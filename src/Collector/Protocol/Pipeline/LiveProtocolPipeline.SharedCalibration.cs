@@ -257,10 +257,8 @@ public sealed partial class LiveProtocolPipeline
                         // character that logged in there, not to whoever logged in last.
                         MatchingFrom(entry.ConnectionKey, () =>
                             ApplyAndPublish(() => sink.Accept(semanticEvent), replayed: now - entry.Mono > FreshMatchAge));
-                        if (_dutyStage is KeeperOfLakeDutyStage keeper && entry.StartAnchor is { } anchor)
-                        {
-                            keeper.ObserveStartAnchor(anchor, replayed: true);
-                        }
+                        if (entry.StartAnchor is { } anchor)
+                            _dutyStage?.RestoreStartAnchor(anchor);
 
                         if (entry.ConnectionKey is { } connectionKey)
                         {

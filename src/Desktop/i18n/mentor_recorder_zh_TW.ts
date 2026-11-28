@@ -11528,6 +11528,10 @@ SHA256：%3</translation>
 <context>
     <name>OverlayDutyNotesModule</name>
     <message>
+        <source>恢复自动</source>
+        <translation>恢復自動</translation>
+    </message>
+    <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
     </message>

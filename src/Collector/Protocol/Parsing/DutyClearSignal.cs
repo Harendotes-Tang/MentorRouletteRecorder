@@ -95,6 +95,14 @@ public static class DutyClearSignal
         && BinaryPrimitives.ReadUInt32LittleEndian(payload[8..]) == Command
         && payload[ZeroFrom..].IndexOfAnyExcept((byte)0) < 0;
 
+    /// <summary>Recognizes the common director header without reading its command.</summary>
+    internal static bool HasDirector(ReadOnlySpan<byte> body, ushort director) =>
+        body.Length == Length &&
+        BinaryPrimitives.ReadUInt16LittleEndian(body) == Category &&
+        BinaryPrimitives.ReadUInt16LittleEndian(body[2..]) == 0 &&
+        BinaryPrimitives.ReadUInt16LittleEndian(body[4..]) == director &&
+        BinaryPrimitives.ReadUInt16LittleEndian(body[6..]) == DirectorType;
+
     /// <summary>The same test on a decoded message, for code that holds messages rather than spans.</summary>
     /// <param name="message">Decoded message.</param>
     public static bool Matches(DecodedMessage message)

@@ -100,9 +100,9 @@ ColumnLayout {
         OverlayDutyNotesModule {
             community: content.community
             duty: content.dutyNotesDuty
-            phaseKey: content.dutyNotesPhase
+            selectedStage: content.dutyNotesPhase
             automaticStage: content.ov.dutyPhase
-            onPhaseSelected: key => content.dutyNotesPhase = key
+            onPhaseSelected: stage => content.dutyNotesPhase = stage
             onManageRequested: content.dutyCommunityRequested()
         }
     }

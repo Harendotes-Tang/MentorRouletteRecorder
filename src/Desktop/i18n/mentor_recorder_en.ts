@@ -11528,6 +11528,10 @@ Recorder</translation>
 <context>
     <name>OverlayDutyNotesModule</name>
     <message>
+        <source>恢复自动</source>
+        <translation>Resume auto</translation>
+    </message>
+    <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
     </message>

@@ -18,10 +18,10 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
     public const ushort Territory = 1063;
     public const int ContentId = 32;
 
-    private const ushort DirectorOpcode = 0x00a9;
-    private const ushort SystemLogOpcode = 0x01de;
+    public const ushort DirectorOpcode = 0x00a9;
+    public const ushort SystemLogOpcode = 0x01de;
     private const uint Director = 0x80030020;
-    private const ushort DirectorNumber = 0x0020;
+    public const ushort DirectorNumber = 0x0020;
     private const int CountdownSeconds = 15;
     private const uint ClosingSoon = 2012;
     private const uint Sealed = 2013;
@@ -37,6 +37,7 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
 
     private readonly Queue<(uint Actor, TimeSpan At)> _damage = new();
     private TimeSpan? _droppedDamageAt;
+    private TimeSpan? _unverifiedDamageAt;
     private (int Boss, TimeSpan Countdown)? _pull;
     private (long Epoch, TimeSpan At)? _lastCountdown;
     private bool _anchored;
@@ -50,12 +51,27 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
 
     public string Phase => _stage < 0 ? "unknown" : Stages[_stage];
 
-    public static bool Supports(MentorRun? run, ProtocolProfile profile) =>
-        run is { Region: Region.Cn, GameBuild: CnDutyCombatPackets.ClientBuild, TerritoryId: Territory }
-        && run.ContentId is null or ContentId
-        && !RequiredOpcodes.Any(profile.IsObfuscated);
+    public static bool MatchesDuty(MentorRun run) =>
+        run.TerritoryId == Territory && run.ContentId is null or ContentId;
 
-    public bool Observe(DecodedMessage message)
+    public static bool AllowsOriginalCarriers(ProtocolProfile profile) =>
+        !RequiredOpcodes.Any(profile.IsObfuscated);
+
+    internal bool HasFinalRelease(TimeSpan now) =>
+        _stage == 5 && _releasedAt is { } release && now >= release && now - release <= DefeatWindow;
+
+    public bool ObserveReplayed(DecodedMessage message)
+    {
+        if (DutyStartSignal.ReadAnchor(message) is { } anchor)
+            RestoreStartAnchor(anchor);
+        return false;
+    }
+
+    public void RestoreStartAnchor(DutyStartAnchor anchor) => ObserveStartAnchor(anchor, replayed: true);
+
+    public bool Observe(DecodedMessage message) => Observe(message, message.Opcode);
+
+    internal bool Observe(DecodedMessage message, ushort opcode, bool unverifiedDamage = false)
     {
         if (message.ConnectionKey != connection || message.Direction != MessageDirection.Inbound ||
             message.SegmentType != FfxivFraming.SegmentTypeIpc || message.Epoch <= 0 ||
@@ -68,24 +84,28 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
         _lastMono = message.Mono;
         if (!_anchored)
         {
-            return message.Opcode == DirectorOpcode && DutyStartSignal.ReadAnchor(message) is { } anchor &&
-                ObserveStartAnchor(anchor, replayed: false);
+            return opcode == DirectorOpcode && DutyStartSignal.ReadAnchor(message) is { } anchor &&
+                ObserveStartAnchor(anchor with { Opcode = opcode }, replayed: false);
         }
 
         // The current message closes an expired pull window before contributing to it.
         // Use the capture clock so the same packets replay in the same order.
         var changed = ConfirmPull(message.Mono);
-        if (message.Opcode == SystemLogOpcode)
+        if (unverifiedDamage)
+        {
+            _unverifiedDamageAt = message.Mono;
+        }
+        else if (opcode == SystemLogOpcode)
         {
             ObserveArena(message);
         }
-        else if (CnDutyCombatPackets.IsDefeat(message.Opcode, message.Payload.Span))
+        else if (CnDutyCombatPackets.IsDefeat(opcode, message.Payload.Span))
         {
             changed |= ConfirmDefeat(message.SourceActor, message.Mono);
         }
         else
         {
-            ObserveDamage(message);
+            ObserveDamage(message, opcode);
         }
 
         return changed;
@@ -115,28 +135,12 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
 
     private void ObserveArena(DecodedMessage message)
     {
-        var body = message.Payload.Span;
         var now = message.Mono;
-        if (body.Length != 24 || BinaryPrimitives.ReadUInt32LittleEndian(body) != Director ||
-            BinaryPrimitives.ReadUInt32LittleEndian(body[8..]) != 2 ||
-            BinaryPrimitives.ReadUInt32LittleEndian(body[20..]) != 0)
-        {
-            return;
-        }
-
-        var boss = BinaryPrimitives.ReadUInt32LittleEndian(body[12..]) switch
-        {
-            1503 => 1,
-            1505 => 2,
-            1507 => 3,
-            _ => 0,
-        };
-        if (boss == 0 || (_expectedBoss != 0 && _expectedBoss != boss))
+        if (!TryReadArena(message.Payload.Span, out var boss, out var code) ||
+            (_expectedBoss != 0 && _expectedBoss != boss))
             return;
 
-        var code = BinaryPrimitives.ReadUInt32LittleEndian(body[4..]);
-        var seconds = BinaryPrimitives.ReadUInt32LittleEndian(body[16..]);
-        if (code == ClosingSoon && seconds == CountdownSeconds && _pull is null &&
+        if (code == ClosingSoon && _pull is null &&
             (_lastCountdown is not { } previous ||
              message.Epoch > previous.Epoch && now - previous.At >= RetryInterval) &&
             (_releasedAt is not { } released || now - released > DefeatWindow))
@@ -150,7 +154,7 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
             _releasedAt = null;
             _pull = (boss, now);
         }
-        else if (_bossActor != 0 && seconds == 0)
+        else if (_bossActor != 0)
         {
             if (code == Sealed && _releasedAt is null)
                 _sealed = true;
@@ -159,12 +163,33 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
         }
     }
 
-    private void ObserveDamage(DecodedMessage message)
+    internal static bool TryReadArena(ReadOnlySpan<byte> body, out int boss, out uint code)
+    {
+        boss = 0;
+        code = 0;
+        if (body.Length != 24 || BinaryPrimitives.ReadUInt32LittleEndian(body) != Director ||
+            BinaryPrimitives.ReadUInt32LittleEndian(body[8..]) != 2 ||
+            BinaryPrimitives.ReadUInt32LittleEndian(body[20..]) != 0)
+            return false;
+
+        boss = BinaryPrimitives.ReadUInt32LittleEndian(body[12..]) switch
+        {
+            1503 => 1,
+            1505 => 2,
+            1507 => 3,
+            _ => 0,
+        };
+        code = BinaryPrimitives.ReadUInt32LittleEndian(body[4..]);
+        var seconds = BinaryPrimitives.ReadUInt32LittleEndian(body[16..]);
+        return boss != 0 && (code, seconds) is (ClosingSoon, CountdownSeconds) or (Sealed or Released, 0);
+    }
+
+    private void ObserveDamage(DecodedMessage message, ushort opcode)
     {
         if (message.SourceActor == 0 || CnDutyCombatPackets.IsNpc(message.SourceActor))
             return;
 
-        var action = CnDutyCombatPackets.ReadAction(message.Opcode, message.Payload.Span);
+        var action = CnDutyCombatPackets.ReadAction(opcode, message.Payload.Span);
         if (action.Count == 0)
             return;
 
@@ -191,7 +216,7 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
         var oldest = pull.Countdown - PullWindow;
         TrimDamage(oldest);
         uint actor = 0;
-        var ambiguous = _droppedDamageAt >= oldest;
+        var ambiguous = _droppedDamageAt >= oldest || _unverifiedDamageAt >= oldest;
         foreach (var hit in _damage)
         {
             if (actor != 0 && actor != hit.Actor)
@@ -201,6 +226,7 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
 
         _damage.Clear();
         _droppedDamageAt = null;
+        _unverifiedDamageAt = null;
         if (actor == 0 || ambiguous)
             return SetStage(-1);
 
@@ -224,6 +250,7 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
         _releasedAt = null;
         _damage.Clear();
         _droppedDamageAt = null;
+        _unverifiedDamageAt = null;
         return SetStage(next);
     }
 

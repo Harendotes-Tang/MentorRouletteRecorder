@@ -25,24 +25,48 @@ internal static class CnDutyCombatPackets
 
     /// <summary>Tests the ActorControl death category. The subject is the header's source actor.</summary>
     public static bool IsDefeat(ushort opcode, ReadOnlySpan<byte> body) =>
-        opcode == ActorControl && body.Length == 24 &&
-        BinaryPrimitives.ReadUInt16LittleEndian(body) == DeathCategory;
+        opcode == ActorControl && IsDefeatBody(body);
+
+    public static bool IsDefeatBody(ReadOnlySpan<byte> body) =>
+        body.Length == 24 && BinaryPrimitives.ReadUInt16LittleEndian(body) == DeathCategory;
 
     /// <summary>Returns an empty view when the action's carrier, length or target count is invalid.</summary>
     public static ActionEffects ReadAction(ushort opcode, ReadOnlySpan<byte> body)
     {
-        var capacity = (opcode, body.Length) switch
-        {
-            (0x0190, 124) => 1,
-            (0x0233, 636) => 8,
-            (0x0119, 1212) => 16,
-            (0x039c, 1788) => 24,
-            (0x00dd, 2364) => 32,
-            _ => 0,
-        };
-        return capacity == 0 || body[EffectCountOffset] is 0 || body[EffectCountOffset] > capacity
-            ? default : new ActionEffects(body, capacity, body[EffectCountOffset]);
+        var format = ActionFormat(body.Length);
+        return format.Opcode == opcode ? ReadActionBody(body, format.Capacity) : default;
     }
+
+    /// <summary>Candidate shapes use the measured layout while a new opcode is being verified.</summary>
+    public static ushort FindDamageCarrier(ReadOnlySpan<byte> body)
+    {
+        var format = ActionFormat(body.Length);
+        var action = ReadActionBody(body, format.Capacity);
+        for (var slot = 0; slot < action.Count; slot++)
+        {
+            if (IsNpc(action.TargetActor(slot)) && action.HasDamage(slot))
+                return format.Opcode;
+        }
+
+        return 0;
+    }
+
+    public static bool IsActionCarrier(ushort opcode) =>
+        opcode is 0x0190 or 0x0233 or 0x0119 or 0x039c or 0x00dd;
+
+    private static (ushort Opcode, int Capacity) ActionFormat(int length) => length switch
+    {
+        124 => (0x0190, 1),
+        636 => (0x0233, 8),
+        1212 => (0x0119, 16),
+        1788 => (0x039c, 24),
+        2364 => (0x00dd, 32),
+        _ => default,
+    };
+
+    private static ActionEffects ReadActionBody(ReadOnlySpan<byte> body, int capacity) =>
+        capacity == 0 || body[EffectCountOffset] is 0 || body[EffectCountOffset] > capacity
+            ? default : new ActionEffects(body, capacity, body[EffectCountOffset]);
 
     /// <summary>A validated action effect array. Callers read indices from zero through Count minus one.</summary>
     internal readonly ref struct ActionEffects

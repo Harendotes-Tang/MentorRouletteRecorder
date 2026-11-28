@@ -27,6 +27,7 @@ Button {
     // A Lucide icon (components/Lucide.js) drawn before the label in the label's
     // colour; empty for a text-only button. `iconAfterText` puts it after.
     property string iconName: ""
+    property real iconStrokeWidth: 2
     // The leading Lucide icon filled as well as stroked, and in its own colour instead of the
     // label's when iconColor is set: 提醒与宏's 已收藏 star.
     property bool iconFilled: false
@@ -252,7 +253,7 @@ Button {
             source: !control.hasIcon ? ""
                     : control.overlayIcon.length > 0 ? OverlayIcons.source(control.overlayIcon, control.foreground)
                     : Lucide.source(control.iconName, control.iconColor.a > 0 ? control.iconColor : control.foreground,
-                                    control.iconFilled)
+                                    control.iconFilled, control.iconStrokeWidth)
             fillMode: Image.PreserveAspectFit
             smooth: true
         }

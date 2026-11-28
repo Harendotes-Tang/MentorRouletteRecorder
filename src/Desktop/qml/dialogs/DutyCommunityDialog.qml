@@ -233,7 +233,7 @@ MotionDialog {
     function phaseGroup(item) {
         const phase = Scope.phase(stageOf(item))
         return { key: "p:" + phase.key, code: phase.code, n: phase.n, order: phase.order,
-                 label: phaseLabel(phase), stage: false }
+                 label: phaseLabel(phase), raw: phase.raw, stage: false }
     }
     function overlayPhase(stage) {
         return phaseGroup({ phase: stage })

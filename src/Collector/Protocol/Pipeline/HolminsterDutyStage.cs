@@ -16,8 +16,8 @@ internal sealed class HolminsterDutyStage : IDutyStage
     public const string ClientBuild = CnDutyCombatPackets.ClientBuild;
     public const ushort Territory = 837;
     public const ushort Opcode = 0x00a9;
-    private const ushort Director = 72;
-    private const int ContentId = 676;
+    public const ushort Director = 72;
+    public const int ContentId = 676;
     private const uint ObjectiveComplete = 0x80000016;
     private const uint ObjectiveNext = 0x80000015;
 
@@ -34,9 +34,8 @@ internal sealed class HolminsterDutyStage : IDutyStage
 
     public string Phase => _stage < 0 ? "unknown" : Stages[_stage];
 
-    public static bool Supports(MentorRun? run) =>
-        run is { Region: Region.Cn, GameBuild: ClientBuild, TerritoryId: Territory }
-        && (run.ContentId is null or ContentId);
+    public static bool MatchesDuty(MentorRun run) =>
+        run.TerritoryId == Territory && run.ContentId is null or ContentId;
 
     public void Reset(string? enteredFrom = null)
     {
@@ -51,11 +50,21 @@ internal sealed class HolminsterDutyStage : IDutyStage
     {
         var body = message.Payload.Span;
         return message is { Direction: MessageDirection.Inbound, SegmentType: FfxivFraming.SegmentTypeIpc, Opcode: Opcode }
-            && body.Length == DutyClearSignal.Length
-            && BinaryPrimitives.ReadUInt16LittleEndian(body) == DutyClearSignal.Category
-            && BinaryPrimitives.ReadUInt16LittleEndian(body[2..]) == 0
-            && BinaryPrimitives.ReadUInt16LittleEndian(body[4..]) == Director
-            && BinaryPrimitives.ReadUInt16LittleEndian(body[6..]) == DutyClearSignal.DirectorType;
+            && DutyClearSignal.HasDirector(body, Director);
+    }
+
+    public bool ObserveReplayed(DecodedMessage message)
+    {
+        if (DutyStartSignal.ReadAnchor(message) is { } anchor)
+            RestoreStartAnchor(anchor);
+        return false;
+    }
+
+    public void RestoreStartAnchor(DutyStartAnchor anchor)
+    {
+        if (_lastVerifiedEpoch == 0 && anchor.Opcode == Opcode && anchor.Director == Director &&
+            anchor.ConnectionKey == _connection && anchor.Epoch > 0)
+            _lastVerifiedEpoch = anchor.Epoch;
     }
 
     /// <summary>Observes a carrier for the active run and reports a stage change.</summary>

@@ -2503,6 +2503,7 @@ public sealed partial class CaptureController : IDisposable
         public void OnMessage(DecodedMessage message)
         {
             _run.CountMessage(message);
+            message.PreviousDecodeErrors = _run.DecodeErrors;
             _queue.Offer(message);
             if (message.SegmentType == FfxivFraming.SegmentTypeIpc)
                 _controller.NoteDecoded(_generation);

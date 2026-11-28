@@ -45,6 +45,9 @@ public sealed record DecodedMessage(
     /// <summary>Target actor of the segment header, under the same rule.</summary>
     public uint TargetActor { get; init; }
 
+    /// <summary>Decode-error count in the live capture when this observation was queued.</summary>
+    internal long PreviousDecodeErrors { get; set; }
+
     /// <summary>
     /// Deliberately not the generated record text, which would print both actors: a message that
     /// ends up in a log line or a failed assertion says only what a trace may say.

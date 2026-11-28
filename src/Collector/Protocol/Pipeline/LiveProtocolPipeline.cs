@@ -224,6 +224,7 @@ public sealed partial class LiveProtocolPipeline :
     private CountingSink _counting = new();
     private ProfileMessageParser? _parser;
     private IDutyStage? _dutyStage;
+    private readonly DutyStageCalibrationStore _stageCalibration;
     // Only the bound CN build supplies the supplemental encounter signals.
     private ProtocolProfile? _dutyStageProfile;
     private string? _dutyStageConnection;
@@ -312,6 +313,7 @@ public sealed partial class LiveProtocolPipeline :
         _clock = clock;
         _liveEvents = liveEvents;
         _runs = new RunRepository(database);
+        _stageCalibration = new DutyStageCalibrationStore(database.Path);
         _parserErrors = new ParserErrorRepository(database, clock);
         _select = select;
         _selectCandidate = selectCandidate ?? (game => new ProfileSelector(ProfileCatalog.LoadDefault(allowCandidate: true))
@@ -685,8 +687,7 @@ public sealed partial class LiveProtocolPipeline :
             : null;
         _boundSink = (ISemanticEventSink?)_dutyStart ?? afterClear;
         _parser = new ProfileMessageParser(profile, _boundSink);
-        _dutyStageProfile = profile.Region == Region.Cn && profile.GameBuild == CnDutyCombatPackets.ClientBuild
-            ? profile : null;
+        _dutyStageProfile = profile.Region == Region.Cn ? profile : null;
         _dutyStage = null;
         _dutyStageConnection = null;
         _boundProfileId = profile.ProfileId;
@@ -986,44 +987,51 @@ public sealed partial class LiveProtocolPipeline :
     {
         if (parser.ParseEvent(message) is { } semanticEvent)
         {
+            var pending = _dutyStage as DutyStageCalibration;
+            var stageProfile = _dutyStageProfile;
             MatchingFrom(message.ConnectionKey, () =>
                 ApplyAndPublish(() => parser.DeliverVerified(semanticEvent, message), replayed));
+            if (!partialCombatHistory && semanticEvent is DutyResult { Victory: true } &&
+                _processor?.Machine.State == RunState.Completed && pending is not null &&
+                stageProfile is not null && pending.Complete(message) is { } carriers)
+            {
+                _stageCalibration.Save(stageProfile.GameBuild, pending.Recipe, carriers);
+            }
         }
-        if (partialCombatHistory && _dutyStage is KeeperOfLakeDutyStage keeper)
-        {
-            if (DutyStartSignal.ReadAnchor(message) is { } anchor)
-                keeper.ObserveStartAnchor(anchor, replayed: true);
-        }
-        else
-        {
-            ObserveDutyStage(message);
-        }
+        ObserveDutyStage(message, partialCombatHistory);
     }
 
     /// <summary>Updates the optional in-memory overlay projection for one active supported run.</summary>
-    private void ObserveDutyStage(DecodedMessage message)
+    private void ObserveDutyStage(DecodedMessage message, bool partialCombatHistory)
     {
-        if (_dutyStage?.Observe(message) == true)
-        {
+        if (_dutyStage is not { } stage)
+            return;
+
+        if (partialCombatHistory ? stage.ObserveReplayed(message) : stage.Observe(message))
             _liveEvents.Publish(LiveEventKind.RunPhaseChanged, static _ => { });
-        }
     }
 
     /// <summary>Selects the tracker from the verified entry, off the packet hot path.</summary>
     private IDutyStage? CreateDutyStage(MentorRun? run)
     {
-        if (_dutyStageProfile is not { } profile || _dutyStageConnection is not { Length: > 0 } connection)
+        if (_dutyStageProfile is not { } profile || _dutyStageConnection is not { Length: > 0 } connection ||
+            run is not { Region: Region.Cn } || run.GameBuild != profile.GameBuild ||
+            DutyStageRecipe.For(run) is not { } recipe)
             return null;
 
-        if (KeeperOfLakeDutyStage.Supports(run, profile))
-            return new KeeperOfLakeDutyStage(connection);
+        var build = profile.GameBuild;
+        if (build == CnDutyCombatPackets.ClientBuild)
+            return recipe.AllowsOriginalCarriers(profile) ? recipe.CreateTracker(connection) : null;
 
-        if (!HolminsterDutyStage.Supports(run) || profile.IsObfuscated(HolminsterDutyStage.Opcode))
+        // Fixed-width client builds sort in release order. Earlier untested clients have no stage rules.
+        if (build.Length != CnDutyCombatPackets.ClientBuild.Length ||
+            string.CompareOrdinal(build, CnDutyCombatPackets.ClientBuild) < 0)
             return null;
 
-        var stage = new HolminsterDutyStage();
-        stage.Reset(connection);
-        return stage;
+        if (_stageCalibration.Load(build, recipe) is { } carriers && !carriers.Values.Any(opcode => profile.IsObfuscated(opcode)))
+            return new CalibratedDutyStage(recipe, connection, carriers);
+
+        return new DutyStageCalibration(recipe, connection, profile);
     }
 
     /// <summary>Applies one step to the state machine and publishes what it changed.</summary>

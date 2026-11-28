@@ -122,7 +122,7 @@ function has(name) {
 // The whole SVG with `color` (a QML color or a #rrggbb / #aarrggbb string) as the stroke.
 // `filled` paints the inside in the same colour as well, as Lucide suggests for a chosen
 // star: fill="currentColor" on the same drawing.
-function svg(name, color, filled) {
+function svg(name, color, filled, strokeWidth) {
     if (!has(name))
         return ""
     var text = String(color)
@@ -136,13 +136,14 @@ function svg(name, color, filled) {
                       : ' fill="none"'
     return '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"'
            + fill + ' stroke="' + text + '"' + (alpha ? ' stroke-opacity="' + alpha + '"' : "")
-           + ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+           + ' stroke-width="' + (strokeWidth > 0 ? Number(strokeWidth) : 2) + '"'
+           + ' stroke-linecap="round" stroke-linejoin="round">'
            + icons[name] + '</svg>'
 }
 
 // An Image source for `name` drawn in `color` (filled when `filled`); empty when the icon
 // is not bundled.
-function source(name, color, filled) {
-    var text = svg(name, color, filled)
+function source(name, color, filled, strokeWidth) {
+    var text = svg(name, color, filled, strokeWidth)
     return text ? "data:image/svg+xml;utf8," + encodeURIComponent(text) : ""
 }

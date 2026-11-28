@@ -10,18 +10,22 @@ ColumnLayout {
 
     required property var community
     required property var duty
-    required property string phaseKey
+    required property string selectedStage
     required property string automaticStage
-    signal phaseSelected(string key)
+    signal phaseSelected(string stage)
     signal manageRequested()
 
     readonly property var groups: community && duty ? community.overlayGroups(duty) : []
-    readonly property var phases: groups.filter(group => !alwaysShown(group))
-    readonly property int phaseIndex: Math.max(0, phases.findIndex(group => group.key === phaseKey))
-    readonly property var livePhase: community
-        && ["trash1", "boss1", "trash2", "boss2", "trash3", "boss3"].includes(automaticStage)
+    readonly property var automaticKeys: ["trash1", "boss1", "trash2", "boss2", "trash3", "boss3"]
+    readonly property var livePhase: community && automaticKeys.includes(automaticStage)
         ? community.overlayPhase(automaticStage) : null
-    readonly property bool automatic: automaticStage === "unknown" || !!livePhase
+    readonly property bool canFollow: automaticStage === "unknown" || !!livePhase
+    readonly property var manualPhase: community && selectedStage ? community.overlayPhase(selectedStage) : null
+    readonly property var phases: selectablePhases()
+    readonly property int manualIndex: phases.findIndex(group => manualPhase && group.key === manualPhase.key)
+    readonly property bool automatic: canFollow && !manualPhase
+    readonly property int phaseIndex: automatic
+        ? phases.findIndex(group => livePhase && group.key === livePhase.key) : Math.max(0, manualIndex)
     readonly property var currentPhase: automatic ? livePhase : (phases[phaseIndex] || null)
     readonly property string phaseTitle: {
         if (!currentPhase) return qsTr("当前阶段待识别")
@@ -47,17 +51,26 @@ ColumnLayout {
     function alwaysShown(group) {
         return ["all", "none", "raw", "general"].includes(group.code)
     }
+    function selectablePhases() {
+        const noted = groups.filter(group => !alwaysShown(group))
+        const stages = canFollow && community ? automaticKeys.map(key => community.overlayPhase(key)) : []
+        const extras = noted.filter(group => !stages.some(stage => stage.key === group.key)
+            && (!canFollow || (group.code !== "open" && group.code !== "last" && group.key !== "p:trash")))
+        const available = stages.concat(extras)
+        if (manualPhase && !available.some(group => group.key === manualPhase.key)) available.push(manualPhase)
+        return available.sort((a, b) => a.order - b.order)
+    }
     function belongsToCurrentPhase(group) {
         if (!currentPhase) return false
         if (group.key === currentPhase.key) return true
-        if (!automatic) return false
-        if (automaticStage === "trash1" && group.code === "open") return true
-        if (automaticStage === "boss3" && group.code === "last") return true
+        if (!canFollow) return false
+        if (currentPhase.code === "trash" && currentPhase.n === 1 && group.code === "open") return true
+        if (currentPhase.code === "boss" && currentPhase.n === 3 && group.code === "last") return true
         return currentPhase.code === "trash" && group.key === "p:trash"
     }
     function selectStep(step) {
         const next = phases[phaseIndex + step]
-        if (next) phaseSelected(next.key)
+        if (next) phaseSelected(next.raw)
     }
 
     component NotesButton: AppButton {
@@ -67,27 +80,39 @@ ColumnLayout {
     }
     component PhaseButton: NotesButton {
         variant: "ghost"
+        iconStrokeWidth: 2.5
         implicitWidth: 26
         focusPolicy: Qt.NoFocus
         Accessible.name: tip
     }
 
-    Text {
+    RowLayout {
         Layout.fillWidth: true
-        text: qsTr("提醒与宏")
-        color: Theme.textPrimary
-        font.pixelSize: Theme.fs(12)
-        font.weight: Font.DemiBold
+
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("提醒与宏")
+            color: Theme.textPrimary
+            font.pixelSize: Theme.fs(12)
+            font.weight: Font.DemiBold
+        }
+        NotesButton {
+            objectName: "floatingDutyNotesResumeAuto"
+            visible: root.canFollow && !root.automatic
+            variant: "ghost"
+            focusPolicy: Qt.NoFocus
+            text: qsTr("恢复自动")
+            onClicked: root.phaseSelected("")
+        }
     }
 
     RowLayout {
         Layout.fillWidth: true
-        visible: !!root.currentPhase || (root.automatic && root.groups.length > 0)
+        visible: root.phases.length > 0
         spacing: 4
 
         PhaseButton {
             objectName: "floatingDutyNotesPrevious"
-            visible: !root.automatic
             iconName: "chevron-left"
             tip: qsTr("上一段")
             enabled: root.phaseIndex > 0
@@ -106,7 +131,6 @@ ColumnLayout {
         }
         PhaseButton {
             objectName: "floatingDutyNotesNext"
-            visible: !root.automatic
             iconName: "chevron-right"
             tip: qsTr("下一段")
             enabled: root.phaseIndex + 1 < root.phases.length
@@ -205,8 +229,8 @@ ColumnLayout {
 
     Text {
         objectName: "floatingDutyNotesStageEmpty"
-        visible: root.automatic && !!root.currentPhase && root.groups.length > 0
-            && !root.phases.some(group => root.belongsToCurrentPhase(group))
+        visible: !!root.currentPhase && root.groups.length > 0
+            && !root.groups.some(group => root.belongsToCurrentPhase(group))
         Layout.fillWidth: true
         text: qsTr("当前阶段暂无提醒或宏。")
         wrapMode: Text.WordWrap

@@ -373,8 +373,13 @@ void DutyCommunityLibraryTests::floatingNotesApplyAutomaticStageWithoutHidingSta
     QVERIFY(!scene.item(bodyName(481), true));
     QVERIFY(scene.item(bodyName(485), true));
     QVERIFY(scene.item(bodyName(486), true));
-    QVERIFY(!scene.item(QStringLiteral("floatingDutyNotesPrevious"), true));
-    QVERIFY(!scene.item(QStringLiteral("floatingDutyNotesNext"), true));
+    const auto previous = QStringLiteral("floatingDutyNotesPrevious");
+    const auto nextStage = QStringLiteral("floatingDutyNotesNext");
+    const auto resume = QStringLiteral("floatingDutyNotesResumeAuto");
+    QVERIFY(scene.item(previous, true));
+    QVERIFY(!scene.item(previous, true)->isEnabled());
+    QVERIFY(scene.item(nextStage, true)->isEnabled());
+    QVERIFY(!scene.item(resume, true));
 
     applyPhase("trash1");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 1"));
@@ -416,24 +421,52 @@ void DutyCommunityLibraryTests::floatingNotesApplyAutomaticStageWithoutHidingSta
     scene.language.setLanguage(QStringLiteral("zh-CN"));
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 2 · 得到宽恕的泰丝琳"));
 
+    QVERIFY(scene.click(previous));
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 2"));
+    QVERIFY(scene.item(bodyName(483), true));
+    QVERIFY(scene.item(bodyName(485), true));
+    QVERIFY(scene.item(resume, true));
+    scene.language.setLanguage(QStringLiteral("en"));
+    QTRY_COMPARE(scene.item(resume, true)->property("text").toString(), QStringLiteral("Resume auto"));
+    scene.language.setLanguage(QStringLiteral("zh-CN"));
+    QTest::mouseMove(scene.floating(), QPoint(8, 18));
+    QVERIFY(scene.grab(QStringLiteral("duty-notes-manual-override")));
     applyPhase("trash3");
+    QTRY_COMPARE(scene.item(QStringLiteral("floatingDutyNotes"), true)->property("automaticStage").toString(),
+                 QStringLiteral("trash3"));
+    QCOMPARE(phaseText(scene), QStringLiteral("小怪 2"));
+    QVERIFY(scene.click(resume));
     QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 3"));
+    QVERIFY(!scene.item(resume, true));
     QVERIFY(scene.item(bodyName(487), true));
     applyPhase("boss3");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 3 · 斐利亚"));
+    QVERIFY(!scene.item(QStringLiteral("floatingDutyNotesStageEmpty"), true));
     QVERIFY(scene.item(bodyName(489), true));
     QVERIFY(!scene.item(bodyName(484), true));
     QVERIFY(!scene.item(bodyName(487), true));
+    QVERIFY(!scene.item(nextStage, true)->isEnabled());
+    QVERIFY(scene.click(previous));
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 3"));
+    refreshOverlayRun(scene, "ENTERED_DUTY", 676, 802, "unknown");
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
+    QVERIFY(!scene.item(resume, true));
     applyPhase("boss4");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("开场"));
     QVERIFY(scene.item(QStringLiteral("floatingDutyNotesNext"), true));
-    refreshOverlayRun(scene, "ENTERED_DUTY", 676, 802, "unknown");
+    refreshOverlayRun(scene, "ENTERED_DUTY", 676, 806, "unknown");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
     QVERIFY(!scene.item(bodyName(482), true));
 
     // The Keeper of the Lake trace replay supplies this order. The mock transports
     // its phase values through the same event and snapshot used by supported duties.
     refreshOverlayRun(scene, "ENTERED_DUTY", 32, 803, "trash1");
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 1"));
+    QVERIFY(scene.item(QStringLiteral("floatingDutyNotesStageEmpty"), true));
+    QVERIFY(scene.click(nextStage));
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 1 · 独爪妖禽"));
+    QVERIFY(scene.item(QStringLiteral("floatingDutyNotesStageEmpty"), true));
+    QVERIFY(scene.click(resume));
     QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 1"));
     applyPhase("boss1");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 1 · 独爪妖禽"));

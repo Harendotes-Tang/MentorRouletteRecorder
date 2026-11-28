@@ -25,11 +25,14 @@ public sealed class KeeperOfLakeDutyStageTests(ITestOutputHelper output)
     private const ushort Sealed = 2013;
     private const ushort Released = 2014;
 
-    [Fact]
-    public async Task TheLevelSyncedTraceReachesTheLiveSnapshotAndIgnoresAdds()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheLevelSyncedTraceReachesTheLiveSnapshotAndIgnoresAdds(bool recalibrate)
     {
+        const string nextBuild = "2026.12.01.0000.0000";
         using var database = new TestDatabase();
-        var (pipeline, bus) = OpenPipeline(database, BoundProfile());
+        var (pipeline, bus) = OpenPipeline(database, BoundProfile(recalibrate ? nextBuild : CnDutyCombatPackets.ClientBuild));
         using var events = bus.Subscribe(Guid.NewGuid().ToString("D"));
 
         var path = Environment.GetEnvironmentVariable("MR_KEEPER_PHASE_TRACE");
@@ -60,14 +63,16 @@ public sealed class KeeperOfLakeDutyStageTests(ITestOutputHelper output)
             if (row.Sequence == 1961)
             {
                 EnterKeeper(pipeline);
-                Assert.Equal("unknown", pipeline.GetCurrentRun().DutyPhase);
+                Assert.Equal(recalibrate ? null : "unknown", pipeline.GetCurrentRun().DutyPhase);
             }
 
-            pipeline.Accept(row.Message);
+            pipeline.Accept(recalibrate ? Relocate(row.Message) : row.Message);
             if (checkpoints.Remove(row.Sequence, out var phase))
             {
-                Assert.Equal(phase, pipeline.GetCurrentRun().DutyPhase);
-                output.WriteLine($"seq={row.Sequence} phase={phase ?? "(cleared)"}");
+                Assert.Equal(recalibrate ? null : phase, pipeline.GetCurrentRun().DutyPhase);
+                if (recalibrate && row.Sequence < 46305)
+                    Assert.Null(new DutyStageCalibrationStore(database.Database.Path).Load(nextBuild, DutyStageRecipe.Keeper));
+                output.WriteLine($"seq={row.Sequence} phase={pipeline.GetCurrentRun().DutyPhase ?? "(unpublished)"}");
                 checkedRows++;
             }
         }
@@ -79,9 +84,40 @@ public sealed class KeeperOfLakeDutyStageTests(ITestOutputHelper output)
         Assert.Null(pipeline.GetCurrentRun().DutyPhase);
         Assert.Equal(RunResult.Completed,
             Assert.Single(new RunRepository(database.Database).Query(null, null, 1, 50).Items).Result);
-        Assert.Equal(6, (await events.DrainAsync()).Count(e => e["kind"]!.GetValue<string>() == "run_phase_changed"));
+        Assert.Equal(recalibrate ? 0 : 6,
+            (await events.DrainAsync()).Count(e => e["kind"]!.GetValue<string>() == "run_phase_changed"));
         Assert.Equal(0, events.DroppedCount);
+        if (!recalibrate)
+            return;
+
+        var store = new DutyStageCalibrationStore(database.Database.Path);
+        var carriers = Assert.IsType<Dictionary<ushort, ushort>>(store.Load(nextBuild, DutyStageRecipe.Keeper));
+        Assert.Equal(0x10a9, carriers[0x00a9]);
+        Assert.Equal(0x11de, carriers[0x01de]);
+        Assert.Equal(0x12df, carriers[CnDutyCombatPackets.ActorControl]);
+        Assert.Null(store.Load(nextBuild, DutyStageRecipe.Holminster));
+        Assert.Null(store.Load("2026.12.15.0000.0000", DutyStageRecipe.Keeper));
+        output.WriteLine($"Verified and stored {carriers.Count} relocated carriers after the ordinary clear.");
+
+        EnterKeeper(pipeline, offset: 1_500_000);
+        Assert.Equal("unknown", pipeline.GetCurrentRun().DutyPhase);
+        foreach (var row in SampleBoundaries().Where(row => row.Sequence > 1961 && row.Sequence <= 46276))
+        {
+            var message = Relocate(row.Message);
+            const long offset = 1_500_000;
+            pipeline.Accept(message with
+            {
+                Mono = message.Mono + TimeSpan.FromMilliseconds(offset),
+                Epoch = message.Epoch + offset,
+                ObservedAtUtc = message.ObservedAtUtc.AddMilliseconds(offset),
+            });
+        }
+        Assert.Equal("boss3", pipeline.GetCurrentRun().DutyPhase);
     }
+
+    private static DecodedMessage Relocate(DecodedMessage message) => message.Opcode is 0x00a9 or 0x01de or CnDutyCombatPackets.ActorControl ||
+        CnDutyCombatPackets.IsActionCarrier(message.Opcode)
+        ? message with { Opcode = (ushort)(message.Opcode + 0x1000) } : message;
 
     [Fact]
     public void OneArenaReleaseAndAnExactBossInstanceAreRequired()
@@ -224,6 +260,38 @@ public sealed class KeeperOfLakeDutyStageTests(ITestOutputHelper output)
 
         pipeline.OnConnectionLost(Session);
         Assert.Null(pipeline.GetCurrentRun().DutyPhase);
+    }
+
+    [Theory]
+    [InlineData(0x1233, false)]
+    [InlineData(0x1190, true)]
+    [InlineData(0x11de, true)]
+    public void AVerifiedMapIgnoresUnusedActionCapacityButRejectsRoleConflicts(ushort wire, bool conflicts)
+    {
+        var stage = new CalibratedDutyStage(DutyStageRecipe.Keeper, SampleConnection, new()
+        {
+            [0x00a9] = 0x10a9,
+            [0x01de] = 0x11de,
+            [0x0190] = 0x1190,
+            [0x02df] = 0x12df,
+        });
+
+        Assert.True(stage.Observe(Relocate(Director(DutyStartSignal.CommencedCommand, 5400, 1_000))));
+        var action = Packet(wire, EncodeAction(636, [(0, Npc(24), true)]), 2_000) with { SourceActor = Player };
+        Assert.Equal(conflicts, stage.Observe(action));
+        Assert.Equal(conflicts ? null : "trash1", stage.Phase);
+        if (conflicts)
+            return;
+
+        Assert.False(stage.Observe(Relocate(Arena(2_100, 1503, Countdown))));
+        Assert.False(stage.Observe(Relocate(Hit(2_200, Npc(25)))));
+        Assert.True(stage.Observe(Packet(0x00ae, [], 3_601)));
+        Assert.Equal("unknown", stage.Phase);
+
+        Assert.False(stage.Observe(Relocate(Arena(18_000, 1503, Countdown))));
+        Assert.False(stage.Observe(Relocate(Hit(18_100, Npc(24)))));
+        Assert.True(stage.Observe(Packet(0x00ae, [], 19_501)));
+        Assert.Equal("boss1", stage.Phase);
     }
 
     private static KeeperOfLakeDutyStage Started()
@@ -413,19 +481,19 @@ public sealed class KeeperOfLakeDutyStageTests(ITestOutputHelper output)
         return (pipeline, bus);
     }
 
-    private static void EnterKeeper(LiveProtocolPipeline pipeline, int content = 32, int territory = 1063)
+    private static void EnterKeeper(LiveProtocolPipeline pipeline, int content = 32, int territory = 1063, long offset = 0)
     {
         var pop = new byte[8];
         BinaryPrimitives.WriteUInt16LittleEndian(pop, (ushort)SyntheticProfile.Select().Profile!.MentorRouletteId!.Value);
         BinaryPrimitives.WriteInt32LittleEndian(pop.AsSpan(4), content);
-        pipeline.Accept(Packet(61441, pop, 110_000) with { SegmentType = 61440 });
+        pipeline.Accept(Packet(61441, pop, 110_000 + offset) with { SegmentType = 61440 });
 
         var zone = new byte[16];
         BinaryPrimitives.WriteInt32LittleEndian(zone, territory);
         BinaryPrimitives.WriteInt32LittleEndian(zone.AsSpan(4), content);
         BinaryPrimitives.WriteUInt32LittleEndian(zone.AsSpan(8), 1);
         zone[12] = 1;
-        pipeline.Accept(Packet(61442, zone, 126_246) with { SegmentType = 61440 });
+        pipeline.Accept(Packet(61442, zone, 126_246 + offset) with { SegmentType = 61440 });
     }
 
     private sealed record ReplayRow(int Sequence, DecodedMessage Message);
