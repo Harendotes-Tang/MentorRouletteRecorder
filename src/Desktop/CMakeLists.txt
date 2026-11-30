@@ -453,11 +453,13 @@ set(MR_QML_FILES
     qml/dialogs/DutyCommunityDialog.qml
     qml/dialogs/DutyCommunityToolbar.qml
     qml/dialogs/DutyCommunityRail.qml
+    qml/dialogs/DutyCommunityReview.qml
     qml/dialogs/DutyCommunityList.qml
     qml/dialogs/DutyCommunityDetail.qml
     qml/dialogs/DutyCommunityEditor.qml
     qml/dialogs/DutyCommunityBodyEdit.qml
     qml/dialogs/DutyCommunityJobPicker.qml
+    qml/dialogs/DutyCommunityAuthorization.qml
     qml/dialogs/DutyCommunitySubmission.qml
     qml/dialogs/DutyCommunityMatch.js
     qml/dialogs/DutyCommunityScope.js

@@ -20,13 +20,13 @@ ColumnLayout {
     readonly property string formTarget: withdrawing ? "withdrawal" : "fallback"
     // Withdrawing: the public entries, each as { content }. Submitting: the local rows.
     property var selected: []
-    property var account: null
-    property string code: ""
+    readonly property var authorization: store.authorization
+    readonly property var account: authorization.account
+    readonly property string code: authorization.code
     property bool posting: false
     property int submissionGeneration: 0
     property int reviewGeneration: 0
-    property int authGeneration: 0
-    property bool authorizing: false
+    readonly property bool authorizing: authorization.authorizing
     property bool showFullText: false
     // The submission is on the clipboard and the GitHub form is open. The pane stays and says
     // where to paste it: going back to the entry left only a footnote, and a player who then
@@ -129,41 +129,6 @@ ColumnLayout {
         if (copiedAgain) copiedAgainTimer.restart()
     }
 
-    function auth(action) {
-        if (action !== "poll") ++authGeneration
-        if (action === "sign_in") authorizing = true
-        if (action === "sign_out") resetAuthorization()
-        const generation = authGeneration
-        store.call(action, {}, (result) => {
-            if (generation !== authGeneration) return
-            if (result.status === "authorizing") {
-                code = result.user_code
-                poll.interval = result.interval * 1000
-                poll.restart()
-            } else if (action === "poll" && (result.status === "auth_busy" || result.status === "temporarily_unavailable")) {
-                poll.restart()
-            } else {
-                resetAuthorization()
-                if (result.status !== "auth_busy") account = result.account || null
-            }
-            store.report(result)
-        })
-    }
-
-    function resetAuthorization() {
-        authorizing = false
-        poll.stop()
-        code = ""
-    }
-
-    function cancelAuth() {
-        const generation = ++authGeneration
-        resetAuthorization()
-        store.call("cancel", {}, (result) => {
-            if (generation === authGeneration && visible) store.report(result)
-        })
-    }
-
     function attributedDraft(row) {
         const item = Object.assign({}, row.content)
         const base = row.upstream
@@ -261,9 +226,8 @@ ColumnLayout {
     onVisibleChanged: if (!visible) {
         ++submissionGeneration
         posting = false
-        if (authorizing) cancelAuth()
+        if (authorizing) authorization.cancelAuth(false)
     }
-    Timer { id: poll; onTriggered: pane.auth("poll") }
     Timer { id: copiedAgainTimer; interval: 1800; onTriggered: pane.copiedAgain = false }
 
     component Body: Text {
@@ -632,12 +596,12 @@ ColumnLayout {
                 Layout.bottomMargin: 18
                 spacing: 6
                 visible: pane.store.configured && !pane.copied && !pane.withdrawing
-                AppButton { compact: true; visible: !pane.account && !pane.authorizing; text: qsTr("GitHub 账号"); onClicked: pane.auth("account") }
-                AppButton { compact: true; visible: !pane.account && !pane.authorizing; text: qsTr("开始设备授权"); onClicked: pane.auth("sign_in") }
+                AppButton { compact: true; visible: !pane.account && !pane.authorizing; text: qsTr("GitHub 账号"); onClicked: pane.authorization.auth("account") }
+                AppButton { compact: true; visible: !pane.account && !pane.authorizing; text: qsTr("开始设备授权"); onClicked: pane.authorization.auth("sign_in") }
                 AppButton { compact: true; visible: !!pane.code; text: qsTr("打开 GitHub 授权"); onClicked: pane.service.openGitHub("device", 0) }
                 AppButton { compact: true; visible: !!pane.code; text: qsTr("复制代码 %1").arg(pane.code); onClicked: pane.service.copy(pane.code) }
-                AppButton { compact: true; visible: pane.authorizing; text: qsTr("取消授权"); onClicked: pane.cancelAuth() }
-                AppButton { compact: true; visible: !!pane.account; text: qsTr("退出 GitHub"); onClicked: pane.auth("sign_out") }
+                AppButton { compact: true; visible: pane.authorizing; text: qsTr("取消授权"); onClicked: pane.authorization.cancelAuth(true) }
+                AppButton { compact: true; visible: !!pane.account; text: qsTr("退出 GitHub"); onClicked: pane.authorization.auth("sign_out") }
             }
         }
     }

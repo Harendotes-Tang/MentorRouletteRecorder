@@ -933,12 +933,6 @@ public sealed class CommunityWorkspaceTests
         return (diagnostics.LastRequestAtUtc, diagnostics.LastOutcome);
     }
 
-    private sealed class TestProtector : ISecretProtector
-    {
-        public byte[] Protect(byte[] plaintext) => plaintext.Select(value => (byte)(value ^ 0x42)).ToArray();
-        public byte[] Unprotect(byte[] ciphertext) => Protect(ciphertext);
-    }
-
     private static string Status(JsonObject result) => result["status"]!.GetValue<string>();
 
     private static string LocalRowId(JsonNode? row) => row!["content"]!["id"]!.GetValue<string>();

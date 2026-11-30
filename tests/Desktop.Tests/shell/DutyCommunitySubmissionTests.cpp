@@ -256,7 +256,9 @@ void DutyCommunitySubmissionTests::communitySubmissionUsesAdoptedOrConfirmedRevi
     dialog->setProperty("localRows", QVariantList{row});
     dialog->setProperty("publicRows", QVariantList{asPublished(latest, 901, 2)});
     dialog->setProperty("configured", true);
-    submission->setProperty("account", QVariantMap{{idKey, 75}, {QStringLiteral("login"), QStringLiteral("player")}});
+    auto *auth = dialog->property("authorization").value<QObject *>();
+    QVERIFY(auth);
+    auth->setProperty("account", QVariantMap{{idKey, 75}, {QStringLiteral("login"), QStringLiteral("player")}});
     QVERIFY(QMetaObject::invokeMethod(dialog, "submitRows", Q_ARG(QVariant, chosen)));
     auto *compare = scene.item(QStringLiteral("dutyCommunityCompareRevision"), true);
     auto *confirm = scene.item(QStringLiteral("dutyCommunityConfirmRevision"), true);
@@ -569,8 +571,9 @@ void DutyCommunitySubmissionTests::communitySubmissionShowsEverythingItPublishes
     QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunitySubmitNative"), true));
     QObject *submission = dialog->findChild<QObject *>(QStringLiteral("dutyCommunitySubmission"));
     QObject *service = dialog->property("service").value<QObject *>();
-    QVERIFY(submission && service);
-    QVERIFY(QMetaObject::invokeMethod(submission, "auth", Q_ARG(QVariant, QStringLiteral("sign_in"))));
+    auto *auth = dialog->property("authorization").value<QObject *>();
+    QVERIFY(submission && service && auth);
+    QVERIFY(QMetaObject::invokeMethod(auth, "auth", Q_ARG(QVariant, QStringLiteral("sign_in"))));
     const int ticket = dialog->property("serial").toInt();
     const QVariantMap refused{{QStringLiteral("status"), QStringLiteral("app_not_configured")}};
     QVERIFY(QMetaObject::invokeMethod(service, "answered", Q_ARG(int, ticket), Q_ARG(QVariantMap, refused),

@@ -25,7 +25,10 @@ ScrollView {
             dutyCommunityDialog.openFor()
             if (page.forceOpenCommunity === "public" || page.forceOpenCommunity === "offline")
                 dutyCommunityDialog.tab = "public"
-            else if (page.forceOpenCommunity === "new")
+            else if (page.forceOpenCommunity === "review") {
+                dutyCommunityDialog.tab = "public"
+                dutyCommunityDialog.openReview()
+            } else if (page.forceOpenCommunity === "new")
                 dutyCommunityDialog.editNew("macro", null)
             else if (page.forceOpenCommunity === "submit")
                 dutyCommunityDialog.submitRows(dutyCommunityDialog.localRows.slice(0, 2).map(row => row.content.id))
@@ -116,7 +119,10 @@ ScrollView {
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
     ColumnLayout {
-        width: page.availableWidth
+        id: dashboardContent
+        objectName: "dashboardContent"
+        width: Math.min(1440, page.availableWidth)
+        x: Math.floor((page.availableWidth - width) / 2)
         spacing: 20
 
         PageHeader {
@@ -349,10 +355,9 @@ ScrollView {
         RowLayout {
             objectName: "dashboardTopRow"
             Layout.fillWidth: true
-            // At least 340, and as tall as the stat grid plus 当前导随 need: a ninth card
-            // (中途加入 or 未知结果) adds a grid row, and at a fixed 340 当前导随 slid under
-            // 完成趋势. The children's minimum heights do not lift an explicit preferred
-            // height, so the row reads the columns' own heights: the stat column and
+            // At least 340, and as tall as the stat grid plus 当前导随 need: an extra grid
+            // row in a narrower window would otherwise push 当前导随 into 完成趋势.
+            // A preferred height is driven by the columns' own heights: the stat column and
             // the achievement column, which stacks one card per region in the all view.
             Layout.preferredHeight: Math.max(340, statColumn.implicitHeight, achievementColumn.implicitHeight)
             spacing: 12
@@ -417,12 +422,12 @@ ScrollView {
                 spacing: 12
 
                 GridLayout {
-                    // Two rows for the eight prototype cards; a ninth (中途加入 or 未知结果,
-                    // each shown only when non-zero) adds a row rather than overflowing.
-                    readonly property int cardRows: Math.max(1, Math.ceil(Runtime.app.statCards.length / 4))
+                    // On wide windows, a fifth column keeps the optional metrics in the first two rows.
+                    readonly property int cardRows: Math.max(1, Math.ceil(Runtime.app.statCards.length / columns))
                     Layout.fillWidth: true
                     Layout.preferredHeight: cardRows * 96 + (cardRows - 1) * 12
-                    columns: 4
+                    columns: dashboardContent.width >= 1360 && Runtime.app.statCards.length > 8 ? 5 : 4
+                    uniformCellWidths: columns === 5
                     columnSpacing: 12
                     rowSpacing: 12
 

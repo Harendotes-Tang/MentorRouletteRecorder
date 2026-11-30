@@ -18,7 +18,7 @@
 //                          [--mock-update-available] [--mock-update-download ready]
 //                          [--mock-recording-state waiting-verified]
 //                          [--mock-validation-state recording] [--mock-open-evidence steps|report|identity]
-//                          [--mock-open-community local|public|offline|new|submit]
+//                          [--mock-open-community local|public|offline|new|submit|review]
 //                          [--export-target DIR] [--open-detail] [--open-edit]
 //                          [--screenshot-size WxH] [--mock-speech azure]
 //                          [--mock-open-speech-confirm] [--mock-speech-preview]
@@ -537,6 +537,10 @@ bool verifyValidationMarkerKeyboard(QQuickWindow *window, const mr::MockBackend 
 
 int main(int argc, char *argv[])
 {
+    const auto actionsTokenKey = mr::CollectorProcess::CommunityActionsTokenVariable;
+    const QString communityActionsToken = qEnvironmentVariable(actionsTokenKey);
+    // Keep the credential out of the environment inherited by browsers or other children.
+    qunsetenv(actionsTokenKey);
     qInstallMessageHandler(stderrMessageHandler);
 
     // Online speech only plays WAV files, which the Windows Media Foundation
@@ -697,7 +701,7 @@ int main(int argc, char *argv[])
     QCommandLineOption openCommunityOption(
         QStringLiteral("mock-open-community"),
         QStringLiteral("Open 副本提醒与导随宏 from the dashboard: local, public (allowed and refreshed), "
-                       "offline (the public tab before it is allowed), new (the editor) or submit."),
+                       "offline (the public tab before it is allowed), new (the editor), submit or review."),
         QStringLiteral("view"), QString());
     QCommandLineOption validationKeyboardOption(
         QStringLiteral("mock-validation-keyboard"),
@@ -1088,7 +1092,8 @@ int main(int argc, char *argv[])
         }
         if (parser.isSet(validationOption))
             mock->setValidationFixture(mockValidationState);
-        if (parser.value(openCommunityOption) == QLatin1String("public"))
+        if (parser.value(openCommunityOption) == QLatin1String("public")
+            || parser.value(openCommunityOption) == QLatin1String("review"))
             mock->setCommunityLibraryFetched(true);
         // A guided identity round: finished ones show their verdict.
         if (parser.value(openEvidenceOption) == QLatin1String("identity"))
@@ -1151,6 +1156,8 @@ int main(int argc, char *argv[])
     std::unique_ptr<mr::CollectorProcess> collector;
     if (selectedBackend == QLatin1String("ipc")) {
         collector = std::make_unique<mr::CollectorProcess>();
+        if (parser.isSet(maintainerOption) && !screenshotMode)
+            collector->setCommunityActionsToken(communityActionsToken);
         // Which flavour this is and where its Collector keeps its files, for a
         // developer reading the log (BuildFlavour.h). The stamp is also what
         // scripts/package.ps1 looks for in the binary.
@@ -1282,9 +1289,9 @@ int main(int argc, char *argv[])
     runtime->setValue(mr::QmlRuntime::Field::ForceOpenEvidence, openEvidence);
     const QString openCommunity = parser.value(openCommunityOption);
     if (!openCommunity.isEmpty()
-        && !QStringList{QStringLiteral("local"), QStringLiteral("public"), QStringLiteral("offline"),
+        && !QStringList{QStringLiteral("local"), QStringLiteral("public"), QStringLiteral("offline"), QStringLiteral("review"),
                         QStringLiteral("new"), QStringLiteral("submit")}.contains(openCommunity)) {
-        std::fprintf(stderr, "invalid --mock-open-community value: %s (expected local, public, offline, new or submit)\n",
+        std::fprintf(stderr, "invalid --mock-open-community value: %s (expected local, public, offline, new, submit or review)\n",
                      qPrintable(openCommunity));
         return 2;
     }

@@ -34,6 +34,7 @@ public:
     Q_INVOKABLE bool copy(const QString &value) const;
     /// "like" opens the comment `comment` of Issue `issue`, the one whose 👍 count an entry shows.
     Q_INVOKABLE bool openGitHub(const QString &target, int issue = 0, qint64 comment = 0) const;
+    Q_INVOKABLE bool openReviewRun(qint64 runId) const;
 
 signals:
     void answered(int ticket, const QVariantMap &result, const QString &error);

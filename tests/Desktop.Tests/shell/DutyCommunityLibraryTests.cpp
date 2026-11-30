@@ -22,6 +22,9 @@
 #include <QStandardPaths>
 #include <QTest>
 
+#include <algorithm>
+#include <iterator>
+
 namespace {
 class DutyCommunityLibraryTests : public QObject
 {
@@ -30,6 +33,8 @@ private Q_SLOTS:
     void initTestCase();
     void communityPublicLibraryFoldsAndFilters();
     void sharedLibraryShowsLikesAndSortsByThem();
+    void sharedLibraryLikesAndUnlikesAfterDeviceAuthorization();
+    void maintainerReviewUsesThePublishedSnapshot();
     void emptySnapshotMarksInstalledSourceRemoved();
     void reopeningKeepsTheActiveRefresh();
     void changedLocalPageIsReadAgainFromTheStart();
@@ -605,22 +610,36 @@ void DutyCommunityLibraryTests::communityPublicLibraryFoldsAndFilters()
 void DutyCommunityLibraryTests::reopeningKeepsTheActiveRefresh()
 {
     Scene scene;
+    scene.backend.setCommunityLibraryFetched(true);
     QObject *dialog = openCommunityDialog(scene);
     QVERIFY2(dialog, qPrintable(scene.errors));
     QObject *service = dialog->property("service").value<QObject *>();
     QVERIFY(service);
+    scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), false);
     scene.backend.setReplyDelay(10000, QStringLiteral("DutyCommunity"));
     dialog->setProperty("online", true);
     dialog->setProperty("tab", QStringLiteral("public"));
     QCOMPARE(dialog->property("publicAction").toString(), QStringLiteral("refresh"));
+    QQuickItem *refresh = scene.item(QStringLiteral("dutyCommunityRefresh"), true);
+    QVERIFY(refresh);
+    auto *spin = refresh->findChild<QObject *>(QStringLiteral("buttonIconSpin"));
+    QVERIFY(spin);
+    QTRY_VERIFY(spin->property("running").toBool());
+    QVERIFY(!refresh->property("enabled").toBool());
+    scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+    QTRY_VERIFY(!spin->property("running").toBool());
+    scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), false);
+    QTRY_VERIFY(spin->property("running").toBool());
     const int ticket = dialog->property("serial").toInt();
     const int generation = dialog->property("publicRequest").toInt();
     QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
     QTRY_VERIFY(!dialog->property("visible").toBool());
+    QTRY_VERIFY(!spin->property("running").toBool());
     QVERIFY(QMetaObject::invokeMethod(dialog, "openFor"));
     QTRY_VERIFY(dialog->property("opened").toBool());
     dialog->setProperty("tab", QStringLiteral("public"));
     QCOMPARE(dialog->property("publicRequest").toInt(), generation);
+    QTRY_VERIFY(spin->property("running").toBool());
 
     const auto row = publicEntry(48, "macro", "/p ready", "", 0).value(QStringLiteral("content")).toMap();
     const QVariantMap snapshot{{QStringLiteral("status"), QStringLiteral("ready")}, {QStringLiteral("online"), true},
@@ -632,6 +651,11 @@ void DutyCommunityLibraryTests::reopeningKeepsTheActiveRefresh()
     QVERIFY(reply(ticket, snapshot));
     QTRY_COMPARE(rowIds(dialog->property("publicRows")), QStringList{row.value(QStringLiteral("id")).toString()});
     QVERIFY(!dialog->property("refreshing").toBool());
+    QTRY_VERIFY(!spin->property("running").toBool());
+    auto *icon = refresh->findChild<QQuickItem *>(QStringLiteral("buttonIcon"));
+    QVERIFY(icon);
+    QCOMPARE(icon->rotation(), 0);
+    QVERIFY(refresh->property("enabled").toBool());
 
     // An explicit switch-off supersedes another network refresh, even if that refresh answers last.
     QVERIFY(QMetaObject::invokeMethod(dialog, "refreshPublic"));
@@ -676,7 +700,7 @@ void DutyCommunityLibraryTests::emptySnapshotMarksInstalledSourceRemoved()
 }
 
 // 共享库 shows each entry's 👍 on GitHub (owner, 2026-11-27): the count on its row and on the
-// detail's 点赞 button, which opens the comment the workflow posted for the entry; 点赞最多 puts
+// detail's 点赞 button, with explicit browser fallback when the GitHub App is unconfigured; 点赞最多 puts
 // the most liked first. An entry the workflow has not reached yet shows neither. The counts come
 // from the mock library, as CommunityLibrary hands them over.
 void DutyCommunityLibraryTests::sharedLibraryShowsLikesAndSortsByThem()
@@ -717,11 +741,15 @@ void DutyCommunityLibraryTests::sharedLibraryShowsLikesAndSortsByThem()
                  && order.last() == mockId(104), qPrintable(order.join(u',')));
     QVERIFY(QMetaObject::invokeMethod(dialog, "setSort", Q_ARG(QVariant, QStringLiteral("updated"))));
 
-    // The detail's 点赞 opens the like comment on GitHub; the count is on the button.
+    // The button offers an explicit browser action for an unconfigured build.
     QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, mockId(105))));
     QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityDetailLike"), true));
     QCOMPARE(scene.item(QStringLiteral("dutyCommunityDetailLike"), true)->property("text").toString(), s("点赞 27"));
     QVERIFY(scene.click(QStringLiteral("dutyCommunityDetailLike")));
+    QVERIFY(opened.isEmpty());
+    const auto browser = QStringLiteral("dutyCommunityLikeOpenGitHub");
+    QTRY_VERIFY(scene.item(browser, true));
+    QVERIFY(scene.click(browser));
     QCOMPARE(opened, (QList<QUrl>{QUrl(QStringLiteral(
         "https://github.com/Harendotes-Tang/MentorRecorder-Calibrations/issues/132#issuecomment-2400000105"))}));
     QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, mockId(104))));
@@ -734,6 +762,123 @@ void DutyCommunityLibraryTests::sharedLibraryShowsLikesAndSortsByThem()
     QVERIFY(!scene.item(QStringLiteral("dutyCommunityDetailLike"), true));
     QVERIFY(visibleNamed(content, QStringLiteral("dutyCommunityRowLikes")).isEmpty());
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+void DutyCommunityLibraryTests::sharedLibraryLikesAndUnlikesAfterDeviceAuthorization()
+{
+    const auto s = [](const char *text) { return QString::fromUtf8(text); };
+    Scene scene;
+    scene.backend.setCommunityLibraryFetched(true);
+    scene.backend.setCommunityGithubConfigured(true);
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    QDesktopServices::setUrlHandler(QStringLiteral("https"), this, "rememberUrl");
+    const auto urlGuard = qScopeGuard([] { QDesktopServices::unsetUrlHandler(QStringLiteral("https")); });
+    opened.clear();
+    dialog->setProperty("tab", QStringLiteral("public"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "showEveryPlace"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, mockId(105))));
+    const auto detail = QStringLiteral("dutyCommunityDetailLike");
+    const auto signIn = QStringLiteral("dutyCommunityLikeSignIn");
+    QTRY_VERIFY(scene.item(detail, true) && scene.item(detail, true)->isEnabled());
+    QVERIFY(scene.click(detail));
+    QTRY_VERIFY(scene.item(signIn, true));
+    QVERIFY(scene.click(signIn));
+    auto *authorization = dialog->findChild<QObject *>(QStringLiteral("dutyCommunityLikeAccess"));
+    QVERIFY(authorization);
+    QTRY_VERIFY(!authorization->property("visible").toBool());
+    QTRY_VERIFY(scene.item(detail, true)->isEnabled());
+    QCOMPARE(scene.item(detail, true)->property("text").toString(), s("点赞 27"));
+
+    scene.backend.setReplyDelay(350, QStringLiteral("DutyCommunity"));
+    QVERIFY(scene.click(detail));
+    QVERIFY(!scene.item(detail, true)->isEnabled());
+    QCOMPARE(scene.item(detail, true)->property("text").toString(), s("点赞 27"));
+    QTRY_COMPARE(scene.item(detail, true)->property("text").toString(), s("已点赞 28"));
+    QVERIFY(scene.item(detail, true)->property("iconFilled").toBool());
+    QVERIFY(scene.click(detail));
+    QVERIFY(!scene.item(detail, true)->isEnabled());
+    QTRY_COMPARE(scene.item(detail, true)->property("text").toString(), s("点赞 27"));
+    QVERIFY(!scene.item(detail, true)->property("iconFilled").toBool());
+    QVERIFY(opened.isEmpty());
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+void DutyCommunityLibraryTests::maintainerReviewUsesThePublishedSnapshot()
+{
+    const auto s = [](const char *text) { return QString::fromUtf8(text); };
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    dialog->setProperty("tab", QStringLiteral("public"));
+    const QVariantMap online{{QStringLiteral("enabled"), true}};
+    QVERIFY(QMetaObject::invokeMethod(dialog, "loadPublic", Q_ARG(QVariant, QStringLiteral("online")),
+                                      Q_ARG(QVariant, online)));
+    QTRY_COMPARE(rowIds(dialog->property("publicRows")).size(), 6);
+
+    const auto open = QStringLiteral("dutyCommunityReviewOpen");
+    const auto apply = QStringLiteral("dutyCommunityReviewApply");
+    QVERIFY(!scene.item(open, true));
+    auto *review = dialog->findChild<QObject *>(QStringLiteral("dutyCommunityReviewDialog"));
+    QVERIFY(review);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "openReview"));
+    QVERIFY(!review->property("visible").toBool());
+
+    scene.app->setMaintainerToolsVisible(true);
+    QTRY_VERIFY(scene.item(open, true));
+    QVERIFY(scene.click(open));
+    QTRY_VERIFY(review->property("visible").toBool());
+    QTRY_VERIFY(review->property("configured").toBool());
+    QCOMPARE(review->property("filter").toString(), QStringLiteral("community"));
+    QCOMPARE(qmlList(review->property("rows")).size(), 5);
+    auto *filter = scene.item(QStringLiteral("dutyCommunityReviewFilter"), true);
+    QVERIFY(filter && filter->property("naturalWidth").toReal() > 0);
+    QVERIFY(filter->width() >= filter->property("naturalWidth").toReal() - 1);
+    auto *entries = scene.item(QStringLiteral("dutyCommunityReviewEntries"), true);
+    QVERIFY(entries);
+    scene.mainWindow()->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(scene.mainWindow()));
+    entries->forceActiveFocus();
+    QTRY_VERIFY(entries->hasActiveFocus());
+    QTest::keyClick(scene.mainWindow(), Qt::Key_Down);
+    QTRY_COMPARE(entries->property("currentIndex").toInt(), 1);
+    QTest::keyClick(scene.mainWindow(), Qt::Key_Up);
+    QTRY_COMPARE(entries->property("currentIndex").toInt(), 0);
+    auto pick = qmlMap(review->property("current"));
+    QCOMPARE(pick.value(QStringLiteral("status")).toString(), QStringLiteral("community"));
+    QCOMPARE(pick.value(QStringLiteral("revision")).toInt(), 1);
+    const QString id = pick.value(QStringLiteral("id")).toString();
+
+    QVERIFY(scene.click(apply));
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
+    QCOMPARE(qmlList(review->property("rows")).size(), 5);
+    QVERIFY(!scene.item(apply, true)->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_visible"));
+    QCOMPARE(qmlList(review->property("rows")).size(), 4);
+    QCOMPARE(scene.item(QStringLiteral("dutyCommunityReviewOutcome"), true)->property("text").toString(),
+             s("共享库已显示新的核验状态。"));
+
+    auto *verifiedLabel = visibleText(filter, s("已核验"));
+    QVERIFY(verifiedLabel);
+    QTest::mouseClick(scene.mainWindow(), Qt::LeftButton, {},
+        verifiedLabel->mapToScene(QPointF(verifiedLabel->width() / 2, verifiedLabel->height() / 2)).toPoint());
+    QTRY_COMPARE(review->property("filter").toString(), QStringLiteral("verified"));
+    const auto verified = qmlList(review->property("rows"));
+    QCOMPARE(verified.size(), 2);
+    const auto updated = std::find_if(verified.cbegin(), verified.cend(), [&id](const QVariant &item) {
+        return item.toMap().value(QStringLiteral("id")).toString() == id;
+    });
+    QVERIFY(updated != verified.cend());
+    QCOMPARE(updated->toMap().value(QStringLiteral("revision")).toInt(), 2);
+
+    entries->setProperty("currentIndex", static_cast<int>(std::distance(verified.cbegin(), updated)));
+    QCOMPARE(scene.item(apply, true)->property("text").toString(), s("改为未核验"));
+    QVERIFY(scene.click(apply));
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
+    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_visible"));
+    QCOMPARE(qmlList(review->property("rows")).size(), 1);
 }
 
 void DutyCommunityLibraryTests::localPageAcceptsOnlyValidOffsets()

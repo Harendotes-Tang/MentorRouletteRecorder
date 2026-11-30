@@ -774,7 +774,7 @@ class CommunityLikeTests(unittest.TestCase):
         return {"id": comment, "node_id": node, "user": {"login": "github-actions[bot]", "type": "Bot"},
                 "body": publisher.like_marker(identifier) + "\nLike"}
 
-    def run_likes(self, entries, ledger, comments, reactions, *, likes_file=None):
+    def run_likes(self, entries, ledger, comments, reactions, *, likes_file=None, push=None):
         """refresh_likes against stubs: `comments` per Issue, `reactions` {node: count or None}."""
         posted, commits = [], []
 
@@ -796,7 +796,7 @@ class CommunityLikeTests(unittest.TestCase):
                 errors = [{"type": "NOT_FOUND", "path": ["nodes", index]} for index, node in enumerate(nodes) if node is None]
                 return subprocess.CompletedProcess(args, 1 if errors else 0,
                                                    json.dumps({"data": {"nodes": nodes}, "errors": errors}).encode())
-            return subprocess.CompletedProcess(args, 0)
+            return subprocess.CompletedProcess(args, push() if push and args[0:2] == ("git", "push") else 0)
 
         with tempfile.TemporaryDirectory() as folder:
             likes_path, ledger_path = Path(folder) / "likes.json", Path(folder) / "submissions.json"
@@ -815,6 +815,33 @@ class CommunityLikeTests(unittest.TestCase):
             written = (json.loads(likes_path.read_bytes()) if likes_path.exists() else None,
                        json.loads(ledger_path.read_bytes()) if ledger_path.exists() else None)
         return posted, [args for args in commits if args[0] == "commit"], written
+
+    def test_rejected_likes_push_reloads_main_and_reads_current_reactions(self):
+        first, second = self.entry(1, issue=5), self.entry(2, issue=6)
+        first_id, second_id = first["id"], second["id"]
+        entries = {first_id: first, second_id: second}
+        links = {first_id: {"issue": 5, "comment": 2400000101, "node": "IC_first"},
+                 second_id: {"issue": 6, "comment": 2400000102, "node": "IC_second"}}
+        ledger = {"schema_version": 1, "issues": {}, "likes": links}
+        reactions = {"IC_first": 1, "IC_second": 2}
+        attempts = 0
+
+        def push():
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                del entries[second_id]
+                reactions["IC_first"] = 3
+                return 1
+            return 0
+
+        posted, commits, (likes, saved_ledger) = self.run_likes(entries, ledger, {}, reactions, push=push)
+        self.assertIsNone(self.error)
+        self.assertEqual([], posted)
+        self.assertEqual(2, attempts)
+        self.assertEqual(2, len(commits))
+        self.assertEqual({first_id: {"issue": 5, "comment": 2400000101, "count": 3}}, likes["likes"])
+        self.assertEqual({first_id: links[first_id]}, saved_ledger["likes"])
 
     def test_each_live_entry_gets_one_like_comment_and_its_count(self):
         live, recovered, withdrawn = self.entry(1, issue=5), self.entry(2, issue=5), self.entry(3, issue=6, status="withdrawn")

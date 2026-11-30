@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Community;
+using MentorRecorder.Collector.Speech;
 using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.UnitTests;
@@ -57,6 +58,12 @@ internal static class CommunityTestData
             ["snapshot_sha256"] = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
         };
         return (Encoding.UTF8.GetBytes(index.ToJsonString()), bytes);
+    }
+
+    internal sealed class TestProtector : ISecretProtector
+    {
+        public byte[] Protect(byte[] plaintext) => plaintext.Select(value => (byte)(value ^ 0x42)).ToArray();
+        public byte[] Unprotect(byte[] ciphertext) => Protect(ciphertext);
     }
 
     internal sealed class TestTime : TimeProvider

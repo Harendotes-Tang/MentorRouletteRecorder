@@ -1,5 +1,14 @@
 # IPC 契约变更记录 / IPC contract changelog
 
+## 2026-11-30 · 共享库原生点赞
+
+- `DutyCommunity` 增加 `like_state`（公开条目 `id`）和 `like_set`（公开条目 `id` 与目标 `liked`）。确认后返回 `like_ready`、本人是否 `liked`、公开总数 `count` 与 64 位 `comment`。授权复用玩家设备登录。
+
+## 2026-11-30 · 共享库核验管理
+
+- `DutyCommunity` 新增 `review_info`、`review_dispatch`、`review_run` 和 `review_refresh`。提交只接受公开 ID、当前正整数修订号及目标 `community` 或 `verified`，成功接单时返回 `review_queued` 和支持 64 位的 `workflow_run_id`。
+- `review_run` 按运行编号查询，返回进行中、成功、失败或查询错误。运行成功后由 `review_refresh` 立即重读公开快照。凭据不经过 IPC。
+
 ## 2026-11-28 · 统计浮窗的副本阶段
 
 - `GetCurrentRun` 增加可选 `duty_phase`。国服指定版本的水滩村试点使用 `unknown`、`trash1` 至 `trash3`、`boss1` 至 `boss3`。通关、退出或失去本次运行后省略字段。

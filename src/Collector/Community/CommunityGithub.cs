@@ -7,33 +7,44 @@ namespace MentorRecorder.Collector.Community;
 
 internal sealed class CommunityGithub(string dataDirectory, string? clientId = null,
     Func<HttpMethod, string, string?, HttpContent?, CancellationToken, Task<JsonObject>>? transport = null,
-    TimeProvider? timeProvider = null, ISecretProtector? protector = null)
+    TimeProvider? timeProvider = null, ISecretProtector? protector = null, string? actionsToken = null)
 {
     private const string DeviceUrl = CommunityHttp.Github + "/login/device";
     private const string TokenUrl = CommunityHttp.Github + "/login/oauth/access_token";
     private const string Grant = "urn:ietf:params:oauth:grant-type:device_code";
     private const string IssueUrl = CommunityHttp.Api + "/issues";
+    private const string ReactionGroups =
+        "reactionGroups { content viewerHasReacted reactors(first: 1) { totalCount } }";
+    private const string ReviewWorkflow = "publish-community-content.yml";
+    private const long MaxRunId = 9_007_199_254_740_991;
+    private const string ActionsTokenVariable = "MENTORRECORDER_COMMUNITY_ACTIONS_TOKEN";
     internal const string IssueMarker = "<!-- mentor-recorder:community-content:v1 -->";
     private readonly SpeechKeyStore _tokens = new(dataDirectory,
         protector ?? DpapiProtector.ForPurpose("MentorRecorder.community-github.v1"), "community-github.bin");
     private readonly object _gate = new();
     private readonly string? _clientId = clientId ?? ConfiguredClientId();
+    private readonly string? _actionsToken = ConfiguredActionsToken(actionsToken);
     private readonly Func<HttpMethod, string, string?, HttpContent?, CancellationToken, Task<JsonObject>> _transport =
         transport ?? CommunityHttp.GithubAsync;
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private ActiveRequest? _active;
     private DeviceGrant? _grant;
     private JsonObject? _account;
+    private DateTimeOffset _likeRetryAt;
     private CommunityLibrary.RequestRecord? _lastRequest;
 
     internal bool Configured => _clientId is not null;
+    internal bool ReviewConfigured => _actionsToken is not null;
 
-    internal async Task<JsonObject> RequestAsync(string action, JsonObject payload, CancellationToken cancellationToken)
+    internal async Task<JsonObject> RequestAsync(string action, JsonObject payload, CancellationToken cancellationToken,
+        CommunityLibrary? library = null)
     {
         if (transport is null && Environment.GetEnvironmentVariable("MR_DISABLE_DUTY_COMMUNITY") == "1"
             && action is not ("cancel" or "sign_out"))
             return Result("offline");
         cancellationToken.ThrowIfCancellationRequested();
+        if (action == "review_info")
+            return Result(ReviewConfigured ? "review_ready" : "review_unconfigured");
         ActiveRequest request;
         lock (_gate)
         {
@@ -48,7 +59,7 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
         string? outcome = null;
         try
         {
-            var result = await RunAsync(action, payload, request, cancellationToken).ConfigureAwait(false);
+            var result = await RunAsync(action, payload, request, cancellationToken, library).ConfigureAwait(false);
             outcome = result["status"]?.GetValue<string>();
             return result;
         }
@@ -75,8 +86,11 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
     internal CommunityLibrary.RequestRecord? LastRequest => Volatile.Read(ref _lastRequest);
 
     private async Task<JsonObject> RunAsync(string action, JsonObject payload, ActiveRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, CommunityLibrary? library)
     {
+        if (action is "review_dispatch" or "review_run")
+            return await ReviewAsync(action, payload, library, request, cancellationToken).ConfigureAwait(false);
+
         try
         {
             if (action == "issue_status")
@@ -91,8 +105,15 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
                 "poll" => await PollAsync(request, cancellationToken).ConfigureAwait(false),
                 "account" => await AccountAsync(request, cancellationToken).ConfigureAwait(false),
                 "submit" => await SubmitAsync(payload, request, cancellationToken).ConfigureAwait(false),
+                "like_state" or "like_set" => await LikeAsync(action, payload, library, request, cancellationToken)
+                    .ConfigureAwait(false),
                 _ => throw new FormatException("invalid_action"),
             };
+        }
+        catch (CommunityHttp.RateLimited error) when (action is "like_state" or "like_set")
+        {
+            _likeRetryAt = error.RetryAt;
+            return Result("like_rate_limited");
         }
         catch (Exception error) when (error is HttpRequestException or IOException or UnauthorizedAccessException
             or System.Security.Cryptography.CryptographicException ||
@@ -104,7 +125,7 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
                     return Result("cancelled");
                 if (!request.Superseded && error is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized })
                 {
-                    if (action is "account" or "submit")
+                    if (action is "account" or "submit" or "like_state" or "like_set")
                         return ClearAccount();
                     if (action == "poll")
                     {
@@ -117,8 +138,199 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
             // account lookup) created nothing on GitHub; one that failed after may have.
             if (action == "submit")
                 return Result(request.Posted ? "submit_unconfirmed" : "submit_not_sent");
+            if (action == "like_set" && request.Posted)
+                return Result("like_unconfirmed");
             return Result("temporarily_unavailable");
         }
+    }
+
+    /// <summary>Reads or sets the signed-in player's reaction on the verified publication comment.</summary>
+    private async Task<JsonObject> LikeAsync(string action, JsonObject payload, CommunityLibrary? library,
+        ActiveRequest request, CancellationToken token)
+    {
+        var id = CommunityContent.String(payload, "id", 36);
+        if (!CommunityContent.IsId(id))
+            throw new FormatException("invalid_id");
+        bool? desired = action == "like_set" ? CommunityContent.Boolean(payload, "liked") : null;
+        if (library?.Online != true)
+            return Result("offline");
+        if (_clock.GetUtcNow() < _likeRetryAt)
+            return Result("like_rate_limited");
+        if (library.PublishedLike(id) is not { } like)
+            return Result("like_unavailable");
+        var access = await AccessAsync(request, token).ConfigureAwait(false);
+        if (access is null)
+            return Result("signed_out");
+
+        JsonObject comment;
+        try
+        {
+            comment = await Send(request, HttpMethod.Get,
+                IssueUrl + "/comments/" + like.Comment.ToString(CultureInfo.InvariantCulture), access, null, token)
+                .ConfigureAwait(false);
+        }
+        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+        {
+            return Result("like_unavailable");
+        }
+        var expectedIssue = IssueUrl + "/" + like.Issue.ToString(CultureInfo.InvariantCulture);
+        if (CommunityContent.Integer64(comment, "id") != like.Comment ||
+            CommunityContent.String(comment, "issue_url", 200) != expectedIssue ||
+            comment["user"] is not JsonObject author ||
+            CommunityContent.String(author, "login", 64) != "github-actions[bot]" ||
+            CommunityContent.String(comment, "body", 4096, multiline: true, legacy: true)
+                .Split('\n', 2)[0].TrimEnd('\r') != $"<!-- mr-community-like:{id} -->")
+            return Result("like_unavailable");
+        var node = CommunityContent.String(comment, "node_id", 100);
+        if (node.Length == 0 || !node.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '='))
+            return Result("like_unavailable");
+        // A refresh may have replaced the comment, or the player may have signed out during the GET.
+        if (!library.Online || library.PublishedLike(id) is not { } current ||
+            current.Issue != like.Issue || current.Comment != like.Comment)
+            return Result("like_unavailable");
+
+        var field = desired switch { true => "addReaction", false => "removeReaction", null => "node" };
+        var query = desired is null
+            ? "query($id: ID!) { node(id: $id) { ... on IssueComment { " + ReactionGroups + " } } }"
+            : "mutation($id: ID!) { " + field + "(input: {subjectId: $id, content: THUMBS_UP}) { " + ReactionGroups + " } }";
+        Task<JsonObject> pending;
+        lock (_gate)
+        {
+            if (request.Superseded)
+                return Result("signed_out");
+            request.Posted = desired is not null;
+            pending = Send(request, HttpMethod.Post, CommunityHttp.GraphQl, access, CommunityHttp.Json(new JsonObject
+            {
+                ["query"] = query,
+                ["variables"] = new JsonObject { ["id"] = node },
+            }), token);
+        }
+        try
+        {
+            var reply = await pending.ConfigureAwait(false);
+            if (request.Superseded)
+                return Result("signed_out");
+            if (reply["errors"] is JsonArray errors && errors.OfType<JsonObject>().Any(error =>
+                error["type"] is JsonValue type && type.TryGetValue<string>(out var name) && name == "RATE_LIMITED"))
+            {
+                _likeRetryAt = _clock.GetUtcNow().AddMinutes(1);
+                return Result("like_rate_limited");
+            }
+            return ParseLike(reply, field, like.Comment, desired);
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or FormatException)
+        {
+            return Result(desired is null ? "temporarily_unavailable" : "like_unconfirmed");
+        }
+    }
+
+    private static JsonObject ParseLike(JsonObject reply, string field, long comment, bool? desired)
+    {
+        var failure = desired is null ? "temporarily_unavailable" : "like_unconfirmed";
+        if (reply["errors"] is JsonArray { Count: > 0 } || reply["data"] is not JsonObject data ||
+            data[field] is not JsonObject subject || subject["reactionGroups"] is not JsonArray groups)
+            return Result(failure);
+        var thumbs = groups.OfType<JsonObject>().FirstOrDefault(group =>
+            group["content"] is JsonValue value && value.TryGetValue<string>(out var name) && name == "THUMBS_UP");
+        var count = 0;
+        var liked = false;
+        if (thumbs is not null && (thumbs["reactors"] is not JsonObject reactors ||
+            reactors["totalCount"] is not JsonValue total || !total.TryGetValue<int>(out count) || count < 0 ||
+            thumbs["viewerHasReacted"] is not JsonValue viewer || !viewer.TryGetValue<bool>(out liked)))
+            return Result(failure);
+        if (desired is bool target && liked != target)
+            return Result(failure);
+        return new JsonObject
+        {
+            ["status"] = "like_ready", ["liked"] = liked,
+            ["count"] = Math.Min(count, CommunityLibrary.MaxLikeCount), ["comment"] = comment,
+        };
+    }
+
+    /// <summary>Runs the fixed public repository's review workflow with the separate Actions credential.</summary>
+    private async Task<JsonObject> ReviewAsync(string action, JsonObject payload, CommunityLibrary? library,
+        ActiveRequest request, CancellationToken cancellationToken)
+    {
+        if (_actionsToken is null)
+            return Result("review_unconfigured");
+
+        try
+        {
+            if (action == "review_run")
+            {
+                var runId = CommunityContent.Integer64(payload, "workflow_run_id");
+                if (runId is <= 0 or > MaxRunId)
+                    throw new FormatException("invalid_workflow_run_id");
+                var run = await Send(request, HttpMethod.Get,
+                    CommunityHttp.ActionsApi + "/runs/" + runId.ToString(CultureInfo.InvariantCulture),
+                    _actionsToken, null, cancellationToken).ConfigureAwait(false);
+                if (CommunityContent.Integer64(run, "id") != runId ||
+                    CommunityContent.String(run, "path", 160) != ".github/workflows/" + ReviewWorkflow)
+                    return Result("review_unavailable");
+                if (CommunityContent.String(run, "status", 32) != "completed")
+                    return Result("review_pending");
+                return Result(CommunityContent.String(run, "conclusion", 32) == "success"
+                    ? "review_succeeded" : "review_failed");
+            }
+
+            var id = CommunityContent.String(payload, "id", 36);
+            var revision = CommunityContent.Integer(payload, "revision");
+            var target = CommunityContent.String(payload, "target_status", 12);
+            if (!CommunityContent.IsId(id) || revision < 1 || target is not ("community" or "verified"))
+                return Result("review_invalid");
+            if (library?.Online != true)
+                return Result("offline");
+            var current = library.ReviewStatus(id, revision);
+            if (current is null)
+                return Result("review_stale");
+            if (current is not ("community" or "verified") || current == target)
+                return Result("review_invalid");
+
+            var dispatch = await Send(request, HttpMethod.Post,
+                CommunityHttp.ActionsApi + "/workflows/" + ReviewWorkflow + "/dispatches", _actionsToken,
+                CommunityHttp.Json(new JsonObject
+                {
+                    ["ref"] = "main",
+                    ["inputs"] = new JsonObject
+                    {
+                        ["content_id"] = id, ["revision"] = revision.ToString(CultureInfo.InvariantCulture),
+                        ["status"] = target,
+                    },
+                }), cancellationToken).ConfigureAwait(false);
+            var acceptedRun = CommunityContent.Integer64(dispatch, "workflow_run_id");
+            return acceptedRun is > 0 and <= MaxRunId
+                ? new JsonObject { ["status"] = "review_queued", ["workflow_run_id"] = acceptedRun }
+                : Result("review_unconfirmed");
+        }
+        catch (HttpRequestException error) when (action == "review_run" && error.StatusCode == HttpStatusCode.NotFound)
+        {
+            // The dispatch may already have returned the run ID while Actions is still exposing it.
+            return Result("review_unavailable");
+        }
+        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Unauthorized or
+            HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+        {
+            return Result("review_denied");
+        }
+        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.BadRequest or
+            HttpStatusCode.UnprocessableEntity)
+        {
+            return Result("review_invalid");
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException ||
+            (request.SentAt is not null && error is (FormatException or System.Text.Json.JsonException)) ||
+            (error is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            return Result(action == "review_dispatch" && request.SentAt is not null
+                ? "review_unconfirmed" : "review_unavailable");
+        }
+    }
+
+    private static string? ConfiguredActionsToken(string? supplied)
+    {
+        var token = supplied ?? Environment.GetEnvironmentVariable(ActionsTokenVariable);
+        return token is { Length: > 11 and <= 256 } && token.StartsWith("github_pat_", StringComparison.Ordinal)
+            && token.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') ? token : null;
     }
 
     // Called under _gate. A superseded auth request can finish its network call independently

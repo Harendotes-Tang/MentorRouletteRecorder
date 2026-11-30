@@ -27,6 +27,7 @@
 #include <QTest>
 #include <QTextStream>
 #include <QTimer>
+#include <QtMath>
 #include <memory>
 
 namespace {
@@ -414,9 +415,8 @@ void AchievementProgressTests::dashboardUsesUncappedPercentAndMilestoneSignal()
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
-// The achievement row holds the stat grid and 当前导随. A ninth card (中途加入 or 未知结果)
-// adds a third grid row; the row must grow with it instead of staying 340 px and letting
-// 当前导随 slide under 完成趋势 (found in the 1.8.0 candidate, 2026-10-27).
+// A ninth stat card expands the narrow grid to three rows without overlapping the chart.
+// At a wide window size it fits in two rows inside the centered dashboard.
 void AchievementProgressTests::dashboardTopRowGrowsForAThirdRowOfStatCards()
 {
     Scene scene;
@@ -466,6 +466,19 @@ void AchievementProgressTests::dashboardTopRowGrowsForAThirdRowOfStatCards()
         QTRY_VERIFY2(bottom(current) <= bottom(row) + 0.5, qPrintable(where()));
         QVERIFY2(bottom(current) <= top(trend) + 0.5, qPrintable(where()));
     }
+    auto *content = qobject_cast<QQuickItem *>(scene.find("dashboardContent"));
+    const auto *grid = current->parentItem()->childItems().value(0);
+    QVERIFY(content && grid);
+    QCOMPARE(grid->property("cardRows").toInt(), 3);
+    scene.window()->resize(1920, 1080);
+    QTRY_COMPARE(content->width(), 1440.0);
+    const qreal available = scene.find("dashboard")->property("availableWidth").toReal();
+    QCOMPARE(content->x(), qreal(qFloor((available - content->width()) / 2)));
+    QTRY_COMPARE(grid->property("cardRows").toInt(), 2);
+    QTRY_VERIFY(bottom(current) <= top(trend) + 0.5);
+    scene.window()->resize(1100, 760);
+    QTRY_COMPARE(content->x(), 0.0);
+    QTRY_COMPARE(grid->property("cardRows").toInt(), 3);
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

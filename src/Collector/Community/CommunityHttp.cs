@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -7,8 +8,34 @@ namespace MentorRecorder.Collector.Community;
 
 internal sealed class CommunityHttp
 {
+    internal sealed class RateLimited(DateTimeOffset retryAt) : HttpRequestException
+    {
+        internal DateTimeOffset RetryAt { get; } = retryAt;
+    }
+
+    private static DateTimeOffset? RateLimitUntil(HttpResponseMessage response)
+    {
+        var retry = response.Headers.RetryAfter;
+        var exhausted = response.Headers.TryGetValues("x-ratelimit-remaining", out var remaining) && remaining.Contains("0");
+        if (response.StatusCode != HttpStatusCode.TooManyRequests &&
+            (response.StatusCode != HttpStatusCode.Forbidden || (retry is null && !exhausted)))
+            return null;
+        var now = DateTimeOffset.UtcNow;
+        var retryAt = retry?.Date ?? (retry?.Delta is { } delay ? now + delay : now.AddMinutes(1));
+        if (exhausted && response.Headers.TryGetValues("x-ratelimit-reset", out var values) &&
+            long.TryParse(values.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out var reset) &&
+            reset >= 0 && reset <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+        {
+            var resetAt = DateTimeOffset.FromUnixTimeSeconds(reset);
+            if (resetAt > retryAt) retryAt = resetAt;
+        }
+        return retryAt > now ? retryAt : now.AddMinutes(1);
+    }
+
     internal const string Repository = "Harendotes-Tang/MentorRecorder-Calibrations";
     internal const string Api = "https://api.github.com/repos/" + Repository;
+    internal const string ActionsApi = Api + "/actions";
+    internal const string GraphQl = "https://api.github.com/graphql";
     internal const string Github = "https://github.com";
     internal const string RawRoot = "https://raw.githubusercontent.com/" + Repository + "/";
     internal const string MirrorRoot = "https://api.gitcode.com/api/v5/repos/" + Repository + "/raw/";
@@ -115,13 +142,25 @@ internal sealed class CommunityHttp
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
         using var request = new HttpRequestMessage(method, url) { Content = content };
         request.Headers.UserAgent.ParseAdd("MentorRecorder-Community/1");
-        request.Headers.Accept.ParseAdd("application/json");
+        if (url.StartsWith(ActionsApi + "/", StringComparison.Ordinal))
+        {
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+            // This version returns the specific run ID in the dispatch response.
+            request.Headers.Add("X-GitHub-Api-Version", "2026-03-10");
+        }
+        else
+        {
+            request.Headers.Accept.ParseAdd("application/json");
+        }
         if (token is not null)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
             .ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
+        if ((url == GraphQl || url.StartsWith(Api + "/issues/comments/", StringComparison.Ordinal)) &&
+            RateLimitUntil(response) is { } retryAt)
+            throw new RateLimited(retryAt);
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength > maxBytes)
             throw new FormatException("download_limit");

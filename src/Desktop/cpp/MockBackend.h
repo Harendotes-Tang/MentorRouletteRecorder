@@ -158,6 +158,7 @@ public:
     void setUpdateDownloadSupported(bool supported) { m_updateDownloadSupported = supported; }
     /// Test and --mock-open-community seam: the public library as allowed and refreshed.
     void setCommunityLibraryFetched(bool fetched) { m_communityOnline = m_communityFetched = fetched; }
+    void setCommunityGithubConfigured(bool configured) { m_communityGithubConfigured = configured; }
     bool updateDownloadSupported() const { return m_updateDownloadSupported; }
     /// A held state for screenshots and tests: "downloading" (45 %), "verifying",
     /// "ready" or "failed". Also makes a newer version known. A held download
@@ -583,10 +584,16 @@ private:
     bool m_updateAvailable = false;
     bool m_updateDownloadSupported = true;
     QJsonArray m_communityLocal;
+    QJsonArray m_communityPublic;
+    QJsonObject m_pendingCommunityReview;
+    qint64 m_communityPublicGeneration = 1;
     qint64 m_communityGeneration = 0;
     bool m_communitySeeded = false;
     bool m_communityOnline = false;
     bool m_communityFetched = false;
+    bool m_communityGithubConfigured = false;
+    bool m_communitySignedIn = false;
+    QSet<QString> m_communityLiked;
     /// $defs/UpdateDownload.state, and the rest of the simulated download.
     QString m_updateDownloadState = QStringLiteral("IDLE");
     qint64 m_updateReceivedBytes = 0;

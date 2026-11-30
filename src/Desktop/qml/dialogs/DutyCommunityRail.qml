@@ -217,6 +217,7 @@ Rectangle {
                     variant: "ghost"
                     implicitWidth: implicitHeight
                     iconName: "refresh-cw"
+                    iconSpinning: rail.store.refreshing
                     Accessible.name: qsTr("刷新共享库")
                     tip: qsTr("刷新共享库")
                     enabled: rail.store.online && !rail.store.refreshing

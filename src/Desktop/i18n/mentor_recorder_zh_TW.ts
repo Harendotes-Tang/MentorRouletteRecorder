@@ -6196,6 +6196,18 @@ SHA256：%3</translation>
         <source>职业</source>
         <translation>職業</translation>
     </message>
+    <message>
+        <source>已点赞 %1</source>
+        <translation>已按讚 %1</translation>
+    </message>
+    <message>
+        <source>点击取消点赞</source>
+        <translation>點擊取消按讚</translation>
+    </message>
+    <message>
+        <source>给这条内容点赞</source>
+        <translation>為這個項目按讚</translation>
+    </message>
 </context>
 <context>
     <name>DutyCommunityDialog</name>
@@ -6771,9 +6783,41 @@ SHA256：%3</translation>
         <source>投稿的内容共享库里都已经有了，没有重复发布。</source>
         <translation>投稿的內容共享庫裡都已經有了，沒有重複發布。</translation>
     </message>
+    <message>
+        <source>此条目的点赞暂不可用，请刷新共享库后重试。</source>
+        <translation>這個項目暫時無法按讚，請重新整理共享庫後再試。</translation>
+    </message>
+    <message>
+        <source>暂时无法确认点赞结果，正在重新查询。</source>
+        <translation>暫時無法確認按讚結果，正在重新查詢。</translation>
+    </message>
+    <message>
+        <source>共享库点赞</source>
+        <translation>共享庫按讚</translation>
+    </message>
+    <message>
+        <source>此版本尚未配置应用内点赞，可在 GitHub 上点赞或取消。</source>
+        <translation>此版本尚未設定應用程式內按讚，可到 GitHub 按讚或取消。</translation>
+    </message>
+    <message>
+        <source>首次点赞需要授权 GitHub，之后可以在软件内点赞或取消。</source>
+        <translation>首次按讚需要授權 GitHub，之後可在應用程式內按讚或取消。</translation>
+    </message>
+    <message>
+        <source>在 GitHub 点赞</source>
+        <translation>在 GitHub 按讚</translation>
+    </message>
+    <message>
+        <source>GitHub 请求过于频繁，请稍后再试。</source>
+        <translation>GitHub 請求過於頻繁，請稍後再試。</translation>
+    </message>
 </context>
 <context>
     <name>DutyCommunityEditor</name>
+    <message>
+        <source>自定义</source>
+        <translation>自訂</translation>
+    </message>
     <message>
         <source>新建宏</source>
         <translation>新增巨集</translation>
@@ -7218,6 +7262,117 @@ SHA256：%3</translation>
     <message>
         <source>允许共享库联网</source>
         <translation>允許共享庫連線</translation>
+    </message>
+</context>
+<context>
+    <name>DutyCommunityReview</name>
+    <message>
+        <source>核验管理</source>
+        <translation>核驗管理</translation>
+    </message>
+    <message>
+        <source>正在提交核验更新…</source>
+        <translation>正在提交核驗更新…</translation>
+    </message>
+    <message>
+        <source>GitHub 工作流正在处理。</source>
+        <translation>GitHub 工作流程正在處理。</translation>
+    </message>
+    <message>
+        <source>工作流尚未完成。可继续查询或查看运行。</source>
+        <translation>工作流程尚未完成。可繼續查詢或查看執行。</translation>
+    </message>
+    <message>
+        <source>工作流已完成，正在等待共享库刷新。</source>
+        <translation>工作流程已完成，正在等待共享庫重新整理。</translation>
+    </message>
+    <message>
+        <source>共享库已显示新的核验状态。</source>
+        <translation>共享庫已顯示新的核驗狀態。</translation>
+    </message>
+    <message>
+        <source>条目又有更新，请以当前共享库状态为准。</source>
+        <translation>條目再次更新，請以目前的共享庫狀態為準。</translation>
+    </message>
+    <message>
+        <source>条目修订已改变，请刷新后重新核验。</source>
+        <translation>條目修訂已變更，請重新整理後再核驗。</translation>
+    </message>
+    <message>
+        <source>工作流未完成更新，请查看运行。</source>
+        <translation>工作流程未完成更新，請查看執行。</translation>
+    </message>
+    <message>
+        <source>提交结果无法确认，请先在 GitHub 检查工作流。</source>
+        <translation>無法確認提交結果，請先在 GitHub 檢查工作流程。</translation>
+    </message>
+    <message>
+        <source>GitHub 拒绝了请求，请检查此仓库的 Actions 写授权。</source>
+        <translation>GitHub 拒絕了請求，請檢查此儲存庫的 Actions 寫入授權。</translation>
+    </message>
+    <message>
+        <source>暂时无法查询工作流，可继续查询。</source>
+        <translation>暫時無法查詢工作流程，可繼續查詢。</translation>
+    </message>
+    <message>
+        <source>配置维护者专用的 GitHub Actions 凭据后可更新状态。</source>
+        <translation>設定維護者專用的 GitHub Actions 憑證後可更新狀態。</translation>
+    </message>
+    <message>
+        <source>请先在共享库允许联网，以便更新和刷新核验状态。</source>
+        <translation>請先在共享庫允許連線，以便更新和重新整理核驗狀態。</translation>
+    </message>
+    <message>
+        <source>刷新</source>
+        <translation>重新整理</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>關閉</translation>
+    </message>
+    <message>
+        <source>未核验</source>
+        <translation>未核驗</translation>
+    </message>
+    <message>
+        <source>已核验</source>
+        <translation>已核驗</translation>
+    </message>
+    <message>
+        <source>正在刷新…</source>
+        <translation>正在重新整理…</translation>
+    </message>
+    <message>
+        <source>没有符合条件的条目</source>
+        <translation>沒有符合條件的條目</translation>
+    </message>
+    <message>
+        <source>%1 · 公开修订 %2</source>
+        <translation>%1 · 公開修訂 %2</translation>
+    </message>
+    <message>
+        <source>投稿 #%1</source>
+        <translation>投稿 #%1</translation>
+    </message>
+    <message>
+        <source>标记为已核验</source>
+        <translation>標記為已核驗</translation>
+    </message>
+    <message>
+        <source>改为未核验</source>
+        <translation>改為未核驗</translation>
+    </message>
+    <message>
+        <source>继续查询</source>
+        <translation>繼續查詢</translation>
+    </message>
+    <message>
+        <source>查看运行</source>
+        <translation>查看執行</translation>
+    </message>
+    <message>
+        <source>打开工作流</source>
+        <translation>開啟工作流程</translation>
     </message>
 </context>
 <context>

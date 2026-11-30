@@ -178,11 +178,16 @@ class WorkflowSecurityTests(unittest.TestCase):
         self.assertEqual(["publish-calibration", "publish-calibration"], groups(WORKFLOW))
         self.assertEqual(["evidence-intake"], groups(EVIDENCE_WORKFLOW))
         self.assertEqual(["evidence-intake"], groups(REPORT_WORKFLOW))
-        self.assertEqual(["publish-community"], groups(WORKFLOW.with_name("publish-community-content.yml")))
+        community = WORKFLOW.with_name("publish-community-content.yml")
+        self.assertEqual(["publish-community"], groups(community))
         for path in sorted((PUBLIC / ".github" / "workflows").glob("*.yml")):
             if path != WORKFLOW:
                 with self.subTest(path.name):
                     self.assertNotIn("publish-calibration", groups(path))
+        if yaml is None:
+            self.skipTest(YAML_MISSING)
+        concurrency = yaml.safe_load(community.read_text(encoding="utf-8"))["jobs"]["publish"]["concurrency"]
+        self.assertEqual({"group": "publish-community", "queue": "max", "cancel-in-progress": False}, concurrency)
 
     def test_actions_are_pinned_to_a_commit_id_and_taken_from_the_main_ci_set(self):
         used = assert_every_action_is_pinned(self, self.text, "publish-calibration.yml")

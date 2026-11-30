@@ -42,6 +42,16 @@ ApplicationWindow {
         Runtime.app.reflectionPromptClosed()
     }
 
+    // Keep the page visible at ordinary sizes and center its working area on wide windows.
+    component WorkspacePageHost: PageHost {
+        required property int contentWidthLimit
+        objectName: "mainWorkspacePage_" + index
+        width: Math.min(parent.width, contentWidthLimit)
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+    }
+
     width: 1280
     height: 800
     minimumWidth: 1100
@@ -1030,11 +1040,11 @@ ApplicationWindow {
                                 objectName: "navCurrentPlate"
                                 width: parent.width
                                 target: {
-                                    for (let i = 0; i < pageEntries.count; ++i) {
-                                        const entry = pageEntries.itemAt(i) as NavItem
-                                        if (entry && entry.current && entry.visible) return entry
-                                    }
-                                    return null
+                                    // Delegate highlights update separately. Select the destination from one page value.
+                                    const page = Runtime.app.currentPage
+                                    const row = pageEntries.model.findIndex(entry => entry.index === page)
+                                    const entry = row >= 0 && row < pageEntries.count ? pageEntries.itemAt(row) : null
+                                    return entry && entry.visible ? entry : null
                                 }
                             }
 
@@ -1062,6 +1072,7 @@ ApplicationWindow {
                                     delegate: NavItem {
                                         required property var modelData
 
+                                        objectName: "mainNavPage_" + modelData.index
                                         visible: modelData.index !== 6 || Runtime.app.maintainerToolsVisible
                                         Layout.fillWidth: true
                                         iconName: modelData.icon
@@ -1214,9 +1225,9 @@ ApplicationWindow {
                         }
                         }
 
-                        PageHost {
+                        WorkspacePageHost {
                             index: 1
-                            anchors.fill: parent
+                            contentWidthLimit: 1440
 
                         HistoryPage {
                             id: historyPage
@@ -1256,27 +1267,27 @@ ApplicationWindow {
                         }
                         }
 
-                        PageHost {
+                        WorkspacePageHost {
                             index: 2
-                            anchors.fill: parent
+                            contentWidthLimit: 1440
 
                         DungeonsPage {
                             anchors.fill: parent
                         }
                         }
 
-                        PageHost {
+                        WorkspacePageHost {
                             index: 3
-                            anchors.fill: parent
+                            contentWidthLimit: 1280
 
                         JobsPage {
                             anchors.fill: parent
                         }
                         }
 
-                        PageHost {
+                        WorkspacePageHost {
                             index: 4
-                            anchors.fill: parent
+                            contentWidthLimit: 1096
 
                         CapturePage {
                             id: capturePage
@@ -1293,18 +1304,18 @@ ApplicationWindow {
                         }
                         }
 
-                        PageHost {
+                        WorkspacePageHost {
                             index: 6
-                            anchors.fill: parent
+                            contentWidthLimit: 1340
 
                         CandidateReviewPage {
                             anchors.fill: parent
                         }
                         }
 
-                        PageHost {
+                        WorkspacePageHost {
                             index: 7
-                            anchors.fill: parent
+                            contentWidthLimit: 1280
                             ReflectionsPage {
                                 id: reflectionsPage
                                 anchors.fill: parent
@@ -1327,9 +1338,9 @@ ApplicationWindow {
                             }
                         }
 
-                        PageHost {
+                        WorkspacePageHost {
                             index: 8
-                            anchors.fill: parent
+                            contentWidthLimit: 1160
                             RecordWorkspacePage {
                                 id: recordWorkspace
                                 anchors.fill: parent
@@ -1339,9 +1350,9 @@ ApplicationWindow {
                             }
                         }
 
-                        PageHost {
+                        WorkspacePageHost {
                             index: 5
-                            anchors.fill: parent
+                            contentWidthLimit: 1040
 
                         SettingsPage {
                             id: settingsPage

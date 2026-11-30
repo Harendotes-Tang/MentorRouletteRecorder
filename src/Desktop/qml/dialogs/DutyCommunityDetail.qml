@@ -143,18 +143,20 @@ ColumnLayout {
                     text: on ? qsTr("已收藏") : qsTr("收藏")
                     onClicked: pane.store.toggleFavorite(pane.row)
                 }
-                // 点赞 happens on GitHub: the button opens the entry's like comment there.
                 AppButton {
                     objectName: "dutyCommunityDetailLike"
+                    readonly property bool liked: !!pane.like && pane.like.liked === true
                     visible: !!pane.like
+                    enabled: pane.store.online && !pane.store.likeRequestId
                     compact: true
                     variant: "ghost"
                     iconName: "thumbs-up"
-                    trailingIconName: "external-link"
-                    // Grouped as the list's count is (1,234), never in exponent form.
-                    text: pane.like ? qsTr("点赞 %1").arg(Number(pane.like.count).toLocaleString(Qt.locale("en_US"), "f", 0)) : ""
-                    tip: qsTr("在 GitHub 上给这一条点 👍（需要登录 GitHub），点赞数大约半小时后更新")
-                    onClicked: pane.store.openLike(pane.item.id)
+                    iconFilled: liked
+                    iconColor: liked ? Theme.accent : "transparent"
+                    text: pane.like ? (liked ? qsTr("已点赞 %1") : qsTr("点赞 %1"))
+                        .arg(Number(pane.like.count).toLocaleString(Qt.locale("en_US"), "f", 0)) : ""
+                    tip: liked ? qsTr("点击取消点赞") : qsTr("给这条内容点赞")
+                    onClicked: pane.store.toggleLike(pane.item.id)
                 }
             }
 

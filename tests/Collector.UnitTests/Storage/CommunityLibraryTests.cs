@@ -1,7 +1,9 @@
 using static MentorRecorder.Collector.UnitTests.CommunityTestData;
+using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Community;
+using MentorRecorder.Collector.Speech;
 using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.UnitTests;
@@ -65,6 +67,122 @@ public sealed class CommunityLibraryTests
     }
 
     [Fact]
+    public async Task NativeLikesRequireTheVerifiedCommentAndSetOnlyThisAccountsReaction()
+    {
+        using var fixture = new TestDatabase();
+        const long comment = 2_400_000_101L;
+        const string client = "publicClientId", access = "ghu_fixture";
+        var (index, bytes) = Publication(1, Published(Draft(NoteId, "reminder", "Liked text"), 1));
+        var likes = Encoding.UTF8.GetBytes(new JsonObject { ["schema_version"] = 1, ["likes"] = new JsonObject
+            { [NoteId] = new JsonObject { ["count"] = 3, ["issue"] = 53, ["comment"] = comment } } }.ToJsonString());
+        var clock = new TestTime();
+        var library = new CommunityLibrary(new CommunityRepository(fixture.Database),
+            new SettingsRepository(fixture.Database, fixture.Clock), (_, file, _, _, _) =>
+                Task.FromResult<byte[]?>(file == "index.json" ? index : file == "likes.json" ? likes : bytes),
+            clock, killSwitch: () => false);
+        library.SetOnline(true);
+        Assert.Equal("ready", Status(await library.RefreshAsync(default)));
+
+        var protector = new TestProtector();
+        var directory = Path.GetDirectoryName(fixture.Path)!;
+        var tokens = new SpeechKeyStore(directory, protector, "community-github.bin");
+        var remoteComment = new JsonObject
+        {
+            ["id"] = comment, ["issue_url"] = CommunityHttp.Api + "/issues/53",
+            ["user"] = new JsonObject { ["login"] = "github-actions[bot]" },
+            ["body"] = $"<!-- mr-community-like:{NoteId} -->\n点赞", ["node_id"] = "IC_test-001",
+        };
+        var reactions = new List<string>();
+        var liked = false;
+        var others = 3;
+        var throttle = true;
+        var network = 0;
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var github = new CommunityGithub(directory, client, timeProvider: clock, protector: protector,
+            actionsToken: "github_pat_fixture", transport: async (method, url, token, body, ct) =>
+            {
+                ++network;
+                Assert.Equal(access, token);
+                if (method == HttpMethod.Get)
+                {
+                    Assert.Equal(CommunityHttp.Api + "/issues/comments/2400000101", url);
+                    if (throttle) throw new CommunityHttp.RateLimited(clock.Now.AddMinutes(2));
+                    return remoteComment;
+                }
+                Assert.Equal(HttpMethod.Post, method);
+                Assert.Equal(CommunityHttp.GraphQl, url);
+                using var content = body!;
+                var payload = JsonNode.Parse(await content.ReadAsStringAsync(ct))!;
+                Assert.Equal("IC_test-001", payload["variables"]!["id"]!.GetValue<string>());
+                var query = payload["query"]!.GetValue<string>();
+                Assert.Contains("viewerHasReacted", query);
+                var field = query.Contains("addReaction") ? "addReaction" :
+                    query.Contains("removeReaction") ? "removeReaction" : "node";
+                reactions.Add(field);
+                if (field != "node")
+                {
+                    Assert.Contains("content: THUMBS_UP", query);
+                    if (field == "addReaction" && !liked && !writing.Task.IsCompleted)
+                    {
+                        writing.SetResult();
+                        await finishWrite.Task.WaitAsync(ct);
+                    }
+                    liked = field == "addReaction";
+                }
+                return new JsonObject { ["data"] = new JsonObject { [field] = new JsonObject
+                {
+                    ["reactionGroups"] = new JsonArray(new JsonObject
+                    {
+                        ["content"] = "THUMBS_UP", ["viewerHasReacted"] = liked,
+                        ["reactors"] = new JsonObject { ["totalCount"] = others + (liked ? 1 : 0) },
+                    }),
+                } } };
+            });
+
+        Task<JsonObject> Request(bool? desired = null)
+        {
+            var payload = new JsonObject { ["id"] = NoteId };
+            if (desired is { } target) payload["liked"] = target;
+            return github.RequestAsync(desired is null ? "like_state" : "like_set", payload, default, library);
+        }
+        void Check(JsonObject result, bool expected, int count)
+        {
+            Assert.Equal("like_ready", Status(result));
+            Assert.Equal(expected, result["liked"]!.GetValue<bool>());
+            Assert.Equal(count, result["count"]!.GetValue<int>());
+            Assert.Equal(comment, result["comment"]!.GetValue<long>());
+        }
+
+        Assert.Equal("signed_out", Status(await Request(true)));
+        Assert.Equal(0, network);
+        tokens.Write(client, $$"""{"access":"{{access}}","expires":{{clock.Now.AddDays(1).ToUnixTimeSeconds()}}}""");
+        Assert.Equal("like_rate_limited", Status(await Request(true)));
+        throttle = false;
+        Assert.Equal("like_rate_limited", Status(await Request()));
+        Assert.Equal(1, network);
+        clock.Now = clock.Now.AddMinutes(3);
+        Check(await Request(), false, 3);
+        var adding = Request(true);
+        await writing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            Assert.Equal("auth_busy", Status(await Request(false)));
+            ++others;
+        }
+        finally { finishWrite.TrySetResult(); }
+        Check(await adding, true, 5);
+        Check(await Request(true), true, 5);
+        Check(await Request(false), false, 4);
+        Check(await Request(false), false, 4);
+        remoteComment["body"] = "<!-- mr-community-like:different-entry -->";
+        Assert.Equal("like_unavailable", Status(await Request(true)));
+        Assert.Equal(["node", "addReaction", "addReaction", "removeReaction", "removeReaction"], reactions);
+        library.SetOnline(false);
+        Assert.Equal("offline", Status(await Request(true)));
+    }
+
+    [Fact]
     public async Task RefreshNeverRollsBackToAnOlderGenerationAndTellsTheSourceWhichRepliesAreUsable()
     {
         using var fixture = new TestDatabase();
@@ -95,6 +213,135 @@ public sealed class CommunityLibraryTests
         Assert.Equal("Newer text", result["entries"]![0]!["body"]!.GetValue<string>());
         Assert.Empty(refused);
     }
+
+    [Fact]
+    public async Task MaintainerReviewDispatchesTheExpectedRevisionAndReadsTheSpecificRun()
+    {
+        using var fixture = new TestDatabase();
+        var library = ReviewLibrary(fixture);
+        var calls = 0;
+        const string workflow = ".github/workflows/publish-community-content.yml";
+        const string credential = "github_pat_fixture";
+        const long runId = 5_000_000_012;
+        var github = new CommunityGithub(Path.GetDirectoryName(fixture.Path)!, clientId: "",
+            actionsToken: credential, transport: async (method, url, token, body, ct) =>
+            {
+                Assert.Equal(credential, token);
+                ++calls;
+                if (method == HttpMethod.Get)
+                {
+                    Assert.Equal(CommunityHttp.ActionsApi + "/runs/" + runId, url);
+                    Assert.Null(body);
+                    return new JsonObject { ["id"] = runId, ["path"] = workflow,
+                        ["status"] = "completed", ["conclusion"] = "success" };
+                }
+
+                Assert.Equal(HttpMethod.Post, method);
+                Assert.Equal(CommunityHttp.ActionsApi + "/workflows/publish-community-content.yml/dispatches", url);
+                var request = JsonNode.Parse(await body!.ReadAsStringAsync(ct))!.AsObject();
+                body.Dispose();
+                Assert.Equal("main", request["ref"]!.GetValue<string>());
+                Assert.True(JsonNode.DeepEquals(request["inputs"], new JsonObject
+                {
+                    ["content_id"] = NoteId, ["revision"] = "3", ["status"] = "verified",
+                }));
+                return new JsonObject { ["workflow_run_id"] = runId };
+            });
+        Assert.Equal("review_ready", Status(await github.RequestAsync("review_info", new(), default)));
+        Assert.Equal("review_stale", Status(await github.RequestAsync("review_dispatch", ReviewPayload(2), default, library)));
+        Assert.Equal("review_invalid", Status(await github.RequestAsync("review_dispatch", ReviewPayload(3, "withdrawn"), default, library)));
+        Assert.Equal("review_invalid", Status(await github.RequestAsync("review_dispatch", ReviewPayload(3, "community"), default, library)));
+        Assert.Equal(0, calls);
+
+        var queued = await github.RequestAsync("review_dispatch", ReviewPayload(3), default, library);
+        Assert.Equal("review_queued", Status(queued));
+        Assert.Equal(runId, queued["workflow_run_id"]!.GetValue<long>());
+        Assert.Equal("community", library.ReviewStatus(NoteId, 3));
+        Assert.Equal("review_succeeded", Status(await github.RequestAsync("review_run",
+            new JsonObject { ["workflow_run_id"] = runId }, default)));
+        Assert.Equal(2, calls);
+        Assert.Equal("community", library.ReviewStatus(NoteId, 3));
+    }
+
+    [Theory]
+    [InlineData("", 0, "review_unconfigured")]
+    [InlineData("ghp_wrong_scope", 0, "review_unconfigured")]
+    [InlineData("github_pat_fixture", 403, "review_denied")]
+    [InlineData("github_pat_fixture", 422, "review_invalid")]
+    [InlineData("github_pat_fixture", 0, "review_unconfirmed")]
+    public async Task ReviewDistinguishesMissingPermissionFromAnUnconfirmedDispatch(string token, int code, string expected)
+    {
+        using var fixture = new TestDatabase();
+        var calls = 0;
+        var github = new CommunityGithub(Path.GetDirectoryName(fixture.Path)!, clientId: "publicClientId",
+            actionsToken: token, transport: (_, _, _, body, _) =>
+            {
+                body?.Dispose();
+                ++calls;
+                var statusCode = code == 0 ? (HttpStatusCode?)null : (HttpStatusCode)code;
+                return Task.FromException<JsonObject>(new HttpRequestException(null, null, statusCode));
+            });
+        Assert.Equal(expected, Status(await github.RequestAsync("review_dispatch", ReviewPayload(3), default,
+            ReviewLibrary(fixture))));
+        Assert.Equal(expected == "review_unconfigured" ? 0 : 1, calls);
+    }
+
+    [Theory]
+    [InlineData("in_progress", null, "review_pending")]
+    [InlineData("completed", "failure", "review_failed")]
+    [InlineData("missing", null, "review_unavailable")]
+    public async Task ReviewRunDistinguishesIncompleteAndFailedWorkflows(string state, string? conclusion, string expected)
+    {
+        using var fixture = new TestDatabase();
+        var github = new CommunityGithub(Path.GetDirectoryName(fixture.Path)!, actionsToken: "github_pat_fixture",
+            transport: (_, _, _, _, _) => state == "missing"
+                ? Task.FromException<JsonObject>(new HttpRequestException(null, null, HttpStatusCode.NotFound))
+                : Task.FromResult(new JsonObject
+                {
+                    ["id"] = 5_000_000_012L, ["path"] = ".github/workflows/publish-community-content.yml",
+                    ["status"] = state, ["conclusion"] = conclusion,
+                }));
+        Assert.Equal(expected, Status(await github.RequestAsync("review_run",
+            new JsonObject { ["workflow_run_id"] = 5_000_000_012L }, default)));
+    }
+
+    [Fact]
+    public async Task ForcedReviewRefreshChecksAgainAfterARecentSuccessfulFetch()
+    {
+        using var fixture = new TestDatabase();
+        var repository = new CommunityRepository(fixture.Database);
+        var note = Published(Draft(NoteId, "reminder", "Review me"), 3);
+        note["status"] = "community";
+        var served = Publication(1, note);
+        var library = new CommunityLibrary(repository, new SettingsRepository(fixture.Database, fixture.Clock),
+            (_, file, _, _, _) => Task.FromResult(file == "likes.json" ? null :
+                file == "index.json" ? served.Index : served.Bytes), new TestTime(), killSwitch: () => false);
+        library.SetOnline(true);
+        await library.RefreshAsync(default);
+        note["revision"] = 4;
+        note["status"] = "verified";
+        served = Publication(2, note);
+        await library.RefreshAsync(default);
+        Assert.Equal("community", library.ReviewStatus(NoteId, 3));
+        await library.RefreshAsync(default, force: true);
+        Assert.Null(library.ReviewStatus(NoteId, 3));
+        Assert.Equal("verified", library.ReviewStatus(NoteId, 4));
+    }
+
+    private static CommunityLibrary ReviewLibrary(TestDatabase fixture)
+    {
+        var repository = new CommunityRepository(fixture.Database);
+        var note = Published(Draft(NoteId, "reminder", "Review me"), 3);
+        note["status"] = "community";
+        Cache(repository, 1, note);
+        var library = new CommunityLibrary(repository, new SettingsRepository(fixture.Database, fixture.Clock),
+            killSwitch: () => false);
+        library.SetOnline(true);
+        return library;
+    }
+
+    private static JsonObject ReviewPayload(int revision, string target = "verified") =>
+        new() { ["id"] = NoteId, ["revision"] = revision, ["target_status"] = target };
 
     [Fact]
     public void CommunityJsonReaderRejectsTextThatIsNotUtf8()

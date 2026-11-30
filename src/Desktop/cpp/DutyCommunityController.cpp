@@ -216,6 +216,9 @@ bool DutyCommunityController::openGitHub(const QString &target, int issue, qint6
 {
     if (target == QLatin1String("device"))
         return QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/login/device")));
+    if (target == QLatin1String("review"))
+        return QDesktopServices::openUrl(QUrl(QString::fromLatin1(Repo)
+            + QStringLiteral("/actions/workflows/publish-community-content.yml")));
     if (target == QLatin1String("issue") && issue > 0)
         return QDesktopServices::openUrl(QUrl(QString::fromLatin1(Repo) + QStringLiteral("/issues/") + QString::number(issue)));
     // An entry's like comment: the player gives it a 👍 on GitHub, signed in there.
@@ -234,6 +237,12 @@ bool DutyCommunityController::openGitHub(const QString &target, int issue, qint6
                                                            : QStringLiteral("MentorRecorder community contribution"));
     url.setQuery(query);
     return QDesktopServices::openUrl(url);
+}
+
+bool DutyCommunityController::openReviewRun(qint64 runId) const
+{
+    return runId > 0 && QDesktopServices::openUrl(QUrl(QString::fromLatin1(Repo)
+        + QStringLiteral("/actions/runs/") + QString::number(runId)));
 }
 
 } // namespace mr

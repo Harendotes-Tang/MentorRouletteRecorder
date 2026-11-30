@@ -6196,6 +6196,18 @@ SHA256：%3</translation>
         <source>职业</source>
         <translation>ジョブ</translation>
     </message>
+    <message>
+        <source>已点赞 %1</source>
+        <translation>いいね済み %1</translation>
+    </message>
+    <message>
+        <source>点击取消点赞</source>
+        <translation>クリックしていいねを取り消す</translation>
+    </message>
+    <message>
+        <source>给这条内容点赞</source>
+        <translation>この項目にいいねする</translation>
+    </message>
 </context>
 <context>
     <name>DutyCommunityDialog</name>
@@ -6771,9 +6783,41 @@ SHA256：%3</translation>
         <source>投稿的内容共享库里都已经有了，没有重复发布。</source>
         <translation>投稿した内容はすべて公開ライブラリにすでにあるため、重ねて公開されませんでした。</translation>
     </message>
+    <message>
+        <source>此条目的点赞暂不可用，请刷新共享库后重试。</source>
+        <translation>この項目のいいねは現在利用できません。共有ライブラリを更新してからやり直してください。</translation>
+    </message>
+    <message>
+        <source>暂时无法确认点赞结果，正在重新查询。</source>
+        <translation>いいねの変更を確認できません。状態を再確認しています。</translation>
+    </message>
+    <message>
+        <source>共享库点赞</source>
+        <translation>共有ライブラリのいいね</translation>
+    </message>
+    <message>
+        <source>此版本尚未配置应用内点赞，可在 GitHub 上点赞或取消。</source>
+        <translation>このビルドでは GitHub 上でいいねや取り消しができます。</translation>
+    </message>
+    <message>
+        <source>首次点赞需要授权 GitHub，之后可以在软件内点赞或取消。</source>
+        <translation>初回のみ GitHub の認証が必要です。以降はアプリ内でいいねや取り消しができます。</translation>
+    </message>
+    <message>
+        <source>在 GitHub 点赞</source>
+        <translation>GitHub でいいねを開く</translation>
+    </message>
+    <message>
+        <source>GitHub 请求过于频繁，请稍后再试。</source>
+        <translation>GitHub のリクエスト上限に達しました。時間をおいてやり直してください。</translation>
+    </message>
 </context>
 <context>
     <name>DutyCommunityEditor</name>
+    <message>
+        <source>自定义</source>
+        <translation>指定期間</translation>
+    </message>
     <message>
         <source>新建宏</source>
         <translation>マクロを作成</translation>
@@ -7218,6 +7262,117 @@ SHA256：%3</translation>
     <message>
         <source>允许共享库联网</source>
         <translation>公開ライブラリのオンライン接続を許可</translation>
+    </message>
+</context>
+<context>
+    <name>DutyCommunityReview</name>
+    <message>
+        <source>核验管理</source>
+        <translation>投稿の確認</translation>
+    </message>
+    <message>
+        <source>正在提交核验更新…</source>
+        <translation>確認結果を送信しています…</translation>
+    </message>
+    <message>
+        <source>GitHub 工作流正在处理。</source>
+        <translation>GitHub ワークフローを実行中です。</translation>
+    </message>
+    <message>
+        <source>工作流尚未完成。可继续查询或查看运行。</source>
+        <translation>ワークフローは実行中です。再確認するか実行の詳細を開けます。</translation>
+    </message>
+    <message>
+        <source>工作流已完成，正在等待共享库刷新。</source>
+        <translation>ワークフローが完了しました。共有ライブラリの更新を待っています。</translation>
+    </message>
+    <message>
+        <source>共享库已显示新的核验状态。</source>
+        <translation>共有ライブラリに新しい確認状態が反映されました。</translation>
+    </message>
+    <message>
+        <source>条目又有更新，请以当前共享库状态为准。</source>
+        <translation>項目が再度更新されました。共有ライブラリで現在の状態を確認してください。</translation>
+    </message>
+    <message>
+        <source>条目修订已改变，请刷新后重新核验。</source>
+        <translation>項目のリビジョンが変わりました。更新してから再確認してください。</translation>
+    </message>
+    <message>
+        <source>工作流未完成更新，请查看运行。</source>
+        <translation>ワークフローで更新できませんでした。実行の詳細を確認してください。</translation>
+    </message>
+    <message>
+        <source>提交结果无法确认，请先在 GitHub 检查工作流。</source>
+        <translation>送信結果を確認できません。先に GitHub でワークフローを確認してください。</translation>
+    </message>
+    <message>
+        <source>GitHub 拒绝了请求，请检查此仓库的 Actions 写授权。</source>
+        <translation>GitHub がリクエストを拒否しました。このリポジトリの Actions の書き込み権限を確認してください。</translation>
+    </message>
+    <message>
+        <source>暂时无法查询工作流，可继续查询。</source>
+        <translation>現在ワークフローを確認できません。もう一度確認してください。</translation>
+    </message>
+    <message>
+        <source>配置维护者专用的 GitHub Actions 凭据后可更新状态。</source>
+        <translation>確認状態を変更するには、メンテナー専用の GitHub Actions 認証情報を設定してください。</translation>
+    </message>
+    <message>
+        <source>请先在共享库允许联网，以便更新和刷新核验状态。</source>
+        <translation>確認状態を変更・更新するには、共有ライブラリのネットワーク接続を許可してください。</translation>
+    </message>
+    <message>
+        <source>刷新</source>
+        <translation>更新</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>閉じる</translation>
+    </message>
+    <message>
+        <source>未核验</source>
+        <translation>未確認</translation>
+    </message>
+    <message>
+        <source>已核验</source>
+        <translation>確認済み</translation>
+    </message>
+    <message>
+        <source>正在刷新…</source>
+        <translation>更新中…</translation>
+    </message>
+    <message>
+        <source>没有符合条件的条目</source>
+        <translation>該当する項目がありません</translation>
+    </message>
+    <message>
+        <source>%1 · 公开修订 %2</source>
+        <translation>%1 · 公開リビジョン %2</translation>
+    </message>
+    <message>
+        <source>投稿 #%1</source>
+        <translation>投稿 #%1</translation>
+    </message>
+    <message>
+        <source>标记为已核验</source>
+        <translation>確認済みにする</translation>
+    </message>
+    <message>
+        <source>改为未核验</source>
+        <translation>未確認に戻す</translation>
+    </message>
+    <message>
+        <source>继续查询</source>
+        <translation>再確認</translation>
+    </message>
+    <message>
+        <source>查看运行</source>
+        <translation>実行の詳細</translation>
+    </message>
+    <message>
+        <source>打开工作流</source>
+        <translation>ワークフローを開く</translation>
     </message>
 </context>
 <context>

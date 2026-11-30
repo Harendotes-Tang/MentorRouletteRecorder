@@ -1,0 +1,358 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import MentorRecorder 1.0
+
+MotionDialog {
+    id: pane
+    objectName: "dutyCommunityReviewDialog"
+    required property var store
+
+    property string filter: "community"
+    readonly property var rows: store.publicRows.map(row => row.content).filter(entry => entry.status === filter)
+    readonly property var current: rows[entries.currentIndex] || rows[0] || null
+    property bool configured: false
+    property bool busy: false
+    property string reviewOutcome: ""
+    property var submission: null
+    property double runId: 0
+    property int pollsRemaining: 0
+    property bool refreshAfterSuccess: false
+    readonly property bool awaitingRun: reviewOutcome === "review_queued" || reviewOutcome === "review_pending"
+        || reviewOutcome === "review_unavailable" || reviewOutcome === "review_poll_paused"
+
+    readonly property bool currentAwaitingPublication: reviewOutcome === "review_waiting_publication"
+        && !!current && current.id === submission?.id
+
+    title: qsTr("核验管理")
+    modal: true
+    focus: true
+    closePolicy: Popup.CloseOnEscape
+    width: Math.min(920, store.width - 36)
+    height: Math.min(640, store.height - 36)
+    padding: 20
+    header: null
+    background: DialogFrame {}
+    onOpened: {
+        filter = "community"
+        entries.currentIndex = 0
+        entries.forceActiveFocus(Qt.PopupFocusReason)
+        store.call("review_info", {}, reply => {
+            configured = reply.status === "review_ready"
+        })
+        if (!store.refreshing)
+            store.refreshPublic()
+    }
+
+    function refreshLibrary() {
+        if (store.online && !store.refreshing) {
+            refreshAfterSuccess = false
+            store.loadPublic(configured ? "review_refresh" : "refresh")
+        }
+    }
+
+    function submit() {
+        if (!current || !configured || !store.online || busy || awaitingRun || currentAwaitingPublication)
+            return
+        const target = current.status === "community" ? "verified" : "community"
+        submission = { id: current.id, revision: current.revision, target_status: target }
+        runId = 0
+        pollsRemaining = 0
+        busy = true
+        reviewOutcome = "review_submitting"
+        store.call("review_dispatch", submission, reply => {
+            busy = false
+            reviewOutcome = reply.status === "transport_error" ? "review_unconfirmed" : reply.status
+            if (reviewOutcome === "review_queued") {
+                runId = reply.workflow_run_id
+                pollsRemaining = 40
+            } else {
+                submission = null
+            }
+            if (reviewOutcome === "review_stale")
+                refreshLibrary()
+        })
+    }
+
+    function queryRun() {
+        if (!awaitingRun || busy || !runId)
+            return
+        busy = true
+        store.call("review_run", { workflow_run_id: runId }, reply => {
+            busy = false
+            switch (reply.status) {
+            case "review_succeeded":
+                reviewOutcome = "review_waiting_publication"
+                refreshAfterSuccess = true
+                checkPublication()
+                refreshLibrary()
+                break
+            case "review_pending":
+                reviewOutcome = pollsRemaining > 0 ? "review_pending" : "review_poll_paused"
+                break
+            case "transport_error":
+            case "temporarily_unavailable":
+            case "auth_busy":
+            case "review_unavailable":
+                pollsRemaining = 0
+                reviewOutcome = "review_unavailable"
+                break
+            default:
+                reviewOutcome = reply.status
+                submission = null
+                pollsRemaining = 0
+            }
+        })
+    }
+
+    function checkPublication() {
+        if (reviewOutcome !== "review_waiting_publication" || !submission)
+            return
+        const published = store.publicRows.find(row => row.content.id === submission.id)?.content
+        if (published ? published.revision <= submission.revision : !store.publicSnapshotCached)
+            return
+        reviewOutcome = published?.status === submission.target_status ? "review_visible" : "review_changed"
+        submission = null
+    }
+
+    function statusMessage() {
+        switch (reviewOutcome) {
+        case "review_submitting": return qsTr("正在提交核验更新…")
+        case "review_queued":
+        case "review_pending": return qsTr("GitHub 工作流正在处理。")
+        case "review_poll_paused": return qsTr("工作流尚未完成。可继续查询或查看运行。")
+        case "review_waiting_publication": return qsTr("工作流已完成，正在等待共享库刷新。")
+        case "review_visible": return qsTr("共享库已显示新的核验状态。")
+        case "review_changed": return qsTr("条目又有更新，请以当前共享库状态为准。")
+        case "review_stale": return qsTr("条目修订已改变，请刷新后重新核验。")
+        case "review_failed": return qsTr("工作流未完成更新，请查看运行。")
+        case "review_unconfirmed": return qsTr("提交结果无法确认，请先在 GitHub 检查工作流。")
+        case "review_denied": return qsTr("GitHub 拒绝了请求，请检查此仓库的 Actions 写授权。")
+        case "review_unavailable": return qsTr("暂时无法查询工作流，可继续查询。")
+        case "review_unconfigured":
+        case "":
+            if (!configured)
+                return qsTr("配置维护者专用的 GitHub Actions 凭据后可更新状态。")
+            return store.online ? "" : qsTr("请先在共享库允许联网，以便更新和刷新核验状态。")
+        default: return store.statusText(reviewOutcome)
+        }
+    }
+
+    Timer {
+        interval: 4000
+        running: pane.visible && pane.awaitingRun && pane.pollsRemaining > 0
+        repeat: true
+        onTriggered: {
+            if (!pane.busy) {
+                --pane.pollsRemaining
+                pane.queryRun()
+            }
+        }
+    }
+
+    Connections {
+        target: pane.store
+        function onPublicRowsChanged() { pane.checkPublication() }
+        function onRefreshingChanged() {
+            if (pane.refreshAfterSuccess && !pane.store.refreshing)
+                pane.refreshLibrary()
+        }
+    }
+
+    contentItem: ColumnLayout {
+        spacing: 12
+
+        RowLayout {
+            Layout.fillWidth: true
+            HeadingLabel { Layout.fillWidth: true; text: pane.title }
+            AppButton {
+                objectName: "dutyCommunityReviewRefresh"
+                text: qsTr("刷新")
+                iconName: "refresh-cw"
+                iconSpinning: pane.store.refreshing
+                enabled: pane.store.online && !pane.store.refreshing
+                onClicked: pane.refreshLibrary()
+            }
+            AppButton {
+                variant: "ghost"
+                implicitWidth: implicitHeight
+                iconName: "x"
+                Accessible.name: qsTr("关闭")
+                tip: qsTr("关闭")
+                onClicked: pane.close()
+            }
+        }
+
+        SegmentedControl {
+            objectName: "dutyCommunityReviewFilter"
+            implicitWidth: naturalWidth
+            currentValue: pane.filter
+            options: [{ value: "community", label: qsTr("未核验") },
+                      { value: "verified", label: qsTr("已核验") }]
+            onActivated: value => { pane.filter = value; entries.currentIndex = 0 }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 14
+
+            Frame {
+                Layout.preferredWidth: Math.min(280, pane.availableWidth * 0.38)
+                Layout.fillHeight: true
+                padding: 4
+                background: Rectangle {
+                    radius: Theme.radiusS
+                    border.color: Theme.border
+                    color: Theme.insetBackground
+                }
+                contentItem: ListView {
+                    id: entries
+                    objectName: "dutyCommunityReviewEntries"
+                    model: pane.rows
+                    clip: true
+                    keyNavigationEnabled: true
+                    activeFocusOnTab: true
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                    delegate: ItemDelegate {
+                        id: item
+                        required property var modelData
+                        required property int index
+                        objectName: "dutyCommunityReviewEntry"
+                        width: entries.width
+                        highlighted: modelData.id === (pane.current || {}).id
+                        text: modelData.title
+                        onClicked: {
+                            entries.currentIndex = index
+                            entries.forceActiveFocus()
+                        }
+                        background: Rectangle {
+                            radius: Theme.radiusXs
+                            color: item.highlighted ? Theme.accentMuted : (item.hovered || item.activeFocus ? Theme.fill : "transparent")
+                        }
+                        contentItem: ColumnLayout {
+                            spacing: 3
+                            Text {
+                                renderType: Theme.bodyRenderType
+                                Layout.fillWidth: true
+                                text: item.text
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: Theme.textPrimary
+                                font.pixelSize: Theme.fs(13)
+                            }
+                            Text {
+                                renderType: Theme.bodyRenderType
+                                Layout.fillWidth: true
+                                text: pane.store.dutyLabel(item.modelData)
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: Theme.textSecondary
+                                font.pixelSize: Theme.fs(12)
+                            }
+                        }
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: entries.count === 0
+                        text: pane.store.refreshing ? qsTr("正在刷新…") : qsTr("没有符合条件的条目")
+                        color: Theme.textSecondary
+                        font.pixelSize: Theme.fs(12)
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                spacing: 8
+                visible: !!pane.current
+
+                Text {
+                    Layout.fillWidth: true
+                    renderType: Theme.bodyRenderType
+                    text: pane.current ? pane.current.title : ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Theme.textPrimary
+                    font.pixelSize: Theme.fs(16)
+                    font.bold: true
+                }
+                Text {
+                    objectName: "dutyCommunityReviewPublicStatus"
+                    Layout.fillWidth: true
+                    renderType: Theme.bodyRenderType
+                    text: pane.current ? qsTr("%1 · 公开修订 %2").arg(pane.store.statusText(pane.current.status))
+                        .arg(pane.current.revision) : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fs(12)
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    contentWidth: availableWidth
+                    StyledTextArea {
+                        readOnly: true
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.Wrap
+                        text: pane.current ? pane.current.body : ""
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    AppButton {
+                        visible: !!pane.current && pane.current.issue > 0
+                        text: qsTr("投稿 #%1").arg(pane.current ? pane.current.issue : "")
+                        trailingIconName: "external-link"
+                        onClicked: if (pane.current) pane.store.service.openGitHub("issue", pane.current.issue)
+                    }
+                    Item { Layout.fillWidth: true }
+                    AppButton {
+                        objectName: "dutyCommunityReviewApply"
+                        variant: "primary"
+                        text: pane.filter === "community" ? qsTr("标记为已核验") : qsTr("改为未核验")
+                        enabled: !!pane.current && pane.configured && pane.store.online && !pane.busy
+                            && !pane.awaitingRun && !pane.currentAwaitingPublication
+                        onClicked: pane.submit()
+                    }
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: statusLabel.text !== "" || openRun.visible
+            Text {
+                id: statusLabel
+                objectName: "dutyCommunityReviewOutcome"
+                Layout.fillWidth: true
+                renderType: Theme.bodyRenderType
+                text: pane.statusMessage()
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: Theme.textSecondary
+                font.pixelSize: Theme.fs(12)
+            }
+            AppButton {
+                visible: pane.awaitingRun && pane.pollsRemaining === 0
+                enabled: !pane.busy
+                text: qsTr("继续查询")
+                onClicked: pane.queryRun()
+            }
+            AppButton {
+                id: openRun
+                visible: pane.runId > 0 || pane.reviewOutcome === "review_unconfirmed"
+                text: pane.runId > 0 ? qsTr("查看运行") : qsTr("打开工作流")
+                trailingIconName: "external-link"
+                onClicked: pane.runId > 0 ? pane.store.service.openReviewRun(pane.runId)
+                                          : pane.store.service.openGitHub("review")
+            }
+        }
+    }
+}

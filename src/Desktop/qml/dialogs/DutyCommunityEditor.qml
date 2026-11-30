@@ -33,6 +33,24 @@ ColumnLayout {
     /// What BOSS / 阶段, the version range and the jobs showed when the form opened; left alone,
     /// the entry keeps what it had (boss and phase apart, a range as it was written).
     property string loadedStage: ""
+    property string stageChoice: ""
+    readonly property var stageChoices: {
+        const choices = [{ key: "", label: qsTr("不限") },
+                         { key: "custom", label: qsTr("自定义") }]
+        for (const number of [1, 2, 3]) {
+            for (const value of ["Trash " + number, "BOSS " + number]) {
+                const phase = store.overlayPhase(value)
+                choices.push({ key: phase.key, label: phase.label })
+            }
+        }
+        return choices
+    }
+    readonly property string loadedStageChoice: {
+        if (!loadedStage)
+            return ""
+        const key = store.overlayPhase(loadedStage).key
+        return stageChoices.some(choice => choice.key === key) ? key : "custom"
+    }
     property string loadedFrom: ""
     property string loadedTo: ""
     property string loadedJobs: ""
@@ -142,6 +160,7 @@ ColumnLayout {
         // Boss and phase share one field, joined as the list and the detail show them.
         loadedStage = store.stageLabel(item)
         stage.text = loadedStage
+        stageChoice = loadedStageChoice
         keptVersion = item.game_version
         const range = store.versionRange(item.game_version) || { from: "", to: "" }
         loadedFrom = range.from
@@ -172,9 +191,14 @@ ColumnLayout {
             ? "" : qsTr("标题里有看不见的特殊字符，请删掉后重新输入")
         bodyProblem = bodyLimitProblem(body.text, body.text !== row.content.body.replace(/\r\n/g, "\n"))
         // An edited BOSS / 阶段 becomes the boss, which the Collector holds to 80 characters.
-        const stageChanged = stage.text !== loadedStage
-        stageTooLong = stageChanged && stage.text.trim().length > 80
-        stageInvalid = stageChanged && !Match.validText(stage.text.trim(), false)
+        let stageValue = loadedStage
+        if (stageChoice === "custom")
+            stageValue = stage.text
+        else if (stageChoice !== loadedStageChoice)
+            stageValue = stageChoice ? stageChoices.find(choice => choice.key === stageChoice).label : ""
+        const stageChanged = stageValue !== loadedStage
+        stageTooLong = stageChanged && stageValue.trim().length > 80
+        stageInvalid = stageChanged && !Match.validText(stageValue.trim(), false)
         if (titleMissing || titleProblem)
             titleField.forceActiveFocus()
         else if (bodyMissing || bodyProblem)
@@ -192,7 +216,7 @@ ColumnLayout {
             type: type, title: titleField.text,
             body: body.text === item.body.replace(/\r\n/g, "\n") ? item.body : body.text,
             content_id: dutyId, region: regionKey, language: store.languageKeys[language.currentIndex],
-            boss: stageChanged ? stage.text.trim() : item.boss, phase: stageChanged ? "" : item.phase,
+            boss: stageChanged ? stageValue.trim() : item.boss, phase: stageChanged ? "" : item.phase,
             game_version: versionChanged ? store.versionValue(versionFrom, versionTo) : keptVersion,
             role: jobsChanged ? jobs.join(",") : keptRole
         })
@@ -369,24 +393,26 @@ ColumnLayout {
         }
 
         // 适用范围: where the entry applies. Nothing here is required.
-        Rectangle {
+        ScrollView {
+            id: scope
             objectName: "dutyCommunityEditorScope"
             Layout.preferredWidth: 300
             Layout.fillHeight: true
-            color: Theme.eorzea ? Theme.insetBackground : Theme.windowBackground
+            leftPadding: 20
+            rightPadding: 20
+            topPadding: 18
+            bottomPadding: 16
+            contentWidth: availableWidth
+            clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
-            Rectangle {
-                width: 1
-                height: parent.height
-                color: Theme.border
+            background: Rectangle {
+                color: Theme.eorzea ? Theme.insetBackground : Theme.windowBackground
+                Rectangle { width: 1; height: parent.height; color: Theme.border }
             }
 
             ColumnLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 20
-                anchors.rightMargin: 20
-                anchors.topMargin: 18
-                anchors.bottomMargin: 16
+                width: scope.availableWidth
                 spacing: 12
 
                 ColumnLayout {
@@ -523,8 +549,72 @@ ColumnLayout {
 
                 Field {
                     label: qsTr("BOSS / 阶段")
+                    ButtonGroup { id: stages }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        uniformCellWidths: true
+                        rowSpacing: 0
+                        columnSpacing: 8
+
+                        Repeater {
+                            model: editor.stageChoices
+                            RadioButton {
+                                id: option
+                                required property var modelData
+                                objectName: "dutyCommunityEditorStage_" + (modelData.key.replace("p:", "") || "any")
+                                Layout.fillWidth: true
+                                implicitHeight: Math.max(28, labelText.implicitHeight + 8)
+                                padding: 0
+                                leftPadding: 22
+                                text: modelData.label
+                                checked: editor.stageChoice === modelData.key
+                                ButtonGroup.group: stages
+                                focusPolicy: Qt.StrongFocus
+                                onClicked: {
+                                    editor.stageChoice = modelData.key
+                                    editor.stageTooLong = false
+                                    editor.stageInvalid = false
+                                    if (modelData.key === "custom")
+                                        stage.forceActiveFocus()
+                                }
+
+                                indicator: Rectangle {
+                                    width: 16
+                                    height: 16
+                                    radius: width / 2
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: option.down ? Theme.fill : Theme.insetBackground
+                                    border.width: option.visualFocus ? 2 : 1
+                                    border.color: option.checked || option.visualFocus ? Theme.accent : Theme.textSecondary
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 8
+                                        height: 8
+                                        radius: width / 2
+                                        color: Theme.accent
+                                        visible: option.checked
+                                    }
+                                }
+                                contentItem: Text {
+                                    id: labelText
+                                    renderType: Theme.bodyRenderType
+                                    color: Theme.textPrimary
+                                    font.pixelSize: Theme.fs(13)
+                                    text: option.text
+                                    textFormat: Text.PlainText
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                background: Rectangle {
+                                    radius: Theme.radiusXs
+                                    color: option.hovered || option.visualFocus ? Theme.fill : "transparent"
+                                }
+                            }
+                        }
+                    }
                     StyledTextField {
                         id: stage
+                        visible: editor.stageChoice === "custom"
                         objectName: "dutyCommunityEditorStage"
                         readonly property var hints: {
                             const term = text.trim().toLowerCase()
@@ -690,8 +780,6 @@ ColumnLayout {
                         model: editor.store.languageKeys.map(key => editor.store.languageLabel(key))
                     }
                 }
-
-                Item { Layout.fillHeight: true }
             }
         }
     }

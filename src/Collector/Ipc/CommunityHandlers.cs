@@ -17,10 +17,14 @@ internal static class CommunityHandlers
                 "list" => host.CommunityWorkspace.List(Offset(payload)),
                 "browse" => host.CommunityLibrary.Browse(Offset(payload)),
                 "refresh" => await host.CommunityLibrary.RefreshAsync(token).ConfigureAwait(false),
+                "review_refresh" => host.CommunityGithub.ReviewConfigured
+                    ? await host.CommunityLibrary.RefreshAsync(token, force: true).ConfigureAwait(false)
+                    : CommunityWorkspace.Result("review_unconfigured"),
                 "online" => SetOnline(host, payload),
                 "save" or "delete" or "fork" or "install" or "apply" or "import_file" =>
                     host.CommunityWorkspace.Change(action, request.RequestId, payload),
-                "account" or "sign_in" or "poll" or "cancel" or "sign_out" or "submit" or "issue_status" =>
+                "account" or "sign_in" or "poll" or "cancel" or "sign_out" or "submit" or "issue_status"
+                    or "review_info" or "review_dispatch" or "review_run" or "like_state" or "like_set" =>
                     await GithubAsync(host, action, payload, token).ConfigureAwait(false),
                 // The block the player pastes into the GitHub Issue form: a submission, or the
                 // withdrawal of entries they published.
@@ -54,7 +58,7 @@ internal static class CommunityHandlers
     {
         try
         {
-            return await host.CommunityGithub.RequestAsync(action, payload, token).ConfigureAwait(false);
+            return await host.CommunityGithub.RequestAsync(action, payload, token, host.CommunityLibrary).ConfigureAwait(false);
         }
         finally
         {

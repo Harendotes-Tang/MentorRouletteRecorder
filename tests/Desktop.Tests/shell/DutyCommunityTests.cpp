@@ -117,6 +117,21 @@ void DutyCommunityTests::dashboardOpensTheCommunityLibrary()
         {QStringLiteral("cached"), false}, {QStringLiteral("entries"), QJsonArray()}});
     QTRY_VERIFY(!rowIds(dialog->property("publicRows")).isEmpty());
     QTRY_VERIFY(!dialog->property("refreshing").toBool());
+
+    auto *entryList = scene.item(QStringLiteral("dutyCommunityEntryListPane"), true);
+    QVERIFY(entryList);
+    QTRY_VERIFY(!dialog->property("currentId").toString().isEmpty());
+    const QString currentId = dialog->property("currentId").toString();
+    const auto normalSize = scene.mainWindow()->size();
+    QTRY_COMPARE(entryList->width(), 384.0);
+    scene.mainWindow()->resize(1920, 1080);
+    QTRY_COMPARE(dialog->property("width").toReal(), 1560.0);
+    QTRY_COMPARE(dialog->property("height").toReal(), 960.0);
+    QTRY_COMPARE(entryList->width(), 474.0);
+    QCOMPARE(dialog->property("tab").toString(), QStringLiteral("public"));
+    scene.mainWindow()->resize(normalSize);
+    QTRY_COMPARE(entryList->width(), 384.0);
+    QCOMPARE(dialog->property("currentId").toString(), currentId);
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
@@ -319,6 +334,7 @@ void DutyCommunityTests::communityEditorFollowsTheDesign()
     QQuickItem *duty = field("dutyCommunityEditorDuty");
     QVERIFY(duty && duty->inherits("QQuickComboBox"));
     QCOMPARE(duty->property("displayText").toString(), s("通用"));
+    QVERIFY(field("dutyCommunityEditorStage_custom")->property("checked").toBool());
     QCOMPARE(field("dutyCommunityEditorStage")->property("text").toString(), s("BOSS 1 · 转场"));
     // 游戏版本 is two lists; "6.0 - 7.3" opens as 6.0 → 7.3.
     QTRY_COMPARE(field("dutyCommunityEditorVersionFrom")->property("currentValue").toString(), QStringLiteral("6.0"));
@@ -367,8 +383,13 @@ void DutyCommunityTests::communityEditorFollowsTheDesign()
     // A changed BOSS / 阶段 is one value now: it becomes the boss. Jobs are saved as their
     // abbreviations in the catalogue's order.
     QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, rowOf(content))));
-    QTRY_VERIFY(field("dutyCommunityEditorStage"));
-    field("dutyCommunityEditorStage")->setProperty("text", s("尾王"));
+    QTRY_VERIFY(field("dutyCommunityEditorStage_trash2"));
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorStage_b1")));
+    QVERIFY(field("dutyCommunityEditorStage_b1")->property("checked").toBool());
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorStage_trash2")));
+    QVERIFY(!field("dutyCommunityEditorStage_b1")->property("checked").toBool());
+    QVERIFY(field("dutyCommunityEditorStage_trash2")->property("checked").toBool());
+    QVERIFY(!field("dutyCommunityEditorStage"));
     QQuickItem *jobs = field("dutyCommunityEditorJobs");
     QVERIFY(QMetaObject::invokeMethod(jobs, "toggle", Q_ARG(QVariant, QStringLiteral("WAR"))));
     QVERIFY(QMetaObject::invokeMethod(jobs, "toggle", Q_ARG(QVariant, QStringLiteral("PLD"))));
@@ -392,7 +413,7 @@ void DutyCommunityTests::communityEditorFollowsTheDesign()
     QVERIFY(QMetaObject::invokeMethod(saveShortcut, "activated"));
     QTRY_COMPARE(saved.count(), 1);
     item = qmlMap(saved.takeFirst().at(0)).value(QStringLiteral("content")).toMap();
-    QCOMPARE(item.value(QStringLiteral("boss")).toString(), s("尾王"));
+    QCOMPARE(item.value(QStringLiteral("boss")).toString(), s("小怪 2"));
     QCOMPARE(item.value(QStringLiteral("phase")).toString(), QString());
     QCOMPARE(item.value(QStringLiteral("game_version")).toString(), QStringLiteral("7.2-"));
     QCOMPARE(item.value(QStringLiteral("role")).toString(), QStringLiteral("PLD,WAR"));
@@ -686,14 +707,15 @@ void DutyCommunityTests::communityAuthorizationIgnoresSupersededReplies()
     QObject *dialog = openCommunityDialog(scene);
     QVERIFY2(dialog, qPrintable(scene.errors));
     QObject *submission = dialog->findChild<QObject *>(QStringLiteral("dutyCommunitySubmission"));
-    QVERIFY(submission);
+    auto *auth = dialog->property("authorization").value<QObject *>();
+    QVERIFY(submission && auth);
     QObject *service = dialog->property("service").value<QObject *>();
     QVERIFY(service);
     dialog->setProperty("mode", QStringLiteral("submit"));
     QTRY_VERIFY(submission->property("visible").toBool());
     const auto ticket = [&] { return dialog->property("serial").toInt(); };
     const auto request = [&](const QString &action) {
-        return QMetaObject::invokeMethod(submission, "auth", Q_ARG(QVariant, action));
+        return QMetaObject::invokeMethod(auth, "auth", Q_ARG(QVariant, action));
     };
     const auto reply = [&](int id, const QString &status, QVariantMap result = {}) {
         result.insert(QStringLiteral("status"), status);
@@ -707,7 +729,7 @@ void DutyCommunityTests::communityAuthorizationIgnoresSupersededReplies()
     QVERIFY(request(QStringLiteral("sign_in")));
     const int firstSignIn = ticket();
     QVERIFY(submission->property("authorizing").toBool());
-    QVERIFY(QMetaObject::invokeMethod(submission, "cancelAuth"));
+    QVERIFY(QMetaObject::invokeMethod(auth, "cancelAuth", Q_ARG(QVariant, true)));
     const int firstCancel = ticket();
     const auto beforeLateReply = dialog->property("note");
     QVERIFY(reply(firstSignIn, QStringLiteral("signed_in"), obsoleteAccount));

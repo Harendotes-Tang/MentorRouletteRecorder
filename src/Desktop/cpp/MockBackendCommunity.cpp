@@ -4,8 +4,8 @@
 // DutyCommunity against an in-memory library: a handful of local entries, some of them
 // written for the duty the mock's live run enters (content 17), and a small public library
 // that is listed only after the player allowed it and asked for a refresh. Nothing is sent
-// anywhere: this backend has no network client, and the GitHub actions answer as a build
-// without a configured app does. The local actions refuse what the Collector's
+// anywhere: this backend has no network client. The posting app is unconfigured, and the
+// maintainer review uses a synthetic workflow run that only changes the in-memory snapshot. The local actions refuse what the Collector's
 // CommunityWorkspace and CommunityHandlers refuse (the field set, ids, enumerations, lengths, the
 // character rule, tags and links, revisions, a reused request_id, an install before the library
 // was read), and install brings an entry's linked entries along as the Collector does, so the
@@ -317,15 +317,20 @@ QJsonObject contentAt(const QJsonArray &rows, int index)
     return rows.at(index).toObject().value(QStringLiteral("content")).toObject();
 }
 
-/// The published entry `id` of the mock's public library, or an empty object.
-QJsonObject publishedEntry(const QString &id)
+int publishedIndex(const QJsonArray &entries, const QString &id)
 {
-    const QJsonArray entries = seededPublic();
-    for (const QJsonValue &entry : entries) {
-        if (entry.toObject().value(QStringLiteral("id")).toString() == id)
-            return entry.toObject();
+    for (int index = 0; index < entries.size(); ++index) {
+        if (entries.at(index).toObject().value(QStringLiteral("id")).toString() == id)
+            return index;
     }
-    return {};
+    return -1;
+}
+
+/// The published entry, or an empty object.
+QJsonObject publishedEntry(const QJsonArray &entries, const QString &id)
+{
+    const int index = publishedIndex(entries, id);
+    return index >= 0 ? entries.at(index).toObject() : QJsonObject();
 }
 
 bool withdrawn(const QJsonObject &entry)
@@ -335,14 +340,14 @@ bool withdrawn(const QJsonObject &entry)
 
 /// CommunityWorkspace.GetRemoteSet: the entry, then the entries it links to directly that are
 /// still offered; nothing while the library was never read or the entry is not offered.
-QList<QJsonObject> remoteSet(const QString &id, bool fetched)
+QList<QJsonObject> remoteSet(const QJsonArray &entries, const QString &id, bool fetched)
 {
-    const QJsonObject entry = fetched ? publishedEntry(id) : QJsonObject();
+    const QJsonObject entry = fetched ? publishedEntry(entries, id) : QJsonObject();
     if (entry.isEmpty() || withdrawn(entry))
         return {};
     QList<QJsonObject> items{entry};
     for (const QJsonValue &link : entry.value(QStringLiteral("links")).toArray()) {
-        const QJsonObject target = publishedEntry(link.toString());
+        const QJsonObject target = publishedEntry(entries, link.toString());
         if (!target.isEmpty() && !withdrawn(target))
             items.append(target);
     }
@@ -359,7 +364,7 @@ QJsonArray installedLinks(const QJsonArray &local, const QJsonObject &draft, con
 {
     QJsonArray kept;
     for (const QJsonValue &link : draft.value(QStringLiteral("links")).toArray()) {
-        const auto target = publishedEntry(link.toString());
+        const auto target = publishedEntry(seededPublic(), link.toString());
         if (!target.isEmpty() && !withdrawn(target)
             && (installing.contains(link.toString()) || rowIndex(local, link.toString()) >= 0))
             kept.append(link);
@@ -409,7 +414,8 @@ QJsonObject addMissing(QJsonArray &local, const QList<QJsonObject> &items)
 /// The local actions of CommunityWorkspace.Change against `local`, the mock's local rows. A
 /// refusal the Collector throws as a FormatException (a malformed or missing field) sets `thrown`:
 /// it rolls the change back and leaves no receipt.
-QJsonObject communityChange(QJsonArray &local, bool fetched, const QString &action, const QString &id,
+QJsonObject communityChange(QJsonArray &local, const QJsonArray &published, bool fetched,
+                            const QString &action, const QString &id,
                             const QJsonObject &payload, bool *thrown)
 {
     const auto refuse = [thrown](const QString &value) {
@@ -531,7 +537,7 @@ QJsonObject communityChange(QJsonArray &local, bool fetched, const QString &acti
 
     // install and apply take the entry and its linked entries from the library the Collector
     // last read; before any read there is nothing to take.
-    const QList<QJsonObject> items = remoteSet(id, fetched);
+    const QList<QJsonObject> items = remoteSet(published, id, fetched);
     if (items.isEmpty())
         return status("source_unavailable");
     if (action == QLatin1String("install")) {
@@ -601,6 +607,7 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
     if (!m_communitySeeded) {
         m_communitySeeded = true;
         m_communityLocal = seededLocal();
+        m_communityPublic = seededPublic();
     }
     const QString action = payload.value(QStringLiteral("action")).toString();
     const QString id = payload.value(QStringLiteral("id")).toString();
@@ -608,9 +615,9 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
         QJsonObject result = status(!m_communityOnline ? "offline" : m_communityFetched ? "ready" : "not_refreshed");
         result.insert(QStringLiteral("online"), m_communityOnline);
         result.insert(QStringLiteral("cached"), m_communityFetched);
-        result.insert(QStringLiteral("entries"), m_communityFetched ? seededPublic() : QJsonArray());
+        result.insert(QStringLiteral("entries"), m_communityFetched ? m_communityPublic : QJsonArray());
         result.insert(QStringLiteral("next"), QJsonValue::Null);
-        result.insert(QStringLiteral("generation"), 1);
+        result.insert(QStringLiteral("generation"), m_communityPublicGeneration);
         result.insert(QStringLiteral("likes"), m_communityFetched ? seededLikes() : QJsonObject());
         return result;
     };
@@ -640,9 +647,47 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
         m_communityOnline = payload.value(QStringLiteral("enabled")).toBool();
         return library();
     }
-    if (action == QLatin1String("refresh")) {
+    if (action == QLatin1String("refresh") || action == QLatin1String("review_refresh")) {
         m_communityFetched = m_communityFetched || m_communityOnline;
         return library();
+    }
+    if (action == QLatin1String("review_info"))
+        return status("review_ready");
+    constexpr qint64 mockReviewRun = 5'000'000'012;
+    if (action == QLatin1String("review_dispatch")) {
+        if (!m_communityOnline)
+            return status("offline");
+        const int position = publishedIndex(m_communityPublic, id);
+        if (position < 0)
+            return status("review_stale");
+        auto entry = m_communityPublic.at(position).toObject();
+        const auto revision = entry.value(QStringLiteral("revision")).toInt();
+        if (revision != payload.value(QStringLiteral("revision")).toInt())
+            return status("review_stale");
+        const auto target = payload.value(QStringLiteral("target_status")).toString();
+        if ((target != QLatin1String("verified") && target != QLatin1String("community"))
+            || target == entry.value(QStringLiteral("status")).toString())
+            return status("review_invalid");
+        entry.insert(QStringLiteral("status"), target);
+        entry.insert(QStringLiteral("revision"), revision + 1);
+        m_pendingCommunityReview = entry;
+        auto result = status("review_queued");
+        result.insert(QStringLiteral("workflow_run_id"), mockReviewRun);
+        return result;
+    }
+    if (action == QLatin1String("review_run")) {
+        if (payload.value(QStringLiteral("workflow_run_id")).toInteger() != mockReviewRun)
+            return status("review_unavailable");
+        if (!m_pendingCommunityReview.isEmpty()) {
+            const auto pendingId = m_pendingCommunityReview.value(QStringLiteral("id"));
+            const int position = publishedIndex(m_communityPublic, pendingId.toString());
+            if (position >= 0) {
+                m_communityPublic[position] = m_pendingCommunityReview;
+                ++m_communityPublicGeneration;
+            }
+            m_pendingCommunityReview = {};
+        }
+        return status("review_succeeded");
     }
     const bool install = action == QLatin1String("install") || action == QLatin1String("apply");
     if (install || action == QLatin1String("save") || action == QLatin1String("delete")
@@ -660,7 +705,7 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
                 return receipt->fingerprint == m_requestFingerprint ? receipt->result : status("request_conflict");
         }
         bool thrown = false;
-        const QJsonObject result = communityChange(m_communityLocal, m_communityFetched, action, id, payload, &thrown);
+        const QJsonObject result = communityChange(m_communityLocal, m_communityPublic, m_communityFetched, action, id, payload, &thrown);
         if (!thrown)
             ++m_communityGeneration;
         if (!requestId.isEmpty() && !thrown) {
@@ -712,6 +757,37 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
         QJsonObject result = status("prepared");
         result.insert(QStringLiteral("body"), QStringLiteral("mock withdrawal ") + named.join(QLatin1Char(',')));
         return result;
+    }
+    if (m_communityGithubConfigured) {
+        if (action == QLatin1String("sign_in")) {
+            auto result = status("authorizing");
+            result.insert(QStringLiteral("user_code"), QStringLiteral("ABCD-1234"));
+            result.insert(QStringLiteral("interval"), 1);
+            return result;
+        }
+        if (action == QLatin1String("poll")) {
+            m_communitySignedIn = true;
+            auto result = status("signed_in");
+            result.insert(QStringLiteral("account"), QJsonObject{{QStringLiteral("login"), QStringLiteral("fixture")},
+                                                                {QStringLiteral("id"), 123}});
+            return result;
+        }
+        if (action == QLatin1String("like_state") || action == QLatin1String("like_set")) {
+            if (!m_communityOnline) return status("offline");
+            if (!m_communitySignedIn) return status("signed_out");
+            const auto like = seededLikes().value(id).toObject();
+            if (like.isEmpty()) return status("like_unavailable");
+            if (action == QLatin1String("like_set")) {
+                if (payload.value(QStringLiteral("liked")).toBool()) m_communityLiked.insert(id);
+                else m_communityLiked.remove(id);
+            }
+            const bool liked = m_communityLiked.contains(id);
+            auto result = status("like_ready");
+            result.insert(QStringLiteral("liked"), liked);
+            result.insert(QStringLiteral("count"), like.value(QStringLiteral("count")).toInt() + (liked ? 1 : 0));
+            result.insert(QStringLiteral("comment"), like.value(QStringLiteral("comment")));
+            return result;
+        }
     }
     if (action == QLatin1String("account"))
         return status("signed_out");

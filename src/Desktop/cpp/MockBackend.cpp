@@ -4113,6 +4113,7 @@ BackendReply *MockBackend::request(const QString &messageType, const QJsonObject
         result = applyCharacterProfile(messageType, payload, &errorCode, &errorMessage, &errorDetails);
     } else if (messageType == QLatin1String("DutyCommunity")) {
         result = dutyCommunity(payload);
+        result.insert(QStringLiteral("app_configured"), m_communityGithubConfigured);
     } else if (messageType == QLatin1String("ResolveCharacterIdentity")) {
         result = resolveCharacterIdentity(payload, &errorCode, &errorMessage);
     } else if (messageType == QLatin1String("PreviewRunRegionMigration")) {

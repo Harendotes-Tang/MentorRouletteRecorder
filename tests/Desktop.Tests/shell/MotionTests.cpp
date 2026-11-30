@@ -6,6 +6,7 @@
 
 #include "DesktopTestRunner.h"
 #include "MotionSceneFixture.h"
+#include "ShippingWindowFixture.h"
 #include "TestCollectorGuard.h"
 #include "AppController.h"
 #include "AppSettings.h"
@@ -20,6 +21,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTest>
 #include <QTemporaryDir>
@@ -64,6 +66,8 @@ private Q_SLOTS:
     void revealOverlayLivesOnlyForTheAnimation();
     void secondRevealFinishesTheFirstAtOnce();
     void renderingResumesAfterRepeatedHideAndShow();
+    void mainNavigationPlateMovesInBothDirections();
+    void mainWorkspaceCentersPagesWhenTheWindowIsWide();
     void hiddenPageStopsItsEntrance();
     void classicPanelsPopWhenTheirPageOpens();
     void eorzeaPanelsKeepTheirOwnEntrance();
@@ -250,6 +254,57 @@ Window {
             QTRY_VERIFY_WITH_TIMEOUT(frames > before, 2000);
         }
     }
+}
+
+void MotionTests::mainNavigationPlateMovesInBothDirections()
+{
+    ShippingWindowScene scene({}, ShippingWindowScene::Folder::SystemTemp);
+    QVERIFY2(scene.create(false, QStringLiteral("classic")), qPrintable(scene.errors));
+    scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), false);
+    auto *plate = scene.item(QStringLiteral("navCurrentPlate"));
+    auto *overview = scene.item(QStringLiteral("mainNavPage_0"));
+    auto *settings = scene.item(QStringLiteral("mainNavPage_5"));
+    QVERIFY(plate && overview && settings);
+    QTRY_VERIFY(plate->property("settled").toBool());
+    QCOMPARE(plate->y(), overview->y());
+    QSignalSpy visibility(plate, &QQuickItem::visibleChanged);
+
+    QVERIFY(scene.click(QStringLiteral("mainNavPage_5")));
+    QCOMPARE(scene.app->currentPage(), 5);
+    QVERIFY(plate->y() < settings->y());
+    QTRY_COMPARE(plate->y(), settings->y());
+    QVERIFY(scene.click(QStringLiteral("mainNavPage_0")));
+    QCOMPARE(scene.app->currentPage(), 0);
+    QVERIFY(plate->y() > overview->y());
+    QTRY_COMPARE(plate->y(), overview->y());
+    QCOMPARE(visibility.size(), 0);
+
+    scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+    QVERIFY(scene.click(QStringLiteral("mainNavPage_5")));
+    QCOMPARE(plate->y(), settings->y());
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+void MotionTests::mainWorkspaceCentersPagesWhenTheWindowIsWide()
+{
+    ShippingWindowScene scene({}, ShippingWindowScene::Folder::SystemTemp);
+    QVERIFY2(scene.create(), qPrintable(scene.errors));
+    scene.app->setMaintainerToolsVisible(true);
+    auto *window = scene.mainWindow();
+    const QList<int> pageWidths{1440, 1440, 1280, 1096, 1040, 1340, 1280, 1160};
+    for (const QSize size : {QSize(1280, 800), QSize(1920, 1080), QSize(1280, 800)}) {
+        window->resize(size);
+        for (int page = 1; page <= pageWidths.size(); ++page) {
+            scene.app->navigate(page);
+            auto *host = scene.item(QStringLiteral("mainWorkspacePage_%1").arg(page));
+            QVERIFY2(host, qPrintable(QString::number(page)));
+            const auto *area = host->parentItem();
+            QTRY_COMPARE(host->width(), size.width() == 1920 ? pageWidths.at(page - 1) : area->width());
+            QTRY_VERIFY(qAbs(2 * host->x() + host->width() - area->width()) <= 1.0);
+            QTRY_COMPARE(host->height(), area->height());
+        }
+    }
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
 void MotionTests::hiddenPageStopsItsEntrance()

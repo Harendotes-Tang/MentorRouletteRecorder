@@ -11,7 +11,7 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
 {
     private const string Enabled = "community.online_enabled";
     internal const int MaxLikesBytes = 65_536;
-    private const int MaxLikeCount = 1_000_000;
+    internal const int MaxLikeCount = 1_000_000;
     // The largest integer a JSON number carries exactly to the Desktop's QML.
     private const long MaxComment = 9_007_199_254_740_991;
     private readonly Func<string, string, int, Func<byte[], bool>, CancellationToken, Task<byte[]?>> _fetch =
@@ -39,7 +39,7 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
 
     internal JsonObject Browse(int offset = 0) => Response(Online ? _lastStatus : "offline", offset);
 
-    internal async Task<JsonObject> RefreshAsync(CancellationToken cancellationToken)
+    internal async Task<JsonObject> RefreshAsync(CancellationToken cancellationToken, bool force = false)
     {
         if (!Online)
             return Response("offline");
@@ -67,7 +67,7 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
         try
         {
             var now = _timeProvider.GetUtcNow();
-            if (now < _nextRefresh)
+            if (!force && now < _nextRefresh)
                 return Response(_lastStatus);
             _nextRefresh = now.AddSeconds(30);
             // An unusable reply from one source (a mirror that has not synchronised yet answering
@@ -211,6 +211,28 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
     {
         var last = Volatile.Read(ref _lastRequest);
         return new(settings.GetSetting(Enabled) == "true", _killSwitch(), last?.At, last?.Outcome);
+    }
+
+    /// <summary>Returns a review candidate's status only if the cached revision still matches.</summary>
+    internal string? ReviewStatus(string id, int revision)
+    {
+        var cache = ReadCache();
+        return cache is not null && cache.Entries.TryGetValue(id, out var entry) &&
+            CommunityContent.Integer(entry, "revision") == revision
+            ? CommunityContent.String(entry, "status", 12) : null;
+    }
+
+    /// <summary>Resolves the current published entry to its workflow-owned like comment.</summary>
+    internal Like? PublishedLike(string id)
+    {
+        lock (_cacheGate)
+        {
+            var cache = ReadCache();
+            return cache is not null && cache.Entries.TryGetValue(id, out var entry) &&
+                CommunityContent.String(entry, "status", 12) != "withdrawn" &&
+                _likes.TryGetValue(id, out var like) && CommunityContent.Integer(entry, "issue") == like.Issue
+                ? like : null;
+        }
     }
 
     private JsonObject Response(string status, int offset = 0)

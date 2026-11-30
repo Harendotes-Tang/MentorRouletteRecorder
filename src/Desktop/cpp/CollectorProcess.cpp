@@ -276,19 +276,22 @@ void CollectorProcess::wireProcess()
     const QString pipeName = ipc::currentUserPipeName();
     arguments << isolationArguments(build::thisBuild(), pipeName);
     m_process->setArguments(arguments);
+    const QString dataDirectory = build::isDevelopmentBuild() ? collectorDataDirectory() : QString();
     if (build::isDevelopmentBuild()) {
         if (pipeName.isEmpty())
             qCWarning(lcCollector) << "development build: the user's SID is not readable, "
                                       "so the child cannot be given its own pipe";
-        const QString dataDirectory = collectorDataDirectory();
         if (dataDirectory.isEmpty()) {
             qCWarning(lcCollector) << "development build: the data directory could not be "
                                       "resolved; the Collector will fall back to its own default";
-        } else {
-            m_process->setProcessEnvironment(childEnvironment(
-                build::thisBuild(), dataDirectory, QProcessEnvironment::systemEnvironment()));
         }
     }
+    auto environment = childEnvironment(build::thisBuild(), dataDirectory, QProcessEnvironment::systemEnvironment());
+    const auto actionsTokenKey = QString::fromLatin1(CommunityActionsTokenVariable);
+    environment.remove(actionsTokenKey);
+    if (!m_communityActionsToken.isEmpty())
+        environment.insert(actionsTokenKey, m_communityActionsToken);
+    m_process->setProcessEnvironment(environment);
     m_process->setWorkingDirectory(QFileInfo(m_executablePath).absolutePath());
 
     connect(m_process, &QProcess::started, this, [this] {

@@ -37,14 +37,96 @@ MotionDialog {
     /// workflow posted for an entry in its Issue, whose thumbs-up reactions are the count. An
     /// entry published after the workflow's last run has none yet.
     property var publicLikes: ({})
+    property var liveLikes: ({})
+    property string likeRequestId: ""
+    property string likeCheckedKey: ""
+    readonly property var currentLike: visible && !exiting && mode === "view" && remote ? publicLikes[currentId] : null
+    readonly property string likeKey: currentLike ? currentId + "/" + currentLike.comment : ""
+    readonly property alias authorization: githubAuth
+
     function likeOf(id) {
-        const like = publicLikes[id]
-        return like && typeof like.count === "number" ? like : null
+        const published = publicLikes[id]
+        if (!published) return null
+        const live = liveLikes[id]
+        return live && live.comment === published.comment
+            ? { count: live.count, comment: published.comment, issue: published.issue, liked: live.liked }
+            : published
     }
-    function openLike(id) {
+    function rememberLike(id, result) {
+        const published = publicLikes[id]
+        if (!published || published.comment !== result.comment) return false
+        const next = Object.assign({}, liveLikes)
+        next[id] = { count: result.count, comment: result.comment, liked: result.liked }
+        liveLikes = next
+        return true
+    }
+    function updatePublicLikes(snapshot) {
+        const retained = ({})
+        for (const id of Object.keys(liveLikes)) {
+            const published = snapshot[id], previous = publicLikes[id], live = liveLikes[id]
+            if (published && previous && published.comment === live.comment) {
+                retained[id] = { count: published.count === previous.count ? live.count : published.count,
+                                 comment: live.comment, liked: live.liked }
+            }
+        }
+        publicLikes = snapshot
+        liveLikes = retained
+    }
+    function toggleLike(id) {
         const like = likeOf(id)
-        if (like) service.openGitHub("like", like.issue, like.comment)
+        if (!like || !online || likeRequestId) return
+        if (!configured) { likeAccess.show(id); return }
+        if (typeof like.liked === "boolean") requestLike(id, !like.liked, true)
+        else requestLike(id, undefined, true)
     }
+    function requestLike(id, desired, interactive) {
+        likeRequestId = id
+        const writing = typeof desired === "boolean"
+        call(writing ? "like_set" : "like_state", writing ? { id: id, liked: desired } : { id: id }, result => {
+            likeRequestId = ""
+            if (result.status === "like_ready") {
+                if (!rememberLike(id, result) || currentId !== id || !currentLike) return
+                if (writing || note === statusText("like_unconfirmed")) note = ""
+                if (interactive && !writing && online) requestLike(id, !result.liked, true)
+                return
+            }
+            if (result.status === "signed_out") {
+                if (githubAuth.account) githubAuth.account = null
+                if (Object.keys(liveLikes).length) liveLikes = ({})
+            }
+            if (!interactive || currentId !== id || !currentLike) return
+            if (result.status === "signed_out" || result.status === "app_not_configured") likeAccess.show(id)
+            else if (result.status === "transport_error") note = result.message
+            else report(result)
+            // Re-read the current reaction after an ambiguous write before accepting another click.
+            if (result.status === "like_unconfirmed") {
+                const next = Object.assign({}, liveLikes)
+                if (next[id]) next[id] = { count: next[id].count, comment: next[id].comment }
+                liveLikes = next
+                likeCheckedKey = ""
+            }
+        })
+    }
+
+    DutyCommunityAuthorization {
+        id: githubAuth
+        store: root
+        onAccountChanged: {
+            root.liveLikes = ({})
+            root.likeCheckedKey = ""
+            if (account && likeAccess.visible) likeAccess.close()
+        }
+    }
+    Timer {
+        interval: 180
+        running: root.configured && root.online && !root.refreshing && !!root.likeKey && !root.likeRequestId
+                 && root.likeKey !== root.likeCheckedKey && !likeAccess.visible && !githubAuth.authorizing
+        onTriggered: {
+            root.likeCheckedKey = root.likeKey
+            root.requestLike(root.currentId, undefined, false)
+        }
+    }
+    onLikeKeyChanged: if (!likeKey) likeCheckedKey = ""
     property var basket: []
     property var callbacks: ({})
     property int serial: 0
@@ -602,8 +684,14 @@ MotionDialog {
     modal: true
     focus: true
     anchors.centerIn: parent
-    width: Math.min(1320, parent ? parent.width - 24 : 1320)
-    height: Math.min(860, parent ? parent.height - 24 : 860)
+    readonly property int standardWidth: 1320
+    readonly property int standardHeight: 860
+    readonly property real extraWidth: Math.max(0, width - standardWidth)
+    // Keep the original workspace at ordinary sizes and use a share of a larger screen.
+    width: parent ? Math.min(parent.width - 24, Math.max(standardWidth, Math.min(1560, Math.round(parent.width * 0.82))))
+                  : standardWidth
+    height: parent ? Math.min(parent.height - 24, Math.max(standardHeight, Math.min(960, Math.round(parent.height * 0.9))))
+                   : standardHeight
     padding: 0
     // The title is drawn in the content, beside the tabs.
     header: null
@@ -805,7 +893,7 @@ MotionDialog {
     // ------------------------------------------------------------ requests --
     function call(action, args, callback, isCurrent) {
         const id = ++serial
-        callbacks[id] = { done: callback || report, isCurrent: isCurrent }
+        callbacks[id] = { done: callback || report, isCurrent: isCurrent, action: action }
         service.request(id, action, args)
     }
 
@@ -815,7 +903,7 @@ MotionDialog {
             const request = root.callbacks[ticket]
             delete root.callbacks[ticket]
             if (!request || (request.isCurrent && !request.isCurrent())) return
-            if (error && root.visible) root.note = error
+            if (error && root.visible && request.action !== "like_state") root.note = error
             if (result.app_configured !== undefined) root.configured = result.app_configured
             // A build without a GitHub App offers the browser route alone.
             if (result.status === "app_not_configured") root.configured = false
@@ -864,7 +952,8 @@ MotionDialog {
         pages(action, args || ({}), (entries, result) => {
             publicSnapshotCached = result.cached === true
             publicRows = entries.map(content => ({ content: content }))
-            publicLikes = result.likes || ({})
+            updatePublicLikes(result.likes || ({}))
+            if (action !== "browse") likeCheckedKey = ""
             online = result.online
             libraryStatus = result.status
             // A first visit can reach the shared tab while browse is still reading the saved switch.
@@ -1204,6 +1293,9 @@ MotionDialog {
         case "authorization_denied": return qsTr("授权未完成。")
         case "cancelled": return qsTr("已取消授权。")
         case "auth_busy": return qsTr("上一项授权操作尚在处理。")
+        case "like_rate_limited": return qsTr("GitHub 请求过于频繁，请稍后再试。")
+        case "like_unavailable": return qsTr("此条目的点赞暂不可用，请刷新共享库后重试。")
+        case "like_unconfirmed": return qsTr("暂时无法确认点赞结果，正在重新查询。")
         case "signed_out": return qsTr("未登录 GitHub。")
         case "signed_in": return qsTr("已登录 GitHub。")
         case "account_changed": return qsTr("GitHub 账号已变化，请重新预览提交。")
@@ -1344,6 +1436,14 @@ MotionDialog {
                 onActivated: value => { if (value === root.tab && root.remote) root.refreshPublic(); root.tab = value }
             }
             Item { Layout.fillWidth: true }
+            AppButton {
+                objectName: "dutyCommunityReviewOpen"
+                visible: Runtime.app.maintainerToolsVisible && root.remote && root.mode === "view"
+                variant: "ghost"
+                text: review.title
+                iconName: "shield-check"
+                onClicked: root.openReview()
+            }
             DutyGuideButton {
                 objectName: "dutyCommunityGuide"
                 variant: "ghost"
@@ -1434,8 +1534,8 @@ MotionDialog {
 
                 DutyCommunityRail {
                     Layout.fillWidth: false
-                    Layout.preferredWidth: 232
-                    Layout.maximumWidth: 232
+                    Layout.preferredWidth: 232 + Math.round(root.extraWidth / 12)
+                    Layout.maximumWidth: Layout.preferredWidth
                     Layout.fillHeight: true
                     store: root
                 }
@@ -1445,9 +1545,10 @@ MotionDialog {
                     color: Theme.border
                 }
                 DutyCommunityList {
+                    objectName: "dutyCommunityEntryListPane"
                     Layout.fillWidth: false
-                    Layout.preferredWidth: 384
-                    Layout.maximumWidth: 384
+                    Layout.preferredWidth: 384 + Math.round(root.extraWidth * 0.375)
+                    Layout.maximumWidth: Layout.preferredWidth
                     Layout.fillHeight: true
                     store: root
                 }
@@ -1676,6 +1777,85 @@ MotionDialog {
                 visible: submission.copied && root.mode !== "submit"
                 text: qsTr("回到粘贴步骤")
                 onClicked: { root.tab = "local"; root.mode = "submit" }
+            }
+        }
+    }
+
+    function openReview() {
+        if (Runtime.app.maintainerToolsVisible && remote && mode === "view")
+            review.open()
+    }
+
+    DutyCommunityReview {
+        id: review
+        store: root
+        anchors.centerIn: parent
+    }
+
+    MotionDialog {
+        id: likeAccess
+        objectName: "dutyCommunityLikeAccess"
+        property string entryId: ""
+        readonly property var targetLike: root.publicLikes[entryId]
+        anchors.centerIn: parent
+        width: Math.min(440, root.width - 40)
+        modal: true
+        focus: true
+        padding: 20
+        header: null
+        background: DialogFrame {}
+
+        function show(id) { entryId = id; githubAuth.resultStatus = ""; open() }
+        onAboutToHide: if (githubAuth.authorizing) githubAuth.cancelAuth(false)
+
+        contentItem: ColumnLayout {
+            spacing: 12
+            HeadingLabel { Layout.fillWidth: true; text: qsTr("共享库点赞") }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                renderType: Theme.bodyRenderType
+                font.pixelSize: Theme.fs(13)
+                color: Theme.textSecondary
+                text: !root.configured ? qsTr("此版本尚未配置应用内点赞，可在 GitHub 上点赞或取消。")
+                    : githubAuth.resultStatus ? root.statusText(githubAuth.resultStatus)
+                    : qsTr("首次点赞需要授权 GitHub，之后可以在软件内点赞或取消。")
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                AppButton { compact: true; variant: "ghost"; text: qsTr("关闭"); onClicked: likeAccess.close() }
+                AppButton {
+                    objectName: "dutyCommunityLikeSignIn"
+                    compact: true
+                    visible: root.configured && !githubAuth.authorizing
+                    text: qsTranslate("DutyCommunitySubmission", "开始设备授权")
+                    onClicked: githubAuth.auth("sign_in")
+                }
+                AppButton {
+                    compact: true
+                    visible: !!githubAuth.code
+                    text: qsTranslate("DutyCommunitySubmission", "复制代码 %1").arg(githubAuth.code)
+                    onClicked: root.service.copy(githubAuth.code)
+                }
+                AppButton {
+                    compact: true
+                    visible: !!githubAuth.code
+                    text: qsTranslate("DutyCommunitySubmission", "打开 GitHub 授权")
+                    onClicked: root.service.openGitHub("device", 0)
+                }
+                AppButton {
+                    objectName: "dutyCommunityLikeOpenGitHub"
+                    compact: true
+                    visible: !root.configured && !!likeAccess.targetLike
+                    iconName: "external-link"
+                    text: qsTr("在 GitHub 点赞")
+                    onClicked: {
+                        const like = likeAccess.targetLike
+                        if (like) root.service.openGitHub("like", like.issue, like.comment)
+                        likeAccess.close()
+                    }
+                }
             }
         }
     }

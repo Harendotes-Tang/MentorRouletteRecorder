@@ -28,6 +28,8 @@ Button {
     // colour; empty for a text-only button. `iconAfterText` puts it after.
     property string iconName: ""
     property real iconStrokeWidth: 2
+    // Opt-in busy feedback for an icon whose action is still in progress.
+    property bool iconSpinning: false
     // The leading Lucide icon filled as well as stroked, and in its own colour instead of the
     // label's when iconColor is set: 提醒与宏's 已收藏 star.
     property bool iconFilled: false
@@ -256,6 +258,16 @@ Button {
                                     control.iconFilled, control.iconStrokeWidth)
             fillMode: Image.PreserveAspectFit
             smooth: true
+
+            RotationAnimator on rotation {
+                objectName: "buttonIconSpin"
+                from: 0
+                to: 360
+                duration: 900
+                loops: Animation.Infinite
+                running: control.iconSpinning && control.feedbackVisible && icon.visible && Theme.motion
+                onStopped: icon.rotation = 0
+            }
         }
 
         Image {

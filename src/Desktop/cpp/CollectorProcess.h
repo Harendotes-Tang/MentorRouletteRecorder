@@ -92,6 +92,10 @@ public:
     CollectorProcess(QString executablePath, QObject *parent);
     ~CollectorProcess() override;
 
+    static constexpr auto CommunityActionsTokenVariable = "MENTORRECORDER_COMMUNITY_ACTIONS_TOKEN";
+    /// Set before start. The token is supplied only to the Collector child environment.
+    void setCommunityActionsToken(const QString &token) { m_communityActionsToken = token; }
+
     /// Absolute path of MentorRecorder.Collector.exe next to this binary.
     QString executablePath() const { return m_executablePath; }
     /// True when that file exists.
@@ -451,6 +455,7 @@ private:
     /// The quiet retry after a refused exit 3 (\ref refusedRetryMs).
     QTimer m_refusedRetryTimer;
     QString m_executablePath;
+    QString m_communityActionsToken;
     /// A recipe, so statusText follows a language switch (LiveText.h); AppController
     /// re-announces it.
     LiveText m_detail;
