@@ -115,6 +115,12 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
             _likeRetryAt = error.RetryAt;
             return Result("like_rate_limited");
         }
+        catch (Exception error) when (action == "submit" && request.Posted &&
+            error is (FormatException or System.Text.Json.JsonException))
+        {
+            // GitHub may have created the Issue even when its reply cannot identify it.
+            return Result("submit_unconfirmed");
+        }
         catch (Exception error) when (error is HttpRequestException or IOException or UnauthorizedAccessException
             or System.Security.Cryptography.CryptographicException ||
             error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
@@ -510,7 +516,9 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
             }), token);
         }
         var issue = await submission.ConfigureAwait(false);
-        return new JsonObject { ["status"] = "submitted", ["issue"] = CommunityContent.Integer(issue, "number") };
+        var number = CommunityContent.Integer(issue, "number");
+        return number > 0 ? new JsonObject { ["status"] = "submitted", ["issue"] = number }
+            : Result("submit_unconfirmed");
     }
 
     internal static string BuildIssueBody(JsonObject payload)

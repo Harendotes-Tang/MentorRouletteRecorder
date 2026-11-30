@@ -94,7 +94,7 @@ public:
 
     static constexpr auto CommunityActionsTokenVariable = "MENTORRECORDER_COMMUNITY_ACTIONS_TOKEN";
     /// Set before start. The token is supplied only to the Collector child environment.
-    void setCommunityActionsToken(const QString &token) { m_communityActionsToken = token; }
+    void setCommunityActionsToken(const QString &token);
 
     /// Absolute path of MentorRecorder.Collector.exe next to this binary.
     QString executablePath() const { return m_executablePath; }
@@ -104,9 +104,8 @@ public:
     /// handshake. Exposed because that handshake is a contract with the
     /// Collector, pinned from both ends by the lifecycle tests.
     QStringList processArguments() const;
-    /// Environment the child is launched with: empty when it simply inherits
-    /// ours (a distribution build), ours plus MR_DATA_DIR in a development
-    /// build. Exposed for the same reason as processArguments().
+    /// Environment prepared for the next launch, including the build's data directory
+    /// override and any credential explicitly handed to this Collector.
     QProcessEnvironment processEnvironment() const;
     bool isRunning() const;
     QString statusText() const;
@@ -409,9 +408,9 @@ private:
     bool signalStopEvent(bool requireOwnership);
 
     // -- takeover state machine (see requestServeLeaseTakeover) --------------
-    /// Our child said the holder is unresponsive: set its stop event and start
-    /// the grace. Never ends anything.
-    void beginHolderGrace();
+    struct HolderLease;
+    /// Starts the grace only for the holder whose probe failed.
+    void beginHolderGrace(const HolderLease &lease);
     /// One grace tick: has the holder gone, or has the pipe come back?
     void onHolderGraceTick();
     /// Grace is over and the holder is still there: list it and end it.
@@ -455,7 +454,6 @@ private:
     /// The quiet retry after a refused exit 3 (\ref refusedRetryMs).
     QTimer m_refusedRetryTimer;
     QString m_executablePath;
-    QString m_communityActionsToken;
     /// A recipe, so statusText follows a language switch (LiveText.h); AppController
     /// re-announces it.
     LiveText m_detail;
@@ -484,6 +482,9 @@ private:
     QDeadlineTimer m_holderGraceUntil;
     /// The holder the running sequence is about.
     qint64 m_takeoverPid = 0;
+    /// Holder visible before the child started probing. Exit 6 belongs to this lease only.
+    HolderLease m_leaseAtLaunch;
+    quint64 m_generationAtLaunch = 0;
     HolderLease m_holderLease;
     /// Invalidates queued tool completions and delayed polite-kill probes when
     /// a connection recovers, an attempt ends, or another grace begins.

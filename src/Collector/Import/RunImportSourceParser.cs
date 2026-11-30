@@ -796,6 +796,14 @@ public static partial class RunImportSourceParser
                         _ => UnknownBackupValue(errors),
                     };
                 }
+                // Keep the stored time pair beside its editable projection, just as a native JSON export does.
+                // A different import zone then reinterprets the clock only if the user edits the source time.
+                if (values["source_recorded_at_utc"] is { } storedUtc)
+                    values["import_metadata"] = new JsonObject
+                    {
+                        ["source_recorded_at"] = values["source_recorded_at"]?.DeepClone(),
+                        ["source_recorded_at_utc"] = storedUtc.DeepClone(),
+                    };
                 output.Add(new ImportSourceRow(output.Count + 1, values, errors));
             }
             return output;

@@ -1,11 +1,11 @@
 #include "HistoryFilterFacets.h"
 #include "DisplayTimeZone.h"
+#include "Formatters.h"
 #include "IBackend.h"
 
-#include <QDateTime>
+#include <QDate>
 #include <QJsonValue>
 #include <QStringList>
-#include <QTimeZone>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -91,12 +91,11 @@ void HistoryFilterFacets::queryBatch()
         const QString key = QString::fromLatin1(name);
         QJsonObject filter = dateFilter;
         const auto range = dateRange(key);
-        const QDate first = QDate::fromString(range.value(QStringLiteral("start")).toString(), Qt::ISODate);
-        const QDate last = QDate::fromString(range.value(QStringLiteral("end")).toString(), Qt::ISODate);
-        if (first.isValid()) {
-            const auto zone = DisplayTimeZone::current();
-            filter.insert(QStringLiteral("from_utc"), first.startOfDay(zone).toUTC().toString(Qt::ISODateWithMs));
-            filter.insert(QStringLiteral("to_utc"), last.endOfDay(zone).toUTC().toString(Qt::ISODateWithMs));
+        const QString first = range.value(QStringLiteral("start")).toString();
+        if (!first.isEmpty()) {
+            const QString last = range.value(QStringLiteral("end")).toString();
+            filter.insert(QStringLiteral("from_utc"), Formatters::dayBoundaryUtc(first, false));
+            filter.insert(QStringLiteral("to_utc"), Formatters::dayBoundaryUtc(last, true));
         }
         queries.append({.key = key, .date = true, .filter = filter});
     }

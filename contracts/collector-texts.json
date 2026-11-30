@@ -423,6 +423,7 @@
     "capture.start.no_adapters": "没有枚举到任何可用网卡。请确认 Npcap 服务已启动，必要时以管理员身份运行一次本软件。",
     "capture.start.adapter_no_ipv4": "所选网卡没有可绑定的 IPv4 地址，抓包未启动。请刷新网卡列表并选择实际承载游戏流量的 IPv4 网卡。",
     "capture.start.profile_unavailable": "协议档案不可用，未启动抓包：本版本不会解析任何报文，也不会自动写入任何记录。若只是想验证抓包链路本身，请先把设置 capture.allow_without_profile 打开（仅统计，不记录）。",
+    "capture.stop.source_busy": "采集源尚未释放，暂时无法重新开始采集。请稍后重试停止。",
     "capture.stop.not_running": "抓包未在运行，无需停止。",
     "capture.stop.pipeline_busy": "协议处理尚未退出，已保留会话资源。请稍后重试停止，或退出采集服务。",
     "capture.start.session_log_failed": "无法建立抓包会话日志，未启动抓包。详情见本机诊断日志。",

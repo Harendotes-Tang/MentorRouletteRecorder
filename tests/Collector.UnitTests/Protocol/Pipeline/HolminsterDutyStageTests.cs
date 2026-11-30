@@ -143,6 +143,12 @@ public sealed class HolminsterDutyStageTests
 
         var eventsBeforeLoss = await events.DrainAsync();
         Assert.Equal(2, eventsBeforeLoss.Count(e => e["kind"]!.GetValue<string>() == "run_phase_changed"));
+        // A failed decode may have hidden a later objective on the original, verified build.
+        pipeline.Accept(Director(FinishObjective, 1, 1, 27_000) with { PreviousDecodeErrors = 1 });
+        pipeline.Accept(Director(NextObjective, 2, 0, 27_000) with { PreviousDecodeErrors = 1 });
+        Assert.Null(pipeline.GetCurrentRun().DutyPhase);
+        Assert.Equal(RunState.EnteredDuty, pipeline.GetCurrentRun().State);
+        Assert.Single(await events.DrainAsync(), e => e["kind"]!.GetValue<string>() == "run_phase_changed");
         Assert.True(profile.ObservesDutyClear);
         if (cleared)
             pipeline.Accept(Director(DutyClearSignal.Command, 0, 0, 29_000));

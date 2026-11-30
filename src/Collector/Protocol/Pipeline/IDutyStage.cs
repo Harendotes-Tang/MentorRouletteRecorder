@@ -18,3 +18,31 @@ internal interface IDutyStage
     /// <summary>Restores validated shared-staging start metadata, when applicable.</summary>
     void RestoreStartAnchor(DutyStartAnchor anchor) { }
 }
+
+/// <summary>A decoded-message gap can hide the objective or damage that disambiguates a stage.</summary>
+internal sealed class ContinuousDutyStage(IDutyStage tracker, string connection) : IDutyStage
+{
+    private long? _decodeErrors;
+    private bool _lost;
+    public string? Phase => _lost ? null : tracker.Phase;
+
+    public bool Observe(DecodedMessage message)
+    {
+        if (_lost || message.ConnectionKey != connection || message.Direction != MessageDirection.Inbound)
+            return false;
+
+        _decodeErrors ??= message.PreviousDecodeErrors;
+        if (_decodeErrors == message.PreviousDecodeErrors)
+            return tracker.Observe(message);
+
+        _lost = true;
+        return tracker.Phase is not null;
+    }
+
+    public bool ObserveReplayed(DecodedMessage message) => !_lost && tracker.ObserveReplayed(message);
+
+    public void RestoreStartAnchor(DutyStartAnchor anchor)
+    {
+        if (!_lost) tracker.RestoreStartAnchor(anchor);
+    }
+}

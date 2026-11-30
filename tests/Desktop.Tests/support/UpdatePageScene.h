@@ -1,4 +1,4 @@
-// The scene the update suites (UpdateNotice, UpdateInstall) share: one shipping QML page -
+// The scene the update suites (UpdateNotice, UpdateDownload) share: one shipping QML page -
 // the 总览 banner, 设置 · 通用 or 设置 · 关于 - over a real AppController on the
 // deterministic MockBackend, and the release addresses both suites expect. The browser is
 // replaced before anything is clicked: a test never opens github.com. Everything is in an

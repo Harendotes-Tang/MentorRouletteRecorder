@@ -3054,6 +3054,11 @@ SHA256：%3</translation>
         <translation>キャプチャは実行されていないため、停止する必要はありません。</translation>
     </message>
     <message>
+        <source>采集源尚未释放，暂时无法重新开始采集。请稍后重试停止。</source>
+        <comment>capture.stop.source_busy</comment>
+        <translation>キャプチャ元がまだ解放されていないため、キャプチャを再開できません。しばらくしてからもう一度停止してください。</translation>
+    </message>
+    <message>
         <source>协议处理尚未退出，已保留会话资源。请稍后重试停止，或退出采集服务。</source>
         <comment>capture.stop.pipeline_busy</comment>
         <translation>プロトコル処理がまだ終了していないため、セッションのリソースを保持しています。しばらくしてからもう一度停止するか、収集サービスを終了してください。</translation>
@@ -7309,6 +7314,14 @@ SHA256：%3</translation>
     <message>
         <source>GitHub 拒绝了请求，请检查此仓库的 Actions 写授权。</source>
         <translation>GitHub がリクエストを拒否しました。このリポジトリの Actions の書き込み権限を確認してください。</translation>
+    </message>
+    <message>
+        <source>停止跟踪</source>
+        <translation>追跡を終了</translation>
+    </message>
+    <message>
+        <source>已停止查询。可在 GitHub 查看运行，刷新共享库确认条目状态。</source>
+        <translation>追跡を終了しました。GitHub で実行を確認するか、共有ライブラリを更新して項目の状態を確認してください。</translation>
     </message>
     <message>
         <source>暂时无法查询工作流，可继续查询。</source>

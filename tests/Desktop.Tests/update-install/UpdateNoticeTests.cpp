@@ -294,6 +294,13 @@ private Q_SLOTS:
         QVERIFY(update->headline().contains(QStringLiteral("9.9.9")));
         QVERIFY(!update->currentVersion().isEmpty());
         QVERIFY(update->detail().contains(update->currentVersion()));
+
+        auto newer = updateStatus(true, QStringLiteral("9.9.10"));
+        newer.insert(QStringLiteral("download"), QJsonObject{{"state", "READY"}, {"version", "9.9.9"}});
+        scene.resend(newer);
+        QTRY_COMPARE(update->latestVersion(), QStringLiteral("9.9.10"));
+        QCOMPARE(update->downloadPhase(), QStringLiteral("offer"));
+        QCOMPARE(update->downloadActionText(), QString::fromUtf8("下载安装包"));
     }
 
     void aStatusWithoutAnUpdateObjectLeavesTheControllerUnavailable()

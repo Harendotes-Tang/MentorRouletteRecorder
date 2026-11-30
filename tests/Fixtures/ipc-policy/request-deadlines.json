@@ -1,0 +1,21 @@
+[
+  {"type":"GetStatus", "deferred":false, "timeout_ms":8000},
+  {"type":"SynthesizeSpeech", "deferred":true, "timeout_ms":25000},
+  {"type":"CheckDatabaseIntegrity", "deferred":true, "timeout_ms":120000},
+  {"type":"CheckUpdateNow", "deferred":true, "timeout_ms":20000},
+  {"type":"PreviewRunImport", "deferred":true, "timeout_ms":120000},
+  {"type":"CommitRunImport", "deferred":true, "timeout_ms":120000},
+  {"type":"DutyCommunity", "deferred":true, "timeout_ms":55000},
+  {"type":"BackupDatabase", "deferred":true, "timeout_ms":120000},
+  {"type":"ExportCsv", "deferred":true, "timeout_ms":120000},
+  {"type":"ExportJson", "deferred":true, "timeout_ms":120000},
+  {"type":"ExportDiagnosticsReport", "deferred":true, "timeout_ms":120000},
+  {"type":"ExportCandidateEvidence", "deferred":true, "timeout_ms":120000},
+  {"type":"QueryHistorySelection", "payload":{"filter":{}}, "deferred":true, "timeout_ms":120000},
+  {"type":"QueryHistorySelection", "payload":{"selection_id":"snapshot","page":2}, "deferred":false, "timeout_ms":120000},
+  {"type":"QueryHistorySelection", "payload":{"selection_id":"snapshot","release":true}, "deferred":false, "timeout_ms":120000},
+  {"type":"BatchMutateRuns", "payload":{"runs":[]}, "deferred":false, "timeout_ms":8000},
+  {"type":"BatchMutateRuns", "payload":{"selection_id":"staged"}, "deferred":true, "timeout_ms":120000},
+  {"type":"PreviewRunRegionMigration", "payload":{"runs":[]}, "deferred":false, "timeout_ms":8000},
+  {"type":"PreviewRunRegionMigration", "payload":{"selection_id":"staged"}, "deferred":true, "timeout_ms":120000}
+]

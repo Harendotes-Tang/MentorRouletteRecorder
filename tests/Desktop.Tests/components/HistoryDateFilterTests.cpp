@@ -205,6 +205,23 @@ private Q_SLOTS:
         QCOMPARE(applied.count(), 1);
     }
 
+    void choosingANewPresetOverridesTheHeldPreset()
+    {
+        Scene scene;
+        QVERIFY2(scene.create(), qPrintable(scene.errors));
+        QVERIFY(scene.choose("today"));
+        scene.filter()->setProperty("holdRelativeRange", true);
+        scene.root->setProperty("today", "2026-12-01");
+        QVERIFY(scene.refresh());
+        QCOMPARE(scene.filter()->property("heldPreset").toString(), QStringLiteral("today"));
+        QVERIFY(scene.choose("last7"));
+        scene.filter()->setProperty("holdRelativeRange", false);
+        QTRY_VERIFY(scene.filter()->property("heldPreset").toString().isEmpty());
+        QCoreApplication::processEvents();
+        QCOMPARE(scene.filter()->property("preset").toString(), QStringLiteral("last7"));
+        QCOMPARE(scene.filter()->property("startText").toString(), QStringLiteral("2026-11-25"));
+    }
+
     /// A filter with other dates mirrored while the preset is held drops the held preset.
     void aMirroredFilterDropsTheHeldPreset()
     {

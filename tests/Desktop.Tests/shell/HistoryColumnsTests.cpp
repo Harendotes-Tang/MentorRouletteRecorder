@@ -216,6 +216,35 @@ private:
     }
 
 private Q_SLOTS:
+    void exportButtonsWaitForAValidAppliedFilter()
+    {
+        PageFixture fixture;
+        QVERIFY2(fixture.create(this), qPrintable(fixture.error));
+        auto *csv = fixture.item(QStringLiteral("historyExportCsv"));
+        auto *json = fixture.item(QStringLiteral("historyExportJson"));
+        auto *search = fixture.item(QStringLiteral("historySearchField"));
+        auto *from = fixture.page->findChild<QObject *>(QStringLiteral("fromDateField"));
+        QVERIFY(csv && json && search && from);
+        QTRY_VERIFY(csv->isEnabled() && json->isEnabled());
+        QVERIFY(waitForRows(fixture));
+        const QString duty = fixture.app->runs()->runAt(0).value(QStringLiteral("duty_name")).toString();
+        QVERIFY(!duty.isEmpty());
+        search->setProperty("text", duty);
+        QVERIFY(!csv->isEnabled() && !json->isEnabled());
+        QTRY_COMPARE(fixture.app->historyFilter().value(QStringLiteral("text")).toString(), duty);
+        QTRY_VERIFY(csv->isEnabled() && json->isEnabled());
+        from->setProperty("text", QStringLiteral("2026-11-"));
+        QTest::qWait(400);
+        QVERIFY(!csv->isEnabled() && !json->isEnabled());
+        QTRY_VERIFY(fixture.app->runs()->rowCount() > 0);
+        fixture.app->setHistoryRunChecked(fixture.app->runs()->runAt(0), true);
+        QTRY_VERIFY(csv->isEnabled() && json->isEnabled());
+        fixture.app->clearCheckedHistoryRuns();
+        QVERIFY(!csv->isEnabled() && !json->isEnabled());
+        from->setProperty("text", QStringLiteral("2026-11-30"));
+        QTRY_VERIFY(csv->isEnabled() && json->isEnabled());
+        QVERIFY(fixture.app->historyFilter().contains(QStringLiteral("from_utc")));
+    }
     void initTestCase()
     {
         QVERIFY(mrtest::registerSourceQml({"components", "dialogs"}));

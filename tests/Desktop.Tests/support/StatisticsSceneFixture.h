@@ -75,6 +75,8 @@ public:
     QList<QJsonObject> communityListPages;
     QList<int> requestedCommunityOffsets;
     QJsonObject lastCommunityCopy;
+    QString heldCommunityAction;
+    QPointer<mr::BackendReply> heldCommunityReply;
     QJsonObject lastCommunitySubmission;
     bool holdCommunitySubmission = false;
     bool holdCommunityBrowse = false;
@@ -88,6 +90,10 @@ public:
             const QString action = payload.value(QStringLiteral("action")).toString();
             if (action == QLatin1String("copy"))
                 lastCommunityCopy = payload;
+            if (!heldCommunityAction.isEmpty() && action == heldCommunityAction) {
+                heldCommunityReply = new mr::BackendReply(QStringLiteral("held-community"), messageType, this);
+                return heldCommunityReply;
+            }
             if (action == QLatin1String("list") && !communityListPages.isEmpty()) {
                 requestedCommunityOffsets.append(payload.value(QStringLiteral("offset")).toInt());
                 auto *reply = new mr::BackendReply(QStringLiteral("fixture-paged-list"), messageType, this);

@@ -195,11 +195,20 @@ void DutyCommunityLibraryTests::floatingNotesFollowTheEnteredDutyAndItsPhases()
     auto *clipboard = QGuiApplication::clipboard();
     const QString savedText = clipboard->text();
     const auto restoreClipboard = qScopeGuard([&] { clipboard->setText(savedText); });
+    scene.backend.heldCommunityAction = QStringLiteral("copy");
+    QVERIFY(scene.click(QStringLiteral("floatingDutyNotesCopy_") + mockId(302)));
+    QVERIFY(scene.backend.heldCommunityReply);
+    scene.backend.heldCommunityReply->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("copy interrupted"));
+    const auto failure = QStringLiteral("floatingDutyNotesCopyError_") + mockId(302);
+    QTRY_VERIFY(scene.item(failure, true));
+    QVERIFY(scene.item(failure, true)->property("text").toString().contains(QStringLiteral("copy interrupted")));
+    scene.backend.heldCommunityAction.clear();
     QVERIFY(scene.click(QStringLiteral("floatingDutyNotesCopy_") + mockId(302)));
     QTRY_COMPARE(scene.backend.lastCommunityCopy.value(QStringLiteral("mode")).toString(), QStringLiteral("macro"));
     QCOMPARE(scene.backend.lastCommunityCopy.value(QStringLiteral("body")).toString(), macro);
     QTRY_COMPARE(clipboard->text().replace(QStringLiteral("\r\n"), QStringLiteral("\n")), macro);
     QTRY_VERIFY(qmlMap(dialog->property("recent")).contains(mockId(302)));
+    QVERIFY(!scene.item(failure, true));
 
     QVERIFY(scene.click(next));
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 2"));
@@ -879,6 +888,19 @@ void DutyCommunityLibraryTests::maintainerReviewUsesThePublishedSnapshot()
     QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
     QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_visible"));
     QCOMPARE(qmlList(review->property("rows")).size(), 1);
+    QVERIFY(scene.click(apply));
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
+    scene.backend.heldCommunityAction = QStringLiteral("review_run");
+    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
+    QVERIFY(scene.backend.heldCommunityReply);
+    scene.backend.heldCommunityReply->succeed({{QStringLiteral("status"), QStringLiteral("review_unavailable")}});
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_unavailable"));
+    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewStopTracking")));
+    scene.backend.heldCommunityReply->succeed({{QStringLiteral("status"), QStringLiteral("review_succeeded")}});
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_tracking_stopped"));
+    QVERIFY(scene.item(QStringLiteral("dutyCommunityReviewRunLink"), true));
+    QVERIFY(scene.item(apply, true)->isEnabled());
 }
 
 void DutyCommunityLibraryTests::localPageAcceptsOnlyValidOffsets()

@@ -492,7 +492,7 @@ public sealed class CaptureValidationTests
         var source = new LateSource { FailCleanup = true };
         using var formal = new CaptureController(FormalServices(source, ownership));
         formal.Start("wifi");
-        formal.Stop();
+        Assert.Equal(ErrorCodes.Internal, Assert.Throws<CollectorException>(() => formal.Stop()).Code);
         Assert.Throws<CollectorException>(() => ownership.Acquire());
         Assert.Equal(CaptureControllerState.Faulted, formal.State);
         source.FailCleanup = false;
@@ -773,7 +773,9 @@ public sealed class CaptureValidationTests
         var ownership = new CaptureOwnership();
         using var formal = new CaptureController(FormalServices(source, ownership));
         formal.Start("wifi");
-        formal.Stop();
+        var failure = Assert.Throws<CollectorException>(() => formal.Stop());
+        Assert.Equal(ErrorCodes.Internal, failure.Code);
+        Assert.Equal("capture.stop.source_busy", failure.Text?.Key);
         Assert.Equal(CaptureControllerState.Faulted, formal.State);
         Assert.Throws<CollectorException>(() => ownership.Acquire());
         native.FailStop = native.FailDispose = false;

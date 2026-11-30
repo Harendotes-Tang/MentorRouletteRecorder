@@ -167,6 +167,7 @@ const CatalogueEntry kEntries[] = {
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "无法建立抓包会话日志，未启动抓包。详情见本机诊断日志。", "capture.start.session_log_failed"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "抓包未在运行，无需停止。", "capture.stop.not_running"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "协议处理尚未退出，已保留会话资源。请稍后重试停止，或退出采集服务。", "capture.stop.pipeline_busy"), .args = ""},
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "采集源尚未释放，暂时无法重新开始采集。请稍后重试停止。", "capture.stop.source_busy"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "网卡标识必须为非空字符串，且不超过 400 字符。", "capture.validation.adapter_id_invalid"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "已取消等待，未创建取证文件。", "capture.validation.cancelled"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "已达到单次验证的时长上限，已停止等待，未创建取证文件。", "capture.validation.cancelled_time_limit"), .args = ""},

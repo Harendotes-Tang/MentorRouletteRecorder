@@ -15,7 +15,12 @@ namespace MentorRecorder.Collector.Import;
 public sealed partial class RunImportService
 {
     private sealed record Preview(string Id, string Kind, string? Name, DateTimeOffset Created,
-        IReadOnlyList<ImportCandidate> Candidates, IReadOnlySet<string> LegacyBlankKeys, JsonObject? FrozenRender = null, int? PageSize = null, int FrozenBytes = 0);
+        IReadOnlyList<ImportCandidate> Candidates, IReadOnlySet<string> LegacyBlankKeys, JsonObject? FrozenRender = null, int? PageSize = null, int FrozenBytes = 0)
+    {
+        // Source row numbers can be sparse in workbooks. Index the immutable preview before taking the writer gate.
+        public IReadOnlyDictionary<int, ImportCandidate> ByRowNumber { get; } =
+            Candidates.ToDictionary(candidate => candidate.RowNumber);
+    }
     private readonly SqliteDatabase _database;
     private readonly IClock _clock;
     private readonly RunRepository _runs;
@@ -287,7 +292,7 @@ public sealed partial class RunImportService
             }
             if (preview is null || _clock.UtcNow - preview.Created > PreviewLifetime)
                 throw CollectorException.BadRequest(CollectorTexts.ImportCommitPreviewExpired(), "preview_id");
-            var candidates = selected.Select(number => preview.Candidates.SingleOrDefault(candidate => candidate.RowNumber == number)
+            var candidates = selected.Select(number => preview.ByRowNumber.GetValueOrDefault(number)
                 ?? throw CollectorException.BadRequest(CollectorTexts.ImportCommitRowNotInPreview(), "row_numbers")).ToArray();
             if (candidates.Any(candidate => candidate.Run is null || candidate.Errors.Count != 0))
                 throw CollectorException.BadRequest(CollectorTexts.ImportCommitRowsHaveErrors(), "row_numbers");
@@ -304,6 +309,7 @@ public sealed partial class RunImportService
             foreach (var candidate in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                _database.YieldToLiveCapture();
                 var (status, matching) = Classify(candidate, transaction);
                 if (status == "duplicate") duplicateCount++;
                 else if (status == "conflict") conflictCount++;
@@ -335,6 +341,7 @@ public sealed partial class RunImportService
                 }
                 outcomes.Add(new JsonObject { ["row_number"] = candidate.RowNumber, ["status"] = status, ["run_id"] = matching });
             }
+            _database.YieldToLiveCapture();
             var adjustments = DeductFromBaseline(acceptedByProfile, deductFromBaseline, requestId, transaction);
             var response = new JsonObject
             {

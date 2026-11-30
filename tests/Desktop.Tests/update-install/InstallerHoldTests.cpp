@@ -22,6 +22,8 @@
 #include "DesktopTestRunner.h"
 #include "FileTestSupport.h"
 #include "InstallerVerifier.h"
+#include "RecordingBackend.h"
+#include "UpdateController.h"
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -51,6 +53,56 @@ class InstallerHoldTests : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void collectorRevokesTheFileHeldForInstallation_data()
+    {
+        QTest::addColumn<QVariantMap>("changes");
+        QTest::addColumn<bool>("enabled");
+        QTest::newRow("disabled") << QVariantMap{{"state", "FAILED"}, {"failure", "DISABLED"}} << false;
+        QTest::newRow("disabled-before-download-state-changes") << QVariantMap{} << false;
+        QTest::newRow("no-longer-ready") << QVariantMap{{"state", "VERIFYING"}} << true;
+        QTest::newRow("version") << QVariantMap{{"version", "9.9.8"}} << true;
+        QTest::newRow("file") << QVariantMap{{"file_path", "another-setup.exe"}} << true;
+        QTest::newRow("checksum") << QVariantMap{{"sha256", QString(64, QLatin1Char('0'))}} << true;
+    }
+
+    void collectorRevokesTheFileHeldForInstallation()
+    {
+        QFETCH(QVariantMap, changes);
+        QFETCH(bool, enabled);
+        QTemporaryDir directory;
+        const auto path = directory.filePath(QStringLiteral("updates/") + QLatin1String(kInstallerName));
+        const QByteArray bytes("installer");
+        QVERIFY(writeFile(path, bytes));
+        const QString hash = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+        QVariantMap download{{"state", "READY"}, {"version", "9.9.9"}, {"file_path", path}, {"sha256", hash}};
+        QVariantMap update{{"enabled", true}, {"update_available", true}, {"latest_version", "9.9.9"}, {"download", download}};
+        mrtest::RecordingBackend backend;
+        mr::UpdateController controller;
+        controller.setBackend(&backend);
+        controller.setDataDirectoryProvider([&directory] { return directory.path(); });
+        controller.setRunProbe([] { return false; });
+        bool launched = false;
+        controller.setInstallerLauncher([&launched](const QString &) { launched = true; return true; });
+        controller.setQuitter([] {});
+        controller.refreshFromStatus({{"update", update}});
+        controller.install();
+        QVERIFY(controller.verifyingInstaller());
+        controller.refreshFromStatus({});
+        QVERIFY(controller.verifyingInstaller());
+        controller.refreshFromStatus({{"update", update}});
+        QVERIFY(controller.verifyingInstaller());
+
+        for (auto it = changes.cbegin(); it != changes.cend(); ++it)
+            download.insert(it.key(), it.value());
+        update["enabled"] = enabled;
+        update["download"] = download;
+        controller.refreshFromStatus({{"update", update}});
+        QVERIFY(!controller.verifyingInstaller());
+        QVERIFY(QFile::remove(path));
+        QCoreApplication::processEvents();
+        QVERIFY(!launched);
+    }
+
     void aHeldProgramStillStartsButCannotBeReplaced()
     {
         const QString source =

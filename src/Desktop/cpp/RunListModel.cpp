@@ -241,15 +241,6 @@ bool validCalendarDay(const QString &day)
 }
 }
 
-QJsonObject RunListModel::calendarFilter() const
-{
-    QJsonObject filter = m_calendarFilter;
-    for (const QString &key : {QStringLiteral("from_utc"), QStringLiteral("to_utc"),
-                               QStringLiteral("history_from_day"), QStringLiteral("history_to_day")})
-        filter.remove(key);
-    return filter;
-}
-
 QStringList RunListModel::calendarAvailableDays() const
 {
     QStringList days;
@@ -324,7 +315,7 @@ void RunListModel::loadCalendarMonth(const QString &month, bool retryError)
     m_calendarErrors.remove(month);
     m_calendarPending.insert(month);
     Q_EMIT calendarChanged();
-    BackendReply *reply = m_backend->queryRunCalendarDays(month, calendarFilter());
+    BackendReply *reply = m_backend->queryRunCalendarDays(month, m_calendarFilter);
     const QPointer<BackendReply> guard(reply);
     reply->whenDone(this, [this, generation, month, guard](bool ok, const QVariantMap &payload,
                                                           const QString &code, const QString &message) {

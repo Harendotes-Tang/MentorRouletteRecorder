@@ -119,8 +119,11 @@ IpcClient::~IpcClient()
     stop();
 }
 
-int IpcClient::timeoutForMessageType(const QString &messageType, int defaultMs)
+int IpcClient::timeoutForMessageType(const QString &messageType, int defaultMs, const QJsonObject &payload)
 {
+    if (payload.contains(QStringLiteral("selection_id"))
+        && (messageType == QLatin1String("BatchMutateRuns") || messageType == QLatin1String("PreviewRunRegionMigration")))
+        return kLongRequestTimeoutMs;
     if (messageType == QLatin1String("DutyCommunity"))
         return qMax(defaultMs, 55'000);
     if (messageType == QLatin1String("SynthesizeSpeech"))
@@ -410,10 +413,8 @@ void IpcClient::send(BackendReply *reply, const QString &messageType,
         return;
     }
 
-    const bool largeHistoryRequest = payload.contains(QStringLiteral("selection_id"))
-        && (messageType == QLatin1String("BatchMutateRuns") || messageType == QLatin1String("PreviewRunRegionMigration"));
     const int deadlineMs = timeoutMs > 0 ? timeoutMs
-        : largeHistoryRequest ? kLongRequestTimeoutMs : timeoutForMessageType(messageType, m_requestTimeoutMs);
+        : timeoutForMessageType(messageType, m_requestTimeoutMs, payload);
 
     Pending pending;
     pending.reply = reply;

@@ -73,10 +73,11 @@ public sealed class WatchdogTests : IDisposable
         await KillAsync(parent);
 
         using var exited = new SemaphoreSlim(0);
+        using var resumeStop = new ManualResetEventSlim();
         var exitCode = -1;
         using var watchdog = new ParentProcessWatchdog(
             deadPid,
-            requestStop: () => { /* deliberately does nothing: this is the wedged case */ },
+            requestStop: resumeStop.Wait,
             hardExitDelay: TimeSpan.FromMilliseconds(200),
             hardExit: code =>
             {
@@ -86,9 +87,16 @@ public sealed class WatchdogTests : IDisposable
 
         watchdog.Start();
 
-        Assert.True(
-            await exited.WaitAsync(TimeSpan.FromSeconds(15)),
-            "the hard exit never fired after the graceful stop failed to finish");
+        try
+        {
+            Assert.True(await exited.WaitAsync(TimeSpan.FromSeconds(15)),
+                "the hard exit never fired while the graceful stop callback was blocked");
+        }
+        finally
+        {
+            resumeStop.Set();
+            await watchdog.WaitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15));
+        }
 
         // Non-zero on purpose: this path cuts the process short with the database closed by
         // the runtime rather than by the Collector, so a launcher, a script or the operating

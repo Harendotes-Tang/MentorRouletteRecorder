@@ -287,10 +287,7 @@ void CollectorProcess::wireProcess()
         }
     }
     auto environment = childEnvironment(build::thisBuild(), dataDirectory, QProcessEnvironment::systemEnvironment());
-    const auto actionsTokenKey = QString::fromLatin1(CommunityActionsTokenVariable);
-    environment.remove(actionsTokenKey);
-    if (!m_communityActionsToken.isEmpty())
-        environment.insert(actionsTokenKey, m_communityActionsToken);
+    environment.remove(QString::fromLatin1(CommunityActionsTokenVariable));
     m_process->setProcessEnvironment(environment);
     m_process->setWorkingDirectory(QFileInfo(m_executablePath).absolutePath());
 
@@ -342,6 +339,17 @@ QStringList CollectorProcess::processArguments() const
 QProcessEnvironment CollectorProcess::processEnvironment() const
 {
     return m_process ? m_process->processEnvironment() : QProcessEnvironment();
+}
+
+void CollectorProcess::setCommunityActionsToken(const QString &token)
+{
+    auto environment = m_process->processEnvironment();
+    const QString key = QString::fromLatin1(CommunityActionsTokenVariable);
+    if (token.isEmpty())
+        environment.remove(key);
+    else
+        environment.insert(key, token);
+    m_process->setProcessEnvironment(environment);
 }
 
 bool CollectorProcess::isRunning() const
@@ -425,6 +433,8 @@ void CollectorProcess::start()
     m_childServed = false;
     m_stderrTail.clear();
     m_refusedRetryTimer.stop();
+    m_leaseAtLaunch = readHolderLease();
+    m_generationAtLaunch = m_takeoverGeneration;
     setState(State::Starting);
     m_process->start();
 }
@@ -489,7 +499,10 @@ bool CollectorProcess::signalStopEvent(bool requireOwnership)
                                 reinterpret_cast<const wchar_t *>(name.utf16()));
     if (event == nullptr)
         return false;
-    const bool signalled = ::SetEvent(event) != 0;
+    // Hold this event handle while checking the marker: a replacement holder must
+    // not be stopped on the strength of an earlier holder's failed probe.
+    const bool signalled = (requireOwnership || (!m_backendConnected && takeoverHolderUnchanged()))
+        && ::SetEvent(event) != 0;
     ::CloseHandle(event);
     if (signalled)
         qCInfo(lcCollector) << "graceful stop requested through" << name;
@@ -876,18 +889,22 @@ void CollectorProcess::abortTakeover()
     finishTakeover();
 }
 
-void CollectorProcess::beginHolderGrace()
+void CollectorProcess::beginHolderGrace(const HolderLease &lease)
 {
-    if (m_stopRequested || m_takeoverBusy)
+    if (m_stopRequested || m_takeoverBusy || m_backendConnected || lease != readHolderLease())
         return;
     ++m_takeoverGeneration;
-    m_holderLease = readHolderLease();
+    m_holderLease = lease;
+    m_holderGraceDone = false;
     m_takeoverBusy = true;
     m_takeoverToasted = false;
-    // Ask before doing anything else. A holder wedged on one thread can still
-    // act on this, and the shutdown behind it is the only path that closes the
-    // capture session row and deletes the temporary game-executable copies.
-    signalStopEvent(/*requireOwnership=*/false);
+    if (!serveLeaseLooksVacant()) {
+        if (serveLeasePidIsFresh()) {
+            finishTakeover();
+            return;
+        }
+        signalStopEvent(/*requireOwnership=*/false);
+    }
     m_holderGraceUntil = QDeadlineTimer(m_holderGraceMs);
     m_holderGraceTimer.start();
     // Probe once straight away: the ordinary hand-off is already over by now.
@@ -935,7 +952,7 @@ void CollectorProcess::onHolderGraceTick()
 
 void CollectorProcess::requestServeLeaseTakeover()
 {
-    if (m_stopRequested)
+    if (m_stopRequested || m_backendConnected)
         return;
     m_takeoverRequested = true;
     if (m_takeoverBusy)
@@ -975,7 +992,7 @@ void CollectorProcess::requestServeLeaseTakeover()
 
     if (!m_holderGraceDone || !takeoverHolderUnchanged()) {
         m_holderGraceDone = false;
-        beginHolderGrace();
+        beginHolderGrace(readHolderLease());
         return;
     }
 
@@ -1139,7 +1156,7 @@ void CollectorProcess::noteBackendConnected(bool connected)
     // Anything still in flight was aimed at a holder that is now answering.
     abortTakeover();
     m_restartTimer.stop();
-    if (m_state == State::Exited || m_state == State::Idle || m_state == State::Starting) {
+    if (m_state == State::Reused || m_state == State::Exited || m_state == State::Idle || m_state == State::Starting) {
         if (!isRunning())
             setState(State::Reused);
     }
@@ -1169,10 +1186,19 @@ void CollectorProcess::onFinished(int exitCode, QProcess::ExitStatus status)
     // database looks the same - so this only asks through the stop event and
     // watches; ending it is left to the owner's failed-connect counter.
     if (status == QProcess::NormalExit && exitCode == kUnresponsiveHolderExitCode) {
+        const auto generation = m_generationAtLaunch;
+        const auto lease = m_leaseAtLaunch;
+        if (m_backendConnected || m_takeoverGeneration != generation || readHolderLease() != lease) {
+            setState(State::Reused);
+            return;
+        }
         setState(State::Reused, LiveText([] { return tr("占用者无响应"); }));
         // Queued: the grace can start our own child, and starting a QProcess
         // from inside its own finished() slot is not a thing to rely on.
-        QTimer::singleShot(0, this, [this] { beginHolderGrace(); });
+        QTimer::singleShot(0, this, [this, lease, generation] {
+            if (generation == m_takeoverGeneration)
+                beginHolderGrace(lease);
+        });
         return;
     }
 

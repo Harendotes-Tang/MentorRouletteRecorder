@@ -81,7 +81,8 @@ public:
     /// Deadline for one message type. \a defaultMs is what a message type
     /// that is not long-running gets, so a caller can shorten every ordinary
     /// request without also shortening the exports.
-    static int timeoutForMessageType(const QString &messageType, int defaultMs);
+    static int timeoutForMessageType(const QString &messageType, int defaultMs,
+                                     const QJsonObject &payload = {});
 
     void start();
     void stop();

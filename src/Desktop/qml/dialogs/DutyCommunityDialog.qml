@@ -141,6 +141,8 @@ MotionDialog {
     property string note: ""
     property string selectedId: ""
     property string copiedKey: ""
+    property int copyRequest: 0
+    property var copyFailure: null
     property bool confirmingDelete: false
 
     property string query: ""
@@ -1183,13 +1185,22 @@ MotionDialog {
     }
     function copyRow(row, copyMode) {
         if (!row) return
+        const request = ++copyRequest
+        const key = row.content.id + copyMode
+        if (copyFailure && note === copyFailure.message) note = ""
+        copyFailure = null
+        copiedKey = ""
         call("copy", { mode: copyMode, body: row.content.body }, result => {
-            if (result.status !== "copy_ready") { report(result); return }
-            if (!service.copy(result.body)) { note = statusText("copy_failed"); return }
-            if (localRows.includes(row)) markUsed(row.content.id)
-            copiedKey = row.content.id + copyMode
-            copiedTimer.restart()
-        })
+            if (result.status === "copy_ready" && service.copy(result.body)) {
+                if (localRows.includes(row)) markUsed(row.content.id)
+                copiedKey = key
+                copiedTimer.restart()
+                return
+            }
+            const message = result.message || statusText(result.status === "copy_ready" ? "copy_failed" : result.status)
+            copyFailure = { key: key, message: message }
+            note = message
+        }, () => request === copyRequest)
     }
     Timer { id: copiedTimer; interval: 1800; onTriggered: root.copiedKey = "" }
 

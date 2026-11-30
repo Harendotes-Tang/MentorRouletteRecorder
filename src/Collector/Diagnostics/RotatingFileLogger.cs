@@ -136,6 +136,7 @@ public sealed partial class RotatingFileLogger : IDisposable
     private Mutex? _appendLock;
     private int _retentionDays = DefaultRetentionDays;
     private long _suppressedWrites;
+    private string? _lastRotationPath;
     private DateTimeOffset _nextRotationAttemptUtc = DateTimeOffset.MinValue;
     private string? _droppingNoticeWrittenTo;
     private bool _disposed;
@@ -442,25 +443,36 @@ public sealed partial class RotatingFileLogger : IDisposable
                 catch (AbandonedMutexException)
                 {
                     // The previous holder died mid-append. The wait still succeeded and this
-                    // thread now owns the mutex; the file is append-only, so there is no
-                    // half-finished state to repair.
+                    // thread now owns the mutex. Inspect any pending rotation before appending.
+                    _lastRotationPath = null;
                     held = true;
                 }
             }
 
             Directory.CreateDirectory(_directory);
             var path = CurrentPath;
-            if (!File.Exists(path))
+            var current = new FileInfo(path);
+            var length = current.Exists ? current.Length : 0;
+            if (!held)
             {
-                // First write of a new day. Size-based rotation only bounds one day's
-                // files, so this is where days that have aged out get removed.
-                PruneOldDays();
-            }
-            else if (new FileInfo(path).Length is var length && length >= MaxFileBytes &&
-                !TryRotate(path) && length >= MaxUnrotatedFileBytes)
-            {
-                DropLine(path);
+                // A writer unable to acquire the cross-process lock may still append.
+                // Only the lock holder may advance or prune pending rotation files.
+                if (length >= MaxUnrotatedFileBytes) DropLine(path);
+                else AppendShared(path, line);
                 return;
+            }
+            if (!current.Exists) PruneOldDays();
+
+            // Finish a partial rotation on first use after a restart or when its retry is due.
+            if (length >= MaxFileBytes || _nextRotationAttemptUtc != DateTimeOffset.MinValue || _lastRotationPath != path)
+            {
+                _lastRotationPath = path;
+                if (!TryRotate(path, startNew: length >= MaxFileBytes) &&
+                    length >= MaxUnrotatedFileBytes && File.Exists(path))
+                {
+                    DropLine(path);
+                    return;
+                }
             }
 
             AppendShared(path, line);
@@ -574,8 +586,9 @@ public sealed partial class RotatingFileLogger : IDisposable
     /// a failed move of its own (RB-5). Meanwhile lines go on the end of the full file up to
     /// <see cref="MaxUnrotatedFileBytes"/>.
     /// </summary>
-    /// <param name="path">Active log file, at or past <see cref="MaxFileBytes"/>.</param>
-    private bool TryRotate(string path)
+    /// <param name="path">Active log path for the day whose pending renames may need to finish.</param>
+    /// <param name="startNew">Whether this day's active file is full and needs rotation after recovery.</param>
+    private bool TryRotate(string path, bool startNew)
     {
         var now = _clock.UtcNow;
         if (now < _nextRotationAttemptUtc)
@@ -585,7 +598,7 @@ public sealed partial class RotatingFileLogger : IDisposable
 
         try
         {
-            Rotate(path);
+            Rotate(path, startNew);
             _nextRotationAttemptUtc = DateTimeOffset.MinValue;
             return true;
         }
@@ -630,25 +643,40 @@ public sealed partial class RotatingFileLogger : IDisposable
         }
     }
 
-    private void Rotate(string path)
+    private void Rotate(string path, bool startNew)
     {
         var stem = Path.GetFileNameWithoutExtension(path);
-        for (var index = MaxFiles - 1; index >= 1; index--)
+        string Archive(int slot) => Path.Combine(_directory, $"{stem}.{slot}.log");
+        string Pending(int slot) => Path.Combine(_directory, $"{stem}.pending-{slot}.log");
+
+        // A directory in an archive slot cannot be replaced by a log. Leave the entire
+        // chain in place and keep appending until the obstruction is removed.
+        for (var slot = 1; slot <= MaxFiles; slot++)
         {
-            var older = Path.Combine(_directory, $"{stem}.{index}.log");
-            var newer = index == 1 ? path : Path.Combine(_directory, $"{stem}.{index - 1}.log");
-            if (!File.Exists(newer))
-            {
-                continue;
-            }
-
-            if (File.Exists(older))
-            {
-                File.Delete(older);
-            }
-
-            File.Move(newer, older);
+            if (Directory.Exists(Pending(slot)) || (slot < MaxFiles && Directory.Exists(Archive(slot))))
+                throw new IOException("日志轮转目标被目录占用。");
         }
+
+        void FinishPending()
+        {
+            for (var slot = 1; slot < MaxFiles; slot++)
+            {
+                var incoming = Pending(slot);
+                if (!File.Exists(incoming)) continue;
+                var destination = Archive(slot);
+                // Each rename is within one directory. If the second fails or the process
+                // exits, both files survive and their pending names identify the next move.
+                if (File.Exists(destination)) File.Move(destination, Pending(slot + 1));
+                File.Move(incoming, destination);
+            }
+            // The oldest file can be retired only after all younger ones have moved.
+            File.Delete(Pending(MaxFiles));
+        }
+
+        FinishPending();
+        if (!startNew) return;
+        File.Move(path, Pending(1));
+        FinishPending();
     }
 
     /// <inheritdoc />

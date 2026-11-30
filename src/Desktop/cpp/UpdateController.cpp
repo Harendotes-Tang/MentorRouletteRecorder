@@ -284,6 +284,12 @@ void UpdateController::refreshFromStatus(const QVariantMap &status)
     // this process: the file is checked only when 立即安装 is pressed.
     next.download = downloadFrom(update.value(QStringLiteral("download")));
 
+    // An actual update snapshot can withdraw or replace the file while it is held.
+    // A status read without the update projection supplies no new decision.
+    if (m_hasher && available && (!next.enabled || next.download.state != kReady
+            || next.latestVersion != m_pendingInstaller.version || next.download.version != m_pendingInstaller.version
+            || next.download.filePath != m_pendingInstaller.path || next.download.sha256 != m_pendingInstaller.sha256))
+        releaseInstaller();
     const bool sameDownload = next.download == m_state.download;
     const bool changedState = !(next == m_state);
     m_state = next;
@@ -329,13 +335,19 @@ void UpdateController::stopForQuit()
 {
     m_quitting = true;
     stopPolling();
+    const bool wasVerifying = verifyingInstaller();
+    releaseInstaller();
+    if (wasVerifying)
+        Q_EMIT changed();
+}
+
+void UpdateController::releaseInstaller()
+{
     if (m_hasher) {
         m_hasher->cancel();
         m_hasher.reset();
-        Q_EMIT changed();
     }
-    // An installer being checked is given up; one that was started was held
-    // until now, while its start turned into this exit.
+    m_pendingInstaller = {};
     m_heldInstaller.release();
 }
 
@@ -451,7 +463,7 @@ QString UpdateController::downloadPhase() const
         return QStringLiteral("downloading");
     if (state == kVerifying)
         return QStringLiteral("verifying");
-    if (state == kReady)
+    if (state == kReady && m_state.enabled && m_state.download.version == m_state.latestVersion)
         return QStringLiteral("ready");
     // A failure is offered a 重试 only while there is something to download;
     // otherwise (重新下载最新正式版 with nothing newer known) it was said once.
@@ -836,7 +848,6 @@ void UpdateController::onInstallerHashed(bool ok, const QString &sha256)
     // Deleted later: this runs inside the hasher's own signal.
     if (m_hasher)
         m_hasher.release()->deleteLater();
-    Q_EMIT changed();
     const Installer installer = m_pendingInstaller;
     m_pendingInstaller = {};
     if (!ok) {
@@ -875,6 +886,7 @@ void UpdateController::onInstallerHashed(bool ok, const QString &sha256)
     // the Collector is asked to stop politely and the files can be replaced.
     // The installer stays held until then (stopForQuit), a moment after the
     // shell has started it.
+    Q_EMIT changed();
     m_quit();
 }
 

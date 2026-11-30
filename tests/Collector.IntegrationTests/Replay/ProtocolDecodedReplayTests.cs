@@ -214,6 +214,66 @@ public sealed class ProtocolDecodedReplayTests
         Assert.Equal(expected.RunCount > 0, second.Writes.IdempotentReplay);
     }
 
+    [Theory]
+    [InlineData(MentorRecorder.Collector.Protocol.Parsing.ProfileMessageParser.ErrorRingCapacity)]
+    [InlineData(ParserErrorRepository.MaxRows + 1)]
+    public void ReplayCountsEveryRefusalAndPreservesTheRetainedDiagnostics(int repeated)
+    {
+        using var temp = new TempDirectory("DecodedIt");
+        var fixture = JsonNode.Parse(File.ReadAllText(FixturePath("synthetic_len_mismatch")))!;
+        var shortZone = fixture["messages"]![1]!;
+        var badOffset = JsonNode.Parse(File.ReadAllText(FixturePath("synthetic_offset_oob")))!["messages"]![2]!;
+        var messages = new JsonArray(badOffset.DeepClone());
+        for (var index = 0; index < repeated; index++)
+        {
+            var row = shortZone.DeepClone();
+            row["t_ms"] = 70_001 + index;
+            messages.Add(row);
+        }
+        fixture["messages"] = messages;
+        var fixturePath = temp.Combine("many-errors.decoded.json");
+        File.WriteAllText(fixturePath, fixture.ToJsonString());
+        File.WriteAllText(fixturePath + ".sha256", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fixturePath))));
+
+        var path = temp.Combine("replay.db");
+        var decoded = DecodedFixtureLoader.Load(fixturePath);
+        var profileDigest = ProfileSelector.SelectExplicit(ProfilePath, allowSynthetic: true).Profile!.ProfileSha256;
+        const string detail = "ZONE_INITIALIZATION: payload length 8 violates the declared length rule";
+        using var database = SqliteDatabase.Open(path, SystemClock.Instance);
+        database.RunInTransaction(transaction =>
+        {
+            // The older runner persisted only the trailing ring, numbered from zero.
+            using var insert = database.CreateCommand();
+            insert.Transaction = transaction;
+            insert.CommandText = """
+                INSERT INTO parser_errors (error_id, occurred_at_utc, capture_session_id, kind, detail)
+                VALUES ($id, '2000-01-01T00:00:00.000Z', $session, 'E_LEN_MISMATCH', $detail)
+                """;
+            insert.Parameters.AddWithValue("$session", decoded.CaptureSessionId);
+            insert.Parameters.AddWithValue("$detail", detail);
+            var id = insert.Parameters.AddWithValue("$id", "");
+            for (var index = 0; index < MentorRecorder.Collector.Protocol.Parsing.ProfileMessageParser.ErrorRingCapacity; index++)
+            {
+                var seed = FormattableString.Invariant($"decoded-error:{decoded.Sha256}:{profileDigest}:{index}:E_LEN_MISMATCH:{detail}");
+                id.Value = MentorRecorder.Collector.Protocol.Pipeline.SemanticEventProcessor.DeterministicId(seed);
+                insert.ExecuteNonQuery();
+            }
+        });
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var result = DecodedReplayRunner.Run(fixturePath, ProfilePath, path);
+            Assert.Equal(repeated + 1, result.Parser.ParseFailed);
+            Assert.Contains(new DecodedReplayErrorCount("E_OFFSET_OOB", 1), result.Parser.Errors);
+            Assert.Contains(new DecodedReplayErrorCount("E_LEN_MISMATCH", repeated), result.Parser.Errors);
+            Assert.Equal(Math.Min(repeated + 1, ParserErrorRepository.MaxRows),
+                new ParserErrorRepository(database, SystemClock.Instance).Count());
+            using var retainedIds = database.CreateCommand();
+            retainedIds.CommandText = "SELECT COUNT(*) FROM parser_errors WHERE occurred_at_utc = '2000-01-01T00:00:00.000Z'";
+            Assert.Equal(MentorRecorder.Collector.Protocol.Parsing.ProfileMessageParser.ErrorRingCapacity,
+                Convert.ToInt32(retainedIds.ExecuteScalar(), CultureInfo.InvariantCulture));
+        }
+    }
+
     [Fact]
     public void ReplayingOneSessionWithADifferentProfileKeepsBothDiagnosticsOnce()
     {

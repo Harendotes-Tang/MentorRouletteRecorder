@@ -293,6 +293,7 @@ public sealed class ParentProcessWatchdog : IDisposable
         }
 
         ParentExited = true;
+        _ = EnforceShutdownDeadlineAsync();
         _log?.Invoke(
             alreadyGone
                 ? "parent process was already gone at startup; stopping"
@@ -308,33 +309,23 @@ public sealed class ParentProcessWatchdog : IDisposable
             // A graceful stop that will not even start is precisely when the fallback matters.
             _log?.Invoke("the graceful stop request itself failed", ex);
         }
-
-        ScheduleHardExit();
     }
 
-    private void ScheduleHardExit()
+    private async Task EnforceShutdownDeadlineAsync()
     {
-        var deadline = _hardExitDelay;
-        _ = Task.Run(
-            async () =>
-            {
-                try
-                {
-                    await Task.Delay(deadline, _cancelled.Token).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
-                {
-                    // The graceful stop finished and the watchdog was disposed on the way out,
-                    // which is the wanted outcome; nothing is left to force. The disposed case
-                    // is the same event seen from the other side, with the token's source gone
-                    // between the check and the registration.
-                    return;
-                }
+        try
+        {
+            await Task.Delay(_hardExitDelay, _cancelled.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // Graceful shutdown disposed the watchdog before the deadline.
+            return;
+        }
 
-                _log?.Invoke("graceful stop did not finish in time; exiting", null);
-                _hardExit(HardExitCode);
-            },
-            CancellationToken.None);
+        // The stop callback or another thread may already be stuck in the logger.
+        // Nothing that can take that lock may stand between the deadline and exit.
+        _hardExit(HardExitCode);
     }
 
     /// <inheritdoc />

@@ -79,6 +79,7 @@ HistoryFilterButton {
     }
 
     function choose(key) {
+        heldPreset = ""
         preset = key
         if (key === "custom") {
             fromInput.forceActiveFocus(Qt.TabFocusReason)

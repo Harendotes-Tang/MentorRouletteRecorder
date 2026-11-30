@@ -71,6 +71,7 @@ Q_SIGNALS:
 private:
     struct Edit { QString id; QVariantMap fields; QString clearToken; bool clearDraft = false; };
     struct Scope { QHash<QString, QVariantMap> entries; QVector<Edit> edits; QString journalError; };
+    static void applyEdit(QHash<QString, QVariantMap> &entries, const Edit &edit);
     bool persist(const Edit &edit);
     bool flushJournal();
     void flushOnQuit();

@@ -321,6 +321,80 @@ public sealed class DiagnosticsLogHygieneTests : IDisposable
         Assert.Equal(0, logger.SuppressedWrites);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void ABlockedRotationPreservesEveryPreviousArchiveAcrossRetries(int lockedIndex)
+    {
+        var clock = Clock();
+        using var logger = new RotatingFileLogger(_directory.Path, clock);
+        logger.Write(LogLevel.Info, "ipc", "probe");
+        using (var grow = File.OpenWrite(logger.CurrentPath)) grow.SetLength(RotatingFileLogger.MaxFileBytes);
+        var stem = Path.GetFileNameWithoutExtension(logger.CurrentPath);
+        string Archive(int index) => Path.Combine(_directory.Path, $"{stem}.{index}.log");
+        for (var index = 1; index < RotatingFileLogger.MaxFiles; index++)
+            File.WriteAllText(Archive(index), $"saved-{index}");
+
+        using (File.Open(lockedIndex == 0 ? logger.CurrentPath : Archive(lockedIndex),
+                   FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                clock.UtcNow = clock.UtcNow.AddMinutes(1);
+                logger.Write(LogLevel.Info, "ipc", "retry");
+                var archived = Directory.GetFiles(_directory.Path, "collector-*.log")
+                    .Select(File.ReadAllText).ToArray();
+                for (var index = 1; index < RotatingFileLogger.MaxFiles; index++)
+                    Assert.Contains($"saved-{index}", archived);
+            }
+        }
+
+        clock.UtcNow = clock.UtcNow.AddMinutes(1);
+        logger.Write(LogLevel.Info, "ipc", "recovered");
+        Assert.Contains("probe", File.ReadAllText(Archive(1)), StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(_directory.Path, "*.pending-*.log"));
+        for (var index = 2; index < RotatingFileLogger.MaxFiles; index++)
+            Assert.Equal($"saved-{index - 1}", File.ReadAllText(Archive(index)));
+    }
+
+    [Fact]
+    public void AViewerSharingDeleteCanReadTheLogThroughRotation()
+    {
+        using var logger = new RotatingFileLogger(_directory.Path, Clock());
+        logger.Write(LogLevel.Info, "ipc", "before_rotation");
+        using (var grow = File.OpenWrite(logger.CurrentPath)) grow.SetLength(RotatingFileLogger.MaxUnrotatedFileBytes);
+        using var viewer = File.Open(logger.CurrentPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        logger.Write(LogLevel.Info, "ipc", "after_rotation");
+
+        using var reader = new StreamReader(viewer);
+        Assert.Contains("before_rotation", reader.ReadLine(), StringComparison.Ordinal);
+        Assert.Contains("after_rotation", File.ReadAllText(logger.CurrentPath), StringComparison.Ordinal);
+        Assert.Equal(0, logger.SuppressedWrites);
+    }
+
+    [Fact]
+    public void ADirectoryInAnArchiveSlotLeavesOlderLogsInPlaceUntilRetry()
+    {
+        var clock = Clock();
+        using var logger = new RotatingFileLogger(_directory.Path, clock);
+        logger.Write(LogLevel.Info, "ipc", "first");
+        using (var grow = File.OpenWrite(logger.CurrentPath)) grow.SetLength(RotatingFileLogger.MaxFileBytes);
+        var stem = Path.GetFileNameWithoutExtension(logger.CurrentPath);
+        string Archive(int slot) => Path.Combine(_directory.Path, $"{stem}.{slot}.log");
+        Directory.CreateDirectory(Archive(2));
+        File.WriteAllText(Archive(3), "third");
+        File.WriteAllText(Archive(4), "fourth");
+
+        logger.Write(LogLevel.Info, "ipc", "waiting");
+        Assert.Equal("third", File.ReadAllText(Archive(3)));
+        Assert.Equal("fourth", File.ReadAllText(Archive(4)));
+        Directory.Delete(Archive(2));
+        clock.UtcNow = clock.UtcNow.AddMinutes(1);
+        logger.Write(LogLevel.Info, "ipc", "resumed");
+        Assert.Contains("waiting", File.ReadAllText(Archive(1)), StringComparison.Ordinal);
+        Assert.Contains("resumed", File.ReadAllText(logger.CurrentPath), StringComparison.Ordinal);
+    }
+
     /// <summary>Audit 2026-11-26, Gb-5: an expired day held open elsewhere does not cost the first line of today.</summary>
     [Fact]
     public void AnExpiredDayHeldOpenDoesNotCostTodaysFirstLine()

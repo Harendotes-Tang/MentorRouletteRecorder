@@ -13,6 +13,8 @@
 #include "AppSettings.h"
 #include "BuildFlavour.h"
 #include "CollectorProcess.h"
+#include "CollectorStubTestSupport.h"
+#include "ScopedEnvironmentVariable.h"
 #include "PipeName.h"
 #include "SingleInstanceGuard.h"
 #include "UpdateController.h"
@@ -22,6 +24,7 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <cstring>
@@ -35,6 +38,44 @@ class BuildFlavourTests : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void onlyAnExplicitReviewerCredentialReachesTheLaunchedCollector_data()
+    {
+        QTest::addColumn<bool>("enable");
+        QTest::addColumn<bool>("clear");
+        QTest::newRow("ordinary") << false << false;
+        QTest::newRow("maintainer") << true << false;
+        QTest::newRow("cleared") << true << true;
+    }
+
+    void onlyAnExplicitReviewerCredentialReachesTheLaunchedCollector()
+    {
+#ifdef Q_OS_WIN
+        QFETCH(bool, enable);
+        QFETCH(bool, clear);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto key = mr::CollectorProcess::CommunityActionsTokenVariable;
+        const mrtest::ScopedEnvironmentVariable inherited(key, QByteArrayLiteral("sentinel-inherited"));
+        const QByteArray test = enable && !clear
+            ? QByteArrayLiteral("if \"%MENTORRECORDER_COMMUNITY_ACTIONS_TOKEN%\"==\"sentinel-explicit\" exit /b 4\r\n")
+            : QByteArrayLiteral("if not defined MENTORRECORDER_COMMUNITY_ACTIONS_TOKEN exit /b 4\r\n");
+        const auto stub = mrtest::writeStubScript(directory.path(), QStringLiteral("review-env.cmd"),
+            test + QByteArrayLiteral("exit /b 2\r\n"));
+        QVERIFY(!stub.isEmpty());
+        mr::CollectorProcess collector(stub, nullptr);
+        if (enable)
+            collector.setCommunityActionsToken(QStringLiteral("sentinel-explicit"));
+        if (clear)
+            collector.setCommunityActionsToken({});
+        QVERIFY(!collector.processArguments().contains(QStringLiteral("sentinel-explicit")));
+        QCOMPARE(qgetenv(key), QByteArrayLiteral("sentinel-inherited"));
+        collector.start();
+        QTRY_COMPARE_WITH_TIMEOUT(collector.state(), mr::CollectorProcess::State::Reused, 3000);
+#else
+        QSKIP("Windows Collector child environment");
+#endif
+    }
+
     void theDataFolderIsTheInstalledOneOnlyForADistributionBuild()
     {
         QCOMPARE(mr::build::dataFolderName(Flavour::Distribution),

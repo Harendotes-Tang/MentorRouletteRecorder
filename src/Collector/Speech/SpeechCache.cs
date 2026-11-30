@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -51,22 +50,6 @@ public sealed class SpeechCache
 
     /// <summary>Full path of <c>tts-cache\</c>.</summary>
     public string Directory { get; }
-
-    /// <summary>
-    /// The cache key: lower-case hex SHA-256 of <c>provider|voice|rate|text</c> in UTF-8.
-    /// </summary>
-    /// <param name="provider">Service token.</param>
-    /// <param name="voice">Voice name.</param>
-    /// <param name="ratePercent">Rate in percent.</param>
-    /// <param name="text">Prepared sentence.</param>
-    public static string KeyFor(SpeechProvider provider, string voice, int ratePercent, string text)
-    {
-        ArgumentNullException.ThrowIfNull(voice);
-        ArgumentNullException.ThrowIfNull(text);
-        var material = SpeechProviderWire.Format(provider) + "|" + voice + "|" +
-                       ratePercent.ToString(CultureInfo.InvariantCulture) + "|" + text;
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material))).ToLowerInvariant();
-    }
 
     /// <summary>Includes the synthesis target so changing an endpoint or model cannot reuse its predecessor's audio.</summary>
     public static string KeyFor(OnlineSpeechConfig config, int ratePercent, string text)

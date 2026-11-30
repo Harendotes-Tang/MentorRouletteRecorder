@@ -230,8 +230,10 @@ ctest --test-dir build --output-on-failure
 | `MentorRecorderRunFormValidator` | `RunFormValidator`（全部校验分支与前后对比 diff） |
 | `MentorRecorderTtsService` | `TtsService` 模板替换与语速/音量映射（会发声的用例使用 Qt 的静音测试语音引擎，不经过本机语音；缺少该插件时这些用例明确跳过）、MockBackend 的 live 事件、契约 `$defs/LiveEvent` 每个 `kind` 的路由 |
 | `MentorRecorderIpcRequests` | 每种消息的请求样本与 `tests/Fixtures/ipc-requests/` 对拍 |
-| `MentorRecorderLifecycle` | `CollectorProcess` 的重启退避、单实例租约复用、主动停止；IPC 请求的时限；旧版本留下的设置文件（含已不再使用的说明确认记录）照常读取 |
-| `MentorRecorderUpdateInstall` | 下载并安装：`update.download` 的状态映射与下载期间的状态重读、「立即安装」启动任何程序之前的三项核对（位置、普通文件、SHA-256）、安装程序从核对校验值到启动始终被持有且所有中止路径都释放它、启动之后的退出（退出时才释放）、正式构建交给系统外壳而模拟运行什么也不启动（按程序的实际依赖组合检查，而非由测试替换）、采集服务原样答回时的「没有开始下载，请稍候几秒再试。」、模拟后端，以及三处界面 |
+| `MentorRecorderLifecycle` | 检查 Collector 启动与重启退避、IPC 连接及请求时限，以及旧版设置文件的读取。 |
+| `MentorRecorderCollectorLease` | 使用替身子进程和隔离的 Windows 停止事件，验证租约复用、主动停止，以及连接恢复或租约更换时取消接管。 |
+| `MentorRecorderUpdateDownload` | 检查下载状态映射、进度轮询、取消与重试反馈、离线模拟后端，以及总览、通用和关于页的下载操作。 |
+| `MentorRecorderUpdateInstall` | 安装前核对位置、普通文件和 SHA-256，检查导随期间的安装保护、文件句柄的释放时机，以及正式构建和模拟后端各自的启动与退出行为。 |
 | `MentorRecorderInstallerHold` | 在真实文件上检验 `InstallerHold`：按「立即安装」的方式持有的程序仍能启动（`whoami.exe` 的副本运行至退出码 0），持有期间及运行之后都不能以写入方式打开、改名、删除，也不能改名其所在文件夹，释放后可以删除；正被写入的文件无法持有；文件夹不能被持有；经由联接点到达的文件不被视为该路径上的文件；符号链接按链接本身持有且不算普通文件；通过所持句柄读取的内容与文件内容一致。本机无法创建所需的链接时相应用例跳过：创建文件符号链接需要相应权限，没有时符号链接一例跳过 |
 | `MentorRecorderQmlUpdateDownload_<阶段>` | 软件内下载四个阶段的模拟截图：`downloading` 与 `verifying` 在总览横幅，`ready` 在设置页「通用」，`failed` 在「关于」；以 `--verify-text` 断言玩家读到的那一句 |
 | `MentorRecorderIpcIntegration` | **拉起真实 Collector 子进程**（使用临时数据库），运行 `GetVersion` / `GetStatus` / `QueryRuns` / `CorrectRun` 的三条错误路径 / `GetRunRevisions` / `BackupDatabase` / live 事件 / 字段白名单 |

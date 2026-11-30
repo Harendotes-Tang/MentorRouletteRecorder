@@ -104,7 +104,6 @@ Q_SIGNALS:
 
 private:
     void loadRows();
-    QJsonObject calendarFilter() const;
     void invalidateCalendar();
     void loadCalendarMonth(const QString &month, bool retryError);
     void setLoading(bool loading);

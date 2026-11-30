@@ -147,6 +147,17 @@ public sealed class KeeperOfLakeDutyStageTests(ITestOutputHelper output)
         Assert.False(stage.Observe(Death(32_003, boss)));
     }
 
+    [Fact]
+    public void OriginalCarrierCannotBindABossAcrossADecodeGap()
+    {
+        var stage = new ContinuousDutyStage(new KeeperOfLakeDutyStage(SampleConnection), SampleConnection);
+        Assert.True(stage.Observe(Director(DutyStartSignal.CommencedCommand, 5400, 1_000)));
+        Assert.False(stage.Observe(Arena(3_000, 1503, Countdown)));
+        Assert.False(stage.Observe(Hit(3_100, Npc(24))));
+        Assert.True(stage.Observe(Packet(0, [], 4_501) with { PreviousDecodeErrors = 1 }));
+        Assert.Null(stage.Phase);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

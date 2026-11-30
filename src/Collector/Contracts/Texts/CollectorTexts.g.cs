@@ -573,6 +573,10 @@ public static partial class CollectorTexts
     public static UserText CaptureStopPipelineBusy() =>
         new("capture.stop.pipeline_busy", "协议处理尚未退出，已保留会话资源。请稍后重试停止，或退出采集服务。");
 
+    /// <summary><c>capture.stop.source_busy</c>: 采集源尚未释放，暂时无法重新开始采集。请稍后重试停止。</summary>
+    public static UserText CaptureStopSourceBusy() =>
+        new("capture.stop.source_busy", "采集源尚未释放，暂时无法重新开始采集。请稍后重试停止。");
+
     /// <summary><c>capture.validation.adapter_id_invalid</c>: 网卡标识必须为非空字符串，且不超过 400 字符。</summary>
     public static UserText CaptureValidationAdapterIdInvalid() =>
         new("capture.validation.adapter_id_invalid", "网卡标识必须为非空字符串，且不超过 400 字符。");

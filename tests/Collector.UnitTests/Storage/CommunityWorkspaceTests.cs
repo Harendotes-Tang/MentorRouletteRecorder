@@ -826,9 +826,12 @@ public sealed class CommunityWorkspaceTests
 
     // Nothing reached GitHub when the token or account lookup failed; after the POST it may have.
     [Theory]
-    [InlineData("/user", "submit_not_sent")]
-    [InlineData("/issues", "submit_unconfirmed")]
-    public async Task ASubmitThatFailsBeforeItsIssueIsPostedSaysNothingWasSent(string failing, string expected)
+    [InlineData("/user", "network", "submit_not_sent")]
+    [InlineData("/issues", "network", "submit_unconfirmed")]
+    [InlineData("/issues", "invalid_json", "submit_unconfirmed")]
+    [InlineData("/issues", "missing_number", "submit_unconfirmed")]
+    [InlineData("/issues", "zero_number", "submit_unconfirmed")]
+    public async Task SubmitReportsWhetherAnIssueMayHaveBeenCreated(string failing, string failure, string expected)
     {
         using var fixture = new TestDatabase();
         var directory = Path.GetDirectoryName(fixture.Path)!;
@@ -840,7 +843,13 @@ public sealed class CommunityWorkspaceTests
         {
             content?.Dispose();
             if (url.EndsWith(failing, StringComparison.Ordinal))
-                return Task.FromException<JsonObject>(new HttpRequestException());
+                return failure switch
+                {
+                    "invalid_json" => Task.FromException<JsonObject>(new System.Text.Json.JsonException()),
+                    "missing_number" => Task.FromResult(new JsonObject()),
+                    "zero_number" => Task.FromResult(new JsonObject { ["number"] = 0 }),
+                    _ => Task.FromException<JsonObject>(new HttpRequestException()),
+                };
             return Task.FromResult(new JsonObject { ["login"] = "player", ["id"] = 75 });
         }, clock, protector);
         var submission = new JsonObject

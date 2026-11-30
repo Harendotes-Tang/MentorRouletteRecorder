@@ -228,10 +228,10 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
         lock (_cacheGate)
         {
             var cache = ReadCache();
+            // The publisher keeps the original like comment when a later Issue revises the entry.
             return cache is not null && cache.Entries.TryGetValue(id, out var entry) &&
                 CommunityContent.String(entry, "status", 12) != "withdrawn" &&
-                _likes.TryGetValue(id, out var like) && CommunityContent.Integer(entry, "issue") == like.Issue
-                ? like : null;
+                _likes.TryGetValue(id, out var like) ? like : null;
         }
     }
 

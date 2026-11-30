@@ -165,6 +165,7 @@ public static class DecodedReplayRunner
         });
 
         var parser = new ProfileMessageParser(effectiveProfile, sink);
+        var errorCounts = new Dictionary<string, int>(StringComparer.Ordinal);
 
         database.RunInTransaction(transaction =>
         {
@@ -182,26 +183,43 @@ public static class DecodedReplayRunner
             }, transaction);
 
             sink.Current = transaction;
-            foreach (var message in fixture.Messages)
+            var recent = new Queue<ParserError>(ParserErrorRepository.MaxRows);
+            long counted = 0;
+            // Each input can add at most one refusal. Snapshot before any of this batch's
+            // refusals leaves the live parser's bounded diagnostics ring.
+            foreach (var batch in fixture.Messages.Chunk(ProfileMessageParser.ErrorRingCapacity))
             {
-                clock.UtcNow = message.ObservedAtUtc;
-                clock.Elapsed = message.Mono;
-                parser.Accept(message);
+                foreach (var message in batch)
+                {
+                    clock.UtcNow = message.ObservedAtUtc;
+                    clock.Elapsed = message.Mono;
+                    parser.Accept(message);
+                }
+                var snapshot = parser.GetParserStats();
+                foreach (var error in snapshot.RecentErrors.TakeLast(checked((int)(snapshot.ParseFailed - counted))))
+                {
+                    errorCounts[error.Kind] = errorCounts.GetValueOrDefault(error.Kind) + 1;
+                    if (recent.Count == ParserErrorRepository.MaxRows) recent.Dequeue();
+                    recent.Enqueue(error);
+                }
+                counted = snapshot.ParseFailed;
             }
 
             sink.Current = null;
             processor.AppendPendingRevisions(transaction);
 
-            var errors = parser.GetParserStats().RecentErrors;
-            for (var index = 0; index < errors.Count; index++)
+            // Previous versions numbered the final ring from zero. Preserve those ids
+            // when replaying into an existing database, and use negative ordinals for its lost prefix.
+            var ordinal = Math.Min(0, ProfileMessageParser.ErrorRingCapacity - recent.Count);
+            foreach (var error in recent)
             {
-                var error = errors[index];
                 // The same session can be replayed against different profiles. Include the
                 // actual profile bytes, and keep distinct occurrences of identical errors.
                 var seed = FormattableString.Invariant(
-                    $"decoded-error:{fixture.Sha256}:{effectiveProfile?.ProfileSha256 ?? "unmatched"}:{index}:{error.Kind}:{error.Message}");
+                    $"decoded-error:{fixture.Sha256}:{effectiveProfile?.ProfileSha256 ?? "unmatched"}:{ordinal}:{error.Kind}:{error.Message}");
                 parserErrors.RecordReplay(error.Kind, error.Message, fixture.CaptureSessionId, transaction,
                     SemanticEventProcessor.DeterministicId(seed));
+                ordinal++;
             }
 
             sessions.Close(
@@ -247,10 +265,8 @@ public static class DecodedReplayRunner
                 stats.ParseFailed,
                 stats.Duplicates,
                 stats.Ignored,
-                stats.RecentErrors
-                    .GroupBy(error => error.Kind, StringComparer.Ordinal)
-                    .OrderBy(group => group.Key, StringComparer.Ordinal)
-                    .Select(group => new DecodedReplayErrorCount(group.Key, group.Count()))
+                errorCounts.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                    .Select(pair => new DecodedReplayErrorCount(pair.Key, pair.Value))
                     .ToArray()));
     }
 

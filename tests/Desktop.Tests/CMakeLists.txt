@@ -137,8 +137,8 @@ add_test(NAME MentorRecorderRunCompletionCoordinator
 #   Collector-side contract test validates against the JSON Schema; run it alone to regenerate them.
 # IpcIntegration: the shipping IpcBackend against a real Collector child process on a temporary
 #   database. Skips cleanly when the Collector executable has not been copied next to this binary.
-# Lifecycle: Collector supervision (restart backoff, serve-lease reuse, deliberate stop) and the
-#   settings file of older builds. Needs no Collector.
+# Lifecycle: Collector startup, restart backoff, IPC and compatibility with older settings.
+# CollectorLease: serve-lease reuse, deliberate stop and takeover against isolated stubs.
 # MockBackend: the offline backend answers in the Collector's shapes (paging, sort, event types).
 # SingleInstance: one Desktop per user - the guard and the "show the first window" request.
 # BuildFlavour: development build versus distribution build (cpp/transport/BuildFlavour.h) - the data
@@ -146,7 +146,7 @@ add_test(NAME MentorRecorderRunCompletionCoordinator
 #   binary, plus this build's own flavour. Needs no Collector.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopTransportTests
-    SUITES IpcRequest IpcIntegration Lifecycle MockBackend MockBackendRegional SingleInstance BuildFlavour
+    SUITES IpcRequest IpcIntegration Lifecycle CollectorLease MockBackend MockBackendRegional SingleInstance BuildFlavour
     DEFINITIONS
         MR_IPC_REQUEST_OUTPUT_DIR="${CMAKE_BINARY_DIR}/ipc-requests"
         MR_IPC_REQUEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/Fixtures/ipc-requests")
@@ -158,7 +158,7 @@ mr_desktop_suite_test(MentorRecorderDesktopTransportTests IpcIntegration LOG "Me
 set_tests_properties(MentorRecorderIpcIntegration PROPERTIES
     WORKING_DIRECTORY "$<TARGET_FILE_DIR:MentorRecorderDesktopTransportTests>"
     TIMEOUT 120)
-foreach(suite IN ITEMS Lifecycle BuildFlavour)
+foreach(suite IN ITEMS Lifecycle CollectorLease BuildFlavour)
     mr_desktop_suite_test(MentorRecorderDesktopTransportTests ${suite} NO_LOG)
 endforeach()
 foreach(suite IN ITEMS MockBackend MockBackendRegional SingleInstance)
@@ -336,15 +336,15 @@ mr_desktop_suite_test(MentorRecorderDesktopSettingsTests TtsService NO_LOG)
 # update-install/ - checking for, downloading and starting a new version.
 # UpdateNotice: 检查新版本 - the projection of the Collector's verdict, the address
 #   predicate, per-version dismissal, the 总览 banner, the switch and the disclosure.
-# UpdateInstall: 下载并安装 - the download's projection and re-read, the three checks
-#   before 立即安装 starts anything, the exit after it, the mock and the three places.
+# UpdateDownload: 下载安装包 - download progress, retries, polling and controls on the three pages.
+# UpdateInstall: 立即安装 - file validation, holding the installer, launching it and exiting.
 # InstallerHold: the installer held from its checksum to its start, on real files - a
 #   held program still starts (a copy of whoami.exe), and nobody can replace it meanwhile.
 # ReleaseNotes: the curated 本次更新 list.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopUpdateInstallTests
-    SUITES UpdateNotice UpdateInstall UpdateMirrorDialog InstallerHold ReleaseNotes)
-foreach(suite IN ITEMS UpdateNotice UpdateInstall UpdateMirrorDialog InstallerHold ReleaseNotes)
+    SUITES UpdateNotice UpdateDownload UpdateInstall UpdateMirrorDialog InstallerHold ReleaseNotes)
+foreach(suite IN ITEMS UpdateNotice UpdateDownload UpdateInstall UpdateMirrorDialog InstallerHold ReleaseNotes)
     mr_desktop_suite_test(MentorRecorderDesktopUpdateInstallTests ${suite})
 endforeach()
 

@@ -1021,7 +1021,8 @@ public sealed partial class LiveProtocolPipeline :
 
         var build = profile.GameBuild;
         if (build == CnDutyCombatPackets.ClientBuild)
-            return recipe.AllowsOriginalCarriers(profile) ? recipe.CreateTracker(connection) : null;
+            return recipe.AllowsOriginalCarriers(profile)
+                ? new ContinuousDutyStage(recipe.CreateTracker(connection), connection) : null;
 
         // Fixed-width client builds sort in release order. Earlier untested clients have no stage rules.
         if (build.Length != CnDutyCombatPackets.ClientBuild.Length ||
@@ -1029,7 +1030,7 @@ public sealed partial class LiveProtocolPipeline :
             return null;
 
         if (_stageCalibration.Load(build, recipe) is { } carriers && !carriers.Values.Any(opcode => profile.IsObfuscated(opcode)))
-            return new CalibratedDutyStage(recipe, connection, carriers);
+            return new ContinuousDutyStage(new CalibratedDutyStage(recipe, connection, carriers), connection);
 
         return new DutyStageCalibration(recipe, connection, profile);
     }

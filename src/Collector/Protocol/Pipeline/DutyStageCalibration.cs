@@ -181,7 +181,6 @@ internal sealed class CalibratedDutyStage(DutyStageRecipe recipe, string connect
     private readonly IDutyStage _tracker = recipe.CreateTracker(connection);
     private readonly Dictionary<ushort, ushort> _byWire = carriers.ToDictionary(pair => pair.Value, pair => pair.Key);
     private bool _invalid;
-    private long? _decodeErrors;
 
     public string? Phase => _invalid ? null : _tracker.Phase;
 
@@ -189,13 +188,6 @@ internal sealed class CalibratedDutyStage(DutyStageRecipe recipe, string connect
     {
         if (_invalid || message.ConnectionKey != connection || message.Direction != MessageDirection.Inbound)
             return false;
-
-        _decodeErrors ??= message.PreviousDecodeErrors;
-        if (_decodeErrors != message.PreviousDecodeErrors)
-        {
-            _invalid = true;
-            return true;
-        }
 
         if (message.SegmentType != FfxivFraming.SegmentTypeIpc || message.Epoch <= 0)
             return false;

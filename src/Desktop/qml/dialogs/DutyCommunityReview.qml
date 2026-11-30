@@ -21,6 +21,7 @@ MotionDialog {
     property bool refreshAfterSuccess: false
     readonly property bool awaitingRun: reviewOutcome === "review_queued" || reviewOutcome === "review_pending"
         || reviewOutcome === "review_unavailable" || reviewOutcome === "review_poll_paused"
+    readonly property bool trackingPaused: reviewOutcome === "review_unavailable" || reviewOutcome === "review_poll_paused"
 
     readonly property bool currentAwaitingPublication: reviewOutcome === "review_waiting_publication"
         && !!current && current.id === submission?.id
@@ -63,7 +64,8 @@ MotionDialog {
         reviewOutcome = "review_submitting"
         store.call("review_dispatch", submission, reply => {
             busy = false
-            reviewOutcome = reply.status === "transport_error" ? "review_unconfirmed" : reply.status
+            reviewOutcome = reply.status === "transport_error" ? "review_unconfirmed"
+                : reply.status === "review_unavailable" ? "temporarily_unavailable" : reply.status
             if (reviewOutcome === "review_queued") {
                 runId = reply.workflow_run_id
                 pollsRemaining = 40
@@ -79,6 +81,7 @@ MotionDialog {
         if (!awaitingRun || busy || !runId)
             return
         busy = true
+        const tracked = submission
         store.call("review_run", { workflow_run_id: runId }, reply => {
             busy = false
             switch (reply.status) {
@@ -103,7 +106,15 @@ MotionDialog {
                 submission = null
                 pollsRemaining = 0
             }
-        })
+        }, () => submission === tracked && awaitingRun)
+    }
+
+    function stopTracking() {
+        if (!trackingPaused) return
+        submission = null
+        busy = false
+        pollsRemaining = 0
+        reviewOutcome = "review_tracking_stopped"
     }
 
     function checkPublication() {
@@ -130,6 +141,7 @@ MotionDialog {
         case "review_unconfirmed": return qsTr("提交结果无法确认，请先在 GitHub 检查工作流。")
         case "review_denied": return qsTr("GitHub 拒绝了请求，请检查此仓库的 Actions 写授权。")
         case "review_unavailable": return qsTr("暂时无法查询工作流，可继续查询。")
+        case "review_tracking_stopped": return qsTr("已停止查询。可在 GitHub 查看运行，刷新共享库确认条目状态。")
         case "review_unconfigured":
         case "":
             if (!configured)
@@ -346,7 +358,14 @@ MotionDialog {
                 onClicked: pane.queryRun()
             }
             AppButton {
+                objectName: "dutyCommunityReviewStopTracking"
+                visible: pane.trackingPaused
+                text: qsTr("停止跟踪")
+                onClicked: pane.stopTracking()
+            }
+            AppButton {
                 id: openRun
+                objectName: "dutyCommunityReviewRunLink"
                 visible: pane.runId > 0 || pane.reviewOutcome === "review_unconfirmed"
                 text: pane.runId > 0 ? qsTr("查看运行") : qsTr("打开工作流")
                 trailingIconName: "external-link"

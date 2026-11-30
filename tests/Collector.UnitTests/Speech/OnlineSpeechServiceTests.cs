@@ -115,29 +115,31 @@ public sealed class OnlineSpeechServiceTests : IDisposable
     // ----------------------------------------------------------------------- cache
 
     [Fact]
-    public void TheCacheKeyIsTheHashOfProviderVoiceRateAndText()
+    public void CacheKeyTracksTheActiveSynthesisTargetAndAudibleInputs()
     {
-        var key = SpeechCache.KeyFor(SpeechProvider.Azure, "v", 100, "t");
+        var config = SpeechFixtures.Azure();
+        var key = SpeechCache.KeyFor(config, 100, Text);
         Assert.Equal(64, key.Length);
         Assert.All(key, ch => Assert.True(char.IsAsciiHexDigitLower(ch)));
-        Assert.Equal(
-            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("azure|v|100|t"))).ToLowerInvariant(), key);
-        Assert.Equal(key, SpeechCache.KeyFor(SpeechProvider.Azure, "v", 100, "t"));
-        Assert.Equal(5, new[]
-        {
-            key,
-            SpeechCache.KeyFor(SpeechProvider.OpenAiCompatible, "v", 100, "t"),
-            SpeechCache.KeyFor(SpeechProvider.Azure, "w", 100, "t"),
-            SpeechCache.KeyFor(SpeechProvider.Azure, "v", 101, "t"),
-            SpeechCache.KeyFor(SpeechProvider.Azure, "v", 100, "u"),
-        }.Distinct().Count());
+        Assert.Equal(key, SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, Text));
+        Assert.Equal(key, SpeechCache.KeyFor(config with { OpenAiModel = "unused" }, 100, Text));
+        Assert.NotEqual(key, SpeechCache.KeyFor(config with { AzureRegion = "westus" }, 100, Text));
+        Assert.NotEqual(key, SpeechCache.KeyFor(config with { Voice = "another-voice" }, 100, Text));
+        Assert.NotEqual(key, SpeechCache.KeyFor(config, 101, Text));
+        Assert.NotEqual(key, SpeechCache.KeyFor(config, 100, Text + "。"));
+
+        var openAi = SpeechFixtures.OpenAi();
+        var openAiKey = SpeechCache.KeyFor(openAi, 100, Text);
+        Assert.NotEqual(key, openAiKey);
+        Assert.NotEqual(openAiKey, SpeechCache.KeyFor(openAi with { OpenAiModel = "another-model" }, 100, Text));
+        Assert.NotEqual(openAiKey, SpeechCache.KeyFor(SpeechFixtures.OpenAi("https://speech.example.com/v2"), 100, Text));
     }
 
     [Fact]
     public void AStoredFileIsFoundWrittenWholeAndInsideTheCacheFolder()
     {
         var cache = new SpeechCache(_directory, _database.Clock);
-        var key = SpeechCache.KeyFor(SpeechProvider.Azure, "v", 100, "t");
+        var key = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "t");
         Assert.Null(cache.TryGet(key));
 
         var path = cache.Store(key, WaveFile.Silence());
@@ -159,7 +161,7 @@ public sealed class OnlineSpeechServiceTests : IDisposable
     public void ADamagedCachedFileIsAMissAndIsRemoved()
     {
         var cache = new SpeechCache(_directory, _database.Clock);
-        var key = SpeechCache.KeyFor(SpeechProvider.Azure, "v", 100, "t");
+        var key = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "t");
         var path = cache.Store(key, WaveFile.Silence());
         File.WriteAllBytes(path, Encoding.UTF8.GetBytes(new string('x', 100)));
 
@@ -176,7 +178,7 @@ public sealed class OnlineSpeechServiceTests : IDisposable
     public void ACorruptCanonicalWaveIsRemovedAndCanBeReplaced(int keepBytes, int corruptOffset)
     {
         var cache = new SpeechCache(_directory, _database.Clock);
-        var key = SpeechCache.KeyFor(SpeechProvider.Azure, "v", 100, "t");
+        var key = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "t");
         var audio = WaveFile.Silence(frames: 8);
         var path = cache.Store(key, audio);
         var damaged = audio[..keepBytes];
@@ -196,9 +198,9 @@ public sealed class OnlineSpeechServiceTests : IDisposable
         var audio = WaveFile.Silence(frames: 478); // 1000 bytes
         Assert.Equal(1000, audio.Length);
         var cache = new SpeechCache(_directory, clock, maxBytes: 2500);
-        var first = SpeechCache.KeyFor(SpeechProvider.Azure, "v", 100, "1");
-        var second = SpeechCache.KeyFor(SpeechProvider.Azure, "v", 100, "2");
-        var third = SpeechCache.KeyFor(SpeechProvider.Azure, "v", 100, "3");
+        var first = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "1");
+        var second = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "2");
+        var third = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "3");
 
         cache.Store(first, audio);
         clock.UtcNow = clock.UtcNow.AddMinutes(1);
@@ -219,7 +221,7 @@ public sealed class OnlineSpeechServiceTests : IDisposable
     public void TheFileJustWrittenSurvivesEvenAboveTheCap()
     {
         var cache = new SpeechCache(_directory, _database.Clock, maxBytes: 10);
-        var key = SpeechCache.KeyFor(SpeechProvider.Azure, "v", 100, "big");
+        var key = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "big");
         var path = cache.Store(key, WaveFile.Silence());
         Assert.True(File.Exists(path));
     }

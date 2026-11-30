@@ -25,6 +25,9 @@ Item {
     readonly property var filterFacets: Runtime.app.historyFilterFacets
     readonly property int checkedCount: Runtime.app.checkedHistoryRunCount
     readonly property bool selectionBusy: Runtime.app.historyCheckAllLoading === true
+    readonly property bool filterReady: !dateRange.selectionPending && fromField.valid && toField.valid && !rangeInverted
+    readonly property bool canExport: !selectionBusy && !Runtime.app.historyBatchRunning
+        && !Runtime.app.historyFilterConfirmationPending && (checkedCount > 0 || (filterReady && !filterDebounce.running))
     function isChecked(runId) {
         if (typeof Runtime.app.isHistoryRunChecked !== "function")
             return Runtime.app.checkedHistoryRunIds.indexOf(runId) >= 0
@@ -450,7 +453,7 @@ Item {
         // A half-typed or invalid date is neither queried nor silently left out of
         // the query (docs/ui-design.md §4.2): its field turns red and the list keeps
         // its last answer until the date is whole. An inverted range waits the same way.
-        if (dateRange.selectionPending || !fromField.valid || !toField.valid || page.rangeInverted)
+        if (!filterReady)
             return
         const filter = page.buildFilter(false)
         page.applying = true
@@ -627,8 +630,8 @@ Item {
                                                              .arg(Runtime.app.runs.page)
                                                              .arg(Runtime.app.runs.pageCount)
 
-                AppButton { text: page.checkedCount > 0 ? qsTr("导出选中 CSV (%1)").arg(page.checkedCount) : qsTr("导出 CSV"); iconName: "file-down"; enabled: !page.selectionBusy && !Runtime.app.historyBatchRunning; onClicked: Runtime.app.exportCsv() }
-                AppButton { text: page.checkedCount > 0 ? qsTr("导出选中 JSON (%1)").arg(page.checkedCount) : qsTr("导出 JSON"); iconName: "file-json"; enabled: !page.selectionBusy && !Runtime.app.historyBatchRunning; onClicked: Runtime.app.exportJson() }
+                AppButton { objectName: "historyExportCsv"; text: page.checkedCount > 0 ? qsTr("导出选中 CSV (%1)").arg(page.checkedCount) : qsTr("导出 CSV"); iconName: "file-down"; enabled: page.canExport; onClicked: Runtime.app.exportCsv() }
+                AppButton { objectName: "historyExportJson"; text: page.checkedCount > 0 ? qsTr("导出选中 JSON (%1)").arg(page.checkedCount) : qsTr("导出 JSON"); iconName: "file-json"; enabled: page.canExport; onClicked: Runtime.app.exportJson() }
                 AppButton { text: qsTr("导入记录"); iconName: "file-input"; onClicked: page.openImportRequested() }
                 AppButton {
                     text: qsTr("新增记录")

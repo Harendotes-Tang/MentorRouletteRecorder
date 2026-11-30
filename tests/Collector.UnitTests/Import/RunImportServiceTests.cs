@@ -9,6 +9,7 @@ using MentorRecorder.Collector.Domain.Statistics;
 using MentorRecorder.Collector.Export;
 using MentorRecorder.Collector.Import;
 using MentorRecorder.Collector.Ipc;
+using MentorRecorder.Collector.Storage;
 using MentorRecorder.Collector.Storage.Repositories;
 using static MentorRecorder.Collector.UnitTests.ImportPreviews;
 
@@ -311,17 +312,19 @@ public sealed class RunImportServiceTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void NativeJsonPreservesMentorConfirmationAndStatisticsAcrossDatabases(bool mentorConfirmed)
+    [InlineData(false, null, 0)]
+    [InlineData(false, 9, 1)]
+    [InlineData(true, null, 1)]
+    public void NativeJsonPreservesMentorConfirmationAndStatisticsAcrossDatabases(bool mentorConfirmed,
+        int? rouletteId, int expectedCount)
     {
         using var source = new TestDatabase();
         using var target = new TestDatabase();
-        var original = ImportCompleteRun(source, mentorConfirmed);
+        var original = ImportCompleteRun(source, mentorConfirmed, rouletteId);
         Assert.False(original.IsIncompleteImport);
         Assert.Equal(mentorConfirmed, original.ImportMetadata!.MentorConfirmed);
         var originalStatistics = Dashboard(source);
-        var expectedCount = mentorConfirmed ? 1 : 0;
+        Assert.Equal(expectedCount == 1, original.IsConfirmedMentor);
         Assert.Equal(expectedCount, originalStatistics.CompletedCount);
         Assert.Equal(expectedCount, originalStatistics.AchievementProgress);
 
@@ -333,6 +336,8 @@ public sealed class RunImportServiceTests
         Assert.Equal(original.RunId, imported.RunId);
         Assert.False(imported.IsIncompleteImport);
         Assert.Equal(mentorConfirmed, imported.ImportMetadata!.MentorConfirmed);
+        Assert.Equal(rouletteId, imported.MentorRouletteId);
+        Assert.Equal(expectedCount == 1, imported.IsConfirmedMentor);
         var importedStatistics = Dashboard(target);
         Assert.Equal(originalStatistics.CompletedCount, importedStatistics.CompletedCount);
         Assert.Equal(originalStatistics.AchievementProgress, importedStatistics.AchievementProgress);
@@ -357,7 +362,7 @@ public sealed class RunImportServiceTests
         Assert.Equal(1, statistics.AchievementProgress);
     }
 
-    private static MentorRun ImportCompleteRun(TestDatabase fixture, bool mentorConfirmed)
+    private static MentorRun ImportCompleteRun(TestDatabase fixture, bool mentorConfirmed, int? rouletteId = null)
     {
         var service = new RunImportService(fixture.Database, fixture.Clock);
         var candidate = new JsonObject
@@ -370,6 +375,7 @@ public sealed class RunImportServiceTests
             ["ended_at_utc"] = "2026-09-04T01:02:00.000Z",
             ["result"] = "COMPLETED",
             ["mentor_confirmed"] = mentorConfirmed,
+            ["mentor_roulette_id"] = rouletteId,
         };
         return Commit(fixture, service, service.PreviewSource("ROWS", rows: new JsonArray(candidate)));
     }
@@ -561,6 +567,77 @@ public sealed class RunImportServiceTests
         Assert.Throws<SqliteException>(() => CommitAll(service, preview));
         foreach (var table in new[] { "mentor_runs", "run_reflections", "run_revisions", "run_import_metadata", "run_import_batches" })
             Assert.Equal(0, fixture.Count(table));
+    }
+
+    [Fact]
+    public async Task ImportYieldsAfterTheFirstInsertAndRetriesWithoutPartialRowsOrReceipts()
+    {
+        using var fixture = new TestDatabase();
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var preview = service.PreviewSource("ROWS", rows: new JsonArray(History("first"), History("second")),
+            timeZone: "+08:00");
+        var requestId = Id();
+        using var firstInsert = new ManualResetEventSlim();
+        using var command = fixture.Database.CreateCommand();
+        command.Connection!.CreateFunction("await_capture", () =>
+        {
+            firstInsert.Set();
+            if (!SpinWait.SpinUntil(() => fixture.Database.IsLiveCaptureWaiting, TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("Expected a waiting live capture writer.");
+            Thread.Sleep(SqliteDatabase.LiveCaptureYieldAfterMs + 50);
+            return 0L;
+        });
+        command.CommandText = "CREATE TEMP TRIGGER wait_on_import AFTER INSERT ON mentor_runs BEGIN SELECT await_capture(); END;";
+        command.ExecuteNonQuery();
+
+        var importing = Task.Run(() => CommitAll(service, preview, requestId));
+        Assert.True(firstInsert.Wait(TimeSpan.FromSeconds(10)));
+        fixture.Database.RunLiveCaptureTransaction(_ => { });
+        var refused = await Assert.ThrowsAsync<CollectorException>(async () => { await importing; });
+        Assert.Equal((ErrorCodes.DbBusy, true), (refused.Code, refused.Retryable));
+        foreach (var table in new[] { "mentor_runs", "run_reflections", "run_import_metadata", "run_revisions", "run_import_batches", "ipc_idempotency" })
+            Assert.Equal(0, fixture.Count(table));
+
+        command.CommandText = "DROP TRIGGER temp.wait_on_import;";
+        command.ExecuteNonQuery();
+        Assert.Equal(2, CommitAll(service, preview, requestId)["imported_count"]!.GetValue<int>());
+        Assert.True(CommitAll(service, preview, requestId)["replayed"]!.GetValue<bool>());
+        Assert.Equal(2, fixture.Count("mentor_runs"));
+    }
+
+    [Theory]
+    [InlineData("2026-10-08 20:30")]
+    [InlineData(null)]
+    public void BackupImportPreservesStoredSourceUtcInAnotherZone(string? rawClock)
+    {
+        using var source = new TestDatabase();
+        using var target = new TestDatabase();
+        var original = History();
+        original.Remove("source_recorded_at");
+        if (rawClock is not null) original["source_recorded_at"] = rawClock;
+        original["source_recorded_at_utc"] = "2026-10-08T12:30:00.000Z";
+        original["entered_at_utc"] = "2026-10-08T11:00:00.000Z";
+        original["ended_at_utc"] = "2026-10-08T11:30:00.000Z";
+        var sourceService = new RunImportService(source.Database, source.Clock);
+        var stored = Commit(source, sourceService,
+            sourceService.PreviewSource("ROWS", rows: new JsonArray(original), timeZone: "+08:00"));
+        var path = Path.Combine(Path.GetDirectoryName(source.Path)!, "source-times.db");
+        new BackupService(source.Database, source.Clock).CreateBackup(path);
+
+        Assert.Equal("duplicate", Status(sourceService.PreviewSource("BACKUP", filePath: path, timeZone: "+09:00")));
+        var targetService = new RunImportService(target.Database, target.Clock);
+        var preview = targetService.PreviewSource("BACKUP", filePath: path, timeZone: "+09:00");
+        var restored = Commit(target, targetService, preview);
+        Assert.NotNull(stored.ImportMetadata!.SourceRecordedAtUtc);
+        Assert.Equal(rawClock, restored.ImportMetadata!.SourceRecordedAt);
+        Assert.Equal(stored.ImportMetadata.SourceRecordedAtUtc, restored.ImportMetadata.SourceRecordedAtUtc);
+        Assert.Equal(stored.EnteredAtUtc, restored.EnteredAtUtc);
+        Assert.Equal(stored.EndedAtUtc, restored.EndedAtUtc);
+
+        var edited = Row(preview)["candidate"]!.DeepClone().AsObject();
+        edited["source_recorded_at"] = "2026-10-08 19:00";
+        var checkedEdit = targetService.PreviewSource("BACKUP", rows: new JsonArray(edited), timeZone: "+09:00");
+        Assert.Equal("2026-10-08T10:00:00.000Z", Row(checkedEdit)["run"]!["import_metadata"]!["source_recorded_at_utc"]!.GetValue<string>());
     }
 
     [Fact]

@@ -3054,6 +3054,11 @@ SHA256：%3</translation>
         <translation>封包擷取未在執行，不需停止。</translation>
     </message>
     <message>
+        <source>采集源尚未释放，暂时无法重新开始采集。请稍后重试停止。</source>
+        <comment>capture.stop.source_busy</comment>
+        <translation>採集來源尚未釋放，暫時無法重新開始採集。請稍後重試停止。</translation>
+    </message>
+    <message>
         <source>协议处理尚未退出，已保留会话资源。请稍后重试停止，或退出采集服务。</source>
         <comment>capture.stop.pipeline_busy</comment>
         <translation>協定處理尚未結束，已保留工作階段資源。請稍後重試停止，或結束採集服務。</translation>
@@ -7309,6 +7314,14 @@ SHA256：%3</translation>
     <message>
         <source>GitHub 拒绝了请求，请检查此仓库的 Actions 写授权。</source>
         <translation>GitHub 拒絕了請求，請檢查此儲存庫的 Actions 寫入授權。</translation>
+    </message>
+    <message>
+        <source>停止跟踪</source>
+        <translation>停止追蹤</translation>
+    </message>
+    <message>
+        <source>已停止查询。可在 GitHub 查看运行，刷新共享库确认条目状态。</source>
+        <translation>已停止查詢。可在 GitHub 查看執行紀錄，重新整理共享庫確認條目狀態。</translation>
     </message>
     <message>
         <source>暂时无法查询工作流，可继续查询。</source>

@@ -72,7 +72,10 @@ public sealed class CommunityLibraryTests
         using var fixture = new TestDatabase();
         const long comment = 2_400_000_101L;
         const string client = "publicClientId", access = "ghu_fixture";
-        var (index, bytes) = Publication(1, Published(Draft(NoteId, "reminder", "Liked text"), 1));
+        // A new Issue revised the same entry. Its like comment still belongs to the original Issue, #53.
+        var revised = Published(Draft(NoteId, "reminder", "Edited text"), 2);
+        revised["issue"] = 64;
+        var (index, bytes) = Publication(2, revised);
         var likes = Encoding.UTF8.GetBytes(new JsonObject { ["schema_version"] = 1, ["likes"] = new JsonObject
             { [NoteId] = new JsonObject { ["count"] = 3, ["issue"] = 53, ["comment"] = comment } } }.ToJsonString());
         var clock = new TestTime();
@@ -175,6 +178,9 @@ public sealed class CommunityLibraryTests
         Check(await Request(true), true, 5);
         Check(await Request(false), false, 4);
         Check(await Request(false), false, 4);
+        remoteComment["issue_url"] = CommunityHttp.Api + "/issues/64";
+        Assert.Equal("like_unavailable", Status(await Request(true)));
+        remoteComment["issue_url"] = CommunityHttp.Api + "/issues/53";
         remoteComment["body"] = "<!-- mr-community-like:different-entry -->";
         Assert.Equal("like_unavailable", Status(await Request(true)));
         Assert.Equal(["node", "addReaction", "addReaction", "removeReaction", "removeReaction"], reactions);

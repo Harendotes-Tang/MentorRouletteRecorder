@@ -270,18 +270,8 @@ bool RecoveryController::flushJournal()
     QHash<QString, QVariantMap> merged;
     if (!readJournal(merged))
         return false; // Never replace corrupt/unreadable bytes with a new journal.
-    for (const Edit &edit : std::as_const(m_edits)) {
-        QVariantMap entry = merged.value(edit.id);
-        for (auto it = edit.fields.cbegin(); it != edit.fields.cend(); ++it)
-            entry.insert(it.key(), it.value());
-        if (edit.clearDraft && (edit.clearToken.isEmpty()
-                || entry.value(QStringLiteral("draft")).toMap().value(QStringLiteral("token")).toString() == edit.clearToken))
-            entry.remove(QStringLiteral("draft"));
-        if (active(entry))
-            merged.insert(edit.id, entry);
-        else
-            merged.remove(edit.id);
-    }
+    for (const Edit &edit : std::as_const(m_edits))
+        applyEdit(merged, edit);
     if (!m_edits.isEmpty()) {
         QJsonObject rows;
         for (auto it = merged.cbegin(); it != merged.cend(); ++it)
@@ -302,18 +292,23 @@ bool RecoveryController::flushJournal()
     return true;
 }
 
-bool RecoveryController::persist(const Edit &edit)
+void RecoveryController::applyEdit(QHash<QString, QVariantMap> &entries, const Edit &edit)
 {
-    QVariantMap entry = m_entries.value(edit.id);
+    QVariantMap entry = entries.value(edit.id);
     for (auto it = edit.fields.cbegin(); it != edit.fields.cend(); ++it)
         entry.insert(it.key(), it.value());
     if (edit.clearDraft && (edit.clearToken.isEmpty()
             || entry.value(QStringLiteral("draft")).toMap().value(QStringLiteral("token")).toString() == edit.clearToken))
         entry.remove(QStringLiteral("draft"));
     if (active(entry))
-        m_entries.insert(edit.id, entry);
+        entries.insert(edit.id, entry);
     else
-        m_entries.remove(edit.id);
+        entries.remove(edit.id);
+}
+
+bool RecoveryController::persist(const Edit &edit)
+{
+    applyEdit(m_entries, edit);
     if (m_settings)
         m_edits.append(edit);
     const bool ok = flushJournal();

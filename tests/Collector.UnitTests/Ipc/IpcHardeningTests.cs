@@ -68,10 +68,20 @@ public sealed class IpcHardeningTests
     [Fact]
     public void TheMessageTypesAnsweredLaterMatchTheDesktopExtendedDeadlines()
     {
-        Assert.Equal(
-            new[] { "BackupDatabase", "BatchMutateRuns", "CheckDatabaseIntegrity", "CheckUpdateNow", "CommitRunImport",
-                "DutyCommunity", "ExportCandidateEvidence", "ExportCsv", "ExportDiagnosticsReport", "ExportJson",
-                "PreviewRunImport", "PreviewRunRegionMigration", "QueryHistorySelection", "SynthesizeSpeech" },
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "ipc-policy", "request-deadlines.json");
+        var samples = JsonNode.Parse(File.ReadAllText(path))!.AsArray();
+        var deferredTypes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var sample in samples)
+        {
+            var type = sample!["type"]!.GetValue<string>();
+            var request = new IpcRequest(Guid.NewGuid().ToString("D"), type,
+                sample["payload"]?.AsObject() ?? new JsonObject());
+            Assert.Contains(type, MessageDispatcher.KnownMessageTypes);
+            var deferred = MessageDispatcher.ShouldDefer(request);
+            Assert.Equal(sample["deferred"]!.GetValue<bool>(), deferred);
+            if (deferred) deferredTypes.Add(type);
+        }
+        Assert.Equal(deferredTypes.OrderBy(type => type, StringComparer.Ordinal),
             MessageDispatcher.AsynchronousMessageTypes.OrderBy(type => type, StringComparer.Ordinal));
     }
 

@@ -171,6 +171,7 @@ ColumnLayout {
                     readonly property var row: modelData.row
                     readonly property var note: row.content
                     readonly property bool macro: note.type === "macro"
+                    readonly property string copyKey: note.id + "macro"
                     property bool expanded: false
 
                     Layout.fillWidth: true
@@ -199,9 +200,19 @@ ColumnLayout {
                         }
                         NotesButton {
                             objectName: "floatingDutyNotesCopy_" + entry.note.id
-                            text: root.community.copiedKey === entry.note.id + "macro" ? qsTr("已复制") : qsTr("复制")
+                            text: root.community.copiedKey === entry.copyKey ? qsTr("已复制") : qsTr("复制")
                             onClicked: root.community.copyLocalMacro(entry.note.id)
                         }
+                    }
+                    Text {
+                        objectName: "floatingDutyNotesCopyError_" + entry.note.id
+                        Layout.fillWidth: true
+                        visible: text.length > 0
+                        text: root.community.copyFailure?.key === entry.copyKey ? root.community.copyFailure.message : ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Theme.red
+                        font.pixelSize: Theme.fs(11)
                     }
                     Text {
                         id: body

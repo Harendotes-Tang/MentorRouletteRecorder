@@ -787,10 +787,11 @@ public sealed partial class CaptureController : IDisposable
             ResetPathRecovery();
         }
 
-        Teardown(CaptureEndReason.UserStop);
-        if (_queue is not null)
-            throw new CollectorException(ErrorCodes.Internal,
-                CollectorTexts.CaptureStopPipelineBusy());
+        if (!Teardown(CaptureEndReason.UserStop))
+        {
+            var reason = _queue is not null ? CollectorTexts.CaptureStopPipelineBusy() : CollectorTexts.CaptureStopSourceBusy();
+            throw new CollectorException(ErrorCodes.Internal, reason);
+        }
         var snapshot = Snapshot();
         Publish(snapshot, "抓包已停止。");
         return snapshot;
@@ -1349,8 +1350,8 @@ public sealed partial class CaptureController : IDisposable
             else
             {
                 _lastErrorCode = ErrorCodes.Internal;
-                _lastErrorText = null;
-                _lastErrorMessage = "采集源未能释放，已阻止再次采集。请退出采集服务后重试。";
+                _lastErrorText = CollectorTexts.CaptureStopSourceBusy();
+                _lastErrorMessage = _lastErrorText.Chinese;
             }
             if (reason != CaptureEndReason.Error ||
                 (run?.Elapsed ?? TimeSpan.Zero) >= TimeSpan.FromMilliseconds(HealthySessionMs))

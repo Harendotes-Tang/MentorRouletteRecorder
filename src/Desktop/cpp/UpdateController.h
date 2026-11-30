@@ -333,6 +333,8 @@ private:
     /// Every attempt given up passes through here and lets go of the file.
     void refuseInstall(LiveText sentenceToStore, const QString &code);
     void onInstallerHashed(bool ok, const QString &sha256);
+    /// Stops any checksum in progress and releases the file held for that installation.
+    void releaseInstaller();
     /// Stops the re-read and the hashing and lets go of the installer: the
     /// application is quitting.
     void stopForQuit();
