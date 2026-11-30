@@ -20,6 +20,48 @@ Item {
 
     property string detailTab: "info"
     property bool suspendFilter: false
+    // A live reload recreates row delegates even when the visible page is the same.
+    property var expandedReflections: ({})
+    readonly property int reflectionPage: Runtime.app.runs.page
+    // Cancelling a pending change also emits historyFilterChanged.
+    readonly property string reflectionFilterKey: JSON.stringify(Runtime.app.historyFilter)
+    onReflectionPageChanged: expandedReflections = ({})
+    onReflectionFilterKeyChanged: expandedReflections = ({})
+
+    function setReflectionExpanded(runId, expanded) {
+        const next = Object.assign({}, expandedReflections)
+        if (expanded)
+            next[runId] = true
+        else
+            delete next[runId]
+        expandedReflections = next
+    }
+
+    function retainVisibleReflections() {
+        if (Object.keys(expandedReflections).length === 0) return
+        const retained = ({})
+        const runs = Runtime.app.runs
+        for (let i = 0; i < runs.rowCount(); ++i) {
+            const run = runs.runAt(i)
+            if (expandedReflections[run.run_id] && run.reflection && run.reflection.text)
+                retained[run.run_id] = true
+        }
+        expandedReflections = retained
+    }
+
+    // Tab can reach row controls beyond the viewport after a long note opens.
+    function revealFocusedControl(item) {
+        let ancestor = item
+        while (ancestor && ancestor !== contentColumn)
+            ancestor = ancestor.parent
+        if (!ancestor) return
+        const top = item.mapToItem(scroll.contentItem, 0, 0).y
+        const bottom = top + item.height
+        if (top < scroll.contentY)
+            scroll.contentY = Math.max(0, top)
+        else if (bottom > scroll.contentY + scroll.height)
+            scroll.contentY = Math.min(bottom - scroll.height, Math.max(0, scroll.contentHeight - scroll.height))
+    }
     readonly property bool narrowFilters: page.width < 760
     signal helpAdaptationRequested()
     readonly property var filterFacets: Runtime.app.historyFilterFacets
@@ -59,8 +101,6 @@ Item {
             marks.push({ label: qsTr("已删除"), tip: qsTr("已删除，仍保留在历史记录里，可以恢复。") })
         if (run.manually_created)
             marks.push({ label: qsTr("手动创建"), tip: qsTr("这条记录是手动新增的。") })
-        if (run.reflection)
-            marks.push({ label: qsTr("有笔记"), tip: qsTr("这一局写了心得。") })
         return marks
     }
 
@@ -597,6 +637,20 @@ Item {
         }
     }
 
+    Connections {
+        target: Runtime.app.runs
+        function onModelReset() { page.retainVisibleReflections() }
+        function onSortChanged() { page.expandedReflections = ({}) }
+    }
+
+    Connections {
+        target: page.Window.window
+        enabled: page.visible
+        function onActiveFocusItemChanged() {
+            page.revealFocusedControl(page.Window.window.activeFocusItem)
+        }
+    }
+
     Binding {
         target: page.filterFacets
         property: "active"
@@ -605,6 +659,7 @@ Item {
 
     Flickable {
         id: scroll
+        objectName: "historyScroll"
         anchors.fill: parent
         contentWidth: width
         contentHeight: contentColumn.implicitHeight
@@ -1027,8 +1082,8 @@ Item {
                 onCustomizeRequested: columnsDialog.open()
             }
 
-            // The table sizes to its content (a full page of rows always fits),
-            // so the page - not the table - is what scrolls.
+            // Expanded notes add to the page's scroll height. Page capacity
+            // still comes from the uniform main rows.
             ColumnLayout {
                 id: rowsColumn
                 Layout.fillWidth: true
@@ -1038,23 +1093,18 @@ Item {
                     id: rowRepeater
                     model: Runtime.app.runs
 
-                    delegate: Rectangle {
+                    delegate: Item {
                         id: runRow
 
                         required property var run
                         required property int index
 
                         readonly property bool selected: Runtime.app.selectedRun.run_id === run.run_id
+                        readonly property var reflection: run.reflection || ({})
+                        readonly property bool hasReflection: !!reflection.text
 
                         Layout.fillWidth: true
-                        Layout.preferredHeight: page.rowHeight
-                        // Classic: hover is --inset-bg, the selection accent-100;
-                        // `.row-c:active` shows accent-100 while pressed.
-                        color: selected || rowTap.pressed
-                               ? Theme.accentMuted
-                               : (rowHover.hovered
-                                  ? (Theme.eorzea ? Theme.fill : Theme.insetBackground)
-                                  : "transparent")
+                        Layout.preferredHeight: page.rowHeight + (reflectionPanel.active ? reflectionPanel.implicitHeight : 0)
                         opacity: (run.soft_deleted ? 0.45 : 1) * rowEntrance.opacity
                         transform: Translate { y: rowEntrance.dy }
 
@@ -1071,32 +1121,46 @@ Item {
                             function onRowsEntering() { runRow.playEntrance() }
                         }
 
-                        HoverHandler { id: rowHover }
-                        // A row click opens the panel on 详情; a dashboard jump
-                        // sets the tab before selecting.
-                        TapHandler {
-                            id: rowTap
-                            onTapped: function(eventPoint) {
-                                if (eventPoint.position.x < 36) return
-                                page.detailTab = "info"
-                                Runtime.app.selectRun(run)
-                            }
-                        }
-
-                        // box-shadow: inset 2px 0 0 var(--color-gold) (accent in classic)
                         Rectangle {
+                            id: rowSurface
                             anchors.left: parent.left
+                            anchors.right: parent.right
                             anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            width: 2
-                            visible: parent.selected
-                            color: Theme.eorzea ? Theme.gold : Theme.accent
+                            height: page.rowHeight
+                            color: runRow.selected || rowTap.pressed
+                                   ? Theme.accentMuted
+                                   : (rowHover.hovered
+                                      ? (Theme.eorzea ? Theme.fill : Theme.insetBackground)
+                                      : "transparent")
+
+                            HoverHandler { id: rowHover }
+                            TapHandler {
+                                id: rowTap
+                                onTapped: function(eventPoint) {
+                                    const position = eventPoint.position
+                                    // The checkbox and disclosure handle their own clicks.
+                                    if (position.x < 36 || (reflectionToggle.visible
+                                        && reflectionToggle.contains(reflectionToggle.mapFromItem(rowSurface, position))))
+                                        return
+                                    page.detailTab = "info"
+                                    Runtime.app.selectRun(runRow.run)
+                                }
+                            }
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                width: 2
+                                visible: runRow.selected
+                                color: Theme.eorzea ? Theme.gold : Theme.accent
+                            }
                         }
 
                         // The cells sit where page.columnLayout puts their
                         // columns, exactly under the header's titles.
                         Item {
-                            anchors.fill: parent
+                            anchors.fill: rowSurface
                             anchors.leftMargin: 4
                             anchors.rightMargin: 4
 
@@ -1312,16 +1376,17 @@ Item {
                                 Text {
                                     id: marksText
                                     objectName: "historyMarksCell"
-                                    readonly property var marks: page.runMarks(run)
-                                    anchors.fill: parent
+                                    readonly property var marks: page.runMarks(runRow.run)
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    height: runRow.hasReflection ? parent.height - reflectionToggle.height : parent.height
+                                    visible: text.length > 0
                                     horizontalAlignment: Text.AlignHCenter
                                     verticalAlignment: Text.AlignVCenter
                                     text: marks.map(function(mark) { return mark.label }).join(" · ")
                                     color: Theme.orangeText
                                     font.pixelSize: Theme.fs(11)
                                     elide: Text.ElideRight
-                                    // What each word means, on hover: the words alone were
-                                    // not understood (a tester, 2026-11-20).
                                     HoverHandler { id: marksHover }
                                     AppToolTip {
                                         objectName: "historyMarksTip"
@@ -1331,6 +1396,55 @@ Item {
                                             return mark.label + qsTr("：") + mark.tip
                                         }).join("\n")
                                     }
+                                }
+
+                                AppButton {
+                                    id: reflectionToggle
+                                    objectName: "historyReflectionToggle_" + runRow.run.run_id
+                                    visible: runRow.hasReflection
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: marksText.visible ? marksText.height : Math.round((parent.height - height) / 2)
+                                    width: Math.min(parent.width, implicitWidth)
+                                    height: implicitHeight
+                                    compact: true
+                                    variant: "ghost"
+                                    checkable: true
+                                    checked: page.expandedReflections[runRow.run.run_id] === true
+                                    onClicked: page.setReflectionExpanded(runRow.run.run_id, checked)
+                                    text: qsTr("有笔记")
+                                    iconName: checked ? "chevron-down" : "chevron-right"
+                                    iconAfterText: true
+                                    tip: checked ? qsTr("收起心得") : qsTr("展开心得")
+                                    Accessible.name: tip
+                                    Accessible.description: Theme.dutyName(runRow.run)
+                                }
+                            }
+                        }
+
+                        Loader {
+                            id: reflectionPanel
+                            anchors.top: rowSurface.bottom
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            active: runRow.hasReflection && reflectionToggle.checked && !!page.columnLayout.marks
+                            sourceComponent: Rectangle {
+                                implicitHeight: reflectionBody.implicitHeight + 24
+                                color: Theme.insetBackground
+
+                                Text {
+                                    id: reflectionBody
+                                    objectName: "historyReflectionBody_" + runRow.run.run_id
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 36
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 16
+                                    y: 12
+                                    text: Theme.reflectionDisplayText(runRow.reflection.text)
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    color: Theme.textPrimary
+                                    font.family: Theme.bodyFamily
+                                    font.pixelSize: Theme.fs(14)
                                 }
                             }
                         }

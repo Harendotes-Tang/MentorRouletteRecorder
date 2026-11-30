@@ -90,14 +90,6 @@ Rectangle {
         }
     }
 
-    /// A note that is only a mood's word - stored in its source text when a mood
-    /// was chosen without writing - reads in the interface language (re-review RV4-5).
-    function noteText(text) {
-        const value = text || ""
-        const mood = value === "顺利" ? "good" : value === "一般" ? "ok" : value === "糟心" ? "bad" : ""
-        return mood ? Theme.moodLabel(mood) : value
-    }
-
     /// The record's region in words; a record without one is 未知区服.
     function regionName(code) {
         switch (code) {
@@ -851,7 +843,7 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     visible: !!root.reflection
-                    text: root.reflection ? root.noteText(root.reflection.text) : ""
+                    text: root.reflection ? Theme.reflectionDisplayText(root.reflection.text) : ""
                     textFormat: Text.PlainText
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(13)

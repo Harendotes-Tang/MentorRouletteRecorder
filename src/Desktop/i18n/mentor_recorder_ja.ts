@@ -10105,8 +10105,12 @@ SHA256：%3</translation>
         <translation>この記録は手動で追加したものです。</translation>
     </message>
     <message>
-        <source>这一局写了心得。</source>
-        <translation>この回にはメモがあります。</translation>
+        <source>展开心得</source>
+        <translation>メモを展開</translation>
+    </message>
+    <message>
+        <source>收起心得</source>
+        <translation>メモを折りたたむ</translation>
     </message>
 </context>
 <context>

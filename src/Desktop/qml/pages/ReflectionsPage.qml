@@ -379,10 +379,7 @@ ColumnLayout {
                     Text {
                         objectName: "reflectionLibraryFullText"
                         Layout.fillWidth: true
-                        // A note that is only a mood's word reads in the interface
-                        // language (re-review RV4-5).
-                        readonly property string moodWord: ["good", "ok", "bad"][["顺利", "一般", "糟心"].indexOf(entry.reflection.text)] || ""
-                        text: moodWord ? Theme.moodLabel(moodWord) : (entry.reflection.text || "")
+                        text: Theme.reflectionDisplayText(entry.reflection.text)
                         textFormat: Text.PlainText
                         color: Theme.textPrimary
                         font.family: Qt.fontFamilies().indexOf("Noto Sans SC") >= 0

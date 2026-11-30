@@ -13,6 +13,7 @@
 #include "HistoryColumnsController.h"
 #include "JobCatalog.h"
 #include "MockBackend.h"
+#include "MockBackendTestSupport.h"
 #include "RoleCatalog.h"
 #include "RunFormValidator.h"
 #include "TtsService.h"
@@ -716,6 +717,123 @@ private Q_SLOTS:
         QVERIFY(shownDate <= squeezedDate - 20);
         QVERIFY(shownDate >= 80);
         QVERIFY(fixture.save(QStringLiteral("page-squeezed")));
+        QVERIFY2(fixture.warnings.isEmpty(), qPrintable(fixture.warnings.join(QLatin1Char('\n'))));
+    }
+
+
+    void expandsHistoryReflectionsIndependently()
+    {
+        PageFixture fixture;
+        QVERIFY2(fixture.create(this, 760, 760), qPrintable(fixture.error));
+        QVERIFY(QTest::qWaitForWindowExposed(fixture.window));
+        auto *runs = fixture.app->runs();
+        QTRY_VERIFY(!runs->isLoading() && runs->rowCount() >= 3 && runs->pageCount() > 1);
+        QTRY_COMPARE(runs->pageSize(), fixture.page->property("rowsThatFit").toInt());
+        const int pageSize = runs->pageSize();
+        const QString firstId = runs->runAt(0).value(QStringLiteral("run_id")).toString();
+        const QString secondId = runs->runAt(1).value(QStringLiteral("run_id")).toString();
+        const QString emptyId = runs->runAt(2).value(QStringLiteral("run_id")).toString();
+        const QString shortNote = QStringLiteral("教学顺利。\n第二段保留换行。");
+        const QString longNote = QStringLiteral("<b>原样显示</b>\n") + QString(1970, QChar(u'记'))
+            + QStringLiteral("\n最后一行");
+        const auto saveNote = [&fixture](const QString &runId, const QString &body) {
+            return mrtest::ask(fixture.backend, QStringLiteral("SetRunReflection"),
+                               {{QStringLiteral("run_id"), runId},
+                                {QStringLiteral("mood"), QStringLiteral("good")},
+                                {QStringLiteral("text"), body}}).ok;
+        };
+        QVERIFY(saveNote(firstId, shortNote));
+        QVERIFY(saveNote(secondId, longNote));
+        QVERIFY(saveNote(emptyId, {}));
+        runs->reload();
+        QTRY_VERIFY(!runs->isLoading());
+
+        const auto bodyOf = [&fixture](const QString &runId) {
+            return fixture.item(QStringLiteral("historyReflectionBody_") + runId);
+        };
+        auto *first = fixture.item(QStringLiteral("historyReflectionToggle_") + firstId);
+        auto *second = fixture.item(QStringLiteral("historyReflectionToggle_") + secondId);
+        auto *empty = fixture.item(QStringLiteral("historyReflectionToggle_") + emptyId);
+        auto *firstCheck = fixture.item(QStringLiteral("historyRunCheck_") + firstId);
+        auto *secondCheck = fixture.item(QStringLiteral("historyRunCheck_") + secondId);
+        auto *scroll = fixture.item(QStringLiteral("historyScroll"));
+        QVERIFY(first && second && empty && firstCheck && secondCheck && scroll);
+        QVERIFY(first->isVisible() && second->isVisible() && !empty->isVisible());
+        QVERIFY(!bodyOf(firstId) && !bodyOf(secondId));
+
+        const qreal collapsedHeight = scroll->property("contentHeight").toReal();
+        QSignalSpy paging(runs, &mr::RunListModel::pagingChanged);
+        auto *header = fixture.item(QStringLiteral("historyTableHeader"));
+        QVERIFY(header);
+        QTRY_VERIFY(first->width() > 0 && centreOf(first).y() > header->mapToScene(QPointF(0, header->height())).y());
+        QVERIFY(fixture.save(QStringLiteral("history-reflections-narrow-collapsed")));
+        QTest::mouseMove(fixture.window, centreOf(first));
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, centreOf(first));
+        QVERIFY2(first->property("checked").toBool(), qPrintable(QStringLiteral("position %1,%2").arg(centreOf(first).x()).arg(centreOf(first).y())));
+        QTRY_VERIFY(bodyOf(firstId));
+        QCOMPARE(bodyOf(firstId)->property("text").toString(), shortNote);
+        QTRY_VERIFY(centreOf(second).y() > bodyOf(firstId)->mapToScene(QPointF(0, bodyOf(firstId)->height())).y());
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, centreOf(second));
+        QTRY_VERIFY(bodyOf(secondId));
+        QCOMPARE(bodyOf(secondId)->property("text").toString(), longNote);
+        QVERIFY(bodyOf(firstId));
+        QVERIFY(!fixture.app->hasSelection());
+        QCOMPARE(runs->pageSize(), pageSize);
+        QCOMPARE(paging.count(), 0);
+        QTRY_VERIFY(scroll->property("contentHeight").toReal() > collapsedHeight + 300);
+        auto *longBody = bodyOf(secondId);
+        QVERIFY(longBody->property("lineCount").toInt() > 20);
+        QVERIFY(longBody->property("contentWidth").toReal() <= longBody->width() + 1);
+        QTest::mouseMove(fixture.window, QPoint(2, 2));
+        QVERIFY(fixture.save(QStringLiteral("history-reflections-narrow-open")));
+
+        auto *thirdCheck = fixture.item(QStringLiteral("historyRunCheck_") + emptyId);
+        QVERIFY(thirdCheck && centreOf(thirdCheck).y() > fixture.window->height());
+        second->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(fixture.window, Qt::Key_Tab);
+        QTRY_VERIFY(thirdCheck->hasActiveFocus());
+        QTRY_VERIFY(centreOf(thirdCheck).y() < fixture.window->height());
+        scroll->setProperty("contentY", 0);
+
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, centreOf(firstCheck));
+        QCOMPARE(fixture.app->checkedHistoryRunCount(), 1);
+        QVERIFY(!fixture.app->hasSelection());
+
+        fixture.app->setHistoryFilter({{QStringLiteral("pending_review"), true}});
+        QTRY_VERIFY(fixture.app->historyFilterConfirmationPending());
+        auto *keepFilter = fixture.item(QStringLiteral("historyKeepSelection"));
+        QTRY_VERIFY(keepFilter && keepFilter->hasActiveFocus());
+        QTest::keyClick(fixture.window, Qt::Key_Escape);
+        QTRY_VERIFY(!fixture.app->historyFilterConfirmationPending());
+        QVERIFY(bodyOf(firstId) && bodyOf(secondId));
+
+        first->forceActiveFocus();
+        QTest::keyClick(fixture.window, Qt::Key_Space);
+        QTRY_VERIFY(!bodyOf(firstId) && bodyOf(secondId));
+
+        const qreal bodyBottom = longBody->mapToItem(scroll, QPointF(0, longBody->height())).y();
+        scroll->setProperty("contentY", qMax(0.0, bodyBottom - scroll->height() + 12));
+        QTRY_VERIFY(longBody->mapToItem(scroll, QPointF(0, longBody->height())).y() < scroll->height());
+        scroll->setProperty("contentY", 0);
+        const QPoint rowPoint = secondCheck->mapToScene(QPointF(secondCheck->width() + 20,
+                                                              secondCheck->height() / 2)).toPoint();
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, rowPoint);
+        QTRY_COMPARE(fixture.app->selectedRun().value(QStringLiteral("run_id")).toString(), secondId);
+        QCOMPARE(fixture.page->property("detailTab").toString(), QStringLiteral("info"));
+        QVERIFY(bodyOf(secondId));
+        QCOMPARE(fixture.app->checkedHistoryRunCount(), 1);
+
+        runs->reload();
+        QTRY_VERIFY(!runs->isLoading());
+        QVERIFY(!bodyOf(firstId) && bodyOf(secondId));
+        QCOMPARE(bodyOf(secondId)->property("text").toString(), longNote);
+
+        runs->nextPage();
+        QTRY_VERIFY(runs->page() == 2 && !runs->isLoading());
+        runs->previousPage();
+        QTRY_VERIFY(runs->page() == 1 && !runs->isLoading());
+        QVERIFY(fixture.item(QStringLiteral("historyReflectionToggle_") + firstId));
+        QVERIFY(!bodyOf(firstId) && !bodyOf(secondId));
         QVERIFY2(fixture.warnings.isEmpty(), qPrintable(fixture.warnings.join(QLatin1Char('\n'))));
     }
 

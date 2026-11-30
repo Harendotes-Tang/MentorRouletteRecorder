@@ -10105,8 +10105,12 @@ SHA256：%3</translation>
         <translation>這筆記錄是手動新增的。</translation>
     </message>
     <message>
-        <source>这一局写了心得。</source>
-        <translation>這一局寫了心得。</translation>
+        <source>展开心得</source>
+        <translation>展開心得</translation>
+    </message>
+    <message>
+        <source>收起心得</source>
+        <translation>收起心得</translation>
     </message>
 </context>
 <context>

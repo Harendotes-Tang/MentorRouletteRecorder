@@ -465,8 +465,8 @@ ApplicationWindow {
                              {QStringLiteral("review_confirmed"), false}}).isEmpty());
             QVERIFY(marksOf({{QStringLiteral("source"), QStringLiteral("AUTO_NETWORK")}, {QStringLiteral("revision"), 2}}).isEmpty());
             QCOMPARE(marksOf({{QStringLiteral("source"), QStringLiteral("AUTO_NETWORK")}, {QStringLiteral("revision"), 3},
-                              {QStringLiteral("manually_corrected"), true}, {QStringLiteral("reflection"), QVariantMap{{QStringLiteral("text"), QStringLiteral("x")}}}}),
-                     (QStringList{QString::fromUtf8("已修正"), QString::fromUtf8("有笔记")}));
+                              {QStringLiteral("manually_corrected"), true}}),
+                     QStringList{QString::fromUtf8("已修正")});
             QCOMPARE(marksOf({{QStringLiteral("source"), QStringLiteral("AUTO_NETWORK")}, {QStringLiteral("pending_review"), true},
                               {QStringLiteral("revision"), 2}, {QStringLiteral("joined_in_progress"), true}}),
                      (QStringList{QString::fromUtf8("待复核"), QString::fromUtf8("中途加入")}));

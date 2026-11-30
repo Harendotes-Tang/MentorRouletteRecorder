@@ -836,6 +836,13 @@ QtObject {
         }
     }
 
+    // A mood selected without a written note is stored as its Chinese label.
+    function reflectionDisplayText(text) {
+        const value = text || ""
+        const mood = value === "顺利" ? "good" : value === "一般" ? "ok" : value === "糟心" ? "bad" : ""
+        return mood ? moodLabel(mood) : value
+    }
+
     function moodVariant(mood) {
         switch (mood) {
         case "good":

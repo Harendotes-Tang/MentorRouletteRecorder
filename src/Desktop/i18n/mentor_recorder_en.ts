@@ -10105,8 +10105,12 @@ SHA256: %3</translation>
         <translation>This record was added by hand.</translation>
     </message>
     <message>
-        <source>这一局写了心得。</source>
-        <translation>A note was written for this run.</translation>
+        <source>展开心得</source>
+        <translation>Expand note</translation>
+    </message>
+    <message>
+        <source>收起心得</source>
+        <translation>Collapse note</translation>
     </message>
 </context>
 <context>
