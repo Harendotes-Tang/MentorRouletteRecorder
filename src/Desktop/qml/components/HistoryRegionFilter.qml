@@ -28,6 +28,7 @@ HistoryFilterButton {
         const choice = choices.find(row => row.key === selection)
         return choice ? choice.label : Theme.live(Runtime.fmt.regionLabel(selection))
     }
+    valueOrder: Math.max(0, choices.findIndex(row => row.key === selection))
     menuWidth: 264
     Accessible.name: qsTr("记录区服") + " · " + text
     function countText(key) {
@@ -40,31 +41,61 @@ HistoryFilterButton {
         Text { renderType: Theme.bodyRenderType; Layout.bottomMargin: 6; text: qsTr("区服"); color: Theme.textPrimary; font.bold: true; font.pixelSize: Theme.fs(13) }
         Repeater {
             model: control.choices
-            RadioButton {
-                id: choice
+            // The rows resolve top to bottom as the menu opens (card 32).
+            MotionRowReveal {
+                id: regionRow
                 required property var modelData
-                objectName: "historyRegionChoice_" + (modelData.key || "all")
+                required property int index
+                row: index
+                count: control.choices.length
+                shown: control.rowsShown
+                animated: Theme.motion && control.rowsRevealing
                 Layout.fillWidth: true
-                implicitHeight: 32
-                checked: control.selection === modelData.key
-                text: modelData.label
-                focusPolicy: Qt.StrongFocus
-                // Closed first: picking another row may take this one out of the list.
-                onClicked: { const key = modelData.key; control.menu.close(); control.regionPicked(key) }
-                indicator: Rectangle {
-                    x: 1; y: (choice.height - height) / 2
-                    width: 18; height: 18; radius: 9
-                    color: choice.down ? Theme.fill : Theme.insetBackground
-                    border.width: choice.visualFocus ? 2 : 1
-                    border.color: choice.checked || choice.visualFocus ? Theme.accent : Theme.textSecondary
-                    Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: Theme.accent; visible: choice.checked }
+                implicitWidth: choice.implicitWidth
+                implicitHeight: choice.implicitHeight
+                RadioButton {
+                    id: choice
+                    readonly property var modelData: regionRow.modelData
+                    objectName: "historyRegionChoice_" + (modelData.key || "all")
+                    anchors.fill: parent
+                    implicitHeight: 32
+                    checked: control.selection === modelData.key
+                    text: modelData.label
+                    focusPolicy: Qt.StrongFocus
+                    // Closed first: picking another row may take this one out of the list.
+                    onClicked: { const key = modelData.key; control.menu.close(); control.regionPicked(key) }
+                    indicator: Rectangle {
+                        x: 1; y: (choice.height - height) / 2
+                        width: 18; height: 18; radius: 9
+                        color: choice.down ? Theme.fill : Theme.insetBackground
+                        border.width: choice.visualFocus ? 2 : 1
+                        border.color: choice.checked || choice.visualFocus ? Theme.accent : Theme.textSecondary
+                        Behavior on border.color { ColorAnimation { duration: Theme.motionControl } }
+                        Rectangle {
+                            anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: Theme.accent
+                            scale: choice.checked ? 1 : 0
+                            Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
+                        }
+                    }
+                    contentItem: RowLayout {
+                        spacing: 8
+                        Text { renderType: Theme.bodyRenderType; Layout.leftMargin: 26; Layout.fillWidth: true; text: choice.text; color: Theme.textPrimary; font.pixelSize: Theme.fs(13) }
+                        // While the counts are read a turning ring stands where they will be.
+                        BusyMark { Layout.preferredWidth: 12; Layout.preferredHeight: 12; visible: !!control.facets && control.facets.loading }
+                        RollingNumber { visible: !(control.facets && control.facets.loading); text: control.countText(choice.modelData.key); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
+                    }
+                    // UI Moments 08, card 32: each row has its own plate; the row the pointer
+                    // or the keys reach fades its plate in while the one they left fades out.
+                    onHoveredChanged: if (hovered) control.hotRow = choice
+                    onActiveFocusChanged: if (activeFocus) control.hotRow = choice
+                    background: MotionRowHighlight {
+                        objectName: "filterRowHighlight"
+                        radius: Theme.radiusXs
+                        color: Theme.fill
+                        active: control.hotRow === choice && (choice.hovered || choice.activeFocus)
+                        animated: Theme.motion
+                    }
                 }
-                contentItem: RowLayout {
-                    spacing: 8
-                    Text { renderType: Theme.bodyRenderType; Layout.leftMargin: 26; Layout.fillWidth: true; text: choice.text; color: Theme.textPrimary; font.pixelSize: Theme.fs(13) }
-                    Text { renderType: Theme.bodyRenderType; text: control.countText(choice.modelData.key); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
-                }
-                background: Rectangle { radius: 2; color: choice.activeFocus || choice.hovered ? Theme.fill : "transparent" }
             }
         }
         Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; Layout.bottomMargin: 5; implicitHeight: 1; color: Theme.neutral300 }
@@ -78,7 +109,7 @@ HistoryFilterButton {
                 focusPolicy: Qt.StrongFocus
                 padding: 4
                 contentItem: Text { renderType: Theme.bodyRenderType; text: helpButton.text; color: control.filterAccent; font.pixelSize: Theme.fs(12) }
-                background: Rectangle { color: helpButton.hovered || helpButton.activeFocus ? control.filterTint : "transparent"; radius: 2 }
+                background: Rectangle { color: helpButton.hovered || helpButton.activeFocus ? control.filterTint : "transparent"; radius: Theme.radiusXs }
                 onClicked: { control.menu.close(); control.helpRequested() }
             }
         }

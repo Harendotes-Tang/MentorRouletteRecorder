@@ -27,6 +27,10 @@ ColumnLayout {
 
     readonly property CalibrationCopy copy: CalibrationCopy {}
     readonly property var controller: Runtime.app.calibration
+    // 清空校准进度 turns its ring only for the discard it started.
+    readonly property bool controllerBusy: !!card.controller && card.controller.busy
+    property bool discardStarted: false
+    onControllerBusyChanged: if (!controllerBusy) discardStarted = false
     readonly property string calibrationState: card.copy.calibrationState
     readonly property var progress: card.controller ? card.controller.progress : ({})
     readonly property bool ready: card.copy.ready
@@ -250,6 +254,9 @@ ColumnLayout {
                                                          && !!card.progress[cell.step.nearKey]
                             readonly property bool previousSeen: cell.isLine
                                 && !!card.progress[card.progressRows[(cell.index - 1) / 2].key]
+                            // The step's mark swings in as the step is seen (or nearly).
+                            onSeenChanged: if (cell.seen) stepPop.play()
+                            onNearChanged: if (cell.near) stepPop.play()
 
                             objectName: cell.step ? "calibrationProgress_" + cell.step.key : "calibrationStepLine"
                             visible: !(cell.isLine && stepper.vertical)
@@ -299,6 +306,13 @@ ColumnLayout {
                                                               cell.seen ? Theme.badgeForeground : Theme.orangeText)
                                         sourceSize: Qt.size(28, 28)
                                         Accessible.ignored: true
+                                        scale: stepPop.markScale
+                                        rotation: stepPop.markAngle
+                                    }
+                                    MotionPop {
+                                        id: stepPop
+                                        animated: Theme.motion && (!cell.Window.window || cell.Window.window.visible)
+                                        duration: Theme.motionBurst
                                     }
                                 }
 
@@ -427,7 +441,11 @@ ColumnLayout {
                         visible: !card.done
                         text: qsTr("清空校准进度")
                         enabled: !!card.controller && !card.controller.busy
-                        onClicked: card.controller.discard()
+                        busy: card.discardStarted && card.controllerBusy
+                        onClicked: {
+                            card.controller.discard()
+                            card.discardStarted = card.controllerBusy
+                        }
                         Accessible.description: qsTr("清空尚未完成的校准进度，从头开始。已保存的记录和正在使用的校准不受影响。")
                     }
 

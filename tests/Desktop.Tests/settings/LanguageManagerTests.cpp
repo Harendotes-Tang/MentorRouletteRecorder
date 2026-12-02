@@ -451,6 +451,13 @@ private Q_SLOTS:
                                  "MentorRecorder", 1, 0, "Theme");
         qmlRegisterType(QUrl::fromLocalFile(qml + "/components/NavItem.qml"),
                         "MentorRecorder", 1, 0, "NavItem");
+        // NavItem shows a label the rail cut short in the application's tool tip.
+        qmlRegisterType(QUrl::fromLocalFile(qml + "/components/ElideTip.qml"),
+                        "MentorRecorder", 1, 0, "ElideTip");
+        qmlRegisterType(QUrl::fromLocalFile(qml + "/components/AppToolTip.qml"),
+                        "MentorRecorder", 1, 0, "AppToolTip");
+        qmlRegisterType(QUrl::fromLocalFile(qml + "/overlay/OverlayToolTip.qml"),
+                        "MentorRecorder", 1, 0, "OverlayToolTip");
         QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
         QQmlEngine engine;
         manager.attachEngine(&engine);

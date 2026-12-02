@@ -24,6 +24,13 @@ ColumnLayout {
     spacing: 0
 
     function count(value) { return Number(value).toLocaleString(Qt.locale("en_US"), "f", 0) }
+    // Sparks around a row's star as it becomes a favourite.
+    function burstAt(item) {
+        const at = item.mapToItem(rowStarBurst.parent, item.width / 2, item.height / 2)
+        rowStarBurst.x = at.x - rowStarBurst.width / 2
+        rowStarBurst.y = at.y - rowStarBurst.height / 2
+        rowStarBurst.burst()
+    }
     /// The second line of a row: where it belongs, who wrote it and how it starts, or the line
     /// the search hit. StyledText; every piece is escaped.
     function subline(entry) {
@@ -58,13 +65,12 @@ ColumnLayout {
             Accessible.name: qsTr("全选")
             onClicked: pane.store.basket = pane.allChecked || pane.store.checkedIds.length > 0 ? [] : pane.ids
         }
-        Text {
+        RollingNumber {
             objectName: "dutyCommunityCount"
-            renderType: Theme.bodyRenderType
             Layout.leftMargin: 2
             text: pane.store.filterActive && pane.store.scopeRows.length !== pane.store.scopeTotal
                   ? qsTr("%1 / %2 项").arg(pane.count(pane.store.scopeRows.length)).arg(pane.count(pane.store.scopeTotal))
-                  : qsTr("%1 项").arg(pane.count(pane.store.scopeRows.length))
+                  : qsTr("%Ln 项", "", pane.store.scopeRows.length)
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
         }
@@ -129,14 +135,20 @@ ColumnLayout {
                 Layout.leftMargin: 13
                 Layout.preferredWidth: 12
                 Layout.preferredHeight: 12
-                source: Lucide.source(head.entry.open ? "chevron-down" : "chevron-right", Theme.textSecondary)
+                source: Lucide.source("chevron-right", Theme.textSecondary)
                 sourceSize: Qt.size(24, 24)
+                rotation: head.entry.open ? 90 : 0
+                Behavior on rotation {
+                    enabled: Theme.motion
+                    NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
+                }
             }
             Text {
                 renderType: Theme.bodyRenderType
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
+                ElideTip {}
                 text: head.entry.label || ""
                 color: Theme.textPrimary
                 font.pixelSize: Theme.fs(12)
@@ -171,13 +183,37 @@ ColumnLayout {
             readonly property string viewKey: [pane.store.tab, pane.store.activeScope, pane.store.term, pane.store.sortKey,
                                                JSON.stringify(pane.store.filters)].join("|")
             property string shownKey: ""
+            // A change of order alone (same range, search and filters) keeps the same rows:
+            // those that were in view slide from where they stood to their new place rather
+            // than the whole list being swapped under the pointer. The rows are rebuilt with
+            // the model, so their old places are noted first (MotionReorder).
+            readonly property string orderlessKey: [pane.store.tab, pane.store.activeScope, pane.store.term,
+                                                    JSON.stringify(pane.store.filters)].join("|")
+            property string shownOrderless: ""
+            property string shownSort: ""
+            MotionReorder {
+                id: reorder
+                objectName: "dutyCommunityReorder"
+                animated: Theme.motion && listing.visible
+                maxTravel: Math.max(120, listing.height)
+            }
             function refresh() {
                 const stay = shownKey === viewKey, y = contentY - originY
+                const resorted = shownKey.length > 0 && shownOrderless === orderlessKey && shownSort !== pane.store.sortKey
+                if (resorted) reorder.capture(contentItem.children, contentY)
                 shownKey = viewKey
+                shownOrderless = orderlessKey
+                shownSort = pane.store.sortKey
                 model = pane.store.listEntries
                 if (stay) contentY = originY + Math.max(0, Math.min(y, contentHeight - height + bottomMargin))
                 else positionViewAtBeginning()
+                if (resorted) {
+                    forceLayout()
+                    slidRows = reorder.play(contentItem.children, contentY)
+                }
             }
+            // How many rows the last change of order set in motion.
+            property int slidRows: 0
             Component.onCompleted: refresh()
             Connections {
                 target: pane.store
@@ -197,6 +233,15 @@ ColumnLayout {
                 required property int index
                 readonly property var entry: modelData
                 readonly property bool isRow: entry.kind === "row"
+                // Its identity across a change of order, and its travel to the new place.
+                readonly property string motionKey: isRow ? String(entry.row.content.id) : ""
+                readonly property alias motionSlide: slide
+                transform: MotionSlide {
+                    id: slide
+                    animated: Theme.motion
+                    duration: Theme.motionRoll
+                    easingCurve: Theme.curveStandard
+                }
                 width: listing.width
                 height: entry.kind === "head" ? 30 + (index > 0 ? 4 : 0)
                       : isRow ? card.implicitHeight + (pane.store.dense ? 0 : 2) + (index === 0 ? 6 : 0)
@@ -234,8 +279,10 @@ ColumnLayout {
                         color: card.chosen ? Theme.accentMuted : card.hovered || card.activeFocus ? Theme.fill : "transparent"
                         Rectangle {
                             visible: card.chosen
+                            // Clear of the plate's rounded corners.
+                            y: parent.radius
                             width: 2
-                            height: parent.height
+                            height: parent.height - 2 * parent.radius
                             color: Theme.eorzea ? Theme.gold : Theme.accent
                         }
                     }
@@ -294,7 +341,8 @@ ColumnLayout {
                                 visible: line.isRow && line.entry.folded > 0
                                 compact: true
                                 variant: "ghost"
-                                iconName: line.isRow && pane.store.openGroups[line.entry.group] ? "chevron-down" : "chevron-right"
+                                iconName: "chevron-right"
+                                iconRotation: line.isRow && pane.store.openGroups[line.entry.group] ? 90 : 0
                                 text: line.isRow && pane.store.openGroups[line.entry.group]
                                       ? qsTr("收起相似") : qsTr("另有 %1 条相似").arg(line.isRow ? line.entry.folded : 0)
                                 tip: qsTr("正文几乎一样的条目收在这里，只是提示音、空格或个别字不同。")
@@ -312,7 +360,13 @@ ColumnLayout {
                             readonly property bool on: !!card.row && card.row.favorite === true
                             Accessible.name: on ? qsTr("取消收藏") : qsTr("收藏")
                             AppToolTip { visible: star.hovered; text: star.on ? qsTr("取消收藏") : qsTr("收藏") }
-                            onClicked: pane.store.toggleFavorite(card.row)
+                            onClicked: {
+                                // Sparks as the star is asked for; the row is rebuilt when the
+                                // list answers, so they fly in the pane's own layer (rowStarBurst).
+                                if (!star.on && !pane.store.favoriteBusy)
+                                    pane.burstAt(star)
+                                pane.store.toggleFavorite(card.row)
+                            }
                             background: Rectangle {
                                 radius: Theme.radiusXs
                                 color: star.hovered || star.activeFocus ? Theme.fillStrong : "transparent"
@@ -336,7 +390,7 @@ ColumnLayout {
                             readonly property var like: pane.store.remote && !!card.row ? pane.store.likeOf(card.item.id) : null
                             visible: !!like
                             spacing: 3
-                            Accessible.name: like ? qsTr("%1 个赞").arg(like.count) : ""
+                            Accessible.name: like ? qsTr("%Ln 个赞", "", Number(like.count)) : ""
                             Image {
                                 Layout.preferredWidth: 12
                                 Layout.preferredHeight: 12
@@ -373,9 +427,10 @@ ColumnLayout {
                         renderType: Theme.bodyRenderType
                         Layout.fillWidth: true
                         elide: Text.ElideRight
+                        ElideTip {}
                         text: line.entry.kind === "more" ? (line.entry.go ? "" : qsTr("还有 %1 项").arg(pane.count(line.entry.rest)))
-                            : line.entry.kind === "hint" ? qsTr("另有 %1 项是其它区服或语言的").arg(pane.count(pane.store.hiddenByPlace))
-                            : qsTr("「全部」里共有 %1 项匹配").arg(pane.count(pane.store.scopeCounts.all))
+                            : line.entry.kind === "hint" ? qsTr("另有 %Ln 项是其它区服或语言的", "", pane.store.hiddenByPlace)
+                            : qsTr("「全部」里共有 %Ln 项匹配", "", pane.store.scopeCounts.all)
                         color: Theme.textSecondary
                         font.pixelSize: Theme.fs(12)
                     }
@@ -445,6 +500,15 @@ ColumnLayout {
             width: listing.width
             entry: held || ({})
         }
+
+        TapBurst {
+            id: rowStarBurst
+            objectName: "dutyCommunityRowStarBurst"
+            width: 40
+            height: 40
+            z: 2
+            color: Theme.yellow
+        }
     }
 
     Rectangle { visible: bulk.visible; Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
@@ -461,8 +525,7 @@ ColumnLayout {
             anchors.leftMargin: 16
             anchors.rightMargin: 8
             spacing: 6
-            Text {
-                renderType: Theme.bodyRenderType
+            RollingNumber {
                 Layout.fillWidth: true
                 text: qsTr("已选 %1 项").arg(pane.count(pane.store.checkedIds.length))
                 color: Theme.textPrimary

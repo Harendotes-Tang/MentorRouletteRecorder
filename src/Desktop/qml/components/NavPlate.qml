@@ -14,9 +14,21 @@ Rectangle {
     /// plate was hidden, are immediate.
     property bool settled: false
 
+    // UI Moments card 02 (motion/MotionSelectionSlide, reproduced per edge so
+    // the site's `target` API stays and a change lands at once under reduced
+    // motion, in the same frame): the edge in front leaves first and the one
+    // behind follows `lag` ms later, so the plate stretches along the way and
+    // lands a touch past the entry before it settles. Duration, lag and curve are
+    // the kit's defaults (MotionKit 0.6.2: about 4 % past the entry).
+    readonly property int duration: 300
+    readonly property int lag: 20
+    readonly property var easingCurve: [0.3, 0.8, 0.2, 1.18, 1.0, 1.0]
+    property real topEdge: target ? target.y : 0
+    property real bottomEdge: target ? target.y + target.height : 0
+
     visible: target !== null
-    y: target ? target.y : 0
-    height: target ? target.height : 0
+    y: topEdge
+    height: bottomEdge - topEdge
     radius: Theme.radiusS
     color: Theme.eorzea ? "transparent" : Theme.accentMuted
     onTargetChanged: {
@@ -24,13 +36,22 @@ Rectangle {
         else Qt.callLater(function() { plate.settled = plate.target !== null })
     }
 
-    Behavior on y {
+    Behavior on topEdge {
+        id: topMotion
         enabled: plate.settled && Theme.motion
-        NumberAnimation { duration: 260; easing.type: Easing.OutQuint }
+        SequentialAnimation {
+            // Moving up, the top edge leads; moving down, it trails.
+            PauseAnimation { duration: topMotion.targetValue < plate.y ? 0 : plate.lag }
+            NumberAnimation { duration: plate.duration; easing.type: Easing.Bezier; easing.bezierCurve: plate.easingCurve }
+        }
     }
-    Behavior on height {
+    Behavior on bottomEdge {
+        id: bottomMotion
         enabled: plate.settled && Theme.motion
-        NumberAnimation { duration: 260; easing.type: Easing.OutQuint }
+        SequentialAnimation {
+            PauseAnimation { duration: bottomMotion.targetValue > plate.y + plate.height ? 0 : plate.lag }
+            NumberAnimation { duration: plate.duration; easing.type: Easing.Bezier; easing.bezierCurve: plate.easingCurve }
+        }
     }
 
     Rectangle {

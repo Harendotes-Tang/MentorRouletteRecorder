@@ -883,7 +883,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     <name>CaptureChainModel</name>
     <message>
         <source>尚未识别游戏区服 · 暂时不会自动记录</source>
-        <translation>Game region not yet recognised · Automatic recording is unavailable</translation>
+        <translation>Game region not yet recognized · Automatic recording is unavailable</translation>
     </message>
     <message>
         <source>未识别区服</source>
@@ -891,7 +891,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     </message>
     <message>
         <source>尚未识别游戏区服</source>
-        <translation>Game region not yet recognised</translation>
+        <translation>Game region not yet recognized</translation>
     </message>
     <message>
         <source>正在获取自动记录状态…</source>
@@ -1716,7 +1716,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     <name>CaptureNotices</name>
     <message>
         <source>尚未识别游戏区服</source>
-        <translation>Game region not yet recognised</translation>
+        <translation>Game region not yet recognized</translation>
     </message>
     <message>
         <source>无法从安装路径判断区服。请在「设置 → 通用」中选择实际使用的国服、繁中服或国际服，保存后会重新检查。</source>
@@ -2241,7 +2241,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>软件已经认出这个角色，新记录照常计入「原有记录」，已有记录和成就进度不变。给它起个名字，以后有多个角色时更容易区分。</source>
-        <translation>The app already recognises this character. New records keep counting toward the original records, and existing records and achievement progress stay as they are. Give it a name so it is easier to tell apart once you have several characters.</translation>
+        <translation>The app already recognizes this character. New records keep counting toward the original records, and existing records and achievement progress stay as they are. Give it a name so it is easier to tell apart once you have several characters.</translation>
     </message>
     <message>
         <source>给它起名</source>
@@ -2251,21 +2251,27 @@ SHA256: %3</translation>
         <source>以后再说</source>
         <translation>Not now</translation>
     </message>
-    <message>
-        <source>它已经有 %1 条记录，现在不计入任何角色的进度。</source>
-        <translation>It already has %1 record(s), which currently count toward no character&apos;s progress. </translation>
+    <message numerus="yes">
+        <source>它已经有 %Ln 条记录，现在不计入任何角色的进度。</source>
+        <translation>
+            <numerusform>Its %Ln record counts toward no character yet. </numerusform>
+            <numerusform>Its %Ln records count toward no character yet. </numerusform>
+        </translation>
     </message>
     <message>
         <source>在你说明之前，它的记录不计入任何角色的进度。</source>
-        <translation>Until you say which character it is, its records count toward no character&apos;s progress. </translation>
+        <translation>Its records count toward no character yet. </translation>
     </message>
     <message>
         <source>说明它是哪个角色后，这些记录会自动归到那个角色名下。</source>
-        <translation>Once you say which character it is, those records are filed under that character automatically.</translation>
+        <translation>Once you choose, they move to that character automatically.</translation>
     </message>
-    <message>
-        <source>另外还有 %1 个角色等待说明，回答完这一个再问下一个。</source>
-        <translation>%1 more character(s) are waiting; the next one is asked about after this one.</translation>
+    <message numerus="yes">
+        <source>另外还有 %Ln 个角色等待说明，回答完这一个再问下一个。</source>
+        <translation>
+            <numerusform>%Ln more character is waiting and is asked about after this one.</numerusform>
+            <numerusform>%Ln more characters are waiting; the next is asked about after this one.</numerusform>
+        </translation>
     </message>
     <message>
         <source>这是一个新角色</source>
@@ -5449,9 +5455,12 @@ SHA256: %3</translation>
 </context>
 <context>
     <name>DashboardPage</name>
-    <message>
-        <source>%1 条</source>
-        <translation>%1 records</translation>
+    <message numerus="yes">
+        <source>%Ln 条</source>
+        <translation>
+            <numerusform>%Ln record</numerusform>
+            <numerusform>%Ln records</numerusform>
+        </translation>
     </message>
     <message>
         <source>笔记数据尚未加载，请稍后再试</source>
@@ -6083,19 +6092,15 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>已收藏</source>
-        <translation>Favourite</translation>
+        <translation>Favorited</translation>
     </message>
     <message>
         <source>收藏</source>
-        <translation>Favorites</translation>
+        <translation>Favorite</translation>
     </message>
     <message>
         <source>点赞 %1</source>
         <translation>Like (%1)</translation>
-    </message>
-    <message>
-        <source>在 GitHub 上给这一条点 👍（需要登录 GitHub），点赞数大约半小时后更新</source>
-        <translation>Give this entry a 👍 on GitHub (you need to be signed in there). The count updates in about half an hour.</translation>
     </message>
     <message>
         <source>宏内容</source>
@@ -6147,7 +6152,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>复制队聊／团聊消息</source>
-        <translation>Copy a party/alliance message</translation>
+        <translation>Copy for chat</translation>
     </message>
     <message>
         <source>编辑</source>
@@ -6338,7 +6343,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>收藏</source>
-        <translation>Favourites</translation>
+        <translation>Favorites</translation>
     </message>
     <message>
         <source>最近复制过的 30 条</source>
@@ -6358,7 +6363,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>还没有收藏。点列表里的星标，把常用的收进来。</source>
-        <translation>No favourites yet. Click the star in the list to keep the ones you use most.</translation>
+        <translation>No favorites yet. Click the star in the list to keep the ones you use most.</translation>
     </message>
     <message>
         <source>复制过的内容会出现在这里。</source>
@@ -6873,7 +6878,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>起个一眼能认出来的名字</source>
-        <translation>A name you&apos;ll recognise at a glance</translation>
+        <translation>A name you&apos;ll recognize at a glance</translation>
     </message>
     <message>
         <source>请填写标题</source>
@@ -7101,9 +7106,12 @@ SHA256: %3</translation>
         <source>全选</source>
         <translation>Select all</translation>
     </message>
-    <message>
-        <source>%1 项</source>
-        <translation>%1 items</translation>
+    <message numerus="yes">
+        <source>%Ln 项</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
+        </translation>
     </message>
     <message>
         <source>%1 / %2 项</source>
@@ -7115,11 +7123,11 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>取消收藏</source>
-        <translation>Remove from favourites</translation>
+        <translation>Remove from favorites</translation>
     </message>
     <message>
         <source>收藏</source>
-        <translation>Favorites</translation>
+        <translation>Add to favorites</translation>
     </message>
     <message>
         <source>已在本地</source>
@@ -7189,21 +7197,30 @@ SHA256: %3</translation>
         <source>正文几乎一样的条目收在这里，只是提示音、空格或个别字不同。</source>
         <translation>Entries with almost the same text are grouped here; they differ only in sound cues, spacing or a few characters.</translation>
     </message>
-    <message>
-        <source>%1 个赞</source>
-        <translation>%1 likes</translation>
+    <message numerus="yes">
+        <source>%Ln 个赞</source>
+        <translation>
+            <numerusform>%Ln like</numerusform>
+            <numerusform>%Ln likes</numerusform>
+        </translation>
     </message>
     <message>
         <source>还有 %1 项</source>
         <translation>%1 more</translation>
     </message>
-    <message>
-        <source>另有 %1 项是其它区服或语言的</source>
-        <translation>%1 more are for other regions or languages</translation>
+    <message numerus="yes">
+        <source>另有 %Ln 项是其它区服或语言的</source>
+        <translation>
+            <numerusform>%Ln more is for another region or language</numerusform>
+            <numerusform>%Ln more are for other regions or languages</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>「全部」里共有 %1 项匹配</source>
-        <translation>%1 matches under All</translation>
+    <message numerus="yes">
+        <source>「全部」里共有 %Ln 项匹配</source>
+        <translation>
+            <numerusform>%Ln match under All</numerusform>
+            <numerusform>%Ln matches under All</numerusform>
+        </translation>
     </message>
     <message>
         <source>查看全部 %1 项</source>
@@ -7408,7 +7425,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>核对下面会公开的内容，选好许可并勾选确认。</source>
-        <translation>Check what becomes public below, choose a licence and tick the confirmation.</translation>
+        <translation>Check what becomes public below, choose a license and tick the confirmation.</translation>
     </message>
     <message>
         <source>用 GitHub 账号直接提交；或者复制投稿正文，在浏览器打开的 GitHub 表单里粘贴并提交。</source>
@@ -7480,7 +7497,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>会公开这 %1 项的类型、标题、正文、副本、BOSS / 阶段、职业、游戏版本、区服、语言、标签、来源和关联项，以及所选许可。只投稿你有权分享的文字，避免包含个人信息。</source>
-        <translation>The type, title, text, duty, boss / phase, job, game version, region, language, tags, source and linked items of these %1 items become public, with the licence you choose. Submit only text you may share, and leave out personal information.</translation>
+        <translation>The type, title, text, duty, boss / phase, job, game version, region, language, tags, source and linked items of these %1 items become public, with the license you choose. Submit only text you may share, and leave out personal information.</translation>
     </message>
     <message>
         <source>收起全文</source>
@@ -9559,7 +9576,7 @@ SHA256: %3</translation>
     </message>
     <message>
         <source>记录改到哪个角色名下，就计入哪个角色的进度。各角色的起始次数不会跟着变，需要时请到「设置 › 成就」分别修改。</source>
-        <translation>A record counts towards the progress of the character it is moved to. No character&apos;s starting count changes with it; adjust those under Settings › Achievement if needed.</translation>
+        <translation>A record counts toward the progress of the character it is moved to. No character&apos;s starting count changes with it; adjust those under Settings › Achievement if needed.</translation>
     </message>
     <message>
         <source>请选择角色</source>
@@ -9929,18 +9946,6 @@ SHA256: %3</translation>
         <translation>The start date is after the end date; filters not updated.</translation>
     </message>
     <message>
-        <source>勾选记录 %1 %2</source>
-        <translation>Check record %1 %2</translation>
-    </message>
-    <message>
-        <source>%1 · %2级</source>
-        <translation>%1 · Lv. %2</translation>
-    </message>
-    <message>
-        <source>未识别</source>
-        <translation>Unrecognized</translation>
-    </message>
-    <message>
         <source>待补充</source>
         <translation>Incomplete</translation>
     </message>
@@ -9971,6 +9976,30 @@ SHA256: %3</translation>
     <message>
         <source>勾选全部 %1 条</source>
         <translation>Check all %1</translation>
+    </message>
+    <message>
+        <source>收起全部心得</source>
+        <translation>Collapse all notes</translation>
+    </message>
+    <message>
+        <source>展开全部心得</source>
+        <translation>Expand all notes</translation>
+    </message>
+    <message>
+        <source>每条心得显示前 %1 行；点某一行的“有笔记”查看全文。</source>
+        <translation>Shows the first %1 lines of each note. Click “With notes” on a row to read it in full.</translation>
+    </message>
+    <message>
+        <source>正在保存…</source>
+        <translation>Saving…</translation>
+    </message>
+    <message>
+        <source>保存本页为图片</source>
+        <translation>Save page as image</translation>
+    </message>
+    <message>
+        <source>把这一页的记录保存成一张 PNG 图片；已展开的心得会完整显示。</source>
+        <translation>Saves the records on this page as one PNG image. Expanded notes appear in full.</translation>
     </message>
     <message>
         <source>上一页</source>
@@ -10073,10 +10102,6 @@ SHA256: %3</translation>
         <translation>Clear filters</translation>
     </message>
     <message>
-        <source>：</source>
-        <translation>: </translation>
-    </message>
-    <message>
         <source>软件记下了这一局，但没能确定结局，请打开记录确认结果。</source>
         <translation>The app recorded this run but could not tell how it ended. Open the record and confirm the result.</translation>
     </message>
@@ -10103,14 +10128,6 @@ SHA256: %3</translation>
     <message>
         <source>这条记录是手动新增的。</source>
         <translation>This record was added by hand.</translation>
-    </message>
-    <message>
-        <source>展开心得</source>
-        <translation>Expand note</translation>
-    </message>
-    <message>
-        <source>收起心得</source>
-        <translation>Collapse note</translation>
     </message>
 </context>
 <context>
@@ -10209,6 +10226,64 @@ SHA256: %3</translation>
     <message>
         <source>确认迁移</source>
         <translation>Confirm move</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryRunCells</name>
+    <message>
+        <source>勾选记录 %1 %2</source>
+        <translation>Check record %1 %2</translation>
+    </message>
+    <message>
+        <source>未知副本</source>
+        <translation>Unknown duty</translation>
+    </message>
+    <message>
+        <source>%1 · %2级</source>
+        <translation>%1 · Lv. %2</translation>
+    </message>
+    <message>
+        <source>未识别</source>
+        <translation>Unrecognized</translation>
+    </message>
+    <message>
+        <source>未知</source>
+        <translation>Unknown</translation>
+    </message>
+    <message>
+        <source>：</source>
+        <translation>: </translation>
+    </message>
+    <message>
+        <source>有笔记</source>
+        <translation>With notes</translation>
+    </message>
+    <message>
+        <source>收起心得</source>
+        <translation>Collapse note</translation>
+    </message>
+    <message>
+        <source>展开心得</source>
+        <translation>Expand note</translation>
+    </message>
+</context>
+<context>
+    <name>HistorySharePage</name>
+    <message>
+        <source>导随历史记录_%1_第%2页</source>
+        <translation>Mentor roulette history_%1_page %2</translation>
+    </message>
+    <message>
+        <source>导随记录 · 历史记录</source>
+        <translation>Mentor Roulette Records · History</translation>
+    </message>
+    <message>
+        <source>第 %1 / %2 页 · 共 %3 条</source>
+        <translation>Page %1 of %2 · Records: %3</translation>
+    </message>
+    <message>
+        <source>导出于 %1 · Powered by 导随记录器</source>
+        <translation>Exported on %1 · Powered by Mentor Recorder</translation>
     </message>
 </context>
 <context>
@@ -10559,7 +10634,7 @@ The image text was read as “%2”; confirm against the original image.</transl
     </message>
     <message>
         <source>繁中服截图识别尚未验收，请对照原图逐项确认；副本候选仅使用繁中服目录。</source>
-        <translation>Screenshot import for the Traditional Chinese service has not been validated. Check every field against the original image; duty suggestions use only its regional catalogue.</translation>
+        <translation>Screenshot import for the Traditional Chinese service has not been validated. Check every field against the original image; duty suggestions use only its regional catalog.</translation>
     </message>
     <message>
         <source>副本</source>
@@ -12584,7 +12659,7 @@ Recorder</translation>
     </message>
     <message>
         <source>成就进度 · %1 次</source>
-        <translation>Achievement progress · %1</translation>
+        <translation>Achievement goal %1</translation>
     </message>
     <message>
         <source>当前角色</source>
@@ -12614,9 +12689,12 @@ Recorder</translation>
         <source>修改</source>
         <translation>Edit</translation>
     </message>
-    <message>
-        <source>另有 %1 条记录没有分配角色，不计入任何角色的进度。可在历史记录中筛选「未分配」后分配。</source>
-        <translation>%1 more record(s) belong to no character and count towards nobody&apos;s progress. Filter History by “Unassigned” to assign them.</translation>
+    <message numerus="yes">
+        <source>另有 %Ln 条记录没有分配角色，不计入任何角色的进度。可在历史记录中筛选「未分配」后分配。</source>
+        <translation>
+            <numerusform>%Ln more record belongs to no character and counts toward nobody&apos;s progress. Filter History by “Unassigned” to assign it.</numerusform>
+            <numerusform>%Ln more records belong to no character and count toward nobody&apos;s progress. Filter History by “Unassigned” to assign them.</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -13580,7 +13658,7 @@ Turning this off excludes the clear from achievement progress, but the run still
         <source>默认按安装路径识别，自定义目录可能无法识别。
 请选择实际使用的区服，保存后会重新检查。
 监听或采证期间不可修改。</source>
-        <translation>The region is detected from the installation path. Custom folders may not be recognised.
+        <translation>The region is detected from the installation path. Custom folders may not be recognized.
 Select the region you use; it will be checked again after saving.
 The region cannot be changed while listening or collecting evidence.</translation>
     </message>
@@ -13666,7 +13744,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>默认开启，目前对国服和国际服有效。有多个角色时，登录游戏后软件会认出是哪个角色并自动切换；第一次见到的角色会在总览询问一次。软件不读取角色名，只在本机保存一个无法还原成角色信息的标记。关闭后改为在总览手动切换角色。</source>
-        <translation>On by default; currently effective on the Chinese and Global services. If you have several characters, the app recognises which one you logged in as and switches automatically; a character it sees for the first time is asked about once on the Overview. The app does not read character names; it keeps only a marker on this computer that cannot be turned back into character information. When off, switch characters by hand on the Overview.</translation>
+        <translation>On by default; currently effective on the Chinese and Global services. If you have several characters, the app recognizes which one you logged in as and switches automatically; a character it sees for the first time is asked about once on the Overview. The app does not read character names; it keeps only a marker on this computer that cannot be turned back into character information. When off, switch characters by hand on the Overview.</translation>
     </message>
     <message>
         <source>游戏更新后获取其他玩家的共享校准</source>
@@ -13897,11 +13975,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>已识别的游戏角色</source>
-        <translation>Recognised game characters</translation>
+        <translation>Recognized game characters</translation>
     </message>
     <message>
         <source>软件已经认出 %1 个游戏角色是「%2」。认错了可以解除，下次登录时会在总览重新询问；已有的记录不变。</source>
-        <translation>The app has recognised %1 game character(s) as “%2”. If that is wrong, release it: the Overview asks again at the next login. Existing records stay as they are.</translation>
+        <translation>The app has recognized %1 game character(s) as “%2”. If that is wrong, release it: the Overview asks again at the next login. Existing records stay as they are.</translation>
     </message>
     <message>
         <source>解除</source>
@@ -17320,7 +17398,7 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>这份校准会根据你申请的随机任务和实际进入的副本来记录，记录中的匹配时间使用你申请排队的时间。取消排队不会生成记录。这是目前可用的基础记录方式。同意后，当前游戏版本不会再询问。如果你有其他玩家发来的校准码，也可以在「其他方式」中手动导入校准码。</source>
-        <translation>This calibration records the roulette you queue for and the duty you enter. The match time in each record is the time you joined the queue. Cancelling the queue creates no record. This is the basic recording method currently available. Once you agree, you will not be asked again for this game version. If another player sent you a calibration code, you can also import it manually under Other ways.</translation>
+        <translation>This calibration records the roulette you queue for and the duty you enter. The match time in each record is the time you joined the queue. Canceling the queue creates no record. This is the basic recording method currently available. Once you agree, you will not be asked again for this game version. If another player sent you a calibration code, you can also import it manually under Other ways.</translation>
     </message>
 </context>
 <context>
@@ -17536,11 +17614,11 @@ The region cannot be changed while listening or collecting evidence.</translatio
     </message>
     <message>
         <source>近七天</source>
-        <translation>Last 7 days</translation>
+        <translation>7 days</translation>
     </message>
     <message>
         <source>近30天</source>
-        <translation>Last 30 days</translation>
+        <translation>30 days</translation>
     </message>
     <message>
         <source>全部</source>

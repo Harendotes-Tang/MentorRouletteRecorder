@@ -51,10 +51,21 @@ Card {
         label: qsTr("共享校准证据")
         description: qsTr("先预览公开摘要，再由你提交到 GitHub")
         AppButton {
+            id: previewCalibrationEvidence
             objectName: "previewCalibrationEvidenceButton"
             text: qsTr("预览")
+            // Only a preview this button asked for: the controller is busy for other work too.
+            property bool asked: false
+            busy: asked && !!tools.evidence && tools.evidence.busy
             enabled: !!tools.evidence && !tools.evidence.busy
-            onClicked: tools.evidence.previewCalibration()
+            onClicked: {
+                asked = true
+                tools.evidence.previewCalibration()
+            }
+            Connections {
+                target: tools.evidence
+                function onChanged() { if (!tools.evidence.busy) previewCalibrationEvidence.asked = false }
+            }
         }
     }
 

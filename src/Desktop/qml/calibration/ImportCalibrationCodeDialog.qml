@@ -131,6 +131,9 @@ MotionDialog {
                 variant: "primary"
                 text: qsTr("导入")
                 enabled: codeField.text.trim().length > 0 && !!dialog.shared && !dialog.busy
+                // Turning while this window's own import is out.
+                busy: dialog.busy && dialog.submittedGeneration > 0
+                      && dialog.submittedGeneration === dialog.openGeneration
                 onClicked: dialog.submit()
             }
         }

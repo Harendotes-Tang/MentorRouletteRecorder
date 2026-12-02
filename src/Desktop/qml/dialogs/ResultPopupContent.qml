@@ -266,6 +266,8 @@ ColumnLayout {
                     variant: "primary"
                     overlayIcon: "check"
                     text: popup.unassigned ? qsTr("通关") : qsTr("通关 +1")
+                    // Both answers wait on one flag; the answer sent tells which was tapped.
+                    busy: popup.dialog.resolving && popup.dialog.pendingResult === "COMPLETED"
                     enabled: !popup.dialog.busy && !popup.dialog.conflictUnresolved && !popup.dialog.unavailable
                     onClicked: popup.dialog.resolveWith("COMPLETED", QT_TRANSLATE_NOOP("SystemReason", "用户确认通关"))
                     HoverHandler { id: yesHover }
@@ -282,6 +284,7 @@ ColumnLayout {
                     Layout.preferredHeight: 40
                     overlayIcon: "leave"
                     text: qsTr("退出")
+                    busy: popup.dialog.resolving && popup.dialog.pendingResult === "LEFT_OR_ABANDONED"
                     enabled: !popup.dialog.busy && !popup.dialog.conflictUnresolved && !popup.dialog.unavailable
                     onClicked: popup.dialog.resolveWith("LEFT_OR_ABANDONED", QT_TRANSLATE_NOOP("SystemReason", "用户确认退出或放弃"))
                     HoverHandler { id: leftHover }
@@ -319,11 +322,24 @@ ColumnLayout {
                 anchors.leftMargin: 10
                 anchors.rightMargin: 10
                 spacing: 8
+                // The mark of the answer just given swings in (motion/MotionPop); a
+                // result already recorded when the popup opens is simply there.
                 Rectangle {
                     Layout.preferredWidth: 20
                     Layout.preferredHeight: 20
                     radius: 10
                     color: popup.cleared ? Theme.green : popup.wasLeft ? ov.warn : Theme.neutral500
+                    scale: resultMarkPop.markScale
+                    rotation: resultMarkPop.markAngle
+                    MotionPop {
+                        id: resultMarkPop
+                        animated: Theme.motion && (!popup.Window.window || popup.Window.window.visible)
+                        duration: Theme.motionBurst
+                    }
+                    Connections {
+                        target: popup
+                        function onAskingChanged() { if (!popup.asking) resultMarkPop.play() }
+                    }
                     OverlayIcon {
                         anchors.centerIn: parent
                         name: popup.cleared ? "check" : popup.wasLeft ? "leave" : "info"
@@ -408,11 +424,18 @@ ColumnLayout {
                             color: face.current ? Qt.rgba(face.modelData.tone.r, face.modelData.tone.g, face.modelData.tone.b, 0.18) : Theme.insetBackground
                             border.width: 1
                             border.color: face.current ? face.modelData.tone : (face.hovered ? (Theme.eorzea ? Theme.gold3 : Theme.neutral400) : Theme.insetBorder)
+                            Behavior on color { enabled: Theme.motion; ColorAnimation { duration: Theme.motionControl } }
+                            Behavior on border.color { enabled: Theme.motion; ColorAnimation { duration: Theme.motionControl } }
+                            // The chosen face's halo grows in rather than snapping on.
                             Rectangle {
                                 anchors.fill: parent
                                 anchors.margins: -2
                                 radius: 18
-                                visible: face.current
+                                visible: opacity > 0
+                                scale: face.current ? 1 : 0.6
+                                opacity: face.current ? 1 : 0
+                                Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
+                                Behavior on opacity { enabled: Theme.motion; NumberAnimation { duration: Theme.motionControl } }
                                 color: "transparent"
                                 border.width: 2
                                 border.color: Qt.rgba(face.modelData.tone.r, face.modelData.tone.g, face.modelData.tone.b, 0.25)
@@ -540,6 +563,7 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
+                ElideTip {}
             }
             // A run kept for review with its result already recorded (crash
             // recovery, a withdrawn calibration) is settled in the history page;
@@ -565,6 +589,7 @@ ColumnLayout {
                 enabled: !popup.dialog.busy && !popup.dialog.conflictUnresolved && !popup.dialog.unavailable
                          && !(typeof Runtime.app !== "undefined" && Runtime.app.reflectionSaving === true)
                 text: popup.dialog.submitting ? qsTr("保存中…") : qsTr("完成")
+                busy: popup.dialog.submitting
                 onClicked: popup.dialog.finish()
             }
         }

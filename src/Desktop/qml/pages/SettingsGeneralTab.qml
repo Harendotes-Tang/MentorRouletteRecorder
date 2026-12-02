@@ -43,6 +43,19 @@ ColumnLayout {
         return choices
     }
 
+    /// Switches the interface language; a shell that has the halo plays it from
+    /// the option that was chosen.
+    function switchLanguage(value) {
+        if (!tab.lang || value === tab.lang.code)
+            return
+        const change = function() { tab.lang.setLanguage(value) }
+        const shell = tab.themeRevealHost
+        if (shell && typeof shell.revealLanguageChange === "function")
+            shell.revealLanguageChange(change, languageChoices.activatedOption || languageChoices)
+        else
+            change()
+    }
+
     function focusLanguageControl() {
         languageChoices.focusSelectedOption()
     }
@@ -106,7 +119,7 @@ ColumnLayout {
                     }
                 }) : []
                 currentValue: tab.lang ? tab.lang.code : ""
-                onActivated: function(value) { tab.lang.setLanguage(value) }
+                onActivated: function(value) { tab.switchLanguage(value) }
             }
         }
 
@@ -425,6 +438,10 @@ ColumnLayout {
                 Layout.alignment: Qt.AlignVCenter
                 compact: true
                 text: downloadPlace ? Runtime.app.update.downloadActionText : qsTr("检查更新")
+                // As 检查更新: the arrows turn while the check is under way. The download
+                // actions (下载安装包, 取消, 立即安装, 重试) keep a plain label.
+                iconName: downloadPlace ? "" : "refresh-cw"
+                iconSpinning: !downloadPlace && Runtime.app.update.checking
                 // 检查：开关关闭或正在检查时不可用（privacy-boundary.md §8.4）。
                 // 下载：请求在途或正在校验时不可用。
                 enabled: downloadPlace ? Runtime.app.update.downloadActionEnabled : Runtime.app.update.canCheck
@@ -482,6 +499,7 @@ ColumnLayout {
             description: qsTr("经典：圆角卡片 · 艾欧泽亚：游戏窗口配色 · Harendotes：夜色与橙焰")
 
             SegmentedControl {
+                id: uiStyleChoices
                 objectName: "uiStyleSettingControl"
                 Layout.preferredWidth: 280
                 options: [
@@ -490,9 +508,18 @@ ColumnLayout {
                     { value: "harendotes", label: "Harendotes" }
                 ]
                 currentValue: tab.uiStyleValue
+                // The whole window changes its look at once: revealed by the same halo as a
+                // language switch, from the chosen style outward, in the new style's colours.
                 onActivated: function(value) {
-                    if (typeof Runtime.settings !== "undefined" && Runtime.settings.uiStyle !== undefined)
-                        Runtime.settings.uiStyle = value
+                    if (typeof Runtime.settings === "undefined" || Runtime.settings.uiStyle === undefined
+                            || Runtime.settings.uiStyle === value)
+                        return
+                    const change = function() { Runtime.settings.uiStyle = value }
+                    const shell = tab.themeRevealHost
+                    if (shell && typeof shell.revealLanguageChange === "function")
+                        shell.revealLanguageChange(change, uiStyleChoices.activatedOption || uiStyleChoices)
+                    else
+                        change()
                 }
             }
         }

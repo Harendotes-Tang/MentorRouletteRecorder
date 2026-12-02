@@ -39,6 +39,10 @@ Card {
     readonly property bool recoverable: controller.roundRecoverable
     readonly property bool available: exactBuild || candidateEnabled || exported || controller.finishPending || recoverable
     readonly property bool busy: controller.candidateSettingsBusy || controller.exporting || controller.finishing
+    // The button whose action set `busy`: only it shows the turning ring.
+    property string busyBy: ""
+    onBusyChanged: if (!busy) busyBy = ""
+    function claimBusy(name) { card.busyBy = card.busy ? name : "" }
     readonly property bool settingsKnown: controller.roundSettingsKnown
     readonly property bool scopedRoundsSupported: controller.scopedRoundsSupported
     readonly property string playerRoundId: controller.roundId
@@ -424,7 +428,8 @@ Card {
             variant: card.phase === "intro" ? "primary" : "secondary"
             text: card.phase === "intro" ? qsTr("开始") : qsTr("开始新一轮")
             enabled: card.canStart
-            onClicked: card.start()
+            busy: card.busy && card.busyBy === "start"
+            onClicked: { card.start(); card.claimBusy("start") }
         }
         AppButton {
             objectName: "candidateRoundExportAgainButton"
@@ -432,21 +437,24 @@ Card {
             text: card.busy ? qsTr("正在导出")
                   : card.phase === "retry" ? qsTr("重试结束并导出") : qsTr("导出这一轮")
             enabled: card.settingsKnown && card.scopedRoundsSupported && !card.busy
-            onClicked: card.controller.finishRound()
+            busy: card.busy && card.busyBy === "exportAgain"
+            onClicked: { card.controller.finishRound(); card.claimBusy("exportAgain") }
         }
         AppButton {
             objectName: "candidateRoundDiscardFinishButton"
             visible: card.controller.canDiscardRoundFinish
             text: qsTr("放弃本次导出")
             enabled: !card.busy
-            onClicked: card.controller.discardRoundFinish()
+            busy: card.busy && card.busyBy === "discard"
+            onClicked: { card.controller.discardRoundFinish(); card.claimBusy("discard") }
         }
         AppButton {
             objectName: "candidateRoundStopUnscopedButton"
             visible: card.phase === "unscoped"
             text: qsTr("结束采证")
             enabled: card.settingsKnown && !card.busy
-            onClicked: card.controller.stopUnscopedRound()
+            busy: card.busy && card.busyBy === "stopUnscoped"
+            onClicked: { card.controller.stopUnscopedRound(); card.claimBusy("stopUnscoped") }
         }
         AppButton {
             objectName: "candidateRoundFinishButton"
@@ -454,7 +462,8 @@ Card {
             variant: card.tasksDone === card.taskDefs.length ? "primary" : "secondary"
             text: card.busy ? qsTr("正在导出") : qsTr("结束并导出")
             enabled: card.settingsKnown && card.scopedRoundsSupported && !card.busy
-            onClicked: card.finish()
+            busy: card.busy && card.busyBy === "finish"
+            onClicked: { card.finish(); card.claimBusy("finish") }
         }
         AppButton {
             objectName: "candidateRoundOpenFolderButton"

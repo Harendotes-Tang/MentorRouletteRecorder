@@ -193,8 +193,11 @@ void ReflectionShareController::savePicked(QObject *item)
 QString ReflectionShareController::suggestedFileName(QObject *item, const QString &fallbackLabel) const
 {
     const QVariantList entries = shareProperty(item, "entries").toList();
-    QString stem;
-    if (entries.size() > 1) {
+    // An image that is not a card of records names itself (HistorySharePage).
+    QString stem = shareProperty(item, "fileStem").toString();
+    if (!stem.isEmpty()) {
+        // Kept as given; only the characters a file name cannot hold are replaced below.
+    } else if (entries.size() > 1) {
         // The day the image prints (exportDate): the 显示时区's (audit 2026-11-26, I4-2).
         stem = tr("导随心得合集_%1_%2条").arg(DisplayTimeZone::today().toString(QStringLiteral("yyyy-MM-dd")))
             .arg(entries.size());

@@ -241,7 +241,8 @@ EvidenceStep {
             variant: "primary"
             iconName: "radio"
             enabled: step.session.canStart
-            onClicked: step.session.start()
+            busy: step.session.commandBusy && step.session.commandBy === "start"
+            onClicked: { step.session.start(); step.session.claimCommand("start") }
         }
         AppButton {
             objectName: "evidencePreChecksButton"
@@ -249,8 +250,9 @@ EvidenceStep {
             visible: !step.session.identity
             variant: "ghost"
             text: qsTr("采证前可选检查") + "  " + step.session.preChecksDone + " / " + step.session.preCheckDefs.length
-            iconName: "chevron-right"
-            iconAfterText: true
+            // The chevron turns down while the checks are folded out.
+            trailingIconName: "chevron-right"
+            trailingIconRotation: step.preChecksOpen ? 90 : 0
             onClicked: step.preChecksOpen = !step.preChecksOpen
             Accessible.description: step.preChecksOpen ? qsTr("收起") : qsTr("展开")
         }

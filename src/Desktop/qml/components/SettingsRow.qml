@@ -38,14 +38,17 @@ Item {
             text: root.label
         }
 
+        // A label longer than its column (a longer translation beside the control) wraps
+        // rather than losing its end to an ellipsis.
         Text {
+            objectName: root.objectName.length > 0 ? root.objectName + "Label" : ""
             Layout.fillWidth: true
             visible: !root.labelIsKicker && root.label.length > 0
             text: root.label
             color: Theme.textPrimary
             font.pixelSize: Theme.fs(13)
             font.weight: Theme.eorzea ? Font.Bold : Font.DemiBold
-            elide: Text.ElideRight
+            wrapMode: Text.WordWrap
         }
 
         Text {

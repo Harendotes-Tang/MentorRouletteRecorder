@@ -386,6 +386,7 @@ ColumnLayout {
                                 wrapMode: Text.WordWrap
                                 maximumLineCount: 3
                                 elide: Text.ElideRight
+                                ElideTip {}
                             }
                         }
 
@@ -411,6 +412,7 @@ ColumnLayout {
                                 wrapMode: Text.WordWrap
                                 maximumLineCount: 3
                                 elide: Text.ElideRight
+                                ElideTip {}
                             }
                         }
 
@@ -435,6 +437,7 @@ ColumnLayout {
                                 wrapMode: Text.WordWrap
                                 maximumLineCount: 3
                                 elide: Text.ElideRight
+                                ElideTip {}
                             }
                         }
                     }

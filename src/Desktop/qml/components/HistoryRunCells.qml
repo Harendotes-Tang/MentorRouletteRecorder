@@ -1,0 +1,300 @@
+import QtQuick
+import QtQuick.Layouts
+import MentorRecorder 1.0
+
+// The cells of one history row (docs/ui-design.md §4.2), shared by the table on
+// screen and the image of a page (HistorySharePage), so the two cannot drift
+// apart. The image has no controls: no checkbox, and no 有笔记 disclosure.
+Item {
+    id: cells
+
+    required property var run
+    /// HistoryPage.columnLayout.
+    required property var layout
+    /// HistoryPage: dateLabel, characterLabel, runMarks and isChecked.
+    required property var host
+    property bool interactive: true
+    property bool reflectionExpanded: false
+    readonly property bool hasReflection: !!(cells.run.reflection && cells.run.reflection.text)
+    /// x of the first column: the checkbox's 32 px, which the image leaves out.
+    readonly property real origin: interactive ? 32 : 0
+    readonly property alias reflectionToggle: reflectionToggle
+    signal reflectionToggled(bool expanded)
+
+    SelectionCheckBox {
+        objectName: "historyRunCheck_" + cells.run.run_id
+        visible: cells.interactive
+        x: 0
+        width: 32
+        anchors.verticalCenter: parent.verticalCenter
+        checked: cells.host.isChecked(cells.run.run_id)
+        enabled: !Runtime.app.historyBatchRunning
+        Accessible.name: qsTr("勾选记录 %1 %2").arg(Theme.dutyName(cells.run) || qsTr("未知副本")).arg(cells.host.dateLabel(cells.run))
+        onClicked: Runtime.app.setHistoryRunChecked(cells.run, checked)
+    }
+
+    HistoryCell {
+        columnKey: "date"
+        layout: cells.layout
+        origin: cells.origin
+        Text {
+            anchors.fill: parent
+            textFormat: Text.PlainText
+            text: cells.host.dateLabel(cells.run)
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            // Figures elide rather than spill into the
+            // next column when a column is narrowed.
+            elide: Text.ElideRight
+            ElideTip {}
+            color: Theme.textPrimary
+            font.pixelSize: Theme.fs(12)
+            font.weight: Theme.figureWeight(true)
+            font.family: Theme.figureFamily
+            font.features: ({ "tnum": 1 })
+        }
+    }
+    HistoryCell {
+        columnKey: "entered"
+        layout: cells.layout
+        origin: cells.origin
+        Text {
+            anchors.fill: parent
+            text: Runtime.fmt.localTime(cells.run.entered_at_utc)
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            ElideTip {}
+            color: Theme.textPrimary
+            font.pixelSize: Theme.fs(12)
+            font.family: Theme.figureFamily
+            font.weight: Theme.figureWeight(false)
+            font.features: ({ "tnum": 1 })
+        }
+    }
+    HistoryCell {
+        columnKey: "ended"
+        layout: cells.layout
+        origin: cells.origin
+        Text {
+            anchors.fill: parent
+            text: Runtime.fmt.localTime(cells.run.ended_at_utc)
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            ElideTip {}
+            color: Theme.textPrimary
+            font.pixelSize: Theme.fs(12)
+            font.family: Theme.figureFamily
+            font.weight: Theme.figureWeight(false)
+            font.features: ({ "tnum": 1 })
+        }
+    }
+
+    HistoryCell {
+        columnKey: "duty"
+        layout: cells.layout
+        origin: cells.origin
+        RowLayout {
+            anchors.fill: parent
+            spacing: 7
+
+            CategoryIcon {
+                category: cells.run.duty_category || ""
+                size: 22
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                Text {
+                    Layout.fillWidth: true
+                    text: Theme.dutyName(cells.run) || qsTr("未知副本")
+                    textFormat: Text.PlainText
+                    color: Theme.textPrimary
+                    font.pixelSize: Theme.fs(12)
+                    font.bold: true
+                    elide: Text.ElideRight
+                    ElideTip {}
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: cells.run.duty_expansion
+                          ? qsTr("%1 · %2级").arg(Theme.expansionName(cells.run.duty_expansion))
+                                              .arg(cells.run.duty_level || 0)
+                          : Runtime.fmt.dash()
+                    textFormat: Text.PlainText
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fs(11)
+                    font.family: Theme.figureFamily
+                    font.weight: Theme.figureWeight(false)
+                    font.features: ({ "tnum": 1 })
+                    elide: Text.ElideRight
+                    ElideTip {}
+                }
+            }
+        }
+    }
+
+    HistoryCell {
+        columnKey: "category"
+        layout: cells.layout
+        origin: cells.origin
+        Text {
+            anchors.fill: parent
+            text: Theme.categoryName(cells.run.duty_category) || qsTr("未识别")
+            textFormat: Text.PlainText
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            color: Theme.textSecondary
+            font.pixelSize: Theme.fs(12)
+            elide: Text.ElideRight
+            ElideTip {}
+        }
+    }
+
+    HistoryCell {
+        id: jobCell
+        columnKey: "job"
+        layout: cells.layout
+        origin: cells.origin
+
+        // No room for the role glyph at the default 112 px,
+        // so the role only shows up on hover.
+        HoverHandler { id: jobHover }
+        AppToolTip {
+            id: jobTip
+            visible: jobHover.hovered
+            text: (Theme.jobName(cells.run) || qsTr("未知")) + " · "
+                  + Theme.roleGroupName(Runtime.jobs.roleGroup(cells.run.job_id))
+        }
+
+        RowLayout {
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width)
+            spacing: 7
+
+            JobIcon { jobId: cells.run.job_id; size: 22 }
+            Text {
+                Layout.maximumWidth: Math.max(0, jobCell.width - 22 - 7)
+                text: Theme.jobName(cells.run) || qsTr("未知")
+                textFormat: Text.PlainText
+                color: Theme.textPrimary
+                font.pixelSize: Theme.fs(12)
+                elide: Text.ElideRight
+            }
+        }
+    }
+
+    HistoryCell {
+        columnKey: "result"
+        layout: cells.layout
+        origin: cells.origin
+        Tag {
+            anchors.centerIn: parent
+            maxWidth: parent.width
+            text: Theme.live(Runtime.fmt.runResultLabel(cells.run))
+            variant: Runtime.fmt.runInProgress(cells.run)
+                     ? "outline" : Runtime.fmt.resultTagVariant(cells.run.result || "UNKNOWN")
+        }
+    }
+
+    HistoryCell {
+        columnKey: "duration"
+        layout: cells.layout
+        origin: cells.origin
+        Text {
+            anchors.fill: parent
+            text: Runtime.fmt.duration(cells.run.duration_ms)
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            ElideTip {}
+            color: Theme.textPrimary
+            font.pixelSize: Theme.fs(12)
+            font.family: Theme.figureFamily
+            font.weight: Theme.figureWeight(false)
+            font.features: ({ "tnum": 1 })
+        }
+    }
+    HistoryCell {
+        columnKey: "source"
+        layout: cells.layout
+        origin: cells.origin
+        Text {
+            anchors.fill: parent
+            text: Theme.live(Runtime.fmt.sourceLabel(cells.run.source || "AUTO_NETWORK"))
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            color: Theme.textSecondary
+            font.pixelSize: Theme.fs(12)
+            elide: Text.ElideRight
+            ElideTip {}
+        }
+    }
+    HistoryCell {
+        columnKey: "character"
+        layout: cells.layout
+        origin: cells.origin
+        Text {
+            objectName: "historyCharacterCell"
+            anchors.fill: parent
+            text: cells.host.characterLabel(cells.run)
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            color: cells.run.profile_id === null ? Theme.orangeText : Theme.textSecondary
+            font.pixelSize: Theme.fs(12)
+            elide: Text.ElideRight
+            ElideTip {}
+        }
+    }
+    HistoryCell {
+        columnKey: "marks"
+        layout: cells.layout
+        origin: cells.origin
+        Text {
+            id: marksText
+            objectName: "historyMarksCell"
+            readonly property var marks: cells.host.runMarks(cells.run)
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: reflectionToggle.visible ? parent.height - reflectionToggle.height : parent.height
+            visible: text.length > 0
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: marks.map(function(mark) { return mark.label }).join(" · ")
+            color: Theme.orangeText
+            font.pixelSize: Theme.fs(11)
+            elide: Text.ElideRight
+            HoverHandler { id: marksHover }
+            AppToolTip {
+                objectName: "historyMarksTip"
+                visible: marksHover.hovered && marksText.marks.length > 0
+                text: marksText.marks.map(function(mark) {
+                    return mark.label + qsTr("：") + mark.tip
+                }).join("\n")
+            }
+        }
+
+        AppButton {
+            id: reflectionToggle
+            objectName: "historyReflectionToggle_" + cells.run.run_id
+            visible: cells.interactive && cells.hasReflection
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: marksText.visible ? marksText.height : Math.round((parent.height - height) / 2)
+            width: Math.min(parent.width, implicitWidth)
+            height: implicitHeight
+            compact: true
+            variant: "ghost"
+            checkable: true
+            checked: cells.reflectionExpanded
+            onClicked: cells.reflectionToggled(checked)
+            text: qsTr("有笔记")
+            // One chevron turned down while open (AppButton animates the turn).
+            trailingIconName: "chevron-right"
+            trailingIconRotation: checked ? 90 : 0
+            tip: checked ? qsTr("收起心得") : qsTr("展开心得")
+            Accessible.name: tip
+            Accessible.description: Theme.dutyName(cells.run)
+        }
+    }
+}

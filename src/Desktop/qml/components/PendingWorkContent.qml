@@ -11,7 +11,7 @@ ColumnLayout {
     signal chosen()
     spacing: 10
     readonly property var recovery: typeof Runtime.app !== "undefined" && Runtime.app.recovery ? Runtime.app.recovery : null
-    Text {
+    RollingNumber {
         objectName: "pendingWorkTitle"
         Layout.fillWidth: true
         text: qsTr("待处理 · %1").arg(content.recovery ? content.recovery.count : 0)
@@ -20,11 +20,18 @@ ColumnLayout {
         font.bold: content.prominentHeader
     }
     Text {
+        id: pendingReading
         Layout.fillWidth: true
         visible: !!content.recovery && content.recovery.busy
         text: qsTr("正在读取待处理记录…")
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(12)
+        // A turning ring leads the sentence while the list is read.
+        leftPadding: pendingBusy.width + 6
+        BusyMark {
+            id: pendingBusy
+            y: Math.round((pendingReading.font.pixelSize * 1.35 - height) / 2)
+        }
     }
     Text {
         Layout.fillWidth: true

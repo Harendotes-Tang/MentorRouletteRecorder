@@ -294,6 +294,7 @@ MotionDialog {
                 text: dialog.registering && !dialog.namingOnly ? qsTr("确认绑定")
                     : dialog.adding ? qsTr("添加") : qsTr("保存")
                 enabled: !dialog.waiting
+                busy: dialog.waiting
                 onClicked: dialog.submit()
             }
         }

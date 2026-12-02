@@ -14,6 +14,7 @@
 #include "JobCatalog.h"
 #include "MockBackend.h"
 #include "MockBackendTestSupport.h"
+#include "ReflectionShareController.h"
 #include "RoleCatalog.h"
 #include "RunFormValidator.h"
 #include "TtsService.h"
@@ -94,6 +95,7 @@ struct PageFixture {
     mr::JobCatalog jobs;
     mr::RoleCatalog roles;
     mr::RunFormValidator validator;
+    mr::ReflectionShareController share;
     QQmlEngine engine;
     std::unique_ptr<QObject> root;
     QQuickWindow *window = nullptr;
@@ -119,6 +121,7 @@ struct PageFixture {
         context->setContextProperty(QStringLiteral("Roles"), &roles);
         context->setContextProperty(QStringLiteral("RunForm"), &validator);
         context->setContextProperty(QStringLiteral("Settings"), settings.get());
+        context->setContextProperty(QStringLiteral("ReflectionShare"), &share);
         context->setContextProperty(QStringLiteral("ReduceMotion"), true);
         QObject::connect(&engine, &QQmlEngine::warnings, owner, [this](const QList<QQmlError> &errors) {
             for (const auto &problem : errors)
@@ -563,8 +566,10 @@ private Q_SLOTS:
             if (!guide || !guide->isVisible())
                 return;
             const QImage frame = fixture.window->grabWindow();
-            const QPoint probe = guide->mapToScene(QPointF(1, 8)).toPoint();
-            guideSeen = closeColour(frame.pixelColor(probe), guide->property("color").value<QColor>());
+            // A faint line in the gap its neighbours lean away from: it shows against the
+            // header's own ground a few pixels beside it, inside the same gap.
+            const QPoint probe = guide->mapToScene(QPointF(1, guide->height() / 2)).toPoint();
+            guideSeen = guideSeen || frame.pixelColor(probe) != frame.pixelColor(probe - QPoint(4, 0));
             QDir().mkpath(kEvidence());
             frame.save(kEvidence() + QStringLiteral("/header-reorder-drag.png"));
         });
@@ -591,6 +596,24 @@ private Q_SLOTS:
         QCOMPARE(columns->visible(), orderBefore);
         QCOMPARE(runs->sortField(), QStringLiteral("history_date"));
         QVERIFY(!runs->sortAscending());
+
+        // The widest title in the air covers no neighbour: its plate is as wide as
+        // its text, and the other titles stay over their columns.
+        QQuickItem *duty = fixture.title(QStringLiteral("duty"));
+        QVERIFY(duty);
+        const qreal jobBefore = sceneX(fixture.cell(QStringLiteral("job"))).x();
+        bool plateChecked = false;
+        drag(fixture.window, centreOf(duty), centreOf(duty) + QPoint(30, 0), [&] {
+            auto *plate = fixture.item(QStringLiteral("historyColumnPlate_duty"));
+            if (!plate || !plate->isVisible() || plateChecked)
+                return;
+            plateChecked = true;
+            QVERIFY(plate->width() < fixture.cell(QStringLiteral("duty"))->width() / 2);
+            QCOMPARE(sceneX(fixture.cell(QStringLiteral("job"))).x(), jobBefore);
+        });
+        QVERIFY(plateChecked);
+        QTest::qWait(60);
+        QCOMPARE(columns->visible(), orderBefore);
 
         // A click still sorts; so does a press that never leaves the threshold.
         QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, centreOf(fixture.title(QStringLiteral("duty"))));
@@ -834,6 +857,89 @@ private Q_SLOTS:
         QTRY_VERIFY(runs->page() == 1 && !runs->isLoading());
         QVERIFY(fixture.item(QStringLiteral("historyReflectionToggle_") + firstId));
         QVERIFY(!bodyOf(firstId) && !bodyOf(secondId));
+        QVERIFY2(fixture.warnings.isEmpty(), qPrintable(fixture.warnings.join(QLatin1Char('\n'))));
+    }
+
+    // 展开全部心得 shows a few lines of every 心得; 保存本页为图片 writes the whole page,
+    // taller than the window, with the 心得 opened by its own row in full.
+    void previewsEveryReflectionAndSavesThePageAsAnImage()
+    {
+        PageFixture fixture;
+        QVERIFY2(fixture.create(this), qPrintable(fixture.error));
+        QVERIFY(QTest::qWaitForWindowExposed(fixture.window));
+        auto *runs = fixture.app->runs();
+        QTRY_VERIFY(!runs->isLoading() && runs->rowCount() >= 3);
+        QTRY_COMPARE(runs->pageSize(), fixture.page->property("rowsThatFit").toInt());
+        const int pageSize = runs->pageSize();
+        const QString shortId = runs->runAt(0).value(QStringLiteral("run_id")).toString();
+        const QString longId = runs->runAt(1).value(QStringLiteral("run_id")).toString();
+        const QString longNote = QString(1970, QChar(u'记')) + QStringLiteral("\n最后一行");
+        const auto saveNote = [&fixture](const QString &runId, const QString &body) {
+            return mrtest::ask(fixture.backend, QStringLiteral("SetRunReflection"),
+                               {{QStringLiteral("run_id"), runId},
+                                {QStringLiteral("mood"), QStringLiteral("good")},
+                                {QStringLiteral("text"), body}}).ok;
+        };
+        QVERIFY(saveNote(shortId, QStringLiteral("教学顺利。")));
+        QVERIFY(saveNote(longId, longNote));
+        runs->reload();
+        QTRY_VERIFY(!runs->isLoading());
+        const auto bodyOf = [&fixture](const QString &runId) {
+            return fixture.item(QStringLiteral("historyReflectionBody_") + runId);
+        };
+
+        auto *previews = fixture.item(QStringLiteral("historyReflectionPreviews"));
+        auto *saveImage = fixture.item(QStringLiteral("historySaveImage"));
+        QVERIFY(previews && previews->isVisible() && saveImage && saveImage->isEnabled());
+        QVERIFY(!bodyOf(shortId) && !bodyOf(longId));
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, centreOf(previews));
+        QTRY_VERIFY(bodyOf(shortId) && bodyOf(longId));
+        QCOMPARE(bodyOf(longId)->property("lineCount").toInt(), 3);
+        QVERIFY(bodyOf(longId)->property("truncated").toBool());
+        QVERIFY(!bodyOf(shortId)->property("truncated").toBool());
+        QVERIFY(fixture.save(QStringLiteral("history-reflection-previews")));
+
+        auto *longToggle = fixture.item(QStringLiteral("historyReflectionToggle_") + longId);
+        QVERIFY(longToggle);
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, centreOf(longToggle));
+        QTRY_VERIFY(bodyOf(longId)->property("lineCount").toInt() > 20);
+        QVERIFY(!bodyOf(longId)->property("truncated").toBool());
+        QCOMPARE(runs->pageSize(), pageSize);
+
+        const QString path = kEvidence() + QStringLiteral("/history-page-image.png");
+        QDir().mkpath(kEvidence());
+        QFile::remove(path);
+        QVERIFY(QMetaObject::invokeMethod(fixture.page, "saveImage", Q_ARG(QVariant, path)));
+        QVERIFY(fixture.page->property("imageSaving").toBool());
+        auto *sheet = fixture.item(QStringLiteral("historySharePage"));
+        QVERIFY(sheet);
+        // No controls in the image: neither checkboxes nor the 有笔记 disclosure.
+        for (auto *control : mrtest::findVisualItems(sheet, QStringLiteral("historyRunCheck_") + longId)
+                             + mrtest::findVisualItems(sheet, QStringLiteral("historyReflectionToggle_") + longId))
+            QVERIFY(!control->isVisible());
+        auto *sheetNote = findVisualItem(sheet, QStringLiteral("historyShareReflection_") + longId);
+        QVERIFY(sheetNote && !sheetNote->property("truncated").toBool());
+        QVERIFY(findVisualItem(sheet, QStringLiteral("historyShareReflection_") + shortId));
+        QVERIFY(fixture.share.suggestedFileName(sheet).startsWith(QStringLiteral("导随历史记录_")));
+        const QSize expected = QSize(qCeil(sheet->width()), qCeil(sheet->height()))
+                               * fixture.window->effectiveDevicePixelRatio();
+        QTRY_VERIFY2_WITH_TIMEOUT(!fixture.page->property("imageSaving").toBool(), qPrintable(fixture.share.feedback()), 20000);
+        QCOMPARE(QFileInfo(fixture.share.savedPath()), QFileInfo(path));
+        const QImage image(path);
+        QCOMPARE(image.size(), expected);
+        QVERIFY(image.height() > fixture.window->height());
+        QVERIFY(!image.hasAlphaChannel() || image.pixelColor(2, 2).alpha() == 255);
+        QVERIFY(!fixture.item(QStringLiteral("historySharePage"))); // 只在保存期间存在。
+        auto *feedback = fixture.item(QStringLiteral("historyImageFeedback"));
+        QVERIFY(feedback && feedback->isVisible());
+        QVERIFY(feedback->property("text").toString().contains(QStringLiteral("history-page-image.png")));
+
+        // The long 心得 pushed the button below the window: 收起 from the page's foot.
+        auto *scroll = fixture.item(QStringLiteral("historyScroll"));
+        scroll->setProperty("contentY", scroll->property("contentHeight").toReal() - scroll->height());
+        QTRY_VERIFY(centreOf(previews).y() < fixture.window->height());
+        QTest::mouseClick(fixture.window, Qt::LeftButton, Qt::NoModifier, centreOf(previews));
+        QTRY_VERIFY(!bodyOf(shortId) && !bodyOf(longId));
         QVERIFY2(fixture.warnings.isEmpty(), qPrintable(fixture.warnings.join(QLatin1Char('\n'))));
     }
 

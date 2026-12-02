@@ -8,6 +8,15 @@ Card {
     readonly property var selection: Runtime.app.gameSelection
     readonly property bool waitingForRestart: Runtime.app.validationActive
         && String(Runtime.app.validationStatus.reason || "") === "WAITING_RESTART"
+    // Which button started the request under way ("pick" or "list"), so only that
+    // one shows it is busy; cleared once nothing is pending.
+    property string sentBy: ""
+    Connections {
+        target: panel.selection
+        function onChanged() {
+            if (!panel.selection.busy && !panel.selection.picking) panel.sentBy = ""
+        }
+    }
     Layout.fillWidth: true
     // Shown only while there is something to choose: a choice is asked for, one
     // is being made, or several clients are listed and the target can be
@@ -49,8 +58,16 @@ Card {
             objectName: "pickGameWindowButton"
             text: panel.selection.picking ? qsTr("取消选择") : qsTr("点选游戏窗口")
             variant: "primary"
+            busy: panel.selection.busy && panel.sentBy === "pick"
             enabled: Runtime.app.backendConnected && !panel.selection.busy && !Runtime.app.validationActive
-            onClicked: panel.selection.picking ? panel.selection.cancelPick() : panel.selection.beginPick()
+            onClicked: {
+                if (panel.selection.picking) {
+                    panel.selection.cancelPick()
+                } else {
+                    panel.sentBy = "pick"
+                    panel.selection.beginPick()
+                }
+            }
         }
         StyledComboBox {
             id: gameList
@@ -69,13 +86,25 @@ Card {
             text: qsTr("记录此窗口")
             enabled: Runtime.app.backendConnected && gameList.currentIndex >= 0
                      && !panel.selection.busy && !panel.selection.picking && !Runtime.app.validationActive
-            onClicked: panel.selection.select(gameList.currentIndex)
+            busy: panel.selection.busy && panel.sentBy === "list"
+            onClicked: {
+                panel.sentBy = "list"
+                panel.selection.select(gameList.currentIndex)
+            }
         }
     }
 
     Text {
+        id: selectionMessage
         Layout.fillWidth: true
         visible: panel.selection.message.length > 0 || Runtime.app.validationActive
+        // 正在切换记录对象… while a choice is being applied: a turning ring leads it.
+        leftPadding: selectionBusy.visible ? selectionBusy.width + 6 : 0
+        BusyMark {
+            id: selectionBusy
+            visible: panel.selection.busy && !Runtime.app.validationActive
+            y: Math.round((selectionMessage.font.pixelSize * 1.35 - height) / 2)
+        }
         text: panel.waitingForRestart
               ? qsTr("重新启动同一安装目录的游戏，验证会自动接续；原本打开的其他游戏不会被选中。")
               : Runtime.app.validationActive ? qsTr("请先停止采集验证，再选择游戏窗口。") : panel.selection.message

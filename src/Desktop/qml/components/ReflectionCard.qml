@@ -46,6 +46,7 @@ InsetBox {
                 font.pixelSize: Theme.fs(12)
                 font.bold: true
                 elide: Text.ElideRight
+                ElideTip {}
             }
 
             Tag {
@@ -86,6 +87,7 @@ InsetBox {
             wrapMode: Text.WordWrap
             maximumLineCount: 2
             elide: Text.ElideRight
+            ElideTip {}
         }
     }
 }

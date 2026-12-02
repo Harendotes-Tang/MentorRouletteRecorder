@@ -53,6 +53,15 @@ Card {
     readonly property bool editable: card.candidateEnabled && !card.controller.candidateSettingsBusy
     property bool advanced: false
     property string inputError: ""
+    // The button whose action is under way: only it shows the turning ring, though
+    // one settings flag (and one export flag) holds them all.
+    readonly property bool settingsBusy: card.controller.candidateSettingsBusy
+    readonly property bool exportBusy: card.controller.exporting
+    property string settingsBy: ""
+    property bool exportStarted: false
+    onSettingsBusyChanged: if (!settingsBusy) settingsBy = ""
+    onExportBusyChanged: if (!exportBusy) exportStarted = false
+    function claimSettings(name) { card.settingsBy = card.settingsBusy ? name : "" }
 
     function toggleOpcode(opcode) {
         let next = whitelist.slice()
@@ -94,7 +103,8 @@ Card {
                   : card.candidateEnabled ? qsTr("已开启 · 点击关闭") : qsTr("开启候选验证")
             variant: card.candidateEnabled ? "primary" : "secondary"
             enabled: Runtime.app.captureSettingsSupported && !card.controller.candidateSettingsBusy
-            onClicked: card.controller.setCandidateEnabled(!card.candidateEnabled)
+            busy: card.settingsBusy && card.settingsBy === "enable"
+            onClicked: { card.controller.setCandidateEnabled(!card.candidateEnabled); card.claimSettings("enable") }
             Accessible.description: qsTr("候选观测不计入正式统计；VERIFIED 解析可独立生成正式记录。运行中更改可能需要停止并重新开始捕获。")
         }
     }
@@ -132,6 +142,7 @@ Card {
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
             elide: Text.ElideRight
+            ElideTip {}
         }
         AppButton {
             objectName: "selectRecommendedWhitelist"
@@ -141,7 +152,8 @@ Card {
                   ? qsTr("已选用推荐（%1 项）").arg(card.recommended.length)
                   : qsTr("选用推荐（排本 + 弹窗 + 识别，%1 项）").arg(card.recommended.length)
             enabled: card.editable && card.recommended.length > 0 && !card.recommendedSelected
-            onClicked: card.selectRecommended()
+            busy: card.settingsBusy && card.settingsBy === "recommended"
+            onClicked: { card.selectRecommended(); card.claimSettings("recommended") }
             Accessible.description: qsTr("勾选排本、副本查找器与副本及职业识别组里可以保存的报文；进本／换区那组默认不保存。")
         }
         AppButton {
@@ -149,9 +161,11 @@ Card {
             compact: true
             text: qsTr("全部清除")
             enabled: card.whitelist.length > 0 && !card.controller.candidateSettingsBusy
+            busy: card.settingsBusy && card.settingsBy === "clear"
             onClicked: {
                 card.inputError = ""
                 card.controller.setResearchOpcodes([])
+                card.claimSettings("clear")
             }
             Accessible.description: qsTr("验证关闭时也可清除；既有证据仍保留。")
         }
@@ -211,9 +225,10 @@ Card {
                         iconName: selected ? "check" : ""
                         variant: selected ? "primary" : "secondary"
                         enabled: card.editable
+                        busy: card.settingsBusy && card.settingsBy === "opcode:" + opcode
                         Accessible.name: (selected ? qsTr("%1，已选择，点击移除") : qsTr("%1，未选择，点击加入"))
                                          .arg(label + " " + opcode)
-                        onClicked: card.toggleOpcode(opcode)
+                        onClicked: { card.toggleOpcode(opcode); card.claimSettings("opcode:" + opcode) }
                     }
                 }
             }
@@ -243,8 +258,9 @@ Card {
                     iconName: "check"
                     variant: "primary"
                     enabled: card.editable
+                    busy: card.settingsBusy && card.settingsBy === "opcode:" + modelData
                     Accessible.name: qsTr("%1，已选择，点击移除").arg(modelData)
-                    onClicked: card.toggleOpcode(modelData)
+                    onClicked: { card.toggleOpcode(modelData); card.claimSettings("opcode:" + modelData) }
                 }
             }
         }
@@ -264,7 +280,8 @@ Card {
         AppButton {
             text: card.controller.exporting ? qsTr("正在导出…") : qsTr("导出证据")
             enabled: !card.controller.exporting
-            onClicked: card.controller.exportEvidence()
+            busy: card.exportStarted && card.exportBusy
+            onClicked: { card.controller.exportEvidence(); card.exportStarted = card.exportBusy }
         }
     }
     RowLayout {
@@ -283,7 +300,8 @@ Card {
         AppButton {
             text: qsTr("加入")
             enabled: opcodeInput.enabled && opcodeInput.text.length > 0
-            onClicked: card.addOpcode()
+            busy: card.settingsBusy && card.settingsBy === "add"
+            onClicked: { card.addOpcode(); card.claimSettings("add") }
         }
         Text {
             objectName: "researchPayloadEligibilityText"

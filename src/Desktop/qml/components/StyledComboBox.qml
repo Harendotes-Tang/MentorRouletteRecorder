@@ -40,9 +40,12 @@ ComboBox {
         control.modelReplaced = false
     }
     onCurrentIndexChanged: Qt.callLater(control.settleIndex)
-    onModelChanged: control.modelReplaced = true
+    // A replaced model puts ComboBox back on its first row before modelChanged; the
+    // roll that started is cut short here (rollHold), so the swap shows no motion.
+    onModelChanged: { control.modelReplaced = true; rollHold.restart() }
     Component.onCompleted: control.settleIndex()
     function keepRow() {
+        rollHold.restart()
         if (!control.keepsRowAcrossLanguages)
             return
         if (!control.modelReplaced)
@@ -66,45 +69,130 @@ ComboBox {
         function onFmtChanged() { control.keepRow() }
     }
 
+    // UI Moments 08, card 32: the rows of an opening list resolve top to bottom
+    // (motion/MotionRowReveal). They are revealed from the first row in view, once the
+    // list has been laid out and scrolled to the current row; rows created later
+    // (scrolling, a model change) are simply there. A custom `delegate` takes part by
+    // making its contentItem a MotionRowReveal { row: box.revealRow(delegateItem);
+    // count: box.revealCount; shown: box.rowsShown; animated: Theme.motion && box.rowsRevealing }
+    // and exposing `revealProgress`, as DateField's year list does. `revealCount` is the
+    // number of rows in view as the list opens, so a long list opens in the same time as
+    // a short one (Theme.motionListReveal).
+    property bool rowsShown: false
+    property bool rowsRevealing: false
+    property int revealCount: 0
+    function revealRow(item) {
+        const view = item ? item.ListView.view : null
+        if (!view || item.height <= 0)
+            return 0
+        return Math.max(0, Math.round((item.y - view.contentY) / item.height))
+    }
+    // The rows a list shows now: one past the highest revealRow of a row in view; 0 for a
+    // popup whose content is not a list (its rows then keep the kit's own capped stagger).
+    function rowsInView(view) {
+        if (!view || typeof view.itemAtIndex !== "function")
+            return 0
+        const bottom = view.contentY + view.height
+        let rows = 0
+        for (let index = 0; index < view.count; ++index) {
+            const item = view.itemAtIndex(index)
+            if (item && item.y < bottom && item.y + item.height > view.contentY)
+                rows = Math.max(rows, control.revealRow(item) + 1)
+        }
+        return rows
+    }
+    function armRows(showing) {
+        rowRevealWindow.stop()
+        control.rowsRevealing = false
+        control.rowsShown = showing && !Theme.motion
+        if (!showing || !Theme.motion)
+            return
+        Qt.callLater(function() {
+            if (!control.popup || !control.popup.visible || control.rowsShown)
+                return
+            // Rows made and placed now, so each is revealed from its place in view.
+            const view = control.popup.contentItem
+            if (view && typeof view.forceLayout === "function")
+                view.forceLayout()
+            control.revealCount = control.rowsInView(view)
+            control.rowsRevealing = true
+            control.rowsShown = true
+            rowRevealWindow.restart()
+        })
+    }
+    // Also for a popup a page puts in place of this one (it then plays its own
+    // transitions); rows of the box's delegate in it are revealed the same way.
+    Connections {
+        target: control.popup
+        function onVisibleChanged() { control.armRows(control.popup.visible) }
+    }
+    Timer {
+        id: rowRevealWindow
+        interval: Theme.motionListReveal
+        onTriggered: control.rowsRevealing = false
+    }
+
     delegate: ItemDelegate {
-        id: row
+        id: option
 
         required property var model
         required property int index
+        readonly property real revealProgress: reveal.progress
 
         width: ListView.view ? ListView.view.width : control.width
         height: 34
         highlighted: control.highlightedIndex === index
 
-        background: Rectangle {
-            radius: Theme.radiusS
-            color: row.highlighted ? Theme.fill : "transparent"
+        // UI Moments 08, card 32: every row has its own plate. The row the pointer or the
+        // keys reach fades its plate in while the row they left fades its out, each in its
+        // place (motion/MotionRowHighlight); the plate comes in with its row's reveal.
+        background: MotionRowHighlight {
+            objectName: "comboRowHighlight"
+            radius: Theme.radiusXs
+            color: Theme.fill
+            active: option.highlighted
+            animated: Theme.motion
+            opacity: level * option.revealProgress
+            transform: Translate { y: (option.revealProgress - 1) * reveal.offset }
         }
 
-        contentItem: RowLayout {
-            spacing: 7
+        contentItem: MotionRowReveal {
+            id: reveal
+            row: control.revealRow(option)
+            count: control.revealCount
+            shown: control.rowsShown
+            animated: Theme.motion && control.rowsRevealing
+            implicitWidth: optionRow.implicitWidth
+            implicitHeight: optionRow.implicitHeight
 
-            JobIcon {
-                visible: control.showJobIcons
-                jobId: row.model.job_id !== undefined ? row.model.job_id : null
-                size: 20
-            }
+            RowLayout {
+                id: optionRow
+                anchors.fill: parent
+                spacing: 7
 
-            Text { renderType: Theme.bodyRenderType;
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                text: control.textRole.length > 0 ? (row.model[control.textRole] || "")
-                                                  : String(row.model.modelData || "")
-                color: Theme.textPrimary
-                font.pixelSize: Theme.fs(13)
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-            }
+                JobIcon {
+                    visible: control.showJobIcons
+                    jobId: option.model.job_id !== undefined ? option.model.job_id : null
+                    size: 20
+                }
 
-            RoleIcon {
-                visible: control.showJobIcons
-                role: Runtime.jobs.roleGroup(row.model.job_id !== undefined ? row.model.job_id : null)
-                size: 18
+                Text { renderType: Theme.bodyRenderType;
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: control.textRole.length > 0 ? (option.model[control.textRole] || "")
+                                                      : String(option.model.modelData || "")
+                    color: Theme.textPrimary
+                    font.pixelSize: Theme.fs(13)
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    ElideTip {}
+                }
+
+                RoleIcon {
+                    visible: control.showJobIcons
+                    role: Runtime.jobs.roleGroup(option.model.job_id !== undefined ? option.model.job_id : null)
+                    size: 18
+                }
             }
         }
     }
@@ -135,15 +223,53 @@ ComboBox {
         }
     }
 
-    contentItem: Text { renderType: Theme.bodyRenderType;
-        textFormat: Text.PlainText
-        leftPadding: 10
-        rightPadding: 24
-        text: control.displayText
-        color: Theme.textPrimary
-        verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideRight
-        font.pixelSize: Theme.fs(13)
+    // Open until the list starts to leave: during its exit the popup is still visible
+    // but disabled (motion/MotionDropdownExit), and the chevron already turns back.
+    readonly property bool listOpen: control.popup.visible && control.popup.enabled
+
+    // The value on show rolls to a newly chosen one (motion/MotionValueRoll): up when the
+    // choice lies further down the list, down when further up. Only a change the player
+    // makes here rolls (from the list, or keys / the wheel on the field); a value set from
+    // outside, a model rebuilt for another 界面语言 or 显示时区, or a new width that elides
+    // the text differently is shown at once.
+    Timer { id: rollHold; interval: 100 }
+    contentItem: Item {
+        implicitWidth: Math.ceil(naturalMetrics.advanceWidth) + 10 + 24
+        implicitHeight: valueRoll.implicitHeight
+
+        // The width the value wants. Kept apart from valueMetrics: a TextMetrics notifies
+        // all its results together, so reading the natural width from the one that elides
+        // to the field's width would loop (width -> elideWidth -> advanceWidth -> width).
+        TextMetrics {
+            id: naturalMetrics
+            font: valueRoll.font
+            text: control.displayText
+        }
+
+        MotionValueRoll {
+            id: valueRoll
+            objectName: "comboValueRoll"
+            x: 10
+            width: Math.max(0, parent.width - 10 - 24)
+            height: implicitHeight
+            anchors.verticalCenter: parent.verticalCenter
+            // MotionValueRoll does not elide: it is given the text already elided.
+            text: valueMetrics.elidedText
+            order: control.currentIndex
+            color: Theme.textPrimary
+            font.pixelSize: Theme.fs(13)
+            animated: Theme.motion && !rollHold.running
+                      && (valueRoll.rolling || control.popup.visible || control.activeFocus || control.hovered)
+        }
+        TextMetrics {
+            id: valueMetrics
+            font: valueRoll.font
+            text: control.displayText
+            elide: Text.ElideRight
+            elideWidth: valueRoll.width
+            onElideWidthChanged: rollHold.restart()
+            onFontChanged: rollHold.restart()
+        }
     }
 
     indicator: Image {
@@ -154,31 +280,44 @@ ComboBox {
         anchors.verticalCenter: parent.verticalCenter
         source: Lucide.source("chevron-down", Theme.eorzea ? Theme.gold : Theme.textSecondary)
         sourceSize: Qt.size(24, 24)
-        rotation: control.popup.visible ? 180 : 0
+        // Card 32's chevron (motion/MotionChevron): half a turn through "pointing left"
+        // in ~200 ms, back as soon as the list starts to leave.
+        rotation: control.listOpen ? 180 : 0
+        Behavior on rotation { enabled: Theme.motion && control.visible; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.OutCubic } }
     }
 
     popup: Popup {
         id: popup
 
+        // UI Moments 08, card 32: the list grows out of the field's edge it touches while it
+        // fades in, and shrinks back toward it while it fades out. During the exit the popup
+        // is disabled (MotionDropdownExit): its rows cannot be chosen again and the wheel
+        // reaches what lies beneath. `enabled` must stay unbound for that.
+        transformOrigin: placement.above ? Popup.Bottom : Popup.Top
+        modal: false
+        dim: false
+        enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
+        exit: MotionDropdownExit { animated: Theme.motion; duration: Theme.motionControl }
+
         // 列表不设高度上限时会超出窗口，下半部分既无法查看也无法点击；
         // 封顶后其余选项由滚动条访问。
         readonly property int maxHeight: 340
-        readonly property real topOnScreen: control.mapToItem(null, 0, 0).y
-        readonly property real windowHeight: control.Window.height > 0 ? control.Window.height : 800
-        // 下方空间不足而上方足够时向上弹出，避免挤在窗口底边。
-        readonly property bool above:
-            popup.topOnScreen + control.height + 4 + popup.implicitHeight > popup.windowHeight - 8
-            && popup.topOnScreen > popup.implicitHeight + 8
+        // 下方放不下时改在空间更大的一侧弹出，并把高度限制在那一侧的余量内；
+        // 每次弹出前重新判断（PopupPlacement）。
+        readonly property bool above: placement.above
+        readonly property real wantedHeight: Math.min(contentItem.implicitHeight + 8, popup.maxHeight)
+        property PopupPlacement placement: PopupPlacement { id: placement; anchor: control; popup: popup }
 
-        y: popup.above ? -popup.implicitHeight - 4 : control.height + 4
+        y: placement.above ? -popup.implicitHeight - placement.gap : control.height + placement.gap
         // At least the field's width, wider when an option needs it, so the
         // narrow filter boxes (86 px) never elide an option.
         width: Math.max(control.width, popup.widestOption)
-        implicitHeight: Math.min(contentItem.implicitHeight + 8, popup.maxHeight)
+        implicitHeight: Math.min(popup.wantedHeight, placement.room)
         padding: 4
 
         property real widestOption: 0
         onAboutToShow: {
+            placement.place(popup.wantedHeight)
             let widest = 0
             for (let index = 0; index < control.count; ++index) {
                 optionMetrics.text = control.textAt(index)
@@ -194,6 +333,7 @@ ComboBox {
         }
 
         contentItem: ListView {
+            id: optionList
             clip: true
             implicitHeight: contentHeight
             model: control.popup.visible ? control.delegateModel : null
@@ -225,6 +365,7 @@ ComboBox {
                     font.pixelSize: Theme.fs(11)
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
+                    ElideTip {}
                 }
             }
         }

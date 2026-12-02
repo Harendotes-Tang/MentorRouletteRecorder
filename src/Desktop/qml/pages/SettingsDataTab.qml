@@ -126,6 +126,7 @@ ColumnLayout {
             AppButton {
                 objectName: "backupNowButton"
                 text: tab.backupRunning ? qsTr("正在备份…") : qsTr("立即备份")
+                busy: tab.backupRunning
                 enabled: !tab.backupRunning
                 onClicked: Runtime.app.backupDatabase()
             }
@@ -138,6 +139,7 @@ ColumnLayout {
             AppButton {
                 objectName: "integrityCheckButton"
                 text: Runtime.app.integrityCheckRunning ? qsTr("正在检查…") : qsTr("检查数据")
+                busy: Runtime.app.integrityCheckRunning
                 enabled: !Runtime.app.integrityCheckRunning
                 onClicked: Runtime.app.checkDatabaseIntegrity()
             }
@@ -203,6 +205,7 @@ ColumnLayout {
             AppButton {
                 objectName: "saveHistoryRetention"
                 text: Runtime.app.historyRetentionSaving ? qsTr("正在保存…") : qsTr("保存")
+                busy: Runtime.app.historyRetentionSaving
                 enabled: Runtime.app.historyRetentionLoaded && Runtime.app.historyRetentionDays >= 0 && !Runtime.app.historyRetentionSaving && retentionDays.acceptableInput
                 onClicked: Runtime.app.updateHistoryRetentionSettings(Number(retentionDays.text))
             }
@@ -241,6 +244,7 @@ ColumnLayout {
             objectName: "historyImageCleanupRetry"
             Layout.topMargin: 12
             text: Runtime.app.historyImageCleanupRunning ? qsTr("正在重试清理…") : qsTr("重试附件清理")
+            busy: Runtime.app.historyImageCleanupRunning
             enabled: !Runtime.app.historyImageCleanupRunning && Runtime.app.backendConnected
             onClicked: Runtime.app.retryHistoryImageCleanup()
         }

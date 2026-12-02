@@ -84,7 +84,6 @@ ColumnLayout {
 
                 AppToolTip {
                     visible: thumb.hovered && !!(thumb.modelData && thumb.modelData.name)
-                    delay: 600
                     text: thumb.modelData && thumb.modelData.name ? thumb.modelData.name : ""
                 }
 
@@ -206,6 +205,9 @@ ColumnLayout {
             height: Math.min(parent ? parent.height - 48 : 700, 820)
             Overlay.modal: Rectangle { color: Theme.modalScrim(viewer.palette.shadow) }
             background: DialogFrame { opaque: true }
+            // UI Moments card 08: the kit's own growth from 0.95 and shrinking exit.
+            enter: MotionDialogEnter { animated: Theme.motion }
+            exit: MotionDialogExit { animated: Theme.motion }
 
             contentItem: ColumnLayout {
                 spacing: 8
@@ -231,6 +233,7 @@ ColumnLayout {
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(11)
                     elide: Text.ElideMiddle
+                    ElideTip {}
                     horizontalAlignment: Text.AlignHCenter
                 }
             }

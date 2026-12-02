@@ -19,6 +19,15 @@ Item {
     property var notes: ({})
     property var submittedNotes: ({})
     property bool showPackets: false
+    // True from a press of 刷新 until the reads it started are over: paging the
+    // packet list loads too, and must not turn the refresh arrow.
+    property bool refreshing: false
+    Connections {
+        target: page.controller
+        function onChanged() {
+            if (!page.controller.loading && !page.controller.indexLoading) page.refreshing = false
+        }
+    }
     readonly property var sessionChoices: [{ session_id: "", label: qsTr("全部会话") }].concat(controller.sessions)
 
     // In the 显示时区 (Fmt); a scene without Fmt reads the system clock.
@@ -118,6 +127,8 @@ Item {
         required property var existingNote
         required property var verdict
         required property string subject
+        // The answer this strip last sent, so only the pressed button turns while it is saved.
+        property string sentVerdict: ""
         Layout.fillWidth: true
         StyledTextField {
             objectName: "candidateReviewNote"
@@ -136,8 +147,12 @@ Item {
                 compact: true
                 text: modelData.label
                 variant: strip.verdict === modelData.value ? "primary" : "secondary"
+                busy: strip.sentVerdict === modelData.value && page.controller.reviewBusyId === strip.observationId
                 enabled: page.controller.reviewBusyId.length === 0
-                onClicked: page.submit(strip.observationId, strip.existingNote, modelData.value)
+                onClicked: {
+                    strip.sentVerdict = modelData.value
+                    page.submit(strip.observationId, strip.existingNote, modelData.value)
+                }
                 Accessible.name: qsTr("核对 %1：%2").arg(strip.subject).arg(modelData.label)
             }
         }
@@ -171,11 +186,17 @@ Item {
             }
             AppButton {
                 text: page.controller.loading ? qsTr("读取中…") : qsTr("刷新")
+                iconName: "refresh-cw"
+                iconSpinning: page.refreshing && (page.controller.loading || page.controller.indexLoading)
                 enabled: !page.controller.loading && !page.controller.indexLoading
-                onClicked: page.controller.refresh()
+                onClicked: {
+                    page.controller.refresh()
+                    page.refreshing = page.controller.loading || page.controller.indexLoading
+                }
             }
             AppButton {
                 text: page.controller.exporting ? qsTr("导出中…") : qsTr("导出证据")
+                busy: page.controller.exporting
                 enabled: !page.controller.exporting
                 onClicked: page.controller.exportEvidence()
             }
@@ -253,6 +274,7 @@ Item {
                             font.pixelSize: Theme.fs(14)
                             font.bold: true
                             elide: Text.ElideRight
+                            ElideTip {}
                         }
                         Tag {
                             visible: eventRow.modelData.inferred
@@ -285,6 +307,13 @@ Item {
                 width: Math.min(parent.width, 460)
                 visible: events.count === 0
                 spacing: 12
+                BusyMark {
+                    objectName: "candidateTimelineBusy"
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 28
+                    visible: page.controller.indexLoading || page.controller.loading
+                }
                 Text {
                     Layout.fillWidth: true
                     text: page.controller.indexLoading
@@ -327,7 +356,7 @@ Item {
                 enabled: page.controller.page > 1 && !page.controller.loading
                 onClicked: page.controller.loadPage(page.controller.page - 1)
             }
-            Text {
+            RollingNumber {
                 visible: page.showPackets
                 text: qsTr("%1 / %2").arg(page.controller.page).arg(Math.max(1, Math.ceil(page.controller.total / page.controller.pageSize)))
                 color: Theme.textPrimary
@@ -384,6 +413,7 @@ Item {
                             font.pixelSize: Theme.fs(12)
                             font.bold: true
                             elide: Text.ElideRight
+                            ElideTip {}
                         }
                         Tag { text: page.verdictLabel(observationRow.modelData.review_verdict); variant: "neutral" }
                     }

@@ -56,6 +56,12 @@ Card {
     property var retainingLines: []
     property alias importDialog: importDialog
     property alias rejectDialog: rejectDialog
+    // The button whose action set shared.busy: only it shows that it is working,
+    // though every button here waits on the same flag.
+    readonly property bool sharedBusy: !!section.shared && section.shared.busy
+    property string busyBy: ""
+    onSharedBusyChanged: if (!sharedBusy) busyBy = ""
+    function claimBusy(name) { section.busyBy = section.sharedBusy ? name : "" }
 
     readonly property bool contentVisible: !!section.shared && (section.view !== "none" || section.offersSomething)
     visible: section.contentVisible
@@ -74,6 +80,7 @@ Card {
     CardKicker { text: qsTr("共享校准") }
 
     Text {
+        id: sharedHeadline
         objectName: "sharedCalibrationHeadline"
         Layout.fillWidth: true
         visible: text.length > 0 && !section.headlineShownByCard
@@ -84,6 +91,13 @@ Card {
         font.pixelSize: Theme.fs(13)
         font.bold: true
         wrapMode: Text.WordWrap
+        // While the shared calibrations are looked up, a turning ring leads the line.
+        leftPadding: fetchBusy.visible ? fetchBusy.width + 6 : 0
+        BusyMark {
+            id: fetchBusy
+            visible: section.view === "fetching"
+            y: Math.round((sharedHeadline.font.pixelSize * 1.35 - height) / 2)
+        }
     }
 
     Text {
@@ -153,7 +167,8 @@ Card {
                     variant: "primary"
                     text: qsTr("同意，开始记录")
                     enabled: !!section.shared && !section.shared.busy
-                    onClicked: section.shared.acceptQueueInference()
+                    busy: section.sharedBusy && section.busyBy === "accept"
+                    onClicked: { section.shared.acceptQueueInference(); section.claimBusy("accept") }
                 }
             }
         }
@@ -185,7 +200,8 @@ Card {
             // 「分享给其他玩家」或「这份校准好用，告诉其他玩家」，按 shareKind 由 C++ 给出。
             text: section.shared ? section.shared.shareButtonText : ""
             enabled: !!section.shared && !section.shared.busy
-            onClicked: section.shared.share()
+            busy: section.sharedBusy && section.busyBy === "share"
+            onClicked: { section.shared.share(); section.claimBusy("share") }
         }
 
         AppButton {
@@ -194,7 +210,8 @@ Card {
             variant: "primary"
             text: qsTr("重试保存")
             enabled: !!section.shared && !section.shared.busy
-            onClicked: section.shared.reject()
+            busy: section.sharedBusy && section.busyBy === "retryRejection"
+            onClicked: { section.shared.reject(); section.claimBusy("retryRejection") }
         }
 
         AppButton {
@@ -202,8 +219,11 @@ Card {
             visible: !!section.shared && section.shared.canCheck
             variant: "primary"
             text: qsTr("立即检查")
+            // A check fetches again: the arrows turn while it runs.
+            iconName: "refresh-cw"
+            iconSpinning: section.sharedBusy && section.busyBy === "check"
             enabled: !!section.shared && !section.shared.busy
-            onClicked: section.shared.checkNow()
+            onClicked: { section.shared.checkNow(); section.claimBusy("check") }
         }
 
         AppButton {

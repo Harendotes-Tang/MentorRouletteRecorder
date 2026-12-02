@@ -30,17 +30,25 @@ Rectangle {
         anchors.margins: Theme.eorzea ? 1 : 0
         spacing: Theme.eorzea ? 2 : 0
 
+        // One segment per result kind, kept while the kinds stay the same, so a new
+        // count widens or narrows the segment that is already there.
         Repeater {
-            model: root.buckets
+            model: root.buckets.length
 
             delegate: Rectangle {
-                required property var modelData
+                id: segment
+                required property int index
+                readonly property var entry: root.buckets[index] || ({})
+                // The segment's share of the bar, eased to a new value.
+                property real share: root.totalCount > 0 ? Number(entry.count || 0) / root.totalCount : 0
+                Behavior on share {
+                    enabled: Theme.motion && root.visible
+                    NumberAnimation { duration: Theme.motionTrendHeight; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
+                }
 
                 Layout.fillHeight: true
-                Layout.preferredWidth: root.totalCount > 0
-                                       ? root.width * Number(modelData.count || 0) / root.totalCount
-                                       : 0
-                color: Theme.token(modelData.color_token || "")
+                Layout.preferredWidth: root.width * segment.share
+                color: Theme.token(segment.entry.color_token || "")
                 visible: Layout.preferredWidth > 0
             }
         }

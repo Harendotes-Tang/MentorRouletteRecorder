@@ -335,6 +335,7 @@ Item {
                         delegate: RowLayout {
                             id: attemptRow
                             required property var modelData
+                            required property int index
 
                             Layout.fillWidth: true
                             Layout.preferredHeight: 32
@@ -351,12 +352,16 @@ Item {
                                 color: Theme.textPrimary
                                 font.pixelSize: Theme.fs(12)
                                 elide: Text.ElideMiddle
+                                ElideTip {}
                             }
 
                             StatBar {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 8
                                 opacity: barHover.hovered ? 1.0 : 0.92
+                                // The bars fill one after another, top row first.
+                                growsIn: true
+                                delay: Math.min(attemptRow.index, 12) * Theme.motionRowStagger
                                 ratio: Number(attemptRow.modelData.attempt_count || 0)
                                        / Math.max(1, Runtime.app.dungeons.maxAttemptCount)
                             }
@@ -477,6 +482,7 @@ Item {
                                             font.pixelSize: Theme.fs(12)
                                             font.bold: true
                                             elide: Text.ElideRight
+                                            ElideTip {}
                                         }
 
                                         Text {
@@ -489,6 +495,7 @@ Item {
                                             font.weight: Theme.figureWeight(false)
                                             font.features: ({ "tnum": 1 })
                                             elide: Text.ElideRight
+                                            ElideTip {}
                                         }
                                     }
                                 }
@@ -500,6 +507,7 @@ Item {
                                     color: Theme.textSecondary
                                     font.pixelSize: Theme.fs(11)
                                     elide: Text.ElideRight
+                                    ElideTip {}
                                 }
 
                                 Text {

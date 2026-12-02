@@ -18,7 +18,8 @@ Item {
     readonly property color paperColor: "#EFE5CF"
     readonly property var entries: runsData.length > 0 ? runsData : [runData]
     readonly property bool single: entries.length === 1
-    readonly property list<Item> collectionEntries: timeline.children.filter(child => child !== entriesRepeater)
+    /// The timeline's rows in the order they are drawn.
+    readonly property list<Item> collectionEntries: timelineRows.items
     readonly property bool spansYears: {
         const years = ({})
         for (let i = 0; i < entries.length; ++i) {
@@ -164,8 +165,8 @@ Item {
         Image {
             x: 220; y: timeline.y + 32; width: 8
             height: {
-                const last = entriesRepeater.count > 0 ? entriesRepeater.itemAt(entriesRepeater.count - 1) : null
-                return Math.max(0, timeline.height - (last ? last.height : 0))
+                const rows = card.collectionEntries
+                return Math.max(0, timeline.height - (rows.length > 0 ? rows[rows.length - 1].height : 0))
             }
             visible: !card.single && card.entries.length > 1
             source: card.assetRoot + "rail_line.png"
@@ -174,14 +175,21 @@ Item {
             id: timeline
             x: 0; y: paper.dividerY + 54; width: 1140
             visible: !card.single; spacing: 76
+            // A new order of the same records moves their rows, it does not rebuild them.
+            KeyedRows {
+                id: timelineRows
+                records: card.single ? [] : card.entries
+                view: entriesRepeater
+            }
             Repeater {
                 id: entriesRepeater
-                model: card.single ? [] : card.entries
+                model: timelineRows.order
                 ReflectionShareEntry {
                     id: timelineEntry
-                    required property var modelData
+                    required property string key
                     required property int index
-                    runData: modelData; entryIndex: index; single: false
+                    // A row on its way out of the model has no index.
+                    runData: timelineRows.byKey[key] || ({}); entryIndex: Math.max(0, index); single: false
                     showYear: card.spansYears
                     Image {
                         x: 262; y: parent.height + 34; width: 794; height: 8

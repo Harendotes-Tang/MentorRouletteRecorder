@@ -495,7 +495,7 @@ MotionDialog {
     Overlay.modal: Rectangle { color: Theme.modalScrim(dialog.palette.shadow) }
     readonly property int dialogWidth: standalone ? 320 : 560
     width: managedPresentation && parent ? Math.min(dialogWidth, parent.width) : dialogWidth
-    height: managedPresentation && parent ? Math.min(implicitHeight, parent.height) : implicitHeight
+    height: managedPresentation && parent ? Math.min(implicitHeight, parent.height - (standalone ? 0 : 32)) : implicitHeight
     padding: standalone ? 0 : 22
     // No dismissal while a request is in flight, so the reply always lands on
     // the record that sent it.

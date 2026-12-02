@@ -294,6 +294,7 @@ Rectangle {
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(12)
                     elide: Text.ElideMiddle
+                    ElideTip {}
                 }
             }
 
@@ -313,64 +314,96 @@ Rectangle {
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
 
         // --------------------------------------------------------- tabs --
-        RowLayout {
+        // Card 02 (Day Picker): one plate glides to the chosen tab, its leading edge first
+        // so it stretches on the way, and settles with a slight overshoot; a tab's label
+        // takes the chosen colour as the plate passes under it.
+        Item {
             Layout.fillWidth: true
-            spacing: 0
+            Layout.preferredHeight: tabRow.implicitHeight
 
-            Repeater {
-                model: [
-                    { value: "info", label: qsTr("详情") },
-                    { value: "events", label: qsTr("事件摘要") },
-                    { value: "revs", label: qsTr("修改记录") },
-                    { value: "refl", label: qsTr("笔记") }
-                ]
+            MotionSelectionSlide {
+                id: tabPlate
+                readonly property Item chosen: {
+                    for (let i = 0; i < tabRepeater.count; ++i) {
+                        const tab = tabRepeater.itemAt(i)
+                        if (tab && tab.modelData.value === root.activeTab) return tab
+                    }
+                    return null
+                }
+                targetX: chosen ? chosen.x : 0
+                targetWidth: chosen ? chosen.width : 0
+                targetHeight: chosen ? chosen.height : 0
+                shown: !!chosen
+                animated: Theme.motion
+                radius: Theme.radiusS
+                // Classic: the navi look of workbench.css (accent-100 plate); Eorzea: the nav
+                // gradient with its gold bar.
+                color: Theme.eorzea ? "transparent" : Theme.accentMuted
+                Rectangle {
+                    anchors.fill: parent
+                    radius: parent.radius
+                    visible: Theme.eorzea
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: Theme.navActiveStart }
+                        GradientStop { position: 1.0; color: Theme.navActiveEnd }
+                    }
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.topMargin: Theme.radiusS
+                    anchors.bottomMargin: Theme.radiusS
+                    width: 2
+                    visible: Theme.eorzea
+                    color: Theme.gold2
+                }
+            }
 
-                delegate: Rectangle {
-                    id: tabItem
+            RowLayout {
+                id: tabRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 0
 
-                    required property var modelData
+                Repeater {
+                    id: tabRepeater
+                    model: [
+                        { value: "info", label: qsTr("详情") },
+                        { value: "events", label: qsTr("事件摘要") },
+                        { value: "revs", label: qsTr("修改记录") },
+                        { value: "refl", label: qsTr("笔记") }
+                    ]
 
-                    readonly property bool current: modelData.value === root.activeTab
+                    delegate: Rectangle {
+                        id: tabItem
 
-                    objectName: "detailTab_" + modelData.value
-                    Layout.preferredHeight: 36
-                    Layout.fillWidth: true
-                    // Classic: the navi look of workbench.css (accent-100 plate, accent text).
-                    color: tabItem.current && !Theme.eorzea ? Theme.accentMuted : "transparent"
-                    radius: Theme.radiusS
+                        required property var modelData
 
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: parent.radius
-                        visible: Theme.eorzea && tabItem.current
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0.0; color: Theme.navActiveStart }
-                            GradientStop { position: 1.0; color: Theme.navActiveEnd }
+                        readonly property bool current: modelData.value === root.activeTab
+
+                        objectName: "detailTab_" + modelData.value
+                        Layout.preferredHeight: 36
+                        Layout.fillWidth: true
+                        // The plate under the chosen tab is tabPlate, which glides between tabs.
+                        color: "transparent"
+                        radius: Theme.radiusS
+                        readonly property bool covered: tabPlate.cover(x, width) > 0.5
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: tabItem.modelData.label
+                            color: tabItem.covered
+                                   ? (Theme.eorzea ? Theme.headingColor : Theme.accent)
+                                   : Theme.textSecondary
+                            font.pixelSize: Theme.fs(13)
+                            font.weight: Theme.eorzea ? Font.Bold
+                                                      : (tabItem.current ? Font.DemiBold : Font.Medium)
                         }
-                    }
 
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        width: 2
-                        visible: Theme.eorzea && tabItem.current
-                        color: Theme.gold2
+                        TapHandler { onTapped: root.tabChanged(tabItem.modelData.value) }
                     }
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: tabItem.modelData.label
-                        color: tabItem.current
-                               ? (Theme.eorzea ? Theme.headingColor : Theme.accent)
-                               : Theme.textSecondary
-                        font.pixelSize: Theme.fs(13)
-                        font.weight: Theme.eorzea ? Font.Bold
-                                                  : (tabItem.current ? Font.DemiBold : Font.Medium)
-                    }
-
-                    TapHandler { onTapped: root.tabChanged(tabItem.modelData.value) }
                 }
             }
         }
@@ -494,6 +527,7 @@ Rectangle {
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fs(11)
                             elide: Text.ElideRight
+                            ElideTip {}
                         }
 
                         Text {
@@ -527,6 +561,7 @@ Rectangle {
                                 font.pixelSize: Theme.fs(13)
                                 font.bold: true
                                 elide: Text.ElideRight
+                                ElideTip {}
                             }
 
                             // Unknown jobs fall back to the All-Rounder plate
@@ -635,7 +670,7 @@ Rectangle {
                                                          : qsTr("这次记录发生了什么")
                     }
                     Item { Layout.fillWidth: true }
-                    Text {
+                    RollingNumber {
                         text: Runtime.app.runEventsState === "ready"
                               ? qsTr("%1 条").arg(Runtime.app.selectedRunEvents.length) : ""
                         color: Theme.textSecondary
@@ -672,6 +707,13 @@ Rectangle {
                         color: Runtime.app.runEventsState === "error" ? Theme.red : Theme.textSecondary
                         font.pixelSize: Theme.fs(12)
                         wrapMode: Text.WordWrap
+                        // While the summary is read, a turning ring leads the sentence.
+                        leftPadding: eventsBusyMark.visible ? eventsBusyMark.width + 6 : 0
+                        BusyMark {
+                            id: eventsBusyMark
+                            visible: !root.runData.manually_created && Runtime.app.runEventsState === "loading"
+                            y: Math.round((emptyText.font.pixelSize * 1.35 - height) / 2)
+                        }
                     }
                 }
 
@@ -778,6 +820,7 @@ Rectangle {
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(10)
                                 elide: Text.ElideRight
+                                ElideTip {}
                             }
                         }
                     }
@@ -1003,6 +1046,7 @@ Rectangle {
                                         color: Theme.textSecondary
                                         font.pixelSize: Theme.fs(11)
                                         elide: Text.ElideRight
+                                        ElideTip {}
                                     }
 
                                     Text {
@@ -1014,6 +1058,7 @@ Rectangle {
                                         font.pixelSize: Theme.fs(11)
                                         font.strikeout: true
                                         elide: Text.ElideRight
+                                        ElideTip {}
                                     }
 
                                     Image {
@@ -1034,6 +1079,7 @@ Rectangle {
                                         font.pixelSize: Theme.fs(11)
                                         font.bold: true
                                         elide: Text.ElideRight
+                                        ElideTip {}
                                     }
                                 }
                             }

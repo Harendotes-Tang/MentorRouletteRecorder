@@ -119,6 +119,7 @@ ColumnLayout {
 
                 objectName: "dutySearchField"
                 Layout.fillWidth: true
+                searchField: true
                 text: step.wizard.dutyQuery
                 placeholderText: qsTr("搜索副本名 / 等级 / 版本，如 “灯塔” “90” “7.2”")
                 Accessible.name: qsTr("搜索副本")
@@ -126,76 +127,114 @@ ColumnLayout {
             }
         }
 
-        Flow {
+        // Two choices in one wrapping row (等级区间, 难度): each has one plate that glides
+        // from chip to chip, onto the next line too (ChoiceGlide, card 02).
+        Item {
             Layout.fillWidth: true
-            spacing: 6
+            implicitHeight: filterChips.implicitHeight
 
-            Repeater {
-                model: step.wizard.levelOptions
-
-                delegate: PickChip {
-                    required property var modelData
-
-                    objectName: "levelChip_" + (modelData.value || "all")
-                    text: modelData.label
-                    checked: step.wizard.levelFilter === modelData.value
-                    onPicked: step.wizard.levelFilter = modelData.value
-                }
+            ChoiceGlide {
+                id: levelGlide
+                objectName: "levelChoiceGlide"
+                scope: filterChips
             }
 
-            Item {
-                visible: step.wizard.showDifficultyFilter
-                width: 9
-                height: Theme.eorzea ? 26 : 22
-
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 1
-                    height: 16
-                    color: Theme.border
-                }
+            ChoiceGlide {
+                id: difficultyGlide
+                objectName: "difficultyChoiceGlide"
+                scope: filterChips
             }
 
-            Repeater {
-                model: step.wizard.showDifficultyFilter ? step.wizard.difficultyOptions : []
+            Flow {
+                id: filterChips
 
-                delegate: PickChip {
-                    required property var modelData
+                width: parent.width
+                spacing: 6
 
-                    objectName: "difficultyChip_" + (modelData.value || "all")
-                    text: modelData.label
-                    checked: step.wizard.difficultyFilter === modelData.value
-                    onPicked: step.wizard.difficultyFilter = modelData.value
+                Repeater {
+                    model: step.wizard.levelOptions
+
+                    delegate: PickChip {
+                        required property var modelData
+
+                        glide: levelGlide
+                        objectName: "levelChip_" + (modelData.value || "all")
+                        text: modelData.label
+                        checked: step.wizard.levelFilter === modelData.value
+                        onPicked: step.wizard.levelFilter = modelData.value
+                    }
+                }
+
+                Item {
+                    visible: step.wizard.showDifficultyFilter
+                    width: 9
+                    height: Theme.eorzea ? 26 : 22
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 1
+                        height: 16
+                        color: Theme.border
+                    }
+                }
+
+                Repeater {
+                    model: step.wizard.showDifficultyFilter ? step.wizard.difficultyOptions : []
+
+                    delegate: PickChip {
+                        required property var modelData
+
+                        glide: difficultyGlide
+                        objectName: "difficultyChip_" + (modelData.value || "all")
+                        text: modelData.label
+                        checked: step.wizard.difficultyFilter === modelData.value
+                        onPicked: step.wizard.difficultyFilter = modelData.value
+                    }
                 }
             }
         }
 
-        Flow {
-            objectName: "recentDuties"
+        // 最近打过: one choice in a wrapping row, one plate gliding between the chips.
+        Item {
             Layout.fillWidth: true
+            implicitHeight: recentChips.implicitHeight
             visible: step.wizard.dutyQuery.trim().length === 0
                      && step.wizard.recentDutyOptions.length > 0
-            spacing: 6
 
-            Text {
-                height: Theme.eorzea ? 26 : 22
-                verticalAlignment: Text.AlignVCenter
-                rightPadding: 2
-                text: qsTr("最近打过")
-                color: Theme.textSecondary
-                font.pixelSize: Theme.fs(12)
+            ChoiceGlide {
+                id: recentGlide
+                objectName: "recentChoiceGlide"
+                scope: recentChips
             }
 
-            Repeater {
-                model: step.wizard.recentDutyOptions
+            Flow {
+                id: recentChips
 
-                delegate: PickChip {
-                    required property var modelData
+                objectName: "recentDuties"
+                width: parent.width
+                spacing: 6
 
-                    objectName: "recentDuty_" + modelData.content_id
-                    text: Theme.dutyChoiceLabel(modelData)
-                    checked: step.wizard.dutyIndex === modelData.option_index
-                    onPicked: step.wizard.pickDuty(modelData.option_index)
+                Text {
+                    height: Theme.eorzea ? 26 : 22
+                    verticalAlignment: Text.AlignVCenter
+                    rightPadding: 2
+                    text: qsTr("最近打过")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fs(12)
+                }
+
+                Repeater {
+                    model: step.wizard.recentDutyOptions
+
+                    delegate: PickChip {
+                        required property var modelData
+
+                        glide: recentGlide
+                        objectName: "recentDuty_" + modelData.content_id
+                        text: Theme.dutyChoiceLabel(modelData)
+                        checked: step.wizard.dutyIndex === modelData.option_index
+                        onPicked: step.wizard.pickDuty(modelData.option_index)
+                    }
                 }
             }
         }
@@ -226,26 +265,49 @@ ColumnLayout {
                             ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                 }
 
+                // The chosen row's plate: one plate in the list's content, under the rows,
+                // that glides from the row chosen before to the one chosen now, stretching
+                // on the way (ChoiceGlide, card 02). Rows find it through their `glide`.
+                ChoiceGlide {
+                    id: dutyGlide
+                    objectName: "dutyChoiceGlide"
+                    z: -1
+                    scope: dutyList.contentItem
+                    radius: 0
+                }
+
                 delegate: Rectangle {
                     id: dutyRow
 
                     required property var modelData
                     required property int index
                     readonly property bool chosen: modelData.option_index === step.wizard.dutyIndex
+                    readonly property Item glide: dutyGlide
+                    // Share of this row under the gliding plate: its name turns as the plate arrives.
+                    readonly property real plateLevel: dutyGlide.coverOf(dutyRow)
                     readonly property bool hasLevel: typeof modelData.duty_level === "number"
                                                      && modelData.duty_level > 0
 
                     objectName: "dutyRow_" + (modelData.preservesRunDuty ? "run" : modelData.content_id)
                     width: dutyList.width
                     height: 36
-                    color: chosen ? Theme.accentMuted
-                                  : (rowHover.hovered ? Theme.fill : Theme.clear(Theme.fill))
+                    // The chosen plate is dutyGlide's; a row draws only its hover fill.
+                    color: rowHover.hovered ? Theme.fill : Theme.clear(Theme.fill)
+                    Behavior on color {
+                        enabled: Theme.motion
+                        ColorAnimation { duration: Theme.motionControl }
+                    }
 
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: Theme.dutyChoiceLabel(modelData)
                     Accessible.checkable: true
                     Accessible.checked: chosen
                     Accessible.onPressAction: step.wizard.pickDuty(modelData.option_index)
+
+                    // The part of the gliding plate over this row, above its hover fill.
+                    ChoiceGlideWindow {
+                        glide: dutyGlide
+                    }
 
                     Rectangle {
                         anchors.left: parent.left
@@ -255,11 +317,17 @@ ColumnLayout {
                         color: Theme.border
                     }
 
+                    // The chosen row's bar grows in from its middle rather than snapping on.
                     Rectangle {
-                        visible: dutyRow.chosen
+                        visible: scale > 0
                         width: 2
                         height: parent.height
                         color: Theme.eorzea ? Theme.gold : Theme.accent
+                        scale: dutyRow.chosen ? 1 : 0
+                        Behavior on scale {
+                            enabled: Theme.motion
+                            NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
+                        }
                     }
 
                     RowLayout {
@@ -290,12 +358,12 @@ ColumnLayout {
                             Layout.fillWidth: true
                             text: Theme.dutyChoiceLabel(dutyRow.modelData)
                             textFormat: Text.PlainText
-                            color: dutyRow.chosen
-                                   ? (Theme.eorzea ? Theme.gold2 : Theme.accent)
-                                   : Theme.textPrimary
+                            color: Theme.blend(Theme.textPrimary, Theme.eorzea ? Theme.gold2 : Theme.accent,
+                                               dutyRow.plateLevel)
                             font.pixelSize: Theme.fs(13)
                             font.weight: Font.DemiBold
                             elide: Text.ElideMiddle
+                            ElideTip {}
                         }
 
                         Tag {
@@ -345,7 +413,7 @@ ColumnLayout {
             }
         }
 
-        Text {
+        RollingNumber {
             objectName: "dutyCount"
             text: qsTr("共 %1 个副本").arg(step.wizard.visibleDuties.length)
             color: Theme.textMuted
@@ -354,124 +422,142 @@ ColumnLayout {
     }
 
     // ------------------------------------------------------------ 职业 --
-    ColumnLayout {
+    // One choice across several rows (未知 and every 职能's jobs): one plate glides from the
+    // job chosen before to the one chosen now, across, down or diagonally, stretching on the
+    // way (ChoiceGlide, card 02).
+    Item {
         Layout.fillWidth: true
-        spacing: 10
+        implicitHeight: jobSection.implicitHeight
 
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            Layout.bottomMargin: 4
-            color: Theme.border
+        ChoiceGlide {
+            id: jobGlide
+            objectName: "jobChoiceGlide"
+            scope: jobSection
         }
 
-        RowLayout {
-            Layout.fillWidth: true
+        ColumnLayout {
+            id: jobSection
+
+            width: parent.width
             spacing: 10
 
-            CardKicker {
-                Layout.fillWidth: false
-                text: qsTr("职业")
-            }
-
-            PickChip {
-                objectName: "jobUnknownChip"
-                text: qsTr("未知")
-                checked: step.wizard.jobIndex === 0
-                onPicked: step.wizard.pickJob(0)
-            }
-
-            Item { Layout.fillWidth: true }
-        }
-
-        Repeater {
-            model: step.wizard.jobGroups
-
-            delegate: RowLayout {
-                id: jobGroupRow
-
-                required property var modelData
-                readonly property color roleColor: Theme.token(modelData.token)
-
+            Rectangle {
                 Layout.fillWidth: true
-                spacing: 14
+                Layout.preferredHeight: 1
+                Layout.bottomMargin: 4
+                color: Theme.border
+            }
 
-                Text {
-                    Layout.preferredWidth: 56
-                    Layout.maximumWidth: 56
-                    Layout.alignment: Qt.AlignTop
-                    Layout.topMargin: 7
-                    text: jobGroupRow.modelData.label || jobGroupRow.modelData.role
-                    // A group named in another language can be longer than 远程物理.
-                    wrapMode: Text.Wrap
-                    color: jobGroupRow.roleColor
-                    font.pixelSize: Theme.fs(11)
-                    font.weight: Font.DemiBold
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                CardKicker {
+                    Layout.fillWidth: false
+                    text: qsTr("职业")
                 }
 
-                Flow {
+                PickChip {
+                    objectName: "jobUnknownChip"
+                    glide: jobGlide
+                    text: qsTr("未知")
+                    checked: step.wizard.jobIndex === 0
+                    onPicked: step.wizard.pickJob(0)
+                }
+
+                Item { Layout.fillWidth: true }
+            }
+
+            Repeater {
+                model: step.wizard.jobGroups
+
+                delegate: RowLayout {
+                    id: jobGroupRow
+
+                    required property var modelData
+                    readonly property color roleColor: Theme.token(modelData.token)
+
                     Layout.fillWidth: true
-                    spacing: 6
+                    spacing: 14
 
-                    Repeater {
-                        model: jobGroupRow.modelData.jobs
+                    Text {
+                        Layout.preferredWidth: 56
+                        Layout.maximumWidth: 56
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 7
+                        text: jobGroupRow.modelData.label || jobGroupRow.modelData.role
+                        // A group named in another language can be longer than 远程物理.
+                        wrapMode: Text.Wrap
+                        color: jobGroupRow.roleColor
+                        font.pixelSize: Theme.fs(11)
+                        font.weight: Font.DemiBold
+                    }
 
-                        delegate: PickSurface {
-                            id: jobChip
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
 
-                            required property var modelData
-                            readonly property bool hasIcon: typeof Runtime.jobs !== "undefined"
-                                                            && Runtime.jobs.framedIcon(modelData.job_id) !== ""
+                        Repeater {
+                            model: jobGroupRow.modelData.jobs
 
-                            objectName: "jobPick_" + modelData.job_id
-                            width: jobChipRow.implicitWidth + 14
-                            height: 30
-                            selected: step.wizard.jobIndex === modelData.option_index
-                            accessibleName: modelData.label || modelData.job_name
-                            onPicked: step.wizard.pickJob(modelData.option_index)
+                            delegate: PickSurface {
+                                id: jobChip
 
-                            Row {
-                                id: jobChipRow
+                                required property var modelData
+                                readonly property bool hasIcon: typeof Runtime.jobs !== "undefined"
+                                                                && Runtime.jobs.framedIcon(modelData.job_id) !== ""
 
-                                x: 4
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 7
+                                objectName: "jobPick_" + modelData.job_id
+                                glide: jobGlide
+                                width: jobChipRow.implicitWidth + 14
+                                height: 30
+                                selected: step.wizard.jobIndex === modelData.option_index
+                                accessibleName: modelData.label || modelData.job_name
+                                onPicked: step.wizard.pickJob(modelData.option_index)
 
-                                Item {
-                                    width: 22
-                                    height: 22
+                                Row {
+                                    id: jobChipRow
 
-                                    JobIcon {
-                                        visible: jobChip.hasIcon
-                                        jobId: jobChip.modelData.job_id
-                                        size: 22
-                                    }
+                                    x: 4
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 7
 
-                                    Rectangle {
-                                        visible: !jobChip.hasIcon
-                                        anchors.fill: parent
-                                        radius: Theme.radiusXs
-                                        color: jobGroupRow.roleColor
+                                    Item {
+                                        width: 22
+                                        height: 22
 
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: jobChip.modelData.abbreviation
-                                            color: Theme.badgeForeground
-                                            font.pixelSize: 9
-                                            font.weight: Font.Black
+                                        JobIcon {
+                                            visible: jobChip.hasIcon
+                                            jobId: jobChip.modelData.job_id
+                                            size: 22
+                                        }
+
+                                        Rectangle {
+                                            visible: !jobChip.hasIcon
+                                            anchors.fill: parent
+                                            radius: Theme.radiusXs
+                                            color: jobGroupRow.roleColor
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: jobChip.modelData.abbreviation
+                                                color: Theme.badgeForeground
+                                                font.pixelSize: 9
+                                                font.weight: Font.Black
+                                            }
                                         }
                                     }
-                                }
 
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: jobChip.modelData.label || jobChip.modelData.job_name
-                                    textFormat: Text.PlainText
-                                    color: jobChip.selected
-                                           ? (Theme.eorzea ? Theme.gold2 : Theme.accent)
-                                           : Theme.textPrimary
-                                    font.pixelSize: Theme.fs(12)
-                                    font.weight: jobChip.selected ? Font.DemiBold : Font.Normal
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: jobChip.modelData.label || jobChip.modelData.job_name
+                                        textFormat: Text.PlainText
+                                        // Turns as the gliding plate arrives.
+                                        color: Theme.blend(Theme.textPrimary, Theme.eorzea ? Theme.gold2 : Theme.accent,
+                                                           jobChip.plateLevel)
+                                        font.pixelSize: Theme.fs(12)
+                                        font.weight: jobChip.selected ? Font.DemiBold : Font.Normal
+                                    }
                                 }
                             }
                         }

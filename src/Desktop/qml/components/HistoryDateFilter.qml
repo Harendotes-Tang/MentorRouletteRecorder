@@ -61,12 +61,14 @@ HistoryFilterButton {
     selected: preset !== "all"
     invalid: !valid
     text: invalid ? qsTr("日期有误") : options.find(row => row.key === preset).label
+    valueOrder: Math.max(0, options.findIndex(row => row.key === preset))
     menuWidth: 292
     Accessible.name: qsTr("历史日期范围") + " · " + text
     AppToolTip { visible: control.hovered && control.invalid; text: qsTr("日期尚未应用，请检查格式与起止顺序") }
     Connections {
         target: control.menu
-        function onClosed() {
+        // As the menu starts to leave, not once its exit has played (HistoryFilterButton).
+        function onAboutToHide() {
             fromInput.closeCalendar()
             toInput.closeCalendar()
             // 自定义 chosen and left without a date filters nothing: the button says so
@@ -141,30 +143,60 @@ HistoryFilterButton {
         }
         Repeater {
             model: control.options
-            RadioButton {
-                id: choice
+            // The rows resolve top to bottom as the menu opens (card 32).
+            MotionRowReveal {
+                id: presetRow
                 required property var modelData
-                objectName: "historyDatePreset_" + modelData.key
+                required property int index
+                row: index
+                count: control.options.length
+                shown: control.rowsShown
+                animated: Theme.motion && control.rowsRevealing
                 Layout.fillWidth: true
-                implicitHeight: 32
-                checked: control.preset === modelData.key
-                text: modelData.label
-                focusPolicy: Qt.StrongFocus
-                onClicked: control.choose(modelData.key)
-                indicator: Rectangle {
-                    x: 1; y: (choice.height - height) / 2
-                    width: 18; height: 18; radius: 9
-                    color: choice.down ? Theme.fill : Theme.insetBackground
-                    border.width: choice.visualFocus ? 2 : 1
-                    border.color: choice.checked || choice.visualFocus ? Theme.accent : Theme.textSecondary
-                    Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: Theme.accent; visible: choice.checked }
+                implicitWidth: choice.implicitWidth
+                implicitHeight: choice.implicitHeight
+                RadioButton {
+                    id: choice
+                    readonly property var modelData: presetRow.modelData
+                    objectName: "historyDatePreset_" + modelData.key
+                    anchors.fill: parent
+                    implicitHeight: 32
+                    checked: control.preset === modelData.key
+                    text: modelData.label
+                    focusPolicy: Qt.StrongFocus
+                    onClicked: control.choose(modelData.key)
+                    indicator: Rectangle {
+                        x: 1; y: (choice.height - height) / 2
+                        width: 18; height: 18; radius: 9
+                        color: choice.down ? Theme.fill : Theme.insetBackground
+                        border.width: choice.visualFocus ? 2 : 1
+                        border.color: choice.checked || choice.visualFocus ? Theme.accent : Theme.textSecondary
+                        Behavior on border.color { ColorAnimation { duration: Theme.motionControl } }
+                        Rectangle {
+                            anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: Theme.accent
+                            scale: choice.checked ? 1 : 0
+                            Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
+                        }
+                    }
+                    contentItem: RowLayout {
+                        spacing: 8
+                        Text { renderType: Theme.bodyRenderType; Layout.leftMargin: 26; Layout.fillWidth: true; text: choice.text; color: Theme.textPrimary; font.pixelSize: Theme.fs(13) }
+                        // While the counts are read a turning ring stands where they will be.
+                        BusyMark { Layout.preferredWidth: 12; Layout.preferredHeight: 12; visible: !!control.facets && control.facets.loading && choice.modelData.key !== "custom" }
+                        RollingNumber { visible: !(control.facets && control.facets.loading); text: control.countText(choice.modelData.key); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
+                    }
+                    // UI Moments 08, card 32: each row has its own plate; the row the pointer
+                    // or the keys reach fades its plate in while the one they left fades out.
+                    onHoveredChanged: if (hovered) control.hotRow = choice
+                    onActiveFocusChanged: if (activeFocus) control.hotRow = choice
+                    background: MotionRowHighlight {
+                        objectName: "filterRowHighlight"
+                        radius: Theme.radiusXs
+                        color: Theme.fill
+                        active: control.hotRow === choice && (choice.hovered || choice.activeFocus)
+                        animated: Theme.motion
+                    }
                 }
-                contentItem: RowLayout {
-                    spacing: 8
-                    Text { renderType: Theme.bodyRenderType; Layout.leftMargin: 26; Layout.fillWidth: true; text: choice.text; color: Theme.textPrimary; font.pixelSize: Theme.fs(13) }
-                    Text { renderType: Theme.bodyRenderType; text: control.countText(choice.modelData.key); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
-                }
-                background: Rectangle { radius: 2; color: choice.activeFocus || choice.hovered ? Theme.fill : "transparent" }
             }
         }
         RowLayout {

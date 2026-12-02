@@ -64,8 +64,7 @@ HistoryFilterButton {
                 font.bold: true
                 font.pixelSize: Theme.fs(13)
             }
-            Text {
-                renderType: Theme.bodyRenderType
+            RollingNumber {
                 Layout.fillWidth: true
                 text: control.selected ? qsTr("已选 %1 项").arg(control.selection.length) : qsTr("可多选")
                 color: Theme.textSecondary
@@ -83,6 +82,7 @@ HistoryFilterButton {
         StyledTextField {
             id: finder
             visible: control.searchable
+            searchField: true
             Layout.fillWidth: true
             Layout.bottomMargin: 4
             placeholderText: control.searchPlaceholder
@@ -93,27 +93,42 @@ HistoryFilterButton {
             id: choices
             model: panel.shown.rows
 
-            delegate: RowLayout {
-                id: choice
+            // The rows resolve top to bottom as the panel opens (card 32); rows a search
+            // brings in later are simply there (HistoryFilterButton.rowsRevealing).
+            delegate: MotionRowReveal {
+                id: choiceRow
                 required property var modelData
-                readonly property bool chosen: control.selection.includes(modelData.value)
+                required property int index
+                row: index
+                count: panel.shown.rows.length
+                shown: control.rowsShown
+                animated: Theme.motion && control.rowsRevealing
                 Layout.fillWidth: true
-                spacing: 8
+                implicitWidth: choice.implicitWidth
+                implicitHeight: choice.implicitHeight
 
-                SelectionCheckBox {
-                    Layout.fillWidth: true
-                    implicitHeight: 30
-                    focusPolicy: Qt.StrongFocus
-                    text: choice.modelData.sub ? choice.modelData.label + " · " + choice.modelData.sub
-                                               : choice.modelData.label
-                    checked: choice.chosen
-                    onClicked: control.toggle(choice.modelData.value)
-                }
-                Text {
-                    renderType: Theme.bodyRenderType
-                    text: String(choice.modelData.count)
-                    color: choice.modelData.count > 0 || choice.chosen ? Theme.textSecondary : Theme.textMuted
-                    font.pixelSize: Theme.fs(12)
+                RowLayout {
+                    id: choice
+                    readonly property var modelData: choiceRow.modelData
+                    readonly property bool chosen: control.selection.includes(modelData.value)
+                    anchors.fill: parent
+                    spacing: 8
+
+                    SelectionCheckBox {
+                        Layout.fillWidth: true
+                        implicitHeight: 30
+                        focusPolicy: Qt.StrongFocus
+                        text: choice.modelData.sub ? choice.modelData.label + " · " + choice.modelData.sub
+                                                   : choice.modelData.label
+                        checked: choice.chosen
+                        onClicked: control.toggle(choice.modelData.value)
+                    }
+                    Text {
+                        renderType: Theme.bodyRenderType
+                        text: String(choice.modelData.count)
+                        color: choice.modelData.count > 0 || choice.chosen ? Theme.textSecondary : Theme.textMuted
+                        font.pixelSize: Theme.fs(12)
+                    }
                 }
             }
         }

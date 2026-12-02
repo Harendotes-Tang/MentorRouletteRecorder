@@ -1,6 +1,7 @@
 #include "Motion.h"
 
 #include "AppController.h"
+#include "LanguageManager.h"
 #include "RunListModel.h"
 
 #include <QAnimationDriver>
@@ -204,6 +205,26 @@ bool triggerTheme(QQuickWindow *window)
     return true;
 }
 
+bool triggerLanguage(QQuickWindow *window)
+{
+    QQuickItem *tab = findItem(window->contentItem(), QStringLiteral("settingsGeneralTab"));
+    QQuickItem *wave = findItem(window->contentItem(), QStringLiteral("languageWave"));
+    auto *language = LanguageManager::instance();
+    if (!tab || !wave || !language) {
+        std::fputs("motion probe: language card or halo layer missing\n", stderr);
+        return false;
+    }
+    const QString next = language->code() == QLatin1String("en") ? QStringLiteral("zh-CN")
+                                                                 : QStringLiteral("en");
+    QMetaObject::invokeMethod(tab, "switchLanguage", Q_ARG(QVariant, next));
+    // The capture needs a rendered frame; the clock stays frozen meanwhile.
+    if (!waitFor([wave] { return wave->property("frame").value<QObject *>() != nullptr; }, 3000)) {
+        std::fputs("motion probe: the language halo never showed its frame\n", stderr);
+        return false;
+    }
+    return true;
+}
+
 bool triggerHistoryRows(const AppController *controller)
 {
     RunListModel *runs = controller->runs();
@@ -237,7 +258,7 @@ bool systemReducesMotion()
 
 QStringList probeScenarios()
 {
-    return {QStringLiteral("theme"), QStringLiteral("trend-week"), QStringLiteral("trend-month"),
+    return {QStringLiteral("theme"), QStringLiteral("language"), QStringLiteral("trend-week"), QStringLiteral("trend-month"),
             QStringLiteral("trend-day"), QStringLiteral("history-rows"), QStringLiteral("settings-tabs")};
 }
 
@@ -299,7 +320,7 @@ int runProbe(QQuickWindow *window, AppController *controller, const QString &sce
         settleEvents();
     }
 
-    if (scenario == QLatin1String("settings-tabs")) {
+    if (scenario == QLatin1String("settings-tabs") || scenario == QLatin1String("language")) {
         controller->navigate(5);
         auto *settings = window->findChild<QObject *>(QStringLiteral("settingsPage"));
         if (!settings || !QMetaObject::invokeMethod(settings, "selectTab",
@@ -315,6 +336,8 @@ int runProbe(QQuickWindow *window, AppController *controller, const QString &sce
     bool triggered = false;
     if (scenario == QLatin1String("theme")) {
         triggered = triggerTheme(window);
+    } else if (scenario == QLatin1String("language")) {
+        triggered = triggerLanguage(window);
     } else if (scenario == QLatin1String("trend-week")) {
         triggered = triggerTrend(window, controller, QStringLiteral("week"));
     } else if (scenario == QLatin1String("trend-month")) {
@@ -346,7 +369,9 @@ int runProbe(QQuickWindow *window, AppController *controller, const QString &sce
     settleEvents();
     const QQuickItem *reveal = findItem(window->contentItem(), QStringLiteral("themeReveal"));
     const bool revealLeft = reveal && reveal->property("overlay").value<QObject *>() != nullptr;
-    if (revealLeft || trendMoving(window)) {
+    const QQuickItem *wave = findItem(window->contentItem(), QStringLiteral("languageWave"));
+    const bool waveLeft = wave && wave->property("frame").value<QObject *>() != nullptr;
+    if (revealLeft || waveLeft || trendMoving(window)) {
         std::fputs("motion probe: an animation is still running after 2.1 s\n", stderr);
         return 12;
     }

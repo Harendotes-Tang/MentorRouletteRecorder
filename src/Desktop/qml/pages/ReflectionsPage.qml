@@ -149,7 +149,23 @@ ColumnLayout {
             Accessible.name: qsTr("切换心得排列顺序")
             onClicked: if (page.runs) page.runs.sortBy("history_date")
         }
-        AppButton { text: qsTr("刷新"); enabled: !!page.runs && !page.runs.loading; onClicked: page.controller.reload() }
+        AppButton {
+            text: qsTr("刷新")
+            iconName: "refresh-cw"
+            // Only a reload this button asked for turns its arrow; paging and sorting load too.
+            iconSpinning: page.reloading && !!page.runs && page.runs.loading
+            enabled: !!page.runs && !page.runs.loading
+            onClicked: {
+                page.controller.reload()
+                page.reloading = !!page.runs && page.runs.loading
+            }
+        }
+    }
+    // True from a press of 刷新 until the reload it started has finished.
+    property bool reloading: false
+    Connections {
+        target: page.runs
+        function onLoadingChanged() { if (!page.runs.loading) page.reloading = false }
     }
 
     Flow {
@@ -176,6 +192,7 @@ ColumnLayout {
             // Beside the date range the 1280 px default window leaves this about
             // 190 px on one row; the placeholder is short enough to read whole there.
             width: Math.min(toolbar.width, Math.max(150, Math.min(300, toolbar.flexibleWidth)))
+            searchField: true
             placeholderText: qsTr("搜索心得、副本、职业、备注")
             onTextEdited: debounce.restart()
             onAccepted: { debounce.stop(); page.applyFilter() }
@@ -269,7 +286,7 @@ ColumnLayout {
     Timer { id: debounce; interval: 300; onTriggered: page.applyFilter() }
 
     QtObject {
-        readonly property Dialog filterPrompt: Dialog {
+        readonly property Dialog filterPrompt: MotionDialog {
             id: filterConfirmation
             objectName: "reflectionFilterConfirmation"
             property bool confirmed: false
@@ -405,6 +422,12 @@ ColumnLayout {
             width: Math.min(parent.width - 24, 440)
             visible: !page.runs || page.runs.loading || page.runs.loadError.length > 0 || page.runs.total === 0
             spacing: 12
+            // The first read of the library fills this area for a moment.
+            CompassLoader {
+                objectName: "reflectionLibraryLoader"
+                Layout.alignment: Qt.AlignHCenter
+                visible: !!page.runs && page.runs.loading
+            }
             Text {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter

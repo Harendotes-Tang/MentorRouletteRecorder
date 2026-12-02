@@ -136,6 +136,11 @@ MotionDialog {
     property int publicRequest: 0
     property string publicAction: ""
     readonly property bool refreshing: publicAction.length > 0
+    // A refresh the player asked for has just come back with the library: its buttons show
+    // a tick for a moment, where the turning arrows were.
+    property bool refreshDone: false
+    onRefreshingChanged: if (refreshing) refreshDone = false
+    Timer { id: refreshDoneTimer; interval: 1600; onTriggered: root.refreshDone = false }
     readonly property bool publicUpdatePending: publicAction === "refresh" || publicAction === "online"
     property string libraryStatus: ""
     property string note: ""
@@ -961,7 +966,13 @@ MotionDialog {
             // A first visit can reach the shared tab while browse is still reading the saved switch.
             if (online && (action === "online" || (action === "browse" && visible && !exiting && remote)))
                 loadPublic("refresh")
-            else publicAction = ""
+            else {
+                publicAction = ""
+                if (action !== "browse" && result.status === "ready") {
+                    refreshDone = true
+                    refreshDoneTimer.restart()
+                }
+            }
         }, result => {
             publicAction = ""
             report(result)
@@ -1347,13 +1358,25 @@ MotionDialog {
         property string iconName: ""
         property string heading: ""
         property string body: ""
+        // Waiting for content: a turning ring instead of the still icon, and placeholder
+        // lines under the text where the rows will come.
+        property bool busy: false
         spacing: 10
         Image {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 30
             Layout.preferredHeight: 30
+            visible: !blank.busy
             source: Lucide.source(blank.iconName, Theme.textMuted)
             sourceSize: Qt.size(60, 60)
+        }
+        // The first fetch takes seconds and fills the area: the curve loader.
+        CompassLoader {
+            objectName: "dutyCommunityBlankSpinner"
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: 56
+            Layout.preferredHeight: 56
+            visible: blank.busy
         }
         // Filling the width lets the column stretch the blank state; otherwise it is only as
         // wide as its widest line and sits at the column's left edge.
@@ -1377,6 +1400,16 @@ MotionDialog {
             text: blank.body
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(13)
+        }
+        MotionShimmer {
+            objectName: "dutyCommunityBlankShimmer"
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: 280
+            Layout.topMargin: 8
+            visible: blank.busy
+            animated: Theme.motion
+            color: Theme.fill
+            highlightColor: Theme.dark ? "#33ffffff" : "#99ffffff"
         }
     }
 
@@ -1651,6 +1684,7 @@ MotionDialog {
                                     renderType: Theme.bodyRenderType
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
+                                    ElideTip {}
                                     textFormat: Text.PlainText
                                     text: example.modelData.title
                                     color: Theme.textPrimary
@@ -1662,6 +1696,7 @@ MotionDialog {
                                     renderType: Theme.bodyRenderType
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
+                                    ElideTip {}
                                     textFormat: Text.PlainText
                                     text: root.firstLine(example.modelData.body)
                                     color: Theme.textSecondary
@@ -1685,6 +1720,7 @@ MotionDialog {
                 BlankState {
                     Layout.fillWidth: true
                     iconName: root.online ? "globe" : "cloud-off"
+                    busy: root.refreshing
                     heading: root.refreshing ? qsTr("正在刷新共享库…")
                            : root.online ? qsTr("共享库还没有内容") : qsTr("共享库联网已关闭")
                     body: root.refreshing ? qsTr("第一次刷新需要几秒钟。")
@@ -1697,6 +1733,8 @@ MotionDialog {
                     Layout.topMargin: 6
                     variant: "primary"
                     enabled: !root.refreshing
+                    iconName: "refresh-cw"
+                    iconSpinning: root.refreshing
                     text: root.online ? qsTr("刷新共享库") : qsTr("允许联网并刷新")
                     onClicked: root.online ? root.loadPublic("refresh") : root.goOnline()
                 }
@@ -1745,6 +1783,8 @@ MotionDialog {
             AppButton {
                 objectName: "dutyCommunityIssueStatus"
                 text: qsTr("查看状态")
+                iconName: "refresh-cw"
+                iconSpinning: root.issueState === "checking"
                 enabled: root.issueNumber > 0 && root.issueState !== "checking"
                 onClicked: root.checkIssue()
             }
@@ -1756,9 +1796,14 @@ MotionDialog {
                 enabled: root.issueNumber > 0
                 onClicked: root.service.openGitHub("issue", root.issueNumber)
             }
+            // While the Issue is looked up a turning ring leads 正在查询… in the lamp's place.
             StatusLed {
-                visible: root.issueState.length > 0
+                visible: root.issueState.length > 0 && root.issueState !== "checking"
                 tone: root.issueTone(root.issueState === "checking" ? "" : root.issueState)
+            }
+            BusyMark {
+                objectName: "dutyCommunityIssueBusy"
+                visible: root.issueState === "checking"
             }
             Text {
                 renderType: Theme.bodyRenderType
@@ -1774,6 +1819,7 @@ MotionDialog {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignRight
                 elide: Text.ElideRight
+                ElideTip {}
                 maximumLineCount: 2
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
@@ -1844,10 +1890,18 @@ MotionDialog {
                     onClicked: githubAuth.auth("sign_in")
                 }
                 AppButton {
+                    id: likeCodeCopy
+                    // 复制代码 answers with a tick for a moment.
+                    property bool copied: false
                     compact: true
                     visible: !!githubAuth.code
+                    iconName: copied ? "check" : "copy"
                     text: qsTranslate("DutyCommunitySubmission", "复制代码 %1").arg(githubAuth.code)
-                    onClicked: root.service.copy(githubAuth.code)
+                    onClicked: {
+                        copied = root.service.copy(githubAuth.code) !== false
+                        if (copied) likeCodeCopiedTimer.restart()
+                    }
+                    Timer { id: likeCodeCopiedTimer; interval: 1600; onTriggered: likeCodeCopy.copied = false }
                 }
                 AppButton {
                     compact: true

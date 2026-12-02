@@ -247,17 +247,17 @@ GridLayout {
             width: root.ringSize - 56
             spacing: 2
 
-            Text {
+            // The figure rolls between the total and the item picked out, and when
+            // the period changes the total. A longer figure takes a smaller size
+            // (what HorizontalFit did for the plain Text this replaced).
+            RollingNumber {
                 objectName: "shareDonutNumber"
                 width: parent.width
                 text: String(root.hotItem ? Number(root.hotItem.count) : root.total)
                 color: Theme.eorzea ? Theme.gold2 : Theme.textPrimary
                 font.family: Theme.numFamily
-                font.pixelSize: 30
+                font.pixelSize: text.length <= 5 ? 30 : text.length <= 7 ? 22 : 16
                 font.weight: Theme.figureWeight(true)
-                font.features: ({ "tnum": 1 })
-                fontSizeMode: Text.HorizontalFit
-                minimumPixelSize: 16
                 horizontalAlignment: Text.AlignHCenter
             }
 
@@ -269,10 +269,13 @@ GridLayout {
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(11)
                 elide: Text.ElideRight
+                ElideTip {}
                 horizontalAlignment: Text.AlignHCenter
             }
 
-            Text {
+            // Rolls from one item's share to the next; it simply appears with the
+            // first item picked out.
+            RollingNumber {
                 objectName: "shareDonutShare"
                 width: parent.width
                 visible: root.hotItem !== null
@@ -281,7 +284,6 @@ GridLayout {
                 font.pixelSize: Theme.fs(11)
                 font.family: Theme.figureFamily
                 font.weight: Theme.figureWeight(false)
-                font.features: ({ "tnum": 1 })
                 horizontalAlignment: Text.AlignHCenter
             }
         }
@@ -392,6 +394,7 @@ GridLayout {
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
+                        ElideTip {}
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fs(12)
                     }

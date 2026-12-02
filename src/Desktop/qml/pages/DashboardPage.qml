@@ -197,6 +197,13 @@ ScrollView {
                         font.pixelSize: Theme.fs(14)
                         font.bold: true
                         wrapMode: Text.WordWrap
+                        // 正在自动寻找游戏网络路径: a turning ring leads it while the search runs.
+                        leftPadding: captureHealthBusy.visible ? captureHealthBusy.width + 6 : 0
+                        BusyMark {
+                            id: captureHealthBusy
+                            visible: Runtime.app.recording.recovering
+                            y: Math.round((parent.font.pixelSize * 1.35 - height) / 2)
+                        }
                     }
 
                     Text {
@@ -341,6 +348,7 @@ ScrollView {
                         wrapMode: Text.WordWrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
+                        ElideTip {}
                     }
                 }
 
@@ -397,11 +405,17 @@ ScrollView {
                         spacing: 12
                         CardKicker { text: Theme.live(Runtime.fmt.regionLabel(waitingCard.modelData)) }
                         Text {
+                            id: waitingText
                             Layout.fillWidth: true
                             text: qsTranslate("SettingsGoalTab", "正在读取已保存的目标和起始次数，读取完成后才能修改和保存。")
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fs(12)
                             wrapMode: Text.WordWrap
+                            leftPadding: waitingBusy.width + 6
+                            BusyMark {
+                                id: waitingBusy
+                                y: Math.round((waitingText.font.pixelSize * 1.35 - height) / 2)
+                            }
                         }
                         AppButton {
                             text: qsTranslate("RegionalAchievementCard", "修改")
@@ -514,7 +528,7 @@ ScrollView {
                                 height: 18
                                 radius: 9
                                 color: Theme.accent
-                                Text {
+                                RollingNumber {
                                     id: badgeText
                                     anchors.centerIn: parent
                                     text: String(dutyCommunityDialog.currentDutyCount)
@@ -541,6 +555,7 @@ ScrollView {
                         // below into the labels.
                         maximumLineCount: 2
                         elide: Text.ElideRight
+                        ElideTip {}
                     }
 
                     GridLayout {
@@ -597,7 +612,10 @@ ScrollView {
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(13)
                                     font.bold: true
+                                    // 已进行 ticks every second: equal-width digits keep the row still.
+                                    font.features: ({ "tnum": 1 })
                                     elide: Text.ElideRight
+                                    ElideTip {}
                                 }
 
                                 RowLayout {
@@ -620,6 +638,7 @@ ScrollView {
                                         font.pixelSize: Theme.fs(13)
                                         font.bold: true
                                         elide: Text.ElideRight
+                                        ElideTip {}
                                     }
 
                                     RoleIcon {
@@ -653,7 +672,8 @@ ScrollView {
 
                     CardKicker { text: qsTr("完成趋势") }
 
-                    Text {
+                    RollingNumber {
+                        objectName: "dashboardCompletedLast7Days"
                         text: String(Runtime.app.completedLast7Days)
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fs(13)
@@ -742,7 +762,7 @@ ScrollView {
                                 Layout.maximumWidth: 10
                                 Layout.minimumHeight: 10
                                 Layout.maximumHeight: 10
-                                radius: 3
+                                radius: Theme.radiusXxs
                                 color: Theme.token(resultLegendRow.modelData.color_token || "")
                             }
 
@@ -754,7 +774,7 @@ ScrollView {
                             }
 
                             Text {
-                                text: qsTr("%1 条").arg(resultLegendRow.modelData.count || 0)
+                                text: qsTr("%Ln 条", "", resultLegendRow.modelData.count || 0)
                                 color: Theme.textPrimary
                                 font.pixelSize: Theme.fs(13)
                                 font.family: Theme.bodyFamily
@@ -780,7 +800,7 @@ ScrollView {
 
                 CardKicker { text: qsTr("导随笔记") }
 
-                Text {
+                RollingNumber {
                     text: qsTr("%1 条笔记 · %2 次通关未写笔记")
                           .arg(page.reflectionCountText).arg(page.pendingReflectionCountText)
                     color: Theme.textSecondary

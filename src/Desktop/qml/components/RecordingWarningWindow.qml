@@ -106,13 +106,23 @@ Window {
         spacing: 14
         RowLayout {
             spacing: 10
-            Image {
+            Item {
                 Layout.preferredWidth: 22
                 Layout.preferredHeight: 22
-                source: warning.recoveryWanted ? Lucide.source("check", Theme.toneColor("ok"))
-                                               : Lucide.source("radio", Theme.toneColor("warn"))
-                sourceSize.width: 22 * Screen.devicePixelRatio
-                sourceSize.height: 22 * Screen.devicePixelRatio
+                Image {
+                    anchors.fill: parent
+                    visible: !warning.recoveryWanted
+                    source: Lucide.source("radio", Theme.toneColor("warn"))
+                    sourceSize.width: 22 * Screen.devicePixelRatio
+                    sourceSize.height: 22 * Screen.devicePixelRatio
+                }
+                // Recovered: the tick swings in (PopMark).
+                PopMark {
+                    width: 22
+                    height: 22
+                    shown: warning.recoveryWanted
+                    color: Theme.toneColor("ok")
+                }
             }
             Label {
                 Layout.fillWidth: true

@@ -29,6 +29,13 @@ Item {
     implicitWidth: pulses ? Math.ceil(markSize * 1.9) : markSize
     implicitHeight: dot ? 12 : markSize
 
+    onKindChanged: if (kind === "done") donePop.play()
+    MotionPop {
+        id: donePop
+        animated: Theme.motion && root.windowShown
+        duration: Theme.motionBurst
+    }
+
     // The pulse: a ring that grows from the mark and fades (`ovPulse`).
     Rectangle {
         id: pulse
@@ -83,6 +90,9 @@ Item {
             name: "check"
             color: Theme.badgeForeground
             size: 12
+            // The tick swings in when the run is cleared while the float is in view.
+            scale: donePop.markScale
+            rotation: donePop.markAngle
         }
         OverlayIcon {
             id: bell

@@ -10,7 +10,7 @@ import MentorRecorder 1.0
 // so the table never loses every column. 恢复默认 puts the shown columns, their
 // order and their widths back; 完成 closes. Order and widths themselves are
 // dragged on the header.
-Popup {
+MotionDialog {
     id: dialog
 
     /// [{ key, label }] in the current order (HistoryPage.allColumns).

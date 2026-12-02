@@ -32,17 +32,87 @@ FocusScope {
     implicitHeight: Theme.eorzea ? 22 : 20
     opacity: enabled ? 1.0 : 0.4
 
+    // UI Moments card 04 (motion/MotionToggle, reproduced here for the two
+    // styles' track and knob): the whole track takes the "on" colour in half the
+    // knob's time, the knob slides across in ~300 ms and is about a third wider
+    // mid-way, and its colour follows more slowly. No ink spreads from the knob.
+    // 0 = off, 1 = on.
+    // Set imperatively (settle() / the animations below), never bound: a
+    // binding would jump to the end before the motion could start.
+    property real travel: 0
+    property real fill: 0
+    property real shade: 0
+    Component.onCompleted: settle()
+    readonly property int travelDuration: 300
+    readonly property real stretch: 0.32
+    readonly property bool moving: travelMotion.running || fillMotion.running || shadeMotion.running
+    readonly property bool plays: feedbackVisible && Theme.motion
+
+    function mix(from, to, t) {
+        // A colour written as text ("#8f97a6") has no channels to read: without the
+        // conversion the result is no colour at all and the part is not drawn.
+        const a = Qt.color(from), b = Qt.color(to)
+        return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t,
+                       a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
+    }
+
+    // Each motion leaves from what is drawn now, so a quick second flip turns
+    // back mid-way; without motion (or unseen) the values are simply there.
+    function settle() {
+        travelMotion.stop()
+        fillMotion.stop()
+        shadeMotion.stop()
+        travel = checked ? 1 : 0
+        fill = checked ? 1 : 0
+        shade = checked ? 1 : 0
+    }
+    onCheckedChanged: {
+        if (!plays) {
+            settle()
+            return
+        }
+        // The end value is set here, not bound: a binding on `to` may still hold the
+        // old value when this handler runs, and the motion would go nowhere.
+        const end = checked ? 1 : 0
+        travelMotion.to = end
+        fillMotion.to = end
+        shadeMotion.to = end
+        travelMotion.restart()
+        fillMotion.restart()
+        shadeMotion.restart()
+    }
+    onPlaysChanged: if (!plays) settle()
+
+    NumberAnimation {
+        id: travelMotion
+        target: root; property: "travel"
+        duration: root.travelDuration
+        easing.type: Easing.InOutCubic
+    }
+    NumberAnimation {
+        id: fillMotion
+        target: root; property: "fill"
+        duration: root.travelDuration / 2
+        easing.type: Easing.OutQuad
+    }
+    NumberAnimation {
+        id: shadeMotion
+        target: root; property: "shade"
+        duration: root.travelDuration * 4 / 3
+        easing.type: Easing.InOutQuad
+    }
+
     Rectangle {
         id: track
+        objectName: "toggleTrack"
 
         anchors.fill: parent
         radius: Theme.eorzea ? Theme.radiusS : height / 2
         color: Theme.eorzea
-               ? (root.checked ? Theme.switchTrackOn : Theme.insetBackgroundStrong)
-               : (root.checked ? Theme.accent : Theme.neutral300)
+            ? root.mix(Theme.insetBackgroundStrong, Theme.switchTrackOn, root.fill)
+            : root.mix(Theme.neutral300, Theme.accent, root.fill)
         border.width: Theme.eorzea ? 1 : 0
-        border.color: root.checked ? Theme.gold3 : Theme.border
-
+        border.color: root.mix(Theme.border, Theme.gold3, root.fill)
     }
 
     // box-shadow: 0 1px 3px rgba(0,0,0,.2) under the classic knob.
@@ -60,35 +130,30 @@ FocusScope {
         id: knob
         objectName: "toggleKnob"
 
-        width: Theme.motion && root.pressed ? root.knobSize + 4 : root.knobSize
+        // Wider mid-travel (card 04), never past the track ends; held, it also
+        // stretches by 4 px away from the side it rests on (`.sw:active::after`).
+        property real held: Theme.motion && root.pressed ? 4 : 0
+        readonly property real extra: root.knobSize * root.stretch
+            * Math.sin(Math.PI * Math.max(0, Math.min(1, root.travel)))
+        width: root.knobSize + held + extra
         height: root.knobSize
-        radius: Theme.eorzea ? Theme.radiusXs : height / 2
+        radius: Theme.eorzea ? Theme.radiusXxs : height / 2
         y: (root.height - height) / 2
-        x: root.checked ? root.width - width - 2 : 2
+        x: 2 + (root.width - 4 - width) * root.travel
         gradient: Gradient {
             GradientStop {
                 position: 0.0
-                color: Theme.eorzea ? (root.checked ? Theme.switchKnobTop : "#8f97a6") : "#ffffff"
+                color: Theme.eorzea ? root.mix("#8f97a6", Theme.switchKnobTop, root.shade) : "#ffffff"
             }
             GradientStop {
                 position: 1.0
-                color: Theme.eorzea ? (root.checked ? Theme.switchKnobBottom : "#5a6272") : "#ffffff"
+                color: Theme.eorzea ? root.mix("#5a6272", Theme.switchKnobBottom, root.shade) : "#ffffff"
             }
         }
 
-        // `left .2s` / `width .15s`, both on workbench's --ease.
-        Behavior on x { enabled: root.feedbackVisible && Theme.motion;
-            SmoothedAnimation { id: knobPositionMotion;
-                velocity: -1
-                duration: root.feedbackVisible ? Theme.motionControl : 0
-                easing.type: Easing.Bezier
-                easing.bezierCurve: Theme.curveStandard
-            }
-        }
-        Behavior on width { enabled: root.feedbackVisible && Theme.motion;
-            SmoothedAnimation { id: knobWidthMotion;
-                velocity: -1
-                duration: root.feedbackVisible ? Math.round(Theme.motionControl * 0.75) : 0
+        Behavior on held { enabled: root.plays;
+            NumberAnimation { id: knobHoldMotion
+                duration: Math.round(Theme.motionControl * 0.75)
                 easing.type: Easing.Bezier
                 easing.bezierCurve: Theme.curveStandard
             }

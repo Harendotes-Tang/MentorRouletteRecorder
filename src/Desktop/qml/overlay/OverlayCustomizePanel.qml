@@ -55,18 +55,89 @@ Item {
                 property int dragFrom: -1
                 property int dragTo: -1
                 property real dragOffset: 0
+                /// The carried row has been let go and is settling into its slot (or
+                /// back into its own); the order changes when it has landed.
+                property bool dropping: false
                 readonly property real pitch: 34 + spacing
                 // The rows are rebuilt after every change; the control that had the
                 // keyboard gets it back on the new row of the same module.
                 property string focusKey: ""
                 property string focusPart: ""
                 function keepFocus(key, part) { focusKey = key; focusPart = part }
+                // ↑ / ↓ move a module at once: each rebuilt row glides from the place
+                // its module held (MotionSlide). Rows are 34 px apart plus spacing, so
+                // the old place is the old index; a drag has already shown the order.
+                property var slideFrom: ({})
+                function moveBy(key, step) {
+                    const rows = panel.controller.moduleRows
+                    const before = {}
+                    for (let i = 0; i < rows.length; ++i) before[rows[i].key] = i
+                    slideFrom = before
+                    panel.controller.moveModule(key, step)
+                    Qt.callLater(function() { list.slideFrom = ({}) })
+                }
 
+                // While a row is carried its own slot closes up and the gap it would land
+                // in is only marked (the drop line, the neighbours leaning away:
+                // motion/MotionDragRipple); once it is let go the rows open its slot.
                 function shiftFor(index) {
                     if (dragFrom < 0 || index === dragFrom) return 0
+                    if (!dropping) return index > dragFrom ? -pitch : 0
                     if (dragFrom < dragTo && index > dragFrom && index <= dragTo) return -pitch
                     if (dragFrom > dragTo && index >= dragTo && index < dragFrom) return pitch
                     return 0
+                }
+
+                function releaseDrag() {
+                    if (dragKey.length === 0) return
+                    if (Theme.motionFast <= 0) { finishDrag(); return }
+                    dropping = true
+                    dragOffset = (dragTo - dragFrom) * pitch
+                    dropSettle.restart()
+                }
+                function finishDrag() {
+                    dropSettle.stop()
+                    const key = dragKey
+                    const to = dragTo
+                    const from = dragFrom
+                    dropping = false
+                    dragKey = ""
+                    dragFrom = -1
+                    dragTo = -1
+                    dragOffset = 0
+                    if (key.length > 0 && to !== from) panel.controller.moveModuleTo(key, to)
+                }
+                Timer {
+                    id: dropSettle
+                    interval: Theme.motionFast + 20
+                    onTriggered: list.finishDrag()
+                }
+                // The neighbours of the gap lean away from it, the nearest furthest and first.
+                MotionDragRipple {
+                    id: moduleRipple
+                    objectName: "floatingModuleRipple"
+                    animated: Theme.motion
+                    amplitude: 8
+                    dragged: list.dropping ? -1 : list.dragFrom
+                    gap: list.dragFrom < 0 || list.dropping ? -1
+                         : (list.dragTo <= list.dragFrom ? list.dragTo : list.dragTo + 1)
+                }
+                // Takes no room in the column: it only gives the drop line the list's own origin.
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 0
+                    Layout.bottomMargin: -list.spacing
+                    z: 3
+                    MotionDropLine {
+                        objectName: "floatingModuleDropLine"
+                        animated: Theme.motion
+                        vertical: true
+                        shown: list.dragKey.length > 0 && !list.dropping && list.dragTo !== list.dragFrom
+                        position: list.dragTo * list.pitch - list.spacing / 2
+                        x: 8
+                        length: parent.width - 16
+                        color: Qt.rgba(Theme.textPrimary.r, Theme.textPrimary.g, Theme.textPrimary.b, 0.3)
+                    }
                 }
 
                 Repeater {
@@ -86,8 +157,30 @@ Item {
                         border.width: 1
                         border.color: dragging ? (Theme.eorzea ? Theme.gold3 : Theme.accent) : Theme.insetBorder
                         z: dragging ? 2 : 0
-                        transform: Translate { y: row.dragging ? list.dragOffset : list.shiftFor(row.index) }
+                        transform: [
+                            Translate {
+                                // Carried: follows the pointer, pulled aside so it never hides
+                                // where it will land; it glides only once it has been let go.
+                                x: row.dragging && !list.dropping ? 10 : 0
+                                y: row.dragging ? list.dragOffset : list.shiftFor(row.index)
+                                Behavior on x { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutBack } }
+                                Behavior on y {
+                                    enabled: list.dragKey.length > 0 && (!row.dragging || list.dropping)
+                                    NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
+                                }
+                            },
+                            MotionRippleLean { group: moduleRipple; index: row.index; vertical: true },
+                            MotionSlide {
+                                id: slide
+                                animated: Theme.motion && row.visible
+                                duration: Theme.motionRoll
+                                easingCurve: Theme.curveStandard
+                            }
+                        ]
                         Component.onCompleted: {
+                            const was = list.slideFrom[key]
+                            if (was !== undefined && was !== index)
+                                slide.from((was - index) * list.pitch)
                             if (list.focusKey !== key) return
                             const part = list.focusPart
                             list.focusKey = ""
@@ -119,14 +212,15 @@ Item {
                                 OverlayIcon { anchors.centerIn: parent; name: "grip"; color: handleHover.hovered || handle.activeFocus ? Theme.textPrimary : Theme.textSecondary }
                                 HoverHandler { id: handleHover; cursorShape: Qt.OpenHandCursor }
                                 OverlayToolTip { visible: handleHover.hovered && list.dragKey.length === 0; text: qsTr("拖动排序") }
-                                Keys.onUpPressed: function(event) { list.keepFocus(row.key, "handle"); panel.controller.moveModule(row.key, -1); event.accepted = true }
-                                Keys.onDownPressed: function(event) { list.keepFocus(row.key, "handle"); panel.controller.moveModule(row.key, 1); event.accepted = true }
+                                Keys.onUpPressed: function(event) { list.keepFocus(row.key, "handle"); list.moveBy(row.key, -1); event.accepted = true }
+                                Keys.onDownPressed: function(event) { list.keepFocus(row.key, "handle"); list.moveBy(row.key, 1); event.accepted = true }
                                 DragHandler {
                                     id: drag
                                     target: null
                                     yAxis.enabled: true
                                     xAxis.enabled: false
                                     cursorShape: Qt.ClosedHandCursor
+                                    enabled: !list.dropping
                                     // The list scrolls; a grip drag is never a flick.
                                     grabPermissions: PointerHandler.CanTakeOverFromItems
                                                      | PointerHandler.CanTakeOverFromHandlersOfDifferentType
@@ -138,13 +232,7 @@ Item {
                                             list.dragTo = row.index
                                             list.dragOffset = 0
                                         } else {
-                                            const to = list.dragTo
-                                            const from = list.dragFrom
-                                            list.dragKey = ""
-                                            list.dragFrom = -1
-                                            list.dragTo = -1
-                                            list.dragOffset = 0
-                                            if (to !== from) panel.controller.moveModuleTo(row.key, to)
+                                            list.releaseDrag()
                                         }
                                     }
                                     onTranslationChanged: {
@@ -181,6 +269,7 @@ Item {
                                     text: row.modelData.title
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
+                                    ElideTip { floating: true }
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(12.5)
                                     font.weight: Font.DemiBold
@@ -191,6 +280,7 @@ Item {
                                     text: row.modelData.hint || ""
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
+                                    ElideTip { floating: true }
                                     color: Theme.textSecondary
                                     font.pixelSize: Theme.fs(10.5)
                                 }
@@ -208,7 +298,7 @@ Item {
                                     buttonSize: 20
                                     tip: qsTr("上移")
                                     enabled: row.index > 0
-                                    onClicked: { list.keepFocus(row.key, "up"); panel.controller.moveModule(row.key, -1) }
+                                    onClicked: { list.keepFocus(row.key, "up"); list.moveBy(row.key, -1) }
                                 }
                                 OverlayIconButton {
                                     id: downButton
@@ -217,7 +307,7 @@ Item {
                                     buttonSize: 20
                                     tip: qsTr("下移")
                                     enabled: row.index < panel.controller.moduleRows.length - 1
-                                    onClicked: { list.keepFocus(row.key, "down"); panel.controller.moveModule(row.key, 1) }
+                                    onClicked: { list.keepFocus(row.key, "down"); list.moveBy(row.key, 1) }
                                 }
                             }
 
@@ -284,12 +374,15 @@ Item {
                             color: panel.ov.accent
                         }
                     }
+                    // Cards 12 / 18 (sliders): the handle grows while it is held and the fill
+                    // follows it. It grows by size, not scale, so it stays a crisp circle.
                     handle: Rectangle {
                         x: opacitySlider.leftPadding + opacitySlider.visualPosition * (opacitySlider.availableWidth - width)
                         y: opacitySlider.topPadding + opacitySlider.availableHeight / 2 - height / 2
-                        width: 16
-                        height: 16
-                        radius: 8
+                        width: opacitySlider.pressed ? 20 : 16
+                        height: width
+                        radius: width / 2
+                        Behavior on width { enabled: Theme.motion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                         color: panel.ov.accent
                         border.width: 2
                         border.color: Theme.surface

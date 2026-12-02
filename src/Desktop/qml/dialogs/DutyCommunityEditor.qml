@@ -382,9 +382,10 @@ ColumnLayout {
                     text: body.lineCount > 15 ? qsTr("超过 15 行了，游戏里要拆成两个宏。") : qsTr("游戏里一个宏最多 15 行。")
                 }
                 Item { Layout.fillWidth: true }
-                Caption {
+                RollingNumber {
                     objectName: "dutyCommunityEditorLines"
                     visible: editor.macro
+                    font.pixelSize: Theme.fs(12)
                     font.weight: body.lineCount > 15 ? Font.DemiBold : Font.Normal
                     color: body.lineCount > 15 ? Theme.red : Theme.textSecondary
                     text: qsTr("%1 / 15 行").arg(body.lineCount)
@@ -456,14 +457,52 @@ ColumnLayout {
                         popup: Popup {
                             id: dutyPanel
                             x: dutyBox.width - width
-                            y: dutyBox.height + 4
+                            y: dutyPlacement.above ? -height - dutyPlacement.gap : dutyBox.height + dutyPlacement.gap
+                            property PopupPlacement placement: PopupPlacement { id: dutyPlacement; anchor: dutyBox; popup: dutyPanel }
                             width: Math.max(dutyBox.width, 320)
                             padding: 6
-                            onAboutToShow: dutySearch.text = ""
-                            onOpened: {
+                            // Card 32 (Dropdown): the panel grows out of its top edge under the
+                            // field and fades out toward it; while it fades it takes no input.
+                            transformOrigin: dutyPlacement.above ? Popup.BottomRight : Popup.TopRight
+                            modal: false
+                            dim: false
+                            enter: MotionDropdownEnter { animated: Theme.motion }
+                            exit: MotionDropdownExit { animated: Theme.motion }
+                            // Rows resolve top to bottom once the list stands where it opens
+                            // (`rowsShown`); rows a scroll or a search brings in later stand at once.
+                            property bool rowsShown: false
+                            property bool revealing: false
+                            onAboutToShow: {
+                                dutyPlacement.place(implicitHeight)
+                                dutySearch.text = ""
+                                revealing = Theme.motion
+                            }
+                            onClosed: { rowsShown = false; revealing = false }
+                            // Typing straight after opening must already reach the search box,
+                            // so it takes focus as the panel starts to show. The chosen duty is
+                            // scrolled into view before its rows start to appear.
+                            onVisibleChanged: if (visible) {
                                 dutySearch.forceActiveFocus()
+                                Qt.callLater(dutyPanel.placeRows)
+                            }
+                            function placeRows() {
+                                if (!dutyPanel.visible)
+                                    return
                                 dutyList.positionViewAtIndex(Math.max(0, dutyList.model.findIndex(
                                     entry => entry.value === editor.dutyId)), ListView.Contain)
+                                dutyList.revealBase = Math.max(0, dutyList.indexAt(0, dutyList.contentY))
+                                // The rows in view share the reveal, so the panel opens in the
+                                // same time however many rows it shows.
+                                const last = dutyList.indexAt(0, dutyList.contentY + dutyList.height - 1)
+                                dutyList.revealCount = Math.max(1, (last >= 0 ? last : dutyList.count - 1)
+                                                                   - dutyList.revealBase + 1)
+                                dutyPanel.rowsShown = true
+                                dutyRevealWindow.restart()
+                            }
+                            Timer {
+                                id: dutyRevealWindow
+                                interval: Theme.motionListReveal
+                                onTriggered: dutyPanel.revealing = false
                             }
                             background: Rectangle {
                                 radius: Theme.radiusS
@@ -477,6 +516,7 @@ ColumnLayout {
                                     id: dutySearch
                                     objectName: "dutyCommunityEditorDutySearch"
                                     Layout.fillWidth: true
+                                    searchField: true
                                     placeholderText: qsTr("搜索副本名称")
                                     Accessible.name: placeholderText
                                     // Enter takes the first duty found.
@@ -489,47 +529,62 @@ ColumnLayout {
                                     clip: true
                                     model: dutyPanel.visible ? editor.dutyOptions(dutySearch.text) : []
                                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                                    delegate: Column {
+                                    // The first row in view when the panel opened; rows count from it.
+                                    property int revealBase: 0
+                                    // The rows in view when the panel opened.
+                                    property int revealCount: 0
+                                    delegate: MotionRowReveal {
                                         id: dutyEntry
                                         required property var modelData
                                         required property int index
                                         // A type's name heads its first duty.
                                         readonly property bool heads: modelData.group !== ""
-                                            && (index === 0 || dutyList.model[index - 1].group !== modelData.group)
+                                            && (index === 0 || !dutyList.model[index - 1]
+                                                || dutyList.model[index - 1].group !== modelData.group)
                                         width: ListView.view ? ListView.view.width : dutyBox.width
-                                        Text {
-                                            renderType: Theme.bodyRenderType
-                                            visible: dutyEntry.heads
+                                        height: dutyColumn.implicitHeight
+                                        row: Math.max(0, index - dutyList.revealBase)
+                                        count: dutyList.revealCount
+                                        shown: dutyPanel.visible && dutyPanel.rowsShown
+                                        animated: Theme.motion && dutyPanel.revealing
+                                        Column {
+                                            id: dutyColumn
                                             width: parent.width
-                                            topPadding: 6
-                                            bottomPadding: 3
-                                            leftPadding: 8
-                                            text: dutyEntry.modelData.group
-                                            textFormat: Text.PlainText
-                                            color: Theme.textMuted
-                                            font.pixelSize: Theme.fs(11)
-                                            font.weight: Font.DemiBold
-                                        }
-                                        ItemDelegate {
-                                            id: dutyRow
-                                            objectName: "dutyCommunityEditorDutyRow"
-                                            width: parent.width
-                                            height: 32
-                                            highlighted: dutyEntry.modelData.value === editor.dutyId
-                                            background: Rectangle {
-                                                radius: Theme.radiusS
-                                                color: dutyRow.highlighted || dutyRow.hovered ? Theme.fill : "transparent"
-                                            }
-                                            contentItem: Text {
+                                            Text {
                                                 renderType: Theme.bodyRenderType
-                                                text: dutyEntry.modelData.label
+                                                visible: dutyEntry.heads
+                                                width: parent.width
+                                                topPadding: 6
+                                                bottomPadding: 3
+                                                leftPadding: 8
+                                                text: dutyEntry.modelData.group
                                                 textFormat: Text.PlainText
-                                                color: Theme.textPrimary
-                                                font.pixelSize: Theme.fs(13)
-                                                verticalAlignment: Text.AlignVCenter
-                                                elide: Text.ElideRight
+                                                color: Theme.textMuted
+                                                font.pixelSize: Theme.fs(11)
+                                                font.weight: Font.DemiBold
                                             }
-                                            onClicked: dutyBox.choose(dutyEntry.modelData.value)
+                                            ItemDelegate {
+                                                id: dutyRow
+                                                objectName: "dutyCommunityEditorDutyRow"
+                                                width: parent.width
+                                                height: 32
+                                                highlighted: dutyEntry.modelData.value === editor.dutyId
+                                                background: Rectangle {
+                                                    radius: Theme.radiusXs
+                                                    color: dutyRow.highlighted || dutyRow.hovered ? Theme.fill : "transparent"
+                                                }
+                                                contentItem: Text {
+                                                    renderType: Theme.bodyRenderType
+                                                    text: dutyEntry.modelData.label
+                                                    textFormat: Text.PlainText
+                                                    color: Theme.textPrimary
+                                                    font.pixelSize: Theme.fs(13)
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    elide: Text.ElideRight
+                                                    ElideTip {}
+                                                }
+                                                onClicked: dutyBox.choose(dutyEntry.modelData.value)
+                                            }
                                         }
                                     }
                                 }
@@ -550,64 +605,88 @@ ColumnLayout {
                 Field {
                     label: qsTr("BOSS / 阶段")
                     ButtonGroup { id: stages }
-                    GridLayout {
+                    // One plate for the group: it glides to the chosen option - along the
+                    // row, down a row or diagonally - stretching on the way (card 02, the
+                    // same plate as every other single-choice group: ChoiceGlide).
+                    Item {
                         Layout.fillWidth: true
-                        columns: 2
-                        uniformCellWidths: true
-                        rowSpacing: 0
-                        columnSpacing: 8
+                        implicitHeight: stageGrid.implicitHeight
+                        ChoiceGlide {
+                            id: stageGlide
+                            objectName: "dutyCommunityEditorStageGlide"
+                            scope: stageGrid
+                        }
+                        GridLayout {
+                            id: stageGrid
+                            width: parent.width
+                            columns: 2
+                            uniformCellWidths: true
+                            rowSpacing: 0
+                            columnSpacing: 8
 
-                        Repeater {
-                            model: editor.stageChoices
-                            RadioButton {
-                                id: option
-                                required property var modelData
-                                objectName: "dutyCommunityEditorStage_" + (modelData.key.replace("p:", "") || "any")
-                                Layout.fillWidth: true
-                                implicitHeight: Math.max(28, labelText.implicitHeight + 8)
-                                padding: 0
-                                leftPadding: 22
-                                text: modelData.label
-                                checked: editor.stageChoice === modelData.key
-                                ButtonGroup.group: stages
-                                focusPolicy: Qt.StrongFocus
-                                onClicked: {
-                                    editor.stageChoice = modelData.key
-                                    editor.stageTooLong = false
-                                    editor.stageInvalid = false
-                                    if (modelData.key === "custom")
-                                        stage.forceActiveFocus()
-                                }
-
-                                indicator: Rectangle {
-                                    width: 16
-                                    height: 16
-                                    radius: width / 2
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    color: option.down ? Theme.fill : Theme.insetBackground
-                                    border.width: option.visualFocus ? 2 : 1
-                                    border.color: option.checked || option.visualFocus ? Theme.accent : Theme.textSecondary
-                                    Rectangle {
-                                        anchors.centerIn: parent
-                                        width: 8
-                                        height: 8
-                                        radius: width / 2
-                                        color: Theme.accent
-                                        visible: option.checked
+                            Repeater {
+                                model: editor.stageChoices
+                                RadioButton {
+                                    id: option
+                                    required property var modelData
+                                    objectName: "dutyCommunityEditorStage_" + (modelData.key.replace("p:", "") || "any")
+                                    Layout.fillWidth: true
+                                    implicitHeight: Math.max(28, labelText.implicitHeight + 8)
+                                    padding: 0
+                                    leftPadding: 22
+                                    text: modelData.label
+                                    checked: editor.stageChoice === modelData.key
+                                    ButtonGroup.group: stages
+                                    // Takes part in the group's plate (ChoiceGlide looks for it).
+                                    readonly property Item glide: stageGlide
+                                    readonly property real plateRadius: Theme.radiusXs
+                                    focusPolicy: Qt.StrongFocus
+                                    onClicked: {
+                                        editor.stageChoice = modelData.key
+                                        editor.stageTooLong = false
+                                        editor.stageInvalid = false
+                                        if (modelData.key === "custom")
+                                            stage.forceActiveFocus()
                                     }
-                                }
-                                contentItem: Text {
-                                    id: labelText
-                                    renderType: Theme.bodyRenderType
-                                    color: Theme.textPrimary
-                                    font.pixelSize: Theme.fs(13)
-                                    text: option.text
-                                    textFormat: Text.PlainText
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-                                background: Rectangle {
-                                    radius: Theme.radiusXs
-                                    color: option.hovered || option.visualFocus ? Theme.fill : "transparent"
+
+                                    // Card 27 (Radio): the old dot shrinks while the new one grows and
+                                    // the rings cross-fade, ~220 ms. The dot is sized, not scaled.
+                                    indicator: Rectangle {
+                                        id: ring
+                                        // 0 = idle, 1 = chosen; the dot and the ring follow it.
+                                        property real grade: option.checked ? 1 : 0
+                                        Behavior on grade { enabled: Theme.motion; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                                        width: 16
+                                        height: 16
+                                        radius: width / 2
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: option.down ? Theme.fill : Theme.insetBackground
+                                        border.width: option.visualFocus ? 2 : 1
+                                        border.color: option.visualFocus ? Theme.accent
+                                                      : Qt.tint(Theme.textSecondary, Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, ring.grade))
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: 8 * ring.grade
+                                            height: width
+                                            radius: width / 2
+                                            color: Theme.accent
+                                            visible: ring.grade > 0.02
+                                        }
+                                    }
+                                    contentItem: Text {
+                                        id: labelText
+                                        renderType: Theme.bodyRenderType
+                                        color: Theme.textPrimary
+                                        font.pixelSize: Theme.fs(13)
+                                        text: option.text
+                                        textFormat: Text.PlainText
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    background: Rectangle {
+                                        radius: Theme.radiusXs
+                                        // The chosen option stays clear: the group's plate shows beneath it.
+                                        color: !option.checked && (option.hovered || option.visualFocus) ? Theme.fill : "transparent"
+                                    }
                                 }
                             }
                         }
@@ -638,13 +717,81 @@ ColumnLayout {
                             else if (!activeFocus) stageHints.close()
                         }
 
+                        onHintsChanged: if (stageHints.visible) stageHints.sync()
+
                         // What other entries already say; typing goes on in the field.
+                        // Card 32 (Dropdown) for the panel; card 03 (Search) for its rows: a hint
+                        // that starts to match opens its row (top first) and its text rolls up
+                        // into it, one that stops matching closes its row (bottom first), and
+                        // the panel's height follows.
                         Popup {
                             id: stageHints
-                            y: stage.height + 4
+                            y: stagePlacement.above ? -height - stagePlacement.gap : stage.height + stagePlacement.gap
+                            property PopupPlacement placement: PopupPlacement { id: stagePlacement; anchor: stage; popup: stageHints }
                             width: stage.width
                             padding: 4
+                            transformOrigin: stagePlacement.above ? Popup.Bottom : Popup.Top
+                            modal: false
+                            dim: false
+                            enter: MotionDropdownEnter { animated: Theme.motion }
+                            exit: MotionDropdownExit { animated: Theme.motion }
                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                            onAboutToShow: {
+                                sync()
+                                stagePlacement.place(248)
+                            }
+                            onClosed: hintRows.clear()
+                            readonly property int rowHeight: 30
+                            readonly property int stagger: 50
+                            // As MotionSearchReveal: however many rows move, the last starts at
+                            // most `span` ms after the first (the same rule as every opening list).
+                            readonly property int span: 120
+                            readonly property int openDuration: 220
+                            // The steps of the change under way, set by sync() before any row moves.
+                            property real openStep: stagger
+                            property real closeStep: stagger
+                            function stepFor(rows) {
+                                return rows > 1 ? Math.min(stagger, span / (rows - 1)) : 0
+                            }
+                            // The rows on show: the hints now (`live`) and those still closing.
+                            ListModel { id: hintRows }
+                            function rowAt(value) {
+                                for (let i = 0; i < hintRows.count; ++i)
+                                    if (hintRows.get(i).value === value) return i
+                                return -1
+                            }
+                            function sync() {
+                                const wanted = stage.hints
+                                let closing = 0
+                                for (let i = 0; i < hintRows.count; ++i)
+                                    if (wanted.indexOf(hintRows.get(i).value) < 0) ++closing
+                                openStep = stepFor(wanted.length)
+                                closeStep = stepFor(closing)
+                                // Bottom up, so each closing row finds those below it already closing.
+                                for (let i = hintRows.count - 1; i >= 0; --i) {
+                                    const live = wanted.indexOf(hintRows.get(i).value) >= 0
+                                    if (hintRows.get(i).live !== live) hintRows.setProperty(i, "live", live)
+                                }
+                                // Hints keep the order of stageSuggestions, so each one missing
+                                // goes in after the hint before it.
+                                let at = 0
+                                for (const value of wanted) {
+                                    const found = rowAt(value)
+                                    if (found >= 0) at = found + 1
+                                    else hintRows.insert(at++, { value: value, live: true })
+                                }
+                            }
+                            // Closing rows below `index`: they close first.
+                            function closingBelow(index) {
+                                let count = 0
+                                for (let i = index + 1; i < hintRows.count; ++i)
+                                    if (!hintRows.get(i).live) ++count
+                                return count
+                            }
+                            function prune(value) {
+                                const at = rowAt(value)
+                                if (at >= 0 && !hintRows.get(at).live) hintRows.remove(at)
+                            }
                             background: Rectangle {
                                 radius: Theme.radiusS
                                 color: Theme.surface
@@ -653,28 +800,74 @@ ColumnLayout {
                             }
                             contentItem: Column {
                                 Repeater {
-                                    model: stage.hints
+                                    model: hintRows
                                     delegate: ItemDelegate {
                                         id: hint
-                                        required property string modelData
+                                        required property string value
+                                        required property bool live
+                                        required property int index
+                                        // 0 = closed, 1 = open; the text rises into the row as it opens.
+                                        property real openness: 0
+                                        property real rise: 1
                                         width: stageHints.availableWidth
-                                        height: 30
+                                        height: stageHints.rowHeight * openness
+                                        visible: openness > 0
+                                        clip: true
+                                        topPadding: 0
+                                        bottomPadding: 0
+                                        enabled: live
                                         focusPolicy: Qt.NoFocus
+                                        function settle() {
+                                            motion.stop()
+                                            if (!Theme.motion) {
+                                                openness = live ? 1 : 0
+                                                rise = live ? 0 : 1
+                                                if (!live) Qt.callLater(stageHints.prune, value)
+                                                return
+                                            }
+                                            wait.duration = Math.round(live ? Math.max(0, stage.hints.indexOf(value)) * stageHints.openStep
+                                                                            : stageHints.closingBelow(index) * stageHints.closeStep)
+                                            motion.restart()
+                                        }
+                                        Component.onCompleted: settle()
+                                        onLiveChanged: settle()
+                                        SequentialAnimation {
+                                            id: motion
+                                            PauseAnimation { id: wait }
+                                            ParallelAnimation {
+                                                NumberAnimation {
+                                                    target: hint; property: "openness"; to: hint.live ? 1 : 0
+                                                    duration: stageHints.openDuration; easing.type: Easing.OutCubic
+                                                }
+                                                NumberAnimation {
+                                                    target: hint; property: "rise"; to: hint.live ? 0 : 1
+                                                    duration: hint.live ? stageHints.openDuration * 1.2 : stageHints.openDuration
+                                                    easing.type: Easing.OutCubic
+                                                }
+                                            }
+                                            onFinished: if (!hint.live) Qt.callLater(stageHints.prune, hint.value)
+                                        }
                                         background: Rectangle {
                                             radius: Theme.radiusXs
                                             color: hint.hovered ? Theme.fill : "transparent"
                                         }
-                                        contentItem: Text {
-                                            renderType: Theme.bodyRenderType
-                                            text: hint.modelData
-                                            textFormat: Text.PlainText
-                                            color: Theme.textPrimary
-                                            font.pixelSize: Theme.fs(13)
-                                            verticalAlignment: Text.AlignVCenter
-                                            elide: Text.ElideRight
+                                        contentItem: Item {
+                                            Text {
+                                                renderType: Theme.bodyRenderType
+                                                width: parent.width
+                                                height: stageHints.rowHeight
+                                                y: stageHints.rowHeight * 0.6 * hint.rise
+                                                text: hint.value
+                                                textFormat: Text.PlainText
+                                                color: Theme.textPrimary
+                                                font.pixelSize: Theme.fs(13)
+                                                verticalAlignment: Text.AlignVCenter
+                                                elide: Text.ElideRight
+                                                ElideTip {}
+                                            }
                                         }
                                         onClicked: {
-                                            stage.text = hint.modelData
+                                            stage.text = hint.value
                                             editor.stageTooLong = false
                                             editor.stageInvalid = false
                                             stageHints.close()
@@ -816,6 +1009,7 @@ ColumnLayout {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignRight
             elide: Text.ElideRight
+            ElideTip {}
             text: qsTr("只保存在这台电脑上，投稿之后才会公开")
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)

@@ -45,6 +45,7 @@ EvidenceStep {
                 Layout.fillWidth: true
                 spacing: 2
                 Text {
+                    id: liveTitle
                     objectName: "evidenceLiveTitle"
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
@@ -57,6 +58,13 @@ EvidenceStep {
                     font.pixelSize: Theme.fs(14)
                     font.weight: Font.Bold
                     wrapMode: Text.Wrap
+                    // While the wait is given up, a turning ring leads 正在取消等待….
+                    leftPadding: cancelBusy.visible ? cancelBusy.width + 6 : 0
+                    BusyMark {
+                        id: cancelBusy
+                        visible: step.cancelling
+                        y: Math.round((liveTitle.font.pixelSize * 1.35 - height) / 2)
+                    }
                 }
                 EvidenceHint {
                     // The Collector's own sentence when it has one (message_ref) - except
@@ -77,7 +85,8 @@ EvidenceStep {
                 compact: true
                 text: qsTr("取消等待")
                 enabled: Runtime.app.templateObservationActionEnabled && !Runtime.app.captureCommandBusy
-                onClicked: step.session.stop()
+                busy: step.session.commandBusy && step.session.commandBy === "cancelWait"
+                onClicked: { step.session.stop(); step.session.claimCommand("cancelWait") }
             }
             // Recording before the data is readable (the title screen, a wrong
             // region or adapter): a plain way out (review K4-5).
@@ -88,7 +97,8 @@ EvidenceStep {
                 compact: true
                 text: Runtime.app.captureCommandBusy ? qsTr("处理中…") : qsTr("停止采证")
                 enabled: Runtime.app.templateObservationActionEnabled && !Runtime.app.captureCommandBusy
-                onClicked: step.session.stop()
+                busy: step.session.commandBusy && step.session.commandBy === "readinessStop"
+                onClicked: { step.session.stop(); step.session.claimCommand("readinessStop") }
             }
             AppButton {
                 objectName: "evidenceQuietExportButton"
@@ -97,7 +107,8 @@ EvidenceStep {
                 compact: true
                 text: qsTr("停止并导出诊断")
                 enabled: Runtime.app.templateObservationActionEnabled && !Runtime.app.captureCommandBusy
-                onClicked: step.session.stopAndExport()
+                busy: step.session.commandBusy && step.session.commandBy === "quietExport"
+                onClicked: { step.session.stopAndExport(); step.session.claimCommand("quietExport") }
             }
         }
     }
@@ -153,7 +164,7 @@ EvidenceStep {
                     GradientStop { position: 0.0; color: Theme.barFillStart }
                     GradientStop { position: 1.0; color: Theme.barFillEnd }
                 }
-                Behavior on width { NumberAnimation { duration: Theme.motionSlow; easing.bezierCurve: Theme.curveStandard } }
+                Behavior on width { NumberAnimation { duration: Theme.motionSlow; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
             }
         }
         RowLayout {
@@ -205,7 +216,8 @@ EvidenceStep {
                 Layout.alignment: Qt.AlignVCenter
                 text: qsTr("停止并导出诊断")
                 enabled: Runtime.app.templateObservationActionEnabled && !Runtime.app.captureCommandBusy
-                onClicked: step.session.stopAndExport()
+                busy: step.session.commandBusy && step.session.commandBy === "stopExport"
+                onClicked: { step.session.stopAndExport(); step.session.claimCommand("stopExport") }
             }
         }
     }

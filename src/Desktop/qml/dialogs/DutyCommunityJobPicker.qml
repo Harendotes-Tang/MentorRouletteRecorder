@@ -60,20 +60,47 @@ StyledComboBox {
     Accessible.name: qsTr("职业：%1").arg(displayText)
 
     // A tick box drawn as the panel's: empty, a dash for part of a 职能, or a tick.
+    // Card 17 (Checkbox): the box fills at once with a slight pop, then the tick is
+    // drawn short leg first; clearing it empties the box and drops the tick at once.
     component Tick: Rectangle {
+        id: tickBox
         property string mark: "none"
         implicitWidth: 16
         implicitHeight: 16
-        radius: 4
+        radius: Theme.radiusXs
         color: mark === "none" ? Theme.insetBackground : (Theme.eorzea ? Theme.gold : Theme.accent)
         border.width: mark === "none" ? 1 : 0
         border.color: Theme.textSecondary
+        property string shownMark: ""
+        Component.onCompleted: shownMark = mark
+        onMarkChanged: {
+            const was = shownMark
+            shownMark = mark
+            pop.stop()
+            scale = 1
+            if (was === "none" && mark !== "none" && Theme.motion && visible)
+                pop.start()
+        }
+        SequentialAnimation {
+            id: pop
+            NumberAnimation { target: tickBox; property: "scale"; to: 1.12; duration: 110; easing.type: Easing.OutCubic }
+            NumberAnimation { target: tickBox; property: "scale"; to: 1; duration: 160; easing.type: Easing.InOutCubic }
+        }
+        MotionCheckMark {
+            anchors.centerIn: parent
+            width: 12
+            height: 12
+            checked: parent.mark === "all"
+            color: Theme.surface
+            animated: Theme.motion
+            delay: 60
+        }
         Image {
             anchors.centerIn: parent
             width: 12
             height: 12
-            visible: parent.mark !== "none"
-            source: Lucide.source(parent.mark === "all" ? "check" : "minus", Theme.surface)
+            visible: parent.mark === "some"
+            source: Lucide.source("minus", Theme.surface)
             sourceSize: Qt.size(24, 24)
         }
     }
@@ -81,11 +108,33 @@ StyledComboBox {
     popup: Popup {
         id: panel
         x: control.width - width
-        y: control.height + 4
+        y: panelPlacement.above ? -height - panelPlacement.gap : control.height + panelPlacement.gap
+        property PopupPlacement placement: PopupPlacement { id: panelPlacement; anchor: control; popup: panel }
         width: 560
         padding: 12
-        onAboutToShow: search.text = ""
-        onOpened: search.forceActiveFocus()
+        // Card 32 (Dropdown): grows out of its top edge under the field, fades out toward
+        // it and takes no input while it does; the 职能 groups resolve top to bottom.
+        transformOrigin: panelPlacement.above ? Popup.BottomRight : Popup.TopRight
+        modal: false
+        dim: false
+        enter: MotionDropdownEnter { animated: Theme.motion }
+        exit: MotionDropdownExit { animated: Theme.motion }
+        // Groups resolve only as the panel opens; those a search brings back stand at once.
+        property bool revealing: false
+        onAboutToShow: {
+            panelPlacement.place(implicitHeight)
+            search.text = ""
+            revealing = Theme.motion
+            revealWindow.restart()
+        }
+        Timer {
+            id: revealWindow
+            interval: Theme.motionListReveal
+            onTriggered: panel.revealing = false
+        }
+        // As it starts to show, not once the entrance has played: typing straight
+        // after opening must already reach the search box.
+        onVisibleChanged: if (visible) search.forceActiveFocus()
         background: Rectangle {
             radius: Theme.radiusS
             color: Theme.surface
@@ -106,8 +155,7 @@ StyledComboBox {
                     font.bold: true
                     font.pixelSize: Theme.fs(13)
                 }
-                Text {
-                    renderType: Theme.bodyRenderType
+                RollingNumber {
                     Layout.fillWidth: true
                     text: control.chosenCount > 0 ? qsTr("已选 %1 项").arg(control.chosenCount) : qsTr("按职能分组")
                     color: Theme.textSecondary
@@ -126,6 +174,7 @@ StyledComboBox {
                 id: search
                 objectName: "dutyCommunityJobSearch"
                 Layout.fillWidth: true
+                searchField: true
                 placeholderText: qsTr("搜索职业或缩写")
                 Accessible.name: placeholderText
             }
@@ -155,93 +204,105 @@ StyledComboBox {
                             })).filter(entry => entry.jobs.length > 0)
                         }
 
-                        delegate: ColumnLayout {
-                            id: section
+                        delegate: MotionRowReveal {
+                            id: groupRow
                             required property var modelData
-                            readonly property var group: modelData.group
+                            required property int index
                             Layout.fillWidth: true
-                            spacing: 2
+                            Layout.preferredHeight: section.implicitHeight
+                            row: index
+                            count: groupRepeater.count
+                            shown: panel.visible
+                            animated: Theme.motion && panel.revealing
 
-                            Button {
-                                id: groupHead
-                                objectName: "dutyCommunityJobGroup_" + section.group.code
-                                Layout.fillWidth: true
-                                padding: 4
-                                focusPolicy: Qt.StrongFocus
-                                Accessible.name: qsTr("全选「%1」").arg(section.group.label)
-                                onClicked: control.toggleGroup(section.group)
-                                background: Rectangle {
-                                    radius: Theme.radiusXs
-                                    color: groupHead.hovered || groupHead.activeFocus ? Theme.fill : "transparent"
-                                }
-                                contentItem: Row {
-                                    spacing: 8
-                                    Tick {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        mark: control.groupState(section.group)
+                            ColumnLayout {
+                                id: section
+                                readonly property var modelData: groupRow.modelData
+                                readonly property var group: modelData.group
+                                width: parent.width
+                                spacing: 2
+
+                                Button {
+                                    id: groupHead
+                                    objectName: "dutyCommunityJobGroup_" + section.group.code
+                                    Layout.fillWidth: true
+                                    padding: 4
+                                    focusPolicy: Qt.StrongFocus
+                                    Accessible.name: qsTr("全选「%1」").arg(section.group.label)
+                                    onClicked: control.toggleGroup(section.group)
+                                    background: Rectangle {
+                                        radius: Theme.radiusXs
+                                        color: groupHead.hovered || groupHead.activeFocus ? Theme.fill : "transparent"
                                     }
-                                    Text {
-                                        renderType: Theme.bodyRenderType
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: section.group.label
-                                        color: Theme.token(section.group.token)
-                                        font.pixelSize: Theme.fs(12)
-                                        font.weight: Font.DemiBold
-                                    }
-                                }
-                            }
-                            GridLayout {
-                                Layout.fillWidth: true
-                                Layout.leftMargin: 20
-                                columns: 3
-                                columnSpacing: 4
-                                rowSpacing: 2
-                                Repeater {
-                                    model: section.modelData.jobs
-                                    delegate: Button {
-                                        id: option
-                                        required property var modelData
-                                        objectName: "dutyCommunityJob_" + modelData.abbreviation
-                                        Layout.fillWidth: true
-                                        Layout.preferredWidth: 1
-                                        padding: 4
-                                        focusPolicy: Qt.StrongFocus
-                                        Accessible.role: Accessible.CheckBox
-                                        Accessible.name: Theme.jobName(modelData)
-                                        Accessible.checked: control.chosen(modelData)
-                                        onClicked: control.toggleJob(modelData, section.group)
-                                        background: Rectangle {
-                                            radius: Theme.radiusXs
-                                            color: option.hovered || option.activeFocus ? Theme.fill : "transparent"
+                                    contentItem: Row {
+                                        spacing: 8
+                                        Tick {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            mark: control.groupState(section.group)
                                         }
-                                        contentItem: Row {
-                                            spacing: 6
-                                            Tick {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                mark: control.chosen(option.modelData) ? "all" : "none"
+                                        Text {
+                                            renderType: Theme.bodyRenderType
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: section.group.label
+                                            color: Theme.token(section.group.token)
+                                            font.pixelSize: Theme.fs(12)
+                                            font.weight: Font.DemiBold
+                                        }
+                                    }
+                                }
+                                GridLayout {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 20
+                                    columns: 3
+                                    columnSpacing: 4
+                                    rowSpacing: 2
+                                    Repeater {
+                                        model: section.modelData.jobs
+                                        delegate: Button {
+                                            id: option
+                                            required property var modelData
+                                            objectName: "dutyCommunityJob_" + modelData.abbreviation
+                                            Layout.fillWidth: true
+                                            Layout.preferredWidth: 1
+                                            padding: 4
+                                            focusPolicy: Qt.StrongFocus
+                                            Accessible.role: Accessible.CheckBox
+                                            Accessible.name: Theme.jobName(modelData)
+                                            Accessible.checked: control.chosen(modelData)
+                                            onClicked: control.toggleJob(modelData, section.group)
+                                            background: Rectangle {
+                                                radius: Theme.radiusXs
+                                                color: option.hovered || option.activeFocus ? Theme.fill : "transparent"
                                             }
-                                            Rectangle {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                width: badge.implicitWidth + 8
-                                                height: 16
-                                                radius: 3
-                                                color: Theme.token(section.group.token)
-                                                Text {
-                                                    id: badge
-                                                    anchors.centerIn: parent
-                                                    text: option.modelData.abbreviation
-                                                    color: Theme.badgeForeground
-                                                    font.pixelSize: 9
-                                                    font.weight: Font.Black
+                                            contentItem: Row {
+                                                spacing: 6
+                                                Tick {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    mark: control.chosen(option.modelData) ? "all" : "none"
                                                 }
-                                            }
-                                            Text {
-                                                renderType: Theme.bodyRenderType
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                text: Theme.jobName(option.modelData)
-                                                textFormat: Text.PlainText
-                                                color: Theme.textPrimary
-                                                font.pixelSize: Theme.fs(12)
+                                                Rectangle {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: badge.implicitWidth + 8
+                                                    height: 16
+                                                    radius: Theme.radiusXxs
+                                                    color: Theme.token(section.group.token)
+                                                    Text {
+                                                        id: badge
+                                                        anchors.centerIn: parent
+                                                        text: option.modelData.abbreviation
+                                                        color: Theme.badgeForeground
+                                                        font.pixelSize: 9
+                                                        font.weight: Font.Black
+                                                    }
+                                                }
+                                                Text {
+                                                    renderType: Theme.bodyRenderType
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: Theme.jobName(option.modelData)
+                                                    textFormat: Text.PlainText
+                                                    color: Theme.textPrimary
+                                                    font.pixelSize: Theme.fs(12)
+                                                }
                                             }
                                         }
                                     }

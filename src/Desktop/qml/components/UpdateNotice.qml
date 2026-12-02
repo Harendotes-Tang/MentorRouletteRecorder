@@ -63,6 +63,8 @@ Card {
             visible: text.length > 0
             variant: cancels ? "secondary" : "primary"
             text: Runtime.app.update.downloadActionText
+            // 立即安装 checks the installer once more before starting it (正在校验…).
+            busy: Runtime.app.update.downloadPhase === "ready" && Runtime.app.update.verifyingInstaller === true
             enabled: Runtime.app.update.downloadActionEnabled
             onClicked: Runtime.app.update.downloadAction()
         }

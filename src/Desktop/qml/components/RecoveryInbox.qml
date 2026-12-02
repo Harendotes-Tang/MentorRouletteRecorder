@@ -5,7 +5,7 @@ import QtQuick.Controls 6.8
 import QtQuick.Layouts
 import MentorRecorder 1.0
 
-Dialog {
+MotionDialog {
     id: inbox
     objectName: "recoveryInbox"
     title: qsTr("导随记录器 · 待处理")
@@ -31,7 +31,7 @@ Dialog {
         }
         RowLayout {
             Layout.fillWidth: true
-            AppButton { objectName: "refreshPendingWorkButton"; text: qsTr("刷新"); onClicked: Runtime.app.recovery.refresh() }
+            AppButton { objectName: "refreshPendingWorkButton"; text: qsTr("刷新"); iconName: "refresh-cw"; iconSpinning: !!Runtime.app.recovery && Runtime.app.recovery.busy; onClicked: Runtime.app.recovery.refresh() }
             Item { Layout.fillWidth: true }
             AppButton { text: qsTr("关闭"); onClicked: inbox.close() }
         }

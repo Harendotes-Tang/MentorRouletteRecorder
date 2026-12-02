@@ -18,15 +18,16 @@ Dialog {
     readonly property bool motionRunning: entrance.running || departure.running
     onMotionAllowedChanged: if (!motionAllowed) PopupMotion.finish(dialog)
 
-    enter: Transition {
+    // UI Moments card 08 (motion/MotionDialogEnter / MotionDialogExit, kit
+    // timings): it fades in quickly while growing from 0.95 over ~280 ms, and
+    // leaves fading out while shrinking back to 0.95 over ~200 ms. Off, the
+    // transitions are disabled and their durations 0.
+    enter: MotionDialogEnter {
         id: entrance
-        enabled: dialog.motionAllowed
-        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.motionMedium; easing.type: Easing.OutCubic }
-        NumberAnimation { property: "scale"; from: 0.98; to: 1; duration: Theme.motionMedium; easing.type: Easing.OutCubic }
+        animated: dialog.motionAllowed
     }
-    exit: Transition {
+    exit: MotionDialogExit {
         id: departure
-        enabled: dialog.motionAllowed
-        NumberAnimation { property: "opacity"; to: 0; duration: Theme.motionFast; easing.type: Easing.OutCubic }
+        animated: dialog.motionAllowed
     }
 }

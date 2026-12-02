@@ -46,7 +46,7 @@ ColumnLayout {
         contentItem: RowLayout {
             spacing: 8
             OverlayIcon { name: "pending"; color: Theme.textSecondary; Layout.alignment: Qt.AlignVCenter }
-            Text {
+            RollingNumber {
                 objectName: "floatingPendingCount"
                 text: String(root.ov.pendingCount)
                 color: root.ov.warn

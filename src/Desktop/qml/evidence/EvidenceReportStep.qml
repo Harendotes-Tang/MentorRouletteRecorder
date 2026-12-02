@@ -16,6 +16,11 @@ EvidenceStep {
     property bool copied: false
     property bool optionalOpen: false
     readonly property var evidence: typeof Runtime.calibrationEvidence !== "undefined" ? Runtime.calibrationEvidence : null
+    // 预览候选摘要 turns its ring only for the preview it started, not for other work
+    // of the same controller.
+    property bool previewStarted: false
+    readonly property bool evidenceBusy: !!step.evidence && step.evidence.busy
+    onEvidenceBusyChanged: if (!evidenceBusy) previewStarted = false
     readonly property bool wide: width >= 720
 
     number: 5
@@ -121,6 +126,7 @@ EvidenceStep {
                     color: Theme.green
                     font.pixelSize: Theme.fs(11)
                     elide: Text.ElideRight
+                    ElideTip {}
                 }
             }
             // `.ev-pre`
@@ -153,7 +159,8 @@ EvidenceStep {
                 objectName: "evidenceCopyReportButton"
                 text: step.copied ? qsTr("已复制") : qsTr("复制回传说明")
                 variant: "primary"
-                iconName: step.copied ? "clipboard-check" : "clipboard-copy"
+                // The copy mark turns into the tick, which swings in (AppButton).
+                iconName: step.copied ? "check" : "copy"
                 onClicked: {
                     Runtime.app.copyToClipboard(step.session.report)
                     step.copied = true
@@ -203,6 +210,7 @@ EvidenceStep {
         compact: true
         text: qsTr("候选摘要（可选）")
         iconName: "chevron-right"
+        iconRotation: step.optionalOpen ? 90 : 0
         onClicked: step.optionalOpen = !step.optionalOpen
         Accessible.description: step.optionalOpen ? qsTr("收起") : qsTr("展开")
     }
@@ -218,7 +226,11 @@ EvidenceStep {
                 objectName: "previewTemplateObservationButton"
                 text: qsTr("预览候选摘要")
                 enabled: !!step.evidence && !step.evidence.busy && step.session.saved && step.session.fileSaved
-                onClicked: step.evidence.previewTemplateObservation()
+                busy: step.previewStarted && step.evidenceBusy
+                onClicked: {
+                    step.evidence.previewTemplateObservation()
+                    step.previewStarted = step.evidenceBusy
+                }
             }
             EvidenceHint {
                 text: qsTr("预览只针对最近一轮，要在下一轮或重开软件前处理。确认后会复制摘要并打开 GitHub 提交页；也可以把复制的 JSON 存成文件一起回传，不必发 Issue。")

@@ -142,7 +142,13 @@ Item {
                 ctx.strokeStyle = root.ringColor
                 ctx.lineCap = "round"
             }
-            if (root.lapProgress > 0) {
+            if (root.shown <= 0) {
+                // UI Moments card 16: at 0 the cap stays at the top as a dot.
+                ctx.fillStyle = headFill || root.ringColor
+                ctx.beginPath()
+                ctx.arc(cx, cy - radius, ctx.lineWidth / 2, 0, Math.PI * 2, false)
+                ctx.fill()
+            } else if (root.lapProgress > 0) {
                 const end = -Math.PI / 2 + Math.PI * 2 * root.lapProgress
                 ctx.beginPath()
                 ctx.arc(cx, cy, radius, -Math.PI / 2, end, false)
@@ -162,14 +168,14 @@ Item {
         anchors.centerIn: parent
         spacing: 4
 
-        Text {
+        RollingNumber {
+            objectName: "progressRingLabel"
             text: root.label
             color: Theme.eorzea ? Theme.headingColor : Theme.textPrimary
             font.family: Theme.numFamily
             font.pixelSize: Theme.fs(40)
             font.weight: Theme.figureWeight(true)
             font.features: ({ "tnum": 1 })
-            horizontalAlignment: Text.AlignHCenter
             Layout.alignment: Qt.AlignHCenter
         }
 

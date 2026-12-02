@@ -140,6 +140,15 @@ QtObject {
                                      && Runtime.app.templateObservationActionEnabled
                                      && !Runtime.app.captureCommandBusy
 
+    // Which button started the capture command now under way: only that one shows
+    // the turning ring, though every button waits on the same flag. "" for a
+    // command started elsewhere (the main window, the float).
+    property string commandBy: ""
+    readonly property bool commandBusy: Runtime.app.captureCommandBusy
+    onCommandBusyChanged: if (!commandBusy) commandBy = ""
+    // Call right after the button's action: the command flag is raised at once.
+    function claimCommand(name) { session.commandBy = session.commandBusy ? name : "" }
+
     // ------------------------------------------------------ the clock --
     readonly property EvidenceClock clock: EvidenceClock {}
     readonly property int elapsedSeconds: blank ? 0 : clock.elapsedSeconds

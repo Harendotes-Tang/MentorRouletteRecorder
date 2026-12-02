@@ -92,25 +92,47 @@ Item {
             Layout.fillHeight: true
             spacing: 24
 
-            ColumnLayout {
-                objectName: "settingsNav"
+            // Card 02 (Day Picker), as in the main sidebar: one plate (NavPlate) glides to
+            // the chosen tab. The entries sit in a layout of their own inside a plain item,
+            // so the plate is not one of its rows.
+            Item {
                 Layout.preferredWidth: page.navWidth
                 Layout.maximumWidth: page.navWidth
                 Layout.alignment: Qt.AlignTop
-                spacing: 2
+                implicitHeight: settingsNav.implicitHeight
 
-                Repeater {
-                    model: page.tabs
+                NavPlate {
+                    objectName: "settingsTabPlate"
+                    width: parent.width
+                    target: {
+                        const row = page.tabs.findIndex(tab => tab.id === page.currentTab)
+                        const entry = row >= 0 && row < settingsTabs.count ? settingsTabs.itemAt(row) : null
+                        return entry && entry.visible ? entry : null
+                    }
+                }
 
-                    delegate: NavItem {
-                        required property var modelData
+                ColumnLayout {
+                    id: settingsNav
+                    objectName: "settingsNav"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    spacing: 2
 
-                        objectName: "settingsTab_" + modelData.id
-                        Layout.fillWidth: true
-                        label: modelData.label
-                        sub: modelData.sub
-                        current: page.currentTab === modelData.id
-                        onClicked: page.selectTab(modelData.id)
+                    Repeater {
+                        id: settingsTabs
+                        model: page.tabs
+
+                        delegate: NavItem {
+                            required property var modelData
+
+                            objectName: "settingsTab_" + modelData.id
+                            Layout.fillWidth: true
+                            label: modelData.label
+                            sub: modelData.sub
+                            current: page.currentTab === modelData.id
+                            plateExternal: true
+                            onClicked: page.selectTab(modelData.id)
+                        }
                     }
                 }
             }

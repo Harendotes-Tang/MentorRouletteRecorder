@@ -86,6 +86,7 @@ ColumnLayout {
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
             elide: Text.ElideRight
+            ElideTip {}
         }
 
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }

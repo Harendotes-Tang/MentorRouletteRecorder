@@ -436,6 +436,10 @@ private slots:
         QTest::mouseMove(scene.window(), centre(findVisualItem(types, QStringLiteral("shareDonutRow1"))));
         QTRY_COMPARE(types->property("highlightedKey").toString(), QString::fromUtf8("category:行会令"));
         QCOMPARE(text(types, "shareDonutNumber"), QStringLiteral("30"));
+        // The figure is the rolling one (ControlMotionTests covers its roll); this
+        // scene reduces motion, so here it is simply there.
+        const QVariant rolling = findVisualItem(types, QStringLiteral("shareDonutNumber"))->property("rolling");
+        QVERIFY(rolling.isValid() && !rolling.toBool());
         QCOMPARE(text(types, "shareDonutCaption"), guildhests);
         QVERIFY(findVisualItem(types, QStringLiteral("shareDonutShare"))->isVisible());
         QCOMPARE(text(types, "shareDonutShare"), QStringLiteral("30.0%"));

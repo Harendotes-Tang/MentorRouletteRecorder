@@ -7,6 +7,38 @@ Rectangle {
     id: root
 
     property real ratio: 0
+    // The fill glides to a new ratio instead of jumping (a download bar fed once a
+    // second, a count that grew). With growsIn it also rises from nothing when the
+    // bar is created, `delay` ms late, so a column of bars fills one after another.
+    property bool growsIn: false
+    property int delay: 0
+    readonly property bool feedbackVisible: visible && (!Window.window || Window.window.visible)
+    property real shownRatio: Math.max(0, Math.min(1, ratio))
+    property real grown: 1
+    readonly property bool growing: entrance.running
+    Behavior on shownRatio { enabled: root.feedbackVisible && Theme.motion;
+        NumberAnimation { duration: Theme.motionTrendHeight; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
+    }
+    SequentialAnimation {
+        id: entrance
+        PauseAnimation { duration: root.delay }
+        NumberAnimation { target: root; property: "grown"; from: 0; to: 1; duration: Theme.motionTrendHeight; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
+        onStopped: root.grown = 1
+    }
+    Component.onCompleted: {
+        if (growsIn && Theme.motion && feedbackVisible) {
+            grown = 0
+            entrance.start()
+        }
+    }
+    onFeedbackVisibleChanged: if (!feedbackVisible) entrance.stop()
+    Connections {
+        target: Theme
+        function onMotionChanged() {
+            if (!Theme.motion)
+                entrance.stop()
+        }
+    }
 
     implicitHeight: 8
     radius: Theme.eorzea ? Theme.radiusXxs : 4
@@ -23,7 +55,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.margins: Theme.eorzea ? 1 : 0
         width: Math.max(0, (parent.width - (Theme.eorzea ? 2 : 0))
-                        * Math.max(0, Math.min(1, root.ratio)))
+                        * root.shownRatio * root.grown)
         radius: Theme.eorzea ? 0 : parent.radius
 
         gradient: Gradient {

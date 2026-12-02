@@ -25,22 +25,15 @@ Card {
         AppToolTip { visible: titleHover.hovered && titleText.truncated; text: root.title }
     }
 
-    Text {
-        id: valueText
+    // A changed value rolls to the new one instead of snapping.
+    RollingNumber {
+        objectName: "statCardValue"
         Layout.fillWidth: true
         text: root.value
-        // A changed value fades once instead of snapping.
-        onTextChanged: if (Theme.motion) pulse.restart()
-        SequentialAnimation {
-            id: pulse
-            NumberAnimation { target: valueText; property: "opacity"; to: 0.35; duration: Theme.motionFast }
-            NumberAnimation { target: valueText; property: "opacity"; to: 1; duration: Theme.motionMedium; easing.type: Easing.OutCubic }
-        }
         color: Theme.eorzea ? Theme.headingColor : Theme.textPrimary
         font.family: Theme.numFamily
         font.pixelSize: Theme.fs(26)
         font.weight: Theme.figureWeight(true)
         font.features: ({ "tnum": 1 })
-        elide: Text.ElideRight
     }
 }

@@ -218,15 +218,35 @@ Item {
         return out
     }
 
+    // ------------------------------------------------------ 高度错峰 --
+    // UI Moments card 07: when only the heights change, the bars set off one
+    // after another from left to right, each easing out on its own; the whole
+    // spread is kept short however many bars there are. Merge, split and zoom
+    // stay one motion on one clock (owner, 2026-11-16).
+    readonly property int heightDuration: Theme.motionTrendHeight
+    readonly property real heightStagger: bars.length > 1 ? Math.min(40, 240 / (bars.length - 1)) : 0
+    readonly property real heightSpan: heightDuration + heightStagger * Math.max(0, bars.length - 1)
+
+    /// How far bar `k` is through its own height change at the clock's progress:
+    /// 0 at the first frame and 1 at the last for every bar.
+    function heightShare(k) {
+        if (trendLayer.phase !== "height" || trendLayer.heightDuration <= 0)
+            return trendLayer.progress
+        const t = (trendLayer.progress * trendLayer.heightSpan - k * trendLayer.heightStagger) / trendLayer.heightDuration
+        const local = Math.max(0, Math.min(1, t))
+        return 1 - Math.pow(1 - local, 3)
+    }
+
     /// The bars of the running motion as this frame shows them.
     function movingBars() {
         const at = trendLayer.progress
         const out = []
         for (let k = 0; k < trendLayer.bars.length; ++k) {
             const entry = trendLayer.bars[k]
+            const rise = trendLayer.heightShare(k)
             out.push({ s: entry.s0 + (entry.s1 - entry.s0) * at,
                        e: entry.e0 + (entry.e1 - entry.e0) * at,
-                       h: entry.h0 + (entry.h1 - entry.h0) * at,
+                       h: entry.h0 + (entry.h1 - entry.h0) * rise,
                        t0: entry.t0, t1: entry.t1 })
         }
         return out
@@ -428,11 +448,12 @@ Item {
         property: "progress"
         from: 0
         to: 1
-        // Heights alone settle quickly; bars that travel take the slower curve
-        // that starts and ends gently.
-        duration: trendLayer.phase === "height" ? Theme.motionTrendHeight : Theme.motionTrendMorph
-        easing.type: Easing.Bezier
-        easing.bezierCurve: trendLayer.phase === "height" ? Theme.curveStandard : Theme.curveMorph
+        // Heights alone settle quickly, staggered: the clock runs evenly and each
+        // bar eases on its own (heightShare). Bars that travel take the slower
+        // curve that starts and ends gently.
+        duration: trendLayer.phase === "height" ? Math.round(trendLayer.heightSpan) : Theme.motionTrendMorph
+        easing.type: trendLayer.phase === "height" ? Easing.Linear : Easing.Bezier
+        easing.bezierCurve: Theme.curveMorph
         // Emitted when the motion ran to its end, not when stop() replaced it.
         onFinished: trendLayer.stop()
     }
@@ -464,7 +485,7 @@ Item {
             // What the slot leaves for the bar once Qt Graphs' margin is taken off.
             readonly property real room: Math.max(0, (bar.slotEnd - bar.slotStart) * trendLayer.width
                                                      - trendLayer.barMargin)
-            readonly property real share: bar.entry.h0 + (bar.entry.h1 - bar.entry.h0) * trendLayer.progress
+            readonly property real share: bar.entry.h0 + (bar.entry.h1 - bar.entry.h0) * trendLayer.heightShare(bar.index)
 
             x: bar.slotStart * trendLayer.width + (bar.room - bar.width) / 2
             y: trendLayer.height - bar.height

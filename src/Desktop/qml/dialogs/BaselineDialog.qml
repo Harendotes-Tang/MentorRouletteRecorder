@@ -32,6 +32,8 @@ MotionDialog {
     /// The guide sent a save since it was opened. An accepted save closes it, so
     /// while it is still open and not saving, that save was refused.
     property bool saveSent: false
+    /// The save out was sent by 从 0 开始 rather than 保存并开始: only that button shows it as busy.
+    property bool skipping: false
 
     // The goal goes out with the answer; goalCount stays bound to the goal in
     // force, so the next opening offers that one.
@@ -190,6 +192,7 @@ MotionDialog {
         }
 
         Text {
+            id: baselineWaitingLabel
             objectName: "baselineWaitingText"
             Layout.fillWidth: true
             visible: !dialog.settingsLoaded
@@ -197,6 +200,12 @@ MotionDialog {
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
             wrapMode: Text.WordWrap
+            leftPadding: baselineWaitingMark.width + 6
+            BusyMark {
+                id: baselineWaitingMark
+                visible: baselineWaitingLabel.visible
+                y: Math.round((baselineWaitingLabel.font.pixelSize * 1.35 - height) / 2)
+            }
         }
 
         Text {
@@ -226,6 +235,7 @@ MotionDialog {
                 objectName: "baselineSkipButton"
                 text: qsTr("从 0 开始")
                 enabled: dialog.settingsLoaded && !dialog.saving && !dialog.busy
+                busy: dialog.saving && dialog.skipping
                 // The goal shown, not the one stored: it may have been changed
                 // here (audit 2026-10-03, DT6-X2).
                 onClicked: {
@@ -234,6 +244,7 @@ MotionDialog {
                         dialog.errorText = qsTr("目标值必须是大于 0 的整数。")
                         return
                     }
+                    dialog.skipping = true
                     dialog.beginSave()
                     dialog.skipped(Math.floor(goal),
                                    dialog.reopened ? QT_TRANSLATE_NOOP("SystemReason", "在设置中改为从 0 开始")
@@ -264,6 +275,7 @@ MotionDialog {
                 variant: "primary"
                 enabled: dialog.settingsLoaded && !dialog.saving && !dialog.busy
                 text: dialog.saving ? qsTr("保存中…") : qsTr("保存并开始")
+                busy: dialog.saving && !dialog.skipping
                 onClicked: {
                     const parsed = dialog.typedBaseline
                     const goal = Number(dialog.goalText)
@@ -275,6 +287,7 @@ MotionDialog {
                         dialog.errorText = qsTr("目标值必须是大于 0 的整数。")
                         return
                     }
+                    dialog.skipping = false
                     dialog.beginSave()
                     dialog.saved(Math.floor(parsed), Math.floor(goal),
                                  dialog.reopened ? QT_TRANSLATE_NOOP("SystemReason", "在设置中重新填写起始次数")

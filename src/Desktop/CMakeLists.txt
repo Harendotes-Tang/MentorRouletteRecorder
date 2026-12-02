@@ -310,6 +310,7 @@ set(MR_QML_FILES
     qml/charts/ShareDonut.qml
     qml/charts/ShareDonutHead.qml
     qml/components/AppButton.qml
+    qml/components/BusyMark.qml
     qml/components/Card.qml
     qml/components/CardKicker.qml
     qml/components/CharacterIdentityPrompt.qml
@@ -325,16 +326,22 @@ set(MR_QML_FILES
     qml/components/CapCell.qml
     qml/components/CategoryIcon.qml
     qml/components/Chip.qml
+    qml/components/ChoiceGlide.qml
+    qml/components/ChoiceGlideWindow.qml
     qml/components/DateField.qml
     qml/components/HistoryFilterButton.qml
     qml/components/HistoryDateFilter.qml
     qml/components/HistoryRegionFilter.qml
     qml/components/DialogFrame.qml
+    qml/components/ElideTip.qml
     qml/components/Entrance.qml
     qml/components/MotionDialog.qml
     qml/components/FieldLabel.qml
     qml/components/HeadingLabel.qml
     qml/components/HistoryCell.qml
+    qml/components/HistoryReflectionNote.qml
+    qml/components/HistoryRunCells.qml
+    qml/components/HistorySharePage.qml
     qml/components/HistoryColumnsDialog.qml
     qml/components/HistoryTableHeader.qml
     qml/calibration/ImportCalibrationCodeDialog.qml
@@ -352,6 +359,8 @@ set(MR_QML_FILES
     qml/components/PillSwitch.qml
     qml/components/ChartTip.qml
     qml/components/AppToolTip.qml
+    qml/components/PopupPlacement.qml
+    qml/components/PopMark.qml
     qml/components/ProgressRing.qml
     qml/components/AchievementConfetti.qml
     qml/overlay/StatisticsFloatingWindow.qml
@@ -385,11 +394,13 @@ set(MR_QML_FILES
     qml/components/RecordingWarningWindow.qml
     qml/components/PendingWorkContent.qml
     qml/components/ReflectionCard.qml
+    qml/components/KeyedRows.qml
     qml/components/ReflectionShareCard.qml
     qml/components/ReflectionShareEntry.qml
     qml/components/ReflectionShareHeading.qml
     qml/components/ReleaseNotesEntry.qml
     qml/components/RoleIcon.qml
+    qml/components/RollingNumber.qml
     qml/components/SegmentedControl.qml
     qml/components/SelectionCheckBox.qml
     qml/components/StackedResultBar.qml
@@ -406,6 +417,59 @@ set(MR_QML_FILES
     qml/components/StyledTextArea.qml
     qml/components/StyledTextField.qml
     qml/components/Tag.qml
+    qml/components/TapBurst.qml
+    qml/motion/MotionBarChart.qml
+    qml/motion/MotionBottomSheet.qml
+    qml/motion/MotionBurst.qml
+    qml/motion/MotionCheckMark.qml
+    qml/motion/MotionChecklist.qml
+    qml/motion/MotionChevron.qml
+    qml/motion/MotionCloudTransfer.qml
+    qml/motion/MotionCurveLoader.qml
+    qml/motion/MotionDialogEnter.qml
+    qml/motion/MotionDialogExit.qml
+    qml/motion/MotionDotMatrix.qml
+    qml/motion/MotionDragRipple.qml
+    qml/motion/MotionDropLine.qml
+    qml/motion/MotionDropdownEnter.qml
+    qml/motion/MotionDropdownExit.qml
+    qml/motion/MotionFabMenu.qml
+    qml/motion/MotionFieldStatus.qml
+    qml/motion/MotionFollowButton.qml
+    qml/motion/MotionGauge.qml
+    qml/motion/MotionIconLoader.qml
+    qml/motion/MotionInkFill.qml
+    qml/motion/MotionLayoutSwitch.qml
+    qml/motion/MotionLevelSlider.qml
+    qml/motion/MotionLineChart.qml
+    qml/motion/MotionOtp.qml
+    qml/motion/MotionPop.qml
+    qml/motion/MotionPopupEnter.qml
+    qml/motion/MotionPopupExit.qml
+    qml/motion/MotionProgressBar.qml
+    qml/motion/MotionRadioGroup.qml
+    qml/motion/MotionRangeSlider.qml
+    qml/motion/MotionReaction.qml
+    qml/motion/MotionReorder.qml
+    qml/motion/MotionRing.qml
+    qml/motion/MotionRippleLean.qml
+    qml/motion/MotionRollingNumber.qml
+    qml/motion/MotionRowHighlight.qml
+    qml/motion/MotionRowReveal.qml
+    qml/motion/MotionSearchReveal.qml
+    qml/motion/MotionSelectionSlide.qml
+    qml/motion/MotionShockwave.qml
+    qml/motion/MotionShimmer.qml
+    qml/motion/MotionSignalBars.qml
+    qml/motion/MotionSlide.qml
+    qml/motion/MotionSpinSettle.qml
+    qml/motion/MotionSpinner.qml
+    qml/motion/MotionSquircleLoader.qml
+    qml/motion/MotionSyncIcon.qml
+    qml/motion/MotionToggle.qml
+    qml/motion/MotionTypingDots.qml
+    qml/motion/MotionValueRoll.qml
+    qml/motion/MotionVoiceOrb.qml
     qml/components/ThemeReveal.qml
     qml/components/TimeField.qml
     qml/components/PageNumberInput.qml
@@ -449,6 +513,7 @@ set(MR_QML_FILES
     qml/components/DutyGuideAction.qml
     qml/components/MultiFilterButton.qml
     qml/components/ActionMenuButton.qml
+    qml/components/CompassLoader.qml
     qml/components/ContentTypeTag.qml
     qml/dialogs/DutyCommunityDialog.qml
     qml/dialogs/DutyCommunityToolbar.qml
@@ -791,7 +856,10 @@ qt_add_qml_module(MentorRecorder.Desktop
     RESOURCE_PREFIX /qt/qml
     NO_IMPORT_SCAN
     SOURCES cpp/QmlRuntime.h cpp/QmlRuntime.cpp cpp/PopupMotion.h cpp/PopupMotion.cpp
-    QML_FILES ${MR_QML_FILES})
+    QML_FILES ${MR_QML_FILES}
+    # MotionShockwave's compiled shader, loaded from beside the component. It is
+    # built in the kit (tools/build_shaders.py), so no Qt Shader Tools here.
+    RESOURCES qml/motion/MotionShockwave.frag.qsb)
 
 # ---------------------------------------------------------------------------
 # Interface translations (界面语言).

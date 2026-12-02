@@ -101,6 +101,7 @@ Item {
                     width: 10
                     height: 10
                     rotation: entryRoot.expanded ? 270 : 90
+                    Behavior on rotation { enabled: Theme.motion; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
                     source: Lucide.source("chevron-right", Theme.accentStrong)
                     sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
                 }
@@ -175,6 +176,7 @@ Item {
                     width: 10
                     height: 10
                     rotation: entryRoot.expanded ? 270 : 90
+                    Behavior on rotation { enabled: Theme.motion; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
                     source: Lucide.source("chevron-right", Theme.accentStrong)
                     sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
                 }

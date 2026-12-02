@@ -2251,9 +2251,11 @@ SHA256：%3</translation>
         <source>以后再说</source>
         <translation>あとで</translation>
     </message>
-    <message>
-        <source>它已经有 %1 条记录，现在不计入任何角色的进度。</source>
-        <translation>すでに %1 件の記録がありますが、今はどのキャラクターの進捗にも含まれていません。</translation>
+    <message numerus="yes">
+        <source>它已经有 %Ln 条记录，现在不计入任何角色的进度。</source>
+        <translation>
+            <numerusform>すでに %Ln 件の記録がありますが、今はどのキャラクターの進捗にも含まれていません。</numerusform>
+        </translation>
     </message>
     <message>
         <source>在你说明之前，它的记录不计入任何角色的进度。</source>
@@ -2263,9 +2265,11 @@ SHA256：%3</translation>
         <source>说明它是哪个角色后，这些记录会自动归到那个角色名下。</source>
         <translation>どのキャラクターか指定すると、これらの記録は自動的にそのキャラクターに振り分けられます。</translation>
     </message>
-    <message>
-        <source>另外还有 %1 个角色等待说明，回答完这一个再问下一个。</source>
-        <translation>ほかに %1 人のキャラクターが指定待ちです。このキャラクターに答えると次を尋ねます。</translation>
+    <message numerus="yes">
+        <source>另外还有 %Ln 个角色等待说明，回答完这一个再问下一个。</source>
+        <translation>
+            <numerusform>ほかに %Ln 人のキャラクターが指定待ちです。このキャラクターに答えると次を尋ねます。</numerusform>
+        </translation>
     </message>
     <message>
         <source>这是一个新角色</source>
@@ -5449,9 +5453,11 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>DashboardPage</name>
-    <message>
-        <source>%1 条</source>
-        <translation>%1 件</translation>
+    <message numerus="yes">
+        <source>%Ln 条</source>
+        <translation>
+            <numerusform>%Ln 件</numerusform>
+        </translation>
     </message>
     <message>
         <source>笔记数据尚未加载，请稍后再试</source>
@@ -6092,10 +6098,6 @@ SHA256：%3</translation>
     <message>
         <source>点赞 %1</source>
         <translation>いいね %1</translation>
-    </message>
-    <message>
-        <source>在 GitHub 上给这一条点 👍（需要登录 GitHub），点赞数大约半小时后更新</source>
-        <translation>GitHub でこの項目に 👍 を付けます（GitHub へのサインインが必要です）。いいねの数は 30 分ほどで更新されます。</translation>
     </message>
     <message>
         <source>宏内容</source>
@@ -7101,9 +7103,11 @@ SHA256：%3</translation>
         <source>全选</source>
         <translation>すべて選択</translation>
     </message>
-    <message>
-        <source>%1 项</source>
-        <translation>%1 件</translation>
+    <message numerus="yes">
+        <source>%Ln 项</source>
+        <translation>
+            <numerusform>%Ln 件</numerusform>
+        </translation>
     </message>
     <message>
         <source>%1 / %2 项</source>
@@ -7189,21 +7193,27 @@ SHA256：%3</translation>
         <source>正文几乎一样的条目收在这里，只是提示音、空格或个别字不同。</source>
         <translation>本文がほぼ同じ項目をここにまとめています。効果音、空白、一部の文字だけが異なります。</translation>
     </message>
-    <message>
-        <source>%1 个赞</source>
-        <translation>いいね %1 件</translation>
+    <message numerus="yes">
+        <source>%Ln 个赞</source>
+        <translation>
+            <numerusform>いいね %Ln 件</numerusform>
+        </translation>
     </message>
     <message>
         <source>还有 %1 项</source>
         <translation>あと %1 件</translation>
     </message>
-    <message>
-        <source>另有 %1 项是其它区服或语言的</source>
-        <translation>ほかのリージョンまたは言語の内容が %1 件あります</translation>
+    <message numerus="yes">
+        <source>另有 %Ln 项是其它区服或语言的</source>
+        <translation>
+            <numerusform>ほかのリージョンまたは言語の内容が %Ln 件あります</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>「全部」里共有 %1 项匹配</source>
-        <translation>「すべて」では %1 件が一致</translation>
+    <message numerus="yes">
+        <source>「全部」里共有 %Ln 项匹配</source>
+        <translation>
+            <numerusform>「すべて」では %Ln 件が一致</numerusform>
+        </translation>
     </message>
     <message>
         <source>查看全部 %1 项</source>
@@ -9929,18 +9939,6 @@ SHA256：%3</translation>
         <translation>開始日が終了日より後のため、絞り込みは更新されていません。</translation>
     </message>
     <message>
-        <source>勾选记录 %1 %2</source>
-        <translation>記録 %1 %2 をチェック</translation>
-    </message>
-    <message>
-        <source>%1 · %2级</source>
-        <translation>%1 · Lv%2</translation>
-    </message>
-    <message>
-        <source>未识别</source>
-        <translation>未識別</translation>
-    </message>
-    <message>
         <source>待补充</source>
         <translation>要補完</translation>
     </message>
@@ -9971,6 +9969,30 @@ SHA256：%3</translation>
     <message>
         <source>勾选全部 %1 条</source>
         <translation>%1 件すべてチェック</translation>
+    </message>
+    <message>
+        <source>收起全部心得</source>
+        <translation>メモをすべて閉じる</translation>
+    </message>
+    <message>
+        <source>展开全部心得</source>
+        <translation>メモをすべて展開</translation>
+    </message>
+    <message>
+        <source>每条心得显示前 %1 行；点某一行的“有笔记”查看全文。</source>
+        <translation>各メモの最初の %1 行を表示します。全文は行の「メモあり」をクリックしてください。</translation>
+    </message>
+    <message>
+        <source>正在保存…</source>
+        <translation>保存中…</translation>
+    </message>
+    <message>
+        <source>保存本页为图片</source>
+        <translation>このページを画像で保存</translation>
+    </message>
+    <message>
+        <source>把这一页的记录保存成一张 PNG 图片；已展开的心得会完整显示。</source>
+        <translation>このページの記録を 1 枚の PNG 画像として保存します。展開中のメモは全文が入ります。</translation>
     </message>
     <message>
         <source>上一页</source>
@@ -10073,10 +10095,6 @@ SHA256：%3</translation>
         <translation>絞り込みを解除</translation>
     </message>
     <message>
-        <source>：</source>
-        <translation>：</translation>
-    </message>
-    <message>
         <source>软件记下了这一局，但没能确定结局，请打开记录确认结果。</source>
         <translation>この回は記録されましたが、結果を判定できませんでした。記録を開いて結果を確認してください。</translation>
     </message>
@@ -10103,14 +10121,6 @@ SHA256：%3</translation>
     <message>
         <source>这条记录是手动新增的。</source>
         <translation>この記録は手動で追加したものです。</translation>
-    </message>
-    <message>
-        <source>展开心得</source>
-        <translation>メモを展開</translation>
-    </message>
-    <message>
-        <source>收起心得</source>
-        <translation>メモを折りたたむ</translation>
     </message>
 </context>
 <context>
@@ -10209,6 +10219,64 @@ SHA256：%3</translation>
     <message>
         <source>确认迁移</source>
         <translation>移行を確定</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryRunCells</name>
+    <message>
+        <source>勾选记录 %1 %2</source>
+        <translation>記録 %1 %2 をチェック</translation>
+    </message>
+    <message>
+        <source>未知副本</source>
+        <translation>不明なコンテンツ</translation>
+    </message>
+    <message>
+        <source>%1 · %2级</source>
+        <translation>%1 · Lv%2</translation>
+    </message>
+    <message>
+        <source>未识别</source>
+        <translation>未識別</translation>
+    </message>
+    <message>
+        <source>未知</source>
+        <translation>不明</translation>
+    </message>
+    <message>
+        <source>：</source>
+        <translation>：</translation>
+    </message>
+    <message>
+        <source>有笔记</source>
+        <translation>メモあり</translation>
+    </message>
+    <message>
+        <source>收起心得</source>
+        <translation>メモを折りたたむ</translation>
+    </message>
+    <message>
+        <source>展开心得</source>
+        <translation>メモを展開</translation>
+    </message>
+</context>
+<context>
+    <name>HistorySharePage</name>
+    <message>
+        <source>导随历史记录_%1_第%2页</source>
+        <translation>メンタールーレット履歴_%1_%2ページ</translation>
+    </message>
+    <message>
+        <source>导随记录 · 历史记录</source>
+        <translation>メンタールーレット記録 · 履歴</translation>
+    </message>
+    <message>
+        <source>第 %1 / %2 页 · 共 %3 条</source>
+        <translation>%1 / %2 ページ · 全%3件</translation>
+    </message>
+    <message>
+        <source>导出于 %1 · Powered by 导随记录器</source>
+        <translation>出力日：%1 · Powered by メンターレコーダー</translation>
     </message>
 </context>
 <context>
@@ -12614,9 +12682,11 @@ SHA256：%3</translation>
         <source>修改</source>
         <translation>変更</translation>
     </message>
-    <message>
-        <source>另有 %1 条记录没有分配角色，不计入任何角色的进度。可在历史记录中筛选「未分配」后分配。</source>
-        <translation>ほかに %1 件の記録がどのキャラクターにも割り当てられておらず、だれの進捗にも数えられていません。履歴で「未割り当て」に絞り込むと割り当てられます。</translation>
+    <message numerus="yes">
+        <source>另有 %Ln 条记录没有分配角色，不计入任何角色的进度。可在历史记录中筛选「未分配」后分配。</source>
+        <translation>
+            <numerusform>ほかに %Ln 件の記録がどのキャラクターにも割り当てられておらず、だれの進捗にも数えられていません。履歴で「未割り当て」に絞り込むと割り当てられます。</numerusform>
+        </translation>
     </message>
 </context>
 <context>

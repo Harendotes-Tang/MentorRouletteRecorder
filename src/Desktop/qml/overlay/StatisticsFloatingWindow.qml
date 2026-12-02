@@ -227,6 +227,7 @@ Window {
                     text: qsTr("导随统计")
                     color: Theme.textSecondary
                     elide: Text.ElideRight
+                    ElideTip { floating: true }
                     font.pixelSize: Theme.fs(11.5)
                     font.weight: Font.DemiBold
                     font.letterSpacing: 0.4

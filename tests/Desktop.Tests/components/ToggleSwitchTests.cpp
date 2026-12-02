@@ -138,6 +138,36 @@ private slots:
             QVERIFY(scene.window()->grabWindow().save(QDir(evidence).filePath(QStringLiteral("toggle-%1.png").arg(style))));
         }
     }
+    void knobIsDrawnOnItsTrack_data()
+    {
+        QTest::addColumn<QString>("style");
+        QTest::newRow("classic") << QStringLiteral("classic");
+        QTest::newRow("eorzea") << QStringLiteral("eorzea");
+        QTest::newRow("harendotes") << QStringLiteral("harendotes");
+    }
+    // The knob once took a colour mixed from text and was not drawn at all in the eorzea
+    // style: the switch showed as an empty box. Off and on, it must stand out from its track.
+    void knobIsDrawnOnItsTrack()
+    {
+        QFETCH(QString, style);
+        ToggleScene scene;
+        QVERIFY2(scene.create(style), qPrintable(scene.errors));
+        auto *toggle = scene.item("toggle");
+        auto *knob = scene.item("toggleKnob");
+        QVERIFY(toggle && knob);
+        for (const bool on : {false, true}) {
+            toggle->setProperty("checked", on);
+            QTRY_VERIFY(!toggle->property("moving").toBool());
+            const QImage frame = scene.window()->grabWindow();
+            const QPointF knobCentre = knob->mapToScene(QPointF(knob->width() / 2, knob->height() / 2));
+            // The far end of the track, where the knob is not.
+            const QPointF bare = toggle->mapToScene(
+                QPointF(on ? knob->width() / 2 + 2 : toggle->width() - knob->width() / 2 - 2, toggle->height() / 2));
+            const qreal scale = frame.devicePixelRatio();
+            QVERIFY2(frame.pixelColor((knobCentre * scale).toPoint()) != frame.pixelColor((bare * scale).toPoint()),
+                     qPrintable(QStringLiteral("%1, %2").arg(style, on ? QStringLiteral("on") : QStringLiteral("off"))));
+        }
+    }
     void disabledSwitchIsSkippedAndDoesNotActivate()
     {
         ToggleScene scene;

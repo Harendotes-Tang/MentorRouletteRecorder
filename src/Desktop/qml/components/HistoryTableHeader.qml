@@ -9,9 +9,9 @@ import "Lucide.js" as Lucide
 // same layout, so header and cells never drift apart.
 //
 // A click on a title sorts by that column, as before. Holding a title and
-// moving sideways lifts it onto a raised plate and carries it along the header;
-// the other titles slide aside to open its slot and a line across header and
-// rows marks where it will land. The 7 px strip at a title's right edge is the
+// moving sideways lifts it onto a small raised plate, no wider than its text,
+// that follows the pointer; the other titles stay over their columns and a line
+// across header and rows marks where it will land. The 7 px strip at a title's right edge is the
 // width handle (the pointer turns into a split cursor there): dragging it
 // resizes the column live, rows included, with a line down the new edge; a
 // double click on it returns the column to its default width. Neither drag can
@@ -44,6 +44,12 @@ Rectangle {
     property int dragFrom: -1
     property int dragTo: -1
     property real dragOffset: 0
+    /// Where in its cell the carried title was taken hold of; its plate centres there.
+    property real dragGrip: 0
+    /// The carried title has been let go and is settling into its slot (or back
+    /// into its own after a cancel); the order changes when it has landed.
+    property bool dropping: false
+    property bool dropCommits: false
 
     signal sortRequested(string key)
     signal customizeRequested()
@@ -53,12 +59,18 @@ Rectangle {
            ? (Theme.dark ? "#2e000000" : "#14785c28")
            : "transparent"
 
-    /// How far the title at \a index slides to open the slot for the one being carried.
+    /// How far the title at \a index is moved by the carry. While a title is carried
+    /// the others stay over their columns, so header and rows never drift apart and
+    /// nothing slides under the plate; the gap it would land in is only marked (the
+    /// drop line, the neighbours leaning away: motion/MotionDragRipple). Once it is
+    /// let go the titles open the slot it lands in.
     function shiftFor(index) {
         if (header.dragFrom < 0 || index === header.dragFrom)
             return 0
         const carried = header.layout[header.dragKey]
         if (!carried)
+            return 0
+        if (!header.dropping)
             return 0
         if (header.dragFrom < header.dragTo && index > header.dragFrom && index <= header.dragTo)
             return -carried.width
@@ -81,15 +93,86 @@ Rectangle {
         }
         return index
     }
-    /// x of the drop guide: the far edge of the title the carried one will pass.
+    /// x of the drop line: the gap before the title that will follow the carried one.
     function dropGuideX() {
         if (header.dragFrom < 0 || header.dragTo === header.dragFrom)
             return 0
-        const slot = header.layout[header.layout.keys[header.dragTo]]
-        if (!slot)
+        const keys = header.layout.keys
+        const carried = header.layout[header.dragKey]
+        if (!carried)
             return 0
-        const edge = header.dragTo > header.dragFrom ? slot.x + slot.width : slot.x
+        let others = 0
+        let edge = 0
+        for (let i = 0; i < keys.length; ++i) {
+            if (keys[i] === header.dragKey)
+                continue
+            const slot = header.layout[keys[i]]
+            const left = slot.x
+            if (others === header.dragTo) {
+                edge = left
+                break
+            }
+            edge = left + slot.width
+            ++others
+        }
         return Math.round(content.x + header.columnsOrigin + edge) - 1
+    }
+    /// How far from its own slot the carried title lands.
+    function landingOffset() {
+        const carried = header.layout[header.dragKey]
+        const target = header.layout[header.layout.keys[header.dragTo]]
+        if (!carried || !target || header.dragTo === header.dragFrom)
+            return 0
+        return (header.dragTo > header.dragFrom ? target.x + target.width - carried.width : target.x) - carried.x
+    }
+    /// The carried title is let go: it glides into its slot while the others open
+    /// it (or everything springs back), then the order changes.
+    function releaseDrag(commit) {
+        if (header.dragKey.length === 0)
+            return
+        if (!commit)
+            header.dragTo = header.dragFrom
+        header.dropCommits = commit
+        if (Theme.motionFast <= 0) {
+            header.finishDrag()
+            return
+        }
+        header.dropping = true
+        header.dragOffset = header.landingOffset()
+        dropSettle.restart()
+    }
+    function finishDrag() {
+        dropSettle.stop()
+        const key = header.dragKey
+        const to = header.dragTo
+        const commit = header.dropCommits
+        header.dropping = false
+        header.dropCommits = false
+        header.dragKey = ""
+        header.dragFrom = -1
+        header.dragTo = -1
+        header.dragOffset = 0
+        header.dragGrip = 0
+        // The move rebuilds the titles; let a handler finish its own release first.
+        if (commit && key.length > 0)
+            Qt.callLater(function() { header.controller.moveTo(key, to) })
+    }
+
+    Timer {
+        id: dropSettle
+        interval: Theme.motionFast + 20
+        onTriggered: header.finishDrag()
+    }
+
+    // The neighbours of the gap lean away from it, the nearest furthest and first.
+    MotionDragRipple {
+        id: columnRipple
+        objectName: "historyColumnRipple"
+        animated: Theme.motion
+        amplitude: 8
+        dragged: header.dropping ? -1 : header.dragFrom
+        gap: header.dragFrom < 0 || header.dropping ? -1
+             : (header.dragTo <= header.dragFrom ? header.dragTo : header.dragTo + 1)
     }
 
     // A right click anywhere on the header: the dialog.
@@ -132,26 +215,37 @@ Rectangle {
                 readonly property var slot: header.layout[key] || ({ x: 0, width: 0, maximum: 0 })
                 readonly property var column: header.catalog[key] || ({ label: key, sortKey: "", minimum: 0 })
                 readonly property bool carried: header.dragKey === key
+                /// Held in the air: the plate is as wide as the text and sits under
+                /// the pointer, so a wide column's title does not cover its neighbours.
+                readonly property bool lifted: carried && !header.dropping
+                readonly property real plateWidth: lifted ? Math.min(width, Math.ceil(headerLabel.implicitWidth) + 28) : width
+                readonly property real plateX: lifted ? Math.max(0, Math.min(width - plateWidth, header.dragGrip - plateWidth / 2)) : 0
                 readonly property bool sortable: typeof column.sortKey === "string" && column.sortKey.length > 0
                 readonly property bool sorted: sortable && header.sortField === column.sortKey
 
                 x: header.columnsOrigin + slot.x + (carried ? header.dragOffset : header.shiftFor(index))
+                // Lifted off the row while it is carried, so it never hides where it will land.
+                y: carried && !header.dropping ? -3 : 0
                 width: slot.width
                 height: parent.height
                 z: carried ? 2 : 0
                 visible: slot.width > 0
-                // The others slide aside while a title is carried; the carried
-                // one follows the pointer at once.
+                transform: MotionRippleLean { group: columnRipple; index: cell.index }
+                // The others slide while a title is carried; the carried one follows
+                // the pointer at once and glides only once it has been let go.
                 Behavior on x {
-                    enabled: header.dragKey.length > 0 && !cell.carried
-                    NumberAnimation { duration: Theme.motionFast }
+                    enabled: header.dragKey.length > 0 && (!cell.carried || header.dropping)
+                    NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
                 }
+                Behavior on y { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutBack } }
 
                 // The raised plate under a carried title.
                 Rectangle {
-                    anchors.fill: parent
-                    anchors.topMargin: 2
-                    anchors.bottomMargin: 3
+                    objectName: "historyColumnPlate_" + cell.key
+                    x: cell.plateX
+                    y: 2
+                    width: cell.plateWidth
+                    height: parent.height - 5
                     visible: cell.carried
                     radius: Theme.radiusS
                     color: Theme.surfaceRaised
@@ -162,9 +256,9 @@ Rectangle {
                 Text {
                     id: headerLabel
                     objectName: "historyColumnHeader_" + cell.key
-                    anchors.fill: parent
-                    anchors.leftMargin: 2
-                    anchors.rightMargin: cell.sorted ? 18 : 2
+                    x: cell.plateX + 2
+                    width: Math.max(0, cell.plateWidth - 2 - (cell.sorted && !cell.lifted ? 18 : 2))
+                    height: parent.height
                     text: cell.column.label
                     textFormat: Text.PlainText
                     horizontalAlignment: Text.AlignHCenter
@@ -177,16 +271,23 @@ Rectangle {
                     font.weight: Theme.eorzea ? Font.Bold : Font.Normal
                     font.letterSpacing: Theme.eorzea ? 0.7 : 0
                     elide: Text.ElideRight
+                    ElideTip {}
                 }
 
                 Image {
-                    visible: cell.sorted
+                    visible: cell.sorted && !cell.lifted
                     anchors.right: parent.right
                     anchors.rightMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
                     width: 12
                     height: 12
-                    source: Lucide.source(header.sortAscending ? "arrow-up" : "arrow-down", headerLabel.color)
+                    objectName: "historySortArrow_" + cell.key
+                    // One arrow, turned to point up for an ascending order. UI Moments
+                    // card 28 (motion/MotionSortArrow, which needs QtQuick.Shapes and is
+                    // not vendored): a half turn of 220 ms, always counter-clockwise.
+                    source: Lucide.source("arrow-down", headerLabel.color)
+                    rotation: header.sortAscending ? 180 : 0
+                    Behavior on rotation { enabled: Theme.motion; RotationAnimation { duration: Theme.motionMedium; direction: RotationAnimation.Counterclockwise; easing.type: Easing.InOutCubic } }
                     sourceSize: Qt.size(24, 24)
                     Accessible.ignored: true
                 }
@@ -206,7 +307,8 @@ Rectangle {
                     target: null
                     xAxis.enabled: true
                     yAxis.enabled: false
-                    enabled: header.resizeKey.length === 0
+                    enabled: header.resizeKey.length === 0 && !header.dropping
+                    cursorShape: Qt.ClosedHandCursor
                     // The page scrolls vertically; a sideways drag is never a flick.
                     // Neither drag of the header approves a takeover by the other.
                     grabPermissions: PointerHandler.CanTakeOverFromItems
@@ -220,20 +322,10 @@ Rectangle {
                             header.dragFrom = cell.index
                             header.dragTo = cell.index
                             header.dragOffset = 0
+                            header.dragGrip = reorder.centroid.pressPosition.x
                             return
                         }
-                        const key = header.dragKey
-                        const from = header.dragFrom
-                        const to = header.dragTo
-                        header.dragKey = ""
-                        header.dragFrom = -1
-                        header.dragTo = -1
-                        header.dragOffset = 0
-                        if (reorder.cancelled || key.length === 0 || to === from)
-                            return
-                        // The move rebuilds the titles, this one included; let
-                        // the handler finish its own release first.
-                        Qt.callLater(function() { header.controller.moveTo(key, to) })
+                        header.releaseDrag(!reorder.cancelled && header.dragTo !== header.dragFrom)
                     }
                     onTranslationChanged: {
                         if (!active)
@@ -241,10 +333,11 @@ Rectangle {
                         const slot = header.layout[cell.key]
                         if (!slot)
                             return
-                        // The title stays within the columns' width.
-                        const limit = Math.max(0, header.layout.available - slot.width)
-                        header.dragOffset = Math.max(-slot.x, Math.min(limit - slot.x, translation.x))
-                        header.dragTo = header.dropIndexFor(slot.x + header.dragOffset + slot.width / 2)
+                        // The plate stays within the columns' width.
+                        const left = slot.x + cell.plateX
+                        const limit = Math.max(0, header.layout.available - cell.plateWidth)
+                        header.dragOffset = Math.max(-left, Math.min(limit - left, translation.x))
+                        header.dragTo = header.dropIndexFor(left + header.dragOffset + cell.plateWidth / 2)
                     }
                 }
 
@@ -328,16 +421,17 @@ Rectangle {
         }
     }
 
-    // Where the carried title will land: a line across header and rows.
-    Rectangle {
+    // Where the carried title will land: a faint line across header and rows, in
+    // the gap its neighbours lean away from. Never over the title's own slot.
+    MotionDropLine {
         objectName: "historyColumnDropGuide"
-        visible: header.dragKey.length > 0 && header.dragTo !== header.dragFrom
-        x: header.dropGuideX()
+        animated: Theme.motion
+        shown: header.dragKey.length > 0 && !header.dropping && header.dragTo !== header.dragFrom
+        position: header.dropGuideX() + 1
         y: 0
-        width: 2
-        height: header.height + header.bodyHeight
+        length: header.height + header.bodyHeight
         z: 3
-        color: Theme.eorzea ? Theme.gold : Theme.accent
+        color: Qt.rgba(Theme.textPrimary.r, Theme.textPrimary.g, Theme.textPrimary.b, 0.22)
     }
 
     // The new right edge of the column being resized, across header and rows.

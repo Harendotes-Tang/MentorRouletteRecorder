@@ -87,6 +87,7 @@ MotionDialog {
             }
         }
         Label {
+            id: evidenceStatusLabel
             objectName: "evidenceStatus"
             Layout.fillWidth: true
             visible: !!dialog.evidenceController && (dialog.evidenceController.busy || dialog.evidenceController.reason.length > 0)
@@ -94,6 +95,13 @@ MotionDialog {
             color: Theme.orangeText
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
+            // While the summary is read, a turning ring leads the sentence.
+            leftPadding: evidenceBusyMark.visible ? evidenceBusyMark.width + 6 : 0
+            BusyMark {
+                id: evidenceBusyMark
+                visible: !!dialog.evidenceController && dialog.evidenceController.busy
+                y: Math.round((evidenceStatusLabel.font.pixelSize * 1.35 - height) / 2)
+            }
         }
         InsetBox {
             Layout.fillWidth: true
@@ -144,8 +152,16 @@ MotionDialog {
                 objectName: "evidenceCopyOpenButton"
                 text: qsTr("复制摘要并打开提交页")
                 variant: "primary"
+                // Copied: the tick swings in for a moment, then the copy icon returns.
+                property bool copied: false
+                iconName: copied ? "check" : "copy"
                 enabled: !!dialog.evidenceController && dialog.evidenceController.canSubmit
-                onClicked: dialog.evidenceController.copyAndOpen()
+                onClicked: {
+                    dialog.evidenceController.copyAndOpen()
+                    copied = true
+                    copiedTimer.restart()
+                }
+                Timer { id: copiedTimer; interval: 1600; onTriggered: submitButton.copied = false }
             }
             AppButton {
                 id: cancelButton

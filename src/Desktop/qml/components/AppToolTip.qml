@@ -12,6 +12,26 @@ ToolTip {
     // Longer text wraps here; the box is no wider than the wrapped text.
     property int maxTextWidth: 360
 
+    /// How long the pointer rests before the first tip of a visit shows; a
+    /// larger bubble may wait longer. Never set `delay` itself.
+    property int restDelay: Theme.tipRestDelay
+    delay: Theme.tipsWarm ? 0 : tip.restDelay
+    property bool counted: false
+    onAboutToShow: {
+        if (!tip.counted) {
+            tip.counted = true
+            Theme.tipShown()
+        }
+    }
+    function uncount() {
+        if (tip.counted) {
+            tip.counted = false
+            Theme.tipHidden()
+        }
+    }
+    onAboutToHide: tip.uncount()
+    Component.onDestruction: tip.uncount()
+
     padding: 0
     contentWidth: Math.min(label.implicitWidth, maxTextWidth)
 

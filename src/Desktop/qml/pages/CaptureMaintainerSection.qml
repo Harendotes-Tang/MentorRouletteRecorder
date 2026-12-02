@@ -100,6 +100,7 @@ ColumnLayout {
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
                 elide: Text.ElideRight
+                ElideTip {}
             }
         }
 
@@ -160,6 +161,7 @@ ColumnLayout {
                     font.pixelSize: Theme.fs(12)
                     font.bold: true
                     elide: Text.ElideRight
+                    ElideTip {}
                 }
 
                 Text {
@@ -168,6 +170,7 @@ ColumnLayout {
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(12)
                     elide: Text.ElideRight
+                    ElideTip {}
                 }
 
                 Text {

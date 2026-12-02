@@ -30,6 +30,10 @@ Button {
     property real iconStrokeWidth: 2
     // Opt-in busy feedback for an icon whose action is still in progress.
     property bool iconSpinning: false
+    // The button's own action is under way (saving, checking, exporting): a turning
+    // ring takes the icon's place, or leads the label of a button without an icon,
+    // until it is over. A sync icon that should itself turn uses iconSpinning instead.
+    property bool busy: false
     // The leading Lucide icon filled as well as stroked, and in its own colour instead of the
     // label's when iconColor is set: 提醒与宏's 已收藏 star.
     property bool iconFilled: false
@@ -41,11 +45,19 @@ Button {
     // A second Lucide icon after the label, for a button that also has a leading one: the
     // external-link mark of a link with its own icon, or a menu button's chevron.
     property string trailingIconName: ""
+    // Degrees the leading icon is turned by: the chevron of a button that folds
+    // something open (0 closed, 90 open). Not for a busy icon: that is iconSpinning.
+    property real iconRotation: 0
+    // Degrees the trailing icon is turned by: a menu button's chevron while its menu is open.
+    property real trailingIconRotation: 0
     // A short explanation shown while the pointer rests on the button, in the
     // application's bubble (AppToolTip) named after the button (<objectName>Tip);
     // empty for none. Only a button with a tip carries one.
     property string tip: ""
     readonly property int iconSize: compact ? 12 : 14
+    // The middle of the leading icon in the button's own coordinates, for an
+    // effect a page lays around it (TapBurst).
+    readonly property real iconCenterX: icon.x + icon.width / 2
     readonly property bool hasIcon: (overlayIcon.length > 0 && OverlayIcons.has(overlayIcon))
                                     || (iconName.length > 0 && Lucide.has(iconName))
     readonly property real pixelRatio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
@@ -85,13 +97,35 @@ Button {
     }
     Behavior on opacity { enabled: control.feedbackVisible && Theme.motion; SmoothedAnimation { velocity: -1; id: disabledOpacityMotion; duration: control.feedbackVisible ? Theme.motionFast : 0 } }
 
+    // A button whose icon turns into the tick ("已复制") has done what was asked:
+    // the tick swings in from small and tilted and settles a touch past its size,
+    // so the answer is seen where the pointer is. Any other icon is simply there.
+    onIconNameChanged: {
+        if (iconName !== "check")
+            return
+        // A sync icon that turns into the tick stands still first.
+        iconSpin.rest()
+        if (feedbackVisible)
+            confirmMotion.play()
+    }
+    MotionPop {
+        id: confirmMotion
+        objectName: "buttonConfirmMotion"
+        animated: Theme.motion
+        duration: Theme.motionBurst
+    }
+
+    property bool tipDismissed: false
+    onPressedChanged: if (pressed) tipDismissed = true
+    onHoveredChanged: if (!hovered) tipDismissed = false
     Loader {
         active: control.tip.length > 0
         sourceComponent: AppToolTip {
             // The Loader holds it; it is placed against the button.
             parent: control
             objectName: control.objectName.length > 0 ? control.objectName + "Tip" : ""
-            visible: control.hovered
+            // A pressed button has been found: its tip stays away until the pointer comes back.
+            visible: control.hovered && !control.tipDismissed
             text: control.tip
         }
     }
@@ -100,7 +134,7 @@ Button {
         scale: control.visualScale
         readonly property bool active: control.down || control.hovered
 
-        radius: Theme.eorzea ? Theme.radiusM : Theme.radiusS
+        radius: Theme.radiusS
         border.width: control.keyboardFocusVisible
                       ? 3
                       : (control.inverse
@@ -222,10 +256,12 @@ Button {
         id: content
         scale: control.visualScale
 
-        readonly property real iconSpan: icon.visible ? icon.width : 0
-        readonly property real gap: icon.visible && label.visible ? 6 : 0
+        // The busy ring stands where the icon is while the button is busy.
+        readonly property bool slotShown: control.hasIcon || control.busy
+        readonly property real iconSpan: slotShown ? icon.width : 0
+        readonly property real gap: slotShown && label.visible ? 6 : 0
         // The trailing icon with the gap before it.
-        readonly property real trailingSpan: trailing.visible ? trailing.width + (label.visible || icon.visible ? 6 : 0) : 0
+        readonly property real trailingSpan: trailing.visible ? trailing.width + (label.visible || slotShown ? 6 : 0) : 0
         // The label, not the icons, gives way when the button is narrower than
         // its content.
         readonly property real labelWidth: Math.min(label.implicitWidth,
@@ -235,7 +271,7 @@ Button {
         readonly property real contentLeft: Math.max(0, (width - contentWidth) / 2)
 
         implicitWidth: iconSpan + gap + label.implicitWidth + trailingSpan
-        implicitHeight: Math.max(icon.visible ? icon.height : 0, trailing.visible ? trailing.height : 0,
+        implicitHeight: Math.max(slotShown ? icon.height : 0, trailing.visible ? trailing.height : 0,
                                  label.implicitHeight)
         // Let baseline-aligned rows use the rendered label, including its vertical centering.
         baselineOffset: label.y + label.baselineOffset
@@ -243,7 +279,7 @@ Button {
         Image {
             id: icon
             objectName: "buttonIcon"
-            visible: control.hasIcon
+            visible: control.hasIcon && !control.busy
             width: control.iconSize
             height: control.iconSize
             x: control.iconAfterText ? content.contentLeft + content.labelWidth + content.gap
@@ -258,16 +294,44 @@ Button {
                                     control.iconFilled, control.iconStrokeWidth)
             fillMode: Image.PreserveAspectFit
             smooth: true
+            // The tick's entrance. Its tilt is a transform of its own: `rotation`
+            // belongs to the spinner below.
+            scale: confirmMotion.markScale
+            transform: [
+                Rotation {
+                    origin.x: icon.width / 2
+                    origin.y: icon.height / 2
+                    angle: confirmMotion.markAngle
+                },
+                Rotation {
+                    origin.x: icon.width / 2
+                    origin.y: icon.height / 2
+                    angle: control.iconRotation
+                    Behavior on angle { enabled: control.feedbackVisible && Theme.motion; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
+                }
+            ]
 
-            RotationAnimator on rotation {
+            // Busy: the icon turns, and when the work ends it finishes the turn it
+            // is in and comes to rest instead of snapping back.
+            MotionSpinSettle {
+                id: iconSpin
                 objectName: "buttonIconSpin"
-                from: 0
-                to: 360
-                duration: 900
-                loops: Animation.Infinite
-                running: control.iconSpinning && control.feedbackVisible && icon.visible && Theme.motion
-                onStopped: icon.rotation = 0
+                target: icon
+                spinning: control.iconSpinning && control.feedbackVisible && icon.visible
+                animated: Theme.motion
             }
+        }
+
+        MotionSpinner {
+            objectName: "buttonBusyRing"
+            visible: control.busy
+            x: icon.x
+            y: icon.y
+            width: icon.width
+            height: icon.height
+            animated: Theme.motion
+            running: control.feedbackVisible
+            color: control.foreground
         }
 
         Image {
@@ -282,6 +346,8 @@ Button {
             source: visible ? Lucide.source(control.trailingIconName, control.foreground) : ""
             fillMode: Image.PreserveAspectFit
             smooth: true
+            rotation: control.trailingIconRotation
+            Behavior on rotation { enabled: control.feedbackVisible && Theme.motion; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
         }
 
         Text { renderType: Theme.bodyRenderType;
@@ -301,6 +367,9 @@ Button {
             font.weight: Theme.eorzea ? Font.Bold : (control.primary ? Font.DemiBold : Font.Normal)
             font.letterSpacing: Theme.eorzea ? 0.3 : 0
             elide: Text.ElideRight
+            // A label a narrow row cut short is readable in full; a figure in it keeps its width.
+            ElideTip { active: control.tip.length === 0 }
+            font.features: ({ "tnum": 1 })
         }
     }
 }

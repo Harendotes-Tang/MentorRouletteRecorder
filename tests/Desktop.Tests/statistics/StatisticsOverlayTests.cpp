@@ -2239,6 +2239,17 @@ void StatisticsOverlayTests::attemptRangeRenderedEvidence()
     }
     const QString prefix = QStringLiteral("240-%1-%2-%3").arg(style, dark ? QStringLiteral("dark") : QStringLiteral("light"), language);
     QVERIFY(scene.grabAttempts(prefix));
+    // At the float's default width every period fits one line (English "Last 30 days" wrapped
+    // in the 1.10.0 video).
+    scene.floating()->resize(300, 560);
+    QTRY_COMPARE(scene.floating()->contentItem()->width(), 300);
+    for (const QVariant &entry : scene.overlay()->attemptPeriodOptions()) {
+        const QString name = QStringLiteral("floatingAttemptPeriod_")
+                             + entry.toMap().value(QStringLiteral("key")).toString() + QStringLiteral("Label");
+        QQuickItem *label = scene.item(name, true);
+        QVERIFY(label);
+        QTRY_VERIFY2(label->property("lineCount").toInt() == 1, qPrintable(label->property("text").toString()));
+    }
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

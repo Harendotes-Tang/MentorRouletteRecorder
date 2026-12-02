@@ -259,6 +259,26 @@ Card {
             text: qsTr("连接状态")
         }
 
+        // How far along the chain FF14 进程 → Npcap → 适配器 → 协议档案 is sound:
+        // one bar per node, counted from the game until the first one that is not.
+        MotionSignalBars {
+            objectName: "captureChainSignal"
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredWidth: 18
+            Layout.preferredHeight: 14
+            bars: hero.chain.nodes.length
+            level: {
+                const nodes = hero.chain.nodes
+                let reached = 0
+                while (reached < nodes.length && nodes[reached].tone === "ok")
+                    ++reached
+                return reached
+            }
+            color: Theme.toneColor("ok")
+            idleColor: Theme.border
+            animated: Theme.motion
+        }
+
         Text {
             objectName: "captureChainSummary"
             Layout.fillWidth: true
@@ -313,6 +333,7 @@ Card {
                         color: Theme.eorzea ? Theme.textSecondary : Theme.textMuted
                         font.pixelSize: Theme.fs(11)
                         elide: Text.ElideRight
+                        ElideTip {}
                     }
                 }
 
@@ -331,6 +352,7 @@ Card {
                     font.weight: Theme.figureWeight(true)
                     font.features: ({ "tnum": 1 })
                     elide: Text.ElideRight
+                    ElideTip {}
                 }
 
                 Text {

@@ -133,26 +133,41 @@ StyledTextField {
         width: 14
         height: 14
         sourceSize: Qt.size(Math.round(14 * field.pixelRatio), Math.round(14 * field.pixelRatio))
-        source: Lucide.source("clock", clockHover.hovered || popup.visible ? Theme.textPrimary : Theme.textSecondary)
+        source: Lucide.source("clock", clockHover.hovered || field.pickerShowing ? Theme.textPrimary : Theme.textSecondary)
         fillMode: Image.PreserveAspectFit
         smooth: true
 
         HoverHandler { id: clockHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: popup.visible ? popup.close() : field.openPicker() }
+        TapHandler { onTapped: field.pickerShowing ? popup.close() : field.openPicker() }
     }
+    // Open until it starts to leave: a picker in its exit is still visible but disabled
+    // (motion/MotionDropdownExit), and a tap then opens it again instead of being lost.
+    readonly property bool pickerShowing: popup.visible && popup.enabled
 
     Popup {
         id: popup
         objectName: "timePopup"
-        y: field.height + 4
+        y: placement.above ? -height - placement.gap : field.height + placement.gap
+        property PopupPlacement placement: PopupPlacement { id: placement; anchor: field; popup: popup }
+        onAboutToShow: placement.place(implicitHeight)
         padding: 8
         // Esc closes only the picker when it holds the focus, not a dialog around the field
         // (audit 2026-11-10 L1-1), as DateField's calendar does.
         focus: true
         modal: false
+        dim: false
+        // UI Moments 08, card 32, as DateField's calendar: grows out of the field's edge
+        // (below it, left edges aligned) while fading in, shrinks back while fading out,
+        // disabled during the exit; `enabled` stays unbound. The wheels are not a list:
+        // no row reveal.
+        transformOrigin: placement.above ? Popup.BottomLeft : Popup.TopLeft
+        enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
+        exit: MotionDropdownExit { animated: Theme.motion; duration: Theme.motionControl }
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        onOpened: hourWheel.forceActiveFocus()
-        onClosed: field.forceActiveFocus()
+        // As it starts to show, not once the entrance has played: see DateField.
+        onVisibleChanged: if (visible) hourWheel.forceActiveFocus()
+        // As it starts to leave, not once the exit has played: see DateField.
+        onAboutToHide: field.forceActiveFocus()
 
         background: Rectangle {
             radius: Theme.radiusS

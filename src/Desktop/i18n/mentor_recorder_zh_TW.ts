@@ -2251,9 +2251,11 @@ SHA256：%3</translation>
         <source>以后再说</source>
         <translation>以後再說</translation>
     </message>
-    <message>
-        <source>它已经有 %1 条记录，现在不计入任何角色的进度。</source>
-        <translation>它已經有 %1 筆記錄，現在不計入任何角色的進度。</translation>
+    <message numerus="yes">
+        <source>它已经有 %Ln 条记录，现在不计入任何角色的进度。</source>
+        <translation>
+            <numerusform>它已經有 %Ln 筆記錄，現在不計入任何角色的進度。</numerusform>
+        </translation>
     </message>
     <message>
         <source>在你说明之前，它的记录不计入任何角色的进度。</source>
@@ -2263,9 +2265,11 @@ SHA256：%3</translation>
         <source>说明它是哪个角色后，这些记录会自动归到那个角色名下。</source>
         <translation>說明它是哪個角色後，這些記錄會自動歸到那個角色名下。</translation>
     </message>
-    <message>
-        <source>另外还有 %1 个角色等待说明，回答完这一个再问下一个。</source>
-        <translation>另外還有 %1 個角色等待說明，回答完這一個再問下一個。</translation>
+    <message numerus="yes">
+        <source>另外还有 %Ln 个角色等待说明，回答完这一个再问下一个。</source>
+        <translation>
+            <numerusform>另外還有 %Ln 個角色等待說明，回答完這一個再問下一個。</numerusform>
+        </translation>
     </message>
     <message>
         <source>这是一个新角色</source>
@@ -5449,9 +5453,11 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>DashboardPage</name>
-    <message>
-        <source>%1 条</source>
-        <translation>%1 條</translation>
+    <message numerus="yes">
+        <source>%Ln 条</source>
+        <translation>
+            <numerusform>%Ln 筆</numerusform>
+        </translation>
     </message>
     <message>
         <source>笔记数据尚未加载，请稍后再试</source>
@@ -6092,10 +6098,6 @@ SHA256：%3</translation>
     <message>
         <source>点赞 %1</source>
         <translation>按讚 %1</translation>
-    </message>
-    <message>
-        <source>在 GitHub 上给这一条点 👍（需要登录 GitHub），点赞数大约半小时后更新</source>
-        <translation>在 GitHub 上為這一條按 👍（需要登入 GitHub），按讚數大約半小時後更新</translation>
     </message>
     <message>
         <source>宏内容</source>
@@ -7101,9 +7103,11 @@ SHA256：%3</translation>
         <source>全选</source>
         <translation>全選</translation>
     </message>
-    <message>
-        <source>%1 项</source>
-        <translation>%1 項</translation>
+    <message numerus="yes">
+        <source>%Ln 项</source>
+        <translation>
+            <numerusform>%Ln 項</numerusform>
+        </translation>
     </message>
     <message>
         <source>%1 / %2 项</source>
@@ -7189,21 +7193,27 @@ SHA256：%3</translation>
         <source>正文几乎一样的条目收在这里，只是提示音、空格或个别字不同。</source>
         <translation>內文幾乎相同的條目收在這裡，只是提示音、空格或個別字不同。</translation>
     </message>
-    <message>
-        <source>%1 个赞</source>
-        <translation>%1 個讚</translation>
+    <message numerus="yes">
+        <source>%Ln 个赞</source>
+        <translation>
+            <numerusform>%Ln 個讚</numerusform>
+        </translation>
     </message>
     <message>
         <source>还有 %1 项</source>
         <translation>還有 %1 項</translation>
     </message>
-    <message>
-        <source>另有 %1 项是其它区服或语言的</source>
-        <translation>另有 %1 項屬於其他區服或語言</translation>
+    <message numerus="yes">
+        <source>另有 %Ln 项是其它区服或语言的</source>
+        <translation>
+            <numerusform>另有 %Ln 項屬於其他區服或語言</numerusform>
+        </translation>
     </message>
-    <message>
-        <source>「全部」里共有 %1 项匹配</source>
-        <translation>「全部」裡共有 %1 項符合</translation>
+    <message numerus="yes">
+        <source>「全部」里共有 %Ln 项匹配</source>
+        <translation>
+            <numerusform>「全部」裡共有 %Ln 項符合</numerusform>
+        </translation>
     </message>
     <message>
         <source>查看全部 %1 项</source>
@@ -9929,18 +9939,6 @@ SHA256：%3</translation>
         <translation>開始日期晚於結束日期，篩選未更新。</translation>
     </message>
     <message>
-        <source>勾选记录 %1 %2</source>
-        <translation>勾選記錄 %1 %2</translation>
-    </message>
-    <message>
-        <source>%1 · %2级</source>
-        <translation>%1 · %2級</translation>
-    </message>
-    <message>
-        <source>未识别</source>
-        <translation>未辨識</translation>
-    </message>
-    <message>
         <source>待补充</source>
         <translation>待補充</translation>
     </message>
@@ -9971,6 +9969,30 @@ SHA256：%3</translation>
     <message>
         <source>勾选全部 %1 条</source>
         <translation>勾選全部 %1 筆</translation>
+    </message>
+    <message>
+        <source>收起全部心得</source>
+        <translation>收起全部心得</translation>
+    </message>
+    <message>
+        <source>展开全部心得</source>
+        <translation>展開全部心得</translation>
+    </message>
+    <message>
+        <source>每条心得显示前 %1 行；点某一行的“有笔记”查看全文。</source>
+        <translation>每則心得顯示前 %1 行；點某一行的「有筆記」查看全文。</translation>
+    </message>
+    <message>
+        <source>正在保存…</source>
+        <translation>正在儲存…</translation>
+    </message>
+    <message>
+        <source>保存本页为图片</source>
+        <translation>將本頁儲存為圖片</translation>
+    </message>
+    <message>
+        <source>把这一页的记录保存成一张 PNG 图片；已展开的心得会完整显示。</source>
+        <translation>把這一頁的記錄儲存成一張 PNG 圖片；已展開的心得會完整顯示。</translation>
     </message>
     <message>
         <source>上一页</source>
@@ -10073,10 +10095,6 @@ SHA256：%3</translation>
         <translation>清除篩選</translation>
     </message>
     <message>
-        <source>：</source>
-        <translation>：</translation>
-    </message>
-    <message>
         <source>软件记下了这一局，但没能确定结局，请打开记录确认结果。</source>
         <translation>軟體記下了這一局，但沒能確定結局，請開啟記錄確認結果。</translation>
     </message>
@@ -10103,14 +10121,6 @@ SHA256：%3</translation>
     <message>
         <source>这条记录是手动新增的。</source>
         <translation>這筆記錄是手動新增的。</translation>
-    </message>
-    <message>
-        <source>展开心得</source>
-        <translation>展開心得</translation>
-    </message>
-    <message>
-        <source>收起心得</source>
-        <translation>收起心得</translation>
     </message>
 </context>
 <context>
@@ -10209,6 +10219,64 @@ SHA256：%3</translation>
     <message>
         <source>确认迁移</source>
         <translation>確認遷移</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryRunCells</name>
+    <message>
+        <source>勾选记录 %1 %2</source>
+        <translation>勾選記錄 %1 %2</translation>
+    </message>
+    <message>
+        <source>未知副本</source>
+        <translation>未知副本</translation>
+    </message>
+    <message>
+        <source>%1 · %2级</source>
+        <translation>%1 · %2級</translation>
+    </message>
+    <message>
+        <source>未识别</source>
+        <translation>未辨識</translation>
+    </message>
+    <message>
+        <source>未知</source>
+        <translation>未知</translation>
+    </message>
+    <message>
+        <source>：</source>
+        <translation>：</translation>
+    </message>
+    <message>
+        <source>有笔记</source>
+        <translation>有筆記</translation>
+    </message>
+    <message>
+        <source>收起心得</source>
+        <translation>收起心得</translation>
+    </message>
+    <message>
+        <source>展开心得</source>
+        <translation>展開心得</translation>
+    </message>
+</context>
+<context>
+    <name>HistorySharePage</name>
+    <message>
+        <source>导随历史记录_%1_第%2页</source>
+        <translation>導隨歷史記錄_%1_第%2頁</translation>
+    </message>
+    <message>
+        <source>导随记录 · 历史记录</source>
+        <translation>導隨記錄 · 歷史記錄</translation>
+    </message>
+    <message>
+        <source>第 %1 / %2 页 · 共 %3 条</source>
+        <translation>第 %1 / %2 頁 · 共 %3 筆</translation>
+    </message>
+    <message>
+        <source>导出于 %1 · Powered by 导随记录器</source>
+        <translation>匯出於 %1 · Powered by 導隨記錄器</translation>
     </message>
 </context>
 <context>
@@ -12614,9 +12682,11 @@ SHA256：%3</translation>
         <source>修改</source>
         <translation>修改</translation>
     </message>
-    <message>
-        <source>另有 %1 条记录没有分配角色，不计入任何角色的进度。可在历史记录中筛选「未分配」后分配。</source>
-        <translation>另有 %1 筆記錄沒有分配角色，不計入任何角色的進度。可在歷史記錄中篩選「未分配」後分配。</translation>
+    <message numerus="yes">
+        <source>另有 %Ln 条记录没有分配角色，不计入任何角色的进度。可在历史记录中筛选「未分配」后分配。</source>
+        <translation>
+            <numerusform>另有 %Ln 筆記錄沒有分配角色，不計入任何角色的進度。可在歷史記錄中篩選「未分配」後分配。</numerusform>
+        </translation>
     </message>
 </context>
 <context>

@@ -23,6 +23,7 @@ Card {
         font.pixelSize: Theme.fs(11)
         font.bold: true
         elide: Text.ElideRight
+        ElideTip {}
     }
 
     Text {
@@ -34,6 +35,7 @@ Card {
         font.weight: Theme.figureWeight(true)
         font.features: ({ "tnum": 1 })
         elide: Text.ElideRight
+        ElideTip {}
     }
 
     Text {
@@ -42,5 +44,6 @@ Card {
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(11)
         elide: Text.ElideRight
+        ElideTip {}
     }
 }

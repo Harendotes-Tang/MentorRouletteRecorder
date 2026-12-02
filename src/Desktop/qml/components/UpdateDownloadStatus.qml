@@ -39,6 +39,23 @@ ColumnLayout {
         font.pixelSize: Theme.fs(12)
         lineHeight: 1.35
         wrapMode: Text.WordWrap
+        // 下载与校验时云朵里的箭头一直向下走，下载完成并通过校验后换成对勾。
+        leftPadding: downloadCloud.visible ? downloadCloud.width + 6 : 0
+
+        MotionCloudTransfer {
+            id: downloadCloud
+
+            objectName: area.namePrefix + "DownloadCloud"
+            visible: area.phase === "downloading" || area.phase === "verifying" || area.phase === "ready"
+            width: 18
+            height: 18
+            y: Math.round((statusLine.font.pixelSize * statusLine.lineHeight - height) / 2)
+            direction: "down"
+            running: area.phase === "downloading" || area.phase === "verifying"
+            done: area.phase === "ready"
+            color: Theme.textSecondary
+            animated: Theme.motion
+        }
     }
 
     // 选了「切换到 GitCode」却没有切换时，说明原因（后台进程报告的 mirror_outcome）。

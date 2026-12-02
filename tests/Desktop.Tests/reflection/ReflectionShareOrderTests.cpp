@@ -463,6 +463,9 @@ ApplicationWindow {
         const auto before = window->grabWindow();
         QVERIFY(!before.isNull() && save(before, QStringLiteral("before")));
 
+        // While the copy is carried the rows below its old slot close up; the drop is
+        // aimed at where the neighbour stands in the list, which is where it rests now.
+        const QRectF targetAtRest = sceneRect(target);
         const QPoint start = centerInWindow(visible(gripName));
         // Pick up the handle with a generous lower grab offset so the copy can
         // cover the neighbour's date, title and first body lines before it slides.
@@ -507,7 +510,7 @@ ApplicationWindow {
         QVERIFY(sceneRect(preview).contains(tail.adjusted(2, 2, -2, -2)));
         const int tailInk = textInk(withoutNeighbour, framePixels(tail, withoutNeighbour, window));
 
-        const qreal dropY = sceneRect(target).center().y() + (from < to ? 12 : -12);
+        const qreal dropY = targetAtRest.center().y() + (from < to ? 12 : -12);
         const QPoint drop(start.x(), qRound(dropY));
         QVERIFY(sceneRect(preview).contains(drop));
         QTest::mouseMove(window, drop);
@@ -572,6 +575,67 @@ ApplicationWindow {
         QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start);
         QTRY_COMPARE(dialog->property("dragFrom").toInt(), -1);
         QCOMPARE(runIds(dialog), newest);
+    }
+
+    void aNewOrderKeepsTheRowsAndASaveDrawsThoseOutOfView()
+    {
+        // Owner, 2026-12-02: fifty notes opened and reordered slowly. A row keeps its item when
+        // only the order changes, and rows out of view are not drawn until a picture is taken.
+        ShareScene share;
+        auto &scene = share.scene;
+        QVERIFY2(scene.create(kOrderDialogQml, QStringLiteral("/ReflectionShareOrderTest.qml")), qPrintable(scene.errors));
+        auto *window = scene.window();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *dialog = scene.root->findChild<QObject *>(QStringLiteral("dialog"));
+        QVERIFY(dialog);
+        QVariantList runs;
+        for (int i = 10; i < 34; ++i)
+            runs.append(QVariantMap{{QStringLiteral("run_id"), QString::number(i)},
+                {QStringLiteral("duty_name"), QStringLiteral("副本 %1").arg(i)},
+                {QStringLiteral("matched_at_utc"), QStringLiteral("2026-11-%1T08:00:00Z").arg(i)},
+                {QStringLiteral("reflection"), QVariantMap{{QStringLiteral("text"), QStringLiteral("心得 %1").arg(i)}}}});
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openForRuns", Q_ARG(QVariant, QVariant(runs))));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *mode = findVisualItem(window->contentItem(), QStringLiteral("reflectionImageOutputMode"));
+        auto *combined = findVisualItem(window->contentItem(), QStringLiteral("reflectionShareCombinedCard"));
+        auto *stack = findVisualItem(window->contentItem(), QStringLiteral("reflectionShareIndividualCards"));
+        QVERIFY(mode && combined && stack);
+        // Only the output in use is built.
+        QTRY_COMPARE(mrtest::findVisualItems(stack, QStringLiteral("reflectionShareCard")).size(), runs.size());
+        const QQmlListReference entries(combined, "collectionEntries");
+        QCOMPARE(entries.count(), 0);
+        mode->setProperty("currentIndex", 1);
+        QTRY_COMPARE(entries.count(), runs.size());
+        QVERIFY(mrtest::findVisualItems(stack, QStringLiteral("reflectionShareCard")).isEmpty());
+
+        auto *moved = qobject_cast<QQuickItem *>(entries.at(3));
+        auto *last = qobject_cast<QQuickItem *>(entries.at(runs.size() - 1));
+        QVERIFY(moved && last);
+        const QString movedRun = runIds(dialog).at(3);
+        bool done = false;
+        QVERIFY(QMetaObject::invokeMethod(dialog, "moveRun", Q_RETURN_ARG(bool, done), Q_ARG(int, 3), Q_ARG(int, 1)));
+        QVERIFY(done);
+        QCOMPARE(runIds(dialog).at(1), movedRun);
+        QCOMPARE(entries.count(), runs.size());
+        QCOMPARE(entries.at(1), moved);
+        QCOMPARE(findVisualItem(moved, QStringLiteral("reflectionShareFullText"))->property("text").toString(),
+                 QStringLiteral("心得 %1").arg(movedRun));
+        QTRY_VERIFY(moved->y() < qobject_cast<QQuickItem *>(entries.at(2))->y());
+
+        QTRY_COMPARE(moved->opacity(), 1.0);
+        QTRY_COMPARE(last->opacity(), 0.0);
+        QTemporaryDir target;
+        QVERIFY(target.isValid());
+        const QString path = target.filePath(QStringLiteral("long.png"));
+        share.controller.saveTo(combined, path);
+        QTRY_VERIFY_WITH_TIMEOUT(!share.controller.busy(), 20000);
+        const QImage image(path);
+        QVERIFY(!image.isNull());
+        const qreal scale = image.width() / combined->width();
+        const QRectF row = last->mapRectToItem(combined, last->boundingRect());
+        QVERIFY(textInk(image, QRectF(row.topLeft() * scale, row.size() * scale).toAlignedRect().intersected(image.rect())) > 50);
+        QTRY_COMPARE(last->opacity(), 0.0);
+        QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
     }
 };
 

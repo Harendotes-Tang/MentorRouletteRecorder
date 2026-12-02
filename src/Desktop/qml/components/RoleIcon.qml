@@ -86,5 +86,6 @@ RowLayout {
         color: root.labelColor
         font.pixelSize: Theme.fs(root.labelPixelSize)
         elide: Text.ElideRight
+        ElideTip {}
     }
 }

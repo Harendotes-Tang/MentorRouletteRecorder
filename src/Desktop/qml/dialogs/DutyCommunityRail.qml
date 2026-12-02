@@ -25,19 +25,11 @@ Rectangle {
             Layout.fillWidth: true
             Layout.margins: 10
             Layout.bottomMargin: 6
-            leftPadding: 30
+            searchField: true
             placeholderText: qsTr("找副本")
             Accessible.name: placeholderText
             text: rail.store.railQuery
             onTextEdited: rail.store.railQuery = text
-            Image {
-                x: 10
-                anchors.verticalCenter: parent.verticalCenter
-                width: 13
-                height: 13
-                source: Lucide.source("search", Theme.textSecondary)
-                sourceSize: Qt.size(26, 26)
-            }
         }
 
         ListView {
@@ -84,7 +76,11 @@ Rectangle {
                     padding: 0
                     focusPolicy: Qt.StrongFocus
                     Accessible.name: (line.entry.label || "") + (line.isItem && line.entry.sub ? " " + line.entry.sub : "")
-                    AppToolTip { visible: pick.hovered && !!line.entry.tip; text: line.entry.tip || "" }
+                    // A name the rail cuts short (a long duty name in English) is shown whole on hover.
+                    AppToolTip {
+                        visible: pick.hovered && (!!line.entry.tip || scopeName.truncated)
+                        text: line.entry.tip || line.entry.label || ""
+                    }
                     onClicked: {
                         if (line.isGroup) rail.store.toggleRailGroup(line.entry.category, true)
                         rail.store.pickScope(line.entry.key)
@@ -95,8 +91,10 @@ Rectangle {
                         color: line.entry.on ? Theme.accentMuted : pick.hovered || pick.activeFocus ? Theme.fill : "transparent"
                         Rectangle {
                             visible: !!line.entry.on
+                            // Clear of the plate's rounded corners.
+                            y: parent.radius
                             width: 2
-                            height: parent.height
+                            height: parent.height - 2 * parent.radius
                             color: Theme.eorzea ? Theme.gold : Theme.accent
                         }
                     }
@@ -120,9 +118,14 @@ Rectangle {
                                     anchors.centerIn: parent
                                     width: 12
                                     height: 12
-                                    source: Lucide.source(line.entry.open ? "chevron-down" : "chevron-right",
+                                    source: Lucide.source("chevron-right",
                                                           caret.hovered ? Theme.textPrimary : Theme.textSecondary)
                                     sourceSize: Qt.size(24, 24)
+                                    rotation: line.entry.open ? 90 : 0
+                                    Behavior on rotation {
+                                        enabled: Theme.motion
+                                        NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
+                                    }
                                 }
                             }
                         }
@@ -140,6 +143,8 @@ Rectangle {
                             Layout.leftMargin: line.isItem && !line.entry.icon ? 24 : 0
                             spacing: 0
                             Text {
+                                id: scopeName
+                                objectName: "dutyCommunityScopeName"
                                 renderType: Theme.bodyRenderType
                                 Layout.fillWidth: true
                                 textFormat: Text.PlainText
@@ -156,6 +161,7 @@ Rectangle {
                                 Layout.fillWidth: true
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
+                                ElideTip {}
                                 text: line.isItem ? line.entry.sub : ""
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(11)
@@ -204,6 +210,7 @@ Rectangle {
                     wrapMode: Text.Wrap
                     maximumLineCount: 3
                     elide: Text.ElideRight
+                    ElideTip {}
                     text: rail.store.refreshing ? qsTr("正在刷新…")
                         : rail.store.online ? (rail.store.libraryStatus && rail.store.libraryStatus !== "ready"
                                                ? rail.store.statusText(rail.store.libraryStatus) : qsTr("已联网"))
@@ -216,7 +223,7 @@ Rectangle {
                     compact: true
                     variant: "ghost"
                     implicitWidth: implicitHeight
-                    iconName: "refresh-cw"
+                    iconName: rail.store.refreshDone ? "check" : "refresh-cw"
                     iconSpinning: rail.store.refreshing
                     Accessible.name: qsTr("刷新共享库")
                     tip: qsTr("刷新共享库")

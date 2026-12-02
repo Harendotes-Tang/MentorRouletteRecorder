@@ -796,7 +796,7 @@ int main(int argc, char *argv[])
     QCommandLineOption motionProbeOption(
         QStringLiteral("motion-probe"),
         QStringLiteral("With --screenshot: keep the animations on, trigger <scenario> (theme, "
-                       "trend-week, trend-month, trend-day or history-rows) and write frames "
+                       "language, trend-week, trend-month, trend-day or history-rows) and write frames "
                        "at 0-600 ms beside the screenshot."),
         QStringLiteral("scenario"));
     motionProbeOption.setFlags(QCommandLineOption::HiddenFromHelp);

@@ -9,6 +9,7 @@ Text {
     visible: ov.labels && text.length > 0
     textFormat: Text.PlainText
     elide: Text.ElideRight
+    ElideTip { floating: true }
     color: Theme.textSecondary
     font.pixelSize: Theme.fs(10.5)
     font.weight: Font.DemiBold

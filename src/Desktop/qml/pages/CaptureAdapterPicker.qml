@@ -135,6 +135,7 @@ Card {
                     font.pixelSize: Theme.fs(12)
                     font.bold: true
                     elide: Text.ElideRight
+                    ElideTip {}
                 }
 
                 Text {
@@ -145,6 +146,7 @@ Card {
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(11)
                     elide: Text.ElideRight
+                    ElideTip {}
                 }
             }
 

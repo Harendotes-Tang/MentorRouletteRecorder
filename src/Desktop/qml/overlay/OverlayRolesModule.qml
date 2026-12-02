@@ -124,5 +124,14 @@ ColumnLayout {
         font.pixelSize: Theme.fs(12)
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+        // A small turning ring leads 读取中… while the statistics are read.
+        leftPadding: jobBusy.visible ? jobBusy.width + 5 : 0
+        BusyMark {
+            id: jobBusy
+            width: 12
+            height: 12
+            y: Math.round((parent.font.pixelSize * 1.35 - height) / 2)
+            visible: parent.visible && root.ov.controller.statisticsConnected && root.stats.loading
+        }
     }
 }

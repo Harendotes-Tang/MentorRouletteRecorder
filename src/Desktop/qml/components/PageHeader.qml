@@ -34,6 +34,7 @@ ColumnLayout {
             // workbench: the subtitle next to the h2 is t5.
             font.pixelSize: Theme.eorzea ? 13 : 12
             elide: Text.ElideRight
+            ElideTip {}
         }
 
         RowLayout {

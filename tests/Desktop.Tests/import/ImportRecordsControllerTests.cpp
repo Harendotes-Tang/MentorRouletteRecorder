@@ -3348,7 +3348,8 @@ ApplicationWindow {
         QTRY_VERIFY(popup->property("visible").toBool());
         QCOMPARE(field->property("suggestionIndex").toInt(), 0);
         QTest::keyClick(window, Qt::Key_Escape);
-        QVERIFY(!popup->property("visible").toBool());
+        // The list fades out (~200 ms) before it is gone.
+        QTRY_VERIFY(!popup->property("visible").toBool());
         QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
         QGuiApplication::clipboard()->setText(query);
         QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
@@ -3374,7 +3375,7 @@ ApplicationWindow {
         QCOMPARE(controller.currentCandidate().value("duty_category").toString(), chosen.value("duty_category").toString());
         QVERIFY(!ambiguity->isVisible());
         QVERIFY(field->hasActiveFocus());
-        QVERIFY(!popup->property("visible").toBool());
+        QTRY_VERIFY(!popup->property("visible").toBool());
         QTest::keyClick(window, Qt::Key_Tab); // With no candidates, normal traversal remains available.
         QTRY_VERIFY(!field->hasActiveFocus());
         field->forceActiveFocus(Qt::TabFocusReason);

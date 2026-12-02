@@ -91,11 +91,13 @@ ColumnLayout {
     function forgetEditedCharacterIdentities() {
         tab.characterErrorText = ""
         tab.ownCharacterRequests += 1
+        tab.characterAction = "forget"
         Runtime.app.forgetCharacterIdentities(tab.editedCharacterId)
     }
     function askAgainAboutIgnoredCharacters() {
         tab.characterErrorText = ""
         tab.ownCharacterRequests += 1
+        tab.characterAction = "ask_again"
         Runtime.app.askAgainAboutCharacterIdentities(Runtime.app.baselineRegion)
     }
     function ownsCharacterAction(action) {
@@ -108,9 +110,17 @@ ColumnLayout {
     // This tab's own 设为当前角色 / 删除 still unanswered. The overview card switches through the
     // same request and tells its own refusals.
     property int ownCharacterRequests: 0
+    // The button of this tab that sent the last of those requests ("select", "delete",
+    // "forget", "ask_again"): only it turns while Runtime.app.characterProfileSaving.
+    property string characterAction: ""
+    function characterBusy(action) {
+        return Runtime.app.characterProfileSaving && tab.ownCharacterRequests > 0
+               && tab.characterAction === action
+    }
     function selectEditedCharacter() {
         tab.characterErrorText = ""
         tab.ownCharacterRequests += 1
+        tab.characterAction = "select"
         Runtime.app.selectCharacterProfile(tab.editedCharacterId)
     }
     onEditedCharacterIdChanged: {
@@ -133,6 +143,7 @@ ColumnLayout {
         tab.deleteArmed = false
         tab.characterErrorText = ""
         tab.ownCharacterRequests += 1
+        tab.characterAction = "delete"
         Runtime.app.deleteCharacterProfile(tab.editedCharacterId)
     }
 
@@ -313,6 +324,7 @@ ColumnLayout {
                 visible: tab.severalCharacters && !tab.editingCurrentCharacter
                 text: qsTr("设为当前角色")
                 variant: "primary"
+                busy: tab.characterBusy("select")
                 enabled: !Runtime.app.characterProfileSaving
                 onClicked: tab.selectEditedCharacter()
             }
@@ -326,6 +338,7 @@ ColumnLayout {
                 objectName: "deleteCharacterButton"
                 visible: tab.severalCharacters && !tab.editingCurrentCharacter
                 text: tab.deleteArmed ? qsTr("确认删除") : qsTr("删除")
+                busy: tab.characterBusy("delete")
                 enabled: !Runtime.app.characterProfileSaving
                 onClicked: tab.deleteEditedCharacter()
             }
@@ -347,6 +360,7 @@ ColumnLayout {
                 objectName: "forgetIdentitiesButton"
                 visible: tab.boundIdentityCount > 0
                 text: qsTr("解除")
+                busy: tab.characterBusy("forget")
                 enabled: !Runtime.app.characterProfileSaving
                 onClicked: tab.forgetEditedCharacterIdentities()
             }
@@ -360,6 +374,7 @@ ColumnLayout {
             AppButton {
                 objectName: "askAgainButton"
                 text: qsTr("重新询问")
+                busy: tab.characterBusy("ask_again")
                 enabled: !Runtime.app.characterProfileSaving
                 onClicked: tab.askAgainAboutIgnoredCharacters()
             }
@@ -426,6 +441,7 @@ ColumnLayout {
         }
 
         Text {
+            id: achievementSettingsWaiting
             objectName: "achievementSettingsWaiting"
             Layout.fillWidth: true
             visible: !tab.settingsLoaded
@@ -433,6 +449,11 @@ ColumnLayout {
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
             wrapMode: Text.WordWrap
+            leftPadding: achievementSettingsBusy.width + 6
+            BusyMark {
+                id: achievementSettingsBusy
+                y: Math.round((achievementSettingsWaiting.font.pixelSize * 1.35 - height) / 2)
+            }
         }
 
         ColumnLayout {
@@ -474,7 +495,7 @@ ColumnLayout {
                     opacity: Theme.dimOpacity(0.6)
                     font.pixelSize: Theme.fs(12)
                 }
-                Text {
+                RollingNumber {
                     objectName: "progressFormulaFigures"
                     text: "%1 + %2 = %3".arg(tab.previewBaseline)
                                          .arg(tab.recordedCount)
@@ -523,6 +544,7 @@ ColumnLayout {
                 objectName: "saveAchievementButton"
                 text: qsTr("保存")
                 variant: "primary"
+                busy: tab.ownSavesOut > 0 && Runtime.app.baselineSaving
                 enabled: tab.settingsLoaded
                 onClicked: tab.submitAchievement()
             }

@@ -35,8 +35,13 @@ inline bool registerSourceQml(std::initializer_list<const char *> folders)
         return false;
     qmlRegisterSingletonType(QUrl::fromLocalFile(root + QStringLiteral("/Theme.qml")),
                              "MentorRecorder", 1, 0, "Theme");
-    for (const char *folder : folders) {
-        const QDir directory(root + QLatin1Char('/') + QLatin1String(folder));
+    // motion/ is the vendored MotionKit the shared controls are built on, so it comes
+    // with every set of folders.
+    QList<QLatin1String> names{QLatin1String("motion")};
+    for (const char *folder : folders)
+        names.append(QLatin1String(folder));
+    for (const QLatin1String folder : std::as_const(names)) {
+        const QDir directory(root + QLatin1Char('/') + folder);
         const auto files = directory.entryList({QStringLiteral("*.qml")}, QDir::Files);
         for (const auto &file : files) {
             const QByteArray name = file.chopped(4).toUtf8();

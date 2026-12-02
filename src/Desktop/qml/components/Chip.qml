@@ -22,28 +22,75 @@ Rectangle {
     signal removed()
 
     implicitHeight: Theme.eorzea ? 28 : 22
-    implicitWidth: label.implicitWidth + 16 + (root.removable ? 18 : 0)
+    implicitWidth: label.implicitWidth + 16 + (root.removable ? 12 : 0) + tickSlot.width
+    /// A row narrower than the chip (a filter naming several duties): the chip stops here and its label is cut.
+    property real maxWidth: 0
+    width: root.maxWidth > 0 ? Math.min(root.implicitWidth, root.maxWidth) : root.implicitWidth
     radius: Theme.eorzea ? Theme.radiusS : Theme.radiusXs
-    color: root.checked
-           ? Theme.accentMuted
-           : (Theme.eorzea ? "transparent" : Theme.fill)
+    // UI Moments card 11 (filter chips): switched on, the chip widens while a
+    // tick grows in at its left and the row makes room; switched off, the tick
+    // and the extra width go quickly and the colour fades back more slowly. A
+    // removable chip (always on, with its ×) carries no tick.
+    readonly property bool ticked: root.checked && !root.removable
+    readonly property int tickSize: 10
+    property real tickLevel: ticked ? 1 : 0
+    Behavior on tickLevel {
+        enabled: Theme.motion && root.visible
+        NumberAnimation { duration: root.ticked ? 260 : 140; easing.type: Easing.OutCubic }
+    }
+    // How far the "on" colours have come in, eased when the chip is switched. The
+    // colours are bindings, not Behaviors: without motion they are final at once.
+    property real selectionLevel: root.checked ? 1 : 0
+    Behavior on selectionLevel {
+        enabled: Theme.motion && root.visible
+        NumberAnimation { duration: 320; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
+    }
+    // Off in eorzea is the "on" plate at zero alpha, so the fade never passes through grey.
+    readonly property color restPlate: Theme.eorzea ? Theme.clear(Theme.accentMuted) : Theme.fill
+    readonly property color restFrame: hover.hovered ? Theme.gold3 : Theme.border
+    color: Theme.motion ? Theme.blend(restPlate, Theme.accentMuted, selectionLevel)
+                        : (root.checked ? Theme.accentMuted : restPlate)
     border.width: Theme.eorzea ? 1 : 0
-    border.color: root.checked
-                  ? Theme.gold
-                  : (hover.hovered ? Theme.gold3 : Theme.border)
+    border.color: Theme.motion ? Theme.blend(restFrame, Theme.gold, selectionLevel)
+                               : (root.checked ? Theme.gold : restFrame)
 
     HoverHandler { id: hover }
 
     Row {
         anchors.centerIn: parent
-        spacing: 6
+        // Gaps are padding, not spacing, so the tick's room grows from nothing.
+        spacing: 0
+        // The tick's room (tick plus gap), grown with tickLevel; the label
+        // beside it moves, it is never scaled or faded. Always visible (width 0
+        // when off) so the tick is drawn, not snapped, as the room opens.
+        Item {
+            id: tickSlot
+            width: Math.round((root.tickSize + 4) * root.tickLevel)
+            height: label.height
+            clip: true
+            MotionCheckMark {
+                objectName: "chipTick"
+                width: root.tickSize
+                height: root.tickSize
+                y: (parent.height - height) / 2
+                checked: root.ticked
+                color: label.color
+                animated: Theme.motion
+                delay: 80
+            }
+        }
         Text {
             id: label
             textFormat: Text.PlainText
             text: root.text
-            color: root.checked
-                   ? (Theme.eorzea ? (Theme.dark ? Theme.gold2 : Theme.accent700) : Theme.accent)
-                   : Theme.textSecondary
+            width: Math.min(implicitWidth, Math.max(0, root.width - 16 - (root.removable ? 12 : 0) - tickSlot.width))
+            elide: Text.ElideRight
+            ElideTip {}
+            rightPadding: root.removable ? 6 : 0
+            // The label's colour follows the plate's.
+            readonly property color onInk: Theme.eorzea ? (Theme.dark ? Theme.gold2 : Theme.accent700) : Theme.accent
+            color: Theme.motion ? Theme.blend(Theme.textSecondary, onInk, root.selectionLevel)
+                                : (root.checked ? onInk : Theme.textSecondary)
             font.pixelSize: Theme.fs(11)
             font.weight: Theme.eorzea ? Font.Bold : Font.Normal
         }

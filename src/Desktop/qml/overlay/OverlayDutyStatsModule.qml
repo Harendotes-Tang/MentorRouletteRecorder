@@ -113,6 +113,13 @@ ColumnLayout {
             }
         }
 
+        // A small turning ring leads 读取中… while the statistics are read.
+        BusyMark {
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredWidth: 12
+            Layout.preferredHeight: 12
+            visible: root.ov.controller.statisticsConnected && root.stats.loading
+        }
         Text {
             objectName: "floatingDungeonState"
             Layout.alignment: Qt.AlignVCenter

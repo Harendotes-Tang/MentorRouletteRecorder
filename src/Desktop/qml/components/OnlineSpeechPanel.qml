@@ -35,6 +35,10 @@ SettingsPanel {
     readonly property bool selectedConfigured: panel.ready && panel.speech.configured
                                                && panel.speech.provider === panel.selectedProvider
     readonly property bool busy: panel.ready && panel.speech.busy
+    // Which button started the request now in flight ("save" or "clear"), so that
+    // only that one shows the turning ring; 测试 knows itself by its 测试中… text.
+    property string busyAction: ""
+    onBusyChanged: if (!busy) busyAction = ""
     property string pendingVoice: ""
 
     // Read from voiceId itself: a handler of voiceIdChanged may run before
@@ -209,7 +213,11 @@ SettingsPanel {
             objectName: "onlineSpeechClearKeyButton"
             text: qsTr("清除")
             enabled: panel.keyStored && !panel.busy
-            onClicked: panel.speech.clearKey()
+            busy: panel.busy && panel.busyAction === "clear"
+            onClicked: {
+                panel.speech.clearKey()
+                panel.busyAction = panel.busy ? "clear" : ""
+            }
         }
     }
 
@@ -263,6 +271,7 @@ SettingsPanel {
                 objectName: "onlineSpeechTestButton"
                 text: panel.busy && panel.speech.resultText === qsTr("正在测试…") ? qsTr("测试中…") : qsTr("测试")
                 enabled: panel.selectedConfigured && !panel.busy
+                busy: panel.busy && panel.speech.resultText === qsTr("正在测试…")
                 onClicked: panel.speech.test()
             }
             AppButton {
@@ -270,7 +279,11 @@ SettingsPanel {
                 variant: "primary"
                 text: qsTr("保存")
                 enabled: panel.ready && !panel.busy
-                onClicked: panel.save()
+                busy: panel.busy && panel.busyAction === "save"
+                onClicked: {
+                    panel.save()
+                    panel.busyAction = panel.busy ? "save" : ""
+                }
             }
         }
     }

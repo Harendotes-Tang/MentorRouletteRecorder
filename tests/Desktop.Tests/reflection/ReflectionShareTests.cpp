@@ -1127,8 +1127,9 @@ Window { visible: true; width: 1180; height: 1000
         QCOMPARE(png.pixelColor(qRound(gap.x() * ratio), qRound(gap.y() * ratio)).alpha(), 255);
         if (!evidence.isEmpty())
             QVERIFY(png.save(QDir(evidence).filePath(QStringLiteral("combined-%1.png").arg(themeName))));
-        QCOMPARE(firstBody->property("text").toString(), firstText);
-        QCOMPARE(secondBody->property("text").toString(), secondText);
+        // 逐条卡片只在逐条输出时存在；此时预览的是长卷。
+        QCOMPARE(timelineFirstBody->property("text").toString(), firstText);
+        QCOMPARE(timelineSecondBody->property("text").toString(), secondText);
         // 真正的 Qt 键盘操作：批量窗口打开先聚焦输出方式，Tab 可到关闭，Escape 关闭。
         auto *output = findVisualItem(window->contentItem(), QStringLiteral("reflectionImageOutputMode"));
         QVERIFY(output);

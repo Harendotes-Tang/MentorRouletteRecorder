@@ -61,7 +61,7 @@ Item {
                     color: root.ov.warn
                     border.width: 1.5
                     border.color: Theme.surface
-                    Text {
+                    RollingNumber {
                         id: badge
                         anchors.centerIn: parent
                         text: String(root.ov.pendingCount)
@@ -80,7 +80,7 @@ Item {
                     OverlayToolTip { clearOf: root; visible: badgeHover.hovered; text: root.ov.pendingTip }
                 }
             }
-            Text {
+            RollingNumber {
                 objectName: "floatingMiniCount"
                 Layout.leftMargin: 3
                 Layout.alignment: Qt.AlignBottom
@@ -93,7 +93,7 @@ Item {
                 font.weight: Theme.eorzea ? Font.Bold : Font.DemiBold
                 font.features: ({ "tnum": 1 })
             }
-            Text {
+            RollingNumber {
                 Layout.alignment: Qt.AlignBottom
                 Layout.bottomMargin: 2
                 text: "/" + root.ov.goal
@@ -111,7 +111,7 @@ Item {
                 ratio: root.ov.progressKnown ? root.ov.progressRatio : 0
                 fillColor: root.ov.barFill
             }
-            Text {
+            RollingNumber {
                 Layout.alignment: Qt.AlignVCenter
                 text: root.ov.progressKnown ? Runtime.fmt.percent(root.ov.progressRatio, 0) : ""
                 color: Theme.textPrimary

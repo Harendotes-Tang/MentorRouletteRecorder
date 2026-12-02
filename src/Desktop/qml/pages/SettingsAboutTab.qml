@@ -38,6 +38,7 @@ ColumnLayout {
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
                 elide: Text.ElideRight
+                ElideTip {}
             }
 
             // 有新版本时：「查看更新说明」打开发布页；旁边的按钮随下载的状态变成
@@ -70,6 +71,9 @@ ColumnLayout {
                 visible: Runtime.app.update.downloadPhase.length === 0
                 compact: true
                 text: qsTr("检查更新")
+                // The arrows turn while the check is under way and come to rest when it answers.
+                iconName: "refresh-cw"
+                iconSpinning: Runtime.app.update.checking
                 enabled: Runtime.app.update.canCheck
                 onClicked: Runtime.app.update.checkNow()
             }
@@ -188,6 +192,7 @@ ColumnLayout {
                 opacity: Theme.dimOpacity(0.7)
                 font.pixelSize: Theme.fs(11)
                 elide: Text.ElideRight
+                ElideTip {}
             }
             Text {
                 Layout.fillWidth: true

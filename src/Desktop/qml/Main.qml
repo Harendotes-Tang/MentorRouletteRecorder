@@ -870,6 +870,7 @@ ApplicationWindow {
                         textFormat: Text.PlainText
                         color: Theme.titlebarTextSecondary
                         font.pixelSize: Theme.fs(11)
+                        font.features: ({ "tnum": 1 })
                         elide: Text.ElideRight
                         Layout.maximumWidth: 420
                         // A refused start explains itself in several sentences; the bar
@@ -940,7 +941,7 @@ ApplicationWindow {
                                 readonly property bool isClose: modelData.action === "close"
                                 width: 36
                                 height: 28
-                                radius: 6
+                                radius: Theme.radiusS
                                 color: controlArea.containsMouse
                                        ? (isClose ? "#e81123" : Theme.titlebarFill)
                                        : "transparent"
@@ -1153,6 +1154,7 @@ ApplicationWindow {
                                         color: Theme.textSecondary
                                         font.pixelSize: Theme.fs(11)
                                         elide: Text.ElideRight
+                                        ElideTip {}
                                     }
 
                                     // A long state in a wordier language (English
@@ -1167,6 +1169,7 @@ ApplicationWindow {
                                         wrapMode: Text.WordWrap
                                         maximumLineCount: 2
                                         elide: Text.ElideRight
+                                        ElideTip {}
                                     }
                                 }
                             }
@@ -1380,12 +1383,42 @@ ApplicationWindow {
         source: shell
     }
 
+    // The halo that uncovers a change of language (docs/ui-design.md 动效): outside
+    // its front the window as it was, inside it the new language.
+    MotionShockwave {
+        id: languageWave
+        objectName: "languageWave"
+        anchors.fill: parent
+        source: shell
+        animated: Theme.motion
+        dark: Theme.dark
+        ring0: Theme.haloRings[0]
+        ring1: Theme.haloRings[1]
+        ring2: Theme.haloRings[2]
+        ring3: Theme.haloRings[3]
+        duration: Theme.motionShockwave
+        // Small CJK text: a gentler lens than the kit's, and no colour split.
+        bend: 5
+        split: 0
+    }
+
+    /// Runs `change` (a switch of interface language) under the halo, which
+    /// spreads from `origin` - the control that asked for it.
+    function revealLanguageChange(change, origin) {
+        const point = origin
+                ? origin.mapToItem(languageWave, origin.width / 2, origin.height / 2)
+                : Qt.point(languageWave.width / 2, languageWave.height / 2)
+        themeReveal.finish()
+        languageWave.reveal(change, point.x, point.y)
+    }
+
     /// Runs `change` (a theme switch) behind the circular reveal, centred on
     /// `origin` - the control that asked for it.
     function revealThemeChange(change, origin) {
         const point = origin
                 ? origin.mapToItem(themeReveal, origin.width / 2, origin.height / 2)
                 : Qt.point(themeReveal.width - 40, 20)
+        languageWave.finish()
         themeReveal.run(change, point.x, point.y)
     }
 
@@ -1590,12 +1623,24 @@ ApplicationWindow {
                     font.pixelSize: Theme.fs(13)
                 }
                 AppButton {
+                    id: feedbackCopyEmail
                     objectName: "feedbackCopyEmailButton"
                     compact: true
                     variant: "ghost"
-                    iconName: "copy"
+                    // The copy mark turns into the tick for a moment (AppButton pops it in).
+                    property bool copied: false
+                    iconName: copied ? "check" : "copy"
                     text: qsTr("复制邮箱")
-                    onClicked: Runtime.app.copyToClipboard(Runtime.app.feedbackEmail)
+                    onClicked: {
+                        Runtime.app.copyToClipboard(Runtime.app.feedbackEmail)
+                        copied = true
+                        copiedReset.restart()
+                    }
+                    Timer {
+                        id: copiedReset
+                        interval: 1600
+                        onTriggered: feedbackCopyEmail.copied = false
+                    }
                 }
             }
 
@@ -1800,6 +1845,7 @@ ApplicationWindow {
                     objectName: "reasonConfirmButton"
                     variant: "primary"
                     enabled: !window.reasonSubmitting && window.reasonRunId.length > 0 && Runtime.app.recovery.identityVerified
+                    busy: window.reasonSubmitting
                     text: window.reasonSubmitting
                           ? qsTr("提交中…")
                           : window.reasonDialogConfirm(window.reasonAction)

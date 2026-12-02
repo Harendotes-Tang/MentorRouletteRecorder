@@ -132,8 +132,27 @@ ColumnLayout {
                     font.bold: true
                 }
                 AppButton {
+                    id: favoriteButton
                     objectName: "dutyCommunityDetailFavorite"
                     readonly property bool on: !!pane.row && pane.row.favorite === true
+                    // The entry this button asked to collect. Sparks answer only that entry
+                    // becoming a favourite, not another entry opened that already is one.
+                    property string favoriteAsked: ""
+                    onOnChanged: {
+                        if (on && pane.item && favoriteAsked === pane.item.id)
+                            favoriteBurst.burst()
+                        favoriteAsked = ""
+                    }
+                    TapBurst {
+                        id: favoriteBurst
+                        objectName: "dutyCommunityFavoriteBurst"
+                        width: 40
+                        height: 40
+                        x: favoriteButton.iconCenterX - width / 2
+                        y: (favoriteButton.height - height) / 2
+                        z: 1
+                        color: Theme.yellow
+                    }
                     visible: !pane.store.remote
                     compact: true
                     variant: "ghost"
@@ -141,11 +160,32 @@ ColumnLayout {
                     iconFilled: on
                     iconColor: on ? Theme.yellow : "transparent"
                     text: on ? qsTr("已收藏") : qsTr("收藏")
-                    onClicked: pane.store.toggleFavorite(pane.row)
+                    onClicked: {
+                        favoriteAsked = !on && pane.item ? pane.item.id : ""
+                        pane.store.toggleFavorite(pane.row)
+                    }
                 }
                 AppButton {
+                    id: likeButton
                     objectName: "dutyCommunityDetailLike"
                     readonly property bool liked: !!pane.like && pane.like.liked === true
+                    // The entry whose like this button asked for. Sparks answer only that
+                    // like arriving, not an entry that was already liked coming into view.
+                    property string likeAsked: ""
+                    onLikedChanged: {
+                        if (liked && pane.item && likeAsked === pane.item.id)
+                            likeBurst.burst()
+                        likeAsked = ""
+                    }
+                    TapBurst {
+                        id: likeBurst
+                        objectName: "dutyCommunityLikeBurst"
+                        width: 40
+                        height: 40
+                        x: likeButton.iconCenterX - width / 2
+                        y: (likeButton.height - height) / 2
+                        z: 1
+                    }
                     visible: !!pane.like
                     enabled: pane.store.online && !pane.store.likeRequestId
                     compact: true
@@ -156,7 +196,10 @@ ColumnLayout {
                     text: pane.like ? (liked ? qsTr("已点赞 %1") : qsTr("点赞 %1"))
                         .arg(Number(pane.like.count).toLocaleString(Qt.locale("en_US"), "f", 0)) : ""
                     tip: liked ? qsTr("点击取消点赞") : qsTr("给这条内容点赞")
-                    onClicked: pane.store.toggleLike(pane.item.id)
+                    onClicked: {
+                        likeAsked = pane.like.liked === false ? pane.item.id : ""
+                        pane.store.toggleLike(pane.item.id)
+                    }
                 }
             }
 
@@ -221,9 +264,8 @@ ColumnLayout {
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fs(12)
                         }
-                        Text {
+                        RollingNumber {
                             objectName: "dutyCommunityLineCount"
-                            renderType: Theme.bodyRenderType
                             visible: pane.macro
                             text: qsTr("%1 / 15 行").arg(pane.lines.length)
                             color: pane.lines.length > 15 ? Theme.red : Theme.textSecondary
@@ -351,107 +393,149 @@ ColumnLayout {
         }
     }
 
+    /// The width `group`'s visible children take side by side, wherever it lays them out.
+    function naturalWidth(group) {
+        let width = 0
+        let shown = 0
+        for (let index = 0; index < group.children.length; ++index) {
+            const child = group.children[index]
+            if (!child.visible) continue
+            width += child.implicitWidth
+            shown += 1
+        }
+        return width + Math.max(0, shown - 1) * group.spacing
+    }
+
     Rectangle { visible: !!pane.item; Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
-    RowLayout {
+    // The actions on one line when they fit. Otherwise the trailing group (导出 / 投稿 / 删除, or the
+    // delete confirmation) takes a line of its own on the right and the leading group wraps where
+    // it must: a longer translation never widens the pane past the dialog's edge.
+    Item {
+        id: actions
+        objectName: "dutyCommunityActions"
         visible: !!pane.item
         Layout.fillWidth: true
         Layout.leftMargin: 24
         Layout.rightMargin: 24
         Layout.topMargin: 12
         Layout.bottomMargin: 12
-        spacing: 8
+        readonly property int gap: 24
+        readonly property bool oneLine: trailing.implicitWidth === 0
+            || pane.naturalWidth(leading) + gap + trailing.implicitWidth <= width
+        implicitHeight: oneLine ? Math.max(leading.height, trailing.implicitHeight)
+                                : leading.height + 8 + trailing.implicitHeight
 
-        AppButton {
-            objectName: "dutyCommunityCopy"
-            variant: "primary"
-            readonly property string copyMode: pane.macro ? "macro" : "reminder"
-            readonly property bool copied: !!pane.item && pane.store.copiedKey === pane.item.id + copyMode
-            iconName: copied ? "check" : "copy"
-            text: copied ? qsTr("已复制") : qsTr("复制")
-            onClicked: pane.store.copyBody(copyMode)
-        }
-        AppButton {
-            objectName: "dutyCommunityCopyChat"
-            visible: pane.macro && pane.lines.length === 1
-            readonly property bool copied: !!pane.item && pane.store.copiedKey === pane.item.id + "chat"
-            text: copied ? qsTr("已复制") : qsTr("复制队聊／团聊消息")
-            onClicked: pane.store.copyBody("chat")
-        }
-        AppButton {
-            objectName: "dutyCommunityEdit"
-            visible: !pane.store.remote && !pane.store.confirmingDelete
-            iconName: "notebook-pen"
-            text: qsTr("编辑")
-            onClicked: pane.store.startEdit(pane.row)
-        }
-        AppButton {
-            objectName: "dutyCommunityInstall"
-            visible: pane.store.remote && !pane.installed
-            enabled: !!pane.item && pane.item.status !== "withdrawn"
-            iconName: "file-input"
-            text: qsTr("导入到本地")
-            onClicked: pane.store.installAll([pane.item.id])
-        }
-        Text {
-            renderType: Theme.bodyRenderType
-            visible: pane.installed
-            text: "✓ " + qsTr("已在本地")
-            color: Theme.green
-            font.pixelSize: Theme.fs(12)
-        }
-        AppButton {
-            visible: pane.installed
-            variant: "ghost"
-            text: qsTr("在本地查看")
-            onClicked: {
-                const id = pane.item.id
-                const local = pane.store.localRows.find(row => row.content.id === id || (row.upstream && row.upstream.id === id))
-                pane.store.showLocal(local ? local.content.id : "")
+        Flow {
+            id: leading
+            objectName: "dutyCommunityLeadingActions"
+            width: actions.oneLine ? Math.max(0, actions.width - (trailing.implicitWidth > 0 ? actions.gap + trailing.implicitWidth : 0))
+                                   : actions.width
+            spacing: 8
+
+            AppButton {
+                id: copyButton
+                objectName: "dutyCommunityCopy"
+                variant: "primary"
+                readonly property string copyMode: pane.macro ? "macro" : "reminder"
+                readonly property bool copied: !!pane.item && pane.store.copiedKey === pane.item.id + copyMode
+                iconName: copied ? "check" : "copy"
+                text: copied ? qsTr("已复制") : qsTr("复制")
+                onClicked: pane.store.copyBody(copyMode)
+            }
+            AppButton {
+                objectName: "dutyCommunityCopyChat"
+                visible: pane.macro && pane.lines.length === 1
+                readonly property bool copied: !!pane.item && pane.store.copiedKey === pane.item.id + "chat"
+                iconName: copied ? "check" : "copy"
+                text: copied ? qsTr("已复制") : qsTr("复制队聊／团聊消息")
+                onClicked: pane.store.copyBody("chat")
+            }
+            AppButton {
+                objectName: "dutyCommunityEdit"
+                visible: !pane.store.remote && !pane.store.confirmingDelete
+                iconName: "notebook-pen"
+                text: qsTr("编辑")
+                onClicked: pane.store.startEdit(pane.row)
+            }
+            AppButton {
+                objectName: "dutyCommunityInstall"
+                visible: pane.store.remote && !pane.installed
+                enabled: !!pane.item && pane.item.status !== "withdrawn"
+                iconName: "file-input"
+                text: qsTr("导入到本地")
+                onClicked: pane.store.installAll([pane.item.id])
+            }
+            Text {
+                renderType: Theme.bodyRenderType
+                visible: pane.installed
+                // As tall as the buttons beside it, so a Flow line keeps it centred on them.
+                height: copyButton.implicitHeight
+                verticalAlignment: Text.AlignVCenter
+                text: "✓ " + qsTr("已在本地")
+                color: Theme.green
+                font.pixelSize: Theme.fs(12)
+            }
+            AppButton {
+                visible: pane.installed
+                variant: "ghost"
+                text: qsTr("在本地查看")
+                onClicked: {
+                    const id = pane.item.id
+                    const local = pane.store.localRows.find(row => row.content.id === id || (row.upstream && row.upstream.id === id))
+                    pane.store.showLocal(local ? local.content.id : "")
+                }
             }
         }
-        Item { Layout.fillWidth: true }
 
-        Text {
-            renderType: Theme.bodyRenderType
-            visible: pane.store.confirmingDelete
-            text: qsTr("删除后不能恢复，确定删除？")
-            color: Theme.textPrimary
-            font.pixelSize: Theme.fs(13)
-        }
-        AppButton {
-            objectName: "dutyCommunityConfirmDelete"
-            visible: pane.store.confirmingDelete
-            text: qsTr("确定删除")
-            onClicked: pane.store.removeCurrent()
-        }
-        AppButton {
-            visible: pane.store.confirmingDelete
-            variant: "ghost"
-            text: qsTr("取消")
-            onClicked: pane.store.confirmingDelete = false
-        }
-        AppButton {
-            objectName: "dutyCommunityExport"
-            visible: !pane.store.remote && !pane.store.confirmingDelete
-            variant: "ghost"
-            iconName: "file-down"
-            text: pane.ticked > 0 ? qsTr("导出 %1 项").arg(pane.ticked) : qsTr("导出")
-            onClicked: pane.store.exportRows(pane.actionIds)
-        }
-        AppButton {
-            objectName: "dutyCommunitySubmit"
-            visible: !pane.store.remote && !pane.store.confirmingDelete
-            variant: "ghost"
-            iconName: "send"
-            text: pane.ticked > 0 ? qsTr("投稿 %1 项").arg(pane.ticked) : qsTr("投稿")
-            onClicked: pane.store.submitRows(pane.actionIds)
-        }
-        AppButton {
-            objectName: "dutyCommunityDelete"
-            visible: !pane.store.remote && !pane.store.confirmingDelete
-            variant: "ghost"
-            text: qsTr("删除")
-            onClicked: pane.store.confirmingDelete = true
+        RowLayout {
+            id: trailing
+            objectName: "dutyCommunityTrailingActions"
+            x: Math.max(0, actions.width - implicitWidth)
+            y: actions.oneLine ? Math.round((actions.implicitHeight - implicitHeight) / 2) : leading.height + 8
+            spacing: 8
+
+            Text {
+                renderType: Theme.bodyRenderType
+                visible: pane.store.confirmingDelete
+                text: qsTr("删除后不能恢复，确定删除？")
+                color: Theme.textPrimary
+                font.pixelSize: Theme.fs(13)
+            }
+            AppButton {
+                objectName: "dutyCommunityConfirmDelete"
+                visible: pane.store.confirmingDelete
+                text: qsTr("确定删除")
+                onClicked: pane.store.removeCurrent()
+            }
+            AppButton {
+                visible: pane.store.confirmingDelete
+                variant: "ghost"
+                text: qsTr("取消")
+                onClicked: pane.store.confirmingDelete = false
+            }
+            AppButton {
+                objectName: "dutyCommunityExport"
+                visible: !pane.store.remote && !pane.store.confirmingDelete
+                variant: "ghost"
+                iconName: "file-down"
+                text: pane.ticked > 0 ? qsTr("导出 %1 项").arg(pane.ticked) : qsTr("导出")
+                onClicked: pane.store.exportRows(pane.actionIds)
+            }
+            AppButton {
+                objectName: "dutyCommunitySubmit"
+                visible: !pane.store.remote && !pane.store.confirmingDelete
+                variant: "ghost"
+                iconName: "send"
+                text: pane.ticked > 0 ? qsTr("投稿 %1 项").arg(pane.ticked) : qsTr("投稿")
+                onClicked: pane.store.submitRows(pane.actionIds)
+            }
+            AppButton {
+                objectName: "dutyCommunityDelete"
+                visible: !pane.store.remote && !pane.store.confirmingDelete
+                variant: "ghost"
+                text: qsTr("删除")
+                onClicked: pane.store.confirmingDelete = true
+            }
         }
     }
 }

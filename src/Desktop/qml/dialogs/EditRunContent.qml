@@ -56,9 +56,11 @@ ColumnLayout {
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
                 elide: Text.ElideMiddle
+                ElideTip {}
             }
 
-            Text {
+            // The step number rolls up or down as the wizard moves.
+            RollingNumber {
                 objectName: "wizardStepLabel"
                 Layout.alignment: Qt.AlignBaseline
                 text: qsTranslate("EditRunDialog", "第 %1 / 3 步").arg(dialogBody.dialog.currentStep)
@@ -67,93 +69,121 @@ ColumnLayout {
             }
         }
 
-        RowLayout {
-            objectName: "wizardStepBar"
-            enabled: !dialogBody.dialog.submitting && !dialogBody.dialog.recordSaved && !dialogBody.dialog.awaitingRetry
+        Item {
             Layout.fillWidth: true
-            spacing: 8
+            Layout.preferredHeight: stepBar.implicitHeight
 
-            Repeater {
-                model: dialogBody.dialog.stepItems
+            RowLayout {
+                id: stepBar
+                objectName: "wizardStepBar"
+                enabled: !dialogBody.dialog.submitting && !dialogBody.dialog.recordSaved && !dialogBody.dialog.awaitingRetry
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 8
 
-                delegate: Item {
-                    id: stepSegment
+                Repeater {
+                    id: stepRepeater
+                    model: dialogBody.dialog.stepItems
 
-                    required property var modelData
-                    readonly property bool active: dialogBody.dialog.currentStep === modelData.n
-                    readonly property bool done: dialogBody.dialog.currentStep > modelData.n
-                    readonly property color activeColor: Theme.eorzea ? Theme.gold : Theme.accent
+                    delegate: Item {
+                        id: stepSegment
 
-                    objectName: "wizardStep_" + modelData.n
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    implicitHeight: 40
+                        required property var modelData
+                        readonly property bool active: dialogBody.dialog.currentStep === modelData.n
+                        readonly property bool done: dialogBody.dialog.currentStep > modelData.n
+                        readonly property color activeColor: Theme.eorzea ? Theme.gold : Theme.accent
 
-                    Accessible.role: Accessible.PageTab
-                    Accessible.name: modelData.label
-                    Accessible.selected: active
-                    Accessible.onPressAction: dialogBody.dialog.goToStep(modelData.n)
+                        objectName: "wizardStep_" + modelData.n
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        implicitHeight: 40
 
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        height: 2
-                        color: stepSegment.active ? stepSegment.activeColor : Theme.border
-                        Behavior on color {
-                            ColorAnimation {
-                                duration: Theme.motionFast
-                            }
-                        }
-                    }
+                        Accessible.role: Accessible.PageTab
+                        Accessible.name: modelData.label
+                        Accessible.selected: active
+                        Accessible.onPressAction: dialogBody.dialog.goToStep(modelData.n)
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.bottomMargin: 4
-                        spacing: 8
-
+                        // The step's rule; the active step's colour is stepRule, which glides.
                         Rectangle {
-                            implicitWidth: 20
-                            implicitHeight: 20
-                            radius: 10
-                            color: stepSegment.active ? stepSegment.activeColor : stepSegment.done ? Theme.accentMuted : "transparent"
-                            border.width: 1
-                            border.color: stepSegment.active ? stepSegment.activeColor : (Theme.eorzea ? Theme.gold3 : Theme.neutral300)
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 2
+                            color: Theme.border
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.bottomMargin: 4
+                            spacing: 8
+
+                            Rectangle {
+                                implicitWidth: 20
+                                implicitHeight: 20
+                                radius: 10
+                                color: stepSegment.active ? stepSegment.activeColor : stepSegment.done ? Theme.accentMuted : "transparent"
+                                border.width: 1
+                                border.color: stepSegment.active ? stepSegment.activeColor : (Theme.eorzea ? Theme.gold3 : Theme.neutral300)
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: stepSegment.modelData.n
+                                    color: stepSegment.active ? (Theme.eorzea ? Theme.badgeForeground : "#ffffff") : stepSegment.done ? (Theme.eorzea ? Theme.gold2 : Theme.accent) : Theme.textSecondary
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                }
+                            }
 
                             Text {
-                                anchors.centerIn: parent
-                                text: stepSegment.modelData.n
-                                color: stepSegment.active ? (Theme.eorzea ? Theme.badgeForeground : "#ffffff") : stepSegment.done ? (Theme.eorzea ? Theme.gold2 : Theme.accent) : Theme.textSecondary
-                                font.pixelSize: 11
-                                font.bold: true
+                                text: stepSegment.modelData.label
+                                color: stepSegment.active ? Theme.textPrimary : Theme.textSecondary
+                                font.pixelSize: Theme.fs(13)
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                text: stepSegment.modelData.value
+                                textFormat: Text.PlainText
+                                color: Theme.textMuted
+                                font.pixelSize: Theme.fs(11)
+                                elide: Text.ElideRight
+                                ElideTip {}
                             }
                         }
 
-                        Text {
-                            text: stepSegment.modelData.label
-                            color: stepSegment.active ? Theme.textPrimary : Theme.textSecondary
-                            font.pixelSize: Theme.fs(13)
-                            font.weight: Font.DemiBold
+                        HoverHandler {
+                            cursorShape: Qt.PointingHandCursor
                         }
-
-                        Text {
-                            Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignRight
-                            text: stepSegment.modelData.value
-                            textFormat: Text.PlainText
-                            color: Theme.textMuted
-                            font.pixelSize: Theme.fs(11)
-                            elide: Text.ElideRight
+                        TapHandler {
+                            onTapped: dialogBody.dialog.goToStep(stepSegment.modelData.n)
                         }
-                    }
-
-                    HoverHandler {
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    TapHandler {
-                        onTapped: dialogBody.dialog.goToStep(stepSegment.modelData.n)
                     }
                 }
+            }
+
+            // Card 02 (Day Picker): the active step's rule glides to the next step, its
+            // leading end first so it stretches on the way, and settles with a slight overshoot.
+            MotionSelectionSlide {
+                id: stepRule
+                // From the step number itself, not the steps' `active` flags, which update one
+                // after another: a moment with no step would make the rule land at once.
+                readonly property Item chosen: {
+                    for (let i = 0; i < stepRepeater.count; ++i) {
+                        const step = stepRepeater.itemAt(i)
+                        if (step && step.modelData.n === dialogBody.dialog.currentStep) return step
+                    }
+                    return null
+                }
+                targetX: chosen ? chosen.x : 0
+                targetY: chosen ? chosen.y + chosen.height - 2 : 0
+                targetWidth: chosen ? chosen.width : 0
+                targetHeight: 2
+                shown: !!chosen
+                animated: Theme.motion
+                radius: 0
+                color: Theme.eorzea ? Theme.gold : Theme.accent
             }
         }
     }
@@ -260,6 +290,7 @@ ColumnLayout {
             font.pixelSize: Theme.fs(12)
             font.weight: Font.DemiBold
             elide: Text.ElideRight
+            ElideTip {}
         }
 
         AppButton {
@@ -291,6 +322,7 @@ ColumnLayout {
             visible: dialogBody.dialog.currentStep === 3
             enabled: dialogBody.dialog.canUseEditTarget && !dialogBody.dialog.submitting && (dialogBody.dialog.recordSaved || dialogBody.dialog.awaitingRetry || !dialogBody.dialog.editMode || dialogBody.dialog.diffRows.length > 0 || dialogBody.dialog.imagesDirty || dialogBody.dialog.confirmsImportedFacts)
             text: dialogBody.submitLabel
+            busy: dialogBody.dialog.submitting
             onClicked: dialogBody.dialog.submit()
         }
     }

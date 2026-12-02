@@ -181,7 +181,7 @@ MotionDialog {
             AppButton {
                 objectName: "dutyCommunityReviewRefresh"
                 text: qsTr("刷新")
-                iconName: "refresh-cw"
+                iconName: pane.store.refreshDone ? "check" : "refresh-cw"
                 iconSpinning: pane.store.refreshing
                 enabled: pane.store.online && !pane.store.refreshing
                 onClicked: pane.refreshLibrary()
@@ -252,6 +252,7 @@ MotionDialog {
                                 text: item.text
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
+                                ElideTip {}
                                 color: Theme.textPrimary
                                 font.pixelSize: Theme.fs(13)
                             }
@@ -261,17 +262,28 @@ MotionDialog {
                                 text: pane.store.dutyLabel(item.modelData)
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
+                                ElideTip {}
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(12)
                             }
                         }
                     }
                     Text {
+                        id: entriesEmpty
                         anchors.centerIn: parent
                         visible: entries.count === 0
                         text: pane.store.refreshing ? qsTr("正在刷新…") : qsTr("没有符合条件的条目")
                         color: Theme.textSecondary
                         font.pixelSize: Theme.fs(12)
+                    }
+                    BusyMark {
+                        objectName: "dutyCommunityReviewEmptyBusy"
+                        visible: entriesEmpty.visible && pane.store.refreshing
+                        width: 24
+                        height: 24
+                        anchors.horizontalCenter: entriesEmpty.horizontalCenter
+                        anchors.bottom: entriesEmpty.top
+                        anchors.bottomMargin: 8
                     }
                 }
             }
@@ -289,6 +301,7 @@ MotionDialog {
                     text: pane.current ? pane.current.title : ""
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
+                    ElideTip {}
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(16)
                     font.bold: true
@@ -331,6 +344,8 @@ MotionDialog {
                         text: pane.filter === "community" ? qsTr("标记为已核验") : qsTr("改为未核验")
                         enabled: !!pane.current && pane.configured && pane.store.online && !pane.busy
                             && !pane.awaitingRun && !pane.currentAwaitingPublication
+                        // pane.busy also covers a run query; only the dispatch is this button's.
+                        busy: pane.busy && pane.reviewOutcome === "review_submitting"
                         onClicked: pane.submit()
                     }
                 }
@@ -354,6 +369,9 @@ MotionDialog {
             AppButton {
                 visible: pane.awaitingRun && pane.pollsRemaining === 0
                 enabled: !pane.busy
+                // Shown only once polling stopped, so a query running here is this button's.
+                iconName: "refresh-cw"
+                iconSpinning: pane.busy
                 text: qsTr("继续查询")
                 onClicked: pane.queryRun()
             }

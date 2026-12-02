@@ -11,6 +11,8 @@ Item {
     property int hoveredIndex: -1
 
     implicitHeight: 156
+    // Delay between neighbouring bars when the counts change (card 07).
+    readonly property real stagger: buckets.length > 1 ? Math.min(40, 240 / (buckets.length - 1)) : 0
 
     function countAt(index) {
         return index >= 0 && index < buckets.length ? Number(buckets[index].count || 0) : 0
@@ -42,13 +44,26 @@ Item {
         anchors.bottomMargin: 19
         spacing: 4
 
+        // One slot per day, kept while the number of days stays the same, so a new
+        // count grows or shrinks the bar that is already there.
         Repeater {
-            model: root.buckets
+            model: root.buckets.length
 
             delegate: Item {
                 id: bucket
-                required property var modelData
                 required property int index
+                readonly property var entry: root.buckets[index] || ({})
+                // The bar's share of the tallest day, eased to a new value. UI Moments
+                // card 07: the bars set off one after another from left to right, the
+                // whole spread kept to ~240 ms however many days there are.
+                property real share: Number(entry.count || 0) / root.maxCount
+                Behavior on share {
+                    enabled: Theme.motion && root.visible
+                    SequentialAnimation {
+                        PauseAnimation { duration: Math.round(bucket.index * root.stagger) }
+                        NumberAnimation { duration: Theme.motionTrendHeight; easing.type: Easing.OutCubic }
+                    }
+                }
 
                 width: root.buckets.length > 0
                        ? (bars.width - bars.spacing * (root.buckets.length - 1)) / root.buckets.length
@@ -61,8 +76,8 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    height: Math.max(2, parent.height * Number(bucket.modelData.count || 0) / root.maxCount)
-                    radius: Theme.eorzea ? Theme.radiusXxs : 3
+                    height: Math.max(2, parent.height * bucket.share)
+                    radius: Theme.radiusXxs
                     readonly property color classicColor: hover.hovered ? Theme.accentStrong
                                                                        : Theme.accent
                     opacity: hover.hovered ? 1.0 : (Theme.eorzea ? 0.92 : 1.0)

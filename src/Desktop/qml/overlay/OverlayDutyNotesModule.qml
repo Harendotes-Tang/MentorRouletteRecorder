@@ -158,6 +158,7 @@ ColumnLayout {
                 text: section.modelData.label
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
+                ElideTip { floating: true }
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(11)
                 font.weight: Font.DemiBold
@@ -201,6 +202,8 @@ ColumnLayout {
                         NotesButton {
                             objectName: "floatingDutyNotesCopy_" + entry.note.id
                             text: root.community.copiedKey === entry.copyKey ? qsTr("已复制") : qsTr("复制")
+                            // The copy mark turns into the tick, which swings in (AppButton).
+                            iconName: root.community.copiedKey === entry.copyKey ? "check" : "copy"
                             onClicked: root.community.copyLocalMacro(entry.note.id)
                         }
                     }

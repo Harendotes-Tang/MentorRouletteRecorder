@@ -197,13 +197,15 @@ set_tests_properties(MentorRecorderHistoryImageCleanupController
 # DutyCommunity: 副本提醒与导随宏 on the shipping window - blank states, examples, the editor and directory.
 # DutyCommunityLibrary: its shared library tab - folding alike entries, the job filter.
 # DutyCommunitySubmission: the publishing pane, its revision checks and the exact batch that is sent.
+# TranslatedLayout: the window in its longer translations - 提醒与宏's panes and menus, the overview's
+#   achievement card - and the catalogues' plural forms.
 # QmlWarningCounter: the screenshot harness's own count of QML/JS runtime warnings.
 # QmlRuntime is registered with its own environment below, after the common one is applied.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopShellTests
     SUITES ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryBatch HistorySelection HistoryColumns RunDetailPanel
            EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlRuntime QmlWarningCounter
-           CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission
+           CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission TranslatedLayout
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 # The manual-record editor stays alive while the real interface language changes.
 mr_desktop_test_translations(MentorRecorderDesktopShellTests
@@ -211,7 +213,7 @@ mr_desktop_test_translations(MentorRecorderDesktopShellTests
     LANGUAGES en ja zh_TW)
 foreach(suite IN ITEMS ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryColumns RunDetailPanel
                        EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlWarningCounter
-                       CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission)
+                       CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission TranslatedLayout)
     mr_desktop_suite_test(MentorRecorderDesktopShellTests ${suite})
 endforeach()
 foreach(suite IN ITEMS HistoryBatch HistorySelection)
@@ -300,13 +302,13 @@ endif()
 # ---------------------------------------------------------------------------
 # components/ - shared QML controls, on real QML: button icons (components/Lucide.js and
 # AppButton's icon slot), the history filter's date picker, the wizard's time input, Tab entering
-# a field's example, the combo box popup, the toggle switch.
+# a field's example, the combo box popup, the toggle switch, when tool tips show.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopComponentsTests
-    SUITES Icon DateField HistoryDateFilter TimeField PageNumberInput StyledTextField StyledComboBox ToggleSwitch ControlMotion
+    SUITES Icon DateField HistoryDateFilter TimeField PageNumberInput StyledTextField StyledComboBox ToggleSwitch ControlMotion AppToolTip
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES})
 mr_desktop_suite_test(MentorRecorderDesktopComponentsTests Icon NAME MentorRecorderIcons)
-foreach(suite IN ITEMS DateField HistoryDateFilter TimeField PageNumberInput StyledTextField StyledComboBox ControlMotion)
+foreach(suite IN ITEMS DateField HistoryDateFilter TimeField PageNumberInput StyledTextField StyledComboBox ControlMotion AppToolTip)
     mr_desktop_suite_test(MentorRecorderDesktopComponentsTests ${suite})
 endforeach()
 mr_desktop_suite_test(MentorRecorderDesktopComponentsTests ToggleSwitch NO_LOG)

@@ -15,71 +15,87 @@ ColumnLayout {
 
     spacing: 14
 
-    GridLayout {
+    // The result cards are one choice laid out in rows: one plate glides between them,
+    // across, down or diagonally, stretching on the way (ChoiceGlide, card 02).
+    Item {
         Layout.fillWidth: true
-        columns: width < 480 ? 2 : 3
-        columnSpacing: 10
-        rowSpacing: 10
+        implicitHeight: resultGrid.implicitHeight
 
-        Repeater {
-            model: step.wizard.resultOptions
+        ChoiceGlide {
+            id: resultGlide
+            objectName: "resultChoiceGlide"
+            scope: resultGrid
+        }
 
-            delegate: PickSurface {
-                id: resultCard
+        GridLayout {
+            id: resultGrid
 
-                required property var modelData
+            width: parent.width
+            columns: width < 480 ? 2 : 3
+            columnSpacing: 10
+            rowSpacing: 10
 
-                objectName: "resultPick_" + modelData.value
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredWidth: 1
-                implicitHeight: resultCardColumn.implicitHeight + 26
-                selected: step.wizard.resultCode === modelData.value
-                accessibleName: qsTr("%1，%2").arg(modelData.label).arg(modelData.desc)
-                onPicked: step.wizard.pickResult(modelData.value)
+            Repeater {
+                model: step.wizard.resultOptions
 
-                ColumnLayout {
-                    id: resultCardColumn
+                delegate: PickSurface {
+                    id: resultCard
 
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 14
-                    anchors.topMargin: 14
-                    spacing: 6
+                    required property var modelData
 
-                    RowLayout {
-                        spacing: 8
-                        Rectangle {
-                            implicitWidth: 10
-                            implicitHeight: 10
-                            radius: 5
-                            color: Theme.token(Runtime.fmt.resultColorToken(resultCard.modelData.value))
+                    objectName: "resultPick_" + modelData.value
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
+                    implicitHeight: resultCardColumn.implicitHeight + 26
+                    glide: resultGlide
+                    selected: step.wizard.resultCode === modelData.value
+                    accessibleName: qsTr("%1，%2").arg(modelData.label).arg(modelData.desc)
+                    onPicked: step.wizard.pickResult(modelData.value)
+
+                    ColumnLayout {
+                        id: resultCardColumn
+
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 14
+                        anchors.topMargin: 14
+                        spacing: 6
+
+                        RowLayout {
+                            spacing: 8
+                            Rectangle {
+                                implicitWidth: 10
+                                implicitHeight: 10
+                                radius: 5
+                                color: Theme.token(Runtime.fmt.resultColorToken(resultCard.modelData.value))
+                            }
+                            Text {
+                                text: resultCard.modelData.label
+                                color: Theme.textPrimary
+                                font.pixelSize: Theme.fs(14)
+                                font.bold: true
+                            }
                         }
+
                         Text {
-                            text: resultCard.modelData.label
-                            color: Theme.textPrimary
-                            font.pixelSize: Theme.fs(14)
-                            font.bold: true
+                            Layout.fillWidth: true
+                            text: resultCard.modelData.desc
+                            color: Theme.textSecondary
+                            font.pixelSize: Theme.fs(12)
+                            wrapMode: Text.WordWrap
                         }
-                    }
 
-                    Text {
-                        Layout.fillWidth: true
-                        text: resultCard.modelData.desc
-                        color: Theme.textSecondary
-                        font.pixelSize: Theme.fs(12)
-                        wrapMode: Text.WordWrap
-                    }
-
-                    // The raw result token is maintainer material.
-                    Text {
-                        visible: Runtime.app.maintainerToolsVisible === true
-                        text: resultCard.modelData.value
-                        color: Theme.textMuted
-                        font.family: Theme.monoFamily
-                        font.pixelSize: 10
+                        // The raw result token is maintainer material.
+                        Text {
+                            visible: Runtime.app.maintainerToolsVisible === true
+                            text: resultCard.modelData.value
+                            color: Theme.textMuted
+                            font.family: Theme.monoFamily
+                            font.pixelSize: 10
+                        }
                     }
                 }
             }
@@ -98,17 +114,35 @@ ColumnLayout {
             font.pixelSize: Theme.fs(12)
         }
 
-        Repeater {
-            model: step.wizard.entryOptions
+        // One choice in a row: one plate glides from chip to chip (ChoiceGlide, card 02).
+        Item {
+            implicitWidth: entryChips.implicitWidth
+            implicitHeight: entryChips.implicitHeight
 
-            delegate: PickChip {
-                required property var modelData
-                objectName: "entryPick_" + (modelData.value === null ? "unknown"
-                                            : (modelData.value ? "joined" : "fresh"))
-                text: modelData.label
-                checked: step.wizard.joinedInProgress === modelData.value
-                Accessible.name: qsTr("%1，%2").arg(modelData.label).arg(modelData.desc)
-                onPicked: step.wizard.joinedInProgress = modelData.value
+            ChoiceGlide {
+                id: entryGlide
+                objectName: "entryChoiceGlide"
+                scope: entryChips
+            }
+
+            Row {
+                id: entryChips
+                spacing: 8
+
+                Repeater {
+                    model: step.wizard.entryOptions
+
+                    delegate: PickChip {
+                        required property var modelData
+                        glide: entryGlide
+                        objectName: "entryPick_" + (modelData.value === null ? "unknown"
+                                                    : (modelData.value ? "joined" : "fresh"))
+                        text: modelData.label
+                        checked: step.wizard.joinedInProgress === modelData.value
+                        Accessible.name: qsTr("%1，%2").arg(modelData.label).arg(modelData.desc)
+                        onPicked: step.wizard.joinedInProgress = modelData.value
+                    }
+                }
             }
         }
 
@@ -120,6 +154,7 @@ ColumnLayout {
             color: Theme.textMuted
             font.pixelSize: Theme.fs(11)
             elide: Text.ElideRight
+            ElideTip {}
         }
     }
 

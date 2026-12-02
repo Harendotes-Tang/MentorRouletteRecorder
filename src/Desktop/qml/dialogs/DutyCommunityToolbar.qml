@@ -21,19 +21,11 @@ RowLayout {
         Layout.fillWidth: true
         Layout.minimumWidth: 180
         Layout.maximumWidth: 400
-        leftPadding: 30
+        searchField: true
         placeholderText: qsTr("搜索标题、正文、副本或作者")
         Accessible.name: placeholderText
         text: bar.store.query
         onTextEdited: bar.store.query = text
-        Image {
-            x: 10
-            anchors.verticalCenter: parent.verticalCenter
-            width: 14
-            height: 14
-            source: Lucide.source("search", Theme.textSecondary)
-            sourceSize: Qt.size(28, 28)
-        }
     }
     MultiFilterButton {
         objectName: "dutyCommunityTypeFilter"

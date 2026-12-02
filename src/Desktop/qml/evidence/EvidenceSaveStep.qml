@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import MentorRecorder 1.0
-import "../components/Lucide.js" as Lucide
 
 // ④ 停止采证，保存文件: the round stops and is written; the player ticks off the
 // files as they copy them out, with a button to the folder each one lives in.
@@ -55,48 +54,20 @@ EvidenceStep {
             text: Runtime.app.captureCommandBusy ? qsTr("处理中…") : qsTr("停止采证")
             variant: "primary"
             enabled: Runtime.app.templateObservationActionEnabled && !Runtime.app.captureCommandBusy
-            onClicked: step.session.stop()
+            busy: step.session.commandBusy && step.session.commandBy === "saveStop"
+            onClicked: { step.session.stop(); step.session.claimCommand("saveStop") }
         }
         EvidenceHint {
             visible: step.session.recording
             text: step.session.identity ? qsTr("前三步确认后就可以停止") : qsTr("离本回到外面再停止")
         }
 
-        // `.ev-spin`
-        Item {
+        // `.ev-spin`: the application's turning ring leads 正在保存….
+        BusyMark {
             visible: step.stopping
             implicitWidth: 16
             implicitHeight: 16
-            Rectangle {
-                anchors.fill: parent
-                radius: 8
-                color: "transparent"
-                border.width: 2
-                border.color: Theme.border
-            }
-            // the accent quarter arc that turns on the track
-            Canvas {
-                id: spinner
-                anchors.fill: parent
-                rotation: 0
-                onPaint: {
-                    const context = getContext("2d")
-                    context.reset()
-                    context.lineWidth = 2
-                    context.strokeStyle = String(Theme.accent)
-                    context.beginPath()
-                    context.arc(width / 2, height / 2, width / 2 - 1, -Math.PI / 2, 0)
-                    context.stroke()
-                }
-                Connections { target: Theme; function onDarkChanged() { spinner.requestPaint() } }
-                RotationAnimation on rotation {
-                    running: step.stopping && Theme.motion
-                    loops: Animation.Infinite
-                    from: 0
-                    to: 360
-                    duration: 800
-                }
-            }
+            color: Theme.accent
         }
         Text {
             visible: step.stopping
@@ -114,12 +85,13 @@ EvidenceStep {
             implicitHeight: 22
             radius: 11
             color: step.whole ? Theme.green : step.failed ? Theme.red : Theme.orange
-            Image {
+            // The mark swings in once the round is over.
+            PopMark {
                 anchors.centerIn: parent
                 width: 14; height: 14
-                source: Lucide.source(step.whole ? "check" : "circle-alert", Theme.badgeForeground)
-                sourceSize: Qt.size(28, 28)
-                Accessible.ignored: true
+                shown: step.session.ended
+                iconName: step.whole ? "check" : "circle-alert"
+                color: Theme.badgeForeground
             }
         }
         Text {

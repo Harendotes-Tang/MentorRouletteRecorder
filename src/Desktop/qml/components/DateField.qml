@@ -113,9 +113,12 @@ StyledTextField {
             event.accepted = true
         }
     }
+    // Open until it starts to leave: a calendar in its exit is still visible but disabled
+    // (motion/MotionDropdownExit), and a tap then opens it again instead of being lost.
+    readonly property bool calendarShowing: popup.visible && popup.enabled
     TapHandler {
         enabled: field.rangeMode
-        onTapped: popup.visible ? popup.close() : field.openCalendar()
+        onTapped: field.calendarShowing ? popup.close() : field.openCalendar()
     }
     Image {
         objectName: "calendarIcon"
@@ -124,28 +127,47 @@ StyledTextField {
         anchors.verticalCenter: parent.verticalCenter
         width: 14; height: 14
         sourceSize: Qt.size(Math.round(14 * field.pixelRatio), Math.round(14 * field.pixelRatio))
-        source: Lucide.source("calendar", calendarHover.hovered || popup.visible ? Theme.textPrimary : Theme.textSecondary)
+        source: Lucide.source("calendar", calendarHover.hovered || field.calendarShowing ? Theme.textPrimary : Theme.textSecondary)
         fillMode: Image.PreserveAspectFit
         smooth: true
         HoverHandler { id: calendarHover; cursorShape: Qt.PointingHandCursor }
         TapHandler {
             enabled: !field.rangeMode
-            onTapped: popup.visible ? popup.close() : field.openCalendar()
+            onTapped: field.calendarShowing ? popup.close() : field.openCalendar()
         }
     }
     Popup {
         id: popup
         objectName: "calendarPopup"
-        y: field.height + 4
+        y: placement.above ? -height - placement.gap : field.height + placement.gap
+        property PopupPlacement placement: PopupPlacement { id: placement; anchor: field; popup: popup }
+        onAboutToShow: placement.place(implicitHeight)
         padding: 12
         focus: true
         modal: false
+        dim: false
+        // UI Moments 08, card 32: grows out of the field's edge (below it, left edges
+        // aligned) while fading in; shrinks back toward it while fading out. During the
+        // exit the popup is disabled (MotionDropdownExit), so the wheel reaches what lies
+        // beneath and its days cannot be picked again; `enabled` stays unbound for that.
+        // The calendar is not a list: no row reveal.
+        transformOrigin: placement.above ? Popup.BottomLeft : Popup.TopLeft
+        enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
+        exit: MotionDropdownExit { animated: Theme.motion; duration: Theme.motionControl }
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        onOpened: {
+        // As it starts to show, not once the entrance has played (onOpened): keys
+        // pressed straight after opening must already reach the calendar. Qt emits this
+        // again when the calendar is reopened during its exit.
+        onVisibleChanged: {
+            if (!visible)
+                return
             monthTitle.forceActiveFocus()
             if (field.restrictToRecords) field.calendarRequested(field.shownMonth)
         }
-        onClosed: {
+        // As it starts to leave, not once the exit has played (onClosed): an unfinished
+        // range is dropped at once, keys reach the field at once, and a press outside
+        // that put the focus elsewhere is not overridden ~200 ms later.
+        onAboutToHide: {
             field.cancelSelection()
             field.forceActiveFocus()
         }
@@ -216,6 +238,13 @@ StyledTextField {
                 font.pixelSize: Theme.fs(11)
                 wrapMode: Text.Wrap
                 Accessible.role: Accessible.StaticText
+                // While the record days are read, a turning ring leads the sentence.
+                leftPadding: calendarBusy.visible ? calendarBusy.width + 6 : 0
+                BusyMark {
+                    id: calendarBusy
+                    visible: field.restrictToRecords && field.availabilityLoading && field.availabilityError.length === 0
+                    y: Math.round((Theme.fs(11) * 1.35 - height) / 2)
+                }
             }
             AppButton {
                 objectName: "calendarRetry"
@@ -287,24 +316,44 @@ StyledTextField {
                         model: field.years
                         currentIndex: grid.year - 100
                         Accessible.name: qsTr("选择年份")
+                        // Its own light row; it takes part in the shared list's row reveal,
+                        // and carries its own fading plate like the box's rows (see
+                        // StyledComboBox, motion/MotionRowHighlight).
                         delegate: ItemDelegate {
                             id: yearOption
                             required property string modelData
                             required property int index
+                            readonly property real revealProgress: yearReveal.progress
                             width: ListView.view ? ListView.view.width : yearSelect.width
                             height: 34
                             highlighted: yearSelect.highlightedIndex === index
                             text: modelData
                             font.pixelSize: Theme.fs(13)
-                            contentItem: Text {
-                                text: yearOption.text
-                                color: Theme.textPrimary
-                                font: yearOption.font
-                                verticalAlignment: Text.AlignVCenter
+                            contentItem: MotionRowReveal {
+                                id: yearReveal
+                                row: yearSelect.revealRow(yearOption)
+                                count: yearSelect.revealCount
+                                shown: yearSelect.rowsShown
+                                animated: Theme.motion && yearSelect.rowsRevealing
+                                implicitWidth: yearLabel.implicitWidth
+                                implicitHeight: yearLabel.implicitHeight
+                                Text {
+                                    id: yearLabel
+                                    anchors.fill: parent
+                                    text: yearOption.text
+                                    color: Theme.textPrimary
+                                    font: yearOption.font
+                                    verticalAlignment: Text.AlignVCenter
+                                }
                             }
-                            background: Rectangle {
-                                radius: Theme.radiusS
-                                color: yearOption.highlighted ? Theme.fill : "transparent"
+                            background: MotionRowHighlight {
+                                objectName: "comboRowHighlight"
+                                radius: Theme.radiusXs
+                                color: Theme.fill
+                                active: yearOption.highlighted
+                                animated: Theme.motion
+                                opacity: level * yearOption.revealProgress
+                                transform: Translate { y: (yearOption.revealProgress - 1) * yearReveal.offset }
                             }
                         }
                         onActivated: grid.year = currentIndex + 100
@@ -343,6 +392,43 @@ StyledTextField {
                     height: 204
                     locale: Qt.locale(Theme.localeName)
                     spacing: 2
+                    // A single date's chosen day of the shown month sits on one plate that
+                    // glides from day to day (motion/MotionSelectionSlide), under the cells.
+                    // The cell is found from the field's text and the cells' own dates, not
+                    // from their `selected` flags, so a move never passes through "no cell".
+                    // A range keeps each endpoint's own plate.
+                    MotionSelectionSlide {
+                        id: dayPlate
+                        objectName: "calendarSelectionPlate"
+                        readonly property Item cell: {
+                            if (field.rangeMode || field.monthView || !grid.contentItem) return null
+                            const key = field.text.trim()
+                            const cells = grid.contentItem.children
+                            for (let i = 0; i < cells.length; ++i) {
+                                const candidate = cells[i]
+                                if (candidate.dateKey === key && candidate.inMonth) return candidate
+                            }
+                            return null
+                        }
+                        z: -1
+                        radius: Theme.radiusS
+                        color: Theme.accent
+                        shown: cell !== null
+                        targetX: cell ? grid.contentItem.x + cell.x : 0
+                        targetY: cell ? grid.contentItem.y + cell.y : 0
+                        targetWidth: cell ? cell.width : 0
+                        targetHeight: cell ? cell.height : 0
+                        // UI Moments card 02: the kit's own stretch, overshoot and 300 ms.
+                        animated: Theme.motion
+                        // Share (0-1) of a cell under the plate now, across and down, so
+                        // a day's number turns white as the plate reaches it.
+                        function coverCell(cellX, cellY, cellWidth, cellHeight) {
+                            if (!dayPlate.visible || cellHeight <= 0)
+                                return 0
+                            const down = Math.min(dayPlate.bottomEdge, cellY + cellHeight) - Math.max(dayPlate.topEdge, cellY)
+                            return dayPlate.cover(cellX, cellWidth) * Math.max(0, Math.min(1, down / cellHeight))
+                        }
+                    }
                     delegate: AppButton {
                         id: day
                         required property var model
@@ -359,6 +445,10 @@ StyledTextField {
                             : dateKey === field.text.trim()
                         readonly property bool inRange: field.rangeMode && fromInput.text.length > 0
                             && toInput.text.length > 0 && dateKey > fromInput.text && dateKey < toInput.text
+                        // The shared plate (dayPlate) shows this cell's selection.
+                        readonly property bool onSharedPlate: selected && inMonth && !field.rangeMode
+                        readonly property real plateCover: field.rangeMode || !grid.contentItem ? 0
+                            : dayPlate.coverCell(grid.contentItem.x + day.x, grid.contentItem.y + day.y, day.width, day.height)
                         objectName: inMonth ? "calendarDay" + model.day : "calendarOtherDay"
                         width: 34; height: 32
                         compact: true
@@ -368,14 +458,20 @@ StyledTextField {
                         onClicked: field.select(model.date)
                         background: Rectangle {
                             radius: Theme.radiusS
-                            color: day.selected ? Theme.accent : day.inRange ? Theme.accentMuted
+                            color: day.onSharedPlate ? "transparent"
+                                   : day.selected ? Theme.accent : day.inRange ? Theme.accentMuted
                                    : day.hovered ? Theme.fill : "transparent"
                             border.width: day.visualFocus ? 2 : day.isToday && day.enabled && !day.selected ? 1 : 0
                             border.color: Theme.accent
                         }
                         contentItem: Text {
                             text: day.text
-                            color: !day.enabled ? Theme.textMuted : day.selected ? "#ffffff" : day.inMonth ? Theme.textPrimary : Theme.textMuted
+                            readonly property color restInk: !day.enabled || !day.inMonth ? Theme.textMuted : Theme.textPrimary
+                            // A cell on its own plate (a range's endpoints, a chosen day of
+                            // the next or last month) is white outright.
+                            color: field.rangeMode || (day.selected && !day.onSharedPlate)
+                                   ? (day.selected && day.enabled ? "#ffffff" : restInk)
+                                   : Theme.blend(restInk, "#ffffff", day.plateCover)
                             font.pixelSize: Theme.fs(12)
                             font.family: Theme.figureFamily
                             font.features: ({ "tnum": 1 })

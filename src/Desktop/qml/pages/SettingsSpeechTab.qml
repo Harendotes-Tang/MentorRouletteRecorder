@@ -297,6 +297,7 @@ ColumnLayout {
                 font.family: Theme.monoFamily
                 font.pixelSize: Theme.fs(12)
                 elide: Text.ElideRight
+                ElideTip {}
             }
         }
 

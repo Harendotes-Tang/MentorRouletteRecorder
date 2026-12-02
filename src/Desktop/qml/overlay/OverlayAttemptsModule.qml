@@ -24,7 +24,7 @@ ColumnLayout {
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
         }
-        Text {
+        RollingNumber {
             objectName: "floatingAttemptCount"
             text: root.controller.attemptsKnown ? String(root.controller.attemptCount) : Runtime.fmt.dash()
             color: root.ov.figure
@@ -36,6 +36,7 @@ ColumnLayout {
         }
     }
     Text {
+        id: attemptsLoading
         objectName: "floatingAttemptsLoading"
         Layout.fillWidth: true
         visible: root.controller.attemptsLoading
@@ -44,6 +45,15 @@ ColumnLayout {
         wrapMode: Text.WordWrap
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(11)
+        // A small turning ring leads the waiting line; the float stays calm at 12 px.
+        leftPadding: attemptsBusy.width + 5
+        BusyMark {
+            id: attemptsBusy
+            width: 12
+            height: 12
+            y: Math.round((attemptsLoading.font.pixelSize * 1.35 - height) / 2)
+            visible: attemptsLoading.visible
+        }
     }
     Text {
         objectName: "floatingAttemptsError"

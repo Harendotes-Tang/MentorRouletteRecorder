@@ -48,12 +48,59 @@ Rectangle {
     readonly property real naturalWidth: optionRow.implicitWidth + 4
 
     implicitHeight: Theme.eorzea ? 30 : 28
-    radius: Theme.eorzea ? Theme.radiusM : Theme.radiusS
+    radius: Theme.radiusS
     color: Theme.eorzea
            ? (Theme.dark ? "#47000000" : "#66ffffff")
            : Theme.fill
     border.width: Theme.eorzea ? 1 : 0
     border.color: Theme.border
+
+    // The chosen option's plate (UI Moments card 02, motion/MotionSelectionSlide):
+    // one plate glides from the old option to the new one, stretching on the way
+    // and landing a touch past it, and each label takes its "chosen" colour as
+    // the plate covers it. Classic: a surface chip (dark: fill-2) with a divider
+    // ring; eorzea: the game's dark tab plate (Theme.tabActive*).
+    MotionSelectionSlide {
+        id: selectionPlate
+        objectName: "segmentSelectionPlate"
+        // Found from the value itself, not from the options' `current` flags: those update
+        // one after another, and a moment with no option chosen would hide the plate and
+        // make it land at once instead of gliding.
+        readonly property Item chosen: {
+            for (let index = 0; index < optionRepeater.count; ++index) {
+                const option = optionRepeater.itemAt(index)
+                if (option && option.modelData.value === root.currentValue)
+                    return option
+            }
+            return null
+        }
+        animated: Theme.motion
+        shown: chosen !== null
+        targetX: chosen ? optionRow.x + chosen.x : 0
+        targetY: chosen ? optionRow.y + chosen.y : 0
+        targetWidth: chosen ? chosen.width : 0
+        targetHeight: chosen ? chosen.height : 0
+        radius: Theme.radiusXs
+        color: Theme.eorzea ? "transparent" : (Theme.dark ? Theme.fillStrong : Theme.surface)
+        border.width: 1
+        border.color: Theme.eorzea ? Theme.tabActiveBorder : Theme.border
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: Math.max(0, parent.radius - 1)
+            visible: Theme.eorzea
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.tabActiveTop }
+                GradientStop { position: 1.0; color: Theme.tabActiveBottom }
+            }
+        }
+    }
+
+    function mix(a, b, t) {
+        return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t,
+                       a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
+    }
 
     RowLayout {
         id: optionRow
@@ -87,47 +134,26 @@ Rectangle {
                 hoverEnabled: true
                 leftPadding: root.optionPadding + option.paddingDelta
                 rightPadding: root.optionPadding + option.paddingDelta
-                property real paddingDelta: option.current ? 3 : (option.resting ? -2 : 0)
+                // Not animated: the plate glides to the option's final box, and a
+                // box that kept changing would restart the glide every frame.
+                readonly property real paddingDelta: option.current ? 3 : (option.resting ? -2 : 0)
                 property real visualScale: Theme.motion && option.down ? 0.96 : 1.0
 
                 Behavior on visualScale { enabled: option.feedbackVisible && Theme.motion; SmoothedAnimation { id: pressMotion; velocity: -1; duration: option.feedbackVisible ? Theme.motionMedium : 0; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
-                Behavior on paddingDelta { enabled: option.feedbackVisible && Theme.motion; SmoothedAnimation { id: paddingMotion; velocity: -1; duration: option.feedbackVisible ? Theme.motionMedium : 0; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
 
-                background: Rectangle {
-                    scale: option.visualScale
-                    // Classic chip plate. An unchosen option holds it at zero
-                    // alpha so the transition animates alpha only (Theme.clear).
-                    readonly property color plate: Theme.dark ? Theme.fillStrong : Theme.surface
+                // The plate is root's selectionPlate, shared by all options.
+                background: Item {}
 
-                    radius: Theme.eorzea ? Theme.radiusS : Theme.radiusXs
-                    color: option.current && !Theme.eorzea ? plate : Theme.clear(plate)
-
-                    border.width: option.current ? 1 : 0
-                    border.color: Theme.eorzea ? Theme.tabActiveBorder : Theme.border
-
-                    // The game's chosen tab: a dark plate (Theme.tabActive*).
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 1
-                        radius: Math.max(0, parent.radius - 1)
-                        visible: Theme.eorzea && option.current
-                        gradient: Gradient {
-                            GradientStop { position: 0.0; color: Theme.tabActiveTop }
-                            GradientStop { position: 1.0; color: Theme.tabActiveBottom }
-                        }
-                    }
-                }
-
-                readonly property color ink: {
-                    if (!option.current)
-                        return option.hovered ? Theme.textPrimary : Theme.textSecondary
-                    if (!Theme.eorzea)
-                        return Theme.accent
-                    return Theme.tabActiveText
-                }
+                // Share of this option under the gliding plate (0-1).
+                readonly property real covered: selectionPlate.cover(optionRow.x + option.x, option.width)
+                readonly property color restInk: option.hovered ? Theme.textPrimary : Theme.textSecondary
+                readonly property color chosenInk: Theme.eorzea ? Theme.tabActiveText : Theme.accent
+                readonly property color ink: root.mix(option.restInk, option.chosenInk, option.covered)
 
                 contentItem: Item {
-                    implicitWidth: optionFace.implicitWidth
+                    // The label's natural width, not the width it is cut to: the option asks for
+                    // the room its whole label needs.
+                    implicitWidth: optionLabel.implicitWidth + (option.modelData.icon ? 18 : 0)
                     implicitHeight: optionFace.implicitHeight
                     scale: option.visualScale
 
@@ -145,7 +171,12 @@ Rectangle {
                             sourceSize: Qt.size(26, 26)
                         }
                         Text {
+                            id: optionLabel
                             text: option.text
+                            // A control narrower than its options (a long translation): the label is cut, never drawn over its neighbour.
+                            width: Math.min(implicitWidth, Math.max(0, option.availableWidth - (option.modelData.icon ? 18 : 0)))
+                            elide: Text.ElideRight
+                            ElideTip {}
                             color: option.ink
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter

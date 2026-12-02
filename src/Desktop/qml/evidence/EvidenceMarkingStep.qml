@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import MentorRecorder 1.0
-import "../components/Lucide.js" as Lucide
 
 // ③ 排一把随机，按事件标记: which roulette, the five markers as a timeline (the
 // next one highlighted, earlier ones ticked or 漏按), what happened this round,
@@ -142,13 +141,12 @@ EvidenceStep {
                                 font.family: Theme.figureFamily
                                 font.weight: Font.Bold
                             }
-                            Image {
-                                visible: markerCell.done
+                            // The tick swings in as the marker is pressed.
+                            PopMark {
+                                shown: markerCell.done
                                 anchors.centerIn: parent
                                 width: 14; height: 14
-                                source: Lucide.source("check", Theme.badgeForeground)
-                                sourceSize: Qt.size(28, 28)
-                                Accessible.ignored: true
+                                color: Theme.badgeForeground
                             }
                         }
                         Text {
@@ -241,7 +239,8 @@ EvidenceStep {
             objectName: step.session.recording && !step.session.identity ? "templateObservationActionButton" : "evidenceStopButton"
             text: Runtime.app.captureCommandBusy ? qsTr("处理中…") : qsTr("停止采证")
             enabled: step.session.active && Runtime.app.templateObservationActionEnabled && !Runtime.app.captureCommandBusy
-            onClicked: step.session.stop()
+            busy: step.session.commandBusy && step.session.commandBy === "markingStop"
+            onClicked: { step.session.stop(); step.session.claimCommand("markingStop") }
         }
         EvidenceHint { text: qsTr("离本回到外面再停止") }
     }

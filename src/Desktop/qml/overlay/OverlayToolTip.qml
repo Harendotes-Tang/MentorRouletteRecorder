@@ -9,7 +9,6 @@ import MentorRecorder 1.0
 AppToolTip {
     id: tip
 
-    delay: 350
     timeout: -1
     margins: 4
     // A window of its own (Qt 6.8+). The float is only as tall as its content,

@@ -16,15 +16,20 @@ MotionDialog {
     readonly property int manualOrderIndex: 2
     readonly property var reflection: runData.reflection || ({})
     readonly property bool busy: controller && controller.busy
+    /// The save under way is 仅重试失败项 rather than the main save: only the button
+    /// that started it shows it as busy.
+    property bool retrying: false
     readonly property bool batch: runsData.length > 1
     readonly property bool collection: batch && outputMode.currentIndex === 1
     property int dragFrom: -1
     property int dropIndex: -1
     property real dragY: 0
     // The drag as it is drawn (2026-11-19, after the task editor of another of the
-    // owner's programs): the row that is picked up stays behind as a faint
-    // placeholder, a slightly smaller copy of it follows the pointer, the rows in
-    // between slide out of its way, and on release the copy glides into the gap
+    // owner's programs; the carry itself since 2026-12-02, motion/MotionDragRipple):
+    // a slightly smaller copy of the picked-up row follows the pointer, pulled a
+    // little aside; the row's own slot closes up, a faint line marks the gap the
+    // copy would land in and the rows on both sides of it lean away, the nearest
+    // furthest. On release the rows open that gap and the copy glides into it
     // before the order really changes.
     /// The pointer, in the coordinates of the preview's content.
     property real dragLayerY: 0
@@ -38,10 +43,12 @@ MotionDialog {
     /// the new order puts every row where the slide had left it.
     property bool dragAnimated: false
     readonly property int dragDuration: Theme.motion ? 160 : 0
+    /// Top of the part of the preview that shows, in the coordinates of its content.
+    readonly property real viewTop: (preview.contentItem as Flickable)?.contentY ?? 0
     /// The hovered plate of a row's buttons: the resting plate tinted, still opaque.
     readonly property color gripHoverColor: Qt.tint(Theme.surfaceRaised, Theme.fillStrong)
     /// The rendered rows a grip stands beside, in the order they are saved.
-    readonly property list<Item> gripEntries: !batch ? [] : collection ? combined.collectionEntries : stack.previewEntries
+    readonly property list<Item> gripEntries: !batch ? [] : collection ? combined.collectionEntries : cardRows.items
     property string exportDate: ""
     readonly property var preferences: typeof Runtime.settings !== "undefined" ? Runtime.settings : null
     readonly property bool identityValid: identityInput.text.trim().length === 0
@@ -110,6 +117,49 @@ MotionDialog {
         runData = runsData[0]
         if (controller) controller.resetFeedback()
     }
+    // A change of order that is not a drag (排列顺序, ↑ / ↓, 移到最前 / 移到最后): the rows
+    // are rebuilt in the new order, so their old places are noted first and each slides
+    // from there to its new one (MotionReorder, keyed by run_id). A drag already glides
+    // its rows into place and changes the order through moveRun alone.
+    MotionReorder {
+        id: orderMotion
+        animated: Theme.motion && dialog.visible && !dialog.exiting
+        maxTravel: Math.max(160, preview.height)
+    }
+    /// The rendered rows as MotionReorder reads them: run id, top in the preview's
+    /// content, and the grip's travel that moves the row and itself together.
+    function orderRows(): var {
+        const rows = []
+        const entries = gripEntries
+        for (let i = 0; i < entries.length && i < grips.count; ++i) {
+            const grip = grips.itemAt(i)
+            const run = runsData[i]
+            rows.push({ motionKey: run && run.run_id ? String(run.run_id) : "", y: rowTopOf(entries[i]),
+                        motionSlide: grip ? grip.travel : null })
+        }
+        return rows
+    }
+    function finishSlides() {
+        for (let i = 0; i < grips.count; ++i) grips.itemAt(i)?.finishSlide()
+    }
+    function slideOrder(change: var): bool {
+        const sliding = batch && orderMotion.animated && dragFrom < 0
+        if (sliding) {
+            finishSlides()
+            orderMotion.capture(orderRows(), 0)
+        }
+        const changed = change()
+        if (sliding) {
+            stack.forceLayout()
+            const timeline = collection && gripEntries.length ? gripEntries[0].parent : null
+            if (timeline && typeof timeline.forceLayout === "function") timeline.forceLayout()
+            orderMotion.play(orderRows(), 0)
+        }
+        return changed !== false
+    }
+    function moveRunSliding(from: int, to: int): bool {
+        return slideOrder(function() { return dialog.moveRun(from, to) })
+    }
     function moveRun(from: int, to: int): bool {
         // A drag under way holds row indexes into this order: nothing else may change it
         // until the drag has ended (audit 2026-11-20 L2-1). completeDrag ends it first.
@@ -136,10 +186,37 @@ MotionDialog {
         return gripEntries.length > 1
             ? rowTopOf(gripEntries[1]) - rowTopOf(gripEntries[0]) - rowHeightOf(gripEntries[0]) : 0
     }
-    /// How far the row at  index is moved out of its place by the drag under way:
-    /// the picked-up row to the slot it would be dropped in, the rows between
-    /// that slot and its old one by its height the other way.
+    /// How far the row at  index is moved out of its place by the drag under way.
+    /// While the copy is carried the picked-up row's slot is closed: the rows below
+    /// it move up. Once it is let go the rows open the slot it lands in (landingShift).
     function rowShift(index: int): real {
+        const entries = gripEntries
+        if (dragFrom < 0 || dragFrom >= entries.length) return 0
+        if (dragSettling || index === dragFrom) return landingShift(index)
+        return index > dragFrom ? -(rowHeightOf(entries[dragFrom]) + rowGap()) : 0
+    }
+    /// y of the drop line: the middle of the gap the copy would land in, as the rows
+    /// stand with the picked-up row's slot closed.
+    function dropLineY(): real {
+        const entries = gripEntries
+        if (dragFrom < 0 || dragFrom >= entries.length || dropIndex < 0) return 0
+        const gap = rowGap()
+        const pitch = rowHeightOf(entries[dragFrom]) + gap
+        let others = 0
+        let edge = 0
+        for (let i = 0; i < entries.length; ++i) {
+            if (i === dragFrom) continue
+            const top = rowTopOf(entries[i]) - (i > dragFrom ? pitch : 0)
+            if (others === dropIndex) return top - gap / 2
+            edge = top + rowHeightOf(entries[i]) + gap / 2
+            ++others
+        }
+        return edge
+    }
+    /// The rows with the slot of the drop open: the picked-up row to the slot it
+    /// would be dropped in, the rows between that slot and its old one by its
+    /// height the other way.
+    function landingShift(index: int): real {
         const entries = gripEntries
         if (dragFrom < 0 || dropIndex < 0 || dragFrom >= entries.length || dropIndex >= entries.length
                 || dropIndex === dragFrom) return 0
@@ -157,6 +234,7 @@ MotionDialog {
     }
     function beginDrag(index: int, sceneX: real, sceneY: real) {
         if (dragFrom >= 0 || index < 0 || index >= gripEntries.length) return
+        finishSlides()
         const entry = gripEntries[index]
         const box = gripsLayer.mapFromItem(entry, 0, 0, entry.width, entry.height)
         dragLeft = box.x
@@ -188,7 +266,7 @@ MotionDialog {
         if (!commit) dropIndex = dragFrom
         lift.stop()
         ghost.restY = ghost.y
-        settle.landing = rowTopOf(gripEntries[dragFrom]) + rowShift(dragFrom)
+        settle.landing = rowTopOf(gripEntries[dragFrom]) + landingShift(dragFrom)
         dragSettling = true
         settle.restart()
     }
@@ -220,6 +298,9 @@ MotionDialog {
     }
     function saveSelected() {
         if (!controller || busy || dragFrom >= 0 || (identityOption.checked && !identityValid)) return
+        // Rows still sliding to a new place are drawn there before the picture is taken.
+        finishSlides()
+        retrying = false
         rememberIdentity()
         if (batch && outputMode.currentIndex === 0)
             controller.saveBatchPicked(captureEntries(), orderMode.currentIndex === manualOrderIndex)
@@ -283,7 +364,7 @@ MotionDialog {
                 Layout.preferredWidth: 120
                 model: [qsTr("最新在前"), qsTr("最早在前"), qsTr("手动排序")]
                 enabled: !dialog.busy && dialog.dragFrom < 0
-                onActivated: dialog.reorder()
+                onActivated: dialog.slideOrder(function() { dialog.reorder() })
             }
             Text { text: qsTr("输出方式"); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
             StyledComboBox {
@@ -382,26 +463,33 @@ MotionDialog {
                     x: sheet.cardLeft
                     width: sheet.cardWidth
                     visible: dialog.collection
-                    runsData: dialog.runsData
+                    // Only the output in use is built: fifty records are fifty rows here
+                    // or fifty whole cards below, never both.
+                    runsData: dialog.batch && !dialog.collection ? [] : dialog.runsData
                     showAttribution: attribution.checked
                     gameIdentity: identityOption.checked ? identityInput.text.trim() : ""
                     exportDate: dialog.exportDate
                 }
                 Column {
                     id: stack
-                    readonly property list<Item> previewEntries: children.filter(child => child !== cards)
                     objectName: "reflectionShareIndividualCards"
                     x: sheet.cardLeft
                     width: sheet.cardWidth
                     visible: !dialog.collection
                     spacing: 12
+                    // A new order of the same records moves their cards, it does not rebuild them.
+                    KeyedRows {
+                        id: cardRows
+                        records: dialog.collection ? [] : dialog.runsData
+                        view: cards
+                    }
                     Repeater {
                         id: cards
-                        model: dialog.runsData
+                        model: cardRows.order
                         ReflectionShareCard {
-                            required property var modelData
+                            required property string key
                             width: stack.width
-                            runData: modelData
+                            runData: cardRows.byKey[key] || ({})
                             showAttribution: attribution.checked
                             gameIdentity: identityOption.checked ? identityInput.text.trim() : ""
                             exportDate: dialog.exportDate
@@ -415,15 +503,55 @@ MotionDialog {
                     width: sheet.cardWidth
                     height: parent.height
                     visible: dialog.batch
+                    // The neighbours of the gap lean away from it, the nearest furthest and first.
+                    MotionDragRipple {
+                        id: shareRipple
+                        objectName: "reflectionShareRipple"
+                        animated: Theme.motion
+                        // Rows are moved in their own coordinates, which a long image draws scaled.
+                        amplitude: 8 / (dialog.collection ? combined.templateScale : 1)
+                        dragged: dialog.dragSettling ? -1 : dialog.dragFrom
+                        gap: dialog.dragFrom < 0 || dialog.dragSettling ? -1
+                             : (dialog.dropIndex <= dialog.dragFrom ? dialog.dropIndex : dialog.dropIndex + 1)
+                    }
+                    MotionDropLine {
+                        objectName: "reflectionShareDropLine"
+                        animated: Theme.motion
+                        vertical: true
+                        z: 4
+                        shown: dialog.dragFrom >= 0 && !dialog.dragSettling && dialog.dropIndex !== dialog.dragFrom
+                        position: dialog.dropLineY()
+                        x: 12
+                        length: parent.width - 24
+                        color: Qt.rgba(Theme.textPrimary.r, Theme.textPrimary.g, Theme.textPrimary.b, 0.3)
+                    }
+                    // One bubble for every row's buttons: a bubble each is three popups a row.
+                    AppToolTip {
+                        id: rowTip
+                        property Item target: null
+                        function point(item: Item, label: string, on: bool) {
+                            if (on) {
+                                text = label
+                                target = item
+                            } else if (target === item) {
+                                target = null
+                            }
+                        }
+                        parent: target ?? gripsLayer
+                        visible: target !== null && dialog.dragFrom < 0
+                    }
                     Repeater {
                         id: grips
-                        model: dialog.gripEntries
+                        // By count, not by the rows themselves: a change of order rebuilds
+                        // the rows, and the grips stay to take the new ones.
+                        model: dialog.batch ? dialog.runsData.length : 0
                         Rectangle {
                             id: grip
                             required property int index
-                            required property Item modelData
-                            readonly property real rowTop: dialog.rowTopOf(modelData)
-                            readonly property real rowHeight: dialog.rowHeightOf(modelData)
+                            /// The rendered row this grip stands beside; none while the rows are rebuilt.
+                            readonly property Item entry: index < dialog.gripEntries.length ? dialog.gripEntries[index] : null
+                            readonly property real rowTop: dialog.rowTopOf(entry)
+                            readonly property real rowHeight: dialog.rowHeightOf(entry)
                             /// Where the drag under way wants this row, and where it is drawn.
                             readonly property real shift: dialog.rowShift(index)
                             property real slide: shift
@@ -431,10 +559,23 @@ MotionDialog {
                                 enabled: dialog.dragAnimated
                                 NumberAnimation { duration: dialog.dragDuration; easing.type: Easing.InOutCubic }
                             }
+                            /// The row's travel after a change of order (MotionReorder), in
+                            /// the preview's coordinates: the row is moved in its own, which
+                            /// a long image draws scaled.
+                            readonly property real entryScale: dialog.collection ? combined.templateScale : 1
+                            // `delay` is MotionReorder's stagger: the rows set off one after another.
+                            readonly property var travel: ({ from: function(distance, delay) { reorderSlide.from(distance / grip.entryScale, delay) } })
+                            function finishSlide() { reorderSlide.finish() }
+                            MotionSlide {
+                                id: reorderSlide
+                                animated: Theme.motion
+                                duration: Theme.motionRoll
+                                easingCurve: Theme.curveStandard
+                            }
                             objectName: "reflectionShareDragGrip_" + index
                             anchors.right: parent.right
                             anchors.rightMargin: 8
-                            y: rowTop + slide + 8
+                            y: rowTop + slide + (reorderSlide.y + rowLean.lean) * entryScale + 8
                             width: 28
                             height: 28
                             radius: Theme.radiusS
@@ -446,12 +587,25 @@ MotionDialog {
                                 id: rowMove
                                 y: grip.slide / (dialog.collection ? combined.templateScale : 1)
                             }
-                            Component.onCompleted: modelData.transform = [rowMove]
+                            MotionRippleLean { id: rowLean; group: shareRipple; index: grip.index; vertical: true }
+                            function holdRow() { if (entry) entry.transform = [rowMove, reorderSlide, rowLean] }
+                            onEntryChanged: holdRow()
+                            Component.onCompleted: holdRow()
+                            /// The row is in or near the part of the preview that shows. The others
+                            /// are not drawn (opacity 0 keeps their place in the column): fifty
+                            /// notes of outlined text cost every frame as much as they would in view.
+                            /// A save draws them all, a frame before the picture is taken.
+                            readonly property bool drawn: dialog.busy
+                                || (rowTop + slide < dialog.viewTop + 2 * preview.height
+                                    && rowTop + slide + rowHeight > dialog.viewTop - preview.height)
+                            readonly property bool carried: dialog.dragFrom === grip.index
+                            // The picked-up row is out of the list while its copy is carried, and
+                            // a faint placeholder in the gap while the copy glides into it.
                             Binding {
-                                target: grip.modelData
+                                target: grip.entry
                                 property: "opacity"
-                                value: 0.25
-                                when: dialog.dragFrom === grip.index
+                                value: grip.carried && dialog.dragSettling ? 0.25 : 0
+                                when: grip.carried || !grip.drawn
                                 restoreMode: Binding.RestoreBindingOrValue
                             }
                             activeFocusOnTab: true
@@ -461,7 +615,6 @@ MotionDialog {
                             border.color: activeFocus || drag.active ? Theme.accentStrong : Theme.borderStrong
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("拖动排序") + " · " + (Theme.dutyName(dialog.runsData[index]) || qsTr("未知副本"))
-                            AppToolTip { visible: hover.hovered && dialog.dragFrom < 0; delay: 500; text: qsTr("拖动排序，也可按 ↑ 或 ↓ 移动") }
                             Image {
                                 anchors.centerIn: parent
                                 width: 16
@@ -469,7 +622,11 @@ MotionDialog {
                                 source: Lucide.source("grip-vertical", Theme.textPrimary)
                                 Accessible.ignored: true
                             }
-                            HoverHandler { id: hover; cursorShape: Qt.OpenHandCursor }
+                            HoverHandler {
+                                id: hover
+                                cursorShape: Qt.OpenHandCursor
+                                onHoveredChanged: rowTip.point(grip, qsTr("拖动排序，也可按 ↑ 或 ↓ 移动"), hovered)
+                            }
                             // 移到最前 / 移到最后: one click where a drag would have to
                             // cross the whole list (owner, 2026-11-19).
                             Repeater {
@@ -489,7 +646,6 @@ MotionDialog {
                                     border.color: Theme.borderStrong
                                     Accessible.role: Accessible.Button
                                     Accessible.name: modelData.label
-                                    AppToolTip { visible: jumpHover.hovered; delay: 500; text: jump.modelData.label }
                                     Image {
                                         anchors.centerIn: parent
                                         width: 16
@@ -498,11 +654,15 @@ MotionDialog {
                                         source: Lucide.source("chevrons-down", Theme.textPrimary)
                                         Accessible.ignored: true
                                     }
-                                    HoverHandler { id: jumpHover; cursorShape: Qt.PointingHandCursor }
+                                    HoverHandler {
+                                        id: jumpHover
+                                        cursorShape: Qt.PointingHandCursor
+                                        onHoveredChanged: rowTip.point(jump, jump.modelData.label, hovered)
+                                    }
                                     TapHandler {
                                         enabled: !dialog.busy
                                         // The model changes after this handler has let go.
-                                        onTapped: Qt.callLater(dialog.moveRun, grip.index, jump.target)
+                                        onTapped: Qt.callLater(dialog.moveRunSliding, grip.index, jump.target)
                                     }
                                 }
                             }
@@ -533,7 +693,7 @@ MotionDialog {
                             }
                             function moveBy(step: int) {
                                 const next = index + step
-                                if (dialog.moveRun(index, next))
+                                if (dialog.moveRunSliding(index, next))
                                     Qt.callLater(function() { grips.itemAt(next)?.forceActiveFocus() })
                             }
                             Keys.onUpPressed: moveBy(-1)
@@ -560,7 +720,9 @@ MotionDialog {
                         color: combined.paperColor
                         clip: true
                         z: 5
-                        x: dialog.dragLeft
+                        // Pulled aside as it is lifted, so it never hides where it will land.
+                        // To the left: the card reaches the preview's right edge, which clips.
+                        x: dialog.dragLeft - (1 - ghost.lift) / 0.06 * 10
                         width: dialog.dragWidth
                         height: dialog.rowHeightOf(row)
                         y: dialog.dragSettling ? restY : dialog.dragLayerY - dialog.dragGrabOffset
@@ -658,8 +820,12 @@ MotionDialog {
                 objectName: "retryFailedReflectionImagesButton"
                 visible: !!dialog.controller && dialog.controller.failedCount > 0
                 text: qsTr("仅重试失败项")
+                busy: dialog.busy && dialog.retrying
                 enabled: !dialog.busy
-                onClicked: dialog.controller.retryFailed()
+                onClicked: {
+                    dialog.retrying = true
+                    dialog.controller.retryFailed()
+                }
             }
             AppButton {
                 id: saveButton
@@ -669,6 +835,7 @@ MotionDialog {
                     : dialog.batch ? qsTr("保存合成长图") : qsTr("保存 PNG 图片")
                 iconName: "image-down"
                 variant: "primary"
+                busy: dialog.busy && !dialog.retrying
                 enabled: !!dialog.controller && !dialog.busy && dialog.dragFrom < 0
                     && (!identityOption.checked || dialog.identityValid)
                 onClicked: dialog.saveSelected()

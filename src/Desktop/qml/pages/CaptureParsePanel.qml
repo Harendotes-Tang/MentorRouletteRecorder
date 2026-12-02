@@ -154,7 +154,7 @@ Card {
 
             // dg-big: the heading face in gold (eorzea), Plex Mono in the text
             // colour (classic). Neither size is one Theme.fs maps.
-            Text {
+            RollingNumber {
                 objectName: "captureParseSuccessRate"
                 text: parse.successRateText()
                 color: Theme.eorzea ? Theme.gold2 : Theme.textPrimary
@@ -162,7 +162,8 @@ Card {
                 font.family: Theme.numFamily
                 font.weight: Theme.eorzea ? Font.Bold : Font.DemiBold
                 font.features: ({ "tnum": 1 })
-                lineHeight: 1.1
+                // The line height the Text had (lineHeight 1.1), so the column keeps its size.
+                Layout.preferredHeight: Math.ceil(implicitHeight * 1.1)
             }
 
             // dg-spark: 3 px bars, 2 px apart, 18 px tall; the latest one in the
@@ -225,6 +226,7 @@ Card {
                     color: Theme.eorzea ? Theme.textSecondary : Theme.textMuted
                     font.pixelSize: Theme.fs(11)
                     elide: Text.ElideRight
+                    ElideTip {}
                 }
 
                 Text {
@@ -308,6 +310,7 @@ Card {
                         font.family: Theme.monoFamily
                         font.bold: true
                         elide: Text.ElideRight
+                        ElideTip {}
                     }
 
                     Text {

@@ -133,25 +133,34 @@ MotionDialog {
         property string filterKey
         property int count: 0
         property string label: ""
+        // The ring that glides to the chosen filter (card 02); the fill and the count's
+        // colour follow it as it passes over this button.
+        property Item plate: null
+        readonly property bool covered: !!plate && plate.coverOf(filterControl) > 0.5
         focusPolicy: Qt.TabFocus
         hoverEnabled: true
         implicitHeight: 27
         implicitWidth: filterText.implicitWidth + 14
         padding: 0
-        contentItem: Text {
-            textFormat: Text.PlainText
-            id: filterText
-            text: filterControl.label + " " + filterControl.count
-            font.pixelSize: Theme.fs(11)
-            color: dialog.activeFilter === filterControl.filterKey ? Theme.accent : Theme.textSecondary
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+        // The count rolls as rows are ticked, re-checked or re-read.
+        contentItem: Item {
+            implicitWidth: filterText.implicitWidth
+            implicitHeight: filterText.implicitHeight
+            RollingNumber {
+                id: filterText
+                anchors.centerIn: parent
+                width: implicitWidth
+                height: implicitHeight
+                text: filterControl.label + " " + filterControl.count
+                font.pixelSize: Theme.fs(11)
+                color: filterControl.covered ? Theme.accent : Theme.textSecondary
+            }
         }
         background: Rectangle {
             radius: Theme.radiusS
-            color: dialog.activeFilter === filterControl.filterKey ? Theme.accentMuted
+            color: filterControl.covered ? Theme.accentMuted
                    : filterControl.hovered ? Theme.fill : Theme.surface
-            border.color: dialog.activeFilter === filterControl.filterKey || filterControl.visualFocus ? Theme.accent : Theme.border
+            border.color: filterControl.visualFocus ? Theme.accent : filterControl.covered ? "transparent" : Theme.border
             border.width: filterControl.visualFocus ? 2 : 1
         }
         onClicked: dialog.chooseFilter(filterKey)
@@ -317,6 +326,19 @@ MotionDialog {
         // Keep custom input controls eligible by their editing properties.
         return !!item && (item.selectByMouse !== undefined || item.preeditText !== undefined
                          || item.editable !== undefined)
+    }
+    // The source button that started the current recognition or re-check shows it as busy; the
+    // others it disables stay plain. A start that did not begin any work (a cancelled file
+    // choice, an empty clipboard) leaves no one marked.
+    property string workStarter: ""
+    onWorkingChanged: if (!working) workStarter = ""
+    function startedBy(name) {
+        return working && !(controller && controller.committing) && workStarter === name
+    }
+    function startWork(name, action) {
+        workStarter = name
+        action()
+        if (!working) workStarter = ""
     }
     function openBatch() {
         flushEditors()
@@ -606,6 +628,9 @@ MotionDialog {
             // The import result keeps its per-region baseline lines whole; a long file name while
             // recognising stays clamped, its full text a hover away (audit 2026-11-03 L2-5).
             maximumLineCount: dialog.controller && dialog.controller.phase === "complete" ? 8 : 2; elide: Text.ElideRight; wrapMode: Text.WordWrap
+            // While recognising, reading or saving, a turning ring leads the sentence.
+            leftPadding: importBusy.visible ? importBusy.width + 6 : 0
+            BusyMark { id: importBusy; objectName: "importBusySpinner"; visible: dialog.working; width: 14; height: 14; y: Math.round((importStatusLabel.font.pixelSize * 1.35 - height) / 2) }
             AppToolTip { objectName: "importStatusToolTip"; visible: importStatusHover.hovered && importStatusLabel.truncated; text: importStatusLabel.text }
             HoverHandler { id: importStatusHover }
         }
@@ -662,12 +687,32 @@ MotionDialog {
                 readonly property real centerWidth: Math.max(270, Math.min(remainder * 0.51, remainder - 310))
                 ColumnLayout {
                     Layout.preferredWidth: reviewColumns.leftWidth; Layout.minimumWidth: 224; Layout.maximumWidth: reviewColumns.leftWidth; Layout.fillHeight: true; spacing: 8
-                    Flow {
-                        Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 5
-                        FilterButton { objectName: "importFilterAll"; filterKey: "all"; label: qsTr("全部"); count: dialog.controller ? dialog.controller.rows.length : 0; enabled: !dialog.inputLocked }
-                        FilterButton { objectName: "importFilterAttention"; filterKey: "attention"; label: qsTr("需处理"); count: dialog.attentionCount; enabled: !dialog.inputLocked }
-                        FilterButton { objectName: "importFilterUnknownJob"; filterKey: "unknown"; label: qsTr("职业未知"); count: dialog.unknownJobCount; enabled: !dialog.inputLocked }
-                        FilterButton { objectName: "importFilterUnselected"; filterKey: "unselected"; label: qsTr("未勾选"); count: dialog.unselectedCount; enabled: !dialog.inputLocked }
+                    Item {
+                        Layout.fillWidth: true; Layout.preferredHeight: filterFlow.childrenRect.height
+                        Flow {
+                            id: filterFlow
+                            width: parent.width; spacing: 5
+                            FilterButton { objectName: "importFilterAll"; filterKey: "all"; label: qsTr("全部"); count: dialog.controller ? dialog.controller.rows.length : 0; enabled: !dialog.inputLocked; plate: filterPlate }
+                            FilterButton { objectName: "importFilterAttention"; filterKey: "attention"; label: qsTr("需处理"); count: dialog.attentionCount; enabled: !dialog.inputLocked; plate: filterPlate }
+                            FilterButton { objectName: "importFilterUnknownJob"; filterKey: "unknown"; label: qsTr("职业未知"); count: dialog.unknownJobCount; enabled: !dialog.inputLocked; plate: filterPlate }
+                            FilterButton { objectName: "importFilterUnselected"; filterKey: "unselected"; label: qsTr("未勾选"); count: dialog.unselectedCount; enabled: !dialog.inputLocked; plate: filterPlate }
+                        }
+                        // Card 02 (Day Picker): one accent ring glides, stretching, to the chosen filter,
+                        // onto the other line of the wrapping row too (ChoiceGlide); a button counts as
+                        // under it by the share of it the ring covers now, across and down.
+                        ChoiceGlide {
+                            id: filterPlate
+                            objectName: "importFilterGlide"
+                            chosen: {
+                                for (let i = 0; i < filterFlow.children.length; ++i)
+                                    if (filterFlow.children[i].filterKey === dialog.activeFilter) return filterFlow.children[i]
+                                return null
+                            }
+                            radius: Theme.radiusS
+                            color: "transparent"
+                            border.width: 1
+                            border.color: Theme.accent
+                        }
                     }
                     RowLayout {
                         Layout.fillWidth: true; spacing: 5
@@ -751,7 +796,7 @@ MotionDialog {
                                         Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: importCandidate.source_recorded_at || dialog.statusLabel(importRow); color: Theme.textMuted; font.pixelSize: Theme.fs(10); elide: Text.ElideRight }
                                     }
                                 }
-                                AppToolTip { visible: rowHover.hovered; delay: 700; text: (dialog.dutyNameOf(importCandidate) || qsTr("副本待识别")) + "\n" + dialog.statusLabel(importRow) }
+                                AppToolTip { visible: rowHover.hovered; restDelay: 700; text: (dialog.dutyNameOf(importCandidate) || qsTr("副本待识别")) + "\n" + dialog.statusLabel(importRow) }
                             }
                         }
                         Text { textFormat: Text.PlainText; anchors.centerIn: parent; width: parent.width - 12; visible: dialog.visibleRows.length === 0; text: qsTr("没有符合此筛选的记录"); color: Theme.textSecondary; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
@@ -764,7 +809,8 @@ MotionDialog {
                         Layout.fillWidth: true; spacing: 6
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
-                            SectionHeading { text: qsTr("第 %1 条").arg(dialog.controller ? dialog.controller.currentRow + 1 : 0) }
+                            // The row number rolls as the review moves from row to row.
+                            RollingNumber { text: qsTr("第 %1 条").arg(dialog.controller ? dialog.controller.currentRow + 1 : 0); color: Theme.textPrimary; font.pixelSize: Theme.fs(13); font.bold: true }
                             Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.sourceName(dialog.evidence.source_image) || (dialog.controller ? dialog.controller.sourceLabel : ""); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideMiddle }
                         }
                         AppButton { objectName: "importPrevious"; text: qsTr("上一条"); iconName: "chevron-left"; compact: true; enabled: !dialog.inputLocked && dialog.visiblePosition() > 0; onClicked: dialog.navigateRow(-1) }
@@ -973,38 +1019,186 @@ MotionDialog {
                                                 && preeditText.length === 0 && event.modifiers === Qt.NoModifier
                                             if (event.accepted) acceptSuggestion(suggestionIndex)
                                         }
+                                        // The suggestion on the keyboard's row, by its key in suggestionRows.
+                                        readonly property string currentKey: suggestionIndex >= 0 && suggestionIndex < suggestions.length
+                                                                             ? JSON.stringify(suggestions[suggestionIndex]) : ""
+                                        onSuggestionsChanged: if (dutySuggestions.visible) dutySuggestions.sync(false)
+                                        onCurrentKeyChanged: {
+                                            const at = dutySuggestions.rowAt(currentKey)
+                                            if (at >= 0) suggestionsList.positionViewAtIndex(at, ListView.Contain)
+                                        }
+                                        // Card 32 (Dropdown) for the panel; card 03 (Search) for its rows: a
+                                        // duty that starts to match opens its row (top first) and its name
+                                        // rises into it, one that stops matching closes its row (bottom
+                                        // first), and the panel's height follows.
                                         Popup {
                                             id: dutySuggestions
                                             objectName: "importDutySuggestions"
                                             parent: dutyNameField
-                                            x: 0; y: dutyNameField.height + 2
+                                            x: 0; y: suggestionPlacement.above ? -height - 2 : dutyNameField.height + 2
+                                            property PopupPlacement placement: PopupPlacement { id: suggestionPlacement; anchor: dutyNameField; popup: dutySuggestions; gap: 2 }
                                             width: dutyNameField.width
                                             height: Math.min(248, suggestionsList.contentHeight + 8)
                                             padding: 4
                                             focus: false
+                                            modal: false
+                                            dim: false
                                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                                            // Opens from the field above it and fades back into it; while it
+                                            // fades it takes no input.
+                                            transformOrigin: suggestionPlacement.above ? Popup.Bottom : Popup.Top
+                                            enter: MotionDropdownEnter { animated: Theme.motion }
+                                            exit: MotionDropdownExit { animated: Theme.motion }
+                                            onAboutToShow: {
+                                                sync(false)
+                                                suggestionPlacement.place(248)
+                                            }
+                                            onClosed: { lateRows.stop(); suggestionRows.clear() }
+                                            readonly property int rowHeight: 30
+                                            readonly property int stagger: 50
+                                            // As MotionSearchReveal: however many rows move, the last starts at
+                                            // most `span` ms after the first (the same rule as every opening list).
+                                            readonly property int span: 120
+                                            readonly property int openDuration: 220
+                                            // Rows that move: the eight a panel shows. A suggestion further down
+                                            // joins once they have opened, so it never stands in their place.
+                                            readonly property int movingRows: 8
+                                            // The steps of the change under way, set by sync() before any row moves.
+                                            property real openStep: stagger
+                                            property real closeStep: stagger
+                                            function stepFor(rows) {
+                                                return rows > 1 ? Math.min(stagger, span / (rows - 1)) : 0
+                                            }
+                                            // The rows on show: the suggestions now (`live`) and those still
+                                            // closing; `born` tells a row that opens from one a scroll brings back.
+                                            ListModel { id: suggestionRows }
+                                            Timer {
+                                                id: lateRows
+                                                interval: dutySuggestions.span + dutySuggestions.openDuration
+                                                onTriggered: dutySuggestions.sync(true)
+                                            }
+                                            function rowAt(key) {
+                                                for (let i = 0; i < suggestionRows.count; ++i)
+                                                    if (suggestionRows.get(i).key === key) return i
+                                                return -1
+                                            }
+                                            function sync(all) {
+                                                const wanted = dutyNameField.suggestions.map(choice => JSON.stringify(choice))
+                                                const rank = {}
+                                                wanted.forEach((key, at) => rank[key] = at)
+                                                let closing = 0
+                                                for (let i = 0; i < suggestionRows.count; ++i)
+                                                    if (rank[suggestionRows.get(i).key] === undefined && suggestionsList.itemAtIndex(i)) ++closing
+                                                openStep = stepFor(Math.min(movingRows, wanted.length))
+                                                closeStep = stepFor(closing)
+                                                for (let i = suggestionRows.count - 1; i >= 0; --i) {
+                                                    const row = suggestionRows.get(i)
+                                                    const live = rank[row.key] !== undefined
+                                                    // A row out of view that stops matching has nothing to show: it goes.
+                                                    if (!live && (!Theme.motion || !suggestionsList.itemAtIndex(i))) suggestionRows.remove(i)
+                                                    else if (row.live !== live) suggestionRows.setProperty(i, "live", live)
+                                                }
+                                                // Suggestions keep the catalogue's order, so each one missing goes
+                                                // in after the suggestion before it.
+                                                let at = 0, late = false
+                                                const now = Date.now()
+                                                for (let i = 0; i < wanted.length; ++i) {
+                                                    const found = rowAt(wanted[i])
+                                                    if (found >= 0) { at = found + 1; continue }
+                                                    if (!all && Theme.motion && i >= movingRows) { late = true; continue }
+                                                    suggestionRows.insert(at++, { key: wanted[i], label: Theme.dutyChoiceLabel(dutyNameField.suggestions[i]),
+                                                                                  live: true, born: i >= movingRows ? -1 : now })
+                                                }
+                                                if (late) lateRows.restart()
+                                            }
+                                            // Closing rows below `index` that are in view: they close first.
+                                            function closingBelow(index) {
+                                                const last = suggestionsList.indexAt(0, suggestionsList.contentY + suggestionsList.height - 1)
+                                                let count = 0
+                                                for (let i = index + 1; i < suggestionRows.count && (last < 0 || i <= last); ++i)
+                                                    if (!suggestionRows.get(i).live) ++count
+                                                return count
+                                            }
+                                            function prune(key) {
+                                                const at = rowAt(key)
+                                                if (at >= 0 && !suggestionRows.get(at).live) suggestionRows.remove(at)
+                                            }
                                             background: Rectangle { color: Theme.surface; radius: Theme.radiusS; border.color: Theme.border }
                                             contentItem: ListView {
                                                 id: suggestionsList
                                                 objectName: "importDutySuggestionList"
                                                 implicitHeight: contentHeight
                                                 clip: true
-                                                model: dutyNameField.suggestions
-                                                currentIndex: dutyNameField.suggestionIndex
-                                                onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+                                                model: suggestionRows
                                                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                                                 delegate: ItemDelegate {
-                                                    required property var modelData
+                                                    id: suggestion
+                                                    required property string key
+                                                    required property string label
+                                                    required property bool live
+                                                    required property double born
                                                     required property int index
+                                                    // 0 = closed, 1 = open; the name rises into the row as it opens.
+                                                    property real openness: 0
+                                                    property real rise: 1
                                                     width: suggestionsList.width
-                                                    height: 30
-                                                    text: Theme.dutyChoiceLabel(modelData)
+                                                    height: dutySuggestions.rowHeight * openness
+                                                    visible: openness > 0
+                                                    clip: true
+                                                    topPadding: 0
+                                                    bottomPadding: 0
+                                                    enabled: live
+                                                    text: label
                                                     Accessible.name: text
                                                     focusPolicy: Qt.NoFocus
-                                                    highlighted: index === dutyNameField.suggestionIndex
-                                                    contentItem: Text { text: Theme.dutyChoiceLabel(modelData); textFormat: Text.PlainText; color: Theme.textPrimary; font.pixelSize: Theme.fs(12); verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle }
-                                                    background: Rectangle { color: parent.highlighted || parent.hovered ? Theme.accentMuted : "transparent"; radius: Theme.radiusS }
-                                                    onClicked: dutyNameField.acceptSuggestion(index)
+                                                    highlighted: key === dutyNameField.currentKey
+                                                    function settle(created) {
+                                                        motion.stop()
+                                                        // A row opens only in the change that brought it; one a scroll
+                                                        // brings back into view is simply there.
+                                                        const fresh = born >= 0 && Date.now() - born < 200
+                                                        if (!Theme.motion || (created && live && !fresh)) {
+                                                            openness = live ? 1 : 0
+                                                            rise = live ? 0 : 1
+                                                            if (!live) Qt.callLater(dutySuggestions.prune, key)
+                                                            return
+                                                        }
+                                                        wait.duration = Math.round(live
+                                                            ? Math.max(0, Math.min(dutySuggestions.movingRows - 1,
+                                                                  dutyNameField.suggestions.findIndex(choice => JSON.stringify(choice) === key)))
+                                                              * dutySuggestions.openStep
+                                                            : dutySuggestions.closingBelow(index) * dutySuggestions.closeStep)
+                                                        motion.restart()
+                                                    }
+                                                    Component.onCompleted: settle(true)
+                                                    onLiveChanged: settle(false)
+                                                    SequentialAnimation {
+                                                        id: motion
+                                                        PauseAnimation { id: wait }
+                                                        ParallelAnimation {
+                                                            NumberAnimation {
+                                                                target: suggestion; property: "openness"; to: suggestion.live ? 1 : 0
+                                                                duration: dutySuggestions.openDuration; easing.type: Easing.OutCubic
+                                                            }
+                                                            NumberAnimation {
+                                                                target: suggestion; property: "rise"; to: suggestion.live ? 0 : 1
+                                                                duration: suggestion.live ? dutySuggestions.openDuration * 1.2 : dutySuggestions.openDuration
+                                                                easing.type: Easing.OutCubic
+                                                            }
+                                                        }
+                                                        onFinished: if (!suggestion.live) Qt.callLater(dutySuggestions.prune, suggestion.key)
+                                                    }
+                                                    contentItem: Item {
+                                                        Text {
+                                                            width: parent.width
+                                                            height: dutySuggestions.rowHeight
+                                                            y: dutySuggestions.rowHeight * 0.6 * suggestion.rise
+                                                            text: suggestion.label; textFormat: Text.PlainText; color: Theme.textPrimary; font.pixelSize: Theme.fs(12)
+                                                            verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
+                                                        }
+                                                    }
+                                                    background: Rectangle { color: suggestion.highlighted || suggestion.hovered ? Theme.accentMuted : "transparent"; radius: Theme.radiusXs }
+                                                    onClicked: dutyNameField.acceptSuggestion(dutyNameField.suggestions.findIndex(choice => JSON.stringify(choice) === suggestion.key))
                                                 }
                                             }
                                         }
@@ -1035,7 +1229,7 @@ MotionDialog {
                                         displayText: currentIndex >= 0 ? model[currentIndex].text : dialog.value("joined_in_progress")
                                         onActivated: function(index) { dialog.edit("joined_in_progress", model[index].value) }
                                         Accessible.name: qsTr("进入方式")
-                                        AppToolTip { visible: entryModeChoice.hovered; delay: 600; text: qsTr("未提供进入方式时保留未知，不会自动当作正常进入。") }
+                                        AppToolTip { visible: entryModeChoice.hovered; text: qsTr("未提供进入方式时保留未知，不会自动当作正常进入。") }
                                     }
                                     FieldLabel { text: qsTr("打本心情") }
                                     StyledComboBox { objectName: "importMood"; Layout.fillWidth: true; model: dialog.moodOptions; textRole: "text"; currentIndex: dialog.optionIndex(model, "value", dialog.candidate.reflection_mood || "unknown"); onActivated: function(index) { dialog.edit("reflection_mood", model[index].value) } }
@@ -1090,22 +1284,32 @@ MotionDialog {
                     text: qsTr("勾选记录中有 %1 条通关会计入各自区服的进度。它们已包含在对应区服的起始次数中吗？").arg(dialog.controller ? dialog.controller.contributingSelectedCount : 0)
                     color: Theme.textPrimary; font.pixelSize: Theme.fs(12)
                 }
-                Flow {
-                    Layout.fillWidth: true; spacing: 8
-                    PickChip {
-                        objectName: "importBaselineDeduct"
-                        checked: dialog.controller ? dialog.controller.deductFromBaseline : false
-                        enabled: !dialog.inputLocked
-                        text: qsTr("已包含：按区服扣除已计入的次数")
-                        // A chip takes no focus: what an editor still holds is saved first (L2-1).
-                        onPicked: { dialog.flushEditors(); if (dialog.controller) dialog.controller.deductFromBaseline = true }
-                    }
-                    PickChip {
-                        objectName: "importBaselineKeep"
-                        checked: dialog.controller ? !dialog.controller.deductFromBaseline : false
-                        enabled: !dialog.inputLocked
-                        text: qsTr("未包含：照常加在起始次数之上")
-                        onPicked: { dialog.flushEditors(); if (dialog.controller) dialog.controller.deductFromBaseline = false }
+                // One choice of two that may wrap onto two lines: one plate glides between them
+                // (ChoiceGlide, card 02).
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: baselineChips.implicitHeight
+                    ChoiceGlide { id: baselineGlide; objectName: "importBaselineGlide"; scope: baselineChips }
+                    Flow {
+                        id: baselineChips
+                        width: parent.width; spacing: 8
+                        PickChip {
+                            objectName: "importBaselineDeduct"
+                            glide: baselineGlide
+                            checked: dialog.controller ? dialog.controller.deductFromBaseline : false
+                            enabled: !dialog.inputLocked
+                            text: qsTr("已包含：按区服扣除已计入的次数")
+                            // A chip takes no focus: what an editor still holds is saved first (L2-1).
+                            onPicked: { dialog.flushEditors(); if (dialog.controller) dialog.controller.deductFromBaseline = true }
+                        }
+                        PickChip {
+                            objectName: "importBaselineKeep"
+                            glide: baselineGlide
+                            checked: dialog.controller ? !dialog.controller.deductFromBaseline : false
+                            enabled: !dialog.inputLocked
+                            text: qsTr("未包含：照常加在起始次数之上")
+                            onPicked: { dialog.flushEditors(); if (dialog.controller) dialog.controller.deductFromBaseline = false }
+                        }
                     }
                 }
                 Repeater {
@@ -1130,7 +1334,7 @@ MotionDialog {
             Item { id: startZone; visible: !dialog.hasRows; Layout.fillWidth: true; Layout.preferredHeight: sourceZone.implicitHeight }
             ColumnLayout {
                 visible: dialog.hasRows; Layout.fillWidth: true; spacing: 2
-                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.controller && dialog.controller.selectedCount > 0 ? qsTr("已勾选 %1 条").arg(dialog.controller.selectedCount) : qsTr("还没有勾选记录"); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideRight }
+                RollingNumber { Layout.fillWidth: true; text: dialog.controller && dialog.controller.selectedCount > 0 ? qsTr("已勾选 %1 条").arg(dialog.controller.selectedCount) : qsTr("还没有勾选记录"); color: Theme.textSecondary; font.pixelSize: Theme.fs(11) }
                 Text {
                     objectName: "importSelectionHint"
                     readonly property int pendingJobs: dialog.controller ? dialog.controller.pendingJobSelectedCount : 0
@@ -1156,8 +1360,8 @@ MotionDialog {
                     if (!keepBatch) dialog.close()
                 }
             }
-            AppButton { objectName: "importRevalidate"; text: qsTr("重新校验"); visible: dialog.hasRows; enabled: !dialog.inputLocked && dialog.controller && dialog.controller.sourceKind.length > 0; onClicked: { dialog.flushEditors(); dialog.controller.revalidate() } }
-            AppButton { objectName: "importCommit"; visible: dialog.hasRows; text: dialog.controller && dialog.controller.pendingCommitConfirmation ? qsTr("重试确认保存") : qsTr("导入选中的 %1 条").arg(dialog.controller ? dialog.controller.selectedCount : 0); variant: "primary"; enabled: dialog.controller && dialog.controller.canCommit && !(reflectionEditor.activeFocus && reflectionEditor.text !== reflectionEditor.originalText); onClicked: { dialog.flushEditors(); dialog.controller.commit() } }
+            AppButton { objectName: "importRevalidate"; text: qsTr("重新校验"); visible: dialog.hasRows; busy: dialog.startedBy("revalidate"); enabled: !dialog.inputLocked && dialog.controller && dialog.controller.sourceKind.length > 0; onClicked: { dialog.flushEditors(); dialog.startWork("revalidate", function() { dialog.controller.revalidate() }) } }
+            AppButton { objectName: "importCommit"; visible: dialog.hasRows; text: dialog.controller && dialog.controller.pendingCommitConfirmation ? qsTr("重试确认保存") : qsTr("导入选中的 %1 条").arg(dialog.controller ? dialog.controller.selectedCount : 0); variant: "primary"; busy: !!dialog.controller && dialog.controller.committing; enabled: dialog.controller && dialog.controller.canCommit && !(reflectionEditor.activeFocus && reflectionEditor.text !== reflectionEditor.originalText); onClicked: { dialog.flushEditors(); dialog.controller.commit() } }
         }
     }
 
@@ -1166,8 +1370,8 @@ MotionDialog {
         id: sourceActions
         parent: dialog.hasRows ? reviewActions : startActions
         anchors.fill: parent; spacing: 6
-        AppButton { id: chooseInput; objectName: "importChooseFiles"; text: dialog.hasRows ? qsTr("添加文件") : qsTr("选择文件 / 多张截图"); iconName: dialog.hasRows ? "plus" : "folder-open"; variant: dialog.hasRows ? "secondary" : "primary"; enabled: !dialog.inputLocked; onClicked: { dialog.flushEditors(); dialog.controller.chooseFiles() } }
-        AppButton { objectName: "importPasteClipboard"; text: qsTr("粘贴截图或表格"); iconName: "clipboard-paste"; enabled: !dialog.inputLocked; onClicked: { dialog.flushEditors(); dialog.controller.pasteClipboard() } tip: qsTr("Ctrl+V（文本编辑框以外）") }
+        AppButton { id: chooseInput; objectName: "importChooseFiles"; text: dialog.hasRows ? qsTr("添加文件") : qsTr("选择文件 / 多张截图"); iconName: dialog.hasRows ? "plus" : "folder-open"; variant: dialog.hasRows ? "secondary" : "primary"; busy: dialog.startedBy("files"); enabled: !dialog.inputLocked; onClicked: { dialog.flushEditors(); dialog.startWork("files", function() { dialog.controller.chooseFiles() }) } }
+        AppButton { objectName: "importPasteClipboard"; text: qsTr("粘贴截图或表格"); iconName: "clipboard-paste"; busy: dialog.startedBy("paste"); enabled: !dialog.inputLocked; onClicked: { dialog.flushEditors(); dialog.startWork("paste", function() { dialog.controller.pasteClipboard() }) } tip: qsTr("Ctrl+V（文本编辑框以外）") }
         AppButton { objectName: "importMappingOpen"; text: qsTr("列映射"); visible: dialog.canMapColumns; enabled: !dialog.inputLocked; onClicked: { dialog.flushEditors(); mappingDialog.open() } }
     }
     ColumnLayout {
@@ -1188,7 +1392,7 @@ MotionDialog {
                 model: dialog.timeZoneOptions; textRole: "text"; currentIndex: Theme.live(dialog.timeZoneChoiceIndex())
                 onActivated: function(index) { const zone = model[index].value; dialog.customTimeZoneSelected = zone === ""; if (zone !== "" && dialog.controller) dialog.controller.timeZone = zone }
                 Accessible.name: qsTr("截图或表格上的时间所在地区")
-                AppToolTip { visible: timeZonePreset.hovered; delay: 600; text: qsTr("中国大陆来源通常使用北京时间，不会填补游戏进出时间。") }
+                AppToolTip { visible: timeZonePreset.hovered; text: qsTr("中国大陆来源通常使用北京时间，不会填补游戏进出时间。") }
             }
         }
         // The region of records whose source names none. Chosen before reading; once rows are
@@ -1208,7 +1412,7 @@ MotionDialog {
                 currentIndex: Theme.live(dialog.optionIndex(model, "value", dialog.controller ? dialog.controller.defaultRegion : "CN"))
                 onActivated: function(index) { dialog.chosenRegion = model[index].value }
                 Accessible.name: qsTr("来源没有注明区服的记录归入的区服")
-                AppToolTip { visible: defaultRegionChoice.hovered; delay: 600; text: qsTr("来源没有注明区服的记录会归入这里选的区服；截图识别的记录固定归入国服。读取后仍可逐条或批量修改。") }
+                AppToolTip { visible: defaultRegionChoice.hovered; text: qsTr("来源没有注明区服的记录会归入这里选的区服；截图识别的记录固定归入国服。读取后仍可逐条或批量修改。") }
             }
         }
         RowLayout {

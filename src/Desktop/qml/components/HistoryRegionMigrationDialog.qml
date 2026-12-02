@@ -215,6 +215,7 @@ MotionDialog {
             AppButton {
                 objectName: "historyRegionMigrationPreview"
                 text: Runtime.app.historyRegionMigrationLoading ? qsTr("正在预览…") : qsTr("预览")
+                busy: Runtime.app.historyRegionMigrationLoading
                 enabled: Runtime.app.historyMigrationReady && !dialog.busy
                          && dialog.destination !== "" && dialog.targetProfile > 0
                 onClicked: {
@@ -225,6 +226,7 @@ MotionDialog {
             AppButton {
                 objectName: "historyRegionMigrationConfirm"
                 text: Runtime.app.historyBatchRunning ? qsTranslate("HistoryPage", "正在处理…") : qsTr("确认迁移")
+                busy: Runtime.app.historyBatchRunning
                 variant: "primary"
                 visible: dialog.previewReady
                 enabled: Runtime.app.historyMigrationReady && !dialog.busy

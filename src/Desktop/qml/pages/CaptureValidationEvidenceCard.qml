@@ -82,7 +82,17 @@ Card {
     }
 
     Text {
+        id: validationMessage
         Layout.fillWidth: true
+        // While the Collector's validation capabilities are still being read, a
+        // turning ring leads 正在读取采集器验证能力….
+        readonly property bool reading: !card.validation.message && !Runtime.app.validationStatusLoaded
+        leftPadding: validationReadingBusy.visible ? validationReadingBusy.width + 6 : 0
+        BusyMark {
+            id: validationReadingBusy
+            visible: validationMessage.reading
+            y: Math.round((validationMessage.font.pixelSize * 1.35 - height) / 2)
+        }
         // message_ref renders the Collector's sentence in the interface language.
         text: (card.validation.message
                ? Theme.live(Runtime.fmt.collectorText(card.validation.message_ref, card.validation.message))

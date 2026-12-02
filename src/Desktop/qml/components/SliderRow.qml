@@ -29,6 +29,7 @@ RowLayout {
         font.pixelSize: Theme.fs(13)
         font.bold: true
         elide: Text.ElideRight
+        ElideTip {}
     }
 
     Slider {
@@ -61,7 +62,7 @@ RowLayout {
             color: Theme.fillStrong
 
             Rectangle {
-                width: slider.visualPosition * parent.width
+                width: slider.shownPosition * parent.width
                 height: parent.height
                 radius: 2
                 color: Theme.accent
@@ -69,7 +70,7 @@ RowLayout {
         }
 
         handle: Rectangle {
-            x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
+            x: slider.leftPadding + slider.shownPosition * (slider.availableWidth - width)
             y: slider.topPadding + slider.availableHeight / 2 - height / 2
             width: 16
             height: 16
@@ -77,6 +78,19 @@ RowLayout {
             color: Theme.accent
             border.width: 2
             border.color: Theme.surface
+            // The held handle grows by about a third (cards 12 / 18), quickly.
+            objectName: "sliderRowHandle"
+            scale: slider.pressed ? 1.3 : 1
+            Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+        }
+
+        // UI Moments cards 12 / 18: a value set from elsewhere (a reset, a
+        // clamped write) glides there; the handle under the pointer follows it
+        // directly, and the fill follows the handle.
+        property real shownPosition: slider.visualPosition
+        Behavior on shownPosition {
+            enabled: Theme.motion && !slider.pressed
+            NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
         }
 
         onMoved: root.moved(Math.round(value))

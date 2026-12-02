@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import MentorRecorder 1.0
+import "Lucide.js" as Lucide
 
 // `.input`: an inset well with a gold focus ring (eorzea); workbench's 30 px
 // surface field with a neutral-300 frame and an accent focus ring (classic).
@@ -14,8 +15,64 @@ TextField {
     color: Theme.textPrimary
     placeholderTextColor: Theme.textMuted
     font.pixelSize: Theme.fs(13)
-    leftPadding: 10
-    rightPadding: 10
+    leftPadding: searchField ? 30 : 10
+    rightPadding: 10 + 20 * clearReveal
+
+    /// A search box: a magnifier leads the field and takes the focus colour while the
+    /// field is being typed in, and once there is text a clear button slides in at the
+    /// end. Clearing counts as an edit (textEdited), so a field that stores what is
+    /// typed stores the empty text too.
+    property bool searchField: false
+    readonly property bool clearShown: searchField && text.length > 0 && enabled && !readOnly
+    property real clearReveal: clearShown ? 1 : 0
+    Behavior on clearReveal { enabled: Theme.motion && control.visible;
+        NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
+    }
+    function clearSearch() {
+        clear()
+        textEdited()
+        forceActiveFocus()
+    }
+    Image {
+        objectName: "searchFieldIcon"
+        visible: control.searchField
+        x: 10
+        anchors.verticalCenter: parent.verticalCenter
+        width: 14
+        height: 14
+        sourceSize: Qt.size(28, 28)
+        source: !visible ? "" : Lucide.source("search", control.activeFocus ? (Theme.eorzea ? Theme.gold : Theme.accent)
+                                                                          : Theme.textSecondary)
+    }
+    Item {
+        id: clearButton
+        objectName: "searchFieldClear"
+        visible: control.clearReveal > 0
+        width: 20
+        height: 20
+        // Slides in from the field's edge; the icon is not text, so it may fade.
+        x: control.width - 6 - width + 8 * (1 - control.clearReveal)
+        anchors.verticalCenter: parent.verticalCenter
+        opacity: control.clearReveal
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("清除")
+        Accessible.onPressAction: control.clearSearch()
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: Theme.fill
+            visible: clearHover.hovered
+        }
+        Image {
+            anchors.centerIn: parent
+            width: 12
+            height: 12
+            sourceSize: Qt.size(24, 24)
+            source: clearButton.visible ? Lucide.source("x", Theme.textSecondary) : ""
+        }
+        HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: control.clearSearch() }
+    }
 
     /// An example a player may take as it is: Tab on the empty field enters it
     /// (owner's request B3-2). Only for free-text reason and note fields; in a

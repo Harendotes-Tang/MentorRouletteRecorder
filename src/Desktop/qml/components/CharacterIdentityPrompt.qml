@@ -36,6 +36,9 @@ InsetBox {
     property int chosenProfileId: 0
     // This prompt's own answer still unanswered; another card's must not clear it.
     property bool waiting: false
+    // The button whose answer is in flight ("same", "bind" or "ignore"): only it turns.
+    property string waitingFor: ""
+    onWaitingChanged: if (!waiting) waitingFor = ""
     property string errorText: ""
     readonly property bool busy: prompt.waiting || Runtime.app.characterProfileSaving
     // The character picked in the list, while it is still one of the region's.
@@ -131,7 +134,7 @@ InsetBox {
                   : prompt.registrationProfileId > 0
                   ? qsTr("输入角色名并确认绑定「原有记录」。已有记录和成就进度会保留。")
                   : (prompt.runCount > 0
-                   ? qsTr("它已经有 %1 条记录，现在不计入任何角色的进度。").arg(prompt.runCount)
+                   ? qsTr("它已经有 %Ln 条记录，现在不计入任何角色的进度。", "", prompt.runCount)
                    : qsTr("在你说明之前，它的记录不计入任何角色的进度。"))
                   + qsTr("说明它是哪个角色后，这些记录会自动归到那个角色名下。")
             color: Theme.textSecondary
@@ -142,7 +145,7 @@ InsetBox {
         Text {
             Layout.fillWidth: true
             visible: prompt.pending.length > 1
-            text: qsTr("另外还有 %1 个角色等待说明，回答完这一个再问下一个。").arg(prompt.pending.length - 1)
+            text: qsTr("另外还有 %Ln 个角色等待说明，回答完这一个再问下一个。", "", prompt.pending.length - 1)
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(11)
             wrapMode: Text.WordWrap
@@ -196,7 +199,11 @@ InsetBox {
             visible: prompt.oneProfile && prompt.registrationProfileId === 0
             text: qsTr("它就是这个角色")
             enabled: !prompt.busy
-            onClicked: prompt.bind(Number(prompt.profiles[0].profile_id))
+            busy: prompt.waiting && prompt.waitingFor === "same"
+            onClicked: {
+                prompt.waitingFor = "same"
+                prompt.bind(Number(prompt.profiles[0].profile_id))
+            }
         }
 
         // Stacked, not side by side: the card is narrow and a character's name must be readable.
@@ -219,7 +226,11 @@ InsetBox {
             visible: !prompt.oneProfile && prompt.choiceStands && prompt.unbound
             text: qsTr("确定是这个角色")
             enabled: !prompt.busy
-            onClicked: prompt.bind(prompt.chosenProfileId)
+            busy: prompt.waiting && prompt.waitingFor === "bind"
+            onClicked: {
+                prompt.waitingFor = "bind"
+                prompt.bind(prompt.chosenProfileId)
+            }
         }
 
         AppButton {
@@ -229,7 +240,11 @@ InsetBox {
             variant: "ghost"
             text: qsTr("不统计这个角色")
             enabled: !prompt.busy
-            onClicked: prompt.ignore()
+            busy: prompt.waiting && prompt.waitingFor === "ignore"
+            onClicked: {
+                prompt.waitingFor = "ignore"
+                prompt.ignore()
+            }
         }
 
         Text {

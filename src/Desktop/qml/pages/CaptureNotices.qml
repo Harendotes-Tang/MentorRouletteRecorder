@@ -24,6 +24,24 @@ ColumnLayout {
 
     // The hero card is saying the calibration sentence, so the row need not.
     property bool heroSpeaksCalibration: false
+    // Which of this card's buttons started the calibration request under way
+    // ("share", "restore" or "recalibrate"), so only that one shows it is busy:
+    // the controllers are busy for requests started elsewhere too.
+    property string sentBy: ""
+    Connections {
+        target: Runtime.app.calibration
+        function onChanged() { notices.clearSentBy() }
+    }
+    Connections {
+        target: notices.sharedCalibration
+        function onChanged() { notices.clearSentBy() }
+    }
+    function clearSentBy() {
+        const calibrationBusy = !!Runtime.app.calibration && Runtime.app.calibration.busy
+        const sharedBusy = !!notices.sharedCalibration && notices.sharedCalibration.busy
+        if (notices.sentBy === "share" ? !sharedBusy : !calibrationBusy)
+            notices.sentBy = ""
+    }
     // The chain's verdicts (CaptureChainModel), for 网卡选择.
     property var chain: null
 
@@ -457,14 +475,21 @@ ColumnLayout {
                     visible: notices.offersShare
                     variant: "primary"
                     text: notices.sharedCalibration ? notices.sharedCalibration.shareButtonText : ""
+                    busy: notices.sentBy === "share" && !!notices.sharedCalibration && notices.sharedCalibration.busy
                     enabled: !!notices.sharedCalibration && !notices.sharedCalibration.busy
-                    onClicked: notices.sharedCalibration.share()
+                    onClicked: {
+                        notices.sentBy = "share"
+                        notices.sharedCalibration.share()
+                        notices.clearSentBy()
+                    }
                 }
 
                 AppButton {
                     objectName: "protocolRestoreButton"
                     visible: notices.offersRestore
                     text: qsTr("恢复上一份本机校准")
+                    // The confirmation closes at once; the request it sent shows here.
+                    busy: notices.sentBy === "restore" && !!Runtime.app.calibration && Runtime.app.calibration.busy
                     enabled: !notices.runInFlight
                              && (!Runtime.app.calibration || !Runtime.app.calibration.busy)
                     onClicked: restoreDialog.open()
@@ -474,6 +499,7 @@ ColumnLayout {
                     objectName: "protocolRecalibrateButton"
                     visible: notices.offersRecalibrate
                     text: qsTr("重新校准")
+                    busy: notices.sentBy === "recalibrate" && !!Runtime.app.calibration && Runtime.app.calibration.busy
                     enabled: !notices.runInFlight
                              && (!Runtime.app.calibration || !Runtime.app.calibration.busy)
                     onClicked: recalibrateDialog.open()
@@ -484,7 +510,7 @@ ColumnLayout {
 
     // 停用一份还在记录的档案，先把代价说清楚再问一次。
     QtObject {
-        readonly property Dialog recalibrationPrompt: Dialog {
+        readonly property Dialog recalibrationPrompt: MotionDialog {
             id: recalibrateDialog
             objectName: "protocolRecalibrateDialog"
             parent: Overlay.overlay
@@ -534,7 +560,9 @@ ColumnLayout {
                         text: qsTr("停用并重新校准")
                         enabled: !notices.runInFlight && !!Runtime.app.calibration && !Runtime.app.calibration.busy
                         onClicked: {
+                            notices.sentBy = "recalibrate"
                             Runtime.app.calibration.recalibrate()
+                            notices.clearSentBy()
                             recalibrateDialog.close()
                         }
                     }
@@ -545,7 +573,7 @@ ColumnLayout {
 
     // 换回上次停用的那一份，同样先说清楚会发生什么。
     QtObject {
-        readonly property Dialog restorePrompt: Dialog {
+        readonly property Dialog restorePrompt: MotionDialog {
             id: restoreDialog
             objectName: "protocolRestoreDialog"
             parent: Overlay.overlay
@@ -597,7 +625,9 @@ ColumnLayout {
                         text: qsTr("恢复")
                         enabled: !notices.runInFlight && !!Runtime.app.calibration && !Runtime.app.calibration.busy
                         onClicked: {
+                            notices.sentBy = "restore"
                             Runtime.app.calibration.restoreLocalProfile()
+                            notices.clearSentBy()
                             restoreDialog.close()
                         }
                     }

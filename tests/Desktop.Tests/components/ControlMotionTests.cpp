@@ -18,6 +18,7 @@
 #include <QStandardPaths>
 #include <QTest>
 
+#include <cmath>
 #include <memory>
 
 namespace {
@@ -30,6 +31,18 @@ private slots:
     void pressedControlKeepsItsHitArea();
     void reducedMotionSettlesSwitchKnob();
     void reducedMotionCompletesColourFeedback();
+    void changedFigureRollsTowardsItsNewValue();
+    void tickSwingsIntoAButtonThatConfirms();
+    void tapBurstRunsOnlyWhileSeenAndMoving();
+    void searchFieldOffersAClearButtonOnceItHoldsText();
+    void busyIconFinishesItsTurnOrGivesWayToTheTick();
+    void barGlidesToItsRatioAndGrowsInOnRequest();
+    void resortedRowsSlideFromTheirOldPlaces();
+    void neighboursLeanAwayFromTheDropLine();
+    void haloAppliesItsChangeWithOrWithoutShaders();
+    void dropdownLeavesDisabledAndRollsItsValue();
+    void longListOpensInTheSameTimeAsAShortOne();
+    void singleChoicePlateGlidesAcrossRows();
     void hoverFadeRestsOnTheHoverColour_data();
     void hoverFadeRestsOnTheHoverColour();
     void guideTipIsTheApplicationBubble_data();
@@ -95,12 +108,39 @@ Window { width: 200; height: 100; visible: true
     QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
     auto *control = scene.root->findChild<QQuickItem *>(QStringLiteral("switch"));
     auto *knob = scene.root->findChild<QQuickItem *>(QStringLiteral("toggleKnob"));
-    QVERIFY(control && knob);
+    auto *track = scene.root->findChild<QQuickItem *>(QStringLiteral("toggleTrack"));
+    QVERIFY(control && knob && track);
+    const QColor off = track->property("color").value<QColor>();
+    // Card 04: the whole track tints (no ink spreading from the knob) ahead of the knob,
+    // which is wider than at rest mid-way.
     control->setProperty("checked", true);
+    QVERIFY(control->property("moving").toBool());
+    QTest::qWait(90);
+    QVERIFY(track->property("color").value<QColor>() != off);
+    if (control->property("travel").toReal() < 1.0) {
+        QVERIFY(control->property("fill").toReal() > control->property("travel").toReal());
+        const qreal travel = control->property("travel").toReal();
+        QCOMPARE(knob->width(), 16.0 + 16.0 * 0.32 * std::sin(3.14159265358979323846 * travel));
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(!control->property("moving").toBool(), 1000);
+    QCOMPARE(knob->x(), control->width() - knob->width() - 2);
+    QCOMPARE(knob->width(), 16.0);
+    const QColor on = track->property("color").value<QColor>();
+    QVERIFY(on != off);
+
+    // Reduced motion mid-way: everything lands at once.
+    control->setProperty("checked", false);
     QTest::qWait(45);
     runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
-    QTRY_COMPARE_WITH_TIMEOUT(knob->x(), control->width() - knob->width() - 2, 100);
+    QVERIFY(!control->property("moving").toBool());
+    QCOMPARE(control->property("travel").toReal(), 0.0);
+    QCOMPARE(knob->x(), 2.0);
     QCOMPARE(knob->width(), 16.0);
+    QCOMPARE(track->property("color").value<QColor>(), off);
+    control->setProperty("checked", true);
+    QVERIFY(!control->property("moving").toBool());
+    QCOMPARE(knob->x(), control->width() - knob->width() - 2);
+    QCOMPARE(track->property("color").value<QColor>(), on);
 }
 
 void ControlMotionTests::reducedMotionCompletesColourFeedback()
@@ -123,6 +163,410 @@ Window { width: 200; height: 100; visible: true
     QTest::qWait(30);
     runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
     QCOMPARE(surface->property("color").value<QColor>(), surface->property("selectedColour").value<QColor>());
+}
+
+// RollingNumber (StatCard, the achievement ring, the float's 累计进度): a changed figure rolls
+// one line, up for a larger number and down for a smaller one; its `text` is the new value at
+// once, and the first value and any change under reduced motion are simply there.
+void ControlMotionTests::changedFigureRollsTowardsItsNewValue()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 240; height: 120; visible: true
+    RollingNumber { objectName: "figure"; x: 30; y: 30; text: "1,299"; font.pixelSize: 26 }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *figure = scene.root->findChild<QQuickItem *>(QStringLiteral("figure"));
+    QVERIFY(figure);
+    QVERIFY(!figure->property("rolling").toBool());
+    QCOMPARE(figure->property("shown").toString(), QStringLiteral("1,299"));
+    const qreal width = figure->implicitWidth();
+    QVERIFY(width > 0 && figure->implicitHeight() > 0);
+
+    figure->setProperty("text", QStringLiteral("1,300"));
+    QCOMPARE(figure->property("shown").toString(), QStringLiteral("1,300"));
+    QVERIFY(figure->property("rolling").toBool());
+    QCOMPARE(figure->property("direction").toInt(), 1);
+    QTRY_VERIFY(!figure->property("rolling").toBool());
+    QCOMPARE(figure->property("phase").toReal(), 1.0);
+    // Tabular figures: the same number of digits takes the same room.
+    QCOMPARE(figure->implicitWidth(), width);
+
+    figure->setProperty("text", QStringLiteral("98"));
+    QCOMPARE(figure->property("direction").toInt(), -1);
+    QVERIFY(figure->property("rolling").toBool());
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
+    QVERIFY(!figure->property("rolling").toBool());
+    QCOMPARE(figure->property("phase").toReal(), 1.0);
+    // The row of characters is laid out again on the next polish.
+    QTRY_VERIFY(figure->implicitWidth() < width);
+    figure->setProperty("text", QStringLiteral("99"));
+    QVERIFY(!figure->property("rolling").toBool());
+    QCOMPARE(figure->property("shown").toString(), QStringLiteral("99"));
+}
+
+// 「复制」→「已复制」: the tick swings into the button. Any other icon change is simply there,
+// and so is the tick under reduced motion.
+void ControlMotionTests::tickSwingsIntoAButtonThatConfirms()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 240; height: 120; visible: true
+    AppButton { objectName: "copy"; x: 30; y: 30; iconName: "copy"; text: "Copy" }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *button = scene.root->findChild<QQuickItem *>(QStringLiteral("copy"));
+    QVERIFY(button);
+    auto *motion = button->findChild<QObject *>(QStringLiteral("buttonConfirmMotion"));
+    auto *icon = button->findChild<QQuickItem *>(QStringLiteral("buttonIcon"));
+    QVERIFY(motion && icon);
+    QVERIFY(!motion->property("running").toBool());
+    QCOMPARE(icon->scale(), 1.0);
+
+    button->setProperty("iconName", QStringLiteral("check"));
+    QVERIFY(motion->property("running").toBool());
+    QVERIFY(icon->scale() < 1.0);
+    QTRY_VERIFY(!motion->property("running").toBool());
+    QCOMPARE(icon->scale(), 1.0);
+    button->setProperty("iconName", QStringLiteral("copy"));
+    QVERIFY(!motion->property("running").toBool());
+
+    button->setProperty("iconName", QStringLiteral("check"));
+    QVERIFY(motion->property("running").toBool());
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
+    QVERIFY(!motion->property("running").toBool());
+    QCOMPARE(icon->scale(), 1.0);
+    button->setProperty("iconName", QStringLiteral("copy"));
+    button->setProperty("iconName", QStringLiteral("check"));
+    QVERIFY(!motion->property("running").toBool());
+    QCOMPARE(icon->scale(), 1.0);
+}
+
+// The sparks around a like (TapBurst) fly once per burst, and never unseen or under reduced
+// motion.
+void ControlMotionTests::tapBurstRunsOnlyWhileSeenAndMoving()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 240; height: 120; visible: true
+    TapBurst { objectName: "burst"; x: 30; y: 30; width: 40; height: 40 }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *burst = scene.root->findChild<QQuickItem *>(QStringLiteral("burst"));
+    QVERIFY(burst);
+    QVERIFY(!burst->property("running").toBool());
+    QVERIFY(QMetaObject::invokeMethod(burst, "burst"));
+    QVERIFY(burst->property("running").toBool());
+    QTRY_VERIFY(!burst->property("running").toBool());
+
+    QVERIFY(QMetaObject::invokeMethod(burst, "burst"));
+    burst->setVisible(false);
+    QVERIFY(!burst->property("running").toBool());
+    QVERIFY(QMetaObject::invokeMethod(burst, "burst"));
+    QVERIFY(!burst->property("running").toBool());
+    burst->setVisible(true);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
+    QVERIFY(QMetaObject::invokeMethod(burst, "burst"));
+    QVERIFY(!burst->property("running").toBool());
+}
+
+// A search box (StyledTextField.searchField): the clear button exists only while there is text,
+// and clearing counts as an edit, so a field that stores what is typed stores the empty text.
+void ControlMotionTests::searchFieldOffersAClearButtonOnceItHoldsText()
+{
+    mrtest::QmlComponentScene scene;
+    scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 320; height: 120; visible: true
+    property string stored: "seed"
+    property int edits: 0
+    StyledTextField { objectName: "search"; x: 20; y: 20; width: 240; searchField: true
+        text: stored; onTextEdited: { stored = text; edits++ } }
+    StyledTextField { objectName: "plain"; x: 20; y: 70; width: 240; text: "plain" }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *search = scene.root->findChild<QQuickItem *>(QStringLiteral("search"));
+    auto *plain = scene.root->findChild<QQuickItem *>(QStringLiteral("plain"));
+    QVERIFY(search && plain);
+    auto *clear = search->findChild<QQuickItem *>(QStringLiteral("searchFieldClear"));
+    auto *icon = search->findChild<QQuickItem *>(QStringLiteral("searchFieldIcon"));
+    QVERIFY(clear && icon);
+    QVERIFY(icon->isVisible());
+    QVERIFY(clear->isVisible());
+    // The text keeps clear of both the magnifier and the button.
+    QVERIFY(search->property("leftPadding").toReal() >= icon->x() + icon->width());
+    QVERIFY(search->width() - search->property("rightPadding").toReal() <= clear->x());
+    // An ordinary field has neither.
+    QVERIFY(!plain->findChild<QQuickItem *>(QStringLiteral("searchFieldIcon"))->isVisible());
+    QVERIFY(!plain->findChild<QQuickItem *>(QStringLiteral("searchFieldClear"))->isVisible());
+    QCOMPARE(plain->property("leftPadding").toReal(), 10.0);
+
+    QTest::mouseClick(scene.window(), Qt::LeftButton, Qt::NoModifier,
+                      clear->mapToScene(QPointF(clear->width() / 2, clear->height() / 2)).toPoint());
+    QCOMPARE(search->property("text").toString(), QString());
+    QCOMPARE(scene.root->property("stored").toString(), QString());
+    QCOMPARE(scene.root->property("edits").toInt(), 1);
+    QVERIFY(!clear->isVisible());
+    QVERIFY(search->hasActiveFocus());
+}
+
+// A busy icon (AppButton.iconSpinning) turns; when the work ends it finishes its turn and rests
+// at zero, and an icon that becomes the tick stands still at once.
+void ControlMotionTests::busyIconFinishesItsTurnOrGivesWayToTheTick()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 240; height: 120; visible: true
+    AppButton { objectName: "sync"; x: 30; y: 30; iconName: "refresh-cw"; text: "Sync" }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *button = scene.root->findChild<QQuickItem *>(QStringLiteral("sync"));
+    QVERIFY(button);
+    auto *spin = button->findChild<QObject *>(QStringLiteral("buttonIconSpin"));
+    auto *icon = button->findChild<QQuickItem *>(QStringLiteral("buttonIcon"));
+    QVERIFY(spin && icon);
+    QVERIFY(!spin->property("running").toBool());
+
+    button->setProperty("iconSpinning", true);
+    QVERIFY(spin->property("running").toBool());
+    QTRY_VERIFY(icon->rotation() > 0);
+    button->setProperty("iconSpinning", false);
+    QVERIFY(!spin->property("running").toBool());
+    QVERIFY(spin->property("settling").toBool());
+    QTRY_VERIFY(!spin->property("settling").toBool());
+    QCOMPARE(icon->rotation(), 0.0);
+
+    button->setProperty("iconSpinning", true);
+    QTRY_VERIFY(icon->rotation() > 0);
+    button->setProperty("iconSpinning", false);
+    button->setProperty("iconName", QStringLiteral("check"));
+    QVERIFY(!spin->property("settling").toBool());
+    QCOMPARE(icon->rotation(), 0.0);
+
+    // Without motion it neither turns nor settles.
+    button->setProperty("iconName", QStringLiteral("refresh-cw"));
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
+    button->setProperty("iconSpinning", true);
+    QVERIFY(!spin->property("running").toBool());
+    button->setProperty("iconSpinning", false);
+    QVERIFY(!spin->property("settling").toBool());
+    QCOMPARE(icon->rotation(), 0.0);
+}
+
+// StatBar: a new ratio is glided to, and a bar asked to grow in starts from nothing; under reduced
+// motion both are simply there.
+void ControlMotionTests::barGlidesToItsRatioAndGrowsInOnRequest()
+{
+    for (const bool reduced : {false, true}) {
+        mrtest::QmlComponentScene scene;
+        // Set before the scene is built: growing in is decided as a bar is created.
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), reduced);
+        QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 320; height: 120; visible: true
+    StatBar { objectName: "steady"; x: 20; y: 20; width: 200; ratio: 0.25 }
+    StatBar { objectName: "rising"; x: 20; y: 50; width: 200; ratio: 0.5; growsIn: true; delay: 20 }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+        QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+        auto *steady = scene.root->findChild<QQuickItem *>(QStringLiteral("steady"));
+        auto *rising = scene.root->findChild<QQuickItem *>(QStringLiteral("rising"));
+        QVERIFY(steady && rising);
+        QCOMPARE(steady->property("shownRatio").toReal(), 0.25);
+        QCOMPARE(steady->property("grown").toReal(), 1.0);
+        QCOMPARE(rising->property("growing").toBool(), !reduced);
+        QTRY_VERIFY(!rising->property("growing").toBool());
+        QCOMPARE(rising->property("grown").toReal(), 1.0);
+
+        steady->setProperty("ratio", 0.75);
+        if (reduced)
+            QCOMPARE(steady->property("shownRatio").toReal(), 0.75);
+        else
+            QVERIFY(steady->property("shownRatio").toReal() < 0.75);
+        QTRY_COMPARE(steady->property("shownRatio").toReal(), 0.75);
+        // Out of range values stay inside the track.
+        steady->setProperty("ratio", 3.0);
+        QTRY_COMPARE(steady->property("shownRatio").toReal(), 1.0);
+    }
+}
+
+// MotionReorder + MotionSlide (提醒与宏's list on a change of order): rows that keep their key
+// start from where they stood and glide home; a row without a key, a new row and every row under
+// reduced motion stay where they are.
+void ControlMotionTests::resortedRowsSlideFromTheirOldPlaces()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { id: shell; width: 240; height: 240; visible: true
+    property int moved: -1
+    component Row: Rectangle {
+        property string motionKey: ""
+        readonly property alias motionSlide: slide
+        width: 200; height: 30
+        transform: MotionSlide { id: slide; animated: Theme.motion; duration: Theme.motionRoll }
+    }
+    Item { id: list; objectName: "list"; anchors.fill: parent
+        Row { objectName: "a"; motionKey: "a"; y: 0 }
+        Row { objectName: "b"; motionKey: "b"; y: 40 }
+        Row { objectName: "head"; y: 80 }
+        Row { objectName: "c"; motionKey: "c"; y: 120 }
+    }
+    MotionReorder { id: reorder; animated: Theme.motion; maxTravel: 60 }
+    function capture() { reorder.capture(list.children, 0) }
+    function play() { moved = reorder.play(list.children, 0) }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    const auto row = [&](const char *name) { return scene.root->findChild<QQuickItem *>(QLatin1String(name)); };
+    const auto slide = [&](const char *name) { return row(name)->property("motionSlide").value<QObject *>(); };
+    QVERIFY(row("a") && row("b") && row("c") && row("head"));
+
+    QVERIFY(QMetaObject::invokeMethod(scene.root.get(), "capture"));
+    row("a")->setY(40);
+    row("b")->setY(0);
+    row("c")->setY(200);
+    row("head")->setY(120);
+    QVERIFY(QMetaObject::invokeMethod(scene.root.get(), "play"));
+    QCOMPARE(scene.root->property("moved").toInt(), 3);
+    QCOMPARE(slide("a")->property("y").toReal(), -40.0);
+    QCOMPARE(slide("b")->property("y").toReal(), 40.0);
+    // Capped: it arrives from no further than maxTravel.
+    QCOMPARE(slide("c")->property("y").toReal(), -60.0);
+    QVERIFY(!slide("head")->property("running").toBool());
+    QTRY_VERIFY(!slide("a")->property("running").toBool());
+    QTRY_VERIFY(!slide("c")->property("running").toBool());
+    QCOMPARE(slide("a")->property("y").toReal(), 0.0);
+    QCOMPARE(slide("c")->property("y").toReal(), 0.0);
+
+    // Nothing captured, nothing moves; and under reduced motion nothing moves either.
+    QVERIFY(QMetaObject::invokeMethod(scene.root.get(), "play"));
+    QCOMPARE(scene.root->property("moved").toInt(), 0);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
+    QVERIFY(QMetaObject::invokeMethod(scene.root.get(), "capture"));
+    row("a")->setY(0);
+    QVERIFY(QMetaObject::invokeMethod(scene.root.get(), "play"));
+    QCOMPARE(scene.root->property("moved").toInt(), 0);
+    QCOMPARE(slide("a")->property("y").toReal(), 0.0);
+}
+
+// MotionDragRipple + MotionRippleLean + MotionDropLine: the items on both sides of the drop
+// line lean away from it, the nearest furthest (10, 7, 4.9 px) and first; the carried item
+// never leans and is not counted; over its own slot, and under reduced motion, nothing leans.
+void ControlMotionTests::neighboursLeanAwayFromTheDropLine()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { id: shell; width: 400; height: 120; visible: true
+    MotionDragRipple { id: dropRipple; objectName: "ripple"; animated: Theme.motion; dragged: 0 }
+    component Cell: Rectangle {
+        property int place: 0
+        readonly property alias lean: itemLean
+        objectName: "item" + place
+        x: 20 + place * 50; y: 20; width: 40; height: 40
+        transform: MotionRippleLean { id: itemLean; group: dropRipple; index: place }
+    }
+    Cell { place: 0 } Cell { place: 1 } Cell { place: 2 } Cell { place: 3 } Cell { place: 4 } Cell { place: 5 }
+    MotionDropLine { objectName: "line"; animated: Theme.motion; y: 20; length: 40
+        position: 15 + dropRipple.gap * 50; shown: dropRipple.active }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *ripple = scene.root->findChild<QObject *>(QStringLiteral("ripple"));
+    auto *line = scene.root->findChild<QQuickItem *>(QStringLiteral("line"));
+    QVERIFY(ripple && line);
+    const auto lean = [&](int index) {
+        auto *item = scene.root->findChild<QQuickItem *>(QStringLiteral("item%1").arg(index));
+        return item ? item->property("lean").value<QObject *>() : nullptr;
+    };
+    for (int index = 0; index < 6; ++index)
+        QVERIFY(lean(index));
+    QVERIFY(!line->isVisible());
+
+    // The line before item 4: items 3, 2, 1 lean left, 4 and 5 lean right; 0 is being carried.
+    ripple->setProperty("gap", 4);
+    const QList<qreal> expected{0.0, -4.9, -7.0, -10.0, 10.0, 7.0};
+    for (int index = 0; index < 6; ++index)
+        QVERIFY(qAbs(lean(index)->property("target").toReal() - expected.at(index)) < 0.001);
+    QTRY_VERIFY(line->isVisible());
+    QTRY_VERIFY(qAbs(lean(3)->property("lean").toReal() + 10.0) < 0.001);
+    QTRY_VERIFY(qAbs(lean(5)->property("lean").toReal() - 7.0) < 0.001);
+    QCOMPARE(lean(0)->property("lean").toReal(), 0.0);
+
+    // Over the carried item's own slot there is no line and everything springs home.
+    ripple->setProperty("gap", 1);
+    QVERIFY(!ripple->property("active").toBool());
+    QTRY_COMPARE(lean(3)->property("lean").toReal(), 0.0);
+    QTRY_VERIFY(!line->isVisible());
+
+    // Reduced motion keeps only the line.
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
+    ripple->setProperty("gap", 4);
+    QCOMPARE(lean(3)->property("lean").toReal(), 0.0);
+    QVERIFY(line->isVisible());
+}
+
+// MotionShockwave.reveal(): the change always happens exactly once - at once where the halo
+// cannot be drawn (the software renderer, reduced motion), after the capture where it can -
+// and no frame is left behind.
+void ControlMotionTests::haloAppliesItsChangeWithOrWithoutShaders()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { id: shell; width: 240; height: 160; visible: true
+    property int changes: 0
+    Rectangle { id: page; anchors.fill: parent; color: "white" }
+    MotionShockwave { id: wave; objectName: "wave"; anchors.fill: page; source: page
+        animated: Theme.motion; duration: 120 }
+    function reveal() { wave.reveal(function() { shell.changes += 1 }, 20, 20) }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *wave = scene.root->findChild<QQuickItem *>(QStringLiteral("wave"));
+    QVERIFY(wave);
+
+    QVERIFY(QMetaObject::invokeMethod(scene.root.get(), "reveal"));
+    if (!wave->property("supported").toBool()) {
+        QCOMPARE(scene.root->property("changes").toInt(), 1);
+        QCOMPARE(wave->property("playedCount").toInt(), 0);
+    }
+    QTRY_COMPARE(scene.root->property("changes").toInt(), 1);
+    QTRY_VERIFY(!wave->property("running").toBool());
+    QVERIFY(wave->property("frame").value<QObject *>() == nullptr);
+
+    // Reduced motion: at once, and never a frame.
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
+    const int played = wave->property("playedCount").toInt();
+    QVERIFY(QMetaObject::invokeMethod(scene.root.get(), "reveal"));
+    QCOMPARE(scene.root->property("changes").toInt(), 2);
+    QCOMPARE(wave->property("playedCount").toInt(), played);
+    QVERIFY(!wave->property("running").toBool());
 }
 
 // ColorAnimation interpolates straight RGBA, and "transparent" is #00000000: a fade from it
@@ -355,7 +799,172 @@ void ControlMotionTests::noTipFallsBackToTheBasicBox()
     QVERIFY2(read >= 80, qPrintable(QString::number(read)));
     QVERIFY2(found.isEmpty(), qUtf8Printable(found.join(QLatin1Char('\n'))));
 }
+
 } // namespace
+
+void ControlMotionTests::dropdownLeavesDisabledAndRollsItsValue()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 320; height: 320; visible: true
+    StyledComboBox { objectName: "box"; x: 20; y: 20; width: 160; model: ["Newest", "Popular", "Price"] }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *box = scene.root->findChild<QQuickItem *>(QStringLiteral("box"));
+    auto *roll = scene.root->findChild<QQuickItem *>(QStringLiteral("comboValueRoll"));
+    QVERIFY(box && roll);
+    auto *popup = box->property("popup").value<QObject *>();
+    auto *chevron = box->property("indicator").value<QQuickItem *>();
+    QVERIFY(popup && chevron);
+    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QTRY_COMPARE(chevron->rotation(), 180.0);
+    QVERIFY(popup->property("enabled").toBool());
+    // Card 32: a choice further down rolls the value up; the list leaves disabled while the
+    // chevron already turns back.
+    box->setProperty("currentIndex", 1);
+    QVERIFY(roll->property("rolling").toBool());
+    QCOMPARE(roll->property("direction").toInt(), 1);
+    QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+    QTRY_VERIFY(!popup->property("enabled").toBool());
+    QVERIFY(popup->property("visible").toBool());
+    QTRY_VERIFY(chevron->rotation() < 180.0);
+    QTRY_VERIFY(!popup->property("visible").toBool());
+    QTRY_VERIFY(!roll->property("rolling").toBool());
+    QCOMPARE(roll->property("shown").toString(), QStringLiteral("Popular"));
+    // Reopened it takes input again; with reduced motion it goes in one step and stays enabled.
+    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+    QTRY_VERIFY(popup->property("enabled").toBool());
+    QTRY_VERIFY(popup->property("opened").toBool());
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
+    QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+    QVERIFY(!popup->property("visible").toBool());
+    QVERIFY(popup->property("enabled").toBool());
+    box->setProperty("currentIndex", 0);
+    QVERIFY(!roll->property("rolling").toBool());
+    QCOMPARE(roll->property("shown").toString(), QStringLiteral("Newest"));
+}
+
+// However many rows a list shows, it opens in the same time (owner, 2026-12-02): the rows in
+// view share the kit's span, so the last of them starts delay + span (40 + 120 ms) after the
+// panel and every row has settled by totalDuration (340 ms), for three rows as for sixty.
+void ControlMotionTests::longListOpensInTheSameTimeAsAShortOne()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 360; height: 480; visible: true
+    StyledComboBox { objectName: "longBox"; x: 20; y: 20; width: 160
+        model: Array.from({ length: 60 }, (unused, index) => "Option " + index) }
+    StyledComboBox { objectName: "shortBox"; x: 220; y: 20; width: 120; model: ["One", "Two", "Three"] }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    const struct { const char *name; int minRows; int maxRows; } boxes[] = {
+        {"longBox", 4, 12},
+        {"shortBox", 3, 3},
+    };
+    for (const auto &entry : boxes) {
+        auto *box = scene.root->findChild<QQuickItem *>(QLatin1String(entry.name));
+        QVERIFY(box);
+        auto *popup = box->property("popup").value<QObject *>();
+        QVERIFY(popup);
+        QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+        QTRY_VERIFY(box->property("rowsShown").toBool());
+        const int rows = box->property("revealCount").toInt();
+        QVERIFY2(rows >= entry.minRows && rows <= entry.maxRows, qPrintable(QString::number(rows)));
+        auto *list = popup->property("contentItem").value<QQuickItem *>();
+        QVERIFY(list);
+        int latest = -1;
+        int total = 0;
+        for (int index = 0; index < list->property("count").toInt(); ++index) {
+            QQuickItem *row = nullptr;
+            QVERIFY(QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, index)));
+            if (!row)
+                continue;
+            auto *reveal = row->property("contentItem").value<QQuickItem *>();
+            QVERIFY(reveal);
+            QCOMPARE(reveal->property("count").toInt(), rows);
+            latest = qMax(latest, reveal->property("startDelay").toInt());
+            total = reveal->property("totalDuration").toInt();
+        }
+        QCOMPARE(latest, 160);
+        QCOMPARE(total, 340);
+        QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+        QTRY_VERIFY(!popup->property("visible").toBool());
+    }
+}
+
+// A single choice laid out in several rows (ChoiceGlide over a grid of PickSurface cards, as the
+// record wizard's results and jobs): one plate glides from the chosen card to a card on another
+// row and column, its leading edges first, so mid-way it is larger than a card both ways; it
+// lands on the new card, and no card draws a chosen plate of its own. Without motion it lands at
+// once (owner, 2026-12-02: 「保留高亮滑块的形变……推广到多排选一个」).
+void ControlMotionTests::singleChoicePlateGlidesAcrossRows()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { id: shell; width: 320; height: 200; visible: true
+    property int choice: 0
+    Item { x: 20; y: 20; width: 220; height: cards.implicitHeight
+        ChoiceGlide { id: cardGlide; objectName: "glide"; scope: cards }
+        Grid { id: cards; columns: 3; spacing: 8
+            Repeater { model: 6
+                PickSurface { required property int index; objectName: "card" + index
+                    width: 60; height: 40; glide: cardGlide; selected: shell.choice === index
+                    onPicked: shell.choice = index }
+            }
+        }
+    }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *glide = scene.root->findChild<QQuickItem *>(QStringLiteral("glide"));
+    // The cards are Repeater delegates: reached through the visual tree, not QObject children.
+    auto *first = mrtest::findVisualItem(scene.window()->contentItem(), QStringLiteral("card0"));
+    auto *last = mrtest::findVisualItem(scene.window()->contentItem(), QStringLiteral("card5"));
+    QVERIFY(glide && first && last);
+    QTRY_VERIFY(glide->property("settled").toBool());
+    QCOMPARE(QRectF(glide->x(), glide->y(), glide->width(), glide->height()), QRectF(0, 0, 60, 40));
+    QCOMPARE(first->property("plateLevel").toReal(), 1.0);
+    // The chosen card keeps its resting fill: the plate is the group's.
+    QCOMPARE(first->property("color").value<QColor>(), first->property("restPlate").value<QColor>());
+
+    // Down a row and two columns along: the plate travels diagonally.
+    scene.root->setProperty("choice", 5);
+    QTRY_VERIFY(glide->property("gliding").toBool());
+    qreal widest = 0;
+    qreal tallest = 0;
+    for (int step = 0; step < 100 && glide->property("gliding").toBool(); ++step) {
+        widest = qMax(widest, glide->width());
+        tallest = qMax(tallest, glide->height());
+        QTest::qWait(10);
+    }
+    QVERIFY2(widest > 60.5 && tallest > 40.5, qPrintable(QStringLiteral("%1 x %2").arg(widest).arg(tallest)));
+    QVERIFY(!glide->property("gliding").toBool());
+    QCOMPARE(QRectF(glide->x(), glide->y(), glide->width(), glide->height()), QRectF(136, 48, 60, 40));
+    QCOMPARE(last->property("plateLevel").toReal(), 1.0);
+    QCOMPARE(first->property("plateLevel").toReal(), 0.0);
+    QCOMPARE(last->property("color").value<QColor>(), last->property("restPlate").value<QColor>());
+
+    // Without motion it is on the new card in the same frame.
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
+    scene.root->setProperty("choice", 1);
+    QVERIFY(!glide->property("gliding").toBool());
+    QCOMPARE(QRectF(glide->x(), glide->y(), glide->width(), glide->height()), QRectF(68, 0, 60, 40));
+    QTest::qWait(50);
+    QVERIFY(!glide->property("gliding").toBool());
+    QCOMPARE(glide->x(), 68.0);
+}
 
 MR_DESKTOP_TEST_SUITE(ControlMotion)
 {

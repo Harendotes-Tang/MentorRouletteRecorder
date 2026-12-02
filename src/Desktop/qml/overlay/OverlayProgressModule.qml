@@ -29,7 +29,7 @@ ColumnLayout {
             }
             RowLayout {
                 Layout.fillWidth: true
-                Text {
+                RollingNumber {
                     objectName: regionalProgress.modelData.region === "CN" ? "floatingAchievementProgress" : "floatingAchievementProgress_" + regionalProgress.modelData.region
                     // A region is listed only once it has been read on this
                     // connection, so its figure is known; the 成就 editor's
@@ -41,7 +41,7 @@ ColumnLayout {
                     font.pixelSize: Theme.fs(26)
                     font.features: ({"tnum": 1})
                 }
-                Text { text: "/" + regionalProgress.modelData.goal_count; color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
+                RollingNumber { text: "/" + regionalProgress.modelData.goal_count; color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
                 // `.plus`: completions counted while the float is open, beside the
                 // first region's figure, the one they raised (review L3-2).
                 OverlayPlusPill {
@@ -52,7 +52,7 @@ ColumnLayout {
                     Layout.alignment: Qt.AlignVCenter
                 }
                 Item { Layout.fillWidth: true }
-                Text {
+                RollingNumber {
                     text: Runtime.fmt.percent(regionalProgress.modelData.achievement_progress / Math.max(1, regionalProgress.modelData.goal_count), 1)
                     color: root.ov.accent
                     font.pixelSize: Theme.fs(13)

@@ -170,6 +170,7 @@ Button {
                              ? (navItem.current ? Font.Bold : Font.Normal)
                              : (navItem.current ? Font.DemiBold : Font.Medium)
                 elide: Text.ElideRight
+                ElideTip {}
             }
 
             // `.set-navi-sub`: text-2 at rest; on the current entry it takes the
@@ -188,6 +189,7 @@ Button {
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
+                ElideTip {}
             }
         }
     }

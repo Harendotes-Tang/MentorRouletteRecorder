@@ -308,6 +308,7 @@ Item {
                                         font.pixelSize: Theme.fs(12)
                                         font.bold: true
                                         elide: Text.ElideRight
+                                        ElideTip {}
                                     }
                                 }
 
@@ -338,6 +339,9 @@ Item {
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: 8
                                         opacity: rowHover.hovered ? 1.0 : 0.92
+                                        // The bars fill one after another, top row first.
+                                        growsIn: true
+                                        delay: Math.min(jobRow.index, 12) * Theme.motionRowStagger
                                         ratio: Number(jobRow.modelData.attempt_count || 0)
                                                / Math.max(1, Runtime.app.jobs.maxAttemptCount)
                                     }

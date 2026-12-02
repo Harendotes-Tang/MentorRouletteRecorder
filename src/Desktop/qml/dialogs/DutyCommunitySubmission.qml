@@ -24,6 +24,10 @@ ColumnLayout {
     readonly property var account: authorization.account
     readonly property string code: authorization.code
     property bool posting: false
+    // Which of the two submit buttons started the current post (its busy ring).
+    property bool postingDirect: false
+    // 复制代码 answers with a tick for a moment.
+    property bool codeCopied: false
     property int submissionGeneration: 0
     property int reviewGeneration: 0
     readonly property bool authorizing: authorization.authorizing
@@ -197,6 +201,7 @@ ColumnLayout {
             if (account) data.author_id = account.id
         }
         const count = sendCount
+        postingDirect = direct
         posting = true
         store.call(direct ? "submit" : withdrawing ? "prepare_withdrawal" : "prepare_issue", data, (result) => {
             if (submission === submissionGeneration) posting = false
@@ -229,6 +234,7 @@ ColumnLayout {
         if (authorizing) authorization.cancelAuth(false)
     }
     Timer { id: copiedAgainTimer; interval: 1800; onTriggered: pane.copiedAgain = false }
+    Timer { id: codeCopiedTimer; interval: 1600; onTriggered: pane.codeCopied = false }
 
     component Body: Text {
         renderType: Theme.bodyRenderType
@@ -310,6 +316,7 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
+                                    ElideTip {}
                                     text: entry.modelData.content.title
                                     // Left out: told by colour, never by fading the text.
                                     color: entry.twin ? Theme.textSecondary : Theme.textPrimary
@@ -565,8 +572,16 @@ ColumnLayout {
             // Without a GitHub App (no shipped build has one) the browser route is all there is:
             // no sign-in, and nothing that suggests one could be set up.
             Body {
+                id: refreshNote
                 visible: !pane.copied && pane.store.refreshing
                 text: pane.store.statusText("refreshing")
+                leftPadding: refreshBusy.width + 6
+                BusyMark {
+                    id: refreshBusy
+                    objectName: "dutyCommunitySubmissionRefreshBusy"
+                    visible: refreshNote.visible
+                    y: Math.round((refreshNote.height / Math.max(1, refreshNote.lineCount) - height) / 2)
+                }
             }
             // The clipboard holds one text: copying the macro, or anything else, before pasting
             // replaces the submission.
@@ -599,7 +614,16 @@ ColumnLayout {
                 AppButton { compact: true; visible: !pane.account && !pane.authorizing; text: qsTr("GitHub 账号"); onClicked: pane.authorization.auth("account") }
                 AppButton { compact: true; visible: !pane.account && !pane.authorizing; text: qsTr("开始设备授权"); onClicked: pane.authorization.auth("sign_in") }
                 AppButton { compact: true; visible: !!pane.code; text: qsTr("打开 GitHub 授权"); onClicked: pane.service.openGitHub("device", 0) }
-                AppButton { compact: true; visible: !!pane.code; text: qsTr("复制代码 %1").arg(pane.code); onClicked: pane.service.copy(pane.code) }
+                AppButton {
+                    compact: true
+                    visible: !!pane.code
+                    iconName: pane.codeCopied ? "check" : "copy"
+                    text: qsTr("复制代码 %1").arg(pane.code)
+                    onClicked: {
+                        pane.codeCopied = pane.service.copy(pane.code) !== false
+                        if (pane.codeCopied) codeCopiedTimer.restart()
+                    }
+                }
                 AppButton { compact: true; visible: pane.authorizing; text: qsTr("取消授权"); onClicked: pane.authorization.cancelAuth(true) }
                 AppButton { compact: true; visible: !!pane.account; text: qsTr("退出 GitHub"); onClicked: pane.authorization.auth("sign_out") }
             }
@@ -641,6 +665,7 @@ ColumnLayout {
             variant: "primary"
             text: qsTr("用 GitHub 账号提交（%1 项）").arg(pane.submittable.length)
             enabled: pane.canSubmit && !!pane.account
+            busy: pane.posting && pane.postingDirect
             onClicked: pane.submit(true)
         }
         AppButton {
@@ -652,6 +677,7 @@ ColumnLayout {
             text: pane.withdrawing ? qsTr("点此复制撤回请求（%1 项）并粘贴到 GitHub 当中").arg(pane.sendCount)
                                    : qsTr("点此复制（%1 项）并粘贴到 GitHub 当中").arg(pane.submittable.length)
             enabled: pane.canSubmit
+            busy: pane.posting && !pane.postingDirect
             onClicked: pane.submit(false)
         }
         AppButton {

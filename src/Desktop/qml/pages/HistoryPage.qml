@@ -25,7 +25,71 @@ Item {
     readonly property int reflectionPage: Runtime.app.runs.page
     // Cancelling a pending change also emits historyFilterChanged.
     readonly property string reflectionFilterKey: JSON.stringify(Runtime.app.historyFilter)
-    onReflectionPageChanged: expandedReflections = ({})
+    onReflectionPageChanged: { expandedReflections = ({}); if (!imageSaving) imageFeedback = "" }
+    /// 展开全部心得: every 心得 of the page on show, a few lines of each. It stays on
+    /// from page to page; the rows opened one by one do not.
+    property bool reflectionPreviews: false
+    readonly property int reflectionPreviewLines: 3
+    readonly property bool tableToolsInline: page.width >= 1000
+    readonly property bool reflectionsOffered: !!page.columnLayout.marks
+    function reflectionShown(run) {
+        return page.reflectionsOffered && !!(run.reflection && run.reflection.text)
+            && (page.reflectionPreviews || page.expandedReflections[run.run_id] === true)
+    }
+    // ---------------------------------------------------- 保存为图片 --
+    // The page as an image (HistorySharePage): laid out whole only while it is
+    // being saved, and written by the controller that saves 心得 images.
+    readonly property var shareController: typeof Runtime.reflectionShare !== "undefined" ? Runtime.reflectionShare : null
+    property bool imageSaving: false
+    // The controller reports "not busy" on its way into a save; only what it says
+    // after the file dialog has closed is the outcome.
+    property bool imagePathPending: false
+    property string imageFeedback: ""
+    property bool imageSaved: false
+    /// Asks where to save; a test names the file instead.
+    function saveImage(path) {
+        if (!shareController || shareController.busy || imageSaving) return
+        imageSaving = true
+        imageFeedback = ""
+        sharePageLoader.active = true
+        imagePathPending = true
+        if (path === undefined) shareController.savePicked(sharePageLoader.item)
+        else shareController.saveTo(sharePageLoader.item, path)
+        imagePathPending = false
+        if (!shareController.busy) finishImage()
+    }
+    function finishImage() {
+        imageFeedback = shareController.feedback
+        imageSaved = shareController.savedPath.length > 0
+        imageSaving = false
+        sharePageLoader.active = false
+        Qt.callLater(function() { page.revealFocusedControl(imageFeedbackText) })
+    }
+    Connections {
+        target: page.shareController
+        enabled: page.imageSaving && !page.imagePathPending
+        function onChanged() { if (!page.shareController.busy) page.finishImage() }
+    }
+    Item {
+        // Laid out at full size and grabbed whole; nothing of it shows in the window.
+        width: 0
+        height: 0
+        clip: true
+        Loader {
+            id: sharePageLoader
+            active: false
+            sourceComponent: HistorySharePage {
+                host: page
+                runs: Runtime.app.runs
+            }
+        }
+    }
+
+    function toggleReflectionPreviews() {
+        page.reflectionPreviews = !page.reflectionPreviews
+        if (!page.reflectionPreviews)
+            page.expandedReflections = ({})
+    }
     onReflectionFilterKeyChanged: expandedReflections = ({})
 
     function setReflectionExpanded(runId, expanded) {
@@ -384,6 +448,7 @@ Item {
         // (review K3-1). Below the table header: the spacing before and after the
         // rows, and the pagination row.
         const fixed = tableHeader.y + tableHeader.height + contentColumn.spacing * 2 + pagerRow.height
+                    + (tableToolsRow.visible ? tableToolsRow.height + contentColumn.spacing : 0)
                     + Math.max(0, page.reservedBottom)
         return Math.max(page.minimumRowsPerPage, Math.floor((page.height - fixed) / page.rowHeight))
     }
@@ -685,6 +750,12 @@ Item {
                                                              .arg(Runtime.app.runs.page)
                                                              .arg(Runtime.app.runs.pageCount)
 
+                // The table is being (re)read: a ring beside the count, no words.
+                BusyMark {
+                    objectName: "historyLoadingMark"
+                    visible: Runtime.app.runs.loading
+                    Layout.alignment: Qt.AlignVCenter
+                }
                 AppButton { objectName: "historyExportCsv"; text: page.checkedCount > 0 ? qsTr("导出选中 CSV (%1)").arg(page.checkedCount) : qsTr("导出 CSV"); iconName: "file-down"; enabled: page.canExport; onClicked: Runtime.app.exportCsv() }
                 AppButton { objectName: "historyExportJson"; text: page.checkedCount > 0 ? qsTr("导出选中 JSON (%1)").arg(page.checkedCount) : qsTr("导出 JSON"); iconName: "file-json"; enabled: page.canExport; onClicked: Runtime.app.exportJson() }
                 AppButton { text: qsTr("导入记录"); iconName: "file-input"; onClicked: page.openImportRequested() }
@@ -707,18 +778,10 @@ Item {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 140
                     implicitHeight: 32
-                    leftPadding: 32
+                    searchField: true
                     placeholderText: qsTr("搜索副本、职业、备注")
                     maximumLength: 200
                     onTextChanged: page.scheduleFilter()
-                    Image {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 14; height: 14
-                        sourceSize: Qt.size(28, 28)
-                        source: Lucide.source("search", Theme.textSecondary)
-                    }
                 }
                 HistoryDateFilter {
                     id: dateRange
@@ -889,9 +952,18 @@ Item {
                     Accessible.name: qsTr("标记类型筛选，可多选")
                     popup: Popup {
                         id: markPopup
-                        y: markBox.height + 4
+                        y: markPlacement.above ? -height - markPlacement.gap : markBox.height + markPlacement.gap
+                        property PopupPlacement placement: PopupPlacement { id: markPlacement; anchor: markBox; popup: markPopup }
+                        onAboutToShow: markPlacement.place(implicitHeight)
                         width: 180
                         padding: 8
+                        // Card 32 (Dropdown): grows out of its top edge under the box, fades out
+                        // toward it and takes no input while it does; its rows resolve top first.
+                        transformOrigin: markPlacement.above ? Popup.BottomLeft : Popup.TopLeft
+                        modal: false
+                        dim: false
+                        enter: MotionDropdownEnter { animated: Theme.motion }
+                        exit: MotionDropdownExit { animated: Theme.motion }
                         implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
                         background: Rectangle {
                             radius: Theme.radiusS
@@ -901,41 +973,81 @@ Item {
                         }
                         contentItem: ColumnLayout {
                             spacing: 2
-                            SelectionCheckBox {
-                                id: pendingChip
-                                objectName: "pendingReviewChip"
+                            MotionRowReveal {
+                                row: 0
+                                count: 5
+                                shown: markPopup.visible
+                                animated: Theme.motion
                                 Layout.fillWidth: true
-                                text: qsTr("待复核")
-                                checked: page.pendingReviewFilter
-                                onClicked: { page.pendingReviewFilter = checked; markPopup.close(); page.scheduleFilter() }
+                                Layout.preferredHeight: pendingChip.implicitHeight
+                                SelectionCheckBox {
+                                    id: pendingChip
+                                    objectName: "pendingReviewChip"
+                                    width: parent.width
+                                    text: qsTr("待复核")
+                                    checked: page.pendingReviewFilter
+                                    onClicked: { page.pendingReviewFilter = checked; markPopup.close(); page.scheduleFilter() }
+                                }
                             }
-                            SelectionCheckBox {
-                                id: correctedOnly
-                                objectName: "historyCorrectedFilter"
+                            MotionRowReveal {
+                                row: 1
+                                count: 5
+                                shown: markPopup.visible
+                                animated: Theme.motion
                                 Layout.fillWidth: true
-                                text: qsTr("已修正")
-                                onClicked: { markPopup.close(); page.scheduleFilter() }
+                                Layout.preferredHeight: correctedOnly.implicitHeight
+                                SelectionCheckBox {
+                                    id: correctedOnly
+                                    objectName: "historyCorrectedFilter"
+                                    width: parent.width
+                                    text: qsTr("已修正")
+                                    onClicked: { markPopup.close(); page.scheduleFilter() }
+                                }
                             }
-                            SelectionCheckBox {
-                                id: withReflection
-                                objectName: "historyReflectionFilter"
+                            MotionRowReveal {
+                                row: 2
+                                count: 5
+                                shown: markPopup.visible
+                                animated: Theme.motion
                                 Layout.fillWidth: true
-                                text: qsTr("有笔记")
-                                onClicked: { markPopup.close(); page.scheduleFilter() }
+                                Layout.preferredHeight: withReflection.implicitHeight
+                                SelectionCheckBox {
+                                    id: withReflection
+                                    objectName: "historyReflectionFilter"
+                                    width: parent.width
+                                    text: qsTr("有笔记")
+                                    onClicked: { markPopup.close(); page.scheduleFilter() }
+                                }
                             }
-                            SelectionCheckBox {
-                                id: joinedInProgressOnly
-                                objectName: "historyJoinedInProgressFilter"
+                            MotionRowReveal {
+                                row: 3
+                                count: 5
+                                shown: markPopup.visible
+                                animated: Theme.motion
                                 Layout.fillWidth: true
-                                text: qsTr("中途加入")
-                                onClicked: { markPopup.close(); page.scheduleFilter() }
+                                Layout.preferredHeight: joinedInProgressOnly.implicitHeight
+                                SelectionCheckBox {
+                                    id: joinedInProgressOnly
+                                    objectName: "historyJoinedInProgressFilter"
+                                    width: parent.width
+                                    text: qsTr("中途加入")
+                                    onClicked: { markPopup.close(); page.scheduleFilter() }
+                                }
                             }
-                            SelectionCheckBox {
-                                id: deletedOnly
-                                objectName: "historyDeletedFilter"
+                            MotionRowReveal {
+                                row: 4
+                                count: 5
+                                shown: markPopup.visible
+                                animated: Theme.motion
                                 Layout.fillWidth: true
-                                text: qsTr("已删除")
-                                onClicked: { markPopup.close(); page.scheduleFilter() }
+                                Layout.preferredHeight: deletedOnly.implicitHeight
+                                SelectionCheckBox {
+                                    id: deletedOnly
+                                    objectName: "historyDeletedFilter"
+                                    width: parent.width
+                                    text: qsTr("已删除")
+                                    onClicked: { markPopup.close(); page.scheduleFilter() }
+                                }
                             }
                         }
                     }
@@ -966,7 +1078,7 @@ Item {
                         verticalAlignment: Text.AlignVCenter
                     }
                     background: Rectangle {
-                        radius: 2
+                        radius: Theme.radiusS
                         color: clearFilters.hovered || clearFilters.activeFocus ? dateRange.filterTint : "transparent"
                     }
                     onClicked: page.resetFilter()
@@ -1015,7 +1127,6 @@ Item {
                         AppToolTip {
                             objectName: "batchMoveRegionHint"
                             visible: moveRegionHover.hovered && !moveRegion.eligible
-                            delay: 300
                             text: qsTr("只能迁移手动补录和导入的记录，且勾选的记录须属于同一区服、未被删除。自动记录的区服由游戏客户端决定，不能迁移。")
                         }
                     }
@@ -1028,10 +1139,10 @@ Item {
                 visible: (page.contentFilter !== null && page.contentFilter !== undefined) || page.hasRetainedJobFilter
                          || (page.narrowFilters && (sourceBox.currentIndex > 0 || page.characterFilter !== 0))
                 spacing: 6
-                Chip { objectName: "historyContentFilterChip"; visible: page.contentFilter !== null && page.contentFilter !== undefined; text: page.contentFilterLabel; checked: true; removable: true; onRemoved: { page.contentFilterIds = []; page.scheduleFilter() } }
-                Chip { objectName: "retainedJobFilterChip"; visible: page.hasRetainedJobFilter; text: page.retainedJobFilterLabel; checked: true; removable: true; Accessible.name: text; onRemoved: { page.retainedJobFilterIds = []; page.scheduleFilter() } }
-                Chip { visible: page.narrowFilters && sourceBox.currentIndex > 0; text: sourceBox.currentText; checked: true; removable: true; onRemoved: { sourceBox.currentIndex = 0; page.scheduleFilter() } }
-                Chip { objectName: "historyCharacterFilterChip"; visible: page.narrowFilters && page.characterFilter !== 0; text: qsTr("角色：%1").arg(characterBox.currentText); checked: true; removable: true; onRemoved: { page.characterFilter = 0; page.scheduleFilter() } }
+                Chip { maxWidth: parent.width; objectName: "historyContentFilterChip"; visible: page.contentFilter !== null && page.contentFilter !== undefined; text: page.contentFilterLabel; checked: true; removable: true; onRemoved: { page.contentFilterIds = []; page.scheduleFilter() } }
+                Chip { maxWidth: parent.width; objectName: "retainedJobFilterChip"; visible: page.hasRetainedJobFilter; text: page.retainedJobFilterLabel; checked: true; removable: true; Accessible.name: text; onRemoved: { page.retainedJobFilterIds = []; page.scheduleFilter() } }
+                Chip { maxWidth: parent.width; visible: page.narrowFilters && sourceBox.currentIndex > 0; text: sourceBox.currentText; checked: true; removable: true; onRemoved: { sourceBox.currentIndex = 0; page.scheduleFilter() } }
+                Chip { maxWidth: parent.width; objectName: "historyCharacterFilterChip"; visible: page.narrowFilters && page.characterFilter !== 0; text: qsTr("角色：%1").arg(characterBox.currentText); checked: true; removable: true; onRemoved: { page.characterFilter = 0; page.scheduleFilter() } }
             }
 
             Text {
@@ -1043,6 +1154,12 @@ Item {
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
                 wrapMode: Text.Wrap
+                leftPadding: batchFeedbackBusy.visible ? batchFeedbackBusy.width + 6 : 0
+                BusyMark {
+                    id: batchFeedbackBusy
+                    visible: Runtime.app.historyBatchRunning
+                    y: Math.round((batchFeedback.font.pixelSize * 1.35 - height) / 2)
+                }
             }
 
             Text {
@@ -1139,8 +1256,9 @@ Item {
                                 onTapped: function(eventPoint) {
                                     const position = eventPoint.position
                                     // The checkbox and disclosure handle their own clicks.
-                                    if (position.x < 36 || (reflectionToggle.visible
-                                        && reflectionToggle.contains(reflectionToggle.mapFromItem(rowSurface, position))))
+                                    const toggle = runCells.reflectionToggle
+                                    if (position.x < 36 || (toggle.visible
+                                        && toggle.contains(toggle.mapFromItem(rowSurface, position))))
                                         return
                                     page.detailTab = "info"
                                     Runtime.app.selectRun(runRow.run)
@@ -1157,268 +1275,16 @@ Item {
                             }
                         }
 
-                        // The cells sit where page.columnLayout puts their
-                        // columns, exactly under the header's titles.
-                        Item {
+                        HistoryRunCells {
+                            id: runCells
                             anchors.fill: rowSurface
                             anchors.leftMargin: 4
                             anchors.rightMargin: 4
-
-                            SelectionCheckBox {
-                                objectName: "historyRunCheck_" + run.run_id
-                                x: 0
-                                width: 32
-                                anchors.verticalCenter: parent.verticalCenter
-                                checked: page.isChecked(run.run_id)
-                                enabled: !Runtime.app.historyBatchRunning
-                                Accessible.name: qsTr("勾选记录 %1 %2").arg(Theme.dutyName(run) || qsTr("未知副本")).arg(page.dateLabel(run))
-                                onClicked: Runtime.app.setHistoryRunChecked(run, checked)
-                            }
-
-                            HistoryCell {
-                                columnKey: "date"
-                                layout: page.columnLayout
-                                Text {
-                                    anchors.fill: parent
-                                    textFormat: Text.PlainText
-                                    text: page.dateLabel(run)
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    // Figures elide rather than spill into the
-                                    // next column when a column is narrowed.
-                                    elide: Text.ElideRight
-                                    color: Theme.textPrimary
-                                    font.pixelSize: Theme.fs(12)
-                                    font.weight: Theme.figureWeight(true)
-                                    font.family: Theme.figureFamily
-                                    font.features: ({ "tnum": 1 })
-                                }
-                            }
-                            HistoryCell {
-                                columnKey: "entered"
-                                layout: page.columnLayout
-                                Text {
-                                    anchors.fill: parent
-                                    text: Runtime.fmt.localTime(run.entered_at_utc)
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    elide: Text.ElideRight
-                                    color: Theme.textPrimary
-                                    font.pixelSize: Theme.fs(12)
-                                    font.family: Theme.figureFamily
-                                    font.weight: Theme.figureWeight(false)
-                                    font.features: ({ "tnum": 1 })
-                                }
-                            }
-                            HistoryCell {
-                                columnKey: "ended"
-                                layout: page.columnLayout
-                                Text {
-                                    anchors.fill: parent
-                                    text: Runtime.fmt.localTime(run.ended_at_utc)
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    elide: Text.ElideRight
-                                    color: Theme.textPrimary
-                                    font.pixelSize: Theme.fs(12)
-                                    font.family: Theme.figureFamily
-                                    font.weight: Theme.figureWeight(false)
-                                    font.features: ({ "tnum": 1 })
-                                }
-                            }
-
-                            HistoryCell {
-                                columnKey: "duty"
-                                layout: page.columnLayout
-                                RowLayout {
-                                    anchors.fill: parent
-                                    spacing: 7
-
-                                    CategoryIcon {
-                                        category: run.duty_category || ""
-                                        size: 22
-                                    }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 0
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: Theme.dutyName(run) || qsTr("未知副本")
-                                            textFormat: Text.PlainText
-                                            color: Theme.textPrimary
-                                            font.pixelSize: Theme.fs(12)
-                                            font.bold: true
-                                            elide: Text.ElideRight
-                                        }
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: run.duty_expansion
-                                                  ? qsTr("%1 · %2级").arg(Theme.expansionName(run.duty_expansion))
-                                                                      .arg(run.duty_level || 0)
-                                                  : Runtime.fmt.dash()
-                                            textFormat: Text.PlainText
-                                            color: Theme.textSecondary
-                                            font.pixelSize: Theme.fs(11)
-                                            font.family: Theme.figureFamily
-                                            font.weight: Theme.figureWeight(false)
-                                            font.features: ({ "tnum": 1 })
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-                                }
-                            }
-
-                            HistoryCell {
-                                columnKey: "category"
-                                layout: page.columnLayout
-                                Text {
-                                    anchors.fill: parent
-                                    text: Theme.categoryName(run.duty_category) || qsTr("未识别")
-                                    textFormat: Text.PlainText
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    color: Theme.textSecondary
-                                    font.pixelSize: Theme.fs(12)
-                                    elide: Text.ElideRight
-                                }
-                            }
-
-                            HistoryCell {
-                                id: jobCell
-                                columnKey: "job"
-                                layout: page.columnLayout
-
-                                // No room for the role glyph at the default 112 px,
-                                // so the role only shows up on hover.
-                                HoverHandler { id: jobHover }
-                                AppToolTip {
-                                    id: jobTip
-                                    visible: jobHover.hovered
-                                    delay: 400
-                                    text: (Theme.jobName(run) || qsTr("未知")) + " · "
-                                          + Theme.roleGroupName(Runtime.jobs.roleGroup(run.job_id))
-                                }
-
-                                RowLayout {
-                                    anchors.centerIn: parent
-                                    width: Math.min(implicitWidth, parent.width)
-                                    spacing: 7
-
-                                    JobIcon { jobId: run.job_id; size: 22 }
-                                    Text {
-                                        Layout.maximumWidth: Math.max(0, jobCell.width - 22 - 7)
-                                        text: Theme.jobName(run) || qsTr("未知")
-                                        textFormat: Text.PlainText
-                                        color: Theme.textPrimary
-                                        font.pixelSize: Theme.fs(12)
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                            }
-
-                            HistoryCell {
-                                columnKey: "result"
-                                layout: page.columnLayout
-                                Tag {
-                                    anchors.centerIn: parent
-                                    text: Theme.live(Runtime.fmt.runResultLabel(run))
-                                    variant: Runtime.fmt.runInProgress(run)
-                                             ? "outline" : Runtime.fmt.resultTagVariant(run.result || "UNKNOWN")
-                                }
-                            }
-
-                            HistoryCell {
-                                columnKey: "duration"
-                                layout: page.columnLayout
-                                Text {
-                                    anchors.fill: parent
-                                    text: Runtime.fmt.duration(run.duration_ms)
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    elide: Text.ElideRight
-                                    color: Theme.textPrimary
-                                    font.pixelSize: Theme.fs(12)
-                                    font.family: Theme.figureFamily
-                                    font.weight: Theme.figureWeight(false)
-                                    font.features: ({ "tnum": 1 })
-                                }
-                            }
-                            HistoryCell {
-                                columnKey: "source"
-                                layout: page.columnLayout
-                                Text {
-                                    anchors.fill: parent
-                                    text: Theme.live(Runtime.fmt.sourceLabel(run.source || "AUTO_NETWORK"))
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    color: Theme.textSecondary
-                                    font.pixelSize: Theme.fs(12)
-                                    elide: Text.ElideRight
-                                }
-                            }
-                            HistoryCell {
-                                columnKey: "character"
-                                layout: page.columnLayout
-                                Text {
-                                    objectName: "historyCharacterCell"
-                                    anchors.fill: parent
-                                    text: page.characterLabel(run)
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    color: run.profile_id === null ? Theme.orangeText : Theme.textSecondary
-                                    font.pixelSize: Theme.fs(12)
-                                    elide: Text.ElideRight
-                                }
-                            }
-                            HistoryCell {
-                                columnKey: "marks"
-                                layout: page.columnLayout
-                                Text {
-                                    id: marksText
-                                    objectName: "historyMarksCell"
-                                    readonly property var marks: page.runMarks(runRow.run)
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    height: runRow.hasReflection ? parent.height - reflectionToggle.height : parent.height
-                                    visible: text.length > 0
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: marks.map(function(mark) { return mark.label }).join(" · ")
-                                    color: Theme.orangeText
-                                    font.pixelSize: Theme.fs(11)
-                                    elide: Text.ElideRight
-                                    HoverHandler { id: marksHover }
-                                    AppToolTip {
-                                        objectName: "historyMarksTip"
-                                        visible: marksHover.hovered && marksText.marks.length > 0
-                                        delay: 300
-                                        text: marksText.marks.map(function(mark) {
-                                            return mark.label + qsTr("：") + mark.tip
-                                        }).join("\n")
-                                    }
-                                }
-
-                                AppButton {
-                                    id: reflectionToggle
-                                    objectName: "historyReflectionToggle_" + runRow.run.run_id
-                                    visible: runRow.hasReflection
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    y: marksText.visible ? marksText.height : Math.round((parent.height - height) / 2)
-                                    width: Math.min(parent.width, implicitWidth)
-                                    height: implicitHeight
-                                    compact: true
-                                    variant: "ghost"
-                                    checkable: true
-                                    checked: page.expandedReflections[runRow.run.run_id] === true
-                                    onClicked: page.setReflectionExpanded(runRow.run.run_id, checked)
-                                    text: qsTr("有笔记")
-                                    iconName: checked ? "chevron-down" : "chevron-right"
-                                    iconAfterText: true
-                                    tip: checked ? qsTr("收起心得") : qsTr("展开心得")
-                                    Accessible.name: tip
-                                    Accessible.description: Theme.dutyName(runRow.run)
-                                }
-                            }
+                            run: runRow.run
+                            layout: page.columnLayout
+                            host: page
+                            reflectionExpanded: page.expandedReflections[runRow.run.run_id] === true
+                            onReflectionToggled: function(expanded) { page.setReflectionExpanded(runRow.run.run_id, expanded) }
                         }
 
                         Loader {
@@ -1426,26 +1292,14 @@ Item {
                             anchors.top: rowSurface.bottom
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            active: runRow.hasReflection && reflectionToggle.checked && !!page.columnLayout.marks
-                            sourceComponent: Rectangle {
-                                implicitHeight: reflectionBody.implicitHeight + 24
-                                color: Theme.insetBackground
-
-                                Text {
-                                    id: reflectionBody
-                                    objectName: "historyReflectionBody_" + runRow.run.run_id
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 36
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 16
-                                    y: 12
-                                    text: Theme.reflectionDisplayText(runRow.reflection.text)
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
-                                    color: Theme.textPrimary
-                                    font.family: Theme.bodyFamily
-                                    font.pixelSize: Theme.fs(14)
-                                }
+                            active: page.reflectionShown(runRow.run)
+                            sourceComponent: HistoryReflectionNote {
+                                bodyName: "historyReflectionBody_" + runRow.run.run_id
+                                reflectionText: runRow.reflection.text
+                                // Opened by its own row it is read in full; the whole
+                                // page opened at once keeps to a few lines each, so a
+                                // screen still holds more than two or three records.
+                                lineLimit: runCells.reflectionToggle.checked ? 0 : page.reflectionPreviewLines
                             }
                         }
 
@@ -1476,6 +1330,38 @@ Item {
                 font.pixelSize: Theme.fs(13)
             }
 
+            // 展开全部心得 and 保存本页为图片 sit in the pagination row where the page is
+            // wide enough for them, and on a row of their own above it where it is not.
+            Component {
+                id: tableTools
+                RowLayout {
+                    spacing: 8
+                    AppButton {
+                        objectName: "historyReflectionPreviews"
+                        visible: page.reflectionsOffered
+                        text: page.reflectionPreviews ? qsTr("收起全部心得") : qsTr("展开全部心得")
+                        tip: qsTr("每条心得显示前 %1 行；点某一行的“有笔记”查看全文。").arg(page.reflectionPreviewLines)
+                        onClicked: page.toggleReflectionPreviews()
+                    }
+
+                    AppButton {
+                        objectName: "historySaveImage"
+                        text: page.imageSaving ? qsTr("正在保存…") : qsTr("保存本页为图片")
+                        busy: page.imageSaving
+                        tip: qsTr("把这一页的记录保存成一张 PNG 图片；已展开的心得会完整显示。")
+                        enabled: !!page.shareController && !page.shareController.busy && !page.imageSaving
+                                 && !Runtime.app.runs.loading && Runtime.app.runs.total > 0
+                        onClicked: page.saveImage()
+                    }
+                }
+            }
+            Loader {
+                id: tableToolsRow
+                active: !page.tableToolsInline
+                visible: active
+                sourceComponent: tableTools
+            }
+
             RowLayout {
                 id: pagerRow
                 Layout.fillWidth: true
@@ -1488,6 +1374,12 @@ Item {
                     objectName: "historyCustomizeColumns"
                     text: qsTr("自定义列")
                     onClicked: columnsDialog.open()
+                }
+
+                Loader {
+                    active: page.tableToolsInline
+                    visible: active
+                    sourceComponent: tableTools
                 }
 
                 Item { Layout.fillWidth: true }
@@ -1506,11 +1398,16 @@ Item {
                     }
                 }
 
-                Text {
+                BusyMark {
+                    objectName: "historyCheckAllBusy"
+                    visible: page.selectionBusy
+                    Layout.alignment: Qt.AlignVCenter
+                }
+
+                RollingNumber {
                     objectName: "historyCheckedCount"
                     text: page.selectionBusy ? qsTr("正在读取全部记录…")
                                              : qsTr("已勾选 %1 条 · 翻页保留").arg(page.checkedCount)
-                    textFormat: Text.PlainText
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(12)
                 }
@@ -1536,6 +1433,18 @@ Item {
                     onClicked: Runtime.app.runs.nextPage()
                 }
             }
+
+            Text {
+                id: imageFeedbackText
+                objectName: "historyImageFeedback"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: page.imageFeedback
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: page.imageSaved ? Theme.green : Theme.textSecondary
+                font.pixelSize: Theme.fs(12)
+            }
         }
     }
 
@@ -1556,6 +1465,9 @@ Item {
         x: parent ? (parent.width - width) / 2 : 0
         y: parent ? (parent.height - height) / 2 : 0
         padding: 20
+        // Card 08 (Dialog): grows from 0.95 as it fades in, shrinks back as it fades out.
+        enter: MotionDialogEnter { animated: Theme.motion }
+        exit: MotionDialogExit { animated: Theme.motion }
         background: DialogFrame {}
         Overlay.modal: Rectangle { color: Theme.modalScrim(moreFilters.palette.shadow) }
         contentItem: ColumnLayout {
@@ -1685,6 +1597,7 @@ Item {
                     objectName: "historyConfirmBatch"
                     text: Runtime.app.historyBatchRunning ? qsTr("正在处理…") : batchDialog.purge ? qsTr("确认永久删除") : batchDialog.action === "restore" ? qsTr("确认恢复") : qsTr("确认删除")
                     variant: "primary"
+                    busy: Runtime.app.historyBatchRunning
                     enabled: !Runtime.app.historyBatchRunning && page.checkedCount > 0 && batchReason.text.trim().length > 0
                     onClicked: { batchDialog.submitted = true; Runtime.app.mutateCheckedHistoryRuns(batchDialog.action, Theme.storedReason(batchReason.text)) }
                 }

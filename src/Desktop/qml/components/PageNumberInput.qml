@@ -53,11 +53,10 @@ RowLayout {
         onAccepted: root.jump()
         AppToolTip {
             visible: numberField.hovered || numberField.activeFocus
-            delay: 500
             text: qsTr("输入 1～%1 页，按回车或点击跳转").arg(root.maximumPage)
         }
     }
-    Text {
+    RollingNumber {
         objectName: "pageNumberTotal"
         text: qsTr("/ %1 页").arg(root.maximumPage)
         color: Theme.textSecondary

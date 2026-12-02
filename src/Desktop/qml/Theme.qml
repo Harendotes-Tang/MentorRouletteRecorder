@@ -54,6 +54,30 @@ QtObject {
     // animation lands on its end state in the same frame.
     readonly property bool motion: typeof Runtime.reduceMotion === "undefined" ? true : !Runtime.reduceMotion
     readonly property int motionFast: motion ? 120 : 0
+
+    // Tool tips follow intent, not one fixed delay: the first tip waits
+    // `tipRestDelay`, which filters a pointer that is only passing; once one has
+    // shown, the next ones (a neighbour in the same row) show at once, until no
+    // tip has been up for `tipCoolDown`. This is timing, not motion: it holds
+    // with animations off too.
+    readonly property int tipRestDelay: 500
+    readonly property int tipCoolDown: 400
+    property int tipsShowing: 0
+    property bool tipsWarm: false
+    function tipShown() {
+        tipsShowing += 1
+        tipsWarm = true
+        tipCool.stop()
+    }
+    function tipHidden() {
+        tipsShowing = Math.max(0, tipsShowing - 1)
+        if (tipsShowing === 0)
+            tipCool.restart()
+    }
+    property Timer tipCool: Timer {
+        interval: Theme.tipCoolDown
+        onTriggered: Theme.tipsWarm = false
+    }
     readonly property int motionMedium: motion ? 220 : 0
     readonly property int motionSlow: motion ? 600 : 0
     // The achievement ring's sweep. Slower than motionSlow on purpose: it is
@@ -68,12 +92,23 @@ QtObject {
     // Entrance steps; Entrance caps the accumulated delay at 50 ms.
     readonly property int motionRowStagger: motion ? 22 : 0
     readonly property int motionPanelStagger: motion ? 30 : 0
+    // How long an opening list's rows are left to resolve (motion/MotionRowReveal), the
+    // same for every list however long: the kit's totalDuration (40 + 120 + 180 = 340 ms)
+    // and a few frames' margin. Rows made after it simply stand.
+    readonly property int motionListReveal: motion ? 400 : 0
     // 完成趋势: a height change in the same slots, and the one motion that
     // carries the bars between 日 / 周 / 月 or between two windows.
     readonly property int motionTrendHeight: motion ? 300 : 0
     readonly property int motionTrendMorph: motion ? 460 : 0
     // The circular 深色 / 浅色 reveal.
     readonly property int motionReveal: motion ? 520 : 0
+    // The halo that uncovers a change of language (motion/MotionShockwave).
+    readonly property int motionShockwave: motion ? 700 : 0
+    // A changed figure rolling one line (RollingNumber).
+    readonly property int motionRoll: motion ? 320 : 0
+    // A tap's own answer: the confirming mark drawn in a button, the sparks
+    // around a like (TapBurst).
+    readonly property int motionBurst: motion ? 520 : 0
 
     // Easing.Bezier curves (x1, y1, x2, y2, 1, 1). curveStandard is
     // workbench.css --ease, cubic-bezier(.2,.7,.2,1).
@@ -403,6 +438,18 @@ QtObject {
         ? gilded("#78f2f2f2", "#7a3a2d1b", "#6b748c", "#7a849c") : (dark ? "#7b8494" : "#8a93a1")
     readonly property color accent: eorzea
         ? gilded("#e3b94a", "#8a6a1f", "#e85018", "#c8420f") : (dark ? "#5b8ff0" : "#2f6bd8")
+    // The language halo's four rings, inside to outside, in the style's own accent
+    // family: classic sweeps blue, eorzea gold, harendotes flame ending in old gold.
+    // Dark grounds take the accents as they are (the halo adds light); on a light
+    // ground the accents are text colours, too dark to read as light, so each ring
+    // has a brighter value of its own.
+    readonly property var haloRings: eorzea
+        ? gilded([accent, accentStrong, accent700, "#fff8e2"],
+                 ["#e0b040", "#ecc55e", "#f3d98c", "#faeecb"],
+                 [accent, accentStrong, accent700, "#e6c98a"],
+                 ["#f06a30", "#ff8f57", "#ffb48c", "#e2c27e"])
+        : (dark ? [accent, accentStrong, accent700, "#dbe7fd"]
+                : ["#6b9cf5", "#8fb3f8", "#b3ccfb", "#dbe7fd"])
     // --color-accent-100 (dark: rgba(91,143,240,.18)).
     readonly property color accentMuted: eorzea
         ? gilded("#29e3b94a", "#248a6a1f", "#29e85018", "#1fc8420f") : (dark ? "#2e5b8ff0" : "#e8effc")
@@ -533,6 +580,16 @@ QtObject {
     // RGBA, so a fade from it to a light fill passes through grey.
     function clear(value) {
         return Qt.rgba(value.r, value.g, value.b, 0)
+    }
+
+    // `from` moved `amount` (0..1) of the way to `to`, channel by channel: the colour
+    // of a plate part-way through being selected.
+    function blend(start, end, amount) {
+        // Colours given as text ("#ffffff") are converted first: text has no channels,
+        // and the result would be no colour at all.
+        const from = Qt.color(start), to = Qt.color(end)
+        return Qt.rgba(from.r + (to.r - from.r) * amount, from.g + (to.g - from.g) * amount,
+                       from.b + (to.b - from.b) * amount, from.a + (to.a - from.a) * amount)
     }
 
     function token(name) {

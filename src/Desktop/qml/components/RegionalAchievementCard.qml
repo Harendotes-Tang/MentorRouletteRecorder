@@ -37,7 +37,10 @@ Card {
     padding: 20
     spacing: 8
     CardKicker {
+        objectName: "achievementKicker_" + card.achievement.region
         Layout.fillWidth: true
+        // A narrow card (all regions side by side) or a longer translation takes a second line.
+        maximumLineCount: 2
         text: Theme.live(Runtime.fmt.regionLabel(card.achievement.region)) + " · "
               + qsTr("成就进度 · %1 次").arg(card.achievement.goal_count)
     }
@@ -121,7 +124,7 @@ Card {
             }
         }
     }
-    Text {
+    RollingNumber {
         objectName: card.achievement.region === "CN" ? "achievementRemaining" : "achievementRemaining_" + card.achievement.region
         Layout.alignment: Qt.AlignHCenter
         text: qsTr("还差 %1 次").arg(card.achievement.remaining)
@@ -131,7 +134,8 @@ Card {
     }
     RowLayout {
         Layout.alignment: Qt.AlignHCenter
-        Text {
+        RollingNumber {
+            Layout.alignment: Qt.AlignVCenter
             text: qsTr("含起始次数 %1 次").arg(card.achievement.baseline_completed_count)
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(11)
@@ -146,7 +150,7 @@ Card {
         objectName: "achievementUnassigned_" + card.achievement.region
         Layout.fillWidth: true
         visible: card.unassignedCount > 0
-        text: qsTr("另有 %1 条记录没有分配角色，不计入任何角色的进度。可在历史记录中筛选「未分配」后分配。").arg(card.unassignedCount)
+        text: qsTr("另有 %Ln 条记录没有分配角色，不计入任何角色的进度。可在历史记录中筛选「未分配」后分配。", "", card.unassignedCount)
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(11)
         horizontalAlignment: Text.AlignHCenter

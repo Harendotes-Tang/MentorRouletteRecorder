@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import MentorRecorder 1.0
-import "../components/Lucide.js" as Lucide
 
 // ③ 轮流登录两个角色 (角色识别采证): the five things to do, one under the other, the
 // next one highlighted. Each row says what to do in the game and has one button to
@@ -80,13 +79,12 @@ EvidenceStep {
                             font.family: Theme.figureFamily
                             font.weight: Font.Bold
                         }
-                        Image {
-                            visible: row.done
+                        // The tick swings in as the step is confirmed.
+                        PopMark {
+                            shown: row.done
                             anchors.centerIn: parent
                             width: 12; height: 12
-                            source: Lucide.source("check", Theme.badgeForeground)
-                            sourceSize: Qt.size(24, 24)
-                            Accessible.ignored: true
+                            color: Theme.badgeForeground
                         }
                     }
 
@@ -189,7 +187,8 @@ EvidenceStep {
             objectName: step.session.recording && step.session.identity ? "templateObservationActionButton" : "evidenceIdentityStopButton"
             text: Runtime.app.captureCommandBusy ? qsTr("处理中…") : qsTr("停止采证")
             enabled: step.session.active && Runtime.app.templateObservationActionEnabled && !Runtime.app.captureCommandBusy
-            onClicked: step.session.stop()
+            busy: step.session.commandBusy && step.session.commandBy === "identityStop"
+            onClicked: { step.session.stop(); step.session.claimCommand("identityStop") }
         }
         EvidenceHint { text: qsTr("前三步确认后就可以停止；后两步做了更好") }
     }

@@ -121,6 +121,19 @@ Card {
                     source: Lucide.source("check", Theme.badgeForeground)
                     sourceSize: Qt.size(28, 28)
                     Accessible.ignored: true
+                    // A step just finished: its tick swings into the badge.
+                    scale: tickPop.markScale
+                    rotation: tickPop.markAngle
+                    MotionPop {
+                        id: tickPop
+                        objectName: "evidenceStepTickPop"
+                        animated: Theme.motion && step.visible
+                        duration: Theme.motionBurst
+                    }
+                    Connections {
+                        target: step
+                        function onDoneChanged() { if (step.done) tickPop.play() }
+                    }
                 }
             }
 
@@ -136,6 +149,7 @@ Card {
                     font.pixelSize: Theme.fs(14)
                     font.weight: step.status === "todo" ? Font.DemiBold : Font.Bold
                     elide: Text.ElideRight
+                    ElideTip {}
                 }
                 Text {
                     objectName: "evidenceStepSummary_" + step.nameKey
@@ -146,6 +160,7 @@ Card {
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(12)
                     elide: Text.ElideRight
+                    ElideTip {}
                 }
             }
 

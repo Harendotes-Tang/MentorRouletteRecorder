@@ -338,6 +338,9 @@ MotionDialog {
                 variant: "primary"
                 text: qsTr("核对并启用")
                 enabled: dialog.allAnswered && !!dialog.controller && !dialog.busy
+                // Turning while this window's own confirmation is out.
+                busy: dialog.busy && dialog.submittedGeneration > 0
+                      && dialog.submittedGeneration === dialog.openGeneration
                 onClicked: dialog.submit()
             }
         }
