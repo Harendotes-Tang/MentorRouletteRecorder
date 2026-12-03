@@ -27,7 +27,7 @@
 
   <ItemGroup>
     <!-- Match shipping HSSF-only assets; project-reference transitivity otherwise restores image runtime DLLs. -->
-    <PackageReference Include="SixLabors.ImageSharp" Version="[4.1.3]" IncludeAssets="compile" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="[4.1.4]" IncludeAssets="compile" />
   </ItemGroup>
 
   <ItemGroup>
