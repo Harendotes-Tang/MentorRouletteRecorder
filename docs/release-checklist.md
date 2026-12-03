@@ -78,7 +78,7 @@
 | 26 | 诊断日志不写入敏感数据、按大小滚动 | `DiagnosticsLogHygieneTests`（22 项，**0 跳过**）：游戏程序路径 / profile 路径 / IPv4 / IPv6 / SID / 长十六进制串六类全部兜底脱敏，另有一项反向断言 12 位短哈希 id 不被误删 | **PASS** | 见第 6 节 |
 | 27 | 发布包不含禁止内容、含齐全许可证材料 | `package.ps1` 的 `Assert-NoForbiddenPayload` + `Assert-RequiredContent`，打包目录与**解包目录**各查一次；另由 `Assert-DesktopExecutable` 在暂存前与解包后核对桌面端内嵌的应用程序清单，并拒绝以开发用 Collector 查找（`MR_DEV_COLLECTOR_DISCOVERY`）编译的程序与开发构建（`MR_DEV_BUILD`：带有开发口味标记，或缺少正式口味标记） | **PASS** | 见第 2 节 |
 | 28 | 桌面端被强杀后不留孤儿 Collector | 桌面端固定以 `--serve --parent-pid <自身 pid>` 拉起子进程；`ParentProcessWatchdog` 用 `Process.GetProcessById` + `WaitForExitAsync`（**进程存在性检查，非 `OpenProcess`**）等父进程结束，随后走与 Ctrl+C 完全相同的停止路径，10 秒硬退出兜底。`LifecycleOrphanTests`（2 项，真进程：杀掉替身父进程后断言 Collector 15 s 内退出、退出码 0、`integrity_check = ok`、无残留未关闭的抓包会话）、`WatchdogTests`（11 项，含父进程身份核对与夏令时回拨；`--parent-pid` / `--parent-start-time` 的解析在 `CommandLineOptionsTests`）、Qt `LifecycleTests::theCollectorIsAlwaysToldOurProcessIdSoItCannotBeOrphaned` | **PASS** | 集成 TRX；ctest |
-| 29 | 已发布的 CHANGELOG 段落在打 tag 之后不被改写 | `package.ps1` 的 `Assert-ReleasedChangelogSectionsUnchanged`：对每个 `vX.Y.Z` 或 `vX.Y.Z-beta.N` tag，把工作区 `CHANGELOG.md` 里的同名段落与 `git show <tag>:CHANGELOG.md` 的同名段落比较，标题行（含日期）与正文逐字一致；段落被删除或标题被改名同样算作改动，任一不符即打包失败。tag 中没有同名段落的旧流程先行版无可保护，跳过。`scripts/released-versions.txt` 中没有 tag 的版本同样受保护：与记录的打包提交比较，记为 `+dirty`、`unknown` 或提交不在本仓库时，与最早写入该段落标题的提交比较（[build-and-package.md](build-and-package.md) §2）。新的变更只能写进 `[Unreleased]` 或下一个版本 | **PASS** | 打包脚本；缘由见内部工作文档 `reviews/2026-09-08/fix-status.md` 第 H-9 条，该文档不随仓库分发 |
+| 29 | 已发布的 CHANGELOG 段落在打 tag 之后不被改写 | `package.ps1` 的 `Assert-ReleasedChangelogSectionsUnchanged`：对每个 `vX.Y.Z` 或 `vX.Y.Z-beta.N` tag，把工作区 `CHANGELOG.md` 里的同名段落与 `git show <tag>:CHANGELOG.md` 的同名段落比较，标题行（含日期）与正文逐字一致；段落被删除或标题被改名同样算作改动，任一不符即打包失败。tag 中没有同名段落的旧流程先行版无可保护，跳过。`scripts/released-versions.txt` 中没有 tag 的版本同样受保护：清单建立时已列出的版本按 `scripts/released-changelog-sections.txt` 中冻结的段落指纹（2026-12-03 的文字，SHA-256；`none` 表示当时没有自己的段落）核对，该文件不得增改删任何一行，缺失或格式错误即打包失败；此后追加的版本与记录的打包提交比较，记为 `+dirty`、`unknown` 或提交不在本仓库时，与最早写入该段落标题的提交比较（[build-and-package.md](build-and-package.md) §2）。新的变更只能写进 `[Unreleased]` 或下一个版本 | **PASS** | 打包脚本；缘由见内部工作文档 `reviews/2026-09-08/fix-status.md` 第 H-9 条，该文档不随仓库分发 |
 | 30 | 软件内下载并安装更新：下载、核对、Windows 的管理员批准提示、本软件退出、安装程序完成更新 | 自动化（不联网）：`UpdateChecksumTests`、`UpdateDownloadServiceTests`、`UpdateDownloadFailureTests`、`UpdateDownloadDiskTests` 与集成测试 `UpdateDownloadIpcTests` 都使用替身传输层；ctest `MentorRecorderUpdateDownload`、`MentorRecorderUpdateInstall`、`MentorRecorderInstallerHold` 与 `MentorRecorderQmlUpdateDownload_*`，模拟后端从不启动安装程序。真机：在装有旧版本的机器上，待新版本的安装程序及其 `.sha256` 按第 2 节发布后，点「下载安装包」，确认下载进度持续更新、「取消」后数据目录 `updates\` 中不留 `.part`；再次下载至「立即安装」，确认安装程序被持有期间 Windows 仍弹出管理员批准提示、安装程序的向导仍能出现；批准提示显示期间，`updates\` 中的安装程序不能被删除或改名；选「否」时本软件继续运行并说明原因，此后该文件可以删除；选「是」时本软件退出、采集服务正常停止、安装程序的向导完成更新；新版本下次启动后 `updates\` 中不再留有已用过的安装程序 | **UNVERIFIED** | 自动化部分见 TRX 与 ctest；真机部分待执行 |
 
 **真机验收须补充的条目**：第 16 项（高 DPI 实机缩放）、第 30 项（软件内下载并安装更新），以及全部与真实抓包相关的行为。
@@ -443,7 +443,7 @@ Get-Content <解包目录>\BUILD-METADATA.json | ConvertFrom-Json |
 重新发布或移动 tag。打包脚本在版本预检中核对：tag `v<完整版本号>` 已存在且不指向 HEAD，或 git 无法回答时拒绝；没有这个 tag、
 或 tag 正指向 HEAD（同一提交重新打包）时照常进行。本机 tag 可能缺失或已被删除（1.10.1 之前的先行版 tag 已有意删除），
 因此已用版本号的记录是 `scripts/released-versions.txt`：其中的版本只能在 HEAD 正是记录的提交且工作区干净时重新打包，
-记为 `+dirty` 或 `unknown` 的版本一律拒绝。`-AllowReusedVersion` 可以显式放行，只用于有意的例外
+记为 `+dirty` 或 `unknown` 的版本一律拒绝；只改动了这份清单不算工作区不干净。`-AllowReusedVersion` 可以显式放行，只用于有意的例外
 （[build-and-package.md](build-and-package.md) §2）。
 
 更新检查的判定规则：`X.Y.Z-beta.N` 比 `X.Y.Z` 旧，比任何更低的发布号新；
@@ -471,7 +471,7 @@ git tag v1.4.0-beta.1                             # 可选：仅当需要作为�
 
 通过验证的先行版只能在它自己的发布提交上打包：HEAD 的标题不是 `chore(release): <完整版本号>` 时，版本预检拒绝。
 成功打包后，`package.ps1` 把 `<版本号> <提交>` 追加到已用版本号清单 `scripts/released-versions.txt`，并提示把这一行提交；
-请随下一次提交一起提交它（[build-and-package.md](build-and-package.md) §2「已用版本号清单」）。已用版本号的规则：
+请随下一次提交一起提交它（[build-and-package.md](build-and-package.md) §2「已用版本号清单」）。这一行尚未提交时，同一提交仍可再次打包同一版本。已用版本号的规则：
 
 - 一个版本号一经交给任何人即已用掉，无论是否打过 tag、是否发布到 GitHub；之后只能用下一个号。
 - 先打包给测试者的急用包使用 `-SkipVerify`，可以不在发布提交上；它不自动记入清单，`package.ps1` 结束时打印应追加的一行

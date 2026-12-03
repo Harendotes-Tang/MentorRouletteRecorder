@@ -36,7 +36,8 @@
   该文件与 `ShareCodeTests.cs` 所用的是同一份，拒绝码逐条相同。测试还覆盖 .NET 运行时带来的行为：`string.Trim()` 的空白集合、
   UTF-16 计长、截断或带尾部数据的 DEFLATE 流、BOM、JSON 嵌套深度 8、`TryGetInt64` 的整数判定。
   规范化 JSON 复制自 `tools/protocol-profile-validator/validate.py`，以使公开仓库能够独立运行；测试比对两份输出一致。
-- **索引**：`index.read_index` / `select` / `revoked_codes` 移植 `SharedCalibrationIndex`，`test_index.py` 复用 C# 测试的输入。
+- **索引**：`index.read_index` / `select` / `revoked_codes` 移植 `SharedCalibrationIndex`，`test_index_reader.py` 复用 C# 测试的输入；仓库规则在 `test_index.py`，
+  `conflicting` 与 `shape_prior` 两种标记在 `test_index_marks.py`，`publish.py` 的冲突回复与重算两种标记的 `remark` 在 `test_publish_conflicts.py`。
   可选字段 `conflicting`（§18.6，§20.3 起为字段级）与 `shape_prior`（§20.3）两端一致：读到非布尔值分别记
   `INVALID:conflicting`、`INVALID:shape_prior` 并跳过该条目；挑选顺序（`index.pick_key`）依次为 `submitters` 从多到少、
   不带 `conflicting` 的在前、`shape_prior` 为 `true` 的在前、首次发布时间从早到晚、编号，即两个标记都只在提交人数相同时起作用。
@@ -420,7 +421,8 @@ pwsh -NoProfile -File scripts/run-python-tool-tests.ps1   # verify.ps1 的工具
 > `tools/community/publish.py`（撤回满 30 天被移除的 ID、或另一账号已发布的 ID，只拒收那一项，其余照常发布）、
 > `community/README.md`、四份 README、`LICENSE.md` 与 `.github/ISSUE_TEMPLATE/config.yml`（2026-11-26 起已改，此前的
 > `--update-existing` 不写它们），并在已部署的 `tools/publish.py` 上原位补丁：分享校准表单里的社区投稿格式回复一次固定的拒收、
-> 标 `rejected` 并关闭，补处理 sweep 也列出它。`tools/index.py` 与 `tools/sweep_issues.sh` 本轮只改了注释，不必单独同步。
+> 标 `rejected` 并关闭，补处理 sweep 也列出它；推送、回复与关闭之前的 `unchanged` 核对对这种 Issue 比较拒收原因、原始标题与正文、
+> 作者与标签（`_unchanged_view`），否则补丁后的脚本拒收之后不会发出回复。`tools/index.py` 与 `tools/sweep_issues.sh` 本轮只改了注释，不必单独同步。
 > 不需要新标签、secret，也不改写既有的索引、台账与社区数据。推送后公开仓库里仍打开的此类 Issue 由下一次 sweep 回复并关闭。
 
 以下每一步都会对外产生效果，**执行前逐项向用户确认**：

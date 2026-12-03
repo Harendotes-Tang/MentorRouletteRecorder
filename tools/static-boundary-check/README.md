@@ -108,11 +108,12 @@ pwsh -File scripts/verify.ps1                          # 边界检查 + dotnet t
 `rules.json` 的 `qml_plain_text` 声明一项按 QML 结构而非按行进行的检查，编号 `TXT-001`，分类 `imported-text`，范围为 `path_prefix` 所指的 `src/Desktop/qml/`（含 MotionKit 副本 `qml/motion/`），实现见 `qml_text.py`。`Text` 与 `Label` 默认以 `Text.AutoText` 显示文字，看起来像标记的字符串会被当作富文本，玩家输入、导入或下载的文字中的 `<img>`、`<a>` 因此会被画成图片或链接。规则：
 
 - 只读 `.qml` 文件。先删去注释、清空字符串内容（保留偏移与行号），因此字符串或注释中的括号与 `text:` 不算代码。
-- 只检查类型名最后一段为 `Text` 或 `Label` 的元素（含 `T.Label` 这样的限定名），不检查 `TextEdit` 与 `TextArea`（Qt 6 中二者默认即为纯文本）。
-- 只算该元素自身的 `text:` 与 `textFormat:`，不算子元素、`states` 条目或其中脚本块里的写法，也不算附加属性 `ToolTip.text`；跨行的 `text:` 取值按括号与行首、行尾的运算符接续。
+- 检查的文字类型为类型名最后一段为 `Text` 或 `Label` 的元素（含 `T.Label` 这样的限定名），以及根元素是这类元素、自身又没有写 `textFormat:` 的组件：扫描范围内的组件文件按文件名计（例如 `FieldLabel.qml` 即 `FieldLabel`），根元素是另一个这样的组件时同样计入；同一文件中的内联组件 `component Name: Text { … }` 也计入，并遮蔽同名的组件文件。不检查 `TextEdit` 与 `TextArea`（Qt 6 中二者默认即为纯文本）。
+- 只算该元素自身的 `text:` 与 `textFormat:`，不算子元素、`states` 条目或其中脚本块里的写法，也不算附加属性 `ToolTip.text`；`textFormat: Text.AutoText` 只是写出默认值，按未写处理。跨行的 `text:` 取值按括号与行首、行尾的运算符接续，冒号之后没有内容时取下一行。
+- 文字类型元素的文字另经以下写法设置时同样检查（`<id>` 为同一文件中的 `id:`）：`property alias <名称>: <id>.text`（在别名所在行报告，因为别名的每个使用者都在设置它）、`PropertyChanges { target: <id>; text: … }` 与 `PropertyChanges { <id>.text: … }`、`Binding { target: <id>; property: "text"; value: … }` 与 `Binding { <id>.text: … }`，以及元素内的 `Binding on text { value: … }`。脚本块中的赋值（`label.text = name`）不读取。
 - `text:` 的取值只由字符串字面量、以及以字符串字面量为参数的 `qsTr` / `qsTranslate` 经 `+` 连接而成时，视为常量，无须 `textFormat`；其他任何取值（`qsTr("%1").arg(name)`、属性、模型角色、三元表达式、脚本块、模板字符串）都是绑定。
-- 绑定了非常量文字的元素必须写明 `textFormat:`（取值不限；外来、下载或玩家输入的文字用 `Text.PlainText`），否则在该 `text:` 行报告一处违规（退出码 `1`）。
-- 确属有意的富文本，在 `text:` 行本身写注释 `// markup: <原因>` 豁免，原因不得为空。
+- 绑定了非常量文字的元素必须写明 `textFormat:`（`Text.AutoText` 以外的取值；外来、下载或玩家输入的文字用 `Text.PlainText`），否则在该 `text:` 行报告一处违规（退出码 `1`）。
+- 确属有意的富文本，在 `text:` 行（或 `value:` 行、别名所在行）本身写注释 `// markup: <原因>` 豁免，原因不得为空。
 
 `qml_plain_text` 必须恰好包含 `id`、`category`、`message`、`path_prefix` 四个非空字符串，`id` 不得与行规则重复，`path_prefix` 必须位于扫描范围内且不在排除项中，否则以退出码 `2` 结束；`path_prefix` 不存在，或本次运行在其中一个 `.qml` 文件都没有读到时，同样以退出码 `2` 结束。自测见 `test_qml_text.py` 与 `selftest.py`。
 

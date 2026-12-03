@@ -843,8 +843,8 @@
         <translation>遊戲使用的網路卡暫時無法開啟，軟體正在監聽另一張網路卡，並會自動重試。也可以在這裡指定遊戲使用的網路卡；選錯了可以隨時改回自動選擇。</translation>
     </message>
     <message>
-        <source>网卡较多，自动检测只试了其中一部分，都没能打开。可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
-        <translation>網路卡較多，自動偵測只試了其中一部分，都沒能開啟。可以在這裡指定遊戲使用的網路卡；選錯了可以隨時改回自動選擇。</translation>
+        <source>网卡较多，自动检测只试了其中一部分，试过的都没能打开。可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
+        <translation>網路卡較多，自動偵測只試了其中一部分，試過的都沒能開啟。可以在這裡指定遊戲使用的網路卡；選錯了可以隨時改回自動選擇。</translation>
     </message>
     <message>
         <source>还没有确定哪张网卡承载游戏流量。开着加速器或 VPN 时，游戏流量往往走它们的网卡；选错了可以随时改回自动选择。</source>
@@ -1430,8 +1430,8 @@
         <translation>。</translation>
     </message>
     <message>
-        <source>Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点“重新检测网卡”；仍然不行时，重新安装 Npcap（勾选 “Install Npcap in WinPcap API-compatible Mode”），然后重新启动本软件。</source>
-        <translation>Npcap 沒能開啟這台電腦上的任何一張網路卡，改選網路卡也無濟於事，軟體會自動重試。如果一直如此，請點「重新偵測網路卡」；仍然不行時，重新安裝 Npcap（勾選「Install Npcap in WinPcap API-compatible Mode」），然後重新啟動本軟體。</translation>
+        <source>Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），然后重新启动本软件。</source>
+        <translation>Npcap 沒能開啟這台電腦上的任何一張網路卡，換選網路卡也無濟於事，軟體會自動重試。如果一直如此，請點「重新偵測網路卡」；仍然不行時，重新安裝 Npcap（勾選「Install Npcap in WinPcap API-compatible Mode」），然後重新啟動本軟體。</translation>
     </message>
     <message>
         <source>尚未安装 Npcap 驱动，暂时不能自动记录。</source>
@@ -6544,6 +6544,10 @@ SHA256：%3</translation>
         <translation>本機庫已達到 400 筆。</translation>
     </message>
     <message>
+        <source>投稿没有发出，原因写在标出的条目下面。</source>
+        <translation>投稿沒有送出，原因寫在標出的條目下面。</translation>
+    </message>
+    <message>
         <source>请填写正文，最多 1600 字。</source>
         <translation>請填寫內文，最多 1600 字。</translation>
     </message>
@@ -6902,10 +6906,6 @@ SHA256：%3</translation>
     <message>
         <source>来源最多 240 字，也不能有看不见的特殊字符。</source>
         <translation>來源最多 240 字，也不能有看不見的特殊字元。</translation>
-    </message>
-    <message>
-        <source>标出的条目共享库收不下，这次什么都没有发出。原因写在各项下面，可以不投这几项继续。</source>
-        <translation>標出的條目共享庫收不下，這次什麼都沒有送出。原因寫在各項下面，可以不投這幾項繼續。</translation>
     </message>
     <message>
         <source>投稿的内容共享库里都已经有了，没有重复发布。</source>
@@ -7554,6 +7554,14 @@ SHA256：%3</translation>
         <translation>把產生的 Issue 編號填進底部的「投稿進度」，隨時檢視處理狀態。</translation>
     </message>
     <message>
+        <source>%1里有看不见的特殊字符，共享库不收，这一项暂不投稿。点「删去看不见的字符」后就能投稿。</source>
+        <translation>%1裡有看不見的特殊字元，共享庫不收，這一項暫不投稿。點「刪去看不見的字元」後就能投稿。</translation>
+    </message>
+    <message>
+        <source>这是 @%1 在共享库发布的条目，共享库只收下 @%1 本人提交的修改。如果你就是 @%1，请登录这个 GitHub 账号后投稿；如果不是，请先「另存个人版本」，再投稿另存的那一条。</source>
+        <translation>這是 @%1 在共享庫發布的條目，共享庫只收下 @%1 本人提交的修改。如果你就是 @%1，請登入這個 GitHub 帳號後投稿；如果不是，請先「另存個人版本」，再投稿另存的那一項。</translation>
+    </message>
+    <message>
         <source>撤回请求已复制，去浏览器粘贴</source>
         <translation>撤回請求已複製，請到瀏覽器貼上</translation>
     </message>
@@ -7584,6 +7592,10 @@ SHA256：%3</translation>
     <message>
         <source>另存个人版本</source>
         <translation>另存個人版本</translation>
+    </message>
+    <message>
+        <source>删去看不见的字符</source>
+        <translation>刪去看不見的字元</translation>
     </message>
     <message>
         <source>在浏览器的 GitHub 表单里，点「Community submission」下面的输入框，粘贴（Ctrl+V）。</source>
@@ -7764,10 +7776,6 @@ SHA256：%3</translation>
     <message>
         <source>这个宏有 %1 行，共享库最多收 15 行，这一项不投稿。请拆成两个宏后再投稿。</source>
         <translation>這個巨集有 %1 行，共享庫最多收 15 行，這一項不投稿。請拆成兩個巨集後再投稿。</translation>
-    </message>
-    <message>
-        <source>标题、BOSS / 阶段、标签或正文里有看不见的特殊字符（例如零宽字符），共享库不收，这一项不投稿。请打开这一条重新输入这些内容。</source>
-        <translation>標題、BOSS / 階段、標籤或內文裡有看不見的特殊字元（例如零寬字元），共享庫不收，這一項不投稿。請開啟這一項重新輸入這些內容。</translation>
     </message>
     <message>
         <source>格式版本</source>

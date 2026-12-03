@@ -92,7 +92,7 @@ XIVAPI 侧的链接字段允许缺失：取不到时写 `null` / `UNKNOWN` / `�
 python tools/duty-data-generator/generate.py --game-names --version 2026-10-15
 python tools/duty-data-generator/generate.py --game-names --dry-run   # 抓取并统计，不写任何文件
 python tools/duty-data-generator/test_game_names.py                   # 离线单元测试（解析、合并、写出）
-python tools/duty-data-generator/test_generate.py                     # 含 --game-names 的抓取与命令行测试
+python tools/duty-data-generator/test_generate_game_names.py          # 含 --game-names 的抓取与命令行测试
 ```
 
 职责按静态硬边界检查（NET-007 / NET-010，见 `docs/privacy-boundary.md`）划分：
@@ -166,7 +166,8 @@ TC 导出缺少其中一行时不套用，两行不再符合上述条件时报�
 ## 离线测试
 
 `sample/` 下为一份**人为缩小的**样例，包含 4 行 XIVAPI 数据（其中两行带人数）与 4 行 CSV 数据。
-`test_generate.py` 仅使用该样例，因此可以在完全无法访问外网的 CI 上运行：
+副本目录的测试 `test_generate.py` 仅使用该样例，因此可以在完全无法访问外网的 CI 上运行（`--game-names` 的抓取测试在
+`test_generate_game_names.py`，使用 `sample/game-names/` 下的合成来源，同样不联网）：
 
 ```bash
 python tools/duty-data-generator/test_generate.py

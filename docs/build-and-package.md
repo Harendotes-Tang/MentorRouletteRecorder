@@ -10,7 +10,7 @@
 
 | 组件 | 版本 | 路径 |
 |---|---|---|
-| .NET SDK | 9.0.316 | `C:\Program Files\dotnet\dotnet.exe`（在 PATH 上） |
+| .NET SDK | 10.0.404（另装有 9.0.316；版本未固定，见表下说明） | `C:\Program Files\dotnet\dotnet.exe`（在 PATH 上） |
 | .NET 运行时 | 8.0.30（目标框架 `net8.0-windows`，RID `win-x64`） | 同上 |
 | Qt | **6.11.2**（MinGW 64 位） | `D:\APPS\Qt\6.11.2\mingw_64` |
 | C++ 编译器 | GCC 13.1（MinGW-w64） | `D:\APPS\Qt\Tools\mingw1310_64\bin\g++.exe` |
@@ -19,6 +19,10 @@
 | CMake | 随 Qt 安装（另有系统 cmake 3.28 在 PATH 上） | `D:\APPS\Qt\Tools\CMake_64\bin\cmake.exe` |
 | Python | 3.12 | 在 PATH 上（`python`） |
 | PowerShell | 7（`pwsh`），脚本要求 7 及以上；另有 Windows PowerShell 5.1（`powershell`），脚本拒绝在其中运行 | 在 PATH 上 |
+
+.NET SDK 的版本没有固定：仓库没有 `global.json`，`dotnet` 选用本机已安装的最新 SDK（2026-12-03 在本仓库中 `dotnet --version`
+为 10.0.404），`LangVersion` 为 `latest`，可用的 C# 语法随所选 SDK 而定。CI 以 `setup-dotnet` 安装 8.0.x，运行器上预装了更新的
+SDK 时实际使用后者，因此 CI 通过并不说明 8.0 SDK 能编译全部代码（[CONTRIBUTING.md](../CONTRIBUTING.md)）。
 
 > 开发机**未安装 MSVC C++ 工具集与 Windows SDK**，C++ 一律使用 MinGW 构建。
 > 因此桌面端不使用任何依赖 MSVC 的 Qt 模块或第三方库。
@@ -101,15 +105,18 @@ Windows 版本资源的 `FILEVERSION` / `PRODUCTVERSION` 是四段数字，放�
 `chore(release): X.Y.Z-beta.N`）时打包，否则在验证与构建之前拒绝（`Get-PrereleaseSourceRefusal`）；该规则没有放行开关。
 只给测试者的急用包加 `-SkipVerify` 即可从任意工作区打出，它用掉的版本号在打包结束时提示（见下文）。
 
-**版本预检的顺序**：`package.ps1` 在任何验证与构建之前依次核对：CHANGELOG 顶部段落；已发布段落未被改动（tag 与已用版本号清单）；
+**版本预检的顺序**：`package.ps1` 在任何验证与构建之前依次核对：CHANGELOG 顶部段落；已发布段落未被改动（tag、已用版本号清单与冻结的段落指纹）；
 正式版本号只来自其发布提交；先行版只来自其发布提交或 `-SkipVerify`；版本号未被另一份内容用过（tag 与已用版本号清单）。
 
 **已用版本号清单**：`scripts/released-versions.txt` 记录每一个交给过任何人的版本号（正式版与先行版），无论是否打过 tag；
 本机 tag 已不完整，该文件是已发布版本的记录。每行一个版本，格式为 `<版本号> <提交>`：提交为 7–40 位小写十六进制，
 工作区有未提交改动时加 `+dirty`，已无法查证时写 `unknown`；`#` 开头的行为注释，同一版本只出现一次，格式错误或重复时
 预检失败。打包流程的最后一步「已用版本号」：未使用 `-SkipVerify` 的成功打包自动追加一行（只追加，不改写已有行，保留文件原有换行），
-该行须随下一次提交一并提交，提交之前工作区不干净，因此立即重新打包同一版本需要 `-AllowReusedVersion`；
-`-SkipVerify` 打包不自动记录，只打印应追加的那一行，工作区不干净时以红色横幅说明该版本号一经交出即已用掉，工作区干净时以黄色提示。
+该行须随下一次提交一并提交；只改动这一文件不算工作区有未提交改动（`Get-SourceTreeState` 排除 `scripts/released-versions.txt`），
+因此这一行尚未提交时，同一提交仍可重新打包同一版本，`+dirty` 标记、`source_worktree_dirty` 与正式分发的条件同样不受它影响；
+
+`-SkipVerify` 打包不自动记录，只打印应追加的那一行，工作区不干净时以红色横幅说明该版本号一经交出即已用掉，工作区干净时以黄色提示；
+从干净的发布提交打出 `-SkipVerify` 测试包、把打印的一行加入清单之后，在同一提交上可以再打通过验证的同号包。
 清单中的行一律不删除、不修改；撤回的版本号同样保持已用。未交给任何人的本机测试包不必登记（例如 `1.10.1-beta.3` 的一次
 本机打包从未分发，因此不在清单中）。函数与自测见 `scripts/package-version.ps1` 与
 `tools/package-verification/test_package_version.py`、`test_release_paths.py`。
@@ -123,9 +130,14 @@ tag 中原本不含该段落时，跳过。找不到 git 或当前目录不是�
 记录的是对应 tag 中的内容，tag 之后的改动一律写入 `[Unreleased]` 或下一个版本。
 先行版 tag（`vX.Y.Z-beta.N`）同样参与：先行版以自己的 `## [X.Y.Z-beta.N] - 日期` 段落发布，
 tag 中有该段落时它同样不得再改；旧流程的先行版 tag 中没有这样的段落，按无可保护跳过。
-已用版本号清单中没有 tag 的版本同样受保护：记录的提交干净且存在于本仓库时，与该提交的 `CHANGELOG.md` 比较；
-记为 `+dirty`、`unknown` 或提交不在本仓库时，与最早写入 `## [<版本号>]` 标题的提交比较（`Get-LedgerChangelogBaseCommit`，
-`git log --reverse -S`）。清单格式错误时该检查失败，清单缺失时以黄色提示跳过（版本号复用检查此时已拒绝打包）。该关卡的由来见 `reviews/2026-09-08/fix-status.md`
+已用版本号清单中没有 tag 的版本同样受保护。清单建立时已列出的版本（全部 106 个）的段落冻结在 2026-12-03 的文字：
+这些段落有许多在打包之后、关卡建立之前被改过，没有哪个提交保存着要保护的文字，因此 `scripts/released-changelog-sections.txt`
+为每个版本记一行 `<版本号> <指纹>`，指纹为该段落标题行与正文的 SHA-256（换行统一为 LF、去掉末尾空行，`Get-ChangelogSectionFingerprint`），
+当时没有自己段落的版本记为 `none`、无可保护；工作区段落的指纹不符或段落已不存在即打包失败（`Get-FrozenChangelogSectionChange`）。
+该文件只增不改：不得增加、修改或删除任何一行。此后追加进清单的版本不进入该文件：记录的提交干净且存在于本仓库时，
+与该提交的 `CHANGELOG.md` 比较；记为 `+dirty`、`unknown` 或提交不在本仓库时，与最早写入 `## [<版本号>]` 标题的提交比较
+（`Get-LedgerChangelogBaseCommit`，`git log --reverse -S`）。有 tag 的版本仍按 tag 比较。清单格式错误，或冻结指纹文件缺失、
+格式错误时，该检查失败（「无法核对已发布的 CHANGELOG 段落」）；清单本身缺失时以黄色提示跳过（版本号复用检查此时已拒绝打包）。该关卡的由来见 `reviews/2026-09-08/fix-status.md`
 （内部工作文档，不随仓库分发）的 H-9。
 
 上述无副作用的函数（读取版本号、归一化两种形状、判定 CHANGELOG 顶部段落、取出并比较已发布段落，
@@ -263,7 +275,8 @@ ctest --test-dir build --output-on-failure
 | `MentorRecorderRunFormValidator` | `RunFormValidator`（全部校验分支与前后对比 diff） |
 | `MentorRecorderTtsService` | `TtsService` 模板替换与语速/音量映射（会发声的用例使用 Qt 的静音测试语音引擎，不经过本机语音；缺少该插件时这些用例明确跳过）、MockBackend 的 live 事件、契约 `$defs/LiveEvent` 每个 `kind` 的路由 |
 | `MentorRecorderIpcRequests` | 每种消息的请求样本与 `tests/Fixtures/ipc-requests/` 对拍 |
-| `MentorRecorderLifecycle` | 检查 Collector 启动与重启退避、IPC 连接及请求时限，以及旧版设置文件的读取。 |
+| `MentorRecorderIpcClient` | 管道客户端本身：只连接当前用户的管道（属主核对）、重连与新启动的 Collector 的快速重连、从未发出的请求，以及静默检查（未应答的订阅、读入已到达的帧、迟到的检查）。 |
+| `MentorRecorderLifecycle` | 检查 Collector 启动与重启退避、IPC 请求时限，以及旧版设置文件的读取。 |
 | `MentorRecorderCollectorLease` | 使用替身子进程和隔离的 Windows 停止事件，验证租约复用、主动停止，以及连接恢复或租约更换时取消接管。 |
 | `MentorRecorderUpdateDownload` | 检查下载状态映射、进度轮询、取消与重试反馈、离线模拟后端，以及总览、通用和关于页的下载操作。 |
 | `MentorRecorderUpdateInstall` | 安装前核对位置、普通文件和 SHA-256，检查导随期间的安装保护、文件句柄的释放时机，以及正式构建和模拟后端各自的启动与退出行为。 |
@@ -763,7 +776,7 @@ pwsh -File scripts/package.ps1 -Force -Verify   # 再解包运行一次，证明
 默认行为：
 
 1. 先做「版本预检」（顺序见 §2「版本预检的顺序」）：按 §2 的规则核对 `CHANGELOG.md` 最上方的段落与版本号，并执行
-   `Assert-ReleasedChangelogSectionsUnchanged`（tag 与已用版本号清单），再按 §2 的「正式版本号」规则判断不带后缀的版本号能否在此打包
+   `Assert-ReleasedChangelogSectionsUnchanged`（tag、已用版本号清单与冻结的段落指纹），再按 §2 的「正式版本号」规则判断不带后缀的版本号能否在此打包
    （`-AllowUnsuffixedVersion` 放行），按 §2 的「先行版的来源」规则判断先行版能否在此打包，
    并按 §2 的「已发布的版本号」规则核对这个版本号的 tag 与已用版本号清单（`-AllowReusedVersion` 放行）。
    这几项不需要任何构建产物，因此在验证与构建之前进行，不符即打包失败，
@@ -785,8 +798,9 @@ pwsh -File scripts/package.ps1 -Force -Verify   # 再解包运行一次，证明
 7. synthetic profile 保留在开发与测试构建目录中，不进入发布包；发布包只安装真实区域目录中的档案与 fail-closed 占位。
 8. 对暂存目录执行三组断言：`Assert-NoForbiddenPayload`（禁止内容）、`Assert-MultimediaLayout`
    （`multimedia\` 只有 `windowsmediaplugin.dll`，任何位置都没有 FFmpeg）与 `Assert-RequiredContent`（必需文件）。
-9. 最后一步「已用版本号」：未使用 `-SkipVerify` 时把 `<版本号> <提交>[+dirty]` 追加到 `scripts/released-versions.txt`；
-   使用 `-SkipVerify` 时只打印应追加的一行（规则见 §2「已用版本号清单」）。
+9. 最后一步「已用版本号」：未使用 `-SkipVerify` 时把 `<版本号> <提交>[+dirty]` 追加到 `scripts/released-versions.txt`
+   （清单已以同一提交记有这个版本时不再追加）；使用 `-SkipVerify` 时只打印应追加的一行（规则见 §2「已用版本号清单」）。
+   这一行不使工作区变为不干净，不影响同一提交的再次打包。
 
 ### 5.1 内容断言
 
@@ -975,8 +989,10 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
     删不掉时才登记，从不列举链接之后的内容）。
   下一次安装（包括软件内更新）在 ssInstall 保护 `{app}` 之后、检查未知子文件夹之前（`ProtectInstallDirectory` 第 4a 步，
   `RemoveLeftoverUpgradeBackup`）删除这种已退役的备份，前提是以下条件全部成立：`{app}` 正是本软件卸载项登记的安装位置；
-  `.mr-upgrade-previous` 是真实的文件夹而不是链接；标记文件存在且不是链接；该文件夹的 ACL 恰为上述只限管理员的 ACL。
-  其中的文件仍被占用时，安装以 `UpgradeBackupInUse` 停止，提示重新启动电脑后重新运行安装程序（重启时的删除已在退役时登记）。
+  `.mr-upgrade-previous` 是真实的文件夹而不是链接；标记文件存在且不是链接；该文件夹的 ACL 恰为上述只限管理员的 ACL（`IsSameDacl`：比较时不计自动继承标志 `AI` / `AR`，因为 `SetFileSecurityW`
+  写入的 `D:PAI(...)` 读回时为 `D:P(...)`；受保护标志 `P` 与每一条访问控制项及其顺序仍须一致）。
+  其中的文件仍被占用时，安装以 `UpgradeBackupInUse` 停止，提示重新启动电脑后重新运行安装程序（重启时的删除已在退役时登记）；
+  停止之前先把标记文件写回（`MarkUpgradeBackupRetired`；`DelTree` 可能已删去标记文件而留下仍被占用的文件），重启之后的安装仍能认出这个备份。
   不满足这些条件的同名文件夹（移回失败留下的备份或来历不明的文件夹）不被删除，安装照旧以「请保留该文件夹」拒绝。
   `note-images` 见下。
   `note-images` 是唯一允许普通用户写入的子文件夹。它不存在时由安装程序创建；它若是指向别处的链接，

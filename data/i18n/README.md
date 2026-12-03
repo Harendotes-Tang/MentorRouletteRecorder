@@ -169,7 +169,7 @@ FINAL FANTASY XIV 繁體中文版于 2025 年 12 月正式上市，其客户端�
 python tools/duty-data-generator/generate.py --game-names --version 2026-10-15
 python tools/duty-data-generator/generate.py --game-names --dry-run   # 抓取并统计，不写任何文件
 python tools/duty-data-generator/test_game_names.py                   # 离线单元测试（解析、合并、写出）
-python tools/duty-data-generator/test_generate.py                     # 含抓取与命令行的离线测试
+python tools/duty-data-generator/test_generate_game_names.py          # 含抓取与命令行的离线测试
 ```
 
 OpenCC 仅在繁中客户端缺少名称时才需要，且只在生成时使用，不随程序分发：

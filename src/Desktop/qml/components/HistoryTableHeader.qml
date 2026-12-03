@@ -207,6 +207,9 @@ Rectangle {
     }
     readonly property bool windowActive: !Window.window || Window.window.active
     onWindowActiveChanged: if (!windowActive) header.abandonDrag()
+    // Hidden mid-drag (the page left, a dialog took its place): the handler may never hear
+    // a release, so the carry or width drag ends here without storing anything.
+    onVisibleChanged: if (!visible) header.dropDragForNewLayout()
 
     // The neighbours of the gap lean away from it, the nearest furthest and first.
     MotionDragRipple {

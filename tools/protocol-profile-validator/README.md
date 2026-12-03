@@ -132,7 +132,7 @@ Collector 侧只校验，不写入。
 | `compatibility_status` | 要求 | 违反时 |
 |---|---|---|
 | `UNSUPPORTED` | **不得声明任何消息**；`mentor_roulette_id` 必须为 `null` | `E_PROFILE_UNSUPPORTED_MESSAGES` / `E_PROFILE_UNSUPPORTED_ROULETTE` |
-| `CANDIDATE` / `VERIFIED` / `SYNTHETIC` | `mentor_roulette_id` 非 `null`；`CONTENT_FINDER_POP`、`ZONE_INITIALIZATION` 两条消息齐全。`DUTY_RESULT` 可以缺少：缺少时副本退出记为待复核的 `UNKNOWN`，不会推断为完成（`docs/state-machine.md` §3.10） | `E_PROFILE_NO_ROULETTE` / `E_PROFILE_MISSING_MESSAGE` |
+| `CANDIDATE` / `VERIFIED` / `SYNTHETIC` | `mentor_roulette_id` 非 `null`；`CONTENT_FINDER_POP`、`ZONE_INITIALIZATION` 两条消息齐全。`DUTY_RESULT` 可以缺少：缺少时，国服与国际服档案由按内容识别的通关结算给出通关（`docs/protocol-profile-format.md` §12），没有收到结算的副本退出（以及繁中服档案的每一次退出）记为待复核的 `UNKNOWN`，不会推断为完成（`docs/state-machine.md` §3.10） | `E_PROFILE_NO_ROULETTE` / `E_PROFILE_MISSING_MESSAGE` |
 | 只含 `hypotheses`、不含消息的 `CANDIDATE` | `mentor_roulette_id` 必须为 `null` | `E_PROFILE_CANDIDATE_ROULETTE` |
 | `VERIFIED` | **每一条消息的 opcode** 都要在 `provenance.evidence` 里有一条 `field = "messages.<NAME>.opcode"` 且 `method != "SYNTHETIC"` 的条目 | `E_PROFILE_NO_EVIDENCE` |
 

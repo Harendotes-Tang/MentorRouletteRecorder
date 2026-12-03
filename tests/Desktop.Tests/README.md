@@ -15,7 +15,7 @@
 
 | 目录 | 内容 |
 |---|---|
-| `transport/` | IPC 请求样本、真实 Collector 集成、子进程监护、`MockBackend`、单实例 |
+| `transport/` | IPC 请求样本、真实 Collector 集成、管道客户端（`IpcClient`：属主核对、重连、静默检查）、子进程监护、`MockBackend`、单实例 |
 | `workflows/` | 控制器与业务流程：自动记录、完成后协调、恢复、表单校验、历史列表模型 |
 | `shell/` | 主窗口、对话框（含副本提醒与导随宏）、历史页与详情面板、动效、QML 运行时与告警计数 |
 | `statistics/` | 统计浮窗、成就进度、副本构成 |

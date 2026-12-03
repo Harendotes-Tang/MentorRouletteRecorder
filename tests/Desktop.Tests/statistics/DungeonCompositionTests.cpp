@@ -89,6 +89,9 @@ public:
                       {QStringLiteral("page_info"), QJsonObject{
                           {QStringLiteral("page"), page}, {QStringLiteral("page_size"), pageSize},
                           {QStringLiteral("total"), source.size()}}}};
+            // The Collector fingerprints a multi-page aggregate (contracts/ipc-v1.schema.json).
+            if (source.size() > pageSize)
+                answer.insert(QStringLiteral("snapshot_id"), QString(64, u'c'));
         } else if (type == QLatin1String("GetDashboardStats")) {
             answer = dashboard;
         }

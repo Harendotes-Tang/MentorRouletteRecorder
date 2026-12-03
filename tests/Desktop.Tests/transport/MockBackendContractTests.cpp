@@ -205,8 +205,9 @@ private Q_SLOTS:
     }
 
     // R2b-1 / F4: prepare_issue and submit name each entry the library would refuse - an edited copy
-    // of another account's entry (refused without a known account or with another one), a macro
-    // of 16 lines, a refused character - with the catalogue sentence; nothing is prepared.
+    // of another account's entry (refused only when another account is signed in; without a known
+    // account the publisher refuses that entry alone), a macro of 16 lines, a refused character -
+    // with the catalogue sentence; nothing is prepared.
     void communitySubmissionNamesWhatTheLibraryRefuses()
     {
         mr::MockBackend backend;
@@ -233,7 +234,7 @@ private Q_SLOTS:
             return community(backend, action, payload);
         };
 
-        const QJsonObject refused = submit(QStringLiteral("prepare_issue"), {edited, longMacro, hidden, clean}, QJsonValue());
+        const QJsonObject refused = submit(QStringLiteral("prepare_issue"), {edited, longMacro, hidden, clean}, 999);
         QCOMPARE(refused.value(QStringLiteral("status")).toString(), QStringLiteral("items_refused"));
         const QJsonArray items = refused.value(QStringLiteral("items")).toArray();
         QCOMPARE(items.size(), 3);
@@ -250,9 +251,11 @@ private Q_SLOTS:
                      collectorChinese("community.submission.macro_too_long", {{QStringLiteral("title"), QStringLiteral("Long")}}));
         QCOMPARE(item(2).value(QStringLiteral("problem")).toString(), QStringLiteral("invalid_characters"));
 
-        // The publisher's account may revise its entry; another account may not; submit is
-        // checked the same way, before anything else.
+        // The publisher's account may revise its entry; another account may not; without a known
+        // account the copy is not held back here; submit is checked the same way, before anything else.
         QCOMPARE(submit(QStringLiteral("prepare_issue"), {edited}, 1001).value(QStringLiteral("status")).toString(),
+                 QStringLiteral("prepared"));
+        QCOMPARE(submit(QStringLiteral("prepare_issue"), {edited}, QJsonValue()).value(QStringLiteral("status")).toString(),
                  QStringLiteral("prepared"));
         QCOMPARE(submit(QStringLiteral("prepare_issue"), {edited}, 999).value(QStringLiteral("status")).toString(),
                  QStringLiteral("items_refused"));

@@ -843,8 +843,8 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>The adapter the game uses can&apos;t be opened right now, so the app is listening on another adapter and will keep retrying. You can also choose the game&apos;s adapter here; a wrong pick can be switched back to Automatic at any time.</translation>
     </message>
     <message>
-        <source>网卡较多，自动检测只试了其中一部分，都没能打开。可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
-        <translation>There are many adapters, and automatic detection tried only some of them; none of those could be opened. You can choose the game&apos;s adapter here; a wrong pick can be switched back to Automatic at any time.</translation>
+        <source>网卡较多，自动检测只试了其中一部分，试过的都没能打开。可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
+        <translation>There are many adapters, and automatic detection tried only some of them; none of those it tried could be opened. You can choose the game&apos;s adapter here; a wrong pick can be switched back to Automatic at any time.</translation>
     </message>
     <message>
         <source>还没有确定哪张网卡承载游戏流量。开着加速器或 VPN 时，游戏流量往往走它们的网卡；选错了可以随时改回自动选择。</source>
@@ -1430,8 +1430,8 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>.</translation>
     </message>
     <message>
-        <source>Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点“重新检测网卡”；仍然不行时，重新安装 Npcap（勾选 “Install Npcap in WinPcap API-compatible Mode”），然后重新启动本软件。</source>
-        <translation>Npcap couldn&apos;t open any adapter on this computer, so choosing a different adapter won&apos;t help; the app retries automatically. If it keeps happening, click “Check adapters again”; if that doesn&apos;t help, reinstall Npcap (check “Install Npcap in WinPcap API-compatible Mode”), then restart this app.</translation>
+        <source>Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），然后重新启动本软件。</source>
+        <translation>Npcap couldn&apos;t open any network adapter on this PC, so choosing another adapter won&apos;t help; the app keeps retrying. If it keeps happening, click “Check adapters again”; if that doesn&apos;t help either, reinstall Npcap (check “Install Npcap in WinPcap API-compatible Mode”) and restart the app.</translation>
     </message>
     <message>
         <source>尚未安装 Npcap 驱动，暂时不能自动记录。</source>
@@ -6547,6 +6547,10 @@ SHA256: %3</translation>
         <translation>The local library has reached 400 items.</translation>
     </message>
     <message>
+        <source>投稿没有发出，原因写在标出的条目下面。</source>
+        <translation>The submission wasn&apos;t sent. The reasons are shown under the marked items.</translation>
+    </message>
+    <message>
         <source>请填写正文，最多 1600 字。</source>
         <translation>Enter text of up to 1,600 characters.</translation>
     </message>
@@ -6905,10 +6909,6 @@ SHA256: %3</translation>
     <message>
         <source>来源最多 240 字，也不能有看不见的特殊字符。</source>
         <translation>Source can have at most 240 characters and can&apos;t contain invisible special characters.</translation>
-    </message>
-    <message>
-        <source>标出的条目共享库收不下，这次什么都没有发出。原因写在各项下面，可以不投这几项继续。</source>
-        <translation>The public library can&apos;t take the marked items, so nothing was sent this time. The reasons are shown under each item; you can continue without them.</translation>
     </message>
     <message>
         <source>投稿的内容共享库里都已经有了，没有重复发布。</source>
@@ -7561,6 +7561,14 @@ SHA256: %3</translation>
         <translation>Enter the Issue number under Submission progress at the bottom to check its state at any time.</translation>
     </message>
     <message>
+        <source>%1里有看不见的特殊字符，共享库不收，这一项暂不投稿。点「删去看不见的字符」后就能投稿。</source>
+        <translation>%1 contains invisible special characters, which the public library doesn&apos;t accept, so this item won&apos;t be submitted for now. Click “Remove invisible characters” and it can be submitted.</translation>
+    </message>
+    <message>
+        <source>这是 @%1 在共享库发布的条目，共享库只收下 @%1 本人提交的修改。如果你就是 @%1，请登录这个 GitHub 账号后投稿；如果不是，请先「另存个人版本」，再投稿另存的那一条。</source>
+        <translation>This item was published in the public library by @%1, and the public library only accepts changes submitted by @%1. If you are @%1, sign in to that GitHub account and submit; if not, first use “Save a personal copy”, then submit the saved copy.</translation>
+    </message>
+    <message>
         <source>撤回请求已复制，去浏览器粘贴</source>
         <translation>Withdrawal request copied. Paste it in the browser</translation>
     </message>
@@ -7591,6 +7599,10 @@ SHA256: %3</translation>
     <message>
         <source>另存个人版本</source>
         <translation>Save a personal copy</translation>
+    </message>
+    <message>
+        <source>删去看不见的字符</source>
+        <translation>Remove invisible characters</translation>
     </message>
     <message>
         <source>在浏览器的 GitHub 表单里，点「Community submission」下面的输入框，粘贴（Ctrl+V）。</source>
@@ -7771,10 +7783,6 @@ SHA256: %3</translation>
     <message>
         <source>这个宏有 %1 行，共享库最多收 15 行，这一项不投稿。请拆成两个宏后再投稿。</source>
         <translation>This macro has %1 lines, but the public library takes at most 15, so it won&apos;t be submitted. Split it into two macros, then submit.</translation>
-    </message>
-    <message>
-        <source>标题、BOSS / 阶段、标签或正文里有看不见的特殊字符（例如零宽字符），共享库不收，这一项不投稿。请打开这一条重新输入这些内容。</source>
-        <translation>The title, boss / phase, tags or text contain invisible special characters (such as zero-width characters), which the public library doesn&apos;t accept, so this item won&apos;t be submitted. Open the item and retype that content.</translation>
     </message>
     <message>
         <source>格式版本</source>

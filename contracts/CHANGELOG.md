@@ -10,16 +10,20 @@
 - `DutyCommunity` 的 `prepare_issue` 与 `submit` 新增状态 `items_refused`：生成投稿块或提交之前，采集服务逐条检查本次投稿的条目，
   共享库会拒收的条目不再使整批以 `invalid_title`、`macro_lines` 等状态失败，而是在 `items` 中逐条列出
   `{id, title, problem, message, message_ref}`，这一次什么都不发出。`problem` 取 `macro_lines`（宏超过 15 行）、
-  `invalid_characters`（含新规则拒收的字符）、`not_original_author`（从另一账号发布的条目安装、改过内容却仍沿用原 ID；
-  未登录 GitHub 时一律如此），其余为条目校验失败的原状态码。`message` 为中文句子，`message_ref` 为对应的文本目录引用。
+  `invalid_characters`（含新规则拒收的字符）、`not_original_author`（从另一账号发布的条目安装、改过内容却仍沿用原 ID，且请求带有 `author_id`、
+  与来源记载的发布者不同；不带 `author_id` 时——浏览器途径，账号未知——该条照常写入投稿块，由发布工作流按 Issue 作者
+  只拒收这一项），其余为条目校验失败的原状态码。`message` 为中文句子，`message_ref` 为对应的文本目录引用。
   应答结构本已允许 `items`，旧桌面端把该状态显示为通用的失败说明。
 - 延后应答上限由 10 改为 16（`PipeConnection.MaxDeferredResponses`）。`DutyCommunity`、带 `selection_id` 的 `BatchMutateRuns`、
   带 `selection_id` 的 `PreviewRunRegionMigration` 在每个连接上各自合占一个名额，组内上限分别为 8、2、1；超出组内上限的一条
   当即答可重试的 `ERR_DB_BUSY`（`ipc.same_kind_busy`），连接保持。连接因名额用尽被切断时，管道随即关闭，已受理的请求仍执行到底
   （[docs/architecture.md](../docs/architecture.md) §3.3、[error-codes.md](error-codes.md)）。
-- 在读循环上应答的请求等待数据库锁最多 1 秒，之后答可重试的 `ERR_DB_BUSY`（`database.busy`，既有文本键），
-  不再让其后的请求与状态轮询一同等待。
-- 长时间的数据库工作为抓包线程上的全部写库让步，不只为语义事件：角色登录识别、解析错误、候选观察记录与共享校准标记同样计入。
+- 在读循环上应答的只读请求（状态轮询、历史与统计查询、设置的读取、`GetCurrentRun`、`QueryHistorySelection`）等待数据库锁
+  最多 1 秒，之后答可重试的 `ERR_DB_BUSY`（`database.busy`，既有文本键），不再让其后的请求与状态轮询一同等待；
+  其余请求（开始或停止抓包、确认校准、角色档案、手动修改等）照常等待，不以此拒绝。
+- 长时间的数据库工作为抓包线程上的全部写库让步，不只为语义事件：角色登录识别、解析错误、候选观察记录与共享校准标记同样计入；
+  请求驱动、在管线锁内的写库（状态机的每一步，含确认校准或共享校准码之后的重放；确认校准本身；开始抓包时载入角色识别密钥；
+  停止抓包时结束进行中的记录）同样计入。
   `CommitRunImport` 让步时的文本键由 `history.batch.yielded_to_recording` 改为 `import.commit.yielded_to_recording`（仍为可重试的
   `ERR_DB_BUSY`，没有保存任何内容）。
 - `UndoRevision`：只为一条没有进入时间的记录加上待复核标记的系统修订现在可以撤销；会让这样的记录重新计为尝试的系统修订

@@ -323,8 +323,8 @@ IBM Plex Mono 随程序分发，许可为 SIL OFL 1.1。字体文件位于 `src/
   「查看更新说明」把固定的公开发布页交给系统浏览器。「忽略此版本」只对该版本有效，升到更高的版本后会再次提示。
   不点击就不下载、不安装；采集服务从不执行它下载的文件，见 [privacy-boundary.md](privacy-boundary.md) §8.4、§8.6。
 * 「当前导随」卡片标题行右端有两个紧凑按钮，不占卡片正文：「攻略目录」（`dashboardDutyGuide`，书本图标在前、外链图标 `external-link` 在后，已识别的副本有对应攻略页面时为「查看攻略」，站名写在悬停提示里（`components/AppToolTip.qml`，`dashboardDutyGuideTip`，与浮窗提示框同一样式）；站点随界面语言：简体中文与繁體中文为新大陆见闻录，英语与日语为 Console Games Wiki）和「提醒与宏」（`dashboardDutyCommunity`）。已进入副本且本地有属于该副本的条目时，「提醒与宏」右端显示条数徽标（`dashboardDutyCommunityBadge`）。
-  「提醒与宏」打开 `dialogs/DutyCommunityDialog.qml`（基本尺寸 1320 × 860，窗口较小时随之收窄，窗口较大时宽度取窗口的 82 %、至多 1560，高度取窗口的 90 %、至多 960，并始终比窗口小 24 px）：标题右侧是「本地 / 共享库」分段切换（带条数），再右是带站名的攻略入口与关闭按钮；工具区一行：搜索框与四个多选筛选胶囊（类型、职业、区服、语言，`components/MultiFilterButton.qml`，每项后的条数为当前范围内按其他条件筛选后的数量；可输入查找的职业面板只列前 12 个匹配项，再加上排在其后、已勾选的项，其余以「还有 N 项，输入名称查找」提示；已勾选的项以面板打开或搜索文字改变时为准，面板开着时勾选或取消勾选不增减行，键盘焦点留在原行）、「清除筛选」，右端在本地为「导入 ▾」「新建 ▾」（`components/ActionMenuButton.qml`，前面分别是 `file-input` 与 `plus` 图标，下拉箭头用 `AppButton` 的 `trailingIconName` 放在文字之后）。主体分三栏，宽于基本尺寸的部分按比例分给左、中两栏：左侧 232 px（另加多出宽度的 1/12）为「副本目录」（`DutyCommunityRail.qml`：找副本、固定范围「全部 / 当前副本 / 收藏 / 最近用过 / 通用」、按类型展开的副本（名称放不下时以省略号截断，悬停显示全名），共享库时底部为联网状态、刷新与「允许共享库联网」开关）；中间 384 px（另加多出宽度的 37.5 %）为列表（`DutyCommunityList.qml`：表头为全选、条数、排序、紧凑行高与全部收起，共享库的每行后面是 GitHub 上的点赞数（`thumbs-up` 图标加数字，`dutyCommunityRowLikes`，工作流还没有发点赞评论的条目不显示），排序另有「点赞最多」；本地每行的收藏星标为 Lucide 的 `star`，未收藏时为线框、悬停或选中时显示，收藏后填满黄色（`Lucide.source` 的第三个参数，`AppButton` 的 `iconFilled` 与 `iconColor`）；副本内按 BOSS / 阶段分组，分组规则在 `DutyCommunityScope.js`，组标题吸顶并可收起，勾选后底部才出现「导出 / 投稿」或「导入到本地」）；右侧承载查看（`DutyCommunityDetail.qml`：标题旁本地为「收藏 / 已收藏」，共享库为「点赞 N」或「已点赞 N」（`thumbs-up` 图标，已点赞时填色）。配置了 GitHub 应用并已登录的构建在应用内点赞或取消；未配置或未登录时打开第二层对话框「共享库点赞」（`dutyCommunityLikeAccess`），其中提供设备授权或「在 GitHub 点赞」（`external-link` 图标，在浏览器打开该条目的点赞评论））与投稿或撤回确认（`DutyCommunitySubmission.qml`，撤回时为 `kind: "withdraw"`）；删除在右栏底部就地确认；右栏底部的按钮一行放不下时（窄窗口或较长的译文），「导出 / 投稿 / 删除」或删除确认另起一行靠右，前面的复制、编辑等按钮按需换行，右栏不会被撑出对话框。新建与编辑（`DutyCommunityEditor.qml`）占据整个对话框：编辑期间分段切换、工具区、三栏与底栏「投稿进度」都隐藏，标题行改为「← 副本提醒与导随宏 / 新建宏」一类的返回路径，保存或离开表单后恢复。另以第二层模态对话框打开的有三个：「共享库点赞」（见上）、维护者工具下的核验管理（`DutyCommunityReview.qml`）与「来源更新对比」（`dutyCommunityCompare`）。「来源更新对比」逐项列出有变化的内容字段与许可，字段名用中文（如「标题」「关联条目」），空值写「（空）」，不显示原始 JSON 字段名；副本、区服、语言、类型、职业、游戏版本与许可的取值也按对话框的显示文字列出（副本名、「国服 CN」、「简体中文」、宏 / 提醒、职业名、版本范围、许可名称），不显示代码。查看页的属性表有「标签」一行；本地条目的「来源」显示保存的原文，只有来源为空时才写「共享库」或「自己写的」；「标签」与「来源」两行在 300 px 宽度内换行完整显示，不截断。保存被采集服务拒绝、而其间已经打开了另一个表单时，工具区下方出现一行红字（`dutyCommunityRefusedSave`）：「「%1」没有保存：」（%1 为条目标题）加原因，正在编辑时再加「保存或取消当前表单后可以恢复。」，右侧为「恢复」（编辑期间不可点，重新打开该表单并在其中显示原因）与「放弃」。点「关联项」会调整副本目录与筛选，使所关联的条目在列表中可见并打开它。底栏为「投稿进度」：直接输入 Issue 编号，「查看状态」的结果显示在旁边。宏用各皮肤的蓝、提醒用黄（`components/ContentTypeTag.qml`），标签同时带图标和文字。本地没有内容时主体换成用途说明与「新建宏 / 新建提醒 / 去共享库挑选」及常用宏示例；共享库没有缓存且联网关闭时换成说明与「允许联网并刷新」。列表表头的条数与底部的「已选 N 项」是普通文字，不逐字滚动；副本目录与分组标题的展开箭头直接转到位，不带过渡。列表或目录因勾选、收起、收藏而重建时，键盘焦点回到重建后同一行的同一控件（目录的展开箭头、分组标题、收藏星标或「另有 N 条相似」）。收藏星标只在采集服务确认已收藏后播放 `TapBurst`，点击当下与保存被拒时不播放。采集服务以 `ERR_DB_BUSY` 答复（例如同类请求尚未完成，`ipc.same_kind_busy`）时，提示为采集服务的原句加「刚才填写和选中的内容都还在。」：被拒的保存重新打开表单并保留已填内容，投稿保留勾选与同意，GitHub 设备授权继续轮询，维护者核验的派发写「记录服务正忙，这次核验没有提交，请稍后再试。」。保存或派生的答复迟到时，只有对话框仍停在发起时的标签页与查看模式，才切回并显示保存后的条目，不会关闭已打开的投稿面板。
-  投稿面板（`DutyCommunitySubmission.qml`）在点击之前即按采集服务的同一组检查标出不会投出的条目，并在该项下以红字说明原因（`dutyCommunitySubmissionProblem`）：从他人发布的条目安装、在本地改过内容、而当前未以该条目发布者的 GitHub 账号登录的副本（另提供「另存个人版本」，`dutyCommunitySaveAsPersonal`，另存后以新副本代替原条目重新开始投稿）；超过 15 行的宏；任一字段含共享库不收的不可见特殊字符。这些条目不计入条数、不发出，其他条目指向它们的关联在共享库中没有该条目时一并去掉；全部条目都不能投稿时写「选中的内容都不能投稿，原因写在各项下面。」。采集服务对 `prepare_issue` 或 `submit` 答复 `items_refused` 时，各被拒条目下显示采集服务的原句（`message_ref`，按界面语言），同意勾选被收回、不复制任何内容，面板写「标出的条目共享库收不下，这次什么都没有发出。」并提供「不投这几项，继续投稿」（`dutyCommunityLeaveOutRefused`），点击后其余勾选保持不变。标题等字段被拒的提示写明长度上限与「不能有看不见的特殊字符」，不显示错误码。
+  「提醒与宏」打开 `dialogs/DutyCommunityDialog.qml`（基本尺寸 1320 × 860，窗口较小时随之收窄，窗口较大时宽度取窗口的 82 %、至多 1560，高度取窗口的 90 %、至多 960，并始终比窗口小 24 px）：标题右侧是「本地 / 共享库」分段切换（带条数），再右是带站名的攻略入口与关闭按钮；工具区一行：搜索框与四个多选筛选胶囊（类型、职业、区服、语言，`components/MultiFilterButton.qml`，每项后的条数为当前范围内按其他条件筛选后的数量；可输入查找的职业面板只列前 12 个匹配项，再加上排在其后、已勾选的项，其余以「还有 N 项，输入名称查找」提示；已勾选的项以面板打开或搜索文字改变时为准，面板开着时勾选或取消勾选不增减行，键盘焦点留在原行）、「清除筛选」，右端在本地为「导入 ▾」「新建 ▾」（`components/ActionMenuButton.qml`，前面分别是 `file-input` 与 `plus` 图标，下拉箭头用 `AppButton` 的 `trailingIconName` 放在文字之后）。主体分三栏，宽于基本尺寸的部分按比例分给左、中两栏：左侧 232 px（另加多出宽度的 1/12）为「副本目录」（`DutyCommunityRail.qml`：找副本、固定范围「全部 / 当前副本 / 收藏 / 最近用过 / 通用」、按类型展开的副本（名称放不下时以省略号截断，悬停显示全名），共享库时底部为联网状态、刷新与「允许共享库联网」开关）；中间 384 px（另加多出宽度的 37.5 %）为列表（`DutyCommunityList.qml`：表头为全选、条数、排序、紧凑行高与全部收起，共享库的每行后面是 GitHub 上的点赞数（`thumbs-up` 图标加数字，`dutyCommunityRowLikes`，工作流还没有发点赞评论的条目不显示），排序另有「点赞最多」；本地每行的收藏星标为 Lucide 的 `star`，未收藏时为线框、悬停或选中时显示，收藏后填满黄色（`Lucide.source` 的第三个参数，`AppButton` 的 `iconFilled` 与 `iconColor`）；副本内按 BOSS / 阶段分组，分组规则在 `DutyCommunityScope.js`，组标题吸顶并可收起，勾选后底部才出现「导出 / 投稿」或「导入到本地」）；右侧承载查看（`DutyCommunityDetail.qml`：标题旁本地为「收藏 / 已收藏」，共享库为「点赞 N」或「已点赞 N」（`thumbs-up` 图标，已点赞时填色）。配置了 GitHub 应用并已登录的构建在应用内点赞或取消；未配置或未登录时打开第二层对话框「共享库点赞」（`dutyCommunityLikeAccess`），其中提供设备授权或「在 GitHub 点赞」（`external-link` 图标，在浏览器打开该条目的点赞评论））与投稿或撤回确认（`DutyCommunitySubmission.qml`，撤回时为 `kind: "withdraw"`）；删除在右栏底部就地确认；右栏底部的按钮一行放不下时（窄窗口或较长的译文），「导出 / 投稿 / 删除」或删除确认另起一行靠右，前面的复制、编辑等按钮按需换行，右栏不会被撑出对话框。新建与编辑（`DutyCommunityEditor.qml`）占据整个对话框：编辑期间分段切换、工具区、三栏与底栏「投稿进度」都隐藏，标题行改为「← 副本提醒与导随宏 / 新建宏」一类的返回路径，保存或离开表单后恢复。另以第二层模态对话框打开的有三个：「共享库点赞」（见上）、维护者工具下的核验管理（`DutyCommunityReview.qml`）与「来源更新对比」（`dutyCommunityCompare`）。「来源更新对比」逐项列出有变化的内容字段与许可，字段名用中文（如「标题」「关联条目」），空值写「（空）」，不显示原始 JSON 字段名；副本、区服、语言、类型、职业、游戏版本与许可的取值也按对话框的显示文字列出（副本名、「国服 CN」、「简体中文」、宏 / 提醒、职业名、版本范围、许可名称），不显示代码。查看页的属性表有「标签」一行；本地条目的「来源」显示保存的原文，只有来源为空时才写「共享库」或「自己写的」；「标签」与「来源」两行在 300 px 宽度内换行完整显示，不截断。保存被采集服务拒绝、而其间已经打开了另一个表单时，工具区下方出现一行红字（`dutyCommunityRefusedSave`）：「「%1」没有保存：」（%1 为条目标题）加原因，正在编辑时再加「保存或取消当前表单后可以恢复。」，右侧为「恢复」（编辑期间不可点，重新打开该表单并在其中显示原因）与「放弃」。点「关联项」会调整副本目录与筛选，使所关联的条目在列表中可见并打开它。底栏为「投稿进度」：直接输入 Issue 编号，「查看状态」的结果显示在旁边。宏用各皮肤的蓝、提醒用黄（`components/ContentTypeTag.qml`），标签同时带图标和文字。本地没有内容时主体换成用途说明与「新建宏 / 新建提醒 / 去共享库挑选」及常用宏示例；共享库没有缓存且联网关闭时换成说明与「允许联网并刷新」。列表表头的条数与底部的「已选 N 项」是普通文字，不逐字滚动；副本目录与分组标题的展开箭头直接转到位，不带过渡。列表或目录因勾选、收起、收藏而重建时，键盘焦点回到重建后同一行的同一控件（目录的展开箭头、分组标题、收藏星标或「另有 N 条相似」）；只为引起重建的那一次操作归还：点击已在显示的范围不引起重建，归还在这次点击之内完成，之后因在「找副本」中输入而重建时不会把焦点从搜索框夺走；收藏星标在采集服务答复（重新读取或拒绝）之后归还。键盘操作的控件归还时显示焦点框，鼠标点击的不显示。目录中当前不能选的项（不在副本里时的「当前副本」）以 `textMuted` 的名称、副行与图标表示，不降低不透明度。编辑器中宏的行号已写的行为 `textSecondary`，空行为 `textMuted`，第 16 行起为红色。多选筛选胶囊的「已选 N 项」/「可多选」是一段普通文字，面板中每一行都有自己的高亮底（`MotionRowHighlight`），与其他筛选面板相同。收藏星标只在采集服务确认已收藏后播放 `TapBurst`，点击当下与保存被拒时不播放。采集服务以 `ERR_DB_BUSY` 答复（例如同类请求尚未完成，`ipc.same_kind_busy`）时，提示为采集服务的原句加「刚才填写和选中的内容都还在。」：被拒的保存重新打开表单并保留已填内容，投稿保留勾选与同意，GitHub 设备授权继续轮询，维护者核验的派发写「记录服务正忙，这次核验没有提交，请稍后再试。」。保存或派生的答复迟到时，只有对话框仍停在发起时的标签页与查看模式，才切回并显示保存后的条目，不会关闭已打开的投稿面板。
+  投稿面板（`DutyCommunitySubmission.qml`）在点击之前即按采集服务的同一组检查标出不会投出的条目，并在该项下以红字说明原因（`dutyCommunitySubmissionProblem`）：从他人发布的条目安装、在本地改过内容、来源记有发布者、而当前以另一个 GitHub 账号原生登录的副本（另提供「另存个人版本」，`dutyCommunitySaveAsPersonal`，另存后以新副本代替原条目重新开始投稿）；超过 15 行的宏；任一字段含共享库不收的不可见特殊字符：原因写明是哪些字段（「标题、标签里有看不见的特殊字符……」），并提供「删去看不见的字符」（`dutyCommunityRemoveRefusedCharacters`），保存去掉这些字符后的条目（表单中没有的来源与标签一并处理，去掉后为空或重复的标签删去），再重新开始投稿。未原生登录时同样的副本照常投出，该项下以橙字（`dutyCommunitySubmissionNotice`）说明共享库只收下发布者本人提交的修改，请发布者本人登录后投稿、其他人先「另存个人版本」，并提供「另存个人版本」；来源没有记载发布者的副本既不拦下也不提示。这些条目不计入条数、不发出，其他条目指向它们的关联在共享库中没有该条目时一并去掉；全部条目都不能投稿时写「选中的内容都不能投稿，原因写在各项下面。」。采集服务对 `prepare_issue` 或 `submit` 答复 `items_refused` 时，各被拒条目下显示采集服务的原句（`message_ref`，按界面语言），同意勾选被收回、不复制任何内容，面板写「标出的条目共享库收不下，这次什么都没有发出。」并提供「不投这几项，继续投稿」（`dutyCommunityLeaveOutRefused`），点击后其余勾选保持不变；对话框底栏同时写「投稿没有发出，原因写在标出的条目下面。」。标题等字段被拒的提示写明长度上限与「不能有看不见的特殊字符」，不显示错误码。
 * 「当前导随」卡片的**当前职业**一栏始终显示：存在职业编号时显示职业图标、职业名与职能图标，
   职业尚未识别时显示「未知」（职业报文在登录与换职业时出现，识别后该栏随记录更新）。
   结束后的结果与心得对话框提供可选的职业补录，与确认结果一并保存；
@@ -382,7 +382,9 @@ IBM Plex Mono 随程序分发，许可为 SIL OFL 1.1。字体文件位于 `src/
   * 「迁移区服」（`batchMoveRegionButton`）不受上述条件限制，勾选后始终显示；只有勾选的都是手动补录或导入的记录、
     属于同一区服且未被删除时才可用，否则置灰并以悬停提示说明条件。它打开 `components/HistoryRegionMigrationDialog.qml`：
     标题「从 <来源区服> 迁移 N 条记录」，依次选择目标区服（不含来源区服与「未知区服」）与目标角色
-    （目标区服没有角色时提示到「设置 › 成就」添加），点「预览」后发送 `PreviewRunRegionMigration`。
+    （目标区服没有角色时提示到「设置 › 成就」添加），点「预览」后发送 `PreviewRunRegionMigration`；
+    「正在预览…」期间关闭对话框或改选区服、角色时，被放弃的那次预览仍在采集服务中执行，「预览」在它答复之前保持不可点
+    （`App.historySupersededRegionPreviewPending`），以免新的预览被「上一次同样的操作还没有完成」拒绝。
     预览写明「N 条通关将计入目标角色。目标角色的起始次数为 M。」，并说明「来源角色的起始次数不会变化。
     这些记录导入时如果已从来源的起始次数中扣除，迁移后请到「设置 › 成就」自行调整。」。
     其下的「已包含的通关数」输入框（占位文字「已包含在起始次数中的通关数（0–K）」，K 为通关数与目标起始次数中较小者；至多输入 6 位数字，超过 K 时「确认迁移」不可用）
@@ -624,8 +626,9 @@ IBM Plex Mono 随程序分发，许可为 SIL OFL 1.1。字体文件位于 `src/
   如果没有识别到，请在离开副本后打开记录补上结果。」。
 * 正在监听另一张网卡（`elsewhere`，条件见下文连接状态的 `listeningElsewhere`）：在本应是正常监听的位置改用这一状态，
   橙灯，页面标签仍为「自动监听中」，标题「正在监听，但游戏使用的网卡暂时打不开」，说明「游戏使用的网卡暂时无法打开，
-  软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可。」；网卡选择出现在本页时，句末另加
-  「如果一直如此，可以在下方「网卡选择」里指定游戏使用的网卡。」。
+  软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可。」；网卡选择确实出现在本页时
+  （`CaptureChainModel.adapterPickerShown`），「一般稍等即可」之后改为「；如果一直如此，可以在下方「网卡选择」里指定游戏使用的网卡。」；
+  记住的网卡提示代替网卡选择出现时，说明不提网卡选择。
 * 采证中：玩家自己开启的新区服采证轮次占用抓包期间（自动记录控制器为 `observing`，或 `App.validationActive`），
   橙灯，页面标签「采证中」。只有当前版本已支持自动记录（`profileReady`，VERIFIED）时，正式记录才是有意暂停：
   标题「新区服采证进行中，自动记录已暂停」，说明「停止采证后会恢复自动记录。」；其余情况标题为「新区服采证进行中」，
@@ -671,14 +674,17 @@ Npcap 的结论 `npcap.status` 随之更新），页面标签为「需手动记�
 **提示与校准**位于首张卡片下方，顺序固定：
 
 * 记住的网卡没有游戏流量（`adapterPreferenceStaleNotice`，标题「记住的网卡上已经没有游戏流量了」）：
-  `preference_stale` 与 `recommended` 两个适配器都已知时出现。「使用推荐网卡」（`useRecommendedAdapterButton`）
+  `preference_stale` 与 `recommended` 两个适配器都已知、玩家可以处理（维护者，或采集服务的 `path_recovery.state` 既不是 `NONE`
+  也不是 `RECOVERING`，含没有该字段的旧采集服务），且采集服务没有以 `capture.start.adapter_candidates_unavailable` 拒绝时出现
+  （`CaptureChainModel.staleNoticeShown`）。「使用推荐网卡」（`useRecommendedAdapterButton`）
   写入 `CaptureSettings.adapter_id`。
 * 网卡选择（`captureAdapterPicker`，`CaptureAdapterPicker.qml`，标题「请选择游戏流量所在的网卡」）：游戏运行、Npcap 可用、
   没有采证轮次、采集服务也不在自动寻找网络路径时，采集服务拒绝自己开始抓包而原因是网卡
   （`last_error_code` 为 `ERR_BAD_REQUEST`，且 `last_error_ref` 的键以 `capture.start.adapter_` 开头；没有
   `last_error_text` 字段的旧采集服务只看错误码），或连接表把游戏的连接放在没有网卡对应的位置
   （`network_path.kind` 为 `UNMAPPED`，或为 `LOOPBACK` 而 `loopback_capture_available` 不是 false，且没有在读取数据）时出现；
-  `IPV6_ONLY` 不提供选择（采集服务不抓 IPv6，改由首张卡片的说明解释）；上一条网卡提示在场时让位。
+  `IPV6_ONLY` 不提供选择（采集服务不抓 IPv6，改由首张卡片的说明解释）；上一条网卡提示在场时一律让位：网卡选择不出现
+  （`CaptureChainModel.adapterPickerShown` = 应当提供选择且网卡提示不在场），首张卡片的说明与连接状态的网卡一列也不再指向网卡选择。
   一句说明「还没有确定哪张网卡承载游戏流量。开着加速器或 VPN 时，游戏流量往往走它们的网卡；选错了可以随时改回自动选择。」，
   下面按 `ListCaptureAdapters` 逐行列出网卡：状态点（`is_up`）、名称（`friendly_name`，没有时用 `description`）、
   硬件名与采集服务掩码后的 IPv4（`192.168.1.x`）、「本机回环」「推荐」标记，每行一个「使用这张网卡」
@@ -687,13 +693,14 @@ Npcap 的结论 `npcap.status` 随之更新），页面标签为「需手动记�
   已在设置中选中的一行显示「已选择」，底部另有说明「软件会优先使用这张网卡；游戏连接不在这张网卡上、而在另一张网卡上时，
   会自动改用那一张。」与「改回自动选择」（`captureAdapterAutoButton`，写入 `null`）。
   一张网卡也没有列出时显示「没有找到网卡。请点右侧的“重新检测网卡”重试。」和它自己的「重新检测网卡」（`captureAdapterPickerRescan`）。
-  普通用户从不看到 `adapter_id`。判断在 `CaptureChainModel.adapterChoiceOffered`，此时连接状态的网卡一列副行为「请在下方选择网卡」。
+  普通用户从不看到 `adapter_id`。是否应当提供选择由 `CaptureChainModel.adapterChoiceOffered` 判断，是否真的显示由 `adapterPickerShown` 判断；
+  只有真的显示时，连接状态的网卡一列副行才为「请在下方选择网卡」。
   可用网卡的判断（`CaptureChainModel.adapterUsable`：已连接，且是本机回环或带 IPv4 地址）对应采集服务编排自动候选网卡的规则，
   网卡选择的「使用这张网卡」按同一判断可点。
   采集服务以 `capture.start.adapter_candidates_unavailable` 拒绝（自动方案中的每张候选网卡都已列出、却都没能打开）时：
   可用网卡不超过 8 张，说明全部刚试过，网卡选择不出现，首张卡片改说「Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，
-  软件会自动重试。如果一直如此，请点“重新检测网卡”；仍然不行时，重新安装 Npcap（勾选 “Install Npcap in WinPcap API-compatible Mode”），
-  然后重新启动本软件。」并显示「重新检测网卡」；多于 8 张时网卡选择照常出现，说明改为「网卡较多，自动检测只试了其中一部分，都没能打开。
+  软件会自动重试。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），
+  然后重新启动本软件。」并显示「重新检测网卡」；多于 8 张时网卡选择照常出现，说明改为「网卡较多，自动检测只试了其中一部分，试过的都没能打开。
   可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。」。
   正在监听另一张网卡（`listeningElsewhere`）时网卡选择同样出现，说明改为「游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，
   并会自动重试。也可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。」。
@@ -736,7 +743,10 @@ Npcap 的结论 `npcap.status` 随之更新），页面标签为「需手动记�
 受阻排在「正在启动监听…」之前：控制器受阻时不会开始监听，因此不说正在启动。
 其后，正在监听另一张网卡时为「游戏使用的网卡暂时无法监听，正在监听另一张网卡 · 见上方说明」（第四种语气 `warn`，与问题同为橙字）。
 这一状态（`listeningElsewhere`）的判断为：监听正在运行且不在路径恢复中，`adapter_id` 已知，`network_path.capture_open_failures` 大于 0，
-`ListCaptureAdapters` 中有 `recommended` 的一行且不是正在读取的网卡，`network_path.kind` 不是 `SELECTED_INTERFACE`。
+`ListCaptureAdapters` 中有 `recommended` 的一行且不是正在读取的网卡，`network_path.kind` 不是 `SELECTED_INTERFACE`，
+且这份网卡列表是按当前路径读到的（`adaptersFresh`）。推荐网卡只由 `ListCaptureAdapters` 给出，状态轮询不重读它；
+因此监听运行中且有网卡打开失败时，路径类型、正在读取的网卡或打开失败次数一有变化，页面即重读状态与网卡列表
+（`App.refreshStatus()`），在新列表答复之前不判定为这一状态；列表读取失败时保留上一份列表，这一状态也保持不成立，直到下一次读取成功。
 契约中没有直接表示「游戏所用网卡未被读取」的字段，这是最接近的组合；已知的误报是游戏转到另一张能正常读取的网卡、
 而方案中另有一张网卡打开失败。
 以上均不成立时，总结为「游戏、驱动、网卡和版本支持均已就绪」。问题与 `warn` 用橙字，等待与就绪用灰字。
@@ -1353,8 +1363,9 @@ kicker `padding: 12px 0 4px`；`freeLayout` 面板 `padding: 20px 24px`，间距
   下拉框小字在在线语音下为「在线 · 需配置密钥」；本机语音在存在语音列表时为「已安装 · Windows 自带」，
   这台电脑没有当前播报语言的语音时为「这台电脑还没有<语言>语音，暂用其他语言的语音播报」并附「打开 Windows 语音设置」，
   否则取 `Tts.statusText`，引擎出错时显示为橙色。语速取值 50–200 %，音量取值 0–100。
-  设置页的滑块（`components/SliderRow.qml`：UI 缩放、语速、音量）拖动时即时写入；按住滑块时按 Esc 或窗口失去焦点，
-  数值退回按下之前的值，此后的移动不再生效。
+  设置页的滑块（`components/SliderRow.qml`：UI 缩放、语速、音量）拖动时即时写入；按住滑块时按 Esc、窗口失去焦点，
+  或滑块在按住期间被隐藏（所在面板被关闭），数值退回按下之前的值，此后的移动与松手不再生效。即时写入的滑块
+  （这三个与浮窗「自定义」的背景不透明度）共用同一机制 `components/SliderDragCancel.qml`。
 * **首次选择在线语音**时先弹出确认框（`OnlineSpeechConfirmDialog`，`DialogFrame`），说明四项内容：
   发送的内容（只发送当前要播报的这一句，含副本名与进度数字，外加音色与语速）；
   接收方（微软 Azure 语音，或用户填写地址的 OpenAI 兼容服务，请求由采集服务发出）；
@@ -2092,8 +2103,10 @@ QML 界面加载失败（没有根对象，或根对象不是窗口，例如安�
 * **自定义**面板替换浮窗内容：模块列表可拖动握把排序（被拖的一行向右移出 10 px，原位合拢，落点处一条细线（`floatingModuleDropLine`），上下各行依次让开；也可在握把上按 ↑ / ↓，或用悬停时出现的上下箭头），开关控制显示，
   拖动途中按 Esc、面板或浮窗被隐藏、窗口失去焦点或拖动被系统取消时，被拖的一行回到原位，顺序不变；拖动或松手后落位期间模块清单发生变化
   （按 ↑ / ↓、开关或「恢复默认」）时，这次拖动作废，不移动任何模块；
-  关闭的模块保留原位；每行有自己的图标（排本次数用随包的 Lucide `history`，与待处理记录的图标不同）；
-  其下为背景不透明度（30–100 %）与文字标签开关；
+  关闭的模块保留原位，以较淡的颜色区分而不降低不透明度：标题由 `textPrimary` 改为 `textSecondary`，说明与图标由
+  `textSecondary` 改为 `textMuted`；每行有自己的图标（排本次数用随包的 Lucide `history`，与待处理记录的图标不同）；
+  其下为背景不透明度（30–100 %，拖动时即时生效；按住时按 Esc、浮窗失去焦点或面板在按住期间被关闭，数值退回按下之前的值。
+  按住滑块时按 Esc 只做这一件事，面板保持打开，再按一次 Esc 才关闭「自定义」）与文字标签开关；
   「恢复默认」还原模块（提醒与宏关闭）、不透明度、标签与统计周期（全部），「完成」返回内容。
 * **锁定**：隐藏标题栏与缩放角，窗口对鼠标穿透（`WindowTransparentForInput | WindowDoesNotAcceptFocus`），
   在主窗口标题栏按钮或托盘菜单解锁；锁定不持久，重新打开浮窗时总是解锁状态。
@@ -2238,7 +2251,8 @@ Collector 对同样的输入答 `ERR_TIME_ORDER`（[manual-correction.md](manual
 * 第 3 步「时间与原因」包含：日期（`DateField`，可用日历选择或手动输入）；
   匹配时间（必填）、进本时间与结束时间（两者都可留空；`TimeField`，只需输入数字，
   2130 转为 21:30、930 转为 09:30、213045 转为 21:30:45，离开字段时 9:5 转为 09:05；
-  右侧时钟图标打开时 / 分滚轮，另有「现在」；滚轮打开时按 Esc 只收起滚轮、焦点回到该字段，不关闭向导）；
+  右侧时钟图标打开时 / 分滚轮，另有「现在」；滚轮中选中的数值为 `textPrimary`，相邻的为 `textSecondary`，更远的为 `textMuted`，
+  滚轮在边缘裁切，不以淡化表示远近；滚轮打开时按 Esc 只收起滚轮、焦点回到该字段，不关闭向导）；
   跨天时另有进本日期与结束日期，日期不同时自动出现，修改「日期」只带动仍处于原日期的那两个日期；
   随结果变化的提示、按匹配时间估算进本时间、原因（必填）、备注、备注图片、修改前后对比与错误条。
   新增记录时另有「这次感觉（可选）」（`manualMoodPicker`：不填写 / 顺利 / 一般 / 糟心）与「心得（可选）」
@@ -2375,11 +2389,11 @@ Collector 对同样的输入答 `ERR_TIME_ORDER`（[manual-correction.md](manual
 | `components/PageHeader.qml` | 页头 `h2` + `border-bottom` + `linear-gradient(90deg,rule-accent,transparent 45%)` |
 | `components/HeadingLabel.qml` | `h1..h4` / `.dialog-title` |
 | `components/AppButton.qml` | `.btn` / `.btn-primary` / `.btn-secondary` / `.btn-ghost`（`compact` = 11 px 小号） |
-| `components/NavItem.qml` | 侧栏 `.navi` / `.navi[data-active]`（经典 = accent-100 底 + accent 字 600、无左条；艾欧泽亚 = 渐变底 + 2 px 金条）。第一列是页面的 Lucide 图标（`iconName`，16 px，颜色随标签：总览 layout-dashboard、历史 history、全部心得 notebook-pen、副本 swords、职业 chart-column、捕获 activity、设置 settings、对照核对 clipboard-check）；只给 `number` 时仍显示序号 |
+| `components/NavItem.qml` | 侧栏 `.navi` / `.navi[data-active]`（经典 = accent-100 底 + accent 字 600、无左条；艾欧泽亚 = 渐变底 + 2 px 金条）。第一列是页面的 Lucide 图标（`iconName`，16 px，颜色随标签：总览 layout-dashboard、历史 history、全部心得 notebook-pen、副本 swords、职业 chart-column、捕获 activity、设置 settings、对照核对 clipboard-check）；只给 `number` 时仍显示序号，艾欧泽亚风格下当前页的序号为标题色，其他页的序号为 `textMuted`（以颜色而不是透明度区分） |
 | `components/Tag.qml` | `.tag` |
 | `components/Chip.qml` | `.chip`（筛选开关） |
 | `components/SegmentedControl.qml` | `.seg` / `.seg-opt` |
-| `components/ToggleSwitch.qml` / `PillSwitch.qml` | `.sw`（艾欧泽亚 40×22 方形；经典 36×20 药丸，关 = neutral-300，开 = accent，16 px 白色圆钮） |
+| `components/ToggleSwitch.qml` | `.sw`（艾欧泽亚 40×22 方形；经典 36×20 药丸，关 = neutral-300，开 = accent，16 px 白色圆钮） |
 | `components/StyledTextField/TextArea/ComboBox.qml` | `.input` / `textarea.input` / `select.input` |
 | `components/InsetBox.qml` | `background:var(--inset-bg);border:1px solid var(--inset-border)` |
 | `components/StatBar.qml` | 副本 / 职业统计里的 8 px `.barfill` |
@@ -2392,7 +2406,7 @@ Collector 对同样的输入答 `ERR_TIME_ORDER`（[manual-correction.md](manual
 经典风格的按钮按 workbench 定义：默认与 secondary 为 `surface` 底加 1 px neutral-300 边，悬停时为 `fill`；
 primary 为 accent 底加 600 字重白字，悬停时为 accent-600；
 ghost 为透明底加 accent 字色，悬停时为 accent-100；
-禁用态为 `fill` 底加 `textMuted` 字色，不再整体降低透明度。按钮圆角 6，高 30。
+禁用态为 `fill` 底加 `textMuted` 字色，不再整体降低透明度；艾欧泽亚风格的禁用按钮同样如此（透明文字按钮为透明底加 `textMuted` 字色）。按钮圆角 6，高 30。
 经典输入框高 30，边框为 1 px neutral-300，悬停时为 neutral-400，
 聚焦时为 accent 边框加 3 px accent-100 外圈。
 分段控件为 `fill` 轨道加 2 px 内边距，选中项为 `surface`（深色下为 `fill-2`）、
@@ -2472,7 +2486,7 @@ divider 细边与 600 字重 accent 字色。
 `Theme.motion` 为假时令牌全为 0，其余动画以 `animated: Theme.motion` 或同等条件关闭，动画在同一帧落到终态。
 
 **文字的缩放与淡化**：静止状态下的文字一律为原尺寸、不透明（`scale` 为 1，`opacity` 为 1）；
-空闲、未选中、不可用等状态不以缩放或淡化文字来表达，而是改用颜色、宽度或底板。
+空闲、未选中、不可用、关闭等状态不以缩放或淡化文字来表达，而是改用颜色、宽度或底板（例如禁用按钮、侧栏其他页的序号、浮窗「自定义」中关闭的模块、「提醒与宏」目录中不能选的项与宏的空行行号、时间滚轮中未选中的数值，都只换成较淡的颜色）。
 动画进行期间允许两类例外：按压反馈（`AppButton`、`SegmentedControl`、`NavItem`、`PickChip` 按下时连同文字缩小，
 松开即回到 1）与行的展开（`MotionRowReveal` 使整行连同文字淡入）。对话框与弹出层整体缩放、淡入淡出，
 其中的文字随之变化，过渡结束后同样回到 1。页面、标签页与提示条的进场动画目前也在过渡期间淡化其中的文字，
@@ -2493,7 +2507,7 @@ divider 细边与 600 字重 accent 字色。
 | `SegmentedControl` | 选中项左右内边距各 +3 px，其余项各 −2 px，以宽度区分而不缩放、不降低不透明度（缩放会让原生渲染的文字发虚）；未选项悬停时文字由 `textSecondary` 加深为 `textPrimary`；按下时连同文字缩至 0.96，松开回到 1 |
 | `ToggleSwitch` | 按下时圆钮从 16 px 伸长至 20 px，贴所在一侧伸长；悬停时叠加一层 4 % 黑（`brightness(.96)`） |
 | `ToggleSwitch` 切换 | 整条轨道在约 150 ms 内换成开启色（`fill`），圆钮在 300 ms 内滑到另一端（`travel`）并在中途拉宽约三分之一，圆钮颜色随后跟上（`shade`）；按住时的 4 px 拉伸保留。减少动效或控件不可见时直接落到终态 |
-| `RollingNumber` | 数字变化时，只有变化的字符滚动一行：数值增大时新字符自下而上，减小时自上而下，时长 `motionRoll`（320 ms）；不缩放、不改变不透明度，字符从右端对齐匹配。首次显示、不可见时的变化和减少动效时直接显示。静止时是一个普通 `Text`，超出宽度时以省略号结尾；读屏软件把整段文字作为一个静态文本读一次（`Accessible.name` 为整段文字，逐字符绘制的部分不对读屏暴露）。用于 `StatCard`、`ProgressRing` 的中心数字、浮窗「累计进度」等处；设置 › 成就的进度算式由三个各自滚动的数字组成，其间的「+」「=」不参与滚动，整式作为一句读出 |
+| `RollingNumber` | 数字变化时，只有变化的字符滚动一行：数值增大时新字符自下而上，减小时自上而下，时长 `motionRoll`（320 ms）；不缩放、不改变不透明度，字符从右端对齐匹配。首次显示、不可见时的变化和减少动效时直接显示。静止时是一个普通 `Text`，超出宽度时以省略号结尾；变化前或变化后的文字放不下时不滚动，直接换成新文字并保持省略（动效库的 `fits`），隐式宽度始终取整段文字的宽度，滚动的开始与结束不使宽度跳变；读屏软件把整段文字作为一个静态文本读一次（`Accessible.name` 为整段文字，逐字符绘制的部分不对读屏暴露）。用于 `StatCard`、`ProgressRing` 的中心数字、浮窗「累计进度」等处；设置 › 成就的进度算式由三个各自滚动的数字组成，其间的「+」「=」不参与滚动，整式作为一句读出 |
 | `AppButton` 对勾 | `iconName` 变为 `check`（「复制」→「已复制」、刷新成功）时，图标由 0.3 倍、倾斜 50° 弹入并略微过冲，时长 `motionBurst`（520 ms，`MotionPop`）；其他图标变化不播放，文字不参与。「新区服采证」步骤完成时徽标里的对勾同样弹入 |
 | `AppButton` 忙碌图标 | `iconSpinning` 为真时图标每 2 秒转一圈（`MotionSpinSettle` 的默认周期）；变为假时转完当前一圈再停（`MotionSpinSettle`），图标变为对勾时立即回正。共享库两处「刷新」在本次刷新成功后显示对勾 1.6 秒（`refreshDone`）；关于页「检查更新」在检查期间旋转 |
 | `AppButton` 尾部箭头 | `ActionMenuButton` 的菜单打开时，尾部的 `chevron-down` 翻转 180°，时长 `motionControl`；尾部为其他图标时不转 |
@@ -2502,7 +2516,7 @@ divider 细边与 600 字重 accent 字色。
 | 下拉框与菜单 | `StyledComboBox` 与 `ActionMenuButton` 的弹出层淡入并从 0.95 倍展开，原点在与触发控件相接的一边，时长 `motionMedium`（220 ms，`MotionDropdownEnter`）；关闭时淡出并缩至 0.94，时长 `motionControl`（200 ms，`MotionDropdownExit`）。`StyledComboBox` 的箭头翻转带过渡 |
 | 对话框 | 继承 `MotionDialog` 的对话框（约 35 个）进场时由 0.95 倍放大到原尺寸，同时淡入，时长约 280 ms（`MotionDialogEnter`，淡入占其中 60 %）；退场时淡出并缩回 0.95 倍，时长 200 ms（`MotionDialogExit`），两者均为动效库默认值。动效只在 `Theme.motion` 为真且所在窗口可见时播放（`motionAllowed`）；窗口在过渡中途隐藏时，`PopupMotion.finish()` 让过渡立即落到终态。模态对话框在退场的 200 ms 内仍遮挡窗口，其间对下方控件的点击不生效；这是「退场会吞掉点击的弹出层只做进场动画」一条的明确例外，对话框保留 200 ms 的退场。图片查看器（`NoteImageStrip`）与历史记录页的「更多筛选」（`historyMoreFilters`）直接使用 `MotionDialogEnter` / `MotionDialogExit`，只受 `Theme.motion` 控制 |
 | 「提醒与宏」列表重排 | 只有排序方式变化（范围、搜索、筛选不变）时，变化前在视野内的条目从原位置滑到新位置，时长 `motionRoll`，位移不超过列表高度；分组标题和新出现的条目不移动（`MotionReorder` / `MotionSlide`） |
-| `StatBar` | 数值变化时填充宽度以 `motionTrendHeight`（300 ms）过渡，下载进度条每秒一次的更新因此连续推进；`growsIn` 为真时创建后由 0 伸出，`delay` 为起始延迟。副本统计与职业统计的数值条按行次序各延迟 22 ms，第 13 行起相同 |
+| `StatBar` | 数值变化时填充宽度以 `motionTrendHeight`（300 ms）过渡，下载进度条每秒一次的更新因此连续推进；`growsIn` 为真时创建后由 0 伸出，`delay` 为起始延迟，`grow()` 让已有的条重新伸出一次。副本统计与职业统计的数值条只在进入页面时自上而下依次伸出：整列在 `motionListReveal`（400 ms）内完成，每条伸出 300 ms，起始延迟按行次序均分其余 100 ms（`staggered`）；重新读取统计或切换界面语言而重建的条不再伸出 |
 | 等待状态 | 共享库首次刷新时，空状态的图标换成旋转的刻度环（`MotionSpinner`），文字下方显示三条带扫光的占位条（`MotionShimmer`）；导入对话框在识别、读取、保存期间，状态文字前显示同样的刻度环。减少动效时刻度环静止、占位条无扫光 |
 | `StyledTextField` / `TextArea` / `ComboBox` | 未聚焦时悬停描边 neutral-400，描边颜色渐变 |
 | 历史表行、`PickSurface` 行 | 按下时 accent-100 底（`.row-c:active`） |
@@ -2587,7 +2601,8 @@ divider 细边与 600 字重 accent 字色。
 波前约在前三分之一时间内扫过整个窗口，其余时间色环淡出，总时长 700 ms（`motionShockwave`）。
 色环取当前风格的强调色系（`Theme.haloRings`）：经典为蓝色，艾欧泽亚为金色，Harendotes 为橙焰并以古金收尾；
 深色模式下色环以滤色方式叠加，浅色模式下以染色方式混入，浅色模式的色环另取较亮的色值。
-浮窗、托盘菜单和弹出层不参与光晕。`Theme.motion` 为假或使用软件渲染器时不创建覆盖层，直接切换。
+浮窗、托盘菜单和弹出层不参与光晕。`Theme.motion` 为假、使用软件渲染器，或主窗口隐藏、最小化时（`MotionShockwave.presentable`）
+不创建覆盖层，直接切换；光晕进行中或等待截图期间窗口被隐藏、最小化时，变更立即生效，光晕随之结束。
 主题切换与语言切换互斥：一方开始时另一方立即结束。
 
 动效的证据由隐藏参数 `--motion-probe <theme|language|trend-week|trend-month|trend-day|history-rows|settings-tabs>` 产生，
@@ -2769,7 +2784,7 @@ Phase 4 的真实后端评审截图位于 `build/screenshots/phase4/`，包括
      批量保存期间窗口仍被（例如随主窗口从任务栏）最小化时，保存暂停，窗口恢复后继续，不按超时失败；
      卡片宽度不超过 900 px 并居中。多条时拖动把手排序带动画：被拖起的一条缩小并跟随指针，原位由其余各条合拢，
      落点处一条细线（`reflectionShareDropLine`），上下各条依次让开，松手后各条让出落点、被拖的一条滑入再提交顺序。落点按各条当前绘制的位置（已让位后的位置）判断，与细线所示一致；
-     拖动途中拖动被系统取消、窗口关闭或失去焦点时，被拖的一条回到原位，顺序不变。把手左侧另有「移到最前」「移到最后」（`reflectionShareMoveFirst_<n>`、`reflectionShareMoveLast_<n>`）。
+     拖动途中拖动被系统取消、窗口关闭或失去焦点时，被拖的一条回到原位，顺序不变；回位期间仍按着的指针移动不再改变落点。把手左侧另有「移到最前」「移到最后」（`reflectionShareMoveFirst_<n>`、`reflectionShareMoveLast_<n>`）。
    * 全部心得页底部：「每页 N 条」在左，翻页与跳转在右，与历史记录一致。
    * 历史记录勾选后始终显示「迁移区服」（`batchMoveRegionButton`）；勾选的记录不能迁移时按钮置灰，悬停提示（`batchMoveRegionHint`）说明条件。
    * 统计浮窗「按类型通关」分段条：各段边缘对齐设备像素，间隙一致，首尾两段取底条的圆角。
