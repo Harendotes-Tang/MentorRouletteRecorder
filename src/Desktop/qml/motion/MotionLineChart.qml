@@ -134,6 +134,10 @@ Item {
     onScrubberShownChanged: chart.requestPaint()
     onLineColorChanged: chart.requestPaint()
     onFillColorChanged: chart.requestPaint()
+    onLineWidthChanged: chart.requestPaint()
+    onScrubColorChanged: chart.requestPaint()
+    onDotRingColorChanged: chart.requestPaint()
+    onScrubValueChanged: chart.requestPaint()
     onLowChanged: chart.requestPaint()
     onHighChanged: chart.requestPaint()
 
@@ -141,6 +145,7 @@ Item {
         id: caption
         visible: root.title !== ""
         text: root.title
+        textFormat: Text.PlainText
         color: root.titleColor
         font.pixelSize: root.fontPixelSize
     }
@@ -149,6 +154,7 @@ Item {
         visible: root.figure !== ""
         y: caption.visible ? caption.height + 2 : 0
         text: root.figure
+        textFormat: Text.PlainText
         color: root.figureColor
         font.pixelSize: Math.round(root.fontPixelSize * 1.75)
         font.bold: true
@@ -229,6 +235,7 @@ Item {
             id: label
             anchors.centerIn: parent
             text: root.scrubText
+            textFormat: Text.PlainText
             color: root.bubbleTextColor
             font.pixelSize: Math.max(8, Math.round(root.fontPixelSize * 0.85))
             font.bold: true

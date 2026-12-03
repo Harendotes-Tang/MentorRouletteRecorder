@@ -146,8 +146,8 @@ private Q_SLOTS:
         QVERIFY(status.ok);
         QCOMPARE(status.payload.value("region").toString(), QStringLiteral("TC"));
         QCOMPARE(status.payload.value("profile_status").toString(), QStringLiteral("UNSUPPORTED_BUILD"));
-        QVERIFY(!status.payload.value("profile_matches_build").toBool());
-        QVERIFY(status.payload.value("profile_id").isNull());
+        QVERIFY(!status.payload.contains("profile_matches_build"));
+        QVERIFY(!status.payload.contains("profile_id"));
         QVERIFY(status.payload.value("candidate_hypotheses").toArray().isEmpty());
         QCOMPARE(status.payload.value("parse_ok_count").toInt(), 0);
         const Answer profile = ask(backend, QStringLiteral("GetProtocolProfileStatus"));
@@ -356,7 +356,8 @@ private Q_SLOTS:
         const QJsonObject capture = status.payload.value("capture").toObject();
         QCOMPARE(capture.value("region").toString(), QStringLiteral("GLOBAL"));
         QCOMPARE(capture.value("game_build").toString(), QStringLiteral("2026.11.03.0000.0000"));
-        QCOMPARE(capture.value("profile_id").toString(), QStringLiteral("global.2026.11.03"));
+        // The profile is named by GetProtocolProfileStatus, never by CaptureStatus (X2-1).
+        QVERIFY(!capture.contains("profile_id"));
         QVERIFY(capture.value("profile_status").toString() != QLatin1String("UNSUPPORTED_BUILD"));
         QCOMPARE(status.payload.value("game").toObject().value("region").toString(), QStringLiteral("GLOBAL"));
         const QJsonObject profile = ask(backend, QStringLiteral("GetProtocolProfileStatus")).payload;
@@ -398,8 +399,8 @@ private Q_SLOTS:
         QVERIFY(capture.value("candidate_validation_enabled").toBool());
         QCOMPARE(capture.value("profile_status").toString(), QStringLiteral("UNSUPPORTED_BUILD"));
         QVERIFY(capture.value("game_build").toString() != QLatin1String("2026.11.03.0000.0000"));
-        QVERIFY(capture.value("profile_id").isNull());
-        QVERIFY(!capture.value("profile_matches_build").toBool(true));
+        QVERIFY(!capture.contains("profile_id"));
+        QVERIFY(!capture.contains("profile_matches_build"));
         const QString candidate = capture.value("candidate_profile_id").toString();
         QVERIFY2(candidate.startsWith(QLatin1String("global.")), qPrintable(candidate));
         const QString buildDate = capture.value("game_build").toString().section(QLatin1Char('.'), 0, 2);

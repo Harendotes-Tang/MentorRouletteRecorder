@@ -76,8 +76,8 @@ public sealed class StatisticsRepository
         var joinedInProgress = rows.Count(JoinedInProgress);
         var entryKnown = rows.Count(row => IsAttempt(row) && row.JoinedInProgress is not null);
 
-        // Each of the dashboard's reads is its own trip through the database gate; this
-        // repository gates itself, see SettingsRepository.GetAchievementSettings.
+        // Still under GetDashboard's one hold of the database gate: these reads gate themselves
+        // too (see SettingsRepository.GetAchievementSettings), and re-enter it at once.
         var profiles = GetProfiles();
         var achievements = GetAchievements(filter?.Region, profiles);
         var achievement = achievements.Single(value => value.Region == (filter?.Region ?? Region.Cn));

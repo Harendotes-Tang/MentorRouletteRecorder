@@ -356,7 +356,6 @@ set(MR_QML_FILES
     qml/components/PickChip.qml
     qml/components/PickSurface.qml
     qml/components/PanelDecoration.qml
-    qml/components/PillSwitch.qml
     qml/components/ChartTip.qml
     qml/components/AppToolTip.qml
     qml/components/PopupPlacement.qml
@@ -410,6 +409,7 @@ set(MR_QML_FILES
     qml/components/SettingsRow.qml
     qml/calibration/SharedCalibrationSection.qml
     qml/components/SliderRow.qml
+    qml/components/SliderDragCancel.qml
     qml/components/StatCard.qml
     qml/components/StatusLed.qml
     qml/components/StatusTag.qml

@@ -34,6 +34,7 @@ Item {
 
     Text {
         anchors.centerIn: parent
+        textFormat: Text.PlainText
         text: Theme.live(Runtime.jobs.abbreviation(root.jobId))
         color: Theme.eorzea ? Theme.gold2 : Theme.textPrimary
         font.pixelSize: 10

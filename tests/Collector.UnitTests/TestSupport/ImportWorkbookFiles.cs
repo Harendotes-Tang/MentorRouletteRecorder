@@ -19,9 +19,10 @@ internal static class ImportWorkbookFiles
     /// <param name="styles">The styles part; one plain and one date-time format by default.</param>
     /// <param name="macro">Whether to add a macro part.</param>
     /// <param name="external">Whether the sheet relationship targets an external file.</param>
+    /// <param name="customParts">Use relationship targets with nonstandard names for styles and shared strings.</param>
     public static string Write(
         string directory, string worksheet, string? sharedStrings = null, bool date1904 = false,
-        string sheetName = "sheet1.xml", string? styles = null, bool macro = false, bool external = false)
+        string sheetName = "sheet1.xml", string? styles = null, bool macro = false, bool external = false, bool customParts = false)
     {
         var path = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".xlsx");
         using var file = File.Create(path);
@@ -35,12 +36,24 @@ internal static class ImportWorkbookFiles
 
         Add("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/></Types>");
         Add("xl/workbook.xml", "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><workbookPr date1904=\"" + (date1904 ? "1" : "0") + "\"/><sheets><sheet name=\"合成\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
-        Add("xl/_rels/workbook.xml.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/" + sheetName + "\"" + (external ? " TargetMode=\"External\"" : "") + "/></Relationships>");
+        const string types = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        var stylePath = customParts ? "format/date-formats.xml" : "styles.xml";
+        var stringPath = customParts ? "tables/text.xml" : "sharedStrings.xml";
+        var sharedRelation = sharedStrings is null ? "" :
+            $"""<Relationship Id="rId3" Type="{types}/sharedStrings" Target="{stringPath}"/>""";
+        var targetMode = external ? """ TargetMode="External" """ : "";
+        Add("xl/_rels/workbook.xml.rels", $"""
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+              <Relationship Id="rId1" Type="{types}/worksheet" Target="worksheets/{sheetName}"{targetMode}/>
+              <Relationship Id="rId2" Type="{types}/styles" Target="{stylePath}"/>
+              {sharedRelation}
+            </Relationships>
+            """);
         Add("xl/worksheets/" + sheetName, worksheet);
-        Add("xl/styles.xml", styles ?? "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><cellXfs><xf numFmtId=\"0\"/><xf numFmtId=\"22\"/></cellXfs></styleSheet>");
+        Add("xl/" + stylePath, styles ?? "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><cellXfs><xf numFmtId=\"0\"/><xf numFmtId=\"22\"/></cellXfs></styleSheet>");
         if (sharedStrings is not null)
         {
-            Add("xl/sharedStrings.xml", sharedStrings);
+            Add("xl/" + stringPath, sharedStrings);
         }
 
         if (macro)

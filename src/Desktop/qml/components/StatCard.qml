@@ -16,6 +16,7 @@ Card {
     Text {
         id: titleText
         Layout.fillWidth: true
+        textFormat: Text.PlainText
         text: root.title
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(12)

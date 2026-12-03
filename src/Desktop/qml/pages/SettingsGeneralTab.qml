@@ -176,6 +176,7 @@ ColumnLayout {
             Layout.bottomMargin: 4
             visible: tab.displayTimeZoneAvailable && tab.displayTimeZoneValue !== ""
             text: visible ? qsTr("当前按 %1 显示").arg(Runtime.fmt.localUtcOffset()) : ""
+            textFormat: Text.PlainText
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(11)
             wrapMode: Text.WordWrap
@@ -193,6 +194,7 @@ ColumnLayout {
             text: Runtime.app.displayTimeZoneUnconfirmed === true
                   ? qsTr("暂时无法确认后台服务是否采用了这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序，可能仍按电脑的时区计算。后台服务重新连接后会再发送一次。")
                   : qsTr("后台服务没有采用这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序，仍按电脑的时区计算。")
+            textFormat: Text.PlainText
             color: Theme.orangeText
             font.pixelSize: Theme.fs(11)
             wrapMode: Text.WordWrap
@@ -269,6 +271,7 @@ ColumnLayout {
             Layout.bottomMargin: 4
             visible: Runtime.app.captureSettingsError.length > 0
             text: Runtime.app.captureSettingsError
+            textFormat: Text.PlainText
             color: Theme.orangeText
             font.pixelSize: Theme.fs(11)
             wrapMode: Text.WordWrap
@@ -410,6 +413,7 @@ ColumnLayout {
                         .arg(Runtime.fmt.localTime(Runtime.app.update.lastCheckedAtUtc))
                         .arg(Runtime.app.update.latestVersion)
                       : qsTr("最近检查：%1").arg(Runtime.fmt.localTime(Runtime.app.update.lastCheckedAtUtc))
+                textFormat: Text.PlainText
                 color: Theme.textMuted
                 font.pixelSize: Theme.fs(11)
                 wrapMode: Text.WordWrap

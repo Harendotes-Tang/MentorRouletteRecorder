@@ -472,6 +472,25 @@ private Q_SLOTS:
         QVERIFY(!sync.unconfirmed());
     }
 
+    // A screenshot run against the real backend shares the player's Collector:
+    // it never sends its test-mode zone there (audit 2026-12-02, I1-2).
+    void aSyncThatMayNotSendLeavesTheCollectorsZoneAlone()
+    {
+        ZoneBackend backend;
+        mr::DisplayTimeZoneSync sync(&backend);
+        sync.disableSending();
+        backend.setConnected(true);
+        mr::DisplayTimeZone::set(QStringLiteral("Asia/Tokyo"));
+        backend.setConnected(false);
+        backend.setConnected(true);
+        sync.checkSystemZone();
+        QTest::qWait(50);
+        QVERIFY(backend.sent.isEmpty());
+        QVERIFY(!sync.acknowledged());
+        QVERIFY(!sync.refused());
+        mr::DisplayTimeZone::set(QString());
+    }
+
     void aComputerZoneChangeIsSentWhenTheAppIsActivated()
     {
         ZoneBackend backend;

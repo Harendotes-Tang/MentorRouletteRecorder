@@ -19,7 +19,12 @@ ColumnLayout {
     readonly property var automaticKeys: ["trash1", "boss1", "trash2", "boss2", "trash3", "boss3"]
     readonly property var livePhase: community && automaticKeys.includes(automaticStage)
         ? community.overlayPhase(automaticStage) : null
-    readonly property bool canFollow: automaticStage === "unknown" || !!livePhase
+    // The Collector sends duty_phase for every duty it tracks: a stage key, or "unknown" when it
+    // cannot tell the stage (still learning a new build, after a decode gap). Any value it sends
+    // that is not a stage key is treated like "unknown", so no stage is ever presented as detected
+    // without a trusted key. Only an absent field (no tracking for this duty, region or build)
+    // leaves the module in plain manual stepping, which starts at the first noted stage.
+    readonly property bool canFollow: automaticStage.length > 0
     readonly property var manualPhase: community && selectedStage ? community.overlayPhase(selectedStage) : null
     readonly property var phases: selectablePhases()
     readonly property int manualIndex: phases.findIndex(group => manualPhase && group.key === manualPhase.key)

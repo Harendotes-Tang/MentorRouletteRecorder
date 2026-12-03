@@ -135,25 +135,37 @@ MotionDialog {
         property string label: ""
         // The ring that glides to the chosen filter (card 02); the fill and the count's
         // colour follow it as it passes over this button.
-        property Item plate: null
+        property ChoiceGlide plate: null
         readonly property bool covered: !!plate && plate.coverOf(filterControl) > 0.5
         focusPolicy: Qt.TabFocus
         hoverEnabled: true
         implicitHeight: 27
         implicitWidth: filterText.implicitWidth + 14
         padding: 0
-        // The count rolls as rows are ticked, re-checked or re-read.
+        // The count rolls as rows are ticked, re-checked or re-read; the label beside it
+        // is plain text, so only the figure moves.
         contentItem: Item {
             implicitWidth: filterText.implicitWidth
             implicitHeight: filterText.implicitHeight
-            RollingNumber {
+            Row {
                 id: filterText
                 anchors.centerIn: parent
-                width: implicitWidth
-                height: implicitHeight
-                text: filterControl.label + " " + filterControl.count
-                font.pixelSize: Theme.fs(11)
-                color: filterControl.covered ? Theme.accent : Theme.textSecondary
+                spacing: 4
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: filterControl.label
+                    font.pixelSize: Theme.fs(11)
+                    color: filterControl.covered ? Theme.accent : Theme.textSecondary
+                }
+                RollingNumber {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: implicitWidth
+                    height: implicitHeight
+                    text: String(filterControl.count)
+                    font.pixelSize: Theme.fs(11)
+                    color: filterControl.covered ? Theme.accent : Theme.textSecondary
+                }
             }
         }
         background: Rectangle {
@@ -810,7 +822,7 @@ MotionDialog {
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
                             // The row number rolls as the review moves from row to row.
-                            RollingNumber { text: qsTr("第 %1 条").arg(dialog.controller ? dialog.controller.currentRow + 1 : 0); color: Theme.textPrimary; font.pixelSize: Theme.fs(13); font.bold: true }
+                            Text { objectName: "importRowNumber"; textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("第 %1 条").arg(dialog.controller ? dialog.controller.currentRow + 1 : 0); color: Theme.textPrimary; font.pixelSize: Theme.fs(13); font.bold: true; elide: Text.ElideRight }
                             Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.sourceName(dialog.evidence.source_image) || (dialog.controller ? dialog.controller.sourceLabel : ""); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideMiddle }
                         }
                         AppButton { objectName: "importPrevious"; text: qsTr("上一条"); iconName: "chevron-left"; compact: true; enabled: !dialog.inputLocked && dialog.visiblePosition() > 0; onClicked: dialog.navigateRow(-1) }
@@ -1334,7 +1346,7 @@ MotionDialog {
             Item { id: startZone; visible: !dialog.hasRows; Layout.fillWidth: true; Layout.preferredHeight: sourceZone.implicitHeight }
             ColumnLayout {
                 visible: dialog.hasRows; Layout.fillWidth: true; spacing: 2
-                RollingNumber { Layout.fillWidth: true; text: dialog.controller && dialog.controller.selectedCount > 0 ? qsTr("已勾选 %1 条").arg(dialog.controller.selectedCount) : qsTr("还没有勾选记录"); color: Theme.textSecondary; font.pixelSize: Theme.fs(11) }
+                Text { objectName: "importSelectedCount"; textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.controller && dialog.controller.selectedCount > 0 ? qsTr("已勾选 %1 条").arg(dialog.controller.selectedCount) : qsTr("还没有勾选记录"); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideRight }
                 Text {
                     objectName: "importSelectionHint"
                     readonly property int pendingJobs: dialog.controller ? dialog.controller.pendingJobSelectedCount : 0

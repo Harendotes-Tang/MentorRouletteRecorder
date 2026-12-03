@@ -36,6 +36,7 @@ ColumnLayout {
     Text {
         Layout.fillWidth: true
         visible: !!content.recovery && content.recovery.error.length > 0
+        textFormat: Text.PlainText
         text: content.recovery ? content.recovery.error : ""
         wrapMode: Text.WordWrap
         color: Theme.red
@@ -69,6 +70,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Text {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: [pendingRow.modelData.needsResult ? qsTr("待复核") : "",
                            pendingRow.modelData.needsReflection ? qsTr("待补笔记") : "",
                            pendingRow.modelData.hasDraft ? qsTr("有草稿") : ""].filter(function(t) { return t.length > 0 }).join(" · ")

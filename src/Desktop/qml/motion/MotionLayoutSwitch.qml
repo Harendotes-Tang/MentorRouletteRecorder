@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Items that move between a grid and a list arrangement, with the two-state
@@ -8,8 +9,14 @@ import QtQuick
 // other (`stagger`), each with a slight overshoot.
 // Give `delegate` to draw your own item content: it is loaded in every card
 // with `index`, `listProgress` (0 grid .. 1 list) and `thumbRect` set on it.
+// A click on the switch (or Space while it has the keyboard focus) asks for
+// the other arrangement with toggled(listMode); the host writes `listMode`
+// back, so its binding stays in place. A host that does not bind `listMode`
+// sets `autoToggle: true` and the switch flips it itself. Return, and Space
+// while `interactive` is false, go on to the parent.
 // Usage:
-//   MotionLayoutSwitch { width: 150; height: 120; count: 4; listMode: viewList }
+//   MotionLayoutSwitch { width: 150; height: 120; count: 4; listMode: viewList
+//                        onToggled: listMode => viewList = listMode }
 // Reproduces UI Moments Issue 08, card 15 "Grid / List".
 Item {
     id: root
@@ -19,6 +26,10 @@ Item {
     property int columns: 2
     property string title: ""
     property bool interactive: true
+    // True: the switch also writes `listMode` (only for a host that does not bind it).
+    property bool autoToggle: false
+    // Ring drawn around the switch while it has the keyboard focus.
+    property color focusColor: "#8ab4f8"
     property bool switchVisible: true
     // Index whose thumbnail uses `accentColor`; -1 for none.
     property int highlightIndex: 0
@@ -46,21 +57,27 @@ Item {
     // Plate travel of the switch, in ms.
     property int switchDuration: 160
 
-    readonly property bool presentable: visible && (!Window.window || Window.window.visible)
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
     readonly property bool moving: {
         for (let i = 0; i < items.count; ++i) {
-            const item = items.itemAt(i)
+            const item = items.itemAt(i) as LayoutCard
             if (item && item.moving)
                 return true
         }
         return false
     }
 
+    // The user asked for this arrangement (true = list).
     signal toggled(bool listMode)
 
+    // Asks for the other arrangement; returns true (a request was sent).
     function toggle() {
-        listMode = !listMode
-        toggled(listMode)
+        const next = !listMode
+        toggled(next)
+        if (autoToggle)
+            listMode = next
+        return true
     }
 
     implicitWidth: 150
@@ -107,6 +124,15 @@ Item {
         x: root.width - width
         radius: height * 0.3
         color: root.switchColor
+        activeFocusOnTab: root.interactive && visible
+        Accessible.role: Accessible.Button
+        Accessible.checkable: true
+        Accessible.checked: root.listMode
+        Accessible.onPressAction: if (root.interactive) root.toggle()
+        Accessible.onToggleAction: if (root.interactive) root.toggle()
+        Keys.onSpacePressed: event => { event.accepted = root.interactive && root.toggle() }
+        border.width: activeFocus ? 2 : 0
+        border.color: root.focusColor
 
         Rectangle {
             id: plate
@@ -135,7 +161,7 @@ Item {
                     x: parent.width / 2 + (index % 2 === 0 ? -unit * 1.25 : unit * 0.25)
                     y: parent.height / 2 + (index < 2 ? -unit * 1.25 : unit * 0.25)
                     color: root.listMode ? root.iconColor : root.activeIconColor
-                    Behavior on color { enabled: root.animated; ColorAnimation { duration: root.switchDuration } }
+                    Behavior on color { enabled: root.animated && root.presentable; ColorAnimation { duration: root.switchDuration } }
                 }
             }
         }
@@ -151,7 +177,7 @@ Item {
                     x: (parent.width - width) / 2
                     y: parent.height / 2 + (index - 1) * parent.height * 0.17 - height / 2
                     color: root.listMode ? root.activeIconColor : root.iconColor
-                    Behavior on color { enabled: root.animated; ColorAnimation { duration: root.switchDuration } }
+                    Behavior on color { enabled: root.animated && root.presentable; ColorAnimation { duration: root.switchDuration } }
                 }
             }
         }
@@ -173,7 +199,8 @@ Item {
             id: items
             model: root.count
 
-            delegate: Item {
+            delegate: LayoutCard {}
+            component LayoutCard: Item {
                 id: card
 
                 required property int index

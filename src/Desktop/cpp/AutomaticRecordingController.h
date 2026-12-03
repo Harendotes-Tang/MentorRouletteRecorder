@@ -84,7 +84,8 @@ public:
     /// 接纳其他已确认的捕获回应。只发布有效的游戏运行事实；不会启动采证或写设置。
     void observeCapture(const QVariantMap &capture);
     /// Reads a full GetStatus answer's `warnings` / `warning_refs` for the one the
-    /// blocked-region sentence depends on (capture.game.region_override_mismatch).
+    /// blocked-region sentence depends on (capture.game.region_override_mismatch
+    /// with a region chosen, capture.game.region_path_executable_mismatch without).
     /// Captures from events carry no warnings, so the last full answer stands.
     void observeStatusWarnings(const QVariantMap &status);
     /// One observation is three serialized IPC requests, hence the long idle

@@ -93,11 +93,17 @@ public sealed partial class LiveProtocolPipeline
                     inner: failure);
             }
 
+            // The overlay's learned duty-stage carriers are calibration too: a wrong binding would otherwise
+            // outlive the one button that promises a fresh start.
+            var stageFailure = _stageCalibration.Forget();
             _calibration.Discard(_active ? _sessionId : null);
             KeepDisprovedAfterDiscard();
             // 重新观察 also forgets which shared calibrations this build's traffic contradicted.
             _shared.OnDiscard();
             NotifyCalibrationChanged();
+            if (stageFailure is not null)
+                throw new CollectorException(ErrorCodes.CalibrationNotReady,
+                    CollectorTexts.CalibrationDiscardStageFiles(), retryable: true, inner: stageFailure);
             return _calibration.Snapshot() with
             {
                 Shared = _shared.Snapshot(),

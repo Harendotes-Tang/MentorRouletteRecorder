@@ -60,6 +60,7 @@ ColumnLayout {
                 spacing: 3
                 Text {
                     Layout.alignment: Qt.AlignHCenter
+                    textFormat: Text.PlainText
                     text: String(column.modelData.count)
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(11.5)
@@ -97,6 +98,7 @@ ColumnLayout {
                 Text {
                     Layout.fillWidth: true
                     visible: root.ov.labels
+                    textFormat: Text.PlainText
                     text: column.groupName
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap

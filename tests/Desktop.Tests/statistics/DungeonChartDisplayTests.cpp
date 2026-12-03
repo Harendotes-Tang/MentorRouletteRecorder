@@ -335,6 +335,42 @@ private slots:
         QCOMPARE(scene.settings.dungeonSpecialHiddenBuckets(), QStringList{QStringLiteral("main-scenario")});
         QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
     }
+    // Audit 2026-12-02, K3-3: the 出现次数 bars rise when the page is entered, the whole column
+    // within the list's reveal (400 ms, each rise 300 ms), and bars a reload builds take their
+    // length at once instead of rising again.
+    void attemptBarsRiseOnEntryNotOnEveryReload()
+    {
+        ChartScene scene;
+        QVERIFY2(scene.create(), qPrintable(scene.errors));
+        QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+        QTRY_COMPARE(scene.controller.dungeons()->totalCompletedCount(), 100);
+        auto *page = scene.find(QStringLiteral("chartPage"));
+        QVERIFY(page);
+        // Motion on from here: whether a bar rises is decided as it is built.
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), false);
+        const auto bars = [&scene] {
+            return mrtest::findVisualItems(scene.window()->contentItem(), QStringLiteral("dungeonAttemptBar"));
+        };
+        QTRY_COMPARE(bars().size(), 3);
+        // A reload builds the rows again, here as a shorter list: nothing rises.
+        QVERIFY(page->setProperty("topLimit", 2));
+        QTRY_COMPARE(bars().size(), 2);
+        for (auto *bar : bars()) {
+            QVERIFY(!bar->property("growing").toBool());
+            QCOMPARE(bar->property("grown").toReal(), 1.0);
+        }
+        // Entering the page: every bar rises, top first, the last one starting early enough to
+        // end within the reveal.
+        QVERIFY(QMetaObject::invokeMethod(page, "enterBars"));
+        const auto entered = bars();
+        for (auto *bar : entered)
+            QVERIFY(bar->property("growing").toBool());
+        QVERIFY(entered[0]->property("delay").toInt() < entered[1]->property("delay").toInt());
+        QVERIFY(entered[1]->property("delay").toInt() <= 100);
+        QTRY_VERIFY(!entered[1]->property("growing").toBool());
+        QCOMPARE(entered[1]->property("grown").toReal(), 1.0);
+        QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
+    }
     void typeColoursAreTheDarkSetInBothThemes_data()
     {
         // 四人迷宫 / 讨伐歼灭战 / 极神 / 大型任务 / 团队任务 / 行会令 / 主线副本: the dark

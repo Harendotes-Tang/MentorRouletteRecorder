@@ -207,6 +207,7 @@ Item {
                   ? qsTr("有新观测；点“刷新”更新时间线。未提交的备注会保留。")
                   : qsTr("按时间倒序列出这次捕获里发生的事。对照你的实际经历或 ACT 的时间线，逐条点“对 / 错 / 不确定”。"
                          + "“进入 / 离开副本”是推断（确认进入后的第一次换区算进本），其余换区不猜。")
+            textFormat: Text.PlainText
             color: page.controller.hasNewObservations ? Theme.orangeText : Theme.textSecondary
             font.pixelSize: Theme.fs(12)
             wrapMode: Text.WordWrap
@@ -260,6 +261,7 @@ Item {
                         spacing: 10
                         Text {
                             text: page.localTime(eventRow.modelData.at_utc)
+                            textFormat: Text.PlainText
                             color: Theme.textPrimary
                             font.pixelSize: Theme.fs(14)
                             font.weight: Theme.figureWeight(true)
@@ -322,6 +324,7 @@ Item {
                           : page.controller.total > 0
                             ? (page.controller.indexMessage || qsTr("尚未建立时间线，请点“刷新”。"))
                             : qsTr("这次还没有任何观测。\n在捕获诊断页开启候选验证，先启动本软件再登录游戏，打一次本再回来看。")
+                    textFormat: Text.PlainText
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(14)
                     horizontalAlignment: Text.AlignHCenter
@@ -401,6 +404,7 @@ Item {
                         Layout.fillWidth: true
                         Text {
                             text: page.localTime(observationRow.modelData.observed_at_utc)
+                            textFormat: Text.PlainText
                             color: Theme.textPrimary
                             font.pixelSize: Theme.fs(12)
                             font.bold: true

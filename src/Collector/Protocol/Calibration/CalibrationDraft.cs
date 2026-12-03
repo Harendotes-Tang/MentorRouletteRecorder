@@ -300,9 +300,7 @@ public sealed partial record CalibrationDraft(
 
         // 1. The pop: a request/echo pair locked on one opcode pair. A rejected 排本 line takes the
         // pairs it stood for with it, and a rejected reply state can no longer be the match.
-        var pairs = snapshot.Pairs.Where(pair => !rejections.PopOpcodes.Contains(pair.ReplyOpcode))
-            .Where(pair => !rejections.Requests.Any(line => (RequestAt(pair) - line).Duration() < RequestLineSpan))
-            .ToArray();
+        var pairs = UsablePairs(snapshot.Pairs, rejections);
         // On a template whose reply and pop are two messages (GLOBAL) the reply only confirms the request;
         // the pop is a message of its own and is read off the samples of other opcodes. A pop corroborates
         // only the reply opcode that answered its request most often.
@@ -1243,6 +1241,87 @@ public sealed partial record CalibrationDraft(
         (cluster.JobValues.TryGetValue(opcode, out var values) && values.Distinct().Count() > 1);
 
     /// <summary>
+    /// The pairs <see cref="Derive"/> reads: none of a reply opcode the player rejected, and none a rejected
+    /// 排本 line stood for.
+    /// </summary>
+    /// <param name="pairs">Request/echo pairs observed.</param>
+    /// <param name="rejections">Candidates the user already rejected.</param>
+    internal static FinderPairHit[] UsablePairs(IEnumerable<FinderPairHit> pairs, CalibrationRejections rejections) =>
+        pairs.Where(pair => !rejections.PopOpcodes.Contains(pair.ReplyOpcode))
+            .Where(pair => !rejections.Requests.Any(line => (RequestAt(pair) - line).Duration() < RequestLineSpan))
+            .ToArray();
+
+    /// <summary>
+    /// The request a one-message sample can answer: the latest pair of its opcode, connection and roulette whose
+    /// request and echo both came before it, or null. Only that opcode pair and that connection can supply it;
+    /// wall-clock times keep the order across retained capture sessions.
+    /// </summary>
+    /// <param name="pop">One-message sample.</param>
+    /// <param name="pairs">Pairs to look in.</param>
+    internal static FinderPairHit? RequestBefore(PopHit pop, IEnumerable<FinderPairHit> pairs) =>
+        pairs.Where(pair => pair.ReplyOpcode == pop.Opcode && pair.ConnectionTag == pop.ConnectionTag &&
+                pair.RouletteId == pop.RouletteId && pair.ReplyAtUtc < pop.AtUtc && RequestAt(pair) < pop.AtUtc)
+            .OrderByDescending(RequestAt).FirstOrDefault();
+
+    /// <summary>
+    /// The duty loads a one-message sample leads to as <see cref="MatchedState"/> reads it, or null when it can lead
+    /// to none: it arrived inside a load, no request preceded it (<see cref="RequestBefore"/>), or a duty load began
+    /// between that request and it - a request already followed by a duty entry cannot authenticate a late in-duty
+    /// or post-exit status, even if another load later follows it. An entry the player said no match led to
+    /// supports nothing. The observer reads its held samples the same way before it lets one go
+    /// (CalibrationObserver.SpareSample).
+    /// </summary>
+    /// <param name="pop">One-message sample.</param>
+    /// <param name="clusters">Zone-load bursts.</param>
+    /// <param name="pairs">Pairs that may supply its request.</param>
+    /// <param name="matchWindow">Maximum candidate-to-entry interval from the template.</param>
+    /// <param name="rejectedEntries">Load starts of entries the player said no match led to.</param>
+    internal static ZoneCluster[]? EntriesAfter(
+        PopHit pop, IReadOnlyList<ZoneCluster> clusters, IEnumerable<FinderPairHit> pairs, TimeSpan matchWindow,
+        IReadOnlySet<DateTimeOffset> rejectedEntries)
+    {
+        if (clusters.Any(cluster => pop.AtUtc >= cluster.LoadStartedAtUtc && pop.AtUtc <= cluster.EndedAtUtc) ||
+            RequestBefore(pop, pairs) is not { } request ||
+            clusters.Any(cluster => cluster.TerritoryHits.Count > 0 &&
+                cluster.LoadStartedAtUtc > RequestAt(request) && cluster.LoadStartedAtUtc <= pop.AtUtc))
+        {
+            return null;
+        }
+
+        return clusters.Where(cluster => cluster.TerritoryHits.Count > 0 &&
+            !rejectedEntries.Contains(cluster.LoadStartedAtUtc) &&
+            cluster.LoadStartedAtUtc > pop.AtUtc &&
+            cluster.LoadStartedAtUtc - pop.AtUtc <= matchWindow).ToArray();
+    }
+
+    /// <summary>True when the loads are one duty entry naming one territory: an unambiguous chain.</summary>
+    /// <param name="entries">Duty loads a sample leads to (<see cref="EntriesAfter"/>).</param>
+    internal static bool OneDuty(IReadOnlyList<ZoneCluster> entries) =>
+        entries.Count == 1 && entries[0].TerritoryHits.Select(hit => hit.TerritoryId).Distinct().Count() == 1;
+
+    /// <summary>
+    /// True when <see cref="Derive"/>, reading the evidence as it stands, would count <paramref name="pop"/> as an
+    /// unambiguous chain to one duty: from the pairs it keeps after the player's rejections (<see cref="UsablePairs"/>)
+    /// only those of the dominant request of the sample's opcode, a state the player did not reject, and an entry
+    /// the player did not reject.
+    /// </summary>
+    /// <param name="pop">One-message sample.</param>
+    /// <param name="clusters">Zone-load bursts.</param>
+    /// <param name="pairs">Every pair observed.</param>
+    /// <param name="matchWindow">Maximum candidate-to-entry interval from the template.</param>
+    /// <param name="rejections">Candidates the user already rejected.</param>
+    internal static bool ChainsToOneDuty(
+        PopHit pop, IReadOnlyList<ZoneCluster> clusters, IEnumerable<FinderPairHit> pairs, TimeSpan matchWindow,
+        CalibrationRejections rejections)
+    {
+        var usable = UsablePairs(pairs.Where(pair => pair.ReplyOpcode == pop.Opcode), rejections);
+        return !pop.WithinEcho && !RejectedState(pop, rejections) && DominantRequest(usable) is { } dominant &&
+            EntriesAfter(pop, clusters, usable.Where(pair => pair.RequestOpcode == dominant), matchWindow,
+                rejections.Entries) is { } entries &&
+            OneDuty(entries);
+    }
+
+    /// <summary>
     /// Which state value means "matched" on this build, worked out from where messages of the
     /// locked opcode sit in time rather than from the value the template happens to carry.
     ///
@@ -1291,29 +1370,9 @@ public sealed partial record CalibrationDraft(
             var replies = pops.Where(pop => pop.WithinEcho).ToArray();
             var chains = new List<(PopHit Pop, ZoneCluster Entry)>();
             var ambiguousEntry = false;
-            foreach (var pop in pops.Where(pop => !pop.WithinEcho)
-                .Where(pop => !clusters.Any(cluster =>
-                    pop.AtUtc >= cluster.LoadStartedAtUtc && pop.AtUtc <= cluster.EndedAtUtc)))
+            foreach (var pop in pops.Where(pop => !pop.WithinEcho))
             {
-                // Only this opcode pair and this connection can supply the earlier request.
-                // Wall-clock times preserve ordering across retained capture sessions.
-                var request = pairs.Where(pair => pair.ReplyOpcode == pop.Opcode &&
-                        pair.ConnectionTag == pop.ConnectionTag && pair.RouletteId == pop.RouletteId &&
-                        pair.ReplyAtUtc < pop.AtUtc && RequestAt(pair) < pop.AtUtc)
-                    .OrderByDescending(RequestAt).FirstOrDefault();
-                if (request is null || clusters.Any(cluster => cluster.TerritoryHits.Count > 0 &&
-                    cluster.LoadStartedAtUtc > RequestAt(request) && cluster.LoadStartedAtUtc <= pop.AtUtc))
-                {
-                    // A request already followed by duty entry cannot authenticate a late
-                    // in-duty or post-exit status, even if another load later follows it.
-                    continue;
-                }
-
-                var entries = clusters.Where(cluster => cluster.TerritoryHits.Count > 0 &&
-                    !rejectedEntries.Contains(cluster.LoadStartedAtUtc) &&
-                    cluster.LoadStartedAtUtc > pop.AtUtc &&
-                    cluster.LoadStartedAtUtc - pop.AtUtc <= matchWindow).ToArray();
-                if (entries.Length == 0)
+                if (EntriesAfter(pop, clusters, pairs, matchWindow, rejectedEntries) is not { Length: > 0 } entries)
                 {
                     continue;
                 }
@@ -1326,7 +1385,7 @@ public sealed partial record CalibrationDraft(
                     continue;
                 }
 
-                if (entries.Length != 1 || entries[0].TerritoryHits.Select(hit => hit.TerritoryId).Distinct().Count() != 1)
+                if (!OneDuty(entries))
                 {
                     ambiguousEntry = true;
                     continue;
@@ -1379,9 +1438,6 @@ public sealed partial record CalibrationDraft(
                 Entry = PreferredEntry(supported.Select(chain => chain.Entry), clusters),
             };
         }
-
-        private static DateTimeOffset RequestAt(FinderPairHit pair) =>
-            pair.ReplyAtUtc - TimeSpan.FromMilliseconds(pair.ReplyTMs - pair.RequestTMs);
     }
 
     /// <summary>Wall-clock HH:mm in the 显示时区, the clock the player reads the Desktop in.</summary>

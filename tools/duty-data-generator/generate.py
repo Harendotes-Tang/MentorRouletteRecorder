@@ -84,10 +84,10 @@ NAME_MATCHING_PREFERENCES = {944: 69}
 XIVAPI_PAGE_SIZE = 500
 XIVAPI_MAX_PAGES = 10
 
-DATAMINING_CN_CSV = (
-    "https://raw.githubusercontent.com/thewakingsands/ffxiv-datamining-cn/master/"
-    "ContentFinderCondition.csv"
-)
+# The Simplified Chinese names come from this sheet of ffxiv-datamining-cn (game_names.CN_REPOSITORY),
+# fetched from one resolved commit of --cn-ref like the --game-names and --tc-catalogues sources,
+# and that commit is recorded in provenance.datamining_cn.
+DATAMINING_CN_SHEET = "ContentFinderCondition"
 
 # --game-names: the three hosts it reads, all read-only. Every URL is built from these.
 XIVAPI_SITE = "https://v2.xivapi.com"
@@ -235,11 +235,17 @@ def fetch_english_rows(raw_dir: str | None, game_version: str | None = None):
     return rows, urls, hashlib.sha256(blob).hexdigest(), api_version
 
 
-def fetch_chinese_names(raw_dir: str | None):
-    """Returns (names_by_row_id, url, digest). raw_dir None keeps no raw download."""
-    body = http_get(DATAMINING_CN_CSV)
-    keep_raw(raw_dir, "ContentFinderCondition.cn.csv", body)
-    return parse_cn_csv(body.decode("utf-8-sig")), DATAMINING_CN_CSV, hashlib.sha256(body).hexdigest()
+def fetch_chinese_names(raw_dir: str | None, ref: str = "master"):
+    """Returns (names_by_row_id, fetch record, digest). raw_dir None keeps no raw download.
+
+    ref is resolved to one commit first and the CSV is read from that commit, so a shipped
+    catalogue names the exact upstream source it was built from; the fetch record is what
+    fetch_datamining_sheets returns (repository, ref, commit, commit_message, requests).
+    """
+    texts, fetched = fetch_datamining_sheets(
+        game_names.CN_REPOSITORY, ref, (DATAMINING_CN_SHEET,), raw_dir)
+    csv_request = fetched["requests"][-1]
+    return parse_cn_csv(texts[DATAMINING_CN_SHEET]), fetched, csv_request["sha256"]
 
 
 def parse_cn_csv(text: str):
@@ -659,15 +665,17 @@ def build_document(region, language, version, duties, provenance):
     }
 
 
-def make_provenance(urls, digests, counts, api_version):
+def make_provenance(urls, digests, counts, api_version, cn_fetched):
+    """cn_fetched is the ffxiv-datamining-cn fetch record from fetch_chinese_names."""
     return {
         "fetched_at_utc": datetime.datetime.now(datetime.timezone.utc)
         .strftime("%Y-%m-%dT%H:%M:%S.000Z"),
         "xivapi_urls": urls,
         "xivapi_sha256": digests["xivapi"],
         "xivapi_game_version": api_version,
-        "datamining_cn_url": DATAMINING_CN_CSV,
+        "datamining_cn_url": cn_fetched["requests"][-1]["url"],
         "datamining_cn_sha256": digests["cn"],
+        "datamining_cn": game_names.datamining_provenance(cn_fetched),
         "row_counts": counts,
         "note": (
             "Raw downloads are kept outside the repository; only their SHA-256 digests are "
@@ -891,7 +899,8 @@ def add_game_names_arguments(parser):
     parser.add_argument("--tc-ref", default="main",
                         help="--game-names / --tc-catalogues: ffxiv-datamining-tc branch or commit")
     parser.add_argument("--cn-ref", default="master",
-                        help="--game-names: ffxiv-datamining-cn branch or commit")
+                        help="ordinary run / --game-names: ffxiv-datamining-cn branch or commit, "
+                             "resolved to one commit that provenance records")
 
 
 def check_game_names_arguments(parser, args):
@@ -1033,8 +1042,9 @@ def main(argv):
         return 1
 
     try:
-        chinese_names, cn_url, cn_digest = fetch_chinese_names(raw_dir)
-    except (urllib.error.URLError, ValueError, OSError) as error:
+        chinese_names, cn_fetched, cn_digest = fetch_chinese_names(raw_dir, args.cn_ref)
+    except (urllib.error.URLError, ValueError, OSError, http.client.HTTPException, KeyError,
+            TypeError, AttributeError) as error:
         print("FAILED to fetch the ffxiv-datamining-cn CSV: %s" % error, file=sys.stderr)
         print("no file was written; the existing data/duties/*.json are unchanged",
               file=sys.stderr)
@@ -1056,7 +1066,7 @@ def main(argv):
         "cn_duties": len(cn_duties),
     }
     provenance = make_provenance(
-        urls, {"xivapi": xivapi_digest, "cn": cn_digest}, counts, api_version)
+        urls, {"xivapi": xivapi_digest, "cn": cn_digest}, counts, api_version, cn_fetched)
     provenance["name_matching"] = {
         "fields": XIVAPI_FIELDS, "fetched_at_utc": provenance["fetched_at_utc"],
         "xivapi_game_version": api_version, "xivapi_urls": urls,
@@ -1065,7 +1075,7 @@ def main(argv):
 
     print("raw downloads:      %s" % (raw_dir or "not kept (dry run)"))
     print("xivapi rows:        %d (%d request(s))" % (len(english_rows), len(urls)))
-    print("datamining-cn rows: %d (1 request)" % len(chinese_names))
+    print("datamining-cn rows: %d (commit %s)" % (len(chinese_names), cn_fetched["commit"]))
     print("global duties:      %d" % len(global_duties))
     print("cn duties:          %d" % len(cn_duties))
     for size, count in sorted(party_size_counts(cn_duties).items(), key=lambda item: str(item[0])):

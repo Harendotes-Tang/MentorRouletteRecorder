@@ -170,7 +170,7 @@ public sealed class CrashRecoveryServiceTests
     /// statistic and the review list leave out, and that no later restart closes again because the
     /// restart marker already exists. The run vanished for good. The undo is refused and nothing is
     /// written; the player still settles the run with an ordinary correction. The same holds for a
-    /// run that never entered a duty, which the undo would turn into a row the rules refuse.
+    /// run that never entered a duty: the undo would leave it in the same in-flight shape.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -236,6 +236,8 @@ public sealed class CrashRecoveryServiceTests
             NewId(), fixture.RunId, repaired.Revision, "撤销修复")));
 
         Assert.Equal(ErrorCodes.UndoNotAllowed, error.Code);
+        // Undoing it would count a duty that was never entered as an attempt (audit 2026-12-02, X4-6).
+        Assert.Equal("mutation.undo.system_entry_repair", error.Text?.Key);
         Assert.Equal(repaired, host.Runs.Get(fixture.RunId));
     }
 

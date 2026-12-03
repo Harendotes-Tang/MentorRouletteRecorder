@@ -8,7 +8,7 @@ Translate {
     id: root
 
     /// The list's MotionDragRipple.
-    property QtObject group: null
+    property MotionDragRipple group: null
     /// This item's index in the list.
     property int index: -1
     /// True for a vertical list (the lean is along y).

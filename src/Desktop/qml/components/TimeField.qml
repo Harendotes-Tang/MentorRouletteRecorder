@@ -188,6 +188,8 @@ StyledTextField {
                     height: 120
                     visibleItemCount: 5
                     wrap: true
+                    // The values are not faded towards the edges, so the wheel cuts them there.
+                    clip: true
                     // Accumulate high-resolution wheel deltas; a partial notch
                     // must not jump a whole hour/minute on every event.
                     property real wheelRemainder: 0
@@ -212,13 +214,16 @@ StyledTextField {
                         required property var modelData
                         required property int index
                         objectName: wheel.objectName + "Value" + index
+                        textFormat: Text.PlainText
                         text: field.pad(modelData)
-                        color: Theme.textPrimary
+                        // The value under the bar is the one picked; the others are quieter
+                        // the further they lie from it, by colour, never faded (ui-design §6.4).
+                        color: Math.abs(Tumbler.displacement) < 0.5 ? Theme.textPrimary
+                             : Math.abs(Tumbler.displacement) < 1.5 ? Theme.textSecondary : Theme.textMuted
                         font.pixelSize: Theme.fs(index === wheel.currentIndex ? 15 : 12)
                         font.weight: index === wheel.currentIndex ? Font.DemiBold : Font.Normal
                         font.family: Theme.figureFamily
                         font.features: ({ "tnum": 1 })
-                        opacity: 1.0 - Math.abs(Tumbler.displacement) / (wheel.visibleItemCount / 2)
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         TapHandler {

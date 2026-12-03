@@ -116,6 +116,7 @@ MotionDialog {
 
                         Text {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: "· " + noteItem.modelData.title
                             color: Theme.textPrimary
                             font.pixelSize: Theme.fs(13)
@@ -126,6 +127,7 @@ MotionDialog {
                         Text {
                             Layout.fillWidth: true
                             Layout.leftMargin: 12
+                            textFormat: Text.PlainText
                             text: noteItem.modelData.body
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fs(12)

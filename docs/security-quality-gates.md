@@ -12,8 +12,12 @@ pwsh -NoProfile -File scripts/verify.ps1 -Configuration Release
 pwsh -NoProfile -File scripts/package.ps1 -Configuration Release -Verify
 ```
 
-完整验证还包括静态隐私/架构边界、检查器正反例、实际 TRX/Qt 测试结果、cppcheck、
-监听/载荷/许可等已有检查。TRX 缺关键计数、整组跳过、逐项与汇总不一致，以及关键 Qt
+完整验证还包括：环境自检（不得有遗留的 MentorRecorder 进程）；静态隐私边界（含 QML 文字格式规则 `TXT-001`）与架构边界；
+随包全部协议档案的校验；内置导入模板与 `generate-import-templates.py --check` 的一致性；`tools/` 下全部 Python 自测
+（含检查器正反例，运行前逐个导入 `tools/requirements-ci.txt` 所列的包，缺一即失败）；实际 TRX/Qt 测试结果；
+全量 QML/JS 检查（任何警告即失败）；cppcheck；监听、`LIVE_CAPTURE_STATUS`、注入载荷与许可材料检查；
+以及构建目录部署了离线 OCR 时的 OCR 运行验证（未部署时记为跳过，该次运行不评定 `PUBLIC_DISTRIBUTION_READY`）。
+各关卡的顺序与编号见 `scripts/verify.ps1` 的说明。TRX 缺关键计数、整组跳过、逐项与汇总不一致，以及关键 Qt
 集成缺少实际完成日志都按失败处理。测试结果写入独立的 `artifacts/test-results/run-*`。
 cppcheck 缺工具、超时、错误 XML 或硬错误也会失败；风格提示仍按已有政策单列。
 
@@ -31,7 +35,8 @@ pwsh -NoProfile -File scripts/security-quality.ps1 -Phase Release
 ```
 
 以上检查只读 GitHub，不修改分支保护、扫描服务、令牌权限、发布或 Git hooks。
-仓库策略在 `tools/security-quality/policy.json`：准确提交的必需 CI 和 Dependabot 为必需，
+仓库策略在 `tools/security-quality/policy.json`：准确提交的必需 CI（`Release verification (scripts/verify.ps1)`、
+`Markdown lint` 与 `Security and quality checker tests` 三项）和 Dependabot 为必需，
 实际已启用的代码/密钥扫描也纳入合入/发布检查。无法查明配置不能当作未启用；
 没有分析、权限不足、接口出错及检查未完成均不得标记 PASS。
 

@@ -128,6 +128,7 @@ Card {
         text: parse.maintainer
               ? qsTr("采集器未报告数据读取计数（未连接，或对端是更早的版本）。此处不显示任何数字。")
               : qsTr("暂时没有读取统计。后台服务可能尚未连接，或需要更新软件。")
+        textFormat: Text.PlainText
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(12)
         wrapMode: Text.WordWrap
@@ -223,6 +224,7 @@ Card {
                 Text {
                     Layout.fillWidth: true
                     text: metric.modelData.label
+                    textFormat: Text.PlainText
                     color: Theme.eorzea ? Theme.textSecondary : Theme.textMuted
                     font.pixelSize: Theme.fs(11)
                     elide: Text.ElideRight
@@ -289,6 +291,7 @@ Card {
                         Layout.preferredWidth: 64
                         Layout.alignment: Qt.AlignTop
                         text: failureRow.modelData.at_utc ? Runtime.fmt.localTime(failureRow.modelData.at_utc) : Runtime.fmt.dash()
+                        textFormat: Text.PlainText
                         color: Theme.textSecondary
                         font.pixelSize: Theme.fs(12)
                         font.family: Theme.figureFamily
@@ -350,6 +353,7 @@ Card {
             Layout.topMargin: 8
             visible: parse.hiddenFailures > 0
             text: qsTr("另有 %1 条更早的失败未列出，都不会生成记录。").arg(parse.hiddenFailures)
+            textFormat: Text.PlainText
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(11)
             wrapMode: Text.WordWrap

@@ -19,6 +19,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTest>
 
@@ -100,6 +101,7 @@ private Q_SLOTS:
     void communityDetailActionsStayInsideThePane_data();
     void communityDetailActionsStayInsideThePane();
     void communityNamesAndExplanationsStayReadable();
+    void communityStagePresetsStoreOneSpelling();
     void overviewAchievementCardStaysCompact_data();
     void overviewAchievementCardStaysCompact();
     void captureToolNamesWrap();
@@ -243,6 +245,35 @@ void TranslatedLayoutTests::communityNamesAndExplanationsStayReadable()
     // "Change the number (1–16) for a different sound" no longer fits one line of the menu.
     QVERIFY(scene.item(QStringLiteral("actionMenuSub_sound"), true)->property("lineCount").toInt() >= 2);
     QVERIFY(saveEvidence(scene.mainWindow(), QStringLiteral("community-insert-en")));
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// The BOSS / 阶段 presets read in the interface language, but what is saved is one spelling for
+// every language: an entry written under English publishes 「BOSS 2」, not "Boss 2" (audit
+// 2026-12-02, R2b-3).
+void TranslatedLayoutTests::communityStagePresetsStoreOneSpelling()
+{
+    Scene scene;
+    QObject *dialog = openCommunityAt(scene, 1600, QStringLiteral("en"));
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, qmlList(dialog->property("localRows")).at(4))));
+    QObject *editor = dialog->findChild<QObject *>(QStringLiteral("dutyCommunityEditor"));
+    QVERIFY(editor);
+    // 不限, 自定义, then 小怪 1, BOSS 1, 小怪 2, BOSS 2, ...
+    const QVariantMap bossTwo = qmlMap(qmlList(editor->property("stageChoices")).at(5));
+    const QVariantMap trashOne = qmlMap(qmlList(editor->property("stageChoices")).at(2));
+    QCOMPARE(bossTwo.value(QStringLiteral("label")).toString(), QStringLiteral("Boss 2"));
+    // Nothing reaches the backend: only what the form hands over is checked.
+    scene.backend.heldCommunityAction = QStringLiteral("save");
+    QSignalSpy saved(editor, SIGNAL(saved(QVariant)));
+    for (const auto &[choice, stored] : {std::pair{bossTwo, QStringLiteral("BOSS 2")},
+                                         std::pair{trashOne, QString::fromUtf8("小怪 1")}}) {
+        editor->setProperty("stageChoice", choice.value(QStringLiteral("key")));
+        QVERIFY(QMetaObject::invokeMethod(editor, "save"));
+        QVERIFY(!saved.isEmpty());
+        const QVariantMap value = qmlMap(saved.takeLast().constFirst());
+        QCOMPARE(qmlMap(value.value(QStringLiteral("content"))).value(QStringLiteral("boss")).toString(), stored);
+    }
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

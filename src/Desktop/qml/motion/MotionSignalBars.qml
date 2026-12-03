@@ -28,7 +28,8 @@ Row {
     // 0..1 through the current pulse.
     property real phase: 0
     readonly property bool pulsing: pulse.running
-    readonly property bool presentable: visible && (!Window.window || Window.window.visible)
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
 
     // One bar's brightness, 0..1, at `u` (0..1) through its own pulse, read
     // from the video: rise, hold, long fade, rest.

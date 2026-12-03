@@ -119,6 +119,7 @@ InsetBox {
             objectName: "characterIdentityHeading_" + prompt.region
             Layout.fillWidth: true
             // A bound character is already counted: its prompt only offers a name.
+            textFormat: Text.PlainText
             text: prompt.unbound ? qsTr("发现了一个还没有登记的角色") : qsTr("给「原有记录」起个名字")
             color: Theme.textPrimary
             font.pixelSize: Theme.fs(13)
@@ -128,6 +129,7 @@ InsetBox {
         Text {
             objectName: "characterIdentityBody_" + prompt.region
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: !prompt.unbound
                   ? qsTr("软件已经认出这个角色，新记录照常计入「原有记录」，已有记录和成就进度不变。给它起个名字，以后有多个角色时更容易区分。")
                     + "\n" + qsTr("如果认错了角色，可在「设置 › 成就」解除绑定。")
@@ -145,6 +147,7 @@ InsetBox {
         Text {
             Layout.fillWidth: true
             visible: prompt.pending.length > 1
+            textFormat: Text.PlainText
             text: qsTr("另外还有 %Ln 个角色等待说明，回答完这一个再问下一个。", "", prompt.pending.length - 1)
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(11)
@@ -186,6 +189,7 @@ InsetBox {
             objectName: "characterIdentityOnly_" + prompt.region
             Layout.fillWidth: true
             visible: prompt.oneProfile && prompt.registrationProfileId === 0
+            textFormat: Text.PlainText
             text: prompt.oneProfile
                 ? qsTr("已有的角色：「%1」").arg(prompt.names.label(prompt.profiles[0]))
                 : ""
@@ -251,6 +255,7 @@ InsetBox {
             objectName: "characterIdentityError_" + prompt.region
             Layout.fillWidth: true
             visible: prompt.errorText.length > 0
+            textFormat: Text.PlainText
             text: prompt.errorText
             color: Theme.red
             font.pixelSize: Theme.fs(12)

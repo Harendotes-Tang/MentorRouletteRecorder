@@ -326,7 +326,7 @@ Rectangle {
                 readonly property Item chosen: {
                     for (let i = 0; i < tabRepeater.count; ++i) {
                         const tab = tabRepeater.itemAt(i)
-                        if (tab && tab.modelData.value === root.activeTab) return tab
+                        if (tab && tabRepeater.model[i].value === root.activeTab) return tab
                     }
                     return null
                 }
@@ -393,6 +393,7 @@ Rectangle {
 
                         Text {
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: tabItem.modelData.label
                             color: tabItem.covered
                                    ? (Theme.eorzea ? Theme.headingColor : Theme.accent)
@@ -523,6 +524,7 @@ Rectangle {
 
                         Text {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: infoField.modelData.k
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fs(11)
@@ -633,6 +635,7 @@ Rectangle {
                     objectName: "detailNoteImageError"
                     Layout.fillWidth: true
                     visible: root.noteImageError.length > 0
+                    textFormat: Text.PlainText
                     text: root.noteImageError
                     color: Theme.red
                     font.pixelSize: Theme.fs(12)
@@ -693,6 +696,7 @@ Rectangle {
                         anchors.right: parent.right
                         anchors.margins: 12
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: {
                             if (root.runData.manually_created)
                                 return qsTr("手动记录，没有网络事件。")
@@ -740,6 +744,7 @@ Rectangle {
                                 spacing: 8
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: root.showRawTokens
                                           ? (eventEntry.modelData.event_type || Runtime.fmt.dash())
                                           : Theme.live(Runtime.fmt.runEventLabel(eventEntry.modelData.event_type || ""))
@@ -765,6 +770,7 @@ Rectangle {
                                 Item { Layout.fillWidth: true }
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: Runtime.fmt.localTime(eventEntry.modelData.observed_at_utc)
                                     color: Theme.textSecondary
                                     font.pixelSize: Theme.fs(12)
@@ -828,6 +834,7 @@ Rectangle {
 
                 Text {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: Runtime.app.maintainerToolsVisible
                           ? qsTr("默认不保存完整报文，仅保留操作码、方向、哈希与解析字段。")
                           : qsTr("这里显示事件名称和发生时间，不保存完整的网络消息。")
@@ -873,6 +880,7 @@ Rectangle {
 
                     Text {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: root.reflection
                               ? Runtime.fmt.localDateTime(root.reflection.updated_at_utc) : ""
                         color: Theme.textSecondary
@@ -974,6 +982,7 @@ Rectangle {
                                 spacing: 8
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: root.showRawTokens
                                           ? qsTr("rev %1 \u2192 %2")
                                             .arg(Math.max(0, Number(revisionBox.modelData.revision || 1) - 1))
@@ -990,6 +999,7 @@ Rectangle {
                                 Item { Layout.fillWidth: true }
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: Runtime.fmt.localDateTime(revisionBox.modelData.changed_at_utc)
                                     color: Theme.textSecondary
                                     font.pixelSize: Theme.fs(12)
@@ -1001,6 +1011,7 @@ Rectangle {
 
                             Text {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: root.showRawTokens
                                       ? (revisionBox.modelData.change_kind || Runtime.fmt.dash())
                                       : Theme.live(Runtime.fmt.changeKindLabel(revisionBox.modelData.change_kind || ""))
@@ -1042,6 +1053,7 @@ Rectangle {
 
                                     Text {
                                         Layout.preferredWidth: 74
+                                        textFormat: Text.PlainText
                                         text: Theme.live(Runtime.fmt.fieldLabel(modelData.field || ""))
                                         color: Theme.textSecondary
                                         font.pixelSize: Theme.fs(11)
@@ -1141,6 +1153,7 @@ Rectangle {
 
                 Text {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: root.showRawTokens
                           ? qsTr("修订记录只增不改；撤销同样作为一条新修订写入。")
                           : qsTr("修改记录只增不改；撤销也会作为一次新的修改记下来。")

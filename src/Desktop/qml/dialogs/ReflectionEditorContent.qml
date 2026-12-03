@@ -100,6 +100,7 @@ ColumnLayout {
             Text {
                 Layout.fillWidth: true
                 visible: !!formViewport.dialog.recovery && formViewport.dialog.recovery.error.length > 0
+                textFormat: Text.PlainText
                 text: formViewport.dialog.recovery ? formViewport.dialog.recovery.error : ""
                 color: Theme.red
                 font.pixelSize: Theme.fs(12)
@@ -280,6 +281,7 @@ ColumnLayout {
                             spacing: 2
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: summaryItem.modelData.k
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(11)
@@ -314,6 +316,7 @@ ColumnLayout {
                 spacing: 12
 
                 Text {
+                    textFormat: Text.PlainText
                     text: formViewport.dialog.mood === "unknown" ? qsTranslate("ReflectionDialog", "这次感觉 · 未记录") : qsTranslate("ReflectionDialog", "这次感觉")
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(12)
@@ -419,6 +422,7 @@ ColumnLayout {
                 objectName: "reflectionNoteImageError"
                 Layout.fillWidth: true
                 visible: formViewport.dialog.noteImageError.length > 0
+                textFormat: Text.PlainText
                 text: formViewport.dialog.noteImageError
                 color: Theme.red
                 font.pixelSize: Theme.fs(12)
@@ -428,6 +432,7 @@ ColumnLayout {
             Text {
                 Layout.fillWidth: true
                 visible: formViewport.dialog.errorText.length > 0
+                textFormat: Text.PlainText
                 text: formViewport.dialog.errorText
                 color: Theme.red
                 font.pixelSize: Theme.fs(12)
@@ -464,6 +469,7 @@ ColumnLayout {
         }
 
         Text {
+            textFormat: Text.PlainText
             text: formViewport.dialog.askingResult ? qsTranslate("ReflectionDialog", "结束后自动询问") : qsTranslate("ReflectionDialog", "通关后提醒记笔记")
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)

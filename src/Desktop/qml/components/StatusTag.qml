@@ -22,7 +22,9 @@ Rectangle {
     color: Theme.tagBackground(variant)
     border.width: Theme.eorzea ? 1 : 0
     border.color: Theme.tagBorder(variant)
-    Behavior on color { ColorAnimation { duration: Theme.motionControl } }
+    // Animated only while it can be seen (a hidden window or item lands at once), as AppButton does.
+    readonly property bool feedbackVisible: visible && (!Window.window || Window.window.visible)
+    Behavior on color { enabled: Theme.motion && root.feedbackVisible; ColorAnimation { duration: Theme.motionControl } }
 
     RowLayout {
         id: row

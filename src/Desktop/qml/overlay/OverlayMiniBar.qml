@@ -179,6 +179,7 @@ Item {
             }
             Text {
                 visible: root.ov.deltaText.length > 0
+                textFormat: Text.PlainText
                 text: root.ov.deltaText
                 color: root.ov.underAverage ? root.ov.ok : root.ov.warn
                 font.pixelSize: Theme.fs(11)
@@ -188,6 +189,7 @@ Item {
             }
             Text {
                 objectName: "floatingMiniElapsed"
+                textFormat: Text.PlainText
                 text: root.ov.elapsedText
                 color: root.ov.completed ? root.ov.ok : root.ov.matched ? root.ov.accent
                      : root.ov.ended ? Theme.textSecondary : Theme.textPrimary

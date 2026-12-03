@@ -196,6 +196,44 @@ public sealed class CaptureDutyPhaseProbeTests
         }
     }
 
+    /// <summary>
+    /// Audit 2026-12-02, A2b-2. A probe started right after the client, while its build cannot be
+    /// read yet, is told to wait and retry like any other trace, not that its client is unsupported.
+    /// </summary>
+    [Fact]
+    public void AProbeStartedBeforeTheClientsBuildIsReadableIsToldToWaitRatherThanUnsupported()
+    {
+        using var directory = new TempDirectory("DutyPhaseTrace");
+        var path = Path.Combine(directory.Path, "early.jsonl");
+        const int pid = 42;
+        var game = new GameProcessLocator(
+            new FakeGameProcessProvider().Add(GameProcessLocator.Dx11ProcessName, pid, path: @"D:\SdoA\game\ffxiv_dx11.exe"),
+            new FakeGameFileReader());
+        using var output = new StringWriter();
+        using var status = new StringWriter();
+        using var input = new MarkerInput();
+        var services = new CaptureTraceServices
+        {
+            Npcap = new NpcapDetector(FakeNpcapEnvironment.Healthy()),
+            Game = game,
+            Adapters = new AdapterEnumerator(
+                new FakeAdapterProvider().Add("wifi", "Wi-Fi", addresses: "192.168.1.2"),
+                new FakeProcessTcpTable().With(pid, "192.168.1.2")),
+            SourceFactory = () => new ProbeSource(CaptureTraceRunner.LiveSourceKind),
+            Output = output,
+            Status = status,
+            Markers = input,
+            InstallCancelHandler = false,
+        };
+        var args = CommandLineOptions.Parse(new[] { "--capture-trace", path, "--duty-phase-probe",
+            "--duration-seconds", "1" });
+
+        Assert.Equal(1, CaptureTraceCli.RunCapture(args, services));
+        Assert.Contains(CaptureTraceRunner.GameIdentityRefusal, output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(CaptureTraceRunner.DutyPhaseProbeRefusal, output.ToString(), StringComparison.Ordinal);
+        Assert.False(File.Exists(path));
+    }
+
     private static byte[] Action(uint target = Npc)
     {
         var payload = new byte[124];
@@ -221,9 +259,9 @@ public sealed class CaptureDutyPhaseProbeTests
             TargetActor = target,
         };
 
-    private sealed class ProbeSource : ICaptureSource
+    private sealed class ProbeSource(string kind = "synthetic") : ICaptureSource
     {
-        public string Kind => "synthetic";
+        public string Kind => kind;
         public bool IsRunning => true;
         public bool ReadsGameExecutable => false;
         public void Start(CaptureStartOptions options, ICaptureSourceObserver observer) =>

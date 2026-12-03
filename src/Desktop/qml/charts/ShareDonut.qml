@@ -401,6 +401,7 @@ GridLayout {
 
                     Text {
                         objectName: "shareDonutCount" + legendRow.index
+                        textFormat: Text.PlainText
                         text: root.countText(legendRow.modelData.count)
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fs(12)
@@ -413,6 +414,7 @@ GridLayout {
                     Text {
                         objectName: "shareDonutShare" + legendRow.index
                         Layout.preferredWidth: 46
+                        textFormat: Text.PlainText
                         text: root.shareText(legendRow.modelData.count)
                         color: Theme.textSecondary
                         font.pixelSize: Theme.fs(12)
@@ -476,6 +478,7 @@ GridLayout {
             Text {
                 id: zeroCount
                 Layout.alignment: zeroLabel.lineCount > 1 ? Qt.AlignTop : Qt.AlignVCenter
+                textFormat: Text.PlainText
                 text: root.countText(0)
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)

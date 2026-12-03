@@ -662,6 +662,24 @@ void StatisticsOverlayTests::customizePanelTogglesFromTheTitleBar()
     QTRY_VERIFY(scene.item(QStringLiteral("floatingDragHandle_jobs"), true)->hasActiveFocus());
     QTest::keyClick(scene.floating(), Qt::Key_Up);
     QTRY_COMPARE(scene.overlay()->modules().indexOf(QStringLiteral("jobs")), 3);
+    // A drag cancelled while the grip is still held - Esc closes the panel - moves nothing
+    // (audit 2026-12-02, L3-2).
+    const auto order = scene.overlay()->modules();
+    auto *carried = scene.item(QStringLiteral("floatingDragHandle_jobs"), true);
+    QVERIFY(carried);
+    const QPoint pressed = carried->mapToScene(carried->boundingRect().center()).toPoint();
+    QTest::mousePress(scene.floating(), Qt::LeftButton, Qt::NoModifier, pressed);
+    for (int step = 1; step <= 8; ++step)
+        QTest::mouseMove(scene.floating(), pressed + QPoint(0, step * 10));
+    QTRY_VERIFY(scene.item(QStringLiteral("floatingModuleDropLine"))->property("shown").toBool());
+    QTest::keyClick(scene.floating(), Qt::Key_Escape);
+    QTRY_VERIFY(!panelOpen());
+    QTest::mouseRelease(scene.floating(), Qt::LeftButton, Qt::NoModifier, pressed + QPoint(0, 80));
+    QTest::qWait(300);
+    QCOMPARE(scene.overlay()->modules(), order);
+    QVERIFY(QMetaObject::invokeMethod(button, "forceActiveFocus"));
+    QTest::keyClick(scene.floating(), Qt::Key_Space);
+    QTRY_VERIFY(panelOpen());
     // Locking closes the panel: the locked float shows content only.
     scene.overlay()->setLocked(true);
     QTRY_VERIFY(!panelOpen());
@@ -2022,9 +2040,17 @@ void StatisticsOverlayTests::sharedSnapshotsRefreshWithoutOpeningTheMainPage()
     QVERIFY(state);
     QTRY_COMPARE(state->property("text").toString(), QStringLiteral("%1/%2")
                  .arg(scene.overlay()->dungeons()->totalCompletedCount()).arg(scene.overlay()->dungeons()->totalAttemptCount()));
+    // New records reach the floating window's shared snapshot on a dashboard refresh. An answer
+    // identical to the rows held is quiet (no reset, no countChanged), so the records change first.
+    const int attemptsBefore = scene.overlay()->dungeons()->totalAttemptCount();
+    scene.backend.resetRuns(datedAttemptRuns());
+    QVERIFY(attemptsBefore != 4);
     QSignalSpy refreshed(scene.overlay()->dungeons(), &mr::StatsRowsModel::countChanged);
     scene.app->refreshDashboard();
-    QTRY_VERIFY(refreshed.count() > 0);
+    QTRY_COMPARE(scene.overlay()->dungeons()->totalAttemptCount(), 4);
+    QVERIFY(refreshed.count() > 0);
+    QTRY_COMPARE(state->property("text").toString(), QStringLiteral("%1/%2")
+                 .arg(scene.overlay()->dungeons()->totalCompletedCount()).arg(4));
     scene.overlay()->setModules({"current_duty", "elapsed", "progress"});
     scene.backend.setLiveMode(mr::MockBackend::LiveMode::Entered);
     QTRY_VERIFY(!scene.app->currentRun().value(QStringLiteral("run")).toMap().isEmpty());

@@ -88,6 +88,28 @@ Item {
     }
     onTopLimitChanged: reloadRows()
 
+    // The 出现次数 bars rise one after another when the page is entered, within
+    // Theme.motionListReveal; bars a later reload builds (new statistics, a
+    // language switch) take their length without rising again (audit
+    // 2026-12-02, K3-3).
+    property bool barsEntering: false
+    signal barsEnter()
+    function enterBars() {
+        barsEntering = true
+        barsEntryWindow.restart()
+        barsEnter()
+    }
+    Timer {
+        id: barsEntryWindow
+        interval: Theme.motionListReveal
+        onTriggered: page.barsEntering = false
+    }
+    Connections {
+        target: dungeonAttemptsCard.pageHost
+        enabled: dungeonAttemptsCard.pageHost !== null
+        function onEntered() { page.enterBars() }
+    }
+
     Connections {
         target: Runtime.app.dungeons
         function onCountChanged() {
@@ -356,19 +378,26 @@ Item {
                             }
 
                             StatBar {
+                                id: attemptBar
+                                objectName: "dungeonAttemptBar"
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 8
                                 opacity: barHover.hovered ? 1.0 : 0.92
                                 // The bars fill one after another, top row first.
-                                growsIn: true
-                                delay: Math.min(attemptRow.index, 12) * Theme.motionRowStagger
+                                growsIn: page.barsEntering
+                                delay: attemptBar.staggered(attemptRow.index, page.rowsCache.length)
                                 ratio: Number(attemptRow.modelData.attempt_count || 0)
                                        / Math.max(1, Runtime.app.dungeons.maxAttemptCount)
+                                Connections {
+                                    target: page
+                                    function onBarsEnter() { attemptBar.grow() }
+                                }
                             }
 
                             Text {
                                 Layout.preferredWidth: 72
                                 horizontalAlignment: Text.AlignRight
+                                textFormat: Text.PlainText
                                 text: qsTr("%1  %2%").arg(attemptRow.modelData.attempt_count || 0)
                                                       .arg(Math.round(1000 * Number(attemptRow.modelData.attempt_count || 0)
                                                                       / Math.max(1, Runtime.app.dungeons.totalAttemptCount)) / 10)
@@ -420,6 +449,7 @@ Item {
                                 objectName: "dungeonTableHeader" + index
                                 Layout.preferredWidth: modelData.width
                                 Layout.fillWidth: modelData.width === 120
+                                textFormat: Text.PlainText
                                 text: modelData.label
                                 // workbench `.table th`: t6, regular, text-3.
                                 color: Theme.eorzea ? Theme.gold : Theme.textMuted
@@ -512,6 +542,7 @@ Item {
 
                                 Text {
                                     Layout.preferredWidth: 36
+                                    textFormat: Text.PlainText
                                     text: String(dungeonRow.modelData.attempt_count || 0)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(12)
@@ -527,6 +558,7 @@ Item {
                                 Text {
                                     objectName: "dungeonRowJoinedInProgress"
                                     Layout.preferredWidth: page.joinedColumnWidth
+                                    textFormat: Text.PlainText
                                     text: String(dungeonRow.modelData.joined_in_progress_count || 0)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(12)
@@ -538,6 +570,7 @@ Item {
 
                                 Text {
                                     Layout.preferredWidth: 52
+                                    textFormat: Text.PlainText
                                     text: Runtime.fmt.percent(dungeonRow.modelData.completion_rate)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(12)
@@ -549,6 +582,7 @@ Item {
 
                                 Text {
                                     Layout.preferredWidth: 58
+                                    textFormat: Text.PlainText
                                     text: Runtime.fmt.duration(dungeonRow.modelData.avg_duration_ms)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(12)

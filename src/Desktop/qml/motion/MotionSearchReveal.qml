@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // A search field and its result panel. Focusing brightens the field's rim;
@@ -64,7 +65,8 @@ Item {
     readonly property int matchCount: matches.length
     readonly property int currentIndex: matchCount > 0 ? matches[0] : -1
     readonly property bool open: focused && matchCount > 0
-    readonly property bool presentable: visible && (!Window.window || Window.window.visible)
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
     readonly property bool plays: animated && duration > 0 && presentable
 
     signal picked(int index, string text)
@@ -77,13 +79,38 @@ Item {
     function escaped(text) {
         return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     }
-    function marked(text) {
-        const needle = query.trim()
-        const at = needle.length > 0 ? String(text).toLowerCase().indexOf(needle.toLowerCase()) : -1
-        if (at < 0)
+    // The first match of `needle` in `text` as [start, end) in `text` itself.
+    // Lower-casing can change a string's length ("İ" becomes two characters),
+    // so the bounds are found on the original text, not on its lower-case copy.
+    function matchRange(text, needle) {
+        const wanted = needle.toLowerCase()
+        if (wanted.length === 0)
+            return null
+        for (let start = 0; start < text.length; ++start) {
+            if (!text.substring(start).toLowerCase().startsWith(wanted))
+                continue
+            for (let end = start + 1; end <= text.length; ++end) {
+                const lowered = text.substring(start, end).toLowerCase()
+                if (lowered === wanted)
+                    return [start, end]
+                if (lowered.length >= wanted.length)
+                    break
+            }
+        }
+        return null
+    }
+    function marked(value) {
+        const text = String(value)
+        const range = matchRange(text, query.trim())
+        if (!range)
             return escaped(text)
-        return escaped(text.substring(0, at)) + "<b>" + escaped(text.substring(at, at + needle.length))
-            + "</b>" + escaped(text.substring(at + needle.length))
+        return escaped(text.substring(0, range[0])) + "<b>" + escaped(text.substring(range[0], range[1]))
+            + "</b>" + escaped(text.substring(range[1]))
+    }
+    // For a host's Enter key: picks the highlighted (first) match.
+    function pickCurrent() {
+        if (open && currentIndex >= 0)
+            picked(currentIndex, String(items[currentIndex]))
     }
     // Position of index `i` among the matches (top = 0), or -1.
     function rank(i) { return matches.indexOf(i) }
@@ -202,6 +229,12 @@ Item {
                     width: rows.width
                     height: root.rowHeight * openness
                     clip: true
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: String(row.modelData)
+                    Accessible.ignored: !row.matched || !root.open
+                    Accessible.selectable: true
+                    Accessible.selected: row.current
+                    Accessible.onPressAction: if (row.matched && root.open) root.picked(row.index, String(row.modelData))
 
                     onMatchedChanged: {
                         if (!root.plays) {
@@ -261,6 +294,7 @@ Item {
                             elide: Text.ElideRight
                             textFormat: Text.StyledText
                             text: root.marked(String(row.modelData))
+                            Accessible.ignored: true
                             font: root.font
                             color: row.current ? root.textColor : Qt.tint(root.textColor, Qt.rgba(0.55, 0.55, 0.6, 0.25))
                         }

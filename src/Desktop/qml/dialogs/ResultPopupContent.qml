@@ -62,6 +62,7 @@ ColumnLayout {
             OverlayIcon { name: "clock"; color: Theme.textSecondary; Layout.alignment: Qt.AlignVCenter }
             Text {
                 Layout.leftMargin: -1
+                textFormat: Text.PlainText
                 text: popup.whenText
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(11.5)
@@ -82,6 +83,7 @@ ColumnLayout {
                     onClicked: popup.dialog.pageQueue(-1)
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: (popup.dialog.queueIndex + 1) + " / " + popup.dialog.queueCount
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(11)
@@ -151,6 +153,7 @@ ColumnLayout {
         Text {
             Layout.fillWidth: true
             visible: !!popup.dialog.recovery && popup.dialog.recovery.error.length > 0
+            textFormat: Text.PlainText
             text: popup.dialog.recovery ? popup.dialog.recovery.error : ""
             color: Theme.red
             font.pixelSize: Theme.fs(12)
@@ -174,6 +177,7 @@ ColumnLayout {
                 Layout.alignment: Qt.AlignVCenter
                 OverlayIcon { name: "timer"; color: Theme.textSecondary }
                 Text {
+                    textFormat: Text.PlainText
                     text: Runtime.fmt.duration(popup.run.duration_ms)
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(12.5)
@@ -333,12 +337,15 @@ ColumnLayout {
                     rotation: resultMarkPop.markAngle
                     MotionPop {
                         id: resultMarkPop
+                        objectName: "popupResultMarkPop"
                         animated: Theme.motion && (!popup.Window.window || popup.Window.window.visible)
                         duration: Theme.motionBurst
                     }
+                    // Only an answer swings the mark in: paging to an item whose result was
+                    // recorded long ago also ends `asking`, and that mark is simply there.
                     Connections {
-                        target: popup
-                        function onAskingChanged() { if (!popup.asking) resultMarkPop.play() }
+                        target: popup.dialog
+                        function onAnsweredChanged() { if (popup.dialog.answered) resultMarkPop.play() }
                     }
                     OverlayIcon {
                         anchors.centerIn: parent
@@ -370,6 +377,7 @@ ColumnLayout {
                     // colour tells the new count from the old one.
                     Text {
                         objectName: "popupProgressFrom"
+                        textFormat: Text.PlainText
                         text: String(popup.dialog.progressFrom)
                         color: Theme.textSecondary
                         font: progressTo.font
@@ -383,6 +391,7 @@ ColumnLayout {
                     Text {
                         id: progressTo
                         objectName: "popupProgressTo"
+                        textFormat: Text.PlainText
                         text: String(popup.dialog.progressTo)
                         color: ov.accent
                         font.family: Theme.numFamily
@@ -528,6 +537,7 @@ ColumnLayout {
         Text {
             Layout.fillWidth: true
             visible: popup.dialog.errorText.length > 0
+            textFormat: Text.PlainText
             text: popup.dialog.errorText
             color: Theme.red
             font.pixelSize: Theme.fs(12)
@@ -563,7 +573,8 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
-                ElideTip {}
+                // The popup's own window is 320 px wide: the tip floats over the desktop.
+                ElideTip { objectName: "pasteReflectionImageHintCompactTip"; floating: true }
             }
             // A run kept for review with its result already recorded (crash
             // recovery, a withdrawn calibration) is settled in the history page;

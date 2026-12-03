@@ -10,6 +10,7 @@ text checks and then reports itself skipped, so a run that missed them is never 
 from __future__ import annotations
 
 import argparse
+import community_classification
 import importlib.util
 import json
 import re
@@ -133,10 +134,15 @@ class WorkflowSecurityTests(unittest.TestCase):
                 self.assertNotIn("${{", script)
 
     def test_untrusted_event_text_is_never_referenced(self):
+        # The body is compared with the community marker once, in the publish job's `if` (audit 2026-12-02 N1-1);
+        # an `if` only decides whether the job runs, no script or `env:` ever receives the text.
+        marker_check = "!contains(github.event.issue.body, '<!-- mentor-recorder:community-content:v1 -->')"
+        self.assertEqual(1, self.text.count(marker_check))
+        text = self.text.replace(marker_check, "")
         for forbidden in ("github.event.issue.title", "github.event.issue.body", "github.event.issue.user",
                           "github.event.comment", "github.head_ref", "pull_request_target", "secrets."):
             with self.subTest(forbidden):
-                self.assertNotIn(forbidden, self.text)
+                self.assertNotIn(forbidden, text)
 
     def test_expressions_outside_if_conditions_are_only_trusted_values(self):
         expressions = set(re.findall(r"\$\{\{\s*(.*?)\s*\}\}", self.text))
@@ -144,9 +150,6 @@ class WorkflowSecurityTests(unittest.TestCase):
 
     def test_triggers_permissions_and_the_shared_concurrency_group(self):
         self.assertIn("types: [opened, edited, labeled]", self.text)
-        self.assertEqual(2, self.text.count("group: publish-calibration"))
-        self.assertEqual(2, self.text.count("cancel-in-progress: false"))
-        self.assertNotIn("cancel-in-progress: true", self.text)
         if yaml is None:
             self.assertIn("permissions:\n  contents: write\n  issues: write\n", self.text)
             self.skipTest(YAML_MISSING)
@@ -158,12 +161,14 @@ class WorkflowSecurityTests(unittest.TestCase):
         self.assertNotIn("concurrency", data, "a workflow-level group would let skipped events cancel pending jobs")
         self.assertEqual({"publish", "sweep"}, set(data["jobs"]))
         for job in data["jobs"].values():
-            self.assertEqual({"group": "publish-calibration", "cancel-in-progress": False}, job["concurrency"])
+            # queue: max (audit 2026-12-02 N1-1): a newer pending job no longer cancels a queued submission or the sweep.
+            self.assertEqual({"group": "publish-calibration", "queue": "max", "cancel-in-progress": False}, job["concurrency"])
             self.assertIn("timeout-minutes", job)
             self.assertNotIn("permissions", job)
         condition = data["jobs"]["publish"]["if"]
         for fragment in ("github.event_name == 'issues'", "github.event.issue.state == 'open'",
                          "contains(github.event.issue.labels.*.name, 'share-calibration')",
+                         "!contains(github.event.issue.body, '%s')" % community_classification.MARKER,
                          "github.event.label.name == 'share-calibration'"):
             self.assertIn(fragment, condition)
 

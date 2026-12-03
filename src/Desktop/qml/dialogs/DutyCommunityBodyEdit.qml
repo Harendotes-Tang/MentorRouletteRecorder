@@ -103,9 +103,11 @@ Rectangle {
                     height: box.rowHeight
                     horizontalAlignment: Text.AlignRight
                     verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: index + 1
-                    color: index >= 15 ? Theme.red : Theme.textSecondary
-                    opacity: index >= 15 ? 1 : index < box.lineCount ? 0.85 : 0.38
+                    // A line past the macro limit in red, a written line in the secondary
+                    // colour, an empty slot quieter still: by colour, never faded (ui-design §6.4).
+                    color: index >= 15 ? Theme.red : index < box.lineCount ? Theme.textSecondary : Theme.textMuted
                     font.family: Theme.monoFamily
                     font.pixelSize: Theme.fs(12)
                     font.weight: index >= 15 ? Font.DemiBold : Font.Normal

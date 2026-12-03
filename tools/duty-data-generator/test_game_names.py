@@ -3,7 +3,7 @@
 
 game_names.py never touches the network, and neither do these tests: they feed it the
 synthetic rows and CSVs in sample/game-names/. The fetching half lives in generate.py and is
-tested in test_generate.py with a fake transport. OpenCC is not required: the zh-TW fallback
+tested in test_generate_game_names.py with a fake transport. OpenCC is not required: the zh-TW fallback
 is replaced by a marker function, and the one test that exercises the real package skips
 when it is not installed.
 

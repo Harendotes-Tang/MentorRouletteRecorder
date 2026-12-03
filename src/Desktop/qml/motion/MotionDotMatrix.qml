@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // A grid of small dots that a wave crosses from one corner to the other: each

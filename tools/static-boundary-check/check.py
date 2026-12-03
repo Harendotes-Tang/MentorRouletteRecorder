@@ -58,7 +58,20 @@ Design notes
     Neither matches by file or directory name alone, each lifts only its own
     rule, and a malformed entry makes the rules file unusable (exit 2) rather
     than allowing more than it says. Every allowance is explained in
-    ``docs/privacy-boundary.md``.
+    ``docs/privacy-boundary.md``. An ``allow_paths`` entry that is not a file
+    this scan read, and an ``allow_path_prefixes`` entry that is not a directory,
+    fail the run (exit 2): an allowance left behind by a moved or deleted file
+    would otherwise exempt whatever file is created at that path next.
+*   ``qml_plain_text`` (optional) names one more check, of QML structure rather
+    than of lines: under its ``path_prefix`` every ``Text`` or ``Label`` - or a
+    component file there whose root is one and sets no ``textFormat`` - whose
+    ``text`` is bound to anything but a string constant (or ``qsTr`` of one) must
+    also set ``textFormat:`` other than ``Text.AutoText``, so imported, remote or
+    typed text is never rendered as rich text. The text set through a ``property
+    alias``, ``PropertyChanges`` or ``Binding`` counts too. A ``// markup:
+    <reason>`` comment on the line exempts that line. ``qml_text.py`` holds the
+    parser and lists exactly what it reads. The prefix must exist and hold at
+    least one ``.qml`` file, or the run fails (exit 2).
 *   One rule id may be declared more than once when each entry names a
     different ``variant``: the entries share the id violations are reported
     under, but each has its own pattern and its own allowances, so a file
@@ -95,6 +108,8 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
+
+import qml_text
 
 RULES_FILENAME = "rules.json"
 # A directory holding a file with this suffix is a .NET project; its exclude_output_dir_names
@@ -293,6 +308,10 @@ class Config:
     pinned_markers: tuple[tuple[str, str, str], ...] = ()
     # The pins above that say "in_comment": their markers lift a hit only inside a comment.
     comment_pins: frozenset[tuple[str, str, str]] = frozenset()
+    # The QML text-format check (qml_text.py) and the directory, ending in "/", it reads .qml
+    # files under; None when rules.json declares no such check.
+    qml_text_rule: Rule | None = None
+    qml_text_prefix: str = ""
 
 
 def load_config(rules_path: Path) -> Config:
@@ -392,6 +411,9 @@ def load_config(rules_path: Path) -> Config:
         raise RulesError(f"{both[0]!r} is in both exclude_dir_names and exclude_output_dir_names")
 
     pinned_markers, comment_pins = read_pinned_markers(raw, {rule.identifier for rule in rules})
+    exclude_paths = read_exclude_paths(raw, scan_dirs, scan_files)
+    qml_text_rule, qml_text_prefix = read_qml_plain_text(
+        raw, scan_dirs, exclude_paths, {rule.identifier for rule in rules})
     return Config(
         allow_marker=allow_marker,
         marker=marker_regex(allow_marker),
@@ -399,13 +421,43 @@ def load_config(rules_path: Path) -> Config:
         scan_files=scan_files,
         exclude_dir_names=exclude_dir_names,
         exclude_output_dir_names=exclude_output_dir_names,
-        exclude_paths=read_exclude_paths(raw, scan_dirs, scan_files),
+        exclude_paths=exclude_paths,
         include_extensions=include_extensions,
         max_file_bytes=max_file_bytes,
         rules=tuple(rules),
         pinned_markers=pinned_markers,
         comment_pins=comment_pins,
+        qml_text_rule=qml_text_rule,
+        qml_text_prefix=qml_text_prefix,
     )
+
+
+def read_qml_plain_text(raw: dict, scan_dirs: tuple[str, ...], exclude_paths: tuple[str, ...],
+                        declared: set[str]) -> tuple[Rule | None, str]:
+    """``qml_plain_text``: absent, or exactly {"id", "category", "message", "path_prefix"}.
+
+    The prefix is a directory inside a scan root and outside every exclusion, so the check reads
+    files the scan reads; its id may not repeat a line rule's id, so a report names one check.
+    """
+    if "qml_plain_text" not in raw:
+        return None, ""
+    entry = raw["qml_plain_text"]
+    keys = {"id", "category", "message", "path_prefix"}
+    if not isinstance(entry, dict) or set(entry) != keys \
+            or not all(isinstance(entry[key], str) and entry[key].strip() for key in keys):
+        raise RulesError("'qml_plain_text' must have exactly 'id', 'category', 'message' and "
+                         "'path_prefix', each a non-empty string")
+    identifier = entry["id"].strip()
+    if identifier in declared:
+        raise RulesError(f"qml_plain_text id {identifier!r} is already a rule id")
+    prefix = check_relative_path("qml_plain_text path_prefix", entry["path_prefix"], directory=True)
+    if not any(prefix.startswith(scan_dir + "/") for scan_dir in scan_dirs):
+        raise RulesError(f"qml_plain_text path_prefix {prefix!r} is not inside any scan_dirs entry")
+    if any(prefix.startswith(excluded) for excluded in exclude_paths):
+        raise RulesError(f"qml_plain_text path_prefix {prefix!r} lies in an excluded path")
+    rule = Rule(identifier=identifier, category=entry["category"], message=entry["message"],
+                regex=re.compile(r"(?!)"))
+    return rule, prefix
 
 
 def read_include_extensions(raw: dict) -> frozenset[str]:
@@ -731,13 +783,15 @@ def line_markers(line: str, config: Config, relative: str, line_number: int,
     return found
 
 
-def scan_file(path: Path, config: Config, relative: str,
-              errors: list[str]) -> tuple[list[Violation], list[AllowMarker]]:
+def scan_file(path: Path, config: Config, relative: str, errors: list[str],
+              qml_sources: dict[str, tuple[Path, str]]) -> tuple[list[Violation], list[AllowMarker]]:
     """Match every rule that applies to ``relative`` against every line of ``path``.
 
     ``relative`` is the file's repository-relative path with forward slashes; a rule's
     ``allow_paths`` and ``allow_path_prefixes`` are compared with it and nothing else.
-    A file that cannot be read, or that holds NUL bytes, is reported in ``errors``.
+    A file that cannot be read, or that holds NUL bytes, is reported in ``errors``. A file the
+    QML text-format check reads is added to ``qml_sources`` for ``scan_qml_text``, which needs
+    every component of the tree before it can check any one file.
     """
     rules = [rule for rule in config.rules if rule.applies_to(relative)]
     try:
@@ -782,7 +836,34 @@ def scan_file(path: Path, config: Config, relative: str,
                 violations.append(
                     Violation(path=path, line_number=line_number, rule=rule, line=line)
                 )
+    if reads_qml_text(config, relative):
+        qml_sources[relative] = (path, text)
     return violations, markers
+
+
+def scan_qml_text(config: Config, qml_sources: dict[str, tuple[Path, str]]) -> list[Violation]:
+    """The QML text-format violations of every file in ``qml_sources``. A component file whose root
+    is an unformatted Text or Label is a text type wherever it is used, so the types are read from
+    all of them first (qml_text.text_component_types)."""
+    if config.qml_text_rule is None:
+        return []
+    types = qml_text.text_component_types(
+        qml_text.component_sources({relative: text for relative, (_, text) in qml_sources.items()}))
+    violations: list[Violation] = []
+    for path, text in qml_sources.values():
+        # qml_text counts lines by "\n" only, as QML does; splitlines() would also break at a
+        # lone "\r" or U+2028 and shift the shown line.
+        source_lines = text.split("\n")
+        for line_number in qml_text.unformatted_text_lines(text, types):
+            violations.append(Violation(path=path, line_number=line_number, rule=config.qml_text_rule,
+                                        line=source_lines[line_number - 1]))
+    return violations
+
+
+def reads_qml_text(config: Config, relative: str) -> bool:
+    """True when the QML text-format check reads ``relative``."""
+    return (config.qml_text_rule is not None and relative.startswith(config.qml_text_prefix)
+            and relative.lower().endswith(".qml"))
 
 
 def further_hits(line: str, lifted: re.Match[str], rules: Sequence[Rule],
@@ -870,18 +951,31 @@ def run(root: Path, rules_path: Path) -> ScanResult:
     markers: list[AllowMarker] = []
     errors: list[str] = []
     read: list[str] = []
+    scanned_files: set[str] = set()
+    qml_sources: dict[str, tuple[Path, str]] = {}
     scanned = 0
     for path in iter_candidate_files(root, config, errors, read):
         scanned += 1
-        found, honoured = scan_file(path, config, relative_path(root, path), errors)
+        relative = relative_path(root, path)
+        scanned_files.add(relative)
+        found, honoured = scan_file(path, config, relative, errors, qml_sources)
         violations.extend(found)
         markers.extend(honoured)
+    violations.extend(scan_qml_text(config, qml_sources))
 
     if scanned == 0:
         errors.append(
             "no file was scanned: scan_dirs, scan_files and include_extensions matched "
             "nothing under the root, so a pass would prove nothing"
         )
+    errors.extend(stale_allowances(root, config, scanned_files))
+    if config.qml_text_rule is not None:
+        problem = missing_as_written(root, config.qml_text_prefix, directory=True)
+        if problem:
+            errors.append(f"qml_plain_text path_prefix {config.qml_text_prefix} {problem}")
+        elif not any(reads_qml_text(config, relative) for relative in scanned_files):
+            errors.append(f"qml_plain_text read no .qml file under {config.qml_text_prefix}, "
+                          "so a pass would prove nothing")
 
     # Every pinned marker must be present, as often as it is pinned: a pin left behind by a
     # removed marker would quietly admit the next marker written in that file for that rule.
@@ -895,6 +989,25 @@ def run(root: Path, rules_path: Path) -> ScanResult:
             )
     roots = [d for d in config.scan_dirs if d in read] + [f for f in config.scan_files if f in read]
     return ScanResult(violations, markers, errors, scanned, roots)
+
+
+def stale_allowances(root: Path, config: Config, scanned_files: set[str]) -> list[str]:
+    """One error per allowance that no longer names what it was written for: an ``allow_paths``
+    entry that is not a file this run scanned, an ``allow_path_prefixes`` entry that is not a
+    directory. Such an entry exempts nothing today and whatever file lands at that path next."""
+    errors = []
+    for rule in config.rules:
+        for allowed in sorted(rule.allow_paths):
+            if allowed in scanned_files:
+                continue
+            problem = missing_as_written(root, allowed, directory=False) or "is not a file the scan reads"
+            errors.append(f"rule {rule.key}: allow_paths entry {allowed} {problem}; remove or correct it")
+        for prefix in rule.allow_path_prefixes:
+            problem = missing_as_written(root, prefix, directory=True)
+            if problem:
+                errors.append(f"rule {rule.key}: allow_path_prefixes entry {prefix} {problem}; "
+                              "remove or correct it")
+    return errors
 
 
 def main(argv: Sequence[str] | None = None) -> int:

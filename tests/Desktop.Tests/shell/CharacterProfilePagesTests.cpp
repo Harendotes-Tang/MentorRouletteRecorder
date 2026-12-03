@@ -196,6 +196,12 @@ private Q_SLOTS:
         auto *reason = pages.shown(QStringLiteral("historyRegionMigrationReason"));
         QVERIFY(overlap && reason);
         QVERIFY(reason->setProperty("text", QStringLiteral("迁移验证")));
+        // The field takes a figure as long as a starting count can be (up to 999999); the
+        // preview's own bound, not the field, refuses one that is too large.
+        QVERIFY(overlap->setProperty("text", QStringLiteral("123456")));
+        QCOMPARE(overlap->property("text").toString(), QStringLiteral("123456"));
+        QVERIFY(overlap->property("acceptableInput").toBool());
+        QVERIFY(!confirm->isEnabled());
         QVERIFY(overlap->setProperty("text", QStringLiteral("2")));
         QVERIFY(!confirm->isEnabled());
         QVERIFY(overlap->setProperty("text", QStringLiteral("1")));

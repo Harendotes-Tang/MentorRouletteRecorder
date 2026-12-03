@@ -123,9 +123,9 @@ def schema_errors(node, schema: dict, root: dict, path: str) -> list:
             target = target[segment]
         return schema_errors(node, target, root, path)
 
-    if "enum" in schema and node not in schema["enum"]:
+    if "enum" in schema and not any(_same_value(node, value) for value in schema["enum"]):
         errors.append("%s: value is not one of %s" % (path, schema["enum"]))
-    if "const" in schema and node != schema["const"]:
+    if "const" in schema and not _same_value(node, schema["const"]):
         errors.append("%s: value must be %r" % (path, schema["const"]))
 
     types = schema.get("type")
@@ -171,6 +171,23 @@ def schema_errors(node, schema: dict, root: dict, path: str) -> list:
             elif schema.get("additionalProperties", True) is False:
                 errors.append("%s: unexpected property '%s'" % (path, key))
     return errors
+
+
+def _same_value(node, expected) -> bool:
+    """JSON equality as JsonSchemaValidator.SameValue reads it: the kinds must match first.
+
+    Python's bool is an int (True == 1), so a plain == or `in` would let "size": true pass an
+    enum of [1, 2] that the Collector refuses with E_PROFILE_SCHEMA.
+    """
+    if isinstance(node, bool) or isinstance(expected, bool):
+        return isinstance(node, bool) and isinstance(expected, bool) and node == expected
+    if isinstance(node, list) and isinstance(expected, list):
+        return len(node) == len(expected) and all(map(_same_value, node, expected))
+    if isinstance(node, dict) and isinstance(expected, dict):
+        return node.keys() == expected.keys() and all(_same_value(node[k], expected[k]) for k in node)
+    if isinstance(node, (list, dict)) or isinstance(expected, (list, dict)):
+        return False
+    return node == expected
 
 
 def _is_type(node, name: str) -> bool:

@@ -105,6 +105,10 @@ public static partial class CollectorTexts
     public static UserText CalibrationDiscardEvidenceBusy() =>
         new("calibration.discard.evidence_busy", "没能清空校准进度：保存校准进度的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。");
 
+    /// <summary><c>calibration.discard.stage_files</c>: 部分副本阶段校准文件未能删除。请稍后再次清空校准进度。</summary>
+    public static UserText CalibrationDiscardStageFiles() =>
+        new("calibration.discard.stage_files", "部分副本阶段校准文件未能删除。请稍后再次清空校准进度。");
+
     /// <summary><c>calibration.discard_conflict</c>: retire_local_profile 与 restore_local_profile 不能同时为真。</summary>
     public static UserText CalibrationDiscardConflict() =>
         new("calibration.discard_conflict", "retire_local_profile 与 restore_local_profile 不能同时为真。");
@@ -185,45 +189,45 @@ public static partial class CollectorTexts
     public static UserText CalibrationProvisionalBlockedMore() =>
         new("calibration.provisional.blocked_more", "后台的进一步校准已无法继续。如需继续完善，请先点「清空校准进度」（现用校准会继续记录），保持软件开启，再尝试不同的随机任务并进出副本；组队时请由你来申请。");
 
-    /// <summary><c>calibration.provisional.job_and_pop</c>: 导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</summary>
+    /// <summary><c>calibration.provisional.job_and_pop</c>: 导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</summary>
     public static UserText CalibrationProvisionalJobAndPop() =>
-        new("calibration.provisional.job_and_pop", "导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。");
+        new("calibration.provisional.job_and_pop", "导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。");
 
-    /// <summary><c>calibration.provisional.job_only</c>: 导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</summary>
+    /// <summary><c>calibration.provisional.job_only</c>: 导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</summary>
     public static UserText CalibrationProvisionalJobOnly() =>
-        new("calibration.provisional.job_only", "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。");
+        new("calibration.provisional.job_only", "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。");
 
-    /// <summary><c>calibration.provisional.job_only_popup</c>: 导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</summary>
+    /// <summary><c>calibration.provisional.job_only_popup</c>: 导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</summary>
     public static UserText CalibrationProvisionalJobOnlyPopup() =>
-        new("calibration.provisional.job_only_popup", "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。");
+        new("calibration.provisional.job_only_popup", "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。");
 
     /// <summary><c>calibration.provisional.pop_found</c>: 导随记录照常进行。已找到匹配弹窗，请核对下面的时间线，再点「核对并启用」；之后会记入匹配成功的时间。</summary>
     public static UserText CalibrationProvisionalPopFound() =>
         new("calibration.provisional.pop_found", "导随记录照常进行。已找到匹配弹窗，请核对下面的时间线，再点「核对并启用」；之后会记入匹配成功的时间。");
 
-    /// <summary><c>calibration.provisional.pop_only</c>: 导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</summary>
+    /// <summary><c>calibration.provisional.pop_only</c>: 导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</summary>
     public static UserText CalibrationProvisionalPopOnly() =>
-        new("calibration.provisional.pop_only", "导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。");
+        new("calibration.provisional.pop_only", "导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。");
 
-    /// <summary><c>calibration.provisional.recording</c>: 导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。</summary>
+    /// <summary><c>calibration.provisional.recording</c>: 导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</summary>
     public static UserText CalibrationProvisionalRecording() =>
-        new("calibration.provisional.recording", "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。");
+        new("calibration.provisional.recording", "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。");
 
-    /// <summary><c>calibration.provisional.recording_popup</c>: 导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</summary>
+    /// <summary><c>calibration.provisional.recording_popup</c>: 导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</summary>
     public static UserText CalibrationProvisionalRecordingPopup() =>
-        new("calibration.provisional.recording_popup", "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。");
+        new("calibration.provisional.recording_popup", "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。");
 
-    /// <summary><c>calibration.provisional.searching</c>: 导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</summary>
+    /// <summary><c>calibration.provisional.searching</c>: 导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</summary>
     public static UserText CalibrationProvisionalSearching() =>
-        new("calibration.provisional.searching", "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。");
+        new("calibration.provisional.searching", "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。");
 
-    /// <summary><c>calibration.provisional.searching_job</c>: 导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。</summary>
+    /// <summary><c>calibration.provisional.searching_job</c>: 导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。</summary>
     public static UserText CalibrationProvisionalSearchingJob() =>
-        new("calibration.provisional.searching_job", "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。");
+        new("calibration.provisional.searching_job", "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。");
 
-    /// <summary><c>calibration.provisional.searching_more</c>: 导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</summary>
+    /// <summary><c>calibration.provisional.searching_more</c>: 导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</summary>
     public static UserText CalibrationProvisionalSearchingMore() =>
-        new("calibration.provisional.searching_more", "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。");
+        new("calibration.provisional.searching_more", "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。");
 
     /// <summary><c>calibration.rejected</c>: 有事件被标为不对，这次校准作废；再打一把随机任务后会重新核对。</summary>
     public static UserText CalibrationRejected() =>
@@ -392,6 +396,10 @@ public static partial class CollectorTexts
     /// <summary><c>capture.game.region_override_mismatch</c>: 设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</summary>
     public static UserText CaptureGameRegionOverrideMismatch() =>
         new("capture.game.region_override_mismatch", "设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。");
+
+    /// <summary><c>capture.game.region_path_executable_mismatch</c>: 这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。多半是安装文件夹的名称让软件认错了区服：请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</summary>
+    public static UserText CaptureGameRegionPathExecutableMismatch() =>
+        new("capture.game.region_path_executable_mismatch", "这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。多半是安装文件夹的名称让软件认错了区服：请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。");
 
     /// <summary><c>capture.game.region_unmarked</c>: 无法从安装路径判断区服（路径可读，但不含可识别的区服标记）。请到设置里手动指定区服（国服 / 繁中服 / 国际服）；在此之前不会进行任何自动记录。</summary>
     public static UserText CaptureGameRegionUnmarked() =>
@@ -733,6 +741,22 @@ public static partial class CollectorTexts
     public static UserText CaptureWarningValidationReleasing() =>
         new("capture.warning.validation_releasing", "上一次采集验证未能完全结束，正在自动重试收尾，期间不会自动记录。如长时间未恢复，请重新启动本软件。");
 
+    /// <summary><c>community.submission.entry_invalid</c>: 「{title}」有不符合共享库要求的内容，不能投稿。请打开这一条检查后再试。</summary>
+    public static UserText CommunitySubmissionEntryInvalid(string title) =>
+        new("community.submission.entry_invalid", "「{title}」有不符合共享库要求的内容，不能投稿。请打开这一条检查后再试。", UserTextArg.Text("title", title));
+
+    /// <summary><c>community.submission.invalid_characters</c>: 「{title}」的标题、BOSS / 阶段、标签或正文里有看不见的特殊字符（例如零宽字符或双向控制符），共享库不收。请重新输入这些内容后再投稿。</summary>
+    public static UserText CommunitySubmissionInvalidCharacters(string title) =>
+        new("community.submission.invalid_characters", "「{title}」的标题、BOSS / 阶段、标签或正文里有看不见的特殊字符（例如零宽字符或双向控制符），共享库不收。请重新输入这些内容后再投稿。", UserTextArg.Text("title", title));
+
+    /// <summary><c>community.submission.macro_too_long</c>: 「{title}」超过 15 行，共享库收不下。请拆成两个宏后再投稿。</summary>
+    public static UserText CommunitySubmissionMacroTooLong(string title) =>
+        new("community.submission.macro_too_long", "「{title}」超过 15 行，共享库收不下。请拆成两个宏后再投稿。", UserTextArg.Text("title", title));
+
+    /// <summary><c>community.submission.not_original_author</c>: 「{title}」是 @{author} 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条；如果这是你自己发布的条目，请在发布它的那台电脑上修改后投稿。</summary>
+    public static UserText CommunitySubmissionNotOriginalAuthor(string title, string author) =>
+        new("community.submission.not_original_author", "「{title}」是 @{author} 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条；如果这是你自己发布的条目，请在发布它的那台电脑上修改后投稿。", UserTextArg.Text("title", title), UserTextArg.Text("author", author));
+
     /// <summary><c>database.busy</c>: 数据库正忙，请稍后重试。</summary>
     public static UserText DatabaseBusy() =>
         new("database.busy", "数据库正忙，请稍后重试。");
@@ -1056,6 +1080,10 @@ public static partial class CollectorTexts
     /// <summary><c>import.commit.selection_invalid</c>: 所选记录为空、重复或过多，请重新勾选可导入的记录。</summary>
     public static UserText ImportCommitSelectionInvalid() =>
         new("import.commit.selection_invalid", "所选记录为空、重复或过多，请重新勾选可导入的记录。");
+
+    /// <summary><c>import.commit.yielded_to_recording</c>: 软件正在记录游戏内容，这次导入没有保存，任何记录都没有改动。请稍后再点确认保存。</summary>
+    public static UserText ImportCommitYieldedToRecording() =>
+        new("import.commit.yielded_to_recording", "软件正在记录游戏内容，这次导入没有保存，任何记录都没有改动。请稍后再点确认保存。");
 
     /// <summary><c>import.json.array_too_long</c>: JSON 中的一组数据过多，无法读取。请拆分文件后重试。</summary>
     public static UserText ImportJsonArrayTooLong() =>
@@ -1761,6 +1789,10 @@ public static partial class CollectorTexts
     public static UserText IpcResponseTooLarge() =>
         new("ipc.response_too_large", "响应超过 4 MiB 上限，请缩小查询范围或每页条数后重试。");
 
+    /// <summary><c>ipc.same_kind_busy</c>: 上一次同样的操作还没有完成，请稍后再试。</summary>
+    public static UserText IpcSameKindBusy() =>
+        new("ipc.same_kind_busy", "上一次同样的操作还没有完成，请稍后再试。");
+
     /// <summary><c>ipc.unknown_message_type</c>: 收到本版本不支持的消息类型，请确认两端版本一致。</summary>
     public static UserText IpcUnknownMessageType() =>
         new("ipc.unknown_message_type", "收到本版本不支持的消息类型，请确认两端版本一致。");
@@ -1824,6 +1856,10 @@ public static partial class CollectorTexts
     /// <summary><c>mutation.undo.region_migration</c>: 这条修订属于批量迁移，不能逐条撤销。需要再次变更区服时，请使用批量迁移。</summary>
     public static UserText MutationUndoRegionMigration() =>
         new("mutation.undo.region_migration", "这条修订属于批量迁移，不能逐条撤销。需要再次变更区服时，请使用批量迁移。");
+
+    /// <summary><c>mutation.undo.system_entry_repair</c>: 这条修订是程序自动写下的改正。撤销它会把一场没有进入副本的记录算作一次尝试，因此不能撤销；如果判断有误，请直接更正这条记录。</summary>
+    public static UserText MutationUndoSystemEntryRepair() =>
+        new("mutation.undo.system_entry_repair", "这条修订是程序自动写下的改正。撤销它会把一场没有进入副本的记录算作一次尝试，因此不能撤销；如果判断有误，请直接更正这条记录。");
 
     /// <summary><c>mutation.undo.system_settlement</c>: 这条修订是程序为未完结的记录自动写下的。撤销它会让记录回到无法统计、也无法确认的状态，因此不能撤销；如果判断有误，请直接更正这条记录。</summary>
     public static UserText MutationUndoSystemSettlement() =>

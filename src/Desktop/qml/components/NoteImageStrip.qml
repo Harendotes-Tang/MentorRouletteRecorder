@@ -175,6 +175,7 @@ ColumnLayout {
         objectName: "noteImageHint"
         Layout.fillWidth: true
         visible: strip.hintText.length > 0
+        textFormat: Text.PlainText
         text: strip.hintText
         color: Theme.textMuted
         font.pixelSize: Theme.fs(11)
@@ -229,6 +230,7 @@ ColumnLayout {
 
                 Text {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: viewer.row && viewer.row.name ? viewer.row.name : ""
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(11)

@@ -189,6 +189,7 @@ ScrollView {
                     Text {
                         objectName: "dashboardCaptureHealthTitle"
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: Runtime.app.recording.recovering ? qsTr("正在自动寻找游戏网络路径")
                               : Runtime.app.captureMidstreamSuspected
                               ? qsTr("可能错过了连接开头，暂时无法确认自动记录")
@@ -209,6 +210,7 @@ ScrollView {
                     Text {
                         objectName: "dashboardCaptureHealthText"
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: Runtime.app.recording.recovering
                               ? Runtime.app.recording.message : Runtime.app.captureHealthText
                         color: Theme.textPrimary
@@ -254,6 +256,7 @@ ScrollView {
                 Layout.fillWidth: true
                 Text {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: Runtime.app.captureModeStatusText
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(14)
@@ -268,6 +271,7 @@ ScrollView {
 
             Text {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: Runtime.app.validationNotice
                 color: Theme.orangeText
                 font.pixelSize: Theme.fs(12)
@@ -277,6 +281,7 @@ ScrollView {
             Text {
                 Layout.fillWidth: true
                 visible: Runtime.app.validationError.length > 0
+                textFormat: Text.PlainText
                 text: qsTr("验证操作失败：") + Runtime.app.validationError
                 color: Theme.red
                 font.pixelSize: Theme.fs(12)
@@ -546,6 +551,7 @@ ScrollView {
                         objectName: "currentRunCaptureStatus"
                         Layout.fillWidth: true
                         visible: !Runtime.app.currentRun.run
+                        textFormat: Text.PlainText
                         text: Runtime.app.maintainerToolsVisible ? Runtime.app.captureModeStatusText : Runtime.app.recording.message
                         color: Runtime.app.recording.attention ? Theme.orangeText : Theme.textSecondary
                         font.pixelSize: Theme.fs(12)
@@ -598,6 +604,7 @@ ScrollView {
                                 spacing: 4
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: runCell.modelData.label
                                     color: Theme.textSecondary
                                     font.pixelSize: Theme.fs(11)
@@ -768,12 +775,14 @@ ScrollView {
 
                             Text {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: resultLegendRow.modelData.label || ""
                                 color: Theme.textPrimary
                                 font.pixelSize: Theme.fs(13)
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: qsTr("%Ln 条", "", resultLegendRow.modelData.count || 0)
                                 color: Theme.textPrimary
                                 font.pixelSize: Theme.fs(13)

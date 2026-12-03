@@ -74,10 +74,15 @@
    客户端接受的版本号格式更宽松，读取时（`read_index`、台账）因此仍按客户端的规则，只有受理新提交时从严。
 5. **每个 GitHub 账号，每个区服与客户端版本，同时只有一份在用的校准码**（按数字编号判定，改名无效）。
    同一份重复提交不重复计数；**另一份则替换先前那一份**，见下表。
-6. **每个账号的提交量有上限**，防止单个账号把客户端下载的索引写满：同一区服与版本最多先后提交
+6. **每个账号的提交量有上限**，减慢单个账号写满客户端下载的索引的速度（只能减慢，不能阻止）：同一区服与版本最多先后提交
    `MAX_CODES_PER_ACCOUNT_BUILD`（3）份不同的码（加入别人已发布的码也算一份）；每个 UTC 日最多为
    `MAX_BUILDS_PER_ACCOUNT_DAY`（2）个区服与版本提交。超出时拒绝（`ACCOUNT_BUILD_LIMIT`、`ACCOUNT_DAILY_LIMIT`），不转交维护者。
    两条合起来，一个账号一天最多新增 6 个条目；没有这两条时，一个账号一小时即可新增约 60 条，约占 64 KB 上限的三分之一。
+   被替换撤下的码仍留在索引里（`revoked: true`），版本号的日期又没有下限（编造的过去日期，例如 `2001.01.01.0000.0000`，同样受理），
+   所以这两条只能减慢、不能阻止写满：按约 190 条达到 64 KB 计，一个注册满 30 天的账号每天用两个编造的版本各提交 3 份码，
+   约 32 天写满；三个这样的账号约 11 天。写满之后每份新提交都转交维护者（`INDEX_FULL_BYTES`，第 9 条），
+   直到维护者用下面的 `prune` 移除编造的版本。不设日期下限是有意的：提交者可以在「最新版本往前若干周」的窗口内任意编造日期，
+   下限并不能降低写入速度，真正的上限只有上面两条每日限额。
    条目只能由维护者用 `publish.py prune --region <CN|TC|GLOBAL> --build <版本> [--build <版本> …]` 成批移除：
    只移除逐个写明的客户端版本，连同其条目、台账行与 `.mrc` 文件，结果仍能被 `index.load` 读回；
    加 `--apply` 时还会重算该区服日期晚于被移除版本的各版本的标记，使 `shape_prior` 不再以已移除的版本为依据。
@@ -286,6 +291,10 @@ python tools/publish.py evidence compact --repo . --apply  # 写回 evidence-led
   每次编辑都会启动一个任务：与发布同组时，任何账号持续编辑这样一个 Issue，就能不断取消排队中的发布任务与补处理。
   现在这样的编辑只能拖延证据通道，停止编辑后由证据 sweep 补处理。发布与证据通道都会写 `index.json`（证据写隔离提示），
   两者可以同时运行：推送被拒绝时各自从最新的 `main` 重新判定（见下文「不执行 rebase」一条），不会丢失对方的更新。
+  `publish-calibration` 组设 `queue: max`，排队中的任务不再被较新的任务取消。带 `share-calibration` 标签、却是社区投稿格式
+  （首行社区标记，或带 `community-content` 标签）的 Issue 两条通道都不受理：正文带社区标记时发布任务的 `if` 不启动任务
+  （`if` 只把正文与常量比较，不交给任何脚本），由 sweep 列出它，`publish.py` 回复一次固定的拒收（`COMMUNITY_FORMAT`）、
+  标 `rejected` 并以 not planned 关闭，之后的编辑不再启动任务。
 - 社区内容工作流使用自己的 `publish-community` 并发组：社区投稿 Issue 处理后仍保持打开，编辑同样会启动任务，因此不与发布同组。
   它只写 `community/` 下的文件，推送被拒绝时同样从最新的 `main` 重做，定时补扫处理被替换掉的排队任务。
 - `mirror-repository.yml` 在推送、每 30 分钟的定时任务，以及上述四个工作流任意一次运行结束后（不论结论，因为一次运行可能先推送再失败）
@@ -297,9 +306,9 @@ python tools/publish.py evidence compact --repo . --apply  # 写回 evidence-led
   所用 Action 与主仓库 CI 取自同一组提交号（`test_public_repo_files.py` 比对 `.github/workflows/ci.yml` 中的 `uses:`），
   目前为 `actions/checkout`（v7.0.1，按提交号固定）与 `actions/setup-python`（v7.1.0，按提交号固定）。
 
-**定时补处理（`sweep`）的原因。** GitHub 的并发组中**只保留一个排队中的任务**，较新的排队任务会取消较早的任务
-（`cancel-in-progress: false` 只保护正在运行的任务）。补丁日大量玩家同时分享时，部分 Issue 的任务会在开始前被取消。
-`sweep` 每 30 分钟运行一次，也可手动触发，列出仍打开、带 `share-calibration`、且尚无 `published` / `rejected` / `needs-maintainer`
+**定时补处理（`sweep`）的原因。** GitHub 的并发组默认**只保留一个排队中的任务**，较新的排队任务会取消较早的任务
+（`cancel-in-progress: false` 只保护正在运行的任务）；发布工作流现已设 `queue: max`，但正文带社区标记的 Issue 不启动事件任务，
+任务也可能未能启动，因此仍需补处理。`sweep` 每 30 分钟运行一次，也可手动触发，列出仍打开、带 `share-calibration`、且尚无 `published` / `rejected` / `needs-maintainer`
 标签的 Issue，逐个交由同一个 `publish_issue.sh` 处理。
 
 `evidence-calibration.yml` 的 `sweep` 同样每 30 分钟运行一次，按持久游标 `evidence-sweep.json` 每次至多处理 25 个仍打开、
@@ -404,6 +413,15 @@ pwsh -NoProfile -File scripts/run-python-tool-tests.ps1   # verify.ps1 的工具
 > 同一次核对还发现公开仓库缺少或落后于更早几轮的文件（副本社区内容的表单、工作流、`community/` 与 `tools/community*`，
 > 以及 `tools/index.py`、`tools/publish.py`、`tools/evidence_workflow.py`、若干工作流与 README），它们属于上面各轮，另行确认。
 > 本轮不需要新标签、secret，也不改写既有的索引与台账。
+>
+> **2026-11-26 与 2026-12-02 审计修复需要补做的同步**，同样须先向用户确认：运行
+> `python tools/shared-calibration/sync_public_repo.py --out <公开仓库检出> --update-existing`，审阅差异后推送。
+> 它整份写入 `.github/workflows/publish-calibration.yml`（`queue: max`，正文带社区标记的 Issue 不再启动发布任务）、
+> `tools/community/publish.py`（撤回满 30 天被移除的 ID、或另一账号已发布的 ID，只拒收那一项，其余照常发布）、
+> `community/README.md`、四份 README、`LICENSE.md` 与 `.github/ISSUE_TEMPLATE/config.yml`（2026-11-26 起已改，此前的
+> `--update-existing` 不写它们），并在已部署的 `tools/publish.py` 上原位补丁：分享校准表单里的社区投稿格式回复一次固定的拒收、
+> 标 `rejected` 并关闭，补处理 sweep 也列出它。`tools/index.py` 与 `tools/sweep_issues.sh` 本轮只改了注释，不必单独同步。
+> 不需要新标签、secret，也不改写既有的索引、台账与社区数据。推送后公开仓库里仍打开的此类 Issue 由下一次 sweep 回复并关闭。
 
 以下每一步都会对外产生效果，**执行前逐项向用户确认**：
 

@@ -24,12 +24,60 @@ ColumnLayout {
     spacing: 0
 
     function count(value) { return Number(value).toLocaleString(Qt.locale("en_US"), "f", 0) }
-    // Sparks around a row's star as it becomes a favourite.
+    // Sparks around a row's star once it has become a favourite: the entry asked for, after the
+    // save went through and the list came back with the star set (MotionBurst: when the action
+    // has taken effect). A refused save sparks nothing.
+    property string starAsked: ""
     function burstAt(item) {
         const at = item.mapToItem(rowStarBurst.parent, item.width / 2, item.height / 2)
         rowStarBurst.x = at.x - rowStarBurst.width / 2
         rowStarBurst.y = at.y - rowStarBurst.height / 2
+        ++rowStarBurst.bursts
         rowStarBurst.burst()
+    }
+    function burstFor(id) {
+        const line = pane.lineFor(id)
+        if (line && line.starItem.visible) pane.burstAt(line.starItem)
+    }
+    /// The delegate drawing the list entry `key` (lineKey), or null when it is not built.
+    function lineFor(key) {
+        for (const child of listing.contentItem.children)
+            if (child.lineKey === key) return child
+        return null
+    }
+
+    // Toggling a group, a similar group or a star rebuilds every row (the model is a new array),
+    // which destroys the focused control. The one that had the focus gets it back on its
+    // re-created row: { key: lineKey, part: "head" | "similar" | "star", reason }. A group or
+    // similar toggle rebuilds in the same turn, a star when the Collector answers (\a awaitAnswer:
+    // onFavoriteBusyChanged); the target is used up then, rebuilt or not, so no later rebuild (a
+    // search, a filter) pulls the focus back to it. A mouse click gets it back without the
+    // keyboard's focus ring.
+    property var refocus: null
+    function keepFocus(key, part, control, awaitAnswer) {
+        refocus = control.activeFocus
+            ? { key: key, part: part, reason: control.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason } : null
+        if (refocus && !awaitAnswer) Qt.callLater(pane.restoreFocus)
+    }
+    function restoreFocus() {
+        const wanted = refocus
+        refocus = null
+        const line = wanted ? pane.lineFor(wanted.key) : null
+        if (!line) return
+        const control = wanted.part === "head" ? line.headItem : wanted.part === "star" ? line.starItem : line.similarItem
+        if (control && control.visible) control.forceActiveFocus(wanted.reason)
+    }
+    Connections {
+        target: pane.store
+        function onFavoriteBusyChanged() {
+            // The answer came: the list was read again with it, or the change was refused.
+            if (!pane.store.favoriteBusy && pane.refocus) Qt.callLater(pane.restoreFocus)
+            if (pane.store.favoriteBusy || !pane.starAsked) return
+            const id = pane.starAsked
+            pane.starAsked = ""
+            const row = pane.store.localRows.find(entry => entry.content.id === id)
+            if (row && row.favorite === true) Qt.callLater(pane.burstFor, "row:" + id)
+        }
     }
     /// The second line of a row: where it belongs, who wrote it and how it starts, or the line
     /// the search hit. StyledText; every piece is escaped.
@@ -65,9 +113,13 @@ ColumnLayout {
             Accessible.name: qsTr("全选")
             onClicked: pane.store.basket = pane.allChecked || pane.store.checkedIds.length > 0 ? [] : pane.ids
         }
-        RollingNumber {
+        // A sentence, not a figure: a plain Text reads as one label and keeps the body rendering
+        // (RollingNumber would roll its words glyph by glyph).
+        Text {
             objectName: "dutyCommunityCount"
+            renderType: Theme.bodyRenderType
             Layout.leftMargin: 2
+            textFormat: Text.PlainText
             text: pane.store.filterActive && pane.store.scopeRows.length !== pane.store.scopeTotal
                   ? qsTr("%1 / %2 项").arg(pane.count(pane.store.scopeRows.length)).arg(pane.count(pane.store.scopeTotal))
                   : qsTr("%Ln 项", "", pane.store.scopeRows.length)
@@ -122,7 +174,10 @@ ColumnLayout {
         padding: 0
         focusPolicy: Qt.StrongFocus
         Accessible.name: (entry.label || "") + " " + (entry.count || 0)
-        onClicked: pane.store.toggleListGroup(entry.key)
+        onClicked: {
+            pane.keepFocus("head:" + entry.key, "head", head)
+            pane.store.toggleListGroup(entry.key)
+        }
         background: Rectangle {
             color: Qt.tint(Theme.surface, Qt.rgba(Theme.textPrimary.r, Theme.textPrimary.g, Theme.textPrimary.b,
                                                     head.hovered || head.activeFocus ? 0.11 : 0.07))
@@ -137,11 +192,8 @@ ColumnLayout {
                 Layout.preferredHeight: 12
                 source: Lucide.source("chevron-right", Theme.textSecondary)
                 sourceSize: Qt.size(24, 24)
+                // No turn animation: a toggle rebuilds the row, so it would never play.
                 rotation: head.entry.open ? 90 : 0
-                Behavior on rotation {
-                    enabled: Theme.motion
-                    NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
-                }
             }
             Text {
                 renderType: Theme.bodyRenderType
@@ -157,6 +209,7 @@ ColumnLayout {
             Text {
                 renderType: Theme.bodyRenderType
                 Layout.rightMargin: 14
+                textFormat: Text.PlainText
                 text: pane.count(head.entry.count || 0)
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
@@ -180,15 +233,17 @@ ColumnLayout {
             // rebuilds the rows - folding a group, 显示更多, a star, a copy - leaves the list
             // where it was: a new model would otherwise put it back at the top. An entry asked
             // for by name (after saving, 在本地查看) is scrolled into view.
-            readonly property string viewKey: [pane.store.tab, pane.store.activeScope, pane.store.term, pane.store.sortKey,
-                                               JSON.stringify(pane.store.filters)].join("|")
+            // The keys are read from the store when the rows change, not held in bindings: the
+            // store's listEntriesChanged can reach refresh() before a binding here on the same
+            // range has been re-evaluated, which would record the range the list showed before.
+            function orderlessKey() {
+                return [pane.store.tab, pane.store.activeScope, pane.store.term, JSON.stringify(pane.store.filters)].join("|")
+            }
             property string shownKey: ""
             // A change of order alone (same range, search and filters) keeps the same rows:
             // those that were in view slide from where they stood to their new place rather
             // than the whole list being swapped under the pointer. The rows are rebuilt with
             // the model, so their old places are noted first (MotionReorder).
-            readonly property string orderlessKey: [pane.store.tab, pane.store.activeScope, pane.store.term,
-                                                    JSON.stringify(pane.store.filters)].join("|")
             property string shownOrderless: ""
             property string shownSort: ""
             MotionReorder {
@@ -198,12 +253,13 @@ ColumnLayout {
                 maxTravel: Math.max(120, listing.height)
             }
             function refresh() {
-                const stay = shownKey === viewKey, y = contentY - originY
-                const resorted = shownKey.length > 0 && shownOrderless === orderlessKey && shownSort !== pane.store.sortKey
+                const orderless = orderlessKey(), sort = pane.store.sortKey, view = orderless + "|" + sort
+                const stay = shownKey === view, y = contentY - originY
+                const resorted = shownKey.length > 0 && shownOrderless === orderless && shownSort !== sort
                 if (resorted) reorder.capture(contentItem.children, contentY)
-                shownKey = viewKey
-                shownOrderless = orderlessKey
-                shownSort = pane.store.sortKey
+                shownKey = view
+                shownOrderless = orderless
+                shownSort = sort
                 model = pane.store.listEntries
                 if (stay) contentY = originY + Math.max(0, Math.min(y, contentHeight - height + bottomMargin))
                 else positionViewAtBeginning()
@@ -211,6 +267,7 @@ ColumnLayout {
                     forceLayout()
                     slidRows = reorder.play(contentItem.children, contentY)
                 }
+                if (pane.refocus) Qt.callLater(pane.restoreFocus)
             }
             // How many rows the last change of order set in motion.
             property int slidRows: 0
@@ -236,6 +293,13 @@ ColumnLayout {
                 // Its identity across a change of order, and its travel to the new place.
                 readonly property string motionKey: isRow ? String(entry.row.content.id) : ""
                 readonly property alias motionSlide: slide
+                // Which entry this is across a rebuild (pane.lineFor), and its controls that can
+                // hold the keyboard focus or show the star's sparks.
+                readonly property string lineKey: isRow ? "row:" + entry.row.content.id
+                                                : entry.kind === "head" ? "head:" + entry.key : ""
+                readonly property alias headItem: groupHead
+                readonly property alias starItem: star
+                readonly property alias similarItem: similarToggle
                 transform: MotionSlide {
                     id: slide
                     animated: Theme.motion
@@ -248,6 +312,7 @@ ColumnLayout {
                       : tail.implicitHeight + 8
 
                 GroupHead {
+                    id: groupHead
                     objectName: "dutyCommunityGroupHead"
                     visible: line.entry.kind === "head"
                     width: parent.width
@@ -337,6 +402,7 @@ ColumnLayout {
                                 font.pixelSize: Theme.fs(12)
                             }
                             AppButton {
+                                id: similarToggle
                                 objectName: "dutyCommunitySimilarToggle"
                                 visible: line.isRow && line.entry.folded > 0
                                 compact: true
@@ -346,11 +412,15 @@ ColumnLayout {
                                 text: line.isRow && pane.store.openGroups[line.entry.group]
                                       ? qsTr("收起相似") : qsTr("另有 %1 条相似").arg(line.isRow ? line.entry.folded : 0)
                                 tip: qsTr("正文几乎一样的条目收在这里，只是提示音、空格或个别字不同。")
-                                onClicked: pane.store.toggleGroup(line.entry.group)
+                                onClicked: {
+                                    pane.keepFocus(line.lineKey, "similar", similarToggle)
+                                    pane.store.toggleGroup(line.entry.group)
+                                }
                             }
                         }
                         Button {
                             id: star
+                            objectName: "dutyCommunityRowStarButton"
                             visible: !pane.store.remote && !!card.row
                                      && (card.row.favorite || card.hovered || card.chosen || activeFocus)
                             implicitWidth: pane.store.dense ? 22 : 26
@@ -361,10 +431,12 @@ ColumnLayout {
                             Accessible.name: on ? qsTr("取消收藏") : qsTr("收藏")
                             AppToolTip { visible: star.hovered; text: star.on ? qsTr("取消收藏") : qsTr("收藏") }
                             onClicked: {
-                                // Sparks as the star is asked for; the row is rebuilt when the
-                                // list answers, so they fly in the pane's own layer (rowStarBurst).
-                                if (!star.on && !pane.store.favoriteBusy)
-                                    pane.burstAt(star)
+                                // The sparks wait for the answer (pane.starAsked); the row is
+                                // rebuilt when the list answers, so they fly in the pane's own
+                                // layer (rowStarBurst).
+                                if (pane.store.favoriteBusy) return
+                                pane.starAsked = star.on ? "" : card.item.id
+                                pane.keepFocus(line.lineKey, "star", star, true)
                                 pane.store.toggleFavorite(card.row)
                             }
                             background: Rectangle {
@@ -399,6 +471,7 @@ ColumnLayout {
                             }
                             Text {
                                 renderType: Theme.bodyRenderType
+                                textFormat: Text.PlainText
                                 text: parent.like ? pane.count(parent.like.count) : ""
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(12)
@@ -407,6 +480,7 @@ ColumnLayout {
                         Text {
                             renderType: Theme.bodyRenderType
                             visible: pane.store.remote && pane.store.isInstalled(card.item.id)
+                            textFormat: Text.PlainText
                             text: pane.store.dense ? "✓" : "✓ " + qsTr("已在本地")
                             color: Theme.green
                             font.pixelSize: Theme.fs(12)
@@ -428,6 +502,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         ElideTip {}
+                        textFormat: Text.PlainText
                         text: line.entry.kind === "more" ? (line.entry.go ? "" : qsTr("还有 %1 项").arg(pane.count(line.entry.rest)))
                             : line.entry.kind === "hint" ? qsTr("另有 %Ln 项是其它区服或语言的", "", pane.store.hiddenByPlace)
                             : qsTr("「全部」里共有 %Ln 项匹配", "", pane.store.scopeCounts.all)
@@ -460,6 +535,7 @@ ColumnLayout {
                     renderType: Theme.bodyRenderType
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     text: pane.store.emptyText
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(13)
@@ -504,6 +580,9 @@ ColumnLayout {
         TapBurst {
             id: rowStarBurst
             objectName: "dutyCommunityRowStarBurst"
+            // How many times the sparks were set off (tests read it; the flight itself is off
+            // under reduced motion).
+            property int bursts: 0
             width: 40
             height: 40
             z: 2
@@ -525,8 +604,11 @@ ColumnLayout {
             anchors.leftMargin: 16
             anchors.rightMargin: 8
             spacing: 6
-            RollingNumber {
+            Text {
+                objectName: "dutyCommunityBulkCount"
+                renderType: Theme.bodyRenderType
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: qsTr("已选 %1 项").arg(pane.count(pane.store.checkedIds.length))
                 color: Theme.textPrimary
                 font.pixelSize: Theme.fs(13)

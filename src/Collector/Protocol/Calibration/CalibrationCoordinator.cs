@@ -342,7 +342,8 @@ public sealed class CalibrationCoordinator
         // observer that already holds the previous clusters and pairs.
         if (_observer is null)
         {
-            _observer = new CalibrationObserver(_template, _region, captureSessionId, _duties, _roulettes);
+            // The observer reads the player's rejections as the draft is derived with them (CurrentDraft).
+            _observer = new CalibrationObserver(_template, _region, captureSessionId, _duties, _roulettes, () => _rejections);
             if (_carried is { } carried)
             {
                 _observer.AdoptEvidence(carried);

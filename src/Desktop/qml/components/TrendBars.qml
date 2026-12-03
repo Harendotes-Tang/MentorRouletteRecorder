@@ -9,6 +9,8 @@ Item {
     property var buckets: []
     /// The bar under the pointer, -1 for none.
     property int hoveredIndex: -1
+    // The bars glide only while they can be seen (a hidden window or item lands at once).
+    readonly property bool feedbackVisible: visible && (!Window.window || Window.window.visible)
 
     implicitHeight: 156
     // Delay between neighbouring bars when the counts change (card 07).
@@ -58,7 +60,7 @@ Item {
                 // whole spread kept to ~240 ms however many days there are.
                 property real share: Number(entry.count || 0) / root.maxCount
                 Behavior on share {
-                    enabled: Theme.motion && root.visible
+                    enabled: Theme.motion && root.feedbackVisible
                     SequentialAnimation {
                         PauseAnimation { duration: Math.round(bucket.index * root.stagger) }
                         NumberAnimation { duration: Theme.motionTrendHeight; easing.type: Easing.OutCubic }
@@ -127,6 +129,7 @@ Item {
     Text {
         anchors.left: parent.left
         anchors.bottom: parent.bottom
+        textFormat: Text.PlainText
         text: root.buckets.length > 0 ? (root.buckets[0].label || "") : ""
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(11)
@@ -138,6 +141,7 @@ Item {
     Text {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
+        textFormat: Text.PlainText
         text: root.buckets.length > 0 ? (root.buckets[root.buckets.length - 1].label || "") : ""
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(11)

@@ -136,6 +136,7 @@ MotionDialog {
 
         Text {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: qsTr("起始次数是开始用本软件记录前，已经完成的导随次数。目标是 %1 次。总进度 = 起始次数 + 软件中计入进度的通关次数。导入旧记录时，若确认它们已包含在起始次数中，软件会相应扣减，避免重复计数。已有数据可保留或调整。")
                   .arg(dialog.goalText)
             color: Theme.textSecondary
@@ -212,6 +213,7 @@ MotionDialog {
             objectName: "baselinePreviewText"
             Layout.fillWidth: true
             visible: dialog.settingsLoaded && text.length > 0
+            textFormat: Text.PlainText
             text: dialog.previewText
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
@@ -220,6 +222,7 @@ MotionDialog {
 
         Text {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: dialog.errorText
             visible: text.length > 0
             color: Theme.red

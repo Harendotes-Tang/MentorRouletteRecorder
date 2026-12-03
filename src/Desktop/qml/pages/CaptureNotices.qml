@@ -8,8 +8,8 @@ import MentorRecorder 1.0
 // The blocks between the hero card and 解析. Each one appears only while it has
 // something to say; with none of them visible the block takes no room.
 //   adapterPreferenceStaleNotice  the remembered card lost the game's traffic
-//   captureAdapterPicker ........ 网卡选择: the Collector could not pick the card
-//                                 (CaptureAdapterPicker)
+//   captureAdapterPicker ........ 网卡选择: the Collector could not pick the card,
+//                                 or listens on another one (CaptureAdapterPicker)
 //   captureReadinessNotice ...... maintainer only: 自动跟随 is off
 //   calibrationCard ............ 本机校准 beside 共享校准 while calibration is not IDLE
 //   protocolProfileCard ........ 协议档案: calibrated profile, sharing, mismatch
@@ -77,22 +77,32 @@ ColumnLayout {
         && (!notices.capture.region || notices.capture.region === "UNKNOWN")
         && notices.capture.install_path_readable !== false
         && !Runtime.app.gameSelection.selectionRequired
-    // The region is also unknown when a region chosen in settings for another
-    // client contradicts this client's install path: GetStatus.warning_refs then
-    // carries capture.game.region_override_mismatch, whose sentence says how to
-    // fix it (choose again while this client runs, or clear the choice). The
-    // install path names a region then, so the path sentence would be untrue
-    // (review RV1-5).
-    readonly property string regionMismatchText: {
+    // The region is also unknown when the install path, the program file and a
+    // region chosen in settings disagree. GetStatus.warning_refs then carries
+    // capture.game.region_override_mismatch when a region was chosen (its
+    // sentence says how to fix it: clear the choice, or move the game), or
+    // capture.game.region_path_executable_mismatch when none was (the folder
+    // name misled the path reading; the game has to be moved). The install
+    // path names a region then, so the path sentence would be untrue (review
+    // RV1-5).
+    readonly property var regionMismatchRef: {
         const status = Runtime.app.collectorStatus
         const refs = status.warning_refs || []
         const lines = status.warnings || []
         for (let index = 0; index < refs.length; ++index) {
-            if (refs[index] && refs[index].key === "capture.game.region_override_mismatch")
-                return Runtime.fmt.collectorText(refs[index], String(lines[index] || ""))
+            const key = refs[index] ? refs[index].key : ""
+            if (key === "capture.game.region_override_mismatch"
+                    || key === "capture.game.region_path_executable_mismatch")
+                return { key: key, text: Runtime.fmt.collectorText(refs[index], String(lines[index] || "")) }
         }
-        return ""
+        return null
     }
+    readonly property string regionMismatchText: notices.regionMismatchRef ? notices.regionMismatchRef.text : ""
+    // Without a region chosen, choosing one does not settle the contradiction:
+    // the Collector refuses a region the program file disagrees with, so 设置区服
+    // is not offered for it (audit 2026-12-02, fix report F1, A2a-2).
+    readonly property bool regionPathMismatch: !!notices.regionMismatchRef
+        && notices.regionMismatchRef.key === "capture.game.region_path_executable_mismatch"
     // 本机校准出来的档案生效后，校准卡片连同「清空校准进度」「导入校准码」一起消失，
     // 玩家再无入口可用。「重新校准」只在这种情况下出现：别人分享的校准由「不用共享的，
     // 我自己校准」停用，随包档案不是本机的猜测，没有档案时也无从停用。
@@ -138,18 +148,11 @@ ColumnLayout {
     /// both are known.
     readonly property var staleAdapter: notices.findAdapter("preference_stale")
     readonly property var recommendedAdapter: notices.findAdapter("recommended")
-    readonly property string pathRecoveryState: notices.capture.path_recovery
-        ? String(notices.capture.path_recovery.state || "") : ""
-    readonly property bool staleVisible: (Runtime.app.maintainerToolsVisible
-                                        || (notices.pathRecoveryState !== "NONE"
-                                            && notices.pathRecoveryState !== "RECOVERING"))
-                                        && !(notices.chain && notices.chain.adapterOpenFailed)
-                                        && !!notices.staleAdapter && !!notices.recommendedAdapter
-
-    // 网卡选择 (CaptureAdapterPicker): the chain's call, except that the stale-
-    // card notice above already answers it with one click.
-    readonly property bool adapterPickerVisible: !!notices.chain && !!notices.chain.adapterChoiceOffered
-                                                 && !notices.staleVisible
+    // When the stale-card notice and 网卡选择 show is the chain's call
+    // (staleNoticeShown, adapterPickerShown), which the hero reads too.
+    readonly property bool staleVisible: !!notices.chain && notices.chain.staleNoticeShown
+                                         && !!notices.staleAdapter && !!notices.recommendedAdapter
+    readonly property bool adapterPickerVisible: !!notices.chain && notices.chain.adapterPickerShown
 
     readonly property bool followOn: !Runtime.app.captureSettingsLoaded || !!Runtime.app.captureSettings.follow_game
     readonly property bool readinessVisible: Runtime.app.maintainerToolsVisible && !Runtime.app.capturing
@@ -178,8 +181,7 @@ ColumnLayout {
     function profileHeadline() {
         const status = notices.profileStatus
         if (Runtime.app.maintainerToolsVisible && status === "VERIFIED")
-            return qsTr("已就绪：%1").arg(notices.profile.profile_id || notices.capture.profile_id
-                                          || qsTr("已验证档案"))
+            return qsTr("已就绪：%1").arg(notices.profile.profile_id || qsTr("已验证档案"))
         if (notices.profileOrigin === "LOCAL_CALIBRATION" && status === "VERIFIED")
             return qsTr("正在使用这台电脑完成的校准")
         if (notices.profileOrigin === "SHARED_CALIBRATION" && status === "VERIFIED")
@@ -299,6 +301,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: notices.adapterPickerVisible
         adapterOpenFailed: !!notices.chain && notices.chain.adapterOpenFailed
+        chain: notices.chain
     }
 
     // Nothing has to be done before login while follow-the-game is on. The Oodle
@@ -458,7 +461,7 @@ ColumnLayout {
 
                 AppButton {
                     objectName: "openRegionSettingsButton"
-                    visible: notices.offersRegionSetting
+                    visible: notices.offersRegionSetting && !notices.regionPathMismatch
                     text: qsTr("设置区服")
                     onClicked: notices.openRegionSettingsRequested()
                 }

@@ -30,6 +30,15 @@ QVariant shareProperty(QObject *object, const char *name)
         ? value.value<QJSValue>().toVariant() : value;
 }
 
+/// An image that names itself (HistorySharePage's fileStem) is a page saved as
+/// it is shown, not a 心得 card behind a share preview: its sentences speak of
+/// the page and never of 合成长图 / 逐条 PNG, which it does not offer
+/// (audit 2026-12-02, I4-1).
+bool isPageImage(QObject *object)
+{
+    return !shareProperty(object, "fileStem").toString().isEmpty();
+}
+
 QString availablePngPath(const QString &directory, const QString &fileName)
 {
     const QString stem = fileName.chopped(4);
@@ -181,7 +190,8 @@ void ReflectionShareController::savePicked(QObject *item)
     if (m_busy)
         return;
     const QString directory = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
-    QFileDialog chooser(nullptr, tr("保存心得分享图片"), directory, tr("PNG 图片 (*.png)"));
+    QFileDialog chooser(nullptr, isPageImage(item) ? tr("保存本页图片") : tr("保存心得分享图片"),
+                        directory, tr("PNG 图片 (*.png)"));
     chooser.setAcceptMode(QFileDialog::AcceptSave);
     chooser.setDefaultSuffix(QStringLiteral("png"));
     chooser.selectFile(availablePngPath(directory, suggestedFileName(item)));
@@ -323,7 +333,8 @@ void ReflectionShareController::captureTo(QObject *object, const QString &path,
 {
     const QPointer<QQuickItem> item = qobject_cast<QQuickItem *>(object);
     if (!item || !item->window() || !item->window()->isVisible() || !item->isVisible()) {
-        done({}, tr("分享预览尚未显示，请打开预览后重试。"));
+        done({}, isPageImage(object) ? tr("页面尚未显示，请回到这一页后重试。")
+                                     : tr("分享预览尚未显示，请打开预览后重试。"));
         return;
     }
     // 初次打开或反馈区域变化后，Popup/ScrollView/Repeater 的宽度尚可能等待 polish。
@@ -332,9 +343,15 @@ void ReflectionShareController::captureTo(QObject *object, const QString &path,
     const auto connection = std::make_shared<QMetaObject::Connection>();
     *connection = connect(item->window(), &QQuickWindow::frameSwapped, this,
         [this, item, path, rejectExisting, done, generation, connection] {
-            disconnect(*connection);
-            if (!m_busy || generation != m_generation)
+            if (!m_busy || generation != m_generation) {
+                disconnect(*connection);
                 return;
+            }
+            // A frame swapped while the window is not exposed is not the restored
+            // window's: keep waiting for one that is.
+            if (item && item->window() && item->window()->isVisible() && !windowExposed(item->window()))
+                return;
+            disconnect(*connection);
             ++m_generation;
             capturePrepared(item, path, rejectExisting, done);
         }, Qt::QueuedConnection);
@@ -355,7 +372,7 @@ void ReflectionShareController::armCaptureTimeout(QWindow *window, quint64 gener
             return;
         // Minimised from the taskbar while saving (audit 2026-11-20, L2-2): no frame comes until
         // the window is restored, which is no reason to give up on the image.
-        if (window && window->isVisible() && !window->isExposed()) {
+        if (window && window->isVisible() && !windowExposed(window)) {
             armCaptureTimeout(window, generation, std::move(expired));
             return;
         }
@@ -363,13 +380,20 @@ void ReflectionShareController::armCaptureTimeout(QWindow *window, quint64 gener
     });
 }
 
+bool ReflectionShareController::windowExposed(QWindow *window) const
+{
+    return m_exposedProbe ? m_exposedProbe(window) : window->isExposed();
+}
+
 void ReflectionShareController::capturePrepared(QObject *object, const QString &path,
                                                bool rejectExisting, const CaptureDone &done)
 {
     auto *item = qobject_cast<QQuickItem *>(object);
+    const bool page = isPageImage(object);
     if (!item || !item->window() || !item->window()->isVisible() || !item->isVisible()
         || item->width() <= 0 || item->height() <= 0) {
-        done({}, tr("分享预览尚未显示，请打开预览后重试。"));
+        done({}, page ? tr("页面尚未显示，请回到这一页后重试。")
+                      : tr("分享预览尚未显示，请打开预览后重试。"));
         return;
     }
     // 捕获完整布局；限制和完整性核验均使用窗口 DPR 后的真实像素，禁止缩放或裁切。
@@ -377,7 +401,8 @@ void ReflectionShareController::capturePrepared(QObject *object, const QString &
     const QSize pixelSize = size * item->window()->effectiveDevicePixelRatio();
     if (pixelSize.width() > 16384 || pixelSize.height() > 16384
         || static_cast<qint64>(pixelSize.width()) * pixelSize.height() > 50LL * 1000 * 1000) {
-        done({}, tr("图片太大，尚未保存（任一边不能超过 16384 像素，总计不能超过 5000 万像素）。如果选择了“合成长图”，请改用“逐条 PNG”。"));
+        done({}, page ? tr("图片太大，尚未保存（任一边不能超过 16384 像素，总计不能超过 5000 万像素）。请收起部分心得或缩小窗口后重试。")
+                      : tr("图片太大，尚未保存（任一边不能超过 16384 像素，总计不能超过 5000 万像素）。如果选择了“合成长图”，请改用“逐条 PNG”。"));
         return;
     }
     QString target = path;
@@ -402,7 +427,7 @@ void ReflectionShareController::capturePrepared(QObject *object, const QString &
     }
     const QPointer<QQuickItem> capturedItem = item;
     connect(m_grab.data(), &QQuickItemGrabResult::ready, this,
-            [this, target, size, pixelSize, generation, rejectExisting, done, capturedItem] {
+            [this, target, size, pixelSize, generation, rejectExisting, done, capturedItem, page] {
         if (!m_busy || generation != m_generation)
             return;
         // 保持发出 ready 的对象直到回调返回；done 可能立即开始下一张抓图。
@@ -413,7 +438,8 @@ void ReflectionShareController::capturePrepared(QObject *object, const QString &
         if (!capturedItem || !capturedItem->window()
             || QSize(static_cast<int>(std::ceil(capturedItem->width())), static_cast<int>(std::ceil(capturedItem->height()))) != size
             || size * capturedItem->window()->effectiveDevicePixelRatio() != pixelSize) {
-            done({}, tr("预览尺寸已变化，图片未保存。请重试。"));
+            done({}, page ? tr("页面内容在保存时发生了变化，图片未保存。请重试。")
+                          : tr("预览尺寸已变化，图片未保存。请重试。"));
             return;
         }
         if (image.isNull() || image.size() != pixelSize) {

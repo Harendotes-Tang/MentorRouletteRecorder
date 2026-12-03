@@ -230,6 +230,7 @@ SettingsPanel {
         Text {
             objectName: "onlineSpeechNote"
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: qsTr("在线播报需要时会发送文字到 %1。对方能看到你的 IP，并按自己的隐私政策处理文字。密钥由 Windows 加密保存在本机。更改服务、区域或地址时，请重新填写密钥。要停用，在「语音引擎」选回本机语音；密钥会保留。")
                   .arg(panel.ready ? panel.speech.describeTarget(panel.draftProvider, regionField.text, urlField.text) : "")
             color: Theme.textSecondary
@@ -255,6 +256,7 @@ SettingsPanel {
                 objectName: "onlineSpeechResultText"
                 Layout.fillWidth: true
                 visible: text.length > 0
+                textFormat: Text.PlainText
                 text: panel.ready ? panel.speech.resultText : ""
                 color: !panel.ready ? Theme.textSecondary
                        : panel.speech.resultState === "error" ? Theme.orangeText

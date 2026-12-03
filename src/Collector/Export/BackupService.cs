@@ -23,9 +23,11 @@ public sealed record BackupResult(
 /// Copies the database with <c>VACUUM INTO</c> and keeps the newest few copies.
 ///
 /// <c>VACUUM INTO</c> is used rather than a file copy because it produces a consistent
-/// snapshot from the live connection: no WAL checkpoint dance, no half-written page, and the
-/// source file is never moved or truncated. The copy is then opened read-only and integrity
-/// checked, so a backup that silently failed cannot be reported as a success.
+/// snapshot: no WAL checkpoint dance, no half-written page, and the source file is never moved
+/// or truncated. It runs on a separate read-only connection (<see cref="SqliteDatabase.BackupDatabase"/>)
+/// and never takes the writer's gate, so recording and other requests go on while it copies. The
+/// copy is then opened read-only and integrity checked, so a backup that silently failed cannot be
+/// reported as a success.
 /// </summary>
 public sealed class BackupService
 {

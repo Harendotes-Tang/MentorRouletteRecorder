@@ -70,10 +70,16 @@ pwsh -File scripts/bootstrap.ps1
 
 ## 3. 逐层验证
 
+第 1–4 层要读的原始字段（`adapter_id`、`npcap_installed`、`packets_observed`、`packets_dropped`、`monitor_type`、
+`injected_hook_enabled` 等）只在「捕获诊断」页的**维护者工具**区域中显示，该区域只在以
+`MentorRecorder.Desktop.exe --maintainer-tools` 启动时出现；普通启动只显示面向玩家的链路（FF14、Npcap、网卡、版本支持四个节点）与说明。
+因此逐层验证时应以该参数启动桌面端。
+
 ### 第 1 层：进程与 IPC
 
-1. 启动 `MentorRecorder.Desktop.exe`，确认它拉起了 `MentorRecorder.Collector.exe`。
-2. 打开诊断页，确认握手成功（显示 Collector 版本与 `protocol_version = 1`）。
+1. 以 `MentorRecorder.Desktop.exe --maintainer-tools` 启动桌面端，确认它拉起了 `MentorRecorder.Collector.exe`。
+2. 确认握手成功：侧栏底部的后台服务状态不再显示「未连接」，「捕获诊断」页的链路读出了 Npcap 与游戏的状态。
+   界面不显示 IPC 协议版本；版本号见「设置 › 关于」，两个进程来自同一安装包，版本相同。
 3. 用 `netstat -ano | findstr <两个进程的 PID>` 确认**没有任何 LISTENING 端口**，桌面端也没有出站连接。
    采集服务只在 [privacy-boundary.md](privacy-boundary.md) §8.2 所列条件下（当前版本没有可用档案，或在用档案属于
    仍读取索引的两种情形）且共享校准开启时，才会短暂连向 `raw.githubusercontent.com`、`api.gitcode.com`、
@@ -95,16 +101,20 @@ pwsh -File scripts/bootstrap.ps1
 
 ### 第 2 层：Npcap 与适配器
 
-1. 诊断页应显示 `npcap_installed = true` 与版本号。
-2. `ListCaptureAdapters` 应列出网卡。记下游戏所在网卡的 `adapter_id`。
-3. 若某张网卡被标记 `recommended`，确认它与游戏实际使用的网卡一致。
+1. 「捕获诊断」页链路中的 Npcap 节点应显示版本号；维护者工具的「捕获链路诊断」中 Npcap 一格同样显示版本与 WinPcap 兼容模式。
+2. 维护者工具的「网络适配器（ListCaptureAdapters）」应列出网卡；「捕获链路诊断」的「适配器」一格显示正在使用的 `adapter_id`，记下游戏所在网卡的这一值。
+3. 若某张网卡被标记「推荐」，确认它与游戏实际使用的网卡一致。网卡节点写「自动选择（有 FF14 连接）」表示正在读取的就是推荐网卡；
+   写「游戏使用的网卡打不开，正在监听这一张」时，游戏所在的网卡没有被读取（[capture-diagnostics.md](capture-diagnostics.md) §4）。
 
 ### 第 3 层：协议档案
 
-1. 诊断页显示识别到的 `game_build`。
-2. 国服 build `2026.08.05.0000.0000` 应识别为 `VERIFIED`（档案 `cn.2026.08.05`）。其他 build 的
-   `profile_status` 为 `NONE` 或 `UNSUPPORTED_BUILD`，`StartCapture` 返回 `ERR_PROFILE_UNSUPPORTED`。
-3. 没有 `VERIFIED` 档案时不产生任何自动记录，这是预期行为。
+1. 链路的 FF14 节点显示已安装版本（游戏未运行时）或进程编号；维护者工具「捕获链路诊断」的「FF14 PID」一格显示 `build` 与 `region`。
+2. 随包档案覆盖国服 `2026.08.05.0000.0000`（`cn.2026.08.05`）与国际服 `2026.11.03.0000.0000`（`global.2026.11.03`），两者均为 `VERIFIED`，
+   「版本支持」节点显示可以自动记录。
+3. 国服或国际服的其他版本：同区服有校准模板时，抓包照常启动并进入本机校准（先只计数，观察到足够的流量后请玩家核对，
+   见 §7.6 与 [capture-diagnostics.md](capture-diagnostics.md) §1.0），游戏更新后也可能先获取其他玩家的共享校准；
+   这是预期行为，不是缺陷。繁中服没有可用档案与模板，`StartCapture` 返回 `ERR_PROFILE_UNSUPPORTED`。
+4. 没有可用档案、本机校准尚未确认时不产生任何自动记录，这是预期行为。
 
 > 若要继续向下验证，需要先按
 > [protocol-profile-format.md](protocol-profile-format.md) §7 制作一份档案。
@@ -120,10 +130,10 @@ pwsh -File scripts/bootstrap.ps1
 
 ### 第 4 层：抓包链路（有 `VERIFIED` 档案后）
 
-1. 启动游戏并登录。
-2. 在本软件中确认推荐的适配器，点击开始抓包。应沿用自动选择：手动指定适配器时只监听该适配器，
+1. 先启动本软件，再启动游戏并登录。自动跟随默认开启，游戏进程出现后即自动开始抓包，不需要点击任何按钮。
+2. 应沿用自动选择：在「网卡选择」或维护者工具中手动指定适配器时只监听该适配器，
    并关闭自动路径恢复（[capture-diagnostics.md](capture-diagnostics.md) §4），验证的就不再是默认配置。
-3. 观察诊断页：`state` 应为 `RUNNING`，`packets_observed` 应持续增长，
+3. 观察维护者工具的「捕获链路诊断」：「捕获状态」应为「监听中」（`RUNNING`），「链路已观察报文」（`packets_observed`）应持续增长，
    `packets_dropped` 应保持 0，`monitor_type = WinPCap`，
    `injected_hook_enabled = false`。
 
@@ -153,7 +163,7 @@ IP 与 MAC 地址（完整的连接键同样不写）、角色名、聊天内容
 该模式符合 [privacy-boundary.md](privacy-boundary.md) §5 对诊断模式的要求：
 由用户显式开启、范围有界、有明确的保留策略、不含聊天内容、凭据与地址。三条边界均为具体数值：
 
-- **行数**：消息行默认上限 20 万（`--max-lines` 可调，最多 25 万，即 `--trace-report` 能读取的行数），
+- **行数**：消息行默认上限 20 万（开启 `--duty-phase-probe` 时为 10 万；`--max-lines` 可调，最多 25 万，即 `--trace-report` 能读取的行数），
   标记行上限 1 万；达到上限后只计数、不再写入，并在 summary 中标记 `truncated`。
 - **时长**：`--duration-seconds <n>` 最大 86400；**省略或取 0 表示不限时长**，
   仅由行数上限、游戏退出或 Ctrl+C 终止。界面上的“开始验证”另有 **2 小时**的硬上限，
@@ -189,8 +199,9 @@ MentorRecorder.Collector.exe --capture-trace trace.jsonl
 # 可选：--duration-seconds 1800   限时（0 或省略 = 直到 Ctrl+C 或游戏退出）
 #       --adapter <id>            指定网卡（见下文；省略时使用自检里标记为 [*] 的网卡）
 #       --region CN|TC|GLOBAL     安装路径不含区服标记时指明客户端所属的区服（见下文）
-#       --max-lines 200000        行数上限，默认 20 万行，最多 25 万行
+#       --max-lines 200000        行数上限，默认 20 万行（开启 --duty-phase-probe 时 10 万行），最多 25 万行
 #       --allow-midstream         游戏已有连接时仍然开始（见下文）
+#       --duty-phase-probe        国服 2026.11.03.0000.0000 的副本阶段线索（见下文「四人本 BOSS 阶段盲测」）
 #       --identity-probe          另写入经本机密钥摘要的角色标识线索（capture-diagnostics.md §9.2）
 ```
 
@@ -203,7 +214,7 @@ MentorRecorder.Collector.exe --capture-trace trace.jsonl
 此时加上 `--region CN`、`--region TC` 或 `--region GLOBAL` 指明区服。该参数只用于不含区服标记的路径：
 路径已表明另一个区服时同样拒绝，不会被改标。
 
-该命令**不打开数据库、不建立命名管道、不解析任何字段**，只写入指定的文件。
+该命令**不打开数据库、不建立命名管道、不解析任何字段**（显式开启的 `--duty-phase-probe` 除外，见下文），只写入指定的文件。
 若目标文件已存在，命令拒绝覆盖，因此每轮取证应使用新的文件名。
 
 **本步必须从新的游戏 TCP 连接开始。** 若命令发现游戏已在所选适配器的本地地址上存在 TCP 连接，
@@ -240,7 +251,7 @@ MentorRecorder.Collector.exe --capture-trace trace.jsonl
 
 常规取证使用上述五个事件词。另有五个步骤词供角色识别采证使用，见 capture-diagnostics.md §9.2。标记大小写不敏感，落盘统一为小写，固定词以外的输入会被忽略。
 单副本阶段取证可用 `trash1` 标记第一段小怪开始，`boss1` 标记 BOSS 1 开战，`boss1_clear` 标记 BOSS 1 被击败。第二段和第三段分别使用编号 2 和 3。
-**四人本 BOSS 阶段盲测。** `--capture-trace <out.jsonl> --duty-phase-probe` 在国服客户端 `2026.11.03.0000.0000` 上记录阶段线索。等程序提示「已开启副本阶段探针」后再登录，进本和战斗期间不用输入。退出副本后在独立控制台按 Ctrl+C。使用 `--trace-report` 核对主记录和探针均未截断，解码错误与丢弃为 0。普通消息最多 10 万行，探针额外投影最多 1.5 万行、8192 个 NPC 别名。同一份 JSONL 内保留消息的 `seq`、`epoch` 和 `t_ms`。
+**四人本 BOSS 阶段盲测。** `--capture-trace <out.jsonl> --duty-phase-probe` 在国服客户端 `2026.11.03.0000.0000` 上记录阶段线索。客户端路径或版本尚未确认时，命令与普通取证一样以「客户端路径或版本尚未确认，取证未开始。……」拒绝，等待客户端初始化完成后重试即可；只有确认了版本、而版本不是该版本时，才提示探针不支持。等程序提示「已开启副本阶段探针」后再登录，进本和战斗期间不用输入。退出副本后在独立控制台按 Ctrl+C。使用 `--trace-report` 核对主记录和探针均未截断，解码错误与丢弃为 0。普通消息最多 10 万行，探针额外投影最多 1.5 万行、8192 个 NPC 别名。同一份 JSONL 内保留消息的 `seq`、`epoch` 和 `t_ms`。
 
 `duty_phase` 下记录候选事件类型与 NPC 别名。出现、读条、技能效果和击败使用同连接内的同一别名。技能效果另带 `effect_sequence` 和目标 `index`，用于与同场 ACT 的 21/22 行对照。先列 Collector 候选，再用 ACT 的 03/20/21/22/25 行核对 NPC、交战与击败。仅在明确对应时标为确认。原始 ACT 日志留在测试机。小怪阶段按进本和已确认的上一位 BOSS 击败推导。盲测时使用任一四人本，当前探针读数仍需实测确认。
 
@@ -296,7 +307,7 @@ MentorRecorder.Collector.exe --trace-report trace.jsonl --around pop --window-ms
 | 立刻退出 1，提示“无法确定这个客户端所属的区服，取证未开始” | 安装路径不含区服标记，或与 `--region` 指定的区服不一致 | 加上 `--region CN`、`--region TC` 或 `--region GLOBAL` 指明这个客户端所属的区服（§3.5.2 第 3 步） |
 | 立刻退出 1，提示“检测到游戏已经存在活动 TCP 连接，取证未开始” | 游戏已有连接；国服客户端停在标题画面时也可能如此 | 让游戏停在标题画面、尚未登录，加上 `--allow-midstream` 重新运行，然后登录（§3.5.2 第 3 步） |
 | 已开始，但 `消息 0` 且提示“抓包中断” | 监视器致命错误 | 查看 `%LOCALAPPDATA%\MentorRecorder\logs\` 中的 `monitor_trace` 行 |
-| 日志中出现 `Cannot find one or more signatures in ffxiv_dx11` | 当前 Machina 版本的 Oodle 特征与该客户端版本不匹配，取不到解压函数 | 本项目无法在代码中绕过：需等待 Machina 更新特征，或按 `DEC-OODLE-01` 的选项 A 自备 `oo2net_9_win64.dll`（本项目不分发该文件） |
+| 日志中出现 `Cannot find one or more signatures in ffxiv_dx11` | 随包的 Oodle 签名档案、模式回退与 Machina 内置特征都不认识该客户端版本，取不到解压函数 | 导出脱敏诊断报告并附上 `collector-*.log`（其中的 `oodle_signature_*` 行），交给维护者；新的签名档案随新版本提供，新区服采证页的本机查找也可补上调用点（[capture-diagnostics.md](capture-diagnostics.md) §1）。`--capture-trace` 不读取设置，`DEC-OODLE-01` 选项 A 的自备 DLL 对取证不适用 |
 | 状态行始终为 `消息 0` 且没有报错 | 选择了错误的网卡（例如流量经 VPN 虚拟网卡） | 更换网卡后重试 |
 | 结束时提示达到行数上限 | 已写满 `--max-lines` | 提高上限（最多 25 万行），或分多次采集，每次只覆盖一个流程 |
 
@@ -470,8 +481,8 @@ trace 文件本身已脱敏，但**不应提交到 issue**：
 
 ### 7.1 用户：正常游玩，结束后核对
 
-1. 在另一台电脑上克隆仓库并切换到 `main`，按 README 构建并启动桌面端与 Collector。
-   打开“捕获诊断”，显式开启“候选档案验证”，该开关默认关闭。自 2026-09-07 起，候选验证与
+1. 在另一台电脑上克隆仓库并切换到 `main`，按 README 构建，以 `MentorRecorder.Desktop.exe --maintainer-tools` 启动桌面端（Collector 随之启动）。
+   打开“捕获诊断”，在维护者工具中显式开启“候选档案验证”，该开关默认关闭，普通启动不显示。自 2026-09-07 起，候选验证与
    正式档案**并行**运行：开启后正式记录照常产生，观测数据另写入独立账本。
 2. 需要维护者研究字段时，在“对照核对要保存的报文”中点击 **“选用推荐”**，其中含排本与弹窗
    两组，报文按用途以中文名列出，数据由 `CaptureStatus.candidate_hypotheses` 提供。默认不选中任何一项。

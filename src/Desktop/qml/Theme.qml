@@ -495,6 +495,15 @@ QtObject {
     // The letter on a type-coloured badge: the dark set's --badge-fg in both
     // themes, as the tones are; a light theme's white is lost on them.
     readonly property color dutyBadgeForeground: dutyTone("#1c1c1c", "#0a0d16", "#ffffff")
+    // The lettered role badges (RoleIcon) when no game art is shipped: the game's
+    // tank blue, healer green and DPS red, the same in every theme.
+    readonly property color roleTank: "#3d7bd6"
+    readonly property color roleHealer: "#3aa457"
+    readonly property color roleDps: "#c9433d"
+    // The eorzea history header's tint: a shade on the dark slate, a brown wash on parchment.
+    readonly property color historyHeaderTint: dark ? "#2e000000" : "#14785c28"
+    // Text on an accent-filled plate (a chosen day of the calendar).
+    readonly property color accentInk: "#ffffff"
     // Tinted plates behind a coloured label (workbench.css --color-*-bg / -fg). The
     // eorzea tags are framed instead, so the eorzea values only mirror the palette.
     readonly property color greenBackground: eorzea

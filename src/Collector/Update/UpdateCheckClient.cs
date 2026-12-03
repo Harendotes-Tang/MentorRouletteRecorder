@@ -22,8 +22,13 @@ namespace MentorRecorder.Collector.Update;
 /// Enforced here whatever the transport is, for every request:
 /// <list type="bullet">
 /// <item><see cref="DisableVariable"/> is read before anything is sent.</item>
-/// <item>Only fixed addresses built from constants and a version of three plain numbers are asked
-/// (<see cref="MetadataUri"/>, <see cref="ChecksumUrl"/>, <see cref="InstallerUrl"/>): no query, no fragment.</item>
+/// <item>Only fixed addresses built from constants and a version of three plain numbers are asked, never
+/// with a fragment: on the release host <see cref="MetadataUri"/>, <see cref="ChecksumUrl"/> and
+/// <see cref="InstallerUrl"/>, with no query; on the GitCode mirror the release listing
+/// <see cref="GitCodeReleasesUri"/>, whose one fixed paging query (<c>page=1&amp;per_page=20</c>) is the only
+/// query a first request carries, and that version's attachments (<see cref="GitCodeAssetUri"/>).
+/// <see cref="IsMirrorTransportUri"/> and <see cref="MirrorAsset"/> admit these mirror addresses and the
+/// mirror's own download addresses they redirect to.</item>
 /// <item>Redirects are followed explicitly, at most <see cref="MaxRedirects"/> hops, never by the
 /// transport. Each target must be https on its default port, carry no user information and sit on
 /// an allowed host; a query string is accepted on a redirect target only, because a signed asset

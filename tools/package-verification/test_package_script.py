@@ -100,7 +100,13 @@ class PackageScriptTests(unittest.TestCase):
         self.repository = self.directory / "repo"
         self.repository.mkdir()
         git("init", "-q", cwd=self.repository)
-        git("commit", "-q", "--allow-empty", "-m", "initial", cwd=self.repository)
+        # package.ps1 fails closed without the ledger of spent version numbers and the fingerprints of
+        # its frozen sections (audit 2026-12-02, M-1 and H-1); this repository has spent none.
+        (self.repository / "scripts").mkdir()
+        for name in ("released-versions.txt", "released-changelog-sections.txt"):
+            (self.repository / "scripts" / name).write_text("# nothing spent\n", encoding="ascii")
+            git("add", "scripts/" + name, cwd=self.repository)
+        git("commit", "-q", "-m", "initial", cwd=self.repository)
         self.shim = self.directory / "failing-git"
         self.shim.mkdir()
         (self.shim / "git.cmd").write_bytes(FAILING_GIT.encode("ascii"))

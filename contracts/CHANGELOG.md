@@ -1,5 +1,47 @@
 # IPC 契约变更记录 / IPC contract changelog
 
+## 2026-12-02 · 审查修复：副本阶段、投稿逐条拒收、延后应答分组与读循环等待上限
+
+- 契约形状不变（`ipc-v1.schema.json` 未改动），只有取值、错误情形与文本目录变化。
+- `GetCurrentRun.duty_phase`：受支持的副本是国服 `2026.11.03.0000.0000` 及以后版本的水滩村（区域 837，内容 676）
+  与幻龙残骸密约之塔（区域 1063，内容 32；2026-11-28 一节只写了水滩村）。对受支持的副本，在无法判定阶段时——
+  尚未进入首个可信阶段、新版本仍在学习载体、解码出现空洞、学到的载体与流量冲突——发送 `"unknown"`，不再省略；
+  仅在不处于 `ENTERED_DUTY`，或该副本、版本、区服没有阶段跟踪时省略。字段说明本已如此，实现此前在后三种情形下省略。
+- `DutyCommunity` 的 `prepare_issue` 与 `submit` 新增状态 `items_refused`：生成投稿块或提交之前，采集服务逐条检查本次投稿的条目，
+  共享库会拒收的条目不再使整批以 `invalid_title`、`macro_lines` 等状态失败，而是在 `items` 中逐条列出
+  `{id, title, problem, message, message_ref}`，这一次什么都不发出。`problem` 取 `macro_lines`（宏超过 15 行）、
+  `invalid_characters`（含新规则拒收的字符）、`not_original_author`（从另一账号发布的条目安装、改过内容却仍沿用原 ID；
+  未登录 GitHub 时一律如此），其余为条目校验失败的原状态码。`message` 为中文句子，`message_ref` 为对应的文本目录引用。
+  应答结构本已允许 `items`，旧桌面端把该状态显示为通用的失败说明。
+- 延后应答上限由 10 改为 16（`PipeConnection.MaxDeferredResponses`）。`DutyCommunity`、带 `selection_id` 的 `BatchMutateRuns`、
+  带 `selection_id` 的 `PreviewRunRegionMigration` 在每个连接上各自合占一个名额，组内上限分别为 8、2、1；超出组内上限的一条
+  当即答可重试的 `ERR_DB_BUSY`（`ipc.same_kind_busy`），连接保持。连接因名额用尽被切断时，管道随即关闭，已受理的请求仍执行到底
+  （[docs/architecture.md](../docs/architecture.md) §3.3、[error-codes.md](error-codes.md)）。
+- 在读循环上应答的请求等待数据库锁最多 1 秒，之后答可重试的 `ERR_DB_BUSY`（`database.busy`，既有文本键），
+  不再让其后的请求与状态轮询一同等待。
+- 长时间的数据库工作为抓包线程上的全部写库让步，不只为语义事件：角色登录识别、解析错误、候选观察记录与共享校准标记同样计入。
+  `CommitRunImport` 让步时的文本键由 `history.batch.yielded_to_recording` 改为 `import.commit.yielded_to_recording`（仍为可重试的
+  `ERR_DB_BUSY`，没有保存任何内容）。
+- `UndoRevision`：只为一条没有进入时间的记录加上待复核标记的系统修订现在可以撤销；会让这样的记录重新计为尝试的系统修订
+  仍以 `ERR_UNDO_NOT_ALLOWED` 拒绝，文本键由 `mutation.undo.system_settlement` 改为新的 `mutation.undo.system_entry_repair`。
+- 文本目录（[collector-texts.md](collector-texts.md)）新增：`capture.game.region_path_executable_mismatch`（未手动选择区服时，
+  安装路径与程序文件表明的区服相反；此前同样发 `capture.game.region_override_mismatch`）、`ipc.same_kind_busy`、
+  `mutation.undo.system_entry_repair`、`import.commit.yielded_to_recording`、`community.submission.not_original_author`
+  （参数 `title`、`author`）、`community.submission.macro_too_long`、`community.submission.invalid_characters`、
+  `community.submission.entry_invalid`（后三者参数 `title`）。改写（键与参数不变）：`calibration.provisional.recording`、
+  `.searching`、`.searching_job`、`.searching_more`、`.recording_popup`、`.job_and_pop`、`.job_only`、`.job_only_popup`、`.pop_only`
+  不再说「取消排队不会产生记录」，改为说明取消后一小时内又进入副本时可能多记一条。
+- 补记（审查 2026-12-02 P-4、Q-1、E-1；此前漏记）：
+  - 2026-11-26 的修复（`8e136ca`，随 1.10.0 发布）收紧了信封：根节点由四种信封的 `anyOf` 改为 `RequestEnvelope` 与
+    `ResponseEnvelope` 二者取一（`oneOf`），事件与错误信封归入 `ResponseEnvelope`；请求与业务应答的 `message_type` 不得为
+    `Event` 或 `Error`（`BusinessMessageType`）；业务应答 `ok: true` 时不得带 `error`，`payload` 按消息类型约束
+    （`SuccessPayloadBinding`），`ok: false` 时 `payload` 必须是 `ErrorPayload`。2026-11-26 一节「契约形状不变」的说法因此不完整。
+    采集服务与桌面端发出的信封本已符合，行为不变（[docs/architecture.md](../docs/architecture.md) §3.2）。
+  - 1.10.1-beta.1 起新增文本键 `capture.start.adapter_candidates_unavailable`（自动模式下所有已列出的候选网卡都打不开）与
+    `sharing.rejection.write_failed`；后者随可重试的 `ERR_CALIBRATION_NOT_READY` 返回：共享校准已在本次运行中停用，但选择没能保存，
+    诊断报告的 `last_refusal` 为新记号 `USER_REJECTION_NOT_SAVED`。
+  - 1.10.1-beta.2 起新增文本键 `capture.stop.source_busy`（采集源尚未释放时的停止拒绝）。
+
 ## 2026-11-30 · 共享库原生点赞
 
 - `DutyCommunity` 增加 `like_state`（公开条目 `id`）和 `like_set`（公开条目 `id` 与目标 `liked`）。确认后返回 `like_ready`、本人是否 `liked`、公开总数 `count` 与 64 位 `comment`。授权复用玩家设备登录。

@@ -354,6 +354,35 @@ private Q_SLOTS:
         QCOMPARE(dungeonFailures.count(), 1);
         QCOMPARE(jobFailures.count(), 1);
     }
+
+    // A refresh that brings the rows already on screen changes nothing: no
+    // reset, no count change and no 读取中 in between, so the overlay's bars
+    // stay put through every run state change (audit 2026-12-02, I2-1).
+    void anUnchangedStatisticsRefreshIsQuiet()
+    {
+        ImmediateBackend backend;
+        mr::DungeonStatsModel dungeons;
+        dungeons.setBackend(&backend);
+        dungeons.reload();
+        QCOMPARE(dungeons.rowCount(), 1);
+        QSignalSpy resets(&dungeons, &QAbstractItemModel::modelReset);
+        QSignalSpy counts(&dungeons, &mr::StatsRowsModel::countChanged);
+        QSignalSpy loading(&dungeons, &mr::StatsRowsModel::loadingChanged);
+        dungeons.reload();
+        dungeons.setFilter({});
+        QCOMPARE(resets.count(), 0);
+        QCOMPARE(counts.count(), 0);
+        QCOMPARE(loading.count(), 0);
+        QCOMPARE(dungeons.rowCount(), 1);
+
+        // Another filter is another question: it is shown loading, and the
+        // same answer still does not reset the rows.
+        dungeons.setFilter({{QStringLiteral("region"), QStringLiteral("TC")}});
+        QVERIFY(loading.count() >= 2);
+        QVERIFY(!dungeons.isLoading());
+        QCOMPARE(resets.count(), 0);
+        QCOMPARE(dungeons.rowCount(), 1);
+    }
 };
 } // namespace
 MR_DESKTOP_QTEST_SUITE(RunListModel, RunListModelTests, QCoreApplication)

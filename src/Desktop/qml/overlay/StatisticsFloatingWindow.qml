@@ -330,6 +330,7 @@ Window {
             }
 
             OverlayCustomizePanel {
+                id: customizePanel
                 objectName: "floatingCustomizePanel"
                 anchors.fill: parent
                 anchors.leftMargin: 12
@@ -382,9 +383,11 @@ Window {
         onMoveRequested: floating.startSystemMove()
     }
 
+    // While the opacity slider is held its own Esc puts the value back; two enabled Esc
+    // shortcuts would be ambiguous and neither would run.
     Shortcut {
         sequence: "Escape"
-        enabled: floating.visible && floating.customizing
+        enabled: floating.visible && floating.customizing && !customizePanel.sliderHeld
         onActivated: floating.customizing = false
     }
 }

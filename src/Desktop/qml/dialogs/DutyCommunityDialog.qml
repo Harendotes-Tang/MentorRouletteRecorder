@@ -9,7 +9,8 @@ import "DutyCommunityScope.js" as Scope
 
 // 副本提醒与导随宏: tabs, one row of search and filters, then three columns - the duty directory
 // that sets the range, the list grouped inside it, and the chosen entry (Design artifact,
-// 条目很多时). Editing takes the whole dialog and submitting the right pane; no second dialog.
+// 条目很多时). Editing takes the whole dialog and submitting the right pane. Three second-layer
+// dialogs open on top: 来源更新对比, 共享库点赞 (like access) and the maintainer's 核验管理.
 // This file holds the state and the Collector calls; the panes read them through `store`.
 MotionDialog {
     id: root
@@ -871,7 +872,7 @@ MotionDialog {
         return out
     }
     function isInstalled(id) {
-        return localRows.some(row => row.content.id === id || (row.upstream && row.upstream.id === id))
+        return localRows.some(row => row.content.id === id)
     }
     /// The refreshed public library by entry ID.
     readonly property var publicById: {
@@ -898,6 +899,13 @@ MotionDialog {
     }
 
     // ------------------------------------------------------------ requests --
+    /// A retryable refusal (ERR_DB_BUSY) as the player reads it: the Collector's sentence, which
+    /// already says to try again shortly, and that what they filled in and chose is still there.
+    /// Chinese sentences follow each other without a space; a translated one ending in Latin
+    /// punctuation keeps it.
+    function retryText(message) {
+        return message + (/[。！？]$/.test(message) ? "" : " ") + qsTr("刚才填写和选中的内容都还在。")
+    }
     function call(action, args, callback, isCurrent) {
         const id = ++serial
         callbacks[id] = { done: callback || report, isCurrent: isCurrent, action: action }
@@ -910,11 +918,16 @@ MotionDialog {
             const request = root.callbacks[ticket]
             delete root.callbacks[ticket]
             if (!request || (request.isCurrent && !request.isCurrent())) return
-            if (error && root.visible && request.action !== "like_state") root.note = error
+            // ERR_DB_BUSY is retryable: the Collector did nothing (database busy, or an earlier
+            // request of the same kind still running). Nothing the player typed or chose is dropped,
+            // and the sentence says so.
+            const busy = !!error && result.error_code === "ERR_DB_BUSY"
+            const message = busy ? root.retryText(error) : error
+            if (error && root.visible && request.action !== "like_state") root.note = message
             if (result.app_configured !== undefined) root.configured = result.app_configured
             // A build without a GitHub App offers the browser route alone.
             if (result.status === "app_not_configured") root.configured = false
-            request.done(error ? { status: "transport_error", message: error } : result)
+            request.done(error ? { status: "transport_error", message: message, busy: busy } : result)
         }
     }
 
@@ -980,17 +993,26 @@ MotionDialog {
     }
     property string revealId: ""
     property bool favoriteBusy: false
-    function loadLocal() {
+    function loadLocal() { loadLocalThen(null) }
+    /// loadLocal(); `then` runs once the list has been read.
+    function loadLocalThen(then) {
         const request = ++localRequest
         pages("list", {}, entries => {
             localRows = entries
             favoriteBusy = false
-            // An entry just saved stays in view: filters that would hide it are dropped. A form
-            // opened meanwhile is left as it is.
+            // An entry just saved stays in view: filters that would hide it are dropped. Only
+            // while the player is still where the save left them - a form, the submission pane or
+            // 共享库 opened meanwhile is left as it is.
             const wanted = revealId
             revealId = ""
-            if (wanted && !editing) reveal(wanted)
+            if (wanted && stillInPlace("local")) reveal(wanted)
+            if (then) then()
         }, result => { favoriteBusy = false; report(result) }, () => request === localRequest)
+    }
+    /// Whether the list of `place` ("local" or "public") is still what the player looks at: no
+    /// form, no submission pane, the same tab, the dialog open.
+    function stillInPlace(place) {
+        return mode === "view" && tab === place && visible && !exiting
     }
     function reload() {
         loadLocal()
@@ -1123,6 +1145,7 @@ MotionDialog {
     }
 
     function mutate(action, args, nextId) {
+        const place = tab
         call(action, args, result => {
             report(result)
             if (!["saved", "installed", "deleted", "updated"].includes(result.status)) {
@@ -1139,8 +1162,8 @@ MotionDialog {
                 }
                 return
             }
-            // A form opened before the answer came stays open.
-            if (nextId !== undefined && !editing) {
+            // A form, the submission pane or the other tab opened before the answer came stays.
+            if (nextId !== undefined && stillInPlace(place)) {
                 tab = "local"
                 select(nextId)
                 revealId = nextId
@@ -1295,7 +1318,16 @@ MotionDialog {
         case "source_unavailable": return qsTr("这条内容已从共享库撤回或不再提供，请刷新共享库后再试。")
         case "local_conflict": return qsTr("本地有同一条目或更新的修改，请重新加载。")
         case "local_limit": return qsTr("本地库已达到 400 条。")
-        case "invalid_title": return qsTr("请填写标题，最多 120 字。")
+        // A refused title is empty, longer than 120 characters or holds a character the library
+        // refuses; the form already stops the first two, so the third is the likely one.
+        case "invalid_title": return qsTr("标题不能为空、最多 120 字，也不能有看不见的特殊字符（例如零宽字符）。")
+        case "invalid_boss":
+        case "invalid_phase": return qsTr("BOSS / 阶段最多 80 字，也不能有看不见的特殊字符。")
+        case "invalid_role":
+        case "invalid_game_version": return qsTr("职业和游戏版本最多 80 字，也不能有看不见的特殊字符。")
+        case "invalid_tags": return qsTr("标签最多 10 个，每个最多 40 字、不能重复，也不能有看不见的特殊字符。")
+        case "invalid_source": return qsTr("来源最多 240 字，也不能有看不见的特殊字符。")
+        case "items_refused": return qsTr("投稿没有发出，原因写在标出的条目下面。")
         case "empty_body": return qsTr("请填写正文，最多 1600 字。")
         case "macro_lines": return qsTr("完整宏最多 15 行。")
         case "macro_length": return qsTr("每行宏最多 180 个 UTF-8 字节。")
@@ -1306,6 +1338,7 @@ MotionDialog {
         case "invalid_file": return qsTr("文件格式不正确，单次最多 20 条。")
         case "file_error": return qsTr("无法读取或写入此文件。")
         case "exported": return qsTr("已导出。")
+        case "merge_link_limit": return qsTr("合并后关联项超过 10 个。请先减少本地关联，再保留修改更新，或选择采用来源版本。")
         case "invalid_links": return qsTr("关联项必须存在，且提醒和宏只能关联另一种类型。")
         case "invalid_submission": return qsTr("请选择 1 至 20 条内容并确认投稿许可。")
         case "submission_size": return qsTr("投稿文字超出大小限制，请分批投稿。")
@@ -1385,6 +1418,7 @@ MotionDialog {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: blank.heading
             color: Theme.textPrimary
             font.pixelSize: Theme.fs(16)
@@ -1397,6 +1431,7 @@ MotionDialog {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             lineHeight: 1.4
+            textFormat: Text.PlainText
             text: blank.body
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(13)
@@ -1433,6 +1468,7 @@ MotionDialog {
             Text {
                 renderType: Theme.bodyRenderType
                 visible: !root.editing
+                textFormat: Text.PlainText
                 text: root.title
                 color: Theme.textPrimary
                 font.pixelSize: Theme.dialogTitleSize(18)
@@ -1460,6 +1496,7 @@ MotionDialog {
                 Text {
                     objectName: "dutyCommunityEditorHeading"
                     renderType: Theme.bodyRenderType
+                    textFormat: Text.PlainText
                     text: editor.heading
                     color: Theme.textPrimary
                     font.pixelSize: Theme.dialogTitleSize(18)
@@ -1874,6 +1911,7 @@ MotionDialog {
                 renderType: Theme.bodyRenderType
                 font.pixelSize: Theme.fs(13)
                 color: Theme.textSecondary
+                textFormat: Text.PlainText
                 text: !root.configured ? qsTr("此版本尚未配置应用内点赞，可在 GitHub 上点赞或取消。")
                     : githubAuth.resultStatus ? root.statusText(githubAuth.resultStatus)
                     : qsTr("首次点赞需要授权 GitHub，之后可以在软件内点赞或取消。")

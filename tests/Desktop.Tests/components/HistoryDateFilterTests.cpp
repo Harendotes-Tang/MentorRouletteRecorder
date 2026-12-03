@@ -269,6 +269,74 @@ private Q_SLOTS:
         QCOMPARE(filter->property("preset").toString(), QStringLiteral("custom"));
         QVERIFY(filter->property("selected").toBool());
     }
+
+    /// The sibling multi-select capsule (MultiFilterButton, 提醒与宏's 类型 / 职业 / 区服 / 语言):
+    /// ticking a row by keyboard keeps that row and its focus, also when the page then hands in
+    /// new counts; a chosen option past the first dozen keeps its row while the panel is open.
+    void aTickedMultiFilterRowKeepsItsPlaceAndFocus()
+    {
+        mrtest::QmlComponentScene scene;
+        QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 480; height: 640; visible: true
+    function recount() { multi.options = multi.options.map(o => ({ value: o.value, label: o.label, count: o.count + 1 })) }
+    MultiFilterButton {
+        id: multi; objectName: "multi"; x: 20; y: 20; title: "职业"; searchable: true
+        options: { const list = []; for (let i = 0; i < 14; ++i) list.push({ value: "o" + i, label: "选项" + i, count: i }); return list }
+        selection: ["o13"]
+        onSelectionEdited: function(next) { selection = next }
+    }
+})", QStringLiteral("/components/MultiFilterProbe.qml")), qPrintable(scene.errors));
+        QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+        QObject *multi = scene.root->findChild<QObject *>(QStringLiteral("multi"));
+        QVERIFY(multi);
+        QObject *menu = multi->property("menu").value<QObject *>();
+        QVERIFY(QMetaObject::invokeMethod(menu, "open"));
+        QTRY_VERIFY(menu->property("opened").toBool());
+        const auto chosen = [multi] {
+            const QVariant value = multi->property("selection");
+            return (value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>().toVariant() : value)
+                .toStringList();
+        };
+        const auto row = [&scene](const char *value) {
+            return mrtest::findVisualItem(scene.window()->contentItem(),
+                                          QStringLiteral("multiFilterOption_") + QLatin1String(value));
+        };
+        QQuickItem *third = row("o2");
+        QQuickItem *past = row("o13");
+        QVERIFY(third && past);
+        third->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(third->hasActiveFocus());
+        QTest::keyClick(scene.window(), Qt::Key_Space);
+        QTRY_COMPARE(chosen(), QStringList({QStringLiteral("o13"), QStringLiteral("o2")}));
+        QCOMPARE(row("o2"), third);
+        QVERIFY(third->hasActiveFocus());
+        QVERIFY(third->property("checked").toBool());
+        // The panel's count is one plain label (audit 2026-12-02, R2a-4), and the focused row
+        // carries the plate every filter panel's rows have (R2a-5).
+        auto *count = mrtest::findVisualItem(scene.window()->contentItem(), QStringLiteral("multiFilterCount"));
+        QVERIFY(count && count->inherits("QQuickText"));
+        QCOMPARE(count->property("text").toString(), QString::fromUtf8("已选 2 项"));
+        QQuickItem *plate = nullptr;
+        for (QQuickItem *at = third; at && !plate; at = at->parentItem())
+            for (QQuickItem *sibling : at->childItems())
+                if (sibling->objectName() == QLatin1String("filterRowHighlight"))
+                    plate = sibling;
+        QVERIFY(plate);
+        QTRY_VERIFY(plate->property("active").toBool());
+
+        // New counts from the page: the same rows, updated in place.
+        QVERIFY(QMetaObject::invokeMethod(scene.root.get(), "recount"));
+        QCOMPARE(row("o2"), third);
+        QVERIFY(third->hasActiveFocus());
+        // The chosen option past the dozen is unticked: its row stays until the panel reopens.
+        past->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(scene.window(), Qt::Key_Space);
+        QTRY_COMPARE(chosen(), QStringList({QStringLiteral("o2")}));
+        QCOMPARE(row("o13"), past);
+        QVERIFY(past->hasActiveFocus());
+    }
 };
 } // namespace
 

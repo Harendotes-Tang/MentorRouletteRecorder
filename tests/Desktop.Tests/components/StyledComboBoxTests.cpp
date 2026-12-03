@@ -256,6 +256,18 @@ Window {
     const qreal top = box->y() + popup->property("y").toReal();
     QVERIFY2(top >= 16 - 0.5 && top + popup->property("height").toReal() <= box->y(),
              qPrintable(QStringLiteral("list starts at %1").arg(top)));
+    QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+    QTRY_VERIFY(!popup->property("visible").toBool());
+
+    // About 100 px below and 230 px above: the 30 rows (340 px) do not fit below, so the list
+    // opens upward. The side is chosen from the rows the list will hold, not from the list as
+    // it is before its rows are made (then 8 px, which "fits" anywhere with 8 px below).
+    box->setY(250);
+    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QVERIFY(popup->property("wantedHeight").toReal() > 300);
+    QVERIFY(popup->property("above").toBool());
+    QVERIFY(popup->property("height").toReal() > 150);
     QCOMPARE(scene.warnings.count(), 0);
 }
 

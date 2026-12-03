@@ -51,8 +51,8 @@ internal sealed partial class SharedCalibrationSession
     /// <summary>
     /// Shortest gap between two 立即检查 that both reach the network. Kept in memory and quite apart from the
     /// six-hour throttle the store writes to disk: that one answers how often a build is worth asking about, this
-    /// one answers how often the button may be pressed at all. One round is up to twenty-seven requests to the
-    /// repository and its mirrors, and until now anything that could open the pipe could ask for another the
+    /// one answers how often the button may be pressed at all. One round is up to thirty-six requests to the
+    /// repository and its mirrors (the index and eight codes, each on up to four sources), and until now anything that could open the pipe could ask for another the
     /// instant the last one ended, however quickly it had failed (review finding 13). Five seconds, chosen for
     /// the player rather than against a caller in a loop: someone who watches a check fail, reads the card and
     /// decides to try again takes longer than that, so a genuine second press is never the one refused.

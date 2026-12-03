@@ -224,6 +224,7 @@ MotionDialog {
             Layout.fillWidth: true
             visible: dialog.adding && dialog.identityId > 0
             // Switching by itself is promised only where the Collector does it.
+            textFormat: Text.PlainText
             text: qsTr("添加后，这个角色之前没有归属的记录会记到它名下。")
                   + (Runtime.app.characterIdentification(dialog.region) === "AUTOMATIC"
                      ? qsTr("以后登录这个角色时，软件会自动切换过来。") : "")
@@ -271,6 +272,7 @@ MotionDialog {
             objectName: "characterProfileError"
             Layout.fillWidth: true
             visible: dialog.errorText.length > 0
+            textFormat: Text.PlainText
             text: dialog.errorText
             color: Theme.red
             font.pixelSize: Theme.fs(12)

@@ -235,6 +235,35 @@ private Q_SLOTS:
         QVERIFY(!controller.backupRunning()); // A failure releases the button as well.
     }
 
+    // The save dialog spins its own event loop: a backend gone or replaced
+    // meanwhile is not used for the diagnostics report (audit 2026-12-02, I3-2).
+    void aDiagnosticsReportNeverUsesABackendThatChangedDuringTheDialog()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        auto first = std::make_unique<RecordingExportBackend>();
+        RecordingExportBackend second;
+        mr::ExportController controller;
+        controller.setBackend(first.get());
+        QSignalSpy toast(&controller, &mr::ExportController::toastRequested);
+        controller.setSaveDialogForTesting([&](const QString &name, const QString &) {
+            first.reset();
+            return directory.filePath(QFileInfo(name).fileName());
+        });
+        controller.exportDiagnosticsReport();
+        QCOMPARE(toast.count(), 0);
+
+        controller.setBackend(&second);
+        controller.setSaveDialogForTesting([&](const QString &name, const QString &) {
+            controller.setBackend(nullptr);
+            return directory.filePath(QFileInfo(name).fileName());
+        });
+        controller.exportDiagnosticsReport();
+        QVERIFY(second.exports.isEmpty());
+        QCOMPARE(toast.count(), 1);
+        QVERIFY(toast.first().first().toString().contains(QString::fromUtf8("后台服务已切换")));
+    }
+
     // Audit 2026-11-03 K1-8 / K1-9: 设置 · 数据 shows a backup in progress, and no invented
     // database path before the Collector has named its own.
     void dataTabShowsTheBackupInProgressAndOnlyTheRealDatabasePath()

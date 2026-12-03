@@ -207,6 +207,13 @@ CollectorProcess::CollectorProcess(QString executablePath, QObject *parent)
             start();
     });
 
+    // After an exit 4 with no connection: the holder may be leaving. Once its
+    // serve.pid is gone - it removes the file only after releasing the lease -
+    // our own child is started again, a bounded number of times, instead of
+    // waiting for the owner's reconnect loop to reach the takeover path.
+    m_vacantWatchTimer.setInterval(vacantWatchMs());
+    connect(&m_vacantWatchTimer, &QTimer::timeout, this, &CollectorProcess::onVacantWatchTick);
+
     // The takeover's waits are timers, not waitForFinished(): waiting on the GUI
     // thread freezes the window for seconds at a time, and exit code 6 repeats.
     m_holderGraceTimer.setInterval(kHolderProbeMs);
@@ -433,6 +440,7 @@ void CollectorProcess::start()
     m_childServed = false;
     m_stderrTail.clear();
     m_refusedRetryTimer.stop();
+    m_vacantWatchTimer.stop();
     m_leaseAtLaunch = readHolderLease();
     m_generationAtLaunch = m_takeoverGeneration;
     setState(State::Starting);
@@ -517,6 +525,7 @@ void CollectorProcess::stop()
     m_stopRequested = true;
     m_restartTimer.stop();
     m_refusedRetryTimer.stop();
+    m_vacantWatchTimer.stop();
     abortTakeover();
     m_lastStopWasGraceful = false;
     if (!isRunning()) {
@@ -809,6 +818,25 @@ void CollectorProcess::runTool(const QString &tool, const QStringList &arguments
     m_toolTimeoutTimer.start(kToolTimeoutMs);
 }
 
+void CollectorProcess::onVacantWatchTick()
+{
+    if (m_stopRequested || m_backendConnected || isRunning() || m_state != State::Reused
+        || m_vacantWatchUntil.hasExpired() || m_vacantRelaunches >= kMaxVacantRelaunches) {
+        // Answered, superseded, or out of budget: the owner's reconnect loop
+        // and requestServeLeaseTakeover() carry on from here.
+        m_vacantWatchTimer.stop();
+        return;
+    }
+    if (!serveLeaseLooksVacant())
+        return; // still held: the holder has not finished leaving yet
+    m_vacantWatchTimer.stop();
+    ++m_vacantRelaunches;
+    qCInfo(lcCollector) << "serve lease looks vacant after an exit 4; starting our own child, attempt"
+                        << m_vacantRelaunches;
+    // Not a takeover: nothing is ended, so the takeover cap is not spent on it.
+    tryRelaunchForLease(/*counted=*/true);
+}
+
 /// Start our own child now that the lease is free (or believed to be). Clears
 /// the backoff and the "another instance owns this" belief, and is bounded by
 /// the attempt cap, because the child started here can exit on the same lease.
@@ -957,8 +985,20 @@ void CollectorProcess::requestServeLeaseTakeover()
     m_takeoverRequested = true;
     if (m_takeoverBusy)
         return; // folded into the running grace; it will continue from there
-    if (m_takeoverAttempts >= kMaxTakeoverAttempts)
+    if (m_takeoverAttempts >= kMaxTakeoverAttempts) {
+        // The cap bounds ending holders, and only a connection re-arms it. A
+        // lease that reads vacant has nothing to end, so our own child is still
+        // started, quietly and at the owner's pace; otherwise a holder that
+        // left after the cap was spent would leave this Desktop without a
+        // Collector until it is restarted (review 2026-12-02 I1-1).
+        if (serveLeaseLooksVacant() && !isRunning()) {
+            m_takeoverRequested = false;
+            qCInfo(lcCollector) << "takeover attempts spent, but the serve lease looks vacant; "
+                                   "starting our own child";
+            tryRelaunchForLease(/*counted=*/true);
+        }
         return;
+    }
 
     if (serveLeaseLooksVacant()) {
         // No live holder to take the lease from: it exited, its serve.pid is
@@ -1151,6 +1191,8 @@ void CollectorProcess::noteBackendConnected(bool connected)
     // restarted every second (review OH-3); only a child that stayed up for
     // \ref stableRunMs earns that (onFinished).
     m_takeoverAttempts = 0;
+    m_vacantRelaunches = 0;
+    m_vacantWatchTimer.stop();
     m_holderGraceDone = false;
     m_freshHolderReported = false;
     // Anything still in flight was aimed at a holder that is now answering.
@@ -1177,14 +1219,32 @@ void CollectorProcess::onFinished(int exitCode, QProcess::ExitStatus status)
     // guess below would then read a correct refusal as a crash and restart.
     if (status == QProcess::NormalExit && exitCode == kAlreadyRunningExitCode) {
         setState(State::Reused);
+        // With no connection up, the holder may be on its way out: it keeps
+        // serve.pid until it has released the lease. Watch for that instead
+        // of waiting out the owner's reconnect backoff (review 2026-12-02 I5-1).
+        if (!m_backendConnected && !m_stopRequested) {
+            // One window, opened by the first exit 4. A child the watch started
+            // that exits 4 again found the lease held by an instance that has no
+            // serve.pid - still migrating its database, or an older build - so
+            // it neither extends the window nor is followed at once: each
+            // further relaunch waits twice as long as the one before (review
+            // 2026-12-02 RV-DC-3).
+            if (m_vacantRelaunches == 0 && m_vacantWatchUntil.hasExpired())
+                m_vacantWatchUntil = QDeadlineTimer(m_vacantWatchWindowMs);
+            if (!m_vacantWatchUntil.hasExpired()) {
+                m_vacantWatchTimer.setInterval(m_vacantWatchMs << qMin(m_vacantRelaunches, kMaxVacantRelaunches));
+                m_vacantWatchTimer.start();
+            }
+        }
         return;
     }
 
     // The lease is held by an instance that did not answer a GetVersion probe:
     // nobody serves the pipe, so neither waiting nor restarting our child helps.
-    // Silence is not evidence that the holder is dead - a Collector migrating the
-    // database looks the same - so this only asks through the stop event and
-    // watches; ending it is left to the owner's failed-connect counter.
+    // Silence is not evidence that the holder is dead - one that is still
+    // starting up or shutting down looks the same - so this only asks through
+    // the stop event and watches; ending it is left to the owner's
+    // failed-connect counter.
     if (status == QProcess::NormalExit && exitCode == kUnresponsiveHolderExitCode) {
         const auto generation = m_generationAtLaunch;
         const auto lease = m_leaseAtLaunch;

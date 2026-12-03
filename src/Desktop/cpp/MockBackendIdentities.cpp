@@ -7,8 +7,9 @@
 // An identity bound to no profile is listed as PENDING or IGNORED, and the runs recorded
 // for it stay assigned to no profile; BIND moves exactly those runs to the profile, without
 // a revision, and makes the profile current only when that character is the logged-in one
-// (setLoggedInCharacterIdentity); IGNORE / ASK_AGAIN only flip the state. Only
-// CN tells characters apart (AUTOMATIC); the switch off makes every region MANUAL_OFF.
+// (setLoggedInCharacterIdentity); IGNORE / ASK_AGAIN only flip the state. CN and GLOBAL
+// tell characters apart (AUTOMATIC, as CharacterIdentification.ModeFor); the switch off makes
+// every region MANUAL_OFF.
 // ---------------------------------------------------------------------------
 
 #include "MockBackend.h"

@@ -177,6 +177,38 @@ public:
     }
 };
 
+/// The automatic fallback (audit 2026-12-02 K2-1): the capture runs on the loopback card while a
+/// planned card failed to open, the game's path measured as \a kind. The Collector recommends
+/// the PPPoE card unless \a loopbackRecommended. \a staleCard adds a remembered card that no
+/// longer carries the game, from a Collector without path recovery, so the stale-card notice shows.
+void listenOnAnotherCard(CaptureBackend *backend, const QString &kind, bool loopbackRecommended = false,
+                         bool staleCard = false)
+{
+    backend->capture = {{"state", "RUNNING"}, {"ffxiv_running", true}, {"ffxiv_process_id", 18244},
+                        {"npcap_installed", true}, {"profile_status", "VERIFIED"}, {"region", "CN"},
+                        {"game_build", "2026.09.01.0000.0000"},
+                        {"adapter_id", "\\Device\\NPF_Loopback"},
+                        {"messages_decoded", 120}, {"decode_errors", 0},
+                        {"network_path", QJsonObject{{"query_ipv4", "OK"}, {"query_ipv6", "OK"},
+                                                     {"query_adapters", "OK"}, {"kind", kind},
+                                                     {"capture_interfaces", 1}, {"candidate_interfaces", 2},
+                                                     {"capture_open_failures", 1}}}};
+    if (!staleCard)
+        backend->capture.insert(QStringLiteral("path_recovery"), QJsonObject{{"state", "NONE"}});
+    QJsonArray rows{
+        QJsonObject{{"adapter_id", "\\Device\\NPF_Loopback"}, {"friendly_name", "Npcap Loopback Adapter"},
+                    {"description", "Npcap Loopback Adapter"}, {"ipv4_addresses", QJsonArray{}},
+                    {"is_loopback", true}, {"is_up", true}, {"recommended", loopbackRecommended}},
+        QJsonObject{{"adapter_id", "\\Device\\NPF_{PPP}"}, {"friendly_name", QString::fromUtf8("宽带连接")},
+                    {"description", "WAN Miniport (PPPOE)"}, {"ipv4_addresses", QJsonArray{"100.64.0.x"}},
+                    {"is_loopback", false}, {"is_up", true}, {"recommended", !loopbackRecommended}}};
+    if (staleCard)
+        rows.append(QJsonObject{{"adapter_id", "old"}, {"friendly_name", "Old adapter"}, {"description", "Old adapter"},
+                                {"ipv4_addresses", QJsonArray{"10.0.0.x"}}, {"is_loopback", false}, {"is_up", true},
+                                {"recommended", false}, {"preference_stale", true}});
+    backend->adapters = {{"npcap_installed", true}, {"adapters", rows}};
+}
+
 QString chainValue(const PageScene &scene, const char *key)
 {
     return scene.text(QStringLiteral("captureChainValue_") + QLatin1String(key));
@@ -1950,25 +1982,182 @@ private slots:
         QTRY_COMPARE(scene.text(QStringLiteral("captureHeroHeadline")), QString::fromUtf8("暂时不会自动记录"));
         const QString hero = scene.text(QStringLiteral("captureHeroText"));
         const QString summary = scene.text(QStringLiteral("captureChainSummary"));
+        if (exhausted) {
+            // Audit 2026-12-02 K2-2: both usable cards were in the plan and neither
+            // opened, so a choice cannot help. The page says so and offers a fresh
+            // look at the cards instead of the picker.
+            QVERIFY2(!hero.contains(sentence), qPrintable(hero));
+            QVERIFY2(hero.contains(QString::fromUtf8("换选网卡也无济于事")), qPrintable(hero));
+            QVERIFY2(summary.contains(QString::fromUtf8("Npcap 未能打开任何一张网卡")), qPrintable(summary));
+            QCOMPARE(chainSub(scene, "adapter"), QString::fromUtf8("所有网卡都没能打开"));
+            QTRY_VERIFY(scene.shows(QStringLiteral("rescanAdaptersButton")));
+            QVERIFY(!scene.shows(QStringLiteral("captureAdapterPicker")));
+            const QString screenshot = qEnvironmentVariable("MR_CAPTURE_ADAPTER_FAILURE_SCREENSHOT");
+            if (!screenshot.isEmpty()) {
+                auto *window = scene.page->window();
+                QVERIFY(window);
+                QVERIFY2(window->grabWindow().save(screenshot), qPrintable(screenshot));
+            }
+            return;
+        }
         if (!errorKey.isEmpty()) {
             QVERIFY2(hero.contains(sentence), qPrintable(hero));
             QVERIFY2(!hero.contains(QString::fromUtf8("无法识别")), qPrintable(hero));
-            QVERIFY2(summary.contains(exhausted ? QString::fromUtf8("未能打开任何候选网卡")
-                                                 : QString::fromUtf8("无法确定游戏流量所在的网卡")), qPrintable(summary));
+            QVERIFY2(summary.contains(QString::fromUtf8("无法确定游戏流量所在的网卡")), qPrintable(summary));
             QVERIFY2(!summary.contains(QString::fromUtf8("无法识别")), qPrintable(summary));
         } else {
             QVERIFY2(hero.contains(QString::fromUtf8("无法识别")), qPrintable(hero));
             QVERIFY2(summary.contains(QString::fromUtf8("无法识别")), qPrintable(summary));
         }
         QVERIFY2(!hero.contains(QStringLiteral("ERR_")), qPrintable(hero));
-        const QString screenshot = qEnvironmentVariable("MR_CAPTURE_ADAPTER_FAILURE_SCREENSHOT");
-        if (exhausted && !screenshot.isEmpty()) {
-            auto *window = scene.page->window();
-            QVERIFY(window);
-            QTRY_VERIFY(scene.shows(QStringLiteral("captureAdapterUseButton_1")));
-            QVERIFY2(window->grabWindow().save(screenshot), qPrintable(screenshot));
+        verifyAdapterPickerWritesTheChoice(scene, *backend, false);
+    }
+
+    // Audit 2026-12-02 K2-2: with more than eight usable cards the automatic plan tried
+    // only eight, so after every one of them failed a choice can still bring in a card
+    // that was never tried. The cards are offered then, with a sentence that says why.
+    void aRefusalWithCardsLeftUntriedStillOffersThem()
+    {
+        const QVariantMap ref = mrtest::textRef("capture.start.adapter_candidates_unavailable");
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        backend->capture = {{"state", "STOPPED"}, {"ffxiv_running", true}, {"ffxiv_process_id", 8544},
+                            {"npcap_installed", true}, {"profile_status", "VERIFIED"}, {"region", "CN"},
+                            {"game_build", "2026.10.06.0000.0000"}, {"adapter_id", QJsonValue(QJsonValue::Null)},
+                            {"last_error_code", "ERR_BAD_REQUEST"},
+                            {"last_error_text", mr::collector_text::chinese(ref)},
+                            {"last_error_ref", QJsonObject::fromVariantMap(ref)},
+                            {"path_recovery", QJsonObject{{"state", "NONE"}}}};
+        QJsonArray cards;
+        for (int index = 0; index < 9; ++index)
+            cards.append(QJsonObject{{"adapter_id", QStringLiteral("card-%1").arg(index)},
+                                     {"friendly_name", QStringLiteral("Card %1").arg(index)},
+                                     {"ipv4_addresses", QJsonArray{QStringLiteral("10.0.%1.x").arg(index)}},
+                                     {"is_loopback", false}, {"is_up", true}, {"recommended", false}});
+        backend->adapters = {{"npcap_installed", true}, {"adapters", cards}};
+        QVERIFY(scene.open());
+        QTRY_COMPARE(scene.app->captureAdapters().size(), 9);
+        QTRY_VERIFY(scene.shows(QStringLiteral("captureAdapterPicker")));
+        const QString text = scene.text(QStringLiteral("captureAdapterPickerText"));
+        QVERIFY2(text.contains(QString::fromUtf8("只试了其中一部分")), qPrintable(text));
+        QCOMPARE(chainSub(scene, "adapter"), QString::fromUtf8("请在下方选择网卡"));
+        QVERIFY(!scene.text(QStringLiteral("captureHeroText")).contains(QString::fromUtf8("换选网卡也无济于事")));
+    }
+
+    // Audit 2026-12-02 K2-1: the Collector could not open the card the game uses (the
+    // recommended one) and listens on the loopback card instead. The page must not call
+    // that ready: the network-card node needs attention, its sub line says the game's
+    // card could not be opened, the summary is not 「均已就绪」, the signal stops before
+    // the card, and 网卡选择 is offered with a sentence for this state.
+    void aCaptureListeningOnAnotherCardIsNotCalledReady_data()
+    {
+        QTest::addColumn<QString>("kind");
+        QTest::addColumn<bool>("fallback");
+        QTest::newRow("other interface") << QStringLiteral("OTHER_INTERFACE") << true;
+        QTest::newRow("title screen, no connection yet") << QStringLiteral("NO_CONNECTIONS") << true;
+        // The game's connections are on the card being read: no fallback is claimed.
+        QTest::newRow("game on the card read") << QStringLiteral("SELECTED_INTERFACE") << false;
+    }
+
+    void aCaptureListeningOnAnotherCardIsNotCalledReady()
+    {
+        QFETCH(QString, kind);
+        QFETCH(bool, fallback);
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        listenOnAnotherCard(backend, kind);
+        QVERIFY(scene.open());
+        QTRY_COMPARE(scene.app->captureAdapters().size(), 2);
+        QTRY_COMPARE(chainValue(scene, "adapter"), QStringLiteral("Npcap Loopback Adapter"));
+        // Only the card the Collector recommends is said to carry FF14.
+        QVERIFY(!chainSub(scene, "adapter").contains(QString::fromUtf8("有 FF14 连接")));
+        auto *signal = scene.item(QStringLiteral("captureChainSignal"));
+        QVERIFY(signal);
+        if (fallback) {
+            QTRY_COMPARE(chainSub(scene, "adapter"), QString::fromUtf8("游戏使用的网卡打不开，正在监听这一张"));
+            QTRY_VERIFY2(scene.text(QStringLiteral("captureChainSummary")).contains(QString::fromUtf8("正在监听另一张网卡")),
+                         qPrintable(scene.text(QStringLiteral("captureChainSummary"))));
+            QVERIFY(!scene.text(QStringLiteral("captureChainSummary")).contains(QString::fromUtf8("均已就绪")));
+            QCOMPARE(signal->property("level").toInt(), 2);
+            QTRY_VERIFY(scene.shows(QStringLiteral("captureAdapterPicker")));
+            const QString text = scene.text(QStringLiteral("captureAdapterPickerText"));
+            QVERIFY2(text.contains(QString::fromUtf8("会自动重试")), qPrintable(text));
+            if (scene.app->recording()->state() == QLatin1String("listening")) {
+                QCOMPARE(scene.text(QStringLiteral("captureHeroHeadline")),
+                         QString::fromUtf8("正在监听，但游戏使用的网卡暂时打不开"));
+                QVERIFY(scene.text(QStringLiteral("captureHeroText")).contains(QString::fromUtf8("网卡选择")));
+            }
+            QVERIFY(scene.text(QStringLiteral("captureHeroHeadline"))
+                    != QString::fromUtf8("自动记录已开启，正在读取游戏数据"));
+        } else {
+            QTRY_COMPARE(chainSub(scene, "adapter"), QString::fromUtf8("自动选择"));
+            QVERIFY(!scene.text(QStringLiteral("captureChainSummary")).contains(QString::fromUtf8("正在监听另一张网卡")));
+            QVERIFY(!scene.shows(QStringLiteral("captureAdapterPicker")));
         }
-        verifyAdapterPickerWritesTheChoice(scene, *backend, exhausted);
+    }
+
+    // RV-QML L-4: with the stale-card notice on the page in place of 网卡选择, neither the hero nor
+    // the 网卡 node points at a card that is not there.
+    void theStaleCardNoticeTakesThePickersPlaceEverywhere()
+    {
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        listenOnAnotherCard(backend, QStringLiteral("OTHER_INTERFACE"), false, true);
+        QVERIFY(scene.open());
+        QTRY_VERIFY(scene.shows(QStringLiteral("adapterPreferenceStaleNotice")));
+        QObject *chain = scene.item(QStringLiteral("captureHeroPanel"))->property("chain").value<QObject *>();
+        QVERIFY(chain);
+        QTRY_VERIFY(chain->property("listeningElsewhere").toBool());
+        QVERIFY(chain->property("adapterChoiceOffered").toBool());
+        QCOMPARE(chain->property("adapterPickerShown"), QVariant(false));
+        QVERIFY(!scene.shows(QStringLiteral("captureAdapterPicker")));
+        QVERIFY(chainSub(scene, "adapter") != QString::fromUtf8("请在下方选择网卡"));
+        QVERIFY(!scene.text(QStringLiteral("captureHeroText")).contains(QString::fromUtf8("网卡选择")));
+    }
+
+    // RV-QML L-5: the Collector's recommendation comes from the adapter list, which a status read
+    // alone does not bring. When the measured path changes, the page reads the list again before
+    // it calls the capture a fallback - here the Collector now recommends the card being read.
+    void aChangedPathReadsTheAdapterListAgainBeforeCallingAFallback()
+    {
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        listenOnAnotherCard(backend, QStringLiteral("NO_CONNECTIONS"));
+        QVERIFY(scene.open());
+        const QString fallbackLine = QString::fromUtf8("游戏使用的网卡打不开，正在监听这一张");
+        QTRY_COMPARE(chainSub(scene, "adapter"), fallbackLine);
+        const int listings = backend->counts.value(QStringLiteral("ListCaptureAdapters"));
+        listenOnAnotherCard(backend, QStringLiteral("MULTIPLE_INTERFACES"), true);
+        scene.app->rereadCaptureStatus();
+        QTRY_VERIFY(backend->counts.value(QStringLiteral("ListCaptureAdapters")) > listings);
+        QTRY_VERIFY(chainSub(scene, "adapter") != fallbackLine);
+        QVERIFY(!scene.text(QStringLiteral("captureChainSummary")).contains(QString::fromUtf8("正在监听另一张网卡")));
+    }
+
+    // Fix report F1 (A2a-2): with no region chosen, a path that disagrees with the program
+    // file carries its own sentence. The card shows it and does not offer 设置区服, which
+    // cannot settle a contradiction between the path and the program file.
+    void aPathThatContradictsTheProgramFileSaysSoWithoutOfferingARegion()
+    {
+        const QVariantMap ref = mrtest::textRef("capture.game.region_path_executable_mismatch");
+        const QString mismatch = mr::collector_text::chinese(ref);
+        QVERIFY(!mismatch.isEmpty());
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        backend->capture = {{QStringLiteral("state"), QStringLiteral("STOPPED")},
+                            {QStringLiteral("ffxiv_running"), true},
+                            {QStringLiteral("npcap_installed"), true},
+                            {QStringLiteral("profile_status"), QStringLiteral("NONE")},
+                            {QStringLiteral("region"), QStringLiteral("UNKNOWN")},
+                            {QStringLiteral("game_build"), QStringLiteral("2026.10.20.0000.0000")},
+                            {QStringLiteral("install_path_readable"), true}};
+        backend->extras = {{QStringLiteral("warnings"), QJsonArray{mismatch}},
+                           {QStringLiteral("warning_refs"), QJsonArray{QJsonObject::fromVariantMap(ref)}}};
+        QVERIFY(scene.open());
+        QTRY_COMPARE(scene.text(QStringLiteral("protocolProfileExplanation")), mismatch);
+        QVERIFY(scene.shows(QStringLiteral("protocolProfileCard")));
+        QVERIFY(!scene.shows(QStringLiteral("openRegionSettingsButton")));
+        QVERIFY(!scene.text(QStringLiteral("protocolProfileExplanation")).contains(QString::fromUtf8("手动指定")));
     }
 
     // The TCP-table reading alone can call for a choice: the game's connections

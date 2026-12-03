@@ -70,7 +70,8 @@ Item {
     readonly property real contentY: Math.round(fieldHeight * 0.42)
     readonly property real contentWidth: Math.max(0, width - padding * 2 - markSize - 6)
     readonly property real contentHeight: Math.round(fieldHeight * 0.46)
-    readonly property bool presentable: visible && (!Window.window || Window.window.visible)
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
     readonly property bool moving: labelMove.running || markMove.running
 
     implicitWidth: 220

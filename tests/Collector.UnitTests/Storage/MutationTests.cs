@@ -692,6 +692,43 @@ public sealed class MutationTests
         Assert.Equal("expected_revision", error.Field);
     }
 
+    /// <summary>
+    /// Audit 2026-12-02, X4-6: a run without an entry time whose outcome the player gave it counts as an attempt
+    /// (docs/statistics-definitions.md §2). A system revision that only put it up for review - a withdrawn shared
+    /// calibration, say - can be undone like any other; it used to be refused as if the run could not be counted.
+    /// </summary>
+    [Fact]
+    public void UndoRevision_TakesASystemReviewFlagOffARunWithoutAnEntryTime()
+    {
+        using var fixture = new Fixture();
+        var created = fixture.Service.CreateManualRun(new CreateManualRunCommand
+        {
+            RequestId = Fixture.NewId(), Reason = "只记得结果", Result = RunResult.Completed, Region = Region.Cn,
+        }).Run!;
+        Assert.Null(created.EnteredAtUtc);
+        var flagged = created with { PendingReview = true, Revision = created.Revision + 1 };
+        fixture.Database.Database.RunInTransaction(tx =>
+        {
+            fixture.Runs.Update(flagged, created.Revision, tx);
+            fixture.Revisions.Append(new RunRevision
+            {
+                RevisionId = Fixture.NewId(), RunId = created.RunId, Revision = flagged.Revision,
+                ChangedAtUtc = fixture.Database.Clock.UtcNow, ChangeKind = ChangeKind.Correct,
+                Actor = RevisionActor.System, Reason = "共享校准已撤回", RequestId = null,
+                Changes = RunMutationRules.Diff(created, flagged),
+            }, tx);
+        });
+
+        var undone = fixture.Service.UndoRevision(
+            new RunReasonCommand(Fixture.NewId(), created.RunId, flagged.Revision, "这条记录没有问题"));
+
+        var run = fixture.Runs.Get(created.RunId)!;
+        Assert.Equal(flagged.Revision + 1, undone.Revision);
+        Assert.False(run.PendingReview);
+        Assert.Equal(RunResult.Completed, run.Result);
+        Assert.Null(run.EnteredAtUtc);
+    }
+
     /// <summary>Persisted integer audit values stay exact, so undo restores them as they were.</summary>
     [Fact]
     public void UndoRestoresPersistedIntegerFieldsWithoutErasingCorrectionHistory()

@@ -279,6 +279,7 @@ class AppController final : public QObject, public CaptureValidationController::
     Q_PROPERTY(bool historyMigrationReady READ historyMigrationReady NOTIFY historyMigrationReadyChanged)
     Q_PROPERTY(QVariantMap historyRegionMigrationPreview READ historyRegionMigrationPreview NOTIFY historyRegionMigrationChanged)
     Q_PROPERTY(bool historyRegionMigrationLoading READ historyRegionMigrationLoading NOTIFY historyRegionMigrationChanged)
+    Q_PROPERTY(bool historySupersededRegionPreviewPending READ historySupersededRegionPreviewPending NOTIFY historyRegionMigrationChanged)
     Q_PROPERTY(QString historyRegionMigrationFeedback READ historyRegionMigrationFeedback NOTIFY historyRegionMigrationChanged)
     Q_PROPERTY(bool historyFilterConfirmationPending READ historyFilterConfirmationPending NOTIFY historyFilterConfirmationChanged)
     Q_PROPERTY(int historyRetentionDays READ historyRetentionDays NOTIFY historyRetentionChanged)
@@ -571,6 +572,7 @@ public:
     bool historyMigrationReady() const { return backendConnected() && m_recovery->identityVerified(); }
     QVariantMap historyRegionMigrationPreview() const { return m_history->regionMigrationPreview(); }
     bool historyRegionMigrationLoading() const { return m_history->regionMigrationLoading(); }
+    bool historySupersededRegionPreviewPending() const { return m_history->supersededRegionPreviewPending(); }
     QString historyRegionMigrationFeedback() const { return m_history->regionMigrationFeedback(); }
     Q_INVOKABLE void clearHistoryRegionMigrationPreview() { m_history->clearRegionMigrationPreview(); }
     Q_INVOKABLE void previewHistoryRegionMigration(const QString &region, int profileId)
@@ -1026,9 +1028,12 @@ private:
     /// removed its serve.pid. Without it an old Collector that never wrote one
     /// would have a child launched at it on every reconnect.
     bool m_reusedVacantRelaunch = false;
-    /// How many consecutive failed connects a Reused holder gets before the
-    /// serve lease is taken from it. Only ever reached while a serve.pid still
-    /// names a live holder; a vacant lease is taken on the first failure.
+    /// How many consecutive failed connects a Reused holder gets before
+    /// requestServeLeaseTakeover() is asked. Reached while a serve.pid still
+    /// names a holder, and also after the one vacant relaunch above exited on a
+    /// lease that something holds without a serve.pid (a Collector still
+    /// migrating its database, or an older one). CollectorProcess itself starts
+    /// a child again sooner once serve.pid shows the holder has gone.
     static constexpr int kReusedTakeoverAttempts = 4;
     HistoryController *m_history = nullptr;
     HistoryImageCleanupController *m_imageCleanup = nullptr;

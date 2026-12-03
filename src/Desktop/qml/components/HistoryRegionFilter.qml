@@ -79,7 +79,7 @@ HistoryFilterButton {
                     }
                     contentItem: RowLayout {
                         spacing: 8
-                        Text { renderType: Theme.bodyRenderType; Layout.leftMargin: 26; Layout.fillWidth: true; text: choice.text; color: Theme.textPrimary; font.pixelSize: Theme.fs(13) }
+                        Text { renderType: Theme.bodyRenderType; Layout.leftMargin: 26; Layout.fillWidth: true; text: choice.text; textFormat: Text.PlainText; color: Theme.textPrimary; font.pixelSize: Theme.fs(13) }
                         // While the counts are read a turning ring stands where they will be.
                         BusyMark { Layout.preferredWidth: 12; Layout.preferredHeight: 12; visible: !!control.facets && control.facets.loading }
                         RollingNumber { visible: !(control.facets && control.facets.loading); text: control.countText(choice.modelData.key); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
@@ -108,7 +108,7 @@ HistoryFilterButton {
                 text: qsTr("帮助适配")
                 focusPolicy: Qt.StrongFocus
                 padding: 4
-                contentItem: Text { renderType: Theme.bodyRenderType; text: helpButton.text; color: control.filterAccent; font.pixelSize: Theme.fs(12) }
+                contentItem: Text { renderType: Theme.bodyRenderType; text: helpButton.text; textFormat: Text.PlainText; color: control.filterAccent; font.pixelSize: Theme.fs(12) }
                 background: Rectangle { color: helpButton.hovered || helpButton.activeFocus ? control.filterTint : "transparent"; radius: Theme.radiusXs }
                 onClicked: { control.menu.close(); control.helpRequested() }
             }
@@ -116,6 +116,7 @@ HistoryFilterButton {
         Text { renderType: Theme.bodyRenderType;
             visible: !!control.facets && control.facets.error.length > 0
             Layout.fillWidth: true; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: control.facets ? control.facets.error : ""
             color: Theme.red; font.pixelSize: Theme.fs(12)
         }

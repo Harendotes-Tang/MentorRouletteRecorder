@@ -8,6 +8,7 @@
 #include <QLoggingCategory>
 #include <QSet>
 
+#include <algorithm>
 #include <bit>
 
 #ifdef Q_OS_WIN
@@ -96,22 +97,78 @@ IpcClient::IpcClient(QObject *parent)
     });
 
     m_timeoutTimer.setInterval(1000);
-    connect(&m_timeoutTimer, &QTimer::timeout, this, [this] {
-        const QStringList ids = m_pending.keys();
-        for (const QString &id : ids) {
-            const Pending pending = m_pending.value(id);
-            if (!pending.deadline.hasExpired())
-                continue;
-            m_pending.remove(id);
-            if (pending.reply) {
-                pending.reply->failTransport(
-                    QStringLiteral("ERR_INTERNAL"),
-                    tr("后台服务暂时没有响应，操作结果还未确认。请稍后检查结果。"));
-            }
+    connect(&m_timeoutTimer, &QTimer::timeout, this, &IpcClient::expireOverdueRequests);
+
+    // A Collector that cut the connection may keep the pipe open until its
+    // deferred work returns, and a hung one may never close it: without this
+    // the Desktop would stay "connected" to a pipe nobody reads (review
+    // 2026-12-02 I5-2).
+    m_silenceTimer.setInterval(kSilenceCheckIntervalMs);
+    connect(&m_silenceTimer, &QTimer::timeout, this, &IpcClient::checkSilence);
+}
+
+void IpcClient::expireOverdueRequests()
+{
+    // An answer already waiting in the socket is not late: a GUI thread that was
+    // blocked can run this timer before readyRead (review 2026-12-02 RV-DC-2).
+    if (std::any_of(m_pending.cbegin(), m_pending.cend(),
+                    [](const Pending &pending) { return pending.deadline.hasExpired(); })) {
+        readWaitingBytes();
+    }
+    bool subscriptionUnanswered = false;
+    const QStringList ids = m_pending.keys();
+    for (const QString &id : ids) {
+        const Pending pending = m_pending.value(id);
+        if (!pending.deadline.hasExpired())
+            continue;
+        m_pending.remove(id);
+        subscriptionUnanswered = subscriptionUnanswered || pending.subscription;
+        if (pending.reply) {
+            pending.reply->failTransport(
+                QStringLiteral("ERR_INTERNAL"),
+                tr("后台服务暂时没有响应，操作结果还未确认。请稍后检查结果。"));
         }
-        if (m_pending.isEmpty())
-            m_timeoutTimer.stop();
-    });
+    }
+    if (m_pending.isEmpty())
+        m_timeoutTimer.stop();
+    // A Collector that accepts the connection but cannot answer its subscription
+    // is not serving it. Kept, the connection would bring no live events and no
+    // heartbeats, and nothing would ever reconnect it (review 2026-12-02 RV-DC-1).
+    if (subscriptionUnanswered && isConnected())
+        dropSilentConnection();
+}
+
+void IpcClient::checkSilence()
+{
+    const qint64 sinceCheck = m_sinceSilenceCheck.isValid() ? m_sinceSilenceCheck.restart() : 0;
+    if (m_silenceLimitMs <= 0 || !isConnected() || !m_sinceLastFrame.isValid()
+        || m_sinceLastFrame.elapsed() <= m_silenceLimitMs) {
+        return;
+    }
+    // Bytes the event loop has not delivered yet are a frame like any other.
+    if (!readWaitingBytes() || m_sinceLastFrame.elapsed() <= m_silenceLimitMs)
+        return;
+    if (sinceCheck > kLateSilenceCheckMs) {
+        // This process was not running either - the machine slept, or the GUI
+        // thread was blocked - so the silence says nothing about the Collector.
+        // It gets one whole limit to speak (review 2026-12-02 RV-DC-2).
+        qCInfo(lcIpc) << "silence check ran" << sinceCheck << "ms after the last one; waiting one more limit";
+        m_sinceLastFrame.restart();
+        return;
+    }
+    dropSilentConnection();
+}
+
+bool IpcClient::readWaitingBytes()
+{
+    if (!isConnected())
+        return false;
+    // waitForReadyRead(0) takes in a read the system has already completed but
+    // the event loop has not reported, and emits readyRead itself; reading
+    // again below is then a no-op.
+    if (m_socket->bytesAvailable() > 0 || m_socket->waitForReadyRead(0))
+        onReadyRead();
+    return isConnected();
 }
 
 IpcClient::~IpcClient()
@@ -164,10 +221,55 @@ void IpcClient::start()
     m_socket->connectToServer(m_serverName);
 }
 
+void IpcClient::reconnectSoon()
+{
+    if (!m_running || m_serverName.isEmpty() || isConnected())
+        return;
+    m_backoffMs = kMinBackoffMs;
+    m_reconnectTimer.stop();
+    scheduleReconnect();
+}
+
+void IpcClient::armSilenceCheck(int heartbeatIntervalMs)
+{
+    m_silenceLimitMs = (heartbeatIntervalMs > 0 ? heartbeatIntervalMs : kDefaultHeartbeatIntervalMs)
+                       * kSilentIntervalsBeforeReconnect;
+    m_sinceLastFrame.start();
+    m_sinceSilenceCheck.start();
+    m_silenceTimer.start();
+}
+
+void IpcClient::disarmSilenceCheck()
+{
+    m_silenceLimitMs = 0;
+    m_silenceTimer.stop();
+    m_sinceLastFrame.invalidate();
+    m_sinceSilenceCheck.invalidate();
+}
+
+void IpcClient::dropSilentConnection()
+{
+    qCWarning(lcIpc) << "no frame from" << m_serverName << "for" << m_sinceLastFrame.elapsed()
+                     << "ms; reconnecting";
+    disarmSilenceCheck();
+    m_connectionReady = false;
+    m_lastError = [] { return tr("后台服务长时间没有回应，正在重新连接。"); };
+    m_buffer.clear();
+    failAllPending(QStringLiteral("ERR_INTERNAL"),
+                   tr("与后台服务的连接已中断，暂时无法确认操作结果。连接恢复后，请先检查操作结果。"));
+    m_socket->abort();
+    if (!m_reconnectTimer.isActive()) {
+        // abort() reported no disconnect of its own.
+        Q_EMIT connectionChanged();
+        scheduleReconnect();
+    }
+}
+
 void IpcClient::stop()
 {
     m_running = false;
     m_connectionReady = false;
+    disarmSilenceCheck();
     m_reconnectTimer.stop();
     failAllPending(QStringLiteral("ERR_INTERNAL"),
                    tr("与后台服务的连接已关闭。"));
@@ -249,6 +351,11 @@ void IpcClient::onConnected()
     m_backoffMs = kMinBackoffMs;
     m_lastError.clear();
     m_buffer.clear();
+    // Held to the default limit from the start, before any subscription: a
+    // Collector that accepts the connection and then never says anything is
+    // dropped like one that falls silent later (review 2026-12-02 RV-DC-1). The
+    // subscription answer replaces it with its own interval.
+    armSilenceCheck(kDefaultHeartbeatIntervalMs);
     m_connectionReady = true;
     qCInfo(lcIpc) << "connected to" << m_serverName;
     Q_EMIT connectionChanged();
@@ -257,6 +364,7 @@ void IpcClient::onConnected()
 void IpcClient::onDisconnected()
 {
     m_connectionReady = false;
+    disarmSilenceCheck();
     // Pending requests are failed, never silently replayed: a mutation may
     // already have been applied on the other side.
     failAllPending(QStringLiteral("ERR_INTERNAL"),
@@ -270,6 +378,7 @@ void IpcClient::onError(QLocalSocket::LocalSocketError error)
 {
     Q_UNUSED(error)
     m_connectionReady = false;
+    disarmSilenceCheck();
     m_lastError = LiveText::verbatim(m_socket->errorString());
     failAllPending(QStringLiteral("ERR_INTERNAL"), m_lastError.text());
     if (m_socket->state() != QLocalSocket::UnconnectedState)
@@ -290,7 +399,11 @@ void IpcClient::onReadyRead()
 {
     if (!isConnected())
         return;
-    m_buffer.append(m_socket->readAll());
+    const QByteArray received = m_socket->readAll();
+    // Any bytes prove the server is still writing to this connection.
+    if (!received.isEmpty() && m_sinceLastFrame.isValid())
+        m_sinceLastFrame.restart();
+    m_buffer.append(received);
 
     while (isConnected()) {
         QJsonObject envelope;
@@ -312,6 +425,7 @@ void IpcClient::onReadyRead()
 void IpcClient::abortStream(const LiveText &reason)
 {
     m_connectionReady = false;
+    disarmSilenceCheck();
     qCWarning(lcIpc) << reason.text();
     m_lastError = reason;
     m_buffer.clear();
@@ -347,6 +461,10 @@ void IpcClient::dispatch(const QJsonObject &envelope)
     if (m_pending.isEmpty())
         m_timeoutTimer.stop();
 
+    if (view.ok && pending.subscription) {
+        armSilenceCheck(view.payload.value(QStringLiteral("heartbeat_interval_ms"))
+                            .toInt(kDefaultHeartbeatIntervalMs));
+    }
     if (!pending.reply)
         return;
 
@@ -419,6 +537,7 @@ void IpcClient::send(BackendReply *reply, const QString &messageType,
     Pending pending;
     pending.reply = reply;
     pending.deadline = QDeadlineTimer(deadlineMs);
+    pending.subscription = messageType == QLatin1String("SubscribeLiveEvents");
     m_pending.insert(requestId, pending);
     if (!m_timeoutTimer.isActive())
         m_timeoutTimer.start();

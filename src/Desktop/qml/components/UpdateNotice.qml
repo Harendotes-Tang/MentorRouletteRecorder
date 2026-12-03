@@ -28,6 +28,7 @@ Card {
     Text {
         objectName: "updateNoticeHeadline"
         Layout.fillWidth: true
+        textFormat: Text.PlainText
         text: Runtime.app.update.headline
         color: Theme.textPrimary
         font.pixelSize: Theme.fs(14)
@@ -38,6 +39,7 @@ Card {
     Text {
         objectName: "updateNoticeDetail"
         Layout.fillWidth: true
+        textFormat: Text.PlainText
         text: Runtime.app.update.detail
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(12)

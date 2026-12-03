@@ -7,4 +7,5 @@ Text {
     font.pixelSize: Theme.eorzea ? 12 : 11
     font.weight: Theme.eorzea ? Font.Bold : Font.Normal
     wrapMode: Text.WordWrap
+    textFormat: Text.PlainText
 }

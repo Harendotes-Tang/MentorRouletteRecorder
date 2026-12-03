@@ -82,7 +82,9 @@ Button {
     implicitHeight: compact ? 24 : (Theme.eorzea ? 32 : 30)
     implicitWidth: Math.max(compact ? 44 : 80, contentItem.implicitWidth + (compact ? 20 : 28))
     padding: 0
-    opacity: control.enabled || !Theme.eorzea ? 1.0 : 0.4
+    // Disabled reads as a `fill` plate and `textMuted` words in both styles; the button
+    // is never faded as a whole (docs/ui-design.md §6.2, §6.4).
+
     // `.btn:active:not(:disabled)`: scale .96; reduced motion keeps the button
     // still, matching prefers-reduced-motion.
     // Animate the painted layers, leaving the native button hit area fixed.
@@ -95,7 +97,6 @@ Button {
             easing.bezierCurve: Theme.curveStandard
         }
     }
-    Behavior on opacity { enabled: control.feedbackVisible && Theme.motion; SmoothedAnimation { velocity: -1; id: disabledOpacityMotion; duration: control.feedbackVisible ? Theme.motionFast : 0 } }
 
     // A button whose icon turns into the tick ("已复制") has done what was asked:
     // the tick swings in from small and tilted and settles a touch past its size,
@@ -165,6 +166,8 @@ Button {
         }
 
         function eorzeaColor() {
+            if (!control.enabled)
+                return control.ghost ? Theme.clear(Theme.fill) : Theme.fill
             if (control.primary)
                 return Theme.accentMuted
             if (!control.ghost)

@@ -1,4 +1,5 @@
 #include "DesktopTestRunner.h"
+#include "ControlledWorkflowBackend.h"
 #include "HistoryController.h"
 #include "RunListModel.h"
 #include "StatisticsController.h"
@@ -10,67 +11,11 @@
 #include <QJsonArray>
 #include <QSignalSpy>
 #include <QTest>
-#include <QUuid>
 #include <memory>
-#include <ranges>
 
 namespace {
 
-// An explicitly completed backend: these tests prove ownership and ordering,
-// independent of the application shell, a QML engine, and process supervision.
-class ControlledBackend final : public mr::IBackend
-{
-public:
-    struct Call {
-        QString type;
-        QJsonObject payload;
-        QPointer<mr::BackendReply> reply;
-        /// The request_id the envelope would carry: the caller's, or a fresh
-        /// one when it named none, as IpcBackend does.
-        QString requestId;
-    };
-    QList<Call> calls;
-    bool synchronous = false;
-    bool reject = false;
-    QJsonObject answer;
-
-    QString backendName() const override { return QStringLiteral("controlled"); }
-    bool isConnected() const override { return true; }
-    mr::BackendReply *request(const QString &type, const QJsonObject &payload) override
-    {
-        auto *reply = new mr::BackendReply(QString::number(calls.size()), type, this);
-        calls.append({.type=type, .payload=payload, .reply=reply, .requestId=QUuid::createUuid().toString(QUuid::WithoutBraces)});
-        if (synchronous) {
-            if (reject)
-                reply->fail(QStringLiteral("ERR_TEST"), QStringLiteral("refused"));
-            else
-                reply->succeed(answer);
-        }
-        return reply;
-    }
-    mr::BackendReply *requestWithId(const QString &type, const QJsonObject &payload,
-                                    const QString &requestId) override
-    {
-        auto *reply = request(type, payload);
-        if (!requestId.isEmpty())
-            calls.last().requestId = requestId;
-        return reply;
-    }
-    Call last(const QString &type) const
-    {
-        for (const auto & call : std::ranges::reverse_view(calls))
-            if (call.type == type)
-                return call;
-        return {};
-    }
-    int count(const QString &type) const
-    {
-        int result = 0;
-        for (const auto &call : calls)
-            result += call.type == type;
-        return result;
-    }
-};
+using mrtest::ControlledBackend;
 
 QVariantMap run(const QString &id, int revision = 2)
 {
@@ -146,16 +91,6 @@ QJsonObject revisionPage(const QJsonObject &request, int total)
                                                       {QStringLiteral("total"), total}}}};
 }
 
-QJsonObject statsPage(int page, int total, int firstId = 1)
-{
-    QJsonArray items;
-    for (int i = (page - 1) * 200; i < qMin(page * 200, total); ++i)
-        items.append(QJsonObject{{QStringLiteral("content_id"), firstId + i},
-                                 {QStringLiteral("attempt_count"), 1}});
-    return {{QStringLiteral("items"), items}, {QStringLiteral("distinct_count"), total},
-            {QStringLiteral("page_info"), QJsonObject{{QStringLiteral("page"), page},
-                {QStringLiteral("page_size"), 200}, {QStringLiteral("total"), total}}}};
-}
 }
 
 namespace {
@@ -216,128 +151,6 @@ private Q_SLOTS:
                     {QStringLiteral("completed_count"), 999}}}}}}});
         QCOMPARE(statistics.trendMode(), nextMode);
         QCOMPARE(statistics.trendBuckets(), expected);
-    }
-
-    void statisticsLoadsAllPagesBeforePublishingCounts()
-    {
-        ControlledBackend backend;
-        mr::StatisticsController statistics(&backend);
-        auto *model = statistics.dungeons();
-        QSignalSpy published(model, &mr::StatsRowsModel::countChanged);
-        model->reload();
-        backend.last(QStringLiteral("GetDungeonStats")).reply->succeed(statsPage(1, 401));
-        QVERIFY(model->isLoading());
-        QCOMPARE(published.count(), 0);
-        QTRY_COMPARE(backend.count(QStringLiteral("GetDungeonStats")), 2);
-        QCOMPARE(backend.last(QStringLiteral("GetDungeonStats")).payload.value("page").toInt(), 2);
-        backend.last(QStringLiteral("GetDungeonStats")).reply->succeed(statsPage(2, 401));
-        QVERIFY(model->isLoading());
-        QCOMPARE(published.count(), 0);
-        QTRY_COMPARE(backend.count(QStringLiteral("GetDungeonStats")), 3);
-        backend.last(QStringLiteral("GetDungeonStats")).reply->succeed(statsPage(3, 401));
-        QVERIFY(!model->isLoading());
-        QCOMPARE(published.count(), 1);
-        QCOMPARE(model->distinctCount(), 401);
-        QCOMPARE(model->totalAttemptCount(), 401);
-        QCOMPARE(model->topRows(0).size(), 401);
-        QCOMPARE(model->topRows(10).size(), 10);
-        QCOMPARE(statistics.dutyOptions().size(), 401);
-        QCOMPARE(model->rowAt(400).value("content_id").toInt(), 401);
-    }
-
-    void supersededStatisticsPagesAndFailuresCannotReplaceNewFilter()
-    {
-        ControlledBackend backend;
-        mr::DungeonStatsModel model;
-        model.setBackend(&backend);
-        QSignalSpy failures(&model, &mr::StatsRowsModel::loadFailed);
-        model.reload();
-        backend.last(QStringLiteral("GetDungeonStats")).reply->succeed(statsPage(1, 201));
-        QTRY_COMPARE(backend.count(QStringLiteral("GetDungeonStats")), 2);
-        auto oldPage = backend.last(QStringLiteral("GetDungeonStats")).reply;
-        model.setFilter({{QStringLiteral("content_id"), QVariantList{999}}});
-        backend.last(QStringLiteral("GetDungeonStats")).reply->succeed(statsPage(1, 1, 999));
-        oldPage->succeed(statsPage(2, 201));
-        QCOMPARE(model.rowCount(), 1);
-        QCOMPARE(model.rowAt(0).value("content_id").toInt(), 999);
-        model.reload();
-        auto oldFailure = backend.last(QStringLiteral("GetDungeonStats")).reply;
-        model.reload();
-        oldFailure->fail(QStringLiteral("ERR_TEST"), QStringLiteral("old failure"));
-        QVERIFY(model.isLoading());
-        QCOMPARE(failures.count(), 0);
-        backend.last(QStringLiteral("GetDungeonStats")).reply->succeed(statsPage(1, 1, 998));
-        QCOMPARE(model.rowAt(0).value("content_id").toInt(), 998);
-    }
-
-    void failedOrChangedStatisticsPageNeverPublishesPartialTotals_data()
-    {
-        QTest::addColumn<bool>("changed");
-        QTest::newRow("failure") << false;
-        QTest::newRow("changed-total") << true;
-    }
-
-    void failedOrChangedStatisticsPageNeverPublishesPartialTotals()
-    {
-        QFETCH(bool, changed);
-        ControlledBackend backend;
-        mr::DungeonStatsModel model;
-        model.setBackend(&backend);
-        QSignalSpy failures(&model, &mr::StatsRowsModel::loadFailed);
-        model.reload();
-        backend.last(QStringLiteral("GetDungeonStats")).reply->succeed(statsPage(1, 201));
-        QTRY_COMPARE(backend.count(QStringLiteral("GetDungeonStats")), 2);
-        if (changed)
-            backend.last(QStringLiteral("GetDungeonStats")).reply->succeed(statsPage(2, 202));
-        else
-            backend.last(QStringLiteral("GetDungeonStats")).reply->fail("ERR_TEST", "failed");
-        QVERIFY(!model.isLoading());
-        QCOMPARE(model.rowCount(), 0);
-        QCOMPARE(model.totalAttemptCount(), 0);
-        QCOMPARE(failures.count(), 1);
-    }
-
-    // 审查 OD-3 / OI-1：读取失败要有自己的状态，页面据此说「读取失败」，而不是把
-    // 清空的模型当成真实的「0 条 / 0 个副本」。下一次成功读取清除它。
-    void aFailedLoadIsAStateOfItsOwn()
-    {
-        ControlledBackend backend;
-        mr::RunListModel runs;
-        mr::DungeonStatsModel dungeons;
-        runs.setBackend(&backend);
-        dungeons.setBackend(&backend);
-        QVERIFY(runs.loadError().isEmpty());
-        QVERIFY(dungeons.loadError().isEmpty());
-
-        runs.reload();
-        backend.last(QStringLiteral("QueryRuns")).reply->fail(
-            QStringLiteral("ERR_BAD_REQUEST"), QStringLiteral("text 超过 200 个字符的上限。"));
-        QCOMPARE(runs.loadError(), QStringLiteral("text 超过 200 个字符的上限。"));
-        dungeons.reload();
-        backend.last(QStringLiteral("GetDungeonStats")).reply->fail(QStringLiteral("ERR_INTERNAL"), QString());
-        QVERIFY(!dungeons.loadError().isEmpty());
-
-        runs.reload();
-        backend.last(QStringLiteral("QueryRuns")).reply->succeed(
-            {{"items", QJsonArray{}}, {"page_info", QJsonObject{{"page", 1}, {"total", 0}}}});
-        QVERIFY(runs.loadError().isEmpty());
-        dungeons.reload();
-        backend.last(QStringLiteral("GetDungeonStats")).reply->succeed(statsPage(1, 1));
-        QVERIFY(dungeons.loadError().isEmpty());
-    }
-
-    // 审查 S2-2：副本统计读取失败不得清空历史页的副本选项（副本 chip 会变成「指定副本」）。
-    void aFailedDungeonReadKeepsTheDutyOptions()
-    {
-        ControlledBackend backend;
-        mr::StatisticsController statistics(&backend);
-        statistics.dungeons()->reload();
-        backend.last(QStringLiteral("GetDungeonStats")).reply->succeed(statsPage(1, 3));
-        QCOMPARE(statistics.dutyOptions().size(), 3);
-        statistics.dungeons()->reload();
-        backend.last(QStringLiteral("GetDungeonStats")).reply->fail(QStringLiteral("ERR_INTERNAL"),
-                                                                     QStringLiteral("gone"));
-        QCOMPARE(statistics.dutyOptions().size(), 3);
     }
 
     // 审查 OI-1：读取失败不是「趋势归零」。（「待复核记录」的单条查询已随总览提示条

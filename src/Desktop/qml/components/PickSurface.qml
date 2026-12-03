@@ -42,7 +42,7 @@ Rectangle {
     // One of a group with a gliding plate (ChoiceGlide, UI Moments card 02): the group's
     // plate glides to the chosen card, so the card itself keeps its resting look and only
     // draws the part of that plate passing over it (ChoiceGlideWindow).
-    property Item glide: null
+    property ChoiceGlide glide: null
     // How much of the chosen look the card shows now (0-1): under a group's plate, the
     // share of the card the plate covers; alone, the eased selection. A label that takes
     // the chosen colour follows this, so it turns as the plate arrives.

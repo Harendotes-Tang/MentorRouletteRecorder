@@ -230,6 +230,44 @@ private Q_SLOTS:
         QCOMPARE(rows[1].toObject().value("territory_id").toInt(), 1331);
     }
 
+    // Audit 2026-12-02 I3-1: a commit that gave way to live capture was rolled back whole, and the
+    // Collector says so only after it found no saved receipt and no commit still running. A first
+    // commit and a confirming retry alike release the batch, with the import's own sentence and
+    // without the 「尚未确认」 status line beside it.
+    void aCommitThatGaveWayToRecordingReleasesTheBatch()
+    {
+        const QString sentence = QStringLiteral("软件正在记录游戏内容，这次导入没有保存，任何记录都没有改动。请稍后再点确认保存。");
+        const QJsonObject yielded{{QStringLiteral("key"), QStringLiteral("import.commit.yielded_to_recording")}};
+        for (const bool afterLostAnswer : {false, true}) {
+            RegionalImportBackend backend;
+            mr::ImportRecordsController controller;
+            controller.setBackend(&backend);
+            controller.setBaselineCount(100);
+            controller.setBaselineLoaded(true);
+            QVERIFY2(readPreview(controller, backend, {previewRow(1, "CN")}), "the preview never became valid");
+            controller.setOwnRecordsConfirmed(true);
+            controller.commit();
+            const QString id = backend.last().requestId;
+            const QJsonObject request = backend.last().payload;
+            if (afterLostAnswer) {
+                backend.last().reply->failTransport(QStringLiteral("ERR_INTERNAL"), QStringLiteral("尚未确认"));
+                QVERIFY(controller.pendingCommitConfirmation());
+                controller.commit();
+                QCOMPARE(backend.last().requestId, id);
+            }
+            backend.last().reply->fail(QStringLiteral("ERR_DB_BUSY"), sentence, {}, yielded);
+            QVERIFY2(!controller.pendingCommitConfirmation(), afterLostAnswer ? "retry" : "first commit");
+            QVERIFY(!controller.committing());
+            QVERIFY2(controller.errorText().contains(QStringLiteral("这次导入没有保存")), qPrintable(controller.errorText()));
+            QVERIFY(!controller.statusText().contains(QStringLiteral("尚未确认")));
+            QVERIFY(!controller.errorText().contains(QStringLiteral("批量操作")));
+            // Nothing was saved: the same batch can be confirmed again, and the rows can be edited.
+            QVERIFY(controller.canCommit());
+            controller.commit();
+            QCOMPARE(backend.last().payload, request);
+        }
+    }
+
     // Audit 2026-11-03 I3-3 / L2-5: the result line names each region as the preview did
     // (国服 / 繁中服 / 未知区服), never by its wire code.
     void completedImportNamesRegionsAsThePreviewDid()

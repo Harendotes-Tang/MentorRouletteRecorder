@@ -316,11 +316,26 @@ public sealed partial class RunMutationService
             // flight" row every statistic leaves out, which no restart closes again because its
             // restart marker exists, so the run was gone for good (audit 2026-10-03, OG-4). The
             // player settles such a run with a correction instead.
-            if (target.Actor == RevisionActor.System && IsUnsettledShape(restored))
+            if (target.Actor == RevisionActor.System && RunMutationRules.ReadsAsInFlight(restored))
             {
                 throw new CollectorException(
                     ErrorCodes.UndoNotAllowed,
                     CollectorTexts.MutationUndoSystemSettlement(),
+                    new Dictionary<string, object?> { ["run_id"] = before.RunId },
+                    field: "expected_revision");
+            }
+
+            // Nor can a system revision be undone when that would give a run that never entered its
+            // duty back an outcome that counts it as an attempt (docs/statistics-definitions.md §2): the
+            // one-off repair turns such rows an earlier version stored into "cancelled before entry".
+            // A run the player left without an entry time and an outcome of their own is not affected:
+            // a system revision that only flagged it for review is undone like any other (audit
+            // 2026-12-02, X4-6).
+            if (target.Actor == RevisionActor.System && RestoresAnAttemptWithoutEntry(before, restored))
+            {
+                throw new CollectorException(
+                    ErrorCodes.UndoNotAllowed,
+                    CollectorTexts.MutationUndoSystemEntryRepair(),
                     new Dictionary<string, object?> { ["run_id"] = before.RunId },
                     field: "expected_revision");
             }
@@ -677,15 +692,17 @@ public sealed partial class RunMutationService
     }
 
     /// <summary>
-    /// True for the two shapes a closed run must never be put back into: an automatic run that
-    /// reads as still in flight (UNKNOWN, no end time, not pending review - the shape
-    /// <see cref="RunFilterSql"/> leaves out of every statistic), and a run with no entry time whose
-    /// result is not "cancelled before entry", which the correction rules refuse to touch.
+    /// True when an undo would leave a run with no entry time and an outcome that counts it as an
+    /// attempt (neither UNKNOWN nor "cancelled before entry"), while the revision being undone is what
+    /// changed its outcome or entry time. Such a run is countable and confirmable; it is refused only
+    /// because the system revision that removed it said the duty was never entered.
     /// </summary>
-    /// <param name="run">The run as an undo would leave it.</param>
-    private static bool IsUnsettledShape(MentorRun run) =>
-        RunMutationRules.ReadsAsInFlight(run) ||
-        (run.Result != RunResult.CancelledBeforeEntry && run.EnteredAtUtc is null);
+    /// <param name="before">The run as it stands.</param>
+    /// <param name="restored">The run as an undo would leave it.</param>
+    private static bool RestoresAnAttemptWithoutEntry(MentorRun before, MentorRun restored) =>
+        restored.EnteredAtUtc is null &&
+        restored.Result is not (RunResult.Unknown or RunResult.CancelledBeforeEntry) &&
+        (restored.Result != before.Result || before.EnteredAtUtc is not null);
 
     private MentorRun Load(string runId, SqliteTransaction transaction) =>
         _runs.GetInternal(runId, transaction) ?? throw CollectorException.NotFound(runId);

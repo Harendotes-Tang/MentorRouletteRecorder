@@ -952,7 +952,10 @@ public sealed class CaptureControllerTests : IDisposable
             new CaptureSessionRepository(_database.Database).Get(started.CaptureSessionId!)!.EndReason);
     }
 
-    /// <summary>The off-thread overflow report has the same fatal storage boundary as a queued marker.</summary>
+    /// <summary>
+    /// The overflow report, delivered on the parser thread before the next surviving message, has
+    /// the same fatal storage boundary as a queued marker.
+    /// </summary>
     [Fact]
     public void AFailedOverflowCallbackStopsTheSourceAndReleasesTheSession()
     {

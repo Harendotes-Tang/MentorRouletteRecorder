@@ -117,24 +117,41 @@ public sealed partial class LiveProtocolPipeline
     /// is bound to a profile, that profile becomes the current one - which is how an answer about
     /// the character being played takes effect at once, and why an answer about another character
     /// changes nothing about where the next run goes.
+    ///
+    /// Called from a request handler, not the capture thread. Who is logged in is read under the
+    /// pipeline lock and the database is written after releasing it: waiting for the database while
+    /// holding that lock would hold the capture thread behind any long batch, purge or import, which
+    /// gives way only to a wait the capture thread announces itself (audit 2026-12-02, H1b-1). The
+    /// transaction checks again that the same character is still the one logged in; a login
+    /// recognised meanwhile is the newer answer and wins.
     /// </summary>
     public void ReconsiderCharacter()
     {
+        Region region;
+        string keyId;
+        string digest;
         lock (_gate)
         {
-            if (!IdentificationActive || _identityKey is not { } key || _lastLoginDigest is not { } digest)
+            if (!IdentificationActive || _identityKey is not { } key || _lastLoginDigest is not { } latest)
             {
                 return;
             }
 
-            try
-            {
-                _identities.Recognise(_selection.Region, key.KeyId, digest);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                Note(new CharacterIdentityNote("observation_failed", Error: ex.GetType().Name));
-            }
+            region = _selection.Region;
+            keyId = key.KeyId;
+            digest = latest;
+        }
+
+        try
+        {
+            // A login sets _lastLoginDigest under the pipeline lock before its own transaction waits for
+            // the gate this one holds, so reading it inside the transaction is enough to never undo it.
+            _identities.Recognise(region, keyId, digest,
+                stillLoggedIn: () => string.Equals(Volatile.Read(ref _lastLoginDigest), digest, StringComparison.Ordinal));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Note(new CharacterIdentityNote("observation_failed", Error: ex.GetType().Name));
         }
     }
 

@@ -15,6 +15,8 @@
 
 namespace {
 Q_LOGGING_CATEGORY(lcDisplayZone, "mr.timezone")
+/// Set once by main() before any controller exists; read on the GUI thread only.
+bool g_sendingDisabledInThisProcess = false;
 } // namespace
 
 namespace mr {
@@ -31,7 +33,8 @@ bool isUnknownMessageReply(const BackendReply *reply)
 }
 
 DisplayTimeZoneSync::DisplayTimeZoneSync(IBackend *backend, QObject *parent)
-    : QObject(parent), m_backend(backend), m_systemZoneId([] { return QTimeZone::systemTimeZoneId(); })
+    : QObject(parent), m_backend(backend), m_sendingDisabled(g_sendingDisabledInThisProcess)
+    , m_systemZoneId([] { return QTimeZone::systemTimeZoneId(); })
 {
     if (!m_backend)
         return;
@@ -81,8 +84,21 @@ void DisplayTimeZoneSync::checkSystemZone()
     send(true);
 }
 
+void DisplayTimeZoneSync::disableSending()
+{
+    m_sendingDisabled = true;
+    ++m_generation;
+}
+
+void DisplayTimeZoneSync::disableSendingInThisProcess()
+{
+    g_sendingDisabledInThisProcess = true;
+}
+
 void DisplayTimeZoneSync::send(bool afterChange, int attempt)
 {
+    if (m_sendingDisabled || !m_backend)
+        return;
     const quint64 generation = ++m_generation;
     m_systemZoneSent = m_systemZoneId();
     BackendReply *reply = m_backend->setDisplayTimeZone(DisplayTimeZone::id());

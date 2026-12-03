@@ -102,6 +102,13 @@ public:
     QString checkedRegion() const;
     QVariantMap regionMigrationPreview() const { return m_regionPreview; }
     bool regionMigrationLoading() const { return m_regionPreviewLoading; }
+    /// True while a preview this controller has since cleared or replaced is still
+    /// unanswered. The Collector computes it to the end all the same, and refuses
+    /// another preview until then (ipc.same_kind_busy), so 预览 waits for it.
+    bool supersededRegionPreviewPending() const
+    {
+        return m_regionPreviewsUnanswered > (m_regionPreviewLoading ? 1 : 0);
+    }
     QString regionMigrationFeedback() const { return m_regionPreviewFeedback.text(); }
     void clearRegionMigrationPreview();
     void previewRegionMigration(const QString &region, int profileId);
@@ -219,6 +226,8 @@ private:
     QSet<QString> m_checkAllIds;
     quint64 m_regionPreviewGeneration = 0;
     bool m_regionPreviewLoading = false;
+    /// PreviewRunRegionMigration requests sent and not answered yet, of any generation.
+    int m_regionPreviewsUnanswered = 0;
     QJsonObject m_regionDestination;
     QVariantMap m_regionPreview;
     LiveText m_regionPreviewFeedback;

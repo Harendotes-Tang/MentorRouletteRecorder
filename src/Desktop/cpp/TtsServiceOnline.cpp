@@ -10,7 +10,10 @@
 //                  the local default voice. The next sentence waits for the
 //                  engine to fall idle again (or m_localTimer).
 //
-// Every sentence ends in exactly one spokeVia(); none is dropped. A 试听 or a
+// Every sentence reports its route through spokeVia(); none is dropped. A file
+// handed to the player is reported "online" at once; if playback then fails,
+// the local fallback reports the same sentence again as "local", the route
+// actually heard (see TtsService::spokeVia). A 试听 or a
 // free-form line interrupts the sentence in progress, as it does on the local
 // route, and queued run announcements are still spoken after it.
 // ---------------------------------------------------------------------------

@@ -1070,6 +1070,7 @@ Item {
                     text: qsTr("清除筛选")
                     focusPolicy: Qt.StrongFocus
                     contentItem: Text {
+                        textFormat: Text.PlainText
                         text: clearFilters.text
                         font.pixelSize: Theme.fs(13)
                         font.bold: true

@@ -4,82 +4,11 @@
 #include "AppController.h"
 #include "CollectorText.h"
 #include "CollectorTextTestSupport.h"
+#include "AutomaticRecordingTestSupport.h"
 #include <QSignalSpy>
 #include <QJsonArray>
 #include <QGuiApplication>
 #include <QTest>
-
-// Synchronous replies exercise BackendReply::whenDone's already-completed path;
-// held status replies reproduce a previous connection finishing after reconnect.
-namespace {
-class RecordingBackend : public mr::IBackend
-{
-public:
-    QString backendName() const override { return QStringLiteral("mock"); }
-    bool isConnected() const override { return connected; }
-    bool connected = true, failSettings = false, failWrite = false, failStop = false;
-    bool holdStatus = false, holdStop = false, drainStop = false;
-    // 保留 UpdateCaptureSettings 的回应，使两次设置写入能够同时在途，回应顺序
-    // 由测试决定。
-    bool holdWrites = false;
-    mr::BackendReply *held = nullptr;
-    bool holdSettings = false;
-    mr::BackendReply *heldSettings = nullptr;
-    QString holdFormalType;
-    mr::BackendReply *heldFormal = nullptr;
-    QList<mr::BackendReply *> heldWrites;
-    QList<QJsonObject> heldWritePayloads;
-    QJsonObject settings{{"follow_game", true}, {"candidate_validation_enabled", true},
-                         {"research_payload_opcodes", QJsonArray{17, 29}}};
-    QJsonObject validation{{"active", false}, {"state", "IDLE"}};
-    QJsonObject game{{"install_path_readable", true}};
-    /// GetStatus.warnings / warning_refs, sent only when not empty.
-    QJsonArray warnings, warningRefs;
-    QJsonObject capture{{"ffxiv_running", true}, {"ffxiv_process_id", 123},
-                        {"profile_status", "VERIFIED"}, {"state", "RUNNING"},
-                        {"candidate_validation_enabled", true}};
-    QList<QJsonObject> writes;
-    QStringList calls;
-    void reconnect() { connected = false; emit connectionChanged(); connected = true; emit connectionChanged(); }
-    /// 让第 \a index 条被保留的写入返回，携带采集服务此刻的完整设置——真实回应
-    /// 同样是全量的，晚一条写入的改动并不在其中。
-    void completeWrite(int index) {
-        const QJsonObject p = heldWritePayloads.at(index);
-        for (auto i = p.begin(); i != p.end(); ++i) settings.insert(i.key(), i.value());
-        heldWrites.at(index)->succeed(settings);
-    }
-    mr::BackendReply *request(const QString &type, const QJsonObject &p = {}) override {
-        calls.append(type);
-        auto *r = new mr::BackendReply(QString::number(calls.size()), type, this);
-        if (!holdFormalType.isEmpty() && type == holdFormalType) {
-            holdFormalType.clear(); heldFormal = r; return r;
-        }
-        if (type == QLatin1String("GetCaptureSettings")) {
-            if (holdSettings) { holdSettings = false; heldSettings = r; return r; }
-            if (failSettings) r->fail("ERR_TEST", "settings unavailable"); else r->succeed(settings);
-        } else if (type == QLatin1String("UpdateCaptureSettings")) {
-            writes.append(p);
-            if (holdWrites) { heldWrites.append(r); heldWritePayloads.append(p); return r; }
-            if (failWrite) { r->fail("ERR_TEST", "write refused");
-            } else { for (auto i = p.begin(); i != p.end(); ++i) settings.insert(i.key(), i.value()); r->succeed(settings); }
-        } else if (type == QLatin1String("GetCaptureValidationStatus")) { r->succeed(validation);
-        } else if (type == QLatin1String("StopCaptureValidation")) {
-            if (holdStop) { held = r; holdStop = false; return r; }
-            if (drainStop) { validation["state"] = "STOPPING"; r->succeed(validation); return r; }
-            if (failStop) { r->fail("ERR_TEST", "stop refused");
-            } else { validation.insert("active", false); r->succeed(validation); }
-        } else if (type == QLatin1String("GetStatus")) {
-            QJsonObject status{{"capture", capture}, {"game", game}};
-            if (!warnings.isEmpty()) status.insert("warnings", warnings);
-            if (!warningRefs.isEmpty()) status.insert("warning_refs", warningRefs);
-            if (holdStatus) { held = r; holdStatus = false; } else { r->succeed(status);
-}
-        } else { r->succeed({});
-}
-        return r;
-    }
-};
-} // namespace
 
 namespace {
 class AutomaticRecordingTests : public QObject
@@ -396,16 +325,28 @@ private slots:
     // for another client contradicts this client's install path. The blocked
     // reason is then its own sentence, which says why and where to fix it; the
     // generic one stays for an install path without a region mark.
+    // With no region chosen, the path/program-file contradiction has its own
+    // sentence (audit 2026-12-02, F1 A2a-2), handled the same way.
     void unknownRegionFromAMismatchedOverrideSaysWhy_data() {
         QTest::addColumn<bool>("withRefs");
-        QTest::newRow("warning_refs") << true;
-        QTest::newRow("older collector: warnings only") << false;
+        QTest::addColumn<QByteArray>("key");
+        const QByteArray chosen("capture.game.region_override_mismatch");
+        const QByteArray none("capture.game.region_path_executable_mismatch");
+        QTest::newRow("warning_refs") << true << chosen;
+        QTest::newRow("older collector: warnings only") << false << chosen;
+        QTest::newRow("no region chosen: warning_refs") << true << none;
+        QTest::newRow("no region chosen: warnings only") << false << none;
     }
     void unknownRegionFromAMismatchedOverrideSaysWhy() {
         QFETCH(bool, withRefs);
-        const QVariantMap ref = mr::collector_text::textRef("capture.game.region_override_mismatch");
+        QFETCH(QByteArray, key);
+        const QVariantMap ref = mr::collector_text::textRef(key.constData());
         const QString chinese = mr::collector_text::chinese(ref);
-        QVERIFY(chinese.contains(QString::fromUtf8("手动指定的区服")));
+        QVERIFY2(!chinese.isEmpty(), key.constData());
+        if (key.endsWith("override_mismatch"))
+            QVERIFY(chinese.contains(QString::fromUtf8("手动指定的区服")));
+        else
+            QVERIFY(!chinese.contains(QString::fromUtf8("手动指定的区服")));
         RecordingBackend b;
         b.capture["region"] = "UNKNOWN";
         b.capture["game_build"] = "2026.09.15.0000.0000";
@@ -418,14 +359,15 @@ private slots:
         c.refresh();
         QVERIFY(c.blocked());
         QCOMPARE(c.message(), mr::collector_text::render(ref, chinese));
-        QVERIFY(c.message().contains(QString::fromUtf8("设置")));
+        // Never the selector hint: with no region chosen, choosing one is refused.
+        QVERIFY(!c.message().contains(QStringLiteral("设置 → 通用")));
         // Fixed (the warning gone, the region still unknown for another reason):
         // back to the generic sentence.
         b.warnings = {};
         b.warningRefs = {};
         c.refresh();
         QVERIFY(c.message().contains(QStringLiteral("设置 → 通用")));
-        QVERIFY(!c.message().contains(QString::fromUtf8("手动指定的区服")));
+        QVERIFY(c.message() != mr::collector_text::render(ref, chinese));
     }
     void unknownBuildIsNotReportedAsAnUnsupportedBuild() {
         RecordingBackend b;
@@ -569,235 +511,6 @@ private slots:
         mr::AutomaticRecordingController c(&b); c.refresh(); QVERIFY(c.blocked());
         b.capture["profile_status"] = "VERIFIED"; c.refresh(); QVERIFY(c.blocked());
         b.failSettings = false; c.refresh(); QCOMPARE(c.state(), "listening");
-    }
-    // ---------------------------------------------------------------- silence --
-    void observingCalibrationHonorsCaptureSilence_data() {
-        QTest::addColumn<QString>("reason");
-        QTest::addColumn<QString>("expectedState");
-        QTest::newRow("ownership") << QStringLiteral("NO_STREAM_OWNERSHIP") << QStringLiteral("listening_silent");
-        QTest::newRow("adapter") << QStringLiteral("NO_PACKETS_ON_ADAPTER") << QStringLiteral("listening_silent");
-        QTest::newRow("midstream") << QStringLiteral("MIDSTREAM") << QStringLiteral("blocked");
-        QTest::newRow("healthy") << QStringLiteral("NONE") << QStringLiteral("calibrating");
-        QTest::newRow("fresh-legacy") << QString() << QStringLiteral("calibrating");
-    }
-    void observingCalibrationHonorsCaptureSilence() {
-        QFETCH(QString, reason);
-        QFETCH(QString, expectedState);
-        RecordingBackend b;
-        b.capture["profile_status"] = "UNSUPPORTED_BUILD";
-        b.capture["messages_decoded"] = 0;
-        b.capture["decode_errors"] = 0;
-        b.capture["uptime_ms"] = 12000;
-        if (!reason.isEmpty()) b.capture["silent_reason"] = reason;
-        b.capture["calibration"] = QJsonObject{{"state", "OBSERVING"}, {"blockers", QJsonArray()}};
-        mr::AutomaticRecordingController c(&b);
-        c.refresh();
-        QCOMPARE(c.state(), expectedState);
-        QCOMPARE(c.calibrating(), expectedState == QLatin1String("calibrating"));
-        QCOMPARE(c.silent(), expectedState == QLatin1String("listening_silent"));
-        if (expectedState != QLatin1String("calibrating"))
-            QVERIFY(!c.message().contains(QStringLiteral("请照常完成随机任务")));
-
-        // 恢复接收后继续原校准，不要求清空进度或重建校准状态。
-        b.capture["silent_reason"] = "NONE";
-        b.capture["messages_decoded"] = 10;
-        c.refresh();
-        QCOMPARE(c.state(), QStringLiteral("calibrating"));
-        QVERIFY(!c.blocked());
-        QVERIFY(!c.silent());
-    }
-    // RUNNING + VERIFIED describes configuration, not traffic. Only a decoded
-    // message counter is evidence that packets are actually arriving.
-    void runningAndVerifiedButDecodingNothingIsNotListening() {
-        RecordingBackend b;
-        b.capture["messages_decoded"] = 0; b.capture["decode_errors"] = 0;
-        b.capture["uptime_ms"] = 600000;
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QVERIFY(c.state() != QStringLiteral("listening"));
-        QCOMPARE(c.state(), QStringLiteral("listening_silent"));
-        QVERIFY(c.message().contains(QStringLiteral("还没有收到可识别的游戏数据")));
-        QVERIFY(!c.blocked());
-    }
-    // A capture that has only just started has measured nothing yet, so silence
-    // must not be reported against it.
-    void aFreshCaptureIsNotAccusedOfSilence() {
-        RecordingBackend b;
-        b.capture["messages_decoded"] = 0; b.capture["uptime_ms"] = 12000;
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QCOMPARE(c.state(), QStringLiteral("listening"));
-    }
-    void unmeasuredCountersNeverInventSilence() {
-        RecordingBackend b; b.capture["uptime_ms"] = 600000;
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QCOMPARE(c.state(), QStringLiteral("listening"));
-    }
-    void midstreamSilenceNamesTheReloginRatherThanACode() {
-        RecordingBackend b; b.capture["silent_reason"] = "MIDSTREAM";
-        b.capture["messages_decoded"] = 0; b.capture["uptime_ms"] = 4000;
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QVERIFY(c.state() != QStringLiteral("listening"));
-        QVERIFY(c.message().contains(QStringLiteral("回到标题画面重新登录")));
-        QVERIFY(c.blocked());
-    }
-    void adapterSilenceSendsTheUserToTheAdapterChoice() {
-        RecordingBackend b; b.capture["silent_reason"] = "NO_PACKETS_ON_ADAPTER";
-        b.capture["messages_decoded"] = 0; b.capture["uptime_ms"] = 4000;
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QCOMPARE(c.state(), QStringLiteral("listening_silent"));
-        QVERIFY(c.message().contains(QStringLiteral("重新检测网卡")));
-    }
-    void unknownSilentReasonFallsBackInsteadOfLeakingTheToken() {
-        RecordingBackend b; b.capture["silent_reason"] = "SOMETHING_NEW";
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QCOMPARE(c.state(), QStringLiteral("listening_silent"));
-        QVERIFY(!c.message().contains(QStringLiteral("SOMETHING_NEW")));
-        QVERIFY(c.message().contains(QStringLiteral("还没有收到可识别的游戏数据")));
-    }
-    void theCollectorsOwnHintWinsOverOurWording() {
-        RecordingBackend b; b.capture["silent_reason"] = "NO_STREAM_OWNERSHIP";
-        b.capture["hint"] = QString::fromUtf8("换一张网卡试试。");
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QCOMPARE(c.state(), QStringLiteral("listening_silent"));
-        QCOMPARE(c.message(), QString::fromUtf8("换一张网卡试试。"));
-    }
-    // contracts/collector-texts.md: hint_ref names the hint by key. The message is a
-    // recipe, so the same reading shows the language now on screen; without a key,
-    // or with one this build does not know, the Collector's Chinese is shown.
-    void theCollectorsHintIsShownInTheInterfaceLanguage() {
-        const QVariantMap ref = mrtest::textRef("capture.hint.no_packets");
-        const QString chinese = mr::collector_text::chinese(ref);
-        QVERIFY(!chinese.isEmpty());
-        RecordingBackend b; b.capture["silent_reason"] = "NO_STREAM_OWNERSHIP";
-        b.capture["hint"] = chinese;
-        b.capture["hint_ref"] = QJsonObject::fromVariantMap(ref);
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QCOMPARE(c.state(), QStringLiteral("listening_silent"));
-        QCOMPARE(c.message(), chinese);
-        const int serial = c.messageSerial();
-        {
-            const mrtest::MarkedLanguage language;
-            QCOMPARE(c.message(), mrtest::marked("capture.hint.no_packets", chinese));
-            // The next poll says the same thing in the new language: nothing new
-            // to say, so a dismissed notice stays dismissed.
-            c.refresh();
-            QCOMPARE(c.messageSerial(), serial);
-            b.capture["hint_ref"] = QJsonObject{{"key", "capture.hint.brand_new"}};
-            c.refresh();
-            QCOMPARE(c.message(), chinese);
-        }
-        b.capture.remove("hint_ref");
-        c.refresh();
-        QCOMPARE(c.message(), chinese);
-        // Something else to say moves the serial on.
-        b.capture["hint"] = QString::fromUtf8("换一张网卡试试。");
-        c.refresh();
-        QVERIFY(c.messageSerial() != serial);
-    }
-    void theFirstBlockerIsShownByItsKey() {
-        const QVariantMap first = mrtest::textRef("calibration.blocker.no_login");
-        const QVariantMap second = mrtest::textRef("calibration.blocker.finish_duty");
-        RecordingBackend b; b.capture["profile_status"] = "UNSUPPORTED_BUILD";
-        QJsonObject calibration{{"state", "BLOCKED"},
-                                {"blockers", QJsonArray{mr::collector_text::chinese(first),
-                                                        mr::collector_text::chinese(second)}},
-                                {"blocker_refs", QJsonArray{QJsonObject::fromVariantMap(first),
-                                                            QJsonObject::fromVariantMap(second)}},
-                                {"events", QJsonArray{}}};
-        b.capture["calibration"] = calibration;
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QCOMPARE(c.state(), QStringLiteral("calibration_blocked"));
-        QVERIFY(c.message().startsWith(mr::collector_text::chinese(first)));
-        {
-            const mrtest::MarkedLanguage language;
-            QVERIFY2(c.message().startsWith(mrtest::marked("calibration.blocker.no_login",
-                                                           mr::collector_text::chinese(first))),
-                     qPrintable(c.message()));
-            QVERIFY(!c.message().contains(QStringLiteral("finish_duty")));
-            // A refs list that does not match the blockers is ignored as a whole.
-            calibration["blocker_refs"] = QJsonArray{QJsonObject::fromVariantMap(first)};
-            b.capture["calibration"] = calibration;
-            c.refresh();
-            QVERIFY(c.message().startsWith(mr::collector_text::chinese(first)));
-        }
-    }
-    void anExplicitNoneWithTrafficIsGreenAgain() {
-        RecordingBackend b; b.capture["silent_reason"] = "NONE";
-        b.capture["messages_decoded"] = 128744; b.capture["uptime_ms"] = 600000;
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QCOMPARE(c.state(), QStringLiteral("listening"));
-        QVERIFY(!c.blocked());
-    }
-    // An explicit NONE is the Collector's own measurement; the desktop must not
-    // override it with the local uptime heuristic.
-    void anExplicitNoneOutranksTheLocalHeuristic() {
-        RecordingBackend b; b.capture["silent_reason"] = "NONE";
-        b.capture["messages_decoded"] = 0; b.capture["uptime_ms"] = 600000;
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QCOMPARE(c.state(), QStringLiteral("listening"));
-    }
-    // 无 jargon: a raw ERR_ code is not something a player can act on.
-    void captureErrorsAreNamedInChineseNotAsACode() {
-        RecordingBackend b; b.capture["last_error_code"] = "ERR_NPCAP_MISSING";
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QVERIFY(c.blocked());
-        QVERIFY(c.message().contains(QStringLiteral("Npcap")));
-        QVERIFY(!c.message().contains(QStringLiteral("ERR_NPCAP_MISSING")));
-    }
-    void anUnknownCaptureErrorStillReadsAsChinese() {
-        RecordingBackend b; b.capture["last_error_code"] = "ERR_SOMETHING_NEW";
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QVERIFY(c.blocked());
-        QVERIFY(c.message().startsWith(QStringLiteral("暂时不能自动记录")));
-        // The raw token may only trail the sentence, never replace the explanation.
-        QVERIFY(c.message().indexOf(QStringLiteral("ERR_SOMETHING_NEW")) > 10);
-    }
-    // The 2026-11-03 report: a code this build has no wording for, with the
-    // Collector's own sentence beside it (last_error_text / last_error_ref,
-    // contracts/CHANGELOG.md 2026-11-04). The sentence is the whole explanation,
-    // in the interface language; no generic line, no token.
-    void anUnknownCaptureErrorReadsTheCollectorsOwnSentence() {
-        const QVariantMap ref = mrtest::textRef("capture.start.adapter_undetermined");
-        RecordingBackend b; b.capture["last_error_code"] = "ERR_BAD_REQUEST";
-        b.capture["last_error_text"] = mr::collector_text::chinese(ref);
-        b.capture["last_error_ref"] = QJsonObject::fromVariantMap(ref);
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QVERIFY(c.blocked());
-        QCOMPARE(c.message(), QString::fromUtf8("暂时不能自动记录。%1 请查看「捕获诊断」。")
-                                  .arg(mr::collector_text::render(ref, QString())));
-        QVERIFY(!c.message().contains(QStringLiteral("ERR_BAD_REQUEST")));
-        QVERIFY(!c.message().contains(QString::fromUtf8("无法识别")));
-    }
-    // A code this build words itself keeps that wording, whatever the Collector sent.
-    void aKnownCaptureErrorKeepsThisBuildsWording() {
-        RecordingBackend b; b.capture["last_error_code"] = "ERR_NPCAP_MISSING";
-        b.capture["last_error_text"] = QString::fromUtf8("采集服务的原话。");
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QVERIFY(c.message().contains(QStringLiteral("Npcap")));
-        QVERIFY(!c.message().contains(QString::fromUtf8("采集服务的原话")));
-    }
-    // A sentence without a reference - worded outside the catalogue, or changed by
-    // the Collector's scrubber - is shown as the Collector's own Chinese.
-    void aSentenceWithoutAReferenceIsShownAsSent() {
-        RecordingBackend b; b.capture["last_error_code"] = "ERR_SOMETHING_NEW";
-        b.capture["last_error_text"] = QString::fromUtf8("采集源未能释放，已阻止再次采集。");
-        b.capture["last_error_ref"] = QJsonValue(QJsonValue::Null);
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QCOMPARE(c.message(), QString::fromUtf8("暂时不能自动记录。采集源未能释放，已阻止再次采集。 请查看「捕获诊断」。"));
-    }
-    // While calibration waits for the game, the Collector's sentence stands as a
-    // sentence of its own instead of inside the bracket the generic line used.
-    void theCalibratingStateSaysTheCollectorsSentenceToo() {
-        const QVariantMap ref = mrtest::textRef("capture.start.adapter_undetermined");
-        RecordingBackend b; b.capture["profile_status"] = "UNSUPPORTED_BUILD"; b.capture["state"] = "STOPPED";
-        b.capture["calibration"] = QJsonObject{{"state", "WAITING"}};
-        b.capture["last_error_code"] = "ERR_BAD_REQUEST";
-        b.capture["last_error_text"] = mr::collector_text::chinese(ref);
-        b.capture["last_error_ref"] = QJsonObject::fromVariantMap(ref);
-        mr::AutomaticRecordingController c(&b); c.refresh();
-        QCOMPARE(c.state(), QStringLiteral("calibrating"));
-        QVERIFY2(c.message().contains(mr::collector_text::render(ref, QString())), qPrintable(c.message()));
-        QVERIFY(!c.message().contains(QString::fromUtf8("无法识别")));
-        QVERIFY(!c.message().contains(QStringLiteral("ERR_")));
     }
     // ---------------------------------------------------------------- polling --
     // Three requests every two seconds while the game is not running is wasted

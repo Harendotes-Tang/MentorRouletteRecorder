@@ -396,10 +396,10 @@ void StatisticsController::applyTrendSeries(const QJsonObject &trend)
 {
     // The buckets are the Collector's: it aggregated them in SQL over every
     // matching row, not over one page of 200. This function only turns
-    // start_utc into a label the axis can carry, and it does that in local
-    // time because that is the clock the user reads
-    // (docs/statistics-definitions.md section 12.1).
-    // Local is the 显示时区 (DisplayTimeZone); relabelTrend() follows a change of it.
+    // start_utc into a label the axis can carry, and it does that in the
+    // 显示时区 (DisplayTimeZone) because that is the clock the user reads
+    // (docs/statistics-definitions.md section 12.1); relabelTrend() follows a
+    // change of it.
     const QString granularity = trend.value(QStringLiteral("granularity")).toString();
     m_trendSeriesGranularity = granularity;
 

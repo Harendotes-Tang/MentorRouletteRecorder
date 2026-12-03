@@ -126,6 +126,7 @@ Window {
             }
             Label {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: warning.recoveryWanted ? qsTr("自动记录已恢复") : qsTr("自动记录暂不可用")
                 color: Theme.textPrimary
                 font.pixelSize: Theme.fs(18)

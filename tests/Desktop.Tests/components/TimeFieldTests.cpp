@@ -257,6 +257,12 @@ void TimeFieldTests::visibleNumbersCanBeClickedAndWheeled()
     QTRY_VERIFY(wheelSettled(hours) && wheelSettled(minutes));
     QCOMPARE(hours->property("currentIndex").toInt(), 15);
     QCOMPARE(minutes->property("currentIndex").toInt(), 58);
+    // The values beside the picked one are quieter by colour, never faded (ui-design §6.4).
+    auto *picked = mrtest::findVisualItem(hours, QStringLiteral("hourWheelValue15"));
+    auto *beside = mrtest::findVisualItem(hours, QStringLiteral("hourWheelValue14"));
+    QVERIFY(picked && beside);
+    QVERIFY(qFuzzyCompare(beside->opacity(), 1.0));
+    QVERIFY(beside->property("color") != picked->property("color"));
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point(hours, -1).toPoint());
     QTRY_COMPARE(hours->property("currentIndex").toInt(), 14);
     QTRY_VERIFY(wheelSettled(hours));

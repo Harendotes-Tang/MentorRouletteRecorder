@@ -83,7 +83,7 @@ Players without a GitHub account can give the copied code to someone else to sub
 - **Each GitHub account can have only one active calibration code per region and game client version.** Accounts are identified by their numeric IDs, so renaming an account does not increase this allowance.
   Resubmitting the same code does not count again. Submitting a different one **replaces** the previous submission, as described below.
 - **Each account has submission limits:** at most 3 different codes submitted in succession for the same region and game client version, and submissions for at most 2 region-and-version combinations per day.
-  Days are measured in UTC, starting at 08:00 China Standard Time. Every app instance with shared calibrations enabled downloads the index, whose size is bounded; these limits prevent a single account from filling it.
+  Days are measured in UTC, starting at 08:00 China Standard Time. Every app instance with shared calibrations enabled downloads the index, whose size is bounded; these limits slow a single account down (it would take one account about a month to fill it) but do not prevent it. Once it is full, new submissions go to a maintainer, who removes the invented versions.
 - If a maintainer revokes a code submitted by an account, that account's submissions for the corresponding region and game client version are **suspended** until the maintainer reviews them. See “Revocation.”
 - **There is no slot limit.** Identical codes submitted by different accounts are merged into one entry. `submitters` is the number of distinct accounts that submitted the code or reported successful verification.
   Locally calibrated submissions and submissions of shared codes verified in the app follow the same rules and count equally.

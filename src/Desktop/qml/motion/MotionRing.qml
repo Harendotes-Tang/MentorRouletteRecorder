@@ -26,7 +26,8 @@ Item {
     // The drawn arc as a whole percent, for the figure in the middle.
     readonly property int shownPercent: Math.round(shownRatio * 100)
     readonly property bool gliding: glide.running
-    readonly property bool presentable: visible && (!Window.window || Window.window.visible)
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
 
     implicitWidth: 48
     implicitHeight: 48

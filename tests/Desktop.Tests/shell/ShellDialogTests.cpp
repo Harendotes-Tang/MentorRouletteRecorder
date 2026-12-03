@@ -1166,6 +1166,17 @@ private Q_SLOTS:
             QTest::keyClick(shell.window(), digit);
         QCOMPARE(baseline->property("text").toString(), QStringLiteral("229"));
         QCOMPARE(figures->property("text").toString(), QStringLiteral("229 + 20 = 249"));
+        // Audit 2026-12-02 K1-1: each figure is its own RollingNumber, so a changed
+        // baseline rolls its own figure and the total, never 「+」, 「=」 or the
+        // unchanged recorded count. The whole formula stays readable as one text.
+        auto *baselineFigure = shell.item(QStringLiteral("progressFormulaBaseline"));
+        auto *recordedFigure = shell.item(QStringLiteral("progressFormulaRecorded"));
+        auto *totalFigure = shell.item(QStringLiteral("progressFormulaTotal"));
+        QVERIFY(baselineFigure && recordedFigure && totalFigure);
+        QCOMPARE(baselineFigure->property("text").toString(), QStringLiteral("229"));
+        QCOMPARE(recordedFigure->property("text").toString(), QStringLiteral("20"));
+        QCOMPARE(totalFigure->property("text").toString(), QStringLiteral("249"));
+        QVERIFY(!recordedFigure->property("rolling").toBool());
 
         // Emptied: the stored figures, and 保存 refuses rather than sending 0.
         QTest::keyClick(shell.window(), Qt::Key_A, Qt::ControlModifier);

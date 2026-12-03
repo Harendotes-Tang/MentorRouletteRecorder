@@ -139,6 +139,7 @@ Card {
             text: card.whitelist.length === 0
                   ? qsTr("尚未选择 · 不保存任何报文内容")
                   : qsTr("已选 %1 项").arg(card.whitelist.length)
+            textFormat: Text.PlainText
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
             elide: Text.ElideRight
@@ -205,6 +206,7 @@ Card {
             spacing: 4
             Text {
                 text: eligibleGroup.modelData.title
+                textFormat: Text.PlainText
                 color: Theme.textMuted
                 font.pixelSize: Theme.fs(11)
                 font.bold: true

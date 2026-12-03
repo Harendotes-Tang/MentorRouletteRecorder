@@ -457,18 +457,24 @@ def evaluate(issue, entries, ledger=None):
             return withdraw(parse_withdrawal(block), entries, author, timestamp)
         data = parse_submission(issue)
         revised = dict(entries)
-        unchanged, candidates, withdrawn = set(), [], []
+        unchanged, candidates, withdrawn, refused = set(), [], [], []
         for draft in data["items"]:
+            # Two kinds of item are refused on their own, and the rest of the submission is still
+            # published: an ID the library removed (a maintainer, or 30 days after a withdrawal; the
+            # app cannot see that list, so an author's linked item can carry one), and a published
+            # ID of another account (an installed copy the player edited or carried along). Both are
+            # named in the receipt.
             if draft["id"] in ledger.get("removed", ()):
-                raise Invalid("This ID was removed from the library, by a maintainer or 30 days after it was "
-                              "withdrawn. Create a new ID.")
+                refused.append({"id": draft["id"], "reason": "removed"})
+                continue
             current = entries.get(draft["id"])
             base = data["base_revisions"].get(draft["id"])
             if current:
                 if current["type"] != draft["type"]:
                     raise Invalid("A published ID cannot change content type.")
                 if current["author"]["id"] != author["id"]:
-                    raise Invalid("Only the original author can revise a published ID. Create a new ID for your adaptation.")
+                    refused.append({"id": draft["id"], "reason": "author", "author": current["author"]["login"]})
+                    continue
                 # A withdrawn entry is never published again under its ID. Left as it was (an
                 # edit of the Issue that first published it), it is named in the receipt instead
                 # of being reported as published.
@@ -508,21 +514,32 @@ def evaluate(issue, entries, ledger=None):
             changed.append(draft["id"])
         kept = [draft["id"] for draft in data["items"] if draft["id"] in unchanged or draft["id"] in changed]
         redirect = {entry["id"]: entry["same_as"] for entry in skipped if not entry["revision"]}
+        # A link to a refused ID that is not in the library (a removed one) is dropped, as the purge
+        # dropped it from the published entries; a refused ID of another account stays linkable.
+        gone = {entry["id"] for entry in refused if entry["id"] not in revised}
         for identifier in changed:
             item = revised[identifier]
-            links = list(dict.fromkeys(redirect.get(link, link) for link in item["links"]))
+            links = list(dict.fromkeys(redirect.get(link, link) for link in item["links"]
+                                       if link not in gone))
             if links != item["links"]:
                 revised[identifier] = dict(item, links=links)
                 validate(revised[identifier], published=True)
         validate_links(revised)
         validate_capacity(entries, revised, author["id"])
         if not kept and not skipped:
-            return {"status": "withdrawn", "ids": withdrawn, "earlier": True}, entries
-        result: dict = {"status": "published", "ids": kept} if kept else {"status": "duplicate", "skipped": skipped}
+            if refused and not withdrawn:
+                return {"status": "failed", "detail": "\n".join(refused_lines(refused)), "refused": refused}, entries
+            result = {"status": "withdrawn", "ids": withdrawn, "earlier": True}
+            if refused:
+                result["refused"] = refused
+            return result, entries
+        result = {"status": "published", "ids": kept} if kept else {"status": "duplicate", "skipped": skipped}
         if kept and skipped:
             result["skipped"] = skipped
         if withdrawn:
             result["withdrawn"] = withdrawn
+        if refused:
+            result["refused"] = refused
         if not kept:
             return result, entries
         similar = {identifier: similar_to(revised[identifier], revised) for identifier in changed}
@@ -656,15 +673,34 @@ def reply(repo, number, original, result):
         edit("--add-label", label)
 
 
+def refused_lines(refused):
+    """The receipt's lines for the items refused on their own (see evaluate); IDs and logins only."""
+    lines = []
+    removed = [entry["id"] for entry in refused if entry["reason"] == "removed"]
+    foreign = [entry for entry in refused if entry["reason"] == "author"]
+    if removed:
+        lines += ["Not published, because these IDs were removed from the library (by a maintainer, or 30 days "
+                  "after they were withdrawn) and are never published again; links to them were dropped. "
+                  "To share the text again, submit it as a new entry: " + ", ".join(f"`{x}`" for x in removed)]
+    if foreign:
+        if lines:
+            lines.append("")
+        lines += ["Not published, because only the original author can revise a published ID; the published "
+                  "version stays. For your adaptation, save a personal copy in MentorRecorder and submit that:"]
+        lines += [f"- `{entry['id']}` is published by `{entry['author']}`" for entry in foreign]
+    return lines
+
+
 def receipt(result):
     """The bot comment. It names IDs and GitHub logins only, never submitted text, and writes a
     login in code style so that nobody is notified."""
     status = result["status"]
+    refused = refused_lines(result.get("refused", []))
     if status == "withdrawn" and result.get("earlier"):
         return "\n".join([
             "Nothing was published: these entries were withdrawn earlier and are not published again under their IDs."
             " To share the text again, submit it as a new entry.",
-            "", "IDs: " + ", ".join(result["ids"])])
+            "", "IDs: " + ", ".join(result["ids"])] + ([""] + refused if refused else []))
     if status == "withdrawn":
         return "\n".join([
             "Withdrawn from the community library. Copies already imported show the entry as withdrawn,"
@@ -691,6 +727,8 @@ def receipt(result):
         lines += [f"- `{entry['id']}`: the new text is the same as {owner(entry)} `{entry['same_as']}`" for entry in kept_back]
     if result.get("withdrawn"):
         lines += ["", "Withdrawn earlier, so not published again: " + ", ".join(f"`{x}`" for x in result["withdrawn"])]
+    if refused:
+        lines += [""] + refused
     if result.get("similar"):
         lines += ["", "Published, and reads like entries already in the library (a maintainer may review):"]
         for identifier, found in result["similar"].items():
@@ -771,8 +809,9 @@ def missing_receipts(repo, expected):
 
 
 # Likes. Each live entry gets one comment in its Issue; the 👍 reactions on that comment are the
-# entry's likes, so one Issue that published several entries still counts them apart. Players
-# react on GitHub, signed in there; the app only reads likes.json.
+# entry's likes, so one Issue that published several entries still counts them apart. The app reads
+# likes.json; it adds or removes the player's own 👍 only when the player clicks 点赞 in a build with
+# GitHub sign-in, and otherwise opens the like comment in the player's browser.
 MAX_COMMENT = 9_007_199_254_740_991
 MAX_LIKES = 1_000_000
 LIKES_QUERY = ("query($ids: [ID!]!) { nodes(ids: $ids) "

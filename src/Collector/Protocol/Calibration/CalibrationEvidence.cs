@@ -94,7 +94,7 @@ public sealed record TerritoryHit(ushort Opcode, int Length, long TerritoryId, s
 
 /// <summary>
 /// One server message that carried a roulette id the player asked for, after the echo window
-/// closed. Only the shape and the time are kept; the id itself is not.
+/// closed. The shape, the time and the id are kept.
 /// </summary>
 /// <param name="ConnectionTag">Connection it arrived on.</param>
 /// <param name="Opcode">Opcode of the message.</param>

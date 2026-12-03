@@ -59,6 +59,7 @@ private slots:
     void appButton_drawsATrailingIconAfterTheLabel();
     void appButton_ignoresAnUnknownIconName();
     void navItem_showsThePageIconInsteadOfTheNumber();
+    void eorzeaStatesAreColouredNotFaded();
     void noteImages_keyboardActions_data();
     void noteImages_keyboardActions();
     void hourglass_drawsTheSandWhereItIs();
@@ -317,6 +318,37 @@ Item {
     QVERIFY(!numbered->property("hasIcon").toBool());
     QVERIFY(!numbered->findChild<QQuickItem *>(QStringLiteral("navIcon"))->isVisible());
     QVERIFY(numbered->findChild<QQuickItem *>(QStringLiteral("navNumber"))->isVisible());
+}
+
+// docs/ui-design.md §6.4: a state is never shown by fading text at rest. In the Eorzea style a
+// disabled button was drawn at 0.4 and the other pages' numbers at 0.6; both say it by colour.
+void IconTests::eorzeaStatesAreColouredNotFaded()
+{
+    Scene scene;
+    scene.engine.rootContext()->setContextProperty(QStringLiteral("ForceUiStyle"), QStringLiteral("eorzea"));
+    QVERIFY2(scene.create(R"(import QtQuick
+import MentorRecorder
+Item {
+    width: 400; height: 220
+    AppButton { objectName: "on"; text: "保存" }
+    AppButton { objectName: "off"; text: "保存"; enabled: false; y: 50 }
+    NavItem { objectName: "current"; width: 180; y: 100; number: "01"; label: "总览"; current: true }
+    NavItem { objectName: "other"; width: 180; y: 160; number: "02"; label: "历史记录" }
+})"), qPrintable(scene.errors));
+    QQuickItem *on = childNamed(scene.root.get(), QStringLiteral("on"));
+    QQuickItem *off = childNamed(scene.root.get(), QStringLiteral("off"));
+    QQuickItem *current = childNamed(scene.root.get(), QStringLiteral("current"));
+    QQuickItem *other = childNamed(scene.root.get(), QStringLiteral("other"));
+    QVERIFY(on && off && current && other);
+    QVERIFY(qFuzzyCompare(off->opacity(), 1.0));
+    const auto colourOf = [](QQuickItem *item, const char *name) {
+        return item->findChild<QQuickItem *>(QString::fromLatin1(name))->property("color").value<QColor>();
+    };
+    QVERIFY(colourOf(off, "buttonLabel") != colourOf(on, "buttonLabel"));
+    QQuickItem *otherNumber = other->findChild<QQuickItem *>(QStringLiteral("navNumber"));
+    QVERIFY(otherNumber && otherNumber->isVisible());
+    QVERIFY(qFuzzyCompare(otherNumber->opacity(), 1.0));
+    QVERIFY(colourOf(other, "navNumber") != colourOf(current, "navNumber"));
 }
 
 void IconTests::noteImages_keyboardActions_data()

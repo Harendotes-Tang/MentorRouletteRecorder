@@ -62,19 +62,125 @@ public sealed class CalibrationObserverSafetyTests
     }
 
     [Fact]
-    public void DiscardingTheOnlyPopOutsideALoadInvalidatesTheEvidence()
+    public void LoginSamplesNoRequestPrecededGiveWayToTheGenuineMatch()
     {
-        // The login burst fills the state-3 bucket. The later genuine match shares that
-        // bucket key, but its timestamp makes it separate evidence.
+        // The login burst fills the state-3 bucket. No request came before those samples, so
+        // they can never chain to a duty; the later genuine match replaces one of them.
         var duringLogin = Enumerable.Range(0, CalibrationObserver.MaxPopsPerBucket)
             .Select(index => Message(MessageDirection.Inbound, Reply,
                 Bytes(40, (9, 3), (16, 1)), 5_500 + index));
         var (snapshot, draft) = Observe(Session1().Concat(duringLogin));
 
+        Assert.Equal(0, snapshot.OverflowCount);
+        Assert.Contains(snapshot.Pops, pop => pop.TMs == 120_000);
+        Assert.Equal(CalibrationDraftStatus.Ready, draft.Status);
+    }
+
+    [Fact]
+    public void DiscardingASampleWhoseMatchWindowIsStillOpenInvalidatesTheEvidence()
+    {
+        // Four samples after the request fill the bucket; the duty load that decides what
+        // they mean has not happened yet when the genuine match arrives, so none can go.
+        var beforeTheMatch = Enumerable.Range(0, CalibrationObserver.MaxPopsPerBucket)
+            .Select(index => Message(MessageDirection.Inbound, Reply,
+                Bytes(40, (9, 3), (16, 1)), 100_000 + index));
+        var (snapshot, draft) = Observe(Session1().Concat(beforeTheMatch));
+
         Assert.Equal(1, snapshot.OverflowCount);
         Assert.DoesNotContain(snapshot.Pops, pop => pop.TMs == 120_000);
         Assert.Equal(CalibrationDraftStatus.Blocked, draft.Status);
         Assert.Empty(draft.Messages);
+    }
+
+    [Fact]
+    public void FiveMentorRunsOnOneConnectionKeepTheNewestSamplesWithoutOverflowing()
+    {
+        // The card waits for the player after the first duty and the player keeps playing:
+        // the fifth genuine match of the same roulette on the same connection must not void it.
+        var (snapshot, draft) = Observe(Session1().Concat(MoreMentorRuns(4)));
+
+        Assert.Equal(0, snapshot.OverflowCount);
+        Assert.Equal(CalibrationObserver.MaxPopsPerBucket,
+            snapshot.Pops.Count(pop => !pop.WithinEcho && pop.Selectors.Single().Value == 3));
+        Assert.DoesNotContain(snapshot.Pops, pop => pop.TMs == 120_000);
+        Assert.Equal(CalibrationDraftStatus.Ready, draft.Status);
+    }
+
+    [Fact]
+    public void ASampleWithTwoDutyLoadsInItsWindowIsNeverTheOneReplaced()
+    {
+        // The first match is followed by two known duties within the match window. Dropping it
+        // would hide that ambiguity, so a later clean sample gives way instead.
+        var traffic = Session1().Concat(Cluster(140_000, 1036)).Concat(MoreMentorRuns(4));
+        var (snapshot, draft) = Observe(traffic);
+
+        Assert.Equal(0, snapshot.OverflowCount);
+        Assert.Contains(snapshot.Pops, pop => pop.TMs == 120_000);
+        Assert.Equal(CalibrationDraftStatus.Blocked, draft.Status);
+    }
+
+    /// <summary>
+    /// Re-review 2026-12-02, RV-C3. Five mentor runs on one connection, and the player said the second to fourth led
+    /// to no duty - by their 进入副本 lines, or by their 排本 lines. The draft reads those samples with the rejections
+    /// and counts none of them, so they cannot be what keeps the matched state supported when the fifth sample needs
+    /// room: the first sample, a chain the draft does count, stays, and one of the rejected ones gives way.
+    /// </summary>
+    /// <param name="rejected">Which lines of the second to fourth run the player rejected.</param>
+    [Theory]
+    [InlineData("duty_enter")]
+    [InlineData("finder_request")]
+    public void ASampleThePlayerRejectedDoesNotKeepTheStateSupported(string rejected)
+    {
+        var traffic = Session1().Concat(MoreMentorRuns(4)).ToArray();
+        var unjudged = Observe(traffic).Snapshot;
+        var rejections = rejected == "duty_enter"
+            ? CalibrationRejections.None with
+            {
+                Entries = unjudged.Clusters.Where(cluster => cluster.TerritoryHits.Count > 0 &&
+                    cluster.LoadStartTMs is >= 300_000 and < 1_200_000).Select(cluster => cluster.LoadStartedAtUtc).ToHashSet(),
+            }
+            : CalibrationRejections.None with
+            {
+                Requests = unjudged.Pairs.Where(pair => pair.RequestTMs is >= 300_000 and < 1_200_000)
+                    .Select(pair => pair.ReplyAtUtc - TimeSpan.FromMilliseconds(pair.ReplyTMs - pair.RequestTMs)).ToHashSet(),
+            };
+        Assert.Equal(3, rejected == "duty_enter" ? rejections.Entries.Count : rejections.Requests.Count);
+
+        var observer = new CalibrationObserver(Template(), Region.Cn, "calibration-session", rejections: () => rejections);
+        foreach (var message in traffic.OrderBy(message => message.Mono))
+        {
+            observer.Accept(message);
+        }
+
+        observer.Flush();
+        var snapshot = observer.Snapshot();
+
+        Assert.Equal(0, snapshot.OverflowCount);
+        Assert.Contains(snapshot.Pops, pop => pop.TMs == 120_000);
+        Assert.Equal(CalibrationDraftStatus.Ready, CalibrationDraft.Derive(snapshot, Template(), rejections).Status);
+    }
+
+    /// <summary>
+    /// Further mentor runs after <c>Session1</c> on its connection, five minutes apart: queue, match,
+    /// a known duty, its exit to town.
+    /// </summary>
+    /// <param name="count">Runs to add.</param>
+    private static IEnumerable<DecodedMessage> MoreMentorRuns(int count)
+    {
+        var traffic = Enumerable.Empty<DecodedMessage>();
+        for (var run = 1; run <= count; run++)
+        {
+            var at = 300_000L * run;
+            traffic = traffic
+                .Concat(QueueAndPop(at, 1, at + 60_000))
+                .Concat(Noise(at + 1_000, at + 64_000))
+                .Concat(Cluster(at + 65_000, 1039))
+                .Concat(Noise(at + 70_000, at + 150_000))
+                .Concat(Cluster(at + 155_000, 5000))
+                .Concat(Noise(at + 160_000, at + 180_000));
+        }
+
+        return traffic;
     }
 
     [Fact]

@@ -59,11 +59,19 @@ Item {
     NumberAnimation { id: run; target: root; property: "phase"; from: 0; to: 1; duration: root.period; loops: Animation.Infinite; running: root.active }
     NumberAnimation { target: root; property: "breath"; from: 0; to: 1; duration: root.pulsePeriod; loops: Animation.Infinite; running: root.active }
     NumberAnimation { target: root; property: "turn"; from: 0; to: 1; duration: root.rotationPeriod; loops: Animation.Infinite; running: root.active && root.rotates }
+    // Stopped, the figure rests upright with its trail at the start, whatever
+    // angle the motion had reached; the next start begins from there too.
+    onActiveChanged: if (!active) { phase = 0; breath = 0; turn = 0; canvas.requestPaint() }
     onPhaseChanged: canvas.requestPaint()
     onColorChanged: canvas.requestPaint()
+    onPathColorChanged: canvas.requestPaint()
     onCurveChanged: canvas.requestPaint()
     onAChanged: canvas.requestPaint()
     onBChanged: canvas.requestPaint()
+    onParticlesChanged: canvas.requestPaint()
+    onTrailChanged: canvas.requestPaint()
+    onStrokeWidthChanged: canvas.requestPaint()
+    onRotatesChanged: canvas.requestPaint()
     onTravellingChanged: canvas.requestPaint()
 
     // The curve's point at t in [0, 1) for breathing factor s, in a box of about [-1, 1].
@@ -126,6 +134,8 @@ Item {
     Canvas {
         id: canvas
         anchors.fill: parent
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
         onPaint: {
             const ctx = getContext("2d")
             ctx.reset()

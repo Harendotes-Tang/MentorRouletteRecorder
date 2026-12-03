@@ -37,6 +37,8 @@ public:
     Q_INVOKABLE bool openReviewRun(qint64 runId) const;
 
 signals:
+    /// \a error is empty on success. A failed request answers with `{ error_code }` alone as \a result
+    /// and the error's sentence, in the interface language, as \a error.
     void answered(int ticket, const QVariantMap &result, const QString &error);
 
 private:

@@ -289,6 +289,9 @@ build/docs-replay/bad/synthetic-v1.json: FAILED
 含孤立代理项转义（如 `"\ud800"`）的字符串无法编码为 UTF-8，因而算不出规范化哈希：Python 将该档案判为无效
 （`cannot compute the canonical hash`），`--stamp` 不写文件，命令行上其余档案照常检查；Collector 读取该字符串时同样失败。
 
+`enum` 与 `const` 的比较先区分 JSON 类型，与 Collector 的 `JsonSchemaValidator.SameValue` 一致：布尔值不等于任何数字，
+因此 `"size": true` 不满足 `[1, 2]`，两侧都拒绝（Python 中 `True == 1`，曾使 Python 侧误判为通过）。
+
 此处保留而非抹平这些差异，是因为 Python 侧的严格检查正是预期的默认要求。
 **若将来统一实现，应由 C# 向 Python 看齐，而非放松 Python 侧。**
 2026-10-03 审计前，Python 侧曾在四处比 Collector 宽松：`calibration` 的 `roulette_field`

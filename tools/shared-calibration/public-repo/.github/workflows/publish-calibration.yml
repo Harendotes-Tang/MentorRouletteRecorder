@@ -15,14 +15,18 @@
 #   takes part) and a running job is never cancelled, so two submissions never race on index.json.
 #   The group is theirs alone: evidence and report Issues can stay open and start a job on every edit,
 #   so they use their own group (evidence-intake) and cannot keep cancelling a queued publish job.
+# * An Issue whose body carries the community marker starts no event job (the `if` below reads the
+#   body only to compare it with a constant; no script sees it). tools/publish.py stays authoritative:
+#   the sweep lists such an Issue, answers it once with a fixed refusal and closes it.
 #   A push that still loses a race (a maintainer, the evidence lane or the community lane pushed) is redone from the new main.
 # * Every `uses:` is pinned to a commit id, with the release in the trailing comment. A tag can be
 #   moved to another commit, so a mutable reference lets a third-party action change under a job
 #   that holds this repository's token - and everything published here is downloaded by every
 #   installed client. Dependabot still proposes upgrades, now as a reviewable commit bump.
-# * GitHub keeps only ONE pending job per concurrency group and cancels older pending ones. During a
-#   burst some submission jobs therefore never start; the scheduled sweep answers every open
-#   submission that is still unanswered.
+# * `queue: max` lets the group hold many pending jobs instead of GitHub's default of ONE, where a
+#   newer pending job cancels the older one. A burst (patch day) or a stream of edits therefore no
+#   longer cancels a queued submission job or the sweep; the scheduled sweep still answers every open
+#   submission a job missed.
 name: publish-calibration
 
 on:
@@ -47,11 +51,13 @@ jobs:
       github.event_name == 'issues' &&
       github.event.issue.state == 'open' &&
       contains(github.event.issue.labels.*.name, 'share-calibration') &&
+      !contains(github.event.issue.body, '<!-- mentor-recorder:community-content:v1 -->') &&
       (github.event.action != 'labeled' || github.event.label.name == 'share-calibration')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
       group: publish-calibration
+      queue: max
       cancel-in-progress: false
     steps:
       - name: Check out main
@@ -101,6 +107,7 @@ jobs:
     timeout-minutes: 60
     concurrency:
       group: publish-calibration
+      queue: max
       cancel-in-progress: false
     steps:
       - name: Check out main

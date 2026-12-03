@@ -5,6 +5,7 @@
 // Real QML from src/Desktop/qml, in a Window, driven by real key events.
 #include "DesktopTestRunner.h"
 #include "QmlComponentTestSupport.h"
+#include "QmlRuntime.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QInputMethodEvent>
@@ -80,6 +81,7 @@ private slots:
     void tabOnAFieldWithoutAnExampleMovesFocus();
     void tabWhileAnInputMethodComposesIsNotSwallowed();
     void thePlaceholderEndsWithTheHint();
+    void aHiddenFieldShowsItsClearButtonAtOnce();
 };
 } // namespace
 
@@ -183,6 +185,35 @@ void StyledTextFieldTests::thePlaceholderEndsWithTheHint()
              QString::fromUtf8("（按 Tab 填入）"));
     QCOMPARE(scene.field("example")->property("placeholderText").toString(),
              QString::fromUtf8("例如：调整开始记录前已完成的导随次数（按 Tab 填入）"));
+}
+
+// The clear button slides in only where it can be seen: in a hidden window it is there at once,
+// as every other control's feedback (AppButton, PickChip, NavItem) is.
+void StyledTextFieldTests::aHiddenFieldShowsItsClearButtonAtOnce()
+{
+    mrtest::QmlComponentScene scene;
+    mr::QmlRuntime::forEngine(&scene.engine)->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 320; height: 120; visible: true
+    StyledTextField { objectName: "search"; x: 20; y: 20; width: 240; searchField: true }
+})", QStringLiteral("/components/StyledTextFieldProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *field = scene.root->findChild<QQuickItem *>(QStringLiteral("search"));
+    QVERIFY(field);
+    // Seen: it slides in.
+    field->setProperty("text", QStringLiteral("a"));
+    QVERIFY(field->property("clearReveal").toReal() < 1.0);
+    QTRY_COMPARE(field->property("clearReveal").toReal(), 1.0);
+    field->setProperty("text", QString());
+    QTRY_COMPARE(field->property("clearReveal").toReal(), 0.0);
+
+    // The window hidden (to the tray): the field is still `visible`, but nothing slides.
+    scene.window()->hide();
+    QVERIFY(field->isVisible());
+    field->setProperty("text", QStringLiteral("a"));
+    QCOMPARE(field->property("clearReveal").toReal(), 1.0);
 }
 
 MR_DESKTOP_TEST_SUITE(StyledTextField)

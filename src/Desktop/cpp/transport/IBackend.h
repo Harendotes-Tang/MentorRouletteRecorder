@@ -152,6 +152,10 @@ public:
     virtual QString backendName() const = 0;
     virtual bool isConnected() const = 0;
     virtual QString connectionDetail() const { return {}; }
+    /// Try to connect again soon, with any reconnect backoff reset. Called when
+    /// a Collector of our own has just started. The default, for a backend
+    /// without a connection to make, does nothing.
+    virtual void reconnectSoon() {}
 
     /// Generic entry point. Every wrapper below funnels through this.
     virtual BackendReply *request(const QString &messageType,

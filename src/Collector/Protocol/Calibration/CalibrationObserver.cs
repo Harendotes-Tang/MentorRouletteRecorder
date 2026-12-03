@@ -176,6 +176,7 @@ public sealed partial class CalibrationObserver
     private readonly HashSet<string> _sessions = new(StringComparer.Ordinal);
     private readonly DutyCatalog _duties;
     private readonly RouletteCatalog _roulettes;
+    private readonly Func<CalibrationRejections> _rejections;
     private readonly Dictionary<string, Connection> _connections = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _endedConnections = new(StringComparer.Ordinal);
     private readonly Queue<string> _endedOrder = new();
@@ -229,12 +230,17 @@ public sealed partial class CalibrationObserver
     /// <param name="captureSessionId">Session whose messages are accepted; others are ignored.</param>
     /// <param name="duties">Duty table used to recognise a territory id.</param>
     /// <param name="roulettes">Roulette table used to reject implausible roulette ids.</param>
+    /// <param name="rejections">
+    /// What the player has rejected so far, as the draft is derived with it; none when null. A full sample bucket
+    /// asks it whether another sample still chains as the draft would read it (<see cref="SpareSample"/>).
+    /// </param>
     public CalibrationObserver(
         CalibrationTemplate template,
         Region region,
         string captureSessionId,
         DutyCatalog? duties = null,
-        RouletteCatalog? roulettes = null)
+        RouletteCatalog? roulettes = null,
+        Func<CalibrationRejections>? rejections = null)
     {
         ArgumentNullException.ThrowIfNull(template);
         ArgumentException.ThrowIfNullOrEmpty(captureSessionId);
@@ -244,6 +250,7 @@ public sealed partial class CalibrationObserver
         _sessions.Add(captureSessionId);
         _duties = duties ?? DutyCatalog.Default;
         _roulettes = roulettes ?? RouletteCatalog.Default;
+        _rejections = rejections ?? (static () => CalibrationRejections.None);
     }
 
     /// <summary>Feeds one decoded message. Messages from other sessions are ignored.</summary>
@@ -1636,29 +1643,31 @@ public sealed partial class CalibrationObserver
     /// <summary>
     /// Keeps a timed pop candidate. Duplicate reply states cannot become matches and may be
     /// compressed, but other samples are not interchangeable: their roulette and their time
-    /// relative to requests and bursts affect derivation. Losing one of those, or filling the
-    /// whole table, invalidates the evidence through <see cref="_overflow"/>.
+    /// relative to requests and bursts affect derivation. When a bucket is full, the newest
+    /// sample replaces a held one only if that one adds nothing the draft could still use
+    /// (<see cref="SpareSample"/>): it can never chain to a duty, or it chained cleanly and
+    /// another settled sample of the same bucket is a chain the draft itself counts. Otherwise
+    /// losing a sample, or filling the whole table, invalidates the evidence through <see cref="_overflow"/>.
+    /// Without the replacement, the fifth genuine match of one roulette on one connection -
+    /// a player who keeps playing while the card waits - would block the draft for good, as
+    /// the two-message path (<see cref="RememberDeclaredPop"/>) already avoids.
     /// </summary>
     /// <param name="hit">Sample to keep.</param>
     private void RememberPop(PopHit hit)
     {
-        var held = 0;
-        foreach (var existing in _pops)
-        {
-            if (existing.ConnectionTag == hit.ConnectionTag && existing.Opcode == hit.Opcode &&
-                existing.RouletteId == hit.RouletteId && existing.WithinEcho == hit.WithinEcho &&
-                SameSelectors(existing.Selectors, hit.Selectors))
-            {
-                held++;
-            }
-        }
-
+        var held = _pops.Count(existing => SameBucket(existing, hit));
         if (held >= MaxPopsPerBucket)
         {
             if (hit.WithinEcho || _pops.Any(existing =>
                     existing.Opcode == hit.Opcode && existing.WithinEcho &&
                     SameSelectors(existing.Selectors, hit.Selectors)))
             {
+                _diagnosticsOverflow++;
+            }
+            else if (SpareSample(hit) is var spare && spare >= 0)
+            {
+                _pops.RemoveAt(spare);
+                _pops.Add(hit);
                 _diagnosticsOverflow++;
             }
             else
@@ -1676,6 +1685,86 @@ public sealed partial class CalibrationObserver
         }
 
         _pops.Add(hit);
+    }
+
+    /// <summary>True when two one-message samples share a bucket: connection, opcode, roulette, echo side and state.</summary>
+    /// <param name="left">One sample.</param>
+    /// <param name="right">The other sample.</param>
+    private static bool SameBucket(PopHit left, PopHit right) =>
+        left.ConnectionTag == right.ConnectionTag && left.Opcode == right.Opcode &&
+        left.RouletteId == right.RouletteId && left.WithinEcho == right.WithinEcho &&
+        SameSelectors(left.Selectors, right.Selectors);
+
+    /// <summary>
+    /// Index of the oldest held sample of <paramref name="hit"/>'s full bucket that the draft can do
+    /// without, or -1. It reads each sample by the draft's own matched-state rule
+    /// (<see cref="CalibrationDraft.EntriesAfter"/>) and errs towards keeping:
+    /// <list type="bullet">
+    /// <item>a sample no request of its connection, opcode and roulette preceded can never chain;</item>
+    /// <item>otherwise the sample must be settled - its match window over and no load that could still
+    /// name a duty inside it - and then it is spare when, read with every pair and every load, it leads to
+    /// no duty load: it sits inside a load, follows a duty load since its request, or has none in its window;</item>
+    /// <item>a settled clean chain (exactly one duty load in its window, naming one territory) is spare when
+    /// another settled sample of the bucket is one the draft itself would count, read with the player's
+    /// rejections and only the dominant request (<see cref="CalibrationDraft.ChainsToOneDuty"/>), so the state
+    /// stays supported; a sample with two or more duty loads in its window is never spare, since dropping it
+    /// would hide the ambiguity.</item>
+    /// </list>
+    /// </summary>
+    /// <param name="hit">The sample that found its bucket full.</param>
+    private int SpareSample(PopHit hit)
+    {
+        var bucket = Enumerable.Range(0, _pops.Count).Where(index => SameBucket(_pops[index], hit)).ToArray();
+        var rejections = _rejections();
+        foreach (var index in bucket)
+        {
+            var sample = _pops[index];
+            if (CalibrationDraft.RequestBefore(sample, _pairs) is null)
+            {
+                return index;
+            }
+
+            if (!Settled(sample, hit.AtUtc))
+            {
+                continue;
+            }
+
+            if (CalibrationDraft.EntriesAfter(sample, _clusters, _pairs, _template.MatchWindow, NoEntries)
+                is not { Length: > 0 } entries)
+            {
+                return index;
+            }
+
+            if (!CalibrationDraft.OneDuty(entries))
+            {
+                continue;
+            }
+
+            if (bucket.Any(other => other != index && Settled(_pops[other], hit.AtUtc) &&
+                    CalibrationDraft.ChainsToOneDuty(_pops[other], _clusters, _pairs, _template.MatchWindow, rejections)))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>No entry rejected: a held sample's own reading keeps every load it could lead to.</summary>
+    private static readonly IReadOnlySet<DateTimeOffset> NoEntries = new HashSet<DateTimeOffset>();
+
+    /// <summary>
+    /// True once nothing still to come can change how the sample reads: its match window ended a load
+    /// window ago (a load opens at most <see cref="Window"/> after its first large message) and no load
+    /// still open began inside that window, since an open load may yet name its territory.
+    /// </summary>
+    /// <param name="sample">Held sample.</param>
+    /// <param name="now">Arrival time of the newest sample.</param>
+    private bool Settled(PopHit sample, DateTimeOffset now)
+    {
+        var windowEnd = sample.AtUtc + _template.MatchWindow;
+        return now - windowEnd > Window && !_connections.Values.Any(connection =>
+            connection.Open is { } open && open.LoadStartedAtUtc <= windowEnd);
     }
 
     /// <summary>True when two samples carry the same template fields with the same values.</summary>

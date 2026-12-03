@@ -33,7 +33,6 @@ private Q_SLOTS:
     void communitySubmissionIgnoresLatePreparation();
     void communitySubmissionShowsEverythingItPublishes();
     void communityLinksAndSourceUpdatesReadPlainly();
-    void communityMockAnswersAsTheCollectorDoes();
     void communityRefusedSaveIsOfferedBack();
     void communityAuthorWithdrawsPublishedEntries();
 public:
@@ -230,6 +229,9 @@ void DutyCommunitySubmissionTests::communitySubmissionUsesAdoptedOrConfirmedRevi
     row.insert(contentKey, draft);
     dialog->setProperty("localRows", QVariantList{row});
     dialog->setProperty("publicRows", QVariantList{asPublished(latest, 901, 2)});
+    // Signed in as the publisher: an edited copy of another account's entry is held back (R2b-1).
+    dialog->property("authorization").value<QObject *>()->setProperty(
+        "account", QVariantMap{{idKey, 75}, {QStringLiteral("login"), QStringLiteral("player")}});
     QVERIFY(QMetaObject::invokeMethod(dialog, "submitRows", Q_ARG(QVariant, chosen)));
     QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityOutdatedBase"), true));
     const auto browser = [&] { return scene.item(QStringLiteral("dutyCommunitySubmitBrowser"), true); };
@@ -345,6 +347,9 @@ void DutyCommunitySubmissionTests::communitySubmissionComparesAgainstTheWholeBat
     repeat.insert(contentKey, repeatDraft);
     dialog->setProperty("publicRows", QVariantList{published});
     dialog->setProperty("localRows", QVariantList{revised, reminder, fresh, repeat});
+    // The publisher's own revision: signed in as that account (R2b-1).
+    dialog->property("authorization").value<QObject *>()->setProperty(
+        "account", QVariantMap{{idKey, 75}, {QStringLiteral("login"), QStringLiteral("player")}});
     QObject *submission = dialog->findChild<QObject *>(QStringLiteral("dutyCommunitySubmission"));
     QVERIFY(submission);
     QDesktopServices::setUrlHandler(QStringLiteral("https"), this, "rememberUrl");
@@ -671,162 +676,6 @@ void DutyCommunitySubmissionTests::communityLinksAndSourceUpdatesReadPlainly()
     QVERIFY2(!changes.contains(s("− ALL")) && !changes.contains(s("zh-Hans")), qPrintable(changes));
     for (const char *raw : {"updated_at", "revision", "title", "[", "\""})
         QVERIFY2(!changes.contains(QString::fromLatin1(raw)), raw);
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
-}
-
-// The mock answers the local actions as the Collector's CommunityWorkspace does, so the dialog's
-// refusal paths can be reached in these suites (audit 2026-11-26 R2-7).
-void DutyCommunitySubmissionTests::communityMockAnswersAsTheCollectorDoes()
-{
-    Scene scene;
-    QObject *dialog = openCommunityDialog(scene);
-    QVERIFY2(dialog, qPrintable(scene.errors));
-    // Under `requestId` when one is given, as the Collector keys a change.
-    const auto askAs = [&](QJsonObject payload, const QString &action, const QString &requestId) {
-        payload.insert(QStringLiteral("action"), action);
-        QVariantMap answer;
-        bool done = false;
-        const QString type = QStringLiteral("DutyCommunity");
-        mr::BackendReply *reply = requestId.isEmpty() ? scene.backend.request(type, payload)
-                                                      : scene.backend.requestWithId(type, payload, requestId);
-        reply->whenDone(
-            dialog, [&](bool, const QVariantMap &result, const QString &, const QString &) { answer = result; done = true; });
-        if (!QTest::qWaitFor([&] { return done; }))
-            return QVariantMap();
-        return answer;
-    };
-    const auto ask = [&](const QJsonObject &payload, const QString &action) { return askAs(payload, action, QString()); };
-    const auto status = [&](const QJsonObject &payload, const char *action) {
-        return ask(payload, QString::fromLatin1(action)).value(QStringLiteral("status")).toString();
-    };
-    const auto rows = [&] { return ask({}, QStringLiteral("list")).value(QStringLiteral("items")).toList(); };
-    const auto idKey = QStringLiteral("id");
-    const auto contentKey = QStringLiteral("content");
-    const auto revisionKey = QStringLiteral("revision");
-    QCOMPARE(rows().size(), 5);
-    const QVariantMap first = rows().at(0).toMap();
-    QJsonObject content = QJsonObject::fromVariantMap(first.value(contentKey).toMap());
-    const QString firstId = content.value(idKey).toString();
-    const auto save = [&](const QJsonObject &item, int revision) {
-        return QJsonObject{{contentKey, item}, {revisionKey, revision}, {QStringLiteral("position"), 0},
-                           {QStringLiteral("favorite"), false}};
-    };
-
-    // save: a stale revision, a line over 180 UTF-8 bytes, a link to the same type.
-    QCOMPARE(status(save(content, 7), "save"), QStringLiteral("local_conflict"));
-    QJsonObject longLine = content;
-    longLine.insert(QStringLiteral("body"), QStringLiteral("/p ") + QString(70, QChar(0x6C49)));
-    QCOMPARE(status(save(longLine, 1), "save"), QStringLiteral("macro_length"));
-    const QString otherMacro = rows().at(2).toMap().value(contentKey).toMap().value(idKey).toString();
-    QJsonObject linked = content;
-    linked.insert(QStringLiteral("links"), QJsonArray{otherMacro});
-    QCOMPARE(status(save(linked, 1), "save"), QStringLiteral("invalid_links"));
-    // The whole of CommunityContent.Validate, not only the fields the form edits (RE-4).
-    const auto with = [&](const char *key, const QJsonValue &value) {
-        QJsonObject changed = content;
-        changed.insert(QString::fromLatin1(key), value);
-        return save(changed, 1);
-    };
-    QCOMPARE(status(with("author", QStringLiteral("x")), "save"), QStringLiteral("invalid_content"));
-    QCOMPARE(status(with("region", QStringLiteral("EU")), "save"), QStringLiteral("invalid_content"));
-    QCOMPARE(status(with("content_id", 70000), "save"), QStringLiteral("invalid_content"));
-    QCOMPARE(status(with("id", QStringLiteral("not-an-id")), "save"), QStringLiteral("invalid_content"));
-    QCOMPARE(status(with("boss", QString(81, QLatin1Char('b'))), "save"), QStringLiteral("invalid_boss"));
-    QCOMPARE(status(with("source", QString(241, QLatin1Char('s'))), "save"), QStringLiteral("invalid_source"));
-    QCOMPARE(status(with("tags", QJsonArray{QStringLiteral("a"), QStringLiteral("a")}), "save"), QStringLiteral("invalid_tags"));
-    QCOMPARE(status(with("links", QJsonArray{firstId}), "save"), QStringLiteral("invalid_links"));
-    // A changed field is held to the character rule of audit 2026-11-26 R1-4.
-    QCOMPARE(status(with("phase", QStringLiteral("a") + QChar(0x200B)), "save"), QStringLiteral("invalid_phase"));
-    QCOMPARE(status(with("title", QStringLiteral("a") + QChar(0x202E)), "save"), QStringLiteral("invalid_title"));
-    QJsonObject noRevision = save(content, 1);
-    noRevision.remove(revisionKey);
-    QCOMPARE(status(noRevision, "save"), QStringLiteral("invalid_revision"));
-    QJsonObject farPosition = save(content, 1);
-    farPosition.insert(QStringLiteral("position"), 10000);
-    QCOMPARE(status(farPosition, "save"), QStringLiteral("invalid_position"));
-    QJsonObject noFavorite = save(content, 1);
-    noFavorite.remove(QStringLiteral("favorite"));
-    QCOMPARE(status(noFavorite, "save"), QStringLiteral("invalid_favorite"));
-    QCOMPARE(rows().at(0).toMap().value(revisionKey).toInt(), 1);
-
-    // copy: a chat message is one /p or /a line, and the body is held to the character rule.
-    const QJsonObject twoLines{{QStringLiteral("mode"), QStringLiteral("chat")}, {QStringLiteral("body"), QStringLiteral("/p a\n/p b")}};
-    QCOMPARE(status(twoLines, "copy"), QStringLiteral("single_chat_required"));
-    const QJsonObject reordered{{QStringLiteral("mode"), QStringLiteral("macro")},
-                                {QStringLiteral("body"), QStringLiteral("/p a") + QChar(0x202E)}};
-    QCOMPARE(status(reordered, "copy"), QStringLiteral("invalid_body"));
-    // fork: only an entry taken from the public library, and to a valid new id.
-    const QJsonObject fork{{idKey, firstId}, {QStringLiteral("local_id"), QStringLiteral("00000000-0000-4000-8000-000000000077")},
-                           {revisionKey, 1}};
-    QCOMPARE(status(fork, "fork"), QStringLiteral("local_conflict"));
-    QCOMPARE(status({{idKey, firstId}, {revisionKey, 1}}, "fork"), QStringLiteral("invalid_local_id"));
-    QCOMPARE(status({{idKey, firstId}, {QStringLiteral("local_id"), QString()}, {revisionKey, 1}}, "fork"),
-             QStringLiteral("invalid_id"));
-
-    // install: nothing before the library was read, as the Collector without a snapshot (RE-5).
-    const QString published = QStringLiteral("00000000-0000-4000-8000-000000000101");
-    QCOMPARE(status({{idKey, published}}, "install"), QStringLiteral("source_unavailable"));
-    QCOMPARE(status({{QStringLiteral("enabled"), true}}, "online"), QStringLiteral("not_refreshed"));
-    QCOMPARE(status({}, "refresh"), QStringLiteral("ready"));
-    // install keeps the content alone; the published fields stay with `upstream`.
-    QCOMPARE(status({{idKey, published}}, "install"), QStringLiteral("installed"));
-    const QVariantMap installed = rows().at(0).toMap();
-    QCOMPARE(installed.value(contentKey).toMap().size(), 15);
-    QVERIFY(!installed.value(contentKey).toMap().contains(QStringLiteral("license")));
-    QCOMPARE(installed.value(QStringLiteral("upstream")).toMap().value(QStringLiteral("license")).toString(),
-             QStringLiteral("CC-BY-4.0"));
-    // apply: there is no newer source revision to apply.
-    const QJsonObject apply{{idKey, published}, {revisionKey, 1}, {QStringLiteral("source_revision"), 1},
-                            {QStringLiteral("mode"), QStringLiteral("keep")}};
-    QCOMPARE(status(apply, "apply"), QStringLiteral("source_changed"));
-
-    // delete: a stale revision is refused; deleting drops the links to the entry.
-    const QVariantMap reminder = rows().at(2).toMap();
-    QJsonObject reminderContent = QJsonObject::fromVariantMap(reminder.value(contentKey).toMap());
-    reminderContent.insert(QStringLiteral("links"), QJsonArray{firstId});
-    QCOMPARE(status(save(reminderContent, reminder.value(revisionKey).toInt()), "save"), QStringLiteral("saved"));
-    QCOMPARE(status({{idKey, firstId}, {revisionKey, 9}}, "delete"), QStringLiteral("local_conflict"));
-    QCOMPARE(status({{idKey, firstId}, {revisionKey, 1}}, "delete"), QStringLiteral("deleted"));
-    for (const QVariant &row : rows())
-        QVERIFY(!row.toMap().value(contentKey).toMap().value(QStringLiteral("links")).toList().contains(firstId));
-
-    // install brings the entry an entry links to, above it, and the copy links to it (RE-5).
-    const QString linkedReminder = QStringLiteral("00000000-0000-4000-8000-000000000105");
-    const QString linkedMacro = QStringLiteral("00000000-0000-4000-8000-000000000104");
-    QCOMPARE(status({{idKey, linkedReminder}}, "install"), QStringLiteral("installed"));
-    const QVariantList afterLinked = rows();
-    QCOMPARE(afterLinked.at(0).toMap().value(contentKey).toMap().value(idKey).toString(), linkedReminder);
-    QCOMPARE(afterLinked.at(1).toMap().value(contentKey).toMap().value(idKey).toString(), linkedMacro);
-    QCOMPARE(afterLinked.at(0).toMap().value(contentKey).toMap().value(QStringLiteral("links")).toList(),
-             QVariantList{linkedMacro});
-    QCOMPARE(status({{idKey, linkedMacro}}, "install"), QStringLiteral("already_installed"));
-
-    // Published before the newer character rule (a title holding U+200D): it installs, and its
-    // copy can be edited while that title is left as it is (audit 2026-11-26 RC-1, RC-6).
-    QCOMPARE(status({{idKey, QStringLiteral("00000000-0000-4000-8000-000000000106")}}, "install"),
-             QStringLiteral("installed"));
-    QJsonObject older = QJsonObject::fromVariantMap(rows().at(0).toMap().value(contentKey).toMap());
-    QVERIFY(older.value(QStringLiteral("title")).toString().contains(QChar(0x200D)));
-    older.insert(QStringLiteral("body"), QStringLiteral("/p edited"));
-    QJsonObject retitled = older;
-    retitled.insert(QStringLiteral("title"), QStringLiteral("b") + QChar(0x200D));
-    QCOMPARE(status(save(retitled, 1), "save"), QStringLiteral("invalid_title"));
-    QCOMPARE(status(save(older, 1), "save"), QStringLiteral("saved"));
-
-    // A request_id answers once: its retry replays that answer, and another request under the
-    // same id is refused (CommunityRepository.Change).
-    const QString requestId = QStringLiteral("community-request-1");
-    QJsonObject starred = save(older, 2);
-    starred.insert(QStringLiteral("favorite"), true);
-    const auto statusAs = [&](const QJsonObject &payload) {
-        return askAs(payload, QStringLiteral("save"), requestId).value(QStringLiteral("status")).toString();
-    };
-    QCOMPARE(statusAs(starred), QStringLiteral("saved"));
-    QCOMPARE(statusAs(starred), QStringLiteral("saved"));
-    QCOMPARE(rows().at(0).toMap().value(revisionKey).toInt(), 3);
-    QJsonObject moved = starred;
-    moved.insert(QStringLiteral("position"), 5);
-    QCOMPARE(statusAs(moved), QStringLiteral("request_conflict"));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

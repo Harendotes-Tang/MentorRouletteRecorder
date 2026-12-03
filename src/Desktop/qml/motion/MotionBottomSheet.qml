@@ -8,9 +8,12 @@ import QtQuick
 // content as children; without children it shows the card's share sheet
 // ("Share to", a row of round targets that pop in one after another, a cancel
 // bar). `showTrigger` adds a pill button at the bottom of the area that opens
-// it, as on the card; a click on the scrim closes it.
+// it, as on the card; a click on the scrim (or Esc) asks to close it.
+// The host owns `open`: triggerClicked() asks to open, scrimClicked() to close,
+// and the sheet leaves `open` alone, so a binding on it survives. A host that
+// does not bind `open` sets `autoToggle: true` and the sheet writes it itself.
 // Usage: MotionBottomSheet { anchors.fill: page; open: sharing; onScrimClicked: sharing = false
-//            autoToggle: false; Column { … } }
+//            onTriggerClicked: sharing = true; Column { … } }
 // Reproduces UI Moments Issue 08, card 20 "Bottom Sheet": the sheet rises in
 // ~300 ms to ~6 % of its travel past its rest, settles by ~750 ms; the scrim
 // dims the page to about half; the four targets pop in 50 ms apart from ~100 ms;
@@ -19,8 +22,9 @@ Item {
     id: root
 
     property bool open: false
-    // Clicks on the trigger and the scrim set `open` themselves; false leaves it to the host.
-    property bool autoToggle: true
+    // True: clicks on the trigger and the scrim also set `open` (only for a host
+    // that does not bind it). False (default): they only emit their signals.
+    property bool autoToggle: false
     property real sheetHeight: Math.round(height * 0.72)
     property color sheetColor: "#2a2b30"
     property real radius: 14
@@ -46,10 +50,13 @@ Item {
     property color triggerTextColor: "#1c1d21"
     property font font: Qt.font({ pixelSize: 11, weight: Font.DemiBold })
     property bool animated: true
+    // Ring drawn around the trigger while it has the keyboard focus.
+    property color focusColor: "#8ab4f8"
     // 0 = hidden below the area, 1 = at rest (passes 1 while overshooting).
     property real progress: 0
     readonly property bool moving: rise.running || fall.running
-    readonly property bool presentable: visible && (!Window.window || Window.window.visible)
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
     default property alias sheetData: body.data
     property bool _ready: false
 
@@ -59,8 +66,30 @@ Item {
     implicitWidth: 160
     implicitHeight: 200
 
+    // Each returns false (nothing asked) when the sheet already is in that state.
+    function requestOpen() {
+        if (root.open)
+            return false
+        root.triggerClicked()
+        if (root.autoToggle) root.open = true
+        return true
+    }
+    function requestClose() {
+        if (!root.open)
+            return false
+        root.scrimClicked()
+        if (root.autoToggle) root.open = false
+        return true
+    }
+
+    // Esc asks to close the open sheet; the sheet takes the keyboard focus
+    // while open so Esc reaches it (its content's own keys come first). Esc
+    // on a closed sheet goes on to the parent.
+    Keys.onEscapePressed: event => { event.accepted = root.requestClose() }
+
     Component.onCompleted: { progress = open ? 1 : 0; _ready = true }
     onOpenChanged: {
+        if (open) root.forceActiveFocus()
         rise.stop(); fall.stop()
         if (!_ready || !animated || !presentable) {
             progress = open ? 1 : 0
@@ -100,19 +129,26 @@ Item {
             height: Math.max(22, Math.round(root.height * 0.12))
             radius: 8
             color: press.pressed ? Qt.darker(root.triggerColor, 1.12) : root.triggerColor
+            activeFocusOnTab: visible
+            Accessible.role: Accessible.Button
+            Accessible.name: root.triggerText
+            Accessible.onPressAction: root.requestOpen()
+            // Space opens; Return is left to the host, like Qt's Button.
+            Keys.onSpacePressed: event => { event.accepted = root.requestOpen() }
+            border.width: activeFocus ? 2 : 0
+            border.color: root.focusColor
             Text {
                 anchors.centerIn: parent
                 text: root.triggerText
+                textFormat: Text.PlainText
+                Accessible.ignored: true
                 font: root.font
                 color: root.triggerTextColor
             }
             MouseArea {
                 id: press
                 anchors.fill: parent
-                onClicked: {
-                    root.triggerClicked()
-                    if (root.autoToggle) root.open = true
-                }
+                onClicked: root.requestOpen()
             }
         }
 
@@ -124,10 +160,7 @@ Item {
             MouseArea {
                 anchors.fill: parent
                 enabled: root.open
-                onClicked: {
-                    root.scrimClicked()
-                    if (root.autoToggle) root.open = false
-                }
+                onClicked: root.requestClose()
             }
         }
 
@@ -175,6 +208,7 @@ Item {
                     Text {
                         id: heading
                         text: root.title
+                        textFormat: Text.PlainText
                         font: root.font
                         color: root.titleColor
                     }

@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import MentorRecorder 1.0
 
@@ -9,7 +10,7 @@ Item {
     id: root
 
     /// The Text whose cut-off content is shown; its parent by default.
-    property Item target: parent
+    property Text target: parent as Text
     property bool floating: false
     /// What the tip says, when it is not simply the text itself.
     property string full: root.target ? root.target.text : ""

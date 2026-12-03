@@ -33,7 +33,7 @@ python tools/duty-data-generator/test_generate.py            # 离线单元测�
 | 步骤 | 来源 | 请求数 |
 |---|---|---|
 | 英文名 / `TerritoryType` / `ContentType` / 等级需求 / 队伍人数 | `https://v2.xivapi.com/api/sheet/ContentFinderCondition?fields=…&limit=500&after=…[&version=…]` | ≤ 10（分页，2026-09-04 版本实际为 3） |
-| 简体中文名 | `https://raw.githubusercontent.com/thewakingsands/ffxiv-datamining-cn/master/ContentFinderCondition.csv` | 1 |
+| 简体中文名 | 先经 `https://api.github.com/repos/thewakingsands/ffxiv-datamining-cn/commits?sha=<--cn-ref>&per_page=1` 将 `--cn-ref`（默认 `master`）解析为一个提交，再读 `https://raw.githubusercontent.com/thewakingsands/ffxiv-datamining-cn/<提交>/ContentFinderCondition.csv`；该提交、提交说明与客户端版本记入 `provenance.datamining_cn`，`datamining_cn_url` 为固定到该提交的地址 | 2 |
 
 XIVAPI 侧只请求这些字段：
 `Name,ClassJobLevelRequired,ContentType.Name,TerritoryType.ExVersion.Name,ContentMemberType.MembersPerParty,ContentMemberType.PartyCount,HighEndDuty,MentorRoulette,TerritoryType.ContentFinderCondition.Name`。

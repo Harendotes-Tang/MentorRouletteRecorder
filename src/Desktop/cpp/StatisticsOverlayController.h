@@ -102,7 +102,8 @@ public:
     Q_INVOKABLE void moveModule(const QString &key, int direction);
     /// Drag-and-drop: put \a key at \a index of the full order.
     Q_INVOKABLE void moveModuleTo(const QString &key, int index);
-    /// 恢复默认: modules, period, ranking, opacity and labels; the form and geometry stay.
+    /// 恢复默认: module order and selection (提醒与宏 off again), period, opacity
+    /// and labels; the form and geometry stay.
     Q_INVOKABLE void reset();
     void setLocked(bool locked);
     void setOpacity(double opacity);

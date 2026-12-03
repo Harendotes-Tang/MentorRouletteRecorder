@@ -13,6 +13,7 @@ internal static partial class CommunityContent
     internal const int MaxEntries = 400;
     internal const int PageSize = 40;
     internal const int MaxBatch = 20;
+    internal const int MaxLinks = 10;
     internal const int MaxSubmissionBytes = 30_000;
     private const int MaxMacroLines = 15;
     internal static readonly string[] Fields =
@@ -89,7 +90,7 @@ internal static partial class CommunityContent
         String(item, "source", 240, legacy: true);
         var id = item["id"]!.GetValue<string>();
         Values(item, "tags", 10, value => value.Length is > 0 and <= 40);
-        Values(item, "links", 10, value => IsId(value) && value != id);
+        Values(item, "links", MaxLinks, value => IsId(value) && value != id);
 
         var body = String(item, "body", 1600, multiline: true, legacy: true);
         if (string.IsNullOrWhiteSpace(body))

@@ -108,13 +108,13 @@ public sealed partial class LiveProtocolPipeline :
     public event Action<CalibrationState>? CalibrationChanged;
 
     /// <summary>
-    /// Raised under the pipeline lock when the parser in force saw the CN clear signal, and when the
+    /// Raised under the pipeline lock when the parser in force saw the clear signal (CN and GLOBAL), and when the
     /// player left a duty the signal completed (<see cref="DutyClearTally"/>). For the diagnostic log.
     /// </summary>
     public event Action<DutyClearNote>? DutyClearObserved;
 
     /// <summary>
-    /// Raised under the pipeline lock when a CN duty-start signal met a run in a duty and decided how
+    /// Raised under the pipeline lock when a duty-start signal (CN and GLOBAL) met a run in a duty and decided how
     /// the player got in, or contradicted an earlier decision (<see cref="DutyStartTally"/>). For the
     /// diagnostic log.
     /// </summary>
@@ -238,20 +238,20 @@ public sealed partial class LiveProtocolPipeline :
     private ISemanticEventSink? _boundSink;
 
     /// <summary>
-    /// Watches the CN clear signal for the parser in force, when its profile observes the signal, and
+    /// Watches the clear signal (CN and GLOBAL) for the parser in force, when its profile observes the signal, and
     /// adds what it sees to <see cref="_dutyClearCounts"/>; null otherwise and while no parser is bound
     /// (<see cref="DutyClearTally"/>).
     /// </summary>
     private DutyClearTally? _dutyClear;
 
     /// <summary>
-    /// Reports the CN duty-start signals for the parser in force, when its profile observes them
+    /// Reports the duty-start signals (CN and GLOBAL) for the parser in force, when its profile observes them
     /// (<see cref="DutyStartTally"/>); null otherwise and while no parser is bound.
     /// </summary>
     private DutyStartTally? _dutyStart;
 
     /// <summary>
-    /// The CN clear counts of the capture session: new when a session starts, kept across every rebind,
+    /// The clear counts (CN and GLOBAL) of the capture session: new when a session starts, kept across every rebind,
     /// swap and withdrawal within it, and still readable once it has stopped, for its closing log line.
     /// </summary>
     private DutyClearCounts _dutyClearCounts = new();
@@ -313,7 +313,8 @@ public sealed partial class LiveProtocolPipeline :
         _clock = clock;
         _liveEvents = liveEvents;
         _runs = new RunRepository(database);
-        _stageCalibration = new DutyStageCalibrationStore(database.Path);
+        _stageCalibration = new DutyStageCalibrationStore(database.Path,
+            (eventName, error) => RaiseCalibrationFault(eventName, null, error));
         _parserErrors = new ParserErrorRepository(database, clock);
         _select = select;
         _selectCandidate = selectCandidate ?? (game => new ProfileSelector(ProfileCatalog.LoadDefault(allowCandidate: true))
@@ -480,7 +481,10 @@ public sealed partial class LiveProtocolPipeline :
             // a read, a client that polls once between the terminal state and the next
             // declared message never saw run_state_changed(IDLE) at all, because by the time
             // the message arrived the before-state was already IDLE (review finding R-9).
-            // Idempotent: the second call finds IDLE and publishes nothing.
+            // Idempotent: the second call finds IDLE and publishes nothing. On a pipe's read loop
+            // this request waits only briefly for the database, which is harmless: a terminal state
+            // holds no run, so the collapse reads no row, and only the read of a run in flight below
+            // can be refused - before anything changed.
             if (machine is not null && IsTerminal(machine.State))
             {
                 try
@@ -570,6 +574,10 @@ public sealed partial class LiveProtocolPipeline :
     {
         ArgumentException.ThrowIfNullOrEmpty(captureSessionId);
 
+        // A capture start is live capture: reading the character key (and clearing rows of a key that is gone)
+        // makes a long batch give way rather than holding this lock behind it, and is never refused part-way,
+        // which would leave the whole session without identification (audit 2026-12-02, RV-C2).
+        using var liveCapture = _database.AnnounceLiveCaptureWaits();
         lock (_gate)
         {
             _active = true;
@@ -674,7 +682,7 @@ public sealed partial class LiveProtocolPipeline :
             identityAtMatch: IdentityAtMatch);
         // A local profile that reads every message of an opcode as a match is watched while it
         // records, so traffic that disproves it can take it out of use (WatchPops). A profile that
-        // observes the CN clear has it counted on the way, for the diagnostics (DutyClearTally), into the
+        // observes the clear (CN and GLOBAL) has it counted on the way, for the diagnostics (DutyClearTally), into the
         // session's counts.
         var sink = WatchPops(profile, _processor);
         _dutyClear = profile.ObservesDutyClear
@@ -700,6 +708,10 @@ public sealed partial class LiveProtocolPipeline :
     {
         ArgumentNullException.ThrowIfNull(message);
 
+        // Every database write this message causes - the login identification, a parser-error row, a
+        // candidate row, a shared-calibration flag, not only the semantic write - waits for the database
+        // as live capture, so a long batch, purge or import gives way to it (SqliteDatabase.YieldToLiveCapture).
+        using var liveCapture = _database.AnnounceLiveCaptureWaits();
         try
         {
             lock (_gate)
@@ -926,6 +938,8 @@ public sealed partial class LiveProtocolPipeline :
     public void OnCaptureStopped(string captureSessionId, CaptureEndReason reason)
     {
         _evidencePersistence.WaitForPendingWrite();
+        // Ending the run in flight and flushing the session's rows is live capture too (see OnCaptureStarted).
+        using var liveCapture = _database.AnnounceLiveCaptureWaits();
         lock (_gate)
         {
             try
@@ -1044,6 +1058,12 @@ public sealed partial class LiveProtocolPipeline :
     /// </param>
     private void ApplyAndPublish(Action action, bool replayed = false)
     {
+        // The reads after the step publish what it did. They wait for the database as live capture, whoever
+        // applies the step - the capture thread, or a request handler replaying what a confirmation or a shared
+        // code waited through, or ending the run of a withdrawn profile - so a long batch gives way to them
+        // while the pipeline's lock is held, and a short wait (SqliteDatabase.BoundGateWaits) never refuses
+        // them once the machine has moved (re-review 2026-12-02, RV-C1).
+        using var liveCapture = _database.AnnounceLiveCaptureWaits();
         var machine = _processor!.Machine;
         var beforeState = machine.State;
         var beforeId = machine.CurrentRunId;
@@ -1395,6 +1415,9 @@ public sealed partial class LiveProtocolPipeline :
     public CalibrationConfirmation ConfirmCalibration(IReadOnlyDictionary<string, CalibrationVerdict> verdicts)
     {
         ArgumentNullException.ThrowIfNull(verdicts);
+        // The session row and the replay below write while the pipeline's lock is held: they wait as live capture,
+        // so a long batch gives way instead of holding the capture thread behind the confirmation (RV-C1).
+        using var liveCapture = _database.AnnounceLiveCaptureWaits();
         CalibrationDraft draft;
         CalibrationTemplate template;
         string build;

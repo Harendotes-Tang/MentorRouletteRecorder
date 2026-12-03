@@ -1,0 +1,30 @@
+{
+  "protocol_version": 1,
+  "request_id": "11111111-2222-4333-8444-555555555555",
+  "message_type": "DutyCommunity",
+  "payload": {
+    "action": "prepare_issue",
+    "items": [
+      {
+        "schema_version": 1,
+        "id": "3bdf068a-1753-4c27-b9de-adfae2d048f8",
+        "type": "reminder",
+        "content_id": 4,
+        "region": "CN",
+        "language": "zh-Hans",
+        "title": "开场提醒",
+        "body": "进本后先拉小怪，跟我走。",
+        "boss": "",
+        "phase": "",
+        "role": "",
+        "tags": [],
+        "links": [],
+        "source": "",
+        "game_version": ""
+      }
+    ],
+    "base_revisions": {},
+    "license": "CC-BY-4.0",
+    "consent": true
+  }
+}

@@ -142,6 +142,7 @@ chinesesimplified.InstallDirFileIsLink=安装文件夹中的文件“%1”是指
 chinesesimplified.InstallDirUnknownFolder=安装文件夹中的“%1”不是本软件的文件夹，安装已停止。%n%n程序运行时可能会从安装文件夹里的子文件夹加载组件。这个文件夹可能是其他人在安装之前放进来的，安装程序无法确认其中的内容是否安全，也不会自行删除它。如果你不认识它，请删除它；如果里面是你自己的文件，请把它移到别处。然后重新运行安装程序。
 chinesesimplified.UpgradeMoveFailed=无法保留旧版本的文件或文件夹“%1”，安装已停止。请关闭正在使用它的程序，确认有移动权限后重新运行安装程序。
 chinesesimplified.UpgradeBackupRemaining=未能完成旧版本备份的清理或恢复。保留的旧文件位于“%1”。请保留该文件夹，查看安装日志。
+chinesesimplified.UpgradeBackupInUse=上次更新留下的旧版本文件“%1”仍在使用中，暂时无法清理，安装已停止。请重新启动电脑，然后重新运行安装程序。
 chinesesimplified.NoteImagesIsLink=安装文件夹中的“%1”是一个链接（联接点或符号链接），而不是普通文件夹，安装已停止。%n%n安装程序会允许本机所有用户在这个文件夹中保存备注图片；如果它是链接，这项写入权限就会落到链接所指的位置。请删除这个链接（链接所指的文件夹不受影响），然后重新运行安装程序。
 chinesesimplified.NoteImagesGrantFailed=无法为安装文件夹中的“%1”设置访问权限（错误码 %2），安装已停止。%n%n这个文件夹用来保存备注图片，安装程序需要允许本机所有用户在其中保存和删除图片，但没有设置成功。请重新运行安装程序。
 chinesesimplified.LaunchAfterInstall=启动 {#AppName}
@@ -164,6 +165,7 @@ english.InstallDirFileIsLink=The file "%1" in the installation folder is a link 
 english.InstallDirUnknownFolder=The folder "%1" in the installation folder does not belong to this application, so Setup has stopped.%n%nThe program may load components from folders inside its installation folder. This folder may have been placed there by someone else before Setup ran; Setup cannot tell whether what it holds is safe, and does not delete it on its own. If you do not recognise it, delete it; if it holds files of your own, move it elsewhere. Then run Setup again.
 english.UpgradeMoveFailed=Setup could not set aside the old file or folder "%1". Close any application using it, check permission to move it, then run Setup again.
 english.UpgradeBackupRemaining=Setup could not finish cleaning up or restoring the previous version. Its remaining files are in "%1". Keep that folder and check the Setup log.
+english.UpgradeBackupInUse=Old files left by the previous update in "%1" are still in use and cannot be removed yet, so Setup has stopped. Restart the computer, then run Setup again.
 english.NoteImagesIsLink=The "%1" folder in the installation folder is a link (a junction or symbolic link), not an ordinary folder, so Setup has stopped.%n%nSetup lets every user of this computer save note images in this folder; if it were a link, that write access would land wherever it points. Please delete the link (the folder it points to is not affected), then run Setup again.
 english.NoteImagesGrantFailed=The access permissions of "%1" in the installation folder could not be set (error code %2), so Setup has stopped.%n%nThis folder holds note images, and Setup must allow every user of this computer to save and delete images in it, but could not. Please run Setup again.
 english.LaunchAfterInstall=Launch {#AppNameEn}
@@ -187,6 +189,7 @@ chinesetraditional.InstallDirFileIsLink=安裝資料夾中的檔案「%1」是�
 chinesetraditional.InstallDirUnknownFolder=安裝資料夾中的「%1」不是本軟體的資料夾，安裝已停止。%n%n程式執行時可能會從安裝資料夾內的子資料夾載入元件。這個資料夾可能是其他人在安裝前放入的，安裝程式無法確認其中的內容是否安全，也不會自行刪除。如果您不認識它，請將它刪除；如果其中有您自己的檔案，請將它移至其他位置。然後重新執行安裝程式。
 chinesetraditional.UpgradeMoveFailed=無法保留舊版本的檔案或資料夾「%1」，安裝已停止。請關閉正在使用它的程式，確認有移動權限後重新執行安裝程式。
 chinesetraditional.UpgradeBackupRemaining=無法完成舊版本備份的清理或還原。保留的舊檔案位於「%1」。請保留該資料夾並查看安裝記錄。
+chinesetraditional.UpgradeBackupInUse=上次更新留下的舊版本檔案「%1」仍在使用中，暫時無法清理，安裝已停止。請重新啟動電腦，然後重新執行安裝程式。
 chinesetraditional.NoteImagesIsLink=安裝資料夾中的「%1」是一個連結（接合點或符號連結），而非一般資料夾，安裝已停止。%n%n安裝程式會允許這台電腦上的所有使用者在此資料夾中儲存備註圖片；如果它是連結，這項寫入權限就會套用到連結指向的位置。請刪除此連結（連結指向的資料夾不受影響），然後重新執行安裝程式。
 chinesetraditional.NoteImagesGrantFailed=無法設定安裝資料夾中「%1」的存取權限（錯誤碼 %2），安裝已停止。%n%n此資料夾用來儲存備註圖片，安裝程式必須允許這台電腦上的所有使用者在其中儲存及刪除圖片，但設定失敗。請重新執行安裝程式。
 chinesetraditional.LaunchAfterInstall=啟動 {#AppName}
@@ -209,6 +212,7 @@ japanese.InstallDirFileIsLink=インストールフォルダー内のファイ�
 japanese.InstallDirUnknownFolder=インストールフォルダー内の「%1」は本ソフトウェアのフォルダーではないため、セットアップを停止しました。%n%nプログラムは、インストールフォルダー内のサブフォルダーからコンポーネントを読み込む場合があります。このフォルダーはセットアップの実行前に他の人が置いた可能性があり、セットアップでは内容の安全性を確認できません。また、自動では削除しません。見覚えがなければ削除し、ご自身のファイルが入っている場合は別の場所に移動してください。その後、セットアップを再実行してください。
 japanese.UpgradeMoveFailed=旧バージョンのファイルまたはフォルダー「%1」を退避できなかったため、セットアップを停止しました。使用中のアプリケーションを終了し、移動する権限を確認してからセットアップを再実行してください。
 japanese.UpgradeBackupRemaining=旧バージョンの復元またはバックアップの削除を完了できませんでした。残りのファイルは「%1」にあります。このフォルダーを保管し、セットアップのログを確認してください。
+japanese.UpgradeBackupInUse=前回の更新で残った旧バージョンのファイル「%1」がまだ使用中のため削除できず、セットアップを停止しました。コンピューターを再起動してから、セットアップを再実行してください。
 japanese.NoteImagesIsLink=インストールフォルダー内の「%1」は、通常のフォルダーではなくリンク（ジャンクションまたはシンボリックリンク）であるため、セットアップを停止しました。%n%nセットアップは、このコンピューターのすべてのユーザーがこのフォルダーにメモ画像を保存できるようにします。リンクの場合、その書き込み権限はリンク先に適用されます。このリンクを削除してから（リンク先のフォルダーには影響しません）、セットアップを再実行してください。
 japanese.NoteImagesGrantFailed=インストールフォルダー内の「%1」のアクセス権を設定できなかったため（エラーコード %2）、セットアップを停止しました。%n%nこのフォルダーはメモ画像の保存に使用します。セットアップは、このコンピューターのすべてのユーザーに画像の保存と削除を許可する必要がありますが、設定できませんでした。セットアップを再実行してください。
 japanese.LaunchAfterInstall={#AppNameEn} を起動する
@@ -326,6 +330,16 @@ const
   // install folder ordinary users may write to.
   NoteImagesDirName = 'note-images';
   UpgradeBackupName = '.mr-upgrade-previous';
+  // Written into UpgradeBackup when an installation that has committed cannot delete it (an old
+  // module is still mapped). Its presence is what tells the next Setup that the folder holds only
+  // superseded files and may be deleted; a backup without it is a failed restore and is kept.
+  UpgradeRetiredMarker = '.mr-upgrade-committed';
+  // MOVEFILE_DELAY_UNTIL_REBOOT (winbase.h): with no new name, MoveFileExW deletes the entry when
+  // Windows next starts - a directory only if it is empty by then.
+  MoveFileDelayUntilReboot = 4;
+  // SE_FILE_OBJECT (accctrl.h) and DACL_SECURITY_INFORMATION (winnt.h), for DaclOf.
+  SeFileObject = 1;
+  DaclInformation = 4;
   // The folders [InstallDelete] removes whole before [Files] recreates them, in lower case and
   // each between bars. Keep it equal to the filesandordirs names there (checked by
   // tools/package-verification/test_installer_directories.py); with note-images they are the
@@ -341,7 +355,8 @@ const
   // The DACLs of {app} and of note-images, set by ApplyDacl through SetFileSecurityW, which -
   // unlike icacls and SetNamedSecurityInfo - changes the named folder only and propagates
   // nothing to what already sits below it. SDDL: P protected (nothing inherited from the
-  // parent), AI auto-inherit marker, every entry OICI (inherited by the files and folders created
+  // parent), AI auto-inherit marker (SetFileSecurityW does not keep it, so a DACL read back is
+  // compared with IsSameDacl), every entry OICI (inherited by the files and folders created
   // inside afterwards); BA Administrators and SY SYSTEM full control (FA); BU Users read and
   // execute (0x1200a9) in {app}, modify (0x1301bf, the mask Inno's own "users-modify" grants) in
   // note-images. Well-known SID aliases, so no account name is localised.
@@ -417,6 +432,22 @@ function SetFileSecurityW(lpFileName: String; SecurityInformation: Cardinal;
   external 'SetFileSecurityW@advapi32.dll stdcall setuponly';
 function LocalFree(hMem: Longint): Longint;
   external 'LocalFree@kernel32.dll stdcall setuponly';
+
+// For DaclOf, with the same conventions. GetNamedSecurityInfoW hands back, through its last var
+// argument, a LocalAlloc'd security descriptor (the four other out pointers point into it and are
+// not freed separately); the converter turns it into an SDDL string it also LocalAllocs. The
+// string is copied into a Pascal String of the right length with lstrcpynW.
+function GetNamedSecurityInfoW(pObjectName: String; ObjectType, SecurityInfo: Cardinal;
+  var ppsidOwner, ppsidGroup, ppDacl, ppSacl, ppSecurityDescriptor: Longint): Cardinal;
+  external 'GetNamedSecurityInfoW@advapi32.dll stdcall setuponly';
+function ConvertSecurityDescriptorToStringSecurityDescriptorW(SecurityDescriptor: Longint;
+  RequestedStringSDRevision, SecurityInformation: Cardinal; var StringSecurityDescriptor: Longint;
+  StringSecurityDescriptorLen: Longint): Longint;
+  external 'ConvertSecurityDescriptorToStringSecurityDescriptorW@advapi32.dll stdcall setuponly';
+function lstrlenW(lpString: Longint): Integer;
+  external 'lstrlenW@kernel32.dll stdcall setuponly';
+function lstrcpynW(lpString1: String; lpString2: Longint; iMaxLength: Integer): Longint;
+  external 'lstrcpynW@kernel32.dll stdcall setuponly';
 
 var
   NpcapPage: TOutputMsgWizardPage;
@@ -653,6 +684,42 @@ begin
       Log(Format('Setting the DACL of "%s" failed: %s', [Path, SysErrorMessage(Result)]))
     else
       Log(Format('Setting the DACL of "%s" failed', [Path]));
+  end;
+end;
+
+// The DACL of Path in SDDL form, or '' when it cannot be read. It is not the string ApplyDacl was
+// given: SetFileSecurityW keeps the protected flag and the entries but not the AI flag, so a DACL
+// set from 'D:PAI(...)' reads back as 'D:P(...)'; compare it with IsSameDacl. The caller has
+// already refused a reparse point at Path: GetNamedSecurityInfoW would describe its target.
+function DaclOf(const Path: String): String;
+var
+  Owner, Group, Dacl, Sacl, Descriptor, Text: Longint;
+  Count: Integer;
+begin
+  Result := '';
+  Descriptor := 0;
+  try
+    if GetNamedSecurityInfoW(Path, SeFileObject, DaclInformation, Owner, Group, Dacl, Sacl,
+         Descriptor) <> 0 then
+      Exit;
+    try
+      Text := 0;
+      if ConvertSecurityDescriptorToStringSecurityDescriptorW(Descriptor, SddlRevision1,
+           DaclInformation, Text, 0) <> 0 then
+        try
+          Count := lstrlenW(Text);
+          SetLength(Result, Count);
+          if Count > 0 then
+            lstrcpynW(Result, Text, Count + 1);
+        finally
+          LocalFree(Text);
+        end;
+    finally
+      LocalFree(Descriptor);
+    end;
+  except
+    Log(GetExceptionMessage);
+    Result := '';
   end;
 end;
 
@@ -896,9 +963,154 @@ begin
   Result := not BackupStaged;
 end;
 
+// Elevated Setup only: register Path for deletion when Windows next starts. No new name is given
+// (lpNewFileName is NULL, passed as 0).
+function MoveFileExW(lpExistingFileName: String; lpNewFileName: Longint; dwFlags: Cardinal): Longint;
+  external 'MoveFileExW@kernel32.dll stdcall setuponly';
+
+procedure DeleteAtRestart(const Path: String);
+begin
+  if MoveFileExW(Path, 0, MoveFileDelayUntilReboot) = 0 then
+    Log('Could not schedule removal at restart: ' + Path + ' (' + SysErrorMessage(DLLGetLastError) + ')')
+  else
+    Log('Removal scheduled at restart: ' + Path);
+end;
+
+// Schedules everything left below Dir, then Dir itself, for deletion at restart, children before
+// their folder so each folder is empty by its turn. A link (junction or symbolic link) is removed
+// as a link at once - RemoveDir or DeleteFile on a reparse point removes the link, never what it
+// names - and scheduled only if that fails; nothing behind a link is ever listed or touched.
+procedure ScheduleRemovalAtRestart(const Dir: String);
+var
+  FindRec, Probe: TFindRec;
+  Entry: String;
+begin
+  if FindFirst(AddBackslash(Dir) + '*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          Entry := AddBackslash(Dir) + FindRec.Name;
+          if (FindRec.Attributes and FILE_ATTRIBUTE_REPARSE_POINT) <> 0 then
+          begin
+            if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+              RemoveDir(Entry)
+            else
+              DeleteFile(Entry);
+            if FindFirst(Entry, Probe) then
+            begin
+              FindClose(Probe);
+              DeleteAtRestart(Entry);
+            end;
+          end
+          else if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+            ScheduleRemovalAtRestart(Entry)
+          else
+            DeleteAtRestart(Entry);
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+  DeleteAtRestart(Dir);
+end;
+
+// Writes the marker that tells the next Setup the backup holds superseded files only.
+procedure MarkUpgradeBackupRetired(const Backup: String);
+begin
+  if not SaveStringToFile(AddBackslash(Backup) + UpgradeRetiredMarker, '', False) then
+    Log('Could not mark ' + Backup + ' as retired');
+end;
+
+// After a committed upgrade the backup holds only superseded files. When some cannot be deleted
+// yet (an old module is still mapped, for instance by a copy left running on the Restart Manager
+// page), the folder is marked as retired and scheduled for deletion at restart. The user is not
+// asked to do anything: the next Setup also deletes a retired backup (RemoveLeftoverUpgradeBackup).
+procedure RetireUpgradeBackup(const Backup: String);
+begin
+  Log('Superseded files remain at ' + Backup + '; they are removed at restart or by the next Setup');
+  MarkUpgradeBackupRetired(Backup);
+  ScheduleRemovalAtRestart(Backup);
+end;
+
+// A DACL in SDDL form ("D:<flags>(<entry>)...") without its auto-inheritance flags AI and AR. They
+// say only how the entries were derived, and SetFileSecurityW does not keep AI (DaclOf), so they
+// are left out of the comparison; the protected flag P and every entry, in order, still count.
+// '' for anything that is not a DACL.
+function DaclWithoutAutoInheritFlags(const Sddl: String): String;
+var
+  Entries: Integer;
+  Flags: String;
+begin
+  Result := '';
+  if Copy(Sddl, 1, 2) <> 'D:' then
+    Exit;
+  Entries := Pos('(', Sddl);
+  if Entries = 0 then
+    Entries := Length(Sddl) + 1;
+  Flags := Copy(Sddl, 3, Entries - 3);
+  StringChangeEx(Flags, 'AI', '', True);
+  StringChangeEx(Flags, 'AR', '', True);
+  Result := 'D:' + Flags + Copy(Sddl, Entries, Length(Sddl));
+end;
+
+// True when the DACL Observed (as DaclOf reads it) is the one Expected describes: both protected or
+// both not, and the same entries in the same order.
+function IsSameDacl(const Observed, Expected: String): Boolean;
+begin
+  Result := (Observed <> '') and (DaclWithoutAutoInheritFlags(Observed) <> '')
+    and (DaclWithoutAutoInheritFlags(Observed) = DaclWithoutAutoInheritFlags(Expected));
+end;
+
+// True when Dir\.mr-upgrade-previous is a backup this installer retired after a committed upgrade:
+// Dir is the folder this application's uninstall entry names (written under HKLM by an elevated
+// Setup), the backup is a real folder - not a link - carrying exactly the administrator-only DACL
+// StagePreviousPayload gave it, so no ordinary user created or changed it, and it holds the
+// retirement marker, which a failed restore never writes.
+function IsLeftoverUpgradeBackup(const Dir: String): Boolean;
+var
+  Backup: String;
+begin
+  Backup := AddBackslash(Dir) + UpgradeBackupName;
+  Result := IsRegisteredInstallDir(Dir)
+    and DirExists(Backup) and (not IsReparsePoint(Backup))
+    and (not IsReparsePoint(AddBackslash(Backup) + UpgradeRetiredMarker))
+    and FileExists(AddBackslash(Backup) + UpgradeRetiredMarker)
+    and IsSameDacl(DaclOf(Backup), UpgradeBackupSddl);
+end;
+
+// Deletes a retired backup left by the previous Setup (IsLeftoverUpgradeBackup), so this upgrade
+// can stage into a new one. Anything else at that name is left for RefuseUnknownTopLevelDirectories
+// to refuse. Returns '' when there is nothing left in the way, else the stopping message: the old
+// files are still in use and are deleted at restart (scheduled when they were retired).
+function RemoveLeftoverUpgradeBackup(const Dir: String): String;
+var
+  Backup: String;
+begin
+  Result := '';
+  Backup := AddBackslash(Dir) + UpgradeBackupName;
+  if not IsLeftoverUpgradeBackup(Dir) then
+    Exit;
+  Log('Removing the retired backup of an earlier upgrade: ' + Backup);
+  DelTree(Backup, True, True, True);
+  if DirExists(Backup) or FileExists(Backup) then
+  begin
+    // DelTree deletes in listing order, where the marker's name comes first: when a file still in
+    // use stops it, the marker is already gone. Put it back so the folder is still recognised as a
+    // retired backup, not a failed restore, by the Setup the user runs after restarting.
+    if DirExists(Backup) then
+      MarkUpgradeBackupRetired(Backup);
+    Result := FmtMessage(CustomMessage('UpgradeBackupInUse'), [Backup]);
+  end;
+end;
+
 // Inno has finished its own rollback before DeinitializeSetup. A name may remain, for
 // instance a directory that was not empty during rollback. Only remove a replacement for
-// an entry actually moved by this transaction. A failed restore keeps its original in Backup.
+// an entry actually moved by this transaction. A failed restore keeps its original in Backup,
+// and only that case asks the user to keep the folder. After a commit the backup holds
+// superseded files only: what cannot be deleted now is retired silently (RetireUpgradeBackup).
 procedure DeinitializeSetup;
 var
   I: Integer;
@@ -909,7 +1121,11 @@ begin
   if UpgradeBackup <> '' then
   begin
     if UpgradeCommitted then
-      Recovered := DelTree(UpgradeBackup, True, True, True)
+    begin
+      Recovered := True;
+      if (not DelTree(UpgradeBackup, True, True, True)) and DirExists(UpgradeBackup) then
+        RetireUpgradeBackup(UpgradeBackup);
+    end
     else begin
       Recovered := True;
       for I := MovedCount - 1 downto 0 do
@@ -960,7 +1176,9 @@ end;
 //   4. re-check, now that the protected ACL is in place, that Dir is still a real directory
 //      and not a link: a swap between the earlier checks and here (its parent may let users
 //      rename it - see docs) would otherwise go unnoticed;
-//   4a. stop on any folder in Dir that is neither note-images nor one [InstallDelete] removes
+//   4a. delete a backup the previous Setup retired after a committed upgrade
+//      (RemoveLeftoverUpgradeBackup; stop if its files are still in use), then
+//      stop on any folder in Dir that is neither note-images nor one [InstallDelete] removes
 //      (RefuseUnknownTopLevelDirectories): Qt may load code from a folder there, and nothing
 //      below Dir is re-protected. Checked now, when no ordinary user can add an entry to Dir any
 //      more, and before anything below Dir is changed;
@@ -1049,7 +1267,12 @@ begin
     Exit;
   end;
 
-  // Step 4a: a folder Setup would neither clear nor protect stops Setup here.
+  // Step 4a: a backup the previous Setup retired after its commit is deleted first (re-checked
+  // now that no ordinary user can change Dir); a folder Setup would neither clear nor protect -
+  // including a backup that is not a retired one - stops Setup here.
+  Result := RemoveLeftoverUpgradeBackup(Dir);
+  if Result <> '' then
+    Exit;
   Result := RefuseUnknownTopLevelDirectories(Dir);
   if Result <> '' then
     Exit;
@@ -1298,7 +1521,7 @@ begin
       SuppressibleMsgBox(FmtMessage(CustomMessage('InstallDirIsLink'), [Dir]), mbError, MB_OK, IDOK);
       Result := False;
     end
-    else if DirExists(AddBackslash(Dir) + UpgradeBackupName) then
+    else if DirExists(AddBackslash(Dir) + UpgradeBackupName) and (not IsLeftoverUpgradeBackup(Dir)) then
     begin
       SuppressibleMsgBox(FmtMessage(CustomMessage('UpgradeBackupRemaining'), [AddBackslash(Dir) + UpgradeBackupName]),
         mbError, MB_OK, IDOK);

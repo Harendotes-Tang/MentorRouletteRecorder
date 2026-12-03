@@ -146,7 +146,7 @@ public sealed class HolminsterDutyStageTests
         // A failed decode may have hidden a later objective on the original, verified build.
         pipeline.Accept(Director(FinishObjective, 1, 1, 27_000) with { PreviousDecodeErrors = 1 });
         pipeline.Accept(Director(NextObjective, 2, 0, 27_000) with { PreviousDecodeErrors = 1 });
-        Assert.Null(pipeline.GetCurrentRun().DutyPhase);
+        Assert.Equal("unknown", pipeline.GetCurrentRun().DutyPhase);
         Assert.Equal(RunState.EnteredDuty, pipeline.GetCurrentRun().State);
         Assert.Single(await events.DrainAsync(), e => e["kind"]!.GetValue<string>() == "run_phase_changed");
         Assert.True(profile.ObservesDutyClear);
@@ -238,7 +238,9 @@ public sealed class HolminsterDutyStageTests
                 PreviousDecodeErrors = ((scenario == "decode-gap" && index >= 4) ||
                     (scenario == "decode-gap-on-clear" && index == messages.Length - 1)) ? 1 : 0,
             });
-            Assert.Null(pipeline.GetCurrentRun().DutyPhase);
+            // While the new build learns, a supported duty reports its stage as unknown; no tracker runs outside CN.
+            Assert.Equal(region == Region.Cn && pipeline.GetCurrentRun().State == RunState.EnteredDuty ? "unknown" : null,
+                pipeline.GetCurrentRun().DutyPhase);
         }
 
         var recorded = Assert.Single(new RunRepository(fixture.Database).Query(null, null, 1, 50).Items);
@@ -259,8 +261,53 @@ public sealed class HolminsterDutyStageTests
         pipeline.Accept(Director(DutyStartSignal.CommencedCommand, 5400, 0, 1_795_835_065_000) with { Opcode = wire });
         Assert.Equal("trash1", pipeline.GetCurrentRun().DutyPhase);
         pipeline.Accept(Director(FinishObjective, 0, 1, 1_795_835_066_000) with { Opcode = 0x10aa });
-        Assert.Null(pipeline.GetCurrentRun().DutyPhase);
+        Assert.Equal("unknown", pipeline.GetCurrentRun().DutyPhase);
         Assert.Equal(RunState.EnteredDuty, pipeline.GetCurrentRun().State);
+
+        // Clearing the calibration progress forgets the learned carriers too, on disk and in memory.
+        pipeline.DiscardCalibration();
+        Assert.Null(new DutyStageCalibrationStore(fixture.Database.Path).Load(nextBuild, DutyStageRecipe.Holminster));
+    }
+
+    [Fact]
+    public void ClearingStageBindingsRemovesUnlockedFilesAndCanBeRetried()
+    {
+        using var fixture = new TestDatabase();
+        var folder = Path.Combine(Path.GetDirectoryName(fixture.Database.Path)!, "duty-stage-calibration");
+        Directory.CreateDirectory(folder);
+        foreach (var name in new[] { "one.json", "two.json", "three.json" })
+            File.WriteAllText(Path.Combine(folder, name), "{}");
+
+        var locked = Directory.GetFiles(folder)[0];
+        var store = new DutyStageCalibrationStore(fixture.Database.Path);
+        using (File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.IsAssignableFrom<IOException>(store.Forget());
+            Assert.Equal(locked, Assert.Single(Directory.GetFiles(folder)));
+        }
+
+        Assert.Null(store.Forget());
+        Assert.Empty(Directory.GetFiles(folder));
+    }
+
+    [Fact]
+    public void AnUnreadableStageBindingIsReportedButAMissingOneIsNot()
+    {
+        const string build = "2026.12.01.0000.0000";
+        using var fixture = new TestDatabase();
+        var faults = new List<string>();
+        Assert.Null(new DutyStageCalibrationStore(fixture.Database.Path, (name, _) => faults.Add(name))
+            .Load(build, DutyStageRecipe.Holminster));
+        Assert.Empty(faults);
+
+        var folder = Path.Combine(Path.GetDirectoryName(fixture.Database.Path)!, "duty-stage-calibration");
+        Directory.CreateDirectory(folder);
+        var digest = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(build)));
+        File.WriteAllText(Path.Combine(folder, $"{DutyStageRecipe.Holminster.Territory}-{digest}.json"), "{ not json");
+
+        Assert.Null(new DutyStageCalibrationStore(fixture.Database.Path, (name, _) => faults.Add(name))
+            .Load(build, DutyStageRecipe.Holminster));
+        Assert.Equal("duty_stage_calibration_load_failed", Assert.Single(faults));
     }
 
     private static DecodedMessage[] RecordedDirectorMessages()

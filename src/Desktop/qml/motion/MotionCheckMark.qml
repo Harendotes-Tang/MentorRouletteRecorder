@@ -24,7 +24,8 @@ Item {
     // 0 = nothing drawn, 1 = the whole tick. Follows `checked`; not a binding.
     property real progress: 0
     readonly property bool drawing: draw.running
-    readonly property bool presentable: visible && (!Window.window || Window.window.visible)
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
     property bool _ready: false
 
     implicitWidth: 12

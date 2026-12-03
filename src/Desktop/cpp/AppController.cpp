@@ -504,8 +504,8 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
                 if (m_collector->state() == CollectorProcess::State::Reused) {
                     if (!m_reusedVacantRelaunch && m_collector->serveLeaseLooksVacant()) {
                         // Ordinary hand-off: the reused Collector quit and
-                        // took its serve.pid with it. Nothing holds the lease,
-                        // so there is nothing to take over - start our own
+                        // removed its serve.pid after releasing the lease.
+                        // There is nothing to take over - start our own
                         // child on the first failed connect, silently.
                         m_reusedVacantRelaunch = true;
                         m_reusedConnectFailures = 0;
@@ -575,6 +575,15 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
         connect(m_collector, &CollectorProcess::leaseTakeover, this,
                 [this](bool, const QString &message) { showToast(message); });
         connect(m_collector, &CollectorProcess::stateChanged, this, &AppController::backendChanged);
+        // Our own child has just started: connect soon, rather than after the
+        // reconnect backoff grown while nobody served the pipe (review
+        // 2026-12-02 I5-1).
+        connect(m_collector, &CollectorProcess::stateChanged, this, [this] {
+            if (m_collector && m_collector->state() == CollectorProcess::State::Running
+                && !m_backend->isConnected()) {
+                m_backend->reconnectSoon();
+            }
+        });
         connect(m_collector, &CollectorProcess::restarted, this, [this](int attempt, int) {
             showToast(tr("后台服务已退出，已自动重启（第 %1 次）").arg(attempt));
         });
@@ -1159,6 +1168,12 @@ void AppController::refreshCurrentRun()
     m_backend->getCurrentRun()->whenDone(
         this, [this](bool ok, const QVariantMap &payload, const QString &,
                      const QString &) {
+            // One failed read on a live pipe (a deadline behind a long database
+            // request) says nothing about the duty: the last answer stays, as the
+            // capture status does. A lost connection clears it in the connection
+            // handler (audit 2026-12-02, I1-3).
+            if (!ok && m_backend && m_backend->isConnected())
+                return;
             m_currentRun = ok ? QJsonObject::fromVariantMap(payload) : QJsonObject();
             m_currentRunKnown = ok;
             if (ok) {
@@ -1399,19 +1414,9 @@ QVariantList AppController::parserErrors() const
 
 QString AppController::protocolProfileStatus() const
 {
-    const QJsonObject capture =
-        m_collectorStatus.value(QStringLiteral("capture")).toObject();
-    // A backend may report a more precise label than the contract enum allows
-    // (the mock says SYNTHETIC_ONLY, because nothing was ever verified against
-    // live traffic). Prefer it; fall back to the contract field.
-    QString label =
-        capture.value(QStringLiteral("profile_status_label")).toString();
-    if (!label.isEmpty())
-        return label;
-    QString effective = m_capture->effectiveProfileStatus();
-    if (!effective.isEmpty())
-        return effective;
-    return QStringLiteral("NONE");
+    // The contract status only: $defs/CaptureStatus carries no label of its own.
+    const QString effective = m_capture->effectiveProfileStatus();
+    return effective.isEmpty() ? QStringLiteral("NONE") : effective;
 }
 
 bool AppController::regionUnsupported() const

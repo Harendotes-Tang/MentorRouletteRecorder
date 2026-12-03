@@ -211,12 +211,19 @@ void StatsRowsModel::reload()
     if (!m_backend)
         return;
 
-    m_loading = true;
-    Q_EMIT loadingChanged();
+    // Refreshing the rows already on screen for the same filter is quiet: a
+    // live refresh would otherwise blank every consumer that waits for
+    // !loading (the overlay's 副本统计 / 职业统计) on each run state change.
+    const bool quiet = m_hasSnapshot && m_loadedFilter == m_filter && m_loadError.text().isEmpty();
+    if (!quiet) {
+        m_loading = true;
+        Q_EMIT loadingChanged();
+    }
     loadPage(generation, 1, {});
 }
 
-void StatsRowsModel::loadPage(quint64 generation, int page, QList<QJsonObject> rows, int total)
+void StatsRowsModel::loadPage(quint64 generation, int page, QList<QJsonObject> rows, int total,
+                              QString snapshot, bool canRetry)
 {
     if (generation != m_loadGeneration || !m_backend)
         return;
@@ -229,7 +236,7 @@ void StatsRowsModel::loadPage(quint64 generation, int page, QList<QJsonObject> r
     BackendReply *reply = m_backend->request(messageType(), payload);
     const QPointer<BackendReply> guard(reply);
     reply->whenDone(this,
-            [this, generation, page, rows = std::move(rows), total, pageSize, guard](
+            [this, generation, page, rows = std::move(rows), total, pageSize, guard, snapshot = std::move(snapshot), canRetry](
                 bool ok, const QVariantMap &response,
                 const QString &code, const QString &message) mutable {
                 // A filter change or a live refresh supersedes every page of
@@ -248,7 +255,15 @@ void StatsRowsModel::loadPage(quint64 generation, int page, QList<QJsonObject> r
                     object.value(QStringLiteral("distinct_count")).toInt(static_cast<int>(items.size())));
                 if (total < 0)
                     total = reportedTotal;
-                if (reportedTotal != total || total < 0
+                const QString currentSnapshot = object.value(QStringLiteral("snapshot_id")).toString();
+                if (page == 1)
+                    snapshot = currentSnapshot;
+                if (page > 1 && currentSnapshot != snapshot && canRetry) {
+                    loadPage(generation, 1, {}, -1, {}, false);
+                    return;
+                }
+                if ((total > pageSize && snapshot.isEmpty()) || currentSnapshot != snapshot
+                    || reportedTotal != total || total < 0
                     || info.value(QStringLiteral("page")).toInt(page) != page
                     || info.value(QStringLiteral("page_size")).toInt(pageSize) != pageSize
                     || items.size() != qMin(pageSize, qMax(0, total - static_cast<int>(rows.size())))) {
@@ -262,20 +277,30 @@ void StatsRowsModel::loadPage(quint64 generation, int page, QList<QJsonObject> r
                     // Queue the next page so a synchronously completed backend
                     // cannot recurse through an arbitrarily large catalogue.
                     QTimer::singleShot(0, this,
-                        [this, generation, page, rows = std::move(rows), total]() mutable {
-                            loadPage(generation, page + 1, std::move(rows), total);
+                        [this, generation, page, rows = std::move(rows), total, snapshot, canRetry]() mutable {
+                            loadPage(generation, page + 1, std::move(rows), total, snapshot, canRetry);
                         });
                     return;
                 }
 
-                beginResetModel();
-                m_rows = std::move(rows);
-                m_distinctCount = total;
+                // The same snapshot again is no change: no reset, no
+                // countChanged, so nothing rebuilds from it (audit 2026-12-02, I2-1).
+                const bool unchanged = m_hasSnapshot && m_loadError.text().isEmpty()
+                                       && m_distinctCount == total && m_rows == rows;
+                const bool wasLoading = m_loading;
                 m_loading = false;
-                endResetModel();
+                m_hasSnapshot = true;
+                m_loadedFilter = m_filter;
+                if (!unchanged) {
+                    beginResetModel();
+                    m_rows = std::move(rows);
+                    m_distinctCount = total;
+                    endResetModel();
+                }
                 setLoadError({});
-                Q_EMIT countChanged();
-                if (generation == m_loadGeneration)
+                if (!unchanged)
+                    Q_EMIT countChanged();
+                if (wasLoading)
                     Q_EMIT loadingChanged();
             });
 }
@@ -296,6 +321,7 @@ void StatsRowsModel::failLoad(quint64 generation, const QString &code, const Liv
     m_rows.clear();
     m_distinctCount = 0;
     m_loading = false;
+    m_hasSnapshot = false;
     endResetModel();
     // Set before countChanged, so whoever rebuilds from the emptied rows can
     // tell a failed read from an answer of zero (review OD-3 / S2-2).
@@ -496,13 +522,7 @@ QJsonObject JobStatsModel::decorate(const QJsonObject &row) const
 
 QString JobStatsModel::roleGroupOf(const QJsonObject &row)
 {
-    // 1. A backend that already speaks the prototype's fine-grained groups
-    //    (the mock does) wins.
-    QString supplied = row.value(QStringLiteral("role_group")).toString();
-    if (!supplied.isEmpty() && supplied != QString::fromUtf8("未知"))
-        return supplied;
-
-    // 2. ipc-v1's $defs/JobStatsRow has no role_group: it carries job_id and the
+    // 1. ipc-v1's $defs/JobStatsRow has no role_group: it carries job_id and the
     //    coarse $defs/Role (TANK / HEALER / DPS / UNKNOWN). The fine group is
     //    derived from job_id, or an exact recognized name when the ID is not
     //    available. Both the table and the legend use this display projection.
@@ -512,7 +532,7 @@ QString JobStatsModel::roleGroupOf(const QJsonObject &row)
     if (!derived.isEmpty() && derived != QString::fromUtf8("未知"))
         return derived;
 
-    // 3. Only the coarse role is known. TANK and HEALER map one-to-one; a DPS
+    // 2. Only the coarse role is known. TANK and HEALER map one-to-one; a DPS
     //    whose job the catalogue does not know stays 未知 rather than being
     //    assigned to a melee / ranged / magic bucket we cannot justify.
     const QString role = row.value(QStringLiteral("role")).toString();

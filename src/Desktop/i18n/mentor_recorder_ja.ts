@@ -839,6 +839,14 @@
         <translation>ゲームの通信が通るアダプターを選んでください</translation>
     </message>
     <message>
+        <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，并会自动重试。也可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
+        <translation>ゲームが使っているアダプターを現在開けないため、別のアダプターを監視しながら自動で再試行しています。ここでゲームが使うアダプターを指定することもできます。選び間違えても、いつでも自動選択に戻せます。</translation>
+    </message>
+    <message>
+        <source>网卡较多，自动检测只试了其中一部分，都没能打开。可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
+        <translation>アダプターが多いため、自動検出ではその一部しか試しておらず、試したものはどれも開けませんでした。ここでゲームが使うアダプターを指定できます。選び間違えても、いつでも自動選択に戻せます。</translation>
+    </message>
+    <message>
         <source>还没有确定哪张网卡承载游戏流量。开着加速器或 VPN 时，游戏流量往往走它们的网卡；选错了可以随时改回自动选择。</source>
         <translation>ゲームの通信がどのアダプターを通っているか、まだ特定できていません。アクセラレーターや VPN を使っていると、ゲームの通信はそれらのアダプターを通ることがよくあります。選び間違えても、いつでも自動選択に戻せます。</translation>
     </message>
@@ -1012,6 +1020,14 @@
     <message>
         <source>这个区服暂不支持自动记录</source>
         <translation>このリージョンは自動記録に未対応です</translation>
+    </message>
+    <message>
+        <source>暂时无法读取游戏数据 · Npcap 未能打开任何一张网卡</source>
+        <translation>現在ゲームデータを読み取れません · Npcap がどのアダプターも開けませんでした</translation>
+    </message>
+    <message>
+        <source>游戏使用的网卡暂时无法监听，正在监听另一张网卡 · 见上方说明</source>
+        <translation>ゲームが使うアダプターを現在監視できないため、別のアダプターを監視しています · 上の説明を参照</translation>
     </message>
     <message>
         <source>游戏、驱动、网卡和版本支持均已就绪</source>
@@ -1214,12 +1230,24 @@
         <translation>前回選択したアダプターでゲームデータを受信できません</translation>
     </message>
     <message>
+        <source>游戏使用的网卡打不开，正在监听这一张</source>
+        <translation>ゲームが使うアダプターを開けないため、このアダプターを監視しています</translation>
+    </message>
+    <message>
+        <source>所有网卡都没能打开</source>
+        <translation>どのアダプターも開けませんでした</translation>
+    </message>
+    <message>
         <source>请在下方选择网卡</source>
         <translation>下でアダプターを選んでください</translation>
     </message>
     <message>
         <source>自动选择（有 FF14 连接）</source>
         <translation>自動選択（FF14 の通信あり）</translation>
+    </message>
+    <message>
+        <source>自动选择</source>
+        <translation>自動選択</translation>
     </message>
     <message>
         <source>版本支持</source>
@@ -1309,6 +1337,10 @@
         <translation>現在は自動記録しません</translation>
     </message>
     <message>
+        <source>正在监听，但游戏使用的网卡暂时打不开</source>
+        <translation>監視中ですが、ゲームが使うアダプターを現在開けません</translation>
+    </message>
+    <message>
         <source>自动记录已开启，正在读取游戏数据</source>
         <translation>自動記録はオンです。ゲームデータを読み取っています</translation>
     </message>
@@ -1335,6 +1367,14 @@
     <message>
         <source>停止采证后恢复正常检测。</source>
         <translation>採取を停止すると通常の確認を再開します。</translation>
+    </message>
+    <message>
+        <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可；如果一直如此，可以在下方「网卡选择」里指定游戏使用的网卡。</source>
+        <translation>ゲームが使っているアダプターを現在開けないため、別のアダプターを監視しています。この間はメンタールーレットを記録できないことがあります。自動で再試行するので、通常は少し待てば解決します。この状態が続く場合は、下のアダプター選択欄でゲームが使うアダプターを指定してください。</translation>
+    </message>
+    <message>
+        <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可。</source>
+        <translation>ゲームが使っているアダプターを現在開けないため、別のアダプターを監視しています。この間はメンタールーレットを記録できないことがあります。自動で再試行するので、通常は少し待てば解決します。</translation>
     </message>
     <message>
         <source>进本和出本会自动记录。识别到通关后会自动填写结果；如果没有识别到，请在离开副本后打开记录补上结果。</source>
@@ -1388,6 +1428,10 @@
         <source>。</source>
         <extracomment>The full stop that closes a sentence.</extracomment>
         <translation>。</translation>
+    </message>
+    <message>
+        <source>Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点“重新检测网卡”；仍然不行时，重新安装 Npcap（勾选 “Install Npcap in WinPcap API-compatible Mode”），然后重新启动本软件。</source>
+        <translation>Npcap がこのパソコンのどのアダプターも開けなかったため、アダプターを選び直しても解決しません。自動で再試行しています。この状態が続く場合は「アダプターを再検出」を押してください。それでも解決しない場合は、Npcap を再インストール（「Install Npcap in WinPcap API-compatible Mode」にチェック）してから、このアプリを再起動してください。</translation>
     </message>
     <message>
         <source>尚未安装 Npcap 驱动，暂时不能自动记录。</source>
@@ -2679,39 +2723,9 @@ SHA256：%3</translation>
         <translation>バックグラウンドで突入確認をまだ識別できず、今回の校正の進捗はこれ以上続けられません。さらに精度を高めたい場合は、先に「校正の進捗をリセット」を押し（使用中の校正で記録は続きます）、アプリを開いたまま、別のルーレットを試してコンテンツに出入りしてください。パーティで参加する場合は、あなたが申請してください。</translation>
     </message>
     <message>
-        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.job_and_pop</comment>
-        <translation>メンタールーレットの記録は通常どおり行います。下のタイムラインを確認してから「確認して有効化」を押してください。以降の新しい記録にはジョブが入り、突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消しても記録は作成されません。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
-        <comment>calibration.provisional.job_only</comment>
-        <translation>メンタールーレットの記録は通常どおり行います。申請と突入だけで照合する場合、記録されるのは申請の時刻です。申請を取り消しても記録は作成されません。下のタイムラインを確認してから「確認して有効化」を押してください。以降の新しい記録には自動でジョブが入ります。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
-        <comment>calibration.provisional.job_only_popup</comment>
-        <translation>メンタールーレットの記録は通常どおり行います。突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消しても記録は作成されません。下のタイムラインを確認してから「確認して有効化」を押してください。以降の新しい記録には自動でジョブが入ります。</translation>
-    </message>
-    <message>
         <source>导随记录照常进行。已找到匹配弹窗，请核对下面的时间线，再点「核对并启用」；之后会记入匹配成功的时间。</source>
         <comment>calibration.provisional.pop_found</comment>
         <translation>メンタールーレットの記録は通常どおり行います。突入確認が見つかりました。下のタイムラインを確認してから「確認して有効化」を押してください。以降はマッチ成立の時刻を記録します。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.pop_only</comment>
-        <translation>メンタールーレットの記録は通常どおり行います。下のタイムラインを確認してから「確認して有効化」を押してください。以降は、突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消しても記録は作成されません。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.recording</comment>
-        <translation>メンタールーレットの記録は通常どおり行います。申請と突入だけで照合する場合、記録されるのは申請の時刻です。申請を取り消しても記録は作成されません。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
-        <comment>calibration.provisional.searching</comment>
-        <translation>メンタールーレットの記録は通常どおり行います。申請と突入だけで照合する場合、記録されるのは申請の時刻です。申請を取り消しても記録は作成されません。バックグラウンドで突入確認の識別を引き続き試みており、見つかったらタイムラインの確認をお願いします。そのままプレイを続けても、別のルーレットを試して校正に協力してもかまいません。パーティで参加する場合は、あなたが申請してください。</translation>
     </message>
     <message>
         <source>有事件被标为不对，这次校准作废；再打一把随机任务后会重新核对。</source>
@@ -3391,21 +3405,6 @@ SHA256：%3</translation>
         <translation>バックグラウンドでのこれ以上の校正は続けられません。さらに改善したい場合は、先に「校正の進捗をリセット」を押し（使用中の校正で記録は続きます）、アプリを開いたまま、別のルーレットを試してコンテンツに出入りしてください。パーティで参加する場合は、あなたが申請してください。</translation>
     </message>
     <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.recording_popup</comment>
-        <translation>メンタールーレットの記録は通常どおり行います。突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消しても記録は作成されません。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。</source>
-        <comment>calibration.provisional.searching_job</comment>
-        <translation>メンタールーレットの記録は通常どおり行います。突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消しても記録は作成されません。バックグラウンドでジョブの識別を引き続き試みており、見つかったらタイムラインの確認をお願いします。それまでの新しい記録ではジョブは不明になります。そのままプレイを続けてかまいません。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
-        <comment>calibration.provisional.searching_more</comment>
-        <translation>メンタールーレットの記録は通常どおり行います。突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消しても記録は作成されません。バックグラウンドで校正を続けており、新たに見つかったものがあればタイムラインの確認をお願いします。そのままプレイを続けても、別のルーレットを試して校正に協力してもかまいません。パーティで参加する場合は、あなたが申請してください。</translation>
-    </message>
-    <message>
         <source>无法写出本机校准档案：文件正被其他程序占用，或系统拒绝了写入（例如安全软件正在检查它）。请稍后再点「核对并启用」。</source>
         <comment>calibration.write_failed.busy</comment>
         <translation>この PC での校正のプロファイルを書き出せません：ファイルがほかのプログラムに使用されているか、システムに書き込みを拒否されました（たとえばセキュリティソフトがファイルをチェックしています）。しばらくしてからもう一度「確認して有効化」を押してください。</translation>
@@ -3511,14 +3510,69 @@ SHA256：%3</translation>
         <translation>このキャラクターの登録状況が変わりました。概要ページの最新の案内に従ってください。</translation>
     </message>
     <message>
+        <source>部分副本阶段校准文件未能删除。请稍后再次清空校准进度。</source>
+        <comment>calibration.discard.stage_files</comment>
+        <translation>一部のコンテンツの進行段階の較正ファイルを削除できませんでした。しばらくしてから較正の進捗を再度クリアしてください。</translation>
+    </message>
+    <message>
         <source>没能清空校准进度：保存校准进度的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。</source>
         <comment>calibration.discard.evidence_busy</comment>
         <translation>校正の進捗をリセットできませんでした：校正の進捗を保存しているファイルがほかのプログラムに使用されています（たとえばセキュリティソフトがファイルをチェックしています）。しばらくしてからもう一度「校正の進捗をリセット」を押してください。</translation>
     </message>
     <message>
+        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.job_and_pop</comment>
+        <translation>メンタールーレットの記録は通常どおり行います。下のタイムラインを確認してから「確認して有効化」を押してください。以降の新しい記録にはジョブが入り、突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消すだけでは記録は作成されません。ただし、取り消してから1時間以内にコンテンツに突入した場合（たとえばパーティメンバーが申請した場合）、メンタールーレットの記録が1件余分に作成されることがあるため、履歴で確認してください。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
+        <comment>calibration.provisional.job_only</comment>
+        <translation>メンタールーレットの記録は通常どおり行います。申請と突入だけで照合する場合、記録されるのは申請の時刻です。申請を取り消すだけでは記録は作成されません。ただし、取り消してから1時間以内にコンテンツに突入した場合（たとえばパーティメンバーが申請した場合）、メンタールーレットの記録が1件余分に作成されることがあるため、履歴で確認してください。下のタイムラインを確認してから「確認して有効化」を押してください。以降の新しい記録には自動でジョブが入ります。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
+        <comment>calibration.provisional.job_only_popup</comment>
+        <translation>メンタールーレットの記録は通常どおり行います。突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消すだけでは記録は作成されません。ただし、取り消してから1時間以内にコンテンツに突入した場合（たとえばパーティメンバーが申請した場合）、メンタールーレットの記録が1件余分に作成されることがあるため、履歴で確認してください。下のタイムラインを確認してから「確認して有効化」を押してください。以降の新しい記録には自動でジョブが入ります。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.pop_only</comment>
+        <translation>メンタールーレットの記録は通常どおり行います。下のタイムラインを確認してから「確認して有効化」を押してください。以降は、突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消すだけでは記録は作成されません。ただし、取り消してから1時間以内にコンテンツに突入した場合（たとえばパーティメンバーが申請した場合）、メンタールーレットの記録が1件余分に作成されることがあるため、履歴で確認してください。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.recording</comment>
+        <translation>メンタールーレットの記録は通常どおり行います。申請と突入だけで照合する場合、記録されるのは申請の時刻です。申請を取り消すだけでは記録は作成されません。ただし、取り消してから1時間以内にコンテンツに突入した場合（たとえばパーティメンバーが申請した場合）、メンタールーレットの記録が1件余分に作成されることがあるため、履歴で確認してください。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.recording_popup</comment>
+        <translation>メンタールーレットの記録は通常どおり行います。突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消すだけでは記録は作成されません。ただし、取り消してから1時間以内にコンテンツに突入した場合（たとえばパーティメンバーが申請した場合）、メンタールーレットの記録が1件余分に作成されることがあるため、履歴で確認してください。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
+        <comment>calibration.provisional.searching</comment>
+        <translation>メンタールーレットの記録は通常どおり行います。申請と突入だけで照合する場合、記録されるのは申請の時刻です。申請を取り消すだけでは記録は作成されません。ただし、取り消してから1時間以内にコンテンツに突入した場合（たとえばパーティメンバーが申請した場合）、メンタールーレットの記録が1件余分に作成されることがあるため、履歴で確認してください。バックグラウンドで突入確認の識別を引き続き試みており、見つかったらタイムラインの確認をお願いします。そのままプレイを続けても、別のルーレットを試して校正に協力してもかまいません。パーティで参加する場合は、あなたが申請してください。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。</source>
+        <comment>calibration.provisional.searching_job</comment>
+        <translation>メンタールーレットの記録は通常どおり行います。突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消すだけでは記録は作成されません。ただし、取り消してから1時間以内にコンテンツに突入した場合（たとえばパーティメンバーが申請した場合）、メンタールーレットの記録が1件余分に作成されることがあるため、履歴で確認してください。バックグラウンドでジョブの識別を引き続き試みており、見つかったらタイムラインの確認をお願いします。それまでの新しい記録ではジョブは不明になります。そのままプレイを続けてかまいません。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
+        <comment>calibration.provisional.searching_more</comment>
+        <translation>メンタールーレットの記録は通常どおり行います。突入確認を検出した場合はその時刻を、検出できなかった場合は引き続き申請の時刻を記録します。申請を取り消すだけでは記録は作成されません。ただし、取り消してから1時間以内にコンテンツに突入した場合（たとえばパーティメンバーが申請した場合）、メンタールーレットの記録が1件余分に作成されることがあるため、履歴で確認してください。バックグラウンドで校正を続けており、新たに見つかったものがあればタイムラインの確認をお願いします。そのままプレイを続けても、別のルーレットを試して校正に協力してもかまいません。パーティで参加する場合は、あなたが申請してください。</translation>
+    </message>
+    <message>
         <source>设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.game.region_override_mismatch</comment>
         <translation>設定で手動指定したリージョン、このクライアントのインストール先、そのプログラムファイルが示すリージョンが一致しないため、現在は自動記録を一切行いません。インストール先からリージョンがはっきりわかる場合は、インストール先を優先します。手動指定したリージョンが間違っている場合は、設定で解除してください。インストールフォルダーの名前のせいでリージョンを誤って判定した場合は、ほかのリージョンを示す文字が名前に含まれないフォルダーにゲームを移してから、ゲームを再起動してください。</translation>
+    </message>
+    <message>
+        <source>这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。多半是安装文件夹的名称让软件认错了区服：请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
+        <comment>capture.game.region_path_executable_mismatch</comment>
+        <translation>このクライアントのインストール先と、そのプログラムファイルが示すリージョンが一致しないため、現在は自動記録を一切行いません。インストールフォルダーの名前のせいでリージョンを誤って判定した可能性が高いです。ほかのリージョンを示す文字が名前に含まれないフォルダーにゲームを移してから、ゲームを再起動してください。</translation>
     </message>
     <message>
         <source>仅验证，不自动记录。所选网卡未连接或没有 IPv4 地址，取证不会开始。请取消后改选正在上网的网卡，或改用「自动选择」。</source>
@@ -3529,6 +3583,30 @@ SHA256：%3</translation>
         <source>仅验证，不自动记录。设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.validation.waiting_region_mismatch</comment>
         <translation>検証のみで、自動記録はしません。設定で手動指定したリージョン、このクライアントのインストール先、そのプログラムファイルが示すリージョンが一致しません。インストール先からリージョンがはっきりわかる場合は、インストール先を優先します。手動指定したリージョンが間違っている場合は、設定で解除してください。インストールフォルダーの名前のせいでリージョンを誤って判定した場合は、ほかのリージョンを示す文字が名前に含まれないフォルダーにゲームを移してから、ゲームを再起動してください。</translation>
+    </message>
+    <message>
+        <source>「{title}」有不符合共享库要求的内容，不能投稿。请打开这一条检查后再试。</source>
+        <comment>community.submission.entry_invalid</comment>
+        <extracomment>Placeholders: {title} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, shown as it is.</extracomment>
+        <translation>「{title}」には公開ライブラリの要件を満たさない内容があるため、投稿できません。この項目を開いて確認してから、再試行してください。</translation>
+    </message>
+    <message>
+        <source>「{title}」的标题、BOSS / 阶段、标签或正文里有看不见的特殊字符（例如零宽字符或双向控制符），共享库不收。请重新输入这些内容后再投稿。</source>
+        <comment>community.submission.invalid_characters</comment>
+        <extracomment>Placeholders: {title} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, shown as it is.</extracomment>
+        <translation>「{title}」のタイトル、ボス / フェーズ、タグ、本文のいずれかに目に見えない特殊文字（ゼロ幅文字や双方向制御文字など）が含まれているため、公開ライブラリに登録できません。該当する内容を入力し直してから投稿してください。</translation>
+    </message>
+    <message>
+        <source>「{title}」超过 15 行，共享库收不下。请拆成两个宏后再投稿。</source>
+        <comment>community.submission.macro_too_long</comment>
+        <extracomment>Placeholders: {title} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, shown as it is.</extracomment>
+        <translation>「{title}」は 15 行を超えているため、公開ライブラリに登録できません。2 つのマクロに分けてから投稿してください。</translation>
+    </message>
+    <message>
+        <source>「{title}」是 @{author} 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条；如果这是你自己发布的条目，请在发布它的那台电脑上修改后投稿。</source>
+        <comment>community.submission.not_original_author</comment>
+        <extracomment>Placeholders: {title} shown as it is; {author} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, author its publisher&apos;s GitHub login; both shown as they are.</extracomment>
+        <translation>「{title}」は @{author} が公開ライブラリで公開した項目で、変更を投稿できるのはこの GitHub アカウントだけです。変更した版を投稿するには、まず「個人用のコピーを保存」で保存し、保存したほうを投稿してください。自分で公開した項目の場合は、公開したときのパソコンで変更してから投稿してください。</translation>
     </message>
     <message>
         <source>有一场记录正在进行，结束后再执行这次批量操作。任何记录都没有改动。</source>
@@ -3700,6 +3778,11 @@ SHA256：%3</translation>
         <source>所选记录为空、重复或过多，请重新勾选可导入的记录。</source>
         <comment>import.commit.selection_invalid</comment>
         <translation>選択した記録が空か、重複しているか、多すぎます。インポートできる記録をチェックし直してください。</translation>
+    </message>
+    <message>
+        <source>软件正在记录游戏内容，这次导入没有保存，任何记录都没有改动。请稍后再点确认保存。</source>
+        <comment>import.commit.yielded_to_recording</comment>
+        <translation>ゲームの内容を記録中のため、今回のインポートは保存しておらず、記録は一切変更されていません。しばらくしてから、もう一度保存を確定してください。</translation>
     </message>
     <message>
         <source>JSON 中的一组数据过多，无法读取。请拆分文件后重试。</source>
@@ -4625,6 +4708,11 @@ SHA256：%3</translation>
         <translation>レスポンスが上限の 4 MiB を超えています。検索範囲または1ページあたりの件数を減らしてから再試行してください。</translation>
     </message>
     <message>
+        <source>上一次同样的操作还没有完成，请稍后再试。</source>
+        <comment>ipc.same_kind_busy</comment>
+        <translation>前回の同じ操作がまだ完了していません。しばらくしてから再試行してください。</translation>
+    </message>
+    <message>
         <source>收到本版本不支持的消息类型，请确认两端版本一致。</source>
         <comment>ipc.unknown_message_type</comment>
         <translation>このバージョンでは対応していないメッセージの種類を受信しました。両側のバージョンが一致しているか確認してください。</translation>
@@ -4698,6 +4786,11 @@ SHA256：%3</translation>
         <source>旧版副本修订缺少区域或来源的历史值，无法安全撤销；请通过更正记录重新选择副本。</source>
         <comment>mutation.undo.legacy_duty_revision</comment>
         <translation>旧バージョンのコンテンツのリビジョンにはリージョンまたは記録元の過去の値がないため、安全に取り消せません。記録を修正してコンテンツを選び直してください。</translation>
+    </message>
+    <message>
+        <source>这条修订是程序自动写下的改正。撤销它会把一场没有进入副本的记录算作一次尝试，因此不能撤销；如果判断有误，请直接更正这条记录。</source>
+        <comment>mutation.undo.system_entry_repair</comment>
+        <translation>この変更はアプリが自動で行った修正です。元に戻すと、コンテンツに突入しなかった記録を 1 回の挑戦として数えてしまうため、元に戻せません。判定が誤っている場合は、この記録を直接修正してください。</translation>
     </message>
     <message>
         <source>这条修订是程序为未完结的记录自动写下的。撤销它会让记录回到无法统计、也无法确认的状态，因此不能撤销；如果判断有误，请直接更正这条记录。</source>
@@ -6375,6 +6468,10 @@ SHA256：%3</translation>
         <translation>ここにはまだ内容がありません</translation>
     </message>
     <message>
+        <source>刚才填写和选中的内容都还在。</source>
+        <translation>入力・選択した内容はそのまま残っています。</translation>
+    </message>
+    <message>
         <source>已导入 %1 项到本地，可以在「本地」里编辑。</source>
         <translation>%1 件をローカルに取り込みました。「ローカル」で編集できます。</translation>
     </message>
@@ -6447,10 +6544,6 @@ SHA256：%3</translation>
         <translation>ローカルライブラリは上限の400件に達しました。</translation>
     </message>
     <message>
-        <source>请填写标题，最多 120 字。</source>
-        <translation>タイトルを120文字以内で入力してください。</translation>
-    </message>
-    <message>
         <source>请填写正文，最多 1600 字。</source>
         <translation>本文を1600文字以内で入力してください。</translation>
     </message>
@@ -6489,6 +6582,10 @@ SHA256：%3</translation>
     <message>
         <source>已导出。</source>
         <translation>エクスポートしました。</translation>
+    </message>
+    <message>
+        <source>合并后关联项超过 10 个。请先减少本地关联，再保留修改更新，或选择采用来源版本。</source>
+        <translation>統合すると関連項目が10件を超えます。ローカルの関連項目を減らして再度更新するか、配布元の版を採用してください。</translation>
     </message>
     <message>
         <source>关联项必须存在，且提醒和宏只能关联另一种类型。</source>
@@ -6785,6 +6882,30 @@ SHA256：%3</translation>
     <message>
         <source>这条内容已从共享库撤回或不再提供，请刷新共享库后再试。</source>
         <translation>この内容は公開ライブラリから取り下げられたか、提供が終了しています。公開ライブラリを更新してから再試行してください。</translation>
+    </message>
+    <message>
+        <source>标题不能为空、最多 120 字，也不能有看不见的特殊字符（例如零宽字符）。</source>
+        <translation>タイトルは必須で、120 文字以内です。目に見えない特殊文字（ゼロ幅文字など）は使えません。</translation>
+    </message>
+    <message>
+        <source>BOSS / 阶段最多 80 字，也不能有看不见的特殊字符。</source>
+        <translation>ボス / フェーズは 80 文字以内で、目に見えない特殊文字は使えません。</translation>
+    </message>
+    <message>
+        <source>职业和游戏版本最多 80 字，也不能有看不见的特殊字符。</source>
+        <translation>ジョブとゲームバージョンはそれぞれ 80 文字以内で、目に見えない特殊文字は使えません。</translation>
+    </message>
+    <message>
+        <source>标签最多 10 个，每个最多 40 字、不能重复，也不能有看不见的特殊字符。</source>
+        <translation>タグは 10 個まで、1 個 40 文字以内です。重複したタグや目に見えない特殊文字は使えません。</translation>
+    </message>
+    <message>
+        <source>来源最多 240 字，也不能有看不见的特殊字符。</source>
+        <translation>出典は 240 文字以内で、目に見えない特殊文字は使えません。</translation>
+    </message>
+    <message>
+        <source>标出的条目共享库收不下，这次什么都没有发出。原因写在各项下面，可以不投这几项继续。</source>
+        <translation>印の付いた項目は公開ライブラリに登録できないため、今回は何も送信していません。理由は各項目の下に表示しています。これらの項目を除いて続けることもできます。</translation>
     </message>
     <message>
         <source>投稿的内容共享库里都已经有了，没有重复发布。</source>
@@ -7334,6 +7455,10 @@ SHA256：%3</translation>
         <translation>追跡を終了しました。GitHub で実行を確認するか、共有ライブラリを更新して項目の状態を確認してください。</translation>
     </message>
     <message>
+        <source>记录服务正忙，这次核验没有提交，请稍后再试。</source>
+        <translation>記録サービスが混み合っているため、今回の確認は送信していません。しばらくしてから再試行してください。</translation>
+    </message>
+    <message>
         <source>暂时无法查询工作流，可继续查询。</source>
         <translation>現在ワークフローを確認できません。もう一度確認してください。</translation>
     </message>
@@ -7453,6 +7578,14 @@ SHA256：%3</translation>
         <translation>投稿（%1 件）をクリップボードにコピーし、GitHub の投稿フォームをブラウザーで開きました。フォームが見当たらないときは、下の「フォームを開き直す」を押してください。</translation>
     </message>
     <message>
+        <source>已不投这一项。</source>
+        <translation>この項目は投稿しません。</translation>
+    </message>
+    <message>
+        <source>另存个人版本</source>
+        <translation>個人用のコピーを保存</translation>
+    </message>
+    <message>
         <source>在浏览器的 GitHub 表单里，点「Community submission」下面的输入框，粘贴（Ctrl+V）。</source>
         <translation>ブラウザーの GitHub フォームで「Community submission」の下の入力欄をクリックし、貼り付けます（Ctrl+V）。</translation>
     </message>
@@ -7463,6 +7596,18 @@ SHA256：%3</translation>
     <message>
         <source>粘贴进去的是一大段像程序代码的文字，不要删改，直接在 GitHub 页面上提交。</source>
         <translation>貼り付けられるのはプログラムのコードのような長いテキストです。手を加えずに、そのまま GitHub のページで送信してください。</translation>
+    </message>
+    <message>
+        <source>选中的内容都不能投稿，原因写在各项下面。</source>
+        <translation>選んだ項目はどれも投稿できません。理由は各項目の下に表示しています。</translation>
+    </message>
+    <message>
+        <source>标出的条目共享库收不下，这次什么都没有发出。</source>
+        <translation>印の付いた項目は公開ライブラリに登録できないため、今回は何も送信していません。</translation>
+    </message>
+    <message>
+        <source>不投这几项，继续投稿</source>
+        <translation>これらを除いて投稿を続ける</translation>
     </message>
     <message>
         <source>所选条目由不同的 GitHub 账号发布（%1）。请返回列表，按发布账号分别撤回。</source>
@@ -7611,6 +7756,18 @@ SHA256：%3</translation>
     <message>
         <source>一次最多投稿 20 项，请少选几项再投稿。</source>
         <translation>一度に投稿できるのは 20 件までです。選ぶ項目を減らしてから投稿してください。</translation>
+    </message>
+    <message>
+        <source>这是 @%1 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改，这一项不投稿。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条。</source>
+        <translation>これは @%1 が公開ライブラリで公開した項目で、変更を投稿できるのはこの GitHub アカウントだけのため、この項目は投稿しません。変更した版を投稿するには、まず「個人用のコピーを保存」で保存し、保存したほうを投稿してください。</translation>
+    </message>
+    <message>
+        <source>这个宏有 %1 行，共享库最多收 15 行，这一项不投稿。请拆成两个宏后再投稿。</source>
+        <translation>このマクロは %1 行あり、公開ライブラリには 15 行までしか登録できないため、この項目は投稿しません。2 つのマクロに分けてから投稿してください。</translation>
+    </message>
+    <message>
+        <source>标题、BOSS / 阶段、标签或正文里有看不见的特殊字符（例如零宽字符），共享库不收，这一项不投稿。请打开这一条重新输入这些内容。</source>
+        <translation>タイトル、ボス / フェーズ、タグ、本文のいずれかに目に見えない特殊文字（ゼロ幅文字など）が含まれていて公開ライブラリに登録できないため、この項目は投稿しません。この項目を開いて、該当する内容を入力し直してください。</translation>
     </message>
     <message>
         <source>格式版本</source>
@@ -14338,6 +14495,10 @@ SHA256：%3</translation>
 <context>
     <name>StyledTextField</name>
     <message>
+        <source>清除</source>
+        <translation>クリア</translation>
+    </message>
+    <message>
         <source>（按 Tab 填入）</source>
         <translation>（Tab で入力）</translation>
     </message>
@@ -15452,6 +15613,10 @@ SHA256：%3</translation>
         <translation>診断レポート (*.json)</translation>
     </message>
     <message>
+        <source>诊断报告导出失败：后台服务已切换。</source>
+        <translation>診断レポートを書き出せませんでした：バックグラウンドサービスが切り替わりました。</translation>
+    </message>
+    <message>
         <source>诊断报告导出失败：%1</source>
         <translation>診断レポートを書き出せませんでした：%1</translation>
     </message>
@@ -16507,6 +16672,10 @@ SHA256：%3</translation>
         <translation>バックグラウンドサービスとの接続が切れたため、操作の結果を確認できません。接続が回復したら、まず操作の結果を確認してください。</translation>
     </message>
     <message>
+        <source>后台服务长时间没有回应，正在重新连接。</source>
+        <translation>バックグラウンドサービスから長時間応答がないため、再接続しています。</translation>
+    </message>
+    <message>
         <source>后台服务返回的数据量过大，连接已断开。请重启软件，并先检查上次操作的结果。</source>
         <translation>バックグラウンドサービスから返されたデータが多すぎるため、接続を切断しました。アプリを再起動し、まず前回の操作の結果を確認してください。</translation>
     </message>
@@ -16814,6 +16983,10 @@ SHA256：%3</translation>
         <translation>PNG 画像を作成できません：%1</translation>
     </message>
     <message>
+        <source>保存本页图片</source>
+        <translation>このページを画像で保存</translation>
+    </message>
+    <message>
         <source>无法保存图片文件：%1</source>
         <translation>画像ファイルを保存できません：%1</translation>
     </message>
@@ -16830,12 +17003,20 @@ SHA256：%3</translation>
         <translation>画像を保存しました：%1</translation>
     </message>
     <message>
+        <source>页面尚未显示，请回到这一页后重试。</source>
+        <translation>ページがまだ表示されていません。このページに戻ってから再試行してください。</translation>
+    </message>
+    <message>
         <source>分享预览尚未显示，请打开预览后重试。</source>
         <translation>共有用のプレビューがまだ表示されていません。プレビューを開いてから再試行してください。</translation>
     </message>
     <message>
         <source>图片预览未能及时准备好，尚未保存。请重试。</source>
         <translation>画像のプレビューの準備が間に合わなかったため、保存していません。再試行してください。</translation>
+    </message>
+    <message>
+        <source>图片太大，尚未保存（任一边不能超过 16384 像素，总计不能超过 5000 万像素）。请收起部分心得或缩小窗口后重试。</source>
+        <translation>画像が大きすぎるため、保存していません（各辺は 16384 ピクセル以下、合計は 5000 万ピクセル以下にする必要があります）。メモの一部を閉じるか、ウィンドウを小さくしてから再試行してください。</translation>
     </message>
     <message>
         <source>图片太大，尚未保存（任一边不能超过 16384 像素，总计不能超过 5000 万像素）。如果选择了“合成长图”，请改用“逐条 PNG”。</source>
@@ -16848,6 +17029,10 @@ SHA256：%3</translation>
     <message>
         <source>无法生成图片，请重新打开预览后重试。</source>
         <translation>画像を作成できません。プレビューを開き直してから再試行してください。</translation>
+    </message>
+    <message>
+        <source>页面内容在保存时发生了变化，图片未保存。请重试。</source>
+        <translation>保存中にページの内容が変わったため、画像を保存していません。再試行してください。</translation>
     </message>
     <message>
         <source>预览尺寸已变化，图片未保存。请重试。</source>

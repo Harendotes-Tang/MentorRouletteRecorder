@@ -34,9 +34,9 @@ RowLayout {
     }
     readonly property color badgeColor: {
         const key = Runtime.roles.roleKey(root.role)
-        if (key === "tank") return "#3d7bd6"
-        if (key === "healer") return "#3aa457"
-        if (key === "melee" || key === "ranged" || key === "magic") return "#c9433d"
+        if (key === "tank") return Theme.roleTank
+        if (key === "healer") return Theme.roleHealer
+        if (key === "melee" || key === "ranged" || key === "magic") return Theme.roleDps
         return Theme.eorzea ? Theme.gold3 : Theme.borderStrong
     }
 
@@ -52,6 +52,7 @@ RowLayout {
 
         Text {
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: root.badgeText
             color: Theme.eorzea ? Theme.gold2 : root.badgeColor
             font.pixelSize: Math.max(9, root.size * 0.5)
@@ -82,6 +83,7 @@ RowLayout {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignVCenter
         visible: root.showLabel
+        textFormat: Text.PlainText
         text: root.labelText
         color: root.labelColor
         font.pixelSize: Theme.fs(root.labelPixelSize)

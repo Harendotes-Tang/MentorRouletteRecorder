@@ -18,6 +18,7 @@ Card {
 
     Text {
         Layout.fillWidth: true
+        textFormat: Text.PlainText
         text: root.kicker
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(11)
@@ -28,6 +29,7 @@ Card {
 
     Text {
         Layout.fillWidth: true
+        textFormat: Text.PlainText
         text: root.value
         color: root.valueColor
         font.family: Theme.figureFamily
@@ -40,6 +42,7 @@ Card {
 
     Text {
         Layout.fillWidth: true
+        textFormat: Text.PlainText
         text: root.sub
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(11)

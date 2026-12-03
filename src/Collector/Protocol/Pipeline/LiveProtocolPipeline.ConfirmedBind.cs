@@ -83,7 +83,7 @@ public sealed partial class LiveProtocolPipeline
     /// </summary>
     private readonly HashSet<(ushort Opcode, MessageDirection Direction)> _cardWaitKeys = new();
 
-    /// <summary>The newest entry kept while the card waits is a CN duty-start signal.</summary>
+    /// <summary>The newest entry kept while the card waits is a duty-start signal (CN and GLOBAL).</summary>
     private bool _cardWaitEndsWithStartSignal;
 
     /// <summary>
@@ -177,7 +177,7 @@ public sealed partial class LiveProtocolPipeline
     /// Keeps a message the ready draft declares while the session records nothing. Bounded by
     /// count and by the queue window: a request older than that could not become a run anyway.
     ///
-    /// The CN clear signal is kept as well, while a ready draft waits: no draft declares it - it is
+    /// The clear signal (CN and GLOBAL) is kept as well, while a ready draft waits: no draft declares it - it is
     /// a content of a message whose opcode the draft knows nothing of - yet without it a duty
     /// played during the wait is replayed as entry and exit only and ends unknown. Only the exact
     /// signal is kept (<see cref="DutyClearSignal"/>), under the same bounds as everything else.

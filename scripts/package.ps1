@@ -47,8 +47,10 @@ param(
     [switch]$AllowUnsuffixedVersion,
 
     # Package a version whose tag v<Version> already exists and points at another commit
-    # (Get-ReusedVersionRefusal), or whose tag git cannot read. A published number - beta
-    # included - is never issued again with other content; for a deliberate exception only.
+    # (Get-ReusedVersionRefusal), that scripts/released-versions.txt records for another commit or
+    # for an unreproducible tree (Get-LedgerReuseRefusal), or whose tag or ledger cannot be read. A
+    # number handed to anyone - beta and test build included - is never issued again with other
+    # content; for a deliberate exception only.
     [switch]$AllowReusedVersion
 )
 
@@ -593,6 +595,7 @@ function Assert-ReleasedChangelogSectionsUnchanged {
     $working = Get-Content -LiteralPath $ChangelogPath -Raw -Encoding UTF8
     $changed = @()
     $checked = 0
+    $protected = [System.Collections.Generic.HashSet[string]]::new()
     # git writes UTF-8; PowerShell decodes native output with the console code page, which on
     # a Chinese Windows is GBK. Read the tagged file through UTF-8 or every CJK line "differs".
     $previousEncoding = [Console]::OutputEncoding
@@ -611,16 +614,61 @@ function Assert-ReleasedChangelogSectionsUnchanged {
         $taggedText = $tagged -join "`n"
         if ($null -eq (Get-ChangelogSection -Text $taggedText -Version $version)) { continue }   # never released with a section: nothing to protect
         $checked++
+        $protected.Add($version) | Out-Null
         $change = Get-ReleasedChangelogSectionChange -Tagged $taggedText -Working $working -Version $version
         if ($change) { $changed += ("{0}（{1}）" -f $tag, $change) }
     }
+    # Every version in scripts/released-versions.txt is released too, tagged or not: local tags
+    # can be missing or deleted, and an untagged beta was still published under its section
+    # (audit 2026-12-02, M-3).
+    # - A version listed when the ledger was seeded keeps the text its section had then, recorded
+    #   as a fingerprint in scripts/released-changelog-sections.txt: many of those sections were
+    #   edited after their package was built, before any guard existed, so no commit holds the
+    #   text to protect (audit 2026-12-02, H-1).
+    # - A version added later is compared with the CHANGELOG.md of the commit its package was
+    #   built from; for a "+dirty" or "unknown" entry, or a commit this clone lacks, with the first
+    #   commit that wrote its heading (Get-LedgerChangelogBaseCommit).
+    $ledger = Read-ReleasedVersionLedger -Path (Get-ReleasedVersionLedgerPath -RepoRoot $RepoRoot)
+    if ($ledger.Problem -and -not (Test-Path -LiteralPath $ledger.Path)) {
+        Write-Host ('  跳过已用版本号清单：{0}。' -f $ledger.Problem) -ForegroundColor Yellow
+    }
+    elseif ($ledger.Problem) {
+        throw ("无法核对已发布的 CHANGELOG 段落：{0}" -f $ledger.Problem)
+    }
+    else {
+        $frozen = Read-ReleasedChangelogFingerprints -Path (Get-ReleasedChangelogFingerprintPath -RepoRoot $RepoRoot)
+        if ($frozen.Problem) { throw ("无法核对已发布的 CHANGELOG 段落：{0}" -f $frozen.Problem) }
+        foreach ($version in $ledger.Entries.Keys) {
+            if ($protected.Contains($version)) { continue }
+            if ($frozen.Entries.Contains($version)) {
+                $checked++
+                $change = Get-FrozenChangelogSectionChange -Working $working -Version $version -Fingerprint $frozen.Entries[$version]
+                if ($change) { $changed += ("{0}（scripts/released-changelog-sections.txt：{1}）" -f $version, $change) }
+                continue
+            }
+            $base = Get-LedgerChangelogBaseCommit -RepoRoot $RepoRoot -Version $version -Recorded $ledger.Entries[$version]
+            if ($base.Problem) { throw ("无法核对已发布的 CHANGELOG 段落：{0}" -f $base.Problem) }
+            if ($null -eq $base.Commit) { continue }   # never committed with a section: nothing to protect
+            $based = & git -C $RepoRoot show ("{0}:CHANGELOG.md" -f $base.Commit) 2>$null
+            if ($LASTEXITCODE -ne 0) { continue }   # commit predates the changelog
+            $basedText = $based -join "`n"
+            if ($null -eq (Get-ChangelogSection -Text $basedText -Version $version)) { continue }
+            $checked++
+            $change = Get-ReleasedChangelogSectionChange -Tagged $basedText -Working $working -Version $version
+            if ($change) {
+                $changed += ("{0}（scripts/released-versions.txt，对照 {1}：{2}）" -f
+                    $version, $base.Commit.Substring(0, 12), $change)
+            }
+        }
+    }
     } finally { [Console]::OutputEncoding = $previousEncoding }
     if ($changed.Count -gt 0) {
-        throw (("CHANGELOG.md 里已发布的段落在打 tag 之后被修改了：{0}。" +
-                "已发布段落记录的是那个 tag 的内容；新的变更请写到 [Unreleased] 或下一个版本。") -f
+        throw (("CHANGELOG.md 里已发布的段落在发布之后被修改了：{0}。" +
+                "已发布段落记录的是那个 tag 或打包提交的内容（清单建立前发布的段落记录的是冻结时的文字）；" +
+                "新的变更请写到 [Unreleased] 或下一个版本。") -f
                ($changed -join '; '))
     }
-    Write-Host ("  已核对 {0} 个已发布段落与其 tag 一致。" -f $checked) -ForegroundColor Green
+    Write-Host ("  已核对 {0} 个已发布段落与其 tag、打包提交或冻结时的文字一致。" -f $checked) -ForegroundColor Green
 }
 
 function Assert-InstallDeleteCoverage([string]$TargetDir) {
@@ -845,15 +893,32 @@ if ($unsuffixedRefusal) {
     }
     Write-Host ("  按 -AllowUnsuffixedVersion 继续：{0}" -f $unsuffixedRefusal) -ForegroundColor Yellow
 }
+# A verified prerelease package comes from its own "chore(release): X.Y.Z-beta.N" commit, which
+# records what the number contains; a -SkipVerify tester build may come from any tree and is
+# reported as spending its number at the end of the run (audit 2026-12-02, M-1).
+$prereleaseRefusal = Get-PrereleaseSourceRefusal -Version $Version -SkipVerify:$SkipVerify `
+    -HeadSubject (Get-HeadCommitSubject -RepoRoot $RepoRoot)
+if ($prereleaseRefusal) {
+    throw $prereleaseRefusal
+}
 # A published number, beta included, is never issued again with other content: an installed
 # copy compares equal to the reissue and is never offered it (audit 2026-11-26 M-2). The tag
-# v<Version> may exist only on HEAD itself.
+# v<Version> may exist only on HEAD itself. Tags can be missing or deleted, and a tester build or
+# an untagged beta spends a number without one, so scripts/released-versions.txt is consulted as
+# well: a listed version may be packaged again only from its recorded commit, clean (audit
+# 2026-12-02, M-1 and M-3).
 $versionTag = Get-VersionTagState -RepoRoot $RepoRoot -Version $Version
 $sourceStateBeforeVerify = Get-SourceTreeState -RepoRoot $RepoRoot
 $versionProblem = $versionTag.Problem
 if ($versionTag.TagCommit -and $sourceStateBeforeVerify.Problem) { $versionProblem = $sourceStateBeforeVerify.Problem }
 $reusedVersionRefusal = Get-ReusedVersionRefusal -Version $Version -TagCommit $versionTag.TagCommit `
     -HeadCommit $sourceStateBeforeVerify.Commit -Problem $versionProblem -Dirty ([bool]$sourceStateBeforeVerify.Dirty)
+$releasedLedger = Read-ReleasedVersionLedger -Path (Get-ReleasedVersionLedgerPath -RepoRoot $RepoRoot)
+if (-not $reusedVersionRefusal) {
+    $reusedVersionRefusal = Get-LedgerReuseRefusal -Version $Version -Ledger $releasedLedger `
+        -HeadCommit $sourceStateBeforeVerify.Commit -Dirty ([bool]$sourceStateBeforeVerify.Dirty) `
+        -Problem $sourceStateBeforeVerify.Problem
+}
 if ($reusedVersionRefusal) {
     if (-not $AllowReusedVersion) {
         throw $reusedVersionRefusal
@@ -1386,6 +1451,35 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
             ("{0}  {1}" -f $setupHash, (Split-Path -Leaf $InstallerPath)) |
                 Set-Content -LiteralPath $InstallerHashPath -Encoding ascii
             Write-Host ("  安装器: {0} ({1:N0} 字节)" -f $InstallerPath, (Get-Item -LiteralPath $InstallerPath).Length) -ForegroundColor Green
+        }
+    }
+
+    # A number is spent once a package exists, tagged or not (audit 2026-12-02, M-1): record it in
+    # scripts/released-versions.txt so the preflight refuses to issue it again with other content.
+    # A -SkipVerify tester build is not recorded automatically; the run says so, loudly when the
+    # tree was dirty, because such a package's source is in no commit.
+    $ledgerLine = Format-ReleasedVersionLedgerLine -Version $Version -Commit $sourceState.Commit `
+        -Dirty ([bool]$sourceState.Dirty)
+    Write-Head '已用版本号 / Spent version number'
+    # Written as "SkipVerify first" so this is not a second '-not $SkipVerify' block next to the
+    # preflight verification call, which the package tests find by that condition.
+    if ($SkipVerify -and ($sourceState.Dirty -or $sourceState.Problem)) {
+        $banner = '!' * 72
+        Write-Host $banner -ForegroundColor Red
+        Write-Host ("  版本号 {0} 已经用掉：这个 -SkipVerify 包来自未提交的工作区，它的内容不在任何提交中。" -f $Version) -ForegroundColor Red
+        Write-Host '  一旦把它交给任何人，这个号就不能再用于另一份内容；下一个包请改用下一个号（如 beta.N+1）。' -ForegroundColor Red
+        Write-Host ("  交出之前，把这一行加到 scripts/released-versions.txt：{0}" -f $ledgerLine) -ForegroundColor Red
+        Write-Host $banner -ForegroundColor Red
+    } elseif ($SkipVerify) {
+        Write-Host ("  -SkipVerify 包没有自动记入已用版本号清单。交给任何人之前，把这一行加到 scripts/released-versions.txt：{0}" -f
+            $ledgerLine) -ForegroundColor Yellow
+    } else {
+        $ledgerProblem = Add-ReleasedVersionLedgerEntry -Path (Get-ReleasedVersionLedgerPath -RepoRoot $RepoRoot) `
+            -Version $Version -Commit $sourceState.Commit -Dirty ([bool]$sourceState.Dirty)
+        if ($ledgerProblem) {
+            Write-Host ("  未能记入 scripts/released-versions.txt：{0}" -f $ledgerProblem) -ForegroundColor Red
+        } else {
+            Write-Host ("  已记入 scripts/released-versions.txt：{0}。请把这一行随下一次提交一起提交。" -f $ledgerLine) -ForegroundColor Green
         }
     }
 

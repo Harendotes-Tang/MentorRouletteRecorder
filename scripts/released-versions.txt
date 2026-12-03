@@ -1,0 +1,138 @@
+# Version numbers already spent: every version ever packaged for anyone, formal or prerelease.
+# scripts/package.ps1 reads this file in its version preflight (Read-ReleasedVersionLedger in
+# scripts/package-version.ps1), in addition to the local tags v<version>, which can be missing or
+# deleted (audit 2026-12-02, M-1 and M-3).
+#
+# Format: one line per version, "<version> <commit>", separated by one or more spaces.
+#   <version>  x.y.z or x.y.z-<label>, exactly as in Directory.Build.props (no leading "v").
+#   <commit>   the commit the package was built from: 7 to 40 lower-case hex digits; with
+#              "+dirty" appended when the working tree had uncommitted changes; or "unknown"
+#              when no record of the commit survives.
+# A version appears at most once. Blank lines and lines starting with "#" are ignored.
+#
+# Rules (scripts/package.ps1):
+#   - A version listed here may be packaged again only from its recorded commit with a clean
+#     tree; a "+dirty" or "unknown" entry can never be packaged again. Anything else is refused
+#     unless -AllowReusedVersion is given. Use the next number instead (beta.N -> beta.N+1).
+#   - Its "## [<version>] - date" section in CHANGELOG.md is frozen at that commit, like a
+#     tagged section (Assert-ReleasedChangelogSectionsUnchanged). The versions listed when this
+#     file was seeded are frozen at their text of that day instead, recorded in
+#     scripts/released-changelog-sections.txt, because many of their sections were edited after
+#     the recorded commit.
+#   - A successful package run without -SkipVerify appends "<version> <commit>" itself. A
+#     -SkipVerify run does not: if you hand its installer to anyone, add the line the run prints.
+#     An uncommitted change to this file alone does not make the source tree count as dirty, so
+#     the same commit can still be packaged before the new line is committed.
+#   - Never delete or edit a line; a withdrawn number stays spent.
+#
+# Seeded on 2026-12-02 from the dated headings in CHANGELOG.md, the installers under artifacts/,
+# the "chore(release): <version>" commits and the local tags. The commit is the tag's commit
+# where a tag exists, else the source_commit of the newest local package's BUILD-METADATA.json,
+# else the newest "chore(release): <version>" commit, else "unknown".
+
+0.2.0 unknown
+0.2.1 unknown
+0.2.2 unknown
+0.2.3 unknown
+0.2.4 unknown
+0.3.0 unknown
+0.3.1 unknown
+0.3.2 unknown
+0.3.3 unknown
+0.3.4 unknown
+0.3.5 unknown
+0.3.6 unknown
+0.3.7 unknown
+0.3.8 unknown
+0.3.9 unknown
+0.4.0 unknown
+0.4.1 unknown
+0.5.0 unknown
+0.5.1 unknown
+0.5.2 unknown
+0.5.3 unknown
+0.5.4 unknown
+0.5.5 unknown
+0.5.6 unknown
+0.5.7 unknown
+0.6.0 unknown
+0.6.1 unknown
+0.7.0 unknown
+0.7.1 unknown
+0.7.2 unknown
+0.7.3 unknown
+0.7.4 unknown
+0.7.5 unknown
+0.7.6 unknown
+0.7.7 unknown
+0.7.8 unknown
+0.7.9 unknown
+0.7.10 unknown
+0.7.11 unknown
+0.7.12 unknown
+0.8.0 unknown
+0.9.0 unknown
+0.9.1 3dc92beebaa6848cc925ad9497a5492b9e99401a
+1.0.0 737fdb72686fa55e6bba03afbbe2421d21f0cb3d
+1.1.0 3ee41001c8718e7e5962fec6bff5001baba2f57c
+1.2.0 55d8191a6d22bcc755b226c73eb611a0ba39add5
+1.2.1 cef29d099c4f6693c98c92d9e8f9f71e3a663460
+1.2.2 c281025f44a14d7a6ae086edd6463747fa0aa170
+1.2.3 d3a040124c5e9d31fe5c7f7bcf517688b1e36823
+1.2.4 5bf9b54b4a8d3984b08dc0e26ad38c5c15421d1a
+1.3.0 9904b2695b465295386e1133224085795144005c
+1.3.1 f9e510c923e3e12921de9a8f61a065093555d6e2
+1.4.0-beta.1 ff6bdef54457653a3b81e8c4f57f274eb3c9ffd4
+1.4.0-beta.2 3fbd9bfe07779f7df669fbf216df09fb2d6a3c4f
+1.4.0-beta.3 afdd40f95299b32ef8e2123f150ecd00a8598b1c
+1.4.0 fa865db1ef220a0215b87e6dd2ec13bd45daf3f9
+1.5.0-beta.1 78ee73c5691db86f7b9ae131d29cc0b07e2c3396
+1.5.0-beta.2 c3164e3b1326fb5df4022cbe2f09bae41eaf3965
+1.5.0-beta.3 c1494cc2720feeb63e457ccbc58cbc1ab12a763c
+1.5.0-beta.4 97ffcc3091d2ad4f42653bd01f9ba5f1f54fc3d3
+1.5.0-beta.5 54e3d718947f385382b5d6d4d20aa42ee8a17264
+1.5.0-beta.6 55ff176ee8aded54254cdc9bc5610e295b148d3f
+1.5.0 6fb81bb19e09c7f91c04903f537ab30e491b7360
+1.5.1-beta.1 c198689cea94cce5cb232ec00deb9062d8d0348d
+1.5.1-beta.2 4782f6f7028be6df1631aea37c747f9c81b1f139
+1.5.1-beta.3 45a644b760e1755123583d73ca5aa10c8c0b6af8
+1.6.0-beta.1 6f791da6c30eea491f70e274c02c6a3b4b0e10b5
+1.6.0-beta.2 e87c77e9c1229e2b158440815536b6d2024378f4
+1.6.0 735dc3d56864dad899bfa6db5c5ec4118b1c7b7f
+1.7.0-beta.2 d67cf5f79f73cb1b078aa78cf9bc26eebb0a37d1
+1.7.0-beta.3 unknown
+1.7.0-beta.4 5360bf58c5de57eea812bc15d67eff189bca7c37
+1.7.0-beta.5 afdb91857ee375687e573eff05a4c1ada3b551bf
+1.7.0-beta.7 c0ca39d01740c0c6592484b00693a744ee82d0ba
+1.7.0 d56e2f58b78ffe194abda2c2f573d981f577ad70
+1.7.1-beta.1 6fe68caec7c3fcb8e384b56920ded0f7bf3644f0
+1.7.1 9e32fbc2323492aa0f7bcc1438261a9dcbea2753
+1.7.2-beta.1 d0daedfc77b4bf1c4a44f4c3245c9ff3b8796520
+1.7.2 b47043a0dbd871cf5af8ced63ba1d36b41e9e089
+1.7.3-beta.1 5ee8133af83f46ea24a114ab376070b67401293c
+1.7.3-beta.2 unknown
+1.7.3-beta.3 unknown
+1.7.3-beta.4 f79e9a0dcc748839ba7e76ea390e415e6ad4f49c
+1.7.3-beta.5 unknown
+1.7.3 d40fe4055eff73790650034258274a12e4172a79
+1.8.0-beta.1 3297a921b9a13a085deb31854d876536001a9597
+1.8.0-beta.2 5418e6fdc19c89dc0ec1cdaf6f499263a625f16f
+1.8.0-beta.3 008450b09088280c75a785259f4e7c7180bedf80
+1.8.0 83d599afb0b016f244f755385fb0c00550f4011e
+1.9.0-beta.1 51845a2bcaa69216a1ccff3e145f50099babd093
+1.9.0-beta.2 382ec92eb7e2b89d2a866acd86a9d57442795494
+1.9.0-beta.3 915907507a721fdaa051da3cdb771f428e9e875c
+1.9.0-beta.4 fbc1654d8b27f20f16ab44760328fdda31182139
+1.9.0 f8e1889a75b2467e2b9f761c120028014e34a616
+1.9.1-beta.1 8ca69c32147be0d39d0fc3a8bbbcdeb941bb26e0
+1.9.1-beta.2 007c9927f82bc5033e277c671b14a252fa455221
+1.9.1-beta.3 49973f7a514f57db67d683300a9bc4c7d34599d8
+1.9.1-beta.4 085cc6ca3f2f9d6d002ab8bad404e4ac8915da24
+1.9.1 53812feb257c3e41da0ec7bcc68d62aca7de9351
+1.10.0-beta.1 56eeb6259281d4603bf7d5818c3fb83a2694bb37
+1.10.0-beta.2 319189bb66a53e0639f7580be66762e0ac2dbab2
+1.10.0-beta.3 3fd99f602fe2f6efd21ebd0bfdb93b79c42a3114
+1.10.0-beta.4 254ac868052610a54dcab7aad5bf07638fbbdb27
+1.10.0 a30feaccab680b4dccf0bb373dac0dc22001501b
+1.10.1-beta.1 a5aa4a235769942e58d957c2bf24739d91e443b6
+1.10.1-beta.2 867d7aee00615cd2f89383a08df4485cde09e185

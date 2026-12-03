@@ -1288,11 +1288,17 @@ void ImportRecordsController::commit()
                 // answer (import.busy) says that commit is still running; a locked
                 // database rolled the attempt back, so it gets the ordinary busy
                 // sentence while the batch still stays frozen (re-review RD-3).
-                const bool busyRetry = confirmingPreviousCommit && reply
+                // A commit that gave way to live capture is the exception: the Collector answers an
+                // already saved commit from its receipt and a running one with import.busy before it
+                // can yield, so a yielded answer proves the earlier commit was never applied, and the
+                // batch is released (audit 2026-12-02, I3-1).
+                const QString refusalKey = reply ? reply->errorRef().toMap().value(QStringLiteral("key")).toString()
+                                                 : QString();
+                const bool yielded = refusalKey == QLatin1String("import.commit.yielded_to_recording")
+                    || refusalKey == QLatin1String("history.batch.yielded_to_recording");
+                const bool busyRetry = confirmingPreviousCommit && reply && !yielded
                     && reply->errorCode() == QLatin1String("ERR_DB_BUSY");
-                const bool stillRunning = busyRetry
-                    && reply->errorRef().toMap().value(QStringLiteral("key")).toString()
-                           == QLatin1String("import.busy");
+                const bool stillRunning = busyRetry && refusalKey == QLatin1String("import.busy");
                 const bool unanswered = !reply || reply->transportFailed() || busyRetry
                     || (reply->neverSent() && confirmingPreviousCommit);
                 m_pendingCommitPayload = unanswered ? request : QJsonObject();

@@ -180,9 +180,17 @@ public sealed record CaptureServices
 ///
 /// The pre-flight order is the one in docs/capture-diagnostics.md section 1, and every failure
 /// is an explicit contract error rather than a capture that starts and quietly observes
-/// nothing. In particular there is no fallback anywhere in this class: no raw-socket monitor
-/// when Npcap is missing, no guessed adapter when the game's connections cannot be located,
-/// and no parsing when the protocol profile is not verified.
+/// nothing. In particular there is no raw-socket monitor when Npcap is missing, no guessed
+/// adapter when the game's connections cannot be located, and no parsing when the protocol
+/// profile is not verified.
+///
+/// The one fallback is between the cards of an automatic plan: when the selected card is listed
+/// by Npcap but cannot be opened, the reader opens the next candidate, and the session runs and
+/// is published on that card (<c>CaptureRun.OpenedAdapter</c>). A selected card that Npcap
+/// does not list still refuses the start, so the follow poll retries it within a second. While a
+/// session runs without its selected card, its network paths are inspected on every follow tick,
+/// so it is replaced as soon as the game connects over that card. An explicit selection never
+/// falls back.
 /// </summary>
 public sealed partial class CaptureController : IDisposable
 {
@@ -1100,6 +1108,7 @@ public sealed partial class CaptureController : IDisposable
                 var opened = pathPlan.Bindings.FirstOrDefault(binding => !closed.Contains(
                     CapturePathPlan.NormalizeIdentity(binding.AdapterId), StringComparer.OrdinalIgnoreCase));
                 run.OpenedAdapter = AdapterEnumerator.Find(adapters, opened?.AdapterId) ?? adapter;
+                run.SelectedAdapterClosed = true;
             }
 
             // A source is allowed to report asynchronously as soon as Start is entered. Make
@@ -2436,6 +2445,12 @@ public sealed partial class CaptureController : IDisposable
 
         /// <summary>The primary reader actually opened at startup, published with the running session.</summary>
         public CaptureAdapterView? OpenedAdapter { get; set; }
+
+        /// <summary>
+        /// True when the automatic plan's selected card could not be opened at startup and
+        /// <see cref="OpenedAdapter"/> is another candidate. Set once, before the run is published.
+        /// </summary>
+        public bool SelectedAdapterClosed { get; set; }
 
         public OodleMode Oodle { get; }
 

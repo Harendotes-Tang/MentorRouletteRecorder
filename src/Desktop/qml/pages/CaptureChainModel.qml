@@ -12,8 +12,9 @@ import MentorRecorder 1.0
 //              whether 网卡选择 is offered (adapterChoiceOffered)
 //   协议档案   capture.profile_status / profile_origin, App.calibration.state;
 //              maintainers read the profile id and the raw status
-// A node's tone is "ok", "warn", "bad" or "off"; the summary's is "ok", "wait"
-// or "bad" (a waiting summary reads in the same grey as the nodes' sub lines).
+// A node's tone is "ok", "warn", "bad" or "off"; the summary's is "ok", "wait",
+// "warn" or "bad" (a waiting summary reads in the same grey as the nodes' sub
+// lines; "warn" - running, but needing attention - reads like "bad").
 QtObject {
     id: chain
 
@@ -116,16 +117,102 @@ QtObject {
     readonly property bool adapterOpenFailed: chain.errorRefKey === "capture.start.adapter_candidates_unavailable"
     readonly property bool pathNeedsChoice: chain.pathKind === "UNMAPPED"
         || (chain.pathKind === "LOOPBACK" && chain.capture.network_path.loopback_capture_available !== false)
+
+    /// Mirrors the Collector's CapturePathPlan.IsUsable: a card that is up and
+    /// is the loopback card or has an IPv4 address. Any other card the
+    /// Collector ignores, so it cannot be chosen either (audit 2026-11-26 K2-2).
+    function adapterUsable(row) {
+        return !!row && !!row.is_up && (!!row.is_loopback || (row.ipv4_addresses || []).length > 0)
+    }
+    // An automatic plan tries the selected card and every usable card, at most
+    // eight (CapturePathPlan.Create). When every card of the plan failed to
+    // open (adapter_candidates_unavailable), a choice can only bring in a card
+    // that was not tried, which needs more than eight usable cards; with eight
+    // or fewer every one of them has just failed, and 网卡选择 cannot help
+    // (audit 2026-12-02, K2-2). The status cannot say which cards failed: the
+    // Collector releases the source after this refusal.
+    readonly property int usableAdapterCount: {
+        let count = 0
+        for (let index = 0; index < Runtime.app.captureAdapters.length; ++index) {
+            if (chain.adapterUsable(Runtime.app.captureAdapters[index]))
+                ++count
+        }
+        return count
+    }
+    readonly property bool noAdapterOpens: chain.adapterOpenFailed && chain.usableAdapterCount <= 8
+
+    // The card the Collector recommends: the routed card before login, the one
+    // carrying the game after it.
+    readonly property string recommendedAdapterId: {
+        for (let index = 0; index < Runtime.app.captureAdapters.length; ++index) {
+            if (Runtime.app.captureAdapters[index].recommended === true)
+                return String(Runtime.app.captureAdapters[index].adapter_id || "")
+        }
+        return ""
+    }
+    readonly property int captureOpenFailures: chain.capture.network_path
+        && typeof chain.capture.network_path.capture_open_failures === "number"
+        ? chain.capture.network_path.capture_open_failures : 0
+    // The automatic fallback (audit 2026-12-02, K2-1): the card the game uses,
+    // or that was selected for it, could not be opened, and the Collector
+    // listens on another one. No status field says so exactly; a running
+    // capture whose card is not the recommended one while a planned card
+    // failed to open is the closest the contract allows (fix report F1). A
+    // path the Collector measured on the card it reads (SELECTED_INTERFACE)
+    // means the game is being read, so it is not called a fallback. Known
+    // false positive: the game moved to another card that is read fine while
+    // some other planned card had failed.
+    readonly property bool listeningElsewhere: Runtime.app.capturing && !chain.recovering
+        && chain.adapterId.length > 0 && chain.captureOpenFailures > 0 && chain.adaptersFresh
+        && chain.recommendedAdapterId.length > 0 && chain.adapterId !== chain.recommendedAdapterId
+        && chain.pathKind !== "SELECTED_INTERFACE"
+    // The recommendation comes from ListCaptureAdapters, which the app reads
+    // again on its own events (a start, a capture state, a region), not on the
+    // status poll; after a login the Collector may recommend the card that now
+    // carries the game. So when the measured path, the card read or its open
+    // failures change during a capture with a card that failed to open (the only
+    // time listeningElsewhere can hold), the list is read again with the status,
+    // and listeningElsewhere waits for that answer instead of weighing the card
+    // against the old recommendation (audit 2026-12-02, RV-QML L-5).
+    readonly property string pathFacts: [chain.pathKind, chain.adapterId, chain.captureOpenFailures].join("|")
+    property string adaptersReadFor: ""
+    readonly property bool adaptersFresh: chain.adaptersReadFor === chain.pathFacts
+    function readAdaptersAgain() {
+        if (Runtime.app.capturing && chain.captureOpenFailures > 0 && !chain.adaptersFresh)
+            Runtime.app.refreshStatus()
+    }
+    onPathFactsChanged: Qt.callLater(chain.readAdaptersAgain)
+    Component.onCompleted: Qt.callLater(chain.readAdaptersAgain)
+    property Connections adapterListWatch: Connections {
+        target: Runtime.app
+        function onAdaptersChanged() { chain.adaptersReadFor = chain.pathFacts }
+    }
     // 网卡选择 (CaptureAdapterPicker): while the game runs and the Collector
-    // either refused to pick a card or cannot map the game's connections to
-    // one, and nothing else owns the problem - a running recovery is the
-    // Collector's own search, and a capture that reads data has no card
-    // problem. The stale-card notice, with its one-click answer, is weighed by
-    // CaptureNotices.
+    // either refused to pick a card, cannot map the game's connections to one,
+    // or listens on another card because the game's could not be opened, and
+    // nothing else owns the problem - a running recovery is the Collector's own
+    // search, and a capture that reads the game has no card problem. A refusal
+    // after every card of the plan failed to open is not offered the cards
+    // when all of them were tried (noAdapterOpens). The stale-card notice, with
+    // its one-click answer, takes its place (adapterPickerShown).
     readonly property bool adapterChoiceOffered: chain.gameRunning && !chain.choosingGame
         && chain.npcapReady && !Runtime.app.validationActive
         && chain.pathRecoveryState !== "RECOVERING"
-        && (chain.adapterRefused || (chain.pathNeedsChoice && (!Runtime.app.capturing || chain.silent)))
+        && ((chain.adapterRefused && !chain.noAdapterOpens)
+            || (chain.pathNeedsChoice && (!Runtime.app.capturing || chain.silent))
+            || chain.listeningElsewhere)
+    // The stale-card notice (CaptureNotices): the remembered card now carries no
+    // game traffic and the Collector recommends another, while the player can
+    // act on it (a maintainer, or a Collector that leaves path actions to the
+    // player). Not after every card failed to open: the notice would offer a
+    // card that has just failed.
+    readonly property bool staleNoticeShown: (chain.maintainer
+            || (chain.pathRecoveryState !== "NONE" && chain.pathRecoveryState !== "RECOVERING"))
+        && !chain.adapterOpenFailed && chain.adapterStale && chain.recommendedAdapterId.length > 0
+    // 网卡选择 is on the page: offered, and not answered by the stale-card
+    // notice. The hero and the 网卡 node point at it only then (audit
+    // 2026-12-02, RV-QML L-4).
+    readonly property bool adapterPickerShown: chain.adapterChoiceOffered && !chain.staleNoticeShown
     readonly property bool silent: Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent
                                    || Runtime.app.recording.silent
     readonly property bool recovering: Runtime.app.recording.recovering
@@ -216,6 +303,10 @@ QtObject {
         }
         if (chain.adapterStale && chain.pathActionAvailable && !chain.adapterOpenFailed)
             return [qsTr("之前选择的网卡收不到游戏数据 · 请查看下方提示"), "bad"]
+        // Every card was tried and none opened: the Collector's sentence asks for
+        // a choice below, which is not offered then (audit 2026-12-02, K2-2).
+        if (chain.noAdapterOpens)
+            return [qsTr("暂时无法读取游戏数据 · Npcap 未能打开任何一张网卡"), "bad"]
         if (chain.errorCode.length > 0) {
             // This build's wording for a code it knows, else the Collector's own
             // sentence, else the generic line; never the raw token.
@@ -229,6 +320,9 @@ QtObject {
             return [qsTr("暂时不会自动记录 · 见上方说明"), "bad"]
         if (chain.adapterId.length === 0 || !Runtime.app.capturing)
             return [qsTr("正在启动监听…"), "wait"]
+        // Listening, but not on the card the game uses: not ready, not failed.
+        if (chain.listeningElsewhere)
+            return [qsTr("游戏使用的网卡暂时无法监听，正在监听另一张网卡 · 见上方说明"), "warn"]
         return [qsTr("游戏、驱动、网卡和版本支持均已就绪"), "ok"]
     }
     readonly property var summaryLine: chain.summary()
@@ -252,8 +346,10 @@ QtObject {
             return qsTr("自动寻找中")
         if (chain.adapterId.length === 0)
             return qsTr("未选择")
+        // The card's name is in ListCaptureAdapters only: CaptureStatus carries
+        // its id, no description.
         const row = chain.adapterRow
-        const name = (row && (row.friendly_name || row.description)) || chain.capture.adapter_description
+        const name = row && (row.friendly_name || row.description)
         if (name)
             return name
         // The opaque id is a maintainer's detail.
@@ -263,8 +359,11 @@ QtObject {
     function adapterTone() {
         if (chain.recovering)
             return "off"
-        if (chain.adapterStale || chain.silent || chain.adapterChoiceOffered)
+        if (chain.adapterStale || chain.silent || chain.adapterChoiceOffered || chain.listeningElsewhere)
             return "warn"
+        // Every card of the plan failed to open.
+        if (chain.noAdapterOpens)
+            return "bad"
         return chain.adapterId.length > 0 && Runtime.app.capturing ? "ok" : "off"
     }
 
@@ -272,7 +371,7 @@ QtObject {
         if (chain.choosingGame)
             return qsTr("等待选择游戏")
         if (chain.maintainer)
-            return chain.profile.profile_id || chain.capture.profile_id || qsTr("无")
+            return chain.profile.profile_id || qsTr("无")
         // Plain words a player can read, never an id.
         if (!chain.gameRunning && chain.buildUnknown)
             return qsTr("待游戏启动")
@@ -361,9 +460,15 @@ QtObject {
             value: chain.adapterValue(),
             sub: chain.recovering ? qsTr("自动寻找中")
                  : chain.adapterStale ? qsTr("之前选择的网卡收不到游戏数据")
-                 : chain.adapterChoiceOffered ? qsTr("请在下方选择网卡")
+                 : chain.listeningElsewhere ? qsTr("游戏使用的网卡打不开，正在监听这一张")
+                 : chain.noAdapterOpens ? qsTr("所有网卡都没能打开")
+                 : chain.adapterPickerShown ? qsTr("请在下方选择网卡")
                  : Runtime.app.captureSettings.adapter_id ? qsTr("已保存网卡偏好")
-                 : chain.silent ? "" : qsTr("自动选择（有 FF14 连接）"),
+                 : chain.silent ? ""
+                 // The FF14 connection is claimed only for the card the
+                 // Collector recommends (audit 2026-12-02, K2-1).
+                 : chain.adapterRow && chain.adapterRow.recommended === true
+                 ? qsTr("自动选择（有 FF14 连接）") : qsTr("自动选择"),
             tone: chain.adapterTone()
         },
         {

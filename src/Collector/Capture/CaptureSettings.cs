@@ -35,8 +35,9 @@ namespace MentorRecorder.Collector.Capture;
 /// </param>
 /// <param name="UpdateCheckEnabled">
 /// Whether the software asks once a day whether a newer version has been published
-/// (docs/privacy-boundary.md §8.4). On by default. Notification only: nothing is ever downloaded
-/// or run, and turning it off stops every check.
+/// (docs/privacy-boundary.md §8.4). On by default. A check only tells the user that a newer
+/// version exists: its installer is downloaded only when the user asks for it, and started only
+/// when the user then chooses to install (§8.6). Turning it off stops every check.
 /// </param>
 public sealed record CaptureSettingsSnapshot(
     bool FollowGame,

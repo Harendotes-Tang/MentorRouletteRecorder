@@ -7,6 +7,7 @@ from collections import defaultdict
 from itertools import groupby
 import json
 from pathlib import Path
+import sys
 
 from derive_fields import EvidenceError, load_evidence
 
@@ -109,11 +110,20 @@ def main():
         territories = {d["territory_id"] for d in catalog["duties"] if d["enabled"] and d["territory_id"]}
         evidence = load_evidence(args.export)
         sessions = replay(evidence, territories)
-        notes = shape_notes(evidence.observations)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f"Cannot replay evidence: {error}\n")
+    # The comparison with the candidate profile in this checkout is a diagnostic only. The replay
+    # does not depend on it, so a profile that was retired after promotion or reshaped leaves the
+    # result standing: "shape_notes" is null and one note says why.
+    try:
+        notes, unavailable = shape_notes(evidence.observations), None
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        notes, unavailable = None, error
     print(json.dumps({"status": "ANALYSIS_ONLY", "source_sha256": evidence.source_sha256,
                       "sessions": sessions, "shape_notes": notes}, indent=2))
+    if unavailable is not None:
+        print(f"Note: the replay above stands; the export was not compared with the candidate profile "
+              f"{PROFILE_ID} because it could not be read: {unavailable}", file=sys.stderr)
 
 
 if __name__ == "__main__":

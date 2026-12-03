@@ -38,15 +38,23 @@ namespace MentorRecorder.Collector.Import;
 /// whole-file key: 1.8.0 stored its imports under the own-content key, and a 职业 text that only a Traditional job name
 /// resolves now named no job then (re-review 2026-11-03 RV2-3); null otherwise.
 /// </param>
+/// <param name="LegacyRegionlessFingerprints">
+/// <paramref name="LegacyFingerprint"/> (and its pre-alias job form) over the facts the row had without a region, when it
+/// now has one: an earlier version read a file without a 区服 column as UNKNOWN, and the Desktop's re-check gives such a
+/// row its default region afterwards. The region it gets later is not part of the identity that version stored
+/// (audit 2026-12-02, H2-1); empty otherwise.
+/// </param>
 internal sealed record ImportCandidate(int RowNumber, JsonObject Input, MentorRun? Run,
     bool HasStableId, IReadOnlySet<string> ComparedFields, IReadOnlyList<ImportRowText> Errors, IReadOnlyList<ImportRowText> Warnings,
     string? LegacyFingerprint = null, string? PreAliasFingerprint = null,
     IReadOnlyList<string>? PreviousDutyNameFingerprints = null, IReadOnlyList<string>? RegionalFingerprints = null,
-    string? PreAliasKeyFingerprint = null, BlankImportIdentity? BlankIdentity = null)
+    string? PreAliasKeyFingerprint = null, BlankImportIdentity? BlankIdentity = null,
+    IReadOnlyList<string>? LegacyRegionlessFingerprints = null)
 {
     internal IEnumerable<string> PreviousFingerprints()
     {
         if (LegacyFingerprint is { } legacy) yield return legacy;
+        foreach (var value in LegacyRegionlessFingerprints ?? []) yield return value;
         if (PreAliasFingerprint is { } preAlias) yield return preAlias;
         if (PreAliasKeyFingerprint is { } preAliasKey) yield return preAliasKey;
         foreach (var value in PreviousDutyNameFingerprints ?? []) yield return value;
@@ -245,6 +253,16 @@ internal static class RunImportCandidateNormalizer
                 suppliedDutyCategory, identity, jobBeforeAliases);
             var legacyFingerprint = stable || legacySourceKey is null ? null
                 : Hash(string.Join('\n', sourceKind, recordSourceName ?? string.Empty, legacySourceKey, signature));
+            IReadOnlyList<string> legacyRegionless = [];
+            if (legacyFingerprint is not null && run.Region != Region.Unknown)
+            {
+                var legacyIdentity = string.Join('\n', sourceKind, recordSourceName ?? string.Empty, legacySourceKey);
+                var regionless = InRegion(run, Region.Unknown, dutyName, hasExplicitContentId, suppliedTerritoryId, suppliedDutyCategory);
+                legacyRegionless = jobBeforeAliases == jobId
+                    ? [Hash(legacyIdentity + '\n' + Facts(regionless))]
+                    : [Hash(legacyIdentity + '\n' + Facts(regionless)),
+                        Hash(legacyIdentity + '\n' + Facts(regionless with { JobId = (int?)jobBeforeAliases }))];
+            }
             // job_id is one of the hashed facts: a 职业 text 1.7.3 resolved otherwise gave the row other facts then (RV5-3).
             var preAliasFingerprint = jobBeforeAliases == jobId ? null
                 : Hash(string.Join('\n', sourceKind, recordSourceName ?? string.Empty,
@@ -301,7 +319,8 @@ internal static class RunImportCandidateNormalizer
                 if (moodText is not null) input["reflection_mood"] = ReflectionText.Format(mood);
             }
             return new ImportCandidate(row.RowNumber, input, run, stable, comparedFields, errors, warnings, legacyFingerprint,
-                preAliasFingerprint, previousDutyNameFingerprints, regionalFingerprints, preAliasKeyFingerprint, blankIdentity);
+                preAliasFingerprint, previousDutyNameFingerprints, regionalFingerprints, preAliasKeyFingerprint, blankIdentity,
+                legacyRegionless);
         }
         catch (Exception failure) when (failure is CollectorException or FormatException or ArgumentException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
         {
@@ -324,21 +343,28 @@ internal static class RunImportCandidateNormalizer
         var fingerprints = new List<string>(4);
         foreach (var other in new[] { Region.Cn, Region.Global, Region.Tc, Region.Unknown }.Where(region => region != run.Region))
         {
-            var byName = hasExplicitContentId || dutyName is null ? null : DutyCatalog.Default.FindByName(dutyName, other);
-            var contentId = hasExplicitContentId ? run.ContentId : byName?.ContentId;
-            var duty = byName ?? DutyCatalog.Default.Find(contentId, other);
-            var regional = run with
-            {
-                Region = other, ContentId = contentId,
-                TerritoryId = suppliedTerritoryId ?? duty?.TerritoryId,
-                DutyName = dutyName ?? duty?.LocalizedName,
-                DutyCategory = suppliedDutyCategory ?? duty?.DutyCategory,
-            };
+            var regional = InRegion(run, other, dutyName, hasExplicitContentId, suppliedTerritoryId, suppliedDutyCategory);
             fingerprints.Add(Hash(identity + '\n' + Facts(regional)));
             if (other == Region.Unknown && jobBeforeAliases != run.JobId)
                 fingerprints.Add(Hash(identity + '\n' + Facts(regional with { JobId = jobBeforeAliases is null ? null : (int)jobBeforeAliases })));
         }
         return fingerprints;
+    }
+
+    /// <summary>The run as a preview in <paramref name="region"/> resolves it: the duty identity and its catalogue facts.</summary>
+    private static MentorRun InRegion(MentorRun run, Region region, string? dutyName, bool hasExplicitContentId,
+        int? suppliedTerritoryId, string? suppliedDutyCategory)
+    {
+        var byName = hasExplicitContentId || dutyName is null ? null : DutyCatalog.Default.FindByName(dutyName, region);
+        var contentId = hasExplicitContentId ? run.ContentId : byName?.ContentId;
+        var duty = byName ?? DutyCatalog.Default.Find(contentId, region);
+        return run with
+        {
+            Region = region, ContentId = contentId,
+            TerritoryId = suppliedTerritoryId ?? duty?.TerritoryId,
+            DutyName = dutyName ?? duty?.LocalizedName,
+            DutyCategory = suppliedDutyCategory ?? duty?.DutyCategory,
+        };
     }
 
     /// <summary>

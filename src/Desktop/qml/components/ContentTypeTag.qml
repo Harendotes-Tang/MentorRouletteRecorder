@@ -42,6 +42,7 @@ Rectangle {
         Text {
             renderType: Theme.bodyRenderType
             visible: !root.iconOnly
+            textFormat: Text.PlainText
             text: root.label
             color: root.ink
             font.pixelSize: Theme.fs(11)

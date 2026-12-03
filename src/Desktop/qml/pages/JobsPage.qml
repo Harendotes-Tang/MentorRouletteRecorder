@@ -93,6 +93,28 @@ Item {
         function onCountChanged() { page.reloadRows() }
     }
 
+    // The table's bars rise one after another when the page is entered, within
+    // Theme.motionListReveal; bars a later reload builds (new statistics, a
+    // language switch) take their length without rising again (audit
+    // 2026-12-02, K3-3).
+    property bool barsEntering: false
+    signal barsEnter()
+    function enterBars() {
+        barsEntering = true
+        barsEntryWindow.restart()
+        barsEnter()
+    }
+    Timer {
+        id: barsEntryWindow
+        interval: Theme.motionListReveal
+        onTriggered: page.barsEntering = false
+    }
+    Connections {
+        target: roleCard.pageHost
+        enabled: roleCard.pageHost !== null
+        function onEntered() { page.enterBars() }
+    }
+
     Flickable {
         id: scroll
         anchors.fill: parent
@@ -336,18 +358,25 @@ Item {
                                     spacing: 8
 
                                     StatBar {
+                                        id: jobBar
+                                        objectName: "jobAttemptBar"
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: 8
                                         opacity: rowHover.hovered ? 1.0 : 0.92
                                         // The bars fill one after another, top row first.
-                                        growsIn: true
-                                        delay: Math.min(jobRow.index, 12) * Theme.motionRowStagger
+                                        growsIn: page.barsEntering
+                                        delay: jobBar.staggered(jobRow.index, page.rowsCache.length)
                                         ratio: Number(jobRow.modelData.attempt_count || 0)
                                                / Math.max(1, Runtime.app.jobs.maxAttemptCount)
+                                        Connections {
+                                            target: page
+                                            function onBarsEnter() { jobBar.grow() }
+                                        }
                                     }
 
                                     Text {
                                         Layout.preferredWidth: 28
+                                        textFormat: Text.PlainText
                                         text: String(jobRow.modelData.attempt_count || 0)
                                         color: Theme.textPrimary
                                         font.pixelSize: Theme.fs(12)
@@ -365,6 +394,7 @@ Item {
                                     objectName: "jobRowJoinedInProgress"
                                     Layout.preferredWidth: page.joinedColumnWidth
                                     Layout.minimumWidth: page.joinedColumnWidth
+                                    textFormat: Text.PlainText
                                     text: String(jobRow.modelData.joined_in_progress_count || 0)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(12)
@@ -377,6 +407,7 @@ Item {
                                 Text {
                                     Layout.preferredWidth: page.rateColumnWidth
                                     Layout.minimumWidth: page.rateColumnWidth
+                                    textFormat: Text.PlainText
                                     text: Runtime.fmt.percent(jobRow.modelData.completion_rate)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(12)
@@ -389,6 +420,7 @@ Item {
                                 Text {
                                     Layout.preferredWidth: page.durationColumnWidth
                                     Layout.minimumWidth: page.durationColumnWidth
+                                    textFormat: Text.PlainText
                                     text: Runtime.fmt.duration(jobRow.modelData.avg_duration_ms)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(12)

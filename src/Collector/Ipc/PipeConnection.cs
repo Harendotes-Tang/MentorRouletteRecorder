@@ -35,18 +35,47 @@ public sealed class PipeConnection
     /// Deferred requests one connection may have unanswered - still being worked on, or answered and
     /// not yet written. Service admission limits do not cover replies queued behind a peer that keeps
     /// sending but never reads. A request past this limit closes the connection, which also cancels
-    /// every outstanding reply. All of a connection's unanswered <c>CheckUpdateNow</c> count as one:
-    /// they wait on the same update check (<see cref="Update.UpdateCheckService.CheckNowIfAllowedAsync"/>
-    /// joins the one in flight), so pressing 立即检查 again cannot push a legitimate peer to the limit
-    /// (audit 2026-10-20, G-1). All of its unanswered whole-file jobs
-    /// (<see cref="MessageDispatcher.FileJobMessageTypes"/>: exports, the backup, the diagnostics report, the
-    /// candidate evidence) count as one too: they run one at a time on one slot, so a backup waiting behind an
-    /// export takes no slot of its own (audit 2026-11-26, RB-2). Each of the two groups is held to the same
-    /// limit among its own members. A legitimate peer has at most four sentences, the integrity check, an
-    /// import, the update check, the file-job slot, a batch change over a staged selection and one 提醒与宏
-    /// request outstanding: ten.
+    /// every outstanding reply: the last defence against a peer that never reads.
+    ///
+    /// Some kinds count together as one slot (<see cref="GroupOf"/>). All of a connection's unanswered
+    /// <c>CheckUpdateNow</c>: they wait on the same update check
+    /// (<see cref="Update.UpdateCheckService.CheckNowIfAllowedAsync"/> joins the one in flight; audit 2026-10-20,
+    /// G-1). All of its whole-file jobs (<see cref="MessageDispatcher.FileJobMessageTypes"/>): they run one at a
+    /// time on one slot (audit 2026-11-26, RB-2). These two groups are held to this same limit among their own
+    /// members. All of its <c>DutyCommunity</c> requests, its batch changes over a staged selection and its
+    /// region-move previews over a staged selection: nothing else bounds how many of these a client sends,
+    /// so each kind has a small limit of its own (<see cref="MaxCommunityRequests"/>,
+    /// <see cref="MaxStagedBatches"/>, <see cref="MaxStagedRegionPreviews"/>), and one more of that kind is
+    /// refused with the retryable <c>ERR_DB_BUSY</c> instead of closing the connection (audit 2026-12-02,
+    /// G2-2 / G1-1).
+    ///
+    /// The most a legitimate peer holds at once: four sentences (one being spoken and three queued; a fifth is
+    /// refused at once), the integrity check, an import, a history selection being frozen, and one slot each
+    /// for the update check, the file jobs, 提醒与宏, staged batches and the staged preview - twelve. Every other
+    /// deferred refusal (a second integrity check, import or freeze) is answered at once and leaves its slot
+    /// as soon as the peer reads it; the limit leaves room for those.
     /// </summary>
-    public const int MaxDeferredResponses = 10;
+    public const int MaxDeferredResponses = 16;
+
+    /// <summary>
+    /// Unanswered <c>DutyCommunity</c> requests one connection may hold; one more is refused, not queued. The
+    /// 提醒与宏 dialog keeps a few network requests in flight (the shared library, likes, a submission's state,
+    /// the sign-in); this is twice what opening it twice at once sends.
+    /// </summary>
+    public const int MaxCommunityRequests = 8;
+
+    /// <summary>
+    /// Unanswered batch changes over a staged selection one connection may hold; one more is refused, not queued
+    /// behind them on the database. Room for one batch and the retry of it the Desktop sends after its own timeout.
+    /// </summary>
+    public const int MaxStagedBatches = 2;
+
+    /// <summary>
+    /// Unanswered region-move previews over a staged selection one connection may hold. A preview closed before it
+    /// answered keeps running; a newer one is refused until it ends, instead of queueing behind it on the
+    /// database (the Desktop ignores the older answer).
+    /// </summary>
+    public const int MaxStagedRegionPreviews = 1;
 
     private const string UpdateCheckMessageType = "CheckUpdateNow";
 
@@ -117,11 +146,19 @@ public sealed class PipeConnection
         finally
         {
             await connectionScope.CancelAsync().ConfigureAwait(false);
-            if (subscriptions.Count > 0 || deferred.Requests.Count > 0 || deferred.UpdateChecks.Count > 0 ||
-                deferred.FileJobs.Count > 0)
+            if (deferred.CutAtLimit)
             {
-                await Task.WhenAll(subscriptions.Concat(deferred.Requests).Concat(deferred.UpdateChecks)
-                    .Concat(deferred.FileJobs)).ConfigureAwait(false);
+                // No reply is written once the connection is cancelled, so the pipe has nothing left to
+                // carry: close it now, and the peer sees the disconnect at once instead of a silent pipe
+                // until the slowest deferred task returns (audit 2026-12-02, I5-2). The tasks themselves
+                // still run to their end below, so an admitted change commits or rolls back whole and
+                // its receipt answers the retry.
+                await CloseStreamAsync().ConfigureAwait(false);
+            }
+
+            if (subscriptions.Count > 0 || deferred.Any)
+            {
+                await Task.WhenAll(subscriptions.Concat(deferred.All)).ConfigureAwait(false);
             }
         }
     }
@@ -151,6 +188,15 @@ public sealed class PipeConnection
                 IpcEnvelope.TryPeekRequestId(body) ?? ZeroUuid, IpcEnvelope.ErrorMessageType, ex);
         }
 
+        // A request that only reads waits briefly for the database here on the read loop: a staged batch,
+        // a region-move preview, an import or a purge holds it for seconds, and a request waiting behind
+        // it would hold every status poll behind itself too. Such a request is refused with the
+        // retryable ERR_DB_BUSY instead, and the Desktop asks again (audit 2026-12-02, G2-1). Every
+        // other request waits as it always did: a refusal part-way through one that changes something
+        // would lose the rest of it (MessageDispatcher.ReadOnlyMessageTypes; RV-C1, RV-C2).
+        using var boundedWaits = MessageDispatcher.ReadOnlyMessageTypes.Contains(request.MessageType)
+            ? _dispatcher.Host.Database.BoundGateWaits()
+            : (Storage.SqliteDatabase.GateWaitScope?)null;
         try
         {
             if (string.Equals(request.MessageType, "SubscribeLiveEvents", StringComparison.Ordinal))
@@ -164,27 +210,31 @@ public sealed class PipeConnection
                 // Answered later, on its own, so a sentence waiting for the speech service does not
                 // hold up the status polls behind it on this same connection. Finished answers are
                 // dropped here; the rest are awaited when the connection closes.
-                deferred.Requests.RemoveAll(task => task.IsCompleted);
-                deferred.UpdateChecks.RemoveAll(task => task.IsCompleted);
-                deferred.FileJobs.RemoveAll(task => task.IsCompleted);
-                var group = string.Equals(request.MessageType, UpdateCheckMessageType, StringComparison.Ordinal)
-                    ? deferred.UpdateChecks
-                    : MessageDispatcher.FileJobMessageTypes.Contains(request.MessageType) ? deferred.FileJobs : null;
-                var full = group is { Count: > 0 }
-                    ? group.Count >= MaxDeferredResponses
-                    : deferred.Requests.Count + (deferred.UpdateChecks.Count > 0 ? 1 : 0) +
-                        (deferred.FileJobs.Count > 0 ? 1 : 0) >= MaxDeferredResponses;
+                deferred.DropFinished();
+                var group = GroupOf(request.MessageType);
+                var members = group is { } kind ? deferred.Members(kind.Name) : null;
+                if (group is { RefuseOverLimit: true } limited && members!.Count >= limited.Limit)
+                {
+                    // A kind nothing else bounds: one more of it is refused, and this connection stays.
+                    return IpcEnvelope.Failure(request.RequestId, request.MessageType,
+                        new CollectorException(ErrorCodes.DbBusy, CollectorTexts.IpcSameKindBusy(), retryable: true));
+                }
+
+                var full = members is { Count: > 0 }
+                    ? members.Count >= group!.Value.Limit
+                    : deferred.Slots >= MaxDeferredResponses;
                 if (full)
                 {
                     // Do not enqueue even a refusal: it would wait behind the same blocked
                     // writer. Disconnect before dispatching this request; previously admitted
                     // mutations retain their normal transaction and durable-retry semantics.
                     _log?.Invoke("closing connection after reaching the deferred response limit", null);
+                    deferred.CutAtLimit = true;
                     connectionScope.Cancel();
                     return null;
                 }
 
-                (group ?? deferred.Requests).Add(RespondLaterAsync(channel, request, connectionScope.Token));
+                (members ?? deferred.Requests).Add(RespondLaterAsync(channel, request, connectionScope.Token));
                 return null;
             }
 
@@ -211,16 +261,73 @@ public sealed class PipeConnection
     }
 
     /// <summary>
-    /// A connection's deferred answers still outstanding: update checks and whole-file jobs apart, because each group
-    /// together holds one slot (<see cref="MaxDeferredResponses"/>).
+    /// The kinds of deferred request that hold one slot together (<see cref="MaxDeferredResponses"/>): their
+    /// group, how many of them the connection may hold, and whether one more is refused (otherwise it
+    /// closes the connection). Null for a kind whose every request holds a slot of its own.
     /// </summary>
+    /// <param name="messageType">A deferred request's message type (<see cref="MessageDispatcher.ShouldDefer"/>).</param>
+    private static DeferredGroup? GroupOf(string messageType) => messageType switch
+    {
+        UpdateCheckMessageType => new DeferredGroup("update", MaxDeferredResponses, RefuseOverLimit: false),
+        _ when MessageDispatcher.FileJobMessageTypes.Contains(messageType) =>
+            new DeferredGroup("file", MaxDeferredResponses, RefuseOverLimit: false),
+        "DutyCommunity" => new DeferredGroup("community", MaxCommunityRequests, RefuseOverLimit: true),
+        // Deferred only with a staged selection, so these are the staged forms.
+        "BatchMutateRuns" => new DeferredGroup("batch", MaxStagedBatches, RefuseOverLimit: true),
+        "PreviewRunRegionMigration" => new DeferredGroup("preview", MaxStagedRegionPreviews, RefuseOverLimit: true),
+        _ => null,
+    };
+
+    private readonly record struct DeferredGroup(string Name, int Limit, bool RefuseOverLimit);
+
+    /// <summary>A connection's deferred answers still outstanding: one slot each, or grouped (<see cref="GroupOf"/>).</summary>
     private sealed class Deferred
     {
+        private readonly Dictionary<string, List<Task>> _groups = new(StringComparer.Ordinal);
+
         public List<Task> Requests { get; } = new();
 
-        public List<Task> UpdateChecks { get; } = new();
+        /// <summary>The connection was closed at <see cref="MaxDeferredResponses"/>.</summary>
+        public bool CutAtLimit { get; set; }
 
-        public List<Task> FileJobs { get; } = new();
+        /// <summary>Slots held: one per ungrouped request, one per group with any member.</summary>
+        public int Slots => Requests.Count + _groups.Values.Count(group => group.Count > 0);
+
+        public bool Any => Requests.Count > 0 || _groups.Values.Any(group => group.Count > 0);
+
+        public IEnumerable<Task> All => Requests.Concat(_groups.Values.SelectMany(group => group));
+
+        public List<Task> Members(string group)
+        {
+            if (!_groups.TryGetValue(group, out var members))
+            {
+                members = new List<Task>();
+                _groups.Add(group, members);
+            }
+
+            return members;
+        }
+
+        public void DropFinished()
+        {
+            Requests.RemoveAll(task => task.IsCompleted);
+            foreach (var group in _groups.Values)
+            {
+                group.RemoveAll(task => task.IsCompleted);
+            }
+        }
+    }
+
+    private async Task CloseStreamAsync()
+    {
+        try
+        {
+            await _stream.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            _log?.Invoke("the pipe could not be closed at once", null);
+        }
     }
 
     private async Task RespondLaterAsync(FrameChannel channel, IpcRequest request, CancellationToken cancellationToken)

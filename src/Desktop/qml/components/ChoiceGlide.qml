@@ -38,12 +38,16 @@ MotionSelectionSlide {
     // or resizes (a chip widening for its tick, a row reflowing) is followed in place.
     property Item placedFor: null
 
+    function optionStyle(name, fallback) {
+        return glide.current && name in glide.current ? glide.current[name] : fallback
+    }
+
     animated: Theme.motion
     shown: glide.current !== null && glide.chosenBox.width > 0 && glide.chosenBox.height > 0
-    radius: glide.current && glide.current.plateRadius !== undefined ? glide.current.plateRadius : Theme.radiusS
+    radius: glide.optionStyle("plateRadius", Theme.radiusS)
     color: Theme.accentMuted
-    border.width: glide.current && glide.current.plateBorderWidth !== undefined ? glide.current.plateBorderWidth : 0
-    border.color: glide.current && glide.current.plateBorderColor !== undefined ? glide.current.plateBorderColor : Theme.accent
+    border.width: glide.optionStyle("plateBorderWidth", 0)
+    border.color: glide.optionStyle("plateBorderColor", Theme.accent)
 
     function findChosen(item) {
         if (!item)

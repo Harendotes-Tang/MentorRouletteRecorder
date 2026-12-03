@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // A brushed-metal voice button: a disc with a conic sheen that turns slowly
@@ -67,7 +68,8 @@ Item {
     }
     NumberAnimation { id: tinting; target: root; property: "tint" }
     onAnimatedChanged: if (!animated) { tinting.stop(); tint = active ? 1 : 0 }
-    onTintChanged: disc.requestPaint()
+    // The disc is painted in `metal`, which follows `tint`, `color` and `activeColor`.
+    onMetalChanged: disc.requestPaint()
 
     SequentialAnimation on breath {
         running: root.moving

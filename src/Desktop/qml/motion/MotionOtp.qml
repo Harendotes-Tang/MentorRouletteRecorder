@@ -53,7 +53,8 @@ Item {
     property bool demo: false
     property string demoCode: "482913"
     readonly property int focusIndex: focused && !verified && value.length < length ? value.length : -1
-    readonly property bool presentable: visible && (!Window.window || Window.window.visible)
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
     readonly property bool moving: animated && presentable
     property bool _ready: false
 
@@ -127,6 +128,17 @@ Item {
                             unconfirm.restart()
                         }
                     }
+                    // Hidden or with motion turned off mid-way: the end state at once,
+                    // the same one the instant path gives.
+                    function onMovingChanged() {
+                        if (root.moving)
+                            return
+                        enter.stop(); leave.stop(); confirm.stop(); unconfirm.stop()
+                        slot.roll = 0
+                        slot.pop = 1
+                        slot.hop = 0
+                        slot.done = root.verified ? 1 : 0
+                    }
                 }
 
                 ParallelAnimation {
@@ -143,7 +155,9 @@ Item {
                     PauseAnimation { duration: root.value.length === 0 ? (root.length - 1 - slot.index) * root.clearStagger : 0 }
                     ParallelAnimation {
                         NumberAnimation { target: slot; property: "roll"; from: 1; to: 0; duration: root.rollDuration; easing.type: Easing.InCubic }
-                        NumberAnimation { target: slot; property: "done"; to: 0; duration: root.rollDuration }
+                        // The fill follows `verified` only: a box emptied while the code
+                        // stays verified keeps its fill, as it does without motion.
+                        NumberAnimation { target: slot; property: "done"; to: root.verified ? 1 : 0; duration: root.rollDuration }
                         SequentialAnimation {
                             NumberAnimation { target: slot; property: "pop"; to: 0.82; duration: root.rollDuration * 0.5; easing.type: Easing.InCubic }
                             NumberAnimation { target: slot; property: "pop"; to: 1; duration: root.popDuration; easing.type: Easing.OutBack }
@@ -194,6 +208,7 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: (parent.height - height) / 2 + (slot.way > 0 ? -(1 - slot.roll) : (1 - slot.roll)) * parent.height
                         text: slot.leaving
+                        textFormat: Text.PlainText
                         font: root.font
                         color: slot.mix(root.digitColor, root.verifiedDigitColor, slot.done)
                     }
@@ -201,6 +216,7 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: (parent.height - height) / 2 + (slot.way > 0 ? slot.roll * parent.height : 0)
                         text: slot.shown
+                        textFormat: Text.PlainText
                         font: root.font
                         color: slot.mix(root.digitColor, root.verifiedDigitColor, slot.done)
                     }
@@ -228,6 +244,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             y: -status.at * status.height
             text: root.hint
+            textFormat: Text.PlainText
             font: root.statusFont
             color: root.statusColor
         }
@@ -246,6 +263,7 @@ Item {
             }
             Text {
                 text: root.verifiedText
+                textFormat: Text.PlainText
                 font: root.statusFont
                 color: root.statusColor
             }

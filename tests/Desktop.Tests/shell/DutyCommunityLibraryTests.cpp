@@ -1,5 +1,5 @@
 // 副本提醒与导随宏's shared library tab: entries that read alike folded under the first one,
-// the job filter, each entry's 👍 on GitHub, and the 收藏 star of the local tab.
+// the job filter and each entry's 👍 on GitHub. (The 收藏 star is in DutyCommunityInteraction.)
 //
 // The scene is the statistics float's (StatisticsSceneFixture.h), opened on Main.qml.
 
@@ -11,7 +11,6 @@
 
 #include <QApplication>
 #include <QClipboard>
-#include <QColor>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFont>
@@ -39,7 +38,6 @@ private Q_SLOTS:
     void reopeningKeepsTheActiveRefresh();
     void changedLocalPageIsReadAgainFromTheStart();
     void localPageAcceptsOnlyValidOffsets();
-    void favoriteStarIsLucideAndFilledWhenChosen();
     void floatingNotesFollowTheEnteredDutyAndItsPhases();
     void floatingNotesEmptyStateOpensTheCommunityDialog();
     void floatingNotesInterleaveTrashAndBosses();
@@ -94,13 +92,6 @@ void refreshOverlayRun(Scene &scene, const char *state, int duty, int run, const
     if (phase)
         scene.backend.currentRunOverride.insert(QStringLiteral("duty_phase"), QString::fromLatin1(phase));
     scene.app->refreshAll();
-}
-
-/// The SVG an Image shows from a Lucide.js data: URL.
-QString svgOf(const QQuickItem *image)
-{
-    const QString source = image->property("source").toUrl().toString();
-    return QUrl::fromPercentEncoding(source.mid(source.indexOf(QLatin1Char(',')) + 1).toUtf8());
 }
 
 /// The visible items called `name` in the visual tree under `root` (list delegates are not
@@ -465,9 +456,9 @@ void DutyCommunityLibraryTests::floatingNotesApplyAutomaticStageWithoutHidingSta
     refreshOverlayRun(scene, "ENTERED_DUTY", 676, 802, "unknown");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
     QVERIFY(!scene.item(resume, true));
-    applyPhase("boss4");
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("开场"));
-    QVERIFY(scene.item(QStringLiteral("floatingDutyNotesNext"), true));
+    applyPhase("boss4"); // a value the module cannot place is not a detected stage
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
+    QVERIFY(!scene.item(bodyName(488), true) && scene.item(nextStage, true)->isEnabled());
     refreshOverlayRun(scene, "ENTERED_DUTY", 676, 806, "unknown");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
     QVERIFY(!scene.item(bodyName(482), true));
@@ -484,6 +475,8 @@ void DutyCommunityLibraryTests::floatingNotesApplyAutomaticStageWithoutHidingSta
     QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 1"));
     applyPhase("boss1");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 1 · 独爪妖禽"));
+    applyPhase("unknown"); // a decode gap: the stage is no longer known, never back to the first one
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
     applyPhase("trash2");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 2"));
     applyPhase("boss2");
@@ -500,10 +493,9 @@ void DutyCommunityLibraryTests::floatingNotesApplyAutomaticStageWithoutHidingSta
     refreshOverlayRun(scene, "IDLE", 0, 804);
     QTRY_VERIFY(!scene.item(QStringLiteral("floatingDutyNotes"), true));
 
-    refreshOverlayRun(scene, "ENTERED_DUTY", 32, 805);
+    refreshOverlayRun(scene, "ENTERED_DUTY", 32, 805); // no duty_phase: untracked, manual from the first stage
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 2 · 魔导炮艇"));
-    const auto next = QStringLiteral("floatingDutyNotesNext");
-    QVERIFY(scene.click(next));
+    QVERIFY(!scene.item(resume, true) && scene.click(nextStage));
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 3 · 尘世幻龙"));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
@@ -606,7 +598,9 @@ void DutyCommunityLibraryTests::communityPublicLibraryFoldsAndFilters()
     jobFilter->setProperty("options", many);
     jobFilter->setProperty("selection", QVariantList{QStringLiteral("J14")});
     QVariant shown;
-    QVERIFY(QMetaObject::invokeMethod(jobFilter, "listed", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, QString())));
+    // listed(term, kept): the panel passes the selection it took when it opened.
+    QVERIFY(QMetaObject::invokeMethod(jobFilter, "listed", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, QString()),
+                                      Q_ARG(QVariant, jobFilter->property("selection"))));
     QStringList values;
     for (const QVariant &option : qmlMap(shown).value(QStringLiteral("rows")).toList())
         values << option.toMap().value(QStringLiteral("value")).toString();
@@ -940,48 +934,6 @@ void DutyCommunityLibraryTests::changedLocalPageIsReadAgainFromTheStart()
     QVERIFY(QMetaObject::invokeMethod(dialog, "loadLocal"));
     QTRY_COMPARE(rowIds(dialog->property("localRows")), (QStringList{mockId(3), mockId(4)}));
     QCOMPARE(scene.backend.requestedCommunityOffsets, (QList<int>{0, 1, 0, 1}));
-}
-
-// 收藏 uses Lucide's star (owner, 2026-11-27), outlined until the entry is collected and then
-// filled in yellow, on the row and on the detail's button, which says 收藏 / 已收藏.
-void DutyCommunityLibraryTests::favoriteStarIsLucideAndFilledWhenChosen()
-{
-    const auto s = [](const char *text) { return QString::fromUtf8(text); };
-    Scene scene;
-    QObject *dialog = openCommunityDialog(scene);
-    QVERIFY2(dialog, qPrintable(scene.errors));
-    QVariantMap first;
-    for (const QVariant &row : qmlList(dialog->property("localRows")))
-        if (first.isEmpty() && !row.toMap().value(QStringLiteral("favorite")).toBool()) first = row.toMap();
-    QVERIFY(!first.isEmpty());
-    const QString id = qmlMap(first.value(QStringLiteral("content"))).value(QStringLiteral("id")).toString();
-    QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, id)));
-    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityDetailFavorite"), true));
-    QQuickItem *button = scene.item(QStringLiteral("dutyCommunityDetailFavorite"), true);
-    const auto icon = [&] { return button->findChild<QQuickItem *>(QStringLiteral("buttonIcon")); };
-    QCOMPARE(button->property("iconName").toString(), QStringLiteral("star"));
-    QCOMPARE(button->property("text").toString(), s("收藏"));
-    QVERIFY2(svgOf(icon()).contains(QStringLiteral("fill=\"none\"")), qPrintable(svgOf(icon())));
-    // The row's star shows on hover, on the open row and once collected. The rows are rebuilt
-    // when the list answers, so they are looked up again each time.
-    const auto stars = [&](bool filled) {
-        int n = 0;
-        for (QQuickItem *star : visibleNamed(scene.mainWindow()->contentItem(), QStringLiteral("dutyCommunityRowStar"))) {
-            const QString svg = svgOf(star);
-            n += svg.contains(QStringLiteral("M11.525 2.295")) && svg.contains(QStringLiteral("fill=\"none\"")) != filled;
-        }
-        return n;
-    };
-    QTRY_VERIFY(stars(false) >= 1);
-    const int filledBefore = stars(true);
-
-    QVERIFY(QMetaObject::invokeMethod(dialog, "toggleFavorite", Q_ARG(QVariant, first)));
-    QTRY_COMPARE(button->property("text").toString(), s("已收藏"));
-    QVERIFY(button->property("iconFilled").toBool());
-    const QString yellow = button->property("iconColor").value<QColor>().name(QColor::HexRgb);
-    QTRY_VERIFY2(svgOf(icon()).contains(QStringLiteral("fill=\"") + yellow + u'"'), qPrintable(svgOf(icon())));
-    QTRY_COMPARE(stars(true), filledBefore + 1);
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
 MR_DESKTOP_TEST_SUITE(DutyCommunityLibrary)

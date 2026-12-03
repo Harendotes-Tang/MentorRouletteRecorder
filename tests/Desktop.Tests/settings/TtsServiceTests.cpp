@@ -378,7 +378,7 @@ private Q_SLOTS:
     void appController_finishedLineCarriesTheRefreshedProgress();
     void appController_synchronousCompletionStatisticsKeepPromptBeforeSpeech_data();
     void appController_synchronousCompletionStatisticsKeepPromptBeforeSpeech();
-    void appController_lateCompletionStatisticsStaySilentAfterDisconnect();
+    void appController_lateCompletionStatisticsAfterDisconnectSpeakNoNumbers();
     void appController_speaksTheCollectorsAchievementProgress();
     void appController_ignoresReplayedAndOutOfOrderEvents();
     void appController_speaksTheDutyCarriedByTheStateEvent();
@@ -906,7 +906,7 @@ void TtsServiceTests::appController_synchronousCompletionStatisticsKeepPromptBef
     QCOMPARE(order, QStringList({QStringLiteral("prompt"), QStringLiteral("speech")}));
 }
 
-void TtsServiceTests::appController_lateCompletionStatisticsStaySilentAfterDisconnect()
+void TtsServiceTests::appController_lateCompletionStatisticsAfterDisconnectSpeakNoNumbers()
 {
     mr::AppSettings settings;
     const bool savedTts = settings.ttsEnabled();
@@ -933,9 +933,14 @@ void TtsServiceTests::appController_lateCompletionStatisticsStaySilentAfterDisco
     while (!backend.heldDashboardReplies.isEmpty()) {
         backend.heldDashboardReplies.takeFirst()->succeed({{QStringLiteral("achievement_progress"), 1413}});
         QCoreApplication::processEvents();
-        // Neither late answer may speak after this connection was lost.
-        QCOMPARE(spoke.count(), 0);
     }
+    // The event the Collector replays on reconnect is already seen, so the late answer is the
+    // only chance to say the run ended: the line is spoken once, but no number read on the lost
+    // connection is spoken (audit 2026-12-02, I1-4).
+    QCOMPARE(spoke.count(), 1);
+    QCOMPARE(spoke.at(0).at(0).toString(), QStringLiteral("finished"));
+    const QString line = spoke.at(0).at(1).toString();
+    QVERIFY2(!line.contains(QStringLiteral("1413")) && !line.contains(QStringLiteral("1400")), qPrintable(line));
 }
 
 /// 审查 OK-1：{progress} / {remaining} 是采集服务的 achievement_progress /

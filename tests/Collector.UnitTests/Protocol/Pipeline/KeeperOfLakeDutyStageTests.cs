@@ -63,13 +63,14 @@ public sealed class KeeperOfLakeDutyStageTests(ITestOutputHelper output)
             if (row.Sequence == 1961)
             {
                 EnterKeeper(pipeline);
-                Assert.Equal(recalibrate ? null : "unknown", pipeline.GetCurrentRun().DutyPhase);
+                // A build still learning its carriers reports the stage as unknown rather than leaving it out.
+                Assert.Equal("unknown", pipeline.GetCurrentRun().DutyPhase);
             }
 
             pipeline.Accept(recalibrate ? Relocate(row.Message) : row.Message);
             if (checkpoints.Remove(row.Sequence, out var phase))
             {
-                Assert.Equal(recalibrate ? null : phase, pipeline.GetCurrentRun().DutyPhase);
+                Assert.Equal(recalibrate && phase is not null ? "unknown" : phase, pipeline.GetCurrentRun().DutyPhase);
                 if (recalibrate && row.Sequence < 46305)
                     Assert.Null(new DutyStageCalibrationStore(database.Database.Path).Load(nextBuild, DutyStageRecipe.Keeper));
                 output.WriteLine($"seq={row.Sequence} phase={pipeline.GetCurrentRun().DutyPhase ?? "(unpublished)"}");
@@ -155,7 +156,8 @@ public sealed class KeeperOfLakeDutyStageTests(ITestOutputHelper output)
         Assert.False(stage.Observe(Arena(3_000, 1503, Countdown)));
         Assert.False(stage.Observe(Hit(3_100, Npc(24))));
         Assert.True(stage.Observe(Packet(0, [], 4_501) with { PreviousDecodeErrors = 1 }));
-        Assert.Null(stage.Phase);
+        Assert.Equal("unknown", stage.Phase); // Reported as not knowable, never left out.
+        Assert.False(stage.Observe(Packet(0, [], 4_600)));
     }
 
     [Theory]
@@ -201,7 +203,6 @@ public sealed class KeeperOfLakeDutyStageTests(ITestOutputHelper output)
         }
         Assert.False(stage.Observe(Death(35_001, Npc(24)))); // No release, or too late to pair with it.
 
-        Assert.False(stage.Observe(Arena(37_000, 1505, Countdown))); // Cannot skip to the next boss.
         Assert.False(stage.Observe(Arena(40_000, 1503, Countdown)));
         Assert.False(stage.Observe(Hit(40_300, Npc(124))));
         Assert.False(stage.Observe(Packet(0, [], 41_501))); // Still boss1, with a different instance.
@@ -212,6 +213,58 @@ public sealed class KeeperOfLakeDutyStageTests(ITestOutputHelper output)
 
         Assert.True(stage.Observe(Death(62_000, Npc(124))));
         Assert.Equal("trash2", stage.Phase);
+    }
+
+    /// <summary>
+    /// The boss died but its defeat was not confirmed: its death came too late after the release, or the
+    /// pull was ambiguous and bound no actor. The next boss's countdown proves the first one is over, so the
+    /// stage follows the next pull instead of staying on the first boss for the rest of the duty, and an
+    /// earlier arena never takes it back.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMissedDefeatGivesWayToTheNextBossesCountdown(bool ambiguousPull)
+    {
+        var stage = Started();
+        Assert.False(stage.Observe(Arena(3_000, 1503, Countdown)));
+        Assert.False(stage.Observe(Hit(3_100, Npc(24))));
+        if (ambiguousPull)
+            Assert.False(stage.Observe(Hit(3_200, Npc(25))));
+        Assert.True(stage.Observe(Packet(0, [], 4_501)));
+        var first = ambiguousPull ? "unknown" : "boss1";
+        Assert.Equal(first, stage.Phase);
+        Assert.False(stage.Observe(Arena(18_000, 1503, Sealed)));
+        Assert.False(stage.Observe(Arena(30_000, 1503, Released)));
+        Assert.False(stage.Observe(Death(35_001, Npc(24)))); // 5,001 ms after the release.
+        Assert.Equal(first, stage.Phase);
+
+        Assert.False(stage.Observe(Arena(60_000, 1505, Countdown)));
+        Assert.False(stage.Observe(Hit(60_100, Npc(48))));
+        Assert.True(stage.Observe(Packet(0, [], 61_501)));
+        Assert.Equal("boss2", stage.Phase);
+
+        Assert.False(stage.Observe(Arena(80_000, 1503, Countdown))); // Never back to an earlier arena.
+        Assert.False(stage.Observe(Hit(80_100, Npc(24))));
+        Assert.False(stage.Observe(Packet(0, [], 81_501)));
+        Assert.Equal("boss2", stage.Phase);
+    }
+
+    [Fact]
+    public void ALaterBossesSealWithoutItsCountdownStillMovesOn()
+    {
+        var stage = Started();
+        Assert.False(stage.Observe(Arena(3_000, 1503, Countdown)));
+        Assert.False(stage.Observe(Hit(3_100, Npc(24))));
+        Assert.True(stage.Observe(Packet(0, [], 4_501)));
+        Assert.Equal("boss1", stage.Phase);
+
+        Assert.False(stage.Observe(Arena(90_000, 1507, Released))); // A release alone proves nothing.
+        Assert.Equal("boss1", stage.Phase);
+        Assert.True(stage.Observe(Arena(100_000, 1507, Sealed)));
+        Assert.Equal("boss3", stage.Phase);
+        Assert.False(stage.Observe(Arena(110_000, 1505, Countdown)));
+        Assert.Equal("boss3", stage.Phase);
     }
 
     [Fact]
@@ -290,7 +343,7 @@ public sealed class KeeperOfLakeDutyStageTests(ITestOutputHelper output)
         Assert.True(stage.Observe(Relocate(Director(DutyStartSignal.CommencedCommand, 5400, 1_000))));
         var action = Packet(wire, EncodeAction(636, [(0, Npc(24), true)]), 2_000) with { SourceActor = Player };
         Assert.Equal(conflicts, stage.Observe(action));
-        Assert.Equal(conflicts ? null : "trash1", stage.Phase);
+        Assert.Equal(conflicts ? "unknown" : "trash1", stage.Phase);
         if (conflicts)
             return;
 

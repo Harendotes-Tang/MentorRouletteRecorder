@@ -207,6 +207,7 @@ MotionDialog {
 
                     Text {
                         text: eventRow.modelData.time_text || ""
+                        textFormat: Text.PlainText
                         color: Theme.textSecondary
                         font.pixelSize: Theme.fs(13)
                     }

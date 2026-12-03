@@ -257,6 +257,52 @@ public sealed class RunImportReimportTests
     }
 
     /// <summary>
+    /// Audit 2026-12-02, H2-1. A file without a 区服 column is read twice by the Desktop: the second reading sends the
+    /// candidates back with the default region and the own-content key of the first. The rows an earlier version
+    /// imported under the whole-file identity - or imported and purged since - stay recognised in that second reading
+    /// too, a row with a day and a row without any time alike: never new and ticked.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RowsImportedUnderTheWholeFileIdentityStayRecognisedWhenTheRecheckGivesThemARegion(bool purged)
+    {
+        using var fixture = new TestDatabase();
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var path = CsvPath(fixture);
+        const string text = "副本,职业,开始时间,结果\n" + Duty + ",战士,2026/9/1,通关\n" + Duty + ",骑士,,通关\n";
+        var committed = CommitAll(service, PreviewCsv(service, path, text));
+        var earlier = RewriteToWholeFileFingerprints(fixture, committed, path, run => run);
+        if (purged)
+        {
+            // As if both had been purged: their stored fingerprints survive only in the tombstones.
+            using (var command = fixture.Database.CreateCommand())
+            {
+                command.CommandText = "UPDATE run_import_metadata SET source_fingerprint = 'elsewhere-' || run_id;";
+                command.ExecuteNonQuery();
+            }
+            foreach (var fingerprint in earlier)
+                EarlierImports.Tombstone(fixture, Guid.NewGuid().ToString("D"), fingerprint);
+        }
+        var blocked = purged ? "conflict" : "duplicate";
+
+        var first = PreviewCsv(service, path, text);
+        var rechecked = WithRegion(service, first, "CN", path);
+        var checkedAgain = service.PreviewSource("CSV", rows: new JsonArray(rechecked["rows"]!.AsArray()
+            .Select(row => row!["candidate"]!.DeepClone()).ToArray()), timeZone: "+08:00", sourceName: Path.GetFileName(path));
+
+        foreach (var preview in new[] { first, rechecked, checkedAgain })
+        {
+            for (var index = 0; index < 2; index++)
+            {
+                Assert.Equal(blocked, Status(preview, index));
+                Assert.False(Row(preview, index)["can_import"]!.GetValue<bool>());
+            }
+        }
+        Assert.All(rechecked["rows"]!.AsArray(), row => Assert.Equal("CN", row!["run"]!["region"]!.GetValue<string>()));
+    }
+
+    /// <summary>
     /// Re-review 2026-10-21, RV5-3. 1.7.3 left a 职业 cell such as 白魔 unresolved (job_id null); the approved Chinese aliases
     /// now resolve it, and job_id is one of the facts a fingerprint hashes. A row imported, or imported and purged, under
     /// 1.7.3 must still be recognised when the same file comes back: duplicate when it is stored, conflict when only its

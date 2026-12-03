@@ -37,10 +37,13 @@ ColumnLayout {
     readonly property var stageChoices: {
         const choices = [{ key: "", label: qsTr("不限") },
                          { key: "custom", label: qsTr("自定义") }]
+        // The label follows the interface language; what is stored is one spelling for every
+        // language (the zh-CN source text), since an entry's text never depends on the language
+        // the app was showing when it was written.
         for (const number of [1, 2, 3]) {
-            for (const value of ["Trash " + number, "BOSS " + number]) {
+            for (const [value, stored] of [["Trash " + number, "小怪 " + number], ["BOSS " + number, "BOSS " + number]]) {
                 const phase = store.overlayPhase(value)
-                choices.push({ key: phase.key, label: phase.label })
+                choices.push({ key: phase.key, label: phase.label, value: stored })
             }
         }
         return choices
@@ -195,7 +198,7 @@ ColumnLayout {
         if (stageChoice === "custom")
             stageValue = stage.text
         else if (stageChoice !== loadedStageChoice)
-            stageValue = stageChoice ? stageChoices.find(choice => choice.key === stageChoice).label : ""
+            stageValue = stageChoice ? stageChoices.find(choice => choice.key === stageChoice).value : ""
         const stageChanged = stageValue !== loadedStage
         stageTooLong = stageChanged && stageValue.trim().length > 80
         stageInvalid = stageChanged && !Match.validText(stageValue.trim(), false)
@@ -239,11 +242,13 @@ ColumnLayout {
     }
 
     component Caption: Text {
+        textFormat: Text.PlainText
         renderType: Theme.bodyRenderType
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(12)
     }
     component Problem: Text {
+        textFormat: Text.PlainText
         renderType: Theme.bodyRenderType
         color: Theme.red
         font.pixelSize: Theme.fs(12)

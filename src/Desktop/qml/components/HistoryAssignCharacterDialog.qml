@@ -17,7 +17,8 @@ MotionDialog {
     // Region of the ticked records, which the list is narrowed to: a record can only go to a
     // character of its own region. "MIXED" when they span regions: no character fits them all.
     // Both follow the ticks while the dialog is open: the batch acts on every record ticked
-    // when it is confirmed, a 勾选全部 that lands meanwhile included (audit 2026-11-20, K3-1).
+    // when it is confirmed. Opening the dialog cancels a 勾选全部 still under way, and the
+    // modal dialog keeps a new one from starting (audit 2026-11-20, K3-1).
     readonly property string region: Runtime.app.historyCheckedRegion
     readonly property bool mixedRegions: dialog.region === "MIXED"
     readonly property int checkedCount: Runtime.app.checkedHistoryRunCount

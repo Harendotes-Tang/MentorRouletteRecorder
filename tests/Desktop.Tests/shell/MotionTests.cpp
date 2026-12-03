@@ -71,6 +71,7 @@ private Q_SLOTS:
     void hiddenPageStopsItsEntrance();
     void classicPanelsPopWhenTheirPageOpens();
     void eorzeaPanelsKeepTheirOwnEntrance();
+    void overlayPlusPillPopsItsPlateNotItsText();
 };
 } // namespace
 
@@ -403,6 +404,31 @@ ApplicationWindow {
         QCOMPARE(panel->opacity(), 1.0);
         QCOMPARE(panel->scale(), 1.0);
     }
+}
+
+// The float's "+N" pill pops in by its plate; the figure on it is never scaled
+// (motion never scales text; audit 2026-12-02, L3-4).
+void MotionTests::overlayPlusPillPopsItsPlateNotItsText()
+{
+    const QByteArray overlay = QUrl::fromLocalFile(mrtest::qmlSourceRoot() + QStringLiteral("/overlay")).toString().toUtf8();
+    const QByteArray qml = "import QtQuick\nimport QtQuick.Controls\nimport MentorRecorder\nimport \"" + overlay
+        + "\"\nApplicationWindow {\n    width: 200; height: 100; visible: true\n"
+          "    OverlayPlusPill { objectName: \"pill\"; visible: false; count: 3 }\n}\n";
+    Scene scene;
+    QVERIFY2(scene.create(qml, false), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    QQuickItem *pill = scene.item(QStringLiteral("pill"));
+    QVERIFY(pill);
+    QQuickItem *plate = mrtest::findVisualItem(pill, QStringLiteral("plusPillPlate"));
+    QQuickItem *label = mrtest::findVisualItem(pill, QStringLiteral("plusPillLabel"));
+    QVERIFY(plate && label);
+    QCOMPARE(label->property("text").toString(), QStringLiteral("+3"));
+    pill->setVisible(true);
+    QTRY_VERIFY_WITH_TIMEOUT(plate->scale() < 0.99 || plate->scale() > 1.01, 200);
+    for (QQuickItem *item = label; item && item != scene.window()->contentItem(); item = item->parentItem())
+        QVERIFY2(fuzzyEqual(item->scale(), 1.0), qPrintable(item->objectName()));
+    QTRY_VERIFY_WITH_TIMEOUT(fuzzyEqual(plate->scale(), 1.0), 1000);
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
 MR_DESKTOP_TEST_SUITE(Motion)

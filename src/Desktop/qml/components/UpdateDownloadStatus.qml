@@ -34,6 +34,7 @@ ColumnLayout {
         objectName: area.namePrefix + "DownloadStatusText"
         Layout.fillWidth: true
         visible: text.length > 0
+        textFormat: Text.PlainText
         text: Runtime.app.update.downloadStatusText
         color: area.phase === "failed" ? Theme.orangeText : Theme.textSecondary
         font.pixelSize: Theme.fs(12)
@@ -65,6 +66,7 @@ ColumnLayout {
         objectName: area.namePrefix + "MirrorNoticeText"
         Layout.fillWidth: true
         visible: text.length > 0
+        textFormat: Text.PlainText
         text: Runtime.app.update.mirrorNotice
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(12)
@@ -78,6 +80,7 @@ ColumnLayout {
         objectName: area.namePrefix + "InstallProblemText"
         Layout.fillWidth: true
         visible: area.phase === "ready" && Runtime.app.update.installProblem.length > 0
+        textFormat: Text.PlainText
         text: Runtime.app.update.installProblem
         color: Theme.red
         font.pixelSize: Theme.fs(12)

@@ -594,7 +594,9 @@ public sealed class RunImportServiceTests
         Assert.True(firstInsert.Wait(TimeSpan.FromSeconds(10)));
         fixture.Database.RunLiveCaptureTransaction(_ => { });
         var refused = await Assert.ThrowsAsync<CollectorException>(async () => { await importing; });
-        Assert.Equal((ErrorCodes.DbBusy, true), (refused.Code, refused.Retryable));
+        // The import's own sentence, not the history batch's (audit 2026-12-02, I3-1).
+        Assert.Equal((ErrorCodes.DbBusy, true, "import.commit.yielded_to_recording"),
+            (refused.Code, refused.Retryable, refused.Text?.Key));
         foreach (var table in new[] { "mentor_runs", "run_reflections", "run_import_metadata", "run_revisions", "run_import_batches", "ipc_idempotency" })
             Assert.Equal(0, fixture.Count(table));
 

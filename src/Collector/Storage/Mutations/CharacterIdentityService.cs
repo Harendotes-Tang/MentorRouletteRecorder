@@ -55,12 +55,18 @@ public sealed class CharacterIdentityService
     /// <param name="region">Region the character is logged in to.</param>
     /// <param name="keyId">Fingerprint of the key the digest was made with.</param>
     /// <param name="digest">Keyed digest of the character's identifier.</param>
-    public CharacterIdentityObservation Recognise(Region region, string keyId, string digest)
+    /// <param name="stillLoggedIn">
+    /// Asked inside the transaction, before anything is written: false when another character has
+    /// logged in since the caller read <paramref name="digest"/>, and nothing is changed then.
+    /// </param>
+    public CharacterIdentityObservation Recognise(
+        Region region, string keyId, string digest, Func<bool>? stillLoggedIn = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(keyId);
         ArgumentException.ThrowIfNullOrEmpty(digest);
 
         return _database.RunInTransaction(tx =>
+            stillLoggedIn?.Invoke() != false &&
             _settings.Identities.FindByDigest(region, keyId, digest, tx) is { } known
                 ? Returning(known, tx)
                 : new CharacterIdentityObservation(null, null, StatisticsChanged: false));

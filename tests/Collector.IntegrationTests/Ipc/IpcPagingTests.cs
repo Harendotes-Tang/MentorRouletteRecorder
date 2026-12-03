@@ -10,6 +10,25 @@ namespace MentorRecorder.Collector.IntegrationTests;
 public sealed class IpcPagingTests
 {
     [Fact]
+    public async Task StatisticsPagesIdentifyChangesOutsideTheRequestedPage()
+    {
+        await using var fixture = ServerFixture.Start(host =>
+        {
+            for (var index = 0; index < 3; index++)
+                host.Mutations.CreateManualRun(PipeServerTests.ManualRun(index));
+        });
+        await using var client = await fixture.ConnectAsync();
+        var first = (await client.SendAsync("GetDungeonStats", Page(1, 1))).Require();
+        var second = (await client.SendAsync("GetDungeonStats", Page(2, 1))).Require();
+        var snapshot = first["snapshot_id"]!.GetValue<string>();
+        Assert.Equal(snapshot, second["snapshot_id"]!.GetValue<string>());
+        fixture.Host.Mutations.CreateManualRun(PipeServerTests.ManualRun(5));
+        var changed = (await client.SendAsync("GetDungeonStats", Page(2, 1))).Require();
+        Assert.Equal(3, changed["distinct_count"]!.GetValue<int>());
+        Assert.NotEqual(snapshot, changed["snapshot_id"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task QueryRuns_PagesThroughTheHistory()
     {
         await using var fixture = ServerFixture.Start(host =>

@@ -11,8 +11,12 @@ import QtQuick
 //
 // The card's follower count ("12.5k" -> "12.4k") is the host's
 // MotionRollingNumber bound to its own figure; this component exposes
-// `following` and `switching` for it. Clicking the pill flips `following`
-// and emits toggled(following).
+// `following` and `switching` for it. Clicking the pill (or Space on it) asks
+// for the other state with toggled(following); the host writes it back when
+// it has taken effect, so its binding on `following` stays in place. Return
+// is left to the host (a dialog's default button), like Qt's Button.
+// A host that does not bind `following` sets `autoToggle: true` and the button
+// flips itself. Give the instance an `Accessible.name` if the label is not enough.
 //
 // Departure from the card: the video cross-fades the whole pill, label
 // included; here the label rolls instead (MotionKit never fades text that is
@@ -24,6 +28,10 @@ Item {
     property string followText: "Follow"
     property string followingText: "Following"
     property bool interactive: true
+    // True: a click also writes `following` (only for a host that does not bind it).
+    property bool autoToggle: false
+    // Ring drawn around the pill while it has the keyboard focus.
+    property color focusColor: "#8ab4f8"
     property alias font: fontProbe.font
 
     property color accentColor: "#e9a8dc"        // "Follow" pill
@@ -47,6 +55,7 @@ Item {
     property int duration: 260
     property int rollDuration: 280
 
+    // The user asked for `following` to become this value.
     signal toggled(bool following)
 
     // 0 = Follow, 1 = Following; colour, width, tick and own avatar follow it.
@@ -55,21 +64,35 @@ Item {
     property string previousLabel: ""
     readonly property string label: following ? followingText : followText
     readonly property bool switching: gradeMotion.running || rollMotion.running
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
+    readonly property bool plays: animated && presentable
 
     implicitWidth: stack.width + gap + pill.width
     implicitHeight: Math.max(pillHeight, avatarSize)
 
+    // Asks for the other state; false (nothing asked) while input is off.
+    function flip() {
+        if (!root.interactive)
+            return false
+        const next = !root.following
+        root.toggled(next)
+        if (root.autoToggle)
+            root.following = next
+        return true
+    }
+
     Behavior on grade {
-        enabled: root.animated
+        enabled: root.plays
         NumberAnimation { id: gradeMotion; duration: root.duration; easing.type: Easing.OutCubic }
     }
 
     onFollowingChanged: {
         previousLabel = following ? followText : followingText
-        if (!animated) { rollMotion.stop(); roll = 1; return }
+        if (!plays) { rollMotion.stop(); roll = 1; return }
         rollMotion.restart()
     }
-    onAnimatedChanged: if (!animated) { rollMotion.stop(); roll = 1 }
+    onPlaysChanged: if (!plays) { rollMotion.stop(); roll = 1 }
 
     NumberAnimation {
         id: rollMotion
@@ -135,6 +158,17 @@ Item {
                        root.accentColor.g + (root.followingColor.g - root.accentColor.g) * root.grade,
                        root.accentColor.b + (root.followingColor.b - root.accentColor.b) * root.grade, 1)
         clip: true
+        activeFocusOnTab: root.interactive
+        Accessible.role: Accessible.Button
+        Accessible.name: root.label
+        Accessible.checkable: true
+        Accessible.checked: root.following
+        Accessible.focusable: root.interactive
+        Accessible.onPressAction: root.flip()
+        Accessible.onToggleAction: root.flip()
+        Keys.onSpacePressed: event => { event.accepted = root.flip() }
+        border.width: activeFocus ? 2 : 0
+        border.color: root.focusColor
 
         // Label line: the new label rolls up from below, the old one leaves upward.
         Item {
@@ -154,7 +188,7 @@ Item {
                         visible: root.following
                         width: pill.tickRoom * 0.75; height: pill.tickRoom * 0.75
                         anchors.verticalCenter: parent.verticalCenter
-                        readonly property real draw: root.animated ? Math.max(0, Math.min(1, root.roll * 1.4 - 0.2)) : 1
+                        readonly property real draw: root.plays ? Math.max(0, Math.min(1, root.roll * 1.4 - 0.2)) : 1
                         Rectangle {
                             x: parent.width * 0.08; y: parent.height * 0.52
                             width: parent.width * 0.38 * Math.min(1, parent.draw * 2.2); height: 1.8; radius: 1
@@ -171,6 +205,7 @@ Item {
                     }
                     Text {
                         text: root.label
+                        Accessible.ignored: true
                         textFormat: Text.PlainText
                         font: fontProbe.font
                         color: line.ink
@@ -182,6 +217,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: (parent.height - height) / 2 - root.roll * parent.height
                 text: root.previousLabel
+                Accessible.ignored: true
                 textFormat: Text.PlainText
                 font: fontProbe.font
                 color: line.oldInk
@@ -192,10 +228,7 @@ Item {
             anchors.fill: parent
             enabled: root.interactive
             cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                root.following = !root.following
-                root.toggled(root.following)
-            }
+            onClicked: root.flip()
         }
     }
 }

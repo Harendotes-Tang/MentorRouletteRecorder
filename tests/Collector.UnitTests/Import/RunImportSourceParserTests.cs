@@ -257,8 +257,10 @@ public sealed class RunImportSourceParserTests : IDisposable
         Assert.Null(invalidUnicode.Values["reflection_text"]);
     }
 
-    [Fact]
-    public void Xlsx_ReadsSharedRichAndInlineStringsSparseRowsAndDateStyle()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Xlsx_ReadsSharedRichAndInlineStringsSparseRowsAndDateStyle(bool customParts)
     {
         var shared = "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>副本</t></si><si><t>心得</t></si><si><t>记录时间</t></si><si><r><t>合成</t></r><r><t>副本</t></r><rPh><t>拼音不导入</t></rPh></si></sst>";
         var worksheet = """
@@ -269,7 +271,7 @@ public sealed class RunImportSourceParserTests : IDisposable
             <row r="5"><c r="A5" t="inlineStr"><is><t>仅副本</t></is></c></row>
             </sheetData></worksheet>
             """;
-        var rows = RunImportSourceParser.Parse("XLSX", ImportWorkbookFiles.Write(_directory.Path, worksheet, sharedStrings: shared));
+        var rows = RunImportSourceParser.Parse("XLSX", ImportWorkbookFiles.Write(_directory.Path, worksheet, sharedStrings: shared, customParts: customParts));
         Assert.Equal(2, rows.Count);
         Assert.Equal(3, rows[0].RowNumber);
         Assert.Equal("合成副本", Text(rows[0], "duty_name"));

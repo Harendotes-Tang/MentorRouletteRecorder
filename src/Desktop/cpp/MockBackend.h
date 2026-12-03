@@ -334,7 +334,7 @@ private:
                                        QString *errorCode, QString *errorMessage,
                                        QJsonObject *errorDetails);
     QJsonObject shareCodePayload(QString *errorCode, QString *errorMessage,
-                                 QJsonObject *errorDetails) const;
+                                 QJsonObject *errorDetails);
     QJsonObject importCodePayload(const QJsonObject &payload, QString *errorCode,
                                   QString *errorMessage);
     QString checkSharedOutcome();
@@ -367,6 +367,9 @@ private:
     // -- 副本提醒与导随宏 (MockBackendCommunity.cpp) --------------------------
     /// $defs/Results/DutyCommunity for one action against the in-memory library.
     QJsonObject dutyCommunity(const QJsonObject &payload);
+    /// CommunityWorkspace.SubmissionProblems: `{ status: items_refused, items }` naming each entry
+    /// of a prepare_issue / submit the library would refuse, or an empty object.
+    QJsonObject communitySubmissionProblems(const QJsonObject &payload) const;
     // -- 下载并安装 (MockBackendUpdate.cpp) ----------------------------------
     static bool isUpdateDownloadMessage(const QString &messageType);
     /// {update: $defs/UpdateStatus} after one of the two messages.

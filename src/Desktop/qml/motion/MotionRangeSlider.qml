@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // A two-handle range slider with a histogram above it: bars whose value lies
@@ -5,11 +6,16 @@ import QtQuick
 // and each bar changes colour as a handle passes it. The handle being dragged
 // grows; the track between the handles is filled. The range label
 // ("$100 - $600") follows the values as they change.
-// Drag a handle, or set `low` / `high` (they glide when set from outside).
+// Dragging a handle on the track (or Left/Right on a focused handle) asks for
+// a new range with moved(low, high); the host writes `low` / `high` back, so
+// its bindings stay in place (values set from outside glide). A host that does
+// not bind them sets `autoToggle: true` and the slider writes them itself.
 // For your own label or handles, read `lowX`, `highX`, `pressedHandle`, `label`;
-// with your own input call `press(handle)`, `setLow`/`setHigh`, `release()`.
+// with your own input call `press(handle)`, `setLow`/`setHigh` (these write
+// the value directly), `release()`.
 // Usage:
-//   MotionRangeSlider { width: 150; from: 0; to: 1000; stepSize: 10; low: 100; high: 900 }
+//   MotionRangeSlider { width: 150; from: 0; to: 1000; stepSize: 10; low: price.low; high: price.high
+//                       onMoved: (low, high) => price.set(low, high) }
 // Reproduces UI Moments Issue 08, card 18 "Range Slider".
 Item {
     id: root
@@ -27,6 +33,10 @@ Item {
     property string prefix: "$"
     property string separator: " – "
     property bool interactive: true
+    // True: input also writes `low` / `high` (only for a host that does not bind them).
+    property bool autoToggle: false
+    // Ring drawn around the handle that has the keyboard focus.
+    property color focusColor: "#8ab4f8"
     property bool showLabel: true
 
     property color barColor: "#45474e"
@@ -61,9 +71,11 @@ Item {
     readonly property real highX: xFor(shownHigh)
     readonly property real labelHeight: showLabel ? Math.round(labelSize * 1.6) + 6 : 0
     readonly property real trackY: labelHeight + histogramHeight + handleSize * activeHandleScale / 2 + 2
-    readonly property bool presentable: visible && (!Window.window || Window.window.visible)
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
 
-    signal moved()
+    // The user asked for this range; `low` / `high` hold it only with autoToggle.
+    signal moved(real low, real high)
 
     implicitWidth: 150
     implicitHeight: trackY + handleSize * activeHandleScale / 2
@@ -87,6 +99,22 @@ Item {
     }
     function setHigh(value) {
         high = Math.max(snap(value), low + minimumDistance)
+    }
+    // Asks to move one handle (0 low, 1 high) to `value`; false (nothing
+    // asked) while input is off or when the range would not change.
+    function request(handle, value) {
+        if (!interactive)
+            return false
+        const nextLow = handle === 0 ? Math.min(snap(value), high - minimumDistance) : low
+        const nextHigh = handle === 1 ? Math.max(snap(value), low + minimumDistance) : high
+        if (nextLow === low && nextHigh === high)
+            return false
+        moved(nextLow, nextHigh)
+        if (autoToggle) {
+            low = nextLow
+            high = nextHigh
+        }
+        return true
     }
     // For hosts that drive the slider with their own input: mark a handle
     // (0 low, 1 high) as held, so it grows and follows without gliding.
@@ -184,6 +212,22 @@ Item {
 
         Rectangle {
             required property int index
+            readonly property real handleValue: index === 0 ? root.low : root.high
+            readonly property real keyStep: root.stepSize > 0 ? root.stepSize : (root.to - root.from) / 100
+            activeFocusOnTab: root.interactive
+            Accessible.role: Accessible.Slider
+            // The host may name the two handles; by default each reads its value.
+            Accessible.name: root.prefix + root.format(handleValue)
+            Accessible.onIncreaseAction: root.request(index, handleValue + keyStep)
+            Accessible.onDecreaseAction: root.request(index, handleValue - keyStep)
+            // An arrow that would not move the handle (at the track's end or
+            // against the other handle) goes on to the parent.
+            Keys.onRightPressed: event => { event.accepted = root.request(index, handleValue + keyStep) }
+            Keys.onUpPressed: event => { event.accepted = root.request(index, handleValue + keyStep) }
+            Keys.onLeftPressed: event => { event.accepted = root.request(index, handleValue - keyStep) }
+            Keys.onDownPressed: event => { event.accepted = root.request(index, handleValue - keyStep) }
+            border.width: activeFocus ? 2 : 0
+            border.color: root.focusColor
             // Grows by size, not by scale, so the circle stays crisp.
             property real size: root.pressedHandle === index ? root.handleSize * root.activeHandleScale : root.handleSize
             width: size
@@ -205,10 +249,12 @@ Item {
         id: drag
         property int handle: -1
         enabled: root.interactive
+        // Only the band of the track and its handles takes presses; the
+        // histogram and label above stay free for the host.
         x: 0
-        y: root.labelHeight
+        y: root.trackY - root.handleSize * root.activeHandleScale
         width: root.width
-        height: root.height - y
+        height: root.handleSize * root.activeHandleScale * 2
         preventStealing: true
         onPressed: mouse => {
             const toLow = Math.abs(mouse.x - root.lowX), toHigh = Math.abs(mouse.x - root.highX)
@@ -216,11 +262,8 @@ Item {
             handle = toLow < toHigh ? 0 : toHigh < toLow ? 1 : (mouse.x < root.lowX ? 0 : 1)
         }
         onPositionChanged: mouse => {
-            if (handle === 0)
-                root.setLow(root.valueAt(mouse.x))
-            else if (handle === 1)
-                root.setHigh(root.valueAt(mouse.x))
-            root.moved()
+            if (handle === 0 || handle === 1)
+                root.request(handle, root.valueAt(mouse.x))
         }
         onReleased: handle = -1
         onCanceled: handle = -1

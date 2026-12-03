@@ -19,12 +19,18 @@ RunCompletionCoordinator::RunCompletionCoordinator(Hooks hooks, QObject *parent,
 
 RunCompletionCoordinator::Context RunCompletionCoordinator::captureContext() const
 {
-    return {.databaseKey = m_hooks.databaseKey(), .generation = m_generation};
+    return {.databaseKey = m_hooks.databaseKey(), .generation = m_generation,
+            .scopeGeneration = m_scopeGeneration};
 }
 
 bool RunCompletionCoordinator::isCurrentContext(const Context &context) const
 {
-    return context.generation == m_generation
+    return context.generation == m_generation && isSameScope(context);
+}
+
+bool RunCompletionCoordinator::isSameScope(const Context &context) const
+{
+    return context.scopeGeneration == m_scopeGeneration
         && (context.databaseKey.isEmpty() || context.databaseKey == m_hooks.databaseKey());
 }
 
@@ -33,6 +39,7 @@ void RunCompletionCoordinator::invalidateContext(bool clearPrompts)
     ++m_generation;
     if (!clearPrompts)
         return;
+    ++m_scopeGeneration;
     m_queuedResultRuns.clear();
     m_queuedReflectionRuns.clear();
     m_offeredResultRunIds.clear();
@@ -82,9 +89,15 @@ void RunCompletionCoordinator::runChanged(const QString &state, const QJsonObjec
     if (guard.isNull() || !isCurrentContext(context))
         return;
     DashboardDone ready = [guard, context, terminalState, run](bool numbersKnown) {
-        if (guard.isNull() || !guard->isCurrentContext(context)
+        if (guard.isNull() || !guard->isSameScope(context)
             || !guard->endedDuringThisSession(run) || announcementKind(terminalState).isEmpty())
             return;
+        // A connection lost before the read answered: the event the Collector
+        // replays on reconnect is already seen and runs nothing, so this is the
+        // only chance to speak the terminal line. It is spoken without numbers
+        // (audit 2026-12-02, I1-4); another database says nothing.
+        if (!guard->isCurrentContext(context))
+            numbersKnown = false;
         if (guard->claimAnnouncement(run.value(QStringLiteral("run_id")).toString(), terminalState))
             Q_EMIT guard->announcementRequested(terminalState, run, numbersKnown);
     };

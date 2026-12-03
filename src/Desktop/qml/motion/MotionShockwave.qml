@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // A halo of light that grows from a point and passes over the content like a
@@ -21,8 +22,13 @@ import QtQuick
 //
 // Without `source` only the rings are drawn, over whatever lies below. Nothing
 // is drawn or kept at rest: the frame exists only while a halo runs and never
-// takes input. With `animated` false, or on a renderer without shaders
-// (`supported` false), play() does nothing and reveal() just calls change().
+// takes input. With `animated` false, on a renderer without shaders
+// (`supported` false), or while the item or its window is hidden or minimised
+// (`presentable` false), play() does nothing and returns false, and reveal()
+// just calls change() at once and returns false.
+// finished() follows every reveal() - after its halo, or, when none is drawn,
+// shortly after change() has been applied - and every play() that returned
+// true; it is emitted on a later turn of the event loop, never from inside the call.
 // Not reproduced from the reference: glints on borders and the glass bevel at
 // the edge (both need a second capture of the page's lines).
 Item {
@@ -50,12 +56,17 @@ Item {
     property int duration: 1000
     /// The front's radius at the start; it ends one ring past the farthest corner.
     property real startRadius: 20
-    /// reveal() gives up waiting for the capture after this long and just calls change().
-    /// Frames a reveal lets pass after its change before the ring sets off.
+    /// Frames a reveal lets pass after its change; the ring sets off on the frame
+    /// after them (so settleFrames + 1 frames after the change).
     property int settleFrames: 2
+    /// reveal() gives up waiting for the capture after this long and just calls change().
     property int captureTimeout: 1000
 
     readonly property bool running: root.frame !== null || root.pendingChange !== null
+    /// A hidden or minimised window draws nothing and never answers a capture,
+    /// so no halo starts there and reveal() applies its change at once.
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
     /// The software renderer draws no shader effects.
     readonly property bool supported: root.GraphicsInfo.api !== GraphicsInfo.Software
                                       && root.GraphicsInfo.api !== GraphicsInfo.Unknown
@@ -65,11 +76,12 @@ Item {
     property int playedCount: 0
     property var pendingChange: null
     property int generation: 0
+    property int finishesDue: 0
 
     signal finished()
 
     function canPlay() {
-        return root.animated && root.supported && root.visible && root.width > 0 && root.height > 0
+        return root.animated && root.supported && root.presentable && root.width > 0 && root.height > 0
                 && root.duration > 0
     }
 
@@ -82,11 +94,14 @@ Item {
         return true
     }
 
+    /// Returns whether a halo may follow (the capture was requested); either way
+    /// change() is applied exactly once and finished() follows.
     function reveal(change, x, y) {
         root.finish()
         if (!root.canPlay() || !root.source || !root.source.visible) {
             change()
-            return
+            root.finishLater()
+            return false
         }
         const generation = ++root.generation
         root.pendingChange = change
@@ -101,13 +116,17 @@ Item {
             change()
             if (root.canPlay())
                 root.show(result, x, y)
+            else
+                root.finishLater()
         }, size)
         if (!requested) {
             root.pendingChange = null
             change()
-            return
+            root.finishLater()
+            return false
         }
         captureWait.restart()
+        return true
     }
 
     /// Ends a halo now; a change still waiting for its capture is applied.
@@ -116,9 +135,26 @@ Item {
         root.generation += 1
         const change = root.pendingChange
         root.pendingChange = null
-        if (change)
+        if (change) {
             change()
+            // That reveal ends here without a halo.
+            root.finishLater()
+        }
         root.dropFrame()
+    }
+
+    // finished() for a reveal that drew no halo, after the caller has returned
+    // (a host may connect to the signal right after calling reveal()).
+    // Counted, because Qt.callLater runs a function once however often it is queued.
+    function finishLater() {
+        root.finishesDue += 1
+        Qt.callLater(root.emitFinished)
+    }
+    function emitFinished() {
+        while (root.finishesDue > 0) {
+            root.finishesDue -= 1
+            root.finished()
+        }
     }
 
     function dropFrame() {
@@ -134,8 +170,10 @@ Item {
     function show(grab, x, y) {
         const generation = root.generation
         const item = frameComponent.createObject(root, { grab: grab, centerX: x, centerY: y })
-        if (!item)
+        if (!item) {
+            root.finishLater()
             return
+        }
         root.playedCount += 1
         root.frame = item
         item.done.connect(function() {
@@ -146,8 +184,11 @@ Item {
     }
 
     onAnimatedChanged: if (!root.animated) root.finish()
+    // Hidden or minimised mid-reveal: the change waiting for its capture is
+    // applied now, and a running halo ends, like every other MotionKit motion.
+    onPresentableChanged: if (!root.presentable) root.finish()
 
-    // A window that is not being drawn never delivers the capture.
+    // A window that is not drawn for another reason never delivers the capture either.
     Timer {
         id: captureWait
         interval: root.captureTimeout

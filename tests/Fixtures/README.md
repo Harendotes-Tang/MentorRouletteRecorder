@@ -10,11 +10,12 @@ tests/Fixtures/
   import/                 记录导入样本 —— 二进制导入文件，不参与重放
 ```
 
-本目录另有三个子目录，同样纳入版本库，由各自的测试直接读取，本文不再展开：
+本目录另有四个子目录，同样纳入版本库，由各自的测试直接读取，本文不再展开：
+`ipc-policy/` 存放 Collector 与桌面端共用的请求时限表 `request-deadlines.json`（每种消息是否延迟应答及桌面端等待的毫秒数），采集服务的 `IpcHardeningTests` 与桌面端的 `transport/LifecycleTests.cpp` 都读取它，两端的取值须同步修改；
 `calibration-evidence/` 是早期版本写出的本机校准证据文件，用于确认新版本仍能读取（`CalibrationObserverSharedStateTests`）；
 `calibration-golden/` 是本机校准写出的档案应当逐字节一致的期望结果（`LocalProfileWriterTests`）；
 `shared-calibration/` 存放共享校准码的测试向量 `vectors.json`、副本提醒与导随宏的文字用例 `community-text-vectors.json`：正文比较（`exact_text`、`loose_text`、`similarity`）、投稿中与已发布正文重复的条目（`repeats`）和文字字段允许的字符（`field_text`）；发布工具的测试（`tools/shared-calibration/test_community_publish.py`）与桌面端测试（`DutyCommunityTests`，经 `DutyCommunityMatch.js`）运行全部用例，采集服务的 `CommunityWorkspaceTests` 运行其中的 `field_text`，以及由 `tools/shared-calibration/generate_index_sample.py`
-生成、不得手改的公开仓库索引样本 `index-sample*`。
+生成、不得手改的公开仓库索引样本 `index-sample*`，以及共享库点赞数据样本 `community-likes.json`（集成测试 `ContractSchemaTests` 用它核对 `community-content-v1.schema.json`，发布工具的 `test_community_publish.py` 以它作为写出的点赞数据的期望结果）。
 
 前两类是 [`../../docs/state-machine.md`](../../docs/state-machine.md) 与
 [`../../docs/protocol-profile-format.md`](../../docs/protocol-profile-format.md)

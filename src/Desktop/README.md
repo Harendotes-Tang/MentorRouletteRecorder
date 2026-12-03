@@ -24,6 +24,7 @@ C++20 / Qt 6 Quick / QML / Qt Quick Controls / Qt Graphs 桌面端。
 | `qml/calibration/` | 本机/共享校准、候选验证与校准导入组件 |
 | `qml/dialogs/` | 对话框：手工补录、更正、软删除/恢复、导出、备份 |
 | `qml/charts/` | 基于 Qt Graphs 的图表封装 |
+| `qml/motion/` | MotionKit 动效组件的副本（版本记录见 `MOTIONKIT_VERSION`）。**不得在本目录就地修改**：先在 MotionKit 仓库中修改，再运行 `python <MotionKit 仓库>/tools/sync.py src/Desktop/qml/motion` 同步（同步参数取自 `MOTIONKIT_VERSION` 中记录的那一行），加 `--check` 只核对、不写入；新增或删除组件时同步更新 `CMakeLists.txt` |
 | `resources/` | 应用图标与版本资源、界面图标、字体、导入模板、本次更新的展示文件、职业图标分类模型、心得分享图模板与统计用数据 |
 | `i18n/` | 界面翻译文件 `mentor_recorder_{zh_TW,en,ja}.ts`，构建时编译为 `.qm` 并嵌入可执行文件 |
 
@@ -39,7 +40,9 @@ C++20 / Qt 6 Quick / QML / Qt Quick Controls / Qt Graphs 桌面端。
 5. `DISCONNECTED` / `INTERRUPTED` / `UNKNOWN` 在任何图表中都必须与
    `LEFT_OR_ABANDONED` 分开，**不得合并**
    （见 [`../../docs/statistics-definitions.md`](../../docs/statistics-definitions.md) §7）。
-6. 诊断页必须展示 `monitor_type` 与 `injected_hook_enabled`，供用户自行核对边界。
+6. 诊断页的维护者区（以 `--maintainer-tools` 启动时显示）必须展示 `monitor_type` 与 `injected_hook_enabled`，供自行核对边界。
+7. 绑定了非常量文字的 `Text` / `Label` 必须设置 `textFormat`（通常为 `Text.PlainText`），使角色名、导入文件中的文字等不被当作标记解释；
+   确需富文本时在 `text:` 行加注释 `// markup: <原因>`。由 `tools/static-boundary-check` 强制检查（规则 `TXT-001`）。
 
 ## UI 原型
 

@@ -88,7 +88,7 @@ public sealed record DutyResult : SemanticEvent
 {
     /// <summary>
     /// True when the outcome field matched one of the profile victory values, or when the
-    /// message was the CN clear signal, which is a victory only.
+    /// message was the clear signal recognised by content (CN and GLOBAL), which is a victory only.
     /// </summary>
     public required bool Victory { get; init; }
 

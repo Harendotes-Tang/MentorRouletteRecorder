@@ -131,13 +131,14 @@ Button {
         Text {
             objectName: "navNumber"
             visible: navItem.number.length > 0 && !navItem.hasIcon
+            textFormat: Text.PlainText
             text: navItem.number
-            // Classic: the number column is set in the mono face, t4, text-3.
+            // Classic: the number column is set in the mono face, t4, text-3. Eorzea quiets
+            // the other pages' numbers by colour, never by fading them (ui-design §6.4).
             color: Theme.eorzea
                    ? (navItem.current ? Theme.headingColor
-                                      : Theme.textSecondary)
+                                      : Theme.textMuted)
                    : Theme.textMuted
-            opacity: Theme.eorzea && !navItem.current ? 0.6 : 1.0
             font.family: Theme.eorzea ? Theme.headingFamily : Theme.plexMonoFamily
             font.pixelSize: Theme.eorzea ? 10 : 13
             font.weight: Theme.eorzea && navItem.current ? Font.Bold
@@ -155,6 +156,7 @@ Button {
                 id: labelText
 
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: navItem.label
                 color: Theme.eorzea
                        ? (navItem.current ? Theme.headingColor
@@ -179,6 +181,7 @@ Button {
             Text {
                 Layout.fillWidth: true
                 visible: navItem.sub.length > 0
+                textFormat: Text.PlainText
                 text: navItem.sub
                 color: navItem.current ? labelText.color : Theme.textSecondary
                 opacity: navItem.current ? 0.8 : 1.0

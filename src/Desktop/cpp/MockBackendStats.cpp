@@ -1090,7 +1090,8 @@ QJsonArray MockBackend::dungeonStats(const QJsonObject &filter) const
         out.append(row);
     }
 
-    // Attempts first, then content_id with null first, then the name, ordinal.
+    // Attempts first, then content_id with null first, then the name, ordinal
+    // (StatisticsRepository.GetDungeonStats; never the region, so equal rows keep their order).
     std::ranges::stable_sort(out, [](const QJsonObject &a, const QJsonObject &b) {
         const int attemptsA = a.value(QStringLiteral("attempt_count")).toInt();
         const int attemptsB = b.value(QStringLiteral("attempt_count")).toInt();
@@ -1100,10 +1101,6 @@ QJsonArray MockBackend::dungeonStats(const QJsonObject &filter) const
         const qint64 contentB = idOf(b.value(QStringLiteral("content_id")));
         if (contentA != contentB)
             return contentA < contentB;
-        const QString regionA = a.value(QStringLiteral("region")).toString();
-        const QString regionB = b.value(QStringLiteral("region")).toString();
-        if (regionA != regionB)
-            return regionA < regionB;
         return a.value(QStringLiteral("duty_name")).toString() < b.value(QStringLiteral("duty_name")).toString();
     });
 
@@ -1135,7 +1132,6 @@ QJsonArray MockBackend::jobStats(const QJsonObject &filter) const
         row.insert(QStringLiteral("job_id"), jobId < 0 ? QJsonValue(QJsonValue::Null) : QJsonValue(jobId));
         row.insert(QStringLiteral("job_name"), jobs.jobName(id));
         row.insert(QStringLiteral("role"), jobs.role(id));
-        row.insert(QStringLiteral("role_group"), jobs.roleGroup(id));
         out.append(row);
     }
 

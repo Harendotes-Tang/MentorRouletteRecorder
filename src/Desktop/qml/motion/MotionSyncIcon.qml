@@ -22,6 +22,9 @@ Item {
     readonly property bool running: spin.running
     readonly property bool settling: spin.settling
     readonly property real angle: spin.angle
+    // Hidden, or in a hidden or minimised window, the icon stands still at once.
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
 
     signal settled()
 
@@ -29,11 +32,14 @@ Item {
     implicitHeight: 40
 
     function rest() { spin.rest() }
+    // Called later, so `spinning` below has already followed `presentable`.
+    onPresentableChanged: if (!presentable) Qt.callLater(root.rest)
 
     MotionSpinSettle {
         id: spin
         target: arrows
-        spinning: root.spinning
+        // MotionSpinSettle expects the visibility to be folded into `spinning`.
+        spinning: root.spinning && root.presentable
         animated: root.animated
         period: root.period
         pause: root.pause

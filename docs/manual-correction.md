@@ -30,7 +30,7 @@
 `UndoRevision` 只能撤销**当前最新**的那条修订，且不能撤销 `revision = 1`，即创建修订本身。
 撤销创建修订时返回 `ERR_UNDO_NOT_ALLOWED`，其中 `field = "expected_revision"`，
 `details.run_id` 给出记录标识。需要移除记录时应使用软删除。
-以下四类修订同样不能撤销，并返回 `ERR_UNDO_NOT_ALLOWED`（`field = "expected_revision"`）：
+以下五类修订同样不能撤销，并返回 `ERR_UNDO_NOT_ALLOWED`（`field = "expected_revision"`）：
 
 - 改动了记录区服的修订，即 `move_region` 写下的修订（`mutation.undo.region_migration`）。
   迁移是整批进行的操作，不能逐条撤销；需要再次变更区服时，应再做一次批量迁移；
@@ -40,8 +40,13 @@
   重启时的崩溃恢复、启动时对早期记录的一次性改正，以及启动时为看似仍在进行的早期记录加上的待复核标记（见 §9）。
   无法正常收尾的状态指自动记录结果未知、
   没有结束时间且不待复核（即被当作仍在进行、不计入任何统计也不出现在待复核中的形态）。
-  判断有误时应直接用 `CorrectRun` 更正该记录；
-- 早期版本写下的副本修订：修订差异中只有 `content_id`，没有完整的副本标识，无法安全还原区域与
+  判断有误时应直接用 `CorrectRun` 更正该记录（`mutation.undo.system_settlement`）；
+- 撤销后会使一场没有进入副本的记录重新计为尝试的系统修订：撤销后记录没有进入时间，结果既非 `UNKNOWN` 也非
+  `CANCELLED_BEFORE_ENTRY`（[statistics-definitions.md](statistics-definitions.md) §2 因而把它计为一次尝试），
+  而被撤销的修订正是改动了其结果或清除了其进入时间的那一条。这类修订来自启动时对早期记录的一次性改正，
+  它把这样的记录改为「进本前取消」（`mutation.undo.system_entry_repair`）。只为这类记录加上待复核标记的系统修订
+  不改动结果与进入时间，可以照常撤销；判断有误时同样应直接更正该记录；
+- 早期版本写下的副本修订（`mutation.undo.legacy_duty_revision`）：修订差异中只有 `content_id`，没有完整的副本标识，无法安全还原区域与
   副本来源。此时应通过更正重新选择副本。
 
 该错误码与 `ERR_BAD_REQUEST` 分开，用于让客户端区分请求格式错误与该修订按定义不可撤销两种情形。
@@ -146,6 +151,8 @@ mentor_runs.revision = 1  ──►  run_revisions(revision=1, change_kind=CREAT
 - `SoftDeleteRun`
 - `RestoreRun`
 - `UpdateAchievementBaseline`
+- `UndoRevision`（§1）
+- `BatchMutateRuns`（§1，各动作均需填写）
 
 理由写入修订链，并在桌面端的历史时间线中展示，使用户在很久之后仍能了解某条记录当初被更正的原因。
 
@@ -231,7 +238,8 @@ mentor_runs.revision = 1  ──►  run_revisions(revision=1, change_kind=CREAT
 
 以下字段**不可更正**，由系统维护：`run_id`、`revision`、`source`、`capture_session_id`、
 `protocol_profile_id`、`game_build`、`region`、`detection_confidence`、
-`manually_created`、`created_at_utc`、`updated_at_utc`。
+`manually_created`、`created_at_utc`、`updated_at_utc`。其中 `region` 与记录所属档案 `profile_id` 不能经 `CorrectRun` 修改，
+只能经 `BatchMutateRuns` 的 `move_region`（区服与档案，仅限手动补录与导入记录）和 `assign_profile`（档案）改动，见 §1。
 `manually_corrected` 由系统在某次 `CorrectRun` 改动了软件已记下的内容时置 1，且不会因后续操作回退。
 确认待复核记录的结果（`result`、`pending_review`、`contributes_to_goal`）、补上原本为空的职业、副本或进入方式
 （`joined_in_progress` 原为 `null`）、编辑备注都不算更正，不置该标志（`RunMutationRules.OverrulesTheRecord`，见
@@ -277,11 +285,12 @@ mentor_runs.revision = 1  ──►  run_revisions(revision=1, change_kind=CREAT
   并带有明显的“已删除”标记。
 - 软删除的记录在永久删除前保留 `run_id` 与完整修订链，可通过 `RestoreRun` 恢复。
 - 默认保留 30 天；设置页可改为其他天数，0 表示永不自动清理。升级前已有的软删除记录从升级日起计时。
-  服务启动及每经过一天检查到期记录；用户也可立即永久删除已软删除记录。恢复会清除删除时间，再次删除重新计时。
+  采集服务启动时检查一次，此后每小时检查一次；每天至多成功清理一次，清理失败或为实时记录让步时由下一次检查重试。用户也可立即永久删除已软删除记录。恢复会清除删除时间，再次删除重新计时。
 - 永久删除清除当前记录、事件、修订、导入元数据、心得与缓存正文，持久附件清理队列由桌面端安全处理并确认。
   旧备份与已导出的文件保留；本地未成功清理的附件在以后连接时重试。
 - 导出默认不含软删除记录；如需包含，须由用户在导出对话框中显式勾选。
-- 选择导出使用 `RunFilter.run_id` 精确编号集合，不重新应用当前页面其他筛选；目标缺失时整项导出失败。
+- 选择导出使用 `RunFilter.run_id` 精确编号集合，不重新应用当前页面其他筛选；目标缺失时整项导出失败，
+  答 `ERR_NOT_FOUND`（`export.selection_changed`，`details` 给出 `requested_count` 与 `matched_count`）。
 - `history_date` 日期筛选同时携带 UTC 时间边界与 `history_from_day` / `history_to_day` 日历日期。
   已知实际或原站时间使用 UTC 边界；仅有原站日期的记录使用日历日期比较，避免负时区筛选遗漏。
 - 历史排序把仅有原站日期的记录按该日在显示时区（设置 › 通用，未选时为本机时区）的第一个时刻排序；这只是查询投影，既不写回游戏字段，也不改变趋势的 UTC 日历分桶。

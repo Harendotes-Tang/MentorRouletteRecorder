@@ -180,7 +180,7 @@ HistoryFilterButton {
                     }
                     contentItem: RowLayout {
                         spacing: 8
-                        Text { renderType: Theme.bodyRenderType; Layout.leftMargin: 26; Layout.fillWidth: true; text: choice.text; color: Theme.textPrimary; font.pixelSize: Theme.fs(13) }
+                        Text { renderType: Theme.bodyRenderType; Layout.leftMargin: 26; Layout.fillWidth: true; text: choice.text; textFormat: Text.PlainText; color: Theme.textPrimary; font.pixelSize: Theme.fs(13) }
                         // While the counts are read a turning ring stands where they will be.
                         BusyMark { Layout.preferredWidth: 12; Layout.preferredHeight: 12; visible: !!control.facets && control.facets.loading && choice.modelData.key !== "custom" }
                         RollingNumber { visible: !(control.facets && control.facets.loading); text: control.countText(choice.modelData.key); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
@@ -242,6 +242,7 @@ HistoryFilterButton {
             Layout.fillWidth: true
             Layout.topMargin: 4
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: control.inverted ? qsTr("开始日期不能晚于结束日期") : qsTr("请输入完整日期：年-月-日")
             color: Theme.red; font.pixelSize: Theme.fs(12)
         }
@@ -249,6 +250,7 @@ HistoryFilterButton {
             visible: !!control.facets && control.facets.error.length > 0
             Layout.fillWidth: true
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: control.facets ? control.facets.error : ""
             color: Theme.red; font.pixelSize: Theme.fs(12)
         }

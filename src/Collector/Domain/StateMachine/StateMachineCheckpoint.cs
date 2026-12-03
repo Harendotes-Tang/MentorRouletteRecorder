@@ -66,5 +66,4 @@ public sealed record StateMachineCheckpoint(
 /// retried capture session can start from it (docs/state-machine.md section 3.11).
 /// </summary>
 /// <param name="LastKnownJobId">Most recent job observed in any state, if any.</param>
-/// <param name="LastTerritory">Most recent territory announcement, if any.</param>
 public sealed record StateMachineMemory(int? LastKnownJobId);

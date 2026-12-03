@@ -84,11 +84,16 @@ protected:
     QJsonObject m_filter;
     int m_distinctCount = 0;
     bool m_loading = false;
+    /// m_rows is a complete answer for m_loadedFilter; a refresh of the same
+    /// filter is then quiet and an identical answer changes nothing.
+    bool m_hasSnapshot = false;
+    QJsonObject m_loadedFilter;
     /// A recipe, so a language switch re-renders it (LiveText.h).
     LiveText m_loadError;
 
 private:
-    void loadPage(quint64 generation, int page, QList<QJsonObject> rows, int total = -1);
+    void loadPage(quint64 generation, int page, QList<QJsonObject> rows, int total = -1,
+                  QString snapshot = {}, bool canRetry = true);
     void failLoad(quint64 generation, const QString &code, const LiveText &message);
     void setLoadError(const LiveText &error);
     /// Re-announce the rows and the error after a language switch, so pages that

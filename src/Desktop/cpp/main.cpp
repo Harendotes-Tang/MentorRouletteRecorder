@@ -68,6 +68,7 @@
 #include "SpeechPlayer.h"
 #include "TrayController.h"
 #include "TtsService.h"
+#include "workflows/DisplayTimeZoneSync.h"
 
 #include <algorithm>
 #include <bit>
@@ -795,9 +796,11 @@ int main(int argc, char *argv[])
     speechSelfTestOption.setFlags(QCommandLineOption::HiddenFromHelp);
     QCommandLineOption motionProbeOption(
         QStringLiteral("motion-probe"),
-        QStringLiteral("With --screenshot: keep the animations on, trigger <scenario> (theme, "
-                       "language, trend-week, trend-month, trend-day or history-rows) and write frames "
-                       "at 0-600 ms beside the screenshot."),
+        // The scenario list comes from the one the option is checked against, so the
+        // help text cannot fall behind it.
+        QStringLiteral("With --screenshot: keep the animations on, trigger <scenario> (%1) and write "
+                       "frames at 0-600 ms beside the screenshot.")
+            .arg(mr::motion::probeScenarios().join(QStringLiteral(", "))),
         QStringLiteral("scenario"));
     motionProbeOption.setFlags(QCommandLineOption::HiddenFromHelp);
     QCommandLineOption autostartOption(
@@ -1167,6 +1170,12 @@ int main(int argc, char *argv[])
                                           mr::CollectorProcess::collectorDataDirectory()),
                                       mr::ipc::currentUserPipeName());
     }
+    // The 显示时区 is Collector process state; a screenshot run reads test-mode
+    // settings, which must not replace the player's choice in the Collector the
+    // player's own Desktop uses (audit 2026-12-02, I1-2). Before the controller:
+    // the pipe may already be connected when it is built.
+    if (screenshotMode && !mockBackend)
+        mr::DisplayTimeZoneSync::disableSendingInThisProcess();
     mr::AppController controller(backend, &settings, nullptr, collector.get());
     mr::EvidenceSubmissionController evidence(backend);
     QObject::connect(&controller, &mr::AppController::statusChanged, &evidence,

@@ -20,7 +20,9 @@ public sealed class PreparedLocalProfile : IDisposable
 
     /// <summary>
     /// Atomically renames the already-written file over its destination and returns that
-    /// destination. May be called once; a failed move leaves the old destination untouched.
+    /// destination. The file's bytes were flushed to the disk when it was prepared, so the
+    /// renamed profile survives a power cut and the caller may delete the evidence behind it.
+    /// May be called once; a failed move leaves the old destination untouched.
     /// </summary>
     public LocalProfileWriteResult Commit()
     {

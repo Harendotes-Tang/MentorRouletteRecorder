@@ -23,6 +23,9 @@ internal static class CommunityHandlers
                 "online" => SetOnline(host, payload),
                 "save" or "delete" or "fork" or "install" or "apply" or "import_file" =>
                     host.CommunityWorkspace.Change(action, request.RequestId, payload),
+                // A submission names each entry the library would refuse, with its reason, instead of
+                // failing as a whole on the first one (audit 2026-12-02, R2b-1/R2b-2).
+                "submit" or "prepare_issue" when host.CommunityWorkspace.SubmissionProblems(payload) is { } refused => refused,
                 "account" or "sign_in" or "poll" or "cancel" or "sign_out" or "submit" or "issue_status"
                     or "review_info" or "review_dispatch" or "review_run" or "like_state" or "like_set" =>
                     await GithubAsync(host, action, payload, token).ConfigureAwait(false),

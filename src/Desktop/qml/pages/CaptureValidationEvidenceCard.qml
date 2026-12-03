@@ -75,6 +75,7 @@ Card {
               : Runtime.app.capturing && !Runtime.app.validationActive && Runtime.app.protocolProfileStatus === "VERIFIED"
               ? qsTr("当前正在正式记录；以下为最近一次验证取证证据。")
               : Runtime.app.validationNotice
+        textFormat: Text.PlainText
         color: Theme.orangeText
         font.pixelSize: Theme.fs(13)
         font.bold: true
@@ -99,6 +100,7 @@ Card {
                : "") || (Runtime.app.validationStatusLoaded
               ? qsTr("点击标题行的按钮开始或停止。")
               : qsTr("正在读取采集器验证能力…"))
+        textFormat: Text.PlainText
         color: Theme.textPrimary
         font.pixelSize: Theme.fs(13)
         wrapMode: Text.WordWrap
@@ -117,6 +119,7 @@ Card {
         Layout.fillWidth: true
         visible: Runtime.app.validationError.length > 0
         text: qsTr("验证操作失败：") + Runtime.app.validationError
+        textFormat: Text.PlainText
         color: Theme.red
         font.pixelSize: Theme.fs(12)
         font.bold: true
@@ -127,6 +130,7 @@ Card {
         Layout.fillWidth: true
         visible: !!card.validation.error_code
         text: qsTr("错误码：") + card.validation.error_code
+        textFormat: Text.PlainText
         color: Theme.red
         font.pixelSize: Theme.fs(12)
         font.bold: true
@@ -206,6 +210,7 @@ Card {
         Layout.fillWidth: true
         visible: Runtime.app.validationFeedback.length > 0
         text: Runtime.app.validationFeedback
+        textFormat: Text.PlainText
         color: Theme.textPrimary
         font.pixelSize: Theme.fs(12)
         font.bold: true
@@ -225,6 +230,7 @@ Card {
             delegate: Text {
                 required property string modelData
                 text: modelData
+                textFormat: Text.PlainText
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
                 font.family: Theme.figureFamily
@@ -245,6 +251,7 @@ Card {
                 .arg(Runtime.fmt.foldUserPath(card.validation.trace_path || "") || Runtime.fmt.dash())
                 .arg(Runtime.fmt.foldUserPath(card.validation.sha256_path || "") || Runtime.fmt.dash())
                 .arg(card.validation.sha256 || Runtime.fmt.dash())
+        textFormat: Text.PlainText
         color: Runtime.app.validationSaved ? Theme.textPrimary : Theme.orangeText
         font.pixelSize: Theme.fs(11)
         font.family: Theme.monoFamily

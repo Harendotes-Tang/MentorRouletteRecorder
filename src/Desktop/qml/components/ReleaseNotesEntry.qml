@@ -126,6 +126,7 @@ Item {
                 model: entryRoot.languages
                 Label {
                     required property var modelData
+                    textFormat: Text.PlainText
                     text: modelData.label
                     font.family: typeof Runtime.lang !== "undefined" ? Runtime.lang.displayFamily(modelData.code) : Theme.bodyFamily
                     font.pixelSize: Theme.fs(11)

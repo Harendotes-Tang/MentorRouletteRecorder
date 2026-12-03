@@ -8,7 +8,7 @@ namespace MentorRecorder.Collector.Protocol.Pipeline;
 /// <summary>What a <see cref="DutyClearNote"/> reports.</summary>
 public enum DutyClearNoteKind
 {
-    /// <summary>The CN clear signal reached the state machine.</summary>
+    /// <summary>The clear signal (CN and GLOBAL) reached the state machine.</summary>
     Signal,
 
     /// <summary>
@@ -19,7 +19,7 @@ public enum DutyClearNoteKind
 }
 
 /// <summary>
-/// One observation of the CN clear signal, for the diagnostic log. It names a run and counts
+/// One observation of the clear signal (CN and GLOBAL), for the diagnostic log. It names a run and counts
 /// things; it never carries the payload, its hash, the opcode or the duty's director number
 /// (duty-result brief, decision 7).
 /// </summary>
@@ -90,7 +90,7 @@ public sealed class DutyClearCounts
 }
 
 /// <summary>
-/// Counts and reports the CN clear signal on its way to the state machine of a profile that
+/// Counts and reports the clear signal (CN and GLOBAL) on its way to the state machine of a profile that
 /// observes it (<see cref="DutyClearSignal"/>, docs/protocol-profile-format.md section 12).
 ///
 /// It decides nothing: every event reaches <paramref name="inner"/> unchanged and in order, and

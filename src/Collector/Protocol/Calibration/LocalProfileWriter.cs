@@ -127,7 +127,16 @@ public static class LocalProfileWriter
         var temporary = Path.Combine(directory, profileId + ".tmp-" + Guid.NewGuid().ToString("N"));
         try
         {
-            File.WriteAllText(temporary, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            // The rename in Commit publishes the file and the pipeline deletes the evidence right after it. NTFS
+            // journals the rename, not the data, so the bytes go to the disk first: a power cut after the
+            // confirmation must not leave an empty profile in place of evidence that is already gone.
+            var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json);
+            using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(flushToDisk: true);
+            }
+
             return new PreparedLocalProfile(temporary,
                 new LocalProfileWriteResult(path, profileId, document["profile_sha256"]!.GetValue<string>()));
         }
@@ -290,6 +299,15 @@ public static class LocalProfileWriter
                 "已知副本进本之前的模板匹配窗口内只携带过一次其他取值的，这次进本撤回这一次不一致。" +
                 "回执窗口不适用于它：坦克即时匹配时通知可能在回执窗口内到达。若仍有多个候选，先排除出现在换区簇里的，再取佐证次数最多的；" +
                 "仍然并列则不启用。",
+            // The marker scan has the same wire shape as an announcement (a server message of its own, no
+            // selector), but none of the announcement search's criteria: it is judged by what it carries.
+            "CONTENT_FINDER_POP" when draft.MatchSource == CalibrationMatchSource.MarkerOffset =>
+                "判据：这一版把「匹配成功」发在与排本回执不同的报文上，且轮盘编号不在模板声明的位置，因此由流量找出编号所在的字节位置。" +
+                "只检查排队期间（同一连接上已回执的排本请求之后、回执窗口之外、下一次加载开始之前）到达的服务器报文；" +
+                "候选须是回执以外的报文种类，本机检查过的这种报文每一次都在该位置带着所排的轮盘编号，且涉及至少 " +
+                CalibrationDraft.MinMarkerRoulettes.ToString(CultureInfo.InvariantCulture) + " 个不同轮盘；" +
+                "同一种报文有多个位置都满足时取最小的位置。若有多个候选，排除出现在换区簇里的；仍不唯一则不启用。" +
+                "本判据不要求它先于每一次已知副本进本，进本只用来选出时间线上对应的那一次。",
             "PLAYER_JOB" when template.ReplyCarriesJob =>
                 "判据：模板声明排本回执同时就是职业报文（calibration.finder_reply.player_job），因此其 opcode 即已配对的回执 opcode，" +
                 "筛选器与职业字段继承自模板。采信条件：满足筛选器的回执全部读出符合约束的职业编号，同一次排本的各条回执读数一致，" +

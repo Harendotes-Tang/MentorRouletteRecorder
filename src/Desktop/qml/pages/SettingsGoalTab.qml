@@ -385,6 +385,7 @@ ColumnLayout {
             Layout.fillWidth: true
             visible: tab.characterErrorText.length > 0
             text: tab.characterErrorText
+            textFormat: Text.PlainText
             color: Theme.red
             font.pixelSize: Theme.fs(12)
             wrapMode: Text.WordWrap
@@ -495,16 +496,67 @@ ColumnLayout {
                     opacity: Theme.dimOpacity(0.6)
                     font.pixelSize: Theme.fs(12)
                 }
-                RollingNumber {
+                // Each figure rolls on its own and the operators stay still: one
+                // RollingNumber over the whole formula rolled 「+」 and 「=」 too
+                // whenever a figure gained or lost a digit (audit 2026-12-02, K1-1).
+                Row {
+                    id: formulaFigures
                     objectName: "progressFormulaFigures"
-                    text: "%1 + %2 = %3".arg(tab.previewBaseline)
-                                         .arg(tab.recordedCount)
-                                         .arg(tab.previewBaseline + tab.recordedCount)
-                    color: Theme.gold2
-                    font.family: Theme.numFamily
-                    font.weight: Theme.eorzea ? Font.Bold : Font.DemiBold
-                    font.pixelSize: Theme.fs(18)
-                    font.features: ({ "tnum": 1 })
+                    readonly property string text: "%1 + %2 = %3".arg(tab.previewBaseline)
+                                                              .arg(tab.recordedCount)
+                                                              .arg(tab.previewBaseline + tab.recordedCount)
+                    spacing: 0
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: formulaFigures.text
+
+                    readonly property int figureWeight: Theme.eorzea ? Font.Bold : Font.DemiBold
+
+                    RollingNumber {
+                        objectName: "progressFormulaBaseline"
+                        text: String(tab.previewBaseline)
+                        color: Theme.gold2
+                        font.family: Theme.numFamily
+                        font.weight: formulaFigures.figureWeight
+                        font.pixelSize: Theme.fs(18)
+                        font.features: ({ "tnum": 1 })
+                        Accessible.ignored: true
+                    }
+                    Text {
+                        text: " + "
+                        color: Theme.gold2
+                        font.family: Theme.numFamily
+                        font.weight: formulaFigures.figureWeight
+                        font.pixelSize: Theme.fs(18)
+                        Accessible.ignored: true
+                    }
+                    RollingNumber {
+                        objectName: "progressFormulaRecorded"
+                        text: String(tab.recordedCount)
+                        color: Theme.gold2
+                        font.family: Theme.numFamily
+                        font.weight: formulaFigures.figureWeight
+                        font.pixelSize: Theme.fs(18)
+                        font.features: ({ "tnum": 1 })
+                        Accessible.ignored: true
+                    }
+                    Text {
+                        text: " = "
+                        color: Theme.gold2
+                        font.family: Theme.numFamily
+                        font.weight: formulaFigures.figureWeight
+                        font.pixelSize: Theme.fs(18)
+                        Accessible.ignored: true
+                    }
+                    RollingNumber {
+                        objectName: "progressFormulaTotal"
+                        text: String(tab.previewBaseline + tab.recordedCount)
+                        color: Theme.gold2
+                        font.family: Theme.numFamily
+                        font.weight: formulaFigures.figureWeight
+                        font.pixelSize: Theme.fs(18)
+                        font.features: ({ "tnum": 1 })
+                        Accessible.ignored: true
+                    }
                 }
                 Text {
                     Layout.fillWidth: true
@@ -523,6 +575,7 @@ ColumnLayout {
             Layout.fillWidth: true
             visible: tab.baselineErrorText.length > 0
             text: tab.baselineErrorText
+            textFormat: Text.PlainText
             color: Theme.red
             font.pixelSize: Theme.fs(12)
             wrapMode: Text.WordWrap

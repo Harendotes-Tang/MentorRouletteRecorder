@@ -512,6 +512,51 @@ public sealed class LifecycleProcessTests : IDisposable
     }
 
     /// <summary>
+    /// Audit 2026-12-02, G1-2: serve.pid is taken away only after the lease is released. A Desktop reads a missing
+    /// serve.pid as a vacant lease and starts its own Collector, which a lease still held refuses. Sampled throughout
+    /// the shutdown: the file first, then the lease, so a sample can only see "no file, lease held" when the file
+    /// really went first.
+    /// </summary>
+    [Fact]
+    public async Task ServePidIsRemovedOnlyAfterTheServeLeaseIsReleased()
+    {
+        await using var serving = await _collector.ServeAsync(_directory.Combine("pid-order.db"));
+        var pidFile = _directory.Combine("logs", Program.ServePidFileNameFor(serving.PipeName));
+        var leaseName = Program.ServeLeaseName(serving.PipeName);
+        Assert.True(File.Exists(pidFile), "the serving process must name itself in " + pidFile);
+        Assert.True(EventWaitHandle.TryOpenExisting(leaseName, out var held), "the serving process must hold its lease");
+        held.Dispose();
+
+        using (var stop = EventWaitHandle.OpenExisting(Program.StopEventName(serving.PipeName)))
+        {
+            stop.Set();
+        }
+
+        var exited = serving.WaitForExitAsync(TimeSpan.FromSeconds(30));
+        var samples = 0;
+        var vacantWhileHeld = 0;
+        while (!exited.IsCompleted)
+        {
+            var pidPresent = File.Exists(pidFile);
+            if (EventWaitHandle.TryOpenExisting(leaseName, out var lease))
+            {
+                lease.Dispose();
+                if (!pidPresent)
+                {
+                    vacantWhileHeld++;
+                }
+            }
+
+            samples++;
+        }
+
+        Assert.True(await exited);
+        Assert.True(samples > 0);
+        Assert.Equal(0, vacantWhileHeld);
+        Assert.False(File.Exists(pidFile), "a clean shutdown must not leave a stale pid file");
+    }
+
+    /// <summary>
     /// A holder that never answers needs the opposite response from a holder to reuse, so it
     /// gets its own exit code. Reporting plain "already running" for both leaves the launcher
     /// restarting a child that exits the same way every time (review finding H-5).

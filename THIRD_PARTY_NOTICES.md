@@ -29,8 +29,11 @@ SharpPcap 的只读 Npcap 入口交付。本软件不使用 Raw Socket，也不�
 - 许可证：多数模块 **GNU LGPL v3.0**；本软件使用的 **Qt Graphs** 为 **GNU GPL v3.0 only**
 - 来源：https://www.qt.io/ ，许可说明 https://doc.qt.io/qt-6/licensing.html
 
-实际使用的模块：Qt Core、Qt Gui、Qt Qml、Qt Quick、Qt Quick Controls、
-**Qt Graphs**（GPLv3-only）、Qt TextToSpeech、Qt Multimedia、Qt Svg。
+本软件代码直接使用的模块：Qt Core、Qt Gui、Qt Qml、Qt Quick、Qt Quick Controls、
+**Qt Graphs**（GPLv3-only）、Qt TextToSpeech、Qt Multimedia、Qt Svg、Qt Widgets（仅系统托盘）。
+`windeployqt` 按导入关系另行收集并随包分发的模块包括 Qt Network、Qt OpenGL、Qt Quick Layouts、Qt Quick Shapes、
+Qt Quick Effects、Qt ShaderTools、Qt Quick 3D（GPLv3-only）、**Qt Lottie Animation**（GPLv3-only）与
+**Qt Virtual Keyboard**（GPLv3-only）；随包分发的完整清单以发行包中的 `Qt6*.dll` 为准。
 
 Qt Multimedia（LGPL-3.0）仅用于播放在线语音返回的 WAV 音频（`QSoundEffect`）。
 发行包仅包含其 Windows 多媒体后端（`multimedia\windowsmediaplugin.dll`，使用 Windows
@@ -173,6 +176,22 @@ SQLitePCLRaw 的原始包声明、包哈希、实际发布 DLL 哈希及 Apache-
 `MentorRecorder.Desktop.exe` 的 QML 模块一并编入。逐项说明见
 [`docs/third-party-licenses.md`](docs/third-party-licenses.md) §3.4。
 
+### 动效组件 MotionKit
+
+界面动效使用 **MotionKit**，即本项目维护者自行编写的 QML 动效组件库（独立仓库，版本 0.7.3，基于其提交 `00bc1f0`）。
+其组件以副本形式放在 `src/Desktop/qml/motion/`（版本记录见同目录 `MOTIONKIT_VERSION`），随 QML 模块编入
+`MentorRecorder.Desktop.exe`，与本项目其余代码一样以 GPL-3.0-or-later 分发。MotionKit 仓库本身没有许可证文件。
+部分组件的设计参考了以下公开来源，均以 QML 或着色器重新实现，没有复制其代码：
+
+- **guanmo-ai/ui-moments**（<https://github.com/guanmo-ai/ui-moments>，MIT）：动效的时长、过冲量、先后次序与形态。
+- **Vibe Design Tips**（<https://vibedesign.tips/>）第 005 期与第 013 期：`MotionDragRipple`、`MotionRippleLean`、
+  `MotionDropLine` 的让位公式与数值，`MotionShockwave` 的色环、透镜弯曲、色散与边缘衰减的做法与数值。
+  该网站的使用条款尚未记录。
+- **Paidax01/math-curve-loaders**（<https://github.com/Paidax01/math-curve-loaders>）：`MotionCurveLoader` 的曲线种类、
+  公式、参数取值与呈现方式直接取自该仓库，按其公式写成 QML Canvas 版本。**该仓库没有许可证文件，授权条件不明。**
+  `MotionCurveLoader` 目前随 QML 模块编入，但界面中没有使用；在包含它的发行包对外分发之前，是取得授权、
+  不再同步该组件还是保留现状，由维护者决定。
+
 ## 游戏美术素材与游戏文本：随发行版分发，附来源与版权声明
 
 职业、职能、副本类型的 PNG 图标（`src/Desktop/resources/icons/`）为**从 FINAL FANTASY XIV
@@ -229,6 +248,7 @@ FINAL FANTASY XIV 是 SQUARE ENIX CO., LTD. 的商标。
 ## 代码来源声明
 
 - 本项目**未从任何 AGPL-3.0 项目复制代码或资源**。
+- 界面动效组件 MotionKit 参考的设计与公式来源见上文「动效组件 MotionKit」。
 - 本项目未逐行复制任何第三方实现。对上游行为的了解来自其公开源码与文档，
   引用地址已记录在 [`docs/third-party-licenses.md`](docs/third-party-licenses.md) §8。
 - `data/duties/`、`data/jobs/` 中的 id ↔ 名称映射为本项目自行整理的公开信息，

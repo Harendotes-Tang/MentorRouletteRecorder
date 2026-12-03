@@ -66,7 +66,6 @@ QString unresponsiveHolderProgram(const QString &directory)
 }
 
 using mrtest::ageServePid;
-using mrtest::alreadyRunningProgram;
 using mrtest::servePidName;
 using mrtest::writeServePid;
 
@@ -105,6 +104,7 @@ class CollectorLeaseTests : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void anAlreadyRunningExitIsReusedWithoutARestartLoop_data();
     void anAlreadyRunningExitIsReusedWithoutARestartLoop();
     void stopDoesNotBlockTheGuiThreadForSeconds();
     void stopEventIsNamedAfterThePipe();
@@ -131,26 +131,67 @@ private Q_SLOTS:
 };
 } // namespace
 
+void CollectorLeaseTests::anAlreadyRunningExitIsReusedWithoutARestartLoop_data()
+{
+    QTest::addColumn<bool>("holderRecorded");
+    QTest::newRow("holder still recorded") << true;
+    QTest::newRow("holder gone") << false;
+}
+
 /// The Collector has its own exit code for "another instance already holds the
 /// serve lease", so this does not depend on our pipe having connected first. A
 /// child that lost that race must not be read as a crash and restarted forever.
+/// A holder that is shutting down keeps serve.pid until it has released the
+/// lease: once the file is gone, our own child is started again at once rather
+/// than after the owner's reconnect backoff; a child that exits 4 again is followed
+/// ever more slowly, inside the window the first exit opened (review RV-DC-3).
 void CollectorLeaseTests::anAlreadyRunningExitIsReusedWithoutARestartLoop()
 {
+    QFETCH(bool, holderRecorded);
+    QTemporaryDir data;
+    QVERIFY(data.isValid());
+    const mrtest::ScopedEnvironmentVariable dataEnvironment("MR_DATA_DIR", QFile::encodeName(data.path()));
+    if (holderRecorded)
+        QVERIFY(writeServePid(data.path(), 424242));
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
-    const QString stub = alreadyRunningProgram(directory.path());
+    const QString stub = mrtest::refusingProgram(directory.path(), mr::CollectorProcess::kAlreadyRunningExitCode,
+                                                 QByteArrayLiteral("ERR_ALREADY_RUNNING: held"));
     if (stub.isEmpty())
         QSKIP("No way to fake an ERR_ALREADY_RUNNING exit on this machine.");
 
+    // When each launch began and each exit 4 was reported; before the collector, which reports its stop.
+    QElapsedTimer clock;
+    QList<qint64> starts, exits;
     mr::CollectorProcess collector(stub, nullptr);
+    constexpr int kWatchMs = 50, kWindowMs = 1000;
+    collector.setVacantWatchForTest(kWatchMs, kWindowMs);
     QSignalSpy restarts(&collector, &mr::CollectorProcess::restarted);
+    QObject::connect(&collector, &mr::CollectorProcess::stateChanged, &collector, [&] {
+        if (collector.stateToken() == QLatin1String("starting")) starts.append(clock.elapsed());
+        if (collector.stateToken() == QLatin1String("reused")) exits.append(clock.elapsed());
+    });
+    clock.start();
     // Deliberately NOT connected: the exit code alone has to carry the decision.
     collector.noteBackendConnected(false);
     collector.start();
 
     QTRY_COMPARE_WITH_TIMEOUT(collector.stateToken(), QStringLiteral("reused"), 10000);
     QVERIFY(collector.statusText().contains(QString::fromUtf8("已有后台服务")));
-    QTest::qWait(mr::CollectorProcess::minBackoffMs() * 3);
+    if (holderRecorded) {
+        QTest::qWait(mr::CollectorProcess::minBackoffMs() * 3);
+        QCOMPARE(mrtest::launchesIn(directory.path()), 1);
+    } else {
+        QTRY_VERIFY_WITH_TIMEOUT(starts.size() >= 2, 10000);
+        QTest::qWait(kWindowMs + 1500); // past the window and any child started inside it
+        QCOMPARE(collector.stateToken(), QStringLiteral("reused"));
+        QCOMPARE(mrtest::launchesIn(directory.path()), static_cast<int>(starts.size()));
+        // Relaunch k waits 50 * 2^(k-1) ms after the exit before it, and starts within
+        // 1 s of the first exit: four at most (50 + 100 + 200 + 400 < 1000 < 1550).
+        QVERIFY2(starts.size() <= 5, qPrintable(QString::number(starts.size())));
+        for (int k = 1; k < starts.size(); ++k)
+            QVERIFY2(starts.at(k) - exits.at(k - 1) >= (kWatchMs << (k - 1)) * 9 / 10, qPrintable(QString::number(k)));
+    }
     QCOMPARE(restarts.count(), 0);
     QVERIFY(!collector.restartPending());
 }
@@ -762,13 +803,16 @@ void CollectorLeaseTests::anUnresponsiveHolderExitAsksBeforeItEndsAnything()
     QVERIFY2(calls.isEmpty(), "exit code 6 alone may not list or kill anything");
     QCOMPARE(takeovers.count(), 0);
 
-    // Bounded until the pipe comes back, however often it is asked.
+    // With the cap spent, nothing is ever listed or ended however often it is
+    // asked. The lease still reads vacant, so a request that finds no child
+    // running starts one quietly: a holder that leaves after the cap was spent
+    // must not leave this Desktop without a Collector (review 2026-12-02 I1-1).
     for (int attempt = 0; attempt < 10; ++attempt)
         collector.requestServeLeaseTakeover();
-    QTest::qWait(300);
+    QVERIFY(collector.isRunning());
+    QTRY_COMPARE_WITH_TIMEOUT(collector.stateToken(), QStringLiteral("reused"), 5000);
     QVERIFY(calls.isEmpty());
     QCOMPARE(takeovers.count(), 0);
-    QCOMPARE(collector.stateToken(), QStringLiteral("reused"));
 
     collector.stop();
 }

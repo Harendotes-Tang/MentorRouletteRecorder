@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Contracts.Errors;
 using MentorRecorder.Collector.Capture;
@@ -105,6 +107,26 @@ public sealed class MessageDispatcher
             "BackupDatabase", "ExportDiagnosticsReport", "ExportCandidateEvidence",
             "BatchMutateRuns", "PreviewRunRegionMigration",
         };
+
+    /// <summary>
+    /// The requests a pipe connection's read loop answers from reads alone: the status polls, the history and
+    /// statistics queries and the settings reads, all of which the Desktop simply sends again. Only these wait
+    /// briefly for the database there and are refused with the retryable <c>ERR_DB_BUSY</c> after that
+    /// (<c>PipeConnection</c>; audit 2026-12-02, G2-1). <c>GetCurrentRun</c> is one of them although it collapses a
+    /// finished run to IDLE: a terminal state holds no run, so that step reads no row and cannot be refused.
+    /// Every other request waits as it always did. One that changes something may already have changed it when
+    /// it reaches a later read - a confirmation replaying what the card waited through, a capture start loading the
+    /// character key, a profile answer making its character current - and a refusal there would lose the rest of
+    /// the step without anybody being told (audit 2026-12-02, RV-C1 / RV-C2).
+    /// </summary>
+    internal static IReadOnlySet<string> ReadOnlyMessageTypes { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "GetVersion", "GetStatus", "GetCaptureStatus", "ListCaptureAdapters", "GetProtocolProfileStatus",
+        "GetCaptureValidationStatus", "GetCurrentRun", "QueryRuns", "QueryHistorySelection", "QueryRunCalendarDays",
+        "GetDashboardStats", "GetDungeonStats", "GetJobStats", "GetResultStats", "GetRunRevisions", "GetRunEvents",
+        "GetReflectionSummary", "QueryCandidateObservations", "GetCaptureSettings", "GetHistoryRetentionSettings",
+        "GetSpeechSettings",
+    };
 
     /// <summary>
     /// The deferred requests that wait for the one whole-file slot (<see cref="RunFileJobAsync"/>): a
@@ -972,6 +994,13 @@ public sealed class MessageDispatcher
             }
         }
 
-        return Wire.PagedItems(items, paging.Page, paging.PageSize, rows.Count);
+        var result = Wire.PagedItems(items, paging.Page, paging.PageSize, rows.Count);
+        if (rows.Count > paging.PageSize)
+        {
+            // Hash the same ordered aggregate that supplied the slice, including off-page changes.
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(rows);
+            result["snapshot_id"] = Convert.ToHexString(SHA256.HashData(bytes));
+        }
+        return result;
     }
 }

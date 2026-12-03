@@ -6,7 +6,7 @@ using MentorRecorder.Collector.Protocol.Parsing;
 namespace MentorRecorder.Collector.Protocol.Pipeline;
 
 /// <summary>
-/// One observation of a CN duty-start signal, for the diagnostic log. It names a run and says what
+/// One observation of a duty-start signal (CN and GLOBAL), for the diagnostic log. It names a run and says what
 /// the machine made of it; it never carries the payload, its hash, the opcode or the duty's
 /// director number, as for the clear.
 /// </summary>
@@ -37,7 +37,7 @@ public sealed record DutyStartNote(
 }
 
 /// <summary>
-/// Reports the CN duty-start signals that reach a state machine with a run in a duty, on their way
+/// Reports the duty-start signals (CN and GLOBAL) that reach a state machine with a run in a duty, on their way
 /// to it (<see cref="Parsing.DutyStartSignal"/>, docs/protocol-profile-format.md section 13).
 ///
 /// It decides nothing: every event reaches <paramref name="inner"/> unchanged and in order, and the

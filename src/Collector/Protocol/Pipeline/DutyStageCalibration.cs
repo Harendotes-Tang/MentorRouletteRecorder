@@ -66,7 +66,7 @@ internal sealed record DutyStageRecipe(int Territory, ushort Director, bool Uses
 
 /// <summary>
 /// Learns candidate carriers on one complete, freshly entered run. The normal tracker verifies
-/// their full sequence in memory. The learner never supplies an overlay phase.
+/// their full sequence in memory. The learner never supplies a stage: the overlay is told "unknown".
 /// </summary>
 internal sealed class DutyStageCalibration(DutyStageRecipe recipe, string connection, ProtocolProfile profile) : IDutyStage
 {
@@ -80,7 +80,7 @@ internal sealed class DutyStageCalibration(DutyStageRecipe recipe, string connec
     private TimeSpan _lastMono;
     private long? _decodeErrors;
 
-    public string? Phase => null;
+    public string Phase => ContinuousDutyStage.Unknown;
     public DutyStageRecipe Recipe => recipe;
 
     public bool ObserveReplayed(DecodedMessage message) => false;
@@ -182,7 +182,7 @@ internal sealed class CalibratedDutyStage(DutyStageRecipe recipe, string connect
     private readonly Dictionary<ushort, ushort> _byWire = carriers.ToDictionary(pair => pair.Value, pair => pair.Key);
     private bool _invalid;
 
-    public string? Phase => _invalid ? null : _tracker.Phase;
+    public string Phase => _invalid ? ContinuousDutyStage.Unknown : _tracker.Phase;
 
     public bool Observe(DecodedMessage message)
     {

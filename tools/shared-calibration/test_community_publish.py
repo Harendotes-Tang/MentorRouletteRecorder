@@ -46,7 +46,11 @@ class CommunityPublishTests(unittest.TestCase):
         issue = self.issue(labels=[{"name": "share-calibration"}])
         self.assertEqual("conflict", classification.classify(issue))
         self.assertEqual("conflict", publisher.evaluate(issue, {})[0]["status"])
-        self.assertIsNone(publish._read_issue({"issue": issue}, issue)[0])
+        # Audit 2026-12-02 N1-1: the calibration lane answers it once with a fixed refusal and closes it.
+        submitted, refusal = publish._read_issue({"issue": issue}, issue)
+        self.assertIsNone(submitted)
+        self.assertEqual(("refused", "COMMUNITY_FORMAT", "rejected", "not planned"),
+                         (refusal.status, refusal.reason, refusal.label, refusal.close_reason))
         issue["labels"] = []
         issue["body"] = "### Community submission\n\n" + issue["body"]
         self.assertEqual("published", publisher.evaluate(issue, {})[0]["status"])
@@ -548,8 +552,38 @@ class CommunityCapacityTests(unittest.TestCase):
         result, entries = publisher.evaluate(again, {}, ledger)
         self.assertEqual("failed", result["status"])
         self.assertIn("removed", result["detail"])
+        self.assertIn(macro["id"], result["detail"])
         self.assertEqual({}, entries)
         self.assertEqual("published", publisher.evaluate(again, {})[0]["status"])
+        # Audit 2026-12-02 R1-2: the author's edit still carries the purged macro as a linked item. Only
+        # that item is refused; the edited reminder is published without the link, and the receipt names it.
+        note = self.published(2, 201, kind="reminder")
+        edited = self.item(2, "/p 第二版提醒", kind="reminder", links=[macro["id"]])
+        result, revised = publisher.evaluate(self.issue([self.item(1, "/p 条目 1"), edited], number=2, user=201),
+                                             {note["id"]: note}, ledger)
+        self.assertEqual(("published", [note["id"]], [{"id": macro["id"], "reason": "removed"}]),
+                         (result["status"], result["ids"], result["refused"]))
+        self.assertEqual(([], "/p 第二版提醒", 2), (revised[note["id"]]["links"], revised[note["id"]]["body"],
+                                                     revised[note["id"]]["revision"]))
+        self.assertIn(f"`{macro['id']}`", publisher.receipt(result))
+
+    def test_another_accounts_entry_is_refused_alone_and_the_rest_is_published(self):
+        # Audit 2026-12-02 R2b-1: an installed copy of someone else's entry, edited and submitted with new
+        # entries, keeps the published version; the new entries are published and the receipt says why.
+        theirs = self.published(3, 300)
+        entries = {theirs["id"]: theirs}
+        fresh = self.item(4, "/p 完全不同的一条宏")
+        issue = self.issue([self.item(3, "/p 改过的条目"), fresh], number=900, user=201,
+                           bases={theirs["id"]: 1})
+        result, revised = publisher.evaluate(issue, entries)
+        self.assertEqual(("published", [fresh["id"]]), (result["status"], result["ids"]))
+        self.assertEqual([{"id": theirs["id"], "reason": "author", "author": "user-300"}], result["refused"])
+        self.assertEqual(theirs, revised[theirs["id"]])
+        self.assertIn("`user-300`", publisher.receipt(result))
+        alone, unchanged = publisher.evaluate(self.issue([self.item(3, "/p 改过的条目")], number=901, user=201), entries)
+        self.assertEqual("failed", alone["status"])
+        self.assertIn("original author", publisher.receipt(alone))
+        self.assertIs(entries, unchanged)
 
     def test_entries_published_before_the_character_rule_stay_valid_and_editable(self):
         # Published under the earlier rule: a ZWJ emoji in the title and a bidi control in a tag.

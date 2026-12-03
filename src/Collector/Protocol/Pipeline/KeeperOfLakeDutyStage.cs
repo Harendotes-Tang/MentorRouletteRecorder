@@ -97,7 +97,7 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
         }
         else if (opcode == SystemLogOpcode)
         {
-            ObserveArena(message);
+            changed |= ObserveArena(message);
         }
         else if (CnDutyCombatPackets.IsDefeat(opcode, message.Payload.Span))
         {
@@ -133,12 +133,31 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
         return SetStage(0);
     }
 
-    private void ObserveArena(DecodedMessage message)
+    private bool ObserveArena(DecodedMessage message)
     {
         var now = message.Mono;
+        // The arenas come in order, so nothing of an earlier boss's arena can matter once a later one is known.
         if (!TryReadArena(message.Payload.Span, out var boss, out var code) ||
-            (_expectedBoss != 0 && _expectedBoss != boss))
-            return;
+            (_expectedBoss != 0 && boss < _expectedBoss))
+            return false;
+
+        if (_expectedBoss != 0 && boss > _expectedBoss)
+        {
+            // A later boss's countdown or seal proves the expected boss is over even when its defeat
+            // was missed (a death notification later than DefeatWindow, or an ambiguous pull that bound
+            // no actor). Moving on keeps the stage from staying on that boss for the rest of the duty.
+            // A release says nothing on its own: it needs a seal this tracker saw.
+            if (code == Released)
+                return false;
+
+            AdvanceTo(boss);
+            if (code == Sealed)
+            {
+                // The countdown was missed, but the seal names the arena the party is fighting in.
+                // With no actor bound its defeat cannot be confirmed; the next arena moves on again.
+                return SetStage(2 * boss - 1);
+            }
+        }
 
         if (code == ClosingSoon && _pull is null &&
             (_lastCountdown is not { } previous ||
@@ -161,6 +180,19 @@ internal sealed class KeeperOfLakeDutyStage(string connection) : IDutyStage
             else if (code == Released && _sealed)
                 _releasedAt ??= now;
         }
+
+        return false;
+    }
+
+    /// <summary>Forgets everything bound to the earlier arena and expects <paramref name="boss"/>; never moves back.</summary>
+    private void AdvanceTo(int boss)
+    {
+        _expectedBoss = boss;
+        _pull = null;
+        _lastCountdown = null;
+        _bossActor = 0;
+        _sealed = false;
+        _releasedAt = null;
     }
 
     internal static bool TryReadArena(ReadOnlySpan<byte> body, out int boss, out uint code)

@@ -361,8 +361,8 @@ public sealed class PipeServerTests
     }
 
     /// <summary>
-    /// Audit 2026-11-26, Gb-3: a connection stuck inside a request answered on its read loop is waited for once on
-    /// shutdown. The accept loop's drain and the dispose's drain share one deadline, so the host's own shutdown steps
+    /// Audit 2026-11-26, Gb-3: a connection stuck behind a request it is still working on - a staged batch waiting
+    /// for the database - is waited for once on shutdown. The accept loop's drain and the dispose's drain share one deadline, so the host's own shutdown steps
     /// still run inside the parent watchdog's ten seconds.
     /// </summary>
     [Fact]
@@ -387,8 +387,13 @@ public sealed class PipeServerTests
             await using var client = new PipeClient(server.PipeName);
             await client.ConnectAsync(TimeSpan.FromSeconds(10));
 
-            // QueryRuns is answered on the read loop and waits there for the database.
-            var stuck = client.SendAsync("QueryRuns", new JsonObject(), timeout: TimeSpan.FromSeconds(60));
+            // A batch change over a staged selection waits for the database off the read loop, and the connection
+            // waits for it before it ends. A request answered on the read loop no longer waits there for the
+            // database past one second (audit 2026-12-02, G2-1), so it cannot hold a connection open any more.
+            var stuck = client.SendAsync("BatchMutateRuns", new JsonObject
+            {
+                ["action"] = "soft_delete", ["reason"] = "关停排空验证", ["selection_id"] = new string('a', 64),
+            }, timeout: TimeSpan.FromSeconds(60));
             await Task.Delay(TimeSpan.FromSeconds(1));
             Assert.False(stuck.IsCompleted);
 

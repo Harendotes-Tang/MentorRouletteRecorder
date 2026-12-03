@@ -520,6 +520,28 @@ class WorkflowScriptTests(unittest.TestCase):
         self.assertIn("issue close 11 --reason not planned", calls)
         self.assertIn("没有受理", self.comment(11))
 
+    def test_a_share_issue_in_the_community_format_is_refused_once_by_the_sweep_and_closed(self):
+        # Audit 2026-12-02 N1-1: the workflow starts no event job for a body with the community marker, so the
+        # sweep answers it: one fixed refusal, `rejected`, closed as not planned. Before, it was skipped and stayed
+        # open, and every edit queued another job in the publish-calibration group.
+        issue, _ = self.submission(13, 5005, "mixed-player", sharecode.encode(testsupport.payload()))
+        issue = dict(issue, body="<!-- mentor-recorder:community-content:v1 -->\n\n" + issue["body"])
+        (self.stub / "repos_owner_calibrations_issues_13.json").write_text(json.dumps(issue, ensure_ascii=False), encoding="utf-8")
+        (self.stub / "open.json").write_text(json.dumps([issue]), encoding="utf-8")
+
+        completed = self.run_bash("tools/sweep_issues.sh")
+
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        self.assertEqual(["seed"], [subject for _, subject in self.origin_log()])
+        calls = self.gh_calls()
+        self.assertIn("issue close 13 --reason not planned", calls)
+        self.assertIn("issue edit 13 --add-label rejected", calls)
+        self.assertEqual(1, self.comment(13).count("不是共享校准码"))
+        answered = dict(issue, state="closed", labels=[{"name": "share-calibration"}, {"name": "rejected"}])
+        (self.stub / "open.json").write_text(json.dumps([answered]), encoding="utf-8")
+        self.assertEqual(0, self.run_bash("tools/sweep_issues.sh").returncode)
+        self.assertEqual(1, self.comment(13).count("不是共享校准码"), "answered once")
+
     def test_a_closed_issue_is_left_alone_and_a_failed_account_lookup_needs_a_maintainer(self):
         _, closed = self.submission(12, 4004, "closed-player", sharecode.encode(testsupport.payload()))
         self.set_live(12, ("share-calibration",), state="CLOSED")

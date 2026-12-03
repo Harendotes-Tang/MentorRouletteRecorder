@@ -41,7 +41,7 @@ QtObject {
         root.above = wantedHeight > below && up > below
         root.room = Math.max(96, root.above ? up : below)
         let item = root.anchor.parent
-        while (item && !(item.contentY !== undefined && item.flickableDirection !== undefined))
+        while (item && !(item instanceof Flickable))
             item = item.parent
         root.scroller = item
     }

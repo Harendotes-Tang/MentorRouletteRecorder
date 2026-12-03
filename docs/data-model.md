@@ -2,7 +2,8 @@
 
 本文档描述本软件所用 SQLite 数据库的表结构、约束、索引与数据保留策略，
 面向参与开发、评审与数据核对的读者。
-表结构以 `migrations/` 下的迁移脚本为准，本文档与其保持一致。
+表结构以 `migrations/` 下的迁移脚本为准。本文档为主要的表给出列表；只以文字说明的表（候选观察与核对、导入来源与批次、
+回收站与清理队列、请求墓碑、提醒与宏等），其列、`CHECK`、索引与触发器一律以对应的迁移脚本为准。
 
 存储引擎：**SQLite**（通过 `Microsoft.Data.Sqlite`）。
 文件位置：`%LOCALAPPDATA%\MentorRecorder\mentor_recorder.db`（开发构建的桌面端改用
@@ -20,10 +21,16 @@ Microsoft.Data.Sqlite 仍会自行重试至命令超时（默认 5 秒）为止�
 同时降低两项超时之后，3 次重试合计约 3 秒。数据库被外部占用时，`GetCurrentRun` 一类 IPC 请求
 不会被解析线程阻塞十余秒。人工变更仍使用 5000 ms。
 上述 1 秒预算从实时写入取得进程内的写连接锁之后才开始计算。取锁之前的等待由长时间的工作让步来限定：
-历史批量变更（`BatchMutateRuns`）、带 `selection_id` 的区服迁移预览、永久删除与历史保留期清理在逐条处理之间检查，
-实时写入已等待 200 ms（`SqliteDatabase.LiveCaptureYieldAfterMs`）时整个事务回滚并答可重试的 `ERR_DB_BUSY`，
-实时写入随即取得锁；保留期清理记录失败，由每小时的定时检查重试。导入提交（`CommitRunImport`）目前尚不让步，
-仍可能让实时写入等待到它结束。备份、CSV / JSON 导出与完整性校验使用各自的只读连接，不占用写连接锁。
+历史批量变更（`BatchMutateRuns`）、区服迁移及其预览、永久删除、历史保留期清理与导入提交（`CommitRunImport`）在逐条处理之间检查，
+实时写入已等待 200 ms（`SqliteDatabase.LiveCaptureYieldAfterMs`）时整个事务回滚并答可重试的 `ERR_DB_BUSY`
+（导入提交的文案键为 `import.commit.yielded_to_recording`，其余为 `history.batch.yielded_to_recording`），实时写入随即取得锁。
+"实时写入"指抓包线程处理一条报文期间的全部写库：语义事件之外，还包括角色登录识别、解析错误、候选观察记录与共享校准的标记；
+另有请求驱动、在管线锁内写库的步骤：状态机的每一步（含确认校准或共享校准码之后的重放）、确认校准本身、
+开始抓包时载入角色识别密钥，以及停止抓包时结束进行中的记录（[architecture.md](architecture.md) §3.3）。
+自动的保留期清理以每小时的定时器检查，每天至多成功执行一次，失败或让步时由下一次定时检查重试（[manual-correction.md](manual-correction.md) §8）。
+IPC 读循环上应答的只读请求（状态轮询、历史与统计查询、设置的读取，`MessageDispatcher.ReadOnlyMessageTypes`）等待写连接锁最多 1 秒，
+之后答可重试的 `ERR_DB_BUSY`（`database.busy`）；其余请求照常等待（[architecture.md](architecture.md) §3.3）。
+备份、CSV / JSON 导出与完整性校验使用各自的只读连接，不占用写连接锁。
 
 ## 0. 通用约定
 
@@ -31,7 +38,7 @@ Microsoft.Data.Sqlite 仍会自行重试至命令超时（默认 5 秒）为止�
 |---|---|
 | 时间 | 一律 **UTC ISO-8601 带毫秒**，形如 `2026-09-04T11:22:33.456Z`，以 `TEXT` 存储。绝不存本地时间，绝不存不带毫秒的形式。 |
 | 时长 | `duration_ms` 为整数毫秒，来自**单调时钟**（`Stopwatch`）。绝不由两个墙钟时间戳相减得出。手工补录时若只给出起止时间，则由它们计算，并要求结果 `>= 0`。 |
-| 主键 | 一律 UUID v4 的 `TEXT`（小写带连字符）。 |
+| 主键 | 记录、事件、修订、抓包会话等业务表用 UUID v4 的 `TEXT`（小写带连字符）。例外是整数主键：`character_profiles.profile_id`、`character_identities.identity_id`（`AUTOINCREMENT`）、`schema_migrations.version`，以及单行表的固定键（如 `history_retention_settings.id`、`community_cache.singleton`）。 |
 | 布尔 | `INTEGER`，取值 0 或 1，并加 `CHECK` 约束。 |
 | 删除 | 先软删除（`soft_deleted = 1`）；保留期内可恢复。已软删除记录可经受控永久清理移除，普通修订仍只追加。 |
 | 未知 | 未知即 `NULL`，绝不填占位数值。展示层把 `job_id IS NULL` 显示为 `未知`（自成一类）。 |
@@ -70,6 +77,7 @@ Microsoft.Data.Sqlite 仍会自行重试至命令超时（默认 5 秒）为止�
 | `soft_deleted` | INTEGER | NOT NULL, 0/1, default 0 | 软删除标记 |
 | `pending_review` | INTEGER | NOT NULL, 0/1, default 0 | 「待复核」标记：记录等待用户确认，来源见 §1.1；标记本身不改动结果（schema v2 新增） |
 | `note` | TEXT | NULL | 用户手工填写的备注（schema v2 新增） |
+| `deleted_at_utc` | TEXT | NULL, UTC 格式 `CHECK` | 软删除时刻，回收站保留期的计时起点；由触发器随 `soft_deleted` 维护，恢复时清空（schema v10 新增，见 §11） |
 | `joined_in_progress` | INTEGER | NULL, 0/1 | 是否中途加入了进行中的副本：`1` 是，`0` 副本在玩家在场时才开始，`NULL` 软件没有看到（schema v11 新增，见 §1.5） |
 | `created_at_utc` | TEXT | NOT NULL | 创建时间 |
 | `updated_at_utc` | TEXT | NOT NULL | 最近变更时间 |
@@ -91,7 +99,14 @@ INDEX ix_runs_pending_review ON mentor_runs(pending_review) WHERE pending_review
 INDEX ix_runs_region       ON mentor_runs(region, soft_deleted, entered_at_utc)   -- schema 12
 INDEX ix_runs_profile      ON mentor_runs(profile_id, soft_deleted, entered_at_utc)   -- schema 14
 INDEX ix_runs_identity     ON mentor_runs(identity_id) WHERE identity_id IS NOT NULL   -- schema 15
+INDEX ix_runs_retention    ON mentor_runs(soft_deleted, deleted_at_utc)   -- schema 10
+
+TRIGGER trg_runs_deleted_at_insert   -- 插入已软删除的行且未给 deleted_at_utc 时取 updated_at_utc
+TRIGGER trg_runs_deleted_at_update   -- soft_deleted 变化时置为 updated_at_utc 或清空
+TRIGGER trg_runs_no_purged_reinsert  -- 已永久删除的 run_id（purged_run_tombstones）不得再次插入
 ```
+
+各时间列另有 UTC 格式 `CHECK`（`strftime('%Y-%m-%dT%H:%M:%fZ', 列) = 列`），具体见迁移脚本。
 
 违反时间顺序 → `ERR_TIME_ORDER`；`duration_ms < 0` → `ERR_NEGATIVE_DURATION`。
 
@@ -525,14 +540,16 @@ schema 16 写入后，旧版本无法打开该数据库（采集服务拒绝版�
 | `started_at_utc` | TEXT | NOT NULL | |
 | `ended_at_utc` | TEXT | NULL | 非空表示正常结束；进程崩溃后重启时若仍为 NULL，则其未完结记录标为待复核：已进入副本的转 `INTERRUPTED_PENDING_REVIEW`，从未进入副本的记为 `CANCELLED_BEFORE_ENTRY` |
 | `collector_version` | TEXT | NOT NULL | |
-| `region` | TEXT | NOT NULL | |
+| `region` | TEXT | NOT NULL, default `UNKNOWN`, IN (`CN`,`GLOBAL`,`TC`,`UNKNOWN`) | schema 12 重建该表以加入 `TC` |
 | `game_build` | TEXT | NULL | |
 | `protocol_profile_id` | TEXT | NULL | |
-| `profile_status` | TEXT | NOT NULL | `NONE` / `UNVERIFIED` / `VERIFIED` / `UNSUPPORTED_BUILD` |
+| `profile_status` | TEXT | NOT NULL, default `NONE`, `CHECK` 取值限于右栏 | `NONE` / `UNVERIFIED` / `VERIFIED` / `UNSUPPORTED_BUILD` |
 | `adapter_id` | TEXT | NULL | Npcap 设备名 |
 | `packets_observed` | INTEGER | NOT NULL, default 0 | |
 | `packets_dropped` | INTEGER | NOT NULL, default 0 | 丢失的消息数：有界队列溢出 + 收尾超时放弃的积压（`LostCount`）。两者在诊断日志中分开记录（`dropped` / `abandoned`），只有前者会把进行中的记录降级为"中断" |
-| `end_reason` | TEXT | NULL | `USER_STOP` / `PROCESS_EXIT` / `ERROR` / `UNKNOWN` |
+| `end_reason` | TEXT | NULL, `CHECK` 取值限于右栏 | `USER_STOP` / `PROCESS_EXIT` / `ERROR` / `UNKNOWN` |
+
+索引：`ix_sessions_open ON capture_sessions(ended_at_utc)`。`started_at_utc` 与 `ended_at_utc` 另有 UTC 格式 `CHECK`，计数列要求 `>= 0`。
 
 **不存储**适配器的 MAC 地址、公网 IP、其他主机地址等可用于识别网络环境的信息；
 `adapter_id` 视为不透明标识。
@@ -598,7 +615,7 @@ schema 16 写入后，旧版本无法打开该数据库（采集服务拒绝版�
 
 - 原始报文：默认不落盘，解析后立即释放；仅显式研究模式允许下述候选负载例外（见 [privacy-boundary.md](privacy-boundary.md) §5.1）。
 - `run_events`：随记录长期保留（仅元数据）。
-- 诊断日志：按大小滚动，单文件上限 **2 MiB**、最多 **5** 个文件，另按 **7 天**清理，不含报文正文。
+- 诊断日志：按大小滚动，单文件上限 **2 MiB**、最多 **5** 个文件，另按保留天数清理（抓包设置 `log_retention_days`，1–90 天，默认 **7 天**），不含报文正文。
   当前文件无法滚动时最多增长到 **4 MiB**，之后的日志行不再写入（[capture-diagnostics.md](capture-diagnostics.md) §8）。
 - 幂等结果快照：**24 小时**（§7.1）。
 - 数据库备份：桌面端的"每日自动备份"**默认开启**，每天执行一次：启动后连上 Collector 时，
@@ -693,6 +710,8 @@ CSV 的 `date` 列是**UTC 日历日**（取 `entered_at` / `matched_at` / `ende
 
 ## 11. 回收站与永久清理（schema v10）
 
+本文档没有第 10 节；节号沿用既有编号，以免其他文档的引用失效。
+
 `migrations/0010_history_retention.sql` 增加 `mentor_runs.deleted_at_utc`、默认 30 天的
 `history_retention_settings`（0 为永不自动清理）以及索引。旧软删除记录的计时起点为升级时刻，
 恢复后时间清空，再次软删除重新计时。升级旧库前保留并验证数据库快照，即 §8 所述的升级前快照
@@ -716,6 +735,6 @@ schema 19（`0019_community_local_edit_order.sql`）增加 `edit_sequence`（`CH
 复制、安装、应用更新与导入取当前最大值加一；只改收藏或排序的保存，以及删除条目时从其他条目移除关联，不改变它。
 升级前已有的条目该列为 NULL（满足 CHECK），排在所有编辑过的条目之后，彼此仍按 `position`、`id` 排序，直到下一次编辑。
 
-schema 20 增加可空的 `source_links_json`。安装或应用更新时，保存当时本机可采用的来源关联。本地关联仍等于这份基线时，“保留我的修改”会采用新来源关联；用户改过该字段时整组保留。旧库及分享文件没有这份本地基线，沿用完整来源比较，用户可通过“使用来源版本”覆盖本地关联。另存个人版本会复制原条目的已知基线。
+schema 20 增加可空的 `source_links_json`。安装或应用更新时，保存来源当时提供的关联（即使用户的关联里少了其中几项也照样记下，以便下次更新时认出用户删掉的关联）。“保留我的修改”按这份基线、用户的关联与新来源的关联三方合并：用户删掉的关联不再加回，用户加上的保留，新来源新增的加入，来源删去而用户未动过的随之删去；随后只安装合并结果实际引用、而本机尚未有的关联条目。用户未改过关联时，结果即新来源的关联。旧库及分享文件没有这份本地基线，沿用完整来源比较，用户可通过“使用来源版本”覆盖本地关联。另存个人版本会复制原条目的已知基线。
 
 `community_cache` 原子保存已验证的索引与快照字节，以便断网或刷新失败后继续使用。`community_receipts` 保存本地变更的 IPC 请求 ID、请求摘要和结果，用于安全重放；只保留按写入顺序最新的 500 条。联网开关只存在于 `application_settings`。这些表使用现有数据库迁移和升级前备份机制，与副本识别、历史记录、个人心得和校准表独立。

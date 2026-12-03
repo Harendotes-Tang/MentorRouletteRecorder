@@ -32,8 +32,13 @@ Submission rules (``add_submission``):
   anything more for that region and build until a maintainer has reviewed it (``lift_hold``). The
   hold is the account's ledger row still naming the revoked code, so it needs no field of its own;
 * one account submits at most ``MAX_CODES_PER_ACCOUNT_BUILD`` different codes for one region and
-  build, and for at most ``MAX_BUILDS_PER_ACCOUNT_DAY`` regions and builds per UTC day, so no single
-  account can fill the index every client downloads;
+  build, and for at most ``MAX_BUILDS_PER_ACCOUNT_DAY`` regions and builds per UTC day. That slows one
+  account down to at most six new entries a day; it does not stop it from filling the index every
+  client downloads. Codes revoked by a replacement stay in the index, and a build's date has no lower
+  bound (an invented past build is accepted like any other), so one account fills ``MAX_INDEX_BYTES``
+  in about a month and three in about eleven days, after which every submission goes to a maintainer
+  until ``prune`` removes the invented builds. A lower bound on the date would not help: any window of
+  allowed dates still holds more invented builds than the daily limits let anybody use;
 * no slot limit across accounts: a new code from a new account is a new entry; the same code from
   another account adds that account to ``submitters``;
 * a code whose 12-digit file name is taken by another code in use is refused; a name held only by
@@ -81,7 +86,8 @@ MAX_REPLACED = 16
 MAX_LEDGER_BYTES = 4 * 1024 * 1024
 # Per-account submission limits, also ours. Entries are never deleted by a submission and the client
 # refuses the whole index past its caps, so without them one account could fill MAX_INDEX_BYTES in an
-# afternoon and stop every later submission. An honest player shares one code per patch and corrects it
+# afternoon and stop every later submission; with them it takes that account about a month (see the
+# module docstring: the limits slow a fill down, they do not prevent it). An honest player shares one code per patch and corrects it
 # once or twice. The per-build limit stays below MAX_REPLACED, so a chain never has to drop a code.
 MAX_CODES_PER_ACCOUNT_BUILD = 3
 MAX_BUILDS_PER_ACCOUNT_DAY = 2

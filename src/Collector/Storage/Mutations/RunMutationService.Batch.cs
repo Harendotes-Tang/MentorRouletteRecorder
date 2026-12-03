@@ -62,10 +62,10 @@ public sealed partial class RunMutationService
             }
             if (_idempotency.WasAppliedBeforePrune(command.RequestId, tx))
                 throw CollectorException.ExpiredIdempotencyResponse(command.RequestId);
-            // A staged batch can run for seconds; while a duty is being recorded it is not started at
-            // all, and once started it gives way to a waiting live-capture write (YieldToLiveCapture),
-            // rolling back whole (audit 2026-11-26 H1b-1). Either way nothing is changed and the same
-            // request can be sent again.
+            // A batch can run for seconds. A staged one is not started at all while a duty is being
+            // recorded; an inline one (at most 2000 runs) is. Once started, either gives way to a
+            // waiting live-capture write (YieldToLiveCapture), rolling back whole (audit 2026-11-26
+            // H1b-1). Either way nothing is changed and the same request can be sent again.
             if (selectionId is not null && _runs.AnyRunInFlight(tx))
                 throw new CollectorException(ErrorCodes.DbBusy, CollectorTexts.HistoryBatchRunInProgress(), retryable: true);
             var targets = sorted ?? loadSelection!(selectionId!);

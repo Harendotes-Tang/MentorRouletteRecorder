@@ -185,6 +185,7 @@ Card {
                         Layout.alignment: Qt.AlignTop
                         Layout.preferredWidth: 14
                         text: String(installStep.index + 1) + "."
+                        textFormat: Text.PlainText
                         color: Theme.textSecondary
                         font.pixelSize: Theme.fs(13)
                         font.family: Theme.figureFamily
@@ -234,7 +235,9 @@ Card {
 
             AppButton {
                 objectName: "rescanAdaptersButton"
-                visible: !hero.broken && hero.chain.pathActionAvailable
+                // Also when no card opened at all: choosing one cannot help then
+                // (audit 2026-12-02, K2-2), a fresh look at the cards can.
+                visible: !hero.broken && (hero.chain.pathActionAvailable || hero.chain.noAdapterOpens)
                 variant: "ghost"
                 text: qsTr("重新检测网卡")
                 onClicked: Runtime.app.rescanAdapters()
@@ -285,7 +288,8 @@ Card {
             Layout.alignment: Qt.AlignVCenter
             text: hero.chain.summaryLine[0]
             textFormat: Text.PlainText
-            color: hero.chain.summaryLine[1] === "bad" ? Theme.orangeText : Theme.textSecondary
+            color: hero.chain.summaryLine[1] === "bad" || hero.chain.summaryLine[1] === "warn"
+                   ? Theme.orangeText : Theme.textSecondary
             font.pixelSize: Theme.fs(12)
             wrapMode: Text.WordWrap
         }

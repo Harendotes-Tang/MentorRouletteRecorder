@@ -428,31 +428,30 @@ bool isUnsettledShape(const QJsonObject &run)
                && !run.value(QStringLiteral("entered_at_utc")).isString());
 }
 
-/// RunMutationRules.ValidateFinalValue, with the Collector's own sentences
-/// (Application/Mutations/RunMutationValidation.cs).
-bool acceptableFinalValue(const QJsonObject &run, QString *errorCode, QString *errorMessage)
+/// RunMutationRules.ValidateFinalValue (Application/Mutations/RunMutationValidation.cs): the
+/// catalogue key of the Collector's refusal, its code in `code`; nullptr when the run may exist.
+const char *finalValueRefusal(const QJsonObject &run, QString *code)
 {
     const QDateTime matched = fromIso(run.value(QStringLiteral("matched_at_utc")));
     const QDateTime entered = fromIso(run.value(QStringLiteral("entered_at_utc")));
     const QDateTime ended = fromIso(run.value(QStringLiteral("ended_at_utc")));
-    const auto refuse = [errorCode, errorMessage](const char *code, const char *message) {
-        *errorCode = QString::fromLatin1(code);
-        *errorMessage = QString::fromUtf8(message);
-        return false;
+    const auto refuse = [code](const char *errorCode, const char *key) {
+        *code = QString::fromLatin1(errorCode);
+        return key;
     };
     if (matched.isValid() && entered.isValid() && matched > entered)
-        return refuse("ERR_TIME_ORDER", "匹配时间不能晚于进入副本的时间。");
+        return refuse("ERR_TIME_ORDER", "mutation.matched_after_entered");
     if (entered.isValid() && ended.isValid() && entered > ended)
-        return refuse("ERR_TIME_ORDER", "进入副本的时间不能晚于结束时间。");
+        return refuse("ERR_TIME_ORDER", "mutation.entered_after_ended");
     // Without an entry time the two rules above never meet (D1-3, audit 2026-11-03).
     if (matched.isValid() && ended.isValid() && matched > ended)
-        return refuse("ERR_TIME_ORDER", "匹配时间不能晚于结束时间。");
+        return refuse("ERR_TIME_ORDER", "mutation.matched_after_ended");
     // A run may have no recalled endpoints, whatever its result and source (1d16faa,
     // docs/manual-correction.md §7): the duration then stays unknown.
     const QJsonValue duration = run.value(QStringLiteral("duration_ms"));
     if (duration.isDouble() && duration.toDouble() < 0.0)
-        return refuse("ERR_NEGATIVE_DURATION", "时长不能为负数。");
-    return true;
+        return refuse("ERR_NEGATIVE_DURATION", "mutation.duration_negative");
+    return nullptr;
 }
 
 } // namespace
@@ -857,8 +856,6 @@ void MockBackend::generateRuns()
                    QString::fromUtf8(job ? job->name : "未知"));
         run.insert(QStringLiteral("role"),
                    QString::fromLatin1(job ? job->role : "UNKNOWN"));
-        run.insert(QStringLiteral("role_group"),
-                   QString::fromUtf8(job ? job->roleGroup : "未知"));
         run.insert(QStringLiteral("matched_at_utc"), isoUtc(draft.matched));
         run.insert(QStringLiteral("entered_at_utc"),
                    draft.entered.isValid() ? QJsonValue(isoUtc(draft.entered))
@@ -961,7 +958,6 @@ void MockBackend::generateRuns()
     manual.insert(QStringLiteral("job_id"), QJsonValue(QJsonValue::Null));
     manual.insert(QStringLiteral("job_name"), QString::fromUtf8("未知"));
     manual.insert(QStringLiteral("role"), QStringLiteral("UNKNOWN"));
-    manual.insert(QStringLiteral("role_group"), QString::fromUtf8("未知"));
     manual.insert(QStringLiteral("note"), QString::fromUtf8("程序未运行时手动补录"));
     m_runs.replace(40, manual);
 
@@ -1029,7 +1025,6 @@ void MockBackend::generateRuns()
     noJob.insert(QStringLiteral("job_id"), QJsonValue(QJsonValue::Null));
     noJob.insert(QStringLiteral("job_name"), QString::fromUtf8("未知"));
     noJob.insert(QStringLiteral("role"), QStringLiteral("UNKNOWN"));
-    noJob.insert(QStringLiteral("role_group"), QString::fromUtf8("未知"));
     noJob.insert(QStringLiteral("detection_confidence"), QStringLiteral("MEDIUM"));
     m_runs.replace(70, noJob);
 
@@ -1199,21 +1194,14 @@ QJsonObject MockBackend::captureStatus() const
     // remain explicitly synthetic and never claim a verified event profile.
     status.insert(QStringLiteral("profile_status"), candidateEnabled
                       ? QStringLiteral("UNSUPPORTED_BUILD") : QStringLiteral("UNVERIFIED"));
-    status.insert(QStringLiteral("profile_status_label"), QStringLiteral("SYNTHETIC_ONLY"));
     status.insert(QStringLiteral("candidate_validation_enabled"), candidateEnabled);
     status.insert(QStringLiteral("candidate_profile_id"),
                   candidateEnabled ? QJsonValue(QStringLiteral("cn.2026.08.05.candidate"))
                                    : QJsonValue(QJsonValue::Null));
     status.insert(QStringLiteral("candidate_observation_count"), static_cast<int>(m_candidateObservations.size()));
     status.insert(QStringLiteral("candidate_hypotheses"), mockCandidateHypotheses());
-    status.insert(QStringLiteral("profile_id"), candidateEnabled
-                      ? QJsonValue(QJsonValue::Null) : QJsonValue(QStringLiteral("cn/2026.08.12")));
-    status.insert(QStringLiteral("profile_matches_build"), !candidateEnabled && !m_npcapMissing);
     status.insert(QStringLiteral("adapter_id"), m_adapterUndetermined
                       ? QJsonValue(QJsonValue::Null) : QJsonValue(QStringLiteral("Ethernet")));
-    status.insert(QStringLiteral("adapter_description"),
-                  QStringLiteral("Intel(R) Ethernet"));
-    status.insert(QStringLiteral("adapter_auto_selected"), true);
     status.insert(QStringLiteral("connection_count"), running ? 1 : 0);
     status.insert(QStringLiteral("started_at_utc"),
                   running ? QJsonValue(isoUtc(m_now.addSecs(-((2 * 3600) + (14 * 60) + 9))))
@@ -1296,18 +1284,14 @@ QJsonObject MockBackend::captureStatus() const
                           ? QJsonValue(announced ? QStringLiteral("MATCH_ANNOUNCED")
                                                  : QStringLiteral("DUTY_RESULT"))
                           : QJsonValue(QJsonValue::Null));
-    // Oodle disclosure fields: which signature table the decoder is using, and
-    // whether the profile behind it has been verified. Never invented as
-    // "verified" - this backend has never seen a real packet.
+    // Oodle disclosure fields: which signature table the decoder is using. The decoder's
+    // built-in table ("builtin", as the contract names it) belongs to no profile, so the
+    // profile id and its status are null, as the Collector reports them.
     status.insert(QStringLiteral("oodle_signature_source"),
-                  running ? QJsonValue(QStringLiteral("MACHINA_BUILTIN"))
+                  running ? QJsonValue(QStringLiteral("builtin"))
                           : QJsonValue(QJsonValue::Null));
-    status.insert(QStringLiteral("oodle_profile_id"),
-                  running ? QJsonValue(QStringLiteral("cn.2026.08.05"))
-                          : QJsonValue(QJsonValue::Null));
-    status.insert(QStringLiteral("oodle_profile_status"),
-                  running ? QJsonValue(QStringLiteral("CANDIDATE"))
-                          : QJsonValue(QJsonValue::Null));
+    status.insert(QStringLiteral("oodle_profile_id"), QJsonValue(QJsonValue::Null));
+    status.insert(QStringLiteral("oodle_profile_status"), QJsonValue(QJsonValue::Null));
 
     // docs/live-validation-guide.md section 6: the CN client keeps its zone
     // connection across teleports, so a capture started after login never
@@ -1342,11 +1326,6 @@ QJsonObject MockBackend::captureStatus() const
                       !bound ? QJsonValue(QJsonValue::Null)
                              : QJsonValue(sharedBound ? QStringLiteral("SHARED_CALIBRATION")
                                                       : QStringLiteral("LOCAL_CALIBRATION")));
-        status.insert(QStringLiteral("profile_id"),
-                      !bound ? QJsonValue(QJsonValue::Null)
-                             : QJsonValue(sharedBound ? QStringLiteral("cn.2026.09.01.0000.0000.shared")
-                                                      : QStringLiteral("cn.2026.09.01.local")));
-        status.insert(QStringLiteral("profile_matches_build"), bound);
         status.insert(QStringLiteral("calibration_bound_at_utc"),
                       calibration.value(QStringLiteral("bound_at_utc")));
     }
@@ -1376,13 +1355,8 @@ QJsonObject MockBackend::captureStatus() const
         if (buildKnown) {
             status.insert(QStringLiteral("game_build"), QStringLiteral("2026.09.01.0000.0000"));
             status.insert(QStringLiteral("region"), QStringLiteral("CN"));
-            const bool verified = m_recordingFixture == QLatin1String("waiting-verified");
             // A profile that ships with the software, so no 来源 to name.
-            status.insert(QStringLiteral("profile_id"),
-                          verified ? QJsonValue(QStringLiteral("cn/2026.09.01"))
-                                   : QJsonValue(QJsonValue::Null));
             status.insert(QStringLiteral("profile_origin"), QJsonValue::Null);
-            status.insert(QStringLiteral("profile_matches_build"), verified);
         }
         if (m_recordingFixture == QLatin1String("waiting-calibrating")) {
             // 尚无可用档案：采集服务为这个版本备好校准，但游戏启动前什么也观察不到。
@@ -1408,7 +1382,6 @@ QJsonObject MockBackend::captureStatus() const
                 waitingCalibration.insert(QStringLiteral("shared"), sharedCalibrationStatus());
             status.insert(QStringLiteral("calibration"), waitingCalibration);
         }
-        // Keep SYNTHETIC_ONLY provenance even when exercising the VERIFIED branch.
     }
     if (m_recordingFixture.startsWith(QLatin1String("multiple"))) {
         auto choices = status.value(QStringLiteral("game_processes")).toArray();
@@ -1438,9 +1411,7 @@ QJsonObject MockBackend::captureStatus() const
             status["started_at_utc"] = QJsonValue::Null;
             status["game_build"] = QJsonValue::Null;
             status["region"] = QStringLiteral("UNKNOWN");
-            status["profile_id"] = QJsonValue::Null;
             status["profile_origin"] = QJsonValue::Null;
-            status["profile_matches_build"] = false;
         }
     }
     if (captureRegion() == QLatin1String("GLOBAL")
@@ -1455,8 +1426,6 @@ QJsonObject MockBackend::captureStatus() const
             applyGlobalCandidateValidation(status);
         else if (calibration.isEmpty() && status.value(QStringLiteral("game_build")).isString()) {
             status.insert(QStringLiteral("game_build"), QString::fromLatin1(kRecordedGlobalBuild));
-            if (status.value(QStringLiteral("profile_id")).isString())
-                status.insert(QStringLiteral("profile_id"), QString::fromLatin1(kRecordedGlobalProfile));
             if (status.value(QStringLiteral("oodle_profile_id")).isString())
                 status.insert(QStringLiteral("oodle_profile_id"), QString::fromLatin1(kRecordedGlobalProfile));
         }
@@ -1466,10 +1435,9 @@ QJsonObject MockBackend::captureStatus() const
         // decides: LiveProtocolPipeline.ToCaptureStatus keeps it with UNSUPPORTED_BUILD.
         status.insert(QStringLiteral("region"), captureRegion());
         status.insert(QStringLiteral("profile_status"), QStringLiteral("UNSUPPORTED_BUILD"));
-        status.insert(QStringLiteral("profile_matches_build"), false);
         status.insert(QStringLiteral("candidate_hypotheses"), QJsonArray());
         status.insert(QStringLiteral("recent_parser_errors"), QJsonArray());
-        for (const auto *field : {"profile_id", "profile_origin", "candidate_profile_id",
+        for (const auto *field : {"profile_origin", "candidate_profile_id",
                                  "oodle_signature_source", "oodle_profile_id", "oodle_profile_status",
                                  "last_valid_event_at_utc", "last_valid_event_kind", "calibration_bound_at_utc"})
             status.insert(QString::fromLatin1(field), QJsonValue(QJsonValue::Null));
@@ -1730,8 +1698,11 @@ QJsonArray MockBackend::recentParserErrors() const
         row(71, "E_LEN_MISMATCH", "0x01A3",
             "opcode 0x01A3 \u671f\u671b 0x3C0 \u5b57\u8282\uff0c\u5b9e\u9645 0x3B8\uff1b"
             "\u5df2\u5ffd\u7565\uff0c\u72b6\u6001\u672a\u66f4\u65b0"),
-        row(2, "E_UNKNOWN_OPCODE", "0x0271",
-            "S\u2192C 0x0271 \u4e0d\u5728 profile \u5b9a\u4e49\u4e2d\uff1b\u8ba1\u6570 +1"),
+        // An undeclared opcode is never listed here (it is ignored_count); a field read past
+        // the end of its message is.
+        row(2, "E_OFFSET_OOB", "0x0271",
+            "opcode 0x0271 字段偏移 0x48 超出消息长度 0x40；"
+            "已忽略，状态未更新"),
         row(1, "E_FIELD_CONSTRAINT", "0x0142",
             "roulette_id=0 \u4e0d\u6ee1\u8db3\u7ea6\u675f [1,64]"),
     };
@@ -1965,8 +1936,7 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
 {
     const QString reason = payload.value(QStringLiteral("reason")).toString().trimmed();
     if (reason.isEmpty()) {
-        *errorCode = QStringLiteral("ERR_REASON_REQUIRED");
-        *errorMessage = QString::fromUtf8("必须填写操作原因，请求已拒绝。");
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_REASON_REQUIRED"), "mutation.reason_required");
         return {};
     }
 
@@ -1999,13 +1969,11 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
         // RunMutationService.UpdateAchievementBaseline refuses these, with its own
         // sentences, rather than storing something else than was asked.
         if (goal < 1) {
-            *errorCode = QStringLiteral("ERR_BAD_REQUEST");
-            *errorMessage = QString::fromUtf8("目标值必须大于等于 1。");
+            refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "baseline.goal_at_least_one");
             return {};
         }
         if (baseline < 0) {
-            *errorCode = QStringLiteral("ERR_BAD_REQUEST");
-            *errorMessage = QString::fromUtf8("已完成次数不能为负数。");
+            refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "baseline.completed_negative");
             return {};
         }
         // RunMutationService.UpdateAchievementBaseline (audit 2026-10-03, S33-3): the same
@@ -2096,7 +2064,6 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
         const QVariant jobId = run.value(QStringLiteral("job_id")).toVariant();
         run.insert(QStringLiteral("job_name"), jobs.jobName(jobId));
         run.insert(QStringLiteral("role"), jobs.role(jobId));
-        run.insert(QStringLiteral("role_group"), jobs.roleGroup(jobId));
         if (!run.contains(QStringLiteral("duration_ms"))) {
             const QDateTime enteredAt = fromIso(run.value(QStringLiteral("entered_at_utc")));
             const QDateTime endedAt = fromIso(run.value(QStringLiteral("ended_at_utc")));
@@ -2105,8 +2072,8 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
                            ? QJsonValue(static_cast<double>(enteredAt.msecsTo(endedAt)))
                            : QJsonValue(QJsonValue::Null));
         }
-        if (!acceptableFinalValue(run, errorCode, errorMessage))
-            return {};
+        if (QString code; const char *key = finalValueRefusal(run, &code))
+            return refuseWith(errorCode, errorMessage, code, key);
         run.insert(QStringLiteral("review_confirmed"), false); // a creation confirms nothing
         m_runs.append(run);
 
@@ -2134,23 +2101,20 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
     const QString runId = payload.value(QStringLiteral("run_id")).toString();
     const int index = indexOfRun(runId);
     if (index < 0) {
-        *errorCode = QStringLiteral("ERR_NOT_FOUND");
-        *errorMessage = QString::fromUtf8("找不到该记录，请刷新列表后重试。");
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_NOT_FOUND"), "history.run_not_found");
         return {};
     }
 
     QJsonObject run = m_runs.at(index).toObject();
     const int expected = payload.value(QStringLiteral("expected_revision")).toInt(-1);
     if (expected >= 0 && expected != run.value(QStringLiteral("revision")).toInt()) {
-        *errorCode = QStringLiteral("ERR_REVISION_CONFLICT");
-        *errorMessage = QString::fromUtf8("这条记录已在别处被修改，请刷新后重试。");
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_REVISION_CONFLICT"), "mutation.revision_conflict");
         return {};
     }
 
     if (messageType == QLatin1String("SoftDeleteRun")) {
         if (isSoftDeleted(run)) {
-            *errorCode = QStringLiteral("ERR_ALREADY_DELETED");
-            *errorMessage = QString::fromUtf8("该记录已经是删除状态。");
+            refuseWith(errorCode, errorMessage, QStringLiteral("ERR_ALREADY_DELETED"), "mutation.already_deleted");
             return {};
         }
         run.insert(QStringLiteral("soft_deleted"), true);
@@ -2165,8 +2129,7 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
         touchRun(run, QStringLiteral("SOFT_DELETE"), reason, changes);
     } else if (messageType == QLatin1String("RestoreRun")) {
         if (!isSoftDeleted(run)) {
-            *errorCode = QStringLiteral("ERR_NOT_DELETED");
-            *errorMessage = QString::fromUtf8("该记录并未被删除。");
+            refuseWith(errorCode, errorMessage, QStringLiteral("ERR_NOT_DELETED"), "mutation.not_deleted");
             return {};
         }
         run.insert(QStringLiteral("soft_deleted"), false);
@@ -2208,8 +2171,7 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
         const bool explicitAcknowledgement = changes.contains(reviewKey);
         if (explicitAcknowledgement
             && (!changes.value(reviewKey).isBool() || changes.value(reviewKey).toBool())) {
-            *errorCode = QStringLiteral("ERR_BAD_REQUEST");
-            *errorMessage = QString::fromUtf8("pending_review 只能改为 false（确认复核）。");
+            refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "mutation.pending_review_only_false");
             return {};
         }
         // RequestParsers.RunChangeSet: result and contributes_to_goal cannot be cleared (audit
@@ -2264,7 +2226,6 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
             const QVariant jobId = changes.value(QStringLiteral("job_id")).toVariant();
             derive(QStringLiteral("job_name"), jobs.jobName(jobId));
             derive(QStringLiteral("role"), jobs.role(jobId));
-            derive(QStringLiteral("role_group"), jobs.roleGroup(jobId));
         }
         if (changes.contains(QStringLiteral("content_id"))) {
             const QJsonValue contentId = changes.value(QStringLiteral("content_id"));
@@ -2298,8 +2259,8 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
                        ? QJsonValue(static_cast<double>(enteredAt.msecsTo(endedAt)))
                        : QJsonValue(QJsonValue::Null));
         }
-        if (!acceptableFinalValue(run, errorCode, errorMessage))
-            return {};
+        if (QString code; const char *key = finalValueRefusal(run, &code))
+            return refuseWith(errorCode, errorMessage, code, key);
         // A note/job/time edit does not decide the outcome. Supplying the same
         // result still acknowledges a pending record and produces an audit row.
         if (acknowledgesReview && run.value(reviewKey).toBool(false)) {
@@ -2307,8 +2268,7 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
             run.insert(reviewKey, false);
         }
         if (applied.isEmpty()) {
-            *errorCode = QStringLiteral("ERR_NO_CHANGES");
-            *errorMessage = QString::fromUtf8("没有任何字段被修改。");
+            refuseWith(errorCode, errorMessage, QStringLiteral("ERR_NO_CHANGES"), "mutation.no_changes");
             return {};
         }
         // RunMutationService.CorrectRun (OG-4): nor may a correction put an automatic run into
@@ -2346,8 +2306,7 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
             }
         }
         if (target.isEmpty()) {
-            *errorCode = QStringLiteral("ERR_NOT_FOUND");
-            *errorMessage = QString::fromUtf8("找不到该记录，请刷新列表后重试。");
+            refuseWith(errorCode, errorMessage, QStringLiteral("ERR_NOT_FOUND"), "history.run_not_found");
             return {};
         }
 
@@ -2378,19 +2337,17 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
         // shape it closed: no statistic would count the run, and no restart closes it again.
         if (target.value(QStringLiteral("actor")).toString() == QLatin1String("SYSTEM")
             && isUnsettledShape(run)) {
-            *errorCode = QStringLiteral("ERR_UNDO_NOT_ALLOWED");
-            *errorMessage = QString::fromUtf8(
-                "这条修订是程序为未完结的记录自动写下的。撤销它会让记录回到无法统计、也无法确认的状态，"
-                "因此不能撤销；如果判断有误，请直接更正这条记录。");
-            return {};
+            return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_UNDO_NOT_ALLOWED"),
+                              "mutation.undo.system_settlement");
         }
         // RunMutationRules.ValidateFinalValue: the restored run as a whole must be one
         // that can exist, whatever it was before.
-        if (!acceptableFinalValue(run, errorCode, errorMessage))
-            return {};
+        if (QString code; const char *key = finalValueRefusal(run, &code))
+            return refuseWith(errorCode, errorMessage, code, key);
         if (applied.isEmpty()) {
-            *errorCode = QStringLiteral("ERR_NO_CHANGES");
-            *errorMessage = QString::fromUtf8("上一次修正没有可回放的字段。");
+            // RunMutationService.UndoRevision answers with the same sentence as a correction
+            // that changes nothing.
+            refuseWith(errorCode, errorMessage, QStringLiteral("ERR_NO_CHANGES"), "mutation.no_changes");
             return {};
         }
         // RunMutationService.UndoRevision commits an ordinary correction: the
@@ -3583,8 +3540,7 @@ QJsonObject MockBackend::applyReflection(const QJsonObject &payload, QString *er
     const QString runId = payload.value(QStringLiteral("run_id")).toString();
     const int index = indexOfRun(runId);
     if (index < 0) {
-        *errorCode = QStringLiteral("ERR_NOT_FOUND");
-        *errorMessage = QString::fromUtf8("找不到该记录，请刷新列表后重试。");
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_NOT_FOUND"), "history.run_not_found");
         return {};
     }
     // RunReflectionService.Write: an unrecorded mood belongs to imported history only
@@ -3648,7 +3604,8 @@ QJsonObject MockBackend::reflectionSummary(int recentLimit) const
             pending.append(run);
     }
 
-    // recent: newest reflection first; next_pending: newest matched run first.
+    // recent: newest reflection first; next_pending: newest matched run first, a run with no
+    // match time last. Ties go to the lower run_id (RunReflectionRepository.GetSummary).
     const auto reflectionStamp = [](const QJsonObject &run) {
         return run.value(QStringLiteral("reflection"))
             .toObject()
@@ -3657,12 +3614,21 @@ QJsonObject MockBackend::reflectionSummary(int recentLimit) const
     };
     std::ranges::stable_sort(withReflection,
                      [&](const QJsonObject &a, const QJsonObject &b) {
-                         return reflectionStamp(a) > reflectionStamp(b);
+                         if (reflectionStamp(a) != reflectionStamp(b))
+                             return reflectionStamp(a) > reflectionStamp(b);
+                         return a.value(QStringLiteral("run_id")).toString()
+                                < b.value(QStringLiteral("run_id")).toString();
                      });
     std::ranges::stable_sort(pending,
                      [](const QJsonObject &a, const QJsonObject &b) {
-                         return a.value(QStringLiteral("matched_at_utc")).toString()
-                                > b.value(QStringLiteral("matched_at_utc")).toString();
+                         const QString matchedA = a.value(QStringLiteral("matched_at_utc")).toString();
+                         const QString matchedB = b.value(QStringLiteral("matched_at_utc")).toString();
+                         if (matchedA.isEmpty() != matchedB.isEmpty())
+                             return matchedB.isEmpty();
+                         if (matchedA != matchedB)
+                             return matchedA > matchedB;
+                         return a.value(QStringLiteral("run_id")).toString()
+                                < b.value(QStringLiteral("run_id")).toString();
                      });
 
     QJsonArray recent;
@@ -4116,6 +4082,11 @@ BackendReply *MockBackend::request(const QString &messageType, const QJsonObject
         result.insert(QStringLiteral("app_configured"), m_communityGithubConfigured);
     } else if (messageType == QLatin1String("ResolveCharacterIdentity")) {
         result = resolveCharacterIdentity(payload, &errorCode, &errorMessage);
+    } else if (messageType == QLatin1String("BatchMutateRuns") && payload.contains(QStringLiteral("selection_id"))
+               && currentRun().value(QStringLiteral("state")).toString() != QLatin1String("IDLE")) {
+        // RunMutationService.BatchMutateRuns: a staged batch (every action) waits while a run is in
+        // flight - retryable, nothing changed. The mock's live run is the one currentRun() reports.
+        refuseWith(&errorCode, &errorMessage, QStringLiteral("ERR_DB_BUSY"), "history.batch.run_in_progress");
     } else if (messageType == QLatin1String("PreviewRunRegionMigration")) {
         result = assignRunsToProfile(payload, &errorCode, &errorMessage, &errorDetails, true);
     } else if (messageType == QLatin1String("BatchMutateRuns")
@@ -4267,6 +4238,9 @@ BackendReply *MockBackend::request(const QString &messageType, const QJsonObject
         pageInfo.insert(QStringLiteral("total"), static_cast<int>(allItems.size()));
         result.insert(QStringLiteral("items"), items);
         result.insert(QStringLiteral("page_info"), pageInfo);
+        if (allItems.size() > pageSize)
+            result.insert(QStringLiteral("snapshot_id"), QString::fromLatin1(QCryptographicHash::hash(
+                QJsonDocument(allItems).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex()));
         if (messageType == QLatin1String("GetDungeonStats")) {
             // How many distinct duties match the filter, not how many rows this
             // page carries.

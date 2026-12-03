@@ -69,15 +69,52 @@ class SyncTests(unittest.TestCase):
             self.assertEqual(name.encode("ascii"), (self.out / name).read_bytes())
         self.assertIn("def classify(", (self.out / "tools/community_classification.py").read_text(encoding="utf-8"))
 
-    def test_updates_add_the_community_guard_to_the_deployed_pending_listing(self):
-        # Audit 2026-11-26 N1-1: a deployed publish.py from before the guard keeps its own calibration code.
-        guard = '        and classify_community(item, _label_names(item)) == "other"\n'
+    def test_updates_bring_a_deployed_publish_py_to_the_community_refusal(self):
+        # Audit 2026-12-02 N1-1: a deployed publish.py keeps its own calibration code, whether it predates the
+        # community guard or carries the 11-26 one that only stepped aside; either ends up refusing the Issue
+        # once and listing it for the sweep, exactly as publish.py here does.
         deployed = self.out / "tools/publish.py"
-        source = deployed.read_text(encoding="utf-8").replace("\r\n", "\n")
-        self.assertEqual(1, source.count(guard))
-        deployed.write_bytes(source.replace(guard, "").encode("utf-8"))
-        sync_public_repo.update_existing(self.out)
-        self.assertEqual(1, deployed.read_text(encoding="utf-8").count(guard))
+        source = deployed.read_bytes().replace(b"\r\n", b"\n").decode("utf-8")
+        refusal = '        return None, Result(REFUSED, COMMUNITY_FORMAT, issue=number)\n'
+        pending = '        and classify_community(item, _label_names(item)) == "other"\n'
+        added = (refusal, 'COMMUNITY_FORMAT = "COMMUNITY_FORMAT"\n', sync_public_repo._COMMUNITY_REFUSAL,
+                 sync_public_repo._COMMUNITY_REFUSAL_TAIL)
+        for text in added:
+            self.assertEqual(1, source.count(text), text)
+        skip = refusal.replace("REFUSED, COMMUNITY_FORMAT", "SKIPPED, NOT_LABELLED")
+        listed = "        and not (_label_names(item) & ANSWER_LABELS)\n    )"
+        # Audit 2026-12-02 M-1: an earlier `unchanged` called every refused Issue changed, so the refusal
+        # above was never posted; the update brings in the comparison that lets it be answered.
+        compared = ("    before, after = _unchanged_view(original, original), _unchanged_view(original, current)\n"
+                    "    if before is None or after is None or before != after:\n")
+        self.assertEqual(1, source.count(compared))
+        old_compare = ('    event = {"issue": original}\n    before, stop_before = _read_issue(event, original)\n'
+                       "    after, stop_after = _read_issue(event, current)\n"
+                       "    if stop_before is not None or stop_after is not None or before != after:\n")
+        old_guard = (source.replace(sync_public_repo._unchanged_view_source(), "").replace(compared, old_compare)
+                     .replace(refusal, skip).replace(listed, listed[:-6] + "\n" + pending + "    )"))
+        for text in added[1:]:
+            old_guard = old_guard.replace(text, "")
+        no_guard = old_guard.replace('    if classify_community(issue, labels) != "other":\n' + skip, "")
+        refusal_only = source.replace(sync_public_repo._unchanged_view_source(), "").replace(compared, old_compare)
+        for name, before in (("11-26 guard", old_guard), ("no guard", no_guard), ("refusal only", refusal_only),
+                             ("current", source)):
+            with self.subTest(name):
+                deployed.write_bytes(before.encode("utf-8"))
+                sync_public_repo.update_existing(self.out)
+                self.assertEqual(source, deployed.read_text(encoding="utf-8"))
+
+    def test_updates_write_the_public_documents_and_the_form_configuration(self):
+        # Audit 2026-12-02 N1-2: README, LICENSE and the Issue-form configuration describe both lanes and are
+        # whole-file copies, so the documented update path must write them.
+        documents = {"README.md", "README.en.md", "README.ja.md", "README.zh-TW.md", "LICENSE.md",
+                     ".github/ISSUE_TEMPLATE/config.yml"}
+        expected = {name: (self.out / name).read_bytes() for name in documents}
+        for name in documents:
+            (self.out / name).write_bytes(b"stale\n")
+        self.assertLessEqual(documents, set(sync_public_repo.update_existing(self.out)))
+        for name in documents:
+            self.assertEqual(expected[name], (self.out / name).read_bytes(), name)
 
     def test_updates_seed_community_only_when_both_data_files_are_absent(self):
         for name in sync_public_repo.COMMUNITY_SEEDS:

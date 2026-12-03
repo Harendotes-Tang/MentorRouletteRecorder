@@ -154,7 +154,13 @@ public sealed partial class CaptureController
             source = _source;
             generation = _generation;
             CompletePathRecoveryIfReadable(run);
-            if (!_pathRecovery.ShouldInspect(now, Interlocked.Read(ref _networkChangeRevision))) return;
+            // A session running without its selected card (it could not be opened, and another
+            // candidate was) is inspected on every follow tick rather than every discovery interval:
+            // the game's first connection over that card (the lobby) is seen within a second, and the
+            // replacement that retries the card is listening before the next one (the zone, after
+            // character select) opens, instead of up to fifteen seconds later (audit 2026-12-02, A1-1).
+            if (!_pathRecovery.ShouldInspect(now, Interlocked.Read(ref _networkChangeRevision)) &&
+                !run.SelectedAdapterClosed) return;
             _pathRecovery.Inspected(now);
         }
 

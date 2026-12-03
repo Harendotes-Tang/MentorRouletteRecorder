@@ -243,6 +243,7 @@ StyledComboBox {
                                         Text {
                                             renderType: Theme.bodyRenderType
                                             anchors.verticalCenter: parent.verticalCenter
+                                            textFormat: Text.PlainText
                                             text: section.group.label
                                             color: Theme.token(section.group.token)
                                             font.pixelSize: Theme.fs(12)
@@ -289,6 +290,7 @@ StyledComboBox {
                                                     Text {
                                                         id: badge
                                                         anchors.centerIn: parent
+                                                        textFormat: Text.PlainText
                                                         text: option.modelData.abbreviation
                                                         color: Theme.badgeForeground
                                                         font.pixelSize: 9

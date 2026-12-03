@@ -170,6 +170,7 @@
     "mutation.no_changes": "未做任何修改，不会写入修订记录。",
     "ipc.internal_error": "内部错误，详情见本机诊断日志。",
     "ipc.already_subscribed": "该连接已订阅实时事件。请复用现有订阅，或断开后重新连接。",
+    "ipc.same_kind_busy": "上一次同样的操作还没有完成，请稍后再试。",
     "ipc.response_too_large": "响应超过 4 MiB 上限，请缩小查询范围或每页条数后重试。",
     "ipc.frame_too_large_to_send": "待发送的帧超过 4 MiB 上限，已拒绝发送。",
     "ipc.frame_too_large_received": "收到超过 4 MiB 的帧，连接已断开。",
@@ -207,6 +208,7 @@
     "mutation.undo.import_source_repair": "此修订修复历史导入来源，不能撤销为错误来源；请直接更正需要调整的记录内容。",
     "mutation.undo.legacy_duty_revision": "旧版副本修订缺少区域或来源的历史值，无法安全撤销；请通过更正记录重新选择副本。",
     "mutation.undo.system_settlement": "这条修订是程序为未完结的记录自动写下的。撤销它会让记录回到无法统计、也无法确认的状态，因此不能撤销；如果判断有误，请直接更正这条记录。",
+    "mutation.undo.system_entry_repair": "这条修订是程序自动写下的改正。撤销它会把一场没有进入副本的记录算作一次尝试，因此不能撤销；如果判断有误，请直接更正这条记录。",
     "baseline.goal_at_least_one": "目标值必须大于等于 1。",
     "baseline.completed_negative": "已完成次数不能为负数。",
     "baseline.total_too_large": "已有基数与已记录完成次数的合计超过支持上限，请减小已有基数。",
@@ -387,20 +389,20 @@
     "calibration.blocker.no_duty": "还没识别到你进入的副本。请保持软件开启，再进出一次副本，然后回来查看校准进度。",
     "calibration.blocker.pop_after_duty": "已看到你进过副本，但还没识别到对应的匹配弹窗。请保持软件开启，申请一个与刚才不同的随机任务；看到开始排队后可以取消，取消排队不会产生记录。信息足够后会请你核对时间线。",
     "calibration.blocker.try_other_roulette": "还需要检查你申请的随机任务。请申请一个不同的随机任务（开始排队后可以取消，取消排队不会产生记录），或等这次匹配成功并进入副本。",
-    "calibration.provisional.recording": "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。",
+    "calibration.provisional.recording": "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。",
     "calibration.provisional.blocked": "后台还没认出匹配弹窗，这次校准进度已无法继续。如需继续完善，请先点「清空校准进度」（现用校准会继续记录），保持软件开启，再尝试不同的随机任务并进出副本；组队时请由你来申请。",
-    "calibration.provisional.searching": "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。",
-    "calibration.provisional.searching_job": "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。",
-    "calibration.provisional.searching_more": "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。",
+    "calibration.provisional.searching": "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。",
+    "calibration.provisional.searching_job": "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。",
+    "calibration.provisional.searching_more": "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。",
     "calibration.provisional.blocked_more": "后台的进一步校准已无法继续。如需继续完善，请先点「清空校准进度」（现用校准会继续记录），保持软件开启，再尝试不同的随机任务并进出副本；组队时请由你来申请。",
-    "calibration.provisional.recording_popup": "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。",
+    "calibration.provisional.recording_popup": "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。",
     "calibration.shared.retaining": "导随记录照常进行，正在使用共享校准。启用前的检查已通过，后台检查还没结束。请照常游戏；完整记录一次副本且通过检查后，校准才算完成。若检查不通过，会停用这份共享校准并改回本机校准。",
     "calibration.completing.job_found": "导随记录照常进行。已找到补全职业的信息，请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。",
     "calibration.provisional.pop_found": "导随记录照常进行。已找到匹配弹窗，请核对下面的时间线，再点「核对并启用」；之后会记入匹配成功的时间。",
-    "calibration.provisional.job_and_pop": "导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。",
-    "calibration.provisional.job_only": "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。",
-    "calibration.provisional.job_only_popup": "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。",
-    "calibration.provisional.pop_only": "导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。",
+    "calibration.provisional.job_and_pop": "导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。",
+    "calibration.provisional.job_only": "导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。",
+    "calibration.provisional.job_only_popup": "导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。",
+    "calibration.provisional.pop_only": "导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。",
     "calibration.not_ready": "这次校准还不能启用，暂时没有可核对的时间线。请继续按校准提示操作。",
     "capture.hint.midstream": "已连接游戏，但一直读不到有效数据，可能漏掉了连接开始时的信息。可在方便时登出到标题画面再重新登录（不用关闭游戏），让软件尝试捕获新连接。若仍无记录，请导出诊断报告。",
     "capture.hint.midstream_reconnected": "你已经重新连接过游戏，但软件仍未读到可用数据。请保留当前加速器设置，导出诊断报告以继续排查。",
@@ -455,6 +457,7 @@
     "capture.game.path_denied": "没有权限读取游戏安装路径，区服与客户端版本将保持未知；此时不会进行任何自动记录。",
     "capture.game.path_unknown": "无法确定游戏安装路径，区服与客户端版本将保持未知；此时不会进行任何自动记录。",
     "capture.game.region_override_mismatch": "设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。",
+    "capture.game.region_path_executable_mismatch": "这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。多半是安装文件夹的名称让软件认错了区服：请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。",
     "capture.profile.none": "仓库中没有任何协议档案。为避免记错，本版本不会解析任何报文，也不会自动写入任何记录，只能手工补录。",
     "status.recovered_runs": {
       "zh": "启动时恢复了 {count} 条未完结记录，请在「待复核」中确认。",
@@ -551,6 +554,7 @@
     "calibration.verdicts_empty": "verdicts 不能为空。",
     "calibration.pipeline_not_ready": "游戏数据读取服务尚未就绪，请稍后重试。",
     "calibration.discard_conflict": "retire_local_profile 与 restore_local_profile 不能同时为真。",
+    "calibration.discard.stage_files": "部分副本阶段校准文件未能删除。请稍后再次清空校准进度。",
     "calibration.discard.evidence_busy": "没能清空校准进度：保存校准进度的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。",
     "calibration.change_during_run": "正在进行的这一把导随还没结束，现在更换校准会中断这一把的记录。请在这一把结束后再试。",
     "calibration.change_while_queued": "你正在排导随，现在更换校准会让接下来这一把记不下来。请等这一把结束后再试。如果已经取消排队，软件可能察觉不到，请退出并重新启动游戏后再试，或在开始排队一小时后再试。",
@@ -1035,6 +1039,36 @@
     "import.commit.preview_expired": "导入预览已失效，尚未保存。请点「重新校验」后再导入。",
     "import.commit.row_not_in_preview": "所选记录不在当前预览中，请重新校验并勾选。",
     "import.commit.rows_have_errors": "所选记录仍有错误，本次未保存任何记录。请修正后重新校验。",
+    "import.commit.yielded_to_recording": "软件正在记录游戏内容，这次导入没有保存，任何记录都没有改动。请稍后再点确认保存。",
+    "community.submission.not_original_author": {
+      "zh": "「{title}」是 @{author} 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条；如果这是你自己发布的条目，请在发布它的那台电脑上修改后投稿。",
+      "args": {
+        "title": "text",
+        "author": "text"
+      },
+      "note": "title is the entry's own title, author its publisher's GitHub login; both shown as they are."
+    },
+    "community.submission.macro_too_long": {
+      "zh": "「{title}」超过 15 行，共享库收不下。请拆成两个宏后再投稿。",
+      "args": {
+        "title": "text"
+      },
+      "note": "title is the entry's own title, shown as it is."
+    },
+    "community.submission.invalid_characters": {
+      "zh": "「{title}」的标题、BOSS / 阶段、标签或正文里有看不见的特殊字符（例如零宽字符或双向控制符），共享库不收。请重新输入这些内容后再投稿。",
+      "args": {
+        "title": "text"
+      },
+      "note": "title is the entry's own title, shown as it is."
+    },
+    "community.submission.entry_invalid": {
+      "zh": "「{title}」有不符合共享库要求的内容，不能投稿。请打开这一条检查后再试。",
+      "args": {
+        "title": "text"
+      },
+      "note": "title is the entry's own title, shown as it is."
+    },
     "profile.not_found": "找不到这个角色，请刷新后重试。",
     "profile.name_required": {
       "zh": "请填写角色名称，最多 {max} 个字。",

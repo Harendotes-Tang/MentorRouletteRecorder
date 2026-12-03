@@ -166,6 +166,37 @@ private Q_SLOTS:
         QTRY_VERIFY(history.checkedRunIds().isEmpty());
     }
 
+    // A preview cleared while it runs (the dialog closed, another region picked) still
+    // runs to the end on the Collector, which refuses the next one until then: 预览
+    // waits for it (audit 2026-12-02, X1).
+    void aClearedRegionPreviewHoldsTheNextOneUntilItIsAnswered()
+    {
+        ControlledBackend backend;
+        mr::HistoryController history(&backend);
+        QVariantMap selected = row(firstId(), 3);
+        selected.insert(QStringLiteral("source"), QStringLiteral("IMPORT"));
+        selected.insert(QStringLiteral("region"), QStringLiteral("CN"));
+        history.setRunChecked(selected, true);
+        history.previewRegionMigration(QStringLiteral("GLOBAL"), 4);
+        const auto first = backend.last(QStringLiteral("PreviewRunRegionMigration"));
+        QVERIFY(history.regionMigrationLoading());
+        QVERIFY(!history.supersededRegionPreviewPending());
+        history.clearRegionMigrationPreview();
+        QVERIFY(history.supersededRegionPreviewPending());
+        history.previewRegionMigration(QStringLiteral("TC"), 4);
+        const auto second = backend.last(QStringLiteral("PreviewRunRegionMigration"));
+        QVERIFY(second.reply != first.reply);
+        QVERIFY(history.supersededRegionPreviewPending());
+        // The old answer only lifts the hold; it is not taken for the new preview.
+        first.reply->succeed({{QStringLiteral("target_baseline"), 7}, {QStringLiteral("contributing_count"), 1}});
+        QVERIFY(!history.supersededRegionPreviewPending());
+        QVERIFY(history.regionMigrationLoading());
+        QVERIFY(history.regionMigrationPreview().isEmpty());
+        second.reply->succeed({{QStringLiteral("target_baseline"), 1444}, {QStringLiteral("contributing_count"), 1}});
+        QCOMPARE(history.regionMigrationPreview().value(QStringLiteral("target_baseline")).toInt(), 1444);
+        QVERIFY(!history.supersededRegionPreviewPending());
+    }
+
     void initTestCase() {
         QVERIFY(mrtest::registerSourceQml({"components", "dialogs"}));
         qmlRegisterType(QUrl::fromLocalFile(mrtest::qmlSourceRoot() + QStringLiteral("/pages/HistoryPage.qml")), "MentorRecorder", 1, 0, "HistoryPage");

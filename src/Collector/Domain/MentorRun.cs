@@ -103,8 +103,10 @@ public sealed record MentorRun
     public bool SoftDeleted { get; init; }
 
     /// <summary>
-    /// True when crash recovery closed this run as INTERRUPTED and a human has not looked at
-    /// it yet (docs/state-machine.md section 3.9). The Collector never clears it by itself.
+    /// True when the software could not see how this run ended and is waiting for the player to
+    /// look at it: crash recovery (docs/state-machine.md section 3.9), an exit with no observable
+    /// result (section 3.10), a lost observation, faulted capture or connection before entry or another
+    /// roulette's pop (section 3.3), a lost profile, and imports. The Collector never clears it by itself.
     /// </summary>
     public bool PendingReview { get; init; }
 

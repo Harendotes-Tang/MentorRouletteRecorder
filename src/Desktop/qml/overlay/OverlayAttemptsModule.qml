@@ -83,6 +83,7 @@ ColumnLayout {
             border.color: retry.activeFocus ? (Theme.eorzea ? Theme.gold2 : Theme.accent) : Theme.border
         }
         contentItem: Text {
+            textFormat: Text.PlainText
             text: retry.text
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter

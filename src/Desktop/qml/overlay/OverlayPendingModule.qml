@@ -82,6 +82,7 @@ ColumnLayout {
             }
             Text {
                 visible: root.ov.labels
+                textFormat: Text.PlainText
                 text: qsTr("%1 条待处理").arg(root.ov.pendingCount)
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(11.5)

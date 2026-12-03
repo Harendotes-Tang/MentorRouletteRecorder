@@ -1,6 +1,6 @@
-// Collector startup, restart backoff, IPC connections and compatibility with older settings.
+// Collector startup, restart backoff, IPC request deadlines and compatibility with older
+// settings. The pipe client's own connection is IpcClientTests.
 #include "DesktopTestRunner.h"
-#include "TestNamedPipe.h"
 #include "ScopedEnvironmentVariable.h"
 #include "CollectorStubTestSupport.h"
 #include "TestCollectorGuard.h"
@@ -143,9 +143,6 @@ private Q_SLOTS:
     void aRefusedStartIsTriedAgainQuietlyUntilItSucceeds();
     void aCollectorThatKeepsDyingAfterConnectingBacksOffFurther();
     void aCollectorThatStayedUpStartsTheBackoffAgain();
-    void theClientConnectsToAPipeThisUserServes();
-    void theClientRefusesAPipeServedByAnotherAccount();
-    void aRequestThatNeverLeftTheClientSaysSo();
     void aMockRunNeverTouchesThePlayersSettings();
     void exportsAndBackupsGetTheirOwnDeadline();
     void everyAnswerTheCollectorDefersGetsAnExtendedDeadline();
@@ -729,112 +726,6 @@ void LifecycleTests::aCollectorThatStayedUpStartsTheBackoffAgain()
     QCOMPARE(restarts.at(0).at(1).toInt(), mr::CollectorProcess::minBackoffMs());
     QCOMPARE(restarts.at(1).at(1).toInt(), mr::CollectorProcess::minBackoffMs());
     collector.stop();
-}
-
-/// The real owner check on a real pipe this user created: the Desktop must
-/// still connect to its own Collector after the check was added.
-void LifecycleTests::theClientConnectsToAPipeThisUserServes()
-{
-#ifndef Q_OS_WIN
-    QSKIP("Named pipe ownership is a Windows check.");
-#else
-    mrtest::TestPipe pipe("owner");
-    QVERIFY(pipe.isValid());
-    QVERIFY(mr::IpcClient::pipeOwnedByCurrentUser(qintptr(pipe.handle)));
-
-    mr::IpcClient client;
-    client.setServerName(pipe.serverName);
-    client.start();
-    QTRY_VERIFY_WITH_TIMEOUT(client.isConnected(), 5000);
-    QVERIFY(client.lastError().isEmpty());
-    client.stop();
-#endif
-}
-
-/// The pipe name is derived from the user's SID but is machine-global, so
-/// another local account can create it first. The client must refuse such a
-/// server before a single request - an online-speech key among them - is sent
-/// to it (review OH-4 / OF-2).
-void LifecycleTests::theClientRefusesAPipeServedByAnotherAccount()
-{
-#ifndef Q_OS_WIN
-    QSKIP("Named pipe ownership is a Windows check.");
-#else
-    mrtest::TestPipe pipe("owner");
-    QVERIFY(pipe.isValid());
-
-    mr::IpcClient client;
-    client.setServerName(pipe.serverName);
-    int checks = 0;
-    client.setServerOwnerCheckForTest([&checks](qintptr) {
-        ++checks;
-        return false;
-    });
-    bool everConnected = false;
-    QObject::connect(&client, &mr::IpcClient::connectionChanged, &client,
-                     [&client, &everConnected] { everConnected |= client.isConnected(); });
-    client.start();
-
-    QTRY_VERIFY_WITH_TIMEOUT(checks >= 1, 5000);
-    QTRY_VERIFY_WITH_TIMEOUT(!client.lastError().isEmpty(), 5000);
-    QVERIFY(!client.isConnected());
-    QVERIFY(!everConnected);
-    QVERIFY2(client.lastError().contains(QString::fromUtf8("属于另一个 Windows 用户")),
-             qPrintable(client.lastError()));
-
-    // Nothing is ever written to it: a request fails locally.
-    auto *reply = new mr::BackendReply(QStringLiteral("11111111-2222-4333-8444-555555555555"),
-                                       QStringLiteral("GetVersion"), &client);
-    QString code;
-    reply->whenDone(&client, [&code](bool, const QVariantMap &, const QString &errorCode,
-                                     const QString &) { code = errorCode; });
-    client.send(reply, QStringLiteral("GetVersion"), {});
-    QCOMPARE(code, QStringLiteral("ERR_INTERNAL"));
-    client.stop();
-#endif
-}
-
-/// A request the client never wrote cannot have been applied, so the form that
-/// sent it may stay editable; one that was written and then got no answer may
-/// have been. Both fail with ERR_INTERNAL, and the reply says which it was
-/// (review V4-1).
-void LifecycleTests::aRequestThatNeverLeftTheClientSaysSo()
-{
-    {
-        // No connection: refused inside send(), nothing written.
-        mr::IpcClient client;
-        auto *reply = new mr::BackendReply(QStringLiteral("11111111-2222-4333-8444-555555555551"),
-                                           QStringLiteral("CreateManualRun"), &client);
-        const QPointer<mr::BackendReply> unsent(reply);
-        client.send(reply, QStringLiteral("CreateManualRun"), {});
-        QVERIFY(unsent && unsent->isFinished());
-        QCOMPARE(unsent->errorCode(), QStringLiteral("ERR_INTERNAL"));
-        QVERIFY(unsent->neverSent());
-    }
-#ifdef Q_OS_WIN
-    // Written to a server that never answers, then the connection closes.
-    mrtest::TestPipe pipe("owner");
-    QVERIFY(pipe.isValid());
-    mr::IpcClient client;
-    client.setServerName(pipe.serverName);
-    client.start();
-    QTRY_VERIFY_WITH_TIMEOUT(client.isConnected(), 5000);
-    auto *reply = new mr::BackendReply(QStringLiteral("11111111-2222-4333-8444-555555555552"),
-                                       QStringLiteral("CreateManualRun"), &client);
-    const QPointer<mr::BackendReply> sent(reply);
-    QString code;
-    bool neverSent = true;
-    reply->whenDone(&client, [&code, &neverSent, sent](bool, const QVariantMap &,
-                                                      const QString &errorCode, const QString &) {
-        code = errorCode;
-        neverSent = sent && sent->neverSent();
-    });
-    client.send(reply, QStringLiteral("CreateManualRun"), {});
-    QVERIFY(code.isEmpty());
-    client.stop();
-    QCOMPARE(code, QStringLiteral("ERR_INTERNAL"));
-    QVERIFY(!neverSent);
-#endif
 }
 
 /// Which runs keep away from the player's desktop.ini, backup date and note

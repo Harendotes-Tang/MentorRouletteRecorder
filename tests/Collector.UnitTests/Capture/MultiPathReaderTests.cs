@@ -96,6 +96,39 @@ public sealed class MultiPathReaderTests
         Assert.Equal(wifi.Opens, wifi.Disposals);
     }
 
+    /// <summary>
+    /// Audit 2026-12-02, A1-1. The selected card missing from Npcap's device list is handed back as
+    /// that refusal, in automatic mode too, so the controller retries the same card within a second;
+    /// no other candidate is opened in its place. Another candidate missing from the list is only a
+    /// path that could not be opened.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASelectedCardNpcapDoesNotListRefusesTheStartWhileAnotherMissingCandidateIsSkipped(bool selectedMissing)
+    {
+        var ethernet = new Reader(1);
+        var wifi = new Reader(1);
+        (selectedMissing ? ethernet : wifi).OpenError = NpcapPacketReader.AdapterListChanged(selectedMissing ? "ethernet" : "wifi");
+        using var multiplexed = new MultiplexedNpcapPacketReader(WiredAndWiFiOptions(),
+            binding => binding.AdapterId == "ethernet" ? ethernet : wifi);
+
+        if (selectedMissing)
+        {
+            var error = Assert.Throws<CollectorException>(multiplexed.Open);
+            Assert.Equal(CollectorTexts.CaptureStartAdapterListChanged().Key, error.Text?.Key);
+            Assert.Equal("adapter_id", error.Field);
+            Assert.Equal(1, ethernet.Disposals);
+            Assert.Equal(0, wifi.Opens);
+        }
+        else
+        {
+            multiplexed.Open();
+            Assert.Equal(new CapturePathStatus(2, 1, 1, false, false, new[] { "wifi" }), multiplexed.PathStatus);
+            Assert.Equal(1, wifi.Disposals);
+        }
+    }
+
     [Fact]
     public void FailedOptionalCleanupRefusesStartupAndRetainsEveryResourceForRetry()
     {
@@ -344,12 +377,18 @@ public sealed class MultiPathReaderTests
         public readonly ConcurrentQueue<byte[]> Packets = new();
         public int Opens, Reads, Disposals;
         public bool FailOpen;
+        public Exception? OpenError;
         public volatile bool FailRead;
         public int FailDisposeCount;
         public long Dropped;
         public Action? OnRead;
         public long DroppedPackets => Volatile.Read(ref Dropped);
-        public void Open() { Opens++; if (FailOpen) throw new IOException("Synthetic partial open failure."); }
+        public void Open()
+        {
+            Opens++;
+            if (OpenError is { } error) throw error;
+            if (FailOpen) throw new IOException("Synthetic partial open failure.");
+        }
         public bool Read(NpcapPacketReceiver receive)
         {
             Interlocked.Increment(ref Reads);

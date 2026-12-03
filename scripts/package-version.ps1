@@ -4,7 +4,8 @@
     版本号的纯函数 / Pure version helpers shared by the packaging scripts.
 
 .DESCRIPTION
-    这些函数没有任何副作用（除读取传入的文件与只读地询问 git 外），因此可以被点源引入并单独自测：
+    这些函数没有任何副作用（除读取传入的文件与只读地询问 git 外；唯一的例外是
+    Add-ReleasedVersionLedgerEntry，它向传入的已用版本号清单追加一行），因此可以被点源引入并单独自测：
     tools/package-verification/test_package_version.py 会逐条验证，
     scripts/run-python-tool-tests.ps1 与 scripts/verify.ps1 会运行该自测。
 
@@ -352,6 +353,315 @@ function Get-ReusedVersionRefusal {
         $Version, (& $short $TagCommit), (& $short $HeadCommit), $advice)
 }
 
+# A full version as Directory.Build.props writes it, as the first field of a line of
+# scripts/released-versions.txt and scripts/released-changelog-sections.txt.
+$script:MrTableVersionPattern = '(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z-]*(?:\.[0-9A-Za-z][0-9A-Za-z-]*)*)?)'
+
+# One line of scripts/released-versions.txt: the version, then the commit its package was built
+# from - hex, hex with "+dirty", or "unknown" (see that file's header).
+$script:MrLedgerLinePattern = '^' + $script:MrTableVersionPattern + '\s+(?<value>[0-9a-f]{7,40}(?:\+dirty)?|unknown)$'
+
+# One line of scripts/released-changelog-sections.txt: the version, then the fingerprint of its
+# CHANGELOG.md section (Get-ChangelogSectionFingerprint), or "none" when it had no section.
+$script:MrSectionFingerprintLinePattern = '^' + $script:MrTableVersionPattern + '\s+(?<value>[0-9a-f]{64}|none)$'
+
+function Read-VersionTable {
+    <#
+    .SYNOPSIS
+        读取「版本号 值」清单 / Read a file of "<version> <value>" lines.
+    .DESCRIPTION
+        返回 @{ Path; Entries; Problem }。Entries 以版本号为键、该行的值为值，按文件顺序排列；空行与 "#" 开头的行
+        跳过。文件不存在（Problem 为 $Missing 填入路径）、某一行不合 $Pattern（其 version 与 value 两组）
+        或同一版本出现两次时 Problem 说明原因，Entries 不可信。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Pattern,
+        [Parameter(Mandatory = $true)][string]$Shape,
+        [Parameter(Mandatory = $true)][string]$Missing
+    )
+
+    $table = [ordered]@{ Path = $Path; Entries = [ordered]@{}; Problem = $null }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        $table.Problem = ($Missing -f $Path)
+        return $table
+    }
+    $number = 0
+    foreach ($raw in [IO.File]::ReadAllLines($Path, [Text.Encoding]::UTF8)) {
+        $number++
+        $line = $raw.Trim()
+        if (-not $line -or $line.StartsWith('#')) { continue }
+        $match = [regex]::Match($line, $Pattern)
+        if (-not $match.Success) {
+            $table.Problem = ('{0} 第 {1} 行不是「{2}」：{3}' -f $Path, $number, $Shape, $line)
+            return $table
+        }
+        $version = $match.Groups['version'].Value
+        if ($table.Entries.Contains($version)) {
+            $table.Problem = ('{0} 第 {1} 行重复登记了版本 {2}' -f $Path, $number, $version)
+            return $table
+        }
+        $table.Entries[$version] = $match.Groups['value'].Value
+    }
+    return $table
+}
+
+function Get-ReleasedVersionLedgerPath {
+    <#
+    .SYNOPSIS
+        已用版本号清单的位置 / Where the ledger of spent version numbers lives.
+    #>
+    param([Parameter(Mandatory = $true)][string]$RepoRoot)
+
+    return (Join-Path $RepoRoot 'scripts/released-versions.txt')
+}
+
+function Read-ReleasedVersionLedger {
+    <#
+    .SYNOPSIS
+        读取已用版本号清单 / Read scripts/released-versions.txt.
+    .DESCRIPTION
+        返回 @{ Path; Entries; Problem }。Entries 以版本号为键、记录的提交为值，按文件顺序排列。
+        文件不存在、某一行格式不对或同一版本出现两次时 Problem 说明原因，Entries 不可信：
+        本地 tag 可能缺失或被删（审计 2026-12-02 M-3），这份清单是判断一个号是否已用掉的另一来源，
+        读不出时只能当作“无法确认”，绝不能当作“没有用过”。
+    #>
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    return (Read-VersionTable -Path $Path -Pattern $script:MrLedgerLinePattern -Shape '版本号 提交' `
+        -Missing '找不到已用版本号清单 {0}')
+}
+
+function Get-ReleasedChangelogFingerprintPath {
+    <#
+    .SYNOPSIS
+        已冻结段落指纹清单的位置 / Where the fingerprints of the frozen CHANGELOG sections live.
+    #>
+    param([Parameter(Mandatory = $true)][string]$RepoRoot)
+
+    return (Join-Path $RepoRoot 'scripts/released-changelog-sections.txt')
+}
+
+function Read-ReleasedChangelogFingerprints {
+    <#
+    .SYNOPSIS
+        读取已冻结段落的指纹 / Read scripts/released-changelog-sections.txt.
+    .DESCRIPTION
+        返回 @{ Path; Entries; Problem }，Entries 以版本号为键、段落指纹（或 "none"）为值。与已用版本号清单一样
+        读不出即失败：这份清单记的是清单建立时（2026-12-03）各已发布段落的文字，那些段落许多在打包之后、
+        有守卫之前改过，没有任何提交保存着这份文字（审计 2026-12-02 H-1）。
+    #>
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    return (Read-VersionTable -Path $Path -Pattern $script:MrSectionFingerprintLinePattern -Shape '版本号 段落指纹' `
+        -Missing '找不到已冻结段落的指纹清单 {0}')
+}
+
+function Get-ChangelogSectionFingerprint {
+    <#
+    .SYNOPSIS
+        一个版本段落的指纹 / The SHA-256 of one version's CHANGELOG section; "none" without one.
+    .DESCRIPTION
+        对 Get-ChangelogSection 取出的标题行（含日期）与正文——换行已统一为 LF、行尾空白已去掉——以 LF 相连，
+        取其 UTF-8 编码的 SHA-256，小写十六进制。因此工作区的 CRLF 与 git 输出的 LF 得到同一个指纹，
+        而标题或正文的任何改动都会改变它。没有该版本的段落时返回 "none"。
+    #>
+    param(
+        [AllowEmptyString()][AllowNull()][string]$Text,
+        [Parameter(Mandatory = $true)][string]$Version
+    )
+
+    $section = Get-ChangelogSection -Text $Text -Version $Version
+    if ($null -eq $section) { return 'none' }
+    $bytes = [Text.Encoding]::UTF8.GetBytes($section.Heading + "`n" + $section.Body)
+    return ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))).ToLowerInvariant()
+}
+
+function Get-FrozenChangelogSectionChange {
+    <#
+    .SYNOPSIS
+        已冻结的段落是否被改动 / How a section differs from the text frozen in scripts/released-changelog-sections.txt.
+    .DESCRIPTION
+        $Fingerprint 是清单中记的指纹。为 "none"（冻结时没有自己的段落）时无可保护，返回 $null；否则工作区中
+        该版本的段落必须存在且指纹相同，不同时返回说明。
+    #>
+    param(
+        [AllowEmptyString()][AllowNull()][string]$Working,
+        [Parameter(Mandatory = $true)][string]$Version,
+        [Parameter(Mandatory = $true)][string]$Fingerprint
+    )
+
+    if ($Fingerprint -ceq 'none') { return $null }
+    $current = Get-ChangelogSectionFingerprint -Text $Working -Version $Version
+    if ($current -ceq $Fingerprint) { return $null }
+    if ($current -ceq 'none') {
+        return ("工作区中没有 ## [{0}] 段落（被删除或标题被改名）" -f $Version)
+    }
+    return ("## [{0}] 的标题行或正文与冻结时的不一致" -f $Version)
+}
+
+function Get-LedgerReuseRefusal {
+    <#
+    .SYNOPSIS
+        清单中的版本号能否再打包 / Why a version the ledger lists may not be packaged here; $null when it may.
+    .DESCRIPTION
+        与 Get-ReusedVersionRefusal 同一规则，但以 scripts/released-versions.txt 为据，不依赖本地 tag：
+        交给他人的测试包和从未打 tag 的先行版同样会用掉版本号，而本地 tag 可能缺失或被删除
+        （审计 2026-12-02 M-1、M-3）。清单中没有这个版本时返回 $null；记录为 "+dirty" 或 "unknown" 的版本
+        无法从任何提交重现，一律拒绝；否则只有 HEAD 正是记录的提交且工作区干净时才放行。清单读不出、
+        或 git 无法说出 HEAD 时同样拒绝。package.ps1 在验证与构建之前停下，除非显式给出 -AllowReusedVersion。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Version,
+        [AllowNull()]$Ledger,
+        [AllowEmptyString()][AllowNull()][string]$HeadCommit,
+        [bool]$Dirty = $false,
+        [AllowEmptyString()][AllowNull()][string]$Problem
+    )
+
+    $advice = '撤回的版本请改用下一个号（如 beta.N 之后用 beta.N+1）；确需以同一版本号重打时加 -AllowReusedVersion'
+    if ($null -eq $Ledger) {
+        return ("无法确认版本 {0} 是否已经发过：没有读取已用版本号清单。{1}" -f $Version, $advice)
+    }
+    if ($Ledger.Problem) {
+        return ("无法确认版本 {0} 是否已经发过：{1}。{2}" -f $Version, $Ledger.Problem, $advice)
+    }
+    if (-not $Ledger.Entries.Contains($Version)) { return $null }
+    $recorded = [string]$Ledger.Entries[$Version]
+    $source = Split-Path -Leaf $Ledger.Path
+    if ($recorded -ceq 'unknown' -or $recorded.EndsWith('+dirty')) {
+        return ("版本 {0} 已经发过（{1} 记为 {2}），那份内容不在任何提交中，这个号不能再用。{3}" -f
+            $Version, $source, $recorded, $advice)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Problem) -or [string]::IsNullOrWhiteSpace($HeadCommit)) {
+        $reason = if ([string]::IsNullOrWhiteSpace($Problem)) { 'git 没有说出 HEAD' } else { $Problem }
+        return ("版本 {0} 已经从 {1} 发过（{2}），无法确认 HEAD 是否正是那个提交：{3}。{4}" -f
+            $Version, $recorded, $source, $reason, $advice)
+    }
+    if (-not $HeadCommit.StartsWith($recorded, [StringComparison]::Ordinal)) {
+        return ("版本 {0} 已经发过：{1} 记为 {2}，而 HEAD 是 {3}。同一个版本号不能再打出另一份内容。{4}" -f
+            $Version, $source, $recorded, $HeadCommit.Substring(0, [Math]::Min(12, $HeadCommit.Length)), $advice)
+    }
+    if ($Dirty) {
+        return ("版本 {0} 已经从 {1} 发过，工作区有未提交改动。{2}" -f $Version, $recorded, $advice)
+    }
+    return $null
+}
+
+function Get-PrereleaseSourceRefusal {
+    <#
+    .SYNOPSIS
+        先行版能否在这次打包中使用 / Why a prerelease may not be packaged here; $null when it may.
+    .DESCRIPTION
+        通过验证的先行版包只从它自己的发布提交（标题为 "chore(release): X.Y.Z-beta.N"）打出：那个提交是
+        这个号对应内容的记录，打包成功后号码连同提交记入 scripts/released-versions.txt（审计 2026-12-02 M-1）。
+        -SkipVerify 的急用测试包不受此限（先打包给测试者的习惯照旧），但它用掉的号由 package.ps1 在结束时
+        醒目提示。正式版（无后缀）由 Get-UnsuffixedVersionRefusal 处理，这里返回 $null。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Version,
+        [switch]$SkipVerify,
+        [AllowEmptyString()][AllowNull()][string]$HeadSubject
+    )
+
+    if ($Version -notmatch '-') { return $null }
+    if ($SkipVerify) { return $null }
+    $release = 'chore(release): {0}' -f $Version
+    if ($HeadSubject -ceq $release) { return $null }
+    $observed = if ([string]::IsNullOrWhiteSpace($HeadSubject)) { '无法读取（git 没有回答）' } else { "「$HeadSubject」" }
+    return (("先行版 {0} 的验证构建只能在它的发布提交「{1}」上打包，HEAD 的标题为{2}。" +
+             "请先提交「{1}」（docs/release-checklist.md §9.3）；只给测试者的急用包请加 -SkipVerify。") -f
+        $Version, $release, $observed)
+}
+
+function Format-ReleasedVersionLedgerLine {
+    <#
+    .SYNOPSIS
+        已用版本号清单中的一行 / The ledger line for one package: "<version> <commit>[+dirty]".
+    .DESCRIPTION
+        提交不是 40 位提交号（git 没有回答）时记为 "unknown"。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Version,
+        [AllowEmptyString()][AllowNull()][string]$Commit,
+        [bool]$Dirty = $false
+    )
+
+    if ($Commit -notmatch '^[0-9a-f]{40}$') { return ('{0} unknown' -f $Version) }
+    return ('{0} {1}{2}' -f $Version, $Commit, $(if ($Dirty) { '+dirty' } else { '' }))
+}
+
+function Add-ReleasedVersionLedgerEntry {
+    <#
+    .SYNOPSIS
+        把一次打包记入已用版本号清单 / Append "<version> <commit>" to scripts/released-versions.txt.
+    .DESCRIPTION
+        这是本文件中唯一写文件的函数。清单已经以同一提交记有这个版本时什么也不做；以另一提交记有时
+        不改写（一个号只记它第一次发出的内容）并返回说明；清单读不出时返回其问题。成功时返回 $null。
+        追加时沿用文件已有的换行（CRLF 或 LF），缺少末尾换行时先补上。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Version,
+        [AllowEmptyString()][AllowNull()][string]$Commit,
+        [bool]$Dirty = $false
+    )
+
+    $ledger = Read-ReleasedVersionLedger -Path $Path
+    if ($ledger.Problem) { return $ledger.Problem }
+    $line = Format-ReleasedVersionLedgerLine -Version $Version -Commit $Commit -Dirty $Dirty
+    $wanted = $line.Substring($Version.Length + 1)
+    if ($ledger.Entries.Contains($Version)) {
+        $recorded = [string]$ledger.Entries[$Version]
+        $clean = { param($value) $value -cne 'unknown' -and -not $value.EndsWith('+dirty') }
+        if ($recorded -ceq $wanted -or
+            ((& $clean $recorded) -and (& $clean $wanted) -and $wanted.StartsWith($recorded, [StringComparison]::Ordinal))) {
+            return $null
+        }
+        return ("{0} 已记有「{1} {2}」，没有改写为「{3}」：一个版本号只记它第一次发出的内容" -f
+            $Path, $Version, $recorded, $line)
+    }
+    $text = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
+    $newline = if ($text.Length -eq 0 -or $text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $lead = if ($text.Length -gt 0 -and -not $text.EndsWith("`n")) { $newline } else { '' }
+    [IO.File]::AppendAllText($Path, $lead + $line + $newline, (New-Object System.Text.UTF8Encoding $false))
+    return $null
+}
+
+function Get-LedgerChangelogBaseCommit {
+    <#
+    .SYNOPSIS
+        清单中的版本应与哪个提交的 CHANGELOG 比较 / The commit whose CHANGELOG.md freezes a ledger version's section.
+    .DESCRIPTION
+        返回 @{ Commit; Problem }。记录的提交是干净的提交号且本地有这个提交时，就是它：包里的 CHANGELOG
+        正是那个提交中的。记录为 "+dirty" 或 "unknown"，或本地没有那个提交时，包里的文字不在任何提交中，
+        退而取最早写入 "## [<版本>]" 标题的提交（git log -S）：段落一旦进入历史就不再改写。两者都没有时
+        Commit 为 $null（这个版本从未以自己的段落提交过，无可保护）。git 命令失败时 Problem 说明原因。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoRoot,
+        [Parameter(Mandatory = $true)][string]$Version,
+        [Parameter(Mandatory = $true)][string]$Recorded
+    )
+
+    $result = [ordered]@{ Commit = $null; Problem = $null }
+    if ($Recorded -match '^[0-9a-f]{7,40}$') {
+        $resolved = @(& git -C $RepoRoot rev-parse --verify --quiet ("{0}^{{commit}}" -f $Recorded) 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $resolved.Count -eq 1 -and $resolved[0] -match '^[0-9a-f]{40}$') {
+            $result.Commit = [string]$resolved[0]
+            return $result
+        }
+    }
+    $introduced = @(& git -C $RepoRoot log --reverse '--format=%H' ("-S## [{0}]" -f $Version) -- CHANGELOG.md 2>$null)
+    if ($LASTEXITCODE -ne 0) {
+        $result.Problem = ("git log 找不到写入 ## [{0}] 的提交（退出码 {1}）" -f $Version, $LASTEXITCODE)
+        return $result
+    }
+    $first = @($introduced | Where-Object { $_ -match '^[0-9a-f]{40}$' } | Select-Object -First 1)
+    if ($first.Count -eq 1) { $result.Commit = [string]$first[0] }
+    return $result
+}
+
 function Get-SourceTreeState {
     <#
     .SYNOPSIS
@@ -361,6 +671,9 @@ function Get-SourceTreeState {
         工作区是否有未提交改动（含未跟踪文件），Problem 为 $null。找不到 git、目录不是仓库、git 因
         “dubious ownership” 拒绝该仓库，或任一命令失败时，Commit 与 Dirty 均为 $null，Problem 说明
         原因：这些情况下 `git status` 什么也不输出，绝不能被读成“工作区干净”。
+        已用版本号清单 scripts/released-versions.txt 的改动不算：它不进安装包，而每次打包都会给它追加一行
+        （或提示把一行加进去）。若它也算，同一提交在新行提交之前就不能再打包，先打的 -SkipVerify 测试包
+        也会让同号、同提交的验证构建被当作“工作区有改动”拒绝（审计 2026-12-02 M-2）。
     #>
     param([Parameter(Mandatory = $true)][string]$RepoRoot)
 
@@ -378,7 +691,8 @@ function Get-SourceTreeState {
         return $state
     }
 
-    $changes = @(& git -C $RepoRoot status --porcelain --untracked-files=all 2>$null)
+    $changes = @(& git -C $RepoRoot status --porcelain --untracked-files=all -- . `
+        ':(top,exclude)scripts/released-versions.txt' 2>$null)
     $exitCode = $LASTEXITCODE
     if ($exitCode -ne 0) {
         $state.Problem = ("git status 失败（退出码 {0}），无法确认源码工作区是否干净" -f $exitCode)

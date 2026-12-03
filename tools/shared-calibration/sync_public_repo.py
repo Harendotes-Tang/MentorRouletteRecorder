@@ -52,7 +52,13 @@ COMMUNITY_MANAGED = {
     ".github/workflows/publish-community-content.yml", ".github/workflows/mirror-repository.yml",
     ".github/workflows/evidence-calibration.yml", ".github/workflows/report-calibration.yml",
     ".github/workflows/publish-calibration.yml",
+    # The public documents describe both lanes; a whole-file copy keeps them in step with the tools above.
+    "README.md", "README.en.md", "README.ja.md", "README.zh-TW.md", "LICENSE.md", ".github/ISSUE_TEMPLATE/config.yml",
 }
+# The lines refresh_calibration_guard adds to a deployed tools/publish.py, exactly as in publish.py here.
+_COMMUNITY_REFUSAL = '    COMMUNITY_FORMAT: "这是「提醒与宏」投稿的格式，不是共享校准码，因此不在这里受理。",\n'
+_COMMUNITY_REFUSAL_TAIL = ('    COMMUNITY_FORMAT: "本 Issue 自动关闭。分享提醒与宏请在软件里投稿，'
+                           '或使用「Share a mentor reminder or macro」表单新开一个 Issue。",\n')
 PROFILE_REGIONS = ("cn", "global", "tc")
 LICENSE_TARGET = "LICENSES/GPL-3.0-or-later.txt"
 
@@ -147,38 +153,65 @@ def write_managed(root: Path, name: str, data: bytes) -> None:
     target.write_bytes(data)
 
 
+def _unchanged_view_source() -> str:
+    """``_unchanged_view`` with the blank lines after it, exactly as in publish.py here."""
+    source = _lf((HERE / "publish.py").read_bytes()).decode("utf-8")
+    return source[source.index("def _unchanged_view("):source.index("def command_unchanged(")]
+
+
 def refresh_calibration_guard(name: str, current: bytes) -> bytes:
     """Apply the community guard without replacing the deployed calibration implementation."""
     content = current.decode("utf-8")
     newline = "\r\n" if "\r\n" in content else "\n"
     content = content.replace("\r\n", "\n")
     import_line = "from community_classification import classify as classify_community"
+    # Each step is (the forms it may find, the form it leaves). A step whose result is already there is
+    # skipped; otherwise exactly one of the forms must occur exactly once. The older forms are what an
+    # earlier update of this tool left in the deployed file.
     if name == "tools/publish.py":
+        pending_listed = "        and not (_label_names(item) & ANSWER_LABELS)\n    )"
+        unchanged_head = "def command_unchanged(args: argparse.Namespace) -> int:\n"
         replacements = [
-            ("import issue as issue_form", "import issue as issue_form\n" + import_line),
-            ("    if REPORT_LABEL not in labels:\n        return ReportResult",
+            (("import issue as issue_form",), "import issue as issue_form\n" + import_line),
+            (("    if REPORT_LABEL not in labels:\n        return ReportResult",),
              '    if classify_community(live if "body" in live else issue, labels) != "other" or REPORT_LABEL not in labels:\n'
              "        return ReportResult"),
-            ('        issue = live\n    user = issue.get("user")',
+            (('NOT_LABELLED = "NOT_LABELLED"\n',), 'NOT_LABELLED = "NOT_LABELLED"\nCOMMUNITY_FORMAT = "COMMUNITY_FORMAT"\n'),
+            (("_REFUSALS = {\n",), "_REFUSALS = {\n" + _COMMUNITY_REFUSAL),
+            (("_REFUSAL_TAILS = {\n",), "_REFUSAL_TAILS = {\n" + _COMMUNITY_REFUSAL_TAIL),
+            # A share-calibration Issue in the community format is refused once and closed (audit 2026-12-02,
+            # N1-1); the 11-26 guard only stepped aside, which left it open to start a job on every edit.
+            (('        issue = live\n    user = issue.get("user")',
+              '        issue = live\n    if classify_community(issue, labels) != "other":\n'
+              '        return None, Result(SKIPPED, NOT_LABELLED, issue=number)\n    user = issue.get("user")'),
              '        issue = live\n    if classify_community(issue, labels) != "other":\n'
-             '        return None, Result(SKIPPED, NOT_LABELLED, issue=number)\n    user = issue.get("user")'),
-            # The sweep must not keep listing an Issue the guard above steps aside for.
-            ("        and not (_label_names(item) & ANSWER_LABELS)\n    )",
-             "        and not (_label_names(item) & ANSWER_LABELS)\n"
-             '        and classify_community(item, _label_names(item)) == "other"\n    )'),
+             '        return None, Result(REFUSED, COMMUNITY_FORMAT, issue=number)\n    user = issue.get("user")'),
+            # ... and the sweep lists it, because the workflow starts no event job for its body.
+            (("        and not (_label_names(item) & ANSWER_LABELS)\n"
+              '        and classify_community(item, _label_names(item)) == "other"\n    )',), pending_listed),
+            # ... and its refusal is posted: `unchanged` compares such an Issue by its raw contents (audit
+            # 2026-12-02, M-1); before, it said "changed" for every refused Issue and nothing was answered.
+            ((unchanged_head,), _unchanged_view_source() + unchanged_head),
+            (('    event = {"issue": original}\n'
+              "    before, stop_before = _read_issue(event, original)\n"
+              "    after, stop_after = _read_issue(event, current)\n"
+              "    if stop_before is not None or stop_after is not None or before != after:\n",),
+             "    before, after = _unchanged_view(original, original), _unchanged_view(original, current)\n"
+             "    if before is None or after is None or before != after:\n"),
         ]
     else:
         replacements = [
-            ("import sharecode", "import sharecode\n" + import_line),
-            ("        if not labels & LABELS: return",
+            (("import sharecode",), "import sharecode\n" + import_line),
+            (("        if not labels & LABELS: return",),
              '        if not labels & LABELS or classify_community(live, labels) != "other": return'),
         ]
-    for before, after in replacements:
+    for befores, after in replacements:
         if after in content:
             continue
-        if content.count(before) != 1:
+        found = [before for before in befores if content.count(before) == 1]
+        if len(found) != 1:
             raise SyncError("cannot identify the deployed community guard in " + name)
-        content = content.replace(before, after)
+        content = content.replace(found[0], after)
     return content.replace("\n", newline).encode("utf-8")
 
 

@@ -73,6 +73,7 @@ ColumnLayout {
                                 color: Theme.token(Runtime.fmt.resultColorToken(resultCard.modelData.value))
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 text: resultCard.modelData.label
                                 color: Theme.textPrimary
                                 font.pixelSize: Theme.fs(14)
@@ -82,6 +83,7 @@ ColumnLayout {
 
                         Text {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: resultCard.modelData.desc
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fs(12)
@@ -91,6 +93,7 @@ ColumnLayout {
                         // The raw result token is maintainer material.
                         Text {
                             visible: Runtime.app.maintainerToolsVisible === true
+                            textFormat: Text.PlainText
                             text: resultCard.modelData.value
                             color: Theme.textMuted
                             font.family: Theme.monoFamily
@@ -148,6 +151,7 @@ ColumnLayout {
 
         Text {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: step.wizard.joinedInProgress === null ? step.wizard.entryOptions[0].desc
                   : (step.wizard.joinedInProgress ? step.wizard.entryOptions[2].desc
                                                   : step.wizard.entryOptions[1].desc)
@@ -200,6 +204,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     // A record of no character counts for nobody until it is assigned (audit
                     // 2026-11-20 L1-1, the same rule as the progress preview).
+                    textFormat: Text.PlainText
                     text: step.wizard.unassignedRecord
                           ? qsTr("这条记录还没有分配角色，分配给角色后才计入该角色的进度。\n关闭后不增加成就进度，仍计入次数、通关率等统计。")
                           : qsTr("这里只补录指导者任务。\n关闭后不增加成就进度，仍计入次数、通关率等统计。")
@@ -212,6 +217,7 @@ ColumnLayout {
             Text {
                 objectName: "progressPreview"
                 Layout.maximumWidth: 200
+                textFormat: Text.PlainText
                 text: step.wizard.progressTitle
                 color: step.wizard.progressDelta > 0 ? Theme.green : Theme.headingColor
                 font.pixelSize: Theme.fs(14)
@@ -230,6 +236,7 @@ ColumnLayout {
 
         Text {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: step.wizard.progressExplanation
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)

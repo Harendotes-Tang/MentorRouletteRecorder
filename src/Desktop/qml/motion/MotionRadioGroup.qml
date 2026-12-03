@@ -16,8 +16,10 @@ import QtQuick
 //       onActivated: index => shipping = index
 //   }
 //
-// Clicking a row sets currentIndex and emits activated(index); a host may
-// also drive currentIndex itself.
+// Clicking a row (or Up/Down while the group has the keyboard focus) asks for
+// it with activated(index); the host writes `currentIndex` back, so its
+// binding stays in place. A host that does not bind `currentIndex` sets
+// `autoToggle: true` and the group writes it itself.
 Item {
     id: root
 
@@ -25,6 +27,10 @@ Item {
     property var model: []
     property int currentIndex: 0
     property bool interactive: true
+    // True: a choice also writes `currentIndex` (only for a host that does not bind it).
+    property bool autoToggle: false
+    // Ring drawn around the chosen row while the group has the keyboard focus.
+    property color focusColor: "#8ab4f8"
     property alias font: fontProbe.font
     property real rowHeight: 30
     property real rowSpacing: 7
@@ -51,12 +57,36 @@ Item {
     property int rollDuration: 380
     property bool slideOutline: false
 
+    // The user asked for this row.
     signal activated(int index)
 
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
+    readonly property bool plays: animated && presentable
     readonly property real rowsHeight: model.length > 0
         ? model.length * rowHeight + (model.length - 1) * rowSpacing : 0
     implicitWidth: 220
     implicitHeight: rowsHeight + (totalText !== "" ? totalGap + total.implicitHeight : 0)
+
+    activeFocusOnTab: interactive && model.length > 0
+    Accessible.role: Accessible.Grouping
+    // At the first or last row, or while input is off, an arrow goes on to the
+    // parent (a list around the group keeps its navigation).
+    Keys.onUpPressed: event => { event.accepted = root.choose(Math.max(0, root.currentIndex - 1)) }
+    Keys.onLeftPressed: event => { event.accepted = root.choose(Math.max(0, root.currentIndex - 1)) }
+    Keys.onDownPressed: event => { event.accepted = root.choose(Math.min(root.model.length - 1, root.currentIndex + 1)) }
+    Keys.onRightPressed: event => { event.accepted = root.choose(Math.min(root.model.length - 1, root.currentIndex + 1)) }
+
+    // Asks for row `index`; false (nothing asked) while input is off, for a
+    // row that does not exist, or for the current row.
+    function choose(index) {
+        if (!root.interactive || index < 0 || index >= root.model.length || index === root.currentIndex)
+            return false
+        root.activated(index)
+        if (root.autoToggle)
+            root.currentIndex = index
+        return true
+    }
 
     Text { id: fontProbe; visible: false; font.pixelSize: 11; font.bold: true }
 
@@ -73,7 +103,7 @@ Item {
         border.width: root.outlineWidth
         y: root.currentIndex * (root.rowHeight + root.rowSpacing)
         Behavior on y {
-            enabled: root.animated
+            enabled: root.plays
             NumberAnimation { duration: root.duration + 60; easing.type: Easing.OutCubic }
         }
     }
@@ -88,13 +118,28 @@ Item {
             // 0 = idle, 1 = chosen; every chosen-dependent visual follows it.
             property real grade: chosen ? 1 : 0
             Behavior on grade {
-                enabled: root.animated
+                enabled: root.plays
                 NumberAnimation { duration: root.duration; easing.type: Easing.OutCubic }
             }
 
             y: index * (root.rowHeight + root.rowSpacing)
             width: root.width
             height: root.rowHeight
+            Accessible.role: Accessible.RadioButton
+            Accessible.name: row.entry.detail ? (row.entry.label || "") + ", " + row.entry.detail : (row.entry.label || "")
+            Accessible.checkable: true
+            Accessible.checked: row.chosen
+            Accessible.onPressAction: root.choose(row.index)
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -3
+                radius: root.rowRadius + 3
+                color: "transparent"
+                border.width: 2
+                border.color: root.focusColor
+                visible: root.activeFocus && row.chosen
+            }
 
             Rectangle {
                 anchors.fill: parent
@@ -132,6 +177,7 @@ Item {
                 anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.entry.label || ""
+                Accessible.ignored: true
                 textFormat: Text.PlainText
                 font: fontProbe.font
                 color: root.textColor
@@ -141,6 +187,7 @@ Item {
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.entry.detail || ""
+                Accessible.ignored: true
                 textFormat: Text.PlainText
                 font.pixelSize: Math.max(8, fontProbe.font.pixelSize - 2)
                 font.family: fontProbe.font.family
@@ -150,12 +197,7 @@ Item {
                 anchors.fill: parent
                 enabled: root.interactive
                 cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    if (root.currentIndex !== row.index) {
-                        root.currentIndex = row.index
-                        root.activated(row.index)
-                    }
-                }
+                onClicked: root.choose(row.index)
             }
         }
     }
@@ -184,7 +226,7 @@ Item {
             font.family: fontProbe.font.family
             font.bold: true
             color: root.totalColor
-            animated: root.animated
+            animated: root.plays
             duration: root.rollDuration
         }
     }

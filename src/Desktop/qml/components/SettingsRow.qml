@@ -44,6 +44,7 @@ Item {
             objectName: root.objectName.length > 0 ? root.objectName + "Label" : ""
             Layout.fillWidth: true
             visible: !root.labelIsKicker && root.label.length > 0
+            textFormat: Text.PlainText
             text: root.label
             color: Theme.textPrimary
             font.pixelSize: Theme.fs(13)
@@ -54,6 +55,7 @@ Item {
         Text {
             Layout.fillWidth: true
             visible: root.description.length > 0
+            textFormat: Text.PlainText
             text: root.description
             Layout.topMargin: root.labelIsKicker ? 2 : 0
             color: root.descriptionColor

@@ -214,6 +214,10 @@ void RunCompletionCoordinatorTests::lateStatisticsIgnoreChangedContext_data()
     QTest::newRow("database-switched-away-and-back") << true;
 }
 
+/// Late numbers never speak for another database. A connection that dropped
+/// and came back to the same one still gets the terminal line, without numbers:
+/// the replayed run_finished is deduplicated and would not speak it again
+/// (audit 2026-12-02, I1-4).
 void RunCompletionCoordinatorTests::lateStatisticsIgnoreChangedContext()
 {
     QFETCH(bool, resetPrompts);
@@ -224,11 +228,17 @@ void RunCompletionCoordinatorTests::lateStatisticsIgnoreChangedContext()
     const auto original = coordinator.captureContext();
     coordinator.invalidateContext(resetPrompts);
     QVERIFY(!coordinator.isCurrentContext(original));
-    harness.database = QStringLiteral("database-two");
+    if (resetPrompts)
+        harness.database = QStringLiteral("database-two");
     coordinator.invalidateContext(resetPrompts);
     harness.database = QStringLiteral("database-one");
     harness.waiting.takeFirst()(true);
-    QCOMPARE(speech.count(), 0);
+    if (resetPrompts) {
+        QCOMPARE(speech.count(), 0);
+    } else {
+        QCOMPARE(speech.count(), 1);
+        QCOMPARE(speech.first().at(2).toBool(), false);
+    }
 }
 
 void RunCompletionCoordinatorTests::firstDatabaseIdentityKeepsPendingCompletion()

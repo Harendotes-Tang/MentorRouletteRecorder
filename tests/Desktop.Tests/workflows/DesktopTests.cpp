@@ -179,11 +179,14 @@ private:
     QJsonObject payloadFor(const QString &messageType) const
     {
         if (messageType == QLatin1String("GetStatus")) {
+            // profile_status_label is not a contract field: protocolProfileStatus must
+            // ignore it (audit 2026-12-02, X2-1).
             return QJsonObject{
                 {QStringLiteral("capture"),
                  QJsonObject{{QStringLiteral("state"), m_captureState},
                              {QStringLiteral("npcap_installed"), true},
-                             {QStringLiteral("ffxiv_running"), false}}}};
+                             {QStringLiteral("ffxiv_running"), false},
+                             {QStringLiteral("profile_status_label"), QStringLiteral("SYNTHETIC_ONLY")}}}};
         }
         if (messageType == QLatin1String("GetCurrentRun"))
             return QJsonObject{{QStringLiteral("state"), QStringLiteral("IDLE")}};
@@ -811,10 +814,11 @@ void DesktopTests::jobStatsModel_derivesRoleGroupFromTheContractFields()
         return mr::JobStatsModel::roleGroupOf(row);
     };
 
-    // A backend that already speaks the prototype's groups wins outright.
+    // role_group is not a contract field: a row that carries one anyway is grouped by
+    // its job like any other (audit 2026-12-02, X2-3).
     QCOMPARE(group({{QStringLiteral("role_group"), QString::fromUtf8("远程物理")},
                     {QStringLiteral("job_id"), 19}}),
-             QString::fromUtf8("远程物理"));
+             QString::fromUtf8("坦克"));
 
     // ipc-v1's $defs/JobStatsRow has job_id and the coarse role only; the fine
     // group comes from the shipping job catalogue.

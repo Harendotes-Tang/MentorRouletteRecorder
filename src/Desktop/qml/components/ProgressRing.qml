@@ -180,6 +180,7 @@ Item {
         }
 
         Text {
+            textFormat: Text.PlainText
             text: root.detail
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)

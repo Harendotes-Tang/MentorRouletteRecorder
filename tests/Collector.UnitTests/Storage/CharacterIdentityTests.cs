@@ -305,6 +305,12 @@ public sealed class CharacterIdentityTests
         fixture.Login(Main);
         var alt = fixture.Add("小号", makeCurrent: true);
 
+        // Another character logged in after the caller read who was playing: nothing changes.
+        var superseded = fixture.Identities.Recognise(Region.Cn, Key, Main, stillLoggedIn: () => false);
+        Assert.Null(superseded.IdentityId);
+        Assert.False(superseded.StatisticsChanged);
+        Assert.Equal(alt, fixture.Current());
+
         var back = fixture.Identities.Recognise(Region.Cn, Key, Main);
         var again = fixture.Identities.Recognise(Region.Cn, Key, Main);
         var stranger = fixture.Identities.Recognise(Region.Cn, Key, Third);

@@ -75,10 +75,13 @@ Item {
     }
 
     Text { id: probe; visible: false; text: "Ag" }
+    // Values are host strings (names typed by a user, imported text): always
+    // plain text, so markup is shown as typed and never fetches anything.
     Text {
         id: old
         width: root.width
         text: root.previous
+        textFormat: Text.PlainText
         font: probe.font
         color: root.color
         horizontalAlignment: root.horizontalAlignment
@@ -89,6 +92,7 @@ Item {
         id: current
         width: root.width
         text: root.shown
+        textFormat: Text.PlainText
         font: probe.font
         color: root.color
         horizontalAlignment: root.horizontalAlignment

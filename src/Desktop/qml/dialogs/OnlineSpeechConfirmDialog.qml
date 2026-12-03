@@ -65,6 +65,7 @@ MotionDialog {
 
         Text {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: qsTr("你选的是「%1」。在线语音需要联网，会把要播报的文字发给你选择的语音服务。").arg(dialog.voiceLabel)
             color: Theme.textPrimary
             font.pixelSize: Theme.fs(13)
@@ -103,6 +104,7 @@ MotionDialog {
 
                 Text {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: "· " + speechDisclosure.modelData.title
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(13)
@@ -112,6 +114,7 @@ MotionDialog {
                 Text {
                     Layout.fillWidth: true
                     Layout.leftMargin: 12
+                    textFormat: Text.PlainText
                     text: speechDisclosure.modelData.body
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(12)

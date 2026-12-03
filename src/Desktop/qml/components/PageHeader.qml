@@ -29,6 +29,7 @@ ColumnLayout {
             Layout.alignment: Qt.AlignBottom
             Layout.bottomMargin: 4
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: root.subtitle
             color: Theme.textSecondary
             // workbench: the subtitle next to the h2 is t5.

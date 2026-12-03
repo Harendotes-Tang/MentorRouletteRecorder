@@ -78,6 +78,16 @@ public:
     /// Test seam: where the computer's zone id is read (QTimeZone::systemTimeZoneId
     /// unless set). Set it before the backend connects.
     void setSystemZoneIdSource(std::function<QByteArray()> source) { m_systemZoneId = std::move(source); }
+    /// Stops this object from ever sending a zone. For a screenshot run against
+    /// the real backend: the zone is Collector process state shared with the
+    /// player's own Desktop, and the run's test-mode settings must not replace
+    /// the player's choice there (audit 2026-12-02, I1-2). Anything in flight is
+    /// dropped.
+    void disableSending();
+    /// disableSending() for every object built afterwards in this process. The
+    /// IPC client may already be connected when AppController builds its sync,
+    /// so main() calls this before it builds the controller.
+    static void disableSendingInThisProcess();
 
     static constexpr int kAttempts = 3;
     static constexpr int kRetryMs = 3000;
@@ -97,6 +107,7 @@ private:
     IBackend *m_backend = nullptr;
     bool m_refused = false;
     bool m_unconfirmed = false;
+    bool m_sendingDisabled = false;
     std::function<QByteArray()> m_systemZoneId;
     // The computer's zone id when the zone was last sent.
     QByteArray m_systemZoneSent;

@@ -116,6 +116,7 @@ CLOSE_NOT_PLANNED = "not planned"
 
 NOT_OPEN = "NOT_OPEN"
 NOT_LABELLED = "NOT_LABELLED"
+COMMUNITY_FORMAT = "COMMUNITY_FORMAT"
 NOT_AN_ISSUE = "NOT_AN_ISSUE"
 EVENT_UNREADABLE = "EVENT_UNREADABLE"
 ACCOUNT_LOOKUP_FAILED = "ACCOUNT_LOOKUP_FAILED"
@@ -159,6 +160,7 @@ _FORM_ADVICE = "请在软件里点「分享给其他玩家」重新打开预填�
 _FORM_PROBLEMS_WITH_ADVICE = frozenset({issue_form.BASIS_INVALID})
 
 _REFUSALS = {
+    COMMUNITY_FORMAT: "这是「提醒与宏」投稿的格式，不是共享校准码，因此不在这里受理。",
     repo_index.ACCOUNT_TOO_NEW: "提交校准码的 GitHub 账号需要注册满 30 天，这个账号还不满 30 天。满 30 天后可以重新提交，"
                                 "也可以把校准码交给注册满 30 天的玩家代为提交。",
     repo_index.REVOKED: "完全相同的校准码之前发布过，但已被撤回（由维护者撤销，或其提交者已用另一份替换），不再自动发布。"
@@ -184,6 +186,7 @@ _REFUSALS = {
 _REFUSAL_TAIL = "本 Issue 自动关闭。修正后请重新提交一个新的 Issue；编辑已经关闭的 Issue 不会被重新处理。"
 # Refusals that no edit of the code can fix get their own last line.
 _REFUSAL_TAILS = {
+    COMMUNITY_FORMAT: "本 Issue 自动关闭。分享提醒与宏请在软件里投稿，或使用「Share a mentor reminder or macro」表单新开一个 Issue。",
     repo_index.ACCOUNT_HELD: "本 Issue 自动关闭。如认为撤回有误，请在本 Issue 下留言说明情况；"
                              "维护者复核并解除限制后，可以重新提交一个新的 Issue。",
     repo_index.ACCOUNT_BUILD_LIMIT: "本 Issue 自动关闭。如确有必要再提交一份，请在本 Issue 下留言说明情况，维护者会查看。",
@@ -534,6 +537,11 @@ def _issue_now(issue: dict, live: Any) -> tuple:
 
 
 def _read_issue(event: Any, live: Any = FROM_EVENT) -> tuple:
+    # A share-calibration Issue in the community format (marker on the first line, or the community label)
+    # is a valid submission in neither lane. It is answered once with a fixed refusal (COMMUNITY_FORMAT) and
+    # closed, so its later edits can no longer start jobs in the publish-calibration group. The guard below
+    # is also patched into a deployed publish.py by sync_public_repo.refresh_calibration_guard: keep its
+    # lines as they are.
     issue = event.get("issue") if isinstance(event, dict) else None
     if not isinstance(issue, dict) or not _positive_int(issue.get("number")):
         return None, Result(ERROR, EVENT_UNREADABLE)
@@ -556,7 +564,7 @@ def _read_issue(event: Any, live: Any = FROM_EVENT) -> tuple:
             return None, Result(SKIPPED, EVENT_UNREADABLE, issue=number)
         issue = live
     if classify_community(issue, labels) != "other":
-        return None, Result(SKIPPED, NOT_LABELLED, issue=number)
+        return None, Result(REFUSED, COMMUNITY_FORMAT, issue=number)
     user = issue.get("user")
     if not isinstance(user, dict) or not _positive_int(user.get("id")) or not isinstance(user.get("login"), str):
         status = ERROR if live is FROM_EVENT else SKIPPED
@@ -910,6 +918,23 @@ def command_event_field(args: argparse.Namespace) -> int:
     return 0
 
 
+def _unchanged_view(original: Any, live: Any) -> Any:
+    """What ``unchanged`` compares for one read of the Issue; None when it cannot be compared.
+
+    A submission is the author and contents ``_read_issue`` reads. An Issue refused for its format
+    (COMMUNITY_FORMAT) holds no submission but is still answered once and closed, so its raw title, body,
+    author and labels stand in. Any other stop (closed, already answered, unreadable) is never comparable.
+    """
+    submitted, stop = _read_issue({"issue": original}, live)
+    if stop is None:
+        return submitted
+    if stop.status != REFUSED:
+        return None
+    user = live.get("user") if isinstance(live.get("user"), dict) else {}
+    return (stop.reason, live.get("title"), live.get("body"), user.get("id"), user.get("login"),
+            sorted(_label_names(live)))
+
+
 def command_unchanged(args: argparse.Namespace) -> int:
     """Guard a pending push/reply with a fresh Issue, without interpreting shell input.
 
@@ -920,10 +945,8 @@ def command_unchanged(args: argparse.Namespace) -> int:
     """
     _, original = _load_json(args.issue)
     _, current = _load_json(args.live)
-    event = {"issue": original}
-    before, stop_before = _read_issue(event, original)
-    after, stop_after = _read_issue(event, current)
-    if stop_before is not None or stop_after is not None or before != after:
+    before, after = _unchanged_view(original, original), _unchanged_view(original, current)
+    if before is None or after is None or before != after:
         return 1
     if not args.after_comment and original["updated_at"] != current["updated_at"]:
         return 1
@@ -944,11 +967,12 @@ def _json_values(text: str) -> Iterator:
 
 
 def _is_pending(item: Any) -> bool:
+    # A share-calibration Issue in the community format is listed too: the workflow starts no event job for a
+    # body that carries the community marker, so the sweep is what answers it (refused and closed, see _read_issue).
     return (
         isinstance(item, dict) and _positive_int(item.get("number")) and item.get("state") == "open"
         and "pull_request" not in item and SUBMISSION_LABEL in _label_names(item)
         and not (_label_names(item) & ANSWER_LABELS)
-        and classify_community(item, _label_names(item)) == "other"
     )
 
 

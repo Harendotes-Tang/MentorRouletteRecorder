@@ -157,6 +157,7 @@ ColumnLayout {
                 Text {
                     Layout.preferredWidth: 150
                     text: adapterRow.modelData.friendly_name || adapterRow.modelData.adapter_id
+                    textFormat: Text.PlainText
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(12)
                     font.bold: true
@@ -167,6 +168,7 @@ ColumnLayout {
                 Text {
                     Layout.fillWidth: true
                     text: adapterRow.modelData.description || ""
+                    textFormat: Text.PlainText
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(12)
                     elide: Text.ElideRight
@@ -175,6 +177,7 @@ ColumnLayout {
 
                 Text {
                     text: (adapterRow.modelData.ipv4_addresses || []).join(", ") || qsTr("无 IPv4")
+                    textFormat: Text.PlainText
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(12)
                     font.family: Theme.figureFamily
@@ -353,6 +356,7 @@ ColumnLayout {
                   + "\nOODLE_MODE = " + (Runtime.app.oodleMode || Runtime.fmt.dash())
                   + "\nREADS_GAME_EXECUTABLE = " + (Runtime.app.readsGameExecutable ? "true" : "false")
                   + "\nPUBLIC_DISTRIBUTION_READY = " + (Runtime.app.publicDistributionReady ? "true" : "false")
+            textFormat: Text.PlainText
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(11)
             font.family: Theme.monoFamily

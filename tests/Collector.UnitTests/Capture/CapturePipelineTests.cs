@@ -395,9 +395,10 @@ public sealed class CapturePipelineTests
     }
 
     /// <summary>
-    /// An overflow drop tells its owner at the moment it happens, with how many were lost.
-    /// Reporting only at teardown leaves the state machine unaware of a hole while the run it
-    /// belongs to is still open (review finding H-7).
+    /// The optional <c>onDropped</c> diagnostic callback counts an overflow drop at the moment it
+    /// happens, from the capture side. The controller passes none: the state machine learns of the
+    /// gap through <c>onSequenceGap</c>, on the parser thread before the next surviving message, so
+    /// the capture callback never waits on the pipeline's lock (review finding H-7).
     /// </summary>
     [Fact]
     public void OverflowDropsAreReportedImmediatelyRatherThanAtTeardown()

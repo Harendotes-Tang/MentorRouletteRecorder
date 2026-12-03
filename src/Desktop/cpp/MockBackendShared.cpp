@@ -274,7 +274,7 @@ QJsonObject MockBackend::applySharedCalibration(const QString &messageType, cons
 }
 
 QJsonObject MockBackend::shareCodePayload(QString *errorCode, QString *errorMessage,
-                                          QJsonObject *errorDetails) const
+                                          QJsonObject *errorDetails)
 {
     // Like the Collector: whatever the profile in force is decides, not whether
     // calibration happens to be running. Another player's profile is handed out once it
@@ -299,9 +299,8 @@ QJsonObject MockBackend::shareCodePayload(QString *errorCode, QString *errorMess
                 {QStringLiteral("code_in_url"), true},
                 {QStringLiteral("basis"), proven ? QStringLiteral("VERIFIED") : QStringLiteral("CALIBRATED")}};
     }
-    *errorCode = QStringLiteral("ERR_SHARE_CODE_UNAVAILABLE");
-    *errorMessage = QString::fromUtf8(shared ? "这份共享校准还在核对中，等它完整记录过一次随机任务后再告诉其他玩家。"
-                                             : "当前没有可以分享的本机校准档案。");
+    refuseWith(errorCode, errorMessage, QStringLiteral("ERR_SHARE_CODE_UNAVAILABLE"),
+               shared ? "sharing.share_code.shared_not_proven" : "sharing.share_code.no_profile");
     *errorDetails = {{QStringLiteral("reason"),
                       shared ? QStringLiteral("SHARED_NOT_PROVEN") : QStringLiteral("NO_PROFILE")}};
     return {};

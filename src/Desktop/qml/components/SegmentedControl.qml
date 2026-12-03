@@ -69,7 +69,7 @@ Rectangle {
         readonly property Item chosen: {
             for (let index = 0; index < optionRepeater.count; ++index) {
                 const option = optionRepeater.itemAt(index)
-                if (option && option.modelData.value === root.currentValue)
+                if (option && root.options[index].value === root.currentValue)
                     return option
             }
             return null
@@ -172,6 +172,7 @@ Rectangle {
                         }
                         Text {
                             id: optionLabel
+                            textFormat: Text.PlainText
                             text: option.text
                             // A control narrower than its options (a long translation): the label is cut, never drawn over its neighbour.
                             width: Math.min(implicitWidth, Math.max(0, option.availableWidth - (option.modelData.icon ? 18 : 0)))

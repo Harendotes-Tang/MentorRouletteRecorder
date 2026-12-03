@@ -11,6 +11,7 @@ AppButton {
 
     /// [{ head, items: [{ key, icon, label, sub, code }] }]; `code`, when given, is shown as
     /// typed in a small monospace chip in place of the icon (the macro editor's 插入 menu).
+    readonly property Item windowFocusItem: Window.window ? Window.window.activeFocusItem : null
     property var groups: []
     property real menuWidth: 288
     readonly property alias menu: popup
@@ -69,7 +70,7 @@ AppButton {
         onAboutToShow: {
             placement.place(implicitHeight)
             // Emitted before the menu takes the focus, so this is never one of its entries.
-            popup.focusBefore = control.Window.window ? control.Window.window.activeFocusItem : null
+            popup.focusBefore = control.windowFocusItem
             popup.hotEntry = null
             control.rowsRevealing = Theme.motion
             if (Theme.motion)
@@ -135,6 +136,7 @@ AppButton {
                             Layout.fillWidth: true
                             Layout.margins: 8
                             Layout.bottomMargin: 4
+                            textFormat: Text.PlainText
                             text: group.modelData.head || ""
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fs(12)

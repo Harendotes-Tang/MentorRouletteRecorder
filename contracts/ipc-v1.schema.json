@@ -2457,6 +2457,7 @@
           "additionalProperties": false,
           "required": ["items", "page_info", "distinct_count"],
           "properties": {
+            "snapshot_id": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$", "description": "Fingerprint of the full ordered aggregate, present for multi-page results." },
             "items": { "type": "array", "items": { "$ref": "#/$defs/DungeonStatsRow" } },
             "page_info": { "$ref": "#/$defs/PageInfo" },
             "distinct_count": {
@@ -2471,6 +2472,7 @@
           "additionalProperties": false,
           "required": ["items", "page_info"],
           "properties": {
+            "snapshot_id": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$", "description": "Fingerprint of the full ordered aggregate, present for multi-page results." },
             "items": { "type": "array", "items": { "$ref": "#/$defs/JobStatsRow" } },
             "page_info": { "$ref": "#/$defs/PageInfo" }
           }

@@ -167,7 +167,8 @@ Window { width: 200; height: 100; visible: true
 
 // RollingNumber (StatCard, the achievement ring, the float's 累计进度): a changed figure rolls
 // one line, up for a larger number and down for a smaller one; its `text` is the new value at
-// once, and the first value and any change under reduced motion are simply there.
+// once, and the first value and any change under reduced motion are simply there. A screen
+// reader reads it as one text, its whole value, never the glyphs it draws one by one.
 void ControlMotionTests::changedFigureRollsTowardsItsNewValue()
 {
     mrtest::QmlComponentScene scene;
@@ -177,7 +178,11 @@ void ControlMotionTests::changedFigureRollsTowardsItsNewValue()
 import QtQuick.Window
 import MentorRecorder
 Window { width: 240; height: 120; visible: true
-    RollingNumber { objectName: "figure"; x: 30; y: 30; text: "1,299"; font.pixelSize: 26 }
+    RollingNumber { id: figure; objectName: "figure"; x: 30; y: 30; text: "1,299"; font.pixelSize: 26 }
+    // What assistive technology finds: the name of one StaticText, and how many drawn Texts it can reach.
+    function spoken(unused) { return figure.Accessible.role === Accessible.StaticText ? figure.Accessible.name : "" }
+    function exposedGlyphs(item) { const kids = (item || figure).children; let n = 0; for (let i = 0; i < kids.length; ++i)
+        n += (kids[i] instanceof Text && !kids[i].Accessible.ignored ? 1 : 0) + exposedGlyphs(kids[i]); return n }
 })", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
     QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
     auto *figure = scene.root->findChild<QQuickItem *>(QStringLiteral("figure"));
@@ -187,9 +192,19 @@ Window { width: 240; height: 120; visible: true
     const qreal width = figure->implicitWidth();
     QVERIFY(width > 0 && figure->implicitHeight() > 0);
 
+    const auto read = [&scene](const char *name) {
+        QVariant result;
+        QMetaObject::invokeMethod(scene.root.get(), name, Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, QVariant()));
+        return result;
+    };
+    QCOMPARE(read("spoken").toString(), QStringLiteral("1,299"));
+    QCOMPARE(read("exposedGlyphs").toInt(), 0);
+
     figure->setProperty("text", QStringLiteral("1,300"));
     QCOMPARE(figure->property("shown").toString(), QStringLiteral("1,300"));
     QVERIFY(figure->property("rolling").toBool());
+    QCOMPARE(read("spoken").toString(), QStringLiteral("1,300"));
+    QCOMPARE(read("exposedGlyphs").toInt(), 0);
     QCOMPARE(figure->property("direction").toInt(), 1);
     QTRY_VERIFY(!figure->property("rolling").toBool());
     QCOMPARE(figure->property("phase").toReal(), 1.0);
@@ -208,6 +223,7 @@ Window { width: 240; height: 120; visible: true
     QVERIFY(!figure->property("rolling").toBool());
     QCOMPARE(figure->property("shown").toString(), QStringLiteral("99"));
 }
+
 
 // 「复制」→「已复制」: the tick swings into the button. Any other icon change is simply there,
 // and so is the tick under reduced motion.

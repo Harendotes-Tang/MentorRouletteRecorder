@@ -152,6 +152,7 @@ ColumnLayout {
             Layout.topMargin: 8
             visible: text.length > 0
             text: tab.integrity.text || ""
+            textFormat: Text.PlainText
             color: tab.integrityColor()
             font.pixelSize: Theme.fs(12)
             wrapMode: Text.WordWrap

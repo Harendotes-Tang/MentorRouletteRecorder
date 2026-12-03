@@ -48,7 +48,9 @@ QtObject {
             || (copy.calibration.recording && copy.recordingState === "listening"))
 
     // connecting | broken | choosing | observing | recovering | silent | calibration
-    // | waiting | blocked | normal | checking
+    // | waiting | blocked | elsewhere | normal | checking
+    // "elsewhere" is listening on another card because the game's could not be
+    // opened (CaptureChainModel.listeningElsewhere, audit 2026-12-02 K2-1).
     // An incident the recording controller keeps across a lost connection is
     // still what the sidebar says, so it stays the page's verdict too.
     readonly property string kind: !copy.statusKnown ? (Runtime.app.recording.blocked ? "blocked" : "connecting")
@@ -61,7 +63,8 @@ QtObject {
         : copy.calibrationSpeaks ? "calibration"
         : !copy.gameRunning ? "waiting"
         : (Runtime.app.recording.blocked || copy.recordingState === "blocked") ? "blocked"
-        : copy.recordingState === "listening" ? "normal"
+        : copy.recordingState === "listening"
+          ? (copy.chain && copy.chain.listeningElsewhere ? "elsewhere" : "normal")
         : "checking"
 
     readonly property string tone: {
@@ -70,6 +73,7 @@ QtObject {
         case "choosing":
         case "observing":
         case "silent":
+        case "elsewhere":
             return "warn"
         case "calibration":
             return copy.calibration.tone
@@ -101,6 +105,7 @@ QtObject {
             return qsTr("等待游戏启动")
         case "blocked":
             return qsTr("无法自动记录")
+        case "elsewhere":
         case "normal":
             return qsTr("自动监听中")
         default:
@@ -135,6 +140,8 @@ QtObject {
             return qsTr("等待游戏启动")
         case "blocked":
             return qsTr("暂时不会自动记录")
+        case "elsewhere":
+            return qsTr("正在监听，但游戏使用的网卡暂时打不开")
         case "normal":
             return qsTr("自动记录已开启，正在读取游戏数据")
         default:
@@ -175,6 +182,11 @@ QtObject {
             return copy.waitingText()
         case "blocked":
             return copy.blockedText()
+        case "elsewhere":
+            // 网卡选择 is named only while the page shows it.
+            return copy.chain && copy.chain.adapterPickerShown
+                ? qsTr("游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可；如果一直如此，可以在下方「网卡选择」里指定游戏使用的网卡。")
+                : qsTr("游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可。")
         case "normal":
             return qsTr("进本和出本会自动记录。识别到通关后会自动填写结果；如果没有识别到，请在离开副本后打开记录补上结果。")
         default:
@@ -280,6 +292,11 @@ QtObject {
     // appends for an error this build has no wording for (「（代码 ERR_…）」)
     // never reaches a player's page.
     function blockedText() {
+        // Every card the Collector tried failed to open, and those were all the
+        // usable cards: its sentence asks for a choice that cannot help, so the
+        // page says what can (audit 2026-12-02, K2-2).
+        if (copy.chain && copy.chain.noAdapterOpens)
+            return qsTr("Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），然后重新启动本软件。")
         let text = String(Runtime.app.recording.message || "")
         // Without a capture status the page hides the install steps a kept Npcap incident
         // points at, so its instruction goes and its verdict stays (audit 2026-11-20, K2-1).

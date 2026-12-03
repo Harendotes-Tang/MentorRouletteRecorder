@@ -511,9 +511,10 @@ private Q_SLOTS:
         QCOMPARE(status.payload.value(QStringLiteral("profile_status")).toString(), QStringLiteral("NONE"));
         QCOMPARE(status.payload.value(QStringLiteral("region")).toString(), QStringLiteral("UNKNOWN"));
         QVERIFY(status.payload.value(QStringLiteral("game_build")).isNull());
-        QVERIFY(status.payload.value(QStringLiteral("profile_id")).isNull());
+        // $defs/CaptureStatus has no profile_id or profile_matches_build (audit 2026-12-02 X2-1).
+        QVERIFY(!status.payload.contains(QStringLiteral("profile_id")));
         QVERIFY(status.payload.value(QStringLiteral("capture_session_id")).isNull());
-        QVERIFY(!status.payload.value(QStringLiteral("profile_matches_build")).toBool());
+        QVERIFY(!status.payload.contains(QStringLiteral("profile_matches_build")));
         QVERIFY(status.payload.value(QStringLiteral("game_selection_required")).toBool());
 
         const QJsonObject choice = status.payload.value(QStringLiteral("game_processes"))

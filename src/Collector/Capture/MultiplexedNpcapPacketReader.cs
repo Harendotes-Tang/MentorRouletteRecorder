@@ -9,7 +9,9 @@ namespace MentorRecorder.Collector.Capture;
 /// successful close so failed cleanup can be retried safely.
 ///
 /// Automatic startup tries the preferred binding first and keeps opening candidates after a
-/// cleanly released open failure. The first successful binding is the primary reader. A later
+/// cleanly released open failure, except when Npcap does not list the preferred binding at all:
+/// that refusal is rethrown so the caller retries the same card. The first successful binding
+/// is the primary reader. A later
 /// read failure ends capture only on that reader or on a path that carried the game
 /// (<see cref="TreatAsRequired"/>). Optional paths can close independently, with loss and
 /// coverage reported per path.
@@ -113,6 +115,13 @@ internal sealed class MultiplexedNpcapPacketReader : INpcapPacketReader
                 if (cleanupError is not null)
                     throw new AggregateException("捕获路径启动失败且资源尚未释放，保留供重试。", openError, cleanupError);
                 if (!_plan.Automatic || openError is OutOfMemoryException or StackOverflowException) throw;
+                // The selected card missing from Npcap's device list is not a card that failed to
+                // open: Npcap usually lists it a moment later (a 加速器 or VPN card that just came
+                // up), or never (PPPoE, a card Npcap is not bound to). Either way the refusal goes
+                // back to the controller, whose follow poll retries within a second, and the player
+                // is told the card is missing; opening another card instead would hide both
+                // (audit 2026-12-02, A1-1).
+                if (ReferenceEquals(binding, preferred) && NpcapPacketReader.IsAdapterListChanged(openError)) throw;
                 firstOpenError ??= openError;
                 continue;
             }

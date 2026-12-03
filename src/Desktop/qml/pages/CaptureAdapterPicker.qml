@@ -10,17 +10,23 @@ import MentorRecorder 1.0
 // its sentence told the player to choose a card on this page, which had nowhere
 // to do so. The same card answers a TCP-table reading that puts the game's
 // connections where no card of Npcap's is (network_path.kind UNMAPPED /
-// LOOPBACK). The rows are ListCaptureAdapters as the maintainer
+// LOOPBACK), a refusal after none of the cards tried could be opened while
+// more than eight usable cards leave some untried
+// (capture.start.adapter_candidates_unavailable), and a capture listening on
+// another card because the game's could not be opened. The rows are
+// ListCaptureAdapters as the maintainer
 // table lists them, without the opaque adapter_id; 「使用这张网卡」 writes the
 // card into CaptureSettings.adapter_id the way the stale-card notice does, and
 // the Collector's own poll retries with it; 「改回自动选择」 clears the setting.
-// When to show the card is CaptureChainModel.adapterChoiceOffered's call,
-// weighed against the stale-card notice by CaptureNotices.
+// When to show the card is CaptureChainModel.adapterPickerShown's call (offered,
+// and not answered by the stale-card notice).
 Card {
     id: picker
     objectName: "captureAdapterPicker"
 
     property bool adapterOpenFailed: false
+    // The page's CaptureChainModel: the usable-card rule and the fallback state.
+    property var chain: null
     readonly property string chosenId: String(Runtime.app.captureSettings.adapter_id || "")
     readonly property bool writable: Runtime.app.captureSettingsSupported && Runtime.app.captureSettingsLoaded
 
@@ -49,11 +55,10 @@ Card {
         return parts.join(" · ")
     }
 
-    /// Mirrors the Collector's CapturePathPlan.IsUsable: a card that is up and
-    /// is the loopback card or has an IPv4 address. Any other card the
-    /// Collector ignores, so it cannot be chosen here (audit 2026-11-26 K2-2).
+    /// The Collector's CapturePathPlan.IsUsable, as CaptureChainModel mirrors
+    /// it: any other card the Collector ignores, so it cannot be chosen here.
     function usable(row) {
-        return !!row.is_up && (!!row.is_loopback || (row.ipv4_addresses || []).length > 0)
+        return !!picker.chain && picker.chain.adapterUsable(row)
     }
 
     /// Writes the choice; an empty id is 自动选择. The Collector reads the
@@ -83,8 +88,11 @@ Card {
         Text {
             objectName: "captureAdapterPickerText"
             Layout.fillWidth: true
-            visible: !picker.adapterOpenFailed
-            text: qsTr("还没有确定哪张网卡承载游戏流量。开着加速器或 VPN 时，游戏流量往往走它们的网卡；选错了可以随时改回自动选择。")
+            text: picker.chain && picker.chain.listeningElsewhere
+                  ? qsTr("游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，并会自动重试。也可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。")
+                  : picker.adapterOpenFailed
+                  ? qsTr("网卡较多，自动检测只试了其中一部分，试过的都没能打开。可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。")
+                  : qsTr("还没有确定哪张网卡承载游戏流量。开着加速器或 VPN 时，游戏流量往往走它们的网卡；选错了可以随时改回自动选择。")
             textFormat: Text.PlainText
             color: Theme.textPrimary
             font.pixelSize: Theme.fs(12)

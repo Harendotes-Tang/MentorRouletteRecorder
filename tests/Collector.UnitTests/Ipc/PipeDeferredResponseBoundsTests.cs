@@ -68,6 +68,8 @@ public sealed class PipeDeferredResponseBoundsTests
     /// answered once the writes go through, and the repeated presses send no second request.
     /// Audit 2026-11-26, RB-2: the daily backup waiting behind two exports for the one whole-file slot takes one slot
     /// between them, and a batch change over a staged selection is admitted on top of all that.
+    /// Audit 2026-12-02, G2-2 / G1-1: so are three 提醒与宏 requests, a history selection being frozen and a region-move
+    /// preview over a staged selection.
     /// </summary>
     [Fact]
     public async Task ALegitimatePeerIsNeverCutAndRepeatedUpdateChecksJoinTheOneInFlight()
@@ -94,6 +96,9 @@ public sealed class PipeDeferredResponseBoundsTests
             .Append(("ExportJson", new JsonObject { ["unexpected"] = true }))
             .Append(("BackupDatabase", new JsonObject { ["unexpected"] = true }))
             .Append(("BatchMutateRuns", new JsonObject { ["selection_id"] = Guid.NewGuid().ToString("D"), ["unexpected"] = true }))
+            .Concat(Enumerable.Range(0, 3).Select(_ => ("DutyCommunity", new JsonObject { ["action"] = "unexpected" })))
+            .Append(("QueryHistorySelection", new JsonObject { ["unexpected"] = true }))
+            .Append(("PreviewRunRegionMigration", new JsonObject { ["selection_id"] = Guid.NewGuid().ToString("D"), ["unexpected"] = true }))
             .Select(item => (MessageType: item.Item1, Payload: item.Item2))
             .ToArray();
         using var stream = new ScriptedStream(requests, release.Task);
@@ -121,39 +126,48 @@ public sealed class PipeDeferredResponseBoundsTests
     /// Audit 2026-11-26, G-1: a batch change over a staged selection that waits for the database does not hold the
     /// connection. The release of its selection and a version request sent after it on the same connection are
     /// answered first, and the batch still applies to the set it was admitted with once the database is free.
+    /// Audit 2026-12-02, G2-1: a request that reads the database, sent after the batch while the database is still
+    /// held, is refused as busy and retryable after a short wait instead of holding the version request behind it.
     /// </summary>
     [Fact]
     public async Task AStagedBatchWaitingForTheDatabaseDoesNotHoldTheReadLoop()
     {
         using var fixture = new TestDatabase();
         using var host = OpenHost(fixture);
-        var run = host.Mutations.CreateManualRun(new CreateManualRunCommand
-        {
-            RequestId = Guid.NewGuid().ToString("D"), Reason = "补录一次导随", Result = RunResult.Completed, JobId = 19,
-            EnteredAtUtc = fixture.Clock.UtcNow.AddHours(-1), EndedAtUtc = fixture.Clock.UtcNow.AddMinutes(-30),
-        }).Run!;
-        var targets = new[] { new BatchRunTarget(run.RunId, run.Revision) };
-        var selection = HistorySelectionStore.Digest(targets);
-        host.HistorySelections.Stage(selection, 0, targets, last: true);
-        var batch = new IpcRequest(Guid.NewGuid().ToString("D"), "BatchMutateRuns", new JsonObject
+        var (run, selection) = StageOneManualRun(fixture, host);
+        var batch =new IpcRequest(Guid.NewGuid().ToString("D"), "BatchMutateRuns", new JsonObject
         {
             ["action"] = "soft_delete", ["selection_id"] = selection, ["reason"] = "批量删除",
         });
         var release = new IpcRequest(Guid.NewGuid().ToString("D"), "QueryHistorySelection",
             new JsonObject { ["selection_id"] = selection, ["release"] = true });
+        var dashboard = new IpcRequest(Guid.NewGuid().ToString("D"), "GetDashboardStats", new JsonObject
+        {
+            ["filter"] = new JsonObject
+            {
+                ["date_field"] = "entered_at_utc", ["from_utc"] = "2026-08-01T00:00:00.000Z",
+                ["include_deleted"] = false, ["to_utc"] = "2026-09-01T00:00:00.000Z",
+            },
+            ["trend_granularity"] = "week",
+        });
         var version = new IpcRequest(Guid.NewGuid().ToString("D"), "GetVersion", new JsonObject());
 
         var blocker = new DatabaseBlocker(host.Database);
         await blocker.Entered.WaitAsync(TimeSpan.FromSeconds(90));
-        using var stream = new ScriptedPipePeer(batch, release, version);
+        using var stream = new ScriptedPipePeer(batch, release, dashboard, version);
         using var lifetime = new CancellationTokenSource();
         var serving = new PipeConnection(stream, new MessageDispatcher(host)).ServeAsync(lifetime.Token);
         try
         {
             var first = await stream.NextWrittenAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(90));
             var second = await stream.NextWrittenAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(90));
+            var third = await stream.NextWrittenAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(90));
             Assert.Equal(release.RequestId, first["request_id"]!.GetValue<string>());
-            Assert.Equal(version.RequestId, second["request_id"]!.GetValue<string>());
+            Assert.Equal(dashboard.RequestId, second["request_id"]!.GetValue<string>());
+            Assert.False(second["ok"]!.GetValue<bool>());
+            Assert.Equal(ErrorCodes.DbBusy, second["error"]!["code"]!.GetValue<string>());
+            Assert.True(second["error"]!["retryable"]!.GetValue<bool>());
+            Assert.Equal(version.RequestId, third["request_id"]!.GetValue<string>());
             Assert.False(blocker.Finished);
         }
         finally
@@ -175,6 +189,156 @@ public sealed class PipeDeferredResponseBoundsTests
             try { await serving.WaitAsync(TimeSpan.FromSeconds(30)); }
             catch (OperationCanceledException) { }
         }
+    }
+
+    /// <summary>
+    /// Re-review 2026-12-02, RV-C1 / RV-C2: only a request that reads is refused after the read loop's short wait. One
+    /// that changes something - here a new character profile, whose handler then asks the capture pipeline about the
+    /// character logged in - waits for the database as it always did and is answered once the hold ends, so no step
+    /// after its change is refused half-way.
+    /// </summary>
+    [Fact]
+    public async Task ARequestThatChangesSomethingWaitsForTheDatabaseInsteadOfBeingRefused()
+    {
+        using var fixture = new TestDatabase();
+        using var host = OpenHost(fixture);
+        var create = new IpcRequest(Guid.NewGuid().ToString("D"), "CreateCharacterProfile", new JsonObject
+        {
+            ["region"] = "CN", ["display_name"] = "合成角色", ["goal_count"] = 2000, ["baseline_completed_count"] = 120,
+        });
+
+        var blocker = new DatabaseBlocker(host.Database);
+        await blocker.Entered.WaitAsync(TimeSpan.FromSeconds(90));
+        using var stream = new ScriptedPipePeer(create);
+        using var lifetime = new CancellationTokenSource();
+        // On a thread of its own: the read loop now waits for the database, and would wait on this test's thread.
+        var serving = Task.Run(() => new PipeConnection(stream, new MessageDispatcher(host)).ServeAsync(lifetime.Token));
+        try
+        {
+            Task<JsonObject> answer;
+            try
+            {
+                answer = stream.NextWrittenAsync().AsTask();
+                // Twice the read loop's short wait: a refusal would have been written by now.
+                await Task.Delay(2 * SqliteDatabase.ReadLoopGateWaitMs);
+                Assert.False(answer.IsCompleted, "the request was answered while the database was still held");
+            }
+            finally
+            {
+                await blocker.DisposeAsync();
+            }
+
+            var reply = await answer.WaitAsync(TimeSpan.FromSeconds(90));
+            Assert.True(reply["ok"]!.GetValue<bool>(), reply.ToJsonString());
+            Assert.Contains(reply["payload"]!["profiles"]!.AsArray(),
+                profile => profile!["display_name"]!.GetValue<string>() == "合成角色");
+        }
+        finally
+        {
+            await lifetime.CancelAsync();
+            try { await serving.WaitAsync(TimeSpan.FromSeconds(30)); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    /// <summary>
+    /// Audit 2026-12-02, G2-2: a region-move preview over a staged selection sent while the previous one still waits for
+    /// the database (the dialog was closed and opened again) is refused as busy and retryable, instead of queueing
+    /// behind it and counting toward the limit that closes the connection; the connection keeps answering, and the
+    /// earlier preview is still answered once the database is free.
+    /// </summary>
+    [Fact]
+    public async Task ASecondStagedPreviewIsRefusedWhileTheFirstWaitsAndTheConnectionStays()
+    {
+        using var fixture = new TestDatabase();
+        using var host = OpenHost(fixture);
+        var (_, selection) = StageOneManualRun(fixture, host);
+        IpcRequest Preview() => new(Guid.NewGuid().ToString("D"), "PreviewRunRegionMigration", new JsonObject
+        {
+            ["selection_id"] = selection, ["region"] = "GLOBAL", ["profile_id"] = 4,
+        });
+        var first = Preview();
+        var second = Preview();
+        var version = new IpcRequest(Guid.NewGuid().ToString("D"), "GetVersion", new JsonObject());
+
+        var blocker = new DatabaseBlocker(host.Database);
+        await blocker.Entered.WaitAsync(TimeSpan.FromSeconds(90));
+        using var stream = new ScriptedPipePeer(first, second, version);
+        using var lifetime = new CancellationTokenSource();
+        var serving = new PipeConnection(stream, new MessageDispatcher(host)).ServeAsync(lifetime.Token);
+        try
+        {
+            try
+            {
+                var refusal = await stream.NextWrittenAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(90));
+                var answered = await stream.NextWrittenAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(90));
+                Assert.Equal(second.RequestId, refusal["request_id"]!.GetValue<string>());
+                Assert.False(refusal["ok"]!.GetValue<bool>());
+                Assert.Equal(ErrorCodes.DbBusy, refusal["error"]!["code"]!.GetValue<string>());
+                Assert.True(refusal["error"]!["retryable"]!.GetValue<bool>());
+                Assert.Equal("ipc.same_kind_busy", refusal["error"]!["message_ref"]!["key"]!.GetValue<string>());
+                Assert.Equal(version.RequestId, answered["request_id"]!.GetValue<string>());
+                Assert.False(serving.IsCompleted);
+            }
+            finally
+            {
+                await blocker.DisposeAsync();
+            }
+
+            var late = await stream.NextWrittenAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(90));
+            Assert.Equal(first.RequestId, late["request_id"]!.GetValue<string>());
+        }
+        finally
+        {
+            await lifetime.CancelAsync();
+            try { await serving.WaitAsync(TimeSpan.FromSeconds(30)); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    /// <summary>
+    /// Audit 2026-12-02, I5-2: a peer cut at the limit has its pipe closed at once, not only after deferred work that was
+    /// admitted before - here a batch change waiting for the database - has ended.
+    /// </summary>
+    [Fact]
+    public async Task APeerCutAtTheLimitIsClosedBeforeItsSlowDeferredWorkEnds()
+    {
+        using var fixture = new TestDatabase();
+        using var host = OpenHost(fixture);
+        var (_, selection) = StageOneManualRun(fixture, host);
+        var batch = new IpcRequest(Guid.NewGuid().ToString("D"), "BatchMutateRuns", new JsonObject
+        {
+            ["action"] = "soft_delete", ["selection_id"] = selection, ["reason"] = "批量删除",
+        });
+
+        var blocker = new DatabaseBlocker(host.Database);
+        await blocker.Entered.WaitAsync(TimeSpan.FromSeconds(90));
+        using var stream = new DeferredResponseStream(100, blockWrites: true, first: batch);
+        var serving = new PipeConnection(stream, new MessageDispatcher(host)).ServeAsync(CancellationToken.None);
+        try
+        {
+            await stream.Disposed.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.False(blocker.Finished);
+        }
+        finally
+        {
+            await blocker.DisposeAsync();
+            await serving.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+    }
+
+    /// <summary>One manual run, staged as a history selection of its own.</summary>
+    private static (MentorRun Run, string Selection) StageOneManualRun(TestDatabase fixture, CollectorHost host)
+    {
+        var run = host.Mutations.CreateManualRun(new CreateManualRunCommand
+        {
+            RequestId = Guid.NewGuid().ToString("D"), Reason = "补录一次导随", Result = RunResult.Completed, JobId = 19,
+            EnteredAtUtc = fixture.Clock.UtcNow.AddHours(-1), EndedAtUtc = fixture.Clock.UtcNow.AddMinutes(-30),
+        }).Run!;
+        var targets = new[] { new BatchRunTarget(run.RunId, run.Revision) };
+        var selection = HistorySelectionStore.Digest(targets);
+        host.HistorySelections.Stage(selection, 0, targets, last: true);
+        return (run, selection);
     }
 
     private static CollectorHost OpenHost(TestDatabase fixture, UpdateCheckClient? updates = null) => CollectorHost.Open(
@@ -257,11 +421,15 @@ public sealed class PipeDeferredResponseBoundsTests
     /// 每次读取恰好提供一帧。异步消息故意使用非法字段，在任何网络调用前形成契约错误；
     /// 生产传输的写入背压由可取消的无限等待模拟，测试不连接命名管道或远端服务。
     /// </summary>
-    private sealed class DeferredResponseStream(int requests, bool blockWrites) : AsyncOnlyStream
+    private sealed class DeferredResponseStream(int requests, bool blockWrites, IpcRequest? first = null) : AsyncOnlyStream
     {
+        private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private byte[]? _next;
         private int _nextOffset;
         public int FramesRead { get; private set; }
+
+        /// <summary>Completes when the stream is disposed: the connection closed the pipe.</summary>
+        public Task Disposed => _disposed.Task;
         public int WriteAttempts { get; private set; }
         public int CompletedWrites { get; private set; }
         public int CancelledWrites { get; private set; }
@@ -274,8 +442,10 @@ public sealed class PipeDeferredResponseBoundsTests
             if (_next is null)
             {
                 if (FramesRead == requests) return ValueTask.FromResult(0);
-                _next = IpcTestFrames.Request(
-                    Guid.NewGuid().ToString("D"), "CheckUpdateNow", new JsonObject { ["unexpected"] = true });
+                _next = FramesRead == 0 && first is not null
+                    ? IpcTestFrames.Request(first.RequestId, first.MessageType, first.Payload)
+                    : IpcTestFrames.Request(
+                        Guid.NewGuid().ToString("D"), "CheckUpdateNow", new JsonObject { ["unexpected"] = true });
                 FramesRead++;
             }
             var count = Math.Min(buffer.Length, _next.Length - _nextOffset);
@@ -299,5 +469,11 @@ public sealed class PipeDeferredResponseBoundsTests
         }
 
         public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        protected override void Dispose(bool disposing)
+        {
+            _disposed.TrySetResult();
+            base.Dispose(disposing);
+        }
     }
 }

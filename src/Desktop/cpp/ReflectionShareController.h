@@ -7,6 +7,7 @@
 #include <QString>
 #include <QVariantList>
 #include <functional>
+#include <utility>
 
 class QQuickItemGrabResult;
 class QQuickItem;
@@ -47,6 +48,9 @@ public:
     static QString writeUniquePng(const QImage &image, const QString &path, QString *error);
     /// Test seam: the capture wait (15 s) in \a milliseconds, so a test can outlast it.
     void setCaptureTimeoutForTesting(int milliseconds) { m_captureTimeoutMs = milliseconds; }
+    /// Test seam: answers "is this window exposed" in place of QWindow::isExposed(). The
+    /// offscreen platform every test runs on reports a minimised window as exposed.
+    void setExposedProbeForTesting(std::function<bool(QWindow *)> probe) { m_exposedProbe = std::move(probe); }
 Q_SIGNALS:
     void changed();
     void saved(const QString &path);
@@ -63,6 +67,8 @@ private:
     /// shown but minimised (not exposed) it draws no frame, so the wait starts again instead:
     /// a batch carries on once the window is restored rather than failing every image.
     void armCaptureTimeout(QWindow *window, quint64 generation, std::function<void()> expired);
+    /// QWindow::isExposed(), or the test's probe.
+    bool windowExposed(QWindow *window) const;
     void processNextBatch();
     QString batchPath(const BatchEntry &entry, int index) const;
     void startBatch(const QList<int> &indices);
@@ -78,5 +84,7 @@ private:
     QList<int> m_pendingBatch;
     QString m_batchDirectory;
     bool m_numberBatchFiles = false;
+    /// Empty in the shipping build: QWindow::isExposed() decides.
+    std::function<bool(QWindow *)> m_exposedProbe;
 };
 }

@@ -9,7 +9,8 @@ Rectangle {
     property real ratio: 0
     // The fill glides to a new ratio instead of jumping (a download bar fed once a
     // second, a count that grew). With growsIn it also rises from nothing when the
-    // bar is created, `delay` ms late, so a column of bars fills one after another.
+    // bar is created, `delay` ms late, so a column of bars fills one after another;
+    // grow() replays that for a bar that already exists.
     property bool growsIn: false
     property int delay: 0
     readonly property bool feedbackVisible: visible && (!Window.window || Window.window.visible)
@@ -25,12 +26,22 @@ Rectangle {
         NumberAnimation { target: root; property: "grown"; from: 0; to: 1; duration: Theme.motionTrendHeight; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
         onStopped: root.grown = 1
     }
-    Component.onCompleted: {
-        if (growsIn && Theme.motion && feedbackVisible) {
-            grown = 0
-            entrance.start()
-        }
+    /// Rise from nothing again, `delay` ms late: a page entered with its bars already built.
+    function grow() {
+        if (!Theme.motion || !feedbackVisible)
+            return
+        entrance.stop()
+        grown = 0
+        entrance.start()
     }
+    /// The delay of the bar at \a index in a column of \a count that fills within
+    /// Theme.motionListReveal however long it is: the last bar starts as late as still
+    /// lets it finish in time.
+    function staggered(index, count) {
+        return Math.round(Math.min(index, count - 1) / Math.max(1, count)
+                          * Math.max(0, Theme.motionListReveal - Theme.motionTrendHeight))
+    }
+    Component.onCompleted: if (growsIn) grow()
     onFeedbackVisibleChanged: if (!feedbackVisible) entrance.stop()
     Connections {
         target: Theme

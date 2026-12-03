@@ -137,16 +137,19 @@ add_test(NAME MentorRecorderRunCompletionCoordinator
 #   Collector-side contract test validates against the JSON Schema; run it alone to regenerate them.
 # IpcIntegration: the shipping IpcBackend against a real Collector child process on a temporary
 #   database. Skips cleanly when the Collector executable has not been copied next to this binary.
-# Lifecycle: Collector startup, restart backoff, IPC and compatibility with older settings.
+# IpcClient: the pipe client itself - the owner check, reconnecting, a request never written, and
+#   dropping a connection that stops speaking.
+# Lifecycle: Collector startup, restart backoff, IPC deadlines and compatibility with older settings.
 # CollectorLease: serve-lease reuse, deliberate stop and takeover against isolated stubs.
 # MockBackend: the offline backend answers in the Collector's shapes (paging, sort, event types).
+# MockBackendContract: the offline backend sends only contract fields and answers 提醒与宏 as the Collector does.
 # SingleInstance: one Desktop per user - the guard and the "show the first window" request.
 # BuildFlavour: development build versus distribution build (cpp/transport/BuildFlavour.h) - the data
 #   root, the pipe name, the child's isolation and the version label, for both flavours in one
 #   binary, plus this build's own flavour. Needs no Collector.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopTransportTests
-    SUITES IpcRequest IpcIntegration Lifecycle CollectorLease MockBackend MockBackendRegional SingleInstance BuildFlavour
+    SUITES IpcRequest IpcIntegration IpcClient Lifecycle CollectorLease MockBackend MockBackendRegional MockBackendContract SingleInstance BuildFlavour
     DEFINITIONS
         MR_IPC_REQUEST_OUTPUT_DIR="${CMAKE_BINARY_DIR}/ipc-requests"
         MR_IPC_REQUEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/Fixtures/ipc-requests")
@@ -161,7 +164,8 @@ set_tests_properties(MentorRecorderIpcIntegration PROPERTIES
 foreach(suite IN ITEMS Lifecycle CollectorLease BuildFlavour)
     mr_desktop_suite_test(MentorRecorderDesktopTransportTests ${suite} NO_LOG)
 endforeach()
-foreach(suite IN ITEMS MockBackend MockBackendRegional SingleInstance)
+mr_desktop_suite_test(MentorRecorderDesktopTransportTests IpcClient)
+foreach(suite IN ITEMS MockBackend MockBackendRegional MockBackendContract SingleInstance)
     mr_desktop_suite_test(MentorRecorderDesktopTransportTests ${suite})
 endforeach()
 
@@ -170,15 +174,17 @@ endforeach()
 # Desktop: IPC framing, formatting, job statistics, the duty catalogue, AppController.
 # WorkflowController, ExportFailure (ExportController), RunFormValidator, RunListModel: their classes.
 # AutomaticRecording / GameSelection / Recovery: their controllers, without a Collector.
+# AutomaticRecordingMessage: what AutomaticRecordingController says - silence, the Collector's hints, capture errors.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopWorkflowTests
-    SUITES Desktop WorkflowController AutomaticRecording RecordingWarning TrayRecordingNotification ExportFailure Recovery RunFormValidator
+    SUITES Desktop WorkflowController AutomaticRecording AutomaticRecordingMessage RecordingWarning TrayRecordingNotification ExportFailure Recovery RunFormValidator
            RunListModel HistoryFilterFacets AppLiveEvent GameSelection DailyBackupScheduler HistoryImageCleanupController
     LIBRARIES Qt6::Widgets)
 mr_desktop_suite_test(MentorRecorderDesktopWorkflowTests Desktop NAME MentorRecorderDesktopTests)
 foreach(suite IN ITEMS AutomaticRecording GameSelection)
     mr_desktop_suite_test(MentorRecorderDesktopWorkflowTests ${suite} NO_LOG)
 endforeach()
+mr_desktop_suite_test(MentorRecorderDesktopWorkflowTests AutomaticRecordingMessage NO_LOG)
 foreach(suite IN ITEMS RecordingWarning TrayRecordingNotification WorkflowController ExportFailure Recovery
                        RunFormValidator RunListModel HistoryFilterFacets DailyBackupScheduler
                        HistoryImageCleanupController AppLiveEvent)
@@ -197,23 +203,28 @@ set_tests_properties(MentorRecorderHistoryImageCleanupController
 # DutyCommunity: 副本提醒与导随宏 on the shipping window - blank states, examples, the editor and directory.
 # DutyCommunityLibrary: its shared library tab - folding alike entries, the job filter.
 # DutyCommunitySubmission: the publishing pane, its revision checks and the exact batch that is sent.
+# DutyCommunityInteraction: refused entries, retryable refusals, late answers, the star and focus across
+#   rebuilds, and the mock answering the local actions as the Collector does.
+# HistoryColumnsController: the history table's column order, visibility and widths on their own;
+#   HistoryColumns is the same on the page, the header's drags included.
 # TranslatedLayout: the window in its longer translations - 提醒与宏's panes and menus, the overview's
 #   achievement card - and the catalogues' plural forms.
 # QmlWarningCounter: the screenshot harness's own count of QML/JS runtime warnings.
 # QmlRuntime is registered with its own environment below, after the common one is applied.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopShellTests
-    SUITES ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryBatch HistorySelection HistoryColumns RunDetailPanel
-           EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlRuntime QmlWarningCounter
-           CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission TranslatedLayout
+    SUITES ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryBatch HistorySelection HistoryColumns
+           HistoryColumnsController RunDetailPanel EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlRuntime QmlWarningCounter
+           CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission DutyCommunityInteraction TranslatedLayout
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 # The manual-record editor stays alive while the real interface language changes.
 mr_desktop_test_translations(MentorRecorderDesktopShellTests
     LRELEASE_TARGET MentorRecorderShellTestTranslations RESOURCE shell_test_i18n FOLDER shell-i18n
     LANGUAGES en ja zh_TW)
-foreach(suite IN ITEMS ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryColumns RunDetailPanel
-                       EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlWarningCounter
-                       CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission TranslatedLayout)
+foreach(suite IN ITEMS ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryColumns
+                       HistoryColumnsController RunDetailPanel EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlWarningCounter
+                       CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission DutyCommunityInteraction
+                       TranslatedLayout)
     mr_desktop_suite_test(MentorRecorderDesktopShellTests ${suite})
 endforeach()
 foreach(suite IN ITEMS HistoryBatch HistorySelection)
@@ -230,13 +241,13 @@ endforeach()
 # LanguageManager cannot find the application's resource.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopStatisticsTests
-    SUITES StatisticsOverlay StatisticsOverlayRange DungeonComposition DungeonChartDisplay AchievementProgress
+    SUITES StatsRowsModel StatisticsOverlay StatisticsOverlayRange DungeonComposition DungeonChartDisplay AchievementProgress
            CharacterProfiles
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 mr_desktop_test_translations(MentorRecorderDesktopStatisticsTests
     LRELEASE_TARGET MentorRecorderStatisticsTestTranslations RESOURCE statistics_test_i18n FOLDER statistics-i18n
     LANGUAGES en ja zh_TW)
-foreach(suite IN ITEMS StatisticsOverlay StatisticsOverlayRange AchievementProgress CharacterProfiles)
+foreach(suite IN ITEMS StatsRowsModel StatisticsOverlay StatisticsOverlayRange AchievementProgress CharacterProfiles)
     mr_desktop_suite_test(MentorRecorderDesktopStatisticsTests ${suite})
 endforeach()
 foreach(suite IN ITEMS DungeonComposition DungeonChartDisplay)

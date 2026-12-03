@@ -384,6 +384,7 @@ ColumnLayout {
             Layout.fillWidth: true
             visible: field.note.length > 0
             text: field.note
+            textFormat: Text.PlainText
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(11)
             wrapMode: Text.WordWrap

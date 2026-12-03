@@ -42,6 +42,8 @@ public:
     struct Context {
         QString databaseKey;
         quint64 generation = 0;
+        /// Bumped only by invalidateContext(true): the recovery database changed.
+        quint64 scopeGeneration = 0;
     };
 
     explicit RunCompletionCoordinator(Hooks hooks, QObject *parent = nullptr,
@@ -55,6 +57,8 @@ public:
 
     Context captureContext() const;
     bool isCurrentContext(const Context &context) const;
+    /// Same database as \a context, whatever happened to the connection since.
+    bool isSameScope(const Context &context) const;
     /// 断线/重连令旧统计和保存回调失效。clearPrompts 仅用于恢复库切换，在界面关闭旧
     /// 编辑器前丢弃其队列和确认状态；已播报状态与启动截止时间跨连接和库切换保留。
     void invalidateContext(bool clearPrompts);
@@ -92,6 +96,7 @@ private:
     void emitNextResultConfirmation();
     Hooks m_hooks;
     quint64 m_generation = 0;
+    quint64 m_scopeGeneration = 0;
     QDateTime m_cutoffUtc;
     QSet<QString> m_announcedRunStates;
     QSet<QString> m_promptedRunIds;

@@ -218,9 +218,12 @@ Q_SIGNALS:
     /// Emitted for every announcement that was actually spoken; the tests and
     /// the toast use it instead of listening to the audio device.
     void spoke(const QString &kind, const QString &text);
-    /// Emitted once per announcement when its route is settled: \a route is
-    /// "online" when the Collector's file starts playing, "local" when the
+    /// Emitted when an announcement's route is decided: \a route is "online"
+    /// when the Collector's file is handed to the player, "local" when the
     /// engine speaks it (a local voice, or the fallback of an online one).
+    /// Once per announcement, except that a file the player then cannot play
+    /// is reported again as "local" when the engine says the sentence instead:
+    /// the last report is the route actually heard.
     void spokeVia(const QString &kind, const QString &text, const QString &route);
     /// An online sentence went to the local voice because of \a code.
     void onlineFallback(const QString &code);

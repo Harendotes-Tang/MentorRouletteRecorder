@@ -3,13 +3,13 @@
 <a id="current-test"></a>
 ## Current test — automatic recording in normal play
 
-The evidence for Global client build **2026.11.03** is complete. Test build **1.10.0-beta.1**
-(Pre-release, <https://github.com/Harendotes-Tang/MentorRouletteRecorder/releases/tag/v1.10.0-beta.1>)
+The evidence for Global client build **2026.11.03** is complete. Version **1.10.0**
+(<https://github.com/Harendotes-Tang/MentorRouletteRecorder/releases/tag/v1.10.0>)
 and newer record Mentor Roulette runs on this client version automatically and tell your characters
 apart, the same way as on the Chinese server. What is
 left is to see it work in normal play. No evidence round, capture or payload consent is needed.
 
-1. Install 1.10.0-beta.1 (or a newer test build listed on the releases page). The second-round card no longer appears for 2026.11.03; that is expected.
+1. Install 1.10.0 or newer (a newer test build listed on the releases page also works). The second-round card no longer appears for 2026.11.03; that is expected.
 2. Play the Mentor Roulette as usual. After leaving the duty, open **History**: the run should be there
    with the duty name, your job and the result (a cleared duty shows as completed).
 3. If you play more than one character, log in with another one: the Overview asks once whether it is
@@ -68,8 +68,8 @@ never applies to another, which is why this round is needed at all.
    it under **Settings → General → Interface language**. In Settings, set **Game region**
    explicitly to **Global (GLOBAL)**; do not leave it on **Automatic (installation path)**
    and do not pick another region. If the region cannot be changed, make sure the game is
-   closed and wait for listening or collection to stop. The choice is bound to the first game
-   client that runs after you make it, which for this round is your Global client. A client
+   closed and wait for listening or collection to stop. The choice applies to every game
+   client whose installation path does not name a region, not only to your Global client. A client
    whose installation path clearly names another region is never relabelled as Global;
    instead the app shows a notice and does not record it automatically. If you also play on
    another region's client on this PC, set **Game region** back to **Automatic (installation
@@ -331,8 +331,7 @@ whether to send it. See [privacy-boundary.md §5.1.1](privacy-boundary.md).
 
 Each game update renumbers the messages the app reads, so a profile only fits the client version it
 was written for. On the Chinese server the app re-learns a new version on the player's own PC
-("self-calibration"); test builds newer than 1.10.0-beta.1 that mention Global self-calibration in
-their release notes do the same for the Global client, using the 2026.11.03 profile as the template.
+("self-calibration"); version 1.10.0 and newer do the same for the Global client, using the 2026.11.03 profile as the template.
 Nothing has to be sent for this to work. This section is for the first Global update after such a
 build is installed, so that we learn whether it works on a real update.
 
@@ -360,8 +359,8 @@ weaker methods or not finish at all, in which case a new release is needed; that
    numbers, lengths and counts, it carries the fixed list of status fields described in
    [capture-diagnostics.md](capture-diagnostics.md) §9, such as the adapter's address count and a short
    fingerprint of it, the state of each kind of outbound request, and the latest hang of the app's window
-   in the last 7 days as recorded in the Windows Application event log (event number, time, app version
-   and hang signature only).
+   in the last 7 days as recorded in the Windows Application event log (event number, time, app version,
+   image timestamp and hang signature only).
 
 If you mark a popup line **错**, the app stops trusting that message. To go on, it then needs you to
 queue a different roulette once (you can withdraw right after the queue starts); it can then record

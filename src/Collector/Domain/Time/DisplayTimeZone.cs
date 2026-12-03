@@ -47,7 +47,8 @@ public static class DisplayTimeZone
     {
         // The runtime caches the computer's zone for the life of the process, so a Windows zone
         // changed since start would otherwise never be seen. Every SetDisplayTimeZone - the
-        // Desktop sends one after each connection and on each 显示时区 change - drops that cache.
+        // Desktop sends one after each connection, on each 显示时区 change, and when its window is
+        // activated after the computer's zone id changed - drops that cache.
         TimeZoneInfo.ClearCachedData();
         var next = Resolve(ianaId);
         Volatile.Write(ref _state, next);

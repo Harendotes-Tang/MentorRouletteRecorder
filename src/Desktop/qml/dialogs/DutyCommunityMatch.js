@@ -187,6 +187,16 @@ function validText(text, multiline) {
     return !CONTROL.test(value) && !BIDI.test(value) && (multiline || !ZERO_WIDTH.test(value))
 }
 
+/// `text` with every character validText refuses taken out: a multi-line body keeps its line
+/// feeds (CRLF as LF) and tabs.
+function withoutRefused(text, multiline) {
+    let value = String(text || "")
+    if (multiline) value = value.replace(/\r\n/g, "\n")
+    value = value.replace(new RegExp(CONTROL.source, "g"), char => multiline && (char === "\n" || char === "\t") ? char : "")
+        .replace(new RegExp(BIDI.source, "g"), "")
+    return multiline ? value : value.replace(new RegExp(ZERO_WIDTH.source, "g"), "")
+}
+
 /// A line's length as the Collector counts it for a macro: UTF-8 bytes (a lone surrogate as 3).
 function utf8Bytes(line) {
     let bytes = 0

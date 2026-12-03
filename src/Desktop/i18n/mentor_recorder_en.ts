@@ -839,6 +839,14 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Choose the adapter that carries the game&apos;s traffic</translation>
     </message>
     <message>
+        <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，并会自动重试。也可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
+        <translation>The adapter the game uses can&apos;t be opened right now, so the app is listening on another adapter and will keep retrying. You can also choose the game&apos;s adapter here; a wrong pick can be switched back to Automatic at any time.</translation>
+    </message>
+    <message>
+        <source>网卡较多，自动检测只试了其中一部分，都没能打开。可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
+        <translation>There are many adapters, and automatic detection tried only some of them; none of those could be opened. You can choose the game&apos;s adapter here; a wrong pick can be switched back to Automatic at any time.</translation>
+    </message>
+    <message>
         <source>还没有确定哪张网卡承载游戏流量。开着加速器或 VPN 时，游戏流量往往走它们的网卡；选错了可以随时改回自动选择。</source>
         <translation>It isn&apos;t clear yet which adapter carries the game&apos;s traffic. With an accelerator or VPN on, the game&apos;s traffic often goes through their adapter; a wrong pick can be switched back to Automatic at any time.</translation>
     </message>
@@ -1012,6 +1020,14 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     <message>
         <source>这个区服暂不支持自动记录</source>
         <translation>This region is not supported for automatic recording yet</translation>
+    </message>
+    <message>
+        <source>暂时无法读取游戏数据 · Npcap 未能打开任何一张网卡</source>
+        <translation>Can&apos;t read game data for now · Npcap couldn&apos;t open any adapter</translation>
+    </message>
+    <message>
+        <source>游戏使用的网卡暂时无法监听，正在监听另一张网卡 · 见上方说明</source>
+        <translation>Can&apos;t listen on the game&apos;s adapter for now; listening on another adapter · see the notes above</translation>
     </message>
     <message>
         <source>游戏、驱动、网卡和版本支持均已就绪</source>
@@ -1214,12 +1230,24 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>The previously selected adapter isn&apos;t receiving game data</translation>
     </message>
     <message>
+        <source>游戏使用的网卡打不开，正在监听这一张</source>
+        <translation>The game&apos;s adapter can&apos;t be opened; listening on this one</translation>
+    </message>
+    <message>
+        <source>所有网卡都没能打开</source>
+        <translation>None of the adapters could be opened</translation>
+    </message>
+    <message>
         <source>请在下方选择网卡</source>
         <translation>Choose an adapter below</translation>
     </message>
     <message>
         <source>自动选择（有 FF14 连接）</source>
         <translation>Auto-selected (has FFXIV traffic)</translation>
+    </message>
+    <message>
+        <source>自动选择</source>
+        <translation>Automatic</translation>
     </message>
     <message>
         <source>版本支持</source>
@@ -1309,6 +1337,10 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>No automatic recording for now</translation>
     </message>
     <message>
+        <source>正在监听，但游戏使用的网卡暂时打不开</source>
+        <translation>Listening, but the game&apos;s adapter can&apos;t be opened for now</translation>
+    </message>
+    <message>
         <source>自动记录已开启，正在读取游戏数据</source>
         <translation>Automatic recording is on and reading game data</translation>
     </message>
@@ -1335,6 +1367,14 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     <message>
         <source>停止采证后恢复正常检测。</source>
         <translation>Normal checks resume when you stop capturing.</translation>
+    </message>
+    <message>
+        <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可；如果一直如此，可以在下方「网卡选择」里指定游戏使用的网卡。</source>
+        <translation>The adapter the game uses can&apos;t be opened right now, so the app is listening on another adapter, and mentor runs may not be recorded in the meantime. The app retries automatically, and a short wait is usually enough; if it keeps happening, choose the game&apos;s adapter in the adapter choice below.</translation>
+    </message>
+    <message>
+        <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可。</source>
+        <translation>The adapter the game uses can&apos;t be opened right now, so the app is listening on another adapter, and mentor runs may not be recorded in the meantime. The app retries automatically, and a short wait is usually enough.</translation>
     </message>
     <message>
         <source>进本和出本会自动记录。识别到通关后会自动填写结果；如果没有识别到，请在离开副本后打开记录补上结果。</source>
@@ -1388,6 +1428,10 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <source>。</source>
         <extracomment>The full stop that closes a sentence.</extracomment>
         <translation>.</translation>
+    </message>
+    <message>
+        <source>Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点“重新检测网卡”；仍然不行时，重新安装 Npcap（勾选 “Install Npcap in WinPcap API-compatible Mode”），然后重新启动本软件。</source>
+        <translation>Npcap couldn&apos;t open any adapter on this computer, so choosing a different adapter won&apos;t help; the app retries automatically. If it keeps happening, click “Check adapters again”; if that doesn&apos;t help, reinstall Npcap (check “Install Npcap in WinPcap API-compatible Mode”), then restart this app.</translation>
     </message>
     <message>
         <source>尚未安装 Npcap 驱动，暂时不能自动记录。</source>
@@ -2681,39 +2725,9 @@ SHA256: %3</translation>
         <translation>The duty pop hasn&apos;t been recognized in the background yet, so this calibration progress can&apos;t continue. To keep refining it, click “Clear calibration progress” first (the calibration in use keeps recording), keep the app open, then try a different roulette and enter and leave the duty; if you&apos;re in a party, be the one who queues.</translation>
     </message>
     <message>
-        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.job_and_pop</comment>
-        <translation>Mentor run recording continues as usual. Review the timeline below, then click “Review and enable”. New records will then include the job; when a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded; canceling a queue creates no record.</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
-        <comment>calibration.provisional.job_only</comment>
-        <translation>Mentor run recording continues as usual. While only queueing and duty entry can be checked, the queue time is recorded; canceling a queue creates no record. Review the timeline below, then click “Review and enable”; new records will then include the job automatically.</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
-        <comment>calibration.provisional.job_only_popup</comment>
-        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded; canceling a queue creates no record. Review the timeline below, then click “Review and enable”; new records will then include the job automatically.</translation>
-    </message>
-    <message>
         <source>导随记录照常进行。已找到匹配弹窗，请核对下面的时间线，再点「核对并启用」；之后会记入匹配成功的时间。</source>
         <comment>calibration.provisional.pop_found</comment>
         <translation>Mentor run recording continues as usual. The duty pop was found; review the timeline below, then click “Review and enable”. The time the match is found will then be recorded.</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.pop_only</comment>
-        <translation>Mentor run recording continues as usual. Review the timeline below, then click “Review and enable”. After that, when a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded; canceling a queue creates no record.</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.recording</comment>
-        <translation>Mentor run recording continues as usual. While only queueing and duty entry can be checked, the queue time is recorded; canceling a queue creates no record.</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
-        <comment>calibration.provisional.searching</comment>
-        <translation>Mentor run recording continues as usual. While only queueing and duty entry can be checked, the queue time is recorded; canceling a queue creates no record. The app is still trying to recognize the duty pop in the background and will ask you to review the timeline once it&apos;s found. You can play as usual, or try different roulettes to help calibration; if you&apos;re in a party, be the one who queues.</translation>
     </message>
     <message>
         <source>有事件被标为不对，这次校准作废；再打一把随机任务后会重新核对。</source>
@@ -3393,21 +3407,6 @@ SHA256: %3</translation>
         <translation>Further calibration in the background can&apos;t continue. To keep refining it, click “Clear calibration progress” first (the calibration in use keeps recording), keep the app open, then try different roulettes and enter and leave their duties; if you&apos;re in a party, be the one who queues.</translation>
     </message>
     <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.recording_popup</comment>
-        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded; canceling a queue creates no record.</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。</source>
-        <comment>calibration.provisional.searching_job</comment>
-        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded; canceling a queue creates no record. The app is still trying to recognize your job in the background and will ask you to review the timeline once it&apos;s found; until then, new records show the job as unknown. You can play as usual.</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
-        <comment>calibration.provisional.searching_more</comment>
-        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded; canceling a queue creates no record. Calibration continues in the background, and the app will ask you to review the timeline if it finds something new. You can play as usual, or try different roulettes to help calibration; if you&apos;re in a party, be the one who queues.</translation>
-    </message>
-    <message>
         <source>无法写出本机校准档案：文件正被其他程序占用，或系统拒绝了写入（例如安全软件正在检查它）。请稍后再点「核对并启用」。</source>
         <comment>calibration.write_failed.busy</comment>
         <translation>Can&apos;t write the local calibration profile: the file is in use by another program, or the system refused the write (for example, security software is checking it). Click “Review and enable” again later.</translation>
@@ -3513,14 +3512,69 @@ SHA256: %3</translation>
         <translation>This character&apos;s registration has changed. Follow the latest prompt on the overview.</translation>
     </message>
     <message>
+        <source>部分副本阶段校准文件未能删除。请稍后再次清空校准进度。</source>
+        <comment>calibration.discard.stage_files</comment>
+        <translation>Some duty-stage calibration files could not be removed. Try clearing calibration progress again shortly.</translation>
+    </message>
+    <message>
         <source>没能清空校准进度：保存校准进度的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。</source>
         <comment>calibration.discard.evidence_busy</comment>
         <translation>Couldn&apos;t clear the calibration progress: the file that stores it is in use by another program (for example, security software is checking it). Click “Clear calibration progress” again later.</translation>
     </message>
     <message>
+        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.job_and_pop</comment>
+        <translation>Mentor run recording continues as usual. Review the timeline below, then click “Review and enable”. New records will then include the job; when a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History.</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
+        <comment>calibration.provisional.job_only</comment>
+        <translation>Mentor run recording continues as usual. While only queueing and duty entry can be checked, the queue time is recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History. Review the timeline below, then click “Review and enable”; new records will then include the job automatically.</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
+        <comment>calibration.provisional.job_only_popup</comment>
+        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History. Review the timeline below, then click “Review and enable”; new records will then include the job automatically.</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.pop_only</comment>
+        <translation>Mentor run recording continues as usual. Review the timeline below, then click “Review and enable”. After that, when a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History.</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.recording</comment>
+        <translation>Mentor run recording continues as usual. While only queueing and duty entry can be checked, the queue time is recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History.</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.recording_popup</comment>
+        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History.</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
+        <comment>calibration.provisional.searching</comment>
+        <translation>Mentor run recording continues as usual. While only queueing and duty entry can be checked, the queue time is recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History. The app is still trying to recognize the duty pop in the background and will ask you to review the timeline once it&apos;s found. You can play as usual, or try different roulettes to help calibration; if you&apos;re in a party, be the one who queues.</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。</source>
+        <comment>calibration.provisional.searching_job</comment>
+        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History. The app is still trying to recognize your job in the background and will ask you to review the timeline once it&apos;s found; until then, new records show the job as unknown. You can play as usual.</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
+        <comment>calibration.provisional.searching_more</comment>
+        <translation>Mentor run recording continues as usual. When a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History. Calibration continues in the background, and the app will ask you to review the timeline if it finds something new. You can play as usual, or try different roulettes to help calibration; if you&apos;re in a party, be the one who queues.</translation>
+    </message>
+    <message>
         <source>设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.game.region_override_mismatch</comment>
         <translation>The server region set manually in Settings, this client&apos;s install path and its program files don&apos;t agree on the server region, so nothing is recorded automatically for now. When the install path clearly indicates a region, the path takes precedence: if the manually set region is wrong, clear it in Settings; if the install folder&apos;s name made the app pick the wrong region, move the game to a folder whose name doesn&apos;t mention another region, then restart the game.</translation>
+    </message>
+    <message>
+        <source>这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。多半是安装文件夹的名称让软件认错了区服：请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
+        <comment>capture.game.region_path_executable_mismatch</comment>
+        <translation>This client&apos;s install path and its program files don&apos;t agree on the server region, so nothing is recorded automatically for now. Most likely the install folder&apos;s name made the app pick the wrong region: move the game to a folder whose name doesn&apos;t mention another region, then restart the game.</translation>
     </message>
     <message>
         <source>仅验证，不自动记录。所选网卡未连接或没有 IPv4 地址，取证不会开始。请取消后改选正在上网的网卡，或改用「自动选择」。</source>
@@ -3531,6 +3585,30 @@ SHA256: %3</translation>
         <source>仅验证，不自动记录。设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.validation.waiting_region_mismatch</comment>
         <translation>Validation only, no automatic recording. The server region set manually in Settings, this client&apos;s install path and its program files don&apos;t agree on the server region. When the install path clearly indicates a region, the path takes precedence: if the manually set region is wrong, clear it in Settings; if the install folder&apos;s name made the app pick the wrong region, move the game to a folder whose name doesn&apos;t mention another region, then restart the game.</translation>
+    </message>
+    <message>
+        <source>「{title}」有不符合共享库要求的内容，不能投稿。请打开这一条检查后再试。</source>
+        <comment>community.submission.entry_invalid</comment>
+        <extracomment>Placeholders: {title} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, shown as it is.</extracomment>
+        <translation>“{title}” has content that doesn&apos;t meet the public library&apos;s requirements, so it can&apos;t be submitted. Open the item, check it, and try again.</translation>
+    </message>
+    <message>
+        <source>「{title}」的标题、BOSS / 阶段、标签或正文里有看不见的特殊字符（例如零宽字符或双向控制符），共享库不收。请重新输入这些内容后再投稿。</source>
+        <comment>community.submission.invalid_characters</comment>
+        <extracomment>Placeholders: {title} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, shown as it is.</extracomment>
+        <translation>The title, boss / phase, tags or text of “{title}” contain invisible special characters (such as zero-width or bidirectional control characters), which the public library doesn&apos;t accept. Retype that content, then submit again.</translation>
+    </message>
+    <message>
+        <source>「{title}」超过 15 行，共享库收不下。请拆成两个宏后再投稿。</source>
+        <comment>community.submission.macro_too_long</comment>
+        <extracomment>Placeholders: {title} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, shown as it is.</extracomment>
+        <translation>“{title}” is longer than 15 lines, which the public library can&apos;t take. Split it into two macros, then submit.</translation>
+    </message>
+    <message>
+        <source>「{title}」是 @{author} 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条；如果这是你自己发布的条目，请在发布它的那台电脑上修改后投稿。</source>
+        <comment>community.submission.not_original_author</comment>
+        <extracomment>Placeholders: {title} shown as it is; {author} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, author its publisher&apos;s GitHub login; both shown as they are.</extracomment>
+        <translation>“{title}” was published in the public library by @{author}, and only that GitHub account can submit changes to it. To submit your changed version, first use “Save a personal copy”, then submit the saved copy; if you published this item yourself, edit it on the computer you published it from, then submit it.</translation>
     </message>
     <message>
         <source>有一场记录正在进行，结束后再执行这次批量操作。任何记录都没有改动。</source>
@@ -3702,6 +3780,11 @@ SHA256: %3</translation>
         <source>所选记录为空、重复或过多，请重新勾选可导入的记录。</source>
         <comment>import.commit.selection_invalid</comment>
         <translation>The selection is empty, has duplicates or is too large. Check the importable records again.</translation>
+    </message>
+    <message>
+        <source>软件正在记录游戏内容，这次导入没有保存，任何记录都没有改动。请稍后再点确认保存。</source>
+        <comment>import.commit.yielded_to_recording</comment>
+        <translation>The app is recording game content, so this import wasn&apos;t saved and no records were changed. Confirm saving again later.</translation>
     </message>
     <message>
         <source>JSON 中的一组数据过多，无法读取。请拆分文件后重试。</source>
@@ -4627,6 +4710,11 @@ SHA256: %3</translation>
         <translation>The response exceeds the 4 MiB limit. Narrow the query or reduce the page size, then try again.</translation>
     </message>
     <message>
+        <source>上一次同样的操作还没有完成，请稍后再试。</source>
+        <comment>ipc.same_kind_busy</comment>
+        <translation>The same operation started earlier hasn&apos;t finished yet. Try again later.</translation>
+    </message>
+    <message>
         <source>收到本版本不支持的消息类型，请确认两端版本一致。</source>
         <comment>ipc.unknown_message_type</comment>
         <translation>Received a message type this version doesn&apos;t support. Make sure both sides are the same version.</translation>
@@ -4700,6 +4788,11 @@ SHA256: %3</translation>
         <source>旧版副本修订缺少区域或来源的历史值，无法安全撤销；请通过更正记录重新选择副本。</source>
         <comment>mutation.undo.legacy_duty_revision</comment>
         <translation>An old duty revision lacks the past zone or source values, so it can&apos;t be undone safely; correct the record and choose the duty again.</translation>
+    </message>
+    <message>
+        <source>这条修订是程序自动写下的改正。撤销它会把一场没有进入副本的记录算作一次尝试，因此不能撤销；如果判断有误，请直接更正这条记录。</source>
+        <comment>mutation.undo.system_entry_repair</comment>
+        <translation>This revision is a correction the app made automatically. Undoing it would count a run that never entered the duty as an attempt, so it can&apos;t be undone; if the app judged wrongly, correct the record directly.</translation>
     </message>
     <message>
         <source>这条修订是程序为未完结的记录自动写下的。撤销它会让记录回到无法统计、也无法确认的状态，因此不能撤销；如果判断有误，请直接更正这条记录。</source>
@@ -6378,6 +6471,10 @@ SHA256: %3</translation>
         <translation>Nothing here yet</translation>
     </message>
     <message>
+        <source>刚才填写和选中的内容都还在。</source>
+        <translation>Everything you entered and selected is still here.</translation>
+    </message>
+    <message>
         <source>已导入 %1 项到本地，可以在「本地」里编辑。</source>
         <translation>Imported %1 items. You can edit them under Local.</translation>
     </message>
@@ -6450,10 +6547,6 @@ SHA256: %3</translation>
         <translation>The local library has reached 400 items.</translation>
     </message>
     <message>
-        <source>请填写标题，最多 120 字。</source>
-        <translation>Enter a title of up to 120 characters.</translation>
-    </message>
-    <message>
         <source>请填写正文，最多 1600 字。</source>
         <translation>Enter text of up to 1,600 characters.</translation>
     </message>
@@ -6492,6 +6585,10 @@ SHA256: %3</translation>
     <message>
         <source>已导出。</source>
         <translation>Exported.</translation>
+    </message>
+    <message>
+        <source>合并后关联项超过 10 个。请先减少本地关联，再保留修改更新，或选择采用来源版本。</source>
+        <translation>The merged entry has more than 10 links. Remove some local links and retry, or use the source version.</translation>
     </message>
     <message>
         <source>关联项必须存在，且提醒和宏只能关联另一种类型。</source>
@@ -6788,6 +6885,30 @@ SHA256: %3</translation>
     <message>
         <source>这条内容已从共享库撤回或不再提供，请刷新共享库后再试。</source>
         <translation>This item was withdrawn from the public library or is no longer offered. Refresh the public library and try again.</translation>
+    </message>
+    <message>
+        <source>标题不能为空、最多 120 字，也不能有看不见的特殊字符（例如零宽字符）。</source>
+        <translation>The title can&apos;t be empty, can have at most 120 characters and can&apos;t contain invisible special characters (such as zero-width characters).</translation>
+    </message>
+    <message>
+        <source>BOSS / 阶段最多 80 字，也不能有看不见的特殊字符。</source>
+        <translation>Boss / phase can have at most 80 characters and can&apos;t contain invisible special characters.</translation>
+    </message>
+    <message>
+        <source>职业和游戏版本最多 80 字，也不能有看不见的特殊字符。</source>
+        <translation>Job and game version can each have at most 80 characters and can&apos;t contain invisible special characters.</translation>
+    </message>
+    <message>
+        <source>标签最多 10 个，每个最多 40 字、不能重复，也不能有看不见的特殊字符。</source>
+        <translation>Up to 10 tags, each with at most 40 characters; tags can&apos;t repeat or contain invisible special characters.</translation>
+    </message>
+    <message>
+        <source>来源最多 240 字，也不能有看不见的特殊字符。</source>
+        <translation>Source can have at most 240 characters and can&apos;t contain invisible special characters.</translation>
+    </message>
+    <message>
+        <source>标出的条目共享库收不下，这次什么都没有发出。原因写在各项下面，可以不投这几项继续。</source>
+        <translation>The public library can&apos;t take the marked items, so nothing was sent this time. The reasons are shown under each item; you can continue without them.</translation>
     </message>
     <message>
         <source>投稿的内容共享库里都已经有了，没有重复发布。</source>
@@ -7341,6 +7462,10 @@ SHA256: %3</translation>
         <translation>Tracking stopped. View the run on GitHub or refresh the shared library to check the entry’s status.</translation>
     </message>
     <message>
+        <source>记录服务正忙，这次核验没有提交，请稍后再试。</source>
+        <translation>The recording service is busy, so this verification wasn&apos;t submitted. Try again later.</translation>
+    </message>
+    <message>
         <source>暂时无法查询工作流，可继续查询。</source>
         <translation>Unable to check the workflow right now. Try checking again.</translation>
     </message>
@@ -7460,6 +7585,14 @@ SHA256: %3</translation>
         <translation>The submission (%1) is on the clipboard and the GitHub submission form is open in the browser. If you do not see the form, click Reopen form below.</translation>
     </message>
     <message>
+        <source>已不投这一项。</source>
+        <translation>This item won&apos;t be submitted.</translation>
+    </message>
+    <message>
+        <source>另存个人版本</source>
+        <translation>Save a personal copy</translation>
+    </message>
+    <message>
         <source>在浏览器的 GitHub 表单里，点「Community submission」下面的输入框，粘贴（Ctrl+V）。</source>
         <translation>In the GitHub form in the browser, click the box under Community submission and paste (Ctrl+V).</translation>
     </message>
@@ -7470,6 +7603,18 @@ SHA256: %3</translation>
     <message>
         <source>粘贴进去的是一大段像程序代码的文字，不要删改，直接在 GitHub 页面上提交。</source>
         <translation>What you paste is a long block that looks like program code. Do not change any of it; submit it on the GitHub page as it is.</translation>
+    </message>
+    <message>
+        <source>选中的内容都不能投稿，原因写在各项下面。</source>
+        <translation>None of the selected items can be submitted; the reasons are shown under each item.</translation>
+    </message>
+    <message>
+        <source>标出的条目共享库收不下，这次什么都没有发出。</source>
+        <translation>The public library can&apos;t take the marked items, so nothing was sent this time.</translation>
+    </message>
+    <message>
+        <source>不投这几项，继续投稿</source>
+        <translation>Skip these and submit the rest</translation>
     </message>
     <message>
         <source>所选条目由不同的 GitHub 账号发布（%1）。请返回列表，按发布账号分别撤回。</source>
@@ -7618,6 +7763,18 @@ SHA256: %3</translation>
     <message>
         <source>一次最多投稿 20 项，请少选几项再投稿。</source>
         <translation>You can submit at most 20 items at a time; select fewer and try again.</translation>
+    </message>
+    <message>
+        <source>这是 @%1 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改，这一项不投稿。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条。</source>
+        <translation>This item was published in the public library by @%1, and only that GitHub account can submit changes to it, so it won&apos;t be submitted. To submit your changed version, first use “Save a personal copy”, then submit the saved copy.</translation>
+    </message>
+    <message>
+        <source>这个宏有 %1 行，共享库最多收 15 行，这一项不投稿。请拆成两个宏后再投稿。</source>
+        <translation>This macro has %1 lines, but the public library takes at most 15, so it won&apos;t be submitted. Split it into two macros, then submit.</translation>
+    </message>
+    <message>
+        <source>标题、BOSS / 阶段、标签或正文里有看不见的特殊字符（例如零宽字符），共享库不收，这一项不投稿。请打开这一条重新输入这些内容。</source>
+        <translation>The title, boss / phase, tags or text contain invisible special characters (such as zero-width characters), which the public library doesn&apos;t accept, so this item won&apos;t be submitted. Open the item and retype that content.</translation>
     </message>
     <message>
         <source>格式版本</source>
@@ -14346,6 +14503,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
 <context>
     <name>StyledTextField</name>
     <message>
+        <source>清除</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
         <source>（按 Tab 填入）</source>
         <translation> (press Tab to fill in)</translation>
     </message>
@@ -15460,6 +15621,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Diagnostic report (*.json)</translation>
     </message>
     <message>
+        <source>诊断报告导出失败：后台服务已切换。</source>
+        <translation>Diagnostic report export failed: the background service was switched.</translation>
+    </message>
+    <message>
         <source>诊断报告导出失败：%1</source>
         <translation>Diagnostic report export failed: %1</translation>
     </message>
@@ -16515,6 +16680,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>The connection to the background service was interrupted, so the result can&apos;t be confirmed yet. Once it&apos;s back, check the result first.</translation>
     </message>
     <message>
+        <source>后台服务长时间没有回应，正在重新连接。</source>
+        <translation>The background service hasn&apos;t responded for a long time. Reconnecting.</translation>
+    </message>
+    <message>
         <source>后台服务返回的数据量过大，连接已断开。请重启软件，并先检查上次操作的结果。</source>
         <translation>The background service returned too much data, so the connection was closed. Restart the app and check the result of your last action first.</translation>
     </message>
@@ -16822,6 +16991,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Can&apos;t create the PNG image: %1</translation>
     </message>
     <message>
+        <source>保存本页图片</source>
+        <translation>Save page as image</translation>
+    </message>
+    <message>
         <source>无法保存图片文件：%1</source>
         <translation>Can&apos;t save the image file: %1</translation>
     </message>
@@ -16838,12 +17011,20 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Image saved: %1</translation>
     </message>
     <message>
+        <source>页面尚未显示，请回到这一页后重试。</source>
+        <translation>The page isn&apos;t shown yet. Go back to the page and try again.</translation>
+    </message>
+    <message>
         <source>分享预览尚未显示，请打开预览后重试。</source>
         <translation>The share preview isn&apos;t showing yet. Open the preview and try again.</translation>
     </message>
     <message>
         <source>图片预览未能及时准备好，尚未保存。请重试。</source>
         <translation>The image preview wasn&apos;t ready in time, so nothing was saved. Try again.</translation>
+    </message>
+    <message>
+        <source>图片太大，尚未保存（任一边不能超过 16384 像素，总计不能超过 5000 万像素）。请收起部分心得或缩小窗口后重试。</source>
+        <translation>The image is too large, so it wasn&apos;t saved (each side can be at most 16384 pixels, and the whole image at most 50 million pixels). Collapse some notes or make the window smaller, then try again.</translation>
     </message>
     <message>
         <source>图片太大，尚未保存（任一边不能超过 16384 像素，总计不能超过 5000 万像素）。如果选择了“合成长图”，请改用“逐条 PNG”。</source>
@@ -16856,6 +17037,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>无法生成图片，请重新打开预览后重试。</source>
         <translation>Can&apos;t create the image. Reopen the preview and try again.</translation>
+    </message>
+    <message>
+        <source>页面内容在保存时发生了变化，图片未保存。请重试。</source>
+        <translation>The page changed while it was being saved, so the image wasn&apos;t saved. Try again.</translation>
     </message>
     <message>
         <source>预览尺寸已变化，图片未保存。请重试。</source>

@@ -148,6 +148,14 @@ public static class Program
         return "Local\\" + pipeName + ServeStopSuffix;
     }
 
+    /// <summary>Full name of the single-instance lease event for one pipe name.</summary>
+    /// <param name="pipeName">Bare pipe name the Collector serves.</param>
+    public static string ServeLeaseName(string pipeName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(pipeName);
+        return "Local\\" + pipeName + ServeLeaseSuffix;
+    }
+
     /// <summary>Product identifier used in IPC handshakes and log headers.</summary>
     public const string ProductName = "MentorRecorder.Collector";
 
@@ -490,6 +498,11 @@ public static class Program
         // throw-away database must not rotate -- let alone prune -- the diagnostics of the
         // user sitting at the machine.
         using var logger = new RotatingFileLogger(logDirectory, Domain.Time.SystemClock.Instance);
+        // Declared before the lease so it is disposed after it: serve.pid names the holder for as long
+        // as the lease is held. A Desktop reads a missing serve.pid as a vacant lease and starts a
+        // Collector of its own, which the lease refuses while this one is still shutting down (audit
+        // 2026-12-02, G1-2).
+        using var servePid = new ServePidFile();
         using var serveLease = AcquireServeLease(pipeName, logger);
         using var stopping = new CancellationTokenSource();
         using var stopRequested = OpenStopRequest(pipeName, stopping, logger);
@@ -551,10 +564,9 @@ public static class Program
 
             stopping.Token.ThrowIfCancellationRequested();
 
-            // Only advertise ownership after the first pipe has its final security. Keep
-            // the marker inside this scope so a failed console write removes it before
-            // disposing the prepared listener.
-            using var servePid = ServePidFile.Write(logDirectory, pipeName, logger);
+            // Only advertise ownership after the first pipe has its final security. The file is
+            // removed once the lease is released, on every way out of here.
+            servePid.Write(logDirectory, pipeName, logger);
 
             if (options.Json)
             {
@@ -778,42 +790,51 @@ public static class Program
     /// Written so a launcher that finds the holder unresponsive has something to act on. A
     /// stale file left by a crash is harmless: it is overwritten on the next successful lease,
     /// and the lease is what decides who serves.
+    ///
+    /// Removed only after the lease is released (<see cref="ServeAsync"/> disposes it right after
+    /// the lease), so its absence never means the lease is still held. It is removed only while it still names
+    /// this process: once the lease is gone, the next Collector may already have written its own.
     /// </summary>
     private sealed class ServePidFile : IDisposable
     {
-        private readonly string _path;
+        private string? _path;
 
-        private ServePidFile(string path) => _path = path;
-
-        public static IDisposable Write(string directory, string pipeName, RotatingFileLogger logger)
+        public void Write(string directory, string pipeName, RotatingFileLogger logger)
         {
             var path = Path.Combine(directory, ServePidFileNameFor(pipeName));
             try
             {
-                File.WriteAllText(
-                    path,
-                    Environment.ProcessId.ToString(CultureInfo.InvariantCulture),
-                    new UTF8Encoding(false));
-                return new ServePidFile(path);
+                File.WriteAllText(path, OwnPid, new UTF8Encoding(false));
+                _path = path;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
             {
                 logger.WriteError("startup", "serve_pid_write_failed", ex);
-                return NullDisposable.Instance;
             }
         }
 
         public void Dispose()
         {
+            if (_path is not { } path)
+            {
+                return;
+            }
+
+            _path = null;
             try
             {
-                File.Delete(_path);
+                if (string.Equals(File.ReadAllText(path).Trim(), OwnPid, StringComparison.Ordinal))
+                {
+                    File.Delete(path);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // A leftover file names a process that is gone; the lease still decides.
             }
         }
+
+        private static string OwnPid => Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -930,7 +951,7 @@ public static class Program
     /// <param name="logger">Local diagnostic log; the refusal is recorded before it is thrown.</param>
     private static IDisposable AcquireServeLease(string pipeName, RotatingFileLogger logger)
     {
-        var name = "Local\\" + pipeName + ServeLeaseSuffix;
+        var name = ServeLeaseName(pipeName);
 
         var presence = ProbePipe(pipeName);
         if (presence != PipePresence.Absent)

@@ -156,8 +156,14 @@ void DutyCommunityController::request(int ticket, const QString &action, const Q
     auto args = QJsonObject::fromVariantMap(payload);
     args.insert(QStringLiteral("action"), action);
     m_backend->dutyCommunity(args)->whenDone(this, [this, ticket](bool ok, const QVariantMap &result,
-                                                     const QString &, const QString &error) {
-        emit answered(ticket, result, ok ? QString() : error);
+                                                     const QString &code, const QString &error) {
+        // A failed request has no result; its error code goes along so the dialog can tell a
+        // retryable refusal (ERR_DB_BUSY: nothing was done, try again shortly) from the others.
+        if (!ok) {
+            emit answered(ticket, {{QStringLiteral("error_code"), code}}, error);
+            return;
+        }
+        emit answered(ticket, result, QString());
     });
 }
 

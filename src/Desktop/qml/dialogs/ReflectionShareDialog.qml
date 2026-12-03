@@ -132,7 +132,7 @@ MotionDialog {
         const rows = []
         const entries = gripEntries
         for (let i = 0; i < entries.length && i < grips.count; ++i) {
-            const grip = grips.itemAt(i)
+            const grip = grips.itemAt(i) as OrderGrip
             const run = runsData[i]
             rows.push({ motionKey: run && run.run_id ? String(run.run_id) : "", y: rowTopOf(entries[i]),
                         motionSlide: grip ? grip.travel : null })
@@ -140,7 +140,7 @@ MotionDialog {
         return rows
     }
     function finishSlides() {
-        for (let i = 0; i < grips.count; ++i) grips.itemAt(i)?.finishSlide()
+        for (let i = 0; i < grips.count; ++i) (grips.itemAt(i) as OrderGrip)?.finishSlide()
     }
     function slideOrder(change: var): bool {
         const sliding = batch && orderMotion.animated && dragFrom < 0
@@ -151,8 +151,8 @@ MotionDialog {
         const changed = change()
         if (sliding) {
             stack.forceLayout()
-            const timeline = collection && gripEntries.length ? gripEntries[0].parent : null
-            if (timeline && typeof timeline.forceLayout === "function") timeline.forceLayout()
+            const timeline = collection && gripEntries.length ? (gripEntries[0].parent as Column) : null
+            if (timeline) timeline.forceLayout()
             orderMotion.play(orderRows(), 0)
         }
         return changed !== false
@@ -198,20 +198,26 @@ MotionDialog {
     /// y of the drop line: the middle of the gap the copy would land in, as the rows
     /// stand with the picked-up row's slot closed.
     function dropLineY(): real {
-        const entries = gripEntries
-        if (dragFrom < 0 || dragFrom >= entries.length || dropIndex < 0) return 0
+        if (dragFrom < 0 || dragFrom >= gripEntries.length || dropIndex < 0) return 0
         const gap = rowGap()
-        const pitch = rowHeightOf(entries[dragFrom]) + gap
-        let others = 0
-        let edge = 0
+        const rows = carriedRows()
+        if (dropIndex < rows.length) return rows[dropIndex].top - gap / 2
+        const last = rows[rows.length - 1]
+        return last ? last.top + last.height + gap / 2 : 0
+    }
+    /// The rows other than the picked-up one, in order, where they are drawn while the
+    /// copy is carried: those below its closed slot moved up by its pitch (rowShift).
+    /// The drop line and the drop slot (updateDropIndex) both read these, so the copy
+    /// lands where the line shows.
+    function carriedRows(): var {
+        const entries = gripEntries
+        const pitch = rowHeightOf(entries[dragFrom]) + rowGap()
+        const rows = []
         for (let i = 0; i < entries.length; ++i) {
             if (i === dragFrom) continue
-            const top = rowTopOf(entries[i]) - (i > dragFrom ? pitch : 0)
-            if (others === dropIndex) return top - gap / 2
-            edge = top + rowHeightOf(entries[i]) + gap / 2
-            ++others
+            rows.push({ top: rowTopOf(entries[i]) - (i > dragFrom ? pitch : 0), height: rowHeightOf(entries[i]) })
         }
-        return edge
+        return rows
     }
     /// The rows with the slot of the drop open: the picked-up row to the slot it
     /// would be dropped in, the rows between that slot and its old one by its
@@ -250,14 +256,17 @@ MotionDialog {
         updateDropIndex()
     }
     function updateDropIndex() {
+        // Once the copy is let go or the drag is cancelled the slot is decided: a
+        // pointer still held (focus lost while pressed) must not move it again.
+        if (dragSettling) return
         const y = gripsLayer.mapFromItem(preview, 0, dragY).y
         dragLayerY = y
+        if (dragFrom < 0 || dragFrom >= gripEntries.length) return
+        // The copy goes before the first other row whose drawn middle is below the pointer.
+        const rows = carriedRows()
         let slot = 0
-        for (; slot < gripEntries.length; ++slot) {
-            const entry = gripEntries[slot]
-            if (y < rowTopOf(entry) + rowHeightOf(entry) / 2) break
-        }
-        dropIndex = slot > dragFrom ? slot - 1 : slot
+        while (slot < rows.length && y >= rows[slot].top + rows[slot].height / 2) ++slot
+        dropIndex = slot
     }
     /// The pointer let go: the copy glides into the gap (back to where the row
     /// came from when the drag was cancelled), then the order changes.
@@ -311,6 +320,9 @@ MotionDialog {
         if (preferences && identityValid) preferences.shareGameIdentity = identityInput.text.trim()
     }
     onAboutToHide: endDrag()
+    // Switching away mid-drag cancels it: the copy settles back and the order stays.
+    readonly property bool windowActive: !contentItem || !contentItem.Window.window || contentItem.Window.window.active
+    onWindowActiveChanged: if (!windowActive) finishDrag(false)
     onClosed: rememberIdentity()
     onOpened: {
         preview.contentItem.contentY = 0
@@ -346,6 +358,7 @@ MotionDialog {
         }
         Text {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: dialog.batch ? qsTr("已选 %1 条。拖动预览右侧的把手排序，保存时使用当前顺序。").arg(dialog.runsData.length)
                               : qsTr("下方预览完整心得和副本、职业等信息。点击保存后，图片会保存到你选择的位置；如需分享，请自行发送图片。")
             color: Theme.textSecondary
@@ -545,7 +558,8 @@ MotionDialog {
                         // By count, not by the rows themselves: a change of order rebuilds
                         // the rows, and the grips stay to take the new ones.
                         model: dialog.batch ? dialog.runsData.length : 0
-                        Rectangle {
+                        delegate: OrderGrip {}
+                        component OrderGrip: Rectangle {
                             id: grip
                             required property int index
                             /// The rendered row this grip stands beside; none while the rows are rebuilt.

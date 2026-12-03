@@ -24,8 +24,10 @@ TextField {
     /// typed stores the empty text too.
     property bool searchField: false
     readonly property bool clearShown: searchField && text.length > 0 && enabled && !readOnly
+    // Animated only while it can be seen (a hidden window or item lands at once), as AppButton does.
+    readonly property bool feedbackVisible: visible && (!Window.window || Window.window.visible)
     property real clearReveal: clearShown ? 1 : 0
-    Behavior on clearReveal { enabled: Theme.motion && control.visible;
+    Behavior on clearReveal { enabled: Theme.motion && control.feedbackVisible;
         NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
     }
     function clearSearch() {

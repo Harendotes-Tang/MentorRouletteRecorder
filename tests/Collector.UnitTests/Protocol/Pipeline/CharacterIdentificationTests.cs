@@ -181,9 +181,12 @@ public sealed class CharacterIdentificationTests
 
         public string Session { get; private set; } = string.Empty;
 
-        public void StartSession(Region region = Region.Cn)
+        public void StartSession(Region region = Region.Cn) => StartSession(Db.OpenCaptureSession(region, Build));
+
+        /// <summary>Starts capture on a session whose row is already open.</summary>
+        public void StartSession(string session)
         {
-            Session = Db.OpenCaptureSession(region, Build);
+            Session = session;
             Pipeline.OnCaptureStarted(Session);
         }
 
@@ -555,5 +558,115 @@ public sealed class CharacterIdentificationTests
         Assert.Empty(rig.Statistics.GetIdentities());
         Assert.Equal(rig.Current(), runs.Get(rig.Pop(0x1001))!.ProfileId);
         Assert.Contains(rig.Notes, note => note.Event == "login_not_recognised");
+    }
+
+    /// <summary>
+    /// A login recognised while a long unit of work holds the database (a staged batch, a purge, an
+    /// import) is a live-capture wait like a semantic write: the long work gives way within its
+    /// yield threshold instead of holding the capture thread for its whole length (audit
+    /// 2026-12-02, H1a-1).
+    /// </summary>
+    [Fact]
+    public void ALoginRecognisedDuringALongDatabaseHoldMakesTheHolderGiveWay()
+    {
+        using var rig = new Rig();
+        var database = rig.Db.Database;
+        using var holding = new ManualResetEventSlim();
+        var holder = Task.Run(() => database.RunInTransaction(_ =>
+        {
+            holding.Set();
+            var held = System.Diagnostics.Stopwatch.StartNew();
+            while (held.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                database.YieldToLiveCapture();
+                Thread.Sleep(5);
+            }
+
+            return 0;
+        }));
+        Assert.True(holding.Wait(TimeSpan.FromSeconds(10)));
+
+        var login = System.Diagnostics.Stopwatch.StartNew();
+        rig.Login(Main, 0x1001);
+        login.Stop();
+
+        Assert.True(login.Elapsed < TimeSpan.FromSeconds(5), $"the login waited {login.Elapsed.TotalMilliseconds:F0} ms");
+        var refusal = Assert.Throws<CollectorException>(() => holder.GetAwaiter().GetResult());
+        Assert.Equal((ErrorCodes.DbBusy, "history.batch.yielded_to_recording"), (refusal.Code, refusal.Text?.Key));
+        Assert.Equal(1, rig.BoundIdentities());
+        Assert.False(database.IsLiveCaptureWaiting);
+    }
+
+    /// <summary>
+    /// A capture start during a long database hold reads the character key as live capture (re-review 2026-12-02,
+    /// RV-C2): the hold gives way instead of holding the start, and the key is in use, so the next login is told
+    /// apart. Refused part-way, the start used to leave the whole session without identification and nothing said.
+    /// </summary>
+    [Fact]
+    public async Task ACaptureStartDuringALongDatabaseHoldStillLoadsTheCharacterKey()
+    {
+        using var rig = new Rig();
+        var session = rig.Db.OpenCaptureSession(Region.Cn, Build);
+        var holder = DatabaseBlocker.GivingWay(rig.Db.Database);
+        await holder.Entered.WaitAsync(TimeSpan.FromSeconds(10));
+        var start = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            rig.StartSession(session);
+        }
+        finally
+        {
+            start.Stop();
+            await holder.DisposeAsync();
+        }
+
+        Assert.True(start.Elapsed < TimeSpan.FromSeconds(5), $"the start waited {start.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.True(holder.GaveWay);
+        Assert.DoesNotContain(rig.Notes, note => note.Event == "key_load_failed");
+        rig.Login(Main, 0x1001);
+        Assert.Equal(1, rig.BoundIdentities());
+    }
+
+    /// <summary>
+    /// The player's answer about a character is applied from a request handler. Its database write
+    /// waits for the database without holding the pipeline lock, so the capture thread keeps accepting
+    /// messages behind a long database hold (audit 2026-12-02, H1b-1); the answer still takes effect.
+    /// </summary>
+    [Fact]
+    public async Task ReconsideringACharacterDoesNotHoldTheCaptureThreadWhileTheDatabaseIsBusy()
+    {
+        using var rig = new Rig();
+        var main = rig.Current();
+        rig.Login(Main, 0x1001);
+        rig.StartSession();
+        rig.Login(Alt, 0x2002);
+        var waiting = Assert.Single(rig.Statistics.GetIdentities());
+        var alt = rig.Profiles.Create(new CreateCharacterProfileCommand(
+            Guid.NewGuid().ToString("D"), Region.Cn, "小号", 2000, 0, false, waiting.Identity.IdentityId)).ProfileId;
+        Assert.Equal(main, rig.Current());
+
+        var database = rig.Db.Database;
+        using var holding = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = Task.Run(() => database.Read(_ =>
+        {
+            holding.Set();
+            return release.Wait(TimeSpan.FromSeconds(10));
+        }));
+        Assert.True(holding.Wait(TimeSpan.FromSeconds(10)));
+        var reconsider = Task.Run(rig.Pipeline.ReconsiderCharacter);
+        // Long enough for the handler to be waiting for the database.
+        Thread.Sleep(300);
+
+        var accept = System.Diagnostics.Stopwatch.StartNew();
+        // A small message at a reading already passed: it decides nothing and starts no periodic work.
+        rig.Pipeline.Accept(Inbound(0x2002, new byte[64], TimeSpan.Zero, rig.LastConnection, rig.Session));
+        accept.Stop();
+        release.Set();
+
+        Assert.True(accept.Elapsed < TimeSpan.FromSeconds(2), $"the message waited {accept.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.True(await holder);
+        await reconsider.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(alt, rig.Current());
     }
 }

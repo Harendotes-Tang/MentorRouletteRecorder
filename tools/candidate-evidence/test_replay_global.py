@@ -1,7 +1,15 @@
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
 import unittest
+from unittest import mock
 
 from derive_fields import Evidence, EvidenceError, Observation
+import replay_global
 from replay_global import NOTICE, PROFILE_ID, QUEUE, ZONE, candidate_shapes, replay, shape_notes
 
 
@@ -44,6 +52,32 @@ class GlobalReplayTests(unittest.TestCase):
                          self.entries(queue, notice, zone))
         self.assertEqual(3, len(shape_notes((queue, notice, zone))))
         self.assertEqual([], shape_notes((self.event(QUEUE, 1, 9), self.event(NOTICE, 2, 9), self.event(ZONE, 3, 430))))
+
+    def test_a_missing_candidate_profile_still_prints_the_replay(self):
+        # Audit 2026-12-02, N3-1: the profile comparison is diagnostic only, so a candidate profile
+        # retired after promotion must not turn a successful replay into "Cannot replay evidence".
+        queue = self.observed(QUEUE, "C2S", 0x0215, 84_761, bytes([9]) + bytes(23))
+        notice = self.observed(NOTICE, "S2C", 0x03bf, 169_800, bytes([3, 0, 9, 0]) + bytes(36))
+        zone = self.observed(ZONE, "S2C", 0x00ab, 195_454, bytes([0, 0, 0xae, 1]) + bytes(132))
+        evidence = Evidence((queue, notice, zone), 0, "0" * 64)
+        with tempfile.TemporaryDirectory() as directory:
+            empty_checkout = Path(directory) / "checkout"
+            empty_checkout.mkdir()
+            catalog = Path(directory) / "global.json"
+            catalog.write_text(json.dumps({"region": "GLOBAL", "duties": [
+                {"territory_id": 430, "enabled": True}]}), encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            argv = ["replay_global.py", str(Path(directory) / "export.json"), str(catalog)]
+            with mock.patch.object(replay_global, "ROOT", empty_checkout), \
+                    mock.patch.object(replay_global, "load_evidence", return_value=evidence), \
+                    mock.patch.object(sys, "argv", argv), redirect_stdout(out), redirect_stderr(err):
+                replay_global.main()
+        printed = json.loads(out.getvalue())
+        self.assertEqual([{"matched_ms": 169_800, "entered_ms": 195_454, "territory_id": 430}],
+                         printed["sessions"]["session"])
+        self.assertIsNone(printed["shape_notes"])
+        self.assertIn(PROFILE_ID, err.getvalue())
+        self.assertNotIn("Cannot replay evidence", err.getvalue())
 
     def test_one_hypothesis_with_two_shapes_in_one_export_is_refused(self):
         zone = self.event(ZONE, 3_000, 430)

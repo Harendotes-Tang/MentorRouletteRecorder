@@ -219,6 +219,7 @@ ColumnLayout {
                         AppToolTip { visible: over.hovered && metaCell.modelData.tip.length > 0; text: metaCell.modelData.tip }
                         Text {
                             renderType: Theme.bodyRenderType
+                            textFormat: Text.PlainText
                             text: parent.modelData.key
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fs(11)
@@ -260,6 +261,7 @@ ColumnLayout {
                         Text {
                             renderType: Theme.bodyRenderType
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: pane.macro ? qsTr("宏内容") : qsTr("提醒内容")
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fs(12)
@@ -306,6 +308,7 @@ ColumnLayout {
                                     Layout.preferredWidth: 28
                                     Layout.alignment: Qt.AlignTop
                                     horizontalAlignment: Text.AlignRight
+                                    textFormat: Text.PlainText
                                     text: String(line.index + 1)
                                     color: Theme.textMuted
                                     font.family: Theme.monoFamily
@@ -479,11 +482,7 @@ ColumnLayout {
                 visible: pane.installed
                 variant: "ghost"
                 text: qsTr("在本地查看")
-                onClicked: {
-                    const id = pane.item.id
-                    const local = pane.store.localRows.find(row => row.content.id === id || (row.upstream && row.upstream.id === id))
-                    pane.store.showLocal(local ? local.content.id : "")
-                }
+                onClicked: pane.store.showLocal(pane.item.id)
             }
         }
 

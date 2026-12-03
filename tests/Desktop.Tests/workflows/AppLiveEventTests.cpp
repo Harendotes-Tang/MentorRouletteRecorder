@@ -5,6 +5,8 @@
 #include "TtsService.h"
 #include <QGuiApplication>
 #include <QHash>
+#include <QList>
+#include <QPointer>
 #include <QTest>
 
 namespace {
@@ -12,6 +14,8 @@ class EventBackend final : public mr::IBackend
 {
 public:
     QHash<QString, int> calls;
+    /// GetCurrentRun replies, for a test that answers them itself.
+    QList<QPointer<mr::BackendReply>> currentRunReads;
     bool connected = true;
     QString backendName() const override { return QStringLiteral("mock"); }
     bool isConnected() const override { return connected; }
@@ -19,7 +23,10 @@ public:
     {
         ++calls[type];
         // Pending replies isolate event routing from asynchronous reply effects.
-        return new mr::BackendReply(QString::number(calls[type]), type, this);
+        auto *reply = new mr::BackendReply(QString::number(calls[type]), type, this);
+        if (type == QLatin1String("GetCurrentRun"))
+            currentRunReads.append(reply);
+        return reply;
     }
     void send(qint64 sequence, const QString &id = {})
     {
@@ -133,6 +140,30 @@ private Q_SLOTS:
         const int afterReconnect = backend.calls.value("GetDashboardStats");
         QCoreApplication::processEvents();
         QCOMPARE(backend.calls.value("GetDashboardStats"), afterReconnect);
+    }
+
+    // A read that times out behind a long database request does not blank the
+    // duty in progress; only a lost connection does (audit 2026-12-02, I1-3).
+    void aFailedCurrentRunReadOnALivePipeKeepsTheRun()
+    {
+        EventBackend backend;
+        mr::AppController app(&backend, nullptr, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        backend.connection(false);
+        backend.connection(true);
+        QVERIFY(!backend.currentRunReads.isEmpty() && backend.currentRunReads.constLast());
+        backend.currentRunReads.constLast()->succeed({{QStringLiteral("state"), QStringLiteral("ENTERED_DUTY")}});
+        QCOMPARE(app.currentRunState(), QStringLiteral("ENTERED_DUTY"));
+
+        const qsizetype before = backend.currentRunReads.size();
+        backend.send(1);
+        backend.send(4); // a gap: everything is read again
+        QTRY_VERIFY(backend.currentRunReads.size() > before);
+        QVERIFY(backend.currentRunReads.constLast());
+        backend.currentRunReads.constLast()->failTransport(QStringLiteral("ERR_INTERNAL"), QStringLiteral("timed out"));
+        QCOMPARE(app.currentRunState(), QStringLiteral("ENTERED_DUTY"));
+
+        backend.connection(false);
+        QCOMPARE(app.currentRunState(), QStringLiteral("IDLE"));
     }
 };
 } // namespace

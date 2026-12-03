@@ -92,7 +92,27 @@ Windows 版本资源的 `FILEVERSION` / `PRODUCTVERSION` 是四段数字，放�
 （`Get-VersionTagState`、`Get-ReusedVersionRefusal`），提示撤回的版本改用下一个号（beta.N 之后用 beta.N+1）。
 没有这个 tag，或 tag 正指向 HEAD（同一个提交重新打包）时照常进行，因此「先打包、后打 tag」的顺序不受影响，
 打过 tag 之后再打包则要求 HEAD 正是打 tag 的那个提交（[release-checklist.md](release-checklist.md) §9.2）。
-`-AllowReusedVersion` 显式放行，只用于有意的例外，放行时同样以黄色提示写明原因。
+本机的 tag 可能缺失或已被删除（1.10.1 之前的先行版 tag 已有意删除），交给测试者的未打 tag 的测试包同样用掉版本号，
+因此同一步还读取已用版本号清单 `scripts/released-versions.txt`（`Read-ReleasedVersionLedger`、`Get-LedgerReuseRefusal`，
+见下文「已用版本号清单」）：清单中的版本只能在 HEAD 正是记录的提交且工作区干净时重新打包，记为 `+dirty` 或 `unknown`
+的版本一律拒绝。`-AllowReusedVersion` 显式放行，只用于有意的例外，放行时同样以黄色提示写明原因。
+
+**先行版的来源**：通过验证（未使用 `-SkipVerify`）的先行版只能在 HEAD 正是其发布提交（标题为
+`chore(release): X.Y.Z-beta.N`）时打包，否则在验证与构建之前拒绝（`Get-PrereleaseSourceRefusal`）；该规则没有放行开关。
+只给测试者的急用包加 `-SkipVerify` 即可从任意工作区打出，它用掉的版本号在打包结束时提示（见下文）。
+
+**版本预检的顺序**：`package.ps1` 在任何验证与构建之前依次核对：CHANGELOG 顶部段落；已发布段落未被改动（tag 与已用版本号清单）；
+正式版本号只来自其发布提交；先行版只来自其发布提交或 `-SkipVerify`；版本号未被另一份内容用过（tag 与已用版本号清单）。
+
+**已用版本号清单**：`scripts/released-versions.txt` 记录每一个交给过任何人的版本号（正式版与先行版），无论是否打过 tag；
+本机 tag 已不完整，该文件是已发布版本的记录。每行一个版本，格式为 `<版本号> <提交>`：提交为 7–40 位小写十六进制，
+工作区有未提交改动时加 `+dirty`，已无法查证时写 `unknown`；`#` 开头的行为注释，同一版本只出现一次，格式错误或重复时
+预检失败。打包流程的最后一步「已用版本号」：未使用 `-SkipVerify` 的成功打包自动追加一行（只追加，不改写已有行，保留文件原有换行），
+该行须随下一次提交一并提交，提交之前工作区不干净，因此立即重新打包同一版本需要 `-AllowReusedVersion`；
+`-SkipVerify` 打包不自动记录，只打印应追加的那一行，工作区不干净时以红色横幅说明该版本号一经交出即已用掉，工作区干净时以黄色提示。
+清单中的行一律不删除、不修改；撤回的版本号同样保持已用。未交给任何人的本机测试包不必登记（例如 `1.10.1-beta.3` 的一次
+本机打包从未分发，因此不在清单中）。函数与自测见 `scripts/package-version.ps1` 与
+`tools/package-verification/test_package_version.py`、`test_release_paths.py`。
 
 **发布规则**：已经打过 tag 的 CHANGELOG 段落不得再修改。同一步中的
 `Assert-ReleasedChangelogSectionsUnchanged` 会针对每个 `vX.Y.Z` 或 `vX.Y.Z-beta.N` tag，将工作区
@@ -102,7 +122,10 @@ tag 中有该段落而工作区中找不到（段落被删除，或标题被改�
 tag 中原本不含该段落时，跳过。找不到 git 或当前目录不是仓库时跳过该检查并给出提示。已发布段落
 记录的是对应 tag 中的内容，tag 之后的改动一律写入 `[Unreleased]` 或下一个版本。
 先行版 tag（`vX.Y.Z-beta.N`）同样参与：先行版以自己的 `## [X.Y.Z-beta.N] - 日期` 段落发布，
-tag 中有该段落时它同样不得再改；旧流程的先行版 tag 中没有这样的段落，按无可保护跳过。该关卡的由来见 `reviews/2026-09-08/fix-status.md`
+tag 中有该段落时它同样不得再改；旧流程的先行版 tag 中没有这样的段落，按无可保护跳过。
+已用版本号清单中没有 tag 的版本同样受保护：记录的提交干净且存在于本仓库时，与该提交的 `CHANGELOG.md` 比较；
+记为 `+dirty`、`unknown` 或提交不在本仓库时，与最早写入 `## [<版本号>]` 标题的提交比较（`Get-LedgerChangelogBaseCommit`，
+`git log --reverse -S`）。清单格式错误时该检查失败，清单缺失时以黄色提示跳过（版本号复用检查此时已拒绝打包）。该关卡的由来见 `reviews/2026-09-08/fix-status.md`
 （内部工作文档，不随仓库分发）的 H-9。
 
 上述无副作用的函数（读取版本号、归一化两种形状、判定 CHANGELOG 顶部段落、取出并比较已发布段落，
@@ -189,6 +212,16 @@ Qt 6.11.2 MinGW x64 构建会自动准备项目专用 `Qt6Graphs.dll`，修正�
 
 `scripts/package.ps1` 在 `windeployqt` 后恢复并校验专用 DLL，记录 `BUILD-METADATA.json` 的 `qtgraphs_runtime`，并将原始源码包、补丁和许可证一起放进 `docs/licenses/qtgraphs/`。解包验证再次核对 DLL 与对应材料，防止官方 DLL 覆盖修补版后悄悄进入发行包。
 
+### Qt 私有接口运行时
+
+桌面端少数组件使用 Qt Quick 与 Qt Quick Templates 的私有接口，它们的二进制接口只对同一份 Qt SDK 成立。CMake 配置时
+（`src/Desktop/cmake/QtPrivateModules.cmake`）要求 Core、Gui、Qml、Quick、QuickTemplates2 与所选 SDK 版本完全一致，
+并把该 SDK 中 `Qt6Core`、`Qt6Gui`、`Qt6Qml`、`Qt6Quick`、`Qt6QuickTemplates2`（及其调试版）DLL 的 SHA-256 写入
+`build\qt-private-runtime.json`（正式构建为 `build-distribution\` 下的同名文件）。`scripts/package.ps1` 读取该清单
+（`scripts/qt-private-runtime.ps1` 的 `Read-QtPrivateRuntime`），在 `windeployqt` 之后与解包验证时各核对一次
+（`Assert-QtPrivateRuntime`）：部署出的这些 DLL 缺失或与清单不符，打包即失败（「部署的 … 与编译时 Qt SDK 不一致，拒绝混用私有 ABI」）。
+清单同时记入 `BUILD-METADATA.json` 的 `qt_private_runtime`。更换或更新 Qt SDK 后须重新配置构建目录，使清单与新 SDK 一致。
+
 ### 3.0 界面翻译
 
 译文文件位于 `src/Desktop/i18n/mentor_recorder_{zh_TW,en,ja}.ts`，源语言为简体中文。
@@ -269,7 +302,7 @@ build\src\Desktop\MentorRecorder.Desktop.exe --screenshot out.png --page 5 --the
 仅 mock 后端可用：`--mock-live entered|matched|none`、`--mock-npcap-missing`、`--mock-adapter-undetermined`（采集服务无法确定网卡而拒绝开始抓包）、
 `--mock-first-run`、`--mock-open-detail`、`--mock-open-edit`、
 `--mock-open-reflection`（对第一条记录打开导随心得对话框）、
-`--mock-calibration observing|ready|blocked|done`（本机校准卡片）、
+`--mock-calibration observing|ready|blocked|done|idle`（本机校准卡片）、
 `--mock-shared fetching|verifying|consent|verified|verified-auditing|verified-proven|imported-published|imported-unpublished|rejected|unavailable|user-rejected|none-for-build|share`
 （校准卡片的共享校准一节；未提供 `--mock-calibration` 时自动补一个观察中或已完成的本机校准，且不执行任何下载。
 `verified-auditing` 为登录时已核实、排本与进本仍在核对；`verified-proven` 为共享档案已在本机完整记录过一次、
@@ -280,7 +313,7 @@ build\src\Desktop\MentorRecorder.Desktop.exe --screenshot out.png --page 5 --the
 不联网，模拟运行从不启动安装程序）、
 `--mock-validation-state waiting|recording|stopping|completed|cancelling|cancelled|failed`（采证轮次的状态；
 `cancelling` / `cancelled` 为正在放弃 / 已放弃等待）、
-`--mock-open-evidence steps|report`（在「捕获诊断」下打开「新区服采证」子页：`steps` 停在当前步骤，`report` 打开已结束一轮的回传说明）。
+`--mock-open-evidence steps|report|identity`（在「捕获诊断」下打开「新区服采证」子页：`steps` 停在当前步骤，`report` 打开已结束一轮的回传说明，`identity` 打开一轮角色识别采证）。
 其余模拟开关见 `MentorRecorder.Desktop.exe --help`。
 两种后端都可用：`--open-detail`、`--open-edit`、`--show-disclosure`、
 `--mock-open-create`（打开「新增遗漏记录」向导）、`--mock-wizard-step 1|2|3`（向导停留的步骤序号）、
@@ -295,8 +328,9 @@ build\src\Desktop\MentorRecorder.Desktop.exe --screenshot out.png --page 5 --the
 
 对真实后端截图需要加上 `--backend ipc`，并将延迟提高到 2500 ms 以上，
 否则首批 `GetStatus` 与 `QueryRuns` 尚未返回即已抓帧。
+这种截图运行从不发送 `SetDisplayTimeZone`，共用的 Collector 中玩家设置的显示时区保持不变。
 
-### 3.5 两个进程：开发期的运行方式
+### 3.4 两个进程：开发期的运行方式
 
 在发布布局中，`MentorRecorder.Collector.exe` 与 `MentorRecorder.Desktop.exe`
 位于**同一目录**（`scripts/build.ps1` 会把 Collector 的输出复制到 `build/src/Desktop/`）。
@@ -365,7 +399,7 @@ Collector 非预期退出时，桌面端按 0.8 s 至 30 s 的指数退避自动
 Get-Process -Name "MentorRecorder*" -ErrorAction SilentlyContinue
 ```
 
-### 3.4 运行时 DLL
+### 3.5 运行时 DLL
 
 MinGW 构建的 Qt 应用在运行时需要 Qt 的 `bin` 目录与 MinGW 的 `bin` 目录位于 `PATH` 上：
 
@@ -415,7 +449,7 @@ Npcap 与 FF14 等状态停留在默认值。
 单独运行 `build.ps1`、`test.ps1` 或 `verify.ps1` 并带 `-Distribution` 时规则相同：`MR_BUILD_DIR` 未设置即使用 `build-distribution\`，
 解析为 `<仓库>\build`（不区分大小写、忽略末尾的斜杠）时在脚本启动时就拒绝，提示与 `package.ps1` 相同；不带 `-Distribution` 时行为不变。
 这样安排是因为 `option()` 会把取值保存在 CMake 缓存中：一个目录一旦以 `OFF` 配置，之后不带该选项的配置与构建仍是正式构建；
-`build.ps1` 每次都显式传入 `-DMR_DEV_BUILD`，手工 `cmake` 与 Qt Creator 则沿用缓存。`build\` 因此始终是开发构建（§3.5 方式 A）。两种口味的差别
+`build.ps1` 每次都显式传入 `-DMR_DEV_BUILD`，手工 `cmake` 与 Qt Creator 则沿用缓存。`build\` 因此始终是开发构建（§3.4 方式 A）。两种口味的差别
 集中在 `src/Desktop/cpp/transport/BuildFlavour.h`，由 `MentorRecorderIpcWire` 编译，管道命名、桌面端库与测试共用同一份定义；
 Collector 没有口味之分。
 
@@ -431,7 +465,7 @@ Collector 没有口味之分。
 开机启动的注册表值 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MentorRecorder` 只属于正式构建：开发构建从不打开
 该注册表键，既不登记自己，也不改写或删除正式安装版登记的值，「开机启动」开关显示为不可用，并说明
 「开发构建不登记开机启动，以免替换已安装版本的开机启动项」（[ui-design.md](ui-design.md) §4.5）。
-手工启动 Collector（§3.5 方式 B）时须自行设置 `MR_DATA_DIR` 与 `--pipe`，否则它服务的是正式管道、写的是正式目录。
+手工启动 Collector（§3.4 方式 B）时须自行设置 `MR_DATA_DIR` 与 `--pipe`，否则它服务的是正式管道、写的是正式目录。
 开发构建的桌面端以 `--pipe` 拉起子进程，后者把租约进程号写入 `serve.<管道名>.pid`（管道名中 `[A-Za-z0-9._-]` 以外的
 字符替换为 `_`），开发构建的桌面端也只读取这个文件，从不读取正式 Collector 的 `serve.pid`。
 
@@ -455,13 +489,15 @@ CTest 项 `MentorRecorderDesktopQtConfFollowsFlavour` 核对构建出的可执�
 
 脚本位于 `scripts/`，除少数 Python 辅助脚本（如 `generate-import-templates.py`）外均以 PowerShell 编写，要求 PowerShell 7（`pwsh`）：
 每个 `.ps1` 首行为 `#Requires -Version 7.0`，在 Windows PowerShell 5.1 中运行会被直接拒绝，而不是在中文 Windows 上因编码
-误读而出错。下表列出直接运行的脚本；`package-runtime.ps1`、`package-version.ps1` 与 `ocr-runtime.ps1` 由其他脚本点源引入，
+误读而出错。下表列出直接运行的脚本；`package-runtime.ps1`、`package-version.ps1`、`ocr-runtime.ps1`、`qtgraphs-runtime.ps1` 与
+`qt-private-runtime.ps1` 由其他脚本点源引入，`bootstrap-qtgraphs.ps1` 由 CMake 配置桌面端时调用（`src/Desktop/cmake/ProjectQtGraphs.cmake`），
 `run-bounded-process.ps1` 由 `tools/` 下的 Python 工具调用。
 
 | 脚本 | 作用 |
 |---|---|
 | `bootstrap.ps1` | 检查 .NET 8 运行时、CMake、Ninja、MinGW、Qt 路径；报告 Npcap 是否安装（**只检测，不下载**） |
 | `build-local-ai-ocr-worker.ps1` | 使用指定的构建 Python 和本地模型生成自包含 CPU OCR；显式传入 `-InstallBuildDependencies` 时才安装固定的构建依赖 |
+| `bootstrap-qtgraphs.ps1` | 由 CMake 调用：准备并校验项目专用 `Qt6Graphs.dll`，部署到桌面端（及测试）输出目录（见 §3「项目专用 QtGraphs 运行库」） |
 | `bootstrap-ocr.ps1` | 校验或复制已构建的固定 OCR 运行目录，核对 SHA256、文件闭包与许可证；不联网、不安装软件、不改 PATH |
 | `build.ps1` | `dotnet build -c Release`；若 `src/Desktop/CMakeLists.txt` 存在则再执行 CMake configure 与 build，将完整的 Collector 及已准备的固定 OCR 目录部署到 Desktop 同目录；未提供 OCR 时明确报告资产部署未执行。默认配置为开发构建（`MR_DEV_BUILD=ON`），`-Distribution` 配置正式构建（§3.7），只由 `package.ps1` 使用；正式构建默认位于 `build-distribution\`（`MR_BUILD_DIR` 可另指），指向开发用的 `build\` 时拒绝运行 |
 | `test.ps1` | 默认完整构建后运行全部 .NET / Qt / QML 测试，并**解析 TRX 报告真实用例数**；`-NoBuild` 复用已有产物 |
@@ -705,12 +741,14 @@ MentorRecorder/
   Qt6*.dll, platforms\, qml\ …      windeployqt 产出
   libgcc_s_seh-1.dll 等             MinGW 运行时
   LICENSE                           GPL-3.0 全文
-  README.md
+  README.md, README.zh-TW.md, README.en.md, README.ja.md, CHANGELOG.md
   BUILD-METADATA.json                构建版本、源码 revision、dirty 状态与验收边界
   SOURCE_CODE.md                    完整对应源码的去处（含 BUILD-METADATA.json 里的 source_commit）
   SHA256SUMS.txt
   THIRD_PARTY_NOTICES.md
   docs\                             用户可读的说明
+  ocr\                              离线截图识别运行目录（见 §4「离线截图识别依赖」）
+  protocol-profiles\                协议档案（不含 synthetic\）
 ```
 
 运行：
@@ -724,9 +762,10 @@ pwsh -File scripts/package.ps1 -Force -Verify   # 再解包运行一次，证明
 
 默认行为：
 
-1. 先做「版本预检」：按 §2 的规则核对 `CHANGELOG.md` 最上方的段落与版本号，并执行
-   `Assert-ReleasedChangelogSectionsUnchanged`，再按 §2 的「正式版本号」规则判断不带后缀的版本号能否在此打包
-   （`-AllowUnsuffixedVersion` 放行），并按 §2 的「已发布的版本号」规则核对这个版本号的 tag（`-AllowReusedVersion` 放行）。
+1. 先做「版本预检」（顺序见 §2「版本预检的顺序」）：按 §2 的规则核对 `CHANGELOG.md` 最上方的段落与版本号，并执行
+   `Assert-ReleasedChangelogSectionsUnchanged`（tag 与已用版本号清单），再按 §2 的「正式版本号」规则判断不带后缀的版本号能否在此打包
+   （`-AllowUnsuffixedVersion` 放行），按 §2 的「先行版的来源」规则判断先行版能否在此打包，
+   并按 §2 的「已发布的版本号」规则核对这个版本号的 tag 与已用版本号清单（`-AllowReusedVersion` 放行）。
    这几项不需要任何构建产物，因此在验证与构建之前进行，不符即打包失败，
    不必等正式口味构建完毕；可执行文件中的版本号仍在装配后由 `Assert-StagedVersion` 核对。
    随后读取一次源码状态（提交号、工作区是否有未提交改动、git 能否回答），再执行
@@ -735,8 +774,10 @@ pwsh -File scripts/package.ps1 -Force -Verify   # 再解包运行一次，证明
 2. 再执行 `scripts/build.ps1 -Distribution` 补齐构建产物，并对 `<构建目录>\src\Desktop\MentorRecorder.Desktop.exe` 执行
    `Assert-DesktopExecutable`（见 §5.1）；随后执行
    `dotnet publish src/Collector/MentorRecorder.Collector.csproj -r win-x64 --self-contained true`。
-3. 复用 `<构建目录>\src\Desktop\MentorRecorder.Desktop.exe`，对其运行 `windeployqt --release --compiler-runtime --no-translations --no-ffmpeg --exclude-plugins ffmpegmediaplugin`
+3. 复用 `<构建目录>\src\Desktop\MentorRecorder.Desktop.exe`，对其运行 `windeployqt --compiler-runtime --no-translations --no-ffmpeg --exclude-plugins ffmpegmediaplugin`，
+   另加 QtGraphs 的部署参数与 `--qmldir <QML 源码目录>`，使 windeployqt 按桌面端的 QML 导入收集模块
    （在线语音只播放 WAV，只需要 Windows 多媒体后端，见 [third-party-licenses.md](third-party-licenses.md) §3）。
+   随后按 §3「Qt 私有接口运行时」核对私有接口 DLL，并恢复、校验项目专用 `Qt6Graphs.dll`。
 4. 若 `windeployqt` 未补齐 MinGW 运行时，则显式复制 `libgcc_s_seh-1.dll`、`libstdc++-6.dll`、`libwinpthread-1.dll`。
 5. 显式补入 `platforms\qoffscreen.dll`，保证发布包中的 `--screenshot` 离屏验收入口可运行。
 6. 输出 `MentorRecorder-<version>-win-x64\`（Debug 配置为 `MentorRecorder-<version>-debug-win-x64\`）、同名 `.zip` 与 `.zip.sha256`。默认拒绝覆盖，只有显式指定 `-Force` 才替换同名产物。同版本的 `MentorRecorder-<version>-setup.exe` 与其 `.sha256` 同样算作本次运行的产物：即使本次不生成安装器（`-NoInstaller`，或本机没有 Inno Setup），它们存在时也要求 `-Force`，并在打包开始时被删除，以免上一次的安装器留在新 zip 旁边、被当作它的安装器。目录名包含版本号是有意设计：早期命名不含版本，未加 `-Force` 的重新打包会让上一个版本的目录原样留在原地。`<version>` 是完整版本号，先行版因此得到 `MentorRecorder-1.4.0-beta.1-win-x64\` 与 `MentorRecorder-1.4.0-beta.1-setup.exe`，与正式版的产物不会重名。
@@ -744,14 +785,21 @@ pwsh -File scripts/package.ps1 -Force -Verify   # 再解包运行一次，证明
 7. synthetic profile 保留在开发与测试构建目录中，不进入发布包；发布包只安装真实区域目录中的档案与 fail-closed 占位。
 8. 对暂存目录执行三组断言：`Assert-NoForbiddenPayload`（禁止内容）、`Assert-MultimediaLayout`
    （`multimedia\` 只有 `windowsmediaplugin.dll`，任何位置都没有 FFmpeg）与 `Assert-RequiredContent`（必需文件）。
+9. 最后一步「已用版本号」：未使用 `-SkipVerify` 时把 `<版本号> <提交>[+dirty]` 追加到 `scripts/released-versions.txt`；
+   使用 `-SkipVerify` 时只打印应追加的一行（规则见 §2「已用版本号清单」）。
 
 ### 5.1 内容断言
 
 **必须包含**：`MentorRecorder.Collector.exe`、`MentorRecorder.Desktop.exe`、`Qt6Multimedia.dll`、
 `multimedia\windowsmediaplugin.dll`、`LICENSE`、
-`THIRD_PARTY_NOTICES.md`、`README.md`、`SOURCE_CODE.md`、`BUILD-METADATA.json`、
+`THIRD_PARTY_NOTICES.md`、`README.md`、`README.zh-TW.md`、`README.en.md`、`README.ja.md`、`CHANGELOG.md`、`SOURCE_CODE.md`、`BUILD-METADATA.json`、
 `SHA256SUMS.txt`、`docs\`（含 `privacy-boundary.md`、`third-party-licenses.md`、
 `release-checklist.md`）、`ocr\OCR-DEPENDENCIES.json`；`ocr\` 另须按固定清单通过离线 OCR 运行目录的核对（`Assert-OcrRuntime`）。
+
+`docs\` 的内容取自 git 索引中受版本管理的文档（`git ls-files docs/`，排除 `docs/diagrams/`、`docs/plans/`、`docs/reviews/`），
+内容取工作区中的文件（`Copy-TrackedDocumentation`）。git 索引不可读、且显式使用 `-AllowReusedVersion` 时，改用
+`scripts/package-docs.txt` 中列出的文档；`tools/package-verification/test_release_paths.py` 要求该清单与上述 `git ls-files`
+结果逐行一致，新增或删除受版本管理的文档时须同步更新该清单。
 
 **必须不包含**：`deucalion*`、`oo2net*.dll`、`wpcap.dll` / `Packet.dll` / `*npcap*`、
 `ffxiv.exe` / `ffxiv_dx11.exe`（按完整文件名匹配）、`*.pcap` / `*.pcapng`、
@@ -906,19 +954,31 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
   所有者改为 Administrators，并清除其显式授权，使其只继承上述 ACL——安装之前由其他账户放入的
   文件因此不能保留原属主或自带的授权。随后即被 `[InstallDelete]` 删除的 `*.dll`、`qt.conf` 与 `qt6.conf` 跳过。
   处理每个文件之前先读取其硬链接数：文件是重解析点、另有硬链接，或链接数无法读取时，安装停止并指出该文件，
-  不删除也不改动任何内容。允许留下的子文件夹分两类：代码与资源目录不在 ssInstall 删除，而是由 `[InstallDelete]`
-  首条目的 `BeforeInstall`（`ClearCodeDirectories`）在该段落执行之前整个删除（遇到链接只删除链接本身，不进入链接
-  所指的位置），再由 `[Files]` 重新建立，随之继承新的 ACL。放在这里是因为安装程序按用户在准备页的选择关闭仍在运行
-  的本软件（Restart Manager）发生在安装过程开始时——在 ssInstall 之后、`[InstallDelete]` 之前（Inno Setup 源码
-  `PerformInstall`）——而界面程序正占用着这些文件夹里的 Qt 插件：1.8.0-beta.1 在 ssInstall 清理，早于关闭，
-  本软件运行时升级必定停在 `imageformats`。用户在准备页选择不关闭本软件，或自动关闭失败后选择忽略时，本软件仍在
-  运行，这一步同样删不掉它占用的插件文件夹，安装停止并指出该文件夹，提示关闭本软件后重新运行安装程序；安装程序
-  不会自行结束本软件。`[InstallDelete]` 删除失败时并不报错，因此这一步删除之后仍然存在的文件夹——例如其他账户事先
-  建立、设置为管理员无法删除的同名文件夹——同样使安装停止并指出该文件夹，由用户删除后重新运行安装程序；此时已删除的
-  其他代码与资源目录在重新安装时恢复。在这个位置停止要走安装程序自己的取消路径（`BeforeInstall` 过程抛出的异常会被
-  Inno Setup 吞掉）：`WizardForm.Close` 触发取消，`CancelButtonClick` 免去“退出安装程序吗”的询问，安装程序在
-  `[InstallDelete]` 之后、`[Files]` 之前中止，没有写入任何文件；`/VERYSILENT` 或 `/NOCANCEL` 下取消路径不可用时，
-  `[Files]` 条目的 `Check`（`CodeFoldersCleared`）抛出异常，同样在写入任何文件之前中止。`note-images` 见下。
+  不删除也不改动任何内容。允许留下的子文件夹分两类：代码与资源目录（`[InstallDelete]` 整个清除之列）与下述 `note-images`。
+  **升级事务。** 代码与资源目录不在 ssInstall 处理，而是在安装程序按用户在准备页的选择关闭仍在运行的本软件（Restart Manager）
+  之后处理：Restart Manager 发生在安装过程开始时——在 ssInstall 之后、`[InstallDelete]` 之前（Inno Setup 源码 `PerformInstall`）——
+  而界面程序正占用着这些文件夹里的 Qt 插件。`[InstallDelete]` 首条目的 `BeforeInstall`（`ArmUpgradeBackup`）启用这一步，
+  随后展开该条目名称时由 `StagePreviousPayload` 新建 `{app}\.mr-upgrade-previous`（已存在同名对象时不复用，直接失败），
+  为它设置只有 Administrators 与 SYSTEM 可访问的受保护 ACL，再把旧版本的内容逐项**改名移入**该文件夹：`[InstallDelete]`
+  清除之列的每个代码与资源目录（是链接时移动链接本身，从不进入链接所指的位置）、直接位于 `{app}` 的 `*.dll`、`qt.conf` 与
+  `qt6.conf`、旧的外部应用程序清单、`installer-language.ini`，以及发布目录中其他直接位于根目录的文件。只改名、不复制，
+  同一卷内的改名把旧模块移出所有可执行文件与插件的搜索路径。任何一项无法移动（例如用户在准备页选择不关闭本软件，
+  其插件仍被占用）时，安装以 `UpgradeMoveFailed` 停止并指出该文件或文件夹；这一异常在名称展开时抛出，`/VERYSILENT`、
+  `/NOCANCEL` 下同样在 `[InstallDelete]` 删除任何内容之前中止安装。随后由 `[Files]` 写入新版本，新文件继承受保护的 ACL。
+  安装结束时（`DeinitializeSetup`）：
+  - 安装未完成（失败或取消）时，已移入的各项按相反顺序移回原处，先删除同名的新内容；全部移回后删除空的备份文件夹。
+    移回失败时提示「请保留该文件夹」（`UpgradeBackupRemaining`），旧文件留在 `.mr-upgrade-previous` 中，此后的安装程序在
+    目录页与 ssInstall 都因该文件夹存在而拒绝，直到用户处理该文件夹。
+  - 安装已完成时删除整个备份。其中仍有文件被占用而删不掉时（例如在准备页选择不关闭、仍在运行的旧版本），不提示用户：
+    安装程序在备份中写入标记文件 `.mr-upgrade-committed`，在 Setup 日志中记录 `Superseded files remain at …`，并以
+    `MoveFileExW(…, MOVEFILE_DELAY_UNTIL_REBOOT)` 把剩余内容登记为下次启动 Windows 时删除（子项先于所在文件夹；链接立即按链接删除，
+    删不掉时才登记，从不列举链接之后的内容）。
+  下一次安装（包括软件内更新）在 ssInstall 保护 `{app}` 之后、检查未知子文件夹之前（`ProtectInstallDirectory` 第 4a 步，
+  `RemoveLeftoverUpgradeBackup`）删除这种已退役的备份，前提是以下条件全部成立：`{app}` 正是本软件卸载项登记的安装位置；
+  `.mr-upgrade-previous` 是真实的文件夹而不是链接；标记文件存在且不是链接；该文件夹的 ACL 恰为上述只限管理员的 ACL。
+  其中的文件仍被占用时，安装以 `UpgradeBackupInUse` 停止，提示重新启动电脑后重新运行安装程序（重启时的删除已在退役时登记）。
+  不满足这些条件的同名文件夹（移回失败留下的备份或来历不明的文件夹）不被删除，安装照旧以「请保留该文件夹」拒绝。
+  `note-images` 见下。
   `note-images` 是唯一允许普通用户写入的子文件夹。它不存在时由安装程序创建；它若是指向别处的链接，
   安装停止并提示删除该链接，以免写入权限落到链接所指的位置。它的所有者同样设为 Administrators，ACL 同样以
   不向已有文件传播的方式替换为受保护的访问控制列表——Administrators 与 SYSTEM 完全控制、Users 修改，可向下继承；其中已有的
@@ -927,7 +987,7 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
   上述任一步失败（例如该位置不是本机 NTFS 磁盘），或 `{app}` 是链接或磁盘根目录，安装即停止并说明原因。
   两个文件夹最终的 ACL 会以 `icacls` 列表的形式写入 Setup 日志。`.iss` 另以 `RedirectionGuard=yes` 在
   Windows 11 与 Windows 10 22H2 上阻止安装与卸载程序跟随非提升进程创建的链接；更早的系统靠上述自行检查。
-- **`[InstallDelete]` 在复制文件之前清除旧内容。** 各代码与资源子文件夹此时已由上一条的删除步骤删除，
+- **`[InstallDelete]` 在复制文件之前清除旧内容。** 各代码与资源子文件夹此时已由上一条的升级事务移入备份，
   `[InstallDelete]` 仍列出它们，`package.ps1` 据此核对发布的每个子文件夹都在清除之列。此外还删除直接位于 `{app}` 的
   全部 `*.dll`、`qt.conf` 与 `qt6.conf`：安装包不附带这两个配置文件，自带的 DLL 随后照常写回，安装之前被放入该文件夹的
   DLL、`qt.conf` 或 `qt6.conf` 因此不会被程序加载（两者同时存在时 Qt 6 优先读取 `qt6.conf`，只删 `qt.conf` 不足以防范）。
@@ -943,8 +1003,8 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
 - **这项保护的范围。** 它针对的是安装文件夹自身，以下情形不在其内，与不受信任的用户共用的电脑应安装到
   `Program Files`：上级目录若允许普通用户删除或重命名其中的条目（例如对 Users 授予完全控制的数据盘根目录），
   其他本机用户仍可在软件未运行时把整个安装文件夹改名并换成自己的文件夹；`[InstallDelete]` 的删除失败时
-  Setup 不报错：被其他进程占用而删不掉的外来 DLL 会留在原处（代码与资源目录不在此列：删不掉时安装停止，
-  见上）；从文件夹可被任何用户写入的 1.5.0 升级时，
+  Setup 不报错，但它要清除的代码与资源目录、直接位于 `{app}` 的 DLL 与配置文件此前已由升级事务移入备份，
+  移不走时安装停止（见上）；从文件夹可被任何用户写入的 1.5.0 升级时，
   原有的卸载日志 `unins000.dat` 会被沿用一次。
   上级目录允许普通用户新建条目时，其他本机用户还可以在其中放入 `lib\libQt6Core.a`（默认安装位置对应 `D:\lib`），
   使 Qt 把上级目录当作前缀、先于安装文件夹加载其中的插件与 QML 模块；这类文件位于 `{app}` 之外，也可以在安装之后放入，

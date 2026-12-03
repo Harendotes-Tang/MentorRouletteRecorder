@@ -148,6 +148,7 @@ ApplicationWindow {
         padding: 24
         background: DialogFrame {}
         header: Label {
+            textFormat: Text.PlainText
             text: recordingAlert.title
             color: Theme.textPrimary
             font.pixelSize: Theme.dialogTitleSize(18)
@@ -843,6 +844,7 @@ ApplicationWindow {
                         // 版本号常驻标题栏：确认所用版本无需查看安装包或导出诊断报告。
                         Text {
                             objectName: "titleBarVersion"
+                            textFormat: Text.PlainText
                             text: "v" + Runtime.app.appVersion
                             color: Theme.titlebarTextSecondary
                             font.pixelSize: Theme.fs(11)
@@ -1150,6 +1152,7 @@ ApplicationWindow {
                                     Text {
                                         // Room for 4 CJK characters at 11 px (当前场次).
                                         Layout.preferredWidth: 46
+                                        textFormat: Text.PlainText
                                         text: statusRow.modelData.key
                                         color: Theme.textSecondary
                                         font.pixelSize: Theme.fs(11)
@@ -1162,6 +1165,7 @@ ApplicationWindow {
                                     // line rather than an ellipsis.
                                     Text {
                                         Layout.fillWidth: true
+                                        textFormat: Text.PlainText
                                         text: statusRow.modelData.value
                                         color: Theme.textPrimary
                                         font.pixelSize: Theme.fs(11)
@@ -1512,6 +1516,7 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 Layout.maximumWidth: 260
+                textFormat: Text.PlainText
                 text: Runtime.app.recovery.error.length > 0 ? Runtime.app.recovery.error : qsTr("已收起到待处理，记录和草稿已保留")
                 color: Theme.textPrimary
                 font.pixelSize: Theme.fs(12.5)
@@ -1571,6 +1576,7 @@ ApplicationWindow {
         header: RowLayout {
             Label {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: feedbackDialog.title
                 color: Theme.textPrimary
                 font.pixelSize: Theme.dialogTitleSize(18)
@@ -1795,6 +1801,7 @@ ApplicationWindow {
 
             Text {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: window.reasonDialogHint(window.reasonAction)
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(13)
@@ -1815,6 +1822,7 @@ ApplicationWindow {
 
             Text {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: window.reasonDialogError
                 visible: text.length > 0
                 color: Theme.red

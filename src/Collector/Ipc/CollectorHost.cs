@@ -428,11 +428,11 @@ public sealed class CollectorHost : IDisposable
                     ["overflow"] = snapshot.Evidence?.Overflow,
                 });
             };
-            // The CN clear: that it was seen, for which run, and how long before the exit - nothing
+            // The clear (CN and GLOBAL): that it was seen, for which run, and how long before the exit - nothing
             // about the message itself (duty-result brief, decision 7).
             pipeline.DutyClearObserved += note =>
                 _logger.Write(LogLevel.Info, "protocol", note.LogEvent, note.LogFields());
-            // The CN duty-start signals: which one decided how the player got into the duty, and
+            // The duty-start signals (CN and GLOBAL): which one decided how the player got into the duty, and
             // the time limit or time left it carried - nothing about the message itself.
             pipeline.DutyStartObserved += note =>
                 _logger.Write(LogLevel.Info, "protocol", note.LogEvent, note.LogFields());

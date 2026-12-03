@@ -200,6 +200,10 @@ void ExportController::exportDiagnosticsReport()
         return;
     }
 
+    // The save dialog runs its own event loop, as in exportRuns: this object or
+    // its backend may be gone or replaced when it returns.
+    const QPointer<ExportController> guard(this);
+    const auto backend = m_backend;
     bool replace = false;
     const QString target = chooseExportPath(
         QStringLiteral("mentor_diagnostics_")
@@ -209,10 +213,14 @@ void ExportController::exportDiagnosticsReport()
     // Empty means the user closed the dialog. The contract would read an
     // omitted target_path as "the managed folder", which is not what somebody
     // who just pressed 取消 asked for.
-    if (target.isEmpty())
+    if (!guard || !backend || target.isEmpty())
         return;
+    if (backend != m_backend) {
+        Q_EMIT toastRequested(tr("诊断报告导出失败：后台服务已切换。"));
+        return;
+    }
 
-    m_backend->exportDiagnosticsReport(target, replace)
+    backend->exportDiagnosticsReport(target, replace)
         ->whenDone(this, [this](bool ok, const QVariantMap &payload, const QString &code,
                                 const QString &message) {
             if (!ok) {

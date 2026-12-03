@@ -15,6 +15,7 @@
 #include "MockBackend.h"
 
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -359,12 +360,14 @@ QJsonValue authorId(const QJsonObject &entry)
     return entry.value(QStringLiteral("author")).toObject().value(QStringLiteral("id"));
 }
 
-/// The source links available locally or being installed in this transaction.
-QJsonArray installedLinks(const QJsonArray &local, const QJsonObject &draft, const QSet<QString> &installing)
+/// The source links available locally or being installed in this transaction, judged against
+/// `published`, the library the change reads (CommunityWorkspace.InstalledLinks).
+QJsonArray installedLinks(const QJsonArray &local, const QJsonObject &draft, const QSet<QString> &installing,
+                          const QJsonArray &published)
 {
     QJsonArray kept;
     for (const QJsonValue &link : draft.value(QStringLiteral("links")).toArray()) {
-        const auto target = publishedEntry(seededPublic(), link.toString());
+        const auto target = publishedEntry(published, link.toString());
         if (!target.isEmpty() && !withdrawn(target)
             && (installing.contains(link.toString()) || rowIndex(local, link.toString()) >= 0))
             kept.append(link);
@@ -372,9 +375,28 @@ QJsonArray installedLinks(const QJsonArray &local, const QJsonObject &draft, con
     return kept;
 }
 
+/// CommunityWorkspace.MergeLinks, the links of a "keep" update: a link the player removed stays
+/// removed, one they added stays, one new in the source is added, and one the source dropped that
+/// the player never touched is dropped. Without a personal edit it is the source's list.
+QStringList mergeLinks(const QStringList &adopted, const QStringList &local, const QStringList &offered)
+{
+    if (local == adopted)
+        return offered;
+    QStringList merged;
+    for (const QString &link : local) {
+        if (offered.contains(link) || !adopted.contains(link))
+            merged << link;
+    }
+    for (const QString &link : offered) {
+        if (!adopted.contains(link) && !merged.contains(link))
+            merged << link;
+    }
+    return merged;
+}
+
 /// CommunityWorkspace.AddMissing: the entries not here yet, unless an entry that is here was not
 /// taken from the same author's public entry.
-QJsonObject addMissing(QJsonArray &local, const QList<QJsonObject> &items)
+QJsonObject addMissing(QJsonArray &local, const QList<QJsonObject> &items, const QJsonArray &published)
 {
     QList<QJsonObject> missing;
     for (const QJsonObject &item : items) {
@@ -401,13 +423,107 @@ QJsonObject addMissing(QJsonArray &local, const QList<QJsonObject> &items)
     // copy holds the content alone and the published fields stay with `upstream`.
     for (auto it = missing.crbegin(); it != missing.crend(); ++it) {
         QJsonObject draft = draftOf(*it);
-        const auto links = installedLinks(local, draft, installing);
+        const auto links = installedLinks(local, draft, installing, published);
         draft.insert(QStringLiteral("links"), links);
         QJsonObject row = localRow(draft, 0, false);
         row.insert(QStringLiteral("source_links"), links);
         row.insert(QStringLiteral("upstream"), *it);
         local.prepend(row);
     }
+    return status("installed");
+}
+
+/// CommunityWorkspace.ImportFile: a file 导出 wrote ({ schema_version: 1, items: [1 to 20 rows of
+/// content, position, favorite, upstream] }) adds its rows, all or none. A malformed file or row
+/// sets `thrown` (the Collector's FormatException: no receipt). Close to the Collector, not equal:
+/// duplicate JSON keys are not detected, and a published `upstream` is checked by its content and
+/// the presence of its author.
+QJsonObject importFile(QJsonArray &local, const QJsonObject &payload, bool *thrown)
+{
+    const auto refuse = [thrown](const QString &value) {
+        *thrown = true;
+        return status(value);
+    };
+    QString text;
+    if (!textValue(payload, QStringLiteral("file"), 700'000, true, false, &text))
+        return refuse(QStringLiteral("invalid_file"));
+    const QByteArray bytes = text.toUtf8();
+    if (bytes.size() > 700'000)
+        return refuse(QStringLiteral("invalid_file"));
+    QJsonParseError error{};
+    const QJsonDocument document = QJsonDocument::fromJson(bytes, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject())
+        return refuse(QStringLiteral("invalid_json"));
+    const QJsonObject file = document.object();
+    int number = 0;
+    const QJsonArray rows = file.value(QStringLiteral("items")).toArray();
+    if (file.size() != 2 || !integerValue(file.value(QStringLiteral("schema_version")), &number) || number != 1
+        || !file.value(QStringLiteral("items")).isArray() || rows.isEmpty() || rows.size() > 20)
+        return refuse(QStringLiteral("invalid_file"));
+    QList<QJsonObject> imported;
+    QSet<QString> ids;
+    for (const QJsonValue &value : rows) {
+        const QJsonObject row = value.toObject();
+        if (!value.isObject() || row.size() != 4)
+            return refuse(QStringLiteral("invalid_file"));
+        if (!row.value(QStringLiteral("content")).isObject())
+            return refuse(QStringLiteral("invalid_content"));
+        const QJsonObject draft = row.value(QStringLiteral("content")).toObject();
+        if (const QString problem = draftError(draft, {}); !problem.isEmpty())
+            return refuse(problem);
+        const QJsonValue upstream = row.value(QStringLiteral("upstream"));
+        if (upstream.isObject()) {
+            const QJsonObject source = upstream.toObject();
+            const QJsonObject sourceDraft = draftOf(source);
+            if (!draftError(sourceDraft, sourceDraft).isEmpty()
+                || (sourceDraft.value(QStringLiteral("type")) == QLatin1String("macro")
+                    && !macroError(sourceDraft.value(QStringLiteral("body")).toString(), QStringLiteral("macro"), 15).isEmpty())
+                || !source.value(QStringLiteral("author")).isObject())
+                return refuse(QStringLiteral("invalid_upstream"));
+            if (source.value(QStringLiteral("type")) != draft.value(QStringLiteral("type")))
+                return refuse(QStringLiteral("invalid_type"));
+        } else if (!row.contains(QStringLiteral("upstream")) || !upstream.isNull()) {
+            return refuse(QStringLiteral("invalid_file"));
+        }
+        int position = 0;
+        if (!integerValue(row.value(QStringLiteral("position")), &position) || position < -9999 || position > 9999)
+            return refuse(QStringLiteral("invalid_position"));
+        if (!row.value(QStringLiteral("favorite")).isBool())
+            return refuse(QStringLiteral("invalid_favorite"));
+        const QString id = draft.value(QStringLiteral("id")).toString();
+        if (ids.contains(id))
+            return refuse(QStringLiteral("duplicate_id"));
+        ids.insert(id);
+        QJsonObject stored = localRow(draft, position, row.value(QStringLiteral("favorite")).toBool());
+        if (upstream.isObject())
+            stored.insert(QStringLiteral("upstream"), upstream);
+        imported.append(stored);
+    }
+    const auto typeOf = [&](const QString &id) -> QJsonValue {
+        for (const QJsonObject &row : imported) {
+            if (row.value(QStringLiteral("content")).toObject().value(QStringLiteral("id")).toString() == id)
+                return row.value(QStringLiteral("content")).toObject().value(QStringLiteral("type"));
+        }
+        const int index = rowIndex(local, id);
+        // A default QJsonValue is Null, not Undefined: name the missing target explicitly.
+        return index >= 0 ? contentAt(local, index).value(QStringLiteral("type")) : QJsonValue(QJsonValue::Undefined);
+    };
+    for (const QJsonObject &row : imported) {
+        const QJsonObject item = row.value(QStringLiteral("content")).toObject();
+        for (const QJsonValue &link : item.value(QStringLiteral("links")).toArray()) {
+            const QJsonValue type = typeOf(link.toString());
+            if (type.isUndefined() || type == item.value(QStringLiteral("type")))
+                return status("invalid_links");
+        }
+    }
+    for (const QString &id : ids) {
+        if (rowIndex(local, id) >= 0)
+            return status("local_conflict");
+    }
+    if (local.size() + imported.size() > MaxLocalEntries)
+        return status("local_limit");
+    for (auto it = imported.crbegin(); it != imported.crend(); ++it)
+        local.prepend(*it);
     return status("installed");
 }
 
@@ -434,6 +550,8 @@ QJsonObject communityChange(QJsonArray &local, const QJsonArray &published, bool
         return isId(*out) ? QString() : QStringLiteral("invalid_id");
     };
 
+    if (action == QLatin1String("import_file"))
+        return importFile(local, payload, thrown);
     if (action == QLatin1String("save")) {
         const QJsonValue contentValue = payload.value(QStringLiteral("content"));
         if (!contentValue.isObject())
@@ -543,7 +661,7 @@ QJsonObject communityChange(QJsonArray &local, const QJsonArray &published, bool
     if (action == QLatin1String("install")) {
         if (rowIndex(local, id) >= 0)
             return status("already_installed");
-        return addMissing(local, items);
+        return addMissing(local, items, published);
     }
     const QJsonObject remote = items.constFirst();
     QString localId = id;
@@ -574,24 +692,45 @@ QJsonObject communityChange(QJsonArray &local, const QJsonArray &published, bool
         return refuse(QStringLiteral("invalid_mode"));
     QJsonObject draft = draftOf(remote);
     draft.insert(QStringLiteral("id"), localId);
-    if (const QJsonObject installed = addMissing(local, items.mid(1));
-        installed.value(QStringLiteral("status")).toString() != QLatin1String("installed"))
-        return installed;
-    const auto sourceLinks = installedLinks(local, remote, {});
-    draft.insert(QStringLiteral("links"), sourceLinks);
+    // The links the source now offers (withdrawn targets left out), in its order; remembered as
+    // adopted even when the player's own links leave some out (CommunityWorkspace.Apply).
+    QStringList offered;
+    for (const QJsonObject &item : items.mid(1))
+        offered << item.value(QStringLiteral("id")).toString();
+    QStringList links = offered;
     if (mode == QLatin1String("keep")) {
         // What the player changed since adopting the source stays theirs.
         const QJsonObject content = old.value(QStringLiteral("content")).toObject();
         for (const char *field : DraftFields) {
             const QString key = QString::fromLatin1(field);
-            const QJsonValue previous = key == QLatin1String("links") && old.contains(QStringLiteral("source_links"))
-                ? old.value(QStringLiteral("source_links")) : basis.value(key);
-            if (previous != content.value(key))
+            if (key != QLatin1String("links") && basis.value(key) != content.value(key))
                 draft.insert(key, content.value(key));
         }
+        const QJsonValue adoptedValue = old.contains(QStringLiteral("source_links")) && !old.value(QStringLiteral("source_links")).isNull()
+            ? old.value(QStringLiteral("source_links")) : basis.value(QStringLiteral("links"));
+        const auto strings = [](const QJsonValue &value) {
+            QStringList out;
+            for (const QJsonValue &entry : value.toArray())
+                out << entry.toString();
+            return out;
+        };
+        links = mergeLinks(strings(adoptedValue), strings(content.value(QStringLiteral("links"))), offered);
+        if (links.size() > 10)
+            return status("merge_link_limit");
     }
+    // Only the entries the updated draft links to are installed: a linked entry the player deleted
+    // or unlinked is not brought back (audit 2026-12-02, R1-1).
+    QList<QJsonObject> wanted;
+    for (const QJsonObject &item : items.mid(1)) {
+        if (links.contains(item.value(QStringLiteral("id")).toString()))
+            wanted.append(item);
+    }
+    if (const QJsonObject installed = addMissing(local, wanted, published);
+        installed.value(QStringLiteral("status")).toString() != QLatin1String("installed"))
+        return installed;
+    draft.insert(QStringLiteral("links"), QJsonArray::fromStringList(links));
     QJsonObject row = old;
-    row.insert(QStringLiteral("source_links"), sourceLinks);
+    row.insert(QStringLiteral("source_links"), QJsonArray::fromStringList(offered));
     row.insert(QStringLiteral("content"), draft);
     row.insert(QStringLiteral("revision"), revision + 1);
     row.insert(QStringLiteral("upstream"), remote);
@@ -600,7 +739,75 @@ QJsonObject communityChange(QJsonArray &local, const QJsonArray &published, bool
     return status("updated");
 }
 
+/// The account the mock signs in as.
+QJsonObject mockGithubAccount()
+{
+    return {{QStringLiteral("login"), QStringLiteral("fixture")}, {QStringLiteral("id"), 123}};
+}
+
 } // namespace
+
+QJsonObject MockBackend::communitySubmissionProblems(const QJsonObject &payload) const
+{
+    const QJsonArray items = payload.value(QStringLiteral("items")).toArray();
+    if (items.isEmpty() || items.size() > 20)
+        return {};
+    const QJsonValue authorValue = payload.value(QStringLiteral("author_id"));
+    const bool knownAccount = authorValue.isDouble();
+    QJsonArray refused;
+    for (const QJsonValue &node : items) {
+        const QJsonObject draft = node.toObject();
+        if (!draft.value(QStringLiteral("id")).isString())
+            continue;
+        const QString id = draft.value(QStringLiteral("id")).toString();
+        const QString title = draft.value(QStringLiteral("title")).toString().left(120);
+        const QVariantMap titleArgs{{QStringLiteral("title"), title}};
+        QString problem;
+        CollectorSentence reason;
+        // CommunityContent.Validate as the Issue block applies it: every field held to the newer
+        // character rule, and a macro to 15 lines.
+        QString error = draftError(draft, {});
+        if (error.isEmpty() && draft.value(QStringLiteral("type")).toString() == QLatin1String("macro"))
+            error = macroError(draft.value(QStringLiteral("body")).toString(), QStringLiteral("macro"), 15);
+        if (error == QLatin1String("macro_lines")) {
+            problem = error;
+            reason = collectorSentence("community.submission.macro_too_long", titleArgs);
+        } else if (!error.isEmpty() && draftError(draft, draft).isEmpty()) {
+            // Only the newer character rule refuses it (CommunityContent.NewlyRefused).
+            problem = QStringLiteral("invalid_characters");
+            reason = collectorSentence("community.submission.invalid_characters", titleArgs);
+        } else if (!error.isEmpty()) {
+            problem = error;
+            reason = collectorSentence("community.submission.entry_invalid", titleArgs);
+        }
+        // An edited copy of an entry another account published keeps that entry's ID; only that
+        // account may revise it. As in CommunityWorkspace.SubmissionProblems, the copy is held back
+        // only when its source names a publisher and a different account is signed in; without a
+        // known account it goes to the publisher, which refuses that entry alone.
+        const int index = rowIndex(m_communityLocal, id);
+        const QJsonObject upstream = index >= 0
+            ? m_communityLocal.at(index).toObject().value(QStringLiteral("upstream")).toObject() : QJsonObject();
+        if (problem.isEmpty() && upstream.value(QStringLiteral("id")).toString() == id && draftOf(upstream) != draft
+            && upstream.value(QStringLiteral("author")).isObject() && knownAccount
+            && authorId(upstream).toInteger() != authorValue.toInteger()) {
+            problem = QStringLiteral("not_original_author");
+            reason = collectorSentence("community.submission.not_original_author",
+                {{QStringLiteral("title"), title},
+                 {QStringLiteral("author"), upstream.value(QStringLiteral("author")).toObject()
+                                                .value(QStringLiteral("login")).toString().left(39)}});
+        }
+        if (problem.isEmpty())
+            continue;
+        refused.append(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("title"), title},
+                                   {QStringLiteral("problem"), problem}, {QStringLiteral("message"), reason.chinese},
+                                   {QStringLiteral("message_ref"), reason.ref}});
+    }
+    if (refused.isEmpty())
+        return {};
+    QJsonObject result = status("items_refused");
+    result.insert(QStringLiteral("items"), refused);
+    return result;
+}
 
 QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
 {
@@ -691,7 +898,7 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
     }
     const bool install = action == QLatin1String("install") || action == QLatin1String("apply");
     if (install || action == QLatin1String("save") || action == QLatin1String("delete")
-        || action == QLatin1String("fork")) {
+        || action == QLatin1String("fork") || action == QLatin1String("import_file")) {
         // CommunityWorkspace.Change reads the entry id of install and apply before anything else.
         if (install && !isId(id))
             return status("invalid_id");
@@ -738,6 +945,12 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
     }
     if (action == QLatin1String("issue_status"))
         return status(payload.value(QStringLiteral("issue")).toInt() == 128 ? "published" : "processing");
+    // CommunityWorkspace.SubmissionProblems, before the Issue block is built or GitHub reached:
+    // each entry the library would refuse is named with its reason, and nothing is sent.
+    if (action == QLatin1String("prepare_issue") || action == QLatin1String("submit")) {
+        if (const QJsonObject refused = communitySubmissionProblems(payload); !refused.isEmpty())
+            return refused;
+    }
     if (action == QLatin1String("prepare_issue")) {
         QJsonObject result = status("prepared");
         result.insert(QStringLiteral("body"), QStringLiteral("mock submission"));
@@ -758,7 +971,34 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
         result.insert(QStringLiteral("body"), QStringLiteral("mock withdrawal ") + named.join(QLatin1Char(',')));
         return result;
     }
+    // CommunityGithub ends an authorization or the account before it asks whether an App is
+    // configured, so these two are answered in every build.
+    if (action == QLatin1String("sign_out")) {
+        m_communitySignedIn = false;
+        m_communityLiked.clear();
+        return status("signed_out");
+    }
+    if (action == QLatin1String("cancel"))
+        return status("cancelled");
     if (m_communityGithubConfigured) {
+        if (action == QLatin1String("account")) {
+            if (!m_communitySignedIn)
+                return status("signed_out");
+            auto result = status("signed_in");
+            result.insert(QStringLiteral("account"), mockGithubAccount());
+            return result;
+        }
+        if (action == QLatin1String("submit")) {
+            // CommunityGithub.SubmitAsync: the signed-in account, and the one the preview named.
+            if (!m_communitySignedIn)
+                return status("signed_out");
+            if (payload.value(QStringLiteral("author_id")).toInteger(-1)
+                != mockGithubAccount().value(QStringLiteral("id")).toInteger())
+                return status("account_changed");
+            QJsonObject result = status("submitted");
+            result.insert(QStringLiteral("issue"), 129);
+            return result;
+        }
         if (action == QLatin1String("sign_in")) {
             auto result = status("authorizing");
             result.insert(QStringLiteral("user_code"), QStringLiteral("ABCD-1234"));
@@ -768,8 +1008,7 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
         if (action == QLatin1String("poll")) {
             m_communitySignedIn = true;
             auto result = status("signed_in");
-            result.insert(QStringLiteral("account"), QJsonObject{{QStringLiteral("login"), QStringLiteral("fixture")},
-                                                                {QStringLiteral("id"), 123}});
+            result.insert(QStringLiteral("account"), mockGithubAccount());
             return result;
         }
         if (action == QLatin1String("like_state") || action == QLatin1String("like_set")) {
@@ -789,10 +1028,6 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
             return result;
         }
     }
-    if (action == QLatin1String("account"))
-        return status("signed_out");
-    if (action == QLatin1String("import_file"))
-        return status("invalid_file");
     return status("app_not_configured");
 }
 

@@ -78,6 +78,7 @@ ColumnLayout {
         objectName: "floatingEmptyState"
         visible: content.shownModules.length === 0
         Layout.fillWidth: true
+        textFormat: Text.PlainText
         text: Runtime.app.statisticsOverlay.modules.length === 0
               ? qsTr("还没有选择内容，点标题栏的“自定义”添加。")
               : !content.hidesRunModules ? qsTr("有待处理记录时显示。")

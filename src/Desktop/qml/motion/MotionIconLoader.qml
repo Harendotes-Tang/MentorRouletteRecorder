@@ -67,6 +67,8 @@ Item {
     property real lastPhase: 0
     property real spinShare: 0.18
     readonly property bool ready: curves.length > 0
+    // True when `source` could not be read or held no shape; nothing is drawn then.
+    property bool failed: false
     readonly property bool travelling: run.running
     readonly property bool presentable: visible && (!Window.window
         || (Window.window.visible && Window.window.visibility !== Window.Minimized))
@@ -112,8 +114,11 @@ Item {
             curves = analyse([fit([one])[0]])
         else if (canvas.traced.length > 0)
             curves = analyse(canvas.traced)
-        else
+        else {
+            // Nothing given (yet): no figure from an earlier source stays on screen.
+            curves = []
             canvas.load()
+        }
     }
 
     // Outlines given in any units, moved and scaled together into [-1, 1].
@@ -291,19 +296,36 @@ Item {
 
         function load() {
             traced = []
-            if ((root.points || []).length > 2 || (root.paths || []).length > 0 || root.source.toString().length === 0)
+            root.failed = false
+            if ((root.points || []).length > 2 || (root.paths || []).length > 0)
                 return
-            if (isImageLoaded(root.source)) {
+            if (root.source.toString().length === 0) {
+                root.curves = []
+                return
+            }
+            if (isImageError(root.source)) {
+                root.curves = []
+                root.failed = true
+            } else if (isImageLoaded(root.source)) {
                 reading = true
                 requestPaint()
             } else {
                 loadImage(root.source)
             }
         }
+        // Also delivered when the image could not be loaded.
         onImageLoaded: {
+            if (isImageError(root.source)) {
+                root.curves = []
+                root.failed = true
+                return
+            }
             reading = true
             requestPaint()
         }
+        // An image first laid out smaller than 16 px is read once it has grown.
+        onWidthChanged: if (reading) requestPaint()
+        onHeightChanged: if (reading) requestPaint()
 
         function read(ctx) {
             const size = Math.max(16, Math.min(root.resolution, Math.floor(Math.min(width, height))))
@@ -330,8 +352,11 @@ Item {
                 light[i] = 0.2126 * pixels[o] + 0.7152 * pixels[o + 1] + 0.0722 * pixels[o + 2]
                 if (inside[i]) { sum += light[i]; ++members }
             }
-            if (members === 0)
+            if (members === 0) {
+                root.curves = []
+                root.failed = true
                 return
+            }
             const mean = sum / members
             // The icon's own box, to tell a plate that fills it from the artwork.
             let left = size, right = 0, top = size, bottom = 0
@@ -369,8 +394,11 @@ Item {
             // An icon that is nothing but its frame still gets drawn.
             if (outlines.length === 0)
                 outlines = collect(true)
-            if (outlines.length === 0)
+            if (outlines.length === 0) {
+                root.curves = []
+                root.failed = true
                 return
+            }
             outlines.sort((a, b) => b.length - a.length)
             // The shapes are moved and scaled together, so they stay in register and
             // fill the item.
@@ -381,10 +409,10 @@ Item {
 
         onPaint: {
             const ctx = getContext("2d")
-            if (reading) {
+            // Too small to read: `reading` stays set until the size allows it.
+            if (reading && width >= 16 && height >= 16) {
                 reading = false
-                if (width >= 16 && height >= 16)
-                    read(ctx)
+                read(ctx)
             }
             ctx.reset()
             if (!root.ready)

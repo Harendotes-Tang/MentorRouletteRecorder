@@ -166,6 +166,7 @@ ColumnLayout {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: String(Number(categoryLegend.modelData.completed_count || 0))
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(12)

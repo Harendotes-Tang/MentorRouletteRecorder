@@ -36,8 +36,11 @@
   - 用户自行启用并填写密钥后的在线语音合成（同文档 §8.3，默认关闭）；
   - 更新：检查时只读取发布页上的版本号并提示用户（同文档 §8.4，默认开启，可关闭）；只有用户点击后，才只读下载该版本的安装程序
     及其校验值（同文档 §8.6）；
-  - 「提醒与宏」的副本社区（同文档 §8.7）：用户打开「允许共享库联网」（默认关闭）后只读下载共享库；用户点击查询投稿进度时
-    只发送 Issue 编号。投稿在用户自己的浏览器中进行；以用户 GitHub 账号直接投稿只存在于配置了 GitHub 应用的构建中，目前发布的版本均未配置。
+  - 「提醒与宏」的副本社区（同文档 §8.7）：用户打开「允许共享库联网」（默认关闭）后只读下载共享库，同一次刷新另读取
+    点赞数文件 `likes.json`；用户点击查询投稿进度时只发送 Issue 编号。投稿在用户自己的浏览器中进行；以用户 GitHub 账号
+    直接投稿，以及在软件内读取、添加或取消点赞，只存在于配置了 GitHub 应用的构建中，目前发布的版本均未配置。
+    以 `--maintainer-tools` 启动并提供核验凭据的维护者点击核验更新时，另请求公开仓库的 GitHub Actions API
+    （同文档 §8.7「维护者核验」）。
 - 不长期保存原始报文。日志与诊断报告不得包含负载、IP 地址、文件路径或账号信息。
 - 不内置或分发 Npcap、`oo2net_9_win64.dll`、`deucalion-*.dll` 或任何游戏客户端文件。
   随包分发的游戏图标依据 FINAL FANTASY XIV Materials Usage License 使用，范围与条件见
@@ -91,12 +94,17 @@
 
 | 工具 | 版本 |
 |---|---|
-| .NET SDK | 8.x |
+| .NET SDK | 能构建 `net8.0` 的版本（8.0 或更新），并装有 .NET 8 运行时；见表下说明 |
 | Qt | 6.11.2（MinGW 13） |
 | CMake | ≥ 3.24 |
 | Ninja | — |
 | PowerShell | 7 |
 | Python | 3.x（运行 `tools/` 下的自测；所需的包列在 `tools/requirements-ci.txt`，以 `python -m pip install -r tools/requirements-ci.txt` 安装，或以 `MR_PYTHON_EXE` 指定已安装这些包的解释器，缺少任何一个时自测在运行前即失败） |
+
+.NET SDK 的版本没有固定：项目目标框架为 `net8.0`（`scripts/bootstrap.ps1` 检查 .NET 8 运行时），仓库没有
+`global.json`，`dotnet` 选用本机已安装的最新 SDK，`LangVersion` 为 `latest`，可用的 C# 语法随所选 SDK 而定。
+CI 以 `setup-dotnet` 安装 8.0.x，但运行器上预装了更新的 SDK 时，实际构建使用的是后者，因此 CI 通过并不说明
+8.0 SDK 能编译全部代码。开发机上验证过的版本见 [docs/build-and-package.md](docs/build-and-package.md)。
 
 工具链路径通过环境变量 `MR_QT_PREFIX`、`MR_MINGW_BIN`、`MR_NINJA_EXE`、`MR_CMAKE_EXE` 指定，
 详见 [docs/build-and-package.md](docs/build-and-package.md)。

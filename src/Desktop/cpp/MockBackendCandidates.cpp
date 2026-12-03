@@ -249,9 +249,8 @@ QJsonObject MockBackend::reviewCandidatePayload(const QJsonObject &payload,
                 {QStringLiteral("review_verdict"), verdict},
                 {QStringLiteral("reviewed_at_utc"), at}};
     }
-    *errorCode = QStringLiteral("ERR_CANDIDATE_OBSERVATION_NOT_FOUND");
-    *errorMessage = QString::fromUtf8("候选观测不存在，请刷新列表。");
-    return {};
+    return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_CANDIDATE_OBSERVATION_NOT_FOUND"),
+                      "candidate.not_found");
 }
 
 void MockBackend::setCandidateRoundFixture(bool gameRunning)
@@ -346,8 +345,6 @@ void MockBackend::applyGlobalCandidateValidation(QJsonObject &status) const
     // no profile records, so the formal profile fails closed (re-review RD-6).
     status.insert(QStringLiteral("game_build"), QString(kPlayerCandidateBuild));
     status.insert(QStringLiteral("profile_status"), QStringLiteral("UNSUPPORTED_BUILD"));
-    status.insert(QStringLiteral("profile_matches_build"), false);
-    status.insert(QStringLiteral("profile_id"), QJsonValue(QJsonValue::Null));
     status.insert(QStringLiteral("candidate_profile_id"), QString(kPlayerCandidateProfile));
     status.insert(QStringLiteral("candidate_hypotheses"), candidateRoundHypotheses());
 }
@@ -364,7 +361,6 @@ void MockBackend::applyCandidateRoundFixture(QJsonObject &status) const
     status.insert(QStringLiteral("region"), QStringLiteral("GLOBAL"));
     status.insert(QStringLiteral("game_build"), QString(kPlayerCandidateBuild));
     status.insert(QStringLiteral("profile_status"), QStringLiteral("UNSUPPORTED_BUILD"));
-    status.insert(QStringLiteral("profile_matches_build"), false);
     status.insert(QStringLiteral("candidate_validation_enabled"), enabled);
     status.insert(QStringLiteral("candidate_profile_id"),
                   enabled ? QJsonValue(QString(kPlayerCandidateProfile)) : null);
@@ -381,7 +377,7 @@ void MockBackend::applyCandidateRoundFixture(QJsonObject &status) const
                   capturing ? QJsonValue(mockUuid(QStringLiteral("capture-session-1"))) : null);
     status.insert(QStringLiteral("started_at_utc"), capturing ? QJsonValue(isoUtc(m_now)) : null);
     status.insert(QStringLiteral("recent_parser_errors"), QJsonArray());
-    for (const auto *field : {"profile_id", "profile_origin", "oodle_signature_source", "oodle_profile_id",
+    for (const auto *field : {"profile_origin", "oodle_signature_source", "oodle_profile_id",
                              "oodle_profile_status", "last_valid_event_at_utc", "last_valid_event_kind",
                              "calibration_bound_at_utc"})
         status.insert(QString::fromLatin1(field), null);
@@ -573,9 +569,8 @@ QJsonObject MockBackend::applyCalibrationVerdicts(const QJsonObject &payload, QS
                                                   QString *errorMessage)
 {
     if (m_calibrationState != QLatin1String("ready")) {
-        *errorCode = QStringLiteral("ERR_CALIBRATION_NOT_READY");
-        *errorMessage = QString::fromUtf8("现在没有可核对的校准结果。");
-        return {};
+        return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_CALIBRATION_NOT_READY"),
+                          "calibration.not_ready");
     }
     const QJsonArray verdicts = payload.value(QStringLiteral("verdicts")).toArray();
     if (verdicts.isEmpty()) {

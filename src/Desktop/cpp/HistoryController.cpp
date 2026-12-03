@@ -686,10 +686,16 @@ void HistoryController::previewRegionMigration(const QString &region, int profil
                                                 IBackend::prepareHistorySelection(std::move(payload), targets))
         : m_backend->request(QStringLiteral("PreviewRunRegionMigration"), payload);
     const QPointer<BackendReply> guard(reply);
+    // Counted until answered, whichever generation it belongs to: a preview cleared
+    // or replaced here still runs to the end on the Collector (audit 2026-12-02, X1).
+    ++m_regionPreviewsUnanswered;
     reply->whenDone(this, [this, generation, destination, guard](bool ok, const QVariantMap &answer,
                                                                const QString &code, const QString &message) {
-        if (generation != m_regionPreviewGeneration)
+        --m_regionPreviewsUnanswered;
+        if (generation != m_regionPreviewGeneration) {
+            Q_EMIT regionMigrationChanged();
             return;
+        }
         m_regionPreviewLoading = false;
         if (ok && answer.contains(QStringLiteral("target_baseline"))) {
             m_regionDestination = destination;
@@ -770,8 +776,10 @@ void HistoryController::sendCheckedBatch(const QString &action, int profileId, c
             if (!ok) {
                 // ERR_DB_BUSY changed nothing (a run being recorded, or the batch gave way to the
                 // recording): the Collector's sentence says so and asks for a later retry, which
-                // reuses this request with the ticks kept (audit 2026-11-26 H1b-1).
-                const bool busy = !unsent && !uncertain && code == QLatin1String("ERR_DB_BUSY");
+                // reuses this request with the ticks kept (audit 2026-11-26 H1b-1). The same holds
+                // when the busy answer came while the ticks were being handed over (unsent): it is
+                // "try again later", not "after the connection is back" (audit 2026-12-02, F3).
+                const bool busy = !uncertain && code == QLatin1String("ERR_DB_BUSY");
                 m_batchFeedback = [unsent, uncertain, busy, code,
                                    refusal = collector_text::replyErrorText(batchGuard, message)] {
                     if (busy && !refusal.isEmpty())

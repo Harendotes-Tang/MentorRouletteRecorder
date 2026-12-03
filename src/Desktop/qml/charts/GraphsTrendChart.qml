@@ -183,6 +183,7 @@ Item {
     Text {
         anchors.left: parent.left
         anchors.bottom: parent.bottom
+        textFormat: Text.PlainText
         text: root.buckets.length > 0 ? (root.buckets[0].label || "") : ""
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(11)
@@ -194,6 +195,7 @@ Item {
     Text {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
+        textFormat: Text.PlainText
         text: root.buckets.length > 0 ? (root.buckets[root.buckets.length - 1].label || "") : ""
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(11)

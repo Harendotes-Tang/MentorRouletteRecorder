@@ -148,7 +148,7 @@ Qt 官方文档 `https://doc.qt.io/qt-6/licensing.html` 列出的 GPLv3-only 模
 > **Qt Quick 3D**、Qt Quick 3D Physics、Qt Quick Timeline、Qt Virtual Keyboard、
 > Qt Wayland Compositor
 
-本项目使用的模块如下：
+本项目使用及随包分发的模块如下（随包分发的完整清单以 `windeployqt` 的实际输出为准）：
 
 | 模块 | 开源许可 | 用途 |
 |---|---|---|
@@ -158,7 +158,9 @@ Qt 官方文档 `https://doc.qt.io/qt-6/licensing.html` 列出的 GPLv3-only 模
 | **Qt TextToSpeech** | LGPL-3.0 | 可选的本地语音播报 |
 | **Qt Multimedia** | LGPL-3.0 | 播放在线语音取回的 WAV（`QSoundEffect`）；Qt TextToSpeech 本身也依赖它。只随包提供 Windows 后端 `windowsmediaplugin`，**不随包 FFmpeg**（见下） |
 | Qt Svg | LGPL-3.0 | 图标 |
+| Qt Widgets | LGPL-3.0 | 系统托盘图标与托盘菜单（`QSystemTrayIcon`、`QMenu`）；界面本身不使用 QWidget |
 | Qt Quick 3D / Qt ShaderTools | GPL-3.0-only / LGPL-3.0 | 不直接创建 3D 界面；QtGraphs SDK 库的传递运行依赖由部署工具按实际 DLL 导入收集 |
+| Qt Network / OpenGL / Quick Layouts / Quick Shapes / Quick Effects / Lottie Animation / Virtual Keyboard | LGPL-3.0；Lottie Animation 与 Virtual Keyboard 为 **GPL-3.0-only** | 不由本项目代码直接调用；`windeployqt` 按桌面端可执行文件与 QML 的导入关系收集，随包分发（以正式版 1.10.0 发行包的实际内容为准） |
 
 本项目为 QtGraphs 6.11.2 的 Windows 纹理尺寸探测提供两行修补，保留原 SDK 的全部 2D/3D 功能与导出符号。专用 DLL 的原始对应源码包、补丁、固定哈希、GPL-3.0-only 正文及重建说明随包放在 `docs/licenses/qtgraphs/`，系统 Qt SDK 不被修改。
 
@@ -247,6 +249,27 @@ OFL 条件同 §3.2。IBM Plex 的保留字体名为 “Plex”；本项目只�
 
 ISC 与 MIT 的条件均只有一条：在所有副本中保留版权声明与许可声明。
 `Lucide.js` 的文件头同时保留了两份声明，本文件与 `THIRD_PARTY_NOTICES.md` 亦已保留，**满足条件**。
+
+### 3.5 MotionKit（动效组件）
+
+| 项 | 内容 |
+|---|---|
+| 性质 | 本项目维护者自行编写的 QML 动效组件库，独立仓库，没有许可证文件 |
+| 版本 | 0.7.3（基于其提交 `00bc1f0`），记录于 `src/Desktop/qml/motion/MOTIONKIT_VERSION` |
+| 文件 | `src/Desktop/qml/motion/` 下的 QML 组件与着色器产物 `MotionShockwave.frag.qsb`；不含依赖 QtQuick.Shapes 的组件 |
+| 是否进入构建产物 | **是**，由 `qt_add_qml_module` 编入 `MentorRecorder.Desktop.exe`，与本项目其余代码一样以 GPL-3.0-or-later 分发 |
+| 更新方式 | 只在 MotionKit 仓库中修改，再以其 `tools/sync.py` 同步到本目录，不在本仓库就地修改（见 [`../src/Desktop/README.md`](../src/Desktop/README.md)） |
+
+MotionKit 的部分组件参考了以下公开来源，均以 QML 或着色器重新实现，未复制代码：
+
+| 来源 | 许可 | 参考内容 |
+|---|---|---|
+| guanmo-ai/ui-moments（<https://github.com/guanmo-ai/ui-moments>） | MIT | 动效设计：时长、过冲量、先后次序与形态 |
+| Vibe Design Tips（<https://vibedesign.tips/>）第 005 期与第 013 期 | 使用条款未记录 | `MotionDragRipple`、`MotionRippleLean`、`MotionDropLine` 的让位公式与数值；`MotionShockwave` 的色环、透镜弯曲、色散与边缘衰减 |
+| Paidax01/math-curve-loaders（<https://github.com/Paidax01/math-curve-loaders>） | **没有许可证文件，授权条件不明** | `MotionCurveLoader` 的曲线种类、公式、参数取值与呈现方式 |
+
+`MotionCurveLoader` 随 QML 模块编入可执行文件，但界面中没有使用。包含它的发行包对外分发之前，
+须由维护者决定取得授权、不再同步该组件或其他处理方式；Vibe Design Tips 的使用条款同样有待确认。
 
 ## 4. Npcap：不可随本软件分发
 

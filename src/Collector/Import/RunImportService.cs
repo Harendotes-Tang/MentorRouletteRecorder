@@ -17,6 +17,14 @@ public sealed partial class RunImportService
     private sealed record Preview(string Id, string Kind, string? Name, DateTimeOffset Created,
         IReadOnlyList<ImportCandidate> Candidates, IReadOnlySet<string> LegacyBlankKeys, JsonObject? FrozenRender = null, int? PageSize = null, int FrozenBytes = 0)
     {
+        /// <summary>
+        /// The whole-file key an earlier version gave each row without its own identity, by the own-content
+        /// <c>source_key</c> this preview gave it, so a re-check of the same rows still finds what that version
+        /// imported or purged (audit 2026-12-02, H2-1).
+        /// </summary>
+        public IReadOnlyDictionary<string, string> LegacyWholeFileKeys { get; init; } =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+
         // Source row numbers can be sparse in workbooks. Index the immutable preview before taking the writer gate.
         public IReadOnlyDictionary<int, ImportCandidate> ByRowNumber { get; } =
             Candidates.ToDictionary(candidate => candidate.RowNumber);
@@ -100,14 +108,29 @@ public sealed partial class RunImportService
         // by an earlier version and its purge tombstones keep matching.
         var now = UtcTimestamp.Truncate(_clock.UtcNow);
         var blankKeys = new HashSet<string>(StringComparer.Ordinal);
+        // A re-check sends the rows back with the own-content key the first reading gave them, and with the
+        // Desktop's changes (a default region), so the whole-file key can no longer be computed from them.
+        // It is taken from the unexpired preview of the same source that computed it, the newest first.
+        var wholeFileKeys = new Dictionary<string, string>(StringComparer.Ordinal);
         if (rows is not null)
         {
             lock (_gate)
                 foreach (var cached in _previews.Values.Where(p => p.Kind == sourceKind && p.Name == sourceName
-                             && now - p.Created <= PreviewLifetime))
+                             && now - p.Created <= PreviewLifetime).OrderByDescending(p => p.Created))
+                {
                     blankKeys.UnionWith(cached.LegacyBlankKeys);
+                    foreach (var (own, legacy) in cached.LegacyWholeFileKeys)
+                        wholeFileKeys.TryAdd(own, legacy);
+                }
         }
-        var legacyKeys = AssignSourceKeys(parsed, blankKeys, cancellationToken);
+        var legacyKeys = AssignSourceKeys(parsed, blankKeys, wholeFileKeys, cancellationToken);
+        var carriedWholeFileKeys = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var row in parsed)
+        {
+            if (legacyKeys.GetValueOrDefault(row.RowNumber) is { Length: > 0 } legacy
+                && row.Values["source_key"] is JsonValue own && own.TryGetValue<string>(out var ownKey))
+                carriedWholeFileKeys.TryAdd(ownKey, legacy);
+        }
         var previousDutyNames = SnapshotPreviousDutyNameFingerprints(now, cancellationToken);
         var candidates = parsed.Select(row =>
         {
@@ -135,14 +158,15 @@ public sealed partial class RunImportService
         {
             var reader = new RunImportService(snapshot, _clock);
             var retained = reader.AssignLegacyBlankMatches(candidates, transaction, cancellationToken);
-            var session = new Preview(Guid.NewGuid().ToString("D"), sourceKind, sourceName, now, candidates, retained);
+            var session = new Preview(Guid.NewGuid().ToString("D"), sourceKind, sourceName, now, candidates, retained)
+            { LegacyWholeFileKeys = carriedWholeFileKeys };
             return (session, reader.Render(session, transaction, cancellationToken));
         }, cancellationToken);
         return FreezeAndCache(preview, rendered, pageSize, cancellationToken);
     }
 
     private static Dictionary<int, string> AssignSourceKeys(IReadOnlyList<ImportSourceRow> parsed, IReadOnlySet<string> blankKeys,
-        CancellationToken cancellationToken)
+        IReadOnlyDictionary<string, string> wholeFileKeys, CancellationToken cancellationToken)
     {
         var snapshot = new JsonArray(parsed.Select(row => (JsonNode)row.Values.DeepClone()).ToArray());
         var legacyInputFingerprint = RunImportCandidateNormalizer.Hash(snapshot.ToJsonString(Wire.JsonOptions));
@@ -162,8 +186,11 @@ public sealed partial class RunImportService
                 legacyKeys[row.RowNumber] = runId is null && key is null
                     ? legacyInputFingerprint + ":" + row.RowNumber.ToString(CultureInfo.InvariantCulture) : string.Empty;
             }
-            else if (key is JsonValue supplied && supplied.TryGetValue<string>(out var value) && blankKeys.Contains(value))
-                legacyKeys[row.RowNumber] = string.Empty;
+            else if (key is JsonValue supplied && supplied.TryGetValue<string>(out var value))
+            {
+                if (blankKeys.Contains(value)) legacyKeys[row.RowNumber] = string.Empty;
+                else if (wholeFileKeys.TryGetValue(value, out var wholeFile)) legacyKeys[row.RowNumber] = wholeFile;
+            }
         }
         return legacyKeys;
     }
@@ -268,6 +295,25 @@ public sealed partial class RunImportService
             + (profileId is { } named ? ":profile:" + named.ToString(CultureInfo.InvariantCulture) : ""));
         Preview? preview;
         lock (_gate) _previews.TryGetValue(previewId, out preview);
+        try
+        {
+            return CommitInTransaction(previewId, requestId, selected, selectionFingerprint, preview, deductFromBaseline,
+                profileId, cancellationToken);
+        }
+        catch (CollectorException yielded) when (yielded.Code == ErrorCodes.DbBusy
+            && yielded.Text?.Key == "history.batch.yielded_to_recording")
+        {
+            // The whole commit was rolled back before it gave way to live capture: nothing of this import
+            // was saved, and the same request may be sent again. Said in the import's words, not as a
+            // history batch (audit 2026-12-02, I3-1).
+            throw new CollectorException(ErrorCodes.DbBusy, CollectorTexts.ImportCommitYieldedToRecording(),
+                retryable: true, inner: yielded);
+        }
+    }
+
+    private JsonObject CommitInTransaction(string previewId, string requestId, int[] selected, string selectionFingerprint,
+        Preview? preview, bool deductFromBaseline, long? profileId, CancellationToken cancellationToken)
+    {
         return _database.RunInTransaction(transaction =>
         {
             _idempotency.ThrowIfPurgedRequest(requestId, transaction, previewId);

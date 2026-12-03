@@ -839,6 +839,14 @@
         <translation>請選擇遊戲流量所在的網路卡</translation>
     </message>
     <message>
+        <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，并会自动重试。也可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
+        <translation>遊戲使用的網路卡暫時無法開啟，軟體正在監聽另一張網路卡，並會自動重試。也可以在這裡指定遊戲使用的網路卡；選錯了可以隨時改回自動選擇。</translation>
+    </message>
+    <message>
+        <source>网卡较多，自动检测只试了其中一部分，都没能打开。可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。</source>
+        <translation>網路卡較多，自動偵測只試了其中一部分，都沒能開啟。可以在這裡指定遊戲使用的網路卡；選錯了可以隨時改回自動選擇。</translation>
+    </message>
+    <message>
         <source>还没有确定哪张网卡承载游戏流量。开着加速器或 VPN 时，游戏流量往往走它们的网卡；选错了可以随时改回自动选择。</source>
         <translation>還沒有確定哪張網路卡承載遊戲流量。開著加速器或 VPN 時，遊戲流量往往走它們的網路卡；選錯了可以隨時改回自動選擇。</translation>
     </message>
@@ -1012,6 +1020,14 @@
     <message>
         <source>这个区服暂不支持自动记录</source>
         <translation>這個區服暫不支援自動記錄</translation>
+    </message>
+    <message>
+        <source>暂时无法读取游戏数据 · Npcap 未能打开任何一张网卡</source>
+        <translation>暫時無法讀取遊戲資料 · Npcap 未能開啟任何一張網路卡</translation>
+    </message>
+    <message>
+        <source>游戏使用的网卡暂时无法监听，正在监听另一张网卡 · 见上方说明</source>
+        <translation>遊戲使用的網路卡暫時無法監聽，正在監聽另一張網路卡 · 見上方說明</translation>
     </message>
     <message>
         <source>游戏、驱动、网卡和版本支持均已就绪</source>
@@ -1214,12 +1230,24 @@
         <translation>先前選擇的網路卡收不到遊戲資料</translation>
     </message>
     <message>
+        <source>游戏使用的网卡打不开，正在监听这一张</source>
+        <translation>遊戲使用的網路卡打不開，正在監聽這一張</translation>
+    </message>
+    <message>
+        <source>所有网卡都没能打开</source>
+        <translation>所有網路卡都沒能開啟</translation>
+    </message>
+    <message>
         <source>请在下方选择网卡</source>
         <translation>請在下方選擇網路卡</translation>
     </message>
     <message>
         <source>自动选择（有 FF14 连接）</source>
         <translation>自動選擇（有 FF14 連線）</translation>
+    </message>
+    <message>
+        <source>自动选择</source>
+        <translation>自動選擇</translation>
     </message>
     <message>
         <source>版本支持</source>
@@ -1309,6 +1337,10 @@
         <translation>暫時不會自動記錄</translation>
     </message>
     <message>
+        <source>正在监听，但游戏使用的网卡暂时打不开</source>
+        <translation>正在監聽，但遊戲使用的網路卡暫時打不開</translation>
+    </message>
+    <message>
         <source>自动记录已开启，正在读取游戏数据</source>
         <translation>自動記錄已開啟，正在讀取遊戲資料</translation>
     </message>
@@ -1335,6 +1367,14 @@
     <message>
         <source>停止采证后恢复正常检测。</source>
         <translation>停止採證後恢復正常檢測。</translation>
+    </message>
+    <message>
+        <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可；如果一直如此，可以在下方「网卡选择」里指定游戏使用的网卡。</source>
+        <translation>遊戲使用的網路卡暫時無法開啟，軟體正在監聽另一張網路卡，這期間可能記錄不到導隨。軟體會自動重試，一般稍等即可；如果一直如此，可以在下方「網路卡選擇」裡指定遊戲使用的網路卡。</translation>
+    </message>
+    <message>
+        <source>游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可。</source>
+        <translation>遊戲使用的網路卡暫時無法開啟，軟體正在監聽另一張網路卡，這期間可能記錄不到導隨。軟體會自動重試，一般稍等即可。</translation>
     </message>
     <message>
         <source>进本和出本会自动记录。识别到通关后会自动填写结果；如果没有识别到，请在离开副本后打开记录补上结果。</source>
@@ -1388,6 +1428,10 @@
         <source>。</source>
         <extracomment>The full stop that closes a sentence.</extracomment>
         <translation>。</translation>
+    </message>
+    <message>
+        <source>Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点“重新检测网卡”；仍然不行时，重新安装 Npcap（勾选 “Install Npcap in WinPcap API-compatible Mode”），然后重新启动本软件。</source>
+        <translation>Npcap 沒能開啟這台電腦上的任何一張網路卡，改選網路卡也無濟於事，軟體會自動重試。如果一直如此，請點「重新偵測網路卡」；仍然不行時，重新安裝 Npcap（勾選「Install Npcap in WinPcap API-compatible Mode」），然後重新啟動本軟體。</translation>
     </message>
     <message>
         <source>尚未安装 Npcap 驱动，暂时不能自动记录。</source>
@@ -2679,39 +2723,9 @@ SHA256：%3</translation>
         <translation>背景還沒認出配對彈出視窗，這次校準進度已無法繼續。如需繼續完善，請先點「清空校準進度」（目前使用的校準會繼續記錄），保持軟體開啟，再嘗試不同的隨機任務並進出副本；組隊時請由你來申請。</translation>
     </message>
     <message>
-        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.job_and_pop</comment>
-        <translation>導隨記錄照常進行。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會帶上職業，偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間；取消排隊不會產生記錄。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
-        <comment>calibration.provisional.job_only</comment>
-        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記入的是排隊時間；取消排隊不會產生記錄。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會自動帶上職業。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
-        <comment>calibration.provisional.job_only_popup</comment>
-        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間；取消排隊不會產生記錄。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會自動帶上職業。</translation>
-    </message>
-    <message>
         <source>导随记录照常进行。已找到匹配弹窗，请核对下面的时间线，再点「核对并启用」；之后会记入匹配成功的时间。</source>
         <comment>calibration.provisional.pop_found</comment>
         <translation>導隨記錄照常進行。已找到配對彈出視窗，請核對下面的時間軸，再點「核對並啟用」；之後會記入配對成功的時間。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.pop_only</comment>
-        <translation>導隨記錄照常進行。請核對下面的時間軸，再點「核對並啟用」；之後偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間；取消排隊不會產生記錄。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.recording</comment>
-        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記入的是排隊時間；取消排隊不會產生記錄。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间；取消排队不会产生记录。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
-        <comment>calibration.provisional.searching</comment>
-        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記入的是排隊時間；取消排隊不會產生記錄。背景仍在嘗試辨識配對彈出視窗，找到後會請你核對時間軸。你可以照常遊戲，也可以嘗試不同的隨機任務幫助校準；組隊時請由你來申請。</translation>
     </message>
     <message>
         <source>有事件被标为不对，这次校准作废；再打一把随机任务后会重新核对。</source>
@@ -3391,21 +3405,6 @@ SHA256：%3</translation>
         <translation>背景的進一步校準已無法繼續。如需繼續完善，請先點「清空校準進度」（目前使用的校準會繼續記錄），保持軟體開啟，再嘗試不同的隨機任務並進出副本；組隊時請由你來申請。</translation>
     </message>
     <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。</source>
-        <comment>calibration.provisional.recording_popup</comment>
-        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間；取消排隊不會產生記錄。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。</source>
-        <comment>calibration.provisional.searching_job</comment>
-        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間；取消排隊不會產生記錄。背景仍在嘗試辨識職業，找到後會請你核對時間軸；在此之前，新記錄的職業為未知。你可以照常遊戲。</translation>
-    </message>
-    <message>
-        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间；取消排队不会产生记录。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
-        <comment>calibration.provisional.searching_more</comment>
-        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間；取消排隊不會產生記錄。背景仍在繼續校準，有新發現時會請你核對時間軸。你可以照常遊戲，也可以嘗試不同的隨機任務幫助校準；組隊時請由你來申請。</translation>
-    </message>
-    <message>
         <source>无法写出本机校准档案：文件正被其他程序占用，或系统拒绝了写入（例如安全软件正在检查它）。请稍后再点「核对并启用」。</source>
         <comment>calibration.write_failed.busy</comment>
         <translation>無法寫出本機校準設定檔：檔案正被其他程式佔用，或系統拒絕了寫入（例如安全軟體正在檢查它）。請稍後再點「核對並啟用」。</translation>
@@ -3511,14 +3510,69 @@ SHA256：%3</translation>
         <translation>這個角色的登記情況已經變了，請依總覽上最新的提示操作。</translation>
     </message>
     <message>
+        <source>部分副本阶段校准文件未能删除。请稍后再次清空校准进度。</source>
+        <comment>calibration.discard.stage_files</comment>
+        <translation>部分副本階段校準檔案無法刪除。請稍後再次清空校準進度。</translation>
+    </message>
+    <message>
         <source>没能清空校准进度：保存校准进度的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。</source>
         <comment>calibration.discard.evidence_busy</comment>
         <translation>沒能清空校準進度：儲存校準進度的檔案正被其他程式佔用（例如安全軟體正在檢查它）。請稍後再點「清空校準進度」。</translation>
     </message>
     <message>
+        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.job_and_pop</comment>
+        <translation>導隨記錄照常進行。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會帶上職業，偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
+        <comment>calibration.provisional.job_only</comment>
+        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記入的是排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會自動帶上職業。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。</source>
+        <comment>calibration.provisional.job_only_popup</comment>
+        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會自動帶上職業。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.pop_only</comment>
+        <translation>導隨記錄照常進行。請核對下面的時間軸，再點「核對並啟用」；之後偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.recording</comment>
+        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記入的是排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
+        <comment>calibration.provisional.recording_popup</comment>
+        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。仅靠排队和进本核对时，记入的是排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别匹配弹窗，找到后会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
+        <comment>calibration.provisional.searching</comment>
+        <translation>導隨記錄照常進行。僅靠排隊和進本核對時，記入的是排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。背景仍在嘗試辨識配對彈出視窗，找到後會請你核對時間軸。你可以照常遊戲，也可以嘗試不同的隨機任務幫助校準；組隊時請由你來申請。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在尝试识别职业，找到后会请你核对时间线；在此之前，新记录的职业为未知。你可以照常游戏。</source>
+        <comment>calibration.provisional.searching_job</comment>
+        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。背景仍在嘗試辨識職業，找到後會請你核對時間軸；在此之前，新記錄的職業為未知。你可以照常遊戲。</translation>
+    </message>
+    <message>
+        <source>导随记录照常进行。检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。后台仍在继续校准，有新发现时会请你核对时间线。你可以照常游戏，也可以尝试不同的随机任务帮助校准；组队时请由你来申请。</source>
+        <comment>calibration.provisional.searching_more</comment>
+        <translation>導隨記錄照常進行。偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。背景仍在繼續校準，有新發現時會請你核對時間軸。你可以照常遊戲，也可以嘗試不同的隨機任務幫助校準；組隊時請由你來申請。</translation>
+    </message>
+    <message>
         <source>设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.game.region_override_mismatch</comment>
         <translation>設定中手動指定的伺服器地區、這個用戶端的安裝路徑和它的程式檔案表明的伺服器地區不一致，因此暫不進行任何自動記錄。安裝路徑能明確表明伺服器地區時以路徑為準：如果手動指定的伺服器地區選錯了，請到設定中清除它；如果是安裝資料夾的名稱讓軟體認錯了伺服器地區，請把遊戲移到名稱裡不含其他伺服器地區字樣的資料夾，再重新啟動遊戲。</translation>
+    </message>
+    <message>
+        <source>这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。多半是安装文件夹的名称让软件认错了区服：请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
+        <comment>capture.game.region_path_executable_mismatch</comment>
+        <translation>這個用戶端的安裝路徑和它的程式檔案表明的伺服器地區不一致，因此暫不進行任何自動記錄。多半是安裝資料夾的名稱讓軟體認錯了伺服器地區：請把遊戲移到名稱裡不含其他伺服器地區字樣的資料夾，再重新啟動遊戲。</translation>
     </message>
     <message>
         <source>仅验证，不自动记录。所选网卡未连接或没有 IPv4 地址，取证不会开始。请取消后改选正在上网的网卡，或改用「自动选择」。</source>
@@ -3529,6 +3583,30 @@ SHA256：%3</translation>
         <source>仅验证，不自动记录。设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致。安装路径能明确表明区服时以路径为准：如果手动指定的区服选错了，请到设置里清除它；如果是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.validation.waiting_region_mismatch</comment>
         <translation>僅驗證，不自動記錄。設定中手動指定的伺服器地區、這個用戶端的安裝路徑和它的程式檔案表明的伺服器地區不一致。安裝路徑能明確表明伺服器地區時以路徑為準：如果手動指定的伺服器地區選錯了，請到設定中清除它；如果是安裝資料夾的名稱讓軟體認錯了伺服器地區，請把遊戲移到名稱裡不含其他伺服器地區字樣的資料夾，再重新啟動遊戲。</translation>
+    </message>
+    <message>
+        <source>「{title}」有不符合共享库要求的内容，不能投稿。请打开这一条检查后再试。</source>
+        <comment>community.submission.entry_invalid</comment>
+        <extracomment>Placeholders: {title} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, shown as it is.</extracomment>
+        <translation>「{title}」有不符合共享庫要求的內容，不能投稿。請開啟這一項檢查後再試。</translation>
+    </message>
+    <message>
+        <source>「{title}」的标题、BOSS / 阶段、标签或正文里有看不见的特殊字符（例如零宽字符或双向控制符），共享库不收。请重新输入这些内容后再投稿。</source>
+        <comment>community.submission.invalid_characters</comment>
+        <extracomment>Placeholders: {title} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, shown as it is.</extracomment>
+        <translation>「{title}」的標題、BOSS / 階段、標籤或內文裡有看不見的特殊字元（例如零寬字元或雙向控制字元），共享庫不收。請重新輸入這些內容後再投稿。</translation>
+    </message>
+    <message>
+        <source>「{title}」超过 15 行，共享库收不下。请拆成两个宏后再投稿。</source>
+        <comment>community.submission.macro_too_long</comment>
+        <extracomment>Placeholders: {title} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, shown as it is.</extracomment>
+        <translation>「{title}」超過 15 行，共享庫收不下。請拆成兩個巨集後再投稿。</translation>
+    </message>
+    <message>
+        <source>「{title}」是 @{author} 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条；如果这是你自己发布的条目，请在发布它的那台电脑上修改后投稿。</source>
+        <comment>community.submission.not_original_author</comment>
+        <extracomment>Placeholders: {title} shown as it is; {author} shown as it is. Keep every {placeholder} exactly as written. title is the entry&apos;s own title, author its publisher&apos;s GitHub login; both shown as they are.</extracomment>
+        <translation>「{title}」是 @{author} 在共享庫發布的條目，只有這個 GitHub 帳號能提交它的修改。要投稿你改過的版本，請先「另存個人版本」，再投稿另存的那一項；如果這是你自己發布的條目，請在發布它的那台電腦上修改後投稿。</translation>
     </message>
     <message>
         <source>有一场记录正在进行，结束后再执行这次批量操作。任何记录都没有改动。</source>
@@ -3700,6 +3778,11 @@ SHA256：%3</translation>
         <source>所选记录为空、重复或过多，请重新勾选可导入的记录。</source>
         <comment>import.commit.selection_invalid</comment>
         <translation>所選記錄為空、重複或過多，請重新勾選可匯入的記錄。</translation>
+    </message>
+    <message>
+        <source>软件正在记录游戏内容，这次导入没有保存，任何记录都没有改动。请稍后再点确认保存。</source>
+        <comment>import.commit.yielded_to_recording</comment>
+        <translation>軟體正在記錄遊戲內容，這次匯入沒有儲存，任何記錄都沒有改動。請稍後再點確認儲存。</translation>
     </message>
     <message>
         <source>JSON 中的一组数据过多，无法读取。请拆分文件后重试。</source>
@@ -4625,6 +4708,11 @@ SHA256：%3</translation>
         <translation>回應超過 4 MiB 上限，請縮小查詢範圍或每頁筆數後重試。</translation>
     </message>
     <message>
+        <source>上一次同样的操作还没有完成，请稍后再试。</source>
+        <comment>ipc.same_kind_busy</comment>
+        <translation>上一次同樣的操作還沒有完成，請稍後再試。</translation>
+    </message>
+    <message>
         <source>收到本版本不支持的消息类型，请确认两端版本一致。</source>
         <comment>ipc.unknown_message_type</comment>
         <translation>收到本版本不支援的訊息類型，請確認兩端版本一致。</translation>
@@ -4698,6 +4786,11 @@ SHA256：%3</translation>
         <source>旧版副本修订缺少区域或来源的历史值，无法安全撤销；请通过更正记录重新选择副本。</source>
         <comment>mutation.undo.legacy_duty_revision</comment>
         <translation>舊版副本修訂缺少區域或來源的歷史值，無法安全復原；請透過更正記錄重新選擇副本。</translation>
+    </message>
+    <message>
+        <source>这条修订是程序自动写下的改正。撤销它会把一场没有进入副本的记录算作一次尝试，因此不能撤销；如果判断有误，请直接更正这条记录。</source>
+        <comment>mutation.undo.system_entry_repair</comment>
+        <translation>這筆修訂是程式自動寫下的更正。復原它會把一場沒有進入副本的記錄算作一次嘗試，因此無法復原；如果判斷有誤，請直接更正這筆記錄。</translation>
     </message>
     <message>
         <source>这条修订是程序为未完结的记录自动写下的。撤销它会让记录回到无法统计、也无法确认的状态，因此不能撤销；如果判断有误，请直接更正这条记录。</source>
@@ -6375,6 +6468,10 @@ SHA256：%3</translation>
         <translation>這裡還沒有內容</translation>
     </message>
     <message>
+        <source>刚才填写和选中的内容都还在。</source>
+        <translation>剛才填寫和選取的內容都還在。</translation>
+    </message>
+    <message>
         <source>已导入 %1 项到本地，可以在「本地」里编辑。</source>
         <translation>已匯入 %1 項到本機，可以在「本機」裡編輯。</translation>
     </message>
@@ -6447,10 +6544,6 @@ SHA256：%3</translation>
         <translation>本機庫已達到 400 筆。</translation>
     </message>
     <message>
-        <source>请填写标题，最多 120 字。</source>
-        <translation>請填寫標題，最多 120 字。</translation>
-    </message>
-    <message>
         <source>请填写正文，最多 1600 字。</source>
         <translation>請填寫內文，最多 1600 字。</translation>
     </message>
@@ -6489,6 +6582,10 @@ SHA256：%3</translation>
     <message>
         <source>已导出。</source>
         <translation>已匯出。</translation>
+    </message>
+    <message>
+        <source>合并后关联项超过 10 个。请先减少本地关联，再保留修改更新，或选择采用来源版本。</source>
+        <translation>合併後關聯項目超過 10 個。請先減少本機關聯，再保留修改更新，或選擇採用來源版本。</translation>
     </message>
     <message>
         <source>关联项必须存在，且提醒和宏只能关联另一种类型。</source>
@@ -6785,6 +6882,30 @@ SHA256：%3</translation>
     <message>
         <source>这条内容已从共享库撤回或不再提供，请刷新共享库后再试。</source>
         <translation>這則內容已從共享庫撤回或不再提供，請重新整理共享庫後再試。</translation>
+    </message>
+    <message>
+        <source>标题不能为空、最多 120 字，也不能有看不见的特殊字符（例如零宽字符）。</source>
+        <translation>標題不能為空、最多 120 字，也不能有看不見的特殊字元（例如零寬字元）。</translation>
+    </message>
+    <message>
+        <source>BOSS / 阶段最多 80 字，也不能有看不见的特殊字符。</source>
+        <translation>BOSS / 階段最多 80 字，也不能有看不見的特殊字元。</translation>
+    </message>
+    <message>
+        <source>职业和游戏版本最多 80 字，也不能有看不见的特殊字符。</source>
+        <translation>職業和遊戲版本最多 80 字，也不能有看不見的特殊字元。</translation>
+    </message>
+    <message>
+        <source>标签最多 10 个，每个最多 40 字、不能重复，也不能有看不见的特殊字符。</source>
+        <translation>標籤最多 10 個，每個最多 40 字、不能重複，也不能有看不見的特殊字元。</translation>
+    </message>
+    <message>
+        <source>来源最多 240 字，也不能有看不见的特殊字符。</source>
+        <translation>來源最多 240 字，也不能有看不見的特殊字元。</translation>
+    </message>
+    <message>
+        <source>标出的条目共享库收不下，这次什么都没有发出。原因写在各项下面，可以不投这几项继续。</source>
+        <translation>標出的條目共享庫收不下，這次什麼都沒有送出。原因寫在各項下面，可以不投這幾項繼續。</translation>
     </message>
     <message>
         <source>投稿的内容共享库里都已经有了，没有重复发布。</source>
@@ -7334,6 +7455,10 @@ SHA256：%3</translation>
         <translation>已停止查詢。可在 GitHub 查看執行紀錄，重新整理共享庫確認條目狀態。</translation>
     </message>
     <message>
+        <source>记录服务正忙，这次核验没有提交，请稍后再试。</source>
+        <translation>記錄服務正忙，這次核驗沒有提交，請稍後再試。</translation>
+    </message>
+    <message>
         <source>暂时无法查询工作流，可继续查询。</source>
         <translation>暫時無法查詢工作流程，可繼續查詢。</translation>
     </message>
@@ -7453,6 +7578,14 @@ SHA256：%3</translation>
         <translation>投稿內文（%1 項）已複製到剪貼簿，GitHub 投稿表單已在瀏覽器開啟；沒看到表單就點下面的「重新開啟表單」。</translation>
     </message>
     <message>
+        <source>已不投这一项。</source>
+        <translation>已不投這一項。</translation>
+    </message>
+    <message>
+        <source>另存个人版本</source>
+        <translation>另存個人版本</translation>
+    </message>
+    <message>
         <source>在浏览器的 GitHub 表单里，点「Community submission」下面的输入框，粘贴（Ctrl+V）。</source>
         <translation>在瀏覽器的 GitHub 表單裡，點「Community submission」下方的輸入框，貼上（Ctrl+V）。</translation>
     </message>
@@ -7463,6 +7596,18 @@ SHA256：%3</translation>
     <message>
         <source>粘贴进去的是一大段像程序代码的文字，不要删改，直接在 GitHub 页面上提交。</source>
         <translation>貼上的是一大段像程式碼的文字，不要刪改，直接在 GitHub 頁面上提交。</translation>
+    </message>
+    <message>
+        <source>选中的内容都不能投稿，原因写在各项下面。</source>
+        <translation>選取的內容都不能投稿，原因寫在各項下面。</translation>
+    </message>
+    <message>
+        <source>标出的条目共享库收不下，这次什么都没有发出。</source>
+        <translation>標出的條目共享庫收不下，這次什麼都沒有送出。</translation>
+    </message>
+    <message>
+        <source>不投这几项，继续投稿</source>
+        <translation>不投這幾項，繼續投稿</translation>
     </message>
     <message>
         <source>所选条目由不同的 GitHub 账号发布（%1）。请返回列表，按发布账号分别撤回。</source>
@@ -7611,6 +7756,18 @@ SHA256：%3</translation>
     <message>
         <source>一次最多投稿 20 项，请少选几项再投稿。</source>
         <translation>一次最多投稿 20 項，請少選幾項再投稿。</translation>
+    </message>
+    <message>
+        <source>这是 @%1 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改，这一项不投稿。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条。</source>
+        <translation>這是 @%1 在共享庫發布的條目，只有這個 GitHub 帳號能提交它的修改，這一項不投稿。要投稿你改過的版本，請先「另存個人版本」，再投稿另存的那一項。</translation>
+    </message>
+    <message>
+        <source>这个宏有 %1 行，共享库最多收 15 行，这一项不投稿。请拆成两个宏后再投稿。</source>
+        <translation>這個巨集有 %1 行，共享庫最多收 15 行，這一項不投稿。請拆成兩個巨集後再投稿。</translation>
+    </message>
+    <message>
+        <source>标题、BOSS / 阶段、标签或正文里有看不见的特殊字符（例如零宽字符），共享库不收，这一项不投稿。请打开这一条重新输入这些内容。</source>
+        <translation>標題、BOSS / 階段、標籤或內文裡有看不見的特殊字元（例如零寬字元），共享庫不收，這一項不投稿。請開啟這一項重新輸入這些內容。</translation>
     </message>
     <message>
         <source>格式版本</source>
@@ -14338,6 +14495,10 @@ SHA256：%3</translation>
 <context>
     <name>StyledTextField</name>
     <message>
+        <source>清除</source>
+        <translation>清除</translation>
+    </message>
+    <message>
         <source>（按 Tab 填入）</source>
         <translation>（按 Tab 填入）</translation>
     </message>
@@ -15452,6 +15613,10 @@ SHA256：%3</translation>
         <translation>診斷報告 (*.json)</translation>
     </message>
     <message>
+        <source>诊断报告导出失败：后台服务已切换。</source>
+        <translation>診斷報告匯出失敗：背景服務已切換。</translation>
+    </message>
+    <message>
         <source>诊断报告导出失败：%1</source>
         <translation>診斷報告匯出失敗：%1</translation>
     </message>
@@ -16507,6 +16672,10 @@ SHA256：%3</translation>
         <translation>與背景服務的連線已中斷，暫時無法確認操作結果。連線恢復後，請先檢查操作結果。</translation>
     </message>
     <message>
+        <source>后台服务长时间没有回应，正在重新连接。</source>
+        <translation>背景服務長時間沒有回應，正在重新連線。</translation>
+    </message>
+    <message>
         <source>后台服务返回的数据量过大，连接已断开。请重启软件，并先检查上次操作的结果。</source>
         <translation>背景服務傳回的資料量過大，連線已中斷。請重新啟動軟體，並先檢查上次操作的結果。</translation>
     </message>
@@ -16814,6 +16983,10 @@ SHA256：%3</translation>
         <translation>無法產生 PNG 圖片：%1</translation>
     </message>
     <message>
+        <source>保存本页图片</source>
+        <translation>儲存本頁圖片</translation>
+    </message>
+    <message>
         <source>无法保存图片文件：%1</source>
         <translation>無法儲存圖片檔案：%1</translation>
     </message>
@@ -16830,12 +17003,20 @@ SHA256：%3</translation>
         <translation>圖片已儲存：%1</translation>
     </message>
     <message>
+        <source>页面尚未显示，请回到这一页后重试。</source>
+        <translation>頁面尚未顯示，請回到這一頁後重試。</translation>
+    </message>
+    <message>
         <source>分享预览尚未显示，请打开预览后重试。</source>
         <translation>分享預覽尚未顯示，請開啟預覽後重試。</translation>
     </message>
     <message>
         <source>图片预览未能及时准备好，尚未保存。请重试。</source>
         <translation>圖片預覽未能及時準備好，尚未儲存。請重試。</translation>
+    </message>
+    <message>
+        <source>图片太大，尚未保存（任一边不能超过 16384 像素，总计不能超过 5000 万像素）。请收起部分心得或缩小窗口后重试。</source>
+        <translation>圖片太大，尚未儲存（任一邊不能超過 16384 像素，總計不能超過 5000 萬像素）。請收起部分心得或縮小視窗後重試。</translation>
     </message>
     <message>
         <source>图片太大，尚未保存（任一边不能超过 16384 像素，总计不能超过 5000 万像素）。如果选择了“合成长图”，请改用“逐条 PNG”。</source>
@@ -16848,6 +17029,10 @@ SHA256：%3</translation>
     <message>
         <source>无法生成图片，请重新打开预览后重试。</source>
         <translation>無法產生圖片，請重新開啟預覽後重試。</translation>
+    </message>
+    <message>
+        <source>页面内容在保存时发生了变化，图片未保存。请重试。</source>
+        <translation>頁面內容在儲存時發生了變化，圖片未儲存。請重試。</translation>
     </message>
     <message>
         <source>预览尺寸已变化，图片未保存。请重试。</source>

@@ -485,9 +485,12 @@ public sealed class ContractSchemaTests
 
             // A frame that is not JSON at all: answered against the zero uuid and closed off
             // as message_type "Error".
-            var beforeMalformed = log.Envelopes().Length;
+            // Waits for that envelope itself: a live event pushed meanwhile also lengthens the log, and the
+            // connection must not be closed before the refusal is in.
             await client.SendRawAsync(Encoding.UTF8.GetBytes("{not json"));
-            await log.WaitForEnvelopesAsync(envelopes => envelopes.Length > beforeMalformed, "等待帧超时。");
+            await log.WaitForEnvelopesAsync(envelopes => envelopes.Any(envelope =>
+                envelope["message_type"]?.GetValue<string>() == "Error" &&
+                envelope["request_id"]?.GetValue<string>() == "00000000-0000-0000-0000-000000000000"), "等待帧超时。");
 
             // Live events are asynchronous; the mutations above published several.
             await log.WaitForEventsAsync(events => events.Length >= 4, "等待实时事件超时。");

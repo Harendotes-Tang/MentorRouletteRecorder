@@ -15,6 +15,34 @@ Rectangle {
     required property var store
     color: Theme.eorzea ? Theme.insetBackground : Theme.windowBackground
 
+    // Opening a category or picking a range builds the rail anew (its model is a new array), which
+    // destroys the focused control. The one that had the focus gets it back on its re-created row:
+    // { key: the entry's key, part: "pick" | "caret", reason }. Both actions rebuild the rail in
+    // the same turn, if at all (the range already shown rebuilds nothing), so the target is used up
+    // at the end of that turn: none is left for a later rebuild, such as a key typed in 找副本, to
+    // pull the focus back to. A mouse click gets it back without the keyboard's focus ring.
+    property var refocus: null
+    function keepFocus(key, part, control) {
+        refocus = control.activeFocus
+            ? { key: key, part: part, reason: control.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason } : null
+        if (refocus) Qt.callLater(rail.restoreFocus)
+    }
+    function restoreFocus() {
+        const wanted = refocus
+        refocus = null
+        if (!wanted) return
+        for (const child of nav.contentItem.children) {
+            if (child.entryKey !== wanted.key) continue
+            const control = wanted.part === "caret" ? child.caretItem : child.pickItem
+            if (control && control.visible) control.forceActiveFocus(wanted.reason)
+            return
+        }
+    }
+    Connections {
+        target: rail.store
+        function onRailEntriesChanged() { if (rail.refocus) Qt.callLater(rail.restoreFocus) }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -51,6 +79,9 @@ Rectangle {
                 readonly property var entry: modelData
                 readonly property bool isItem: entry.kind === "item"
                 readonly property bool isGroup: entry.kind === "group"
+                readonly property string entryKey: entry.key || ""
+                readonly property alias pickItem: pick
+                readonly property alias caretItem: caret
                 width: nav.width - nav.leftMargin - nav.rightMargin
                 height: entry.kind === "head" ? 36 : entry.kind === "none" ? 48
                       : isItem && entry.sub ? 44 : isItem && entry.level === 2 ? 28 : 30
@@ -61,6 +92,7 @@ Rectangle {
                     x: 8
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: line.entry.kind === "head" ? 4 : 12
+                    textFormat: Text.PlainText
                     text: line.entry.kind === "head" ? line.entry.label : qsTr("没有匹配的副本")
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(12)
@@ -82,12 +114,14 @@ Rectangle {
                         text: line.entry.tip || line.entry.label || ""
                     }
                     onClicked: {
+                        rail.keepFocus(line.entryKey, "pick", pick)
                         if (line.isGroup) rail.store.toggleRailGroup(line.entry.category, true)
                         rail.store.pickScope(line.entry.key)
                     }
+                    // An entry that cannot be picked (当前副本 outside a duty) reads in muted
+                    // colours; nothing is faded at rest (ui-design §6.4).
                     background: Rectangle {
                         radius: Theme.radiusS
-                        opacity: pick.enabled ? 1 : 0.5
                         color: line.entry.on ? Theme.accentMuted : pick.hovered || pick.activeFocus ? Theme.fill : "transparent"
                         Rectangle {
                             visible: !!line.entry.on
@@ -100,7 +134,6 @@ Rectangle {
                     }
                     contentItem: RowLayout {
                         spacing: 8
-                        opacity: pick.enabled ? 1 : 0.5
                         // A category opens and closes on its caret; its name picks the whole category.
                         Button {
                             id: caret
@@ -111,7 +144,10 @@ Rectangle {
                             padding: 0
                             focusPolicy: Qt.StrongFocus
                             Accessible.name: (line.entry.open ? qsTr("收起「%1」") : qsTr("展开「%1」")).arg(line.entry.label || "")
-                            onClicked: rail.store.toggleRailGroup(line.entry.category, !line.entry.open)
+                            onClicked: {
+                                rail.keepFocus(line.entryKey, "caret", caret)
+                                rail.store.toggleRailGroup(line.entry.category, !line.entry.open)
+                            }
                             background: Item {}
                             contentItem: Item {
                                 Image {
@@ -121,11 +157,8 @@ Rectangle {
                                     source: Lucide.source("chevron-right",
                                                           caret.hovered ? Theme.textPrimary : Theme.textSecondary)
                                     sourceSize: Qt.size(24, 24)
+                                    // No turn animation: a toggle rebuilds the row, so it would never play.
                                     rotation: line.entry.open ? 90 : 0
-                                    Behavior on rotation {
-                                        enabled: Theme.motion
-                                        NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
-                                    }
                                 }
                             }
                         }
@@ -135,7 +168,8 @@ Rectangle {
                             Layout.preferredWidth: 14
                             Layout.preferredHeight: 14
                             source: line.isItem && line.entry.icon
-                                    ? Lucide.source(line.entry.icon, line.entry.on ? Theme.accent : Theme.textSecondary) : ""
+                                    ? Lucide.source(line.entry.icon, line.entry.on ? Theme.accent
+                                                                     : pick.enabled ? Theme.textSecondary : Theme.textMuted) : ""
                             sourceSize: Qt.size(28, 28)
                         }
                         ColumnLayout {
@@ -150,7 +184,8 @@ Rectangle {
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 text: line.entry.label || ""
-                                color: line.isItem && line.entry.count === 0 && !line.entry.on && !line.entry.off
+                                color: !pick.enabled ? Theme.textMuted
+                                       : line.isItem && line.entry.count === 0 && !line.entry.on
                                        ? Theme.textSecondary : Theme.textPrimary
                                 font.pixelSize: Theme.fs(line.isItem && line.entry.level === 2 ? 12 : 13)
                                 font.weight: line.entry.on ? Font.DemiBold : Font.Normal
@@ -163,7 +198,7 @@ Rectangle {
                                 elide: Text.ElideRight
                                 ElideTip {}
                                 text: line.isItem ? line.entry.sub : ""
-                                color: Theme.textSecondary
+                                color: pick.enabled ? Theme.textSecondary : Theme.textMuted
                                 font.pixelSize: Theme.fs(11)
                             }
                         }
@@ -179,6 +214,7 @@ Rectangle {
                             renderType: Theme.bodyRenderType
                             visible: !(line.isItem && line.entry.off)
                             Layout.rightMargin: 8
+                            textFormat: Text.PlainText
                             text: Number(line.entry.count || 0).toLocaleString(Qt.locale("en_US"), "f", 0)
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fs(12)
@@ -211,6 +247,7 @@ Rectangle {
                     maximumLineCount: 3
                     elide: Text.ElideRight
                     ElideTip {}
+                    textFormat: Text.PlainText
                     text: rail.store.refreshing ? qsTr("正在刷新…")
                         : rail.store.online ? (rail.store.libraryStatus && rail.store.libraryStatus !== "ready"
                                                ? rail.store.statusText(rail.store.libraryStatus) : qsTr("已联网"))

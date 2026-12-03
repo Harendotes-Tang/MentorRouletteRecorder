@@ -26,16 +26,17 @@ HistoryFilterButton {
         return labels.length <= 2 ? labels.join(separator)
                                   : labels.slice(0, 2).join(separator) + " +" + (labels.length - 2)
     }
-    /// The rows a searchable panel shows for `term`: the first dozen matches, then every chosen one
-    /// past them, so a choice always has its row. `hidden` counts the matches left out.
-    function listed(term) {
+    /// The rows a searchable panel shows for `term`: the first dozen matches, then every one of
+    /// `kept` (the chosen values) past them, so a choice always has its row. `hidden` counts the
+    /// matches left out.
+    function listed(term, kept) {
         const wanted = searchable ? String(term || "").trim().toLowerCase() : ""
         // The second line counts too: a job is found by its abbreviation as well as its name.
         const matched = options.filter(option => !wanted || option.label.toLowerCase().includes(wanted)
                                                  || String(option.sub || "").toLowerCase().includes(wanted))
         const limit = searchable ? shownLimit : matched.length
         const rows = matched.slice(0, limit)
-            .concat(matched.slice(limit).filter(option => selection.includes(option.value)))
+            .concat(matched.slice(limit).filter(option => kept.includes(option.value)))
         return { rows: rows, hidden: matched.length - rows.length }
     }
     function toggle(value) {
@@ -50,8 +51,26 @@ HistoryFilterButton {
 
     menuContent: ColumnLayout {
         id: panel
-        readonly property var shown: control.listed(finder.text)
+        // The chosen values listed past the first dozen are taken when the panel opens and when
+        // the search changes, not on every tick: a tick then neither adds nor removes a row, and
+        // the rows are kept by value (KeyedRows), so the check box that was ticked keeps the
+        // keyboard focus and new counts from the page only update the rows in place.
+        property var keptSelection: []
+        function relist() { panel.keptSelection = control.selection.slice() }
+        readonly property var shown: control.listed(finder.text, panel.keptSelection)
         spacing: 2
+        Connections {
+            target: control.menu
+            function onAboutToShow() { panel.relist() }
+        }
+        Component.onCompleted: panel.relist()
+
+        KeyedRows {
+            id: keyedChoices
+            records: panel.shown.rows
+            keyRole: "value"
+            view: choices
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -59,13 +78,20 @@ HistoryFilterButton {
             spacing: 8
             Text {
                 renderType: Theme.bodyRenderType
+                textFormat: Text.PlainText
                 text: control.title
                 color: Theme.textPrimary
                 font.bold: true
                 font.pixelSize: Theme.fs(13)
             }
-            RollingNumber {
+            // One plain label, read whole by a screen reader; nothing rolls glyph by glyph,
+            // as with the list's own 「已选 %1 项」 (audit 2026-12-02, R2a-4).
+            Text {
+                objectName: "multiFilterCount"
+                renderType: Theme.bodyRenderType
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
                 text: control.selected ? qsTr("已选 %1 项").arg(control.selection.length) : qsTr("可多选")
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
@@ -87,18 +113,20 @@ HistoryFilterButton {
             Layout.bottomMargin: 4
             placeholderText: control.searchPlaceholder
             Accessible.name: control.searchPlaceholder
+            onTextChanged: panel.relist()
         }
 
         Repeater {
             id: choices
-            model: panel.shown.rows
+            model: keyedChoices.order
 
             // The rows resolve top to bottom as the panel opens (card 32); rows a search
             // brings in later are simply there (HistoryFilterButton.rowsRevealing).
             delegate: MotionRowReveal {
                 id: choiceRow
-                required property var modelData
+                required property string key
                 required property int index
+                readonly property var modelData: keyedChoices.byKey[choiceRow.key] || ({ value: "", label: "", count: 0 })
                 row: index
                 count: panel.shown.rows.length
                 shown: control.rowsShown
@@ -106,6 +134,18 @@ HistoryFilterButton {
                 Layout.fillWidth: true
                 implicitWidth: choice.implicitWidth
                 implicitHeight: choice.implicitHeight
+
+                // UI Moments 08, card 32, as in every filter panel: each row has its own plate;
+                // the row the pointer or the keys reach fades its plate in while the one they
+                // left fades out (audit 2026-12-02, R2a-5).
+                MotionRowHighlight {
+                    objectName: "filterRowHighlight"
+                    anchors.fill: parent
+                    radius: Theme.radiusXs
+                    color: Theme.fill
+                    active: control.hotRow === box && (box.hovered || box.activeFocus)
+                    animated: Theme.motion
+                }
 
                 RowLayout {
                     id: choice
@@ -115,6 +155,8 @@ HistoryFilterButton {
                     spacing: 8
 
                     SelectionCheckBox {
+                        id: box
+                        objectName: "multiFilterOption_" + choiceRow.key
                         Layout.fillWidth: true
                         implicitHeight: 30
                         focusPolicy: Qt.StrongFocus
@@ -122,9 +164,12 @@ HistoryFilterButton {
                                                    : choice.modelData.label
                         checked: choice.chosen
                         onClicked: control.toggle(choice.modelData.value)
+                        onHoveredChanged: if (hovered) control.hotRow = box
+                        onActiveFocusChanged: if (activeFocus) control.hotRow = box
                     }
                     Text {
                         renderType: Theme.bodyRenderType
+                        textFormat: Text.PlainText
                         text: String(choice.modelData.count)
                         color: choice.modelData.count > 0 || choice.chosen ? Theme.textSecondary : Theme.textMuted
                         font.pixelSize: Theme.fs(12)
@@ -140,6 +185,7 @@ HistoryFilterButton {
             Layout.fillWidth: true
             Layout.topMargin: 4
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: qsTr("还有 %1 项，输入名称查找").arg(panel.shown.hidden)
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
@@ -151,6 +197,7 @@ HistoryFilterButton {
             Layout.fillWidth: true
             Layout.topMargin: 4
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: control.emptyText
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)

@@ -15,12 +15,14 @@ namespace MentorRecorder.Collector.Capture;
 /// * exactly one thread calls <see cref="IDecodedMessageSink.Accept"/>, in observation order,
 ///   so the state machine downstream needs no locking and stays deterministic under replay.
 ///
-/// Drops are counted rather than swallowed: <see cref="DroppedCount"/> feeds
-/// <c>CaptureStatus.packets_dropped</c>, and a run that lost messages is downgraded rather
-/// than guessed at. The owner is told the moment a message is lost, not at teardown, and the
-/// backlog a timed-out shutdown gives up on is counted separately as
-/// <see cref="AbandonedCount"/> because it is not a gap in a live session
-/// (review finding H-7).
+/// Drops are counted rather than swallowed, and a run that lost messages is downgraded rather
+/// than guessed at. The business gap reaches the owner in observation order: the parser thread
+/// reports it through <c>onSequenceGap</c> just before the next surviving message, and a gap no
+/// survivor followed is taken once at teardown (<c>TakePendingOverflow</c>). It is never reported
+/// from the capture callback, which must not wait on the pipeline's lock. The backlog a timed-out
+/// shutdown gives up on is counted separately as <see cref="AbandonedCount"/> because it is not a
+/// gap in a live session (review finding H-7). <c>CaptureStatus.packets_dropped</c> is
+/// <see cref="LostCount"/> (dropped plus abandoned) plus the packets the network adapter lost.
 /// </summary>
 public sealed class DecodedMessageQueue : IDisposable
 {
@@ -211,7 +213,10 @@ public sealed class DecodedMessageQueue : IDisposable
     /// <summary>Completes after the last sink callback returns and the worker exits.</summary>
     public Task Completion => _completion.Task;
 
-    /// <summary>True when the queue is more than 80% full, the documented DEGRADED threshold.</summary>
+    /// <summary>
+    /// True when the queue is more than 80% full, the documented DEGRADED threshold. The status
+    /// applies the same rule itself (<c>CaptureDiagnostics</c>); nothing in production reads this.
+    /// </summary>
     public bool IsUnderPressure => Depth * 5 > Capacity * 4;
 
     /// <summary>

@@ -52,6 +52,7 @@ ColumnLayout {
                 Layout.alignment: Qt.AlignBaseline
                 // Raw identifiers and column names are maintainer material; a
                 // player sees the same fact in plain Chinese.
+                textFormat: Text.PlainText
                 text: dialogBody.dialog.editMode && dialogBody.dialog.runData ? (Runtime.app.maintainerToolsVisible ? qsTranslate("EditRunDialog", "%1 · 当前修订 %2").arg(dialogBody.dialog.runData.run_id).arg(dialogBody.dialog.runData.revision || 1) : qsTranslate("EditRunDialog", "修正结果与进度，原记录会保留")) : (Runtime.app.maintainerToolsVisible ? qsTranslate("EditRunDialog", "来源：手动新增") : qsTranslate("EditRunDialog", "这条记录由你手动新增"))
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
@@ -127,6 +128,7 @@ ColumnLayout {
 
                                 Text {
                                     anchors.centerIn: parent
+                                    textFormat: Text.PlainText
                                     text: stepSegment.modelData.n
                                     color: stepSegment.active ? (Theme.eorzea ? Theme.badgeForeground : "#ffffff") : stepSegment.done ? (Theme.eorzea ? Theme.gold2 : Theme.accent) : Theme.textSecondary
                                     font.pixelSize: 11
@@ -135,6 +137,7 @@ ColumnLayout {
                             }
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: stepSegment.modelData.label
                                 color: stepSegment.active ? Theme.textPrimary : Theme.textSecondary
                                 font.pixelSize: Theme.fs(13)
@@ -172,7 +175,7 @@ ColumnLayout {
                 readonly property Item chosen: {
                     for (let i = 0; i < stepRepeater.count; ++i) {
                         const step = stepRepeater.itemAt(i)
-                        if (step && step.modelData.n === dialogBody.dialog.currentStep) return step
+                        if (step && stepRepeater.model[i].n === dialogBody.dialog.currentStep) return step
                     }
                     return null
                 }
@@ -285,6 +288,7 @@ ColumnLayout {
 
         Text {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: dialogBody.dialog.recordSaved ? (dialogBody.dialog.reflectionPending ? qsTranslate("EditRunDialog", "记录已保存，请重试心情和心得") : qsTranslate("EditRunDialog", "记录已保存，请重试图片")) : dialogBody.dialog.progressTitle
             color: dialogBody.dialog.progressDelta > 0 ? Theme.green : Theme.textSecondary
             font.pixelSize: Theme.fs(12)

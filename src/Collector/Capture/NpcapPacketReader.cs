@@ -42,8 +42,9 @@ internal sealed class NpcapPacketReader : INpcapPacketReader
     /// <summary>
     /// Shown when the selected card has left the system device list. No jargon and no advice to
     /// reinstall: the ordinary cause is a 加速器 or VPN card appearing or disappearing between
-    /// the recommendation and the open, and the adapter is re-chosen within a second
-    /// (review finding H-1).
+    /// the recommendation and the open, and the follow poll chooses the card again within a
+    /// second (review finding H-1). The automatic multi-card reader does not open another card in
+    /// its place: it hands this refusal back (audit 2026-12-02, A1-1).
     /// </summary>
     public const string AdapterListChangedMessage =
         "网卡列表已经发生变化，刚才选中的网卡现在找不到了。正在重新扫描并挑选承载游戏流量的网卡，请稍候。";
@@ -101,6 +102,9 @@ internal sealed class NpcapPacketReader : INpcapPacketReader
     /// poll retries on its one-second cadence instead of backing off for thirty seconds behind
     /// a message telling the user to reinstall Npcap (review finding H-1) - for a few attempts in
     /// a row (<see cref="CaptureController.AdapterMissingQuickRetries"/>, audit 2026-10-20, A1-3).
+    /// This holds in automatic mode too: when the missing card is the selected one,
+    /// <see cref="MultiplexedNpcapPacketReader"/> refuses the start with this error rather than
+    /// opening another candidate (audit 2026-12-02, A1-1).
     /// </summary>
     /// <param name="adapterId">Adapter that could not be resolved.</param>
     public static CollectorException AdapterListChanged(string? adapterId) => new(
@@ -109,6 +113,12 @@ internal sealed class NpcapPacketReader : INpcapPacketReader
         new Dictionary<string, object?> { ["adapter_id"] = adapterId },
         field: "adapter_id",
         retryable: true);
+
+    /// <summary>True when <paramref name="error"/> is the refusal <see cref="AdapterListChanged"/> raises.</summary>
+    /// <param name="error">Open failure to classify.</param>
+    internal static bool IsAdapterListChanged(Exception error) =>
+        error is CollectorException { Text: { } text } &&
+        string.Equals(text.Key, CollectorTexts.CaptureStartAdapterListChanged().Key, StringComparison.Ordinal);
 
     public void Open()
     {

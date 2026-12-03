@@ -85,6 +85,7 @@ Card {
         objectName: "achievementIdentification_" + card.achievement.region
         Layout.fillWidth: true
         visible: card.severalCharacters && card.identification.length > 0
+        textFormat: Text.PlainText
         text: card.identification === "AUTOMATIC"
             ? qsTr("登录游戏后会自动切换到对应的角色。")
             : card.identification === "MANUAL_OFF"
@@ -150,6 +151,7 @@ Card {
         objectName: "achievementUnassigned_" + card.achievement.region
         Layout.fillWidth: true
         visible: card.unassignedCount > 0
+        textFormat: Text.PlainText
         text: qsTr("另有 %Ln 条记录没有分配角色，不计入任何角色的进度。可在历史记录中筛选「未分配」后分配。", "", card.unassignedCount)
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(11)

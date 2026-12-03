@@ -346,6 +346,7 @@ ColumnLayout {
 
                             Text {
                                 anchors.centerIn: parent
+                                textFormat: Text.PlainText
                                 text: step.wizard.partyIcon(dutyRow.modelData.party_size)
                                 color: Theme.eorzea ? Theme.gold2 : Theme.accent
                                 font.family: Theme.figureFamily
@@ -375,6 +376,7 @@ ColumnLayout {
 
                         Text {
                             visible: dutyRow.hasLevel
+                            textFormat: Text.PlainText
                             text: dutyRow.hasLevel ? qsTr("%1级").arg(dutyRow.modelData.duty_level) : ""
                             color: Theme.textSecondary
                             font.family: Theme.figureFamily
@@ -385,6 +387,7 @@ ColumnLayout {
                         Text {
                             Layout.preferredWidth: 28
                             horizontalAlignment: Text.AlignRight
+                            textFormat: Text.PlainText
                             text: dutyRow.modelData.version || ""
                             color: Theme.textMuted
                             font.family: Theme.figureFamily
@@ -485,6 +488,7 @@ ColumnLayout {
                         Layout.maximumWidth: 56
                         Layout.alignment: Qt.AlignTop
                         Layout.topMargin: 7
+                        textFormat: Text.PlainText
                         text: jobGroupRow.modelData.label || jobGroupRow.modelData.role
                         // A group named in another language can be longer than 远程物理.
                         wrapMode: Text.Wrap
@@ -540,6 +544,7 @@ ColumnLayout {
 
                                             Text {
                                                 anchors.centerIn: parent
+                                                textFormat: Text.PlainText
                                                 text: jobChip.modelData.abbreviation
                                                 color: Theme.badgeForeground
                                                 font.pixelSize: 9

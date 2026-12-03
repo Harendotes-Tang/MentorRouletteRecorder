@@ -23,6 +23,7 @@ ColumnLayout {
             spacing: 4
             Text {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: Theme.live(Runtime.fmt.regionLabel(regionalProgress.modelData.region))
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(11)

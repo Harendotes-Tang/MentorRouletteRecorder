@@ -4,8 +4,15 @@ using System.Text.Json;
 
 namespace MentorRecorder.Collector.Protocol.Pipeline;
 
-/// <summary>Local, per-build stage bindings outside the automatic-recording profile catalog.</summary>
-internal sealed class DutyStageCalibrationStore(string databasePath)
+/// <summary>
+/// Local, per-build stage bindings outside the automatic-recording profile catalog. A failure to read or
+/// write one never reaches the overlay or a record; it goes to <paramref name="fault"/> (an event name and
+/// the exception) for the local diagnostic log, as a calibration fault does, so that a binding relearned at
+/// every start can be explained.
+/// </summary>
+/// <param name="databasePath">The database file; the bindings live in a folder beside it.</param>
+/// <param name="fault">Receives a failed load, save or removal; a listener that throws costs nothing here.</param>
+internal sealed class DutyStageCalibrationStore(string databasePath, Action<string, Exception>? fault = null)
 {
     private const int FormatVersion = 1;
     private const int MaxBytes = 4096;
@@ -33,9 +40,14 @@ internal sealed class DutyStageCalibrationStore(string databasePath)
                 value.Carriers is { } carriers && recipe.IsCompleteBinding(carriers))
                 result = carriers;
         }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Nothing learned yet for this build and duty: the ordinary case, not a fault.
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
-            // Missing, malformed and unreadable caches require fresh verification.
+            // Malformed and unreadable caches require fresh verification.
+            Report("duty_stage_calibration_load_failed", error);
         }
 
         _cache[key] = result;
@@ -57,11 +69,53 @@ internal sealed class DutyStageCalibrationStore(string databasePath)
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // The verified in-memory binding is still usable until shutdown.
+            Report("duty_stage_calibration_save_failed", error);
         }
         finally
         {
             try { File.Delete(temporary); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>
+    /// Forgets every learned binding, on disk and in memory, for 清空校准进度: each supported duty is learned
+    /// again from its next clean clear. A tracker already following a run keeps its carriers to the end of it.
+    /// A file that cannot be removed is reported and left; the next learned binding overwrites it.
+    /// </summary>
+    public Exception? Forget()
+    {
+        _cache.Clear();
+        Exception? failure = null;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(_root, "*.json"))
+            {
+                try { File.Delete(file); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    Report("duty_stage_calibration_forget_failed", error);
+                    failure ??= error;
+                }
+            }
+        }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Report("duty_stage_calibration_forget_failed", error);
+            failure ??= error;
+        }
+        return failure;
+    }
+
+    private void Report(string eventName, Exception error)
+    {
+        try
+        {
+            fault?.Invoke(eventName, error);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
         }
     }
 

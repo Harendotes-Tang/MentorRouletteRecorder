@@ -14,9 +14,11 @@ Discovered and run by scripts/run-python-tool-tests.ps1, which verify.ps1 calls.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -328,6 +330,205 @@ trap {{ [Console]::Error.WriteLine($_.Exception.Message + "`n" + $_.ScriptStackT
             # A tag whose name only starts like this version is another version.
             self.assertIsNone(state("1.4.0-beta")["TagCommit"])
 
+    # ----------------------- the ledger of spent numbers (M-1 and M-3, audit 2026-12-02)
+
+    LEDGER = (
+        "# comment\r\n\r\n"
+        "1.4.0 " + "c" * 40 + "\r\n"
+        "1.4.1-beta.1 cccccccccccc\r\n"
+        "1.4.1-beta.2 " + "d" * 40 + "+dirty\r\n"
+        "  0.9.0   unknown  \r\n"
+    )
+
+    def read_ledger(self, text):
+        with tempfile.TemporaryDirectory(prefix="mr ledger ") as directory:
+            path = Path(directory) / "released-versions.txt"
+            if text is not None:
+                path.write_bytes(text.encode("utf-8"))
+            return self.run_helpers(
+                f"Read-ReleasedVersionLedger -Path {ps_literal(path)} | ConvertTo-Json -Compress")
+
+    def test_the_ledger_reads_one_commit_per_version_and_fails_closed(self):
+        ledger = self.read_ledger(self.LEDGER)
+        self.assertIsNone(ledger["Problem"])
+        self.assertEqual({"1.4.0": "c" * 40, "1.4.1-beta.1": "cccccccccccc",
+                          "1.4.1-beta.2": "d" * 40 + "+dirty", "0.9.0": "unknown"}, ledger["Entries"])
+        for text in (None, self.LEDGER + "1.4.0 " + "e" * 40 + "\r\n", "v1.4.0 " + "c" * 40,
+                     "1.4.0", "1.4.0 HEAD", "1.4.0 " + "c" * 40 + " extra", "1.4.0 abc"):
+            with self.subTest(text=text):
+                self.assertTrue(self.read_ledger(text)["Problem"])
+
+    def ledger_refusals(self, rows, text=None):
+        with tempfile.TemporaryDirectory(prefix="mr ledger ") as directory:
+            path = Path(directory) / "released-versions.txt"
+            path.write_bytes((self.LEDGER if text is None else text).encode("utf-8"))
+            cases = ",".join(
+                f"@{{v={ps_literal(v)}; h={ps_literal(h) if h else '$null'}; d=${str(d).lower()};"
+                f" p={ps_literal(p) if p else '$null'}}}" for v, h, d, p in rows)
+            return self.run_helpers(
+                f"$ledger = Read-ReleasedVersionLedger -Path {ps_literal(path)}\n"
+                f"ConvertTo-Json -Compress -InputObject @(@({cases}) | ForEach-Object {{ [string]"
+                "(Get-LedgerReuseRefusal -Version $_.v -Ledger $ledger -HeadCommit $_.h -Dirty $_.d -Problem $_.p) })")
+
+    def test_a_listed_version_is_packaged_again_only_from_its_recorded_clean_commit(self):
+        # M-1: a -SkipVerify package of a dirty tree spends its number although no tag records it.
+        same, other = "c" * 40, "a" * 40
+        rows = [("1.5.0", other, False, None),            # not listed
+                ("1.4.0", same, False, None),             # its own commit, clean
+                ("1.4.1-beta.1", same, False, None),      # a short recorded commit
+                ("1.4.0", other, False, None),            # another commit
+                ("1.4.0", same, True, None),              # its commit, but a dirty tree
+                ("1.4.1-beta.2", "d" * 40, False, None),  # spent by a dirty tree: never again
+                ("0.9.0", same, False, None),             # commit unknown: never again
+                ("1.4.0", None, False, "找不到 git")]      # HEAD unknown
+        observed = self.ledger_refusals(rows)
+        self.assertEqual([False, False, False, True, True, True, True, True], [bool(m) for m in observed])
+        for message in observed[3:]:
+            self.assertIn("-AllowReusedVersion", message)
+        self.assertIn("released-versions.txt", observed[3])
+        broken = self.ledger_refusals([("1.5.0", other, False, None)], text="1.5.0 nonsense\r\n")
+        self.assertIn("-AllowReusedVersion", broken[0])
+
+    def test_the_committed_ledger_lists_every_spent_number(self):
+        ledger = self.read_ledger((REPO / "scripts" / "released-versions.txt").read_text(encoding="utf-8"))
+        self.assertIsNone(ledger["Problem"])
+        entries = ledger["Entries"]
+        # The version in the source tree may be dated in CHANGELOG.md before anyone receives a package.
+        props = (REPO / "Directory.Build.props").read_text(encoding="utf-8")
+        prefix = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", props).group(1)
+        suffix = re.search(r"<VersionSuffix>([^<]*)</VersionSuffix>", props).group(1)
+        current = f"{prefix}-{suffix}" if suffix else prefix
+        changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+        dated = re.findall(r"(?m)^## \[(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\] - \d{4}-\d{2}-\d{2}", changelog)
+        for version in dated:
+            if version == current:
+                continue
+            with self.subTest(version=version):
+                self.assertIn(version, entries)
+
+    def test_a_prerelease_is_verified_only_on_its_release_commit_and_skip_verify_is_free(self):
+        observed = self.run_helpers(
+            "@(@{v='1.4.0-beta.2'; s=$false; h='chore(release): 1.4.0-beta.2'},"
+            "  @{v='1.4.0-beta.2'; s=$false; h='Expand recorder workflows'},"
+            "  @{v='1.4.0-beta.2'; s=$false; h='chore(release): 1.4.0-beta.1'},"
+            "  @{v='1.4.0-beta.2'; s=$false; h=$null},"
+            "  @{v='1.4.0-beta.2'; s=$true; h='wip'},"
+            "  @{v='1.4.0'; s=$false; h='wip'}) |"
+            " ForEach-Object { [string](Get-PrereleaseSourceRefusal -Version $_.v -SkipVerify:($_.s) -HeadSubject $_.h) } |"
+            " ConvertTo-Json -Compress")
+        self.assertEqual([False, True, True, True, False, False], [bool(m) for m in observed])
+        self.assertIn("chore(release): 1.4.0-beta.2", observed[1])
+        self.assertIn("Expand recorder workflows", observed[1])
+        self.assertIn("-SkipVerify", observed[1])
+
+    def test_a_package_appends_its_line_once_keeping_the_line_endings(self):
+        commit = "f" * 40
+        for initial, newline in (("# spent\r\n1.4.0 " + "c" * 40 + "\r\n", "\r\n"),
+                                 ("# spent\n1.4.0 " + "c" * 40, "\n")):
+            with self.subTest(newline=repr(newline)), tempfile.TemporaryDirectory(prefix="mr ledger ") as directory:
+                path = Path(directory) / "released-versions.txt"
+                path.write_bytes(initial.encode("utf-8"))
+                observed = self.run_helpers(
+                    f"$p = {ps_literal(path)}\n"
+                    f"@([string](Add-ReleasedVersionLedgerEntry -Path $p -Version '1.4.1-beta.1' -Commit '{commit}'),"
+                    f"  [string](Add-ReleasedVersionLedgerEntry -Path $p -Version '1.4.1-beta.1' -Commit '{commit}'),"
+                    f"  [string](Add-ReleasedVersionLedgerEntry -Path $p -Version '1.4.0' -Commit '{commit}'),"
+                    f"  [string](Add-ReleasedVersionLedgerEntry -Path $p -Version '1.4.2' -Commit $null),"
+                    f"  [string](Add-ReleasedVersionLedgerEntry -Path $p -Version '1.4.3' -Commit '{commit}' -Dirty $true))"
+                    " | ConvertTo-Json -Compress")
+                self.assertEqual(["", "", True, "", ""], [m if not m else True for m in observed])
+                expected = initial.rstrip("\r\n") + newline + newline.join(
+                    [f"1.4.1-beta.1 {commit}", "1.4.2 unknown", f"1.4.3 {commit}+dirty"]) + newline
+                self.assertEqual(expected.encode("utf-8"), path.read_bytes())
+
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_a_ledger_section_is_frozen_at_its_packaged_commit_or_where_it_was_first_written(self):
+        # M-3: the beta tags vanished locally, so the ledger must name what each section is compared with.
+        with tempfile.TemporaryDirectory(prefix="mr source ") as directory:
+            repository = self.make_repository(directory)
+
+            def commit(text, message):
+                (repository / "CHANGELOG.md").write_text(text, encoding="utf-8")
+                for arguments in (["add", "CHANGELOG.md"], ["commit", "-q", "-m", message]):
+                    subprocess.run(["git", "-c", "user.name=package test", "-c",
+                                    "user.email=package-test@example.invalid", "-c", "commit.gpgsign=false",
+                                    *arguments], cwd=repository, check=True, capture_output=True)
+                return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repository, check=True,
+                                      capture_output=True, text=True).stdout.strip()
+
+            commit("# Changelog\n", "no sections yet")
+            first = commit("# Changelog\n\n## [Unreleased]\n\n## [1.4.0-beta.1] - 2026-09-15\n\n- a\n", "beta.1 section")
+            second = commit("# Changelog\n\n## [Unreleased]\n\n## [1.4.0-beta.1] - 2026-09-15\n\n- b\n", "edited")
+
+            def base(version, recorded):
+                return self.run_helpers(
+                    f"Get-LedgerChangelogBaseCommit -RepoRoot {ps_literal(repository)} -Version {ps_literal(version)}"
+                    f" -Recorded {ps_literal(recorded)} | ConvertTo-Json -Compress")
+
+            self.assertEqual(second, base("1.4.0-beta.1", second)["Commit"])
+            self.assertEqual(second, base("1.4.0-beta.1", second[:12])["Commit"])
+            for recorded in (second + "+dirty", "unknown", "e" * 40):
+                with self.subTest(recorded=recorded):
+                    self.assertEqual(first, base("1.4.0-beta.1", recorded)["Commit"])
+            never = base("1.4.0-beta.2", "unknown")
+            self.assertIsNone(never["Commit"])
+            self.assertIsNone(never["Problem"])
+
+    # ------------------------------------------------- frozen sections (H-1)
+
+    def read_fingerprints(self, text):
+        with tempfile.TemporaryDirectory(prefix="mr frozen ") as directory:
+            path = Path(directory) / "released-changelog-sections.txt"
+            if text is not None:
+                path.write_bytes(text.encode("utf-8"))
+            return self.run_helpers(
+                f"Read-ReleasedChangelogFingerprints -Path {ps_literal(path)} | ConvertTo-Json -Compress")
+
+    def test_the_frozen_section_list_reads_one_fingerprint_per_version_and_fails_closed(self):
+        digest = "0123456789abcdef" * 4
+        frozen = self.read_fingerprints(f"# frozen\r\n1.4.0 {digest}\r\n\r\n  1.4.0-beta.1   none  \r\n")
+        self.assertIsNone(frozen["Problem"])
+        self.assertEqual({"1.4.0": digest, "1.4.0-beta.1": "none"}, frozen["Entries"])
+        for text in (None, f"1.4.0 {digest}\n1.4.0 none\n", f"1.4.0 {digest[:-1]}\n", f"1.4.0 {digest.upper()}\n",
+                     "1.4.0 unknown\n", "1.4.0\n", f"v1.4.0 {digest}\n", f"1.4.0 {digest} extra\n"):
+            with self.subTest(text=text):
+                self.assertTrue(self.read_fingerprints(text)["Problem"])
+
+    def test_a_section_fingerprint_ignores_line_endings_and_sees_any_edit(self):
+        heading = "## [1.4.0] - 2026-09-20"
+        text = f"# Changelog\n\n## [Unreleased]\n\n{heading}\n\n### 修复\n\n- 一条  \n\n## [1.3.0] - 2026-09-01\n\n- old\n"
+        variants = [text, text.replace("\n", "\r\n"), text.replace("- 一条", "- 改过"),
+                    text.replace("2026-09-20", "2026-09-21"), text.replace(heading, "## [1.4.1] - 2026-09-20")]
+        observed = self.run_helpers(
+            "ConvertTo-Json -Compress -InputObject @(" + ",".join(
+                f"(Get-ChangelogSectionFingerprint -Text {ps_literal(variant)} -Version '1.4.0')"
+                for variant in variants) + ")")
+        expected = hashlib.sha256((heading + "\n### 修复\n\n- 一条").encode("utf-8")).hexdigest()
+        self.assertEqual(expected, observed[0])
+        self.assertEqual(expected, observed[1])
+        self.assertNotIn(expected, observed[2:4])
+        self.assertEqual("none", observed[4])
+        changes = self.run_helpers(
+            "ConvertTo-Json -Compress -InputObject @(" + ",".join(
+                f"[string](Get-FrozenChangelogSectionChange -Working {ps_literal(variant)} -Version '1.4.0'"
+                f" -Fingerprint {ps_literal(fingerprint)})"
+                for variant, fingerprint in ((variants[1], expected), (variants[2], expected),
+                                             (variants[4], expected), (variants[2], "none"))) + ")")
+        self.assertEqual("", changes[0])
+        self.assertIn("1.4.0", changes[1])
+        self.assertIn("没有 ## [1.4.0] 段落", changes[2])
+        self.assertEqual("", changes[3])
+
+    def test_the_frozen_sections_are_exactly_the_versions_the_ledger_listed_when_it_was_seeded(self):
+        ledger = self.read_ledger((REPO / "scripts" / "released-versions.txt").read_text(encoding="utf-8"))
+        frozen = self.read_fingerprints(
+            (REPO / "scripts" / "released-changelog-sections.txt").read_text(encoding="utf-8"))
+        self.assertIsNone(frozen["Problem"])
+        listed, seeded = list(ledger["Entries"]), list(frozen["Entries"])
+        # Versions are appended to the ledger, so the ones frozen at seeding are its first lines.
+        self.assertEqual(listed[:len(seeded)], seeded)
+        self.assertIn("1.10.1-beta.2", seeded)
+
     # ------------------------------------------------------ source tree
 
     def source_state(self, repository, path_prefix=None, path_only=None):
@@ -360,6 +561,30 @@ trap {{ [Console]::Error.WriteLine($_.Exception.Message + "`n" + $_.ScriptStackT
             self.assertIsNone(clean["Problem"])
             (repository / "untracked.txt").write_text("x", encoding="utf-8")
             self.assertIs(True, self.source_state(repository)["Dirty"])
+
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_a_change_to_the_ledger_alone_leaves_the_tree_clean(self):
+        # M-2: every package appends its own line to scripts/released-versions.txt, which is not
+        # packaged; counting it as a change made the same commit impossible to package again.
+        with tempfile.TemporaryDirectory(prefix="mr source ") as directory:
+            repository = self.make_repository(directory)
+            ledger = repository / "scripts" / "released-versions.txt"
+            ledger.parent.mkdir()
+            ledger.write_text("# spent\n", encoding="utf-8")
+            self.assertIs(False, self.source_state(repository)["Dirty"], "an untracked ledger")
+            subprocess.run(["git", "add", "scripts/released-versions.txt"], cwd=repository, check=True)
+            subprocess.run(["git", "-c", "user.name=package test", "-c", "user.email=package-test@example.invalid",
+                            "-c", "commit.gpgsign=false", "commit", "-q", "-m", "ledger"],
+                           cwd=repository, check=True, capture_output=True)
+            ledger.write_text("# spent\n1.4.0 " + "c" * 40 + "\n", encoding="utf-8")
+            self.assertIs(False, self.source_state(repository)["Dirty"], "a line appended to the ledger")
+            for other in ("scripts/other.txt", "nested/scripts/released-versions.txt", "released-versions.txt"):
+                with self.subTest(other=other):
+                    path = repository / other
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("x", encoding="utf-8")
+                    self.assertIs(True, self.source_state(repository)["Dirty"])
+                    path.unlink()
 
     @unittest.skipUnless(shutil.which("git"), "git is required")
     def test_a_failing_or_missing_git_is_a_problem_not_a_clean_tree(self):

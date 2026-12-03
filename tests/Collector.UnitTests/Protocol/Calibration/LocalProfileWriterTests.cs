@@ -338,6 +338,29 @@ public sealed class LocalProfileWriterTests : IDisposable
     }
 
     /// <summary>
+    /// A profile the marker scan found shares the announcement's wire shape but none of its search rules. Its
+    /// evidence describes the scan, not the announcement criteria it never had to meet.
+    /// </summary>
+    [Fact]
+    public void AMarkerScanProfileStatesTheMarkerScanRule()
+    {
+        var template = CalibrationObserverTests.Template();
+        var draft = CalibrationTrafficCases.Derive(CalibrationTrafficCases.MarkerOffset);
+        Assert.Equal(CalibrationMatchSource.MarkerOffset, draft.MatchSource);
+
+        var result = LocalProfileWriter.Write(draft, template, Build, Confirmed, _root);
+        using var document = JsonDocument.Parse(File.ReadAllText(result.Path));
+        var notes = document.RootElement.GetProperty("provenance").GetProperty("evidence").EnumerateArray()
+            .Where(item => item.GetProperty("field").GetString() == "messages.CONTENT_FINDER_POP.opcode")
+            .Select(item => item.GetProperty("note").GetString()!)
+            .ToArray();
+
+        Assert.Contains(notes, note => note.Contains("字节位置", StringComparison.Ordinal) &&
+            note.Contains("不要求它先于每一次已知副本进本", StringComparison.Ordinal));
+        Assert.DoesNotContain(notes, note => note.Contains("从不出现在任何换区簇内部", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Audit 2026-11-03, C-7. A confirmation that could not be written put the system's English
     /// explanation on the calibration card - for a file another program held open, the whole path
     /// under the player's Windows user name. Each kind of failure is a catalogue sentence of its own,

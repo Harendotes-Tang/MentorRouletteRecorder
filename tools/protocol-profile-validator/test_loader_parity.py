@@ -336,6 +336,21 @@ class LoaderParityTests(unittest.TestCase):
 
         self.assertEqual(0, code, errors)
 
+    def test_a_boolean_guess_size_is_refused_like_the_collector_does(self):
+        # Audit 2026-12-02, D2-1: Python's True == 1, so "size": true used to pass the schema's
+        # enum [1, 2]; JsonSchemaValidator.SameValue compares the JSON kind first and refuses it.
+        def change(hypotheses):
+            hypotheses["FINDER_STATE_NOTIFICATION"]["guesses"][0]["size"] = True
+
+        code, errors = self.write_candidate(change)
+
+        self.assertEqual(1, code, errors)
+        self.assertTrue(any(".size: value is not one of [1, 2]" in error for error in errors), errors)
+        self.assertTrue(validate._same_value(2, 2))
+        self.assertFalse(validate._same_value(1, True))
+        self.assertFalse(validate._same_value(False, 0))
+        self.assertFalse(validate._same_value([1], [True]))
+
     def test_the_same_kind_guessed_twice_is_refused(self):
         def change(hypotheses):
             hypotheses["TERRITORY_CANDIDATE_00AB"]["guesses"].append({"kind": "JOB", "offset": 0, "size": 1})

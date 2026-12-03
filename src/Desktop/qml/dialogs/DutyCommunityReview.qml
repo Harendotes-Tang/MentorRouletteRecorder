@@ -40,7 +40,8 @@ MotionDialog {
         entries.currentIndex = 0
         entries.forceActiveFocus(Qt.PopupFocusReason)
         store.call("review_info", {}, reply => {
-            configured = reply.status === "review_ready"
+            // A busy Collector (ERR_DB_BUSY) answered nothing about the token: keep what is known.
+            if (!reply.busy) configured = reply.status === "review_ready"
         })
         if (!store.refreshing)
             store.refreshPublic()
@@ -64,7 +65,9 @@ MotionDialog {
         reviewOutcome = "review_submitting"
         store.call("review_dispatch", submission, reply => {
             busy = false
-            reviewOutcome = reply.status === "transport_error" ? "review_unconfirmed"
+            // ERR_DB_BUSY: refused before anything reached GitHub, so it can simply be sent again.
+            reviewOutcome = reply.busy ? "review_not_sent"
+                : reply.status === "transport_error" ? "review_unconfirmed"
                 : reply.status === "review_unavailable" ? "temporarily_unavailable" : reply.status
             if (reviewOutcome === "review_queued") {
                 runId = reply.workflow_run_id
@@ -139,6 +142,7 @@ MotionDialog {
         case "review_stale": return qsTr("条目修订已改变，请刷新后重新核验。")
         case "review_failed": return qsTr("工作流未完成更新，请查看运行。")
         case "review_unconfirmed": return qsTr("提交结果无法确认，请先在 GitHub 检查工作流。")
+        case "review_not_sent": return qsTr("记录服务正忙，这次核验没有提交，请稍后再试。")
         case "review_denied": return qsTr("GitHub 拒绝了请求，请检查此仓库的 Actions 写授权。")
         case "review_unavailable": return qsTr("暂时无法查询工作流，可继续查询。")
         case "review_tracking_stopped": return qsTr("已停止查询。可在 GitHub 查看运行，刷新共享库确认条目状态。")
@@ -272,6 +276,7 @@ MotionDialog {
                         id: entriesEmpty
                         anchors.centerIn: parent
                         visible: entries.count === 0
+                        textFormat: Text.PlainText
                         text: pane.store.refreshing ? qsTr("正在刷新…") : qsTr("没有符合条件的条目")
                         color: Theme.textSecondary
                         font.pixelSize: Theme.fs(12)

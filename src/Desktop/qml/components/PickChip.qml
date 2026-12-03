@@ -42,7 +42,7 @@ Rectangle {
     // plate glides to the chosen chip, so the chip itself keeps its resting look and only
     // draws the part of that plate passing over it (ChoiceGlideWindow). The tick and the
     // widening stay the chip's own.
-    property Item glide: null
+    property ChoiceGlide glide: null
     // How much of the chosen look the chip shows now (0-1): under a group's plate, the
     // share of the chip the plate covers; alone, the eased selection. The label follows it.
     readonly property real plateLevel: glide ? glide.coverOf(root)

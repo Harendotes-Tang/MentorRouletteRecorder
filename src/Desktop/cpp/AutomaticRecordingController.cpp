@@ -308,13 +308,19 @@ void AutomaticRecordingController::observeCapture(const QVariantMap &capture)
 
 void AutomaticRecordingController::observeStatusWarnings(const QVariantMap &status)
 {
-    static const QString kMismatch = QStringLiteral("capture.game.region_override_mismatch");
+    // Either contradiction between the install path and the program file: with
+    // a region chosen in 设置, or with none (then the folder name is the likely
+    // cause, and choosing a region in 设置 would only be refused). Both
+    // sentences say what to change, so neither offers the region selector.
+    static constexpr const char *kMismatchKeys[] = {"capture.game.region_override_mismatch",
+                                                    "capture.game.region_path_executable_mismatch"};
+    static const QStringList kMismatches{QLatin1String(kMismatchKeys[0]), QLatin1String(kMismatchKeys[1])};
     m_regionMismatchRef.clear();
     m_regionMismatchText.clear();
     const QVariantList refs = status.value(QStringLiteral("warning_refs")).toList();
     const QVariantList texts = status.value(QStringLiteral("warnings")).toList();
     for (qsizetype i = 0; i < refs.size(); ++i) {
-        if (refs.at(i).toMap().value(QStringLiteral("key")).toString() != kMismatch)
+        if (!kMismatches.contains(refs.at(i).toMap().value(QStringLiteral("key")).toString()))
             continue;
         m_regionMismatchRef = refs.at(i);
         // warning_refs parallels warnings; another length is not trusted.
@@ -324,13 +330,15 @@ void AutomaticRecordingController::observeStatusWarnings(const QVariantMap &stat
     }
     // A Collector that sends no warning_refs: its Chinese line, word for word the
     // catalogue's, is the same sentence and is shown in the interface language.
-    const QVariantMap ref = collector_text::textRef("capture.game.region_override_mismatch");
-    const QString chinese = collector_text::chinese(ref);
-    for (const QVariant &text : texts) {
-        if (!chinese.isEmpty() && text.toString() == chinese) {
-            m_regionMismatchRef = ref;
-            m_regionMismatchText = chinese;
-            return;
+    for (const char *key : kMismatchKeys) {
+        const QVariantMap ref = collector_text::textRef(key);
+        const QString chinese = collector_text::chinese(ref);
+        for (const QVariant &text : texts) {
+            if (!chinese.isEmpty() && text.toString() == chinese) {
+                m_regionMismatchRef = ref;
+                m_regionMismatchText = chinese;
+                return;
+            }
         }
     }
 }
@@ -543,9 +551,10 @@ void AutomaticRecordingController::project(const QVariantMap &c)
         const bool regionUnsupported = m_regionUnsupported && profile == QLatin1String("UNSUPPORTED_BUILD");
         block(session + reason, LiveText([pathUnreadable, regionUnknown, buildUnknown, regionMismatch, regionUnsupported,
                                           mismatchRef = m_regionMismatchRef, mismatchText = m_regionMismatchText] {
-            // A manual region chosen for another client contradicts this one's
-            // install path: the Collector's sentence says so and what to change
-            // in 设置; choosing "the actual region" would not explain it.
+            // The install path contradicts the program file (or a manual region
+            // chosen for another client): the Collector's sentence says so and
+            // what to change; choosing "the actual region" would not explain it,
+            // and with no region chosen the Collector would refuse one anyway.
             if (regionUnknown && !pathUnreadable && regionMismatch)
                 return collector_text::render(mismatchRef, mismatchText);
             if (regionUnknown && !pathUnreadable)

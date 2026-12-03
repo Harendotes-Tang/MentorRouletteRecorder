@@ -14,11 +14,14 @@ A folder under a package name must be moved out of the way before new code is co
 Check that every earlier application entry can be restored if staging or installation fails.
 """
 
+import ctypes
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -159,6 +162,33 @@ def string_constant(code, name):
     if not match:
         raise AssertionError(f"[Code] has no string constant {name}")
     return match.group(1).replace("''", "'")
+
+
+def grant_everyone_full_access(path):
+    """Give a folder an unprotected DACL that lets anyone list and delete it.
+
+    A test that set the administrator-only DACL cannot list the folder unelevated afterwards; as its
+    owner it may still rewrite the DACL, which lets the temporary directory be removed.
+    """
+    if os.name != "nt" or not os.path.isdir(path):
+        return
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    convert = advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW
+    convert.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    convert.restype = ctypes.c_int
+    advapi32.SetFileSecurityW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_void_p]
+    advapi32.SetFileSecurityW.restype = ctypes.c_int
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+    descriptor = ctypes.c_void_p()
+    if not convert("D:(A;OICI;FA;;;WD)", 1, ctypes.byref(descriptor), None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not advapi32.SetFileSecurityW(str(path), 4, descriptor):  # DACL_SECURITY_INFORMATION
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel32.LocalFree(descriptor)
 
 
 def guard_folders(code):
@@ -384,15 +414,74 @@ class UpgradeTransactionTests(unittest.TestCase):
         self.assertEqual(1, self.finish.count("DelTree(UpgradeBackup,"))
         self.assertNotIn("WizardSilent", self.finish)
         self.assertNotIn("WizardForm.Close", self.stage)
-        for key in ("upgrademovefailed", "upgradebackupremaining"):
+        for key in ("upgrademovefailed", "upgradebackupremaining", "upgradebackupinuse"):
             for language in ("english", "chinesesimplified", "chinesetraditional", "japanese"):
                 self.assertIn("%1", custom_messages()[f"{language}.{key}"])
 
+    def test_moved_entries_are_renamed_never_copied(self):
+        # A copy-and-delete would read through a junction at a cleared name (audit 2026-12-02, N2-2).
+        for call in ("FileCopy", "CopyFile", "DelTree("):
+            with self.subTest(call=call):
+                self.assertNotIn(call, self.stage)
+        self.assertIn("RenameFile(Target, AddBackslash(Backup) + UpgradeNames[I])", self.stage)
+
+    def test_only_a_failed_restore_asks_to_keep_the_backup(self):
+        # Audit 2026-12-02, M-4: after a commit the backup holds superseded files only. What cannot
+        # be deleted yet is retired without a message; "keep the folder" is for a failed restore.
+        committed = self.finish[self.finish.index("if UpgradeCommitted then"):
+                                self.finish.index("else begin")]
+        self.assertIn("Recovered := True", committed)
+        self.assertIn("RetireUpgradeBackup(UpgradeBackup)", committed)
+        self.assertNotIn("UpgradeBackupRemaining", committed)
+        self.assertEqual(1, self.finish.count("CustomMessage('UpgradeBackupRemaining')"))
+        retire = routine(self.code, "RetireUpgradeBackup")
+        self.assertIn("MarkUpgradeBackupRetired(Backup)", retire)
+        self.assertIn("UpgradeRetiredMarker", routine(self.code, "MarkUpgradeBackupRetired"))
+        self.assertIn("ScheduleRemovalAtRestart(Backup)", retire)
+        self.assertNotRegex(retire, r"MsgBox")
+        # The restart deletion removes a link as a link and never lists what it points to.
+        schedule = routine(self.code, "ScheduleRemovalAtRestart")
+        self.assertLess(schedule.index("FILE_ATTRIBUTE_REPARSE_POINT"),
+                        schedule.index("ScheduleRemovalAtRestart(Entry)"))
+        self.assertIn("MoveFileExW(Path, 0, MoveFileDelayUntilReboot)", routine(self.code, "DeleteAtRestart"))
+        self.assertEqual(4, int(re.search(r"MoveFileDelayUntilReboot\s*=\s*(\d+);", self.code).group(1)))
+
+    def test_the_next_setup_accepts_and_removes_only_a_retired_backup_of_this_installation(self):
+        leftover = routine(self.code, "IsLeftoverUpgradeBackup")
+        for part in ("IsRegisteredInstallDir(Dir)", "not IsReparsePoint(Backup)",
+                     "FileExists(AddBackslash(Backup) + UpgradeRetiredMarker)",
+                     "IsSameDacl(DaclOf(Backup), UpgradeBackupSddl)"):
+            with self.subTest(part=part):
+                self.assertIn(part, leftover)
+        remove = routine(self.code, "RemoveLeftoverUpgradeBackup")
+        self.assertLess(remove.index("if not IsLeftoverUpgradeBackup(Dir) then"), remove.index("DelTree("))
+        self.assertIn("CustomMessage('UpgradeBackupInUse')", remove)
+        # A partial DelTree deletes the marker first; it is written back before Setup stops.
+        self.assertLess(remove.index("DelTree("), remove.index("MarkUpgradeBackupRetired(Backup)"))
+        protect = routine(self.code, "ProtectInstallDirectory")
+        self.assertLess(protect.index("ApplyDacl(Dir, AppDirSddl)"),
+                        protect.index("RemoveLeftoverUpgradeBackup(Dir)"))
+        self.assertLess(protect.index("RemoveLeftoverUpgradeBackup(Dir)"),
+                        protect.index("RefuseUnknownTopLevelDirectories(Dir)"))
+        self.assertRegex(routine(self.code, "NextButtonClick"),
+                         r"DirExists\(AddBackslash\(Dir\) \+ UpgradeBackupName\) and "
+                         r"\(not IsLeftoverUpgradeBackup\(Dir\)\)")
+        # Any other folder at that name still stops Setup with the "keep the folder" message.
+        self.assertIn("CustomMessage('UpgradeBackupRemaining')",
+                      routine(self.code, "RefuseUnknownTopLevelDirectories"))
+
 
 class IsolatedUpgradeTests(unittest.TestCase):
-    def test_file_to_directory_upgrade_rolls_back_and_unrelated_long_names_survive(self):
-        # Exercise Inno's real [InstallDelete], name expansion and rollback sequence. The
-        # harness has no uninstaller, registry entries, shared shortcuts or elevated process.
+    """Exercise Inno's real [InstallDelete], name expansion and rollback sequence.
+
+    The harness has no uninstaller, registry entries, shared shortcuts or elevated process: the
+    uninstall entry and the DACL are stubbed (IsRegisteredInstallDir is True, ApplyDacl sets
+    nothing and DaclOf returns UpgradeBackupSddl as Windows reads it back, without AI), and the
+    delayed deletion at restart is refused for an unelevated Setup, which only logs it. The real
+    ApplyDacl and DaclOf are exercised by test_the_dacl_a_backup_is_given_is_recognised_when_read_back.
+    """
+
+    def find_compiler(self):
         candidates = [shutil.which("ISCC.exe")] + [
             str(Path(os.environ.get(name, "")) / suffix / "ISCC.exe")
             for name, suffix in (("LOCALAPPDATA", "Programs/Inno Setup 6"),
@@ -400,39 +489,65 @@ class IsolatedUpgradeTests(unittest.TestCase):
         compiler = next((name for name in candidates if name and Path(name).is_file()), None)
         if not compiler or os.name != "nt":
             self.skipTest("Inno Setup compiler required for the isolated Windows installer")
+        return compiler
+
+    def compile_fixture(self, root):
+        compiler = self.find_compiler()
         source = installer_text()
+        backup_sddl = string_constant(pascal_code(), "UpgradeBackupSddl")
         declarations = re.search(r"  BackupArmed,.*?  MovedCount: Integer;", source, re.S)[0]
         code = source[source.index("function IsClearedDirectoryName("):
                       source.index("// The install folder must not be writable")]
         loose_files = routine(pascal_code(), "IsRemovedByInstallDelete")
+        reparse = routine(pascal_code(), "IsReparsePoint")
         deletes = [line for line in installer_sections()["installdelete"] if "{group}" not in line]
+        stage = root / "stage"
+        (stage / "docs").mkdir(parents=True)
+        (stage / "docs" / "new.txt").write_bytes(b"new docs")
+        (stage / "desktop.exe").write_bytes(b"new executable")
+        script = root / "sandbox.iss"
+        script.write_text(
+            f'#define StageDir "{stage}"\n#define AppExe "desktop.exe"\n'
+            "[Setup]\nAppName=Upgrade test\nAppVersion=1\nPrivilegesRequired=lowest\n"
+            f"DefaultDirName={root / 'default'}\nOutputDir={root}\nOutputBaseFilename=fixture\n"
+            "Uninstallable=no\nCreateUninstallRegKey=no\nUsePreviousAppDir=no\nCloseApplications=no\n"
+            "[InstallDelete]\n" + "\n".join(deletes) + "\n[Files]\n" +
+            "\n".join(installer_sections()["files"]) +
+            '\n[INI]\nFilename: "{code:AfterFiles}"; Section: "test"; Key: "state"; String: "done"\n'
+            "[CustomMessages]\nUpgradeMoveFailed=Cannot move %1\nUpgradeBackupRemaining=Backup at %1\n"
+            "UpgradeBackupInUse=In use at %1\n"
+            "[Code]\nconst\n  ClearedDirectoryNames = '|qml|docs|';\n"
+            f"  UpgradeBackupName = '.mr-upgrade-previous';\n  UpgradeBackupSddl = '{backup_sddl}';\n"
+            f"  UpgradeRetiredMarker = '{string_constant(pascal_code(), 'UpgradeRetiredMarker')}';\n"
+            "  MoveFileDelayUntilReboot = 4;\nvar\n"
+            + declarations + "\nfunction ApplyDacl(const Path, Sddl: String): Integer;\n"
+            "begin Result := 0; end;\n"
+            "function DaclOf(const Path: String): String;\n"
+            f"begin Result := '{backup_sddl.replace('D:PAI(', 'D:P(', 1)}'; end;\n"
+            "function IsRegisteredInstallDir(const Dir: String): Boolean;\nbegin Result := True; end;\n"
+            + reparse + ";\n" + loose_files + ";\n" + code +
+            "function AfterFiles(Param: String): String;\nbegin\n"
+            "  if FileExists(ExpandConstant('{app}\\fail-after-copy')) then RaiseException('fixture post-copy stop');\n"
+            "  Result := ExpandConstant('{app}\\fixture.ini');\nend;\n"
+            "procedure CurStepChanged(CurStep: TSetupStep);\nvar Failure: String;\n"
+            "begin\n"
+            "  if CurStep = ssInstall then begin\n"
+            "    Failure := RemoveLeftoverUpgradeBackup(ExpandConstant('{app}'));\n"
+            "    if Failure <> '' then RaiseException(Failure);\n  end;\n"
+            "  if CurStep = ssPostInstall then UpgradeCommitted := True;\nend;\n",
+            encoding="utf-8-sig")
+        subprocess.run([compiler, "/Q", str(script)], check=True, timeout=60)
+        return root / "fixture.exe"
+
+    @staticmethod
+    def run_setup(fixture, app, log):
+        return subprocess.run([str(fixture), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NOCANCEL",
+                               "/NORESTART", "/DIR=" + str(app), "/LOG=" + str(log)], timeout=60)
+
+    def test_file_to_directory_upgrade_rolls_back_and_unrelated_long_names_survive(self):
         with tempfile.TemporaryDirectory(prefix="mr-inno-rollback-") as directory:
             root = Path(directory)
-            stage = root / "stage"
-            (stage / "docs").mkdir(parents=True)
-            (stage / "docs" / "new.txt").write_bytes(b"new docs")
-            (stage / "desktop.exe").write_bytes(b"new executable")
-            script = root / "sandbox.iss"
-            script.write_text(
-                f'#define StageDir "{stage}"\n#define AppExe "desktop.exe"\n'
-                "[Setup]\nAppName=Upgrade test\nAppVersion=1\nPrivilegesRequired=lowest\n"
-                f"DefaultDirName={root / 'default'}\nOutputDir={root}\nOutputBaseFilename=fixture\n"
-                "Uninstallable=no\nCreateUninstallRegKey=no\nUsePreviousAppDir=no\nCloseApplications=no\n"
-                "[InstallDelete]\n" + "\n".join(deletes) + "\n[Files]\n" +
-                "\n".join(installer_sections()["files"]) +
-                '\n[INI]\nFilename: "{code:AfterFiles}"; Section: "test"; Key: "state"; String: "done"\n'
-                "[CustomMessages]\nUpgradeMoveFailed=Cannot move %1\nUpgradeBackupRemaining=Backup at %1\n"
-                "[Code]\nconst\n  ClearedDirectoryNames = '|qml|docs|';\n"
-                "  UpgradeBackupName = '.mr-upgrade-previous';\n  UpgradeBackupSddl = '';\nvar\n"
-                + declarations + "\nfunction ApplyDacl(const Path, Sddl: String): Integer;\n"
-                "begin Result := 0; end;\n" + loose_files + ";\n" + code +
-                "function AfterFiles(Param: String): String;\nbegin\n"
-                "  if FileExists(ExpandConstant('{app}\\fail-after-copy')) then RaiseException('fixture post-copy stop');\n"
-                "  Result := ExpandConstant('{app}\\fixture.ini');\nend;\n"
-                "procedure CurStepChanged(CurStep: TSetupStep);\n"
-                "begin if CurStep = ssPostInstall then UpgradeCommitted := True; end;\n",
-                encoding="utf-8-sig")
-            subprocess.run([compiler, "/Q", str(script)], check=True, timeout=60)
+            fixture = self.compile_fixture(root)
             for failed in (True, False):
                 with self.subTest(failed=failed):
                     app = root / ("failure" if failed else "success")
@@ -446,9 +561,7 @@ class IsolatedUpgradeTests(unittest.TestCase):
                     for name, contents in old.items():
                         (app / name).write_bytes(contents)
                     log = root / (app.name + ".log")
-                    result = subprocess.run([str(root / "fixture.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES",
-                                             "/NOCANCEL", "/NORESTART", "/DIR=" + str(app), "/LOG=" + str(log)],
-                                            timeout=60)
+                    result = self.run_setup(fixture, app, log)
                     if failed:
                         self.assertEqual(4, result.returncode)
                         self.assertIn("fixture post-copy stop", log.read_text(encoding="utf-8-sig"))
@@ -461,6 +574,200 @@ class IsolatedUpgradeTests(unittest.TestCase):
                         self.assertFalse((app / "qml").exists())
                         self.assertEqual(b"user file", (app / "local-notes.dll-backup").read_bytes())
                     self.assertFalse((app / ".mr-upgrade-previous").exists())
+
+    def test_a_link_at_a_cleared_name_is_moved_as_a_link_and_never_followed(self):
+        # Audit 2026-12-02, N2-2. {app}\qml is a junction to a folder outside {app}. The upgrade
+        # moves the link itself into the backup; the commit deletes the backup and the rollback puts
+        # the link back. Neither step may delete, move or list anything behind the link.
+        with tempfile.TemporaryDirectory(prefix="mr-inno-link-") as directory:
+            root = Path(directory)
+            fixture = self.compile_fixture(root)
+            for failed in (True, False):
+                with self.subTest(failed=failed):
+                    outside = root / ("outside-failure" if failed else "outside-success")
+                    (outside / "nested").mkdir(parents=True)
+                    (outside / "sentinel.txt").write_bytes(b"not ours")
+                    (outside / "nested" / "deep.txt").write_bytes(b"not ours either")
+                    app = root / ("link-failure" if failed else "link-success")
+                    app.mkdir()
+                    (app / "desktop.exe").write_bytes(b"old executable")
+                    if failed:
+                        (app / "fail-after-copy").write_bytes(b"")
+                    subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(app / "qml"), str(outside)],
+                                   check=True, capture_output=True, timeout=30)
+                    result = self.run_setup(fixture, app, root / (app.name + ".log"))
+                    self.assertEqual(b"not ours", (outside / "sentinel.txt").read_bytes())
+                    self.assertEqual(b"not ours either", (outside / "nested" / "deep.txt").read_bytes())
+                    if failed:
+                        self.assertEqual(4, result.returncode)
+                        attributes = os.lstat(app / "qml").st_file_attributes
+                        self.assertTrue(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+                                        "the rollback must put the link back as a link")
+                        self.assertEqual(b"not ours", (app / "qml" / "sentinel.txt").read_bytes())
+                    else:
+                        self.assertEqual(0, result.returncode)
+                        self.assertFalse(os.path.lexists(app / "qml"))
+                    self.assertFalse(os.path.lexists(app / ".mr-upgrade-previous"))
+                    if failed:
+                        os.rmdir(app / "qml")  # the junction only; TemporaryDirectory must not follow it
+
+    def test_a_committed_backup_still_in_use_is_retired_silently_and_the_next_setup_removes_it(self):
+        # Audit 2026-12-02, M-4. An old module still mapped (a copy left running on the Restart
+        # Manager page) can be renamed into the backup but not deleted from it. After a commit that
+        # is not a failure: Setup succeeds, shows no "keep the folder" message, marks the backup as
+        # retired, and the next Setup deletes it instead of refusing to run.
+        if os.name != "nt":
+            self.skipTest("Windows file mapping required")
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.LoadLibraryExW.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_uint32]
+        kernel32.LoadLibraryExW.restype = ctypes.c_void_p
+        kernel32.FreeLibrary.argtypes = [ctypes.c_void_p]
+        image_flags = 0x2 | 0x20  # LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE
+
+        def map_image(path):
+            handle = kernel32.LoadLibraryExW(str(path), None, image_flags)
+            if not handle:
+                raise ctypes.WinError(ctypes.get_last_error())
+            return handle
+
+        with tempfile.TemporaryDirectory(prefix="mr-inno-retire-") as directory:
+            root = Path(directory)
+            # The behaviour under test needs a name that can be renamed but not deleted while
+            # mapped, as a loaded DLL is; check that this machine maps the copy that way.
+            probe = root / "probe.dll"
+            shutil.copyfile(sys.executable, probe)
+            handle = map_image(probe)
+            rename_only = False
+            try:
+                os.rename(probe, root / "probe-moved.dll")
+                try:
+                    os.remove(root / "probe-moved.dll")
+                except PermissionError:
+                    rename_only = True
+            except PermissionError:
+                pass
+            finally:
+                kernel32.FreeLibrary(handle)
+            if not rename_only:
+                self.skipTest("a mapped image here is not rename-only, as a loaded DLL is")
+
+            fixture = self.compile_fixture(root)
+            app = root / "retire"
+            (app / "qml").mkdir(parents=True)
+            (app / "qml" / "old.txt").write_bytes(b"retired qml")
+            (app / "desktop.exe").write_bytes(b"old executable")
+            shutil.copyfile(sys.executable, app / "old-module.dll")
+            handle = map_image(app / "old-module.dll")
+            backup = app / ".mr-upgrade-previous"
+            try:
+                first_log = root / "retire-first.log"
+                first = self.run_setup(fixture, app, first_log)
+                retired = (backup / ".mr-upgrade-committed").is_file()
+                # L-1: a Setup run again before the restart cannot delete the module either. DelTree has
+                # already deleted the marker, whose name sorts first; it must be written back, or the
+                # folder would pass for a failed restore and every later Setup would refuse to run.
+                busy_log = root / "retire-busy.log"
+                busy = self.run_setup(fixture, app, busy_log)
+            finally:
+                kernel32.FreeLibrary(handle)
+            text = first_log.read_text(encoding="utf-8-sig")
+            self.assertEqual(0, first.returncode)
+            self.assertEqual(b"new executable", (app / "desktop.exe").read_bytes())
+            self.assertTrue((backup / "old-module.dll").is_file(), "the mapped module stays behind")
+            self.assertTrue(retired, "the first Setup marks the backup as retired")
+            self.assertIn("Superseded files remain at", text)
+            self.assertNotIn("Previous installation files remain at", text)
+            self.assertNotIn("Backup at", text)
+            self.assertNotEqual(0, busy.returncode)
+            self.assertIn("In use at", busy_log.read_text(encoding="utf-8-sig"))
+            self.assertTrue((backup / ".mr-upgrade-committed").is_file(), "the marker is written back")
+            self.assertEqual(b"new executable", (app / "desktop.exe").read_bytes())
+
+            second_log = root / "retire-second.log"
+            second = self.run_setup(fixture, app, second_log)
+            self.assertEqual(0, second.returncode, second_log.read_text(encoding="utf-8-sig"))
+            self.assertFalse(os.path.lexists(backup))
+            self.assertFalse((app / "old-module.dll").exists())
+            self.assertEqual(b"new docs", (app / "docs" / "new.txt").read_bytes())
+
+    def test_the_dacl_a_backup_is_given_is_recognised_when_read_back(self):
+        # Audit 2026-12-02, H-2. Nothing between ApplyDacl and IsLeftoverUpgradeBackup is stubbed: the
+        # administrator-only DACL is set through SetFileSecurityW as StagePreviousPayload sets it, and read
+        # back through GetNamedSecurityInfoW. Windows keeps the protected flag and the entries but not AI,
+        # so comparing the SDDL strings never recognised a retired backup. Only the uninstall entry is
+        # stubbed (IsRegisteredInstallDir), because an unelevated test cannot write it under HKLM.
+        compiler = self.find_compiler()
+        code = pascal_code()
+        externals = re.search(r"function ConvertStringSecurityDescriptorToSecurityDescriptorW\(.*?"
+                              r"external 'lstrcpynW@kernel32\.dll stdcall setuponly';", code, re.S)[0]
+        numbers = "".join(
+            "  {0} = {1};\n".format(name, re.search(rf"(?m)^\s*{name}\s*=\s*([^;']+);", code).group(1).strip())
+            for name in ("SddlRevision1", "ProtectedDaclInformation", "SeFileObject", "DaclInformation"))
+        strings = "".join(f"  {name} = '{string_constant(code, name)}';\n"
+                          for name in ("UpgradeBackupName", "UpgradeRetiredMarker", "UpgradeBackupSddl", "AppDirSddl"))
+        routines = "".join(routine(code, name) + ";\n" for name in (
+            "IsReparsePoint", "ApplyDacl", "DaclOf", "DaclWithoutAutoInheritFlags", "IsSameDacl",
+            "IsLeftoverUpgradeBackup"))
+        # Which DACL each probe folder gets: '' leaves the one it inherited when it was created.
+        probes = {"retired": "UpgradeBackupSddl", "users": "AppDirSddl", "inherited": "''"}
+        with tempfile.TemporaryDirectory(prefix="mr-inno-dacl-") as directory:
+            root = Path(directory)
+            backups = [root / name / ".mr-upgrade-previous" for name in probes]
+            for backup in backups:
+                backup.mkdir(parents=True)
+                (backup / ".mr-upgrade-committed").write_bytes(b"")
+            script = root / "dacl.iss"
+            script.write_text(
+                "[Setup]\nAppName=Dacl test\nAppVersion=1\nPrivilegesRequired=lowest\nCreateAppDir=no\n"
+                f"Uninstallable=no\nOutputDir={root}\nOutputBaseFilename=dacl\n"
+                "[Code]\nconst\n" + numbers + strings + externals + "\n"
+                "function IsRegisteredInstallDir(const Dir: String): Boolean;\nbegin Result := True; end;\n"
+                + routines +
+                "procedure Probe(const Name, Sddl: String);\nvar\n  Dir, Backup: String;\nbegin\n"
+                "  Dir := AddBackslash(ExpandConstant('{param:root}')) + Name;\n"
+                "  Backup := AddBackslash(Dir) + UpgradeBackupName;\n"
+                "  if Sddl <> '' then Log(Format('Applied %s: %d', [Name, ApplyDacl(Backup, Sddl)]));\n"
+                "  Log(Format('Read back %s: %s', [Name, DaclOf(Backup)]));\n"
+                "  if IsLeftoverUpgradeBackup(Dir) then Log('Recognised ' + Name + ': yes')\n"
+                "  else Log('Recognised ' + Name + ': no');\nend;\n"
+                "function InitializeSetup(): Boolean;\nbegin\n"
+                + "".join(f"  Probe('{name}', {sddl});\n" for name, sddl in probes.items()) +
+                "  Result := False;\nend;\n",
+                encoding="utf-8-sig")
+            log = root / "dacl.log"
+            try:
+                subprocess.run([compiler, "/Q", str(script)], check=True, timeout=60)
+                subprocess.run([str(root / "dacl.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+                                "/LOG=" + str(log), "/root=" + str(root)], timeout=60)
+                text = log.read_text(encoding="utf-8-sig")
+            finally:
+                for backup in backups:
+                    grant_everyone_full_access(backup)
+            applied = re.search(r"Applied retired: (-?\d+)", text)
+            self.assertIsNotNone(applied, text)
+            if applied.group(1) != "0":
+                self.skipTest("this account cannot set the administrator-only DACL unelevated (error "
+                              + applied.group(1) + "), so recognition was not exercised")
+            self.assertIn("Recognised retired: yes", text)
+            self.assertIn("Recognised users: no", text)
+            self.assertIn("Recognised inherited: no", text)
+
+    def test_a_backup_without_the_retirement_marker_is_never_deleted(self):
+        # A backup a failed restore left (no marker) holds the user's previous version: the next
+        # Setup must not delete it. The real installer stops with UpgradeBackupRemaining before
+        # this (RefuseUnknownTopLevelDirectories); here the staging step refuses to reuse it.
+        with tempfile.TemporaryDirectory(prefix="mr-inno-kept-") as directory:
+            root = Path(directory)
+            fixture = self.compile_fixture(root)
+            app = root / "kept"
+            backup = app / ".mr-upgrade-previous"
+            (backup / "qml").mkdir(parents=True)
+            (backup / "qml" / "old.txt").write_bytes(b"previous version")
+            (app / "desktop.exe").write_bytes(b"old executable")
+            result = self.run_setup(fixture, app, root / "kept.log")
+            self.assertNotEqual(0, result.returncode)
+            self.assertEqual(b"previous version", (backup / "qml" / "old.txt").read_bytes())
+            self.assertEqual(b"old executable", (app / "desktop.exe").read_bytes())
 
 
 class EarlierInstallationTests(unittest.TestCase):

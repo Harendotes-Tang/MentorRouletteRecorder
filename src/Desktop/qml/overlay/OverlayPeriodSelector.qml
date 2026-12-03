@@ -33,7 +33,7 @@ Rectangle {
         readonly property Item chosen: {
             for (let i = 0; i < options.count; ++i) {
                 const option = options.itemAt(i)
-                if (option && option.modelData.key === root.controller.attemptPeriod) return option
+                if (option && options.model[i].key === root.controller.attemptPeriod) return option
             }
             return null
         }

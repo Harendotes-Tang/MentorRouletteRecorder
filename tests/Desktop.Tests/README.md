@@ -27,7 +27,8 @@
 | `update-install/` | 检查更新、下载安装、安装包持有、本次更新 |
 | `support/` | 多个套件共用的头文件、`expect_exit.cmake`、`expect_qt_conf.cmake`（核对正式构建内嵌 `qt.conf`、开发构建不含）与 QML 运行时注册 |
 
-每个目录编成一个测试程序 `MentorRecorderDesktop<目录>Tests`，例如 `transport/` 对应 `MentorRecorderDesktopTransportTests`。
+每个目录编成一个测试程序，通常命名为 `MentorRecorderDesktop<目录>Tests`，例如 `transport/` 对应 `MentorRecorderDesktopTransportTests`；
+例外是 `workflows/` 对应 `MentorRecorderDesktopWorkflowTests`、`update-install/` 对应 `MentorRecorderDesktopUpdateInstallTests`。
 程序按第一个参数运行其中一个套件，一个进程只运行一个套件，各套件仍保留自己的应用对象、环境设置与退出码；
 `--list` 列出程序包含的套件，未知或缺少套件名时以退出码 2 结束。
 `workflows/RunCompletionCoordinatorTests.cpp` 刻意不链接桌面端库，`settings/AppSettingsIsolationTests.cpp` 编译自己的
@@ -50,7 +51,7 @@ build\tests\Desktop.Tests\MentorRecorderDesktopSettingsTests.exe Speech -v2   # 
 
 运行 `ctest` 前须把 Qt 与 MinGW 的 `bin` 目录加入 `PATH`。CTest 为每个测试设置一个不存在的 `MR_COLLECTOR_PATH` 和构建目录内的 `MR_DATA_DIR`；正式口味（`-DMR_DEV_BUILD=OFF`）的构建另把
 `QT_PLUGIN_PATH` 与 `QML_IMPORT_PATH` 指向 Qt SDK 的 `plugins`、`qml`，因为其可执行文件内嵌的 `qt.conf` 把 Qt 前缀固定在构建目录中，
-那里没有插件与 QML 模块（[`../../docs/build-and-package.md`](../../docs/build-and-package.md) §3.7）；多数套件还在 `main()` 开头调用 `support/TestCollectorGuard.h` 的守卫，单独运行时同样生效。测试只使用隔离的数据目录与管道名，不会触碰用户自己的 Collector、数据库或服务租约。
+那里没有插件与 QML 模块（[`../../docs/build-and-package.md`](../../docs/build-and-package.md) §3.7）；多数套件还在套件入口（`MR_DESKTOP_TEST_SUITE` 的函数体）开头、构造任何对象之前调用 `support/TestCollectorGuard.h` 的守卫 `mrtest::disableCollectorLaunch()`，单独运行时同样生效。测试只使用隔离的数据目录与管道名，不会触碰用户自己的 Collector、数据库或服务租约。
 
 ## 约定
 

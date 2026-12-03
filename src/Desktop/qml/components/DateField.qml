@@ -228,6 +228,7 @@ StyledTextField {
                 objectName: "calendarSelectionStatus"
                 visible: field.rangeMode
                 width: parent.width
+                textFormat: Text.PlainText
                 text: field.availabilityError.length ? qsTr("日期加载失败，请重试")
                     : field.restrictToRecords && field.availabilityLoading ? qsTr("正在加载有记录的日期…")
                     : field.restrictToRecords && field.knownMonths.indexOf(field.shownMonth) >= 0
@@ -279,6 +280,7 @@ StyledTextField {
                                 anchors.centerIn: parent
                                 spacing: 6
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: monthTitle.text
                                     color: monthTitle.foreground
                                     font.pixelSize: Theme.fs(11)
@@ -340,6 +342,7 @@ StyledTextField {
                                 Text {
                                     id: yearLabel
                                     anchors.fill: parent
+                                    textFormat: Text.PlainText
                                     text: yearOption.text
                                     color: Theme.textPrimary
                                     font: yearOption.font
@@ -377,6 +380,7 @@ StyledTextField {
                     locale: grid.locale
                     delegate: Text {
                         required property var model
+                        textFormat: Text.PlainText
                         text: model.narrowName
                         color: Theme.textMuted
                         font.pixelSize: Theme.fs(11)
@@ -465,13 +469,14 @@ StyledTextField {
                             border.color: Theme.accent
                         }
                         contentItem: Text {
+                            textFormat: Text.PlainText
                             text: day.text
                             readonly property color restInk: !day.enabled || !day.inMonth ? Theme.textMuted : Theme.textPrimary
                             // A cell on its own plate (a range's endpoints, a chosen day of
                             // the next or last month) is white outright.
                             color: field.rangeMode || (day.selected && !day.onSharedPlate)
-                                   ? (day.selected && day.enabled ? "#ffffff" : restInk)
-                                   : Theme.blend(restInk, "#ffffff", day.plateCover)
+                                   ? (day.selected && day.enabled ? Theme.accentInk : restInk)
+                                   : Theme.blend(restInk, Theme.accentInk, day.plateCover)
                             font.pixelSize: Theme.fs(12)
                             font.family: Theme.figureFamily
                             font.features: ({ "tnum": 1 })

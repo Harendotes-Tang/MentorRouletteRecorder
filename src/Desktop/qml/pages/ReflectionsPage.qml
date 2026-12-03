@@ -304,6 +304,7 @@ ColumnLayout {
                 HeadingLabel { text: qsTr("更改筛选将清空选择"); font.pixelSize: Theme.dialogTitleSize(18) }
                 Text {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: qsTr("当前已选 %1 条心得。清空选择后再应用新筛选？").arg(page.controller ? page.controller.selectedCount : 0)
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(13)

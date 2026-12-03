@@ -950,7 +950,13 @@ def clean_tree(root: Path) -> None:
         (root / relative).mkdir(parents=True, exist_ok=True)
     for relative in rules.get("exclude_paths", []):
         (root / relative).mkdir(parents=True, exist_ok=True)
-    for relative in [site for site, _ in PLANT_SITES] + list(rules.get("scan_files", [])):
+    # Every allowance must name a file the scan reads, or a directory, that exists (audit 2026-12-02,
+    # N2-3), so the
+    # tree carries a harmless file at each allowed path and every allowed directory.
+    allowed = [path for entry in rules["rules"] for path in entry.get("allow_paths", [])]
+    for relative in [path for entry in rules["rules"] for path in entry.get("allow_path_prefixes", [])]:
+        (root / relative).mkdir(parents=True, exist_ok=True)
+    for relative in [site for site, _ in PLANT_SITES] + list(rules.get("scan_files", [])) + allowed:
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("// nothing to see here\n", encoding="utf-8")
@@ -2207,6 +2213,49 @@ def cases() -> Iterable[tuple[str, callable]]:
 
         yield f"{key} {bad!r} is refused as a rules error", malformed_allowance
 
+    # --- an allowance whose file or directory is gone fails closed (audit 2026-12-02, N2-3) ---
+    # A stale allow_paths entry exempts whatever file is created at that path next, so it fails the
+    # run like a missing scan root or exclusion does.
+    watchdog_path = "src/Collector/Diagnostics/ParentProcessWatchdog.cs"
+    for name, gone, kind in (
+        ("a deleted allowed file", watchdog_path, "file"),
+        ("an allowed file renamed by letter case", watchdog_path, "case"),
+        ("an allowed file replaced by a directory", watchdog_path, "unscanned"),
+        ("a deleted allowed directory", "tools/shared-calibration/", "directory"),
+    ):
+
+        def stale_allowance(gone: str = gone, kind: str = kind) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                target = root / gone
+                if kind == "directory":
+                    for path in sorted(target.rglob("*"), reverse=True):
+                        path.rmdir() if path.is_dir() else path.unlink()
+                    target.rmdir()
+                elif kind == "case":
+                    target.rename(target.with_name(target.name.lower()))
+                elif kind == "unscanned":
+                    target.unlink()
+                    target.mkdir()
+                else:
+                    target.unlink()
+                code, report = run_check(root)
+                errors = report.get("errors", [])
+                if code != EXIT_ERROR or not any(gone in error for error in errors):
+                    raise Failure(f"allowance {gone} gone ({kind}): expected exit 2 naming it, "
+                                  f"got {code}: {errors}")
+
+        yield f"{name} fails the run", stale_allowance
+
+    def every_allowance_present_passes() -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clean_tree(root)
+            expect_clean(root, "a tree holding every allowed file and directory")
+
+    yield "a tree that holds every allowed path passes", every_allowance_present_passes
+
     # --- only_extensions: a rule entry that reads some file types only (R2T-3) ----------
     for bad in ([], [".PS1"], ["ps1"], [".rb"], ".ps1"):
 
@@ -2605,6 +2654,11 @@ def cases() -> Iterable[tuple[str, callable]]:
         # is of a scanned type (V5-8: an empty root failed on the missing roots, never reaching the
         # "no file was scanned" check this case is named after).
         raw = {**base_rules(), "scan_files": []}
+        # Allowances and the QML check name paths of their own; this tree holds none of them, and
+        # each would add its own error (audit 2026-12-02, N2-3, N2-1).
+        raw.pop("qml_plain_text", None)
+        raw["rules"] = [{key: value for key, value in rule.items()
+                         if key not in ("allow_paths", "allow_path_prefixes")} for rule in raw["rules"]]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for relative in raw["scan_dirs"] + raw["exclude_paths"]:
@@ -2695,6 +2749,112 @@ def cases() -> Iterable[tuple[str, callable]]:
                     raise Failure(f"max_file_bytes {bad!r}: expected exit 2, got {code}")
 
         yield f"max_file_bytes {bad!r} is refused as a rules error", malformed_size
+
+    # --- QML Text / Label bound to data must set textFormat (audit 2026-12-02, N2-1) -------------
+    # qml_text.py's parser is tested on its own in test_qml_text.py; these cases pin how check.py
+    # wires it: where it reads, what it reports, and that it fails closed.
+    unformatted = "Text {\n    text: model.name\n}"
+
+    def qml_text_scope_is_pinned() -> None:
+        entry = rules.get("qml_plain_text", {})
+        if (entry.get("id"), entry.get("path_prefix")) != ("TXT-001", "src/Desktop/qml/"):
+            raise Failure(f"qml_plain_text no longer checks src/Desktop/qml/ as TXT-001: {entry}")
+
+    yield "the QML text-format check reads src/Desktop/qml/ as TXT-001", qml_text_scope_is_pinned
+
+    for site in ("src/Desktop/qml/Sample.qml", "src/Desktop/qml/motion/MotionSample.qml",
+                 "src/Desktop/qml/components/deep/Sample.qml"):
+
+        def unformatted_text_is_reported(site: str = site) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                plant(root, site, unformatted)
+                code, report = run_check(root)
+                found = [(v["file"], v["line"], v["rule_id"]) for v in report.get("violations", [])]
+                if code != EXIT_VIOLATION or found != [(site, 3, "TXT-001")]:
+                    raise Failure(f"an unformatted Text in {site}: expected exit 1 and TXT-001 at line 3, "
+                                  f"got {code}: {found} {report.get('errors')}")
+
+        yield f"TXT-001 reports an unformatted Text in {site}", unformatted_text_is_reported
+
+    # A component file whose root is a Text is a text type in every other file (audit 2026-12-02, L-3).
+    wrapper_user = "Item {\n    Caption {\n        text: model.name\n    }\n}"
+    for wrapper, expected in (("Text {\n    color: \"red\"\n}", [("src/Desktop/qml/pages/Page.qml", 4, "TXT-001")]),
+                              ("Text {\n    textFormat: Text.PlainText\n}", [])):
+
+        def wrapper_users_are_checked(wrapper: str = wrapper, expected: list = expected) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                plant(root, "src/Desktop/qml/components/Caption.qml", wrapper)
+                plant(root, "src/Desktop/qml/pages/Page.qml", wrapper_user)
+                code, report = run_check(root)
+                found = [(v["file"], v["line"], v["rule_id"]) for v in report.get("violations", [])]
+                if code != (EXIT_VIOLATION if expected else 0) or found != expected:
+                    raise Failure(f"a Caption.qml of {wrapper!r} used as Caption {{ text: model.name }}: "
+                                  f"expected {expected}, got {code}: {found} {report.get('errors')}")
+
+        yield (f"TXT-001 {'reports' if expected else 'passes'} the user of a wrapper "
+               f"{wrapper.splitlines()[1].strip()!r}"), wrapper_users_are_checked
+
+    for site, text in (
+        ("tests/Desktop.Tests/Sample.qml", unformatted),
+        ("src/Desktop/qml/Sample.js", unformatted),
+        ("src/Desktop/qml/Sample.qml", "Text {\n    text: model.name\n    textFormat: Text.PlainText\n}"),
+        ("src/Desktop/qml/Sample.qml", "Text {\n    text: notes // markup: release notes are our own HTML\n}"),
+    ):
+
+        def formatted_or_elsewhere_passes(site: str = site, text: str = text) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                plant(root, site, text)
+                expect_clean(root, f"{text!r} in {site}")
+
+        yield f"TXT-001 passes {text.splitlines()[1].strip()!r} in {site}", formatted_or_elsewhere_passes
+
+    for name, remove in (
+        ("the QML folder holds no .qml file", ("src/Desktop/qml/Sample.qml",)),
+        ("the QML folder is gone", ("src/Desktop/qml/Sample.qml", "src/Desktop/qml")),
+    ):
+
+        def qml_text_fails_closed(remove=remove) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                for relative in remove:
+                    path = root / relative
+                    path.rmdir() if path.is_dir() else path.unlink()
+                code, report = run_check(root)
+                errors = report.get("errors", [])
+                if code != EXIT_ERROR or not any("qml_plain_text" in error for error in errors):
+                    raise Failure(f"{remove}: expected exit 2 naming qml_plain_text, got {code}: {errors}")
+
+        yield f"TXT-001 fails the run when {name}", qml_text_fails_closed
+
+    for name, bad in (
+        ("an extra key", {"id": "TXT-001", "category": "c", "message": "m",
+                          "path_prefix": "src/Desktop/qml/", "allow_paths": []}),
+        ("a missing key", {"id": "TXT-001", "category": "c", "message": "m"}),
+        ("an empty message", {"id": "TXT-001", "category": "c", "message": " ", "path_prefix": "src/Desktop/qml/"}),
+        ("a prefix without '/'", {"id": "TXT-001", "category": "c", "message": "m", "path_prefix": "src/Desktop/qml"}),
+        ("a prefix outside the scan", {"id": "TXT-001", "category": "c", "message": "m", "path_prefix": "docs/"}),
+        ("a prefix in an exclusion", {"id": "TXT-001", "category": "c", "message": "m",
+                                      "path_prefix": "tools/static-boundary-check/"}),
+        ("a line rule's id", {"id": "INJ-001", "category": "c", "message": "m", "path_prefix": "src/Desktop/qml/"}),
+        ("not an object", "src/Desktop/qml/"),
+    ):
+
+        def malformed_qml_text(bad=bad) -> None:
+            raw = {**base_rules(), "qml_plain_text": bad}
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                if run_check_with_rules(root, raw) != EXIT_ERROR:
+                    raise Failure(f"qml_plain_text {bad!r}: expected exit 2 (unusable rules)")
+
+        yield f"qml_plain_text with {name} is refused as a rules error", malformed_qml_text
 
     # --- the README's rule table names every rule entry (ON2-10) ------------------------
     def readme_names_every_rule() -> None:

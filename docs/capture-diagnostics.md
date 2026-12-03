@@ -173,8 +173,10 @@ Npcap 的官方安装程序并启动其向导，由用户自行完成安装（[p
   （`capture.game.region_override_mismatch`），此时验证以 `WAITING_REGION` 等待，说明改用
   `capture.validation.waiting_region_mismatch`。早先版本的 `capture.game.region_override_applied`（绑定的安装按手动区服处理）不再出现。
   另有一道核对：采集服务计算客户端主程序文件的 SHA-256 与大小（同一文件版本只计算一次，只读磁盘文件），
-  随包的某份 Oodle 签名档案（`protocol-profiles/oodle-signatures/`）把这个文件登记为另一个区服时，区服同样为 `UNKNOWN`，
-  并给出同一条提示；没有任何档案登记的文件不受影响，这道核对也从不据此给出区服。
+  随包的某份 Oodle 签名档案（`protocol-profiles/oodle-signatures/`）把这个文件登记为另一个区服时，区服同样为 `UNKNOWN`。
+  设置中手动指定了区服时给出同一条提示；没有手动指定区服、只是路径与程序文件不一致时，提示改为「这个客户端的安装路径和它的程序文件表明的区服不一致，……」
+  （`capture.game.region_path_executable_mismatch`），说明多半是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹；
+  这种情况下路径已明确表明一个区服，手动指定区服不起作用，捕获诊断页因此不提供「设置区服」。没有任何档案登记的文件不受影响，这道核对也从不据此给出区服。
 - **客户端版本**：读取 exe 同目录下启动器的 **`ffxivgame.ver` 文本文件**。
   只接受长度不超过 64、且仅含 `0-9 A-Z a-z . _ -` 的短串，否则视为读取失败。
   游戏未运行时改从记住的安装目录读取同一个文件，见本节末。
@@ -301,6 +303,14 @@ IPv6 表读不出时按 IPv4 表选择网卡；IPv4 表读不出仍不猜测。`
 只关闭该接口并记入路径状态，其余接口继续监听。所选接口，以及本次会话中承载过游戏连接的可选接口，读取出错或持续丢包时
 按监视器故障处理：会话按错误停止结束（已匹配的记录待复核，已进本的记录按中断收尾），经过故障退避后重新启动，
 计划中的每一张接口重新打开，已用尽的恢复轮次随之重置。
+自动采集启动时，所选接口打不开分两种情况。所选接口不在 Npcap 当前的设备列表中（例如加速器或 VPN 的网卡刚出现、Npcap 尚未列出）时，
+整次启动被拒绝（`ERR_BAD_REQUEST`，`field = adapter_id`，`capture.start.adapter_list_changed`），不改开其他接口；
+自动跟随在下一个周期（约 1 秒）重新选择并重试，连续 3 次快速重试之后改为每 30 秒一次，Npcap 列出该接口后的第一个周期即可打开它。
+所选接口已被列出、只是打开失败时，自动计划改用其余候选接口中第一张打开成功的那一张继续监听，该接口在本次会话中取代所选接口的地位
+（上一段「所选接口」的规则对它适用），`network_path.capture_open_failures` 记入这次失败；手动指定接口时从不改用其他接口。
+这样的会话在每个跟随周期（约 1 秒）都检查一次路径，而不是每 15 秒：游戏一旦在未被读取的所选接口上建立连接，
+即在当次检查中重建会话并重新尝试打开该接口（仍受上述 30 秒间隔与 3 次尝试的限制）；标题画面期间不重建。
+所有候选接口都已列出却没有一张能打开（例如 Npcap 没有绑定这些网卡）时，启动以 `capture.start.adapter_candidates_unavailable` 拒绝。
 每轮最多 3 次恢复尝试，间隔为 15/30/60 秒，总时限 120 秒；相同路径的重复通知不会刷新预算。
 新有效路径允许开始新一轮恢复，手动选择的范围不被扩大。成功枚举确认原路径全部消失或停用时也进入恢复；查询失败保持未知，不据此判定断网。
 `CaptureStatus.path_recovery` 与报告根对象的同名字段共用仅含 `state`、`attempts`、`retry_after_ms`
@@ -375,7 +385,7 @@ IPv6 表读不出时按 IPv4 表选择网卡；IPv4 表读不出仍不猜测。`
 |---|---|
 | `profile_origin` | `SHIPPED` / `LOCAL_CALIBRATION` / `SHARED_CALIBRATION` / null：生效档案分别来自随包目录、本机校准，或其他用户分享并已在本机核实的校准 |
 | `calibration_bound_at_utc` | 本会话内热绑定本机档案的时刻，未发生过热绑定时为 null |
-| `calibration` | `state`（`IDLE` / `OBSERVING` / `READY` / `BLOCKED` / `DONE`）、`game_build`、`template_profile_id`、`local_profile_id`、`bound_at_utc`、`blockers[]`（面向用户的完整语句）、`progress`（排本 / 弹窗 / 换区簇数 / 进本 / 出本）、`events[]`（待核对的时间线，仅含中文标签、轮盘编号、区域编号与副本名，不含 opcode）、`shared`（共享校准，见 §9.6） |
+| `calibration` | `state`（`IDLE` / `WAITING` / `OBSERVING` / `READY` / `BLOCKED` / `DONE`）、`game_build`、`template_profile_id`、`local_profile_id`、`bound_at_utc`、`blockers[]`（面向用户的完整语句）、`progress`（排本 / 弹窗 / 换区簇数 / 进本 / 出本）、`events[]`（待核对的时间线，仅含中文标签、轮盘编号、区域编号与副本名，不含 opcode）、`shared`（共享校准，见 §9.6） |
 
 ### 5.2 诊断快照（`CaptureDiagnosticsSnapshot`，诊断页与脱敏报告的数据源）
 
@@ -479,7 +489,8 @@ fail-closed 方式发现，不依赖对未知 opcode 的计数；对未知 opcod
 
 同一组数值每 30 秒以 `ingress_stats` 事件写入本机诊断日志，因此一次无记录的会话在事后
 仅凭日志便可定位。该事件另带解析队列丢弃的报文数 `queue_dropped`：它与 `damaged_game_directions` 一样，
-会使该会话不再计作校准证据，日志据此可以解释校准为何没有进展。日志中不含任何地址、路径或报文内容。
+不为 0 时该会话不再计作共享校准的反驳证据与公开证据（`SharedCandidateVerifier`、`CalibrationEvidenceCollector`）；
+本机校准仍照常使用该会话的报文，只把健康读数记入诊断，日志据此可以解释校准为何没有进展。日志中不含任何地址、路径或报文内容。
 
 **两个超时时长含义不同，不可混用。** 等待连接归属确认的时长为 30 秒。默认 Oodle 模式需要
 复制并扫描 `ffxiv_dx11.exe`，在磁盘缓存未预热时可能超过 5 秒；以 5 秒淘汰该连接，就会使其无法完成归属确认。
@@ -557,12 +568,13 @@ Machina 在自身线程内将失败写入 `Trace`，而不向调用方抛出异�
   SHA-256；作为最后手段时，`oodle_signature_sections` 写出 PE 节表，`oodle_signature_context` 写出调用点附近每段不超过
   384 字节的机器码（按字节以空格分隔）。这些内容来自磁盘上的游戏文件，不是报文，范围见
   [privacy-boundary.md](privacy-boundary.md) §5 与 `protocol-profiles/oodle-signatures/README.md`。
-- 兜底机制：`RotatingFileLogger.Sanitize` 在写盘前逐条替换下列五类内容。
+- 兜底机制：`RotatingFileLogger.Sanitize` 在写盘前逐条替换下列六类内容。
   Machina 的 trace 行同样经过该步骤后才落盘。它是防止意外写入的安全网，不是保证：
   调用方可以有意改变写法绕过它，上述 Oodle 事件即为此而以 8 位一组或按字节分隔写出，除此之外不得这样做。
 
   | 类别 | 匹配 | 替换为 |
   |---|---|---|
+  | 游戏安装路径 | 以 `game\ffxiv_dx11.exe` 结尾的路径（包括不在用户目录中的），最先执行 | `[game-dir]` |
   | 任意用户的 profile 路径 | `[A-Za-z]:\Users\<name>` | `%USERPROFILE%` |
   | Windows SID | `S-1-<n>-<n>…` | `[sid]` |
   | IPv6 字面量 | 完整八段式与各种 `::` 压缩式 | `[ip6]` |
@@ -575,10 +587,10 @@ Machina 在自身线程内将失败写入 `Trace`，而不向调用方抛出异�
   脱敏只应移除敏感信息，不应同时删除定位问题所需的信息。
 - 替换顺序固定，匹配范围宽的规则先执行，且**宁可多删**。损失少量上下文是可接受的代价，
   遗留一个地址则是事故。
-- 五类规则全部由 `tests/Collector.UnitTests/Diagnostics/DiagnosticsLogHygieneTests.cs` 强制，
+- 六类规则全部由 `tests/Collector.UnitTests/Diagnostics/DiagnosticsLogHygieneTests.cs` 强制，
   **不存在 Skip 用例**。其中一个用例专门反向断言 12 位指纹与 UUID 不会被误删。
 - 滚动策略：**按大小**滚动，单文件上限 2 MiB，最多保留 5 个文件，总量上限约 10 MiB，
-  另按 7 天清理。当前文件无法滚动时（例如被其他程序打开且不允许删除），该行仍追加到文件末尾，
+  另按保留天数清理（设置项 `diagnostics.log_retention_days`，1–90 天，默认 7 天）。当前文件无法滚动时（例如被其他程序打开且不允许删除），该行仍追加到文件末尾，
   失败的滚动每分钟最多重试一次；文件达到 4 MiB（上限的两倍）后不再写入新行，丢弃的行计入「未能写入」的提示，
   当天的文件中留一条 `log_lines_dropped` 说明；过期文件暂时删不掉时，在之后的某一天再删除，触发清理的那一行照常写入。
 - 日志写入失败（磁盘已满、权限不足）**绝不**导致进程崩溃。诊断信息可以放弃，用户数据不可以。
@@ -702,7 +714,7 @@ Machina 在自身线程内将失败写入 `Trace`，而不向调用方抛出异�
 按倍增的间隔（最长 5 分钟）自动重试释放；在此期间同样不会自动记录，状态中的提示为「上一次采集验证未能完全结束，
 正在自动重试收尾，期间不会自动记录。如长时间未恢复，请重新启动本软件。」命令行
 `--duration-seconds <n>` 最大取 86400；**省略该参数或取 0 表示不限时长**，
-此时只有行数上限（`--max-lines`，默认 20 万，最多 25 万）、Ctrl+C 与游戏退出可以结束它。
+此时只有行数上限（`--max-lines`，默认 20 万，开启 `--duty-phase-probe` 时默认 10 万，最多 25 万）、Ctrl+C 与游戏退出可以结束它。
 
 trace 同样采用**白名单**机制，每条消息只写入下列字段。
 
@@ -810,12 +822,13 @@ Top 40 opcode，以及按连接标识汇总的每条连接的消息数、首末�
 - 段头中的编号与角色标识的原值：只有显式开启身份探针时，才写入它们经本机密钥计算的 12 位摘要；
 - 网卡 GUID，只写入其 12 位指纹。
 
-标记同样不是自由文本，只接受十个固定词：一场任务的五个事件 `queued`、`pop`、`entered`、`victory`、`left`，
+标记同样不是自由文本。界面验证只接受十个固定词：一场任务的五个事件 `queued`、`pop`、`entered`、`victory`、`left`，
 以及角色识别采证的五个步骤 `character_a`、`character_b`、`character_a_again`、`after_teleport`、`after_duty`
-（步骤词说的是做完了哪一步，不是角色）。大小写不敏感，落盘时统一为小写，其他输入一律忽略。因此地址、路径、
+（步骤词说的是做完了哪一步，不是角色）；命令行取证另接受九个阶段词 `trash1`、`boss1`、`boss1_clear` 及编号 2、3 的对应词，
+只用于标记阶段开始或 BOSS 被击败的时刻。大小写不敏感，落盘时统一为小写，其他输入一律忽略。因此地址、路径、
 报文片段与角色名无法经标记入口进入 trace。
 
-有界性是**强制约束**而非约定。消息行默认上限 20 万行（`--max-lines`，最多可设为 25 万，
+有界性是**强制约束**而非约定。消息行默认上限 20 万行（开启 `--duty-phase-probe` 时为 10 万行；`--max-lines`，最多可设为 25 万，
 即 `--trace-report` 能读取的行数），标记行上限 1 万行；达到上限后只计数、不再写入，并在 summary 中标记 `truncated`。
 时长由 `--duration-seconds`、游戏进程退出或 Ctrl+C 三者之一封顶。
 输出路径已存在时命令拒绝覆盖，以免破坏既有证据。
@@ -823,7 +836,10 @@ Top 40 opcode，以及按连接标识汇总的每条连接的消息数、首末�
 （[protocol-profile-format.md](protocol-profile-format.md) §5）。
 
 该模式**不打开数据库、不建立命名管道、不加载协议档案、不解析任何字段**，
-因此既不可能写出记录，也不可能受未验证的 opcode 影响判定。
+因此既不可能写出记录，也不可能受未验证的 opcode 影响判定。唯一的例外是显式开启的 `--duty-phase-probe`：
+它只对国服客户端 `2026.11.03.0000.0000` 读取固定的几种交战报文，把 NPC 段头编号映射为本次取证、连接内的顺序别名，
+另写至多 1.5 万行线索、至多 8192 个别名，不写玩家编号、NPC 编号原值、名字、位置、技能编号、伤害数值或负载字节
+（[privacy-boundary.md](privacy-boundary.md) §5，[live-validation-guide.md](live-validation-guide.md) §3.5）。
 离线分析使用 `--trace-report`，其用法与候选表的解读方式见
 [live-validation-guide.md](live-validation-guide.md) §3.5。
 
@@ -909,7 +925,7 @@ Top 40 opcode，以及按连接标识汇总的每条连接的消息数、首末�
   更早版本写出的文件没有这两项，按「尚无」读入。
 - 点击「清空校准进度」时一并删除该文件，否则下次启动会重新载入已被放弃的证据。文件删不掉时（例如正被安全软件占用），
   该操作以 `ERR_CALIBRATION_NOT_READY`（`calibration.discard.evidence_busy`，可重试）失败，内存中的观察也不丢弃；
-  同一请求中撤下的本机档案保持撤下。观察、玩家自己判为「错」的条目、草稿与
+  同一请求中撤下的本机档案保持撤下。若观察证据已清空，但个别副本阶段校准文件无法删除，其余文件会继续清理，桌面收到可重试的 `calibration.discard.stage_files`。再次清空即可重试。观察、玩家自己判为「错」的条目、草稿与
   `frequent` 名单随之清除。本机流量否定过匹配报文、而此时没有抓包会话在观察时，删除之后立即重新写出一份只含这些 opcode 的文件
   （`rejections.pops` 与 `rejections.disproved` 中列出它们，没有观察、配对、换区簇，`frequent` 为空），使它们在其间没有新会话的
   重启之后仍然有效；有会话在观察时，新的观察已持有它们，按通常方式保存。
@@ -994,9 +1010,9 @@ opcode 与负载字节。
 
 | 字段 | 含义 |
 |---|---|
-| `enabled` | 设置「允许共享库联网」是否开启（默认关闭）。该开关只管共享库下载 |
+| `enabled` | 设置「允许共享库联网」是否开启（默认关闭）。该开关管共享库下载与应用内点赞；维护者核验同样要求开启 |
 | `kill_switch` | 进程环境变量 `MR_DISABLE_DUTY_COMMUNITY` 是否为 `1`，为 `1` 时本进程不发出任何副本社区请求 |
-| `last_request_utc` | 本进程最近**实际发出**的一次副本社区请求（共享库下载、投稿进度查询、GitHub 登录或投稿）的发出时间，从未发出时为 null；几次请求先后完成时，取发出时间最晚的一次。距上次检查不足 30 秒、或上次成功后不足 2 分钟而直接使用本机缓存的情形不计入；取消登录、退出 GitHub、离线时的拒绝与未到轮询间隔的登录轮询没有发出请求，同样不计入 |
+| `last_request_utc` | 本进程最近**实际发出**的一次副本社区请求（共享库下载与点赞数读取、投稿进度查询，以及配置了 GitHub 应用的构建中的 GitHub 登录、投稿、点赞状态读取与点赞，`--maintainer-tools` 下的维护者核验）的发出时间，从未发出时为 null；几次请求先后完成时，取发出时间最晚的一次。距上次检查不足 30 秒、或上次成功后不足 2 分钟而直接使用本机缓存的情形不计入；取消登录、退出 GitHub、离线时的拒绝与未到轮询间隔的登录轮询没有发出请求，同样不计入 |
 | `last_outcome` | 该次请求的结果令牌。共享库下载为 `ready`、`empty`、`not_deployed`、`invalid_index`、`stale_mirror` 或 `temporarily_unavailable`；GitHub 请求为该次 `DutyCommunity` 应答的 `status`（例如 `temporarily_unavailable`、`invalid_issue`、`submit_unconfirmed`、`submit_not_sent`）；请求被取消或意外失败时为 `cancelled` 或 `failed`。`last_request_utc` 为 null 时同为 null |
 
 该对象不含主机名、Issue 编号、条目文字或 GitHub 账号信息。
@@ -1029,7 +1045,9 @@ opcode 与负载字节。
 | `ERR_NPCAP_MISSING`，`npcap.status = NOT_WINPCAP_COMPATIBLE` | 安装时未勾选兼容模式 | 重新安装并勾选 |
 | `ERR_NPCAP_MISSING`，`npcap.status = NPCAP_ADMIN_ONLY` | Npcap 限制为管理员专用 | 以管理员身份运行本软件 |
 | `ERR_NPCAP_MISSING`，`npcap.status = LOAD_FAILED` | 安装不完整 | 重装 Npcap |
-| `ERR_BAD_REQUEST`，`field = adapter_id` | 无法确定游戏流量所在网卡；或所选网卡不在 Npcap 的设备列表中（例如 PPPoE 拨号连接，或 Npcap 未绑定的网卡），此时自动跟随按每秒一次的轮询重试，同一网卡连续 3 次仍不在列表中之后改为每 30 秒重试一次；其间游戏流量所在的推荐网卡换成另一张时，下一次轮询即改用新网卡重试 | 在诊断页手动选择一张网卡 |
+| `ERR_BAD_REQUEST`，`field = adapter_id` | 无法确定游戏流量所在网卡；或所选网卡不在 Npcap 的设备列表中（例如 PPPoE 拨号连接，或 Npcap 未绑定的网卡；自动采集同样如此，不改开其他网卡），此时自动跟随按每秒一次的轮询重试，同一网卡连续 3 次仍不在列表中之后改为每 30 秒重试一次；其间游戏流量所在的推荐网卡换成另一张时，下一次轮询即改用新网卡重试。自动采集只在所选网卡已被列出、却打不开时改用其他网卡（§4） | 在诊断页手动选择一张网卡 |
+| 捕获诊断页显示「正在监听另一张网卡」 | 自动采集的所选网卡已被列出但打不开，正在监听另一张网卡（页面依据：采集运行中、`network_path.capture_open_failures > 0`、正在读取的网卡不是推荐网卡，且没有测得游戏连接就在正在读取的网卡上）；其间可能记录不到导随。游戏在该网卡上建立连接时，会话在约 1 秒内重建并重试 | 一般稍等即可；持续如此时在「网卡选择」中指定游戏使用的网卡 |
+| `capture.start.adapter_candidates_unavailable` | 所有候选网卡都已列出，却没有一张能打开（多为 Npcap 未绑定这些网卡）。可用网卡不超过 8 张时它们都已试过，捕获诊断页不再提供网卡选择，改为提示 Npcap 未能打开任何网卡；超过 8 张时只试了其中一部分，页面仍提供网卡选择 | 点击「重新检测网卡」；仍然如此时以 WinPcap 兼容模式重新安装 Npcap 并重新启动本软件 |
 | 适配器列表为空 | Npcap 服务未启动，或权限不足 | 检查 `npcap` 服务，并以管理员身份运行一次 |
 | `packets_observed` 持续为 0 | 适配器选择有误，或游戏流量经由另一张网卡（例如 VPN 虚拟网卡） | 在适配器列表中改选，并确认游戏连接所在的网卡 |
 | `profile.status = NONE`，`game.install_path_readable = false`，`region = UNKNOWN` | 无法读取游戏安装路径。0.2.1 及更早版本在客户端由管理员身份的启动器拉起时必然出现 | 升级至 0.2.2 及以上；仍无法读取时，请确认游戏仍在运行、且游戏所在磁盘已分配盘符。提权运行对此没有帮助：路径取自内核进程表，本就不需要额外权限 |
@@ -1050,7 +1068,7 @@ opcode 与负载字节。
 `MR_DISABLE_UPDATE_CHECK`），以及本进程最近一次实际发出请求的时间与结果（§9.6）。用户自行启用在线语音后，另有
 `boundary.outbound.online_speech` 记录的语音合成请求（[privacy-boundary.md](privacy-boundary.md) §8.3）；
 用户打开「允许共享库联网」后，另有 `boundary.outbound.duty_community` 记录的共享库请求（§9.6）。用户点击查询「投稿进度」时
-发往 GitHub 的请求同属副本社区一类，但不计入该对象（[privacy-boundary.md](privacy-boundary.md) §8.7）。
+发往 GitHub 的请求同属副本社区一类，同样记入该对象的 `last_request_utc`（[privacy-boundary.md](privacy-boundary.md) §8.7）。
 除这四类之外没有任何出站连接。
 
 ## 12. 无游戏环境下的自检

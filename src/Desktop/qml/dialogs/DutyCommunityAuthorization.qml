@@ -26,8 +26,13 @@ QtObject {
                 code = result.user_code
                 poll.interval = result.interval * 1000
                 poll.restart()
-            } else if (action === "poll" && (result.status === "auth_busy" || result.status === "temporarily_unavailable")) {
+            } else if (action === "poll" && (result.status === "auth_busy" || result.status === "temporarily_unavailable"
+                                             || result.busy)) {
                 poll.restart()
+            } else if (result.busy) {
+                // The Collector was busy and did nothing (ERR_DB_BUSY): the account stays as it was;
+                // a sign-in that never started is not shown as running.
+                if (action === "sign_in") resetAuthorization()
             } else {
                 resetAuthorization()
                 if (result.status !== "auth_busy") account = result.account || null

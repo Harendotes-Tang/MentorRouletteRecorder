@@ -10,9 +10,11 @@ namespace MentorRecorder.Collector.Storage;
 /// <summary>
 /// The one and only writer of the SQLite file (docs/architecture.md section 2.1).
 ///
-/// Opening a database always performs, in this order: pragma setup, an integrity check, and
-/// the forward migration inside a single transaction. Any failure surfaces as
-/// <c>ERR_DB_INTEGRITY</c> rather than as a partially migrated file.
+/// Opening a database always performs, in this order: pragma setup, an integrity check, a
+/// verified copy of the file when an older schema is about to be upgraded, and the forward
+/// migration inside a single transaction. A failure never leaves a partially migrated file: it
+/// surfaces as <c>ERR_DB_INTEGRITY</c>, or as the retryable <c>ERR_DB_BUSY</c> when the file is
+/// locked by another program (<see cref="RefusalToOpen"/>).
 /// </summary>
 public sealed class SqliteDatabase : IDisposable
 {
@@ -23,6 +25,15 @@ public sealed class SqliteDatabase : IDisposable
 
     // Stopwatch timestamp of the moment a live-capture write began to wait for _gate; 0 while none waits.
     private long _liveCaptureWaitingSince;
+
+    // The database whose gate waits this thread announces as live-capture waits (AnnounceLiveCaptureWaits);
+    // null on every thread outside such a scope.
+    [ThreadStatic]
+    private static SqliteDatabase? _announcingLiveCapture;
+
+    // The database whose gate this thread waits for only briefly (BoundGateWaits); null outside such a scope.
+    [ThreadStatic]
+    private static SqliteDatabase? _boundingGateWaits;
 
     private SqliteDatabase(
         SqliteConnection connection, string path, int schemaVersion, Func<string, SqliteConnection> openReadOnly,
@@ -303,7 +314,8 @@ public sealed class SqliteDatabase : IDisposable
         ArgumentNullException.ThrowIfNull(work);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        lock (_gate)
+        EnterGate();
+        try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             try
@@ -323,6 +335,10 @@ public sealed class SqliteDatabase : IDisposable
                     retryable: true,
                     inner: ex);
             }
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
         }
     }
 
@@ -392,19 +408,8 @@ public sealed class SqliteDatabase : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         // The busy budgets below apply only once the gate is held; the wait for the gate itself is
-        // announced here so a long unit of work can give way (YieldToLiveCapture). Only the first
-        // waiter's mark is kept and only that waiter clears it: live writes come from the one parser thread.
-        var waitingSince = System.Diagnostics.Stopwatch.GetTimestamp();
-        var announced = Interlocked.CompareExchange(ref _liveCaptureWaitingSince, waitingSince, 0) == 0;
-        try
-        {
-            Monitor.Enter(_gate);
-        }
-        finally
-        {
-            if (announced) Interlocked.CompareExchange(ref _liveCaptureWaitingSince, 0, waitingSince);
-        }
-
+        // announced so a long unit of work can give way (YieldToLiveCapture).
+        EnterGateAnnounced();
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -437,6 +442,115 @@ public sealed class SqliteDatabase : IDisposable
 
     /// <summary>Whether a live-capture write is waiting for the gate right now.</summary>
     internal bool IsLiveCaptureWaiting => Volatile.Read(ref _liveCaptureWaitingSince) != 0;
+
+    /// <summary>
+    /// Until the returned scope is disposed, every wait of this thread for the gate - through
+    /// <see cref="RunInTransaction{T}(Func{SqliteTransaction, T})"/> and <see cref="Read{T}(Func{SqliteConnection, T})"/>
+    /// as well as <see cref="RunLiveCaptureTransaction"/> - is announced as a live-capture wait, so a long unit
+    /// of work that calls <see cref="YieldToLiveCapture"/> gives way to it. The capture pipeline opens one
+    /// around each message it accepts: besides the semantic writes, that thread writes the login
+    /// identification, parser-error rows, candidate rows and shared-calibration flags through the plain
+    /// entry points, and each of those used to wait out a long batch whole (audit 2026-12-02, H1a-1). It
+    /// opens one as well around each step it applies to its state machine, a confirmed calibration and a
+    /// capture start or stop, whichever thread asks for them: they hold the pipeline's lock while they wait,
+    /// and a step half applied must not be refused by an outer <see cref="BoundGateWaits"/> (RV-C1, RV-C2).
+    /// An announced wait is never bounded. Scopes nest; the outer one is restored on dispose.
+    /// </summary>
+    internal GateWaitScope AnnounceLiveCaptureWaits()
+    {
+        var scope = new GateWaitScope(_announcingLiveCapture, _boundingGateWaits);
+        _announcingLiveCapture = this;
+        return scope;
+    }
+
+    /// <summary>
+    /// How long a request answered on a pipe connection's read loop waits for the gate before it is
+    /// refused with the retryable <c>ERR_DB_BUSY</c>, in ms. One live-capture write's busy budget
+    /// (<see cref="LiveCaptureBusyTimeoutMs"/>): an ordinary holder lets go well within it, while a staged batch or
+    /// region-move preview over a large history, an import or a purge holds the gate for seconds.
+    /// </summary>
+    internal const int ReadLoopGateWaitMs = LiveCaptureBusyTimeoutMs;
+
+    /// <summary>
+    /// Until the returned scope is disposed, this thread waits at most <see cref="ReadLoopGateWaitMs"/> for the
+    /// gate and is then refused with the retryable <c>ERR_DB_BUSY</c> instead of waiting on. A pipe
+    /// connection answers its read-only requests inside one (<c>MessageDispatcher.ReadOnlyMessageTypes</c>), so
+    /// a long unit of work holding the gate cannot stall the connection's read loop, and every status poll
+    /// behind it, for its whole length (audit 2026-12-02, G2-1). Only where a refusal is harmless: a request
+    /// that changes something waits as before (RV-C1, RV-C2). A thread that already holds the gate re-enters
+    /// it at once, and an announced wait (<see cref="AnnounceLiveCaptureWaits"/>) inside the scope is not bounded.
+    /// </summary>
+    internal GateWaitScope BoundGateWaits()
+    {
+        var scope = new GateWaitScope(_announcingLiveCapture, _boundingGateWaits);
+        _boundingGateWaits = this;
+        return scope;
+    }
+
+    /// <summary>See <see cref="AnnounceLiveCaptureWaits"/> and <see cref="BoundGateWaits"/>.</summary>
+    internal readonly struct GateWaitScope : IDisposable
+    {
+        private readonly SqliteDatabase? _announcing;
+        private readonly SqliteDatabase? _bounding;
+
+        internal GateWaitScope(SqliteDatabase? announcing, SqliteDatabase? bounding)
+        {
+            _announcing = announcing;
+            _bounding = bounding;
+        }
+
+        /// <summary>Restores how this thread waited before the scope began.</summary>
+        public void Dispose()
+        {
+            _announcingLiveCapture = _announcing;
+            _boundingGateWaits = _bounding;
+        }
+    }
+
+    /// <summary>
+    /// Takes the gate: announced as a live-capture wait inside <see cref="AnnounceLiveCaptureWaits"/>, bounded
+    /// inside <see cref="BoundGateWaits"/>, for this database and a thread that does not hold the gate already.
+    /// </summary>
+    private void EnterGate()
+    {
+        if (!Monitor.IsEntered(_gate))
+        {
+            if (ReferenceEquals(_announcingLiveCapture, this))
+            {
+                EnterGateAnnounced();
+                return;
+            }
+
+            if (ReferenceEquals(_boundingGateWaits, this))
+            {
+                if (!Monitor.TryEnter(_gate, ReadLoopGateWaitMs))
+                    throw new CollectorException(
+                        ErrorCodes.DbBusy, CollectorTexts.DatabaseBusy(), retryable: true);
+                return;
+            }
+        }
+
+        Monitor.Enter(_gate);
+    }
+
+    /// <summary>
+    /// Takes the gate, marking the wait for <see cref="YieldToLiveCapture"/> meanwhile. Only the first waiter's
+    /// mark is kept and only that waiter clears it: live-capture waits come from the thread that holds the
+    /// capture pipeline's lock, one at a time.
+    /// </summary>
+    private void EnterGateAnnounced()
+    {
+        var waitingSince = System.Diagnostics.Stopwatch.GetTimestamp();
+        var announced = Interlocked.CompareExchange(ref _liveCaptureWaitingSince, waitingSince, 0) == 0;
+        try
+        {
+            Monitor.Enter(_gate);
+        }
+        finally
+        {
+            if (announced) Interlocked.CompareExchange(ref _liveCaptureWaitingSince, 0, waitingSince);
+        }
+    }
 
     /// <summary>
     /// Called between rows by a long unit of work that holds the gate (a staged batch over the history,
@@ -617,10 +731,15 @@ public sealed class SqliteDatabase : IDisposable
         ArgumentNullException.ThrowIfNull(work);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        lock (_gate)
+        EnterGate();
+        try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             return work(_connection);
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
         }
     }
 

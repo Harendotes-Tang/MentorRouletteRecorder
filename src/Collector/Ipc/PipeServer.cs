@@ -574,7 +574,11 @@ internal sealed class IdleTimeoutStream : Stream
     private long _lastActivityMs = Environment.TickCount64;
 
     /// <summary>Wraps a connected stream.</summary>
-    /// <param name="inner">The connection's stream; this type never disposes it.</param>
+    /// <param name="inner">
+    /// The connection's stream. Disposing this wrapper disposes it too: a connection closed at its
+    /// deferred-reply limit closes the pipe at once (PipeConnection). Its owner disposes it again afterwards,
+    /// which is harmless.
+    /// </param>
     /// <param name="idleTimeout">Silence allowed before a read fails.</param>
     /// <param name="log">Optional diagnostic sink; never receives payloads.</param>
     public IdleTimeoutStream(Stream inner, TimeSpan idleTimeout, Action<string, Exception?>? log = null)
@@ -594,6 +598,17 @@ internal sealed class IdleTimeoutStream : Stream
 
     /// <inheritdoc />
     public override bool CanWrite => _inner.CanWrite;
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _inner.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
 
     /// <inheritdoc />
     public override long Length => throw new NotSupportedException();

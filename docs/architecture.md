@@ -71,8 +71,25 @@
   实时事件订阅另有 `heartbeat` 事件（§3.2）。Collector 进程退出时，`CollectorProcess` 按退避
   （0.8 秒起逐次加倍，最长 30 秒）重新启动它，并提示「后台服务已退出，已自动重启（第 N 次）」；
   启动参数不被接受、或数据库与数据目录无法打开而拒绝启动时不立即重启，界面显示 Collector 给出的原因，
-  后一种情形每 5 分钟静默重试一次。界面上没有手动重启按钮。管道保持连接却不再应答的 Collector
-  不会被重启或接管：各请求按超时（一般为 8 秒）失败，退出并重新启动本软件后才能恢复。
+  后一种情形每 5 分钟静默重试一次。界面上没有手动重启按钮。
+- 管道保持连接却不再写出任何帧的 Collector：Desktop 自连上管道起即启动静默检查（`IpcClient`），
+  先按默认间隔计算（3 × 5 秒 = 15 秒），`SubscribeLiveEvents` 的成功应答到达后改为 3 × 应答中的 `heartbeat_interval_ms`；
+  连接上超过这一时限没有收到任何帧时断开该连接，令未完成的请求以「与后台服务的连接已中断…」失败，
+  状态显示「后台服务长时间没有回应，正在重新连接。」，并按退避重连。事件、心跳与应答都算作收到的帧，`ERR_DB_BUSY` 之类的拒绝也算；
+  Collector 的心跳与请求处理并行，长时间的请求不会让心跳停止。`SubscribeLiveEvents` 在请求时限（一般为 8 秒）内没有应答时，
+  同样断开该连接；订阅被 Collector 以错误应答拒绝时不断开（每次连接都被拒绝时会反复重连），这样的连接收不到心跳，
+  仍由默认的 15 秒时限断开。判定超时之前先读入套接字中已到达而事件循环尚未处理的数据，已到达的帧与应答照常处理，
+  不算超时；两次检查之间相隔超过 3 秒（电脑睡眠、界面线程长时间阻塞）时，本进程自身也未在运行，
+  这段静默不说明 Collector 的状态，计时重新开始，再给 Collector 一个完整的时限。这一检查只重建连接，不重启或结束该 Collector。
+- Collector 以退出码 4（已有实例）结束、而此时没有连接时，`CollectorProcess` 记为"沿用已有实例"，不安排退避重启；
+  它另读取 `serve.pid`，一旦该文件不再记着其他占用者，就静默启动自己的 Collector
+  （不提示、不计入重启次数，也不占用接管次数）。观察窗口为 30 秒，自这一轮的第一次退出码 4 起算；
+  由观察启动的子进程再次以退出码 4 结束（占用者仍持有租约却没有 `serve.pid`，例如正在迁移数据库，或是较早的版本）时
+  不延长窗口，下一次启动前的读取间隔加倍，依次为 1、2、4、8、16 秒，因此窗口内至多约 5 次；两次连接之间另有 10 次的上限。
+  建立连接时次数与窗口一并复位；建立连接、停止或重新启动监督器时结束这一观察。
+  接管次数用尽之后，租约读作空闲且没有自己的子进程在运行时，Desktop 仍按重连的节奏静默启动自己的 Collector，
+  但不再列出或结束任何进程。自己的 Collector 进入运行状态而管道尚未连上时，Desktop 将重连退避重置为最短间隔（500 ms）
+  后重连（`IBackend::reconnectSoon`），不必等待此前已增长到 15 秒的退避。
 - Desktop 正常退出时先置位 Collector 的停止事件 `Local\<管道名>.stop`，最多等待 10 秒；
   未退出再结束子进程（先 `terminate()`，0.5 秒后 `kill()`）。托盘菜单的「退出」、关闭窗口（未开启最小化到托盘时），
   以及「立即安装」成功启动安装程序之后，都经由同一个 `TrayController::quitApplication()` 走这条路径。
@@ -161,11 +178,13 @@
 早先的实现只探活一次、只等待 1 秒，于是一个正在升级数据库的健康实例被判为僵死，
 桌面端据此对其执行 `taskkill /F`，反而制造出优雅停止本应消除的孤儿进程（评审 R-3）。
 
-成功取得租约的进程会将自身进程号写入日志目录下的 `serve.pid`，并在正常退出时删除该文件。
-**写入时机是约定的一部分**：只有在数据库迁移、崩溃恢复与管道服务全部就绪之后才写入，
-而在停止时它是最先被释放的资源。因此该文件的语义是"当前确实在提供服务"，
-而不是"该进程存在"。正在执行迁移的 Collector 没有 `serve.pid`，
-桌面端的接管流程因而不会指向它（评审 2 H-B）。
+成功取得租约的进程会将自身进程号写入日志目录下的 `serve.pid`，并在退出时删除该文件。
+**写入与删除的时机都是约定的一部分**：只有在数据库迁移、崩溃恢复与管道服务全部就绪之后才写入；
+停止时则在租约释放**之后**才删除，并且只在文件仍记着本进程号时删除（租约一经释放，下一个 Collector 可能已写入自己的进程号）。
+因此，文件存在表示"该进程已在提供服务，且尚未释放租约"；文件不存在只表示租约已空闲，
+或占用者尚未走到写入这一步，绝不表示租约仍被持有却无人登记。正在执行迁移的 Collector 没有 `serve.pid`，
+桌面端的接管流程因而不会指向它（评审 2 H-B）。进程崩溃留下的文件指向一个已不存在的进程，
+下一次成功取得租约时被覆盖；租约本身始终是判断的依据。
 用 `--pipe` 指定了其他管道名时，写入的文件名为 `serve.<管道名>.pid`，
 其中既非字母数字、也不属于 `.-_` 的字符替换为 `_`；默认的每用户管道仍使用 `serve.pid`。
 开发用的第二个实例因此不会覆盖并删除用户实例的进程号（评审 R-10）。桌面端按同一规则推算自己子进程的文件名：
@@ -289,9 +308,15 @@ retryable, details?}, payload: <同 error>}`。
 （`src/Desktop/cpp/transport/IpcClient.cpp`）已实现的两条分支：`ok` 分支读取 `error`，
 `message_type == "Error"` 分支读取 `payload`。无法解析出 `message_type` 时，
 `message_type` 填 `"Error"`。
-契约的 `ResponseEnvelope` / `EventEnvelope` / `ErrorEnvelope` 均已声明 `ok` 与 `error`
-（`additionalProperties: false` 保持不变），根节点因此从 `oneOf` 改为 `anyOf`：
-`message_type = "Error"` 的信封本就同时满足两种结构。
+契约的根节点是 `RequestEnvelope` 与 `ResponseEnvelope` 二者取一（`oneOf`）；`ResponseEnvelope` 又是
+`BusinessResponseEnvelope`、`EventEnvelope`、`ErrorEnvelope` 三者取一，各自 `additionalProperties: false`：
+
+- 请求与业务应答的 `message_type` 只能是业务消息（`BusinessMessageType`，即排除 `Event` 与 `Error`），
+  请求的 `payload` 按消息类型约束（`RequestPayloadBinding`）。
+- 业务应答 `ok: false` 时必须带 `error`，`payload` 必须是同一个 `ErrorPayload`；`ok: true` 时**不得**带 `error`，
+  `payload` 按消息类型约束为 `$defs/ResponsePayloads` 中对应的结构（`SuccessPayloadBinding`）。
+- `EventEnvelope` 的 `message_type` 固定为 `Event`、`ok` 固定为 `true`；`ErrorEnvelope` 的 `message_type` 固定为 `Error`、
+  `ok` 固定为 `false`，`error` 与 `payload` 都必填且相同。
 
 事件：`{protocol_version, request_id: <订阅请求的 id>, message_type: "Event", ok: true,
 payload: <LiveEvent>}`。
@@ -335,9 +360,10 @@ payload: <LiveEvent>}`。
 | `heartbeat` | `Heartbeat` | 无 |
 | `candidate_observed` | `CandidateObserved` | `name`、`group`、`t_ms`、`observation_id`、`capture_session_id` |
 | `calibration_changed` | `CalibrationChanged` | `calibration_state`、`ready` |
+| `run_phase_changed` | `DiagnosticsMessage` | 无；只提示当前副本阶段已变，客户端据此重读 `GetCurrentRun` 的 `duty_phase`（[state-machine.md](state-machine.md) §3.15） |
 
 `kind` 已是契约字段（`$defs/LiveEvent.kind`，必填），其粒度比 `event_type` 更细。
-`stats_invalidated` 在 `event_type` 枚举里没有独立取值，归入 `DiagnosticsMessage`，
+`stats_invalidated` 与 `run_phase_changed` 在 `event_type` 枚举里没有独立取值，归入 `DiagnosticsMessage`，
 由 `kind` 区分。`sequence` 同样为必填。
 
 以下三点需要单独说明：
@@ -366,30 +392,60 @@ payload: <LiveEvent>}`。
 
 另一种连接级情形是延迟应答超限。`SynthesizeSpeech`、`CheckDatabaseIntegrity`、`CheckUpdateNow`、
 `PreviewRunImport`、`CommitRunImport`、`ExportCsv`、`ExportJson`、`BackupDatabase`、`ExportDiagnosticsReport`、
-`ExportCandidateEvidence` 与 `DutyCommunity`（`MessageDispatcher.AsynchronousMessageTypes`）不在读循环上应答，
-而是各自完成后再写回，以免排在其后的状态查询被阻塞。另有三种只在特定形态下延后（`MessageDispatcher.ShouldDefer`）：
+`ExportCandidateEvidence` 与 `DutyCommunity`（`MessageDispatcher.AsynchronousMessageTypes`）按延迟应答处理，
+各自完成后再写回，以免排在其后的状态查询被阻塞。`DutyCommunity` 的本地动作（列出、保存、安装、应用来源更新、投稿前的检查等）
+没有网络等待，在读循环上同步完成后即写回，只有联网的动作在等待网络期间离开读循环。
+另有三种只在特定形态下延后（`MessageDispatcher.ShouldDefer`）：
 `QueryHistorySelection` 只有建立选择集（冻结）的请求延后，翻页与 `release` 仍按收到的顺序在读循环上应答；
 `BatchMutateRuns` 与 `PreviewRunRegionMigration` 只有指明暂存选择集（`selection_id`）时延后，直接列出 `runs` 的请求有
 2000 条的上限，仍在读循环上应答。指明 `selection_id` 的批量变更在读循环上、按收到的顺序取下暂存的集合，
 之后才交给后台执行，因此客户端随后发出的 `release` 不能撤回已受理的批量变更。
+
+读循环上应答的只读请求（`MessageDispatcher.ReadOnlyMessageTypes`：状态轮询、历史与统计查询、设置的读取、
+`GetCurrentRun` 与 `QueryHistorySelection`，完整列表见该集合）等待写连接锁最多 1 秒
+（`SqliteDatabase.BoundGateWaits`，`ReadLoopGateWaitMs`），仍未取得时答可重试的 `ERR_DB_BUSY`（`database.busy`），
+不改动任何内容，桌面端随后重新读取。暂存选择集的批量变更、区服迁移预览或导入提交可能持有写连接锁数秒，
+这一上限使排在其后的统计、历史查询与状态轮询不会随之超时。其余请求（开始或停止抓包、切换游戏进程、确认校准、
+导入校准码、角色档案、手动修改记录，以及其余延后请求交给后台之前的部分）照常等待写连接锁，不受这一上限约束：
+这类请求可能已改动了一部分内容才读写数据库，中途拒绝会让其余部分无声地丢失。
+`GetCurrentRun` 把已结束的记录收为空闲时不读写数据库（终止状态不持有记录），因此仍在上述只读请求之列。
+
 后台执行的批量变更可能持续数秒，实时抓包写入优先：有一场记录正在进行时，指明 `selection_id` 的批量变更在开始前即答
-可重试的 `ERR_DB_BUSY`（`history.batch.run_in_progress`）；执行中的批量变更（两种形态）、带 `selection_id` 的区服迁移预览、
-永久删除与历史保留期清理在逐条处理之间检查，实时写入等待写连接锁已达 200 ms（`SqliteDatabase.YieldToLiveCapture`）时
+可重试的 `ERR_DB_BUSY`（`history.batch.run_in_progress`）；执行中的批量变更（两种形态）、区服迁移及其预览、
+永久删除与历史保留期清理在逐条处理之间检查，抓包线程上的写入等待写连接锁已达 200 ms（`SqliteDatabase.YieldToLiveCapture`）时
 整个事务回滚，答 `ERR_DB_BUSY`（`history.batch.yielded_to_recording`），不改动任何记录、不写回执，可以相同 `request_id` 重试。
-导入提交目前尚不让步；备份、导出与完整性校验使用只读连接，不占用写连接锁（[data-model.md](data-model.md) 开头的连接参数）。
+导入提交（`CommitRunImport`）同样在逐条写入之间以及扣减起始次数之前让步，应答的文案键为 `import.commit.yielded_to_recording`，
+同样不保存任何内容。计入"抓包线程上的写入"的不只是语义事件：`LiveProtocolPipeline.Accept` 处理每条报文期间的全部写库，
+包括角色登录识别、解析错误、候选观察记录与共享校准的标记，都按实时写入登记等待（`SqliteDatabase.AnnounceLiveCaptureWaits`）。
+由请求驱动、在持有管线锁期间写库的步骤同样登记为实时写入：状态机的每一步（`ApplyAndPublish`，不论由抓包线程施加，
+还是由请求处理施加，例如确认校准或导入共享校准码之后重放校准卡片等待期间的报文、换用档案、结束已撤下档案的记录），
+确认校准本身（会话行的更新与重放），开始抓包时载入角色识别密钥，以及停止抓包时结束进行中的记录并写出候选观察记录。
+长时间的数据库工作因此也为它们让步；登记的等待从不受上述 1 秒上限约束，已推进状态机的一步不会中途被拒绝。
+开始抓包时写入的采集会话行不在管线锁内、不登记，长时间的工作进行时开始抓包仍在这一行上等待它结束，
+只有其后的角色识别密钥载入会让它让步。
+备份、导出与完整性校验使用只读连接，不占用写连接锁（[data-model.md](data-model.md) 开头的连接参数）。
+
 延后的应答按各自完成的先后写回，可能与请求的顺序不同，客户端只能按 `request_id` 对应。
-同一连接上已受理而尚未应答（仍在处理，或已有结果
-尚未写出）的这类请求最多 10 条（`PipeConnection.MaxDeferredResponses`）；其中尚未应答的 `CheckUpdateNow`
-无论几条都只计一条，因为它们等待同一次进行中的更新检查；尚未应答的整文件任务（CSV/JSON 导出、数据库备份、诊断报告、
-候选证据导出，`MessageDispatcher.FileJobMessageTypes`）合计也只计一条，因为它们在同一个名额上逐个执行。
-这两组各自另以 10 条为限。正常的客户端最多同时等待四条语音、一次完整性校验、一次导入、一次更新检查、一个文件任务名额、
-一项暂存选择集的批量变更与一项提醒与宏请求，合计 10 条。超出上限的请求到达时
-Collector 不处理该请求、不作应答，直接关闭连接，尚未写出的应答随之丢弃。这一上限防止只发不读的对端让应答无限堆积；各项服务自身的准入限制（语音的有界队列、
-完整性校验与导入各自只允许一个在途任务，CSV/JSON 导出、数据库备份、诊断报告与候选证据导出共用一个专用信号量、
-串行执行）不覆盖这种情形。此前已受理的请求随连接一同取消（`DutyCommunity` 的 `submit` 被取消时，GitHub 上的 Issue
-可能已经建立），其中的变更
-要么整体提交、要么整体回滚，可用原 `request_id` 重发以确认结果。桌面端在连接断开时令全部未完成的请求
-失败，然后重连；导出同样受这项连接准入上限约束。
+同一连接上已受理而尚未应答（仍在处理，或已有结果尚未写出）的这类请求最多占 16 个名额（`PipeConnection.MaxDeferredResponses`）。
+以下几类各自合占一个名额（`PipeConnection.GroupOf`）：
+
+| 分组 | 成员 | 组内上限 | 超出组内上限时 |
+|---|---|---|---|
+| 更新检查 | 尚未应答的 `CheckUpdateNow`（等待同一次进行中的检查） | 16 | 关闭连接 |
+| 整文件任务 | CSV/JSON 导出、数据库备份、诊断报告、候选证据导出（`MessageDispatcher.FileJobMessageTypes`，在同一个名额上逐个执行） | 16 | 关闭连接 |
+| 提醒与宏 | `DutyCommunity` | 8（`MaxCommunityRequests`） | 答可重试的 `ERR_DB_BUSY`（`ipc.same_kind_busy`），连接保留 |
+| 暂存批量变更 | 指明 `selection_id` 的 `BatchMutateRuns` | 2（`MaxStagedBatches`） | 同上 |
+| 暂存区服迁移预览 | 指明 `selection_id` 的 `PreviewRunRegionMigration` | 1（`MaxStagedRegionPreviews`） | 同上；较早的预览即使已被客户端放弃，也在它结束之前拒绝新的预览，而不是让新预览在数据库上排队 |
+
+其余延后请求各占一个名额。正常的客户端最多同时占用 12 个名额：四条语音（一条正在播报、三条排队，第五条当即被拒绝）、
+一次完整性校验、一次导入、一次选择集冻结，以及更新检查、整文件任务、提醒与宏、暂存批量变更、暂存预览各一个名额；
+其余的名额留给当即答复的拒绝（重复的完整性校验、导入或冻结），这些应答一经读取即释放名额。
+名额用尽后再到达的延后请求（或更新检查、整文件任务超出组内上限时）Collector 不处理、不作应答，取消该连接并**立即关闭管道**，
+尚未写出的应答随之丢弃，对端因此立刻看到连接断开并重连。这一上限是防止只发不读的对端让应答无限堆积的最后一道防线；
+各项服务自身的准入限制（语音的有界队列、完整性校验与导入各自只允许一个在途任务，CSV/JSON 导出、数据库备份、
+诊断报告与候选证据导出共用一个专用信号量、串行执行）不覆盖这种情形。此前已受理的请求不再写出应答，但仍执行到底
+（`DutyCommunity` 的 `submit` 此时可能已在 GitHub 上建立 Issue），其中的变更要么整体提交、要么整体回滚，
+可用原 `request_id` 重发以确认结果。桌面端在连接断开时令全部未完成的请求失败，然后重连；导出同样受这项连接准入上限约束。
 
 CSV/JSON 导出以独立只读连接的同一读事务取得记录和附件。WAL 快照保持跨页结果一致，
 不持有实时写入使用的数据库门闩；快照后的新增、删除和心得修订不混入该次导出。
@@ -420,8 +476,9 @@ CSV/JSON 导出以独立只读连接的同一读事务取得记录和附件。WA
 1. **抓包回调线程只负责转存**：把需要的字段复制进队列元素后立即返回，不做解析、不做 I/O、
    不取锁等待。Machina 的回调阻塞会导致丢包。
 2. **有界队列（bounded queue）**：容量固定（默认 4096 条）。队列满时按
-   *丢弃最旧* 策略丢包，并在 `CaptureStatus.packets_dropped` 中累计，
-   通过 `DiagnosticsMessage` 事件上报。**绝不无界增长**，绝不因为背压而阻塞抓包线程。
+   *丢弃最旧* 策略丢包，并在 `CaptureStatus.packets_dropped` 中累计。被丢弃的位置不由抓包回调上报，
+   而由解析线程在下一条幸存消息之前、按观察顺序交给状态机（一次序号缺口）；之后再无幸存消息时，在停止时一并交出。
+   **绝不无界增长**，绝不因为背压而阻塞抓包线程。
 3. **解析线程单线程**：同一个消费者线程完成协议解析、状态机推进、自动记录写入数据库与
    实时事件发布。抓包顺序因此不会在自动记录链路中被重排，也便于开展确定性重放测试
    （`tools/fixture-replay`）。
@@ -468,12 +525,15 @@ CSV/JSON 导出以独立只读连接的同一读事务取得记录和附件。WA
 | Capture | `src/Collector/Capture/` | Npcap 检测（**每次开始监听都重新枚举设备列表**）、适配器枚举、游戏进程定位（内核进程表，不打开进程句柄）、经 SharpPcap 的只读 Npcap 读取（**不使用 raw socket**）、Machina 封装（系统 TCP 表、Oodle、报文解码）、FFXIV 分帧、有界队列、抓包诊断、Oodle 临时副本清单与回收 | `NpcapDetector` `AdapterEnumerator` `GameProcessLocator` `ProcessTable` `ProcessImagePath` `NpcapPacketReader` `MachinaCaptureSource` `FfxivFraming` `DecodedMessageQueue` `CaptureController` `CaptureDiagnostics` `CaptureCli` `OodleTempCopyCleaner` |
 | Protocol / Decoded | `src/Collector/Protocol/Decoded/` | 抓包与解析之间**唯一**的交接类型 | `DecodedMessage` `IDecodedMessageSink` |
 | Protocol / Profiles | `src/Collector/Protocol/Profiles/` | 档案加载、Schema 校验、规范化哈希、目录扫描与 `AMBIGUOUS`、按 `region`+`game_build` 选档 | `ProfileLoader` `JsonSchemaValidator` `CanonicalJson` `ProfileValidationReport` `ProfileCatalog` `ProfileSelector` `ProtocolProfile` |
-| Protocol / Parsing | `src/Collector/Protocol/Parsing/` | 字节 → 语义事件，**零硬编码 opcode**；按内容识别的常量（国服与国际服的通关结算，以及副本开始宣布与剩余时间，见 [protocol-profile-format.md](protocol-profile-format.md) §12、§13）集中在 `DutyClearSignal` 与 `DutyStartSignal`；拒绝分类与有界错误环 | `ProfileMessageParser` `DutyClearSignal` `DutyStartSignal` `ParserError` |
+| Protocol / Parsing | `src/Collector/Protocol/Parsing/` | 字节 → 语义事件，记录判定所用的报文**零硬编码 opcode**；按内容识别的常量（国服与国际服的通关结算，以及副本开始宣布与剩余时间，见 [protocol-profile-format.md](protocol-profile-format.md) §12、§13）集中在 `DutyClearSignal` 与 `DutyStartSignal`；只供悬浮窗副本阶段使用的国服战斗报文常量集中在 `CnDutyCombatPackets`，副本指挥与场地消息的常量在 Protocol / Pipeline 的两个阶段跟踪器中（均不影响记录，见 [protocol-profile-format.md](protocol-profile-format.md) §15）；拒绝分类与有界错误环 | `ProfileMessageParser` `DutyClearSignal` `DutyStartSignal` `CnDutyCombatPackets` `ParserError` |
 | Domain / Events | `src/Collector/Domain/Events/` | 实时解析与离线重放共用的语义事件、方向和去重键 | `SemanticEvent` 及其子类、`EventKey`、`PacketDirection` |
-| Protocol / Pipeline | `src/Collector/Protocol/Pipeline/` | 连接抓包 → 解析 → 状态机 → 存储 → 实时事件各环节；语义事件到数据库行的**唯一**路径 | `LiveProtocolPipeline` `SemanticEventProcessor` `ICaptureLifecycleListener` |
+| Protocol / Pipeline | `src/Collector/Protocol/Pipeline/` | 连接抓包 → 解析 → 状态机 → 存储 → 实时事件各环节；语义事件到数据库行的**唯一**路径；角色登录识别；悬浮窗的副本阶段跟踪（不参与判定，[state-machine.md](state-machine.md) §3.15）及其按客户端版本学到的载体映射 | `LiveProtocolPipeline` `SemanticEventProcessor` `ICaptureLifecycleListener` `CharacterLoginRecognizer` `IDutyStage` `HolminsterDutyStage` `KeeperOfLakeDutyStage` `DutyStageCalibration` `DutyStageCalibrationStore` |
+| Protocol / Calibration | `src/Collector/Protocol/Calibration/` | 本机自校准：观察模板与报文、形成草稿、写出本机协议档案（[protocol-profile-format.md](protocol-profile-format.md) §11） | `CalibrationCoordinator` `CalibrationObserver` `CalibrationDraft` `CalibrationEvidenceStore` `LocalProfileWriter` `PreparedLocalProfile` |
+| Protocol / Sharing | `src/Collector/Protocol/Sharing/` | 共享校准：分享码、共享索引与校准的下载和核验、公开证据收集（[privacy-boundary.md](privacy-boundary.md) §8） | `ShareCode` `SharedCalibrationClient` `SharedCalibrationSession` `SharedCandidateVerifier` `CalibrationEvidenceCollector` |
 | Domain | `src/Collector/Domain/` | 状态机与判定规则、领域模型、变更规则、统计模型、单调时钟；变更拒绝只携带类型化业务原因及上下文 | `MentorRunStateMachine` `StateMachineCommands` `ProfileBinding` `BoundedDedupSet` `MentorRun` `RunEvent` `RunRevision` `RunMutationRules` `RunRuleViolationException` |
 | Application / Mutations | `src/Collector/Application/Mutations/` | 调用领域规则，将业务拒绝转换成既有错误契约；保留校验优先级及服务中原有的事务边界 | `RunMutationValidation` |
 | Contracts / Errors | `src/Collector/Contracts/Errors/` | 错误码和契约异常的唯一实现，由应用服务与适配器使用，IPC 负责序列化 | `ErrorCodes` `CollectorException` |
+| Contracts / Texts | `src/Collector/Contracts/Texts/` | 由 `contracts/collector-texts.json` 生成的文案目录（[../contracts/collector-texts.md](../contracts/collector-texts.md)）；面向用户的句子以键与参数传递 | `CollectorTexts` `UserText` |
 | Storage | `src/Collector/Storage/` | SQLite 访问、迁移、完整性校验、仓储、append-only 修订写入 | `SqliteDatabase` `MigrationRunner` `Run*Repository` `RunMutationService` |
 | Reference | `src/Collector/Reference/` | 副本 / 职业名称映射的加载、版本选择与回退（内嵌资源） | `DutyCatalog` `JobCatalog` |
 | Replay | `src/Collector/Replay/` | 两种离线重放：语义事件测试样本、解码报文测试样本 | `ReplayFixture` `FixtureReplayRunner` `DecodedFixture` `DecodedReplayRunner` |
@@ -481,7 +541,9 @@ CSV/JSON 导出以独立只读连接的同一读事务取得记录和附件。WA
 | Ipc | `src/Collector/Ipc/` | 命名管道服务端、分帧、信封编解码、消息分发、幂等、实时事件总线 | `PipeServer` `PipeNaming` `FrameCodec` `MessageDispatcher` `LiveEventBus` |
 | Capture / Validation | `src/Collector/Capture/` | 显式开启的被动验证会话：脱敏 opcode 级 trace、标记、保留策略（最近 10 次会话 / 7 天）、界面会话 2 小时上限 | `CaptureValidationController` `CaptureTraceRunner` `CaptureTraceSink` |
 | Export | `src/Collector/Export/` | CSV / JSON 导出、数据库备份与保留 | `RunExporter` `BackupService` `ExportPaths` |
-| Community | `src/Collector/Community/` | 「提醒与宏」（[duty-community.md](duty-community.md)）：本地条目的保存、关联校验、导入与导出（数据库表见 [data-model.md](data-model.md)「副本社区内容」）；共享库的读取（GitHub 公开仓库，读取慢或失败时改读 GitCode 镜像，只在允许共享库联网时进行；同一次刷新另读 `likes.json` 中的点赞数，只随第一页应答交给桌面端）；投稿时的 GitHub 设备登录与 Issue 提交（令牌以 DPAPI 加密保存在本机；只有采集服务启动时设置了 `MENTORRECORDER_COMMUNITY_CLIENT_ID` 才可用，发布版本不设置，玩家走浏览器投稿）。全部经由 `DutyCommunity` 一种消息，在读循环之外应答（§3.3）；对外请求的边界见 [privacy-boundary.md](privacy-boundary.md) §8 | `CommunityWorkspace` `CommunityLibrary` `CommunityGithub` `CommunityHttp` `CommunityContent` |
+| Import | `src/Collector/Import/` | 历史导入：读取 CSV、JSON 备份与 XLS 等来源，规范化为候选记录、查重，预览与提交（导入来源表与查重规则见 [data-model.md](data-model.md)） | `RunImportService` `RunImportSourceParser` `RunImportCandidateNormalizer` `ImportedHistoryMaintenance` |
+| Speech | `src/Collector/Speech/` | 在线语音播报：设置与密钥（DPAPI）保存、合成请求、音频缓存（[privacy-boundary.md](privacy-boundary.md) §8） | `OnlineSpeechService` `OnlineSpeechClient` `SpeechCache` `SpeechKeyStore` `SpeechSettingsStore` |
+| Community | `src/Collector/Community/` | 「提醒与宏」（[duty-community.md](duty-community.md)）：本地条目的保存、关联校验、导入与导出（数据库表见 [data-model.md](data-model.md)「副本社区内容」）；共享库的读取（GitHub 公开仓库，读取慢或失败时改读 GitCode 镜像，只在允许共享库联网时进行；同一次刷新另读 `likes.json` 中的点赞数，只随第一页应答交给桌面端）；投稿时的 GitHub 设备登录与 Issue 提交（令牌以 DPAPI 加密保存在本机；只有采集服务启动时设置了 `MENTORRECORDER_COMMUNITY_CLIENT_ID` 才可用，发布版本不设置，玩家走浏览器投稿）。全部经由 `DutyCommunity` 一种消息；本地动作在读循环上同步完成，联网动作在等待网络期间离开读循环（§3.3）；对外请求的边界见 [privacy-boundary.md](privacy-boundary.md) §8 | `CommunityWorkspace` `CommunityLibrary` `CommunityGithub` `CommunityHttp` `CommunityContent` |
 | Diagnostics | `src/Collector/Diagnostics/` | 结构化轮转日志（**无报文正文**）、速率估计 | `RotatingFileLogger` `ExponentialRateEstimator` |
 | Update | `src/Collector/Update/` | 更新检查（每个进程启动后检查一次，距上次检查不足 1 小时则跳过，之后每 24 小时最多一次并附加 0–2 小时随机抖动；先读 GitHub 发布元数据，失败时回退 GitCode，[privacy-boundary.md](privacy-boundary.md) §8.4）；用户要求时下载新版本的安装程序，从不执行（§8.6）。网络请求只经由 `UpdateCheckClient.cs`：下载的两个请求按 `ReleaseAsset(version)` 判定每一跳，`github.com` 上只接受本项目该版本的发布目录，其余只接受 `AssetHosts` 中的两个发布资产主机，比检查所用的 `*.githubusercontent.com` 更窄。`UpdateDownloadTransfer.cs` 先取公布的 SHA-256，再把安装程序写入数据目录下 `updates\` 的 `.part`，核对一致才改名，改名后对保留的文件再算一次 SHA-256，仍一致才报告 `READY`。`UpdateDownloadFiles.cs` 在使用 `updates` 期间以不共享删除的方式持有该文件夹的句柄（`CreateFileW`，不跟随重解析点），文件夹是重解析点时拒绝。`UpdateDownloadService.cs` 同一时刻只运行一个后台任务，上一个任务完全结束之前、以及距上一次开始不足 `UpdateDownloadLimits.StartInterval`（5 秒）时不开始新的下载；`CollectorHost.ApplyCaptureSettings` 在 `update_check_enabled` 关闭时调用 `Withdraw()`，停止进行中的下载并删除已就绪的安装程序。下载不经过抓包线程与数据库；`StartUpdateDownload` / `CancelUpdateDownload` 在读循环上立即应答，进度经 `GetStatus` 读取；采集服务停止时取消进行中的下载，最多等待 5 秒 | `UpdateCheckClient` `UpdateCheckService` `UpdateDownloadService` `UpdateDownloadTransfer` `UpdateDownloadFiles` `UpdateChecksum` |
 

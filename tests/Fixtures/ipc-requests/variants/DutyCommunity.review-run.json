@@ -1,0 +1,9 @@
+{
+  "protocol_version": 1,
+  "request_id": "11111111-2222-4333-8444-555555555555",
+  "message_type": "DutyCommunity",
+  "payload": {
+    "action": "review_run",
+    "workflow_run_id": 9007199254740991
+  }
+}

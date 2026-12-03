@@ -7,7 +7,7 @@ import MentorRecorder 1.0
 Item {
     id: window
 
-    property Item glide: null
+    property ChoiceGlide glide: null
     // The option this window belongs to (its parent).
     readonly property Item option: parent
     readonly property rect box: window.glide ? window.glide.boxOf(window.option) : Qt.rect(0, 0, 0, 0)

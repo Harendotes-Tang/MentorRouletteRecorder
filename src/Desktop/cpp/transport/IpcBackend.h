@@ -26,6 +26,7 @@ public:
     QString backendName() const override { return QStringLiteral("ipc"); }
     bool isConnected() const override;
     QString connectionDetail() const override;
+    void reconnectSoon() override { m_client->reconnectSoon(); }
 
     BackendReply *request(const QString &messageType,
                           const QJsonObject &payload = {}) override;

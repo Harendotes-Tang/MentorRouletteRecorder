@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // A checklist card: title with an "n/m" count, a progress bar, and rows of
@@ -6,13 +7,17 @@ import QtQuick
 // count rolls to the new figure and the bar glides to the new share.
 // Unchecking empties the box at once, retracts the strike from right to left
 // while the text brightens again, and the count and bar go back.
-// Rows come from `items` ([{ text, done }]); `toggle(index)` flips one (a new
-// array is assigned, the old one is not changed). Rows are clickable unless
-// `interactive` is false.
+// Rows come from `items` ([{ text, done }]). A click on a row (or Space on
+// the focused row, Up/Down to move between rows) asks for it to flip with
+// toggled(index, done); the host writes `items` back, so its binding stays in
+// place. A host that does not bind `items` sets `autoToggle: true` and the
+// list assigns a new array itself (the old one is not changed).
+// Rows take input unless `interactive` is false. Return, Up on the first row,
+// Down on the last and every key while input is off go on to the parent.
 // Usage:
 //   MotionChecklist {
 //       width: 160; title: "Trip prep"
-//       items: [{ text: "Book flights", done: true }, { text: "Pack charger", done: false }]
+//       items: store.tasks; onToggled: (index, done) => store.setDone(index, done)
 //   }
 // Reproduces UI Moments Issue 08, card 17 "Checkbox" (the strike-through and
 // progress part; the tick itself is MotionCheckMark).
@@ -22,6 +27,11 @@ Item {
     property var items: []
     property string title: ""
     property bool interactive: true
+    // True: a toggle also assigns `items` (only for a host that does not bind it).
+    property bool autoToggle: false
+    // The row keyboard input acts on, and the ring drawn round it while focused.
+    property int focusIndex: 0
+    property color focusColor: "#8ab4f8"
 
     property color textColor: "#eceef2"
     property color doneTextColor: "#7d8089"
@@ -56,18 +66,36 @@ Item {
     }
     readonly property real ratio: total > 0 ? doneCount / total : 0
     property real shownRatio: ratio
-    readonly property bool presentable: visible && (!Window.window || Window.window.visible)
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
 
+    // The user asked for row `index` to become `done`.
     signal toggled(int index, bool done)
 
+    // Asks for row `index` to flip; false (nothing asked) for a row that does not exist.
     function toggle(index) {
         if (index < 0 || index >= total)
-            return
-        const next = items.map((item, i) => i === index
-            ? Object.assign({}, item, { done: !item.done }) : item)
-        items = next
-        toggled(index, next[index].done)
+            return false
+        const done = !(items[index] && items[index].done)
+        toggled(index, done)
+        if (autoToggle)
+            items = items.map((item, i) => i === index ? Object.assign({}, item, { done: done }) : item)
+        return true
     }
+    // Moves the keyboard row by `step`; false when there is no row that way.
+    function moveFocus(step) {
+        const next = Math.max(0, Math.min(total - 1, focusIndex + step))
+        if (!interactive || total === 0 || next === focusIndex)
+            return false
+        focusIndex = next
+        return true
+    }
+
+    activeFocusOnTab: interactive && total > 0
+    Accessible.role: Accessible.List
+    Keys.onUpPressed: event => { event.accepted = root.moveFocus(-1) }
+    Keys.onDownPressed: event => { event.accepted = root.moveFocus(1) }
+    Keys.onSpacePressed: event => { event.accepted = root.interactive && root.toggle(root.focusIndex) }
 
     implicitWidth: 160
     implicitHeight: header.height + 8 + barHeight + 8 + total * rowHeight
@@ -136,6 +164,22 @@ Item {
 
                 width: root.width
                 height: root.rowHeight
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: root.items[row.index] ? String(root.items[row.index].text) : ""
+                Accessible.checkable: true
+                Accessible.checked: row.done
+                Accessible.onPressAction: if (root.interactive) root.toggle(row.index)
+                Accessible.onToggleAction: if (root.interactive) root.toggle(row.index)
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: -2
+                    radius: 4
+                    color: "transparent"
+                    border.width: 2
+                    border.color: root.focusColor
+                    visible: root.activeFocus && root.focusIndex === row.index
+                }
 
                 Component.onCompleted: { strike = done ? 1 : 0; ready = true }
                 onDoneChanged: {
@@ -208,6 +252,7 @@ Item {
                     x: box.width + 8
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.items[row.index] ? root.items[row.index].text : ""
+                    Accessible.ignored: true
                     textFormat: Text.PlainText
                     font.pixelSize: root.textSize
                     // A state colour, not a fade: the text stays in place.
@@ -219,7 +264,7 @@ Item {
                     anchors.fill: parent
                     enabled: root.interactive
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.toggle(row.index)
+                    onClicked: { root.focusIndex = row.index; root.toggle(row.index) }
                 }
             }
         }

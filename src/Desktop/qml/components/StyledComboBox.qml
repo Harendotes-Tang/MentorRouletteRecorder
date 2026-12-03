@@ -303,9 +303,15 @@ ComboBox {
         // 封顶后其余选项由滚动条访问。
         readonly property int maxHeight: 340
         // 下方放不下时改在空间更大的一侧弹出，并把高度限制在那一侧的余量内；
-        // 每次弹出前重新判断（PopupPlacement）。
+        // 每次弹出前重新判断（PopupPlacement）。The decision uses the list's real
+        // height: the rows are made in onAboutToShow (`listing`) and laid out before
+        // place() reads it, and never less than one 34 px row per option, so a long
+        // list near the window's bottom opens upward.
         readonly property bool above: placement.above
-        readonly property real wantedHeight: Math.min(contentItem.implicitHeight + 8, popup.maxHeight)
+        readonly property real wantedHeight: Math.min(Math.max(contentItem.implicitHeight, control.count * 34) + 8,
+                                                      popup.maxHeight)
+        property bool listing: false
+        onClosed: popup.listing = false
         property PopupPlacement placement: PopupPlacement { id: placement; anchor: control; popup: popup }
 
         y: placement.above ? -popup.implicitHeight - placement.gap : control.height + placement.gap
@@ -317,6 +323,8 @@ ComboBox {
 
         property real widestOption: 0
         onAboutToShow: {
+            popup.listing = true
+            optionList.forceLayout()
             placement.place(popup.wantedHeight)
             let widest = 0
             for (let index = 0; index < control.count; ++index) {
@@ -336,7 +344,7 @@ ComboBox {
             id: optionList
             clip: true
             implicitHeight: contentHeight
-            model: control.popup.visible ? control.delegateModel : null
+            model: popup.listing || popup.visible ? control.delegateModel : null
             currentIndex: control.highlightedIndex
             // 打开时将当前项滚入视野，否则选中项可能位于高度上限之外。
             onVisibleChanged: if (visible && currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)

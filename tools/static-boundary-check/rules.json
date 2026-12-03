@@ -862,6 +862,12 @@
       ]
     }
   ],
+  "qml_plain_text": {
+    "id": "TXT-001",
+    "category": "imported-text",
+    "message": "绑定了非常量文字的 Text / Label 必须写明 textFormat（外来、下载或玩家输入的文字用 Text.PlainText），否则字符串里的 <img>、<a> 等标记会被当成富文本显示；确属有意的富文本在该 text: 行写 // markup: <原因> / a Text or Label whose text is bound to anything but a constant must set textFormat (Text.PlainText for imported, downloaded or typed text), or markup in the string is rendered as rich text; a deliberate rich-text line carries // markup: <reason>",
+    "path_prefix": "src/Desktop/qml/"
+  },
   "scan_files": [
     "CMakeLists.txt",
     "Directory.Build.props",

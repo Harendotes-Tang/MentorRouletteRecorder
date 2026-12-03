@@ -167,8 +167,10 @@ MotionDialog {
             placeholderText: qsTr("已包含在起始次数中的通关数（0–%1）").arg(dialog.maxOverlap)
             Accessible.name: qsTr("已包含的通关数")
             inputMethodHints: Qt.ImhDigitsOnly
-            maximumLength: 4
-            validator: RegularExpressionValidator { regularExpression: /[0-9]{1,4}/ }
+            // As many digits as a starting count can have (BaselineDialog: up to 999999);
+            // the preview's own bound is checked by overlapValid.
+            maximumLength: 6
+            validator: RegularExpressionValidator { regularExpression: /[0-9]{1,6}/ }
         }
 
         Text {
@@ -216,7 +218,10 @@ MotionDialog {
                 objectName: "historyRegionMigrationPreview"
                 text: Runtime.app.historyRegionMigrationLoading ? qsTr("正在预览…") : qsTr("预览")
                 busy: Runtime.app.historyRegionMigrationLoading
+                // A preview cleared while it was running still runs to the end in the
+                // Collector, which refuses another one until then.
                 enabled: Runtime.app.historyMigrationReady && !dialog.busy
+                         && !Runtime.app.historySupersededRegionPreviewPending
                          && dialog.destination !== "" && dialog.targetProfile > 0
                 onClicked: {
                     dialog.resetPreview()

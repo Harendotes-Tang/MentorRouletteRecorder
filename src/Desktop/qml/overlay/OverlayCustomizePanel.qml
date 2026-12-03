@@ -17,8 +17,12 @@ Item {
     required property var ov
     required property var controller
     signal done()
+    /// The opacity slider's handle is held: Esc belongs to it (SliderDragCancel), so the
+    /// float's own Esc, which closes this panel, yields meanwhile.
+    readonly property bool sliderHeld: opacityCancel.held
 
     implicitHeight: viewport.implicitHeight
+    onVisibleChanged: if (!visible) list.cancelDrag(false)
 
     ScrollView {
         id: viewport
@@ -88,8 +92,11 @@ Item {
                     return 0
                 }
 
-                function releaseDrag() {
-                    if (dragKey.length === 0) return
+                /// The carried row was let go (\a commit) or its drag was cancelled: a cancelled
+                /// drag settles back into its own slot and changes nothing.
+                function releaseDrag(commit) {
+                    if (dragKey.length === 0 || dropping) return
+                    if (!commit) dragTo = dragFrom
                     if (Theme.motionFast <= 0) { finishDrag(); return }
                     dropping = true
                     dragOffset = (dragTo - dragFrom) * pitch
@@ -106,6 +113,21 @@ Item {
                     dragTo = -1
                     dragOffset = 0
                     if (key.length > 0 && to !== from) panel.controller.moveModuleTo(key, to)
+                }
+                /// End a drag at once. A row still carried moves nothing: the panel was hidden
+                /// (Esc, 完成, the float hidden) or the window lost focus. A row already let go
+                /// lands as dropped, unless \a stale: the module list changed under it, so its
+                /// indexes no longer name the slots it showed.
+                function cancelDrag(stale) {
+                    if (dragKey.length === 0) return
+                    if (!dropping || stale) dragTo = dragFrom
+                    finishDrag()
+                }
+                readonly property bool windowActive: !Window.window || Window.window.active
+                onWindowActiveChanged: if (!windowActive) cancelDrag(false)
+                Connections {
+                    target: panel.controller
+                    function onModulesChanged() { list.cancelDrag(true) }
                 }
                 Timer {
                     id: dropSettle
@@ -226,14 +248,18 @@ Item {
                                                      | PointerHandler.CanTakeOverFromHandlersOfDifferentType
                                                      | PointerHandler.ApprovesTakeOverByHandlersOfSameType
                                     onActiveChanged: {
-                                        if (active) {
-                                            list.dragKey = row.key
-                                            list.dragFrom = row.index
-                                            list.dragTo = row.index
-                                            list.dragOffset = 0
-                                        } else {
-                                            list.releaseDrag()
-                                        }
+                                        if (!active) return
+                                        list.dragKey = row.key
+                                        list.dragFrom = row.index
+                                        list.dragTo = row.index
+                                        list.dragOffset = 0
+                                    }
+                                    // A release and a cancelled grab both end with active false, before
+                                    // canceled() is emitted; only the grab transition tells them apart.
+                                    onGrabChanged: function(transition, point) {
+                                        if (list.dragKey !== row.key) return
+                                        if (transition === PointerDevice.UngrabExclusive) list.releaseDrag(true)
+                                        else if (transition === PointerDevice.CancelGrabExclusive) list.releaseDrag(false)
                                     }
                                     onTranslationChanged: {
                                         if (!active) return
@@ -254,8 +280,9 @@ Item {
                                 source: row.key === "attempts" ? Lucide.source("history", color)
                                       : row.key === "duty_notes" ? Lucide.source("notebook-pen", color)
                                       : name.length > 0 ? Icons.source(name, color) : ""
-                                color: Theme.textSecondary
-                                opacity: row.on ? 1 : 0.5
+                                // A module that is turned off reads in quieter colours, never faded
+                                // (docs/ui-design.md §6.4: text at rest stays opaque).
+                                color: row.on ? Theme.textSecondary : Theme.textMuted
                                 Layout.alignment: Qt.AlignVCenter
                             }
 
@@ -263,14 +290,14 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 spacing: 0
-                                opacity: row.on ? 1 : 0.5
                                 Text {
+                                    objectName: "floatingModuleTitle_" + row.key
                                     Layout.fillWidth: true
                                     text: row.modelData.title
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     ElideTip { floating: true }
-                                    color: Theme.textPrimary
+                                    color: row.on ? Theme.textPrimary : Theme.textSecondary
                                     font.pixelSize: Theme.fs(12.5)
                                     font.weight: Font.DemiBold
                                 }
@@ -281,7 +308,7 @@ Item {
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     ElideTip { floating: true }
-                                    color: Theme.textSecondary
+                                    color: row.on ? Theme.textSecondary : Theme.textMuted
                                     font.pixelSize: Theme.fs(10.5)
                                 }
                             }
@@ -335,6 +362,7 @@ Item {
                     Text { text: qsTr("背景不透明度"); color: Theme.textPrimary; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
                     Item { Layout.fillWidth: true }
                     Text {
+                        textFormat: Text.PlainText
                         text: Math.round(panel.controller.opacity * 100) + "%"
                         color: panel.ov.accent
                         font.pixelSize: Theme.fs(12)
@@ -377,6 +405,7 @@ Item {
                     // Cards 12 / 18 (sliders): the handle grows while it is held and the fill
                     // follows it. It grows by size, not scale, so it stays a crisp circle.
                     handle: Rectangle {
+                        objectName: "floatingOpacityHandle"
                         x: opacitySlider.leftPadding + opacitySlider.visualPosition * (opacitySlider.availableWidth - width)
                         y: opacitySlider.topPadding + opacitySlider.availableHeight / 2 - height / 2
                         width: opacitySlider.pressed ? 20 : 16
@@ -388,6 +417,14 @@ Item {
                         border.color: Theme.surface
                     }
                     onMoved: panel.controller.opacity = Math.round(value) / 100
+                    // It writes live, so a drag given up (Esc, the window losing the focus,
+                    // the panel closed while held) puts the opacity back, as in 设置.
+                    SliderDragCancel {
+                        id: opacityCancel
+                        slider: opacitySlider
+                        value: Math.round(panel.controller.opacity * 100)
+                        onRestore: function(start) { panel.controller.opacity = Math.round(start) / 100 }
+                    }
                 }
                 Text {
                     Layout.fillWidth: true

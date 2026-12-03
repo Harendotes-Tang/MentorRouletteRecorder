@@ -317,7 +317,13 @@ public sealed class CaptureDetectionTests
         processes.Clear();
         processes.Add(GameProcessLocator.Dx11ProcessName, 8, null, cnMarked);
         var byPath = new GameProcessLocator(processes, new FakeGameFileReader()).WithExecutableRegion(_ => known);
-        Assert.Equal(Region.Unknown, byPath.Locate().Region);
+        var contradicted = byPath.Locate();
+        Assert.Equal(Region.Unknown, contradicted.Region);
+        // No choice was made, so the warning names only the path and the program file (audit 2026-12-02, A2a-2).
+        Assert.Contains(contradicted.Warnings, warning =>
+            warning.Key == Contracts.Texts.CollectorTexts.CaptureGameRegionPathExecutableMismatch().Key);
+        Assert.DoesNotContain(contradicted.Warnings, warning =>
+            warning.Key == Contracts.Texts.CollectorTexts.CaptureGameRegionOverrideMismatch().Key);
 
         known = Region.Cn;
         Assert.Equal(Region.Cn, byPath.Locate().Region);

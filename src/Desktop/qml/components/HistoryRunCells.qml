@@ -60,6 +60,7 @@ Item {
         origin: cells.origin
         Text {
             anchors.fill: parent
+            textFormat: Text.PlainText
             text: Runtime.fmt.localTime(cells.run.entered_at_utc)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -78,6 +79,7 @@ Item {
         origin: cells.origin
         Text {
             anchors.fill: parent
+            textFormat: Text.PlainText
             text: Runtime.fmt.localTime(cells.run.ended_at_utc)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -204,6 +206,7 @@ Item {
         origin: cells.origin
         Text {
             anchors.fill: parent
+            textFormat: Text.PlainText
             text: Runtime.fmt.duration(cells.run.duration_ms)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -222,6 +225,7 @@ Item {
         origin: cells.origin
         Text {
             anchors.fill: parent
+            textFormat: Text.PlainText
             text: Theme.live(Runtime.fmt.sourceLabel(cells.run.source || "AUTO_NETWORK"))
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -238,6 +242,7 @@ Item {
         Text {
             objectName: "historyCharacterCell"
             anchors.fill: parent
+            textFormat: Text.PlainText
             text: cells.host.characterLabel(cells.run)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -261,6 +266,7 @@ Item {
             visible: text.length > 0
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
             text: marks.map(function(mark) { return mark.label }).join(" · ")
             color: Theme.orangeText
             font.pixelSize: Theme.fs(11)

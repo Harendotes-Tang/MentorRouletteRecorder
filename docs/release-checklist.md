@@ -65,7 +65,7 @@
 | 13 | 软删除后从统计中排除，恢复后重新计入 | `StatisticsAfterMutationTests.SoftDeletedRun_LeavesEveryStatistic`、`RestoredRun_ReturnsToEveryStatistic`、`MutationTests.SoftDeleteThenRestore_KeepsTheWholeRevisionChain` | **PASS** | 单元 TRX |
 | 14 | CSV / JSON 导出 | `ExportTests`（18 项，含 RFC 4180 转义、BOM、列顺序、公式注入防护、路径越界拒绝；备份与保留在 `BackupServiceTests`，8 项） | **PASS** | 单元 TRX |
 | 15 | 图表能渲染 | ctest `MentorRecorderQmlLoad` / `QmlDetailPanel` / `QmlEditDialog` / `QmlBaselineDialog`（offscreen 截图） | **PASS** | `build/tests/Desktop.Tests/qml-*.png`；图表实现在 `src/Desktop/qml/charts/` |
-| 16 | 高 DPI | `main.cpp` 设置 `HighDpiScaleFactorRoundingPolicy::PassThrough`；截图用例在 1280×800 下渲染通过 | **PARTIAL** | `src/Desktop/cpp/main.cpp:569-570`。**尚未**在缩放大于 100% 的真实显示器上人工核对；offscreen 截图恒为 1.0 倍。逐项步骤见第 8 节「高 DPI 人工核对」，该节待人工执行 |
+| 16 | 高 DPI | `main.cpp` 设置 `HighDpiScaleFactorRoundingPolicy::PassThrough`；截图用例在 1280×800 下渲染通过 | **PARTIAL** | `src/Desktop/cpp/main.cpp` 中对 `QGuiApplication::setHighDpiScaleFactorRoundingPolicy` 的调用。**尚未**在缩放大于 100% 的真实显示器上人工核对；offscreen 截图恒为 1.0 倍。逐项步骤见第 8 节「高 DPI 人工核对」，该节待人工执行 |
 | 17 | 命名管道 ACL 只授权当前用户 | `LifecyclePipeSecurityTests`（3 项）：从真实管道句柄读 DACL，断言只有一条 Allow 规则且身份是当前用户 SID；并断言 Everyone / Authenticated Users / NETWORK / ANONYMOUS / Users / INTERACTIVE 都不在其中 | **PASS** | 集成 TRX |
 | 18 | 进程不监听任何端口 | `LifecycleProcessTests.AServingCollectorOwnsNoTcpEndpointAtAll`（真进程 + `netstat -ano`）；`verify.ps1` 第 6 步（`Get-NetTCPConnection -OwningProcess` + `netstat -ano`） | **PASS** | 集成 TRX；`verify.ps1` 输出「该进程没有任何 TCP 端点」 |
 | 19 | 不出现任何被禁 API | `python tools/static-boundary-check/check.py`（`rules.json` 中的全部规则，扫描范围见第 3 节）＋ `selftest.py`（反向用例） | **PASS** | 见第 3 节；规则数、文件数与用例数以当次输出为准 |
@@ -75,10 +75,10 @@
 | 23 | 崩溃后重启：已进入副本的未完结记录变 INTERRUPTED + 待复核（从未进本的记为 CANCELLED_BEFORE_ENTRY + 待复核），重启第二次不再变化 | `RecoveryEndToEndTests.ARunLeftUnfinishedByADeadProcessComesBackAsInterruptedAndPendingReview`（真进程 → 真进程） | **PASS** | 集成 TRX |
 | 24 | 单实例：第二个 `--serve` 非零退出，第一个继续服务 | `LifecycleProcessTests.ASecondServeIsRefusedAndTheFirstKeepsServing` | **PASS** | 集成 TRX |
 | 25 | 长时间运行不泄漏、计数自洽 | `SoakTests.AMixedStreamSustainedForTheWholeDurationLeavesEveryInvariantIntact`（默认 15 s，`MR_SOAK_MINUTES` 可延长） | **PASS** | 见第 4 节实测数字 |
-| 26 | 诊断日志不写入敏感数据、按大小滚动 | `DiagnosticsLogHygieneTests`（22 项，**0 跳过**）：profile 路径 / IPv4 / IPv6 / SID / 长十六进制串五类全部兜底脱敏，另有一项反向断言 12 位短哈希 id 不被误删 | **PASS** | 见第 6 节 |
+| 26 | 诊断日志不写入敏感数据、按大小滚动 | `DiagnosticsLogHygieneTests`（22 项，**0 跳过**）：游戏程序路径 / profile 路径 / IPv4 / IPv6 / SID / 长十六进制串六类全部兜底脱敏，另有一项反向断言 12 位短哈希 id 不被误删 | **PASS** | 见第 6 节 |
 | 27 | 发布包不含禁止内容、含齐全许可证材料 | `package.ps1` 的 `Assert-NoForbiddenPayload` + `Assert-RequiredContent`，打包目录与**解包目录**各查一次；另由 `Assert-DesktopExecutable` 在暂存前与解包后核对桌面端内嵌的应用程序清单，并拒绝以开发用 Collector 查找（`MR_DEV_COLLECTOR_DISCOVERY`）编译的程序与开发构建（`MR_DEV_BUILD`：带有开发口味标记，或缺少正式口味标记） | **PASS** | 见第 2 节 |
 | 28 | 桌面端被强杀后不留孤儿 Collector | 桌面端固定以 `--serve --parent-pid <自身 pid>` 拉起子进程；`ParentProcessWatchdog` 用 `Process.GetProcessById` + `WaitForExitAsync`（**进程存在性检查，非 `OpenProcess`**）等父进程结束，随后走与 Ctrl+C 完全相同的停止路径，10 秒硬退出兜底。`LifecycleOrphanTests`（2 项，真进程：杀掉替身父进程后断言 Collector 15 s 内退出、退出码 0、`integrity_check = ok`、无残留未关闭的抓包会话）、`WatchdogTests`（11 项，含父进程身份核对与夏令时回拨；`--parent-pid` / `--parent-start-time` 的解析在 `CommandLineOptionsTests`）、Qt `LifecycleTests::theCollectorIsAlwaysToldOurProcessIdSoItCannotBeOrphaned` | **PASS** | 集成 TRX；ctest |
-| 29 | 已发布的 CHANGELOG 段落在打 tag 之后不被改写 | `package.ps1` 的 `Assert-ReleasedChangelogSectionsUnchanged`：对每个 `vX.Y.Z` 或 `vX.Y.Z-beta.N` tag，把工作区 `CHANGELOG.md` 里的同名段落与 `git show <tag>:CHANGELOG.md` 的同名段落比较，标题行（含日期）与正文逐字一致；段落被删除或标题被改名同样算作改动，任一不符即打包失败。tag 中没有同名段落的旧流程先行版无可保护，跳过。新的变更只能写进 `[Unreleased]` 或下一个版本 | **PASS** | 打包脚本；缘由见内部工作文档 `reviews/2026-09-08/fix-status.md` 第 H-9 条，该文档不随仓库分发 |
+| 29 | 已发布的 CHANGELOG 段落在打 tag 之后不被改写 | `package.ps1` 的 `Assert-ReleasedChangelogSectionsUnchanged`：对每个 `vX.Y.Z` 或 `vX.Y.Z-beta.N` tag，把工作区 `CHANGELOG.md` 里的同名段落与 `git show <tag>:CHANGELOG.md` 的同名段落比较，标题行（含日期）与正文逐字一致；段落被删除或标题被改名同样算作改动，任一不符即打包失败。tag 中没有同名段落的旧流程先行版无可保护，跳过。`scripts/released-versions.txt` 中没有 tag 的版本同样受保护：与记录的打包提交比较，记为 `+dirty`、`unknown` 或提交不在本仓库时，与最早写入该段落标题的提交比较（[build-and-package.md](build-and-package.md) §2）。新的变更只能写进 `[Unreleased]` 或下一个版本 | **PASS** | 打包脚本；缘由见内部工作文档 `reviews/2026-09-08/fix-status.md` 第 H-9 条，该文档不随仓库分发 |
 | 30 | 软件内下载并安装更新：下载、核对、Windows 的管理员批准提示、本软件退出、安装程序完成更新 | 自动化（不联网）：`UpdateChecksumTests`、`UpdateDownloadServiceTests`、`UpdateDownloadFailureTests`、`UpdateDownloadDiskTests` 与集成测试 `UpdateDownloadIpcTests` 都使用替身传输层；ctest `MentorRecorderUpdateDownload`、`MentorRecorderUpdateInstall`、`MentorRecorderInstallerHold` 与 `MentorRecorderQmlUpdateDownload_*`，模拟后端从不启动安装程序。真机：在装有旧版本的机器上，待新版本的安装程序及其 `.sha256` 按第 2 节发布后，点「下载安装包」，确认下载进度持续更新、「取消」后数据目录 `updates\` 中不留 `.part`；再次下载至「立即安装」，确认安装程序被持有期间 Windows 仍弹出管理员批准提示、安装程序的向导仍能出现；批准提示显示期间，`updates\` 中的安装程序不能被删除或改名；选「否」时本软件继续运行并说明原因，此后该文件可以删除；选「是」时本软件退出、采集服务正常停止、安装程序的向导完成更新；新版本下次启动后 `updates\` 中不再留有已用过的安装程序 | **UNVERIFIED** | 自动化部分见 TRX 与 ctest；真机部分待执行 |
 
 **真机验收须补充的条目**：第 16 项（高 DPI 实机缩放）、第 30 项（软件内下载并安装更新），以及全部与真实抓包相关的行为。
@@ -136,8 +136,8 @@ pwsh -NoProfile -File scripts/package.ps1 -Force -Verify
 
 `MentorRecorder.Collector.exe`、`MentorRecorder.Desktop.exe`、`Qt6Multimedia.dll`、
 `multimedia/windowsmediaplugin.dll`、`LICENSE`、
-`THIRD_PARTY_NOTICES.md`、`README.md`、`SOURCE_CODE.md`、`BUILD-METADATA.json`、
-`SHA256SUMS.txt`、`docs/`（含 `privacy-boundary.md`、`third-party-licenses.md`、本文件）、
+`THIRD_PARTY_NOTICES.md`、`README.md`、`README.zh-TW.md`、`README.en.md`、`README.ja.md`、`CHANGELOG.md`、
+`SOURCE_CODE.md`、`BUILD-METADATA.json`、`SHA256SUMS.txt`、`docs/`（含 `privacy-boundary.md`、`third-party-licenses.md`、本文件）、
 `ocr/OCR-DEPENDENCIES.json`（`ocr/` 另须按固定清单通过离线 OCR 运行目录的核对）。
 
 ### 发布页必须附带 / release assets
@@ -257,17 +257,18 @@ OK: <N> self-test case(s) passed; the checker rejects what it must.
 [privacy-boundary.md](privacy-boundary.md) §5 与 [capture-diagnostics.md](capture-diagnostics.md) §8
 规定诊断日志**绝不写入**以下内容：原始字节、十六进制转储、IP、MAC、SID、其他用户的路径。
 
-**五类数据现已全部由代码兜底脱敏**，不再依赖调用方自行回避：
+**六类数据现已全部由代码兜底脱敏**，不再依赖调用方自行回避：
 
 | 类别 | 匹配 | 替换为 |
 |---|---|---|
+| 游戏主程序路径（盘符或 UNC 路径，以 `gamefxiv_dx11.exe` 结尾） | 完整路径 | `[game-dir]` |
 | 任意用户的 profile 路径 | `[A-Za-z]:\Users\<name>` | `%USERPROFILE%` |
 | Windows SID | `S-1-<n>-<n>…` | `[sid]` |
 | IPv6 字面量 | 完整八段式与各种 `::` 压缩式 | `[ip6]` |
 | IPv4 字面量 | 点分四段 | `[ip]` |
 | 十六进制串 | 连续 **16 位及以上** | `[hex]` |
 
-五类替换按固定顺序执行，匹配范围宽的先执行；脱敏有疑义时选择**宁可多删**：
+六类替换按表中顺序执行，匹配范围宽的先执行；脱敏有疑义时选择**宁可多删**：
 损失部分上下文是可接受的代价，而留下一个地址是事故。
 
 十六进制串的门槛取 16 位而非 8 位，是一项**刻意的取舍**。本构建将 SHA-256 的短前缀
@@ -361,8 +362,8 @@ Get-Content <解包目录>\BUILD-METADATA.json | ConvertFrom-Json |
 > 因此，第 1 节第 16 项与第 5 节 G5 目前仅有策略代码正确这一半证据。
 > 判定 PASS 之前，必须在**真实显示器**上按下列条目逐项核对，并将结果回填至第 16 项与 G5。
 
-代码侧已经成立、无须重测的部分：`src/Desktop/cpp/main.cpp:569-570` 设置
-`Qt::HighDpiScaleFactorRoundingPolicy::PassThrough`；`:564-567` 仅在用户设置了非 100 的
+代码侧已经成立、无须重测的部分：`src/Desktop/cpp/main.cpp` 在创建应用对象之前设置
+`Qt::HighDpiScaleFactorRoundingPolicy::PassThrough`；其前的界面缩放分支仅在用户设置了非 100 的
 界面缩放，且 `QT_SCALE_FACTOR` 未被外部指定时才写入该变量。
 待确认的是**布局在放大后是否仍能正常显示和操作**。
 
@@ -440,7 +441,9 @@ Get-Content <解包目录>\BUILD-METADATA.json | ConvertFrom-Json |
 **已发布的版本号绝不复用，先行版也一样。** 已安装旧包的机器比较版本号时认为两份同号的包相同，永远不会被引到重打的那一份上
 （1.10.0-beta.2、1.9.1-beta.3、1.9.1-beta.4 与 1.9.1 都曾以同一版本号重打）。撤回的 `beta.N` 之后用 `beta.N+1`，不在原号上重新打包、
 重新发布或移动 tag。打包脚本在版本预检中核对：tag `v<完整版本号>` 已存在且不指向 HEAD，或 git 无法回答时拒绝；没有这个 tag、
-或 tag 正指向 HEAD（同一提交重新打包）时照常进行。`-AllowReusedVersion` 可以显式放行，只用于有意的例外
+或 tag 正指向 HEAD（同一提交重新打包）时照常进行。本机 tag 可能缺失或已被删除（1.10.1 之前的先行版 tag 已有意删除），
+因此已用版本号的记录是 `scripts/released-versions.txt`：其中的版本只能在 HEAD 正是记录的提交且工作区干净时重新打包，
+记为 `+dirty` 或 `unknown` 的版本一律拒绝。`-AllowReusedVersion` 可以显式放行，只用于有意的例外
 （[build-and-package.md](build-and-package.md) §2）。
 
 更新检查的判定规则：`X.Y.Z-beta.N` 比 `X.Y.Z` 旧，比任何更低的发布号新；
@@ -465,6 +468,17 @@ pwsh -NoProfile -File scripts/verify.ps1
 pwsh -NoProfile -File scripts/package.ps1 -Force -Verify
 git tag v1.4.0-beta.1                             # 可选：仅当需要作为预发布分发时
 ```
+
+通过验证的先行版只能在它自己的发布提交上打包：HEAD 的标题不是 `chore(release): <完整版本号>` 时，版本预检拒绝。
+成功打包后，`package.ps1` 把 `<版本号> <提交>` 追加到已用版本号清单 `scripts/released-versions.txt`，并提示把这一行提交；
+请随下一次提交一起提交它（[build-and-package.md](build-and-package.md) §2「已用版本号清单」）。已用版本号的规则：
+
+- 一个版本号一经交给任何人即已用掉，无论是否打过 tag、是否发布到 GitHub；之后只能用下一个号。
+- 先打包给测试者的急用包使用 `-SkipVerify`，可以不在发布提交上；它不自动记入清单，`package.ps1` 结束时打印应追加的一行
+  （工作区不干净时以红色横幅说明该号一经交出即已用掉）。把这样的包交给任何人之前，先把这一行加入清单并提交。
+  从未交出的本机测试包不必登记。
+- 清单中的行一律不删除、不修改；撤回的版本号同样保持已用。
+- tag 打上之后不移动到其他提交；本机是否保留某个 tag 不影响上述规则，已用版本号以清单为准。
 
 同一发布提交把 `[Unreleased]` 下的条目移入新段落 `## [1.4.0-beta.1] - 日期`，放在一个空的 `## [Unreleased]` 之下：
 `CHANGELOG.md` 最上方必须仍是 `## [Unreleased]`，打包脚本在运行验证与构建之前（「版本预检」，见

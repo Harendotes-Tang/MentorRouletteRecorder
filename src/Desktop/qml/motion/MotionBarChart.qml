@@ -17,14 +17,21 @@ Item {
 
     property bool animated: true
 
-    // Content. With `datasets` set, entry [currentIndex] supplies value / values / highlight.
+    // Content. With `datasets` set, entry [currentIndex] supplies value / values / highlight;
+    // an index with no entry shows an empty chart.
     property var datasets: []
     property var options: ["W", "M"]
     property int currentIndex: 0
+    // True: choosing an option also writes `currentIndex` (only for a host that does not bind it).
+    property bool autoToggle: false
+    // Ring drawn around the chosen option while the switch has the keyboard focus.
+    property color focusColor: "#8ab4f8"
     property string label: "Steps"
-    property string value: datasets.length > 0 ? String(datasets[currentIndex].value) : ""
-    property var values: datasets.length > 0 ? datasets[currentIndex].values : []
-    property int highlightIndex: datasets.length > 0 ? datasets[currentIndex].highlight : -1
+    readonly property var currentSet: datasets && currentIndex >= 0 && currentIndex < datasets.length
+        ? datasets[currentIndex] : null
+    property string value: currentSet && currentSet.value !== undefined ? String(currentSet.value) : ""
+    property var values: currentSet && currentSet.values ? currentSet.values : []
+    property int highlightIndex: currentSet && currentSet.highlight !== undefined ? currentSet.highlight : -1
     // Top of the scale; 0 = the largest value across all datasets (or `values`).
     property real maxValue: 0
 
@@ -56,7 +63,19 @@ Item {
     property int rollDuration: 300
     property int rollStagger: 25
 
+    // The user asked for this option; the host writes `currentIndex` back.
     signal optionSelected(int index)
+
+    // Asks for option `index`; false (nothing asked) for an option that does
+    // not exist or the current one.
+    function choose(index) {
+        if (index < 0 || index >= root.options.length || index === root.currentIndex)
+            return false
+        root.optionSelected(index)
+        if (root.autoToggle)
+            root.currentIndex = index
+        return true
+    }
 
     readonly property bool presentable: visible && (!Window.window
         || (Window.window.visible && Window.window.visibility !== Window.Minimized))
@@ -84,6 +103,7 @@ Item {
         Text {
             id: caption
             text: root.label
+            textFormat: Text.PlainText
             color: root.labelColor
             font.pixelSize: root.labelPixelSize
         }
@@ -107,6 +127,13 @@ Item {
             height: root.switchHeight
             radius: height / 2
             color: root.switchColor
+            activeFocusOnTab: root.options.length > 1
+            Accessible.role: Accessible.PageTabList
+            // At the first or last option an arrow goes on to the parent.
+            Keys.onLeftPressed: event => { event.accepted = root.choose(Math.max(0, root.currentIndex - 1)) }
+            Keys.onRightPressed: event => { event.accepted = root.choose(Math.min(root.options.length - 1, root.currentIndex + 1)) }
+            border.width: activeFocus ? 2 : 0
+            border.color: root.focusColor
 
             // Continuous thumb position in option units; the thumb widens while between two options.
             property real thumbPos: root.currentIndex
@@ -135,9 +162,15 @@ Item {
                     x: 2 + index * root.optionWidth
                     width: root.optionWidth
                     height: periodSwitch.height
+                    Accessible.role: Accessible.PageTab
+                    Accessible.name: String(option.modelData)
+                    Accessible.selectable: true
+                    Accessible.selected: option.index === root.currentIndex
+                    Accessible.onPressAction: root.choose(option.index)
                     Text {
                         anchors.centerIn: parent
                         text: String(option.modelData)
+                        textFormat: Text.PlainText
                         font.pixelSize: root.optionPixelSize
                         font.bold: true
                         color: option.index === root.currentIndex ? root.optionSelectedColor : root.optionColor
@@ -148,12 +181,7 @@ Item {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: {
-                            if (option.index !== root.currentIndex) {
-                                root.currentIndex = option.index
-                                root.optionSelected(option.index)
-                            }
-                        }
+                        onClicked: root.choose(option.index)
                     }
                 }
             }

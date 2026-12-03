@@ -52,12 +52,25 @@ ColumnLayout {
     readonly property var licenseChoices: requiresShareAlike ? store.licenseOptions.filter(option => option.value === "CC-BY-SA-4.0")
                                                              : store.licenseOptions
     readonly property string licenseCode: license.currentValue || (licenseChoices.length ? licenseChoices[0].value : "")
+    /// What the Collector refused at the last submit, { id: sentence }: each entry named with its
+    /// reason (status items_refused). Nothing was sent; the player may go on without them.
+    property var refused: ({})
+    /// Entries the player chose to leave out after a refusal, { id: true }.
+    property var excluded: ({})
+    readonly property bool hasRefused: plan.rows.some(row => !!refused[row.content.id])
     readonly property var plan: {
-        const result = { rows: [], items: [], bases: {}, reviews: {}, outdated: {}, twins: {}, longSource: {} }
+        const result = { rows: [], items: [], bases: {}, reviews: {}, outdated: {}, twins: {}, longSource: {},
+                         problems: {}, notices: {} }
         if (withdrawing) return result
+        // Entries that stay behind: left out after a refusal, or refused before sending. A link to
+        // one of them that the library does not hold already is dropped with it.
+        const held = ({})
+        for (const row of selected)
+            if (excluded[row.content.id] || problemOf(row, attributedDraft(row))) held[row.content.id] = true
         for (const row of selected) {
             const draft = attributedDraft(row)
             const id = draft.id
+            if (excluded[id]) continue
             const current = published[id]
             // A withdrawn entry is never published again under its ID; the workflow refuses it.
             if (current && current.status === "withdrawn") {
@@ -67,6 +80,7 @@ ColumnLayout {
             // Retained revisions keep their ID. Only new entries omitted by the batch redirect links.
             draft.links = Array.from(new Set(draft.links.map(link =>
                 sameText[link] && !published[link] ? sameText[link].id : link)))
+                .filter(link => !held[link] || !!published[link])
             const changes = current ? Match.differences(current, draft, licenseCode) : []
             if (current && changes.length === 0) {
                 result.twins[id] = { kind: "unchanged", entry: current }
@@ -76,6 +90,16 @@ ColumnLayout {
                 result.twins[id] = { kind: "same_text", entry: sameText[id] }
                 continue
             }
+            // What the Collector and the publisher refuse for this entry alone, said before the
+            // click and left out of the batch (audit 2026-12-02, R2b-1/R2b-2).
+            const problem = problemOf(row, draft)
+            if (problem) {
+                result.problems[id] = problem
+                continue
+            }
+            // Sent, but the publisher takes it only from the account that published it.
+            const notice = unverifiedRevision(row, draft)
+            if (notice) result.notices[id] = notice
             const base = row.upstream
             if (base && base.id === id) {
                 result.bases[id] = base.revision
@@ -103,7 +127,7 @@ ColumnLayout {
     readonly property int sendCount: withdrawing ? selected.length : submittable.length
     readonly property bool canSubmit: visible && !copied && !posting && !store.refreshing && consent.checked
         && sendCount > 0 && sendCount <= 20 && (withdrawing ? !mixedWithdrawalAuthors
-            : !needsReview && !hasOutdatedBase && !hasLongSource)
+            : !needsReview && !hasOutdatedBase && !hasLongSource && !hasRefused)
     signal finished()
     spacing: 0
 
@@ -120,6 +144,8 @@ ColumnLayout {
         kind = nextKind || "submit"
         selected = items
         confirmed = ({})
+        refused = ({})
+        excluded = ({})
         consent.checked = false
         license.currentIndex = 0
         showFullText = false
@@ -144,6 +170,103 @@ ColumnLayout {
         return item
     }
 
+    /// An installed entry (same ID as the published one, with a publisher) changed here: only the
+    /// GitHub account that published it may revise it (docs/duty-community.md, 投稿 3).
+    function editedPublishedCopy(row, draft) {
+        const base = row.upstream
+        return !!base && base.id === draft.id && !!base.author
+            && Match.differences(base, draft, base.license).length > 0
+    }
+
+    /// Why the library cannot take this entry, or null - checked as the Collector does before it
+    /// builds the Issue block (CommunityWorkspace.SubmissionProblems):
+    /// - "author": an edited copy of an entry another GitHub account published, while the player
+    ///   is signed in to a different account. Signed out the app cannot tell, so the entry is sent
+    ///   and the publisher decides (unverifiedRevision says so beside it);
+    /// - "lines": a macro of more than 15 lines;
+    /// - "characters": a character the library refuses, in a field named in the sentence (an older
+    ///   entry may still hold one in a field its edit left alone, or in one the form does not show).
+    /// { kind, text, login }.
+    function problemOf(row, draft) {
+        if (editedPublishedCopy(row, draft) && account && account.id !== row.upstream.author.id) {
+            const login = row.upstream.author.login
+            return { kind: "author", login: login,
+                     text: qsTr("这是 @%1 在共享库发布的条目，只有这个 GitHub 账号能提交它的修改，这一项不投稿。要投稿你改过的版本，请先「另存个人版本」，再投稿另存的那一条。").arg(login) }
+        }
+        if (draft.type === "macro") {
+            const lines = String(draft.body).replace(/\r\n/g, "\n").split("\n").length
+            if (lines > 15)
+                return { kind: "lines", login: "",
+                         text: qsTr("这个宏有 %1 行，共享库最多收 15 行，这一项不投稿。请拆成两个宏后再投稿。").arg(lines) }
+        }
+        const fields = refusedFields(draft)
+        if (fields.length > 0) {
+            const names = fields.map(key => fieldLabels[key]).join(qsTr("、"))
+            return { kind: "characters", login: "",
+                     text: qsTr("%1里有看不见的特殊字符，共享库不收，这一项暂不投稿。点「删去看不见的字符」后就能投稿。").arg(names) }
+        }
+        return null
+    }
+
+    /// A signed-out player's edited copy of a published entry: sent, but the publisher takes it
+    /// only from that entry's own account. { kind, text, login }, or null.
+    function unverifiedRevision(row, draft) {
+        if (account || !editedPublishedCopy(row, draft)) return null
+        const login = row.upstream.author.login
+        return { kind: "unverified_author", login: login,
+                 text: qsTr("这是 @%1 在共享库发布的条目，共享库只收下 @%1 本人提交的修改。如果你就是 @%1，请登录这个 GitHub 账号后投稿；如果不是，请先「另存个人版本」，再投稿另存的那一条。").arg(login) }
+    }
+
+    /// The fields of \a draft holding a character the library refuses, as the Collector checks
+    /// them (CommunityContent.Validate), in the form's order; the form cannot edit 来源 and 标签.
+    function refusedFields(draft) {
+        return ["title", "body", "boss", "phase", "role", "game_version", "source", "tags"].filter(key =>
+            key === "tags" ? !(draft.tags || []).every(tag => Match.validText(tag, false))
+                           : !Match.validText(draft[key], key === "body"))
+    }
+
+    /// 删去看不见的字符: the entry saved with every character the library refuses taken out of
+    /// each field - those the form cannot edit (来源, 标签) included - and the submission started
+    /// again with it.
+    function removeRefusedCharacters(row) {
+        const generation = submissionGeneration
+        const content = Object.assign({}, row.content)
+        for (const key of ["title", "boss", "phase", "role", "game_version", "source"])
+            content[key] = Match.withoutRefused(content[key], false)
+        content.body = Match.withoutRefused(content.body, true)
+        content.tags = Array.from(new Set((content.tags || []).map(tag => Match.withoutRefused(tag, false))
+                                                          .filter(tag => tag.length > 0)))
+        store.call("save", { content: content, revision: row.revision, position: row.position, favorite: row.favorite === true },
+                   result => {
+            if (result.status !== "saved") { store.report(result); return }
+            store.loadLocalThen(() => {
+                if (generation !== submissionGeneration || !visible) return
+                start(store.batch(selected.map(entry => entry.content.id)))
+            })
+        })
+    }
+
+    /// 另存个人版本 from the pane: the copy gets an ID of its own, which the library takes as a new
+    /// entry, and the submission starts again with the copy in place of the original.
+    function saveAsPersonal(row) {
+        const generation = submissionGeneration
+        const id = service.newId()
+        store.call("fork", { id: row.content.id, local_id: id, revision: row.revision }, result => {
+            if (result.status !== "saved") { store.report(result); return }
+            store.loadLocalThen(() => {
+                if (generation !== submissionGeneration || !visible) return
+                start(store.batch(selected.map(entry => entry.content.id === row.content.id ? id : entry.content.id)))
+            })
+        })
+    }
+
+    /// Leaves the entries the Collector refused out of this submission; the rest stays as chosen.
+    function leaveOutRefused() {
+        excluded = Object.assign({}, excluded, ...Object.keys(refused).map(id => ({ [id]: true })))
+        refused = ({})
+        consent.checked = false
+    }
+
     function confirmRevision(id, key, checked) {
         const review = plan.reviews[id]
         if (!review || review.key !== key) return
@@ -151,14 +274,17 @@ ColumnLayout {
         consent.checked = false
     }
 
+    /// What each published field is called in the pane's sentences.
+    readonly property var fieldLabels: ({
+        schema_version: qsTr("格式版本"), id: qsTr("条目 ID"), type: qsTr("类型"),
+        content_id: qsTr("副本编号"), region: qsTr("区服"), language: qsTr("语言"),
+        title: qsTr("标题"), body: qsTr("正文"), boss: qsTr("BOSS"), phase: qsTr("阶段"),
+        role: qsTr("职业"), tags: qsTr("标签"), game_version: qsTr("游戏版本"),
+        links: qsTr("关联条目"), source: qsTr("来源"), license: qsTr("许可")
+    })
+
     function comparisonText(changes) {
-        const labels = {
-            schema_version: qsTr("格式版本"), id: qsTr("条目 ID"), type: qsTr("类型"),
-            content_id: qsTr("副本编号"), region: qsTr("区服"), language: qsTr("语言"),
-            title: qsTr("标题"), body: qsTr("正文"), boss: qsTr("BOSS"), phase: qsTr("阶段"),
-            role: qsTr("职业"), tags: qsTr("标签"), game_version: qsTr("游戏版本"),
-            links: qsTr("关联条目"), source: qsTr("来源"), license: qsTr("许可")
-        }
+        const labels = fieldLabels
         // A linked entry by its title where it is known; a list as its items.
         const title = id => {
             const row = store.localRows.concat(store.publicRows).find(entry => entry.content.id === id)
@@ -219,6 +345,15 @@ ColumnLayout {
                 copiedBody = result.body
                 service.openGitHub(formTarget, 0)
                 store.basket = []
+            } else if (result.status === "items_refused") {
+                if (!current) return
+                // Each refused entry is named with the Collector's sentence, in the interface
+                // language; the rest of the batch stays as it was, and nothing was sent.
+                const named = ({})
+                for (const item of result.items || [])
+                    named[item.id] = Runtime.fmt.collectorText(item.message_ref, String(item.message || ""))
+                refused = named
+                consent.checked = false
             }
             if (current) store.report(withdrawing && result.status === "prepared" ? { status: "withdrawal_prepared" } : result)
         }, direct ? undefined : () => {
@@ -236,8 +371,10 @@ ColumnLayout {
     Timer { id: copiedAgainTimer; interval: 1800; onTriggered: pane.copiedAgain = false }
     Timer { id: codeCopiedTimer; interval: 1600; onTriggered: pane.codeCopied = false }
 
+    // Plain by default: entry titles, 来源 and logins come from players and the public library.
     component Body: Text {
         renderType: Theme.bodyRenderType
+        textFormat: Text.PlainText
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         lineHeight: 1.35
@@ -261,6 +398,7 @@ ColumnLayout {
                 objectName: "dutyCommunitySubmissionHeading"
                 renderType: Theme.bodyRenderType
                 Layout.topMargin: 18
+                textFormat: Text.PlainText
                 text: pane.withdrawing
                       ? (pane.copied ? qsTr("撤回请求已复制，去浏览器粘贴") : qsTr("从共享库撤回"))
                       : pane.copied ? qsTr("投稿正文已复制，去浏览器粘贴") : qsTr("投稿到共享库")
@@ -293,6 +431,10 @@ ColumnLayout {
                         readonly property var twin: pane.twins[draftId] || null
                         readonly property var review: pane.plan.reviews[draftId] || null
                         readonly property var outdated: pane.plan.outdated[draftId] || null
+                        readonly property var problem: pane.plan.problems[draftId] || null
+                        readonly property var notice: pane.plan.notices[draftId] || null
+                        readonly property string refusal: pane.refused[draftId] || ""
+                        readonly property bool leftOut: !!pane.excluded[draftId]
                         // 来源 (with the original author's attribution added) and 标签 become public
                         // too, though the form does not edit them: shown here whenever they hold text.
                         readonly property var draft: pane.attributedDraft(modelData)
@@ -319,7 +461,7 @@ ColumnLayout {
                                     ElideTip {}
                                     text: entry.modelData.content.title
                                     // Left out: told by colour, never by fading the text.
-                                    color: entry.twin ? Theme.textSecondary : Theme.textPrimary
+                                    color: entry.twin || entry.problem || entry.leftOut ? Theme.textSecondary : Theme.textPrimary
                                     font.pixelSize: Theme.fs(13)
                                     font.weight: Font.DemiBold
                                 }
@@ -349,6 +491,42 @@ ColumnLayout {
                                 }
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(12)
+                            }
+                            // What the library cannot take: found before sending (problem) or
+                            // named by the Collector after the click (refusal). Entry titles come
+                            // from the player or the public library, so the sentence stays plain.
+                            Body {
+                                objectName: "dutyCommunitySubmissionProblem"
+                                visible: !entry.twin && (!!entry.problem || !!entry.refusal || entry.leftOut)
+                                textFormat: Text.PlainText
+                                color: entry.leftOut ? Theme.textSecondary : Theme.red
+                                text: entry.leftOut ? qsTr("已不投这一项。")
+                                    : entry.refusal || (entry.problem ? entry.problem.text : "")
+                            }
+                            // Sent, but taken only from the account that published the entry.
+                            Body {
+                                objectName: "dutyCommunitySubmissionNotice"
+                                visible: !entry.twin && !entry.leftOut && !entry.refusal && !!entry.notice
+                                textFormat: Text.PlainText
+                                color: Theme.orangeText
+                                text: entry.notice ? entry.notice.text : ""
+                            }
+                            AppButton {
+                                objectName: "dutyCommunitySaveAsPersonal"
+                                visible: !entry.twin && !entry.leftOut
+                                         && ((!!entry.problem && entry.problem.kind === "author") || !!entry.notice)
+                                compact: true
+                                enabled: !pane.posting
+                                text: qsTr("另存个人版本")
+                                onClicked: pane.saveAsPersonal(entry.modelData)
+                            }
+                            AppButton {
+                                objectName: "dutyCommunityRemoveRefusedCharacters"
+                                visible: !entry.twin && !entry.leftOut && !!entry.problem && entry.problem.kind === "characters"
+                                compact: true
+                                enabled: !pane.posting
+                                text: qsTr("删去看不见的字符")
+                                onClicked: pane.removeRefusedCharacters(entry.modelData)
                             }
                             Body {
                                 objectName: "dutyCommunitySubmissionSource"
@@ -454,6 +632,7 @@ ColumnLayout {
                             color: Theme.accentMuted
                             Text {
                                 anchors.centerIn: parent
+                                textFormat: Text.PlainText
                                 text: String(step.index + 1)
                                 color: Theme.accent
                                 font.pixelSize: 12
@@ -464,6 +643,7 @@ ColumnLayout {
                             renderType: Theme.bodyRenderType
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
                             text: step.modelData
                             color: Theme.textPrimary
                             font.pixelSize: Theme.fs(13)
@@ -493,10 +673,32 @@ ColumnLayout {
                               : pane.submittable.length === 0
                               ? (pane.selected.length > 0 && pane.selected.every(row => (pane.twins[row.content.id] || {}).kind === "withdrawn")
                                  ? qsTr("选中的内容都已从共享库撤回，不能再投稿。")
+                                 : pane.selected.some(row => !!pane.plan.problems[row.content.id] || !!pane.excluded[row.content.id])
+                                 ? qsTr("选中的内容都不能投稿，原因写在各项下面。")
                                  : qsTr("选中的内容共享库里都已经有了，不需要再投稿。"))
                               : pane.submittable.length > 20 ? qsTr("一次最多投稿 20 项，请少选几项再投稿。")
                               : qsTr("会公开这 %1 项的类型、标题、正文、副本、BOSS / 阶段、职业、游戏版本、区服、语言、标签、来源和关联项，以及所选许可。只投稿你有权分享的文字，避免包含个人信息。")
                                     .arg(pane.submittable.length)
+                    }
+                    // The Collector refused some entries: nothing was sent. The rest can go
+                    // without them.
+                    RowLayout {
+                        objectName: "dutyCommunityRefusedEntries"
+                        visible: !pane.withdrawing && pane.hasRefused
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Body {
+                            color: Theme.red
+                            textFormat: Text.PlainText
+                            text: qsTr("标出的条目共享库收不下，这次什么都没有发出。")
+                        }
+                        AppButton {
+                            objectName: "dutyCommunityLeaveOutRefused"
+                            compact: true
+                            enabled: !pane.posting
+                            text: qsTr("不投这几项，继续投稿")
+                            onClicked: pane.leaveOutRefused()
+                        }
                     }
                     Body {
                         textFormat: Text.PlainText
@@ -564,7 +766,7 @@ ColumnLayout {
                         text: pane.withdrawing ? qsTr("我确认撤回这 %1 项，撤回后不能取消。").arg(pane.sendCount)
                                                : qsTr("我确认来源，并同意按所选许可公开发布。")
                         enabled: !pane.posting && (pane.withdrawing ? !pane.mixedWithdrawalAuthors
-                            : !pane.needsReview && !pane.hasOutdatedBase)
+                            : !pane.needsReview && !pane.hasOutdatedBase && !pane.hasRefused)
                     }
                 }
             }

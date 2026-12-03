@@ -462,8 +462,21 @@ public static partial class RunImportSourceParser
                 relation.Attribute("Type")?.Value.EndsWith("/worksheet", StringComparison.Ordinal) != true)
                 throw Invalid(CollectorTexts.ImportXlsxSheetRelationInvalid());
             var worksheetPath = ResolveZipTarget("xl", relation.Attribute("Target")?.Value);
-            var strings = ReadSharedStrings(LoadXml(entries, "xl/sharedStrings.xml", required: false));
-            var dateStyles = ReadDateStyles(LoadXml(entries, "xl/styles.xml", required: false));
+            var strings = ReadSharedStrings(WorkbookPart("sharedStrings"));
+            var dateStyles = ReadDateStyles(WorkbookPart("styles"));
+
+            XDocument? WorkbookPart(string kind)
+            {
+                var matches = relations.Root!.Elements().Where(element => element.Name.LocalName == "Relationship"
+                    && element.Attribute("Type")?.Value.EndsWith("/" + kind, StringComparison.Ordinal) == true).Take(2).ToArray();
+                if (matches.Length == 0)
+                    return LoadXml(entries, $"xl/{kind}.xml", required: false);
+                if (matches.Length != 1 || matches[0].Attribute("TargetMode")?.Value == "External")
+                    throw Invalid(CollectorTexts.ImportXlsxSheetRelationInvalid());
+                var path = ResolveZipTarget("xl", matches[0].Attribute("Target")?.Value);
+                return LoadXml(entries, path, required: true);
+            }
+
             var worksheet = LoadXml(entries, worksheetPath, required: true)!;
             var records = new List<TableRow>();
             var previousRow = 0;

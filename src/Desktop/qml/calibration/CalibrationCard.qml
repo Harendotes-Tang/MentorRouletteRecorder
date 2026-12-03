@@ -373,6 +373,7 @@ ColumnLayout {
                         Layout.preferredWidth: 84
                         Layout.alignment: Qt.AlignTop
                         text: card.sharedRecording || card.recordingBesideOffer ? qsTr("接下来") : qsTr("下一步")
+                        textFormat: Text.PlainText
                         color: Theme.eorzea ? Theme.textSecondary : Theme.textMuted
                         font.pixelSize: Theme.fs(12)
                     }

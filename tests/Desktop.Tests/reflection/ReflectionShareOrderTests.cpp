@@ -333,11 +333,15 @@ ApplicationWindow {
 
     // Minimised while saving (audit 2026-11-20 L2-2): no frame comes until the window is
     // restored, and that is no reason to give up on the image (audit 2026-11-26, L2-1).
+    // The offscreen platform keeps a minimised window exposed, so the controller hears
+    // it through its probe (audit 2026-12-02, L2-4).
     void aSaveWaitsWhileTheWindowIsNotExposed()
     {
+        bool exposed = true;
         ShareScene share;
         auto &controller = share.controller;
         auto &scene = share.scene;
+        controller.setExposedProbeForTesting([&exposed](QWindow *) { return exposed; });
         QVERIFY2(scene.create(kOrderDialogQml, QStringLiteral("/ReflectionShareExposeTest.qml")), qPrintable(scene.errors));
         auto *window = scene.window();
         QVERIFY(QTest::qWaitForWindowExposed(window));
@@ -351,12 +355,7 @@ ApplicationWindow {
         mode->setProperty("currentIndex", 1);
         QTRY_VERIFY(combined->isVisible());
 
-        window->showMinimized();
-        QTest::qWait(300);
-        if (window->isExposed() || !window->isVisible()) {
-            window->showNormal();
-            QSKIP("This platform plugin does not report a minimised window as unexposed.");
-        }
+        exposed = false; // minimised from the taskbar
         constexpr int kWaitMs = 100;
         controller.setCaptureTimeoutForTesting(kWaitMs);
         QTemporaryDir target;
@@ -364,7 +363,8 @@ ApplicationWindow {
         const QString path = target.filePath(QStringLiteral("combined.png"));
         controller.saveTo(combined, path);
         QVERIFY(controller.busy());
-        // Several waits go by: still saving, nothing failed.
+        // Several waits go by, and a frame drawn meanwhile: still saving, nothing failed.
+        window->update();
         QTest::qWait(kWaitMs * 6);
         QVERIFY(controller.busy());
         QVERIFY(!QFileInfo::exists(path));
@@ -374,13 +374,36 @@ ApplicationWindow {
         QTest::qWait(kWaitMs * 3);
         QVERIFY(controller.busy());
 
-        window->showNormal();
-        QVERIFY(QTest::qWaitForWindowExposed(window));
+        exposed = true; // restored: the window draws again
+        window->update();
         QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 20000);
         QCOMPARE(controller.savedPath(), QFileInfo(path).absoluteFilePath());
         QVERIFY(!QImage(path).isNull());
     }
 
+
+    // 保存本页为图片 shares the capture path with the 心得 card, but its advice is
+    // about the page: there is no 合成长图 / 逐条 PNG to switch to (audit 2026-12-02, I4-1).
+    void aPageTooLargeToSaveGetsThePagesOwnAdvice()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QQuickWindow window;
+        window.resize(240, 240);
+        QQuickItem page(window.contentItem());
+        page.setProperty("fileStem", QStringLiteral("导随历史记录_2026-12-02_第1页"));
+        page.setSize(QSizeF(20000, 40));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        mr::ReflectionShareController controller;
+        const QString path = directory.filePath(QStringLiteral("page.png"));
+        controller.saveTo(&page, path);
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 5000);
+        QVERIFY2(controller.feedback().contains(QString::fromUtf8("收起部分心得")), qPrintable(controller.feedback()));
+        QVERIFY(!controller.feedback().contains(QString::fromUtf8("合成长图")));
+        QVERIFY(!QFileInfo::exists(path));
+    }
 
     void combinedDragCoversTheRowBelowAndKeepsItsLastLine_data()
     {
@@ -464,8 +487,8 @@ ApplicationWindow {
         QVERIFY(!before.isNull() && save(before, QStringLiteral("before")));
 
         // While the copy is carried the rows below its old slot close up; the drop is
-        // aimed at where the neighbour stands in the list, which is where it rests now.
-        const QRectF targetAtRest = sceneRect(target);
+        // aimed at where the neighbour is drawn, one slot higher than its place in the list
+        // when the copy goes down (audit 2026-12-02, L2-1).
         const QPoint start = centerInWindow(visible(gripName));
         // Pick up the handle with a generous lower grab offset so the copy can
         // cover the neighbour's date, title and first body lines before it slides.
@@ -510,7 +533,12 @@ ApplicationWindow {
         QVERIFY(sceneRect(preview).contains(tail.adjusted(2, 2, -2, -2)));
         const int tailInk = textInk(withoutNeighbour, framePixels(tail, withoutNeighbour, window));
 
-        const qreal dropY = targetAtRest.center().y() + (from < to ? 12 : -12);
+        // Just past the middle of the neighbour as drawn: for "short-down" that is the lower
+        // half of the middle row, which its laid-out middle (a whole card lower) never reaches.
+        const QRectF targetDrawn = sceneRect(target);
+        if (from < to)
+            QVERIFY(targetDrawn.center().y() + 12 < targetDrawn.bottom());
+        const qreal dropY = targetDrawn.center().y() + (from < to ? 12 : -12);
         const QPoint drop(start.x(), qRound(dropY));
         QVERIFY(sceneRect(preview).contains(drop));
         QTest::mouseMove(window, drop);
@@ -575,6 +603,58 @@ ApplicationWindow {
         QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start);
         QTRY_COMPARE(dialog->property("dragFrom").toInt(), -1);
         QCOMPARE(runIds(dialog), newest);
+    }
+
+    // Switching away mid-drag cancels it, but the button is still held and Windows keeps
+    // sending moves while the copy settles back: they must not pick a slot again
+    // (audit 2026-12-02, M-1).
+    void aDragCancelledByFocusLossIgnoresTheMovesWhileItSettles()
+    {
+        ShareScene share;
+        auto &scene = share.scene;
+        // With motion the copy takes 160 ms to settle back; the moves below arrive inside that.
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), false);
+        QVERIFY2(scene.create(kOrderDialogQml, QStringLiteral("/ReflectionShareOrderTest.qml")), qPrintable(scene.errors));
+        auto *window = scene.window();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *dialog = scene.root->findChild<QObject *>(QStringLiteral("dialog"));
+        QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openForRuns", Q_ARG(QVariant, QVariant(ShareScene::runs()))));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *preview = findVisualItem(window->contentItem(), QStringLiteral("reflectionSharePreview"));
+        const auto grip = [window](int i) {
+            return findVisualItem(window->contentItem(), QStringLiteral("reflectionShareDragGrip_%1").arg(i));
+        };
+        QVERIFY(preview);
+        const QStringList newest{QStringLiteral("3"), QStringLiteral("2"), QStringLiteral("1")};
+        QCOMPARE(runIds(dialog), newest);
+        QTRY_VERIFY(grip(0) && grip(1) && grip(2) && grip(2)->y() > grip(0)->y());
+
+        const QPoint start = centerInWindow(grip(0));
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(window, start + QPoint(0, 30));
+        QTest::mouseMove(window, start + QPoint(0, 40));
+        QTRY_COMPARE(dialog->property("dragFrom").toInt(), 0);
+        QCOMPARE(dialog->property("dropIndex").toInt(), 0);
+
+        QQuickWindow other;
+        other.resize(160, 100);
+        other.show();
+        other.requestActivate();
+        QVERIFY(QTest::qWaitFor([window] { return !window->isActive(); }));
+        QVERIFY2(dialog->property("dragSettling").toBool(), "focus loss did not cancel the drag");
+        // Far below the second row: a live drag would aim past it.
+        const QPoint below = preview->mapToScene(QPointF(preview->width() - 24, preview->height() - 2)).toPoint();
+        QTest::mouseMove(window, start + QPoint(0, 120));
+        QTest::mouseMove(window, below);
+        QCOMPARE(dialog->property("dropIndex").toInt(), 0);
+        QTRY_COMPARE(dialog->property("dragFrom").toInt(), -1);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, below);
+        QTest::qWait(50);
+        QCOMPARE(runIds(dialog), newest);
+        QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
     }
 
     void aNewOrderKeepsTheRowsAndASaveDrawsThoseOutOfView()

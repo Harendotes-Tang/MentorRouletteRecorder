@@ -74,11 +74,24 @@ public:
     /// When set, the next BatchMutateRuns is refused with ERR_DB_BUSY and this message_ref key,
     /// as the Collector answers a batch it did not run; the mock's records stay as they are.
     QString refuseBatchWithKey;
+    /// When set, the next StageHistorySelection chunk is refused with ERR_DB_BUSY.
+    bool refuseStageAsBusy = false;
+
+    // No run in flight: the mock refuses a staged batch while its live run is in a duty, as the
+    // Collector does (audit 2026-12-02 J-1); a test that wants that refusal sets the mode itself.
+    SelectionMockBackend() { setLiveMode(LiveMode::None); }
 
     mr::BackendReply *request(const QString &type, const QJsonObject &payload = {}) override
     {
         if (type == QLatin1String("StageHistorySelection"))
             chunks.append({type, payload, {}});
+        if (type == QLatin1String("StageHistorySelection") && std::exchange(refuseStageAsBusy, false)) {
+            auto *refused = new mr::BackendReply(QStringLiteral("stage-busy"), type, this);
+            QTimer::singleShot(0, refused, [refused] {
+                refused->fail(QStringLiteral("ERR_DB_BUSY"), QStringLiteral("数据库正忙，请稍后重试。"));
+            });
+            return refused;
+        }
         auto *reply = MockBackend::request(type, payload);
         if (type == QLatin1String("ExportCsv") || type == QLatin1String("ExportJson")) {
             reply->whenDone(this, [this](bool ok, const QVariantMap &answer, const QString &, const QString &) {
@@ -528,6 +541,53 @@ private Q_SLOTS:
         QCOMPARE(backend.batches.size(), 1);
         QCOMPARE(backend.actions.last().id, refused.id);
         QCOMPARE(backend.actions.last().payload, refused.payload);
+    }
+
+    // A busy database while the ticks are being handed over is "try again": the
+    // Collector's sentence alone, not 「连接恢复后…」, and the ticks stay
+    // (audit 2026-12-02, F3 hand-over).
+    void aBusyAnswerWhileStagingTheTicksSaysTryAgain()
+    {
+        SelectionMockBackend backend;
+        backend.resetRuns(selectionRuns(), {});
+        mr::HistoryController history(&backend);
+        history.checkAllMatchingRuns();
+        QTRY_COMPARE_WITH_TIMEOUT(history.checkedRunCount(), kLargeCount, 10000);
+        backend.refuseStageAsBusy = true;
+        history.mutateCheckedRuns(QStringLiteral("soft_delete"), QStringLiteral("测试批量"));
+        QTRY_VERIFY_WITH_TIMEOUT(!history.batchRunning(), 10000);
+        QCOMPARE(history.batchFeedback(), QStringLiteral("数据库正忙，请稍后重试。"));
+        QCOMPARE(history.checkedRunCount(), kLargeCount);
+        QVERIFY(backend.batches.isEmpty());
+
+        history.mutateCheckedRuns(QStringLiteral("soft_delete"), QStringLiteral("测试批量"));
+        QTRY_COMPARE_WITH_TIMEOUT(history.checkedRunCount(), 0, 15000);
+        QCOMPARE(backend.batches.size(), 1);
+    }
+
+    // The offline backend answers a staged batch as the Collector does while a run is in flight
+    // (audit 2026-12-02 J-1): refused, retryable, nothing changed; once the run is over the same
+    // request applies. Its live run is the one GetCurrentRun reports.
+    void theMockRefusesAStagedBatchWhileItsRunIsInADuty()
+    {
+        SelectionMockBackend backend;
+        backend.setLiveMode(mr::MockBackend::LiveMode::Entered);
+        backend.resetRuns(selectionRuns(), {});
+        mr::HistoryController history(&backend);
+        history.checkAllMatchingRuns();
+        QTRY_COMPARE_WITH_TIMEOUT(history.checkedRunCount(), kLargeCount, 10000);
+        history.mutateCheckedRuns(QStringLiteral("soft_delete"), QStringLiteral("测试批量"));
+        QTRY_VERIFY_WITH_TIMEOUT(!history.batchRunning(), 10000);
+        QVERIFY(backend.actions.last().payload.contains(QStringLiteral("selection_id")));
+        QCOMPARE(history.batchFeedback(),
+                 QStringLiteral("有一场记录正在进行，结束后再执行这次批量操作。任何记录都没有改动。"));
+        QCOMPARE(history.checkedRunCount(), kLargeCount);
+        QVERIFY(backend.batches.isEmpty());
+
+        backend.setLiveMode(mr::MockBackend::LiveMode::None);
+        history.mutateCheckedRuns(QStringLiteral("soft_delete"), QStringLiteral("测试批量"));
+        QTRY_COMPARE_WITH_TIMEOUT(history.checkedRunCount(), 0, 15000);
+        QCOMPARE(backend.batches.size(), 1);
     }
 
     void uncertainBatchRetryKeepsRequestIdentity()

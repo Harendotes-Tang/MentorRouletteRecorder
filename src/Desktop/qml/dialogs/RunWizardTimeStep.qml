@@ -173,6 +173,7 @@ ColumnLayout {
         Text {
             objectName: "timeHint"
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: step.wizard.resultCode === "CANCELLED_BEFORE_ENTRY"
                   ? qsTr("进本前取消：进本与结束时间可留空。")
                   : step.wizard.resultCode === "COMPLETED"
@@ -234,7 +235,7 @@ ColumnLayout {
         spacing: 4
         RowLayout {
             spacing: 4
-            FieldLabel { text: step.wizard.reasonLabel }
+            FieldLabel { textFormat: Text.PlainText; text: step.wizard.reasonLabel }
             Text { text: "*"; color: Theme.accent; font.pixelSize: Theme.fs(12); font.bold: true }
         }
         StyledTextField {
@@ -379,6 +380,7 @@ ColumnLayout {
                                 x: 8
                                 width: parent.width - 16
                                 anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: diffTableRow.modelData.k
                                 color: diffTableRow.modelData.head
                                        ? Theme.textSecondary : Theme.textPrimary
@@ -471,6 +473,7 @@ ColumnLayout {
             anchors.right: parent.right
             anchors.margins: 12
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: step.wizard.errorText
             color: Theme.red
             font.pixelSize: Theme.fs(13)

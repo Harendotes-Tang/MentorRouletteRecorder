@@ -277,11 +277,6 @@ public static class CaptureTraceRunner
             return Refuse(svc, output, GameRefusal);
         }
 
-        if (options.DutyPhaseProbe && !CaptureDutyPhaseProbe.Supports(game.Region, game.GameBuild))
-        {
-            return Refuse(svc, output, DutyPhaseProbeRefusal);
-        }
-
         var adapters = svc.Adapters.List(processId, options.AdapterId);
         var adapter = options.AdapterId is null
             ? adapters.FirstOrDefault(candidate => candidate.Recommended)
@@ -314,6 +309,14 @@ public static class CaptureTraceRunner
         if (isLiveSource && game.Region == Domain.Region.Unknown)
         {
             return Refuse(svc, output, RegionRefusal);
+        }
+
+        // Judged only once the client's region and build are known: a probe started while the
+        // build is still unreadable is told to wait, not that its client is unsupported
+        // (audit 2026-12-02, A2b-2).
+        if (options.DutyPhaseProbe && !CaptureDutyPhaseProbe.Supports(game.Region, game.GameBuild))
+        {
+            return Refuse(svc, output, DutyPhaseProbeRefusal);
         }
 
         if (!CapturePathPlan.IsUsable(adapter))

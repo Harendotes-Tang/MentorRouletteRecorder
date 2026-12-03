@@ -38,6 +38,7 @@ ColumnLayout {
         }
         Text {
             objectName: "floatingElapsed"
+            textFormat: Text.PlainText
             text: root.ov.elapsedText
             color: root.figureColor
             font.family: Theme.numFamily
@@ -48,6 +49,7 @@ ColumnLayout {
         }
         Text {
             visible: root.ov.deltaText.length > 0
+            textFormat: Text.PlainText
             text: root.ov.deltaText
             color: root.ov.underAverage ? root.ov.ok : root.ov.warn
             font.pixelSize: Theme.fs(11)
@@ -60,6 +62,7 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
         Text {
             visible: !root.ov.matched && root.ov.hasReference
+            textFormat: Text.PlainText
             text: root.ov.averageText
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(11)

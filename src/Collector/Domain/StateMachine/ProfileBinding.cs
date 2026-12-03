@@ -32,7 +32,7 @@ public sealed record ProfileBinding
     public bool CanDetectDutyResult { get; init; }
 
     /// <summary>
-    /// True when the parser may produce a victory DUTY_RESULT from the CN clear signal
+    /// True when the parser may produce a victory DUTY_RESULT from the clear signal recognised by content on CN and GLOBAL
     /// (docs/protocol-profile-format.md section 12). It only ever adds a victory: its absence
     /// proves nothing, so it never changes how an exit closes. Never true together with
     /// <see cref="CanDetectDutyResult"/>.
@@ -40,8 +40,8 @@ public sealed record ProfileBinding
     public bool ObservesDutyClear { get; init; }
 
     /// <summary>
-    /// True when the parser may produce DUTY_COMMENCED and DUTY_TIME_REMAINING from the CN
-    /// director content (docs/protocol-profile-format.md section 13). They only ever say how the
+    /// True when the parser may produce DUTY_COMMENCED and DUTY_TIME_REMAINING from the
+    /// director content recognised on CN and GLOBAL (docs/protocol-profile-format.md section 13). They only ever say how the
     /// player got into the duty; neither changes a transition, a result or a confidence.
     /// </summary>
     public bool ObservesDutyStart { get; init; }
@@ -84,8 +84,8 @@ public sealed record ProfileBinding
     /// <param name="mentorRouletteId">Mentor roulette id declared by the profile.</param>
     /// <param name="canDetectDutyResult">True when the profile declares DUTY_RESULT.</param>
     /// <param name="matchFromQueue">True when the profile infers the match from the queue request.</param>
-    /// <param name="observesDutyClear">True when the parser recognises the CN clear signal for the profile.</param>
-    /// <param name="observesDutyStart">True when the parser recognises the CN duty-start content for the profile.</param>
+    /// <param name="observesDutyClear">True when the parser recognises the clear signal (CN and GLOBAL) for the profile.</param>
+    /// <param name="observesDutyStart">True when the parser recognises the duty-start content (CN and GLOBAL) for the profile.</param>
     public static ProfileBinding Live(
         string profileId,
         Region region,

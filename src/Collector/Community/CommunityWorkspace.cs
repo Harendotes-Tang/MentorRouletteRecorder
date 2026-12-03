@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.Community;
@@ -168,24 +169,48 @@ internal sealed class CommunityWorkspace(CommunityRepository repository, Communi
         var mode = CommunityContent.String(payload, "mode", 8);
         if (mode is not ("keep" or "replace"))
             throw new FormatException("invalid_mode");
-        var installed = AddMissing(items.Skip(1).ToArray(), tx);
-        if (installed["status"]!.GetValue<string>() != "installed")
-            return installed;
-        var sourceLinks = InstalledLinks(items[0], null, tx);
-        draft["links"] = sourceLinks;
+        // The links the source now offers (withdrawn targets left out), in its order. They are
+        // remembered as adopted even when the user's own links leave some out, so the next update
+        // still sees that removal as the user's.
+        var offered = items[0].AvailableLinks;
+        var links = offered;
         if (mode == "keep")
         {
-            var adoptedLinks = repository.SourceLinks(localId, tx) ?? basis["links"];
-            foreach (var key in CommunityContent.Fields)
+            foreach (var key in CommunityContent.Fields.Where(key => key != "links"))
             {
-                if (!JsonNode.DeepEquals(key == "links" ? adoptedLinks : basis[key], local[key]))
+                if (!JsonNode.DeepEquals(basis[key], local[key]))
                     draft[key] = local[key]?.DeepClone();
             }
+            var adoptedLinks = repository.SourceLinks(localId, tx) ?? basis["links"];
+            links = MergeLinks(Strings(adoptedLinks), Strings(local["links"]), offered);
         }
+        // Only the entries the updated draft links to are installed: a linked entry the user
+        // deleted or unlinked is not brought back (audit 2026-12-02, R1-1).
+        if (links.Length > CommunityContent.MaxLinks)
+            return Result("merge_link_limit");
+        var wanted = links.ToHashSet(StringComparer.Ordinal);
+        var installed = AddMissing(items.Skip(1).Where(item => wanted.Contains(Id(item.Source))).ToArray(), tx);
+        if (installed["status"]!.GetValue<string>() != "installed")
+            return installed;
+        draft["links"] = new JsonArray(links.Select(link => (JsonNode?)JsonValue.Create(link)).ToArray());
         repository.Save(Row(draft, Revision(old) + 1, CommunityContent.Integer(old, "position"),
-            CommunityContent.Boolean(old, "favorite"), remote), tx, sourceLinks: sourceLinks);
+            CommunityContent.Boolean(old, "favorite"), remote), tx,
+            sourceLinks: new JsonArray(offered.Select(link => (JsonNode?)JsonValue.Create(link)).ToArray()));
         return Result("updated");
     }
+
+    // Three-way merge of the links in "keep" mode: a link the user added or kept stays unless the source
+    // dropped one the user had not touched; a link the user removed stays removed; a link new in the
+    // source is added. Without a personal edit (local equals adopted) this is the source's list.
+    private static string[] MergeLinks(IReadOnlyList<string> adopted, IReadOnlyList<string> local, IReadOnlyList<string> offered)
+    {
+        var merged = local.Where(link => offered.Contains(link) || !adopted.Contains(link)).ToList();
+        merged.AddRange(offered.Where(link => !adopted.Contains(link) && !merged.Contains(link)));
+        return local.SequenceEqual(adopted) ? offered.ToArray() : merged.ToArray();
+    }
+
+    private static string[] Strings(JsonNode? array) =>
+        array is JsonArray items ? items.Select(item => item!.GetValue<string>()).ToArray() : [];
 
     private JsonObject ImportFile(JsonObject payload, SqliteTransaction tx)
     {
@@ -237,6 +262,86 @@ internal sealed class CommunityWorkspace(CommunityRepository repository, Communi
         foreach (var row in imported.Values.Reverse())
             repository.Save(row, tx);
         return Result("installed");
+    }
+
+    /// <summary>
+    /// The entries of a submission that cannot be published, each with its reason, before the Issue block is
+    /// built (audit 2026-12-02, R2b-1/R2b-2); null when there are none. Only entries whose own content the
+    /// Issue block would refuse are named here - a macro of more than 15 lines, a character the library
+    /// refuses, any other invalid field - plus an edited copy of an entry another account published: it keeps
+    /// that entry's public ID, and the publisher lets only that account revise it (docs/duty-community.md,
+    /// 投稿 3: 改编者使用另存后的 ID). Only when the signed-in account is known and is another one: on the
+    /// browser route no account is known, the player may be that entry's author on another PC, and the
+    /// publisher, which knows who filed the Issue, refuses such an entry itself and publishes the rest
+    /// (re-review 2026-12-02, RV-C4). The shape of the request itself (licence, consent, count, base
+    /// revisions) is still checked by BuildIssueBody.
+    /// </summary>
+    internal JsonObject? SubmissionProblems(JsonObject payload)
+    {
+        if (payload["items"] is not JsonArray items || items.Count is < 1 or > CommunityContent.MaxBatch)
+            return null;
+        long? account = payload["author_id"] is null ? null : CommunityContent.Integer64(payload, "author_id");
+        var local = LocalRowsById();
+        var refused = new JsonArray();
+        foreach (var node in items)
+        {
+            if (node is not JsonObject draft || draft["id"] is not JsonValue key || !key.TryGetValue<string>(out var id))
+                continue;
+            var title = draft["title"] is JsonValue named && named.TryGetValue<string>(out var text) ? text : string.Empty;
+            if (title.Length > 120)
+                title = title[..120];
+            UserText? reason = null;
+            string? problem = null;
+            try
+            {
+                CommunityContent.Validate(draft);
+            }
+            catch (FormatException error)
+            {
+                (problem, reason) = error.Message switch
+                {
+                    "macro_lines" => (error.Message, CollectorTexts.CommunitySubmissionMacroTooLong(title)),
+                    _ when CommunityContent.NewlyRefused(draft) is not null =>
+                        ("invalid_characters", CollectorTexts.CommunitySubmissionInvalidCharacters(title)),
+                    _ => (error.Message, CollectorTexts.CommunitySubmissionEntryInvalid(title)),
+                };
+            }
+            if (problem is null && local.GetValueOrDefault(id)?["upstream"] is JsonObject upstream
+                && upstream["id"] is JsonValue upstreamId && upstreamId.TryGetValue<string>(out var sourceId) && sourceId == id
+                && !JsonNode.DeepEquals(CommunityContent.Draft(upstream), draft)
+                && upstream["author"] is JsonObject owner && account is { } signedIn
+                && CommunityContent.Integer64(owner, "id") != signedIn)
+            {
+                problem = "not_original_author";
+                reason = CollectorTexts.CommunitySubmissionNotOriginalAuthor(title, CommunityContent.String(owner, "login", 39));
+            }
+            if (problem is null)
+                continue;
+            refused.Add(new JsonObject
+            {
+                ["id"] = id, ["title"] = title, ["problem"] = problem,
+                ["message"] = reason!.Chinese, ["message_ref"] = reason.ToJson(),
+            });
+        }
+        return refused.Count == 0 ? null : new JsonObject { ["status"] = "items_refused", ["items"] = refused };
+    }
+
+    // The whole local library (at most 400 rows), page by page.
+    private Dictionary<string, JsonObject> LocalRowsById()
+    {
+        var rows = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        for (var offset = 0; offset < CommunityContent.MaxEntries; offset += CommunityContent.PageSize)
+        {
+            var (page, _) = repository.ListPage(offset);
+            foreach (var row in page.OfType<JsonObject>())
+            {
+                if (row["content"]?["id"] is JsonValue value && value.TryGetValue<string>(out var id))
+                    rows.TryAdd(id, row);
+            }
+            if (page.Count < CommunityContent.PageSize)
+                break;
+        }
+        return rows;
     }
 
     private sealed record RemoteEntry(JsonObject Source, string[] AvailableLinks);

@@ -24,6 +24,7 @@ RowLayout {
     Text {
         Layout.fillWidth: true
         visible: root.label.length > 0
+        textFormat: Text.PlainText
         text: root.label
         color: Theme.textPrimary
         font.pixelSize: Theme.fs(13)
@@ -94,10 +95,19 @@ RowLayout {
         }
 
         onMoved: root.moved(Math.round(value))
+
+        // A drag that is given up (Esc while the handle is held, the window losing the
+        // focus) puts back the value it started from, as on every live slider.
+        SliderDragCancel {
+            slider: slider
+            value: root.value
+            onRestore: function(start) { root.moved(Math.round(start)) }
+        }
     }
 
     Text {
         Layout.preferredWidth: 44
+        textFormat: Text.PlainText
         text: String(root.value) + root.suffix
         color: Theme.textPrimary
         font.pixelSize: Theme.fs(13)

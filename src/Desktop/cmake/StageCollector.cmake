@@ -1,8 +1,13 @@
 # Copies the freshly built C# Collector next to the Desktop executable so an IDE
 # build (Qt Creator, VS Code) runs end to end without scripts/build.ps1.
 #
-# Invoked as: cmake -DSRC_ROOT=<repo>/src/Collector/bin -DCONFIG=Debug|Release
+# Invoked as: cmake -DSOURCE_DIRECTORY=<the Collector's build output directory>
 #                   -DDEST=<dir of MentorRecorder.Desktop.exe> -P StageCollector.cmake
+# which is what src/Desktop/CMakeLists.txt and scripts/build.ps1 pass. Without
+# SOURCE_DIRECTORY it searches the two output layouts under SRC_ROOT instead:
+#             cmake -DSRC_ROOT=<repo>/src/Collector/bin -DCONFIG=Debug|Release
+#                   -DDEST=<dir of MentorRecorder.Desktop.exe> -P StageCollector.cmake
+# and stages the one built last.
 #
 # Boundary: the Machina.FFXIV package ships an injection payload
 # (deucalion*.dll). Directory.Build.targets already strips it from the build
@@ -38,7 +43,8 @@ foreach(dir IN LISTS _candidates)
 endforeach()
 
 if(_src STREQUAL "")
-    message(FATAL_ERROR "StageCollector.cmake: no Collector build output under ${SRC_ROOT} (config ${CONFIG})")
+    list(JOIN _candidates ", " _searched)
+    message(FATAL_ERROR "StageCollector.cmake: no MentorRecorder.Collector.dll in ${_searched}")
 endif()
 
 file(GLOB_RECURSE _payload RELATIVE "${_src}" "${_src}/deucalion*")

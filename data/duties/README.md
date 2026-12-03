@@ -107,8 +107,9 @@ python tools/duty-data-generator/generate.py --add-name-preferences data/duties/
     "xivapi_urls": ["…"],          // 逐页 URL
     "xivapi_sha256": "…",          // 原始下载的摘要
     "xivapi_game_version": "…",
-    "datamining_cn_url": "…",
+    "datamining_cn_url": "…",    // 固定到某次提交的 CSV 地址（见下）
     "datamining_cn_sha256": "…",
+    "datamining_cn": { … },       // 上游仓库、ref、解析出的提交、提交说明、客户端版本与请求记录
     "row_counts": {                // 当前这一版的实际值
       "xivapi_rows": 1118, "datamining_cn_rows": 857,
       "global_duties": 857, "cn_duties": 857
@@ -137,6 +138,10 @@ python tools/duty-data-generator/generate.py --add-name-preferences data/duties/
   ]
 }
 ```
+
+生成器读取简体中文名之前，先把 `--cn-ref`（默认 `master`）解析为一个提交，再读取该提交下的 CSV，因此此后生成的文件带有
+`provenance.datamining_cn`，`datamining_cn_url` 也是固定到该提交的地址，可据此重现。目前已提交的 `2026-09-04` 两份目录
+生成于此之前，仍只带指向 `master` 的 `datamining_cn_url`，没有 `datamining_cn`。
 
 `party_size` 取自游戏自身的队伍构成：`ContentMemberType.MembersPerParty × PartyCount`
 （XIVAPI v2，`ContentFinderCondition.ContentMemberType`）。4 为轻锐小队，8 为满编小队，

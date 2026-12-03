@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // A reaction picker over a status pill. show() raises a bar of reaction icons
@@ -16,7 +17,9 @@ import QtQuick
 // (like, love, star, bolt, smile); no images or fonts are shipped.
 //
 // Host contract (MotionKit): bind `animated` to the application's own "motion
-// allowed" switch; with it false choose() takes effect at once.
+// allowed" switch. choose() sets `current` and emits chosen() at once; the
+// flight is only the picture of it, and with `animated` false the pill changes
+// at once too.
 Item {
     id: root
 
@@ -44,7 +47,8 @@ Item {
     property int flyDuration: 260
     property int rollDuration: 260
 
-    readonly property bool presentable: visible && (!Window.window || Window.window.visible)
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
     readonly property bool plays: animated && presentable
     readonly property bool busy: flight.running || roll.running
     // Bar icon currently flying to the pill (-1 = none).
@@ -61,14 +65,16 @@ Item {
     function show() { open = true }
     function hide() { open = false; hovered = -1 }
     function hover(index) { hovered = index }
+    // The choice takes effect at once (`current`, chosen()); the flight to the
+    // pill only shows it, and the pill takes the new icon and word on landing.
     function choose(index) {
         if (index < 0 || index >= icons.length)
             return
         if (!plays) {
-            flight.stop()
-            flying = -1
+            stopFlight()
             hide()
             current = index
+            land(false)
             chosen(index)
             return
         }
@@ -81,7 +87,32 @@ Item {
         pending = index
         hide()
         flight.restart()
+        current = index
+        chosen(index)
     }
+    // Ends a flight at once: the icon is no longer tinted as pending.
+    function stopFlight() {
+        flight.stop()
+        flying = -1
+        pending = -1
+    }
+    // Shows `current` in the pill; `rolls` lets the word roll in.
+    function land(rolls) {
+        const before = labels[shownIndex] || ""
+        shownIndex = current
+        const after = labels[current] || ""
+        if (before === after) {
+            labelBox.shownText = after
+            return
+        }
+        labelBox.leavingText = before
+        labelBox.shownText = after
+        if (rolls && plays)
+            roll.restart()
+        else
+            roll.stop()
+    }
+    onPlaysChanged: if (!plays && flight.running) { stopFlight(); land(false) }
     // The whole card: open, hover, choose.
     function react(index) {
         show()
@@ -237,16 +268,16 @@ Item {
             width: root.iconSize
             height: root.iconSize
             anchors.verticalCenter: parent.verticalCenter
-            name: root.icons[root.current] || ""
+            name: root.icons[root.shownIndex] || ""
             tint: root.accentColor
             cut: root.pillColor
         }
 
-        TextMetrics { id: metrics; font: root.font; text: root.labels[root.current] || "" }
+        TextMetrics { id: metrics; font: root.font; text: root.labels[root.shownIndex] || "" }
 
         Item {
             id: labelBox
-            property string shownText: root.labels[root.current] || ""
+            property string shownText: root.labels[root.shownIndex] || ""
             property string leavingText: ""
             // 1 at rest; 0 -> 1 while the new word rolls up into place.
             property real phase: 1
@@ -282,20 +313,10 @@ Item {
         }
     }
 
+    // The reaction the pill shows; it lags `current` while an icon is in flight.
     property int shownIndex: current
-    onCurrentChanged: {
-        const before = labels[shownIndex] || ""
-        shownIndex = current
-        const after = labels[current] || ""
-        if (before === after) {
-            labelBox.shownText = after
-            return
-        }
-        labelBox.leavingText = before
-        labelBox.shownText = after
-        if (plays)
-            roll.restart()
-    }
+    // A change from the host shows at once; a chosen one when its icon lands.
+    onCurrentChanged: if (!flight.running) land(true)
 
     MotionBurst {
         id: burst
@@ -333,11 +354,9 @@ Item {
         ScriptAction {
             script: {
                 root.flying = -1
-                const index = root.pending
                 root.pending = -1
-                root.current = index
+                root.land(true)
                 burst.burst()
-                root.chosen(index)
             }
         }
     }

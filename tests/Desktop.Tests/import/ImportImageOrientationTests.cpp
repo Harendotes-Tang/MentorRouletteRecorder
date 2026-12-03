@@ -150,6 +150,31 @@ ApplicationWindow {
         QCOMPARE(viewport->width(), 0.0);
         QCOMPARE(viewport->height(), 0.0);
     }
+    // 「第 %1 条」 and 「已勾选 %1 条」 are whole sentences: one plain text that elides, not a
+    // rolling figure that clips mid-glyph and rolls the words beside the number
+    // (audit 2026-12-02, L2-3).
+    void rowAndSelectionSentencesAreOneElidingText()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 120; height: 160; visible: true
+    ImportRecordsDialog { controller: null }
+})", QUrl::fromLocalFile(QString::fromUtf8(MR_DESKTOP_QML_DIR) + "/dialogs/SentenceProbe.qml"));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root != nullptr, qPrintable(component.errorString()));
+        for (const char *name : {"importRowNumber", "importSelectedCount"}) {
+            auto *text = root->findChild<QQuickItem *>(QString::fromLatin1(name));
+            QVERIFY2(text && text->inherits("QQuickText"), name);
+            QCOMPARE(text->property("elide").toInt(), int(Qt::ElideRight));
+            QCOMPARE(text->property("textFormat").toInt(), 0); // Text.PlainText
+        }
+        QCOMPARE(root->findChild<QQuickItem *>(QStringLiteral("importSelectedCount"))->property("text").toString(),
+                 QString::fromUtf8("还没有勾选记录"));
+    }
 };
 } // namespace
 MR_DESKTOP_TEST_SUITE(ImportImageOrientation)

@@ -23,6 +23,7 @@
 #include <QColor>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJsonArray>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -344,6 +345,10 @@ private Q_SLOTS:
             QVERIFY2(qAbs(pasteMiddle - finishMiddle) <= 1.0,
                      qPrintable(QStringLiteral("%1 vs %2").arg(pasteMiddle).arg(finishMiddle)));
             QVERIFY(paste->mapToScene(QPointF(paste->width(), 0)).x() < finish->mapToScene(QPointF(0, 0)).x());
+            // The popup's window is 320 px wide: the hint's elide tip floats over the desktop
+            // like the popup's other tips (audit 2026-12-02, L2-2).
+            auto *hintTip = fixture.dialog()->findChild<QQuickItem *>(QStringLiteral("pasteReflectionImageHintCompactTip"));
+            QVERIFY(hintTip && hintTip->property("floating").toBool());
         }
         QVERIFY(fixture.click(standalone ? QStringLiteral("pasteReflectionImageButtonCompact")
                                         : QStringLiteral("pasteReflectionImageButton")));
@@ -664,6 +669,39 @@ private Q_SLOTS:
         QCOMPARE(textStartingWith(content, QString::fromUtf8("《水晶塔》通关了吗？")),
                  QString::fromUtf8("《水晶塔》通关了吗？软件尚未确认本次结果，"
                                    "只有你确认“通关”后这一次才会计入导随次数。"));
+    }
+
+    /// The popup's result mark swings in after an answer, not when the pager leaves an
+    /// open question for a record whose result was recorded earlier (audit 2026-12-02, L2-3).
+    void onlyAnAnswerSwingsTheResultMarkIn()
+    {
+        DialogFixture fixture;
+        QVERIFY2(fixture.create(), qPrintable(fixture.errors));
+        fixture.dialog()->setProperty("standalone", true);
+        const auto asked = finishedRun(QStringLiteral("run-a"), QStringLiteral("水晶塔"), 3);
+        fixture.backend.resetRuns(QJsonArray{QJsonObject::fromVariantMap(asked)}); // the answer is accepted
+        QVERIFY(fixture.openForResult(asked));
+        QVERIFY(QTest::qWaitForWindowExposed(fixture.window()));
+        auto *mark = fixture.dialog()->findChild<QObject *>(QStringLiteral("popupResultMarkPop"));
+        QVERIFY(mark);
+        // Motion is off in this fixture: let the mark animate so that a play() can be seen.
+        mark->setProperty("animated", true);
+        mark->setProperty("duration", 400);
+        const auto switchTo = [&fixture](const QVariantMap &run, const QString &kind) {
+            return QMetaObject::invokeMethod(fixture.dialog(), "switchTo", Q_ARG(QVariant, QVariant(run)),
+                                             Q_ARG(QVariant, QVariant(kind)));
+        };
+        QVERIFY(switchTo(completedRun(QStringLiteral("run-b"), QStringLiteral("石卫塔"), 2), QStringLiteral("reflection")));
+        QCOMPARE(fixture.dialog()->property("runId").toString(), QStringLiteral("run-b"));
+        QVERIFY(!fixture.dialog()->property("askingResult").toBool());
+        QVERIFY(!mark->property("running").toBool());
+
+        QVERIFY(switchTo(asked, QStringLiteral("result")));
+        QVERIFY(fixture.dialog()->property("askingResult").toBool());
+        QVERIFY(fixture.click(QStringLiteral("confirmCompletedButton")));
+        QTRY_VERIFY(fixture.dialog()->property("answered").toBool());
+        QVERIFY(mark->property("running").toBool());
+        QVERIFY2(fixture.errors.isEmpty(), qPrintable(fixture.errors));
     }
 };
 } // namespace

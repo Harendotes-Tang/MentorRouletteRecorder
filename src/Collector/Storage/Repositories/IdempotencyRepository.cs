@@ -103,7 +103,8 @@ public sealed class IdempotencyRepository
     /// <c>run_revisions.request_id</c> and <c>candidate_reviews.request_id</c> are UNIQUE, so a
     /// replay arriving after the retention window would otherwise die on the constraint and be
     /// reported as <c>ERR_INTERNAL</c> (review finding M-7). Audit rows or permanent-deletion tombstones retain
-    /// execution identity. Baselines, reflections and batch parents retain a marker after their response expires; any
+    /// execution identity. The request types in <c>RetainedRequestPredicate</c> - baselines, reflections, batch
+    /// parents, character profile and identity requests - retain a marker after their response expires; any
     /// surviving legacy baseline audit also proves execution. A missing response therefore means
     /// a conflict rather than a replay. Runs in the caller's transaction so the
     /// answer cannot race the write.
@@ -230,9 +231,10 @@ public sealed class IdempotencyRepository
     }
 
     /// <summary>
-    /// Removes expired response bodies in the caller's transaction. Baseline, reflection and
-    /// batch-parent rows become JSON-null execution markers; other rows rely on durable audit
-    /// or permanent-deletion tombstones. Existing responses are converted without a migration.
+    /// Removes expired response bodies in the caller's transaction. Rows of the request types in
+    /// <c>RetainedRequestPredicate</c> - baseline, reflection, batch-parent, character profile and
+    /// identity rows - become JSON-null execution markers; other rows rely on durable audit or
+    /// permanent-deletion tombstones. Existing responses are converted without a migration.
     ///
     /// It runs here rather than on a timer because this is the only moment the table is known
     /// to be growing, and because a sweep in the same transaction as the insert cannot leave

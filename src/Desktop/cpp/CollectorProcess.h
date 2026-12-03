@@ -30,8 +30,10 @@
 //   Running   - the child is alive.
 //   Reused    - the child refused to start because another Collector already
 //               holds the per-user serve lease. That is a success: the existing
-//               instance serves the pipe, so nothing may restart it, here or in
-//               the owner's reconnect loop. A holder that stops answering is
+//               instance serves the pipe, so the restart backoff never runs.
+//               With no connection up, our child is started again only once
+//               serve.pid shows the holder has gone (\ref
+//               kAlreadyRunningExitCode). A holder that stops answering is
 //               dealt with by requestServeLeaseTakeover(). Recognised by the
 //               ERR_ALREADY_RUNNING exit code (\ref kAlreadyRunningExitCode);
 //               on an older Collector, \ref noteBackendConnected plus a short
@@ -140,17 +142,39 @@ public:
 
     /// The Collector's exit code for ERR_ALREADY_RUNNING: it refused to serve
     /// because another instance of it already holds the per-user serve lease.
-    /// That is a success for us, not a crash, and it is never restarted.
+    /// That is a success for us, not a crash, and it never enters the restart
+    /// backoff. With no connection up, though, the holder may be shutting down:
+    /// serve.pid is then watched every \ref vacantWatchMs for up to \ref
+    /// vacantWatchWindowMs, and once it no longer names another holder our own
+    /// child is started again, at most \ref kMaxVacantRelaunches times between
+    /// connections. The window runs from the first exit 4: a child the watch
+    /// started that exits 4 again does not extend it. Such a child means the
+    /// lease is still held by an instance without a serve.pid (still migrating
+    /// its database, or an older build), so the watch waits twice as long
+    /// before each further relaunch.
     static constexpr int kAlreadyRunningExitCode = 4;
+    static constexpr int vacantWatchMs() { return 1000; }
+    /// Longer than a Collector's own shutdown (its watchdog ends it at ten
+    /// seconds, \ref gracefulStopMs).
+    static constexpr int vacantWatchWindowMs() { return 30000; }
+    static constexpr int kMaxVacantRelaunches = 10;
+    /// Test-only: replaces \ref vacantWatchMs and \ref vacantWatchWindowMs.
+    void setVacantWatchForTest(int intervalMs, int windowMs)
+    {
+        m_vacantWatchMs = intervalMs;
+        m_vacantWatchWindowMs = windowMs;
+    }
 
     /// The Collector's exit code for "the serve lease is held, but the holder
     /// did not answer a GetVersion probe over several seconds". Unlike \ref
     /// kAlreadyRunningExitCode this is not a success: nobody serves the pipe.
     ///
-    /// Silent is not dead - a holder running database migrations looks the same
-    /// - so this only starts the sequence: the stop event goes out and the
-    /// holder gets \ref holderGraceMs to leave. Ending it also needs the owner's
-    /// failed-connect counter to trip; see \ref requestServeLeaseTakeover.
+    /// Silent is not dead - a holder still starting up or shutting down looks
+    /// the same (a holder running database migrations has no pipe yet, so it
+    /// is answered with \ref kAlreadyRunningExitCode instead) - so this only
+    /// starts the sequence: the stop event goes out and the holder gets \ref
+    /// holderGraceMs to leave. Ending it also needs the owner's failed-connect
+    /// counter to trip; see \ref requestServeLeaseTakeover.
     static constexpr int kUnresponsiveHolderExitCode = 6;
 
     /// How many serve-lease takeovers may be attempted before the next
@@ -212,8 +236,11 @@ public:
     ///
     /// A file check only: nothing is listed and no handle is opened, so it is
     /// cheap on every failed connect. It separates the ordinary hand-off - the
-    /// holder removed its serve.pid on the way out - from a holder that is still
-    /// there and not answering.
+    /// holder removed its serve.pid on the way out, which it does only after it
+    /// has released the lease - from a holder that is still there and not
+    /// answering. A Collector that holds the lease but has not written the file
+    /// yet (still migrating its database) also reads as vacant; a child started
+    /// then exits with \ref kAlreadyRunningExitCode.
     bool serveLeaseLooksVacant() const;
 
     /// The result of one system-tool call: its exit code and its merged output.
@@ -377,8 +404,12 @@ public Q_SLOTS:
     ///
     /// Bounded at \ref kMaxTakeoverAttempts between successful connections,
     /// because the child started afterwards can still lose the race for the
-    /// freed lease; a successful connect resets the count. Reports through
-    /// \ref leaseTakeover, at most one message per attempt.
+    /// freed lease; a successful connect resets the count. Once the count is
+    /// spent, a lease that reads vacant still gets our own child, quietly, on
+    /// each call that finds none running: nothing is ended then, and a holder
+    /// that left after the cap was spent must not leave the Desktop without a
+    /// Collector. Reports through \ref leaseTakeover, at most one message per
+    /// attempt.
     void requestServeLeaseTakeover();
 
 Q_SIGNALS:
@@ -413,6 +444,8 @@ private:
     void beginHolderGrace(const HolderLease &lease);
     /// One grace tick: has the holder gone, or has the pipe come back?
     void onHolderGraceTick();
+    /// One tick of the watch after an exit 4 (\ref kAlreadyRunningExitCode).
+    void onVacantWatchTick();
     /// Grace is over and the holder is still there: list it and end it.
     void continueTakeover();
     void onHolderListed(int exitCode, const QString &output);
@@ -505,8 +538,18 @@ private:
     /// One \ref leaseTakeover per attempt.
     bool m_takeoverToasted = false;
     /// "It only just started" has been said once; saying it on every attempt
-    /// while a migration runs would be a toast every few seconds.
+    /// while a fresh holder settles in would be a toast every few seconds.
     bool m_freshHolderReported = false;
+    /// Watches serve.pid after an exit 4 with no connection
+    /// (\ref kAlreadyRunningExitCode).
+    QTimer m_vacantWatchTimer;
+    /// The end of the watch window, set at the first exit 4 of a watch; expired
+    /// (the default) while no watch is open.
+    QDeadlineTimer m_vacantWatchUntil;
+    /// Children started by that watch since the last successful connection.
+    int m_vacantRelaunches = 0;
+    int m_vacantWatchMs = vacantWatchMs();
+    int m_vacantWatchWindowMs = vacantWatchWindowMs();
     int m_holderGraceMs = holderGraceMs();
     int m_politeKillGraceMs = politeKillGraceMs();
     int m_gracefulStopMs = gracefulStopMs();

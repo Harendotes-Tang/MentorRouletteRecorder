@@ -38,6 +38,8 @@ Rectangle {
     /// A width drag in progress: the page previews this width in its layout.
     property string resizeKey: ""
     property int resizeWidth: 0
+    /// The width the dragged column had when the drag began.
+    property int resizeFrom: 0
     /// A reorder drag in progress: the title, where it started and where it
     /// would land (indexes among the shown columns), and how far it has moved.
     property string dragKey: ""
@@ -50,14 +52,15 @@ Rectangle {
     /// into its own after a cancel); the order changes when it has landed.
     property bool dropping: false
     property bool dropCommits: false
+    /// The carry or width drag in progress was given up (Esc, the window lost the
+    /// focus): it springs back when the button is let go and stores nothing.
+    property bool dragAbandoned: false
 
     signal sortRequested(string key)
     signal customizeRequested()
 
     implicitHeight: 32
-    color: Theme.eorzea
-           ? (Theme.dark ? "#2e000000" : "#14785c28")
-           : "transparent"
+    color: Theme.eorzea ? Theme.historyHeaderTint : "transparent"
 
     /// How far the title at \a index is moved by the carry. While a title is carried
     /// the others stay over their columns, so header and rows never drift apart and
@@ -141,6 +144,34 @@ Rectangle {
         header.dragOffset = header.landingOffset()
         dropSettle.restart()
     }
+    /// Give up the carry or width drag in progress: nothing is stored. The carried
+    /// title stays on its plate over its own slot until the button is let go.
+    function abandonDrag() {
+        if (header.resizeKey.length > 0) {
+            header.dragAbandoned = true
+            header.resizeWidth = header.resizeFrom
+        }
+        if (header.dragKey.length === 0 || header.dropping)
+            return
+        header.dragAbandoned = true
+        header.dragTo = header.dragFrom
+        header.dragOffset = 0
+    }
+    /// The titles are rebuilt (another set of columns is shown, a width changed
+    /// elsewhere) while a title is carried or settling: the handler that carried it
+    /// may be gone and the indexes measured against the old list, so the carry ends
+    /// without a move. A width drag is dropped the same way.
+    function dropDragForNewLayout() {
+        if (header.resizeKey.length > 0) {
+            header.resizeKey = ""
+            header.resizeWidth = 0
+            header.dragAbandoned = false
+        }
+        if (header.dragKey.length > 0) {
+            header.dropCommits = false
+            header.finishDrag()
+        }
+    }
     function finishDrag() {
         dropSettle.stop()
         const key = header.dragKey
@@ -148,6 +179,7 @@ Rectangle {
         const commit = header.dropCommits
         header.dropping = false
         header.dropCommits = false
+        header.dragAbandoned = false
         header.dragKey = ""
         header.dragFrom = -1
         header.dragTo = -1
@@ -163,6 +195,18 @@ Rectangle {
         interval: Theme.motionFast + 20
         onTriggered: header.finishDrag()
     }
+    Connections {
+        target: header.controller
+        function onLayoutChanged() { header.dropDragForNewLayout() }
+    }
+    // Esc gives a drag up wherever the focus is; so does the window losing the focus.
+    Shortcut {
+        sequence: "Esc"
+        enabled: (header.dragKey.length > 0 && !header.dropping) || header.resizeKey.length > 0
+        onActivated: header.abandonDrag()
+    }
+    readonly property bool windowActive: !Window.window || Window.window.active
+    onWindowActiveChanged: if (!windowActive) header.abandonDrag()
 
     // The neighbours of the gap lean away from it, the nearest furthest and first.
     MotionDragRipple {
@@ -313,22 +357,29 @@ Rectangle {
                     // Neither drag of the header approves a takeover by the other.
                     grabPermissions: PointerHandler.CanTakeOverFromItems
                                      | PointerHandler.CanTakeOverFromHandlersOfDifferentType
-                    property bool cancelled: false
-                    onCanceled: reorder.cancelled = true
                     onActiveChanged: {
-                        if (active) {
-                            reorder.cancelled = false
-                            header.dragKey = cell.key
-                            header.dragFrom = cell.index
-                            header.dragTo = cell.index
-                            header.dragOffset = 0
-                            header.dragGrip = reorder.centroid.pressPosition.x
+                        if (!active)
                             return
-                        }
-                        header.releaseDrag(!reorder.cancelled && header.dragTo !== header.dragFrom)
+                        header.dragAbandoned = false
+                        header.dragKey = cell.key
+                        header.dragFrom = cell.index
+                        header.dragTo = cell.index
+                        header.dragOffset = 0
+                        header.dragGrip = reorder.centroid.pressPosition.x
+                    }
+                    // Decided on the grab, not on `active`: Qt turns `active` off before it
+                    // says whether the grab ended in a release or was cancelled (the window
+                    // hidden, the header hidden), and only a release moves the column.
+                    onGrabChanged: function(transition, point) {
+                        if (header.dragKey !== cell.key || header.dropping)
+                            return
+                        if (transition === PointerDevice.UngrabExclusive)
+                            header.releaseDrag(!header.dragAbandoned && header.dragTo !== header.dragFrom)
+                        else if (transition === PointerDevice.CancelGrabExclusive)
+                            header.releaseDrag(false)
                     }
                     onTranslationChanged: {
-                        if (!active)
+                        if (!active || header.dragKey !== cell.key || header.dragAbandoned)
                             return
                         const slot = header.layout[cell.key]
                         if (!slot)
@@ -383,12 +434,10 @@ Rectangle {
                         property int startWidth: 0
                         property int narrowest: 0
                         property int widest: 0
-                        property bool cancelled: false
-                        onCanceled: resize.cancelled = true
                         onActiveChanged: {
                             if (active) {
                                 const slot = header.layout[cell.key]
-                                resize.cancelled = false
+                                header.dragAbandoned = false
                                 resize.startWidth = slot ? Math.round(slot.width) : 0
                                 resize.narrowest = Math.max(header.controller.minimumWidth, cell.column.minimum || 0)
                                 // Never below what is on screen: a column the
@@ -397,21 +446,35 @@ Rectangle {
                                 resize.widest = Math.max(resize.narrowest, resize.startWidth, slot ? slot.maximum : 0)
                                 // Width first: the layout previews the pair as soon as the key is set.
                                 header.resizeWidth = resize.startWidth
+                                header.resizeFrom = resize.startWidth
                                 header.resizeKey = cell.key
-                                return
                             }
+                        }
+                        // As for the carry: only a release stores the width. A drag that ends
+                        // where it began, is cancelled or was given up stores nothing.
+                        onGrabChanged: function(transition, point) {
+                            if (header.resizeKey !== cell.key)
+                                return
+                            if (transition !== PointerDevice.UngrabExclusive
+                                    && transition !== PointerDevice.CancelGrabExclusive)
+                                return
                             const key = header.resizeKey
                             const width = header.resizeWidth
+                            const stores = transition === PointerDevice.UngrabExclusive && !header.dragAbandoned
                             header.resizeKey = ""
                             header.resizeWidth = 0
-                            // A drag that ends where it began, or is cancelled, stores nothing.
-                            if (resize.cancelled || key.length === 0 || width <= 0 || width === resize.startWidth)
+                            header.dragAbandoned = false
+                            if (!stores || width <= 0 || width === resize.startWidth)
                                 return
                             header.controller.setWidth(key, width)
                         }
                         onTranslationChanged: {
-                            if (!active)
+                            if (!active || header.resizeKey !== cell.key)
                                 return
+                            if (header.dragAbandoned) {
+                                header.resizeWidth = resize.startWidth
+                                return
+                            }
                             header.resizeWidth = Math.round(Math.max(resize.narrowest,
                                                                      Math.min(resize.widest, resize.startWidth + translation.x)))
                         }

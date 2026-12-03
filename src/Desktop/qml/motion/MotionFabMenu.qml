@@ -11,9 +11,14 @@ import QtQuick
 // the pencil (left) leaves first, the camera (up-left) ~70 ms later, the
 // download (above) last, each easing into place in ~250 ms; closing takes
 // ~150 ms with all three at once. The positions are the card's.
-// Without a host, a tap on the button toggles `open` and a tap on an action
-// emits `actionTriggered` and closes the menu (`interactive: false` turns this
-// off). `actionDelegate` replaces the built-in glyphs; it is loaded inside the
+// A tap on the button (or Space while it has the keyboard focus) asks for the
+// other state with toggled(open); a tap on an action (or Space on it) emits
+// `actionTriggered` and asks to close with toggled(false); Esc asks to close
+// an open menu. Return, Esc on a closed menu and every key while
+// `interactive` is false go on to the parent.
+// The host writes `open` back, so its binding stays in place; a host that does
+// not bind `open` sets `autoToggle: true` and the menu writes it itself
+// (`interactive: false` turns input off). `actionDelegate` replaces the built-in glyphs; it is loaded inside the
 // round action plate, and its parent (a Loader) carries `actionIndex` and
 // `actionName`.
 Item {
@@ -21,6 +26,10 @@ Item {
 
     property bool open: false
     property bool interactive: true
+    // True: taps also write `open` (only for a host that does not bind it).
+    property bool autoToggle: false
+    // Ring drawn around the button or action that has the keyboard focus.
+    property color focusColor: "#8ab4f8"
     property bool animated: true
     // Names of the actions; "edit", "camera" and "download" have built-in glyphs.
     property var actions: ["edit", "camera", "download"]
@@ -43,9 +52,36 @@ Item {
     property int turnDuration: 300
 
     signal actionTriggered(int index, string name)
+    // The user asked for `open` to become this value.
+    signal toggled(bool open)
+
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
+    readonly property bool plays: animated && presentable
 
     implicitWidth: 160
     implicitHeight: 130
+
+    // Asks for `open` to become `next`; false (nothing asked) while input is
+    // off or when it already is.
+    function request(next) {
+        if (!root.interactive || next === root.open)
+            return false
+        root.toggled(next)
+        if (root.autoToggle)
+            root.open = next
+        return true
+    }
+    // False (nothing done) while input is off or the menu is closed.
+    function trigger(index, name) {
+        if (!root.interactive || !root.open)
+            return false
+        root.actionTriggered(index, name)
+        root.request(false)
+        return true
+    }
+
+    Keys.onEscapePressed: event => { event.accepted = root.request(false) }
 
     function offsetOf(i) {
         if (actionOffsets && i < actionOffsets.length)
@@ -74,9 +110,15 @@ Item {
 
             // Decided by the value being animated to: the Behavior starts before
             // bindings on `open` elsewhere have been updated.
+            activeFocusOnTab: root.interactive && root.open
+            Accessible.role: Accessible.Button
+            Accessible.name: action.modelData
+            Accessible.onPressAction: root.trigger(action.index, action.modelData)
+            Keys.onSpacePressed: event => { event.accepted = root.trigger(action.index, action.modelData) }
+
             Behavior on progress {
                 id: travel
-                enabled: root.animated
+                enabled: root.plays
                 SequentialAnimation {
                     PauseAnimation { duration: travel.targetValue > 0.5 ? action.index * root.stagger : 0 }
                     NumberAnimation {
@@ -90,6 +132,8 @@ Item {
                 anchors.fill: parent
                 radius: width / 2
                 color: root.actionColor
+                border.width: action.activeFocus ? 2 : 0
+                border.color: root.focusColor
             }
             Loader {
                 readonly property int actionIndex: action.index
@@ -138,7 +182,7 @@ Item {
             }
             TapHandler {
                 enabled: root.interactive && root.open
-                onTapped: { root.actionTriggered(action.index, action.modelData); root.open = false }
+                onTapped: root.trigger(action.index, action.modelData)
             }
         }
     }
@@ -152,7 +196,16 @@ Item {
         y: root.fabY - height / 2
         color: root.fabColor
         radius: root.open ? width / 2 : width * 0.3
-        Behavior on radius { enabled: root.animated; NumberAnimation { duration: root.turnDuration * 2 / 3; easing.type: Easing.OutCubic } }
+        activeFocusOnTab: root.interactive
+        Accessible.role: Accessible.Button
+        Accessible.checkable: true
+        Accessible.checked: root.open
+        Accessible.onPressAction: root.request(!root.open)
+        Accessible.onToggleAction: root.request(!root.open)
+        Keys.onSpacePressed: event => { event.accepted = root.request(!root.open) }
+        border.width: activeFocus ? 2 : 0
+        border.color: root.focusColor
+        Behavior on radius { enabled: root.plays; NumberAnimation { duration: root.turnDuration * 2 / 3; easing.type: Easing.OutCubic } }
 
         // The plus; at 135 degrees it reads as a close mark.
         Item {
@@ -161,13 +214,13 @@ Item {
             width: parent.width * 0.42
             height: width
             rotation: root.open ? 135 : 0
-            Behavior on rotation { enabled: root.animated; NumberAnimation { duration: root.turnDuration; easing.type: Easing.OutCubic } }
+            Behavior on rotation { enabled: root.plays; NumberAnimation { duration: root.turnDuration; easing.type: Easing.OutCubic } }
             Rectangle { anchors.centerIn: parent; width: parent.width; height: Math.max(1.2, root.fabSize / 16); radius: height / 2; color: root.fabIconColor }
             Rectangle { anchors.centerIn: parent; height: parent.height; width: Math.max(1.2, root.fabSize / 16); radius: width / 2; color: root.fabIconColor }
         }
         TapHandler {
             enabled: root.interactive
-            onTapped: root.open = !root.open
+            onTapped: root.request(!root.open)
         }
     }
     // Read-only views of the motion for hosts and tests.

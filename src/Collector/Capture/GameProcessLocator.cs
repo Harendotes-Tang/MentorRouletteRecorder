@@ -359,7 +359,11 @@ public sealed class GameProcessLocator
             // The path names one region and the choice another, or the executable is the one a
             // shipped profile records for another region: nothing is applied and nothing is bound.
             // Recording waits until the user clears or changes the choice (audit 2026-11-26, A2b-1).
-            warnings.Add(CollectorTexts.CaptureGameRegionOverrideMismatch());
+            // With no choice made, only the path and the executable disagree, and the sentence must
+            // not speak of a choice (audit 2026-12-02, A2a-2).
+            warnings.Add(forced is null
+                ? CollectorTexts.CaptureGameRegionPathExecutableMismatch()
+                : CollectorTexts.CaptureGameRegionOverrideMismatch());
         }
         else if (forced is not null)
         {

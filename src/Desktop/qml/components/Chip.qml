@@ -33,16 +33,18 @@ Rectangle {
     // removable chip (always on, with its ×) carries no tick.
     readonly property bool ticked: root.checked && !root.removable
     readonly property int tickSize: 10
+    // Animated only while it can be seen (a hidden window or item lands at once), as AppButton does.
+    readonly property bool feedbackVisible: visible && (!Window.window || Window.window.visible)
     property real tickLevel: ticked ? 1 : 0
     Behavior on tickLevel {
-        enabled: Theme.motion && root.visible
+        enabled: Theme.motion && root.feedbackVisible
         NumberAnimation { duration: root.ticked ? 260 : 140; easing.type: Easing.OutCubic }
     }
     // How far the "on" colours have come in, eased when the chip is switched. The
     // colours are bindings, not Behaviors: without motion they are final at once.
     property real selectionLevel: root.checked ? 1 : 0
     Behavior on selectionLevel {
-        enabled: Theme.motion && root.visible
+        enabled: Theme.motion && root.feedbackVisible
         NumberAnimation { duration: 320; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
     }
     // Off in eorzea is the "on" plate at zero alpha, so the fade never passes through grey.

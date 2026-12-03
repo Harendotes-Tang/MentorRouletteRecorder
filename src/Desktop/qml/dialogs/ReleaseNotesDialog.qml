@@ -138,6 +138,7 @@ MotionDialog {
                             Layout.maximumWidth: headerRow.width - 170
                         }
                         Label {
+                            textFormat: Text.PlainText
                             text: dialog.notesController && dialog.notesController.prerelease ? qsTr("测试版") : qsTr("正式版")
                             font.pixelSize: Theme.fs(11)
                             color: Theme.orangeText
@@ -154,6 +155,7 @@ MotionDialog {
                     Label {
                         objectName: "releaseNotesCounts"
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: dialog.countsText
                         wrapMode: Text.Wrap
                         color: Theme.textSecondary

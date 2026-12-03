@@ -35,6 +35,7 @@ ColumnLayout {
                       ? qsTr("v%1 · GPL-3.0 或更高版本 · 有新版本 %2")
                         .arg(Runtime.app.appVersion).arg(Runtime.app.update.latestVersion)
                       : qsTr("v%1 · GPL-3.0 或更高版本").arg(Runtime.app.appVersion)
+                textFormat: Text.PlainText
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
                 elide: Text.ElideRight
@@ -153,6 +154,7 @@ ColumnLayout {
                 required property string modelData
                 Layout.fillWidth: true
                 text: modelData
+                textFormat: Text.PlainText
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
                 lineHeight: 1.4
@@ -188,6 +190,7 @@ ColumnLayout {
             Text {
                 Layout.fillWidth: true
                 text: tile.label
+                textFormat: Text.PlainText
                 color: Theme.textSecondary
                 opacity: Theme.dimOpacity(0.7)
                 font.pixelSize: Theme.fs(11)
@@ -197,6 +200,7 @@ ColumnLayout {
             Text {
                 Layout.fillWidth: true
                 text: tile.value
+                textFormat: Text.PlainText
                 color: tile.valueColor
                 font.pixelSize: Theme.fs(13)
                 font.weight: Theme.eorzea ? Font.Bold : Font.DemiBold
