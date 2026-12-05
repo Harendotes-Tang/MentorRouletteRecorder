@@ -63,8 +63,8 @@ public sealed class MessageDispatcher
     /// <summary>Every message type this build answers.</summary>
     public static IReadOnlySet<string> KnownMessageTypes { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "GetVersion", "GetStatus", "GetCaptureStatus", "ListCaptureAdapters", "StartCapture", "SelectGameProcess",
-        "StopCapture", "GetProtocolProfileStatus", "GetCurrentRun", "QueryRuns", "QueryHistorySelection", "StageHistorySelection",
+        "GetVersion", "GetStatus", "GetCaptureStatus", "ListCaptureAdapters", "RescanCapturePaths", "StartCapture",
+        "SelectGameProcess", "StopCapture", "GetProtocolProfileStatus", "GetCurrentRun", "QueryRuns", "QueryHistorySelection", "StageHistorySelection",
         "QueryRunCalendarDays", "GetDashboardStats",
         "GetDungeonStats", "GetJobStats", "GetResultStats", "CreateManualRun", "CorrectRun",
         "SoftDeleteRun", "RestoreRun", "GetRunRevisions", "UpdateAchievementBaseline", "ExportCsv",
@@ -171,6 +171,7 @@ public sealed class MessageDispatcher
             "GetStatus" => GetStatus(reader),
             "GetCaptureStatus" => GetCaptureStatus(reader),
             "ListCaptureAdapters" => ListCaptureAdapters(reader),
+            "RescanCapturePaths" => RescanCapturePaths(reader),
             "GetProtocolProfileStatus" => GetProtocolProfileStatus(reader),
             "StartCapture" => StartCapture(reader),
             "SelectGameProcess" => SelectGameProcess(reader),
@@ -521,6 +522,17 @@ public sealed class MessageDispatcher
         return CaptureWire.Adapters(_host.Capture.Snapshot(), _host.Capture.RescanAdapters());
     }
 
+    /// <summary>
+    /// 「重新检测网卡」: asks the capture to inspect its network paths again now and to retry a recovery
+    /// that ran out (CaptureController.RescanNetworkPaths). Answers with the capture status.
+    /// </summary>
+    private JsonObject RescanCapturePaths(PayloadReader reader)
+    {
+        reader.RequireEmpty();
+        _host.Capture.RescanNetworkPaths();
+        return CaptureWire.CaptureStatus(_host.Capture.Snapshot());
+    }
+
     private JsonObject GetProtocolProfileStatus(PayloadReader reader)
     {
         reader.RequireEmpty();
@@ -741,7 +753,11 @@ public sealed class MessageDispatcher
 
     private JsonObject CorrectRun(string requestId, PayloadReader reader)
     {
-        var outcome = _host.Mutations.CorrectRun(RequestParsers.CorrectRun(requestId, reader));
+        var command = RequestParsers.CorrectRun(requestId, reader);
+        // Read the live state before taking the database gate, as the pipeline writes in that order.
+        if (command.RegionAssignment is not null && _host.LiveProtocol?.IsTrackingRun(command.RunId) == true)
+            throw CollectorException.BadRequest(CollectorTexts.MutationAutomaticRegionNeedsFinished(), "region_assignment");
+        var outcome = _host.Mutations.CorrectRun(command);
         return PublishAndRender(outcome, LiveEventKind.RunUpdated);
     }
 

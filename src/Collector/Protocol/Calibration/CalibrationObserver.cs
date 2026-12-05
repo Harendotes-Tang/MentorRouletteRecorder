@@ -21,7 +21,9 @@ namespace MentorRecorder.Collector.Protocol.Calibration;
 /// reason to refuse the "never seen outside a burst" claim rather than as a smaller sample.
 /// The bursts and the request/echo pairs are the exception: they keep the most recent
 /// <see cref="MaxClusters"/> and <see cref="MaxPairs"/>, and letting the oldest go is not an
-/// overflow (audit 2026-10-20, C-4).
+/// overflow (audit 2026-10-20, C-4). So are the connections, which end the one quiet the longest
+/// when full, and the per-connection ring, whose oldest message a flood files as outside early;
+/// the ring's drops are counted as a diagnostic only (owner 2026-12-03).
 ///
 /// This is deliberately not <see cref="Parsing.CandidateObserver"/>: that one is keyed by
 /// opcodes a CANDIDATE profile already names, and a new build names none.
@@ -218,6 +220,8 @@ public sealed partial class CalibrationObserver
     private DateTimeOffset? _lastAt;
     private int _popShapeSeen;
     private int _diagnosticsOverflow;
+    private readonly Dictionary<string, int> _overflowSources = new(StringComparer.Ordinal);
+    private readonly Dictionary<ushort, int> _popOverflow = new();
     private int _overflow;
     private int _seen;
 
@@ -276,13 +280,15 @@ public sealed partial class CalibrationObserver
         var payload = message.Payload.Span;
         var key = new MessageKey(direction, message.Opcode, payload.Length);
 
-        Count(_opcodeCounts, (direction, message.Opcode), MaxOpcodeCounts);
+        Count(_opcodeCounts, (direction, message.Opcode), MaxOpcodeCounts, CalibrationOverflowSource.Opcodes);
         CountInSession((direction, message.Opcode));
 
         if (!TryGetConnection(message.CaptureSessionId, message.ConnectionKey, out var connection))
         {
             return;
         }
+
+        connection.LastTMs = t;
 
         var entry = new RingEntry(t, message.ObservedAtUtc, key, Territory(direction, payload, message.Opcode),
             Job(direction, payload, message.Opcode, out var jobViolation), jobViolation, TerritoryReadingOf(direction, payload));
@@ -358,6 +364,8 @@ public sealed partial class CalibrationObserver
         LastMessageAtUtc = _lastAt,
         CarriedMessages = _adoptedMessages,
         DiagnosticsOverflow = _diagnosticsOverflow,
+        OverflowSources = new Dictionary<string, int>(_overflowSources, StringComparer.Ordinal),
+        PopOverflow = new Dictionary<ushort, int>(_popOverflow),
         ConnectionSessions = SessionsByConnection(),
         SessionHealth = new Dictionary<string, CaptureSessionHealth>(_health, StringComparer.Ordinal),
         Candidates = _candidates.Snapshot(),
@@ -410,21 +418,30 @@ public sealed partial class CalibrationObserver
                      .Where(connection => !string.Equals(connection.SessionId, captureSessionId, StringComparison.Ordinal))
                      .ToArray())
         {
-            if (connection.Open is not null)
-            {
-                CloseCluster(connection);
-            }
-
-            AgeRing(connection, long.MaxValue);
-            _connections.Remove(connection.Tag);
-            if (_endedConnections.Count >= MaxEndedConnections && _endedOrder.TryDequeue(out var oldest))
-            {
-                _endedConnections.Remove(oldest);
-            }
-
-            _endedConnections[connection.Tag] = connection.SessionId;
-            _endedOrder.Enqueue(connection.Tag);
+            EndConnection(connection);
         }
+    }
+
+    /// <summary>
+    /// Closes one connection as <see cref="Flush"/> would - a load still open becomes a burst, whatever
+    /// waited counts as outside - and keeps only its tag and session.
+    /// </summary>
+    private void EndConnection(Connection connection)
+    {
+        if (connection.Open is not null)
+        {
+            CloseCluster(connection);
+        }
+
+        AgeRing(connection, long.MaxValue);
+        _connections.Remove(connection.Tag);
+        if (_endedConnections.Count >= MaxEndedConnections && _endedOrder.TryDequeue(out var oldest))
+        {
+            _endedConnections.Remove(oldest);
+        }
+
+        _endedConnections[connection.Tag] = connection.SessionId;
+        _endedOrder.Enqueue(connection.Tag);
     }
 
     /// <summary>Every connection's session: the running session's and those of sessions that ended.</summary>
@@ -557,7 +574,7 @@ public sealed partial class CalibrationObserver
             }
         }
 
-        _overflow += carried.OverflowCount;
+        AdoptOverflow(carried);
         _seen = carried.MessagesSeen;
         _popShapeSeen = carried.PopShapeSeen;
         _markerOverflow += carried.MarkerOverflow;
@@ -567,6 +584,97 @@ public sealed partial class CalibrationObserver
         _firstAt = carried.FirstMessageAtUtc;
         _lastAt = carried.LastMessageAtUtc;
     }
+
+    /// <summary>
+    /// Takes on the carried overflow. Evidence that names its sources keeps them, pop samples by opcode
+    /// included. Evidence written before the sources were recorded (owner 2026-12-03) says only how much
+    /// was dropped, and its tables decide what that can have been (<see cref="LegacyOverflowSource"/>):
+    /// nothing a draft reads, and it is kept as a diagnostic; the pop samples of one opcode, and it is
+    /// filed there, where the draft weighs it as if it had been recorded so; or anything, and it stays an
+    /// overflow under "unknown".
+    /// </summary>
+    /// <param name="carried">Evidence read back from disk.</param>
+    private void AdoptOverflow(CalibrationSnapshot carried)
+    {
+        if (carried.OverflowCount <= 0)
+        {
+            return;
+        }
+
+        if (carried.OverflowSources.Count > 0)
+        {
+            _overflow += carried.OverflowCount;
+            foreach (var (source, count) in carried.OverflowSources)
+            {
+                _overflowSources[source] = _overflowSources.GetValueOrDefault(source) + count;
+            }
+
+            foreach (var (opcode, count) in carried.PopOverflow)
+            {
+                _popOverflow[opcode] = _popOverflow.GetValueOrDefault(opcode) + count;
+            }
+
+            return;
+        }
+
+        switch (LegacyOverflowSource(carried))
+        {
+            case LegacyOverflow.Released:
+                _diagnosticsOverflow += carried.OverflowCount;
+                break;
+            case LegacyOverflow.PopsOf:
+                PopOverflowed(LegacyPopOpcode(carried)!.Value, carried.OverflowCount);
+                break;
+            default:
+                Overflowed(CalibrationOverflowSource.Unknown, carried.OverflowCount);
+                break;
+        }
+    }
+
+    internal enum LegacyOverflow { Released, PopsOf, Unknown }
+
+    /// <summary>
+    /// What an overflow carried without sources can have come from, judged from the tables the evidence
+    /// holds. Each table under its bound, no burst counting an overflow or let go (indices 0 to n-1 all
+    /// kept, nothing retired), rules out every source but three: the connection table and the
+    /// per-connection ring, which no longer void anything; the echo-confirmed requests of one second,
+    /// which cannot reach their bound of <see cref="MaxPendingRequests"/>; and a pop bucket held full.
+    /// No full bucket: <see cref="LegacyOverflow.Released"/>. Full buckets of one opcode only:
+    /// <see cref="LegacyOverflow.PopsOf"/> that opcode, the worst case. Anything else is unknown.
+    /// </summary>
+    /// <param name="carried">Evidence written before overflow sources were recorded.</param>
+    internal static LegacyOverflow LegacyOverflowSource(CalibrationSnapshot carried)
+    {
+        var tablesHeld = carried.RetiredOnceCounts.Count == 0 &&
+            (carried.Clusters.Count == 0 || carried.Clusters.Max(cluster => cluster.Index) + 1 == carried.Clusters.Count) &&
+            carried.Clusters.All(cluster => cluster.OverflowCount == 0 &&
+                cluster.Members.Count < MaxClusterKeys && cluster.TerritoryHits.Count < MaxClusterKeys &&
+                cluster.TerritoryReadings.Count < MaxClusterKeys && cluster.JobViolations.Count < MaxClusterKeys &&
+                cluster.JobValues.Values.All(values => values.Count < MaxClusterKeys)) &&
+            carried.OutsideCounts.Count < MaxOutsideKeys &&
+            carried.OpcodeCounts.Count < MaxOpcodeCounts &&
+            carried.JobViolations.Count < MaxOpcodeCounts &&
+            carried.Pops.Count < MaxPops;
+        if (!tablesHeld)
+        {
+            return LegacyOverflow.Unknown;
+        }
+
+        return FullPopBucketOpcodes(carried).Count switch
+        {
+            0 => LegacyOverflow.Released,
+            1 => LegacyOverflow.PopsOf,
+            _ => LegacyOverflow.Unknown,
+        };
+    }
+
+    /// <summary>The one opcode whose pop bucket the carried evidence holds full, when there is exactly one.</summary>
+    private static ushort? LegacyPopOpcode(CalibrationSnapshot carried) =>
+        FullPopBucketOpcodes(carried) is { Count: 1 } opcodes ? opcodes.First() : null;
+
+    private static HashSet<ushort> FullPopBucketOpcodes(CalibrationSnapshot carried) =>
+        carried.Pops.Where(pop => carried.Pops.Count(other => SameBucket(pop, other)) >= MaxPopsPerBucket)
+            .Select(pop => pop.Opcode).ToHashSet();
 
     private static void Merge<TKey>(Dictionary<TKey, int> table, IReadOnlyDictionary<TKey, int> carried)
         where TKey : notnull
@@ -591,9 +699,17 @@ public sealed partial class CalibrationObserver
 
         if (_connections.Count >= MaxConnections)
         {
-            _overflow++;
-            connection = null!;
-            return false;
+            // Owner 2026-12-03: a long capture session - logins open and close lobby connections, the
+            // chat server reconnects on its own - filled the table with connections long over, and the
+            // overflow, written to disk with the evidence, blocked the draft until 清空校准进度 over
+            // nothing in the traffic (the same failure OCal-6 fixed across sessions). The connection
+            // quiet the longest is ended instead, exactly as at the end of a session; one still waiting
+            // on a queue or inside a load goes only when every connection is.
+            EndConnection(_connections.Values
+                .OrderBy(candidate => candidate.Open is not null || candidate.Outstanding is not null ||
+                    candidate.DeclaredQueue is not null)
+                .ThenBy(candidate => candidate.LastTMs)
+                .First());
         }
 
         connection = new Connection(tag, sessionId);
@@ -622,7 +738,7 @@ public sealed partial class CalibrationObserver
         }
     }
 
-    private void Count<TKey>(Dictionary<TKey, int> table, TKey key, int capacity)
+    private void Count<TKey>(Dictionary<TKey, int> table, TKey key, int capacity, string source)
         where TKey : notnull
     {
         if (table.TryGetValue(key, out var count))
@@ -635,9 +751,31 @@ public sealed partial class CalibrationObserver
         }
         else
         {
-            _overflow++;
+            Overflowed(source);
         }
     }
+
+    /// <summary>
+    /// One thing dropped from a table whose loss voids the draft's "never" claims, counted in the total
+    /// and under the table it fell out of, so a report names the table (owner 2026-12-03).
+    /// </summary>
+    /// <param name="source">One of <see cref="CalibrationOverflowSource"/>.</param>
+    private void Overflowed(string source, int count = 1)
+    {
+        _overflow += count;
+        _overflowSources[source] = _overflowSources.GetValueOrDefault(source) + count;
+    }
+
+    /// <summary>Pop samples of <paramref name="opcode"/> dropped, kept by opcode as well (<see cref="CalibrationSnapshot.PopOverflow"/>).</summary>
+    private void PopOverflowed(ushort opcode, int count)
+    {
+        Overflowed(CalibrationOverflowSource.Pops, count);
+        _popOverflow[opcode] = _popOverflow.GetValueOrDefault(opcode) + count;
+    }
+
+    /// <summary>The overflow a draft reads now (<see cref="CalibrationDraft.DecidingOverflow(CalibrationSnapshot, CalibrationTemplate)"/>).</summary>
+    private int DecidingOverflow() =>
+        CalibrationDraft.DecidingOverflow(_overflow, _overflowSources, _popOverflow, _pairs, _template.SeparateReply);
 
     /// <summary>
     /// Counts into a table that only feeds the report. A full table here is a smaller sample,
@@ -711,7 +849,7 @@ public sealed partial class CalibrationObserver
         }
 
         violation = true;
-        Count(_jobViolations, opcode, MaxOpcodeCounts);
+        Count(_jobViolations, opcode, MaxOpcodeCounts, CalibrationOverflowSource.JobViolations);
         return null;
     }
 
@@ -758,11 +896,16 @@ public sealed partial class CalibrationObserver
         AgeRing(connection, t - (long)Window.TotalMilliseconds);
         if (connection.Ring.Count >= MaxRingEntries)
         {
+            // A flood - thousands of messages inside three seconds with no load opened, a crowded
+            // area - files the oldest as outside before its time. That can only make a shape look
+            // less confined to loads, the same misfiling a missed burst causes, which the draft's
+            // bounded outside tolerance already absorbs; it is not evidence lost. Counted for the
+            // report only: as an overflow it blocked the draft until 清空校准进度 (owner 2026-12-03).
             var oldest = connection.Ring[0];
             connection.Ring.RemoveAt(0);
-            Count(_outside, oldest.Key, MaxOutsideKeys);
+            Count(_outside, oldest.Key, MaxOutsideKeys, CalibrationOverflowSource.OutsideShapes);
             _candidates.Outside(connection.SessionId, oldest.Key, oldest.AtUtc);
-            _overflow++;
+            _diagnosticsOverflow++;
         }
 
         connection.Ring.Add(entry);
@@ -867,7 +1010,7 @@ public sealed partial class CalibrationObserver
 
     private bool HasRepeatedZoneSignature(Connection connection, long windowStart)
     {
-        if (_overflow != 0 || _template.TerritoryShape is not { ExpectedLength: { } territoryLength } ||
+        if (DecidingOverflow() != 0 || _template.TerritoryShape is not { ExpectedLength: { } territoryLength } ||
             _template.ZoneInitialization.ExpectedLength is not { } markerLength)
         {
             return false;
@@ -939,7 +1082,7 @@ public sealed partial class CalibrationObserver
         else
         {
             open.OverflowCount++;
-            _overflow++;
+            Overflowed(CalibrationOverflowSource.ClusterMembers);
         }
 
         if (IsLarge(entry.Key) && open.LargeKinds.Add((entry.Key.Opcode, entry.Key.Length)))
@@ -959,7 +1102,7 @@ public sealed partial class CalibrationObserver
             else
             {
                 open.OverflowCount++;
-                _overflow++;
+                Overflowed(CalibrationOverflowSource.ClusterTerritories);
             }
         }
 
@@ -976,7 +1119,7 @@ public sealed partial class CalibrationObserver
             else
             {
                 open.OverflowCount++;
-                _overflow++;
+                Overflowed(CalibrationOverflowSource.ClusterTerritoryReadings);
             }
         }
 
@@ -1003,13 +1146,13 @@ public sealed partial class CalibrationObserver
             else
             {
                 open.OverflowCount++;
-                _overflow++;
+                Overflowed(CalibrationOverflowSource.ClusterJobs);
             }
         }
 
         if (entry.JobViolation)
         {
-            Count(open.JobViolations, entry.Key.Opcode, MaxClusterKeys);
+            Count(open.JobViolations, entry.Key.Opcode, MaxClusterKeys, CalibrationOverflowSource.ClusterJobViolations);
         }
     }
 
@@ -1123,7 +1266,7 @@ public sealed partial class CalibrationObserver
         var index = 0;
         while (index < connection.Ring.Count && connection.Ring[index].TMs < before)
         {
-            Count(_outside, connection.Ring[index].Key, MaxOutsideKeys);
+            Count(_outside, connection.Ring[index].Key, MaxOutsideKeys, CalibrationOverflowSource.OutsideShapes);
             _candidates.Outside(connection.SessionId, connection.Ring[index].Key, connection.Ring[index].AtUtc);
             index++;
         }
@@ -1152,7 +1295,7 @@ public sealed partial class CalibrationObserver
         if (connection.RecentRequests.Count >= MaxPendingRequests)
         {
             connection.RecentRequests.RemoveAt(0);
-            _overflow++;
+            Overflowed(CalibrationOverflowSource.PendingRequests);
         }
 
         var request = _template.Calibration.FinderRequest;
@@ -1672,7 +1815,7 @@ public sealed partial class CalibrationObserver
             }
             else
             {
-                _overflow++;
+                PopOverflowed(hit.Opcode, 1);
             }
 
             return;
@@ -1680,7 +1823,7 @@ public sealed partial class CalibrationObserver
 
         if (_pops.Count >= MaxPops)
         {
-            _overflow++;
+            PopOverflowed(hit.Opcode, 1);
             return;
         }
 
@@ -1815,6 +1958,9 @@ public sealed partial class CalibrationObserver
         public string Tag { get; }
 
         public string SessionId { get; }
+
+        /// <summary>When this connection last delivered a message, on the session clock; the fullest table ends the oldest.</summary>
+        public long LastTMs { get; set; }
 
         /// <summary>Bursts this connection closed, including any the burst table had no room for.</summary>
         public int Clusters { get; set; }

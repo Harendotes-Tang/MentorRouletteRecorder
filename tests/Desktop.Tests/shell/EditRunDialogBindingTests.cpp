@@ -319,6 +319,62 @@ private Q_SLOTS:
         QTest::newRow("retired content") << QVariant(999999);
     }
 
+    void aFinishedAutomaticRecordCanBeAssignedToACharacterOfAnotherRegion()
+    {
+        EditRunDialogFixture fixture;
+        QVERIFY2(fixture.create(), qPrintable(fixture.errors));
+        fixture.controller.createCharacterProfile(QStringLiteral("TC"), QStringLiteral("小号"), 100, 3, false);
+        const auto tcProfiles = [&] { return fixture.controller.characterProfilesForRegion(QStringLiteral("TC")); };
+        const auto targetId = [&] {
+            for (const auto &profile : tcProfiles()) {
+                const auto entry = profile.toMap();
+                if (entry.value(QStringLiteral("display_name")) == QStringLiteral("小号"))
+                    return entry.value(QStringLiteral("profile_id")).toInt();
+            }
+            return 0;
+        };
+        QTRY_VERIFY(targetId() > 0);
+        auto row = run(QStringLiteral("completed-auto"), 70, 19, QStringLiteral("COMPLETED"));
+        row.insert(QStringLiteral("source"), QStringLiteral("AUTO_NETWORK"));
+        row.insert(QStringLiteral("region"), QStringLiteral("GLOBAL"));
+        row.insert(QStringLiteral("profile_id"), QVariant::fromValue(nullptr));
+        row.insert(QStringLiteral("mentor_roulette_id"), 42);
+        row.insert(QStringLiteral("content_id"), QVariant::fromValue(nullptr));
+        row.insert(QStringLiteral("duty_name"), QStringLiteral("未知副本"));
+        QVERIFY(fixture.openForRun(row));
+        QVERIFY(fixture.goToStep(2));
+        auto *region = fixture.item(QStringLiteral("correctRunRegion"));
+        QVERIFY(region && region->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(region, "activated", Q_ARG(int, 2)));
+        QTRY_COMPARE(region->property("currentValue").toString(), QStringLiteral("TC"));
+        auto *character = fixture.item(QStringLiteral("correctRunProfile"));
+        QVERIFY(character && character->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(character, "profilePicked", Q_ARG(int, targetId())));
+        QVERIFY(fixture.dialog()->property("assignmentProfileReady").toBool());
+        QVERIFY(fixture.item(QStringLiteral("correctRunBaselineOverlap"))->isVisible());
+        QVERIFY(fixture.click(QStringLiteral("correctRunBaselineOverlap")));
+        QVERIFY(fixture.goToStep(3));
+        QVERIFY(fixture.item(QStringLiteral("regionAssignmentProgress"))->isVisible());
+        const auto changes = fixture.submitCorrection();
+        QVERIFY(!changes.contains(QStringLiteral("content_id")));
+        QVERIFY(!changes.contains(QStringLiteral("duty_name")));
+        const auto assignment = qmlMap(changes.value(QStringLiteral("region_assignment")));
+        QCOMPARE(assignment.value(QStringLiteral("region")).toString(), QStringLiteral("TC"));
+        QCOMPARE(assignment.value(QStringLiteral("profile_id")).toInt(), targetId());
+        QCOMPARE(assignment.value(QStringLiteral("expected_baseline")).toInt(), 3);
+        QCOMPARE(assignment.value(QStringLiteral("baseline_overlap")).toInt(), 1);
+
+        QVERIFY(fixture.openForRun(row));
+        QVERIFY(fixture.goToStep(2));
+        QTRY_COMPARE(region->property("currentValue").toString(), QString());
+
+        row.insert(QStringLiteral("ended_at_utc"), QVariant::fromValue(nullptr));
+        row.insert(QStringLiteral("result"), QStringLiteral("UNKNOWN"));
+        QVERIFY(fixture.openForRun(row));
+        QVERIFY(fixture.goToStep(2));
+        QVERIFY(!fixture.item(QStringLiteral("correctRunRegion"))->isVisible());
+    }
+
     void noteOnlyCorrectionPreservesProjectedAllianceFacts_data()
     {
         QTest::addColumn<bool>("territoryOnly");

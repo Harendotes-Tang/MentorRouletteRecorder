@@ -657,7 +657,14 @@ IBM Plex Mono 随程序分发，许可为 SIL OFL 1.1。字体文件位于 `src/
   按同样方式显示；此时手动选择区服不能解决矛盾（采集服务拒绝程序文件所否定的区服），页面因此不提供「设置区服」。
 
 右侧是两个透明文字按钮「重新检测游戏」（`rescanGameButton`：重读 `GetStatus`、协议档案状态与验证状态）
-与「重新检测网卡」（`rescanAdaptersButton`，`ListCaptureAdapters`，应答后再读一次 `GetStatus`）。
+与「重新检测网卡」（`rescanAdaptersButton`：先发 `RescanCapturePaths` 请采集服务重新检查网络路径、重试用尽的恢复，
+再发 `ListCaptureAdapters`，应答后再读一次 `GetStatus`；降级模式的「重新检测」与网卡选择里的「重新检测网卡」走同一个处理）。
+只缺连接开头（`midstream_suspected`）、游戏的 IPv4 连接都在正在读取的网卡上（`network_path.other_interface_connections` 与
+`unmapped_ipv4_connections` 为 0、`selected_interface_connections` 大于 0）时，不显示「重新检测网卡」，「部分网络路径未能监听」一句也不再请玩家重新检测：
+此时只有重新登录能读到已建立的连接，提示句就是这样说的。
+
+已有网卡偏好时，主卡片显示「改回自动选择」（`resetCaptureAdapterPreferenceButton`）。通过 `UpdateCaptureSettings`
+清除 `adapter_id`，后续网卡选择按自动规则进行。当前捕获继续，采证或捕获命令执行期间按钮不可操作。
 
 **降级模式**就是这张卡片的 Npcap 状态，只在已读到捕获状态时判断：标题「未安装 Npcap，自动记录已停用」
 （已安装但不可用时为「Npcap 暂时用不了，自动记录已停用」）、说明「自动记录需要 Npcap 驱动，请自行下载安装。
@@ -2157,6 +2164,9 @@ QML 界面加载失败（没有根对象，或根对象不是窗口，例如安�
   图片即时保存到记录，不随「完成」或收起改变。
 
 ## 5. 手动修正对话框与校验
+
+对于已结束、未删除的自动记录，「副本与职业」可选择不同区服，并指定该区服的角色。最后一步显示归属差异和成就变化。
+若该场通关已包含在目标起始次数中，可在选角色时勾选，保存时扣除一次。副本可在保存区服后按目标区服继续修正。
 
 校验规则全部位于 C++ 的 `RunFormValidator` 中，QML 对话框与单元测试共用同一份实现。
 本地拒绝时返回的错误码如下；只有「结束时间早于进本时间」一项与 Collector 不同：本地报 `ERR_NEGATIVE_DURATION`，

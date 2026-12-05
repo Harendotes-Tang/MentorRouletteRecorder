@@ -322,6 +322,16 @@ ColumnLayout {
 
         CardKicker { text: qsTr("修改前后对比") }
 
+        Text {
+            objectName: "regionAssignmentProgress"
+            Layout.fillWidth: true
+            visible: step.wizard.hasRegionAssignment
+            text: step.wizard.assignmentProgressText
+            textFormat: Text.PlainText
+            color: Theme.textSecondary
+            wrapMode: Text.WordWrap
+        }
+
         // grid-template-columns: 110px 1fr 1fr, which a GridLayout cannot
         // express: it distributes free space in proportion to the preferred
         // widths, collapsing both value columns to a few pixels. The widths are

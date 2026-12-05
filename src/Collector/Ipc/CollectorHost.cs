@@ -426,6 +426,9 @@ public sealed class CollectorHost : IDisposable
                         : null,
                     ["finder_states"] = snapshot.Evidence is { } s ? string.Join(",", s.FinderStates) : null,
                     ["overflow"] = snapshot.Evidence?.Overflow,
+                    ["overflow_sources"] = snapshot.Evidence is { } o ? string.Join(",", o.OverflowSources) : null,
+                    ["pop_overflow"] = snapshot.Evidence is { } po ? string.Join(",", po.PopOverflow) : null,
+                    ["deciding_overflow"] = snapshot.Evidence?.DecidingOverflow,
                 });
             };
             // The clear (CN and GLOBAL): that it was seen, for which run, and how long before the exit - nothing

@@ -221,6 +221,18 @@ QtObject {
     // New Collectors own automatic retries; absent/unknown summaries keep legacy actions.
     readonly property bool pathActionAvailable: chain.maintainer
         || (chain.pathRecoveryState !== "NONE" && chain.pathRecoveryState !== "RECOVERING")
+    // Every IPv4 connection of the game is measured on a card the capture reads, and the capture
+    // only missed the start of those connections (MIDSTREAM): no rescan reads a connection that is
+    // already open, logging in again does. A card that failed to open does not change that when
+    // no connection of the game is on it. 「重新检测网卡」 has nothing to do then, and the hint
+    // says to log in again (owner 2026-12-03). Unmeasured counts keep the button.
+    readonly property bool reloginOnly: {
+        const path = chain.capture.network_path
+        return Runtime.app.captureMidstreamSuspected && !!path
+            && path.other_interface_connections === 0 && path.unmapped_ipv4_connections === 0
+            && typeof path.selected_interface_connections === "number"
+            && path.selected_interface_connections > 0
+    }
     // A recovery hint cannot override a separate driver/profile/database prerequisite.
     readonly property bool recoveryBlocked: !!chain.capture.path_recovery
         && chain.capture.path_recovery.state === "RECOVERING"

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Events;
 using MentorRecorder.Collector.Protocol.Calibration;
@@ -535,6 +536,101 @@ public sealed class CalibrationEvidenceStoreTests : IDisposable
         Assert.Empty(carried!.TimedShapes);
         Assert.Empty(carried.TimedDead);
         Assert.Equal(0, carried.TimingOverflow);
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. Evidence names the table each overflow fell out of, and the names survive a
+    /// restart, so a report can say which table filled instead of leaving it to be worked out.
+    /// </summary>
+    [Fact]
+    public void OverflowSourcesSurviveARestart()
+    {
+        var evidence = Observe(CalibrationObserverTests.Session1()) with { OverflowCount = 3 };
+        evidence = evidence with
+        {
+            OverflowSources = new Dictionary<string, int> { [CalibrationOverflowSource.Pops] = 3 },
+        };
+        CalibrationEvidenceStore.Save(_root.Path, Region.Cn, Build, TemplateSha, evidence);
+
+        var restored = new CalibrationObserver(CalibrationObserverTests.Template(), Region.Cn, "session-two");
+        restored.AdoptEvidence(CalibrationEvidenceStore.Load(_root.Path, Region.Cn, Build, TemplateSha)!);
+        var snapshot = restored.Snapshot();
+
+        Assert.Equal(3, snapshot.OverflowCount);
+        Assert.Equal(3, snapshot.OverflowSources[CalibrationOverflowSource.Pops]);
+        Assert.Equal(new[] { "pops=3" },
+            CalibrationEvidenceSummary.From(snapshot, CalibrationObserverTests.Template()).OverflowSources);
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03/04. A file written before the sources were recorded says only how much overflowed,
+    /// and its tables decide what that can have been. Every table under its bound and no pop bucket full:
+    /// only the connection table or the message ring, which no longer void anything - carried as a
+    /// diagnostic. Full pop buckets of one opcode only (the owner's file: 0x034e, ordinary traffic in the
+    /// pop's shape): filed as that opcode's pop samples, which the draft does not read while no request
+    /// pair has it as its reply, so nothing blocks. Full buckets of two opcodes: unknown, and it blocks.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AnOverflowFromBeforeTheSourcesIsFiledByWhatTheFileCanProve(int fullBucketOpcodes)
+    {
+        var evidence = Observe(CalibrationObserverTests.Session1()) with { OverflowCount = 17 };
+        var pops = evidence.Pops.ToList();
+        for (var opcode = 0; opcode < fullBucketOpcodes; opcode++)
+        {
+            var pop = new PopHit("zone", (ushort)(0x034e + opcode), 4, 1_000, DateTimeOffset.UnixEpoch, false,
+                Array.Empty<CalibrationSelectorReading>());
+            pops.AddRange(Enumerable.Repeat(pop, CalibrationObserver.MaxPopsPerBucket));
+        }
+
+        evidence = evidence with { Pops = pops };
+        Assert.DoesNotContain(evidence.Pairs, pair => pair.ReplyOpcode is 0x034e or 0x034f);
+        CalibrationEvidenceStore.Save(_root.Path, Region.Cn, Build, TemplateSha, evidence);
+        var document = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
+        Assert.True(document.Remove("overflow_sources"));
+        Assert.True(document.Remove("pop_overflow"));
+        File.WriteAllText(FilePath, document.ToJsonString());
+
+        var restored = new CalibrationObserver(CalibrationObserverTests.Template(), Region.Cn, "session-two");
+        restored.AdoptEvidence(CalibrationEvidenceStore.Load(_root.Path, Region.Cn, Build, TemplateSha)!);
+        var snapshot = restored.Snapshot();
+        var blocked = CalibrationDraft.Derive(snapshot, CalibrationObserverTests.Template()).Blockers
+            .Any(blocker => blocker.Key == CollectorTexts.CalibrationBlockerOverflow().Key);
+
+        Assert.Equal(fullBucketOpcodes == 0 ? 0 : 17, snapshot.OverflowCount);
+        Assert.Equal(fullBucketOpcodes == 0 ? 17 : 0, snapshot.DiagnosticsOverflow - evidence.DiagnosticsOverflow);
+        Assert.Equal(fullBucketOpcodes == 2, blocked);
+        switch (fullBucketOpcodes)
+        {
+            case 1:
+                Assert.Equal(17, snapshot.OverflowSources[CalibrationOverflowSource.Pops]);
+                Assert.Equal(17, snapshot.PopOverflow[0x034e]);
+                break;
+            case 2:
+                Assert.Equal(17, snapshot.OverflowSources[CalibrationOverflowSource.Unknown]);
+                break;
+        }
+    }
+
+    /// <summary>Owner 2026-12-04. Pop samples lost per opcode survive a restart, so the draft weighs them the same afterwards.</summary>
+    [Fact]
+    public void PopOverflowByOpcodeSurvivesARestart()
+    {
+        var evidence = Observe(CalibrationObserverTests.Session1()) with
+        {
+            OverflowCount = 5,
+            OverflowSources = new Dictionary<string, int> { [CalibrationOverflowSource.Pops] = 5 },
+            PopOverflow = new Dictionary<ushort, int> { [0x034e] = 5 },
+        };
+        CalibrationEvidenceStore.Save(_root.Path, Region.Cn, Build, TemplateSha, evidence);
+
+        var carried = CalibrationEvidenceStore.Load(_root.Path, Region.Cn, Build, TemplateSha)!;
+
+        Assert.Equal(5, carried.PopOverflow[0x034e]);
+        Assert.Equal(new[] { "0x034e=5" },
+            CalibrationEvidenceSummary.From(carried, CalibrationObserverTests.Template()).PopOverflow);
     }
 
     /// <summary>

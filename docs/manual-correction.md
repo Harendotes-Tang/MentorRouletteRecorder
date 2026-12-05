@@ -32,8 +32,8 @@
 `details.run_id` 给出记录标识。需要移除记录时应使用软删除。
 以下五类修订同样不能撤销，并返回 `ERR_UNDO_NOT_ALLOWED`（`field = "expected_revision"`）：
 
-- 改动了记录区服的修订，即 `move_region` 写下的修订（`mutation.undo.region_migration`）。
-  迁移是整批进行的操作，不能逐条撤销；需要再次变更区服时，应再做一次批量迁移；
+- 改动了记录区服的修订。批量迁移提示 `mutation.undo.region_migration`，自动记录的单条区服更正提示
+  `mutation.undo.automatic_region`。需要再次变更区服时，使用该修订对应的原入口；
 - 修复导入来源的系统修订：理由为导入来源审计维护的系统修订，或差异中含 `source` 的系统修订
   （`mutation.undo.import_source_repair`）。撤销会把记录还原为错误的来源，需要调整时应直接更正记录内容；
 - 撤销后会使记录无法正常收尾的系统修订（`actor = SYSTEM`），也就是程序为未完结记录写下的收尾与待复核标记：
@@ -71,7 +71,7 @@
 基数，各角色的起始次数由用户分别校准。
 
 `move_region` 把记录迁移到另一个区服及该区服的一个档案，用于更正手动补录或导入时选错的区服；
-自动记录的区服由游戏客户端决定，不能迁移。动作带 `region`（目标区服，只能是国服、繁中服或国际服，且不同于来源区服）、
+自动记录通过单条手动修正更正区服。批量动作带 `region`（目标区服，只能是国服、繁中服或国际服，且不同于来源区服）、
 `profile_id`（目标区服的档案）、`expected_baseline` 与 `baseline_overlap`。界面先以只读的 `PreviewRunRegionMigration`
 取得来源区服、计入进度的通关数、目标档案的基数与已计入的通关数，再发送迁移（[ui-design.md](ui-design.md) §4.2）。
 
@@ -85,6 +85,12 @@
 - 每条记录追加一条 `CORRECT` 修订，差异为 `region` 与 `profile_id`，不置 `manually_corrected`，也不改变待复核状态；
   记录上的角色识别标记一并清除。目标档案的基数减去 `baseline_overlap`，大于 0 时追加一条基数审计；
   来源档案的基数不变（[statistics-definitions.md](statistics-definitions.md) §4）。这类修订不能撤销（见上文）。
+
+`CorrectRun.changes.region_assignment` 用于逐条更正已结束、未删除的自动记录，字段为 `region`、`profile_id`、
+`expected_baseline` 与 `baseline_overlap`。目标必须是不同区服的档案，目标档案及未分配记录参与查重。
+采集仍在跟随该记录时拒绝操作。新归属、角色识别标记清除、记录修订和已确认的起始次数扣减在同一事务提交。
+`baseline_overlap` 为 0，或在该场计数且已包含在目标起始次数中时取 1。原抓包会话保留当时识别的区服。
+需要修改副本时，在保存区服和角色后按目标区服的目录修正。
 
 ## 2. 修订链（append-only revisions）
 
@@ -237,9 +243,9 @@ mentor_runs.revision = 1  ──►  run_revisions(revision=1, change_kind=CREAT
 包括自动记录的单调时长与用户此前明确填写的时长。
 
 以下字段**不可更正**，由系统维护：`run_id`、`revision`、`source`、`capture_session_id`、
-`protocol_profile_id`、`game_build`、`region`、`detection_confidence`、
-`manually_created`、`created_at_utc`、`updated_at_utc`。其中 `region` 与记录所属档案 `profile_id` 不能经 `CorrectRun` 修改，
-只能经 `BatchMutateRuns` 的 `move_region`（区服与档案，仅限手动补录与导入记录）和 `assign_profile`（档案）改动，见 §1。
+`protocol_profile_id`、`game_build`、`detection_confidence`、
+`manually_created`、`created_at_utc`、`updated_at_utc`。`region` 与 `profile_id` 可经 `CorrectRun` 的 `region_assignment`
+（已结束的自动记录）或 `BatchMutateRuns` 的 `move_region`（手动补录与导入）一起改动。同区服的角色归属经 `assign_profile` 改动。
 `manually_corrected` 由系统在某次 `CorrectRun` 改动了软件已记下的内容时置 1，且不会因后续操作回退。
 确认待复核记录的结果（`result`、`pending_review`、`contributes_to_goal`）、补上原本为空的职业、副本或进入方式
 （`joined_in_progress` 原为 `null`）、编辑备注都不算更正，不置该标志（`RunMutationRules.OverrulesTheRecord`，见

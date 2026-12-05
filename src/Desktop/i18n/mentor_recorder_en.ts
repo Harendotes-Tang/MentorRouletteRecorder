@@ -1469,12 +1469,12 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Network path: game connections use multiple network adapters.</translation>
     </message>
     <message>
-        <source>网络路径：游戏连接在当前网卡上。</source>
-        <translation>Network path: game connections use the current network adapter.</translation>
+        <source>网络路径：游戏连接在正在读取的网卡上。</source>
+        <translation>Network path: game connections use a network adapter being read.</translation>
     </message>
     <message>
-        <source>网络路径：游戏连接在其他网卡上。</source>
-        <translation>Network path: game connections use another network adapter.</translation>
+        <source>网络路径：游戏连接所在的网卡没有在读取。</source>
+        <translation>Network path: game connections use a network adapter that is not being read.</translation>
     </message>
     <message>
         <source>网络路径：暂未找到游戏连接所在的网卡。</source>
@@ -2899,9 +2899,9 @@ SHA256: %3</translation>
         <translation>Connected to the game, but no valid data can be read; the information from the start of the connection may have been missed. When convenient, log out to the title screen and log in again (no need to close the game) so the app can try to capture a new connection. If there are still no records, export a diagnostic report.</translation>
     </message>
     <message>
-        <source>你已经重新连接过游戏，但软件仍未读到可用数据。请保留当前加速器设置，导出诊断报告以继续排查。</source>
+        <source>游戏的网络连接中途有过变化（例如开启了加速器或代理），软件还没读到新的游戏数据。请回到标题画面重新登录一次（不用关闭游戏）；重新登录几次仍读不到时，再导出诊断报告。</source>
         <comment>capture.hint.midstream_reconnected</comment>
-        <translation>You have already reconnected to the game, but the app still cannot read usable data. Keep your current game accelerator settings and export a diagnostic report so we can investigate further.</translation>
+        <translation>The game&apos;s network connection changed while it was running (for example, a game accelerator or proxy was turned on), and the app has not read any new game data yet. Return to the title screen and log in again (no need to close the game). If it still reads nothing after a few logins, export a diagnostic report.</translation>
     </message>
     <message>
         <source>看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。</source>
@@ -3235,9 +3235,9 @@ SHA256: %3</translation>
         <translation>The game was already logged in when the app started reading, so no valid game data can be read yet. This part of your play won&apos;t be recorded, and calibration will seem stuck. Keep this app open, return to the game&apos;s title screen and log in again, then check whether recording resumes.</translation>
     </message>
     <message>
-        <source>你已经重新连接过游戏，但软件仍然没能读到连接开始时的信息。请先关闭加速器、VPN 和正在进行的下载，再重启本软件后重试。</source>
+        <source>游戏的网络连接中途有过变化，软件还读不到这些连接上的数据。请回到标题画面重新登录一次（不用关闭游戏，也不用重启本软件）；重新登录几次仍不行时，再导出诊断报告。</source>
         <comment>capture.warning.preexisting_reconnected</comment>
-        <translation>You&apos;ve already reconnected to the game, but the app still couldn&apos;t read the information from the start of the connection. Close any game accelerator, VPN and downloads in progress, then restart this app and try again.</translation>
+        <translation>The game&apos;s network connection changed while it was running, and the app still cannot read data on those connections. Return to the title screen and log in again (no need to close the game or restart this app). If it still fails after a few logins, export a diagnostic report.</translation>
     </message>
     <message>
         <source>游戏数据正在读取中，但还没有确认当前游戏版本是否支持。暂时不能自动记录，期间可以先手动记录。</source>
@@ -5498,6 +5498,21 @@ SHA256: %3</translation>
         <source>导出勾选的记录时须包含勾选的已删除记录。</source>
         <comment>export.selection_requires_deleted</comment>
         <translation>To export the selected records, include any selected deleted records.</translation>
+    </message>
+    <message>
+        <source>只能更正已结束且未删除的自动记录的区服。</source>
+        <comment>mutation.automatic_region.needs_finished</comment>
+        <translation>You can correct the region of a finished, undeleted automatic record.</translation>
+    </message>
+    <message>
+        <source>请先保存区服与角色，再按目标区服更正副本。</source>
+        <comment>mutation.automatic_region.duty_separate</comment>
+        <translation>Save the region and character first, then correct the duty for that region.</translation>
+    </message>
+    <message>
+        <source>区服更正无法直接撤销。需要再次变更区服时，请使用手动修正。</source>
+        <comment>mutation.undo.automatic_region</comment>
+        <translation>To change the region again, use Manual Correction.</translation>
     </message>
 </context>
 <context>
@@ -8376,6 +8391,46 @@ SHA256: %3</translation>
     <message>
         <source>添加记录</source>
         <translation>Add record</translation>
+    </message>
+    <message>
+        <source>目标起始次数已改变，请重新选择目标角色。</source>
+        <translation>The target starting count changed. Select the target character again.</translation>
+    </message>
+    <message>
+        <source>请选择目标区服的角色档案。</source>
+        <translation>Select a character profile on the target region.</translation>
+    </message>
+    <message>
+        <source>原角色成就 −1，%1 成就 +%2。</source>
+        <translation>Original character: −1. %1: +%2.</translation>
+    </message>
+    <message>
+        <source>%1 成就 +%2。</source>
+        <translation>%1 achievement: +%2.</translation>
+    </message>
+    <message>
+        <source>更正区服与角色</source>
+        <translation>Correct region and character</translation>
+    </message>
+    <message>
+        <source>区服</source>
+        <translation>Region</translation>
+    </message>
+    <message>
+        <source>角色</source>
+        <translation>Character</translation>
+    </message>
+    <message>
+        <source>未分配</source>
+        <translation>Unassigned</translation>
+    </message>
+    <message>
+        <source>目标起始次数</source>
+        <translation>Target starting count</translation>
+    </message>
+    <message>
+        <source>请先保存区服与角色，再按目标区服更正副本。</source>
+        <translation>Save the region and character first, then correct the duty for that region.</translation>
     </message>
 </context>
 <context>
@@ -13468,6 +13523,22 @@ Collapsing keeps your draft; pick it up again from To review in the overlay.</tr
         <source>未知</source>
         <translation>Unknown</translation>
     </message>
+    <message>
+        <source>目标角色</source>
+        <translation>Target character</translation>
+    </message>
+    <message>
+        <source>请选择目标角色</source>
+        <translation>Select a target character</translation>
+    </message>
+    <message>
+        <source>目标区服还没有角色，可在「设置 › 成就」中添加。</source>
+        <translation>The target region has no characters. Add one in Settings › Achievements.</translation>
+    </message>
+    <message>
+        <source>该场通关已包含在目标起始次数（%1）中</source>
+        <translation>This completion is already included in the target starting count (%1)</translation>
+    </message>
 </context>
 <context>
     <name>RunWizardResultStep</name>
@@ -14857,6 +14928,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>记录库连接已变化，本次笔记的保存结果尚未在当前页面确认。请从待处理重新打开。</source>
         <translation>The database connection has changed. This page has not confirmed whether the note was saved. Reopen it from To do.</translation>
+    </message>
+    <message>
+        <source>已改回自动选择网卡</source>
+        <translation>Automatic network adapter selection restored</translation>
     </message>
 </context>
 <context>

@@ -1469,12 +1469,12 @@
         <translation>網路路徑：遊戲連線經過多個網路介面卡。</translation>
     </message>
     <message>
-        <source>网络路径：游戏连接在当前网卡上。</source>
-        <translation>網路路徑：遊戲連線位於目前的網路介面卡。</translation>
+        <source>网络路径：游戏连接在正在读取的网卡上。</source>
+        <translation>網路路徑：遊戲連線位於正在讀取的網路介面卡。</translation>
     </message>
     <message>
-        <source>网络路径：游戏连接在其他网卡上。</source>
-        <translation>網路路徑：遊戲連線位於其他網路介面卡。</translation>
+        <source>网络路径：游戏连接所在的网卡没有在读取。</source>
+        <translation>網路路徑：遊戲連線所在的網路介面卡沒有在讀取。</translation>
     </message>
     <message>
         <source>网络路径：暂未找到游戏连接所在的网卡。</source>
@@ -2897,9 +2897,9 @@ SHA256：%3</translation>
         <translation>已連線遊戲，但一直讀不到有效資料，可能漏掉了連線開始時的資訊。可在方便時登出到標題畫面再重新登入（不用關閉遊戲），讓軟體嘗試擷取新連線。若仍無記錄，請匯出診斷報告。</translation>
     </message>
     <message>
-        <source>你已经重新连接过游戏，但软件仍未读到可用数据。请保留当前加速器设置，导出诊断报告以继续排查。</source>
+        <source>游戏的网络连接中途有过变化（例如开启了加速器或代理），软件还没读到新的游戏数据。请回到标题画面重新登录一次（不用关闭游戏）；重新登录几次仍读不到时，再导出诊断报告。</source>
         <comment>capture.hint.midstream_reconnected</comment>
-        <translation>你已經重新連接過遊戲，但軟體仍未讀到可用資料。請保留目前的加速器設定，匯出診斷報告以繼續排查。</translation>
+        <translation>遊戲的網路連線中途有過變化（例如開啟了加速器或代理），軟體還沒讀到新的遊戲資料。請回到標題畫面重新登入一次（不用關閉遊戲）；重新登入幾次仍讀不到時，再匯出診斷報告。</translation>
     </message>
     <message>
         <source>看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。</source>
@@ -3233,9 +3233,9 @@ SHA256：%3</translation>
         <translation>軟體開始讀取時遊戲已經登入，暫時讀不到有效的遊戲資料。這段遊戲過程不會被記錄，校準也會顯得一直沒有進展。請保持本軟體開啟，回到遊戲標題畫面重新登入，再查看是否恢復記錄。</translation>
     </message>
     <message>
-        <source>你已经重新连接过游戏，但软件仍然没能读到连接开始时的信息。请先关闭加速器、VPN 和正在进行的下载，再重启本软件后重试。</source>
+        <source>游戏的网络连接中途有过变化，软件还读不到这些连接上的数据。请回到标题画面重新登录一次（不用关闭游戏，也不用重启本软件）；重新登录几次仍不行时，再导出诊断报告。</source>
         <comment>capture.warning.preexisting_reconnected</comment>
-        <translation>你已經重新連線過遊戲，但軟體仍然沒能讀到連線開始時的資訊。請先關閉加速器、VPN 和正在進行的下載，再重新啟動本軟體後重試。</translation>
+        <translation>遊戲的網路連線中途有過變化，軟體還讀不到這些連線上的資料。請回到標題畫面重新登入一次（不用關閉遊戲，也不用重新啟動本軟體）；重新登入幾次仍不行時，再匯出診斷報告。</translation>
     </message>
     <message>
         <source>游戏数据正在读取中，但还没有确认当前游戏版本是否支持。暂时不能自动记录，期间可以先手动记录。</source>
@@ -5496,6 +5496,21 @@ SHA256：%3</translation>
         <source>导出勾选的记录时须包含勾选的已删除记录。</source>
         <comment>export.selection_requires_deleted</comment>
         <translation>匯出勾選的記錄時，須包含勾選的已刪除記錄。</translation>
+    </message>
+    <message>
+        <source>只能更正已结束且未删除的自动记录的区服。</source>
+        <comment>mutation.automatic_region.needs_finished</comment>
+        <translation>只能更正已結束且未刪除的自動記錄的區服。</translation>
+    </message>
+    <message>
+        <source>请先保存区服与角色，再按目标区服更正副本。</source>
+        <comment>mutation.automatic_region.duty_separate</comment>
+        <translation>請先儲存區服與角色，再依目標區服更正副本。</translation>
+    </message>
+    <message>
+        <source>区服更正无法直接撤销。需要再次变更区服时，请使用手动修正。</source>
+        <comment>mutation.undo.automatic_region</comment>
+        <translation>區服更正無法直接復原。需要再次變更區服時，請使用手動修正。</translation>
     </message>
 </context>
 <context>
@@ -8369,6 +8384,46 @@ SHA256：%3</translation>
     <message>
         <source>添加记录</source>
         <translation>新增記錄</translation>
+    </message>
+    <message>
+        <source>目标起始次数已改变，请重新选择目标角色。</source>
+        <translation>目標起始次數已變更，請重新選擇目標角色。</translation>
+    </message>
+    <message>
+        <source>请选择目标区服的角色档案。</source>
+        <translation>請選擇目標區服的角色檔案。</translation>
+    </message>
+    <message>
+        <source>原角色成就 −1，%1 成就 +%2。</source>
+        <translation>原角色成就 −1，%1 成就 +%2。</translation>
+    </message>
+    <message>
+        <source>%1 成就 +%2。</source>
+        <translation>%1 成就 +%2。</translation>
+    </message>
+    <message>
+        <source>更正区服与角色</source>
+        <translation>更正區服與角色</translation>
+    </message>
+    <message>
+        <source>区服</source>
+        <translation>區服</translation>
+    </message>
+    <message>
+        <source>角色</source>
+        <translation>角色</translation>
+    </message>
+    <message>
+        <source>未分配</source>
+        <translation>未分配</translation>
+    </message>
+    <message>
+        <source>目标起始次数</source>
+        <translation>目標起始次數</translation>
+    </message>
+    <message>
+        <source>请先保存区服与角色，再按目标区服更正副本。</source>
+        <translation>請先儲存區服與角色，再依目標區服更正副本。</translation>
     </message>
 </context>
 <context>
@@ -13460,6 +13515,22 @@ SHA256：%3</translation>
         <source>未知</source>
         <translation>未知</translation>
     </message>
+    <message>
+        <source>目标角色</source>
+        <translation>目標角色</translation>
+    </message>
+    <message>
+        <source>请选择目标角色</source>
+        <translation>請選擇目標角色</translation>
+    </message>
+    <message>
+        <source>目标区服还没有角色，可在「设置 › 成就」中添加。</source>
+        <translation>目標區服還沒有角色，可在「設定 › 成就」中新增。</translation>
+    </message>
+    <message>
+        <source>该场通关已包含在目标起始次数（%1）中</source>
+        <translation>這場通關已包含在目標起始次數（%1）中</translation>
+    </message>
 </context>
 <context>
     <name>RunWizardResultStep</name>
@@ -14849,6 +14920,10 @@ SHA256：%3</translation>
     <message>
         <source>记录库连接已变化，本次笔记的保存结果尚未在当前页面确认。请从待处理重新打开。</source>
         <translation>記錄庫連線已變更，本次筆記的儲存結果尚未在目前頁面確認。請從「待處理」重新開啟。</translation>
+    </message>
+    <message>
+        <source>已改回自动选择网卡</source>
+        <translation>已改回自動選擇網卡</translation>
     </message>
 </context>
 <context>

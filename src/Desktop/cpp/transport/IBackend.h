@@ -185,6 +185,9 @@ public:
     /// omitted key as "leave it alone", so a partial write must stay partial.
     BackendReply *updateCaptureSettings(const QJsonObject &changes);
     BackendReply *listCaptureAdapters();
+    /// 「重新检测网卡」: the Collector inspects its network paths again and
+    /// retries a recovery that ran out; answers with the capture status.
+    BackendReply *rescanCapturePaths();
     BackendReply *startCapture(const QString &adapterId = {});
     BackendReply *selectGameProcess(int processId, const QString &selectionToken);
     BackendReply *stopCapture();

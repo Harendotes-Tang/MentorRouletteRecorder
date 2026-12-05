@@ -41,6 +41,60 @@ MotionDialog {
         {value: "UNKNOWN", text: qsTr("未知区服")}, {value: "CN", text: qsTr("国服")},
         {value: "TC", text: qsTr("繁中服")}, {value: "GLOBAL", text: qsTr("国际服")}
     ]
+    readonly property bool canCorrectRegion: editMode && !!runData && runData.source === "AUTO_NETWORK"
+        && !importedHistory && !runData.soft_deleted
+        && (!!runData.ended_at_utc || (runData.result || "UNKNOWN") !== "UNKNOWN" || runData.pending_review === true)
+        && (Runtime.app.currentGuideRun || {}).run_id !== runData.run_id
+    property string assignmentRegion: ""
+    property int assignmentProfileId: 0
+    property int assignmentExpectedBaseline: -1
+    property bool assignmentBaselineIncludesRun: false
+    property int originalDutyIndex: 0
+    readonly property bool hasRegionAssignment: canCorrectRegion && assignmentRegion.length > 0
+    readonly property var assignmentProfile: {
+        if (assignmentProfileId <= 0) return ({})
+        Theme.trackBindingDependency(Runtime.app.characterProfiles)
+        return Runtime.app.characterProfile(assignmentProfileId)
+    }
+    readonly property bool assignmentBaselineChanged: hasRegionAssignment && assignmentExpectedBaseline >= 0
+        && assignmentProfile.region === assignmentRegion
+        && assignmentProfile.baseline_completed_count !== assignmentExpectedBaseline
+    readonly property bool assignmentProfileReady: hasRegionAssignment && assignmentProfile.region === assignmentRegion
+        && assignmentExpectedBaseline >= 0 && !assignmentBaselineChanged
+    readonly property bool assignmentHasDutyEdit: hasRegionAssignment && dutyIndex !== originalDutyIndex
+    readonly property bool assignmentCounts: resultCode === "COMPLETED" && contributesToGoal && !!runData
+        && runData.mentor_roulette_id !== null && runData.mentor_roulette_id !== undefined
+    readonly property bool assignmentCanOverlap: assignmentProfileReady && assignmentCounts
+        && assignmentExpectedBaseline > 0
+    readonly property int assignmentOverlap: assignmentCanOverlap && assignmentBaselineIncludesRun ? 1 : 0
+    readonly property CharacterNames characterNames: CharacterNames {}
+
+    function selectAssignmentRegion(region) {
+        assignmentRegion = region
+        selectAssignmentProfile(0)
+    }
+
+    function selectAssignmentProfile(profileId) {
+        assignmentProfileId = profileId
+        const baseline = profileId > 0 ? Runtime.app.characterProfile(profileId).baseline_completed_count : -1
+        assignmentExpectedBaseline = typeof baseline === "number" ? baseline : -1
+        assignmentBaselineIncludesRun = false
+    }
+
+    onAssignmentCanOverlapChanged: if (!assignmentCanOverlap) assignmentBaselineIncludesRun = false
+
+    readonly property string assignmentProgressText: {
+        if (assignmentBaselineChanged) return qsTr("目标起始次数已改变，请重新选择目标角色。")
+        if (!assignmentProfileReady) return qsTr("请选择目标区服的角色档案。")
+        const gain = (assignmentCounts ? 1 : 0) - assignmentOverlap
+        const countedAtSource = countedBefore && runData.mentor_roulette_id !== null
+            && runData.mentor_roulette_id !== undefined
+        const target = characterNames.label(assignmentProfile)
+        if (countedAtSource)
+            return qsTr("原角色成就 −1，%1 成就 +%2。").arg(target).arg(gain)
+        return qsTr("%1 成就 +%2。").arg(target).arg(gain)
+    }
+
     /// recordRegion as regionOptions words it.
     readonly property string recordRegionText: {
         for (let i = 0; i < regionOptions.length; ++i)
@@ -227,9 +281,11 @@ MotionDialog {
                                           && !!runData.contributes_to_goal && !runData.soft_deleted
                                           && !(importedHistory && runData.pending_review)
     readonly property int progressDelta: (countsAfterSave ? 1 : 0) - (countedBefore ? 1 : 0)
-    readonly property string progressTitle: progressDelta > 0 ? qsTr("保存后，成就进度 +1")
+    readonly property string progressTitle: hasRegionAssignment ? qsTr("更正区服与角色")
+        : progressDelta > 0 ? qsTr("保存后，成就进度 +1")
         : progressDelta < 0 ? qsTr("保存后，成就进度 −1") : qsTr("成就进度不变")
-    readonly property string progressExplanation: editMode && runData && runData.soft_deleted
+    readonly property string progressExplanation: hasRegionAssignment ? assignmentProgressText
+        : editMode && runData && runData.soft_deleted
         ? qsTr("这条记录已删除，需要先恢复记录才能计入进度。")
         : resultCode !== "COMPLETED"
         ? qsTr("只有通关的指导者任务才会增加进度；当前结果为「%1」。").arg(resultLabel(resultCode))
@@ -509,7 +565,21 @@ MotionDialog {
         note: runData.note || ""
     }) : ({})
 
-    readonly property var diffRows: editMode ? Runtime.runForm.diff(beforeState, formState) : []
+    readonly property var diffRows: {
+        if (!editMode) return []
+        const rows = Runtime.runForm.diff(beforeState, formState)
+        if (assignmentProfileReady) {
+            const destination = regionOptions.find(option => option.value === assignmentRegion)
+            rows.push({ k: qsTr("区服"), a: recordRegionText, b: destination.text })
+            rows.push({ k: qsTr("角色"), a: characterNames.labelOf(runData.profile_id) || qsTr("未分配"),
+                        b: characterNames.label(assignmentProfile) })
+            if (assignmentOverlap > 0) {
+                const baseline = assignmentExpectedBaseline
+                rows.push({ k: qsTr("目标起始次数"), a: String(baseline), b: String(baseline - assignmentOverlap) })
+            }
+        }
+        return rows
+    }
 
     /// Header row plus one entry per changed field. One model entry per row
     /// (rather than per cell) so a row can size itself to its own text.
@@ -1077,6 +1147,7 @@ MotionDialog {
         importedResultSelected = false
         editMode = true
         runData = run
+        selectAssignmentRegion("")
         recordRegion = run.region || "UNKNOWN"
         matchedDate = Runtime.fmt.localDate(run.matched_at_utc)
         matchedTime = timeOrEmpty(run.matched_at_utc)
@@ -1095,6 +1166,7 @@ MotionDialog {
         const duties = dutyOptionList
         const retainedIndex = duties.findIndex(function(row) { return row.preservesRunDuty === true })
         dutyIndex = retainedIndex >= 0 ? retainedIndex : optionIndex(duties, "content_id", run.content_id)
+        originalDutyIndex = dutyIndex
         jobIndex = optionIndex(jobOptionList, "job_id", run.job_id)
         errorText = ""
         errorCode = ""
@@ -1237,6 +1309,16 @@ MotionDialog {
     function submit() {
         if (!canUseEditTarget) return
         if (submission.resume()) return
+        if (hasRegionAssignment && !assignmentProfileReady) {
+            errorCode = "ERR_BAD_REQUEST"
+            errorText = assignmentProgressText
+            return
+        }
+        if (assignmentHasDutyEdit) {
+            errorCode = "ERR_BAD_REQUEST"
+            errorText = qsTr("请先保存区服与角色，再按目标区服更正副本。")
+            return
+        }
         if (!editMode && reflectionText.trim().length > 2000) {
             errorCode = "ERR_BAD_REQUEST"
             errorText = qsTr("心得不能超过 2000 个字符。")
@@ -1250,7 +1332,7 @@ MotionDialog {
             return
         }
         const verdict = Runtime.runForm.validate(validationState(retainsIncompleteImportedFacts), beforeState)
-        const confirmationOnly = editMode && confirmsImportedFacts
+        const confirmationOnly = editMode && (confirmsImportedFacts || assignmentProfileReady)
             && !verdict.ok && verdict.code === "ERR_NO_CHANGES"
         // An unchanged form with staged images is not "nothing to do": the
         // images alone are applied, without a correction and without a revision.
@@ -1283,6 +1365,9 @@ MotionDialog {
             // being noticed (review OL-3).
             if (dialog.correctionFields.indexOf(key) < 0)
                 continue
+            // During a region move keep the captured duty identity verbatim, including legacy placeholders.
+            if (assignmentProfileReady && (key === "content_id" || key === "duty_name" || key === "duty_category"))
+                continue
             // An untouched empty note is "" here and null in the record: not a change.
             if (key === "note" && !fields.note && !runData.note)
                 continue
@@ -1302,7 +1387,7 @@ MotionDialog {
         // the Collector does that only for an explicit content_id: null. A run
         // known by its zone alone already has a null content_id, so it is named
         // all the same (review OG-1).
-        if (dutyIndex === 0 && !("content_id" in changes)
+        if (!assignmentProfileReady && dutyIndex === 0 && !("content_id" in changes)
                 && ((runData.content_id !== null && runData.content_id !== undefined)
                     || (runData.territory_id !== null && runData.territory_id !== undefined) || !!runData.duty_name))
             changes.content_id = null
@@ -1311,6 +1396,10 @@ MotionDialog {
         if (fields.duration_ms === null && (fields.entered_at_utc !== runData.entered_at_utc
                                            || fields.ended_at_utc !== runData.ended_at_utc))
             changes.duration_ms = null
+        if (assignmentProfileReady)
+            changes.region_assignment = { region: assignmentRegion, profile_id: assignmentProfileId,
+                                          expected_baseline: assignmentExpectedBaseline,
+                                          baseline_overlap: assignmentOverlap }
         if (Object.keys(changes).length === 0) {
             // Images alone are not a correction: nothing goes to the Collector
             // and no revision is written, the files are simply applied.

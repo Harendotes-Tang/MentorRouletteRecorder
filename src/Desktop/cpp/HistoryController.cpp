@@ -1022,7 +1022,11 @@ void HistoryController::correctSelectedRun(const QVariantMap &changes, const QSt
     const int revision = expectedRevision >= 0
                              ? expectedRevision
                              : m_selectedRun.value(QStringLiteral("revision")).toInt();
-    const QJsonObject contractChanges = contractRunFields(QJsonObject::fromVariantMap(changes));
+    const auto requestedChanges = QJsonObject::fromVariantMap(changes);
+    QJsonObject contractChanges = contractRunFields(requestedChanges);
+    if (requestedChanges.contains(QStringLiteral("region_assignment")))
+        contractChanges.insert(QStringLiteral("region_assignment"),
+                               requestedChanges.value(QStringLiteral("region_assignment")));
     const QString requestId = requestIdFor(
         m_unansweredCorrection,
         QJsonDocument(QJsonObject{{QStringLiteral("run_id"), targetRunId},

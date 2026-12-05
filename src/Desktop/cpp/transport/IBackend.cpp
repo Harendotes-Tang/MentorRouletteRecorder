@@ -276,6 +276,11 @@ BackendReply *IBackend::listCaptureAdapters()
     return request(QStringLiteral("ListCaptureAdapters"));
 }
 
+BackendReply *IBackend::rescanCapturePaths()
+{
+    return request(QStringLiteral("RescanCapturePaths"));
+}
+
 BackendReply *IBackend::startCapture(const QString &adapterId)
 {
     QJsonObject payload;

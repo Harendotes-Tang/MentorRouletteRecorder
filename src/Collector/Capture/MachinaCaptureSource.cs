@@ -353,6 +353,49 @@ public sealed class MachinaCaptureSource : ICaptureSource
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Serialized with <see cref="Start"/> and <see cref="Stop"/>, so a path is never added to a
+    /// monitor being released. The native opens run outside <c>_gate</c>, like every other read of
+    /// the monitor (see <see cref="IngressCounters"/>).
+    /// </remarks>
+    public IReadOnlyList<CaptureInterfaceBinding>? ExtendPaths(IReadOnlyList<CaptureInterfaceBinding> added)
+    {
+        ArgumentNullException.ThrowIfNull(added);
+        lock (_lifecycleGate)
+        {
+            IMachinaMonitor? monitor;
+            CaptureStartOptions? options;
+            lock (_gate)
+            {
+                monitor = _disposed ? null : _monitor;
+                options = _options;
+            }
+            if (monitor is null || options is null) return null;
+            var planned = monitor.ExtendPaths(added);
+            if (planned is not { Count: > 0 }) return planned;
+
+            // A connection the game already held over a new card had its handshake missed, exactly
+            // like one it held when capture started: counted with those, now that the card is open,
+            // so the "log in again" warning covers it while it is in use (OA-9 timing).
+            var late = _hasCustomConnectionCounter ? null
+                : (_pathConnectionCounter ?? GameTcpConnectionProbe.TryCountPaths)(
+                    options.ProcessId, new CapturePathPlan(planned.ToArray(), Automatic: true, CandidateLimitReached: false));
+            var before = Volatile.Read(ref _preexistingTcpConnections);
+            if (late is { } count && before >= 0) Volatile.Write(ref _preexistingTcpConnections, before + count);
+
+            // Counts only: device identities and addresses never reach the log.
+            _logger.Write(LogLevel.Info, "capture", "capture_paths_extended", new Dictionary<string, object?>
+            {
+                ["requested"] = added.Count,
+                ["planned"] = planned.Count,
+                ["open_interfaces"] = monitor.PathStatus.OpenInterfaces,
+                ["connections_already_open"] = late,
+            });
+            return planned;
+        }
+    }
+
+    /// <inheritdoc />
     public void Stop()
     {
         // The copies this capture made are deleted through its cleaner's registration; Machina's

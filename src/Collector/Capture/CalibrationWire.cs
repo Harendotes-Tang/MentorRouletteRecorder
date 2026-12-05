@@ -206,6 +206,9 @@ public static class CalibrationWire
         ["timed_candidates"] = Texts(evidence.TimedCandidates ?? Array.Empty<string>()),
         ["timing_overflow"] = evidence.TimingOverflow,
         ["diagnostics_overflow"] = evidence.DiagnosticsOverflow,
+        ["overflow_sources"] = Texts(evidence.OverflowSources),
+        ["pop_overflow"] = Texts(evidence.PopOverflow),
+        ["deciding_overflow"] = evidence.DecidingOverflow,
         ["pop_tallies"] = Texts(evidence.PopTallies),
     };
 

@@ -141,6 +141,237 @@ public sealed class NetworkRecoveryCardTests : NetworkRecoveryTestBase
         Assert.Equal(1, fixture.Status.PathRecovery.Attempts);
     }
 
+    /// <summary>
+    /// Owner 2026-12-03. The player turns on an accelerator or 梯子 after logging in: its card comes up,
+    /// and the game may already hold a connection over it. The session that is decoding the game takes
+    /// the card in place instead of being replaced, so the connection it was decoding keeps decoding and
+    /// nothing in flight is closed; no recovery episode starts. A connection already open over the new
+    /// card had its handshake missed: it counts with those held at start, so while it is in use the
+    /// player is told to log in again.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADecodingSessionTakesACardThatComesUpInsteadOfBeingReplaced(bool gameAlreadyUsesTheCard)
+    {
+        using var fixture = new Fixture();
+        var opened = new List<string>();
+        fixture.NativeReaders = binding => new ScriptedNativeReader(() => opened.Add(binding.AdapterId));
+        fixture.Start();
+        var original = fixture.Source;
+        original.Inner.PushOpcode(0x142);
+
+        fixture.Adapters.Add("accel", "198.18.0.1");
+        if (gameAlreadyUsesTheCard)
+        {
+            fixture.Tcp.With(Fixture.FirstPid, "192.0.2.10", "198.18.0.1");
+            original.ConnectionsOnAddedPaths = 1;
+            original.Inner.IngressCounters = new CaptureIngressCounters(GameConnectionsNow: 2, GameConnectionsReadable: 1);
+        }
+        fixture.Notify(100);
+        fixture.Tick(2_100);
+        fixture.Tick(17_100);
+        fixture.Tick(40_000);
+
+        Assert.Single(fixture.Sources);
+        Assert.Equal(0, original.Inner.StopCount);
+        Assert.Equal(CaptureControllerState.Running, fixture.Controller.State);
+        Assert.DoesNotContain(fixture.Lifecycle.Events, entry => entry.StartsWith("stopped:", StringComparison.Ordinal));
+        Assert.Equal(PathRecoverySnapshot.None, fixture.Status.PathRecovery);
+        Assert.Equal(new[] { "wifi", "accel" }, opened);
+        Assert.Equal(new CapturePathStatus(2, 2, 0, false, false), original.PathStatus);
+        Assert.Equal(gameAlreadyUsesTheCard ? 1 : 0, fixture.Status.PreexistingConnections);
+        Assert.Equal(gameAlreadyUsesTheCard, fixture.Status.Warnings.Any(warning =>
+            warning.Key == CollectorTexts.CaptureWarningPreexisting().Key));
+        original.Inner.PushOpcode(0x143);
+        Assert.Equal(2, fixture.Status.MessagesDecoded);
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. By the time the new card is seen the game has already left every card the
+    /// session reads: nothing the session holds can be saved, and an extended session would read
+    /// nothing and say nothing. It is replaced as before, and the new session plans the card.
+    /// </summary>
+    [Fact]
+    public void ADecodingSessionWhoseGameAlreadyLeftEveryReadCardIsReplacedNotExtended()
+    {
+        using var fixture = new Fixture();
+        fixture.NativeReaders = _ => new ScriptedNativeReader(() => { });
+        fixture.Start();
+        var original = fixture.Source;
+        original.Inner.PushOpcode(0x142);
+
+        fixture.Adapters.Add("accel", "198.18.0.1");
+        fixture.Tcp.With(Fixture.FirstPid, "198.18.0.1");
+        fixture.Notify(100);
+        fixture.Tick(2_100);
+        fixture.Tick(2_100);
+
+        Assert.Equal(1, original.Inner.StopCount);
+        Assert.Equal(1, original.PathStatus.CandidateInterfaces);
+        Assert.Equal(2, fixture.Sources.Count);
+        Assert.Contains(fixture.Plan.Bindings, binding => binding.AdapterId == "accel");
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. Only a session that has decoded the game has something to keep. One that has
+    /// not is still replaced when the game moves onto a card it does not plan, as before.
+    /// </summary>
+    [Fact]
+    public void ASessionThatNeverDecodedTheGameIsStillReplacedForACardThatComesUp()
+    {
+        using var fixture = new Fixture();
+        fixture.NativeReaders = _ => new ScriptedNativeReader(() => { });
+        fixture.Start();
+        var original = fixture.Source;
+
+        fixture.Adapters.Add("accel", "198.18.0.1");
+        fixture.Tcp.With(Fixture.FirstPid, "198.18.0.1");
+        fixture.Notify(100);
+        fixture.Tick(2_100);
+        fixture.Tick(2_100);
+
+        Assert.Equal(1, original.Inner.StopCount);
+        Assert.Equal(2, fixture.Sources.Count);
+        Assert.Contains(fixture.Plan.Bindings, binding => binding.AdapterId == "accel");
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. Npcap lists a card that has just come up a moment later. The decoding session
+    /// does not plan it as a closed path then: the next inspection offers it again and it opens beside
+    /// the others, still without a replacement.
+    /// </summary>
+    [Fact]
+    public void ACardNpcapDoesNotYetListJoinsTheDecodingSessionAtALaterInspection()
+    {
+        using var fixture = new Fixture();
+        var listed = false;
+        fixture.NativeReaders = binding => new ScriptedNativeReader(() =>
+        {
+            if (binding.AdapterId == "accel" && !listed) throw NpcapPacketReader.AdapterListChanged("accel");
+        });
+        fixture.Start();
+        var original = fixture.Source;
+        original.Inner.PushOpcode(0x142);
+
+        fixture.Adapters.Add("accel", "198.18.0.1");
+        fixture.Notify(100);
+        fixture.Tick(2_100);
+
+        Assert.Equal(new CapturePathStatus(1, 1, 0, false, false), original.PathStatus);
+
+        listed = true;
+        fixture.Tick(17_100);
+
+        Assert.Single(fixture.Sources);
+        Assert.Equal(0, original.Inner.StopCount);
+        Assert.Equal(new CapturePathStatus(2, 2, 0, false, false), original.PathStatus);
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. 「重新检测网卡」 used to list the cards and nothing else, so after the recovery
+    /// ran out it changed nothing. It now arms the recovery again: a planned card that could not be
+    /// opened is retried at once with a fresh budget, where a network notification alone retries nothing.
+    /// </summary>
+    [Fact]
+    public void ARescanAfterRecoveryRanOutRetriesTheCardThatCouldNotBeOpened()
+    {
+        using var fixture = new Fixture();
+        fixture.Start();
+        fixture.Source.OpenFailures = 1;
+        fixture.NewSourceOpenFailures = 1;
+        fixture.Source.Inner.IngressCounters = new CaptureIngressCounters(RawPackets: 900, UnconfirmedTuples: 4);
+        foreach (var now in new long[] { 61_000, 61_000, 91_000, 91_000, 121_000, 121_000, 181_000 }) fixture.Tick(now);
+        Assert.Equal(PathRecoveryState.Failed, fixture.Status.PathRecovery.State);
+        fixture.Notify(200_000);
+        fixture.Tick(202_000);
+        Assert.Equal(4, fixture.Sources.Count);
+
+        fixture.Controller.RescanNetworkPaths();
+        fixture.Tick(203_000);
+        fixture.Tick(203_000);
+
+        Assert.Equal(5, fixture.Sources.Count);
+        Assert.Equal(CaptureControllerState.Running, fixture.Controller.State);
+        AssertRecovering(fixture.Status, 1);
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. With no unopened card a rescan has nothing to retry: re-arming the recovery
+    /// would only swap "log in again" for "searching" for two minutes. The exhausted recovery and its
+    /// hint stay as they are.
+    /// </summary>
+    [Fact]
+    public void ARescanLeavesARecoveryNoUnopenedCardCanEndAsItIs()
+    {
+        using var fixture = new Fixture();
+        fixture.Start();
+        fixture.ExhaustSilentRecovery();
+        var failed = fixture.Status;
+        Assert.Equal(PathRecoveryState.Failed, failed.PathRecovery.State);
+
+        fixture.Controller.RescanNetworkPaths();
+        fixture.Tick(167_000);
+        fixture.Tick(170_000);
+
+        Assert.Equal(PathRecoveryState.Failed, fixture.Status.PathRecovery.State);
+        Assert.Equal(failed.Hint, fixture.Status.Hint);
+        Assert.Single(fixture.Sources);
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. After its quick retries, a start waiting for a card Npcap does not list waits
+    /// thirty seconds between tries; a rescan tries at the next poll.
+    /// </summary>
+    [Fact]
+    public void ARescanWhileIdleTriesTheStartAtTheNextPoll()
+    {
+        using var fixture = new Fixture();
+        fixture.Adapters.Add("accel", "10.24.0.2");
+        fixture.Adapters.Route("accel");
+        fixture.Tcp.With(Fixture.FirstPid);
+        var listed = false;
+        fixture.NativeReaders = binding => new ScriptedNativeReader(() =>
+        {
+            if (binding.AdapterId == "accel" && !listed) throw NpcapPacketReader.AdapterListChanged("accel");
+        });
+        for (var tick = 1; tick <= CaptureController.AdapterMissingQuickRetries + 1; tick++) fixture.Tick(tick * 1_000);
+        var attempts = fixture.FactoryAttempts;
+        listed = true;
+        fixture.Tick(10_000);
+        Assert.Equal(attempts, fixture.FactoryAttempts);
+        Assert.Equal(CaptureControllerState.Idle, fixture.Controller.State);
+
+        fixture.Controller.RescanNetworkPaths();
+        fixture.Tick(11_000);
+
+        Assert.Equal(CaptureControllerState.Running, fixture.Controller.State);
+        Assert.Equal("accel", fixture.Status.AdapterId);
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. A rescan tears nothing down: a session that reads the game, or one the player
+    /// started on a card of their choosing, is left exactly as it was.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("wifi")]
+    public void ARescanLeavesAReadingOrHandPickedSessionAlone(string? adapterId)
+    {
+        using var fixture = new Fixture();
+        fixture.Start(adapterId);
+        fixture.Source.Inner.PushOpcode(0x142);
+
+        fixture.Controller.RescanNetworkPaths();
+        fixture.Tick(1_000);
+        fixture.Tick(2_100);
+        fixture.Tick(17_100);
+
+        Assert.Single(fixture.Sources);
+        Assert.Equal(0, fixture.Source.Inner.StopCount);
+        Assert.Equal(PathRecoverySnapshot.None, fixture.Status.PathRecovery);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

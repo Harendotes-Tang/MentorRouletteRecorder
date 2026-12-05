@@ -468,6 +468,17 @@ public sealed partial class LiveProtocolPipeline :
         }
     }
 
+    /// <summary>Reports whether the live state machine is still tracking this run.</summary>
+    /// <param name="runId">Persisted record identity.</param>
+    public bool IsTrackingRun(string runId)
+    {
+        lock (_gate)
+        {
+            var machine = _processor?.Machine;
+            return machine is not null && !IsTerminal(machine.State) && machine.CurrentRunId == runId;
+        }
+    }
+
     /// <summary>Returns the current run without exposing mutable state-machine objects.</summary>
     public LiveRunSnapshot GetCurrentRun()
     {

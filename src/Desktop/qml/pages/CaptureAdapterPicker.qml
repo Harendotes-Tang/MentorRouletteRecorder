@@ -67,7 +67,7 @@ Card {
     /// rediscovery (CaptureController.RediscoverNetworkPaths), so nothing else
     /// is asked of it.
     function choose(adapterId) {
-        Runtime.app.updateCaptureSetting("adapter_id", adapterId.length > 0 ? adapterId : null)
+        Runtime.app.updateCaptureSetting("adapter_id", adapterId)
         Runtime.app.captureAdapterId = adapterId
     }
 
@@ -234,8 +234,8 @@ Card {
             objectName: "captureAdapterAutoButton"
             compact: true
             text: qsTr("改回自动选择")
-            enabled: picker.writable
-            onClicked: picker.choose("")
+            enabled: picker.writable && !Runtime.app.validationActive && !Runtime.app.captureCommandBusy
+            onClicked: Runtime.app.resetCaptureAdapterPreference()
         }
     }
 }

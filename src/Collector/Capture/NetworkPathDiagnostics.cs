@@ -79,8 +79,14 @@ public sealed class NetworkPathInspector
     /// not hold the capture state gate: native queries execute synchronously on a cache miss.
     /// An absent/invalid PID is unmeasured, not a claim that the game has no connection.
     /// </summary>
+    /// <param name="readAdapterIds">
+    /// Normalised identities of every card the running capture reads; a connection on any of them is
+    /// on a read path, not on "another card" (owner 2026-12-03). Null when only
+    /// <paramref name="selectedAdapterId"/> is known.
+    /// </param>
     public NetworkPathDiagnosticsSnapshot Inspect(
-        int? gameProcessId, string? selectedAdapterId, CapturePathStatus? captureStatus = null)
+        int? gameProcessId, string? selectedAdapterId, CapturePathStatus? captureStatus = null,
+        IReadOnlyCollection<string>? readAdapterIds = null)
     {
         if (gameProcessId is not > 0)
         {
@@ -112,7 +118,7 @@ public sealed class NetworkPathInspector
         }
 
         return Classify(measurement.Tables, measurement.Adapters, measurement.AdapterQuery,
-            selectedAdapterId, captureStatus);
+            selectedAdapterId, captureStatus, readAdapterIds);
     }
 
     private ProcessNetworkConnectionTables ReadConnections(int processId)
@@ -200,8 +206,10 @@ public sealed class NetworkPathInspector
         IReadOnlyList<AdapterInfo> adapters,
         NetworkQueryStatus adapterQuery,
         string? selectedAdapterId,
-        CapturePathStatus? captureStatus = null)
+        CapturePathStatus? captureStatus = null,
+        IReadOnlyCollection<string>? readAdapterIds = null)
     {
+        var read = new HashSet<string>(readAdapterIds ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         var ipv4Complete = tables.IPv4.Status == NetworkQueryStatus.Success;
         var ipv6Complete = tables.IPv6.Status == NetworkQueryStatus.Success;
         var adaptersComplete = adapterQuery == NetworkQueryStatus.Success;
@@ -232,7 +240,8 @@ public sealed class NetworkPathInspector
             {
                 unmapped++;
             }
-            else if (matches.Any(adapter => string.Equals(adapter.Id, selectedAdapterId, StringComparison.OrdinalIgnoreCase)))
+            else if (matches.Any(adapter => string.Equals(adapter.Id, selectedAdapterId, StringComparison.OrdinalIgnoreCase) ||
+                read.Contains(CapturePathPlan.NormalizeIdentity(adapter.Id))))
             {
                 selected++;
             }

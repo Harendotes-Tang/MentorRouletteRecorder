@@ -92,30 +92,38 @@ Rectangle {
 
         Repeater {
             model: sheet.runs
-            Column {
+            Rectangle {
                 id: record
                 required property var run
+                required property int index
                 width: body.width
+                height: recordContents.implicitHeight
+                color: sheet.host.recordBackground(record.index)
                 opacity: run.soft_deleted ? 0.45 : 1
 
-                HistoryRunCells {
+                Column {
+                    id: recordContents
                     width: parent.width
-                    height: sheet.host.rowHeight
-                    run: record.run
-                    layout: sheet.layout
-                    host: sheet.host
-                    interactive: false
-                }
-                Loader {
-                    width: parent.width
-                    active: sheet.host.reflectionShown(record.run)
-                    sourceComponent: HistoryReflectionNote {
-                        bodyName: "historyShareReflection_" + record.run.run_id
-                        reflectionText: record.run.reflection.text
-                        leftInset: 16
+
+                    HistoryRunCells {
+                        width: parent.width
+                        height: sheet.host.rowHeight
+                        run: record.run
+                        layout: sheet.layout
+                        host: sheet.host
+                        interactive: false
                     }
+                    Loader {
+                        width: parent.width
+                        active: sheet.host.reflectionShown(record.run)
+                        sourceComponent: HistoryReflectionNote {
+                            bodyName: "historyShareReflection_" + record.run.run_id
+                            reflectionText: record.run.reflection.text
+                            leftInset: 24
+                        }
+                    }
+                    Rectangle { width: parent.width; height: 1; color: Theme.border }
                 }
-                Rectangle { width: parent.width; height: 1; color: Theme.border }
             }
         }
 

@@ -166,6 +166,8 @@ QJsonObject IpcBackend::buildRequestForTest(const QString &messageType,
         backend.updateCaptureSettings(objectArg(args, "changes"));
     } else if (messageType == QLatin1String("ListCaptureAdapters")) {
         backend.listCaptureAdapters();
+    } else if (messageType == QLatin1String("RescanCapturePaths")) {
+        backend.rescanCapturePaths();
     } else if (messageType == QLatin1String("StartCapture")) {
         backend.startCapture(stringArg(args, "adapter_id"));
     } else if (messageType == QLatin1String("SelectGameProcess")) {

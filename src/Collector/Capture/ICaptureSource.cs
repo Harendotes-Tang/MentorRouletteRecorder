@@ -273,6 +273,20 @@ public interface ICaptureSource : IDisposable
     /// </summary>
     OodleSignatureUse SignatureUse => OodleSignatureUse.None;
 
+    /// <summary>
+    /// Starts reading further network paths in the running session, beside those it already reads.
+    /// Nothing already read is reopened, so the connections being decoded keep decoding: Oodle's
+    /// state is per connection and is lost with the session, which a replacement throws away
+    /// (owner 2026-12-03: an accelerator turned on mid-session must not cost the game data already
+    /// being read).
+    /// </summary>
+    /// <param name="added">Non-loopback paths the running session does not plan yet.</param>
+    /// <returns>
+    /// The paths the session plans now: opened, or planned as closed after an open failure. Empty
+    /// when none could be taken yet; null from a source that cannot extend, or is not running.
+    /// </returns>
+    IReadOnlyList<CaptureInterfaceBinding>? ExtendPaths(IReadOnlyList<CaptureInterfaceBinding> added) => null;
+
     /// <summary>Starts observing. Throws <c>CollectorException</c> when it cannot.</summary>
     /// <param name="options">Session and adapter selection.</param>
     /// <param name="observer">Receives messages, decode errors and faults.</param>

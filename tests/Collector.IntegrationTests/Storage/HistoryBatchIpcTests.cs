@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Domain.Queries;
+using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.IntegrationTests;
@@ -16,6 +18,121 @@ public sealed class HistoryBatchIpcTests
         ["action"] = action, ["reason"] = "批量IPC验证",
         ["runs"] = new JsonArray(runs.Select(run => (JsonNode)new JsonObject { ["run_id"] = run.Id, ["expected_revision"] = run.Revision }).ToArray()),
     };
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task RealPipe_CorrectRunMovesOneAutomaticRecordAndAccountsForItsCompletion(int overlap)
+    {
+        await using var fixture = ServerFixture.Start();
+        await using var client = await fixture.ConnectAsync();
+        var run = SeedAutomaticRun(fixture.Host, Region.Global);
+        var target = await CreateCorrectionTarget(client);
+        var request = Correction(run, target, overlap);
+        ContractSchema.Validate("$defs/CorrectRunRequest", request, "automatic region correction");
+        var requestId = Guid.NewGuid().ToString("D");
+        (await client.SendAsync("CorrectRun", request, requestId)).Require();
+        (await client.SendAsync("CorrectRun", request.DeepClone().AsObject(), requestId)).Require();
+
+        var moved = fixture.Host.Runs.Get(run.RunId)!;
+        Assert.Equal(Region.Cn, moved.Region);
+        Assert.Equal(target, moved.ProfileId);
+        Assert.Equal(RunSource.AutoNetwork, moved.Source);
+        Assert.Equal(run.CaptureSessionId, moved.CaptureSessionId);
+        Assert.Equal(Region.Global, new CaptureSessionRepository(fixture.Host.Database).Get(moved.CaptureSessionId!)!.Region);
+        Assert.Equal(run.Note, moved.Note);
+        Assert.Equal(2, moved.Revision);
+        var revision = fixture.Host.Revisions.GetAt(run.RunId, 2, transaction: null)!;
+        Assert.Contains(revision.Changes, change => change.Field == "region" && Equals(change.OldValue, "GLOBAL"));
+        Assert.Contains(revision.Changes, change => change.Field == "profile_id");
+        Assert.Equal(0, fixture.Host.Statistics.GetDashboard(new RunFilter { ProfileId = run.ProfileId }).AchievementProgress);
+        Assert.Equal(4 - overlap, fixture.Host.Statistics.GetDashboard(new RunFilter { ProfileId = target }).AchievementProgress);
+        var profile = fixture.Host.Settings.Profiles.Find(target)!;
+        Assert.Equal(3 - overlap, profile.BaselineCompletedCount);
+        Assert.Equal(overlap, fixture.Host.Settings.ReadBaselineAudit(profile).Count(entry => entry.RequestId == requestId));
+    }
+
+    [Theory]
+    [InlineData("unfinished", ErrorCodes.BadRequest)]
+    [InlineData("deleted", ErrorCodes.BadRequest)]
+    [InlineData("wrong profile", ErrorCodes.BadRequest)]
+    [InlineData("stale baseline", ErrorCodes.RevisionConflict)]
+    [InlineData("stale revision", ErrorCodes.RevisionConflict)]
+    [InlineData("duplicate", ErrorCodes.BadRequest)]
+    [InlineData("duty edit", ErrorCodes.BadRequest)]
+    [InlineData("invalid overlap", ErrorCodes.BadRequest)]
+    public async Task RealPipe_AutomaticRegionCorrectionRejectsUnsafeChangesAtomically(string problem, string error)
+    {
+        await using var fixture = ServerFixture.Start();
+        await using var client = await fixture.ConnectAsync();
+        var run = SeedAutomaticRun(fixture.Host, Region.Global, finished: problem != "unfinished", deleted: problem == "deleted");
+        var target = await CreateCorrectionTarget(client);
+        var request = Correction(run, target, overlap: 1);
+        var assignment = request["changes"]!["region_assignment"]!;
+        switch (problem)
+        {
+            case "wrong profile": assignment["profile_id"] = run.ProfileId; break;
+            case "stale baseline": assignment["expected_baseline"] = 2; break;
+            case "stale revision": request["expected_revision"] = 2; break;
+            case "duplicate": SeedAutomaticRun(fixture.Host, Region.Cn, target); break;
+            case "duty edit": request["changes"]!["content_id"] = 5; break;
+            case "invalid overlap": request["changes"]!["contributes_to_goal"] = false; break;
+        }
+
+        Assert.Equal(error, (await client.SendAsync("CorrectRun", request)).ErrorCode);
+        Assert.Equal(run.Region, fixture.Host.Runs.Get(run.RunId)!.Region);
+        Assert.Equal(run.ProfileId, fixture.Host.Runs.Get(run.RunId)!.ProfileId);
+        Assert.Equal(1, fixture.Host.Runs.Get(run.RunId)!.Revision);
+        Assert.Equal(3, fixture.Host.Settings.Profiles.Find(target)!.BaselineCompletedCount);
+    }
+
+    private static async Task<long> CreateCorrectionTarget(PipeClient client) =>
+        (await client.SendAsync("CreateCharacterProfile", new JsonObject
+        {
+            ["region"] = "CN", ["display_name"] = "小号", ["goal_count"] = 100,
+            ["baseline_completed_count"] = 3, ["make_current"] = false,
+        })).Require()["profile_id"]!.GetValue<long>();
+
+    private static JsonObject Correction(MentorRun run, long profileId, int overlap) => new()
+    {
+        ["run_id"] = run.RunId, ["expected_revision"] = 1, ["reason"] = "核对实际区服",
+        ["changes"] = new JsonObject
+        {
+            ["region_assignment"] = new JsonObject
+            {
+                ["region"] = "CN", ["profile_id"] = profileId, ["expected_baseline"] = 3,
+                ["baseline_overlap"] = overlap,
+            },
+        },
+    };
+
+    private static MentorRun SeedAutomaticRun(CollectorHost host, Region region, long? profileId = null,
+        bool finished = true, bool deleted = false) => host.Database.RunInTransaction(tx =>
+    {
+        var at = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
+        var sessionId = Guid.NewGuid().ToString("D");
+        new CaptureSessionRepository(host.Database).Insert(new CaptureSession
+        {
+            CaptureSessionId = sessionId, StartedAtUtc = at.AddMinutes(-1), Region = region,
+            CollectorVersion = Program.Version, ProfileStatus = ProfileStatus.Unverified,
+        }, tx);
+        var run = new MentorRun
+        {
+            RunId = Guid.NewGuid().ToString("D"), Revision = 1, CaptureSessionId = sessionId,
+            Source = RunSource.AutoNetwork, Region = region, ContentId = 1, JobId = 19, MentorRouletteId = 42,
+            ProfileId = profileId ?? host.Settings.GetAchievementSettings(tx, region).ProfileId,
+            MatchedAtUtc = at, EnteredAtUtc = at, EndedAtUtc = finished ? at.AddMinutes(12) : null,
+            Result = finished ? RunResult.Completed : RunResult.Unknown, ContributesToGoal = true,
+            Note = "原有备注", SoftDeleted = deleted, CreatedAtUtc = at, UpdatedAtUtc = at,
+        };
+        host.Runs.Insert(run, tx);
+        host.Revisions.Append(new RunRevision
+        {
+            RevisionId = Guid.NewGuid().ToString("D"), RunId = run.RunId, Revision = 1,
+            ChangedAtUtc = at, ChangeKind = ChangeKind.CreateAuto, Actor = RevisionActor.System, Changes = [],
+        }, tx);
+        return run;
+    });
 
     [Theory]
     [InlineData(0)]

@@ -28,7 +28,7 @@
     "MessageType": {
       "type": "string",
       "enum": [
-        "GetVersion", "GetStatus", "GetCaptureStatus", "ListCaptureAdapters", "StartCapture", "SelectGameProcess",
+        "GetVersion", "GetStatus", "GetCaptureStatus", "ListCaptureAdapters", "RescanCapturePaths", "StartCapture", "SelectGameProcess",
         "StopCapture", "GetProtocolProfileStatus", "GetCurrentRun", "QueryRuns", "QueryHistorySelection", "StageHistorySelection",
         "QueryRunCalendarDays", "GetDashboardStats",
         "GetDungeonStats", "GetJobStats", "GetResultStats", "CreateManualRun", "CorrectRun",
@@ -1209,6 +1209,7 @@
         { "if": { "properties": { "message_type": { "const": "GetStatus" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/EmptyPayload" } } } },
         { "if": { "properties": { "message_type": { "const": "GetCaptureStatus" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/EmptyPayload" } } } },
         { "if": { "properties": { "message_type": { "const": "ListCaptureAdapters" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/EmptyPayload" } } } },
+        { "if": { "properties": { "message_type": { "const": "RescanCapturePaths" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/EmptyPayload" } } } },
         { "if": { "properties": { "message_type": { "const": "StartCapture" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/StartCaptureRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "SelectGameProcess" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/SelectGameProcessRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "StopCapture" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/EmptyPayload" } } } },
@@ -1695,6 +1696,18 @@
             "result": { "$ref": "#/$defs/RunResult" },
             "contributes_to_goal": { "type": "boolean" },
             "note": { "type": ["string", "null"], "maxLength": 1000 },
+            "region_assignment": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["region", "profile_id", "expected_baseline", "baseline_overlap"],
+              "description": "Moves one finished automatic run to a different region and character in the same revision.",
+              "properties": {
+                "region": { "enum": ["CN", "TC", "GLOBAL"] },
+                "profile_id": { "type": "integer", "minimum": 1 },
+                "expected_baseline": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+                "baseline_overlap": { "type": "integer", "minimum": 0, "maximum": 1 }
+              }
+            },
             "joined_in_progress": { "type": ["boolean", "null"], "description": "How the duty was entered; null sets it back to not known. Filling a null is not a correction (manually_corrected stays), overruling a recorded value is." },
             "pending_review": {
               "type": "boolean",
@@ -2238,6 +2251,7 @@
         { "if": { "properties": { "message_type": { "const": "GetStatus" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/GetStatus" } } } },
         { "if": { "properties": { "message_type": { "const": "GetCaptureStatus" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/GetCaptureStatus" } } } },
         { "if": { "properties": { "message_type": { "const": "ListCaptureAdapters" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/ListCaptureAdapters" } } } },
+        { "if": { "properties": { "message_type": { "const": "RescanCapturePaths" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/RescanCapturePaths" } } } },
         { "if": { "properties": { "message_type": { "const": "SelectGameProcess" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/SelectGameProcess" } } } },
         { "if": { "properties": { "message_type": { "const": "StartCapture" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/StartCapture" } } } },
         { "if": { "properties": { "message_type": { "const": "StopCapture" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/StopCapture" } } } },
@@ -2315,6 +2329,7 @@
       "GetStatus": { "$ref": "#/$defs/ResponsePayloads/$defs/GetStatus" },
       "GetCaptureStatus": { "$ref": "#/$defs/ResponsePayloads/$defs/GetCaptureStatus" },
       "ListCaptureAdapters": { "$ref": "#/$defs/ResponsePayloads/$defs/ListCaptureAdapters" },
+      "RescanCapturePaths": { "$ref": "#/$defs/ResponsePayloads/$defs/RescanCapturePaths" },
       "SelectGameProcess": { "$ref": "#/$defs/ResponsePayloads/$defs/SelectGameProcess" },
       "StartCapture": { "$ref": "#/$defs/ResponsePayloads/$defs/StartCapture" },
       "StopCapture": { "$ref": "#/$defs/ResponsePayloads/$defs/StopCapture" },
@@ -2399,6 +2414,7 @@
           }
         },
         "GetStatus": { "$ref": "#/$defs/CollectorStatus" }, "GetCaptureStatus": { "$ref": "#/$defs/CaptureStatus" },
+        "RescanCapturePaths": { "$ref": "#/$defs/CaptureStatus", "description": "「重新检测网卡」: the capture inspects its network paths again at the next poll and retries a recovery that ran out; nothing is torn down. The status as read right after the request." },
         "ListCaptureAdapters": {
           "type": "object",
           "additionalProperties": false,

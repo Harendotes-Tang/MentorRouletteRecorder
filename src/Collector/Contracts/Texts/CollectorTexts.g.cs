@@ -413,9 +413,9 @@ public static partial class CollectorTexts
     public static UserText CaptureHintMidstream() =>
         new("capture.hint.midstream", "已连接游戏，但一直读不到有效数据，可能漏掉了连接开始时的信息。可在方便时登出到标题画面再重新登录（不用关闭游戏），让软件尝试捕获新连接。若仍无记录，请导出诊断报告。");
 
-    /// <summary><c>capture.hint.midstream_reconnected</c>: 你已经重新连接过游戏，但软件仍未读到可用数据。请保留当前加速器设置，导出诊断报告以继续排查。</summary>
+    /// <summary><c>capture.hint.midstream_reconnected</c>: 游戏的网络连接中途有过变化（例如开启了加速器或代理），软件还没读到新的游戏数据。请回到标题画面重新登录一次（不用关闭游戏）；重新登录几次仍读不到时，再导出诊断报告。</summary>
     public static UserText CaptureHintMidstreamReconnected() =>
-        new("capture.hint.midstream_reconnected", "你已经重新连接过游戏，但软件仍未读到可用数据。请保留当前加速器设置，导出诊断报告以继续排查。");
+        new("capture.hint.midstream_reconnected", "游戏的网络连接中途有过变化（例如开启了加速器或代理），软件还没读到新的游戏数据。请回到标题画面重新登录一次（不用关闭游戏）；重新登录几次仍读不到时，再导出诊断报告。");
 
     /// <summary><c>capture.hint.no_ownership</c>: 看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。</summary>
     public static UserText CaptureHintNoOwnership() =>
@@ -721,9 +721,9 @@ public static partial class CollectorTexts
     public static UserText CaptureWarningPreexisting() =>
         new("capture.warning.preexisting", "软件开始读取时游戏已经登录，暂时读不到有效游戏数据。这部分游戏过程不会被记录，校准也会显得一直没进展。请保持本软件开启，回到游戏标题画面重新登录，再查看是否恢复记录。");
 
-    /// <summary><c>capture.warning.preexisting_reconnected</c>: 你已经重新连接过游戏，但软件仍然没能读到连接开始时的信息。请先关闭加速器、VPN 和正在进行的下载，再重启本软件后重试。</summary>
+    /// <summary><c>capture.warning.preexisting_reconnected</c>: 游戏的网络连接中途有过变化，软件还读不到这些连接上的数据。请回到标题画面重新登录一次（不用关闭游戏，也不用重启本软件）；重新登录几次仍不行时，再导出诊断报告。</summary>
     public static UserText CaptureWarningPreexistingReconnected() =>
-        new("capture.warning.preexisting_reconnected", "你已经重新连接过游戏，但软件仍然没能读到连接开始时的信息。请先关闭加速器、VPN 和正在进行的下载，再重启本软件后重试。");
+        new("capture.warning.preexisting_reconnected", "游戏的网络连接中途有过变化，软件还读不到这些连接上的数据。请回到标题画面重新登录一次（不用关闭游戏，也不用重启本软件）；重新登录几次仍不行时，再导出诊断报告。");
 
     /// <summary><c>capture.warning.profile_unverified</c>: 游戏数据正在读取中，但还没有确认当前游戏版本是否支持。暂时不能自动记录，期间可以先手动记录。</summary>
     public static UserText CaptureWarningProfileUnverified() =>
@@ -1801,6 +1801,14 @@ public static partial class CollectorTexts
     public static UserText MutationAlreadyDeleted() =>
         new("mutation.already_deleted", "该记录已经处于删除状态。");
 
+    /// <summary><c>mutation.automatic_region.duty_separate</c>: 请先保存区服与角色，再按目标区服更正副本。</summary>
+    public static UserText MutationAutomaticRegionDutySeparate() =>
+        new("mutation.automatic_region.duty_separate", "请先保存区服与角色，再按目标区服更正副本。");
+
+    /// <summary><c>mutation.automatic_region.needs_finished</c>: 只能更正已结束且未删除的自动记录的区服。</summary>
+    public static UserText MutationAutomaticRegionNeedsFinished() =>
+        new("mutation.automatic_region.needs_finished", "只能更正已结束且未删除的自动记录的区服。");
+
     /// <summary><c>mutation.duration_negative</c>: 时长不能为负数。</summary>
     public static UserText MutationDurationNegative() =>
         new("mutation.duration_negative", "时长不能为负数。");
@@ -1836,6 +1844,10 @@ public static partial class CollectorTexts
     /// <summary><c>mutation.revision_conflict</c>: 这条记录已在别处被修改，请刷新后重试。</summary>
     public static UserText MutationRevisionConflict() =>
         new("mutation.revision_conflict", "这条记录已在别处被修改，请刷新后重试。");
+
+    /// <summary><c>mutation.undo.automatic_region</c>: 区服更正无法直接撤销。需要再次变更区服时，请使用手动修正。</summary>
+    public static UserText MutationUndoAutomaticRegion() =>
+        new("mutation.undo.automatic_region", "区服更正无法直接撤销。需要再次变更区服时，请使用手动修正。");
 
     /// <summary><c>mutation.undo.bad_history_value</c>: 修订记录中的历史值类型异常，已拒绝撤销以免写入错误数据。</summary>
     public static UserText MutationUndoBadHistoryValue() =>

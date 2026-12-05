@@ -31,6 +31,7 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
+        visible: !step.wizard.canCorrectRegion
         FieldLabel { text: qsTr("记录区服") }
         StyledComboBox {
             objectName: "manualRunRegion"
@@ -45,6 +46,95 @@ ColumnLayout {
             }
             onActivated: function(index) { step.wizard.selectRegion(model[index].value) }
             Accessible.name: qsTr("记录区服")
+        }
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: step.wizard.canCorrectRegion
+        spacing: 8
+
+        RowLayout {
+            Layout.fillWidth: true
+            FieldLabel { text: qsTr("记录区服") }
+            StyledComboBox {
+                id: regionCorrection
+                objectName: "correctRunRegion"
+                readonly property var regionChoices: [{ value: "", text: step.wizard.recordRegionText }].concat(
+                    step.wizard.regionOptions.filter(option => option.value !== "UNKNOWN"
+                                                     && option.value !== step.wizard.recordRegion))
+                readonly property int selectedIndex: Math.max(0, regionChoices.findIndex(
+                    option => option.value === step.wizard.assignmentRegion))
+                Layout.fillWidth: true
+                model: regionChoices
+                textRole: "text"
+                valueRole: "value"
+                keepsRowAcrossLanguages: false
+                currentIndex: selectedIndex
+                Accessible.name: qsTr("记录区服")
+                onActivated: function(index) {
+                    step.wizard.selectAssignmentRegion(valueAt(index))
+                    regionCorrection.currentIndex = Qt.binding(function() { return regionCorrection.selectedIndex })
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: step.wizard.hasRegionAssignment
+            FieldLabel { text: qsTr("目标角色") }
+            Loader {
+                id: destination
+                readonly property CharacterSelector selector: item as CharacterSelector
+                Layout.fillWidth: true
+                active: step.wizard.hasRegionAssignment
+                sourceComponent: CharacterSelector {
+                    objectName: "correctRunProfile"
+                    region: step.wizard.assignmentRegion
+                    selection: step.wizard.assignmentProfileId
+                    includeAll: true
+                    allLabel: qsTr("请选择目标角色")
+                    Accessible.name: qsTr("目标角色")
+                    onProfilePicked: function(profileId) { step.wizard.selectAssignmentProfile(profileId) }
+                }
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: !!destination.selector && destination.selector.profiles.length === 0
+            text: qsTr("目标区服还没有角色，可在「设置 › 成就」中添加。")
+            textFormat: Text.PlainText
+            color: Theme.textSecondary
+            wrapMode: Text.WordWrap
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: step.wizard.assignmentBaselineChanged
+            text: step.wizard.assignmentProgressText
+            textFormat: Text.PlainText
+            color: Theme.orangeText
+            wrapMode: Text.WordWrap
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: step.wizard.assignmentHasDutyEdit
+            text: qsTranslate("EditRunDialog", "请先保存区服与角色，再按目标区服更正副本。")
+            textFormat: Text.PlainText
+            color: Theme.orangeText
+            wrapMode: Text.WordWrap
+        }
+
+        SelectionCheckBox {
+            objectName: "correctRunBaselineOverlap"
+            Layout.fillWidth: true
+            visible: step.wizard.assignmentCanOverlap
+            text: qsTr("该场通关已包含在目标起始次数（%1）中")
+                  .arg(step.wizard.assignmentExpectedBaseline)
+            checked: step.wizard.assignmentBaselineIncludesRun
+            onToggled: step.wizard.assignmentBaselineIncludesRun = checked
         }
     }
 

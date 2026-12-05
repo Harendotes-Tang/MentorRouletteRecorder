@@ -178,13 +178,20 @@ public sealed partial class RunMutationService
             command.ExpectedRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
             MutationSnapshotCodec.Canonical(command.Changes),
             reason);
+        var assignment = command.RegionAssignment;
+        if (assignment is not null)
+            fingerprint = MutationSnapshotCodec.Fingerprint(fingerprint, System.Text.Json.JsonSerializer.Serialize(assignment));
 
         return Apply(command.RequestId, "CorrectRun", fingerprint, tx =>
         {
             var before = Load(command.RunId, tx);
             RequireRevision(before, command.ExpectedRevision);
 
-            if (command.Changes.IsEmpty)
+            if (assignment is not null && (command.Changes.Has(RunFields.ContentId)
+                || command.Changes.Has(RunFields.DutyName) || command.Changes.Has(RunFields.DutyCategory)))
+                throw CollectorException.BadRequest(CollectorTexts.MutationAutomaticRegionDutySeparate(), "region_assignment");
+
+            if (command.Changes.IsEmpty && assignment is null)
             {
                 throw new CollectorException(
                     ErrorCodes.NoChanges, CollectorTexts.MutationNoChanges(), field: "changes");
@@ -195,6 +202,12 @@ public sealed partial class RunMutationService
                 || patched.EndedAtUtc != before.EndedAtUtc;
             var candidate = RunMutationValidation.ValidateFinalValue(
                 patched, command.Changes.Has(RunFields.DurationMs), durationEndpointsChanged);
+            CharacterProfile? destination = null;
+            if (assignment is not null)
+            {
+                destination = InspectAutomaticRegionCorrection(before, candidate, assignment, tx);
+                candidate = candidate with { Region = destination.Region, ProfileId = destination.ProfileId };
+            }
 
             // Only an outcome decision or an explicit acknowledgement resolves review; a
             // note/job/time correction leaves an unknown outcome to be reviewed. Confirming
@@ -233,10 +246,13 @@ public sealed partial class RunMutationService
 
             // Saying how a pending run went, or filling a field the software left blank, corrects
             // nothing (RunMutationRules.OverrulesTheRecord). The revision is written either way.
-            return Commit(
+            var snapshot = Commit(
                 before, candidate, ChangeKind.Correct, reason, command.RequestId, fingerprint, tx,
                 markCorrected: RunMutationRules.OverrulesTheRecord(before, RunMutationRules.Diff(before, candidate)),
                 clearPendingReview: acknowledgesReview);
+            if (assignment is not null && destination is not null)
+                FinishAutomaticRegionCorrection(before.RunId, destination, assignment, command.RequestId, tx);
+            return snapshot;
         });
     }
 
@@ -284,7 +300,8 @@ public sealed partial class RunMutationService
                 ?? throw CollectorException.NotFound(command.RunId);
             if (target.Changes.Any(change => change.Field == RunAuditFields.Region))
                 throw new CollectorException(ErrorCodes.UndoNotAllowed,
-                    CollectorTexts.MutationUndoRegionMigration(), field: "expected_revision");
+                    before.Source == RunSource.AutoNetwork ? CollectorTexts.MutationUndoAutomaticRegion()
+                        : CollectorTexts.MutationUndoRegionMigration(), field: "expected_revision");
 
             if (target.Actor == RevisionActor.System && (target.Reason == Import.ImportedHistoryMaintenance.AuditReason ||
                 target.Changes.Any(change => change.Field == "source")))

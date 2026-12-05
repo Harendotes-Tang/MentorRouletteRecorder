@@ -1,5 +1,28 @@
 # IPC 契约变更记录 / IPC contract changelog
 
+## 2026-12-05 · 已结束自动记录的单条区服更正
+
+- `CorrectRun.changes` 可带 `region_assignment`，同时指定目标 `region` 和 `profile_id`，并提供 `expected_baseline` 与 `baseline_overlap`。
+  采集服务验证记录已结束、目标档案与区服一致，并在同一事务写入新归属、修订和已确认的起始次数扣减。原抓包会话继续保留当时识别的区服。
+- 「捕获诊断」的「改回自动选择」使用现有 `UpdateCaptureSettings`，以 `adapter_id: null` 清除已保存的偏好。
+
+## 2026-12-03 · 重新检测网络路径；网络路径按读取中的网卡判断
+
+- 新增业务消息 `RescanCapturePaths`（请求负载为空，应答为 `$defs/CaptureStatus`），供「重新检测网卡」使用。
+  采集服务尽快重新检查网络路径（与网络变化通知相同）。运行中的自动会话恢复已用尽（`path_recovery.state = FAILED`）且仍有打不开的
+  计划网卡时，恢复以新的次数预算重新开始，那张网卡会再次尝试（仍受 30 秒替换间隔限制）；没有打不开的网卡时恢复状态不变。
+  抓包空闲、正在等待自动跟随的重试间隔时，下一次轮询即尝试启动；故障退避不受影响。
+  不结束任何正在运行的会话，不改变玩家手动选择的网卡。此前该按钮只发送 `ListCaptureAdapters`，不改变任何状态。
+- `CaptureStatus.network_path`：`kind`、`selected_interface_connections` 与 `other_interface_connections` 中的「所选网卡」
+  改为本次会话正在读取的全部网卡（计划中且读取器已打开），不再只指 `adapter_id` 一张。游戏连接位于任何一张正在读取的网卡上时
+  计为 `SELECTED_INTERFACE`；`OTHER_INTERFACE` 只表示游戏连接所在的网卡没有被读取。字段形状不变。
+- 已解出游戏报文、仍在读取游戏的自动会话在运行中出现新网卡（例如开启加速器或梯子）时，把新网卡加入当前读取，不再整体替换会话；
+  `CaptureStatus.network_path` 的 `candidate_interfaces`、`capture_interfaces` 与 `capture_open_failures` 随之增长。
+  新网卡打开时游戏已经经它建立的连接计入 `preexisting_connections`。游戏已离开会话读取的每一张网卡、从未解出游戏报文的会话、
+  显式选择的网卡、回环路径以及其他非纯新增的路径变化，仍按原有规则替换（[capture-diagnostics.md](../docs/capture-diagnostics.md) §4）。
+- 文本目录：`capture.hint.midstream_reconnected` 与 `capture.warning.preexisting_reconnected` 改写为先回到标题画面重新登录、
+  重新登录几次仍不行再导出诊断报告，不再要求保留加速器设置或重启本软件；键名与参数不变。
+
 ## 2026-12-02 · 审查修复：副本阶段、投稿逐条拒收、延后应答分组与读循环等待上限
 
 - 契约形状不变（`ipc-v1.schema.json` 未改动），只有取值、错误情形与文本目录变化。

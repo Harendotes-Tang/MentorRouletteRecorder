@@ -3778,7 +3778,8 @@ BackendReply *MockBackend::request(const QString &messageType, const QJsonObject
         result.insert(QStringLiteral("build_id"), QStringLiteral("phase1-mock"));
     } else if (messageType == QLatin1String("GetStatus")) {
         result = collectorStatus();
-    } else if (messageType == QLatin1String("GetCaptureStatus")) {
+    } else if (messageType == QLatin1String("GetCaptureStatus")
+               || messageType == QLatin1String("RescanCapturePaths")) {
         result = captureStatus();
     } else if (messageType == QLatin1String("GetCaptureValidationStatus")) {
         result = captureValidationStatus();

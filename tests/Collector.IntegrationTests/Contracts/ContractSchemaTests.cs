@@ -57,7 +57,7 @@ public sealed class ContractSchemaTests
             // -- read-only messages -------------------------------------------------------
             foreach (var messageType in new[]
                      {
-                         "GetVersion", "GetStatus", "GetCaptureStatus", "ListCaptureAdapters",
+                         "GetVersion", "GetStatus", "GetCaptureStatus", "ListCaptureAdapters", "RescanCapturePaths",
                          "GetProtocolProfileStatus", "GetCurrentRun",
                          "GetCaptureValidationStatus", "StopCaptureValidation", "GetCalibrationEvidence", "GetTemplateObservation",
                      })

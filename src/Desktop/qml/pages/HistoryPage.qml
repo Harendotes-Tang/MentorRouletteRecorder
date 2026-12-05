@@ -32,6 +32,9 @@ Item {
     readonly property int reflectionPreviewLines: 3
     readonly property bool tableToolsInline: page.width >= 1000
     readonly property bool reflectionsOffered: !!page.columnLayout.marks
+    function recordBackground(rowIndex: int): color {
+        return rowIndex % 2 === 0 ? "transparent" : Theme.fill
+    }
     function reflectionShown(run) {
         return page.reflectionsOffered && !!(run.reflection && run.reflection.text)
             && (page.reflectionPreviews || page.expandedReflections[run.run_id] === true)
@@ -1211,7 +1214,7 @@ Item {
                     id: rowRepeater
                     model: Runtime.app.runs
 
-                    delegate: Item {
+                    delegate: Rectangle {
                         id: runRow
 
                         required property var run
@@ -1223,6 +1226,13 @@ Item {
 
                         Layout.fillWidth: true
                         Layout.preferredHeight: page.rowHeight + (reflectionPanel.active ? reflectionPanel.implicitHeight : 0)
+                        color: {
+                            if (runRow.selected || rowTap.pressed)
+                                return Theme.accentMuted
+                            if (rowHover.hovered)
+                                return Theme.fillStrong
+                            return page.recordBackground(runRow.index)
+                        }
                         opacity: (run.soft_deleted ? 0.45 : 1) * rowEntrance.opacity
                         transform: Translate { y: rowEntrance.dy }
 
@@ -1239,17 +1249,12 @@ Item {
                             function onRowsEntering() { runRow.playEntrance() }
                         }
 
-                        Rectangle {
+                        Item {
                             id: rowSurface
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.top: parent.top
                             height: page.rowHeight
-                            color: runRow.selected || rowTap.pressed
-                                   ? Theme.accentMuted
-                                   : (rowHover.hovered
-                                      ? (Theme.eorzea ? Theme.fill : Theme.insetBackground)
-                                      : "transparent")
 
                             HoverHandler { id: rowHover }
                             TapHandler {

@@ -92,6 +92,7 @@ public:
     /// answers. False (the default): answered with an empty object, a Collector that does
     /// not take the change, which aBlockedVerifiedBuildIsNotStartingToListen relies on.
     bool acceptWrites = false;
+    bool refuseWrites = false;
 
     QString backendName() const override { return QStringLiteral("mock"); }
     bool isConnected() const override { return true; }
@@ -110,7 +111,9 @@ public:
         }
         else if (type == QLatin1String("UpdateCaptureSettings")) {
             writes.append(payload);
-            if (!acceptWrites) {
+            if (refuseWrites) {
+                reply->fail(QStringLiteral("ERR_DB_BUSY"), QStringLiteral("settings busy"));
+            } else if (!acceptWrites) {
                 reply->succeed({});
             } else {
                 for (auto it = payload.begin(); it != payload.end(); ++it)
@@ -544,6 +547,55 @@ private slots:
             QVERIFY(!scene.app->recording()->blocked());
         }
     }
+    // Owner 2026-12-03. Every game connection on a card the capture reads, and only the start
+    // of the connections missed (MIDSTREAM): no rescan reads a connection already open, logging
+    // in again does, so 重新检测网卡 is not offered, even beside a card that failed to open and
+    // carries none of them. A game connection on a card not read brings it back, and the button
+    // asks the Collector to look at its paths again (RescanCapturePaths) before listing the cards.
+    void rescanIsNotOfferedWhenOnlyLoggingInAgainHelps_data()
+    {
+        QTest::addColumn<int>("openFailures");
+        QTest::addColumn<int>("onOtherCards");
+        QTest::addColumn<bool>("offered");
+        QTest::newRow("read-card") << 0 << 0 << false;
+        QTest::newRow("unopened-card-without-the-game") << 1 << 0 << false;
+        QTest::newRow("unread-card") << 0 << 1 << true;
+    }
+    void rescanIsNotOfferedWhenOnlyLoggingInAgainHelps()
+    {
+        QFETCH(int, openFailures);
+        QFETCH(int, onOtherCards);
+        QFETCH(bool, offered);
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        backend->capture = {{"state", "RUNNING"}, {"ffxiv_running", true}, {"ffxiv_process_id", 123},
+                            {"npcap_installed", true}, {"profile_status", "VERIFIED"},
+                            {"silent_reason", "MIDSTREAM"}, {"midstream_suspected", true},
+                            {"messages_decoded", 0}, {"adapter_id", "wifi"},
+                            {"path_recovery", QJsonObject{{"state", "FAILED"}}},
+                            {"network_path", QJsonObject{{"query_ipv4", "OK"}, {"query_ipv6", "OK"},
+                                 {"kind", onOtherCards > 0 ? "MULTIPLE_INTERFACES" : "SELECTED_INTERFACE"},
+                                 {"selected_interface_connections", 2},
+                                 {"other_interface_connections", onOtherCards},
+                                 {"unmapped_ipv4_connections", 0},
+                                 {"capture_open_failures", openFailures}}}};
+        backend->adapters = {{"adapters", QJsonArray{
+               QJsonObject{{"adapter_id", "wifi"}, {"friendly_name", "WLAN"}, {"recommended", true},
+                           {"is_loopback", false}}}}};
+        QVERIFY(scene.open());
+        QTRY_VERIFY(scene.app->captureMidstreamSuspected());
+        QTRY_COMPARE(scene.shows(QStringLiteral("rescanGameButton")), true);
+        QCOMPARE(scene.shows(QStringLiteral("rescanAdaptersButton")), offered);
+        if (openFailures > 0) {
+            const QString summary = scene.text(QStringLiteral("captureNetworkPathSummary"));
+            QVERIFY(summary.contains(QString::fromUtf8("部分网络路径未能监听。")));
+            QVERIFY(!summary.contains(QString::fromUtf8("请重新检测网卡")));
+        }
+        if (offered) {
+            QVERIFY(QMetaObject::invokeMethod(scene.item(QStringLiteral("rescanAdaptersButton")), "clicked"));
+            QTRY_COMPARE(backend->counts.value(QStringLiteral("RescanCapturePaths")), 1);
+        }
+    }
     void initTestCase()
     {
         // The shipping QML straight from the source tree, as the other page suites load it.
@@ -738,9 +790,9 @@ private slots:
         QTest::newRow("multiple interfaces") << QJsonValue(measured("MULTIPLE_INTERFACES"))
             << QString::fromUtf8("网络路径：游戏连接经过多个网卡。");
         QTest::newRow("selected interface") << QJsonValue(measured("SELECTED_INTERFACE"))
-            << QString::fromUtf8("网络路径：游戏连接在当前网卡上。");
+            << QString::fromUtf8("网络路径：游戏连接在正在读取的网卡上。");
         QTest::newRow("other interface") << QJsonValue(measured("OTHER_INTERFACE"))
-            << QString::fromUtf8("网络路径：游戏连接在其他网卡上。");
+            << QString::fromUtf8("网络路径：游戏连接所在的网卡没有在读取。");
         QTest::newRow("unmapped") << QJsonValue(measured("UNMAPPED"))
             << QString::fromUtf8("网络路径：暂未找到游戏连接所在的网卡。");
         QTest::newRow("IPv6 only is unsupported") << QJsonValue(measured("IPV6_ONLY"))
@@ -751,10 +803,10 @@ private slots:
         mixed.insert(QStringLiteral("ipv6_connections"), 1);
         mixed.insert(QStringLiteral("ipv6_capture_supported"), false);
         QTest::newRow("mixed IPv4 and IPv6 keeps the capability limit") << QJsonValue(mixed)
-            << QString::fromUtf8("网络路径：游戏连接在当前网卡上。\n检测到的 IPv6 连接暂不支持读取。");
+            << QString::fromUtf8("网络路径：游戏连接在正在读取的网卡上。\n检测到的 IPv6 连接暂不支持读取。");
         mixed.insert(QStringLiteral("capture_open_failures"), 1);
         QTest::newRow("partial coverage does not replace IPv6 warning") << QJsonValue(mixed)
-            << QString::fromUtf8("网络路径：游戏连接在当前网卡上。\n检测到的 IPv6 连接暂不支持读取。\n部分网络路径未能监听，请重新检测网卡或导出诊断报告。");
+            << QString::fromUtf8("网络路径：游戏连接在正在读取的网卡上。\n检测到的 IPv6 连接暂不支持读取。\n部分网络路径未能监听，请重新检测网卡或导出诊断报告。");
         mixed.insert(QStringLiteral("query_ipv4"), QStringLiteral("FAILED"));
         mixed.remove(QStringLiteral("capture_open_failures"));
         QTest::newRow("known IPv6 limitation survives incomplete IPv4 query") << QJsonValue(mixed)
@@ -768,12 +820,12 @@ private slots:
         noIPv6.insert(QStringLiteral("ipv6_connections"), 0);
         noIPv6.insert(QStringLiteral("ipv6_capture_supported"), false);
         QTest::newRow("no IPv6 connection needs no capability warning") << QJsonValue(noIPv6)
-            << QString::fromUtf8("网络路径：游戏连接在当前网卡上。");
+            << QString::fromUtf8("网络路径：游戏连接在正在读取的网卡上。");
         auto partial = measured("OTHER_INTERFACE");
         partial.insert(QStringLiteral("capture_open_failures"), 1);
         partial.insert(QStringLiteral("candidate_limit_reached"), true);
         QTest::newRow("partial capture and bounded candidates") << QJsonValue(partial)
-            << QString::fromUtf8("网络路径：游戏连接在其他网卡上。\n部分网络路径未能监听，请重新检测网卡或导出诊断报告。\n网卡较多，目前仅监听部分候选路径。");
+            << QString::fromUtf8("网络路径：游戏连接所在的网卡没有在读取。\n部分网络路径未能监听，请重新检测网卡或导出诊断报告。\n网卡较多，目前仅监听部分候选路径。");
         auto raw = measured("LOCAL");
         raw.insert(QStringLiteral("capture_open_failures"), QStringLiteral("ERR_NPF_127.0.0.1"));
         raw.insert(QStringLiteral("adapter_name"), QStringLiteral("NPF_PRIVATE_DEVICE"));
@@ -2113,6 +2165,35 @@ private slots:
         QVERIFY(!scene.shows(QStringLiteral("captureAdapterPicker")));
         QVERIFY(chainSub(scene, "adapter") != QString::fromUtf8("请在下方选择网卡"));
         QVERIFY(!scene.text(QStringLiteral("captureHeroText")).contains(QString::fromUtf8("网卡选择")));
+    }
+
+    void theSavedAdapterCanBeClearedWithoutOpeningThePicker_data()
+    {
+        QTest::addColumn<bool>("refuseWrites");
+        QTest::newRow("saved") << false;
+        QTest::newRow("refused") << true;
+    }
+
+    void theSavedAdapterCanBeClearedWithoutOpeningThePicker()
+    {
+        QFETCH(bool, refuseWrites);
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        backend->settings.insert(QStringLiteral("adapter_id"), QStringLiteral("saved-device"));
+        backend->acceptWrites = true;
+        backend->refuseWrites = refuseWrites;
+        QVERIFY(scene.open());
+        const auto buttonName = QStringLiteral("resetCaptureAdapterPreferenceButton");
+        QTRY_VERIFY(scene.shows(buttonName));
+        QVERIFY(!scene.shows(QStringLiteral("captureAdapterPicker")));
+        const auto starts = backend->counts.value(QStringLiteral("StartCapture"));
+        const auto stops = backend->counts.value(QStringLiteral("StopCapture"));
+        QVERIFY(QMetaObject::invokeMethod(scene.item(buttonName), "clicked"));
+        QTRY_COMPARE(backend->writes.size(), 1);
+        QCOMPARE(backend->writes.constFirst(), QJsonObject({{"adapter_id", QJsonValue::Null}}));
+        QTRY_COMPARE(scene.shows(buttonName), refuseWrites);
+        QCOMPARE(backend->counts.value(QStringLiteral("StartCapture")), starts);
+        QCOMPARE(backend->counts.value(QStringLiteral("StopCapture")), stops);
     }
 
     // RV-QML L-5: the Collector's recommendation comes from the adapter list, which a status read

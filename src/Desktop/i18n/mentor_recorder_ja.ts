@@ -1469,12 +1469,12 @@
         <translation>ネットワーク経路：ゲームの接続は複数のネットワークアダプターを使用しています。</translation>
     </message>
     <message>
-        <source>网络路径：游戏连接在当前网卡上。</source>
-        <translation>ネットワーク経路：ゲームの接続は現在のネットワークアダプターを使用しています。</translation>
+        <source>网络路径：游戏连接在正在读取的网卡上。</source>
+        <translation>ネットワーク経路：ゲームの接続は読み取り中のネットワークアダプターを使用しています。</translation>
     </message>
     <message>
-        <source>网络路径：游戏连接在其他网卡上。</source>
-        <translation>ネットワーク経路：ゲームの接続は別のネットワークアダプターを使用しています。</translation>
+        <source>网络路径：游戏连接所在的网卡没有在读取。</source>
+        <translation>ネットワーク経路：ゲームの接続が使っているネットワークアダプターは読み取られていません。</translation>
     </message>
     <message>
         <source>网络路径：暂未找到游戏连接所在的网卡。</source>
@@ -2897,9 +2897,9 @@ SHA256：%3</translation>
         <translation>ゲームに接続していますが、有効なデータを読み取れない状態が続いています。接続開始時の情報を取りこぼした可能性があります。都合のよいときにタイトル画面に戻ってからログインし直すと（ゲームを終了する必要はありません）、アプリが新しい接続のキャプチャを試みます。それでも記録されない場合は、診断レポートを書き出してください。</translation>
     </message>
     <message>
-        <source>你已经重新连接过游戏，但软件仍未读到可用数据。请保留当前加速器设置，导出诊断报告以继续排查。</source>
+        <source>游戏的网络连接中途有过变化（例如开启了加速器或代理），软件还没读到新的游戏数据。请回到标题画面重新登录一次（不用关闭游戏）；重新登录几次仍读不到时，再导出诊断报告。</source>
         <comment>capture.hint.midstream_reconnected</comment>
-        <translation>ゲームに再接続しましたが、まだ利用可能なデータを読み取れていません。現在のゲーム用アクセラレーターの設定を維持し、診断レポートをエクスポートして調査を続けてください。</translation>
+        <translation>ゲームの通信接続が途中で変わりました（例: 高速化ツールやプロキシをオンにした）。アプリはまだ新しいゲームデータを読み取れていません。タイトル画面に戻ってもう一度ログインしてください（ゲームを終了する必要はありません）。何度かログインし直しても読み取れない場合は、診断レポートをエクスポートしてください。</translation>
     </message>
     <message>
         <source>看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。</source>
@@ -3233,9 +3233,9 @@ SHA256：%3</translation>
         <translation>アプリが読み取りを始めたとき、ゲームはすでにログイン済みだったため、有効なゲームデータを読み取れません。この間のプレイは記録されず、校正もまったく進まないように見えます。このアプリを開いたまま、ゲームのタイトル画面に戻ってログインし直し、記録が再開したか確認してください。</translation>
     </message>
     <message>
-        <source>你已经重新连接过游戏，但软件仍然没能读到连接开始时的信息。请先关闭加速器、VPN 和正在进行的下载，再重启本软件后重试。</source>
+        <source>游戏的网络连接中途有过变化，软件还读不到这些连接上的数据。请回到标题画面重新登录一次（不用关闭游戏，也不用重启本软件）；重新登录几次仍不行时，再导出诊断报告。</source>
         <comment>capture.warning.preexisting_reconnected</comment>
-        <translation>ゲームに再接続しましたが、アプリはまだ接続開始時の情報を読み取れていません。高速化ツール、VPN、実行中のダウンロードを止めてから、このアプリを再起動して再試行してください。</translation>
+        <translation>ゲームの通信接続が途中で変わったため、アプリはそれらの接続のデータをまだ読み取れません。タイトル画面に戻ってもう一度ログインしてください（ゲームの終了やこのアプリの再起動は不要です）。何度かログインし直しても直らない場合は、診断レポートをエクスポートしてください。</translation>
     </message>
     <message>
         <source>游戏数据正在读取中，但还没有确认当前游戏版本是否支持。暂时不能自动记录，期间可以先手动记录。</source>
@@ -5496,6 +5496,21 @@ SHA256：%3</translation>
         <source>导出勾选的记录时须包含勾选的已删除记录。</source>
         <comment>export.selection_requires_deleted</comment>
         <translation>選択した記録をエクスポートするには、選択した削除済みの記録も含めてください。</translation>
+    </message>
+    <message>
+        <source>只能更正已结束且未删除的自动记录的区服。</source>
+        <comment>mutation.automatic_region.needs_finished</comment>
+        <translation>終了済みで削除されていない自動記録のリージョンを修正できます。</translation>
+    </message>
+    <message>
+        <source>请先保存区服与角色，再按目标区服更正副本。</source>
+        <comment>mutation.automatic_region.duty_separate</comment>
+        <translation>リージョンとキャラクターを保存してから、移動先のリージョンでコンテンツを修正してください。</translation>
+    </message>
+    <message>
+        <source>区服更正无法直接撤销。需要再次变更区服时，请使用手动修正。</source>
+        <comment>mutation.undo.automatic_region</comment>
+        <translation>リージョンを再度変更する場合は、手動修正を使用してください。</translation>
     </message>
 </context>
 <context>
@@ -8369,6 +8384,46 @@ SHA256：%3</translation>
     <message>
         <source>添加记录</source>
         <translation>記録を追加</translation>
+    </message>
+    <message>
+        <source>目标起始次数已改变，请重新选择目标角色。</source>
+        <translation>移動先の開始時点の回数が変わりました。対象キャラクターを選び直してください。</translation>
+    </message>
+    <message>
+        <source>请选择目标区服的角色档案。</source>
+        <translation>移動先のリージョンのキャラクタープロフィールを選択してください。</translation>
+    </message>
+    <message>
+        <source>原角色成就 −1，%1 成就 +%2。</source>
+        <translation>元のキャラクターは −1、%1 は +%2。</translation>
+    </message>
+    <message>
+        <source>%1 成就 +%2。</source>
+        <translation>%1 のアチーブメントは +%2。</translation>
+    </message>
+    <message>
+        <source>更正区服与角色</source>
+        <translation>リージョンとキャラクターを修正</translation>
+    </message>
+    <message>
+        <source>区服</source>
+        <translation>リージョン</translation>
+    </message>
+    <message>
+        <source>角色</source>
+        <translation>キャラクター</translation>
+    </message>
+    <message>
+        <source>未分配</source>
+        <translation>未割り当て</translation>
+    </message>
+    <message>
+        <source>目标起始次数</source>
+        <translation>移動先の開始時点の回数</translation>
+    </message>
+    <message>
+        <source>请先保存区服与角色，再按目标区服更正副本。</source>
+        <translation>リージョンとキャラクターを保存してから、移動先のリージョンでコンテンツを修正してください。</translation>
     </message>
 </context>
 <context>
@@ -13460,6 +13515,22 @@ SHA256：%3</translation>
         <source>未知</source>
         <translation>不明</translation>
     </message>
+    <message>
+        <source>目标角色</source>
+        <translation>移動先のキャラクター</translation>
+    </message>
+    <message>
+        <source>请选择目标角色</source>
+        <translation>移動先のキャラクターを選択</translation>
+    </message>
+    <message>
+        <source>目标区服还没有角色，可在「设置 › 成就」中添加。</source>
+        <translation>移動先のリージョンにキャラクターがありません。設定 › アチーブメントで追加できます。</translation>
+    </message>
+    <message>
+        <source>该场通关已包含在目标起始次数（%1）中</source>
+        <translation>このコンプリートは移動先の開始時点の回数（%1）に含まれています</translation>
+    </message>
 </context>
 <context>
     <name>RunWizardResultStep</name>
@@ -14849,6 +14920,10 @@ SHA256：%3</translation>
     <message>
         <source>记录库连接已变化，本次笔记的保存结果尚未在当前页面确认。请从待处理重新打开。</source>
         <translation>データベースへの接続が変わったため、この画面ではメモの保存結果を確認できていません。「要対応」からもう一度開いてください。</translation>
+    </message>
+    <message>
+        <source>已改回自动选择网卡</source>
+        <translation>ネットワークアダプターの自動選択に戻しました</translation>
     </message>
 </context>
 <context>

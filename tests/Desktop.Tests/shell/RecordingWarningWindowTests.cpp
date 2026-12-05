@@ -383,8 +383,8 @@ private slots:
         QTRY_VERIFY(scene.warning()->isVisible());
         const auto shortHeight = scene.warning()->height();
         const auto sentence = dark
-            ? QString::fromUtf8("ゲームに再接続しましたが、利用できるデータを読み取れません。現在の接続設定を保持し、診断レポートを確認してください。")
-            : QString::fromUtf8("你已经重新连接过游戏，但软件仍未读到可用数据。请保留当前加速器设置，导出诊断报告以继续排查。");
+            ? QString::fromUtf8("ゲームの通信接続が途中で変わりました（例: 高速化ツールやプロキシをオンにした）。アプリはまだ新しいゲームデータを読み取れていません。")
+            : QString::fromUtf8("游戏的网络连接中途有过变化（例如开启了加速器或代理），软件还没读到新的游戏数据。请回到标题画面重新登录一次（不用关闭游戏）；重新登录几次仍读不到时，再导出诊断报告。");
         scene.backend.capture.insert(QStringLiteral("hint"), sentence.repeated(7));
         scene.failed();
         QTRY_VERIFY(scene.warning()->isVisible());

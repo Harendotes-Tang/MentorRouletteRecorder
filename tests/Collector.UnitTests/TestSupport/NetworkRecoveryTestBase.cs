@@ -149,6 +149,20 @@ public abstract class NetworkRecoveryTestBase
             }
             Inner.Start(options, observer);
         }
+        /// <summary>The game's connections already on the added paths when they open (OA-9: counted with those held at start).</summary>
+        internal int ConnectionsOnAddedPaths;
+
+        /// <summary>
+        /// Takes paths mid-session like the production source: through the production reader when
+        /// <see cref="NativeReaders"/> is set, otherwise every path as opened.
+        /// </summary>
+        public IReadOnlyList<CaptureInterfaceBinding>? ExtendPaths(IReadOnlyList<CaptureInterfaceBinding> added)
+        {
+            var planned = _native is { } native ? native.Extend(added) : added;
+            if (planned is { Count: > 0 } && Inner.PreexistingTcpConnections is { } before)
+                Inner.PreexistingTcpConnections = before + ConnectionsOnAddedPaths;
+            return planned;
+        }
         public void Stop()
         {
             if (ReleaseFails) throw new InvalidOperationException("synthetic reader has not exited");

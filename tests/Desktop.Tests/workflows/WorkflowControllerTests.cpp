@@ -562,6 +562,17 @@ private Q_SLOTS:
         const auto changes = backend.last(QStringLiteral("CorrectRun")).payload.value(QStringLiteral("changes")).toObject();
         QCOMPARE(changes.size(), 1);
         QCOMPARE(changes.value(QStringLiteral("note")).toString(), QStringLiteral("ok"));
+
+        const QVariantMap assignment{{QStringLiteral("region"), QStringLiteral("TC")},
+                                     {QStringLiteral("profile_id"), 42},
+                                     {QStringLiteral("expected_baseline"), 3},
+                                     {QStringLiteral("baseline_overlap"), 1}};
+        history.correctSelectedRun({{QStringLiteral("region_assignment"), assignment}},
+                                   QStringLiteral("reason"), QStringLiteral("A"), 1);
+        const auto request = backend.last(QStringLiteral("CorrectRun")).payload;
+        QCOMPARE(request.value(QStringLiteral("expected_revision")).toInt(), 1);
+        QCOMPARE(request.value(QStringLiteral("changes")).toObject(),
+                 QJsonObject({{QStringLiteral("region_assignment"), QJsonObject::fromVariantMap(assignment)}}));
     }
 
     void aCorrectionIsRefusedOnceTheSelectionIsNoLongerTheRunTheDialogShowed()

@@ -3,7 +3,7 @@ import MentorRecorder 1.0
 
 // The 心得 of one record under its history row: on screen, and in the image of
 // a page (HistorySharePage).
-Rectangle {
+Item {
     id: note
 
     /// The stored reflection text.
@@ -11,10 +11,8 @@ Rectangle {
     property alias bodyName: body.objectName
     /// Lines shown before the text is cut with an ellipsis; 0 shows all of it.
     property int lineLimit: 0
-    property real leftInset: 36
-
-    implicitHeight: body.implicitHeight + 24
-    color: Theme.insetBackground
+    property real leftInset: 44
+    implicitHeight: body.y + body.implicitHeight + 10
 
     Text {
         id: body
@@ -22,7 +20,7 @@ Rectangle {
         anchors.leftMargin: note.leftInset
         anchors.right: parent.right
         anchors.rightMargin: 16
-        y: 12
+        y: 3
         text: Theme.reflectionDisplayText(note.reflectionText)
         textFormat: Text.PlainText
         wrapMode: Text.Wrap

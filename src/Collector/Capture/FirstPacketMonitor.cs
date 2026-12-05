@@ -102,6 +102,25 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
 
     public CapturePathStatus PathStatus => _reader.PathStatus;
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// The addresses join the reassembler once the reader accepts the paths and before any of them
+    /// opens, so the first handshake a new path delivers is already local. They stay when a path then
+    /// does not open, or is not listed yet: no reader delivers that path's frames, while the game's
+    /// connections over it still count among its connections and none of them as readable, as for a
+    /// path that failed to open at startup.
+    /// </remarks>
+    public IReadOnlyList<CaptureInterfaceBinding>? ExtendPaths(IReadOnlyList<CaptureInterfaceBinding> added)
+    {
+        ArgumentNullException.ThrowIfNull(added);
+        if (_disposed || _readThread is null || _cancel.IsCancellationRequested ||
+            _reader is not MultiplexedNpcapPacketReader multiplexed)
+            return null;
+        return multiplexed.Extend(added, accepted => _buffer.AddLocalAddresses(
+            accepted.SelectMany(binding => binding.LocalAddresses).Where(CapturePathPlan.IsUsableAddress)
+                .Select(ip => BinaryPrimitives.ReadUInt32LittleEndian(ip.GetAddressBytes())).Distinct()));
+    }
+
     public void Prepare()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

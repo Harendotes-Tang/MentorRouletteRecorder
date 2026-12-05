@@ -658,6 +658,8 @@ public Q_SLOTS:
     /// Write one $defs/CaptureSettings field through UpdateCaptureSettings.
     /// Debounced, so dragging a spin box does not send one message per step.
     void updateCaptureSetting(const QString &key, const QVariant &value);
+    /// Clear the saved adapter selection without interrupting the current capture.
+    void resetCaptureAdapterPreference();
     /// Re-read the game process facts and the protocol profile status from the
     /// Collector, and report what came back rather than claiming a rescan.
     void rescanGame();

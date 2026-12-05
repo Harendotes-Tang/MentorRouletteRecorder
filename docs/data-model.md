@@ -266,13 +266,15 @@ CSV 导出在末尾追加同名列（`1` / `0` / 空），备份与 JSON 导入�
   先前匹配的那一场仍记在匹配时的档案名下（[state-machine.md](state-machine.md) §3.1）。
 - **只由用户改动。**`BatchMutateRuns` 的 `assign_profile` 把选中的记录改到指定档案或改为未分配，每条记录追加一条
   `CORRECT` 修订，差异只有 `profile_id`；它不是对记录事实的更正，不置 `manually_corrected`，也不改动任何档案的基数
-  （[manual-correction.md](manual-correction.md) §1）。`CorrectRun` 不接受该字段。撤销这条修订时，
+  （[manual-correction.md](manual-correction.md) §1）。撤销这条修订时，
   若修订记下的旧档案已被删除，记录改为未分配。被 `assign_profile` 改动归属的记录在同一事务中清除 `identity_id`（§1.7）。
   `BatchMutateRuns` 的 `move_region`（schema 16 起）把选中的手工补录与导入记录迁到另一具名区服（`CN`、`TC` 或 `GLOBAL`）
   的指定档案：每条记录追加一条 `CORRECT` 修订，差异为 `region` 与 `profile_id`，同样不置 `manually_corrected`，并清除 `identity_id`；
   已删除的记录、抓包记录、混合来源区服的选择、目标区服已有相同记录，以及其他区服的档案均被拒绝。确认已计入目标起始次数的通关数
   （`baseline_overlap`）大于 0 时，在同一事务中从目标档案的基数中扣除并追加基数审计（§4.2）；来源档案的基数不变。
   这条修订不能撤销（`ERR_UNDO_NOT_ALLOWED`，[manual-correction.md](manual-correction.md) §1）。
+  已结束的自动记录可经 `CorrectRun.changes.region_assignment` 逐条更正区服及角色，沿用同样的区服一致性、查重和计数规则。
+  当时识别的区服保存在原抓包会话中。
   唯一的例外是角色登记：用户说明一个尚未绑定的角色属于哪个档案时，该角色名下仍为未分配的记录随之归入该档案，
   不写修订（§1.7）。
 - **区服一致由数据库保证。**触发器 `trg_runs_profile_region_insert` / `trg_runs_profile_region_update` 拒绝把记录

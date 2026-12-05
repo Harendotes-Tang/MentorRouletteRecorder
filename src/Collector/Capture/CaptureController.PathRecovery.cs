@@ -37,6 +37,41 @@ public sealed partial class CaptureController
         }
     }
 
+    /// <summary>
+    /// 「重新检测网卡」 (owner 2026-12-03: the button used to only list the cards again). The paths are
+    /// inspected soon, as after a network change (a changed plan is followed by the ordinary rules).
+    /// A running automatic session whose recovery ran out while a planned card is still unopened gets
+    /// a fresh budget, so that card is retried, under the global replacement throttle. A recovery
+    /// with no unopened card is left as it is: re-arming it would only replace "log in again" with
+    /// "searching" for two minutes, retrying nothing. An idle capture waiting out a back-off tries to
+    /// start at the next poll. Nothing is torn down here, and an adapter the player chose is left as
+    /// chosen.
+    /// </summary>
+    public void RescanNetworkPaths()
+    {
+        Interlocked.Increment(ref _networkChangeRevision);
+        ICaptureSource? source;
+        lock (_gate) source = _source;
+        var unopened = ReadPathStatus(source).OpenFailures > 0;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            if (_state == CaptureControllerState.Idle)
+            {
+                _followRetryAtMs = -1;
+                _adapterMissingStarts = 0;
+                if (_pathRecovery.State == PathRecoveryState.Failed) ResetPathRecovery();
+                return;
+            }
+
+            if (_state != CaptureControllerState.Running || _run is not { AdapterWasExplicit: false } run ||
+                !ReferenceEquals(source, _source) || !unopened || _pathRecovery.State != PathRecoveryState.Failed) return;
+            _pathRecovery.Begin(ProcessUptimeMs, newPath: true);
+            _recoveryRun = run;
+            _recoveryIpcBaseline = run.IpcMessagesDecoded;
+        }
+    }
+
     /// <summary>Called only with the state gate; keeps the global replacement throttle intact.</summary>
     private void ResetPathRecovery()
     {
@@ -218,6 +253,7 @@ public sealed partial class CaptureController
         lock (_lifecycleGate)
         {
             if (_disposed || !run.Observes(DetectGame(force: true))) return;
+            if (TryExtendRunningPaths(run, source, generation, next, carrierIds, closedCarrierIds, carrierUnread)) return;
             // Read before the state gate, like every pipeline callback (see CandidateStatus).
             var runUnderWay = SafeRunUnderWay();
             bool replace;
@@ -298,6 +334,104 @@ public sealed partial class CaptureController
             if (TeardownCore(CaptureEndReason.Unknown, endsAs: CaptureEndReason.Error))
                 Publish(Snapshot(), CollectorTexts.CaptureHintPathRecovering().Chinese);
         }
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. A session that has decoded the game takes the paths that appeared since it
+    /// started -- the card an accelerator, VPN or 梯子 brings up mid-session -- in place, instead of
+    /// being replaced: a replacement could never read the game's open connections again, so turning
+    /// on an accelerator after login cost the game data the session was reading until the player
+    /// logged in again. Done at the first inspection that sees the new card, usually before the game
+    /// opens anything over it, so the next connection over it is read from its handshake.
+    ///
+    /// Only while the session still reads the game: some interface carrying it is a running path
+    /// whose reader is open, or the connection table cannot say. A game that has already left every
+    /// path the session reads -- it reconnected over the new card before this inspection -- is past
+    /// saving: the replacement rules below apply, and the new session's late-attach verdict asks the
+    /// player to log in again, where an extended session would read nothing and say nothing. Nor
+    /// while those rules are already acting on a carrier whose reader is closed, a confirmed loss or
+    /// a return of the paths. Only a purely additive change qualifies: every running path planned
+    /// unchanged, no loopback path, the eight-path bound kept. A source that cannot extend, a card
+    /// Npcap does not list yet (offered again at the next inspection), a session that never decoded
+    /// the game and every other change keep the replacement rules below.
+    ///
+    /// The game's connections already on an added card when it opens had their handshakes missed;
+    /// the source counts them with those it held at start, so the "log in again" warning stays while
+    /// one of them is in use. Called with the lifecycle gate held and not the state gate: the source
+    /// opens native readers.
+    /// </summary>
+    /// <param name="carriers">Normalised identities of the interfaces carrying the game; null when unknown.</param>
+    /// <param name="closedCarriers">Those of them whose reader is closed.</param>
+    /// <param name="carrierUnread">Every carrier's reader is closed.</param>
+    /// <returns>True when the session now plans the new paths and this inspection is done.</returns>
+    private bool TryExtendRunningPaths(CaptureRun run, ICaptureSource? source, long generation, CapturePathPlan? next,
+        string[]? carriers, IReadOnlyCollection<string> closedCarriers, bool carrierUnread)
+    {
+        CapturePathPlan running;
+        IReadOnlyList<CaptureInterfaceBinding> added;
+        lock (_gate)
+        {
+            if (_state != CaptureControllerState.Running || generation != _generation || !ReferenceEquals(run, _run) ||
+                !FollowGameEnabled || source is null || next is null || run.IpcMessagesDecoded == 0 || carrierUnread ||
+                _pathReopenPending || _knownPathsUnavailable ||
+                run.PathPlan is not { Automatic: true } current || AddedPaths(current, next) is not { } extra) return false;
+            // The closed-carrier watch keeps its own record of this inspection (re-review 2026-11-26, RA-1);
+            // the rules below call it again for the same inspection, which changes nothing further.
+            if (GameMovedOntoClosedCarrier(run, carriers, closedCarriers, ProcessUptimeMs)) return false;
+            if (carriers is not null && !carriers.Any(identity => Binding(current, identity) is not null &&
+                    !closedCarriers.Contains(identity, StringComparer.OrdinalIgnoreCase))) return false;
+            running = current;
+            added = extra;
+        }
+
+        IReadOnlyList<CaptureInterfaceBinding>? planned;
+        try
+        {
+            planned = source.ExtendPaths(added);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            _services.Logger.WriteError("capture", "capture_path_extension_failed", ex);
+            planned = null;
+        }
+        if (planned is not { Count: > 0 }) return false;
+        var preexisting = SafePreexisting(source);
+
+        lock (_gate)
+        {
+            if (_state != CaptureControllerState.Running || generation != _generation || !ReferenceEquals(run, _run))
+                return true;
+            run.PathPlan = running with { Bindings = running.Bindings.Concat(planned).ToArray() };
+            _lastDiscoveredPlan = run.PathPlan;
+            if (preexisting is not null) _preexistingConnections = preexisting;
+            CompletePathRecoveryIfReadable(run);
+        }
+        return true;
+    }
+
+    private static int? SafePreexisting(ICaptureSource source)
+    {
+        try { return source.PreexistingTcpConnections; }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException) { return null; }
+    }
+
+    /// <summary>
+    /// The paths <paramref name="next"/> adds to <paramref name="running"/> when that is all it
+    /// changes: every running path planned unchanged (identity, loopback role, addresses), none of the
+    /// new ones loopback, and no more than <see cref="CapturePathPlan.MaxInterfaces"/> in all. Null
+    /// otherwise, and when nothing is added.
+    /// </summary>
+    private static IReadOnlyList<CaptureInterfaceBinding>? AddedPaths(CapturePathPlan running, CapturePathPlan next)
+    {
+        var kept = running.Bindings.All(binding =>
+            Binding(next, CapturePathPlan.NormalizeIdentity(binding.AdapterId)) is { } planned &&
+            planned.IsLoopback == binding.IsLoopback &&
+            planned.LocalAddresses.ToHashSet().SetEquals(binding.LocalAddresses));
+        if (!kept) return null;
+        var added = next.Bindings
+            .Where(binding => Binding(running, CapturePathPlan.NormalizeIdentity(binding.AdapterId)) is null).ToArray();
+        return added.Length == 0 || added.Any(binding => binding.IsLoopback) ||
+            running.Bindings.Count + added.Length > CapturePathPlan.MaxInterfaces ? null : added;
     }
 
     /// <summary>

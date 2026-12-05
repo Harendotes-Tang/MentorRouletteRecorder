@@ -455,7 +455,8 @@ public sealed partial record CalibrationDraft(
             blockers.Add(CollectorTexts.CalibrationBlockerDutyCheckPending());
         }
 
-        if (snapshot.OverflowCount > 0)
+        var decidingOverflow = DecidingOverflow(snapshot, template);
+        if (decidingOverflow > 0)
         {
             blocked = true;
             // Re-logging keeps the evidence on purpose, so it keeps the overflow too; only
@@ -465,7 +466,7 @@ public sealed partial record CalibrationDraft(
 
         // 3. The zone marker: the template's length, once per burst, never outside one.
         var zoneLength = template.ZoneInitialization.ExpectedLength!.Value;
-        if (clusters.Count >= MinClusters && snapshot.OverflowCount == 0 && entry is not null && exit is not null)
+        if (clusters.Count >= MinClusters && decidingOverflow == 0 && entry is not null && exit is not null)
         {
             var zoneCandidates = ZoneShapes(snapshot, zoneLength)
                 .Where(key => !rejections.ZoneKeys.Contains(key))
@@ -1102,6 +1103,31 @@ public sealed partial record CalibrationDraft(
         pair.ReplyAtUtc - TimeSpan.FromMilliseconds(pair.ReplyTMs - pair.RequestTMs);
 
     /// <summary>True for a shape some single capture session saw more than <see cref="MaxCandidateOccurrences"/> times (C-4).</summary>
+    /// <summary>The part of the snapshot's overflow that a draft on <paramref name="template"/> reads (<see cref="DecidingOverflow(int, IReadOnlyDictionary{string, int}, IReadOnlyDictionary{ushort, int}, IEnumerable{FinderPairHit}, bool)"/>).</summary>
+    internal static int DecidingOverflow(CalibrationSnapshot snapshot, CalibrationTemplate template) =>
+        DecidingOverflow(snapshot.OverflowCount, snapshot.OverflowSources, snapshot.PopOverflow, snapshot.Pairs,
+            template.SeparateReply);
+
+    /// <summary>
+    /// Owner 2026-12-04. The overflow that voids the draft's claims: the total less what fell out of tables
+    /// no decision here reads. The opcode counts and the evidence-wide job violations only feed the report.
+    /// On a template whose reply is the pop, the draft reads pop samples only of an opcode some request pair
+    /// has as its reply; samples another opcode lost - ordinary traffic in the pop's shape, refused thousands
+    /// of times - change nothing it decides, until a pair names that opcode as a reply, when they count
+    /// again. A template whose pop is a message of its own (<see cref="CalibrationTemplate.SeparateReply"/>)
+    /// reads every opcode's samples, so there they all count. The shared-calibration checks read the total.
+    /// </summary>
+    internal static int DecidingOverflow(int total, IReadOnlyDictionary<string, int> sources,
+        IReadOnlyDictionary<ushort, int> popOverflow, IEnumerable<FinderPairHit> pairs, bool separateReply)
+    {
+        var reportOnly = sources.GetValueOrDefault(CalibrationOverflowSource.Opcodes) +
+            sources.GetValueOrDefault(CalibrationOverflowSource.JobViolations);
+        var replies = pairs.Select(pair => pair.ReplyOpcode).ToHashSet();
+        var unreadPops = separateReply ? 0
+            : popOverflow.Where(entry => !replies.Contains(entry.Key)).Sum(entry => entry.Value);
+        return Math.Max(0, total - reportOnly - unreadPops);
+    }
+
     private static bool TooFrequent(CalibrationSnapshot snapshot, PacketDirection direction, ushort opcode) =>
         snapshot.FrequentOpcodes.Contains((direction, opcode));
 

@@ -17,6 +17,12 @@ internal interface IMachinaMonitor : IDisposable
     /// </summary>
     CaptureIngressCounters Ingress => CaptureIngressCounters.Empty;
     CapturePathStatus PathStatus => CapturePathStatus.Unmeasured;
+
+    /// <summary>
+    /// Starts reading further paths in the running session (<see cref="ICaptureSource.ExtendPaths"/>).
+    /// Null from a monitor that cannot; the caller then keeps its old behaviour.
+    /// </summary>
+    IReadOnlyList<CaptureInterfaceBinding>? ExtendPaths(IReadOnlyList<CaptureInterfaceBinding> added) => null;
     void Stop();
     void DetachCallbacks();
 }

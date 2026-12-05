@@ -951,6 +951,16 @@ void AppController::updateCaptureSetting(const QString &key, const QVariant &val
     m_captureSettingsTimer.start();
 }
 
+void AppController::resetCaptureAdapterPreference()
+{
+    const auto key = QStringLiteral("adapter_id");
+    if (!backendConnected() || !m_captureSettingsSupported || !m_captureSettingsLoaded
+        || m_captureSettings.value(key).toString().isEmpty() || validationActive() || captureCommandBusy())
+        return;
+    setCaptureAdapterId(QString());
+    updateCaptureSetting(key, QVariant());
+}
+
 void AppController::setCharacterIdentificationEnabled(bool enabled)
 {
     updateCaptureSetting(QStringLiteral("character_identification_enabled"), enabled);
@@ -1005,6 +1015,10 @@ void AppController::flushCaptureSettings()
             m_captureSettings = confirmed;
             m_captureSettingsLoaded = true;
             m_captureSettingsError.clear();
+            const auto adapterKey = QStringLiteral("adapter_id");
+            if (changes.value(adapterKey).isNull() && confirmed.value(adapterKey).isNull()
+                && !m_pendingCaptureSettings.contains(adapterKey))
+                showToast(tr("已改回自动选择网卡"));
             Q_EMIT captureSettingsChanged();
             if (changes.contains(QStringLiteral("character_identification_enabled"))) {
                 // Every region's identification follows the switch: read them all again.
@@ -2343,6 +2357,13 @@ void AppController::rescanAdapters()
 {
     if (!m_backend)
         return;
+    // The button used to list the cards and nothing else, so pressed while the
+    // capture could not read the game it changed nothing (owner 2026-12-03).
+    // The Collector now looks at its network paths again and retries a
+    // recovery that ran out. Its answer is the capture status the listing's
+    // readCollectorStatus() below reads anyway, so a refusal (an older
+    // Collector) only leaves the listing to do what it always did.
+    m_backend->rescanCapturePaths();
     m_backend->listCaptureAdapters()->whenDone(
         this, [this](bool ok, const QVariantMap &payload, const QString &code,
                      const QString &message) {

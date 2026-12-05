@@ -225,6 +225,47 @@ public sealed record ZoneCluster(
 }
 
 /// <summary>
+/// The bounded tables whose overflow voids the draft's "never" claims, as written in evidence and
+/// reports (owner 2026-12-03). The connection table and the per-connection ring are not among them:
+/// they let the oldest go without voiding anything.
+/// </summary>
+public static class CalibrationOverflowSource
+{
+    /// <summary>Messages per direction and opcode.</summary>
+    public const string Opcodes = "opcodes";
+
+    /// <summary>Job-shaped messages per opcode whose value broke the template's constraints.</summary>
+    public const string JobViolations = "job_violations";
+
+    /// <summary>Shapes seen outside every load.</summary>
+    public const string OutsideShapes = "outside_shapes";
+
+    /// <summary>Shapes counted inside one load.</summary>
+    public const string ClusterMembers = "cluster_members";
+
+    /// <summary>Territory sightings inside one load.</summary>
+    public const string ClusterTerritories = "cluster_territories";
+
+    /// <summary>Territory-shaped readings per opcode inside one load.</summary>
+    public const string ClusterTerritoryReadings = "cluster_territory_readings";
+
+    /// <summary>Job values inside one load.</summary>
+    public const string ClusterJobs = "cluster_jobs";
+
+    /// <summary>Job-rule violations per opcode inside one load.</summary>
+    public const string ClusterJobViolations = "cluster_job_violations";
+
+    /// <summary>Echo-confirmed queue requests of one connection within the echo window.</summary>
+    public const string PendingRequests = "pending_requests";
+
+    /// <summary>Pop-shaped messages kept.</summary>
+    public const string Pops = "pops";
+
+    /// <summary>Carried from evidence written before sources were recorded, and not attributable.</summary>
+    public const string Unknown = "unknown";
+}
+
+/// <summary>
 /// Everything the observer has seen, frozen. <see cref="CalibrationDraft.Derive"/> is a pure
 /// function over this, so the same snapshot always yields the same draft.
 /// </summary>
@@ -387,6 +428,20 @@ public sealed record CalibrationSnapshot(
     /// diagnostic table must not be able to stop calibration working.
     /// </summary>
     public int DiagnosticsOverflow { get; init; }
+
+    /// <summary>
+    /// <see cref="OverflowCount"/> by the table it fell out of (<see cref="CalibrationOverflowSource"/>), so a
+    /// report names the table. Empty in evidence written before 2026-12-04; adopted evidence that cannot be
+    /// attributed is filed under <see cref="CalibrationOverflowSource.Unknown"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> OverflowSources { get; init; } =
+        new Dictionary<string, int>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The <see cref="CalibrationOverflowSource.Pops"/> part of the overflow by opcode, so the draft can tell
+    /// samples it reads from samples it never does (<see cref="CalibrationDraft.DecidingOverflow(CalibrationSnapshot, CalibrationTemplate)"/>).
+    /// </summary>
+    public IReadOnlyDictionary<ushort, int> PopOverflow { get; init; } = new Dictionary<ushort, int>();
 
     /// <summary>
     /// Capture session of every connection this observer saw live, keyed by connection tag. A
@@ -776,6 +831,15 @@ public sealed record CalibrationEvidenceSummary(
                 .Take(8)
                 .Select(entry => $"0x{entry.Key:x4}={entry.Value.Agreed}/{entry.Value.Total}")
                 .ToArray(),
+            OverflowSources = snapshot.OverflowSources
+                .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                .Select(entry => $"{entry.Key}={entry.Value}")
+                .ToArray(),
+            PopOverflow = snapshot.PopOverflow
+                .OrderBy(entry => entry.Key)
+                .Select(entry => $"0x{entry.Key:x4}={entry.Value}")
+                .ToArray(),
+            DecidingOverflow = CalibrationDraft.DecidingOverflow(snapshot, template),
         };
     }
 
@@ -787,4 +851,16 @@ public sealed record CalibrationEvidenceSummary(
     /// (docs/protocol-profile-format.md section 11.3.1).
     /// </summary>
     public IReadOnlyList<string> PopTallies { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    /// <see cref="Overflow"/> by the table it fell out of, as "source=count" (<see cref="CalibrationOverflowSource"/>);
+    /// "unknown" for evidence written before sources were recorded.
+    /// </summary>
+    public IReadOnlyList<string> OverflowSources { get; init; } = Array.Empty<string>();
+
+    /// <summary>Pop samples dropped per opcode, as "0xop=count".</summary>
+    public IReadOnlyList<string> PopOverflow { get; init; } = Array.Empty<string>();
+
+    /// <summary>The overflow the draft reads; the rest fell out of tables no decision reads.</summary>
+    public int DecidingOverflow { get; init; }
 }

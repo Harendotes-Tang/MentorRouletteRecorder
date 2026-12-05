@@ -305,6 +305,7 @@ QStringList allMessageTypes()
         QStringLiteral("GetCaptureSettings"),
         QStringLiteral("UpdateCaptureSettings"),
         QStringLiteral("ListCaptureAdapters"),
+        QStringLiteral("RescanCapturePaths"),
         QStringLiteral("StartCapture"),
         QStringLiteral("SelectGameProcess"),
         QStringLiteral("StopCapture"),

@@ -353,6 +353,40 @@ public sealed class LoopbackPacketTests
         Assert.Equal((0, 0, 0), buffer.Usage);
     }
 
+    /// <summary>
+    /// Owner 2026-12-03. A card that comes up mid-session (an accelerator, a VPN) joins the session:
+    /// its addresses become local without touching the streams in flight, so the connection already
+    /// decoding keeps its decoder, and a connection opened over the new card is read from its handshake.
+    /// </summary>
+    [Fact]
+    public void AnAddressAddedMidSessionReadsItsNewConnectionsWhileTheOldOnesKeepDecoding()
+    {
+        var messages = new List<(bool Inbound, ushort Opcode)>();
+        var buffer = RealBuffer(new[] { FirstPacketTests.Local }, messages);
+        var zone = Connection(FirstPacketTests.Local, FirstPacketTests.Remote);
+        var first = FirstPacketTests.Bundle(11);
+        Handshake(buffer, zone);
+        buffer.Offer(Packet(zone, true, 501, 24, first), 101);
+        buffer.Pump(new[] { zone });
+        Assert.Equal(new[] { (true, (ushort)11) }, messages);
+
+        // Before the card joins, a handshake over it is not this session's.
+        Handshake(buffer, Connection(OtherLocal, FirstPacketTests.Remote, 42000));
+        Assert.Equal(1, buffer.Counters.Handshakes);
+
+        buffer.AddLocalAddresses(new[] { OtherLocal });
+        var tunnel = Connection(OtherLocal, FirstPacketTests.Remote, 42001);
+        Handshake(buffer, tunnel);
+        buffer.Offer(Packet(tunnel, true, 501, 24, FirstPacketTests.Bundle(33)), 101);
+        buffer.Offer(Packet(zone, true, 501 + (uint)first.Length, 24, FirstPacketTests.Bundle(22)), 101);
+        buffer.Pump(new[] { zone, tunnel });
+
+        Assert.Equal(2, buffer.Counters.Handshakes);
+        Assert.Equal(new[] { (true, (ushort)11), (true, (ushort)22), (true, (ushort)33) },
+            messages.OrderBy(message => message.Opcode));
+        Assert.Null(buffer.Failure);
+    }
+
     private static FirstPacketBuffer RealBuffer(IReadOnlyCollection<uint> localIPs,
         List<(bool Inbound, ushort Opcode)> messages, bool includeLoopback = false) =>
         new(localIPs, 42, FirstPacketTests.Decoding(messages), includeLoopback: includeLoopback);

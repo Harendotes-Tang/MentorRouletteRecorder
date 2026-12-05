@@ -46,10 +46,10 @@ Card {
                 description = qsTr("网络路径：游戏连接经过多个网卡。")
                 break
             case "SELECTED_INTERFACE":
-                description = qsTr("网络路径：游戏连接在当前网卡上。")
+                description = qsTr("网络路径：游戏连接在正在读取的网卡上。")
                 break
             case "OTHER_INTERFACE":
-                description = qsTr("网络路径：游戏连接在其他网卡上。")
+                description = qsTr("网络路径：游戏连接所在的网卡没有在读取。")
                 break
             case "UNMAPPED":
                 description = qsTr("网络路径：暂未找到游戏连接所在的网卡。")
@@ -70,7 +70,7 @@ Card {
                 && !ipv6OnlyDescription)
             lines.push(qsTr("检测到的 IPv6 连接暂不支持读取。"))
         if (!hero.chain.recovering && typeof path.capture_open_failures === "number" && path.capture_open_failures > 0)
-            lines.push(hero.chain.pathActionAvailable
+            lines.push(hero.chain.pathActionAvailable && !hero.chain.reloginOnly
                 ? qsTr("部分网络路径未能监听，请重新检测网卡或导出诊断报告。")
                 : qsTr("部分网络路径未能监听。"))
         if (path.candidate_limit_reached === true)
@@ -236,11 +236,23 @@ Card {
             AppButton {
                 objectName: "rescanAdaptersButton"
                 // Also when no card opened at all: choosing one cannot help then
-                // (audit 2026-12-02, K2-2), a fresh look at the cards can.
-                visible: !hero.broken && (hero.chain.pathActionAvailable || hero.chain.noAdapterOpens)
+                // (audit 2026-12-02, K2-2), a fresh look at the cards can. Not when
+                // only logging in again can help (reloginOnly, owner 2026-12-03).
+                visible: !hero.broken && !hero.chain.reloginOnly
+                         && (hero.chain.pathActionAvailable || hero.chain.noAdapterOpens)
                 variant: "ghost"
                 text: qsTr("重新检测网卡")
                 onClicked: Runtime.app.rescanAdapters()
+            }
+
+            AppButton {
+                objectName: "resetCaptureAdapterPreferenceButton"
+                visible: Runtime.app.captureSettingsLoaded && !!Runtime.app.captureSettings.adapter_id
+                enabled: Runtime.app.captureSettingsSupported && Runtime.app.backendConnected
+                         && !Runtime.app.validationActive && !Runtime.app.captureCommandBusy
+                variant: "ghost"
+                text: qsTranslate("CaptureAdapterPicker", "改回自动选择")
+                onClicked: Runtime.app.resetCaptureAdapterPreference()
             }
         }
     }

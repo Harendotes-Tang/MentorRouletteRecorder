@@ -409,6 +409,124 @@ public sealed class CalibrationObserverSafetyTests
     }
 
     /// <summary>
+    /// Owner 2026-12-03. One long capture session - logins churning lobby connections, the chat server
+    /// reconnecting - passed the connection cap within the session, and the overflow blocked the
+    /// draft. The connection quiet the longest is ended instead, as at the end of a session; the one
+    /// carrying the game keeps its state and its load, and nothing counts as overflow.
+    /// </summary>
+    [Fact]
+    public void ManyShortConnectionsInOneSessionEndTheQuietestInsteadOfOverflowing()
+    {
+        var observer = new CalibrationObserver(Template(), Region.Cn, "session-0");
+        var lobbies = CalibrationObserver.MaxConnections * 2;
+        Accept(observer, Message(MessageDirection.Inbound, 0xD002, new byte[40], 500, "zone"));
+        for (var lobby = 0; lobby < lobbies; lobby++)
+        {
+            Accept(observer, Message(MessageDirection.Inbound, 0xD002, new byte[40], 1_000 + lobby, "lobby-" + lobby));
+            // The zone connection keeps talking, so it is never the quietest.
+            Accept(observer, Message(MessageDirection.Inbound, 0xD003, new byte[24], 1_000 + lobby, "zone"));
+        }
+
+        foreach (var message in Cluster(2_000, 5000, connection: "zone"))
+        {
+            Accept(observer, message);
+        }
+
+        observer.Flush();
+        var snapshot = observer.Snapshot();
+
+        Assert.Equal(0, snapshot.OverflowCount);
+        Assert.Single(snapshot.Clusters);
+        Assert.Equal(lobbies + 1, snapshot.ConnectionSessions.Count);
+        Assert.DoesNotContain(CalibrationDraft.Derive(snapshot, Template()).Blockers,
+            blocker => blocker.Chinese.Contains("积累的信息太多", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. An overflow is recorded under the table it fell out of as well as in the total,
+    /// so a report names the table: here more distinct opcodes than the opcode table holds.
+    /// </summary>
+    [Fact]
+    public void AnOverflowIsRecordedUnderTheTableItFellOutOf()
+    {
+        var observer = new CalibrationObserver(Template(), Region.Cn, "session-0");
+        for (var opcode = 0; opcode < CalibrationObserver.MaxOpcodeCounts + 2; opcode++)
+        {
+            Accept(observer, Message(MessageDirection.Inbound, (ushort)opcode, new byte[8], 1_000 + opcode));
+        }
+
+        var snapshot = observer.Snapshot();
+
+        Assert.Equal(2, snapshot.OverflowCount);
+        Assert.Equal(new Dictionary<string, int> { [CalibrationOverflowSource.Opcodes] = 2 }, snapshot.OverflowSources);
+        Assert.Equal(new[] { "opcodes=2" }, CalibrationEvidenceSummary.From(snapshot, Template()).OverflowSources);
+    }
+
+    /// <summary>
+    /// Owner 2026-12-04. Only overflow a decision reads blocks the draft. Opcode counts feed the report
+    /// only; pop samples of an opcode no request pair has as its reply are never read on a template whose
+    /// reply is the pop. The same pop samples block once a pair names that opcode as its reply.
+    /// </summary>
+    [Theory]
+    [InlineData("opcodes", false, false)]
+    [InlineData("pops-of-other-opcode", false, false)]
+    [InlineData("pops-of-the-reply", true, true)]
+    [InlineData("outside-shapes", false, true)]
+    public void OnlyOverflowADecisionReadsBlocksTheDraft(string source, bool popOfReply, bool blocks)
+    {
+        var observed = CalibrationTrafficCases.Observe(Session1());
+        var reply = observed.Pairs[0].ReplyOpcode;
+        var popOpcode = popOfReply ? reply : (ushort)(reply ^ 0x0101);
+        var snapshot = source switch
+        {
+            "opcodes" => observed with
+            {
+                OverflowCount = 3,
+                OverflowSources = new Dictionary<string, int> { [CalibrationOverflowSource.Opcodes] = 3 },
+            },
+            "outside-shapes" => observed with
+            {
+                OverflowCount = 3,
+                OverflowSources = new Dictionary<string, int> { [CalibrationOverflowSource.OutsideShapes] = 3 },
+            },
+            _ => observed with
+            {
+                OverflowCount = 3,
+                OverflowSources = new Dictionary<string, int> { [CalibrationOverflowSource.Pops] = 3 },
+                PopOverflow = new Dictionary<ushort, int> { [popOpcode] = 3 },
+            },
+        };
+
+        var blocked = CalibrationDraft.Derive(snapshot, Template()).Blockers
+            .Any(blocker => blocker.Chinese.Contains("积累的信息太多", StringComparison.Ordinal));
+
+        Assert.Equal(blocks, blocked);
+        Assert.Equal(blocks ? 3 : 0, CalibrationDraft.DecidingOverflow(snapshot, Template()));
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. A flood - more messages inside three seconds than one connection's ring holds,
+    /// with no load opened - files the oldest as outside early. That is the misfiling a missed burst
+    /// causes and the draft tolerates; it is reported as a diagnostic, never as an overflow that blocks.
+    /// </summary>
+    [Fact]
+    public void AFloodThatFillsTheRingIsADiagnosticNotAnOverflow()
+    {
+        var observer = new CalibrationObserver(Template(), Region.Cn, "session-0");
+        for (var index = 0; index < CalibrationObserver.MaxRingEntries + 10; index++)
+        {
+            Accept(observer, Message(MessageDirection.Inbound, 0xD003, new byte[24], 1_000, "zone"));
+        }
+
+        var snapshot = observer.Snapshot();
+
+        Assert.Equal(0, snapshot.OverflowCount);
+        Assert.Equal(10, snapshot.DiagnosticsOverflow);
+        Assert.True(snapshot.OutsideCounts.TryGetValue(
+            new MessageKey(PacketDirection.ServerToClient, 0xD003, 24), out var outside) && outside >= 10);
+    }
+
+    /// <summary>
     /// Audit 2026-10-20, C-4. Bursts and request/echo pairs were capped over everything the observer
     /// ever held, evidence carried from disk included, so about 64 zone changes on one build - an
     /// evening or two of play - overflowed the table for good: every draft blocked, and the roles that
@@ -491,6 +609,10 @@ public sealed class CalibrationObserverSafetyTests
             }
         }
     }
+
+    /// <summary>Feeds one helper message as part of the observer's own session ("session-0").</summary>
+    private static void Accept(CalibrationObserver observer, DecodedMessage message) =>
+        observer.Accept(message with { CaptureSessionId = "session-0" });
 
     private static (CalibrationSnapshot Snapshot, CalibrationDraft Draft) Observe(
         IEnumerable<DecodedMessage> traffic, CalibrationTemplate? template = null) =>

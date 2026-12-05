@@ -14,13 +14,17 @@ namespace MentorRecorder.Collector.Capture;
 /// is the primary reader. A later
 /// read failure ends capture only on that reader or on a path that carried the game
 /// (<see cref="TreatAsRequired"/>). Optional paths can close independently, with loss and
-/// coverage reported per path.
+/// coverage reported per path. An automatic session can take further paths while it runs
+/// (<see cref="Extend"/>); the path lists change under one lock, and the reader thread only reads
+/// the published poller array.
 /// </summary>
 internal sealed class MultiplexedNpcapPacketReader : INpcapPacketReader
 {
     private sealed record Entry(CaptureInterfaceBinding Binding, INpcapPacketReader Reader);
 
-    private readonly CapturePathPlan _plan;
+    private readonly object _paths = new();
+    private CapturePathPlan _plan;
+    private bool _disposed;
     private readonly string? _preferredId;
     private readonly Func<CaptureInterfaceBinding, INpcapPacketReader> _factory;
     private readonly NpcapPacketReceiver _guarded;
@@ -133,14 +137,116 @@ internal sealed class MultiplexedNpcapPacketReader : INpcapPacketReader
                 field: "adapter_id", retryable: true, inner: firstOpenError);
     }
 
+    /// <summary>
+    /// Starts reading <paramref name="added"/> beside the paths this session already reads. Nothing
+    /// already read is closed or reopened, so every stream being reassembled and decoded keeps its
+    /// state: an accelerator or VPN card that comes up mid-session joins the session instead of
+    /// replacing it, which could never read the game's open connections again (owner 2026-12-03).
+    /// A card Npcap does not list yet is left out of the plan, so the next inspection offers it
+    /// again; any other open failure stays planned, as a closed path, like one at startup.
+    /// Called by the controller, never on the reader thread.
+    /// </summary>
+    /// <param name="added">Non-loopback paths not yet in the plan.</param>
+    /// <param name="admit">Told the paths once they are accepted and before any of them opens.</param>
+    /// <returns>The paths now planned (possibly none), or null when this reader cannot take them.</returns>
+    internal IReadOnlyList<CaptureInterfaceBinding>? Extend(IReadOnlyList<CaptureInterfaceBinding> added,
+        Action<IReadOnlyList<CaptureInterfaceBinding>>? admit = null)
+    {
+        ArgumentNullException.ThrowIfNull(added);
+        lock (_paths)
+        {
+            if (_disposed || _primary is null || !_plan.Automatic || added.Count == 0 ||
+                _plan.Bindings.Count + added.Count > CapturePathPlan.MaxInterfaces) return null;
+            var identities = _plan.Bindings.Select(binding => CapturePathPlan.NormalizeIdentity(binding.AdapterId))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var binding in added)
+            {
+                // The loopback range is admitted by the reassembler only when planned at startup.
+                if (binding.IsLoopback || !identities.Add(CapturePathPlan.NormalizeIdentity(binding.AdapterId)))
+                    return null;
+                try { NpcapPacketReader.ValidateBinding(binding); }
+                catch (InvalidOperationException) { return null; }
+            }
+        }
+
+        admit?.Invoke(added);
+        var planned = new List<CaptureInterfaceBinding>();
+        foreach (var binding in added)
+        {
+            var entry = TryOpenAdded(binding, out var listed);
+            if (entry is null && !listed) continue;
+            lock (_paths)
+            {
+                if (_disposed)
+                {
+                    if (entry is not null) Release(entry);
+                    continue;
+                }
+                _plan = _plan with { Bindings = _plan.Bindings.Append(binding).ToArray() };
+                if (entry is null)
+                {
+                    _failures++;
+                }
+                else
+                {
+                    _active.Add(entry);
+                    Volatile.Write(ref _pollers, _active.ToArray());
+                }
+                UpdateStatus();
+            }
+            planned.Add(binding);
+        }
+        return planned;
+    }
+
+    /// <summary>Opens one added path; null when it did not open, with whether Npcap listed it at all.</summary>
+    private Entry? TryOpenAdded(CaptureInterfaceBinding binding, out bool listed)
+    {
+        listed = true;
+        Entry? entry = null;
+        try
+        {
+            entry = new Entry(binding, _factory(binding));
+            lock (_paths) _owned.Add(entry); // Own it before Open: a partial open may already hold a native handle.
+            entry.Reader.Open();
+            return entry;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        {
+            listed = !NpcapPacketReader.IsAdapterListChanged(error);
+            if (entry is not null) Release(entry);
+            return null;
+        }
+    }
+
+    /// <summary>Releases a path's reader; one that cannot be released now stays owned for <see cref="Dispose"/>.</summary>
+    private void Release(Entry entry)
+    {
+        try
+        {
+            entry.Reader.Dispose();
+            lock (_paths) _owned.Remove(entry);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        {
+            // Retained in _owned: the capture's own release retries it.
+        }
+    }
+
     // Planned and not being read: everything in the plan that has no open reader. An interface
     // still waiting to be opened is listed for that instant too; the controller reads the status
     // of a running capture, after Open has returned.
-    private void UpdateStatus() => Volatile.Write(ref _status, new CapturePathStatus(
-        _plan.Bindings.Count, _active.Count, _failures, _plan.CandidateLimitReached,
-        _active.Any(entry => entry.Binding.IsLoopback),
-        _plan.Bindings.Where(binding => !_active.Any(entry => ReferenceEquals(entry.Binding, binding)))
-            .Select(binding => CapturePathPlan.NormalizeIdentity(binding.AdapterId)).ToArray()));
+    private void UpdateStatus()
+    {
+        lock (_paths)
+        {
+            Volatile.Write(ref _status, new CapturePathStatus(
+                _plan.Bindings.Count, _active.Count, _failures, _plan.CandidateLimitReached,
+                _active.Any(entry => entry.Binding.IsLoopback),
+                _plan.Bindings.Where(binding => !_active.Any(entry => ReferenceEquals(entry.Binding, binding)))
+                    .Select(binding => CapturePathPlan.NormalizeIdentity(binding.AdapterId)).ToArray()));
+        }
+    }
 
     public bool Read(NpcapPacketReceiver receive)
     {
@@ -190,40 +296,46 @@ internal sealed class MultiplexedNpcapPacketReader : INpcapPacketReader
     /// <summary>
     /// Leaves out an optional path that failed while reading. Its loss so far is kept; its native
     /// resources stay owned for <see cref="Dispose"/> to retry when they cannot be released now.
-    /// Runs on the one reader thread, the only one that changes the path lists after Open.
+    /// Runs on the one reader thread; <see cref="Extend"/> changes the path lists from the controller,
+    /// so both do it under the same lock.
     /// </summary>
     private void Close(Entry entry)
     {
         long dropped;
         try { dropped = entry.Reader.DroppedPackets; }
         catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException) { dropped = 0; }
-        Volatile.Write(ref _closed, _closed.Append((entry.Binding, dropped)).ToArray());
-        _active.Remove(entry);
-        Volatile.Write(ref _pollers, _active.ToArray());
-        _failures++;
-        UpdateStatus();
-        try
+        lock (_paths)
         {
-            entry.Reader.Dispose();
-            _owned.Remove(entry);
+            Volatile.Write(ref _closed, _closed.Append((entry.Binding, dropped)).ToArray());
+            _active.Remove(entry);
+            Volatile.Write(ref _pollers, _active.ToArray());
+            _failures++;
+            UpdateStatus();
         }
-        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
-        {
-            // Retained in _owned: the capture's own release retries it.
-        }
+        Release(entry);
     }
 
+    /// <remarks>Callers serialize this with <see cref="Extend"/>; both run outside the reader thread.</remarks>
     public void Dispose()
     {
         List<Exception>? failures = null;
-        foreach (var entry in _owned.ToArray())
+        Entry[] owned;
+        lock (_paths)
+        {
+            _disposed = true;
+            owned = _owned.ToArray();
+        }
+        foreach (var entry in owned)
         {
             try
             {
                 entry.Reader.Dispose();
-                _owned.Remove(entry);
-                _active.Remove(entry);
-                Volatile.Write(ref _pollers, _active.ToArray());
+                lock (_paths)
+                {
+                    _owned.Remove(entry);
+                    _active.Remove(entry);
+                    Volatile.Write(ref _pollers, _active.ToArray());
+                }
             }
             catch (Exception error) { (failures ??= new()).Add(error); }
         }

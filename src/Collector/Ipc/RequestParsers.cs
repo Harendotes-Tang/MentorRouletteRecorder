@@ -168,17 +168,32 @@ public static class RequestParsers
         var changes = reader.Object("changes")
             ?? throw CollectorException.BadRequest(CollectorTexts.IpcFieldMissing("changes"), "payload.changes");
 
-        return new CorrectRunCommand(requestId, runId, expectedRevision, reason, Changes(changes));
+        RunRegionMigration? assignment = null;
+        if (changes.Has("region_assignment"))
+        {
+            var destination = changes.Object("region_assignment") ??
+                throw CollectorException.BadRequest(CollectorTexts.IpcFieldMissing("region_assignment"),
+                    "payload.changes.region_assignment");
+            destination.RejectUnknown("region", "profile_id", "expected_baseline", "baseline_overlap");
+            assignment = ReadRegionMigration(destination, maxOverlap: 1);
+        }
+
+        return new CorrectRunCommand(requestId, runId, expectedRevision, reason,
+            Changes(changes, assignment is not null), assignment);
     }
 
     /// <summary>Reads the <c>changes</c> object of a correction.</summary>
     /// <param name="reader">Changes object.</param>
-    public static RunChangeSet Changes(PayloadReader reader)
+    /// <param name="allowsRegionAssignment">Whether the caller has already validated the separate assignment.</param>
+    public static RunChangeSet Changes(PayloadReader reader, bool allowsRegionAssignment = false)
     {
         ArgumentNullException.ThrowIfNull(reader);
 
-        reader.RejectUnknown(RunFields.Correctable.ToArray());
+        reader.RejectUnknown(allowsRegionAssignment
+            ? [.. RunFields.Correctable, "region_assignment"]
+            : RunFields.Correctable.ToArray());
         var specified = new HashSet<string>(reader.Names, StringComparer.Ordinal);
+        specified.Remove("region_assignment");
 
         var duration = reader.Long(RunFields.DurationMs);
         if (duration is < 0)
@@ -556,11 +571,8 @@ public static class RequestParsers
         {
             reader.RejectUnknown("action", "runs", "selection_id", "reason", "region", "profile_id",
                 "expected_baseline", "baseline_overlap");
-            var (region, profileId) = RegionDestination(reader);
             return new BatchMutateRunsCommand(requestId, action, selectionId is null ? BatchRunTargets(reader) : [],
-                RequireReason(reader),
-                Migration: new RunRegionMigration(region, profileId, reader.RequiredInt("expected_baseline", 0),
-                    reader.RequiredInt("baseline_overlap", 0)), SelectionId: selectionId);
+                RequireReason(reader), Migration: ReadRegionMigration(reader), SelectionId: selectionId);
         }
         // A null profile_id is meaningful only for assign_profile.
         if (assigning) reader.RejectUnknown("action", "runs", "selection_id", "reason", "profile_id");
@@ -579,6 +591,13 @@ public static class RequestParsers
         var profileId = reader.Long("profile_id", 1) ??
             throw CollectorException.BadRequest(CollectorTexts.IpcFieldMissing("profile_id"), "payload.profile_id");
         return (region, profileId);
+    }
+
+    private static RunRegionMigration ReadRegionMigration(PayloadReader reader, int maxOverlap = int.MaxValue)
+    {
+        var (region, profileId) = RegionDestination(reader);
+        return new RunRegionMigration(region, profileId, reader.RequiredInt("expected_baseline", 0),
+            reader.RequiredInt("baseline_overlap", 0, maxOverlap));
     }
 
     public static IReadOnlyList<BatchRunTarget> BatchRunTargets(

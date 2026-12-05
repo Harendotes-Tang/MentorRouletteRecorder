@@ -247,6 +247,38 @@ public static class CalibrationEvidenceStore
 
     // ------------------------------------------------------------------------------- writing
 
+    private static JsonObject OverflowSources(IReadOnlyDictionary<string, int> sources)
+    {
+        var node = new JsonObject();
+        foreach (var (source, count) in sources.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            node[source] = count;
+        }
+
+        return node;
+    }
+
+    /// <summary>Overflow per source; a name or count that does not read cleanly is skipped, never guessed.</summary>
+    private static Dictionary<string, int> ReadOverflowSources(JsonElement node)
+    {
+        var sources = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (!node.TryGetProperty("overflow_sources", out var recorded) || recorded.ValueKind != JsonValueKind.Object)
+        {
+            return sources;
+        }
+
+        foreach (var entry in recorded.EnumerateObject())
+        {
+            if (entry.Name.Length is > 0 and <= 64 && entry.Value.ValueKind == JsonValueKind.Number &&
+                entry.Value.TryGetInt32(out var count) && count > 0)
+            {
+                sources[entry.Name] = count;
+            }
+        }
+
+        return sources;
+    }
+
     private static JsonObject Write(
         CalibrationSnapshot snapshot, Region region, string gameBuild, string templateSha256) => new()
     {
@@ -259,6 +291,13 @@ public static class CalibrationEvidenceStore
         ["sessions"] = snapshot.SessionCount,
         ["messages_seen"] = snapshot.MessagesSeen,
         ["overflow"] = snapshot.OverflowCount,
+        // Added 2026-12-04 without changing the layout version: absent, it reads back as "not recorded".
+        ["overflow_sources"] = OverflowSources(snapshot.OverflowSources),
+        ["pop_overflow"] = Array(snapshot.PopOverflow.OrderBy(entry => entry.Key), entry => new JsonObject
+        {
+            ["opcode"] = entry.Key,
+            ["count"] = entry.Value,
+        }),
         ["pop_shapes"] = snapshot.PopShapeSeen,
         ["marker_overflow"] = snapshot.MarkerOverflow,
         ["diagnostics_overflow"] = snapshot.DiagnosticsOverflow,
@@ -650,6 +689,11 @@ public static class CalibrationEvidenceStore
                 item => (ushort)Int32(item, "opcode"), item => new PopTally(Int32(item, "total"), Int32(item, "agreed"))),
             MarkerOverflow = Int32(node, "marker_overflow"),
             DiagnosticsOverflow = Int32(node, "diagnostics_overflow"),
+            OverflowSources = ReadOverflowSources(node),
+            PopOverflow = Items(node, "pop_overflow")
+                .Where(item => Int32(item, "count") > 0)
+                .GroupBy(item => (ushort)Int32(item, "opcode"))
+                .ToDictionary(group => group.Key, group => group.Sum(item => Int32(item, "count"))),
             FirstMessageAtUtc = AtOrNull(node, "first_at"),
             LastMessageAtUtc = AtOrNull(node, "last_at"),
             Rejections = ReadRejections(node),

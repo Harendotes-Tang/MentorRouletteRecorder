@@ -41,6 +41,23 @@ public sealed class CaptureIpcTests
     }
 
     /// <summary>
+    /// Owner 2026-12-03. 「重新检测网卡」 asks the capture to look at its network paths again. With
+    /// nothing running there is nothing to look at: the answer is the unchanged capture status.
+    /// </summary>
+    [Fact]
+    public async Task RescanCapturePaths_AnswersWithTheCaptureStatusAndStartsNothing_OnAMachineWithoutNpcap()
+    {
+        await using var fixture = CaptureServerFixture.Start();
+
+        var payload = (await fixture.CallAsync("RescanCapturePaths")).Require();
+
+        ContractSchema.Validate("$defs/Responses/RescanCapturePaths", payload, "RescanCapturePaths");
+        Assert.Equal("STOPPED", payload["state"]!.GetValue<string>());
+        Assert.Null(payload["capture_session_id"]);
+        Assert.Equal("STOPPED", (await fixture.CallAsync("GetCaptureStatus")).Require()["state"]!.GetValue<string>());
+    }
+
+    /// <summary>
     /// The 2026-11-03 report: a start the Collector refused left the Desktop with the code alone,
     /// and a code it could not word became "an unrecognised problem" while the refusal had told the
     /// player what to do. The status now carries the refusal's own sentence beside the code, with

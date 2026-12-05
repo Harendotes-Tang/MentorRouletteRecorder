@@ -343,6 +343,120 @@ public sealed class MultiPathReaderTests
         Assert.Equal(new CapturePathStatus(3, 3, 0, false, true), monitor.PathStatus);
     }
 
+    /// <summary>
+    /// Owner 2026-12-03. A card that comes up mid-session joins the running reader: the paths already
+    /// open are neither closed nor reopened, the session is told the new path before it opens, and the
+    /// new path is polled with its own link type.
+    /// </summary>
+    [Fact]
+    public void ACardAddedMidSessionIsPolledBesideTheOpenPathsWithoutReopeningThem()
+    {
+        var ethernet = new Reader(1);
+        var wifi = new Reader(1);
+        var tunnel = new Reader(12);
+        tunnel.Packets.Enqueue(new byte[] { 7 });
+        using var multiplexed = new MultiplexedNpcapPacketReader(WiredAndWiFiOptions(), binding => binding.AdapterId switch
+        { "ethernet" => ethernet, "wifi" => wifi, _ => tunnel });
+        multiplexed.Open();
+        var admittedBeforeOpen = false;
+
+        var planned = multiplexed.Extend(new[] { Tunnel() }, accepted =>
+            admittedBeforeOpen = tunnel.Opens == 0 && accepted.Single().AdapterId == "tunnel");
+
+        Assert.True(admittedBeforeOpen);
+        Assert.Equal("tunnel", Assert.Single(planned!).AdapterId);
+        var links = new List<int>();
+        Assert.True(multiplexed.Read((_, link) => links.Add(link)));
+        Assert.Equal(new[] { 12 }, links);
+        Assert.All(new[] { ethernet, wifi, tunnel }, reader => { Assert.Equal(1, reader.Opens); Assert.Equal(0, reader.Disposals); });
+        Assert.Equal(new CapturePathStatus(3, 3, 0, false, false), multiplexed.PathStatus);
+        multiplexed.Dispose();
+        Assert.Equal(1, tunnel.Disposals);
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. A card Npcap does not list yet is left out of the plan, so the next inspection
+    /// offers it again; one that is listed and still fails to open is planned as a closed path, the way
+    /// a candidate that failed at startup is.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAddedCardThatDoesNotOpenIsOfferedAgainOnlyWhenNpcapDidNotListIt(bool unlisted)
+    {
+        var tunnel = new Reader(12);
+        if (unlisted) tunnel.OpenError = NpcapPacketReader.AdapterListChanged("tunnel");
+        else tunnel.FailOpen = true;
+        using var multiplexed = new MultiplexedNpcapPacketReader(WiredAndWiFiOptions(),
+            binding => binding.AdapterId == "tunnel" ? tunnel : new Reader(1));
+        multiplexed.Open();
+
+        var planned = multiplexed.Extend(new[] { Tunnel() });
+
+        Assert.Equal(1, tunnel.Disposals);
+        if (unlisted)
+        {
+            Assert.Empty(planned!);
+            Assert.Equal(new CapturePathStatus(2, 2, 0, false, false), multiplexed.PathStatus);
+        }
+        else
+        {
+            Assert.Single(planned!);
+            Assert.Equal(new CapturePathStatus(3, 2, 1, false, false, new[] { "tunnel" }), multiplexed.PathStatus);
+        }
+    }
+
+    [Fact]
+    public void ACardIsOnlyAddedToAnOpenAutomaticReaderAndNeverAsADuplicateLoopbackOrNinthPath()
+    {
+        var creates = 0;
+        INpcapPacketReader Create(CaptureInterfaceBinding _) { creates++; return new Reader(1); }
+        using var manual = new MultiplexedNpcapPacketReader(WiredAndWiFiOptions(automatic: false), Create);
+        Assert.Null(manual.Extend(new[] { Tunnel() }));
+        manual.Open();
+        Assert.Null(manual.Extend(new[] { Tunnel() }));
+        var automatic = new MultiplexedNpcapPacketReader(WiredAndWiFiOptions(), Create);
+        automatic.Open();
+        var opened = creates;
+
+        Assert.Null(automatic.Extend(new[] { new CaptureInterfaceBinding("WIFI", new[] { IPAddress.Parse("192.0.2.12") }, false) }));
+        Assert.Null(automatic.Extend(new[] { new CaptureInterfaceBinding(CapturePathPlan.LoopbackDeviceId, new[] { IPAddress.Loopback }, true) }));
+        Assert.Null(automatic.Extend(Enumerable.Range(0, 7).Select(index =>
+            new CaptureInterfaceBinding($"card{index}", new[] { IPAddress.Parse($"10.9.{index}.1") }, false)).ToArray()));
+        Assert.Null(automatic.Extend(new[] { new CaptureInterfaceBinding("tunnel", Array.Empty<IPAddress>(), false) }));
+        automatic.Dispose();
+        Assert.Null(automatic.Extend(new[] { Tunnel() }));
+        Assert.Equal(opened, creates);
+    }
+
+    /// <summary>
+    /// Owner 2026-12-03. Through the monitor, the added card's addresses reach the reassembler: a game
+    /// connection over the new card is counted as the game's, which no frame of it could be before.
+    /// </summary>
+    [Fact]
+    public void AMonitorAdmitsTheAddressesOfACardAddedMidSession()
+    {
+        var readers = new Dictionary<string, Reader> { ["ethernet"] = new(1), ["wifi"] = new(1), ["tunnel"] = new(12) };
+        var game = new Machina.Infrastructure.TCPConnection
+        {
+            LocalIP = FirstPacketTests.Address("198.18.0.1"), RemoteIP = FirstPacketTests.Address("203.0.113.5"),
+            LocalPort = 50000, RemotePort = 55006, ProcessId = 42,
+        };
+        var multiplexed = new MultiplexedNpcapPacketReader(WiredAndWiFiOptions(), binding => readers[binding.AdapterId]);
+        using var monitor = new FirstPacketMonitor(WiredAndWiFiOptions(), (_, _, _, _) => { }, _ => { }, multiplexed,
+            () => new[] { game }, () => { });
+        Assert.Null(monitor.ExtendPaths(new[] { Tunnel() }));
+
+        monitor.Prepare();
+        monitor.Start();
+        Assert.Equal("tunnel", Assert.Single(monitor.ExtendPaths(new[] { Tunnel() })!).AdapterId);
+
+        Assert.True(SpinWait.SpinUntil(() => monitor.Ingress.GameConnections == 1, TimeSpan.FromSeconds(5)),
+            monitor.Ingress.ToString());
+        Assert.Equal(new CapturePathStatus(3, 3, 0, false, false), monitor.PathStatus);
+        monitor.Stop();
+    }
+
     [Fact]
     public void DuplicateNativeIdentitiesAreRefusedBeforeAnyOpen()
     {
@@ -362,6 +476,8 @@ public sealed class MultiPathReaderTests
                 new CaptureInterfaceBinding("ethernet", new[] { IPAddress.Parse("192.0.2.10") }, false),
                 new CaptureInterfaceBinding("wifi", new[] { IPAddress.Parse("192.0.2.11") }, false) }, automatic, false),
         };
+
+    private static CaptureInterfaceBinding Tunnel() => new("tunnel", new[] { IPAddress.Parse("198.18.0.1") }, false);
 
     private static CaptureStartOptions Options() => new("paths", 42, IPAddress.Parse("192.0.2.10"),
         "selected", OodleMode.LibraryTcp, null, null)

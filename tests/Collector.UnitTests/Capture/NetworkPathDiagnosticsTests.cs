@@ -296,6 +296,25 @@ public sealed class NetworkPathDiagnosticsTests
         Assert.Equal(0, virtualPath.UnmappedIPv4Connections);
     }
 
+    /// <summary>
+    /// Owner 2026-12-03. The capture reads several cards at once. A game connection on any card it
+    /// reads is on a read path; only a card it does not read is "another card".
+    /// </summary>
+    [Fact]
+    public void AConnectionOnAnyCardTheCaptureReadsIsOnTheSelectedPath()
+    {
+        var tables = Tables(v4: new[] { Connection("10.8.0.2", "203.0.113.20") });
+        var read = new NetworkPathInspector(Adapters(), new ScriptedConnections(tables))
+            .Inspect(GamePid, "physical", readAdapterIds: new[] { "physical", "VIRTUAL" });
+        var unread = new NetworkPathInspector(Adapters(), new ScriptedConnections(tables))
+            .Inspect(GamePid, "physical", readAdapterIds: new[] { "physical" });
+
+        Assert.Equal(NetworkPathKind.SelectedInterface, read.Kind);
+        Assert.Equal(1, read.SelectedInterfaceConnections);
+        Assert.Equal(NetworkPathKind.OtherInterface, unread.Kind);
+        Assert.Equal(1, unread.OtherInterfaceConnections);
+    }
+
     [Fact]
     public void MultihomedAndUnmappedConnectionsAreDistinctMeasuredPaths()
     {

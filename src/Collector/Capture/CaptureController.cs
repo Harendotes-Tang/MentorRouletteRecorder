@@ -424,17 +424,25 @@ public sealed partial class CaptureController : IDisposable
 
         ICaptureSource? pathSource;
         string? pathAdapterId;
+        string[]? plannedPaths;
         long pathGeneration;
         lock (_gate)
         {
             pathSource = _source;
             pathAdapterId = _run?.OpenedAdapter?.Id;
+            plannedPaths = _run?.PathPlan?.Bindings
+                .Select(binding => CapturePathPlan.NormalizeIdentity(binding.AdapterId)).ToArray();
             pathGeneration = _generation;
         }
         // 系统表读取和原生源状态都在控制器锁外完成；迟到的路径结果不归给新会话。
         // Start/stop also take snapshots while serializing lifecycle changes. Leave those
         // unmeasured; the next ordinary status read samples host facts outside either gate.
         var pathStatus = ReadPathStatus(pathSource);
+        // Every planned card with an open reader: a game connection on any of them is being read,
+        // whichever card is the primary one (owner 2026-12-03). Without measured reader facts only
+        // the primary card is known to be read.
+        var readPaths = pathStatus.ClosedInterfaces is not { } closedPaths ? null
+            : plannedPaths?.Where(identity => !closedPaths.Contains(identity, StringComparer.OrdinalIgnoreCase)).ToArray();
         var networkPath = Monitor.IsEntered(_lifecycleGate)
             ? NetworkPathDiagnosticsSnapshot.Unmeasured with
             {
@@ -444,7 +452,7 @@ public sealed partial class CaptureController : IDisposable
                 CandidateLimitReached = pathStatus.CandidateLimitReached,
                 LoopbackCaptureAvailable = pathStatus.LoopbackOpened,
             }
-            : _services.NetworkPaths.Inspect(game.Running ? game.ProcessId : null, pathAdapterId, pathStatus);
+            : _services.NetworkPaths.Inspect(game.Running ? game.ProcessId : null, pathAdapterId, pathStatus, readPaths);
         LogTcpTableReadability(networkPath, game.Running);
 
         lock (_gate)
@@ -2423,7 +2431,8 @@ public sealed partial class CaptureController : IDisposable
         /// <summary>True when the user named this adapter rather than the software choosing it.</summary>
         public bool AdapterWasExplicit { get; }
 
-        public CapturePathPlan? PathPlan { get; init; }
+        /// <summary>The running plan; grows, under the state gate, when the session takes a new path (ExtendPaths).</summary>
+        public CapturePathPlan? PathPlan { get; set; }
 
         public string CaptureSessionId { get; }
 

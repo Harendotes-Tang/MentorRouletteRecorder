@@ -602,6 +602,19 @@ internal sealed class FirstPacketBuffer
     }
 
     internal void Tick() { lock (_gate) { if (!_stopped && Failure is null) Expire(); } }
+
+    /// <summary>
+    /// Admits the addresses of a path the session started reading after it began. Called before
+    /// that path's reader opens, so its first handshake already counts as local; the streams in
+    /// flight are untouched.
+    /// </summary>
+    /// <param name="localIPs">IPv4 addresses, in the byte order <see cref="FirstPacketFrame"/> reads.</param>
+    internal void AddLocalAddresses(IEnumerable<uint> localIPs)
+    {
+        ArgumentNullException.ThrowIfNull(localIPs);
+        lock (_gate) _localIPs.UnionWith(localIPs);
+    }
+
     private bool IsLocal(uint address) => _localIPs.Contains(address) || (_includeLoopback && (address & 0xff) == 127);
     private static bool AmbiguousDistance(uint left, uint right) => Math.Abs((long)left - right) >= 0x80000000L;
 
