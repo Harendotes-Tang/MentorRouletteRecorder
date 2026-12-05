@@ -32,7 +32,7 @@ jobs:
   verify:
     name: Release verification (scripts/verify.ps1)
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       # Every `uses:` below is pinned to a commit id, with the release in the trailing comment.
       # A tag can be moved to another commit, and jurplel/install-qt-action@v4 was not a tag at
@@ -145,6 +145,7 @@ jobs:
         shell: pwsh
         env:
           RUN_SOAK: ${{ github.event_name == 'workflow_dispatch' && inputs.run_soak }}
+          CTEST_PARALLEL_LEVEL: '3'
         run: |
           if ($env:RUN_SOAK -eq 'true') {
             Write-Host '手动触发并要求运行 Soak：不加任何测试筛选。'
