@@ -94,7 +94,7 @@ ColumnLayout {
     Component { id: dutyModule; OverlayCurrentDutyModule { ov: content.ov } }
     Component { id: elapsedModule; OverlayElapsedModule { ov: content.ov } }
     Component { id: dungeonsModule; OverlayDutyStatsModule { ov: content.ov } }
-    Component { id: jobsModule; OverlayRolesModule { ov: content.ov } }
+    Component { id: jobsModule; OverlayJobsModule { ov: content.ov } }
     Component { id: pendingModule; OverlayPendingModule { ov: content.ov } }
     Component {
         id: dutyNotesModule

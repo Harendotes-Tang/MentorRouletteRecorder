@@ -13,6 +13,7 @@
 #include "CollectorText.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QColor>
 #include <QFont>
 #include <QJsonArray>
@@ -96,6 +97,8 @@ private Q_SLOTS:
     void aClickOnTheShownRangeLeavesTheSearchBoxItsKeys();
     void sentencesReadAsSentences();
     void aNewOrderSlidesTheRowsOnlyWithMotion();
+    void aReminderIsNamedByItsTextAndFoldsUnderItsDuty();
+    void aFinishedReviewLeavesTheListBeforeTheLibraryShowsIt();
     void communityMockAnswersAsTheCollectorDoes();
 };
 
@@ -613,6 +616,7 @@ void DutyCommunityInteractionTests::aNewOrderSlidesTheRowsOnlyWithMotion()
         QVERIFY(dialog);
         QTRY_VERIFY(dialog->property("visible").toBool() && rowIds(dialog->property("localRows")).size() >= 5);
         QMetaObject::invokeMethod(dialog, "pickScope", Q_ARG(QVariant, QStringLiteral("all")));
+        openListGroups(dialog);
         QQuickItem *rows = scene.item(QStringLiteral("dutyCommunityRows"), true);
         QVERIFY(rows);
         // The list records that it now shows 全部 (the dialog had followed the game to 当前副本).
@@ -621,10 +625,14 @@ void DutyCommunityInteractionTests::aNewOrderSlidesTheRowsOnlyWithMotion()
         // order is a new list, which starts at the top rather than sliding.
         QTRY_VERIFY(rows->property("shownOrderless").toString().startsWith(QStringLiteral("local|all|"))
                     && rows->property("shownSort").toString() == QStringLiteral("updated"));
+        // 全部 groups the entries by duty (owner, 2026-12-06): once used, the 通用 reminder sorts
+        // above the 通用 macro by 最近用过, so rows move inside a group.
         const QStringList before = rowIds(dialog->property("scopeRows"));
-        QVERIFY(QMetaObject::invokeMethod(dialog, "setSort", Q_ARG(QVariant, QStringLiteral("title"))));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "markUsed",
+                                          Q_ARG(QVariant, QStringLiteral("00000000-0000-4000-8000-000000000004"))));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "setSort", Q_ARG(QVariant, QStringLiteral("used"))));
         QTRY_VERIFY(rowIds(dialog->property("scopeRows")) != before);
-        QTRY_COMPARE(rows->property("shownSort").toString(), QStringLiteral("title"));
+        QTRY_COMPARE(rows->property("shownSort").toString(), QStringLiteral("used"));
         if (reduceMotion)
             QCOMPARE(rows->property("slidRows").toInt(), 0);
         else
@@ -632,6 +640,175 @@ void DutyCommunityInteractionTests::aNewOrderSlidesTheRowsOnlyWithMotion()
         QVERIFY(QMetaObject::invokeMethod(dialog, "setSort", Q_ARG(QVariant, QStringLiteral("updated"))));
         QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
     }
+}
+
+// A reminder has no title of its own (owner, 2026-12-06): 全部 folds it under its duty's heading,
+// which tallies the kinds it holds; its row starts with its text, the detail is headed by where it
+// applies, the form has no title field and stores the first sentence, and 从提醒生成宏 names the
+// macro after that sentence. Choosing an entry opens the heading it is folded under.
+void DutyCommunityInteractionTests::aReminderIsNamedByItsTextAndFoldsUnderItsDuty()
+{
+    const auto s = [](const char *text) { return QString::fromUtf8(text); };
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    const QString reminderId = QStringLiteral("00000000-0000-4000-8000-000000000002");
+    const auto heads = [&] {
+        QList<QVariantMap> out;
+        for (const QVariant &value : qmlList(dialog->property("listEntries")))
+            if (value.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("head")) out << value.toMap();
+        return out;
+    };
+    // The mock duty holds one macro and one reminder, duty 4 one macro, 通用 one of each.
+    QTRY_COMPARE(heads().size(), 3);
+    QVERIFY(!heads().at(0).value(QStringLiteral("open")).toBool() && !heads().at(1).value(QStringLiteral("open")).toBool());
+    QVERIFY(heads().at(2).value(QStringLiteral("open")).toBool());
+    QVariant tally;
+    QVERIFY(QMetaObject::invokeMethod(dialog, "kindCounts", Q_RETURN_ARG(QVariant, tally), Q_ARG(QVariant, 1), Q_ARG(QVariant, 1)));
+    QCOMPARE(tally.toString(), s("1 个提醒 · 1 个宏"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "kindCounts", Q_RETURN_ARG(QVariant, tally), Q_ARG(QVariant, 0), Q_ARG(QVariant, 1)));
+    QCOMPARE(tally.toString(), s("1 个宏"));
+    QTRY_VERIFY(visibleText(scene.mainWindow()->contentItem(), s("1 个提醒 · 1 个宏")));
+
+    const auto reminderDuty = [&] {
+        for (const QVariantMap &head : heads())
+            if (head.value(QStringLiteral("key")).toString().startsWith(QLatin1String("all/d:"))
+                && head.value(QStringLiteral("reminders")).toInt() == 1)
+                return head;
+        return QVariantMap();
+    };
+    QVERIFY(!reminderDuty().isEmpty() && !reminderDuty().value(QStringLiteral("open")).toBool());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, reminderId)));
+    QTRY_VERIFY(reminderDuty().value(QStringLiteral("open")).toBool());
+    QTRY_VERIFY(visibleText(scene.mainWindow()->contentItem(), s("转场读条时全员靠近场地中央，等分摊结束再散开。")));
+    QVERIFY(!visibleText(scene.mainWindow()->contentItem(), s("尾王转场记得集合")));
+    const QVariantMap content = qmlMap(localRow(dialog, reminderId).value(QStringLiteral("content")));
+    QVariant heading;
+    QVERIFY(QMetaObject::invokeMethod(dialog, "reminderHeading", Q_RETURN_ARG(QVariant, heading), Q_ARG(QVariant, content)));
+    QVERIFY(heading.toString().endsWith(s(" · 尾王 · 转场")));
+    QTRY_COMPARE(scene.item(QStringLiteral("dutyCommunityDetailTitle"), true)->property("text").toString(), heading.toString());
+
+    // 从提醒生成宏 names the macro after the reminder's first sentence.
+    QVERIFY(QMetaObject::invokeMethod(dialog, "editNew", Q_ARG(QVariant, QStringLiteral("macro")), Q_ARG(QVariant, content)));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorTitle"), true));
+    QCOMPARE(scene.item(QStringLiteral("dutyCommunityEditorTitle"), true)->property("text").toString(),
+             s("转场读条时全员靠近场地中央，等分摊结束再散开"));
+
+    // The reminder's form has no title field; saving stores the first sentence.
+    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, localRow(dialog, reminderId))));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorBody"), true));
+    QVERIFY(!scene.item(QStringLiteral("dutyCommunityEditorTitle"), true));
+    const QString body = s("先拉到墙边！踩到会眩晕4s。\n第二行");
+    scene.item(QStringLiteral("dutyCommunityEditorBody"), true)->setProperty("text", body);
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
+    QTRY_COMPARE(qmlMap(localRow(dialog, reminderId).value(QStringLiteral("content"))).value(QStringLiteral("title")).toString(),
+                 s("先拉到墙边"));
+
+    // A status it names is drawn with the game's icon in front; the icon is never text, so a
+    // copied selection is the reminder as written.
+    const QString stun = QStringLiteral("statuses/icon_215004.png");
+    QQuickItem *shown = nullptr;
+    QTRY_VERIFY((shown = scene.item(QStringLiteral("dutyCommunityReminderBody"), true))
+                && shown->property("text").toString().contains(stun));
+    // The list's one line, cut with an ellipsis when long, keeps the plain text.
+    QTRY_VERIFY(visibleText(scene.mainWindow()->contentItem(), s("先拉到墙边！踩到会眩晕4s。")));
+    QVERIFY(activateMainWindow(scene));
+    shown->forceActiveFocus();
+    QVERIFY(QMetaObject::invokeMethod(shown, "selectAll"));
+    QTest::keySequence(scene.mainWindow(), QKeySequence::Copy);
+    QTRY_COMPARE(QGuiApplication::clipboard()->text(), body);
+
+    // A tab or a zero-width space in the first sentence stays out of the title, which the
+    // Collector would refuse there.
+    const auto titleOf = [&](const QString &id) {
+        return qmlMap(localRow(dialog, id).value(QStringLiteral("content"))).value(QStringLiteral("title")).toString();
+    };
+    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, localRow(dialog, reminderId))));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorBody"), true));
+    scene.item(QStringLiteral("dutyCommunityEditorBody"), true)->setProperty(
+        "text", s("注意\t\t分摊") + QChar(0x200B) + s("就好。第二句"));
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
+    QTRY_COMPARE(titleOf(reminderId), s("注意 分摊就好"));
+
+    // Saved with its body as it was, a reminder keeps the title an older version let its author write.
+    const QString older = QStringLiteral("00000000-0000-4000-8000-000000000004");
+    QCOMPARE(titleOf(older), s("中途加入先问进度"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, localRow(dialog, older))));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorBody"), true));
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
+    QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("view"));
+    QCOMPARE(titleOf(older), s("中途加入先问进度"));
+
+    // スタン is the status, スタンス (a tank stance) is not.
+    QVariant marked;
+    const QVariant japanese = QVariantMap{{QStringLiteral("language"), QStringLiteral("ja")}};
+    QVERIFY(QMetaObject::invokeMethod(dialog, "reminderText", Q_RETURN_ARG(QVariant, marked),
+                                      Q_ARG(QVariant, japanese),
+                                      Q_ARG(QVariant, s("タンクスタンスを入れて、スタンに注意")),
+                                      Q_ARG(QVariant, 13), Q_ARG(QVariant, false)));
+    QCOMPARE(marked.toString().count(stun), 1);
+    QVERIFY(marked.toString().contains(s("スタンスを")));
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// A finished review run moves its entry to the new status at once, while GitHub's CDN still serves
+// the old snapshot, and the pane keeps asking until the library shows it (owner, 2026-12-06:
+// 核验成功后没有从未核验里删去).
+void DutyCommunityInteractionTests::aFinishedReviewLeavesTheListBeforeTheLibraryShowsIt()
+{
+    const auto s = [](const char *text) { return QString::fromUtf8(text); };
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    dialog->setProperty("tab", QStringLiteral("public"));
+    const QVariantMap online{{QStringLiteral("enabled"), true}};
+    QVERIFY(QMetaObject::invokeMethod(dialog, "loadPublic", Q_ARG(QVariant, QStringLiteral("online")),
+                                      Q_ARG(QVariant, online)));
+    QTRY_COMPARE(rowIds(dialog->property("publicRows")).size(), 6);
+    scene.backend.setCommunityStaleRefreshes(2);
+    scene.app->setMaintainerToolsVisible(true);
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityReviewOpen"), true));
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewOpen")));
+    auto *review = dialog->findChild<QObject *>(QStringLiteral("dutyCommunityReviewDialog"));
+    QVERIFY(review);
+    QTRY_VERIFY(review->property("visible").toBool() && review->property("configured").toBool());
+    QCOMPARE(qmlList(review->property("rows")).size(), 5);
+    const QString id = qmlMap(review->property("current")).value(QStringLiteral("id")).toString();
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewApply")));
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
+    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
+
+    // The run succeeded but the library still has the old snapshot: the entry has left 未核验.
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_waiting_publication"));
+    QTRY_VERIFY(!dialog->property("refreshing").toBool());
+    QCOMPARE(qmlList(review->property("rows")).size(), 4);
+    review->setProperty("filter", QStringLiteral("verified"));
+    const auto ids = [&] {
+        QStringList out;
+        for (const QVariant &item : qmlList(review->property("rows")))
+            out << item.toMap().value(QStringLiteral("id")).toString();
+        return out;
+    };
+    QTRY_VERIFY(ids().contains(id));
+    scene.item(QStringLiteral("dutyCommunityReviewEntries"), true)->setProperty("currentIndex", ids().indexOf(id));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityReviewPublicStatus"), true)->property("text").toString()
+                    .contains(s("等待共享库刷新")));
+    QVERIFY(!scene.item(QStringLiteral("dutyCommunityReviewApply"), true)->property("enabled").toBool());
+
+    // Every 15 s the pane asks again; the second of these finds the new snapshot.
+    QObject *timer = review->findChild<QObject *>(QStringLiteral("dutyCommunityReviewPublicationTimer"));
+    QVERIFY(timer && timer->property("running").toBool());
+    QVERIFY(QMetaObject::invokeMethod(timer, "triggered"));
+    QTRY_VERIFY(!dialog->property("refreshing").toBool());
+    QCOMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_waiting_publication"));
+    review->setProperty("publicationChecks", 1);
+    QVERIFY(QMetaObject::invokeMethod(timer, "triggered"));
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_visible"));
+    QVERIFY(ids().contains(id));
+    QVERIFY(!scene.item(QStringLiteral("dutyCommunityReviewPublicStatus"), true)->property("text").toString()
+                 .contains(s("等待共享库刷新")));
+    QCOMPARE(qmlMap(review->property("settled")).size(), 0);
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
 // The mock answers the local actions as the Collector's CommunityWorkspace does, so the dialog's

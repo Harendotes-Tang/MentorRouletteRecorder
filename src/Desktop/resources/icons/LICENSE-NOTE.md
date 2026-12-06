@@ -1,6 +1,6 @@
 # 图标资源说明 / Icon assets
 
-`jobs/`、`jobs_framed/`、`content_types/`、`roles/` 下的 PNG 是从 FINAL FANTASY XIV 客户端提取的
+`jobs/`、`jobs_framed/`、`content_types/`、`roles/`、`statuses/` 下的 PNG 是从 FINAL FANTASY XIV 客户端提取的
 图标，**版权归 SQUARE ENIX CO., LTD.**，不适用本项目的 GPL-3.0 许可证。随本项目分发的依据如下：
 
 - **FINAL FANTASY XIV Materials Usage License**
@@ -23,6 +23,9 @@ FINAL FANTASY is a registered trademark of Square Enix Holdings Co., Ltd.
 ## 来源
 
 - 职业与副本类型图标：XIVAPI v2（`manifest.json`、`content_types.json` 记录每个文件的游戏内路径与 sha256）。
+- 状态效果图标：XIVAPI v2 的 `api/asset`（`statuses.json` 记录每个文件的游戏内路径、字节数与 sha256），由 `tools/duty-data-generator/generate.py --status-icons` 生成。
+  同一文件中的状态名称为游戏文本：英文与日文取自 XIVAPI v2，简体中文与繁体中文取自
+  thewakingsands/ffxiv-datamining-cn 与 ffxiv-datamining-tc。
 - 职能图标：Gamer Escape 的 Dictionary of Icons（`roles/manifest.json`），`allrounder.png` 由本项目合成。
   XIVAPI 与 Gamer Escape 仅为获取途径，不拥有这些素材的版权。
 
@@ -35,6 +38,7 @@ FINAL FANTASY is a registered trademark of Square Enix Holdings Co., Ltd.
 jobs\<abbr>.png            与 manifest.json 中 icon.file 的相对路径一致
 jobs_framed\<abbr>.png
 content_types\icon_<id>.png
+statuses\icon_<id>.png     与 statuses.json 中 file 的相对路径一致
 roles\{tank,healer,melee,ranged,magic,allrounder}.png
 ```
 

@@ -856,6 +856,16 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
     }
     if (action == QLatin1String("refresh") || action == QLatin1String("review_refresh")) {
         m_communityFetched = m_communityFetched || m_communityOnline;
+        // A finished review reaches the snapshot once the stale copies have run out.
+        if (!m_unservedCommunityReview.isEmpty() && m_staleRefreshesLeft-- <= 0) {
+            const int position = publishedIndex(m_communityPublic,
+                                                m_unservedCommunityReview.value(QStringLiteral("id")).toString());
+            if (position >= 0) {
+                m_communityPublic[position] = m_unservedCommunityReview;
+                ++m_communityPublicGeneration;
+            }
+            m_unservedCommunityReview = {};
+        }
         return library();
     }
     if (action == QLatin1String("review_info"))
@@ -885,6 +895,11 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
     if (action == QLatin1String("review_run")) {
         if (payload.value(QStringLiteral("workflow_run_id")).toInteger() != mockReviewRun)
             return status("review_unavailable");
+        if (!m_pendingCommunityReview.isEmpty() && m_communityStaleRefreshes > 0) {
+            m_unservedCommunityReview = m_pendingCommunityReview;
+            m_staleRefreshesLeft = m_communityStaleRefreshes;
+            m_pendingCommunityReview = {};
+        }
         if (!m_pendingCommunityReview.isEmpty()) {
             const auto pendingId = m_pendingCommunityReview.value(QStringLiteral("id"));
             const int position = publishedIndex(m_communityPublic, pendingId.toString());

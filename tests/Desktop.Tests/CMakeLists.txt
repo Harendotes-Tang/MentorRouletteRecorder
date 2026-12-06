@@ -618,7 +618,7 @@ mr_desktop_qml_test(MentorRecorderQmlCandidateDisclosure
 
 # 本机校准 in the shipping QML: the card on the capture page, the banner button
 # and the sidebar label, each asserted through text the player actually reads.
-set(MR_CALIBRATION_TEXT_observing "正在重新校准")
+set(MR_CALIBRATION_TEXT_observing "正在校准当前游戏版本")
 set(MR_CALIBRATION_TEXT_ready "核对并启用")
 set(MR_CALIBRATION_TEXT_blocked "校准遇到了问题")
 set(MR_CALIBRATION_TEXT_done "本机校准")
@@ -930,7 +930,7 @@ endforeach()
 set(MR_CLOSED_GAME_TEXT_waiting-verified
     "等待游戏启动 · 已支持安装的游戏版本，启动后会自动记录")
 set(MR_CLOSED_GAME_TEXT_waiting-calibrating
-    "等待游戏启动 · 当前安装的游戏版本需要重新校准")
+    "等待游戏启动 · 当前安装的游戏版本需要校准")
 foreach(MR_CLOSED_GAME_STATE waiting-verified waiting-calibrating)
     foreach(MR_CLOSED_GAME_THEME light dark)
         set(MR_CLOSED_GAME_TEST

@@ -1567,6 +1567,8 @@ public sealed partial record CalibrationDraft(
             }
             else if (firstOnConnection.Add(cluster.ConnectionTag))
             {
+                // Keep the wire kind for older clients. A load observed on this
+                // connection does not establish a login or a relogin.
                 kind = "login";
                 label = CollectorTexts.CalibrationEventLogin();
             }

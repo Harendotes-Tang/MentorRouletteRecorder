@@ -1,13 +1,19 @@
 #include "DesktopTestRunner.h"
+#include "StatisticsSceneFixture.h"
 #include <QGuiApplication>
 #include "AppSettings.h"
+#include "BundledFonts.h"
 #include "DisplayTimeZone.h"
 #include "IBackend.h"
 #include "StatisticsOverlayController.h"
 
 #include <QDateTime>
+#include <QFont>
+#include <QImage>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QPointer>
+#include <QQuickStyle>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -54,6 +60,62 @@ class StatisticsOverlayRangeTests : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    void initTestCase()
+    {
+        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        QVERIFY(mr::registerBundledFonts());
+        QGuiApplication::setFont(QFont(QStringLiteral("Noto Sans SC")));
+    }
+
+    void showsDistinctJobCountsForSelectedPeriod()
+    {
+        registerSceneQmlTypes();
+        QVERIFY(QDir().mkpath(QString::fromUtf8(MR_SOURCE_DIR) + kEvidence()));
+        Scene scene;
+        scene.backend.setCalibrationFixture(QStringLiteral("observing"));
+        QVERIFY2(scene.create(), qPrintable(scene.errors));
+        scene.overlay()->setModules({QStringLiteral("jobs")});
+        scene.overlay()->setAttemptPeriod(QStringLiteral("last7"));
+        scene.overlay()->setGeometry(QRect(80, 80, 240, 380));
+        scene.overlay()->setLabels(true);
+        scene.backend.holdRows = true;
+        QVERIFY(scene.showFloating());
+        QTRY_VERIFY(!scene.backend.pendingRows.isEmpty());
+        const auto job = [&scene](const QJsonValue &id, int attempts) {
+            return QJsonObject{{QStringLiteral("job_id"), id},
+                               {QStringLiteral("job_name"), scene.jobs.jobName(id.toVariant())},
+                               {QStringLiteral("attempt_count"), attempts},
+                               {QStringLiteral("completed_count"), attempts},
+                               {QStringLiteral("role"), id.isNull() ? QStringLiteral("UNKNOWN") : QStringLiteral("TANK")}};
+        };
+        scene.backend.pendingRows.last()->succeed({
+            {QStringLiteral("items"), QJsonArray{job(19, 7), job(21, 5), job(32, 4), job(37, 3),
+                                               job(QJsonValue::Null, 2)}}});
+        auto *module = scene.item(QStringLiteral("floatingJobStatistics"), true);
+        QVERIFY(module);
+        QTRY_COMPARE(qmlList(module->property("columns")).size(), 5);
+        const auto columns = qmlList(module->property("columns"));
+        QCOMPARE(columns.at(0).toMap().value(QStringLiteral("job_id")).toInt(), 19);
+        QCOMPARE(columns.at(0).toMap().value(QStringLiteral("count")).toInt(), 7);
+        QCOMPARE(columns.at(1).toMap().value(QStringLiteral("job_id")).toInt(), 21);
+        QCOMPARE(columns.at(1).toMap().value(QStringLiteral("count")).toInt(), 5);
+        QCOMPARE(columns.last().toMap().value(QStringLiteral("count")).toInt(), 2);
+        auto *icon = scene.item(QStringLiteral("floatingJobIcon"), true);
+        QVERIFY(icon);
+        QCOMPARE(icon->property("jobId").toInt(), 19);
+        QVERIFY(!scene.textItemsContaining(scene.jobs.jobName(19)).isEmpty());
+        QVERIFY(!scene.textItemsContaining(scene.jobs.jobName(21)).isEmpty());
+        auto *flow = scene.item(QStringLiteral("floatingJobState"), true);
+        QVERIFY(flow);
+        QTRY_COMPARE(scene.floating()->width(), 240);
+        QTRY_VERIFY(flow->height() > icon->parentItem()->height());
+        QTRY_VERIFY(scene.item(QStringLiteral("floatingCalibrationProgress"), true));
+        const QString evidenceDir = qEnvironmentVariable("MR_CALIBRATION_UI_EVIDENCE");
+        if (!evidenceDir.isEmpty())
+            QVERIFY(scene.floating()->grabWindow().save(QDir(evidenceDir).filePath(QStringLiteral("overlay-calibrating.png"))));
+        QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+    }
+
     void periodPreferencesAndReset()
     {
         QTemporaryDir directory;

@@ -11,20 +11,21 @@ public sealed record ResultStatistics(int AttemptCount, IReadOnlyList<ResultBuck
 /// <summary>Bucket width of a completion trend series.</summary>
 public enum TrendGranularity
 {
-    /// <summary>One bucket per UTC calendar day.</summary>
+    /// <summary>One bucket per calendar day.</summary>
     Day,
 
-    /// <summary>One bucket per ISO week, starting Monday 00:00 UTC.</summary>
+    /// <summary>One bucket per week, starting Monday in the requested calendar.</summary>
     Week,
 
-    /// <summary>One bucket per UTC calendar month.</summary>
+    /// <summary>One bucket per calendar month.</summary>
     Month,
 }
 
 /// <summary>One trend bucket.</summary>
-/// <param name="StartUtc">Inclusive start of the bucket, always midnight UTC.</param>
+/// <param name="StartUtc">Inclusive start of the bucket as a UTC instant.</param>
 /// <param name="CompletedCount">Confirmed COMPLETED runs whose actual-or-source history date falls in the bucket.</param>
-public sealed record TrendBucket(DateTimeOffset StartUtc, int CompletedCount);
+/// <param name="StartDay">Start date in the requested calendar, or null in the legacy UTC series.</param>
+public sealed record TrendBucket(DateTimeOffset StartUtc, int CompletedCount, DateOnly? StartDay = null);
 
 /// <summary>
 /// The completion trend: a fixed-length, gap-free series ending with the bucket that

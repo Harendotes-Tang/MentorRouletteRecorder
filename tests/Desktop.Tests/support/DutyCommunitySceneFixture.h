@@ -50,6 +50,17 @@ inline QVariantMap publicEntry(int number, const char *type, const char *body, c
                                                {QStringLiteral("id"), 300}}}}}};
 }
 
+/// Opens every folded heading of the list: 全部 starts with each duty's group shut.
+inline void openListGroups(QObject *dialog)
+{
+    for (const QVariant &value : qmlList(dialog->property("listEntries"))) {
+        const QVariantMap line = value.toMap();
+        if (line.value(QStringLiteral("kind")).toString() == QLatin1String("head")
+            && !line.value(QStringLiteral("open")).toBool())
+            QMetaObject::invokeMethod(dialog, "toggleListGroup", Q_ARG(QVariant, line.value(QStringLiteral("key"))));
+    }
+}
+
 /// The community dialog opened from the dashboard with its mock entries loaded.
 inline QObject *openCommunityDialog(Scene &scene)
 {

@@ -297,8 +297,17 @@ QStringList CalibrationController::blockers() const
 {
     QStringList out;
     out.reserve(m_blockers.size());
-    for (qsizetype i = 0; i < m_blockers.size(); ++i)
-        out.append(collector_text::render(m_blockerRefs.value(i), m_blockers.at(i)));
+    for (qsizetype i = 0; i < m_blockers.size(); ++i) {
+        const QString &sentence = m_blockers.at(i);
+        QVariant ref = m_blockerRefs.value(i);
+        if (!ref.isValid() || ref.isNull()) {
+            if (sentence == QStringLiteral("打完这把副本，离开后再回来。"))
+                ref = collector_text::textRef("calibration.blocker.finish_duty");
+            else if (sentence == QStringLiteral("还没识别到你登录游戏。请保持软件开启，先登录进入游戏。"))
+                ref = collector_text::textRef("calibration.blocker.no_login");
+        }
+        out.append(collector_text::render(ref, sentence));
+    }
     return out;
 }
 
@@ -317,7 +326,10 @@ QVariantList CalibrationController::events() const
     out.reserve(m_events.size());
     for (const QVariant &value : m_events) {
         QVariantMap event = value.toMap();
-        const QVariant ref = event.value(QStringLiteral("label_ref"));
+        // The legacy kind identifies a zone load cluster, which does not prove a login.
+        const QVariant ref = event.value(QStringLiteral("kind")).toString() == QLatin1String("login")
+            ? QVariant(collector_text::textRef("calibration.event.login"))
+            : event.value(QStringLiteral("label_ref"));
         if (ref.isValid() && !ref.isNull())
             event.insert(QStringLiteral("label"),
                          collector_text::render(ref, event.value(QStringLiteral("label")).toString()));

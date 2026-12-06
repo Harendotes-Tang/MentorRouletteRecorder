@@ -160,6 +160,9 @@ public:
     void setCommunityLibraryFetched(bool fetched) { m_communityOnline = m_communityFetched = fetched; }
     void setCommunityGithubConfigured(bool configured) { m_communityGithubConfigured = configured; }
     bool updateDownloadSupported() const { return m_updateDownloadSupported; }
+    /// After a review run succeeds, the next \a count library refreshes still serve the old
+    /// snapshot, as GitHub's CDN and the mirror do for a few minutes.
+    void setCommunityStaleRefreshes(int count) { m_communityStaleRefreshes = count; }
     /// A held state for screenshots and tests: "downloading" (45 %), "verifying",
     /// "ready" or "failed". Also makes a newer version known. A held download
     /// does not advance until it is started again or cancelled.
@@ -274,10 +277,11 @@ public:
     /// Statistics helpers, public so the unit tests can call them without
     /// going through the asynchronous request path.
     QJsonObject dashboardStats(const QJsonObject &filter,
-                               const QString &granularity = {}) const;
+                               const QString &granularity = {}, const QTimeZone &trendZone = {}) const;
     /// $defs/TrendSeries, built by the same rules the Collector's SQL uses so
     /// the dashboard cannot look different offline than it does live.
-    QJsonObject trendSeries(const QJsonObject &filter, const QString &granularity) const;
+    QJsonObject trendSeries(const QJsonObject &filter, const QString &granularity,
+                            const QTimeZone &trendZone = {}) const;
     QJsonObject resultStats(const QJsonObject &filter) const;
     QJsonArray dungeonStats(const QJsonObject &filter) const;
     QJsonArray jobStats(const QJsonObject &filter) const;
@@ -589,6 +593,9 @@ private:
     QJsonArray m_communityLocal;
     QJsonArray m_communityPublic;
     QJsonObject m_pendingCommunityReview;
+    QJsonObject m_unservedCommunityReview;
+    int m_communityStaleRefreshes = 0;
+    int m_staleRefreshesLeft = 0;
     qint64 m_communityPublicGeneration = 1;
     qint64 m_communityGeneration = 0;
     bool m_communitySeeded = false;

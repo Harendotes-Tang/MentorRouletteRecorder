@@ -79,10 +79,18 @@ ColumnLayout {
             if (row && row.favorite === true) Qt.callLater(pane.burstFor, "row:" + id)
         }
     }
+    /// The first line of a row: a macro's title; a reminder has none (owner, 2026-12-06) and
+    /// starts with its text, the first line that holds any.
+    function headline(item) {
+        if (item.type !== "reminder") return item.title
+        const lines = String(item.body || "").split(/\r?\n/)
+        return lines.find(line => line.trim().length > 0) || ""
+    }
     /// The second line of a row: where it belongs, who wrote it and how it starts, or the line
     /// the search hit. StyledText; every piece is escaped.
     function subline(entry) {
         const row = entry.row, item = row.content, term = store.term, parts = []
+        const reminder = item.type === "reminder"
         const add = text => { if (text) parts.push(Scope.highlight(text, term, hitColor)) }
         if (entry.showDuty) add(store.dutyLabel(item))
         if (entry.showStage) add(store.stageLabel(item))
@@ -90,9 +98,9 @@ ColumnLayout {
         if (store.remote && item.author) add("@" + item.author.login)
         if (store.sortKey === "used" && store.recent[item.id])
             add(Qt.formatDateTime(new Date(store.recent[item.id]), "MM-dd HH:mm"))
-        const hit = term && !String(item.title).toLowerCase().includes(term) ? Scope.snippet(item.body, term) : ""
+        const hit = term && !headline(item).toLowerCase().includes(term) ? Scope.snippet(item.body, term) : ""
         if (hit) add(hit)
-        else if (!entry.showDuty) add(store.firstLine(item.body))
+        else if (!entry.showDuty && !reminder) add(store.firstLine(item.body))
         return parts.join(" · ")
     }
 
@@ -173,7 +181,7 @@ ColumnLayout {
         implicitHeight: 30
         padding: 0
         focusPolicy: Qt.StrongFocus
-        Accessible.name: (entry.label || "") + " " + (entry.count || 0)
+        Accessible.name: (entry.label || "") + " " + pane.store.kindCounts(entry.reminders || 0, entry.macros || 0)
         onClicked: {
             pane.keepFocus("head:" + entry.key, "head", head)
             pane.store.toggleListGroup(entry.key)
@@ -210,7 +218,8 @@ ColumnLayout {
                 renderType: Theme.bodyRenderType
                 Layout.rightMargin: 14
                 textFormat: Text.PlainText
-                text: pane.count(head.entry.count || 0)
+                // 「5 个提醒 · 1 个宏」: the kinds it holds (owner, 2026-12-06).
+                text: pane.store.kindCounts(head.entry.reminders || 0, head.entry.macros || 0)
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
             }
@@ -336,7 +345,7 @@ ColumnLayout {
                     leftPadding: 8
                     rightPadding: 6
                     focusPolicy: Qt.StrongFocus
-                    Accessible.name: item.title
+                    Accessible.name: pane.store.entryName(item)
                     onClicked: pane.store.select(item.id)
 
                     background: Rectangle {
@@ -356,7 +365,7 @@ ColumnLayout {
 
                         SelectionCheckBox {
                             checked: pane.ticked.has(card.item.id)
-                            Accessible.name: qsTr("选择「%1」").arg(card.item.title)
+                            Accessible.name: qsTr("选择「%1」").arg(pane.store.entryName(card.item))
                             onClicked: pane.store.toggleChecked(card.item.id)
                         }
                         // Two lines; one in the compact height, where the tag keeps its icon only.
@@ -376,10 +385,13 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     textFormat: Text.StyledText
                                     elide: Text.ElideRight
-                                    text: Scope.highlight(card.item.title, pane.store.term, pane.hitColor)
+                                    // No status icons on this one line: Qt places a StyledText image
+                                    // wrongly once the line is cut with an ellipsis.
+                                    text: Scope.highlight(pane.headline(card.item), pane.store.term, pane.hitColor)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(13)
-                                    font.weight: Font.DemiBold
+                                    // A reminder's line is its prose, not a name.
+                                    font.weight: card.item.type === "reminder" ? Font.Normal : Font.DemiBold
                                 }
                                 Image {
                                     visible: pane.store.remote && card.item.status === "verified"

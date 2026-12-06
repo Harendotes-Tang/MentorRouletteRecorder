@@ -449,7 +449,7 @@ Qt 安装目录中的 `LICENSE` 与 `COPYING.txt`、MinGW 的 `licenses/gcc/COPY
 ## 9. 游戏美术素材：分发条件
 
 `src/Desktop/resources/icons/` 下的所有 PNG，包括 `jobs/`、`jobs_framed/`、
-`content_types/`、`roles/` 四个目录，均为**从 FINAL FANTASY XIV 客户端提取的美术素材**。
+`content_types/`、`roles/`、`statuses/` 五个目录，均为**从 FINAL FANTASY XIV 客户端提取的美术素材**。
 
 | 项 | 值 |
 |---|---|

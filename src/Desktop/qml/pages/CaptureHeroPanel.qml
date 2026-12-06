@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import MentorRecorder 1.0
@@ -14,6 +16,9 @@ Card {
 
     readonly property CaptureChainModel chain: CaptureChainModel {}
     readonly property CaptureHeroCopy copy: CaptureHeroCopy { chain: hero.chain }
+    readonly property bool localCalibrationRunning: hero.copy.calibration.observingLocally
+        && hero.chain.calibrating && !hero.chain.choosingGame
+        && !hero.chain.silent && !hero.chain.recovering && !Runtime.app.recording.blocked
     // The page header's badge reads these.
     readonly property string badgeText: hero.copy.badge
     readonly property string badgeTone: hero.copy.tone
@@ -338,8 +343,11 @@ Card {
                     spacing: 8
 
                     StatusLed {
+                        objectName: "captureChainLed_" + node.modelData.key
                         Layout.alignment: Qt.AlignVCenter
                         tone: node.modelData.tone
+                        pulsing: node.modelData.key === "profile" && hero.localCalibrationRunning
+                                 && tone === "warn"
                     }
 
                     Text {

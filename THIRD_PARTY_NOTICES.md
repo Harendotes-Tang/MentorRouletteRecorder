@@ -194,8 +194,9 @@ SQLitePCLRaw 的原始包声明、包哈希、实际发布 DLL 哈希及 Apache-
 
 ## 游戏美术素材与游戏文本：随发行版分发，附来源与版权声明
 
-职业、职能、副本类型的 PNG 图标（`src/Desktop/resources/icons/`）为**从 FINAL FANTASY XIV
-客户端提取的美术素材**；`data/duties/*.json` 与 `data/jobs/jobs.json` 中的副本、职业名称为游戏文本。
+职业、职能、副本类型与状态效果的 PNG 图标（`src/Desktop/resources/icons/`）为**从 FINAL FANTASY XIV
+客户端提取的美术素材**；`data/duties/*.json` 与 `data/jobs/jobs.json` 中的副本、职业名称，
+以及 `src/Desktop/resources/icons/statuses.json` 中的状态名称为游戏文本。
 两者版权均归 SQUARE ENIX CO., LTD.，**不适用**本项目的 GPL 许可证，而是依据
 **FINAL FANTASY XIV Materials Usage License** 作**非商业**用途使用，并按其要求保留版权声明。
 该声明显示在软件的“设置 → 版权与来源”，同时写入本文件、数据文件的 `source` 字段与

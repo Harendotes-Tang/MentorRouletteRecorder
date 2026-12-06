@@ -208,20 +208,6 @@ public sealed record CaptureIngressCounters(
 
     /// <summary>True when frames arrived and every one of them was discarded before decoding.</summary>
     public bool AllDroppedBeforeDecode => RawPackets > 0 && DroppedBeforeDecode >= RawPackets;
-
-    /// <summary>
-    /// True when the game opened a connection after this capture started and it still cannot
-    /// be read.
-    ///
-    /// This separates the two situations that otherwise report identically. Below the
-    /// threshold the software was started too late and returning to the title screen supplies
-    /// the missing handshake. Above it the player already did that - the operating system
-    /// listed the new connection - and the handshake was lost on the way in, so repeating the
-    /// login achieves nothing.
-    /// </summary>
-    /// <param name="preexisting">Connections the game already held when capture started.</param>
-    public bool ReconnectedUnreadable(int? preexisting) =>
-        GameConnections > (preexisting ?? 0);
 }
 
 /// <summary>

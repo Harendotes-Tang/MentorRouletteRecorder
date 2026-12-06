@@ -1,9 +1,12 @@
 #pragma once
 
+#include "StatusCatalog.h"
+
 #include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QUrl>
+#include <QVariantList>
 #include <QVariantMap>
 
 namespace mr {
@@ -35,6 +38,9 @@ public:
     /// "like" opens the comment `comment` of Issue `issue`, the one whose 👍 count an entry shows.
     Q_INVOKABLE bool openGitHub(const QString &target, int issue = 0, qint64 comment = 0) const;
     Q_INVOKABLE bool openReviewRun(qint64 runId) const;
+    /// The status names of a content language whose icon is at hand, longest first: what a shown
+    /// reminder draws an icon in front of (StatusCatalog::marks).
+    Q_INVOKABLE QVariantList statusMarks(const QString &language) const;
 
 signals:
     /// \a error is empty on success. A failed request answers with `{ error_code }` alone as \a result
@@ -43,6 +49,7 @@ signals:
 
 private:
     QPointer<IBackend> m_backend;
+    StatusCatalog m_statuses;
 };
 
 } // namespace mr

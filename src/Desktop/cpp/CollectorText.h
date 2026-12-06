@@ -56,6 +56,13 @@ QStringList renderList(const QVariant &refs, const QVariant &fallbacks);
 /// deleted, so the pointer is still set there.
 LiveText replyErrorText(const BackendReply *reply, const QString &message);
 
+/// True when a failed \a reply is the Collector refusing \a field as a request
+/// field the contract does not declare: `ipc.field.unknown` naming it, or that
+/// sentence in Chinese from a Collector without keys. Only this refusal says the
+/// Collector is older than the field; any other one is reported as it is.
+bool refusesUnknownField(const BackendReply *reply, const QString &code, const QString &message,
+                         const QString &field);
+
 /// True when this build has a table entry for \a key.
 bool knows(const QString &key);
 

@@ -1,4 +1,5 @@
 .pragma library
+.import "DutyCommunityMatch.js" as Match
 
 // Pure rules of the 副本提醒与导随宏 list (Design artifact, 条目很多时): how a hand-written
 // BOSS / 阶段 falls into a group, and how a search hit is marked. No interface text here: the
@@ -84,6 +85,77 @@ function highlight(text, term, color) {
         at = hit + term.length
     }
     return out + escaped(source.slice(at))
+}
+
+// Where a reminder is shown, each status it names gets the game's icon in front (owner,
+// 2026-12-06), as the CN wiki draws them. Display only: the text itself never holds an icon, so
+// copying it or making a macro from it stays plain text. `marks` is StatusCatalog::marks(language):
+// [{ name, source, ratio }], longest name first so 物理受伤加重 wins over 受伤加重. A Latin name
+// matches as a whole word and in its own case (Stun, not "stunning"); the result is StyledText,
+// the hit of a search marked as highlight() does, every piece the player wrote escaped. A katakana
+// name inside a longer katakana word is not the status (スタン in スタンス). `size` is the icon's
+// height in pixels; `lines` turns line breaks into <br> for a Text that wraps.
+var markPatterns = Object.create(null)
+var KATAKANA = /^[\u30a0-\u30ff]$/
+var KATAKANA_NAME = /^[\u30a0-\u30ff]+$/
+function markPattern(marks) {
+    var key = marks.map(function (mark) { return mark.name }).join("\u0001")
+    var known = markPatterns[key]
+    if (known) return known
+    var parts = marks.map(function (mark) {
+        var name = mark.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        return /^[A-Za-z][A-Za-z ]*$/.test(mark.name) ? "\\b" + name + "\\b" : name
+    })
+    known = markPatterns[key] = new RegExp(parts.join("|"), "g")
+    return known
+}
+function withStatusIcons(text, term, color, marks, size, lines) {
+    var source = String(text === undefined || text === null ? "" : text)
+    var marked = function (piece) {
+        var html = highlight(piece, term, color)
+        return lines ? html.replace(/\r?\n/g, "<br>") : html
+    }
+    if (!marks || !marks.length) return marked(source)
+    var byName = Object.create(null)
+    for (var i = 0; i < marks.length; ++i) byName[marks[i].name] = marks[i]
+    var pattern = markPattern(marks), out = "", at = 0, hit
+    pattern.lastIndex = 0
+    while ((hit = pattern.exec(source)) !== null) {
+        var end = hit.index + hit[0].length
+        if (KATAKANA_NAME.test(hit[0])
+                && (KATAKANA.test(source.charAt(hit.index - 1)) || KATAKANA.test(source.charAt(end)))) {
+            pattern.lastIndex = hit.index + 1
+            continue
+        }
+        var mark = byName[hit[0]]
+        out += marked(source.slice(at, hit.index))
+            + '<img src="' + escaped(mark.source).replace(/"/g, "&quot;") + '" height="' + Math.round(size)
+            + '" width="' + Math.round(size * (mark.ratio || 0.75)) + '" align="middle">'
+            + marked(hit[0])
+        at = end
+    }
+    return out + marked(source.slice(at))
+}
+
+// A reminder has no title of its own (owner, 2026-12-06: a title only repeated the text). The
+// Collector and the shared library still require one, and older versions show it, so the stored
+// title is the body's first sentence: up to the first 。！？；, at most 40 characters (cut after
+// the last comma before that when there is one), whole characters only. A run of spaces or tabs
+// becomes one space and what no single-line field may hold (Match.withoutRefused) is left out, so
+// the Collector takes the title whenever it takes the body.
+function reminderTitle(body) {
+    var lines = String(body === undefined || body === null ? "" : body).split(/\r?\n/)
+    var line = ""
+    for (var i = 0; i < lines.length && !line; ++i)
+        line = Match.withoutRefused(lines[i].replace(/\s+/g, " "), false).trim()
+    var end = line.search(/[。！？；!?;]/)
+    var chars = Array.from(end > 0 ? line.slice(0, end) : line)
+    if (chars.length > 40) {
+        var cut = chars.slice(0, 40)
+        var comma = Math.max(cut.lastIndexOf("，"), cut.lastIndexOf(","), cut.lastIndexOf("、"))
+        chars = comma >= 8 ? cut.slice(0, comma) : cut
+    }
+    return chars.join("").trim()
 }
 
 // The line of `body` that holds `term`, cut so that the hit is in view; "" when none does.

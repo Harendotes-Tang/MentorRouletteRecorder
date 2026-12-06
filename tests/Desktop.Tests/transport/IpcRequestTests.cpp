@@ -465,6 +465,16 @@ QList<RequestVariant> requestVariants()
         {.file=QStringLiteral("UpdateCaptureSettings.identification"), .messageType=QStringLiteral("UpdateCaptureSettings"),
          .args=QJsonObject{{QStringLiteral("changes"),
                             QJsonObject{{QStringLiteral("character_identification_enabled"), false}}}}},
+        // 导出诊断报告 from the running app (issue #69): how it draws and whether the 统计浮窗 is open.
+        {.file=QStringLiteral("ExportDiagnosticsReport.desktop"), .messageType=QStringLiteral("ExportDiagnosticsReport"),
+         .args=QJsonObject{{QStringLiteral("desktop"),
+                            QJsonObject{{QStringLiteral("graphics_api"), QStringLiteral("DIRECT3D11")},
+                                        {QStringLiteral("gpu_vendor"), QStringLiteral("NVIDIA")},
+                                        {QStringLiteral("animations"), true},
+                                        {QStringLiteral("floating_window"),
+                                         QJsonObject{{QStringLiteral("visible"), true},
+                                                     {QStringLiteral("form"), QStringLiteral("FULL")},
+                                                     {QStringLiteral("locked"), true}}}}}}},
     };
 }
 

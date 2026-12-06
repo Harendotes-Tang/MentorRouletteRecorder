@@ -55,14 +55,17 @@ public sealed class StatisticsRepository
     /// <summary>Returns the dashboard using the optional listing filter.</summary>
     /// <param name="filter">Listing filter; null means no constraint.</param>
     /// <param name="granularity">Bucket width of the completion trend series.</param>
+    /// <param name="trendTimeZone">Calendar for the trend, or null for legacy UTC grouping.</param>
     public DashboardStatistics GetDashboard(
-        RunFilter? filter = null, TrendGranularity granularity = TrendGranularity.Day) =>
+        RunFilter? filter = null, TrendGranularity granularity = TrendGranularity.Day,
+        TimeZoneInfo? trendTimeZone = null) =>
         // All four reads happen under one hold of the database gate; taken separately they
         // could straddle a capture commit and describe different databases (review finding
         // L-17). The gate is re-entrant, so the reads below keep gating themselves as well.
-        _database.Read(_ => BuildDashboard(filter, granularity));
+        _database.Read(_ => BuildDashboard(filter, granularity, trendTimeZone));
 
-    private DashboardStatistics BuildDashboard(RunFilter? filter, TrendGranularity granularity)
+    private DashboardStatistics BuildDashboard(
+        RunFilter? filter, TrendGranularity granularity, TimeZoneInfo? trendTimeZone)
     {
         var rows = LoadRows(filter);
         var breakdown = BuildBreakdown(rows);
@@ -110,7 +113,7 @@ public sealed class StatisticsRepository
             average,
             breakdown,
             rows.Count(row => row.PendingReview && !row.ImportedHistory),
-            GetTrend(filter, granularity),
+            GetTrend(filter, granularity, trendTimeZone),
             joinedInProgress,
             Ratio(joinedInProgress, entryKnown), achievements, profiles, GetIdentities());
     }
@@ -283,27 +286,30 @@ public sealed class StatisticsRepository
     /// <summary>
     /// Returns the completion trend defined by docs/statistics-definitions.md section 12.1.
     ///
-    /// The grouping key is computed by SQLite from the actual-or-source history date, stored as
-    /// UTC ISO-8601, so every bucket boundary is midnight UTC. The Desktop renders each
-    /// <c>start_utc</c> in local time; it does not re-bucket, because two clients in two time
-    /// zones asking the same Collector must see the same series.
-    ///
+    /// Each bucket uses the actual-or-source history date in the requested calendar.
     /// Only COMPLETED runs are counted, soft-deleted rows are excluded unconditionally, and
     /// the caller's filter is applied on top of the trailing window.
     /// </summary>
     /// <param name="filter">Listing filter; null means no constraint.</param>
     /// <param name="granularity">Bucket width.</param>
+    /// <param name="trendTimeZone">Calendar for the trend, or null for legacy UTC grouping.</param>
     public TrendSeries GetTrend(
-        RunFilter? filter = null, TrendGranularity granularity = TrendGranularity.Day)
+        RunFilter? filter = null, TrendGranularity granularity = TrendGranularity.Day,
+        TimeZoneInfo? trendTimeZone = null)
     {
-        var starts = BucketStarts(granularity, _clock.UtcNow);
-        var counts = LoadTrendCounts(filter, granularity, starts[0]);
+        var now = _clock.UtcNow;
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, trendTimeZone ?? TimeZoneInfo.Utc).DateTime);
+        var days = BucketDays(granularity, today);
+        var counts = trendTimeZone is null
+            ? LoadTrendCounts(filter, granularity, MidnightUtc(days[0]))
+            : LoadDisplayTrendCounts(filter, granularity, days[0], trendTimeZone);
 
-        var buckets = new List<TrendBucket>(starts.Count);
-        foreach (var start in starts)
+        var buckets = new List<TrendBucket>(days.Count);
+        foreach (var day in days)
         {
-            var key = BucketKey(start, granularity);
-            buckets.Add(new TrendBucket(start, counts.TryGetValue(key, out var count) ? count : 0));
+            var start = trendTimeZone is null ? MidnightUtc(day) : DisplayTimeZone.DayStartUtc(day, trendTimeZone);
+            var count = counts.GetValueOrDefault(day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            buckets.Add(new TrendBucket(start, count, trendTimeZone is null ? null : day));
         }
 
         return new TrendSeries(granularity, buckets);
@@ -316,30 +322,39 @@ public sealed class StatisticsRepository
     /// <param name="granularity">Bucket width.</param>
     /// <param name="now">Instant the series ends on.</param>
     public static IReadOnlyList<DateTimeOffset> BucketStarts(
-        TrendGranularity granularity, DateTimeOffset now)
+        TrendGranularity granularity, DateTimeOffset now) =>
+        BucketDays(granularity, DateOnly.FromDateTime(now.UtcDateTime)).Select(MidnightUtc).ToArray();
+
+    private static DateTimeOffset MidnightUtc(DateOnly day) =>
+        new(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
+    private static DateOnly PeriodStart(DateOnly day, TrendGranularity granularity) =>
+        granularity switch
+        {
+            TrendGranularity.Week => day.AddDays(-(((int)day.DayOfWeek + 6) % 7)),
+            TrendGranularity.Month => new DateOnly(day.Year, day.Month, 1),
+            _ => day,
+        };
+
+    private static IReadOnlyList<DateOnly> BucketDays(TrendGranularity granularity, DateOnly today)
     {
-        var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-        var starts = new List<DateTimeOffset>();
+        var starts = new List<DateOnly>();
+        var current = PeriodStart(today, granularity);
 
         switch (granularity)
         {
             case TrendGranularity.Week:
-                // ISO weeks start on Monday. DayOfWeek.Sunday is 0, so Sunday is 6 days in.
-                var offset = ((int)today.UtcDateTime.DayOfWeek + 6) % 7;
-                var thisWeek = today.AddDays(-offset);
                 for (var i = TrendWeekBuckets - 1; i >= 0; i--)
                 {
-                    starts.Add(thisWeek.AddDays(-7 * i));
+                    starts.Add(current.AddDays(-7 * i));
                 }
 
                 break;
 
             case TrendGranularity.Month:
-                var thisMonth = new DateTimeOffset(
-                    new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc), TimeSpan.Zero);
                 for (var i = TrendMonthBuckets - 1; i >= 0; i--)
                 {
-                    starts.Add(thisMonth.AddMonths(-i));
+                    starts.Add(current.AddMonths(-i));
                 }
 
                 break;
@@ -347,7 +362,7 @@ public sealed class StatisticsRepository
             default:
                 for (var i = TrendDayBuckets - 1; i >= 0; i--)
                 {
-                    starts.Add(today.AddDays(-i));
+                    starts.Add(current.AddDays(-i));
                 }
 
                 break;
@@ -396,10 +411,36 @@ public sealed class StatisticsRepository
         });
     }
 
-    private static string BucketKey(DateTimeOffset start, TrendGranularity granularity) =>
-        granularity == TrendGranularity.Month
-            ? start.UtcDateTime.ToString("yyyy-MM-01", CultureInfo.InvariantCulture)
-            : start.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private IReadOnlyDictionary<string, int> LoadDisplayTrendCounts(
+        RunFilter? filter, TrendGranularity granularity, DateOnly firstDay, TimeZoneInfo zone)
+    {
+        const string instant = RunFilterSql.HistoryInstant;
+        const string sourceDay = RunFilterSql.HistorySourceDay;
+        var fragment = RunFilterSql.Build(filter, forStatistics: true, _duties);
+        return _database.Read<IReadOnlyDictionary<string, int>>(_ =>
+        {
+            using var command = _database.CreateCommand();
+            command.CommandText = $"SELECT {instant}, {sourceDay} FROM mentor_runs WHERE ({fragment.Where}) "
+                + $"AND result = 'COMPLETED' AND (({instant}) >= $trend_from OR ({sourceDay}) >= $trend_from_day);";
+            RunFilterSql.Bind(command, fragment);
+            command.Parameters.AddWithValue("$trend_from", UtcTimestamp.ToText(DisplayTimeZone.DayStartUtc(firstDay, zone)));
+            command.Parameters.AddWithValue("$trend_from_day", firstDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                // A source-only calendar date is the original date in every zone.
+                var date = reader.IsDBNull(0) ? reader.GetString(1) : DisplayZoneSqlFunctions.DayOf(reader.GetString(0), zone);
+                if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+                    continue;
+                var key = PeriodStart(day, granularity).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                counts[key] = counts.GetValueOrDefault(key) + 1;
+            }
+
+            return counts;
+        });
+    }
 
     /// <summary>
     /// Returns all six result buckets, including zero-count buckets.

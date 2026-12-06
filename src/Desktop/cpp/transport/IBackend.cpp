@@ -478,7 +478,8 @@ BackendReply *IBackend::exportCandidateEvidence(const QString &targetPath, const
 }
 
 BackendReply *IBackend::getDashboardStats(const QJsonObject &filter,
-                                         const QString &trendGranularity)
+                                         const QString &trendGranularity,
+                                         const QString &trendTimeZone)
 {
     QJsonObject payload;
     payload.insert(QStringLiteral("filter"), filter);
@@ -488,6 +489,8 @@ BackendReply *IBackend::getDashboardStats(const QJsonObject &filter,
     // does not make.
     if (!trendGranularity.isEmpty())
         payload.insert(QStringLiteral("trend_granularity"), trendGranularity);
+    if (!trendTimeZone.isEmpty())
+        payload.insert(QStringLiteral("trend_time_zone"), trendTimeZone);
     return request(QStringLiteral("GetDashboardStats"), payload);
 }
 
@@ -830,13 +833,16 @@ BackendReply *IBackend::backupDatabase(const QString &targetPath)
     return request(QStringLiteral("BackupDatabase"), payload);
 }
 
-BackendReply *IBackend::exportDiagnosticsReport(const QString &targetPath, bool replace)
+BackendReply *IBackend::exportDiagnosticsReport(const QString &targetPath, bool replace,
+                                                const QJsonObject &desktop)
 {
     QJsonObject payload;
     if (!targetPath.isEmpty())
         payload.insert(QStringLiteral("target_path"), targetPath);
     if (replace)
         payload.insert(QStringLiteral("overwrite"), true);
+    if (!desktop.isEmpty())
+        payload.insert(QStringLiteral("desktop"), desktop);
     return request(QStringLiteral("ExportDiagnosticsReport"), payload);
 }
 

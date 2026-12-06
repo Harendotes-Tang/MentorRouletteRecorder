@@ -98,6 +98,15 @@ public interface IProcessTcpTable
     /// </summary>
     /// <param name="processId">Process identifier.</param>
     IReadOnlyList<IPAddress> LocalAddresses(int processId);
+
+    /// <summary>
+    /// Local addresses of the process's connections that can carry the game's own traffic: the
+    /// evidence that the client has connected. Web connections to other hosts are left out
+    /// (<see cref="GameTrafficConnections"/>). Throws like <see cref="LocalAddresses"/>. A table
+    /// that knows no ports (a test double) has nothing to leave out.
+    /// </summary>
+    /// <param name="processId">Process identifier.</param>
+    IReadOnlyList<IPAddress> GameTrafficLocalAddresses(int processId) => LocalAddresses(processId);
 }
 
 /// <summary>
@@ -172,8 +181,13 @@ public sealed class AdapterEnumerator
         // only moment at which capture can start early enough to observe the connection's
         // SYN, and it is exactly the moment the traffic-based rule has nothing to say. A table
         // that could not be read is not that moment: the game may be talking on another card
-        // (audit 2026-10-03, OB-4).
-        var gameIsIdle = gameProcessId is not null && gameAddresses is { Count: 0 };
+        // (audit 2026-10-03, OB-4). The web connections components inside the client open at
+        // the title screen leave it idle (GameTrafficConnections, 2026-12-06): over IPv6 alone
+        // they would otherwise leave no card to recommend until login, a mid-game attach. Over
+        // IPv4 they still mark their card as the carrier below, which wins over this rule, so
+        // the plan made now is the plan after login.
+        var gameIsIdle = gameProcessId is { } idleProcessId && gameAddresses is { } allAddresses &&
+            (allAddresses.Count == 0 || SafeLocalAddresses(idleProcessId, gameTrafficOnly: true) is { Count: 0 });
 
         var views = new List<CaptureAdapterView>();
         foreach (var adapter in SafeList(out inventoryKnown))
@@ -298,21 +312,27 @@ public sealed class AdapterEnumerator
     }
 
     /// <summary>
-    /// Whether the game holds any TCP connection, on any interface the readable tables show; null
-    /// when the IPv4 table could not be read. False is the title screen, before the client has
-    /// connected anywhere. An IPv6 table that could not be read is not consulted: capture reads
-    /// IPv4 only (<see cref="SystemProcessConnectionTable.LocalAddresses"/>).
+    /// Whether the game holds a TCP connection that can carry its own traffic, on any interface the
+    /// readable tables show; null when the IPv4 table could not be read. False is the title screen,
+    /// before the client has connected anywhere: the web connections components inside the client
+    /// open there do not count (<see cref="GameTrafficConnections"/>). An IPv6 table that could not
+    /// be read is not consulted: capture reads IPv4 only
+    /// (<see cref="SystemProcessConnectionTable.LocalAddresses"/>).
     /// </summary>
     /// <param name="processId">Game process id.</param>
     internal bool? GameHoldsConnections(int processId) =>
-        SafeLocalAddresses(processId) is { } addresses ? addresses.Count > 0 : null;
+        SafeLocalAddresses(processId, gameTrafficOnly: true) is { } addresses ? addresses.Count > 0 : null;
 
     /// <summary>The game's local addresses, or null when the table could not be read.</summary>
-    private IReadOnlyList<IPAddress>? SafeLocalAddresses(int processId)
+    /// <param name="processId">Game process id.</param>
+    /// <param name="gameTrafficOnly">Leave out the connections that cannot carry the game's own traffic.</param>
+    private IReadOnlyList<IPAddress>? SafeLocalAddresses(int processId, bool gameTrafficOnly = false)
     {
         try
         {
-            return _tcpTable.LocalAddresses(processId);
+            return gameTrafficOnly
+                ? _tcpTable.GameTrafficLocalAddresses(processId)
+                : _tcpTable.LocalAddresses(processId);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
@@ -469,12 +489,24 @@ public sealed class MachinaProcessTcpTable : IProcessTcpTable
             return Array.Empty<IPAddress>();
         }
 
+        return LocalAddresses(processId, gameTrafficOnly: false);
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<IPAddress> GameTrafficLocalAddresses(int processId) =>
+        processId <= 0 ? Array.Empty<IPAddress>() : LocalAddresses(processId, gameTrafficOnly: true);
+
+    private static List<IPAddress> LocalAddresses(int processId, bool gameTrafficOnly)
+    {
         var info = new Machina.Infrastructure.ProcessTCPInfo { ProcessID = (uint)processId };
         var connections = new List<Machina.Infrastructure.TCPConnection>();
         info.UpdateTCPIPConnections(connections);
 
         var addresses = new List<IPAddress>();
-        foreach (var connection in connections)
+        var rows = gameTrafficOnly
+            ? GameTrafficConnections.Only(connections, Array.Empty<ushort>())
+            : connections;
+        foreach (var connection in rows)
         {
             var address = new IPAddress(connection.LocalIP);
             if (!addresses.Contains(address))

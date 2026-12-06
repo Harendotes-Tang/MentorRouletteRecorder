@@ -221,6 +221,166 @@ public sealed class NetworkPathDiagnosticsTests
         Assert.Throws<InvalidOperationException>(() => unreadable.LocalAddresses(GamePid));
     }
 
+    /// <summary>
+    /// 2026-12-06, the owner's gaming PC at the title screen: the game process held 23 connections
+    /// to port 443 and 3 to port 80 and nothing else; in the world it added two to 55025 and one to
+    /// 3999. Web connections come from components inside the client and never carry the game's own
+    /// traffic. Counted as the game's, they made every launch look like a capture joined mid-game,
+    /// which started a path recovery and 「自动记录暂不可用」 before the player had logged in.
+    /// Adapter selection still sees every connection.
+    /// </summary>
+    [Fact]
+    public void WebConnectionsAreNotEvidenceThatTheGameHasConnected()
+    {
+        var reader = new FixtureNativeReader(
+            Table(Row4(GamePid, "10.8.0.2", 51001, "203.0.113.20", 443),
+                Row4(GamePid, "10.8.0.2", 51002, "203.0.113.21", 80)),
+            Table(Row6(GamePid, "2001:db8::2", 51003, "2001:db8::20", 443)));
+        var table = new SystemProcessConnectionTable(reader);
+        var local = IPAddress.Parse("10.8.0.2");
+        var plan = new CapturePathPlan(new[] { new CaptureInterfaceBinding("physical", new[] { local }, false) },
+            true, false);
+
+        Assert.Equal(new[] { local, IPAddress.Parse("2001:db8::2") }, table.LocalAddresses(GamePid));
+        Assert.Empty(table.GameTrafficLocalAddresses(GamePid));
+        Assert.False(new AdapterEnumerator(new FakeAdapterProvider(), table).GameHoldsConnections(GamePid));
+        Assert.Equal(0, GameTcpConnectionProbe.TryCountPaths(GamePid, plan, table));
+        Assert.Equal(0, GameTcpConnectionProbe.CountOnLocalAddress(
+            new[] { MachinaRow("10.8.0.2", "203.0.113.20", 443), MachinaRow("10.8.0.2", "203.0.113.21", 80) },
+            local));
+    }
+
+    /// <summary>
+    /// The other half of the rule above: a game server's port still counts, and so does a local
+    /// proxy on a web port, since an accelerator may listen on any port.
+    /// </summary>
+    [Fact]
+    public void GameServerPortsAndALocalProxyStillCountAsTheGamesConnections()
+    {
+        var reader = new FixtureNativeReader(
+            Table(Row4(GamePid, "10.8.0.2", 51001, "203.0.113.20", 443),
+                Row4(GamePid, "10.8.0.3", 51004, "203.0.113.30", 55025),
+                Row4(GamePid, "127.0.0.1", 51005, "127.0.0.1", 443)),
+            Table());
+        var table = new SystemProcessConnectionTable(reader);
+        var plan = new CapturePathPlan(new[]
+        {
+            new CaptureInterfaceBinding("physical", new[] { IPAddress.Parse("10.8.0.2"), IPAddress.Parse("10.8.0.3") },
+                false),
+            new CaptureInterfaceBinding(CapturePathPlan.LoopbackDeviceId, Array.Empty<IPAddress>(), true),
+        }, true, false);
+
+        Assert.Equal(new[] { IPAddress.Parse("10.8.0.3"), IPAddress.Loopback }, table.GameTrafficLocalAddresses(GamePid));
+        Assert.True(new AdapterEnumerator(new FakeAdapterProvider(), table).GameHoldsConnections(GamePid));
+        Assert.Equal(2, GameTcpConnectionProbe.TryCountPaths(GamePid, plan, table));
+        Assert.Equal(1, GameTcpConnectionProbe.CountOnLocalAddress(
+            new[] { MachinaRow("10.8.0.3", "203.0.113.20", 443), MachinaRow("10.8.0.3", "203.0.113.30", 55025) },
+            IPAddress.Parse("10.8.0.3")));
+        Assert.Equal(1, GameTcpConnectionProbe.CountOnLocalAddress(
+            new[] { MachinaRow("127.0.0.1", "127.0.0.1", 443) }, IPAddress.Loopback));
+    }
+
+    /// <summary>
+    /// Servers inside the game process (an overlay plugin's websocket, a remote-control API) accept
+    /// connections, from a browser overlay on this machine or a phone on the LAN, at the title
+    /// screen as much as in the world. The local port of such a connection is one the game listens
+    /// on: it is never the game's own connection to a server, so it is no evidence that the client
+    /// has connected either (review 2026-12-06).
+    /// </summary>
+    [Fact]
+    public void ConnectionsAcceptedByAServerInsideTheGameAreNotItsConnections()
+    {
+        var reader = new FixtureNativeReader(
+            Table(Row4(GamePid, "0.0.0.0", 10501, "0.0.0.0", 0, state: 2),
+                Row4(GamePid, "127.0.0.1", 10501, "127.0.0.1", 52000),
+                Row4(GamePid, "10.8.0.2", 10501, "10.8.0.9", 52001),
+                // A plugin in the game talking to another one's server: both ends are the game's.
+                Row4(GamePid, "127.0.0.1", 52010, "127.0.0.1", 10501)),
+            // Accepted over IPv6 only: without the rule it would veto the IPv4 count as unknown.
+            Table(Row6(GamePid, "::", 10502, "::", 0, state: 2),
+                Row6(GamePid, "::1", 10502, "::1", 52003)));
+        var table = new SystemProcessConnectionTable(reader);
+        var plan = new CapturePathPlan(new[]
+        {
+            new CaptureInterfaceBinding("physical", new[] { IPAddress.Parse("10.8.0.2") }, false),
+            new CaptureInterfaceBinding(CapturePathPlan.LoopbackDeviceId, Array.Empty<IPAddress>(), true),
+        }, true, false);
+
+        Assert.Equal(new ushort[] { 10501, 10502 }, table.ListeningPorts(GamePid).Order());
+        Assert.Empty(table.GameTrafficLocalAddresses(GamePid));
+        Assert.False(new AdapterEnumerator(new FakeAdapterProvider(), table).GameHoldsConnections(GamePid));
+        Assert.Equal(0, GameTcpConnectionProbe.TryCountPaths(GamePid, plan, table));
+    }
+
+    /// <summary>
+    /// Machina's rows leave out sockets bound to no address, so a listener on 0.0.0.0 is invisible
+    /// there and its ports come from the system table; a listener bound to one address, and any
+    /// socket that is not connected (Machina keeps bound and listening sockets), it does list.
+    /// </summary>
+    [Fact]
+    public void MachinaRowsKeepOnlyTheGamesOwnConnections()
+    {
+        var game = MachinaRow("10.8.0.2", "203.0.113.30", 55025);
+        var acceptedOnAnyAddress = MachinaRow("127.0.0.1", "127.0.0.1", 52000, localPort: 10501);
+        var listener = MachinaRow("127.0.0.1", "0.0.0.0", 0, localPort: 10600);
+        var acceptedOnLoopback = MachinaRow("127.0.0.1", "127.0.0.1", 52002, localPort: 10600);
+        var bound = MachinaRow("10.8.0.2", "0.0.0.0", 0, localPort: 51009);
+        var toOwnServerOnAnyAddress = MachinaRow("127.0.0.1", "127.0.0.1", 10501, localPort: 52010);
+        var toOwnServerOnLoopback = MachinaRow("127.0.0.1", "127.0.0.1", 10600, localPort: 52011);
+
+        var kept = GameTrafficConnections.Only(
+            new[] { acceptedOnAnyAddress, game, listener, acceptedOnLoopback, bound, toOwnServerOnAnyAddress,
+                toOwnServerOnLoopback }, new ushort[] { 10501 });
+
+        Assert.Equal(new[] { game }, kept);
+        // A phone on the LAN connected to a listener bound to the card's own address.
+        Assert.Equal(1, GameTcpConnectionProbe.CountOnLocalAddress(
+            new[] { game, MachinaRow("10.8.0.2", "0.0.0.0", 0, localPort: 10700),
+                MachinaRow("10.8.0.2", "10.8.0.9", 52001, localPort: 10700) },
+            IPAddress.Parse("10.8.0.2")));
+    }
+
+    /// <summary>
+    /// Adapter selection deliberately keeps seeing web connections: the card they run on is still
+    /// the card carrying the game, so the plan made at the title screen is the plan after login,
+    /// and logging in does not change the paths (which would start a recovery of its own).
+    /// </summary>
+    [Fact]
+    public void AdapterSelectionStillFollowsTheCardTheWebConnectionsUse()
+    {
+        var table = new SystemProcessConnectionTable(new FixtureNativeReader(
+            Table(Row4(GamePid, "192.168.31.77", 51001, "203.0.113.20", 443)), Table()));
+        var enumerator = new AdapterEnumerator(new FakeAdapterProvider()
+            .Add("wired", "Ethernet", preferredRoute: true, addresses: "10.1.2.3")
+            .Add("wifi", "Wi-Fi", addresses: "192.168.31.77"), table);
+
+        var recommended = Assert.Single(enumerator.List(GamePid), adapter => adapter.Recommended);
+
+        Assert.Equal("wifi", recommended.Id);
+        Assert.True(recommended.CarriesGameTraffic);
+    }
+
+    /// <summary>
+    /// A client whose only connections are web connections over IPv6 (a plugin framework on an
+    /// IPv6 line) is still at the title screen: the card Windows routes the coming login over is
+    /// recommended, so capture starts before the game's first connection rather than after it,
+    /// which would be a mid-game attach and the same 「自动记录暂不可用」.
+    /// </summary>
+    [Fact]
+    public void AClientWithOnlyWebConnectionsOverIPv6IsStillAtTheTitleScreen()
+    {
+        var table = new SystemProcessConnectionTable(new FixtureNativeReader(
+            Table(), Table(Row6(GamePid, "2001:db8::2", 51003, "2001:db8::20", 443))));
+        var enumerator = new AdapterEnumerator(new FakeAdapterProvider()
+            .Add("wired", "Ethernet", preferredRoute: true, addresses: "10.1.2.3")
+            .Add("wifi", "Wi-Fi", addresses: "192.168.31.77"), table);
+
+        var recommended = Assert.Single(enumerator.List(GamePid), adapter => adapter.Recommended);
+
+        Assert.Equal("wired", recommended.Id);
+        Assert.False(recommended.CarriesGameTraffic);
+    }
+
     [Fact]
     public void NativeQueryRefusesOversizedAllocationAndBoundsRepeatedGrowth()
     {
@@ -630,6 +790,17 @@ public sealed class NetworkPathDiagnosticsTests
         BinaryPrimitives.WriteUInt32LittleEndian(row.AsSpan(20), (uint)pid);
         return row;
     }
+
+    /// <summary>One of Machina's connection rows; its addresses are network-order bytes read little-endian.</summary>
+    private static Machina.Infrastructure.TCPConnection MachinaRow(string local, string remote, ushort remotePort,
+        ushort localPort = 51001) => new()
+    {
+        LocalIP = BinaryPrimitives.ReadUInt32LittleEndian(IPAddress.Parse(local).GetAddressBytes()),
+        LocalPort = localPort,
+        RemoteIP = BinaryPrimitives.ReadUInt32LittleEndian(IPAddress.Parse(remote).GetAddressBytes()),
+        RemotePort = remotePort,
+        ProcessId = GamePid,
+    };
 
     private static byte[] Row6(int pid, string local, ushort localPort, string remote, ushort remotePort,
         uint localScope = 0, uint remoteScope = 0, uint state = 5)

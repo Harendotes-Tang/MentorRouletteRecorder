@@ -219,10 +219,13 @@ ColumnLayout {
 
     /// The fields of \a draft holding a character the library refuses, as the Collector checks
     /// them (CommunityContent.Validate), in the form's order; the form cannot edit 来源 and 标签.
+    /// A reminder's title is its body's first sentence (owner, 2026-12-06), so when the body is
+    /// named the hidden title is not named as well.
     function refusedFields(draft) {
-        return ["title", "body", "boss", "phase", "role", "game_version", "source", "tags"].filter(key =>
+        const refused = ["title", "body", "boss", "phase", "role", "game_version", "source", "tags"].filter(key =>
             key === "tags" ? !(draft.tags || []).every(tag => Match.validText(tag, false))
                            : !Match.validText(draft[key], key === "body"))
+        return draft.type === "reminder" && refused.includes("body") ? refused.filter(key => key !== "title") : refused
     }
 
     /// 删去看不见的字符: the entry saved with every character the library refuses taken out of
@@ -283,12 +286,16 @@ ColumnLayout {
         links: qsTr("关联条目"), source: qsTr("来源"), license: qsTr("许可")
     })
 
-    function comparisonText(changes) {
+    /// \a type is the entry's kind: a reminder's title is its first sentence and is not shown
+    /// (owner, 2026-12-06), so its change is told only when nothing else changed.
+    function comparisonText(changes, type) {
         const labels = fieldLabels
+        const shown = type === "reminder" && changes.some(change => change.key !== "title")
+            ? changes.filter(change => change.key !== "title") : changes
         // A linked entry by its title where it is known; a list as its items.
         const title = id => {
             const row = store.localRows.concat(store.publicRows).find(entry => entry.content.id === id)
-            return row ? "「" + row.content.title + "」" : id
+            return row ? "「" + store.entryName(row.content) + "」" : id
         }
         // A stored code as the dialog shows it elsewhere: the duty, server, language, type, jobs,
         // version range and licence in words (audit 2026-11-26 RE-6).
@@ -307,7 +314,7 @@ ColumnLayout {
         const value = (key, item) => Array.isArray(item)
             ? (item.length ? item.map(entry => key === "links" ? title(entry) : String(entry)).join(qsTr("、")) : qsTr("（空）"))
             : item === undefined || item === null || item === "" ? qsTr("（空）") : label(key, item) || qsTr("（空）")
-        return changes.map(change => labels[change.key] + "\n− " + value(change.key, change.previous)
+        return shown.map(change => labels[change.key] + "\n− " + value(change.key, change.previous)
                                                      + "\n+ " + value(change.key, change.next)).join("\n\n")
     }
 
@@ -459,7 +466,7 @@ ColumnLayout {
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     ElideTip {}
-                                    text: entry.modelData.content.title
+                                    text: pane.store.entryName(entry.modelData.content)
                                     // Left out: told by colour, never by fading the text.
                                     color: entry.twin || entry.problem || entry.leftOut ? Theme.textSecondary : Theme.textPrimary
                                     font.pixelSize: Theme.fs(13)
@@ -486,8 +493,8 @@ ColumnLayout {
                                         return qsTr("这一项已从共享库撤回，不能再用原来的条目投稿；想再公开，请新建一条再投稿")
                                     const other = entry.twin.entry
                                     return pane.published[other.id]
-                                        ? qsTr("共享库已有相同内容「%1」（%2），不再投稿").arg(other.title).arg(other.author.login)
-                                        : qsTr("本次投稿的「%1」已有相同正文，此项不再投稿").arg(other.title)
+                                        ? qsTr("共享库已有相同内容「%1」（%2），不再投稿").arg(pane.store.entryName(other)).arg(other.author.login)
+                                        : qsTr("本次投稿的「%1」已有相同正文，此项不再投稿").arg(pane.store.entryName(other))
                                 }
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(12)
@@ -581,7 +588,7 @@ ColumnLayout {
                                     readOnly: true
                                     textFormat: TextEdit.PlainText
                                     wrapMode: TextEdit.Wrap
-                                    text: entry.comparing ? pane.comparisonText(entry.review.changes) : ""
+                                    text: entry.comparing ? pane.comparisonText(entry.review.changes, entry.modelData.content.type) : ""
                                 }
                             }
                             SelectionCheckBox {

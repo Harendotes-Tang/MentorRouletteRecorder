@@ -686,7 +686,7 @@
     },
     "TrendSeries": {
       "type": "object",
-      "description": "Completion trend, aggregated by the Collector. Buckets are defined on matched_at_utc in UTC and are gap-free: an empty period is present with completed_count 0. See docs/statistics-definitions.md section 12.1.",
+      "description": "Completion trend over history_date, aggregated by the Collector in the requested trend time zone or UTC. An empty period is present with completed_count 0.",
       "additionalProperties": false,
       "required": ["granularity", "buckets"],
       "properties": {
@@ -699,7 +699,8 @@
             "additionalProperties": false,
             "required": ["start_utc", "completed_count"],
             "properties": {
-              "start_utc": { "$ref": "#/$defs/UtcTimestamp", "description": "Inclusive start of the bucket, always midnight UTC. The client labels it in local time and never re-buckets." },
+              "start_utc": { "$ref": "#/$defs/UtcTimestamp", "description": "Inclusive start of the bucket as a UTC instant." },
+              "start_day": { "type": "string", "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Start date in the requested trend time zone. Present when trend_time_zone was supplied." },
               "completed_count": { "type": "integer", "minimum": 0 }
             }
           }
@@ -711,7 +712,7 @@
       "type": "string",
       "enum": ["day", "week", "month"],
       "default": "day",
-      "description": "day = the last 30 days, week = the last 12 ISO weeks (Monday 00:00 UTC), month = the last 6 calendar months."
+      "description": "day = the last 30 days, week = the last 12 Monday-based weeks, month = the last 6 calendar months."
     },
 
     "ResultStats": {
@@ -918,7 +919,7 @@
         },
 
         "raw_packets_observed": { "type": "integer", "minimum": 0, "description": "IPv4/TCP frames to or from this machine that the monitored capture paths delivered, before stream reassembly. Frames between two local endpoints (two programs on this machine, over the loopback path) are left out of this and of the ingress counters until the game itself holds such a connection; from then on they count, including those seen earlier. packets_observed counts only messages that survived reassembly and framing, so it reads 0 both when nothing arrives and when everything arrives and is discarded; this counter separates the two." },
-        "preexisting_connections": { "type": ["integer", "null"], "minimum": 0, "description": "TCP connections the game already held when this capture started, counted on IPv4 first: a positive IPv4 count is reported even when the game also holds IPv6 connections. Null when the tables could not be read, when the IPv4 table is truncated, when IPv4 holds none while IPv6 holds a connection or is truncated (the count is then unknown), or when nothing is running. Above zero means Oodle state for those connections is unrecoverable and a fresh login is needed." },
+        "preexisting_connections": { "type": ["integer", "null"], "minimum": 0, "description": "TCP connections the game already held when this capture started, web connections to other hosts (remote port 80 or 443), connections accepted by servers inside the game process and unconnected sockets excluded since they never carry the game's traffic, counted on IPv4 first: a positive IPv4 count is reported even when the game also holds IPv6 connections. Null when the tables could not be read, when the IPv4 table is truncated, when IPv4 holds none while IPv6 holds a connection or is truncated (the count is then unknown), or when nothing is running. Above zero means Oodle state for those connections is unrecoverable and a fresh login is needed." },
         "silent_reason": {
           "type": "string",
           "enum": ["NONE", "MIDSTREAM", "NO_PACKETS_ON_ADAPTER", "NO_STREAM_OWNERSHIP"],
@@ -937,8 +938,8 @@
             "stream_resets": { "type": "integer", "minimum": 0, "description": "Streams and directions given up: every direction counted in damaged_game_directions, a stream nobody owned yet released over a frame it could not decode safely, and a tracked stream a new handshake replaced." },
             "adapter_dropped": { "type": "integer", "minimum": 0, "description": "Packets Npcap reported as lost at the driver or the interface, on the capture paths that carried one of the game's connections this session; loss on other paths is not counted. Small values degrade the capture. Sustained loss or a read failure on the selected path, or on any path that carried one of the game's connections, faults it; on another path it closes only that path, which network_path counts in capture_interfaces and capture_open_failures." },
             "handshakes": { "type": "integer", "minimum": 0, "description": "Connections opened because their TCP handshake was observed, whichever program they belong to (between two local endpoints only as raw_packets_observed says). Zero over a long session means no handshake reached the monitored paths at all." },
-            "game_connections": { "type": "integer", "minimum": 0, "description": "Distinct connections the OS attributed to the game since capture started. Above preexisting_connections it means the client reconnected while this capture was running, so a capture that still decodes nothing lost the handshake rather than started too late." },
-            "game_connections_now": { "type": "integer", "minimum": 0, "description": "Connections the OS attributes to the game in the most recent reading." },
+            "game_connections": { "type": "integer", "minimum": 0, "description": "Distinct connections the OS attributed to the game since capture started, web connections to other hosts (remote port 80 or 443), connections accepted by servers inside the game process and unconnected sockets excluded. Above preexisting_connections it means the client reconnected while this capture was running, so a capture that still decodes nothing lost the handshake rather than started too late." },
+            "game_connections_now": { "type": "integer", "minimum": 0, "description": "Connections the OS attributes to the game in the most recent reading, web connections to other hosts (remote port 80 or 443), connections accepted by servers inside the game process and unconnected sockets excluded." },
             "damaged_game_directions": { "type": "integer", "minimum": 0, "description": "Directions of owned, decoding game connections given up for good, session-wide: a sequence gap not filled in time, a frame that could not be decoded safely, or a direction that never showed its own SYN. Any of them makes the session's silence worthless as calibration evidence, as do packets_dropped." }
           }
         },
@@ -1616,7 +1617,8 @@
       "additionalProperties": false,
       "properties": {
         "filter": { "$ref": "#/$defs/RunFilter" },
-        "trend_granularity": { "$ref": "#/$defs/TrendGranularity" }
+        "trend_granularity": { "$ref": "#/$defs/TrendGranularity" },
+        "trend_time_zone": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Time zone ID for trend boundaries. Omit to keep the legacy UTC series." }
       }
     },
 
@@ -1997,6 +1999,43 @@
           "type": "boolean",
           "default": false,
           "description": "Whether a file the exporter did not name may be replaced. False (the default) refuses an existing destination with ERR_EXPORT_FAILED, so a mistyped or mis-picked path cannot destroy a document. The exporter's own generated name, diag_<yyyyMMdd_HHmm>.json, is replaced either way: a report is a fresh observation, and two reports in the same minute resolve to the same name."
+        },
+        "desktop": {
+          "$ref": "#/$defs/DiagnosticsDesktopState",
+          "description": "The Desktop's description of itself, rendered as the report's desktop section. Omitted, the report has no desktop section."
+        }
+      }
+    },
+    "DiagnosticsDesktopState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["graphics_api", "gpu_vendor", "animations", "floating_window"],
+      "description": "How the Desktop draws and whether the statistics floating window (统计浮窗) sits over the game, at the moment the report is asked for (docs/capture-diagnostics.md section 9). Tokens and flags only: the report is attached to public issues, so no adapter name or other free text travels.",
+      "properties": {
+        "graphics_api": {
+          "type": "string",
+          "enum": ["UNKNOWN", "DIRECT3D11", "DIRECT3D12", "OPENGL", "VULKAN", "SOFTWARE", "OTHER"],
+          "description": "Graphics API of the main window's scene graph. SOFTWARE draws nothing through the graphics card."
+        },
+        "gpu_vendor": {
+          "type": "string",
+          "enum": ["UNKNOWN", "NVIDIA", "AMD", "INTEL", "MICROSOFT", "OTHER"],
+          "description": "Maker of the adapter the main window renders on, from its PCI vendor id (0x10DE, 0x1002, 0x8086; MICROSOFT is 0x1414, the WARP software adapter). UNKNOWN when the graphics API reports no id, as OpenGL and the software renderer do."
+        },
+        "animations": {
+          "type": "boolean",
+          "description": "Whether interface animations run: Windows 显示动画 as it was when the Desktop started; false when it was off."
+        },
+        "floating_window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["visible", "form", "locked"],
+          "description": "The statistics floating window. Whether it is open is not remembered across launches (its form is), so a report taken after a restart says nothing about the session before it.",
+          "properties": {
+            "visible": { "type": "boolean", "description": "Open: a topmost window over the game, animated while a duty is recorded." },
+            "form": { "type": "string", "enum": ["FULL", "MINI"], "description": "The full window or the one-line mini bar." },
+            "locked": { "type": "boolean", "description": "Click-through (锁定): it takes no mouse input." }
+          }
         }
       }
     },

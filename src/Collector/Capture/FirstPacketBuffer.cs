@@ -458,10 +458,8 @@ internal sealed class FirstPacketBuffer
             // ownership age does not release it first: the first pump comes only after Oodle's
             // initialization, which can outlast that age (audit 2026-10-20, A1-5).
             Expire(confirmed);
-            // The operating system's own answer to "has the client reconnected since we
-            // started", counted and never reported as an address. A total above the count
-            // taken at startup means a fresh login happened while we were listening, so a
-            // capture that still decodes nothing lost the handshake rather than missed it.
+            // Count the currently owned tuples separately from those seen across the session.
+            // Either total can include the game's background connections.
             Interlocked.Exchange(ref _gameConnectionsNow, confirmed.Count);
             foreach (var tuple in confirmed.Keys)
             {

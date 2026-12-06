@@ -23,9 +23,17 @@ redistributed copy of the upstream data. A dry run keeps no raw download at all.
 the ids of the bundled zh-Hans duty, job and roulette files. This script fetches the sources
 (XIVAPI v2 with language=en / ja, and the CSVs of thewakingsands/ffxiv-datamining-tc and
 -cn at one resolved commit each); game_names.py, which never touches the network, parses,
-merges and writes them. This is the only script that fetches game reference data; the static
-boundary check lets one other Python script fetch: the CI-only release mirror,
-tools/release-mirror/sync_release.py.
+merges and writes them.
+
+--status-icons builds the status-effect icons the Desktop shows in reminder text and their
+names in four client languages: src/Desktop/resources/icons/statuses/icon_<id>.png and
+statuses.json. This script fetches the XIVAPI v2 Status sheet (language=en / ja), the Status.csv
+of thewakingsands/ffxiv-datamining-cn and -tc at one resolved commit each, and each chosen icon
+from XIVAPI's asset endpoint; status_icons.py, which never touches the network, picks the
+curated statuses, merges and writes them.
+
+This is the only script that fetches game reference data; the static boundary check lets one
+other Python script fetch: the CI-only release mirror, tools/release-mirror/sync_release.py.
 
 Usage:
     python tools/duty-data-generator/generate.py [--version 2026-09-04] [--out-dir data/duties]
@@ -39,6 +47,9 @@ Usage:
         # zh-TW / en / ja names into data/i18n, pinned to the duty file's game version
     python tools/duty-data-generator/generate.py --tc-catalogues --version 2026-10-24
         # TC-only native duty/roulette rows; --tc-ref pins the client export commit
+    python tools/duty-data-generator/generate.py --status-icons [--dry-run]
+        # status icons and names into src/Desktop/resources/icons; add --game-version <key>
+        # --cn-ref <commit> --tc-ref <commit> to rebuild the versions statuses.json records
 """
 
 from __future__ import annotations
@@ -67,6 +78,7 @@ if HERE not in sys.path:
 
 import game_names  # noqa: E402  (offline parse / merge / write half of --game-names)
 import tc_catalog  # noqa: E402  (offline TC catalogue parser; no cross-region fallback)
+import status_icons  # noqa: E402  (offline pick / merge / write half of --status-icons)
 
 XIVAPI_SHEET = "https://v2.xivapi.com/api/sheet/ContentFinderCondition"
 # ContentMemberType is the game's own party composition row: MembersPerParty x PartyCount is
@@ -721,11 +733,15 @@ def fetch_recorded(url, requests, raw_dir, raw_name):
     return body
 
 
-def fetch_name_sheet(sheet, fields, language, game_version, requests, raw_dir):
-    """Every row of one sheet in one language, {row_id: fields}, all pages at one version."""
+def fetch_name_sheet(sheet, fields, language, game_version, requests, raw_dir, max_pages=None):
+    """Every row of one sheet in one language, {row_id: fields}, all pages at one version.
+
+    max_pages defaults to XIVAPI_MAX_PAGES; a longer sheet (Status) passes its own limit.
+    """
     rows = {}
     after = None
-    for page in range(1, XIVAPI_MAX_PAGES + 1):
+    page_limit = max_pages or XIVAPI_MAX_PAGES
+    for page in range(1, page_limit + 1):
         params = {"fields": fields, "language": language, "limit": XIVAPI_PAGE_SIZE}
         if after is not None:
             params["after"] = after
@@ -744,8 +760,8 @@ def fetch_name_sheet(sheet, fields, language, game_version, requests, raw_dir):
         if len(page_rows) < XIVAPI_PAGE_SIZE:
             return rows
         after = int(page_rows[-1]["row_id"])
-    raise ValueError("%s/%s still returned a full page after %d pages; raise XIVAPI_MAX_PAGES"
-                     % (sheet, language, XIVAPI_MAX_PAGES))
+    raise ValueError("%s/%s still returned a full page after %d pages; raise XIVAPI_MAX_PAGES "
+                     "or the sheet's own page limit" % (sheet, language, page_limit))
 
 
 def resolve_xivapi_version(game_version, requests, raw_dir):
@@ -882,6 +898,86 @@ def run_game_names(args, raw_dir, version):
     return 0
 
 
+# --------------------------------------------------------------------------- status icons: run
+
+
+def status_asset_url(source_path, game_version):
+    """XIVAPI's PNG of one game icon (an _hr1.tex path), at the version the sheet was read at."""
+    return "%s/asset?path=%s&format=png&version=%s" % (
+        XIVAPI_ROOT, urllib.parse.quote(source_path, safe="/"), urllib.parse.quote(game_version))
+
+
+def gather_status_icons(args, raw_dir, version, converter):
+    """(manifest header, rows, {icon_id: PNG}): every download, then the offline merge.
+
+    Raises on any failure; nothing is written here.
+    """
+    status_icons.check_curation()
+    fetched_at = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    requests = []
+    game_version = None if args.game_version in (None, "latest") else args.game_version
+    game_version, version_names = resolve_xivapi_version(game_version, requests, raw_dir)
+    sheets = {language: status_icons.xivapi_rows(fetch_name_sheet(
+                  status_icons.SHEET, status_icons.XIVAPI_FIELDS, language, game_version,
+                  requests, raw_dir, max_pages=status_icons.XIVAPI_MAX_PAGES))
+              for language in status_icons.XIVAPI_LANGUAGES}
+    cn_texts, cn_fetched = fetch_datamining_sheets(
+        game_names.CN_REPOSITORY, args.cn_ref, [status_icons.SHEET], raw_dir)
+    tc_texts, tc_fetched = fetch_datamining_sheets(
+        game_names.TC_REPOSITORY, args.tc_ref, [status_icons.SHEET], raw_dir)
+    rows = status_icons.merge_rows(sheets,
+                                   status_icons.parse_status_csv(cn_texts[status_icons.SHEET]),
+                                   status_icons.parse_status_csv(tc_texts[status_icons.SHEET]))
+    built = status_icons.build_rows(rows, converter)
+    icons = {}
+    for row in built:
+        if row["icon_id"] not in icons:
+            body = http_get_retrying(status_asset_url(row["source_path"], game_version))
+            keep_raw(raw_dir, "icon_%d.png" % row["icon_id"], body)
+            icons[row["icon_id"]] = body
+    xivapi = {
+        "url": XIVAPI_SITE,
+        "game_version": game_version,
+        "game_version_names": [name for name in version_names if name != "latest"],
+        "languages": list(status_icons.XIVAPI_LANGUAGES),
+        "fields": status_icons.XIVAPI_FIELDS,
+        "asset_url_template": XIVAPI_ROOT + "/asset?path={source_path}&format=png&version="
+                              + game_version,
+        "requests": requests,
+    }
+    header = status_icons.build_header(
+        version, fetched_at.isoformat().replace("+00:00", "Z"), xivapi,
+        status_icons.datamining_provenance(cn_fetched),
+        status_icons.datamining_provenance(tc_fetched), converter.info)
+    return header, status_icons.with_icons(built, icons), icons
+
+
+def run_status_icons(args, raw_dir, version):
+    """--status-icons: returns a process exit code; writes nothing unless every step succeeded."""
+    converter = game_names.Converter()
+    try:
+        header, rows, icons = gather_status_icons(args, raw_dir, version, converter)
+    except (urllib.error.URLError, ValueError, OSError, http.client.HTTPException, KeyError,
+            TypeError, AttributeError, csv.Error) as error:
+        print("FAILED: %s: %s" % (type(error).__name__, error), file=sys.stderr)
+        print("no file was written; the bundled status icons are unchanged", file=sys.stderr)
+        return 1
+    status_icons.print_table(rows)
+    print("raw downloads: %s" % (raw_dir or "not kept (dry run)"))
+    if args.dry_run:
+        print("dry run: nothing written")
+        return 0
+    icon_root = args.out_dir or status_icons.ICON_ROOT
+    try:
+        manifest = status_icons.write_outputs(icon_root, header, rows, icons)
+    except (OSError, ValueError) as error:
+        print("FAILED to write %s: %s" % (icon_root, error), file=sys.stderr)
+        return 1
+    print("wrote %d statuses, %d icons (%d bytes) and %s"
+          % (len(rows), len(icons), sum(len(body) for body in icons.values()), manifest))
+    return 0
+
+
 # --------------------------------------------------------------------------- entry point
 
 
@@ -897,10 +993,11 @@ def add_game_names_arguments(parser):
     parser.add_argument("--roulettes", default=os.path.join(REPO, "data", "roulettes", "cn.json"),
                         help="--game-names: zh-Hans roulette file")
     parser.add_argument("--tc-ref", default="main",
-                        help="--game-names / --tc-catalogues: ffxiv-datamining-tc branch or commit")
+                        help="--game-names / --tc-catalogues / --status-icons: "
+                             "ffxiv-datamining-tc branch or commit")
     parser.add_argument("--cn-ref", default="master",
-                        help="ordinary run / --game-names: ffxiv-datamining-cn branch or commit, "
-                             "resolved to one commit that provenance records")
+                        help="ordinary run / --game-names / --status-icons: ffxiv-datamining-cn "
+                             "branch or commit, resolved to one commit that provenance records")
 
 
 def check_game_names_arguments(parser, args):
@@ -954,7 +1051,7 @@ def main(argv):
                         help="data version label used in the file name; defaults to today (UTC)")
     parser.add_argument("--out-dir", default=None,
                         help="output directory; data/duties by default, data/i18n with "
-                             "--game-names")
+                             "--game-names, src/Desktop/resources/icons with --status-icons")
     parser.add_argument("--raw-dir", default=None,
                         help="where to keep the raw downloads, outside the repository; a temp "
                              "directory by default; a dry run keeps none")
@@ -976,8 +1073,18 @@ def main(argv):
     parser.add_argument("--tc-fetched-at", default=None,
                         help="--tc-catalogues: recorded UTC timestamp YYYY-MM-DDTHH:MM:SS.000Z "
                              "for byte-identical regeneration; current UTC by default")
+    parser.add_argument("--status-icons", action="store_true",
+                        help="write the status-effect icons and their names (statuses.json) "
+                             "into src/Desktop/resources/icons instead of duty files; "
+                             "--game-version, --cn-ref and --tc-ref pin the sources")
     add_game_names_arguments(parser)
     args = parser.parse_args(argv)
+    if args.status_icons:
+        if (args.game_names or args.tc_catalogues or args.add_party_size
+                or args.add_name_preferences):
+            parser.error("--status-icons and other generator modes are separate runs")
+        if args.version is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.version):
+            parser.error("--version must be a UTC date such as 2026-12-06")
     if args.tc_catalogues:
         if args.game_names or args.add_party_size or args.add_name_preferences:
             parser.error("--tc-catalogues and other generator modes are separate runs")
@@ -1030,6 +1137,9 @@ def main(argv):
 
     if args.tc_catalogues:
         return run_tc_catalogues(args, raw_dir, version)
+
+    if args.status_icons:
+        return run_status_icons(args, raw_dir, version)
 
     try:
         english_rows, urls, xivapi_digest, api_version = fetch_english_rows(

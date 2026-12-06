@@ -229,6 +229,38 @@ public sealed class ExportDiagnosticsReportTests : IDisposable
         Assert.Equal(2, report["report_version"]!.GetValue<int>());
     }
 
+    /// <summary>
+    /// Issue #69: how the Desktop draws and whether the 统计浮窗 sits over the game, as the request
+    /// stated it. Tokens and flags only, so the section gives the whitelist nothing to filter.
+    /// </summary>
+    [Fact]
+    public void TheDesktopStateTheRequestCarriedIsWrittenAsTokensAndFlags()
+    {
+        var desktop = new DesktopReportState(DesktopGraphicsApi.Direct3d11, DesktopGpuVendor.Nvidia, true,
+            new FloatingWindowState(true, FloatingWindowForm.Mini, true));
+
+        var text = File.ReadAllText(NewExport().Write(Loaded(), "1.10.1", desktop: desktop).TargetPath);
+
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""
+                {"graphics_api":"DIRECT3D11","gpu_vendor":"NVIDIA","animations":true,
+                 "floating_window":{"visible":true,"form":"MINI","locked":true}}
+                """),
+            JsonNode.Parse(text)!["desktop"]));
+        Assert.DoesNotMatch(IPv4Pattern, text);
+        Assert.DoesNotMatch(WindowsPathPattern, text);
+        Assert.DoesNotMatch(HexDumpPattern, text);
+    }
+
+    /// <summary>A request without a desktop state (an older Desktop, a script) leaves the section out.</summary>
+    [Fact]
+    public void AReportAskedForWithoutADesktopStateHasNoDesktopSection()
+    {
+        var path = NewExport().Write(Loaded(), "1.10.1").TargetPath;
+
+        Assert.False(JsonNode.Parse(File.ReadAllText(path))!.AsObject().ContainsKey("desktop"));
+    }
+
     [Fact]
     public void ExportReadsAndJoinsHangEventsIntoOneSanitizedSummary()
     {

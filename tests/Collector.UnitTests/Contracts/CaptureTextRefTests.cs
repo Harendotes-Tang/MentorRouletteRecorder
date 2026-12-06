@@ -26,13 +26,18 @@ public sealed class CaptureTextRefTests
 
     private static NpcapDetection Missing() => new NpcapDetector(new FakeNpcapEnvironment()).Detect();
 
-    [Fact]
-    public void CaptureStatus_CarriesTheHintAndItsReference()
+    [Theory]
+    [InlineData(2, "capture.warning.preexisting")]
+    [InlineData(0, "capture.hint.midstream_connected_later")]
+    [InlineData(null, "capture.hint.midstream")]
+    public void CaptureStatus_CarriesTheHintAndItsReference(int? preexisting, string key)
     {
-        var status = CaptureWire.CaptureStatus(Snapshot(Healthy(), CaptureController.MidstreamReconnectedHint));
+        var ingress = new CaptureIngressCounters(GameConnections: 3, GameConnectionsNow: 2);
+        var hint = CaptureController.HintFor(CaptureSilentReason.Midstream, ingress, preexisting)!;
+        var status = CaptureWire.CaptureStatus(Snapshot(Healthy(), hint));
 
-        Assert.Equal(CaptureController.MidstreamReconnectedHint.Chinese, status["hint"]!.GetValue<string>());
-        Assert.Equal("capture.hint.midstream_reconnected", status["hint_ref"]!["key"]!.GetValue<string>());
+        Assert.Equal(hint.Chinese, status["hint"]!.GetValue<string>());
+        Assert.Equal(key, status["hint_ref"]!["key"]!.GetValue<string>());
         CollectorTextCatalogue.AssertParallel(status["hint"], status["hint_ref"]);
     }
 

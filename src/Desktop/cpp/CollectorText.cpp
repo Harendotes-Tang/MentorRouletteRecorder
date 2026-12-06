@@ -248,6 +248,17 @@ LiveText replyErrorText(const BackendReply *reply, const QString &message)
     return live(reply ? reply->errorRef() : QVariant(), message);
 }
 
+bool refusesUnknownField(const BackendReply *reply, const QString &code, const QString &message,
+                         const QString &field)
+{
+    if (code != QLatin1String("ERR_BAD_REQUEST"))
+        return false;
+    const QVariantMap ref = reply ? reply->errorRef().toMap() : QVariantMap();
+    return (ref.value(QStringLiteral("key")).toString() == QLatin1String("ipc.field.unknown")
+            && ref.value(QStringLiteral("args")).toMap().value(QStringLiteral("field")).toString() == field)
+        || message == QStringLiteral("请求包含契约未声明的字段 %1。").arg(field);
+}
+
 bool knows(const QString &key)
 {
     return table().contains(key);

@@ -134,11 +134,10 @@ public sealed class CaptureMidstreamTests : IDisposable
     }
 
     [Fact]
-    public void AClientThatReconnectedIsNeverToldToLogInAgain()
+    public void AdditionalConnectionsDoNotOverrideConnectionsPresentAtStart()
     {
-        // A connection the operating system lists as opened after capture started means the
-        // player has already relogged, so the login is not the missing piece and repeating
-        // the instruction is wrong.
+        // A game can open another connection on its own while keeping the connections that
+        // were already open when capture started.
         _preexisting = 2;
         using var controller = Build();
         controller.Start();
@@ -163,12 +162,11 @@ public sealed class CaptureMidstreamTests : IDisposable
         controller.Poll();
         _uptime = TimeSpan.FromSeconds(105);
         controller.Poll();
-        Assert.Equal(PathRecoveryState.Failed, controller.Snapshot().PathRecovery.State);
-        Assert.Equal(CaptureController.MidstreamReconnectedHint, controller.Snapshot().Hint);
-
-        // The original sentence remains correct when no new connection was ever seen.
-        Source.IngressCounters = new CaptureIngressCounters(GameConnections: 2);
-        Assert.Equal(CaptureController.MidstreamHint, controller.Snapshot().Hint);
+        snapshot = controller.Snapshot();
+        Assert.Equal(PathRecoveryState.Failed, snapshot.PathRecovery.State);
+        var priorConnection = Contracts.Texts.CollectorTexts.CaptureWarningPreexisting();
+        Assert.Equal(priorConnection, snapshot.Hint);
+        Assert.Contains(priorConnection, snapshot.Warnings);
     }
 
     [Fact]
@@ -220,20 +218,23 @@ public sealed class CaptureMidstreamTests : IDisposable
         var snapshot = controller.Snapshot();
         Assert.Equal(CaptureSilentReason.Midstream, snapshot.SilentReason);
         Assert.True(snapshot.MidstreamSuspected);
-        Assert.Equal(CaptureController.MidstreamHint, snapshot.Hint);
+        Assert.Equal(Contracts.Texts.CollectorTexts.CaptureWarningPreexisting(), snapshot.Hint);
         Assert.Equal(3, snapshot.PreexistingConnections);
         Assert.Equal(0, snapshot.DecodeErrors);
 
         var wire = CaptureWire.CaptureStatus(snapshot);
         Assert.Equal("MIDSTREAM", wire["silent_reason"]!.GetValue<string>());
         Assert.Equal(3, wire["preexisting_connections"]!.GetValue<int>());
-        WaitForStatus(CaptureController.MidstreamHint.Chinese);
+        WaitForStatus(snapshot.Hint!.Chinese);
     }
 
-    [Fact]
-    public void EveryFrameDroppedForWantOfAHandshakeIsMidstreamWithoutWaitingOutTheGrace()
+    [Theory]
+    [InlineData(null, "capture.hint.midstream")]
+    [InlineData(0, "capture.hint.midstream_connected_later")]
+    public void EveryFrameDroppedForWantOfAHandshakeIsMidstreamWithoutWaitingOutTheGrace(
+        int? preexisting, string hintKey)
     {
-        _preexisting = null; // The TCP table is unreadable; the wire still reports what happened.
+        _preexisting = preexisting;
         StopFollowing();
         using var controller = Build();
         controller.Start();
@@ -243,11 +244,13 @@ public sealed class CaptureMidstreamTests : IDisposable
         // showed one direction's SYN and not the other's land in dropped_no_syn. The system
         // lists the game's connections on this address, which is what makes them the game's.
         Source.IngressCounters = new CaptureIngressCounters(
-            RawPackets: 400, DroppedNoStream: 380, DroppedNoSyn: 20, GameConnectionsNow: 2);
+            RawPackets: 400, DroppedNoStream: 380, DroppedNoSyn: 20,
+            GameConnections: 2, GameConnectionsNow: 2);
         controller.Poll();
 
         var snapshot = controller.Snapshot();
         Assert.Equal(CaptureSilentReason.Midstream, snapshot.SilentReason);
+        Assert.Equal(hintKey, snapshot.Hint?.Key);
         Assert.Equal(400, snapshot.RawPacketsObserved);
         Assert.Equal(0, snapshot.PacketsObserved);
         Assert.True(snapshot.UptimeMs < (long)CaptureController.LivenessGrace.TotalMilliseconds);
@@ -388,15 +391,12 @@ public sealed class CaptureMidstreamTests : IDisposable
         var snapshot = WaitFor(controller, status => status.PathRecovery.State == PathRecoveryState.None);
         Assert.DoesNotContain(snapshot.Warnings,
             warning => warning.Key == Contracts.Texts.CollectorTexts.CaptureWarningPreexisting().Key);
-        Assert.DoesNotContain(snapshot.Warnings,
-            warning => warning.Key == Contracts.Texts.CollectorTexts.CaptureWarningPreexistingReconnected().Key);
     }
 
     /// <summary>
     /// Re-review 2026-11-03, RV1-2. A connection that reconnected on its own -- the chat server --
     /// decodes, while the zone connection the game held at start is still listed and still
-    /// unreadable. The plain sentence stays until every listed connection is one this capture saw
-    /// open; only the "you already reconnected" sentence stops at the first decoded message.
+    /// unreadable. The warning stays until every listed connection is one this capture saw open.
     /// </summary>
     [Fact]
     public void TheAlreadyConnectedWarningStaysWhileAConnectionHeldAtStartIsStillInUse()
@@ -412,8 +412,6 @@ public sealed class CaptureMidstreamTests : IDisposable
         var snapshot = WaitFor(controller, status => status.PathRecovery.State == PathRecoveryState.None);
         Assert.Contains(snapshot.Warnings,
             warning => warning.Key == Contracts.Texts.CollectorTexts.CaptureWarningPreexisting().Key);
-        Assert.DoesNotContain(snapshot.Warnings,
-            warning => warning.Key == Contracts.Texts.CollectorTexts.CaptureWarningPreexistingReconnected().Key);
 
         // After the relog every listed connection is one this capture saw open.
         Source.IngressCounters = new CaptureIngressCounters(

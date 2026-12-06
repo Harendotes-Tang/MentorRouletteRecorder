@@ -83,7 +83,7 @@ struct CapturePageScene
         return installBackend<Fake>(other);
     }
 
-    bool open(bool maintainer = false)
+    bool open(bool maintainer = false, bool reduceMotion = true)
     {
         app = std::make_unique<mr::AppController>(other ? other.get() : mock.get(), nullptr);
         app->setMaintainerToolsVisible(maintainer);
@@ -93,7 +93,7 @@ struct CapturePageScene
         engine->rootContext()->setContextProperty(QStringLiteral("Fmt"), formatters.get());
         engine->rootContext()->setContextProperty(QStringLiteral("Jobs"), &jobs);
         engine->rootContext()->setContextProperty(QStringLiteral("Roles"), &roles);
-        engine->rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        engine->rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), reduceMotion);
         QQmlComponent component(engine.get());
         component.setData(QStringLiteral(R"(import QtQuick
 import QtQuick.Controls

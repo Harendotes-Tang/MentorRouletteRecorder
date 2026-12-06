@@ -256,6 +256,104 @@ public sealed class FirstPacketLifecycleTests
     }
 
     /// <summary>
+    /// 2026-12-06: the game process's own HTTP and HTTPS connections (components inside the client
+    /// open them at the title screen already) are not the game's connections. Listed as the game's,
+    /// they counted towards game_connections before the player had logged in, which the health
+    /// verdicts read as a client that is talking (NetworkPathDiagnosticsTests has the table side).
+    /// </summary>
+    [Fact]
+    public void WebConnectionsOfTheGameProcessAreNotCountedAsTheGamesConnections()
+    {
+        Machina.Infrastructure.TCPConnection Web(ushort localPort, ushort remotePort) => new()
+        {
+            LocalIP = FirstPacketTests.Local, LocalPort = localPort,
+            RemoteIP = FirstPacketTests.Remote, RemotePort = remotePort, ProcessId = 42,
+        };
+        using var monitor = new FirstPacketMonitor(Options, (_, _, _, _) => { }, _ => { }, new Reader(),
+            () => new[] { Web(41001, 443), FirstPacketTests.Owned(), Web(41002, 80) }, () => { });
+
+        monitor.Prepare();
+        monitor.Start();
+        WaitFor(() => monitor.Ingress.GameConnectionsNow > 0, "the decode loop reads the connection table");
+
+        Assert.Equal(1, monitor.Ingress.GameConnectionsNow);
+        Assert.Equal(1, monitor.Ingress.GameConnections);
+        monitor.Stop();
+    }
+
+    /// <summary>
+    /// A connection a server inside the game process accepted (its local port is one the game
+    /// listens on, here a listener on 0.0.0.0 that only the system table shows) and a socket that
+    /// is not connected at all are not the game's connections either (review 2026-12-06).
+    /// </summary>
+    [Fact]
+    public void ConnectionsAcceptedByAServerInsideTheGameAreNotCountedAsTheGamesConnections()
+    {
+        Machina.Infrastructure.TCPConnection Row(ushort localPort, uint remote, ushort remotePort) => new()
+        {
+            LocalIP = FirstPacketTests.Local, LocalPort = localPort,
+            RemoteIP = remote, RemotePort = remotePort, ProcessId = 42,
+        };
+        using var monitor = new FirstPacketMonitor(Options, (_, _, _, _) => { }, _ => { }, new Reader(),
+            () => new[] { Row(10501, FirstPacketTests.Remote, 52001), FirstPacketTests.Owned(), Row(41009, 0, 0) },
+            () => { }, listeningPorts: () => new ushort[] { 10501 });
+
+        monitor.Prepare();
+        monitor.Start();
+        WaitFor(() => monitor.Ingress.GameConnectionsNow > 0, "the decode loop reads the connection table");
+
+        Assert.Equal(1, monitor.Ingress.GameConnectionsNow);
+        Assert.Equal(1, monitor.Ingress.GameConnections);
+        monitor.Stop();
+    }
+
+    /// <summary>
+    /// A server a plugin starts at the title screen can accept its first connection within the
+    /// second between two readings of the listening ports, and one pump that counts it as the
+    /// game's keeps it counted for the session (review 2026-12-06). A connection the loop has not
+    /// seen before has the ports read again in the same tick; a reading that fails keeps the last
+    /// answer.
+    /// </summary>
+    /// <param name="laterReadingsFail">Whether every reading after the first throws.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConnectionToAServerStartedBetweenReadingsIsNeverCounted(bool laterReadingsFail)
+    {
+        var accepted = new Machina.Infrastructure.TCPConnection
+        {
+            LocalIP = FirstPacketTests.Local, LocalPort = 10501,
+            RemoteIP = FirstPacketTests.Remote, RemotePort = 52001, ProcessId = 42,
+        };
+        var started = 0;
+        var readings = 0;
+        var tablesRead = 0;
+        IReadOnlyCollection<ushort> Listening()
+        {
+            if (Interlocked.Increment(ref readings) > 1 && laterReadingsFail)
+                throw new InvalidOperationException("System IPv4 TCP table is not available.");
+            return Volatile.Read(ref started) == 1 || laterReadingsFail ? new ushort[] { 10501 } : Array.Empty<ushort>();
+        }
+        using var monitor = new FirstPacketMonitor(Options, (_, _, _, _) => { }, _ => { }, new Reader(), () =>
+        {
+            Interlocked.Increment(ref tablesRead);
+            return Volatile.Read(ref started) == 1
+                ? new[] { FirstPacketTests.Owned(), accepted }
+                : new[] { FirstPacketTests.Owned() };
+        }, () => { }, listeningPorts: Listening);
+
+        monitor.Prepare();
+        monitor.Start();
+        WaitFor(() => monitor.Ingress.GameConnectionsNow > 0, "the decode loop reads the connection table");
+        Volatile.Write(ref started, 1);
+        var after = Volatile.Read(ref tablesRead);
+        WaitFor(() => Volatile.Read(ref tablesRead) >= after + 3, "a few more pumps after the server started");
+
+        Assert.Equal(1, monitor.Ingress.GameConnections);
+        monitor.Stop();
+    }
+
+    /// <summary>
     /// Audit 2026-10-03, OA-3. Machina's ProcessTCPInfo throws when GetExtendedTcpTable fails.
     /// One such reading must neither end the capture -- that ends the duty in flight and the
     /// restart attaches mid-connection -- nor end the game's stream; only a table that stays

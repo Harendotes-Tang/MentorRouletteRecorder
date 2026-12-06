@@ -251,4 +251,9 @@ bool DutyCommunityController::openReviewRun(qint64 runId) const
         + QStringLiteral("/actions/runs/") + QString::number(runId)));
 }
 
+QVariantList DutyCommunityController::statusMarks(const QString &language) const
+{
+    return m_statuses.marks(language);
+}
+
 } // namespace mr

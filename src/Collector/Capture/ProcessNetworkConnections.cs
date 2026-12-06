@@ -45,6 +45,12 @@ public sealed record ProcessNetworkConnectionQuery(
     IReadOnlyList<ProcessNetworkConnection> Connections,
     string? Detail = null)
 {
+    /// <summary>
+    /// Local ports the process listens on. A connection on one of them was accepted by a server
+    /// inside the process, not opened by it (<see cref="GameTrafficConnections"/>).
+    /// </summary>
+    public IReadOnlyList<ushort> ListeningPorts { get; init; } = Array.Empty<ushort>();
+
     public static ProcessNetworkConnectionQuery Unmeasured { get; } =
         new(NetworkQueryStatus.Unmeasured, Array.Empty<ProcessNetworkConnection>());
 
@@ -117,24 +123,44 @@ public sealed class SystemProcessConnectionTable : IProcessTcpTable, IProcessNet
     /// rule, and a machine whose IPv6 table fails must still get its card from the IPv4 table
     /// (report 2026-11-03).
     /// </summary>
-    public IReadOnlyList<IPAddress> LocalAddresses(int processId)
+    public IReadOnlyList<IPAddress> LocalAddresses(int processId) => LocalAddresses(processId, gameTrafficOnly: false);
+
+    /// <inheritdoc />
+    public IReadOnlyList<IPAddress> GameTrafficLocalAddresses(int processId) =>
+        LocalAddresses(processId, gameTrafficOnly: true);
+
+    /// <summary>
+    /// Ports the process listens on, in either family readable. Throws like
+    /// <see cref="LocalAddresses(int)"/> when the IPv4 table could not be read.
+    /// </summary>
+    /// <param name="processId">Process identifier.</param>
+    public IReadOnlyCollection<ushort> ListeningPorts(int processId) => processId <= 0
+        ? Array.Empty<ushort>()
+        : GameTrafficConnections.ListeningPorts(ReadWithIPv4(processId));
+
+    private IReadOnlyList<IPAddress> LocalAddresses(int processId, bool gameTrafficOnly)
     {
         if (processId <= 0)
         {
             return Array.Empty<IPAddress>();
         }
 
-        var tables = Read(processId);
-        if (tables.IPv4.Status != NetworkQueryStatus.Success)
-        {
-            throw new InvalidOperationException("System IPv4 TCP table is not available.");
-        }
-
+        var tables = ReadWithIPv4(processId);
+        var listening = gameTrafficOnly ? GameTrafficConnections.ListeningPorts(tables) : null;
         var ipv6 = tables.IPv6.Status == NetworkQueryStatus.Success
             ? tables.IPv6.Connections
             : Array.Empty<ProcessNetworkConnection>();
         return tables.IPv4.Connections.Concat(ipv6)
+            .Where(connection => listening is null || GameTrafficConnections.IsGameTraffic(connection, listening))
             .Select(connection => connection.LocalAddress).Distinct().ToArray();
+    }
+
+    private ProcessNetworkConnectionTables ReadWithIPv4(int processId)
+    {
+        var tables = Read(processId);
+        return tables.IPv4.Status == NetworkQueryStatus.Success
+            ? tables
+            : throw new InvalidOperationException("System IPv4 TCP table is not available.");
     }
 
     private ProcessNetworkConnectionQuery ReadFamily(int processId, AddressFamily family)
@@ -273,6 +299,7 @@ public sealed class SystemProcessConnectionTable : IProcessTcpTable, IProcessNet
         }
 
         var connections = new List<ProcessNetworkConnection>();
+        var listening = new List<ushort>();
         var untrusted = 0;
         var ownUntrusted = 0;
         uint? unknownState = null;
@@ -284,9 +311,16 @@ public sealed class SystemProcessConnectionTable : IProcessTcpTable, IProcessNet
             var pid = BinaryPrimitives.ReadUInt32LittleEndian(row[(ipv4 ? 20 : 52)..]);
             var own = pid == (uint)processId;
 
-            // LISTEN/CLOSED/DELETE_TCB and a bound, unconnected socket are not active paths.
+            // LISTEN/CLOSED/DELETE_TCB and a bound, unconnected socket are not active paths. The
+            // process's own listening ports are kept: they mark the connections its servers accept.
             if (state is 1 or 2 or 12 or BoundState)
             {
+                if (state == 2 && own)
+                {
+                    var listeningPort = BinaryPrimitives.ReadUInt16BigEndian(row[(ipv4 ? 8 : 20)..]);
+                    if (listeningPort != 0 && !listening.Contains(listeningPort)) listening.Add(listeningPort);
+                }
+
                 continue;
             }
 
@@ -341,7 +375,10 @@ public sealed class SystemProcessConnectionTable : IProcessTcpTable, IProcessNet
         }
 
         return new ProcessNetworkConnectionQuery(
-            NetworkQueryStatus.Success, connections.ToArray(), SkippedDetail(untrusted, unknownState));
+            NetworkQueryStatus.Success, connections.ToArray(), SkippedDetail(untrusted, unknownState))
+        {
+            ListeningPorts = listening.ToArray(),
+        };
     }
 
     /// <summary>

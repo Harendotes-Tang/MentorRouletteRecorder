@@ -17,6 +17,12 @@ QVariantMap statCard(const QString &key, const QString &value)
     card.insert(QStringLiteral("v"), value);
     return card;
 }
+
+QString trendTimeZone()
+{
+    const QString chosen = mr::DisplayTimeZone::id();
+    return chosen.isEmpty() ? QString::fromUtf8(QTimeZone::systemTimeZoneId()) : chosen;
+}
 } // namespace
 
 namespace mr {
@@ -27,6 +33,7 @@ StatisticsController::StatisticsController(IBackend *backend, QObject *parent, c
     , m_dungeons(new DungeonStatsModel(this))
     , m_jobs(new JobStatsModel(this))
     , m_recordRegion(isRecordRegion(recordRegion) ? recordRegion : QString())
+    , m_trendTimeZone(trendTimeZone())
 {
     applyRegionFilter();
     m_dungeons->setBackend(backend);
@@ -37,9 +44,8 @@ StatisticsController::StatisticsController(IBackend *backend, QObject *parent, c
     });
     connect(m_dungeons, &DungeonStatsModel::countChanged,
             this, &StatisticsController::rebuildDutyOptions);
-    // The trend's buckets stay the Collector's UTC days; only their labels follow 显示时区.
     connect(DisplayTimeZone::notifier(), &DisplayTimeZone::changed,
-            this, &StatisticsController::relabelTrend);
+            this, &StatisticsController::refreshTrendCalendar);
 }
 
 void StatisticsController::refreshDashboard()
@@ -55,8 +61,9 @@ void StatisticsController::requestDashboard(std::function<void(bool ok)> then)
     // Always day granularity here. The dashboard's two "近 N 天完成" cards are
     // defined on days, so they are read off this series no matter which
     // granularity the chart happens to be showing.
-    m_backend->getDashboardStats(regionFilter(), QStringLiteral("day"))
+    m_backend->getDashboardStats(regionFilter(), QStringLiteral("day"), m_trendTimeZone)
         ->whenDone(this, [this, then = std::move(then), connection = m_connectionGeneration,
+                         trendZone = m_trendZoneGeneration,
                          observation = m_achievementObservationGeneration,
                          serial = ++m_achievementReadSerial, scope = m_scopeGeneration, region = m_recordRegion](
                              bool ok, const QVariantMap &payload, const QString &,
@@ -64,7 +71,7 @@ void StatisticsController::requestDashboard(std::function<void(bool ok)> then)
             // A failed read is not evidence that the numbers changed: wiping the
             // snapshot would blank every card and make the achievement progress
             // read as "baseline + 0". The previous answer is only a moment stale.
-            if (scope != m_scopeGeneration || connection != m_connectionGeneration
+            if (scope != m_scopeGeneration || connection != m_connectionGeneration || trendZone != m_trendZoneGeneration
                 || observation != m_achievementObservationGeneration
                 || serial < m_lastAchievementReadSerial) {
                 if (then) then(false);
@@ -354,7 +361,7 @@ void StatisticsController::refreshTrend()
         return;
     }
 
-    m_backend->getDashboardStats(regionFilter(), m_trendMode)
+    m_backend->getDashboardStats(regionFilter(), m_trendMode, m_trendTimeZone)
         ->whenDone(this, [this, generation](bool ok, const QVariantMap &payload, const QString &,
                                 const QString &) {
             if (generation != m_trendGeneration)
@@ -394,14 +401,10 @@ void StatisticsController::setTrendWindowDays(int days)
 
 void StatisticsController::applyTrendSeries(const QJsonObject &trend)
 {
-    // The buckets are the Collector's: it aggregated them in SQL over every
-    // matching row, not over one page of 200. This function only turns
-    // start_utc into a label the axis can carry, and it does that in the
-    // 显示时区 (DisplayTimeZone) because that is the clock the user reads
-    // (docs/statistics-definitions.md section 12.1); relabelTrend() follows a
-    // change of it.
     const QString granularity = trend.value(QStringLiteral("granularity")).toString();
     m_trendSeriesGranularity = granularity;
+    const QString format = granularity == QLatin1String("month")
+                               ? QStringLiteral("yyyy-MM") : QStringLiteral("MM-dd");
 
     m_trendBuckets.clear();
     const QJsonArray buckets = trend.value(QStringLiteral("buckets")).toArray();
@@ -410,34 +413,36 @@ void StatisticsController::applyTrendSeries(const QJsonObject &trend)
         const QString startUtc = entry.value(QStringLiteral("start_utc")).toString();
 
         QVariantMap bucket;
-        bucket.insert(QStringLiteral("label"), trendLabel(entry.value(QStringLiteral("start_utc"))));
+        const QString startDay = entry.value(QStringLiteral("start_day")).toString();
+        const QDate day = startDay.isEmpty()
+            ? DisplayTimeZone::dateOf(parseUtcTimestamp(entry.value(QStringLiteral("start_utc"))))
+            : QDate::fromString(startDay, Qt::ISODate);
+        bucket.insert(QStringLiteral("label"), day.toString(format));
         bucket.insert(QStringLiteral("count"),
                       entry.value(QStringLiteral("completed_count")).toInt());
         bucket.insert(QStringLiteral("start_utc"), startUtc);
+        if (!startDay.isEmpty())
+            bucket.insert(QStringLiteral("start_day"), startDay);
         m_trendBuckets.append(bucket);
     }
 }
 
-QString StatisticsController::trendLabel(const QJsonValue &startUtc) const
+void StatisticsController::refreshTrendCalendar()
 {
-    const QString format = m_trendSeriesGranularity == QLatin1String("month")
-                               ? QStringLiteral("yyyy-MM")
-                               : QStringLiteral("MM-dd");
-    const QDateTime start = DisplayTimeZone::toDisplay(parseUtcTimestamp(startUtc));
-    return start.isValid() ? start.toString(format) : QString();
-}
-
-void StatisticsController::relabelTrend()
-{
-    if (m_trendBuckets.isEmpty())
+    const QString zone = trendTimeZone();
+    if (zone == m_trendTimeZone)
         return;
-    for (auto &value : m_trendBuckets) {
-        QVariantMap bucket = value.toMap();
-        bucket.insert(QStringLiteral("label"),
-                      trendLabel(QJsonValue(bucket.value(QStringLiteral("start_utc")).toString())));
-        value = bucket;
-    }
+    m_trendTimeZone = zone;
+    ++m_trendZoneGeneration;
+    m_dashboard.remove(QStringLiteral("trend"));
+    m_completedLast7Days = 0;
+    m_completedLast30Days = 0;
+    applyTrendSeries({});
+    if (m_trendMode != QLatin1String("day"))
+        refreshTrend();
+    Q_EMIT dashboardChanged();
     Q_EMIT trendChanged();
+    refreshDashboard();
 }
 
 void StatisticsController::applyDayCounts(const QJsonObject &trend)

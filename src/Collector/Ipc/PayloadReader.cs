@@ -83,6 +83,11 @@ public sealed class PayloadReader
             : throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotObject(name), Field(name));
     }
 
+    /// <summary>Reads a required nested object.</summary>
+    /// <param name="name">Property name.</param>
+    public PayloadReader RequiredObject(string name) =>
+        Object(name) ?? throw CollectorException.BadRequest(CollectorTexts.IpcFieldMissing(name), Field(name));
+
     /// <summary>Reads a string, or null when absent or JSON null.</summary>
     /// <param name="name">Property name.</param>
     /// <param name="maxLength">Longest accepted string.</param>
@@ -181,6 +186,11 @@ public sealed class PayloadReader
             ? flag
             : throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotBoolean(name), Field(name));
     }
+
+    /// <summary>Reads a required boolean.</summary>
+    /// <param name="name">Property name.</param>
+    public bool RequiredBool(string name) =>
+        Bool(name) ?? throw CollectorException.BadRequest(CollectorTexts.IpcFieldMissing(name), Field(name));
 
     /// <summary>Reads a UTC timestamp, or null when absent or JSON null.</summary>
     /// <param name="name">Property name.</param>

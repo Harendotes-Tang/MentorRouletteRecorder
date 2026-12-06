@@ -60,7 +60,7 @@ Item {
     }
     function eventTitle(event) {
         switch (event.kind) {
-        case "login": return qsTr("登录进入游戏")
+        case "login": return qsTr("检测到区域加载")
         case "queue": return qsTr("排本登记")
         case "finder_action": return qsTr("副本查找器操作（第 0 字节 = 随机任务编号）")
         case "finder": return event.count > 1
@@ -73,7 +73,7 @@ Item {
     }
     function eventHint(event) {
         switch (event.kind) {
-        case "login": return qsTr("这条连接上的第一次区域加载。")
+        case "login": return qsTr("这条连接上首次观测到的区域加载。")
         case "queue": return qsTr("候选报文：你在这个时刻点了“开始排本”吗？")
         case "finder_action": return qsTr("候选报文：这个时刻你对副本查找器做了什么（取消、确认进入、其他）？请写在备注里。")
         case "finder": return qsTr("候选报文：这个时刻是弹窗、点了进入、还是别的（比如刚打完本）？请写在备注里。")

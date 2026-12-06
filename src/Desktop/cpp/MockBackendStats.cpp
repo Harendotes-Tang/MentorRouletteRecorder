@@ -719,27 +719,28 @@ QJsonObject MockBackend::resultStats(const QJsonObject &filter) const
 }
 
 QJsonObject MockBackend::trendSeries(const QJsonObject &filter,
-                                     const QString &granularity) const
+                                    const QString &granularity, const QTimeZone &trendZone) const
 {
-    // Same shape and the same rules as the Collector's SQL aggregation
-    // (docs/statistics-definitions.md 12.1): buckets are UTC, the window is
-    // fixed-length, empty buckets are present, and only COMPLETED counts.
     const QString mode = granularity.isEmpty() ? QStringLiteral("day") : granularity;
-    const QDateTime nowUtc = m_now.toUTC();
-    const QDate today = nowUtc.date();
+    const QTimeZone zone = trendZone.isValid() ? trendZone : QTimeZone::utc();
+    const QDate today = m_now.toTimeZone(zone).date();
 
-    QList<QDateTime> starts;
+    QList<QDate> starts;
+    QDate end;
     if (mode == QLatin1String("week")) {
         const QDate thisWeek = today.addDays(-(today.dayOfWeek() - 1));
         for (int i = 11; i >= 0; --i)
-            starts.append(QDateTime(thisWeek.addDays(-7LL * i), QTime(0, 0), QTimeZone::UTC));
+            starts.append(thisWeek.addDays(-7LL * i));
+        end = thisWeek.addDays(7);
     } else if (mode == QLatin1String("month")) {
         const QDate thisMonth(today.year(), today.month(), 1);
         for (int i = 5; i >= 0; --i)
-            starts.append(QDateTime(thisMonth.addMonths(-i), QTime(0, 0), QTimeZone::UTC));
+            starts.append(thisMonth.addMonths(-i));
+        end = thisMonth.addMonths(1);
     } else {
         for (int i = 29; i >= 0; --i)
-            starts.append(QDateTime(today.addDays(-i), QTime(0, 0), QTimeZone::UTC));
+            starts.append(today.addDays(-i));
+        end = today.addDays(1);
     }
 
     QList<int> counts;
@@ -748,13 +749,14 @@ QJsonObject MockBackend::trendSeries(const QJsonObject &filter,
     for (const QJsonObject &run : selectRuns(filter, true)) {
         if (run.value(QStringLiteral("result")).toString() != QLatin1String("COMPLETED"))
             continue;
-        const QDateTime matched = fromIso(fieldForSort(run, QStringLiteral("history_date")));
-        if (!matched.isValid())
+        QDate day = sourceCalendarDay(run);
+        if (!day.isValid())
+            day = fromIso(fieldForSort(run, QStringLiteral("history_date"))).toTimeZone(zone).date();
+        if (!day.isValid() || day >= end)
             continue;
 
-        const QDateTime matchedUtc = matched.toUTC();
         for (qsizetype i = starts.size() - 1; i >= 0; --i) {
-            if (matchedUtc >= starts.at(i)) {
+            if (day >= starts.at(i)) {
                 ++counts[i];
                 break;
             }
@@ -764,8 +766,13 @@ QJsonObject MockBackend::trendSeries(const QJsonObject &filter,
     QJsonArray buckets;
     for (int i = 0; i < starts.size(); ++i) {
         QJsonObject bucket;
-        bucket.insert(QStringLiteral("start_utc"),
-                      starts.at(i).toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss.zzzZ")));
+        const QDate day = starts.at(i);
+        const QDateTime boundary = day.startOfDay(zone);
+        // A skipped local date has an empty bucket with the next valid boundary.
+        const auto start = boundary.isValid() ? boundary : day.addDays(1).startOfDay(zone);
+        bucket.insert(QStringLiteral("start_utc"), start.toUTC().toString(Qt::ISODateWithMs));
+        if (trendZone.isValid())
+            bucket.insert(QStringLiteral("start_day"), day.toString(Qt::ISODate));
         bucket.insert(QStringLiteral("completed_count"), counts.at(i));
         buckets.append(bucket);
     }
@@ -777,7 +784,7 @@ QJsonObject MockBackend::trendSeries(const QJsonObject &filter,
 }
 
 QJsonObject MockBackend::dashboardStats(const QJsonObject &filter,
-                                        const QString &granularity) const
+                                        const QString &granularity, const QTimeZone &trendZone) const
 {
     const QList<QJsonObject> rows = selectRuns(filter, true);
 
@@ -908,7 +915,7 @@ QJsonObject MockBackend::dashboardStats(const QJsonObject &filter,
     stats.insert(QStringLiteral("joined_in_progress_count"), joinedInProgress);
     stats.insert(QStringLiteral("joined_in_progress_rate"),
                  nullableNumber(entryKnown > 0, static_cast<double>(joinedInProgress) / static_cast<double>(entryKnown)));
-    stats.insert(QStringLiteral("trend"), trendSeries(filter, granularity));
+    stats.insert(QStringLiteral("trend"), trendSeries(filter, granularity, trendZone));
     return stats;
 }
 

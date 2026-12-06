@@ -309,6 +309,8 @@ Window {
                 ColumnLayout {
                     width: scroll.availableWidth
                     spacing: 8
+                    OverlayCalibrationProgress { Layout.fillWidth: true }
+
                     Text {
                         objectName: "floatingDataNotReady"
                         Layout.fillWidth: true

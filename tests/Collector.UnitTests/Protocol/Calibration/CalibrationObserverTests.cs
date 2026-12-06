@@ -386,7 +386,7 @@ public sealed class CalibrationObserverTests
         var (_, draft) = Run(traffic);
 
         Assert.Equal(CalibrationDraftStatus.Observing, draft.Status);
-        Assert.Contains(draft.Blockers, blocker => blocker.Chinese.Contains("打完这把副本", StringComparison.Ordinal));
+        Assert.Contains(draft.Blockers, blocker => blocker.Chinese.Contains("还没识别到副本的离开时间", StringComparison.Ordinal));
         Assert.Empty(draft.Messages);
         Assert.True(draft.Progress.DutyEntrySeen);
         Assert.False(draft.Progress.DutyExitSeen);
@@ -400,7 +400,7 @@ public sealed class CalibrationObserverTests
         Assert.Equal(CalibrationDraftStatus.Observing, draft.Status);
         // Blockers say what to do next; the card's four rows say what has been seen.
         Assert.Contains(draft.Blockers, blocker => blocker.Chinese.Contains("申请一次随机任务", StringComparison.Ordinal));
-        Assert.Contains(draft.Blockers, blocker => blocker.Chinese.Contains("登录进入游戏", StringComparison.Ordinal));
+        Assert.Contains(draft.Blockers, blocker => blocker.Chinese.Contains("还没识别到区域加载", StringComparison.Ordinal));
         Assert.DoesNotContain(draft.Blockers, blocker => blocker.Chinese.Contains("还没见到", StringComparison.Ordinal));
         Assert.False(draft.Progress.FinderRequestSeen);
     }

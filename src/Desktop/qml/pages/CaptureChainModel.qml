@@ -215,9 +215,10 @@ QtObject {
     readonly property bool adapterPickerShown: chain.adapterChoiceOffered && !chain.staleNoticeShown
     readonly property bool silent: Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent
                                    || Runtime.app.recording.silent
-    readonly property bool recovering: Runtime.app.recording.recovering
     readonly property string pathRecoveryState: chain.capture.path_recovery
         ? String(chain.capture.path_recovery.state || "") : ""
+    readonly property bool recovering: Runtime.app.recording.recovering
+        || (Runtime.app.maintainerToolsVisible && chain.pathRecoveryState === "RECOVERING")
     // New Collectors own automatic retries; absent/unknown summaries keep legacy actions.
     readonly property bool pathActionAvailable: chain.maintainer
         || (chain.pathRecoveryState !== "NONE" && chain.pathRecoveryState !== "RECOVERING")
@@ -275,17 +276,17 @@ QtObject {
             if (chain.sharedPending)
                 return [qsTr("等待游戏启动 · 请查看「共享校准」中的进度"), "bad"]
             if (chain.calibrating)
-                return [qsTr("等待游戏启动 · 当前安装的游戏版本需要重新校准"), "bad"]
+                return [qsTr("等待游戏启动 · 当前安装的游戏版本需要校准"), "bad"]
             if (chain.regionUnsupported)
                 return [qsTr("等待游戏启动 · 已安装游戏所在的区服暂不支持自动记录"), "bad"]
             return [qsTr("等待游戏启动 · 当前安装的游戏版本暂不支持自动记录"), "bad"]
         }
         if (chain.recovering)
-            return [Runtime.app.recording.message, "wait"]
+            return [Runtime.app.captureHealthText || Runtime.app.recording.message, "wait"]
         if (chain.recoveryBlocked)
             return [Runtime.app.recording.message, "bad"]
         if (chain.silent)
-            return [qsTr("已连接游戏，但还读不到游戏数据 · 请查看上方说明"), "bad"]
+            return [qsTr("暂时读不到游戏数据 · 请查看上方说明"), "bad"]
         if (chain.calibrating) {
             if (Runtime.app.recording.blocked)
                 return [qsTr("暂时不会自动记录 · 见上方说明"), "bad"]
@@ -293,11 +294,9 @@ QtObject {
                 return [qsTr("请在「本机校准」中核对结果"), "bad"]
             if (chain.calibrationState === "BLOCKED")
                 return [qsTr("校准遇到问题，请查看「本机校准」"), "bad"]
-            // 适配器 就绪 is a claim about a running capture; armed-but-waiting
-            // (WAITING) or an error code keeps to the profile alone.
-            return [chain.adapterTone() === "ok" && chain.errorCode.length === 0
-                    ? qsTr("游戏和网卡已连接 · 正在重新校准")
-                    : qsTr("正在重新校准 · 进度见「本机校准」"), "bad"]
+            return [chain.calibrationState === "OBSERVING" && chain.capture.state === "RUNNING"
+                    ? qsTr("正在校准 · 进度见「本机校准」")
+                    : qsTr("等待开始校准 · 进度见「本机校准」"), "bad"]
         }
         if (chain.profileStatus === "")
             return [qsTr("正在检查当前游戏版本能否自动记录…"), "wait"]
@@ -419,7 +418,7 @@ QtObject {
         if (chain.profileReady)
             return chain.gameRunning ? qsTr("与游戏版本匹配") : qsTr("与已安装的游戏版本匹配")
         if (chain.calibrating)
-            return chain.gameRunning ? qsTr("进度见下方本机校准") : qsTr("启动游戏后重新校准")
+            return chain.gameRunning ? qsTr("进度见下方本机校准") : qsTr("启动游戏后开始校准")
         if (chain.profileStatus === "")
             return qsTr("正在核对")
         if (chain.buildUnknown)

@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using MentorRecorder.Collector.Diagnostics;
+using MentorRecorder.Collector.Domain;
 
 namespace MentorRecorder.Collector.IntegrationTests;
 
@@ -92,6 +94,13 @@ public sealed class ContractRequestSampleTests
     [InlineData("GetResultStats", "{\"filter\":{},\"trend_granularity\":\"week\"}", "{\"filter\":{}}")]
     [InlineData("ExportJson", "{\"target_path\":\"{0}\",\"include_revisions\":true}", "{\"target_path\":\"{0}\"}")]
     [InlineData("ExportCsv", "{\"target_path\":\"{0}\",\"include_revisions\":false}", "{\"target_path\":\"{0}\"}")]
+    // Issue #69: the desktop state is a closed set of tokens and flags; an adapter name is refused by both.
+    [InlineData("ExportDiagnosticsReport",
+        "{\"target_path\":\"{0}\",\"desktop\":{\"graphics_api\":\"DIRECT3D11\",\"gpu_vendor\":\"NVIDIA\"," +
+        "\"gpu_name\":\"NVIDIA GeForce RTX 4070\",\"animations\":true," +
+        "\"floating_window\":{\"visible\":true,\"form\":\"FULL\",\"locked\":false}}}",
+        "{\"target_path\":\"{0}\",\"desktop\":{\"graphics_api\":\"DIRECT3D11\",\"gpu_vendor\":\"NVIDIA\"," +
+        "\"animations\":true,\"floating_window\":{\"visible\":true,\"form\":\"FULL\",\"locked\":false}}}")]
     public async Task TheContractAndTheCollectorAgreeOnWhichRequestFieldsExist(
         string messageType, string refused, string accepted)
     {
@@ -113,6 +122,29 @@ public sealed class ContractRequestSampleTests
         ContractSchema.Validate(
             "$defs/RequestEnvelope", ContractSchema.RequestEnvelope(messageType, Payload(accepted)), messageType);
         Assert.True((await client.SendAsync(messageType, Payload(accepted))).Ok);
+    }
+
+    /// <summary>
+    /// Issue #69: the desktop section's tokens are the ones the Collector parses. A renamed enum member
+    /// (<c>OpenGL</c> reads as <c>OPEN_GL</c>) would otherwise refuse every such machine's report section
+    /// while the Desktop's fallback hid it.
+    /// </summary>
+    [Fact]
+    public void TheDiagnosticsDesktopStateDeclaresTheTokensTheCollectorParses()
+    {
+        static string[] Tokens<TEnum>()
+            where TEnum : struct, Enum =>
+            EnumWire<TEnum>.AllTokens.Order(StringComparer.Ordinal).ToArray();
+        string[] Declared(params string[] path) =>
+            ContractSchema.DeclaredEnum(["$defs", "DiagnosticsDesktopState", "properties", .. path, "enum"]);
+
+        Assert.Equal(Tokens<DesktopGraphicsApi>(), Declared("graphics_api"));
+        Assert.Equal(Tokens<DesktopGpuVendor>(), Declared("gpu_vendor"));
+        Assert.Equal(Tokens<FloatingWindowForm>(), Declared("floating_window", "properties", "form"));
+        Assert.Equal(new[] { "AMD", "INTEL", "MICROSOFT", "NVIDIA", "OTHER", "UNKNOWN" }, Tokens<DesktopGpuVendor>());
+        Assert.Equal(
+            new[] { "DIRECT3D11", "DIRECT3D12", "OPENGL", "OTHER", "SOFTWARE", "UNKNOWN", "VULKAN" },
+            Tokens<DesktopGraphicsApi>());
     }
 
     [Fact]

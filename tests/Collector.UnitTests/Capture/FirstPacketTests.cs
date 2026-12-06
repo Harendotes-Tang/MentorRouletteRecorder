@@ -259,10 +259,8 @@ public sealed class FirstPacketTests
     [Fact]
     public void AHandshakeIsCountedForEveryConnectionAndTheGameSConnectionsAreCountedApart()
     {
-        // The two numbers that separate "capture started too late" from "the client
-        // reconnected and its handshake was lost". Without them both situations arrive as a
-        // report with zero decoded messages, and only one of them is answered by asking the
-        // player to log in again.
+        // Handshakes include other programs, while the game counters only include tuples
+        // that the OS attributes to the game process.
         var sink = new Sink();
         var buffer = new FirstPacketBuffer(Local, 42, _ => sink);
 
@@ -275,14 +273,11 @@ public sealed class FirstPacketTests
         Assert.Equal(1, buffer.Counters.GameConnectionsNow);
         Assert.Equal(1, buffer.Counters.UnconfirmedTuples);
 
-        // A second connection on the same process is a reconnection: the running total grows
-        // even though only one connection is live at a time.
+        // A second tuple increases the running total even when only one is listed now.
         buffer.Pump(new[] { Owned(41002) });
 
         Assert.Equal(2, buffer.Counters.GameConnections);
         Assert.Equal(1, buffer.Counters.GameConnectionsNow);
-        Assert.True(buffer.Counters.ReconnectedUnreadable(1));
-        Assert.False(buffer.Counters.ReconnectedUnreadable(2));
     }
 
     /// <summary>

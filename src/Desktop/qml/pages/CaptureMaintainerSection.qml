@@ -18,6 +18,10 @@ ColumnLayout {
     readonly property var npcap: Runtime.app.npcapInfo
     readonly property var game: Runtime.app.gameInfo
     readonly property var profile: Runtime.app.protocolProfile
+    readonly property bool recovering: section.capture.path_recovery?.state === "RECOVERING"
+    readonly property bool unreadable: Runtime.app.recording.silent || Runtime.app.captureMidstreamSuspected
+                                       || Runtime.app.captureSilent || (!!section.capture.silent_reason
+                                       && section.capture.silent_reason !== "NONE")
 
     spacing: 16
 
@@ -253,14 +257,13 @@ ColumnLayout {
         }
 
         CapCell {
+            objectName: "captureMaintainerHealth"
             kicker: qsTr("捕获状态")
-            // "监听中" is a claim about seeing traffic. When nothing has been
-            // decoded it is replaced rather than qualified.
-            value: (Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent)
-                   ? qsTr("无有效报文") : section.stateLabel()
-            sub: (Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent)
-                 ? qsTr("需回到标题画面重新登录") : section.uptimeText()
-            valueColor: (Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent)
+            value: section.recovering ? qsTr("自动寻找网络路径")
+                   : section.unreadable ? qsTr("无有效报文") : section.stateLabel()
+            sub: section.recovering ? qsTr("请稍候，暂时无需操作")
+                 : section.unreadable ? qsTr("请查看上方说明") : section.uptimeText()
+            valueColor: (section.recovering || section.unreadable)
                         ? Theme.orange : (Runtime.app.capturing ? Theme.green : Theme.neutral400)
         }
 

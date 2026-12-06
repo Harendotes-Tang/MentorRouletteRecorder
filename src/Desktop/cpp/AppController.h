@@ -621,6 +621,9 @@ public:
     /// screenshot run never blocks on a modal dialog.
     void setExportTargetOverride(const QString &directory);
     QString exportTargetOverride() const;
+    /// What a diagnostics report says about this Desktop: main() supplies the
+    /// main window's renderer through ExportController::describeDesktop().
+    void setDiagnosticsDesktopState(std::function<QJsonObject()> provider);
 
     // -- CaptureValidationController::Host ----------------------------------
     bool formalCapturing() const override { return capturing(); }

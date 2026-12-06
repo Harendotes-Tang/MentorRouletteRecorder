@@ -477,6 +477,32 @@ private slots:
         QTRY_VERIFY(scene.shows(QStringLiteral("dashboardCaptureDiagnosticsButton")));
         QCOMPARE(scene.text(QStringLiteral("dashboardCaptureHealthText")), QString::fromUtf8("请重新登录游戏。"));
     }
+    void maintainerHealthDefersActionsDuringRecovery()
+    {
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        backend->capture = {{"state", "RUNNING"}, {"ffxiv_running", true}, {"ffxiv_process_id", 123},
+                            {"npcap_installed", true}, {"profile_status", "VERIFIED"},
+                            {"silent_reason", "MIDSTREAM"}, {"midstream_suspected", true},
+                            {"hint", QString::fromUtf8("请重新登录游戏。")},
+                            {"path_recovery", QJsonObject{{"state", "RECOVERING"}}}};
+        const auto oldWarning = mrtest::textRef("capture.warning.preexisting");
+        backend->extras["warnings"] = QJsonArray{mr::collector_text::chinese(oldWarning), QStringLiteral("driver note")};
+        backend->extras["warning_refs"] = QJsonArray{QJsonObject::fromVariantMap(oldWarning), QJsonValue::Null};
+        QVERIFY(scene.open(true));
+        auto *tile = scene.item(QStringLiteral("captureMaintainerHealth"));
+        QVERIFY(tile);
+        QTRY_COMPARE(tile->property("value").toString(), QString::fromUtf8("自动寻找网络路径"));
+        QCOMPARE(tile->property("sub").toString(), QString::fromUtf8("请稍候，暂时无需操作"));
+        QCOMPARE(scene.app->collectorWarnings(), QVariantList{QStringLiteral("driver note")});
+        QVERIFY(!scene.visibleTexts().join(QLatin1Char('\n')).contains(QString::fromUtf8("重新登录")));
+
+        backend->capture["path_recovery"] = QJsonObject{{"state", "FAILED"}};
+        scene.app->refreshStatus();
+        QTRY_COMPARE(tile->property("value").toString(), QString::fromUtf8("无有效报文"));
+        QCOMPARE(tile->property("sub").toString(), QString::fromUtf8("请查看上方说明"));
+        QVERIFY(!tile->property("sub").toString().contains(QString::fromUtf8("重新登录")));
+    }
     void recoveryDoesNotHideIndependentPrerequisites_data()
     {
         QTest::addColumn<QString>("prerequisite");
@@ -566,11 +592,15 @@ private slots:
         QFETCH(int, openFailures);
         QFETCH(int, onOtherCards);
         QFETCH(bool, offered);
+        const QVariantMap hintRef = mrtest::textRef("capture.warning.preexisting");
+        const QString hint = mr::collector_text::chinese(hintRef);
+        QVERIFY(!hint.isEmpty());
         PageScene scene;
         auto *backend = scene.fake<CaptureBackend>();
         backend->capture = {{"state", "RUNNING"}, {"ffxiv_running", true}, {"ffxiv_process_id", 123},
                             {"npcap_installed", true}, {"profile_status", "VERIFIED"},
                             {"silent_reason", "MIDSTREAM"}, {"midstream_suspected", true},
+                            {"hint", hint}, {"hint_ref", QJsonObject::fromVariantMap(hintRef)},
                             {"messages_decoded", 0}, {"adapter_id", "wifi"},
                             {"path_recovery", QJsonObject{{"state", "FAILED"}}},
                             {"network_path", QJsonObject{{"query_ipv4", "OK"}, {"query_ipv6", "OK"},
@@ -584,6 +614,8 @@ private slots:
                            {"is_loopback", false}}}}};
         QVERIFY(scene.open());
         QTRY_VERIFY(scene.app->captureMidstreamSuspected());
+        QTRY_COMPARE(scene.text(QStringLiteral("captureHeroText")), hint);
+        QVERIFY(hint.contains(QString::fromUtf8("游戏已有连接")));
         QTRY_COMPARE(scene.shows(QStringLiteral("rescanGameButton")), true);
         QCOMPARE(scene.shows(QStringLiteral("rescanAdaptersButton")), offered);
         if (openFailures > 0) {
@@ -1184,12 +1216,12 @@ private slots:
         scene.mock->setRecordingFixture(QStringLiteral("waiting-calibrating"));
         QVERIFY(scene.open());
         QTRY_COMPARE(scene.text(QStringLiteral("captureChainSummary")),
-                     QString::fromUtf8("等待游戏启动 · 当前安装的游戏版本需要重新校准"));
+                     QString::fromUtf8("等待游戏启动 · 当前安装的游戏版本需要校准"));
         QVERIFY(!summaryReadsAsWaiting(scene));
         QCOMPARE(chainValue(scene, "game"), QString::fromUtf8("未运行"));
         QCOMPARE(chainSub(scene, "game"), QString::fromUtf8("已安装版本 2026.09.01"));
         QCOMPARE(chainValue(scene, "profile"), QString::fromUtf8("待校准"));
-        QCOMPARE(chainSub(scene, "profile"), QString::fromUtf8("启动游戏后重新校准"));
+        QCOMPARE(chainSub(scene, "profile"), QString::fromUtf8("启动游戏后开始校准"));
         // The hero card explains it over the calibration row, and while the
         // game is closed it never claims to be calibrating now.
         QTRY_VERIFY(scene.shows(QStringLiteral("calibrationCard")));
@@ -1559,7 +1591,7 @@ private slots:
         QTRY_COMPARE(scene.text(QStringLiteral("captureHeaderStatusText")), QString::fromUtf8("暂时读不到游戏数据"));
         QCOMPARE(scene.text(QStringLiteral("captureHeroText")), hint);
         QCOMPARE(scene.text(QStringLiteral("captureChainSummary")),
-                 QString::fromUtf8("已连接游戏，但还读不到游戏数据 · 请查看上方说明"));
+                 QString::fromUtf8("暂时读不到游戏数据 · 请查看上方说明"));
         QVERIFY(scene.shows(QStringLiteral("calibrationCard")));
         QVERIFY(!scene.shows(QStringLiteral("calibrationHeadline")));
         QVERIFY(!scene.shows(QStringLiteral("calibrationExplanation")));
@@ -1871,8 +1903,6 @@ private slots:
         QVERIFY2(!hero.contains(QString::fromUtf8("捕获诊断")), qPrintable(hero));
     }
 
-    // Review RV4-3: the decode-failure sentence (App.captureHealthText) loses its pointer to
-    // this page too, and keeps the other way out.
     void aSilentCaptureDoesNotPointAtItsOwnPage()
     {
         PageScene scene;
@@ -1890,10 +1920,16 @@ private slots:
         QVERIFY(scene.open());
         QTRY_VERIFY(scene.app->captureSilent());
         QTRY_COMPARE(scene.text(QStringLiteral("captureHeroHeadline")),
-                     QString::fromUtf8("正在读取游戏数据，但还没有识别成功"));
+                     QString::fromUtf8("暂时读不到游戏数据"));
         QCOMPARE(scene.text(QStringLiteral("captureHeroText")),
-                 QString::fromUtf8("正在读取游戏数据，但还没有识别成功，失败次数仍在增加。暂时不能自动记录。"
-                                   "可以回到游戏标题画面后重新登录。"));
+                 QString::fromUtf8("尚未识别到有效的游戏数据，已记录到解码失败。暂时不能自动记录。"));
+
+        // Existing decode failures must not replace a measured reason from the Collector.
+        backend->capture["silent_reason"] = "NO_STREAM_OWNERSHIP";
+        const auto ref = mrtest::textRef("capture.hint.no_ownership");
+        backend->capture["hint_ref"] = QJsonObject::fromVariantMap(ref);
+        scene.app->recording()->refresh();
+        QTRY_COMPARE(scene.text(QStringLiteral("captureHeroText")), mr::collector_text::chinese(ref));
     }
 
     // Review K2-2 / P-5: the tools row says 已保存 only for a round the 采证 page itself

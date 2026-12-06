@@ -31,7 +31,6 @@ public sealed class NetworkRecoveryTests : NetworkRecoveryTestBase
         {
             AssertRecovering(snapshot, 0);
             Assert.DoesNotContain(snapshot.Warnings, warning => warning.Key == CollectorTexts.CaptureWarningPreexisting().Key);
-            Assert.DoesNotContain(snapshot.Warnings, warning => warning.Key == CollectorTexts.CaptureWarningPreexistingReconnected().Key);
         }
     }
 

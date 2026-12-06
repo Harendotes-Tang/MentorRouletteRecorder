@@ -354,11 +354,14 @@ public static class Wire
         var buckets = new JsonArray();
         foreach (var bucket in trend.Buckets)
         {
-            buckets.Add(new JsonObject
+            var item = new JsonObject
             {
                 ["start_utc"] = UtcTimestamp.ToText(bucket.StartUtc),
                 ["completed_count"] = bucket.CompletedCount,
-            });
+            };
+            if (bucket.StartDay is { } day)
+                item["start_day"] = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            buckets.Add(item);
         }
 
         return new JsonObject

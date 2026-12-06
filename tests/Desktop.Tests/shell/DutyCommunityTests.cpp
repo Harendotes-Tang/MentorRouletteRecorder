@@ -810,9 +810,10 @@ void DutyCommunityTests::communityDirectorySetsTheRangeAndGroupsTheList()
         entry(305, 4, "\xE6\xBD\xAE\xE6\xB1\x90\xE6\xB3\xA2"), entry(306, 4, "\xE5\xBC\x80\xE5\x9C\xBA", "GLOBAL")});
     QVERIFY(QMetaObject::invokeMethod(dialog, "showEveryPlace"));
 
-    // 全部 is one flat list; the directory counts each duty.
-    QTRY_COMPARE(drawn().size(), 6);
-    QVERIFY(!dialog->property("listGrouped").toBool());
+    // 全部 folds each duty's entries under its heading, shut until opened, with 通用 open last
+    // (owner, 2026-12-06); the directory counts each duty.
+    QTRY_COMPARE(drawn().size(), 3);
+    QVERIFY(drawn().constFirst().endsWith(QStringLiteral(" 5")) && drawn().at(1) == s("head 通用 1"));
     const QVariantMap counts = dialog->property("scopeCounts").toMap().value(QStringLiteral("duty")).toMap();
     QCOMPARE(counts.value(QStringLiteral("4")).toInt(), 5);
     QCOMPARE(counts.value(QStringLiteral("0")).toInt(), 1);

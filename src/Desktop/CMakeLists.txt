@@ -272,6 +272,8 @@ set(MR_CPP_SOURCES
     cpp/RoleCatalog.h
     cpp/RunFormValidator.cpp
     cpp/RunFormValidator.h
+    cpp/StatusCatalog.cpp
+    cpp/StatusCatalog.h
     cpp/RunListModel.cpp
     cpp/RunListModel.h
     cpp/ReflectionLibraryController.cpp
@@ -384,7 +386,8 @@ set(MR_QML_FILES
     qml/overlay/OverlayDutyNotesModule.qml
     qml/overlay/OverlayElapsedModule.qml
     qml/overlay/OverlayDutyStatsModule.qml
-    qml/overlay/OverlayRolesModule.qml
+    qml/overlay/OverlayJobsModule.qml
+    qml/overlay/OverlayCalibrationProgress.qml
     qml/overlay/OverlayPendingModule.qml
     qml/overlay/OverlayMiniBar.qml
     qml/overlay/OverlayCustomizePanel.qml
@@ -464,6 +467,7 @@ set(MR_QML_FILES
     qml/motion/MotionSlide.qml
     qml/motion/MotionSpinSettle.qml
     qml/motion/MotionSpinner.qml
+    qml/motion/MotionStatusPulse.qml
     qml/motion/MotionSquircleLoader.qml
     qml/motion/MotionSyncIcon.qml
     qml/motion/MotionToggle.qml
@@ -587,11 +591,15 @@ set(MR_ICON_JOBS "")
 set(MR_ICON_JOBS_FRAMED "")
 set(MR_ICON_CONTENT "")
 set(MR_ICON_ROLES "")
+set(MR_ICON_STATUSES "")
 if(MR_BUNDLE_GAME_ICONS)
     file(GLOB MR_ICON_JOBS        RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} resources/icons/jobs/*.png)
     file(GLOB MR_ICON_JOBS_FRAMED RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} resources/icons/jobs_framed/*.png)
     file(GLOB MR_ICON_CONTENT     RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} resources/icons/content_types/*.png)
     file(GLOB MR_ICON_ROLES       RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} resources/icons/roles/*.png)
+    # Status-effect icons drawn in reminder text (StatusCatalog) and their names.
+    file(GLOB MR_ICON_STATUSES    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} resources/icons/statuses/*.png)
+    list(APPEND MR_ICON_STATUSES resources/icons/statuses.json)
     message(STATUS "Bundling FFXIV icons (SQUARE ENIX art, Materials Usage License, non-commercial)")
 endif()
 
@@ -606,6 +614,7 @@ qt_add_resources(MentorRecorderDesktopLib "mr_icons"
         ${MR_ICON_JOBS_FRAMED}
         ${MR_ICON_CONTENT}
         ${MR_ICON_ROLES}
+        ${MR_ICON_STATUSES}
         resources/icons/manifest.json
         resources/icons/content_types.json
         resources/icons/roles/manifest.json)

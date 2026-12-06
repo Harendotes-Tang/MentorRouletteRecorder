@@ -48,31 +48,13 @@ internal static class CaptureDiagnosticsProjection
                 : CollectorTexts.CaptureWarningProfileUnverified());
         }
 
-        // The game was already logged in when capture started, so the connections it
-        // already held cannot be read at all. Play on them counts for nothing, and
-        // calibration looks broken rather than deaf: it can only report what it received.
-        // Once the game is readable -- the player logged in again, as asked -- the "you already
-        // reconnected" sentence is untrue, and following "restart the software" would cause the
-        // very late attach it warns about (audit 2026-11-03, A1-4). The plain sentence stays
-        // while a connection the game held at start is still in use: a chat connection that
-        // reconnected on its own decodes while the zone connection stays unreadable
-        // (re-review 2026-11-03, RV1-2).
+        // A new chat connection can become readable while an older zone connection still
+        // cannot be read. Keep the warning until the listed connections are readable.
         if (state == CaptureControllerState.Running && preexisting > 0 &&
-            recoveryState != PathRecoveryState.Recovering)
+            recoveryState != PathRecoveryState.Recovering &&
+            (decodedIpcMessages == 0 || ingress.GameConnectionsNow > ingress.GameConnectionsReadable))
         {
-            // Which of the two sentences depends on whether the login already happened:
-            // telling a player to go back to the title screen when they just did reads as
-            // the software not listening to them, and is the wrong instruction besides.
-            if (decodedIpcMessages == 0)
-            {
-                warnings.Add(ingress.ReconnectedUnreadable(preexisting)
-                    ? CollectorTexts.CaptureWarningPreexistingReconnected()
-                    : CollectorTexts.CaptureWarningPreexisting());
-            }
-            else if (ingress.GameConnectionsNow > ingress.GameConnectionsReadable)
-            {
-                warnings.Add(CollectorTexts.CaptureWarningPreexisting());
-            }
+            warnings.Add(CollectorTexts.CaptureWarningPreexisting());
         }
 
         return warnings;
@@ -88,9 +70,12 @@ internal static class CaptureDiagnosticsProjection
     /// <summary>解释已经作出的沉默判定，不重新采样或改变恢复策略。</summary>
     internal static UserText? HintFor(CaptureSilentReason reason, CaptureIngressCounters ingress, int? preexisting) => reason switch
     {
-        CaptureSilentReason.Midstream => ingress.ReconnectedUnreadable(preexisting)
-            ? CollectorTexts.CaptureHintMidstreamReconnected()
-            : CollectorTexts.CaptureHintMidstream(),
+        // The cumulative connection count includes background connections and does not tell
+        // us whether the player logged in again or changed their network settings.
+        CaptureSilentReason.Midstream when preexisting > 0 => CollectorTexts.CaptureWarningPreexisting(),
+        CaptureSilentReason.Midstream when preexisting == 0 && ingress.GameConnectionsNow > 0 =>
+            CollectorTexts.CaptureHintMidstreamConnectedLater(),
+        CaptureSilentReason.Midstream => CollectorTexts.CaptureHintMidstream(),
         CaptureSilentReason.NoPacketsOnAdapter => CollectorTexts.CaptureHintNoPackets(),
         CaptureSilentReason.NoStreamOwnership => CollectorTexts.CaptureHintNoOwnership(),
         _ => null,

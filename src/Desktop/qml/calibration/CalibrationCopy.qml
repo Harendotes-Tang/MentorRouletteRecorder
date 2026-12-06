@@ -16,6 +16,13 @@ QtObject {
     readonly property bool ready: copy.calibrationState === "READY"
     readonly property bool blocked: copy.calibrationState === "BLOCKED"
     readonly property bool done: copy.calibrationState === "DONE"
+    readonly property var progress: copy.controller ? copy.controller.progress : ({})
+    // 职业识别是可选的，诊断页和浮窗均只计算这四项。
+    readonly property var requiredKeys: ["finder_request_seen", "pop_seen", "duty_entry_seen", "duty_exit_seen"]
+    readonly property int seenCount: requiredKeys.filter(key => !!copy.progress[key]).length
+    readonly property bool showLocalProgress: copy.active && !copy.done && !copy.sharedRecording
+    readonly property bool observingLocally: copy.calibrationState === "OBSERVING"
+        && copy.gameRunning && !copy.sharedRecording
     // 已按本机档案记录，但依据是"申请了哪个随机任务"而非服务器匹配报文，后台仍在
     // 查找该报文；此时须明确说明当前已可正常记录。
     readonly property bool provisional: copy.controller ? copy.controller.provisional : false
@@ -29,6 +36,8 @@ QtObject {
     // 按排本推断的共享校准先征求一次同意，同意之前不记录。
     readonly property bool sharedConsent: !!copy.shared && copy.shared.view === "consent"
     readonly property var captureStatus: Runtime.app.captureStatus || ({})
+    readonly property bool waitingForInput: copy.calibrationState === "WAITING"
+        || copy.captureStatus.state !== "RUNNING"
     // 核对请求旁边已有档案在记录（按排本推断的或已完成但缺职业的本机档案、共享档案）：
     // 这次核对只是让之后的记录更准、更全，记录本身并不等它（审查 CS3b-X1）。
     readonly property bool recordingBesideOffer: copy.ready
@@ -80,8 +89,8 @@ QtObject {
             return qsTr("共享校准已通过检查，同意使用后就能开始记录。")
         // 游戏没在运行时什么也观察不到，此时不应催促玩家「去打一把」。
         if (!copy.gameRunning)
-            return qsTr("启动游戏后会重新校准")
-        return qsTr("游戏更新了，正在重新校准")
+            return qsTr("启动游戏后会开始校准")
+        return copy.waitingForInput ? qsTr("等待游戏数据以开始校准") : qsTr("正在校准当前游戏版本")
     }
 
     function explanation() {
@@ -110,6 +119,8 @@ QtObject {
             return qsTr("请先阅读「共享校准」中的说明，再点「同意，开始记录」。也可以在「其他方式」中选择「改为本机校准」，照常游戏来完成校准。")
         if (!copy.gameRunning)
             return qsTr("当前游戏版本还需要校准。启动游戏后，照常完成随机任务，再按提示核对。校准完成前暂时不能自动记录。")
-        return qsTr("软件需要重新识别排本、匹配和进出副本。先照常完成一次随机任务，再按提示核对。校准完成前暂时不能自动记录。")
+        if (copy.waitingForInput)
+            return qsTr("正在等待接收游戏数据。开始校准后会显示下一步，校准完成前暂时不能自动记录。")
+        return qsTr("软件正在识别排本、匹配和进出副本。请照常完成一次随机任务，再按提示核对。校准完成前暂时不能自动记录。")
     }
 }

@@ -32,7 +32,7 @@ ColumnLayout {
     property bool discardStarted: false
     onControllerBusyChanged: if (!controllerBusy) discardStarted = false
     readonly property string calibrationState: card.copy.calibrationState
-    readonly property var progress: card.controller ? card.controller.progress : ({})
+    readonly property var progress: card.copy.progress
     readonly property bool ready: card.copy.ready
     readonly property bool blocked: card.copy.blocked
     readonly property bool done: card.copy.done
@@ -48,15 +48,15 @@ ColumnLayout {
     readonly property bool captureSilent:
         Runtime.app.recording ? (Runtime.app.recording.silent || Runtime.app.recording.blocked) : false
     readonly property bool recovering: !!Runtime.app.recording && Runtime.app.recording.recovering
+        || (Runtime.app.maintainerToolsVisible && Runtime.app.captureStatus.path_recovery?.state === "RECOVERING")
     readonly property bool inputBlocked: card.captureSilent || card.recovering
 
-    // Evidence survives a new game connection. Compare wall clocks because the
-    // session-relative clock starts over when the Collector reconnects.
-    function latestEventTime(kind) {
+    // Preserved evidence can span multiple capture sessions, each with its own clock.
+    function latestEventTime(kinds) {
         var events = card.controller ? card.controller.events : []
         var latest = null
         for (var i = 0; i < events.length; ++i) {
-            if (events[i].kind !== kind || !events[i].at_utc)
+            if (!kinds.includes(events[i].kind) || !events[i].at_utc)
                 continue
             var at = new Date(events[i].at_utc)
             if (!isNaN(at.getTime()) && (latest === null || at > latest))
@@ -65,11 +65,9 @@ ColumnLayout {
         return latest
     }
 
-    readonly property var lastLoginAt: latestEventTime("login")
-    readonly property var lastDutyEntryAt: latestEventTime("duty_enter")
-    readonly property bool reloggedSinceEntry: !!card.progress.duty_entry_seen
-        && !card.progress.duty_exit_seen && card.lastLoginAt !== null
-        && card.lastDutyEntryAt !== null && card.lastLoginAt > card.lastDutyEntryAt
+    // The legacy login kind denotes a load on a connection, not a confirmed player action.
+    readonly property var lastZoneLoadAt: latestEventTime(["login", "zone"])
+    readonly property var lastDutyEntryAt: latestEventTime(["duty_enter"])
 
     // In the 显示时区 through Fmt; a scene without Fmt (a unit test) reads the system clock.
     function stampText(at) {
@@ -80,30 +78,11 @@ ColumnLayout {
 
     function evidenceTimes() {
         var lines = []
-        if (card.lastLoginAt !== null)
-            lines.push(qsTr("最近检测到登录：%1").arg(card.stampText(card.lastLoginAt)))
+        if (card.lastZoneLoadAt !== null)
+            lines.push(qsTr("最近检测到区域加载：%1").arg(card.stampText(card.lastZoneLoadAt)))
         if (card.lastDutyEntryAt !== null)
             lines.push(qsTr("最近检测到进本：%1").arg(card.stampText(card.lastDutyEntryAt)))
         return lines.join("\n")
-    }
-
-    function blockerMessage(sentence, index) {
-        // Older Collectors describe a saved incomplete chain as a current duty.
-        // Clarify only that known sentence; unrelated failure guidance stays intact.
-        // The sentence is recognised by its catalogue key, which reads the same in
-        // every interface language; a Collector that sends no key is recognised by
-        // its Chinese, which is then what is on screen.
-        const keys = card.controller && card.controller.blockerKeys ? card.controller.blockerKeys : []
-        const key = index >= 0 && index < keys.length ? keys[index] : ""
-        const finishDuty = key.length > 0 ? key === "calibration.blocker.finish_duty"
-                                          : sentence === "打完这把副本，离开后再回来。"
-        if (!finishDuty)
-            return sentence
-        return card.reloggedSinceEntry
-            ? qsTr("你已重新登录，之前的校准进度还在。软件还没识别到上次副本的离开时间，"
-                   + "之后正常进出副本时会继续校准。")
-            : qsTr("软件还没识别到这次副本的离开时间。如果你已经出本，照常游戏即可，"
-                   + "之后进出副本时会继续校准。")
     }
 
     // One step per piece of evidence. 契约中 progress 可以缺席（未测量），此时按"还没见到"。
@@ -128,17 +107,6 @@ ColumnLayout {
         { key: "job_seen", label: qsTr("职业"), nearKey: "", nearText: "",
           seenText: qsTr("已识别"), unseenText: qsTr("暂未识别，职业先记为未知") }
     ]
-    // The four pieces of evidence a calibration needs; 职业 is optional and
-    // counted on its own step, never in the fraction.
-    readonly property var requiredKeys: ["finder_request_seen", "pop_seen", "duty_entry_seen", "duty_exit_seen"]
-    readonly property int seenCount: {
-        let count = 0
-        for (let index = 0; index < card.requiredKeys.length; ++index) {
-            if (card.progress[card.requiredKeys[index]])
-                ++count
-        }
-        return count
-    }
     readonly property bool progressMeasured: Object.keys(card.progress || ({})).length > 0
 
     // -- the headline, when the card stands alone ----------------------------
@@ -219,7 +187,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         text: card.progressMeasured
                               ? qsTr("已识别 %1 / %2 项 · 进度会保留，显示的是已识别的步骤，不是当前游戏状态")
-                                .arg(card.seenCount).arg(card.requiredKeys.length)
+                                .arg(card.copy.seenCount).arg(card.copy.requiredKeys.length)
                               : qsTr("退出游戏或重启软件不会清空进度。以下是已识别的步骤，不是当前游戏状态。")
                         textFormat: Text.PlainText
                         color: Theme.textSecondary
@@ -297,6 +265,15 @@ ColumnLayout {
                                     color: cell.seen ? Theme.green
                                            : cell.near ? Theme.orangeBackground : Theme.surface
                                     Behavior on color { ColorAnimation { duration: Theme.motionControl } }
+
+                                    MotionStatusPulse {
+                                        objectName: "calibrationStepPulse"
+                                        anchors.centerIn: parent
+                                        width: parent.width
+                                        ringColor: Theme.orangeText
+                                        active: Theme.motion && cell.near && card.copy.observingLocally
+                                                && !card.inputBlocked
+                                    }
 
                                     Image {
                                         anchors.centerIn: parent
@@ -383,7 +360,7 @@ ColumnLayout {
                         spacing: 4
 
                         Repeater {
-                            model: card.recovering ? [Runtime.app.recording.message]
+                            model: card.recovering ? [Runtime.app.captureHealthText || Runtime.app.recording.message]
                                    : card.captureSilent
                                    ? [qsTr("暂时读不到游戏数据，无法继续校准，也不能自动记录。"
                                            + "请先按本页上方的连接状态提示处理。")]
@@ -392,13 +369,10 @@ ColumnLayout {
                             delegate: Text {
                                 id: blockerText
                                 required property string modelData
-                                required property int index
 
                                 objectName: "calibrationBlockerText"
                                 Layout.fillWidth: true
-                                // The silent-capture line is this card's own, not a blocker.
-                                text: card.blockerMessage(blockerText.modelData,
-                                                          card.inputBlocked ? -1 : blockerText.index)
+                                text: blockerText.modelData
                                 textFormat: Text.PlainText
                                 // A capture that decodes nothing is a fault; every other sentence
                                 // is the next thing to do, in the text colour.

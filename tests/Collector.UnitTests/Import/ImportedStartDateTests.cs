@@ -273,6 +273,9 @@ public sealed class ImportedStartDateTests
         var buckets = stats.GetTrend(granularity: TrendGranularity.Day).Buckets;
         Assert.Equal(1, Assert.Single(buckets, bucket => bucket.StartUtc.Date == new DateTime(2022, 9, 28)).CompletedCount);
         Assert.Equal(1, Assert.Single(buckets, bucket => bucket.StartUtc.Date == new DateTime(2022, 9, 29)).CompletedCount);
+        var localBuckets = stats.GetTrend(trendTimeZone: TimeZoneInfo.FindSystemTimeZoneById("America/New_York")).Buckets;
+        Assert.Equal(1, Assert.Single(localBuckets, bucket => bucket.StartDay == new DateOnly(2022, 9, 28)).CompletedCount);
+        Assert.Equal(1, Assert.Single(localBuckets, bucket => bucket.StartDay == new DateOnly(2022, 9, 29)).CompletedCount);
     }
 
     [Theory]

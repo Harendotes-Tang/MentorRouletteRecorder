@@ -342,7 +342,7 @@ private Q_SLOTS:
         QVERIFY(!recording.blocked());
         QVERIFY(!recording.pendingAlert());
         QCOMPARE(alerts.count(), 0);
-        QVERIFY(recording.message().contains(QString::fromUtf8("正在重新校准")));
+        QVERIFY(recording.message().contains(QString::fromUtf8("正在校准当前游戏版本")));
         QVERIFY(recording.message().contains(QString::fromUtf8("照常完成随机任务")));
         QVERIFY(recording.message().contains(QString::fromUtf8("完成前暂时不能自动记录")));
         // Progress ticks belong to the calibration card, not to a sentence that is
@@ -971,7 +971,7 @@ private Q_SLOTS:
         auto *headline = view.card->findChild<QObject *>(QStringLiteral("calibrationHeadline"));
         QVERIFY(headline);
         verifyPlayerCopy(headline->property("text").toString());
-        QVERIFY(headline->property("text").toString().contains(QString::fromUtf8("正在重新校准")));
+        QCOMPARE(headline->property("text").toString(), QString::fromUtf8("正在校准当前游戏版本"));
 
         for (const QString &key : {QStringLiteral("finder_request_seen"), QStringLiteral("pop_seen"),
                                    QStringLiteral("duty_entry_seen"), QStringLiteral("duty_exit_seen")}) {
@@ -993,7 +993,7 @@ private Q_SLOTS:
         QTRY_VERIFY(view.item(QStringLiteral("calibrationBlockers")));
     }
 
-    void retainedProgressExplainsReloginWithoutClearingEvidence()
+    void retainedProgressDisplaysZoneLoadsWithoutInferringRelogin()
     {
         CalibrationBackend backend;
         QJsonObject calibration = observingWithProgress({"pop_seen", "duty_entry_seen"});
@@ -1025,14 +1025,13 @@ private Q_SLOTS:
         QVERIFY(blocker);
         QVERIFY(context->property("text").toString().contains(QString::fromUtf8("已识别")));
         QVERIFY(context->property("text").toString().contains(QString::fromUtf8("不是当前游戏状态")));
-        QTRY_VERIFY(card->property("reloggedSinceEntry").toBool());
         auto localStamp = [](const QJsonObject &value) {
             return QDateTime::fromString(value.value(QStringLiteral("at_utc")).toString(), Qt::ISODateWithMs)
                 .toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
         };
         QCOMPARE(times->property("text").toString(),
-            QString::fromUtf8("最近检测到登录：%1\n最近检测到进本：%2").arg(localStamp(login), localStamp(entry)));
-        QVERIFY(blocker->property("text").toString().contains(QString::fromUtf8("你已重新登录")));
+            QString::fromUtf8("最近检测到区域加载：%1\n最近检测到进本：%2").arg(localStamp(login), localStamp(entry)));
+        QVERIFY(!blocker->property("text").toString().contains(QString::fromUtf8("重新登录")));
         QVERIFY(!blocker->property("text").toString().contains(QString::fromUtf8("打完这把副本")));
         verifyPlayerCopy(blocker->property("text").toString());
         for (const QString &key : {QStringLiteral("finder_request_seen"), QStringLiteral("pop_seen"),
@@ -1041,7 +1040,10 @@ private Q_SLOTS:
             QVERIFY(row);
             QCOMPARE(row->property("text").toString(), QString::fromUtf8("已识别"));
         }
-        QCOMPARE(app.calibration()->blockers(), QStringList{legacyBlocker});
+        const auto finishDuty = mrtest::textRef("calibration.blocker.finish_duty");
+        QCOMPARE(app.calibration()->blockers(), QStringList{mr::collector_text::chinese(finishDuty)});
+        QCOMPARE(app.calibration()->events().constFirst().toMap().value(QStringLiteral("label")).toString(),
+                 QString::fromUtf8("检测到区域加载"));
         QCOMPARE(backend.count("DiscardCalibration"), 0);
 
         auto *window = view.window();
@@ -1051,13 +1053,11 @@ private Q_SLOTS:
         QVERIFY(!frame.isNull());
         saveEvidence(frame, QStringLiteral("calibration-retained-progress.png"));
 
-        // A later entry starts a fresh incomplete chain; a previous login must not
-        // make it read as a relogin after that new entry.
+        // A newer entry updates the displayed time without changing the missing-exit guidance.
         entry.insert(QStringLiteral("at_utc"), QStringLiteral("2026-09-14T00:30:00.000Z"));
         calibration.insert(QStringLiteral("events"), QJsonArray{entry, login});
         backend.capture.insert(QStringLiteral("calibration"), calibration);
         app.refreshStatus();
-        QTRY_VERIFY(!card->property("reloggedSinceEntry").toBool());
         QTRY_VERIFY(times->property("text").toString().contains(localStamp(entry)));
         QVERIFY(view.item(QStringLiteral("calibrationBlockerText"))
             ->property("text").toString().contains(QString::fromUtf8("如果你已经出本")));
@@ -1090,11 +1090,7 @@ private Q_SLOTS:
         QCOMPARE(backend.count("DiscardCalibration"), 0);
     }
 
-    // The card clarifies the older Collector's 「打完这把副本，离开后再回来。」 by its
-    // catalogue key, so the clarification holds in every interface language; the
-    // other blockers are the Collector's sentences in that language
-    // (contracts/collector-texts.md).
-    void theFinishDutySentenceIsRecognisedByItsKeyInAnyLanguage()
+    void theMissingExitSentenceFollowsTheInterfaceLanguage()
     {
         const mrtest::MarkedLanguage language;
         const QVariantMap finishDuty = mrtest::textRef("calibration.blocker.finish_duty");
@@ -1121,8 +1117,7 @@ private Q_SLOTS:
                 collect(child);
         };
         QTRY_VERIFY((lines.clear(), collect(view.card), lines.size() == 2));
-        QVERIFY2(lines.at(0).contains(QString::fromUtf8("软件还没识别到这次副本的离开时间")), qPrintable(lines.at(0)));
-        QVERIFY2(!lines.at(0).contains(QStringLiteral("finish_duty")), qPrintable(lines.at(0)));
+        QCOMPARE(lines.at(0), mrtest::marked("calibration.blocker.finish_duty", mr::collector_text::chinese(finishDuty)));
         QCOMPARE(lines.at(1), mrtest::marked("calibration.blocker.no_login", mr::collector_text::chinese(noLogin)));
     }
 

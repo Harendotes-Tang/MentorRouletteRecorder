@@ -56,13 +56,13 @@ public static class RunFilterSql
         ", '+0 days') = (" + SourceDay + ") THEN (" + SourceDay + ") END";
 
     /// <summary>Known game or source instant; never includes a date-only calendar value.</summary>
-    private const string HistoryInstant =
+    internal const string HistoryInstant =
         "COALESCE(matched_at_utc, entered_at_utc, ended_at_utc, " +
         "(SELECT im.source_recorded_at_utc FROM run_import_metadata im WHERE im.run_id = mentor_runs.run_id))";
 
     // A calendar day is compared independently when the client supplies its picker day.
     // Interpreting that day as UTC midnight would lose it in negative UTC offsets.
-    private const string HistorySourceDay =
+    internal const string HistorySourceDay =
         "CASE WHEN matched_at_utc IS NULL AND entered_at_utc IS NULL AND ended_at_utc IS NULL THEN " +
         "(SELECT CASE WHEN im.source_recorded_at_utc IS NULL THEN " + ValidSourceDay +
         " END FROM run_import_metadata im WHERE im.run_id = mentor_runs.run_id) END";

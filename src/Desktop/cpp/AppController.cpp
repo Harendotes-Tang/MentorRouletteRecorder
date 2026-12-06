@@ -51,6 +51,12 @@ constexpr auto kRecordRegionKey = "dashboard/record_region";
 constexpr int kRecordedRegionsRetryMs = 3000;
 constexpr int kRecordedRegionsProbeAttempts = 3;
 
+bool captureRecoveryInProgress(const QJsonObject &capture)
+{
+    return capture.value(QStringLiteral("path_recovery")).toObject().value(QStringLiteral("state"))
+        .toString() == QLatin1String("RECOVERING");
+}
+
 /// True once the person has picked a region; an empty saved value is the explicit
 /// "all regions" selection.
 bool recordRegionPicked(const mr::AppSettings &settings)
@@ -137,6 +143,7 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
             &AppController::displayTimeZoneRefusedChanged);
     connect(m_displayZoneSync, &DisplayTimeZoneSync::applied, this, [this] {
         m_history->runs()->reload();
+        m_statistics->refreshTrendCalendar();
         Q_EMIT displayTimeZoneApplied();
     });
     m_completion = new RunCompletionCoordinator({
@@ -364,6 +371,7 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
     });
     connect(m_statistics, &StatisticsController::baselineRegionChanged, this, &AppController::baselineRegionChanged);
     connect(this, &AppController::statusChanged, this, &AppController::captureHealthTextChanged);
+    connect(m_recording, &AutomaticRecordingController::changed, this, &AppController::captureHealthTextChanged);
     onLanguageChanged(this, [this] {
         applyDefaultRecordRegion();
         retranslate();
@@ -832,9 +840,8 @@ void AppController::adoptCollectorAnswer(const QVariantMap &payload, quint64 cap
 // ---------------------------------------------------------------------------
 // Capture health
 //
-// Capture started after the client has logged in has every frame rejected while
-// the state still reads RUNNING (docs/live-validation-guide.md section 6), so
-// RUNNING alone must never be shown as 监听中.
+// A running listener can still have no usable game data. Keep the Collector's
+// diagnosis separate from the measured zero output and decode-failure count.
 // ---------------------------------------------------------------------------
 
 bool AppController::captureMidstreamSuspected() const
@@ -873,18 +880,21 @@ bool AppController::captureSilent() const
 
 QString AppController::captureHealthText() const
 {
-    if (captureMidstreamSuspected()) {
-        const QString hint = captureHint();
-        return hint.isEmpty()
-                   ? tr("游戏已连接，但暂时读不到有效数据。"
-                        "请登出到标题画面再重新登录一次（不用关闭游戏）。")
-                   : hint;
-    }
-    if (captureSilent()) {
-        return tr("正在读取游戏数据，但还没有识别成功，失败次数仍在增加。"
-                  "暂时不能自动记录。请查看「捕获诊断」，也可以回到游戏标题画面后重新登录。");
-    }
-    return {};
+    const auto capture = m_collectorStatus.value(QStringLiteral("capture")).toObject();
+    if (captureRecoveryInProgress(capture))
+        return collector_text::render(collector_text::textRef("capture.hint.path_recovering"));
+
+    const bool decodeFailed = captureSilent();
+    if (!captureMidstreamSuspected() && !m_recording->silent() && !decodeFailed)
+        return {};
+    const QString hint = captureHint();
+    if (!hint.isEmpty())
+        return hint;
+    if (m_recording->silent())
+        return m_recording->message();
+    if (decodeFailed)
+        return tr("尚未识别到有效的游戏数据，已记录到解码失败。暂时不能自动记录。请查看「捕获诊断」。");
+    return tr("暂时读不到可识别的游戏数据。");
 }
 
 // ---------------------------------------------------------------------------
@@ -1465,13 +1475,22 @@ QVariantList AppController::collectorWarnings() const
 {
     // warning_refs parallels warnings (contracts/collector-texts.md §2): each line in
     // the interface language where it can be, the Collector's Chinese otherwise.
-    const QStringList lines = collector_text::renderList(
-        m_collectorStatus.value(QStringLiteral("warning_refs")).toVariant(),
-        m_collectorStatus.value(QStringLiteral("warnings")).toVariant());
+    const QVariant refs = m_collectorStatus.value(QStringLiteral("warning_refs")).toVariant();
+    const QStringList lines = collector_text::renderList(refs, m_collectorStatus.value(QStringLiteral("warnings")).toVariant());
+    const QVariantList recoveryRefs = captureRecoveryInProgress(m_collectorStatus.value(QStringLiteral("capture")).toObject())
+        ? refs.toList() : QVariantList();
     QVariantList rows;
     rows.reserve(lines.size());
-    for (const QString &line : lines)
-        rows.append(line);
+    for (qsizetype index = 0; index < lines.size(); ++index) {
+        // Capture events can report recovery before the next full GetStatus clears the old warning.
+        if (recoveryRefs.size() == lines.size()) {
+            const QString key = recoveryRefs.at(index).toMap().value(QStringLiteral("key")).toString();
+            if (key == QLatin1String("capture.warning.preexisting")
+                || key == QLatin1String("capture.warning.preexisting_reconnected"))
+                continue;
+        }
+        rows.append(lines.at(index));
+    }
     return rows;
 }
 
@@ -2552,6 +2571,11 @@ QVariantMap AppController::integrityCheckResult() const
 void AppController::exportDiagnosticsReport()
 {
     m_export->exportDiagnosticsReport();
+}
+
+void AppController::setDiagnosticsDesktopState(std::function<QJsonObject()> provider)
+{
+    m_export->setDesktopStateProvider(std::move(provider));
 }
 
 void AppController::openDatabaseFolder()

@@ -779,7 +779,11 @@ internal readonly record struct GameConnectionCount(int? Count, bool Unanswerabl
 internal static class GameTcpConnectionProbe
 {
     /// <summary>
-    /// Counts each complete game tuple once even when several devices observe its address.
+    /// Counts each complete game tuple once even when several devices observe its address. Web
+    /// connections to other hosts and connections a server inside the game accepted are not the
+    /// game's and are never counted
+    /// (<see cref="GameTrafficConnections"/>, 2026-12-06): at the title screen they made a capture
+    /// that started before login look like one that joined mid-game.
     /// IPv6 is not captured yet: when the IPv4 count over the plan is zero, any IPv6 connection,
     /// or an incomplete family query, leaves cold-start eligibility unknown instead of claiming a
     /// safe zero. A positive IPv4 count is exact whatever IPv6 holds (re-review 2026-11-03, RV1-6).
@@ -811,15 +815,18 @@ internal static class GameTcpConnectionProbe
                 .Where(CapturePathPlan.IsUsableAddress).ToHashSet();
             var loopback = plan.Bindings.Any(binding => binding.IsLoopback &&
                 CapturePathPlan.IsCanonicalLoopback(binding.AdapterId));
+            var listening = GameTrafficConnections.ListeningPorts(tables);
             var count = tables.IPv4.Connections.Where(connection =>
-                    addresses.Contains(connection.LocalAddress) ||
-                    (loopback && connection.LocalAddress.AddressFamily == AddressFamily.InterNetwork &&
-                        IPAddress.IsLoopback(connection.LocalAddress)))
+                    GameTrafficConnections.IsGameTraffic(connection, listening) &&
+                    (addresses.Contains(connection.LocalAddress) ||
+                        (loopback && connection.LocalAddress.AddressFamily == AddressFamily.InterNetwork &&
+                            IPAddress.IsLoopback(connection.LocalAddress))))
                 .Distinct().Count();
             // IPv4 connections on the plan already decide it: the game is connected.
             if (count > 0) return new(count, false);
             if (tables.IPv6.Status == NetworkQueryStatus.Truncated ||
-                (tables.IPv6.Status == NetworkQueryStatus.Success && tables.IPv6.Connections.Count != 0))
+                (tables.IPv6.Status == NetworkQueryStatus.Success &&
+                    tables.IPv6.Connections.Any(connection => GameTrafficConnections.IsGameTraffic(connection, listening))))
                 return GameConnectionCount.NoAnswer;
             // An IPv6 table that cannot be read leaves the count unknown, as a truncated one does:
             // IPv6 is never captured, so waiting for that table to recover gains nothing, and a
@@ -860,8 +867,8 @@ internal static class GameTcpConnectionProbe
         ArgumentNullException.ThrowIfNull(connections);
         ArgumentNullException.ThrowIfNull(localAddress);
 
-        return connections.Count(connection =>
-            new IPAddress(connection.LocalIP).Equals(localAddress));
+        return GameTrafficConnections.Only(connections.ToArray(), Array.Empty<ushort>())
+            .Count(connection => new IPAddress(connection.LocalIP).Equals(localAddress));
     }
 
     internal static bool IsUsableLocalAddress(IPAddress? localAddress) =>

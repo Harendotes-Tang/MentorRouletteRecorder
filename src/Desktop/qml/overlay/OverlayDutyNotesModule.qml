@@ -226,11 +226,15 @@ ColumnLayout {
                         id: body
                         objectName: "floatingDutyNotesBody_" + entry.note.id
                         Layout.fillWidth: true
-                        text: entry.note.body
-                        textFormat: Text.PlainText
+                        // A reminder with the icons of the statuses it names (owner, 2026-12-06).
+                        // Its three lines end without an ellipsis, 「展开全文」 says there is more:
+                        // Qt draws StyledText icons in the wrong places in elided text.
+                        text: entry.macro ? entry.note.body
+                            : root.community.reminderText(entry.note, entry.note.body, font.pixelSize, true)
+                        textFormat: entry.macro ? Text.PlainText : Text.StyledText
                         wrapMode: Text.Wrap
                         maximumLineCount: entry.expanded ? 2147483647 : 3
-                        elide: entry.expanded ? Text.ElideNone : Text.ElideRight
+                        elide: entry.expanded || !entry.macro ? Text.ElideNone : Text.ElideRight
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fs(11)
                     }

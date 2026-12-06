@@ -645,10 +645,11 @@ public sealed class MessageDispatcher
 
     private JsonObject GetDashboardStats(PayloadReader reader)
     {
-        reader.RejectUnknown("filter", "trend_granularity");
+        reader.RejectUnknown("filter", "trend_granularity", "trend_time_zone");
         return Wire.Dashboard(_host.Statistics.GetDashboard(
             RequestParsers.Filter(reader.Object("filter")),
-            RequestParsers.TrendGranularity(reader)));
+            RequestParsers.TrendGranularity(reader),
+            RequestParsers.TrendTimeZone(reader)));
     }
 
     private JsonObject GetResultStats(PayloadReader reader)
@@ -952,7 +953,8 @@ public sealed class MessageDispatcher
             },
             Program.Version,
             request.TargetPath,
-            request.Overwrite);
+            request.Overwrite,
+            request.Desktop);
 
         return new JsonObject
         {

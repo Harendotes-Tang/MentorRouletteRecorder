@@ -29,7 +29,10 @@ Item {
     function seriesOf(list) {
         const out = []
         for (let i = 0; i < list.length; ++i) {
-            out.push({ t: Date.parse(String(list[i].start_utc || "")),
+            // Place calendar slots on a neutral axis, independent of clock
+            // changes or the computer's time zone.
+            out.push({ t: Date.parse(list[i].start_day ? list[i].start_day + "T00:00:00Z"
+                                                     : String(list[i].start_utc || "")),
                        count: Number(list[i].count || 0) })
         }
         return out

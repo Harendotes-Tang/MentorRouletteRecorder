@@ -84,12 +84,14 @@ public sealed class ServerFixture : IAsyncDisposable
     /// Formal profile selection. When null the shipped catalogue decides, as in production; a test
     /// about a build the catalogue does not record yet passes its own.
     /// </param>
+    /// <param name="clock">Clock for time-dependent queries. Defaults to the system clock.</param>
     public static ServerFixture Start(
         Action<CollectorHost>? seed = null,
         CaptureServices? capture = null,
         OnlineSpeechClient? speech = null,
         UpdateCheckClient? updateCheckClient = null,
-        Func<GameProcessDetection, ProfileSelection>? profileSelector = null)
+        Func<GameProcessDetection, ProfileSelection>? profileSelector = null,
+        IClock? clock = null)
     {
         var directory = new TempDirectory("IntegrationTests");
 
@@ -97,7 +99,7 @@ public sealed class ServerFixture : IAsyncDisposable
         // shipping selector and bridge active so transport tests do not lose that coverage.
         var selector = new ProfileSelector(ProfileCatalog.LoadDefault());
         var host = CollectorHost.Open(
-            directory.Combine("test.db"), SystemClock.Instance, capture ?? CaptureFakes.NoGame(),
+            directory.Combine("test.db"), clock ?? SystemClock.Instance, capture ?? CaptureFakes.NoGame(),
             profileSelector: profileSelector ?? (game => selector.Select(game.Region, game.GameBuild)),
             speechClient: speech ?? RefusingSpeechClient,
             updateCheckClient: updateCheckClient ?? RefusingUpdateCheckClient);

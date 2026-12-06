@@ -19,18 +19,6 @@ bool boundedInteger(const QVariant &value, int minimum, int maximum, int &result
     return true;
 }
 
-bool unsupportedPaging(const QPointer<BackendReply> &reply, const QString &code, const QString &message)
-{
-    if (code != QLatin1String("ERR_BAD_REQUEST"))
-        return false;
-    const QVariantMap ref = reply ? reply->errorRef().toMap() : QVariantMap();
-    const QVariantMap args = ref.value(QStringLiteral("args")).toMap();
-    // Only the strict unknown-field refusal establishes a legacy peer.
-    return (ref.value(QStringLiteral("key")).toString() == QLatin1String("ipc.field.unknown")
-            && args.value(QStringLiteral("field")).toString() == QLatin1String("page_size"))
-        || message == QStringLiteral("请求包含契约未声明的字段 page_size。");
-}
-
 bool completePreview(const QVariantMap &payload)
 {
     const QVariantList rows = payload.value(QStringLiteral("rows")).toList();
@@ -107,7 +95,7 @@ void ImportPreviewClient::requestPage(const std::shared_ptr<Operation> &operatio
             return;
         if (!ok) {
             if (operation->next == 1 && !operation->legacyRetry && operation->source.pageSize > 0
-                && unsupportedPaging(guard, code, message)) {
+                && collector_text::refusesUnknownField(guard, code, message, QStringLiteral("page_size"))) {
                 operation->legacyRetry = true;
                 operation->source.pageSize = 0;
                 QTimer::singleShot(0, this, [this, operation] { requestPage(operation); });

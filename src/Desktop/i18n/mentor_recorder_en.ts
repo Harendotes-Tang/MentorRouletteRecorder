@@ -67,20 +67,12 @@
 <context>
     <name>CalibrationCard</name>
     <message>
-        <source>最近检测到登录：%1</source>
-        <translation>Last login detected: %1</translation>
+        <source>最近检测到区域加载：%1</source>
+        <translation>Latest area load detected: %1</translation>
     </message>
     <message>
         <source>最近检测到进本：%1</source>
         <translation>Last duty entry detected: %1</translation>
-    </message>
-    <message>
-        <source>你已重新登录，之前的校准进度还在。软件还没识别到上次副本的离开时间，之后正常进出副本时会继续校准。</source>
-        <translation>You&apos;ve logged in again and your calibration progress is still here. The app hasn&apos;t recognized when you left the last duty yet; calibration continues as you enter and leave duties normally.</translation>
-    </message>
-    <message>
-        <source>软件还没识别到这次副本的离开时间。如果你已经出本，照常游戏即可，之后进出副本时会继续校准。</source>
-        <translation>The app hasn&apos;t recognized when you left this duty yet. If you&apos;ve already left, just keep playing; calibration continues the next time you enter and leave a duty.</translation>
     </message>
     <message>
         <source>排本</source>
@@ -226,12 +218,12 @@
         <translation>The shared calibration passed its checks. Recording can start once you agree to use it.</translation>
     </message>
     <message>
-        <source>启动游戏后会重新校准</source>
-        <translation>Recalibrates once the game starts</translation>
+        <source>启动游戏后会开始校准</source>
+        <translation>Calibration will start after you launch the game</translation>
     </message>
     <message>
-        <source>游戏更新了，正在重新校准</source>
-        <translation>The game updated — recalibrating</translation>
+        <source>正在校准当前游戏版本</source>
+        <translation>Calibrating the current game version</translation>
     </message>
     <message>
         <source>共享校准已通过登录检查，之后还会继续核对排本和进本。启动游戏后会自动继续，无需操作。</source>
@@ -278,8 +270,16 @@
         <translation>The current game version still needs calibration. Start the game, complete a roulette as usual, then review as prompted. Automatic recording is unavailable until calibration is done.</translation>
     </message>
     <message>
-        <source>软件需要重新识别排本、匹配和进出副本。先照常完成一次随机任务，再按提示核对。校准完成前暂时不能自动记录。</source>
-        <translation>The app needs to relearn queueing, matching, and entering and leaving duties. Complete one roulette as usual, then review as prompted. Automatic recording is unavailable until calibration is done.</translation>
+        <source>软件正在识别排本、匹配和进出副本。请照常完成一次随机任务，再按提示核对。校准完成前暂时不能自动记录。</source>
+        <translation>The app is learning to detect queueing, matches, and duty entry and exit. Complete a roulette as usual, then review as prompted. Automatic recording is unavailable until calibration is complete.</translation>
+    </message>
+    <message>
+        <source>等待游戏数据以开始校准</source>
+        <translation>Waiting for game data to start calibration</translation>
+    </message>
+    <message>
+        <source>正在等待接收游戏数据。开始校准后会显示下一步，校准完成前暂时不能自动记录。</source>
+        <translation>Waiting for game data. The next step will appear when calibration starts. Automatic recording is unavailable until calibration is complete.</translation>
     </message>
 </context>
 <context>
@@ -475,8 +475,8 @@
         <translation>Duty Finder action (old name)</translation>
     </message>
     <message>
-        <source>登录进入游戏</source>
-        <translation>Logged in to the game</translation>
+        <source>检测到区域加载</source>
+        <translation>Area load detected</translation>
     </message>
     <message>
         <source>排本登记</source>
@@ -507,8 +507,8 @@
         <translation>Zone change (teleport or other)</translation>
     </message>
     <message>
-        <source>这条连接上的第一次区域加载。</source>
-        <translation>First zone load on this connection.</translation>
+        <source>这条连接上首次观测到的区域加载。</source>
+        <translation>The first area load observed on this connection.</translation>
     </message>
     <message>
         <source>候选报文：你在这个时刻点了“开始排本”吗？</source>
@@ -946,8 +946,8 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Waiting for the game · see the progress in “Shared calibrations”</translation>
     </message>
     <message>
-        <source>等待游戏启动 · 当前安装的游戏版本需要重新校准</source>
-        <translation>Waiting for the game · the installed game version needs recalibrating</translation>
+        <source>等待游戏启动 · 当前安装的游戏版本需要校准</source>
+        <translation>Waiting for the game · The installed game version needs calibration</translation>
     </message>
     <message>
         <source>等待游戏启动 · 当前安装的游戏版本暂不支持自动记录</source>
@@ -962,12 +962,12 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Calibration hit a problem; see “Local calibration”</translation>
     </message>
     <message>
-        <source>游戏和网卡已连接 · 正在重新校准</source>
-        <translation>Game and network adapter connected · recalibrating</translation>
+        <source>正在校准 · 进度见「本机校准」</source>
+        <translation>Calibrating · See progress in “Local calibration”</translation>
     </message>
     <message>
-        <source>正在重新校准 · 进度见「本机校准」</source>
-        <translation>Recalibrating · see “Local calibration” for progress</translation>
+        <source>等待开始校准 · 进度见「本机校准」</source>
+        <translation>Waiting to start calibration · See “Local calibration”</translation>
     </message>
     <message>
         <source>正在检查当前游戏版本能否自动记录…</source>
@@ -998,8 +998,8 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Starting to listen…</translation>
     </message>
     <message>
-        <source>已连接游戏，但还读不到游戏数据 · 请查看上方说明</source>
-        <translation>Connected to the game, but no game data can be read yet · see the notes above</translation>
+        <source>暂时读不到游戏数据 · 请查看上方说明</source>
+        <translation>Game data is temporarily unreadable · See above</translation>
     </message>
     <message>
         <source>正在采证 · 停止采证后恢复自动记录</source>
@@ -1154,8 +1154,8 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>See Local calibration below</translation>
     </message>
     <message>
-        <source>启动游戏后重新校准</source>
-        <translation>Recalibrates once the game starts</translation>
+        <source>启动游戏后开始校准</source>
+        <translation>Calibration starts when the game launches</translation>
     </message>
     <message>
         <source>正在核对</source>
@@ -1323,14 +1323,6 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     <message>
         <source>已连接游戏，但还读不到游戏数据</source>
         <translation>Connected to the game, but no game data can be read yet</translation>
-    </message>
-    <message>
-        <source>正在读取游戏数据，但还没有识别成功</source>
-        <translation>Reading game data, but nothing recognized yet</translation>
-    </message>
-    <message>
-        <source>正在监听，但还没有收到游戏数据</source>
-        <translation>Listening, but no game data received yet</translation>
     </message>
     <message>
         <source>暂时不会自动记录</source>
@@ -1680,8 +1672,8 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>No valid packets</translation>
     </message>
     <message>
-        <source>需回到标题画面重新登录</source>
-        <translation>Return to the title screen and log in again</translation>
+        <source>请查看上方说明</source>
+        <translation>See above</translation>
     </message>
     <message>
         <source>链路已观察报文</source>
@@ -1754,6 +1746,14 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     <message>
         <source>注入式 hook %1 · 读取游戏可执行文件 %2</source>
         <translation>Injected hook %1 · reads game executable %2</translation>
+    </message>
+    <message>
+        <source>自动寻找网络路径</source>
+        <translation>Finding a network path</translation>
+    </message>
+    <message>
+        <source>请稍候，暂时无需操作</source>
+        <translation>Please wait. No action is needed yet.</translation>
     </message>
 </context>
 <context>
@@ -2551,9 +2551,9 @@ SHA256: %3</translation>
         <translation>Entering and leaving duties can&apos;t be recognized for this game version yet. Update Mentor Recorder, or click “Export diagnostic report” and send it to the maintainer.</translation>
     </message>
     <message>
-        <source>打完这把副本，离开后再回来。</source>
+        <source>校准进度已保留。软件还没识别到副本的离开时间。如果你已经出本，照常游戏即可，之后进出副本时会继续校准。</source>
         <comment>calibration.blocker.finish_duty</comment>
-        <translation>Finish this duty, leave it, then come back.</translation>
+        <translation>Calibration progress is saved. The app has not detected when you left the duty. If you have already left, keep playing as usual. Calibration will continue as you enter and leave duties.</translation>
     </message>
     <message>
         <source>暂时无法识别匹配成功的时间。请点「清空校准进度」后重新校准；若仍无进展，请「导出诊断报告」交给维护者。</source>
@@ -2566,9 +2566,9 @@ SHA256: %3</translation>
         <translation>The duty you entered hasn&apos;t been recognized yet. Keep the app open, enter and leave a duty once more, then come back to check the calibration progress.</translation>
     </message>
     <message>
-        <source>还没识别到你登录游戏。请保持软件开启，先登录进入游戏。</source>
+        <source>还没识别到区域加载。如果你还在标题画面，请登录游戏。已经进入游戏时，照常游戏即可。</source>
         <comment>calibration.blocker.no_login</comment>
-        <translation>Your game login hasn&apos;t been recognized yet. Keep the app open and log in to the game first.</translation>
+        <translation>No area load has been detected yet. If you are still at the title screen, log in. If you are already in the game, keep playing as usual.</translation>
     </message>
     <message>
         <source>还没识别到这次匹配成功。请等这次匹配成功，进入副本并打完离开，再回来查看校准进度。</source>
@@ -2665,9 +2665,9 @@ SHA256: %3</translation>
         <translation>Started queueing: {roulette}</translation>
     </message>
     <message>
-        <source>登录游戏</source>
+        <source>检测到区域加载</source>
         <comment>calibration.event.login</comment>
-        <translation>Logged in to the game</translation>
+        <translation>Area load detected</translation>
     </message>
     <message>
         <source>匹配弹窗：{roulette}</source>
@@ -2899,9 +2899,9 @@ SHA256: %3</translation>
         <translation>Connected to the game, but no valid data can be read; the information from the start of the connection may have been missed. When convenient, log out to the title screen and log in again (no need to close the game) so the app can try to capture a new connection. If there are still no records, export a diagnostic report.</translation>
     </message>
     <message>
-        <source>游戏的网络连接中途有过变化（例如开启了加速器或代理），软件还没读到新的游戏数据。请回到标题画面重新登录一次（不用关闭游戏）；重新登录几次仍读不到时，再导出诊断报告。</source>
-        <comment>capture.hint.midstream_reconnected</comment>
-        <translation>The game&apos;s network connection changed while it was running (for example, a game accelerator or proxy was turned on), and the app has not read any new game data yet. Return to the title screen and log in again (no need to close the game). If it still reads nothing after a few logins, export a diagnostic report.</translation>
+        <source>开始监听时没有检测到游戏连接，现在能检测到了，但还读不到有效数据。请保持记录器开启，回到游戏标题画面重新登录。若仍读不到，请导出诊断报告。</source>
+        <comment>capture.hint.midstream_connected_later</comment>
+        <translation>No game connection was detected when monitoring began. A connection is now visible, but the recorder still cannot read valid data. Keep the recorder open, return to the title screen, and log in again. If data is still unreadable, export a diagnostic report.</translation>
     </message>
     <message>
         <source>看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。</source>
@@ -3230,14 +3230,9 @@ SHA256: %3</translation>
         <translation>Validation only, no automatic recording. Stop validation, choose the game window on Overview or the Capture diagnostics page, then start again.</translation>
     </message>
     <message>
-        <source>软件开始读取时游戏已经登录，暂时读不到有效游戏数据。这部分游戏过程不会被记录，校准也会显得一直没进展。请保持本软件开启，回到游戏标题画面重新登录，再查看是否恢复记录。</source>
+        <source>记录器开始监听相应网络路径时，游戏已有连接，这些连接上的数据可能漏记。请保持记录器开启，回到游戏标题画面重新登录。若仍读不到，请导出诊断报告。</source>
         <comment>capture.warning.preexisting</comment>
-        <translation>The game was already logged in when the app started reading, so no valid game data can be read yet. This part of your play won&apos;t be recorded, and calibration will seem stuck. Keep this app open, return to the game&apos;s title screen and log in again, then check whether recording resumes.</translation>
-    </message>
-    <message>
-        <source>游戏的网络连接中途有过变化，软件还读不到这些连接上的数据。请回到标题画面重新登录一次（不用关闭游戏，也不用重启本软件）；重新登录几次仍不行时，再导出诊断报告。</source>
-        <comment>capture.warning.preexisting_reconnected</comment>
-        <translation>The game&apos;s network connection changed while it was running, and the app still cannot read data on those connections. Return to the title screen and log in again (no need to close the game or restart this app). If it still fails after a few logins, export a diagnostic report.</translation>
+        <translation>The game already had open connections when the recorder started monitoring the relevant network paths. Data on those connections may be missed. Keep the recorder open, return to the title screen, and log in again. If data is still unreadable, export a diagnostic report.</translation>
     </message>
     <message>
         <source>游戏数据正在读取中，但还没有确认当前游戏版本是否支持。暂时不能自动记录，期间可以先手动记录。</source>
@@ -3245,9 +3240,9 @@ SHA256: %3</translation>
         <translation>Game data is being read, but it isn&apos;t confirmed yet whether this game version is supported. Automatic recording is unavailable for now; you can record manually in the meantime.</translation>
     </message>
     <message>
-        <source>游戏更新了，需要重新校准。请照常完成随机任务，再按提示核对。校准完成前暂时不能自动记录。</source>
+        <source>当前游戏版本需要校准。请照常完成随机任务，再按提示核对。校准完成前暂时不能自动记录。</source>
         <comment>capture.warning.recalibrating</comment>
-        <translation>The game updated and needs recalibrating. Complete roulettes as usual, then review as prompted. Automatic recording is unavailable until calibration is done.</translation>
+        <translation>The current game version needs calibration. Complete roulettes as usual, then review as prompted. Automatic recording is unavailable until calibration is complete.</translation>
     </message>
     <message>
         <source>正在进行采集验证，验证期间不会自动记录。如需恢复记录，请在捕获诊断页停止验证。</source>
@@ -5599,8 +5594,8 @@ SHA256: %3</translation>
         <translation>The start of the connection may have been missed, so automatic recording can&apos;t be confirmed yet</translation>
     </message>
     <message>
-        <source>正在接收网络数据，但尚未识别出游戏消息</source>
-        <translation>Receiving network data, but no game messages recognized yet</translation>
+        <source>暂时读不到可识别的游戏数据</source>
+        <translation>Recognizable game data is temporarily unavailable</translation>
     </message>
     <message>
         <source>查看捕获诊断</source>
@@ -6432,6 +6427,20 @@ SHA256: %3</translation>
     <message>
         <source>结束</source>
         <translation>Ending</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln 个提醒</source>
+        <translation>
+            <numerusform>%Ln reminder</numerusform>
+            <numerusform>%Ln reminders</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln 个宏</source>
+        <translation>
+            <numerusform>%Ln macro</numerusform>
+            <numerusform>%Ln macros</numerusform>
+        </translation>
     </message>
     <message>
         <source>全部</source>
@@ -7441,10 +7450,6 @@ SHA256: %3</translation>
         <translation>The workflow is still running. Check again or open the run.</translation>
     </message>
     <message>
-        <source>工作流已完成，正在等待共享库刷新。</source>
-        <translation>The workflow completed. Waiting for the shared library to refresh.</translation>
-    </message>
-    <message>
         <source>共享库已显示新的核验状态。</source>
         <translation>The shared library now shows the updated review status.</translation>
     </message>
@@ -7475,6 +7480,14 @@ SHA256: %3</translation>
     <message>
         <source>已停止查询。可在 GitHub 查看运行，刷新共享库确认条目状态。</source>
         <translation>Tracking stopped. View the run on GitHub or refresh the shared library to check the entry’s status.</translation>
+    </message>
+    <message>
+        <source>工作流已完成，正在等待共享库刷新，可能要几分钟。</source>
+        <translation>The workflow has finished. Waiting for the shared library to refresh; this can take a few minutes.</translation>
+    </message>
+    <message>
+        <source>工作流已完成，但共享库还没显示新的核验状态（GitHub 的缓存可能要几分钟），请稍后点「刷新」。</source>
+        <translation>The workflow has finished, but the shared library does not show the new review status yet (GitHub’s cache can take a few minutes). Click “Refresh” again later.</translation>
     </message>
     <message>
         <source>记录服务正忙，这次核验没有提交，请稍后再试。</source>
@@ -7515,6 +7528,10 @@ SHA256: %3</translation>
     <message>
         <source>没有符合条件的条目</source>
         <translation>No matching entries</translation>
+    </message>
+    <message>
+        <source>%1，等待共享库刷新 · 公开修订 %2</source>
+        <translation>%1, waiting for the shared library to refresh · Public revision %2</translation>
     </message>
     <message>
         <source>%1 · 公开修订 %2</source>
@@ -12106,6 +12123,29 @@ Recorder</translation>
     </message>
 </context>
 <context>
+    <name>OverlayJobsModule</name>
+    <message>
+        <source>未知</source>
+        <translation>Unknown</translation>
+    </message>
+    <message>
+        <source>%1 · 尝试 %2 次（%3）</source>
+        <translation>%1 · %2 attempts (%3)</translation>
+    </message>
+    <message>
+        <source>暂无统计</source>
+        <translation>No statistics yet</translation>
+    </message>
+    <message>
+        <source>后台服务未连接</source>
+        <translation>Backend service disconnected</translation>
+    </message>
+    <message>
+        <source>读取中…</source>
+        <translation>Loading…</translation>
+    </message>
+</context>
+<context>
     <name>OverlayMiniBar</name>
     <message>
         <source>锁定位置和大小，鼠标穿透；在主窗口或托盘解锁</source>
@@ -12143,29 +12183,6 @@ Recorder</translation>
     <message>
         <source>累计进度</source>
         <translation>Total progress</translation>
-    </message>
-</context>
-<context>
-    <name>OverlayRolesModule</name>
-    <message>
-        <source>职能占比 · 尝试</source>
-        <translation>Roles · attempts</translation>
-    </message>
-    <message>
-        <source>%1 · 尝试 %2 次（%3）</source>
-        <translation>%1 · %2 attempts (%3)</translation>
-    </message>
-    <message>
-        <source>暂无统计</source>
-        <translation>No statistics yet</translation>
-    </message>
-    <message>
-        <source>后台服务未连接</source>
-        <translation>Backend service disconnected</translation>
-    </message>
-    <message>
-        <source>读取中…</source>
-        <translation>Loading…</translation>
     </message>
 </context>
 <context>
@@ -14786,12 +14803,12 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Background service running (reusing the one started earlier)</translation>
     </message>
     <message>
-        <source>游戏已连接，但暂时读不到有效数据。请登出到标题画面再重新登录一次（不用关闭游戏）。</source>
-        <translation>The game is connected, but no valid data can be read yet. Log out to the title screen and log in again (no need to close the game).</translation>
+        <source>暂时读不到可识别的游戏数据。</source>
+        <translation>Recognizable game data is temporarily unavailable.</translation>
     </message>
     <message>
-        <source>正在读取游戏数据，但还没有识别成功，失败次数仍在增加。暂时不能自动记录。请查看「捕获诊断」，也可以回到游戏标题画面后重新登录。</source>
-        <translation>Game data is being read but nothing has been recognized yet, and failures keep increasing. Automatic recording is unavailable for now. See “Capture diagnostics”, or return to the game&apos;s title screen and log in again.</translation>
+        <source>尚未识别到有效的游戏数据，已记录到解码失败。暂时不能自动记录。请查看「捕获诊断」。</source>
+        <translation>No valid game data has been recognized, and decode failures have been recorded. Automatic recording is temporarily unavailable. See “Capture diagnostics”.</translation>
     </message>
     <message>
         <source>当前后台服务不支持这些设置，请更新软件后重试。</source>
@@ -15104,16 +15121,16 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Can&apos;t read game data right now; retrying. %1 See “Capture diagnostics”.</translation>
     </message>
     <message>
-        <source>游戏更新了，需要重新校准。%1</source>
-        <translation>The game updated and needs recalibrating. %1</translation>
+        <source>当前游戏版本需要校准。%1</source>
+        <translation>The current game version needs calibration. %1</translation>
     </message>
     <message>
         <source>共享校准已通过检查。请在「捕获诊断」的「共享校准」中阅读说明，点「同意，开始记录」。</source>
         <translation>A shared calibration passed its checks. Read the notes under “Shared calibrations” in “Capture diagnostics”, then click “Agree and start recording”.</translation>
     </message>
     <message>
-        <source>游戏更新了，正在重新校准。请照常完成随机任务，再按提示核对。完成前暂时不能自动记录。</source>
-        <translation>The game updated and is being recalibrated. Complete roulettes as usual, then review as prompted. Automatic recording is unavailable until then.</translation>
+        <source>正在校准当前游戏版本。请照常完成随机任务，再按提示核对。完成前暂时不能自动记录。</source>
+        <translation>Calibrating the current game version. Complete roulettes as usual, then review as prompted. Automatic recording is unavailable until calibration is complete.</translation>
     </message>
     <message>
         <source>还差最后一步：核对 %1 件事，就能开始自动记录。</source>
@@ -15128,12 +15145,8 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>%1 See “Capture diagnostics”.</translation>
     </message>
     <message>
-        <source>软件开始读取时游戏已经登录，暂时读不到游戏数据。请回到标题画面重新登录，或先开本软件再开游戏。</source>
-        <translation>The game was already logged in when the app started reading, so game data can&apos;t be read yet. Return to the title screen and log in again, or open this app before the game.</translation>
-    </message>
-    <message>
-        <source>所选网卡上没有游戏流量（可能在用加速器/VPN），请在「捕获诊断」点「重新检测网卡」，再按网卡提示操作。</source>
-        <translation>No game traffic on the selected network adapter (a game accelerator or VPN may be in use). Click “Check adapters again” in “Capture diagnostics”, then follow the adapter note.</translation>
+        <source>当前监听路径暂未收到游戏流量。请在「捕获诊断」点「重新检测网卡」，再按网卡提示操作。</source>
+        <translation>The monitored path has not received game traffic yet. Click “Check adapters again” in “Capture diagnostics” and follow the adapter guidance.</translation>
     </message>
     <message>
         <source>正在监听，但还没有收到可识别的游戏数据。</source>

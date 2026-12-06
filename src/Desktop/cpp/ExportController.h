@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QObject>
+#include <QSGRendererInterface>
 #include <QString>
 #include <QVariantMap>
 #include <QStringList>
@@ -21,6 +22,22 @@
 namespace mr {
 
 class IBackend;
+
+/// What the diagnostics report says about this Desktop (issue #69,
+/// docs/capture-diagnostics.md §9): how the main window draws and whether the
+/// 统计浮窗 sits over the game, read when the report is asked for.
+struct DesktopReportReading
+{
+    QSGRendererInterface::GraphicsApi graphicsApi = QSGRendererInterface::Unknown;
+    /// PCI vendor id of the adapter the main window renders on; 0 when the
+    /// graphics API reports none (OpenGL, the software renderer).
+    quint64 gpuVendorId = 0;
+    /// Interface animations run: Windows 显示动画 as read when the Desktop started.
+    bool animations = true;
+    bool floatingWindowVisible = false;
+    bool floatingWindowMini = false;
+    bool floatingWindowLocked = false;
+};
 
 class ExportController : public QObject
 {
@@ -63,6 +80,17 @@ public:
     void backupDatabase();
     bool backupRunning() const { return m_backupRunning; }
     void exportDiagnosticsReport();
+    /// Asked each time a diagnostics report is exported, for the request's
+    /// `desktop` object (describeDesktop()). Without one the request has none
+    /// and the report leaves the section out.
+    void setDesktopStateProvider(std::function<QJsonObject()> provider)
+    {
+        m_desktopState = std::move(provider);
+    }
+    /// The $defs/DiagnosticsDesktopState for \a reading: declared tokens and
+    /// flags only, never an adapter name. Pure, so the tokens are pinned
+    /// without a window.
+    static QJsonObject describeDesktop(const DesktopReportReading &reading);
     /// Open the folder holding the database in the system file manager.
     /// \a databasePath is GetStatus.database_path; empty falls back to the
     /// per-user data directory.
@@ -102,8 +130,13 @@ private:
     /// The path to write, and in \a confirmedReplace whether the user already agreed to replace a
     /// file there: the save dialog asks about an existing one; the --export-target folder never did.
     QString chooseExportPath(const QString &suggestedName, const QString &filter, bool *confirmedReplace);
+    /// Sends ExportDiagnosticsReport and toasts the outcome; a request carrying \a desktop that a
+    /// Collector older than the section refuses is sent once more without it.
+    void requestDiagnosticsReport(IBackend *backend, const QString &target, bool replace,
+                                  const QJsonObject &desktop);
 
     std::function<QString(const QString &, const QString &)> m_saveDialog;
+    std::function<QJsonObject()> m_desktopState;
     bool m_backupRunning = false;
 
     QPointer<IBackend> m_backend;

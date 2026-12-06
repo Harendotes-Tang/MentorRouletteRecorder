@@ -1,0 +1,17 @@
+{
+    "message_type": "ExportDiagnosticsReport",
+    "payload": {
+        "desktop": {
+            "animations": true,
+            "floating_window": {
+                "form": "FULL",
+                "locked": true,
+                "visible": true
+            },
+            "gpu_vendor": "NVIDIA",
+            "graphics_api": "DIRECT3D11"
+        }
+    },
+    "protocol_version": 1,
+    "request_id": "11111111-2222-4333-8444-555555555555"
+}

@@ -92,11 +92,16 @@ public sealed class DiagnosticsReportExport
     /// minute resolve to the same name, and refusing the second would be an error with no
     /// action behind it.
     /// </param>
+    /// <param name="desktop">
+    /// The Desktop's description of itself from the request, rendered as the report's
+    /// <c>desktop</c> section; null leaves the section out.
+    /// </param>
     public DiagnosticsReportResult Write(
         CaptureDiagnosticsSnapshot snapshot,
         string collectorVersion,
         string? targetPath = null,
-        bool overwrite = false)
+        bool overwrite = false,
+        DesktopReportState? desktop = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
@@ -107,7 +112,8 @@ public sealed class DiagnosticsReportExport
         var allowOverwrite = overwrite || IsGeneratedName(Path.GetFileName(fullPath));
         ExportPaths.PrepareDestination(fullPath, allowOverwrite);
 
-        var report = SanitizedDiagnosticsReport.Build(snapshot, collectorVersion, now, _readDesktopHang?.Invoke(observedAt));
+        var report = SanitizedDiagnosticsReport.Build(
+            snapshot, collectorVersion, now, _readDesktopHang?.Invoke(observedAt), desktop);
         var text = report.ToJsonString(Wire.IndentedJsonOptions) + Environment.NewLine;
         var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
 

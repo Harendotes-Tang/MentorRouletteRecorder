@@ -289,10 +289,18 @@ void AutomaticRecordingController::observeCapture(const QVariantMap &capture)
     if (m_initializationPending && capture.value(QStringLiteral("ffxiv_running")).toBool()
         && capture.value(QStringLiteral("profile_status")).toString() == QLatin1String("VERIFIED")
         && !capture.value(QStringLiteral("game_selection_required")).toBool()) {
+        const QString game = capture.value(QStringLiteral("ffxiv_process_id")).toString();
+        const bool sameMidstreamIncident = !game.isEmpty() && m_incident == game + QLatin1Char(':') + kMidstreamIncident;
+        // A confirmed recovery supersedes a retained silence instruction while
+        // settings are still being checked. Keep independent prerequisites intact.
+        if (sameMidstreamIncident && capture.value(QStringLiteral("npcap_installed")).toBool()
+            && capture.value(QStringLiteral("path_recovery")).toMap()
+                   .value(QStringLiteral("state")).toString() == QLatin1String("RECOVERING")
+            && projectPathRecovery(capture))
+            return;
         const LiveText checking([] { return tr("正在准备自动记录，请稍候…"); });
         // 新的游戏数据已推翻同一游戏的中途接入故障。设置检查仍在进行，随后才确认能否自动记录。
-        const QString game = capture.value(QStringLiteral("ffxiv_process_id")).toString();
-        if (!game.isEmpty() && m_incident == game + QLatin1Char(':') + kMidstreamIncident
+        if (sameMidstreamIncident
             && capture.value(QStringLiteral("state")).toString() == QLatin1String("RUNNING")
             && !capture.value(QStringLiteral("midstream_suspected")).toBool()
             && silentReason(capture).isEmpty() && receivedGameDataSinceWarning()) {
@@ -654,7 +662,7 @@ bool AutomaticRecordingController::projectCalibration(const QVariantMap &c)
                 : !sentence.isEmpty()
                 ? tr("暂时读不到游戏数据，正在重试。%1 请查看「捕获诊断」。").arg(sentence)
                 : tr("暂时读不到游戏数据（%1），正在重试。请查看「捕获诊断」。").arg(Formatters::captureErrorLabel(error));
-            return tr("游戏更新了，需要重新校准。%1").arg(detail);
+            return tr("当前游戏版本需要校准。%1").arg(detail);
         }));
         return true;
     }
@@ -689,7 +697,7 @@ bool AutomaticRecordingController::projectCalibration(const QVariantMap &c)
         // sentence also appears in the dashboard's fixed-height 当前导随 card, so it
         // carries no progress suffix.
         setState(QStringLiteral("calibrating"), LiveText([] {
-            return tr("游戏更新了，正在重新校准。"
+            return tr("正在校准当前游戏版本。"
                       "请照常完成随机任务，再按提示核对。完成前暂时不能自动记录。");
         }));
         return true;
@@ -803,15 +811,15 @@ QString AutomaticRecordingController::silentReason(const QVariantMap &c)
 QString AutomaticRecordingController::silentMessage(const QVariantMap &c, const QString &reason)
 {
     // hint_ref renders it in the interface language (contracts/collector-texts.md).
-    const QString hint = c.value(QStringLiteral("hint")).toString();
+    const QString hint = collector_text::render(c.value(QStringLiteral("hint_ref")),
+                                                c.value(QStringLiteral("hint")).toString());
     if (!hint.isEmpty())
-        return collector_text::render(c.value(QStringLiteral("hint_ref")), hint);
-    if (reason == QLatin1String("MIDSTREAM"))
-        return tr("软件开始读取时游戏已经登录，暂时读不到游戏数据。"
-                  "请回到标题画面重新登录，或先开本软件再开游戏。");
+        return hint;
+    if ((reason == QLatin1String("MIDSTREAM") || c.value(QStringLiteral("midstream_suspected")).toBool())
+        && c.value(QStringLiteral("preexisting_connections")).toLongLong() > 0)
+        return collector_text::render(collector_text::textRef("capture.warning.preexisting"));
     if (reason == QLatin1String("NO_PACKETS_ON_ADAPTER"))
-        return tr("所选网卡上没有游戏流量（可能在用加速器/VPN），"
-                  "请在「捕获诊断」点「重新检测网卡」，再按网卡提示操作。");
+        return tr("当前监听路径暂未收到游戏流量。请在「捕获诊断」点「重新检测网卡」，再按网卡提示操作。");
     return tr("正在监听，但还没有收到可识别的游戏数据。");
 }
 

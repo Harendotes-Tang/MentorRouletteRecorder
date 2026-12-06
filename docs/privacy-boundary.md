@@ -113,7 +113,7 @@
 - **`NET-010` 按精确路径放行两个维护工具。** Python 代码不得引入或调用联网模块，也不得自行监听：`http.server`、
   `socketserver`、`xmlrpc.server`、`asyncio.start_server`、事件循环或 `ssl` 的 `create_connection` / `create_server`
   与 `ssl.get_server_certificate` 同样在列。例外是开发期下载公开副本数据表的 `tools/duty-data-generator/generate.py`
-  （从 XIVAPI 与 thewakingsands 的 `ffxiv-datamining-cn` / `ffxiv-datamining-tc` CSV 导出下载副本表与游戏名称，并经 GitHub 的
+  （从 XIVAPI 与 thewakingsands 的 `ffxiv-datamining-cn` / `ffxiv-datamining-tc` CSV 导出下载副本表、游戏名称与状态效果的名称和图标（`--status-icons`，图标取自 XIVAPI 的 `api/asset`），并经 GitHub 的
   提交 API 把这些 CSV 固定到某一提交；只由维护者在开发期运行，不随软件运行），以及 CI 发布同步入口 `tools/release-mirror/sync_release.py`。后者只在维护者的发布工作流中运行，不随软件运行：
   它复制本项目原始 Release 附件并匿名回读校验；GitHub 上已发布版本的标题或说明修改后，它先核对标签、发布类型与全部附件，
   再以带令牌的 `PATCH` 更新 GitCode 上已有发布的标题与说明；定时补同步时，它还匿名读取 GitCode 的发行版清单，
@@ -517,7 +517,7 @@ opcode，按 opcode 与字段名分组，**不与轮盘编号、连接标签或�
 | 本机 IPC | 是 | 仅命名管道 `MentorRecorder.<UserSidHash>.v1`（开发构建为 `MentorRecorder.<UserSidHash>.dev.v1`），ACL 限当前用户；采集服务以管理员身份运行时，管道另带 High 强制完整性标签（不可向上写、不可向上读），同一用户未提权的进程也无法打开；桌面端连上后核对管道的所有者，不属于当前用户即断开 |
 | 抓包 | 是（只读） | Npcap，仅读取，从不发送 |
 
-开发与发布期间另有联网行为，均不随软件运行：NuGet 包还原；`tools/duty-data-generator` 从 XIVAPI、thewakingsands 的 `ffxiv-datamining-cn` / `ffxiv-datamining-tc` CSV 导出与 GitHub 的提交 API 下载公开数据表、`tools/release-mirror/sync_release.py` 在 CI 同步 Release（两个 Python 精确路径例外见 §2.1）；CI 工作流 `.github/workflows/ci.yml` 经固定到提交号的 Actions 安装 .NET、Python、Node.js 与 Qt，以 `pip install -r tools/requirements-ci.txt` 安装固定版本的 Python 测试依赖，以 `npx` 安装固定版本的 markdownlint-cli，并从 github.com 上 cppcheck 的发布页下载固定版本的安装包、核对其大小与 SHA-256（§2.1）；维护者构建本地 OCR 组件时，`scripts/build-local-ai-ocr-worker.ps1` 在指定 `-InstallBuildDependencies` 时以 pip 安装 `tools/LocalAiOcr/requirements-build.txt` 中固定版本的构建依赖；以及开发者查阅文档。其中 pip 与 npx 的安装不在任何静态规则的识别范围内。
+开发与发布期间另有联网行为，均不随软件运行：NuGet 包还原；`tools/duty-data-generator` 从 XIVAPI、thewakingsands 的 `ffxiv-datamining-cn` / `ffxiv-datamining-tc` CSV 导出与 GitHub 的提交 API 下载公开数据表与状态效果图标、`tools/release-mirror/sync_release.py` 在 CI 同步 Release（两个 Python 精确路径例外见 §2.1）；CI 工作流 `.github/workflows/ci.yml` 经固定到提交号的 Actions 安装 .NET、Python、Node.js 与 Qt，以 `pip install -r tools/requirements-ci.txt` 安装固定版本的 Python 测试依赖，以 `npx` 安装固定版本的 markdownlint-cli，并从 github.com 上 cppcheck 的发布页下载固定版本的安装包、核对其大小与 SHA-256（§2.1）；维护者构建本地 OCR 组件时，`scripts/build-local-ai-ocr-worker.ps1` 在指定 `-InstallBuildDependencies` 时以 pip 安装 `tools/LocalAiOcr/requirements-build.txt` 中固定版本的构建依赖；以及开发者查阅文档。其中 pip 与 npx 的安装不在任何静态规则的识别范围内。
 
 仓库引用同步另由 CI 中的 `tools/release-mirror/sync_refs.py` 调用 Git 完成：只向固定的两个 GitCode 仓库推送 GitHub 的 heads/tags，使用精确 lease、原子推送并回读验证，同步本身不删除目标独有引用。凭据仅在 Git 子进程环境中按目标 URL 限定，不写入仓库或软件。校准仓库通过源模板映射部署同一个脚本，在推送时、每 30 分钟，以及校准发布、证据与报告三个工作流每次运行结束后（不论成败）运行，覆盖 GITHUB_TOKEN 提交不触发 push 工作流的情况。
 GitCode 上的分支只由 `tools/release-mirror/cleanup_refs.py` 删除：它只处理维护者在 `tools/release-mirror/cleanup-plan.json` 中逐条批准的分支（精确分支名与预期提交号；`main`、`dev` 与正式版标签不得列入，已在 GitHub 撤下的测试版标签可按同样的方式逐条批准），且只在该分支已不在 GitHub 上、GitCode 上的提交号与批准的一致、批准时登记的锚点提交已并入 GitHub 的 `main` 时删除。删除使用精确 lease 的原子推送，随后匿名回读核对；删除后分支在 GitHub 上重新出现时，工具把它恢复到 GitCode 并使该次运行失败。该工具使用同一个 `GITCODE_MIRROR_TOKEN`，由 `.github/workflows/cleanup-mirror-branches.yml` 每 6 小时运行一次，另在批准清单或工具的变更推送到 `main` 时、以及 GitHub 上删除分支时运行。
@@ -1160,7 +1160,7 @@ Desktop 使用系统浏览器打开核对过的攻略链接或目录，只限两
    | `logs\` | 首次运行 | 结构化诊断日志，无报文正文；2 MiB × 5，按设置的保留天数清理（1–90 天，默认 7 天） | 仅损失排查材料 |
    | `backups\` | 每日自动备份（默认开启）、显式 `BackupDatabase`，以及每次升级数据库结构之前 | 数据库的完整副本：每日备份保留 14 份；升级前快照 `pre_schema_<旧版本>_upgrade_<时间>_<编号>.db` 不参加滚动清理，升级失败时本次快照随即删除（[data-model.md](data-model.md) §8） | 损失本地回滚点；删除升级前快照后，旧版程序无法再打开升级前的数据 |
    | `exports\` | 仅在导出候选取证且未指定路径时 | 候选证据 JSON + `.sha256` | 无影响 |
-   | `diagnostics\` | 仅在导出脱敏诊断报告且未指定路径时 | `diag_<时间>.json`，白名单字段。导出时采集服务查询本机 Windows「应用程序」事件日志最近 7 天中桌面端 `MentorRecorder.Desktop.exe` 的无响应事件（Application Hang 1002 与 Windows Error Reporting 1001），只把最近一次的事件编号、时间、桌面端版本号、映像时间戳与无响应签名写入报告的 `desktop_hang`，不含路径、报告编号或其他程序的信息；只在用户导出报告时查询（[capture-diagnostics.md](capture-diagnostics.md) §9） | 无影响 |
+   | `diagnostics\` | 仅在导出脱敏诊断报告且未指定路径时 | `diag_<时间>.json`，白名单字段。导出时采集服务查询本机 Windows「应用程序」事件日志最近 7 天中桌面端 `MentorRecorder.Desktop.exe` 的无响应事件（Application Hang 1002 与 Windows Error Reporting 1001），只把最近一次的事件编号、时间、桌面端版本号、映像时间戳与无响应签名写入报告的 `desktop_hang`，不含路径、报告编号或其他程序的信息；只在用户导出报告时查询（[capture-diagnostics.md](capture-diagnostics.md) §9）。桌面端发起的导出还写入 `desktop`：导出时主窗口的图形接口、显卡厂商、界面动画是否开启，以及统计浮窗是否打开、形态与是否锁定，只取约定的枚举与开关，不含显卡名称或其他自由文本 | 无影响 |
    | `traces\` | 仅在界面上开始过"验证"时 | opcode 级取证会话；保留最近 10 个 / 7 天 | 无影响 |
    | `oodle-temp.json` | 仅在产生过游戏程序临时副本时 | 待回收的副本路径清单（§4.2） | 相应副本需由用户自行删除 |
    | `game-install.json` | 仅在本软件运行期间检测到过游戏进程之后 | 上次看到的游戏程序路径，只用于在游戏未运行时读取同目录的 `ffxivgame.ver` 以得知客户端版本，并计算该主程序文件的 SHA-256 与大小以判断其所属区服（与游戏运行时的判断相同，§4）；只记录本地盘符上的路径，位于网络共享、映射的网络驱动器或设备路径上的游戏不记录，也不会据此读取（否则读取版本号本身就是一次未列明的出站连接）；该路径不进入 IPC 应答、日志、诊断报告、导出文件与数据库。用户在设置中手动指定区服时，数据库设置 `capture.region_override_install` 只保存第一个按这次选择处理的客户端（安装路径不能明确表明区服的客户端）路径的 SHA-256 指纹（路径转为大写后计算，无法还原为路径）；这项指纹仍会写入，但判定区服时不再读取，手动指定的区服对每一个这类客户端都生效 | 在下次启动游戏之前客户端版本重新变为未知，档案匹配与共享校准获取相应推迟 |

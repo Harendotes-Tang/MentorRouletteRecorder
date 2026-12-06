@@ -359,8 +359,10 @@ MotionDialog {
         const byUpdated = (a, b) => (remote ? later(updated, a, b) : 0) || stable(a, b)
         const verified = row => row.content.status === "verified" ? 1 : 0
         const likes = row => (likeOf(row.content.id) || { count: -1 }).count
+        // A reminder's name is worked out from its body: once per row, not per comparison.
+        const names = order === "title" ? new Map(list.map(row => [row, entryName(row.content)])) : null
         const compare = order === "used" ? (a, b) => later(used, a, b) || byUpdated(a, b)
-                      : order === "title" ? (a, b) => String(a.content.title).localeCompare(String(b.content.title)) || byUpdated(a, b)
+                      : order === "title" ? (a, b) => names.get(a).localeCompare(names.get(b)) || byUpdated(a, b)
                       : order === "verified" ? (a, b) => verified(b) - verified(a) || byUpdated(a, b)
                       : order === "likes" ? (a, b) => likes(b) - likes(a) || byUpdated(a, b)
                       : byUpdated
@@ -437,21 +439,25 @@ MotionDialog {
     }
     /// What the list draws, top to bottom: { kind: "head" | "row" | "more" | "hint" | "also" }.
     /// Inside a duty the rows are grouped by BOSS / 阶段, inside a category by duty (eight each,
-    /// then 查看全部); other ranges are one flat list. An opened group of similar entries stays
-    /// under its first entry, whatever stage the others name.
+    /// then 查看全部); 全部 folds every duty's entries into its group, shut until opened, with
+    /// 通用 open last (owner, 2026-12-06); other ranges are one flat list. An opened group of
+    /// similar entries stays under its first entry, whatever stage the others name.
     readonly property var listEntries: {
         const key = activeScope, out = []
         const byDuty = entries => Scope.grouped(entries, item => ({
             key: "d:" + item.content_id, order: ((dutyIndex[item.content_id] || {}).level || 0) * 100000 + item.content_id,
             label: dutyLabel(item), cap: 8, go: "d:" + item.content_id }))
-        let groups = null
-        if (key === "cur") {
-            const own = [], general = []
+        // The duty's own entries and the 通用 ones; an opened similar entry stays with its head.
+        const own = [], general = []
+        if (key === "cur" || key === "all") {
             let side = own
             for (const entry of listRows) {
                 if (!entry.member) side = entry.row.content.content_id === 0 ? general : own
                 side.push(entry)
             }
+        }
+        let groups = null
+        if (key === "cur") {
             // 通用 last, the starred and the lately used first; with a duty's own entries above
             // it shows five until asked for more.
             if (!remote)
@@ -460,18 +466,32 @@ MotionDialog {
             if (general.length)
                 groups.push({ key: "gen", label: qsTr("通用"), items: general, go: "", stage: true,
                               cap: !term && general.length > 8 && own.length > 0 ? 5 : 0 })
+        } else if (key === "all") {
+            groups = byDuty(own).map(group => Object.assign({}, group, { shut: true }))
+            if (general.length)
+                groups.push({ key: "gen", label: qsTr("通用"), items: general, cap: 0, go: "", stage: true })
         } else if (key[0] === "d") {
             groups = Scope.grouped(listRows, phaseGroup)
         } else if (key[0] === "t") {
             groups = byDuty(listRows)
         }
-        const heads = !!groups && (groups.length > 1 || (groups.length === 1 && groups[0].key !== "p:none"))
-        const flat = !groups || groups.length === 0
+        // A lone unnamed group needs no heading; in 全部 neither does a lone 通用, which stays the
+        // plain list it was.
+        const lone = !!groups && groups.length === 1
+            && (groups[0].key === "p:none" || (key === "all" && groups[0].key === "gen"))
+        const heads = !!groups && groups.length > 0 && !lone
+        const flat = !groups || groups.length === 0 || (key === "all" && !heads)
         if (flat) groups = [{ key: "flat", label: "", items: listRows, cap: 0, go: "", stage: true }]
+        // A search or a filter opens the groups that start shut, so every hit is in view.
+        const seeking = term.length > 0 || typeFilter.length > 0 || jobFilter.length > 0
         for (const group of groups) {
             const id = key + "/" + group.key
-            const open = !heads || !collapsed[id]
-            if (heads) out.push({ kind: "head", key: id, label: group.label, count: group.items.length, open: open })
+            const open = !heads || !(id in collapsed ? collapsed[id] : !!group.shut && !seeking)
+            if (heads) {
+                const reminders = group.items.filter(entry => entry.row.content.type === "reminder").length
+                out.push({ kind: "head", key: id, label: group.label, count: group.items.length, open: open,
+                           reminders: reminders, macros: group.items.length - reminders })
+            }
             if (!open) continue
             const limit = group.cap && !uncapped[id] ? group.cap : group.items.length
             for (const entry of group.items.slice(0, limit))
@@ -488,9 +508,17 @@ MotionDialog {
     readonly property bool listGrouped: listEntries.some(entry => entry.kind === "head")
     readonly property bool anyGroupOpen: listEntries.some(entry => entry.kind === "head" && entry.open)
     function toggleListGroup(id) {
+        const head = listEntries.find(entry => entry.kind === "head" && entry.key === id)
         const next = Object.assign({}, collapsed)
-        next[id] = !next[id]
+        next[id] = head ? head.open : !next[id]
         collapsed = next
+    }
+    /// A group heading's tally by kind, the kinds it holds only: 「5 个提醒 · 1 个宏」.
+    function kindCounts(reminders, macros) {
+        const parts = []
+        if (reminders > 0) parts.push(qsTr("%Ln 个提醒", "", reminders))
+        if (macros > 0) parts.push(qsTr("%Ln 个宏", "", macros))
+        return parts.join(" · ")
     }
     function foldAll() {
         const fold = anyGroupOpen, next = Object.assign({}, collapsed)
@@ -687,6 +715,30 @@ MotionDialog {
     ]
     /// The line a card or a menu row shows for a macro of several lines.
     function firstLine(text) { return String(text || "").split("\n")[0] }
+    /// How an entry is named where it is mentioned: a macro by its title, a reminder - which has
+    /// none of its own (owner, 2026-12-06) - by its first sentence.
+    function entryName(item) {
+        if (!item) return ""
+        return item.type === "reminder" ? Scope.reminderTitle(item.body) || item.title : item.title
+    }
+    /// What heads a reminder where a macro shows its title: its duty and BOSS / 阶段.
+    function reminderHeading(item) {
+        return [dutyLabel(item), stageLabel(item)].filter(value => value).join(" · ")
+    }
+    /// The status names of a content language that have an icon (StatusCatalog, through the
+    /// service), read once per language; none in a build without game art. Scope.withStatusIcons
+    /// draws them.
+    readonly property var statusMarkCache: ({})
+    function statusMarks(language) {
+        if (!service || typeof service.statusMarks !== "function") return []
+        if (!(language in statusMarkCache)) statusMarkCache[language] = service.statusMarks(language)
+        return statusMarkCache[language]
+    }
+    /// A reminder's text as StyledText with its status icons, for a Text of `pixelSize`. Such a
+    /// Text must not elide: Qt then draws the icons in the wrong places.
+    function reminderText(item, text, pixelSize, lines) {
+        return Scope.withStatusIcons(text, "", "", statusMarks(item.language), Math.round(pixelSize * 1.3), lines)
+    }
 
     title: qsTr("副本提醒与导随宏")
     modal: true
@@ -731,7 +783,8 @@ MotionDialog {
         let text = haystacks[key]
         if (text === undefined) {
             const author = item.author || (row.upstream && row.upstream.author) || ({})
-            text = haystacks[key] = [item.title, item.body, item.boss, item.phase, item.role, jobsLabel(item.role),
+            // A reminder's stored title is only its first sentence, or one nobody sees any more.
+            text = haystacks[key] = [item.type === "reminder" ? "" : item.title, item.body, item.boss, item.phase, item.role, jobsLabel(item.role),
                 item.content_id, item.content_id ? Theme.dutyName(item) : qsTr("通用"),
                 (dutyIndex[item.content_id] || {}).name || "", author.login].concat(item.tags).join(" ").toLowerCase()
         }
@@ -1061,8 +1114,32 @@ MotionDialog {
             next[group] = true
             openGroups = next
         }
+        // So is one under a folded heading of the list (全部 starts with every duty's shut), or
+        // past the entries a heading shows at first; an opened similar entry sits under its group's
+        // first row.
+        const shown = listRows.find(line => line.row.content.id === id)
+        const head = shown && shown.member ? listRows.find(line => line.group === shown.group && !line.member) : shown
+        const heading = head ? listGroupOf(head.row.content) : ""
+        if (listEntries.some(line => line.kind === "head" && line.key === heading && !line.open))
+            toggleListGroup(heading)
+        if (heading && !listEntries.some(line => line.kind === "row" && line.row.content.id === id)) {
+            const full = Object.assign({}, uncapped)
+            full[heading] = true
+            uncapped = full
+        }
         selectedId = id
         mode = "view"
+    }
+    /// The heading of the list an entry sits under in the shown range, as listEntries keys it;
+    /// "" in a range without headings.
+    function listGroupOf(item) {
+        const key = activeScope
+        const phase = () => "p:" + Scope.phase(stageOf(item)).key
+        if (key === "all" || key[0] === "t")
+            return key + "/" + (item.content_id ? "d:" + item.content_id : "gen")
+        if (key === "cur")
+            return key + "/" + (item.content_id ? phase() : "gen")
+        return key[0] === "d" ? key + "/" + phase() : ""
     }
     property int revealTick: 0
     /// Brings a local entry into view (after saving it, or 在本地查看): the directory moves to
@@ -1127,8 +1204,9 @@ MotionDialog {
     function editNew(type, related) {
         const item = blankItem(type)
         if (related) {
-            for (const key of ["title", "content_id", "region", "language", "boss", "phase", "role", "game_version"])
+            for (const key of ["content_id", "region", "language", "boss", "phase", "role", "game_version"])
                 item[key] = related[key]
+            item.title = entryName(related)
             item.body = "/p " + related.body.replace(/[\r\n]+/g, " ")
             item.links = [related.id]
         }
@@ -1571,7 +1649,7 @@ MotionDialog {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 text: !root.refusedSave ? ""
-                    : qsTr("「%1」没有保存：").arg(root.refusedSave.args.content.title) + root.refusedSave.reason
+                    : qsTr("「%1」没有保存：").arg(root.entryName(root.refusedSave.args.content)) + root.refusedSave.reason
                       + (root.editing ? " " + qsTr("保存或取消当前表单后可以恢复。") : "")
                 color: Theme.red
                 font.pixelSize: Theme.fs(12)
@@ -1999,5 +2077,5 @@ MotionDialog {
     /// 来源更新对比: the content fields and the licence that changed between the version this
     /// entry came from and the newer public one, named in words as the submission names them.
     readonly property string sourceChanges: !source || !current || !current.upstream ? ""
-        : submission.comparisonText(Match.differences(current.upstream, source, source.license))
+        : submission.comparisonText(Match.differences(current.upstream, source, source.license), source.type)
 }

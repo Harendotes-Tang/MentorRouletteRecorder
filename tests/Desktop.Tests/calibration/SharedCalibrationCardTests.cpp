@@ -16,15 +16,18 @@
 
 #include "DesktopTestRunner.h"
 #include "CalibrationCardTestSupport.h"
+#include "CapturePageScene.h"
 #include "SharedCalibrationTestSupport.h"
 #include "QmlComponentTestSupport.h"
 #include "AppController.h"
 #include "CalibrationController.h"
 #include "MockBackend.h"
 #include "SharedCalibrationController.h"
+#include "StatisticsOverlayController.h"
 
 #include <QDir>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QQmlComponent>
@@ -154,6 +157,80 @@ private Q_SLOTS:
     void initTestCase()
     {
         QVERIFY(mrtest::registerSourceQml({"components", "pages"}));
+    }
+
+    void localProgressAndDiagnosticPulsesFollowCalibration()
+    {
+        CapturePageScene scene;
+        auto *source = scene.fake<CaptureBackend>();
+        auto capture = captureWithRollback({}, false);
+        capture.insert(QStringLiteral("npcap_installed"), true);
+        auto calibration = capture.value(QStringLiteral("calibration")).toObject();
+        QJsonObject progress{{QStringLiteral("finder_request_seen"), true},
+                             {QStringLiteral("pop_shape_seen"), true},
+                             {QStringLiteral("job_seen"), true}};
+        auto publish = [&] {
+            calibration.insert(QStringLiteral("progress"), progress);
+            capture.insert(QStringLiteral("calibration"), calibration);
+            source->capture = capture;
+            if (scene.app)
+                scene.app->refreshStatus();
+        };
+        publish();
+        QVERIFY(scene.open(false, false));
+
+        QQmlComponent component(scene.engine.get());
+        component.setData("import MentorRecorder\nStatisticsFloatingWindow {}", QUrl());
+        std::unique_ptr<QObject> floatingRoot(component.create());
+        auto *floating = qobject_cast<QQuickWindow *>(floatingRoot.get());
+        QVERIFY2(floating, qPrintable(component.errorString()));
+        auto *overlay = scene.app->statisticsOverlay();
+        QTRY_COMPARE(scene.app->calibration()->state(), QStringLiteral("OBSERVING"));
+        QVERIFY(!floating->isVisible());
+        overlay->show();
+        auto *panel = findVisualItem(floating->contentItem(), QStringLiteral("floatingCalibrationProgress"));
+        auto *count = findVisualItem(panel, QStringLiteral("floatingCalibrationCount"));
+        QVERIFY(panel && count);
+        QTRY_VERIFY(panel->isVisible());
+        QCOMPARE(count->property("text").toString(), QStringLiteral("1 / 4"));
+
+        auto *profileLed = scene.item(QStringLiteral("captureChainLed_profile"));
+        auto *popStep = scene.item(QStringLiteral("calibrationProgress_pop_seen"));
+        QVERIFY(profileLed && popStep);
+        auto *ledPulse = findVisualItem(profileLed, QStringLiteral("statusLedPulse"));
+        auto *stepPulse = findVisualItem(popStep, QStringLiteral("calibrationStepPulse"));
+        QVERIFY(ledPulse && stepPulse);
+        QTRY_VERIFY(ledPulse->property("running").toBool() && stepPulse->property("running").toBool());
+        QTRY_VERIFY(ledPulse->scale() > 1.1 && stepPulse->scale() > 1.1);
+
+        const QString evidenceDir = qEnvironmentVariable("MR_CALIBRATION_UI_EVIDENCE");
+        if (!evidenceDir.isEmpty()) {
+            QVERIFY(scene.page->window()->grabWindow().save(QDir(evidenceDir).filePath(QStringLiteral("capture-calibrating.png"))));
+        }
+
+        scene.page->setVisible(false);
+        QTRY_VERIFY(!ledPulse->property("running").toBool() && !stepPulse->property("running").toBool());
+        scene.page->setVisible(true);
+        QTRY_VERIFY(ledPulse->property("running").toBool() && stepPulse->property("running").toBool());
+        scene.engine->rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        QTRY_VERIFY(!ledPulse->property("running").toBool() && !stepPulse->property("running").toBool());
+
+        progress.insert(QStringLiteral("pop_seen"), true);
+        publish();
+        QTRY_COMPARE(count->property("text").toString(), QStringLiteral("2 / 4"));
+        auto sharedCapture = captureWithSharedInUse();
+        auto sharedCalibration = sharedCapture.value(QStringLiteral("calibration")).toObject();
+        sharedCalibration.remove(QStringLiteral("local_profile_id"));
+        sharedCapture.insert(QStringLiteral("calibration"), sharedCalibration);
+        source->capture = sharedCapture;
+        scene.app->refreshStatus();
+        QTRY_VERIFY(!panel->isVisible());
+        publish();
+        QTRY_VERIFY(panel->isVisible());
+        calibration.insert(QStringLiteral("state"), QStringLiteral("DONE"));
+        publish();
+        QTRY_VERIFY(!panel->isVisible());
+        QVERIFY(floating->isVisible());
     }
 
     void eachStateShowsItsSentenceAndOnlyItsButtons_data()

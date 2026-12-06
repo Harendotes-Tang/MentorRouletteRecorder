@@ -45,7 +45,7 @@ public sealed class CollectorHost : IDisposable
         Events = new RunEventRepository(database);
         Sessions = new CaptureSessionRepository(database);
         Settings = new SettingsRepository(database, clock);
-        Statistics = new StatisticsRepository(database, Settings, JobCatalog.Default, DutyCatalog.Default);
+        Statistics = new StatisticsRepository(database, Settings, JobCatalog.Default, DutyCatalog.Default, clock);
         LiveEvents = new LiveEventBus(clock);
         Mutations = new RunMutationService(database, Settings, clock, onPurged: LiveEvents.ForgetRuns);
         Profiles = new CharacterProfileService(database, Settings, clock);

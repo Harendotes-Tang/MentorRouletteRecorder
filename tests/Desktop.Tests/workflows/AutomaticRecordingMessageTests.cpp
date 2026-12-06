@@ -49,6 +49,7 @@ private slots:
         b.capture["messages_decoded"] = 10;
         c.refresh();
         QCOMPARE(c.state(), QStringLiteral("calibrating"));
+        QVERIFY(c.message().contains(QStringLiteral("正在校准当前游戏版本")));
         QVERIFY(!c.blocked());
         QVERIFY(!c.silent());
     }
@@ -77,13 +78,17 @@ private slots:
         mr::AutomaticRecordingController c(&b); c.refresh();
         QCOMPARE(c.state(), QStringLiteral("listening"));
     }
-    void midstreamSilenceNamesTheReloginRatherThanACode() {
+    void midstreamWithoutAHintUsesOnlyKnownConnectionFacts() {
         RecordingBackend b; b.capture["silent_reason"] = "MIDSTREAM";
         b.capture["messages_decoded"] = 0; b.capture["uptime_ms"] = 4000;
         mr::AutomaticRecordingController c(&b); c.refresh();
         QVERIFY(c.state() != QStringLiteral("listening"));
-        QVERIFY(c.message().contains(QStringLiteral("回到标题画面重新登录")));
+        QVERIFY(c.message().contains(QStringLiteral("还没有收到可识别的游戏数据")));
+        QVERIFY(!c.message().contains(QStringLiteral("重新登录")));
         QVERIFY(c.blocked());
+        b.capture["preexisting_connections"] = 2;
+        c.refresh();
+        QCOMPARE(c.message(), mr::collector_text::chinese(mrtest::textRef("capture.warning.preexisting")));
     }
     void adapterSilenceSendsTheUserToTheAdapterChoice() {
         RecordingBackend b; b.capture["silent_reason"] = "NO_PACKETS_ON_ADAPTER";
@@ -241,6 +246,7 @@ private slots:
         b.capture["last_error_ref"] = QJsonObject::fromVariantMap(ref);
         mr::AutomaticRecordingController c(&b); c.refresh();
         QCOMPARE(c.state(), QStringLiteral("calibrating"));
+        QVERIFY(c.message().startsWith(QStringLiteral("当前游戏版本需要校准。")));
         QVERIFY2(c.message().contains(mr::collector_text::render(ref, QString())), qPrintable(c.message()));
         QVERIFY(!c.message().contains(QString::fromUtf8("无法识别")));
         QVERIFY(!c.message().contains(QStringLiteral("ERR_")));

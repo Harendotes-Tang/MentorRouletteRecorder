@@ -73,6 +73,38 @@ public:
     }
 };
 
+/// Refuses a diagnostics report that carries the desktop section the way it is told to: by
+/// default as a Collector from before the section does, naming the field as unknown.
+class DesktopSectionRefusingBackend final : public mr::MockBackend
+{
+public:
+    QList<QJsonObject> reports;
+    QString code = QStringLiteral("ERR_BAD_REQUEST");
+    QString key = QStringLiteral("ipc.field.unknown");
+    QString field = QStringLiteral("desktop");
+    /// Also refuse the request without the section, with this code; empty accepts it.
+    QString plainRefusal;
+
+    mr::BackendReply *request(const QString &messageType,
+                              const QJsonObject &payload = {}) override
+    {
+        if (messageType != QLatin1String("ExportDiagnosticsReport"))
+            return MockBackend::request(messageType, payload);
+        reports.append(payload);
+        const bool withDesktop = payload.contains(QStringLiteral("desktop"));
+        if (!withDesktop && plainRefusal.isEmpty())
+            return MockBackend::request(messageType, payload);
+        auto *reply = new mr::BackendReply(QStringLiteral("refusing-collector"), messageType, this);
+        if (withDesktop)
+            reply->fail(code, QStringLiteral("refused: %1").arg(field), {},
+                        QJsonObject{{QStringLiteral("key"), key},
+                                    {QStringLiteral("args"), QJsonObject{{QStringLiteral("field"), field}}}});
+        else
+            reply->fail(plainRefusal, QString::fromUtf8("无法写入诊断报告。"));
+        return reply;
+    }
+};
+
 /// 设置 · 数据 on its own, with a stand-in for the application object.
 constexpr auto kDataTabApp = R"(import QtQuick
 QtObject {
@@ -262,6 +294,145 @@ private Q_SLOTS:
         QVERIFY(second.exports.isEmpty());
         QCOMPARE(toast.count(), 1);
         QVERIFY(toast.first().first().toString().contains(QString::fromUtf8("后台服务已切换")));
+    }
+
+    // Issue #69: the report says how this Desktop draws and whether the 统计浮窗 is open, as
+    // things stand when the report is asked for. Without a provider no desktop field travels.
+    void aDiagnosticsReportCarriesTheDesktopStateOfTheMomentItIsAskedFor()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        RecordingExportBackend backend;
+        mr::ExportController controller;
+        controller.setBackend(&backend);
+        controller.setTargetOverride(directory.path());
+        const QString type = QStringLiteral("ExportDiagnosticsReport");
+
+        controller.exportDiagnosticsReport();
+        QVERIFY(backend.exports.contains(type));
+        QVERIFY(!backend.exports.value(type).contains(QStringLiteral("desktop")));
+
+        mr::DesktopReportReading reading;
+        reading.graphicsApi = QSGRendererInterface::Direct3D11;
+        reading.gpuVendorId = 0x10DE;
+        int asked = 0;
+        controller.setDesktopStateProvider([&] {
+            ++asked;
+            return mr::ExportController::describeDesktop(reading);
+        });
+        QCOMPARE(asked, 0);
+        reading.floatingWindowVisible = true; // Opened after the provider was set.
+        controller.exportDiagnosticsReport();
+        QCOMPARE(asked, 1);
+        QCOMPARE(backend.exports.value(type).value(QStringLiteral("desktop")).toObject(),
+                 (QJsonObject{{QStringLiteral("graphics_api"), QStringLiteral("DIRECT3D11")},
+                              {QStringLiteral("gpu_vendor"), QStringLiteral("NVIDIA")},
+                              {QStringLiteral("animations"), true},
+                              {QStringLiteral("floating_window"),
+                               QJsonObject{{QStringLiteral("visible"), true},
+                                           {QStringLiteral("form"), QStringLiteral("FULL")},
+                                           {QStringLiteral("locked"), false}}}}));
+    }
+
+    // A Collector older than the desktop section refuses the whole request for that field. The
+    // report is what the user came for, so it is asked for once more without the section. Any
+    // other refusal - a token the Collector does not know included, which would be a contract
+    // mismatch - is reported as it is, and a second refusal ends there.
+    void anOlderCollectorStillWritesTheReportWithoutTheDesktopSection()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        DesktopSectionRefusingBackend backend;
+        mr::ExportController controller;
+        controller.setBackend(&backend);
+        controller.setTargetOverride(directory.path());
+        QSignalSpy toast(&controller, &mr::ExportController::toastRequested);
+        controller.setDesktopStateProvider([] { return mr::ExportController::describeDesktop({}); });
+        const auto saved = [&toast] {
+            return toast.first().first().toString().contains(QString::fromUtf8("诊断报告已保存到"));
+        };
+        const auto exportOnce = [&] {
+            backend.reports.clear();
+            toast.clear();
+            controller.exportDiagnosticsReport();
+        };
+
+        exportOnce();
+        QCOMPARE(backend.reports.size(), 2);
+        QVERIFY(backend.reports.at(0).contains(QStringLiteral("desktop")));
+        QCOMPARE(backend.reports.at(1).value(QStringLiteral("target_path")),
+                 backend.reports.at(0).value(QStringLiteral("target_path")));
+        QVERIFY(!backend.reports.at(1).contains(QStringLiteral("desktop")));
+        QTRY_COMPARE(toast.count(), 1); // The mock answers on the event loop.
+        QVERIFY(saved());
+
+        backend.plainRefusal = QStringLiteral("ERR_EXPORT_FAILED"); // The retry is refused too.
+        exportOnce();
+        QCOMPARE(backend.reports.size(), 2);
+        QCOMPARE(toast.count(), 1);
+        QVERIFY(!saved());
+
+        backend.plainRefusal.clear();
+        backend.key = QStringLiteral("ipc.field.not_one_of"); // A current Collector, a token it does not know.
+        backend.field = QStringLiteral("graphics_api");
+        exportOnce();
+        QCOMPARE(backend.reports.size(), 1);
+        QCOMPARE(toast.count(), 1);
+        QVERIFY(!saved());
+
+        backend.code = QStringLiteral("ERR_EXPORT_FAILED");
+        backend.key = QStringLiteral("ipc.field.unknown");
+        backend.field = QStringLiteral("desktop");
+        exportOnce();
+        QCOMPARE(backend.reports.size(), 1); // Not the section's fault: no second try.
+        QCOMPARE(toast.count(), 1);
+        QVERIFY(!saved());
+    }
+
+    // The tokens contracts/ipc-v1.schema.json declares, and nothing else: an adapter the
+    // contract does not name is OTHER, and no free text (an adapter name) ever travels.
+    void theDesktopStateNamesRenderersAndAdapterMakersByToken()
+    {
+        mr::DesktopReportReading reading;
+        const QList<std::pair<QSGRendererInterface::GraphicsApi, QString>> apis{
+            {QSGRendererInterface::Direct3D11, QStringLiteral("DIRECT3D11")},
+            {QSGRendererInterface::Direct3D12, QStringLiteral("DIRECT3D12")},
+            {QSGRendererInterface::OpenGL, QStringLiteral("OPENGL")},
+            {QSGRendererInterface::Vulkan, QStringLiteral("VULKAN")},
+            {QSGRendererInterface::Software, QStringLiteral("SOFTWARE")},
+            {QSGRendererInterface::Unknown, QStringLiteral("UNKNOWN")},
+            {QSGRendererInterface::Metal, QStringLiteral("OTHER")},
+            {QSGRendererInterface::Null, QStringLiteral("OTHER")},
+        };
+        for (const auto &[api, token] : apis) {
+            reading.graphicsApi = api;
+            QCOMPARE(mr::ExportController::describeDesktop(reading).value(QStringLiteral("graphics_api")).toString(),
+                     token);
+        }
+
+        const QList<std::pair<quint64, QString>> vendors{
+            {0x10DE, QStringLiteral("NVIDIA")}, {0x1002, QStringLiteral("AMD")},
+            {0x8086, QStringLiteral("INTEL")},  {0x1414, QStringLiteral("MICROSOFT")},
+            {0, QStringLiteral("UNKNOWN")},     {0x5143, QStringLiteral("OTHER")},
+        };
+        for (const auto &[vendor, token] : vendors) {
+            reading.gpuVendorId = vendor;
+            QCOMPARE(mr::ExportController::describeDesktop(reading).value(QStringLiteral("gpu_vendor")).toString(),
+                     token);
+        }
+
+        reading.animations = false;
+        reading.floatingWindowVisible = true;
+        reading.floatingWindowMini = true;
+        reading.floatingWindowLocked = true;
+        const QJsonObject state = mr::ExportController::describeDesktop(reading);
+        QCOMPARE(state.keys(), (QStringList{QStringLiteral("animations"), QStringLiteral("floating_window"),
+                                            QStringLiteral("gpu_vendor"), QStringLiteral("graphics_api")}));
+        QCOMPARE(state.value(QStringLiteral("animations")), QJsonValue(false));
+        QCOMPARE(state.value(QStringLiteral("floating_window")).toObject(),
+                 (QJsonObject{{QStringLiteral("visible"), true},
+                              {QStringLiteral("form"), QStringLiteral("MINI")},
+                              {QStringLiteral("locked"), true}}));
     }
 
     // Audit 2026-11-03 K1-8 / K1-9: 设置 · 数据 shows a backup in progress, and no invented

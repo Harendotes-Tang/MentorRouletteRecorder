@@ -10,7 +10,19 @@ MotionDialog {
     required property var store
 
     property string filter: "community"
-    readonly property var rows: store.publicRows.map(row => row.content).filter(entry => entry.status === filter)
+    /// Entries whose review run succeeded before the shared library shows it, by id: the status the
+    /// workflow set and the revision it set it on. The library is read from GitHub's CDN and a
+    /// mirror, which can serve the old snapshot for minutes; meanwhile the entry is listed under its
+    /// new status (owner, 2026-12-06: 核验成功后没有从未核验里删去).
+    property var settled: ({})
+    function statusOf(entry) {
+        const done = entry ? settled[entry.id] : null
+        return done && entry.revision <= done.revision ? done.status : entry ? entry.status : ""
+    }
+    function settledOnly(entry) {
+        return !!entry && statusOf(entry) !== entry.status
+    }
+    readonly property var rows: store.publicRows.map(row => row.content).filter(entry => statusOf(entry) === filter)
     readonly property var current: rows[entries.currentIndex] || rows[0] || null
     property bool configured: false
     property bool busy: false
@@ -19,11 +31,16 @@ MotionDialog {
     property double runId: 0
     property int pollsRemaining: 0
     property bool refreshAfterSuccess: false
+    /// Library refreshes left while waiting for a finished run's change to appear: one each 15 s,
+    /// 6 minutes in all, past the CDN's cache time.
+    property int publicationChecks: 0
+    readonly property bool awaitingPublication: reviewOutcome === "review_waiting_publication"
+        || reviewOutcome === "review_publication_slow"
     readonly property bool awaitingRun: reviewOutcome === "review_queued" || reviewOutcome === "review_pending"
         || reviewOutcome === "review_unavailable" || reviewOutcome === "review_poll_paused"
     readonly property bool trackingPaused: reviewOutcome === "review_unavailable" || reviewOutcome === "review_poll_paused"
 
-    readonly property bool currentAwaitingPublication: reviewOutcome === "review_waiting_publication"
+    readonly property bool currentAwaitingPublication: awaitingPublication
         && !!current && current.id === submission?.id
 
     title: qsTr("核验管理")
@@ -89,7 +106,9 @@ MotionDialog {
             busy = false
             switch (reply.status) {
             case "review_succeeded":
+                settle(submission)
                 reviewOutcome = "review_waiting_publication"
+                publicationChecks = 24
                 refreshAfterSuccess = true
                 checkPublication()
                 refreshLibrary()
@@ -120,14 +139,27 @@ MotionDialog {
         reviewOutcome = "review_tracking_stopped"
     }
 
+    function settle(done) {
+        const next = Object.assign({}, settled)
+        next[done.id] = { status: done.target_status, revision: done.revision }
+        settled = next
+    }
+    function unsettle(id) {
+        const next = Object.assign({}, settled)
+        delete next[id]
+        settled = next
+    }
+
     function checkPublication() {
-        if (reviewOutcome !== "review_waiting_publication" || !submission)
+        if (!awaitingPublication || !submission)
             return
         const published = store.publicRows.find(row => row.content.id === submission.id)?.content
         if (published ? published.revision <= submission.revision : !store.publicSnapshotCached)
             return
         reviewOutcome = published?.status === submission.target_status ? "review_visible" : "review_changed"
+        unsettle(submission.id)
         submission = null
+        publicationChecks = 0
     }
 
     function statusMessage() {
@@ -136,7 +168,9 @@ MotionDialog {
         case "review_queued":
         case "review_pending": return qsTr("GitHub 工作流正在处理。")
         case "review_poll_paused": return qsTr("工作流尚未完成。可继续查询或查看运行。")
-        case "review_waiting_publication": return qsTr("工作流已完成，正在等待共享库刷新。")
+        case "review_waiting_publication": return qsTr("工作流已完成，正在等待共享库刷新，可能要几分钟。")
+        case "review_publication_slow":
+            return qsTr("工作流已完成，但共享库还没显示新的核验状态（GitHub 的缓存可能要几分钟），请稍后点「刷新」。")
         case "review_visible": return qsTr("共享库已显示新的核验状态。")
         case "review_changed": return qsTr("条目又有更新，请以当前共享库状态为准。")
         case "review_stale": return qsTr("条目修订已改变，请刷新后重新核验。")
@@ -164,6 +198,22 @@ MotionDialog {
                 --pane.pollsRemaining
                 pane.queryRun()
             }
+        }
+    }
+
+    // A finished run's change waits on GitHub's CDN and the mirror: ask again until it shows.
+    Timer {
+        objectName: "dutyCommunityReviewPublicationTimer"
+        interval: 15000
+        running: pane.visible && pane.reviewOutcome === "review_waiting_publication" && pane.publicationChecks > 0
+        repeat: true
+        onTriggered: {
+            // The last refresh is asked for after the pane says it is taking long: its answer,
+            // whenever it comes, can still confirm the change (checkPublication).
+            if (--pane.publicationChecks === 0)
+                pane.reviewOutcome = "review_publication_slow"
+            pane.refreshAfterSuccess = true
+            pane.refreshLibrary()
         }
     }
 
@@ -239,7 +289,7 @@ MotionDialog {
                         objectName: "dutyCommunityReviewEntry"
                         width: entries.width
                         highlighted: modelData.id === (pane.current || {}).id
-                        text: modelData.title
+                        text: pane.store.entryName(modelData)
                         onClicked: {
                             entries.currentIndex = index
                             entries.forceActiveFocus()
@@ -303,7 +353,7 @@ MotionDialog {
                 Text {
                     Layout.fillWidth: true
                     renderType: Theme.bodyRenderType
-                    text: pane.current ? pane.current.title : ""
+                    text: pane.store.entryName(pane.current)
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     ElideTip {}
@@ -315,8 +365,11 @@ MotionDialog {
                     objectName: "dutyCommunityReviewPublicStatus"
                     Layout.fillWidth: true
                     renderType: Theme.bodyRenderType
-                    text: pane.current ? qsTr("%1 · 公开修订 %2").arg(pane.store.statusText(pane.current.status))
-                        .arg(pane.current.revision) : ""
+                    text: !pane.current ? ""
+                        : pane.settledOnly(pane.current)
+                        ? qsTr("%1，等待共享库刷新 · 公开修订 %2").arg(pane.store.statusText(pane.statusOf(pane.current)))
+                            .arg(pane.current.revision)
+                        : qsTr("%1 · 公开修订 %2").arg(pane.store.statusText(pane.current.status)).arg(pane.current.revision)
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     color: Theme.textSecondary

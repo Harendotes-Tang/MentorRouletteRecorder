@@ -14,8 +14,8 @@ namespace MentorRecorder.Collector.Domain.Time;
 /// exactly what it did before this class existed. Every conversion goes from a UTC instant
 /// through the zone's own rules, so daylight saving is exact.
 ///
-/// What deliberately stays elsewhere: stored and transmitted times are UTC, trends are cut in UTC
-/// (docs/statistics-definitions.md), CSV/JSON exports are UTC, and log lines, file names and the
+/// Stored and transmitted instants and CSV/JSON exports are UTC. Trend requests may name their
+/// own calendar explicitly. Log lines, file names and the
 /// parent-process watchdog use the computer's clock.
 ///
 /// Thread-safe: the zone in force is one immutable snapshot swapped atomically; every method
@@ -151,6 +151,9 @@ public static class DisplayTimeZone
             return false;
         }
     }
+
+    /// <summary>Resolves a request's time zone without changing the process display setting.</summary>
+    internal static TimeZoneInfo ResolveZone(string id) => Resolve(id).Zone;
 
     private static State Resolve(string? ianaId)
     {

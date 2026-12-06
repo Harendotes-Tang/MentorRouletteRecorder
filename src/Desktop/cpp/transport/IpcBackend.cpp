@@ -203,7 +203,8 @@ QJsonObject IpcBackend::buildRequestForTest(const QString &messageType,
                                         stringArg(args, "candidate_round_id"));
     } else if (messageType == QLatin1String("GetDashboardStats")) {
         backend.getDashboardStats(objectArg(args, "filter"),
-                                  stringArg(args, "trend_granularity"));
+                                  stringArg(args, "trend_granularity"),
+                                  stringArg(args, "trend_time_zone"));
     } else if (messageType == QLatin1String("GetDungeonStats")) {
         backend.getDungeonStats(objectArg(args, "filter"), intArg(args, "page", 1),
                                 intArg(args, "page_size", 200));
@@ -305,7 +306,8 @@ QJsonObject IpcBackend::buildRequestForTest(const QString &messageType,
     } else if (messageType == QLatin1String("BackupDatabase")) {
         backend.backupDatabase(stringArg(args, "target_path"));
     } else if (messageType == QLatin1String("ExportDiagnosticsReport")) {
-        backend.exportDiagnosticsReport(stringArg(args, "target_path"));
+        backend.exportDiagnosticsReport(stringArg(args, "target_path"), false,
+                                        objectArg(args, "desktop"));
     } else if (messageType == QLatin1String("CheckDatabaseIntegrity")) {
         backend.checkDatabaseIntegrity();
     } else if (messageType == QLatin1String("GetSpeechSettings")) {

@@ -1,7 +1,7 @@
 # 副本数据生成器 / Duty Data Generator
 
 本工具从公开来源生成 `data/duties/<region>.<data_version>.json`。本文面向需要更新副本映射数据的维护者。
-本工具基于 Python 3，**只使用标准库**；`--game-names` 模式仅在需要繁体转换时额外使用 OpenCC，见下文。
+本工具基于 Python 3，**只使用标准库**；`--game-names` 与 `--status-icons` 模式仅在需要繁体转换时额外使用 OpenCC，见下文。
 
 ```bash
 python tools/duty-data-generator/generate.py --version 2026-09-04
@@ -146,6 +146,31 @@ TC 导出缺少其中一行时不套用，两行不再符合上述条件时报�
 抓取时间和原始/具名行数。`--tc-ref` 省略时先解析当前 `main` 为完整提交；复现时使用
 已记录的完整提交，并把 `provenance.fetched_at_utc` 传给 `--tc-fetched-at`，即可保留时间字段并生成
 字节相同的结果。原始下载仍留在仓库外，`--dry-run` 不保留文件。
+
+## 状态效果图标（`--status-icons`）
+
+`generate.py --status-icons` 生成桌面端在提醒正文中显示的状态效果图标及其四种客户端语言的名称：
+`src/Desktop/resources/icons/statuses/icon_<icon_id>.png` 与 `src/Desktop/resources/icons/statuses.json`。
+收录哪些状态由 `status_icons.py` 的 `CURATED` 表决定（约 50 种副本攻略常提到的状态），因是日常用词而不收录的状态记在 `EXCLUDED` 中。
+
+```bash
+python tools/duty-data-generator/generate.py --status-icons --dry-run   # 抓取并打印表格，不写任何文件
+python tools/duty-data-generator/generate.py --status-icons             # 最新数据，覆盖图标与 statuses.json
+python tools/duty-data-generator/generate.py --status-icons --game-version <键> --cn-ref <提交> --tc-ref <提交>
+                                                                         # 按 statuses.json 记录的版本重建
+python tools/duty-data-generator/test_status_icons.py                   # 离线单元测试（挑选、合并、写出）
+python tools/duty-data-generator/test_generate_status_icons.py          # 含 --status-icons 的抓取与命令行测试
+```
+
+重建所需的三个值分别是 `provenance.xivapi.game_version`、`provenance.datamining_cn.commit` 与 `provenance.datamining_tc.commit`。
+
+- 英文与日文名称、图标编号与 `_hr1.tex` 路径取自 XIVAPI v2 的 `Status` 表（`language=en` / `language=ja`），每页固定到同一游戏版本；
+- 简体中文与繁体中文名称取自 `ffxiv-datamining-cn` 与 `ffxiv-datamining-tc` 的 `Status.csv`，各固定为运行时解析出的提交；繁中客户端缺少的状态以 OpenCC `s2twp` 由简体中文转换，并在该行记为 `zh_hant_source: opencc`；
+- 图标取自 XIVAPI 的 `api/asset`（`format=png`，同一游戏版本），`statuses.json` 记录每个文件的尺寸、字节数与 SHA-256。
+
+`statuses.json` 位于 `src/` 下，静态边界检查不允许其中出现 GitHub API 与原始内容主机名（NET-007），因此它只记录两个 CSV 的仓库、提交、客户端版本与 SHA-256，不记录请求地址。
+联网与 URL 构造只在 `generate.py` 中；`status_icons.py` 不联网，负责挑选、合并名称与写出。全部下载成功后才写文件，并删去不再使用的 `icon_*.png`；`--raw-dir`、`--dry-run` 的规则与其他模式相同，`--out-dir` 在本模式下默认为 `src/Desktop/resources/icons`。
+图标与名称的版权说明见 [`../../src/Desktop/resources/icons/LICENSE-NOTE.md`](../../src/Desktop/resources/icons/LICENSE-NOTE.md)。
 
 ## 输出
 

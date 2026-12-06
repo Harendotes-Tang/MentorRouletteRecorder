@@ -418,7 +418,7 @@ public sealed class CaptureDiagnosticsTests
     }
 
     [Fact]
-    public void WarningProjectionKeepsSourceOrderAndTheReconnectedMessage()
+    public void WarningProjectionKeepsSourceOrderAndThePreexistingMessage()
     {
         var snapshot = Loaded();
         var gameWarning = new UserText("test.game", "game warning");
@@ -434,7 +434,7 @@ public sealed class CaptureDiagnosticsTests
             gameWarning.Chinese, driverWarning.Chinese,
             CollectorTexts.CaptureWarningValidationReleasing().Chinese,
             CollectorTexts.CaptureWarningProfileUnverified().Chinese,
-            CollectorTexts.CaptureWarningPreexistingReconnected().Chinese,
+            CollectorTexts.CaptureWarningPreexisting().Chinese,
         }, warnings.Select(warning => warning.Chinese));
     }
 

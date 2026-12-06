@@ -275,13 +275,6 @@ public sealed partial class CaptureController : IDisposable
     public static UserText MidstreamHint => CollectorTexts.CaptureHintMidstream();
 
     /// <summary>
-    /// The same silence, after the player has already done the one thing that was asked. The
-    /// operating system listed a connection the client opened while this capture was running,
-    /// so the login is not what is missing and repeating it will not help.
-    /// </summary>
-    public static UserText MidstreamReconnectedHint => CollectorTexts.CaptureHintMidstreamReconnected();
-
-    /// <summary>
     /// The game's traffic is not on the card we are listening to. Named without jargon: the
     /// user has to recognise their own situation (a 加速器 or a VPN) from this sentence.
     /// </summary>
@@ -299,7 +292,7 @@ public sealed partial class CaptureController : IDisposable
 
     /// <summary>The user-facing sentence for one silent-capture verdict, or null when healthy.</summary>
     /// <param name="reason">Verdict to explain.</param>
-    /// <param name="ingress">What ingress has seen, which decides between the two midstream sentences.</param>
+    /// <param name="ingress">Ingress counters, including the currently observed game connections.</param>
     /// <param name="preexisting">Connections the game already held when capture started.</param>
     public static UserText? HintFor(
         CaptureSilentReason reason, CaptureIngressCounters ingress, int? preexisting) =>
@@ -1420,6 +1413,7 @@ public sealed partial class CaptureController : IDisposable
     private void EvaluateLiveness()
     {
         CaptureSilentReason reason;
+        int? preexisting;
         long generation;
         var counters = IngressCounters(); // Outside _gate: see the note in Snapshot.
         lock (_gate)
@@ -1430,9 +1424,10 @@ public sealed partial class CaptureController : IDisposable
             }
 
             generation = _generation;
+            preexisting = _preexistingConnections;
             reason = CaptureHealthPolicy.Classify(
                 new CaptureHealthReading(run.IpcMessagesDecoded, run.DecodeErrors, run.Elapsed),
-                counters, _preexistingConnections, _gameConnectionSeen);
+                counters, preexisting, _gameConnectionSeen);
             if (reason == _silentReason)
             {
                 return;
@@ -1443,7 +1438,7 @@ public sealed partial class CaptureController : IDisposable
                 _pathRecovery.Begin(ProcessUptimeMs);
         }
 
-        if (HintFor(reason) is { } hint)
+        if (HintFor(reason, counters, preexisting) is { } hint)
         {
             _services.Logger.Write(LogLevel.Warn, "capture", "capture_silent", new Dictionary<string, object?>
             {

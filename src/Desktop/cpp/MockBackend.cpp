@@ -4216,9 +4216,15 @@ BackendReply *MockBackend::request(const QString &messageType, const QJsonObject
             result.insert(QStringLiteral("events"), runEvents(runId));
         }
     } else if (messageType == QLatin1String("GetDashboardStats")) {
-        result = dashboardStats(
-            payload.value(QStringLiteral("filter")).toObject(),
-            payload.value(QStringLiteral("trend_granularity")).toString());
+        const QString zoneId = payload.value(QStringLiteral("trend_time_zone")).toString();
+        const QTimeZone zone(zoneId.toUtf8());
+        if (payload.contains(QStringLiteral("trend_time_zone")) && !zone.isValid()) {
+            errorCode = QStringLiteral("ERR_BAD_REQUEST");
+            errorMessage = QString::fromUtf8("无法识别趋势时区。");
+        } else {
+            result = dashboardStats(payload.value(QStringLiteral("filter")).toObject(),
+                                    payload.value(QStringLiteral("trend_granularity")).toString(), zone);
+        }
     } else if (messageType == QLatin1String("GetResultStats")) {
         result = resultStats(payload.value(QStringLiteral("filter")).toObject());
     } else if (messageType == QLatin1String("GetDungeonStats")

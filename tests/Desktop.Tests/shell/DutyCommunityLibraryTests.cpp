@@ -525,6 +525,7 @@ void DutyCommunityLibraryTests::communityPublicLibraryFoldsAndFilters()
         return out;
     };
     QTRY_COMPARE(listed(), (QStringList{id(201), id(203), id(204), id(205)}));
+    openListGroups(dialog);
     QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunitySimilarToggle"), true));
     QCOMPARE(scene.item(QStringLiteral("dutyCommunitySimilarToggle"), true)->property("text").toString(), s("另有 1 条相似"));
     QVERIFY(scene.click(QStringLiteral("dutyCommunitySimilarToggle")));
@@ -722,6 +723,7 @@ void DutyCommunityLibraryTests::sharedLibraryShowsLikesAndSortsByThem()
     QTRY_COMPARE(rowIds(dialog->property("publicRows")).size(), 6);
     QTRY_COMPARE(qmlMap(dialog->property("publicLikes")).size(), 5);
     QVERIFY(QMetaObject::invokeMethod(dialog, "showEveryPlace"));
+    openListGroups(dialog);
 
     // A row shows its count; 104 has no like comment yet.
     QQuickItem *content = scene.mainWindow()->contentItem();

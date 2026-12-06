@@ -4,6 +4,7 @@ using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Domain.Queries;
 using MentorRecorder.Collector.Domain.Statistics;
+using MentorRecorder.Collector.Domain.Time;
 
 namespace MentorRecorder.Collector.Ipc;
 
@@ -425,21 +426,63 @@ public static class RequestParsers
         };
     }
 
+    /// <summary>Resolves the trend calendar for this request. Omission selects legacy UTC buckets.</summary>
+    public static TimeZoneInfo? TrendTimeZone(PayloadReader reader)
+    {
+        const string field = "trend_time_zone";
+        if (!reader.Has(field))
+            return null;
+
+        var id = reader.String(field, DisplayTimeZone.MaxIdLength);
+        if (string.IsNullOrWhiteSpace(id))
+            throw CollectorException.BadRequest(CollectorTexts.IpcRequestTimeZoneUnknown(), field);
+        try
+        {
+            return DisplayTimeZone.ResolveZone(id);
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            throw CollectorException.BadRequest(CollectorTexts.IpcRequestTimeZoneUnknown(), field);
+        }
+    }
+
     /// <summary>
-    /// Reads a <c>$defs/ExportDiagnosticsReportRequest</c>: an optional destination and an
-    /// optional permission to replace a file that is already there. The destination is
-    /// validated by the export layer, not here: where a path lands is a filesystem fact
-    /// rather than a payload shape.
+    /// Reads a <c>$defs/ExportDiagnosticsReportRequest</c>: an optional destination, an
+    /// optional permission to replace a file that is already there, and the Desktop's optional
+    /// description of itself. The destination is validated by the export layer, not here: where
+    /// a path lands is a filesystem fact rather than a payload shape.
     /// </summary>
     /// <param name="reader">Request payload.</param>
     public static DiagnosticsReportRequest DiagnosticsReport(PayloadReader reader)
     {
         ArgumentNullException.ThrowIfNull(reader);
 
-        reader.RejectUnknown("target_path", "overwrite");
+        reader.RejectUnknown("target_path", "overwrite", "desktop");
         return new DiagnosticsReportRequest(
             reader.String("target_path", 32000),
-            reader.Bool("overwrite") ?? false);
+            reader.Bool("overwrite") ?? false,
+            reader.Object("desktop") is { } desktop ? DesktopState(desktop) : null);
+    }
+
+    /// <summary>
+    /// Reads a <c>$defs/DiagnosticsDesktopState</c>. Every field is required and every value is a
+    /// declared token or a flag: the state is copied into a report users attach to a public
+    /// issue, so nothing the Desktop could fill with free text is accepted (issue #69).
+    /// </summary>
+    /// <param name="reader">The <c>desktop</c> object.</param>
+    private static Diagnostics.DesktopReportState DesktopState(PayloadReader reader)
+    {
+        reader.RejectUnknown("graphics_api", "gpu_vendor", "animations", "floating_window");
+        var window = reader.RequiredObject("floating_window");
+        window.RejectUnknown("visible", "form", "locked");
+        return new Diagnostics.DesktopReportState(
+            reader.RequiredEnum<Diagnostics.DesktopGraphicsApi>("graphics_api"),
+            reader.RequiredEnum<Diagnostics.DesktopGpuVendor>("gpu_vendor"),
+            reader.RequiredBool("animations"),
+            new Diagnostics.FloatingWindowState(
+                window.RequiredBool("visible"),
+                window.RequiredEnum<Diagnostics.FloatingWindowForm>("form"),
+                window.RequiredBool("locked")));
     }
 
     /// <summary>Reads a <c>$defs/UpdateCaptureSettingsRequest</c>.</summary>
@@ -639,4 +682,6 @@ public static class RequestParsers
 /// Whether a file the exporter did not name may be replaced. Defaults to false, so a mistyped
 /// path is refused; the exporter's own generated name is replaced regardless.
 /// </param>
-public sealed record DiagnosticsReportRequest(string? TargetPath, bool Overwrite);
+/// <param name="Desktop">The Desktop's description of itself, or null when the request carried none.</param>
+public sealed record DiagnosticsReportRequest(
+    string? TargetPath, bool Overwrite, Diagnostics.DesktopReportState? Desktop = null);

@@ -267,9 +267,11 @@ public:
     // -- statistics ---------------------------------------------------------
     /// \a trendGranularity is the optional $defs/StatsRequest field: "day",
     /// "week" or "month". An empty string omits it, and the Collector reads an
-    /// omitted value as "day".
+    /// omitted value as "day". An empty \a trendTimeZone omits the calendar
+    /// override, keeping the legacy UTC series.
     BackendReply *getDashboardStats(const QJsonObject &filter = {},
-                                    const QString &trendGranularity = {});
+                                    const QString &trendGranularity = {},
+                                    const QString &trendTimeZone = {});
     BackendReply *getDungeonStats(const QJsonObject &filter = {},
                                   int page = 1, int pageSize = 200);
     BackendReply *getJobStats(const QJsonObject &filter = {},
@@ -413,8 +415,10 @@ public:
     /// Writes the sanitized diagnostics report (docs/capture-diagnostics.md
     /// section 9). An empty \a targetPath omits the field, which selects
     /// <db dir>/diagnostics/diag_<yyyyMMdd_HHmm>.json on the Collector side.
-    /// \a replace as for exportCsv().
-    BackendReply *exportDiagnosticsReport(const QString &targetPath = {}, bool replace = false);
+    /// \a replace as for exportCsv(). A non-empty \a desktop travels as the
+    /// $defs/DiagnosticsDesktopState the report's desktop section is built from.
+    BackendReply *exportDiagnosticsReport(const QString &targetPath = {}, bool replace = false,
+                                          const QJsonObject &desktop = {});
     /// Read-only PRAGMA integrity_check of the open database ({} ->
     /// {passed, detail, checked_at_utc}). A Collector older than the message
     /// refuses it with ERR_UNKNOWN_MESSAGE.

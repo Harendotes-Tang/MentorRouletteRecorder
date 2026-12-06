@@ -39,10 +39,11 @@ ColumnLayout {
         const author = item.author || (row.upstream && row.upstream.author)
         const license = item.license || (row.upstream && row.upstream.license)
         const used = !store.remote && store.recent[item.id]
-        // Only what is filled in takes a place (Design: 没填的「职业」「游戏版本」不显示).
+        // Only what is filled in takes a place (Design: 没填的「职业」「游戏版本」不显示). A
+        // reminder's heading already names its duty and stage.
         const pairs = [
-            [qsTr("副本"), store.dutyLabel(item)],
-            [qsTr("BOSS / 阶段"), store.stageLabel(item)],
+            [qsTr("副本"), macro ? store.dutyLabel(item) : ""],
+            [qsTr("BOSS / 阶段"), macro ? store.stageLabel(item) : ""],
             [qsTr("职业"), store.jobsLabel(item.role)],
             [qsTr("游戏版本"), store.versionLabel(item.game_version)],
             [qsTr("区服"), store.regionLabel(item.region)],
@@ -126,7 +127,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
-                    text: pane.item ? pane.item.title : ""
+                    // A reminder has no title of its own (owner, 2026-12-06): where it applies heads it.
+                    text: !pane.item ? "" : pane.macro ? pane.item.title : pane.store.reminderHeading(pane.item)
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(18)
                     font.bold: true
@@ -278,17 +280,32 @@ ColumnLayout {
                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
 
                     // A reminder is prose; a macro is a numbered listing in the mono face.
+                    // With the icons of the statuses it names (owner, 2026-12-06). They are drawn,
+                    // never part of the text: a copied selection is the plain text without them.
                     TextEdit {
+                        objectName: "dutyCommunityReminderBody"
+                        readonly property bool iconed: !pane.macro && !!pane.item
+                            && pane.store.statusMarks(pane.item.language).length > 0
                         visible: !pane.macro
                         Layout.fillWidth: true
                         Layout.margins: 12
                         readOnly: true
                         selectByMouse: true
-                        textFormat: TextEdit.PlainText
+                        textFormat: iconed ? TextEdit.RichText : TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
-                        text: pane.item && !pane.macro ? pane.item.body : ""
+                        text: !pane.item || pane.macro ? "" : !iconed ? pane.item.body
+                            : "<div style=\"white-space: pre-wrap\">"
+                              + pane.store.reminderText(pane.item, pane.item.body, font.pixelSize, true) + "</div>"
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fs(13)
+                        Keys.onPressed: event => {
+                            if (!iconed || !event.matches(StandardKey.Copy)) return
+                            event.accepted = true
+                            // An icon is U+FFFC in a selection, a line break U+2028 or U+2029.
+                            const plain = selectedText.replace(/\ufffc/g, "")
+                                .replace(/[\u2028\u2029]/g, "\n")
+                            if (plain) pane.store.service.copy(plain)
+                        }
                     }
                     ColumnLayout {
                         visible: pane.macro
@@ -359,7 +376,7 @@ ColumnLayout {
                         required property string modelData
                         readonly property var target: pane.store.rows.find(row => row.content.id === modelData)
                         compact: true
-                        text: qsTr("关联项") + " · " + (target ? target.content.title : modelData)
+                        text: qsTr("关联项") + " · " + (target ? pane.store.entryName(target.content) : modelData)
                         enabled: !!target
                         onClicked: pane.store.openLinked(modelData)
                     }

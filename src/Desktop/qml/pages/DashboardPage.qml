@@ -167,7 +167,7 @@ ScrollView {
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? midstreamRow.implicitHeight + 24 : 0
             visible: !page.recoveryBlocked && (Runtime.app.recording.recovering
-                     || Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent)
+                     || Runtime.app.recording.silent || Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent)
             radius: Theme.radiusM
             color: "transparent"
             border.width: 1
@@ -193,7 +193,7 @@ ScrollView {
                         text: Runtime.app.recording.recovering ? qsTr("正在自动寻找游戏网络路径")
                               : Runtime.app.captureMidstreamSuspected
                               ? qsTr("可能错过了连接开头，暂时无法确认自动记录")
-                              : qsTr("正在接收网络数据，但尚未识别出游戏消息")
+                              : qsTr("暂时读不到可识别的游戏数据")
                         color: Runtime.app.recording.recovering ? Theme.textPrimary : Theme.orangeText
                         font.pixelSize: Theme.fs(14)
                         font.bold: true
@@ -723,10 +723,8 @@ ScrollView {
                     }
                 }
 
-                // Buckets come from GetDashboardStats.trend: the Collector
-                // aggregates them in SQL over every matching row, not just the
-                // current page. Boundaries are UTC; the labels show the same
-                // instants in local time (docs/statistics-definitions.md 12.1).
+                // The Collector groups all matching runs by history date in
+                // the selected display time zone.
                 TrendChart {
                     Layout.fillWidth: true
                     Layout.fillHeight: true

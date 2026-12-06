@@ -14,6 +14,10 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     private readonly INpcapPacketReader _reader;
     private readonly FirstPacketBuffer _buffer;
     private readonly Func<IReadOnlyCollection<TCPConnection>> _connections;
+    private readonly Func<IReadOnlyCollection<ushort>> _listeningPorts;
+    private IReadOnlyCollection<ushort> _listening = Array.Empty<ushort>();
+    private long _listeningReadAt = -1;
+    private readonly HashSet<(uint, ushort, uint, ushort)> _listedConnections = new();
     private readonly Action _initialize;
     private readonly CancellationTokenSource _cancel = new();
     private readonly ManualResetEventSlim _readerReady = new();
@@ -41,6 +45,16 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     /// it counts as ended.
     /// </summary>
     internal const int MaxFailedConnectionReadings = 20;
+
+    /// <summary>
+    /// How often the game's listening ports are read again. Servers inside the client start with
+    /// it or with a plugin, so once a second is plenty, and it keeps a second system-table read
+    /// out of the 50 ms decode cadence.
+    /// </summary>
+    internal const int ListeningPortsRefreshMs = 1000;
+
+    /// <summary>Upper bound on the connections remembered between readings of the listening ports.</summary>
+    internal const int MaxListedConnections = 4096;
     private Thread? _readThread, _decodeThread;
     private int _faulted;
     private bool _disposed;
@@ -52,7 +66,8 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
         Action<TCPConnection, long, byte[], bool> message, Action<UserText> fault,
         INpcapPacketReader? reader = null, Func<IReadOnlyCollection<TCPConnection>>? connections = null,
         Action? initialize = null, TimeSpan? joinTimeout = null, OodleTempCopyCleaner? cleaner = null,
-        Action? connectionClosed = null, Action<TCPConnection, bool>? directionDamaged = null)
+        Action? connectionClosed = null, Action<TCPConnection, bool>? directionDamaged = null,
+        Func<IReadOnlyCollection<ushort>>? listeningPorts = null)
     {
         _cleaner = cleaner ?? new OodleTempCopyCleaner();
         if (cleaner is null) _cleaner.Arm(options.GameExecutablePath);
@@ -84,6 +99,11 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
                 .UpdateTCPIPConnections(rows);
             return rows;
         });
+        // Ports the game's own servers listen on (GameTrafficConnections). Injected connections
+        // are a test's whole world, so they come without the system's listening ports.
+        _listeningPorts = listeningPorts ?? (connections is null
+            ? () => SystemProcessConnectionTable.Instance.ListeningPorts(options.ProcessId)
+            : () => Array.Empty<ushort>());
         _initialize = initialize ?? (() => _cleaner.TrackFactoryInitialization(() => OodleFactory.SetImplementation(
             options.Oodle == OodleMode.LibraryTcp ? OodleImplementation.LibraryTcp : OodleImplementation.FfxivTcp,
             options.Oodle == OodleMode.LibraryTcp ? options.OodleLibraryPath : options.GameExecutablePath),
@@ -174,7 +194,11 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
                 IReadOnlyCollection<TCPConnection> owned;
                 try
                 {
-                    owned = _connections();
+                    // Web connections, connections the game's own servers accepted and unconnected
+                    // sockets never carry its traffic; claimed, they would count as game connections
+                    // before the player has logged in (2026-12-06).
+                    var rows = _connections();
+                    owned = GameTrafficConnections.Only(rows, ListeningPorts(rows));
                     failedReadings = 0;
                 }
                 catch (Exception) when (++failedReadings < MaxFailedConnectionReadings)
@@ -192,6 +216,42 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
             }
         }
         catch (Exception) { Fault(CollectorTexts.CaptureFaultOwnershipDecode()); }
+    }
+
+    /// <summary>
+    /// The game's listening ports, read again every <see cref="ListeningPortsRefreshMs"/> and at
+    /// once when Machina lists a connection this loop has not seen: a server a plugin starts can
+    /// accept its first connection between two readings, and one pump that counts it as the game's
+    /// keeps it counted for the session (review 2026-12-06). Machina's rows are read first, so the
+    /// listener behind a listed connection is already in the table. A read that fails keeps the last
+    /// answer: one unreadable table says nothing about which servers the game runs. Called only on
+    /// the decode thread.
+    /// </summary>
+    /// <param name="rows">Machina's rows of this tick.</param>
+    private IReadOnlyCollection<ushort> ListeningPorts(IReadOnlyCollection<TCPConnection> rows)
+    {
+        var listedNew = false;
+        foreach (var row in rows)
+        {
+            if (row.RemoteIP == 0 || row.RemotePort == 0) continue;
+            // Forgetting everything only costs one more reading of the table.
+            if (_listedConnections.Count >= MaxListedConnections) _listedConnections.Clear();
+            listedNew |= _listedConnections.Add(Identify(row));
+        }
+
+        var now = Environment.TickCount64;
+        if (!listedNew && _listeningReadAt >= 0 && now - _listeningReadAt < ListeningPortsRefreshMs) return _listening;
+        _listeningReadAt = now;
+        try
+        {
+            _listening = _listeningPorts();
+        }
+        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        {
+            // Kept from the last reading.
+        }
+
+        return _listening;
     }
 
     private static (uint, ushort, uint, ushort) Identify(TCPConnection connection) =>

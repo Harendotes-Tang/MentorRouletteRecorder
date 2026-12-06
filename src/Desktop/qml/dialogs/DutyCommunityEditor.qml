@@ -4,9 +4,11 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import MentorRecorder 1.0
 import "DutyCommunityMatch.js" as Match
+import "DutyCommunityScope.js" as Scope
 
 // The form of 副本提醒与导随宏 (Design artifact, 新建宏): it takes the whole dialog. On the left the
-// type, the title and the body; on the right one column, 适用范围, where nothing is required and
+// type, a macro's title and the body (a reminder has no title field: owner, 2026-12-06); on the
+// right one column, 适用范围, where nothing is required and
 // nothing filled in means everywhere. Ctrl + S saves; Esc, 取消 or the dialog's 「← 副本提醒与导随宏」
 // go back to the list unsaved. What the form does not show (tags, source, links, display order,
 // favourite) is saved as the entry has it.
@@ -174,23 +176,31 @@ ColumnLayout {
         keptRole = item.role
         jobs = store.jobCodes(item.role) || []
         loadedJobs = jobs.join(",")
-        titleField.forceActiveFocus()
+        if (macro) titleField.forceActiveFocus()
+        else body.area.forceActiveFocus()
     }
     function showVersions() {
         fromBox.currentIndex = Math.max(0, fromBox.indexOfValue(versionFrom))
         toBox.currentIndex = Math.max(0, toBox.indexOfValue(versionTo))
     }
 
-    // Only the title and the body are required (Design: 必填只有两项); a problem puts the cursor
-    // where it is.
+    // Only a macro's title and the body are required (Design: 必填只有两项); a problem puts the
+    // cursor where it is. A reminder stores its first sentence as the title the Collector requires;
+    // left with its body as it was, it keeps the title it has (one an older version let its author
+    // write), so saving it unchanged changes nothing.
     function save() {
         refusal = ""
-        titleMissing = titleField.text.trim().length === 0
+        const sameBody = body.text === row.content.body.replace(/\r\n/g, "\n")
+        const title = macro ? titleField.text
+            : sameBody && String(row.content.title).trim() ? row.content.title : Scope.reminderTitle(body.text)
+        titleMissing = macro && title.trim().length === 0
         bodyMissing = body.text.trim().length === 0
         // The Collector holds a field to the character rule only when its value changes, so an
         // entry saved or published before the rule can still be edited (audit 2026-11-26 RC-6).
-        const titleChanged = titleField.text !== row.content.title
-        titleProblem = !titleChanged || Match.validText(titleField.text, false)
+        // A reminder's title is its body's first sentence without the characters the Collector
+        // refuses there (Scope.reminderTitle).
+        const titleChanged = title !== row.content.title
+        titleProblem = !macro || !titleChanged || Match.validText(title, false)
             ? "" : qsTr("标题里有看不见的特殊字符，请删掉后重新输入")
         bodyProblem = bodyLimitProblem(body.text, body.text !== row.content.body.replace(/\r\n/g, "\n"))
         // An edited BOSS / 阶段 becomes the boss, which the Collector holds to 80 characters.
@@ -216,7 +226,7 @@ ColumnLayout {
         // Only a macro chooses jobs; a reminder keeps whatever the entry had.
         const jobsChanged = macro && jobs.join(",") !== loadedJobs
         const updated = Object.assign({}, item, {
-            type: type, title: titleField.text,
+            type: type, title: title,
             body: body.text === item.body.replace(/\r\n/g, "\n") ? item.body : body.text,
             content_id: dutyId, region: regionKey, language: store.languageKeys[language.currentIndex],
             boss: stageChanged ? stageValue.trim() : item.boss, phase: stageChanged ? "" : item.phase,
@@ -315,6 +325,7 @@ ColumnLayout {
                     }
                 }
                 ColumnLayout {
+                    visible: editor.macro
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignTop
                     spacing: 4

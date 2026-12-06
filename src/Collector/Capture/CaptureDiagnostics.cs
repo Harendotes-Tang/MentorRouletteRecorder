@@ -447,7 +447,7 @@ public static class SanitizedDiagnosticsReport
 
     internal static JsonObject Build(
         CaptureDiagnosticsSnapshot snapshot, string collectorVersion, DateTimeOffset generatedAtUtc,
-        DesktopHangReading? desktopHang)
+        DesktopHangReading? desktopHang, DesktopReportState? desktop = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
@@ -555,9 +555,8 @@ public static class SanitizedDiagnosticsReport
                 // Game directions abandoned after a gap: one of the losses that make a session
                 // stop counting as calibration evidence, so its absence cannot go unexplained.
                 ["damaged_game_directions"] = snapshot.Ingress.DamagedGameDirections,
-                // The three that answer "did the client reconnect while we were watching".
-                // game_connections above preexisting_connections means it did, and a report
-                // that still decodes nothing is then our fault, not a late start.
+                // Handshakes include other programs. The game counts include background
+                // connections and cannot establish whether the player logged in again.
                 ["handshakes"] = snapshot.Ingress.Handshakes,
                 ["game_connections"] = snapshot.Ingress.GameConnections,
                 ["game_connections_now"] = snapshot.Ingress.GameConnectionsNow,
@@ -599,10 +598,30 @@ public static class SanitizedDiagnosticsReport
             ["last_validation_failure"] = snapshot.LastValidationFailure?.ToJson(),
         };
 
+        if (desktop is not null)
+            report["desktop"] = Desktop(desktop);
         if (desktopHang is not null)
             report["desktop_hang"] = DesktopHang(desktopHang);
         return report;
     }
+
+    /// <summary>
+    /// How the Desktop draws and whether the 统计浮窗 sits over the game, as its request stated them
+    /// (issue #69). Rebuilt from the parsed tokens and flags, never copied from the request.
+    /// </summary>
+    /// <param name="desktop">The Desktop's description of itself.</param>
+    private static JsonObject Desktop(DesktopReportState desktop) => new()
+    {
+        ["graphics_api"] = EnumWire<DesktopGraphicsApi>.Format(desktop.GraphicsApi),
+        ["gpu_vendor"] = EnumWire<DesktopGpuVendor>.Format(desktop.GpuVendor),
+        ["animations"] = desktop.Animations,
+        ["floating_window"] = new JsonObject
+        {
+            ["visible"] = desktop.FloatingWindow.Visible,
+            ["form"] = EnumWire<FloatingWindowForm>.Format(desktop.FloatingWindow.Form),
+            ["locked"] = desktop.FloatingWindow.Locked,
+        },
+    };
 
     private static JsonObject DesktopHang(DesktopHangReading reading)
     {

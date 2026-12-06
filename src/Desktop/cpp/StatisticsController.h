@@ -47,6 +47,8 @@ public:
     void requestRegionalAchievement(const QString &region, std::function<void(bool ok)> then = {});
     void refreshAchievementRegions();
     void refreshTrend();
+    /// Invalidates cached trend data when the effective display time zone changes.
+    void refreshTrendCalendar();
     void setTrendMode(const QString &mode);
     void setTrendWindowDays(int days);
     QVariantList trendBuckets() const;
@@ -196,10 +198,6 @@ private:
     QJsonObject regionFilter() const;
     void applyRegionFilter();
     void applyTrendSeries(const QJsonObject &trend);
-    /// A bucket's axis label: its start_utc as a local date of the series' granularity.
-    QString trendLabel(const QJsonValue &startUtc) const;
-    /// Re-words the labels after a 显示时区 change; the buckets themselves stay.
-    void relabelTrend();
     void applyDayCounts(const QJsonObject &trend);
     void rebuildDutyOptions();
     QPointer<IBackend> m_backend;
@@ -226,7 +224,9 @@ private:
     QString m_trendSeriesGranularity;
     QVariantList m_dutyOptions;
     QString m_trendMode = QStringLiteral("day");
+    QString m_trendTimeZone;
     quint64 m_trendGeneration = 0;
+    quint64 m_trendZoneGeneration = 0;
     /// Bumped by forgetAchievementSettings(): a read asked before the drop does not
     /// count as this connection's.
     quint64 m_connectionGeneration = 0;

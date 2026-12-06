@@ -4,8 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import MentorRecorder 1.0
 
-// 职业统计: attempts by role group as a row of small columns, each topped by
-// its count and footed by the role glyph; the name only with 文字标签.
+// 每个职业保留自己的次数，柱色沿用该职业的职能配色。
 ColumnLayout {
     id: root
     objectName: "floatingJobStatistics"
@@ -19,22 +18,19 @@ ColumnLayout {
     function reload() {
         if (!ready) { columns = []; return }
         const total = Number(stats.totalAttemptCount || 0)
-        columns = stats.roleBreakdown()
+        columns = stats.topRows(0)
             .filter(function(row) { return Number(row.attempt_count || 0) > 0 })
             .map(function(row) {
-                return { group: row.role_group, count: Number(row.attempt_count || 0),
-                         share: total > 0 ? Number(row.attempt_count || 0) / total : undefined,
-                         color_token: row.color_token }
+                const count = Number(row.attempt_count)
+                return Object.assign({}, row, { count: count, share: count / total })
             })
     }
     Component.onCompleted: reload()
+    onReadyChanged: reload()
     Connections {
         target: root.stats
         function onCountChanged() { root.reload() }
-        function onLoadingChanged() { root.reload() }
-        function onLoadErrorChanged() { root.reload() }
     }
-    Connections { target: root.ov.controller; function onAttemptsChanged() { root.reload() } }
 
     readonly property int maxCount: {
         let max = 1
@@ -42,23 +38,27 @@ ColumnLayout {
         return max
     }
 
-    OverlayModuleLabel { ov: root.ov; text: qsTr("职能占比 · 尝试"); Layout.bottomMargin: 5 }
+    OverlayModuleLabel {
+        ov: root.ov
+        text: qsTranslate("mr::StatisticsOverlayController", "职业统计")
+        Layout.bottomMargin: 5
+    }
 
-    RowLayout {
+    Flow {
         objectName: "floatingJobState"
         Layout.fillWidth: true
-        spacing: 4
+        spacing: 6
         Repeater {
             model: root.columns
             delegate: ColumnLayout {
                 id: column
                 required property var modelData
-                readonly property color tone: Theme.token(modelData.color_token || "neutral500")
-                readonly property string groupName: Theme.roleGroupName(modelData.group)
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
+                readonly property color tone: Theme.token(Runtime.jobs.tokenForRoleGroup(modelData.role_group))
+                readonly property string jobName: Theme.jobName(modelData) || qsTr("未知")
+                width: Math.max(52, attemptCount.implicitWidth + 4)
                 spacing: 3
                 Text {
+                    id: attemptCount
                     Layout.alignment: Qt.AlignHCenter
                     textFormat: Text.PlainText
                     text: String(column.modelData.count)
@@ -71,7 +71,7 @@ ColumnLayout {
                 Rectangle {
                     objectName: "floatingRoleBarTrack"
                     Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: Math.min(24, Math.max(10, column.width))
+                    Layout.preferredWidth: 24
                     Layout.preferredHeight: 36
                     radius: Theme.radiusXs
                     color: Qt.rgba(column.tone.r, column.tone.g, column.tone.b, 0.14)
@@ -90,25 +90,28 @@ ColumnLayout {
                         Behavior on fillRatio { NumberAnimation { duration: Theme.motion ? 400 : 0; easing.type: Easing.OutCubic } }
                     }
                 }
-                RoleIcon {
+                JobIcon {
+                    objectName: "floatingJobIcon"
                     Layout.alignment: Qt.AlignHCenter
-                    role: column.modelData.group
-                    size: 16
+                    Layout.preferredWidth: size
+                    Layout.preferredHeight: size
+                    jobId: column.modelData.job_id
+                    size: 20
                 }
                 Text {
                     Layout.fillWidth: true
-                    visible: root.ov.labels
+                    visible: root.ov.labels || Runtime.jobs.abbreviation(column.modelData.job_id) === "?"
                     textFormat: Text.PlainText
-                    text: column.groupName
+                    text: column.jobName
                     horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
+                    elide: Text.ElideRight
                     color: Theme.textSecondary
                     font.pixelSize: 10
                 }
                 HoverHandler { id: columnHover }
                 OverlayToolTip {
                     visible: columnHover.hovered
-                    text: qsTr("%1 · 尝试 %2 次（%3）").arg(column.groupName).arg(column.modelData.count)
+                    text: qsTr("%1 · 尝试 %2 次（%3）").arg(column.jobName).arg(column.modelData.count)
                           .arg(Runtime.fmt.percent(column.modelData.share, 1))
                 }
             }

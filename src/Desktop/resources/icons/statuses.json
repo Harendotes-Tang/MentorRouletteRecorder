@@ -1,0 +1,1100 @@
+{
+  "source": "https://v2.xivapi.com/api/sheet/Status",
+  "note": "状态效果图标与四种客户端语言的状态名，仅供显示，不写入提醒正文。icon_id 取自规范行（同名状态中最常用、图标不带叠层数字的一行）；status_ids 列出简中、英、日名称与图标都和规范行相同的全部行，以及同一图标、同一效果但写法不同的行。names 中每种语言的第一个名称为该客户端的游戏内原文，其后为游戏对同一效果的其他写法。少于 2 个字符的名称不参与匹配，记入 left_out_names。部分名称互为子串（如 加重 / 受伤加重、ダメージ上昇 / 被ダメージ上昇、石化 / 石化的诅咒），匹配时应先长后短；英文名应区分大小写并按整词匹配。zh_hant_source 为 client 表示繁中客户端原文，opencc 表示由简中名转换。图标与名称 © SQUARE ENIX CO., LTD.，见 LICENSE-NOTE.md。",
+  "data_version": "2026-12-06",
+  "provenance": {
+    "fetched_at_utc": "2026-12-06T11:18:02Z",
+    "generator": "tools/duty-data-generator/generate.py --status-icons",
+    "xivapi": {
+      "url": "https://v2.xivapi.com",
+      "game_version": "a6763f1ad063eb10",
+      "game_version_names": [
+        "7.58x1"
+      ],
+      "languages": [
+        "en",
+        "ja"
+      ],
+      "fields": "Name,Icon",
+      "asset_url_template": "https://v2.xivapi.com/api/asset?path={source_path}&format=png&version=a6763f1ad063eb10",
+      "requests": [
+        {
+          "url": "https://v2.xivapi.com/api/version",
+          "sha256": "8aba824b9e4a05a6b29ba87571f1775d48a618001ea725ac2f2809e5b34c77d0"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&version=a6763f1ad063eb10",
+          "sha256": "fcbc3f4d1ef425d56eb6c29173781e0b6b3549f6e0eab04836716031e550f9e1"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&after=499&version=a6763f1ad063eb10",
+          "sha256": "c20c872de8e69402450ba63b9f47478f28a7eb0fd74b37bc00522fa81ad50969"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&after=999&version=a6763f1ad063eb10",
+          "sha256": "34c70e04f042391385c71cd08901eb984c3ff0d0781b0c4384911c7aec857110"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&after=1499&version=a6763f1ad063eb10",
+          "sha256": "a4535a918be4b960f3048cae0ccfc361f6015866a3f5c23165cbb0a680363e3d"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&after=1999&version=a6763f1ad063eb10",
+          "sha256": "ff16473927bf878dfb098c3d3fee4c73911fab0f2b1b8a4ea267132758376984"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&after=2499&version=a6763f1ad063eb10",
+          "sha256": "f054ecbe3c91132d8508829f9b6c2d81332f264978cebfb16758a194017a6e68"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&after=2999&version=a6763f1ad063eb10",
+          "sha256": "cc0992e0531df5dcb1b940ca2af0a6b4273b3bc678b25ce5cfa97f19ce7db1e6"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&after=3499&version=a6763f1ad063eb10",
+          "sha256": "a14999bbd4516d654ddc37bb548ab22e2e407a83cc8a71d6d3c92188f68c317d"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&after=3999&version=a6763f1ad063eb10",
+          "sha256": "f8a71937399f506128d9fb0f7dc9e0784b3a426dfdc9c73046e26f4bf7ba2545"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&after=4499&version=a6763f1ad063eb10",
+          "sha256": "bbf69bb06b1553c57af64368db8527042fb66e13ac629d31420ceffcd7275915"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&after=4999&version=a6763f1ad063eb10",
+          "sha256": "a32e43f69e3ef2c012a3c323e0f636acd932e5fc119e83f0a53ed9b8e2c8e898"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=en&limit=500&after=5499&version=a6763f1ad063eb10",
+          "sha256": "b84a64fa744af4fc677daebda706981fe3bd56c51eea142dda903b19e20b8555"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&version=a6763f1ad063eb10",
+          "sha256": "d2fc8647eacaeb2aa672a230f3a8c9b3d4e55f7a69db38b3a7dacdcad5402254"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&after=499&version=a6763f1ad063eb10",
+          "sha256": "f96a6b57f2bd2f78ea6bfa3cb3c08c4f91f1a9820f50f43a89031f17fec52786"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&after=999&version=a6763f1ad063eb10",
+          "sha256": "62655fd6ea3b989968a37304da0b9ee3c24b5b7eb7e62df810d983967c95c544"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&after=1499&version=a6763f1ad063eb10",
+          "sha256": "8f7a497f88b9c403ad702944ec7b28126e7bdb5fa3d3e57eb83b4429cc16564e"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&after=1999&version=a6763f1ad063eb10",
+          "sha256": "c576df838ed40f5ccc4ac590e09ac40cc5da4289f9c4b17e293a7b3080eedb30"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&after=2499&version=a6763f1ad063eb10",
+          "sha256": "6e0d4c7fd5270f9bfb6d0de51419fa8e006b60c731a748c58af7ce442b46f18f"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&after=2999&version=a6763f1ad063eb10",
+          "sha256": "1d0a5eb2a66e37177b971ba364161aacf58298609b7fde448cc08beab13a8937"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&after=3499&version=a6763f1ad063eb10",
+          "sha256": "1e85bd2103376ccccb9f67d06a9c09d43e12e49080aae4915df12d05496a8696"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&after=3999&version=a6763f1ad063eb10",
+          "sha256": "65b6a5b3050d808358580430cbf7c6864797bb38dd00bff5dceeba97119868ee"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&after=4499&version=a6763f1ad063eb10",
+          "sha256": "682d42d042d4f2ec114111e3c28e57a04362a2f05133121db1b3fb448b73e749"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&after=4999&version=a6763f1ad063eb10",
+          "sha256": "5e771d1ca1cd7ed3ff3c2aeef879aeecfdb7e1654d2000305ac49b1f8e80346c"
+        },
+        {
+          "url": "https://v2.xivapi.com/api/sheet/Status?fields=Name%2CIcon&language=ja&limit=500&after=5499&version=a6763f1ad063eb10",
+          "sha256": "414edb06943662425bc8178a990a830752f3c03fb6ea1039a6e979adfcd3edfe"
+        }
+      ]
+    },
+    "datamining_cn": {
+      "repository": "https://github.com/thewakingsands/ffxiv-datamining-cn",
+      "ref": "8e2848311c2b15a0c675752ab234851cd866a34c",
+      "commit": "8e2848311c2b15a0c675752ab234851cd866a34c",
+      "client_version": "2026.11.25.0000.0000",
+      "file": "Status.csv",
+      "sha256": "58f7fdf3f33d7d124923d46c1b4cdc465bf22e62613cd7842cfd6007e71b58d3"
+    },
+    "datamining_tc": {
+      "repository": "https://github.com/thewakingsands/ffxiv-datamining-tc",
+      "ref": "8adc04cbe4eb469017025a80d9a439451805523d",
+      "commit": "8adc04cbe4eb469017025a80d9a439451805523d",
+      "client_version": "2026.11.05.0000.0000",
+      "file": "Status.csv",
+      "sha256": "ebebcdc865e3911925a3cc823e7d1a41cf303b357f9f6d6fc46466f278059f8c"
+    },
+    "zh_hant_fallback": null
+  },
+  "rows": [
+    {
+      "key": "stun",
+      "status_ids": [2, 142, 149, 201, 1343, 1513, 2656, 2953, 3408, 3465, 4163, 4374, 4378, 4433, 5043, 5411, 5803],
+      "icon_id": 215004,
+      "file": "statuses/icon_215004.png",
+      "source_path": "ui/icon/215000/215004_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4272,
+      "sha256": "3deac11851ccfdce419f83d8268b1c5ba1258124fe5b53408fce403ab878871b",
+      "names": {
+        "zh-Hans": ["眩晕"],
+        "zh-Hant": ["眩暈"],
+        "en": ["Stun"],
+        "ja": ["スタン"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "heavy",
+      "status_ids": [14, 240, 1107, 1141, 1344, 1595, 1796, 2099, 2158, 2391, 2551, 3167, 3472, 3473, 4341, 5044, 5356],
+      "icon_id": 215002,
+      "file": "statuses/icon_215002.png",
+      "source_path": "ui/icon/215000/215002_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4013,
+      "sha256": "7196d9d198391700058346fc06d1ff25a52f124789e83639f5629fd5866b7f83",
+      "names": {
+        "zh-Hans": ["加重"],
+        "zh-Hant": ["加重"],
+        "en": ["Heavy"],
+        "ja": ["ヘヴィ"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "bind",
+      "status_ids": [13, 280, 564, 1345, 2518, 3134, 3457, 3625, 3776, 3782, 3789, 4340, 4510, 5455, 5710],
+      "icon_id": 215003,
+      "file": "statuses/icon_215003.png",
+      "source_path": "ui/icon/215000/215003_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3278,
+      "sha256": "44c0a4824929accb723d165b9c833920d91939bc1ae4cc07a3ce92b479ceec34",
+      "names": {
+        "zh-Hans": ["止步"],
+        "zh-Hant": ["束縛"],
+        "en": ["Bind"],
+        "ja": ["バインド"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "sleep",
+      "status_ids": [3, 926, 1348, 1363, 1510, 1596, 1947, 2983, 3466, 4894],
+      "icon_id": 215013,
+      "file": "statuses/icon_215013.png",
+      "source_path": "ui/icon/215000/215013_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3929,
+      "sha256": "a42527c26aada779e19b7ef924f8bc7f6b3c9a0809a96c66da60b630638ba64b",
+      "names": {
+        "zh-Hans": ["睡眠"],
+        "zh-Hant": ["睡眠"],
+        "en": ["Sleep"],
+        "ja": ["睡眠"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "silence",
+      "status_ids": [7, 1060, 1347, 4470],
+      "icon_id": 215005,
+      "file": "statuses/icon_215005.png",
+      "source_path": "ui/icon/215000/215005_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3246,
+      "sha256": "f4b032f38b811552a108507d5096cd6bb54a570df9709b4db5377ea82d4de322",
+      "names": {
+        "zh-Hans": ["沉默"],
+        "zh-Hant": ["沉默"],
+        "en": ["Silence"],
+        "ja": ["沈黙"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "paralysis",
+      "status_ids": [17, 216, 482, 988, 3463, 3963, 5382, 5388],
+      "icon_id": 215006,
+      "file": "statuses/icon_215006.png",
+      "source_path": "ui/icon/215000/215006_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3370,
+      "sha256": "cf7c403d1bf74def66751c12dac6744545ebe564330a1ccf18019483b43ebc88",
+      "names": {
+        "zh-Hans": ["麻痹"],
+        "zh-Hant": ["麻痺"],
+        "en": ["Paralysis"],
+        "ja": ["麻痺"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "slow",
+      "status_ids": [9, 193, 442, 561, 1346, 1509, 2246, 3464, 5396, 5804],
+      "icon_id": 215009,
+      "file": "statuses/icon_215009.png",
+      "source_path": "ui/icon/215000/215009_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4503,
+      "sha256": "4e2ebe86835f17591e45c610a2cdaaa104e0bed8d0435093b5eab80e677a7190",
+      "names": {
+        "zh-Hans": ["减速"],
+        "zh-Hant": ["減速"],
+        "en": ["Slow"],
+        "ja": ["スロウ"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "blind",
+      "status_ids": [15, 571, 1088, 1524, 3494, 5381, 5389],
+      "icon_id": 215012,
+      "file": "statuses/icon_215012.png",
+      "source_path": "ui/icon/215000/215012_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3640,
+      "sha256": "b54333e4361de0445458e7cc0ad0b0134e0a696c0dc1b31fa63304073e05abc5",
+      "names": {
+        "zh-Hans": ["失明"],
+        "zh-Hant": ["失明"],
+        "en": ["Blind"],
+        "ja": ["暗闇"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "petrification",
+      "status_ids": [1, 610, 1511, 3007, 4445, 4891],
+      "icon_id": 215001,
+      "file": "statuses/icon_215001.png",
+      "source_path": "ui/icon/215000/215001_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 5401,
+      "sha256": "8ea714d3f2d720c784a2815bbca0a37309a9c16f97baa02998e4e42f745b4ba9",
+      "names": {
+        "zh-Hans": ["石化"],
+        "zh-Hant": ["石化"],
+        "en": ["Petrification"],
+        "ja": ["石化"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "stone_curse",
+      "status_ids": [437, 1417, 4537, 5058],
+      "icon_id": 215586,
+      "file": "statuses/icon_215586.png",
+      "source_path": "ui/icon/215000/215586_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 5294,
+      "sha256": "2ffae5ca815644fcb5c652173504864a8773dd645638106ca0938397c84cf14a",
+      "names": {
+        "zh-Hans": ["石化的诅咒"],
+        "zh-Hant": ["石化的詛咒"],
+        "en": ["Stone Curse"],
+        "ja": ["石化の呪い"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "deep_freeze",
+      "status_ids": [1150, 1254, 2252, 2658, 3219, 3480, 3519, 4150],
+      "icon_id": 215637,
+      "file": "statuses/icon_215637.png",
+      "source_path": "ui/icon/215000/215637_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4854,
+      "sha256": "872ecc3518a27a106de9143b54227a94decf3dca60e3ef184025767f917fb306",
+      "names": {
+        "zh-Hans": ["冻结"],
+        "zh-Hant": ["凍結"],
+        "en": ["Deep Freeze"],
+        "ja": ["氷結"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "pacification",
+      "status_ids": [6, 620, 5188],
+      "icon_id": 215017,
+      "file": "statuses/icon_215017.png",
+      "source_path": "ui/icon/215000/215017_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3666,
+      "sha256": "96d8f8fa28ac1f463f5f6d519991b22411751aec390ae49b9e746af9e3e28126",
+      "names": {
+        "zh-Hans": ["战技封印"],
+        "zh-Hant": ["戰技封印"],
+        "en": ["Pacification"],
+        "ja": ["ＷＳ不可"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "amnesia",
+      "status_ids": [5, 1092, 4210],
+      "icon_id": 215015,
+      "file": "statuses/icon_215015.png",
+      "source_path": "ui/icon/215000/215015_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3884,
+      "sha256": "b165e466335b9faef16f2616779e698bc6ca916624fd76ab60b198e08f6ca5f9",
+      "names": {
+        "zh-Hans": ["能力封印"],
+        "zh-Hant": ["能力封印"],
+        "en": ["Amnesia"],
+        "ja": ["アビリティ不可"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "seduced",
+      "status_ids": [227, 823, 991, 1389, 2266, 3363, 3624],
+      "icon_id": 215552,
+      "file": "statuses/icon_215552.png",
+      "source_path": "ui/icon/215000/215552_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3643,
+      "sha256": "577ac7ace04128909ef7495464765daf4b4d6ce88185b66a48aa50baf0b63a28",
+      "names": {
+        "zh-Hans": ["魅惑"],
+        "zh-Hant": ["魅惑"],
+        "en": ["Seduced"],
+        "ja": ["誘惑"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "doom",
+      "status_ids": [210, 910, 1769, 1970, 2516, 2519, 2976, 3364, 3482, 4558, 4594, 4683, 5184, 5185, 5187, 5421, 5473],
+      "icon_id": 215503,
+      "file": "statuses/icon_215503.png",
+      "source_path": "ui/icon/215000/215503_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4305,
+      "sha256": "5eb4c814b57f79bc036baa004944b0dfb17a72e76f363478e330f14b563f6708",
+      "names": {
+        "zh-Hans": ["死亡宣告"],
+        "zh-Hant": ["死亡宣告"],
+        "en": ["Doom"],
+        "ja": ["死の宣告"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "throttle",
+      "status_ids": [700, 938],
+      "icon_id": 215665,
+      "file": "statuses/icon_215665.png",
+      "source_path": "ui/icon/215000/215665_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3734,
+      "sha256": "461163c89b6e1c5bd0ebf2d6616fa259ebdef9ad90c3e75fa71acd539649303e",
+      "names": {
+        "zh-Hans": ["窒息"],
+        "zh-Hant": ["窒息"],
+        "en": ["Throttle"],
+        "ja": ["窒息"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "toad",
+      "status_ids": [439, 1101],
+      "icon_id": 215580,
+      "file": "statuses/icon_215580.png",
+      "source_path": "ui/icon/215000/215580_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4167,
+      "sha256": "216a0b162c4559fc0ab53480c1d1ee762bcfef29ce9b35170e5e7f5befaa819d",
+      "names": {
+        "zh-Hans": ["蛙变"],
+        "zh-Hant": ["蛙變"],
+        "en": ["Toad"],
+        "ja": ["トード"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "imp",
+      "status_ids": [613, 1103, 1134, 1356],
+      "icon_id": 215043,
+      "file": "statuses/icon_215043.png",
+      "source_path": "ui/icon/215000/215043_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4345,
+      "sha256": "ffaf15e336803b75f308bf42d3f08c20038dc8f919d91cd61b3feafdee11e5d8",
+      "names": {
+        "zh-Hans": ["河童"],
+        "zh-Hant": ["河童"],
+        "en": ["Imp"],
+        "ja": ["カッパ"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "fetters",
+      "status_ids": [504, 510, 667, 668, 770, 800, 822, 901, 930, 990, 1010, 1055, 1391, 1399, 1460, 1477, 1497, 1614, 1726, 1757, 1849, 2285, 2286, 2407, 3324, 3421, 3552, 3755, 4578, 5349],
+      "icon_id": 215545,
+      "file": "statuses/icon_215545.png",
+      "source_path": "ui/icon/215000/215545_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3725,
+      "sha256": "9282756eb5ba7fbb3f5e13b53848e652ca51974d75545ec161a39fa06a3ac9e7",
+      "names": {
+        "zh-Hans": ["拘束"],
+        "zh-Hant": ["拘束"],
+        "en": ["Fetters"],
+        "ja": ["拘束"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "prey",
+      "status_ids": [420, 562, 664, 904, 958, 1051, 1253, 2111, 2112, 2645, 2939, 3714, 4473],
+      "icon_id": 215026,
+      "file": "statuses/icon_215026.png",
+      "source_path": "ui/icon/215000/215026_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4603,
+      "sha256": "ae6a238fc7da7be02e0dd237823cc4ec3996bc6f81c9ddcd8644841753780d74",
+      "names": {
+        "zh-Hans": ["猎物"],
+        "zh-Hant": ["獵物"],
+        "en": ["Prey"],
+        "ja": ["マーキング"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "acceleration_bomb",
+      "status_ids": [1072, 1384, 2657, 3793, 3802, 4144, 5546],
+      "icon_id": 215727,
+      "file": "statuses/icon_215727.png",
+      "source_path": "ui/icon/215000/215727_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4440,
+      "sha256": "8c7e8d3bacd39d8008833c16c22c925bed65bf5b45e6fc3631835e85f49621b2",
+      "names": {
+        "zh-Hans": ["加速度炸弹"],
+        "zh-Hant": ["加速度炸彈"],
+        "en": ["Acceleration Bomb"],
+        "ja": ["加速度爆弾"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "pyretic",
+      "status_ids": [639, 960, 1049, 1133, 1599, 3522],
+      "icon_id": 215647,
+      "file": "statuses/icon_215647.png",
+      "source_path": "ui/icon/215000/215647_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 5547,
+      "sha256": "a12e2beacece9c0cfb9cfca558fda9de2bb949fcdd0cc1963968cf4825be7db0",
+      "names": {
+        "zh-Hans": ["热病"],
+        "zh-Hant": ["熱病"],
+        "en": ["Pyretic"],
+        "ja": ["ヒート"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "out_of_the_action",
+      "status_ids": [626, 939, 1113, 1284, 1462, 2109],
+      "icon_id": 215045,
+      "file": "statuses/icon_215045.png",
+      "source_path": "ui/icon/215000/215045_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4168,
+      "sha256": "ab79b2555e74d33ce9763355992328ca01a979461c4943af3152a51585689a09",
+      "names": {
+        "zh-Hans": ["无法发动技能"],
+        "zh-Hant": ["無法發動技能"],
+        "en": ["Out of the Action"],
+        "ja": ["アクション実行不可"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "poison",
+      "status_ids": [18, 559, 686, 2089, 2104, 3390, 3399, 5140, 5425, 5469],
+      "icon_id": 215007,
+      "file": "statuses/icon_215007.png",
+      "source_path": "ui/icon/215000/215007_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3587,
+      "sha256": "0e3abb4955d22eae0245e920f38903e05248548fb6db3dc880b19eea41e89192",
+      "names": {
+        "zh-Hans": ["中毒"],
+        "zh-Hant": ["中毒"],
+        "en": ["Poison"],
+        "ja": []
+      },
+      "zh_hant_source": "client",
+      "left_out_names": {
+        "ja": ["毒"]
+      }
+    },
+    {
+      "key": "toxicosis",
+      "status_ids": [2735, 3000, 3081, 3082, 3407, 3981, 3982, 4379, 4652, 5387, 5553, 5554],
+      "icon_id": 215517,
+      "file": "statuses/icon_215517.png",
+      "source_path": "ui/icon/215000/215517_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4115,
+      "sha256": "134fb1ca38e7230f909a9332e1abab494077b6aaba4d9e787e1259e79cdef057",
+      "names": {
+        "zh-Hans": ["猛毒"],
+        "zh-Hant": ["猛毒"],
+        "en": ["Toxicosis"],
+        "ja": ["猛毒"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "bleeding",
+      "status_ids": [273, 320, 343, 642, 2088, 2399, 2432, 2636, 2922, 2951, 3077, 3078, 4137, 4138, 5442, 5501],
+      "icon_id": 215530,
+      "file": "statuses/icon_215530.png",
+      "source_path": "ui/icon/215000/215530_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4033,
+      "sha256": "5e554b86d8e9e7d7ab049dbc8f2b1915188a14f20a7aedc299e31e329cecd966",
+      "names": {
+        "zh-Hans": ["出血"],
+        "zh-Hant": ["出血"],
+        "en": ["Bleeding"],
+        "ja": ["ペイン"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "flesh_wound",
+      "status_ids": [264, 624, 1813, 2079, 2913, 2942, 3059, 3060],
+      "icon_id": 215521,
+      "file": "statuses/icon_215521.png",
+      "source_path": "ui/icon/215000/215521_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4431,
+      "sha256": "d36727c51658921c0823eaf1ed4275e1f8299df9883ed5942391070e95bbbc2f",
+      "names": {
+        "zh-Hans": ["切伤"],
+        "zh-Hant": ["切傷"],
+        "en": ["Flesh Wound"],
+        "ja": ["切傷"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "stab_wound",
+      "status_ids": [265, 1117, 1466, 2080, 2914, 2943, 3061, 3062],
+      "icon_id": 215522,
+      "file": "statuses/icon_215522.png",
+      "source_path": "ui/icon/215000/215522_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4714,
+      "sha256": "48e51bd0c1cca1354e3807b4b3981b5f27e7197d1c85829475916824e9d3b922",
+      "names": {
+        "zh-Hans": ["刺伤"],
+        "zh-Hant": ["刺傷"],
+        "en": ["Stab Wound"],
+        "ja": ["刺傷"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "concussion",
+      "status_ids": [266, 1519, 2081, 2103, 2915, 2944, 3063, 3064, 3521],
+      "icon_id": 215523,
+      "file": "statuses/icon_215523.png",
+      "source_path": "ui/icon/215000/215523_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4689,
+      "sha256": "0cd7f04778580d0b29d02d889d5dcc5e82d131c89cac1cdd6804cea416710a9b",
+      "names": {
+        "zh-Hans": ["打伤"],
+        "zh-Hant": ["打傷"],
+        "en": ["Concussion", "Drubbed"],
+        "ja": ["打撲傷"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "burns",
+      "status_ids": [250, 267, 284, 503, 1787, 2082, 2194, 2401, 2916, 2945, 3065, 3066, 3218, 3266, 3267, 3537, 4503, 5495],
+      "icon_id": 215524,
+      "file": "statuses/icon_215524.png",
+      "source_path": "ui/icon/215000/215524_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4328,
+      "sha256": "d79873b51588f65da0270bb1fd1ac30ff30e0b9a8cdd492c0a432e3b36fa862d",
+      "names": {
+        "zh-Hans": ["火伤"],
+        "zh-Hant": ["火傷"],
+        "en": ["Burns"],
+        "ja": ["火傷"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "frostbite",
+      "status_ids": [268, 285, 605, 1788, 2083, 2917, 2946, 3067, 3068, 5500],
+      "icon_id": 215525,
+      "file": "statuses/icon_215525.png",
+      "source_path": "ui/icon/215000/215525_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4438,
+      "sha256": "ad49991daae654ed79f427c7b6b2def97a33fcb55a7a9dbc0360223352bcc0a0",
+      "names": {
+        "zh-Hans": ["冻伤"],
+        "zh-Hant": ["凍傷"],
+        "en": ["Frostbite"],
+        "ja": ["凍傷"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "windburn",
+      "status_ids": [235, 269, 286, 2084, 2918, 2947, 3069, 3070, 3705, 3706, 4880, 5384, 5497],
+      "icon_id": 215526,
+      "file": "statuses/icon_215526.png",
+      "source_path": "ui/icon/215000/215526_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4228,
+      "sha256": "8ef17f4ca74cf0fd759779c19024918ba287ea831c037ce3f4f61e147a6d8b72",
+      "names": {
+        "zh-Hans": ["裂伤"],
+        "zh-Hant": ["裂傷"],
+        "en": ["Windburn"],
+        "ja": ["裂傷"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "sludge",
+      "status_ids": [270, 287, 2085, 2919, 2948, 3071, 3072, 5499],
+      "icon_id": 215527,
+      "file": "statuses/icon_215527.png",
+      "source_path": "ui/icon/215000/215527_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4879,
+      "sha256": "522a7443f3fe1c2e5a48b5c2122cd187bc7dee4519e4b595b6cd33b4630e92a1",
+      "names": {
+        "zh-Hans": ["污泥"],
+        "zh-Hant": ["污泥"],
+        "en": ["Sludge"],
+        "ja": ["汚泥"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "electrocution",
+      "status_ids": [271, 288, 666, 1899, 2086, 2646, 2920, 2949, 3073, 3074, 3779, 4504, 4585, 5498],
+      "icon_id": 215528,
+      "file": "statuses/icon_215528.png",
+      "source_path": "ui/icon/215000/215528_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4622,
+      "sha256": "f60bcd756c139752544de32087414608cd30e8e8dfade7d9f784819de9bcae7f",
+      "names": {
+        "zh-Hans": ["感电"],
+        "zh-Hant": ["感電"],
+        "en": ["Electrocution"],
+        "ja": ["感電"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "dropsy",
+      "status_ids": [272, 283, 289, 2087, 2774, 2921, 2950, 3075, 3076, 3777, 3778, 3797, 3798, 5496],
+      "icon_id": 215529,
+      "file": "statuses/icon_215529.png",
+      "source_path": "ui/icon/215000/215529_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3953,
+      "sha256": "a9524c5b5d730ccb28010b6797f645d96275ec5fba07b76f13bf6a31147b1ad6",
+      "names": {
+        "zh-Hans": ["水毒"],
+        "zh-Hant": ["水毒"],
+        "en": ["Dropsy"],
+        "ja": ["水毒"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "disease",
+      "status_ids": [181, 623, 1114, 3943],
+      "icon_id": 215014,
+      "file": "statuses/icon_215014.png",
+      "source_path": "ui/icon/215000/215014_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4343,
+      "sha256": "bb0f5a8ef52a7ac5d8cd6281fd07c3f2bd7ddaa5c797a5b5036c7dcf1ff80406",
+      "names": {
+        "zh-Hans": ["病弱"],
+        "zh-Hant": ["病弱"],
+        "en": ["Disease"],
+        "ja": ["病気"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "vulnerability_up",
+      "status_ids": [64, 444, 638, 1054, 1208, 1402, 1845, 3361, 3366],
+      "icon_id": 215020,
+      "file": "statuses/icon_215020.png",
+      "source_path": "ui/icon/215000/215020_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3700,
+      "sha256": "fbee798b4f7275eb1b283cbce1bcd7e134493096c8cb88f98e80412a00717147",
+      "names": {
+        "zh-Hans": ["受伤加重"],
+        "zh-Hant": ["受傷加重"],
+        "en": ["Vulnerability Up"],
+        "ja": ["被ダメージ上昇"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "physical_vulnerability_up",
+      "status_ids": [56, 493, 695, 934, 2090, 2940, 3415, 4162, 5180],
+      "icon_id": 215053,
+      "file": "statuses/icon_215053.png",
+      "source_path": "ui/icon/215000/215053_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4166,
+      "sha256": "9a4c50d1f0987e101533dca2d3fe9dc897b9f5186f54a950c02b29bcce67cea9",
+      "names": {
+        "zh-Hans": ["物理受伤加重"],
+        "zh-Hant": ["物理受傷加重"],
+        "en": ["Physical Vulnerability Up"],
+        "ja": ["被物理ダメージ増加"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "magic_vulnerability_up",
+      "status_ids": [60, 494, 1138, 2091, 2941, 3414, 3536, 5181],
+      "icon_id": 215057,
+      "file": "statuses/icon_215057.png",
+      "source_path": "ui/icon/215000/215057_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4818,
+      "sha256": "c6dab737c817e74ad5a878dfb93e949225d25b568b249c40e73ef725a6ba885e",
+      "names": {
+        "zh-Hans": ["魔法受伤加重"],
+        "zh-Hant": ["魔法受傷加重"],
+        "en": ["Magic Vulnerability Up"],
+        "ja": ["被魔法ダメージ増加", "被魔法ダメージ上昇"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "vulnerability_down",
+      "status_ids": [63, 350, 912, 929, 1100, 1226, 1759, 1782, 2198, 3757, 4436, 4955, 5467],
+      "icon_id": 215021,
+      "file": "statuses/icon_215021.png",
+      "source_path": "ui/icon/215000/215021_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4073,
+      "sha256": "e0db46a9055c6e18c767dddb39b490d30a8cb8c12ec85350938c664ff5dd36f6",
+      "names": {
+        "zh-Hans": ["受伤减轻"],
+        "zh-Hant": ["受傷減輕"],
+        "en": ["Vulnerability Down"],
+        "ja": ["被ダメージ低下"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "damage_up",
+      "status_ids": [61, 263, 290, 332, 403, 687, 1161, 1225, 1572, 1781, 1919, 2507, 3129, 3260, 3756, 5147, 5409],
+      "icon_id": 215519,
+      "file": "statuses/icon_215519.png",
+      "source_path": "ui/icon/215000/215519_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3533,
+      "sha256": "7eaeed469a246be00dd31994028219569d285e5d451e29784daf338acf8859bf",
+      "names": {
+        "zh-Hans": ["伤害提高"],
+        "zh-Hant": ["傷害提高"],
+        "en": ["Damage Up"],
+        "ja": ["ダメージ上昇"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "damage_down",
+      "status_ids": [62, 215, 696, 1090, 2092, 2404, 2522, 2911, 3166, 4370, 4371, 4514, 5451],
+      "icon_id": 215520,
+      "file": "statuses/icon_215520.png",
+      "source_path": "ui/icon/215000/215520_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3479,
+      "sha256": "ce4911c770aa5cb8f99111a5a9119859ae900f0103e4d46966f7f65eda4098e9",
+      "names": {
+        "zh-Hans": ["伤害降低"],
+        "zh-Hant": ["傷害降低"],
+        "en": ["Damage Down"],
+        "ja": ["ダメージ低下"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "hp_recovery_down",
+      "status_ids": [2852, 2977, 2978, 3967],
+      "icon_id": 215427,
+      "file": "statuses/icon_215427.png",
+      "source_path": "ui/icon/215000/215427_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3924,
+      "sha256": "198508da153def969b8e90963a7025dcc83b5ce325a05492e1e1c0bb75bc08a4",
+      "names": {
+        "zh-Hans": ["治疗效果降低"],
+        "zh-Hant": ["治療效果降低"],
+        "en": ["HP Recovery Down"],
+        "ja": ["被回復低下"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "healing_magic_down",
+      "status_ids": [422, 697, 2093],
+      "icon_id": 215572,
+      "file": "statuses/icon_215572.png",
+      "source_path": "ui/icon/215000/215572_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4192,
+      "sha256": "0d94edd19409aac5e8c3eebbcc793db4ccb89e8be33ed1be23f1b521c6aca56b",
+      "names": {
+        "zh-Hans": ["治疗魔法效果降低"],
+        "zh-Hant": ["治療魔法效果降低"],
+        "en": ["Healing Magic Down"],
+        "ja": ["回復魔法効果低下"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "hp_penalty",
+      "status_ids": [22, 1089, 1383, 2521, 2971, 3401],
+      "icon_id": 215076,
+      "file": "statuses/icon_215076.png",
+      "source_path": "ui/icon/215000/215076_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 2123,
+      "sha256": "21d1693d8cd36da0a902b26aa8aa67122a9a44973ffea84688b2e2ab0e3fcb8a",
+      "names": {
+        "zh-Hans": ["体力衰减", "最大体力减少"],
+        "zh-Hant": ["HP衰減", "最大HP減少"],
+        "en": ["HP Penalty"],
+        "ja": ["最大ＨＰダウン"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "weakness",
+      "status_ids": [43],
+      "icon_id": 215010,
+      "file": "statuses/icon_215010.png",
+      "source_path": "ui/icon/215000/215010_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3998,
+      "sha256": "ab61aa594eff0c03a5dd0985841dbc0cc7629929fbfb62c8f5afc1b4c872da4c",
+      "names": {
+        "zh-Hans": ["衰弱"],
+        "zh-Hant": ["衰弱"],
+        "en": ["Weakness"],
+        "ja": ["衰弱"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "brink_of_death",
+      "status_ids": [44],
+      "icon_id": 215011,
+      "file": "statuses/icon_215011.png",
+      "source_path": "ui/icon/215000/215011_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3842,
+      "sha256": "dade54bac6a8febc1f8f612975198117a10dcadb64a30424988b5da83301975a",
+      "names": {
+        "zh-Hans": ["濒死"],
+        "zh-Hant": ["瀕死"],
+        "en": ["Brink of Death"],
+        "ja": ["衰弱［強］"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "fire_resistance_down_ii",
+      "status_ids": [1137, 1255, 2098, 2902, 2937, 4383, 5045],
+      "icon_id": 215595,
+      "file": "statuses/icon_215595.png",
+      "source_path": "ui/icon/215000/215595_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3460,
+      "sha256": "9ea3280ba7d67ef28cd92bbcc518f47c6480b888b285f10df4f5b4787f50adb7",
+      "names": {
+        "zh-Hans": ["火属性耐性大幅降低"],
+        "zh-Hant": ["火屬性耐性大幅降低"],
+        "en": ["Fire Resistance Down II"],
+        "ja": ["火属性耐性低下［強］"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "ice_resistance_down_ii",
+      "status_ids": [2465, 2903],
+      "icon_id": 215596,
+      "file": "statuses/icon_215596.png",
+      "source_path": "ui/icon/215000/215596_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4070,
+      "sha256": "44703dbc9691edbe12b371959f0f7b1ae949862e0415ad03985f7ca3ea144a19",
+      "names": {
+        "zh-Hans": ["冰属性耐性大幅降低"],
+        "zh-Hant": ["冰屬性耐性大幅降低"],
+        "en": ["Ice Resistance Down II"],
+        "ja": ["氷属性耐性低下［強］"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "wind_resistance_down_ii",
+      "status_ids": [1052, 2096],
+      "icon_id": 215721,
+      "file": "statuses/icon_215721.png",
+      "source_path": "ui/icon/215000/215721_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3446,
+      "sha256": "e757b6da3acf36acd0bab2d1fc947ae411f83c0f382505e9d0f5323d2ad52076",
+      "names": {
+        "zh-Hans": ["风属性耐性大幅降低"],
+        "zh-Hant": ["風屬性耐性大幅降低"],
+        "en": ["Wind Resistance Down II"],
+        "ja": ["風属性耐性低下［強］"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "earth_resistance_down_ii",
+      "status_ids": [1053, 2097, 3372],
+      "icon_id": 215722,
+      "file": "statuses/icon_215722.png",
+      "source_path": "ui/icon/215000/215722_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4112,
+      "sha256": "58ba408601d30fc12ecc147b2470624a28325f639e01cd5f6da78b72e6714800",
+      "names": {
+        "zh-Hans": ["土属性耐性大幅降低"],
+        "zh-Hant": ["土屬性耐性大幅降低"],
+        "en": ["Earth Resistance Down II"],
+        "ja": ["土属性耐性低下［強］"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "lightning_resistance_down_ii",
+      "status_ids": [1026, 1260, 1973, 2095, 2145, 2998, 4456],
+      "icon_id": 215597,
+      "file": "statuses/icon_215597.png",
+      "source_path": "ui/icon/215000/215597_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 4174,
+      "sha256": "23f4a7723e7e37c73955d4b34563efd75614a32169cc7d16a373b933abbab19d",
+      "names": {
+        "zh-Hans": ["雷属性耐性大幅降低"],
+        "zh-Hant": ["雷屬性耐性大幅降低"],
+        "en": ["Lightning Resistance Down II"],
+        "ja": ["雷属性耐性低下［強］"]
+      },
+      "zh_hant_source": "client"
+    },
+    {
+      "key": "water_resistance_down_ii",
+      "status_ids": [1025, 1157, 2094, 2144],
+      "icon_id": 215698,
+      "file": "statuses/icon_215698.png",
+      "source_path": "ui/icon/215000/215698_hr1.tex",
+      "width": 48,
+      "height": 64,
+      "bytes": 3144,
+      "sha256": "166a2129f03d41a12d9baa84592ca765a08eb26d46d6d042fe210a208bcb97d4",
+      "names": {
+        "zh-Hans": ["水属性耐性大幅降低"],
+        "zh-Hant": ["水屬性耐性大幅降低"],
+        "en": ["Water Resistance Down II"],
+        "ja": ["水属性耐性低下［強］"]
+      },
+      "zh_hant_source": "client"
+    }
+  ]
+}

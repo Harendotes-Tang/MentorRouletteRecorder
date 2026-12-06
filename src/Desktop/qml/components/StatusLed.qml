@@ -10,10 +10,19 @@ Item {
     // "ok" | "warn" | "bad" | "off"
     property string tone: "off"
     property int size: 8
+    property bool pulsing: false
     readonly property color toneColor: Theme.toneColor(tone)
 
     implicitWidth: size
     implicitHeight: size
+
+    MotionStatusPulse {
+        objectName: "statusLedPulse"
+        anchors.centerIn: parent
+        width: root.size + 4
+        ringColor: root.toneColor
+        active: root.pulsing && Theme.motion
+    }
 
     Rectangle {
         anchors.centerIn: parent

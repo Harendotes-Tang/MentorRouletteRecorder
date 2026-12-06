@@ -2,6 +2,7 @@
 #include <QJsonArray>
 
 #include "CollectorProcess.h"
+#include "CollectorText.h"
 #include "Formatters.h"
 #include "IBackend.h"
 #include "LiveText.h"
@@ -220,9 +221,30 @@ void ExportController::exportDiagnosticsReport()
         return;
     }
 
-    backend->exportDiagnosticsReport(target, replace)
-        ->whenDone(this, [this](bool ok, const QVariantMap &payload, const QString &code,
-                                const QString &message) {
+    // Read after the dialog: the state the report describes is the one at the
+    // moment it is written, not when the button was pressed.
+    requestDiagnosticsReport(backend, target, replace,
+                             m_desktopState ? m_desktopState() : QJsonObject());
+}
+
+void ExportController::requestDiagnosticsReport(IBackend *backend, const QString &target,
+                                                bool replace, const QJsonObject &desktop)
+{
+    BackendReply *reply = backend->exportDiagnosticsReport(target, replace, desktop);
+    reply->whenDone(this, [this, guard = QPointer<BackendReply>(reply), sent = QPointer<IBackend>(backend),
+                           target, replace, withDesktop = !desktop.isEmpty()](
+                              bool ok, const QVariantMap &payload, const QString &code,
+                              const QString &message) {
+            // A Collector older than the desktop section (contracts/CHANGELOG.md,
+            // 2026-12-06) refuses the whole request for that field alone. The report
+            // is what the user asked for, so it is asked for once more without the
+            // section. A refusal of anything else - a token this Collector does not
+            // know included - is shown as it is, so a contract mismatch is not hidden.
+            if (!ok && withDesktop && sent && sent == m_backend
+                && collector_text::refusesUnknownField(guard, code, message, QStringLiteral("desktop"))) {
+                requestDiagnosticsReport(sent, target, replace, {});
+                return;
+            }
             if (!ok) {
                 Q_EMIT toastRequested(message.isEmpty() ? tr("诊断报告导出失败：%1").arg(code)
                                                         : message);
@@ -235,6 +257,62 @@ void ExportController::exportDiagnosticsReport()
                          byteSize(static_cast<double>(
                              payload.value(QStringLiteral("byte_count")).toLongLong()))));
         });
+}
+
+namespace {
+
+QString graphicsApiToken(QSGRendererInterface::GraphicsApi api)
+{
+    switch (api) {
+    case QSGRendererInterface::Unknown:
+        return QStringLiteral("UNKNOWN");
+    case QSGRendererInterface::Direct3D11:
+        return QStringLiteral("DIRECT3D11");
+    case QSGRendererInterface::Direct3D12:
+        return QStringLiteral("DIRECT3D12");
+    case QSGRendererInterface::OpenGL:
+        return QStringLiteral("OPENGL");
+    case QSGRendererInterface::Vulkan:
+        return QStringLiteral("VULKAN");
+    case QSGRendererInterface::Software:
+        return QStringLiteral("SOFTWARE");
+    default:
+        return QStringLiteral("OTHER");
+    }
+}
+
+QString gpuVendorToken(quint64 vendorId)
+{
+    switch (vendorId) {
+    case 0:
+        return QStringLiteral("UNKNOWN");
+    case 0x10DE:
+        return QStringLiteral("NVIDIA");
+    case 0x1002:
+        return QStringLiteral("AMD");
+    case 0x8086:
+        return QStringLiteral("INTEL");
+    case 0x1414: // WARP, the Microsoft Basic Render Driver.
+        return QStringLiteral("MICROSOFT");
+    default:
+        return QStringLiteral("OTHER");
+    }
+}
+
+} // namespace
+
+QJsonObject ExportController::describeDesktop(const DesktopReportReading &reading)
+{
+    return {
+        {QStringLiteral("graphics_api"), graphicsApiToken(reading.graphicsApi)},
+        {QStringLiteral("gpu_vendor"), gpuVendorToken(reading.gpuVendorId)},
+        {QStringLiteral("animations"), reading.animations},
+        {QStringLiteral("floating_window"),
+         QJsonObject{{QStringLiteral("visible"), reading.floatingWindowVisible},
+                     {QStringLiteral("form"), reading.floatingWindowMini ? QStringLiteral("MINI")
+                                                                         : QStringLiteral("FULL")},
+                     {QStringLiteral("locked"), reading.floatingWindowLocked}}},
+    };
 }
 
 QVariantMap ExportController::describeIntegrityResult(bool ok, const QVariantMap &payload,

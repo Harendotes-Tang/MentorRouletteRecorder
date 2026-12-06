@@ -14,6 +14,78 @@ namespace MentorRecorder.Collector.IntegrationTests;
 public sealed class DisplayTimeZoneIpcTests
 {
     [Fact]
+    public async Task CompletionTrendSeparatesTheTwoDisplayedDatesWithinOneUtcDay()
+    {
+        await using var fixture = ServerFixture.Start(clock: new TrendClock(
+            new DateTimeOffset(2026, 12, 6, 4, 0, 0, TimeSpan.Zero)));
+        await using var client = await fixture.ConnectAsync();
+        await AddCompletion(client, "2026-12-05T09:00:24.000Z", "2026-12-05T09:17:13.000Z");
+        await AddCompletion(client, "2026-12-05T17:19:08.000Z", "2026-12-05T17:31:26.000Z");
+
+        var dashboard = ContractSchema.Answered(await client.SendAsync("GetDashboardStats", new JsonObject
+        {
+            ["trend_time_zone"] = "Asia/Singapore",
+        }), "completion trend in the display time zone");
+        var trend = dashboard["trend"]!.AsObject();
+        var buckets = trend["buckets"]!.AsArray();
+        Assert.Equal(30, buckets.Count);
+        Assert.Equal("2026-12-05", buckets[^2]!["start_day"]!.GetValue<string>());
+        Assert.Equal("2026-12-06", buckets[^1]!["start_day"]!.GetValue<string>());
+        Assert.Equal("2026-12-05T16:00:00.000Z", buckets[^1]!["start_utc"]!.GetValue<string>());
+        Assert.Equal(new[] { 1, 1 }, buckets.Skip(28).Select(CompletedCount));
+        Assert.All(buckets.Take(28), bucket => Assert.Equal(0, CompletedCount(bucket)));
+
+        var legacy = (await client.SendAsync("GetDashboardStats")).Require()["trend"]!["buckets"]!.AsArray();
+        Assert.Equal(2, CompletedCount(legacy[^2]));
+        Assert.Null(legacy[^2]!["start_day"]);
+        var invalid = await client.SendAsync("GetDashboardStats", new JsonObject { ["trend_time_zone"] = "Mars/Olympus_Mons" });
+        Assert.Equal(ErrorCodes.BadRequest, invalid.ErrorCode);
+        Assert.Equal("trend_time_zone", invalid.Payload["field"]!.GetValue<string>());
+
+        var evidenceDirectory = Environment.GetEnvironmentVariable("MR_TREND_QML_EVIDENCE");
+        if (!string.IsNullOrEmpty(evidenceDirectory))
+            File.WriteAllText(Path.Combine(evidenceDirectory, "collector-trend.json"), dashboard.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("week", "2026-12-06T15:30:00.000Z", "2026-12-06T16:30:00.000Z", "2026-11-30", "2026-12-07")]
+    [InlineData("month", "2026-11-30T15:30:00.000Z", "2026-11-30T16:30:00.000Z", "2026-11-01", "2026-12-01")]
+    public async Task CompletionTrendUsesLocalWeekAndMonthBoundaries(
+        string mode, string previous, string next, string previousDay, string nextDay)
+    {
+        await using var fixture = ServerFixture.Start(clock: new TrendClock(
+            new DateTimeOffset(2026, 12, 7, 4, 0, 0, TimeSpan.Zero)));
+        await using var client = await fixture.ConnectAsync();
+        await AddCompletion(client, previous, previous.Replace(":30:00", ":45:00", StringComparison.Ordinal));
+        await AddCompletion(client, next, next.Replace(":30:00", ":45:00", StringComparison.Ordinal));
+        var trend = (await client.SendAsync("GetDashboardStats", new JsonObject
+        {
+            ["trend_granularity"] = mode, ["trend_time_zone"] = "Asia/Singapore",
+        })).Require()["trend"]!;
+        var populated = trend["buckets"]!.AsArray().Where(bucket => CompletedCount(bucket) > 0).ToArray();
+        Assert.Equal(new[] { previousDay, nextDay }, populated.Select(item => item!["start_day"]!.GetValue<string>()));
+        Assert.Equal(new[] { 1, 1 }, populated.Select(CompletedCount));
+    }
+
+    private sealed class TrendClock(DateTimeOffset now) : IClock
+    {
+        public DateTimeOffset UtcNow => now;
+        public TimeSpan Elapsed => TimeSpan.Zero;
+    }
+
+    private static int CompletedCount(JsonNode? bucket) => bucket!["completed_count"]!.GetValue<int>();
+
+    private static async Task AddCompletion(PipeClient client, string start, string end)
+    {
+        (await client.SendAsync("CreateManualRun", new JsonObject
+        {
+            ["result"] = "COMPLETED", ["contributes_to_goal"] = true,
+            ["content_id"] = 5, ["job_id"] = 19, ["reason"] = "完成趋势时区验证",
+            ["matched_at_utc"] = start, ["entered_at_utc"] = start, ["ended_at_utc"] = end,
+        })).Require();
+    }
+
+    [Fact]
     public async Task TheCalendarFollowsTheZoneTheDesktopSends()
     {
         await using var fixture = ServerFixture.Start();

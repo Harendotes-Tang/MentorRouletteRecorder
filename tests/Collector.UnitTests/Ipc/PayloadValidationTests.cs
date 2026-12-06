@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Domain.Queries;
@@ -271,5 +272,61 @@ public sealed class PayloadValidationTests
 
         Assert.Equal("attempt_count", sort.Field);
         Assert.Equal(SortDirection.Desc, sort.Direction);
+    }
+
+    private const string DesktopState =
+        "{\"graphics_api\":\"DIRECT3D11\",\"gpu_vendor\":\"NVIDIA\",\"animations\":true," +
+        "\"floating_window\":{\"visible\":true,\"form\":\"MINI\",\"locked\":false}}";
+
+    [Fact]
+    public void DiagnosticsReport_ReadsTheDesktopState()
+    {
+        var request = RequestParsers.DiagnosticsReport(Reader("{\"desktop\":" + DesktopState + "}"));
+
+        Assert.Equal(
+            new DesktopReportState(DesktopGraphicsApi.Direct3d11, DesktopGpuVendor.Nvidia, true,
+                new FloatingWindowState(true, FloatingWindowForm.Mini, false)),
+            request.Desktop);
+    }
+
+    [Fact]
+    public void DiagnosticsReport_WithoutADesktopState_HasNone() =>
+        Assert.Null(RequestParsers.DiagnosticsReport(Reader("{\"overwrite\":true}")).Desktop);
+
+    /// <summary>
+    /// The desktop state lands in a report users attach to a public issue (issue #69), so only the
+    /// declared tokens and flags are accepted, all of them present: no adapter name, no free text.
+    /// </summary>
+    /// <param name="name">Field to change; <c>floating_window.</c> names one inside the window object.</param>
+    /// <param name="value">JSON to put there, or null to leave the field out.</param>
+    /// <param name="field">Field the refusal must name.</param>
+    [Theory]
+    [InlineData("gpu_name", "\"NVIDIA GeForce RTX 4070\"", "payload.desktop.gpu_name")]
+    [InlineData("graphics_api", "\"METAL\"", "payload.desktop.graphics_api")]
+    [InlineData("gpu_vendor", "4318", "payload.desktop.gpu_vendor")]
+    [InlineData("animations", "\"yes\"", "payload.desktop.animations")]
+    [InlineData("animations", null, "payload.desktop.animations")]
+    [InlineData("floating_window", null, "payload.desktop.floating_window")]
+    [InlineData("floating_window.form", "\"FLOATING\"", "payload.desktop.floating_window.form")]
+    [InlineData("floating_window.locked", null, "payload.desktop.floating_window.locked")]
+    [InlineData("floating_window.title", "\"x\"", "payload.desktop.floating_window.title")]
+    public void DiagnosticsReport_WithAnUndeclaredOrMissingDesktopField_IsRefused(
+        string name, string? value, string field)
+    {
+        var desktop = JsonNode.Parse(DesktopState)!.AsObject();
+        var owner = name.StartsWith("floating_window.", StringComparison.Ordinal)
+            ? desktop["floating_window"]!.AsObject()
+            : desktop;
+        var key = name[(name.LastIndexOf('.') + 1)..];
+        if (value is null)
+            owner.Remove(key);
+        else
+            owner[key] = JsonNode.Parse(value);
+
+        var error = Assert.Throws<CollectorException>(() =>
+            RequestParsers.DiagnosticsReport(new PayloadReader(new JsonObject { ["desktop"] = desktop })));
+
+        Assert.Equal(ErrorCodes.BadRequest, error.Code);
+        Assert.Equal(field, error.Field);
     }
 }

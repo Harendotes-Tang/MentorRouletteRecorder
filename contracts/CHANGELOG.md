@@ -1,5 +1,28 @@
 # IPC 契约变更记录 / IPC contract changelog
 
+## 2026-12-06 · 不是游戏自己的连接不再算作游戏连接
+
+- 契约形状不变，`ipc-v1.schema.json` 只改了三个字段的说明，变化的是取值。`CaptureStatus.preexisting_connections` 与
+  `ingress.game_connections`、`ingress.game_connections_now` 不再计入游戏进程中不是游戏自己的连接：
+  连到其他主机 80 / 443 端口的网页连接（连到本机 127.0.0.0/8、::1 的连接照常计入）、游戏进程内的服务端接受的连接
+  （本地端口是游戏进程的监听端口，监听端口取自系统 TCP 表）、游戏进程连到自己服务端的本机连接以及没有建立连接的套接字。`silent_reason` 的标题画面规则（`NONE`）与 `MIDSTREAM` 判定，以及据此开始的
+  `path_recovery`，同样不再因这类连接成立。网卡推荐（`recommended`）与 `network_path` 仍看游戏进程的全部连接；
+  只有推荐中的标题画面规则改为不计这些连接：游戏只有这类连接（例如网页连接只经 IPv6）时按路由推荐网卡，不再不推荐任何网卡
+  （[capture-diagnostics.md](../docs/capture-diagnostics.md) §4、§5.5）。
+
+## 2026-12-06 · 诊断报告记录桌面端界面状态
+
+- `ExportDiagnosticsReport` 新增可选的 `desktop`（`$defs/DiagnosticsDesktopState`）：主窗口的 `graphics_api`、显卡厂商 `gpu_vendor`、
+  界面动画是否开启 `animations`，以及统计浮窗的 `floating_window`（`visible`、`form`、`locked`）。四项与三个子项都必须提供，
+  取值只能是约定的枚举与布尔值，多出字段、未知取值或缺项以 `ERR_BAD_REQUEST` 拒绝。给出时报告新增同名的 `desktop` 一节，
+  省略时报告与此前相同；`report_version` 仍为 2（[capture-diagnostics.md](../docs/capture-diagnostics.md) §9）。
+- 桌面端导出诊断报告时总是携带这一项，内容是用户选定保存位置之后那一刻的状态。早于此项的采集服务以 `ERR_BAD_REQUEST`
+  拒绝时，桌面端去掉 `desktop` 再请求一次。
+
+## 2026-12-06 · 完成趋势按显示时区分桶
+
+- `GetDashboardStats` 新增可选的 `trend_time_zone`。指定后按该时区的历史日期统计日、周、月，桶同时携带当地日期 `start_day` 和 UTC 起点 `start_utc`。省略时继续使用原有 UTC 序列。
+
 ## 2026-12-05 · 已结束自动记录的单条区服更正
 
 - `CorrectRun.changes` 可带 `region_assignment`，同时指定目标 `region` 和 `profile_id`，并提供 `expected_baseline` 与 `baseline_overlap`。

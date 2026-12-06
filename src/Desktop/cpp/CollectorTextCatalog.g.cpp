@@ -21,10 +21,10 @@ const CatalogueEntry kEntries[] = {
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "暂时分不清进出副本的时间。请点「清空校准进度」后重新校准；若仍无进展，请「导出诊断报告」交给维护者。", "calibration.blocker.duty_time_ambiguous"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "进出副本的时间还在检查中。请再完成一次进本、出本，期间在城市间往返传送两次；若仍无进展，请「导出诊断报告」。", "calibration.blocker.duty_time_checking"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "还无法识别当前游戏版本的进出副本。请更新导随记录器，或「导出诊断报告」交给维护者。", "calibration.blocker.duty_unsupported"), .args = ""},
-    {.source = QT_TRANSLATE_NOOP3("CollectorText", "打完这把副本，离开后再回来。", "calibration.blocker.finish_duty"), .args = ""},
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "校准进度已保留。软件还没识别到副本的离开时间。如果你已经出本，照常游戏即可，之后进出副本时会继续校准。", "calibration.blocker.finish_duty"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "暂时无法识别匹配成功的时间。请点「清空校准进度」后重新校准；若仍无进展，请「导出诊断报告」交给维护者。", "calibration.blocker.match_time_unknown"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "还没识别到你进入的副本。请保持软件开启，再进出一次副本，然后回来查看校准进度。", "calibration.blocker.no_duty"), .args = ""},
-    {.source = QT_TRANSLATE_NOOP3("CollectorText", "还没识别到你登录游戏。请保持软件开启，先登录进入游戏。", "calibration.blocker.no_login"), .args = ""},
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "还没识别到区域加载。如果你还在标题画面，请登录游戏。已经进入游戏时，照常游戏即可。", "calibration.blocker.no_login"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "还没识别到这次匹配成功。请等这次匹配成功，进入副本并打完离开，再回来查看校准进度。", "calibration.blocker.no_match"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "还没识别到你申请的随机任务。请在游戏里申请一次随机任务。", "calibration.blocker.no_request"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "这次校准积累的信息太多，已无法继续。请点「清空校准进度」，再照常申请随机任务并进出副本。", "calibration.blocker.overflow"), .args = ""},
@@ -50,7 +50,7 @@ const CatalogueEntry kEntries[] = {
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "离开副本（对应 {entered} 的进本）", "calibration.event.duty_exit_for"), .args = "entered:clock"},
     //: Placeholders: {roulette} a roulette name, already in the interface language. Keep every {placeholder} exactly as written.
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "开始排队：{roulette}", "calibration.event.finder_request"), .args = "roulette:roulette"},
-    {.source = QT_TRANSLATE_NOOP3("CollectorText", "登录游戏", "calibration.event.login"), .args = ""},
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "检测到区域加载", "calibration.event.login"), .args = ""},
     //: Placeholders: {roulette} a roulette name, already in the interface language. Keep every {placeholder} exactly as written.
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "匹配弹窗：{roulette}", "calibration.event.pop"), .args = "roulette:roulette"},
     //: Placeholders: {roulette} a roulette name, already in the interface language; {count} a number. Keep every {placeholder} exactly as written.
@@ -127,7 +127,7 @@ const CatalogueEntry kEntries[] = {
     //: Placeholders: {file} shown as it is. Keep every {placeholder} exactly as written. {file} is the game's version file name, ffxivgame.ver.
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "未能在游戏目录中读取到 {file}，客户端版本未知。", "capture.game.version_file_missing"), .args = "file:text"},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "已连接游戏，但一直读不到有效数据，可能漏掉了连接开始时的信息。可在方便时登出到标题画面再重新登录（不用关闭游戏），让软件尝试捕获新连接。若仍无记录，请导出诊断报告。", "capture.hint.midstream"), .args = ""},
-    {.source = QT_TRANSLATE_NOOP3("CollectorText", "游戏的网络连接中途有过变化（例如开启了加速器或代理），软件还没读到新的游戏数据。请回到标题画面重新登录一次（不用关闭游戏）；重新登录几次仍读不到时，再导出诊断报告。", "capture.hint.midstream_reconnected"), .args = ""},
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "开始监听时没有检测到游戏连接，现在能检测到了，但还读不到有效数据。请保持记录器开启，回到游戏标题画面重新登录。若仍读不到，请导出诊断报告。", "capture.hint.midstream_connected_later"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。", "capture.hint.no_ownership"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "当前监听路径没有收到游戏流量。请在「捕获诊断」重新检测网络路径；仍无法恢复时，请导出诊断报告。", "capture.hint.no_packets"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "正在自动寻找可读取的游戏网络路径，请稍候；暂时无需操作。", "capture.hint.path_recovering"), .args = ""},
@@ -204,10 +204,9 @@ const CatalogueEntry kEntries[] = {
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "仅验证，不自动记录。游戏已有连接，请退出并重新启动游戏，验证将自动继续。", "capture.validation.waiting_restart_connected"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "仅验证，不自动记录。正在等待所选游戏重新启动。若游戏已启动仍未继续，请停止验证，重新检测并选择窗口。", "capture.validation.waiting_restart_selected"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "仅验证，不自动记录。请先停止验证，在总览或捕获诊断页选择游戏窗口后再开始。", "capture.validation.waiting_selection"), .args = ""},
-    {.source = QT_TRANSLATE_NOOP3("CollectorText", "软件开始读取时游戏已经登录，暂时读不到有效游戏数据。这部分游戏过程不会被记录，校准也会显得一直没进展。请保持本软件开启，回到游戏标题画面重新登录，再查看是否恢复记录。", "capture.warning.preexisting"), .args = ""},
-    {.source = QT_TRANSLATE_NOOP3("CollectorText", "游戏的网络连接中途有过变化，软件还读不到这些连接上的数据。请回到标题画面重新登录一次（不用关闭游戏，也不用重启本软件）；重新登录几次仍不行时，再导出诊断报告。", "capture.warning.preexisting_reconnected"), .args = ""},
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "记录器开始监听相应网络路径时，游戏已有连接，这些连接上的数据可能漏记。请保持记录器开启，回到游戏标题画面重新登录。若仍读不到，请导出诊断报告。", "capture.warning.preexisting"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "游戏数据正在读取中，但还没有确认当前游戏版本是否支持。暂时不能自动记录，期间可以先手动记录。", "capture.warning.profile_unverified"), .args = ""},
-    {.source = QT_TRANSLATE_NOOP3("CollectorText", "游戏更新了，需要重新校准。请照常完成随机任务，再按提示核对。校准完成前暂时不能自动记录。", "capture.warning.recalibrating"), .args = ""},
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "当前游戏版本需要校准。请照常完成随机任务，再按提示核对。校准完成前暂时不能自动记录。", "capture.warning.recalibrating"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "正在进行采集验证，验证期间不会自动记录。如需恢复记录，请在捕获诊断页停止验证。", "capture.warning.validation_holds"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "上一次采集验证未能完全结束，正在自动重试收尾，期间不会自动记录。如长时间未恢复，请重新启动本软件。", "capture.warning.validation_releasing"), .args = ""},
     //: Placeholders: {title} shown as it is. Keep every {placeholder} exactly as written. title is the entry's own title, shown as it is.

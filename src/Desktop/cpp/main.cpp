@@ -50,6 +50,7 @@
 #include "GameNames.h"
 #include "ReleaseNotesController.h"
 #include "EvidenceSubmissionController.h"
+#include "ExportController.h"
 #include "Formatters.h"
 #include "IpcBackend.h"
 #include "JobCatalog.h"
@@ -66,11 +67,13 @@
 #include "PipeName.h"
 #include "SingleInstanceGuard.h"
 #include "SpeechPlayer.h"
+#include "StatisticsOverlayController.h"
 #include "TrayController.h"
 #include "TtsService.h"
 #include "workflows/DisplayTimeZoneSync.h"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 
 #include <QApplication>
@@ -82,6 +85,7 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QKeyEvent>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -90,6 +94,7 @@
 #include <QStandardPaths>
 #include <QQuickWindow>
 #include <QScreen>
+#include <rhi/qrhi.h>
 #include <QScopeGuard>
 #include <QSystemTrayIcon>
 #ifdef Q_OS_WIN
@@ -300,6 +305,48 @@ void roundWindowCorners(QQuickWindow *window)
 #else
     Q_UNUSED(window);
 #endif
+}
+
+/// The PCI vendor id of the adapter \a window renders on, kept current from the
+/// render thread, which owns the QRhi: read when the scene graph comes up (again
+/// after a device loss re-creates it) and cleared when it goes. 0 while there is
+/// none, and always with the software renderer. QRhi is Qt's private RHI API,
+/// which only this executable links.
+std::shared_ptr<std::atomic<quint64>> trackGpuVendor(QQuickWindow *window)
+{
+    auto vendor = std::make_shared<std::atomic<quint64>>(0);
+    const auto read = [window, vendor] {
+        const QRhi *rhi = window->rhi();
+        vendor->store(rhi ? rhi->driverInfo().vendorId : 0);
+    };
+    QObject::connect(window, &QQuickWindow::sceneGraphInitialized, window, read, Qt::DirectConnection);
+    QObject::connect(window, &QQuickWindow::sceneGraphInvalidated, window,
+                     [vendor] { vendor->store(0); }, Qt::DirectConnection);
+    if (window->isSceneGraphInitialized()) // Not expected: it starts once the event loop runs.
+        read();
+    return vendor;
+}
+
+/// What 导出诊断报告 states about this Desktop (issue #69): how the main window
+/// draws, whether animations run and whether the 统计浮窗 sits over the game.
+/// Read when the report is exported; ExportController::describeDesktop turns it
+/// into tokens.
+mr::DesktopReportReading readDesktopReport(QQuickWindow *window, quint64 gpuVendorId,
+                                           const mr::StatisticsOverlayController *overlay,
+                                           bool reduceMotion)
+{
+    mr::DesktopReportReading reading;
+    reading.animations = !reduceMotion;
+    reading.gpuVendorId = gpuVendorId;
+    // Valid on this thread at any time, before the scene graph is up included.
+    if (window)
+        reading.graphicsApi = window->rendererInterface()->graphicsApi();
+    if (overlay) {
+        reading.floatingWindowVisible = overlay->visible();
+        reading.floatingWindowMini = overlay->form() == QLatin1String("mini");
+        reading.floatingWindowLocked = overlay->locked();
+    }
+    return reading;
 }
 
 /// Keep the independent warning inside its screen's exact work area, including
@@ -1370,6 +1417,13 @@ int main(int argc, char *argv[])
 
     roundWindowCorners(window);
     trackRecordingWarningWorkArea(window);
+    controller.setDiagnosticsDesktopState(
+        [mainWindow = QPointer<QQuickWindow>(window), gpuVendor = trackGpuVendor(window), &controller,
+         qmlRuntime = QPointer<mr::QmlRuntime>(runtime)] {
+            return mr::ExportController::describeDesktop(
+                readDesktopReport(mainWindow, gpuVendor->load(), controller.statisticsOverlay(),
+                                  qmlRuntime && qmlRuntime->reduceMotion()));
+        });
 
     if (parser.isSet(speechPreviewOption)) {
         // After the mock's speech settings and status have arrived.

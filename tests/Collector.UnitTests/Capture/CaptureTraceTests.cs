@@ -506,10 +506,12 @@ public sealed class CaptureTraceTests
     {
         var selected = IPAddress.Parse("10.0.0.2");
         var unrelated = IPAddress.Parse("127.0.0.1");
+        // Both are connected: a row without a remote end is a socket, not a connection (2026-12-06).
+        var server = ToMachinaAddress(IPAddress.Parse("203.0.113.30"));
         var connections = new[]
         {
-            new TCPConnection { LocalIP = ToMachinaAddress(selected), LocalPort = 50000 },
-            new TCPConnection { LocalIP = ToMachinaAddress(unrelated), LocalPort = 50001 },
+            new TCPConnection { LocalIP = ToMachinaAddress(selected), LocalPort = 50000, RemoteIP = server, RemotePort = 55025 },
+            new TCPConnection { LocalIP = ToMachinaAddress(unrelated), LocalPort = 50001, RemoteIP = server, RemotePort = 55025 },
         };
 
         var probe = typeof(CaptureTraceRunner).Assembly.GetType(

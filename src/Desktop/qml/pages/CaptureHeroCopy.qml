@@ -33,7 +33,7 @@ QtObject {
     readonly property bool silent: Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent
                                    || Runtime.app.recording.silent
     readonly property string recordingState: Runtime.app.recording.state
-    readonly property bool recovering: Runtime.app.recording.recovering
+    readonly property bool recovering: copy.chain ? copy.chain.recovering : Runtime.app.recording.recovering
     // A 采证 round holds the capture: the formal recording is paused on purpose
     // until it stops (review K2-4).
     readonly property bool observing: copy.recordingState === "observing" || Runtime.app.validationActive
@@ -131,9 +131,7 @@ QtObject {
         case "recovering":
             return qsTr("正在自动寻找游戏网络路径")
         case "silent":
-            return Runtime.app.captureMidstreamSuspected ? qsTr("已连接游戏，但还读不到游戏数据")
-                 : Runtime.app.captureSilent ? qsTr("正在读取游戏数据，但还没有识别成功")
-                 : qsTr("正在监听，但还没有收到游戏数据")
+            return Runtime.app.captureMidstreamSuspected ? qsTr("已连接游戏，但还读不到游戏数据") : copy.badge
         case "calibration":
             return copy.calibration.headline()
         case "waiting":
@@ -175,7 +173,7 @@ QtObject {
             // recording controller chose for this silent_reason.
             return copy.withoutPagePointer(Runtime.app.captureHealthText || Runtime.app.recording.message)
         case "recovering":
-            return copy.withoutPagePointer(Runtime.app.recording.message)
+            return copy.withoutPagePointer(Runtime.app.captureHealthText || Runtime.app.recording.message)
         case "calibration":
             return copy.calibration.explanation()
         case "waiting":

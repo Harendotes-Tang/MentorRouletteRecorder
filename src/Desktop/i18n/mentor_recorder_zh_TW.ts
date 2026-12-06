@@ -67,20 +67,12 @@
 <context>
     <name>CalibrationCard</name>
     <message>
-        <source>最近检测到登录：%1</source>
-        <translation>最近偵測到登入：%1</translation>
+        <source>最近检测到区域加载：%1</source>
+        <translation>最近偵測到區域載入：%1</translation>
     </message>
     <message>
         <source>最近检测到进本：%1</source>
         <translation>最近偵測到進本：%1</translation>
-    </message>
-    <message>
-        <source>你已重新登录，之前的校准进度还在。软件还没识别到上次副本的离开时间，之后正常进出副本时会继续校准。</source>
-        <translation>你已重新登入，先前的校準進度仍在。軟體還沒辨識到上次副本的離開時間，之後正常進出副本時會繼續校準。</translation>
-    </message>
-    <message>
-        <source>软件还没识别到这次副本的离开时间。如果你已经出本，照常游戏即可，之后进出副本时会继续校准。</source>
-        <translation>軟體還沒辨識到這次副本的離開時間。如果你已經出本，照常遊戲即可，之後進出副本時會繼續校準。</translation>
     </message>
     <message>
         <source>排本</source>
@@ -226,12 +218,12 @@
         <translation>共享校準已通過檢查，同意使用後就能開始記錄。</translation>
     </message>
     <message>
-        <source>启动游戏后会重新校准</source>
-        <translation>啟動遊戲後會重新校準</translation>
+        <source>启动游戏后会开始校准</source>
+        <translation>啟動遊戲後會開始校準</translation>
     </message>
     <message>
-        <source>游戏更新了，正在重新校准</source>
-        <translation>遊戲更新了，正在重新校準</translation>
+        <source>正在校准当前游戏版本</source>
+        <translation>正在校準目前的遊戲版本</translation>
     </message>
     <message>
         <source>共享校准已通过登录检查，之后还会继续核对排本和进本。启动游戏后会自动继续，无需操作。</source>
@@ -278,8 +270,16 @@
         <translation>目前的遊戲版本還需要校準。啟動遊戲後，照常完成隨機任務，再依提示核對。校準完成前暫時無法自動記錄。</translation>
     </message>
     <message>
-        <source>软件需要重新识别排本、匹配和进出副本。先照常完成一次随机任务，再按提示核对。校准完成前暂时不能自动记录。</source>
-        <translation>軟體需要重新辨識排本、配對和進出副本。先照常完成一次隨機任務，再依提示核對。校準完成前暫時無法自動記錄。</translation>
+        <source>软件正在识别排本、匹配和进出副本。请照常完成一次随机任务，再按提示核对。校准完成前暂时不能自动记录。</source>
+        <translation>軟體正在辨識排本、配對及進出副本。請照常完成一次隨機任務，再依提示核對。校準完成前暫時無法自動記錄。</translation>
+    </message>
+    <message>
+        <source>等待游戏数据以开始校准</source>
+        <translation>等待遊戲資料以開始校準</translation>
+    </message>
+    <message>
+        <source>正在等待接收游戏数据。开始校准后会显示下一步，校准完成前暂时不能自动记录。</source>
+        <translation>正在等待接收遊戲資料。開始校準後會顯示下一步，校準完成前暫時無法自動記錄。</translation>
     </message>
 </context>
 <context>
@@ -475,8 +475,8 @@
         <translation>副本搜尋器操作（舊名）</translation>
     </message>
     <message>
-        <source>登录进入游戏</source>
-        <translation>登入遊戲</translation>
+        <source>检测到区域加载</source>
+        <translation>偵測到區域載入</translation>
     </message>
     <message>
         <source>排本登记</source>
@@ -507,8 +507,8 @@
         <translation>換區（傳送或其他）</translation>
     </message>
     <message>
-        <source>这条连接上的第一次区域加载。</source>
-        <translation>這條連線上的第一次區域載入。</translation>
+        <source>这条连接上首次观测到的区域加载。</source>
+        <translation>這條連線上首次觀測到的區域載入。</translation>
     </message>
     <message>
         <source>候选报文：你在这个时刻点了“开始排本”吗？</source>
@@ -946,8 +946,8 @@
         <translation>等待遊戲啟動 · 請檢視「共享校準」中的進度</translation>
     </message>
     <message>
-        <source>等待游戏启动 · 当前安装的游戏版本需要重新校准</source>
-        <translation>等待遊戲啟動 · 目前安裝的遊戲版本需要重新校準</translation>
+        <source>等待游戏启动 · 当前安装的游戏版本需要校准</source>
+        <translation>等待遊戲啟動 · 目前安裝的遊戲版本需要校準</translation>
     </message>
     <message>
         <source>等待游戏启动 · 当前安装的游戏版本暂不支持自动记录</source>
@@ -962,12 +962,12 @@
         <translation>校準遇到問題，請檢視「本機校準」</translation>
     </message>
     <message>
-        <source>游戏和网卡已连接 · 正在重新校准</source>
-        <translation>遊戲和網路卡已連線 · 正在重新校準</translation>
+        <source>正在校准 · 进度见「本机校准」</source>
+        <translation>正在校準 · 請在「本機校準」檢視進度</translation>
     </message>
     <message>
-        <source>正在重新校准 · 进度见「本机校准」</source>
-        <translation>正在重新校準 · 進度見「本機校準」</translation>
+        <source>等待开始校准 · 进度见「本机校准」</source>
+        <translation>等待開始校準 · 請在「本機校準」檢視進度</translation>
     </message>
     <message>
         <source>正在检查当前游戏版本能否自动记录…</source>
@@ -998,8 +998,8 @@
         <translation>正在啟動監聽…</translation>
     </message>
     <message>
-        <source>已连接游戏，但还读不到游戏数据 · 请查看上方说明</source>
-        <translation>已連線到遊戲，但還讀不到遊戲資料 · 請檢視上方說明</translation>
+        <source>暂时读不到游戏数据 · 请查看上方说明</source>
+        <translation>暫時讀不到遊戲資料 · 請檢視上方說明</translation>
     </message>
     <message>
         <source>正在采证 · 停止采证后恢复自动记录</source>
@@ -1154,8 +1154,8 @@
         <translation>進度見下方本機校準</translation>
     </message>
     <message>
-        <source>启动游戏后重新校准</source>
-        <translation>啟動遊戲後重新校準</translation>
+        <source>启动游戏后开始校准</source>
+        <translation>啟動遊戲後開始校準</translation>
     </message>
     <message>
         <source>正在核对</source>
@@ -1323,14 +1323,6 @@
     <message>
         <source>已连接游戏，但还读不到游戏数据</source>
         <translation>已連線到遊戲，但還讀不到遊戲資料</translation>
-    </message>
-    <message>
-        <source>正在读取游戏数据，但还没有识别成功</source>
-        <translation>正在讀取遊戲資料，但還沒有辨識成功</translation>
-    </message>
-    <message>
-        <source>正在监听，但还没有收到游戏数据</source>
-        <translation>正在監聽，但還沒有收到遊戲資料</translation>
     </message>
     <message>
         <source>暂时不会自动记录</source>
@@ -1680,8 +1672,8 @@
         <translation>無有效封包</translation>
     </message>
     <message>
-        <source>需回到标题画面重新登录</source>
-        <translation>需回到標題畫面重新登入</translation>
+        <source>请查看上方说明</source>
+        <translation>請檢視上方說明</translation>
     </message>
     <message>
         <source>链路已观察报文</source>
@@ -1754,6 +1746,14 @@
     <message>
         <source>注入式 hook %1 · 读取游戏可执行文件 %2</source>
         <translation>注入式 hook %1 · 讀取遊戲執行檔 %2</translation>
+    </message>
+    <message>
+        <source>自动寻找网络路径</source>
+        <translation>自動尋找網路路徑</translation>
+    </message>
+    <message>
+        <source>请稍候，暂时无需操作</source>
+        <translation>請稍候，暫時無需操作</translation>
     </message>
 </context>
 <context>
@@ -2549,9 +2549,9 @@ SHA256：%3</translation>
         <translation>還無法辨識目前遊戲版本的進出副本。請更新導隨記錄器，或「匯出診斷報告」交給維護者。</translation>
     </message>
     <message>
-        <source>打完这把副本，离开后再回来。</source>
+        <source>校准进度已保留。软件还没识别到副本的离开时间。如果你已经出本，照常游戏即可，之后进出副本时会继续校准。</source>
         <comment>calibration.blocker.finish_duty</comment>
-        <translation>打完這場副本，離開後再回來。</translation>
+        <translation>校準進度已保留。軟體還沒辨識到副本的離開時間。如果你已經離開副本，照常遊戲即可，之後進出副本時會繼續校準。</translation>
     </message>
     <message>
         <source>暂时无法识别匹配成功的时间。请点「清空校准进度」后重新校准；若仍无进展，请「导出诊断报告」交给维护者。</source>
@@ -2564,9 +2564,9 @@ SHA256：%3</translation>
         <translation>還沒辨識到你進入的副本。請保持軟體開啟，再進出一次副本，然後回來查看校準進度。</translation>
     </message>
     <message>
-        <source>还没识别到你登录游戏。请保持软件开启，先登录进入游戏。</source>
+        <source>还没识别到区域加载。如果你还在标题画面，请登录游戏。已经进入游戏时，照常游戏即可。</source>
         <comment>calibration.blocker.no_login</comment>
-        <translation>還沒辨識到你登入遊戲。請保持軟體開啟，先登入遊戲。</translation>
+        <translation>還沒辨識到區域載入。如果你還在標題畫面，請登入遊戲。已經進入遊戲時，照常遊戲即可。</translation>
     </message>
     <message>
         <source>还没识别到这次匹配成功。请等这次匹配成功，进入副本并打完离开，再回来查看校准进度。</source>
@@ -2663,9 +2663,9 @@ SHA256：%3</translation>
         <translation>開始排隊：{roulette}</translation>
     </message>
     <message>
-        <source>登录游戏</source>
+        <source>检测到区域加载</source>
         <comment>calibration.event.login</comment>
-        <translation>登入遊戲</translation>
+        <translation>偵測到區域載入</translation>
     </message>
     <message>
         <source>匹配弹窗：{roulette}</source>
@@ -2897,9 +2897,9 @@ SHA256：%3</translation>
         <translation>已連線遊戲，但一直讀不到有效資料，可能漏掉了連線開始時的資訊。可在方便時登出到標題畫面再重新登入（不用關閉遊戲），讓軟體嘗試擷取新連線。若仍無記錄，請匯出診斷報告。</translation>
     </message>
     <message>
-        <source>游戏的网络连接中途有过变化（例如开启了加速器或代理），软件还没读到新的游戏数据。请回到标题画面重新登录一次（不用关闭游戏）；重新登录几次仍读不到时，再导出诊断报告。</source>
-        <comment>capture.hint.midstream_reconnected</comment>
-        <translation>遊戲的網路連線中途有過變化（例如開啟了加速器或代理），軟體還沒讀到新的遊戲資料。請回到標題畫面重新登入一次（不用關閉遊戲）；重新登入幾次仍讀不到時，再匯出診斷報告。</translation>
+        <source>开始监听时没有检测到游戏连接，现在能检测到了，但还读不到有效数据。请保持记录器开启，回到游戏标题画面重新登录。若仍读不到，请导出诊断报告。</source>
+        <comment>capture.hint.midstream_connected_later</comment>
+        <translation>開始監聽時未偵測到遊戲連線，目前已偵測到連線，但仍讀不到有效資料。請保持記錄器開啟，回到遊戲標題畫面重新登入。若仍讀不到，請匯出診斷報告。</translation>
     </message>
     <message>
         <source>看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。</source>
@@ -3228,14 +3228,9 @@ SHA256：%3</translation>
         <translation>僅驗證，不自動記錄。請先停止驗證，在總覽或擷取診斷頁選擇遊戲視窗後再開始。</translation>
     </message>
     <message>
-        <source>软件开始读取时游戏已经登录，暂时读不到有效游戏数据。这部分游戏过程不会被记录，校准也会显得一直没进展。请保持本软件开启，回到游戏标题画面重新登录，再查看是否恢复记录。</source>
+        <source>记录器开始监听相应网络路径时，游戏已有连接，这些连接上的数据可能漏记。请保持记录器开启，回到游戏标题画面重新登录。若仍读不到，请导出诊断报告。</source>
         <comment>capture.warning.preexisting</comment>
-        <translation>軟體開始讀取時遊戲已經登入，暫時讀不到有效的遊戲資料。這段遊戲過程不會被記錄，校準也會顯得一直沒有進展。請保持本軟體開啟，回到遊戲標題畫面重新登入，再查看是否恢復記錄。</translation>
-    </message>
-    <message>
-        <source>游戏的网络连接中途有过变化，软件还读不到这些连接上的数据。请回到标题画面重新登录一次（不用关闭游戏，也不用重启本软件）；重新登录几次仍不行时，再导出诊断报告。</source>
-        <comment>capture.warning.preexisting_reconnected</comment>
-        <translation>遊戲的網路連線中途有過變化，軟體還讀不到這些連線上的資料。請回到標題畫面重新登入一次（不用關閉遊戲，也不用重新啟動本軟體）；重新登入幾次仍不行時，再匯出診斷報告。</translation>
+        <translation>記錄器開始監聽相應網路路徑時，遊戲已有連線，這些連線上的資料可能漏記。請保持記錄器開啟，回到遊戲標題畫面重新登入。若仍讀不到，請匯出診斷報告。</translation>
     </message>
     <message>
         <source>游戏数据正在读取中，但还没有确认当前游戏版本是否支持。暂时不能自动记录，期间可以先手动记录。</source>
@@ -3243,9 +3238,9 @@ SHA256：%3</translation>
         <translation>遊戲資料正在讀取中，但還沒有確認目前的遊戲版本是否支援。暫時無法自動記錄，期間可以先手動記錄。</translation>
     </message>
     <message>
-        <source>游戏更新了，需要重新校准。请照常完成随机任务，再按提示核对。校准完成前暂时不能自动记录。</source>
+        <source>当前游戏版本需要校准。请照常完成随机任务，再按提示核对。校准完成前暂时不能自动记录。</source>
         <comment>capture.warning.recalibrating</comment>
-        <translation>遊戲更新了，需要重新校準。請照常完成隨機任務，再依提示核對。校準完成前暫時無法自動記錄。</translation>
+        <translation>目前的遊戲版本需要校準。請照常完成隨機任務，再依提示核對。校準完成前暫時無法自動記錄。</translation>
     </message>
     <message>
         <source>正在进行采集验证，验证期间不会自动记录。如需恢复记录，请在捕获诊断页停止验证。</source>
@@ -5596,8 +5591,8 @@ SHA256：%3</translation>
         <translation>可能錯過了連線的開頭，暫時無法確認自動記錄</translation>
     </message>
     <message>
-        <source>正在接收网络数据，但尚未识别出游戏消息</source>
-        <translation>正在接收網路資料，但尚未辨識出遊戲訊息</translation>
+        <source>暂时读不到可识别的游戏数据</source>
+        <translation>暫時讀不到可辨識的遊戲資料</translation>
     </message>
     <message>
         <source>查看捕获诊断</source>
@@ -6429,6 +6424,18 @@ SHA256：%3</translation>
     <message>
         <source>结束</source>
         <translation>結束</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln 个提醒</source>
+        <translation>
+            <numerusform>%Ln 個提醒</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln 个宏</source>
+        <translation>
+            <numerusform>%Ln 個巨集</numerusform>
+        </translation>
     </message>
     <message>
         <source>全部</source>
@@ -7434,10 +7441,6 @@ SHA256：%3</translation>
         <translation>工作流程尚未完成。可繼續查詢或查看執行。</translation>
     </message>
     <message>
-        <source>工作流已完成，正在等待共享库刷新。</source>
-        <translation>工作流程已完成，正在等待共享庫重新整理。</translation>
-    </message>
-    <message>
         <source>共享库已显示新的核验状态。</source>
         <translation>共享庫已顯示新的核驗狀態。</translation>
     </message>
@@ -7468,6 +7471,14 @@ SHA256：%3</translation>
     <message>
         <source>已停止查询。可在 GitHub 查看运行，刷新共享库确认条目状态。</source>
         <translation>已停止查詢。可在 GitHub 查看執行紀錄，重新整理共享庫確認條目狀態。</translation>
+    </message>
+    <message>
+        <source>工作流已完成，正在等待共享库刷新，可能要几分钟。</source>
+        <translation>工作流程已完成，正在等待共享庫更新，可能要幾分鐘。</translation>
+    </message>
+    <message>
+        <source>工作流已完成，但共享库还没显示新的核验状态（GitHub 的缓存可能要几分钟），请稍后点「刷新」。</source>
+        <translation>工作流程已完成，但共享庫還沒顯示新的核驗狀態（GitHub 的快取可能要幾分鐘），請稍後點「重新整理」。</translation>
     </message>
     <message>
         <source>记录服务正忙，这次核验没有提交，请稍后再试。</source>
@@ -7508,6 +7519,10 @@ SHA256：%3</translation>
     <message>
         <source>没有符合条件的条目</source>
         <translation>沒有符合條件的條目</translation>
+    </message>
+    <message>
+        <source>%1，等待共享库刷新 · 公开修订 %2</source>
+        <translation>%1，等待共享庫更新 · 公開修訂 %2</translation>
     </message>
     <message>
         <source>%1 · 公开修订 %2</source>
@@ -12099,6 +12114,29 @@ SHA256：%3</translation>
     </message>
 </context>
 <context>
+    <name>OverlayJobsModule</name>
+    <message>
+        <source>未知</source>
+        <translation>未知</translation>
+    </message>
+    <message>
+        <source>%1 · 尝试 %2 次（%3）</source>
+        <translation>%1 · 嘗試 %2 次（%3）</translation>
+    </message>
+    <message>
+        <source>暂无统计</source>
+        <translation>暫無統計</translation>
+    </message>
+    <message>
+        <source>后台服务未连接</source>
+        <translation>後台服務未連線</translation>
+    </message>
+    <message>
+        <source>读取中…</source>
+        <translation>讀取中…</translation>
+    </message>
+</context>
+<context>
     <name>OverlayMiniBar</name>
     <message>
         <source>锁定位置和大小，鼠标穿透；在主窗口或托盘解锁</source>
@@ -12136,29 +12174,6 @@ SHA256：%3</translation>
     <message>
         <source>累计进度</source>
         <translation>累計進度</translation>
-    </message>
-</context>
-<context>
-    <name>OverlayRolesModule</name>
-    <message>
-        <source>职能占比 · 尝试</source>
-        <translation>職能占比 · 嘗試</translation>
-    </message>
-    <message>
-        <source>%1 · 尝试 %2 次（%3）</source>
-        <translation>%1 · 嘗試 %2 次（%3）</translation>
-    </message>
-    <message>
-        <source>暂无统计</source>
-        <translation>暫無統計</translation>
-    </message>
-    <message>
-        <source>后台服务未连接</source>
-        <translation>後台服務未連線</translation>
-    </message>
-    <message>
-        <source>读取中…</source>
-        <translation>讀取中…</translation>
     </message>
 </context>
 <context>
@@ -14778,12 +14793,12 @@ SHA256：%3</translation>
         <translation>背景服務執行中（沿用之前啟動的）</translation>
     </message>
     <message>
-        <source>游戏已连接，但暂时读不到有效数据。请登出到标题画面再重新登录一次（不用关闭游戏）。</source>
-        <translation>遊戲已連線，但暫時讀不到有效資料。請登出到標題畫面再重新登入一次（不用關閉遊戲）。</translation>
+        <source>暂时读不到可识别的游戏数据。</source>
+        <translation>暫時讀不到可辨識的遊戲資料。</translation>
     </message>
     <message>
-        <source>正在读取游戏数据，但还没有识别成功，失败次数仍在增加。暂时不能自动记录。请查看「捕获诊断」，也可以回到游戏标题画面后重新登录。</source>
-        <translation>正在讀取遊戲資料，但還沒有辨識成功，失敗次數仍在增加。暫時無法自動記錄。請檢視「擷取診斷」，也可以回到遊戲標題畫面後重新登入。</translation>
+        <source>尚未识别到有效的游戏数据，已记录到解码失败。暂时不能自动记录。请查看「捕获诊断」。</source>
+        <translation>尚未辨識到有效的遊戲資料，已記錄到解碼失敗。暫時無法自動記錄。請檢視「擷取診斷」。</translation>
     </message>
     <message>
         <source>当前后台服务不支持这些设置，请更新软件后重试。</source>
@@ -15096,16 +15111,16 @@ SHA256：%3</translation>
         <translation>暫時讀不到遊戲資料，正在重試。%1 請檢視「擷取診斷」。</translation>
     </message>
     <message>
-        <source>游戏更新了，需要重新校准。%1</source>
-        <translation>遊戲更新了，需要重新校準。%1</translation>
+        <source>当前游戏版本需要校准。%1</source>
+        <translation>目前的遊戲版本需要校準。%1</translation>
     </message>
     <message>
         <source>共享校准已通过检查。请在「捕获诊断」的「共享校准」中阅读说明，点「同意，开始记录」。</source>
         <translation>共享校準已通過檢查。請在「擷取診斷」的「共享校準」中閱讀說明，再點「同意，開始記錄」。</translation>
     </message>
     <message>
-        <source>游戏更新了，正在重新校准。请照常完成随机任务，再按提示核对。完成前暂时不能自动记录。</source>
-        <translation>遊戲更新了，正在重新校準。請照常完成隨機任務，再依提示核對。完成前暫時無法自動記錄。</translation>
+        <source>正在校准当前游戏版本。请照常完成随机任务，再按提示核对。完成前暂时不能自动记录。</source>
+        <translation>正在校準目前的遊戲版本。請照常完成隨機任務，再依提示核對。完成前暫時無法自動記錄。</translation>
     </message>
     <message>
         <source>还差最后一步：核对 %1 件事，就能开始自动记录。</source>
@@ -15120,12 +15135,8 @@ SHA256：%3</translation>
         <translation>%1 請檢視「擷取診斷」。</translation>
     </message>
     <message>
-        <source>软件开始读取时游戏已经登录，暂时读不到游戏数据。请回到标题画面重新登录，或先开本软件再开游戏。</source>
-        <translation>軟體開始讀取時遊戲已經登入，暫時讀不到遊戲資料。請回到標題畫面重新登入，或先開啟本軟體再開啟遊戲。</translation>
-    </message>
-    <message>
-        <source>所选网卡上没有游戏流量（可能在用加速器/VPN），请在「捕获诊断」点「重新检测网卡」，再按网卡提示操作。</source>
-        <translation>所選的網路卡上沒有遊戲流量（可能正在使用加速器/VPN），請在「擷取診斷」點「重新偵測網路卡」，再依網路卡提示操作。</translation>
+        <source>当前监听路径暂未收到游戏流量。请在「捕获诊断」点「重新检测网卡」，再按网卡提示操作。</source>
+        <translation>目前的監聽路徑尚未收到遊戲流量。請在「擷取診斷」點「重新偵測網路卡」，再依網路卡提示操作。</translation>
     </message>
     <message>
         <source>正在监听，但还没有收到可识别的游戏数据。</source>

@@ -54,17 +54,33 @@ private slots:
         QCOMPARE(c.state(), QStringLiteral("listening"));
         QVERIFY(!c.blocked());
     }
+    void recoveryClearsAnEarlierCaptureIncidentWithoutANewPopup_data() {
+        QTest::addColumn<bool>("settingsPending");
+        QTest::newRow("normal-poll") << false;
+        QTest::newRow("settings-pending") << true;
+    }
     void recoveryClearsAnEarlierCaptureIncidentWithoutANewPopup() {
+        QFETCH(bool, settingsPending);
         RecordingBackend b; b.capture["silent_reason"] = "MIDSTREAM";
+        b.capture["npcap_installed"] = true;
+        b.capture["hint"] = QStringLiteral("请重新登录游戏。");
         mr::AutomaticRecordingController c(&b); c.refresh();
         QVERIFY(c.pendingAlert());
         QSignalSpy alerts(&c, &mr::AutomaticRecordingController::incidentRaised);
         b.capture["path_recovery"] = QJsonObject{{"state", "RECOVERING"}};
+        b.holdSettings = settingsPending;
         c.refresh();
+        if (settingsPending) {
+            QVERIFY(b.heldSettings);
+            c.observeCapture(b.capture.toVariantMap());
+        }
         QVERIFY(c.recovering());
         QVERIFY(!c.blocked());
         QVERIFY(!c.pendingAlert());
+        QVERIFY(!c.message().contains(QStringLiteral("重新登录")));
         QCOMPARE(alerts.count(), 0);
+        if (settingsPending)
+            b.heldSettings->succeed(b.settings);
     }
     void aFailedRecoveryWithoutASilentVerdictCannotTurnGreen() {
         RecordingBackend b; b.capture["silent_reason"] = "NONE";
@@ -105,7 +121,8 @@ private slots:
         mr::AutomaticRecordingController c(&b); c.refresh();
         QVERIFY(c.blocked());
         QVERIFY(!c.recovering());
-        QVERIFY(c.message().contains(QStringLiteral("回到标题画面重新登录")));
+        QVERIFY(c.message().contains(QStringLiteral("还没有收到可识别的游戏数据")));
+        QVERIFY(!c.message().contains(QStringLiteral("重新登录")));
     }
     void recoveryBlocksCalibrationInputWithoutDispatchingDutyInstructions() {
         RecordingBackend b;
