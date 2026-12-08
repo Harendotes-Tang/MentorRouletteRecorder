@@ -236,18 +236,20 @@ endforeach()
 # statistics/ - the statistics float, achievement progress and dungeon composition.
 # CharacterProfiles: 角色档案 through Runtime.app against the MockBackend - visibility, per-profile
 #   progress, baselineProfileId, 改到角色 and the finished-run announcement.
+# OverlayDutyNotes: the float's 提醒与宏 module and its 攻略 button.
 # The float switches the real interface language in place, so the shipping catalogues are
 # compiled into this executable instead of silently falling back to Chinese when
 # LanguageManager cannot find the application's resource.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopStatisticsTests
     SUITES StatsRowsModel StatisticsOverlay StatisticsOverlayRange DungeonComposition DungeonChartDisplay AchievementProgress
-           CharacterProfiles
+           CharacterProfiles OverlayDutyNotes
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 mr_desktop_test_translations(MentorRecorderDesktopStatisticsTests
     LRELEASE_TARGET MentorRecorderStatisticsTestTranslations RESOURCE statistics_test_i18n FOLDER statistics-i18n
     LANGUAGES en ja zh_TW)
-foreach(suite IN ITEMS StatsRowsModel StatisticsOverlay StatisticsOverlayRange AchievementProgress CharacterProfiles)
+foreach(suite IN ITEMS StatsRowsModel StatisticsOverlay StatisticsOverlayRange AchievementProgress
+                       CharacterProfiles OverlayDutyNotes)
     mr_desktop_suite_test(MentorRecorderDesktopStatisticsTests ${suite})
 endforeach()
 foreach(suite IN ITEMS DungeonComposition DungeonChartDisplay)

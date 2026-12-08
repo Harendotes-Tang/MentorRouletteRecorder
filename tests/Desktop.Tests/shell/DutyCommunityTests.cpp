@@ -45,7 +45,6 @@ private Q_SLOTS:
     void withdrawalRequiresOnePublishingAccount();
     void communityDirectorySetsTheRangeAndGroupsTheList();
     void communityTextRulesMatchThePublisher();
-    void overlayGuideTipSaysWhereItGoes();
 public:
     Q_INVOKABLE void rememberUrl(const QUrl &url) { opened << url; }
     QList<QUrl> opened;
@@ -963,21 +962,6 @@ void DutyCommunityTests::communityTextRulesMatchThePublisher()
                  qPrintable(item.at(0).toString() + (item.at(1).toBool() ? QStringLiteral(" (multi-line)")
                                                                           : QStringLiteral(" (single line)"))));
     }
-}
-
-// The float's 攻略 button is an icon alone, so its tooltip is the sentence that says where it
-// goes, not the caption with an arrow a text button shows (audit 2026-11-26 L3-1).
-void DutyCommunityTests::overlayGuideTipSaysWhereItGoes()
-{
-    Scene scene;
-    scene.backend.setLiveMode(mr::MockBackend::LiveMode::None);
-    QVERIFY2(scene.create(), qPrintable(scene.errors));
-    scene.overlay()->toggleModule(QStringLiteral("current_duty"));
-    QVERIFY(scene.showFloating());
-    QTRY_VERIFY(scene.item(QStringLiteral("floatingDutyGuide"), true));
-    QCOMPARE(scene.item(QStringLiteral("floatingDutyGuide"), true)->property("tip").toString(),
-             QString::fromUtf8("在浏览器打开「新大陆见闻录」的攻略目录"));
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
 MR_DESKTOP_TEST_SUITE(DutyCommunity)

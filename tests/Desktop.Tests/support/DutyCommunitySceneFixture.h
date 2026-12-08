@@ -61,6 +61,20 @@ inline void openListGroups(QObject *dialog)
     }
 }
 
+/// The main window active and nothing else asking for the keyboard: the mock reports automatic
+/// recording as blocked, and its modal 无法自动记录 alert (and, once that closes, the separate
+/// warning window) would take it.
+inline bool activateMainWindow(Scene &scene)
+{
+    QMetaObject::invokeMethod(scene.root.get(), "acknowledgeRecordingWarning");
+    QObject *alert = scene.root->findChild<QObject *>(QStringLiteral("automaticRecordingAlert"));
+    if (!alert) return false;
+    QMetaObject::invokeMethod(alert, "close");
+    if (!QTest::qWaitFor([alert] { return !alert->property("visible").toBool(); })) return false;
+    scene.mainWindow()->requestActivate();
+    return QTest::qWaitForWindowActive(scene.mainWindow());
+}
+
 /// The community dialog opened from the dashboard with its mock entries loaded.
 inline QObject *openCommunityDialog(Scene &scene)
 {

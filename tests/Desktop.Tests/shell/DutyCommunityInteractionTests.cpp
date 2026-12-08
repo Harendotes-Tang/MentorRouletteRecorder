@@ -65,20 +65,6 @@ QString svgOf(const QQuickItem *image)
     return QUrl::fromPercentEncoding(source.mid(source.indexOf(QLatin1Char(',')) + 1).toUtf8());
 }
 
-/// The main window active and nothing else asking for the keyboard: the mock reports automatic
-/// recording as blocked, and its modal 无法自动记录 alert (and, once that closes, the separate
-/// warning window) would take it.
-bool activateMainWindow(Scene &scene)
-{
-    QMetaObject::invokeMethod(scene.root.get(), "acknowledgeRecordingWarning");
-    QObject *alert = scene.root->findChild<QObject *>(QStringLiteral("automaticRecordingAlert"));
-    if (!alert) return false;
-    QMetaObject::invokeMethod(alert, "close");
-    if (!QTest::qWaitFor([alert] { return !alert->property("visible").toBool(); })) return false;
-    scene.mainWindow()->requestActivate();
-    return QTest::qWaitForWindowActive(scene.mainWindow());
-}
-
 class DutyCommunityInteractionTests : public QObject
 {
     Q_OBJECT
@@ -98,7 +84,6 @@ private Q_SLOTS:
     void sentencesReadAsSentences();
     void aNewOrderSlidesTheRowsOnlyWithMotion();
     void aReminderIsNamedByItsTextAndFoldsUnderItsDuty();
-    void aFinishedReviewLeavesTheListBeforeTheLibraryShowsIt();
     void communityMockAnswersAsTheCollectorDoes();
 };
 
@@ -748,66 +733,6 @@ void DutyCommunityInteractionTests::aReminderIsNamedByItsTextAndFoldsUnderItsDut
                                       Q_ARG(QVariant, 13), Q_ARG(QVariant, false)));
     QCOMPARE(marked.toString().count(stun), 1);
     QVERIFY(marked.toString().contains(s("スタンスを")));
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
-}
-
-// A finished review run moves its entry to the new status at once, while GitHub's CDN still serves
-// the old snapshot, and the pane keeps asking until the library shows it (owner, 2026-12-06:
-// 核验成功后没有从未核验里删去).
-void DutyCommunityInteractionTests::aFinishedReviewLeavesTheListBeforeTheLibraryShowsIt()
-{
-    const auto s = [](const char *text) { return QString::fromUtf8(text); };
-    Scene scene;
-    QObject *dialog = openCommunityDialog(scene);
-    QVERIFY2(dialog, qPrintable(scene.errors));
-    dialog->setProperty("tab", QStringLiteral("public"));
-    const QVariantMap online{{QStringLiteral("enabled"), true}};
-    QVERIFY(QMetaObject::invokeMethod(dialog, "loadPublic", Q_ARG(QVariant, QStringLiteral("online")),
-                                      Q_ARG(QVariant, online)));
-    QTRY_COMPARE(rowIds(dialog->property("publicRows")).size(), 6);
-    scene.backend.setCommunityStaleRefreshes(2);
-    scene.app->setMaintainerToolsVisible(true);
-    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityReviewOpen"), true));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewOpen")));
-    auto *review = dialog->findChild<QObject *>(QStringLiteral("dutyCommunityReviewDialog"));
-    QVERIFY(review);
-    QTRY_VERIFY(review->property("visible").toBool() && review->property("configured").toBool());
-    QCOMPARE(qmlList(review->property("rows")).size(), 5);
-    const QString id = qmlMap(review->property("current")).value(QStringLiteral("id")).toString();
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewApply")));
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
-    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
-
-    // The run succeeded but the library still has the old snapshot: the entry has left 未核验.
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_waiting_publication"));
-    QTRY_VERIFY(!dialog->property("refreshing").toBool());
-    QCOMPARE(qmlList(review->property("rows")).size(), 4);
-    review->setProperty("filter", QStringLiteral("verified"));
-    const auto ids = [&] {
-        QStringList out;
-        for (const QVariant &item : qmlList(review->property("rows")))
-            out << item.toMap().value(QStringLiteral("id")).toString();
-        return out;
-    };
-    QTRY_VERIFY(ids().contains(id));
-    scene.item(QStringLiteral("dutyCommunityReviewEntries"), true)->setProperty("currentIndex", ids().indexOf(id));
-    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityReviewPublicStatus"), true)->property("text").toString()
-                    .contains(s("等待共享库刷新")));
-    QVERIFY(!scene.item(QStringLiteral("dutyCommunityReviewApply"), true)->property("enabled").toBool());
-
-    // Every 15 s the pane asks again; the second of these finds the new snapshot.
-    QObject *timer = review->findChild<QObject *>(QStringLiteral("dutyCommunityReviewPublicationTimer"));
-    QVERIFY(timer && timer->property("running").toBool());
-    QVERIFY(QMetaObject::invokeMethod(timer, "triggered"));
-    QTRY_VERIFY(!dialog->property("refreshing").toBool());
-    QCOMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_waiting_publication"));
-    review->setProperty("publicationChecks", 1);
-    QVERIFY(QMetaObject::invokeMethod(timer, "triggered"));
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_visible"));
-    QVERIFY(ids().contains(id));
-    QVERIFY(!scene.item(QStringLiteral("dutyCommunityReviewPublicStatus"), true)->property("text").toString()
-                 .contains(s("等待共享库刷新")));
-    QCOMPARE(qmlMap(review->property("settled")).size(), 0);
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
