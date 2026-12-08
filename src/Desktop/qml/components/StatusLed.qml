@@ -16,12 +16,13 @@ Item {
     implicitWidth: size
     implicitHeight: size
 
-    MotionStatusPulse {
+    // Off under reduced motion and while unseen (StatusPulse.animated / presentable).
+    StatusPulse {
         objectName: "statusLedPulse"
         anchors.centerIn: parent
         width: root.size + 4
         ringColor: root.toneColor
-        active: root.pulsing && Theme.motion
+        active: root.pulsing
     }
 
     Rectangle {

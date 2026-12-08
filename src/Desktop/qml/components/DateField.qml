@@ -113,12 +113,9 @@ StyledTextField {
             event.accepted = true
         }
     }
-    // Open until it starts to leave: a calendar in its exit is still visible but disabled
-    // (motion/MotionDropdownExit), and a tap then opens it again instead of being lost.
-    readonly property bool calendarShowing: popup.visible && popup.enabled
     TapHandler {
         enabled: field.rangeMode
-        onTapped: field.calendarShowing ? popup.close() : field.openCalendar()
+        onTapped: field.calendarOpen ? popup.close() : field.openCalendar()
     }
     Image {
         objectName: "calendarIcon"
@@ -127,13 +124,13 @@ StyledTextField {
         anchors.verticalCenter: parent.verticalCenter
         width: 14; height: 14
         sourceSize: Qt.size(Math.round(14 * field.pixelRatio), Math.round(14 * field.pixelRatio))
-        source: Lucide.source("calendar", calendarHover.hovered || field.calendarShowing ? Theme.textPrimary : Theme.textSecondary)
+        source: Lucide.source("calendar", calendarHover.hovered || field.calendarOpen ? Theme.textPrimary : Theme.textSecondary)
         fillMode: Image.PreserveAspectFit
         smooth: true
         HoverHandler { id: calendarHover; cursorShape: Qt.PointingHandCursor }
         TapHandler {
             enabled: !field.rangeMode
-            onTapped: field.calendarShowing ? popup.close() : field.openCalendar()
+            onTapped: field.calendarOpen ? popup.close() : field.openCalendar()
         }
     }
     Popup {
@@ -147,26 +144,22 @@ StyledTextField {
         modal: false
         dim: false
         // UI Moments 08, card 32: grows out of the field's edge (below it, left edges
-        // aligned) while fading in; shrinks back toward it while fading out. During the
-        // exit the popup is disabled (MotionDropdownExit), so the wheel reaches what lies
-        // beneath and its days cannot be picked again; `enabled` stays unbound for that.
-        // The calendar is not a list: no row reveal.
+        // aligned) while fading in. It closes at once, as StyledComboBox's list does: a
+        // Popup still fading out takes every press inside its outline, so a click on what
+        // the calendar covered would be lost. `enabled` stays unbound: MotionDropdownEnter
+        // sets it. The calendar is not a list: no row reveal.
         transformOrigin: placement.above ? Popup.BottomLeft : Popup.TopLeft
         enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
-        exit: MotionDropdownExit { animated: Theme.motion; duration: Theme.motionControl }
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         // As it starts to show, not once the entrance has played (onOpened): keys
-        // pressed straight after opening must already reach the calendar. Qt emits this
-        // again when the calendar is reopened during its exit.
+        // pressed straight after opening must already reach the calendar.
         onVisibleChanged: {
             if (!visible)
                 return
             monthTitle.forceActiveFocus()
             if (field.restrictToRecords) field.calendarRequested(field.shownMonth)
         }
-        // As it starts to leave, not once the exit has played (onClosed): an unfinished
-        // range is dropped at once, keys reach the field at once, and a press outside
-        // that put the focus elsewhere is not overridden ~200 ms later.
+        // As it closes: an unfinished range is dropped and the keys go back to the field.
         onAboutToHide: {
             field.cancelSelection()
             field.forceActiveFocus()

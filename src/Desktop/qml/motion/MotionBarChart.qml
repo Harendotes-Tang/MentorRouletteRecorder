@@ -138,8 +138,17 @@ Item {
             // Continuous thumb position in option units; the thumb widens while between two options.
             property real thumbPos: root.currentIndex
             Behavior on thumbPos {
+                id: thumbBehavior
                 enabled: root.animated && root.presentable && root.switchDuration > 0
                 NumberAnimation { id: thumbGlide; duration: root.switchDuration; easing.type: Easing.OutCubic }
+            }
+            // Disabling a Behavior alone leaves its current glide running. Enter
+            // the static state after it is disabled, so the thumb is at its option now.
+            StateGroup {
+                states: State {
+                    when: !thumbBehavior.enabled
+                    PropertyChanges { periodSwitch.thumbPos: root.currentIndex }
+                }
             }
             readonly property real between: Math.abs(thumbPos - Math.round(thumbPos)) * 2
 
@@ -168,6 +177,7 @@ Item {
                     Accessible.selected: option.index === root.currentIndex
                     Accessible.onPressAction: root.choose(option.index)
                     Text {
+                        id: optionText
                         anchors.centerIn: parent
                         text: String(option.modelData)
                         textFormat: Text.PlainText
@@ -175,8 +185,17 @@ Item {
                         font.bold: true
                         color: option.index === root.currentIndex ? root.optionSelectedColor : root.optionColor
                         Behavior on color {
+                            id: optionTint
                             enabled: root.animated && root.presentable
                             ColorAnimation { duration: root.switchDuration }
+                        }
+                        StateGroup {
+                            states: State {
+                                when: !optionTint.enabled
+                                PropertyChanges {
+                                    optionText.color: option.index === root.currentIndex ? root.optionSelectedColor : root.optionColor
+                                }
+                            }
                         }
                     }
                     MouseArea {
@@ -204,8 +223,13 @@ Item {
                 required property int index
                 objectName: "motionBar" + index
                 readonly property real target: Math.max(0, Math.min(1, Number(root.values[index]) / root.scaleTop)) * chart.height
+                // A plain value after creation: an animation's writes keep a
+                // binding in place, and a bound height would jump to the new
+                // target while the bar still waits for its turn in the stagger.
                 property real shownHeight: target
+                Component.onCompleted: shownHeight = target
                 readonly property bool highlighted: index === root.highlightIndex
+                readonly property bool plays: root.animated && root.presentable && root.barDuration > 0
 
                 x: index * (chart.barWidth + root.barSpacing)
                 width: chart.barWidth
@@ -214,14 +238,31 @@ Item {
                 radius: Math.min(root.barRadius, width / 2)
                 color: highlighted ? root.highlightColor : root.barColor
                 Behavior on color {
+                    id: barTint
                     enabled: root.animated && root.presentable && root.colorDuration > 0
                     ColorAnimation { duration: root.colorDuration }
                 }
+                StateGroup {
+                    states: State {
+                        when: !barTint.enabled
+                        PropertyChanges { bar.color: bar.highlighted ? root.highlightColor : root.barColor }
+                    }
+                }
 
                 onTargetChanged: {
-                    if (root.animated && root.presentable && root.barDuration > 0) {
-                        grow.restart()
+                    if (plays) {
+                        // From where the bar is now, also when a change comes mid-stagger.
+                        grow.stop()
+                        heightGlide.from = shownHeight
+                        grow.start()
                     } else {
+                        grow.stop()
+                        shownHeight = target
+                    }
+                }
+                // Stopped mid-growth, the bar is at its target at once, as with `animated` false.
+                onPlaysChanged: {
+                    if (!plays) {
                         grow.stop()
                         shownHeight = target
                     }
@@ -230,6 +271,7 @@ Item {
                     id: grow
                     PauseAnimation { duration: bar.index * root.barStagger }
                     NumberAnimation {
+                        id: heightGlide
                         target: bar
                         property: "shownHeight"
                         to: bar.target
@@ -244,9 +286,13 @@ Item {
     // A line of text whose characters, matched from the left, each roll one
     // line behind a clip: changed ones together (a slight left-to-right
     // stagger), added ones after the rest, removed ones roll out. Nothing is
-    // scaled or faded.
+    // scaled or faded. Assistive technology reads the whole text once, never
+    // the drawn characters.
     component RollingLine: Item {
         id: line
+
+        Accessible.role: Accessible.StaticText
+        Accessible.name: line.text
 
         property string text: ""
         property alias font: measure.font
@@ -317,7 +363,8 @@ Item {
             to: duration
             onStopped: line.clock = 1e9
         }
-        Text { id: measure; visible: false; text: "0" }
+        // Measures the line; never read out.
+        Text { id: measure; visible: false; text: "0"; Accessible.ignored: true }
 
         Row {
             id: cells
@@ -345,6 +392,7 @@ Item {
                         textFormat: Text.PlainText
                         font: measure.font
                         color: line.color
+                        Accessible.ignored: true
                     }
                     Text {
                         id: outgoing
@@ -354,6 +402,7 @@ Item {
                         textFormat: Text.PlainText
                         font: measure.font
                         color: line.color
+                        Accessible.ignored: true
                     }
                 }
             }

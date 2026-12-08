@@ -171,14 +171,22 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
         Assert.Equal(new[] { ChecksumUri(Published), InstallerUri(Published), MirrorUri(InstallerFile + ".sha256"), MirrorUri(InstallerFile) }, transport.Requests);
     }
 
+    /// <summary>
+    /// The mirror's checksum differs from the one GitHub published: GitCode is refused, and as no installer was compared
+    /// the player is told why GitHub failed - here the dropped connection - not that a download failed its checksum. The
+    /// log says why the mirror did not stand in (audit 2026-12-06, F-1).
+    /// </summary>
     [Fact]
     public async Task MirrorCannotReplaceAlreadyReadPrimaryHash()
     {
         var transport = MirrorInstaller(new UpdateTransport().Publish(Published, Installer, body: new FailingStream(Installer[..100])), checksum: new string('0', 64));
         var service = Service(transport);
-        AssertFailed(await StartAndSettleAsync(service), UpdateDownloadFailure.ChecksumMismatch);
+        AssertFailed(await StartAndSettleAsync(service), UpdateDownloadFailure.TransportFailed);
         Assert.DoesNotContain(MirrorUri(InstallerFile), transport.Requests);
         AssertNothingKept();
+        var finished = UpdateLines().Last(line => line["event"]!.GetValue<string>() == "update_download_finished");
+        Assert.Equal("TRANSPORT_FAILED", finished["outcome"]!.GetValue<string>());
+        Assert.Equal(UpdateDownloadTransfer.MirrorChecksumDiffers, finished["error_type"]!.GetValue<string>());
     }
 
     [Theory]

@@ -486,7 +486,8 @@ QJsonObject MockBackend::calibrationStatus() const
     const QVariantMap roulette{{QStringLiteral("roulette"), QString::fromUtf8("练级迷宫")}};
     const QString duty = QString::fromUtf8("沙斯塔夏溶洞");
     QJsonArray events;
-    events.append(entryFor(QStringLiteral("login"), 0, collectorSentence("calibration.event.login"),
+    // kind "login" stays for older Desktops; its label names the zone load the Collector saw.
+    events.append(entryFor(QStringLiteral("login"), 0, collectorSentence("calibration.event.zone_load"),
                            false, QJsonValue::Null, QJsonValue::Null, QJsonValue::Null));
     events.append(entryFor(QStringLiteral("finder_request"), 60000,
                            collectorSentence("calibration.event.finder_request", roulette), asks, 1,

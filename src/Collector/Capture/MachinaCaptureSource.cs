@@ -293,17 +293,22 @@ public sealed class MachinaCaptureSource : ICaptureSource
         var monitor = _monitorFactory?.Invoke(options) ?? Configure(options);
         lock (_gate) _monitor = monitor;
         _monitorStopped = _monitorDisposed = false;
+        int? connectionsAtStart = null;
+        var launchedJustNow = false;
         try
         {
             monitor.Prepare();
             // Counted only now that the device is open: a connection opened before this point
             // had its handshake missed, one opened after it is captured. Counting earlier lets a
             // connection opened in between be neither (audit 2026-10-03, OA-9).
-            Volatile.Write(
-                ref _preexistingTcpConnections,
-                (options.PathPlan is { } plan && !_hasCustomConnectionCounter
-                    ? (_pathConnectionCounter ?? GameTcpConnectionProbe.TryCountPaths)(options.ProcessId, plan)
-                    : _connectionCounter(options.ProcessId, options.BindAddress)) ?? -1);
+            connectionsAtStart = options.PathPlan is { } plan && !_hasCustomConnectionCounter
+                ? (_pathConnectionCounter ?? GameTcpConnectionProbe.TryCountPaths)(options.ProcessId, plan)
+                : _connectionCounter(options.ProcessId, options.BindAddress);
+            // A client launched moments ago is not in the world yet: what it already holds is web
+            // traffic the port rule cannot recognise -- through a proxy on this computer, say -- and
+            // no game connection whose handshake was missed (audit 2026-12-06, A1-2).
+            launchedJustNow = GameTrafficConnections.LaunchedJustNow(options.GameStartedAtUtc, _clock.UtcNow);
+            Volatile.Write(ref _preexistingTcpConnections, launchedJustNow ? 0 : connectionsAtStart ?? -1);
             // Own both resources before startup can fail. A rollback failure must leave
             // references on the source so its owner can retry instead of releasing Oodle.
             var signatureRuntime = OodleSignatureRuntime.TryCreate(
@@ -348,6 +353,9 @@ public sealed class MachinaCaptureSource : ICaptureSource
             ["reads_game_executable"] = ReadsGameExecutable,
             ["process_id"] = options.ProcessId,
             ["preexisting_tcp_connections"] = ConnectionCountForLog(),
+            // Counts and a flag only: why a capture that found connections reports none.
+            ["connections_at_start"] = connectionsAtStart,
+            ["game_launched_just_now"] = launchedJustNow,
             ["remote_ip_filter"] = false,
         });
     }
@@ -376,10 +384,17 @@ public sealed class MachinaCaptureSource : ICaptureSource
 
             // A connection the game already held over a new card had its handshake missed, exactly
             // like one it held when capture started: counted with those, now that the card is open,
-            // so the "log in again" warning covers it while it is in use (OA-9 timing).
+            // so the "log in again" warning covers it while it is in use (OA-9 timing). Only over
+            // the cards that opened: a connection over one that did not is not read at all, which a
+            // relog would not change, and that card is counted in capture_open_failures instead
+            // (audit 2026-12-06, A1-3). None while the client is moments old, as at start (A1-2).
+            var closed = monitor.PathStatus.ClosedInterfaces ?? Array.Empty<string>();
+            var opened = planned.Where(binding => !closed.Contains(
+                CapturePathPlan.NormalizeIdentity(binding.AdapterId), StringComparer.OrdinalIgnoreCase)).ToArray();
             var late = _hasCustomConnectionCounter ? null
+                : opened.Length == 0 || GameTrafficConnections.LaunchedJustNow(options.GameStartedAtUtc, _clock.UtcNow) ? 0
                 : (_pathConnectionCounter ?? GameTcpConnectionProbe.TryCountPaths)(
-                    options.ProcessId, new CapturePathPlan(planned.ToArray(), Automatic: true, CandidateLimitReached: false));
+                    options.ProcessId, new CapturePathPlan(opened, Automatic: true, CandidateLimitReached: false));
             var before = Volatile.Read(ref _preexistingTcpConnections);
             if (late is { } count && before >= 0) Volatile.Write(ref _preexistingTcpConnections, before + count);
 

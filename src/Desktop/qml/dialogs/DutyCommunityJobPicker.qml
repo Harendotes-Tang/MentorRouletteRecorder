@@ -112,13 +112,14 @@ StyledComboBox {
         property PopupPlacement placement: PopupPlacement { id: panelPlacement; anchor: control; popup: panel }
         width: 560
         padding: 12
-        // Card 32 (Dropdown): grows out of its top edge under the field, fades out toward
-        // it and takes no input while it does; the 职能 groups resolve top to bottom.
+        // Card 32 (Dropdown): grows out of its top edge under the field; the 职能 groups
+        // resolve top to bottom. It closes at once, as StyledComboBox's list does: a Popup
+        // still fading out takes every press inside its outline, so a click on what the panel
+        // covered would be lost.
         transformOrigin: panelPlacement.above ? Popup.BottomRight : Popup.TopRight
         modal: false
         dim: false
-        enter: MotionDropdownEnter { animated: Theme.motion }
-        exit: MotionDropdownExit { animated: Theme.motion }
+        enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
         // Groups resolve only as the panel opens; those a search brings back stand at once.
         property bool revealing: false
         onAboutToShow: {

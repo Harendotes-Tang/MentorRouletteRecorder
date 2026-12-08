@@ -33,7 +33,7 @@
 | `duty` | 字符串（国服客户端的副本名） | 原样 | 界面语言的官方副本名（`GameNames`），不认识的名称原样显示 |
 | `job` | 字符串（国服客户端的职业名） | 原样 | 界面语言的官方职业名 |
 | `roulette` | 字符串（国服客户端的随机任务名） | 原样 | 界面语言的官方随机任务名 |
-| `clock` | `UtcTimestamp` | 本机时区的 `HH:mm` | 本机时区的 `HH:mm` |
+| `clock` | `UtcTimestamp` | 显示时区（设置 › 通用，跟随系统时为本机时区）的 `HH:mm` | 显示时区的 `HH:mm` |
 | `text_ref` | 嵌套的 `TextRef` | 嵌套句子的简体中文 | 嵌套句子的界面语言 |
 
 配套字段的命名：单个句子为 `<字段>_ref`（`message_ref`、`hint_ref`、`label_ref`……），
@@ -60,6 +60,7 @@
 | `CheckSharedCalibration` 应答 | `message` | `message_ref` |
 | `$defs/RunImportPreview.rows[]` | `errors` / `warnings` | `error_refs` / `warning_refs` |
 | `$defs/SpeechVoiceOption` | `label` | `label_ref` |
+| `DutyCommunity` 应答 `items_refused` 的 `items[]` | `message` | `message_ref` |
 
 桌面端不显示的文字不带配套字段：`LiveEvent.message`、`SharedCalibrationCriterion.reason`、
 `ParserErrorEntry.message`（英文，仅维护者可见）、`CheckDatabaseIntegrity.detail`（SQLite 原文）。

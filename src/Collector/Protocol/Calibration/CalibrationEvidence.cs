@@ -225,14 +225,24 @@ public sealed record ZoneCluster(
 }
 
 /// <summary>
-/// The bounded tables whose overflow voids the draft's "never" claims, as written in evidence and
-/// reports (owner 2026-12-03). The connection table and the per-connection ring are not among them:
-/// they let the oldest go without voiding anything.
+/// The bounded tables an overflow is counted under, as written in evidence and reports (owner 2026-12-03).
+/// The shared-calibration checks read the total; the draft reads all of it but the report-only tables
+/// (<see cref="Opcodes"/>, <see cref="JobViolations"/>) and, on a template whose reply is the pop, the pop
+/// samples of an opcode no request pair has as its reply (<see cref="CalibrationDraft.DecidingOverflow(CalibrationSnapshot, CalibrationTemplate)"/>,
+/// owner 2026-12-04). The connection table and the per-connection ring are not among them: they let the
+/// oldest go without voiding anything.
 /// </summary>
 public static class CalibrationOverflowSource
 {
-    /// <summary>Messages per direction and opcode.</summary>
+    /// <summary>Messages per direction and opcode over the evidence's whole life; for the report only.</summary>
     public const string Opcodes = "opcodes";
+
+    /// <summary>
+    /// Messages per direction and opcode within one capture session, and the shapes marked frequent from them,
+    /// which the frequency gates refuse (<see cref="CalibrationSnapshot.FrequentOpcodes"/>). A message this table
+    /// could not count may belong to such a shape, so the gates can no longer be trusted (audit 2026-12-06, C2-1).
+    /// </summary>
+    public const string SessionOpcodes = "session_opcodes";
 
     /// <summary>Job-shaped messages per opcode whose value broke the template's constraints.</summary>
     public const string JobViolations = "job_violations";
@@ -279,7 +289,11 @@ public static class CalibrationOverflowSource
 /// the report. The frequency gates read <see cref="CalibrationSnapshot.FrequentOpcodes"/> instead.
 /// </param>
 /// <param name="JobViolations">Job-shaped messages per opcode whose value broke the template's constraints.</param>
-/// <param name="OverflowCount">Anything dropped because a bounded table was full; non-zero voids every "never" claim.</param>
+/// <param name="OverflowCount">
+/// Anything dropped because a bounded table was full, by table in <see cref="CalibrationSnapshot.OverflowSources"/>.
+/// The shared-calibration checks read it whole; the draft reads the part
+/// <see cref="CalibrationDraft.DecidingOverflow(CalibrationSnapshot, CalibrationTemplate)"/> names.
+/// </param>
 /// <param name="MessagesSeen">Messages accepted.</param>
 /// <param name="SessionCount">Capture sessions the evidence spans.</param>
 public sealed record CalibrationSnapshot(

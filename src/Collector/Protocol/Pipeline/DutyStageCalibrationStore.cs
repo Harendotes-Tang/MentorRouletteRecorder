@@ -34,8 +34,14 @@ internal sealed class DutyStageCalibrationStore(string databasePath, Action<stri
         try
         {
             using var stream = File.OpenRead(path);
-            if (stream.Length <= MaxBytes &&
-                JsonSerializer.Deserialize<Binding>(stream) is { Version: FormatVersion, Region: "CN" } value &&
+            if (stream.Length > MaxBytes)
+            {
+                // Larger than any binding this store writes: not read, and reported as any unreadable file is
+                // (audit 2026-12-06, D1b-2).
+                Report("duty_stage_calibration_load_failed",
+                    new InvalidDataException($"a stage binding holds {stream.Length} bytes, more than {MaxBytes}"));
+            }
+            else if (JsonSerializer.Deserialize<Binding>(stream) is { Version: FormatVersion, Region: "CN" } value &&
                 value.Build == build && value.Territory == recipe.Territory &&
                 value.Carriers is { } carriers && recipe.IsCompleteBinding(carriers))
                 result = carriers;

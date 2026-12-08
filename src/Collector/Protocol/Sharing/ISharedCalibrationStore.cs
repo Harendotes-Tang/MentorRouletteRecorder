@@ -83,7 +83,11 @@ public interface ISharedCalibrationStore
     /// <param name="gameBuild">Build of the running client.</param>
     bool? IsUserRejected(Region region, string gameBuild);
 
-    /// <summary>Forgets every rejection for a build (重新观察), the player's own refusal included. Codes and fetch records stay.</summary>
+    /// <summary>
+    /// Forgets every rejection for a build (重新观察), the player's own refusal included. Codes and fetch records stay.
+    /// True when no rejection of the build is on record afterwards, also when there was none to forget; false when
+    /// the records could not be read or rewritten, and they then stand.
+    /// </summary>
     /// <param name="region">Region of the running client.</param>
     /// <param name="gameBuild">Build of the running client.</param>
     bool ClearRejections(Region region, string gameBuild);
@@ -261,7 +265,8 @@ internal sealed class InertSharedCalibrationStore : ISharedCalibrationStore
     public bool? IsUserRejected(Region region, string gameBuild) => false;
 
     /// <inheritdoc />
-    public bool ClearRejections(Region region, string gameBuild) => false;
+    /// <remarks>True: this store never holds a rejection, so there is never one left on record to refuse with.</remarks>
+    public bool ClearRejections(Region region, string gameBuild) => true;
 
     /// <inheritdoc />
     public SharedPublication Publication(Region region, string gameBuild, string codeSha256) => SharedPublication.Unknown;

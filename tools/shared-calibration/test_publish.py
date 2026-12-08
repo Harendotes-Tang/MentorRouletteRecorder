@@ -239,6 +239,17 @@ class RefusalTests(PublishTestCase):
         self.assertRefused("ACCOUNT_NOT_PERSONAL", account=self.account(kind="Organization"))
         self.assertRefused("ACCOUNT_MISMATCH", account=self.account(user_id=999))
 
+    def test_a_deleted_account_shown_as_ghost(self):
+        # Audit 2026-12-06 N1-3: GitHub hands a deleted author's Issue to "ghost" (id 10137, created 2008),
+        # which passed the 30-day rule as one account every deleted submitter shared.
+        old = "2008-05-14T00:00:00Z"
+        self.assertRefused("ACCOUNT_MISMATCH", event=self.issue(user_id=10137, login="ghost"),
+                           account=self.account(10137, created=old, login="ghost"))
+        self.assertRefused("ACCOUNT_MISMATCH", event=self.issue(user_id=10137, login="Ghost"),
+                           account=self.account(10137, created=old, login="Ghost"))
+        self.assertRefused("ACCOUNT_MISMATCH", event=self.issue(user_id=777, login="ghost"),
+                           account=self.account(777, created=old, login="ghost"))
+
     def test_an_unticked_confirmation(self):
         for body in (testsupport.issue_body(self.code, checked=False), testsupport.checkbox_issue_body(self.code, checked=False)):
             with self.subTest(body[-30:]):

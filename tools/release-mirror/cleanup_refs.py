@@ -26,6 +26,8 @@ PLAN_PATH = Path(__file__).with_name("cleanup-plan.json")
 MAX_PLAN_BYTES = 24 * 1024
 MAX_ENTRIES = 48
 MAIN = "refs/heads/main"
+ANCHOR_NOT_IN_MAIN = ("Approved retirement anchor is not in GitHub main; after a history rewrite, "
+                      "re-anchor cleanup-plan.json to the commit that now holds the same tree")
 # sync_release.py's PRERELEASE_TAG: a formal tag (no suffix) can never match.
 PRERELEASE_TAG_REF = re.compile(
     r"refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-"
@@ -209,13 +211,18 @@ def cleanup(git: Git, repo: str, plan: list[dict[str, str]], *, execute: bool = 
     require(SHA.fullmatch(main_sha) is not None, "Invalid fetched main commit")
     # A discard anchor records the main baseline at explicit abandonment approval;
     # it does not claim that the discarded dependency change was ever merged.
+    # Only main was fetched, so an anchor main does not reach is absent here: say so rather than
+    # let the git failure read as a token or connectivity problem (audit 2026-12-06, N3-1).
     for anchor in sorted({entry.get("merge_anchor", entry.get("discard_anchor")) for entry in branches}):
-        require(git.run(["cat-file", "-t", anchor]).strip() == "commit",
-                "Approved retirement anchor must be a commit")
+        try:
+            kind = git.run(["cat-file", "-t", anchor]).strip()
+        except RefSyncError:
+            raise RefSyncError(ANCHOR_NOT_IN_MAIN) from None
+        require(kind == "commit", "Approved retirement anchor must be a commit")
         try:
             git.run(["merge-base", "--is-ancestor", anchor, main_sha])
         except RefSyncError:
-            raise RefSyncError("Approved retirement anchor is not verified in GitHub main") from None
+            raise RefSyncError(ANCHOR_NOT_IN_MAIN) from None
     source, target = remote_refs(git, source_url), remote_refs(git, target_url)
     require(source.get(MAIN) == main_sha, "GitHub main changed during preflight; retry")
     decisions = classify(entries, source, target)

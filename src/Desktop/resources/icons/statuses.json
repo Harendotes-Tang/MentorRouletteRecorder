@@ -1,6 +1,6 @@
 {
   "source": "https://v2.xivapi.com/api/sheet/Status",
-  "note": "状态效果图标与四种客户端语言的状态名，仅供显示，不写入提醒正文。icon_id 取自规范行（同名状态中最常用、图标不带叠层数字的一行）；status_ids 列出简中、英、日名称与图标都和规范行相同的全部行，以及同一图标、同一效果但写法不同的行。names 中每种语言的第一个名称为该客户端的游戏内原文，其后为游戏对同一效果的其他写法。少于 2 个字符的名称不参与匹配，记入 left_out_names。部分名称互为子串（如 加重 / 受伤加重、ダメージ上昇 / 被ダメージ上昇、石化 / 石化的诅咒），匹配时应先长后短；英文名应区分大小写并按整词匹配。zh_hant_source 为 client 表示繁中客户端原文，opencc 表示由简中名转换。图标与名称 © SQUARE ENIX CO., LTD.，见 LICENSE-NOTE.md。",
+  "note": "状态效果图标与四种客户端语言的状态名，仅供显示，不写入提醒正文。icon_id 取自规范行（同名状态中最常用、图标不带叠层数字的一行）；status_ids 列出简中、英、日名称与图标都和规范行相同的全部行，以及同一图标、同一效果但写法不同的行。names 中每种语言的第一个名称为该客户端的游戏内原文，其后为游戏对同一效果的其他写法。少于 2 个字符的名称，以及同时是日常用词的名称（加重、Heavy、Slow），不参与匹配，记入 left_out_names。部分名称互为子串（如 受伤加重 / 物理受伤加重、ダメージ上昇 / 被ダメージ上昇、石化 / 石化的诅咒），匹配时应先长后短；英文名应区分大小写并按整词匹配。zh_hant_source 为 client 表示繁中客户端原文，opencc 表示由简中名转换。图标与名称 © SQUARE ENIX CO., LTD.，见 LICENSE-NOTE.md。",
   "data_version": "2026-12-06",
   "provenance": {
     "fetched_at_utc": "2026-12-06T11:18:02Z",
@@ -168,12 +168,17 @@
       "bytes": 4013,
       "sha256": "7196d9d198391700058346fc06d1ff25a52f124789e83639f5629fd5866b7f83",
       "names": {
-        "zh-Hans": ["加重"],
-        "zh-Hant": ["加重"],
-        "en": ["Heavy"],
+        "zh-Hans": [],
+        "zh-Hant": [],
+        "en": [],
         "ja": ["ヘヴィ"]
       },
-      "zh_hant_source": "client"
+      "zh_hant_source": "client",
+      "left_out_names": {
+        "zh-Hans": ["加重"],
+        "zh-Hant": ["加重"],
+        "en": ["Heavy"]
+      }
     },
     {
       "key": "bind",
@@ -260,10 +265,13 @@
       "names": {
         "zh-Hans": ["减速"],
         "zh-Hant": ["減速"],
-        "en": ["Slow"],
+        "en": [],
         "ja": ["スロウ"]
       },
-      "zh_hant_source": "client"
+      "zh_hant_source": "client",
+      "left_out_names": {
+        "en": ["Slow"]
+      }
     },
     {
       "key": "blind",

@@ -42,8 +42,8 @@ Button {
                     ? labelColumn.implicitHeight + 18
                     : (Theme.eorzea ? 34 : 40)
 
-    // `.navi:hover` moves 2 px right, `.navi:active` scales to .97 (and drops
-    // the hover shift). Both stay put under reduced motion.
+    // Hover eases the icon and label 3 px right (visualShift below); `.navi:active`
+    // scales to .97 and drops the hover shift. Both stay put under reduced motion.
     // Only painted layers move; pointer and keyboard targets remain stationary.
     property real visualScale: Theme.motion && navItem.down ? 0.97 : 1.0
     // Hover (2026-11-19, owner: the old one did not feel right): the plate fades

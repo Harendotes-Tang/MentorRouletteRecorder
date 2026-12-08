@@ -15,6 +15,8 @@ Item {
     // 0 = pointing down, 180 = pointing up.
     readonly property real angle: glyph.rotation
     readonly property bool turning: turn.running
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
 
     implicitWidth: 12
     implicitHeight: 12
@@ -30,8 +32,17 @@ Item {
         anchors.centerIn: parent
         rotation: root.open ? 180 : 0
         Behavior on rotation {
-            enabled: root.animated
+            id: turnBehavior
+            enabled: root.animated && root.presentable
             NumberAnimation { id: turn; duration: root.duration; easing.type: Easing.OutCubic }
+        }
+        // Disabling a Behavior alone leaves its current job running. Enter the
+        // static state after it is disabled, so the chevron points the right way now.
+        StateGroup {
+            states: State {
+                when: !turnBehavior.enabled
+                PropertyChanges { glyph.rotation: root.open ? 180 : 0 }
+            }
         }
         onWidthChanged: requestPaint()
         onPaint: {

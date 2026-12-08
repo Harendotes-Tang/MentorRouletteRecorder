@@ -326,7 +326,7 @@ void DateFieldTests::rangeSelectionAndCancellation()
     clickItem(window, dayCell(field, 8));
     QCOMPARE(field->property("endText").toString(), QStringLiteral("2026-09-08"));
     QVERIFY(!field->findChild<QObject *>(QStringLiteral("calendarMultiSelect")));
-    // The calendar leaves with a ~200 ms exit (MotionDropdownExit) before it is hidden.
+    // A one-day range closes the calendar too.
     QTRY_VERIFY(!field->property("calendarOpen").toBool());
 }
 
@@ -414,18 +414,15 @@ void DateFieldTests::monthYearWheelAndKeyboard()
     QTRY_COMPARE(grid->property("year").toInt(), 2025);
     auto *month = findVisualItem(window->contentItem(), QStringLiteral("calendarMonth12"));
     QVERIFY(month);
-    // The year list is still leaving over the months (MotionDropdownExit, ~200 ms). It is
-    // disabled while it does, so the wheel already reaches the calendar beneath it.
-    QVERIFY(yearPopup->property("visible").toBool());
-    QTRY_VERIFY(!yearPopup->property("enabled").toBool());
+    // The year list is gone the moment a year is chosen (it has no exit: a popup still
+    // fading out takes every press inside its outline, Qt's QQuickPopupPrivate::blockInput),
+    // so the wheel and a click straight away reach the months it covered.
+    QVERIFY(!yearPopup->property("visible").toBool());
     const QPointF monthPos = month->mapToScene(QPointF(month->width()/2, month->height()/2));
     QWheelEvent yearWheel(monthPos, window->mapToGlobal(monthPos.toPoint()), QPoint(), QPoint(0, -120),
                           Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
     QCoreApplication::sendEvent(window, &yearWheel);
     QTRY_COMPARE(grid->property("year").toInt(), 2026);
-    // A press inside the fading list's outline is taken by the popup overlay (Qt's
-    // QQuickPopupPrivate::blockInput), so the month is clicked once the list is gone.
-    QTRY_VERIFY(!yearPopup->property("visible").toBool());
     clickItem(window, month);
     QTRY_COMPARE(grid->property("month").toInt(), 11);
     QVERIFY(!field->property("monthView").toBool());

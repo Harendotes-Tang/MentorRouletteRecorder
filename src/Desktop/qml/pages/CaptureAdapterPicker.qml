@@ -61,7 +61,8 @@ Card {
         return !!picker.chain && picker.chain.adapterUsable(row)
     }
 
-    /// Writes the choice; an empty id is 自动选择. The Collector reads the
+    /// Writes the card's id as given; 「改回自动选择」 does not come through here
+    /// but through resetCaptureAdapterPreference(), which writes null. The Collector reads the
     /// setting on its next start attempt, and a following capture that reads
     /// nothing is replaced onto the chosen card by the Collector's own path
     /// rediscovery (CaptureController.RediscoverNetworkPaths), so nothing else

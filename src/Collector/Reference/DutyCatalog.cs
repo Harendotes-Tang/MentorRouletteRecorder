@@ -187,7 +187,10 @@ public sealed class DutyCatalog
     /// (<see cref="SameGlobalName"/>): the XIVAPI names start with a lowercase article and use an en dash
     /// ("the Thousand Maws of Toto–Rak"), while the game, the community and this software's own English
     /// interface write "The …" and a typed hyphen (audit 2026-11-26 H2-2). The unique-match rule is the same
-    /// for both passes, so a loosely matched name that fits several duties still resolves to nothing.
+    /// for both passes, so a loosely matched name that fits several duties still resolves to nothing. One
+    /// exception: when the GLOBAL rows the name fits loosely include exactly one audited preference, the
+    /// GLOBAL candidates are those rows even for an exact spelling, so the preference decides between names
+    /// that differ only in case (audit 2026-12-06, H2-3).
     /// </remarks>
     /// <param name="name">Exact localized name; null, blank and unmatched names return null.</param>
     /// <param name="region">Region to search, or UNKNOWN when the source does not identify one.</param>
@@ -204,7 +207,17 @@ public sealed class DutyCatalog
         var matches = searched.Where(row => string.Equals(row.LocalizedName, name, StringComparison.Ordinal)).ToArray();
         if (matches.Length == 0)
         {
-            matches = searched.Where(row => row.Region == Region.Global && SameGlobalName(row.LocalizedName, name)).ToArray();
+            matches = LooseGlobal(searched, name);
+        }
+        else if (matches.Any(row => row.Region == Region.Global))
+        {
+            // Two GLOBAL duties whose names differ only in case ("The Gilded Araya" 69, "the Gilded Araya" 944):
+            // the audited preference decides between them whichever spelling was typed (audit 2026-12-06, H2-3).
+            var loose = LooseGlobal(searched, name);
+            if (loose.Count(row => row.PreferredForNameMatching) == 1)
+            {
+                matches = matches.Where(row => row.Region != Region.Global).Concat(loose).ToArray();
+            }
         }
 
         var resolved = new Dictionary<Region, DutyInfo>();
@@ -224,6 +237,9 @@ public sealed class DutyCatalog
 
         return UnknownFallbackOrder.Where(resolved.ContainsKey).Select(named => resolved[named]).FirstOrDefault()
             ?? resolved.Values.FirstOrDefault();
+
+        static DutyInfo[] LooseGlobal(DutyInfo[] rows, string typed) =>
+            rows.Where(row => row.Region == Region.Global && SameGlobalName(row.LocalizedName, typed)).ToArray();
     }
 
     /// <summary>

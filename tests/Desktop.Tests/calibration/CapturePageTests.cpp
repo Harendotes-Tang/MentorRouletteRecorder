@@ -322,6 +322,9 @@ void verifyAdapterPickerWritesTheChoice(const PageScene &scene, CaptureBackend &
     QTRY_VERIFY(scene.shows(QStringLiteral("captureAdapterChosenTag_1")));
     QVERIFY(!scene.shows(QStringLiteral("captureAdapterUseButton_1")));
     QVERIFY(scene.shows(QStringLiteral("captureAdapterUseButton_0")));
+    // One 「改回自动选择」 on the page: the picker's, not the hero's as well (audit 2026-12-06, K2-4).
+    QVERIFY(scene.shows(QStringLiteral("captureAdapterAutoButton")));
+    QVERIFY(!scene.shows(QStringLiteral("resetCaptureAdapterPreferenceButton")));
 
     // And taken back: null returns the Collector to 自动选择.
     auto *automatic = scene.item(QStringLiteral("captureAdapterAutoButton"));
@@ -592,11 +595,16 @@ private slots:
         QFETCH(int, openFailures);
         QFETCH(int, onOtherCards);
         QFETCH(bool, offered);
-        const QVariantMap hintRef = mrtest::textRef("capture.warning.preexisting");
+        // What the Collector sends for MIDSTREAM since the 2026-12-06 fix round: its own hint, and
+        // the connections-already-open sentence among the warnings only.
+        const QVariantMap hintRef = mrtest::textRef("capture.hint.midstream");
         const QString hint = mr::collector_text::chinese(hintRef);
         QVERIFY(!hint.isEmpty());
+        const QVariantMap warningRef = mrtest::textRef("capture.warning.preexisting");
         PageScene scene;
         auto *backend = scene.fake<CaptureBackend>();
+        backend->extras = {{"warnings", QJsonArray{mr::collector_text::chinese(warningRef)}},
+                           {"warning_refs", QJsonArray{QJsonObject::fromVariantMap(warningRef)}}};
         backend->capture = {{"state", "RUNNING"}, {"ffxiv_running", true}, {"ffxiv_process_id", 123},
                             {"npcap_installed", true}, {"profile_status", "VERIFIED"},
                             {"silent_reason", "MIDSTREAM"}, {"midstream_suspected", true},
@@ -615,7 +623,7 @@ private slots:
         QVERIFY(scene.open());
         QTRY_VERIFY(scene.app->captureMidstreamSuspected());
         QTRY_COMPARE(scene.text(QStringLiteral("captureHeroText")), hint);
-        QVERIFY(hint.contains(QString::fromUtf8("游戏已有连接")));
+        QVERIFY(hint.contains(QString::fromUtf8("重新登录")));
         QTRY_COMPARE(scene.shows(QStringLiteral("rescanGameButton")), true);
         QCOMPARE(scene.shows(QStringLiteral("rescanAdaptersButton")), offered);
         if (openFailures > 0) {
@@ -1225,9 +1233,10 @@ private slots:
         // The hero card explains it over the calibration row, and while the
         // game is closed it never claims to be calibrating now.
         QTRY_VERIFY(scene.shows(QStringLiteral("calibrationCard")));
+        // The exact sentence: a regression to the running wording (正在校准当前游戏版本) or the
+        // waiting one (等待游戏数据以开始校准) fails here (audit 2026-12-06, K4-3).
         const QString headline = scene.text(QStringLiteral("captureHeroHeadline"));
-        QVERIFY2(headline.contains(QString::fromUtf8("启动游戏后")), qPrintable(headline));
-        QVERIFY(!headline.contains(QString::fromUtf8("正在重新校准")));
+        QCOMPARE(headline, QString::fromUtf8("启动游戏后会开始校准"));
         const QString page = scene.visibleTexts().join(QLatin1Char('\n'));
         QVERIFY(!page.contains(QString::fromUtf8("尚未识别游戏版本或区服")));
         QVERIFY(!page.contains(QString::fromUtf8("启动游戏后自动检查")));
@@ -1600,7 +1609,9 @@ private slots:
         const QString visible = scene.visibleTexts().join(QLatin1Char('\n'));
         QVERIFY(visible.contains(QString::fromUtf8("无法继续校准")));
         QVERIFY(!visible.contains(QString::fromUtf8("请在游戏里申请一次随机任务")));
-        QVERIFY(!visible.contains(QString::fromUtf8("游戏和网卡已连接 · 正在重新校准")));
+        // Neither the summary nor the headline of a calibration under way (audit 2026-12-06, K4-3).
+        QVERIFY(!visible.contains(QString::fromUtf8("正在校准 · 进度见")));
+        QVERIFY(!visible.contains(QString::fromUtf8("正在校准当前游戏版本")));
         QVERIFY(!visible.contains(QString::fromUtf8("有 FF14 连接")));
         QVERIFY(!visible.contains(QString::fromUtf8("照常完成一次随机任务")));
         QVERIFY(!visible.contains(QString::fromUtf8("请申请随机任务并进入副本")));
@@ -1687,13 +1698,14 @@ private slots:
         QTest::newRow("before 5ee8133") << zh << QString::fromUtf8("暂时不能自动记录，请查看诊断。")
                                         << QString::fromUtf8("暂时不能自动记录。");
         // An instruction that names the page is not a pointer (capture.hint.no_packets).
-        const QString noPackets = QString::fromUtf8("当前监听路径没有收到游戏流量。请在「捕获诊断」重新检测网络路径；仍无法恢复时，请导出诊断报告。");
+        // It names the button by its label (audit 2026-12-06, K2-4).
+        const QString noPackets = QString::fromUtf8("当前监听路径没有收到游戏流量。请在「捕获诊断」点「重新检测网卡」，重新检测网络路径；仍无法恢复时，请导出诊断报告。");
         QTest::newRow("no_packets") << zh << noPackets << noPackets;
 
         // The other interface languages (review RV4-1): only a sentence that is
         // nothing but the pointer goes; one that also says what to do stays whole.
         const QString en = QStringLiteral("en");
-        const QString enNoPackets = QString::fromUtf8("No game traffic has arrived on the current listening paths. Check the network paths again in “Capture diagnostics”; if reading still cannot resume, export a diagnostic report.");
+        const QString enNoPackets = QString::fromUtf8("No game traffic has arrived on the current listening paths. In “Capture diagnostics”, click “Check adapters again” to check the network paths again; if reading still cannot resume, export a diagnostic report.");
         QTest::newRow("en no_packets") << en << enNoPackets << enNoPackets;
         QTest::newRow("en closing") << en << QString::fromUtf8("Automatic recording is unavailable for now. The adapter cannot be opened. See “Capture diagnostics”.")
                                     << QStringLiteral("Automatic recording is unavailable for now. The adapter cannot be opened.");
@@ -1711,7 +1723,7 @@ private slots:
         const QString jaThen = QString::fromUtf8("ゲームのインストール先が見つからず、バージョンを確認できないため、自動記録できません。ゲームが起動していることを確かめてから、「キャプチャ診断」を確認してください。");
         QTest::newRow("ja then") << ja << jaThen << jaThen;
         const QString tw = QStringLiteral("zh_TW");
-        const QString twNoPackets = QString::fromUtf8("目前監聽的路徑沒有收到遊戲流量。請在「擷取診斷」重新偵測網路路徑；仍無法恢復時，請匯出診斷報告。");
+        const QString twNoPackets = QString::fromUtf8("目前監聽的路徑沒有收到遊戲流量。請在「擷取診斷」點「重新偵測網路卡」，重新偵測網路路徑；仍無法恢復時，請匯出診斷報告。");
         QTest::newRow("zh_TW no_packets") << tw << twNoPackets << twNoPackets;
         QTest::newRow("zh_TW closing") << tw << QString::fromUtf8("暫時無法自動記錄。網卡打不開。 請檢視「擷取診斷」。")
                                        << QString::fromUtf8("暫時無法自動記錄。網卡打不開。");
@@ -1921,8 +1933,18 @@ private slots:
         QTRY_VERIFY(scene.app->captureSilent());
         QTRY_COMPARE(scene.text(QStringLiteral("captureHeroHeadline")),
                      QString::fromUtf8("暂时读不到游戏数据"));
+        // Audit 2026-12-06, I1-3: player words, no decoder term, and a next step even with the
+        // pointer to this page gone. The dashboard reads the same sentence with its pointer.
         QCOMPARE(scene.text(QStringLiteral("captureHeroText")),
-                 QString::fromUtf8("尚未识别到有效的游戏数据，已记录到解码失败。暂时不能自动记录。"));
+                 QString::fromUtf8("已收到游戏网络数据，但还读不出内容，暂时不能自动记录。软件正在确认原因，请稍候。"));
+        QVERIFY(!scene.app->captureHealthText().contains(QString::fromUtf8("解码")));
+        QVERIFY(scene.app->captureHealthText().contains(QString::fromUtf8("捕获诊断")));
+        // Listening began after the game had connected: logging in again is the way out.
+        backend->capture["preexisting_connections"] = 2;
+        scene.app->refreshStatus();
+        QTRY_COMPARE(scene.text(QStringLiteral("captureHeroText")),
+                     QString::fromUtf8("已收到游戏网络数据，但还读不出内容，暂时不能自动记录。开始监听时游戏已有连接，请保持本软件开启，回到游戏标题画面重新登录。"));
+        backend->capture.remove(QStringLiteral("preexisting_connections"));
 
         // Existing decode failures must not replace a measured reason from the Collector.
         backend->capture["silent_reason"] = "NO_STREAM_OWNERSHIP";
@@ -2249,6 +2271,124 @@ private slots:
         QTRY_VERIFY(backend->counts.value(QStringLiteral("ListCaptureAdapters")) > listings);
         QTRY_VERIFY(chainSub(scene, "adapter") != fallbackLine);
         QVERIFY(!scene.text(QStringLiteral("captureChainSummary")).contains(QString::fromUtf8("正在监听另一张网卡")));
+    }
+
+    // Audit 2026-12-06, K2-2: before login the recommended card is only Windows' route, and the
+    // client's web connections at the title screen are not the game's. The node claims an FF14
+    // connection only once one of the game's own connections is measured on the card read.
+    void theCardIsSaidToCarryFF14OnlyWithAGameConnectionOnIt()
+    {
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        listenOnAnotherCard(backend, QStringLiteral("NO_CONNECTIONS"), true);
+        QVERIFY(scene.open());
+        QTRY_COMPARE(scene.app->captureAdapters().size(), 2);
+        QTRY_COMPARE(chainValue(scene, "adapter"), QStringLiteral("Npcap Loopback Adapter"));
+        QCOMPARE(chainSub(scene, "adapter"), QString::fromUtf8("自动选择"));
+
+        // Web connections on the card read, none of them the game's own traffic.
+        auto path = backend->capture.value(QStringLiteral("network_path")).toObject();
+        path.insert(QStringLiteral("kind"), QStringLiteral("SELECTED_INTERFACE"));
+        path.insert(QStringLiteral("selected_interface_connections"), 26);
+        path.insert(QStringLiteral("game_traffic_connections"), 0);
+        backend->capture.insert(QStringLiteral("network_path"), path);
+        scene.app->rereadCaptureStatus();
+        QTRY_COMPARE(scene.app->captureStatus().value(QStringLiteral("network_path")).toMap()
+                         .value(QStringLiteral("kind")).toString(), QStringLiteral("SELECTED_INTERFACE"));
+        QCOMPARE(chainSub(scene, "adapter"), QString::fromUtf8("自动选择"));
+
+        // The game's zone connection is on it now.
+        path.insert(QStringLiteral("game_traffic_connections"), 1);
+        backend->capture.insert(QStringLiteral("network_path"), path);
+        scene.app->rereadCaptureStatus();
+        QTRY_COMPARE(chainSub(scene, "adapter"), QString::fromUtf8("自动选择（有 FF14 连接）"));
+    }
+
+    // Audit 2026-12-06, K2-1: some of the game's connections were open before the reader started
+    // on their card, while others decode. The Collector's one signal is the warning
+    // capture.warning.preexisting, and the page must not call that ready: the hero says what is
+    // missed and how to get it back, the summary is not 「均已就绪」, the signal stops before the
+    // card, and the sentence is not listed a second time in the tools card. Only once game data
+    // has been decoded in this session: at the title screen nothing can be missed yet, so the
+    // page keeps its normal wording and the warning is a line of the tools card (review RV-QML-2).
+    // The overview's capture card says the same as the page (review RV-QML-4).
+    void aCaptureThatCannotReadSomeConnectionsIsNotCalledReady()
+    {
+        const auto listen = [](CaptureBackend *backend, int decoded) {
+            backend->capture = {{"state", "RUNNING"}, {"ffxiv_running", true}, {"ffxiv_process_id", 18244},
+                                {"npcap_installed", true}, {"profile_status", "VERIFIED"}, {"region", "CN"},
+                                {"game_build", "2026.09.01.0000.0000"}, {"adapter_id", "\\Device\\NPF_{PPP}"},
+                                {"messages_decoded", 120}, {"ipc_decoded", decoded}, {"decode_errors", 0},
+                                {"silent_reason", "NONE"}, {"midstream_suspected", false},
+                                {"preexisting_connections", 1}, {"path_recovery", QJsonObject{{"state", "NONE"}}}};
+        };
+        const QVariantMap warning = mrtest::textRef("capture.warning.preexisting");
+        const QString sentence = mr::collector_text::chinese(warning);
+        QVERIFY(!sentence.isEmpty());
+        const QJsonObject warned{{"warnings", QJsonArray{sentence}},
+                                 {"warning_refs", QJsonArray{QJsonObject::fromVariantMap(warning)}}};
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        listen(backend, 0);
+        backend->extras = warned;
+        QVERIFY(scene.open());
+        QTRY_COMPARE(scene.app->recording()->state(), QStringLiteral("listening"));
+        QTRY_COMPARE(scene.app->captureUnreadConnectionsWarning(), sentence);
+        // Nothing of the game decoded yet (the title screen): the normal wording.
+        QVERIFY(!scene.app->captureConnectionsUnread());
+        QTRY_COMPARE(scene.text(QStringLiteral("captureHeroHeadline")), QString::fromUtf8("自动记录已开启，正在读取游戏数据"));
+        QCOMPARE(scene.text(QStringLiteral("captureChainSummary")),
+                 QString::fromUtf8("游戏、驱动、网卡和版本支持均已就绪"));
+        QTRY_COMPARE(scene.visibleTexts().join(QLatin1Char('\n')).count(sentence), 1); // in the tools card
+
+        listen(backend, 120);
+        scene.app->refreshStatus();
+        QTRY_VERIFY(scene.app->captureConnectionsUnread());
+        QTRY_COMPARE(scene.text(QStringLiteral("captureHeroHeadline")),
+                     QString::fromUtf8("部分游戏连接读不到，进出副本可能漏记"));
+        QCOMPARE(scene.text(QStringLiteral("captureHeroText")), sentence);
+        // Still listening, as the sidebar says.
+        QCOMPARE(scene.text(QStringLiteral("captureHeaderStatusText")), QString::fromUtf8("自动监听中"));
+        QCOMPARE(scene.text(QStringLiteral("captureChainSummary")),
+                 QString::fromUtf8("部分游戏连接读不到，进出副本可能漏记 · 见上方说明"));
+        QCOMPARE(chainSub(scene, "adapter"), QString::fromUtf8("部分游戏连接读不到"));
+        auto *signal = scene.item(QStringLiteral("captureChainSignal"));
+        QVERIFY(signal);
+        QCOMPARE(signal->property("level").toInt(), 2);
+        const QString page = scene.visibleTexts().join(QLatin1Char('\n'));
+        QVERIFY2(!page.contains(QString::fromUtf8("自动记录已开启，正在读取游戏数据")), qPrintable(page));
+        QVERIFY2(!page.contains(QString::fromUtf8("均已就绪")), qPrintable(page));
+        QCOMPARE(page.count(sentence), 1);
+
+        // A recovery under way makes the warning stale; the page then speaks of the recovery.
+        backend->capture.insert(QStringLiteral("path_recovery"), QJsonObject{{"state", "RECOVERING"}});
+        scene.app->refreshStatus();
+        QTRY_VERIFY(scene.app->captureUnreadConnectionsWarning().isEmpty());
+
+        // Without the warning the same capture is whole again.
+        backend->capture.insert(QStringLiteral("path_recovery"), QJsonObject{{"state", "NONE"}});
+        backend->extras = {};
+        scene.app->refreshStatus();
+        scene.app->recording()->refresh();
+        QTRY_COMPARE(scene.text(QStringLiteral("captureChainSummary")),
+                     QString::fromUtf8("游戏、驱动、网卡和版本支持均已就绪"));
+        QCOMPARE(scene.text(QStringLiteral("captureHeroHeadline")), QString::fromUtf8("自动记录已开启，正在读取游戏数据"));
+
+        PageScene overview;
+        auto *overviewBackend = overview.fake<CaptureBackend>();
+        listen(overviewBackend, 0);
+        overviewBackend->extras = warned;
+        overview.pageType = QStringLiteral("DashboardPage");
+        QVERIFY(overview.open());
+        QTRY_COMPARE(overview.app->captureUnreadConnectionsWarning(), sentence);
+        QVERIFY(!overview.shows(QStringLiteral("dashboardCaptureHealth")));
+        listen(overviewBackend, 120);
+        overview.app->refreshStatus();
+        QTRY_VERIFY(overview.shows(QStringLiteral("dashboardCaptureHealth")));
+        QCOMPARE(overview.text(QStringLiteral("dashboardCaptureHealthTitle")),
+                 QString::fromUtf8("部分游戏连接读不到，进出副本可能漏记"));
+        QCOMPARE(overview.text(QStringLiteral("dashboardCaptureHealthText")), sentence);
+        QVERIFY(overview.shows(QStringLiteral("dashboardCaptureDiagnosticsButton")));
     }
 
     // Fix report F1 (A2a-2): with no region chosen, a path that disagrees with the program

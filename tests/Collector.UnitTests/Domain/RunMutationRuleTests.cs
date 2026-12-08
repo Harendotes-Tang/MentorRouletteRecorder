@@ -110,6 +110,39 @@ public sealed class RunMutationRuleTests
         Assert.Null(failure.RunResult);
     }
 
+    /// <summary>
+    /// Audit 2026-12-06, L1-1 / D1a-1. The region of an automatic run is what capture recognised, so moving it
+    /// by hand is a correction (已修正), also when the same save answers a pending review. The region of a
+    /// hand-entered or imported run is the player's own choice, and filling in an UNKNOWN region supplies what
+    /// the software did not know: neither overrules anything, and the character profile never does.
+    /// </summary>
+    [Fact]
+    public void MovingTheRegionCaptureRecognisedOverrulesTheRecord()
+    {
+        var moved = new RunFieldChange(RunAuditFields.Region, "GLOBAL", "CN");
+        var profile = new RunFieldChange(RunFields.ProfileId, 1L, 2L);
+        var answered = new RunFieldChange(RunFields.Result, "UNKNOWN", "COMPLETED");
+        var automatic = ValidRun() with { Source = RunSource.AutoNetwork, Region = Region.Global, PendingReview = true };
+
+        Assert.True(RunMutationRules.RecognisedTheRegion(automatic));
+        Assert.True(RunMutationRules.OverrulesTheRecord(automatic, [moved, profile]));
+        Assert.True(RunMutationRules.OverrulesTheRecord(automatic, [answered, moved, profile]));
+        Assert.False(RunMutationRules.OverrulesTheRecord(automatic, [answered, profile]));
+        Assert.False(RunMutationRules.OverrulesTheRecord(automatic,
+            [new RunFieldChange(RunAuditFields.Region, "UNKNOWN", "CN"), profile]));
+
+        foreach (var chosen in new[]
+        {
+            ValidRun() with { Region = Region.Global },
+            ValidRun() with { Source = RunSource.Import, Region = Region.Global },
+            automatic with { ImportMetadata = new RunImportMetadata("CSV", "synthetic", "2026-09-04", Start, Start, "synthetic") },
+        })
+        {
+            Assert.False(RunMutationRules.RecognisedTheRegion(chosen));
+            Assert.False(RunMutationRules.OverrulesTheRecord(chosen, [moved, profile]));
+        }
+    }
+
     // ----------------------------------------------------------- imported history ----
 
     [Fact]

@@ -14,7 +14,10 @@ namespace MentorRecorder.Collector.Capture;
 /// a capture started, or talks over a given path. Counted as the game's, they made every launch
 /// look like a capture that joined mid-game, which started a path recovery and the
 /// 「自动记录暂不可用」 warning before login. A connection to a local proxy is the exception:
-/// an accelerator may listen on any port, 443 included.
+/// an accelerator may listen on any port, 443 included. The connections this rule leaves out are
+/// not decoded either (<see cref="FirstPacketMonitor"/>): a game that reached its servers through
+/// a relay on another host's port 80 or 443 would be recorded by nothing (audit 2026-12-06, A3-2;
+/// no such setup is known, and the CN and Global servers use other ports).
 ///
 /// Servers inside the game process (an overlay plugin's websocket, a remote-control API) are the
 /// same case from the other side: a connection they accept, from a browser overlay on this
@@ -24,10 +27,39 @@ namespace MentorRecorder.Collector.Capture;
 /// carries nothing either.
 ///
 /// Adapter selection still finds the card carrying the game from every connection; only its
-/// title-screen rule (no connection of the game's own yet) uses this one.
+/// title-screen rule (no connection of the game's own yet) uses this one. Path recovery decides
+/// with this rule which cards carry the game (audit 2026-12-06, A1-1), and <c>network_path</c>
+/// reports both counts: <c>ipv4_connections</c> / <c>ipv6_connections</c> every connection,
+/// <c>game_traffic_connections</c> only these.
+///
+/// The port rule cannot see web traffic that goes through a proxy on this computer or the LAN
+/// (Clash or v2rayN in system-proxy mode, 127.0.0.1:7890): such a connection looks like an
+/// accelerator's. What it can be told by instead is the time: see <see cref="LaunchedJustNow"/>.
 /// </summary>
 internal static class GameTrafficConnections
 {
+    /// <summary>
+    /// How young the game process may be for <see cref="LaunchedJustNow"/>. A bound on how fast a
+    /// player can leave the title screen, not a measurement: between the launch and the client's
+    /// first connection to the game's servers lie the opening, the title screen and a click, and the
+    /// zone connection that carries the game's data opens only after character select.
+    /// </summary>
+    internal static readonly TimeSpan FreshLaunchWindow = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// True when the game process started less than <see cref="FreshLaunchWindow"/> before
+    /// <paramref name="now"/>: it cannot have reached the world yet, so no connection it holds then
+    /// is one whose handshake a capture starting now could miss. That holds whichever port or proxy
+    /// a connection uses, so it also covers web traffic through a proxy, which the port rule keeps
+    /// (audit 2026-12-06, A1-2). It says nothing about a client that has run longer: a capture
+    /// started later, or after the game, still counts every connection the port rule keeps. False
+    /// when the start time is unknown or lies ahead of the clock.
+    /// </summary>
+    /// <param name="gameStartedAtUtc">Creation time of the game process, from the process table.</param>
+    /// <param name="now">The current time on the same (UTC wall) clock.</param>
+    internal static bool LaunchedJustNow(DateTimeOffset? gameStartedAtUtc, DateTimeOffset now) =>
+        gameStartedAtUtc is { } started && now >= started && now - started < FreshLaunchWindow;
+
     /// <summary>True for a connection to HTTP or HTTPS on another host.</summary>
     /// <param name="remoteAddress">Remote address of the connection.</param>
     /// <param name="remotePort">Remote port, host order.</param>

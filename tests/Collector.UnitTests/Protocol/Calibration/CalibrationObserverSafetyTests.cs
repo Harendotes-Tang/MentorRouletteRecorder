@@ -444,7 +444,10 @@ public sealed class CalibrationObserverSafetyTests
 
     /// <summary>
     /// Owner 2026-12-03. An overflow is recorded under the table it fell out of as well as in the total,
-    /// so a report names the table: here more distinct opcodes than the opcode table holds.
+    /// so a report names the table: here more distinct opcodes than the opcode tables hold. The lifetime
+    /// table only feeds the report, but the session's table marks the chatty shapes the frequency gates
+    /// refuse, and a shape it could not count may be one of them: that part blocks the draft (audit
+    /// 2026-12-06, C2-1; it used to pass as report-only, which let the gates fail open).
     /// </summary>
     [Fact]
     public void AnOverflowIsRecordedUnderTheTableItFellOutOf()
@@ -457,9 +460,17 @@ public sealed class CalibrationObserverSafetyTests
 
         var snapshot = observer.Snapshot();
 
-        Assert.Equal(2, snapshot.OverflowCount);
-        Assert.Equal(new Dictionary<string, int> { [CalibrationOverflowSource.Opcodes] = 2 }, snapshot.OverflowSources);
-        Assert.Equal(new[] { "opcodes=2" }, CalibrationEvidenceSummary.From(snapshot, Template()).OverflowSources);
+        Assert.Equal(4, snapshot.OverflowCount);
+        Assert.Equal(new Dictionary<string, int>
+        {
+            [CalibrationOverflowSource.Opcodes] = 2,
+            [CalibrationOverflowSource.SessionOpcodes] = 2,
+        }, snapshot.OverflowSources);
+        Assert.Equal(new[] { "opcodes=2", "session_opcodes=2" },
+            CalibrationEvidenceSummary.From(snapshot, Template()).OverflowSources);
+        Assert.Equal(2, CalibrationDraft.DecidingOverflow(snapshot, Template()));
+        Assert.Contains(CalibrationDraft.Derive(snapshot, Template()).Blockers,
+            blocker => blocker.Chinese.Contains("积累的信息太多", StringComparison.Ordinal));
     }
 
     /// <summary>

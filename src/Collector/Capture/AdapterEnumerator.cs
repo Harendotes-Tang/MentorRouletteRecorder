@@ -35,7 +35,11 @@ public sealed record AdapterInfo(
 /// <param name="IsUp">True when the interface is operational.</param>
 /// <param name="IsLoopback">True for the loopback interface.</param>
 /// <param name="MaskedIPv4">IPv4 addresses with the host part replaced, for display only.</param>
-/// <param name="CarriesGameTraffic">True when the game's TCP connections are bound to this interface.</param>
+/// <param name="CarriesGameTraffic">
+/// True when any TCP connection of the game process is bound to this interface, the web connections
+/// components inside the client open included (<see cref="GameTrafficConnections"/>): at the title
+/// screen these usually mark the routed card. <c>--capture-doctor</c> prints this as 「游戏流量」.
+/// </param>
 /// <param name="Recommended">True when this is the adapter capture should use.</param>
 public sealed record CaptureAdapterView(
     string Id,
@@ -52,6 +56,16 @@ public sealed record CaptureAdapterView(
 
     /// <summary>All raw local IPv4 addresses, retained only inside capture planning.</summary>
     internal IReadOnlyList<IPAddress> LocalAddresses { get; init; } = Array.Empty<IPAddress>();
+
+    /// <summary>
+    /// True when one of the game's connections that can carry its own traffic is bound to this
+    /// interface: web connections and connections accepted by the game's own servers are left out
+    /// (<see cref="GameTrafficConnections"/>). Path recovery decides with this which cards carry the
+    /// game, so the web connections the client holds at the title screen neither make a card it
+    /// cannot read look abandoned by the game nor open a recovery before login (audit 2026-12-06,
+    /// A1-1). Equal to <see cref="CarriesGameTraffic"/> when that narrower reading failed.
+    /// </summary>
+    internal bool CarriesOwnGameTraffic { get; init; }
 
     /// <summary>
     /// True when this interface has an IPv4 default gateway, i.e. it is the one Windows would
@@ -176,6 +190,11 @@ public sealed class AdapterEnumerator
     {
         var gameAddresses = gameProcessId is { } pid ? SafeLocalAddresses(pid) : Array.Empty<IPAddress>();
         var gameAddressSet = new HashSet<IPAddress>(gameAddresses ?? Array.Empty<IPAddress>());
+        // Read again only when the game holds a connection at all; null when that reading failed.
+        var trafficAddresses = gameProcessId is { } trafficProcessId && gameAddresses is { Count: > 0 }
+            ? SafeLocalAddresses(trafficProcessId, gameTrafficOnly: true)
+            : gameAddresses;
+        var trafficAddressSet = trafficAddresses is null ? null : new HashSet<IPAddress>(trafficAddresses);
 
         // The game is running and holds no TCP connection yet: the title screen. That is the
         // only moment at which capture can start early enough to observe the connection's
@@ -186,15 +205,13 @@ public sealed class AdapterEnumerator
         // they would otherwise leave no card to recommend until login, a mid-game attach. Over
         // IPv4 they still mark their card as the carrier below, which wins over this rule, so
         // the plan made now is the plan after login.
-        var gameIsIdle = gameProcessId is { } idleProcessId && gameAddresses is { } allAddresses &&
-            (allAddresses.Count == 0 || SafeLocalAddresses(idleProcessId, gameTrafficOnly: true) is { Count: 0 });
+        var gameIsIdle = gameProcessId is not null && gameAddresses is { } allAddresses &&
+            (allAddresses.Count == 0 || trafficAddresses is { Count: 0 });
 
         var views = new List<CaptureAdapterView>();
         foreach (var adapter in SafeList(out inventoryKnown))
         {
-            var carries = adapter.IPv4Addresses.Any(gameAddressSet.Contains) ||
-                (CapturePathPlan.IsCanonicalLoopback(adapter.Id) && gameAddressSet.Any(address =>
-                    address.AddressFamily == AddressFamily.InterNetwork && IPAddress.IsLoopback(address)));
+            var carries = Carries(adapter, gameAddressSet);
             views.Add(new CaptureAdapterView(
                 adapter.Id,
                 adapter.FriendlyName,
@@ -211,6 +228,7 @@ public sealed class AdapterEnumerator
                 LocalAddresses = adapter.IPv4Addresses.ToArray(),
                 HasDefaultRoute = adapter.HasDefaultRoute,
                 PreferredRoute = adapter.PreferredRoute,
+                CarriesOwnGameTraffic = trafficAddressSet is null ? carries : Carries(adapter, trafficAddressSet),
             });
         }
 
@@ -229,6 +247,15 @@ public sealed class AdapterEnumerator
 
         return views;
     }
+
+    /// <summary>
+    /// True when one of <paramref name="addresses"/> is the interface's own, or, for the canonical
+    /// loopback path, any IPv4 loopback address.
+    /// </summary>
+    private static bool Carries(AdapterInfo adapter, IReadOnlySet<IPAddress> addresses) =>
+        adapter.IPv4Addresses.Any(addresses.Contains) ||
+        (CapturePathPlan.IsCanonicalLoopback(adapter.Id) && addresses.Any(address =>
+            address.AddressFamily == AddressFamily.InterNetwork && IPAddress.IsLoopback(address)));
 
     /// <summary>Finds one adapter by its opaque identifier, or null.</summary>
     /// <param name="adapters">Adapters as returned by <see cref="List"/>.</param>
@@ -460,61 +487,5 @@ public sealed class SystemAdapterProvider : IAdapterProvider
         }
 
         return false;
-    }
-}
-
-/// <summary>
-/// Reads the system TCP table through Machina's <c>ProcessTCPInfo</c>, which wraps the IP
-/// Helper <c>GetExtendedTcpTable</c> API.
-///
-/// This is an operating-system query about connections, the same information
-/// <c>netstat -ano</c> prints. It opens nothing belonging to the game.
-/// </summary>
-public sealed class MachinaProcessTcpTable : IProcessTcpTable
-{
-    /// <summary>Shared instance.</summary>
-    public static MachinaProcessTcpTable Instance { get; } = new();
-
-    /// <inheritdoc />
-    /// <remarks>
-    /// A failed read propagates: Machina 2.3.1.3 throws <c>Win32Exception</c> when
-    /// <c>GetExtendedTcpTable</c> fails, and swallowing it here turned "unreadable" into
-    /// "no connection", which recommends a card the game may not be using (audit 2026-10-03,
-    /// OB-4). <see cref="AdapterEnumerator"/> turns it into "unknown".
-    /// </remarks>
-    public IReadOnlyList<IPAddress> LocalAddresses(int processId)
-    {
-        if (processId <= 0)
-        {
-            return Array.Empty<IPAddress>();
-        }
-
-        return LocalAddresses(processId, gameTrafficOnly: false);
-    }
-
-    /// <inheritdoc />
-    public IReadOnlyList<IPAddress> GameTrafficLocalAddresses(int processId) =>
-        processId <= 0 ? Array.Empty<IPAddress>() : LocalAddresses(processId, gameTrafficOnly: true);
-
-    private static List<IPAddress> LocalAddresses(int processId, bool gameTrafficOnly)
-    {
-        var info = new Machina.Infrastructure.ProcessTCPInfo { ProcessID = (uint)processId };
-        var connections = new List<Machina.Infrastructure.TCPConnection>();
-        info.UpdateTCPIPConnections(connections);
-
-        var addresses = new List<IPAddress>();
-        var rows = gameTrafficOnly
-            ? GameTrafficConnections.Only(connections, Array.Empty<ushort>())
-            : connections;
-        foreach (var connection in rows)
-        {
-            var address = new IPAddress(connection.LocalIP);
-            if (!addresses.Contains(address))
-            {
-                addresses.Add(address);
-            }
-        }
-
-        return addresses;
     }
 }

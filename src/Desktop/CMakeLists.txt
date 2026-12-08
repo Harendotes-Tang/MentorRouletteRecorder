@@ -415,6 +415,7 @@ set(MR_QML_FILES
     qml/components/SliderDragCancel.qml
     qml/components/StatCard.qml
     qml/components/StatusLed.qml
+    qml/components/StatusPulse.qml
     qml/components/StatusTag.qml
     qml/components/StyledComboBox.qml
     qml/components/StyledTextArea.qml
@@ -428,7 +429,6 @@ set(MR_QML_FILES
     qml/motion/MotionChecklist.qml
     qml/motion/MotionChevron.qml
     qml/motion/MotionCloudTransfer.qml
-    qml/motion/MotionCurveLoader.qml
     qml/motion/MotionDialogEnter.qml
     qml/motion/MotionDialogExit.qml
     qml/motion/MotionDotMatrix.qml
@@ -445,6 +445,7 @@ set(MR_QML_FILES
     qml/motion/MotionLayoutSwitch.qml
     qml/motion/MotionLevelSlider.qml
     qml/motion/MotionLineChart.qml
+    qml/motion/MotionNumberFormat.js
     qml/motion/MotionOtp.qml
     qml/motion/MotionPop.qml
     qml/motion/MotionPopupEnter.qml
@@ -467,7 +468,6 @@ set(MR_QML_FILES
     qml/motion/MotionSlide.qml
     qml/motion/MotionSpinSettle.qml
     qml/motion/MotionSpinner.qml
-    qml/motion/MotionStatusPulse.qml
     qml/motion/MotionSquircleLoader.qml
     qml/motion/MotionSyncIcon.qml
     qml/motion/MotionToggle.qml
@@ -578,13 +578,18 @@ endforeach()
 # ---------------------------------------------------------------------------
 # Icon resources.
 #
-# The job, role and content-type PNGs are FINAL FANTASY XIV art, (C) SQUARE ENIX,
-# bundled under the FINAL FANTASY XIV Materials Usage License (non-commercial use
-# with attribution; the notice is shown on the settings page and in
-# THIRD_PARTY_NOTICES.md). They are not covered by this project's GPL licence.
-# -DMR_BUNDLE_GAME_ICONS=OFF builds without them: the UI then draws text badges,
-# and a player may supply their own PNGs under %LOCALAPPDATA%\MentorRecorder\icons\
-# (JobCatalog and RoleCatalog look there first). See resources/icons/LICENSE-NOTE.md.
+# The job, role, content-type and status-effect PNGs are FINAL FANTASY XIV art,
+# (C) SQUARE ENIX, bundled under the FINAL FANTASY XIV Materials Usage License
+# (non-commercial use with attribution; the notice is shown on the settings page and
+# in THIRD_PARTY_NOTICES.md). They are not covered by this project's GPL licence.
+# -DMR_BUNDLE_GAME_ICONS=OFF builds without them: the UI then draws text badges for
+# jobs, roles and content types and leaves status names as plain text, and a player
+# may supply their own PNGs under %LOCALAPPDATA%\MentorRecorder\icons\ (JobCatalog,
+# RoleCatalog and StatusCatalog look there first). The manifests hold no art and are
+# bundled in every build: manifest.json, the role and content-type tables, and
+# statuses.json (the status names in every client language and each icon's file
+# name), so a player's own status icons are found without the game art too.
+# See resources/icons/LICENSE-NOTE.md.
 # ---------------------------------------------------------------------------
 option(MR_BUNDLE_GAME_ICONS "Bundle the FFXIV icon PNGs (SQUARE ENIX art, Materials Usage License)" ON)
 set(MR_ICON_JOBS "")
@@ -597,15 +602,19 @@ if(MR_BUNDLE_GAME_ICONS)
     file(GLOB MR_ICON_JOBS_FRAMED RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} resources/icons/jobs_framed/*.png)
     file(GLOB MR_ICON_CONTENT     RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} resources/icons/content_types/*.png)
     file(GLOB MR_ICON_ROLES       RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} resources/icons/roles/*.png)
-    # Status-effect icons drawn in reminder text (StatusCatalog) and their names.
-    file(GLOB MR_ICON_STATUSES    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} resources/icons/statuses/*.png)
-    list(APPEND MR_ICON_STATUSES resources/icons/statuses.json)
+    # Status-effect icons drawn in reminder text (StatusCatalog); statuses.json, which
+    # names them, is bundled below in every build. generate.py --status-icons adds and
+    # drops PNGs together with that manifest, so the glob is re-read on every build
+    # (CONFIGURE_DEPENDS): an IDE build that did not reconfigure would otherwise bundle
+    # a manifest naming icons the resources lack, or list a PNG that is gone.
+    file(GLOB MR_ICON_STATUSES    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS
+         resources/icons/statuses/*.png)
     message(STATUS "Bundling FFXIV icons (SQUARE ENIX art, Materials Usage License, non-commercial)")
 endif()
 
-# The icon resources live on the *library*, not on the executable: JobCatalog
-# and RoleCatalog read them from ":/resources/icons/...", and the unit tests
-# link the library only.
+# The icon resources live on the *library*, not on the executable: JobCatalog,
+# RoleCatalog and StatusCatalog read them from ":/resources/icons/...", and the
+# unit tests link the library only.
 qt_add_resources(MentorRecorderDesktopLib "mr_icons"
     PREFIX "/"
     BASE ${CMAKE_CURRENT_SOURCE_DIR}
@@ -616,6 +625,7 @@ qt_add_resources(MentorRecorderDesktopLib "mr_icons"
         ${MR_ICON_ROLES}
         ${MR_ICON_STATUSES}
         resources/icons/manifest.json
+        resources/icons/statuses.json
         resources/icons/content_types.json
         resources/icons/roles/manifest.json)
 
@@ -840,14 +850,17 @@ set_source_files_properties(qml/Theme.qml
 
 include(cmake/ProjectQtGraphs.cmake)
 
-# Icon helpers are imported by file path. Exporting them again through qmldir
-# makes Qt reject the explicit versioned module import together with QTP0004's
-# implicit self-import as ambiguous. Keep them embedded, compiled and linted.
+# JavaScript helpers are imported by file path (the icon tables, the community
+# matchers, and MotionKit's MotionNumberFormat.js, which MotionLineChart and
+# MotionRangeSlider import). Exporting them again through qmldir makes Qt reject
+# the explicit versioned module import together with QTP0004's implicit
+# self-import as ambiguous. Keep them embedded, compiled and linted.
 set_source_files_properties(
     qml/components/Lucide.js
     qml/components/OverlayIcons.js
     qml/dialogs/DutyCommunityMatch.js
     qml/dialogs/DutyCommunityScope.js
+    qml/motion/MotionNumberFormat.js
     PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
 
 # Put the QML module directly on the executable.  Keeping QML out of the

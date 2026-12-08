@@ -26,10 +26,13 @@ Item {
     property color needleColor: "#ececf0"
     property color hubColor: valueColor
 
-    property real shownValue: Math.max(0, Math.min(1, value))
+    // A value that is no number shows the gauge at its left end.
+    readonly property real targetValue: isFinite(value) ? Math.max(0, Math.min(1, value)) : 0
+    property real shownValue: targetValue
     property real sweepPhase: 0
-    // What the needle points at now, 0 -> 1.
-    readonly property real reading: sweeping && animated
+    // What the needle points at now, 0 -> 1. While the demo sweep is stopped
+    // (no motion, hidden) the needle shows `value`, as with `sweeping` false.
+    readonly property real reading: sweep.running
         ? sweepFrom + (sweepTo - sweepFrom) * (0.5 - 0.5 * Math.cos(sweepPhase * 2 * Math.PI))
         : shownValue
     readonly property bool swinging: swing.running
@@ -46,10 +49,20 @@ Item {
     implicitHeight: 82
 
     Behavior on shownValue {
+        id: swingBehavior
         enabled: root.animated && root.presentable
         NumberAnimation { id: swing; duration: root.duration; easing.type: Easing.InOutCubic }
     }
+    // Disabling a Behavior alone leaves its current job running. Enter the
+    // static state after it is disabled, so the bound value takes effect now.
+    StateGroup {
+        states: State {
+            when: !swingBehavior.enabled
+            PropertyChanges { root.shownValue: root.targetValue }
+        }
+    }
     NumberAnimation {
+        id: sweep
         target: root
         property: "sweepPhase"
         from: 0
@@ -57,6 +70,7 @@ Item {
         duration: root.sweepPeriod
         loops: Animation.Infinite
         running: root.sweeping && root.animated && root.presentable
+        onStopped: root.sweepPhase = 0
     }
 
     onReadingChanged: dial.requestPaint()

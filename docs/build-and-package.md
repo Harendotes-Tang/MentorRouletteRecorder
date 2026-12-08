@@ -11,7 +11,7 @@
 | 组件 | 版本 | 路径 |
 |---|---|---|
 | .NET SDK | 10.0.404（另装有 9.0.316；版本未固定，见表下说明） | `C:\Program Files\dotnet\dotnet.exe`（在 PATH 上） |
-| .NET 运行时 | 8.0.30（目标框架 `net8.0-windows`，RID `win-x64`） | 同上 |
+| .NET 运行时 | 8.0.x（目标框架 `net8.0-windows`，RID `win-x64`）；自包含发布随包的补丁版本随所用 SDK 而定，仓库不固定，以包内 `MentorRecorder.Collector.runtimeconfig.json` 的 `includedFrameworks` 为准（1.10.0 为 8.0.29，1.10.1-beta.3 为 8.0.34） | 同上 |
 | Qt | **6.11.2**（MinGW 64 位） | `D:\APPS\Qt\6.11.2\mingw_64` |
 | C++ 编译器 | GCC 13.1（MinGW-w64） | `D:\APPS\Qt\Tools\mingw1310_64\bin\g++.exe` |
 | C 编译器 | 同上 | `D:\APPS\Qt\Tools\mingw1310_64\bin\gcc.exe` |
@@ -86,7 +86,7 @@ Windows 版本资源的 `FILEVERSION` / `PRODUCTVERSION` 是四段数字，放�
 写在其下的 `## [x.y.z-beta.N] - 日期` 段落中，上方保留一个空的 `[Unreleased]`；当前版本是正式版时，最上方必须是
 `## [x.y.z]` 且与版本号一致。
 
-**正式版本号**：没有先行版后缀的版本号只能在 HEAD 正是其发布提交（标题为 `chore(release): X.Y.Z`）且未使用
+**正式版本号**：没有先行版后缀的版本号只能在 HEAD 正是其发布提交（见下文「发布提交」）且未使用
 `-SkipVerify` 时打包，否则在验证与构建之前拒绝（`Get-UnsuffixedVersionRefusal`），以免发布号被本机测试包用掉
 （[release-checklist.md](release-checklist.md) §9.2）。`-AllowUnsuffixedVersion` 显式放行，只用于有意的例外，
 绝不用于测试包；放行时以黄色提示写明原因。
@@ -101,25 +101,52 @@ Windows 版本资源的 `FILEVERSION` / `PRODUCTVERSION` 是四段数字，放�
 见下文「已用版本号清单」）：清单中的版本只能在 HEAD 正是记录的提交且工作区干净时重新打包，记为 `+dirty` 或 `unknown`
 的版本一律拒绝。`-AllowReusedVersion` 显式放行，只用于有意的例外，放行时同样以黄色提示写明原因。
 
-**先行版的来源**：通过验证（未使用 `-SkipVerify`）的先行版只能在 HEAD 正是其发布提交（标题为
-`chore(release): X.Y.Z-beta.N`）时打包，否则在验证与构建之前拒绝（`Get-PrereleaseSourceRefusal`）；该规则没有放行开关。
+**先行版的来源**：通过验证（未使用 `-SkipVerify`）的先行版只能在 HEAD 正是其发布提交（见下文「发布提交」）时打包，
+否则在验证与构建之前拒绝（`Get-PrereleaseSourceRefusal`）；该规则没有放行开关。
 只给测试者的急用包加 `-SkipVerify` 即可从任意工作区打出，它用掉的版本号在打包结束时提示（见下文）。
 
+**发布提交**：`Get-ReleaseCommitState` 读取 HEAD，`Get-ReleaseCommitProblem` 判定它是否为某个版本的发布提交，须同时满足三条：
+标题正是 `chore(release): <完整版本号>`；它相对于第一个父提交写入或改动了 `CHANGELOG.md` 中的 `## [<完整版本号>]` 段落
+（比较段落指纹）；它之前的历史中没有另一个标题相同的提交。因此标题相同的空提交，以及在其后补切的第二个发布提交，都不算发布提交
+（`1.10.1-beta.3` 曾在 CI 修复之后以空提交 `6d080bca` 补切）。发布提交之后 CI 失败时，修复以单独的提交进入 `dev`，
+再改用下一个号切发布提交；只有发布提交尚未推送、也没有据它打过包时，才可以撤掉它，先提交修复，再在其上重新切同号的发布提交
+（[release-checklist.md](release-checklist.md) §9.3）。据它打过验证包时，本机的已打包版本记录（见下文）记着那个提交，
+重切的发布提交在本克隆中会被版本预检拒绝。
+
 **版本预检的顺序**：`package.ps1` 在任何验证与构建之前依次核对：CHANGELOG 顶部段落；已发布段落未被改动（tag、已用版本号清单与冻结的段落指纹）；
-正式版本号只来自其发布提交；先行版只来自其发布提交或 `-SkipVerify`；版本号未被另一份内容用过（tag 与已用版本号清单）。
+正式版本号只来自其发布提交；先行版只来自其发布提交或 `-SkipVerify`；版本号未被另一份内容用过：依次核对 tag、
+已提交的清单行未被删改（`Get-LedgerRemovalRefusal`）、已用版本号清单与本机的已打包版本记录（均为 `Get-LedgerReuseRefusal`）。
 
 **已用版本号清单**：`scripts/released-versions.txt` 记录每一个交给过任何人的版本号（正式版与先行版），无论是否打过 tag；
 本机 tag 已不完整，该文件是已发布版本的记录。每行一个版本，格式为 `<版本号> <提交>`：提交为 7–40 位小写十六进制，
 工作区有未提交改动时加 `+dirty`，已无法查证时写 `unknown`；`#` 开头的行为注释，同一版本只出现一次，格式错误或重复时
 预检失败。打包流程的最后一步「已用版本号」：未使用 `-SkipVerify` 的成功打包自动追加一行（只追加，不改写已有行，保留文件原有换行），
 该行须随下一次提交一并提交；只改动这一文件不算工作区有未提交改动（`Get-SourceTreeState` 排除 `scripts/released-versions.txt`），
-因此这一行尚未提交时，同一提交仍可重新打包同一版本，`+dirty` 标记、`source_worktree_dirty` 与正式分发的条件同样不受它影响；
+因此这一行尚未提交时，同一提交仍可重新打包同一版本，`+dirty` 标记、`source_worktree_dirty` 与正式分发的条件同样不受它影响。
+已提交的行则受保护：HEAD 中的清单（`Read-CommittedReleasedVersionLedger`）的每一行都必须原样留在工作区，删去或改动任何一行时
+版本预检拒绝（`Get-LedgerRemovalRefusal`，`-AllowReusedVersion` 可以放行），因此追加的那一行应尽快提交。
+
+**本机的已打包版本记录**：尚未提交的那一行可能被 `git checkout`、`git stash` 或 `git reset` 丢掉，发布提交随后被改写或重切时，
+清单里就没有任何东西挡住同号的第二份内容。因此未使用 `-SkipVerify` 的成功打包同时把同一行写入本克隆 git 目录中的
+`mentor-recorder-released-versions.txt`（`git rev-parse --git-common-dir` 之下，各 worktree 共用一份；`Add-LocalReleasedVersionLedgerEntry`），
+格式与清单相同，只追加。这份记录不在工作区中，上述操作都不改动它。版本预检以同一规则核对它（`Read-LocalReleasedVersionLedger`、
+`Get-LedgerReuseRefusal`）：其中的版本只能在 HEAD 正是记录的提交且工作区干净时重新打包，读不出时同样拒绝，`-AllowReusedVersion` 可以放行；
+它记有而工作区清单没有的行以黄色提示列出，应恢复到清单中并提交。这份记录只在本克隆中有效，删除克隆即随之消失，
+跨克隆的记录仍是已提交的清单。`-SkipVerify` 测试包同样不写入这份记录。
 
 `-SkipVerify` 打包不自动记录，只打印应追加的那一行，工作区不干净时以红色横幅说明该版本号一经交出即已用掉，工作区干净时以黄色提示；
 从干净的发布提交打出 `-SkipVerify` 测试包、把打印的一行加入清单之后，在同一提交上可以再打通过验证的同号包。
-清单中的行一律不删除、不修改；撤回的版本号同样保持已用。未交给任何人的本机测试包不必登记（例如 `1.10.1-beta.3` 的一次
-本机打包从未分发，因此不在清单中）。函数与自测见 `scripts/package-version.ps1` 与
+清单中的行一律不删除、不修改；撤回的版本号同样保持已用。未交给任何人的本机测试包不必登记（例如只在本机试装、
+从未交出的 `-SkipVerify` 测试包）。函数与自测见 `scripts/package-version.ps1` 与
 `tools/package-verification/test_package_version.py`、`test_release_paths.py`。
+
+**改写前后的提交对照表**：2026-12-04 改写了本仓库的全部历史：43 个提交说明删去一行共同作者署名，9 个在 GitHub 上生成的提交去掉签名，
+树、作者、提交者与时间均未改变，因此每个旧提交都恰有一个持有同一棵树的新提交。`scripts/rewritten-commits.txt` 记录这 424 对
+（每行 `<旧提交> <新提交>`，按树、作者时间与提交时间对应，并逐对核对两者的树相同），不得删改。改写之前写下的记录保持原样：
+已用版本号清单中 `1.10.1-beta.2` 及之前的各行，以及 2026-12-04 之前打出的每个发行包 `BUILD-METADATA.json` 中的 `source_commit`
+（正式版 1.10.0 记为 `a30feacc`，即标签 `v1.10.0` 的 `3d46bd12`）。把这类记录与 HEAD 或标签比较的工具经对照表换算：
+`Get-LedgerReuseRefusal`（`Read-RewrittenCommitMap`、`Resolve-RewrittenCommit`）在 HEAD 是记录的旧提交对应的新提交时同样放行，
+对照表读不出时在拒绝说明中写明；GitCode 镜像的发布复制见 §5.4。
 
 **发布规则**：已经打过 tag 的 CHANGELOG 段落不得再修改。同一步中的
 `Assert-ReleasedChangelogSectionsUnchanged` 会针对每个 `vX.Y.Z` 或 `vX.Y.Z-beta.N` tag，将工作区
@@ -341,7 +368,8 @@ build\src\Desktop\MentorRecorder.Desktop.exe --screenshot out.png --page 5 --the
 
 对真实后端截图需要加上 `--backend ipc`，并将延迟提高到 2500 ms 以上，
 否则首批 `GetStatus` 与 `QueryRuns` 尚未返回即已抓帧。
-这种截图运行从不发送 `SetDisplayTimeZone`，共用的 Collector 中玩家设置的显示时区保持不变。
+这种截图运行只读取玩家正在使用的 Collector：不发送 `SetDisplayTimeZone`，自动记录的轮询不发送 `UpdateCaptureSettings` 与
+`StopCaptureValidation`，也不执行已清除记录的备注图片清理；玩家设置的显示时区、自动记录开关与正在进行的采证轮次因此保持不变。
 
 ### 3.4 两个进程：开发期的运行方式
 
@@ -671,8 +699,13 @@ CI 因此执行 `verify.ps1` 的绝大部分关卡：完整 NuGet 解析图审�
   `static-analysis.ps1` 并记录结果。
 - CI 不执行 `security-quality.ps1` 的 `PrePush`、`PostPush`、`Merge` 与 `Release` 阶段（远端读回）。
 
+CTest 在 CI 与本地都逐个运行：`scripts/test.ps1` 以 `--parallel 1` 调用 `ctest`，显式参数优先于 `CTEST_PARALLEL_LEVEL`。
+桌面端各套件共用同一个 `MR_DATA_DIR`，且有多个用例断言重启退避与截图时序（§4.2），并行运行会出现与被测代码无关的失败。
+CI 的 `verify` 作业时限为 120 分钟。
+
 `-SkipGate` 接受 `tool-selftests`、`listener-check`、`live-capture-status`、
-`injection-payload`。被跳过的关卡会在跳过时与结论中各提示一次，不会静默通过。
+`injection-payload`。被跳过的关卡会在跳过时与结论中各提示一次，不会静默通过；跳过 `live-capture-status` 时，
+结论中的 `LIVE_CAPTURE_STATUS` 一行写作「未断言（已跳过 live-capture-status）」，不打印 `VERIFIED_POP_TO_EXIT`。
 
 `PUBLIC_DISTRIBUTION_READY` 是对一次完整运行的判断。带 `-SkipGate`、`-TestFilter` 或 `-NoBuild`
 的运行，构建目录中未部署 OCR、`ocr-runtime` 关卡因此被记为跳过的运行，以及 `tools/` 下的 Python 自测有任何一项被
@@ -798,8 +831,8 @@ pwsh -File scripts/package.ps1 -Force -Verify   # 再解包运行一次，证明
 7. synthetic profile 保留在开发与测试构建目录中，不进入发布包；发布包只安装真实区域目录中的档案与 fail-closed 占位。
 8. 对暂存目录执行三组断言：`Assert-NoForbiddenPayload`（禁止内容）、`Assert-MultimediaLayout`
    （`multimedia\` 只有 `windowsmediaplugin.dll`，任何位置都没有 FFmpeg）与 `Assert-RequiredContent`（必需文件）。
-9. 最后一步「已用版本号」：未使用 `-SkipVerify` 时把 `<版本号> <提交>[+dirty]` 追加到 `scripts/released-versions.txt`
-   （清单已以同一提交记有这个版本时不再追加）；使用 `-SkipVerify` 时只打印应追加的一行（规则见 §2「已用版本号清单」）。
+9. 最后一步「已用版本号」：未使用 `-SkipVerify` 时把 `<版本号> <提交>[+dirty]` 追加到本克隆 git 目录中的
+   `mentor-recorder-released-versions.txt` 与 `scripts/released-versions.txt`（已以同一提交记有这个版本时不再追加）；使用 `-SkipVerify` 时只打印应追加的一行（规则见 §2「已用版本号清单」）。
    这一行不使工作区变为不干净，不影响同一提交的再次打包。
 
 ### 5.1 内容断言
@@ -913,7 +946,7 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
    （除非显式给出 `-AllowReusedVersion`，见 §2）。
 
 `PUBLIC_DISTRIBUTION_READY` **不是固定字面量**，而是 `package.ps1` 按一组前提计算并
-写入 `BUILD-METADATA.json` 的实测值。前提不满足时，`public_distribution_blockers` 会逐条
+写入 `BUILD-METADATA.json` 的计算值。前提不满足时，`public_distribution_blockers` 会逐条
 列出原因。前提与核对方式见 [release-checklist.md](release-checklist.md) §7。
 其中源码状态由 `Get-SourceTreeState` 读取：git 必须能给出源码提交号并读出工作区状态。
 找不到 git、目录不是仓库、git 因所有权不符（dubious ownership）拒绝该仓库，或任一 git 命令失败时，
@@ -927,8 +960,8 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
 它的 `.sha256` 与暂存目录中的 `BUILD-METADATA.json` 一并删除（未能删除的在错误信息中列出，须手动删除、不得分发），
 暂存目录的其余内容保留以便排查。未带 `-Verify` 时 `unpack_verified` 为 `false`，
 `public_distribution_blockers` 写明「未按 -Verify 解包并运行产物（unpack_verified=false）」，产物不得公开分发。
-许可证一侧的前置条件（[third-party-licenses.md](third-party-licenses.md) §7）已全部落实：
-`docs/licenses/` 下的 LGPL 与 GCC 运行时例外文本随 `docs/` 一并进入发布包。
+这一计算没有许可证输入。许可证一侧的前置条件见 [third-party-licenses.md](third-party-licenses.md) §7，
+由维护者在发布正式版之前核对；`docs/licenses/` 下的 LGPL 与 GCC 运行时例外文本随 `docs/` 一并进入发布包。
 
 ### 5.3 安装器
 
@@ -993,7 +1026,12 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
   写入的 `D:PAI(...)` 读回时为 `D:P(...)`；受保护标志 `P` 与每一条访问控制项及其顺序仍须一致）。
   其中的文件仍被占用时，安装以 `UpgradeBackupInUse` 停止，提示重新启动电脑后重新运行安装程序（重启时的删除已在退役时登记）；
   停止之前先把标记文件写回（`MarkUpgradeBackupRetired`；`DelTree` 可能已删去标记文件而留下仍被占用的文件），重启之后的安装仍能认出这个备份。
-  不满足这些条件的同名文件夹（移回失败留下的备份或来历不明的文件夹）不被删除，安装照旧以「请保留该文件夹」拒绝。
+  不满足这些条件的同名文件夹不被删除，安装在目录页与 ssInstall 停止（`UpgradeBackupStopMessage`）：带标记文件的已退役备份
+  （例如卸载之后、重启之前，卸载项已不在，安装程序不再能认出它属于本安装）以 `UpgradeBackupInUse` 提示重新启动电脑后再运行
+  安装程序；没有标记文件的（移回失败留下的备份或来历不明的文件夹）照旧以「请保留该文件夹」（`UpgradeBackupRemaining`）拒绝。
+  卸载程序在删除程序文件之后（`usPostUninstall`，`RemoveRetiredBackupOnUninstall`）删除 `{app}` 中带标记文件的已退役备份，
+  因此卸载后可以直接重新安装到同一文件夹；其中仍被占用的文件保留（标记文件写回），在退役时登记的下次启动时删除，并写入卸载日志。
+  没有标记文件的备份不删除。
   `note-images` 见下。
   `note-images` 是唯一允许普通用户写入的子文件夹。它不存在时由安装程序创建；它若是指向别处的链接，
   安装停止并提示删除该链接，以免写入权限落到链接所指的位置。它的所有者同样设为 Administrators，ACL 同样以
@@ -1063,8 +1101,8 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
 | 工作流 | 触发条件 | 作用 |
 |---|---|---|
 | `mirror-repository.yml` | 任一分支或标签的推送；手动触发；每小时一次 | `sync_refs.py` 将 GitHub 的全部分支与标签推送到镜像 |
-| `mirror-release.yml` | GitHub 发布页的发布或编辑（草稿除外）；`main` 上该工作流或 `tools/release-mirror/` 的改动；手动触发，可填写标签；每 6 小时一次 | 先以 `sync_refs.py` 同步引用，再以 `sync_release.py` 复制发布 |
-| `cleanup-mirror-branches.yml` | `main` 上该工作流、`cleanup_refs.py`、其测试、`cleanup-plan.json` 或 `sync_refs.py` 的改动；GitHub 上删除分支；每 6 小时一次 | `cleanup_refs.py` 按批准计划删除镜像上的分支 |
+| `mirror-release.yml` | GitHub 发布页的发布或编辑（草稿除外）；`main` 上该工作流、`tools/release-mirror/` 或 `scripts/rewritten-commits.txt` 的改动；手动触发，可填写标签；每 6 小时一次 | 先以 `sync_refs.py` 同步引用，再以 `sync_release.py` 复制发布 |
+| `cleanup-mirror-branches.yml` | `main` 上该工作流、`cleanup_refs.py`、其测试、`cleanup-plan.json`、`sync_refs.py`、`sync_release.py` 或 `scripts/rewritten-commits.txt` 的改动（其测试经 `sync_release.py` 读取对照表核对锚点）；GitHub 上删除分支；每 6 小时一次 | `cleanup_refs.py` 按批准计划删除镜像上的分支 |
 
 **令牌。** 访问 GitCode 的令牌只来自仓库的 Actions secret `GITCODE_MIRROR_TOKEN`，它需要两个镜像仓库
 （本仓库与 `MentorRecorder-Calibrations`）的推送权限。未配置时，引用同步与发布复制以
@@ -1082,7 +1120,8 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
 - 只复制已发布（非草稿）的发布，且镜像上的同名标签必须已指向与 GitHub 相同的提交；该脚本从不创建或改动标签。
 - 正式版复制安装程序、其 `.sha256` 与 `BUILD-METADATA.json`；测试包复制安装程序与 zip 及二者的 `.sha256`。
   附件从 GitHub 下载后核对大小、GitHub 记录的 SHA-256 与 `.sha256` 文件；正式版的 `BUILD-METADATA.json`
-  还必须记录同一版本号、`prerelease = false`、与标签相同的 `source_commit`、`source_worktree_dirty = false`
+  还必须记录同一版本号、`prerelease = false`、与标签指向同一提交的 `source_commit`（2026-12-04 之前打出的包记录的是改写前的提交，
+  `scripts/rewritten-commits.txt` 把它对应到标签的提交时同样接受，见 §2「改写前后的提交对照表」；其他不一致仍拒绝）、`source_worktree_dirty = false`
   与 `public_distribution_ready = true`，否则不复制。
 - 镜像上尚无该发布时，以 GitHub 的标题与说明新建：测试包标为预发布；正式版只有在它是 GitHub 当前的最新
   正式版时才标为最新版本。
@@ -1105,6 +1144,8 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
 `tools/release-mirror/cleanup-plan.json`。该计划是清理的唯一依据，命令行不能另行指定计划、分支、提交或目标。
 每条记录写明仓库、分支（只接受 `refs/heads/` 下的名称，`main` 与 `dev` 不能列入）、镜像上该分支应有的提交号，
 以及一个必须是 GitHub `main` 祖先的锚点提交（分支已合入时写 `merge_anchor`，放弃时写 `discard_anchor`）。
+2026-12-04 的历史改写之后，计划中的锚点已改为现在持有同一棵树的提交；GitHub `main` 中找不到某个锚点或它不是 `main` 的祖先时，
+清理以「Approved retirement anchor is not in GitHub main; after a history rewrite, re-anchor cleanup-plan.json …」失败。
 工作流先不带令牌对两个镜像预览，再带令牌执行：GitHub 上仍存在的分支保留，镜像上已不存在的跳过，其余以精确
 lease 原子删除并匿名回读核对。镜像上的提交号与记录不符时拒绝执行，须重新核对后更新计划；删除期间该分支在
 GitHub 上重新出现时，脚本在镜像上将其恢复，并以清理未完成失败。
@@ -1127,7 +1168,10 @@ GitHub 上重新出现时，脚本在镜像上将其恢复，并以清理未完�
   手动运行 `mirror-release.yml`，或等待定时运行。
 - 「Source build metadata is not a clean distributable build of the release tag」：正式版发布页上的
   `BUILD-METADATA.json` 不是由该标签的干净提交打出、`public_distribution_ready = true` 的产物；按
-  [release-checklist.md](release-checklist.md) §9.4 重新打包并替换 GitHub 上的附件后重新运行。
+  [release-checklist.md](release-checklist.md) §9.4 重新打包并替换 GitHub 上的附件后重新运行。`source_commit` 是改写前的提交而
+  对照表中没有它时，同样报这一条。
+- 「Approved retirement anchor is not in GitHub main」：计划中的锚点不在 GitHub `main` 的历史中；按
+  `scripts/rewritten-commits.txt` 把它改为持有同一棵树的提交后重新运行。
 - 附件内容冲突，或镜像上已有的发布与 GitHub 不符：脚本不做任何修复；维护者在 GitCode 上核对该发布，
   手动删除错误的附件或发布后重新运行。
 - 已撤回的正式版：见上。

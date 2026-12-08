@@ -79,7 +79,8 @@ MotionDialog {
         target: dialog.controller
         function onChanged() { Qt.callLater(dialog.syncPageToCurrent) }
     }
-    // Rows whose source names no region - no 区服 column, a blank cell - take the region the dashboard
+    // Rows whose source names no region - no 区服 column, a blank cell, or a cell reading 未知区服, which
+    // the Collector carries as UNKNOWN like a blank one - take the region the dashboard
     // shows, or 国服 while it shows every region or 未知区服; screenshot cards (dlog, a CN source) take
     // 国服. The controller sets it after the first reading (audit 2026-11-03 H1-1, re-review RV3-1).
     // Without the application object (the dialog on its own) nothing is defaulted. The start page
@@ -139,6 +140,8 @@ MotionDialog {
         readonly property bool covered: !!plate && plate.coverOf(filterControl) > 0.5
         focusPolicy: Qt.TabFocus
         hoverEnabled: true
+        // The button has no `text`, so a screen reader is told its label and count here.
+        Accessible.name: filterControl.label + " " + filterControl.count
         implicitHeight: 27
         implicitWidth: filterText.implicitWidth + 14
         padding: 0
@@ -420,6 +423,18 @@ MotionDialog {
         controller.updateCandidate(controller.currentRow, changes)
     }
     function value(key) { return candidate && candidate[key] !== null && candidate[key] !== undefined ? String(candidate[key]) : "" }
+    /// 耗时（毫秒）as typed: digits, with or without thousands separators, become the number; any
+    /// other entry goes to the Collector as typed and is refused on the row like the same cell of
+    /// a file (import.row.field_not_count, "not a non-negative integer"). Number() made it NaN,
+    /// stored as no duration, and erased a duration the source gave without a word
+    /// (audit 2026-12-06, L2-1).
+    function durationValue(text) {
+        const typed = String(text).trim()
+        if (typed.length === 0)
+            return null
+        const digits = typed.replace(/[,，_\s]/g, "")
+        return /^\d+$/.test(digits) ? Number(digits) : typed
+    }
 
     function entryModeIndex() {
         const raw = candidate ? candidate.joined_in_progress : null
@@ -821,7 +836,7 @@ MotionDialog {
                         Layout.fillWidth: true; spacing: 6
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
-                            // The row number rolls as the review moves from row to row.
+                            // 「第 %1 条」 is one plain sentence that elides; nothing in it rolls.
                             Text { objectName: "importRowNumber"; textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("第 %1 条").arg(dialog.controller ? dialog.controller.currentRow + 1 : 0); color: Theme.textPrimary; font.pixelSize: Theme.fs(13); font.bold: true; elide: Text.ElideRight }
                             Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.sourceName(dialog.evidence.source_image) || (dialog.controller ? dialog.controller.sourceLabel : ""); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideMiddle }
                         }
@@ -1056,11 +1071,10 @@ MotionDialog {
                                             modal: false
                                             dim: false
                                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                                            // Opens from the field above it and fades back into it; while it
-                                            // fades it takes no input.
+                                            // Opens from the field above it and closes at once, so a click on
+                                            // what the suggestions covered is not taken by a list still fading out.
                                             transformOrigin: suggestionPlacement.above ? Popup.Bottom : Popup.Top
-                                            enter: MotionDropdownEnter { animated: Theme.motion }
-                                            exit: MotionDropdownExit { animated: Theme.motion }
+                                            enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
                                             onAboutToShow: {
                                                 sync(false)
                                                 suggestionPlacement.place(248)
@@ -1257,7 +1271,7 @@ MotionDialog {
                                     CandidateField { Layout.fillWidth: true; storedText: dialog.value("ended_at_utc"); placeholderText: qsTr("例如 2026-10-08 18:00"); onEditingFinished: dialog.edit("ended_at_utc", text.trim() || null) }
                                     Text { textFormat: Text.PlainText; Layout.columnSpan: 2; Layout.fillWidth: true; text: qsTr("未标注时区的时间按所选地区读取；也可填写带 Z 或 +08:00 的时间，例如 2026-10-08T18:00:00+08:00。不知道的时间可以留空。"); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
                                     FieldLabel { text: qsTr("耗时（毫秒）") }
-                                    CandidateField { Layout.fillWidth: true; storedText: dialog.value("duration_ms"); placeholderText: qsTr("未知可留空"); onEditingFinished: dialog.edit("duration_ms", text.trim().length ? Number(text) : null) }
+                                    CandidateField { Layout.fillWidth: true; storedText: dialog.value("duration_ms"); placeholderText: qsTr("未知可留空"); onEditingFinished: dialog.edit("duration_ms", dialog.durationValue(text)) }
                                 }
                                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: incompleteHint.implicitHeight + 18; color: Theme.insetBackground; radius: Theme.radiusS
                                     Text { textFormat: Text.PlainText; id: incompleteHint; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 9; text: qsTr("确认是自己的指导者任务并核对结果后，通关才会计入成就。游戏时间和耗时不知道可以留空，以后再补，不影响已确认的通关计数。"); color: Theme.textSecondary; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }
@@ -1424,7 +1438,7 @@ MotionDialog {
                 currentIndex: Theme.live(dialog.optionIndex(model, "value", dialog.controller ? dialog.controller.defaultRegion : "CN"))
                 onActivated: function(index) { dialog.chosenRegion = model[index].value }
                 Accessible.name: qsTr("来源没有注明区服的记录归入的区服")
-                AppToolTip { visible: defaultRegionChoice.hovered; text: qsTr("来源没有注明区服的记录会归入这里选的区服；截图识别的记录固定归入国服。读取后仍可逐条或批量修改。") }
+                AppToolTip { visible: defaultRegionChoice.hovered; text: qsTr("来源没有注明区服或注明为未知区服的记录会归入这里选的区服；截图识别的记录固定归入国服。读取后仍可逐条或批量修改。") }
             }
         }
         RowLayout {

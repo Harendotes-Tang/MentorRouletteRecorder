@@ -2062,6 +2062,32 @@ private Q_SLOTS:
         QVERIFY2(!page.contains(QStringLiteral("DEC-OODLE")), qPrintable(page));
         QVERIFY2(page.contains(QString::fromUtf8("游戏自带的解压函数")), qPrintable(page));
     }
+
+    // The fact tiles' small labels are quieter by colour in the gilded styles, never faded:
+    // text at rest keeps full opacity (audit 2026-12-06, S3-1).
+    void theAboutTabFadesNoTextInTheGildedStyles()
+    {
+        Shell shell;
+        shell.settings.setUiStyle(QStringLiteral("eorzea"));
+        QVERIFY2(shell.create(), qPrintable(shell.errors));
+        QVERIFY(shell.openSettingsTab(QStringLiteral("about")));
+        QTRY_VERIFY(shell.item(QStringLiteral("readsGameExecutableTile"))
+                    && shell.item(QStringLiteral("readsGameExecutableTile"))->isVisible());
+        QStringList faded;
+        int texts = 0;
+        const auto visit = [&](const auto &self, QQuickItem *item) -> void {
+            if (item->inherits("QQuickText") && item->isVisible()) {
+                ++texts;
+                if (item->opacity() < 1.0)
+                    faded.append(item->property("text").toString());
+            }
+            for (auto *child : item->childItems())
+                self(self, child);
+        };
+        visit(visit, shell.item(QStringLiteral("readsGameExecutableTile")));
+        QVERIFY(texts >= 2); // the label and the value
+        QVERIFY2(faded.isEmpty(), qPrintable(faded.join(QLatin1Char('\n'))));
+    }
 };
 } // namespace
 

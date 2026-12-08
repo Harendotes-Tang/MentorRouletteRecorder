@@ -51,13 +51,18 @@ ScrollView {
         return total
     }
 
-    // The Collector's own figures, never baseline + completed_count: a COMPLETED
-    // run that does not count towards the goal is in completed_count only
-    // (docs/statistics-definitions.md; review OK-1).
-    readonly property int achievementProgress: Math.max(0, Number(Runtime.app.dashboard.achievement_progress || 0))
-    readonly property int achievementRemaining: Runtime.app.dashboard.remaining !== undefined
-        ? Math.max(0, Number(Runtime.app.dashboard.remaining))
-        : Math.max(0, Runtime.app.goalCount - page.achievementProgress)
+    // 总览's own read (audit 2026-12-06, K1-1): until an answer for this scope is in, the
+    // figures are unknown and show a dash; a failed read says so instead of showing zeros.
+    readonly property bool statisticsLoaded: Runtime.app.dashboardLoaded === true
+    readonly property bool statisticsFailed: Runtime.app.dashboardLoadFailed === true
+    readonly property var failedAchievementRegions: Runtime.app.failedAchievementRegions || []
+
+    // 重试 reads the overview, the trend and every region whose own read failed; its buttons
+    // turn until the overview read is answered (review RV-QML-5).
+    readonly property bool statisticsRetrying: Runtime.app.dashboardRetrying === true
+    function retryStatistics() {
+        Runtime.app.retryDashboard()
+    }
 
     signal openManualRequested()
     signal openCaptureRequested()
@@ -92,10 +97,6 @@ ScrollView {
         else if (typeof Runtime.app !== "undefined" && Runtime.app.showToast)
             Runtime.app.showToast(qsTr("所有通关记录都已写过笔记"))
     }
-
-    // 还差 N 次: one sentence for the translators; the figure between its two
-    // halves is drawn in its own, larger type.
-    readonly property var remainingParts: qsTr("还差 %1 次").split("%1")
 
     // The header's date. The app lives in the tray for days, so the date is
     // read again every minute instead of once at start (review OK-9), and after
@@ -154,6 +155,8 @@ ScrollView {
             AppButton {
                 visible: Runtime.app.maintainerToolsVisible
                 text: Runtime.app.captureActionLabel
+                // The label stays that of the action under way; the ring shows the wait.
+                busy: Runtime.app.captureCommandBusy || Runtime.app.validationState === "STOPPING"
                 variant: "primary"
                 enabled: Runtime.app.captureActionEnabled
                 onClicked: Runtime.app.toggleCapture()
@@ -162,12 +165,18 @@ ScrollView {
 
         // Capture started after the client logged in: nothing decodes while the
         // status stays a green RUNNING (docs/live-validation-guide.md section 6).
+        // It also carries the capture page's 「部分游戏连接读不到」 once game data decodes
+        // (App.captureConnectionsUnread), so the two pages agree (review RV-QML-4).
         Rectangle {
+            id: captureHealth
             objectName: "dashboardCaptureHealth"
+            readonly property bool troubled: Runtime.app.recording.recovering || Runtime.app.recording.silent
+                || Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent
+            readonly property bool connectionsUnread: !captureHealth.troubled
+                && Runtime.app.captureConnectionsUnread === true
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? midstreamRow.implicitHeight + 24 : 0
-            visible: !page.recoveryBlocked && (Runtime.app.recording.recovering
-                     || Runtime.app.recording.silent || Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent)
+            visible: !page.recoveryBlocked && (captureHealth.troubled || captureHealth.connectionsUnread)
             radius: Theme.radiusM
             color: "transparent"
             border.width: 1
@@ -191,6 +200,8 @@ ScrollView {
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
                         text: Runtime.app.recording.recovering ? qsTr("正在自动寻找游戏网络路径")
+                              : captureHealth.connectionsUnread
+                              ? qsTranslate("CaptureHeroCopy", "部分游戏连接读不到，进出副本可能漏记")
                               : Runtime.app.captureMidstreamSuspected
                               ? qsTr("可能错过了连接开头，暂时无法确认自动记录")
                               : qsTr("暂时读不到可识别的游戏数据")
@@ -211,8 +222,10 @@ ScrollView {
                         objectName: "dashboardCaptureHealthText"
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
-                        text: Runtime.app.recording.recovering
-                              ? Runtime.app.recording.message : Runtime.app.captureHealthText
+                        text: Runtime.app.recording.recovering ? Runtime.app.recording.message
+                              : captureHealth.connectionsUnread
+                              ? String(Theme.live(Runtime.app.captureUnreadConnectionsWarning) || "")
+                              : Runtime.app.captureHealthText
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fs(12)
                         wrapMode: Text.WordWrap
@@ -345,10 +358,12 @@ ScrollView {
                     }
 
                     Text {
+                        objectName: "npcapMissingHelp"
                         Layout.fillWidth: true
                         text: qsTr("程序不包含 Npcap。请从官方站点安装 Npcap（勾选 WinPcap 兼容模式），安装后点击“重新检测”。手动记录与统计功能不受影响。")
+                        // Full opacity in every style: text at rest is never faded (ui-design
+                        // §6.4; audit 2026-12-06, S3-1 / K1-4).
                         color: Theme.eorzea ? Theme.textPrimary : Theme.textSecondary
-                        opacity: Theme.dimOpacity(0.9)
                         font.pixelSize: Theme.fs(12)
                         wrapMode: Text.WordWrap
                         maximumLineCount: 2
@@ -361,6 +376,66 @@ ScrollView {
                     variant: "primary"
                     text: qsTr("查看安装说明")
                     onClicked: page.openCaptureRequested()
+                }
+            }
+        }
+
+        // 总览's own read failed or was refused (audit 2026-12-06, K1-1). Never answered,
+        // the cards below show a dash; answered before, they keep those figures, and this
+        // says they may be out of date.
+        Rectangle {
+            objectName: "dashboardLoadError"
+            Layout.fillWidth: true
+            Layout.preferredHeight: visible ? loadErrorRow.implicitHeight + 24 : 0
+            visible: page.statisticsFailed
+            radius: Theme.radiusM
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.orange
+
+            RowLayout {
+                id: loadErrorRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 16
+                anchors.rightMargin: 12
+                spacing: 16
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 3
+
+                    Text {
+                        objectName: "dashboardLoadErrorTitle"
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: page.statisticsLoaded ? qsTr("统计没能更新") : qsTr("统计暂时读不出来")
+                        color: Theme.orangeText
+                        font.pixelSize: Theme.fs(14)
+                        font.bold: true
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Text {
+                        objectName: "dashboardLoadErrorText"
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: page.statisticsLoaded
+                              ? qsTr("下面是上次读到的数字，可能不是最新的。")
+                              : qsTr("这不代表没有记录，只是这次没能读到。")
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fs(12)
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                AppButton {
+                    objectName: "dashboardRetryButton"
+                    text: qsTr("重试")
+                    busy: page.statisticsRetrying
+                    enabled: !page.statisticsRetrying
+                    onClicked: page.retryStatistics()
                 }
             }
         }
@@ -399,11 +474,14 @@ ScrollView {
                 }
                 // Editing remains reachable while the first authoritative snapshot is pending.
                 // A waiting card carries only its region, never invented goal/progress numbers.
+                // When the region's read failed it says so and offers 重试, rather than
+                // turning for good (audit 2026-12-06, K1-1).
                 Repeater {
                     model: page.pendingAchievementRegions
                     delegate: Card {
                         id: waitingCard
                         required property string modelData
+                        readonly property bool failed: page.failedAchievementRegions.indexOf(waitingCard.modelData) >= 0
                         objectName: "achievementWaiting_" + waitingCard.modelData
                         Layout.fillWidth: true
                         padding: 20
@@ -411,23 +489,40 @@ ScrollView {
                         CardKicker { text: Theme.live(Runtime.fmt.regionLabel(waitingCard.modelData)) }
                         Text {
                             id: waitingText
+                            objectName: "achievementWaitingText_" + waitingCard.modelData
                             Layout.fillWidth: true
-                            text: qsTranslate("SettingsGoalTab", "正在读取已保存的目标和起始次数，读取完成后才能修改和保存。")
-                            color: Theme.textSecondary
+                            textFormat: Text.PlainText
+                            text: waitingCard.failed
+                                  ? qsTranslate("SettingsGoalTab", "暂时读不到已保存的目标和起始次数，读到之后才能修改和保存。")
+                                  : qsTranslate("SettingsGoalTab", "正在读取已保存的目标和起始次数，读取完成后才能修改和保存。")
+                            color: waitingCard.failed ? Theme.orangeText : Theme.textSecondary
                             font.pixelSize: Theme.fs(12)
                             wrapMode: Text.WordWrap
-                            leftPadding: waitingBusy.width + 6
+                            leftPadding: waitingBusy.visible ? waitingBusy.width + 6 : 0
                             BusyMark {
                                 id: waitingBusy
+                                visible: !waitingCard.failed
                                 y: Math.round((waitingText.font.pixelSize * 1.35 - height) / 2)
                             }
                         }
-                        AppButton {
-                            text: qsTranslate("RegionalAchievementCard", "修改")
-                            variant: "ghost"
-                            onClicked: {
-                                Runtime.app.baselineRegion = waitingCard.modelData
-                                page.openSettingsRequested()
+                        RowLayout {
+                            spacing: 8
+                            AppButton {
+                                text: qsTranslate("RegionalAchievementCard", "修改")
+                                variant: "ghost"
+                                onClicked: {
+                                    Runtime.app.baselineRegion = waitingCard.modelData
+                                    page.openSettingsRequested()
+                                }
+                            }
+                            AppButton {
+                                objectName: "achievementRetry_" + waitingCard.modelData
+                                visible: waitingCard.failed
+                                text: qsTr("重试")
+                                variant: "ghost"
+                                busy: page.statisticsRetrying
+                                enabled: !page.statisticsRetrying
+                                onClicked: page.retryStatistics()
                             }
                         }
                     }
@@ -681,7 +776,8 @@ ScrollView {
 
                     RollingNumber {
                         objectName: "dashboardCompletedLast7Days"
-                        text: String(Runtime.app.completedLast7Days)
+                        // A dash until the scope has been read: 0 is a figure (audit 2026-12-06, K1-1).
+                        text: page.statisticsLoaded ? String(Runtime.app.completedLast7Days) : Runtime.fmt.dash()
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fs(13)
                         font.weight: Theme.figureWeight(true)
@@ -730,6 +826,21 @@ ScrollView {
                     Layout.fillHeight: true
                     buckets: Runtime.app.trendBuckets
                 }
+
+                // When it could not (audit 2026-12-06, G2-1): the Collector did not take the
+                // zone, or is older than the calendar and answered in UTC days.
+                Text {
+                    objectName: "dashboardTrendCalendarNote"
+                    Layout.fillWidth: true
+                    visible: Runtime.app.trendCalendar === "unresolved" || Runtime.app.trendCalendar === "utc"
+                    textFormat: Text.PlainText
+                    text: Runtime.app.trendCalendar === "utc"
+                          ? qsTr("后台服务版本较旧，完成趋势按世界标准时间（UTC）分日，日期可能差一天。")
+                          : qsTr("后台服务没有采用所选的显示时区，完成趋势的日期可能差一天。")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.fs(11)
+                    wrapMode: Text.WordWrap
+                }
             }
 
             Card {
@@ -738,7 +849,8 @@ ScrollView {
                 padding: 16
 
                 CardKicker {
-                    text: qsTr("结果分布 · %1 条").arg(page.resultTotal)
+                    text: qsTr("结果分布 · %1 条").arg(page.statisticsLoaded ? String(page.resultTotal)
+                                                                            : Runtime.fmt.dash())
                 }
 
                 StackedResultBar {

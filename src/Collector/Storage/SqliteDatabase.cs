@@ -553,11 +553,12 @@ public sealed class SqliteDatabase : IDisposable
     }
 
     /// <summary>
-    /// Called between rows by a long unit of work that holds the gate (a staged batch over the history,
-    /// its region-migration preview, a purge). Throws <c>ERR_DB_BUSY</c> once a live-capture write has
-    /// waited <see cref="LiveCaptureYieldAfterMs"/> or longer, so the caller's transaction rolls back
-    /// whole and the recording goes first; the request can be sent again unchanged. Costs one volatile
-    /// read while no live write waits.
+    /// Called between rows by a long unit of work that holds the gate: an inline or staged batch over the
+    /// history, a batch region move and its preview, a purge and the retention pass, an import commit. Never
+    /// inside one record's correction, whose refusal would read as a batch's. Throws <c>ERR_DB_BUSY</c>
+    /// once a live-capture write has waited <see cref="LiveCaptureYieldAfterMs"/> or longer, so the
+    /// caller's transaction rolls back whole and the recording goes first; the request can be sent again
+    /// unchanged. Costs one volatile read while no live write waits.
     /// </summary>
     internal void YieldToLiveCapture()
     {

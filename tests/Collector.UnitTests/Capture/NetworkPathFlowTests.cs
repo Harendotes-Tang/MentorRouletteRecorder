@@ -244,6 +244,7 @@ public sealed class NetworkPathFlowTests
             File.ReadLines(controller.Snapshot()["trace_path"]!.GetValue<string>()).First())!;
         Assert.Null(header["preexisting_connections"]);
         Assert.Null(header["midstream"]);
+        Assert.False(header["game_launched_just_now"]!.GetValue<bool>());
 
         provider.Failure = new InvalidOperationException("synthetic query failure");
         controller.Start();
@@ -306,6 +307,91 @@ public sealed class NetworkPathFlowTests
         Assert.Equal(CapturePathStatus.Unmeasured, source.PathStatus);
     }
 
+    /// <summary>
+    /// Audit 2026-12-06, A1-2. A capture that starts with a client launched moments ago counts none of
+    /// its connections as already open: such a client is not in the world yet, and what it holds is web
+    /// traffic the port rule keeps when a proxy on this computer carries it. Every launch then showed
+    /// 「自动记录暂不可用」. A client that has run longer, or one whose start time is unknown, is counted.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(300, 3)]
+    [InlineData(null, 3)]
+    public void SourceCountsNoConnectionOfAClientLaunchedMomentsAgo(int? launchedSecondsAgo, int expected)
+    {
+        var monitor = new Monitor();
+        using var source = new MachinaCaptureSource(_ => monitor, pathConnectionCounter: (_, _) => 3);
+
+        source.Start(Options(Plan(Binding("physical", "192.0.2.10"))) with
+        {
+            GameStartedAtUtc = launchedSecondsAgo is { } seconds ? DateTimeOffset.UtcNow.AddSeconds(-seconds) : null,
+        }, new NullCaptureObserver());
+
+        Assert.Equal(expected, source.PreexistingTcpConnections);
+    }
+
+    /// <summary>
+    /// Audit 2026-12-06, A1-3. A connection the game already holds over a card added mid-session counts
+    /// as one whose handshake was missed only when that card opened: over a card that could not be
+    /// opened nothing is read at all, and logging in again, which the warning would ask for, changes
+    /// nothing.
+    /// </summary>
+    [Fact]
+    public void ACardAddedMidSessionThatCouldNotBeOpenedAddsNoConnectionAlreadyOpen()
+    {
+        var monitor = new Monitor
+        {
+            Extends = true,
+            PathStatus = new(3, 2, 1, false, false, new[] { "closed" }),
+        };
+        var counted = new List<CapturePathPlan>();
+        using var source = new MachinaCaptureSource(_ => monitor, pathConnectionCounter: (_, plan) =>
+        {
+            counted.Add(plan);
+            return plan.Bindings.Count;
+        });
+        source.Start(Options(Plan(Binding("physical", "192.0.2.10"))), new NullCaptureObserver());
+        Assert.Equal(1, source.PreexistingTcpConnections);
+
+        source.ExtendPaths(new[] { Binding("closed", "10.8.0.2"), Binding("opened", "10.9.0.2") });
+        Assert.Equal(new[] { "opened" }, counted[^1].Bindings.Select(binding => binding.AdapterId));
+        Assert.Equal(2, source.PreexistingTcpConnections);
+
+        source.ExtendPaths(new[] { Binding("closed", "10.8.0.2") });
+        Assert.Equal(2, counted.Count);
+        Assert.Equal(2, source.PreexistingTcpConnections);
+    }
+
+    /// <summary>
+    /// Audit 2026-12-06, A1-2. A tester starts a 新区服采证 round with the game closed, then launches it.
+    /// What the client holds moments after its launch is no game connection, so the round records rather
+    /// than waits for a restart that a proxy carrying the client's web traffic would block every time.
+    /// </summary>
+    [Fact]
+    public void ValidationRecordsAClientLaunchedMomentsAgoWhateverItHolds()
+    {
+        using var db = new TestDatabase();
+        var source = new FakeCaptureSource();
+        var launched = DateTimeOffset.UtcNow;
+        using var controller = new CaptureValidationController(db.Path, new(), ValidationServices(source) with
+        {
+            LocateGame = () => Game() with { StartedAtUtc = launched },
+            Trace = TraceServices(source) with { TcpPathConnectionCounter = (_, _) => 2 },
+        });
+
+        controller.Start();
+        Until(controller, "state", "RECORDING");
+        Assert.Equal<DateTimeOffset?>(launched, source.LastOptions!.GameStartedAtUtc);
+        controller.Stop();
+        Until(controller, "state", "COMPLETED");
+
+        var header = System.Text.Json.Nodes.JsonNode.Parse(
+            File.ReadLines(controller.Snapshot()["trace_path"]!.GetValue<string>()).First())!;
+        Assert.Equal(0, header["preexisting_connections"]!.GetValue<int>());
+        // The 0 is the rule's, not a measurement, and the evidence says so (re-review 2026-12-06, RV-COL-3).
+        Assert.True(header["game_launched_just_now"]!.GetValue<bool>());
+    }
+
     [Fact]
     public void SourceRetainsAnInjectedLegacyCounterEvenWhenPlanIsPresent()
     {
@@ -360,7 +446,12 @@ public sealed class NetworkPathFlowTests
     private sealed class Monitor : IMachinaMonitor
     {
         public bool Prepared;
-        public CapturePathStatus PathStatus { get; } = new(2, 2, 0, false, false);
+
+        /// <summary>Plans every added path, as the multi-card reader does whether or not it opened.</summary>
+        public bool Extends;
+        public CapturePathStatus PathStatus { get; init; } = new(2, 2, 0, false, false);
+        public IReadOnlyList<CaptureInterfaceBinding>? ExtendPaths(IReadOnlyList<CaptureInterfaceBinding> added) =>
+            Extends ? added : null;
         public void Prepare() => Prepared = true;
         public void Start() { }
         public void Stop() { }

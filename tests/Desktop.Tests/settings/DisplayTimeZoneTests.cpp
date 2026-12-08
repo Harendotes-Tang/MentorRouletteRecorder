@@ -26,6 +26,7 @@
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
+#include "ControlledWorkflowBackend.h"
 #include "EditRunDialogFixture.h"
 #include "QmlComponentTestSupport.h"
 #include "TestCollectorGuard.h"
@@ -40,11 +41,13 @@
 #include "RoleCatalog.h"
 #include "RunFormValidator.h"
 #include "RunListModel.h"
+#include "StatisticsController.h"
 #include "TtsService.h"
 #include "workflows/DisplayTimeZoneSync.h"
 
 #include <QGuiApplication>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QList>
@@ -204,6 +207,23 @@ public:
     {
         counts[type] += 1;
         return MockBackend::request(type, payload);
+    }
+};
+
+/// The offline backend whose Collector refuses every chosen 显示时区 (ERR_BAD_REQUEST), as one
+/// whose zone data lacks the id does; following the computer (null) is accepted.
+class RefusingZoneBackend final : public mr::MockBackend
+{
+public:
+    mr::BackendReply *request(const QString &type, const QJsonObject &payload = {}) override
+    {
+        if (type != QLatin1String("SetDisplayTimeZone") || payload.value(QStringLiteral("time_zone")).isNull())
+            return MockBackend::request(type, payload);
+        auto *reply = new mr::BackendReply(QStringLiteral("refused-zone"), type, this);
+        QTimer::singleShot(0, reply, [reply] {
+            reply->fail(QStringLiteral("ERR_BAD_REQUEST"), QStringLiteral("unknown zone"));
+        });
+        return reply;
     }
 };
 
@@ -373,6 +393,102 @@ private Q_SLOTS:
         QTRY_COMPARE(box->property("currentIndex").toInt(), 0);
         QTRY_VERIFY(!hint->isVisible());
         QTRY_COMPARE(probe->property("text").toString(), systemWallClock(kInstant));
+    }
+
+    // A zone the Collector refuses: the sentence under the row names every day the Collector
+    // still cuts in the zone it had - the calendar and date-only order, and, now that a trend
+    // zone it cannot resolve falls back instead of failing the overview, the completion trend,
+    // 近 7 / 30 天 and the CSV date column (audit 2026-12-06, K1-2).
+    void aRefusedZoneNamesEveryDayTheCollectorStillCuts()
+    {
+        SettingsScene scene;
+        scene.backend = std::make_unique<RefusingZoneBackend>();
+        QVERIFY(scene.open());
+        auto *refused = scene.item(QStringLiteral("displayTimeZoneRefusedHint"));
+        QVERIFY(refused);
+        QVERIFY(!refused->isVisible());
+        scene.settings->setDisplayTimeZone(QStringLiteral("Asia/Tokyo"));
+        QTRY_VERIFY(refused->isVisible());
+        const QString text = refused->property("text").toString();
+        for (const char *part : {"日历", "完成趋势", "近 7 天", "近 30 天", "CSV"})
+            QVERIFY2(text.contains(QString::fromUtf8(part)), qPrintable(text));
+    }
+
+    // The overview's completion trend is read in the 显示时区 (audit 2026-12-06, S3-4d / G2-1 / I2-3):
+    // while following the computer the Desktop asks for the Collector's own zone (null), otherwise for
+    // the chosen id; an answer cut in a zone left since is dropped; the days are the Collector's
+    // start_day. Where a completion near midnight falls is the Collector's (DisplayTimeZoneIpcTests).
+    void theTrendIsReadInTheDisplayZone()
+    {
+        mrtest::ControlledBackend backend;
+        mr::StatisticsController statistics(&backend);
+        // The overview reads carry trend_time_zone; the achievement reads that follow do not.
+        const auto overviewReads = [&backend] {
+            QList<mrtest::ControlledBackend::Call> reads;
+            for (const auto &call : backend.calls) {
+                if (call.type == QLatin1String("GetDashboardStats")
+                    && call.payload.contains(QStringLiteral("trend_time_zone")))
+                    reads.append(call);
+            }
+            return reads;
+        };
+        const auto zoneOf = [](const mrtest::ControlledBackend::Call &call) {
+            return call.payload.value(QStringLiteral("trend_time_zone"));
+        };
+
+        statistics.refreshDashboard();
+        QCOMPARE(overviewReads().size(), 1);
+        QVERIFY(zoneOf(overviewReads().last()).isNull());
+
+        mr::DisplayTimeZone::set(QStringLiteral("Asia/Tokyo"));
+        QCOMPARE(overviewReads().size(), 2);
+        const auto tokyo = overviewReads().last();
+        QCOMPARE(zoneOf(tokyo).toString(), QStringLiteral("Asia/Tokyo"));
+        mr::DisplayTimeZone::set(QStringLiteral("America/New_York"));
+        QCOMPARE(overviewReads().size(), 3);
+        const auto newYork = overviewReads().last();
+        QCOMPARE(zoneOf(newYork).toString(), QStringLiteral("America/New_York"));
+
+        // Thirty Tokyo days ending 2026-12-06, one completion on each of the last two. Each
+        // bucket starts at Tokyo's midnight, which is still the day before in New York.
+        const QTimeZone tokyoZone("Asia/Tokyo");
+        QJsonArray rows;
+        const QDate last{2026, 12, 6};
+        for (int i = 29; i >= 0; --i) {
+            const QDate day = last.addDays(-i);
+            rows.append(QJsonObject{
+                {QStringLiteral("start_day"), day.toString(Qt::ISODate)},
+                {QStringLiteral("start_utc"), day.startOfDay(tokyoZone).toUTC().toString(Qt::ISODateWithMs)},
+                {QStringLiteral("completed_count"), i <= 1 ? 1 : 0}});
+        }
+        const QJsonObject dashboard{
+            {QStringLiteral("trend"), QJsonObject{{QStringLiteral("granularity"), QStringLiteral("day")},
+                                                  {QStringLiteral("buckets"), rows}}}};
+
+        // Tokyo's answer arrives after the switch to New York: dropped, nothing shown.
+        tokyo.reply->succeed(dashboard);
+        QVERIFY(statistics.trendBuckets().isEmpty());
+        QCOMPARE(statistics.completedLast7Days(), 0);
+        newYork.reply->succeed(dashboard);
+        QCOMPARE(statistics.completedLast7Days(), 2);
+        QCOMPARE(statistics.completedLast30Days(), 2);
+
+        // The labels are the Collector's days, not the New York date of each bucket's start.
+        statistics.setTrendWindowDays(7);
+        const QVariantList buckets = statistics.trendBuckets();
+        QCOMPARE(buckets.size(), 7);
+        const QVariantMap newest = buckets.last().toMap();
+        QCOMPARE(newest.value(QStringLiteral("label")).toString(), QStringLiteral("12-06"));
+        QCOMPARE(newest.value(QStringLiteral("count")).toInt(), 1);
+        QCOMPARE(buckets.at(5).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("12-05"));
+        QCOMPARE(mr::DisplayTimeZone::dateOf(QDateTime::fromString(
+                     newest.value(QStringLiteral("start_utc")).toString(), Qt::ISODateWithMs)),
+                 QDate(2026, 12, 5));
+
+        // Back to following the computer: read again, naming no zone.
+        mr::DisplayTimeZone::set(QString());
+        QTRY_COMPARE(overviewReads().size(), 4);
+        QVERIFY(zoneOf(overviewReads().last()).isNull());
     }
 
     void theCollectorIsToldOnEveryConnectionAndEveryChange()

@@ -279,7 +279,10 @@ public:
     QJsonObject dashboardStats(const QJsonObject &filter,
                                const QString &granularity = {}, const QTimeZone &trendZone = {}) const;
     /// $defs/TrendSeries, built by the same rules the Collector's SQL uses so
-    /// the dashboard cannot look different offline than it does live.
+    /// the dashboard cannot look different offline than it does live. An invalid
+    /// \a trendZone (the request left trend_time_zone out) gives the legacy UTC
+    /// series without start_day; any valid zone, the display zone a null or an
+    /// unknown id stands for included, cuts the days there and names each one.
     QJsonObject trendSeries(const QJsonObject &filter, const QString &granularity,
                             const QTimeZone &trendZone = {}) const;
     QJsonObject resultStats(const QJsonObject &filter) const;
@@ -434,8 +437,9 @@ private:
                                       QString *errorMessage);
 
     // -- mutations ----------------------------------------------------------
+    /// \a errorDetails receives a refusal's $defs/ErrorPayload.details, when it has any.
     QJsonObject applyMutation(const QString &messageType, const QJsonObject &payload,
-                              QString *errorCode, QString *errorMessage);
+                              QString *errorCode, QString *errorMessage, QJsonObject *errorDetails);
     /// $defs/SetRunReflectionRequest. Never bumps a revision and never writes
     /// a run_revisions row (spec 1.4).
     QJsonObject applyReflection(const QJsonObject &payload, QString *errorCode,
@@ -524,6 +528,26 @@ private:
     /// History's profile assignment and region migration in the demo backend.
     QJsonObject assignRunsToProfile(const QJsonObject &payload, QString *errorCode,
                                     QString *errorMessage, QJsonObject *errorDetails, bool previewRegion = false);
+    /// RunRepository.FindRegionMigrationDuplicate for \a runs moved to \a profileId of \a region:
+    /// the error details {run_id, matching_run_id} of the first duplicate, empty when none.
+    QJsonObject regionMigrationDuplicate(const QList<QJsonObject> &runs, const QString &region,
+                                         int profileId) const;
+    /// CorrectRun.changes.region_assignment (RunMutationService.InspectAutomaticRegionCorrection):
+    /// checks \a assignment for the record \a before, corrected so far to \a run, and refuses as
+    /// the Collector does (nullptr). Otherwise moves \a run to the target region and character,
+    /// appends both changes to \a changes and returns the target profile. The caller checks the
+    /// baseline with automaticRegionBaselineAccepted() after its no-change and in-flight refusals,
+    /// and deducts baseline_overlap from the profile once the correction is applied.
+    CharacterProfileEntry *assignAutomaticRunRegion(const QJsonObject &before, QJsonObject &run,
+                                                    const QJsonObject &assignment, QJsonArray &changes,
+                                                    QString *errorCode, QString *errorMessage,
+                                                    QJsonObject *errorDetails);
+    /// RunMutationService.ValidateRegionBaseline for region_assignment, in the Collector's order:
+    /// after the record was checked and the correction would be saved. Refuses a stale
+    /// expected_baseline, an overlap the record cannot carry and a total past the int range
+    /// (baseline.total_too_large); \a run is the corrected record, already filed under \a profile.
+    bool automaticRegionBaselineAccepted(const CharacterProfileEntry &profile, const QJsonObject &assignment,
+                                         const QJsonObject &run, QString *errorCode, QString *errorMessage);
     /// The profile a newly created run of \a region is filed under (CharacterProfileService.Resolve):
     /// \a requested, which must exist and belong to the region, or the region's current one.
     /// Returns 0 after a refusal.

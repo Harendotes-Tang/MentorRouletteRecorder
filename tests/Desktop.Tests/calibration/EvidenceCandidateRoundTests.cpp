@@ -109,6 +109,25 @@ bool typeAnswer(EvidenceScene &scene, const char *key, const QString &text)
     return field->property("text").toString() == text;
 }
 
+/// Emptied as a tester would: focus, select what is there, delete it.
+bool clearAnswer(EvidenceScene &scene, const char *key)
+{
+    auto *field = scene.item(QStringLiteral("candidateRoundAnswer_") + QLatin1String(key));
+    if (!field || !field->isVisible())
+        return false;
+    scene.window->requestActivate();
+    if (!QTest::qWaitForWindowActive(scene.window))
+        return false;
+    field->forceActiveFocus();
+    if (!field->hasActiveFocus() || !QMetaObject::invokeMethod(field, "selectAll"))
+        return false;
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
+    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Backspace, Qt::NoModifier);
+    QCoreApplication::sendEvent(scene.window, &press);
+    QCoreApplication::sendEvent(scene.window, &release);
+    return field->property("text").toString().isEmpty();
+}
+
 QJsonObject guess(int id, const char *name)
 {
     const QJsonValue null(QJsonValue::Null);
@@ -273,8 +292,17 @@ private Q_SLOTS:
 
         // QTRY_* evaluates its expression once more after it holds: wait first, click once.
         QTRY_VERIFY(scene.item(QStringLiteral("candidateRoundFinishButton"))->isEnabled());
+        // Audit 2026-12-02 K4-3: the round reads as finishing at once, so 结束并导出 hides and the
+        // export goes on under 重试结束并导出; the ring and 正在导出 move with it.
+        scene.backend.setReplyDelay(800, QStringLiteral("ExportCandidateEvidence"));
         QVERIFY(scene.click(QStringLiteral("candidateRoundFinishButton")));
+        auto *again = scene.item(QStringLiteral("candidateRoundExportAgainButton"));
+        QVERIFY(again);
+        QTRY_VERIFY(again->isVisible());
+        QVERIFY(again->property("busy").toBool());
+        QCOMPARE(again->property("text").toString(), QString::fromUtf8("正在导出"));
         QTRY_COMPARE(phase(scene), QStringLiteral("exported"));
+        scene.backend.setReplyDelay(0, QStringLiteral("ExportCandidateEvidence"));
         QVERIFY(!scene.app->captureSettings().value(QStringLiteral("candidate_validation_enabled")).toBool());
         QVERIFY(scene.app->captureSettings().value(QStringLiteral("research_payload_opcodes")).toList().isEmpty());
 
@@ -340,6 +368,11 @@ private Q_SLOTS:
         QCOMPARE(answer(scene, "job_after"), QString::fromUtf8("学者"));
         QVERIFY(edited(scene, "job_after"));
         QVERIFY(typeAnswer(scene, "duty", QString::fromUtf8("  天然要害沙斯塔夏溶洞  ")));
+        // Audit 2026-12-02 K4-1: a guess emptied by the tester is no answer. It is sent as left as
+        // guessed (absent from round_answers below), so it is not tagged 已修改 either.
+        QVERIFY(clearAnswer(scene, "job_before"));
+        QCOMPARE(answer(scene, "job_before"), QString());
+        QVERIFY(!edited(scene, "job_before"));
 
         QTRY_VERIFY(scene.item(QStringLiteral("candidateRoundFinishButton"))->isEnabled());
         QVERIFY(scene.click(QStringLiteral("candidateRoundFinishButton")));

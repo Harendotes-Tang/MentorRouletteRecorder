@@ -17,9 +17,11 @@ namespace MentorRecorder.Collector.Protocol.Calibration;
 /// write into a record.
 ///
 /// Every table is bounded. When a bound is hit the count is remembered in
-/// <see cref="CalibrationSnapshot.OverflowCount"/>, and the draft treats any overflow as a
-/// reason to refuse the "never seen outside a burst" claim rather than as a smaller sample.
-/// The bursts and the request/echo pairs are the exception: they keep the most recent
+/// <see cref="CalibrationSnapshot.OverflowCount"/>, under the table it fell out of. The shared-calibration
+/// checks read that total; the draft reads only the part one of its own decisions rests on
+/// (<see cref="CalibrationDraft.DecidingOverflow(CalibrationSnapshot, CalibrationTemplate)"/>, owner
+/// 2026-12-04), and treats that as a reason to refuse the "never seen outside a burst" claim rather
+/// than as a smaller sample. The bursts and the request/echo pairs are the exception: they keep the most recent
 /// <see cref="MaxClusters"/> and <see cref="MaxPairs"/>, and letting the oldest go is not an
 /// overflow (audit 2026-10-20, C-4). So are the connections, which end the one quiet the longest
 /// when full, and the per-connection ring, whose oldest message a flood files as outside early;
@@ -120,8 +122,10 @@ public sealed partial class CalibrationObserver
 
     /// <summary>
     /// Pop-shaped samples kept per connection, opcode, roulette, echo side and selector value.
-    /// Repeated known reply states can be compressed; dropping another timed candidate makes
-    /// the evidence incomplete and blocks derivation.
+    /// Repeated known reply states are compressed and a sample the draft can do without gives way
+    /// (<see cref="RememberPop"/>); dropping any other timed candidate is a pop overflow of its
+    /// opcode, which blocks the draft once a request pair has that opcode as its reply. A
+    /// two-message template keeps the newest samples instead (<see cref="RememberDeclaredPop"/>).
     /// </summary>
     public const int MaxPopsPerBucket = 4;
 
@@ -617,13 +621,13 @@ public sealed partial class CalibrationObserver
             return;
         }
 
-        switch (LegacyOverflowSource(carried))
+        switch (LegacyOverflowSource(carried, _template.SeparateReply))
         {
             case LegacyOverflow.Released:
                 _diagnosticsOverflow += carried.OverflowCount;
                 break;
             case LegacyOverflow.PopsOf:
-                PopOverflowed(LegacyPopOpcode(carried)!.Value, carried.OverflowCount);
+                PopOverflowed(LegacyPopOpcode(carried, _template.SeparateReply)!.Value, carried.OverflowCount);
                 break;
             default:
                 Overflowed(CalibrationOverflowSource.Unknown, carried.OverflowCount);
@@ -638,12 +642,14 @@ public sealed partial class CalibrationObserver
     /// holds. Each table under its bound, no burst counting an overflow or let go (indices 0 to n-1 all
     /// kept, nothing retired), rules out every source but three: the connection table and the
     /// per-connection ring, which no longer void anything; the echo-confirmed requests of one second,
-    /// which cannot reach their bound of <see cref="MaxPendingRequests"/>; and a pop bucket held full.
-    /// No full bucket: <see cref="LegacyOverflow.Released"/>. Full buckets of one opcode only:
-    /// <see cref="LegacyOverflow.PopsOf"/> that opcode, the worst case. Anything else is unknown.
+    /// which cannot reach their bound of <see cref="MaxPendingRequests"/>; and a full pop bucket of a kind
+    /// the code that wrote the file could overflow (<see cref="FullPopBucketOpcodes"/>). No such bucket:
+    /// <see cref="LegacyOverflow.Released"/>. Such buckets of one opcode only: <see cref="LegacyOverflow.PopsOf"/>
+    /// that opcode, the worst case. Anything else is unknown.
     /// </summary>
     /// <param name="carried">Evidence written before overflow sources were recorded.</param>
-    internal static LegacyOverflow LegacyOverflowSource(CalibrationSnapshot carried)
+    /// <param name="separateReply">Whether the template's reply and pop are two messages (<see cref="CalibrationTemplate.SeparateReply"/>).</param>
+    internal static LegacyOverflow LegacyOverflowSource(CalibrationSnapshot carried, bool separateReply)
     {
         var tablesHeld = carried.RetiredOnceCounts.Count == 0 &&
             (carried.Clusters.Count == 0 || carried.Clusters.Max(cluster => cluster.Index) + 1 == carried.Clusters.Count) &&
@@ -654,13 +660,14 @@ public sealed partial class CalibrationObserver
             carried.OutsideCounts.Count < MaxOutsideKeys &&
             carried.OpcodeCounts.Count < MaxOpcodeCounts &&
             carried.JobViolations.Count < MaxOpcodeCounts &&
-            carried.Pops.Count < MaxPops;
+            // A two-message template lets its oldest sample go when the whole table is full, as a diagnostic.
+            (separateReply || carried.Pops.Count < MaxPops);
         if (!tablesHeld)
         {
             return LegacyOverflow.Unknown;
         }
 
-        return FullPopBucketOpcodes(carried).Count switch
+        return FullPopBucketOpcodes(carried, separateReply).Count switch
         {
             0 => LegacyOverflow.Released,
             1 => LegacyOverflow.PopsOf,
@@ -668,13 +675,54 @@ public sealed partial class CalibrationObserver
         };
     }
 
-    /// <summary>The one opcode whose pop bucket the carried evidence holds full, when there is exactly one.</summary>
-    private static ushort? LegacyPopOpcode(CalibrationSnapshot carried) =>
-        FullPopBucketOpcodes(carried) is { Count: 1 } opcodes ? opcodes.First() : null;
+    /// <summary>The one opcode of <see cref="FullPopBucketOpcodes"/>, when there is exactly one.</summary>
+    private static ushort? LegacyPopOpcode(CalibrationSnapshot carried, bool separateReply) =>
+        FullPopBucketOpcodes(carried, separateReply) is { Count: 1 } opcodes ? opcodes.First() : null;
 
-    private static HashSet<ushort> FullPopBucketOpcodes(CalibrationSnapshot carried) =>
-        carried.Pops.Where(pop => carried.Pops.Count(other => SameBucket(pop, other)) >= MaxPopsPerBucket)
-            .Select(pop => pop.Opcode).ToHashSet();
+    /// <summary>
+    /// Opcodes whose pop bucket the carried evidence holds full in a way the code that wrote it could have
+    /// overflowed (audit 2026-12-06, C1-1). That code counted an overflow only for a one-message template's
+    /// samples outside every echo window whose state no reply inside one carried (<see cref="RememberPop"/>):
+    /// a full bucket of replies inside the echo window, and the reply state of a queue that ticks over, went
+    /// to the diagnostics, and a two-message template replaced its oldest sample (<see cref="RememberDeclaredPop"/>).
+    /// A bucket counts as a reply state only when such a reply arrived before the bucket filled - before its
+    /// newest sample, since a full bucket is not added to while a reply of its state is held - so a sample
+    /// dropped before the reply came is still accounted for.
+    /// </summary>
+    /// <param name="carried">Evidence written before overflow sources were recorded.</param>
+    /// <param name="separateReply">Whether the template's reply and pop are two messages.</param>
+    private static HashSet<ushort> FullPopBucketOpcodes(CalibrationSnapshot carried, bool separateReply)
+    {
+        var opcodes = new HashSet<ushort>();
+        if (separateReply)
+        {
+            return opcodes;
+        }
+
+        foreach (var pop in carried.Pops)
+        {
+            if (pop.WithinEcho || opcodes.Contains(pop.Opcode))
+            {
+                continue;
+            }
+
+            var bucket = carried.Pops.Where(other => SameBucket(pop, other)).ToArray();
+            if (bucket.Length < MaxPopsPerBucket)
+            {
+                continue;
+            }
+
+            var filledAt = bucket.Max(sample => sample.AtUtc);
+            var replyState = carried.Pops.Any(reply => reply.WithinEcho && reply.Opcode == pop.Opcode &&
+                SameSelectors(reply.Selectors, pop.Selectors) && reply.AtUtc < filledAt);
+            if (!replyState)
+            {
+                opcodes.Add(pop.Opcode);
+            }
+        }
+
+        return opcodes;
+    }
 
     private static void Merge<TKey>(Dictionary<TKey, int> table, IReadOnlyDictionary<TKey, int> carried)
         where TKey : notnull
@@ -719,8 +767,12 @@ public sealed partial class CalibrationObserver
 
     /// <summary>
     /// Counts one message in <see cref="_sessionOpcodeCounts"/> and marks its shape frequent once this
-    /// session alone has seen it more often than a queue request ever is. A full table counts nothing
-    /// new: the lifetime table beside it already reports that as an overflow.
+    /// session alone has seen it more often than a queue request ever is. The frequency gates read that
+    /// mark (<see cref="Chatty"/>, <see cref="CalibrationSnapshot.FrequentOpcodes"/>): they keep the client's
+    /// movement messages, which have the queue request's shape, from pairing as requests. So a message the
+    /// full table cannot count, or a frequent shape the full mark set cannot hold, is an overflow a draft
+    /// reads (<see cref="CalibrationOverflowSource.SessionOpcodes"/>); the lifetime table's own overflow only
+    /// feeds the report, and counted alone it let the gates fail open (audit 2026-12-06, C2-1).
     /// </summary>
     /// <param name="key">Direction and opcode of the message.</param>
     private void CountInSession((PacketDirection, ushort) key)
@@ -728,13 +780,21 @@ public sealed partial class CalibrationObserver
         var count = _sessionOpcodeCounts.GetValueOrDefault(key);
         if (count == 0 && _sessionOpcodeCounts.Count >= MaxOpcodeCounts)
         {
+            Overflowed(CalibrationOverflowSource.SessionOpcodes);
             return;
         }
 
         _sessionOpcodeCounts[key] = ++count;
-        if (count > CalibrationDraft.MaxCandidateOccurrences && _frequent.Count < MaxOpcodeCounts)
+        if (count > CalibrationDraft.MaxCandidateOccurrences && !_frequent.Contains(key))
         {
-            _frequent.Add(key);
+            if (_frequent.Count < MaxOpcodeCounts)
+            {
+                _frequent.Add(key);
+            }
+            else
+            {
+                Overflowed(CalibrationOverflowSource.SessionOpcodes);
+            }
         }
     }
 
@@ -756,8 +816,10 @@ public sealed partial class CalibrationObserver
     }
 
     /// <summary>
-    /// One thing dropped from a table whose loss voids the draft's "never" claims, counted in the total
-    /// and under the table it fell out of, so a report names the table (owner 2026-12-03).
+    /// One thing dropped from a bounded table, counted in the total and under the table it fell out of, so
+    /// a report names the table (owner 2026-12-03). Whether the loss voids one of the draft's claims is
+    /// <see cref="CalibrationDraft.DecidingOverflow(CalibrationSnapshot, CalibrationTemplate)"/>'s call: the
+    /// lifetime opcode counts and the evidence-wide job violations only feed the report.
     /// </summary>
     /// <param name="source">One of <see cref="CalibrationOverflowSource"/>.</param>
     private void Overflowed(string source, int count = 1)

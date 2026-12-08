@@ -140,9 +140,8 @@ StyledTextField {
         HoverHandler { id: clockHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: field.pickerShowing ? popup.close() : field.openPicker() }
     }
-    // Open until it starts to leave: a picker in its exit is still visible but disabled
-    // (motion/MotionDropdownExit), and a tap then opens it again instead of being lost.
-    readonly property bool pickerShowing: popup.visible && popup.enabled
+    // The picker has no exit (see the Popup), so it is open exactly while it is visible.
+    readonly property bool pickerShowing: popup.visible
 
     Popup {
         id: popup
@@ -157,16 +156,15 @@ StyledTextField {
         modal: false
         dim: false
         // UI Moments 08, card 32, as DateField's calendar: grows out of the field's edge
-        // (below it, left edges aligned) while fading in, shrinks back while fading out,
-        // disabled during the exit; `enabled` stays unbound. The wheels are not a list:
-        // no row reveal.
+        // (below it, left edges aligned) while fading in, and closes at once, because a
+        // Popup still fading out takes every press inside its outline. `enabled` stays
+        // unbound: MotionDropdownEnter sets it. The wheels are not a list: no row reveal.
         transformOrigin: placement.above ? Popup.BottomLeft : Popup.TopLeft
         enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
-        exit: MotionDropdownExit { animated: Theme.motion; duration: Theme.motionControl }
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         // As it starts to show, not once the entrance has played: see DateField.
         onVisibleChanged: if (visible) hourWheel.forceActiveFocus()
-        // As it starts to leave, not once the exit has played: see DateField.
+        // As it closes, the keys go back to the field.
         onAboutToHide: field.forceActiveFocus()
 
         background: Rectangle {

@@ -172,8 +172,13 @@ private Q_SLOTS:
         QVERIFY(!scene.stepOpen(1));
         auto *step1 = scene.item(QStringLiteral("evidenceStep_1"));
         QVERIFY(step1);
+        // Audit 2026-12-02 K4-2: right while folded and down once open, as the page's other folds.
+        auto *chevron = mrtest::findVisualItem(step1, QStringLiteral("evidenceStepChevron"));
+        QVERIFY(chevron && chevron->isVisible());
+        QTRY_COMPARE(chevron->rotation(), 0.0);
         QVERIFY(QMetaObject::invokeMethod(step1, "toggleRequested"));
         QTRY_VERIFY(scene.stepOpen(1));
+        QTRY_COMPARE(chevron->rotation(), 90.0);
         QVERIFY(scene.stepOpen(3));
         const QString summary = scene.text(QStringLiteral("evidenceStepSummary_1"));
         QVERIFY2(summary.contains(QString::fromUtf8("开始于")), qPrintable(summary));
@@ -372,6 +377,40 @@ private Q_SLOTS:
         QCOMPARE(scene.text(QStringLiteral("evidenceAnomalyTitle")), QString::fromUtf8("报文一直为 0"));
         QCOMPARE(scene.text(QStringLiteral("evidenceStatusBadgeText")), QString::fromUtf8("数据异常"));
         QVERIFY(scene.item(QStringLiteral("evidenceStopExportButton"))->isVisible());
+        QCOMPARE(scene.warnings->size(), 0);
+    }
+
+    // Audit 2026-12-06, K4-1: at the title screen the client already holds web connections (23 to
+    // port 443 and 3 to port 80, measured on a CN client). They are not the game's traffic: from a
+    // Collector that counts the game's own connections (game_traffic_connections), only those
+    // start the 60 s, so a tester who waits at the title screen never gets the red verdict.
+    void webConnectionsAtTheTitleScreenStartNoMinute()
+    {
+        EvidenceScene scene;
+        script(scene, roundStatus(QStringLiteral("RECORDING"), QStringLiteral("round-web"), 0, 120));
+        scene.backend.networkPath = {{QStringLiteral("ipv4_connections"), 26},
+                                     {QStringLiteral("ipv6_connections"), 0},
+                                     {QStringLiteral("loopback_connections"), 0},
+                                     {QStringLiteral("game_traffic_connections"), 0}};
+        QVERIFY(scene.open(QStringLiteral("RECORDING")));
+        QTRY_COMPARE(scene.sessionValue("roundKey").toString(), QStringLiteral("round-web"));
+        QTRY_VERIFY(scene.sessionValue("elapsedSeconds").toInt() >= 120);
+        scene.app->refreshStatus();
+        QTRY_COMPARE(scene.app->captureStatus().value(QStringLiteral("network_path")).toMap()
+                         .value(QStringLiteral("ipv4_connections")).toInt(), 26);
+        QVERIFY(!scene.sessionValue("gameConnected").toBool());
+        QCOMPARE(scene.sessionValue("connectedSince").toDouble(), 0.0);
+        QVERIFY(!scene.sessionValue("anomaly").toBool());
+        QCOMPARE(scene.text(QStringLiteral("evidenceStatusBadgeText")), QString::fromUtf8("正在取证"));
+        QVERIFY(!scene.item(QStringLiteral("evidenceStopExportButton"))->isVisible());
+
+        // Logged in: the game's own connection is counted, and the 60 s start now.
+        scene.backend.networkPath.insert(QStringLiteral("game_traffic_connections"), 1);
+        scene.app->refreshStatus();
+        QTRY_VERIFY(scene.sessionValue("connectedSince").toDouble() > 0);
+        scene.session()->setProperty("connectedSince", nowMs() - 61000);
+        QTRY_VERIFY(scene.sessionValue("anomaly").toBool());
+        QCOMPARE(scene.text(QStringLiteral("evidenceAnomalyTitle")), QString::fromUtf8("报文一直为 0"));
         QCOMPARE(scene.warnings->size(), 0);
     }
 

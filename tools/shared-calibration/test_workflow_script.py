@@ -389,13 +389,27 @@ class WorkflowScriptTests(unittest.TestCase):
         first, _ = self.submission(8, 1001, "first-player", code)
         second, _ = self.submission(9, 1002, "second-player", code)
         answered = dict(first, number=10, labels=[{"name": "share-calibration"}, {"name": "published"}])
-        (self.stub / "open.json").write_text(json.dumps([first, answered]) + json.dumps([second]), encoding="utf-8")
+
+        # Audit 2026-12-06 N1-2: the listing is reduced by `gh api --jq` to what `pending` reads, one array per
+        # page, so Issue bodies no longer count toward its size cap. The stub returns that reduced shape.
+        def listed(issue):
+            return {"number": issue["number"], "state": issue["state"],
+                    "labels": [{"name": label["name"]} for label in issue["labels"]]}
+
+        (self.stub / "open.json").write_text(json.dumps([listed(first), listed(answered)]) + json.dumps([listed(second)]),
+                                             encoding="utf-8")
 
         completed = self.run_bash("tools/sweep_issues.sh")
 
         self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
         self.assertEqual([2], [entry["submitters"] for entry in repo_index.read_index(self.origin_show("main:index.json")).entries])
         calls = self.gh_calls()
+        listing = [call for call in calls if call.startswith("api --paginate ")]
+        self.assertEqual(1, len(listing), calls)
+        self.assertTrue(listing[0].startswith('api --paginate --jq map(select(has("pull_request") | not) | '
+                                              '{number, state, labels: [.labels[]? | {name}]}) repos/'), listing[0])
+        for field in ("body", "title", "user"):
+            self.assertNotIn(field, listing[0])
         self.assertIn("issue close 8 --reason completed", calls)
         self.assertIn("issue close 9 --reason completed", calls)
         self.assertFalse(any(" 10 " in call for call in calls))

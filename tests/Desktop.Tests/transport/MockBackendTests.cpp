@@ -698,7 +698,7 @@ private Q_SLOTS:
     // OJ-6: RunMutationService.ApplyChangeSet moves territory_id with the
     // content_id, and RunMutationRules.ValidateFinalValue refuses a record that
     // cannot exist and derives the duration when an end point moved. Since
-    // 1d16faa a record may lose its entry or end time whatever its result; the
+    // 76095f0 a record may lose its entry or end time whatever its result; the
     // duration then becomes unknown (docs/manual-correction.md §7).
     void aCorrectionIsCheckedAsAWholeLikeTheCollectorDoes()
     {
@@ -1009,7 +1009,7 @@ private Q_SLOTS:
         QCOMPARE(refused({{QStringLiteral("duration_ms"), -1.0}}), QStringLiteral("ERR_NEGATIVE_DURATION"));
         QCOMPARE(total(), before + 2);
 
-        // 1d16faa: a hand-entered record keeps its known outcome without recalled times.
+        // 76095f0: a hand-entered record keeps its known outcome without recalled times.
         // The duration stays unknown, and StatisticsRepository.IsAttempt counts the record
         // by its result (docs/manual-correction.md §7, docs/statistics-definitions.md §2).
         const QJsonObject statsBefore = backend.dashboardStats({});

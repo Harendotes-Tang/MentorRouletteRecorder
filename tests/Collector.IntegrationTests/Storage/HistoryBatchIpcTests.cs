@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Queries;
 using MentorRecorder.Collector.Ipc;
+using MentorRecorder.Collector.Storage.Mutations;
 using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.IntegrationTests;
@@ -50,6 +51,36 @@ public sealed class HistoryBatchIpcTests
         var profile = fixture.Host.Settings.Profiles.Find(target)!;
         Assert.Equal(3 - overlap, profile.BaselineCompletedCount);
         Assert.Equal(overlap, fixture.Host.Settings.ReadBaselineAudit(profile).Count(entry => entry.RequestId == requestId));
+        // The region capture recognised was overruled (audit 2026-12-06, L1-1 / D1a-1).
+        Assert.True(moved.ManuallyCorrected);
+    }
+
+    /// <summary>
+    /// Audit 2026-12-06, L1-1 / D1a-1. Moving an automatic record to the region it was really played in
+    /// overrules what capture recognised: the record is 已修正 and listed under that filter, also when the same
+    /// save answers its pending review, and then it is not 已确认 (「没有改动它记录的东西」 would be untrue). The
+    /// startup pass that re-derives the flag from the revisions keeps it.
+    /// </summary>
+    [Fact]
+    public async Task RealPipe_CorrectingAnAutomaticRecordsRegionMarksItCorrectedNotConfirmed()
+    {
+        await using var fixture = ServerFixture.Start();
+        await using var client = await fixture.ConnectAsync();
+        var run = SeedAutomaticRun(fixture.Host, Region.Global, pending: true);
+        var target = await CreateCorrectionTarget(client);
+        var request = Correction(run, target, overlap: 0);
+        request["changes"]!["result"] = "COMPLETED";
+
+        var corrected = (await client.SendAsync("CorrectRun", request)).Require()["run"]!;
+
+        Assert.Equal("CN", corrected["region"]!.GetValue<string>());
+        Assert.False(corrected["pending_review"]!.GetValue<bool>());
+        Assert.True(corrected["manually_corrected"]!.GetValue<bool>());
+        Assert.False(corrected["review_confirmed"]!.GetValue<bool>());
+        var listed = fixture.Host.Runs.Query(new RunFilter { CorrectedOnly = true }, null, 1, 10);
+        Assert.Equal(run.RunId, Assert.Single(listed.Items).RunId);
+        Assert.Equal(0, CorrectedFlagMaintenance.Run(fixture.Host.Database));
+        Assert.True(fixture.Host.Runs.Get(run.RunId)!.ManuallyCorrected);
     }
 
     [Theory]
@@ -86,6 +117,70 @@ public sealed class HistoryBatchIpcTests
         Assert.Equal(3, fixture.Host.Settings.Profiles.Find(target)!.BaselineCompletedCount);
     }
 
+    /// <summary>
+    /// Audit 2026-12-06, D1b-1. The record the capture is still following may have its result and end time corrected
+    /// during the duty, after which the row no longer reads as unfinished; moving its region is still refused while the
+    /// capture follows it, since the capture would go on writing it under the session's region. Only the live check
+    /// in the dispatcher refuses this case. Once the duty is over the same correction is accepted.
+    /// </summary>
+    [Fact]
+    public async Task RealPipe_RegionCorrectionOfTheRecordTheCaptureStillFollowsIsRefused()
+    {
+        const string gameBuild = "integration-region-while-followed";
+        using var source = new MentorRecorder.Collector.Capture.FakeCaptureSource();
+        await using var fixture = CaptureServerFixture.Start(
+            CaptureFakes.Ready(source, gameBuild),
+            SyntheticTraffic.Selector(SyntheticTraffic.VerifiedProfile("integration-region-while-followed", gameBuild)));
+        await using var client = await fixture.ConnectAsync();
+        var target = (await client.SendAsync("CreateCharacterProfile", new JsonObject
+        {
+            ["region"] = "GLOBAL", ["display_name"] = "国际服", ["goal_count"] = 100,
+            ["baseline_completed_count"] = 3, ["make_current"] = false,
+        })).Require()["profile_id"]!.GetValue<long>();
+        Assert.True((await client.SendAsync("StartCapture")).Ok);
+        source.PushRaw(SyntheticTraffic.IpcMessage(SyntheticTraffic.PopOpcode, SyntheticTraffic.Pop(42, 1001)));
+        await fixture.WaitForCurrentRunAsync("MENTOR_MATCHED");
+        source.PushRaw(SyntheticTraffic.IpcMessage(SyntheticTraffic.ZoneOpcode, SyntheticTraffic.Zone(2001, 1001, 3001)));
+        var runId = (await fixture.WaitForCurrentRunAsync("ENTERED_DUTY"))["run"]!["run_id"]!.GetValue<string>();
+
+        (await client.SendAsync("CorrectRun", new JsonObject
+        {
+            ["run_id"] = runId, ["expected_revision"] = fixture.Host.Runs.Get(runId)!.Revision, ["reason"] = "提前记下结果",
+            ["changes"] = new JsonObject
+            {
+                ["result"] = "COMPLETED",
+                ["ended_at_utc"] = DateTimeOffset.UtcNow.AddSeconds(1).ToString(
+                    "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
+            },
+        })).Require();
+        JsonObject RegionCorrection() => new()
+        {
+            ["run_id"] = runId, ["expected_revision"] = fixture.Host.Runs.Get(runId)!.Revision, ["reason"] = "核对实际区服",
+            ["changes"] = new JsonObject
+            {
+                ["region_assignment"] = new JsonObject
+                {
+                    ["region"] = "GLOBAL", ["profile_id"] = target, ["expected_baseline"] = 3, ["baseline_overlap"] = 0,
+                },
+            },
+        };
+
+        var refused = await client.SendAsync("CorrectRun", RegionCorrection());
+
+        Assert.Equal(ErrorCodes.BadRequest, refused.ErrorCode);
+        Assert.Equal(MentorRecorder.Collector.Contracts.Texts.CollectorTexts.MutationAutomaticRegionNeedsFinished().Chinese,
+            refused.ErrorMessage);
+        Assert.Equal(Region.Cn, fixture.Host.Runs.Get(runId)!.Region);
+
+        source.PushRaw(SyntheticTraffic.IpcMessage(SyntheticTraffic.ResultOpcode, SyntheticTraffic.Result(1)));
+        await fixture.WaitForCurrentRunAsync("IDLE");
+        var moved = (await client.SendAsync("CorrectRun", RegionCorrection())).Require()["run"]!;
+
+        Assert.Equal("GLOBAL", moved["region"]!.GetValue<string>());
+        Assert.Equal(target, moved["profile_id"]!.GetValue<long>());
+        await client.SendAsync("StopCapture");
+    }
+
     private static async Task<long> CreateCorrectionTarget(PipeClient client) =>
         (await client.SendAsync("CreateCharacterProfile", new JsonObject
         {
@@ -106,8 +201,9 @@ public sealed class HistoryBatchIpcTests
         },
     };
 
+    /// <param name="pending">A finished run whose outcome the software did not see: UNKNOWN, pending review.</param>
     private static MentorRun SeedAutomaticRun(CollectorHost host, Region region, long? profileId = null,
-        bool finished = true, bool deleted = false) => host.Database.RunInTransaction(tx =>
+        bool finished = true, bool deleted = false, bool pending = false) => host.Database.RunInTransaction(tx =>
     {
         var at = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
         var sessionId = Guid.NewGuid().ToString("D");
@@ -122,8 +218,8 @@ public sealed class HistoryBatchIpcTests
             Source = RunSource.AutoNetwork, Region = region, ContentId = 1, JobId = 19, MentorRouletteId = 42,
             ProfileId = profileId ?? host.Settings.GetAchievementSettings(tx, region).ProfileId,
             MatchedAtUtc = at, EnteredAtUtc = at, EndedAtUtc = finished ? at.AddMinutes(12) : null,
-            Result = finished ? RunResult.Completed : RunResult.Unknown, ContributesToGoal = true,
-            Note = "原有备注", SoftDeleted = deleted, CreatedAtUtc = at, UpdatedAtUtc = at,
+            Result = finished && !pending ? RunResult.Completed : RunResult.Unknown, ContributesToGoal = true,
+            PendingReview = pending, Note = "原有备注", SoftDeleted = deleted, CreatedAtUtc = at, UpdatedAtUtc = at,
         };
         host.Runs.Insert(run, tx);
         host.Revisions.Append(new RunRevision

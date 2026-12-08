@@ -96,7 +96,11 @@ public sealed class CalibrationTemplate
 
     /// <summary>
     /// Wraps one profile as a template, or returns null when it cannot serve as one: no
-    /// calibration section, no roulette id, or a missing required message.
+    /// calibration section, no roulette id, a missing required message, or a request whose
+    /// roulette field is not named <c>roulette_id</c>. That field becomes the only field of a
+    /// queue-inferred profile's <c>CONTENT_FINDER_POP</c>, which the loader requires to carry
+    /// <c>roulette_id</c>; under another name the last fallback calibration has could never be
+    /// written, and the template is refused rather than losing it silently (audit 2026-12-06, Q5-7).
     /// </summary>
     /// <param name="profile">Candidate template.</param>
     public static CalibrationTemplate? From(ProtocolProfile? profile)
@@ -104,7 +108,8 @@ public sealed class CalibrationTemplate
         if (profile?.Calibration is not { } calibration || profile.MentorRouletteId is null ||
             profile.Message("CONTENT_FINDER_POP") is null || profile.Message("ZONE_INITIALIZATION") is null ||
             profile.Message("CONTENT_FINDER_POP")!.ExpectedLength is null ||
-            profile.Message("ZONE_INITIALIZATION")!.ExpectedLength is null)
+            profile.Message("ZONE_INITIALIZATION")!.ExpectedLength is null ||
+            !string.Equals(calibration.FinderRequest.RouletteField.Name, "roulette_id", StringComparison.Ordinal))
         {
             return null;
         }

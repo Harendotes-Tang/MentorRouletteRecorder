@@ -20,6 +20,8 @@ public enum NetworkPathKind
 /// <summary>
 /// Export-safe network facts. Counts are null when their source query was not complete;
 /// local/loopback counts cover both families, interface counts cover IPv4 only.
+/// Every count but <see cref="GameTrafficConnections"/> is of all the game process's established
+/// connections, the web connections components inside the client open included.
 /// No endpoint, PID, interface identity, name or exception belongs in this model; the query
 /// details are the closed tokens of <see cref="ProcessNetworkConnectionQuery.Detail"/>.
 /// </summary>
@@ -33,6 +35,16 @@ public sealed record NetworkPathDiagnosticsSnapshot
     public string? QueryIPv6Detail { get; init; }
     public int? IPv4Connections { get; init; }
     public int? IPv6Connections { get; init; }
+
+    /// <summary>
+    /// Of the game's connections in both families, those that can carry its own traffic: web
+    /// connections to other hosts, connections accepted by the game's own servers and loopback
+    /// connections to them left out (<see cref="Capture.GameTrafficConnections"/>), the same rule
+    /// as path recovery's. Zero at the title screen, where the client holds only web connections,
+    /// so a client can tell "the game has connected" from it (audit 2026-12-06, K4-1). Null when the
+    /// IPv4 table was not read completely; IPv6 connections count only when that table was.
+    /// </summary>
+    public int? GameTrafficConnections { get; init; }
     public int? LoopbackConnections { get; init; }
     public int? LocalConnections { get; init; }
     public int? SelectedInterfaceConnections { get; init; }
@@ -170,7 +182,12 @@ public sealed class NetworkPathInspector
             };
         }
 
-        return new ProcessNetworkConnectionQuery(NetworkQueryStatus.Success, frozen, query.Detail);
+        // The listening ports tell connections the game's own servers accepted from its own
+        // (game_traffic_connections); a port is a number and carries no endpoint.
+        return new ProcessNetworkConnectionQuery(NetworkQueryStatus.Success, frozen, query.Detail)
+        {
+            ListeningPorts = query.ListeningPorts.ToArray(),
+        };
     }
 
     private (IReadOnlyList<AdapterInfo> Adapters, NetworkQueryStatus Status) ReadAdapters()
@@ -222,6 +239,8 @@ public sealed class NetworkPathInspector
             IPAddress.IsLoopback(connection.LocalAddress) && IPAddress.IsLoopback(connection.RemoteAddress));
         var local = allConnections.Count(connection =>
             IPAddress.IsLoopback(connection.RemoteAddress) || localAddresses.Contains(connection.RemoteAddress));
+        var listening = GameTrafficConnections.ListeningPorts(tables);
+        var gameTraffic = allConnections.Count(connection => GameTrafficConnections.IsGameTraffic(connection, listening));
 
         var matchedInterfaces = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var selected = 0;
@@ -274,6 +293,8 @@ public sealed class NetworkPathInspector
             QueryIPv6Detail = tables.IPv6.Detail,
             IPv4Connections = ipv4Complete ? ipv4.Count : null,
             IPv6Connections = ipv6Complete ? ipv6.Count : null,
+            // IPv6 counts only when read, like GameHoldsConnections: capture reads IPv4 only.
+            GameTrafficConnections = ipv4Complete ? gameTraffic : null,
             LoopbackConnections = ipv4Complete && ipv6Complete ? loopback : null,
             // Non-loopback local IPv6 addresses are not in the IPv4 adapter source; avoid
             // presenting their absence as a measured zero for all local communication.

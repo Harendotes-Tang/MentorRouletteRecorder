@@ -212,10 +212,15 @@ ApplicationWindow {
         releaseNotesWaiting = false
         releaseNotesDialog.open()
     }
+    // Polls for a moment free of overlays and editors, only while the window is on show: a
+    // launch with --autostart after an update keeps the window in the tray for the whole
+    // session, and the notes wait without waking the program four times a second
+    // (audit 2026-12-06, L2-3).
     Timer {
+        objectName: "releaseNotesPoll"
         interval: 250
         repeat: true
-        running: window.releaseNotesWaiting
+        running: window.releaseNotesWaiting && window.visible && window.visibility !== Window.Minimized
         onTriggered: window.presentReleaseNotes()
     }
     readonly property bool forceBaselineDialog: typeof Runtime.forceBaselineDialog !== "undefined" ? Runtime.forceBaselineDialog : false
@@ -1854,9 +1859,7 @@ ApplicationWindow {
                     variant: "primary"
                     enabled: !window.reasonSubmitting && window.reasonRunId.length > 0 && Runtime.app.recovery.identityVerified
                     busy: window.reasonSubmitting
-                    text: window.reasonSubmitting
-                          ? qsTr("提交中…")
-                          : window.reasonDialogConfirm(window.reasonAction)
+                    text: window.reasonDialogConfirm(window.reasonAction)
                     onClicked: {
                         if (!reasonField.text.trim()) {
                             window.reasonDialogError = qsTr("请先填写这次操作的原因。")

@@ -135,6 +135,17 @@ class AppController final : public QObject, public CaptureValidationController::
     /// Its own notifier, raised with statusChanged and on a language switch, so a
     /// switch does not replay statusChanged's side effects.
     Q_PROPERTY(QString captureHealthText READ captureHealthText NOTIFY captureHealthTextChanged)
+    /// The Collector's capture.warning.preexisting line, in the interface language, while
+    /// capture runs and no path recovery is under way; empty otherwise. Some of the game's
+    /// connections were open before the reader started on their card, so their data is
+    /// not read until the player logs in again - even while other connections decode
+    /// (audit 2026-12-06, K2-1). Built on every read; bind it through Theme.live().
+    Q_PROPERTY(QString captureUnreadConnectionsWarning READ captureUnreadConnectionsWarning NOTIFY statusChanged)
+    /// The capture page's and the overview's 「部分游戏连接读不到」: that warning stands and game data
+    /// has been decoded in this capture session. Before anything decodes - at the title screen,
+    /// or with only a proxy's web connections counted - nothing can be missed yet and a login
+    /// reads the new connections, so the warning stays a line in 后台服务提示 (review RV-QML-2).
+    Q_PROPERTY(bool captureConnectionsUnread READ captureConnectionsUnread NOTIFY statusChanged)
 
     // -- capture settings (GetCaptureSettings / UpdateCaptureSettings) -------
     Q_PROPERTY(QVariantMap captureSettings READ captureSettings NOTIFY captureSettingsChanged)
@@ -178,6 +189,17 @@ class AppController final : public QObject, public CaptureValidationController::
     Q_PROPERTY(int trendWindowDays READ trendWindowDays WRITE setTrendWindowDays NOTIFY trendChanged)
     Q_PROPERTY(int completedLast7Days READ completedLast7Days NOTIFY trendChanged)
     Q_PROPERTY(int completedLast30Days READ completedLast30Days NOTIFY trendChanged)
+    /// 总览's own read (StatisticsController::dashboardLoaded / dashboardLoadFailed): loaded once
+    /// an answer for the shown scope is in; failed while the newest read failed, with what was
+    /// read before kept on screen (audit 2026-12-06, K1-1).
+    Q_PROPERTY(bool dashboardLoaded READ dashboardLoaded NOTIFY dashboardLoadStateChanged)
+    Q_PROPERTY(bool dashboardLoadFailed READ dashboardLoadFailed NOTIFY dashboardLoadStateChanged)
+    /// A 重试 (retryDashboard) is unanswered (StatisticsController::dashboardRetrying).
+    Q_PROPERTY(bool dashboardRetrying READ dashboardRetrying NOTIFY dashboardLoadStateChanged)
+    /// Regions whose goal and baseline could not be read (StatisticsController::failedAchievementRegions).
+    Q_PROPERTY(QStringList failedAchievementRegions READ failedAchievementRegions NOTIFY dashboardChanged)
+    /// "" / "unresolved" / "utc": how the trend is cut (StatisticsController::trendCalendar).
+    Q_PROPERTY(QString trendCalendar READ trendCalendar NOTIFY trendChanged)
     Q_PROPERTY(int goalCount READ goalCount NOTIFY dashboardChanged)
     Q_PROPERTY(int baselineCount READ baselineCount NOTIFY dashboardChanged)
     /// False until a dashboard answer has been read on the current connection, and again
@@ -189,7 +211,7 @@ class AppController final : public QObject, public CaptureValidationController::
     /// first-run guide sends only when none is, and nothing else can send one while
     /// it is open, so the next baseline answer is its own (audit 2026-10-03, DT6-X1).
     Q_PROPERTY(bool baselineSaving READ baselineSaving NOTIFY baselineSavingChanged)
-    /// Runs are being moved onto a profile (BIND, 改角色, 更正原始区服), or the read after the
+    /// Runs are being moved onto a profile (BIND, 改角色, 更正原始区服, 单条区服更正), or the read after the
     /// move is not in yet: a rise in progress meanwhile is no completion (audit 2026-11-20, L3-8).
     Q_PROPERTY(bool runMovesSettling READ runMovesSettling NOTIFY runMovesSettlingChanged)
     /// 角色档案: $defs/DashboardStats.profiles as the Collector last sent them - every
@@ -226,6 +248,9 @@ class AppController final : public QObject, public CaptureValidationController::
     Q_PROPERTY(QVariantMap selectedRun READ selectedRun NOTIFY selectionChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
     Q_PROPERTY(QVariantList selectedRunRevisions READ selectedRunRevisions NOTIFY selectionChanged)
+    /// idle / loading / ready / error for selectedRunRevisions (HistoryController::revisionsState):
+    /// only "ready" makes an empty list mean no revisions (audit 2026-12-06, I2-2).
+    Q_PROPERTY(QString selectedRunRevisionsState READ selectedRunRevisionsState NOTIFY selectionChanged)
     /// True when the newest revision of the selected run can still be undone:
     /// there is one, it is the run's current revision, and it is not revision 1
     /// (the Collector refuses that with ERR_UNDO_NOT_ALLOWED).
@@ -424,6 +449,8 @@ public:
     QString captureHint() const;
     bool captureSilent() const;
     QString captureHealthText() const;
+    QString captureUnreadConnectionsWarning() const;
+    bool captureConnectionsUnread() const;
 
     QVariantMap captureSettings() const { return m_captureSettings.toVariantMap(); }
     bool captureSettingsLoaded() const { return m_captureSettingsLoaded; }
@@ -500,6 +527,11 @@ public:
     int trendWindowDays() const { return m_statistics->trendWindowDays(); }
     int completedLast7Days() const { return m_statistics->completedLast7Days(); }
     int completedLast30Days() const { return m_statistics->completedLast30Days(); }
+    bool dashboardLoaded() const { return m_statistics->dashboardLoaded(); }
+    bool dashboardLoadFailed() const { return m_statistics->dashboardLoadFailed(); }
+    bool dashboardRetrying() const { return m_statistics->dashboardRetrying(); }
+    QStringList failedAchievementRegions() const { return m_statistics->failedAchievementRegions(); }
+    QString trendCalendar() const { return m_statistics->trendCalendar(); }
     int goalCount() const;
     int baselineCount() const;
     bool achievementSettingsLoaded() const { return m_statistics->achievementSettingsLoaded(); }
@@ -534,6 +566,7 @@ public:
     QVariantMap selectedRun() const;
     bool hasSelection() const { return m_history->hasSelection(); }
     QVariantList selectedRunRevisions() const { return m_history->selectedRunRevisions(); }
+    QString selectedRunRevisionsState() const { return m_history->revisionsState(); }
     bool selectedRunCanUndo() const;
     QVariantList selectedRunEvents() const { return m_history->selectedRunEvents(); }
     QString runEventsState() const { return m_history->runEventsState(); }
@@ -646,6 +679,10 @@ public Q_SLOTS:
     void refreshAll();
     void refreshCaptureValidation();
     void refreshDashboard();
+    /// 重试 on the overview, 设置 › 成就 and the first-start guide: the overview read again and
+    /// every region whose achievement read failed (StatisticsController::retryDashboard), and
+    /// the trend.
+    void retryDashboard();
     void refreshTrend();
     void refreshCaptureSettings();
 
@@ -675,6 +712,8 @@ public Q_SLOTS:
     void clearSelection();
     /// Load $defs/RunEventEntry rows for the current selection.
     void refreshRunEvents();
+    /// Read the selected run's revisions again (修改记录's 重试 after a failed read).
+    void reloadSelectedRunRevisions();
 
     /// Write or clear one run's 心得. An empty \a text deletes it.
     void saveReflection(const QString &runId, const QString &mood, const QString &text,
@@ -838,6 +877,7 @@ Q_SIGNALS:
     void statusChanged();
     void currentRunChanged();
     void dashboardChanged();
+    void dashboardLoadStateChanged();
     void achievementSettingsLoadedChanged();
     void baselineSavingChanged();
     void runMovesSettlingChanged();
@@ -982,9 +1022,12 @@ private:
     void adoptRunRevisionFromEvent(const QJsonObject &run);
     /// Speak the terminal line for \a state. Called from run_finished only,
     /// after the dashboard has been re-read, so {progress} is this run's number.
-    /// \a numbersKnown false (that re-read failed) keeps an earlier snapshot;
-    /// only when no snapshot was ever read does the line omit counts.
-    void announceFinished(const QString &state, const QJsonObject &run, bool numbersKnown);
+    /// \a numbersKnown false (that re-read failed) keeps an earlier snapshot when
+    /// \a snapshotUsable; the line omits counts when no snapshot was ever read, and
+    /// when the connection that asked was replaced before the answer, since then
+    /// no number counts the run just announced (audit 2026-12-06, I1-1).
+    void announceFinished(const QString &state, const QJsonObject &run, bool numbersKnown,
+                          bool snapshotUsable);
     /// GetDashboardStats, calling \a then with the reply's own ok once it has
     /// been adopted. A failed read keeps the previous snapshot: the cards are
     /// a moment out of date rather than blanked.

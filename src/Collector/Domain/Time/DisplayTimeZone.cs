@@ -14,8 +14,10 @@ namespace MentorRecorder.Collector.Domain.Time;
 /// exactly what it did before this class existed. Every conversion goes from a UTC instant
 /// through the zone's own rules, so daylight saving is exact.
 ///
-/// Stored and transmitted instants and CSV/JSON exports are UTC. Trend requests may name their
-/// own calendar explicitly. Log lines, file names and the
+/// It also dates the rows of a CSV export (its <c>date</c> column) and, when a trend request asks
+/// for it or names a zone the Collector cannot resolve, cuts the completion trend
+/// (<c>GetDashboardStats.trend_time_zone</c>). Stored and transmitted instants, and every
+/// instant in a CSV or JSON export, are UTC. Log lines, file names and the
 /// parent-process watchdog use the computer's clock.
 ///
 /// Thread-safe: the zone in force is one immutable snapshot swapped atomically; every method

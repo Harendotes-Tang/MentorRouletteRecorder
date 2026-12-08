@@ -250,25 +250,46 @@ trap {{ [Console]::Error.WriteLine($_.Exception.Message + "`n" + $_.ScriptStackT
 
     # ------------------------------------------- an unsuffixed (formal) version
 
+    @staticmethod
+    def release_state(subject, changes=True, earlier=None, problem=None):
+        """A Get-ReleaseCommitState result as a PowerShell literal; None is $null."""
+        def literal(value):
+            return "$null" if value is None else ps_literal(value)
+        return (f"@{{Subject={literal(subject)}; ChangesSection=${str(changes).lower()};"
+                f" EarlierCommit={literal(earlier)}; Problem={literal(problem)}}}")
+
+    def source_refusals(self, function, rows):
+        """[string] refusals of Get-UnsuffixedVersionRefusal or Get-PrereleaseSourceRefusal, one per row."""
+        cases = ",".join(f"@{{v={ps_literal(version)}; s=${str(skip).lower()}; r={state or '$null'}}}"
+                         for version, skip, state in rows)
+        return self.run_helpers(
+            f"ConvertTo-Json -Compress -InputObject @(@({cases}) | ForEach-Object {{ [string]"
+            f"({function} -Version $_.v -SkipVerify:($_.s) -ReleaseCommit $_.r) }})")
+
     def test_an_unsuffixed_version_is_packaged_only_from_its_release_commit_with_verification(self):
         # M-2 (audit 2026-11-20): seven local test installers built with -SkipVerify spent the number 1.9.1.
-        observed = self.run_helpers(
-            "@(@{v='1.4.0'; s=$false; h='chore(release): 1.4.0'},"
-            "  @{v='1.4.0'; s=$true; h='chore(release): 1.4.0'},"
-            "  @{v='1.4.0'; s=$false; h='feat(desktop): include feedback in the 1.4.0 test build'},"
-            "  @{v='1.4.0'; s=$false; h=$null},"
-            "  @{v='1.4.0'; s=$false; h='chore(release): 1.4.0-beta.1'},"
-            "  @{v='1.4.0'; s=$false; h='Chore(Release): 1.4.0'},"
-            "  @{v='1.4.0-beta.1'; s=$true; h='wip'},"
-            "  @{v='1.4.0-beta.1'; s=$false; h=$null}) |"
-            " ForEach-Object { [bool](Get-UnsuffixedVersionRefusal -Version $_.v -SkipVerify:($_.s) -HeadSubject $_.h) } |"
-            " ConvertTo-Json -Compress")
-        self.assertEqual([False, True, True, True, True, True, False, False], observed)
+        state = self.release_state
+        rows = [("1.4.0", False, state("chore(release): 1.4.0")),
+                ("1.4.0", True, state("chore(release): 1.4.0")),
+                ("1.4.0", False, state("feat(desktop): include feedback in the 1.4.0 test build")),
+                ("1.4.0", False, None),
+                ("1.4.0", False, state("chore(release): 1.4.0-beta.1")),
+                ("1.4.0", False, state("Chore(Release): 1.4.0")),
+                # M-1 (audit 2026-12-06): the subject alone is not the release commit.
+                ("1.4.0", False, state("chore(release): 1.4.0", changes=False)),
+                ("1.4.0", False, state("chore(release): 1.4.0", earlier="e" * 40)),
+                ("1.4.0", False, state(None, problem="找不到 git")),
+                ("1.4.0-beta.1", True, state("wip")),
+                ("1.4.0-beta.1", False, None)]
+        observed = self.source_refusals("Get-UnsuffixedVersionRefusal", rows)
+        self.assertEqual([False, True, True, True, True, True, True, True, True, False, False],
+                         [bool(message) for message in observed])
 
     def test_the_unsuffixed_refusal_names_the_release_commit_and_the_override(self):
         observed = self.run_helpers(
-            "@((Get-UnsuffixedVersionRefusal -Version '1.4.0' -HeadSubject 'fix: something'),"
-            "  (Get-UnsuffixedVersionRefusal -Version '1.4.0' -SkipVerify -HeadSubject 'chore(release): 1.4.0')) |"
+            f"@((Get-UnsuffixedVersionRefusal -Version '1.4.0' -ReleaseCommit {self.release_state('fix: something')}),"
+            "  (Get-UnsuffixedVersionRefusal -Version '1.4.0' -SkipVerify"
+            f" -ReleaseCommit {self.release_state('chore(release): 1.4.0')})) |"
             " ConvertTo-Json -Compress")
         self.assertIn("chore(release): 1.4.0", observed[0])
         self.assertIn("fix: something", observed[0])
@@ -389,16 +410,185 @@ trap {{ [Console]::Error.WriteLine($_.Exception.Message + "`n" + $_.ScriptStackT
         broken = self.ledger_refusals([("1.5.0", other, False, None)], text="1.5.0 nonsense\r\n")
         self.assertIn("-AllowReusedVersion", broken[0])
 
-    def test_the_committed_ledger_lists_every_spent_number(self):
-        ledger = self.read_ledger((REPO / "scripts" / "released-versions.txt").read_text(encoding="utf-8"))
+    def test_a_ledger_commit_renamed_by_the_history_rewrite_is_matched_through_the_map(self):
+        # M-3 and P-2 (audit 2026-12-06): the 2026-12-04 rewrite gave every commit a new id with the same
+        # tree. The ledger still names the old ids, so packaging v1.10.1-beta.2 again at its own tag was
+        # refused as "another commit".
+        old, new, old2, new2, other = "a" * 40, "b" * 40, "c" * 40, "d" * 40, "e" * 40
+        with tempfile.TemporaryDirectory(prefix="mr rewrite ") as directory:
+            ledger = Path(directory) / "released-versions.txt"
+            ledger.write_bytes(f"1.4.0 {old}\r\n1.4.1 {old2[:12]}\r\n".encode("ascii"))
+            maps = {"map": f"# renamed\r\n{old} {new}\r\n{old2} {new2}\r\n", "broken": f"{old} {new[:12]}\r\n"}
+            for name, text in maps.items():
+                (Path(directory) / f"{name}.txt").write_bytes(text.encode("ascii"))
+            rows = [("map", "1.4.0", new), ("map", "1.4.0", old), ("map", "1.4.0", other), ("map", "1.4.1", new2),
+                    ("missing", "1.4.0", new), ("broken", "1.4.0", new)]
+            cases = ",".join(f"@{{m={ps_literal(Path(directory) / (m + '.txt'))}; v={ps_literal(v)}; h={ps_literal(h)}}}"
+                             for m, v, h in rows)
+            observed = self.run_helpers(
+                f"$ledger = Read-ReleasedVersionLedger -Path {ps_literal(ledger)}\n"
+                f"ConvertTo-Json -Compress -InputObject @(@({cases}) | ForEach-Object {{ [string]"
+                "(Get-LedgerReuseRefusal -Version $_.v -Ledger $ledger -HeadCommit $_.h"
+                " -Rewritten (Read-RewrittenCommitMap -Path $_.m)) })")
+        self.assertEqual(["", "", True, "", True, True], [m if not m else True for m in observed])
+        for message in observed[4:]:
+            self.assertIn("对照表", message)
+
+    def test_the_committed_rewrite_map_names_every_commit_the_ledger_recorded_before_the_rewrite(self):
+        # P-2 (audit 2026-12-06): 60 of the 61 ledger commits and the source_commit of the formal 1.10.0
+        # package are pre-rewrite ids; each must resolve to the commit that now holds its tree.
+        text = (REPO / "scripts" / "rewritten-commits.txt").read_text(encoding="ascii")
+        pairs = [line.split() for line in text.splitlines() if line.strip() and not line.startswith("#")]
+        self.assertEqual(424, len(pairs))
+        old, new = {pair[0] for pair in pairs}, {pair[1] for pair in pairs}
+        self.assertEqual((424, 424), (len(old), len(new)), "one new commit per old commit")
+        self.assertFalse(old & new, "no commit is both renamed and a rename")
+        observed = self.run_helpers(
+            f"$map = Read-RewrittenCommitMap -Path {ps_literal(REPO / 'scripts' / 'rewritten-commits.txt')}\n"
+            f"$ledger = Read-ReleasedVersionLedger -Path {ps_literal(REPO / 'scripts' / 'released-versions.txt')}\n"
+            f"$frozen = Read-ReleasedChangelogFingerprints -Path {ps_literal(REPO / 'scripts' / 'released-changelog-sections.txt')}\n"
+            "[ordered]@{ problem = $map.Problem; formal = (Resolve-RewrittenCommit -Commit 'a30feacc' -Map $map);"
+            " unresolved = @(foreach ($version in $frozen.Entries.Keys) {"
+            "   $recorded = [string]$ledger.Entries[$version];"
+            "   if ($recorded -match '^[0-9a-f]{7,40}$' -and -not (Resolve-RewrittenCommit -Commit $recorded -Map $map)) { $version } }) }"
+            " | ConvertTo-Json -Compress")
+        self.assertIsNone(observed["problem"])
+        # Tag v1.10.0 and origin/main name 3d46bd12; the published package names a30feacc (same tree e054eb26).
+        self.assertEqual("3d46bd12e227abb65c18d7dfcf6ed92d21eb4d3e", observed["formal"])
+        self.assertEqual([], observed["unresolved"])
+
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_a_committed_ledger_line_may_not_vanish_from_the_working_copy(self):
+        # M-1 (audit 2026-12-06): the line the verified 1.10.1-beta.3 package of 1cbf77ea wrote was gone
+        # before the second package of that number, and nothing noticed: changes to the ledger alone do
+        # not make the tree dirty.
+        committed = "# spent\r\n1.4.0 " + "c" * 40 + "\r\n1.4.1-beta.1 " + "d" * 40 + "\r\n"
+        variants = [committed,                                                    # unchanged
+                    committed + "1.4.2 " + "e" * 40 + "\r\n",                     # a line appended
+                    committed.replace("# spent", "# spent numbers"),              # a comment edited
+                    committed.replace("\r\n", "\n"),                              # line endings
+                    committed.replace("1.4.1-beta.1 " + "d" * 40 + "\r\n", ""),   # a line deleted
+                    committed.replace("d" * 40, "e" * 40)]                        # a line changed
+        with tempfile.TemporaryDirectory(prefix="mr ledger ") as directory:
+            repository = self.make_repository(directory)
+            ledger = repository / "scripts" / "released-versions.txt"
+            ledger.parent.mkdir()
+
+            def refusals(texts, path_only=None):
+                path = f"$env:PATH = {ps_literal(path_only)}\n" if path_only is not None else ""
+                return self.run_helpers(
+                    f"$texts = ConvertFrom-Json {ps_literal(json.dumps(texts))}\n"
+                    f"$path = {ps_literal(ledger)}\n"
+                    "$results = foreach ($text in $texts) {\n"
+                    "  [IO.File]::WriteAllText($path, $text, (New-Object Text.UTF8Encoding $false))\n"
+                    + path +
+                    f"  [string](Get-LedgerRemovalRefusal -Ledger (Read-ReleasedVersionLedger -Path $path)"
+                    f" -Committed (Read-CommittedReleasedVersionLedger -RepoRoot {ps_literal(repository)})) }}\n"
+                    "ConvertTo-Json -Compress -InputObject @($results)")
+
+            # HEAD holds no ledger yet: there is no committed line to keep.
+            self.assertEqual([""], refusals([variants[4]]))
+            ledger.write_bytes(committed.encode("ascii"))
+            subprocess.run(["git", "add", "scripts/released-versions.txt"], cwd=repository, check=True)
+            subprocess.run(["git", "-c", "user.name=package test", "-c", "user.email=package-test@example.invalid",
+                            "-c", "commit.gpgsign=false", "commit", "-q", "-m", "ledger"],
+                           cwd=repository, check=True, capture_output=True)
+            observed = refusals(variants)
+            self.assertEqual(["", "", "", "", True, True], [m if not m else True for m in observed])
+            for message in observed[4:]:
+                self.assertIn("1.4.1-beta.1", message)
+                self.assertIn("-AllowReusedVersion", message)
+            empty = Path(directory) / "no-git"
+            empty.mkdir()
+            self.assertIn("HEAD:scripts/released-versions.txt", refusals([committed], path_only=empty)[0])
+
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_a_verified_package_is_also_recorded_where_a_lost_ledger_line_cannot_erase_it(self):
+        # RV-T1 (audit 2026-12-06): the line a verified package appends to scripts/released-versions.txt
+        # protects nothing until it is committed. Lost by a checkout, stash or reset, it let the release
+        # commit be amended and the same number packaged again from other content. The clone's git
+        # directory keeps a second record, shared by its worktrees; the path here is not ASCII, like the
+        # repository's own.
+        with tempfile.TemporaryDirectory(prefix="mr 本机记录 ") as directory:
+            repository = self.make_repository(directory)
+            head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repository, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+            worktree = Path(directory) / "工作树"
+            subprocess.run(["git", "worktree", "add", "-q", "--detach", str(worktree)], cwd=repository,
+                           check=True, capture_output=True)
+            working = Path(directory) / "released-versions.txt"
+            working.write_bytes(b"# spent\r\n")
+            other = "a" * 40
+            refusal = "[string](Get-LedgerReuseRefusal -Version '1.4.1-beta.1' -Ledger $local -HeadCommit '{0}'{1})"
+            observed = self.run_helpers(
+                f"$repo = {ps_literal(repository)}; $tree = {ps_literal(worktree)}\n"
+                "$before = Read-LocalReleasedVersionLedger -RepoRoot $repo\n"
+                f"$added = @([string](Add-LocalReleasedVersionLedgerEntry -RepoRoot $tree -Version '1.4.1-beta.1' -Commit '{head}'),"
+                f" [string](Add-LocalReleasedVersionLedgerEntry -RepoRoot $repo -Version '1.4.1-beta.1' -Commit '{head}'),"
+                f" [string](Add-LocalReleasedVersionLedgerEntry -RepoRoot $repo -Version '1.4.1-beta.1' -Commit '{other}'))\n"
+                "$local = Read-LocalReleasedVersionLedger -RepoRoot $repo\n"
+                f"$working = Read-ReleasedVersionLedger -Path {ps_literal(working)}\n"
+                "[ordered]@{ before = $before; added = $added; local = $local;"
+                " fromTree = (Read-LocalReleasedVersionLedger -RepoRoot $tree).Path;"
+                f" same = {refusal.format(head, '')}; amended = {refusal.format(other, '')};"
+                f" dirty = {refusal.format(head, ' -Dirty $true')};"
+                " missing = @(Get-LocalLedgerLinesMissingFromWorkingLedger -Local $local -Ledger $working) }"
+                " | ConvertTo-Json -Compress -Depth 4")
+            self.assertIsNone(observed["before"]["Problem"], "no record yet is not an error")
+            self.assertEqual({}, observed["before"]["Entries"])
+            record = Path(observed["local"]["Path"])
+            self.assertTrue(os.path.samefile(repository / ".git" / "mentor-recorder-released-versions.txt", record))
+            self.assertTrue(os.path.samefile(record, observed["fromTree"]), "worktrees share one record")
+            self.assertEqual(["", "", True], [m if not m else True for m in observed["added"]])
+            self.assertIsNone(observed["local"]["Problem"])
+            self.assertEqual({"1.4.1-beta.1": head}, observed["local"]["Entries"])
+            self.assertEqual("", observed["same"])
+            for key in ("amended", "dirty"):
+                self.assertIn("-AllowReusedVersion", observed[key])
+            self.assertIn("mentor-recorder-released-versions.txt", observed["amended"])
+            self.assertEqual([f"1.4.1-beta.1 {head}"], observed["missing"])
+            text = record.read_bytes()
+            self.assertTrue(text.startswith(b"# Mentor Recorder"))
+            self.assertTrue(text.endswith(f"1.4.1-beta.1 {head}\r\n".encode("ascii")))
+            status = subprocess.run(["git", "status", "--porcelain"], cwd=repository, check=True,
+                                    capture_output=True, text=True).stdout
+            self.assertEqual("", status, "the record is not part of the working tree")
+
+            # Fails closed: git missing, or a line that is not "<version> <commit>".
+            empty = Path(directory) / "no-git"
+            empty.mkdir()
+            failing = self.run_helpers(
+                f"$env:PATH = {ps_literal(empty)}\n"
+                f"$local = Read-LocalReleasedVersionLedger -RepoRoot {ps_literal(repository)}\n"
+                f"[ordered]@{{ problem = $local.Problem; refusal = {refusal.format(head, '')};"
+                f" add = [string](Add-LocalReleasedVersionLedgerEntry -RepoRoot {ps_literal(repository)}"
+                f" -Version '1.5.0' -Commit '{head}') }} | ConvertTo-Json -Compress")
+            self.assertTrue(failing["problem"])
+            self.assertIn("-AllowReusedVersion", failing["refusal"])
+            self.assertTrue(failing["add"])
+            record.write_bytes(text + b"1.5.0 nonsense\r\n")
+            broken = self.run_helpers(
+                f"$local = Read-LocalReleasedVersionLedger -RepoRoot {ps_literal(repository)}\n"
+                f"[ordered]@{{ problem = $local.Problem; refusal = {refusal.format(head, '')} }} | ConvertTo-Json -Compress")
+            self.assertTrue(broken["problem"])
+            self.assertIn("-AllowReusedVersion", broken["refusal"])
+
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_the_committed_ledger_lists_every_number_the_committed_changelog_dates(self):
+        # M-1 (audit 2026-12-06): this read the working copy, where a line that was never committed passes.
+        def committed(path):
+            return subprocess.run(["git", "-C", str(REPO), "show", f"HEAD:{path}"], check=True,
+                                  capture_output=True).stdout.decode("utf-8")
+
+        ledger = self.read_ledger(committed("scripts/released-versions.txt"))
         self.assertIsNone(ledger["Problem"])
         entries = ledger["Entries"]
         # The version in the source tree may be dated in CHANGELOG.md before anyone receives a package.
-        props = (REPO / "Directory.Build.props").read_text(encoding="utf-8")
+        props = committed("Directory.Build.props")
         prefix = re.search(r"<VersionPrefix>([^<]+)</VersionPrefix>", props).group(1)
         suffix = re.search(r"<VersionSuffix>([^<]*)</VersionSuffix>", props).group(1)
         current = f"{prefix}-{suffix}" if suffix else prefix
-        changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+        changelog = committed("CHANGELOG.md")
         dated = re.findall(r"(?m)^## \[(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\] - \d{4}-\d{2}-\d{2}", changelog)
         for version in dated:
             if version == current:
@@ -407,19 +597,80 @@ trap {{ [Console]::Error.WriteLine($_.Exception.Message + "`n" + $_.ScriptStackT
                 self.assertIn(version, entries)
 
     def test_a_prerelease_is_verified_only_on_its_release_commit_and_skip_verify_is_free(self):
-        observed = self.run_helpers(
-            "@(@{v='1.4.0-beta.2'; s=$false; h='chore(release): 1.4.0-beta.2'},"
-            "  @{v='1.4.0-beta.2'; s=$false; h='Expand recorder workflows'},"
-            "  @{v='1.4.0-beta.2'; s=$false; h='chore(release): 1.4.0-beta.1'},"
-            "  @{v='1.4.0-beta.2'; s=$false; h=$null},"
-            "  @{v='1.4.0-beta.2'; s=$true; h='wip'},"
-            "  @{v='1.4.0'; s=$false; h='wip'}) |"
-            " ForEach-Object { [string](Get-PrereleaseSourceRefusal -Version $_.v -SkipVerify:($_.s) -HeadSubject $_.h) } |"
-            " ConvertTo-Json -Compress")
-        self.assertEqual([False, True, True, True, False, False], [bool(m) for m in observed])
+        state = self.release_state
+        rows = [("1.4.0-beta.2", False, state("chore(release): 1.4.0-beta.2")),
+                ("1.4.0-beta.2", False, state("Expand recorder workflows")),
+                ("1.4.0-beta.2", False, state("chore(release): 1.4.0-beta.1")),
+                ("1.4.0-beta.2", False, None),
+                # M-1 (audit 2026-12-06): an empty commit with the release subject, and a second release
+                # commit of a number already cut, are not the release commit.
+                ("1.4.0-beta.2", False, state("chore(release): 1.4.0-beta.2", changes=False)),
+                ("1.4.0-beta.2", False, state("chore(release): 1.4.0-beta.2", earlier="e" * 40)),
+                ("1.4.0-beta.2", True, state("wip")),
+                ("1.4.0", False, state("wip"))]
+        observed = self.source_refusals("Get-PrereleaseSourceRefusal", rows)
+        self.assertEqual([False, True, True, True, True, True, False, False], [bool(m) for m in observed])
         self.assertIn("chore(release): 1.4.0-beta.2", observed[1])
         self.assertIn("Expand recorder workflows", observed[1])
         self.assertIn("-SkipVerify", observed[1])
+        self.assertIn("## [1.4.0-beta.2]", observed[4])
+        self.assertIn("e" * 12, observed[5])
+
+    def release_commit(self, repository, version="1.4.0-beta.1", path_only=None):
+        path = f"$env:PATH = {ps_literal(path_only)}\n" if path_only is not None else ""
+        return self.run_helpers(
+            path + f"$state = Get-ReleaseCommitState -RepoRoot {ps_literal(repository)} -Version {ps_literal(version)}\n"
+            f"[ordered]@{{ state = $state; refusal = [string](Get-PrereleaseSourceRefusal"
+            f" -Version {ps_literal(version)} -ReleaseCommit $state) }} | ConvertTo-Json -Compress -Depth 4")
+
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_the_release_commit_writes_its_section_and_is_the_first_of_its_number(self):
+        # M-1 (audit 2026-12-06): after a CI fix, an empty "chore(release): 1.10.1-beta.3" passed for the
+        # release commit, although the release commit that wrote the section (and had a verified package)
+        # sat below it.
+        with tempfile.TemporaryDirectory(prefix="mr release ") as directory:
+            repository = Path(directory) / "repo"
+            repository.mkdir()
+
+            def git(*arguments):
+                return subprocess.run(["git", "-c", "user.name=package test", "-c",
+                                       "user.email=package-test@example.invalid", "-c", "commit.gpgsign=false",
+                                       *arguments], cwd=repository, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+
+            git("init", "-q")
+            changelog = repository / "CHANGELOG.md"
+            section = "# 变更记录\n\n## [Unreleased]\n\n## [1.4.0-beta.1] - 2026-12-05\n\n### 修复\n- 新条目\n"
+            changelog.write_text(section, encoding="utf-8")
+            git("add", "CHANGELOG.md")
+            git("commit", "-q", "-m", "chore(release): 1.4.0-beta.1")
+            released = git("rev-parse", "HEAD")
+            first = self.release_commit(repository)
+            self.assertEqual({"Subject": "chore(release): 1.4.0-beta.1", "ChangesSection": True,
+                              "EarlierCommit": None, "Problem": None}, first["state"])
+            self.assertEqual("", first["refusal"])
+
+            git("commit", "-q", "--allow-empty", "-m", "ci: give verification enough time")
+            self.assertIn("ci: give verification enough time", self.release_commit(repository)["refusal"])
+
+            git("commit", "-q", "--allow-empty", "-m", "chore(release): 1.4.0-beta.1")
+            empty = self.release_commit(repository)
+            self.assertFalse(empty["state"]["ChangesSection"])
+            self.assertEqual(released, empty["state"]["EarlierCommit"])
+            self.assertIn("## [1.4.0-beta.1]", empty["refusal"])
+
+            changelog.write_text(section.replace("2026-12-05", "2026-12-06"), encoding="utf-8")
+            git("commit", "-q", "-am", "chore(release): 1.4.0-beta.1")
+            recut = self.release_commit(repository)
+            self.assertTrue(recut["state"]["ChangesSection"])
+            self.assertEqual(released, recut["state"]["EarlierCommit"])
+            self.assertIn(released[:12], recut["refusal"])
+
+            empty_path = Path(directory) / "no-git"
+            empty_path.mkdir()
+            missing = self.release_commit(repository, path_only=empty_path)
+            self.assertTrue(missing["state"]["Problem"])
+            self.assertIn("chore(release): 1.4.0-beta.1", missing["refusal"])
 
     def test_a_package_appends_its_line_once_keeping_the_line_endings(self):
         commit = "f" * 40

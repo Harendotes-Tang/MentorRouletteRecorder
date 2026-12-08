@@ -3,7 +3,8 @@
 // ---------------------------------------------------------------------------
 // Named Pipe *client*.
 //
-// This class opens a QLocalSocket to \\.\pipe\MentorRecorder.<sid hash>.v1.
+// This class opens a QLocalSocket to \\.\pipe\MentorRecorder.<sid hash>.v1, or
+// MentorRecorder.<sid hash>.dev.v1 in a development build (PipeName.cpp).
 // It never creates a server, never binds a port and never touches the network
 // stack; see docs/privacy-boundary.md and the NET-005 / NET-006 rules in
 // tools/static-boundary-check/rules.json.

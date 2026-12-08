@@ -44,6 +44,11 @@ CDN_HOST = "file-cdn.gitcode.com"
 UPLOAD_HOST = "file-upload.gitcode.com"
 UPLOAD_FILE_HOST = "file.gitcode.com"
 UPLOAD_HEADERS = {"x-obs-meta-project-id", "x-obs-acl", "x-obs-callback", "content-type"}
+# "<old commit> <new commit>" for every commit the 2026-12-04 history rewrite renamed. Trees did not
+# change, so a package built from an old commit is a build of its new one; the formal 1.10.0 package
+# names a30feacc while the tag now names 3d46bd12 (audit 2026-12-06, N3-1).
+REWRITTEN_COMMITS = Path(__file__).resolve().parents[2] / "scripts" / "rewritten-commits.txt"
+MAX_REWRITE_MAP = 256 * 1024
 
 
 class MirrorError(Exception):
@@ -347,7 +352,33 @@ def download_url(host: str, tag: str, name: str) -> str:
     return f"https://{host}/{OWNER}/{REPO}/releases/download/{tag}/{name}"
 
 
-def validate_source(tag: str, commit: str, paths: dict[str, Path], hashes: dict) -> None:
+def rewritten_commits(path: Path = REWRITTEN_COMMITS) -> dict[str, str]:
+    """Old commit -> the commit that now holds its tree; a missing map renames nothing."""
+    try:
+        with path.open("rb") as stream:
+            data = stream.read(MAX_REWRITE_MAP + 1)
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        raise MirrorError("Commit rewrite map could not be read") from None
+    require(len(data) <= MAX_REWRITE_MAP, "Commit rewrite map exceeds size limit")
+    try:
+        lines = data.decode("ascii").splitlines()
+    except UnicodeDecodeError:
+        raise MirrorError("Invalid commit rewrite map") from None
+    result = {}
+    for line in (raw.strip() for raw in lines):
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split()
+        require(len(fields) == 2 and all(SHA.fullmatch(field) for field in fields)
+                and fields[0] not in result, "Invalid commit rewrite map")
+        result[fields[0]] = fields[1]
+    return result
+
+
+def validate_source(tag: str, commit: str, paths: dict[str, Path], hashes: dict,
+                    rewritten: dict[str, str] | None = None) -> None:
     names = artifact_names(tag)
     for binary, checksum in zip(names[::2], names[1::2]):
         line = paths[checksum].read_text(encoding="utf-8-sig").strip()
@@ -357,8 +388,13 @@ def validate_source(tag: str, commit: str, paths: dict[str, Path], hashes: dict)
         return
     metadata = names[2]
     doc = json.loads(paths[metadata].read_text(encoding="utf-8-sig"))
+    source = doc.get("source_commit")
+    # A package built before the history rewrite names the old commit of the tag's tree. Only a
+    # commit the committed rewrite map names is translated; any other difference still fails.
+    if source != commit and isinstance(source, str):
+        source = (rewritten_commits() if rewritten is None else rewritten).get(source, source)
     require(doc.get("product") == "MentorRecorder" and doc.get("version") == tag[1:]
-            and doc.get("prerelease") is False and doc.get("source_commit") == commit
+            and doc.get("prerelease") is False and source == commit
             and doc.get("source_worktree_dirty") is False
             and doc.get("public_distribution_ready") is True,
             "Source build metadata is not a clean distributable build of the release tag")

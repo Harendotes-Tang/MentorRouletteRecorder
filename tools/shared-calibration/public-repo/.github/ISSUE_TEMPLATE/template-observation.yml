@@ -8,9 +8,11 @@ body:
       value: |
         仅接受软件预览的最小元数据摘要，不提交原始报文或个人数据。
         候选线索不是正式协议；未知字段与通关语义保持未知。正式模板随软件发布，未完成前保持不支持。
+        提交即表示同意本摘要及由它生成的候选草案（candidates/）与证据台账记录（evidence-ledger.json）按 CC0-1.0（公共领域贡献）公开，见 LICENSE.md。
 
         Only the minimal metadata summary previewed in Mentor Recorder is accepted; never paste raw packets or personal data.
         Candidate clues are not a verified protocol: unknown fields and duty-clear semantics stay unknown. A real template ships with the software, and the region stays unsupported until then.
+        Submitting means agreeing to publish this summary, and the candidate draft (candidates/) and evidence-ledger record (evidence-ledger.json) built from it, under CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/legalcode); see LICENSE.md.
         The field label below must stay as it is; the intake script finds the summary by that heading.
   - type: textarea
     id: evidence

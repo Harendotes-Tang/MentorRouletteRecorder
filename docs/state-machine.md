@@ -10,7 +10,11 @@
 - 协议档案状态必须为 `VERIFIED`。若为 `NONE` / `UNVERIFIED` / `UNSUPPORTED_BUILD`，
   状态机**不启动**，不解析任何报文，不写入任何记录，`StartCapture` 返回
   `ERR_PROFILE_UNSUPPORTED`。本机校准写出的 VERIFIED 档案（protocol-profile-format.md §11）
-  与随包档案同等对待。校准期间的抓包按"无档案"运行，状态机同样不启动；用户确认后
+  与随包档案同等对待。`StartCapture` 只在三种情形下不拒绝：设置 `capture.allow_without_profile` 开启、
+  候选验证 `capture.candidate_validation_enabled` 开启，或本机校准进行中（`CaptureController` 启动检查）。
+  这三种会话都以只计数的模式开始，状态机同样不启动，不写入任何记录
+  （[capture-diagnostics.md](capture-diagnostics.md) §1.0、§1.1；会话内绑定档案的情形见 §7.4）。
+  校准期间的抓包按"无档案"运行；用户确认后
   在同一会话内绑定，绑定对象始终是从磁盘重新加载的档案，而不是内存中的草稿。
   首次绑定时，校准卡片进入待核对状态之后本会话见到的、该档案所声明的报文，以及与国服或国际服的通关结算（§3.4.1）、
   副本开始宣布或剩余时间（§3.14）完全相符的报文，先按原顺序交给新的状态机（只保留最近一小时内的报文，
@@ -77,7 +81,7 @@
              │            └──┬────────────┬──────────────┬───────────┬───┘
              │               │            │              │           │
              │   verified    │   离开副本  │   连接中断    │  其他中断  │
-             │  DUTY_RESULT  │            │              │           │
+             │  DUTY_RESULT  │ 或非胜利结算│              │           │
              │   (victory)   │            │              │           │
              ▼               ▼            ▼              ▼           ▼
   CANCELLED_BEFORE_ENTRY  COMPLETED  LEFT_OR_ABANDONED DISCONNECTED INTERRUPTED
@@ -100,7 +104,7 @@
 - `roulette_id` 解析失败：**忽略**该事件，保持 `IDLE`。不猜测，不记录。
 - 迁移时创建 `mentor_runs` 行，其中 `matched_at_utc` 取事件时间，`result` 暂记为
   `UNKNOWN`，`revision = 1`，`source = AUTO_NETWORK`，`change_kind = CREATE_AUTO`。
-  同时启动该记录的单调计时器。
+  同时记下匹配时刻的单调读数，供匹配窗口计量；记录的耗时从进入副本时起算（§3.2）。
 - 记录所属的角色档案（`profile_id`）在创建该行时确定（[data-model.md](data-model.md) §1.6），取法见下文「角色识别」。
   此后状态机的任何迁移、延迟到达的结算与重启后的崩溃恢复都不改这一列：用户在一场进行中切换了当前档案，
   这一场仍记在匹配时的档案名下。
@@ -211,7 +215,9 @@
 
 1. 收到 verified 的"匹配取消/放弃"事件。
 2. 在档案声明的匹配有效期（默认 45 秒，可由档案覆盖）内未进入副本，且随后
-   观察到新的 `CONTENT_FINDER_POP`，或观察到明确的回到 `IDLE` 的信号。
+   观察到新的 `CONTENT_FINDER_POP`（`detection_confidence = MEDIUM`）；或观察到明确的回到 `IDLE` 的信号，
+   即 `is_duty_instance = false` 的 `ZONE_INITIALIZATION`。后者不论是否仍在有效期内都立即收尾（`MEDIUM`），
+   只有声明了 `is_duty_instance` 的档案才会产生它。
 3. 用户显式停止抓包，或进程正常退出时该记录仍处于 `MENTOR_MATCHED`（`detection_confidence = LOW`）。
    下列情形同理，但未能观测到这次匹配的结局，记录以 `detection_confidence = LOW` 且 `pending_review = 1` 收尾：
    尚未进入副本时游戏连接全部中断（判定见 3.6）；解码队列丢失了观测，或一条游戏连接的某个方向因无法补齐的
@@ -285,8 +291,12 @@
 
 ### 3.5 `ENTERED_DUTY` → `LEFT_OR_ABANDONED`
 
-触发条件：观察到本方角色离开副本区域（verified 的离开/退出副本事件，
-或 `ZONE_INITIALIZATION` 切换到非副本区域），且此前**没有**收到 victory 的 `DUTY_RESULT`。
+触发条件（任一）：
+
+1. 观察到本方角色离开副本区域（verified 的离开/退出副本事件，
+   或 `ZONE_INITIALIZATION` 切换到非副本区域），且此前**没有**收到 victory 的 `DUTY_RESULT`。
+   结局由离开推断得出，置信度至多 `MEDIUM`（§4）。
+2. 收到一条 verified 的、结果字段**不**表示胜利的 `DUTY_RESULT`。这是观察到的结局，置信度按 §4 评定，可达 `HIGH`。
 
 该条件亦涵盖副本因队伍解散而结束的情形，在没有更精确证据时归入此项。
 
@@ -305,6 +315,14 @@
    一次读数漏列不足以判定连接结束；连接表读取失败时，该次读数既不确认也不结束任何连接，
    连续失败约 1 秒才判定为抓包故障。FIN 之前的重传仍会被接收，FIN 因而能被消费到；某一方向已放弃、
    甚至两个方向都已放弃的流也不会被悄悄移除，仍按上述条件结束并报告。报告发生在重组锁释放之后。
+   系统连接表同时按两个方向列出该四元组（两端都在本机，例如本机加速器），或已在解码的流的游戏一侧方向在表中改变时，
+   该流同样结束并报告。
+   这里的"连接表"是筛选后的游戏连接（`FirstPacketMonitor` 的 `GameTraffic`、`GameTrafficConnections.Only`）：
+   不含连到其他主机 80/443 端口的网页连接、未连接的套接字、本端端口是游戏监听端口或未连接套接字端口的连接，
+   以及连回这些端口的回环连接。被排除的连接从不取得解码器；正在解码的流若因此不再列出，按上述约 1 秒的条件结束。
+   游戏的监听端口每秒重读一次（`ListeningPortsRefreshMs`），连接表中出现新的四元组时立即重读；重读失败时沿用上一次的结果，
+   但这一次新列出的连接暂不认领，至多连续 20 次读数（`MaxHeldBackReadings`），之后按上一次的结果处理。
+   筛选规则及其局限见 [capture-diagnostics.md](capture-diagnostics.md) §5.5。
 2. `FirstPacketMonitor` 只在该连接是**最后一条**仍在投递解码消息的连接时才上报。
    投递过消息的连接记录在一个有界集合中，最多 256 条。仅以"投递过消息"作为过滤条件远远不够：
    国服客户端同时保持大厅、区域、聊天三条被解码的连接（见
@@ -371,7 +389,8 @@ Collector 启动时：
    将在下一次启动时把这些正常收尾的记录改写为 `INTERRUPTED`。
    `capture_session_id` 为空的是手工创建的记录，同样不作处理。
 2. 按是否进入过副本分别收尾，并都置 `detection_confidence = LOW`、`pending_review = 1`，
-   以一条系统修订写明原因：
+   以一条系统修订写明原因。`ended_at_utc` 取发现时间，即下一次启动的时刻，可能在中断之后数日
+   （与匹配或进入时间顺序矛盾时，按自动写入的规则收拢到相邻端点）；`duration_ms` 不计算，保持为空：
    - 已进入副本（`entered_at_utc` 非空）的，置为 `result = INTERRUPTED`，并在 `run_events` 追加一条
      `PROCESS_RESTART` 事件，`to_state = INTERRUPTED_PENDING_REVIEW`；
    - 从未进入副本的，置为 `result = CANCELLED_BEFORE_ENTRY`（与 §3.3 第 3 条一致：这是一次无人看到结局的匹配），
@@ -474,7 +493,8 @@ Collector 启动时：
 **只有职业跨会话传递，区域不传递。** 每个抓包会话都会新建一个状态机。抓包故障自动重试
 之后，新状态机若从"职业未知"重新开始，重试后的第一条记录将一直到玩家换职业为止都没有
 职业。为此，`LiveProtocolPipeline.OnCaptureStarted` 将上一个状态机的
-`Memory`（`StateMachineMemory(LastKnownJobId)`）通过 `Seed()` 传给新状态机。
+`Memory`（`StateMachineMemory(LastKnownJobId)`）通过 `Seed()` 传给新状态机，前提是前后两个会话观察的是
+同一个仍在运行的客户端（进程号与启动时间都相同）；否则什么也不传，以免被重新分配的进程号把另一个客户端的职业带入新记录。
 已在跟踪一条记录的状态机**拒绝**通过 `Seed()` 导入记忆：记忆是尚无记录时观察到的信息，
 不能用于改写一条正在进行的记录。同一会话内换用档案（§7.4），或在用档案被撤下后再绑定其他档案时，
 本会话已知的最新职业同样交给新的状态机。
@@ -615,8 +635,8 @@ Collector 启动时：
 |---|---|
 | `HIGH` | 匹配、进入、结束三个关键事件全部为 verified，结局由结算报文给出（而非由离开副本推断），副本已由报文认出（`content_id` 或 `territory_id` 至少其一来自协议事件），且 `job_id` 解析成功 |
 | `MEDIUM` | 关键事件齐全但存在字段缺失（副本未能由报文认出，或 `job_id` 为 NULL），或结局由离开副本推断得出 |
-| `LOW` | 关键事件缺失（重启恢复、队列溢出、连接异常收尾） |
-| `NONE` | 手工创建的记录，或 `UNKNOWN_FINAL_STATE` |
+| `LOW` | 关键事件缺失（重启恢复、队列溢出、连接异常收尾），以及 §3.10 收尾为 `UNKNOWN` 的记录 |
+| `NONE` | 手工创建的记录，或档案在副本中途失效（§3.8）而收尾为 `UNKNOWN_FINAL_STATE` 的记录 |
 
 国服客户端以区域编号指明副本，不发送 `content_id`；1.4.0 之前 `HIGH` 只认 `content_id`，以区域编号认出副本的记录因此无法达到 `HIGH`。
 不声明 `DUTY_RESULT` 的国服与国际服档案由按内容识别的通关结算（§3.4.1）收尾的 `COMPLETED`，
@@ -641,9 +661,9 @@ Collector 启动时：
 
 ## 6. 可测试性
 
-状态机是**单线程、纯函数式**的：输入为有序的 `DomainEvent` 序列，输出为状态迁移与
-待持久化的变更。它不直接访问数据库，也不访问时钟；时间由事件携带，时长由注入的单调
-时钟接口提供。因此 `tools/fixture-replay` 可以用离线测试样本确定性地重放全部迁移，
+状态机是**单线程、纯函数式**的：输入为有序的 `SemanticEvent` 序列，输出为状态迁移与
+待持久化的变更。它不直接访问数据库，也不持有任何时钟；墙钟时间与单调读数都由事件携带，
+时长是收尾事件与进本事件两个单调读数之差。因此 `tools/fixture-replay` 可以用离线测试样本确定性地重放全部迁移，
 无需游戏、无需 Npcap、无需真实 opcode。
 
 两种重放模式从不同层次切入同一条链路：`--replay` 直接输入语义事件，只测试判定规则；
@@ -660,13 +680,14 @@ Collector 启动时：
 ### 7.1 链路
 
 ```
-Machina.FFXIV (抓包回调线程)
+FirstPacketMonitor + Machina.FFXIV (解码线程，architecture.md §4)
       │  DecodedMessage —— 抓包与解析之间唯一的交接类型
       │  {capture_session_id, direction, observed_at_utc, mono, epoch,
-      │   segment_type, opcode, payload(IPC 头之后), connection_key}
+      │   segment_type, opcode, payload(IPC 头之后), connection_key,
+      │   source_actor, target_actor(段头，只在内存中)}
       ▼
 DecodedMessageQueue —— 有界队列（默认 4096，最小 512，最大 65536）
-      │  满则丢**最旧**并计数；绝不阻塞抓包回调
+      │  满则丢**最旧**并计数；绝不阻塞解码线程
       │  恰好一个消费者线程按观察顺序取出
       ▼
 LiveProtocolPipeline.Accept  —— 会话守卫 + 档案选择的持有者
@@ -695,10 +716,15 @@ LiveEventBus —— 每订阅者 256 条有界缓冲
 
 ### 7.2 解析器的检查：任一失败即整条报文作废
 
-`ProfileMessageParser.Parse` 按顺序：
+`ProfileMessageParser.Parse` 先跳过不带 IPC 头的段（段类型不是 IPC 且 opcode 为 0，即心跳与会话控制）：
+不计成功、失败或"与记录无关"。其余报文按顺序：
 
 1. **检查档案是否可用**：`ProfileBinding.IsUsable`，即用于实时采集的 `VERIFIED` 档案或显式的合成档案，
    且 `mentor_roulette_id` 非 `null`。否则每条报文都记 `E_PROFILE_UNSUPPORTED`。
+   档案在 `obfuscated_opcodes` 中声明为被客户端混淆的 opcode，其报文同样记 `E_PROFILE_UNSUPPORTED`，
+   且在以下各步之前拒绝（[protocol-profile-format.md](protocol-profile-format.md) §3.6，
+   [`../protocol-profiles/profile.schema.json`](../protocol-profiles/profile.schema.json)）。
+   因此档案若把通关结算或开始宣布所在的 opcode 声明为混淆，第 2、3 步不会识别它们，每条这样的报文都计为失败。
 2. **通关结算**：绑定的档案按内容识别国服或国际服的通关结算时（§3.4.1），先把报文与
    [protocol-profile-format.md](protocol-profile-format.md) §12 的固定内容比较。命中即产生胜利的
    `DutyResult`，计入成功，不再认领；不命中**不构成失败**，报文照常进入下一步。
@@ -779,7 +805,7 @@ fail-closed 在实时采集路径上的具体表现。
   同时累计 `CaptureStatus.packets_dropped`。
   **空洞按观察顺序交给状态机**：丢弃发生时只计数；解析线程在取出被丢弃位置之后的下一条幸存消息之前，
   先经由 `onSequenceGap` 交出这次空洞（`DecodedMessageQueue`），之后再无幸存消息的空洞在停止抓包时交出一次
-  （`TakePendingOverflow`）。空洞从不在抓包回调线程上报告，该线程不能等待管线的锁。由于丢弃的总是最旧的消息，
+  （`TakePendingOverflow`）。空洞从不在解码线程上报告，该线程不能等待管线的锁。由于丢弃的总是最旧的消息，
   每次丢弃之后必有幸存消息随后到达，空洞因此不会拖到停止抓包时才结算。否则副本进行中丢失出本那条报文时，
   状态机会毫无察觉地停在 `ENTERED_DUTY`，数小时后被下一次弹窗收尾为时长虚增数小时的 `UNKNOWN`。
   `CaptureStatus.packets_dropped` 为队列丢失的消息数（含停止超时放弃的积压）加上网卡丢失的报文数。
@@ -804,8 +830,8 @@ fail-closed 在实时采集路径上的具体表现。
   关机时放弃积压与副本进行中丢失消息是两类不同的情况，前者不应将正常收尾的记录改写为中断。
   `CaptureStatus.packets_dropped` 仍为两者之和（`LostCount`），诊断日志的
   `capture/session_closed` 中 `dropped` 与 `abandoned` 分别记录。
-- 可重试的写库失败（`ERR_DB_BUSY` / SQLITE_BUSY / SQLITE_LOCKED）先原地重试
-  最多 3 次，退避间隔为 20ms 与 40ms；每次重试前状态机都会回滚到该事件之前的检查点。
+- 可重试的写库失败（`ERR_DB_BUSY` / SQLITE_BUSY / SQLITE_LOCKED）原地重试：
+  连同首次至多 3 次尝试（`SemanticEventProcessor.StorageAttempts`），即至多重试 2 次，退避间隔为 20ms 与 40ms；每次重试前状态机都会回滚到该事件之前的检查点。
   丢失一条事件的后果严重：丢失的若是弹窗，整条记录将不存在。
 - 重试之后仍然失败时，才会**暂停后续写入**（`LastStorageError`，含错误码与消息）。
   在抓包源被停止之前，队列中后续的报文不再推进状态机。宁可停在一个已知状态，

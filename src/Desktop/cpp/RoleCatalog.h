@@ -37,7 +37,9 @@ public:
     /// Catalogue key (tank / healer / melee / ranged / magic / allrounder).
     Q_INVOKABLE static QString roleKey(const QString &roleZh);
 
-    /// `qrc:` URL of the 64x64 framed role icon; never empty.
+    /// URL of the 64x64 framed role icon: the player's own extracted glyph (`file:`), else a
+    /// personal build's embedded copy (`qrc:`), else "" - the normal case in distributed
+    /// builds, which carry no game art; RoleIcon then draws its text badge.
     Q_INVOKABLE QString roleIconSource(const QString &roleZh) const;
 
     /// Resource path (":/...") of the same icon, for tests and diagnostics.

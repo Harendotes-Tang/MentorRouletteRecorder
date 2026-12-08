@@ -7,7 +7,7 @@
 //     nothing; it is refused while a run is in progress or not known; it quits
 //     through the injected exit only after the start succeeded, and stays when
 //     the start was declined;
-//   * the hash is read in slices, visibly (正在校验…), and quitting stops it;
+//   * the hash is read in slices, visibly (立即安装 disabled and busy), and quitting stops it;
 //   * the installer is held from its checksum to its start: while it is read
 //     and while the shell is asked to start it, nobody can write to it, rename
 //     it, delete it or rename its folder; every attempt that is given up lets
@@ -244,7 +244,7 @@ private Q_SLOTS:
         update->install();
         // install() returned with the file unread: the window keeps painting.
         QVERIFY(update->verifyingInstaller());
-        QCOMPARE(update->downloadActionText(), QString::fromUtf8("正在校验…"));
+        QCOMPARE(update->downloadActionText(), QString::fromUtf8("立即安装"));
         QVERIFY(!update->downloadActionEnabled());
         QVERIFY(scene.launched.isEmpty());
         QTRY_COMPARE(scene.launched.size(), 1);

@@ -292,6 +292,26 @@ public sealed class CommunityLibraryTests
         Assert.Equal(expected == "review_unconfigured" ? 0 : 1, calls);
     }
 
+    // MR_DISABLE_DUTY_COMMUNITY reads like the other kill switches: any value except empty, 0 or false
+    // (case-insensitive, surrounding blanks ignored) stops the community requests; it once accepted only "1".
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("  ", false)]
+    [InlineData("0", false)]
+    [InlineData("false", false)]
+    [InlineData(" FALSE ", false)]
+    [InlineData("1", true)]
+    [InlineData("true", true)]
+    [InlineData("yes", true)]
+    [InlineData(" 2 ", true)]
+    public void CommunityKillSwitchAcceptsTheSameValuesAsTheOtherKillSwitches(string? value, bool expected)
+    {
+        Assert.Equal(expected, CommunityLibrary.KillSwitchSet(name =>
+            name == "MR_DISABLE_DUTY_COMMUNITY" ? value : null));
+        Assert.Equal(expected, Protocol.Sharing.SharedCalibrationClient.IsDisabled(value));
+    }
+
     [Theory]
     [InlineData("in_progress", null, "review_pending")]
     [InlineData("completed", "failure", "review_failed")]

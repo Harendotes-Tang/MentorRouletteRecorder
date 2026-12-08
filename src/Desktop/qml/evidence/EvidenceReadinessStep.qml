@@ -95,7 +95,7 @@ EvidenceStep {
                 visible: step.session.recording
                 Layout.alignment: Qt.AlignVCenter
                 compact: true
-                text: Runtime.app.captureCommandBusy ? qsTr("处理中…") : qsTr("停止采证")
+                text: qsTr("停止采证")
                 enabled: Runtime.app.templateObservationActionEnabled && !Runtime.app.captureCommandBusy
                 busy: step.session.commandBusy && step.session.commandBy === "readinessStop"
                 onClicked: { step.session.stop(); step.session.claimCommand("readinessStop") }

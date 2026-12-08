@@ -52,10 +52,6 @@
         <translation>Fill in later</translation>
     </message>
     <message>
-        <source>保存中…</source>
-        <translation>Saving…</translation>
-    </message>
-    <message>
         <source>保存并开始</source>
         <translation>Save and start</translation>
     </message>
@@ -571,16 +567,8 @@
         <translation>Filter capture sessions</translation>
     </message>
     <message>
-        <source>读取中…</source>
-        <translation>Loading…</translation>
-    </message>
-    <message>
         <source>刷新</source>
         <translation>Refresh</translation>
-    </message>
-    <message>
-        <source>导出中…</source>
-        <translation>Exporting…</translation>
     </message>
     <message>
         <source>导出证据</source>
@@ -696,10 +684,6 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Candidate profile validation</translation>
     </message>
     <message>
-        <source>正在保存…</source>
-        <translation>Saving…</translation>
-    </message>
-    <message>
         <source>已开启 · 点击关闭</source>
         <translation>On · click to turn off</translation>
     </message>
@@ -764,8 +748,12 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Turn on candidate validation at the top right before changing the save list.</translation>
     </message>
     <message>
-        <source>当前没有匹配的候选档案，无法按用途列出报文（需要国服 2026.08.05 客户端）。</source>
-        <translation>No candidate profile matches right now, so packets can&apos;t be listed by purpose (requires the CN 2026.08.05 client).</translation>
+        <source>当前游戏版本没有匹配的候选档案，无法按用途列出报文。</source>
+        <translation>No candidate profile matches the current game version, so packets can&apos;t be listed by purpose.</translation>
+    </message>
+    <message>
+        <source>高级：按编号手动加入</source>
+        <translation>Advanced: add by number</translation>
     </message>
     <message>
         <source>%1，已选择，点击移除</source>
@@ -784,16 +772,8 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Hide advanced options</translation>
     </message>
     <message>
-        <source>高级：按编号手动加入…</source>
-        <translation>Advanced: add by number…</translation>
-    </message>
-    <message>
         <source>对照核对</source>
         <translation>Cross-check</translation>
-    </message>
-    <message>
-        <source>正在导出…</source>
-        <translation>Exporting…</translation>
     </message>
     <message>
         <source>导出证据</source>
@@ -1030,6 +1010,10 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Can&apos;t listen on the game&apos;s adapter for now; listening on another adapter · see the notes above</translation>
     </message>
     <message>
+        <source>部分游戏连接读不到，进出副本可能漏记 · 见上方说明</source>
+        <translation>Some game connections can&apos;t be read; duty entries and exits may be missed · see the notes above</translation>
+    </message>
+    <message>
         <source>游戏、驱动、网卡和版本支持均已就绪</source>
         <translation>Game, driver, network adapter and version support all ready</translation>
     </message>
@@ -1242,6 +1226,10 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Choose an adapter below</translation>
     </message>
     <message>
+        <source>部分游戏连接读不到</source>
+        <translation>Some game connections can&apos;t be read</translation>
+    </message>
+    <message>
         <source>自动选择（有 FF14 连接）</source>
         <translation>Auto-selected (has FFXIV traffic)</translation>
     </message>
@@ -1331,6 +1319,10 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     <message>
         <source>正在监听，但游戏使用的网卡暂时打不开</source>
         <translation>Listening, but the game&apos;s adapter can&apos;t be opened for now</translation>
+    </message>
+    <message>
+        <source>部分游戏连接读不到，进出副本可能漏记</source>
+        <translation>Some game connections can&apos;t be read; duty entries and exits may be missed</translation>
     </message>
     <message>
         <source>自动记录已开启，正在读取游戏数据</source>
@@ -2665,11 +2657,6 @@ SHA256: %3</translation>
         <translation>Started queueing: {roulette}</translation>
     </message>
     <message>
-        <source>检测到区域加载</source>
-        <comment>calibration.event.login</comment>
-        <translation>Area load detected</translation>
-    </message>
-    <message>
         <source>匹配弹窗：{roulette}</source>
         <comment>calibration.event.pop</comment>
         <extracomment>Placeholders: {roulette} a roulette name, already in the interface language. Keep every {placeholder} exactly as written.</extracomment>
@@ -2909,11 +2896,6 @@ SHA256: %3</translation>
         <translation>Network traffic is visible, but the game&apos;s connections have not been identified, so calibration and automatic recording cannot continue. Click “Check adapters again”. If you use a game accelerator or proxy, you can try another connection mode and then restart the game.</translation>
     </message>
     <message>
-        <source>当前监听路径没有收到游戏流量。请在「捕获诊断」重新检测网络路径；仍无法恢复时，请导出诊断报告。</source>
-        <comment>capture.hint.no_packets</comment>
-        <translation>No game traffic has arrived on the current listening paths. Check the network paths again in “Capture diagnostics”; if reading still cannot resume, export a diagnostic report.</translation>
-    </message>
-    <message>
         <source>Npcap 安装时启用了 “Restrict Npcap driver&apos;s access to Administrators only”，当前进程没有管理员权限，无法打开网卡。请以管理员身份运行本软件，或重新安装 Npcap 并取消该限制选项。</source>
         <comment>capture.npcap.admin_only</comment>
         <translation>Npcap was installed with “Restrict Npcap driver&apos;s access to Administrators only” enabled, and this process doesn&apos;t have administrator rights, so it can&apos;t open the network adapter. Run this app as administrator, or reinstall Npcap with that restriction unchecked.</translation>
@@ -3027,11 +3009,6 @@ SHA256: %3</translation>
         <source>启动抓包失败，详情见本机诊断日志。</source>
         <comment>capture.start.failed</comment>
         <translation>Couldn&apos;t start capture. See the local diagnostic log for details.</translation>
-    </message>
-    <message>
-        <source>未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动并登录游戏后重试。</source>
-        <comment>capture.start.game_not_running</comment>
-        <translation>No running FINAL FANTASY XIV client found, so capture didn&apos;t start. Start the game and log in, then try again.</translation>
     </message>
     <message>
         <source>启动抓包监视器失败，抓包未开始。详情见本机诊断日志。</source>
@@ -3517,6 +3494,17 @@ SHA256: %3</translation>
         <translation>Couldn&apos;t clear the calibration progress: the file that stores it is in use by another program (for example, security software is checking it). Click “Clear calibration progress” again later.</translation>
     </message>
     <message>
+        <source>校准进度已清空，但共享校准的设置（包括「改为本机校准」）没能一起重置：保存它的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。</source>
+        <comment>calibration.discard.shared_records</comment>
+        <translation>Calibration progress was cleared, but the shared calibration settings (including “Calibrate locally instead”) couldn&apos;t be reset with it: the file that stores them is in use by another program (for example, security software is checking it). Click “Clear calibration progress” again later.</translation>
+    </message>
+    <message>
+        <source>检测到区域加载</source>
+        <comment>calibration.event.zone_load</comment>
+        <extracomment>The first zone load seen on a game connection; it does not prove that the player logged in.</extracomment>
+        <translation>Area load detected</translation>
+    </message>
+    <message>
         <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
         <comment>calibration.provisional.job_and_pop</comment>
         <translation>Mentor run recording continues as usual. Review the timeline below, then click “Review and enable”. New records will then include the job; when a duty pop is detected, the pop time is recorded, and otherwise the queue time is still recorded. Simply canceling a queue creates no record; but if you enter a duty within an hour of canceling (for example, because a party member queued), an extra mentor run may be recorded, so check it in History.</translation>
@@ -3570,6 +3558,16 @@ SHA256: %3</translation>
         <source>这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。多半是安装文件夹的名称让软件认错了区服：请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.game.region_path_executable_mismatch</comment>
         <translation>This client&apos;s install path and its program files don&apos;t agree on the server region, so nothing is recorded automatically for now. Most likely the install folder&apos;s name made the app pick the wrong region: move the game to a folder whose name doesn&apos;t mention another region, then restart the game.</translation>
+    </message>
+    <message>
+        <source>当前监听路径没有收到游戏流量。请在「捕获诊断」点「重新检测网卡」，重新检测网络路径；仍无法恢复时，请导出诊断报告。</source>
+        <comment>capture.hint.no_packets</comment>
+        <translation>No game traffic has arrived on the current listening paths. In “Capture diagnostics”, click “Check adapters again” to check the network paths again; if reading still cannot resume, export a diagnostic report.</translation>
+    </message>
+    <message>
+        <source>未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动游戏后重试，停在标题画面即可，不用先登录。</source>
+        <comment>capture.start.game_not_running</comment>
+        <translation>No running FINAL FANTASY XIV client found, so capture didn&apos;t start. Start the game, then try again; the title screen is enough, no need to log in first.</translation>
     </message>
     <message>
         <source>仅验证，不自动记录。所选网卡未连接或没有 IPv4 地址，取证不会开始。请取消后改选正在上网的网卡，或改用「自动选择」。</source>
@@ -5578,10 +5576,6 @@ SHA256: %3</translation>
         <translation>Every clear already has a note</translation>
     </message>
     <message>
-        <source>还差 %1 次</source>
-        <translation>%1 to go</translation>
-    </message>
-    <message>
         <source>总览</source>
         <translation>Overview</translation>
     </message>
@@ -5620,6 +5614,26 @@ SHA256: %3</translation>
     <message>
         <source>查看安装说明</source>
         <translation>How to install</translation>
+    </message>
+    <message>
+        <source>统计没能更新</source>
+        <translation>Stats couldn&apos;t be updated</translation>
+    </message>
+    <message>
+        <source>统计暂时读不出来</source>
+        <translation>Stats can&apos;t be read right now</translation>
+    </message>
+    <message>
+        <source>下面是上次读到的数字，可能不是最新的。</source>
+        <translation>These are the figures from the last read and may be out of date.</translation>
+    </message>
+    <message>
+        <source>这不代表没有记录，只是这次没能读到。</source>
+        <translation>This doesn&apos;t mean there are no records; they just couldn&apos;t be read this time.</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Retry</translation>
     </message>
     <message>
         <source>当前导随</source>
@@ -5708,6 +5722,14 @@ SHA256: %3</translation>
     <message>
         <source>月</source>
         <translation>Month</translation>
+    </message>
+    <message>
+        <source>后台服务版本较旧，完成趋势按世界标准时间（UTC）分日，日期可能差一天。</source>
+        <translation>The background service is an older version, so clears over time are split into days by Coordinated Universal Time (UTC); dates may be off by one day.</translation>
+    </message>
+    <message>
+        <source>后台服务没有采用所选的显示时区，完成趋势的日期可能差一天。</source>
+        <translation>The background service didn&apos;t adopt the selected display time zone, so dates in clears over time may be off by one day.</translation>
     </message>
     <message>
         <source>结果分布 · %1 条</source>
@@ -7593,6 +7615,10 @@ SHA256: %3</translation>
         <translation>Enter the Issue number under Submission progress at the bottom to check its state at any time.</translation>
     </message>
     <message>
+        <source>旧版本保存的标题</source>
+        <translation>The title saved by an older version</translation>
+    </message>
+    <message>
         <source>%1里有看不见的特殊字符，共享库不收，这一项暂不投稿。点「删去看不见的字符」后就能投稿。</source>
         <translation>%1 contains invisible special characters, which the public library doesn&apos;t accept, so this item won&apos;t be submitted for now. Click “Remove invisible characters” and it can be submitted.</translation>
     </message>
@@ -7964,12 +7990,12 @@ SHA256: %3</translation>
         <translation>Tick entries in the public library, then import them</translation>
     </message>
     <message>
-        <source>导入文件…</source>
-        <translation>Import a file…</translation>
-    </message>
-    <message>
         <source>选一个之前导出的 .json 文件</source>
         <translation>Choose a .json file you exported earlier</translation>
+    </message>
+    <message>
+        <source>导入文件</source>
+        <translation>Import a file</translation>
     </message>
     <message>
         <source>新建</source>
@@ -8386,10 +8412,6 @@ SHA256: %3</translation>
         <translation>Next</translation>
     </message>
     <message>
-        <source>提交中…</source>
-        <translation>Submitting…</translation>
-    </message>
-    <message>
         <source>重试图片</source>
         <translation>Retry images</translation>
     </message>
@@ -8553,10 +8575,6 @@ SHA256: %3</translation>
         <translation>What the app detected</translation>
     </message>
     <message>
-        <source>这些是软件按候选位置读到的，只是猜测。请对照游戏里的实际情况，不对或空着的直接改成实际名称。</source>
-        <translation>The app read these at the candidate positions, so they are only guesses. Check them against what actually happened in the game, and replace anything wrong or empty with the actual name.</translation>
-    </message>
-    <message>
         <source>已修改</source>
         <translation>Edited</translation>
     </message>
@@ -8607,6 +8625,10 @@ SHA256: %3</translation>
     <message>
         <source>重新连接后台服务后，可继续结束并导出这一轮。</source>
         <translation>Reconnect to the Collector to finish and export this round.</translation>
+    </message>
+    <message>
+        <source>这些是软件按候选位置读到的，只是猜测。请对照游戏里的实际情况，不对或空着的直接改成实际名称；清空的项按没有核对处理。</source>
+        <translation>The app read these at the candidate positions, so they are only guesses. Check them against what actually happened in the game, and replace anything wrong or empty with the actual name; a field you clear counts as not checked.</translation>
     </message>
     <message>
         <source>重试结束并导出</source>
@@ -8668,10 +8690,6 @@ SHA256: %3</translation>
         <translation>Capture command failed: </translation>
     </message>
     <message>
-        <source>处理中…</source>
-        <translation>Processing…</translation>
-    </message>
-    <message>
         <source>停止采证</source>
         <translation>Stop capture</translation>
     </message>
@@ -8729,10 +8747,6 @@ SHA256: %3</translation>
     <message>
         <source>如实勾选，不要事后补点</source>
         <translation>Be honest; don&apos;t add marks afterwards</translation>
-    </message>
-    <message>
-        <source>处理中…</source>
-        <translation>Processing…</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -8799,10 +8813,6 @@ SHA256: %3</translation>
     <message>
         <source>取消等待</source>
         <translation>Cancel wait</translation>
-    </message>
-    <message>
-        <source>处理中…</source>
-        <translation>Processing…</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -8973,10 +8983,6 @@ SHA256: %3</translation>
     <message>
         <source>打开日志目录</source>
         <translation>Open logs</translation>
-    </message>
-    <message>
-        <source>处理中…</source>
-        <translation>Processing…</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -9661,10 +9667,6 @@ SHA256: %3</translation>
         <translation>The adapter you chose before isn&apos;t available now. Pick “Automatic” or another adapter, then start.</translation>
     </message>
     <message>
-        <source>处理中…</source>
-        <translation>Processing…</translation>
-    </message>
-    <message>
         <source>开始采证</source>
         <translation>Start capture</translation>
     </message>
@@ -10171,10 +10173,6 @@ SHA256: %3</translation>
         <translation>Change character</translation>
     </message>
     <message>
-        <source>只能迁移手动补录和导入的记录，且勾选的记录须属于同一区服、未被删除。自动记录的区服由游戏客户端决定，不能迁移。</source>
-        <translation>Only manually added and imported records can be moved, and the checked records must belong to one region and not be deleted. The region of an automatic record is set by the game client and cannot be changed.</translation>
-    </message>
-    <message>
         <source>正在处理选中的记录…</source>
         <translation>Processing selected records…</translation>
     </message>
@@ -10193,6 +10191,10 @@ SHA256: %3</translation>
     <message>
         <source>手动创建</source>
         <translation>Created manually</translation>
+    </message>
+    <message>
+        <source>只能迁移手动补录和导入的记录，且勾选的记录须属于同一区服、未被删除。自动记录的区服请打开该记录，点「手动修正」逐条更改。</source>
+        <translation>Only manually added and imported records can be moved, and the checked records must belong to one region and not be deleted. To change the region of an automatic record, open it and click “Correct manually”, one record at a time.</translation>
     </message>
     <message>
         <source>历史记录读取失败：%1</source>
@@ -10225,10 +10227,6 @@ SHA256: %3</translation>
     <message>
         <source>每条心得显示前 %1 行；点某一行的“有笔记”查看全文。</source>
         <translation>Shows the first %1 lines of each note. Click “With notes” on a row to read it in full.</translation>
-    </message>
-    <message>
-        <source>正在保存…</source>
-        <translation>Saving…</translation>
     </message>
     <message>
         <source>保存本页为图片</source>
@@ -10309,10 +10307,6 @@ SHA256: %3</translation>
     <message>
         <source>取消</source>
         <translation>Cancel</translation>
-    </message>
-    <message>
-        <source>正在处理…</source>
-        <translation>Processing…</translation>
     </message>
     <message>
         <source>确认永久删除</source>
@@ -10451,10 +10445,6 @@ SHA256: %3</translation>
     <message>
         <source>目标起始次数变为 %1，目标成就进度增加 %2。来源起始次数保持原值。</source>
         <translation>The destination starting count becomes %1 and its achievement progress increases by %2. The source starting count stays the same.</translation>
-    </message>
-    <message>
-        <source>正在预览…</source>
-        <translation>Loading preview…</translation>
     </message>
     <message>
         <source>预览</source>
@@ -11059,12 +11049,12 @@ The image text was read as “%2”; confirm against the original image.</transl
         <translation>Region for records whose source names none</translation>
     </message>
     <message>
-        <source>来源没有注明区服的记录会归入这里选的区服；截图识别的记录固定归入国服。读取后仍可逐条或批量修改。</source>
-        <translation>Records whose source names no region go to the region chosen here; records read from screenshots always go to CN. You can still change them one by one or in a batch after reading.</translation>
-    </message>
-    <message>
         <source>中国大陆来源通常使用北京时间，不会填补游戏进出时间。</source>
         <translation>Sources from mainland China usually use Beijing time; this doesn&apos;t fill in game entry or exit times.</translation>
+    </message>
+    <message>
+        <source>来源没有注明区服或注明为未知区服的记录会归入这里选的区服；截图识别的记录固定归入国服。读取后仍可逐条或批量修改。</source>
+        <translation>Records whose source names no region, or names it as “Unknown region”, go to the region chosen here; records read from screenshots always go to CN. You can still change them one by one or in a batch after reading.</translation>
     </message>
     <message>
         <source>自定义时区</source>
@@ -11579,10 +11569,6 @@ Recorder</translation>
         <translation>Cancel</translation>
     </message>
     <message>
-        <source>提交中…</source>
-        <translation>Submitting…</translation>
-    </message>
-    <message>
         <source>请先填写这次操作的原因。</source>
         <translation>Enter a reason for this action first.</translation>
     </message>
@@ -11827,12 +11813,12 @@ Recorder</translation>
         <translation>Testing…</translation>
     </message>
     <message>
-        <source>测试中…</source>
-        <translation>Testing…</translation>
-    </message>
-    <message>
         <source>测试</source>
         <translation>Test</translation>
+    </message>
+    <message>
+        <source>测试中</source>
+        <translation>Testing</translation>
     </message>
     <message>
         <source>保存</source>
@@ -12139,6 +12125,10 @@ Recorder</translation>
     <message>
         <source>后台服务未连接</source>
         <translation>Backend service disconnected</translation>
+    </message>
+    <message>
+        <source>其余 %1 个职业</source>
+        <translation>Other jobs (%1)</translation>
     </message>
     <message>
         <source>读取中…</source>
@@ -12472,10 +12462,6 @@ Recorder</translation>
         <translation>Ask automatically after each run</translation>
     </message>
     <message>
-        <source>保存中…</source>
-        <translation>Saving…</translation>
-    </message>
-    <message>
         <source>保存记录</source>
         <translation>Save record</translation>
     </message>
@@ -12674,10 +12660,6 @@ Recorder</translation>
     <message>
         <source>仅重试失败项</source>
         <translation>Retry failed only</translation>
-    </message>
-    <message>
-        <source>正在保存…</source>
-        <translation>Saving…</translation>
     </message>
     <message>
         <source>保存逐条 PNG</source>
@@ -13151,10 +13133,6 @@ Collapsing keeps your draft; pick it up again from To review in the overlay.</tr
         <translation>Review in history</translation>
     </message>
     <message>
-        <source>保存中…</source>
-        <translation>Saving…</translation>
-    </message>
-    <message>
         <source>完成</source>
         <translation>Done</translation>
     </message>
@@ -13477,6 +13455,14 @@ Collapsing keeps your draft; pick it up again from To review in the overlay.</tr
         <translation>No edits yet.</translation>
     </message>
     <message>
+        <source>修改记录暂时读不出来。</source>
+        <translation>The edit history can&apos;t be read right now.</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
         <source>修订记录只增不改；撤销同样作为一条新修订写入。</source>
         <translation>Revisions are append-only; an undo is written as a new revision too.</translation>
     </message>
@@ -13762,12 +13748,12 @@ Turning this off excludes the clear from achievement progress, but the run still
         <translation>FINAL FANTASY XIV is a trademark of SQUARE ENIX CO., LTD. This software is not affiliated with SQUARE ENIX and is not authorized, endorsed or sponsored by it.</translation>
     </message>
     <message>
-        <source>界面里的职业、职能、副本类型图标，以及副本与职业名称，是 SQUARE ENIX 的游戏素材，依据 FINAL FANTASY XIV Materials Usage License 作非商业用途使用并在此注明来源。© SQUARE ENIX CO., LTD. All rights reserved.</source>
-        <translation>The job, role and duty-type icons and the duty and job names in the interface are SQUARE ENIX game assets, used non-commercially under the FINAL FANTASY XIV Materials Usage License and credited here. © SQUARE ENIX CO., LTD. All rights reserved.</translation>
+        <source>界面里的职业、职能、副本类型图标，提醒中显示的 53 种状态效果图标，以及副本、职业与状态效果名称，是 SQUARE ENIX 的游戏素材，依据 FINAL FANTASY XIV Materials Usage License 作非商业用途使用并在此注明来源。© SQUARE ENIX CO., LTD. All rights reserved.</source>
+        <translation>The job, role and duty-type icons in the interface, the 53 status effect icons shown in reminders, and the duty, job and status effect names are SQUARE ENIX game assets, used non-commercially under the FINAL FANTASY XIV Materials Usage License and credited here. © SQUARE ENIX CO., LTD. All rights reserved.</translation>
     </message>
     <message>
-        <source>图标来源：XIVAPI v2 与 Gamer Escape（社区服务，仅作获取途径，不拥有版权）。名称数据来源：XIVAPI v2、thewakingsands/ffxiv-datamining-cn（社区整理的国服文本导出）、thewakingsands/ffxiv-datamining-tc（社区整理的繁体中文版文本导出）。</source>
-        <translation>Icons from XIVAPI v2 and Gamer Escape (community services that are only the means of access and own no copyright). Name data from XIVAPI v2, thewakingsands/ffxiv-datamining-cn (a community export of the CN client text) and thewakingsands/ffxiv-datamining-tc (a community export of the Traditional Chinese client&apos;s text).</translation>
+        <source>图标来源：XIVAPI v2 与 Gamer Escape（社区服务，仅作获取途径，不拥有版权），状态效果图标取自 XIVAPI v2。名称数据来源：XIVAPI v2、thewakingsands/ffxiv-datamining-cn（社区整理的国服文本导出）、thewakingsands/ffxiv-datamining-tc（社区整理的繁体中文版文本导出）；状态效果的英文与日文名称取自 XIVAPI v2，简体与繁体中文名称取自这两份文本导出。</source>
+        <translation>Icons from XIVAPI v2 and Gamer Escape (community services that are only the means of access and own no copyright); status effect icons from XIVAPI v2. Name data from XIVAPI v2, thewakingsands/ffxiv-datamining-cn (a community export of the CN client text) and thewakingsands/ffxiv-datamining-tc (a community export of the Traditional Chinese client&apos;s text); English and Japanese status effect names come from XIVAPI v2, Simplified and Traditional Chinese ones from those two exports.</translation>
     </message>
     <message>
         <source>本软件按 GPL-3.0-or-later 开源，使用 Machina.FFXIV（GPL-3.0）与 Qt 6（LGPL-3.0；Qt Graphs 为 GPL-3.0）。Npcap 不随本软件分发，由用户自行安装并遵守其许可条款。完整清单见安装目录下的 THIRD_PARTY_NOTICES.md。</source>
@@ -13817,16 +13803,8 @@ Turning this off excludes the clear from achievement progress, but the run still
         <translation>Back up now</translation>
     </message>
     <message>
-        <source>正在备份…</source>
-        <translation>Backing up…</translation>
-    </message>
-    <message>
         <source>导入记录</source>
         <translation>Import records</translation>
-    </message>
-    <message>
-        <source>正在检查…</source>
-        <translation>Checking…</translation>
     </message>
     <message>
         <source>检查数据</source>
@@ -13873,20 +13851,12 @@ Turning this off excludes the clear from achievement progress, but the run still
         <translation>Days to keep deleted records</translation>
     </message>
     <message>
-        <source>正在保存…</source>
-        <translation>Saving…</translation>
-    </message>
-    <message>
         <source>保存</source>
         <translation>Save</translation>
     </message>
     <message>
         <source>软件运行时才会自动清理，关闭期间到期的记录会在下次启动时处理。备份、导出文件和分享图片不受影响。</source>
         <translation>Automatic cleanup runs only while the app is running; records that expire while it&apos;s closed are handled at the next launch. Backups, exported files and share images aren&apos;t affected.</translation>
-    </message>
-    <message>
-        <source>正在重试清理…</source>
-        <translation>Retrying cleanup…</translation>
     </message>
     <message>
         <source>重试附件清理</source>
@@ -13958,6 +13928,14 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>当前系统不支持开机启动</source>
         <translation>Launch at startup isn&apos;t supported on this system</translation>
+    </message>
+    <message>
+        <source>暂时无法确认后台服务是否采用了这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序、总览的完成趋势和近 7 天与近 30 天的次数，以及导出的 CSV 里的日期，可能仍按它原来使用的时区（通常是电脑的时区）计算。后台服务重新连接后会再发送一次。</source>
+        <translation>Can&apos;t confirm yet whether the background service adopted this time zone: which calendar days have records, how records with only a date are ordered, the overview&apos;s clears over time and the counts for the last 7 and 30 days, and the dates in exported CSV files may still be worked out in the time zone it used before (usually the computer&apos;s). It&apos;s sent again once the background service reconnects.</translation>
+    </message>
+    <message>
+        <source>后台服务没有采用这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序、总览的完成趋势和近 7 天与近 30 天的次数，以及导出的 CSV 里的日期，仍按它原来使用的时区（通常是电脑的时区）计算。</source>
+        <translation>The background service didn&apos;t adopt this time zone: which calendar days have records, how records with only a date are ordered, the overview&apos;s clears over time and the counts for the last 7 and 30 days, and the dates in exported CSV files are still worked out in the time zone it used before (usually the computer&apos;s).</translation>
     </message>
     <message>
         <source>随 FF14 自动开始捕获</source>
@@ -14090,14 +14068,6 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>通关后提醒记笔记</source>
         <translation>Remind me to add a note after clears</translation>
-    </message>
-    <message>
-        <source>暂时无法确认后台服务是否采用了这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序，可能仍按电脑的时区计算。后台服务重新连接后会再发送一次。</source>
-        <translation>Can&apos;t confirm yet whether the background service adopted this time zone: which calendar days have records, and how records with only a date are ordered, may still be worked out in the computer&apos;s time zone. It&apos;s sent again once the background service reconnects.</translation>
-    </message>
-    <message>
-        <source>后台服务没有采用这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序，仍按电脑的时区计算。</source>
-        <translation>The background service didn&apos;t adopt this time zone: which calendar days have records, and how records with only a date are ordered, are still worked out in the computer&apos;s time zone.</translation>
     </message>
     <message>
         <source>关闭窗口后仍在后台运行；可从托盘菜单选择「显示主窗口」或「退出」</source>
@@ -14277,6 +14247,14 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>尚未绑定游戏角色。</source>
         <translation>No game character is bound yet.</translation>
+    </message>
+    <message>
+        <source>暂时读不到已保存的目标和起始次数，读到之后才能修改和保存。</source>
+        <translation>The saved goal and starting count can&apos;t be read right now. You can change and save them once they&apos;re read.</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Retry</translation>
     </message>
 </context>
 <context>
@@ -14803,12 +14781,16 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Background service running (reusing the one started earlier)</translation>
     </message>
     <message>
-        <source>暂时读不到可识别的游戏数据。</source>
-        <translation>Recognizable game data is temporarily unavailable.</translation>
+        <source>已收到游戏网络数据，但还读不出内容，暂时不能自动记录。开始监听时游戏已有连接，请保持本软件开启，回到游戏标题画面重新登录。请查看「捕获诊断」。</source>
+        <translation>Game network data is arriving, but its content can&apos;t be read yet, so automatic recording is temporarily unavailable. The game was already connected when listening began: keep the app open, return to the title screen and log in again. See “Capture diagnostics”.</translation>
     </message>
     <message>
-        <source>尚未识别到有效的游戏数据，已记录到解码失败。暂时不能自动记录。请查看「捕获诊断」。</source>
-        <translation>No valid game data has been recognized, and decode failures have been recorded. Automatic recording is temporarily unavailable. See “Capture diagnostics”.</translation>
+        <source>已收到游戏网络数据，但还读不出内容，暂时不能自动记录。软件正在确认原因，请稍候。请查看「捕获诊断」。</source>
+        <translation>Game network data is arriving, but its content can&apos;t be read yet, so automatic recording is temporarily unavailable. The app is working out why; please wait. See “Capture diagnostics”.</translation>
+    </message>
+    <message>
+        <source>暂时读不到可识别的游戏数据。</source>
+        <translation>Recognizable game data is temporarily unavailable.</translation>
     </message>
     <message>
         <source>当前后台服务不支持这些设置，请更新软件后重试。</source>
@@ -15258,20 +15240,12 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Validation only, no automatic recording; capture files stay on this PC and are never uploaded automatically.</translation>
     </message>
     <message>
-        <source>处理中…</source>
-        <translation>Processing…</translation>
-    </message>
-    <message>
         <source>取消等待</source>
         <translation>Cancel wait</translation>
     </message>
     <message>
         <source>停止验证</source>
         <translation>Stop validation</translation>
-    </message>
-    <message>
-        <source>停止中…</source>
-        <translation>Stopping…</translation>
     </message>
     <message>
         <source>停止捕获</source>
@@ -15282,8 +15256,8 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Status unconfirmed</translation>
     </message>
     <message>
-        <source>正在确认状态…</source>
-        <translation>Confirming status…</translation>
+        <source>正在确认状态</source>
+        <translation>Confirming status</translation>
     </message>
     <message>
         <source>开始候选捕获</source>
@@ -17115,6 +17089,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>The share preview isn&apos;t showing yet. Open the preview and try again.</translation>
     </message>
     <message>
+        <source>图片未能及时准备好，尚未保存。请重试。</source>
+        <translation>The image wasn&apos;t ready in time, so nothing was saved. Try again.</translation>
+    </message>
+    <message>
         <source>图片预览未能及时准备好，尚未保存。请重试。</source>
         <translation>The image preview wasn&apos;t ready in time, so nothing was saved. Try again.</translation>
     </message>
@@ -17131,8 +17109,16 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Save the share image with a .png file name.</translation>
     </message>
     <message>
+        <source>请使用 .png 文件名保存图片。</source>
+        <translation>Save the image with a .png file name.</translation>
+    </message>
+    <message>
         <source>无法生成图片，请重新打开预览后重试。</source>
         <translation>Can&apos;t create the image. Reopen the preview and try again.</translation>
+    </message>
+    <message>
+        <source>无法生成图片，请重试。</source>
+        <translation>Can&apos;t create the image. Try again.</translation>
     </message>
     <message>
         <source>页面内容在保存时发生了变化，图片未保存。请重试。</source>
@@ -18089,10 +18075,6 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>取消</source>
         <translation>Cancel</translation>
-    </message>
-    <message>
-        <source>正在校验…</source>
-        <translation>Verifying…</translation>
     </message>
     <message>
         <source>立即安装</source>

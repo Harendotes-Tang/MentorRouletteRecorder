@@ -42,15 +42,17 @@ param(
     [switch]$NoInstaller,
 
     # Package a version without a prerelease label although -SkipVerify is given or HEAD is not
-    # its "chore(release): X.Y.Z" commit (Get-UnsuffixedVersionRefusal). Such a build spends the
-    # release number; it is for a deliberate exception only, never for a test build.
+    # its "chore(release): X.Y.Z" release commit (Get-UnsuffixedVersionRefusal). Such a build spends
+    # the release number; it is for a deliberate exception only, never for a test build.
     [switch]$AllowUnsuffixedVersion,
 
     # Package a version whose tag v<Version> already exists and points at another commit
-    # (Get-ReusedVersionRefusal), that scripts/released-versions.txt records for another commit or
-    # for an unreproducible tree (Get-LedgerReuseRefusal), or whose tag or ledger cannot be read. A
-    # number handed to anyone - beta and test build included - is never issued again with other
-    # content; for a deliberate exception only.
+    # (Get-ReusedVersionRefusal), that scripts/released-versions.txt or the clone's own record of
+    # verified packages (Read-LocalReleasedVersionLedger) records for another commit or
+    # for an unreproducible tree (Get-LedgerReuseRefusal), while the working ledger has lost a
+    # committed line (Get-LedgerRemovalRefusal), or whose tag or ledger cannot be read. A number
+    # handed to anyone - beta and test build included - is never issued again with other content;
+    # for a deliberate exception only.
     [switch]$AllowReusedVersion
 )
 
@@ -209,11 +211,15 @@ function Assert-ReplaceAllowed([string[]]$Paths) {
 
 function Copy-TrackedDocumentation([string]$Repository, [string]$Destination, [switch]$AllowManifestFallback) {
     # Use the index for membership and the working tree for each file's contents.
-    # The three developer-only directories stay excluded even if a file is force-added.
+    # The three developer-only directories stay excluded even if a file is force-added. So do the
+    # licence texts directly in docs/licenses/ocr/: they belong to the Tesseract-era OCR no build ships
+    # since 1.7.0-beta.3 and stay in the repository only (the manifest and local-ai/ still ship).
     $paths = $null
     if (Get-Command git -CommandType Application -ErrorAction SilentlyContinue) {
         $index = & git -C $Repository ls-files -z --error-unmatch -- docs/ ':(exclude,icase)docs/diagrams/**' `
-            ':(exclude,icase)docs/plans/**' ':(exclude,icase)docs/reviews/**' 2>$null
+            ':(exclude,icase)docs/plans/**' ':(exclude,icase)docs/reviews/**' `
+            ':(exclude,glob)docs/licenses/ocr/*.txt' ':(exclude,glob)docs/licenses/ocr/*.md' `
+            ':(exclude,glob)docs/licenses/ocr/*.rst' 2>$null
         if ($LASTEXITCODE -eq 0) { $paths = $index -split "`0" }
     }
     if ($null -eq $paths) {
@@ -883,10 +889,15 @@ if ($changelogRefusal) {
     throw ("版本不一致：Directory.Build.props 是 {0}，但 {1}" -f $Version, $changelogRefusal)
 }
 Assert-ReleasedChangelogSectionsUnchanged
+# What HEAD shows about being the release commit of this version: its subject, whether it writes the
+# version's CHANGELOG section, and whether an earlier commit already carries the same release subject.
+# A subject alone let an empty "chore(release): 1.10.1-beta.3" on top of a CI fix pass for the release
+# commit (audit 2026-12-06, M-1).
+$releaseCommit = Get-ReleaseCommitState -RepoRoot $RepoRoot -Version $Version
 # A release number handed to anyone is spent: the real release under the same number is never
 # offered as an update (audit 2026-11-20 M-2). Refused here, before twenty minutes of building.
 $unsuffixedRefusal = Get-UnsuffixedVersionRefusal -Version $Version -SkipVerify:$SkipVerify `
-    -HeadSubject (Get-HeadCommitSubject -RepoRoot $RepoRoot)
+    -ReleaseCommit $releaseCommit
 if ($unsuffixedRefusal) {
     if (-not $AllowUnsuffixedVersion) {
         throw $unsuffixedRefusal
@@ -897,7 +908,7 @@ if ($unsuffixedRefusal) {
 # records what the number contains; a -SkipVerify tester build may come from any tree and is
 # reported as spending its number at the end of the run (audit 2026-12-02, M-1).
 $prereleaseRefusal = Get-PrereleaseSourceRefusal -Version $Version -SkipVerify:$SkipVerify `
-    -HeadSubject (Get-HeadCommitSubject -RepoRoot $RepoRoot)
+    -ReleaseCommit $releaseCommit
 if ($prereleaseRefusal) {
     throw $prereleaseRefusal
 }
@@ -914,10 +925,35 @@ if ($versionTag.TagCommit -and $sourceStateBeforeVerify.Problem) { $versionProbl
 $reusedVersionRefusal = Get-ReusedVersionRefusal -Version $Version -TagCommit $versionTag.TagCommit `
     -HeadCommit $sourceStateBeforeVerify.Commit -Problem $versionProblem -Dirty ([bool]$sourceStateBeforeVerify.Dirty)
 $releasedLedger = Read-ReleasedVersionLedger -Path (Get-ReleasedVersionLedgerPath -RepoRoot $RepoRoot)
+# The working copy of the ledger does not count as a change (Get-SourceTreeState), so a committed
+# line removed from it went unnoticed and its number could be issued again (audit 2026-12-06, M-1).
+if (-not $reusedVersionRefusal) {
+    $reusedVersionRefusal = Get-LedgerRemovalRefusal -Ledger $releasedLedger `
+        -Committed (Read-CommittedReleasedVersionLedger -RepoRoot $RepoRoot)
+}
+# Lines written before the 2026-12-04 history rewrite name the old commits; the map in
+# scripts/rewritten-commits.txt gives the new commit with the same tree (audit 2026-12-06, M-3).
 if (-not $reusedVersionRefusal) {
     $reusedVersionRefusal = Get-LedgerReuseRefusal -Version $Version -Ledger $releasedLedger `
         -HeadCommit $sourceStateBeforeVerify.Commit -Dirty ([bool]$sourceStateBeforeVerify.Dirty) `
-        -Problem $sourceStateBeforeVerify.Problem
+        -Problem $sourceStateBeforeVerify.Problem `
+        -Rewritten (Read-RewrittenCommitMap -Path (Get-RewrittenCommitMapPath -RepoRoot $RepoRoot))
+}
+# The line a verified package appends to scripts/released-versions.txt protects nothing until it is
+# committed: a checkout, stash or reset can lose it, and the release commit can then be amended or cut
+# again under the same number. Every verified package is therefore also recorded in the clone's git
+# directory, which those operations never touch, and that record is checked by the same rule
+# (audit 2026-12-06, RV-T1).
+$localLedger = Read-LocalReleasedVersionLedger -RepoRoot $RepoRoot
+foreach ($line in (Get-LocalLedgerLinesMissingFromWorkingLedger -Local $localLedger -Ledger $releasedLedger)) {
+    Write-Host ("  本机已打过验证包，但 scripts/released-versions.txt 中没有这一行，请把它加回清单并提交：{0}" -f $line) `
+        -ForegroundColor Yellow
+}
+if (-not $reusedVersionRefusal) {
+    $reusedVersionRefusal = Get-LedgerReuseRefusal -Version $Version -Ledger $localLedger `
+        -HeadCommit $sourceStateBeforeVerify.Commit -Dirty ([bool]$sourceStateBeforeVerify.Dirty) `
+        -Problem $sourceStateBeforeVerify.Problem `
+        -Rewritten (Read-RewrittenCommitMap -Path (Get-RewrittenCommitMapPath -RepoRoot $RepoRoot))
 }
 if ($reusedVersionRefusal) {
     if (-not $AllowReusedVersion) {
@@ -1474,6 +1510,13 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
         Write-Host ("  -SkipVerify 包没有自动记入已用版本号清单。交给任何人之前，把这一行加到 scripts/released-versions.txt：{0}" -f
             $ledgerLine) -ForegroundColor Yellow
     } else {
+        # Recorded in the clone's git directory first: that record survives a checkout, stash or reset
+        # that loses the uncommitted line below (audit 2026-12-06, RV-T1).
+        $localLedgerProblem = Add-LocalReleasedVersionLedgerEntry -RepoRoot $RepoRoot `
+            -Version $Version -Commit $sourceState.Commit -Dirty ([bool]$sourceState.Dirty)
+        if ($localLedgerProblem) {
+            Write-Host ("  未能记入本机的已打包版本记录：{0}" -f $localLedgerProblem) -ForegroundColor Red
+        }
         $ledgerProblem = Add-ReleasedVersionLedgerEntry -Path (Get-ReleasedVersionLedgerPath -RepoRoot $RepoRoot) `
             -Version $Version -Commit $sourceState.Commit -Dirty ([bool]$sourceState.Dirty)
         if ($ledgerProblem) {

@@ -58,6 +58,10 @@ public:
     /// Exact region-specific name resolution: one identity, or one explicitly preferred
     /// identity among same-name rows. Other ambiguous names remain unresolved.
     /// Known regions never fall back to a different region; omitted/UNKNOWN retains legacy CN lookup.
+    /// One exception, as in the Collector's DutyCatalog.FindByName: in GLOBAL, when the rows whose
+    /// names differ from \a name only in letter case, surrounding spaces or an en dash for a
+    /// hyphen include exactly one audited preference, those rows are the candidates, so the
+    /// preference decides ("The Gilded Araya" 69 / "the Gilded Araya" 944; audit 2026-12-06, H2-3).
     Q_INVOKABLE QVariantMap findByName(const QString &name,
                                       const QString &region = QString()) const;
 
@@ -110,6 +114,8 @@ private:
     struct Catalogue {
         QHash<qint64, QVariantMap> byContentId;
         QHash<QString, QList<QVariantMap>> byName;
+        /// GLOBAL only: rows by looseGlobalName() of their name (findByName's exception).
+        QHash<QString, QList<QVariantMap>> byLooseName;
         QHash<qint64, QList<QVariantMap>> byTerritoryId;
         QSet<qint64> allianceRaidIds;
         /// content_id -> the data file's own party_size, for the rows that carry one.

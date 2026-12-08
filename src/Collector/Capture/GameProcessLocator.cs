@@ -58,8 +58,10 @@ public interface IGameFileReader
 /// <param name="ProcessName">Process name of the chosen instance.</param>
 /// <param name="StartedAtUtc">Start time of the chosen instance.</param>
 /// <param name="Region">
-/// Region guessed from the install path -- the running client's, or the remembered one when
-/// the client is not running; Unknown when neither is readable.
+/// Region of the running client's install path, or of the remembered one when the client is not
+/// running: the region the path names, or the player's manual choice where the path names none;
+/// Unknown when neither is readable, when the choice contradicts the path, or when a shipped Oodle
+/// signature profile records this exact executable for another region.
 /// </param>
 /// <param name="GameBuild">
 /// Build read from <c>ffxivgame.ver</c> in the running client's directory, or in the remembered
@@ -101,24 +103,29 @@ public sealed record GameProcessDetection(
 /// Finds the FFXIV client process and reads the two facts capture needs from it: its process
 /// id, and enough context (region, build) for the protocol profile layer to fail closed.
 ///
-/// Everything here is either an operating-system process listing or a small text file next to
-/// the executable. Specifically: the client build comes from the launcher's
-/// <c>ffxivgame.ver</c>, **a text file read from disk**, and the install path comes from the
-/// kernel's process table (<see cref="ProcessImagePath"/>), which needs no process handle and
-/// therefore also works when the launcher started the client elevated. The listing itself --
-/// process ids and start times -- is one snapshot of the same table (<see cref="ProcessTable"/>),
-/// so identifying a client opens no handle on it either. This code never reads
-/// the game's memory and never attaches to it in any way (docs/privacy-boundary.md section 2,
-/// items 2 and 3). A path that still cannot be read is simply left unknown -- the region and
-/// the build then stay unknown too, and the profile layer refuses to parse, which is the
-/// correct fail-closed outcome.
+/// Everything here is an operating-system process listing or a read of files on disk.
+/// Specifically: the client build comes from the launcher's <c>ffxivgame.ver</c>, **a text file
+/// read from disk**, and the install path comes from the kernel's process table
+/// (<see cref="ProcessImagePath"/>), which needs no process handle and therefore also works when
+/// the launcher started the client elevated. The listing itself -- process ids and start times --
+/// is one snapshot of the same table (<see cref="ProcessTable"/>), so identifying a client opens
+/// no handle on it either. To check the region, the client's executable file is hashed whole
+/// (<see cref="GameExecutableHash"/>, tens of megabytes the first time per file version, cached after)
+/// and the shipped Oodle signature profiles are read (<see cref="OodleSignatureProfile.RegionOfExecutable"/>);
+/// a profile recording that exact file for another region makes the region unknown. This code
+/// never reads the game's memory and never attaches to it in any way (docs/privacy-boundary.md
+/// section 2, items 2 and 3). A path that still cannot be read is simply left unknown -- the
+/// region and the build then stay unknown too, and the profile layer refuses to parse, which is
+/// the correct fail-closed outcome.
 ///
 /// With no client running, the same version file is read from the install directory this
 /// machine remembers (<see cref="IGameInstallMemory"/>), so the build and the region are known
 /// at startup rather than only after the player logs in. That answer says <c>Running = false</c>
 /// and names no process: it is about the installation, not about a session to observe. The
-/// memory is opt-in -- the default locator persists nothing -- and remains the same two reads
-/// as before: the process table, and a small text file on disk.
+/// memory is opt-in -- the default locator persists nothing -- and its reads are the same as a
+/// running client's: the version file and, for the region check, the executable and the
+/// signature profiles. A caller should not expect <see cref="Locate"/> to be cheap on a hot path
+/// or under a lock the first time it sees an executable version.
 /// </summary>
 public sealed class GameProcessLocator
 {

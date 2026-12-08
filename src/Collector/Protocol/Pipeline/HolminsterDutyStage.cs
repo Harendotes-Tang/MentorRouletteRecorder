@@ -8,8 +8,10 @@ namespace MentorRecorder.Collector.Protocol.Pipeline;
 
 /// <summary>
 /// Projects the observed Holminster Switch objective sequence onto the full overlay.
-/// The rule is scoped to CN 2026.11.03 and is tied to the active run and its director
-/// connection. It does not record a result or require an ACT log to run.
+/// Its opcode is the one CN 2026.11.03 uses; on a later CN build the same tracker runs behind
+/// <see cref="CalibratedDutyStage"/>, with the carrier learned for that build. It is tied to the
+/// active run and its director connection, and it does not record a result or require an ACT
+/// log to run.
 /// </summary>
 internal sealed class HolminsterDutyStage : IDutyStage
 {

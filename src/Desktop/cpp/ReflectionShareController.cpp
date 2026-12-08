@@ -332,9 +332,10 @@ void ReflectionShareController::captureTo(QObject *object, const QString &path,
                                          bool rejectExisting, const CaptureDone &done)
 {
     const QPointer<QQuickItem> item = qobject_cast<QQuickItem *>(object);
+    const bool page = isPageImage(object);
     if (!item || !item->window() || !item->window()->isVisible() || !item->isVisible()) {
-        done({}, isPageImage(object) ? tr("页面尚未显示，请回到这一页后重试。")
-                                     : tr("分享预览尚未显示，请打开预览后重试。"));
+        done({}, page ? tr("页面尚未显示，请回到这一页后重试。")
+                      : tr("分享预览尚未显示，请打开预览后重试。"));
         return;
     }
     // 初次打开或反馈区域变化后，Popup/ScrollView/Repeater 的宽度尚可能等待 polish。
@@ -356,10 +357,12 @@ void ReflectionShareController::captureTo(QObject *object, const QString &path,
             capturePrepared(item, path, rejectExisting, done);
         }, Qt::QueuedConnection);
     item->window()->update();
-    armCaptureTimeout(item->window(), generation, [this, done, connection] {
+    armCaptureTimeout(item->window(), generation, [this, done, connection, page] {
         disconnect(*connection);
         ++m_generation;
-        done({}, tr("图片预览未能及时准备好，尚未保存。请重试。"));
+        // The history page has no preview: its own words (audit 2026-12-06, I4-1).
+        done({}, page ? tr("图片未能及时准备好，尚未保存。请重试。")
+                      : tr("图片预览未能及时准备好，尚未保存。请重试。"));
     });
 }
 
@@ -413,7 +416,7 @@ void ReflectionShareController::capturePrepared(QObject *object, const QString &
     if (suffix.isEmpty()) {
         target += QStringLiteral(".png");
     } else if (suffix.compare(QStringLiteral("png"), Qt::CaseInsensitive) != 0) {
-        done({}, tr("请使用 .png 文件名保存分享图片。"));
+        done({}, page ? tr("请使用 .png 文件名保存图片。") : tr("请使用 .png 文件名保存分享图片。"));
         return;
     }
     const quint64 generation = ++m_generation;
@@ -422,7 +425,7 @@ void ReflectionShareController::capturePrepared(QObject *object, const QString &
         item->setProperty("exportDate", DisplayTimeZone::today().toString(QStringLiteral("yyyy.MM.dd")));
     m_grab = item->grabToImage(size);
     if (!m_grab) {
-        done({}, tr("无法生成图片，请重新打开预览后重试。"));
+        done({}, page ? tr("无法生成图片，请重试。") : tr("无法生成图片，请重新打开预览后重试。"));
         return;
     }
     const QPointer<QQuickItem> capturedItem = item;

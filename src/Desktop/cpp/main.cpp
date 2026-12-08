@@ -1217,12 +1217,18 @@ int main(int argc, char *argv[])
                                           mr::CollectorProcess::collectorDataDirectory()),
                                       mr::ipc::currentUserPipeName());
     }
-    // The 显示时区 is Collector process state; a screenshot run reads test-mode
-    // settings, which must not replace the player's choice in the Collector the
-    // player's own Desktop uses (audit 2026-12-02, I1-2). Before the controller:
-    // the pipe may already be connected when it is built.
-    if (screenshotMode && !mockBackend)
+    // A screenshot run against the real backend only reads the Collector the
+    // player's own Desktop uses. The 显示时区 is Collector process state, and the
+    // run's test-mode settings must not replace the player's choice there (audit
+    // 2026-12-02, I1-2); nor may its recording poll stop a 新区服采证 or validation
+    // round running there or switch follow-the-game back on (audit 2026-12-06,
+    // I1-2). Before the controller: the pipe may already be connected when it is
+    // built, and the recording poll starts at once.
+    const bool readOnlyCollector = screenshotMode && !mockBackend;
+    if (readOnlyCollector) {
         mr::DisplayTimeZoneSync::disableSendingInThisProcess();
+        mr::AutomaticRecordingController::observeOnlyInThisProcess();
+    }
     mr::AppController controller(backend, &settings, nullptr, collector.get());
     mr::EvidenceSubmissionController evidence(backend);
     QObject::connect(&controller, &mr::AppController::statusChanged, &evidence,
@@ -1280,7 +1286,13 @@ int main(int argc, char *argv[])
         ? new mr::NoteImageStore(
               QDir::temp().absoluteFilePath(QStringLiteral("MentorRecorder-mock-note-images")), &app)
         : new mr::NoteImageStore(&app);
-    controller.setNoteImageStore(noteImages);
+    // The image cleanup of purged runs is not a read-only screenshot run's to do:
+    // its image root is that of the exe it runs from, which need not be the
+    // player's installed copy, and a missing root reads as nothing left to delete,
+    // so the Collector would forget the player's pending cleanup (audit 2026-12-06,
+    // I1-2). The pages still show images through the store.
+    if (!readOnlyCollector)
+        controller.setNoteImageStore(noteImages);
     if (parser.isSet(themeOption))
         controller.setThemeMode(parser.value(themeOption));
 

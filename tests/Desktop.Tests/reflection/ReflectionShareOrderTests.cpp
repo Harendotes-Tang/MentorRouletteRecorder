@@ -403,6 +403,19 @@ ApplicationWindow {
         QVERIFY2(controller.feedback().contains(QString::fromUtf8("收起部分心得")), qPrintable(controller.feedback()));
         QVERIFY(!controller.feedback().contains(QString::fromUtf8("合成长图")));
         QVERIFY(!QFileInfo::exists(path));
+
+        // A name the save dialog left with another extension: refused in the page's own words,
+        // with no share preview or share image in them (audit 2026-12-06, I4-1).
+        page.setSize(QSizeF(200, 40));
+        const QString jpeg = directory.filePath(QStringLiteral("page.jpg"));
+        controller.saveTo(&page, jpeg);
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 5000);
+        const QString refused = controller.feedback();
+        QVERIFY2(refused.contains(QStringLiteral(".png")), qPrintable(refused));
+        QVERIFY2(!refused.contains(QString::fromUtf8("分享")), qPrintable(refused));
+        QVERIFY2(!refused.contains(QString::fromUtf8("预览")), qPrintable(refused));
+        QVERIFY(!QFileInfo::exists(jpeg));
+        QVERIFY(!QFileInfo::exists(jpeg + QStringLiteral(".png")));
     }
 
     void combinedDragCoversTheRowBelowAndKeepsItsLastLine_data()

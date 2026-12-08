@@ -379,6 +379,8 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
     connect(m_statistics, &StatisticsController::achievementSettingsLoadedChanged, this,
             &AppController::achievementSettingsLoadedChanged);
     connect(m_statistics, &StatisticsController::trendChanged, this, &AppController::trendChanged);
+    connect(m_statistics, &StatisticsController::dashboardLoadStateChanged, this,
+            &AppController::dashboardLoadStateChanged);
     connect(m_statistics, &StatisticsController::optionsChanged, this, &AppController::optionsChanged);
     connect(m_statistics, &StatisticsController::baselineFailed, this, &AppController::baselineFailed);
     connect(m_statistics, &StatisticsController::baselineSavingChanged, this,
@@ -892,9 +894,56 @@ QString AppController::captureHealthText() const
         return hint;
     if (m_recording->silent())
         return m_recording->message();
-    if (decodeFailed)
-        return tr("尚未识别到有效的游戏数据，已记录到解码失败。暂时不能自动记录。请查看「捕获诊断」。");
+    if (decodeFailed) {
+        // Game traffic arrives and none of it reads, and the Collector has not given its
+        // verdict yet. Logging in again is offered only when the game already had
+        // connections as listening began, which is when it helps (audit 2026-12-06, I1-3).
+        const bool connectedBeforeListening = capture.value(QStringLiteral("preexisting_connections")).toDouble() > 0;
+        return connectedBeforeListening
+            ? tr("已收到游戏网络数据，但还读不出内容，暂时不能自动记录。开始监听时游戏已有连接，请保持本软件开启，回到游戏标题画面重新登录。请查看「捕获诊断」。")
+            : tr("已收到游戏网络数据，但还读不出内容，暂时不能自动记录。软件正在确认原因，请稍候。请查看「捕获诊断」。");
+    }
     return tr("暂时读不到可识别的游戏数据。");
+}
+
+QString AppController::captureUnreadConnectionsWarning() const
+{
+    // A recovery under way makes the warning stale (collectorWarnings drops it then too).
+    if (!capturing() || captureRecoveryInProgress(m_collectorStatus.value(QStringLiteral("capture")).toObject()))
+        return {};
+    static constexpr const char *kKey = "capture.warning.preexisting";
+    const QVariantList refs = m_collectorStatus.value(QStringLiteral("warning_refs")).toVariant().toList();
+    const QVariantList texts = m_collectorStatus.value(QStringLiteral("warnings")).toVariant().toList();
+    // warning_refs parallels warnings; a list of another length is not trusted, and a
+    // Collector without refs is recognised by the catalogue's Chinese.
+    if (refs.size() == texts.size()) {
+        for (qsizetype index = 0; index < refs.size(); ++index) {
+            if (refs.at(index).toMap().value(QStringLiteral("key")).toString() == QLatin1String(kKey))
+                return collector_text::render(refs.at(index), texts.at(index).toString());
+        }
+        if (!refs.isEmpty())
+            return {};
+    }
+    const QVariantMap ref = collector_text::textRef(kKey);
+    const QString chinese = collector_text::chinese(ref);
+    for (const QVariant &text : texts) {
+        if (!chinese.isEmpty() && text.toString() == chinese)
+            return collector_text::render(ref, chinese);
+    }
+    return {};
+}
+
+bool AppController::captureConnectionsUnread() const
+{
+    if (captureUnreadConnectionsWarning().isEmpty())
+        return false;
+    // ipc_decoded counts the game data decoded in this capture session (the Collector's own
+    // test for the warning); a Collector without it is read by parse_ok_count, as
+    // AutomaticRecordingController::receivedGameDataSinceWarning does.
+    const QJsonObject capture = m_collectorStatus.value(QStringLiteral("capture")).toObject();
+    const QString counter = capture.contains(QStringLiteral("ipc_decoded")) ? QStringLiteral("ipc_decoded")
+                                                                              : QStringLiteral("parse_ok_count");
+    return capture.value(counter).toDouble() > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1244,6 +1293,12 @@ void AppController::refreshDashboard()
     m_statistics->refreshDashboard();
 }
 
+void AppController::retryDashboard()
+{
+    m_statistics->retryDashboard();
+    refreshTrend();
+}
+
 void AppController::requestDashboard(std::function<void(bool ok)> then)
 {
     // The workflow emits its adopted snapshot first; our connected projection
@@ -1485,8 +1540,7 @@ QVariantList AppController::collectorWarnings() const
         // Capture events can report recovery before the next full GetStatus clears the old warning.
         if (recoveryRefs.size() == lines.size()) {
             const QString key = recoveryRefs.at(index).toMap().value(QStringLiteral("key")).toString();
-            if (key == QLatin1String("capture.warning.preexisting")
-                || key == QLatin1String("capture.warning.preexisting_reconnected"))
+            if (key == QLatin1String("capture.warning.preexisting"))
                 continue;
         }
         rows.append(lines.at(index));
@@ -1806,9 +1860,9 @@ void AppController::announceState(const QString &state, const QJsonObject &run, 
     m_tts->announce(kind, values);
 }
 
-/// The terminal line for \a kind with no counts in it. Used only when the
-/// dashboard read that should have supplied {progress} and {remaining} failed
-/// and there is no earlier snapshot, so no wrong total is spoken.
+/// The terminal line for \a kind with no counts in it. Used when the dashboard
+/// read that should have supplied {progress} and {remaining} failed and there is
+/// no earlier snapshot, or was lost with its connection, so no wrong total is spoken.
 QString AppController::numberlessAnnouncement(const QString &kind)
 {
     if (kind == QLatin1String("completed"))
@@ -1821,16 +1875,17 @@ QString AppController::numberlessAnnouncement(const QString &kind)
 }
 
 void AppController::announceFinished(const QString &state, const QJsonObject &run,
-                                     bool numbersKnown)
+                                     bool numbersKnown, bool snapshotUsable)
 {
     if (!m_tts) return;
     const QString kind = announcementKind(state);
     if (kind.isEmpty()) return;
     // A run assigned to no character counts in no one's progress, so its line names no
-    // count; neither does one whose numbers were never read.
+    // count; neither does one whose numbers were never read, nor one whose read was lost
+    // with its connection: the snapshot from before the run does not count it.
     if (StatisticsController::runIsUnassigned(run)
-        || (!numbersKnown && !m_statistics->achievementForRun(run)
-                .contains(QStringLiteral("achievement_progress")))) {
+        || (!numbersKnown && (!snapshotUsable || !m_statistics->achievementForRun(run)
+                .contains(QStringLiteral("achievement_progress"))))) {
         m_tts->announceText(kind, numberlessAnnouncement(kind));
         return;
     }
@@ -1873,6 +1928,11 @@ void AppController::clearSelection()
 void AppController::refreshRunEvents()
 {
     m_history->refreshRunEvents();
+}
+
+void AppController::reloadSelectedRunRevisions()
+{
+    m_history->reloadRevisions();
 }
 
 // ---------------------------------------------------------------------------

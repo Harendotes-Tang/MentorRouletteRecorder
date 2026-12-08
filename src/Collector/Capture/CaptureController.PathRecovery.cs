@@ -194,6 +194,8 @@ public sealed partial class CaptureController
             // the game's first connection over that card (the lobby) is seen within a second, and the
             // replacement that retries the card is listening before the next one (the zone, after
             // character select) opens, instead of up to fifteen seconds later (audit 2026-12-02, A1-1).
+            // The web connections the client holds at the title screen are not that first connection:
+            // carriers are decided by the game's own traffic (audit 2026-12-06, A1-1).
             if (!_pathRecovery.ShouldInspect(now, Interlocked.Read(ref _networkChangeRevision)) &&
                 !run.SelectedAdapterClosed) return;
             _pathRecovery.Inspected(now);
@@ -214,10 +216,13 @@ public sealed partial class CaptureController
         var carrierUnread = false;
         // The interfaces carrying the game now, and those of them whose reader is closed; null when
         // discovery failed or the connection table could not be read (re-review 2026-11-26, RA-1).
-        // The table cannot say which carrier holds the game's own traffic, so whether a closed one
-        // does is decided from decoded IPC (audit 2026-11-26, A1-1).
+        // Web connections aside (IsGameCarrier), the table cannot say which carrier holds the game's
+        // data, so whether a closed one does is decided from decoded IPC (audit 2026-11-26, A1-1).
         string[]? carrierIds = null;
         var closedCarrierIds = Array.Empty<string>();
+        // The game holds no connection that can carry its own traffic: the title screen, where only
+        // the web connections of components inside the client exist (audit 2026-12-06, A1-1).
+        var titleScreen = false;
         var pathStatus = ReadPathStatus(source);
         try
         {
@@ -232,10 +237,12 @@ public sealed partial class CaptureController
             // No interface carries the game: the title screen, or an IPv4 connection table that
             // cannot be read, which only the table itself can tell apart (re-review 2026-11-03,
             // RV1-4). An IPv6 table that cannot be read is not consulted; capture reads IPv4 only.
-            var carriersUnknown = !adapters.Any(IsGameCarrier) && game.ProcessId is { } processId &&
-                _services.Adapters.GameHoldsConnections(processId) is null;
-            var closed = pathStatus.ClosedInterfaces ?? Array.Empty<string>();
             var carriers = adapters.Where(IsGameCarrier).ToArray();
+            bool? holdsGameTraffic = carriers.Length != 0 ? true
+                : game.ProcessId is { } processId ? _services.Adapters.GameHoldsConnections(processId) : null;
+            var carriersUnknown = holdsGameTraffic is null && game.ProcessId is not null;
+            titleScreen = holdsGameTraffic == false;
+            var closed = pathStatus.ClosedInterfaces ?? Array.Empty<string>();
             carrierUnread = closed.Count != 0 && carriers.Length != 0 && carriers.All(adapter =>
                 closed.Contains(CapturePathPlan.NormalizeIdentity(adapter.Id), StringComparer.OrdinalIgnoreCase));
             gamePathsIntact = next is not null && !carrierUnread &&
@@ -253,10 +260,11 @@ public sealed partial class CaptureController
         lock (_lifecycleGate)
         {
             if (_disposed || !run.Observes(DetectGame(force: true))) return;
-            if (TryExtendRunningPaths(run, source, generation, next, carrierIds, closedCarrierIds, carrierUnread)) return;
+            if (TryExtendRunningPaths(run, source, generation, next, carrierIds, closedCarrierIds, carrierUnread,
+                    titleScreen)) return;
             // Read before the state gate, like every pipeline callback (see CandidateStatus).
             var runUnderWay = SafeRunUnderWay();
-            bool replace;
+            bool quietly;
             lock (_gate)
             {
                 if (_state != CaptureControllerState.Running || generation != _generation ||
@@ -299,41 +307,89 @@ public sealed partial class CaptureController
                     _knownPathsUnavailable = false;
                     _pathReopenPending = true;
                 }
-                if (next is not null) _lastDiscoveredPlan = next;
-                if (newlyDiscovered || pathsLost || pathsReturned)
+
+                // Decided by where the client is now, not by what the session decoded earlier: a player who
+                // went back to the title screen to switch characters has a session that decoded the game
+                // and now reads nothing until the next login (re-review 2026-12-06, RV-COL-1).
+                quietly = titleScreen && !runUnderWay && _pathRecovery.State != PathRecoveryState.Recovering;
+                if (quietly)
                 {
-                    _pathRecovery.Begin(now, newPath: true);
-                    _recoveryRun = run;
-                    _recoveryIpcBaseline = run.IpcMessagesDecoded;
+                    if (!QuietReplacementDue(next, changed, now)) return;
                 }
-                else if (_silentReason != CaptureSilentReason.None || carrierUnread)
+                else
                 {
-                    // A session that decoded the game earlier is never judged silent, so a carrier
-                    // that is not read has to open the episode itself; its closed reader is then
-                    // retried like any failed optional open, under the same throttle and budget.
-                    _pathRecovery.Begin(now);
+                    if (next is not null) _lastDiscoveredPlan = next;
+                    if (newlyDiscovered || pathsLost || pathsReturned)
+                    {
+                        _pathRecovery.Begin(now, newPath: true);
+                        _recoveryRun = run;
+                        _recoveryIpcBaseline = run.IpcMessagesDecoded;
+                    }
+                    else if (_silentReason != CaptureSilentReason.None || carrierUnread)
+                    {
+                        // A session that decoded the game earlier is never judged silent, so a carrier
+                        // that is not read has to open the episode itself; its closed reader is then
+                        // retried like any failed optional open, under the same throttle and budget.
+                        _pathRecovery.Begin(now);
+                    }
+
+                    if (!_pathRecovery.AttemptDue(now)) return;
+                    // A previously failed optional open may be retried on the same plan; mere
+                    // silence cannot justify discarding a still-listening decoder repeatedly.
+                    var replace = next is not null && (changed || _pathReopenPending || pathStatus.OpenFailures > 0);
+                    if (replace && !_pathRecovery.CanReplace(now))
+                    {
+                        _pathRecovery.WaitForReplacement();
+                        return;
+                    }
+                    _pathRecovery.Attempted(now);
+                    if (!replace) return;
+                    _pathRecovery.Replaced(now);
+                    _replacementStartPending = true;
                 }
 
-                if (!_pathRecovery.AttemptDue(now)) return;
-                // A previously failed optional open may be retried on the same plan; mere
-                // silence cannot justify discarding a still-listening decoder repeatedly.
-                replace = next is not null && (changed || _pathReopenPending || pathStatus.OpenFailures > 0);
-                if (replace && !_pathRecovery.CanReplace(now))
-                {
-                    _pathRecovery.WaitForReplacement();
-                    return;
-                }
-                _pathRecovery.Attempted(now);
-                if (!replace) return;
-                _pathRecovery.Replaced(now);
-                _replacementStartPending = true;
                 _state = CaptureControllerState.Stopping;
             }
             // Ended as an error stop: whatever the pipeline still had open is closed as unobserved,
             // a matched run waiting for review, while capture restarts at once (A1-1).
             if (TeardownCore(CaptureEndReason.Unknown, endsAs: CaptureEndReason.Error))
-                Publish(Snapshot(), CollectorTexts.CaptureHintPathRecovering().Chinese);
+                Publish(Snapshot(), quietly
+                    ? "网络路径有变化，正在按新的路径重新监听。"
+                    : CollectorTexts.CaptureHintPathRecovering().Chinese);
         }
+    }
+
+    /// <summary>
+    /// Audit 2026-12-06, A1-1. At the title screen -- before the first login, or back there to switch
+    /// characters after playing -- a session decodes nothing, so a recovery episode opened then
+    /// could end only when the player logs in, after 「自动记录暂不可用」 and, past its two minutes,
+    /// 「自动寻找网络路径未能恢复读取」: messages about a fault nobody has. A plan that changed, or paths
+    /// that came back, are taken without an episode instead -- an added card was already taken in place
+    /// by <see cref="TryExtendRunningPaths"/> -- under the global replacement throttle. A change that has
+    /// to wait for the throttle is seen again at the next inspection, since its plan is recorded as
+    /// discovered only once it is applied. A recovery that ran out earlier is over once the paths change:
+    /// the replacement starts like any first start. Called with the state gate held.
+    /// </summary>
+    /// <param name="next">The plan discovery would make now; null when none can be made.</param>
+    /// <param name="changed">The running session does not plan exactly these paths.</param>
+    /// <param name="now">Process uptime, in milliseconds.</param>
+    /// <returns>True when the session is to be replaced now.</returns>
+    private bool QuietReplacementDue(CapturePathPlan? next, bool changed, long now)
+    {
+        if (next is null) return false;
+        if (!changed && !_pathReopenPending)
+        {
+            _lastDiscoveredPlan = next;
+            return false;
+        }
+
+        if (!_pathRecovery.CanReplace(now)) return false;
+        // A FAILED episode would refuse the replacement's start as a plan it has already tried.
+        if (_pathRecovery.State == PathRecoveryState.Failed)
+            _pathRecovery.Reset(now, Interlocked.Read(ref _networkChangeRevision));
+        _lastDiscoveredPlan = next;
+        _pathRecovery.Replaced(now);
+        return true;
     }
 
     /// <summary>
@@ -352,8 +408,13 @@ public sealed partial class CaptureController
     /// while those rules are already acting on a carrier whose reader is closed, a confirmed loss or
     /// a return of the paths. Only a purely additive change qualifies: every running path planned
     /// unchanged, no loopback path, the eight-path bound kept. A source that cannot extend, a card
-    /// Npcap does not list yet (offered again at the next inspection), a session that never decoded
-    /// the game and every other change keep the replacement rules below.
+    /// Npcap does not list yet (offered again at the next inspection), a session past the title
+    /// screen that never decoded the game and every other change keep the replacement rules below.
+    ///
+    /// At the title screen -- the game holding no connection that can carry its own traffic, whether
+    /// or not the session decoded it before the player logged out -- there is nothing to read and no
+    /// carrier to check, so a purely additive change is taken in place too: it spares a replacement,
+    /// and no recovery episode starts before login (audit 2026-12-06, A1-1; re-review RV-COL-1).
     ///
     /// The game's connections already on an added card when it opens had their handshakes missed;
     /// the source counts them with those it held at start, so the "log in again" warning stays while
@@ -363,22 +424,24 @@ public sealed partial class CaptureController
     /// <param name="carriers">Normalised identities of the interfaces carrying the game; null when unknown.</param>
     /// <param name="closedCarriers">Those of them whose reader is closed.</param>
     /// <param name="carrierUnread">Every carrier's reader is closed.</param>
+    /// <param name="titleScreen">The game holds no connection that can carry its own traffic.</param>
     /// <returns>True when the session now plans the new paths and this inspection is done.</returns>
     private bool TryExtendRunningPaths(CaptureRun run, ICaptureSource? source, long generation, CapturePathPlan? next,
-        string[]? carriers, IReadOnlyCollection<string> closedCarriers, bool carrierUnread)
+        string[]? carriers, IReadOnlyCollection<string> closedCarriers, bool carrierUnread, bool titleScreen)
     {
         CapturePathPlan running;
         IReadOnlyList<CaptureInterfaceBinding> added;
         lock (_gate)
         {
+            var readsGame = run.IpcMessagesDecoded > 0;
             if (_state != CaptureControllerState.Running || generation != _generation || !ReferenceEquals(run, _run) ||
-                !FollowGameEnabled || source is null || next is null || run.IpcMessagesDecoded == 0 || carrierUnread ||
+                !FollowGameEnabled || source is null || next is null || (!readsGame && !titleScreen) || carrierUnread ||
                 _pathReopenPending || _knownPathsUnavailable ||
                 run.PathPlan is not { Automatic: true } current || AddedPaths(current, next) is not { } extra) return false;
             // The closed-carrier watch keeps its own record of this inspection (re-review 2026-11-26, RA-1);
             // the rules below call it again for the same inspection, which changes nothing further.
             if (GameMovedOntoClosedCarrier(run, carriers, closedCarriers, ProcessUptimeMs)) return false;
-            if (carriers is not null && !carriers.Any(identity => Binding(current, identity) is not null &&
+            if (readsGame && !titleScreen && carriers is not null && !carriers.Any(identity => Binding(current, identity) is not null &&
                     !closedCarriers.Contains(identity, StringComparer.OrdinalIgnoreCase))) return false;
             running = current;
             added = extra;
@@ -462,8 +525,15 @@ public sealed partial class CaptureController
             planned.LocalAddresses.ToHashSet().SetEquals(current.LocalAddresses));
     }
 
+    /// <summary>
+    /// A usable interface that one of the game's own connections runs over. Web connections are no
+    /// such connection: at the title screen they made the routed card a carrier, so when that card
+    /// could not be opened the game looked as if it talked over a card nobody read, and the session
+    /// was replaced before login under a recovery that cannot end before login (audit 2026-12-06,
+    /// A1-1). The recommendation keeps <see cref="CaptureAdapterView.CarriesGameTraffic"/>.
+    /// </summary>
     private static bool IsGameCarrier(CaptureAdapterView adapter) =>
-        adapter.CarriesGameTraffic && CapturePathPlan.IsUsable(adapter);
+        adapter.CarriesOwnGameTraffic && CapturePathPlan.IsUsable(adapter);
 
     private static CaptureInterfaceBinding? Binding(CapturePathPlan plan, string identity) =>
         plan.Bindings.FirstOrDefault(binding => string.Equals(

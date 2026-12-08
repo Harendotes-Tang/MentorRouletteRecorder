@@ -207,7 +207,7 @@
           "type": "object",
           "maxProperties": 8,
           "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
-          "description": "One value per placeholder, by name. The catalogue declares each one's kind: number (integer), text, duty / job / roulette (the Chinese client's name), clock (UtcTimestamp, shown as local HH:mm) or text_ref (a nested TextRef). Absent when the sentence has no placeholder.",
+          "description": "One value per placeholder, by name. The catalogue declares each one's kind: number (integer), text, duty / job / roulette (the Chinese client's name), clock (UtcTimestamp, rendered as HH:mm in the display time zone (SetDisplayTimeZone; the computer's zone while it follows the system) both in the Chinese sentence and on the Desktop) or text_ref (a nested TextRef). Absent when the sentence has no placeholder.",
           "additionalProperties": {
             "oneOf": [
               { "type": "integer" },
@@ -237,7 +237,7 @@
         "run_id": { "$ref": "#/$defs/Uuid" },
         "revision": { "type": "integer", "minimum": 1 },
         "capture_session_id": { "oneOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }] },
-        "profile_id": { "type": ["integer", "null"], "minimum": 1, "description": "Character profile the run belongs to (CharacterProfile.profile_id), of the run's own region; null when it is assigned to none. Set when the run is created, at match time for a recorded run, and can be changed by BatchMutateRuns assign_profile or move_region. Absent from older Collectors." },
+        "profile_id": { "type": ["integer", "null"], "minimum": 1, "description": "Character profile the run belongs to (CharacterProfile.profile_id), of the run's own region; null when it is assigned to none. Set when the run is created, at match time for a recorded run, and can be changed by BatchMutateRuns assign_profile or move_region, and for one finished automatic run by CorrectRun changes.region_assignment. Absent from older Collectors." },
         "region": { "$ref": "#/$defs/Region" },
         "game_build": { "type": ["string", "null"] },
         "protocol_profile_id": { "type": ["string", "null"] },
@@ -700,11 +700,12 @@
             "required": ["start_utc", "completed_count"],
             "properties": {
               "start_utc": { "$ref": "#/$defs/UtcTimestamp", "description": "Inclusive start of the bucket as a UTC instant." },
-              "start_day": { "type": "string", "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Start date in the requested trend time zone. Present when trend_time_zone was supplied." },
+              "start_day": { "type": "string", "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Start date in the calendar the trend was cut in. Present whenever the request carried trend_time_zone (an id or null); absent from the legacy UTC series." },
               "completed_count": { "type": "integer", "minimum": 0 }
             }
           }
-        }
+        },
+        "time_zone_unresolved": { "type": "boolean", "const": true, "description": "Present, and true, only when the request's trend_time_zone named a zone this Collector cannot resolve (a blank id included). The buckets and start_day are then cut in the display zone in force (SetDisplayTimeZone), the calendar QueryRunCalendarDays uses, instead of failing the request; every other figure of the reply is unaffected." }
       }
     },
 
@@ -740,7 +741,7 @@
 
     "DungeonStatsRow": {
       "type": "object",
-      "description": "Aggregated by duty identity: the observed content_id, or for a run that only observed its territory, the content_id of the one duty the reference file puts in that territory (reported here although the run itself never stores it). Runs whose territory hosts several duties are grouped by territory with content_id null; runs with neither are grouped into a single '未知副本' row with content_id null.",
+      "description": "Aggregated by duty identity: the observed content_id, or for a run that only observed its territory, the content_id of the one duty the reference file puts in that territory (reported here although the run itself never stores it). Runs whose territory hosts several duties are grouped by territory with content_id null. Every group is per region: runs with neither identity, or whose territory the reference file does not know, form one '未知副本' row per region (content_id null, duty_name always '未知副本', duty_category null). A content_id the reference file does not know (for example a duty newer than the file) gets its own row with that content_id, named by its runs' latest recorded name or '未知副本' when none has one.",
       "additionalProperties": false,
       "required": ["content_id", "duty_name", "attempt_count", "completed_count"],
       "properties": {
@@ -800,8 +801,9 @@
         "query_ipv4_detail": { "type": ["string", "null"], "pattern": "^(?:(?:native_size|native_read):[0-9]{1,10}|size_too_small|returned_length|header_short|row_count|family|no_pid|provider_exception|frozen_row|table_too_large|table_growing|rows_too_many|rows_untrusted|own_rows_unreadable|exception:[a-z][a-z0-9_]{0,39}|skipped_rows:[0-9]{1,5}(?:;unknown_state:(?:[0-9]{1,3}|other))?)$", "description": "Closed-vocabulary note on query_ipv4; never an endpoint, an identity or exception text. FAILED / TRUNCATED: the check that gave up (native_size:<code>, native_read:<code>, size_too_small, returned_length, header_short, row_count, family, no_pid, exception:<type>, provider_exception, frozen_row, table_too_large, table_growing, rows_too_many, rows_untrusted when no row of the table could be read, own_rows_unreadable when the only rows the game owns could not be read). OK: rows the parser passed over, skipped_rows:<n>[;unknown_state:<value>], the value being a byte or other. Absent from an older Collector, null when there is nothing to say." },
         "query_ipv6_detail": { "type": ["string", "null"], "pattern": "^(?:(?:native_size|native_read):[0-9]{1,10}|size_too_small|returned_length|header_short|row_count|family|no_pid|provider_exception|frozen_row|table_too_large|table_growing|rows_too_many|rows_untrusted|own_rows_unreadable|exception:[a-z][a-z0-9_]{0,39}|skipped_rows:[0-9]{1,5}(?:;unknown_state:(?:[0-9]{1,3}|other))?)$", "description": "As query_ipv4_detail, for the IPv6 table." },
         "kind": { "type": "string", "enum": ["UNKNOWN", "NO_CONNECTIONS", "IPV6_ONLY", "LOOPBACK", "LOCAL", "MULTIPLE_INTERFACES", "SELECTED_INTERFACE", "OTHER_INTERFACE", "UNMAPPED"] },
-        "ipv4_connections": { "type": ["integer", "null"], "minimum": 0, "maximum": 16384 },
-        "ipv6_connections": { "type": ["integer", "null"], "minimum": 0, "maximum": 16384 },
+        "ipv4_connections": { "type": ["integer", "null"], "minimum": 0, "maximum": 16384, "description": "Every established IPv4 TCP connection of the game process, the web connections components inside the client hold at the title screen included; game_traffic_connections leaves those out. The other counts below are of the same connections." },
+        "ipv6_connections": { "type": ["integer", "null"], "minimum": 0, "maximum": 16384, "description": "As ipv4_connections, for IPv6." },
+        "game_traffic_connections": { "type": ["integer", "null"], "minimum": 0, "maximum": 32768, "description": "Of the connections counted in ipv4_connections and ipv6_connections, those that can carry the game's own traffic: connections to port 80 or 443 on another host, connections accepted by servers inside the client and loopback connections to them are left out. 0 at the title screen, so a client can read 'the game has connected' from a value above 0. Web traffic through a proxy on this computer or the LAN still counts. IPv6 connections count only when query_ipv6 is OK. Null when query_ipv4 is not OK; absent from an older Collector." },
         "loopback_connections": { "type": ["integer", "null"], "minimum": 0, "maximum": 32768 },
         "local_connections": { "type": ["integer", "null"], "minimum": 0, "maximum": 32768 },
         "selected_interface_connections": { "type": ["integer", "null"], "minimum": 0, "maximum": 16384 },
@@ -919,7 +921,7 @@
         },
 
         "raw_packets_observed": { "type": "integer", "minimum": 0, "description": "IPv4/TCP frames to or from this machine that the monitored capture paths delivered, before stream reassembly. Frames between two local endpoints (two programs on this machine, over the loopback path) are left out of this and of the ingress counters until the game itself holds such a connection; from then on they count, including those seen earlier. packets_observed counts only messages that survived reassembly and framing, so it reads 0 both when nothing arrives and when everything arrives and is discarded; this counter separates the two." },
-        "preexisting_connections": { "type": ["integer", "null"], "minimum": 0, "description": "TCP connections the game already held when this capture started, web connections to other hosts (remote port 80 or 443), connections accepted by servers inside the game process and unconnected sockets excluded since they never carry the game's traffic, counted on IPv4 first: a positive IPv4 count is reported even when the game also holds IPv6 connections. Null when the tables could not be read, when the IPv4 table is truncated, when IPv4 holds none while IPv6 holds a connection or is truncated (the count is then unknown), or when nothing is running. Above zero means Oodle state for those connections is unrecoverable and a fresh login is needed." },
+        "preexisting_connections": { "type": ["integer", "null"], "minimum": 0, "description": "TCP connections the game already held when this capture started, web connections to other hosts (remote port 80 or 443), connections accepted by servers inside the game process and unconnected sockets excluded since they never carry the game's traffic, counted on IPv4 first: a positive IPv4 count is reported even when the game also holds IPv6 connections. Null when the tables could not be read, when the IPv4 table is truncated, when IPv4 holds none while IPv6 holds a connection or is truncated (the count is then unknown), or when nothing is running. 0 by rule, whatever the game holds, when the game process started less than 20 seconds before this capture (or before a card added mid-session opened): such a client cannot be in the world yet (docs/capture-diagnostics.md section 5.5), so 0 then is not a measurement; the validation round's trace header says which with game_launched_just_now. Above zero means Oodle state for those connections is unrecoverable and a fresh login is needed." },
         "silent_reason": {
           "type": "string",
           "enum": ["NONE", "MIDSTREAM", "NO_PACKETS_ON_ADAPTER", "NO_STREAM_OWNERSHIP"],
@@ -938,7 +940,7 @@
             "stream_resets": { "type": "integer", "minimum": 0, "description": "Streams and directions given up: every direction counted in damaged_game_directions, a stream nobody owned yet released over a frame it could not decode safely, and a tracked stream a new handshake replaced." },
             "adapter_dropped": { "type": "integer", "minimum": 0, "description": "Packets Npcap reported as lost at the driver or the interface, on the capture paths that carried one of the game's connections this session; loss on other paths is not counted. Small values degrade the capture. Sustained loss or a read failure on the selected path, or on any path that carried one of the game's connections, faults it; on another path it closes only that path, which network_path counts in capture_interfaces and capture_open_failures." },
             "handshakes": { "type": "integer", "minimum": 0, "description": "Connections opened because their TCP handshake was observed, whichever program they belong to (between two local endpoints only as raw_packets_observed says). Zero over a long session means no handshake reached the monitored paths at all." },
-            "game_connections": { "type": "integer", "minimum": 0, "description": "Distinct connections the OS attributed to the game since capture started, web connections to other hosts (remote port 80 or 443), connections accepted by servers inside the game process and unconnected sockets excluded. Above preexisting_connections it means the client reconnected while this capture was running, so a capture that still decodes nothing lost the handshake rather than started too late." },
+            "game_connections": { "type": "integer", "minimum": 0, "description": "Distinct connections the OS attributed to the game since capture started, web connections to other hosts (remote port 80 or 443), connections accepted by servers inside the game process and unconnected sockets excluded. A running total: background connections such as chat count too, so a value above preexisting_connections does not by itself mean the client reconnected while this capture was running." },
             "game_connections_now": { "type": "integer", "minimum": 0, "description": "Connections the OS attributes to the game in the most recent reading, web connections to other hosts (remote port 80 or 443), connections accepted by servers inside the game process and unconnected sockets excluded." },
             "damaged_game_directions": { "type": "integer", "minimum": 0, "description": "Directions of owned, decoding game connections given up for good, session-wide: a sequence gap not filled in time, a frame that could not be decoded safely, or a direction that never showed its own SYN. Any of them makes the session's silence worthless as calibration evidence, as do packets_dropped." }
           }
@@ -1042,7 +1044,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["time_zone"],
-      "description": "The Desktop's 显示时区 (docs/ui-design.md, 显示时区). From then on the Collector cuts every day it computes in this zone - the days of QueryRunCalendarDays, the history_date sort anchor of a record known only by its day, the clock times inside its sentences - converting each UTC instant through the zone's own rules, daylight saving included. Process state, never stored: a Collector that starts follows the computer's zone until told otherwise, so the Desktop sends this after every connection and whenever the player picks another zone. Trend buckets stay cut in UTC and exports stay UTC. Unknown id: ERR_BAD_REQUEST (ipc.request.time_zone_unknown), the zone in force unchanged.",
+      "description": "The Desktop's 显示时区 (docs/ui-design.md, 显示时区). From then on the Collector cuts every day it computes in this zone - the days of QueryRunCalendarDays, the history_date sort anchor of a record known only by its day, the clock times inside its sentences - converting each UTC instant through the zone's own rules, daylight saving included. Process state, never stored: a Collector that starts follows the computer's zone until told otherwise, so the Desktop sends this after every connection and whenever the player picks another zone. The zone also dates the rows of a CSV export (its date column) and cuts the completion trend of a GetDashboardStats whose trend_time_zone is null or names a zone the Collector cannot resolve; a trend request without trend_time_zone stays in UTC, and every exported instant stays UTC. Unknown id: ERR_BAD_REQUEST (ipc.request.time_zone_unknown), the zone in force unchanged.",
       "properties": {
         "time_zone": { "type": ["string", "null"], "maxLength": 100, "description": "IANA zone id such as Asia/Tokyo; null (or an empty string) follows the computer's zone." }
       }
@@ -1618,7 +1620,7 @@
       "properties": {
         "filter": { "$ref": "#/$defs/RunFilter" },
         "trend_granularity": { "$ref": "#/$defs/TrendGranularity" },
-        "trend_time_zone": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Time zone ID for trend boundaries. Omit to keep the legacy UTC series." }
+        "trend_time_zone": { "type": ["string", "null"], "minLength": 1, "maxLength": 100, "description": "Calendar of the trend's day, week and month boundaries and of its start_day. Left out: the legacy series cut at UTC midnight. null: the display zone in force (SetDisplayTimeZone) - while the Desktop follows the computer, the computer's own zone exactly as Windows has it configured, the calendar QueryRunCalendarDays uses - so following the computer needs no zone id. A zone id (an IANA id such as Asia/Tokyo; a Windows id also resolves) is looked up by the Collector; an id it cannot resolve does not fail the request: the trend is cut in the display zone in force and TrendSeries.time_zone_unresolved is true. A Collector released before this field refuses it (ERR_BAD_REQUEST, ipc.field.unknown, field trend_time_zone); send the request again without it." }
       }
     },
 
@@ -2481,7 +2483,7 @@
             "state": { "$ref": "#/$defs/RunState" },
             "run": { "oneOf": [{ "$ref": "#/$defs/Run" }, { "type": "null" }] },
             "duty_phase": {
-              "description": "Current overlay phase for a supported active duty. Unknown means no trusted phase has been observed. Omitted for unsupported duties and outside an active duty.",
+              "description": "Current overlay phase of the active duty, for the duties with phase tracking: 水滩村 (territory 837, content 676) and 幻龙残骸密约之塔 (territory 1063, content 32), on a CN run recorded with client 2026.11.03.0000.0000 or later. For such a run in ENTERED_DUTY, unknown means no trusted phase can be told: none observed yet, a newer client whose carriers are still being learned, a decoding gap, or learned carriers that conflict with the traffic. Omitted outside ENTERED_DUTY and for every other duty, region or client build.",
               "enum": ["unknown", "trash1", "boss1", "trash2", "boss2", "trash3", "boss3"]
             },
             "elapsed_ms": {

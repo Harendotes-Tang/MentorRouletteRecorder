@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Queries;
+using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Export;
 using MentorRecorder.Collector.Import;
 using MentorRecorder.Collector.Storage.Repositories;
@@ -65,7 +66,9 @@ public sealed class ExportTests : IDisposable
 
         var line = File.ReadAllLines(outcome.TargetPath)[1];
         var cells = line.Split(',');
-        Assert.Equal("2026-09-04", cells[0]);
+        // The day of entered_at in the 显示时区, here the computer's zone; DisplayTimeZoneIpcTests pins
+        // other zones (audit 2026-12-06, H1b-2).
+        Assert.Equal(DisplayTimeZone.DayOf(new DateTimeOffset(2026, 9, 4, 1, 0, 0, TimeSpan.Zero)), cells[0]);
         Assert.Equal("2026-09-04T00:59:50.000Z", cells[1]);
         Assert.Equal("2026-09-04T01:00:00.000Z", cells[2]);
         Assert.Equal("2026-09-04T01:25:00.000Z", cells[3]);

@@ -96,6 +96,13 @@ private slots:
         mr::AutomaticRecordingController c(&b); c.refresh();
         QCOMPARE(c.state(), QStringLiteral("listening_silent"));
         QVERIFY(c.message().contains(QStringLiteral("重新检测网卡")));
+        // The Collector's own sentence for this silence names the same button, by its label
+        // (audit 2026-12-06, K2-4).
+        const QVariantMap ref = mrtest::textRef("capture.hint.no_packets");
+        b.capture["hint"] = mr::collector_text::chinese(ref);
+        b.capture["hint_ref"] = QJsonObject::fromVariantMap(ref);
+        c.refresh();
+        QVERIFY2(c.message().contains(QString::fromUtf8("「重新检测网卡」")), qPrintable(c.message()));
     }
     void unknownSilentReasonFallsBackInsteadOfLeakingTheToken() {
         RecordingBackend b; b.capture["silent_reason"] = "SOMETHING_NEW";

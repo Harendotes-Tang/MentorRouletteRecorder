@@ -37,6 +37,8 @@ Item {
     // 0 = hidden above its place, 1 = in place.
     property real progress: 0
     readonly property bool revealing: reveal.running
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
 
     opacity: progress
     transform: Translate { y: (root.progress - 1) * root.offset }
@@ -56,6 +58,10 @@ Item {
     Component.onCompleted: { if (shown && !animated) progress = 1; else if (shown) settle() }
     onShownChanged: settle()
     onAnimatedChanged: if (!animated) { reveal.stop(); progress = shown ? 1 : 0 }
+    // Hidden or minimised mid-reveal: the row is in place at once. (A reveal is
+    // still started for a row that is not visible yet: `shown` may follow a
+    // popup's `visible` before the row itself is.)
+    onPresentableChanged: if (!presentable && reveal.running) { reveal.stop(); progress = shown ? 1 : 0 }
 
     SequentialAnimation {
         id: reveal

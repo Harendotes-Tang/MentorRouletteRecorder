@@ -48,9 +48,12 @@ QtObject {
             || (copy.calibration.recording && copy.recordingState === "listening"))
 
     // connecting | broken | choosing | observing | recovering | silent | calibration
-    // | waiting | blocked | elsewhere | normal | checking
+    // | waiting | blocked | elsewhere | partial | normal | checking
     // "elsewhere" is listening on another card because the game's could not be
     // opened (CaptureChainModel.listeningElsewhere, audit 2026-12-02 K2-1).
+    // "partial" is listening while some of the game's connections cannot be read
+    // until a new login, once game data has been decoded; before that it is "normal"
+    // (CaptureChainModel.connectionsUnread, audit 2026-12-06 K2-1, review RV-QML-2).
     // An incident the recording controller keeps across a lost connection is
     // still what the sidebar says, so it stays the page's verdict too.
     readonly property string kind: !copy.statusKnown ? (Runtime.app.recording.blocked ? "blocked" : "connecting")
@@ -64,7 +67,8 @@ QtObject {
         : !copy.gameRunning ? "waiting"
         : (Runtime.app.recording.blocked || copy.recordingState === "blocked") ? "blocked"
         : copy.recordingState === "listening"
-          ? (copy.chain && copy.chain.listeningElsewhere ? "elsewhere" : "normal")
+          ? (copy.chain && copy.chain.listeningElsewhere ? "elsewhere"
+             : copy.chain && copy.chain.connectionsUnread ? "partial" : "normal")
         : "checking"
 
     readonly property string tone: {
@@ -74,6 +78,7 @@ QtObject {
         case "observing":
         case "silent":
         case "elsewhere":
+        case "partial":
             return "warn"
         case "calibration":
             return copy.calibration.tone
@@ -105,7 +110,9 @@ QtObject {
             return qsTr("等待游戏启动")
         case "blocked":
             return qsTr("无法自动记录")
+        // Still listening, as the sidebar says; the headline says what is missed.
         case "elsewhere":
+        case "partial":
         case "normal":
             return qsTr("自动监听中")
         default:
@@ -140,6 +147,8 @@ QtObject {
             return qsTr("暂时不会自动记录")
         case "elsewhere":
             return qsTr("正在监听，但游戏使用的网卡暂时打不开")
+        case "partial":
+            return qsTr("部分游戏连接读不到，进出副本可能漏记")
         case "normal":
             return qsTr("自动记录已开启，正在读取游戏数据")
         default:
@@ -185,6 +194,9 @@ QtObject {
             return copy.chain && copy.chain.adapterPickerShown
                 ? qsTr("游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可；如果一直如此，可以在下方「网卡选择」里指定游戏使用的网卡。")
                 : qsTr("游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可。")
+        case "partial":
+            // The Collector's sentence: what was missed and that a new login reads it.
+            return copy.withoutPagePointer(copy.chain.unreadConnectionsText)
         case "normal":
             return qsTr("进本和出本会自动记录。识别到通关后会自动填写结果；如果没有识别到，请在离开副本后打开记录补上结果。")
         default:

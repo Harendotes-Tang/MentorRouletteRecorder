@@ -221,15 +221,6 @@ QtObject {
         return eorzea ? px : 15
     }
 
-    // Eorzea dims secondary text with opacity; workbench.css puts those back to
-    // opacity 1 and paints them in --color-text-2 instead.
-    function dimOpacity(value) {
-        return eorzea ? value : 1
-    }
-    function dimColor(value) {
-        return eorzea ? value : textSecondary
-    }
-
     // ------------------------------------------------------ 艾欧泽亚 --
     // A gilded-family value: eorzea (the game's own window palette) or
     // harendotes (navy and flame), each in dark and light. Pages still

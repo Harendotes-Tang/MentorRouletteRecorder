@@ -99,8 +99,7 @@ Card {
         Item { Layout.fillWidth: true }
         AppButton {
             objectName: "candidateEnableButton"
-            text: card.controller.candidateSettingsBusy ? qsTr("正在保存…")
-                  : card.candidateEnabled ? qsTr("已开启 · 点击关闭") : qsTr("开启候选验证")
+            text: card.candidateEnabled ? qsTr("已开启 · 点击关闭") : qsTr("开启候选验证")
             variant: card.candidateEnabled ? "primary" : "secondary"
             enabled: Runtime.app.captureSettingsSupported && !card.controller.candidateSettingsBusy
             busy: card.settingsBusy && card.settingsBy === "enable"
@@ -191,7 +190,9 @@ Card {
     Text {
         Layout.fillWidth: true
         visible: card.eligible.length === 0
-        text: qsTr("当前没有匹配的候选档案，无法按用途列出报文（需要国服 2026.08.05 客户端）。")
+        // Candidate profiles exist for more than one region and build
+        // (protocol-profiles/*/*.candidate.json), so no single client is named.
+        text: qsTr("当前游戏版本没有匹配的候选档案，无法按用途列出报文。")
         color: Theme.textMuted
         font.pixelSize: Theme.fs(12)
         wrapMode: Text.WordWrap
@@ -274,13 +275,13 @@ Card {
             objectName: "researchAdvancedToggle"
             variant: "ghost"
             compact: true
-            text: card.advanced ? qsTr("收起高级选项") : qsTr("高级：按编号手动加入…")
+            text: card.advanced ? qsTr("收起高级选项") : qsTr("高级：按编号手动加入")
             onClicked: card.advanced = !card.advanced
         }
         Item { Layout.fillWidth: true }
         AppButton { text: qsTr("对照核对"); onClicked: Runtime.app.navigate(6) }
         AppButton {
-            text: card.controller.exporting ? qsTr("正在导出…") : qsTr("导出证据")
+            text: qsTr("导出证据")
             enabled: !card.controller.exporting
             busy: card.exportStarted && card.exportBusy
             onClicked: { card.controller.exportEvidence(); card.exportStarted = card.exportBusy }

@@ -107,20 +107,19 @@ QString CaptureValidationController::effectiveProfileStatus() const
 
 QString CaptureValidationController::actionLabel() const
 {
-    if (m_commandBusy)
-        return tr("处理中…");
+    // No 「…」 on a button: while a command is on the wire, or a validation is
+    // stopping, the button keeps the label of the action under way and its
+    // turning ring (busy, bound in QML) shows the wait; it is disabled meanwhile.
     if (state() == QLatin1String("WAITING"))
         return tr("取消等待");
-    if (state() == QLatin1String("RECORDING"))
+    if (state() == QLatin1String("RECORDING") || state() == QLatin1String("STOPPING"))
         return tr("停止验证");
-    if (state() == QLatin1String("STOPPING"))
-        return tr("停止中…");
     if (m_host && m_host->formalCapturing())
         return tr("停止捕获");
     if (m_retriesExhausted)
         return tr("状态未确认");
     if (!m_profileLoaded || !m_statusLoaded)
-        return tr("正在确认状态…");
+        return tr("正在确认状态");
     if (m_host && m_host->candidateValidationEnabled())
         return tr("开始候选捕获");
     return effectiveProfileStatus() == kVerified ? tr("开始捕获") : tr("开始验证");

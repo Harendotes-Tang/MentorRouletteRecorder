@@ -51,7 +51,7 @@ void StatusCatalog::load(const QString &manifest)
 {
     QFile file(manifest);
     if (!file.open(QIODevice::ReadOnly)) {
-        // A build without game art has no manifest either: reminders read as plain text.
+        // Without the manifest no status has an icon: reminders read as plain text.
         qCInfo(lcStatuses) << "no status icon manifest at" << manifest;
         return;
     }
@@ -90,7 +90,7 @@ void StatusCatalog::load(const QString &manifest)
 QString StatusCatalog::sourceFor(const QString &file) const
 {
     // A player's own extracted icon first, then the build's embedded copy (the same order as
-    // RoleCatalog and JobCatalog); a build without game art has neither.
+    // RoleCatalog and JobCatalog); a build without game art has only the player's, if any.
     const QString localAppData = qEnvironmentVariable("LOCALAPPDATA");
     if (!localAppData.isEmpty()) {
         const QString user = QDir(localAppData).filePath(QStringLiteral("MentorRecorder/icons/") + file);

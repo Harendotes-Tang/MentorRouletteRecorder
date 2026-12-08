@@ -177,6 +177,9 @@ ColumnLayout {
                     readonly property var row: modelData.row
                     readonly property var note: row.content
                     readonly property bool macro: note.type === "macro"
+                    // A reminder in a language with status icons is StyledText with the icons of the
+                    // statuses it names (owner, 2026-12-06); any other is plain text, as a macro is.
+                    readonly property bool iconed: !macro && root.community.statusMarks(note.language).length > 0
                     readonly property string copyKey: note.id + "macro"
                     property bool expanded: false
 
@@ -226,15 +229,16 @@ ColumnLayout {
                         id: body
                         objectName: "floatingDutyNotesBody_" + entry.note.id
                         Layout.fillWidth: true
-                        // A reminder with the icons of the statuses it names (owner, 2026-12-06).
-                        // Its three lines end without an ellipsis, 「展开全文」 says there is more:
-                        // Qt draws StyledText icons in the wrong places in elided text.
-                        text: entry.macro ? entry.note.body
-                            : root.community.reminderText(entry.note, entry.note.body, font.pixelSize, true)
-                        textFormat: entry.macro ? Text.PlainText : Text.StyledText
+                        // With status icons, every piece the player wrote is escaped and its spacing
+                        // kept, which StyledText would fold (audit 2026-12-06, R2a-3). Its three lines
+                        // end without an ellipsis, 「展开全文」 says there is more: Qt draws StyledText
+                        // icons in the wrong places in elided text.
+                        text: !entry.iconed ? entry.note.body // markup: escaped player text + local status icons (withStatusIcons)
+                            : root.community.reminderText(entry.note, entry.note.body, font.pixelSize, true, true)
+                        textFormat: entry.iconed ? Text.StyledText : Text.PlainText
                         wrapMode: Text.Wrap
                         maximumLineCount: entry.expanded ? 2147483647 : 3
-                        elide: entry.expanded || !entry.macro ? Text.ElideNone : Text.ElideRight
+                        elide: entry.expanded || entry.iconed ? Text.ElideNone : Text.ElideRight
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fs(11)
                     }

@@ -6,7 +6,7 @@
 //   * each --mock-shared state shows its sentence and exactly its buttons;
 //   * no visible text on the card carries maintainer vocabulary, a wire token,
 //     a candidate's short id or the code itself;
-//   * a shared profile that records replaces the "正在重新校准" headline, the
+//   * a shared profile that records replaces the "正在校准当前游戏版本" headline, the
 //     progress rows and 清空校准进度 - unless it is provisional, which keeps
 //     the provisional wording;
 //   * 导入校准码 shows the Collector's refusal and closes on success;
@@ -212,8 +212,54 @@ private Q_SLOTS:
         QTRY_VERIFY(!ledPulse->property("running").toBool() && !stepPulse->property("running").toBool());
         scene.page->setVisible(true);
         QTRY_VERIFY(ledPulse->property("running").toBool() && stepPulse->property("running").toBool());
+
+        // Audit 2026-12-06, K2-3: a capture still starting reads nothing, so nothing says
+        // "calibrating now": no pulse, 待校准 on the node, as the summary's 等待开始校准.
+        // The chain's nodes are a JS array rebuilt with every status: its delegates, the value
+        // text and the LED pulse among them, are new items after each publish(), so they are
+        // looked up again rather than held.
+        const auto shown = [&scene](const char *name, const char *property) {
+            auto *found = scene.item(QString::fromLatin1(name));
+            return found ? found->property(property) : QVariant();
+        };
+        const auto pulsing = [&scene] {
+            auto *led = scene.item(QStringLiteral("captureChainLed_profile"));
+            auto *pulse = led ? findVisualItem(led, QStringLiteral("statusLedPulse")) : nullptr;
+            auto *step = scene.item(QStringLiteral("calibrationProgress_pop_seen"));
+            auto *stepRing = step ? findVisualItem(step, QStringLiteral("calibrationStepPulse")) : nullptr;
+            return pulse && stepRing && pulse->property("running").toBool() && stepRing->property("running").toBool();
+        };
+        const auto resting = [&scene] {
+            auto *led = scene.item(QStringLiteral("captureChainLed_profile"));
+            auto *pulse = led ? findVisualItem(led, QStringLiteral("statusLedPulse")) : nullptr;
+            auto *step = scene.item(QStringLiteral("calibrationProgress_pop_seen"));
+            auto *stepRing = step ? findVisualItem(step, QStringLiteral("calibrationStepPulse")) : nullptr;
+            return pulse && stepRing && !pulse->property("running").toBool() && !stepRing->property("running").toBool();
+        };
+        QTRY_COMPARE(shown("captureChainValue_profile", "text").toString(), QString::fromUtf8("校准中"));
+        capture.insert(QStringLiteral("state"), QStringLiteral("STARTING"));
+        publish();
+        QTRY_COMPARE(shown("captureChainValue_profile", "text").toString(), QString::fromUtf8("待校准"));
+        QTRY_VERIFY(resting());
+        QVERIFY(scene.text(QStringLiteral("captureChainSummary")).startsWith(QString::fromUtf8("等待开始校准")));
+
+        // Audit 2026-12-06, K4-2: DEGRADED is a running capture that has dropped something and
+        // keeps recording. It calibrates as RUNNING does: the instruction, the pulse, 校准中.
+        capture.insert(QStringLiteral("state"), QStringLiteral("DEGRADED"));
+        publish();
+        QTRY_COMPARE(shown("captureChainValue_profile", "text").toString(), QString::fromUtf8("校准中"));
+        QTRY_COMPARE(shown("captureHeroHeadline", "text").toString(), QString::fromUtf8("正在校准当前游戏版本"));
+        QTRY_VERIFY(pulsing());
+        QVERIFY(scene.text(QStringLiteral("captureChainSummary")).startsWith(QString::fromUtf8("正在校准")));
+        scene.app->recording()->refresh();
+        QTRY_VERIFY(scene.app->recording()->message().contains(QString::fromUtf8("照常完成随机任务")));
+        QVERIFY(!scene.app->recording()->message().contains(QString::fromUtf8("正在连接游戏")));
+        capture.insert(QStringLiteral("state"), QStringLiteral("RUNNING"));
+        publish();
+        QTRY_VERIFY(pulsing());
+
         scene.engine->rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
-        QTRY_VERIFY(!ledPulse->property("running").toBool() && !stepPulse->property("running").toBool());
+        QTRY_VERIFY(resting());
 
         progress.insert(QStringLiteral("pop_seen"), true);
         publish();
@@ -368,8 +414,10 @@ private Q_SLOTS:
         CardScene scene;
         QVERIFY(scene.open(QStringLiteral("verified"), 760));
         QTRY_VERIFY(scene.shared()->inUse());
-        QTRY_VERIFY(!scene.item(QStringLiteral("calibrationHeadline"))->property("text").toString()
-                         .contains(QString::fromUtf8("正在重新校准")));
+        // The shared profile's own sentence, not either headline of a local calibration
+        // (audit 2026-12-06, K4-3).
+        QTRY_COMPARE(scene.item(QStringLiteral("calibrationHeadline"))->property("text").toString(),
+                     QString::fromUtf8("正在用其他玩家分享的校准自动记录。"));
         QVERIFY(!scene.item(QStringLiteral("calibrationProgress_pop_seen"))->isVisible());
         QVERIFY(!scene.item(QStringLiteral("calibrationDiscardButton"))->isVisible());
         QVERIFY(!scene.item(QStringLiteral("sharedCalibrationHeadline"))->isVisible());

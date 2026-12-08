@@ -993,6 +993,49 @@ private Q_SLOTS:
         QTRY_VERIFY(view.item(QStringLiteral("calibrationBlockers")));
     }
 
+    // Audit 2026-12-06, K4-3: calibration armed while the game runs and no capture feeds it yet
+    // (WAITING, or OBSERVING beside a capture still starting) is not "calibrating now"; the card
+    // says what it waits for. K4-2: a DEGRADED capture runs and keeps recording, so it calibrates,
+    // and the recording sentence gives the instruction instead of 正在连接游戏.
+    void aCalibrationWithoutCaptureInputSaysItIsWaiting()
+    {
+        CalibrationBackend backend;
+        QJsonObject calibration = observingCalibration();
+        calibration.insert(QStringLiteral("state"), QStringLiteral("WAITING"));
+        backend.capture.insert(QStringLiteral("calibration"), calibration);
+        mr::AppController app(&backend, nullptr);
+        QTRY_COMPARE(app.calibration()->state(), QStringLiteral("WAITING"));
+
+        CalibrationView view;
+        QVERIFY2(view.openCard(app, 720), qPrintable(view.errors));
+        auto *headline = view.item(QStringLiteral("calibrationHeadline"));
+        auto *explanation = view.item(QStringLiteral("calibrationExplanation"));
+        QVERIFY(headline && explanation);
+        const QString waiting = QString::fromUtf8("等待游戏数据以开始校准");
+        QTRY_COMPARE(headline->property("text").toString(), waiting);
+        QCOMPARE(explanation->property("text").toString(),
+                 QString::fromUtf8("正在等待接收游戏数据。开始校准后会显示下一步，校准完成前暂时不能自动记录。"));
+
+        // OBSERVING beside a capture that is still starting waits the same way.
+        calibration.insert(QStringLiteral("state"), QStringLiteral("OBSERVING"));
+        backend.capture.insert(QStringLiteral("calibration"), calibration);
+        backend.capture.insert(QStringLiteral("state"), QStringLiteral("STARTING"));
+        app.refreshStatus();
+        QTRY_COMPARE(app.calibration()->state(), QStringLiteral("OBSERVING"));
+        QTRY_COMPARE(app.captureStatus().value(QStringLiteral("state")).toString(), QStringLiteral("STARTING"));
+        QCOMPARE(headline->property("text").toString(), waiting);
+
+        backend.capture.insert(QStringLiteral("state"), QStringLiteral("DEGRADED"));
+        app.refreshStatus();
+        QTRY_COMPARE(headline->property("text").toString(), QString::fromUtf8("正在校准当前游戏版本"));
+        QVERIFY(explanation->property("text").toString().contains(QString::fromUtf8("请照常完成一次随机任务")));
+        app.recording()->refresh();
+        QTRY_VERIFY2(app.recording()->message().contains(QString::fromUtf8("照常完成随机任务")),
+                     qPrintable(app.recording()->message()));
+        QVERIFY(!app.recording()->message().contains(QString::fromUtf8("正在连接游戏")));
+        verifyPlayerCopy(headline->property("text").toString());
+    }
+
     void retainedProgressDisplaysZoneLoadsWithoutInferringRelogin()
     {
         CalibrationBackend backend;
@@ -1054,13 +1097,23 @@ private Q_SLOTS:
         saveEvidence(frame, QStringLiteral("calibration-retained-progress.png"));
 
         // A newer entry updates the displayed time without changing the missing-exit guidance.
+        // Entering and leaving a duty are zone loads too: after a duty, the most recent zone
+        // load is the exit, not the load before the entry (audit 2026-12-06, K4-4).
         entry.insert(QStringLiteral("at_utc"), QStringLiteral("2026-09-14T00:30:00.000Z"));
         calibration.insert(QStringLiteral("events"), QJsonArray{entry, login});
         backend.capture.insert(QStringLiteral("calibration"), calibration);
         app.refreshStatus();
-        QTRY_VERIFY(times->property("text").toString().contains(localStamp(entry)));
+        QTRY_COMPARE(times->property("text").toString(),
+            QString::fromUtf8("最近检测到区域加载：%1\n最近检测到进本：%1").arg(localStamp(entry)));
         QVERIFY(view.item(QStringLiteral("calibrationBlockerText"))
             ->property("text").toString().contains(QString::fromUtf8("如果你已经出本")));
+        auto leave = ::event(QStringLiteral("duty_exit"), 6574991, QString::fromUtf8("离开副本"), true);
+        leave.insert(QStringLiteral("at_utc"), QStringLiteral("2026-09-14T00:45:00.000Z"));
+        calibration.insert(QStringLiteral("events"), QJsonArray{entry, login, leave});
+        backend.capture.insert(QStringLiteral("calibration"), calibration);
+        app.refreshStatus();
+        QTRY_COMPARE(times->property("text").toString(),
+            QString::fromUtf8("最近检测到区域加载：%1\n最近检测到进本：%2").arg(localStamp(leave), localStamp(entry)));
 
         // Older or empty snapshots do not leave the previous session's times on screen.
         calibration.insert(QStringLiteral("events"), QJsonArray{});

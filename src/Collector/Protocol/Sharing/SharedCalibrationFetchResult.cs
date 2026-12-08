@@ -152,8 +152,16 @@ public sealed record SharedCalibrationFetchResult(
     /// <summary>A fetch that sent nothing.</summary>
     public static SharedCalibrationFetchResult Disabled { get; } = Empty(SharedFetchStatus.Disabled);
 
+    /// <summary>
+    /// True when the fetch was stopped - cancelled, or the kill switch turned on - after its index had been read to the
+    /// end. <see cref="RevokedCodeSha256s"/> and <see cref="IndexEntries"/> are still that index's answer, and a revocation
+    /// is the only way a code in use learns it was withdrawn: dropped with the stop, while the attempt still started the
+    /// six-hour throttle, a revoked code went on recording after a restart (audit 2026-12-06, E-3).
+    /// </summary>
+    public bool StoppedAfterIndex { get; init; }
+
     /// <summary>True when an index was read to the end, so <see cref="RevokedCodeSha256s"/> is an answer, not an absence of one.</summary>
-    public bool IndexWasRead =>
+    public bool IndexWasRead => StoppedAfterIndex ||
         Status is SharedFetchStatus.Ok or SharedFetchStatus.NoneForBuild or SharedFetchStatus.CodesUnavailable;
 
     internal static SharedCalibrationFetchResult Empty(

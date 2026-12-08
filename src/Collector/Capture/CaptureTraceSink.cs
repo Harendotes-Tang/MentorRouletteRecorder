@@ -27,6 +27,10 @@ namespace MentorRecorder.Collector.Capture;
 /// <param name="Oodle">How the decompressor was obtained (<c>DEC-OODLE-01</c>).</param>
 /// <param name="Synthetic">True when the messages came from a fake source rather than a live capture.</param>
 /// <param name="PreexistingConnections">Connections already open, or null when the TCP table could not be read.</param>
+/// <param name="GameLaunchedJustNow">
+/// Whether <paramref name="PreexistingConnections"/> is 0 by rule because the game started moments before the
+/// trace (GameTrafficConnections.LaunchedJustNow) rather than measured; null when the rule was not applied.
+/// </param>
 public sealed record CaptureTraceHeader(
     DateTimeOffset StartedAtUtc,
     string? NpcapVersion,
@@ -36,7 +40,8 @@ public sealed record CaptureTraceHeader(
     string CollectorVersion,
     OodleMode Oodle,
     bool Synthetic,
-    int? PreexistingConnections = 0);
+    int? PreexistingConnections = 0,
+    bool? GameLaunchedJustNow = null);
 
 /// <summary>
 /// Writes a sanitized, opcode-level trace of a live capture as JSON Lines.
@@ -45,7 +50,11 @@ public sealed record CaptureTraceHeader(
 /// user-enabled, bounded and short-lived, and it records only what an opcode-level
 /// investigation needs. Per message that is: a sequence number, timestamps, a connection tag,
 /// the direction, the segment type, the opcode, the payload <em>length</em>, and a twelve
-/// character prefix of the payload's SHA-256.
+/// character prefix of the payload's SHA-256. With the opt-in duty-phase probe
+/// (<see cref="CaptureDutyPhaseProbe"/>), a message it recognises also carries a
+/// <c>duty_phase</c> object: the kind of combat clue, per-trace aliases in place of the NPC actors,
+/// and the few fields that clue needs (a director number, an effect sequence number, whether a
+/// target took damage); never an actor identifier and never a player.
 ///
 /// What it deliberately never writes:
 ///
@@ -238,6 +247,11 @@ public sealed class CaptureTraceSink : IDecodedMessageSink
                 // its context cannot be mistaken for a verified result.
                 ["live_capture_status"] = CaptureDiagnosticsSnapshot.LiveCaptureStatus,
             };
+
+            // Present only where the fresh-launch rule was applied (the validation round): true says the
+            // preexisting count above is 0 by that rule, not because the table held none (re-review
+            // 2026-12-06, RV-COL-3).
+            if (header.GameLaunchedJustNow is { } launchedJustNow) line["game_launched_just_now"] = launchedJustNow;
 
             // Present only when the probe was asked for, so a reader can tell from the first line
             // that this file also carries identity lines.

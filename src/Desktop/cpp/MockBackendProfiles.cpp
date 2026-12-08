@@ -513,36 +513,9 @@ QJsonObject MockBackend::assignRunsToProfile(const QJsonObject &payload, QString
             if (countsTowardsProgress(run))
                 ++contributing;
         }
-        // RunRepository.FindRegionMigrationDuplicate: twice in the batch first, then already in
-        // the target (under its profile or under nobody), by the same keys and compatibility.
-        const auto refuseDuplicate = [&](const QJsonValue &runId, const QJsonValue &matchingRunId) {
-            *errorDetails = {{QStringLiteral("run_id"), runId}, {QStringLiteral("matching_run_id"), matchingRunId}};
+        if (const QJsonObject duplicate = regionMigrationDuplicate(runs, region, profile->id); !duplicate.isEmpty()) {
+            *errorDetails = duplicate;
             return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "history.region.duplicate");
-        };
-        QHash<QString, QList<MigrationIdentity>> index;
-        for (const QJsonObject &run : std::as_const(runs)) {
-            const MigrationIdentity identity = migrationIdentity(run);
-            for (const QString &key : migrationKeys(identity)) {
-                QList<MigrationIdentity> &matches = index[key];
-                for (const MigrationIdentity &earlier : std::as_const(matches)) {
-                    if (migrationCompatible(identity, earlier))
-                        return refuseDuplicate(identity.runId, earlier.runId);
-                }
-                matches.append(identity);
-            }
-        }
-        for (const auto &value : std::as_const(m_runs)) {
-            const QJsonObject other = value.toObject();
-            const int owner = runProfileId(other);
-            if (index.isEmpty() || runRegion(other) != region || (owner != 0 && owner != profile->id))
-                continue;
-            const MigrationIdentity identity = migrationIdentity(other);
-            for (const QString &key : migrationKeys(identity)) {
-                for (const MigrationIdentity &selected : index.value(key)) {
-                    if (migrationCompatible(identity, selected))
-                        return refuseDuplicate(selected.runId, identity.runId);
-                }
-            }
         }
         const int baseline = profile->settings.baselineCompletedCount;
         if (previewRegion) {
@@ -607,6 +580,126 @@ QJsonObject MockBackend::assignRunsToProfile(const QJsonObject &payload, QString
             {QStringLiteral("run_ids"), moved},
             {QStringLiteral("action"), moving ? QStringLiteral("move_region") : QStringLiteral("assign_profile")},
             {QStringLiteral("idempotent_replay"), false}};
+}
+
+QJsonObject MockBackend::regionMigrationDuplicate(const QList<QJsonObject> &runs, const QString &region,
+                                                  int profileId) const
+{
+    // RunRepository.FindRegionMigrationDuplicate: twice among the moved runs first, then already
+    // in the target (under its profile or under nobody), by the same keys and compatibility.
+    const auto duplicate = [](const QJsonValue &runId, const QJsonValue &matchingRunId) {
+        return QJsonObject{{QStringLiteral("run_id"), runId}, {QStringLiteral("matching_run_id"), matchingRunId}};
+    };
+    QHash<QString, QList<MigrationIdentity>> index;
+    for (const QJsonObject &run : runs) {
+        const MigrationIdentity identity = migrationIdentity(run);
+        for (const QString &key : migrationKeys(identity)) {
+            QList<MigrationIdentity> &matches = index[key];
+            for (const MigrationIdentity &earlier : std::as_const(matches)) {
+                if (migrationCompatible(identity, earlier))
+                    return duplicate(identity.runId, earlier.runId);
+            }
+            matches.append(identity);
+        }
+    }
+    for (const auto &value : std::as_const(m_runs)) {
+        const QJsonObject other = value.toObject();
+        const int owner = runProfileId(other);
+        if (index.isEmpty() || runRegion(other) != region || (owner != 0 && owner != profileId))
+            continue;
+        const MigrationIdentity identity = migrationIdentity(other);
+        for (const QString &key : migrationKeys(identity)) {
+            for (const MigrationIdentity &selected : index.value(key)) {
+                if (migrationCompatible(identity, selected))
+                    return duplicate(selected.runId, identity.runId);
+            }
+        }
+    }
+    return {};
+}
+
+MockBackend::CharacterProfileEntry *MockBackend::assignAutomaticRunRegion(
+    const QJsonObject &before, QJsonObject &run, const QJsonObject &assignment, QJsonArray &changes,
+    QString *errorCode, QString *errorMessage, QJsonObject *errorDetails)
+{
+    // RunMutationService.InspectAutomaticRegionCorrection: one finished automatic record, neither
+    // imported history nor deleted, that the correction does not leave in flight either.
+    if (before.value(QStringLiteral("source")).toString() != QLatin1String("AUTO_NETWORK")
+        || before.value(QStringLiteral("import_metadata")).isObject() || isSoftDeleted(before)
+        || readsAsInFlight(before) || readsAsInFlight(run)) {
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "mutation.automatic_region.needs_finished");
+        return nullptr;
+    }
+    const QString region = assignment.value(QStringLiteral("region")).toString();
+    const QString from = runRegion(before);
+    if (region == from || (region != QLatin1String("CN") && region != QLatin1String("TC")
+                           && region != QLatin1String("GLOBAL"))) {
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "history.region.different_target");
+        return nullptr;
+    }
+    // InspectRegionDestination: the target character, of the target region, holding no copy of it.
+    CharacterProfileEntry *profile = findProfile(assignment.value(QStringLiteral("profile_id")).toInt());
+    if (!profile) {
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_NOT_FOUND"), "profile.not_found");
+        return nullptr;
+    }
+    if (profile->region != region) {
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "profile.region_mismatch");
+        return nullptr;
+    }
+    if (const QJsonObject duplicate = regionMigrationDuplicate(QList<QJsonObject>{run}, region, profile->id);
+        !duplicate.isEmpty()) {
+        if (errorDetails)
+            *errorDetails = duplicate;
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "history.region.duplicate");
+        return nullptr;
+    }
+    const int owner = runProfileId(before);
+    changes.append(QJsonObject{{QStringLiteral("field"), QStringLiteral("region")},
+                               {QStringLiteral("old_value"), from},
+                               {QStringLiteral("new_value"), region}});
+    changes.append(QJsonObject{{QStringLiteral("field"), QStringLiteral("profile_id")},
+                               {QStringLiteral("old_value"), owner > 0 ? QJsonValue(owner) : QJsonValue(QJsonValue::Null)},
+                               {QStringLiteral("new_value"), profile->id}});
+    run.insert(QStringLiteral("region"), region);
+    run.insert(QStringLiteral("profile_id"), profile->id);
+    return profile;
+}
+
+bool MockBackend::automaticRegionBaselineAccepted(const CharacterProfileEntry &profile, const QJsonObject &assignment,
+                                                  const QJsonObject &run, QString *errorCode,
+                                                  QString *errorMessage)
+{
+    // RunMutationService.ValidateRegionBaseline, which FinishAutomaticRegionCorrection runs after
+    // the no-change and in-flight refusals (review RV-CPP L-2): the baseline the player saw when
+    // picking the character, at most the one completion this record adds to its progress, and a
+    // total the progress can still hold.
+    const int baseline = profile.settings.baselineCompletedCount;
+    const int overlap = assignment.value(QStringLiteral("baseline_overlap")).toInt(-1);
+    if (assignment.value(QStringLiteral("expected_baseline")).toInt(-1) != baseline) {
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_REVISION_CONFLICT"), "history.region.baseline_changed");
+        return false;
+    }
+    const int contributing = countsTowardsProgress(run) ? 1 : 0;
+    if (overlap < 0 || overlap > qMin(baseline, contributing)) {
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "history.region.invalid_overlap");
+        return false;
+    }
+    // The character's completions once the record is filed under it, as the Collector counts them
+    // after the commit: the ones it holds already, and this record when it counts.
+    qint64 completed = contributing;
+    for (const auto &value : std::as_const(m_runs)) {
+        const QJsonObject other = value.toObject();
+        if (runProfileId(other) == profile.id
+            && other.value(QStringLiteral("run_id")) != run.value(QStringLiteral("run_id"))
+            && countsTowardsProgress(other))
+            ++completed;
+    }
+    if (completed + (baseline - overlap) > std::numeric_limits<int>::max()) {
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "baseline.total_too_large");
+        return false;
+    }
+    return true;
 }
 
 } // namespace mr

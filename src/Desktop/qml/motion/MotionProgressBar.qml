@@ -24,7 +24,9 @@ Rectangle {
     // Easing.Bezier control points (x1, y1, x2, y2, 1, 1).
     property var easingCurve: [0.2, 0.7, 0.2, 1.0, 1.0, 1.0]
     readonly property bool indeterminate: ratio < 0
-    property real shownRatio: Math.max(0, Math.min(1, ratio))
+    // A ratio that is no number (done / total with total 0) shows an empty bar.
+    readonly property real targetRatio: isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0
+    property real shownRatio: targetRatio
     // 0..1 through the current indeterminate cycle.
     property real sweep: 0
     readonly property bool gliding: glide.running
@@ -53,8 +55,17 @@ Rectangle {
     }
 
     Behavior on shownRatio {
+        id: glideBehavior
         enabled: root.animated && root.duration > 0 && root.presentable && !root.indeterminate
         NumberAnimation { id: glide; duration: root.duration; easing.type: Easing.Bezier; easing.bezierCurve: root.easingCurve }
+    }
+    // Disabling a Behavior alone leaves its current job running. Enter the
+    // static state after it is disabled, so the bound value takes effect now.
+    StateGroup {
+        states: State {
+            when: !glideBehavior.enabled
+            PropertyChanges { root.shownRatio: root.targetRatio }
+        }
     }
     NumberAnimation {
         id: band

@@ -142,7 +142,7 @@ MotionDialog {
             }
             AppButton {
                 objectName: "historyAssignCharacterConfirm"
-                text: Runtime.app.historyBatchRunning ? qsTranslate("HistoryPage", "正在处理…") : qsTr("确认修改")
+                text: qsTr("确认修改")
                 busy: Runtime.app.historyBatchRunning
                 variant: "primary"
                 enabled: !Runtime.app.historyBatchRunning && dialog.checkedCount > 0 && dialog.target !== 0

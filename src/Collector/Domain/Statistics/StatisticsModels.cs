@@ -34,7 +34,27 @@ public sealed record TrendBucket(DateTimeOffset StartUtc, int CompletedCount, Da
 /// </summary>
 /// <param name="Granularity">Bucket width.</param>
 /// <param name="Buckets">Buckets, oldest first.</param>
-public sealed record TrendSeries(TrendGranularity Granularity, IReadOnlyList<TrendBucket> Buckets);
+/// <param name="TimeZoneUnresolved">
+/// The request named a trend zone this Collector cannot resolve, so the buckets were cut in the
+/// display zone in force instead (<see cref="TrendCalendar.Unresolved"/>).
+/// </param>
+public sealed record TrendSeries(
+    TrendGranularity Granularity, IReadOnlyList<TrendBucket> Buckets, bool TimeZoneUnresolved = false);
+
+/// <summary>
+/// The calendar a dashboard request asked its trend to be cut in, as the Collector resolved it
+/// (contracts/ipc-v1.schema.json, StatsRequest.trend_time_zone).
+/// </summary>
+/// <param name="Zone">The zone the buckets are cut in; null keeps the legacy UTC days.</param>
+/// <param name="Unresolved">
+/// The request named a zone this Collector cannot resolve: <paramref name="Zone"/> is then the
+/// display zone in force, and the reply says so.
+/// </param>
+public sealed record TrendCalendar(TimeZoneInfo? Zone, bool Unresolved = false)
+{
+    /// <summary>No zone requested: the legacy series cut at UTC midnight.</summary>
+    public static TrendCalendar Utc { get; } = new(Zone: null); // Named: a bare null would bind to the copy constructor.
+}
 
 /// <summary>
 /// One region's achievement, independent of date, duty and job listing filters: the numbers of the

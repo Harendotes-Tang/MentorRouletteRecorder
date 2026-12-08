@@ -35,7 +35,7 @@ public sealed partial class RunMutationService
         if (runs.Any(run => run.Region != source))
             throw CollectorException.BadRequest(CollectorTexts.HistoryRegionMixedSource(), "runs");
 
-        var profile = InspectRegionDestination(runs, region, profileId, transaction);
+        var profile = InspectRegionDestination(runs, region, profileId, transaction, yieldToLiveCapture: true);
         var ids = runs.Select(run => run.RunId).ToArray();
         var stats = new StatisticsRepository(_database, _settings, clock: _clock);
         var contributing = (int)stats.CountContributingCompleted(ids, transaction, source);
@@ -43,15 +43,18 @@ public sealed partial class RunMutationService
         return (new RunRegionMigrationPreview(source, contributing, profile.BaselineCompletedCount, targetCompleted), profile);
     }
 
+    /// <param name="yieldToLiveCapture">
+    /// True for a batch move and its preview; false for one record's correction, which never yields as a batch.
+    /// </param>
     private CharacterProfile InspectRegionDestination(MentorRun[] runs, Region region, long profileId,
-        SqliteTransaction transaction)
+        SqliteTransaction transaction, bool yieldToLiveCapture)
     {
         var profile = _settings.Profiles.Find(profileId, transaction)
             ?? throw new CollectorException(ErrorCodes.NotFound, CollectorTexts.ProfileNotFound(), field: "profile_id");
         if (profile.Region != region)
             throw CollectorException.BadRequest(CollectorTexts.ProfileRegionMismatch(), "profile_id");
 
-        if (_runs.FindRegionMigrationDuplicate(runs, region, profileId, transaction) is { } duplicate)
+        if (_runs.FindRegionMigrationDuplicate(runs, region, profileId, transaction, yieldToLiveCapture) is { } duplicate)
             throw new CollectorException(ErrorCodes.BadRequest, CollectorTexts.HistoryRegionDuplicate(),
                 new Dictionary<string, object?> { ["run_id"] = duplicate.RunId, ["matching_run_id"] = duplicate.MatchId },
                 field: "runs");
@@ -85,7 +88,8 @@ public sealed partial class RunMutationService
             throw CollectorException.BadRequest(CollectorTexts.MutationAutomaticRegionNeedsFinished(), "region_assignment");
         if (assignment.Region is not (Region.Cn or Region.Tc or Region.Global) || assignment.Region == before.Region)
             throw CollectorException.BadRequest(CollectorTexts.HistoryRegionDifferentTarget(), "region");
-        return InspectRegionDestination([candidate], assignment.Region, assignment.ProfileId, transaction);
+        return InspectRegionDestination([candidate], assignment.Region, assignment.ProfileId, transaction,
+            yieldToLiveCapture: false);
     }
 
     private void FinishAutomaticRegionCorrection(string runId, CharacterProfile profile, RunRegionMigration assignment,

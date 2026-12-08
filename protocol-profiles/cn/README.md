@@ -10,7 +10,9 @@
 > （[protocol-profile-format.md](../../docs/protocol-profile-format.md) §12）；没有收到时，
 > 离开副本的记录以 `UNKNOWN` 收尾并标记待复核（[state-machine.md](../../docs/state-machine.md) §3.10）。
 > `cn.2026.08.05.candidate.json` 与之并行，仅用于观测与副本内采样。
-> 其他国服版本仍由 `cn-unsupported.json` fail-closed。
+> 其他国服版本没有随包档案：以本档案的 `calibration` 段为模板做本机校准，或使用共享校准，完成之前 fail-closed
+> （[protocol-profile-format.md](../../docs/protocol-profile-format.md) §11）。`cn-unsupported.json` 只是占位，
+> 版本写作 `unknown`，不参与真实客户端的档案选择。
 
 ## 档案文件格式
 

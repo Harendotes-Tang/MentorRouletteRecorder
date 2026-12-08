@@ -150,6 +150,24 @@ QtObject {
         }
         return ""
     }
+    // Before login the recommended card is only Windows' route for the connection
+    // about to open, and the client's web connections at the title screen are not the
+    // game's own traffic. A game connection is on the card read when the measured path
+    // puts connections there and, from a Collector that counts them
+    // (network_path.game_traffic_connections), some are the game's own. Without a
+    // measured path (an older Collector) the recommendation is all there is (audit
+    // 2026-12-06, K2-2).
+    readonly property bool gameConnectionOnReadCard: {
+        const path = chain.capture.network_path
+        if (!path)
+            return true
+        if (chain.pathKind !== "SELECTED_INTERFACE" && chain.pathKind !== "MULTIPLE_INTERFACES")
+            return false
+        if (typeof path.selected_interface_connections !== "number" || path.selected_interface_connections <= 0)
+            return false
+        return path.game_traffic_connections === undefined
+            || (typeof path.game_traffic_connections === "number" && path.game_traffic_connections > 0)
+    }
     readonly property int captureOpenFailures: chain.capture.network_path
         && typeof chain.capture.network_path.capture_open_failures === "number"
         ? chain.capture.network_path.capture_open_failures : 0
@@ -215,6 +233,17 @@ QtObject {
     readonly property bool adapterPickerShown: chain.adapterChoiceOffered && !chain.staleNoticeShown
     readonly property bool silent: Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent
                                    || Runtime.app.recording.silent
+    // Some of the game's connections were already open when the reader started on their
+    // card, and they are not read until the player logs in again, even while other
+    // connections decode. The Collector's only signal for it is the warning
+    // capture.warning.preexisting (audit 2026-12-06, K2-1); a silent capture and a running
+    // recovery say it in their own words. It is the page's verdict only once game data has
+    // been decoded in this session (App.captureConnectionsUnread): before login nothing can be
+    // missed, and the warning is then a line in 后台服务提示 (review RV-QML-2).
+    readonly property string unreadConnectionsText:
+        String(Theme.live(Runtime.app.captureUnreadConnectionsWarning) || "")
+    readonly property bool connectionsUnread: Runtime.app.captureConnectionsUnread === true
+        && !chain.recovering && !chain.silent && chain.unreadConnectionsText.length > 0
     readonly property string pathRecoveryState: chain.capture.path_recovery
         ? String(chain.capture.path_recovery.state || "") : ""
     readonly property bool recovering: Runtime.app.recording.recovering
@@ -294,7 +323,8 @@ QtObject {
                 return [qsTr("请在「本机校准」中核对结果"), "bad"]
             if (chain.calibrationState === "BLOCKED")
                 return [qsTr("校准遇到问题，请查看「本机校准」"), "bad"]
-            return [chain.calibrationState === "OBSERVING" && chain.capture.state === "RUNNING"
+            // DEGRADED keeps recording, so it calibrates as RUNNING does (audit 2026-12-06, K4-2).
+            return [chain.calibrationState === "OBSERVING" && Runtime.app.capturing
                     ? qsTr("正在校准 · 进度见「本机校准」")
                     : qsTr("等待开始校准 · 进度见「本机校准」"), "bad"]
         }
@@ -334,6 +364,9 @@ QtObject {
         // Listening, but not on the card the game uses: not ready, not failed.
         if (chain.listeningElsewhere)
             return [qsTr("游戏使用的网卡暂时无法监听，正在监听另一张网卡 · 见上方说明"), "warn"]
+        // Listening, but some of the game's connections cannot be read until a new login.
+        if (chain.connectionsUnread)
+            return [qsTr("部分游戏连接读不到，进出副本可能漏记 · 见上方说明"), "warn"]
         return [qsTr("游戏、驱动、网卡和版本支持均已就绪"), "ok"]
     }
     readonly property var summaryLine: chain.summary()
@@ -370,7 +403,8 @@ QtObject {
     function adapterTone() {
         if (chain.recovering)
             return "off"
-        if (chain.adapterStale || chain.silent || chain.adapterChoiceOffered || chain.listeningElsewhere)
+        if (chain.adapterStale || chain.silent || chain.adapterChoiceOffered || chain.listeningElsewhere
+                || chain.connectionsUnread)
             return "warn"
         // Every card of the plan failed to open.
         if (chain.noAdapterOpens)
@@ -393,8 +427,10 @@ QtObject {
         if (chain.calibrating)
             return chain.calibrationState === "READY" ? qsTr("待核对")
                  : chain.calibrationState === "BLOCKED" ? qsTr("需要处理")
-                 // Nothing is being observed until the game runs.
-                 : chain.gameRunning ? qsTr("校准中") : qsTr("待校准")
+                 // Nothing is observed until the game runs and the capture reads it: the
+                 // same split as the summary's 正在校准 / 等待开始校准 (audit 2026-12-06, K2-3).
+                 : chain.calibrationState === "OBSERVING" && chain.gameRunning && Runtime.app.capturing
+                 ? qsTr("校准中") : qsTr("待校准")
         if (chain.profileStatus === "")
             return qsTr("检查中")
         if (chain.buildUnknown)
@@ -474,11 +510,13 @@ QtObject {
                  : chain.listeningElsewhere ? qsTr("游戏使用的网卡打不开，正在监听这一张")
                  : chain.noAdapterOpens ? qsTr("所有网卡都没能打开")
                  : chain.adapterPickerShown ? qsTr("请在下方选择网卡")
+                 : chain.connectionsUnread ? qsTr("部分游戏连接读不到")
                  : Runtime.app.captureSettings.adapter_id ? qsTr("已保存网卡偏好")
                  : chain.silent ? ""
                  // The FF14 connection is claimed only for the card the
-                 // Collector recommends (audit 2026-12-02, K2-1).
-                 : chain.adapterRow && chain.adapterRow.recommended === true
+                 // Collector recommends (audit 2026-12-02, K2-1), and only once a
+                 // game connection is measured on it (audit 2026-12-06, K2-2).
+                 : chain.adapterRow && chain.adapterRow.recommended === true && chain.gameConnectionOnReadCard
                  ? qsTr("自动选择（有 FF14 连接）") : qsTr("自动选择"),
             tone: chain.adapterTone()
         },

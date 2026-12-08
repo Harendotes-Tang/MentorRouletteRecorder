@@ -96,7 +96,7 @@ inline bool isConfirmedMentor(const QJsonObject &run)
 }
 
 /// Mirrors StatisticsRepository.IsAttempt: an entry time proves the attempt. Without
-/// one - imported history, a hand-entered record (1d16faa) or a corrected capture
+/// one - imported history, a hand-entered record (76095f0) or a corrected capture
 /// (D1-2, audit 2026-11-03) - a known result other than CANCELLED_BEFORE_ENTRY stands
 /// in for it.
 inline bool hasEntered(const QJsonObject &run)
@@ -110,6 +110,16 @@ inline bool hasEntered(const QJsonObject &run)
 inline bool isSoftDeleted(const QJsonObject &run)
 {
     return run.value(QStringLiteral("soft_deleted")).toBool(false);
+}
+
+/// RunMutationRules.ReadsAsInFlight: an automatic run still in flight - UNKNOWN, no end,
+/// not pending review - which every statistic and the review list leave out.
+inline bool readsAsInFlight(const QJsonObject &run)
+{
+    return run.value(QStringLiteral("source")).toString() == QLatin1String("AUTO_NETWORK")
+           && run.value(QStringLiteral("result")).toString() == QLatin1String("UNKNOWN")
+           && !run.value(QStringLiteral("ended_at_utc")).isString()
+           && !run.value(QStringLiteral("pending_review")).toBool(false);
 }
 
 /// A JSON number when \a defined, JSON null otherwise. Undefined statistics

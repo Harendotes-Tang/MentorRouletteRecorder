@@ -311,15 +311,6 @@ QStringList CalibrationController::blockers() const
     return out;
 }
 
-QStringList CalibrationController::blockerKeys() const
-{
-    QStringList out;
-    out.reserve(m_blockers.size());
-    for (qsizetype i = 0; i < m_blockers.size(); ++i)
-        out.append(m_blockerRefs.value(i).toMap().value(QStringLiteral("key")).toString());
-    return out;
-}
-
 QVariantList CalibrationController::events() const
 {
     QVariantList out;
@@ -328,7 +319,7 @@ QVariantList CalibrationController::events() const
         QVariantMap event = value.toMap();
         // The legacy kind identifies a zone load cluster, which does not prove a login.
         const QVariant ref = event.value(QStringLiteral("kind")).toString() == QLatin1String("login")
-            ? QVariant(collector_text::textRef("calibration.event.login"))
+            ? QVariant(collector_text::textRef("calibration.event.zone_load"))
             : event.value(QStringLiteral("label_ref"));
         if (ref.isValid() && !ref.isNull())
             event.insert(QStringLiteral("label"),

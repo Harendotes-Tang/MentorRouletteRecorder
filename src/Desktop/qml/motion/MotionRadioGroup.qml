@@ -29,7 +29,8 @@ Item {
     property bool interactive: true
     // True: a choice also writes `currentIndex` (only for a host that does not bind it).
     property bool autoToggle: false
-    // Ring drawn around the chosen row while the group has the keyboard focus.
+    // Ring drawn around the chosen row (the first row while none is chosen)
+    // while the group has the keyboard focus.
     property color focusColor: "#8ab4f8"
     property alias font: fontProbe.font
     property real rowHeight: 30
@@ -93,6 +94,7 @@ Item {
     // Single moving outline (slideOutline only).
     Rectangle {
         id: slidingOutline
+        objectName: "motionRadioOutline"
         visible: root.slideOutline && root.currentIndex >= 0 && root.currentIndex < root.model.length
         z: 2
         width: root.width
@@ -103,8 +105,15 @@ Item {
         border.width: root.outlineWidth
         y: root.currentIndex * (root.rowHeight + root.rowSpacing)
         Behavior on y {
+            id: outlineSlide
             enabled: root.plays
             NumberAnimation { duration: root.duration + 60; easing.type: Easing.OutCubic }
+        }
+        // A disabled Behavior leaves its running animation going; the still
+        // state puts the outline on its row at once.
+        states: State {
+            when: !outlineSlide.enabled
+            PropertyChanges { slidingOutline.y: root.currentIndex * (root.rowHeight + root.rowSpacing) }
         }
     }
 
@@ -118,8 +127,13 @@ Item {
             // 0 = idle, 1 = chosen; every chosen-dependent visual follows it.
             property real grade: chosen ? 1 : 0
             Behavior on grade {
+                id: gradeBehavior
                 enabled: root.plays
                 NumberAnimation { duration: root.duration; easing.type: Easing.OutCubic }
+            }
+            states: State {
+                when: !gradeBehavior.enabled
+                PropertyChanges { row.grade: row.chosen ? 1 : 0 }
             }
 
             y: index * (root.rowHeight + root.rowSpacing)
@@ -131,14 +145,19 @@ Item {
             Accessible.checked: row.chosen
             Accessible.onPressAction: root.choose(row.index)
 
+            // Around the chosen row, or the first row while none is chosen
+            // (with `currentIndex` -1, Up and Down choose it), so the focus
+            // always shows.
             Rectangle {
+                objectName: "motionRadioFocus"
                 anchors.fill: parent
                 anchors.margins: -3
                 radius: root.rowRadius + 3
                 color: "transparent"
                 border.width: 2
                 border.color: root.focusColor
-                visible: root.activeFocus && row.chosen
+                visible: root.activeFocus && (row.chosen || (row.index === 0
+                    && (root.currentIndex < 0 || root.currentIndex >= root.model.length)))
             }
 
             Rectangle {

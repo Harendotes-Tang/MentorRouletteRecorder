@@ -90,9 +90,10 @@ completed_count = COUNT(*) WHERE
 成就目标、基数与进度按**角色档案**独立计算（[data-model.md](data-model.md) §4）：每个档案属于一个服务区服，
 有自己的目标与基数；下面公式中的记录必须属于同一个档案（`mentor_runs.profile_id`）。未分配给任何档案的记录
 （`profile_id IS NULL`）不计入任何档案的进度，但仍计入所在区服的次数类统计。日期、职业、副本等列表筛选
-不改变档案的全生命周期进度；改动记录的归属不会改动任何档案的基数。唯一的例外是把记录迁移到另一个区服
-（`BatchMutateRuns` 的 `move_region`）：确认「已包含在目标起始次数中」的通关数从**目标**档案的基数中扣除，
-来源档案的基数不变，需要时由用户在「设置 › 成就」中自行调整。
+不改变档案的全生命周期进度；改动记录的归属不会改动任何档案的基数。例外是把记录迁移到另一个区服，有两条途径：
+`BatchMutateRuns` 的 `move_region`（手动补录与导入记录，可多条），以及 `CorrectRun.changes.region_assignment`
+（一条已结束的自动记录，`baseline_overlap` 取 0 或 1）。两者都把确认「已包含在目标起始次数中」的通关数从**目标**档案的
+基数中扣除，并追加一条基数审计；来源档案的基数不变，需要时由用户在「设置 › 成就」中自行调整。
 
 - `DashboardStats.profiles` 列出全部区服的全部档案及各自的进度，不受任何筛选影响。
 - `DashboardStats.achievements` 仍按区服各给一项，取该区服**当前档案**的数值，并附 `profile_id`、
@@ -158,7 +159,8 @@ achievement_progress =
 - `pending_review` 不参与本口径：结果为 `COMPLETED` 而待复核的记录（例如生成它的校准事后被撤下，见 §12）
   照常计入进度；结果为 `UNKNOWN` 的待复核记录在用户确认通关之前不计入，因为它不是 `COMPLETED`。
 - 成就进度**不受 `RunFilter` 的时间范围影响**，始终采用全量口径。
-  仪表盘上的「本周」与「本月」卡片使用 `completed_count`，而非 `achievement_progress`。
+  仪表盘上的「近 7 天」「近 30 天完成」是按日完成趋势最后 7／30 个桶的 `completed_count` 之和（§12.1），
+  而非 `achievement_progress`。
 
 ## 5. 剩余次数 `remaining`
 
@@ -239,7 +241,8 @@ avg_duration_ms = AVG(duration_ms) WHERE
 
 ## 10. 副本统计 `GetDungeonStats`
 
-- **按副本身份聚合**，不按 `duty_name` 聚合，因为名称可能随版本或语言变化。
+- **按（区服，副本身份）聚合**，不按 `duty_name` 聚合，因为名称可能随版本或语言变化。区服是聚合键的一部分
+  （`DungeonStatsRow.region`）：选「全部区服」时，同一 `content_id` 在国服与国际服各有记录会得到两行。
   报文中带有 `content_id` 时按其聚合；仅观察到区域时，若本地副本表里该区域**只对应一个副本**
   （`DutyCatalog.FindUniqueByTerritory`，只查该记录所属区服），就按那个副本的 `content_id` 聚合，
   与观察到内容编号的记录归入**同一行**；该区域对应多个副本（国服 632 个区域中有 21 个）时无法断定是哪一个，
@@ -256,9 +259,11 @@ avg_duration_ms = AVG(duration_ms) WHERE
   因此从副本统计点进历史列表看到的记录集与统计行一致（`RunFilterSql.AddContentIds`）。
   返回 `content_id: null` 的行（「未知副本」与同一区域对应多个副本的行）没有可用于筛选的副本标识，
   桌面端点击这类行时不跳转，只提示历史记录无法单独列出它们；职业统计中 `job_id` 为空的行同理。
-- `content_id` 与 `territory_id` **均**为 NULL 的记录聚成**一行**，
+- 同一区服中 `content_id` 与 `territory_id` **均**为 NULL 的记录聚成**一行**，
   `content_id = null`，`duty_name = "未知副本"`。`territory_id` 在本地副本表中查不到的记录没有可用的副本身份，
-  同样归入这一行，因此统计中只有一行「未知副本」。用户把副本更正为「未知副本」时，
+  同样归入这一行，因此每个区服最多一行这样的「未知副本」。
+  带有本地副本表中查不到的 `content_id` 的记录（例如副本表版本之后新增的副本）按该 `content_id` 单独成行，
+  组内没有记录写有名称时，名称同样显示为「未知副本」，但它有 `content_id`，不是上述无副本身份的一行。用户把副本更正为「未知副本」时，
   记录观测到的 `territory_id` 随之清空（撤销时恢复，见 [data-model.md](data-model.md) §1），
   该记录因此归入这一行，不会再按区域算回原来的副本。
 - 每行输出 `attempt_count`、`completed_count`、`completion_rate`、`avg_duration_ms`，
@@ -277,7 +282,8 @@ avg_duration_ms = AVG(duration_ms) WHERE
 ## 11. 职业统计 `GetJobStats`
 
 - **按 `job_id` 聚合**。
-- `job_id IS NULL` 自成一类，`job_name = "未知"`，**绝不并入任何具体职业**，
+- `job_id IS NULL` 自成一类，`job_name = "未知"`，**绝不并入任何具体职业**；映射表中查不到的 `job_id`
+  按编号单独成行，名称同样为「未知」、`role = UNKNOWN`，不与 `job_id IS NULL` 的一行合并，
   非零未知项在桌面图表中保留；未知／未识别占位项为 0 时隐藏，已知零值项目保留。
 - 每行输出与 §10 相同，并附加 `role`。`role` 由 `job_id` 推导，未知职业的 `role = UNKNOWN`。
 - 桌面端的细分职能显示优先采用已知职能组和职业编号；编号不可用时，可由本地职业表中精确、无歧义的完整职业名称补出类别。
@@ -354,8 +360,23 @@ avg_duration_ms = AVG(duration_ms) WHERE
 没有可确认副本身份的记录归入未识别，不根据名称或随机任务编号猜测。
 
 `GetDashboardStats` 同时返回一条完成趋势序列。请求可带
-`trend_granularity`（`day` / `week` / `month`，默认 `day`）及 `trend_time_zone`。桌面传入当前显示时区；
-省略 `trend_time_zone` 的调用使用 UTC 日历。
+`trend_granularity`（`day` / `week` / `month`，默认 `day`）及 `trend_time_zone`，后者决定按哪个日历分桶：
+
+- 省略：按 UTC 日历分桶，应答不带 `start_day`（较早的调用方式）；
+- `null`：按采集服务当前的显示时区（`SetDisplayTimeZone`；跟随系统时即 Windows 中设置的本机时区，与
+  `QueryRunCalendarDays` 的日历相同）；
+- 时区标识（IANA 标识，如 `Asia/Tokyo`；Windows 标识同样可以解析）：按该时区。采集服务无法解析时（含空白标识）
+  不拒绝请求，按当前显示时区分桶，并在应答中置 `TrendSeries.time_zone_unresolved = true`。
+
+**完成趋势与「近 7 天」「近 30 天完成」按显示时区（设置 › 通用，「跟随系统」时为电脑的时区）划分日期**，与历史记录
+按显示时区确定日期的规则一致（2026-12-07 确定）。1.10.1-beta.3 及更早的版本按 UTC 日历分桶，UTC+8 当地 00:00 至 07:59
+完成的一场计入前一天的柱。桌面端跟随系统时发送 `null`，选定显示时区时发送该时区的标识。1.10.1-beta.3 及更早的采集服务
+不认识该字段，以 `ERR_BAD_REQUEST`（`ipc.field.unknown`）拒绝；桌面端随即不带该字段重发，并在本次连接内不再发送，
+此时趋势按 UTC 日历分桶，总览在完成趋势下方说明日期可能差一天。采集服务没能解析所选时区（`time_zone_unresolved`）、
+趋势改按其当前显示时区分桶时，总览同样加以说明。
+
+导出的 CSV 的 `date` 列同样取显示时区中的日期（[manual-correction.md](manual-correction.md) §10.1），但取的是进本时间
+（缺失时依次回退到匹配、结束时间），只有原站日期的导入记录该列为空；因此匹配与进本跨越零点的记录，CSV 与趋势的日期可能差一天。
 
 | 粒度 | 桶数 | 桶的起点 |
 |---|---|---|
@@ -374,11 +395,12 @@ avg_duration_ms = AVG(duration_ms) WHERE
 
 ### 时区与日期标签
 
-采集服务按请求时区的日历规则分桶，起点 `start_utc` 以 UTC 表达。指定时区的应答同时携带 `start_day`，
-桌面用它标注日期和对齐日、周、月图形。夏令时的边界按该时区当天的第一个时刻确定。
+采集服务按所用日历的规则分桶，起点 `start_utc` 以 UTC 表达。请求带 `trend_time_zone`（含 `null`）时，每个桶同时携带
+该日历中的日期 `start_day`，桌面用它标注日期和对齐日、周、月图形；不带 `start_day` 的旧序列按 `start_utc` 换算。
+夏令时的边界按该时区当天的第一个时刻确定。
 
-显示时区改变后，桌面重新请求趋势。仪表盘的「近 7 天完成」「近 30 天完成」累加按日趋势的最后 7／30 个桶，
-与历史记录按显示时区确定日期的规则一致。
+显示时区改变后，桌面重新请求趋势；跟随系统时，电脑的时区改变后同样重新请求。新的应答到达之前，原有的数字与柱保留，
+不先清零。仪表盘的「近 7 天」「近 30 天完成」累加按日趋势的最后 7／30 个桶。
 
 在 2026-09-04 之前，桌面端使用 `QueryRuns(page_size = 200)` 自行拉取一页已完成记录，
 再按**本地日期**分桶。该做法在记录超过 200 条时会静默截断，趋势图开始少计，
@@ -451,6 +473,10 @@ joined_in_progress_rate = null                （分母为 0）
 | 趋势：一条 `COMPLETED`，真实时间与合法原站日期全部未知 | 不进任何桶，但仍计入 `completed_count` |
 | 趋势：一条 `COMPLETED` 被软删除 | 不进任何桶 |
 | 趋势：一条 31 天前的 `COMPLETED` | 不在 `day` 序列里，但在 `month` 序列里 |
+| 趋势：显示时区为 UTC+8，一条 `COMPLETED` 的匹配时间为当地 01:00（UTC 前一天 17:00），`trend_time_zone = null` | 计入当地当天的桶；不带 `trend_time_zone` 时计入 UTC 前一天的桶 |
+| 趋势：`trend_time_zone` 为采集服务无法解析的标识 | 照常应答，按当前显示时区分桶，`time_zone_unresolved = true`，其余数字不变 |
+| 同一 `content_id` 在 CN 与 GLOBAL 各有一条记录，选「全部区服」 | 副本统计两行，`region` 分别为 `CN` 与 `GLOBAL` |
+| 一条计入进度的 `COMPLETED` 自动记录经 `CorrectRun.changes.region_assignment` 从 GLOBAL 更正到 CN 档案（基数 10），`baseline_overlap = 1` | CN 档案 `baseline = 9`、`achievement_progress` 不变，写入一条基数审计；GLOBAL 档案基数不变、进度减 1；记录 `manually_corrected = 1` |
 
 ## 14. 数值与展示
 

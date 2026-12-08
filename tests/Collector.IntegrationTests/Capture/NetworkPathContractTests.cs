@@ -12,6 +12,7 @@ public sealed class NetworkPathContractTests
     private static readonly string[] Whitelist =
     {
         "query_ipv4", "query_ipv6", "query_adapters", "ipv4_connections", "ipv6_connections",
+        "game_traffic_connections",
         "loopback_connections", "local_connections", "selected_interface_connections",
         "other_interface_connections", "unmapped_ipv4_connections", "matching_interfaces", "kind",
         "capture_interfaces", "candidate_interfaces", "capture_open_failures", "candidate_limit_reached",
@@ -58,6 +59,7 @@ public sealed class NetworkPathContractTests
             QueryAdapters = NetworkQueryStatus.Success,
             IPv4Connections = 16384,
             IPv6Connections = 16384,
+            GameTrafficConnections = 32768,
             LoopbackConnections = 32768,
             LocalConnections = 32768,
             SelectedInterfaceConnections = 16384,
@@ -81,6 +83,7 @@ public sealed class NetworkPathContractTests
     [Theory]
     [InlineData("ipv4_connections", 16384)]
     [InlineData("ipv6_connections", 16384)]
+    [InlineData("game_traffic_connections", 32768)]
     [InlineData("loopback_connections", 32768)]
     [InlineData("local_connections", 32768)]
     [InlineData("selected_interface_connections", 16384)]

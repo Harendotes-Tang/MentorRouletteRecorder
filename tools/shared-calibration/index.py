@@ -93,6 +93,11 @@ MAX_CODES_PER_ACCOUNT_BUILD = 3
 MAX_BUILDS_PER_ACCOUNT_DAY = 2
 CODE_EXTENSION = ".mrc"
 MIN_ACCOUNT_AGE = _dt.timedelta(days=30)
+# GitHub hands the Issues of a deleted account to its placeholder account "ghost" (id 10137, created
+# 2008). It would pass MIN_ACCOUNT_AGE as one identity shared by every deleted submitter, so no lane
+# accepts it (audit 2026-12-06, N1-3).
+DELETED_ACCOUNT_LOGIN = "ghost"
+DELETED_ACCOUNT_ID = 10137
 # How far past the submission's UTC date a build's own date may lie: a build is dated in its own time zone.
 BUILD_DATE_SLACK = _dt.timedelta(days=1)
 INDEX_FILE = "index.json"
@@ -281,6 +286,12 @@ def account_key(account_login: str | None, account_id: int | None) -> str:
     if not isinstance(account_login, str) or re.fullmatch(r"[A-Za-z0-9-]{1,39}", account_login) is None:
         raise ValueError("account_login is not a GitHub login")
     return "login:" + account_login.lower()
+
+
+def is_deleted_account(account_id: Any, account_login: Any) -> bool:
+    """True for GitHub's stand-in for a deleted account (DELETED_ACCOUNT_ID / DELETED_ACCOUNT_LOGIN)."""
+    return account_id == DELETED_ACCOUNT_ID or (
+        isinstance(account_login, str) and account_login.lower() == DELETED_ACCOUNT_LOGIN)
 
 
 # --------------------------------------------------------------------------- reading (client port)

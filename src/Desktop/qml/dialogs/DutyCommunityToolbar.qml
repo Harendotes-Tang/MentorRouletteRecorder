@@ -89,7 +89,7 @@ RowLayout {
         text: qsTr("导入")
         groups: [{ head: "", items: [
             { key: "public", icon: "globe", label: qsTr("从共享库挑选"), sub: qsTr("到「共享库」里勾选，再导入到本地") },
-            { key: "file", icon: "file-input", label: qsTr("导入文件…"), sub: qsTr("选一个之前导出的 .json 文件") }
+            { key: "file", icon: "file-input", label: qsTr("导入文件"), sub: qsTr("选一个之前导出的 .json 文件") }
         ] }]
         onPicked: key => key === "public" ? bar.store.tab = "public" : bar.store.importFile()
     }

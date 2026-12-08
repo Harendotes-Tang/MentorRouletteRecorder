@@ -222,12 +222,21 @@ $results | ConvertTo-Json -Compress
                 cwd=repository, check=True, capture_output=True, text=True).stdout.strip()
 
         git("init", "-q")
+        if subject.startswith("chore(release): "):
+            # A release commit writes its version's section (audit 2026-12-06, M-1).
+            self.write_release_section(repository, subject.removeprefix("chore(release): "))
+            git("add", "CHANGELOG.md")
         git("commit", "-q", "--allow-empty", "-m", subject)
         # The ledger stays out of the index, so the tree is clean and HEAD can be recorded in it.
         (repository / ".git" / "info").mkdir(exist_ok=True)
         (repository / ".git" / "info" / "exclude").write_text("scripts/\n", encoding="ascii")
         (repository / "scripts").mkdir()
         return repository, git
+
+    @staticmethod
+    def write_release_section(repository: Path, version: str) -> None:
+        (repository / "CHANGELOG.md").write_text(
+            f"# Changelog\n\n## [Unreleased]\n\n## [{version}] - 2026-12-05\n\n- released\n", encoding="utf-8")
 
     def package_statements(self, repository: Path, body: str) -> object:
         return self.run_script(REPO / "scripts/package.ps1", f"""
@@ -259,12 +268,42 @@ ConvertTo-Json -Compress -InputObject ([string]$refusal)
                     refusal = self.package_statements(repository, f"""
 $Version = {ps_literal(version)}
 $SkipVerify = [switch]${str(skip_verify).lower()}
+$AllowUnsuffixedVersion = [switch]$false
 $AllowReusedVersion = [switch]$false
-try {{ . ([scriptblock]::Create((Get-StatementRange '^\\$prereleaseRefusal\\s*=' '^if \\(\\$reusedVersionRefusal\\)' -Inclusive))) 6>$null }}
+try {{ . ([scriptblock]::Create((Get-StatementRange '^\\$releaseCommit\\s*=' '^if \\(\\$reusedVersionRefusal\\)' -Inclusive))) 6>$null }}
 catch {{ $refusal = $_.Exception.Message }}
 """)
                     if expected:
                         self.assertIn(expected, refusal)
+                    else:
+                        self.assertEqual("", refusal)
+
+    def test_the_preflight_refuses_a_number_the_clone_packaged_from_another_commit(self) -> None:
+        # RV-T1 (audit 2026-12-06): the verified package's line in scripts/released-versions.txt was lost
+        # before it was committed, the release commit was amended, and nothing stopped a second package of
+        # the same number. The clone's own record (in .git) still names the first commit.
+        if not shutil.which("git"):
+            self.skipTest("git is required")
+        with tempfile.TemporaryDirectory(prefix="mr ledger ") as directory:
+            repository, git = self.ledger_repository(directory, "chore(release): 9.9.9-beta.3")
+            head = git("rev-parse", "HEAD")
+            (repository / "scripts" / "released-versions.txt").write_text("# nothing spent\n", encoding="utf-8")
+            record = repository / ".git" / "mentor-recorder-released-versions.txt"
+            for recorded, expected in ((head, ""), ("b" * 40, "mentor-recorder-released-versions.txt"),
+                                       ("nonsense", "mentor-recorder-released-versions.txt")):
+                with self.subTest(recorded=recorded):
+                    record.write_text(f"# clone record\n9.9.9-beta.3 {recorded}\n", encoding="utf-8")
+                    refusal = self.package_statements(repository, """
+$Version = '9.9.9-beta.3'
+$SkipVerify = [switch]$false
+$AllowUnsuffixedVersion = [switch]$false
+$AllowReusedVersion = [switch]$false
+try { . ([scriptblock]::Create((Get-StatementRange '^\\$releaseCommit\\s*=' '^if \\(\\$reusedVersionRefusal\\)' -Inclusive))) 6>$null }
+catch { $refusal = $_.Exception.Message }
+""")
+                    if expected:
+                        self.assertIn(expected, refusal)
+                        self.assertIn("-AllowReusedVersion", refusal)
                     else:
                         self.assertEqual("", refusal)
 
@@ -371,7 +410,8 @@ try { Assert-ReleasedChangelogSectionsUnchanged 6>$null } catch { $refusal = $_.
             ledger = repository / "scripts" / "released-versions.txt"
             ledger.write_text("# spent\n", encoding="utf-8")
             (repository / "notes.txt").write_text("committed\n", encoding="utf-8")
-            git("add", "scripts/released-versions.txt", "notes.txt")
+            self.write_release_section(repository, "9.9.9-beta.3")
+            git("add", "scripts/released-versions.txt", "notes.txt", "CHANGELOG.md")
             git("commit", "-q", "-m", "chore(release): 9.9.9-beta.3")
             head = git("rev-parse", "HEAD")
             ledger.write_text(f"# spent\n9.9.9-beta.3 {head}\n", encoding="utf-8")
@@ -381,8 +421,9 @@ try { Assert-ReleasedChangelogSectionsUnchanged 6>$null } catch { $refusal = $_.
                     refusal = self.package_statements(repository, """
 $Version = '9.9.9-beta.3'
 $SkipVerify = [switch]$false
+$AllowUnsuffixedVersion = [switch]$false
 $AllowReusedVersion = [switch]$false
-try { . ([scriptblock]::Create((Get-StatementRange '^\\$prereleaseRefusal\\s*=' '^if \\(\\$reusedVersionRefusal\\)' -Inclusive))) 6>$null }
+try { . ([scriptblock]::Create((Get-StatementRange '^\\$releaseCommit\\s*=' '^if \\(\\$reusedVersionRefusal\\)' -Inclusive))) 6>$null }
 catch { $refusal = $_.Exception.Message }
 """)
                     if expected:
@@ -410,7 +451,8 @@ catch { $refusal = $_.Exception.Message }
         if not shutil.which("git"):
             self.skipTest("git is required")
         pathspecs = ["docs/", ":(exclude,icase)docs/diagrams/**", ":(exclude,icase)docs/plans/**",
-                     ":(exclude,icase)docs/reviews/**"]
+                     ":(exclude,icase)docs/reviews/**", ":(exclude,glob)docs/licenses/ocr/*.txt",
+                     ":(exclude,glob)docs/licenses/ocr/*.md", ":(exclude,glob)docs/licenses/ocr/*.rst"]
         source = (REPO / "scripts/package.ps1").read_text(encoding="utf-8-sig")
         copier = source[source.index("function Copy-TrackedDocumentation"):]
         copier = copier[:copier.index("\nfunction ")]
@@ -420,6 +462,18 @@ catch { $refusal = $_.Exception.Message }
                                  check=True, capture_output=True).stdout.decode("utf-8").split("\0")
         listed = (REPO / "scripts/package-docs.txt").read_text(encoding="utf-8").splitlines()
         self.assertEqual(sorted(path for path in tracked if path), sorted(path for path in listed if path))
+
+    def test_the_stale_tesseract_licence_texts_stay_in_the_repository_but_do_not_ship(self) -> None:
+        # The licence texts directly in docs/licenses/ocr/ belong to the Tesseract OCR that 1.7.0-beta.3
+        # replaced; no shipped component uses them. The pinned manifest beside them and local-ai/ still ship.
+        ocr = REPO / "docs/licenses/ocr"
+        stale = sorted(path.relative_to(REPO).as_posix() for path in ocr.iterdir()
+                       if path.is_file() and path.name != "dependency-manifest.json")
+        self.assertEqual(39, len(stale))
+        listed = set((REPO / "scripts/package-docs.txt").read_text(encoding="utf-8").splitlines())
+        self.assertEqual([], [path for path in stale if path in listed])
+        self.assertIn("docs/licenses/ocr/dependency-manifest.json", listed)
+        self.assertTrue(any(path.startswith("docs/licenses/ocr/local-ai/") for path in listed))
 
 
 if __name__ == "__main__":

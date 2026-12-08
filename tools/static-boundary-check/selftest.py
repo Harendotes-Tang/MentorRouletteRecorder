@@ -117,6 +117,19 @@ QML_SITE = "src/Desktop/qml/Sample.qml"
 PY_SITE = "tools/some-tool/sample.py"
 MORE_SAMPLES: tuple[tuple[str, str, str], ...] = (
     ("NET-007/gitcode-asset-hosts", 'const string Upload = "https://file-upload.gitcode.com/release/file";', DEFAULT_SITE),
+    # N2-2 (audit 2026-12-06): a GitCode host label joined to a host constant, or interpolated with it.
+    ("NET-007/gitcode-api-host", '    private const string MirrorApiHost = "api." + MirrorHost;', DEFAULT_SITE),
+    ("NET-007/gitcode-api-host", '        var api = $"api.{MirrorHost}";', DEFAULT_SITE),
+    ("NET-007/gitcode-asset-hosts", '    private const string MirrorAssetHost = "file-cdn." + MirrorHost;', DEFAULT_SITE),
+    ("NET-007/gitcode-asset-hosts", '        var upload = $"file-upload.{MirrorHost}";', DEFAULT_SITE),
+    ("NET-007/gitcode-upload-host", '    private const string UploadHost = "file." + MirrorHost;', DEFAULT_SITE),
+    ("NET-007/gitcode-upload-host", "    upload = f'file.{host}'", PY_SITE),
+    # RV-T2 (audit 2026-12-06): the same labels behind a scheme, as a whole URL is usually written.
+    ("NET-007/gitcode-api-host", '        var api = "https://api." + MirrorHost + "/api/v5";', DEFAULT_SITE),
+    ("NET-007/gitcode-asset-hosts", '        var cdn = new Uri("https://file-cdn." + mirrorHost + "/x");', DEFAULT_SITE),
+    ("NET-007/gitcode-asset-hosts", '        var upload = $"HTTPS://file-upload.{MirrorHost}/x";', DEFAULT_SITE),
+    ("NET-007/gitcode-upload-host", '        var upload = $"https://file.{MirrorHost}/upload";', DEFAULT_SITE),
+    ("NET-007/gitcode-upload-host", "    upload = 'https://file.' + host", PY_SITE),
     # N2-2 (audit 2026-11-26): the web login page, and the device and token endpoints built from a
     # host constant ("/login/device", "/login/oauth/access_token"), each caught on its own.
     ("NET-007/github-api-hosts", '        const string Login = "https://GitHub.com/login?return_to=x";', DEFAULT_SITE),
@@ -604,6 +617,9 @@ LOOK_ALIKES: tuple[tuple[str, str], ...] = (
     ('        [DllImport("kernel32.dll")] static extern bool Beep(); // see the Packet docs', DEFAULT_SITE),
     # NET-006 / NET-008 look-alikes: names that merely contain a network word.
     ("        var connected = InternetConnectionState(); var suffix = settings.DnsSuffix;", DEFAULT_SITE),
+    # NET-007's GitCode host labels count only as a host part joined to something (audit 2026-12-06,
+    # N2-2): a file name or an API path that starts with the same word does not.
+    ('        var backup = "file.bak" + suffix; var route = "api.v5" + path;', DEFAULT_SITE),
     ("        QLocalSocket *socket() const; m_client->socket()->flush();", "src/Desktop/cpp/Sample.cpp"),
     # NET-009/shell-commands matches a download command at command position only: prose,
     # comments, quoted text and identifiers that contain the words do not trip it.
@@ -765,6 +781,8 @@ COMMUNITY_GITHUB = "src/Collector/Community/CommunityGithub.cs"
 COMMUNITY_CONTROLLER = "src/Desktop/cpp/DutyCommunityController.cpp"
 DUTY_GENERATOR = "tools/duty-data-generator/generate.py"
 RELEASE_MIRROR = "tools/release-mirror/sync_release.py"
+# Builds the redirect target "https://file-cdn." + mirrorHost to test the update client (RV-T2).
+UPDATE_MIRROR_TESTS = "tests/Collector.UnitTests/Update/UpdateMirrorTests.cs"
 RULE_SCOPES: dict[str, dict[str, tuple[str, ...]]] = {
     "INJ-007": {"ignore_case_extensions": SCRIPT_TYPES,
                 "allow_paths": ("tools/package-verification/test_package_runtime_budget.py",
@@ -783,13 +801,13 @@ RULE_SCOPES: dict[str, dict[str, tuple[str, ...]]] = {
     "NET-003": {"ignore_case_extensions": SCRIPT_TYPES},
     "NET-006": {"ignore_case_extensions": SCRIPT_TYPES,
                 "allow_paths": (COMMUNITY_CLIENT, SHARED_CLIENT, SPEECH_CLIENT, UPDATE_CLIENT)},
-    "NET-007/shared-calibration-hosts": {"allow_paths": (SHARED_CLIENT, DUTY_GENERATOR),
+    "NET-007/shared-calibration-hosts": {"allow_paths": (SHARED_CLIENT,),
                                          "allow_path_prefixes": ("tools/shared-calibration/",)},
     "NET-007/github-content-hosts": {"allow_paths": (COMMUNITY_CLIENT, SHARED_CLIENT, UPDATE_CLIENT, DUTY_GENERATOR,
                                                      RELEASE_MIRROR),
                                      "allow_path_prefixes": ("tools/shared-calibration/",)},
     "NET-007/gitcode-api-host": {"allow_paths": (COMMUNITY_CLIENT, SHARED_CLIENT, UPDATE_CLIENT, RELEASE_MIRROR)},
-    "NET-007/gitcode-asset-hosts": {"allow_paths": (UPDATE_CLIENT, RELEASE_MIRROR)},
+    "NET-007/gitcode-asset-hosts": {"allow_paths": (UPDATE_CLIENT, UPDATE_MIRROR_TESTS, RELEASE_MIRROR)},
     "NET-007/gitcode-upload-host": {"allow_paths": (RELEASE_MIRROR,)},
     "NET-007/speech-host": {"allow_paths": (SPEECH_CLIENT,)},
     "NET-007/github-api-hosts": {"allow_paths": (COMMUNITY_GITHUB, COMMUNITY_CLIENT, COMMUNITY_CONTROLLER,
@@ -876,14 +894,17 @@ class Failure(Exception):
 
 
 def base_rules() -> dict:
-    """rules.json as configured, except that no allow marker is pinned.
+    """rules.json as configured, except that no allow marker is pinned and no directory is exempt
+    from TXT-001's markup reasons.
 
-    The real pins name files of the real repository; in a throwaway tree they would all be
-    reported missing, and every case would fail (or pass) for that reason alone. A case that
-    exercises markers pins its own.
+    The real pins and the real exemption (the vendored MotionKit) name files of the real
+    repository; in a throwaway tree they would all be reported missing or unused, and every case
+    would fail (or pass) for that reason alone. A case that exercises markers or exemptions sets
+    its own.
     """
     raw = json.loads(RULES_PATH.read_text(encoding="utf-8"))
     raw["allow_markers"] = []
+    raw.get("qml_plain_text", {}).pop("markup_exempt_prefixes", None)
     return raw
 
 
@@ -2059,6 +2080,51 @@ def cases() -> Iterable[tuple[str, callable]]:
                     expect_violation(root, f"GitCode API in {path}", "NET-007", "NET-007/gitcode-api-host")
         yield f"GitCode API allowance for {path} is {allowed}", gitcode_api_scope
 
+    # N2-2 (audit 2026-12-06): the update client builds its GitCode hosts from one constant. Its two
+    # allowances cover the hosts it builds; the upload host built the same way is refused, and so is
+    # a built host in a client that is not allowed it.
+    def update_client_builds_its_two_hosts() -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clean_tree(root)
+            plant(root, updates, '    private const string MirrorHost = "gitcode.com";\n'
+                  '    private const string MirrorApiHost = "api." + MirrorHost;\n'
+                  '    private const string MirrorAssetHost = "file-cdn." + MirrorHost;')
+            expect_clean(root, f"the GitCode API and attachment hosts built in {updates}")
+
+    yield "the update client may build the GitCode API and attachment hosts", update_client_builds_its_two_hosts
+
+    for path, line, variant in (
+        (updates, '    private const string UploadHost = "file." + MirrorHost;', "NET-007/gitcode-upload-host"),
+        (updates, '        var upload = $"file.{MirrorHost}";', "NET-007/gitcode-upload-host"),
+        (updates, '        var upload = "https://file." + MirrorHost;', "NET-007/gitcode-upload-host"),
+        (UPDATE_MIRROR_TESTS, '        var upload = "https://file." + mirrorHost;', "NET-007/gitcode-upload-host"),
+        (UPDATE_MIRROR_TESTS, '        var api = "https://api." + mirrorHost;', "NET-007/gitcode-api-host"),
+        (client, '    private const string MirrorAssetHost = "file-cdn." + MirrorHost;', "NET-007/gitcode-asset-hosts"),
+        ("src/Collector/Speech/OnlineSpeechClient.cs", '    private const string MirrorApiHost = "api." + MirrorHost;',
+         "NET-007/gitcode-api-host"),
+    ):
+
+        def built_host_is_refused(path: str = path, line: str = line, variant: str = variant) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                plant(root, path, line)
+                expect_violation(root, f"{line.strip()!r} in {path}", "NET-007", variant)
+
+        yield f"{variant} refuses {line.strip()!r} in {path}", built_host_is_refused
+
+    # The duty-data generator never named the calibration CDN; its dead allowance is gone (N2-2).
+    def generator_may_not_name_the_calibration_cdn() -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clean_tree(root)
+            plant(root, DUTY_GENERATOR, "MIRROR = 'https://cdn.jsdelivr.net/gh/owner/repo@main/'")
+            expect_violation(root, f"the calibration CDN in {DUTY_GENERATOR}", "NET-007",
+                             "NET-007/shared-calibration-hosts")
+
+    yield "the duty-data generator may not name the calibration CDN", generator_may_not_name_the_calibration_cdn
+
     # N2-2 (audit 2026-11-26): the authenticated GitHub endpoints - device login, the user and the
     # issue API - belong to the duty community client alone (docs/privacy-boundary.md section 8.7).
     # The other outbound clients, already NET-006-exempt, may not start talking to them.
@@ -2813,6 +2879,102 @@ def cases() -> Iterable[tuple[str, callable]]:
                 expect_clean(root, f"{text!r} in {site}")
 
         yield f"TXT-001 passes {text.splitlines()[1].strip()!r} in {site}", formatted_or_elsewhere_passes
+
+    # Audit 2026-12-06, N2-1: only PlainText settles a bound text. A rich format, a conditional one and a
+    # rich TextEdit need "// markup: <reason>" on the text: line; motion/ is no exception by default.
+    rich = "Text {\n    text: model.name\n    textFormat: Text.StyledText\n}"
+    for site, text, expected in (
+        ("src/Desktop/qml/Sample.qml", rich, [3]),
+        ("src/Desktop/qml/Sample.qml",
+         "TextEdit {\n    textFormat: cond ? TextEdit.RichText : TextEdit.PlainText\n    text: model.body\n}", [4]),
+        ("src/Desktop/qml/motion/MotionSample.qml", rich, [3]),
+        ("src/Desktop/qml/Sample.qml",
+         "Text {\n    text: model.name // markup: every piece is escaped\n    textFormat: Text.StyledText\n}", []),
+    ):
+
+        def rich_text_needs_a_reason(site: str = site, text: str = text, expected: list = expected) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                plant(root, site, text)
+                code, report = run_check(root)
+                found = [(v["file"], v["line"], v["rule_id"]) for v in report.get("violations", [])]
+                wanted = [(site, line, "TXT-001") for line in expected]
+                if code != (EXIT_VIOLATION if expected else EXIT_OK) or found != wanted:
+                    raise Failure(f"{text!r} in {site}: expected {wanted}, got {code}: {found} {report.get('errors')}")
+
+        yield (f"TXT-001 {'reports' if expected else 'passes'} {text.splitlines()[0]} "
+               f"{text.splitlines()[1].strip()!r} in {site}"), rich_text_needs_a_reason
+
+    # markup_exempt_prefixes lifts the reason rule, and only it, under a vendored directory; one whose
+    # directory is gone or that lifts nothing fails the run, like a stale allowance (audit 2026-12-06).
+    motion_rich = "src/Desktop/qml/motion/MotionSample.qml"
+    motion_plain = "src/Desktop/qml/motion/MotionPlain.qml"
+
+    def exempting(entries: object) -> dict:
+        raw = base_rules()
+        raw["qml_plain_text"] = {**raw["qml_plain_text"], "markup_exempt_prefixes": entries}
+        return raw
+
+    exempt_motion = [{"path_prefix": "src/Desktop/qml/motion/", "reason": "vendored kit, escaped by marked()"}]
+    for name, planted, expected in (
+        ("lifts a rich format in its directory", {motion_rich: rich}, []),
+        ("still reports an unformatted binding there", {motion_rich: rich, motion_plain: unformatted},
+         [(motion_plain, 3)]),
+        ("does not reach outside its directory", {motion_rich: rich, "src/Desktop/qml/Sample.qml": rich},
+         [("src/Desktop/qml/Sample.qml", 3)]),
+    ):
+
+        def exemption_scope(planted: dict = planted, expected: list = expected) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                for site, text in planted.items():
+                    plant(root, site, text)
+                code, report = run_check(root, exempting(exempt_motion))
+                found = [(v["file"], v["line"]) for v in report.get("violations", [])]
+                if code != (EXIT_VIOLATION if expected else EXIT_OK) or found != expected:
+                    raise Failure(f"exempt motion/ with {sorted(planted)}: expected {expected}, got {code}: "
+                                  f"{found} {report.get('errors')}")
+
+        yield f"the TXT-001 markup exemption {name}", exemption_scope
+
+    for name, planted in (("lifts nothing", {motion_plain: "Text {\n    text: model.name\n    textFormat: Text.PlainText\n}"}),
+                          ("names a directory that is gone", {})):
+
+        def stale_exemption(planted: dict = planted) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                for site, text in planted.items():
+                    plant(root, site, text)
+                code, report = run_check(root, exempting(exempt_motion))
+                errors = report.get("errors", [])
+                if code != EXIT_ERROR or not any("markup_exempt_prefixes" in error for error in errors):
+                    raise Failure(f"an exemption that {planted and 'lifts nothing' or 'is gone'}: expected exit 2 "
+                                  f"naming markup_exempt_prefixes, got {code}: {errors}")
+
+        yield f"a TXT-001 markup exemption that {name} fails the run", stale_exemption
+
+    for name, bad in (
+        ("not a list", {"path_prefix": "src/Desktop/qml/motion/", "reason": "r"}),
+        ("no reason", [{"path_prefix": "src/Desktop/qml/motion/"}]),
+        ("an empty reason", [{"path_prefix": "src/Desktop/qml/motion/", "reason": " - "}]),
+        ("an extra key", [{"path_prefix": "src/Desktop/qml/motion/", "reason": "r", "files": []}]),
+        ("a directory outside the check", [{"path_prefix": "src/Desktop/cpp/", "reason": "r"}]),
+        ("the whole checked directory", [{"path_prefix": "src/Desktop/qml/", "reason": "r"}]),
+        ("a prefix without '/'", [{"path_prefix": "src/Desktop/qml/motion", "reason": "r"}]),
+    ):
+
+        def malformed_exemption(bad: object = bad) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                plant(root, motion_rich, rich)
+                if run_check_with_rules(root, exempting(bad)) != EXIT_ERROR:
+                    raise Failure(f"markup_exempt_prefixes {bad!r}: expected exit 2 (unusable rules)")
+
+        yield f"markup_exempt_prefixes with {name} is refused as a rules error", malformed_exemption
 
     for name, remove in (
         ("the QML folder holds no .qml file", ("src/Desktop/qml/Sample.qml",)),

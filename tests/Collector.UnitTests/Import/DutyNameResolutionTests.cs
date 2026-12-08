@@ -402,6 +402,58 @@ public sealed class DutyNameResolutionTests
     }
 
     /// <summary>
+    /// Audit 2026-12-06, H2-1. 1.7.x read a file without a 区服 column as UNKNOWN, let 阿修罗歼灭战 name no duty (the
+    /// audited preference came later) and stored the row under the whole-file identity; a tester build before the
+    /// preference stored it under the row's own key. The Desktop's second reading gives the row 国服. Under the whole-file
+    /// identity it stays a duplicate, or a conflict once only its tombstone is left; under its own key it is offered as a
+    /// possible duplicate. Never new and ticked.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void RegionlessAsuraRowsStayRecognisedWhenTheRecheckGivesThemARegion(bool wholeFile, bool purged)
+    {
+        using var fixture = new TestDatabase();
+        const string csv = "duty_name,job_name,source_recorded_at\n阿修罗歼灭战,骑士,2026-10-01\n阿修罗歼灭战,骑士,2026-10-02\n";
+        var parsed = RunImportSourceParser.Parse("CSV", text: csv);
+        var wholeFileKey = EarlierImports.WholeFileKey(parsed);
+        var earlier = new List<string>();
+        foreach (var row in parsed)
+        {
+            var current = RunImportCandidateNormalizer.Normalize(row, "CSV", "synthetic-upgrade", null, fixture.Clock.UtcNow).Run!;
+            Assert.Equal(944, current.ContentId);
+            Assert.Equal(Region.Unknown, current.Region);
+            var old = current with { ContentId = null, TerritoryId = null, DutyCategory = null, DutySource = null };
+            var fingerprint = EarlierImports.Fingerprint("CSV", "synthetic-upgrade",
+                wholeFile ? wholeFileKey + ":" + row.RowNumber : EarlierImports.RowKey(row), old);
+            old = old with { ImportMetadata = old.ImportMetadata! with { SourceFingerprint = fingerprint } };
+            if (purged) EarlierImports.Tombstone(fixture, old.RunId, fingerprint);
+            else fixture.InsertImported(old);
+            earlier.Add(old.RunId);
+        }
+
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var first = service.PreviewSource("CSV", text: csv, sourceName: "synthetic-upgrade");
+        var rechecked = service.PreviewSource("CSV", rows: new JsonArray(first["rows"]!.AsArray().Select(row =>
+        {
+            var candidate = row!["candidate"]!.DeepClone().AsObject();
+            candidate["region"] = "CN";
+            return (JsonNode)candidate;
+        }).ToArray()), sourceName: "synthetic-upgrade");
+
+        var blocked = purged ? "conflict" : "duplicate";
+        for (var index = 0; index < 2; index++)
+        {
+            Assert.Equal(blocked, Status(first, index));
+            Assert.Equal("CN", Row(rechecked, index)["run"]!["region"]!.GetValue<string>());
+            Assert.Equal(wholeFile ? blocked : "possible_duplicate", Status(rechecked, index));
+            if (!purged)
+                Assert.Equal(earlier[index], Row(rechecked, index)["matching_run_id"]!.GetValue<string>());
+        }
+    }
+
+    /// <summary>
     /// Audit 2026-11-26 H2-2. The GLOBAL catalogue keeps XIVAPI's spelling ("the Tam–Tara Deepcroft", lowercase article,
     /// en dash); a table written the way the game and this software's English interface write it ("The Tam-Tara
     /// Deepcroft") still names that duty. Only GLOBAL rows are read loosely, an exact spelling wins over a loose one, and
@@ -493,6 +545,45 @@ public sealed class DutyNameResolutionTests
         var old = current.Run with { ContentId = null, TerritoryId = null, DutyCategory = null, DutySource = null };
         var fingerprint = EarlierImports.Fingerprint("CSV", "synthetic-upgrade", sourceKey, old);
         Assert.Contains(fingerprint, current.PreviousDutyNameFingerprints!);
+        old = old with { ImportMetadata = old.ImportMetadata! with { SourceFingerprint = fingerprint } };
+        fixture.InsertImported(old);
+
+        var preview = new RunImportService(fixture.Database, fixture.Clock)
+            .PreviewSource("CSV", text: csv, sourceName: "synthetic-upgrade");
+        Assert.Equal("duplicate", Status(preview));
+        Assert.Equal(old.RunId, Row(preview)["matching_run_id"]!.GetValue<string>());
+    }
+
+    /// <summary>
+    /// Audit 2026-12-06, H2-3. The GLOBAL catalogue names two duties alike but for the case of the article: "The Gilded
+    /// Araya" (69) and "the Gilded Araya" (944, the audited preference, as 阿修罗歼灭战 is on CN). The game's spelling
+    /// resolves to 944 like any other, so imported runs group with captured ones; a row an earlier version imported
+    /// as 69 still reads as a duplicate of that import.
+    /// </summary>
+    [Fact]
+    public void TheGildedArayaResolvesToThePreferredDutyWhateverItsCase()
+    {
+        var installed = DutyCatalog.Default;
+        var older = installed.Find(69, Region.Global)!;
+        Assert.Equal("The Gilded Araya", older.LocalizedName);
+        Assert.True(installed.Find(944, Region.Global)!.PreferredForNameMatching);
+        foreach (var typed in new[] { "The Gilded Araya", "the Gilded Araya", "THE GILDED ARAYA" })
+        {
+            Assert.Equal(944, installed.FindByName(typed, Region.Global)!.ContentId);
+            Assert.Equal(944, installed.FindByName(typed, Region.Unknown)!.ContentId);
+        }
+
+        using var fixture = new TestDatabase();
+        const string csv = "duty_name,job_name,source_recorded_at,region\nThe Gilded Araya,骑士,2026-10-01,国际服\n";
+        var row = RunImportSourceParser.Parse("CSV", text: csv)[0];
+        var sourceKey = EarlierImports.RowKey(row);
+        row.Values["source_key"] = sourceKey;
+        var current = RunImportCandidateNormalizer.Normalize(row, "CSV", "synthetic-upgrade", null, fixture.Clock.UtcNow).Run!;
+        Assert.Equal(944, current.ContentId);
+        Assert.Equal(Region.Global, current.Region);
+
+        var old = current with { ContentId = 69, TerritoryId = older.TerritoryId, DutyCategory = older.DutyCategory };
+        var fingerprint = EarlierImports.Fingerprint("CSV", "synthetic-upgrade", sourceKey, old);
         old = old with { ImportMetadata = old.ImportMetadata! with { SourceFingerprint = fingerprint } };
         fixture.InsertImported(old);
 

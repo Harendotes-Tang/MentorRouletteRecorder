@@ -252,7 +252,10 @@ Card {
 
             AppButton {
                 objectName: "resetCaptureAdapterPreferenceButton"
+                // 网卡选择 carries its own 「改回自动选择」 while it is on the page; one
+                // button for the one action (audit 2026-12-06, K2-4).
                 visible: Runtime.app.captureSettingsLoaded && !!Runtime.app.captureSettings.adapter_id
+                         && !hero.chain.adapterPickerShown
                 enabled: Runtime.app.captureSettingsSupported && Runtime.app.backendConnected
                          && !Runtime.app.validationActive && !Runtime.app.captureCommandBusy
                 variant: "ghost"

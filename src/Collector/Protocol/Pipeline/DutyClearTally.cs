@@ -66,7 +66,7 @@ public sealed record DutyClearNote(
 }
 
 /// <summary>
-/// The CN clear counts of one capture session. Every tally bound in the session adds to the same
+/// The clear counts (CN and GLOBAL) of one capture session. Every tally bound in the session adds to the same
 /// counts, so a rebind, a swap or a withdrawal within it keeps them; the next session starts anew.
 /// </summary>
 public sealed class DutyClearCounts

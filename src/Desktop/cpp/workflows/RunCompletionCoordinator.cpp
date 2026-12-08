@@ -94,12 +94,13 @@ void RunCompletionCoordinator::runChanged(const QString &state, const QJsonObjec
             return;
         // A connection lost before the read answered: the event the Collector
         // replays on reconnect is already seen and runs nothing, so this is the
-        // only chance to speak the terminal line. It is spoken without numbers
-        // (audit 2026-12-02, I1-4); another database says nothing.
-        if (!guard->isCurrentContext(context))
-            numbersKnown = false;
+        // only chance to speak the terminal line. It is spoken without numbers:
+        // neither the late answer nor the snapshot read before the run counts the
+        // run just announced (audit 2026-12-02, I1-4; 2026-12-06, I1-1). Another
+        // database says nothing.
+        const bool sameConnection = guard->isCurrentContext(context);
         if (guard->claimAnnouncement(run.value(QStringLiteral("run_id")).toString(), terminalState))
-            Q_EMIT guard->announcementRequested(terminalState, run, numbersKnown);
+            Q_EMIT guard->announcementRequested(terminalState, run, sameConnection && numbersKnown, sameConnection);
     };
     if (m_hooks.requestRegionalAchievement) {
         // Refresh the selected dashboard's totals and pending-review count as before.

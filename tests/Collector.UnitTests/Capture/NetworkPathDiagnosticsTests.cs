@@ -358,6 +358,60 @@ public sealed class NetworkPathDiagnosticsTests
 
         Assert.Equal("wifi", recommended.Id);
         Assert.True(recommended.CarriesGameTraffic);
+        // Path recovery does not take the card for one the game talks over (audit 2026-12-06, A1-1).
+        Assert.False(recommended.CarriesOwnGameTraffic);
+    }
+
+    /// <summary>
+    /// Audit 2026-12-06, A1-2. Web traffic through a proxy on this computer (127.0.0.1:7890) looks
+    /// like an accelerator's and is kept by the port rule. A client launched moments ago cannot be in
+    /// the world yet, so whatever it holds then is no connection whose handshake a capture missed.
+    /// </summary>
+    [Fact]
+    public void AClientLaunchedMomentsAgoIsNotInTheWorldYet()
+    {
+        var now = new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero);
+
+        Assert.True(GameTrafficConnections.LaunchedJustNow(now, now));
+        Assert.True(GameTrafficConnections.LaunchedJustNow(now - TimeSpan.FromSeconds(19), now));
+        Assert.False(GameTrafficConnections.LaunchedJustNow(now - GameTrafficConnections.FreshLaunchWindow, now));
+        Assert.False(GameTrafficConnections.LaunchedJustNow(now - TimeSpan.FromMinutes(5), now));
+        Assert.False(GameTrafficConnections.LaunchedJustNow(now + TimeSpan.FromSeconds(1), now));
+        Assert.False(GameTrafficConnections.LaunchedJustNow(null, now));
+    }
+
+    /// <summary>
+    /// Audit 2026-12-06, K4-1. network_path counts every connection of the game process, the web
+    /// connections it holds at the title screen included, so a client could not tell from it whether
+    /// the game has connected. game_traffic_connections counts with the rule path recovery uses.
+    /// </summary>
+    [Fact]
+    public void NetworkPathCountsTheGamesOwnTrafficBesideEveryConnection()
+    {
+        var web = Connection("192.0.2.2", "203.0.113.20", 51001, 443);
+        var accepted = Connection("192.0.2.2", "192.0.2.9", 10501, 52001);
+        var titleScreen = new ProcessNetworkConnectionTables(
+            new ProcessNetworkConnectionQuery(NetworkQueryStatus.Success, new[] { web, accepted })
+            {
+                ListeningPorts = new ushort[] { 10501 },
+            },
+            Success(new[] { Connection("2001:db8::2", "2001:db8::20", 51003, 443) }));
+        var title = Inspect(titleScreen);
+
+        Assert.Equal(2, title.IPv4Connections);
+        Assert.Equal(1, title.IPv6Connections);
+        Assert.Equal(0, title.GameTrafficConnections);
+        Assert.Equal(0, NetworkPathWire.ToJson(title)["game_traffic_connections"]!.GetValue<int>());
+
+        var world = titleScreen with
+        {
+            IPv4 = titleScreen.IPv4 with { Connections = new[] { web, accepted, Connection("192.0.2.2", "203.0.113.30", 51004, 55025) } },
+        };
+        Assert.Equal(1, Inspect(world).GameTrafficConnections);
+        Assert.Equal(1, Inspect(world with { IPv6 = ProcessNetworkConnectionQuery.FailedBecause("native_size:50") })
+            .GameTrafficConnections);
+        Assert.Null(Inspect(world with { IPv4 = ProcessNetworkConnectionQuery.FailedBecause("native_size:5") })
+            .GameTrafficConnections);
     }
 
     /// <summary>
@@ -650,6 +704,7 @@ public sealed class NetworkPathDiagnosticsTests
         var expected = new[]
         {
             "query_ipv4", "query_ipv6", "query_adapters", "ipv4_connections", "ipv6_connections",
+            "game_traffic_connections",
             "loopback_connections", "local_connections", "selected_interface_connections",
             "other_interface_connections", "unmapped_ipv4_connections", "matching_interfaces", "kind",
             "capture_interfaces", "candidate_interfaces", "capture_open_failures", "candidate_limit_reached",

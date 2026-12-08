@@ -142,8 +142,12 @@ public sealed record CaptureTraceServices
 /// typed while playing.
 ///
 /// It stands alone on purpose. No database is opened, no Named Pipe is served, no protocol
-/// profile is consulted and nothing is parsed: there is no state to corrupt and no record to
-/// write, so a trace run can never produce a run record out of guessed opcodes. The pipeline
+/// profile is consulted and no record is written: there is no state to corrupt, so a trace run
+/// can never produce a run record out of guessed opcodes. Nothing is parsed either, except by the
+/// two opt-in probes: <c>--identity-probe</c> digests with a local key the actor identifiers of
+/// messages about this client (<see cref="CaptureIdentityProbe"/>), and <c>--duty-phase-probe</c>
+/// reads a fixed set of combat messages of one CN build into per-trace aliases and clues on the
+/// message lines (<see cref="CaptureDutyPhaseProbe"/>). The pipeline
 /// is otherwise the shipping one -- the same detectors, the same Machina/Npcap source, the
 /// same bounded queue -- so what the trace saw is what capture would have seen.
 ///
@@ -161,9 +165,12 @@ public static class CaptureTraceRunner
         "未满足抓包前提，取证未开始。请先按上面的指引安装 Npcap" +
         "（安装时勾选 \"WinPcap API-compatible Mode\"）后重试。";
 
-    /// <summary>Printed when no game client is running.</summary>
+    /// <summary>
+    /// Printed when no game client is running. A trace has to start before the game connects, so
+    /// the tester is sent to the title screen, not into the world (audit 2026-12-06, Q4-2).
+    /// </summary>
     public const string GameRefusal =
-        "未找到正在运行的 FINAL FANTASY XIV 客户端，取证未开始。请先启动并登录游戏后重试。";
+        "未找到正在运行的 FINAL FANTASY XIV 客户端，取证未开始。请先启动游戏，停在标题画面（不要登录）后重试。";
 
     /// <summary>Printed before opening a live trace if the client's identity is not yet readable.</summary>
     public const string GameIdentityRefusal =
@@ -342,9 +349,11 @@ public static class CaptureTraceRunner
             // key and the summary is broken down per connection. A connection that starts
             // after this point is complete evidence; the pre-existing ones are not, and the
             // header says so. On CN that new connection is the game connection opened at
-            // login: the client may already hold one at the title screen, and a zone change
-            // keeps the game connection rather than opening one (docs/live-validation-guide.md
-            // sections 6.1 and 6.2).
+            // login, since a zone change keeps the game connection rather than opening one
+            // (docs/live-validation-guide.md sections 6.1 and 6.2). The web connections a
+            // client holds at the title screen are not counted (GameTrafficConnections), so a
+            // client counted here has logged in, unless a proxy on this computer carries its web
+            // traffic, which the count cannot tell from an accelerator.
             output.WriteLine(MidstreamWarning(preexistingConnections.Value));
         }
 
@@ -733,11 +742,18 @@ public static class CaptureTraceRunner
         output.Flush();
     }
 
+    /// <summary>
+    /// The midstream refusal. The web connections a client holds at the title screen are not
+    /// counted, so a refused client has normally logged in already: it is sent back to the title
+    /// screen. Only a proxy on this computer that carries the client's web traffic can still be
+    /// counted there, and that case keeps <c>--allow-midstream</c> (audit 2026-12-06, A2b-3).
+    /// </summary>
     private static string MidstreamRefusal(int connectionCount) =>
-        $"{MidstreamRefusalPrefix} 当前连接数: {connectionCount.ToString(CultureInfo.InvariantCulture)}。" +
-        "国服客户端停在标题画面时也可能已有连接，此时在登录前启动同样会被拒绝。" +
-        "请让游戏停在标题画面、尚未登录（已登录时先登出），加上 --allow-midstream 重新运行 --capture-trace" +
-        "（需要指定网卡时再加 --adapter <id>；" + AdapterIdSource + "），然后登录：登录时建立的游戏连接会从建立起完整记录。";
+        $"{MidstreamRefusalPrefix} 当前连接数: {connectionCount.ToString(CultureInfo.InvariantCulture)}" +
+        "（网页连接不计入），通常说明游戏已经登录。" +
+        "请先登出到标题画面（不用关闭游戏），再重新运行 --capture-trace，然后登录：登录时建立的游戏连接会从建立起完整记录。" +
+        "如果停在标题画面仍被拒绝（例如这台电脑上的代理软件接管了游戏的网页连接），请在标题画面加上 --allow-midstream 重新运行" +
+        "（需要指定网卡时再加 --adapter <id>；" + AdapterIdSource + "）。";
 
     /// <summary>Carries a fault reason across threads.</summary>
     private sealed class FaultBox
@@ -781,9 +797,11 @@ internal static class GameTcpConnectionProbe
     /// <summary>
     /// Counts each complete game tuple once even when several devices observe its address. Web
     /// connections to other hosts and connections a server inside the game accepted are not the
-    /// game's and are never counted
+    /// game's and are not counted here
     /// (<see cref="GameTrafficConnections"/>, 2026-12-06): at the title screen they made a capture
-    /// that started before login look like one that joined mid-game.
+    /// that started before login look like one that joined mid-game. The legacy single-address
+    /// count (<see cref="TryCount"/>) knows no listening ports, so a connection accepted on a
+    /// listener bound to no address still counts there; production always counts over a plan.
     /// IPv6 is not captured yet: when the IPv4 count over the plan is zero, any IPv6 connection,
     /// or an incomplete family query, leaves cold-start eligibility unknown instead of claiming a
     /// safe zero. A positive IPv4 count is exact whatever IPv6 holds (re-review 2026-11-03, RV1-6).

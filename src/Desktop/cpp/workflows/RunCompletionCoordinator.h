@@ -88,8 +88,11 @@ public:
 Q_SIGNALS:
     void reflectionPromptRequested(const QVariantMap &run);
     void resultConfirmationRequested(const QVariantMap &run);
-    /// 统计快照已完成接纳；numbersKnown 是本次读取结果，失败时呈现层可保留已有快照。
-    void announcementRequested(const QString &state, const QJsonObject &run, bool numbersKnown);
+    /// 统计快照已完成接纳。numbersKnown：本次读取在发出它的连接上成功答复。snapshotUsable：
+    /// 读取失败时呈现层可沿用已有快照——仅当发出读取的连接仍是当前连接；连接已被替换时两者
+    /// 均为 false，播报不含任何数字（审查 2026-12-06，I1-1）。
+    void announcementRequested(const QString &state, const QJsonObject &run, bool numbersKnown,
+                               bool snapshotUsable);
 
 private:
     void emitNextReflectionPrompt();

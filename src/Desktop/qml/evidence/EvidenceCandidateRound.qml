@@ -43,6 +43,10 @@ Card {
     property string busyBy: ""
     onBusyChanged: if (!busy) busyBy = ""
     function claimBusy(name) { card.busyBy = card.busy ? name : "" }
+    // 结束并导出 marks the round as finishing at once, so its button hides and the export
+    // goes on under 重试结束并导出 / 导出这一轮: the ring and 正在导出 follow the export, not
+    // the button that started it (audit 2026-12-02, K4-3).
+    readonly property bool exportBusy: card.busy && (card.busyBy === "finish" || card.busyBy === "exportAgain")
     readonly property bool settingsKnown: controller.roundSettingsKnown
     readonly property bool scopedRoundsSupported: controller.scopedRoundsSupported
     readonly property string playerRoundId: controller.roundId
@@ -119,15 +123,15 @@ Card {
     // CandidateRoundAnswers says ("Blank or absent means left as guessed"): the guess already
     // travels as `guessed`, and its display name is in the interface language (audit
     // 2026-11-26 K4-3).
+    // An edit left blank is no answer: it is sent as left as guessed, so it is not
+    // tagged 已修改 either, and the hint says so (audit 2026-12-02, K4-1).
+    function answered(key) { return card.isEdited(key) && String(card.edits[key]).trim().length > 0 }
     function roundAnswers() {
         const answers = {}
         for (let index = 0; index < card.answerDefs.length; ++index) {
             const key = card.answerDefs[index].key
-            if (!card.isEdited(key))
-                continue
-            const text = String(card.edits[key]).trim()
-            if (text.length > 0)
-                answers[key] = text
+            if (card.answered(key))
+                answers[key] = String(card.edits[key]).trim()
         }
         return answers
     }
@@ -322,7 +326,7 @@ Card {
                 wrapMode: Text.Wrap
             }
             EvidenceHint {
-                text: qsTr("这些是软件按候选位置读到的，只是猜测。请对照游戏里的实际情况，不对或空着的直接改成实际名称。")
+                text: qsTr("这些是软件按候选位置读到的，只是猜测。请对照游戏里的实际情况，不对或空着的直接改成实际名称；清空的项按没有核对处理。")
             }
             Repeater {
                 model: card.answerDefs
@@ -341,7 +345,7 @@ Card {
                         }
                         Tag {
                             objectName: "candidateRoundEdited_" + answerRow.key
-                            visible: card.isEdited(answerRow.key)
+                            visible: card.answered(answerRow.key)
                             text: qsTr("已修改")
                             variant: "accent"
                         }
@@ -434,10 +438,10 @@ Card {
         AppButton {
             objectName: "candidateRoundExportAgainButton"
             visible: card.phase === "retry" || card.phase === "recover"
-            text: card.busy ? qsTr("正在导出")
+            text: card.exportBusy ? qsTr("正在导出")
                   : card.phase === "retry" ? qsTr("重试结束并导出") : qsTr("导出这一轮")
             enabled: card.settingsKnown && card.scopedRoundsSupported && !card.busy
-            busy: card.busy && card.busyBy === "exportAgain"
+            busy: card.exportBusy
             onClicked: { card.controller.finishRound(); card.claimBusy("exportAgain") }
         }
         AppButton {
@@ -460,9 +464,9 @@ Card {
             objectName: "candidateRoundFinishButton"
             visible: card.phase === "running"
             variant: card.tasksDone === card.taskDefs.length ? "primary" : "secondary"
-            text: card.busy ? qsTr("正在导出") : qsTr("结束并导出")
+            text: card.exportBusy ? qsTr("正在导出") : qsTr("结束并导出")
             enabled: card.settingsKnown && card.scopedRoundsSupported && !card.busy
-            busy: card.busy && card.busyBy === "finish"
+            busy: card.exportBusy
             onClicked: { card.finish(); card.claimBusy("finish") }
         }
         AppButton {

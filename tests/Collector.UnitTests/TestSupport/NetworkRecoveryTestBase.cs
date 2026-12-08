@@ -26,7 +26,15 @@ public abstract class NetworkRecoveryTestBase
         private readonly TestDatabase _database = new();
         private long _now;
         internal readonly MutableAdapters Adapters = new();
+
+        /// <summary>The game's own connections: what a logged-in client holds.</summary>
         internal readonly FakeProcessTcpTable Tcp = new();
+
+        /// <summary>
+        /// Web connections the client holds as well, at the title screen as much as in the world (2026-12-06):
+        /// listed by the system table, never the game's own traffic.
+        /// </summary>
+        internal readonly WebConnections Web = new();
         internal readonly FakeGameProcessProvider Processes = new();
         internal readonly List<SourceDouble> Sources = new();
         internal readonly CaptureController Controller;
@@ -52,7 +60,8 @@ public abstract class NetworkRecoveryTestBase
                 .With(DeclaredCapture.CnVersionFile, DeclaredCapture.CnBuild)
                 .With(@"D:\SdoA\Other\game\ffxivgame.ver", DeclaredCapture.CnBuild);
             Controller = new CaptureController(
-                DeclaredCapture.Services(_database, _database.Settings(), Processes, Adapters, Tcp, CreateSource, files) with
+                DeclaredCapture.Services(_database, _database.Settings(), Processes, Adapters,
+                    new TableWithWebConnections(Tcp, Web), CreateSource, files) with
                 {
                     // Keep diagnostics independent of the pausable discovery boundary.
                     NetworkPaths = new NetworkPathInspector(new FakeAdapterProvider(), new ScriptedConnections(
@@ -252,5 +261,35 @@ public abstract class NetworkRecoveryTestBase
     {
         private Action? _dispose = dispose;
         public void Dispose() => Interlocked.Exchange(ref _dispose, null)?.Invoke();
+    }
+
+    /// <summary>Local addresses of the web connections each process holds.</summary>
+    private protected sealed class WebConnections
+    {
+        private readonly object _gate = new();
+        private readonly Dictionary<int, IPAddress[]> _byPid = new();
+
+        internal WebConnections With(int processId, params string[] addresses)
+        {
+            lock (_gate) _byPid[processId] = addresses.Select(IPAddress.Parse).ToArray();
+            return this;
+        }
+
+        internal IReadOnlyList<IPAddress> Of(int processId)
+        {
+            lock (_gate) return _byPid.TryGetValue(processId, out var addresses) ? addresses : Array.Empty<IPAddress>();
+        }
+    }
+
+    /// <summary>
+    /// The system table as the controller reads it: every connection lists the game's own and its web
+    /// connections, game traffic only the game's own (GameTrafficConnections). Failures are the game table's.
+    /// </summary>
+    private sealed class TableWithWebConnections(FakeProcessTcpTable game, WebConnections web) : IProcessTcpTable
+    {
+        public IReadOnlyList<IPAddress> LocalAddresses(int processId) =>
+            game.LocalAddresses(processId).Concat(web.Of(processId)).Distinct().ToArray();
+
+        public IReadOnlyList<IPAddress> GameTrafficLocalAddresses(int processId) => game.LocalAddresses(processId);
     }
 }

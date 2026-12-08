@@ -18,8 +18,7 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
         fetch ?? CommunityHttp.GetPublicationAsync;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     // MR_DISABLE_DUTY_COMMUNITY by default; tests that fake the fetch pass their own.
-    private readonly Func<bool> _killSwitch = killSwitch ??
-        (() => Environment.GetEnvironmentVariable("MR_DISABLE_DUTY_COMMUNITY") == "1");
+    private readonly Func<bool> _killSwitch = killSwitch ?? (() => KillSwitchSet(Environment.GetEnvironmentVariable));
     private readonly SemaphoreSlim _refreshGate = new(1);
     private readonly object _cacheGate = new();
     private Publication? _cache;
@@ -32,6 +31,17 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
     // Replaced as a whole (one reference write), so a report read on another thread never sees
     // the time of one request with the outcome of another.
     private RequestRecord? _lastRequest;
+
+    /// <summary>Environment variable that stops every community request of this process (<see cref="KillSwitchSet"/>).</summary>
+    internal const string DisableVariable = "MR_DISABLE_DUTY_COMMUNITY";
+
+    /// <summary>
+    /// True when <see cref="DisableVariable"/> is set to anything except empty, <c>0</c> or <c>false</c>, read the
+    /// same way as the other kill switches (<see cref="Protocol.Sharing.SharedCalibrationClient.IsDisabled"/>).
+    /// </summary>
+    /// <param name="readEnvironment">Reads an environment variable; null when unset.</param>
+    internal static bool KillSwitchSet(Func<string, string?> readEnvironment) =>
+        Protocol.Sharing.SharedCalibrationClient.IsDisabled(readEnvironment(DisableVariable));
 
     internal bool Online => !_killSwitch() && settings.GetSetting(Enabled) == "true";
 

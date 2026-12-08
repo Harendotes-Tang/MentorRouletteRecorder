@@ -200,6 +200,9 @@ def process(repo, number):
         user = live.get("user", {})
         login = user.get("login")
         if not isinstance(login, str) or re.fullmatch(r"[A-Za-z0-9-]{1,39}", login) is None: return
+        # A deleted author shows as "ghost", one old account every deleted submitter would share; it
+        # counts as no independent account (audit 2026-12-06, N1-3).
+        if repo_index.is_deleted_account(user.get("id"), login): return
         author = api("users/" + login)
         if author.get("type") != "User" or user.get("type") != "User" or type(author.get("id")) is not int or author.get("id") != user.get("id"):
             return

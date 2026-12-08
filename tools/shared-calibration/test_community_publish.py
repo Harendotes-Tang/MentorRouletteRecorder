@@ -234,6 +234,21 @@ class CommunityPublishTests(unittest.TestCase):
         self.assertEqual([("issues/comments?sort=created&direction=desc&per_page=100&page=1", ()),
                           ("issues/45/comments?per_page=100", ("--paginate", "--slurp"))], calls)
 
+    def test_the_schema_states_the_publishers_limits_in_utf16_code_units(self):
+        # Audit 2026-12-06 R1-3: a JSON Schema validator counts maxLength in code points, while the Collector and
+        # this publisher count UTF-16 code units, so a 61-emoji title passed the schema and was refused by both.
+        schema = json.loads((testsupport.REPO / "contracts/community-content-v1.schema.json").read_text(encoding="utf-8"))
+        limits = {"title": 120, "body": 1600, "boss": 80, "phase": 80, "role": 80, "game_version": 80, "source": 240}
+        self.assertIn("UTF-16 code units", schema["description"])
+        for name in ("Draft", "PublicItem"):
+            definition = schema["$defs"][name]
+            self.assertIn("UTF-16 code units", definition["description"])
+            for field, limit in limits.items():
+                self.assertEqual(limit, definition["properties"][field]["maxLength"], (name, field))
+            self.assertEqual(40, definition["properties"]["tags"]["items"]["maxLength"])
+        self.assertTrue(publisher.text("\U0001f525" * 60, 120))
+        self.assertFalse(publisher.text("\U0001f525" * 61, 120))
+
 
 
 class CommunityRepeatTests(unittest.TestCase):
@@ -584,6 +599,30 @@ class CommunityCapacityTests(unittest.TestCase):
         self.assertEqual("failed", alone["status"])
         self.assertIn("original author", publisher.receipt(alone))
         self.assertIs(entries, unchanged)
+
+    def test_another_accounts_entry_carried_along_unchanged_is_left_as_published(self):
+        # Audit 2026-12-06 R1-3: an unchanged copy of someone else's entry was refused like an edited one and,
+        # alone, failed the whole Issue. It is left as it is and named as already in the library.
+        theirs = self.published(3, 300)
+        entries = {theirs["id"]: theirs}
+        carried = [{"id": theirs["id"], "author": "user-300"}]
+        alone, kept = publisher.evaluate(self.issue([self.item(3, "/p 条目 3")], number=902, user=201), entries)
+        self.assertEqual(("duplicate", carried), (alone["status"], alone["carried"]))
+        self.assertNotIn("refused", alone)
+        self.assertIs(entries, kept)
+        text = publisher.receipt(alone)
+        self.assertIn("Already in the library", text)
+        self.assertIn("`user-300`", text)
+        self.assertNotIn("original author", text)
+        fresh = self.item(4, "/p 完全不同的一条宏")
+        result, revised = publisher.evaluate(self.issue([self.item(3, "/p 条目 3"), fresh], number=903, user=201), entries)
+        self.assertEqual(("published", [fresh["id"]], carried), (result["status"], result["ids"], result["carried"]))
+        self.assertEqual(theirs, revised[theirs["id"]])
+        self.assertIn("Already in the library", publisher.receipt(result))
+        withdrawn = dict(theirs, status="withdrawn")
+        refused, _ = publisher.evaluate(self.issue([self.item(3, "/p 条目 3")], number=904, user=201),
+                                        {theirs["id"]: withdrawn})
+        self.assertEqual("failed", refused["status"])
 
     def test_entries_published_before_the_character_rule_stay_valid_and_editable(self):
         # Published under the earlier rule: a ZWJ emoji in the title and a bidi control in a tag.

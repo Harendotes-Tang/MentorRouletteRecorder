@@ -184,16 +184,20 @@ ColumnLayout {
 
         // The background service refused the zone, or never answered it
         // (DisplayTimeZoneSync::refused / unconfirmed): the days it works out itself
-        // stay - or may stay - the computer's. Choosing the same zone again sends
-        // nothing, so no such retry is promised (re-review RD-2).
+        // stay - or may stay - those of the zone it had, normally the computer's. Those
+        // are the history calendar, the order of date-only records, the CSV date column
+        // and, since a trend zone it cannot resolve falls back to its own instead of
+        // failing the overview, the completion trend and 近 7 / 30 天 (audit 2026-12-06,
+        // G2-1, K1-2). Choosing the same zone again sends nothing, so no such retry is
+        // promised (re-review RD-2).
         Text {
             objectName: "displayTimeZoneRefusedHint"
             Layout.fillWidth: true
             Layout.bottomMargin: 4
             visible: tab.displayTimeZoneAvailable && Runtime.app.displayTimeZoneRefused === true
             text: Runtime.app.displayTimeZoneUnconfirmed === true
-                  ? qsTr("暂时无法确认后台服务是否采用了这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序，可能仍按电脑的时区计算。后台服务重新连接后会再发送一次。")
-                  : qsTr("后台服务没有采用这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序，仍按电脑的时区计算。")
+                  ? qsTr("暂时无法确认后台服务是否采用了这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序、总览的完成趋势和近 7 天与近 30 天的次数，以及导出的 CSV 里的日期，可能仍按它原来使用的时区（通常是电脑的时区）计算。后台服务重新连接后会再发送一次。")
+                  : qsTr("后台服务没有采用这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序、总览的完成趋势和近 7 天与近 30 天的次数，以及导出的 CSV 里的日期，仍按它原来使用的时区（通常是电脑的时区）计算。")
             textFormat: Text.PlainText
             color: Theme.orangeText
             font.pixelSize: Theme.fs(11)
@@ -443,9 +447,12 @@ ColumnLayout {
                 compact: true
                 text: downloadPlace ? Runtime.app.update.downloadActionText : qsTr("检查更新")
                 // As 检查更新: the arrows turn while the check is under way. The download
-                // actions (下载安装包, 取消, 立即安装, 重试) keep a plain label.
+                // actions (下载安装包, 取消, 立即安装, 重试) keep a plain label; 立即安装 turns its ring
+                // while it checks the installer once more.
                 iconName: downloadPlace ? "" : "refresh-cw"
                 iconSpinning: !downloadPlace && Runtime.app.update.checking
+                busy: downloadPlace && Runtime.app.update.downloadPhase === "ready"
+                      && Runtime.app.update.verifyingInstaller === true
                 // 检查：开关关闭或正在检查时不可用（privacy-boundary.md §8.4）。
                 // 下载：请求在途或正在校验时不可用。
                 enabled: downloadPlace ? Runtime.app.update.downloadActionEnabled : Runtime.app.update.canCheck

@@ -132,6 +132,8 @@ Item {
                     objectName: "captureHeaderAction"
                     visible: page.maintainerTools
                     text: Runtime.app.captureActionLabel
+                    // The label stays that of the action under way; the ring shows the wait.
+                    busy: Runtime.app.captureCommandBusy || Runtime.app.validationState === "STOPPING"
                     variant: "primary"
                     enabled: Runtime.app.captureActionEnabled
                     onClicked: Runtime.app.toggleCapture()
@@ -186,6 +188,8 @@ Item {
                 CaptureToolsPanel {
                     parent: notices.calibrationSideColumn || lowerRow
                     evidenceSession: evidencePage.session
+                    // The hero already says the unread-connections warning; one place for it.
+                    shownAbove: hero.copy.kind === "partial" ? hero.chain.unreadConnectionsText : ""
                     Layout.fillWidth: true
                     Layout.preferredWidth: lowerRow.columns === 2
                         ? lowerRow.available - Math.round(lowerRow.available * 2 / 3) : contentColumn.width

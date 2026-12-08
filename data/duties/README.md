@@ -76,6 +76,9 @@ python tools/duty-data-generator/generate.py --add-name-preferences data/duties/
 `preferred_for_name_matching` 为可选布尔字段，仅影响无明确编号的同名解析；缺失表示无偏好。
 明确编号查找和完整候选列表仍保留全部条目，已有历史不会被重写。
 目前只有 944 声明 `true`：与 69 同名且都非高难度，但仅 944 具有导随资格。
+国际服两行的英文名只差大小写（69 为 "The Gilded Araya"，944 为 "the Gilded Araya"）：按名称解析时，
+只差大小写或连字符的国际服同名组中恰有一行声明偏好的，不论写法都由偏好决定，因此两种写法都解析为 944
+（采集服务 `DutyCatalog.FindByName` 与桌面端 `DutyCatalog::findByName` 相同）。
 生成器按原游戏版本复核同名、分类、等级、人数、资格及领地回指事实，校验后记录
 `provenance.name_matching`（抓取字段、时间、固定版本、逐页 URL、摘要和显式规则）。
 资格或领地回指不是通用消歧规则；未经审计的其他同名副本仍不能自动选取编号。

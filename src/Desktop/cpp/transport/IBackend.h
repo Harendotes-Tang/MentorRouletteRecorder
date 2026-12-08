@@ -11,12 +11,14 @@
 //   IpcBackend  - the real Named Pipe client.
 //
 // All calls are asynchronous: they return a BackendReply that emits
-// finished(ok, payload, errorCode, errorMessage) exactly once.
+// done(ok, payload, errorCode, errorMessage) exactly once (observe it through
+// BackendReply::whenDone(); `finished` is the property that turns true then).
 // ---------------------------------------------------------------------------
 
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -86,6 +88,16 @@ public:
     bool transportFailed() const { return m_transportFailed; }
     /// True when the action itself never left, even if a preparatory request was sent.
     bool neverSent() const { return m_neverSent; }
+    /// A failed read that was put off rather than refused: never sent, lost on the way, or
+    /// answered ERR_DB_BUSY (a purge or a backup holds the database), ERR_TIMEOUT,
+    /// ERR_PIPE_CLOSED or ERR_DISCONNECTED. Asked again it may well be answered; a refusal
+    /// would only be refused again. \a reply may be null; \a code is the failure's code.
+    static bool wasPutOff(const BackendReply *reply, const QString &code)
+    {
+        return (reply && (reply->neverSent() || reply->transportFailed()))
+            || code == QLatin1String("ERR_DB_BUSY") || code == QLatin1String("ERR_TIMEOUT")
+            || code == QLatin1String("ERR_PIPE_CLOSED") || code == QLatin1String("ERR_DISCONNECTED");
+    }
 
     using Handler = std::function<void(bool ok, const QVariantMap &payload,
                                        const QString &errorCode,
@@ -267,11 +279,14 @@ public:
     // -- statistics ---------------------------------------------------------
     /// \a trendGranularity is the optional $defs/StatsRequest field: "day",
     /// "week" or "month". An empty string omits it, and the Collector reads an
-    /// omitted value as "day". An empty \a trendTimeZone omits the calendar
-    /// override, keeping the legacy UTC series.
+    /// omitted value as "day". \a trendTimeZone is StatsRequest.trend_time_zone:
+    /// undefined (the default) or an empty string leaves it out, keeping the
+    /// legacy UTC series; null asks for the Collector's display zone in force
+    /// (SetDisplayTimeZone, the computer's while the Desktop follows it); a
+    /// non-empty string names a zone.
     BackendReply *getDashboardStats(const QJsonObject &filter = {},
                                     const QString &trendGranularity = {},
-                                    const QString &trendTimeZone = {});
+                                    const QJsonValue &trendTimeZone = QJsonValue(QJsonValue::Undefined));
     BackendReply *getDungeonStats(const QJsonObject &filter = {},
                                   int page = 1, int pageSize = 200);
     BackendReply *getJobStats(const QJsonObject &filter = {},

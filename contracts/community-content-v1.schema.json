@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mentorrecorder.local/contracts/community-content-v1.schema.json",
   "title": "MentorRecorder duty reminders and macros",
+  "description": "Every maxLength of a text field here is enforced by MentorRecorder's Collector and by the publishing workflow in UTF-16 code units: a character outside the Basic Multilingual Plane (most emoji) counts as two. A generic JSON Schema validator counts code points, so it can accept a text up to twice that long that both validators refuse.",
   "oneOf": [
     {
       "$ref": "#/$defs/Submission"
@@ -27,6 +28,7 @@
   ],
   "$defs": {
     "Draft": {
+      "description": "One reminder or macro as a submission carries it. Text lengths (maxLength) are counted in UTF-16 code units, as the Collector and the publisher count them.",
       "type": "object",
       "properties": {
         "schema_version": {
@@ -141,6 +143,7 @@
       "additionalProperties": false
     },
     "PublicItem": {
+      "description": "One published reminder or macro. Text lengths (maxLength) are counted in UTF-16 code units, as the Collector and the publisher count them.",
       "type": "object",
       "properties": {
         "schema_version": {

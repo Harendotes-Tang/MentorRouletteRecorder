@@ -86,6 +86,29 @@ private Q_SLOTS:
         QVERIFY(!catalogue->isExtremeTrial(1029, QStringLiteral("TC")));
     }
 
+    // The game writes "The Gilded Araya", GLOBAL 69's exact name; "the Gilded Araya" is 944, the
+    // audited preference. Either spelling resolves to 944, as in the Collector's
+    // DutyCatalog.FindByName (audit 2026-12-06, H2-3); every other GLOBAL name keeps its own row.
+    void globalNamesThatDifferOnlyInCaseTakeThePreferredDuty()
+    {
+        const auto *catalogue = mr::DutyCatalog::shared();
+        const QString global = QStringLiteral("GLOBAL");
+        QCOMPARE(catalogue->lookup(69, global).value("duty_name").toString(), QStringLiteral("The Gilded Araya"));
+        QVERIFY(catalogue->lookup(944, global).value("preferred_for_name_matching").toBool());
+        for (const QString &typed : {QStringLiteral("The Gilded Araya"), QStringLiteral("the Gilded Araya")})
+            QCOMPARE(catalogue->findByName(typed, global).value("content_id").toInt(), 944);
+        int checked = 0;
+        for (const QVariant &value : catalogue->allDuties(global)) {
+            const QVariantMap duty = value.toMap();
+            const int id = duty.value("content_id").toInt();
+            if (id == 69 || duty.value("name_ambiguous").toBool())
+                continue;
+            QCOMPARE(catalogue->findByName(duty.value("duty_name").toString(), global).value("content_id").toInt(), id);
+            ++checked;
+        }
+        QVERIFY(checked > 600);
+    }
+
     void regionalNamesRemainDisplayOnly()
     {
         const auto *catalogue = mr::DutyCatalog::shared();

@@ -106,7 +106,8 @@ public sealed class NetworkRecoveryCardTests : NetworkRecoveryTestBase
     /// Audit 2026-12-02, A1-1. The routed 加速器 card is listed but cannot be opened, so the session
     /// runs on the Wi-Fi card. It is left alone at the title screen, and replaced on the first tick
     /// after the game connects over the card it does not read, not at the next fifteen-second
-    /// inspection.
+    /// inspection. Audit 2026-12-06, A1-1: the title screen as it is, with the client's web
+    /// connections running over the routed card; they are not the game connecting over it.
     /// </summary>
     [Fact]
     public void ASessionRunningWithoutItsSelectedCardIsReplacedOnTheTickTheGameConnectsOverIt()
@@ -115,6 +116,7 @@ public sealed class NetworkRecoveryCardTests : NetworkRecoveryTestBase
         fixture.Adapters.Add("accel", "10.24.0.2");
         fixture.Adapters.Route("accel");
         fixture.Tcp.With(Fixture.FirstPid);
+        fixture.Web.With(Fixture.FirstPid, "10.24.0.2");
         fixture.NativeReaders = binding => new ScriptedNativeReader(() =>
         {
             if (binding.AdapterId == "accel") throw new IOException("synthetic card that cannot be opened");
@@ -129,6 +131,7 @@ public sealed class NetworkRecoveryCardTests : NetworkRecoveryTestBase
         fixture.Tick(2_000);
         fixture.Tick(3_000);
         Assert.Single(fixture.Sources);
+        Assert.Equal(PathRecoverySnapshot.None, fixture.Status.PathRecovery);
 
         // The player logs in: the lobby connection runs over the card that is not read.
         fixture.Tcp.With(Fixture.FirstPid, "10.24.0.2");
@@ -139,6 +142,118 @@ public sealed class NetworkRecoveryCardTests : NetworkRecoveryTestBase
         Assert.Equal(1, original.Inner.StopCount);
         Assert.Equal(PathRecoveryState.Recovering, fixture.Status.PathRecovery.State);
         Assert.Equal(1, fixture.Status.PathRecovery.Attempts);
+    }
+
+    /// <summary>
+    /// Audit 2026-12-06, A1-1. The player turns on an accelerator, VPN or 梯子 before logging in, or a
+    /// vEthernet card comes up. At the title screen nothing can be decoded, so a recovery opened then
+    /// could end only at login, after 「自动记录暂不可用」 and then 「未能恢复」. The new card joins the
+    /// running session instead, and no recovery starts however long the player stays there.
+    /// </summary>
+    [Fact]
+    public void ACardThatComesUpAtTheTitleScreenJoinsTheSessionWithoutARecovery()
+    {
+        using var fixture = new Fixture();
+        var opened = new List<string>();
+        fixture.NativeReaders = binding => new ScriptedNativeReader(() => opened.Add(binding.AdapterId));
+        fixture.Tcp.With(Fixture.FirstPid);
+        fixture.Web.With(Fixture.FirstPid, "192.0.2.10");
+        fixture.Start();
+        var original = fixture.Source;
+
+        fixture.Adapters.Add("accel", "198.18.0.1");
+        fixture.Notify(100);
+        foreach (var now in new long[] { 2_100, 17_100, 40_000, 61_000, 120_000, 200_000 })
+        {
+            fixture.Tick(now);
+            Assert.Equal(PathRecoverySnapshot.None, fixture.Status.PathRecovery);
+        }
+
+        Assert.Single(fixture.Sources);
+        Assert.Equal(0, original.Inner.StopCount);
+        Assert.Equal(new[] { "wifi", "accel" }, opened);
+        Assert.Equal(CaptureControllerState.Running, fixture.Controller.State);
+    }
+
+    /// <summary>
+    /// Audit 2026-12-06, A1-1. A change at the title screen that is not a card added -- a card's address
+    /// changes as Wi-Fi reconnects -- still rebuilds the session on the new plan, under the replacement
+    /// throttle, but without a recovery episode the player would see.
+    /// </summary>
+    [Fact]
+    public void APlanThatChangesAtTheTitleScreenIsRebuiltWithoutARecovery()
+    {
+        using var fixture = new Fixture();
+        fixture.Adapters.Add("virtual", "10.24.0.2", "10.24.0.3");
+        fixture.Tcp.With(Fixture.FirstPid);
+        fixture.Web.With(Fixture.FirstPid, "192.0.2.10");
+        fixture.Start();
+        fixture.Adapters.Replace("virtual", "10.24.0.4");
+
+        fixture.Notify(100);
+        fixture.Tick(2_100);
+        fixture.Tick(2_100);
+
+        Assert.Equal(2, fixture.Sources.Count);
+        Assert.Equal(new[] { "10.24.0.4" }, Assert.Single(fixture.Plan.Bindings,
+            binding => binding.AdapterId == "virtual").LocalAddresses.Select(address => address.ToString()));
+        foreach (var now in new long[] { 2_100, 17_100, 61_000, 200_000 })
+        {
+            fixture.Tick(now);
+            Assert.Equal(PathRecoverySnapshot.None, fixture.Status.PathRecovery);
+        }
+
+        Assert.Equal(2, fixture.Sources.Count);
+        Assert.Equal(CaptureControllerState.Running, fixture.Controller.State);
+    }
+
+    /// <summary>
+    /// Re-review 2026-12-06, RV-COL-1. The player has played and gone back to the title screen to switch
+    /// characters: the session decoded the game earlier, and the client now holds only its web
+    /// connections. A card that comes up there joins the session in place; a plan that changes there is
+    /// rebuilt under the throttle. Neither opens a recovery that could end only at the next login.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASessionBackAtTheTitleScreenAfterPlayingTakesANetworkChangeWithoutARecovery(bool cardAdded)
+    {
+        using var fixture = new Fixture();
+        var opened = new List<string>();
+        fixture.NativeReaders = binding => new ScriptedNativeReader(() => opened.Add(binding.AdapterId));
+        if (!cardAdded) fixture.Adapters.Add("virtual", "10.24.0.2", "10.24.0.3");
+        fixture.Start();
+        var original = fixture.Source;
+        original.Inner.PushOpcode(0x142);
+
+        // Back at the title screen: the game's own connections are closed, its web connections stay.
+        fixture.Tcp.With(Fixture.FirstPid);
+        fixture.Web.With(Fixture.FirstPid, "192.0.2.10");
+        if (cardAdded) fixture.Adapters.Add("accel", "198.18.0.1");
+        else fixture.Adapters.Replace("virtual", "10.24.0.4");
+        fixture.Notify(100);
+        fixture.Tick(2_100);
+        fixture.Tick(2_100);
+
+        foreach (var now in new long[] { 2_100, 17_100, 40_000, 61_000, 120_000, 200_000 })
+        {
+            fixture.Tick(now);
+            Assert.Equal(PathRecoverySnapshot.None, fixture.Status.PathRecovery);
+        }
+
+        Assert.Equal(CaptureControllerState.Running, fixture.Controller.State);
+        if (cardAdded)
+        {
+            Assert.Single(fixture.Sources);
+            Assert.Equal(0, original.Inner.StopCount);
+            Assert.Equal(new[] { "wifi", "accel" }, opened);
+        }
+        else
+        {
+            Assert.Equal(2, fixture.Sources.Count);
+            Assert.Equal(new[] { "10.24.0.4" }, Assert.Single(fixture.Plan.Bindings,
+                binding => binding.AdapterId == "virtual").LocalAddresses.Select(address => address.ToString()));
+        }
     }
 
     /// <summary>

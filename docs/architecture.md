@@ -16,8 +16,11 @@
 由 `tools/static-boundary-check/` 在每次 `scripts/verify.ps1` 中强制检查。
 
 模块依赖方向由独立的 `tools/architecture-boundary-check/` 检查，并纳入同一验证流程。
-该工具检查领域层对外部实现的引用，以及历史/统计控制器对界面总控、进程监督器和 TTS 的依赖；
-后一项除点名的控制器外，还把 `src/Desktop/cpp/workflows/` 下的每个源文件都作为检查起点，之后新增的工作流无须另行登记。
+该工具检查四类规则：领域层对外部实现的引用（含项目文件中 `<Using>` 注入的全局引用，并跟随 `<Import>` 引入的项目文件）；
+在 `src/Collector/Domain` 之外声明领域命名空间的类型；`Storage` 对 `Ipc.Wire` 的引用；以及桌面端工作流对界面总控
+（`AppController`）、进程监督器（`CollectorProcess`）、TTS（`TtsService`）与 `qml/pages/` 下各页面类型（含任何 `.qml` 包含）的依赖。
+最后一项的检查起点是历史与统计控制器、`ImportPreviewClient`、`ScreenshotImportStaging`，以及 `src/Desktop/cpp/workflows/`
+下的每个源文件，之后新增的工作流无须另行登记。
 发现越界依赖时，该工具报告带行号的错误并阻止验证通过。缺少必需源码或无法可靠检查时，该工具同样判定为失败。
 
 ## 2. 双进程结构
@@ -98,7 +101,7 @@
   `--parent-pid` 启用 `Diagnostics/ParentProcessWatchdog.cs`，
   由 `Process.GetProcessById` 与 `WaitForExitAsync` 等待父进程结束。
   这会打开一个指向**桌面端进程**的句柄，用于等待其退出并读取其启动时间；它不指向游戏进程，
-  看门狗也不读取桌面端的内存、模块或命令行。源码中没有 `OpenProcess`，也没有任何 P/Invoke。
+  看门狗也不读取桌面端的内存、模块或命令行。看门狗本身不调用 `OpenProcess`，也不使用任何 P/Invoke。
   静态规则 `INJ-009` 禁止这类会打开进程句柄的 `Process` 成员，只按精确路径放行这个文件，
   见 [privacy-boundary.md](privacy-boundary.md) §2.1。
 - Windows 的进程号一经释放即被重新分配，因此仅凭 pid 有可能指向一个无关进程。
@@ -110,7 +113,7 @@
   看门狗通过上述句柄读取启动时刻（`Process.StartTime`）；Desktop 一侧用 `GetProcessTimes(GetCurrentProcess())`
   读取自身的创建时间并传入。不带该参数时的行为与此前一致。
   父进程结束后，看门狗触发与 Ctrl+C **完全相同**的停止路径
-  （停抓包 → 按既有生命周期规则把正在进行的记录置为 `INTERRUPTED` → 停管道 → 释放 host），
+  （停抓包 → 按既有生命周期规则收尾正在进行的记录：已进本的为 `INTERRUPTED`，尚未进本的为 `CANCELLED_BEFORE_ENTRY` → 停管道 → 释放 host），
   并以 10 秒硬退出为上限，防止某一步骤阻塞。
 - 由此保证**不产生孤儿 Collector**。孤儿进程的实际危害不在于多出一个进程，
   而在于它占用按用户划分的 serve 租约，使下一次启动的 Desktop 复用一个
@@ -351,7 +354,7 @@ payload: <LiveEvent>}`。
 
 | `kind` | `event_type` | 载荷 |
 |---|---|---|
-| `run_state_changed` | `StateChanged` | `state`；**存在进行中的记录时**另带 `run`（变化之后的那一份） |
+| `run_state_changed` | `StateChanged` | `state`；**存在进行中的记录时**另带 `run`（变化之后的那一份）；另带 `match_from_queue`（补交的 `MENTOR_MATCHED` 不带）；`MENTOR_MATCHED` 时另带 `match_offer`（[state-machine.md](state-machine.md) §3.3、§3.12） |
 | `run_created` | `RunStarted` | `run` |
 | `run_updated` | `RunUpdated` | `run` |
 | `run_finished` | `RunFinished` | `run`、`state`（终态） |
@@ -415,7 +418,7 @@ payload: <LiveEvent>}`。
 永久删除与历史保留期清理在逐条处理之间检查，抓包线程上的写入等待写连接锁已达 200 ms（`SqliteDatabase.YieldToLiveCapture`）时
 整个事务回滚，答 `ERR_DB_BUSY`（`history.batch.yielded_to_recording`），不改动任何记录、不写回执，可以相同 `request_id` 重试。
 导入提交（`CommitRunImport`）同样在逐条写入之间以及扣减起始次数之前让步，应答的文案键为 `import.commit.yielded_to_recording`，
-同样不保存任何内容。计入"抓包线程上的写入"的不只是语义事件：`LiveProtocolPipeline.Accept` 处理每条报文期间的全部写库，
+同样不保存任何内容。单条记录的更正（`CorrectRun`，包括随之改动自动记录区服的更正）是短小的工作单元，从不让步。计入"抓包线程上的写入"的不只是语义事件：`LiveProtocolPipeline.Accept` 处理每条报文期间的全部写库，
 包括角色登录识别、解析错误、候选观察记录与共享校准的标记，都按实时写入登记等待（`SqliteDatabase.AnnounceLiveCaptureWaits`）。
 由请求驱动、在持有管线锁期间写库的步骤同样登记为实时写入：状态机的每一步（`ApplyAndPublish`，不论由抓包线程施加，
 还是由请求处理施加，例如确认校准或导入共享校准码之后重放校准卡片等待期间的报文、换用档案、结束已撤下档案的记录），
@@ -454,31 +457,51 @@ CSV/JSON 导出以独立只读连接的同一读事务取得记录和附件。WA
 ## 4. Collector 内部线程模型
 
 ```
-  [Npcap capture thread]                    [parser + persistence thread]
-  Machina 回调，尽量短                       单线程消费、判定、写库、发事件
-        │                                             │
-        │  DecodedMessage                             │
-        ▼                                             ▼
-   ┌──────────────────┐  bounded               ┌───────────────────────┐
-   │ capture queue    │──────────────────────► │ parser / state machine│
-   │ cap = N, drop-old│                        │ SQLite / live events  │
-   └──────────────────┘                        └───────────────────────┘
-                                                          │
-                                                          ▼
-                                                   ┌──────────────┐
-                                                   │ IPC server   │  每连接一个读写任务
-                                                   │ (named pipe) │  广播 Event 给订阅者
-                                                   └──────────────┘
+  [Npcap packet reader]                     逐帧轮询所选网卡，把原始帧交给重组缓冲
+        │  raw frame（取重组锁）
+        ▼
+   ┌──────────────────────────┐
+   │ FirstPacketBuffer        │               按四元组重组 TCP；有界：8 MiB / 4096 个报文 / 128 条流
+   │ reassembly, lock _gate   │
+   └──────────────────────────┘
+        ▲  Pump（取重组锁：解码、Oodle 解压）
+        │
+  [Owned TCP decoder]                       每 50 ms 读一次系统 TCP 表并筛出游戏连接；
+        │                                   游戏的监听端口每秒重读一次
+        │  DecodedMessage，连接结束与方向放弃的标记
+        ▼
+   ┌──────────────────────────┐  bounded
+   │ DecodedMessageQueue      │               默认 4096 条，满则丢最旧并计数
+   │ cap = N, drop-old        │
+   └──────────────────────────┘
+        │
+        ▼
+  [mentor-recorder-parser]                  单线程消费、判定、写库、发事件
+   ┌──────────────────────────┐
+   │ parser / state machine   │
+   │ SQLite / live events     │
+   └──────────────────────────┘
+        │
+        ▼
+   ┌──────────────┐
+   │ IPC server   │  每连接一个读写任务
+   │ (named pipe) │  广播 Event 给订阅者
+   └──────────────┘
 ```
 
 规则：
 
-1. **抓包回调线程只负责转存**：把需要的字段复制进队列元素后立即返回，不做解析、不做 I/O、
-   不取锁等待。Machina 的回调阻塞会导致丢包。
+1. **抓包侧的两条线程不解析语义事件、不写数据库**。读取线程（`Npcap packet reader`）逐帧轮询 Npcap，
+   在重组锁（`FirstPacketBuffer` 的 `_gate`）内把原始帧交给重组缓冲。重组缓冲有界（`FirstPacketLimits`：
+   8 MiB、4096 个报文、128 条流），超出预算时释放尚未确认归属的流，从不等待；只有正在解码的游戏连接耗尽预算时，抓包才按故障结束。解码线程（`Owned TCP decoder`）
+   每 50 ms 读一次系统 TCP 表，游戏的监听端口每秒另读一次，表中出现新的连接时立即重读（筛选规则见
+   [state-machine.md](state-machine.md) §3.6 第 1 条）；它在同一把锁内解码并做 Oodle 解压，因此解压期间读取线程
+   等待这把锁，到达的报文由 Npcap 的缓冲承接。解码线程还写连接结束等诊断日志，并短暂取采集控制器的锁；
+   连接结束与方向放弃的报告在重组锁释放之后进行。
 2. **有界队列（bounded queue）**：容量固定（默认 4096 条）。队列满时按
-   *丢弃最旧* 策略丢包，并在 `CaptureStatus.packets_dropped` 中累计。被丢弃的位置不由抓包回调上报，
+   *丢弃最旧* 策略丢包，并在 `CaptureStatus.packets_dropped` 中累计。被丢弃的位置不由解码线程上报，
    而由解析线程在下一条幸存消息之前、按观察顺序交给状态机（一次序号缺口）；之后再无幸存消息时，在停止时一并交出。
-   **绝不无界增长**，绝不因为背压而阻塞抓包线程。
+   **绝不无界增长**，绝不因为背压而阻塞解码线程。
 3. **解析线程单线程**：同一个消费者线程完成协议解析、状态机推进、自动记录写入数据库与
    实时事件发布。抓包顺序因此不会在自动记录链路中被重排，也便于开展确定性重放测试
    （`tools/fixture-replay`）。
@@ -507,7 +530,7 @@ CSV/JSON 导出以独立只读连接的同一读事务取得记录和附件。WA
 |---|---|
 | 未安装 Npcap | `ERR_NPCAP_MISSING`，显示安装指引；运行中的软件不下载、不内置（安装程序在缺少 Npcap 时的下载见 [privacy-boundary.md](privacy-boundary.md) §8.5） |
 | 游戏未运行 | `ERR_FFXIV_NOT_RUNNING`，不启动抓包 |
-| 客户端版本未知 / 无对应协议档案 | `ProfileStatus = UNSUPPORTED_BUILD`，`ERR_PROFILE_UNSUPPORTED`，**不解析任何报文，不写入任何记录** |
+| 客户端版本未知 / 无对应协议档案 | `ProfileStatus = UNSUPPORTED_BUILD`，`ERR_PROFILE_UNSUPPORTED`，**不解析任何报文，不写入任何记录**。例外是设置 `capture.allow_without_profile` 或 `capture.candidate_validation_enabled` 开启、或本机校准进行中：抓包以只计数的模式启动，状态机不启动，同样**不写入任何记录**（[capture-diagnostics.md](capture-diagnostics.md) §1.0、§1.1；[state-machine.md](state-machine.md) §0） |
 | 档案存在但未经证据验证 | `ProfileStatus = UNVERIFIED`，同样不用于自动记录 |
 | 关键字段缺失（如无法确定 `content_id`） | 记录 `detection_confidence` 降级，字段留 `NULL`，不猜测 |
 | 队列溢出，或一条游戏连接的某一方向被放弃（该方向本次会话交出过当前档案能解析的报文；尚无任何方向交出过时任一方向均算，见 [state-machine.md](state-machine.md) §7.5），导致事件丢失 | 进行中的记录以低置信度收尾：已进本的为 `INTERRUPTED`，尚未进本的为 `CANCELLED_BEFORE_ENTRY` 并标记待复核；不补全。被放弃方向的会话累计数单独不结束任何记录；网卡丢包只按承载过游戏连接的路径计入，少量丢包只降级：自动路径计划中从未承载过游戏连接的可选网卡读取失败或持续丢包时只关闭这一条路径，抓包照常进行；所选网卡，以及本次会话中承载过游戏连接的可选网卡，读取失败或持续丢包（超过 64 个且超过已收报文的 5 %）时抓包按故障结束，进行中的记录按错误停止收尾（[state-machine.md](state-machine.md) §3.3），经故障退避后重新打开全部路径 |
@@ -522,7 +545,7 @@ CSV/JSON 导出以独立只读连接的同一读事务取得记录和附件。WA
 
 | 组件 | 路径 | 职责 | 关键类型 |
 |---|---|---|---|
-| Capture | `src/Collector/Capture/` | Npcap 检测（**每次开始监听都重新枚举设备列表**）、适配器枚举、游戏进程定位（内核进程表，不打开进程句柄）、经 SharpPcap 的只读 Npcap 读取（**不使用 raw socket**）、Machina 封装（系统 TCP 表、Oodle、报文解码）、FFXIV 分帧、有界队列、抓包诊断、Oodle 临时副本清单与回收 | `NpcapDetector` `AdapterEnumerator` `GameProcessLocator` `ProcessTable` `ProcessImagePath` `NpcapPacketReader` `MachinaCaptureSource` `FfxivFraming` `DecodedMessageQueue` `CaptureController` `CaptureDiagnostics` `CaptureCli` `OodleTempCopyCleaner` |
+| Capture | `src/Collector/Capture/` | Npcap 检测（**每次开始监听都重新枚举设备列表**）、适配器枚举、游戏进程定位（内核进程表，不打开进程句柄）、经 SharpPcap 的只读 Npcap 读取（**不使用 raw socket**）、Machina 封装（系统 TCP 表、Oodle、报文解码）、FFXIV 分帧、有界队列、抓包诊断、Oodle 临时副本清单与回收 | `NpcapDetector` `AdapterEnumerator` `GameProcessLocator` `ProcessTable` `ProcessImagePath` `NpcapPacketReader` `MachinaCaptureSource` `FfxivFraming` `DecodedMessageQueue` `CaptureController` `CaptureDiagnosticsSnapshot` `SanitizedDiagnosticsReport` `CaptureCli` `OodleTempCopyCleaner` |
 | Protocol / Decoded | `src/Collector/Protocol/Decoded/` | 抓包与解析之间**唯一**的交接类型 | `DecodedMessage` `IDecodedMessageSink` |
 | Protocol / Profiles | `src/Collector/Protocol/Profiles/` | 档案加载、Schema 校验、规范化哈希、目录扫描与 `AMBIGUOUS`、按 `region`+`game_build` 选档 | `ProfileLoader` `JsonSchemaValidator` `CanonicalJson` `ProfileValidationReport` `ProfileCatalog` `ProfileSelector` `ProtocolProfile` |
 | Protocol / Parsing | `src/Collector/Protocol/Parsing/` | 字节 → 语义事件，记录判定所用的报文**零硬编码 opcode**；按内容识别的常量（国服与国际服的通关结算，以及副本开始宣布与剩余时间，见 [protocol-profile-format.md](protocol-profile-format.md) §12、§13）集中在 `DutyClearSignal` 与 `DutyStartSignal`；只供悬浮窗副本阶段使用的国服战斗报文常量集中在 `CnDutyCombatPackets`，副本指挥与场地消息的常量在 Protocol / Pipeline 的两个阶段跟踪器中（均不影响记录，见 [protocol-profile-format.md](protocol-profile-format.md) §15）；拒绝分类与有界错误环 | `ProfileMessageParser` `DutyClearSignal` `DutyStartSignal` `CnDutyCombatPackets` `ParserError` |
@@ -530,7 +553,7 @@ CSV/JSON 导出以独立只读连接的同一读事务取得记录和附件。WA
 | Protocol / Pipeline | `src/Collector/Protocol/Pipeline/` | 连接抓包 → 解析 → 状态机 → 存储 → 实时事件各环节；语义事件到数据库行的**唯一**路径；角色登录识别；悬浮窗的副本阶段跟踪（不参与判定，[state-machine.md](state-machine.md) §3.15）及其按客户端版本学到的载体映射 | `LiveProtocolPipeline` `SemanticEventProcessor` `ICaptureLifecycleListener` `CharacterLoginRecognizer` `IDutyStage` `HolminsterDutyStage` `KeeperOfLakeDutyStage` `DutyStageCalibration` `DutyStageCalibrationStore` |
 | Protocol / Calibration | `src/Collector/Protocol/Calibration/` | 本机自校准：观察模板与报文、形成草稿、写出本机协议档案（[protocol-profile-format.md](protocol-profile-format.md) §11） | `CalibrationCoordinator` `CalibrationObserver` `CalibrationDraft` `CalibrationEvidenceStore` `LocalProfileWriter` `PreparedLocalProfile` |
 | Protocol / Sharing | `src/Collector/Protocol/Sharing/` | 共享校准：分享码、共享索引与校准的下载和核验、公开证据收集（[privacy-boundary.md](privacy-boundary.md) §8） | `ShareCode` `SharedCalibrationClient` `SharedCalibrationSession` `SharedCandidateVerifier` `CalibrationEvidenceCollector` |
-| Domain | `src/Collector/Domain/` | 状态机与判定规则、领域模型、变更规则、统计模型、单调时钟；变更拒绝只携带类型化业务原因及上下文 | `MentorRunStateMachine` `StateMachineCommands` `ProfileBinding` `BoundedDedupSet` `MentorRun` `RunEvent` `RunRevision` `RunMutationRules` `RunRuleViolationException` |
+| Domain | `src/Collector/Domain/` | 状态机与判定规则、领域模型、变更规则、统计模型、单调时钟；变更拒绝只携带类型化业务原因及上下文 | `MentorRunStateMachine` `StateCommand` 及其子类、`ProfileBinding` `BoundedDedupSet` `MentorRun` `RunEvent` `RunRevision` `RunMutationRules` `RunRuleViolationException` |
 | Application / Mutations | `src/Collector/Application/Mutations/` | 调用领域规则，将业务拒绝转换成既有错误契约；保留校验优先级及服务中原有的事务边界 | `RunMutationValidation` |
 | Contracts / Errors | `src/Collector/Contracts/Errors/` | 错误码和契约异常的唯一实现，由应用服务与适配器使用，IPC 负责序列化 | `ErrorCodes` `CollectorException` |
 | Contracts / Texts | `src/Collector/Contracts/Texts/` | 由 `contracts/collector-texts.json` 生成的文案目录（[../contracts/collector-texts.md](../contracts/collector-texts.md)）；面向用户的句子以键与参数传递 | `CollectorTexts` `UserText` |
@@ -544,13 +567,13 @@ CSV/JSON 导出以独立只读连接的同一读事务取得记录和附件。WA
 | Import | `src/Collector/Import/` | 历史导入：读取 CSV、JSON 备份与 XLS 等来源，规范化为候选记录、查重，预览与提交（导入来源表与查重规则见 [data-model.md](data-model.md)） | `RunImportService` `RunImportSourceParser` `RunImportCandidateNormalizer` `ImportedHistoryMaintenance` |
 | Speech | `src/Collector/Speech/` | 在线语音播报：设置与密钥（DPAPI）保存、合成请求、音频缓存（[privacy-boundary.md](privacy-boundary.md) §8） | `OnlineSpeechService` `OnlineSpeechClient` `SpeechCache` `SpeechKeyStore` `SpeechSettingsStore` |
 | Community | `src/Collector/Community/` | 「提醒与宏」（[duty-community.md](duty-community.md)）：本地条目的保存、关联校验、导入与导出（数据库表见 [data-model.md](data-model.md)「副本社区内容」）；共享库的读取（GitHub 公开仓库，读取慢或失败时改读 GitCode 镜像，只在允许共享库联网时进行；同一次刷新另读 `likes.json` 中的点赞数，只随第一页应答交给桌面端）；投稿时的 GitHub 设备登录与 Issue 提交（令牌以 DPAPI 加密保存在本机；只有采集服务启动时设置了 `MENTORRECORDER_COMMUNITY_CLIENT_ID` 才可用，发布版本不设置，玩家走浏览器投稿）。全部经由 `DutyCommunity` 一种消息；本地动作在读循环上同步完成，联网动作在等待网络期间离开读循环（§3.3）；对外请求的边界见 [privacy-boundary.md](privacy-boundary.md) §8 | `CommunityWorkspace` `CommunityLibrary` `CommunityGithub` `CommunityHttp` `CommunityContent` |
-| Diagnostics | `src/Collector/Diagnostics/` | 结构化轮转日志（**无报文正文**）、速率估计 | `RotatingFileLogger` `ExponentialRateEstimator` |
-| Update | `src/Collector/Update/` | 更新检查（每个进程启动后检查一次，距上次检查不足 1 小时则跳过，之后每 24 小时最多一次并附加 0–2 小时随机抖动；先读 GitHub 发布元数据，失败时回退 GitCode，[privacy-boundary.md](privacy-boundary.md) §8.4）；用户要求时下载新版本的安装程序，从不执行（§8.6）。网络请求只经由 `UpdateCheckClient.cs`：下载的两个请求按 `ReleaseAsset(version)` 判定每一跳，`github.com` 上只接受本项目该版本的发布目录，其余只接受 `AssetHosts` 中的两个发布资产主机，比检查所用的 `*.githubusercontent.com` 更窄。`UpdateDownloadTransfer.cs` 先取公布的 SHA-256，再把安装程序写入数据目录下 `updates\` 的 `.part`，核对一致才改名，改名后对保留的文件再算一次 SHA-256，仍一致才报告 `READY`。`UpdateDownloadFiles.cs` 在使用 `updates` 期间以不共享删除的方式持有该文件夹的句柄（`CreateFileW`，不跟随重解析点），文件夹是重解析点时拒绝。`UpdateDownloadService.cs` 同一时刻只运行一个后台任务，上一个任务完全结束之前、以及距上一次开始不足 `UpdateDownloadLimits.StartInterval`（5 秒）时不开始新的下载；`CollectorHost.ApplyCaptureSettings` 在 `update_check_enabled` 关闭时调用 `Withdraw()`，停止进行中的下载并删除已就绪的安装程序。下载不经过抓包线程与数据库；`StartUpdateDownload` / `CancelUpdateDownload` 在读循环上立即应答，进度经 `GetStatus` 读取；采集服务停止时取消进行中的下载，最多等待 5 秒 | `UpdateCheckClient` `UpdateCheckService` `UpdateDownloadService` `UpdateDownloadTransfer` `UpdateDownloadFiles` `UpdateChecksum` |
+| Diagnostics | `src/Collector/Diagnostics/` | 结构化轮转日志（**无报文正文**）、速率估计、父进程看门狗（§2.2）；导出诊断报告时读取 Windows「应用程序」事件日志中最近 7 天桌面端的无响应事件（Application Hang 1002 与 Windows Error Reporting 1001，至多 32 条），以及桌面端报告的显示状态，写入报告的内容见 [privacy-boundary.md](privacy-boundary.md) §9 | `RotatingFileLogger` `ExponentialRateEstimator` `ParentProcessWatchdog` `DesktopHangReading` `WindowsDesktopHangLog` `DesktopReportState` |
+| Update | `src/Collector/Update/` | 更新检查（每个进程启动后检查一次，距上次检查不足 1 小时则跳过，之后每 24 小时最多一次并附加 0–2 小时随机抖动；先读 GitHub 发布元数据，失败时回退 GitCode，[privacy-boundary.md](privacy-boundary.md) §8.4）；用户要求时下载新版本的安装程序，从不执行（§8.6）。网络请求只经由 `UpdateCheckClient.cs`：从 GitHub 下载时，两个请求按 `ReleaseAsset(version)` 判定每一跳，`github.com` 上只接受本项目该版本的发布目录，其余只接受 `AssetHosts` 中的两个发布资产主机，比检查所用的 `*.githubusercontent.com` 更窄；从 GitCode 镜像下载时按 `MirrorAsset(version, 文件名)` 判定，只接受该版本这一附件的 `api.gitcode.com` 地址、`gitcode.com` 上的下载地址，以及 `file-cdn.gitcode.com` 上本项目编号（`GitCodeProjectId`，11065764）下的同名文件，传输层另以 `IsMirrorTransportUri` 再核对一次镜像地址。`UpdateDownloadTransfer.cs` 先取公布的 SHA-256，再把安装程序写入数据目录下 `updates\` 的 `.part`，核对一致才改名，改名后对保留的文件再算一次 SHA-256，仍一致才报告 `READY`。`UpdateDownloadFiles.cs` 在使用 `updates` 期间以不共享删除的方式持有该文件夹的句柄（`CreateFileW`，不跟随重解析点），文件夹是重解析点时拒绝。`UpdateDownloadService.cs` 同一时刻只运行一个后台任务，上一个任务完全结束之前、以及距上一次开始不足 `UpdateDownloadLimits.StartInterval`（5 秒）时不开始新的下载；`CollectorHost.ApplyCaptureSettings` 在 `update_check_enabled` 关闭时调用 `Withdraw()`，停止进行中的下载并删除已就绪的安装程序。下载不经过抓包线程与数据库；`StartUpdateDownload` / `CancelUpdateDownload` 在读循环上立即应答，进度经 `GetStatus` 读取；采集服务停止时取消进行中的下载，最多等待 5 秒 | `UpdateCheckClient` `UpdateCheckService` `UpdateDownloadService` `UpdateDownloadTransfer` `UpdateDownloadFiles` `UpdateChecksum` |
 
 ### 7.2 自动记录的数据流
 
 ```
-Machina.FFXIV（抓包回调线程，只做搬运）
+FirstPacketMonitor + Machina.FFXIV（读取线程与解码线程，见 §4）
    │  DecodedMessage
    ▼
 DecodedMessageQueue（有界，默认 4096，满则丢最旧并计数；恰好一个消费者线程）
@@ -578,12 +601,15 @@ LiveEventBus（每订阅者 256 条有界缓冲）
 src/Collector/          C# Collector（见 7.1）
 src/Desktop/            C++20 / Qt 6 Quick 桌面端（cpp/ + qml/ + resources/）
 contracts/              IPC 契约（JSON Schema + 错误码 + CHANGELOG）
-protocol-profiles/      协议档案（国服 cn.2026.08.05 与国际服 global.2026.11.03 为 VERIFIED；两区服的其他版本与 tc 是 unsupported 占位；synthetic 仅供离线测试；oodle-signatures 为 Oodle 特征说明）
+protocol-profiles/      协议档案（国服 cn.2026.08.05 与国际服 global.2026.11.03 为 VERIFIED，各附一份仅含假设的 *.candidate.json；两区服的其他版本与 tc 是 unsupported 占位；synthetic 仅供离线测试；oodle-signatures 为 Oodle 特征说明）
 data/duties/            副本名称与分类映射（国服、国际服、繁中服各一份，含生成器产出与合成样例）
+data/duty-guides/       「提醒与宏」的副本攻略链接对照表
 data/jobs/              职业名称映射
 data/roulettes/         随机任务编号与名称
 data/i18n/              界面语言的游戏名称显示表（只用于显示）
 migrations/             SQLite 迁移脚本
+installer/              Inno Setup 安装程序脚本与语言文件
+.github/                CI 与镜像同步工作流、依赖更新配置、Issue 模板
 tests/Collector.UnitTests/         C# 单元测试（按 src/Collector 的模块分目录，共用替身在 TestSupport/）
 tests/Collector.IntegrationTests/  真管道 / 真数据库的集成测试（同上分目录）
 tests/Desktop.Tests/               Qt Test 的桌面端测试（按桌面端职责分目录，共用辅助在 support/）

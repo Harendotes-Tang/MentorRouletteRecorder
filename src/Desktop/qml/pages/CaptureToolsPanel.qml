@@ -13,8 +13,12 @@ Card {
     objectName: "captureToolsPanel"
 
     readonly property bool maintainer: Runtime.app.maintainerToolsVisible
+    // A Collector warning the hero card above already says in full; it is not listed again
+    // (audit 2026-12-06, K2-1).
+    property string shownAbove: ""
     // Built in the interface language on every read (warning_refs).
-    readonly property var warnings: Theme.live(Runtime.app.collectorWarnings) || []
+    readonly property var warnings: (Theme.live(Runtime.app.collectorWarnings) || [])
+        .filter(line => tools.shownAbove.length === 0 || String(line) !== tools.shownAbove)
     readonly property var evidence: typeof Runtime.calibrationEvidence !== "undefined" ? Runtime.calibrationEvidence : null
     signal toggleObservationGuideRequested()
     signal openIdentityEvidenceRequested()

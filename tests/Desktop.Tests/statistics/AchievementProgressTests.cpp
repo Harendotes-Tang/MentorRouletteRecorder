@@ -23,6 +23,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTest>
@@ -30,6 +31,7 @@
 #include <QTimer>
 #include <QtMath>
 #include <memory>
+#include <utility>
 
 namespace {
 constexpr int kCelebrationFrames = 40;
@@ -96,6 +98,7 @@ private Q_SLOTS:
     void targetedReadsRejectOlderDashboardMilestones();
     void unusedRegionsReadTheirOwnAuthoritativeDefaults();
     void reconnectReadsEveryRegionTheScopeReadLeftOut();
+    void gildedTextAtRestIsNotFaded();
 };
 } // namespace
 
@@ -602,6 +605,28 @@ void AchievementProgressTests::reconnectReadsEveryRegionTheScopeReadLeftOut()
     QCOMPARE(backend.dashboards.size(), 1);
     answer(backend.dashboards.takeFirst());
     QVERIFY(backend.dashboards.isEmpty());
+}
+
+// Audit 2026-12-06, S3-1 / K1-4: these texts rested at 0.5-0.9 opacity in the gilded styles; never faded.
+void AchievementProgressTests::gildedTextAtRestIsNotFaded()
+{
+    for (const QString &style : {QStringLiteral("eorzea"), QStringLiteral("harendotes")}) {
+        Scene scene;
+        QVERIFY2(scene.create(true, style, true, false, QByteArray(R"(import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import MentorRecorder
+ApplicationWindow {
+    width: 1100; height: 900; visible: true; color: Theme.contentBackground
+    DashboardPage { width: 1100; height: 420 }
+    ColumnLayout { y: 420; width: 1100; SettingsGoalTab {} }
+})")), qPrintable(scene.errors));
+        for (const char *name : {"npcapMissingHelp", "progressFormulaCaption", "baselineExplanation"}) {
+            QObject *text = scene.find(name);
+            QVERIFY2(text, name);
+            QCOMPARE(text->property("opacity").toReal(), 1.0);
+        }
+    }
 }
 
 void AchievementProgressTests::renderedEvidence()

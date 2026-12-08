@@ -32,7 +32,7 @@ Apache-2.0；原始许可全文和适用条件一并保留。
 | 本项目许可证 | **GPL-3.0-or-later** |
 | 原因 | 链接了 GPL-3.0 的 `Machina.FFXIV`（含 `Machina`）与 GPL-3.0-only 的 Qt Graphs 模块 |
 | 闭源 / 商业分发 | **不可能**（在当前依赖组合下） |
-| `PUBLIC_DISTRIBUTION_READY` | **true**（2026-09-07 起；11 项前置条件见 §7） |
+| 对外分发的前置条件 | 构建与验证一侧由 `scripts/package.ps1` 为每个发行包计算，结果写在该包的 `BUILD-METADATA.json`（`public_distribution_ready`），本文件不抄录其取值；许可证一侧的 12 项见 §7，其中 `D3Dcompiler_47.dll` 的再分发条款与 Vibe Design Tips 的使用条款尚未核对 |
 | Npcap | **不得随本软件分发**；运行中的软件只做检测并给出安装指引，安装程序在本机缺少 Npcap 时下载其官方安装程序（§4） |
 | 游戏美术素材 | © SQUARE ENIX；依据 Materials Usage License 随包分发，附来源与版权声明，仅限非商业用途（§9） |
 | 副本中文名的上游 | `ffxiv-datamining-cn` **没有 LICENSE**，再分发许可未决（§10） |
@@ -161,6 +161,7 @@ Qt 官方文档 `https://doc.qt.io/qt-6/licensing.html` 列出的 GPLv3-only 模
 | Qt Widgets | LGPL-3.0 | 系统托盘图标与托盘菜单（`QSystemTrayIcon`、`QMenu`）；界面本身不使用 QWidget |
 | Qt Quick 3D / Qt ShaderTools | GPL-3.0-only / LGPL-3.0 | 不直接创建 3D 界面；QtGraphs SDK 库的传递运行依赖由部署工具按实际 DLL 导入收集 |
 | Qt Network / OpenGL / Quick Layouts / Quick Shapes / Quick Effects / Lottie Animation / Virtual Keyboard | LGPL-3.0；Lottie Animation 与 Virtual Keyboard 为 **GPL-3.0-only** | 不由本项目代码直接调用；`windeployqt` 按桌面端可执行文件与 QML 的导入关系收集，随包分发（以正式版 1.10.0 发行包的实际内容为准） |
+| `opengl32sw.dll`（Mesa llvmpipe，不是 Qt 模块） | MIT 与 Boost Software License 1.0（Qt 文档的 Mesa llvmpipe 归属说明，Copyright (C) 1999-2007 Brian Paul 等） | Qt 预编译包附带的软件 OpenGL 渲染器，系统没有可用的 OpenGL 2.0 实现时由 Qt 加载；`windeployqt` 从 Qt 安装目录复制 |
 
 本项目为 QtGraphs 6.11.2 的 Windows 纹理尺寸探测提供两行修补，保留原 SDK 的全部 2D/3D 功能与导出符号。专用 DLL 的原始对应源码包、补丁、固定哈希、GPL-3.0-only 正文及重建说明随包放在 `docs/licenses/qtgraphs/`，系统 Qt SDK 不被修改。
 
@@ -255,8 +256,8 @@ ISC 与 MIT 的条件均只有一条：在所有副本中保留版权声明与�
 | 项 | 内容 |
 |---|---|
 | 性质 | 本项目维护者自行编写的 QML 动效组件库，独立仓库，没有许可证文件 |
-| 版本 | 0.7.3（基于其提交 `00bc1f0`），记录于 `src/Desktop/qml/motion/MOTIONKIT_VERSION` |
-| 文件 | `src/Desktop/qml/motion/` 下的 QML 组件与着色器产物 `MotionShockwave.frag.qsb`；不含依赖 QtQuick.Shapes 的组件 |
+| 版本 | 0.7.4（MotionKit 提交 `ab754f4`），记录于 `src/Desktop/qml/motion/MOTIONKIT_VERSION`，同一文件还记录同步参数 `--crlf --no-shapes --exclude MotionCurveLoader` 与所复制文件的清单 |
+| 文件 | `src/Desktop/qml/motion/` 下的 52 个 QML / JavaScript 文件（含 `MotionNumberFormat.js`）与着色器产物 `MotionShockwave.frag.qsb`；不含依赖 QtQuick.Shapes 的组件，也不含 `MotionCurveLoader`。界面的状态脉冲 `src/Desktop/qml/components/StatusPulse.qml` 是本项目自己的组件，不属于 MotionKit |
 | 是否进入构建产物 | **是**，由 `qt_add_qml_module` 编入 `MentorRecorder.Desktop.exe`，与本项目其余代码一样以 GPL-3.0-or-later 分发 |
 | 更新方式 | 只在 MotionKit 仓库中修改，再以其 `tools/sync.py` 同步到本目录，不在本仓库就地修改（见 [`../src/Desktop/README.md`](../src/Desktop/README.md)） |
 
@@ -266,10 +267,11 @@ MotionKit 的部分组件参考了以下公开来源，均以 QML 或着色器�
 |---|---|---|
 | guanmo-ai/ui-moments（<https://github.com/guanmo-ai/ui-moments>） | MIT | 动效设计：时长、过冲量、先后次序与形态 |
 | Vibe Design Tips（<https://vibedesign.tips/>）第 005 期与第 013 期 | 使用条款未记录 | `MotionDragRipple`、`MotionRippleLean`、`MotionDropLine` 的让位公式与数值；`MotionShockwave` 的色环、透镜弯曲、色散与边缘衰减 |
-| Paidax01/math-curve-loaders（<https://github.com/Paidax01/math-curve-loaders>） | **没有许可证文件，授权条件不明** | `MotionCurveLoader` 的曲线种类、公式、参数取值与呈现方式 |
+| Paidax01/math-curve-loaders（<https://github.com/Paidax01/math-curve-loaders>） | **没有许可证文件，授权条件不明** | `MotionCurveLoader` 的曲线种类、公式、参数取值与呈现方式（该组件不随本软件分发，见下） |
 
-`MotionCurveLoader` 随 QML 模块编入可执行文件，但界面中没有使用。包含它的发行包对外分发之前，
-须由维护者决定取得授权、不再同步该组件或其他处理方式；Vibe Design Tips 的使用条款同样有待确认。
+`MotionCurveLoader` 不随本软件分发（维护者决定，2026-12-07）：同步副本时以 `--exclude MotionCurveLoader` 排除，它不在
+`src/Desktop/qml/motion/` 中，也不在 `src/Desktop/CMakeLists.txt` 的 QML 文件清单中，只保留在 MotionKit 仓库。测试包
+1.10.1-beta.3 曾编入该组件，但界面中没有使用。Vibe Design Tips 的使用条款仍未记录，待维护者确认（§7 第 12 项）。
 
 ## 4. Npcap：不可随本软件分发
 
@@ -324,7 +326,9 @@ MotionKit 的部分组件参考了以下公开来源，均以 QML 或着色器�
 
 许可证取自各包 `.nuspec` 中的 `<license type="expression">`（MIT 与 Apache-2.0），
 或 `<license type="file">LICENSE.md`（Machina 系列，内容为 GPL v3 全文）。
-.NET 运行时与 SDK 本身为 MIT。
+.NET 运行时与 SDK 本身为 MIT。Collector 以自包含方式发布，随包的 .NET 8 运行时的补丁版本随打包所用的 SDK 而定，
+仓库不固定；以包内 `MentorRecorder.Collector.runtimeconfig.json` 的 `includedFrameworks` 为准（正式版 1.10.0 为 8.0.29，
+1.10.1-beta.3 为 8.0.34）。
 
 Microsoft.Data.Sqlite 10.0.15、SQLitePCLRaw 3.0.5 和 SQLite 3.53.4 的七个原始包声明、
 包 SHA256/内容 SHA512、已还原 win-x64 运行 DLL 哈希，以及 MIT、Apache-2.0 和
@@ -383,15 +387,20 @@ IPC 契约不存在这一层顾虑，因此测试侧直接使用成熟的库，�
 
 > 本文件是工程记录，不构成法律意见。正式对外发布前应自行寻求专业意见。
 
-## 7. `PUBLIC_DISTRIBUTION_READY = true`（2026-09-07 落实）
+## 7. 对外分发的前置条件
 
-对外发布二进制之前，以下每一项都必须落实：
+对外发布二进制之前，以下每一项都必须落实。本节不记录 `PUBLIC_DISTRIBUTION_READY` 的取值（[release-checklist.md](release-checklist.md) §7）：
+该值写在每个发行包自身的 `BUILD-METADATA.json`（`public_distribution_ready`）中，由 `scripts/package.ps1` 在打包时计算，
+依据是产物自报的编译期常量、包内是否有 VERIFIED 协议档案、源码提交是否干净、是否跳过验证或预验证不完整、
+是否带 `-Verify` 解包运行，以及版本号是否为先行版（测试版按定义为 `false`）。这一计算没有许可证输入，
+下列各项由维护者在发布正式版之前核对：
 
 1. **`DEC-OODLE-01` 用户告知**：方案已定稿，须明确告知用户本软件会读取并加载游戏可执行文件的副本。
    现由设置页"关于"的常驻信息、该页「查看软件说明」打开的说明窗口「这个软件做什么、不做什么」、README
    与 [privacy-boundary.md](privacy-boundary.md) §4.1 告知；首次启动不再先显示这份说明（2026-10-04 起）。
 2. **完整对应源码的分发渠道**：公开仓库或随包提供源码归档，满足 GPLv3 第 6 条。
-3. **`THIRD_PARTY_NOTICES.md` 校对完毕**，并随二进制一同分发。
+3. **`THIRD_PARTY_NOTICES.md` 校对完毕**，并随二进制一同分发。`windeployqt` 随包复制的 `D3Dcompiler_47.dll`
+   的再分发条款**尚未核对**（§3）。
 4. **确认发布包中不含**：Npcap、`oo2net_9_win64.dll`、`deucalion-*.dll`、
    任何游戏文件或游戏数据表。打包脚本需对此做硬断言。
 5. **`data/duties/`、`data/jobs/`、`data/i18n/` 的来源合规**：其中的 id ↔ 名称映射必须是
@@ -415,10 +424,14 @@ IPC 契约不存在这一层顾虑，因此测试侧直接使用成熟的库，�
     界面多语言（2026-10-15）新增的 `data/i18n/game-names.<date>.json` 以同样方式随包分发，
     其繁體中文名称来自同样没有 LICENSE 文件的 `thewakingsands/ffxiv-datamining-tc`（见 §10）；
     繁中服的副本表 `data/duties/tc.<version>.json`、随机任务表 `data/roulettes/tc.json` 与 `data/jobs/jobs.json` 中的
-    繁中服职业名同样取自该仓库，以同样方式随包分发。
+    繁中服职业名同样取自该仓库，以同样方式随包分发。2026-12-06 新增的状态效果名称（`statuses.json`，§10.2）
+    同样取自这两个仓库，以同样方式随包分发。
+12. **MotionKit 的参考来源**（§3.5）：依据没有许可证文件的 math-curve-loaders 写成的 `MotionCurveLoader`
+    不再随本软件分发（维护者决定，2026-12-07，同步时排除）；Vibe Design Tips 的使用条款**尚未记录**，待维护者确认。
 
-上述 11 项已全部落实。其中第 10、11 项以随包分发并附来源与版权声明的方式落实，
-相应风险由维护者承担。
+第 9 至 11 项由维护者决定落实，其中第 10、11 项以随包分发并附来源与版权声明的方式落实，相应风险由维护者承担。
+第 3 项中 `D3Dcompiler_47.dll` 的再分发条款与第 12 项中 Vibe Design Tips 的使用条款尚待核对；其余各项在每次正式发布前
+按各项所述方式核对。
 
 ## 8. 本文档引用的来源
 
@@ -472,8 +485,9 @@ Qt 安装目录中的 `LICENSE` 与 `COPYING.txt`、MinGW 的 `licenses/gcc/COPY
 - XIVAPI v2 与 Gamer Escape 均为社区服务或维基，
   **不拥有、也无法转授**这些美术素材的版权；SQUARE ENIX 的条款始终优先适用。
 
-逐文件的 `icon_id`、SHA-256 与字节数，`allrounder.png` 的通道合成过程与决策记录，
-以及分发前的逐项检查清单，见
+逐文件的 `icon_id`、游戏内路径与字节数记录在各目录的清单（`manifest.json`、`content_types.json`、`roles/manifest.json`、
+`statuses.json`）中，后两者另记 SHA-256；`allrounder.png` 的通道合成过程与决策记录在 `roles/manifest.json` 中。
+来源说明与本机替换方式见
 [`../src/Desktop/resources/icons/LICENSE-NOTE.md`](../src/Desktop/resources/icons/LICENSE-NOTE.md)。
 
 > 对应 §7 第 10 项：2026-09-07 起按“随包分发 + 来源与版权声明 + 仅限非商业用途”落实。
@@ -520,3 +534,17 @@ Qt 安装目录中的 `LICENSE` 与 `COPYING.txt`、MinGW 的 `licenses/gcc/COPY
 繁体中文版客户端尚未收录的内容，由简体中文名称经 OpenCC `s2twp` 机械转换得到，
 并逐项列在文件的 `zh-TW_converted` 中，不冒充官方译名。
 详见 [`../data/i18n/README.md`](../data/i18n/README.md)。
+
+### 10.2 状态效果名称与图标
+
+`src/Desktop/resources/icons/statuses.json` 与 `statuses/` 下的 53 个 PNG 由
+`tools/duty-data-generator/generate.py --status-icons` 生成（2026-12-06），保存 53 种状态效果的图标与四种客户端语言的名称，
+供桌面端在提醒正文中显示状态图标（`StatusCatalog`），不写入提醒正文。文件的 `provenance` 字段记录 XIVAPI 的请求地址与游戏版本、两份 `Status.csv`
+的仓库、固定提交与客户端版本，以及每次原始下载的 SHA-256，每个图标的游戏内路径、字节数与 SHA-256 记录在对应行中；原始下载不进入仓库。
+图标与名称均为 © SQUARE ENIX 的游戏素材，分发条件同 §9。
+
+| 上游 | 用途 | 许可证状况 |
+|---|---|---|
+| **XIVAPI v2**（<https://v2.xivapi.com>） | English 与日本語状态名（`Status` 表，`language=en` / `language=ja` 各 12 页，游戏版本 `7.58x1`）；状态效果图标（`api/asset`，`ui/icon/…_hr1.tex` 转为 PNG） | 公开的只读 API；社区服务，本身不拥有游戏数据的版权 |
+| **thewakingsands/ffxiv-datamining-cn**（<https://github.com/thewakingsands/ffxiv-datamining-cn>） | 简体中文状态名（`Status.csv`，固定提交 `8e2848311c2b`，国服客户端 `2026.11.25.0000.0000`） | ⚠️ **没有 LICENSE 文件** |
+| **thewakingsands/ffxiv-datamining-tc**（<https://github.com/thewakingsands/ffxiv-datamining-tc>） | 繁體中文状态名（`Status.csv`，固定提交 `8adc04cbe4eb`，繁中服客户端 `2026.11.05.0000.0000`） | ⚠️ **没有 LICENSE 文件**，与 `ffxiv-datamining-cn` 情况相同 |

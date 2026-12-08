@@ -96,23 +96,31 @@ Item {
         flying = -1
         pending = -1
     }
-    // Shows `current` in the pill; `rolls` lets the word roll in.
+    // Shows `current` in the pill; `rolls` lets the word roll in. The word is
+    // `labelBox.shownText`, which stays bound to `labels[shownIndex]`, so a
+    // later change of `labels` (a new language) shows at once.
     function land(rolls) {
         const before = labels[shownIndex] || ""
         shownIndex = current
         const after = labels[current] || ""
-        if (before === after) {
-            labelBox.shownText = after
+        if (before === after)
             return
-        }
         labelBox.leavingText = before
-        labelBox.shownText = after
         if (rolls && plays)
             roll.restart()
         else
             roll.stop()
     }
-    onPlaysChanged: if (!plays && flight.running) { stopFlight(); land(false) }
+    // Stopped, the pill shows its end state at once, as with `animated` false.
+    onPlaysChanged: {
+        if (plays)
+            return
+        if (flight.running) {
+            stopFlight()
+            land(false)
+        }
+        roll.stop()
+    }
     // The whole card: open, hover, choose.
     function react(index) {
         show()
@@ -201,8 +209,19 @@ Item {
         color: root.barColor
         opacity: root.open ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { enabled: root.plays; NumberAnimation { duration: root.openDuration; easing.type: Easing.OutCubic } }
-        Behavior on y { enabled: root.plays; NumberAnimation { duration: root.openDuration; easing.type: Easing.OutCubic } }
+        Behavior on opacity { id: barFade; enabled: root.plays; NumberAnimation { duration: root.openDuration; easing.type: Easing.OutCubic } }
+        Behavior on y { id: barDrop; enabled: root.plays; NumberAnimation { duration: root.openDuration; easing.type: Easing.OutCubic } }
+        // Disabling a Behavior alone leaves its current job running. Enter the
+        // static state after both are disabled, so the bound values take effect now.
+        StateGroup {
+            states: State {
+                when: !barFade.enabled && !barDrop.enabled
+                PropertyChanges {
+                    bar.opacity: root.open ? 1 : 0
+                    bar.y: root.open ? 0 : 6
+                }
+            }
+        }
 
         function iconCentre(index) {
             return { x: x + padding + index * (root.iconSize + root.iconGap) + root.iconSize / 2,
@@ -226,14 +245,30 @@ Item {
                 name: modelData
                 tint: root.pending === index ? root.accentColor : root.color
                 cut: root.barColor
-                Behavior on y { enabled: root.plays; NumberAnimation { duration: root.hoverDuration; easing.type: Easing.OutBack } }
-                Behavior on scale { enabled: root.plays && !enter.running; NumberAnimation { duration: root.hoverDuration; easing.type: Easing.OutBack } }
+                Behavior on y { id: lift; enabled: root.plays; NumberAnimation { duration: root.hoverDuration; easing.type: Easing.OutBack } }
+                Behavior on scale { id: swell; enabled: root.plays && !enter.running; NumberAnimation { duration: root.hoverDuration; easing.type: Easing.OutBack } }
+                StateGroup {
+                    states: State {
+                        when: !lift.enabled && !swell.enabled
+                        PropertyChanges {
+                            icon.y: (bar.height - icon.height) / 2 - (root.hovered === icon.index ? 4 : 0)
+                            icon.scale: icon.pop * (root.hovered === icon.index ? root.hoverScale : 1)
+                        }
+                    }
+                }
 
                 Connections {
                     target: root
                     function onOpenChanged() {
                         if (root.open && root.plays)
                             enter.restart()
+                    }
+                    // Stopped mid-entrance, the icon is at full size at once.
+                    function onPlaysChanged() {
+                        if (!root.plays) {
+                            enter.stop()
+                            icon.pop = 1
+                        }
                     }
                 }
                 SequentialAnimation {
@@ -285,7 +320,13 @@ Item {
             width: metrics.advanceWidth
             height: parent.height
             clip: true
-            Behavior on width { enabled: root.plays; NumberAnimation { duration: root.rollDuration; easing.type: Easing.OutCubic } }
+            Behavior on width { id: labelResize; enabled: root.plays; NumberAnimation { duration: root.rollDuration; easing.type: Easing.OutCubic } }
+            StateGroup {
+                states: State {
+                    when: !labelResize.enabled
+                    PropertyChanges { labelBox.width: metrics.advanceWidth }
+                }
+            }
 
             Text {
                 y: (parent.height - height) / 2 + (1 - labelBox.phase) * parent.height

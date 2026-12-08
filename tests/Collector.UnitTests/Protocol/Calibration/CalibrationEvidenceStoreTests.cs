@@ -614,6 +614,76 @@ public sealed class CalibrationEvidenceStoreTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Audit 2026-12-06, C1-1. The code that wrote a file before 2026-12-04 never counted an overflow for a full pop
+    /// bucket the observer compresses: the replies of one roulette queued five times, the reply state of a queue that
+    /// ticks over, or four GLOBAL popups of one roulette on one connection. A harmless overflow carried beside such a
+    /// bucket - a long session's connection table, say - is a diagnostic, not a reason to clear the progress.
+    /// </summary>
+    [Theory]
+    [InlineData("echo")]
+    [InlineData("reply-state")]
+    [InlineData("global")]
+    public void ALegacyOverflowBesideABucketTheOldCodeCompressedIsReleased(string evening)
+    {
+        var global = evening == "global";
+        var template = global ? CalibrationSeparateReplyTests.GlobalTemplate() : CalibrationObserverTests.Template();
+        var region = global ? Region.Global : Region.Cn;
+        var observer = new CalibrationObserver(template, region, FirstSession);
+        foreach (var message in CompressedBucketEvening(evening).OrderBy(message => message.Mono))
+        {
+            observer.Accept(message);
+        }
+
+        observer.Flush();
+        var observed = observer.Snapshot();
+        Assert.Equal(0, observed.OverflowCount);
+        Assert.Equal(CalibrationObserver.MaxPopsPerBucket, evening switch
+        {
+            "echo" => observed.Pops.Count(pop => pop.WithinEcho),
+            "reply-state" => observed.Pops.Count(pop => !pop.WithinEcho && pop.Selectors.Single().Value == 5),
+            _ => observed.Pops.Count(pop => pop.Opcode == CalibrationSeparateReplyTests.Pop),
+        });
+        var evidence = observed with { OverflowCount = 17 };
+        Assert.True(CalibrationEvidenceStore.Save(_root.Path, region, Build, TemplateSha, evidence));
+        var path = _root.Combine(CalibrationEvidenceStore.FileNameFor(region, Build));
+        var document = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        Assert.True(document.Remove("overflow_sources"));
+        Assert.True(document.Remove("pop_overflow"));
+        File.WriteAllText(path, document.ToJsonString());
+
+        var restored = new CalibrationObserver(template, region, "session-two");
+        restored.AdoptEvidence(CalibrationEvidenceStore.Load(_root.Path, region, Build, TemplateSha)!);
+        var snapshot = restored.Snapshot();
+
+        Assert.Equal(0, snapshot.OverflowCount);
+        Assert.Equal(17, snapshot.DiagnosticsOverflow - evidence.DiagnosticsOverflow);
+        Assert.DoesNotContain(CalibrationDraft.Derive(snapshot, template).Blockers,
+            blocker => blocker.Key == CollectorTexts.CalibrationBlockerOverflow().Key);
+    }
+
+    /// <summary>
+    /// An evening that fills a pop bucket the observer compresses: Session1 with its roulette queued four times more
+    /// (the replies inside the echo window), Session1 with the queue's reply state repeated ten times after the duty
+    /// loaded, or a GLOBAL evening with three more matches of the same roulette on the same connection.
+    /// </summary>
+    /// <param name="evening"><c>echo</c>, <c>reply-state</c> or <c>global</c>.</param>
+    private static IEnumerable<DecodedMessage> CompressedBucketEvening(string evening) => evening switch
+    {
+        "echo" => CalibrationObserverTests.Session1().Concat(Enumerable.Range(0, 4)
+            .SelectMany(queue => CalibrationTrafficCases.SecondQueue(roulette: 1, at: 300_000 + queue * 10_000))),
+        "reply-state" => CalibrationObserverTests.Session1().Concat(Enumerable.Range(0, 10)
+            .Select(index => CalibrationObserverTests.Message(MessageDirection.Inbound, CalibrationTrafficCases.Reply,
+                CalibrationObserverTests.Bytes(40, (9, 5), (16, 1)), 130_000 + index * 10))),
+        _ => Enumerable.Range(1, 3).Aggregate(CalibrationSeparateReplyTests.Evening(), (traffic, run) => traffic
+            .Concat(CalibrationSeparateReplyTests.Queue(300_000L * run, 9, 25))
+            .Concat(CalibrationSeparateReplyTests.Noise(300_000L * run + 1_000, 300_000L * run + 29_000))
+            .Concat(CalibrationSeparateReplyTests.Match(300_000L * run + 30_000, 9))
+            .Concat(CalibrationSeparateReplyTests.Load(300_000L * run + 56_000, 430))
+            .Concat(CalibrationSeparateReplyTests.Noise(300_000L * run + 61_000, 300_000L * run + 150_000))
+            .Concat(CalibrationSeparateReplyTests.Load(300_000L * run + 150_000, 641))),
+    };
+
     /// <summary>Owner 2026-12-04. Pop samples lost per opcode survive a restart, so the draft weighs them the same afterwards.</summary>
     [Fact]
     public void PopOverflowByOpcodeSurvivesARestart()

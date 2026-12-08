@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace {
 class ControlMotionTests final : public QObject
@@ -36,7 +37,10 @@ private slots:
     void resortedRowsSlideFromTheirOldPlaces();
     void neighboursLeanAwayFromTheDropLine();
     void haloAppliesItsChangeWithOrWithoutShaders();
-    void dropdownLeavesDisabledAndRollsItsValue();
+    void dropdownClosesAtOnceAndRollsItsValue();
+    void everyDropdownEntersOnTheThemeAndClosesAtOnce();
+    void barsGlideOnlyWhileSeen();
+    void statusPulseBreathesOnlyWhileAnimatedAndSeen();
     void longListOpensInTheSameTimeAsAShortOne();
     void singleChoicePlateGlidesAcrossRows();
     void hoverFadeRestsOnTheHoverColour_data();
@@ -653,7 +657,10 @@ ApplicationWindow {
 
 } // namespace
 
-void ControlMotionTests::dropdownLeavesDisabledAndRollsItsValue()
+// Card 32: a choice further down rolls the value up, and the chevron turns back. The list
+// closes at once: a Popup still fading out takes every press inside its outline, so a click on
+// what the list covered, straight after a choice, was lost (audit 2026-12-06, S3-3).
+void ControlMotionTests::dropdownClosesAtOnceAndRollsItsValue()
 {
     mrtest::QmlComponentScene scene;
     auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
@@ -662,6 +669,8 @@ void ControlMotionTests::dropdownLeavesDisabledAndRollsItsValue()
 import QtQuick.Window
 import MentorRecorder
 Window { width: 320; height: 320; visible: true
+    property int taps: 0
+    MouseArea { x: 20; y: 60; width: 160; height: 200; onClicked: taps += 1 }
     StyledComboBox { objectName: "box"; x: 20; y: 20; width: 160; model: ["Newest", "Popular", "Price"] }
 })", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
     QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
@@ -674,30 +683,164 @@ Window { width: 320; height: 320; visible: true
     QVERIFY(QMetaObject::invokeMethod(popup, "open"));
     QTRY_VERIFY(popup->property("opened").toBool());
     QTRY_COMPARE(chevron->rotation(), 180.0);
-    QVERIFY(popup->property("enabled").toBool());
-    // Card 32: a choice further down rolls the value up; the list leaves disabled while the
-    // chevron already turns back.
+    const QPoint underTheList(100, 110);
     box->setProperty("currentIndex", 1);
     QVERIFY(roll->property("rolling").toBool());
     QCOMPARE(roll->property("direction").toInt(), 1);
     QVERIFY(QMetaObject::invokeMethod(popup, "close"));
-    QTRY_VERIFY(!popup->property("enabled").toBool());
-    QVERIFY(popup->property("visible").toBool());
-    QTRY_VERIFY(chevron->rotation() < 180.0);
-    QTRY_VERIFY(!popup->property("visible").toBool());
+    QVERIFY(!popup->property("visible").toBool());
+    QVERIFY(chevron->rotation() > 90.0);
+    QTest::mouseClick(scene.window(), Qt::LeftButton, Qt::NoModifier, underTheList);
+    QCOMPARE(scene.root->property("taps").toInt(), 1);
+    QTRY_COMPARE(chevron->rotation(), 0.0);
     QTRY_VERIFY(!roll->property("rolling").toBool());
     QCOMPARE(roll->property("shown").toString(), QStringLiteral("Popular"));
-    // Reopened it takes input again; with reduced motion it goes in one step and stays enabled.
-    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
-    QTRY_VERIFY(popup->property("enabled").toBool());
-    QTRY_VERIFY(popup->property("opened").toBool());
+
+    // Unseen (a hidden window), the chevron does not glide: it is at its angle at once.
+    QObject *turn = nullptr;
+    for (QObject *child : chevron->children())
+        turn = child->inherits("QQuickBehavior") ? child : turn;
+    QVERIFY(turn && turn->property("enabled").toBool());
+    scene.window()->hide();
+    QVERIFY(!turn->property("enabled").toBool());
+    scene.window()->show();
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    QVERIFY(turn->property("enabled").toBool());
+
+    // With reduced motion it opens in one step, and the value is simply there.
     runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
+    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+    QTRY_VERIFY(popup->property("opened").toBool());
     QVERIFY(QMetaObject::invokeMethod(popup, "close"));
     QVERIFY(!popup->property("visible").toBool());
-    QVERIFY(popup->property("enabled").toBool());
     box->setProperty("currentIndex", 0);
     QVERIFY(!roll->property("rolling").toBool());
     QCOMPARE(roll->property("shown").toString(), QStringLiteral("Newest"));
+}
+
+// Every dropdown of the shared controls opens with the Theme's entrance and has no exit, so it
+// is gone the moment it closes (audit 2026-12-06, S3-3).
+void ControlMotionTests::everyDropdownEntersOnTheThemeAndClosesAtOnce()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 640; height: 480; visible: true
+    readonly property int entrance: Theme.motionMedium
+    StyledComboBox { objectName: "combo"; x: 20; y: 20; width: 120; model: ["One", "Two"] }
+    ActionMenuButton { objectName: "actions"; x: 160; y: 20; text: "Insert"
+        groups: [{ items: [{ key: "copy", icon: "copy", label: "Copy" }] }] }
+    HistoryFilterButton { objectName: "filter"; x: 320; y: 20; text: "Filter" }
+    DateField { objectName: "date"; x: 20; y: 200; width: 118 }
+    TimeField { objectName: "time"; x: 320; y: 200; width: 140 }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    const auto item = [&](const char *name) { return scene.root->findChild<QQuickItem *>(QLatin1String(name)); };
+    QVERIFY(item("combo") && item("actions") && item("filter") && item("date") && item("time"));
+    const QList<std::pair<const char *, QObject *>> dropdowns{
+        {"combo", item("combo")->property("popup").value<QObject *>()},
+        {"actions", item("actions")->property("menu").value<QObject *>()},
+        {"filter", item("filter")->property("menu").value<QObject *>()},
+        {"date", item("date")->findChild<QObject *>(QStringLiteral("calendarPopup"))},
+        {"time", item("time")->findChild<QObject *>(QStringLiteral("timePopup"))}};
+    const int entrance = scene.root->property("entrance").toInt();
+    QVERIFY(entrance > 0);
+    for (const auto &[name, popup] : dropdowns) {
+        QVERIFY2(popup, name);
+        const auto *enter = popup->property("enter").value<QObject *>();
+        QVERIFY2(enter && enter->property("duration").toInt() == entrance, name);
+        QVERIFY2(!popup->property("exit").value<QObject *>(), name);
+        QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+        QTRY_VERIFY2(popup->property("opened").toBool(), name);
+        QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+        QVERIFY2(!popup->property("visible").toBool(), name);
+        QVERIFY2(popup->property("enabled").toBool(), name);
+    }
+}
+
+// The result bar and the float's bars glide to a new ratio while someone can see them; in a
+// hidden window the new ratio is there at once (audit 2026-12-06, S3-3).
+void ControlMotionTests::barsGlideOnlyWhileSeen()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 320; height: 120; visible: true
+    StackedResultBar { objectName: "results"; x: 20; y: 20; width: 200
+        buckets: [{ count: 1, color_token: "accent" }, { count: 1, color_token: "neutral500" }] }
+    OverlayBar { objectName: "floatBar"; x: 20; y: 60; width: 200; ratio: 0.25 }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *results = scene.root->findChild<QQuickItem *>(QStringLiteral("results"));
+    auto *bar = scene.root->findChild<QQuickItem *>(QStringLiteral("floatBar"));
+    QVERIFY(results && bar);
+    auto *segment = mrtest::findVisualItem(results, QStringLiteral("resultSegment"));
+    auto *fill = mrtest::findVisualItem(bar, QStringLiteral("overlayBarFill"));
+    QVERIFY(segment && fill);
+    QCOMPARE(segment->property("share").toReal(), 0.5);
+    QCOMPARE(fill->width(), 50.0);
+    const auto change = [&](int first, qreal ratio) {
+        results->setProperty("buckets", QVariantList{
+            QVariantMap{{QStringLiteral("count"), first}, {QStringLiteral("color_token"), QStringLiteral("accent")}},
+            QVariantMap{{QStringLiteral("count"), 1}, {QStringLiteral("color_token"), QStringLiteral("neutral500")}}});
+        bar->setProperty("ratio", ratio);
+    };
+
+    change(3, 0.75);
+    QVERIFY(segment->property("share").toReal() < 0.75);
+    QVERIFY(fill->width() < 150.0);
+    QTRY_COMPARE(segment->property("share").toReal(), 0.75);
+    QTRY_COMPARE(fill->width(), 150.0);
+
+    scene.window()->hide();
+    change(1, 0.25);
+    QCOMPARE(segment->property("share").toReal(), 0.5);
+    QCOMPARE(fill->width(), 50.0);
+}
+
+// StatusPulse (StatusLed's pulsing LED, the calibration card's 「近」 step): the ring breathes
+// while it is active, animated and seen. Reduced motion, a hidden window or `animated: false`
+// stops it, and a stopped ring is gone and back at its resting size; no host has to fold the
+// motion switch in (audit 2026-12-06, S1-1 / S3-2).
+void ControlMotionTests::statusPulseBreathesOnlyWhileAnimatedAndSeen()
+{
+    mrtest::QmlComponentScene scene;
+    auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window { width: 200; height: 100; visible: true
+    StatusLed { objectName: "led"; x: 30; y: 30; tone: "warn"; pulsing: true }
+})", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *led = scene.root->findChild<QQuickItem *>(QStringLiteral("led"));
+    QVERIFY(led);
+    auto *pulse = mrtest::findVisualItem(led, QStringLiteral("statusLedPulse"));
+    QVERIFY(pulse);
+    const auto atRest = [pulse] {
+        return !pulse->property("running").toBool() && pulse->opacity() == 0.0 && pulse->scale() == 1.0;
+    };
+    QVERIFY(pulse->property("running").toBool());
+    QTRY_VERIFY(pulse->scale() > 1.1);
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
+    QVERIFY(atRest());
+    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
+    QVERIFY(pulse->property("running").toBool());
+    QTRY_VERIFY(pulse->scale() > 1.1);
+    scene.window()->hide();
+    QVERIFY(atRest());
+    scene.window()->show();
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    QVERIFY(pulse->property("running").toBool());
+    QVERIFY(pulse->setProperty("animated", false));
+    QVERIFY(atRest());
 }
 
 // However many rows a list shows, it opens in the same time (owner, 2026-12-02): the rows in

@@ -304,7 +304,7 @@ python tools/publish.py evidence compact --repo . [--apply]
 | `.github/workflows/report-calibration.yml` | 通常の報告を自動待機にし、追加証拠を案内。重複返信を永続的に防止 |
 | `.github/ISSUE_TEMPLATE/evidence-calibration.yml`、`template-observation.yml` | プレビュー済みの最小限の公開要約を提出するフォーム |
 | `.github/workflows/evidence-calibration.yml` | 証拠の自動受け付け、隔離・復帰、候補保存、定期的な補処理 |
-| `.github/workflows/mirror-repository.yml` | プッシュ時、30 分ごと、および公開・証拠・報告の各ワークフローの実行終了後に、ブランチとタグを GitCode のミラーへ同期 |
+| `.github/workflows/mirror-repository.yml` | プッシュ時、30 分ごと、および `publish-calibration`、`evidence-calibration`、`report-calibration`、`publish-community-content` の 4 つのワークフローの実行終了後に、ブランチとタグを GitCode のミラーへ同期 |
 | `evidence-ledger.json`、`evidence-sweep.json` | 容量制限付きの証拠リプレイ防止記録、アカウントの最新の立場、epoch の理由、補処理カーソル。クライアントはダウンロードしない |
 | `schemas/`、`candidates/` | 唯一の証拠形式定義とリマインダー・マクロ形式定義の複製、未対応の候補ドラフト |
 | `community/` | プレイヤーが投稿したリマインダーとマクロ：`v1/index.json`、`v1/snapshot.json`（ソフトウェアがダウンロード）、`v1/submissions.json`（投稿台帳）。詳細は [community/README.md](community/README.md) |
@@ -322,7 +322,8 @@ python tools/publish.py evidence compact --repo . [--apply]
 ## ライセンス
 
 - **スクリプト、ワークフロー、フォーム、`templates/`**：MentorRecorder メインプロジェクトと同じ GPL-3.0-or-later。
-- **プレイヤーが提出したデータ**（`index.json`、`submissions.json`、各バージョンディレクトリ内のコード）：
+- **プレイヤーが提出したデータ**（`index.json`、`submissions.json`、各バージョンディレクトリ内のコード、および提出された証拠の要約と
+  新リージョンの候補手がかりから作られる `evidence-ledger.json` と `candidates/`）：
   [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode)。提出は、この条件での公開に同意することを意味します。
 - **`community/` のリマインダーとマクロ**：各エントリーは投稿者が投稿時に選んだ CC BY 4.0 または CC BY-SA 4.0 で公開され、ライセンスはエントリーの `license` フィールドに記録されます。CC0 ではありません。
 

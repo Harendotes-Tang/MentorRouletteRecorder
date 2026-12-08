@@ -60,6 +60,7 @@ private slots:
     void aBoxWithASectionRoleStillGetsItsHeaders();
     void dropdownRowPlatesFadeInPlace();
     void theListOpensOnTheSideWithRoom();
+    void aMinimisedWindowIsNotSeen();
 };
 } // namespace
 
@@ -268,6 +269,36 @@ Window {
     QVERIFY(popup->property("wantedHeight").toReal() > 300);
     QVERIFY(popup->property("above").toBool());
     QVERIFY(popup->property("height").toReal() > 150);
+    QCOMPARE(scene.warnings.count(), 0);
+}
+
+// Review RV-QML-6: the chevron, and the result bar beside it on the overview, animate only on
+// screen; a minimised window is as unseen as a hidden one, as for StatusPulse and OverlayBar.
+void StyledComboBoxTests::aMinimisedWindowIsNotSeen()
+{
+    Scene scene;
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window {
+    width: 480; height: 400; visible: true
+    StyledComboBox { objectName: "box"; x: 20; y: 20; width: 120; model: ["类型", "四人迷宫"] }
+    StackedResultBar { objectName: "bar"; x: 20; y: 80; width: 200 }
+})"), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    QObject *box = scene.root->findChild<QObject *>(QStringLiteral("box"));
+    QObject *bar = scene.root->findChild<QObject *>(QStringLiteral("bar"));
+    QVERIFY(box && bar);
+    QVERIFY(box->property("feedbackVisible").toBool());
+    QVERIFY(bar->property("feedbackVisible").toBool());
+    scene.window()->showMinimized();
+    if (!QTest::qWaitFor([&scene] { return scene.window()->visibility() == QWindow::Minimized; }))
+        QSKIP("This platform plugin does not report a minimised window.");
+    QTRY_VERIFY(!box->property("feedbackVisible").toBool());
+    QVERIFY(!bar->property("feedbackVisible").toBool());
+    scene.window()->showNormal();
+    QTRY_VERIFY(box->property("feedbackVisible").toBool());
+    QVERIFY(bar->property("feedbackVisible").toBool());
     QCOMPARE(scene.warnings.count(), 0);
 }
 

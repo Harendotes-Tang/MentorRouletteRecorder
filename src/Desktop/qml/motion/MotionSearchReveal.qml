@@ -140,7 +140,7 @@ Item {
         color: root.fieldColor
         border.width: root.focused ? 1.5 : 1
         border.color: root.focused ? root.focusBorderColor : root.fieldBorderColor
-        Behavior on border.color { enabled: root.plays; ColorAnimation { duration: root.duration } }
+        Behavior on border.color { id: rimTint; enabled: root.plays; ColorAnimation { duration: root.duration } }
 
         Canvas {
             id: lens
@@ -190,6 +190,23 @@ Item {
         }
     }
 
+    // Disabling a Behavior alone leaves its current job running. Enter the
+    // static state after the field's and the panel's are disabled, so the
+    // bound values take effect now.
+    StateGroup {
+        states: State {
+            when: !rimTint.enabled && !panelFade.enabled && !panelDrop.enabled
+            PropertyChanges {
+                target: field
+                border.color: root.focused ? root.focusBorderColor : root.fieldBorderColor
+            }
+            PropertyChanges {
+                panel.opacity: root.open ? 1 : 0
+                panel.y: root.fieldHeight + root.panelGap + (root.open ? 0 : -6)
+            }
+        }
+    }
+
     // Panel: the whole popup fades and drops a few pixels; rows are clipped.
     Rectangle {
         id: panel
@@ -201,8 +218,8 @@ Item {
         opacity: root.open ? 1 : 0
         visible: opacity > 0
         clip: true
-        Behavior on opacity { enabled: root.plays; NumberAnimation { duration: root.duration * 0.8; easing.type: Easing.OutCubic } }
-        Behavior on y { enabled: root.plays; NumberAnimation { duration: root.duration; easing.type: Easing.OutCubic } }
+        Behavior on opacity { id: panelFade; enabled: root.plays; NumberAnimation { duration: root.duration * 0.8; easing.type: Easing.OutCubic } }
+        Behavior on y { id: panelDrop; enabled: root.plays; NumberAnimation { duration: root.duration; easing.type: Easing.OutCubic } }
 
         Column {
             id: rows
@@ -236,16 +253,27 @@ Item {
                     Accessible.selected: row.current
                     Accessible.onPressAction: if (row.matched && root.open) root.picked(row.index, String(row.modelData))
 
+                    // Without motion (or once motion stops mid-way) the row is open or closed at once.
+                    function settle() {
+                        motion.stop()
+                        openness = matched ? 1 : 0
+                        rise = matched ? 0 : 1
+                    }
                     onMatchedChanged: {
                         if (!root.plays) {
-                            motion.stop()
-                            openness = matched ? 1 : 0
-                            rise = matched ? 0 : 1
+                            settle()
                             return
                         }
                         // Opening rows go top first; closing rows bottom first.
                         delay.duration = (matched ? place : root.closingBelow(index)) * root.step
                         motion.restart()
+                    }
+                    Connections {
+                        target: root
+                        function onPlaysChanged() {
+                            if (!root.plays)
+                                row.settle()
+                        }
                     }
 
                     SequentialAnimation {
@@ -271,7 +299,16 @@ Item {
                         color: root.highlightColor
                         visible: opacity > 0
                         opacity: row.current ? 1 : 0
-                        Behavior on opacity { enabled: root.plays; NumberAnimation { duration: root.duration } }
+                        Behavior on opacity { id: plateFade; enabled: root.plays; NumberAnimation { duration: root.duration } }
+                    }
+                    StateGroup {
+                        states: State {
+                            when: !plateFade.enabled && !markerTint.enabled
+                            PropertyChanges {
+                                plate.opacity: row.current ? 1 : 0
+                                marker.color: row.current ? root.accentColor : root.markerColor
+                            }
+                        }
                     }
 
                     Item {
@@ -285,7 +322,7 @@ Item {
                             width: 10; height: 10; radius: 3
                             anchors.verticalCenter: parent.verticalCenter
                             color: row.current ? root.accentColor : root.markerColor
-                            Behavior on color { enabled: root.plays; ColorAnimation { duration: root.duration } }
+                            Behavior on color { id: markerTint; enabled: root.plays; ColorAnimation { duration: root.duration } }
                         }
                         Text {
                             x: 26
@@ -293,7 +330,7 @@ Item {
                             width: parent.width - x - 6
                             elide: Text.ElideRight
                             textFormat: Text.StyledText
-                            text: root.marked(String(row.modelData))
+                            text: root.marked(String(row.modelData)) // markup: each piece escaped by marked(); only the match is wrapped in <b>
                             Accessible.ignored: true
                             font: root.font
                             color: row.current ? root.textColor : Qt.tint(root.textColor, Qt.rgba(0.55, 0.55, 0.6, 0.25))

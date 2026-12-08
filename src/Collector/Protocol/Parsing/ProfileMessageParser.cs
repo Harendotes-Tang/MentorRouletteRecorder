@@ -19,8 +19,9 @@ namespace MentorRecorder.Collector.Protocol.Parsing;
 /// is a new data file rather than a code change, and why an unverified profile can only ever
 /// produce refusals (docs/protocol-profile-format.md section 1).
 ///
-/// The exceptions are the CN director signals: the duty clear and the duty start with its
-/// remaining-time reports. No profile can declare them, because they are contents of a generic
+/// The exceptions are the director signals of the CN and GLOBAL clients (TC is not observed): the
+/// duty clear and the duty start with its remaining-time reports. No profile can declare them,
+/// because they are contents of a generic
 /// message whose opcode moves with every patch, so they are recognised by content in
 /// <see cref="DutyClearSignal"/> and <see cref="DutyStartSignal"/>, ahead of the declared messages
 /// and only for a profile whose binding observes them (docs/protocol-profile-format.md sections 12
@@ -171,7 +172,7 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
             // Fail-closed by declaration. A scrambled body cannot be read without the
             // client's own tables, which this project neither ships nor derives, so the only
             // honest answer is a refusal the diagnostics page can show
-            // (docs/protocol-profile-format.md section 8).
+            // (docs/protocol-profile-format.md section 3.6).
             Fail(
                 ParserErrorCode.ProfileUnsupported, message.Opcode, direction,
                 "the profile declares this opcode as obfuscated by the client");
@@ -180,7 +181,7 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
 
         var payload = message.Payload.Span;
 
-        // The CN clear, taken by its content before any declared message is matched: its body
+        // The clear (CN and GLOBAL), taken by its content before any declared message is matched: its body
         // is fully determined, so it is never a plausible instance of another message, and a
         // profile that declared something on the carrier opcode cannot switch it off. A near
         // miss falls through to the ordinary path and is ignored there, never refused. The
@@ -204,7 +205,7 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
                 message);
         }
 
-        // The two CN duty-start contents, by the same rule and on the same body: checked after the
+        // The two duty-start contents (CN and GLOBAL), by the same rule and on the same body: checked after the
         // clear, which has its own command, and before the declared messages. Together they say
         // whether the player joined a duty already under way (docs/state-machine.md section 3.14).
         if (_binding.ObservesDutyStart

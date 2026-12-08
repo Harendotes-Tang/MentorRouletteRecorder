@@ -249,16 +249,26 @@ internal sealed partial class SharedCalibrationSession
 
     /// <summary>
     /// 重新观察: forget the rejection records of this build - the player's own refusal included - and offer the
-    /// stored codes again.
+    /// stored codes again. False when the records could not be cleared on disk (another program holding the state
+    /// file, say): then nothing is forgotten in memory either, since the store would go on refusing what the card
+    /// showed as cleared and the next start would withdraw a profile bound meanwhile as the player's refusal. The
+    /// caller reports it as a failure the player can retry, as 改为本机校准 does (audit 2026-12-06, E-2).
     /// </summary>
-    public void OnDiscard()
+    public bool OnDiscard()
     {
         if (_stopped || RefusalScope() is not { } scope)
         {
-            return;
+            return true;
         }
 
-        Attempt(() => _services.SharedCalibrations.ClearRejections(scope.Region, scope.Build));
+        if (!Attempt(() => _services.SharedCalibrations.ClearRejections(scope.Region, scope.Build)))
+        {
+            // What the store shows is read again rather than taken from a memo the clear may have left behind.
+            _userRejection = null;
+            _host.SharedCalibrationChanged();
+            return false;
+        }
+
         _unsavedRejections.Remove(scope);
         _userRejection = (scope.Region, scope.Build, false);
         _rejected.Clear();
@@ -274,6 +284,7 @@ internal sealed partial class SharedCalibrationSession
         }
 
         _host.SharedCalibrationChanged();
+        return true;
     }
 
     /// <summary>A capture session started; each candidate stages it when no parser will be bound.</summary>

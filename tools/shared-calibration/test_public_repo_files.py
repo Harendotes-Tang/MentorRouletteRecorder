@@ -189,8 +189,17 @@ class WorkflowSecurityTests(unittest.TestCase):
             if path != WORKFLOW:
                 with self.subTest(path.name):
                     self.assertNotIn("publish-calibration", groups(path))
+        # Audit 2026-12-06 N1-1: a share-calibration Issue that was answered and left open (needs-maintainer)
+        # used to queue one full job in this group on every edit, so the publish job skips every answer label.
+        exclusions = ["!contains(github.event.issue.labels.*.name, '%s')" % label for label in sorted(publish.ANSWER_LABELS)]
+        for exclusion in exclusions:
+            with self.subTest(exclusion):
+                self.assertEqual(1, self.text.count(exclusion))
         if yaml is None:
             self.skipTest(YAML_MISSING)
+        condition = yaml.safe_load(self.text)["jobs"]["publish"]["if"]
+        for exclusion in exclusions:
+            self.assertIn(exclusion, condition)
         concurrency = yaml.safe_load(community.read_text(encoding="utf-8"))["jobs"]["publish"]["concurrency"]
         self.assertEqual({"group": "publish-community", "queue": "max", "cancel-in-progress": False}, concurrency)
 
@@ -550,6 +559,8 @@ FALSE_CLAIMS = (
     "never records from a code before it passes",
     # N1-3: the evidence and report replies; it is the app on each player's computer that verifies.
     "maintainer's own machine",
+    # Audit 2026-12-06 R1-3: no released app submits through GitHub itself; it copies the block for the Issue form.
+    "Submit with your GitHub account from the app",
 )
 
 
@@ -618,6 +629,30 @@ class PublicClaimTests(unittest.TestCase):
         for path in sorted(PUBLIC.glob("README*.md")):
             with self.subTest(path.name, row="layout"):
                 self.assertRegex(path.read_text(encoding="utf-8"), r"(?m)^\| `community/` \|")
+
+    def test_the_licence_covers_the_evidence_data_and_the_evidence_forms_ask_for_consent(self):
+        # Audit 2026-12-06 N1-4: candidates/ and evidence-ledger.json are committed from player summaries, yet the
+        # licence named the calibration data only and the evidence forms asked for no consent.
+        sections = {path.name: path.read_text(encoding="utf-8").rsplit("\n## ", 1)[1] for path in sorted(PUBLIC.glob("README*.md"))}
+        sections["LICENSE.md"] = (PUBLIC / "LICENSE.md").read_text(encoding="utf-8")
+        for form in ("evidence-calibration.yml", "template-observation.yml"):
+            sections[form] = (PUBLIC / ".github" / "ISSUE_TEMPLATE" / form).read_text(encoding="utf-8")
+        for name, text in sections.items():
+            for needle in ("candidates/", "evidence-ledger.json", "CC0"):
+                with self.subTest(name, needle=needle):
+                    self.assertIn(needle, text)
+
+    def test_every_public_readme_names_every_workflow_the_mirror_follows(self):
+        # Audit 2026-12-06 N1-4: the layout row named three of the four workflows that push main.
+        followed = re.search(r"workflows:\s*\[([^\]]*)\]", MIRROR_WORKFLOW.read_text(encoding="utf-8")).group(1)
+        names = [name.strip() for name in followed.split(",")]
+        self.assertIn("publish-community-content", names)
+        for path in sorted(PUBLIC.glob("README*.md")):
+            row = next(line for line in path.read_text(encoding="utf-8").splitlines()
+                       if line.startswith("| `.github/workflows/mirror-repository.yml` |"))
+            for name in names:
+                with self.subTest(path.name, workflow=name):
+                    self.assertIn("`%s`" % name, row)
 
     def test_every_public_readme_shows_the_same_maintainer_commands(self):
         # Audit 2026-11-20 N1-2: `restore` reached the Chinese README only, so the translations said a revoked

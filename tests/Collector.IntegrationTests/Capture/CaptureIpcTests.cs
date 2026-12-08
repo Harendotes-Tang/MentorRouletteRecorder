@@ -79,6 +79,10 @@ public sealed class CaptureIpcTests
         Assert.Equal(refusal.ErrorMessage, payload["last_error_text"]!.GetValue<string>());
         Assert.Equal("capture.start.game_not_running", payload["last_error_ref"]!["key"]!.GetValue<string>());
         CollectorTextCatalogue.AssertParallel(payload["last_error_text"], payload["last_error_ref"]);
+        // Capture is best started at the title screen: the refusal does not send the player into the
+        // world first (audit 2026-12-06, Q4-2).
+        Assert.DoesNotContain("并登录", refusal.ErrorMessage!, StringComparison.Ordinal);
+        Assert.Contains("标题画面", refusal.ErrorMessage!, StringComparison.Ordinal);
     }
 
     [Fact]

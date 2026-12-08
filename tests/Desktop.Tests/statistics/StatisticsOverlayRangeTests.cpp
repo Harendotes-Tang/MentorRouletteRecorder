@@ -67,7 +67,12 @@ private Q_SLOTS:
         QGuiApplication::setFont(QFont(QStringLiteral("Noto Sans SC")));
     }
 
-    void showsDistinctJobCountsForSelectedPeriod()
+    // 职业统计 on the float: the six jobs with most attempts each get a column with their own
+    // count; the rest share one 「其余 N 个职业」 column with their summed count, named without
+    // 文字标签 and on a locked float, which takes no hover (audit 2026-12-06, L3-3). That the
+    // chosen period reaches GetJobStats is pinned by periodModelsShareFiltersAndRejectLateReplies
+    // (L3-4). Above the modules, 本机校准 counts the steps the observing fixture has seen.
+    void showsSixPlayedJobsAndFoldsTheRest()
     {
         registerSceneQmlTypes();
         QVERIFY(QDir().mkpath(QString::fromUtf8(MR_SOURCE_DIR) + kEvidence()));
@@ -75,7 +80,6 @@ private Q_SLOTS:
         scene.backend.setCalibrationFixture(QStringLiteral("observing"));
         QVERIFY2(scene.create(), qPrintable(scene.errors));
         scene.overlay()->setModules({QStringLiteral("jobs")});
-        scene.overlay()->setAttemptPeriod(QStringLiteral("last7"));
         scene.overlay()->setGeometry(QRect(80, 80, 240, 380));
         scene.overlay()->setLabels(true);
         scene.backend.holdRows = true;
@@ -89,27 +93,46 @@ private Q_SLOTS:
                                {QStringLiteral("role"), id.isNull() ? QStringLiteral("UNKNOWN") : QStringLiteral("TANK")}};
         };
         scene.backend.pendingRows.last()->succeed({
-            {QStringLiteral("items"), QJsonArray{job(19, 7), job(21, 5), job(32, 4), job(37, 3),
-                                               job(QJsonValue::Null, 2)}}});
+            {QStringLiteral("items"), QJsonArray{job(19, 9), job(21, 8), job(32, 7), job(37, 6), job(24, 5),
+                                               job(28, 4), job(33, 3), job(QJsonValue::Null, 2)}}});
         auto *module = scene.item(QStringLiteral("floatingJobStatistics"), true);
         QVERIFY(module);
-        QTRY_COMPARE(qmlList(module->property("columns")).size(), 5);
+        QTRY_COMPARE(qmlList(module->property("columns")).size(), 7);
         const auto columns = qmlList(module->property("columns"));
         QCOMPARE(columns.at(0).toMap().value(QStringLiteral("job_id")).toInt(), 19);
-        QCOMPARE(columns.at(0).toMap().value(QStringLiteral("count")).toInt(), 7);
-        QCOMPARE(columns.at(1).toMap().value(QStringLiteral("job_id")).toInt(), 21);
-        QCOMPARE(columns.at(1).toMap().value(QStringLiteral("count")).toInt(), 5);
-        QCOMPARE(columns.last().toMap().value(QStringLiteral("count")).toInt(), 2);
+        QCOMPARE(columns.at(0).toMap().value(QStringLiteral("count")).toInt(), 9);
+        QCOMPARE(columns.at(5).toMap().value(QStringLiteral("job_id")).toInt(), 28);
+        QCOMPARE(columns.at(5).toMap().value(QStringLiteral("count")).toInt(), 4);
+        const QVariantMap rest = columns.last().toMap();
+        QVERIFY(rest.value(QStringLiteral("folded")).toBool());
+        QCOMPARE(rest.value(QStringLiteral("jobs")).toInt(), 2);
+        QCOMPARE(rest.value(QStringLiteral("count")).toInt(), 5);
         auto *icon = scene.item(QStringLiteral("floatingJobIcon"), true);
         QVERIFY(icon);
         QCOMPARE(icon->property("jobId").toInt(), 19);
         QVERIFY(!scene.textItemsContaining(scene.jobs.jobName(19)).isEmpty());
-        QVERIFY(!scene.textItemsContaining(scene.jobs.jobName(21)).isEmpty());
+        QVERIFY(!scene.textItemsContaining(scene.jobs.jobName(28)).isEmpty());
+        QVERIFY(scene.textItemsContaining(scene.jobs.jobName(33)).isEmpty());
+        const QString restName = QString::fromUtf8("其余 2 个职业");
+        QVERIFY(!scene.textItemsContaining(restName).isEmpty());
         auto *flow = scene.item(QStringLiteral("floatingJobState"), true);
         QVERIFY(flow);
         QTRY_COMPARE(scene.floating()->width(), 240);
         QTRY_VERIFY(flow->height() > icon->parentItem()->height());
+        // Without 文字标签 the jobs show their icons only; the folded column still says what it holds.
+        scene.overlay()->setLabels(false);
+        QTRY_VERIFY(scene.textItemsContaining(scene.jobs.jobName(19)).isEmpty());
+        QVERIFY(!scene.textItemsContaining(restName).isEmpty());
+        scene.overlay()->setLocked(true);
+        QTRY_VERIFY(scene.overlay()->locked());
+        QVERIFY(!scene.textItemsContaining(restName).isEmpty());
+        QCOMPARE(qmlList(module->property("columns")).size(), 7);
         QTRY_VERIFY(scene.item(QStringLiteral("floatingCalibrationProgress"), true));
+        const auto calibrationCount = [&scene] {
+            auto *count = scene.item(QStringLiteral("floatingCalibrationCount"), true);
+            return count ? count->property("text").toString() : QString();
+        };
+        QTRY_COMPARE(calibrationCount(), QStringLiteral("1 / 4"));
         const QString evidenceDir = qEnvironmentVariable("MR_CALIBRATION_UI_EVIDENCE");
         if (!evidenceDir.isEmpty())
             QVERIFY(scene.floating()->grabWindow().save(QDir(evidenceDir).filePath(QStringLiteral("overlay-calibrating.png"))));

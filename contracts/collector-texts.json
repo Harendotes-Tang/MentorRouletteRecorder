@@ -357,7 +357,10 @@
         "entered": "clock"
       }
     },
-    "calibration.event.login": "检测到区域加载",
+    "calibration.event.zone_load": {
+      "zh": "检测到区域加载",
+      "note": "The first zone load seen on a game connection; it does not prove that the player logged in."
+    },
     "calibration.event.zone_duty": {
       "zh": "切换区域：进入副本 {duty}",
       "args": {
@@ -409,7 +412,7 @@
     "calibration.not_ready": "这次校准还不能启用，暂时没有可核对的时间线。请继续按校准提示操作。",
     "capture.hint.midstream": "已连接游戏，但一直读不到有效数据，可能漏掉了连接开始时的信息。可在方便时登出到标题画面再重新登录（不用关闭游戏），让软件尝试捕获新连接。若仍无记录，请导出诊断报告。",
     "capture.hint.midstream_connected_later": "开始监听时没有检测到游戏连接，现在能检测到了，但还读不到有效数据。请保持记录器开启，回到游戏标题画面重新登录。若仍读不到，请导出诊断报告。",
-    "capture.hint.no_packets": "当前监听路径没有收到游戏流量。请在「捕获诊断」重新检测网络路径；仍无法恢复时，请导出诊断报告。",
+    "capture.hint.no_packets": "当前监听路径没有收到游戏流量。请在「捕获诊断」点「重新检测网卡」，重新检测网络路径；仍无法恢复时，请导出诊断报告。",
     "capture.hint.no_ownership": "看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。",
     "capture.warning.validation_holds": "正在进行采集验证，验证期间不会自动记录。如需恢复记录，请在捕获诊断页停止验证。",
     "capture.warning.validation_releasing": "上一次采集验证未能完全结束，正在自动重试收尾，期间不会自动记录。如长时间未恢复，请重新启动本软件。",
@@ -422,7 +425,7 @@
     "capture.validation.switch_refused_verified": "当前版本已有已验证档案，请先停止正式记录后再使用维护工具采证。",
     "capture.start.already_running": "抓包已在运行，无需重复启动。",
     "capture.start.select_game": "请先在总览或捕获诊断页选择要记录的游戏窗口。",
-    "capture.start.game_not_running": "未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动并登录游戏后重试。",
+    "capture.start.game_not_running": "未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动游戏后重试，停在标题画面即可，不用先登录。",
     "capture.start.process_not_selected": "请先选择该游戏窗口，再开始监听。",
     "capture.start.no_adapters": "没有枚举到任何可用网卡。请确认 Npcap 服务已启动，必要时以管理员身份运行一次本软件。",
     "capture.start.adapter_no_ipv4": "所选网卡没有可绑定的 IPv4 地址，抓包未启动。请刷新网卡列表并选择实际承载游戏流量的 IPv4 网卡。",
@@ -558,6 +561,7 @@
     "calibration.discard_conflict": "retire_local_profile 与 restore_local_profile 不能同时为真。",
     "calibration.discard.stage_files": "部分副本阶段校准文件未能删除。请稍后再次清空校准进度。",
     "calibration.discard.evidence_busy": "没能清空校准进度：保存校准进度的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。",
+    "calibration.discard.shared_records": "校准进度已清空，但共享校准的设置（包括「改为本机校准」）没能一起重置：保存它的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。",
     "calibration.change_during_run": "正在进行的这一把导随还没结束，现在更换校准会中断这一把的记录。请在这一把结束后再试。",
     "calibration.change_while_queued": "你正在排导随，现在更换校准会让接下来这一把记不下来。请等这一把结束后再试。如果已经取消排队，软件可能察觉不到，请退出并重新启动游戏后再试，或在开始排队一小时后再试。",
     "calibration.evidence_hash_invalid": "code_sha256 必须是 64 位小写十六进制。",

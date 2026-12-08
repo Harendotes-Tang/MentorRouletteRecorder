@@ -54,6 +54,10 @@ COMMUNITY_MANAGED = {
     ".github/workflows/publish-calibration.yml",
     # The public documents describe both lanes; a whole-file copy keeps them in step with the tools above.
     "README.md", "README.en.md", "README.ja.md", "README.zh-TW.md", "LICENSE.md", ".github/ISSUE_TEMPLATE/config.yml",
+    # The evidence forms state the CC0 consent LICENSE.md names, and the sweep lists only the fields the
+    # refreshed `pending` reads (audit 2026-12-06, N1-4 and N1-2); neither carries calibration logic.
+    ".github/ISSUE_TEMPLATE/evidence-calibration.yml", ".github/ISSUE_TEMPLATE/template-observation.yml",
+    "tools/sweep_issues.sh",
 }
 # The lines refresh_calibration_guard adds to a deployed tools/publish.py, exactly as in publish.py here.
 _COMMUNITY_REFUSAL = '    COMMUNITY_FORMAT: "这是「提醒与宏」投稿的格式，不是共享校准码，因此不在这里受理。",\n'

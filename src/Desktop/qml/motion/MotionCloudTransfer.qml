@@ -46,8 +46,17 @@ Item {
         onStopped: root.phase = 0
     }
     Behavior on tick {
+        id: tickBehavior
         enabled: root.animated && root.presentable
         NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+    }
+    // Disabling a Behavior alone leaves its current job running. Enter the
+    // static state after it is disabled, so the bound value takes effect now.
+    StateGroup {
+        states: State {
+            when: !tickBehavior.enabled
+            PropertyChanges { root.tick: root.done ? 1 : 0 }
+        }
     }
     onPhaseChanged: canvas.requestPaint()
     onTickChanged: canvas.requestPaint()

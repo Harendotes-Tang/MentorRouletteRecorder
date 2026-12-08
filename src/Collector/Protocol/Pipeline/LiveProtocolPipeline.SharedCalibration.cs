@@ -242,7 +242,7 @@ public sealed partial class LiveProtocolPipeline
     private void DrainStaged(SharedCandidateStage stage)
     {
         var processor = _processor!;
-        // Through the sink the bound parser feeds, so a staged CN clear is counted as a live one is.
+        // Through the sink the bound parser feeds, so a staged clear (CN and GLOBAL) is counted as a live one is.
         // For a shared profile that sink is the processor itself, or the duty-clear tally in front of it.
         var sink = _boundSink ?? processor;
         var now = LifecycleMono();

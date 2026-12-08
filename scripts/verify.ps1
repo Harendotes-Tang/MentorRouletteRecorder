@@ -511,7 +511,8 @@ else {
 Write-Head 'LIVE_CAPTURE_STATUS 断言 / Live capture status assertion'
 
 # The summary's LIVE_CAPTURE_STATUS line is hand-written and proves nothing on its own, so
-# the value is asserted against the binary here. These are the same three assertions
+# the value is asserted against the binary here, and the summary prints that line only when this
+# step was not skipped. These are the same three assertions
 # package.ps1 makes, applied to the build tree instead of the unpacked zip.
 # Of the three, only live_capture_status can vary with what was built. monitor_type and
 # injected_hook_enabled are fixed properties the Collector reports about itself, so those two
@@ -712,7 +713,14 @@ if ($failures.Count -eq 0) {
     else {
         Write-Host '  PUBLIC_DISTRIBUTION_READY = true（见 docs/release-checklist.md）' -ForegroundColor Green
     }
-    Write-Host '  LIVE_CAPTURE_STATUS       = VERIFIED_POP_TO_EXIT' -ForegroundColor Green
+    # Step 7 is the only observation behind this line; a run that skipped it did not make it
+    # (audit 2026-12-06, M-5).
+    if ($skipped.Contains('live-capture-status')) {
+        Write-Host '  LIVE_CAPTURE_STATUS       未断言（已跳过 live-capture-status）' -ForegroundColor Yellow
+    }
+    else {
+        Write-Host '  LIVE_CAPTURE_STATUS       = VERIFIED_POP_TO_EXIT' -ForegroundColor Green
+    }
     exit 0
 }
 

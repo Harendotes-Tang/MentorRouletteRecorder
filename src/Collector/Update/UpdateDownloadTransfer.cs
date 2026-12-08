@@ -26,6 +26,9 @@ internal sealed class UpdateDownloadTransfer
     private const int ProbeBytes = 256 * 1024;
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>The log's <c>error_type</c> when GitCode publishes another checksum than GitHub's.</summary>
+    internal const string MirrorChecksumDiffers = "MIRROR_CHECKSUM_DIFFERS";
+
     private readonly UpdateCheckClient _client;
     private readonly UpdateDownloadFiles _files;
     private readonly UpdateDownloadLimits _limits;
@@ -101,7 +104,13 @@ internal sealed class UpdateDownloadTransfer
             {
                 var published = await ChecksumAsync(source, cancellation, overall.Token).ConfigureAwait(false);
                 if (expected is not null && expected != published)
-                    throw new UpdateDownloadFailedException(UpdateDownloadFailure.ChecksumMismatch);
+                {
+                    // Only GitCode, once GitHub has failed, can disagree with a checksum already read. The mirror is
+                    // refused, but no installer was compared: the player is told why GitHub failed, and the log
+                    // says why the mirror did not stand in (audit 2026-12-06, F-1).
+                    throw new UpdateDownloadFailedException(
+                        primaryFailure?.Failure ?? UpdateDownloadFailure.ChecksumMismatch, MirrorChecksumDiffers);
+                }
                 expected ??= published;
                 using var idle = CancellationTokenSource.CreateLinkedTokenSource(overall.Token);
                 idle.CancelAfter(_limits.IdleTimeout);
@@ -127,6 +136,7 @@ internal sealed class UpdateDownloadTransfer
                 MirrorOutcome = null;
             }
             catch (UpdateDownloadFailedException ex) when (source == UpdateSource.GitCode && primaryFailure is not null &&
+                ex.ErrorType != MirrorChecksumDiffers &&
                 ex.Failure is not UpdateDownloadFailure.DiskFailed and not UpdateDownloadFailure.Disabled and not UpdateDownloadFailure.ChecksumMismatch)
             {
                 throw primaryFailure;

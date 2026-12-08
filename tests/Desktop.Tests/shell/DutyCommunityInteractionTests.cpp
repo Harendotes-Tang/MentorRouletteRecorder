@@ -15,6 +15,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QColor>
+#include <QFile>
 #include <QFont>
 #include <QJsonArray>
 #include <QQuickItem>
@@ -665,6 +666,24 @@ void DutyCommunityInteractionTests::aReminderIsNamedByItsTextAndFoldsUnderItsDut
     QVERIFY(!reminderDuty().isEmpty() && !reminderDuty().value(QStringLiteral("open")).toBool());
     QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, reminderId)));
     QTRY_VERIFY(reminderDuty().value(QStringLiteral("open")).toBool());
+    // A shut heading a search opened stays open once the search is cleared, so the entry chosen in
+    // it keeps its row (audit 2026-12-06, R2a-2). 等动画 is duty 4's macro.
+    const QString macroId = QStringLiteral("00000000-0000-4000-8000-000000000005");
+    const auto listed = [&](const QString &id) {
+        for (const QVariant &value : qmlList(dialog->property("listEntries")))
+            if (value.toMap().value(QStringLiteral("row")).toMap().value(QStringLiteral("content")).toMap()
+                    .value(QStringLiteral("id")).toString() == id) return true;
+        return false;
+    };
+    QVERIFY(!listed(macroId));
+    dialog->setProperty("query", s("动画"));
+    QTRY_VERIFY(listed(macroId));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, macroId)));
+    dialog->setProperty("query", QString());
+    QTRY_VERIFY(!dialog->property("filterActive").toBool());
+    QVERIFY(listed(macroId));
+    QCOMPARE(dialog->property("currentId").toString(), macroId);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, reminderId)));
     QTRY_VERIFY(visibleText(scene.mainWindow()->contentItem(), s("转场读条时全员靠近场地中央，等分摊结束再散开。")));
     QVERIFY(!visibleText(scene.mainWindow()->contentItem(), s("尾王转场记得集合")));
     const QVariantMap content = qmlMap(localRow(dialog, reminderId).value(QStringLiteral("content")));
@@ -690,11 +709,16 @@ void DutyCommunityInteractionTests::aReminderIsNamedByItsTextAndFoldsUnderItsDut
                  s("先拉到墙边"));
 
     // A status it names is drawn with the game's icon in front; the icon is never text, so a
-    // copied selection is the reminder as written.
+    // copied selection is the reminder as written. Only where an icon is at hand: a build without
+    // the game art (MR_BUNDLE_GAME_ICONS off) has none of its own (audit 2026-12-06, J-3a).
     const QString stun = QStringLiteral("statuses/icon_215004.png");
+    QVariant marks;
+    QVERIFY(QMetaObject::invokeMethod(dialog, "statusMarks", Q_RETURN_ARG(QVariant, marks),
+                                      Q_ARG(QVariant, QStringLiteral("zh-Hans"))));
+    const bool icons = !qmlList(marks).isEmpty();
     QQuickItem *shown = nullptr;
     QTRY_VERIFY((shown = scene.item(QStringLiteral("dutyCommunityReminderBody"), true))
-                && shown->property("text").toString().contains(stun));
+                && shown->property("text").toString().contains(stun) == icons);
     // The list's one line, cut with an ellipsis when long, keeps the plain text.
     QTRY_VERIFY(visibleText(scene.mainWindow()->contentItem(), s("先拉到墙边！踩到会眩晕4s。")));
     QVERIFY(activateMainWindow(scene));
@@ -715,14 +739,23 @@ void DutyCommunityInteractionTests::aReminderIsNamedByItsTextAndFoldsUnderItsDut
     QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
     QTRY_COMPARE(titleOf(reminderId), s("注意 分摊就好"));
 
-    // Saved with its body as it was, a reminder keeps the title an older version let its author write.
+    // Every save derives the title again, also with the body as it was: a title an older version let
+    // its author write is not kept (audit 2026-12-06, R2b-2). A body that leaves no title, nothing
+    // but zero-width characters, is an empty body and is not sent (R2b-5).
     const QString older = QStringLiteral("00000000-0000-4000-8000-000000000004");
     QCOMPARE(titleOf(older), s("中途加入先问进度"));
     QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, localRow(dialog, older))));
     QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorBody"), true));
     QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("view"));
-    QCOMPARE(titleOf(older), s("中途加入先问进度"));
+    QTRY_COMPARE(titleOf(older), s("先问现在打到哪里、有没有需要说明的机制，再开怪"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, localRow(dialog, older))));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorBody"), true));
+    scene.item(QStringLiteral("dutyCommunityEditorBody"), true)->setProperty(
+        "text", QString(QChar(0x200B)) + QLatin1Char('\n') + QChar(0x2060));
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
+    QCOMPARE(dialog->property("mode").toString(), QStringLiteral("edit"));
+    QCOMPARE(scene.item(QStringLiteral("dutyCommunityEditorBodyProblem"), true)->property("text").toString(), s("请填写正文"));
+    dialog->setProperty("mode", QStringLiteral("view"));
 
     // スタン is the status, スタンス (a tank stance) is not.
     QVariant marked;
@@ -730,8 +763,8 @@ void DutyCommunityInteractionTests::aReminderIsNamedByItsTextAndFoldsUnderItsDut
     QVERIFY(QMetaObject::invokeMethod(dialog, "reminderText", Q_RETURN_ARG(QVariant, marked),
                                       Q_ARG(QVariant, japanese),
                                       Q_ARG(QVariant, s("タンクスタンスを入れて、スタンに注意")),
-                                      Q_ARG(QVariant, 13), Q_ARG(QVariant, false)));
-    QCOMPARE(marked.toString().count(stun), 1);
+                                      Q_ARG(QVariant, 13), Q_ARG(QVariant, false), Q_ARG(QVariant, false)));
+    QCOMPARE(marked.toString().count(stun), icons ? 1 : 0);
     QVERIFY(marked.toString().contains(s("スタンスを")));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
@@ -889,6 +922,24 @@ void DutyCommunityInteractionTests::communityMockAnswersAsTheCollectorDoes()
     QJsonObject moved = starred;
     moved.insert(QStringLiteral("position"), 5);
     QCOMPARE(statusAs(moved), QStringLiteral("request_conflict"));
+
+    // apply keep: once the player changed a reminder's body, its title follows the merged body, not
+    // the source's (CommunityWorkspace.Apply, audit 2026-12-06, R1-1); a body that leaves no title
+    // is an empty body (R1-2). The maintainer's review gives the source a newer revision.
+    const QString notice = QStringLiteral("00000000-0000-4000-8000-000000000102");
+    QCOMPARE(status({{idKey, notice}}, "install"), QStringLiteral("installed"));
+    QJsonObject mine = QJsonObject::fromVariantMap(rows().at(0).toMap().value(contentKey).toMap());
+    mine.insert(QStringLiteral("body"), QString::fromUtf8("开场先拉怪。然后分散。"));
+    QCOMPARE(status(save(mine, 1), "save"), QStringLiteral("saved"));
+    QCOMPARE(status({{idKey, notice}, {revisionKey, 1}, {QStringLiteral("target_status"), QStringLiteral("verified")}},
+                    "review_dispatch"), QStringLiteral("review_queued"));
+    QCOMPARE(status({{QStringLiteral("workflow_run_id"), 5000000012.0}}, "review_run"), QStringLiteral("review_succeeded"));
+    QCOMPARE(status({{idKey, notice}, {revisionKey, 2}, {QStringLiteral("source_revision"), 2},
+                     {QStringLiteral("mode"), QStringLiteral("keep")}}, "apply"), QStringLiteral("updated"));
+    QCOMPARE(rows().at(0).toMap().value(contentKey).toMap().value(QStringLiteral("title")).toString(),
+             QString::fromUtf8("开场先拉怪"));
+    mine.insert(QStringLiteral("body"), QString(QChar(0x200B)) + QLatin1Char('\n') + QChar(0x2060));
+    QCOMPARE(status(save(mine, 3), "save"), QStringLiteral("empty_body"));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

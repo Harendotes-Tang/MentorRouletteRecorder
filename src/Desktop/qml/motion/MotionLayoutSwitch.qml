@@ -13,7 +13,8 @@ import QtQuick
 // the other arrangement with toggled(listMode); the host writes `listMode`
 // back, so its binding stays in place. A host that does not bind `listMode`
 // sets `autoToggle: true` and the switch flips it itself. Return, and Space
-// while `interactive` is false, go on to the parent.
+// while `interactive` is false, go on to the parent. Assistive technology
+// reads the switch as `accessibleName`, checked in the list arrangement.
 // Usage:
 //   MotionLayoutSwitch { width: 150; height: 120; count: 4; listMode: viewList
 //                        onToggled: listMode => viewList = listMode }
@@ -30,6 +31,9 @@ Item {
     property bool autoToggle: false
     // Ring drawn around the switch while it has the keyboard focus.
     property color focusColor: "#8ab4f8"
+    // What assistive technology calls the switch; its checked state says
+    // whether the list arrangement is on.
+    property string accessibleName: "List view"
     property bool switchVisible: true
     // Index whose thumbnail uses `accentColor`; -1 for none.
     property int highlightIndex: 0
@@ -118,6 +122,7 @@ Item {
     // The two-state switch: grid icon, list icon, a plate under the chosen one.
     Rectangle {
         id: switcher
+        objectName: "motionLayoutSwitch"
         visible: root.switchVisible
         height: root.headerHeight
         width: height * 2 + 2
@@ -126,6 +131,7 @@ Item {
         color: root.switchColor
         activeFocusOnTab: root.interactive && visible
         Accessible.role: Accessible.Button
+        Accessible.name: root.accessibleName
         Accessible.checkable: true
         Accessible.checked: root.listMode
         Accessible.onPressAction: if (root.interactive) root.toggle()
@@ -143,8 +149,15 @@ Item {
             color: root.plateColor
             x: root.listMode ? switcher.width - width - 1 : 1
             Behavior on x {
+                id: plateSlide
                 enabled: root.animated && root.presentable && root.switchDuration > 0
                 NumberAnimation { duration: root.switchDuration; easing.type: Easing.OutCubic }
+            }
+            // A disabled Behavior leaves its running animation going; the
+            // still state puts the plate at its end place at once.
+            states: State {
+                when: !plateSlide.enabled
+                PropertyChanges { plate.x: root.listMode ? switcher.width - plate.width - 1 : 1 }
             }
         }
 
@@ -155,13 +168,18 @@ Item {
             Repeater {
                 model: 4
                 Rectangle {
+                    id: dot
                     required property int index
                     readonly property real unit: parent.width * 0.16
                     width: unit; height: unit; radius: unit * 0.3
                     x: parent.width / 2 + (index % 2 === 0 ? -unit * 1.25 : unit * 0.25)
                     y: parent.height / 2 + (index < 2 ? -unit * 1.25 : unit * 0.25)
                     color: root.listMode ? root.iconColor : root.activeIconColor
-                    Behavior on color { enabled: root.animated && root.presentable; ColorAnimation { duration: root.switchDuration } }
+                    Behavior on color { id: dotTint; enabled: root.animated && root.presentable; ColorAnimation { duration: root.switchDuration } }
+                    states: State {
+                        when: !dotTint.enabled
+                        PropertyChanges { dot.color: root.listMode ? root.iconColor : root.activeIconColor }
+                    }
                 }
             }
         }
@@ -172,12 +190,17 @@ Item {
             Repeater {
                 model: 3
                 Rectangle {
+                    id: stroke
                     required property int index
                     width: parent.width * 0.42; height: Math.max(1, parent.height * 0.08)
                     x: (parent.width - width) / 2
                     y: parent.height / 2 + (index - 1) * parent.height * 0.17 - height / 2
                     color: root.listMode ? root.activeIconColor : root.iconColor
-                    Behavior on color { enabled: root.animated && root.presentable; ColorAnimation { duration: root.switchDuration } }
+                    Behavior on color { id: strokeTint; enabled: root.animated && root.presentable; ColorAnimation { duration: root.switchDuration } }
+                    states: State {
+                        when: !strokeTint.enabled
+                        PropertyChanges { stroke.color: root.listMode ? root.activeIconColor : root.iconColor }
+                    }
                 }
             }
         }
@@ -218,8 +241,18 @@ Item {
                 z: root.count - index
 
                 Component.onCompleted: listProgress = root.listMode ? 1 : 0
+                // A move cut short (hidden, or motion switched off) ends at
+                // the card's place at once.
+                function settle() {
+                    if (move.running && (!root.animated || !root.presentable)) {
+                        move.stop()
+                        card.listProgress = root.listMode ? 1 : 0
+                    }
+                }
                 Connections {
                     target: root
+                    function onAnimatedChanged() { card.settle() }
+                    function onPresentableChanged() { card.settle() }
                     function onListModeChanged() {
                         const target = root.listMode ? 1 : 0
                         move.stop()

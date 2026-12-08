@@ -305,7 +305,7 @@ python tools/publish.py evidence compact --repo . [--apply]
 | `.github/workflows/report-calibration.yml` | 普通报告自动等待、指引补证据与持久化防重复回复 |
 | `.github/ISSUE_TEMPLATE/evidence-calibration.yml`、`template-observation.yml` | 预览后的最小公开摘要表单 |
 | `.github/workflows/evidence-calibration.yml` | 自动证据受理、隔离恢复、候选归档与定时补处理 |
-| `.github/workflows/mirror-repository.yml` | 把分支与标签同步到 GitCode 镜像：推送时、每 30 分钟，以及发布、证据、报告工作流每次运行结束后 |
+| `.github/workflows/mirror-repository.yml` | 把分支与标签同步到 GitCode 镜像：推送时、每 30 分钟，以及 `publish-calibration`、`evidence-calibration`、`report-calibration`、`publish-community-content` 四个工作流每次运行结束后 |
 | `evidence-ledger.json`、`evidence-sweep.json` | 有界证据防重放、最新账号立场、epoch 原因与补处理游标；客户端不下载 |
 | `schemas/`、`candidates/` | 唯一证据格式副本、副本提醒与导随宏的格式副本，以及未获支持的候选草案 |
 | `community/` | 玩家投稿的副本提醒与导随宏：`v1/index.json`、`v1/snapshot.json`（软件下载）、`v1/submissions.json`（投稿台账），说明见 [community/README.md](community/README.md) |
@@ -323,7 +323,8 @@ python tools/publish.py evidence compact --repo . [--apply]
 ## 许可
 
 - **脚本、工作流、表单与 `templates/`**：GPL-3.0-or-later，与 MentorRecorder 主项目一致。
-- **玩家提交的数据**（`index.json`、`submissions.json` 与各版本目录下的校准码）：
+- **玩家提交的数据**（`index.json`、`submissions.json` 与各版本目录下的校准码，以及由证据摘要与新区服候选线索生成的
+  `evidence-ledger.json` 与 `candidates/`）：
   [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode)，提交即表示同意按此公开。
 - **`community/` 下的副本提醒与导随宏**：每一条按作者投稿时选择的 CC BY 4.0 或 CC BY-SA 4.0 公开，许可写在该条目的 `license` 字段中；不是 CC0。
 

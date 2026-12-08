@@ -8,6 +8,7 @@ body:
       value: |
         摘要随公开 Issue 保留。请只粘贴软件预览的白名单 JSON，不附原始报文、角色、IP、设备标识或精确游戏时间线。
         账号及会话数量只是操作门槛，不能证明真实游戏行为；最终仍须本机完整核实。
+        提交即表示同意本摘要及由它写入的证据台账（evidence-ledger.json）与候选记录（candidates/）按 CC0-1.0（公共领域贡献，https://creativecommons.org/publicdomain/zero/1.0/legalcode）公开，见 LICENSE.md。
   - type: textarea
     id: evidence
     attributes:

@@ -311,14 +311,15 @@ public sealed class FirstPacketLifecycleTests
     /// A server a plugin starts at the title screen can accept its first connection within the
     /// second between two readings of the listening ports, and one pump that counts it as the
     /// game's keeps it counted for the session (review 2026-12-06). A connection the loop has not
-    /// seen before has the ports read again in the same tick; a reading that fails keeps the last
-    /// answer.
+    /// seen before has the ports read again in the same tick. When that very reading fails, the last
+    /// answer cannot know the new server: the connection waits for the next reading rather than
+    /// being counted on the stale one (audit 2026-12-06, A3-1).
     /// </summary>
-    /// <param name="laterReadingsFail">Whether every reading after the first throws.</param>
+    /// <param name="triggerReadingFails">Whether the reading taken on the tick the connection appears throws.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AConnectionToAServerStartedBetweenReadingsIsNeverCounted(bool laterReadingsFail)
+    public void AConnectionToAServerStartedBetweenReadingsIsNeverCounted(bool triggerReadingFails)
     {
         var accepted = new Machina.Infrastructure.TCPConnection
         {
@@ -326,20 +327,23 @@ public sealed class FirstPacketLifecycleTests
             RemoteIP = FirstPacketTests.Remote, RemotePort = 52001, ProcessId = 42,
         };
         var started = 0;
-        var readings = 0;
+        var listed = 0;
+        var failed = 0;
         var tablesRead = 0;
         IReadOnlyCollection<ushort> Listening()
         {
-            if (Interlocked.Increment(ref readings) > 1 && laterReadingsFail)
+            // The server starts when its first connection is listed, never before.
+            if (Volatile.Read(ref listed) == 0) return Array.Empty<ushort>();
+            if (triggerReadingFails && Interlocked.Exchange(ref failed, 1) == 0)
                 throw new InvalidOperationException("System IPv4 TCP table is not available.");
-            return Volatile.Read(ref started) == 1 || laterReadingsFail ? new ushort[] { 10501 } : Array.Empty<ushort>();
+            return new ushort[] { 10501 };
         }
         using var monitor = new FirstPacketMonitor(Options, (_, _, _, _) => { }, _ => { }, new Reader(), () =>
         {
             Interlocked.Increment(ref tablesRead);
-            return Volatile.Read(ref started) == 1
-                ? new[] { FirstPacketTests.Owned(), accepted }
-                : new[] { FirstPacketTests.Owned() };
+            if (Volatile.Read(ref started) == 0) return new[] { FirstPacketTests.Owned() };
+            Volatile.Write(ref listed, 1);
+            return new[] { FirstPacketTests.Owned(), accepted };
         }, () => { }, listeningPorts: Listening);
 
         monitor.Prepare();
@@ -350,6 +354,69 @@ public sealed class FirstPacketLifecycleTests
         WaitFor(() => Volatile.Read(ref tablesRead) >= after + 3, "a few more pumps after the server started");
 
         Assert.Equal(1, monitor.Ingress.GameConnections);
+        monitor.Stop();
+    }
+
+    /// <summary>
+    /// Re-review 2026-12-06, RV-COL-2. Once the bounded list of seen connections is cleared, every row
+    /// is listed as new again, the game's decoding stream too. When the listening-port readings fail
+    /// from then on, that stream -- handed to the buffer at the previous tick -- is not held back:
+    /// held back for the twenty failed readings, it would stay unclaimed past the second after which
+    /// the buffer counts it as ended, and it would never decode again in that session.
+    /// </summary>
+    [Fact]
+    public void ADecodingStreamIsNotHeldBackWhenTheListOfSeenConnectionsIsCleared()
+    {
+        var reader = new Reader();
+        var delivered = 0;
+        var closures = 0;
+        var churn = 0;
+        var failing = 0;
+        var tablesRead = 0;
+        // Web connections (port 443) the client churned through: never the game's, but listed all the same.
+        var churned = Enumerable.Range(0, FirstPacketMonitor.MaxListedConnections)
+            .Select(index => new Machina.Infrastructure.TCPConnection
+            {
+                LocalIP = FirstPacketTests.Local, LocalPort = (ushort)(20000 + index),
+                RemoteIP = FirstPacketTests.Remote, RemotePort = 443, ProcessId = 42,
+            }).ToArray();
+        IReadOnlyCollection<ushort> Listening()
+        {
+            if (Volatile.Read(ref failing) == 0) return Array.Empty<ushort>();
+            // A slow failed reading, as of a table still growing: twenty held-back ticks outlast the second.
+            Thread.Sleep(20);
+            throw new InvalidOperationException("System IPv4 TCP table is growing.");
+        }
+        using var monitor = new FirstPacketMonitor(
+            Options,
+            (_, _, _, _) => Interlocked.Increment(ref delivered),
+            _ => { },
+            reader,
+            () =>
+            {
+                Interlocked.Increment(ref tablesRead);
+                return Interlocked.Exchange(ref churn, 0) == 1
+                    ? new[] { FirstPacketTests.Owned() }.Concat(churned).ToArray()
+                    : new[] { FirstPacketTests.Owned() };
+            },
+            () => { },
+            connectionClosed: () => Interlocked.Increment(ref closures),
+            listeningPorts: Listening);
+        reader.Packets.Enqueue(FirstPacketTests.Packet(false, 100, 2));
+        reader.Packets.Enqueue(FirstPacketTests.Packet(false, 101, 24, FirstPacketTests.Bundle(0x1111)));
+        monitor.Prepare();
+        monitor.Start();
+        WaitFor(() => Volatile.Read(ref delivered) >= 1, "the stream decodes");
+
+        Volatile.Write(ref failing, 1);
+        Volatile.Write(ref churn, 1);
+        WaitFor(() => Volatile.Read(ref churn) == 0, "the churned table was read");
+        var after = Volatile.Read(ref tablesRead);
+        WaitFor(() => Volatile.Read(ref tablesRead) >= after + 30, "well past twenty failed readings");
+
+        Assert.Equal(0, Volatile.Read(ref closures));
+        reader.Packets.Enqueue(FirstPacketTests.Packet(false, 177, 24, FirstPacketTests.Bundle(0x2222)));
+        WaitFor(() => Volatile.Read(ref delivered) >= 2, "the stream keeps decoding");
         monitor.Stop();
     }
 

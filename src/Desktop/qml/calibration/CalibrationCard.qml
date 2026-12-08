@@ -66,7 +66,10 @@ ColumnLayout {
     }
 
     // The legacy login kind denotes a load on a connection, not a confirmed player action.
-    readonly property var lastZoneLoadAt: latestEventTime(["login", "zone"])
+    // Entering and leaving a duty are zone loads as well (CalibrationDraft gives those
+    // clusters their own kinds), so the latest of all four is the most recent load
+    // (audit 2026-12-06, K4-4).
+    readonly property var lastZoneLoadAt: latestEventTime(["login", "zone", "duty_enter", "duty_exit"])
     readonly property var lastDutyEntryAt: latestEventTime(["duty_enter"])
 
     // In the 显示时区 through Fmt; a scene without Fmt (a unit test) reads the system clock.
@@ -266,12 +269,12 @@ ColumnLayout {
                                            : cell.near ? Theme.orangeBackground : Theme.surface
                                     Behavior on color { ColorAnimation { duration: Theme.motionControl } }
 
-                                    MotionStatusPulse {
+                                    StatusPulse {
                                         objectName: "calibrationStepPulse"
                                         anchors.centerIn: parent
                                         width: parent.width
                                         ringColor: Theme.orangeText
-                                        active: Theme.motion && cell.near && card.copy.observingLocally
+                                        active: cell.near && card.copy.observingLocally
                                                 && !card.inputBlocked
                                     }
 
@@ -338,8 +341,8 @@ ColumnLayout {
                     wrapMode: Text.WordWrap
                 }
 
-                // 上面五步是累计证据，这里是接下来的操作。兼容旧 Collector 的未完成证据链提示，
-                // 避免把保留的进本误述为玩家仍在副本中；其他阻塞说明原样显示。
+                // 上面五步是累计证据，这里是接下来的操作。采集服务的阻塞说明原样显示；旧 Collector
+                // 没有目录键的两句未完成证据链提示，已由 CalibrationController::blockers() 换成目录中的句子。
                 RowLayout {
                     objectName: "calibrationBlockers"
                     Layout.fillWidth: true

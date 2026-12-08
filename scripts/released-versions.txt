@@ -22,8 +22,16 @@
 #   - A successful package run without -SkipVerify appends "<version> <commit>" itself. A
 #     -SkipVerify run does not: if you hand its installer to anyone, add the line the run prints.
 #     An uncommitted change to this file alone does not make the source tree count as dirty, so
-#     the same commit can still be packaged before the new line is committed.
-#   - Never delete or edit a line; a withdrawn number stays spent.
+#     the same commit can still be packaged before the new line is committed. Commit that line
+#     promptly: only committed lines are protected below. The same line also goes to
+#     mentor-recorder-released-versions.txt in the clone's git directory, which a checkout, stash
+#     or reset does not touch, and the preflight applies the rule above to that record as well
+#     (Read-LocalReleasedVersionLedger; audit 2026-12-06, RV-T1).
+#   - Never delete or edit a line; a withdrawn number stays spent. Every line HEAD holds must still
+#     be in the working copy, unchanged, or the preflight refuses (Get-LedgerRemovalRefusal).
+#   - The lines up to 1.10.1-beta.2 name commits from before the history rewrite of 2026-12-04.
+#     scripts/rewritten-commits.txt maps each to the commit that now holds the same tree, and the
+#     version may be packaged again from that commit as well (Get-LedgerReuseRefusal).
 #
 # Seeded on 2026-12-02 from the dated headings in CHANGELOG.md, the installers under artifacts/,
 # the "chore(release): <version>" commits and the local tags. The commit is the tag's commit

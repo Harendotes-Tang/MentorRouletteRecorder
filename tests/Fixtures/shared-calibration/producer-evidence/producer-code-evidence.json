@@ -1,0 +1,81 @@
+{
+  "format": "MentorRecorder.CalibrationEvidence",
+  "schema_version": 1,
+  "kind": "CODE_VERIFICATION",
+  "evidence_id": "10123926-1d13-4cc9-9cc5-a1fb974bf5ec",
+  "producer": {
+    "app_version": "1.7.2",
+    "rules_version": "calibration-evidence-v1"
+  },
+  "target": {
+    "region": "CN",
+    "game_build": "2026.09.01.0000.0000",
+    "template_profile_id": "cn.template",
+    "template_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "code_sha256": "05a43b1795bff5bc68b19b2ba6f70676125c77d4778b0162b5607f5423dd1a89",
+    "quarantine_epoch": 0
+  },
+  "sessions": [
+    {
+      "session_alias": "81660e64-381e-42fc-acb6-84b0c09549b9",
+      "complete": true,
+      "health": {
+        "silent_reason": "NONE",
+        "preexisting_connections": 0,
+        "adapter_dropped": 0,
+        "decoded_messages_dropped": 0,
+        "damaged_directions": 0,
+        "observation_overflow": false
+      },
+      "checks": [
+        {
+          "field": "match",
+          "verdict": "PASS"
+        },
+        {
+          "field": "zone",
+          "verdict": "PASS"
+        },
+        {
+          "field": "territory",
+          "verdict": "PASS"
+        },
+        {
+          "field": "job",
+          "verdict": "PASS"
+        }
+      ]
+    },
+    {
+      "session_alias": "1931167e-ae1d-4e92-bbf9-eea46a5a4526",
+      "complete": true,
+      "health": {
+        "silent_reason": "NONE",
+        "preexisting_connections": 0,
+        "adapter_dropped": 0,
+        "decoded_messages_dropped": 0,
+        "damaged_directions": 0,
+        "observation_overflow": false
+      },
+      "checks": [
+        {
+          "field": "match",
+          "verdict": "PASS"
+        },
+        {
+          "field": "zone",
+          "verdict": "PASS"
+        },
+        {
+          "field": "territory",
+          "verdict": "PASS"
+        },
+        {
+          "field": "job",
+          "verdict": "PASS"
+        }
+      ]
+    }
+  ],
+  "observations": []
+}

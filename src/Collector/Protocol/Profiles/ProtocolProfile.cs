@@ -284,7 +284,7 @@ public sealed record ProtocolProfile(
     ///
     /// This project never descrambles anything: doing so needs constants dumped from the game
     /// executable, and re-distributing those is out of the question
-    /// (docs/protocol-profile-format.md section 8). What the list does is turn the assumption
+    /// (docs/protocol-profile-format.md section 3.6). What the list does is turn the assumption
     /// "the four packets we need are outside the obfuscated set" into data the parser
     /// enforces, so a future patch that starts scrambling one of them produces a refusal
     /// instead of plausible-looking nonsense.
@@ -316,7 +316,7 @@ public sealed record ProtocolProfile(
         Message("ZONE_INITIALIZATION")?.Field("territory_id") is { Type: not ProfileFieldType.Bytes };
 
     /// <summary>
-    /// True when the parser recognises the CN duty-clear signal by content for this profile
+    /// True when the parser recognises the duty-clear signal by content for this profile
     /// (<see cref="Parsing.DutyClearSignal"/>, docs/protocol-profile-format.md section 12). It only
     /// ever adds a victory, and is never true for a profile that declares DUTY_RESULT, which
     /// keeps its own result message and behaves exactly as before. The signal was observed on a
@@ -333,7 +333,7 @@ public sealed record ProtocolProfile(
         Region is Region.Cn or Region.Global || Status == ProfileCompatibilityStatus.Synthetic;
 
     /// <summary>
-    /// True when the parser recognises the CN duty-start content for this profile
+    /// True when the parser recognises the duty-start content for this profile
     /// (<see cref="Parsing.DutyStartSignal"/>, docs/protocol-profile-format.md section 13): the
     /// commencement and the remaining-time report, which together say whether the player joined
     /// a duty already under way. Observed on CN and GLOBAL clients, like the clear; a TC

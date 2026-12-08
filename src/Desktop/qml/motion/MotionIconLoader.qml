@@ -52,7 +52,9 @@ Item {
     // How many of the largest circles are drawn carrying the head; 0 for none.
     property int epicycles: 0
     property color epicycleColor: Qt.rgba(color.r, color.g, color.b, 0.28)
-    // The grid the image is read on; larger follows fine detail, costs more once.
+    // The grid the image is read on, in px; larger follows fine detail, costs
+    // more once. It is the same on a screen scaled above 100 %: the image is
+    // drawn that many device pixels wide to be read.
     property int resolution: 96
     property bool running: true
     property bool animated: true
@@ -94,7 +96,16 @@ Item {
     }
     onColorChanged: canvas.requestPaint()
     onCurvesChanged: canvas.requestPaint()
-    onTravellingChanged: canvas.requestPaint()
+    onTravellingChanged: {
+        // Stopped, the trails rest where `animated: false` shows them, and the
+        // next start counts no lap and turns no outline that has not gone round.
+        if (!travelling) {
+            lastPhase = 0
+            phase = 0
+            laps = 0
+        }
+        canvas.requestPaint()
+    }
     onPointsChanged: rebuild()
     onPathsChanged: rebuild()
     onHarmonicsChanged: rebuild()
@@ -108,11 +119,12 @@ Item {
     // followed yet when a change of `paths` or `points` calls this.
     function rebuild() {
         const many = paths || [], one = points || []
-        if (many.length > 0)
-            curves = analyse(fit(many.map(path => path.points)), many)
-        else if (one.length > 2)
-            curves = analyse([fit([one])[0]])
-        else if (canvas.traced.length > 0)
+        if (many.length > 0 || one.length > 2) {
+            canvas.pendingSource = ""
+            failed = false
+            curves = many.length > 0 ? analyse(fit(many.map(path => path.points)), many)
+                                     : analyse([fit([one])[0]])
+        } else if (canvas.traced.length > 0)
             curves = analyse(canvas.traced)
         else {
             // Nothing given (yet): no figure from an earlier source stays on screen.
@@ -292,65 +304,80 @@ Item {
         // The outlines read from `source` (in [-1, 1]), kept so a change of
         // `harmonics` needs no second read.
         property var traced: []
-        property bool reading: false
+        // The Canvas signal carries no URL. Only consume a completion for
+        // the source still selected, with no explicit points or paths.
+        property string pendingSource: ""
 
         function load() {
             traced = []
+            pendingSource = ""
             root.failed = false
             if ((root.points || []).length > 2 || (root.paths || []).length > 0)
                 return
-            if (root.source.toString().length === 0) {
-                root.curves = []
+            root.curves = []
+            pendingSource = root.source.toString()
+            if (pendingSource.length === 0)
                 return
-            }
-            if (isImageError(root.source)) {
-                root.curves = []
-                root.failed = true
-            } else if (isImageLoaded(root.source)) {
-                reading = true
-                requestPaint()
-            } else {
+            if (isImageError(root.source) || isImageLoaded(root.source))
+                imageStatusChanged()
+            else if (!isImageLoading(root.source))
                 loadImage(root.source)
-            }
         }
-        // Also delivered when the image could not be loaded.
-        onImageLoaded: {
-            if (isImageError(root.source)) {
-                root.curves = []
-                root.failed = true
+        function imageStatusChanged() {
+            if (pendingSource === "" || pendingSource !== root.source.toString())
                 return
-            }
-            reading = true
-            requestPaint()
+            if (isImageError(root.source)) {
+                pendingSource = ""
+                root.failed = true
+            } else if (isImageLoaded(root.source))
+                requestPaint()
         }
+        onImageLoaded: imageStatusChanged()
         // An image first laid out smaller than 16 px is read once it has grown.
-        onWidthChanged: if (reading) requestPaint()
-        onHeightChanged: if (reading) requestPaint()
+        onWidthChanged: if (pendingSource !== "") requestPaint()
+        onHeightChanged: if (pendingSource !== "") requestPaint()
 
         function read(ctx) {
             const size = Math.max(16, Math.min(root.resolution, Math.floor(Math.min(width, height))))
+            // The canvas paints at the window's device pixel ratio, and getImageData
+            // takes its rectangle in device pixels and returns that many (Qt 6.11): on
+            // a screen scaled to 150 %, size x size of them hold only the upper-left
+            // two thirds of an image drawn size px wide. So the image is drawn size
+            // device pixels wide, and the grid is the same at every scale; an upscaled
+            // read would only add the smoothing of the enlargement, which the light and
+            // dark split takes for shapes. The grid is read at the size the data has,
+            // never assumed to be size x size.
+            const shown = Window.window
+            const ratio = shown && shown.devicePixelRatio > 0 ? shown.devicePixelRatio : Screen.devicePixelRatio
+            const drawn = size / (ratio > 0 ? ratio : 1)
             ctx.clearRect(0, 0, width, height)
-            ctx.drawImage(root.source, 0, 0, size, size)
-            const pixels = ctx.getImageData(0, 0, size, size).data
+            ctx.drawImage(root.source, 0, 0, drawn, drawn)
+            const image = ctx.getImageData(0, 0, size, size)
             ctx.clearRect(0, 0, width, height)
+            const pixels = image.data
+            const w = image.width > 0 ? image.width : size
+            const h = Math.floor(pixels.length / 4 / w)
 
             // Inside the icon: what is opaque, or for an image without transparency
             // what differs from its top-left pixel.
-            const count = size * size
+            const count = w * h
             let transparent = false
             for (let i = 3; i < pixels.length; i += 4) {
                 if (pixels[i] < 128) { transparent = true; break }
             }
             const inside = new Array(count)
             const light = new Array(count)
-            let sum = 0, members = 0
+            let sum = 0, members = 0, darkest = 255, lightest = 0
             for (let i = 0; i < count; ++i) {
                 const o = i * 4
                 inside[i] = transparent
                     ? pixels[o + 3] >= 128
                     : Math.abs(pixels[o] - pixels[0]) + Math.abs(pixels[o + 1] - pixels[1]) + Math.abs(pixels[o + 2] - pixels[2]) > 60
                 light[i] = 0.2126 * pixels[o] + 0.7152 * pixels[o + 1] + 0.0722 * pixels[o + 2]
-                if (inside[i]) { sum += light[i]; ++members }
+                if (inside[i]) {
+                    sum += light[i]; ++members
+                    darkest = Math.min(darkest, light[i]); lightest = Math.max(lightest, light[i])
+                }
             }
             if (members === 0) {
                 root.curves = []
@@ -359,21 +386,26 @@ Item {
             }
             const mean = sum / members
             // The icon's own box, to tell a plate that fills it from the artwork.
-            let left = size, right = 0, top = size, bottom = 0
+            let left = w, right = 0, top = h, bottom = 0
             for (let i = 0; i < count; ++i) {
                 if (!inside[i])
                     continue
-                const x = i % size, y = Math.floor(i / size)
+                const x = i % w, y = Math.floor(i / w)
                 left = Math.min(left, x); right = Math.max(right, x)
                 top = Math.min(top, y); bottom = Math.max(bottom, y)
             }
             const boxW = right - left + 1, boxH = bottom - top + 1
+            // Light and dark are told apart only in an icon that has both. In one of
+            // a single colour, the smoothed edge of an image drawn on a scaled screen
+            // comes back a level darker than the middle; split at the mean, it would
+            // be traced as a ring around the shape instead of the shape.
+            const split = root.detail && lightest - darkest >= 16
             const classes = new Array(count)
             for (let i = 0; i < count; ++i)
-                classes[i] = !inside[i] ? 0 : (root.detail && light[i] > mean ? 2 : 1)
+                classes[i] = !inside[i] ? 0 : (split && light[i] > mean ? 2 : 1)
 
             const labels = new Array(count).fill(0)
-            const found = root.areas(classes, labels, size, size)
+            const found = root.areas(classes, labels, w, h)
             // Specks are noise of the downscaling, not shapes.
             const least = Math.max(6, count / 900)
             const collect = withFrame => {
@@ -384,7 +416,7 @@ Item {
                     // The border touches the outside; a backing plate spans the icon.
                     if (!withFrame && (area.outer || (area.spanX >= boxW * 0.86 && area.spanY >= boxH * 0.86)))
                         continue
-                    const contour = root.trace(labels, size, size, area.label, area.start)
+                    const contour = root.trace(labels, w, h, area.label, area.start)
                     if (contour.length >= 12)
                         kept.push(contour)
                 }
@@ -409,9 +441,10 @@ Item {
 
         onPaint: {
             const ctx = getContext("2d")
-            // Too small to read: `reading` stays set until the size allows it.
-            if (reading && width >= 16 && height >= 16) {
-                reading = false
+            if (pendingSource !== "" && pendingSource === root.source.toString()
+                    && !(root.paths || []).length && (root.points || []).length <= 2
+                    && width >= 16 && height >= 16 && isImageLoaded(root.source)) {
+                pendingSource = ""
                 read(ctx)
             }
             ctx.reset()

@@ -98,12 +98,18 @@ public sealed partial class LiveProtocolPipeline
             var stageFailure = _stageCalibration.Forget();
             _calibration.Discard(_active ? _sessionId : null);
             KeepDisprovedAfterDiscard();
-            // 重新观察 also forgets which shared calibrations this build's traffic contradicted.
-            _shared.OnDiscard();
+            // 重新观察 also forgets which shared calibrations this build's traffic contradicted, and the player's
+            // 改为本机校准. When the state file cannot be rewritten that is kept as it was, and said: a success here
+            // would let a shared code bind now and be withdrawn as the player's refusal at the next start (audit
+            // 2026-12-06, E-2). Everything else is already discarded, so a retry only clears the records.
+            var sharedCleared = _shared.OnDiscard();
             NotifyCalibrationChanged();
             if (stageFailure is not null)
                 throw new CollectorException(ErrorCodes.CalibrationNotReady,
                     CollectorTexts.CalibrationDiscardStageFiles(), retryable: true, inner: stageFailure);
+            if (!sharedCleared)
+                throw new CollectorException(ErrorCodes.CalibrationNotReady,
+                    CollectorTexts.CalibrationDiscardSharedRecords(), retryable: true);
             return _calibration.Snapshot() with
             {
                 Shared = _shared.Snapshot(),

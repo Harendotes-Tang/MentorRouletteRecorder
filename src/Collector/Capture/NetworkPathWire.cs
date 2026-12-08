@@ -35,6 +35,7 @@ public static partial class NetworkPathWire
             ["query_ipv6_detail"] = Detail(snapshot.QueryIPv6Detail),
             ["ipv4_connections"] = Count(snapshot.IPv4Connections, SystemProcessConnectionTable.MaxTableRows),
             ["ipv6_connections"] = Count(snapshot.IPv6Connections, SystemProcessConnectionTable.MaxTableRows),
+            ["game_traffic_connections"] = Count(snapshot.GameTrafficConnections, MaxConnectionCount),
             ["loopback_connections"] = Count(snapshot.LoopbackConnections, MaxConnectionCount),
             ["local_connections"] = Count(snapshot.LocalConnections, MaxConnectionCount),
             ["selected_interface_connections"] = Count(snapshot.SelectedInterfaceConnections, SystemProcessConnectionTable.MaxTableRows),

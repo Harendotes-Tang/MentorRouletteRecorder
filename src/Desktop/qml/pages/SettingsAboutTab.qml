@@ -61,6 +61,8 @@ ColumnLayout {
                 visible: Runtime.app.update.downloadPhase.length > 0
                 compact: true
                 text: Runtime.app.update.downloadActionText
+                // 立即安装 checks the installer once more before starting it: the ring turns meanwhile.
+                busy: Runtime.app.update.downloadPhase === "ready" && Runtime.app.update.verifyingInstaller === true
                 enabled: Runtime.app.update.downloadActionEnabled
                 onClicked: Runtime.app.update.downloadAction()
             }
@@ -146,8 +148,8 @@ ColumnLayout {
         Repeater {
             model: [
                 qsTr("FINAL FANTASY XIV 是 SQUARE ENIX CO., LTD. 的商标。本软件与 SQUARE ENIX 无任何关联，未获其授权、认可或赞助。"),
-                qsTr("界面里的职业、职能、副本类型图标，以及副本与职业名称，是 SQUARE ENIX 的游戏素材，依据 FINAL FANTASY XIV Materials Usage License 作非商业用途使用并在此注明来源。© SQUARE ENIX CO., LTD. All rights reserved."),
-                qsTr("图标来源：XIVAPI v2 与 Gamer Escape（社区服务，仅作获取途径，不拥有版权）。名称数据来源：XIVAPI v2、thewakingsands/ffxiv-datamining-cn（社区整理的国服文本导出）、thewakingsands/ffxiv-datamining-tc（社区整理的繁体中文版文本导出）。"),
+                qsTr("界面里的职业、职能、副本类型图标，提醒中显示的 53 种状态效果图标，以及副本、职业与状态效果名称，是 SQUARE ENIX 的游戏素材，依据 FINAL FANTASY XIV Materials Usage License 作非商业用途使用并在此注明来源。© SQUARE ENIX CO., LTD. All rights reserved."),
+                qsTr("图标来源：XIVAPI v2 与 Gamer Escape（社区服务，仅作获取途径，不拥有版权），状态效果图标取自 XIVAPI v2。名称数据来源：XIVAPI v2、thewakingsands/ffxiv-datamining-cn（社区整理的国服文本导出）、thewakingsands/ffxiv-datamining-tc（社区整理的繁体中文版文本导出）；状态效果的英文与日文名称取自 XIVAPI v2，简体与繁体中文名称取自这两份文本导出。"),
                 qsTr("本软件按 GPL-3.0-or-later 开源，使用 Machina.FFXIV（GPL-3.0）与 Qt 6（LGPL-3.0；Qt Graphs 为 GPL-3.0）。Npcap 不随本软件分发，由用户自行安装并遵守其许可条款。完整清单见安装目录下的 THIRD_PARTY_NOTICES.md。")
             ]
             delegate: Text {
@@ -191,8 +193,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: tile.label
                 textFormat: Text.PlainText
-                color: Theme.textSecondary
-                opacity: Theme.dimOpacity(0.7)
+                // Quieter by colour in the gilded styles, never faded (ui-design §6.4;
+                // audit 2026-12-06, S3-1).
+                color: Theme.eorzea ? Theme.textMuted : Theme.textSecondary
                 font.pixelSize: Theme.fs(11)
                 elide: Text.ElideRight
                 ElideTip {}

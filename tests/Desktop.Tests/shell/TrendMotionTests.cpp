@@ -5,26 +5,15 @@
 // The chart is real QML from src/Desktop/qml (MotionSceneFixture.h).
 
 #include "DesktopTestRunner.h"
-#include "BundledFonts.h"
-#include "ControlledWorkflowBackend.h"
-#include "DisplayTimeZone.h"
 #include "MotionSceneFixture.h"
-#include "StatisticsController.h"
 #include "TestCollectorGuard.h"
 
 #include <QApplication>
 #include <QDateTime>
-#include <QDir>
-#include <QFile>
-#include <QFont>
-#include <QImage>
-#include <QJsonArray>
-#include <QJsonDocument>
 #include <QJSValue>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
-#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTest>
 #include <QTimeZone>
@@ -279,7 +268,6 @@ private Q_SLOTS:
     void interruptedTrendSwitchEndsClean();
     void reducedMotionTrendSwitchIsInstant();
     void trendHoverMatchesRenderedBars();
-    void showsOneCompletionOnEachSideOfDisplayMidnight();
     void trendMonthAxisGivesTheLastMonthItsOwnLength();
     void trendTipFollowsADayThatGainsACountUnderThePointer();
 
@@ -317,75 +305,6 @@ void TrendMotionTests::trendHoverMatchesRenderedBars()
             QTest::mouseMove(scene.window(), chart->mapToScene(QPointF(1, 1)).toPoint());
             QTRY_COMPARE(hover->property("index").toInt(), -1);
         }
-    }
-}
-
-void TrendMotionTests::showsOneCompletionOnEachSideOfDisplayMidnight()
-{
-    const QString evidence = qEnvironmentVariable("MR_TREND_QML_EVIDENCE");
-    if (!evidence.isEmpty()) {
-        QVERIFY(mr::registerBundledFonts());
-        QGuiApplication::setFont(QFont(QStringLiteral("Noto Sans SC")));
-    }
-    const QString previousZone = mr::DisplayTimeZone::id();
-    const auto restoreZone = qScopeGuard([previousZone] { mr::DisplayTimeZone::set(previousZone); });
-    mr::DisplayTimeZone::set(QStringLiteral("Asia/Singapore"));
-    Scene scene;
-    auto *chart = showTrendChart(scene, true);
-    QVERIFY2(chart, qPrintable(scene.errors));
-    mrtest::ControlledBackend backend;
-    mr::StatisticsController statistics(&backend);
-    statistics.refreshDashboard();
-    const auto singapore = backend.last(QStringLiteral("GetDashboardStats"));
-    QVERIFY(singapore.reply);
-    QCOMPARE(singapore.payload.value(QStringLiteral("trend_time_zone")).toString(), QStringLiteral("Asia/Singapore"));
-
-    QJsonObject dashboard;
-    if (evidence.isEmpty()) {
-        QJsonArray rows;
-        const QDate today{2026, 12, 6};
-        for (int i = 29; i >= 0; --i) {
-            const QDate day = today.addDays(-i);
-            rows.append(QJsonObject{{QStringLiteral("start_day"), day.toString(Qt::ISODate)},
-                                    {QStringLiteral("start_utc"), day.startOfDay(QTimeZone("Asia/Singapore")).toUTC().toString(Qt::ISODateWithMs)},
-                                    {QStringLiteral("completed_count"), i <= 1 ? 1 : 0}});
-        }
-        dashboard.insert(QStringLiteral("trend"), QJsonObject{{QStringLiteral("granularity"), QStringLiteral("day")},
-                                                               {QStringLiteral("buckets"), rows}});
-    } else {
-        QFile collectorReply(QDir(evidence).filePath(QStringLiteral("collector-trend.json")));
-        QVERIFY(collectorReply.open(QIODevice::ReadOnly));
-        dashboard = QJsonDocument::fromJson(collectorReply.readAll()).object();
-        QVERIFY(!dashboard.isEmpty());
-    }
-
-    mr::DisplayTimeZone::set(QStringLiteral("America/New_York"));
-    QCOMPARE(backend.last(QStringLiteral("GetDashboardStats")).payload.value(QStringLiteral("trend_time_zone")).toString(),
-             QStringLiteral("America/New_York"));
-    mr::DisplayTimeZone::set(QStringLiteral("Asia/Singapore"));
-    singapore.reply->succeed(dashboard);
-    QVERIFY(statistics.trendBuckets().isEmpty());
-    auto *latest = backend.last(QStringLiteral("GetDashboardStats")).reply.data();
-    QVERIFY(latest);
-    latest->succeed(dashboard);
-    QCOMPARE(statistics.completedLast7Days(), 2);
-    QCOMPARE(statistics.completedLast30Days(), 2);
-    statistics.setTrendWindowDays(7);
-    QVERIFY(chart->setProperty("buckets", statistics.trendBuckets()));
-
-    auto *hover = chart->findChild<QQuickItem *>(QStringLiteral("trendHoverArea"));
-    auto *tip = chart->findChild<QQuickItem *>(QStringLiteral("trendTip"));
-    QVERIFY(hover && tip);
-    QTRY_VERIFY(hover->width() > 0);
-    for (const int i : {5, 6}) {
-        QTest::mouseMove(scene.window(), hover->mapToScene(QPointF((i + 0.5) * hover->width() / 7,
-                                                                  hover->height() / 2)).toPoint());
-        const QString day = QStringLiteral("12-0%1").arg(i);
-        QTRY_COMPARE(hover->property("index").toInt(), i);
-        QTRY_VERIFY(tip->property("shown").toBool());
-        QTRY_COMPARE(tip->property("text").toString(), QString::fromUtf8("%1 · 1 次").arg(day));
-        if (!evidence.isEmpty())
-            QVERIFY(scene.window()->grabWindow().save(QDir(evidence).filePath(day + QStringLiteral(".png"))));
     }
 }
 

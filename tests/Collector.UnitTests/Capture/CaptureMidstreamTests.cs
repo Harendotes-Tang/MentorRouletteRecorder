@@ -151,7 +151,9 @@ public sealed class CaptureMidstreamTests : IDisposable
         var snapshot = controller.Snapshot();
         Assert.True(snapshot.MidstreamSuspected);
         Assert.Equal(Contracts.Texts.CollectorTexts.CaptureHintPathRecovering(), snapshot.Hint);
-        Assert.DoesNotContain(snapshot.Warnings, warning => warning.Chinese.Contains("重新连接", StringComparison.Ordinal));
+        // While the automatic search runs, the "log in again" warning is withheld (audit 2026-12-06, A3-4).
+        var priorConnection = Contracts.Texts.CollectorTexts.CaptureWarningPreexisting();
+        Assert.DoesNotContain(snapshot.Warnings, warning => warning.Key == priorConnection.Key);
 
         // Only after the automatic budget expires does the measured specific hint become actionable.
         _uptime = TimeSpan.FromSeconds(0);
@@ -164,8 +166,9 @@ public sealed class CaptureMidstreamTests : IDisposable
         controller.Poll();
         snapshot = controller.Snapshot();
         Assert.Equal(PathRecoveryState.Failed, snapshot.PathRecovery.State);
-        var priorConnection = Contracts.Texts.CollectorTexts.CaptureWarningPreexisting();
-        Assert.Equal(priorConnection, snapshot.Hint);
+        // The warning says it once; the hint is a sentence of its own, not the same one again
+        // (audit 2026-12-06, A2b-1).
+        Assert.Equal(Contracts.Texts.CollectorTexts.CaptureHintMidstream(), snapshot.Hint);
         Assert.Contains(priorConnection, snapshot.Warnings);
     }
 
@@ -218,7 +221,8 @@ public sealed class CaptureMidstreamTests : IDisposable
         var snapshot = controller.Snapshot();
         Assert.Equal(CaptureSilentReason.Midstream, snapshot.SilentReason);
         Assert.True(snapshot.MidstreamSuspected);
-        Assert.Equal(Contracts.Texts.CollectorTexts.CaptureWarningPreexisting(), snapshot.Hint);
+        Assert.Equal(Contracts.Texts.CollectorTexts.CaptureHintMidstream(), snapshot.Hint);
+        Assert.Contains(Contracts.Texts.CollectorTexts.CaptureWarningPreexisting(), snapshot.Warnings);
         Assert.Equal(3, snapshot.PreexistingConnections);
         Assert.Equal(0, snapshot.DecodeErrors);
 

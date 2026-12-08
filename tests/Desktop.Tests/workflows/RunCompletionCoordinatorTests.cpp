@@ -205,6 +205,8 @@ void RunCompletionCoordinatorTests::completionPreservesPromptBeforeStatisticsAnd
     QCOMPARE(speech.first().at(0).toString(), state);
     QCOMPARE(speech.first().at(1).toJsonObject(), run);
     QCOMPARE(speech.first().at(2).toBool(), ok);
+    // A read that failed on the live connection may still speak the earlier snapshot.
+    QVERIFY(speech.first().at(3).toBool());
 }
 
 void RunCompletionCoordinatorTests::lateStatisticsIgnoreChangedContext_data()
@@ -238,6 +240,9 @@ void RunCompletionCoordinatorTests::lateStatisticsIgnoreChangedContext()
     } else {
         QCOMPARE(speech.count(), 1);
         QCOMPARE(speech.first().at(2).toBool(), false);
+        // Nor the snapshot read before the run: it does not count the run just announced
+        // (audit 2026-12-06, I1-1).
+        QCOMPARE(speech.first().at(3).toBool(), false);
     }
 }
 

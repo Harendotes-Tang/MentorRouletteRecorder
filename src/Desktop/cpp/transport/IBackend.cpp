@@ -479,7 +479,7 @@ BackendReply *IBackend::exportCandidateEvidence(const QString &targetPath, const
 
 BackendReply *IBackend::getDashboardStats(const QJsonObject &filter,
                                          const QString &trendGranularity,
-                                         const QString &trendTimeZone)
+                                         const QJsonValue &trendTimeZone)
 {
     QJsonObject payload;
     payload.insert(QStringLiteral("filter"), filter);
@@ -489,7 +489,10 @@ BackendReply *IBackend::getDashboardStats(const QJsonObject &filter,
     // does not make.
     if (!trendGranularity.isEmpty())
         payload.insert(QStringLiteral("trend_granularity"), trendGranularity);
-    if (!trendTimeZone.isEmpty())
+    // null travels as null (the Collector's display zone); an id only when it
+    // names something. Anything else leaves the field out.
+    if (trendTimeZone.isNull()
+        || (trendTimeZone.isString() && !trendTimeZone.toString().isEmpty()))
         payload.insert(QStringLiteral("trend_time_zone"), trendTimeZone);
     return request(QStringLiteral("GetDashboardStats"), payload);
 }

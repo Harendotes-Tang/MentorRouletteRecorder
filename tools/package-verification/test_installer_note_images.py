@@ -20,6 +20,9 @@ import subprocess
 import tempfile
 import unittest
 
+# The folders packages shipped directly in {app}, recorded from the packages under artifacts/.
+from test_installer_directories import FOLDERS_EARLIER_PACKAGES_SHIPPED
+
 
 REPO = Path(__file__).resolve().parents[2]
 INSTALLER = REPO / "installer/MentorRecorder.iss"
@@ -511,18 +514,20 @@ class InstallDirectoryProtectionTests(unittest.TestCase):
 
     def test_every_folder_a_package_ever_shipped_is_cleared_on_install(self):
         # Without propagation, a code folder that survived an upgrade would keep its old ACL.
-        # Every folder any staged package put directly in {app} must therefore be removed by
-        # [InstallDelete] (and recreated by [Files]). Skipped on a checkout without artifacts/.
-        packages = staged_packages()
-        if not packages:
-            self.skipTest("no unpacked package under artifacts/")
+        # Every folder a package put directly in {app} must therefore be removed by [InstallDelete]
+        # (and recreated by [Files]): the committed list of what earlier packages shipped, plus any
+        # package unpacked under artifacts/. The list used to be read from artifacts/ alone, so the
+        # test skipped on every clean checkout and left packages "verification incomplete"
+        # (audit 2026-12-06, M-2); package.ps1 checks each new package (Assert-InstallDeleteCoverage).
         cleared = {entry.get("name") for entry in
                    (entry_fields(line) for line in installer_sections().get("installdelete", []))
                    if entry.get("type") == "filesandordirs"}
-        for package in packages:
-            for folder in (path for path in package.iterdir() if path.is_dir()):
-                with self.subTest(package=package.name, folder=folder.name):
-                    self.assertIn("{app}\\" + folder.name.lower(), cleared)
+        shipped = [("earlier packages", name) for name in sorted(FOLDERS_EARLIER_PACKAGES_SHIPPED)]
+        shipped += [(package.name, folder.name) for package in staged_packages()
+                    for folder in package.iterdir() if folder.is_dir()]
+        for package, folder in shipped:
+            with self.subTest(package=package, folder=folder):
+                self.assertIn("{app}\\" + folder.lower(), cleared)
 
     def test_the_note_images_grant_failure_message_exists_in_both_languages(self):
         messages = _custom_messages()

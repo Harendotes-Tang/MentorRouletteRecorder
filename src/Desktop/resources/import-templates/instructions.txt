@@ -37,4 +37,4 @@ result 可填中文结果，也可填 COMPLETED、UNKNOWN、LEFT_OR_ABANDONED、
 记录时间 → source_recorded_at：原站或原表的记录时间；与实际进本/结束时间独立，不会代替它们。
 备注 → note：记录备注，可留空；最多 1000 字符。
 进入方式 → joined_in_progress：正常或开局进入表示从开局进入（false）；中途或中途加入表示中途进入（true）。未知时 Excel 留空，JSON 保留 null；不会自动按正常进入统计。JSON 也可填写布尔值 false 或 true。
-区服 → region：国服、繁中服或国际服（JSON 也可填 CN、TC、GLOBAL）。留空时按总览所选区服（未选具体区服时为国服）填入，导入前可在预览中修改。
+区服 → region：国服、繁中服或国际服（JSON 也可填 CN、TC、GLOBAL）。留空或填“未知区服”时，按导入窗口所选的区服填入（默认为总览所选区服，未选具体区服时为国服），导入前可在预览中修改。

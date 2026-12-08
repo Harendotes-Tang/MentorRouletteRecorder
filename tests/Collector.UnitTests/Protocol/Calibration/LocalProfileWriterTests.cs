@@ -97,6 +97,14 @@ public sealed class LocalProfileWriterTests : IDisposable
         Assert.True(profile.MatchFromQueue);
         Assert.True(profile.ToBinding().MatchFromQueue);
         Assert.Contains("推断", profile.ProvenanceSummary, StringComparison.Ordinal);
+        // The hour is the format's ceiling, not the template's window, and the pop is the request's shape, not the
+        // template pop's (audit 2026-12-06, Q5-3, C2-2).
+        Assert.DoesNotContain("匹配窗口 3600 秒）继承", profile.ProvenanceSummary, StringComparison.Ordinal);
+        Assert.Contains("匹配窗口取格式允许的上限 3600 秒", profile.ProvenanceSummary, StringComparison.Ordinal);
+        using var document = JsonDocument.Parse(File.ReadAllText(result.Path));
+        Assert.Contains(document.RootElement.GetProperty("provenance").GetProperty("evidence").EnumerateArray(),
+            item => item.GetProperty("method").GetString() == "OBSERVED_LOCAL_TRAFFIC" &&
+                item.GetProperty("note").GetString()!.Contains("排本请求结构 calibration.finder_request", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -358,6 +366,10 @@ public sealed class LocalProfileWriterTests : IDisposable
         Assert.Contains(notes, note => note.Contains("字节位置", StringComparison.Ordinal) &&
             note.Contains("不要求它先于每一次已知副本进本", StringComparison.Ordinal));
         Assert.DoesNotContain(notes, note => note.Contains("从不出现在任何换区簇内部", StringComparison.Ordinal));
+        // Neither the length nor the offset is the template's, and the scan may have found the template's own
+        // offset after all (audit 2026-12-06, C2-2).
+        Assert.DoesNotContain(notes, note => note.Contains("字段偏移继承自模板", StringComparison.Ordinal));
+        Assert.DoesNotContain(notes, note => note.Contains("不在模板声明的位置", StringComparison.Ordinal));
     }
 
     /// <summary>

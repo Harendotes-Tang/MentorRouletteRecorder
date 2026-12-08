@@ -41,7 +41,7 @@
       "type": "array",
       "maxItems": 256,
       "items": { "type": "integer", "minimum": 0, "maximum": 65535 },
-      "description": "Opcodes this client build is known to scramble. Written from an offline extraction against the user's own executable, or from the user's own verification on their own machine -- never copied from a third party. The parser refuses any message whose opcode appears here, so a profile that also declares such an opcode as a message is refused at load time. This project never descrambles; the list exists so the assumption 'the four packets we need are not obfuscated' is data that can be checked rather than a comment. See docs/protocol-profile-format.md section 8."
+      "description": "Opcodes this client build is known to scramble. Written from an offline extraction against the user's own executable, or from the user's own verification on their own machine -- never copied from a third party. The parser refuses any message whose opcode appears here, in either direction, as E_PROFILE_UNSUPPORTED counted as a parse failure, before the content-recognised clear and duty-start signals; a profile that also declares such an opcode as a message is refused at load time (E_PROFILE_OBFUSCATED_MESSAGE). This project never descrambles; the list exists so the assumption 'the four packets we need are not obfuscated' is data that can be checked rather than a comment. See docs/protocol-profile-format.md section 3.6."
     },
     "calibration": { "$ref": "#/$defs/calibration" },
     "fixtures": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/fixture" } },
@@ -76,7 +76,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["direction", "expected_length", "roulette_field"],
-      "description": "The duty-finder action the client sends when the player picks a roulette. Its roulette id must be echoed within finder_reply_max_ms by CONTENT_FINDER_POP, or by the finder_reply shape when one is declared; that echo is what identifies both opcodes on a new build. roulette_field is an ordinary field definition and gets every ordinary field check (no length on a fixed-width type, no read past expected_length, no constraint max below min); its type must also be u8, u16 or u32. It is conventionally named roulette_id, but neither validator checks the name.",
+      "description": "The duty-finder action the client sends when the player picks a roulette. Its roulette id must be echoed within finder_reply_max_ms by CONTENT_FINDER_POP, or by the finder_reply shape when one is declared; that echo is what identifies both opcodes on a new build. roulette_field is an ordinary field definition and gets every ordinary field check (no length on a fixed-width type, no read past expected_length, no constraint max below min); its type must also be u8, u16 or u32. It must be named roulette_id, because a queue-inferred profile copies it as the only field of CONTENT_FINDER_POP, which requires roulette_id: validate.py refuses another name, and the Collector loads such a profile but does not use it as a calibration template (docs/protocol-profile-format.md section 11.1).",
       "properties": {
         "direction": { "enum": ["SERVER_TO_CLIENT", "CLIENT_TO_SERVER"] },
         "expected_length": { "type": "integer", "minimum": 1, "maximum": 65535 },

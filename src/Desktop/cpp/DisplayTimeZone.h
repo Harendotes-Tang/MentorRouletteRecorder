@@ -13,9 +13,11 @@
 // Following the system (the default, an empty id) is Qt's LocalTime zone, so
 // the result is exactly what QDateTime::toLocalTime() gave before the setting
 // existed. What deliberately stays on the system clock: file names of exports
-// and backups. Trend buckets are cut in UTC and exports are UTC. The Collector
-// cuts its own days (the calendar of days with records, the order of records
-// known only by their day) in this zone too: DisplayTimeZoneSync tells it.
+// and backups. The Collector cuts its own days in this zone too - the calendar
+// of days with records, the order of records known only by their day, the CSV
+// export's date column, and the overview's completion trend (StatisticsController
+// names the chosen id, or asks for the Collector's zone while the system is
+// followed): DisplayTimeZoneSync tells it. Every exported timestamp stays UTC.
 //
 // QML never sees this class: Runtime.fmt (Formatters) formats through it and
 // QmlRuntime re-announces `fmt` on changed(), so every binding that formats a

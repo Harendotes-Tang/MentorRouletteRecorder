@@ -121,7 +121,9 @@ Collector 侧只校验，不写入。
 - `calibration` 只允许出现在 `VERIFIED` 档案中（`E_PROFILE_CALIBRATION_STATUS`）。
   其 `finder_request.roulette_field` 按普通字段读取，因此同样执行上面的字段检查
   （非 `bytes` 不得带 `length`、不得越过 `expected_length`、`constraints.max` 不得小于 `min`），
-  且类型只能是 `u8` / `u16` / `u32`（`E_PROFILE_CALIBRATION_FIELD`）。
+  且类型只能是 `u8` / `u16` / `u32`（`E_PROFILE_CALIBRATION_FIELD`）、名称必须是 `roulette_id`（按排本推断的
+  `CONTENT_FINDER_POP` 照抄这个字段，而 `CONTENT_FINDER_POP.roulette_id` 是必需字段，名称不同时这条退路写不出档案，2026-12-06 审计 Q5-7；
+  两侧都拒绝，但拒绝的环节不同，见文末「两份实现的已知差异」）。
   可选的 `finder_reply`（回执与匹配通知是两条报文的模板，格式文档 §11.1）的 `roulette_field` 执行同样的检查；
   另外它不得描述 `CONTENT_FINDER_POP` 本身、此时 `CONTENT_FINDER_POP` 不得声明选择器、`player_job` 为真时必须有方向与精确长度
   都与回执相同的 `PLAYER_JOB`（`E_PROFILE_CALIBRATION_REPLY`）；`VERIFIED` 模板还须有
@@ -297,6 +299,10 @@ build/docs-replay/bad/synthetic-v1.json: FAILED
 2026-10-03 审计前，Python 侧曾在四处比 Collector 宽松：`calibration` 的 `roulette_field`
 未执行普通字段检查、超出 64 位范围的整数被当作整数、重复键被合并后按合并结果计算哈希、
 字符串长度按码点而非 UTF-16 码元计数。四处均已对齐，并各有一条反例测试（`test_loader_parity.py`）。
+
+`calibration.finder_request.roulette_field` 的名称不是 `roulette_id` 时两侧都拒绝，只是环节不同：Python 侧把整份档案判为无效
+（`must be named roulette_id`）；Collector 的加载器不检查名称（不报告 `E_PROFILE_CALIBRATION_FIELD`），档案照常加载，
+但 `CalibrationTemplate.From` 拒绝把它当作校准模板（返回 `null`），本机校准不会以它为模板。
 
 另有一处**表述**差异，判定结果相同：Python 侧对 `DUTY_RESULT.victory_values`
 的非空检查不区分 `compatibility_status`，C# 侧对 `UNSUPPORTED` 跳过该检查。

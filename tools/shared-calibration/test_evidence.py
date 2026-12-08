@@ -12,13 +12,12 @@ from pathlib import Path
 import test_workflow_script as _workflow_tests
 
 NOW = dt.datetime(2026, 10, 15, tzinfo=dt.timezone.utc)
-# N1-5: artifacts/ is git-ignored, so these producer outputs exist only where someone generated them by hand
-# (and then only as a snapshot). The tracked producer check is on the C# side.
-PRODUCER_FIXTURE_SKIP = ("producer-generated fixture under artifacts/automate-calibration-evidence/ is not present "
-                         "(git-ignored, never committed); the tracked producer check is "
-                         "SharedCalibrationContractTests.TheEvidenceDocumentTheCollectorWritesIsValidAgainstTheEvidenceSchema "
-                         "(tests/Collector.IntegrationTests/Protocol), which validates CalibrationEvidenceDocument.Serialize() "
-                         "against contracts/calibration-evidence-v1.schema.json")
+# Evidence documents the Collector 1.7.2 wrote from a synthetic source on 2026-10-15, byte for byte. They used to
+# be read from the git-ignored artifacts/, so these tests skipped on every clean checkout and release worktree, and
+# a skipped tool test leaves every package "verification incomplete" (audit 2026-12-06, M-2). The current
+# Collector's serializer is checked against the same schema by SharedCalibrationContractTests
+# (tests/Collector.IntegrationTests/Protocol).
+PRODUCER_FIXTURES = Path(__file__).resolve().parents[2] / "tests/Fixtures/shared-calibration/producer-evidence"
 
 
 def receipt(verdict="CONTRADICT", epoch=0, kind="CODE_VERIFICATION"):
@@ -505,16 +504,12 @@ class EvidenceTests(unittest.TestCase):
         artifact = self.e.candidate_artifact(item)
         self.assertEqual(("CANDIDATE", "BLOCKED"), (artifact["status"], artifact["readiness"]))
         self.assertTrue(artifact["blockers"])
-        fixture = Path(__file__).resolve().parents[2] / "artifacts/automate-calibration-evidence/template-observation-produced.json"
-        with self.subTest("real producer fixture"):
-            if not fixture.exists(): self.skipTest(PRODUCER_FIXTURE_SKIP)
-            self.e.parse(fixture.read_bytes())
+        produced = self.e.parse((PRODUCER_FIXTURES / "template-observation-produced.json").read_bytes())
+        self.assertEqual("TEMPLATE_OBSERVATION", produced["kind"])
 
     def test_producer_one_to_two_session_growth_contract(self):
-        directory = Path(__file__).resolve().parents[2] / "artifacts/automate-calibration-evidence"
-        one = directory / "producer-code-evidence.one-session.json"
-        two = directory / "producer-code-evidence.json"
-        if not one.exists() or not two.exists(): self.skipTest(PRODUCER_FIXTURE_SKIP)
+        one = PRODUCER_FIXTURES / "producer-code-evidence.one-session.json"
+        two = PRODUCER_FIXTURES / "producer-code-evidence.json"
         for number, path in enumerate((one, two), 1):
             result = self.e.receive(self.state, path.read_bytes(), account_id=12,
                                     account_created_at="2020-01-01T00:00:00Z", issue_number=number, now=NOW)
@@ -838,6 +833,33 @@ elif a[:2] == ["issue", "comment"]:
         (self.stub / "open.json").write_text(json.dumps([issue]), encoding="utf-8")
         self.execute(expected_code=1)
         self.assertFalse(any(c.startswith("issue comment ") for c in self.gh_calls()))
+
+    def test_a_deleted_account_shown_as_ghost_gets_no_answer_and_no_account_lookup(self):
+        # N1-3 (audit 2026-12-06): GitHub shows a deleted author as "ghost" (id 10137, created 2008), one old
+        # account every deleted submitter would share. The lane leaves such an Issue unanswered and never asks
+        # users/ about it, whether the id, the login or both give it away; an ordinary author is still answered.
+        def ghost_head():
+            return self.git("--git-dir", str(self.origin), "rev-parse", "main").stdout
+        before = ghost_head()
+        for number, user in ((21, {"id": 10137, "login": "ghost", "type": "User"}),
+                             (22, {"id": 10137, "login": "Ghost", "type": "User"}),
+                             (23, {"id": 4242, "login": "ghost", "type": "User"})):
+            event, issue = self.event_for(receipt(kind="TEMPLATE_OBSERVATION"), number)
+            issue["user"] = user
+            (self.stub / ("repos_owner_calibrations_issues_%d.json" % number)).write_text(json.dumps(issue), encoding="utf-8")
+            (self.stub / ("users_" + user["login"] + ".json")).write_text(
+                json.dumps(dict(user, created_at="2008-05-13T00:00:00Z")), encoding="utf-8")
+            event.write_text(json.dumps({"issue": issue}), encoding="utf-8")
+            self.execute(event)
+        calls = self.gh_calls()
+        self.assertFalse([call for call in calls if "users/" in call], calls)
+        self.assertFalse([call for call in calls if call.startswith(("issue comment ", "issue edit ", "issue close "))], calls)
+        self.assertEqual(before, ghost_head(), "nothing is recorded for a deleted author")
+        event, _ = self.event_for(receipt(kind="TEMPLATE_OBSERVATION"), 24, 2)
+        self.execute(event)
+        calls = self.gh_calls()
+        self.assertIn("api users/Player2", calls)
+        self.assertTrue(any(call.startswith("issue comment 24 ") for call in calls), calls)
 
     def test_sweep_page_accepts_one_hundred_full_issue_bodies(self):
         (self.stub / "single-page").touch()

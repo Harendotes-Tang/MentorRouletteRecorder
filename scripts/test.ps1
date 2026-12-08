@@ -433,8 +433,11 @@ else {
         if (-not (Test-Path -LiteralPath $ResultsRoot)) {
             New-Item -ItemType Directory -Path $ResultsRoot -Force | Out-Null
         }
+        # One test at a time, whatever CTEST_PARALLEL_LEVEL says (an explicit --parallel wins over
+        # it): every Desktop suite shares one MR_DATA_DIR, and the timing assertions noted above fail
+        # under load. CI ran three at once while this script ran them serially (audit 2026-12-06, M-4).
         $ctestOutput = & $CTestExe --test-dir $BuildDir --output-on-failure `
-            --output-junit $ctestJUnit -C $Configuration 2>&1
+            --output-junit $ctestJUnit -C $Configuration --parallel 1 2>&1
         $ctestExit = $LASTEXITCODE
         $ctestOutput | ForEach-Object { Write-Host $_ }
 

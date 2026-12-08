@@ -88,6 +88,20 @@ class CalibrationTests(unittest.TestCase):
             "calibration.finder_request.roulette_field: reads past the declared request length",
             errors)
 
+    def test_a_request_roulette_field_not_named_roulette_id_is_refused(self):
+        # Audit 2026-12-06, Q5-7: the queue-inferred CONTENT_FINDER_POP copies this field, and the loader
+        # requires CONTENT_FINDER_POP.roulette_id, so any other name made that fallback unwritable.
+        for name in ("roulette", "roulette_slot"):
+            with self.subTest(name=name):
+                document = copy.deepcopy(self.document)
+                document["calibration"]["finder_request"]["roulette_field"]["name"] = name
+                self.write(document)
+
+                code, errors = validate.validate(str(self.path), stamp=False)
+
+                self.assertEqual(1, code)
+                self.assertIn("calibration.finder_request.roulette_field: must be named roulette_id", errors)
+
     def test_verified_calibration_without_evidence_is_refused(self):
         document = copy.deepcopy(self.document)
         document["provenance"]["evidence"] = [

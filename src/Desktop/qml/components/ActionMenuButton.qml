@@ -19,11 +19,10 @@ AppButton {
 
     // The chevron sits after the label, so the button can still lead with an icon of its own.
     trailingIconName: "chevron-down"
-    // Open until the menu starts to leave: during its exit (motion/MotionDropdownExit) it is
-    // still visible but disabled, and a click on the button opens it again.
-    readonly property bool menuShowing: popup.visible && popup.enabled
+    // The menu has no exit (see the Popup), so it is open exactly while it is visible.
+    readonly property bool menuShowing: popup.visible
     // The chevron turns over while the menu is open (card 32: half a turn, back as soon as
-    // the menu starts to leave); a button with another mark keeps it still.
+    // the menu closes); a button with another mark keeps it still.
     trailingIconRotation: menuShowing && trailingIconName === "chevron-down" ? 180 : 0
     Accessible.role: Accessible.ButtonMenu
     onClicked: menuShowing ? popup.close() : popup.open()
@@ -57,15 +56,14 @@ AppButton {
         dim: false
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         // UI Moments 08, card 32: grows out of the button's edge (below it, right edges
-        // aligned) while fading in; shrinks back toward it while fading out. During the
-        // exit the menu is disabled (MotionDropdownExit): its entries cannot be chosen
-        // again and the wheel reaches what lies beneath. `enabled` stays unbound for that.
+        // aligned) while fading in. It closes at once, as StyledComboBox's list does: a
+        // Popup still fading out takes every press inside its outline, so a click on what
+        // the menu covered would be lost. `enabled` stays unbound: MotionDropdownEnter sets it.
         transformOrigin: placement.above ? Popup.BottomRight : Popup.TopRight
         enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
-        exit: MotionDropdownExit { animated: Theme.motion; duration: Theme.motionControl }
         // The item that had the keys before the menu opened (the button, or an editor the
-        // button did not take them from) gets them back as the menu starts to leave, as Qt
-        // itself does once the exit has played; keys are not lost in between.
+        // button did not take them from) gets them back as the menu closes, so keys are
+        // not lost.
         property Item focusBefore: null
         onAboutToShow: {
             placement.place(implicitHeight)

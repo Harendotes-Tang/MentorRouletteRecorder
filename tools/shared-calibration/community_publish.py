@@ -457,13 +457,15 @@ def evaluate(issue, entries, ledger=None):
             return withdraw(parse_withdrawal(block), entries, author, timestamp)
         data = parse_submission(issue)
         revised = dict(entries)
-        unchanged, candidates, withdrawn, refused = set(), [], [], []
+        unchanged, candidates, withdrawn, refused, carried = set(), [], [], [], []
         for draft in data["items"]:
             # Two kinds of item are refused on their own, and the rest of the submission is still
             # published: an ID the library removed (a maintainer, or 30 days after a withdrawal; the
             # app cannot see that list, so an author's linked item can carry one), and a published
-            # ID of another account (an installed copy the player edited or carried along). Both are
-            # named in the receipt.
+            # ID of another account that the player edited. Both are named in the receipt. Another
+            # account's live entry carried along unchanged is not refused: like an own unchanged
+            # entry it is left as it is, and the receipt names it as already in the library
+            # (audit 2026-12-06, R1-3).
             if draft["id"] in ledger.get("removed", ()):
                 refused.append({"id": draft["id"], "reason": "removed"})
                 continue
@@ -473,7 +475,10 @@ def evaluate(issue, entries, ledger=None):
                 if current["type"] != draft["type"]:
                     raise Invalid("A published ID cannot change content type.")
                 if current["author"]["id"] != author["id"]:
-                    refused.append({"id": draft["id"], "reason": "author", "author": current["author"]["login"]})
+                    if current["status"] != "withdrawn" and all(current[key] == draft[key] for key in FIELDS):
+                        carried.append({"id": draft["id"], "author": current["author"]["login"]})
+                    else:
+                        refused.append({"id": draft["id"], "reason": "author", "author": current["author"]["login"]})
                     continue
                 # A withdrawn entry is never published again under its ID. Left as it was (an
                 # edit of the Issue that first published it), it is named in the receipt instead
@@ -527,9 +532,14 @@ def evaluate(issue, entries, ledger=None):
         validate_links(revised)
         validate_capacity(entries, revised, author["id"])
         if not kept and not skipped:
-            if refused and not withdrawn:
+            if carried and not withdrawn:
+                result = {"status": "duplicate", "skipped": [], "carried": carried}
+            elif refused and not withdrawn:
                 return {"status": "failed", "detail": "\n".join(refused_lines(refused)), "refused": refused}, entries
-            result = {"status": "withdrawn", "ids": withdrawn, "earlier": True}
+            else:
+                result = {"status": "withdrawn", "ids": withdrawn, "earlier": True}
+                if carried:
+                    result["carried"] = carried
             if refused:
                 result["refused"] = refused
             return result, entries
@@ -538,6 +548,8 @@ def evaluate(issue, entries, ledger=None):
             result["skipped"] = skipped
         if withdrawn:
             result["withdrawn"] = withdrawn
+        if carried:
+            result["carried"] = carried
         if refused:
             result["refused"] = refused
         if not kept:
@@ -691,16 +703,25 @@ def refused_lines(refused):
     return lines
 
 
+def carried_lines(carried):
+    """The receipt's lines for another account's entries carried along unchanged (see evaluate)."""
+    if not carried:
+        return []
+    return (["Already in the library, so left as published (another account's entry, carried along unchanged):"]
+            + [f"- `{entry['id']}` is published by `{entry['author']}`" for entry in carried])
+
+
 def receipt(result):
     """The bot comment. It names IDs and GitHub logins only, never submitted text, and writes a
     login in code style so that nobody is notified."""
     status = result["status"]
     refused = refused_lines(result.get("refused", []))
+    carried = carried_lines(result.get("carried", []))
     if status == "withdrawn" and result.get("earlier"):
         return "\n".join([
             "Nothing was published: these entries were withdrawn earlier and are not published again under their IDs."
             " To share the text again, submit it as a new entry.",
-            "", "IDs: " + ", ".join(result["ids"])] + ([""] + refused if refused else []))
+            "", "IDs: " + ", ".join(result["ids"])] + ([""] + carried if carried else []) + ([""] + refused if refused else []))
     if status == "withdrawn":
         return "\n".join([
             "Withdrawn from the community library. Copies already imported show the entry as withdrawn,"
@@ -727,6 +748,8 @@ def receipt(result):
         lines += [f"- `{entry['id']}`: the new text is the same as {owner(entry)} `{entry['same_as']}`" for entry in kept_back]
     if result.get("withdrawn"):
         lines += ["", "Withdrawn earlier, so not published again: " + ", ".join(f"`{x}`" for x in result["withdrawn"])]
+    if carried:
+        lines += [""] + carried
     if refused:
         lines += [""] + refused
     if result.get("similar"):

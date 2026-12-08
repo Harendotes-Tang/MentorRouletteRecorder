@@ -144,8 +144,8 @@ Item {
         return Runtime.app.isHistoryRunChecked(runId)
     }
     /// The words of the 标记 column for one record, each with the sentence that explains it.
-    /// 已修正：人改过软件记下的内容。已确认：人只回答了软件留待复核的结局，或补上了它没认出的
-    /// 职业、副本，没有改动它记下的东西。
+    /// 已修正：人改过软件记下的内容，包括自动记录识别出的区服。已确认：人只回答了软件留待复核的
+    /// 结局，或补上了它没认出的职业、副本，没有改动它记下的东西。
     function runMarks(run) {
         if (!run) return []
         const marks = []
@@ -162,6 +162,9 @@ Item {
         // The Collector says so itself ($defs/Run.review_confirmed): a revision alone
         // may be a move to another character or region, or a delete and restore
         // (audit 2026-11-26, K3-1). A Collector without the field shows no mark.
+        // Moving an automatic record to another region sets manually_corrected and is
+        // never confirming (audit 2026-12-06, L1-1), so 已确认 never stands for a record
+        // whose recognised region was changed, and its sentence stays true.
         else if (run.review_confirmed === true && !run.pending_review && !run.manually_created && !run.soft_deleted)
             marks.push({ label: qsTr("已确认"), tip: qsTr("你补上或确认过软件不确定的内容，没有改动它记录的东西。") })
         if (run.soft_deleted)
@@ -960,13 +963,14 @@ Item {
                         onAboutToShow: markPlacement.place(implicitHeight)
                         width: 180
                         padding: 8
-                        // Card 32 (Dropdown): grows out of its top edge under the box, fades out
-                        // toward it and takes no input while it does; its rows resolve top first.
+                        // Card 32 (Dropdown): grows out of its top edge under the box; its rows
+                        // resolve top first. It closes at once, as StyledComboBox's list does: a
+                        // Popup still fading out takes every press inside its outline, so a click
+                        // on what the list covered would be lost.
                         transformOrigin: markPlacement.above ? Popup.BottomLeft : Popup.TopLeft
                         modal: false
                         dim: false
-                        enter: MotionDropdownEnter { animated: Theme.motion }
-                        exit: MotionDropdownExit { animated: Theme.motion }
+                        enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
                         implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
                         background: Rectangle {
                             radius: Theme.radiusS
@@ -1131,7 +1135,7 @@ Item {
                         AppToolTip {
                             objectName: "batchMoveRegionHint"
                             visible: moveRegionHover.hovered && !moveRegion.eligible
-                            text: qsTr("只能迁移手动补录和导入的记录，且勾选的记录须属于同一区服、未被删除。自动记录的区服由游戏客户端决定，不能迁移。")
+                            text: qsTr("只能迁移手动补录和导入的记录，且勾选的记录须属于同一区服、未被删除。自动记录的区服请打开该记录，点「手动修正」逐条更改。")
                         }
                     }
                 }
@@ -1352,7 +1356,7 @@ Item {
 
                     AppButton {
                         objectName: "historySaveImage"
-                        text: page.imageSaving ? qsTr("正在保存…") : qsTr("保存本页为图片")
+                        text: qsTr("保存本页为图片")
                         busy: page.imageSaving
                         tip: qsTr("把这一页的记录保存成一张 PNG 图片；已展开的心得会完整显示。")
                         enabled: !!page.shareController && !page.shareController.busy && !page.imageSaving
@@ -1601,7 +1605,7 @@ Item {
                 AppButton { id: batchCancelButton; text: qsTr("取消"); enabled: !Runtime.app.historyBatchRunning; onClicked: batchDialog.close() }
                 AppButton {
                     objectName: "historyConfirmBatch"
-                    text: Runtime.app.historyBatchRunning ? qsTr("正在处理…") : batchDialog.purge ? qsTr("确认永久删除") : batchDialog.action === "restore" ? qsTr("确认恢复") : qsTr("确认删除")
+                    text: batchDialog.purge ? qsTr("确认永久删除") : batchDialog.action === "restore" ? qsTr("确认恢复") : qsTr("确认删除")
                     variant: "primary"
                     busy: Runtime.app.historyBatchRunning
                     enabled: !Runtime.app.historyBatchRunning && page.checkedCount > 0 && batchReason.text.trim().length > 0
@@ -1634,6 +1638,7 @@ Item {
         z: 10
         runData: Runtime.app.selectedRun
         revisions: Runtime.app.selectedRunRevisions
+        revisionsState: Runtime.app.selectedRunRevisionsState
         activeTab: page.detailTab
         onTabChanged: function(tab) { page.detailTab = tab }
         onCloseRequested: Runtime.app.clearSelection()
@@ -1641,6 +1646,7 @@ Item {
         onDeleteRequested: page.openDeleteRequested()
         onRestoreRequested: page.openRestoreRequested()
         onUndoRequested: page.openUndoRequested()
+        onRevisionsRetryRequested: Runtime.app.reloadSelectedRunRevisions()
         onReviewRequested: page.openReviewRequested()
         onReflectRequested: page.reflectRequested(Runtime.app.selectedRun)
         onShareRequested: page.shareRequested(Runtime.app.selectedRun)

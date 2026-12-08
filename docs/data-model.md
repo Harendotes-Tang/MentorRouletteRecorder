@@ -24,6 +24,7 @@ Microsoft.Data.Sqlite 仍会自行重试至命令超时（默认 5 秒）为止�
 历史批量变更（`BatchMutateRuns`）、区服迁移及其预览、永久删除、历史保留期清理与导入提交（`CommitRunImport`）在逐条处理之间检查，
 实时写入已等待 200 ms（`SqliteDatabase.LiveCaptureYieldAfterMs`）时整个事务回滚并答可重试的 `ERR_DB_BUSY`
 （导入提交的文案键为 `import.commit.yielded_to_recording`，其余为 `history.batch.yielded_to_recording`），实时写入随即取得锁。
+单条更正（`CorrectRun`，包括 `region_assignment`）不让步。
 "实时写入"指抓包线程处理一条报文期间的全部写库：语义事件之外，还包括角色登录识别、解析错误、候选观察记录与共享校准的标记；
 另有请求驱动、在管线锁内写库的步骤：状态机的每一步（含确认校准或共享校准码之后的重放）、确认校准本身、
 开始抓包时载入角色识别密钥，以及停止抓包时结束进行中的记录（[architecture.md](architecture.md) §3.3）。
@@ -50,7 +51,7 @@ IPC 读循环上应答的只读请求（状态轮询、历史与统计查询、�
 | `run_id` | TEXT | PK | UUID |
 | `revision` | INTEGER | NOT NULL, `>= 1` | 乐观并发版本号；每次成功变更 +1 |
 | `capture_session_id` | TEXT | NULL, FK → `capture_sessions.capture_session_id` | 手工补录为 NULL |
-| `region` | TEXT | NOT NULL, IN (`CN`,`GLOBAL`,`TC`,`UNKNOWN`) | 服务区服，与界面语言独立；schema 12 通过前向迁移扩展原约束，schema 13 把 schema 12 之前写下的无区服手工与导入记录归入 `CN`（§4）；手工补录与导入记录之后可由用户以 `move_region` 迁到另一具名区服（§1.6），这次修订不能撤销 |
+| `region` | TEXT | NOT NULL, IN (`CN`,`GLOBAL`,`TC`,`UNKNOWN`) | 服务区服，与界面语言独立；schema 12 通过前向迁移扩展原约束，schema 13 把 schema 12 之前写下的无区服手工与导入记录归入 `CN`（§4）；手工补录与导入记录之后可由用户以 `move_region` 迁到另一具名区服，已结束的自动记录可由用户以 `CorrectRun.changes.region_assignment` 逐条更正区服（§1.6），这两种修订都不能撤销 |
 | `profile_id` | INTEGER | NULL, FK → `character_profiles.profile_id` | 记录所属的角色档案，必须与记录同区服；NULL 表示未分配（schema v14 新增，见 §1.6） |
 | `identity_id` | INTEGER | NULL, FK → `character_identities.identity_id` | 匹配成功时登录的角色（§4.3）；未经角色识别写入的记录一律为 NULL。仅供内部使用，不进入 IPC 与导出（schema v15 新增，见 §1.7） |
 | `game_build` | TEXT | NULL | 识别到的客户端版本标识 |
@@ -73,7 +74,7 @@ IPC 读循环上应答的只读请求（状态轮询、历史与统计查询、�
 | `source` | TEXT | NOT NULL, IN (`AUTO_NETWORK`,`MANUAL`,`IMPORT`) | 数据来源 |
 | `contributes_to_goal` | INTEGER | NOT NULL, 0/1, default 1 | 是否计入成就进度 |
 | `manually_created` | INTEGER | NOT NULL, 0/1 | 是否为手工创建 |
-| `manually_corrected` | INTEGER | NOT NULL, 0/1 | 是否被人工**更正**过：某次 `CorrectRun` 改动了软件已记下的内容后置 1，且不再回退。仅确认待复核记录的结果（`result` / `pending_review` / `contributes_to_goal`）、补上原本为空的职业或副本、或编辑备注，不算更正（`RunMutationRules.OverrulesTheRecord`）。1.3.1 之前每次 `CorrectRun` 都置 1；旧数据在采集服务启动时按各自的修订链重新判定（`CorrectedFlagMaintenance`，不产生修订、不改 `updated_at_utc`） |
+| `manually_corrected` | INTEGER | NOT NULL, 0/1 | 是否被人工**更正**过：某次 `CorrectRun` 改动了软件已记下的内容后置 1，且不再回退。仅确认待复核记录的结果（`result` / `pending_review` / `contributes_to_goal`）、补上原本为空的职业或副本、或编辑备注，不算更正（`RunMutationRules.OverrulesTheRecord`）。改动角色归属（`profile_id`）与手工补录、导入记录的区服不算更正；改动自动记录由抓包识别的区服（原值不是 `UNKNOWN`，经 `region_assignment`）算更正。1.3.1 之前每次 `CorrectRun` 都置 1；旧数据在采集服务启动时按各自的修订链重新判定（`CorrectedFlagMaintenance`，不产生修订、不改 `updated_at_utc`） |
 | `soft_deleted` | INTEGER | NOT NULL, 0/1, default 0 | 软删除标记 |
 | `pending_review` | INTEGER | NOT NULL, 0/1, default 0 | 「待复核」标记：记录等待用户确认，来源见 §1.1；标记本身不改动结果（schema v2 新增） |
 | `note` | TEXT | NULL | 用户手工填写的备注（schema v2 新增） |
@@ -162,6 +163,8 @@ TRIGGER trg_runs_no_purged_reinsert  -- 已永久删除的 run_id（purged_run_t
   （被找回的确认重新生效，而不是撤销本身算数）；撤销系统修订、撤销玩家把某项清空的修订都不会使它为 true。
   `pending_review = 1` 时恒为 false；该记录有任何一条修订无法读取时同样为 false。
   改角色、迁移区服、删除、恢复与系统修订都不会使它为 true。
+- 改动了区服（原区服不是 `UNKNOWN`）的修订推翻了已记录内容，即使同时回答了待复核也不是确认修订；
+  手工补录与导入记录的区服只经 `move_region` 改动，那条修订不含任何确认改动，因此这一规则不区分来源。
 - 已知局限：系统修订只把 `pending_review` 由 0 改为 1（例如撤下共享档案后标记待复核）之后，紧接着只把它改回 0 的普通确认，
   与撤销那条系统修订在结构上无法区分，因此不显示「已确认」；同时补上结果的常规复核回答不受影响。
 
@@ -273,8 +276,10 @@ CSV 导出在末尾追加同名列（`1` / `0` / 空），备份与 JSON 导入�
   已删除的记录、抓包记录、混合来源区服的选择、目标区服已有相同记录，以及其他区服的档案均被拒绝。确认已计入目标起始次数的通关数
   （`baseline_overlap`）大于 0 时，在同一事务中从目标档案的基数中扣除并追加基数审计（§4.2）；来源档案的基数不变。
   这条修订不能撤销（`ERR_UNDO_NOT_ALLOWED`，[manual-correction.md](manual-correction.md) §1）。
-  已结束的自动记录可经 `CorrectRun.changes.region_assignment` 逐条更正区服及角色，沿用同样的区服一致性、查重和计数规则。
-  当时识别的区服保存在原抓包会话中。
+  已结束的自动记录可经 `CorrectRun.changes.region_assignment` 逐条更正区服及角色，沿用同样的区服一致性、查重和计数规则：
+  差异为 `region` 与 `profile_id`，同一事务中清除 `identity_id`（§1.7）并按 `baseline_overlap`（0 或 1）扣减目标档案的基数。
+  与 `move_region` 不同，它改动的是软件识别的事实，因此置 `manually_corrected`（原区服为 `UNKNOWN` 时除外），
+  这条修订不算确认（§1.2）。它同样不能撤销（`mutation.undo.automatic_region`）。当时识别的区服保存在原抓包会话中。
   唯一的例外是角色登记：用户说明一个尚未绑定的角色属于哪个档案时，该角色名下仍为未分配的记录随之归入该档案，
   不写修订（§1.7）。
 - **区服一致由数据库保证。**触发器 `trg_runs_profile_region_insert` / `trg_runs_profile_region_update` 拒绝把记录
@@ -290,7 +295,7 @@ CSV 导出在末尾追加同名列（`1` / `0` / 空），备份与 JSON 导入�
 | 取值 | 含义 |
 |---|---|
 | 角色编号 | 匹配这一场时采集服务区分出的角色（§4.3） |
-| `NULL` | 未经角色识别写入：0015 之前写入的全部记录、手工补录、导入，以及写入时不区分角色的自动记录（繁中服与未知区服、关闭了角色识别、本次抓包会话没有可用的密钥、本次会话没有认出任何登录报文、匹配报文所在的连接在本会话中没有登录报文或记录不来自某条连接（此时记录同时为未分配），或该区服已记下 64 个角色而这是又一个未见过的角色）；此外还有被用户以 `assign_profile` 改动过归属、以 `move_region` 迁过区服，或其角色在密钥更换时被删除的记录 |
+| `NULL` | 未经角色识别写入：0015 之前写入的全部记录、手工补录、导入，以及写入时不区分角色的自动记录（繁中服与未知区服、关闭了角色识别、本次抓包会话没有可用的密钥、本次会话没有认出任何登录报文、匹配报文所在的连接在本会话中没有登录报文或记录不来自某条连接（此时记录同时为未分配），或该区服已记下 64 个角色而这是又一个未见过的角色）；此外还有被用户以 `assign_profile` 改动过归属、以 `move_region` 迁过区服、以 `CorrectRun.changes.region_assignment` 更正过区服，或其角色在密钥更换时被删除的记录 |
 
 写入规则：
 
@@ -298,6 +303,7 @@ CSV 导出在末尾追加同名列（`1` / `0` / 空），备份与 JSON 导入�
   - 用户以 `BatchMutateRuns` 的 `assign_profile` 改动这条记录的归属（改到某个档案或改为未分配）时，在同一事务中置空。
     用户亲手作出的归属取代自动标记，之后对该角色的登记不再移动这条记录。归属未改变的选中记录不受影响。
   - 用户以 `move_region` 把这条记录迁到另一区服时，在同一事务中置空。
+  - 用户以 `CorrectRun.changes.region_assignment` 更正这条已结束自动记录的区服时，在同一事务中置空；之后对原角色的登记不再移动它。
   - 在其他密钥下记下的角色被删除时（§4.3），指向它们的记录置空，`profile_id` 保持不变。
 - **用途是让迟到的登记找到记录。**角色尚未登记（待登记或不统计）时，记录的 `profile_id` 为 `NULL`。用户说明该角色属于哪个档案时
   （`ResolveCharacterIdentity` 的 `BIND`，或带 `identity_id` 的 `CreateCharacterProfile`），`identity_id` 等于该角色且 `profile_id`
@@ -673,8 +679,9 @@ schema v9 通过 `migrations/0009_personal_record_import.sql` 增加 `run_import
 1 分钟、原站时间相同，或双方至少一方没有具体时刻而原站日期相同（双方都有职业时职业也须相同）；以及同一批次中与前面
 某一行副本、进本时间、原站时间与心得正文都相同且带有具体时刻的行，其 `matching_run_id` 指向前面那一行。
 记录的区服取自来源中的 `region` 列（表头也可写作「区服」或「區服」；取值为 国服 / 國服 / 繁中服 / 国际服 / 國際服 /
-未知区服 / 未知區服，或 `CN` / `TC` / `GLOBAL` / `UNKNOWN`）。没有该列或单元格留空的行，采集服务一律按 `UNKNOWN` 预览；
-桌面端在第一次读取之后，把这类行（带 `run_id` 的本软件记录除外，它们保留原有区服）改为默认区服：截图来源（dlog 记录）一律为 `CN`；
+未知区服 / 未知區服，或 `CN` / `TC` / `GLOBAL` / `UNKNOWN`）。没有该列、单元格留空，或写明 未知区服 / 未知區服 / `UNKNOWN`
+的行，采集服务一律按 `UNKNOWN` 预览，候选中两者无法区分；桌面端在第一次读取之后，把这类行（带 `run_id` 的本软件记录除外，
+它们保留原有区服）改为默认区服，写明「未知区服」的行也不例外：截图来源（dlog 记录）一律为 `CN`；
 其他来源为导入窗口起始页「记录区服」所选的区服（`CN`、`TC` 或 `GLOBAL`；预选总览所选的区服，总览为「全部区服」或「未知区服」时预选 `CN`）。默认值只改候选的 `region`，
 不像用户手动改选区服那样清除来源给出的副本编号、领地与类别或确认待复核的识别结果；行的 `source_key` 不变，导入前仍可在预览中修改。
 同一行在其他区服下的身份也一并核对：每一行都在自身区服之外的每个区服（`CN`、`GLOBAL`、`TC`、`UNKNOWN`）下各算一份
@@ -704,10 +711,11 @@ CSV 在原有 14 列**之后**追加 `reflection_mood`、`reflection_text` 两�
 schema 11 起再追加 `joined_in_progress`（`1` / `0` / 空），schema 12 起再追加 `region` 与 `game_build`，共 19 列。列顺序只增不改，
 见 [manual-correction.md](manual-correction.md) §10.1。
 
-CSV 的 `date` 列是**UTC 日历日**（取 `entered_at` / `matched_at` / `ended_at` 里第一个非空的
-那一个的 UTC 日期）。同一行的 `matched_at` / `entered_at` / `ended_at` 是完整的 UTC ISO-8601
-时间戳，本身没有歧义。但对 UTC+8 的用户而言，当地 22:00 进行的一场记录，
-其 `date` 会落在**前一天**。
+CSV 的 `date` 列是导出时采集服务**显示时区**中的日期（`SetDisplayTimeZone`，跟随系统时为电脑的时区；
+取 `entered_at` / `matched_at` / `ended_at` 里第一个非空的那一个），与完成趋势、历史日历使用同一时区
+（[statistics-definitions.md](statistics-definitions.md) §12.1）。同一行的 `matched_at` / `entered_at` / `ended_at`
+仍是完整的 UTC ISO-8601 时间戳。1.10.1-beta.3 及更早版本写出的 `date` 是 **UTC 日历日**：对 UTC+8 的用户而言，
+当地 00:00 至 07:59 进行的一场，其 `date` 落在**前一天**。导入不读取 `date` 列，新旧两种文件的查重结果相同。
 `duty_source`（§1.4）与 `identity_id`（§1.7）不在导出里。
 
 ## 11. 回收站与永久清理（schema v10）
@@ -730,7 +738,7 @@ CSV 的 `date` 列是**UTC 日历日**（取 `entered_at` / `matched_at` / `ende
 
 ## 副本社区内容（schema 18 至 20）
 
-`community_local` 以稳定 UUID 保存提醒或宏，内部包含本地修订号、排序、收藏、正文、关联 ID 及导入时的来源快照。内容关联通过 Collector 在同一事务中校验。来源快照是更新对比的基准，合并时保留本地修改过的字段。来源撤回只改变显示状态。
+`community_local` 以稳定 UUID 保存提醒或宏，内部包含本地修订号、排序、收藏、正文、关联 ID 及导入时的来源快照。内容关联通过 Collector 在同一事务中校验。来源快照是更新对比的基准，合并时保留本地修改过的字段；提醒的标题不单独合并，本地改过正文或标题时按合并后的正文重新生成。来源撤回只改变显示状态。
 
 schema 19（`0019_community_local_edit_order.sql`）增加 `edit_sequence`（`CHECK (edit_sequence > 0)`），本地列表按
 `edit_sequence DESC, position, id` 排序（索引 `community_local_order` 随之重建），最近编辑的条目排在最前。正文有变化的保存、

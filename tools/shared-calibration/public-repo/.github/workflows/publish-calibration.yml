@@ -27,6 +27,10 @@
 #   newer pending job cancels the older one. A burst (patch day) or a stream of edits therefore no
 #   longer cancels a queued submission job or the sweep; the scheduled sweep still answers every open
 #   submission a job missed.
+# * An Issue that already carries an answer label (published, rejected, needs-maintainer, or the
+#   report lane's evidence-waiting) starts no event job either: publish.py would only skip it as
+#   ALREADY_ANSWERED, and an Issue left open for a maintainer would otherwise queue one full job in
+#   this group on every edit, ahead of real submissions and the sweep (audit 2026-12-06, N1-1).
 name: publish-calibration
 
 on:
@@ -52,6 +56,10 @@ jobs:
       github.event.issue.state == 'open' &&
       contains(github.event.issue.labels.*.name, 'share-calibration') &&
       !contains(github.event.issue.body, '<!-- mentor-recorder:community-content:v1 -->') &&
+      !contains(github.event.issue.labels.*.name, 'published') &&
+      !contains(github.event.issue.labels.*.name, 'rejected') &&
+      !contains(github.event.issue.labels.*.name, 'needs-maintainer') &&
+      !contains(github.event.issue.labels.*.name, 'evidence-waiting') &&
       (github.event.action != 'labeled' || github.event.label.name == 'share-calibration')
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -398,9 +398,16 @@ def calibration_errors(calibration: dict, messages: list) -> list:
     The optional finder_reply (ProfileLoader.ReadFinderReply) gets the same field checks plus
     three of its own: it must not describe CONTENT_FINDER_POP itself, the pop then declares no
     selector, and player_job needs a PLAYER_JOB of the reply's direction and exact length.
+
+    The request's roulette field must be named roulette_id: the queue-inferred fallback
+    (CalibratedShape.QueuePop) copies it as the one field of CONTENT_FINDER_POP, whose roulette_id
+    the loader requires, so under any other name that fallback could never be written (audit
+    2026-12-06, Q5-7).
     """
     request = calibration.get("finder_request", {})
     errors = roulette_field_errors("calibration.finder_request", request, "request")
+    if request.get("roulette_field", {}).get("name") != "roulette_id":
+        errors.append("calibration.finder_request.roulette_field: must be named roulette_id")
     if "finder_reply" in calibration:
         errors += finder_reply_errors(calibration["finder_reply"], messages)
     return errors

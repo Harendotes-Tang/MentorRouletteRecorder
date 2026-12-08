@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "MotionNumberFormat.js" as NumberFormat
 
 // A two-handle range slider with a histogram above it: bars whose value lies
 // inside the chosen range light up in `activeBarColor`, the others stay dim,
@@ -12,7 +13,8 @@ import QtQuick
 // not bind them sets `autoToggle: true` and the slider writes them itself.
 // For your own label or handles, read `lowX`, `highX`, `pressedHandle`, `label`;
 // with your own input call `press(handle)`, `setLow`/`setHigh` (these write
-// the value directly), `release()`.
+// the value directly), `release()`. Assistive technology reads each handle as
+// `lowName` / `highName` followed by its value.
 // Usage:
 //   MotionRangeSlider { width: 150; from: 0; to: 1000; stepSize: 10; low: price.low; high: price.high
 //                       onMoved: (low, high) => price.set(low, high) }
@@ -37,6 +39,10 @@ Item {
     property bool autoToggle: false
     // Ring drawn around the handle that has the keyboard focus.
     property color focusColor: "#8ab4f8"
+    // What assistive technology calls the two handles; each is read with the
+    // value it holds ("Minimum, $100"), or by its value alone when empty.
+    property string lowName: "Minimum"
+    property string highName: "Maximum"
     property bool showLabel: true
 
     property color barColor: "#45474e"
@@ -62,7 +68,7 @@ Item {
 
     // -1 none, 0 the low handle, 1 the high handle.
     readonly property int pressedHandle: drag.handle
-    readonly property string label: prefix + format(snap(shownLow)) + separator + prefix + format(snap(shownHigh))
+    readonly property string label: prefix + format(shownLow) + separator + prefix + format(shownHigh)
     property real shownLow: low
     property real shownHigh: high
     readonly property real trackLeft: handleSize * activeHandleScale / 2
@@ -81,12 +87,16 @@ Item {
     implicitHeight: trackY + handleSize * activeHandleScale / 2
 
     function format(value) {
-        const decimals = stepSize > 0 && stepSize < 1 ? Math.min(4, Math.ceil(-Math.log10(stepSize))) : 0
+        const decimals = Math.max(NumberFormat.decimalPlaces(stepSize),
+                                  NumberFormat.decimalPlaces(from), NumberFormat.decimalPlaces(to),
+                                  NumberFormat.decimalPlaces(minimumDistance))
         return Number(value).toLocaleString(Qt.locale("C"), "f", decimals)
     }
     function snap(value) {
         const clamped = Math.max(from, Math.min(to, value))
-        return stepSize > 0 ? from + Math.round((clamped - from) / stepSize) * stepSize : clamped
+        if (stepSize <= 0 || clamped === to)
+            return clamped
+        return Math.min(to, from + Math.round((clamped - from) / stepSize) * stepSize)
     }
     function xFor(value) {
         return trackLeft + trackWidth * (to > from ? (value - from) / (to - from) : 0)
@@ -94,19 +104,25 @@ Item {
     function valueAt(x) {
         return from + (to - from) * Math.max(0, Math.min(1, (x - trackLeft) / trackWidth))
     }
+    function boundedLow(value) {
+        return Math.max(from, Math.min(snap(value), high - Math.max(0, minimumDistance)))
+    }
+    function boundedHigh(value) {
+        return Math.min(to, Math.max(snap(value), low + Math.max(0, minimumDistance)))
+    }
     function setLow(value) {
-        low = Math.min(snap(value), high - minimumDistance)
+        low = boundedLow(value)
     }
     function setHigh(value) {
-        high = Math.max(snap(value), low + minimumDistance)
+        high = boundedHigh(value)
     }
     // Asks to move one handle (0 low, 1 high) to `value`; false (nothing
     // asked) while input is off or when the range would not change.
     function request(handle, value) {
         if (!interactive)
             return false
-        const nextLow = handle === 0 ? Math.min(snap(value), high - minimumDistance) : low
-        const nextHigh = handle === 1 ? Math.max(snap(value), low + minimumDistance) : high
+        const nextLow = handle === 0 ? boundedLow(value) : low
+        const nextHigh = handle === 1 ? boundedHigh(value) : high
         if (nextLow === low && nextHigh === high)
             return false
         moved(nextLow, nextHigh)
@@ -126,12 +142,28 @@ Item {
     }
 
     Behavior on shownLow {
+        id: lowGlide
         enabled: root.animated && root.presentable && root.glideDuration > 0 && root.pressedHandle !== 0
         NumberAnimation { duration: root.glideDuration; easing.type: Easing.OutCubic }
     }
     Behavior on shownHigh {
+        id: highGlide
         enabled: root.animated && root.presentable && root.glideDuration > 0 && root.pressedHandle !== 1
         NumberAnimation { duration: root.glideDuration; easing.type: Easing.OutCubic }
+    }
+    // Disabling a Behavior alone leaves its running animation going; the
+    // still states put the shown values at their end at once.
+    StateGroup {
+        states: State {
+            when: !lowGlide.enabled
+            PropertyChanges { root.shownLow: root.low }
+        }
+    }
+    StateGroup {
+        states: State {
+            when: !highGlide.enabled
+            PropertyChanges { root.shownHigh: root.high }
+        }
     }
 
     Text {
@@ -165,6 +197,7 @@ Item {
             model: root.bars ? root.bars.length : 0
 
             Rectangle {
+                id: bar
                 required property int index
                 readonly property real peak: {
                     let top = 0
@@ -183,8 +216,13 @@ Item {
                 radius: Math.min(2, width / 3)
                 color: inRange ? root.activeBarColor : root.barColor
                 Behavior on color {
+                    id: barTint
                     enabled: root.animated && root.presentable && root.barDuration > 0
                     ColorAnimation { duration: root.barDuration }
+                }
+                states: State {
+                    when: !barTint.enabled
+                    PropertyChanges { bar.color: bar.inRange ? root.activeBarColor : root.barColor }
                 }
             }
         }
@@ -211,13 +249,20 @@ Item {
         model: 2
 
         Rectangle {
+            id: knob
             required property int index
             readonly property real handleValue: index === 0 ? root.low : root.high
             readonly property real keyStep: root.stepSize > 0 ? root.stepSize : (root.to - root.from) / 100
+            objectName: "motionRangeHandle" + index
             activeFocusOnTab: root.interactive
             Accessible.role: Accessible.Slider
-            // The host may name the two handles; by default each reads its value.
-            Accessible.name: root.prefix + root.format(handleValue)
+            // The handle's name (`lowName` / `highName`, which the host sets)
+            // followed by the value it holds; the value alone without a name.
+            Accessible.name: {
+                const name = index === 0 ? root.lowName : root.highName
+                const value = root.prefix + root.format(handleValue)
+                return name.length > 0 ? name + ", " + value : value
+            }
             Accessible.onIncreaseAction: root.request(index, handleValue + keyStep)
             Accessible.onDecreaseAction: root.request(index, handleValue - keyStep)
             // An arrow that would not move the handle (at the track's end or
@@ -239,8 +284,13 @@ Item {
             antialiasing: true
             z: root.pressedHandle === index ? 2 : 1
             Behavior on size {
+                id: grow
                 enabled: root.animated && root.presentable && root.pressDuration > 0
                 NumberAnimation { duration: root.pressDuration; easing.type: Easing.OutCubic }
+            }
+            states: State {
+                when: !grow.enabled
+                PropertyChanges { knob.size: root.pressedHandle === knob.index ? root.handleSize * root.activeHandleScale : root.handleSize }
             }
         }
     }

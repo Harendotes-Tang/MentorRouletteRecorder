@@ -107,8 +107,11 @@ class SyncTests(unittest.TestCase):
     def test_updates_write_the_public_documents_and_the_form_configuration(self):
         # Audit 2026-12-02 N1-2: README, LICENSE and the Issue-form configuration describe both lanes and are
         # whole-file copies, so the documented update path must write them.
+        # Audit 2026-12-06 N1-4 / N1-2: the evidence forms carry the CC0 consent, and the sweep script lists Issues
+        # without their bodies; both reach a deployed repository only through this path.
         documents = {"README.md", "README.en.md", "README.ja.md", "README.zh-TW.md", "LICENSE.md",
-                     ".github/ISSUE_TEMPLATE/config.yml"}
+                     ".github/ISSUE_TEMPLATE/config.yml", ".github/ISSUE_TEMPLATE/evidence-calibration.yml",
+                     ".github/ISSUE_TEMPLATE/template-observation.yml", "tools/sweep_issues.sh"}
         expected = {name: (self.out / name).read_bytes() for name in documents}
         for name in documents:
             (self.out / name).write_bytes(b"stale\n")

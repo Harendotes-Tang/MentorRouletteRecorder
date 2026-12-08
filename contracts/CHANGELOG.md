@@ -1,5 +1,65 @@
 # IPC 契约变更记录 / IPC contract changelog
 
+## 2026-12-07 · 趋势时区不再拒绝、CSV 日期按显示时区、游戏流量连接数（审查 2026-12-06 修复）
+
+- `StatsRequest.trend_time_zone` 改为字符串或 `null`：省略时仍为原有的 UTC 序列；`null` 表示采集服务当前的显示时区
+  （`SetDisplayTimeZone`；跟随电脑时即 Windows 中设置的本机时区，与 `QueryRunCalendarDays` 的日历相同），桌面端无需为
+  「跟随系统」发送任何时区标识；给出时区标识（IANA 标识，Windows 标识同样可以解析）时按该时区。采集服务无法解析的标识
+  （含空白标识）**不再**以 `ERR_BAD_REQUEST` 拒绝整个 `GetDashboardStats`：趋势改按当前显示时区分桶，其余数字不受影响。
+  不是字符串或超过 100 个字符仍以 `ERR_BAD_REQUEST` 拒绝。2026-12-06 一节的开发构建（`130fa10c`）曾拒绝无法解析的标识
+  （`ipc.request.time_zone_unknown`），也拒绝 `null`。
+- `TrendSeries` 新增可选的 `time_zone_unresolved`（只取 `true`）：仅在请求的时区无法解析、趋势改按显示时区分桶时出现。
+  `TrendSeries.buckets[].start_day` 在请求带 `trend_time_zone`（含 `null`）时都会出现，只有不带该字段的 UTC 序列没有。
+- 桌面端：跟随系统时发送 `null`，选定显示时区时发送该时区的标识。1.10.1-beta.3 及更早的采集服务不认识该字段，以
+  `ERR_BAD_REQUEST`（`ipc.field.unknown`，`field = "trend_time_zone"`）拒绝；桌面端随即不带该字段重发，并在本次连接内不再发送
+  （对 `ipc.request.time_zone_unknown` 同样处理）。
+- CSV 导出的 `date` 列改为导出时显示时区中的日期（仍依次取 `entered_at`、`matched_at`、`ended_at`），此前为 UTC 日历日；
+  各时间列仍是 UTC。导入不读取 `date`，新旧两种文件的查重结果相同（[docs/data-model.md](../docs/data-model.md) §9、
+  [docs/manual-correction.md](../docs/manual-correction.md) §10.1）。`SetDisplayTimeZoneRequest` 的说明随之改写：
+  该时区也决定 CSV 的 `date` 列，以及 `trend_time_zone` 为 `null` 或无法解析时的趋势分桶。
+- `CaptureStatus.network_path` 新增可选的 `game_traffic_connections`（整数或 `null`，0–32768）：`ipv4_connections` 与
+  `ipv6_connections` 中可能承载游戏自身流量的连接数，不计连到其他主机 80 / 443 端口的网页连接、游戏进程内服务端接受的连接及
+  连到这些服务端的本机连接；标题画面时为 0，经本机或局域网代理的网页流量仍计入。`query_ipv4` 不是 `OK` 时为 `null`，
+  旧版采集服务不发送。诊断报告的 `network_path` 同样带它，`report_version` 不变。`ipv4_connections` / `ipv6_connections`
+  补上说明：计入游戏进程的全部连接，标题画面的网页连接也在内。
+- 取值变化：游戏进程启动不足 20 秒时，`CaptureStatus.preexisting_connections`（实时采集与采集验证轮次均是）记为 0；
+  登录前（尚未解出报文、没有游戏流量连接）的网络路径变化不再开始 `path_recovery`（保持 `NONE`），纯新增的网卡就地加入，
+  其他变化按 30 秒间隔重建，已为 `FAILED` 的恢复随这次重建清除（[docs/capture-diagnostics.md](../docs/capture-diagnostics.md) §4、§5.5）。
+  `ingress.game_connections` 的说明改为累计数：聊天等后台连接同样计入，大于 `preexisting_connections` 本身不表示客户端重新连接过。
+  `preexisting_connections` 的说明补上这条规则：此时的 0 是按规则记的，不是读连接表得出的。采集验证轮次（界面采证）的 trace
+  文件头新增 `game_launched_just_now`（布尔）：为 `true` 时文件头的 `preexisting_connections` 是按此规则记的 0；
+  命令行 `--capture-trace` 不使用该规则，文件头没有此字段。回到标题画面后（此前已解出报文）的网络路径变化同样不再开始
+  `path_recovery`。
+- `MIDSTREAM` 的 `hint`：`preexisting_connections` 为 0 而 `ingress.game_connections_now` 大于 0 时为
+  `capture.hint.midstream_connected_later`，其余情形为 `capture.hint.midstream`；开始监听时已有连接的说明
+  `capture.warning.preexisting` 只出现在 `warnings` 中，不再同时作为 `hint`。
+- 文本目录（[collector-texts.md](collector-texts.md)），包括 2026-12-06 三节漏记的 `130fa10c` 的改动：
+  - 新增：`capture.hint.midstream_connected_later`（`130fa10c`）；`calibration.discard.shared_records`（随可重试的
+    `ERR_CALIBRATION_NOT_READY` 返回，见 [error-codes.md](error-codes.md)）。
+  - 删除：`capture.hint.midstream_reconnected`、`capture.warning.preexisting_reconnected`（`130fa10c`；2026-12-03 一节改写过这两句）。
+  - 改名：`calibration.event.login` → `calibration.event.zone_load`。该标签在 `130fa10c` 中由「登录游戏」改为「检测到区域加载」，
+    含义已变（一条连接上的首次区域加载，不证明玩家登录），按 §5 改用新键；`CalibrationEvent.kind` 仍为 `login`。
+    旧版桌面端不认识新键，显示采集服务的中文原句。
+  - 改写（含义不变，键与参数不变）：`calibration.blocker.no_login`、`calibration.blocker.finish_duty`、`capture.warning.recalibrating`
+    （不再说「游戏更新了」）、`capture.warning.preexisting`（以上为 `130fa10c`）；`capture.start.game_not_running`（停在标题画面即可，
+    不用先登录）；`capture.hint.no_packets`（写明点「重新检测网卡」）。
+- 说明修正（形状不变）：`Run.profile_id` 写明也可由 `CorrectRun.changes.region_assignment` 改动（一条已结束的自动记录）；
+  `GetCurrentRun.duty_phase` 写明受支持的两个副本、区服与客户端版本条件；`community-content-v1.schema.json` 的根、`Draft` 与
+  `PublicItem` 新增说明：文字字段的 `maxLength` 按 UTF-16 码元计算（采集服务与发布工作流相同），基本多文种平面以外的字符
+  （多数 emoji）计为 2，通用 JSON Schema 校验器按码点计数。`DungeonStatsRow` 写明每个区服各有一行「未知副本」
+  （没有副本身份或区域不在副本表中的记录），副本表中查不到的 `content_id` 各自单独成行；`TextRef.args` 写明 `clock`
+  在中文原句与桌面端都按显示时区呈现为 `HH:mm`。
+- 请求样本：`ipc-requests/variants/` 新增 `GetDashboardStats.trend-zone.json`（`trend_time_zone: "Asia/Tokyo"`）、
+  `GetDashboardStats.trend-display-zone.json`（`trend_time_zone: null`）与 `CorrectRun.region-assignment.json`。
+- 补记（审查 2026-12-06 P-6、Q6-3；2026-12-05 一节漏记）：`CorrectRun.changes.region_assignment` 新增文本键
+  `mutation.automatic_region.needs_finished`（采集仍在跟随该记录，或记录不是已结束、未删除、非历史导入的自动记录；
+  `ERR_BAD_REQUEST`，`field = "region_assignment"`）、`mutation.automatic_region.duty_separate`（同一请求又改副本；
+  `ERR_BAD_REQUEST`，`field = "region_assignment"`）与 `mutation.undo.automatic_region`（撤销这条区服修订；`ERR_UNDO_NOT_ALLOWED`，
+  `field = "expected_revision"`）。其余拒绝沿用 `move_region` 的键：`history.region.different_target`、`profile.not_found`、
+  `profile.region_mismatch`、`history.region.duplicate`、`history.region.baseline_changed`（`ERR_REVISION_CONFLICT`）、
+  `history.region.invalid_overlap`、`baseline.total_too_large`，逐条见 [error-codes.md](error-codes.md)。这类更正置
+  `manually_corrected`（原区服为 `UNKNOWN` 时除外），这条修订不算确认，`review_confirmed` 不因它为 `true`。
+
 ## 2026-12-06 · 不是游戏自己的连接不再算作游戏连接
 
 - 契约形状不变，`ipc-v1.schema.json` 只改了三个字段的说明，变化的是取值。`CaptureStatus.preexisting_connections` 与
@@ -21,7 +81,7 @@
 
 ## 2026-12-06 · 完成趋势按显示时区分桶
 
-- `GetDashboardStats` 新增可选的 `trend_time_zone`。指定后按该时区的历史日期统计日、周、月，桶同时携带当地日期 `start_day` 和 UTC 起点 `start_utc`。省略时继续使用原有 UTC 序列。
+- `GetDashboardStats` 新增可选的 `trend_time_zone`。指定后按该时区的历史日期统计日、周、月，桶同时携带当地日期 `start_day` 和 UTC 起点 `start_utc`。省略时继续使用原有 UTC 序列。（`null` 的含义与无法解析时的处理见 2026-12-07 一节。）
 
 ## 2026-12-05 · 已结束自动记录的单条区服更正
 
@@ -44,7 +104,7 @@
   新网卡打开时游戏已经经它建立的连接计入 `preexisting_connections`。游戏已离开会话读取的每一张网卡、从未解出游戏报文的会话、
   显式选择的网卡、回环路径以及其他非纯新增的路径变化，仍按原有规则替换（[capture-diagnostics.md](../docs/capture-diagnostics.md) §4）。
 - 文本目录：`capture.hint.midstream_reconnected` 与 `capture.warning.preexisting_reconnected` 改写为先回到标题画面重新登录、
-  重新登录几次仍不行再导出诊断报告，不再要求保留加速器设置或重启本软件；键名与参数不变。
+  重新登录几次仍不行再导出诊断报告，不再要求保留加速器设置或重启本软件；键名与参数不变。（两键已在 `130fa10c` 中删除，见 2026-12-07 一节。）
 
 ## 2026-12-02 · 审查修复：副本阶段、投稿逐条拒收、延后应答分组与读循环等待上限
 

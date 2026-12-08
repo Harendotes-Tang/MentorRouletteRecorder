@@ -14,7 +14,7 @@ tests/Fixtures/
 `ipc-policy/` 存放 Collector 与桌面端共用的请求时限表 `request-deadlines.json`（每种消息是否延迟应答及桌面端等待的毫秒数），采集服务的 `IpcHardeningTests` 与桌面端的 `transport/LifecycleTests.cpp` 都读取它，两端的取值须同步修改；
 `calibration-evidence/` 是早期版本写出的本机校准证据文件，用于确认新版本仍能读取（`CalibrationObserverSharedStateTests`）；
 `calibration-golden/` 是本机校准写出的档案应当逐字节一致的期望结果（`LocalProfileWriterTests`）；
-`shared-calibration/` 存放共享校准码的测试向量 `vectors.json`、副本提醒与导随宏的文字用例 `community-text-vectors.json`：正文比较（`exact_text`、`loose_text`、`similarity`）、投稿中与已发布正文重复的条目（`repeats`）和文字字段允许的字符（`field_text`）；发布工具的测试（`tools/shared-calibration/test_community_publish.py`）与桌面端测试（`DutyCommunityTests`，经 `DutyCommunityMatch.js`）运行全部用例，采集服务的 `CommunityWorkspaceTests` 运行其中的 `field_text`，以及由 `tools/shared-calibration/generate_index_sample.py`
+`shared-calibration/` 存放共享校准码的测试向量 `vectors.json`、副本提醒与导随宏的文字用例 `community-text-vectors.json`：正文比较（`exact_text`、`loose_text`、`similarity`）、投稿中与已发布正文重复的条目（`repeats`）和文字字段允许的字符（`field_text`），以及由提醒正文生成的标题（`reminder_title`：取第一句，最多 40 个码点）；发布工具的测试（`tools/shared-calibration/test_community_publish.py`）运行 `reminder_title` 以外的全部用例，桌面端测试（`DutyCommunityTests`，经 `DutyCommunityMatch.js` 与 `DutyCommunityScope.js`）运行全部用例，采集服务的 `CommunityWorkspaceTests` 运行其中的 `field_text` 与 `reminder_title`（`ReminderTitlesFollowTheSharedVectors`）；子目录 `producer-evidence/` 存放 Collector 1.7.2 于 2026-10-15 由合成数据源写出的三份校准证据文件（原样保存，合成版本号、全零模板哈希，不含个人数据），供 `tools/shared-calibration/test_evidence.py` 核对发布工具仍能读取旧版本写出的证据，不登记在 `SHA256SUMS` 中，不得手改；以及由 `tools/shared-calibration/generate_index_sample.py`
 生成、不得手改的公开仓库索引样本 `index-sample*`，以及共享库点赞数据样本 `community-likes.json`（集成测试 `ContractSchemaTests` 用它核对 `community-content-v1.schema.json`，发布工具的 `test_community_publish.py` 以它作为写出的点赞数据的期望结果）。
 
 前两类是 [`../../docs/state-machine.md`](../../docs/state-machine.md) 与
@@ -276,6 +276,9 @@ tests/Fixtures/
 `ContractRequestSampleTests.EveryVariantSampleMatchesTheRequestEnvelopeSchema` 核对每个变体的
 `message_type` 是契约中的业务消息、文件名以该消息名加 `.` 开头，并按根形状与 `$defs/RequestEnvelope` 校验；
 变体不计入第 1 项，也不发送给真实 Collector。
+完成趋势的两个变体 `GetDashboardStats.trend-zone.json`（`trend_time_zone` 为时区标识）与
+`GetDashboardStats.trend-display-zone.json`（`trend_time_zone: null`，按当前显示时区）固定两种趋势时区写法，
+后者另由 `DisplayTimeZoneIpcTests` 发送给真实 Collector；`CorrectRun.region-assignment.json` 是单条更正自动记录区服的请求形状。
 
 `StartCapture.json` 在第 3 步中被**跳过**。该样本刻意填入合成的
 `adapter_id`（`NPF_TEST_ADAPTER`），仅为覆盖该字段而不绑定真实网卡。

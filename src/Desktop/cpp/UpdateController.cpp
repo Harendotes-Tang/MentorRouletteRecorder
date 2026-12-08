@@ -482,8 +482,10 @@ QString UpdateController::downloadActionText() const
         return tr("下载安装包");
     if (phase == QLatin1String("downloading") || phase == QLatin1String("verifying"))
         return tr("取消");
+    // While 立即安装 checks the installer once more the button keeps its label,
+    // disabled, and its turning ring (busy on verifyingInstaller) shows the wait.
     if (phase == QLatin1String("ready"))
-        return verifyingInstaller() ? tr("正在校验…") : tr("立即安装");
+        return tr("立即安装");
     if (phase == QLatin1String("failed"))
         return tr("重试");
     return {};
@@ -831,7 +833,8 @@ void UpdateController::install()
     }
 
     // The SHA-256 is computed now, a slice per turn of the event loop, while
-    // 正在校验… shows; quitting the application stops it (stopForQuit).
+    // 立即安装 turns its ring and the status line says 正在再次校验; quitting the
+    // application stops it (stopForQuit).
     auto hasher = std::make_unique<InstallerHasher>();
     connect(hasher.get(), &InstallerHasher::finished, this, &UpdateController::onInstallerHashed);
     if (!hasher->start(&m_heldInstaller, m_hashSliceBytes)) {

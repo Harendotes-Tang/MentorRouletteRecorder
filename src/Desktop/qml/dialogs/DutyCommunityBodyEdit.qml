@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import MentorRecorder 1.0
+import "DutyCommunityScope.js" as Scope
 
 // 宏内容 / 提醒内容 of the 副本提醒与导随宏 editor (Design artifact: 宏内容带行号，15 行一屏看全).
 // A macro keeps each command on its own line, numbered beside the text: room for 15 lines at
@@ -16,8 +17,14 @@ Rectangle {
     property alias text: area.text
     property alias placeholderText: area.placeholderText
     readonly property alias area: area
-    /// Lines with something in them, trailing empty lines not counted.
-    readonly property int lineCount: area.text.trim().length ? area.text.replace(/\s+$/, "").split("\n").length : 0
+    /// The body as the entry has it saved, line breaks as "\n".
+    property string savedText: ""
+    /// The lines the macro is saved with, as the Collector counts them (it counts every line): the
+    /// text as it stands while it is still the saved one, which saving keeps; otherwise without the
+    /// empty lines after its last line, which saving leaves out (Scope.macroText). None while the
+    /// text holds nothing.
+    readonly property int lineCount: area.text.trim().length
+        ? (area.text === savedText ? area.text : Scope.macroText(area.text)).split("\n").length : 0
     readonly property int shownRows: Math.max(15, area.text.split("\n").length)
     // One row of text, taken from the editor itself so the numbers stay level with the lines.
     readonly property real rowHeight: Math.max(1, area.cursorRectangle.height)

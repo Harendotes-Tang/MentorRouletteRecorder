@@ -75,10 +75,19 @@ Row {
             width: (root.width - root.spacing * (root.bars - 1)) / root.bars
             height: root.height
             Behavior on glow {
+                id: glowBehavior
                 enabled: root.animated && root.presentable
                 SequentialAnimation {
                     PauseAnimation { duration: root.stagger * (slot.lit ? slot.index : root.bars - 1 - slot.index) }
                     NumberAnimation { duration: root.duration; easing.type: Easing.OutCubic }
+                }
+            }
+            // Disabling a Behavior alone leaves its current job running. Enter the
+            // static state after it is disabled, so the bar shows `level` now.
+            StateGroup {
+                states: State {
+                    when: !glowBehavior.enabled
+                    PropertyChanges { slot.glow: slot.lit ? 1 : 0 }
                 }
             }
             Rectangle {

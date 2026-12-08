@@ -936,11 +936,13 @@ void TtsServiceTests::appController_lateCompletionStatisticsAfterDisconnectSpeak
     }
     // The event the Collector replays on reconnect is already seen, so the late answer is the
     // only chance to say the run ended: the line is spoken once, but no number read on the lost
-    // connection is spoken (audit 2026-12-02, I1-4).
+    // connection is spoken (audit 2026-12-02, I1-4), nor the snapshot read before the run
+    // (12 + 1400 = 1412), which does not count the run just announced (audit 2026-12-06, I1-1).
     QCOMPARE(spoke.count(), 1);
     QCOMPARE(spoke.at(0).at(0).toString(), QStringLiteral("finished"));
     const QString line = spoke.at(0).at(1).toString();
-    QVERIFY2(!line.contains(QStringLiteral("1413")) && !line.contains(QStringLiteral("1400")), qPrintable(line));
+    QVERIFY2(!line.contains(QStringLiteral("1412")), qPrintable(line));
+    QCOMPARE(line, QString::fromUtf8("导随结束，请确认是否通关"));
 }
 
 /// 审查 OK-1：{progress} / {remaining} 是采集服务的 achievement_progress /

@@ -1,5 +1,6 @@
 #include "StatisticsController.h"
 #include "workflows/UtcTimestamp.h"
+#include "CollectorText.h"
 #include "IBackend.h"
 #include "DisplayTimeZone.h"
 #include "DutyCatalog.h"
@@ -7,6 +8,9 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QJsonArray>
+#include <QMetaObject>
+#include <QPointer>
+#include <QTimeZone>
 #include <utility>
 
 namespace {
@@ -18,10 +22,20 @@ QVariantMap statCard(const QString &key, const QString &value)
     return card;
 }
 
-QString trendTimeZone()
+/// \a key of \a dashboard as a count, or a dash when the Collector has not said it: an
+/// unread figure is not 0 (audit 2026-12-06, K1-1).
+QString countOrDash(const QJsonObject &dashboard, const QString &key)
 {
-    const QString chosen = mr::DisplayTimeZone::id();
-    return chosen.isEmpty() ? QString::fromUtf8(QTimeZone::systemTimeZoneId()) : chosen;
+    const QJsonValue value = dashboard.value(key);
+    return value.isDouble() ? QString::number(value.toInt()) : mr::Formatters::dash();
+}
+
+/// The regions a scope read of \a scopeRegion brings ("" = the overview of every region).
+QStringList regionsOfScope(const QString &scopeRegion)
+{
+    return scopeRegion.isEmpty()
+        ? QStringList{QStringLiteral("CN"), QStringLiteral("TC"), QStringLiteral("GLOBAL")}
+        : QStringList{scopeRegion};
 }
 } // namespace
 
@@ -33,8 +47,9 @@ StatisticsController::StatisticsController(IBackend *backend, QObject *parent, c
     , m_dungeons(new DungeonStatsModel(this))
     , m_jobs(new JobStatsModel(this))
     , m_recordRegion(isRecordRegion(recordRegion) ? recordRegion : QString())
-    , m_trendTimeZone(trendTimeZone())
+    , m_systemZoneId([] { return QTimeZone::systemTimeZoneId(); })
 {
+    m_trendZoneKey = trendZoneKey();
     applyRegionFilter();
     m_dungeons->setBackend(backend);
     m_jobs->setBackend(backend);
@@ -44,13 +59,159 @@ StatisticsController::StatisticsController(IBackend *backend, QObject *parent, c
     });
     connect(m_dungeons, &DungeonStatsModel::countChanged,
             this, &StatisticsController::rebuildDutyOptions);
-    connect(DisplayTimeZone::notifier(), &DisplayTimeZone::changed,
-            this, &StatisticsController::refreshTrendCalendar);
+    connect(DisplayTimeZone::notifier(), &DisplayTimeZone::changed, this, [this] {
+        // A chosen zone travels by its id and is read at once. Following the computer, the
+        // read names no zone and the Collector cuts it in the one it holds: it waits until the
+        // other handlers of this same change - DisplayTimeZoneSync's SetDisplayTimeZone among
+        // them - have sent theirs, which the Collector handles first (it reads in order).
+        if (DisplayTimeZone::followsSystem())
+            QMetaObject::invokeMethod(this, [this] { refreshTrendCalendar(); }, Qt::QueuedConnection);
+        else
+            refreshTrendCalendar();
+    });
+}
+
+void StatisticsController::setSystemZoneIdSource(std::function<QByteArray()> source)
+{
+    m_systemZoneId = std::move(source);
+}
+
+QString StatisticsController::trendZoneKey() const
+{
+    // '|' is in no zone id, so following the computer never reads as a chosen zone.
+    const QString chosen = DisplayTimeZone::id();
+    if (!chosen.isEmpty())
+        return chosen;
+    QString key(QLatin1Char('|'));
+    if (m_systemZoneId)
+        key.append(QString::fromUtf8(m_systemZoneId()));
+    return key;
+}
+
+QJsonValue StatisticsController::trendTimeZoneValue() const
+{
+    if (m_trendZoneRefused)
+        return QJsonValue(QJsonValue::Undefined);
+    const QString chosen = DisplayTimeZone::id();
+    return chosen.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(chosen);
+}
+
+bool StatisticsController::adoptTrendZoneRefusal(const BackendReply *reply, const QString &code,
+                                                 const QString &message)
+{
+    // Callers ask only about a read that carried the field, so the resend that leaves it
+    // out cannot loop. Released Collectors (1.10.0 to 1.10.1-beta.3) do not know the field;
+    // the 2026-12-06 dev build refused a zone it could not resolve, null included, with
+    // ipc.request.time_zone_unknown.
+    const QString field = QStringLiteral("trend_time_zone");
+    const bool refused = collector_text::refusesUnknownField(reply, code, message, field)
+        || (code == QLatin1String("ERR_BAD_REQUEST") && reply
+            && reply->errorRef().toMap().value(QStringLiteral("key")).toString()
+                   == QLatin1String("ipc.request.time_zone_unknown"));
+    if (refused)
+        m_trendZoneRefused = true;
+    return refused;
+}
+
+void StatisticsController::setDashboardLoadState(bool loaded, bool failed)
+{
+    if (loaded == m_dashboardLoaded && failed == m_dashboardLoadFailed)
+        return;
+    m_dashboardLoaded = loaded;
+    m_dashboardLoadFailed = failed;
+    Q_EMIT dashboardLoadStateChanged();
+}
+
+QStringList StatisticsController::failedAchievementRegions() const
+{
+    QStringList out;
+    for (const QString &region : {QStringLiteral("CN"), QStringLiteral("TC"),
+                                 QStringLiteral("GLOBAL"), QStringLiteral("UNKNOWN")}) {
+        if (m_failedAchievementRegions.contains(region) && !m_loadedAchievementRegions.contains(region))
+            out.append(region);
+    }
+    return out;
+}
+
+void StatisticsController::setAchievementReadFailed(const QString &region, bool failed, bool refused)
+{
+    if (region.isEmpty())
+        return;
+    if (failed && refused)
+        m_refusedAchievementRegions.insert(region);
+    else
+        m_refusedAchievementRegions.remove(region);
+    if (m_failedAchievementRegions.contains(region) == failed)
+        return;
+    if (failed)
+        m_failedAchievementRegions.insert(region);
+    else
+        m_failedAchievementRegions.remove(region);
+    // failedAchievementRegions() is announced with the figures it qualifies.
+    Q_EMIT dashboardChanged();
+}
+
+void StatisticsController::sweepAchievementRegions(bool scopeReadOk, const QString &scopeRegion)
+{
+    QStringList wanted;
+    if (!m_achievementRegionsSwept) {
+        m_achievementRegionsSwept = true;
+        wanted << m_baselineRegion;
+        // A failed scope read brought none of its regions; the overview's cards and the
+        // 成就 editor would wait for them for good (audit 2026-12-06, K1-1).
+        if (!scopeReadOk)
+            wanted << regionsOfScope(scopeRegion);
+        if (m_allAchievementRegionsWanted) {
+            wanted << QStringLiteral("CN") << QStringLiteral("TC")
+                   << QStringLiteral("GLOBAL") << QStringLiteral("UNKNOWN");
+        }
+    }
+    // A region whose own read failed is asked for again after an overview read only when that
+    // read was put off, and a few times at most: a refusal would be refused after every read
+    // for the rest of the connection (review RV-CPP L-1). 重试 asks for every failed region.
+    const bool everyFailedRegion = std::exchange(m_reaskEveryFailedRegion, false);
+    for (const QString &region : failedAchievementRegions()) {
+        if (everyFailedRegion) {
+            m_achievementReasks.remove(region);
+        } else {
+            if (m_refusedAchievementRegions.contains(region)
+                || m_achievementReasks.value(region) >= kMaxAchievementReasks)
+                continue;
+            m_achievementReasks.insert(region, m_achievementReasks.value(region) + 1);
+        }
+        wanted << region;
+    }
+    wanted.removeDuplicates();
+    for (const QString &region : std::as_const(wanted)) {
+        if (!m_loadedAchievementRegions.contains(region))
+            requestRegionalAchievement(region);
+    }
 }
 
 void StatisticsController::refreshDashboard()
 {
     requestDashboard({});
+}
+
+void StatisticsController::retryDashboard()
+{
+    if (!m_backend)
+        return;
+    m_reaskEveryFailedRegion = true;
+    countDashboardRetry(+1);
+    // Every path through the read calls this once, a stale or failed answer included.
+    requestDashboard([this](bool) {
+        m_reaskEveryFailedRegion = false;
+        countDashboardRetry(-1);
+    });
+}
+
+void StatisticsController::countDashboardRetry(int delta)
+{
+    const bool before = dashboardRetrying();
+    m_dashboardRetries = qMax(0, m_dashboardRetries + delta);
+    if (dashboardRetrying() != before)
+        Q_EMIT dashboardLoadStateChanged();
 }
 
 void StatisticsController::requestDashboard(std::function<void(bool ok)> then)
@@ -61,13 +222,15 @@ void StatisticsController::requestDashboard(std::function<void(bool ok)> then)
     // Always day granularity here. The dashboard's two "近 N 天完成" cards are
     // defined on days, so they are read off this series no matter which
     // granularity the chart happens to be showing.
-    m_backend->getDashboardStats(regionFilter(), QStringLiteral("day"), m_trendTimeZone)
-        ->whenDone(this, [this, then = std::move(then), connection = m_connectionGeneration,
+    const QJsonValue zone = trendTimeZoneValue();
+    BackendReply *reply = m_backend->getDashboardStats(regionFilter(), QStringLiteral("day"), zone);
+    reply->whenDone(this, [this, then = std::move(then), guard = QPointer<BackendReply>(reply),
+                         zoneSent = !zone.isUndefined(), connection = m_connectionGeneration,
                          trendZone = m_trendZoneGeneration,
                          observation = m_achievementObservationGeneration,
                          serial = ++m_achievementReadSerial, scope = m_scopeGeneration, region = m_recordRegion](
-                             bool ok, const QVariantMap &payload, const QString &,
-                             const QString &) {
+                             bool ok, const QVariantMap &payload, const QString &code,
+                             const QString &message) {
             // A failed read is not evidence that the numbers changed: wiping the
             // snapshot would blank every card and make the achievement progress
             // read as "baseline + 0". The previous answer is only a moment stale.
@@ -75,6 +238,13 @@ void StatisticsController::requestDashboard(std::function<void(bool ok)> then)
                 || observation != m_achievementObservationGeneration
                 || serial < m_lastAchievementReadSerial) {
                 if (then) then(false);
+                return;
+            }
+            // A Collector that refuses the trend calendar would refuse every overview read
+            // for that one optional field: asked once more without it, in UTC days, and
+            // never again on this connection (audit 2026-12-06, G2-1 / I5-1).
+            if (!ok && zoneSent && adoptTrendZoneRefusal(guard, code, message)) {
+                requestDashboard(then);
                 return;
             }
             if (ok) {
@@ -107,24 +277,17 @@ void StatisticsController::requestDashboard(std::function<void(bool ok)> then)
                     m_lastAchievementReadSerial = serial;
                     observeAchievement(QJsonObject::fromVariantMap(payload), serial);
                 }
-                // The scope read restores only the regions it covers. A region
-                // something on screen still needs - the 成就 editor's, and every
-                // region once the import dialog has asked for them all - is read
-                // once per connection, after this first read (review I3-2 / K1-3).
-                if (connection == m_connectionGeneration && !m_achievementRegionsSwept) {
-                    m_achievementRegionsSwept = true;
-                    QStringList wanted{m_baselineRegion};
-                    if (m_allAchievementRegionsWanted) {
-                        wanted << QStringLiteral("CN") << QStringLiteral("TC")
-                               << QStringLiteral("GLOBAL") << QStringLiteral("UNKNOWN");
-                    }
-                    wanted.removeDuplicates();
-                    for (const QString &other : std::as_const(wanted)) {
-                        if (!m_loadedAchievementRegions.contains(other))
-                            requestRegionalAchievement(other);
-                    }
-                }
             }
+            // A failed read keeps what was adopted before; the page says that the figures
+            // could not be read instead of showing them as 0 (audit 2026-12-06, K1-1).
+            setDashboardLoadState(ok || m_dashboardLoaded, !ok);
+            // The scope read restores only the regions it covers. A region something on
+            // screen still needs - the 成就 editor's, and every region once the import
+            // dialog has asked for them all - is read once per connection after this first
+            // read (review I3-2 / K1-3), whether or not it succeeded: the achievement reads
+            // carry no trend calendar and may well be answered when this one was not.
+            if (connection == m_connectionGeneration)
+                sweepAchievementRegions(ok, region);
             // Projections may coordinate dependent workflows before completion.
             Q_EMIT dashboardRequestFinished(ok);
 
@@ -157,9 +320,11 @@ QVariantList StatisticsController::achievements() const
             out.append(m_achievements.value(m_recordRegion).toVariantMap());
         return out;
     }
-    // Render known regional entries while a scope read is in flight. Implicit
-    // zero defaults for import validation do not add empty regions to this view.
-    QSet<QString> shown{QStringLiteral("CN"), QStringLiteral("TC")};
+    // Render known regional entries while a scope read is in flight, or after it failed:
+    // the overview waits for CN, TC and GLOBAL, which every all-region answer carries
+    // (SettingsRepository.GetAchievementRegions). Implicit zero defaults for import
+    // validation do not add UNKNOWN to this view.
+    QSet<QString> shown{QStringLiteral("CN"), QStringLiteral("TC"), QStringLiteral("GLOBAL")};
     for (const auto &entry : m_dashboard.value(QStringLiteral("achievements")).toArray())
         shown.insert(entry.toObject().value(QStringLiteral("region")).toString());
     for (const QString &region : {QStringLiteral("CN"), QStringLiteral("TC"),
@@ -204,6 +369,9 @@ void StatisticsController::adoptAchievements(const QJsonObject &dashboard, const
             m_acceptedRegionalSerial.insert(key, serial);
             m_achievements.insert(key, row);
             m_loadedAchievementRegions.insert(key);
+            m_failedAchievementRegions.remove(key);
+            m_refusedAchievementRegions.remove(key);
+            m_achievementReasks.remove(key);
         }
     }
     adoptProfiles(dashboard, serial);
@@ -227,10 +395,13 @@ void StatisticsController::setRecordRegion(const QString &region)
     m_dashboard = {};
     m_trendBuckets.clear();
     m_trendSeriesGranularity.clear();
+    m_trendCalendar.clear();
     m_completedLast7Days = 0;
     m_completedLast30Days = 0;
     Q_EMIT dashboardChanged();
     Q_EMIT trendChanged();
+    // Another scope's figures were never read: not loaded, and nothing has failed yet.
+    setDashboardLoadState(false, false);
     ++m_scopeGeneration;
     ++m_trendGeneration;
     // A scope change observes existing progress; it is never a completion.
@@ -265,15 +436,22 @@ void StatisticsController::requestRegionalAchievement(const QString &region, std
     const QJsonObject filter = region.isEmpty() ? QJsonObject()
         : QJsonObject{{QStringLiteral("region"), region}};
     const quint64 serial = ++m_achievementReadSerial;
-    m_backend->getDashboardStats(filter, QStringLiteral("day"))
-        ->whenDone(this, [this, region, serial, connection = m_connectionGeneration,
-                         write = m_achievementObservationGeneration, then = std::move(then)](
-                bool ok, const QVariantMap &payload, const QString &, const QString &) {
+    // Being read again: not failed until this read says so.
+    setAchievementReadFailed(region, false);
+    BackendReply *reply = m_backend->getDashboardStats(filter, QStringLiteral("day"));
+    reply->whenDone(this, [this, region, serial, connection = m_connectionGeneration,
+                         write = m_achievementObservationGeneration, then = std::move(then),
+                         guard = QPointer<BackendReply>(reply)](
+                bool ok, const QVariantMap &payload, const QString &code, const QString &) {
             if (connection != m_connectionGeneration || write != m_achievementObservationGeneration
                 || (!region.isEmpty() && serial < m_acceptedRegionalSerial.value(region))) {
                 if (then) then(false);
                 return;
             }
+            // Its goal and baseline stay unknown: the cards and the 成就 editor say the read
+            // failed instead of waiting for good. A read put off is asked for again by the next
+            // overview reads; a refused one by 重试 only (sweepAchievementRegions).
+            setAchievementReadFailed(region, !ok, !ok && !BackendReply::wasPutOff(guard, code));
             if (ok) {
                 adoptAchievements(QJsonObject::fromVariantMap(payload), region, serial);
                 const QString projection = m_recordRegion.isEmpty() ? QStringLiteral("CN") : m_recordRegion;
@@ -361,11 +539,17 @@ void StatisticsController::refreshTrend()
         return;
     }
 
-    m_backend->getDashboardStats(regionFilter(), m_trendMode, m_trendTimeZone)
-        ->whenDone(this, [this, generation](bool ok, const QVariantMap &payload, const QString &,
-                                const QString &) {
+    const QJsonValue zone = trendTimeZoneValue();
+    BackendReply *reply = m_backend->getDashboardStats(regionFilter(), m_trendMode, zone);
+    reply->whenDone(this, [this, generation, guard = QPointer<BackendReply>(reply), zoneSent = !zone.isUndefined()](
+                              bool ok, const QVariantMap &payload, const QString &code, const QString &message) {
             if (generation != m_trendGeneration)
                 return;
+            // As the overview read: a refused calendar costs only the calendar.
+            if (!ok && zoneSent && adoptTrendZoneRefusal(guard, code, message)) {
+                refreshTrend();
+                return;
+            }
             // A failed refresh is not evidence that the series changed: a chart
             // already showing this granularity keeps it (review OI-1). Only a
             // series of another granularity is dropped, so its bars are never
@@ -408,6 +592,12 @@ void StatisticsController::applyTrendSeries(const QJsonObject &trend)
 
     m_trendBuckets.clear();
     const QJsonArray buckets = trend.value(QStringLiteral("buckets")).toArray();
+    // start_day comes with every bucket of a series cut by a named or the display zone; a
+    // series without it is the UTC days of a Collector older than trend_time_zone.
+    m_trendCalendar = trend.value(QStringLiteral("time_zone_unresolved")).toBool()
+        ? QStringLiteral("unresolved")
+        : !buckets.isEmpty() && !buckets.first().toObject().contains(QStringLiteral("start_day"))
+            ? QStringLiteral("utc") : QString();
     for (const auto &value : buckets) {
         const QJsonObject entry = value.toObject();
         const QString startUtc = entry.value(QStringLiteral("start_utc")).toString();
@@ -429,19 +619,19 @@ void StatisticsController::applyTrendSeries(const QJsonObject &trend)
 
 void StatisticsController::refreshTrendCalendar()
 {
-    const QString zone = trendTimeZone();
-    if (zone == m_trendTimeZone)
+    // While following the computer the key carries the computer's zone, so a zone change of
+    // Windows under a running app reads the trend again once DisplayTimeZoneSync has told
+    // the Collector (applied) - the trend no longer stays on the zone of the start.
+    const QString key = trendZoneKey();
+    if (key == m_trendZoneKey)
         return;
-    m_trendTimeZone = zone;
+    m_trendZoneKey = key;
+    // Answers cut in the old calendar are dropped when they arrive. The figures and bars on
+    // screen stay until the new calendar's answer replaces them: zeroing them first showed
+    // 0 for 近 7 / 30 天 as data, for good when the read failed (audit 2026-12-06, I2-3).
     ++m_trendZoneGeneration;
-    m_dashboard.remove(QStringLiteral("trend"));
-    m_completedLast7Days = 0;
-    m_completedLast30Days = 0;
-    applyTrendSeries({});
     if (m_trendMode != QLatin1String("day"))
         refreshTrend();
-    Q_EMIT dashboardChanged();
-    Q_EMIT trendChanged();
     refreshDashboard();
 }
 
@@ -547,21 +737,25 @@ QVariantList StatisticsController::statCards() const
     const QVariant leaveRate = m_dashboard.value(QStringLiteral("leave_rate")).toVariant();
     const QVariant avgDuration =
         m_dashboard.value(QStringLiteral("avg_duration_ms")).toVariant();
+    // Before the first answer for this scope, or after reads that all failed, nothing here
+    // is known: every figure is a dash, never a 0 the Collector did not say (audit 2026-12-06,
+    // K1-1).
+    const bool breakdownKnown = breakdown.contains(QStringLiteral("buckets"));
     QVariantList cards{
         // Counts only what this software recorded; the 已有基数 typed in by hand is not in it,
         // so the card must not read as a lifetime total.
-        statCard(tr("尝试次数"),
-                 QString::number(m_dashboard.value(QStringLiteral("attempt_count")).toInt())),
-        statCard(tr("完成次数"),
-                 QString::number(m_dashboard.value(QStringLiteral("completed_count")).toInt())),
+        statCard(tr("尝试次数"), countOrDash(m_dashboard, QStringLiteral("attempt_count"))),
+        statCard(tr("完成次数"), countOrDash(m_dashboard, QStringLiteral("completed_count"))),
         statCard(tr("通关率"), Formatters::percent(completionRate)),
         statCard(tr("退出率"), Formatters::percent(leaveRate)),
         statCard(tr("平均耗时"), Formatters::duration(avgDuration)),
-        statCard(tr("近 30 天完成"), QString::number(m_completedLast30Days)),
+        statCard(tr("近 30 天完成"), m_dashboard.value(QStringLiteral("trend")).isObject()
+                                         ? QString::number(m_completedLast30Days) : Formatters::dash()),
         statCard(tr("断线 / 中断"),
-                 QStringLiteral("%1 / %2")
-                     .arg(counts.value(QStringLiteral("DISCONNECTED")))
-                     .arg(counts.value(QStringLiteral("INTERRUPTED")))),
+                 breakdownKnown ? QStringLiteral("%1 / %2")
+                                      .arg(counts.value(QStringLiteral("DISCONNECTED")))
+                                      .arg(counts.value(QStringLiteral("INTERRUPTED")))
+                                : Formatters::dash()),
     };
     // 中途加入: the count, then its share among the attempts whose entry the software saw
     // (docs/statistics-definitions.md 12.2). Shown only once there is one, like 未知结果, so a
@@ -620,6 +814,11 @@ void StatisticsController::forgetAchievementSettings()
     ++m_connectionGeneration;
     m_loadedAchievementRegions.clear();
     m_achievementRegionsSwept = false;
+    m_failedAchievementRegions.clear();
+    m_refusedAchievementRegions.clear();
+    m_achievementReasks.clear();
+    // The next connection may be another Collector: the trend calendar is offered again.
+    m_trendZoneRefused = false;
     Q_EMIT dashboardChanged();
     for (auto &observation : m_regionalObservations) observation.ready = false;
     if (!m_achievementSettingsLoaded)

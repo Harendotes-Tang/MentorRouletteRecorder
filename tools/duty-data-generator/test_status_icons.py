@@ -9,13 +9,16 @@ test_generate_status_icons.py.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
+import re
 import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -61,6 +64,13 @@ class CurationTests(unittest.TestCase):
         with self.assertRaises(game_names.SourceError):
             status_icons.check_curation((("haste", 2, ()),), {"haste": "everyday word"})
 
+    def test_every_excluded_name_belongs_to_a_curated_status_and_language(self):
+        keys = {key for key, _, _ in status_icons.CURATED}
+        for key, languages in status_icons.EXCLUDED_NAMES.items():
+            with self.subTest(key=key):
+                self.assertIn(key, keys)
+                self.assertLessEqual(set(languages), set(status_icons.LANGUAGES))
+
 
 class SourceTests(unittest.TestCase):
 
@@ -76,6 +86,11 @@ class SourceTests(unittest.TestCase):
     def test_a_status_csv_without_the_icon_column_is_refused(self):
         with self.assertRaises(game_names.SourceError):
             status_icons.parse_status_csv("key,0\n#,Name\nint32,str\n2,眩晕\n")
+
+    def test_a_short_status_csv_row_is_refused_as_a_source_error(self):
+        # Audit 2026-12-06, N3-4: an IndexError escaped generate.py's one-line "FAILED ... no file was written".
+        with self.assertRaises(game_names.SourceError):
+            status_icons.parse_status_csv("key,0,1,2\n#,Name,Description,Icon\nint32,str,str,Image\n2,眩晕\n")
 
     def test_xivapi_rows_keep_name_icon_id_and_hr1_path(self):
         rows = status_icons.xivapi_rows({"2": {"Name": " Stun ", "Icon": {
@@ -147,6 +162,20 @@ class BuildRowTests(unittest.TestCase):
         self.assertEqual([], row["names"]["ja"])
         self.assertEqual({"ja": ["毒"]}, row["left_out_names"])
 
+    def test_an_everyday_word_is_left_out_of_matching_and_the_other_names_stay(self):
+        # Owner, 2026-12-06 (audit R2a-5): 加重 in 伤害加重, "Heavy" and "Slow" opening a sentence drew an icon.
+        rows = {14: merged(14, 215002, "加重", "Heavy", "ヘヴィ", "加重", 215002),
+                9: merged(9, 215009, "减速", "Slow", "スロウ", "減速", 215009)}
+
+        heavy = status_icons.build_row("heavy", 14, (), rows, mark)
+        slow = status_icons.build_row("slow", 9, (), rows, mark)
+
+        self.assertEqual({"zh-Hans": [], "zh-Hant": [], "en": [], "ja": ["ヘヴィ"]}, heavy["names"])
+        self.assertEqual({"zh-Hans": ["加重"], "zh-Hant": ["加重"], "en": ["Heavy"]}, heavy["left_out_names"])
+        self.assertEqual({"zh-Hans": ["减速"], "zh-Hant": ["減速"], "en": [], "ja": ["スロウ"]}, slow["names"])
+        self.assertEqual({"en": ["Slow"]}, slow["left_out_names"])
+        self.assertEqual(["Stun"], status_icons.build_row("stun", 2, (), stun_rows(), mark)["names"]["en"])
+
     def test_a_status_the_tc_client_lacks_takes_the_converted_name(self):
         rows = {7: merged(7, 215005, "沉默", "Silence", "沈黙")}
 
@@ -199,6 +228,13 @@ class OutputTests(unittest.TestCase):
         with self.assertRaises(game_names.SourceError):
             status_icons.png_size(b"<html>not found</html>")
 
+    def test_a_truncated_png_is_refused_as_a_source_error(self):
+        # Audit 2026-12-06, N3-4: a body cut inside IHDR raised struct.error, which generate.py does not catch.
+        for size in (16, 20, 23):
+            with self.subTest(size=size), self.assertRaises(game_names.SourceError):
+                status_icons.png_size(png()[:size])
+        self.assertEqual((48, 64), status_icons.png_size(png()[:24]))
+
     def test_the_manifest_reads_back_with_one_line_lists(self):
         rows, _ = self.built()
         header = self.header()
@@ -229,6 +265,80 @@ class OutputTests(unittest.TestCase):
                 self.assertEqual(2, len(json.load(handle)["rows"]))
             self.assertEqual(["statuses", "statuses.json"], sorted(os.listdir(root)))
 
+    def test_a_failed_write_leaves_the_old_icons_and_manifest_and_no_temporary_file(self):
+        # Audit 2026-12-06, N3-4: stale icons were deleted first and the PNGs rewritten in place, so a failure in
+        # between left the old manifest naming icons that were gone. Now nothing changes until every file is
+        # written, and stale icons go last.
+        rows, icons = self.built()
+        real_mkstemp, real_replace = tempfile.mkstemp, os.replace
+        made = []
+
+        def disk_full_on_the_second_file(*args, **kwargs):
+            made.append(args)
+            if len(made) == 2:
+                raise OSError(28, "No space left on device")
+            return real_mkstemp(*args, **kwargs)
+
+        def first_icon_held_open(source, target):
+            if target.endswith("icon_215004.png"):
+                raise PermissionError(13, "The file is in use")
+            return real_replace(source, target)
+
+        # RV-T5 (audit 2026-12-06): the manifest is replaced last. Failing there used to leave both new icons
+        # beside the old manifest, whose sizes and digests no longer matched them.
+        def manifest_held_open(source, target):
+            if target.endswith(status_icons.MANIFEST_NAME):
+                raise PermissionError(13, "The file is in use")
+            return real_replace(source, target)
+
+        for name, patch in (("staging", mock.patch.object(status_icons.tempfile, "mkstemp", disk_full_on_the_second_file)),
+                            ("replacing", mock.patch.object(status_icons.os, "replace", first_icon_held_open)),
+                            ("replacing the last file", mock.patch.object(status_icons.os, "replace", manifest_held_open))):
+            made.clear()
+            with self.subTest(name), tempfile.TemporaryDirectory() as root:
+                folder = os.path.join(root, status_icons.ICON_DIR_NAME)
+                os.makedirs(folder)
+                old = {"icon_1.png": b"stale", "icon_215004.png": b"old"}
+                for file_name, body in old.items():
+                    with open(os.path.join(folder, file_name), "wb") as handle:
+                        handle.write(body)
+                with open(os.path.join(root, status_icons.MANIFEST_NAME), "wb") as handle:
+                    handle.write(b"old manifest")
+
+                with patch, self.assertRaises(OSError):
+                    status_icons.write_outputs(root, self.header(), rows, icons)
+
+                self.assertEqual(sorted(old), sorted(os.listdir(folder)))
+                for file_name, body in old.items():
+                    with open(os.path.join(folder, file_name), "rb") as handle:
+                        self.assertEqual(body, handle.read())
+                with open(os.path.join(root, status_icons.MANIFEST_NAME), "rb") as handle:
+                    self.assertEqual(b"old manifest", handle.read())
+                self.assertEqual(["statuses", "statuses.json"], sorted(os.listdir(root)))
+
+    def test_a_restore_that_fails_too_is_named(self):
+        # RV-T5: when an old icon cannot be put back either, the error says which and that a rerun fixes it.
+        rows, icons = self.built()
+        real_replace = os.replace
+
+        def manifest_and_restore_held_open(source, target):
+            if target.endswith(status_icons.MANIFEST_NAME) or os.path.basename(source).startswith(".old_"):
+                raise PermissionError(13, "The file is in use")
+            return real_replace(source, target)
+
+        with tempfile.TemporaryDirectory() as root:
+            folder = os.path.join(root, status_icons.ICON_DIR_NAME)
+            os.makedirs(folder)
+            with open(os.path.join(folder, "icon_215004.png"), "wb") as handle:
+                handle.write(b"old")
+            held_open = mock.patch.object(status_icons.os, "replace", manifest_and_restore_held_open)
+            with held_open, self.assertRaises(status_icons.game_names.SourceError) as caught:
+                status_icons.write_outputs(root, self.header(), rows, icons)
+            self.assertIn("icon_215004.png", str(caught.exception))
+            self.assertIn("again", str(caught.exception))
+            self.assertEqual(["icon_215004.png"], sorted(os.listdir(folder)), "the new icon without an old one is removed")
+            self.assertEqual(["statuses"], sorted(os.listdir(root)), "no temporary file or copy is left")
+
     def test_the_table_lists_one_line_per_status(self):
         rows, _ = self.built()
         out = io.StringIO()
@@ -238,6 +348,52 @@ class OutputTests(unittest.TestCase):
         lines = out.getvalue().splitlines()
         self.assertEqual(2, len(lines))
         self.assertTrue(lines[0].startswith("stun") and "眩晕" in lines[0] and "[2, 142]" in lines[0])
+
+
+class BundledStatusIconsTests(unittest.TestCase):
+    """The committed statuses.json and statuses/*.png against CURATED, the naming rules and their own
+    recorded digests (audit 2026-12-06, N3-3), as test_generate.py and test_game_names.py pin their files.
+    A later edit of the tables, or a hand-copied icon or manifest, fails here instead of reaching the app."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = os.path.join(status_icons.ICON_ROOT, status_icons.ICON_DIR_NAME)
+        with open(os.path.join(status_icons.ICON_ROOT, status_icons.MANIFEST_NAME), "r", encoding="utf-8") as handle:
+            cls.text = handle.read()
+        cls.manifest = json.loads(cls.text)
+        cls.rows = cls.manifest["rows"]
+
+    def test_the_rows_follow_curated_in_order_and_the_manifest_renders_as_the_generator_writes_it(self):
+        self.assertEqual([key for key, _, _ in status_icons.CURATED], [row["key"] for row in self.rows])
+        for (key, canonical, aliases), row in zip(status_icons.CURATED, self.rows):
+            with self.subTest(key=key):
+                self.assertLessEqual({canonical, *aliases}, set(row["status_ids"]))
+                self.assertEqual("%s/icon_%d.png" % (status_icons.ICON_DIR_NAME, row["icon_id"]), row["file"])
+        self.assertEqual(status_icons.NOTE, self.manifest["note"])
+        self.assertEqual(status_icons.GENERATOR, self.manifest["provenance"]["generator"])
+        header = {field: value for field, value in self.manifest.items() if field != "rows"}
+        self.assertEqual(self.text, status_icons.render_manifest(header, self.rows))
+
+    def test_every_icon_has_the_size_and_digest_its_row_records_and_no_icon_lacks_a_row(self):
+        for row in self.rows:
+            with self.subTest(key=row["key"]):
+                with open(os.path.join(status_icons.ICON_ROOT, row["file"]), "rb") as handle:
+                    body = handle.read()
+                self.assertEqual((row["bytes"], row["sha256"]), (len(body), hashlib.sha256(body).hexdigest()))
+                self.assertEqual((row["width"], row["height"]), status_icons.png_size(body))
+        icons = sorted(name for name in os.listdir(self.folder) if re.fullmatch(r"icon_\d+\.png", name))
+        self.assertEqual(sorted({row["file"].rsplit("/", 1)[1] for row in self.rows}), icons)
+
+    def test_no_matched_name_is_too_short_or_an_excluded_everyday_word(self):
+        for row in self.rows:
+            excluded = status_icons.EXCLUDED_NAMES.get(row["key"], {})
+            left_out = row.get("left_out_names", {})
+            for language in status_icons.LANGUAGES:
+                with self.subTest(key=row["key"], language=language):
+                    names = row["names"][language]
+                    self.assertTrue(all(len(name) >= status_icons.MIN_MATCH_LENGTH for name in names), names)
+                    self.assertFalse(set(names) & set(excluded.get(language, ())), names)
+                    self.assertLessEqual(set(excluded.get(language, ())), set(left_out.get(language, ())))
 
 
 if __name__ == "__main__":

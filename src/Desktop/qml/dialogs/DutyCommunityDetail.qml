@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import MentorRecorder 1.0
+import "DutyCommunityScope.js" as Scope
 
 // The right pane of 副本提醒与导随宏 while reading an entry: what it is for, its text with the
 // macro's line numbers, and the actions on this one entry.
@@ -13,7 +14,11 @@ ColumnLayout {
     readonly property var row: store.current
     readonly property var item: row ? row.content : null
     readonly property bool macro: !!item && item.type === "macro"
-    readonly property var lines: item ? item.body.replace(/\r\n/g, "\n").replace(/\s+$/, "").split("\n") : []
+    // A macro's lines as the Collector counts them when it copies or publishes one: every line, an
+    // empty last one too (CommunityContent.MacroError), so 「n / 15 行」 and 复制队聊／团聊消息
+    // promise only what 复制 does (audit 2026-12-06, R2b-1). The editor saves an edited macro
+    // without the empty lines after its last line.
+    readonly property var lines: item ? item.body.replace(/\r\n/g, "\n").split("\n") : []
     readonly property bool installed: !!item && store.remote && store.isInstalled(item.id)
     // The shared entry's 👍 count and the GitHub comment that collects them.
     readonly property var like: !!item && store.remote ? store.likeOf(item.id) : null
@@ -81,13 +86,15 @@ ColumnLayout {
         return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;")
     }
     /// One macro line as StyledText: the command and the <placeholders> in their own colours.
-    /// Everything the player wrote is escaped first, so it can never act as markup.
+    /// Everything the player wrote is escaped first, so it can never act as markup. Spaces are
+    /// already &nbsp;; Scope.keptSpacing keeps tabs and full-width spaces as well, so the line
+    /// reads as 复制 copies it (review RV-QML-3, the sibling of R2a-3).
     function lineMarkup(line) {
         const parts = /^(\/[^\s<]+)(.*)$/.exec(line)
         const command = parts ? '<font color="' + Theme.blue + '"><b>' + escaped(parts[1]) + "</b></font>" : ""
         const rest = (parts ? parts[2] : line).split(/(<[^<>\s]+>)/).map(piece =>
             /^<[^<>\s]+>$/.test(piece) ? '<font color="' + Theme.teal + '">' + escaped(piece) + "</font>" : escaped(piece))
-        return command + rest.join("")
+        return Scope.keptSpacing(command + rest.join(""))
     }
 
     Text {
@@ -293,7 +300,7 @@ ColumnLayout {
                         selectByMouse: true
                         textFormat: iconed ? TextEdit.RichText : TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
-                        text: !pane.item || pane.macro ? "" : !iconed ? pane.item.body
+                        text: !pane.item || pane.macro ? "" : !iconed ? pane.item.body // markup: escaped player text + local status icons (Scope.withStatusIcons)
                             : "<div style=\"white-space: pre-wrap\">"
                               + pane.store.reminderText(pane.item, pane.item.body, font.pixelSize, true) + "</div>"
                         color: Theme.textPrimary
@@ -336,7 +343,7 @@ ColumnLayout {
                                     Layout.rightMargin: 14
                                     textFormat: Text.StyledText
                                     wrapMode: Text.WrapAnywhere
-                                    text: pane.lineMarkup(line.modelData)
+                                    text: pane.lineMarkup(line.modelData) // markup: escaped macro line + our own colours (lineMarkup)
                                     color: Theme.textPrimary
                                     font.family: Theme.monoFamily
                                     font.pixelSize: 13

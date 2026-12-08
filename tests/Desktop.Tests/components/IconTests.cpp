@@ -5,6 +5,10 @@
 // Real QML from src/Desktop/qml, loaded from source the way MotionTests does.
 #include "DesktopTestRunner.h"
 #include "QmlComponentTestSupport.h"
+#include <algorithm>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
 #include <QGuiApplication>
 #include <QImage>
 #include <QPair>
@@ -13,6 +17,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTest>
 #include <QUrl>
@@ -42,6 +47,60 @@ QString svgOf(const QString &dataUrl)
 
 using mrtest::findVisualItem;
 
+/// One QML source line split for the button-label scan: the code with every string's content
+/// blanked and a trailing `//` comment dropped, the string literals in order, and each brace
+/// with its column (the same in the line and in the code).
+struct QmlLine
+{
+    QString code;
+    QStringList literals;
+    QList<QPair<QChar, qsizetype>> braces;
+};
+
+QmlLine splitQmlLine(const QString &line)
+{
+    QmlLine out;
+    QChar quote;
+    QString literal;
+    for (qsizetype i = 0; i < line.size(); ++i) {
+        const QChar c = line.at(i);
+        if (!quote.isNull()) {
+            if (c == QLatin1Char('\\') && i + 1 < line.size()) {
+                literal += line.mid(i, 2);
+                out.code += QStringLiteral("  ");
+                ++i;
+                continue;
+            }
+            if (c == quote) {
+                out.literals.append(literal);
+                literal.clear();
+                quote = QChar();
+            } else {
+                literal += c;
+            }
+            out.code += QLatin1Char(' ');
+            continue;
+        }
+        if (c == QLatin1Char('"') || c == QLatin1Char('\'') || c == QLatin1Char('`')) {
+            quote = c;
+            out.code += QLatin1Char(' ');
+            continue;
+        }
+        if (c == QLatin1Char('/') && i + 1 < line.size() && line.at(i + 1) == QLatin1Char('/'))
+            break;
+        if (c == QLatin1Char('{') || c == QLatin1Char('}'))
+            out.braces.append(qMakePair(c, out.code.size()));
+        out.code += c;
+    }
+    return out;
+}
+
+/// An ellipsis, 「…」 (U+2026) or "...", anywhere in \a text.
+bool hasEllipsis(const QString &text)
+{
+    return text.contains(QChar(0x2026)) || text.contains(QLatin1String("..."));
+}
+
 } // namespace
 
 namespace {
@@ -58,11 +117,13 @@ private slots:
     void appButton_withoutAnIconIsTheOldTextButton();
     void appButton_drawsATrailingIconAfterTheLabel();
     void appButton_ignoresAnUnknownIconName();
+    void appButton_labelsCarryNoEllipsis();
     void navItem_showsThePageIconInsteadOfTheNumber();
     void eorzeaStatesAreColouredNotFaded();
     void noteImages_keyboardActions_data();
     void noteImages_keyboardActions();
     void hourglass_drawsTheSandWhereItIs();
+    void gameIconManifests_shipWithoutTheArt();
 };
 
 /// Dark pixels in the upper and the lower half of \a image.
@@ -81,6 +142,18 @@ void IconTests::initTestCase()
 {
     // OverlayHourglass: QmlRuntimeTestRegistration.cpp registers every /overlay type at start-up.
     QVERIFY(mrtest::registerSourceQmlComponents());
+}
+
+// The game-icon manifests hold game text only and are bundled in every build, with or without
+// MR_BUNDLE_GAME_ICONS: a build without the art still knows every job, role, content type and
+// status by name, so the icons a player puts under %LOCALAPPDATA%\MentorRecorder\icons\ are
+// found. statuses.json was bundled only with the art (audit 2026-12-06, N3-2), which a
+// -DMR_BUNDLE_GAME_ICONS=OFF build of this suite shows.
+void IconTests::gameIconManifests_shipWithoutTheArt()
+{
+    for (const char *manifest : {":/resources/icons/manifest.json", ":/resources/icons/content_types.json",
+                                 ":/resources/icons/roles/manifest.json", ":/resources/icons/statuses.json"})
+        QVERIFY2(QFile::exists(QString::fromLatin1(manifest)), manifest);
 }
 
 // Audit 2026-11-10 L3-1: the float's hourglass animated a `sand` value that nothing
@@ -275,6 +348,81 @@ AppButton { text: "清除"; iconName: "no-such-icon" })"), qPrintable(scene.erro
     QVERIFY(icon);
     QVERIFY(!icon->isVisible());
     QCOMPARE(icon->property("source").toUrl(), QUrl());
+}
+
+// The owner's rule: no 「…」 on a button, in any state (fix round 2026-12-06, R3-SWEEP). A
+// button whose action is under way keeps its label and turns its ring (AppButton.busy). This
+// reads each button's own `text:` binding with the lines that continue it (a ternary's
+// branches), a one-line button's text, and the entries of an ActionMenuButton's menu. A label
+// computed elsewhere (a property, or a C++ string such as App.captureActionLabel) is pinned by
+// the tests of its own page or controller.
+void IconTests::appButton_labelsCarryNoEllipsis()
+{
+    static const QRegularExpression buttonType(QStringLiteral(
+        "(?:^|[^\\w.])(AppButton|ActionMenuButton|Button|ToolButton|RoundButton|DelayButton"
+        "|DutyGuideButton|HistoryFilterButton|MultiFilterButton)\\s*$"));
+    static const QRegularExpression textBinding(QStringLiteral("^\\s*text\\s*:"));
+    static const QRegularExpression inlineText(QStringLiteral("^[^}]*\\btext\\s*:\\s*[^;}]*\"([^\"]*)\""));
+    static const QRegularExpression menuLabel(QStringLiteral(
+        "\\blabel\\s*:\\s*(?:qsTr|qsTranslate)\\(\\s*(?:\"[^\"]*\"\\s*,\\s*)?\"([^\"]*)\""));
+    // A line continues the binding above it when it starts with an operator, or when the
+    // line above ended with one.
+    static const QString leadingOperators = QStringLiteral("?:+|&.");
+    static const QString trailingOperators = QStringLiteral("?:+(,&|");
+    const QDir qmlRoot(QString::fromUtf8(MR_DESKTOP_QML_DIR));
+    QDirIterator files(qmlRoot.path(), {QStringLiteral("*.qml")}, QDir::Files, QDirIterator::Subdirectories);
+    int read = 0;
+    QStringList found;
+    while (files.hasNext()) {
+        const QString path = files.next();
+        const QString relative = qmlRoot.relativeFilePath(path);
+        if (relative.startsWith(QLatin1String("motion/")))
+            continue; // the vendored motion kit holds no application button
+        QFile file(path);
+        QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(path));
+        ++read;
+        const QStringList lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
+        QStringList open; // per open brace: the button type it opened, or empty
+        bool inText = false;
+        QChar lastCode;
+        for (qsizetype i = 0; i < lines.size(); ++i) {
+            const QString &line = lines.at(i);
+            const QmlLine parts = splitQmlLine(line);
+            const QString code = parts.code.trimmed();
+            const bool buttonScope = !open.isEmpty() && !open.last().isEmpty();
+            const bool continues = !code.isEmpty()
+                && (leadingOperators.contains(code.front()) || (!lastCode.isNull() && trailingOperators.contains(lastCode)));
+            if (buttonScope && textBinding.match(parts.code).hasMatch())
+                inText = true;
+            else if (!(inText && continues))
+                inText = false;
+            bool bad = inText && std::any_of(parts.literals.cbegin(), parts.literals.cend(), hasEllipsis);
+            if (open.contains(QLatin1String("ActionMenuButton"))) {
+                const QRegularExpressionMatch entry = menuLabel.match(line);
+                bad = bad || (entry.hasMatch() && hasEllipsis(entry.captured(1)));
+            }
+            for (const auto &[brace, column] : parts.braces) {
+                if (brace == QLatin1Char('}')) {
+                    if (!open.isEmpty())
+                        open.removeLast();
+                    continue;
+                }
+                const QRegularExpressionMatch type = buttonType.match(parts.code.left(column));
+                open.append(type.hasMatch() ? type.captured(1) : QString());
+                if (type.hasMatch()) {
+                    const QRegularExpressionMatch text = inlineText.match(line.mid(column + 1));
+                    bad = bad || (text.hasMatch() && hasEllipsis(text.captured(1)));
+                }
+            }
+            if (bad)
+                found.append(QStringLiteral("%1:%2: %3").arg(relative).arg(i + 1).arg(line.trimmed()));
+            if (!code.isEmpty())
+                lastCode = code.back();
+        }
+    }
+    // Every page, dialog and component, not an empty or wrong directory.
+    QVERIFY2(read >= 80, qPrintable(QString::number(read)));
+    QVERIFY2(found.isEmpty(), qUtf8Printable(found.join(QLatin1Char('\n'))));
 }
 
 void IconTests::navItem_showsThePageIconInsteadOfTheNumber()

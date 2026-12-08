@@ -426,24 +426,46 @@ public static class RequestParsers
         };
     }
 
-    /// <summary>Resolves the trend calendar for this request. Omission selects legacy UTC buckets.</summary>
-    public static TimeZoneInfo? TrendTimeZone(PayloadReader reader)
+    /// <summary>
+    /// Reads the optional <c>trend_time_zone</c> of a <c>$defs/StatsRequest</c>: the calendar the
+    /// completion trend is cut in.
+    ///
+    /// Left out, the trend keeps the legacy UTC days. Null asks for the 显示时区 in force
+    /// (<see cref="DisplayTimeZone.Current"/>): while the Desktop follows the computer that is
+    /// <see cref="TimeZoneInfo.Local"/> as Windows has it configured - the calendar
+    /// <c>QueryRunCalendarDays</c> cuts - with no zone id to look up again, so a computer whose
+    /// automatic daylight-saving adjustment is off gets the same days on both. A zone id this
+    /// Collector cannot resolve, a blank one included, never fails the dashboard: the trend falls
+    /// back to the display zone in force and the reply says so (audit 2026-12-06, G2-1). A value
+    /// that is not a string, or is longer than the contract allows, is refused like any malformed
+    /// field.
+    /// </summary>
+    /// <param name="reader">Request payload.</param>
+    public static TrendCalendar TrendTimeZone(PayloadReader reader)
     {
+        ArgumentNullException.ThrowIfNull(reader);
+
         const string field = "trend_time_zone";
         if (!reader.Has(field))
-            return null;
+            return TrendCalendar.Utc;
 
         var id = reader.String(field, DisplayTimeZone.MaxIdLength);
-        if (string.IsNullOrWhiteSpace(id))
-            throw CollectorException.BadRequest(CollectorTexts.IpcRequestTimeZoneUnknown(), field);
-        try
+        if (id is null)
+            return new TrendCalendar(DisplayTimeZone.Current);
+
+        if (!string.IsNullOrWhiteSpace(id))
         {
-            return DisplayTimeZone.ResolveZone(id);
+            try
+            {
+                return new TrendCalendar(DisplayTimeZone.ResolveZone(id));
+            }
+            catch (TimeZoneNotFoundException)
+            {
+                // Not refused: the fallback below is reported to the client through the flag.
+            }
         }
-        catch (TimeZoneNotFoundException)
-        {
-            throw CollectorException.BadRequest(CollectorTexts.IpcRequestTimeZoneUnknown(), field);
-        }
+
+        return new TrendCalendar(DisplayTimeZone.Current, Unresolved: true);
     }
 
     /// <summary>

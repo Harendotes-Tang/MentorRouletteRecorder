@@ -151,7 +151,11 @@ TC 导出缺少其中一行时不套用，两行不再符合上述条件时报�
 
 `generate.py --status-icons` 生成桌面端在提醒正文中显示的状态效果图标及其四种客户端语言的名称：
 `src/Desktop/resources/icons/statuses/icon_<icon_id>.png` 与 `src/Desktop/resources/icons/statuses.json`。
-收录哪些状态由 `status_icons.py` 的 `CURATED` 表决定（约 50 种副本攻略常提到的状态），因是日常用词而不收录的状态记在 `EXCLUDED` 中。
+收录哪些状态由 `status_icons.py` 的 `CURATED` 表决定（53 种副本攻略常提到的状态），因是日常用词而不收录的状态记在 `EXCLUDED` 中。
+收录状态中同时是日常用词的个别名称（`加重`、`Heavy`、`Slow`，会给「伤害加重」或句首的 “Heavy tankbuster” 配上图标）记在 `EXCLUDED_NAMES` 中，
+与少于 2 个字符的名称一样写入该行的 `left_out_names`、不参与匹配，该状态的其他名称照常匹配（维护者 2026-12-06 决定）。
+`test_status_icons.py` 的 `BundledStatusIconsTests` 核对提交的 `statuses.json` 与 `statuses/*.png`：行序与 `CURATED` 一致、
+每个图标的字节数、SHA-256 与尺寸与该行记录一致、目录中没有无行对应的图标、名称遵守上述排除规则，且文件正是生成器写出的格式。
 
 ```bash
 python tools/duty-data-generator/generate.py --status-icons --dry-run   # 抓取并打印表格，不写任何文件
@@ -169,7 +173,10 @@ python tools/duty-data-generator/test_generate_status_icons.py          # 含 --
 - 图标取自 XIVAPI 的 `api/asset`（`format=png`，同一游戏版本），`statuses.json` 记录每个文件的尺寸、字节数与 SHA-256。
 
 `statuses.json` 位于 `src/` 下，静态边界检查不允许其中出现 GitHub API 与原始内容主机名（NET-007），因此它只记录两个 CSV 的仓库、提交、客户端版本与 SHA-256，不记录请求地址。
-联网与 URL 构造只在 `generate.py` 中；`status_icons.py` 不联网，负责挑选、合并名称与写出。全部下载成功后才写文件，并删去不再使用的 `icon_*.png`；`--raw-dir`、`--dry-run` 的规则与其他模式相同，`--out-dir` 在本模式下默认为 `src/Desktop/resources/icons`。
+联网与 URL 构造只在 `generate.py` 中；`status_icons.py` 不联网，负责挑选、合并名称与写出。全部下载成功后才写文件：每个文件先完整写到目标旁的临时文件，
+全部写好后，先把每个将被替换的原有文件复制一份在旁，再逐个替换（清单最后）；某一个替换失败时，已替换的文件改回原有内容
+（原先没有的图标删去），然后才报告错误；全部替换成功后才删去不再使用的 `icon_*.png`。因此写出或替换中途失败时原有的图标与清单保持不变；
+连改回也失败时（文件被其他程序占用），错误中列出未能改回的文件，重新运行即可全部重写；`--raw-dir`、`--dry-run` 的规则与其他模式相同，`--out-dir` 在本模式下默认为 `src/Desktop/resources/icons`。
 图标与名称的版权说明见 [`../../src/Desktop/resources/icons/LICENSE-NOTE.md`](../../src/Desktop/resources/icons/LICENSE-NOTE.md)。
 
 ## 输出

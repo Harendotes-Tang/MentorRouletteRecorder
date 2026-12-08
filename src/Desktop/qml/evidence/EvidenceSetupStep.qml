@@ -237,7 +237,7 @@ EvidenceStep {
             // The one action button of the round carries the test name while the
             // round has not started; 停止采证 takes it over once it has.
             objectName: step.session.idle ? "templateObservationActionButton" : "evidenceStartButton"
-            text: Runtime.app.captureCommandBusy ? qsTr("处理中…") : qsTr("开始采证")
+            text: qsTr("开始采证")
             variant: "primary"
             iconName: "radio"
             enabled: step.session.canStart

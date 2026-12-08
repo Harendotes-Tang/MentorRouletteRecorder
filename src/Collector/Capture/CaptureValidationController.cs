@@ -385,7 +385,7 @@ public sealed partial class CaptureValidationController : IDisposable
                 sink.WriteHeader(new CaptureTraceHeader(s.Started.Value, s.Npcap.Version, game.GameBuild,
                     game.Region, SanitizedDiagnosticsReport.Fingerprint(adapter.Id), trace.CollectorVersion,
                     OodleMode.FfxivTcp, source.Kind != CaptureTraceRunner.LiveSourceKind,
-                    checkedCandidate.PreexistingConnections));
+                    checkedCandidate.PreexistingConnections, checkedCandidate.LaunchedJustNow));
                 s.MarkerWork = Task.Run(() => WriteMarkersAsync(s));
                 var queue = new DecodedMessageQueue(sink, onSinkError: ex => Fault(s, ex, writeFailed: true));
                 lock (_gate) s.Queue = queue;
@@ -393,7 +393,10 @@ public sealed partial class CaptureValidationController : IDisposable
                 observer = new Observer(queue, sink, (category, ex) => Fault(s, ex, category: category));
                 try { source.Start(new CaptureStartOptions(s.Id, game.ProcessId!.Value, adapter.BindAddress, adapter.Id,
                     OodleMode.FfxivTcp, null, game.ExecutablePath, game.Region, game.GameBuild,
-                    AllowCandidateOodleSignature: true) { PathPlan = checkedCandidate.Plan }, observer); }
+                    AllowCandidateOodleSignature: true)
+                {
+                    PathPlan = checkedCandidate.Plan, GameStartedAtUtc = game.StartedAtUtc,
+                }, observer); }
                 catch (Exception ex)
                 {
                     Fault(s, ex, category: ex is CollectorException { Code: ErrorCodes.NpcapMissing }
@@ -581,7 +584,11 @@ public sealed partial class CaptureValidationController : IDisposable
             return Wait("WAITING_RESTART", CollectorTexts.CaptureValidationWaitingRestartConnected());
         }
         var probe = _services.Trace.ProbeConnections(game.ProcessId.Value, selected, plan);
-        var count = probe.Count;
+        // A client launched moments ago is not in the world yet, whatever it holds: web traffic, through
+        // a proxy on this computer where the port rule cannot tell (audit 2026-12-06, A1-2). A tester who
+        // starts the round with the game closed, as the page asks, is checked within that window.
+        var launchedJustNow = GameTrafficConnections.LaunchedJustNow(game.StartedAtUtc, _services.Trace.Clock.UtcNow);
+        var count = launchedJustNow ? 0 : probe.Count;
         // A count the tables can never give -- an IPv6 connection, a system table too large to read
         // whole -- is recorded as unknown, as the command-line trace does; only a failed query is
         // waited for, and it says so (audit 2026-11-03, A2-3).
@@ -593,7 +600,7 @@ public sealed partial class CaptureValidationController : IDisposable
             s.RestartFrom = game;
             return Wait("WAITING_RESTART", CollectorTexts.CaptureValidationWaitingRestartConnected());
         }
-        return new CaptureCandidate(selected, plan, count is null or < 0 ? null : count);
+        return new CaptureCandidate(selected, plan, count is null or < 0 ? null : count, launchedJustNow);
     }
 
     private static bool SamePaths(CapturePathPlan first, CapturePathPlan second) =>
@@ -606,7 +613,9 @@ public sealed partial class CaptureValidationController : IDisposable
     /// <param name="Adapter">Selected adapter.</param>
     /// <param name="Plan">Paths to capture.</param>
     /// <param name="PreexistingConnections">The game's connections at the check: 0, or null when the tables cannot tell.</param>
-    private sealed record CaptureCandidate(CaptureAdapterView Adapter, CapturePathPlan Plan, int? PreexistingConnections);
+    /// <param name="LaunchedJustNow">The count is 0 by the fresh-launch rule, not measured.</param>
+    private sealed record CaptureCandidate(CaptureAdapterView Adapter, CapturePathPlan Plan, int? PreexistingConnections,
+        bool LaunchedJustNow);
 
     private async Task WriteMarkersAsync(Session s)
     {

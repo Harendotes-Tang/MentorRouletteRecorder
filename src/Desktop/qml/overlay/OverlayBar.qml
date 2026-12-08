@@ -13,6 +13,10 @@ Rectangle {
     property bool ticks: false
     property bool showMark: false
     property real markRatio: 0
+    // The float lives on while it is hidden or minimised: the fill glides only while
+    // someone can see it, and otherwise is at its new width at once.
+    readonly property bool feedbackVisible: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
 
     implicitHeight: 8
     radius: Theme.eorzea ? Theme.radiusXs : height / 2
@@ -22,14 +26,17 @@ Rectangle {
 
     Rectangle {
         id: fill
+        objectName: "overlayBarFill"
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         width: Math.round(parent.width * Math.max(0, Math.min(1, root.ratio)))
         radius: parent.radius
         color: root.fillColor
+        // A ratio change, timed as every bar's (StatBar, TrendBars, StackedResultBar).
         Behavior on width {
-            NumberAnimation { duration: Theme.motion ? 400 : 0; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
+            enabled: Theme.motion && root.feedbackVisible
+            NumberAnimation { duration: Theme.motionTrendHeight; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
         }
     }
 

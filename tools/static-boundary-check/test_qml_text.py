@@ -8,7 +8,10 @@ is bound to anything but a constant and that sets no textFormat:, and nothing el
 other element types, child elements, comments and strings are not such bindings. Since audit
 2026-12-02 L-3 it also reads components whose root is such a Text, the text set through an alias,
 PropertyChanges or Binding, a textFormat that only spells out AutoText, and a value written on the
-line after the colon. selftest.py covers how check.py wires the parser into the gate.
+line after the colon. Since audit 2026-12-06 N2-1 only PlainText settles a binding: a rich format
+(RichText, StyledText, MarkdownText, or any expression that can yield one) needs
+"// markup: <reason>" on the text: line, TextEdit and TextArea included. selftest.py covers how
+check.py wires the parser into the gate.
 """
 
 from __future__ import annotations
@@ -84,9 +87,9 @@ class BoundTextTests(unittest.TestCase):
 
 
 class TextFormatTests(unittest.TestCase):
-    def test_any_text_format_on_the_element_itself_settles_it(self):
-        for format_line in ("textFormat: Text.PlainText", "textFormat: Text.StyledText",
-                            "textFormat: root.format"):
+    def test_plain_text_on_the_element_itself_settles_it(self):
+        for format_line in ("textFormat: Text.PlainText", "textFormat: Label.PlainText", "textFormat: PlainText",
+                            "textFormat:\n        Text.PlainText"):
             with self.subTest(format_line=format_line):
                 self.assertEqual([], lines("Text {\n    text: name\n    " + format_line + "\n}\n"))
                 self.assertEqual([], lines("Text {\n    " + format_line + "\n    text: name\n}\n"))
@@ -103,10 +106,16 @@ class TextFormatTests(unittest.TestCase):
 
 class NotATextBindingTests(unittest.TestCase):
     def test_other_element_types_are_not_checked(self):
-        for element in ("TextEdit", "TextArea", "TextField", "Button", "CheckBox", "Rectangle",
-                        "AppButton", "TextInput", "Labelled"):
+        for element in ("TextField", "Button", "Rectangle", "AppButton", "TextInput", "Labelled"):
             with self.subTest(element=element):
                 self.assertEqual([], lines(element + " {\n    text: name\n}\n"))
+                self.assertEqual([], lines(element + " {\n    text: name\n    textFormat: Text.RichText\n}\n"))
+
+    def test_text_edit_and_text_area_render_plain_text_unless_told_otherwise(self):
+        for element in ("TextEdit", "TextArea", "T.TextArea"):
+            with self.subTest(element=element):
+                self.assertEqual([], lines(element + " {\n    text: name\n}\n"))
+                self.assertEqual([], lines(element + " {\n    text: name\n    textFormat: TextEdit.PlainText\n}\n"))
 
     def test_lower_case_blocks_and_script_objects_are_not_elements(self):
         self.assertEqual([], lines("Item {\n    function f() {\n        var o = { text: name }\n    }\n}\n"))
@@ -143,6 +152,73 @@ class MarkupMarkerTests(unittest.TestCase):
         self.assertEqual([4], lines(source))
 
 
+class RichFormatTests(unittest.TestCase):
+    # Audit 2026-12-06, N2-1: any written format but PlainText used to settle the binding, so a
+    # rich one never had to say why; TextEdit and TextArea were never read.
+    RICH = ("Text.RichText", "Text.StyledText", "Text.MarkdownText", "cond ? Text.RichText : Text.PlainText",
+            "root.format", "1")
+
+    def test_a_rich_format_needs_a_marker_on_the_text_line(self):
+        for value in self.RICH:
+            with self.subTest(value=value):
+                self.assertEqual([2], lines("Text {\n    text: name\n    textFormat: " + value + "\n}\n"))
+                self.assertEqual([3], lines("Text {\n    textFormat: " + value + "\n    text: name\n}\n"))
+                self.assertEqual([], lines("Text {\n    text: name // markup: escaped by highlight()\n"
+                                           "    textFormat: " + value + "\n}\n"))
+
+    def test_a_rich_constant_needs_a_marker_too(self):
+        self.assertEqual([2], lines('Text {\n    text: qsTr("<b>Note</b>")\n    textFormat: Text.StyledText\n}\n'))
+        self.assertEqual([], lines('Text {\n    text: qsTr("<b>Note</b>") // markup: our own constant\n'
+                                   "    textFormat: Text.StyledText\n}\n"))
+
+    def test_a_marker_on_the_text_format_line_does_not_cover_the_text_line(self):
+        self.assertEqual([2], lines("Text {\n    text: name\n    textFormat: Text.RichText // markup: ours\n}\n"))
+
+    def test_a_text_edit_or_text_area_with_a_rich_or_auto_format_is_checked(self):
+        for element in ("TextEdit", "TextArea", "T.TextArea"):
+            with self.subTest(element=element):
+                self.assertEqual([3], lines("Item {\n    " + element + " {\n        text: body\n"
+                                            "        textFormat: iconed ? TextEdit.RichText : TextEdit.PlainText\n"
+                                            "    }\n}\n"))
+                self.assertEqual([2], lines(element + " {\n    text: body\n    textFormat: TextEdit.AutoText\n}\n"))
+                self.assertEqual([], lines(element + ' {\n    text: "a"\n    textFormat: TextEdit.AutoText\n}\n'))
+                self.assertEqual([], lines(element + " {\n    text: body // markup: our own HTML\n"
+                                           "    textFormat: TextEdit.RichText\n}\n"))
+
+    def test_a_rich_element_whose_text_is_not_set_here_is_reported_on_its_format_line(self):
+        # A script assigns the text, or the user types it (a rich TextArea takes pasted markup).
+        self.assertEqual([2], lines("TextArea {\n    textFormat: TextEdit.RichText\n}\n"))
+        self.assertEqual([], lines("TextArea {\n    textFormat: TextEdit.RichText // markup: our own editor\n}\n"))
+        self.assertEqual([], lines("TextArea {\n    textFormat: TextEdit.AutoText\n}\n"))
+        # Set through an alias: the alias line needs the reason, not the format line.
+        self.assertEqual([2], lines("Item {\n    property alias body: note.text\n"
+                                    "    Text {\n        id: note; textFormat: Text.StyledText\n    }\n}\n"))
+
+    def test_a_rich_format_set_from_outside_the_element_is_reported_on_its_line(self):
+        source = ("Item {\n    Text { id: t; textFormat: Text.PlainText; text: name }\n    states: State {\n"
+                  "        PropertyChanges { target: t; textFormat: Text.RichText }\n"
+                  "        PropertyChanges { t.textFormat: Text.StyledText }\n"
+                  "        PropertyChanges { target: t; textFormat: Text.PlainText }\n    }\n"
+                  "    Binding { target: t; property: \"textFormat\"; value: rich ? 1 : 0 }\n"
+                  "    Binding { target: t; property: \"color\"; value: name }\n"
+                  "    Text {\n        textFormat: Text.PlainText\n        Binding on textFormat { value: format }\n    }\n}\n")
+        self.assertEqual([4, 5, 8, 12], lines(source))
+        marked = source.replace("Text.RichText }", "Text.RichText } // markup: ours")
+        self.assertEqual([5, 8, 12], lines(marked))
+
+    def test_a_text_set_elsewhere_on_a_rich_element_needs_the_marker_where_it_is_set(self):
+        source = ("Item {\n    Text { id: t; textFormat: Text.RichText }\n"
+                  "    Binding { target: t; property: \"text\"; value: name }\n}\n")
+        self.assertEqual([3], lines(source))
+        self.assertEqual([], lines(source.replace("value: name }", "value: name } // markup: ours")))
+
+    def test_without_the_markup_rule_only_auto_text_is_reported(self):
+        source = ("Item {\n    Text { text: name; textFormat: Text.StyledText }\n    Text { text: name }\n"
+                  "    TextArea { textFormat: TextEdit.RichText }\n}\n")
+        self.assertEqual([2, 3, 4], lines(source))
+        self.assertEqual([3], qml_text.unformatted_text_lines(source, markup_needs_reason=False))
+
+
 class NextLineValueTests(unittest.TestCase):
     # Audit 2026-12-02, L-3: a value written on the line after "text:" was read as empty.
     def test_a_constant_on_the_line_after_the_colon_is_a_constant(self):
@@ -171,14 +247,27 @@ class WrapperComponentTests(unittest.TestCase):
                ("PlainKicker", "FieldLabel {\n    textFormat: Text.PlainText\n}\n"),
                ("Card", "Rectangle {\n    Text { text: \"x\" }\n}\n"))
 
-    def test_a_component_whose_root_is_an_unformatted_text_is_a_text_type(self):
-        self.assertEqual({"FieldLabel", "AutoCaption", "Kicker"},
-                         set(qml_text.text_component_types(self.SOURCES)))
+    def test_a_component_renders_what_its_root_renders(self):
+        self.assertEqual({"FieldLabel": "auto", "PlainCaption": "plain", "AutoCaption": "auto", "Kicker": "auto",
+                          "PlainKicker": "plain"}, qml_text.component_formats(self.SOURCES))
         self.assertEqual([("FieldLabel", "x")], qml_text.component_sources({"a/b/FieldLabel.qml": "x",
                                                                             "a/notes.js": "y"}))
 
+    def test_a_component_rooted_in_a_rich_text_or_an_editor_takes_its_kind(self):
+        # Audit 2026-12-06, N2-1: the root's own rich format is what a user's text is rendered with.
+        sources = (("Note", "Text {\n    textFormat: Text.StyledText // markup: users pass escaped text\n}\n"),
+                   ("Editor", "TextArea {\n    color: \"red\"\n}\n"), ("RichEditor", "Editor {\n    textFormat: 1\n}\n"),
+                   ("Twice", "Text {\n}\n"), ("Twice", "Text {\n    textFormat: Text.RichText\n}\n"))
+        kinds = qml_text.component_formats(sources)
+        self.assertEqual({"Note": "rich", "Editor": "plain", "RichEditor": "rich", "Twice": "rich"}, kinds)
+        source = ("Item {\n    Note { text: name }\n    Editor { text: name }\n"
+                  "    Editor { text: name; textFormat: TextEdit.MarkdownText }\n"
+                  "    Note {\n        text: name // markup: escaped\n    }\n}\n")
+        self.assertEqual([2, 4], qml_text.unformatted_text_lines(source, kinds))
+        self.assertEqual([], qml_text.unformatted_text_lines(sources[0][1], kinds))
+
     def test_its_users_are_checked_like_a_text(self):
-        types = qml_text.text_component_types(self.SOURCES)
+        types = qml_text.component_formats(self.SOURCES)
         source = ("Item {\n    FieldLabel { text: field.label }\n    PlainCaption { text: name }\n"
                   "    Kicker {\n        text: name\n    }\n    T.FieldLabel { text: qsTr(\"Name\") }\n"
                   "    FieldLabel { text: name; textFormat: Text.PlainText }\n    Card { text: name }\n}\n")
@@ -217,6 +306,53 @@ class TextSetElsewhereTests(unittest.TestCase):
                   "    Binding { t.text: name }\n    Text {\n        Binding on text { value: name }\n    }\n"
                   "    Label {\n        textFormat: Text.PlainText\n        Binding on text { value: name }\n    }\n}\n")
         self.assertEqual([6, 9, 11], lines(source))
+
+
+class ControlTextTests(unittest.TestCase):
+    # Audit 2026-12-06, RV-T6: in the Basic style these controls show their text or title with a
+    # Text in AutoText, so a bound string holding markup is drawn as rich text. They have no
+    # textFormat; replacing the item that shows the string is what makes them plain.
+    CONTROLS = (("CheckBox", "text", "contentItem"), ("RadioButton", "text", "contentItem"),
+                ("Switch", "text", "contentItem"), ("ToolTip", "text", "contentItem"),
+                ("T.RadioButton", "text", "contentItem"), ("Dialog", "title", "header"),
+                ("GroupBox", "title", "label"))
+
+    def test_a_bound_text_or_title_of_a_control_is_reported(self):
+        for element, prop, _ in self.CONTROLS:
+            with self.subTest(element=element):
+                self.assertEqual([3], lines(f"Item {{\n    {element} {{\n        {prop}: modelData.label\n    }}\n}}\n"))
+                self.assertEqual([], lines(f"{element} {{\n    {prop}: qsTr(\"{prop}\")\n}}\n"), "a constant")
+                self.assertEqual([], lines(f"{element} {{\n    {prop}: name // markup: escaped here\n}}\n"))
+
+    def test_a_control_that_replaces_the_item_showing_its_string_is_checked_through_the_replacement(self):
+        for element, prop, item in self.CONTROLS:
+            with self.subTest(element=element):
+                plain = (f"{element} {{\n    id: c\n    {prop}: name\n    {item}: Text {{\n"
+                         f"        text: c.{prop}\n        textFormat: Text.PlainText\n    }}\n}}\n")
+                self.assertEqual([], lines(plain))
+                self.assertEqual([5], lines(plain.replace("        textFormat: Text.PlainText\n", "")))
+
+    def test_only_the_controls_own_property_counts(self):
+        # Dialog has no text property and a CheckBox's title is no shown string; a child's item
+        # does not replace the control's.
+        self.assertEqual([], lines("Dialog {\n    text: name\n}\n"))
+        self.assertEqual([], lines("CheckBox {\n    title: name\n}\n"))
+        self.assertEqual([2], lines("CheckBox {\n    text: name\n    Item { contentItem: Text {} }\n}\n"))
+        self.assertEqual([], lines("Item {\n    ToolTip.text: name\n}\n"), "the attached ToolTip is banned elsewhere")
+
+    def test_a_component_rooted_in_a_control_passes_on_whether_it_replaced_the_item(self):
+        sources = (("PlainBox", "CheckBox {\n    contentItem: Text { text: \"x\"; textFormat: Text.PlainText }\n}\n"),
+                   ("BareDialog", "Dialog {\n    modal: true\n}\n"),
+                   ("TitledDialog", "BareDialog {\n    header: Item {}\n}\n"),
+                   ("Wrapped", "PlainBox {\n    checked: true\n}\n"))
+        kinds = qml_text.component_formats(sources)
+        self.assertEqual({"PlainBox": ("text", "contentItem", "plain"), "BareDialog": ("title", "header", "auto"),
+                          "TitledDialog": ("title", "header", "plain"), "Wrapped": ("text", "contentItem", "plain")},
+                         kinds)
+        source = ("Item {\n    PlainBox { text: name }\n    BareDialog { title: name }\n"
+                  "    TitledDialog { title: name }\n    Wrapped { text: name }\n"
+                  "    BareDialog {\n        title: name\n        header: Label { text: name; textFormat: Text.PlainText }\n    }\n}\n")
+        self.assertEqual([3], qml_text.unformatted_text_lines(source, kinds))
 
 
 class MaskTests(unittest.TestCase):

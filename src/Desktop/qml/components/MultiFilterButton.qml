@@ -28,16 +28,40 @@ HistoryFilterButton {
     }
     /// The rows a searchable panel shows for `term`: the first dozen matches, then every one of
     /// `kept` (the chosen values) past them, so a choice always has its row. `hidden` counts the
-    /// matches left out.
-    function listed(term, kept) {
+    /// matches left out. `previous` are the options the panel listed when it opened (withLeft).
+    function listed(term, kept, previous) {
         const wanted = searchable ? String(term || "").trim().toLowerCase() : ""
         // The second line counts too: a job is found by its abbreviation as well as its name.
-        const matched = options.filter(option => !wanted || option.label.toLowerCase().includes(wanted)
-                                                 || String(option.sub || "").toLowerCase().includes(wanted))
+        const matched = withLeft(previous).filter(option => !wanted || option.label.toLowerCase().includes(wanted)
+                                                  || String(option.sub || "").toLowerCase().includes(wanted))
         const limit = searchable ? shownLimit : matched.length
         const rows = matched.slice(0, limit)
             .concat(matched.slice(limit).filter(option => kept.includes(option.value)))
         return { rows: rows, hidden: matched.length - rows.length }
+    }
+    /// `options`, with each of `previous` that the page has dropped since put back in its place and
+    /// counted 0. A page may offer an option only while it is chosen (提醒与宏's 职业 lists a job
+    /// no entry names while it is ticked): unticking it then removes neither its row nor, with the
+    /// set of rows changed, every other row, and the keyboard focus stays on it (audit 2026-12-06,
+    /// K3-3; docs/ui-design.md: 面板开着时勾选或取消勾选不增减行).
+    function withLeft(previous) {
+        const present = new Set(options.map(option => option.value))
+        if (!previous || previous.every(option => present.has(option.value)))
+            return options
+        const out = []
+        let next = 0
+        for (const option of previous) {
+            if (!present.has(option.value)) {
+                out.push(Object.assign({}, option, { count: 0 }))
+                continue
+            }
+            while (next < options.length) {
+                const current = options[next++]
+                out.push(current)
+                if (current.value === option.value) break
+            }
+        }
+        return out.concat(options.slice(next))
     }
     function toggle(value) {
         selectionEdited(selection.includes(value) ? selection.filter(entry => entry !== value)
@@ -51,13 +75,17 @@ HistoryFilterButton {
 
     menuContent: ColumnLayout {
         id: panel
-        // The chosen values listed past the first dozen are taken when the panel opens and when
-        // the search changes, not on every tick: a tick then neither adds nor removes a row, and
-        // the rows are kept by value (KeyedRows), so the check box that was ticked keeps the
-        // keyboard focus and new counts from the page only update the rows in place.
+        // The chosen values listed past the first dozen, and the options listed, are taken when the
+        // panel opens and when the search changes, not on every tick: a tick then neither adds nor
+        // removes a row, and the rows are kept by value (KeyedRows), so the check box that was
+        // ticked keeps the keyboard focus and new counts from the page only update the rows in place.
         property var keptSelection: []
-        function relist() { panel.keptSelection = control.selection.slice() }
-        readonly property var shown: control.listed(finder.text, panel.keptSelection)
+        property var keptOptions: []
+        function relist() {
+            panel.keptSelection = control.selection.slice()
+            panel.keptOptions = control.options
+        }
+        readonly property var shown: control.listed(finder.text, panel.keptSelection, panel.keptOptions)
         spacing: 2
         Connections {
             target: control.menu

@@ -169,7 +169,7 @@ public static class LocalProfileWriter
             evidence.Add(CalibratedProfileDocument.Evidence(
                 "messages." + CalibratedShape.AnnouncedName + ".opcode", "USER_CONFIRMED", recorded,
                 announced.Samples.Count,
-                "用户逐条确认了时间线上「匹配弹窗（按出现时机认出）」各行与自己看到的弹窗时刻一致。"));
+                "用户逐条确认了时间线上「匹配弹窗（按时间推测）」各行与自己看到的弹窗时刻一致。"));
         }
 
         if (draft.MatchSource == CalibrationMatchSource.QueueRequest)
@@ -197,6 +197,10 @@ public static class LocalProfileWriter
         // request in for it measures the queue, and a mentor roulette queued as a damage dealer
         // can stand for tens of minutes, so the window becomes the format's ceiling.
         var window = CalibratedShape.MatchWindowSeconds(template, draft.MatchSource);
+        // Only the template's window is inherited; a queue-inferred profile's is the ceiling (audit 2026-12-06, Q5-3).
+        var inherited = draft.MatchSource == CalibrationMatchSource.QueueRequest
+            ? $"）继承自随包档案 {draft.TemplateProfileId}，匹配窗口取格式允许的上限 {window} 秒，以容纳整段排队；"
+            : $"、匹配窗口 {window} 秒）继承自随包档案 {draft.TemplateProfileId}；";
         return new JsonObject
         {
             ["schema_version"] = 1,
@@ -212,8 +216,8 @@ public static class LocalProfileWriter
             ["provenance"] = new JsonObject
             {
                 ["summary"] =
-                    $"本机校准生成的档案。报文结构（长度、字段偏移、数据字段约束、指导者轮盘编号 {template.MentorRouletteId}、" +
-                    $"匹配窗口 {window} 秒）继承自随包档案 {draft.TemplateProfileId}；" +
+                    $"本机校准生成的档案。报文结构（长度、字段偏移、数据字段约束、指导者轮盘编号 {template.MentorRouletteId}" +
+                    inherited +
                     $"opcode 由本机在客户端 {gameBuild} 的被动流量中按结构与时序重新识别" +
                     (draft.FinderRequestOpcode is { } request ? $"（排本请求 C2S 0x{request:x4} 与其回执配对）" : string.Empty) +
                     $"，涉及轮盘编号 {roulettes}；" +
@@ -240,8 +244,36 @@ public static class LocalProfileWriter
             ? $"本机校准：在客户端 {gameBuild} 的被动流量里，按出现时机认出这条服务器报文" +
               $"（方向 SERVER_TO_CLIENT、长度 {message.ExpectedLength}，不声明任何字段）；" +
               $"有 {samples} 次进本由它先行。"
-            : $"本机校准：在客户端 {gameBuild} 的被动流量里，按模板 {draft.TemplateProfileId} 的 {message.Name} 结构" +
-              $"（长度 {message.ExpectedLength}、字段偏移继承自模板）找到唯一满足条件的 opcode，样本 {samples} 次。";
+            : $"本机校准：在客户端 {gameBuild} 的被动流量里，按模板 {draft.TemplateProfileId} 的" +
+              Structure(message, draft) + $"找到唯一满足条件的 opcode，样本 {samples} 次。";
+
+    /// <summary>
+    /// The structure a message was found by, naming what the traffic supplied rather than the template: the
+    /// pop takes from the traffic what its match source learns (<see cref="CalibratedShape.InputsFor"/>), and
+    /// the queue request standing in for it has the shape of the template's calibration request, not of its
+    /// pop (audit 2026-12-06, C2-2).
+    /// </summary>
+    /// <param name="message">Message as the draft resolved it.</param>
+    /// <param name="draft">Draft being written.</param>
+    private static string Structure(ProfileMessage message, CalibrationDraft draft)
+    {
+        var inherited = $" {message.Name} 结构（长度 {message.ExpectedLength}、字段偏移继承自模板）";
+        if (message.Name != CalibratedShape.PopName)
+        {
+            return inherited;
+        }
+
+        return draft.MatchSource switch
+        {
+            CalibrationMatchSource.MarkerOffset =>
+                $" {message.Name} 字段（长度 {message.ExpectedLength} 与轮盘编号所在的字节位置来自本机观察，其余继承自模板）",
+            CalibrationMatchSource.Announcement when !draft.DeclaredPop =>
+                $" {message.Name} 字段（长度 {message.ExpectedLength} 来自本机观察，字段偏移继承自模板）",
+            CalibrationMatchSource.QueueRequest =>
+                $"排本请求结构 calibration.finder_request（长度 {message.ExpectedLength}、轮盘编号偏移继承自模板）",
+            _ => inherited,
+        };
+    }
 
     /// <summary>How this profile knows a match happened, in one clause of the summary sentence.</summary>
     /// <param name="draft">Draft being written.</param>
@@ -302,7 +334,7 @@ public static class LocalProfileWriter
             // The marker scan has the same wire shape as an announcement (a server message of its own, no
             // selector), but none of the announcement search's criteria: it is judged by what it carries.
             "CONTENT_FINDER_POP" when draft.MatchSource == CalibrationMatchSource.MarkerOffset =>
-                "判据：这一版把「匹配成功」发在与排本回执不同的报文上，且轮盘编号不在模板声明的位置，因此由流量找出编号所在的字节位置。" +
+                "判据：这一版把「匹配成功」发在与排本回执不同的报文上，轮盘编号所在的字节位置由流量找出（可能与模板声明的位置相同）。" +
                 "只检查排队期间（同一连接上已回执的排本请求之后、回执窗口之外、下一次加载开始之前）到达的服务器报文；" +
                 "候选须是回执以外的报文种类，本机检查过的这种报文每一次都在该位置带着所排的轮盘编号，且涉及至少 " +
                 CalibrationDraft.MinMarkerRoulettes.ToString(CultureInfo.InvariantCulture) + " 个不同轮盘；" +

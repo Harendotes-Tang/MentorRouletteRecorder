@@ -30,6 +30,13 @@ public:
     QVariantMap historyFilter() const { return m_historyFilter.toVariantMap(); }
     bool hasSelection() const { return !m_selectedRun.isEmpty(); }
     QVariantList selectedRunRevisions() const { return m_selectedRunRevisions; }
+    /// What selectedRunRevisions() is, announced with selectionChanged(): "idle" with nothing
+    /// selected, "loading" while the chain is read (the previous chain stays meanwhile),
+    /// "ready" once it was read - only then does an empty list mean no revisions - and "error"
+    /// when the read failed and is not asked again by itself (audit 2026-12-06, I2-2).
+    QString revisionsState() const { return m_revisionsState; }
+    /// Reads the selected record's revisions again (the detail panel's 重试).
+    void reloadRevisions() { loadRevisionsForSelection(); }
     QVariantList selectedRunEvents() const { return m_selectedRunEvents; }
     QString runEventsState() const { return m_runEventsState; }
     QString runEventsMessage() const { return m_runEventsMessage.text(); }
@@ -142,9 +149,10 @@ Q_SIGNALS:
     void batchChanged();
     void batchSucceeded(const QString &action, const QStringList &runIds);
     void regionMigrationChanged();
-    /// A batch that files records under another region or character (move_region,
-    /// assign_profile) is on its way, or has been answered; \a mayHaveApplied on an answer
-    /// that applied it or whose outcome is unknown (a timeout, a closed pipe), false otherwise.
+    /// A request that files records under another region or character (the batch move_region
+    /// and assign_profile, a single CorrectRun with region_assignment) is on its way, or has been
+    /// answered; \a mayHaveApplied on an answer that applied it or whose outcome is unknown (a
+    /// timeout, a closed pipe), false otherwise.
     void regionMovePendingChanged(bool pending, bool mayHaveApplied);
     void filterConfirmationChanged();
     void retentionChanged();
@@ -164,9 +172,12 @@ private:
     void discardCheckedRuns();
     void fetchMatchingPage(quint64 generation, int page);
     void failCheckAll(bool outdatedCollector = false);
-    void loadRevisionsForSelection();
+    /// \a attempt counts the reads of this chain already put off (see kRevisionReadAttempts).
+    void loadRevisionsForSelection(int attempt = 0);
     void loadRevisionPage(const QString &runId, quint64 generation, int page,
-                          QVariantList collected);
+                          QVariantList collected, int attempt);
+    /// Sets revisionsState(); selectionChanged() when it changed.
+    void setRevisionsState(const QString &state);
     void sendRunMutation(const QString &kind, const QString &runId, BackendReply *reply,
                                     bool keepSelection);
     void adoptRunMutation(const QString &kind, const QVariantMap &payload,
@@ -243,9 +254,15 @@ private:
     /// Upper bound on pages read for one chain (10 000 revisions); a guard
     /// against a Collector whose total never stops growing, not a real limit.
     static constexpr int kMaxRevisionPages = 50;
+    /// Reads of one chain before a put-off answer (ERR_DB_BUSY behind a purge or a backup,
+    /// a timeout, a request that could not leave) stands as "error"; the Collector answers a
+    /// read it could not start within 1 s that way and expects to be asked again.
+    static constexpr int kRevisionReadAttempts = 4;
+    static constexpr int kRevisionRetryMs = 1000;
     QPointer<IBackend> m_backend;
     /// Bumped by every revision-list load; replies of an older load are dropped.
     quint64 m_revisionLoadGeneration = 0;
+    QString m_revisionsState = QStringLiteral("idle");
     /// Shared by result retries and audited run-mutation adoption so a late
     /// reply cannot update a newly opened form in another backend context.
     quint64 m_resultRequestContextGeneration = 0;

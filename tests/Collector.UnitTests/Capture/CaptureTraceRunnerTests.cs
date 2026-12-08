@@ -287,10 +287,12 @@ public sealed class CaptureTraceRunnerTests
         // The doctor block above lists adapters by name only; the advice names where the id is.
         Assert.Contains(CaptureTraceRunner.AdapterIdSource, output.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("id 见 --capture-doctor", output.ToString(), StringComparison.Ordinal);
-        // On CN the client already holds a connection at the title screen, so "start before logging in"
-        // alone is refused again: the advice names the flag that lets the trace start there.
+        // Title-screen web connections are not counted, so a refused client has logged in: it is sent back to
+        // the title screen, and the flag stays for a proxy that still counts there (audit 2026-12-06, A2b-3, Q4-2).
         Assert.Contains(CaptureTraceCli.AllowMidstreamFlag, output.ToString(), StringComparison.Ordinal);
-        Assert.Contains("标题画面", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("请先登出到标题画面", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("也可能已有连接", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("停在标题画面（不要登录）", CaptureTraceRunner.GameRefusal, StringComparison.Ordinal);
         // The doctor report printed above the refusal does not claim the software has no profile.
         Assert.Contains(CaptureCli.ProfileNotLoadedMessage, output.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(NoProfileStatusProvider.Message.Chinese, output.ToString(), StringComparison.Ordinal);

@@ -104,7 +104,7 @@ struct PageFixture {
 
     QString iniPath() const { return directory.filePath(QStringLiteral("columns.ini")); }
 
-    bool create(QObject *owner, int width = 1280, int height = 800)
+    bool create(QObject *owner, int width = 1280, int height = 800, bool reduceMotion = true)
     {
         if (!directory.isValid()) {
             error = QStringLiteral("no temporary directory");
@@ -121,7 +121,7 @@ struct PageFixture {
         context->setContextProperty(QStringLiteral("RunForm"), &validator);
         context->setContextProperty(QStringLiteral("Settings"), settings.get());
         context->setContextProperty(QStringLiteral("ReflectionShare"), &share);
-        context->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        context->setContextProperty(QStringLiteral("ReduceMotion"), reduceMotion);
         QObject::connect(&engine, &QQmlEngine::warnings, owner, [this](const QList<QQmlError> &errors) {
             for (const auto &problem : errors)
                 warnings.append(problem.toString());
@@ -542,6 +542,60 @@ private Q_SLOTS:
         QTest::qWait(60);
         QCOMPARE(columns->width(QStringLiteral("duration")), 0);
         QCOMPARE(shown(), before);
+        QVERIFY2(fixture.warnings.isEmpty(), qPrintable(fixture.warnings.join(QLatin1Char('\n'))));
+    }
+
+    // With motion on, as most players have it, a dropped title first settles into its slot and
+    // the order changes when the settle ends; a column list that changes during the settle ends
+    // the carry without a move (audit 2026-12-02, X1-2; audit 2026-12-06, K3-4). Every other
+    // header test runs with reduced motion, where the drop commits at once.
+    void aDroppedTitleSettlesBeforeTheOrderChanges()
+    {
+        PageFixture fixture;
+        QVERIFY2(fixture.create(this, 1280, 800, false), qPrintable(fixture.error));
+        QVERIFY(QTest::qWaitForWindowExposed(fixture.window));
+        fixture.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(fixture.window));
+        QVERIFY(waitForRows(fixture));
+        auto *columns = fixture.columns();
+        auto *header = fixture.item(QStringLiteral("historyTableHeader"));
+        QVERIFY(header);
+        const auto carryAndRelease = [&fixture](const QString &key, const QString &over) {
+            const QPoint from = centreOf(fixture.title(key));
+            const QPoint to = centreOf(fixture.title(over));
+            QTest::mousePress(fixture.window, Qt::LeftButton, Qt::NoModifier, from);
+            for (int step = 1; step <= 10; ++step) {
+                QTest::mouseMove(fixture.window, from + (to - from) * step / 10);
+                QTest::qWait(5);
+            }
+            QTest::mouseRelease(fixture.window, Qt::LeftButton, Qt::NoModifier, to);
+        };
+
+        // 职业 carried two columns right: settling at the release, moved once it has landed.
+        const QStringList order = columns->visible();
+        QSignalSpy settling(header, SIGNAL(droppingChanged()));
+        carryAndRelease(QStringLiteral("job"), QStringLiteral("duration"));
+        QVERIFY(header->property("dropping").toBool());
+        QCOMPARE(columns->visible(), order);
+        QTRY_VERIFY(!header->property("dropping").toBool());
+        QCOMPARE(settling.count(), 2);
+        QTRY_VERIFY(columns->visible().indexOf(QStringLiteral("job")) > columns->visible().indexOf(QStringLiteral("result")));
+        QCOMPARE(header->property("dragKey").toString(), QString());
+
+        // The column list changes while 类型 settles: nothing moves, nothing is left carried.
+        QTRY_VERIFY(fixture.title(QStringLiteral("category")) && fixture.title(QStringLiteral("duration")));
+        const QStringList moved = columns->visible();
+        carryAndRelease(QStringLiteral("category"), QStringLiteral("duration"));
+        QVERIFY(header->property("dropping").toBool());
+        columns->setCharacterOffered(!columns->characterOffered());
+        QTRY_COMPARE(header->property("dragKey").toString(), QString());
+        QVERIFY(!header->property("dropping").toBool());
+        QTest::qWait(300); // past the settle (Theme.motionFast + 20 ms) and the deferred move
+        QStringList unchanged = columns->visible();
+        unchanged.removeAll(QStringLiteral("character"));
+        QStringList expected = moved;
+        expected.removeAll(QStringLiteral("character"));
+        QCOMPARE(unchanged, expected);
         QVERIFY2(fixture.warnings.isEmpty(), qPrintable(fixture.warnings.join(QLatin1Char('\n'))));
     }
 

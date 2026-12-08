@@ -19,10 +19,10 @@ QtObject {
     property int stagger: 40
     // No row waits longer than this, however long the list.
     property int maxStagger: 200
-    property var positions: ({})
+    property var positions: Object.create(null)
 
     function capture(rows, origin) {
-        const seen = {}
+        const seen = Object.create(null)
         for (let index = 0; index < rows.length; ++index) {
             const row = rows[index]
             if (row && row.motionKey)
@@ -34,7 +34,7 @@ QtObject {
     // Returns how many rows were set in motion.
     function play(rows, origin) {
         const before = positions
-        positions = ({})
+        positions = Object.create(null)
         if (!animated)
             return 0
         const travelling = []

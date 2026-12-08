@@ -31,10 +31,14 @@ namespace MentorRecorder.Collector.Update;
 /// mirror's own download addresses they redirect to.</item>
 /// <item>Redirects are followed explicitly, at most <see cref="MaxRedirects"/> hops, never by the
 /// transport. Each target must be https on its default port, carry no user information and sit on
-/// an allowed host; a query string is accepted on a redirect target only, because a signed asset
-/// address needs one. The two requests of a download are held to a narrower rule still, because
-/// what they fetch is run with administrator rights: on the release host every hop stays inside
-/// that version's release folder, and anywhere else it is one of <see cref="AssetHosts"/>.</item>
+/// an allowed host - one of <see cref="AllowedHosts"/> for GitHub, the mirror hosts
+/// <see cref="IsMirrorTransportUri"/> admits for GitCode; a query string is accepted on a redirect
+/// target only, because a signed asset address needs one. The two requests of a download are held to a
+/// narrower rule still, because what they fetch is run with administrator rights. From GitHub
+/// (<see cref="ReleaseAsset"/>): on the release host every hop stays inside that version's release
+/// folder, and anywhere else it is one of <see cref="AssetHosts"/>. From GitCode
+/// (<see cref="MirrorAsset"/>): that one attachment of that version, by its API address, its
+/// <c>gitcode.com</c> download address or the mirror's file host under this project's ID.</item>
 /// <item>A body is refused on a declared length over its cap (<see cref="MaxBodyBytes"/>,
 /// <see cref="MaxChecksumBytes"/>, the installer's cap from the caller); the two small documents are
 /// also abandoned the moment they pass it while being read.</item>
@@ -120,13 +124,16 @@ public sealed class UpdateCheckClient
         _readEnvironment = readEnvironment ?? Environment.GetEnvironmentVariable;
     }
 
-    /// <summary>Every host an answer or a redirect target may come from; subdomains of the content host included.</summary>
+    /// <summary>
+    /// Every GitHub host an answer or a redirect target may come from; subdomains of the content host included. The
+    /// GitCode mirror's hosts are judged apart (<see cref="IsMirrorTransportUri"/>, <see cref="MirrorAsset"/>).
+    /// </summary>
     public static IReadOnlyCollection<string> AllowedHosts { get; } = Array.AsReadOnly(new[] { ReleaseHost, ContentHost });
 
     /// <summary>
-    /// The only hosts the content of a download - the checksum and the installer - may come from: where GitHub serves
-    /// this project's release assets. Much narrower than the content host's subdomains, under several of which any
-    /// GitHub user can publish.
+    /// The only GitHub hosts the content of a download - the checksum and the installer - may come from: where GitHub
+    /// serves this project's release assets. Much narrower than the content host's subdomains, under several of which
+    /// any GitHub user can publish. A download from the GitCode mirror is judged by <see cref="MirrorAsset"/> instead.
     /// </summary>
     public static IReadOnlyCollection<string> AssetHosts { get; } = Array.AsReadOnly(new[] { ReleaseAssetHost, ObjectHost });
 
@@ -187,7 +194,10 @@ public sealed class UpdateCheckClient
     /// <summary>The production client. Constructing it sends nothing.</summary>
     public static UpdateCheckClient CreateDefault() => new(HttpTransport);
 
-    /// <summary>The one address this client asks: the newest release's metadata asset.</summary>
+    /// <summary>
+    /// The GitHub address of the newest release's metadata asset, asked first; the GitCode mirror is asked only when
+    /// that gives no usable answer (<see cref="GitCodeReleasesUri"/>, <see cref="GitCodeAssetUri"/>).
+    /// </summary>
     public static Uri MetadataUri() => new(
         "https://" + ReleaseHost + "/" + Owner + "/" + Repository + "/releases/latest/download/" + AssetFileName,
         UriKind.Absolute);

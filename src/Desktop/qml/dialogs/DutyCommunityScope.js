@@ -94,7 +94,8 @@ function highlight(text, term, color) {
 // matches as a whole word and in its own case (Stun, not "stunning"); the result is StyledText,
 // the hit of a search marked as highlight() does, every piece the player wrote escaped. A katakana
 // name inside a longer katakana word is not the status (スタン in スタンス). `size` is the icon's
-// height in pixels; `lines` turns line breaks into <br> for a Text that wraps.
+// height in pixels; `lines` turns line breaks into <br> for a Text that wraps; `styled` keeps the
+// spacing for a StyledText Text (keptSpacing), which would fold it.
 var markPatterns = Object.create(null)
 var KATAKANA = /^[\u30a0-\u30ff]$/
 var KATAKANA_NAME = /^[\u30a0-\u30ff]+$/
@@ -109,13 +110,14 @@ function markPattern(marks) {
     known = markPatterns[key] = new RegExp(parts.join("|"), "g")
     return known
 }
-function withStatusIcons(text, term, color, marks, size, lines) {
+function withStatusIcons(text, term, color, marks, size, lines, styled) {
     var source = String(text === undefined || text === null ? "" : text)
     var marked = function (piece) {
         var html = highlight(piece, term, color)
         return lines ? html.replace(/\r?\n/g, "<br>") : html
     }
-    if (!marks || !marks.length) return marked(source)
+    var finished = function (html) { return styled ? keptSpacing(html) : html }
+    if (!marks || !marks.length) return finished(marked(source))
     var byName = Object.create(null)
     for (var i = 0; i < marks.length; ++i) byName[marks[i].name] = marks[i]
     var pattern = markPattern(marks), out = "", at = 0, hit
@@ -134,22 +136,59 @@ function withStatusIcons(text, term, color, marks, size, lines) {
             + marked(hit[0])
         at = end
     }
-    return out + marked(source.slice(at))
+    return finished(out + marked(source.slice(at)))
+}
+
+// StyledText (HTML 3.2) folds each run of white space into one space and drops the spaces that
+// start a line, so a reminder laid out with spaces would lose its layout in the float (audit
+// 2026-12-06, R2a-3). The entities it keeps stand in for them: the spaces that start a line and
+// every space after the first of a run as &nbsp;, a tab as four spaces, an ideographic space as
+// &emsp; (its width). Only the text between the tags is touched: what the player wrote is escaped,
+// so every "<" in `html` opens a tag of this file.
+function keptSpacing(html) {
+    return html.replace(/<[^>]*>|[ \t\u3000]+/g, function (run, at) {
+        if (run.charAt(0) === "<") return run
+        var breakable = at > 0 && !/(<br>|\n)$/.test(html.slice(Math.max(0, at - 4), at))
+        var out = ""
+        for (var i = 0; i < run.length; ++i) {
+            if (run.charAt(i) === "\u3000") {
+                out += "&emsp;"
+                continue
+            }
+            for (var n = run.charAt(i) === "\t" ? 4 : 1; n > 0; --n) {
+                out += breakable ? " " : "&nbsp;"
+                breakable = false
+            }
+        }
+        return out
+    })
+}
+
+// A macro as an edited one is saved: line breaks as "\n" and the empty lines after its last line
+// left out. The Collector counts every line of a macro (CommunityContent.MacroError), so a final
+// line break would make a 15-line macro one it refuses to copy or publish (audit 2026-12-06, R2b-1).
+function macroText(body) {
+    var lines = String(body === undefined || body === null ? "" : body).replace(/\r\n/g, "\n").split("\n")
+    while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop()
+    return lines.join("\n")
 }
 
 // A reminder has no title of its own (owner, 2026-12-06: a title only repeated the text). The
 // Collector and the shared library still require one, and older versions show it, so the stored
-// title is the body's first sentence: up to the first 。！？；, at most 40 characters (cut after
-// the last comma before that when there is one), whole characters only. A run of spaces or tabs
-// becomes one space and what no single-line field may hold (Match.withoutRefused) is left out, so
-// the Collector takes the title whenever it takes the body.
+// title is the body's first sentence, derived again at every save: up to the first 。！？；, at
+// most 40 characters counted as code points (cut after the last comma before that when there is
+// one), so an emoji is never split (spread counts code points; Array.from counts UTF-16 units in
+// Qt's engine). A run of spaces or tabs becomes one space and what no single-line field may hold
+// (Match.withoutRefused) is left out. A body that leaves nothing is an empty body: the editor
+// refuses it, as the Collector does (empty_body). CommunityContent.ReminderTitle derives the same;
+// tests/Fixtures/shared-calibration/community-text-vectors.json (reminder_title) holds both to it.
 function reminderTitle(body) {
     var lines = String(body === undefined || body === null ? "" : body).split(/\r?\n/)
     var line = ""
     for (var i = 0; i < lines.length && !line; ++i)
         line = Match.withoutRefused(lines[i].replace(/\s+/g, " "), false).trim()
     var end = line.search(/[。！？；!?;]/)
-    var chars = Array.from(end > 0 ? line.slice(0, end) : line)
+    var chars = [...(end > 0 ? line.slice(0, end) : line)]
     if (chars.length > 40) {
         var cut = chars.slice(0, 40)
         var comma = Math.max(cut.lastIndexOf("，"), cut.lastIndexOf(","), cut.lastIndexOf("、"))

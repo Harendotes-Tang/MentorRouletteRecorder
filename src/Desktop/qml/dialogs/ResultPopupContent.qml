@@ -599,7 +599,7 @@ ColumnLayout {
                 compact: !Theme.eorzea
                 enabled: !popup.dialog.busy && !popup.dialog.conflictUnresolved && !popup.dialog.unavailable
                          && !(typeof Runtime.app !== "undefined" && Runtime.app.reflectionSaving === true)
-                text: popup.dialog.submitting ? qsTr("保存中…") : qsTr("完成")
+                text: qsTr("完成") // no 「…」 on a button: busy says it is saving
                 busy: popup.dialog.submitting
                 onClicked: popup.dialog.finish()
             }

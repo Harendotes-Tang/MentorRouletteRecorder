@@ -90,7 +90,11 @@
 `expected_baseline` 与 `baseline_overlap`。目标必须是不同区服的档案，目标档案及未分配记录参与查重。
 采集仍在跟随该记录时拒绝操作。新归属、角色识别标记清除、记录修订和已确认的起始次数扣减在同一事务提交。
 `baseline_overlap` 为 0，或在该场计数且已包含在目标起始次数中时取 1。原抓包会话保留当时识别的区服。
-需要修改副本时，在保存区服和角色后按目标区服的目录修正。
+需要修改副本时，在保存区服和角色后按目标区服的目录修正；同一请求又改副本时以 `ERR_BAD_REQUEST`
+（`mutation.automatic_region.duty_separate`）拒绝。各项拒绝见 [error-codes.md](../contracts/error-codes.md)。
+自动记录的区服是软件识别的事实，因此这次更正置 `manually_corrected = 1`（原区服为 `UNKNOWN` 时除外），记录显示「已修正」；
+同一次保存即使同时回答了待复核，也不显示「已确认」（`review_confirmed`，[data-model.md](data-model.md) §1.2）。
+这条修订不能撤销（见上文）。单条更正不为实时记录让步，记录进行中也照常提交；桌面端随后读取统计时不把这次移动当作达成里程碑。
 
 ## 2. 修订链（append-only revisions）
 
@@ -248,7 +252,8 @@ mentor_runs.revision = 1  ──►  run_revisions(revision=1, change_kind=CREAT
 （已结束的自动记录）或 `BatchMutateRuns` 的 `move_region`（手动补录与导入）一起改动。同区服的角色归属经 `assign_profile` 改动。
 `manually_corrected` 由系统在某次 `CorrectRun` 改动了软件已记下的内容时置 1，且不会因后续操作回退。
 确认待复核记录的结果（`result`、`pending_review`、`contributes_to_goal`）、补上原本为空的职业、副本或进入方式
-（`joined_in_progress` 原为 `null`）、编辑备注都不算更正，不置该标志（`RunMutationRules.OverrulesTheRecord`，见
+（`joined_in_progress` 原为 `null`）、编辑备注、改动角色归属（`profile_id`）都不算更正，不置该标志；改动自动记录由抓包识别的
+区服（`region_assignment`，原区服不是 `UNKNOWN`）算更正（`RunMutationRules.OverrulesTheRecord`，见
 [data-model.md](data-model.md) §1）。
 
 正在进行的记录按字段保护人工更正：后续的自动观察与重启恢复（§9 所述的一次性待复核标记除外）从已有人工修订中读取实际被变更的字段，
@@ -299,7 +304,7 @@ mentor_runs.revision = 1  ──►  run_revisions(revision=1, change_kind=CREAT
   答 `ERR_NOT_FOUND`（`export.selection_changed`，`details` 给出 `requested_count` 与 `matched_count`）。
 - `history_date` 日期筛选同时携带 UTC 时间边界与 `history_from_day` / `history_to_day` 日历日期。
   已知实际或原站时间使用 UTC 边界；仅有原站日期的记录使用日历日期比较，避免负时区筛选遗漏。
-- 历史排序把仅有原站日期的记录按该日在显示时区（设置 › 通用，未选时为本机时区）的第一个时刻排序；这只是查询投影，既不写回游戏字段，也不改变趋势的 UTC 日历分桶。
+- 历史排序把仅有原站日期的记录按该日在显示时区（设置 › 通用，未选时为本机时区）的第一个时刻排序；这只是查询投影，不写回游戏字段。完成趋势按同一显示时区分桶，只有原站日期的记录在趋势中计入该日期（[statistics-definitions.md](statistics-definitions.md) §12.1）。
 
 ## 9. 与“重启后待复核”的关系
 
@@ -344,10 +349,11 @@ result, duration, source, manually_corrected, run_id, content_id, job_id,
 reflection_mood, reflection_text, joined_in_progress, region, game_build
 ```
 
-- `date` 取 `entered_at` 的 `yyyy-MM-dd`；`entered_at` 缺失时依次回退到 `matched_at`、`ended_at`。
-  该列是 **UTC 日历日**，不是本地日。同一行的 `matched_at`、`entered_at`、`ended_at`
-  是完整的 UTC ISO-8601 时间戳，本身没有歧义；但 UTC+8 的用户在当地 22:00 进行的一场，
-  其 `date` 会落在前一天。需要按本地日分组时，应依据这三列自行换算，不要使用 `date`。
+- `date` 取 `entered_at` 在**显示时区**（设置 › 通用，跟随系统时为电脑的时区；以导出时采集服务所用的时区为准）中的
+  `yyyy-MM-dd`；`entered_at` 缺失时依次回退到 `matched_at`、`ended_at`。同一行的 `matched_at`、`entered_at`、`ended_at`
+  仍是完整的 UTC ISO-8601 时间戳。1.10.1-beta.3 及更早版本导出的 `date` 是 **UTC 日历日**：UTC+8 的用户在当地
+  00:00 至 07:59 进行的一场，其 `date` 落在前一天；需要按本地日重新分组这类旧文件时，应依据这三列换算。
+  导入不读取 `date`，新旧文件的查重结果相同。
 - `duration` 为**整数毫秒**，与 `duration_ms` 同值，留空表示未知。
 - `manually_corrected` 取 `0` 或 `1`。
 - `reflection_mood` 取 `good` / `ok` / `bad`，导入来源没有心情时可为 `unknown`；`reflection_text` 为心得正文；

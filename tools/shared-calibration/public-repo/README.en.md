@@ -305,7 +305,7 @@ Both commands change only local files; they take effect after you review the dif
 | `.github/workflows/report-calibration.yml` | Automatic waiting status for ordinary reports, instructions to provide evidence, and persistent prevention of duplicate replies |
 | `.github/ISSUE_TEMPLATE/evidence-calibration.yml`, `template-observation.yml` | Forms for minimal public summaries after preview |
 | `.github/workflows/evidence-calibration.yml` | Automatic evidence intake, quarantine and recovery, candidate archiving, and scheduled catch-up processing |
-| `.github/workflows/mirror-repository.yml` | Synchronizes branches and tags to the GitCode mirror on push, every 30 minutes, and after every run of the publication, evidence, and report workflows |
+| `.github/workflows/mirror-repository.yml` | Synchronizes branches and tags to the GitCode mirror on push, every 30 minutes, and after every run of the four workflows `publish-calibration`, `evidence-calibration`, `report-calibration`, and `publish-community-content` |
 | `evidence-ledger.json`, `evidence-sweep.json` | Bounded evidence replay prevention, latest account positions, epoch reasons, and catch-up cursor; not downloaded by clients |
 | `schemas/`, `candidates/` | Copies of the sole evidence format and of the reminder and macro format, and unsupported candidate drafts |
 | `community/` | Player-contributed duty reminders and macros: `v1/index.json` and `v1/snapshot.json` (downloaded by the app) and `v1/submissions.json` (the submission ledger); see [community/README.md](community/README.md) |
@@ -323,7 +323,8 @@ Both commands change only local files; they take effect after you review the dif
 ## License
 
 - **Scripts, workflows, forms, and `templates/`:** GPL-3.0-or-later, matching the main MentorRecorder project.
-- **Player-submitted data** (`index.json`, `submissions.json`, and calibration codes in version directories):
+- **Player-submitted data** (`index.json`, `submissions.json`, and calibration codes in version directories, as well as
+  `evidence-ledger.json` and `candidates/`, built from submitted evidence summaries and new-region clues):
   [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode). Submitting means agreeing to publish it under this license.
 - **Reminders and macros under `community/`:** each entry is published under CC BY 4.0 or CC BY-SA 4.0, as its author chose when submitting; the license is in the entry's `license` field. They are not CC0.
 

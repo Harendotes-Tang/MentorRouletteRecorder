@@ -130,19 +130,20 @@ public sealed class RunImportTemplateTests : IDisposable
 
     /// <summary>
     /// Audit 2026-11-03 H2-5: the templates carry a 区服 column. 国服 / 繁中服 / 国际服 name the record's region (the
-    /// Traditional spellings too); the Collector leaves a blank cell UNKNOWN, and the Desktop's preview fills it with
-    /// the dashboard's selected region (国服 when none is selected), as the instructions say.
+    /// Traditional spellings too); the Collector leaves a blank cell UNKNOWN, and so a cell reading 未知区服, which is
+    /// treated like a blank one (audit 2026-12-06, H2-2). The Desktop's preview fills both with the region chosen in
+    /// the import dialog (by default the dashboard's selected region, 国服 when none is selected), as the instructions say.
     /// </summary>
     [Fact]
     public void TheRegionColumnNamesTheRecordRegionAndABlankCellLeavesItUnknown()
     {
-        const string csv = "副本,区服\n合成甲,国服\n合成乙,繁中服\n合成丙,国际服\n合成丁,國服\n合成戊,\n";
+        const string csv = "副本,区服\n合成甲,国服\n合成乙,繁中服\n合成丙,国际服\n合成丁,國服\n合成戊,\n合成己,未知区服\n";
         using var database = new TestDatabase();
         var preview = new RunImportService(database.Database, database.Clock).PreviewSource("CSV", text: csv);
-        Assert.Equal(new[] { "CN", "TC", "GLOBAL", "CN", "UNKNOWN" },
+        Assert.Equal(new[] { "CN", "TC", "GLOBAL", "CN", "UNKNOWN", "UNKNOWN" },
             preview["rows"]!.AsArray().Select(row => row!["run"]!["region"]!.GetValue<string>()));
         Assert.Contains("区服 → region：", File.ReadAllText(Template("instructions.txt")), StringComparison.Ordinal);
-        Assert.Contains("留空时按总览所选区服（未选具体区服时为国服）填入，导入前可在预览中修改。",
+        Assert.Contains("留空或填“未知区服”时，按导入窗口所选的区服填入（默认为总览所选区服，未选具体区服时为国服），导入前可在预览中修改。",
             File.ReadAllText(Template("instructions.txt")), StringComparison.Ordinal);
     }
 

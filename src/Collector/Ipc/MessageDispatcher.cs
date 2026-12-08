@@ -294,9 +294,10 @@ public sealed class MessageDispatcher
     }
 
     /// <summary>
-    /// Runs prepared work on the thread pool. The token is checked inside the work: a staged batch
-    /// that the client left before it started is not applied, one already started commits or rolls
-    /// back as a whole, and its receipt answers the retry.
+    /// Runs prepared work on the thread pool. The token is checked once, when the work starts: a
+    /// staged batch that the client left before then is not applied. Nothing cancels it after that
+    /// check, not even while it still waits for the database gate, so it commits or rolls back as a
+    /// whole, and its receipt answers the retry.
     /// </summary>
     private static Task<JsonObject> RunOffLoop(Func<JsonObject> work, CancellationToken cancellationToken) =>
         Task.Run(() =>
@@ -646,10 +647,15 @@ public sealed class MessageDispatcher
     private JsonObject GetDashboardStats(PayloadReader reader)
     {
         reader.RejectUnknown("filter", "trend_granularity", "trend_time_zone");
-        return Wire.Dashboard(_host.Statistics.GetDashboard(
-            RequestParsers.Filter(reader.Object("filter")),
-            RequestParsers.TrendGranularity(reader),
-            RequestParsers.TrendTimeZone(reader)));
+        var filter = RequestParsers.Filter(reader.Object("filter"));
+        var granularity = RequestParsers.TrendGranularity(reader);
+        var calendar = RequestParsers.TrendTimeZone(reader);
+        var dashboard = _host.Statistics.GetDashboard(filter, granularity, calendar.Zone);
+        // A trend zone this Collector cannot resolve costs only the trend's calendar, never the
+        // dashboard: the trend says it fell back to the display zone (audit 2026-12-06, G2-1).
+        return Wire.Dashboard(calendar.Unresolved
+            ? dashboard with { Trend = dashboard.Trend with { TimeZoneUnresolved = true } }
+            : dashboard);
     }
 
     private JsonObject GetResultStats(PayloadReader reader)

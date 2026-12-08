@@ -106,7 +106,8 @@ public sealed record MentorRun
     /// True when the software could not see how this run ended and is waiting for the player to
     /// look at it: crash recovery (docs/state-machine.md section 3.9), an exit with no observable
     /// result (section 3.10), a lost observation, faulted capture or connection before entry or another
-    /// roulette's pop (section 3.3), a lost profile, and imports. The Collector never clears it by itself.
+    /// roulette's pop (section 3.3), a profile lost before entry (once inside the duty a lost profile closes
+    /// the run as UNKNOWN without review, section 3.8), and imports. The Collector never clears it by itself.
     /// </summary>
     public bool PendingReview { get; init; }
 

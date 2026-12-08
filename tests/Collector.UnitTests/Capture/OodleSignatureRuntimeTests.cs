@@ -228,7 +228,7 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
         BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(at + bytes.Length, 4), 0x10);
         File.WriteAllBytes(executable, image);
         WriteDonorProfile(image, "2026.08.05.0000.0000", OodleSignatureProfile.VerifiedStatus,
-            replace: (SignatureType.OodleNetwork1TCP_Train, planted));
+            replace: new[] { (SignatureType.OodleNetwork1TCP_Train, planted) });
 
         // The plain gate would take it: one match, a target inside the file.
         Assert.True(OodleSignaturePattern.TryParse(planted, out var pattern, out _));
@@ -243,6 +243,54 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
         var lines = File.ReadAllLines(logger.CurrentPath);
         Assert.Contains(lines, line => line.Contains("oodle_signature_donor_rejected", StringComparison.Ordinal) &&
             line.Contains("OodleNetwork1TCP_Train is not a call inside code", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.Contains(OodleSignatureRuntime.PatternFallbackSource, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Audit 2026-12-06, A2a-2 (the second half of 11-26 A2-1). Each donor signature must settle on a call of its own:
+    /// two patterns of different lengths that end on the same call inside code each pass every other gate, yet would
+    /// have Machina call one function for two roles. Such a donor is refused, and the built-in table is used instead.
+    /// </summary>
+    [Fact]
+    public void ADonorWhoseTwoSignaturesSettleOnOneCallIsRejected()
+    {
+        var (image, executable) = NativeFixtureAsExecutable();
+        var sections = OodleSignatureRuntime.PeSections(image);
+        var code = sections.First(section => section.Executable && section.RawSize > 0x1000);
+        string? shorter = null;
+        string? longer = null;
+        for (var site = code.RawOffset + code.RawSize / 2; shorter is null && site + 13 < code.RawOffset + code.RawSize; site++)
+        {
+            if (image[site + 8] != 0xe8)
+            {
+                continue;
+            }
+
+            var text = string.Join(' ', image.AsSpan(site, 9).ToArray().Select(b => b.ToString("x2")));
+            Assert.True(OodleSignaturePattern.TryParse(text, out var pattern, out _));
+            var hits = OodleSignaturePattern.FindAll(pattern, image, limit: 2);
+            var target = hits.Count == 1 ? OodleSignaturePattern.ResolveRelativeTarget(image, hits[0], pattern.Length) : null;
+            if (hits.Count == 1 && target is > 0 && target < image.Length &&
+                OodleSignatureDiscovery.IsCallSite(image, sections, site, pattern))
+            {
+                shorter = text;
+                // Four more bytes in front: still exactly one match, ending on the very same call.
+                longer = string.Join(' ', image.AsSpan(site - 4, 13).ToArray().Select(b => b.ToString("x2")));
+            }
+        }
+
+        Assert.NotNull(shorter);
+        WriteDonorProfile(image, "2026.08.05.0000.0000", OodleSignatureProfile.VerifiedStatus,
+            replace: new[] { (SignatureType.OodleNetwork1TCP_Train, shorter!), (SignatureType.OodleNetwork1UDP_Train, longer!) });
+        var options = new CaptureStartOptions(
+            "test", 1, null, null, OodleMode.FfxivTcp, null, executable, Region.Cn, "2026.09.01.0000.0000");
+        using var logger = NewLogger();
+
+        Assert.Null(OodleSignatureRuntime.TryCreate(options, _root.Path, logger));
+
+        var lines = File.ReadAllLines(logger.CurrentPath);
+        Assert.Contains(lines, line => line.Contains("oodle_signature_donor_rejected", StringComparison.Ordinal) &&
+            line.Contains("settles on a call another signature already uses", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, line => line.Contains(OodleSignatureRuntime.PatternFallbackSource, StringComparison.Ordinal));
     }
 
@@ -550,7 +598,7 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
     /// </summary>
     private void WriteDonorProfile(
         byte[] image, string build, string status, bool fit = true,
-        (SignatureType Type, string Pattern)? replace = null)
+        IReadOnlyList<(SignatureType Type, string Pattern)>? replace = null)
     {
         var directory = _root.Combine(OodleSignatureProfile.DirectoryName);
         Directory.CreateDirectory(directory);
@@ -563,9 +611,10 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
             // pair, `e8` for everything else.
             var indirect = type is SignatureType.OodleMalloc or SignatureType.OodleFree;
             string text;
-            if (replace is { } given && given.Type == type)
+            var replaced = replace?.Where(given => given.Type == type).Select(given => given.Pattern).FirstOrDefault();
+            if (replaced is not null)
             {
-                text = given.Pattern;
+                text = replaced;
             }
             else if (fit)
             {

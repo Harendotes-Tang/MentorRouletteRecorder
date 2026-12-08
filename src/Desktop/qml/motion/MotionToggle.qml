@@ -84,9 +84,19 @@ Item {
                        a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
     }
 
-    Behavior on travel { enabled: root.plays; NumberAnimation { id: slide; duration: root.duration; easing.type: Easing.InOutCubic } }
-    Behavior on fill { enabled: root.plays; NumberAnimation { duration: root.duration / 2; easing.type: Easing.OutQuad } }
-    Behavior on shade { enabled: root.plays; NumberAnimation { duration: root.duration * 4 / 3; easing.type: Easing.InOutQuad } }
+    Behavior on travel { id: travelBehavior; enabled: root.plays; NumberAnimation { id: slide; duration: root.duration; easing.type: Easing.InOutCubic } }
+    Behavior on fill { id: fillBehavior; enabled: root.plays; NumberAnimation { duration: root.duration / 2; easing.type: Easing.OutQuad } }
+    Behavior on shade { id: shadeBehavior; enabled: root.plays; NumberAnimation { duration: root.duration * 4 / 3; easing.type: Easing.InOutQuad } }
+    StateGroup {
+        states: State {
+            when: !travelBehavior.enabled && !fillBehavior.enabled && !shadeBehavior.enabled
+            PropertyChanges {
+                root.travel: root.checked ? 1 : 0
+                root.fill: root.checked ? 1 : 0
+                root.shade: root.checked ? 1 : 0
+            }
+        }
+    }
 
     Rectangle {
         id: track

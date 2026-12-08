@@ -22,16 +22,20 @@ FINAL FANTASY is a registered trademark of Square Enix Holdings Co., Ltd.
 
 ## 来源
 
-- 职业与副本类型图标：XIVAPI v2（`manifest.json`、`content_types.json` 记录每个文件的游戏内路径与 sha256）。
+- 职业与副本类型图标：XIVAPI v2（`manifest.json`、`content_types.json` 记录每个文件的游戏内路径、尺寸与字节数）。
 - 状态效果图标：XIVAPI v2 的 `api/asset`（`statuses.json` 记录每个文件的游戏内路径、字节数与 sha256），由 `tools/duty-data-generator/generate.py --status-icons` 生成。
   同一文件中的状态名称为游戏文本：英文与日文取自 XIVAPI v2，简体中文与繁体中文取自
   thewakingsands/ffxiv-datamining-cn 与 ffxiv-datamining-tc。
-- 职能图标：Gamer Escape 的 Dictionary of Icons（`roles/manifest.json`），`allrounder.png` 由本项目合成。
+- 职能图标：坦克、治疗、近战、远程物理、魔法五个取自 XIVAPI v2 的 `api/asset`（`ui/icon/062000/0625xx_hr1.tex`）；
+  `allrounder.png` 由本项目合成，取 Gamer Escape 的 Dictionary of Icons 中 All-Rounder 图标的颜色，叠加 XIVAPI 底板 `062576` 的透明通道。
+  `roles/manifest.json` 记录每个文件的来源、字节数与 sha256，以及合成的决定。
   XIVAPI 与 Gamer Escape 仅为获取途径，不拥有这些素材的版权。
 
 ## 不含图标的构建与自备图标
 
 - CMake 配置时加入 `-DMR_BUNDLE_GAME_ICONS=OFF`，PNG 不编入资源，界面改用文字徽章。
+  状态名称表 `statuses.json` 不含图片，只有游戏文本（与随包的副本数据一样），这样的构建照常编入它，
+  因此自备的状态效果图标也能按其中的 `file` 找到；不放自备图标时，提醒正文中不显示状态效果图标。
 - 本软件优先读取 `%LOCALAPPDATA%\MentorRecorder\icons\` 下与本目录结构相同的 PNG：
 
 ```

@@ -11,10 +11,12 @@
 #include "JobCatalog.h"
 #include "RoleCatalog.h"
 #include "RunFormValidator.h"
+#include "StatisticsController.h"
 
 #include <QDir>
 #include <QGuiApplication>
 #include <QJsonArray>
+#include <QSignalSpy>
 #include <QTest>
 #include <QTimeZone>
 #include <QQmlComponent>
@@ -23,6 +25,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QQuickStyle>
+#include <algorithm>
 #include <memory>
 
 namespace {
@@ -195,6 +198,192 @@ private Q_SLOTS:
         second.reply->succeed({{QStringLiteral("target_baseline"), 1444}, {QStringLiteral("contributing_count"), 1}});
         QCOMPARE(history.regionMigrationPreview().value(QStringLiteral("target_baseline")).toInt(), 1444);
         QVERIFY(!history.supersededRegionPreviewPending());
+    }
+
+    // Moving one automatic record to another region and character (CorrectRun with
+    // region_assignment) raises that character's progress by a completion no duty just
+    // reached: like a batch move, the read after it only primes the milestone (audit
+    // 2026-12-06, I2-1). Wired as AppController wires the two controllers.
+    void aSingleRegionCorrectionReachesNoLap()
+    {
+        ControlledBackend backend;
+        mr::HistoryController history(&backend);
+        mr::StatisticsController statistics(&backend);
+        QObject::connect(&history, &mr::HistoryController::regionMovePendingChanged,
+                         &statistics, &mr::StatisticsController::setHistoryRegionMovePending);
+        QSignalSpy reached(&statistics, &mr::StatisticsController::regionalAchievementMilestoneReached);
+        // Answers every dashboard read still open: CN untouched, GLOBAL at \a progress of 100.
+        const auto answerReads = [&backend](int progress) {
+            const QJsonArray achievements{
+                QJsonObject{{"region", "CN"}, {"goal_count", 2000}, {"baseline_completed_count", 0},
+                            {"achievement_progress", 0}, {"remaining", 2000}},
+                QJsonObject{{"region", "GLOBAL"}, {"goal_count", 100}, {"baseline_completed_count", 0},
+                            {"achievement_progress", progress}, {"remaining", 100 - progress}}};
+            for (qsizetype index = 0; index < backend.calls.size(); ++index) {
+                const QPointer<mr::BackendReply> reply = backend.calls.at(index).reply;
+                if (backend.calls.at(index).type == QLatin1String("GetDashboardStats") && reply && !reply->isFinished())
+                    reply->succeed({{QStringLiteral("achievements"), achievements}});
+            }
+        };
+        statistics.refreshDashboard();
+        answerReads(99);
+
+        QVariantMap record = row(firstId(), 2);
+        record.insert(QStringLiteral("source"), QStringLiteral("AUTO_NETWORK"));
+        record.insert(QStringLiteral("region"), QStringLiteral("CN"));
+        history.selectRun(record);
+        const QVariantMap assignment{{QStringLiteral("region"), QStringLiteral("GLOBAL")},
+                                     {QStringLiteral("profile_id"), 4}, {QStringLiteral("expected_baseline"), 0},
+                                     {QStringLiteral("baseline_overlap"), 0}};
+        history.correctSelectedRun({{QStringLiteral("region_assignment"), assignment}},
+                                   QString::fromUtf8("改正区服"), firstId(), 2);
+        const auto correction = backend.last(QStringLiteral("CorrectRun"));
+        QVERIFY(correction.reply);
+        QVERIFY(correction.payload.value(QStringLiteral("changes")).toObject().contains(QStringLiteral("region_assignment")));
+        QVERIFY(statistics.runMovesSettling());
+
+        record.insert(QStringLiteral("revision"), 3);
+        record.insert(QStringLiteral("region"), QStringLiteral("GLOBAL"));
+        correction.reply->succeed({{QStringLiteral("run_id"), firstId()}, {QStringLiteral("revision"), 3},
+                                   {QStringLiteral("run"), QJsonObject::fromVariantMap(record)}});
+        // Answered: the read that follows (AppController::refreshAll) is still owed.
+        QVERIFY(statistics.runMovesSettling());
+        statistics.refreshDashboard();
+        answerReads(100);
+        QVERIFY(reached.isEmpty());
+        QTRY_VERIFY(!statistics.runMovesSettling());
+
+        // The observation is armed again: a real completion after it is celebrated.
+        statistics.refreshDashboard();
+        answerReads(200);
+        QCOMPARE(reached.size(), 1);
+    }
+
+    // A revision read the Collector put off (ERR_DB_BUSY while a purge or a backup holds the
+    // database) is not an empty chain: it is asked again. A refusal stands as an error until a
+    // reconnect reads the chain once more (audit 2026-12-06, I2-2).
+    void aFailedRevisionReadIsNotAnEmptyChain()
+    {
+        ControlledBackend backend;
+        mr::HistoryController history(&backend);
+        const auto revisionReads = [&backend] {
+            return static_cast<int>(std::ranges::count_if(backend.calls, [](const ControlledBackend::Call &call) {
+                return call.type == QLatin1String("GetRunRevisions");
+            }));
+        };
+        history.selectRun(row(firstId(), 2));
+        QCOMPARE(history.revisionsState(), QStringLiteral("loading"));
+        QCOMPARE(revisionReads(), 1);
+        backend.last(QStringLiteral("GetRunRevisions")).reply->fail(QStringLiteral("ERR_DB_BUSY"),
+                                                                    QString::fromUtf8("数据库正忙"));
+        QCOMPARE(history.revisionsState(), QStringLiteral("loading"));
+        QVERIFY(history.selectedRunRevisions().isEmpty());
+        QTRY_COMPARE(revisionReads(), 2);
+        const QJsonArray chain{
+            QJsonObject{{"revision", 1}, {"actor", "SYSTEM"}},
+            QJsonObject{{"revision", 2}, {"actor", "USER"},
+                        {"changes", QJsonArray{QJsonObject{{"field", "result"}}}}}};
+        backend.last(QStringLiteral("GetRunRevisions")).reply->succeed(
+            {{QStringLiteral("items"), chain},
+             {QStringLiteral("page_info"), QJsonObject{{"page", 1}, {"total", 2}}}});
+        QCOMPARE(history.revisionsState(), QStringLiteral("ready"));
+        QCOMPARE(history.selectedRunRevisions().size(), 2);
+        QVERIFY(history.selectedRunCanUndo());
+
+        history.selectRun(row(secondId(), 2));
+        backend.last(QStringLiteral("GetRunRevisions")).reply->fail(QStringLiteral("ERR_NOT_FOUND"),
+                                                                    QString::fromUtf8("找不到该记录"));
+        QCOMPARE(history.revisionsState(), QStringLiteral("error"));
+        QVERIFY(history.selectedRunRevisions().isEmpty());
+        const int before = revisionReads();
+        Q_EMIT backend.connectionChanged();
+        QCOMPARE(revisionReads(), before + 1);
+        QCOMPARE(history.revisionsState(), QStringLiteral("loading"));
+        backend.last(QStringLiteral("GetRunRevisions")).reply->succeed(
+            {{QStringLiteral("items"), chain},
+             {QStringLiteral("page_info"), QJsonObject{{"page", 1}, {"total", 2}}}});
+        QCOMPARE(history.revisionsState(), QStringLiteral("ready"));
+        QCOMPARE(history.selectedRunRevisions().size(), 2);
+
+        // A read put off every time is asked kRevisionReadAttempts times in all, then stands as an
+        // error: the 1 s retry never turns into an endless poll (review RV-CPP L-3).
+        history.selectRun(row(firstId(), 2));
+        const int first = revisionReads();
+        for (int read = 1; read <= 4; ++read) {
+            QTRY_COMPARE(revisionReads(), first + read - 1);
+            QCOMPARE(history.revisionsState(), QStringLiteral("loading"));
+            backend.last(QStringLiteral("GetRunRevisions")).reply->fail(QStringLiteral("ERR_DB_BUSY"),
+                                                                        QString::fromUtf8("数据库正忙"));
+        }
+        QCOMPARE(history.revisionsState(), QStringLiteral("error"));
+        QTest::qWait(1100);
+        QCOMPARE(revisionReads(), first + 3);
+        QCOMPARE(history.revisionsState(), QStringLiteral("error"));
+    }
+
+    // The detail panel's 修改记录 reads that state: a failed read says so and offers 重试 instead of
+    // 「尚无修改记录。」, which only an answered, empty chain shows (audit 2026-12-06, I2-2).
+    void aFailedRevisionReadSaysSoOnTheDetailPanel()
+    {
+        ControlledBackend backend;
+        mr::AppController app(&backend, nullptr);
+        mr::Formatters formatters; mr::JobCatalog jobs; mr::RoleCatalog roles; mr::RunFormValidator validator;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("App"), &app);
+        engine.rootContext()->setContextProperty(QStringLiteral("Fmt"), &formatters);
+        engine.rootContext()->setContextProperty(QStringLiteral("Jobs"), &jobs);
+        engine.rootContext()->setContextProperty(QStringLiteral("Roles"), &roles);
+        engine.rootContext()->setContextProperty(QStringLiteral("RunForm"), &validator);
+        engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    visible: true; width: 1140; height: 790
+    HistoryPage { objectName: "historyUnderTest"; anchors.fill: parent; detailTab: "revs" }
+})", QUrl());
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        const auto revisionReads = [&backend] {
+            return static_cast<int>(std::ranges::count_if(backend.calls, [](const ControlledBackend::Call &call) {
+                return call.type == QLatin1String("GetRunRevisions");
+            }));
+        };
+        const auto shown = [window](const char *name) {
+            return mrtest::findShownVisualItem(window->contentItem(), QString::fromLatin1(name));
+        };
+
+        app.selectRun(row(firstId(), 2));
+        QTRY_VERIFY(shown("runDetailPanel"));
+        QCOMPARE(app.property("selectedRunRevisionsState").toString(), QStringLiteral("loading"));
+        // Still being read: neither an empty chain nor a failure.
+        QVERIFY(!shown("noRevisionsText"));
+        QVERIFY(!shown("revisionsReadFailed"));
+
+        const int reads = revisionReads();
+        backend.last(QStringLiteral("GetRunRevisions")).reply->fail(QStringLiteral("ERR_NOT_FOUND"),
+                                                                    QString::fromUtf8("找不到该记录"));
+        QCOMPARE(app.property("selectedRunRevisionsState").toString(), QStringLiteral("error"));
+        QTRY_VERIFY(shown("revisionsReadFailed"));
+        QVERIFY(!shown("noRevisionsText"));
+        QVERIFY(mrtest::findVisualItem(shown("revisionsReadFailed"), QStringLiteral("retryRevisionsButton")));
+
+        // 重试 reads the chain again.
+        clickItem(window, shown("retryRevisionsButton"));
+        QTRY_COMPARE(revisionReads(), reads + 1);
+        QCOMPARE(app.property("selectedRunRevisionsState").toString(), QStringLiteral("loading"));
+        QTRY_VERIFY(!shown("revisionsReadFailed"));
+
+        // Answered and empty: only now 尚无修改记录.
+        backend.last(QStringLiteral("GetRunRevisions")).reply->succeed(
+            {{QStringLiteral("items"), QJsonArray{}},
+             {QStringLiteral("page_info"), QJsonObject{{"page", 1}, {"total", 0}}}});
+        QCOMPARE(app.property("selectedRunRevisionsState").toString(), QStringLiteral("ready"));
+        QTRY_VERIFY(shown("noRevisionsText"));
+        QVERIFY(!shown("revisionsReadFailed"));
     }
 
     void initTestCase() {
@@ -498,10 +687,24 @@ ApplicationWindow {
             QCOMPARE(marksOf({{QStringLiteral("source"), QStringLiteral("AUTO_NETWORK")}, {QStringLiteral("revision"), 3},
                               {QStringLiteral("manually_corrected"), true}}),
                      QStringList{QString::fromUtf8("已修正")});
+            // A record whose recognised region was moved is 已修正 (audit 2026-12-06, L1-1). A
+            // row that ever carries both flags shows 已修正 alone: 已确认 says nothing was overruled.
+            QCOMPARE(marksOf({{QStringLiteral("source"), QStringLiteral("AUTO_NETWORK")}, {QStringLiteral("revision"), 2},
+                              {QStringLiteral("manually_corrected"), true}, {QStringLiteral("review_confirmed"), true}}),
+                     QStringList{QString::fromUtf8("已修正")});
             QCOMPARE(marksOf({{QStringLiteral("source"), QStringLiteral("AUTO_NETWORK")}, {QStringLiteral("pending_review"), true},
                               {QStringLiteral("revision"), 2}, {QStringLiteral("joined_in_progress"), true}}),
                      (QStringList{QString::fromUtf8("待复核"), QString::fromUtf8("中途加入")}));
             QVERIFY(marksOf({{QStringLiteral("source"), QStringLiteral("AUTO_NETWORK")}}).isEmpty());
+        }
+        // 迁移区服 greyed for an automatic record points to 手动修正, which changes such a record's
+        // region one record at a time; it no longer says the region cannot change (audit 2026-12-06, K3-1).
+        {
+            auto *moveHint = root->findChild<QObject *>(QStringLiteral("batchMoveRegionHint"));
+            QVERIFY(moveHint);
+            const QString hint = moveHint->property("text").toString();
+            QVERIFY2(hint.contains(QString::fromUtf8("手动修正")), qPrintable(hint));
+            QVERIFY2(!hint.contains(QString::fromUtf8("不能迁移")), qPrintable(hint));
         }
         for (const QString &raw : {QStringLiteral("2024-09-24"), QStringLiteral("2024/9/24"), QStringLiteral("2024.9.24")}) {
             const QVariantMap source{{QStringLiteral("source_recorded_at"), raw}};

@@ -448,6 +448,32 @@ private slots:
         RecordingBackend b; mr::AutomaticRecordingController c(&b); c.refresh(); QCOMPARE(c.state(), "listening");
         QVERIFY(!c.blocked()); QVERIFY(!b.calls.contains("StartCaptureValidation"));
     }
+    // Audit 2026-12-06, I1-2: a screenshot run against the real backend shares the player's
+    // Collector. Its recording poll reads and projects, but never stops the 采证 round running
+    // there nor switches follow-the-game back on, not even on 重试自动记录.
+    void anObserveOnlyControllerNeverWritesToTheCollector() {
+        RecordingBackend b; b.settings["follow_game"] = false;
+        b.validation = QJsonObject{{"active", true}, {"state", "RECORDING"}};
+        mr::AutomaticRecordingController c(&b); c.setObserveOnly(true);
+        c.refresh(); c.retry();
+        QVERIFY(b.calls.contains("GetCaptureValidationStatus")); QVERIFY(b.calls.contains("GetStatus"));
+        QVERIFY(!b.calls.contains("UpdateCaptureSettings")); QVERIFY(!b.calls.contains("StopCaptureValidation"));
+        QVERIFY(c.state() != "listening");
+        // The same controller without the flag writes both, as it always has.
+        RecordingBackend writer; writer.settings["follow_game"] = false;
+        writer.validation = QJsonObject{{"active", true}, {"state", "RECORDING"}};
+        mr::AutomaticRecordingController normal(&writer); normal.refresh();
+        QVERIFY(writer.calls.contains("UpdateCaptureSettings")); QVERIFY(writer.calls.contains("StopCaptureValidation"));
+    }
+    // Audit 2026-12-06, K4-2: DEGRADED is a running capture that has dropped something this session;
+    // its drop counters are cumulative, so it stays DEGRADED while it keeps recording. It is listening,
+    // never 「正在启动自动记录服务」 for the rest of the session.
+    void aDegradedCaptureIsListening() {
+        RecordingBackend b; b.capture["state"] = "DEGRADED"; mr::AutomaticRecordingController c(&b);
+        c.refresh(); QCOMPARE(c.state(), "listening");
+        QVERIFY(!c.message().contains(QString::fromUtf8("正在启动")));
+        QVERIFY(!c.blocked()); QVERIFY(!c.attention());
+    }
     void restoresOnlyFollowAndConfirmsReply() {
         RecordingBackend b; b.settings["follow_game"] = false;
         const auto candidate = b.settings["candidate_validation_enabled"];

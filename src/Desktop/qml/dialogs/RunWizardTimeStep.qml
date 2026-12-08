@@ -415,10 +415,10 @@ ColumnLayout {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: diffTableRow.modelData.a
                                 textFormat: Text.PlainText
-                                color: diffTableRow.modelData.head
-                                       ? Theme.textSecondary
-                                       : Theme.dimColor(Theme.textPrimary)
-                                opacity: diffTableRow.modelData.head ? 1 : Theme.dimOpacity(0.6)
+                                // The value being replaced is quieter by colour and struck
+                                // through, never faded: text at rest keeps full opacity in
+                                // every style (ui-design §6.4; audit 2026-12-06, S3-1).
+                                color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(12)
                                 font.strikeout: !diffTableRow.modelData.head
                                 wrapMode: Text.WordWrap

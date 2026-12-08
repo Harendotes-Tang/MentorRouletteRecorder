@@ -191,29 +191,49 @@ public static class RunMutationRules
     /// field protection that follows from it is a correction in every sense;</item>
     /// <item>how the duty was entered (<c>joined_in_progress</c>) being filled in where the
     /// software never saw a director signal: the old value was null;</item>
-    /// <item>the note, which was never the software's to begin with.</item>
+    /// <item>the note, which was never the software's to begin with;</item>
+    /// <item>the character profile, and the region of a hand-entered or imported run: whose record
+    /// it is, which the player chose. The region of an automatic run is what capture recognised
+    /// (<see cref="RecognisedTheRegion"/>), so moving it is a correction unless it was UNKNOWN.</item>
     /// </list>
-    /// Everything else - a recorded duty, job, time, or a settled outcome changed - is one.
+    /// Everything else - a recorded duty, job, time, region, or a settled outcome changed - is one.
     /// </summary>
     /// <param name="before">The run as stored.</param>
     /// <param name="changes">The diff the correction produces.</param>
     public static bool OverrulesTheRecord(MentorRun before, IReadOnlyList<RunFieldChange> changes)
     {
         ArgumentNullException.ThrowIfNull(before);
-        return OverrulesTheRecord(before.PendingReview, changes);
+        return OverrulesTheRecord(before.PendingReview, RecognisedTheRegion(before), changes);
+    }
+
+    /// <summary>
+    /// True when the run's region is something capture recognised: an automatic run that is not
+    /// imported history. A hand-entered or imported run carries the region the player gave it.
+    /// </summary>
+    /// <param name="run">Run to classify.</param>
+    public static bool RecognisedTheRegion(MentorRun run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return run.Source == RunSource.AutoNetwork && !run.IsImportedHistory;
     }
 
     /// <summary>The same question asked of a stored revision, where only the diff survives.</summary>
     /// <param name="wasPendingReview">Whether the run was pending review before the change.</param>
+    /// <param name="regionRecognised">
+    /// Whether capture recognised the run's region (<see cref="RecognisedTheRegion"/>); the diff does
+    /// not say, so the caller reads it from the run.
+    /// </param>
     /// <param name="changes">The diff the correction produced.</param>
-    public static bool OverrulesTheRecord(bool wasPendingReview, IReadOnlyList<RunFieldChange> changes)
+    public static bool OverrulesTheRecord(
+        bool wasPendingReview, bool regionRecognised, IReadOnlyList<RunFieldChange> changes)
     {
         ArgumentNullException.ThrowIfNull(changes);
         return changes.Any(change => change.Field switch
         {
             // Whose record it is was never something the software recorded about the duty.
             RunFields.ManuallyCorrected or RunFields.Note or RunAuditFields.DutyIdentity or
-                RunFields.ProfileId or RunAuditFields.Region => false,
+                RunFields.ProfileId => false,
+            RunAuditFields.Region => regionRecognised && !IsBlank(change.OldValue),
             RunFields.Result or RunFields.PendingReview or RunFields.ContributesToGoal => !wasPendingReview,
             RunFields.JobId or RunFields.JobName or RunFields.Role or RunFields.ContentId or
                 RunFields.DutyName or RunFields.DutyCategory or RunFields.JoinedInProgress => !IsBlank(change.OldValue),

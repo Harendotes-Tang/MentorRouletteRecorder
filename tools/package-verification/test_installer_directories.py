@@ -39,9 +39,10 @@ UNINSTALL_KEY = (r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
                  r"\{7D5B1C2E-6A3F-4C0B-9E1D-2F8A4B6C9D01}_is1")
 APP_PATH_VALUE = "Inno Setup: App Path"
 NOTE_IMAGES = "note-images"
-# Every folder a released package (1.3.1 through 1.7.3) put directly in {app}. An upgrade over
-# any of them finds these folders in place; if one ever stopped being a known name, that upgrade
-# would be refused. Taken from the packages under artifacts/ on 2026-10-20.
+# Every folder a released package (1.3.1 through 1.10.1-beta.3) put directly in {app}. An upgrade
+# over any of them finds these folders in place; if one ever stopped being a known name, that upgrade
+# would be refused. Taken from the packages under artifacts/ on 2026-10-20 and compared again with
+# every zip there on 2026-12-06. test_installer_note_images.py reads the same set.
 FOLDERS_EARLIER_PACKAGES_SHIPPED = {
     "docs", "generic", "iconengines", "imageformats", "multimedia", "networkinformation", "ocr",
     "platforminputcontexts", "platforms", "protocol-profiles", "qml", "qmltooling", "styles",
@@ -448,16 +449,21 @@ class UpgradeTransactionTests(unittest.TestCase):
 
     def test_the_next_setup_accepts_and_removes_only_a_retired_backup_of_this_installation(self):
         leftover = routine(self.code, "IsLeftoverUpgradeBackup")
-        for part in ("IsRegisteredInstallDir(Dir)", "not IsReparsePoint(Backup)",
-                     "FileExists(AddBackslash(Backup) + UpgradeRetiredMarker)",
+        for part in ("IsRegisteredInstallDir(Dir)", "IsMarkedRetiredBackup(Backup)",
                      "IsSameDacl(DaclOf(Backup), UpgradeBackupSddl)"):
             with self.subTest(part=part):
                 self.assertIn(part, leftover)
+        marked = routine(self.code, "IsMarkedRetiredBackup")
+        for part in ("not IsReparsePoint(Backup)", "FileExists(AddBackslash(Backup) + UpgradeRetiredMarker)"):
+            with self.subTest(part=part):
+                self.assertIn(part, marked)
         remove = routine(self.code, "RemoveLeftoverUpgradeBackup")
-        self.assertLess(remove.index("if not IsLeftoverUpgradeBackup(Dir) then"), remove.index("DelTree("))
+        self.assertLess(remove.index("if not IsLeftoverUpgradeBackup(Dir) then"),
+                        remove.index("DeleteRetiredBackup(Backup)"))
         self.assertIn("CustomMessage('UpgradeBackupInUse')", remove)
         # A partial DelTree deletes the marker first; it is written back before Setup stops.
-        self.assertLess(remove.index("DelTree("), remove.index("MarkUpgradeBackupRetired(Backup)"))
+        delete = routine(self.code, "DeleteRetiredBackup")
+        self.assertLess(delete.index("DelTree("), delete.index("MarkUpgradeBackupRetired(Backup)"))
         protect = routine(self.code, "ProtectInstallDirectory")
         self.assertLess(protect.index("ApplyDacl(Dir, AppDirSddl)"),
                         protect.index("RemoveLeftoverUpgradeBackup(Dir)"))
@@ -466,9 +472,59 @@ class UpgradeTransactionTests(unittest.TestCase):
         self.assertRegex(routine(self.code, "NextButtonClick"),
                          r"DirExists\(AddBackslash\(Dir\) \+ UpgradeBackupName\) and "
                          r"\(not IsLeftoverUpgradeBackup\(Dir\)\)")
-        # Any other folder at that name still stops Setup with the "keep the folder" message.
-        self.assertIn("CustomMessage('UpgradeBackupRemaining')",
+        # Any other folder at that name still stops Setup: a failed restore with the "keep the folder"
+        # message, a retired backup Setup does not recognise with "restart, then run Setup again".
+        self.assertIn("UpgradeBackupStopMessage(AddBackslash(Dir) + FindRec.Name)",
                       routine(self.code, "RefuseUnknownTopLevelDirectories"))
+        stop = routine(self.code, "UpgradeBackupStopMessage")
+        self.assertLess(stop.index("IsMarkedRetiredBackup(Backup)"), stop.index("CustomMessage('UpgradeBackupInUse')"))
+        # RV-T7 (audit 2026-12-06): only a folder with Setup's DACL was scheduled for deletion at restart;
+        # for any other, "restart, then run Setup again" came back after every restart.
+        self.assertRegex(stop, r"if IsMarkedRetiredBackup\(Backup\) and IsSameDacl\(DaclOf\(Backup\), UpgradeBackupSddl\) then\s+"
+                               r"Result := FmtMessage\(CustomMessage\('UpgradeBackupInUse'\)")
+        self.assertLess(stop.index("CustomMessage('UpgradeBackupInUse')"),
+                        stop.index("CustomMessage('UpgradeBackupRemaining')"))
+
+    def test_the_uninstaller_removes_a_retired_backup_so_a_reinstall_before_the_restart_runs(self):
+        # M-5 (audit 2026-12-06): after an upgrade that retired a backup still in use, uninstalling left
+        # it beside note-images. With the uninstall entry gone, a reinstall into the same folder before
+        # the restart no longer recognised it and stopped with the failed-restore message.
+        post = routine(self.code, "CurUninstallStepChanged")
+        post = post[post.index("usPostUninstall"):]
+        self.assertIn("RemoveRetiredBackupOnUninstall(ExpandConstant('{app}'))", post)
+        remove = routine(self.code, "RemoveRetiredBackupOnUninstall")
+        self.assertLess(remove.index("if not IsMarkedRetiredBackup(Backup) then"),
+                        remove.index("DeleteRetiredBackup(Backup)"))
+        # RV-T7 (audit 2026-12-06): the uninstaller checks the DACL the next Setup requires, through
+        # imports the uninstaller can call; UninstallDaclOf is DaclOf line for line.
+        dacl_check = "if not IsSameDacl(UninstallDaclOf(Backup), UpgradeBackupSddl) then"
+        self.assertLess(remove.index("if not IsMarkedRetiredBackup(Backup) then"), remove.index(dacl_check))
+        self.assertLess(remove.index(dacl_check), remove.index("DeleteRetiredBackup(Backup)"))
+        uninstall_dacl = routine(self.code, "UninstallDaclOf")
+        imports = {"UninstallGetNamedSecurityInfoW": "GetNamedSecurityInfoW",
+                   "UninstallConvertSecurityDescriptorToStringSecurityDescriptorW":
+                       "ConvertSecurityDescriptorToStringSecurityDescriptorW",
+                   "UninstallLstrlenW": "lstrlenW", "UninstallLstrcpynW": "lstrcpynW", "UninstallLocalFree": "LocalFree"}
+        same = uninstall_dacl.replace("function UninstallDaclOf(", "function DaclOf(")
+        for name, original in imports.items():
+            with self.subTest(uninstall_import=name):
+                self.assertIn(name + "(", uninstall_dacl)
+                self.assertRegex(self.code, rf"function {name}\([^()]*\)\s*:\s*\w+;\s*"
+                                            rf"external '{original}@\w+\.dll stdcall uninstallonly';")
+            same = same.replace(name + "(", original + "(")
+        self.assertEqual(routine(self.code, "DaclOf"), same)
+        page = routine(self.code, "NextButtonClick")
+        self.assertIn("UpgradeBackupStopMessage(AddBackslash(Dir) + UpgradeBackupName)", page)
+        self.assertNotIn("CustomMessage('UpgradeBackupRemaining')", page)
+        # The uninstaller cannot call a function declared "setuponly" (its DLL is not loaded there).
+        setup_only = set(re.findall(r"function (\w+)\([^()]*\)\s*:\s*\w+;\s*external '[^']*setuponly';", self.code))
+        self.assertIn("GetNamedSecurityInfoW", setup_only)
+        uninstall_calls = "".join(routine(self.code, name) for name in (
+            "RemoveRetiredBackupOnUninstall", "IsMarkedRetiredBackup", "IsReparsePoint", "UninstallDaclOf",
+            "IsSameDacl", "DaclWithoutAutoInheritFlags", "DeleteRetiredBackup", "MarkUpgradeBackupRetired"))
+        for name in sorted(setup_only | {"DaclOf", "ApplyDacl", "IsRegisteredInstallDir"}):
+            with self.subTest(function=name):
+                self.assertNotRegex(uninstall_calls, rf"\b{name}\(")
 
 
 class IsolatedUpgradeTests(unittest.TestCase):
@@ -499,7 +555,9 @@ class IsolatedUpgradeTests(unittest.TestCase):
         code = source[source.index("function IsClearedDirectoryName("):
                       source.index("// The install folder must not be writable")]
         loose_files = routine(pascal_code(), "IsRemovedByInstallDelete")
-        reparse = routine(pascal_code(), "IsReparsePoint")
+        # The DACL comparison sits next to DaclOf, before the code taken below (RV-T7).
+        reparse = ";\n".join(routine(pascal_code(), name) for name in (
+            "IsReparsePoint", "IsMarkedRetiredBackup", "DaclWithoutAutoInheritFlags", "IsSameDacl"))
         deletes = [line for line in installer_sections()["installdelete"] if "{group}" not in line]
         stage = root / "stage"
         (stage / "docs").mkdir(parents=True)
@@ -706,8 +764,8 @@ class IsolatedUpgradeTests(unittest.TestCase):
         strings = "".join(f"  {name} = '{string_constant(code, name)}';\n"
                           for name in ("UpgradeBackupName", "UpgradeRetiredMarker", "UpgradeBackupSddl", "AppDirSddl"))
         routines = "".join(routine(code, name) + ";\n" for name in (
-            "IsReparsePoint", "ApplyDacl", "DaclOf", "DaclWithoutAutoInheritFlags", "IsSameDacl",
-            "IsLeftoverUpgradeBackup"))
+            "IsReparsePoint", "IsMarkedRetiredBackup", "ApplyDacl", "DaclOf", "DaclWithoutAutoInheritFlags",
+            "IsSameDacl", "IsLeftoverUpgradeBackup"))
         # Which DACL each probe folder gets: '' leaves the one it inherited when it was created.
         probes = {"retired": "UpgradeBackupSddl", "users": "AppDirSddl", "inherited": "''"}
         with tempfile.TemporaryDirectory(prefix="mr-inno-dacl-") as directory:

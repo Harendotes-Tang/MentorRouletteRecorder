@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import MentorRecorder 1.0
 import "DutyCommunityMatch.js" as Match
+import "DutyCommunityScope.js" as Scope
 
 // The right pane of 副本提醒与导随宏 while submitting: what becomes public, how it is sent,
 // under which licence. The player confirms here; nothing opens on top of the list.
@@ -201,7 +202,9 @@ ColumnLayout {
         }
         const fields = refusedFields(draft)
         if (fields.length > 0) {
-            const names = fields.map(key => fieldLabels[key]).join(qsTr("、"))
+            // A reminder shows no title: the one named here is what an older version stored.
+            const names = fields.map(key => key === "title" && draft.type === "reminder" ? qsTr("旧版本保存的标题")
+                                                                                         : fieldLabels[key]).join(qsTr("、"))
             return { kind: "characters", login: "",
                      text: qsTr("%1里有看不见的特殊字符，共享库不收，这一项暂不投稿。点「删去看不见的字符」后就能投稿。").arg(names) }
         }
@@ -220,7 +223,9 @@ ColumnLayout {
     /// The fields of \a draft holding a character the library refuses, as the Collector checks
     /// them (CommunityContent.Validate), in the form's order; the form cannot edit 来源 and 标签.
     /// A reminder's title is its body's first sentence (owner, 2026-12-06), so when the body is
-    /// named the hidden title is not named as well.
+    /// named the hidden title is not named as well. A reminder saved here has a title without such
+    /// characters (Scope.reminderTitle); one an older version stored is named as that (problemOf),
+    /// never as 「标题」, a field its form does not have (audit 2026-12-06, R2b-5).
     function refusedFields(draft) {
         const refused = ["title", "body", "boss", "phase", "role", "game_version", "source", "tags"].filter(key =>
             key === "tags" ? !(draft.tags || []).every(tag => Match.validText(tag, false))
@@ -230,13 +235,15 @@ ColumnLayout {
 
     /// 删去看不见的字符: the entry saved with every character the library refuses taken out of
     /// each field - those the form cannot edit (来源, 标签) included - and the submission started
-    /// again with it.
+    /// again with it. A reminder's title is derived from its body again, as at every save of one.
     function removeRefusedCharacters(row) {
         const generation = submissionGeneration
         const content = Object.assign({}, row.content)
         for (const key of ["title", "boss", "phase", "role", "game_version", "source"])
             content[key] = Match.withoutRefused(content[key], false)
         content.body = Match.withoutRefused(content.body, true)
+        if (content.type === "reminder")
+            content.title = Scope.reminderTitle(content.body)
         content.tags = Array.from(new Set((content.tags || []).map(tag => Match.withoutRefused(tag, false))
                                                           .filter(tag => tag.length > 0)))
         store.call("save", { content: content, revision: row.revision, position: row.position, favorite: row.favorite === true },

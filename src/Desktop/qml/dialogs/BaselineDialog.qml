@@ -192,20 +192,41 @@ MotionDialog {
             }
         }
 
-        Text {
-            id: baselineWaitingLabel
-            objectName: "baselineWaitingText"
+        // A read that failed says so, with 重试, instead of turning for good - as on the
+        // overview and in 设置 › 成就 (audit 2026-12-06, K1-1; review RV-QML-1).
+        RowLayout {
             Layout.fillWidth: true
             visible: !dialog.settingsLoaded
-            text: qsTr("正在读取已保存的目标和起始次数，读取完成后才能修改和保存。")
-            color: Theme.textSecondary
-            font.pixelSize: Theme.fs(12)
-            wrapMode: Text.WordWrap
-            leftPadding: baselineWaitingMark.width + 6
-            BusyMark {
-                id: baselineWaitingMark
-                visible: baselineWaitingLabel.visible
-                y: Math.round((baselineWaitingLabel.font.pixelSize * 1.35 - height) / 2)
+            spacing: 8
+
+            Text {
+                id: baselineWaitingLabel
+                objectName: "baselineWaitingText"
+                readonly property bool failed: (Runtime.app.failedAchievementRegions || [])
+                                               .indexOf(Runtime.app.baselineRegion) >= 0
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: failed
+                      ? qsTranslate("SettingsGoalTab", "暂时读不到已保存的目标和起始次数，读到之后才能修改和保存。")
+                      : qsTr("正在读取已保存的目标和起始次数，读取完成后才能修改和保存。")
+                color: failed ? Theme.orangeText : Theme.textSecondary
+                font.pixelSize: Theme.fs(12)
+                wrapMode: Text.WordWrap
+                leftPadding: baselineWaitingMark.visible ? baselineWaitingMark.width + 6 : 0
+                BusyMark {
+                    id: baselineWaitingMark
+                    visible: !baselineWaitingLabel.failed
+                    y: Math.round((baselineWaitingLabel.font.pixelSize * 1.35 - height) / 2)
+                }
+            }
+
+            AppButton {
+                objectName: "baselineRetryButton"
+                visible: baselineWaitingLabel.failed
+                text: qsTranslate("SettingsGoalTab", "重试")
+                busy: Runtime.app.dashboardRetrying === true
+                enabled: !busy
+                onClicked: Runtime.app.retryDashboard()
             }
         }
 
@@ -277,7 +298,8 @@ MotionDialog {
                 objectName: "baselineSaveButton"
                 variant: "primary"
                 enabled: dialog.settingsLoaded && !dialog.saving && !dialog.busy
-                text: dialog.saving ? qsTr("保存中…") : qsTr("保存并开始")
+                // No 「…」 on a button: the turning ring says it is saving.
+                text: qsTr("保存并开始")
                 busy: dialog.saving && !dialog.skipping
                 onClicked: {
                     const parsed = dialog.typedBaseline

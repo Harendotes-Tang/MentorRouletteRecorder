@@ -18,6 +18,9 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     private IReadOnlyCollection<ushort> _listening = Array.Empty<ushort>();
     private long _listeningReadAt = -1;
     private readonly HashSet<(uint, ushort, uint, ushort)> _listedConnections = new();
+
+    /// <summary>The connections the previous tick handed to the buffer; never held back (see <see cref="GameTraffic"/>).</summary>
+    private readonly HashSet<(uint, ushort, uint, ushort)> _passedOn = new();
     private readonly Action _initialize;
     private readonly CancellationTokenSource _cancel = new();
     private readonly ManualResetEventSlim _readerReady = new();
@@ -55,6 +58,14 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
 
     /// <summary>Upper bound on the connections remembered between readings of the listening ports.</summary>
     internal const int MaxListedConnections = 4096;
+
+    /// <summary>
+    /// Failed readings in a row for which a newly listed connection is held back, about a second at
+    /// the decode cadence; after that the last answer serves, so a table that never reads -- one too
+    /// large to read whole -- cannot keep the game's own connections from being claimed.
+    /// </summary>
+    internal const int MaxHeldBackReadings = 20;
+    private int _failedListeningReadings;
     private Thread? _readThread, _decodeThread;
     private int _faulted;
     private bool _disposed;
@@ -196,9 +207,9 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
                 {
                     // Web connections, connections the game's own servers accepted and unconnected
                     // sockets never carry its traffic; claimed, they would count as game connections
-                    // before the player has logged in (2026-12-06).
-                    var rows = _connections();
-                    owned = GameTrafficConnections.Only(rows, ListeningPorts(rows));
+                    // before the player has logged in (2026-12-06). They are not decoded either: a
+                    // connection left out here never reaches a decoder (audit 2026-12-06, A3-2).
+                    owned = GameTraffic(_connections());
                     failedReadings = 0;
                 }
                 catch (Exception) when (++failedReadings < MaxFailedConnectionReadings)
@@ -219,39 +230,70 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     }
 
     /// <summary>
-    /// The game's listening ports, read again every <see cref="ListeningPortsRefreshMs"/> and at
-    /// once when Machina lists a connection this loop has not seen: a server a plugin starts can
-    /// accept its first connection between two readings, and one pump that counts it as the game's
-    /// keeps it counted for the session (review 2026-12-06). Machina's rows are read first, so the
-    /// listener behind a listed connection is already in the table. A read that fails keeps the last
-    /// answer: one unreadable table says nothing about which servers the game runs. Called only on
-    /// the decode thread.
+    /// Machina's rows of this tick that can carry the game's own traffic
+    /// (<see cref="GameTrafficConnections.Only"/>), against the game's listening ports, which are read
+    /// again every <see cref="ListeningPortsRefreshMs"/> and at once when Machina lists a connection
+    /// this loop has not seen: a server a plugin starts can accept its first connection between two
+    /// readings, and one pump that counts it as the game's keeps it counted for the session (review
+    /// 2026-12-06). Machina's rows are read first, so the listener behind a listed connection is
+    /// already in the table. A read that fails keeps the last answer: one unreadable table says
+    /// nothing about which servers the game runs. The connections first listed on a tick whose
+    /// reading failed are held back, though, and the table read again on the next tick, for up to
+    /// <see cref="MaxHeldBackReadings"/> failures in a row: the last answer cannot know the server
+    /// that may have accepted them (audit 2026-12-06, A3-1). Holding one back costs nothing, as the
+    /// buffer keeps an unclaimed stream's prefix for far longer. A connection handed to the buffer
+    /// at the previous tick is never held back, though it is listed as new again once the bounded
+    /// list of seen connections is cleared: the buffer would count a decoding stream unclaimed for a
+    /// second as ended (re-review 2026-12-06, RV-COL-2). Called only on the decode thread.
     /// </summary>
     /// <param name="rows">Machina's rows of this tick.</param>
-    private IReadOnlyCollection<ushort> ListeningPorts(IReadOnlyCollection<TCPConnection> rows)
+    private IReadOnlyCollection<TCPConnection> GameTraffic(IReadOnlyCollection<TCPConnection> rows)
     {
-        var listedNew = false;
+        HashSet<(uint, ushort, uint, ushort)>? listedNow = null;
         foreach (var row in rows)
         {
             if (row.RemoteIP == 0 || row.RemotePort == 0) continue;
             // Forgetting everything only costs one more reading of the table.
             if (_listedConnections.Count >= MaxListedConnections) _listedConnections.Clear();
-            listedNew |= _listedConnections.Add(Identify(row));
+            if (_listedConnections.Add(Identify(row))) (listedNow ??= new()).Add(Identify(row));
         }
 
         var now = Environment.TickCount64;
-        if (!listedNew && _listeningReadAt >= 0 && now - _listeningReadAt < ListeningPortsRefreshMs) return _listening;
-        _listeningReadAt = now;
+        if (listedNow is null && _listeningReadAt >= 0 && now - _listeningReadAt < ListeningPortsRefreshMs)
+            return PassOn(GameTrafficConnections.Only(rows, _listening));
         try
         {
             _listening = _listeningPorts();
+            _failedListeningReadings = 0;
         }
         catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
         {
-            // Kept from the last reading.
+            // A connection handed on at the previous tick is not new to the buffer, even when the list
+            // above was just cleared: holding back a stream that is already decoding would leave it
+            // unclaimed long enough to count as ended (re-review 2026-12-06, RV-COL-2).
+            listedNow?.ExceptWith(_passedOn);
+            if (listedNow is { Count: > 0 } && ++_failedListeningReadings < MaxHeldBackReadings)
+            {
+                // Listed again as new on the next tick, which reads the table again.
+                HashSet<(uint, ushort, uint, ushort)> heldBack = listedNow;
+                _listedConnections.ExceptWith(heldBack);
+                return PassOn(GameTrafficConnections.Only(
+                    rows.Where(row => !heldBack.Contains(Identify(row))).ToArray(), _listening));
+            }
         }
 
-        return _listening;
+        _listeningReadAt = now;
+        return PassOn(GameTrafficConnections.Only(rows, _listening));
+    }
+
+    /// <summary>Remembers what this tick hands to the buffer, for the next tick's hold-back.</summary>
+    /// <param name="owned">The connections handed to the buffer.</param>
+    /// <returns><paramref name="owned"/>.</returns>
+    private IReadOnlyCollection<TCPConnection> PassOn(IReadOnlyCollection<TCPConnection> owned)
+    {
+        _passedOn.Clear();
+        foreach (var connection in owned) _passedOn.Add(Identify(connection));
+        return owned;
     }
 
     private static (uint, ushort, uint, ushort) Identify(TCPConnection connection) =>

@@ -142,7 +142,7 @@ public static class RunAuditFields
 {
     /// <summary>Complete content/territory/provenance tuple, encoded as a JSON string.</summary>
     public const string DutyIdentity = "duty_identity";
-    /// <summary>Record region as changed by a batch migration.</summary>
+    /// <summary>Record region as changed by a batch migration or by correcting one automatic run's region.</summary>
     public const string Region = "region";
 }
 

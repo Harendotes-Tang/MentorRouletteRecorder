@@ -570,6 +570,36 @@ public sealed class HistoryRetentionTests
         Assert.Equal(targets.Length, f.Mutations.BatchMutateRuns(command, selections.RequireStaged).ChangedCount);
     }
 
+    /// <summary>
+    /// Audit 2026-12-06, H1a-1. Correcting one automatic record's region runs the duplicate scan of a region
+    /// move, but it is one short unit of work, not a batch: while a live-capture write waits it still applies,
+    /// instead of giving way and being refused with 「这次批量操作没有执行」.
+    /// </summary>
+    [Fact]
+    public void CorrectingOneAutomaticRecordsRegionDoesNotGiveWayLikeABatch()
+    {
+        using var f = new Fixture();
+        var run = TestDatabase.Run(source: RunSource.AutoNetwork) with { ProfileId = f.Db.CurrentProfile() };
+        var target = f.Db.CurrentProfile(Region.Tc);
+        f.Db.Database.RunInTransaction(tx =>
+        {
+            f.Runs.Insert(run, tx);
+            new RunRevisionRepository(f.Db.Database).Append(new RunRevision
+            {
+                RevisionId = Id(), RunId = run.RunId, Revision = 1, ChangedAtUtc = run.CreatedAtUtc,
+                ChangeKind = ChangeKind.CreateAuto, Actor = RevisionActor.System, Changes = [],
+            }, tx);
+        });
+        var command = new CorrectRunCommand(Id(), run.RunId, 1, "核对实际区服", new RunChangeSet(),
+            new RunRegionMigration(Region.Tc, target, 0, 0));
+
+        var corrected = WhileALiveCaptureWriteWaits(f.Db.Database, () => f.Mutations.CorrectRun(command).Run!);
+
+        Assert.Equal(Region.Tc, corrected.Region);
+        Assert.Equal(target, corrected.ProfileId);
+        Assert.Equal(Region.Tc, f.Runs.Get(run.RunId)!.Region);
+    }
+
     [Fact]
     public void AStagedBatchIsRefusedWhileARunIsBeingRecorded()
     {
@@ -610,25 +640,29 @@ public sealed class HistoryRetentionTests
         return (long)command.ExecuteScalar()!;
     }
 
+    /// <summary>What <paramref name="work"/> threw, run as <see cref="WhileALiveCaptureWriteWaits{T}"/> runs it.</summary>
+    private static CollectorException RefusedWhileALiveCaptureWriteWaits(SqliteDatabase database, Action work) =>
+        WhileALiveCaptureWriteWaits(database, () => Assert.Throws<CollectorException>(work));
+
     /// <summary>
     /// Holds the database gate on this thread while a live-capture write waits for it on another, for longer
     /// than the yield threshold, then runs <paramref name="work"/> under the same (reentrant) gate and returns
-    /// what it threw. The waiting write completes once the gate is free.
+    /// its answer. The waiting write completes once the gate is free.
     /// </summary>
-    private static CollectorException RefusedWhileALiveCaptureWriteWaits(SqliteDatabase database, Action work)
+    private static T WhileALiveCaptureWriteWaits<T>(SqliteDatabase database, Func<T> work)
     {
         Thread? writer = null;
-        var refusal = database.Read(_ =>
+        var answer = database.Read(_ =>
         {
             writer = new Thread(() => database.RunLiveCaptureTransaction(_ => { })) { IsBackground = true };
             writer.Start();
             Assert.True(SpinWait.SpinUntil(() => database.IsLiveCaptureWaiting, TimeSpan.FromSeconds(10)));
             Thread.Sleep(SqliteDatabase.LiveCaptureYieldAfterMs + 50);
-            return Assert.Throws<CollectorException>(work);
+            return work();
         });
         Assert.True(writer!.Join(TimeSpan.FromSeconds(10)));
         Assert.False(database.IsLiveCaptureWaiting);
-        return refusal;
+        return answer;
     }
 
     private readonly Xunit.Abstractions.ITestOutputHelper _output;

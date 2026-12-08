@@ -201,7 +201,8 @@ set_tests_properties(MentorRecorderHistoryImageCleanupController
 # CharacterProfilePages: 角色档案 on the overview, the history and 设置 › 成就 of the shipping window -
 #   unchanged for one character; switching, editing and moving records with a second.
 # DutyCommunity: 副本提醒与导随宏 on the shipping window - blank states, examples, the editor and directory.
-# DutyCommunityLibrary: its shared library tab - folding alike entries, the job filter.
+# DutyCommunityLibrary: its shared library tab - folding alike entries, the job filter, the maintainer review,
+#   shared text shown as written and the status catalogue.
 # DutyCommunitySubmission: the publishing pane, its revision checks and the exact batch that is sent.
 # DutyCommunityInteraction: refused entries, retryable refusals, late answers, the star and focus across
 #   rebuilds, and the mock answering the local actions as the Collector does.
@@ -237,18 +238,20 @@ endforeach()
 # CharacterProfiles: 角色档案 through Runtime.app against the MockBackend - visibility, per-profile
 #   progress, baselineProfileId, 改到角色 and the finished-run announcement.
 # OverlayDutyNotes: the float's 提醒与宏 module and its 攻略 button.
+# DashboardLoadState: the overview's own read - trend calendar, a failed read, the regions whose
+#   achievement read failed and 重试 (split from AchievementProgress).
 # The float switches the real interface language in place, so the shipping catalogues are
 # compiled into this executable instead of silently falling back to Chinese when
 # LanguageManager cannot find the application's resource.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopStatisticsTests
     SUITES StatsRowsModel StatisticsOverlay StatisticsOverlayRange DungeonComposition DungeonChartDisplay AchievementProgress
-           CharacterProfiles OverlayDutyNotes
+           DashboardLoadState CharacterProfiles OverlayDutyNotes
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 mr_desktop_test_translations(MentorRecorderDesktopStatisticsTests
     LRELEASE_TARGET MentorRecorderStatisticsTestTranslations RESOURCE statistics_test_i18n FOLDER statistics-i18n
     LANGUAGES en ja zh_TW)
-foreach(suite IN ITEMS StatsRowsModel StatisticsOverlay StatisticsOverlayRange AchievementProgress
+foreach(suite IN ITEMS StatsRowsModel StatisticsOverlay StatisticsOverlayRange AchievementProgress DashboardLoadState
                        CharacterProfiles OverlayDutyNotes)
     mr_desktop_suite_test(MentorRecorderDesktopStatisticsTests ${suite})
 endforeach()

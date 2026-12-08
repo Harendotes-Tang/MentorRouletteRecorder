@@ -105,6 +105,10 @@ public static partial class CollectorTexts
     public static UserText CalibrationDiscardEvidenceBusy() =>
         new("calibration.discard.evidence_busy", "没能清空校准进度：保存校准进度的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。");
 
+    /// <summary><c>calibration.discard.shared_records</c>: 校准进度已清空，但共享校准的设置（包括「改为本机校准」）没能一起重置：保存它的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。</summary>
+    public static UserText CalibrationDiscardSharedRecords() =>
+        new("calibration.discard.shared_records", "校准进度已清空，但共享校准的设置（包括「改为本机校准」）没能一起重置：保存它的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。");
+
     /// <summary><c>calibration.discard.stage_files</c>: 部分副本阶段校准文件未能删除。请稍后再次清空校准进度。</summary>
     public static UserText CalibrationDiscardStageFiles() =>
         new("calibration.discard.stage_files", "部分副本阶段校准文件未能删除。请稍后再次清空校准进度。");
@@ -141,10 +145,6 @@ public static partial class CollectorTexts
     public static UserText CalibrationEventFinderRequest(string roulette) =>
         new("calibration.event.finder_request", "开始排队：{roulette}", UserTextArg.Roulette("roulette", roulette));
 
-    /// <summary><c>calibration.event.login</c>: 检测到区域加载</summary>
-    public static UserText CalibrationEventLogin() =>
-        new("calibration.event.login", "检测到区域加载");
-
     /// <summary><c>calibration.event.pop</c>: 匹配弹窗：{roulette}</summary>
     public static UserText CalibrationEventPop(string roulette) =>
         new("calibration.event.pop", "匹配弹窗：{roulette}", UserTextArg.Roulette("roulette", roulette));
@@ -168,6 +168,10 @@ public static partial class CollectorTexts
     /// <summary><c>calibration.event.zone_duty</c>: 切换区域：进入副本 {duty}</summary>
     public static UserText CalibrationEventZoneDuty(string duty) =>
         new("calibration.event.zone_duty", "切换区域：进入副本 {duty}", UserTextArg.Duty("duty", duty));
+
+    /// <summary><c>calibration.event.zone_load</c>: 检测到区域加载</summary>
+    public static UserText CalibrationEventZoneLoad() =>
+        new("calibration.event.zone_load", "检测到区域加载");
 
     /// <summary><c>calibration.evidence_hash_invalid</c>: code_sha256 必须是 64 位小写十六进制。</summary>
     public static UserText CalibrationEvidenceHashInvalid() =>
@@ -421,9 +425,9 @@ public static partial class CollectorTexts
     public static UserText CaptureHintNoOwnership() =>
         new("capture.hint.no_ownership", "看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。");
 
-    /// <summary><c>capture.hint.no_packets</c>: 当前监听路径没有收到游戏流量。请在「捕获诊断」重新检测网络路径；仍无法恢复时，请导出诊断报告。</summary>
+    /// <summary><c>capture.hint.no_packets</c>: 当前监听路径没有收到游戏流量。请在「捕获诊断」点「重新检测网卡」，重新检测网络路径；仍无法恢复时，请导出诊断报告。</summary>
     public static UserText CaptureHintNoPackets() =>
-        new("capture.hint.no_packets", "当前监听路径没有收到游戏流量。请在「捕获诊断」重新检测网络路径；仍无法恢复时，请导出诊断报告。");
+        new("capture.hint.no_packets", "当前监听路径没有收到游戏流量。请在「捕获诊断」点「重新检测网卡」，重新检测网络路径；仍无法恢复时，请导出诊断报告。");
 
     /// <summary><c>capture.hint.path_recovering</c>: 正在自动寻找可读取的游戏网络路径，请稍候；暂时无需操作。</summary>
     public static UserText CaptureHintPathRecovering() =>
@@ -537,9 +541,9 @@ public static partial class CollectorTexts
     public static UserText CaptureStartFailed() =>
         new("capture.start.failed", "启动抓包失败，详情见本机诊断日志。");
 
-    /// <summary><c>capture.start.game_not_running</c>: 未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动并登录游戏后重试。</summary>
+    /// <summary><c>capture.start.game_not_running</c>: 未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动游戏后重试，停在标题画面即可，不用先登录。</summary>
     public static UserText CaptureStartGameNotRunning() =>
-        new("capture.start.game_not_running", "未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动并登录游戏后重试。");
+        new("capture.start.game_not_running", "未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动游戏后重试，停在标题画面即可，不用先登录。");
 
     /// <summary><c>capture.start.monitor_failed</c>: 启动抓包监视器失败，抓包未开始。详情见本机诊断日志。</summary>
     public static UserText CaptureStartMonitorFailed() =>

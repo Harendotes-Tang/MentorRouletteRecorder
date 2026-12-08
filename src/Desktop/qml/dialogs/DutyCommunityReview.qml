@@ -71,8 +71,13 @@ MotionDialog {
         }
     }
 
+    // An entry listed under the status a finished run gave it, before the library shows that, is not
+    // sent again: the snapshot still holds its old status and revision, so the target would be the
+    // opposite of the button and the workflow would refuse the revision (audit 2026-12-06, R2b-3).
+    // It can be changed once the library shows the run's result.
     function submit() {
-        if (!current || !configured || !store.online || busy || awaitingRun || currentAwaitingPublication)
+        if (!current || !configured || !store.online || busy || awaitingRun || currentAwaitingPublication
+                || settledOnly(current))
             return
         const target = current.status === "community" ? "verified" : "community"
         submission = { id: current.id, revision: current.revision, target_status: target }
@@ -401,7 +406,7 @@ MotionDialog {
                         variant: "primary"
                         text: pane.filter === "community" ? qsTr("标记为已核验") : qsTr("改为未核验")
                         enabled: !!pane.current && pane.configured && pane.store.online && !pane.busy
-                            && !pane.awaitingRun && !pane.currentAwaitingPublication
+                            && !pane.awaitingRun && !pane.currentAwaitingPublication && !pane.settledOnly(pane.current)
                         // pane.busy also covers a run query; only the dispatch is this button's.
                         busy: pane.busy && pane.reviewOutcome === "review_submitting"
                         onClicked: pane.submit()

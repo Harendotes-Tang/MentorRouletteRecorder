@@ -101,8 +101,17 @@ Item {
     implicitHeight: header.height + 8 + barHeight + 8 + total * rowHeight
 
     Behavior on shownRatio {
+        id: barGlide
         enabled: root.animated && root.presentable && root.barDuration > 0
         NumberAnimation { duration: root.barDuration; easing.type: Easing.OutCubic }
+    }
+    // Disabling a Behavior alone leaves its running animation going; the
+    // still state puts the bar at its end at once.
+    StateGroup {
+        states: State {
+            when: !barGlide.enabled
+            PropertyChanges { root.shownRatio: root.ratio }
+        }
     }
 
     Item {
@@ -168,6 +177,9 @@ Item {
                 Accessible.name: root.items[row.index] ? String(root.items[row.index].text) : ""
                 Accessible.checkable: true
                 Accessible.checked: row.done
+                // The keyboard stays on the list; the row the keys act on is
+                // the one reported as focused.
+                Accessible.focused: root.activeFocus && root.focusIndex === row.index
                 Accessible.onPressAction: if (root.interactive) root.toggle(row.index)
                 Accessible.onToggleAction: if (root.interactive) root.toggle(row.index)
 
@@ -182,6 +194,14 @@ Item {
                 }
 
                 Component.onCompleted: { strike = done ? 1 : 0; ready = true }
+                // Hidden or with motion switched off mid-change: the strike
+                // and the box go to their end at once.
+                readonly property bool plays: root.animated && root.presentable
+                onPlaysChanged: if (!plays) {
+                    strikeIn.stop(); strikeOut.stop(); pop.stop()
+                    box.scale = 1
+                    strike = done ? 1 : 0
+                }
                 onDoneChanged: {
                     strikeIn.stop(); strikeOut.stop(); pop.stop()
                     box.scale = 1
@@ -257,7 +277,11 @@ Item {
                     font.pixelSize: root.textSize
                     // A state colour, not a fade: the text stays in place.
                     color: row.done && row.strike > 0.5 ? root.doneTextColor : root.textColor
-                    Behavior on color { enabled: root.animated && root.presentable; ColorAnimation { duration: 160 } }
+                    Behavior on color { id: labelTint; enabled: root.animated && root.presentable; ColorAnimation { duration: 160 } }
+                    states: State {
+                        when: !labelTint.enabled
+                        PropertyChanges { label.color: row.done && row.strike > 0.5 ? root.doneTextColor : root.textColor }
+                    }
                 }
 
                 MouseArea {

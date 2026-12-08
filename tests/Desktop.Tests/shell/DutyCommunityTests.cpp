@@ -558,14 +558,15 @@ void DutyCommunityTests::communityEditorSaysWhyASaveIsRefused()
     QCOMPARE(saved.count(), 0);
     QCOMPARE(problem("dutyCommunityEditorBodyProblem"), s("第 1 行太长：游戏里一行宏最多 180 个字节，大约 60 个汉字"));
     QVERIFY(!field("dutyCommunityEditorRefusal"));
-    // Sixteen short lines of 101 characters: 1616 in all.
+    // Sixteen short lines of 101 characters: 1615 in all as saved, the final line break left out
+    // (audit 2026-12-06, R2b-1).
     QString longBody;
     for (int line = 0; line < 16; ++line)
         longBody += QStringLiteral("/p ") + QString(97, QLatin1Char('a')) + QLatin1Char('\n');
     body->setProperty("text", longBody);
     QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
     QCOMPARE(saved.count(), 0);
-    QCOMPARE(problem("dutyCommunityEditorBodyProblem"), s("正文最多 1600 字，现在有 1616 字"));
+    QCOMPARE(problem("dutyCommunityEditorBodyProblem"), s("正文最多 1600 字，现在有 1615 字"));
     // A right-to-left override would show the title in another order than it is stored.
     body->setProperty("text", QStringLiteral("/p ok"));
     field("dutyCommunityEditorTitle")->setProperty("text", QStringLiteral("ok") + QChar(0x202E) + QStringLiteral("cba"));
@@ -962,6 +963,18 @@ void DutyCommunityTests::communityTextRulesMatchThePublisher()
                  qPrintable(item.at(0).toString() + (item.at(1).toBool() ? QStringLiteral(" (multi-line)")
                                                                           : QStringLiteral(" (single line)"))));
     }
+    // A reminder's stored title, derived from its body as the Collector derives it
+    // (CommunityContent.ReminderTitle): code points, never half an emoji (audit 2026-12-06, R2a-1).
+    QFile scope(QStringLiteral(MR_DESKTOP_QML_DIR "/dialogs/DutyCommunityScope.js"));
+    QVERIFY(scope.open(QIODevice::ReadOnly));
+    const QString scopeSource = QString::fromUtf8(scope.readAll()).replace(QStringLiteral(".pragma library"), QString())
+        .replace(QStringLiteral(".import \"DutyCommunityMatch.js\" as Match"), QStringLiteral("var Match = this;"));
+    const QJSValue scoped = engine.evaluate(scopeSource);
+    QVERIFY2(!scoped.isError(), qPrintable(scoped.toString()));
+    const QJsonArray titles = vectors.value(QStringLiteral("reminder_title")).toArray();
+    QVERIFY(!titles.isEmpty());
+    for (const QJsonValue &value : titles)
+        QCOMPARE(call("reminderTitle", {value.toArray().at(0).toString()}).toString(), value.toArray().at(1).toString());
 }
 
 MR_DESKTOP_TEST_SUITE(DutyCommunity)

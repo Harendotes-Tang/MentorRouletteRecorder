@@ -82,6 +82,7 @@ protocol-profiles/
   "mentor_roulette_id": 42,                  // UNSUPPORTED 时必须为 null
   "compatibility_status": "SYNTHETIC",       // VERIFIED | CANDIDATE | UNSUPPORTED | SYNTHETIC
   "match_window_seconds": 45,                // 可选，默认 45
+  "obfuscated_opcodes": [],                  // 可选；客户端会混淆的 opcode，见 §3.6
 
   "messages": [
     {
@@ -293,6 +294,26 @@ protocol-profiles/
   `messages` 仍为空。它只决定「第二轮」卡片上预填的内容和证据文件中 `round_report.guessed` 的值，
   是否正确由玩家核对、维护者离线确认，之后才可能写成正式档案里带证据的字段。
 
+### 3.6 客户端混淆的 opcode：`obfuscated_opcodes`
+
+可选的 `obfuscated_opcodes` 列出该客户端版本已知会混淆其内容的 opcode（0–65535 的整数，最多 256 个）。
+本项目从不解混淆：这份列表只把"记录所需的报文不在混淆之列"这一前提写成可校验的数据。
+列表只能来自对使用者本人客户端程序的离线提取，或使用者在本机的核实，不得抄自第三方。
+随包档案目前都不声明它，本机校准与共享校准写出的档案也不带这一字段。
+
+- **加载时**：同一个 opcode 既列入本表、又在 `messages` 中被任一消息声明（不论方向）时，整份档案被拒绝
+  （`E_PROFILE_OBFUSCATED_MESSAGE`，`validate.py` 同样拒绝）。`hypotheses` 不受此限。
+- **解析时**：报文的 opcode 列入本表（不论方向）时，解析器直接拒绝这条报文，记为 `E_PROFILE_UNSUPPORTED`
+  （"the profile declares this opcode as obfuscated by the client"）：计一次解析失败（`parse_fail`），
+  进入错误环并写入 `parser_errors`（§9），不产生任何事件。档案没有声明的其他 opcode 只计入 `ignored`，列入本表的 opcode 不在此列。
+- **先于按内容识别**：这一检查在 §12 的通关结算与 §13 的副本开始宣布、剩余时间之前进行。
+  承载这些内容的 opcode 一旦列入本表，它们不再被识别：通关不再由结算给出，离开副本的记录以 `UNKNOWN` 收尾并标记待复核
+  （[state-machine.md](state-machine.md) §3.10），该 opcode 上的每一条报文都计为解析失败。
+  §14 的登录报文识别不经过解析器，不受影响。
+- **候选观察**：候选档案（§3.5）的观察跳过列入本表的 opcode，研究白名单也不保存它们的负载。
+- **副本阶段跟踪**（§15）：某个副本的跟踪器原样使用的 opcode 有任一列入本表时，该副本不启用阶段跟踪；
+  在更新的版本上重新学习时不采用列入本表的 opcode，已保存的映射含有这类 opcode 时不使用，改为重新学习。
+
 ## 4. `profile_sha256` 与规范化 JSON
 
 `profile_sha256` 是**移除该字段之后**对文档做规范化，再取 SHA-256 的结果。
@@ -357,7 +378,7 @@ python tools/protocol-profile-validator/validate.py --stamp protocol-profiles/**
 | `VERIFIED` | 所有被使用的常量都有证据 | **唯一**允许自动记录的状态。随包档案与本机校准写出的档案（§11）同等对待 |
 | `CANDIDATE` | opcode 或结构假设，尚未完成真机字段验证 | 默认不加载；显式候选模式可观察 hypotheses；正式解析始终 fail-closed |
 | `UNSUPPORTED` | 该区服 / 该版本没有可用档案 | fail-closed；且**不得声明任何消息**，`mentor_roulette_id` 必须为 `null` |
-| `SYNTHETIC` | 为离线测试编造 | 只有显式传入路径（`--profile` / `--replay-decoded`）时才会被加载；实时采集选择档案时，必须显式启用 `allow_synthetic` 才会将其纳入选择范围 |
+| `SYNTHETIC` | 为离线测试编造 | 只有显式传入路径（`--profile` / `--replay-decoded`）时才会被加载；实时采集选择档案时不纳入选择范围（只有回放工具与测试让选择器接受合成档案） |
 | `AMBIGUOUS` | **不是**档案里的取值 | 同类别的两份档案声明同一个 `region` + `game_build` 时两份都拒绝；正式与候选类别分别检查 |
 
 `AMBIGUOUS` 被有意设计为互相否决。按文件名、修改时间或 `compatibility_status`
@@ -373,7 +394,8 @@ python tools/protocol-profile-validator/validate.py --stamp protocol-profiles/**
 3. `profile_sha256` 等于规范化文档的哈希（§4）；
 4. 身份规则：`profile_id` = 文件名主干、`region` = 目录、`SYNTHETIC` 位置正确；
 5. 消息规则：消息名不重复、`(direction, opcode)` 不重复、长度规则唯一、
-   字段名不重复、字段不越界、必需字段齐全、`DUTY_RESULT.victory_values` 非空；
+   字段名不重复、字段不越界、必需字段齐全、`DUTY_RESULT.victory_values` 非空、
+   列入 `obfuscated_opcodes` 的 opcode 不声明为消息（`E_PROFILE_OBFUSCATED_MESSAGE`，§3.6）；
 6. 状态规则（§6）；
    候选同时检查 hypotheses 名称/身份唯一和长度规则，禁止混入其他状态；
 7. `fixtures[]` 中**存在**的文件必须匹配其 SHA-256（不匹配 → 拒绝）；
@@ -397,6 +419,8 @@ python tools/protocol-profile-validator/validate.py [--stamp] <file>...
 > 被 `--validate-profile` 接受。其余几处（重复的 JSON 键、UTF-8 BOM、非法 UTF-8 字节）与逐条比较见
 > [`../tools/protocol-profile-validator/README.md`](../tools/protocol-profile-validator/README.md)
 > 的「两份实现的已知差异」。仓库中的档案都位于规定目录下，两侧结论一致。
+> 此外，`calibration.finder_request.roulette_field` 的名称不是 `roulette_id` 时，`validate.py` 拒绝整份档案，
+> Collector 照常加载，只是不把它用作校准模板（§11.1）。
 
 ## 8. 档案选择与版本识别
 
@@ -435,7 +459,7 @@ python tools/protocol-profile-validator/validate.py [--stamp] <file>...
 | `E_LEN_MISMATCH` | 报文体长度不满足声明的长度规则 |
 | `E_OFFSET_OOB` | 某个字段会读到报文体之外 |
 | `E_FIELD_CONSTRAINT` | 字段值落在 `constraints` 之外。**`role: "selector"` 的字段除外**：它不命中只计入 `ignored`，不进环、不落库（§3.4） |
-| `E_PROFILE_UNSUPPORTED` | 当前没有可用档案，什么都不解析 |
+| `E_PROFILE_UNSUPPORTED` | 当前没有可用档案，什么都不解析；或报文的 opcode 列入了档案的 `obfuscated_opcodes`（§3.6），这条报文被拒绝 |
 | `E_INTERNAL` | 解析器自身出错（已捕获并计数，**绝不抛给抓包线程**） |
 
 失败**只计数**，绝不记录报文内容，未知 opcode 同样如此。
@@ -476,9 +500,9 @@ UI 相应地显示"协议不受支持"或"协议解析异常"。
 | 字段 | 含义 |
 |---|---|
 | `finder_request.direction` / `expected_length` | 玩家点选随机任务时客户端发出的那条报文的方向与精确长度 |
-| `finder_request.roulette_field` | 其中轮盘编号所在的字段（普通字段定义；类型必须是 `u8`、`u16` 或 `u32`，否则为 `E_PROFILE_CALIBRATION_FIELD`；越界为 `E_PROFILE_FIELD_OOB`。`name` 不作检查，随包模板写作 `roulette_id`） |
+| `finder_request.roulette_field` | 其中轮盘编号所在的字段（普通字段定义；类型必须是 `u8`、`u16` 或 `u32`，否则为 `E_PROFILE_CALIBRATION_FIELD`；越界为 `E_PROFILE_FIELD_OOB`）。`name` 必须是 `roulette_id`：按排本推断的档案以这个字段作为 `CONTENT_FINDER_POP` 唯一的字段，而该消息必须带 `roulette_id`（§3.1）。`validate.py` 拒绝其他名称；Collector 照常加载这份档案，但不把它用作模板（`CalibrationTemplate.From`） |
 | `finder_reply_max_ms` | 服务器回执（形状与 `CONTENT_FINDER_POP` 相同、回传同一编号；声明了 `finder_reply` 时为该形状）最晚多久到达 |
-| `finder_reply`（可选） | 回执与匹配通知是两条不同报文时，回执自己的形状：`direction`、`expected_length` 与 `roulette_field`（检查同 `finder_request.roulette_field`），以及可选的 `player_job`。缺省时回执就是 `CONTENT_FINDER_POP` 的另一种状态（国服） |
+| `finder_reply`（可选） | 回执与匹配通知是两条不同报文时，回执自己的形状：`direction`、`expected_length` 与 `roulette_field`（类型与越界检查同 `finder_request.roulette_field`，名称不作要求），以及可选的 `player_job`。缺省时回执就是 `CONTENT_FINDER_POP` 的另一种状态（国服） |
 | `finder_reply.player_job` | 为 `true` 时表示回执同时就是模板的 `PLAYER_JOB`：必须存在方向与精确长度都与回执相同的 `PLAYER_JOB`，职业按该消息的字段读取 |
 
 VERIFIED 模板还必须有 `field = "calibration.finder_request.roulette_field"` 的非 SYNTHETIC 证据条目
@@ -501,12 +525,16 @@ VERIFIED 模板还必须有 `field = "calibration.finder_request.roulette_field"
 
 - 位置：`<数据目录>\protocol-profiles\<region>\`（`%LOCALAPPDATA%\MentorRecorder\` 或 `MR_DATA_DIR`），
   文件名 `<region>.<build>.local.json`，`profile_id` 与文件名主干一致（如 `cn.2026.09.01.0000.0000.local`）。
-- 状态 `VERIFIED`；`messages` 是模板结构 + 新 opcode；`mentor_roulette_id` 与 `match_window_seconds`
-  继承模板；`fixtures` 为空；**不带** `hypotheses`，**不带** `calibration`，因此永远不会被选为下一版的模板，
+- 状态 `VERIFIED`；`messages` 是模板结构 + 新 opcode；`mentor_roulette_id` 继承模板；`match_window_seconds`
+  继承模板，按排本推断匹配的档案（§11.5）则取格式允许的上限 3600 秒（`CalibrationDraft.QueueWindow`），以容纳整段排队；
+  `fixtures` 为空；**不带** `hypotheses`，**不带** `calibration`，因此永远不会被选为下一版的模板，
   推断不会逐版累积。
 - 证据：每条消息一条 `OBSERVED_LOCAL_TRAFFIC`（样本数与判据）；`CONTENT_FINDER_POP` 与
-  `ZONE_INITIALIZATION` 各加一条 `USER_CONFIRMED`（用户核对时间线的时刻）。`provenance.summary`
-  写明模板 id、客户端版本与核对涉及的轮盘编号，并说明指导者轮盘编号是继承的、不是观察到的。
+  `ZONE_INITIALIZATION` 各加一条 `USER_CONFIRMED`（用户核对时间线的时刻）。按排本推断匹配时，
+  `CONTENT_FINDER_POP` 另有一条 `USER_CONFIRMED`，说明用户接受了按排本申请推断匹配的记录方式；
+  带有按出现时机认出的 `MATCH_ANNOUNCED`（§11.5）时，该消息另有一条 `USER_CONFIRMED`，说明用户确认了时间线上的各行匹配弹窗。
+  `provenance.summary` 写明模板 id、客户端版本与核对涉及的轮盘编号，并说明指导者轮盘编号是继承的、不是观察到的；
+  匹配窗口继承自模板时一并写明，按排本推断时写明取格式上限。
 - 目录合并规则（`ProfileCatalog.LoadMerged`）：随包、本机与共享三个目录合并后，同一 `(region, game_build)`
   的非候选档案中，只有自身绑定可用（`ToBinding().IsUsable`）的档案参与排序。排序先看是否认得出服务器的匹配报文
   （认得出的排在按排本推断匹配的之前），再按随包、本机、共享的顺序。排在最前的档案使同版本的其余非候选档案
@@ -535,12 +563,23 @@ VERIFIED 模板还必须有 `field = "calibration.finder_request.roulette_field"
 "簇外次数乘以 3"的比较，以及开簇前未满 5 秒静默时凭此前簇中反复出现的换区标记与区域报文开簇的判断，
 都把这些簇计入，比较的两边因此覆盖同一段时间；"至少 3 个簇"与进本簇、出本簇的要求仍只看保留的簇。
 这张计数表写满时不再新增形状，只会让计数偏小、更难达标，不算溢出。
-回执就是弹窗的模板（国服）中，弹窗样本按连接、opcode、轮盘编号与状态取值分组，每组最多保留 4 条。第 5 条到达时，
-若已保留的某条样本已不可能再构成「申请 → 弹窗 → 进本」的链（它之前没有同一连接、同一 opcode、同一轮盘的已配对申请；
+回执就是弹窗的模板（国服）中，弹窗样本按连接、opcode、轮盘编号、是否落在回执窗口内与状态取值分组，每组最多保留 4 条。第 5 条到达时，
+若新样本落在回执窗口内，或同一 opcode、同一状态取值已有落在回执窗口内的样本（回执的已知状态反复出现），新样本不保留，只计诊断溢出；
+否则若已保留的某条样本已不可能再构成「申请 → 弹窗 → 进本」的链（它之前没有同一连接、同一 opcode、同一轮盘的已配对申请；
 或其匹配窗口已结束超过一个换区簇窗口（3 秒）、其间没有仍开着的换区簇，并且它落在换区簇内、申请之后已有进本，或窗口内没有进本），
 或它已清楚地连到唯一一次进本、而同组另有一条同样清楚且已结束窗口的样本，就以新样本替换满足条件的样本中最旧的一条，只计诊断溢出，不阻塞；
-窗口内有两次以上进本的样本从不被替换。找不到这样的样本时，仍按溢出处理。
-其余任何有界表溢出都会使"簇外出现次数"的统计失效并阻塞，而不是退化为更小的样本。
+窗口内有两次以上进本的样本从不被替换。找不到这样的样本时，或弹窗样本总数（最多 256 条）已满时，记为该 opcode 的弹窗样本溢出。
+跟踪的连接（每个抓包会话最多 64 条）写满时，结束最久没有报文的一条，与会话结束时的处理相同；每条连接等待判定换区的报文
+（最多 4096 条）写满时，最早的一条提前计为簇外，只计诊断溢出。这两种情形同样不算溢出。
+
+其余有界表丢弃条目时计入溢出总数，并按表记入 `overflow_sources`（[capture-diagnostics.md](capture-diagnostics.md) §9.4）。
+阻塞草稿的只是其中的 `deciding_overflow`（`CalibrationDraft.DecidingOverflow`）：总数减去只供报告的两张表
+（证据存续期间按方向与 opcode 的报文计数 `opcodes`，以及全部职业越界计数 `job_violations`），
+在回执就是弹窗的模板上再减去没有任何排本配对以之为回执的 opcode 的弹窗样本溢出（草稿不读取这些样本；
+一旦某个配对以该 opcode 为回执，它们重新计入）。按抓包会话计的报文计数与 `frequent` 名单写满时记为 `session_opcodes`，
+属于阻塞的一类，因为排除移动报文的频次判据依赖它们。`deciding_overflow` 不为 0 时，"簇外出现次数"等统计已不完整，
+草稿阻塞，而不是退化为更小的样本；共享校准的核对按溢出总数判断。此前写下、只记总数的证据文件，读入时按文件中的各表推定来源
+（[capture-diagnostics.md](capture-diagnostics.md) §9.4）。
 
 时间线上标为「错」的一行只否定它自己所说的内容：「开始排队」一行否定该次申请与回执的配对；「进入副本」「离开副本」
 一行否定该次换区是这场匹配所进、所出的副本，不否定换区标记本身；「匹配弹窗」一行否定宣布匹配的那条报文
@@ -599,7 +638,8 @@ VERIFIED 模板还必须有 `field = "calibration.finder_request.roulette_field"
   早先报文所建的记录同样算在内）；同一档案 id 的早先版本（例如升级前按排本推断的那一版）记下的记录不受影响。
   用户已亲自修改过结果或复核状态的记录保持原样；
 - 档案文件改名为 `<profile_id>.json.contradicted` 保留在原目录，目录加载只读取 `*.json`，不再选中它；
-- 该 opcode 在本次运行内不再作为候选，本机校准重新进入观察。
+- 该 opcode 不再作为候选，并记入证据文件的 `rejections.disproved`，重启与「清空校准进度」之后仍然有效（§11.3）；
+  本机校准重新进入观察。
 
 随包档案、共享档案（另有核实与撤下机制，见隐私边界 §8.2）、带选择器的本机档案与按排本推断的本机档案不在此检查之内。
 
@@ -634,7 +674,8 @@ VERIFIED 模板还必须有 `field = "calibration.finder_request.roulette_field"
 | 其后有副本 | 表中保留的记录中，至少一半在模板匹配窗口内随后发生过一次已知副本的加载（自己排的或队长排的均可）。排本申请要到换区才清除，长时间排队期间在城里首次见到的报文都算「排本期间出现」且不会被归为离群；匹配通知与它们的区别在于其后几乎总会进入副本 |
 | 并列 | 取「各次进本的最小提前量」最大者；提前量再并列则不出结论 |
 
-时间线上每次进本给出一行「匹配弹窗：<轮盘名>（按出现时机认出，读条前约 N 秒）」，需要用户确认；
+时间线上每次进本给出一行「匹配弹窗：<轮盘名>（按时间推测，读条前约 N 秒，请核对）」（`calibration.event.pop_timed_lead`；
+没有提前量时为不含秒数的 `calibration.event.pop_timed`），需要用户确认；
 提前秒数是玩家唯一能与自己的记忆对照的数字。
 把这样一行标为「错」只否决该 opcode 作为匹配通知，不影响同一份草稿的排本申请部分，
 因此玩家已经在用的记录方式不受影响。
@@ -686,7 +727,8 @@ VERIFIED 模板还必须有 `field = "calibration.finder_request.roulette_field"
 - `.json.contradicted`（§11.4，流量证伪后自动撤下的）**永不可恢复**：不是玩家选择停用的，
   明天它读到的仍是同一条错误报文；
 - 改名之后先重新读取目录，再处理当前生效的档案。目录暂时读不到时，文件改回 `.retired`，当前生效的档案不受影响，
-  并以 `ERR_CALIBRATION_NOT_READY` 答「暂时读不到校准档案，上一份本机校准还没有换回来，请稍后再试一次。」；
+  并以 `ERR_CALIBRATION_NOT_READY` 答「暂时无法读取校准文件，尚未恢复上一份本机校准。请稍后重试。」
+  （`calibration.restore.unreadable`）；
 - 重新读出的目录按 §11.2 的目录合并规则仍选中当前生效的档案时，它不停用，进行中的记录不受影响；
   否则当前生效的档案（含正在使用的共享档案）先按停止捕获收尾并解绑，再按同一规则重选。
   通常恢复出来的本机档案会被选中：同为认得出匹配报文、或同为按排本推断的档案时，本机排在共享之前；
@@ -700,12 +742,13 @@ VERIFIED 模板还必须有 `field = "calibration.finder_request.roulette_field"
     它按排本推断匹配、而在用的档案认得出匹配报文，或这一版游戏有同类的随包档案。这不是坏文件：它保留为 `.json`
     （不再是 `.retired`，`retired_local_profile_available` 随之为假），不拒绝任何东西，在用的档案日后不再可用时由它接替；
     在用的档案仍被选中时，它与进行中的记录都不受影响（见上一条）。应答仍是 `ERR_CALIBRATION_NOT_READY`，
-    但说明的是档案已经放回、为何继续用现有校准：
-    「上一份本机校准已经放回，但它是按排本推断匹配的，现在用的校准能直接认出匹配通知，所以继续用现在这份记录。」，
-    在用的是随包档案时为「……但这一版游戏已有随软件附带的档案，所以继续用它记录。」，
-    其他情形为「……但这一版游戏另有一份优先使用的校准，所以继续用它记录。」
+    但说明的是档案已经放回、为何继续用现有校准。恢复的档案按排本推断匹配、而在用的档案认得出匹配报文时为
+    「上一份本机校准已恢复并留作备用。当前校准能识别匹配成功的时间，比上一份更完整，因此继续使用当前校准记录。」
+    （`calibration.restore.outranked_by_pop`），否则在用的是随包档案时为
+    「上一份本机校准已恢复并留作备用。当前使用的是软件自带的校准，将继续使用。」（`calibration.restore.outranked_by_shipped`），
+    其他情形为「上一份本机校准已恢复并留作备用。当前另有优先使用的校准，将继续使用当前校准记录。」（`calibration.restore.outranked`）
   - **过不了校验**（由更早版本写出、或已损坏）：它会被重新改回 `.retired`，避免此后每次选择都在拒绝同一个文件，
-    并以 `ERR_CALIBRATION_NOT_READY` 答「上一份本机校准已经无法使用，请重新校准。」
+    并以 `ERR_CALIBRATION_NOT_READY` 答「上一份本机校准已经无法使用，请重新校准。」（`calibration.restore.unusable`）
 
 `CaptureStatus.calibration.retired_local_profile_available`（可选布尔）告诉桌面端这条退路是否存在：
 磁盘上有 `.json.retired`、且当前没有本机档案生效时为真。它在**每次读取状态快照时**即时计算
@@ -719,7 +762,8 @@ VERIFIED 模板还必须有 `field = "calibration.finder_request.roulette_field"
 因为这类档案下校准本来就一直开着。确认补全时以草稿重写整份档案，因此按排本推断的草稿只有在带来档案缺少的消息、
 同时逐条保留档案已声明的全部消息（按写入档案的 JSON 文本比较，与下文相同）时才提示核对；缺少或改动任何一条
 已声明消息的草稿不作为补全提示，以免确认后该消息从档案中消失。读得出服务器自身匹配报文的草稿则是替换，
-照常提示核对。按排本推断的共享档案同样如此：校准码不携带匹配通知（§11.5），
+不要求保留匹配消息，但同样须声明档案已声明的区域与职业消息（`ZONE_TERRITORY`、`PLAYER_JOB`，只看是否声明），
+否则确认后这两项会从档案中消失，不作提示。按排本推断的共享档案同样如此：校准码不携带匹配通知（§11.5），
 接收方在本机自行寻找；核对确认后写出的本机档案在目录中排在共享档案之前（§11.2），并在当前会话的两场记录之间换用。
 读得出服务器匹配报文的档案则不然：校准已经结束，
 卡片与观察器都已收起，在职业判据修复之前写出的档案会让**这一版游戏的每一条记录**始终记成「职业未知」。
@@ -729,12 +773,13 @@ VERIFIED 模板还必须有 `field = "calibration.finder_request.roulette_field"
 
 - 触发条件：区服可校准、选中档案可用、`profile_origin = LOCAL_CALIBRATION`、
   档案不是 `MatchFromQueue`、档案没有 `PLAYER_JOB`、且模板声明了 `PLAYER_JOB`；
-- 校准照常观察、证据照常落盘，但状态快照对外一律报 `IDLE`（卡片不出现、不打扰玩家），
-  直到草稿同时满足两条：**声明了 `PLAYER_JOB`**，且**除职业外所声明的每一条消息都与当前生效档案
+- 校准照常观察、证据照常落盘，但状态快照对外报 `IDLE`（卡片不出现、不打扰玩家；该档案若是采集服务本次运行中
+  刚核对写出的，则与其他确认一样报 `DONE`），直到草稿同时满足两条：**声明了 `PLAYER_JOB`**，且**除职业外所声明的每一条消息都与当前生效档案
   逐条同名且完全相同**（按写入档案的 JSON 文本比较，与校准码采用同一套比较）。
   两侧都不允许比对方多出一条消息；
 - 满足时状态转为 `READY`，走平常的确认流程，第一条说明写作
-  「这份校准可以补上职业了：核对下面的时间线后，之后的记录会自动带上职业。」；
+  「导随记录照常进行。已找到补全职业的信息，请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。」
+  （`calibration.completing.job_found`）；
 - 确认后按同一 `profile_id` 重写档案。会话内既没有记录在进行、也没有暂存的排本申请时，即刻换用新解析器；
   否则在这一场结束之后于同一会话内换用（[state-machine.md](state-machine.md) §7.4）。角色随即重新求值，
   档案有了职业便不再处于这一角色。
@@ -795,12 +840,13 @@ VERIFIED 模板还必须有 `field = "calibration.finder_request.roulette_field"
 | 8 | u32，小端 | `0x40000003` | 命令：通关 |
 | 12 至 39 | 字节 | 全部为 0 | |
 
-opcode 不参与判断：同一内容出现在任何 opcode 上都按通关结算处理。
+opcode 不参与判断：同一内容出现在任何 opcode 上都按通关结算处理。唯一的例外是档案列入 `obfuscated_opcodes` 的 opcode：
+这类报文在比较之前即被拒绝，计为解析失败（§3.6）。
 方向、段类型、长度、任一固定字段或任一置零字节不符的报文都不是通关结算，照常交给档案认领；
 档案没有声明其 opcode 时只计入 `ignored`，不计为解析失败，也不写 `parser_errors`
 （[state-machine.md](state-machine.md) §7.2）。
 
-比较在认领档案声明的消息之前进行，因此档案即使在同一 opcode 上声明了其他消息，也不会使它失效；
+比较在混淆检查（§3.6）之后、认领档案声明的消息之前进行，因此档案即使在同一 opcode 上声明了其他消息，也不会使它失效；
 通关结算的内容几乎完全确定（除 2 字节的副本编号外，前 12 字节固定，其余 28 字节全为 0），不是其他报文的合理内容。
 命中时，解析器产生一个胜利的 `DutyResult` 事件（语义键 `DUTY_RESULT:clear_signal`），计入 `parse_ok`，
 与档案声明的 `DUTY_RESULT` 经同一条路径进入状态机（[state-machine.md](state-machine.md) §3.4.1）。
@@ -863,7 +909,9 @@ opcode 不参与判断：同一内容出现在任何 opcode 上都按通关结�
 - 判据与 opcode 无关，游戏更新后不需要重新学习，也就没有需要写进档案的数值。
 - `profile.schema.json` 没有对应字段；本机校准不观察它，本机档案文件与共享校准码都不携带它，也不因此改变。
   此前写出的本机档案与他人分享的校准码，只要满足 §12.4，同样会比较。
-- 随包档案 `cn.2026.08.05.json` 未作修改，其中「没有 `DUTY_RESULT`」的说明仍然属实。
+- 随包档案 `cn.2026.08.05.json` 未作修改，其中「没有 `DUTY_RESULT`」的说明仍然属实；其后「离开副本的记录以 UNKNOWN 收尾
+  并标记待复核，由用户确认是否通关」一句写于本节之前，没有计入通关结算（§12.4）。档案的 `profile_sha256` 已固定，
+  这段 `provenance.summary` 不为此改写，以本节为准。
 
 ### 12.6 常量的修改
 
@@ -893,7 +941,7 @@ opcode 不参与判断：同一内容出现在任何 opcode 上都按通关结�
 | 12 | u32，小端 | 不超过 `0x7FFFFFFF` | 参数：时限秒数，或剩余秒数（样本中依次为 7200、7199，此后每 300 秒减 300） |
 | 16 至 39 | 字节 | 全部为 0 | |
 
-比较在通关结算（§12）之后、档案声明的消息之前进行：命令不同，两者不会同时命中。命中时解析器产生
+比较在通关结算（§12）之后、档案声明的消息之前进行（列入 `obfuscated_opcodes` 的 opcode 在此之前即被拒绝，§3.6）：命令不同，两者不会同时命中。命中时解析器产生
 `DUTY_COMMENCED`（语义键 `DUTY_COMMENCED:start_signal`，携带 `time_limit_seconds`）或
 `DUTY_TIME_REMAINING`（语义键 `DUTY_TIME_REMAINING:timer_signal`，携带 `remaining_seconds`），计入 `parse_ok`。
 两者都不是结局：它们不产生 `DUTY_RESULT`，不改变任何转移、结果或置信度。
@@ -954,25 +1002,26 @@ opcode 不参与判断：同一内容出现在任何 opcode 上都按通关结�
 
 - `src/Collector/Protocol/Parsing/CnDutyCombatPackets.cs`：ActorControl `0x02df`（死亡类别 `0x0006`）；按载荷长度区分的技能效果报文
   `0x0190`（124 字节，1 个目标）、`0x0233`（636，8）、`0x0119`（1212，16）、`0x039c`（1788，24）、`0x00dd`（2364，32），
-  固定偏移 12（效果序号）、33（目标数）、42（效果起点）、48（目标列表起点）；
+  固定偏移 12（效果序号）、33（目标数）、42（效果起点）、48（目标列表的基准偏移，目标列表实际起于 48 + 64 × 目标容量）；
 - `HolminsterDutyStage`：副本指挥报文 `0x00a9`（指挥编号 72，目标完成 `0x80000016`、下一目标 `0x80000015`）；
 - `KeeperOfLakeDutyStage`：副本指挥报文 `0x00a9`（指挥编号 `0x0020`）与系统日志报文 `0x01de`
   （场地编号 1503 / 1505 / 1507，倒计时 2012、封闭 2013、解除 2014）。
 
 命令行取证探针 `CaptureDutyPhaseProbe` 另用 `0x0176`、`0x02fd`、`0x0160`、`0x00a9`，只在 `--duty-phase-probe` 下、
-仅对同一客户端版本运行（[live-validation-guide.md](live-validation-guide.md)）。档案若把上述任一 opcode 标为混淆，该版本不启用阶段跟踪。
+仅对同一客户端版本运行（[live-validation-guide.md](live-validation-guide.md)）。档案若把某个副本的跟踪器所用的任一 opcode 列入
+`obfuscated_opcodes`（§3.6），该副本在这一版本上不启用阶段跟踪。
 
 ### 15.2 更新的国服版本
 
-同宽度且按字典序不早于 `2026.11.03.0000.0000` 的国服版本不使用上述 opcode，而是在一次完整、无解码空洞、由已验证通关结束的记录中
+同宽度且按字典序晚于 `2026.11.03.0000.0000` 的国服版本（`2026.11.03.0000.0000` 本身按 §15.1 原样使用常量）不使用上述 opcode，而是在一次完整、无解码空洞、由已验证通关结束的记录中
 按报文形状重新学习每类报文对应的 opcode（`DutyStageCalibration`）：从已验证的副本开始宣布起，须按 trash1 → boss3 的完整顺序出现，
-每类报文一个 opcode、不得复用，被档案标为混淆的 opcode 不采用；幻龙残骸密约之塔还要求最后一次场地解除在通关前 5 秒内。
-学习期间阶段显示为 `unknown`。更早的版本没有阶段跟踪。
+每类报文一个 opcode、不得复用，列入 `obfuscated_opcodes` 的 opcode 不采用；幻龙残骸密约之塔还要求最后一次场地解除在通关前 5 秒内。
+学习期间阶段显示为 `unknown`。更早或宽度不同的版本没有阶段跟踪。
 
 ### 15.3 存储
 
-学到的映射写入数据库旁的 `duty-stage-calibration\<区域编号>-<客户端版本的 SHA-256 十六进制>.json`（区服固定为 CN，
-只含各类报文到实际 opcode 的映射），供同一版本后续使用。它与本机协议校准分开保存，但「清空校准进度」会一并删除
+学到的映射写入数据库旁的 `duty-stage-calibration\<区域编号>-<客户端版本的 SHA-256 十六进制>.json`，供同一版本后续使用。
+文件只记录格式版本、区服（固定为 CN）、客户端版本、区域编号与各类报文到实际 opcode 的映射，不含任何报文内容。它与本机协议校准分开保存，但「清空校准进度」会一并删除
 （[privacy-boundary.md](privacy-boundary.md) §9）。学到的映射与流量中的报文角色冲突时，该次记录的阶段改为 `unknown`。
 
 ### 15.4 证据

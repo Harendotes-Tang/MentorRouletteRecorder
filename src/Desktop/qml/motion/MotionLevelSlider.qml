@@ -76,8 +76,17 @@ Item {
     }
 
     Behavior on shownValue {
+        id: glideBehavior
         enabled: root.animated && root.presentable && root.duration > 0 && !drag.pressed
         NumberAnimation { id: glide; duration: root.duration; easing.type: root.easingType }
+    }
+    // Disabling a Behavior alone leaves its running animation going; the
+    // still state puts the level at its end at once.
+    StateGroup {
+        states: State {
+            when: !glideBehavior.enabled
+            PropertyChanges { root.shownValue: Math.max(0, Math.min(1, root.value)) }
+        }
     }
 
     Rectangle {

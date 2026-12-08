@@ -7,7 +7,8 @@ import QtQuick
 // Keep `shown` false over the carried item's own slot (MotionDragRipple.active).
 // A line that is not shown stays where it was while it shrinks away, whatever
 // `position` becomes meanwhile. With `animated` false the line is simply there,
-// which is all that is left of the effect under reduced motion.
+// which is all that is left of the effect under reduced motion; the same goes
+// for a hidden or minimised window, where a growth or glide under way ends at once.
 Item {
     id: root
 
@@ -26,6 +27,11 @@ Item {
     /// 0..1: how much of its length the line has reached.
     property real growth: root.shown ? 1 : 0
     readonly property bool gliding: glide.running
+    // The line hides itself at growth 0, so whether it can be seen is read from
+    // its parent and the window, not from its own `visible`.
+    readonly property bool presentable: (!parent || parent.visible) && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
+    readonly property bool plays: animated && presentable
 
     width: root.vertical ? root.length : root.thickness
     height: root.vertical ? root.thickness : root.length
@@ -45,13 +51,36 @@ Item {
     Component.onCompleted: root.follow()
 
     Behavior on growth {
-        enabled: root.animated
+        id: growthBehavior
+        enabled: root.plays
         NumberAnimation { duration: root.growDuration; easing.type: Easing.OutCubic }
+    }
+    // Disabling a Behavior alone leaves its current job running. Enter the
+    // static state after it is disabled, so the bound value takes effect now.
+    StateGroup {
+        states: State {
+            when: !growthBehavior.enabled
+            PropertyChanges { root.growth: root.shown ? 1 : 0 }
+        }
     }
     // A line that is not on screen yet appears in its gap; it does not fly in.
     Behavior on along {
-        enabled: root.animated && root.shown && root.growth > 0
+        id: alongBehavior
+        enabled: root.plays && root.shown && root.growth > 0
         NumberAnimation { id: glide; duration: root.glideDuration; easing.type: Easing.OutCubic }
+    }
+    // `along` is assigned, not bound: a glide cut short by reduced motion or a
+    // hidden window lands in its gap now. The write must come after the
+    // Behavior is disabled (then it stops the running glide), so it also
+    // follows the Behavior's own change.
+    function land() {
+        if (!root.plays && !alongBehavior.enabled && glide.running)
+            root.along = alongBehavior.targetValue
+    }
+    onPlaysChanged: land()
+    Connections {
+        target: alongBehavior
+        function onEnabledChanged() { root.land() }
     }
 
     Rectangle {

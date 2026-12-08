@@ -18,6 +18,12 @@ Rectangle {
     border.color: Theme.border
     clip: true
 
+    // Seen: the segments glide only on screen; on a hidden page or in a hidden window a
+    // new share is there at once. A minimised window is hidden too, as for StatusPulse,
+    // OverlayBar and HistoryFilterButton (review RV-QML-6).
+    readonly property bool feedbackVisible: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
+
     readonly property real totalCount: {
         let total = 0
         for (let i = 0; i < buckets.length; ++i)
@@ -37,12 +43,13 @@ Rectangle {
 
             delegate: Rectangle {
                 id: segment
+                objectName: "resultSegment"
                 required property int index
                 readonly property var entry: root.buckets[index] || ({})
                 // The segment's share of the bar, eased to a new value.
                 property real share: root.totalCount > 0 ? Number(entry.count || 0) / root.totalCount : 0
                 Behavior on share {
-                    enabled: Theme.motion && root.visible
+                    enabled: Theme.motion && root.feedbackVisible
                     NumberAnimation { duration: Theme.motionTrendHeight; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
                 }
 

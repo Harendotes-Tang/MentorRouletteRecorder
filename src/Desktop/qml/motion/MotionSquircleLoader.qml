@@ -65,6 +65,7 @@ Item {
     onTrackColorChanged: canvas.requestPaint()
     onTailColorChanged: canvas.requestPaint()
     onExponentChanged: canvas.requestPaint()
+    onStrokeWidthChanged: canvas.requestPaint()
     onArcChanged: canvas.requestPaint()
     onTailChanged: canvas.requestPaint()
 

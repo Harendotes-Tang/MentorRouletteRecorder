@@ -681,6 +681,40 @@ public sealed class SharedCalibrationClientTests
         Assert.Single(transport.Requests);
     }
 
+    /// <summary>
+    /// Audit 2026-12-06, E-3. A fetch stopped while it downloads codes - the Collector closing, say - has already read
+    /// its index, and the index's revocations are an answer: they go with the cancelled result and the store keeps
+    /// them, so a code the repository revoked is not used again after a restart while the six-hour throttle holds the
+    /// next fetch back.
+    /// </summary>
+    [Fact]
+    public async Task CancellingWhileCodesDownloadKeepsWhatTheIndexRevoked()
+    {
+        var revoked = Code(0xF001);
+        var listed = Code(0xF002);
+        using var cancel = new CancellationTokenSource();
+        var transport = new FakeSharedTransport()
+            .Serve(SharedCalibrationClient.IndexUri(Source.GithubRaw),
+                Index(Entry(revoked.Sha, submitters: 9, revoked: true), Entry(listed.Sha)))
+            .Serve(CodeAt(Source.GithubRaw, listed.Sha), async (_, token) =>
+            {
+                cancel.Cancel();
+                await Task.Delay(Timeout.Infinite, token);
+                throw new InvalidOperationException("the delay never ends on its own");
+            });
+
+        var result = await Client(transport).FetchAsync(Region.Cn, Build, cancel.Token);
+
+        Assert.Equal(SharedFetchStatus.Cancelled, result.Status);
+        Assert.True(result.IndexWasRead);
+        Assert.Equal(new[] { revoked.Sha }, result.RevokedCodeSha256s);
+        Assert.Contains(result.IndexEntries, entry => entry.CodeSha256 == listed.Sha);
+        using var root = new TempDirectory("SharedFetchTests");
+        var store = new SharedCalibrationStore(root.Path);
+        Assert.True(store.RecordFetch(Region.Cn, Build, SharedCalibrationIndexTests.Sha('e'), result, DateTimeOffset.UtcNow).Recorded);
+        Assert.Equal(new[] { revoked.Sha }, store.RevokedCodes(Region.Cn, Build));
+    }
+
     // ------------------------------------------------------------------ what is recorded
 
     [Fact]

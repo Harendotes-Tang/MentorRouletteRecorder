@@ -52,10 +52,6 @@
         <translation>稍後填寫</translation>
     </message>
     <message>
-        <source>保存中…</source>
-        <translation>儲存中…</translation>
-    </message>
-    <message>
         <source>保存并开始</source>
         <translation>儲存並開始</translation>
     </message>
@@ -571,16 +567,8 @@
         <translation>篩選擷取工作階段</translation>
     </message>
     <message>
-        <source>读取中…</source>
-        <translation>讀取中…</translation>
-    </message>
-    <message>
         <source>刷新</source>
         <translation>重新整理</translation>
-    </message>
-    <message>
-        <source>导出中…</source>
-        <translation>匯出中…</translation>
     </message>
     <message>
         <source>导出证据</source>
@@ -696,10 +684,6 @@
         <translation>候選設定檔驗證</translation>
     </message>
     <message>
-        <source>正在保存…</source>
-        <translation>正在儲存…</translation>
-    </message>
-    <message>
         <source>已开启 · 点击关闭</source>
         <translation>已開啟 · 點選關閉</translation>
     </message>
@@ -764,8 +748,12 @@
         <translation>先在右上角開啟候選驗證，才能變更儲存清單。</translation>
     </message>
     <message>
-        <source>当前没有匹配的候选档案，无法按用途列出报文（需要国服 2026.08.05 客户端）。</source>
-        <translation>目前沒有相符的候選設定檔，無法依用途列出封包（需要國服 2026.08.05 用戶端）。</translation>
+        <source>当前游戏版本没有匹配的候选档案，无法按用途列出报文。</source>
+        <translation>目前的遊戲版本沒有相符的候選設定檔，無法依用途列出封包。</translation>
+    </message>
+    <message>
+        <source>高级：按编号手动加入</source>
+        <translation>進階：依編號手動加入</translation>
     </message>
     <message>
         <source>%1，已选择，点击移除</source>
@@ -784,16 +772,8 @@
         <translation>收合進階選項</translation>
     </message>
     <message>
-        <source>高级：按编号手动加入…</source>
-        <translation>進階：依編號手動加入…</translation>
-    </message>
-    <message>
         <source>对照核对</source>
         <translation>對照核對</translation>
-    </message>
-    <message>
-        <source>正在导出…</source>
-        <translation>正在匯出…</translation>
     </message>
     <message>
         <source>导出证据</source>
@@ -1030,6 +1010,10 @@
         <translation>遊戲使用的網路卡暫時無法監聽，正在監聽另一張網路卡 · 見上方說明</translation>
     </message>
     <message>
+        <source>部分游戏连接读不到，进出副本可能漏记 · 见上方说明</source>
+        <translation>部分遊戲連線讀不到，進出副本可能漏記 · 見上方說明</translation>
+    </message>
+    <message>
         <source>游戏、驱动、网卡和版本支持均已就绪</source>
         <translation>遊戲、驅動程式、網路卡和版本支援均已就緒</translation>
     </message>
@@ -1242,6 +1226,10 @@
         <translation>請在下方選擇網路卡</translation>
     </message>
     <message>
+        <source>部分游戏连接读不到</source>
+        <translation>部分遊戲連線讀不到</translation>
+    </message>
+    <message>
         <source>自动选择（有 FF14 连接）</source>
         <translation>自動選擇（有 FF14 連線）</translation>
     </message>
@@ -1331,6 +1319,10 @@
     <message>
         <source>正在监听，但游戏使用的网卡暂时打不开</source>
         <translation>正在監聽，但遊戲使用的網路卡暫時打不開</translation>
+    </message>
+    <message>
+        <source>部分游戏连接读不到，进出副本可能漏记</source>
+        <translation>部分遊戲連線讀不到，進出副本可能漏記</translation>
     </message>
     <message>
         <source>自动记录已开启，正在读取游戏数据</source>
@@ -2663,11 +2655,6 @@ SHA256：%3</translation>
         <translation>開始排隊：{roulette}</translation>
     </message>
     <message>
-        <source>检测到区域加载</source>
-        <comment>calibration.event.login</comment>
-        <translation>偵測到區域載入</translation>
-    </message>
-    <message>
         <source>匹配弹窗：{roulette}</source>
         <comment>calibration.event.pop</comment>
         <extracomment>Placeholders: {roulette} a roulette name, already in the interface language. Keep every {placeholder} exactly as written.</extracomment>
@@ -2907,11 +2894,6 @@ SHA256：%3</translation>
         <translation>已看到網路流量，但仍無法確認遊戲連線，暫時無法校準或自動記錄。請點選「重新偵測網路卡」；若使用加速器或代理伺服器，可嘗試切換連線模式後重新啟動遊戲。</translation>
     </message>
     <message>
-        <source>当前监听路径没有收到游戏流量。请在「捕获诊断」重新检测网络路径；仍无法恢复时，请导出诊断报告。</source>
-        <comment>capture.hint.no_packets</comment>
-        <translation>目前監聽的路徑沒有收到遊戲流量。請在「擷取診斷」重新偵測網路路徑；仍無法恢復時，請匯出診斷報告。</translation>
-    </message>
-    <message>
         <source>Npcap 安装时启用了 “Restrict Npcap driver&apos;s access to Administrators only”，当前进程没有管理员权限，无法打开网卡。请以管理员身份运行本软件，或重新安装 Npcap 并取消该限制选项。</source>
         <comment>capture.npcap.admin_only</comment>
         <translation>Npcap 安裝時啟用了 “Restrict Npcap driver&apos;s access to Administrators only”，目前的處理程序沒有系統管理員權限，無法開啟網路卡。請以系統管理員身分執行本軟體，或重新安裝 Npcap 並取消該限制選項。</translation>
@@ -3025,11 +3007,6 @@ SHA256：%3</translation>
         <source>启动抓包失败，详情见本机诊断日志。</source>
         <comment>capture.start.failed</comment>
         <translation>啟動封包擷取失敗，詳情請見本機診斷記錄檔。</translation>
-    </message>
-    <message>
-        <source>未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动并登录游戏后重试。</source>
-        <comment>capture.start.game_not_running</comment>
-        <translation>找不到正在執行的 FINAL FANTASY XIV 用戶端，封包擷取未啟動。請先啟動並登入遊戲後重試。</translation>
     </message>
     <message>
         <source>启动抓包监视器失败，抓包未开始。详情见本机诊断日志。</source>
@@ -3515,6 +3492,17 @@ SHA256：%3</translation>
         <translation>沒能清空校準進度：儲存校準進度的檔案正被其他程式佔用（例如安全軟體正在檢查它）。請稍後再點「清空校準進度」。</translation>
     </message>
     <message>
+        <source>校准进度已清空，但共享校准的设置（包括「改为本机校准」）没能一起重置：保存它的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。</source>
+        <comment>calibration.discard.shared_records</comment>
+        <translation>校準進度已清空，但共享校準的設定（包括「改為本機校準」）沒能一併重設：儲存它的檔案正被其他程式佔用（例如安全軟體正在檢查它）。請稍後再點「清空校準進度」。</translation>
+    </message>
+    <message>
+        <source>检测到区域加载</source>
+        <comment>calibration.event.zone_load</comment>
+        <extracomment>The first zone load seen on a game connection; it does not prove that the player logged in.</extracomment>
+        <translation>偵測到區域載入</translation>
+    </message>
+    <message>
         <source>导随记录照常进行。请核对下面的时间线，再点「核对并启用」；之后的新记录会带上职业，检测到匹配弹窗时会记入弹窗时间，未检测到时仍记入排队时间。单纯取消排队不会产生记录；但取消后一小时内若又进入副本（例如由队友申请），可能会多记一条导随记录，请在历史记录中核对。</source>
         <comment>calibration.provisional.job_and_pop</comment>
         <translation>導隨記錄照常進行。請核對下面的時間軸，再點「核對並啟用」；之後的新記錄會帶上職業，偵測到配對彈出視窗時會記入彈出視窗時間，未偵測到時仍記入排隊時間。單純取消排隊不會產生記錄；但取消後一小時內若又進入副本（例如由隊友申請），可能會多記一筆導隨記錄，請在歷史記錄中核對。</translation>
@@ -3568,6 +3556,16 @@ SHA256：%3</translation>
         <source>这个客户端的安装路径和它的程序文件表明的区服不一致，因此暂不进行任何自动记录。多半是安装文件夹的名称让软件认错了区服：请把游戏移到名称里不带其他区服字样的文件夹，再重新启动游戏。</source>
         <comment>capture.game.region_path_executable_mismatch</comment>
         <translation>這個用戶端的安裝路徑和它的程式檔案表明的伺服器地區不一致，因此暫不進行任何自動記錄。多半是安裝資料夾的名稱讓軟體認錯了伺服器地區：請把遊戲移到名稱裡不含其他伺服器地區字樣的資料夾，再重新啟動遊戲。</translation>
+    </message>
+    <message>
+        <source>当前监听路径没有收到游戏流量。请在「捕获诊断」点「重新检测网卡」，重新检测网络路径；仍无法恢复时，请导出诊断报告。</source>
+        <comment>capture.hint.no_packets</comment>
+        <translation>目前監聽的路徑沒有收到遊戲流量。請在「擷取診斷」點「重新偵測網路卡」，重新偵測網路路徑；仍無法恢復時，請匯出診斷報告。</translation>
+    </message>
+    <message>
+        <source>未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动游戏后重试，停在标题画面即可，不用先登录。</source>
+        <comment>capture.start.game_not_running</comment>
+        <translation>找不到正在執行的 FINAL FANTASY XIV 用戶端，封包擷取未啟動。請先啟動遊戲後重試，停在標題畫面即可，不用先登入。</translation>
     </message>
     <message>
         <source>仅验证，不自动记录。所选网卡未连接或没有 IPv4 地址，取证不会开始。请取消后改选正在上网的网卡，或改用「自动选择」。</source>
@@ -5575,10 +5573,6 @@ SHA256：%3</translation>
         <translation>所有通關記錄都已寫過筆記</translation>
     </message>
     <message>
-        <source>还差 %1 次</source>
-        <translation>還差 %1 次</translation>
-    </message>
-    <message>
         <source>总览</source>
         <translation>總覽</translation>
     </message>
@@ -5617,6 +5611,26 @@ SHA256：%3</translation>
     <message>
         <source>查看安装说明</source>
         <translation>檢視安裝說明</translation>
+    </message>
+    <message>
+        <source>统计没能更新</source>
+        <translation>統計沒能更新</translation>
+    </message>
+    <message>
+        <source>统计暂时读不出来</source>
+        <translation>統計暫時讀不出來</translation>
+    </message>
+    <message>
+        <source>下面是上次读到的数字，可能不是最新的。</source>
+        <translation>下面是上次讀到的數字，可能不是最新的。</translation>
+    </message>
+    <message>
+        <source>这不代表没有记录，只是这次没能读到。</source>
+        <translation>這不代表沒有記錄，只是這次沒能讀到。</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>重試</translation>
     </message>
     <message>
         <source>当前导随</source>
@@ -5705,6 +5719,14 @@ SHA256：%3</translation>
     <message>
         <source>月</source>
         <translation>月</translation>
+    </message>
+    <message>
+        <source>后台服务版本较旧，完成趋势按世界标准时间（UTC）分日，日期可能差一天。</source>
+        <translation>背景服務版本較舊，完成趨勢按世界標準時間（UTC）分日，日期可能差一天。</translation>
+    </message>
+    <message>
+        <source>后台服务没有采用所选的显示时区，完成趋势的日期可能差一天。</source>
+        <translation>背景服務沒有採用所選的顯示時區，完成趨勢的日期可能差一天。</translation>
     </message>
     <message>
         <source>结果分布 · %1 条</source>
@@ -7584,6 +7606,10 @@ SHA256：%3</translation>
         <translation>把產生的 Issue 編號填進底部的「投稿進度」，隨時檢視處理狀態。</translation>
     </message>
     <message>
+        <source>旧版本保存的标题</source>
+        <translation>舊版本儲存的標題</translation>
+    </message>
+    <message>
         <source>%1里有看不见的特殊字符，共享库不收，这一项暂不投稿。点「删去看不见的字符」后就能投稿。</source>
         <translation>%1裡有看不見的特殊字元，共享庫不收，這一項暫不投稿。點「刪去看不見的字元」後就能投稿。</translation>
     </message>
@@ -7955,12 +7981,12 @@ SHA256：%3</translation>
         <translation>到「共享庫」裡勾選，再匯入到本機</translation>
     </message>
     <message>
-        <source>导入文件…</source>
-        <translation>匯入檔案…</translation>
-    </message>
-    <message>
         <source>选一个之前导出的 .json 文件</source>
         <translation>選一個之前匯出的 .json 檔案</translation>
+    </message>
+    <message>
+        <source>导入文件</source>
+        <translation>匯入檔案</translation>
     </message>
     <message>
         <source>新建</source>
@@ -8377,10 +8403,6 @@ SHA256：%3</translation>
         <translation>下一步</translation>
     </message>
     <message>
-        <source>提交中…</source>
-        <translation>送出中…</translation>
-    </message>
-    <message>
         <source>重试图片</source>
         <translation>重試圖片</translation>
     </message>
@@ -8544,10 +8566,6 @@ SHA256：%3</translation>
         <translation>軟體識別到的情況</translation>
     </message>
     <message>
-        <source>这些是软件按候选位置读到的，只是猜测。请对照游戏里的实际情况，不对或空着的直接改成实际名称。</source>
-        <translation>這些是軟體按候選位置讀到的，只是猜測。請對照遊戲裡的實際情況，不對或空著的直接改成實際名稱。</translation>
-    </message>
-    <message>
         <source>已修改</source>
         <translation>已修改</translation>
     </message>
@@ -8598,6 +8616,10 @@ SHA256：%3</translation>
     <message>
         <source>重新连接后台服务后，可继续结束并导出这一轮。</source>
         <translation>重新連線背景服務後，即可繼續結束並匯出這一輪。</translation>
+    </message>
+    <message>
+        <source>这些是软件按候选位置读到的，只是猜测。请对照游戏里的实际情况，不对或空着的直接改成实际名称；清空的项按没有核对处理。</source>
+        <translation>這些是軟體按候選位置讀到的，只是猜測。請對照遊戲裡的實際情況，不對或空著的直接改成實際名稱；清空的項目按沒有核對處理。</translation>
     </message>
     <message>
         <source>重试结束并导出</source>
@@ -8659,10 +8681,6 @@ SHA256：%3</translation>
         <translation>採證操作失敗：</translation>
     </message>
     <message>
-        <source>处理中…</source>
-        <translation>處理中…</translation>
-    </message>
-    <message>
         <source>停止采证</source>
         <translation>停止採證</translation>
     </message>
@@ -8720,10 +8738,6 @@ SHA256：%3</translation>
     <message>
         <source>如实勾选，不要事后补点</source>
         <translation>如實勾選，不要事後補點</translation>
-    </message>
-    <message>
-        <source>处理中…</source>
-        <translation>處理中…</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -8790,10 +8804,6 @@ SHA256：%3</translation>
     <message>
         <source>取消等待</source>
         <translation>取消等待</translation>
-    </message>
-    <message>
-        <source>处理中…</source>
-        <translation>處理中…</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -8964,10 +8974,6 @@ SHA256：%3</translation>
     <message>
         <source>打开日志目录</source>
         <translation>開啟日誌資料夾</translation>
-    </message>
-    <message>
-        <source>处理中…</source>
-        <translation>處理中…</translation>
     </message>
     <message>
         <source>停止采证</source>
@@ -9652,10 +9658,6 @@ SHA256：%3</translation>
         <translation>之前選擇的網卡現在無法使用。請改選「自動選擇」或其他網卡後再開始。</translation>
     </message>
     <message>
-        <source>处理中…</source>
-        <translation>處理中…</translation>
-    </message>
-    <message>
         <source>开始采证</source>
         <translation>開始採證</translation>
     </message>
@@ -10162,10 +10164,6 @@ SHA256：%3</translation>
         <translation>改角色</translation>
     </message>
     <message>
-        <source>只能迁移手动补录和导入的记录，且勾选的记录须属于同一区服、未被删除。自动记录的区服由游戏客户端决定，不能迁移。</source>
-        <translation>只能遷移手動補錄和匯入的記錄，且勾選的記錄須屬於同一區服、未被刪除。自動記錄的區服由遊戲用戶端決定，無法遷移。</translation>
-    </message>
-    <message>
         <source>正在处理选中的记录…</source>
         <translation>正在處理所選的記錄…</translation>
     </message>
@@ -10184,6 +10182,10 @@ SHA256：%3</translation>
     <message>
         <source>手动创建</source>
         <translation>手動建立</translation>
+    </message>
+    <message>
+        <source>只能迁移手动补录和导入的记录，且勾选的记录须属于同一区服、未被删除。自动记录的区服请打开该记录，点「手动修正」逐条更改。</source>
+        <translation>只能遷移手動補錄和匯入的記錄，且勾選的記錄須屬於同一區服、未被刪除。自動記錄的區服請開啟該記錄，點「手動修正」逐筆變更。</translation>
     </message>
     <message>
         <source>历史记录读取失败：%1</source>
@@ -10216,10 +10218,6 @@ SHA256：%3</translation>
     <message>
         <source>每条心得显示前 %1 行；点某一行的“有笔记”查看全文。</source>
         <translation>每則心得顯示前 %1 行；點某一行的「有筆記」查看全文。</translation>
-    </message>
-    <message>
-        <source>正在保存…</source>
-        <translation>正在儲存…</translation>
     </message>
     <message>
         <source>保存本页为图片</source>
@@ -10300,10 +10298,6 @@ SHA256：%3</translation>
     <message>
         <source>取消</source>
         <translation>取消</translation>
-    </message>
-    <message>
-        <source>正在处理…</source>
-        <translation>正在處理…</translation>
     </message>
     <message>
         <source>确认永久删除</source>
@@ -10442,10 +10436,6 @@ SHA256：%3</translation>
     <message>
         <source>目标起始次数变为 %1，目标成就进度增加 %2。来源起始次数保持原值。</source>
         <translation>目標起始次數變為 %1，目標成就進度增加 %2。來源起始次數維持原值。</translation>
-    </message>
-    <message>
-        <source>正在预览…</source>
-        <translation>正在預覽…</translation>
     </message>
     <message>
         <source>预览</source>
@@ -11050,12 +11040,12 @@ SHA256：%3</translation>
         <translation>來源沒有註明區服的記錄歸入的區服</translation>
     </message>
     <message>
-        <source>来源没有注明区服的记录会归入这里选的区服；截图识别的记录固定归入国服。读取后仍可逐条或批量修改。</source>
-        <translation>來源沒有註明區服的記錄會歸入這裡選的區服；截圖辨識的記錄固定歸入國服。讀取後仍可逐筆或批次修改。</translation>
-    </message>
-    <message>
         <source>中国大陆来源通常使用北京时间，不会填补游戏进出时间。</source>
         <translation>中國大陸的來源通常使用北京時間，不會填補遊戲進出時間。</translation>
+    </message>
+    <message>
+        <source>来源没有注明区服或注明为未知区服的记录会归入这里选的区服；截图识别的记录固定归入国服。读取后仍可逐条或批量修改。</source>
+        <translation>來源沒有註明區服或註明為未知區服的記錄會歸入這裡選的區服；截圖辨識的記錄固定歸入國服。讀取後仍可逐筆或批次修改。</translation>
     </message>
     <message>
         <source>自定义时区</source>
@@ -11570,10 +11560,6 @@ SHA256：%3</translation>
         <translation>取消</translation>
     </message>
     <message>
-        <source>提交中…</source>
-        <translation>送出中…</translation>
-    </message>
-    <message>
         <source>请先填写这次操作的原因。</source>
         <translation>請先填寫這次操作的原因。</translation>
     </message>
@@ -11818,12 +11804,12 @@ SHA256：%3</translation>
         <translation>正在測試…</translation>
     </message>
     <message>
-        <source>测试中…</source>
-        <translation>測試中…</translation>
-    </message>
-    <message>
         <source>测试</source>
         <translation>測試</translation>
+    </message>
+    <message>
+        <source>测试中</source>
+        <translation>測試中</translation>
     </message>
     <message>
         <source>保存</source>
@@ -12130,6 +12116,10 @@ SHA256：%3</translation>
     <message>
         <source>后台服务未连接</source>
         <translation>後台服務未連線</translation>
+    </message>
+    <message>
+        <source>其余 %1 个职业</source>
+        <translation>其餘 %1 個職業</translation>
     </message>
     <message>
         <source>读取中…</source>
@@ -12463,10 +12453,6 @@ SHA256：%3</translation>
         <translation>結束後自動詢問</translation>
     </message>
     <message>
-        <source>保存中…</source>
-        <translation>儲存中…</translation>
-    </message>
-    <message>
         <source>保存记录</source>
         <translation>儲存記錄</translation>
     </message>
@@ -12665,10 +12651,6 @@ SHA256：%3</translation>
     <message>
         <source>仅重试失败项</source>
         <translation>僅重試失敗項目</translation>
-    </message>
-    <message>
-        <source>正在保存…</source>
-        <translation>正在儲存…</translation>
     </message>
     <message>
         <source>保存逐条 PNG</source>
@@ -13141,10 +13123,6 @@ SHA256：%3</translation>
         <translation>在歷史記錄中複核</translation>
     </message>
     <message>
-        <source>保存中…</source>
-        <translation>儲存中…</translation>
-    </message>
-    <message>
         <source>完成</source>
         <translation>完成</translation>
     </message>
@@ -13467,6 +13445,14 @@ SHA256：%3</translation>
         <translation>尚無修改記錄。</translation>
     </message>
     <message>
+        <source>修改记录暂时读不出来。</source>
+        <translation>修改記錄暫時讀不出來。</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>重試</translation>
+    </message>
+    <message>
         <source>修订记录只增不改；撤销同样作为一条新修订写入。</source>
         <translation>修訂記錄只增不改；復原同樣會作為一筆新修訂寫入。</translation>
     </message>
@@ -13752,12 +13738,12 @@ SHA256：%3</translation>
         <translation>FINAL FANTASY XIV 是 SQUARE ENIX CO., LTD. 的商標。本軟體與 SQUARE ENIX 無任何關聯，未獲其授權、認可或贊助。</translation>
     </message>
     <message>
-        <source>界面里的职业、职能、副本类型图标，以及副本与职业名称，是 SQUARE ENIX 的游戏素材，依据 FINAL FANTASY XIV Materials Usage License 作非商业用途使用并在此注明来源。© SQUARE ENIX CO., LTD. All rights reserved.</source>
-        <translation>介面中的職業、職能、副本類型圖示，以及副本與職業名稱，是 SQUARE ENIX 的遊戲素材，依據 FINAL FANTASY XIV Materials Usage License 作非商業用途使用，並在此註明來源。© SQUARE ENIX CO., LTD. All rights reserved.</translation>
+        <source>界面里的职业、职能、副本类型图标，提醒中显示的 53 种状态效果图标，以及副本、职业与状态效果名称，是 SQUARE ENIX 的游戏素材，依据 FINAL FANTASY XIV Materials Usage License 作非商业用途使用并在此注明来源。© SQUARE ENIX CO., LTD. All rights reserved.</source>
+        <translation>介面中的職業、職能、副本類型圖示，提醒中顯示的 53 種狀態效果圖示，以及副本、職業與狀態效果名稱，是 SQUARE ENIX 的遊戲素材，依據 FINAL FANTASY XIV Materials Usage License 作非商業用途使用，並在此註明來源。© SQUARE ENIX CO., LTD. All rights reserved.</translation>
     </message>
     <message>
-        <source>图标来源：XIVAPI v2 与 Gamer Escape（社区服务，仅作获取途径，不拥有版权）。名称数据来源：XIVAPI v2、thewakingsands/ffxiv-datamining-cn（社区整理的国服文本导出）、thewakingsands/ffxiv-datamining-tc（社区整理的繁体中文版文本导出）。</source>
-        <translation>圖示來源：XIVAPI v2 與 Gamer Escape（社群服務，僅作取得管道，不擁有版權）。名稱資料來源：XIVAPI v2、thewakingsands/ffxiv-datamining-cn（社群整理的國服文字匯出）、thewakingsands/ffxiv-datamining-tc（社群整理的繁體中文版文字匯出）。</translation>
+        <source>图标来源：XIVAPI v2 与 Gamer Escape（社区服务，仅作获取途径，不拥有版权），状态效果图标取自 XIVAPI v2。名称数据来源：XIVAPI v2、thewakingsands/ffxiv-datamining-cn（社区整理的国服文本导出）、thewakingsands/ffxiv-datamining-tc（社区整理的繁体中文版文本导出）；状态效果的英文与日文名称取自 XIVAPI v2，简体与繁体中文名称取自这两份文本导出。</source>
+        <translation>圖示來源：XIVAPI v2 與 Gamer Escape（社群服務，僅作取得管道，不擁有版權），狀態效果圖示取自 XIVAPI v2。名稱資料來源：XIVAPI v2、thewakingsands/ffxiv-datamining-cn（社群整理的國服文字匯出）、thewakingsands/ffxiv-datamining-tc（社群整理的繁體中文版文字匯出）；狀態效果的英文與日文名稱取自 XIVAPI v2，簡體與繁體中文名稱取自這兩份文字匯出。</translation>
     </message>
     <message>
         <source>本软件按 GPL-3.0-or-later 开源，使用 Machina.FFXIV（GPL-3.0）与 Qt 6（LGPL-3.0；Qt Graphs 为 GPL-3.0）。Npcap 不随本软件分发，由用户自行安装并遵守其许可条款。完整清单见安装目录下的 THIRD_PARTY_NOTICES.md。</source>
@@ -13807,16 +13793,8 @@ SHA256：%3</translation>
         <translation>立即備份</translation>
     </message>
     <message>
-        <source>正在备份…</source>
-        <translation>正在備份…</translation>
-    </message>
-    <message>
         <source>导入记录</source>
         <translation>匯入記錄</translation>
-    </message>
-    <message>
-        <source>正在检查…</source>
-        <translation>正在檢查…</translation>
     </message>
     <message>
         <source>检查数据</source>
@@ -13863,20 +13841,12 @@ SHA256：%3</translation>
         <translation>已刪除記錄保留天數</translation>
     </message>
     <message>
-        <source>正在保存…</source>
-        <translation>正在儲存…</translation>
-    </message>
-    <message>
         <source>保存</source>
         <translation>儲存</translation>
     </message>
     <message>
         <source>软件运行时才会自动清理，关闭期间到期的记录会在下次启动时处理。备份、导出文件和分享图片不受影响。</source>
         <translation>軟體執行時才會自動清理，關閉期間到期的記錄會在下次啟動時處理。備份、匯出檔案和分享圖片不受影響。</translation>
-    </message>
-    <message>
-        <source>正在重试清理…</source>
-        <translation>正在重試清理…</translation>
     </message>
     <message>
         <source>重试附件清理</source>
@@ -13948,6 +13918,14 @@ SHA256：%3</translation>
     <message>
         <source>当前系统不支持开机启动</source>
         <translation>目前的系統不支援開機啟動</translation>
+    </message>
+    <message>
+        <source>暂时无法确认后台服务是否采用了这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序、总览的完成趋势和近 7 天与近 30 天的次数，以及导出的 CSV 里的日期，可能仍按它原来使用的时区（通常是电脑的时区）计算。后台服务重新连接后会再发送一次。</source>
+        <translation>暫時無法確認背景服務是否採用了這個時區：日曆中哪些日子有記錄、只知道日期的記錄如何排序、總覽的完成趨勢和近 7 天與近 30 天的次數，以及匯出的 CSV 中的日期，可能仍按它原來使用的時區（通常是電腦的時區）計算。背景服務重新連線後會再傳送一次。</translation>
+    </message>
+    <message>
+        <source>后台服务没有采用这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序、总览的完成趋势和近 7 天与近 30 天的次数，以及导出的 CSV 里的日期，仍按它原来使用的时区（通常是电脑的时区）计算。</source>
+        <translation>背景服務沒有採用這個時區：日曆中哪些日子有記錄、只知道日期的記錄如何排序、總覽的完成趨勢和近 7 天與近 30 天的次數，以及匯出的 CSV 中的日期，仍按它原來使用的時區（通常是電腦的時區）計算。</translation>
     </message>
     <message>
         <source>随 FF14 自动开始捕获</source>
@@ -14080,14 +14058,6 @@ SHA256：%3</translation>
     <message>
         <source>通关后提醒记笔记</source>
         <translation>通關後提醒記筆記</translation>
-    </message>
-    <message>
-        <source>暂时无法确认后台服务是否采用了这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序，可能仍按电脑的时区计算。后台服务重新连接后会再发送一次。</source>
-        <translation>暫時無法確認背景服務是否採用了這個時區：日曆中哪些日子有記錄、只知道日期的記錄如何排序，可能仍按電腦的時區計算。背景服務重新連線後會再傳送一次。</translation>
-    </message>
-    <message>
-        <source>后台服务没有采用这个时区：日历里哪些日子有记录、只知道日期的记录怎样排序，仍按电脑的时区计算。</source>
-        <translation>背景服務沒有採用這個時區：日曆中哪些日子有記錄、只知道日期的記錄如何排序，仍按電腦的時區計算。</translation>
     </message>
     <message>
         <source>关闭窗口后仍在后台运行；可从托盘菜单选择「显示主窗口」或「退出」</source>
@@ -14267,6 +14237,14 @@ SHA256：%3</translation>
     <message>
         <source>尚未绑定游戏角色。</source>
         <translation>尚未綁定遊戲角色。</translation>
+    </message>
+    <message>
+        <source>暂时读不到已保存的目标和起始次数，读到之后才能修改和保存。</source>
+        <translation>暫時讀不到已儲存的目標和起始次數，讀到之後才能修改和儲存。</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>重試</translation>
     </message>
 </context>
 <context>
@@ -14793,12 +14771,16 @@ SHA256：%3</translation>
         <translation>背景服務執行中（沿用之前啟動的）</translation>
     </message>
     <message>
-        <source>暂时读不到可识别的游戏数据。</source>
-        <translation>暫時讀不到可辨識的遊戲資料。</translation>
+        <source>已收到游戏网络数据，但还读不出内容，暂时不能自动记录。开始监听时游戏已有连接，请保持本软件开启，回到游戏标题画面重新登录。请查看「捕获诊断」。</source>
+        <translation>已收到遊戲網路資料，但還讀不出內容，暫時無法自動記錄。開始監聽時遊戲已有連線，請保持本軟體開啟，回到遊戲標題畫面重新登入。請檢視「擷取診斷」。</translation>
     </message>
     <message>
-        <source>尚未识别到有效的游戏数据，已记录到解码失败。暂时不能自动记录。请查看「捕获诊断」。</source>
-        <translation>尚未辨識到有效的遊戲資料，已記錄到解碼失敗。暫時無法自動記錄。請檢視「擷取診斷」。</translation>
+        <source>已收到游戏网络数据，但还读不出内容，暂时不能自动记录。软件正在确认原因，请稍候。请查看「捕获诊断」。</source>
+        <translation>已收到遊戲網路資料，但還讀不出內容，暫時無法自動記錄。軟體正在確認原因，請稍候。請檢視「擷取診斷」。</translation>
+    </message>
+    <message>
+        <source>暂时读不到可识别的游戏数据。</source>
+        <translation>暫時讀不到可辨識的遊戲資料。</translation>
     </message>
     <message>
         <source>当前后台服务不支持这些设置，请更新软件后重试。</source>
@@ -15248,20 +15230,12 @@ SHA256：%3</translation>
         <translation>僅驗證，不自動記錄；取證檔案僅儲存在本機，不會自動上傳。</translation>
     </message>
     <message>
-        <source>处理中…</source>
-        <translation>處理中…</translation>
-    </message>
-    <message>
         <source>取消等待</source>
         <translation>取消等待</translation>
     </message>
     <message>
         <source>停止验证</source>
         <translation>停止驗證</translation>
-    </message>
-    <message>
-        <source>停止中…</source>
-        <translation>停止中…</translation>
     </message>
     <message>
         <source>停止捕获</source>
@@ -15272,8 +15246,8 @@ SHA256：%3</translation>
         <translation>狀態未確認</translation>
     </message>
     <message>
-        <source>正在确认状态…</source>
-        <translation>正在確認狀態…</translation>
+        <source>正在确认状态</source>
+        <translation>正在確認狀態</translation>
     </message>
     <message>
         <source>开始候选捕获</source>
@@ -17105,6 +17079,10 @@ SHA256：%3</translation>
         <translation>分享預覽尚未顯示，請開啟預覽後重試。</translation>
     </message>
     <message>
+        <source>图片未能及时准备好，尚未保存。请重试。</source>
+        <translation>圖片未能及時準備好，尚未儲存。請重試。</translation>
+    </message>
+    <message>
         <source>图片预览未能及时准备好，尚未保存。请重试。</source>
         <translation>圖片預覽未能及時準備好，尚未儲存。請重試。</translation>
     </message>
@@ -17121,8 +17099,16 @@ SHA256：%3</translation>
         <translation>請使用 .png 檔名儲存分享圖片。</translation>
     </message>
     <message>
+        <source>请使用 .png 文件名保存图片。</source>
+        <translation>請使用 .png 檔名儲存圖片。</translation>
+    </message>
+    <message>
         <source>无法生成图片，请重新打开预览后重试。</source>
         <translation>無法產生圖片，請重新開啟預覽後重試。</translation>
+    </message>
+    <message>
+        <source>无法生成图片，请重试。</source>
+        <translation>無法產生圖片，請重試。</translation>
     </message>
     <message>
         <source>页面内容在保存时发生了变化，图片未保存。请重试。</source>
@@ -18079,10 +18065,6 @@ SHA256：%3</translation>
     <message>
         <source>取消</source>
         <translation>取消</translation>
-    </message>
-    <message>
-        <source>正在校验…</source>
-        <translation>正在驗證…</translation>
     </message>
     <message>
         <source>立即安装</source>

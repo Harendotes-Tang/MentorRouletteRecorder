@@ -170,14 +170,17 @@ Card {
                 variant: step.current ? "blue" : "ink"
             }
 
-            // `.ev-tw`: the chevron of a reopenable step, pointing down when closed.
+            // `.ev-tw`: the chevron of a reopenable step. Right while folded, down once
+            // open, the convention of the page's other folds (采证前可选检查, 候选摘要)
+            // (audit 2026-12-02, K4-2).
             EvidenceIcon {
+                objectName: "evidenceStepChevron"
                 visible: step.done
                 Layout.alignment: Qt.AlignVCenter
                 name: "chevron-right"
                 color: Theme.textSecondary
                 size: 14
-                rotation: step.open ? -90 : 90
+                rotation: step.open ? 90 : 0
                 Behavior on rotation { NumberAnimation { duration: Theme.motionFast } }
             }
         }

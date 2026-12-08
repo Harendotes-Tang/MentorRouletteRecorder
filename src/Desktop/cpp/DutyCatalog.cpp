@@ -17,6 +17,18 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcDuties, "mr.duties")
 
+/// A GLOBAL duty name as a player may write it, the Collector's SameGlobalName: letter case
+/// and surrounding spaces ignored, an en dash read as a hyphen.
+QString looseGlobalName(const QString &name)
+{
+    return name.trimmed().replace(QChar(0x2013), QLatin1Char('-')).toCaseFolded();
+}
+
+bool preferredForNameMatching(const QVariantMap &row)
+{
+    return row.value(QStringLiteral("preferred_for_name_matching")).toBool();
+}
+
 bool hasValue(const QVariantMap &map, const QString &key)
 {
     const auto it = map.constFind(key);
@@ -211,6 +223,8 @@ void DutyCatalog::loadRegion(const QString &resource, const QString &region)
         row.insert(QStringLiteral("name_ambiguous"), !name.isEmpty() && nameCounts.value(name) > 1);
         data.byContentId.insert(row.value(QStringLiteral("content_id")).toLongLong(), row);
         data.byName[name].append(row);
+        if (region == QLatin1String("GLOBAL"))
+            data.byLooseName[looseGlobalName(name)].append(row);
         if (row.contains(QStringLiteral("territory_id")))
             data.byTerritoryId[row.value(QStringLiteral("territory_id")).toLongLong()].append(row);
     }
@@ -360,12 +374,20 @@ QVariantMap DutyCatalog::lookup(const QVariant &contentId, const QString &region
 QVariantMap DutyCatalog::findByName(const QString &name, const QString &region) const
 {
     const auto &data = catalogue(region);
-    const auto rows = data.byName.value(name);
+    auto rows = data.byName.value(name);
+    // Two GLOBAL duties whose names differ only in case ("The Gilded Araya" 69, "the Gilded
+    // Araya" 944): the audited preference decides between them whichever spelling was typed,
+    // as the Collector's DutyCatalog.FindByName does (audit 2026-12-06, H2-3).
+    if (!rows.isEmpty() && region == QLatin1String("GLOBAL")) {
+        const QList<QVariantMap> loose = data.byLooseName.value(looseGlobalName(name));
+        if (std::ranges::count_if(loose, preferredForNameMatching) == 1)
+            rows = loose;
+    }
     if (rows.size() == 1)
         return rows.first();
     QVariantMap preferred;
     for (const auto &row : rows) {
-        if (!row.value(QStringLiteral("preferred_for_name_matching")).toBool())
+        if (!preferredForNameMatching(row))
             continue;
         if (!preferred.isEmpty())
             return {};

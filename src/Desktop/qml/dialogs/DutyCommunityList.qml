@@ -387,7 +387,7 @@ ColumnLayout {
                                     elide: Text.ElideRight
                                     // No status icons on this one line: Qt places a StyledText image
                                     // wrongly once the line is cut with an ellipsis.
-                                    text: Scope.highlight(pane.headline(card.item), pane.store.term, pane.hitColor)
+                                    text: Scope.highlight(pane.headline(card.item), pane.store.term, pane.hitColor) // markup: escaped player text + our search highlight (Scope.highlight)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(13)
                                     // A reminder's line is its prose, not a name.
@@ -408,7 +408,7 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 textFormat: Text.StyledText
                                 elide: Text.ElideRight
-                                text: line.isRow ? pane.subline(line.entry) : ""
+                                text: line.isRow ? pane.subline(line.entry) : "" // markup: every piece escaped by Scope.highlight in subline()
                                 visible: text.length > 0
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(12)

@@ -22,7 +22,9 @@ Item {
     property int duration: 600
     // Draw the round cap as a dot at the top when the ratio is 0 (card 16).
     property bool capAtZero: true
-    property real shownRatio: Math.max(0, Math.min(1, ratio))
+    // A ratio that is no number (done / total with total 0) shows 0 %.
+    readonly property real targetRatio: isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0
+    property real shownRatio: targetRatio
     // The drawn arc as a whole percent, for the figure in the middle.
     readonly property int shownPercent: Math.round(shownRatio * 100)
     readonly property bool gliding: glide.running
@@ -33,8 +35,17 @@ Item {
     implicitHeight: 48
 
     Behavior on shownRatio {
+        id: glideBehavior
         enabled: root.animated && root.duration > 0 && root.presentable
         NumberAnimation { id: glide; duration: root.duration; easing.type: Easing.OutCubic }
+    }
+    // Disabling a Behavior alone leaves its current job running. Enter the
+    // static state after it is disabled, so the bound value takes effect now.
+    StateGroup {
+        states: State {
+            when: !glideBehavior.enabled
+            PropertyChanges { root.shownRatio: root.targetRatio }
+        }
     }
     onShownRatioChanged: canvas.requestPaint()
     onColorChanged: canvas.requestPaint()

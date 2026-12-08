@@ -323,7 +323,7 @@ public sealed class ManualFieldProtectionTests
     /// <summary>
     /// Until 1.3.1 every CorrectRun set <c>manually_corrected</c>, including the player saying how a
     /// pending run went, so every automatic record on a machine already carries the flag. The rule
-    /// changed (<see cref="RunMutationRules.OverrulesTheRecord(bool, IReadOnlyList{RunFieldChange})"/>);
+    /// changed (<see cref="RunMutationRules.OverrulesTheRecord(bool, bool, IReadOnlyList{RunFieldChange})"/>);
     /// the rows written under the old one are re-read against their own revision chains at startup.
     /// </summary>
     [Fact]

@@ -133,7 +133,10 @@ public sealed class RunExporter
             using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true),
                 leaveOpen: true) { NewLine = "\r\n" };
             writer.WriteLine(string.Join(',', CsvHeader));
-            return WriteRows(filter, sort, targets, run => WriteCsvRow(writer, run), cancellationToken);
+            // One zone for the whole file, read once: a 显示时区 changed mid-export must not
+            // split the date column between two calendars.
+            var zone = DisplayTimeZone.Current;
+            return WriteRows(filter, sort, targets, run => WriteCsvRow(writer, run, zone), cancellationToken);
         });
 
     /// <summary>Writes a JSON array of <c>$defs/Run</c> objects.</summary>
@@ -238,12 +241,23 @@ public sealed class RunExporter
         new(ErrorCodes.NotFound, CollectorTexts.ExportSelectionChanged(),
             new Dictionary<string, object?> { ["requested_count"] = requested, ["matched_count"] = found });
 
-    private static void WriteCsvRow(TextWriter writer, MentorRun run)
+    /// <summary>Writes one CSV row.</summary>
+    /// <param name="writer">The open file.</param>
+    /// <param name="run">The run.</param>
+    /// <param name="zone">
+    /// The 显示时区 of the export. The <c>date</c> column is the day of <c>entered_at</c> (else
+    /// <c>matched_at</c>, else <c>ended_at</c>) in this zone, the calendar the completion trend and
+    /// the history calendar cut, so a run at 01:00 in UTC+8 is dated that day rather than the UTC
+    /// day before (owner decision, audit 2026-12-06 H1b-2). Every timestamp column stays UTC.
+    /// Import ignores <c>date</c>, so a file written before this change, with UTC days, re-imports
+    /// and de-duplicates exactly as before.
+    /// </param>
+    private static void WriteCsvRow(TextWriter writer, MentorRun run, TimeZoneInfo zone)
     {
         var date = run.EnteredAtUtc ?? run.MatchedAtUtc ?? run.EndedAtUtc;
         var cells = new[]
         {
-            date is null ? string.Empty : date.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            date is null ? string.Empty : DisplayTimeZone.DayOf(date.Value, zone),
             UtcTimestamp.ToTextOrNull(run.MatchedAtUtc) ?? string.Empty,
             UtcTimestamp.ToTextOrNull(run.EnteredAtUtc) ?? string.Empty,
             UtcTimestamp.ToTextOrNull(run.EndedAtUtc) ?? string.Empty,

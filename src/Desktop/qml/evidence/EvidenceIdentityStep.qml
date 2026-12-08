@@ -185,7 +185,7 @@ EvidenceStep {
         spacing: 12
         AppButton {
             objectName: step.session.recording && step.session.identity ? "templateObservationActionButton" : "evidenceIdentityStopButton"
-            text: Runtime.app.captureCommandBusy ? qsTr("处理中…") : qsTr("停止采证")
+            text: qsTr("停止采证")
             enabled: step.session.active && Runtime.app.templateObservationActionEnabled && !Runtime.app.captureCommandBusy
             busy: step.session.commandBusy && step.session.commandBy === "identityStop"
             onClicked: { step.session.stop(); step.session.claimCommand("identityStop") }

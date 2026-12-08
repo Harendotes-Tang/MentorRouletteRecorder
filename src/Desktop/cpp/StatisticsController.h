@@ -1,8 +1,11 @@
 #pragma once
 
 #include <functional>
+#include <QByteArray>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QJsonValue>
+#include <QStringList>
 #include <QHash>
 #include <QSet>
 #include <QObject>
@@ -40,14 +43,45 @@ public:
     int trendWindowDays() const { return m_trendWindowDays; }
     int completedLast7Days() const { return m_completedLast7Days; }
     int completedLast30Days() const { return m_completedLast30Days; }
+    /// True once a read of the overview's scope (GetDashboardStats of recordRegion()) has been
+    /// adopted; false before and after a scope change until its first answer. Figures that have
+    /// not been read render as a dash, never as 0.
+    bool dashboardLoaded() const { return m_dashboardLoaded; }
+    /// True while the newest scope read failed or was refused. Whatever was adopted before
+    /// stays: a failed refresh is no evidence that the numbers changed (audit 2026-12-06, K1-1).
+    bool dashboardLoadFailed() const { return m_dashboardLoadFailed; }
+    /// The regions whose last achievement read failed and that are still not loaded: their goal
+    /// and baseline are unknown and nothing is reading them. An overview read asks again for a
+    /// read that was put off (BackendReply::wasPutOff), at most kMaxAchievementReasks times per
+    /// region and connection; a refused one is asked again only by retryDashboard().
+    QStringList failedAchievementRegions() const;
+    /// True while a read the player asked for with 重试 (retryDashboard()) is unanswered: the
+    /// 重试 buttons turn until it is in, so a retry that failed again is told from a click that
+    /// did nothing (review RV-QML-5). Announced with dashboardLoadStateChanged.
+    bool dashboardRetrying() const { return m_dashboardRetries > 0; }
+    /// How the trend on screen is cut: "" by the 显示时区; "unresolved" when the Collector
+    /// did not know the zone named and cut it in its own display zone
+    /// (TrendSeries.time_zone_unresolved); "utc" for the UTC days of a Collector older than
+    /// trend_time_zone.
+    QString trendCalendar() const { return m_trendCalendar; }
+    /// Test seam: where the computer's zone id is read while 显示时区 follows it
+    /// (QTimeZone::systemTimeZoneId unless set).
+    void setSystemZoneIdSource(std::function<QByteArray()> source);
 
     void refreshDashboard();
+    /// 重试: reads the overview again and, after it, every region whose own read failed,
+    /// refused ones and those past their automatic re-asks included. dashboardRetrying() holds
+    /// until the overview read is answered; the region reads then show as being read.
+    void retryDashboard();
     void requestDashboard(std::function<void(bool ok)> then);
     /// Reads lifetime progress without replacing the listing scope or its trend.
     void requestRegionalAchievement(const QString &region, std::function<void(bool ok)> then = {});
     void refreshAchievementRegions();
     void refreshTrend();
-    /// Invalidates cached trend data when the effective display time zone changes.
+    /// Reads the trend again when the calendar it is cut in has changed: another 显示时区, or
+    /// while following the computer, another computer zone. Called on DisplayTimeZone::changed
+    /// and when the Collector has acknowledged a zone (DisplayTimeZoneSync::applied). The figures
+    /// on screen stay until the new calendar's answer replaces them (audit 2026-12-06, I2-3).
     void refreshTrendCalendar();
     void setTrendMode(const QString &mode);
     void setTrendWindowDays(int days);
@@ -70,7 +104,7 @@ public:
     void updateAchievementBaseline(int goal, int baseline, const QString &reason);
     /// True while an UpdateAchievementBaseline is unanswered, whoever sent it.
     bool baselineSaving() const { return m_baselineSavesInFlight > 0; }
-    /// True while a request that moves runs onto a profile (BIND, 改角色, 更正原始区服) is
+    /// True while a request that moves runs onto a profile (BIND, 改角色, 更正原始区服, 单条区服更正) is
     /// unanswered, and after its answer until the next achievement read has been adopted:
     /// a rise in progress meanwhile is runs being filed, not completions (audit 2026-11-20, L3-8).
     bool runMovesSettling() const { return m_runMovesInFlight > 0 || m_runMoveReadOwed; }
@@ -143,6 +177,8 @@ Q_SIGNALS:
     void achievementSettingsLoadedChanged();
     /// Emitted after adoption/notifications, before the request callback.
     void dashboardRequestFinished(bool ok);
+    /// dashboardLoaded(), dashboardLoadFailed() or dashboardRetrying() changed.
+    void dashboardLoadStateChanged();
     void baselineSavingChanged();
     void runMovesSettlingChanged();
     /// UpdateAchievementBaseline was accepted; \a goal and \a baseline are what the
@@ -195,6 +231,28 @@ private:
     void askAgainInTurn(QList<int> identityIds);
     void observeAchievement(const QJsonObject &dashboard, quint64 serial);
     void adoptAchievements(const QJsonObject &dashboard, const QString &region, quint64 serial);
+    /// The calendar key m_trendZoneKey holds: the chosen 显示时区 id, or '|' and the
+    /// computer's zone id while following it.
+    QString trendZoneKey() const;
+    /// StatsRequest.trend_time_zone for the next scope or trend read: the chosen id; null
+    /// while following the computer, so the Collector cuts the trend in the display zone it
+    /// holds and never has to resolve an IANA id (audit 2026-12-06, G2-1 / D1a-3); left out
+    /// once this connection's Collector refused the field.
+    QJsonValue trendTimeZoneValue() const;
+    /// True when \a reply, a read that carried trend_time_zone, was refused for that field
+    /// (an older Collector's unknown field, or the zone refusal of a build between); the
+    /// refusal is then remembered for the connection.
+    bool adoptTrendZoneRefusal(const BackendReply *reply, const QString &code, const QString &message);
+    void setDashboardLoadState(bool loaded, bool failed);
+    /// After every scope read: asks for the achievement regions still unknown. On the first
+    /// read of a connection the 成就 editor's region and, when the read failed, every region
+    /// it would have brought; afterwards, the regions whose own read was put off, each at most
+    /// kMaxAchievementReasks times, and after a retryDashboard() every failed region.
+    void sweepAchievementRegions(bool scopeReadOk, const QString &scopeRegion);
+    /// Records whether \a region's achievement read failed (failedAchievementRegions()), and
+    /// whether that failure was a refusal (\a refused) rather than a read put off.
+    void setAchievementReadFailed(const QString &region, bool failed, bool refused = false);
+    void countDashboardRetry(int delta);
     QJsonObject regionFilter() const;
     void applyRegionFilter();
     void applyTrendSeries(const QJsonObject &trend);
@@ -224,7 +282,25 @@ private:
     QString m_trendSeriesGranularity;
     QVariantList m_dutyOptions;
     QString m_trendMode = QStringLiteral("day");
-    QString m_trendTimeZone;
+    /// trendZoneKey() of the calendar the trend was last asked in.
+    QString m_trendZoneKey;
+    std::function<QByteArray()> m_systemZoneId;
+    /// This connection's Collector refused trend_time_zone: reads leave it out (UTC days).
+    bool m_trendZoneRefused = false;
+    QString m_trendCalendar;
+    bool m_dashboardLoaded = false;
+    bool m_dashboardLoadFailed = false;
+    QSet<QString> m_failedAchievementRegions;
+    /// The failed regions whose last read was refused, not put off: no overview read asks
+    /// for them again on its own (review RV-CPP L-1).
+    QSet<QString> m_refusedAchievementRegions;
+    /// Overview reads that asked again for a region's put-off read on this connection.
+    QHash<QString, int> m_achievementReasks;
+    static constexpr int kMaxAchievementReasks = 3;
+    /// retryDashboard() reads unanswered (dashboardRetrying()).
+    int m_dashboardRetries = 0;
+    /// Set by retryDashboard(): the next sweep asks for every failed region.
+    bool m_reaskEveryFailedRegion = false;
     quint64 m_trendGeneration = 0;
     quint64 m_trendZoneGeneration = 0;
     /// Bumped by forgetAchievementSettings(): a read asked before the drop does not

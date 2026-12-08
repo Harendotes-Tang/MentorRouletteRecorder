@@ -253,17 +253,29 @@ public sealed class SharedCalibrationClient
             .ToArray();
         var candidates = new List<SharedCalibrationCandidate>();
         var discards = new List<SharedCodeDiscard>();
+
+        // Stopped between codes, the index is still read: its revocations and entries go with the result, so the
+        // store keeps them (audit 2026-12-06, E-3). So do the codes obtained so far, unless the kill switch stopped it.
+        SharedCalibrationFetchResult Stopped(SharedFetchStatus status)
+        {
+            IReadOnlyList<SharedCalibrationCandidate> kept = status == SharedFetchStatus.Disabled
+                ? Array.Empty<SharedCalibrationCandidate>()
+                : candidates;
+            return new SharedCalibrationFetchResult(status, indexAttempts, kept, discards, index.Skipped, revoked)
+                { IndexEntries = entries, StoppedAfterIndex = true };
+        }
+
         foreach (var entry in chosen)
         {
             if (StoppedStatus(cancellationToken) is { } stopped)
             {
-                return SharedCalibrationFetchResult.Empty(stopped, indexAttempts);
+                return Stopped(stopped);
             }
 
             var (candidate, discard) = await FetchCodeAsync(entry, order, cancellationToken).ConfigureAwait(false);
             if (IsDisabled(_readEnvironment(DisableVariable)))
             {
-                return SharedCalibrationFetchResult.Empty(SharedFetchStatus.Disabled, indexAttempts);
+                return Stopped(SharedFetchStatus.Disabled);
             }
 
             if (candidate is not null)
@@ -278,8 +290,7 @@ public sealed class SharedCalibrationClient
 
             if (cancellationToken.IsCancellationRequested)
             {
-                return new SharedCalibrationFetchResult(SharedFetchStatus.Cancelled, indexAttempts, candidates, discards,
-                    index.Skipped, revoked);
+                return Stopped(SharedFetchStatus.Cancelled);
             }
         }
 

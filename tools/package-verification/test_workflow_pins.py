@@ -4,6 +4,9 @@
 ``npx --yes markdownlint-cli`` installed whatever release was newest on npm at every run, so a
 compromised or breaking release ran in CI with the checkout's token and could flip the required
 "Markdown lint" check. A version written as ``name@X.Y.Z`` changes only in a reviewed commit.
+
+The same class pins one more setting that must not drift between CI and a local run: CTest runs one
+test at a time (audit 2026-12-06, M-4).
 """
 
 from __future__ import annotations
@@ -51,6 +54,18 @@ class WorkflowPinTests(unittest.TestCase):
                 with self.subTest(workflow=workflow.name, package=package):
                     self.assertRegex(package, EXACT)
         self.assertGreater(found, 0, "the markdownlint step no longer runs through npx; update this test")
+
+    def test_ctest_runs_one_test_at_a_time_in_ci_as_it_does_locally(self):
+        # M-4 (audit 2026-12-06): CI set CTEST_PARALLEL_LEVEL to 3 while every local and packaging run
+        # was serial; the Desktop suites share one data directory and several assert timing. test.ps1
+        # pins --parallel 1, which the variable cannot override, and no workflow sets it.
+        test_script = (REPO / "scripts" / "test.ps1").read_text(encoding="utf-8-sig")
+        call = test_script[test_script.index("$ctestOutput = & $CTestExe"):]
+        call = call[:call.index("2>&1")]
+        self.assertRegex(call, r"--parallel 1\b")
+        for workflow in sorted(WORKFLOWS.glob("*.yml")):
+            with self.subTest(workflow=workflow.name):
+                self.assertNotIn("CTEST_PARALLEL_LEVEL:", workflow.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
-// The backend and scene of the achievement-progress suite: dashboard
+// The backend and scene the achievement-progress and overview-read suites share: dashboard
 // answers a test completes by hand (old-connection and out-of-order replies included) over a
-// real AppController, and the ring or the dashboard built from src/Desktop/qml.
+// real AppController, and the ring, the dashboard or a custom window built from src/Desktop/qml.
 // Everything is in an anonymous namespace: each suite gets its own copy inside its test executable.
 #pragma once
 
@@ -22,6 +22,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QStringList>
 #include <QTimer>
 #include <functional>
 #include <memory>
@@ -37,6 +38,7 @@ public:
     mr::BackendReply *request(const QString &type, const QJsonObject &payload = {}) override
     {
         auto *reply = new mr::BackendReply(QString::number(++serial), type, this);
+        types.append(type);
         if (type == QLatin1String("GetDashboardStats")) {
             dashboards.append(reply);
             lastDashboardPayload = payload;
@@ -72,11 +74,20 @@ public:
         dashboards.takeLast()->succeed(snapshot(progress, goal, baseline));
     }
 
+    /// The region a dashboard read asked for; "" for the overview of every region.
+    QString regionOf(const mr::BackendReply *reply) const
+    {
+        return dashboardPayloadOf.value(reply).value(QStringLiteral("filter")).toObject()
+            .value(QStringLiteral("region")).toString();
+    }
+
     QList<QPointer<mr::BackendReply>> dashboards;
     QPointer<mr::BackendReply> settingsReply;
     QJsonObject settingsPayload;
     QJsonObject lastDashboardPayload;
     QHash<const mr::BackendReply *, QJsonObject> dashboardPayloadOf;
+    /// Every message type asked for, in order.
+    QStringList types;
     int serial = 0;
 };
 
@@ -90,8 +101,9 @@ struct Scene {
     std::unique_ptr<QObject> root;
     QString errors;
 
+    /// \a custom, when given, is the whole window instead of the ring or the dashboard.
     bool create(bool reduceMotion, const QString &style = QStringLiteral("harendotes"),
-                bool dark = true, bool dashboard = false)
+                bool dark = true, bool dashboard = false, const QByteArray &custom = {})
     {
         app.setThemeMode(dark ? QStringLiteral("dark") : QStringLiteral("light"));
         auto *context = engine.rootContext();
@@ -106,7 +118,7 @@ struct Scene {
                 errors += warning.toString() + QLatin1Char('\n');
         });
         QQmlComponent component(&engine);
-        component.setData(dashboard ? QByteArray(R"(import QtQuick
+        component.setData(!custom.isEmpty() ? custom : dashboard ? QByteArray(R"(import QtQuick
 import QtQuick.Controls
 import MentorRecorder
 ApplicationWindow {

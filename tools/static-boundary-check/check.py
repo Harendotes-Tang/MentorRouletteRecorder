@@ -64,14 +64,20 @@ Design notes
     would otherwise exempt whatever file is created at that path next.
 *   ``qml_plain_text`` (optional) names one more check, of QML structure rather
     than of lines: under its ``path_prefix`` every ``Text`` or ``Label`` - or a
-    component file there whose root is one and sets no ``textFormat`` - whose
-    ``text`` is bound to anything but a string constant (or ``qsTr`` of one) must
-    also set ``textFormat:`` other than ``Text.AutoText``, so imported, remote or
-    typed text is never rendered as rich text. The text set through a ``property
-    alias``, ``PropertyChanges`` or ``Binding`` counts too. A ``// markup:
-    <reason>`` comment on the line exempts that line. ``qml_text.py`` holds the
-    parser and lists exactly what it reads. The prefix must exist and hold at
-    least one ``.qml`` file, or the run fails (exit 2).
+    component file there whose root is one - whose ``text`` is bound to anything
+    but a string constant (or ``qsTr`` of one) must also set ``textFormat:
+    Text.PlainText``, so imported, remote or typed text is never rendered as rich
+    text; and every text item, ``TextEdit`` and ``TextArea`` included, that renders
+    a rich format (anything but exactly ``PlainText`` or ``AutoText``) must say why
+    with a ``// markup: <reason>`` comment on its ``text:`` line (audit 2026-12-06,
+    N2-1). The text set through a ``property alias``, ``PropertyChanges`` or
+    ``Binding`` counts too. ``qml_text.py`` holds the parser and lists exactly what
+    it reads. The prefix must exist and hold at least one ``.qml`` file, or the run
+    fails (exit 2). ``markup_exempt_prefixes`` may name directories inside the prefix,
+    each with its reason, where a rich format needs no marker (a vendored copy that
+    cannot carry this project's comments); unformatted bindings are still reported
+    there, and an exemption whose directory is gone or that lifts nothing fails the
+    run (exit 2).
 *   One rule id may be declared more than once when each entry names a
     different ``variant``: the entries share the id violations are reported
     under, but each has its own pattern and its own allowances, so a file
@@ -312,6 +318,9 @@ class Config:
     # files under; None when rules.json declares no such check.
     qml_text_rule: Rule | None = None
     qml_text_prefix: str = ""
+    # (directory, reason) of every markup_exempt_prefixes entry: under it a rich format needs no
+    # "// markup:" reason.
+    qml_markup_exempt: tuple[tuple[str, str], ...] = ()
 
 
 def load_config(rules_path: Path) -> Config:
@@ -412,7 +421,7 @@ def load_config(rules_path: Path) -> Config:
 
     pinned_markers, comment_pins = read_pinned_markers(raw, {rule.identifier for rule in rules})
     exclude_paths = read_exclude_paths(raw, scan_dirs, scan_files)
-    qml_text_rule, qml_text_prefix = read_qml_plain_text(
+    qml_text_rule, qml_text_prefix, qml_markup_exempt = read_qml_plain_text(
         raw, scan_dirs, exclude_paths, {rule.identifier for rule in rules})
     return Config(
         allow_marker=allow_marker,
@@ -429,24 +438,26 @@ def load_config(rules_path: Path) -> Config:
         comment_pins=comment_pins,
         qml_text_rule=qml_text_rule,
         qml_text_prefix=qml_text_prefix,
+        qml_markup_exempt=qml_markup_exempt,
     )
 
 
 def read_qml_plain_text(raw: dict, scan_dirs: tuple[str, ...], exclude_paths: tuple[str, ...],
-                        declared: set[str]) -> tuple[Rule | None, str]:
-    """``qml_plain_text``: absent, or exactly {"id", "category", "message", "path_prefix"}.
+                        declared: set[str]) -> tuple[Rule | None, str, tuple[tuple[str, str], ...]]:
+    """``qml_plain_text``: absent, or exactly {"id", "category", "message", "path_prefix"} and
+    optionally "markup_exempt_prefixes" (``read_markup_exemptions``).
 
     The prefix is a directory inside a scan root and outside every exclusion, so the check reads
     files the scan reads; its id may not repeat a line rule's id, so a report names one check.
     """
     if "qml_plain_text" not in raw:
-        return None, ""
+        return None, "", ()
     entry = raw["qml_plain_text"]
     keys = {"id", "category", "message", "path_prefix"}
-    if not isinstance(entry, dict) or set(entry) != keys \
+    if not isinstance(entry, dict) or not keys <= set(entry) <= keys | {"markup_exempt_prefixes"} \
             or not all(isinstance(entry[key], str) and entry[key].strip() for key in keys):
         raise RulesError("'qml_plain_text' must have exactly 'id', 'category', 'message' and "
-                         "'path_prefix', each a non-empty string")
+                         "'path_prefix', each a non-empty string, and optionally 'markup_exempt_prefixes'")
     identifier = entry["id"].strip()
     if identifier in declared:
         raise RulesError(f"qml_plain_text id {identifier!r} is already a rule id")
@@ -457,7 +468,27 @@ def read_qml_plain_text(raw: dict, scan_dirs: tuple[str, ...], exclude_paths: tu
         raise RulesError(f"qml_plain_text path_prefix {prefix!r} lies in an excluded path")
     rule = Rule(identifier=identifier, category=entry["category"], message=entry["message"],
                 regex=re.compile(r"(?!)"))
-    return rule, prefix
+    return rule, prefix, read_markup_exemptions(entry.get("markup_exempt_prefixes", []), prefix)
+
+
+def read_markup_exemptions(values: object, prefix: str) -> tuple[tuple[str, str], ...]:
+    """``markup_exempt_prefixes``: [{"path_prefix", "reason"}], each a directory strictly inside
+    the check's ``prefix`` where a rich format needs no ``// markup:`` reason, because its files
+    are a vendored copy that cannot carry this project's comments. An unformatted binding is still
+    reported there. Anything else makes the rules file unusable."""
+    if not isinstance(values, list):
+        raise RulesError("qml_plain_text 'markup_exempt_prefixes' must be an array")
+    exemptions = []
+    for value in values:
+        if not isinstance(value, dict) or set(value) != {"path_prefix", "reason"} \
+                or not isinstance(value["reason"], str) or not re.search(r"\w", value["reason"]):
+            raise RulesError(f"markup_exempt_prefixes entry {value!r} must have exactly 'path_prefix' "
+                             "and a non-empty 'reason'")
+        exempt = check_relative_path("markup_exempt_prefixes path_prefix", value["path_prefix"], directory=True)
+        if exempt == prefix or not exempt.startswith(prefix):
+            raise RulesError(f"markup_exempt_prefixes entry {exempt!r} is not a directory inside {prefix!r}")
+        exemptions.append((exempt, value["reason"].strip()))
+    return tuple(exemptions)
 
 
 def read_include_extensions(raw: dict) -> frozenset[str]:
@@ -841,23 +872,29 @@ def scan_file(path: Path, config: Config, relative: str, errors: list[str],
     return violations, markers
 
 
-def scan_qml_text(config: Config, qml_sources: dict[str, tuple[Path, str]]) -> list[Violation]:
-    """The QML text-format violations of every file in ``qml_sources``. A component file whose root
-    is an unformatted Text or Label is a text type wherever it is used, so the types are read from
-    all of them first (qml_text.text_component_types)."""
+def scan_qml_text(config: Config, qml_sources: dict[str, tuple[Path, str]]) -> tuple[list[Violation], set[str]]:
+    """The QML text-format violations of every file in ``qml_sources``, and the markup exemptions
+    that lifted at least one report. A component file whose root is a text item renders text the
+    way its root does wherever it is used, so the components are read from all of them first
+    (qml_text.component_formats)."""
     if config.qml_text_rule is None:
-        return []
-    types = qml_text.text_component_types(
+        return [], set()
+    kinds = qml_text.component_formats(
         qml_text.component_sources({relative: text for relative, (_, text) in qml_sources.items()}))
     violations: list[Violation] = []
-    for path, text in qml_sources.values():
+    used: set[str] = set()
+    for relative, (path, text) in qml_sources.items():
+        exempt = next((prefix for prefix, _ in config.qml_markup_exempt if relative.startswith(prefix)), None)
+        found = qml_text.unformatted_text_lines(text, kinds, markup_needs_reason=exempt is None)
+        if exempt is not None and qml_text.unformatted_text_lines(text, kinds) != found:
+            used.add(exempt)
         # qml_text counts lines by "\n" only, as QML does; splitlines() would also break at a
         # lone "\r" or U+2028 and shift the shown line.
         source_lines = text.split("\n")
-        for line_number in qml_text.unformatted_text_lines(text, types):
+        for line_number in found:
             violations.append(Violation(path=path, line_number=line_number, rule=config.qml_text_rule,
                                         line=source_lines[line_number - 1]))
-    return violations
+    return violations, used
 
 
 def reads_qml_text(config: Config, relative: str) -> bool:
@@ -961,7 +998,8 @@ def run(root: Path, rules_path: Path) -> ScanResult:
         found, honoured = scan_file(path, config, relative, errors, qml_sources)
         violations.extend(found)
         markers.extend(honoured)
-    violations.extend(scan_qml_text(config, qml_sources))
+    qml_violations, exemptions_used = scan_qml_text(config, qml_sources)
+    violations.extend(qml_violations)
 
     if scanned == 0:
         errors.append(
@@ -976,6 +1014,14 @@ def run(root: Path, rules_path: Path) -> ScanResult:
         elif not any(reads_qml_text(config, relative) for relative in scanned_files):
             errors.append(f"qml_plain_text read no .qml file under {config.qml_text_prefix}, "
                           "so a pass would prove nothing")
+        # A markup exemption that lifts nothing would exempt the next rich text written there: the
+        # vendored files now carry their own reasons, or the directory moved.
+        for exempt, _ in config.qml_markup_exempt:
+            problem = missing_as_written(root, exempt, directory=True)
+            if problem is None and exempt not in exemptions_used:
+                problem = "lifts no rich-text report"
+            if problem:
+                errors.append(f"qml_plain_text markup_exempt_prefixes entry {exempt} {problem}; remove or correct it")
 
     # Every pinned marker must be present, as often as it is pinned: a pin left behind by a
     # removed marker would quietly admit the next marker written in that file for that rule.

@@ -153,7 +153,9 @@ public sealed class OodleSignatureScan : ISigScan
 }
 
 /// <summary>
-/// Scoped installation of one exact-match signature profile into Machina 2.4.8.3.
+/// Scoped installation of one signature set into Machina 2.4.8.3: a profile recorded for this exact
+/// executable, a same-region donor profile whose patterns were re-scanned against it, or a set found
+/// on this machine (<see cref="TryCreate"/>).
 ///
 /// <see cref="OodleFactory"/> stores the native implementation in private static state and
 /// returns early whenever that object is already an <see cref="OodleNative_Ffxiv"/>. The
@@ -231,12 +233,18 @@ public sealed class OodleSignatureRuntime : IDisposable
     /// <summary>Source token of a donor profile re-scanned against a newer executable.</summary>
     public const string PatternFallbackSource = "pattern-fallback";
 
-    /// <summary>The exact-match profile selected for this capture.</summary>
+    /// <summary>
+    /// The signature set in force for this capture: the profile recorded for this executable, the donor
+    /// whose patterns were re-scanned against it, or the set found on this machine.
+    /// </summary>
     public OodleSignatureProfile Profile => _profile;
 
     /// <summary>
-    /// Selects a profile only when region, build, byte length and executable SHA-256 all match.
-    /// Returning null means Machina's built-in scanner remains in effect.
+    /// Selects, in this order: the profile whose region, build, byte length and executable SHA-256 all
+    /// match; else the newest VERIFIED profile of the same region as a donor, when each of its patterns
+    /// lands on a call of its own inside this executable's code (<see cref="PatternFallbackSource"/>); else, when the
+    /// round allows a candidate signature and no crash marker stands for this executable, a set found on
+    /// this machine. Returning null means Machina's built-in scanner remains in effect.
     /// </summary>
     /// <param name="options">The already detected game and requested Oodle mode.</param>
     /// <param name="profileRoot">Profile root, or null to use the installed/default root.</param>

@@ -73,6 +73,18 @@ public:
     void setMaintenance(bool enabled);
     /// 本桌面显式采证期间暂停自动初始化；重连保留意图，旧会话仍按原逻辑清理。
     void setUserObservation(bool enabled);
+    /// Reads and projects as before but never writes to the Collector: no
+    /// UpdateCaptureSettings {follow_game: true}, no StopCaptureValidation. For a
+    /// screenshot run against the real backend, whose Collector is the one the
+    /// player's own Desktop uses: a 新区服采证 or validation round running there,
+    /// and a maintainer's follow-the-game switch, are not this process's to change
+    /// (audit 2026-12-06, I1-2). What it would have written is said as the usual
+    /// retry sentence instead.
+    void setObserveOnly(bool enabled) { m_observeOnly = enabled; }
+    bool observeOnly() const { return m_observeOnly; }
+    /// setObserveOnly(true) for every controller built afterwards in this process.
+    /// AppController polls at once, so main() calls this before it builds one.
+    static void observeOnlyInThisProcess();
     /// No profile fits because the region itself is not supported; the blocked
     /// sentence then names the region instead of the game version.
     void setRegionUnsupported(bool unsupported);
@@ -175,6 +187,7 @@ private:
     bool m_busy = false;
     bool m_maintenance = false;
     bool m_userObservation = false;
+    bool m_observeOnly = false;
     bool m_regionUnsupported = false;
     bool m_followAttempted = false;
     bool m_stopAttempted = false;

@@ -1,0 +1,12 @@
+{
+    "message_type": "GetDashboardStats",
+    "payload": {
+        "filter": {
+            "region": "CN"
+        },
+        "trend_granularity": "day",
+        "trend_time_zone": "Asia/Tokyo"
+    },
+    "protocol_version": 1,
+    "request_id": "11111111-2222-4333-8444-555555555555"
+}

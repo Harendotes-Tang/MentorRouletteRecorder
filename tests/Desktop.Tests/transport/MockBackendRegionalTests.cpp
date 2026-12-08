@@ -12,6 +12,8 @@
 #include <QStandardPaths>
 #include <QTest>
 
+#include <limits>
+
 namespace {
 
 using mrtest::Answer;
@@ -344,8 +346,8 @@ private Q_SLOTS:
                      qPrintable(recording.message()));
     }
 
-    // Audit 2026-11-26 J-1: since b3e742c the Collector records the Global 2026.11.03 client
-    // with the shipped profile and offers self-calibration on Global (acf0fa5); only TC is a
+    // Audit 2026-11-26 J-1: since 82ce52f the Collector records the Global 2026.11.03 client
+    // with the shipped profile and offers self-calibration on Global (ded4523); only TC is a
     // region nothing records. The mock answered region_unsupported for every Global client.
     void aGlobalOverrideRecordsTheShippedGlobalBuild()
     {
@@ -657,6 +659,92 @@ private Q_SLOTS:
         QCOMPARE(ask(backend, QStringLiteral("UndoRevision"),
                      {{"run_id", first}, {"expected_revision", 2}, {"reason", "undo"}}).code,
                  QStringLiteral("ERR_UNDO_NOT_ALLOWED"));
+    }
+
+    // Audit 2026-12-06 L1-2: CorrectRun.changes.region_assignment, which the mock refused as an
+    // undeclared field (RunMutationService.CorrectRun, InspectAutomaticRegionCorrection). One
+    // finished automatic record moves to a character of another region; the completion the
+    // player confirmed as already counted leaves that character's baseline. The record is
+    // 已修正 (lead decision L1-1), and answering its review in the same save does not make it
+    // 已确认. A duty edit in the same save, a hand-entered record, a baseline that moved since the
+    // character was picked and an undo are refused as the Collector refuses them.
+    void anAutomaticRecordsRegionIsCorrectedLikeTheCollectorDoes()
+    {
+        const QString id = QStringLiteral("11111111-1111-4111-8111-111111111111");
+        const QString manualId = QStringLiteral("22222222-2222-4222-8222-222222222222");
+        QJsonObject pending = autoRun(id, QStringLiteral("UNKNOWN"), true);
+        pending.insert(QStringLiteral("region"), QStringLiteral("GLOBAL"));
+        pending.insert(QStringLiteral("pending_review"), true);
+        QJsonObject manual = autoRun(manualId, QStringLiteral("COMPLETED"), true);
+        manual.insert(QStringLiteral("source"), QStringLiteral("MANUAL"));
+        manual.insert(QStringLiteral("region"), QStringLiteral("GLOBAL"));
+        // Still being followed: no end, no result, and not left for review once answered.
+        const QString openId = QStringLiteral("33333333-3333-4333-8333-333333333333");
+        QJsonObject open = autoRun(openId, QStringLiteral("UNKNOWN"), true);
+        open.insert(QStringLiteral("region"), QStringLiteral("GLOBAL"));
+        open.insert(QStringLiteral("pending_review"), true);
+        open.insert(QStringLiteral("ended_at_utc"), QJsonValue(QJsonValue::Null));
+        open.insert(QStringLiteral("duration_ms"), QJsonValue(QJsonValue::Null));
+        mr::MockBackend backend;
+        backend.resetRuns({pending, manual, open});
+        backend.setAchievement(QStringLiteral("TC"), 50, 3);
+        const int target = regionProfileId(backend, QStringLiteral("TC"));
+        QVERIFY(target > 0);
+        const auto correct = [&backend](const QString &runId, const QJsonObject &changes) {
+            return ask(backend, QStringLiteral("CorrectRun"),
+                       {{"run_id", runId}, {"expected_revision", 1}, {"reason", QString::fromUtf8("改正区服")},
+                        {"changes", changes}});
+        };
+        // The shape the edit dialog sends (tests/Fixtures/ipc-requests/variants/CorrectRun.region-assignment.json).
+        const QJsonObject assignment{{"region", "TC"}, {"profile_id", target}, {"expected_baseline", 3},
+                                     {"baseline_overlap", 1}};
+        const auto tcNumbers = [&backend] {
+            return backend.dashboardStats({{QStringLiteral("region"), QStringLiteral("TC")}});
+        };
+
+        const Answer withDuty = correct(id, {{"region_assignment", assignment}, {"content_id", 4}});
+        QCOMPARE(withDuty.code, QStringLiteral("ERR_BAD_REQUEST"));
+        QCOMPARE(withDuty.message, collectorChinese("mutation.automatic_region.duty_separate"));
+        const Answer handEntered = correct(manualId, {{"region_assignment", assignment}});
+        QCOMPARE(handEntered.message, collectorChinese("mutation.automatic_region.needs_finished"));
+        QJsonObject stale = assignment;
+        stale.insert(QStringLiteral("expected_baseline"), 2);
+        const Answer moved = correct(id, {{"result", "COMPLETED"}, {"region_assignment", stale}});
+        QCOMPARE(moved.code, QStringLiteral("ERR_REVISION_CONFLICT"));
+        QCOMPARE(moved.message, collectorChinese("history.region.baseline_changed"));
+        QCOMPARE(tcNumbers().value(QStringLiteral("baseline_completed_count")).toInt(), 3);
+        // The baseline is checked in the Collector's order, after the in-flight refusal
+        // (FinishAutomaticRegionCorrection runs after the commit), and a total past the int range
+        // is refused (review RV-CPP L-2).
+        const Answer leftInFlight = correct(openId, {{"pending_review", false}, {"region_assignment", stale}});
+        QCOMPARE(leftInFlight.message, collectorChinese("mutation.unknown_needs_end"));
+        backend.setAchievement(QStringLiteral("TC"), 50, std::numeric_limits<int>::max());
+        QJsonObject full = assignment;
+        full.insert(QStringLiteral("expected_baseline"), std::numeric_limits<int>::max());
+        full.insert(QStringLiteral("baseline_overlap"), 0);
+        const Answer tooLarge = correct(id, {{"result", "COMPLETED"}, {"region_assignment", full}});
+        QCOMPARE(tooLarge.code, QStringLiteral("ERR_BAD_REQUEST"));
+        QCOMPARE(tooLarge.message, collectorChinese("baseline.total_too_large"));
+        backend.setAchievement(QStringLiteral("TC"), 50, 3);
+        QCOMPARE(tcNumbers().value(QStringLiteral("achievement_progress")).toInt(), 3);
+
+        const Answer saved = correct(id, {{"result", "COMPLETED"}, {"region_assignment", assignment}});
+        QVERIFY2(saved.ok, qPrintable(saved.code + QLatin1Char(' ') + saved.message));
+        const QJsonObject run = saved.payload.value(QStringLiteral("run")).toObject();
+        QCOMPARE(run.value(QStringLiteral("region")).toString(), QStringLiteral("TC"));
+        QCOMPARE(run.value(QStringLiteral("profile_id")).toInt(), target);
+        QCOMPARE(run.value(QStringLiteral("result")).toString(), QStringLiteral("COMPLETED"));
+        QCOMPARE(run.value(QStringLiteral("pending_review")).toBool(), false);
+        QCOMPARE(run.value(QStringLiteral("manually_corrected")).toBool(), true);
+        QCOMPARE(run.value(QStringLiteral("review_confirmed")).toBool(), false);
+        // Baseline 3 less the confirmed overlap, plus the moved completion.
+        QCOMPARE(tcNumbers().value(QStringLiteral("baseline_completed_count")).toInt(), 2);
+        QCOMPARE(tcNumbers().value(QStringLiteral("achievement_progress")).toInt(), 3);
+
+        const Answer undo = ask(backend, QStringLiteral("UndoRevision"),
+                                {{"run_id", id}, {"expected_revision", 2}, {"reason", "undo"}});
+        QCOMPARE(undo.code, QStringLiteral("ERR_UNDO_NOT_ALLOWED"));
+        QCOMPARE(undo.message, collectorChinese("mutation.undo.automatic_region"));
     }
 
     // Audit 2026-11-20 J-2: RunRepository.FindRegionMigrationDuplicate keys on the content (the

@@ -63,6 +63,16 @@ QJsonObject withDayBounds(QJsonObject filter, const QString &fromDay, const QStr
     put(QStringLiteral("to_utc"), toDay, true);
     return filter;
 }
+
+/// True when a failed request was sent and then lost (a timeout, a closed pipe): the
+/// Collector may have applied it all the same. A refusal or a request that never left is not.
+bool outcomeUncertain(const mr::BackendReply *reply, bool ok, const QString &code)
+{
+    if (ok || (reply && reply->neverSent()))
+        return false;
+    return (reply && reply->transportFailed()) || code == QLatin1String("ERR_PIPE_CLOSED")
+        || code == QLatin1String("ERR_TIMEOUT") || code == QLatin1String("ERR_DISCONNECTED");
+}
 } // namespace
 
 namespace mr {
@@ -98,8 +108,12 @@ HistoryController::HistoryController(IBackend *backend, QObject *parent)
         cancelCheckAll();
         if (m_regionPreviewLoading)
             clearRegionMigrationPreview();
-        if (m_backend && m_backend->isConnected())
+        if (m_backend && m_backend->isConnected()) {
             refreshRetentionSettings();
+            // The open record's chain was not read before the pipe dropped (audit 2026-12-06, I2-2).
+            if (!m_selectedRun.isEmpty() && m_revisionsState != QLatin1String("ready"))
+                loadRevisionsForSelection();
+        }
     });
     onLanguageChanged(this, [this] {
         Q_EMIT runEventsChanged();
@@ -233,41 +247,73 @@ void HistoryController::resetSelectedDetails(bool clearErrorMessage)
     if (clearErrorMessage)
         m_runEventsMessage.clear();
     m_runEventsRunId.clear();
+    // The callers read the chain of a newly selected record at once.
+    m_revisionsState = m_selectedRun.isEmpty() ? QStringLiteral("idle") : QStringLiteral("loading");
     Q_EMIT selectionChanged();
     Q_EMIT runEventsChanged();
 }
 
-void HistoryController::loadRevisionsForSelection()
+void HistoryController::setRevisionsState(const QString &state)
+{
+    if (state == m_revisionsState)
+        return;
+    m_revisionsState = state;
+    Q_EMIT selectionChanged();
+}
+
+void HistoryController::loadRevisionsForSelection(int attempt)
 {
     if (!m_backend || m_selectedRun.isEmpty())
         return;
     const QString runId = m_selectedRun.value(QStringLiteral("run_id")).toString();
-    loadRevisionPage(runId, ++m_revisionLoadGeneration, 1, {});
+    const quint64 generation = ++m_revisionLoadGeneration;
+    setRevisionsState(QStringLiteral("loading"));
+    loadRevisionPage(runId, generation, 1, {}, attempt);
 }
 
 void HistoryController::loadRevisionPage(const QString &runId, quint64 generation, int page,
-                                         QVariantList collected)
+                                         QVariantList collected, int attempt)
 {
     if (!m_backend)
         return;
     // The chain is paged oldest-first, 50 rows unless asked otherwise. Every page
     // is read, so the newest revision - the one 撤销 acts on - is always in the
     // list however long the chain grew (review OI-5).
-    m_backend->getRunRevisions(runId, page, kRevisionPageSize)->whenDone(
-        this, [this, runId, generation, page, collected = std::move(collected)](
-                  bool ok, const QVariantMap &payload, const QString &, const QString &) mutable {
-            if (!ok || generation != m_revisionLoadGeneration
+    BackendReply *reply = m_backend->getRunRevisions(runId, page, kRevisionPageSize);
+    const QPointer<BackendReply> guard(reply);
+    reply->whenDone(
+        this, [this, runId, generation, page, attempt, guard, collected = std::move(collected)](
+                  bool ok, const QVariantMap &payload, const QString &code, const QString &) mutable {
+            if (generation != m_revisionLoadGeneration
                 || m_selectedRun.value(QStringLiteral("run_id")).toString() != runId)
                 return;
+            if (!ok) {
+                // A failed read is not an empty chain: 「尚无修改记录」 and a withheld 撤销 would be
+                // false. A read that was put off (ERR_DB_BUSY behind a purge or a backup), lost or
+                // never sent is asked again while connected; a reconnect asks again after that,
+                // and a refusal stands (audit 2026-12-06, I2-2).
+                const bool putOff = BackendReply::wasPutOff(guard, code);
+                if (putOff && attempt + 1 < kRevisionReadAttempts && m_backend && m_backend->isConnected()) {
+                    QTimer::singleShot(kRevisionRetryMs, this, [this, runId, generation, attempt] {
+                        if (generation == m_revisionLoadGeneration
+                            && m_selectedRun.value(QStringLiteral("run_id")).toString() == runId)
+                            loadRevisionsForSelection(attempt + 1);
+                    });
+                    return;
+                }
+                setRevisionsState(QStringLiteral("error"));
+                return;
+            }
             const QVariantList items = payload.value(QStringLiteral("items")).toList();
             collected.append(items);
             const int total = payload.value(QStringLiteral("page_info")).toMap()
                                   .value(QStringLiteral("total"), static_cast<int>(collected.size())).toInt();
             if (!items.isEmpty() && collected.size() < total && page < kMaxRevisionPages) {
-                loadRevisionPage(runId, generation, page + 1, std::move(collected));
+                loadRevisionPage(runId, generation, page + 1, std::move(collected), attempt);
                 return;
             }
             m_selectedRunRevisions = collected;
+            m_revisionsState = QStringLiteral("ready");
             Q_EMIT selectionChanged();
         });
 }
@@ -767,9 +813,7 @@ void HistoryController::sendCheckedBatch(const QString &action, int profileId, c
             settle(m_unansweredBatch, requestId, ok, code);
             m_batchRunning = false;
             const bool unsent = !ok && batchGuard && batchGuard->neverSent();
-            const bool uncertain = !ok && !unsent && ((batchGuard && batchGuard->transportFailed())
-                || code == QLatin1String("ERR_PIPE_CLOSED") || code == QLatin1String("ERR_TIMEOUT")
-                || code == QLatin1String("ERR_DISCONNECTED"));
+            const bool uncertain = outcomeUncertain(batchGuard, ok, code);
             // Only a batch that may have applied is followed by a read (re-review 2026-11-20, R3-1).
             if (movingRuns)
                 Q_EMIT regionMovePendingChanged(false, ok || uncertain);
@@ -1034,13 +1078,26 @@ void HistoryController::correctSelectedRun(const QVariantMap &changes, const QSt
                                   {QStringLiteral("changes"), contractChanges},
                                   {QStringLiteral("reason"), reason}})
             .toJson(QJsonDocument::Compact));
+    // Moving the record to another region and character raises that character's progress by a
+    // completion no duty just reached: bracketed like a batch move_region, so the statistics read
+    // that follows only primes the milestone (audit 2026-12-06, I2-1). The closing half comes
+    // before sendRunMutation's handler, which asks for that read.
+    const bool movingRegion = contractChanges.contains(QStringLiteral("region_assignment"));
+    if (movingRegion)
+        Q_EMIT regionMovePendingChanged(true, false);
     BackendReply *reply =
         m_backend->correctRun(targetRunId, revision, contractChanges, reason, requestId);
     if (reply) {
-        reply->whenDone(this, [this, requestId](bool ok, const QVariantMap &, const QString &code,
-                                                const QString &) {
+        const QPointer<BackendReply> guard(reply);
+        reply->whenDone(this, [this, requestId, guard, movingRegion](bool ok, const QVariantMap &,
+                                                                     const QString &code, const QString &) {
             settle(m_unansweredCorrection, requestId, ok, code);
+            // Only a correction that may have applied is followed by a read (re-review 2026-11-20, R3-1).
+            if (movingRegion)
+                Q_EMIT regionMovePendingChanged(false, ok || outcomeUncertain(guard, ok, code));
         });
+    } else if (movingRegion) {
+        Q_EMIT regionMovePendingChanged(false, false);
     }
     sendRunMutation(QStringLiteral("correct"), targetRunId, reply, true);
 }

@@ -51,7 +51,7 @@ EvidenceStep {
         // Still recording: stop from here too.
         AppButton {
             visible: step.session.recording
-            text: Runtime.app.captureCommandBusy ? qsTr("处理中…") : qsTr("停止采证")
+            text: qsTr("停止采证")
             variant: "primary"
             enabled: Runtime.app.templateObservationActionEnabled && !Runtime.app.captureCommandBusy
             busy: step.session.commandBusy && step.session.commandBy === "saveStop"

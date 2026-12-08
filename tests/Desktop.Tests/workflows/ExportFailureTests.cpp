@@ -474,7 +474,9 @@ private Q_SLOTS:
         QCOMPARE(backup->property("text").toString(), QString::fromUtf8("立即备份"));
         app->setProperty("backupRunning", true);
         QVERIFY(!backup->isEnabled());
-        QCOMPARE(backup->property("text").toString(), QString::fromUtf8("正在备份…"));
+        // No 「…」 on a button: the label stays and the ring turns.
+        QCOMPARE(backup->property("text").toString(), QString::fromUtf8("立即备份"));
+        QVERIFY(backup->property("busy").toBool());
         app->setProperty("backupRunning", false);
         QVERIFY(backup->isEnabled());
     }

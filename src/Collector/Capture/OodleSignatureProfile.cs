@@ -29,9 +29,15 @@ namespace MentorRecorder.Collector.Capture;
 /// <item><description>Every one of Machina's <see cref="SignatureType"/> names must be
 /// present, and every pattern must parse and start with a literal byte.</description></item>
 /// <item><description><c>exe_sha256</c> must equal the SHA-256 of the game executable that is
-/// actually about to be scanned. A profile for another build is not "close enough"; it is
-/// refused and the built-in table is used instead.</description></item>
+/// actually about to be scanned for the profile to be used as it stands. A profile for another
+/// build is not "close enough" for that.</description></item>
 /// </list>
+///
+/// A profile for another build of the same region may still lend its wildcarded patterns as a
+/// donor (<see cref="FindPatternDonor"/>): they are re-scanned against the new executable and
+/// used only when each lands on a call of its own inside the code (<see cref="PatternsFitExecutable"/>).
+/// Failing that, a capture round that allows it may use a set found on this machine
+/// (<see cref="OodleSignatureRuntime.TryCreate"/>); otherwise Machina's built-in table is used.
 ///
 /// Reading the executable's bytes off disk is the same boundary the Oodle decision already
 /// draws (docs/privacy-boundary.md section 4.1, <c>DEC-OODLE-01</c>): a file is read, no

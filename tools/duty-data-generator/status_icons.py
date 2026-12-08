@@ -124,14 +124,23 @@ EXCLUDED = {
     "curse": "no generic Curse row; 诅咒 is the one-off Accursed Pox",
 }
 
+# Names of a curated status that are also everyday words: matched, they would put a status icon in
+# front of ordinary text (伤害加重, 治疗压力加重; "Heavy tankbuster on MT"; "Slow down"). They go to
+# left_out_names like the one-character names, and the status keeps its other names (owner,
+# 2026-12-06; audit 2026-12-06, R2a-5).
+EXCLUDED_NAMES = {
+    "heavy": {"zh-Hans": ("加重",), "zh-Hant": ("加重",), "en": ("Heavy",)},
+    "slow": {"en": ("Slow",)},
+}
+
 LANGUAGES = ("zh-Hans", "zh-Hant", "en", "ja")
 
 NOTE = ("状态效果图标与四种客户端语言的状态名，仅供显示，不写入提醒正文。"
         "icon_id 取自规范行（同名状态中最常用、图标不带叠层数字的一行）；"
         "status_ids 列出简中、英、日名称与图标都和规范行相同的全部行，以及同一图标、同一效果但写法不同的行。"
         "names 中每种语言的第一个名称为该客户端的游戏内原文，其后为游戏对同一效果的其他写法。"
-        "少于 2 个字符的名称不参与匹配，记入 left_out_names。"
-        "部分名称互为子串（如 加重 / 受伤加重、ダメージ上昇 / 被ダメージ上昇、石化 / 石化的诅咒），"
+        "少于 2 个字符的名称，以及同时是日常用词的名称（加重、Heavy、Slow），不参与匹配，记入 left_out_names。"
+        "部分名称互为子串（如 受伤加重 / 物理受伤加重、ダメージ上昇 / 被ダメージ上昇、石化 / 石化的诅咒），"
         "匹配时应先长后短；英文名应区分大小写并按整词匹配。"
         "zh_hant_source 为 client 表示繁中客户端原文，opencc 表示由简中名转换。"
         "图标与名称 © SQUARE ENIX CO., LTD.，见 LICENSE-NOTE.md。")
@@ -171,6 +180,10 @@ def parse_status_csv(text):
     rows = {}
     for record in table[3:]:
         if record and record[0].strip().isdigit():
+            if max(name_at, icon_at) >= len(record):
+                # A short row means the file is cut off or not this sheet: fail with the one-line
+                # SourceError, not an IndexError traceback (audit 2026-12-06, N3-4).
+                raise game_names.SourceError("Status.csv row %s is shorter than its header" % record[0].strip())
             rows[int(record[0])] = {"name": record[name_at].strip(),
                                     "icon": int(record[icon_at] or 0)}
     return rows
@@ -228,10 +241,12 @@ def same_status(a, b):
     return all(a[field] == b[field] for field in ("icon", "zh-Hans", "en", "ja"))
 
 
-def add_name(names, left_out, name):
+def add_name(names, left_out, name, excluded=()):
+    """Adds ``name`` to ``names``, or to ``left_out`` when it is too short to match or one of the
+    ``excluded`` everyday words."""
     if not name or name in names or name in left_out:
         return
-    (left_out if len(name) < MIN_MATCH_LENGTH else names).append(name)
+    (left_out if len(name) < MIN_MATCH_LENGTH or name in excluded else names).append(name)
 
 
 def build_row(key, canonical_id, alias_ids, rows, convert):
@@ -257,19 +272,20 @@ def build_row(key, canonical_id, alias_ids, rows, convert):
 
     names = {lang: [] for lang in LANGUAGES}
     left_out = {lang: [] for lang in LANGUAGES}
+    excluded = EXCLUDED_NAMES.get(key, {})
     zh_hant_source = "client"
     if canonical["zh-Hant"] and canonical["tc_icon"] == canonical["icon"]:
         tc_rows = ordered
     else:
         zh_hant_source = "opencc"
         tc_rows = []
-        add_name(names["zh-Hant"], left_out["zh-Hant"], convert(canonical["zh-Hans"]))
+        add_name(names["zh-Hant"], left_out["zh-Hant"], convert(canonical["zh-Hans"]), excluded.get("zh-Hant", ()))
     for row in ordered:
         for lang in ("zh-Hans", "en", "ja"):
-            add_name(names[lang], left_out[lang], row[lang])
+            add_name(names[lang], left_out[lang], row[lang], excluded.get(lang, ()))
     for row in tc_rows:
         if row["tc_icon"] == canonical["icon"]:
-            add_name(names["zh-Hant"], left_out["zh-Hant"], row["zh-Hant"])
+            add_name(names["zh-Hant"], left_out["zh-Hant"], row["zh-Hant"], excluded.get("zh-Hant", ()))
 
     path = canonical["path_hr1"]
     if not path.endswith("_hr1.tex"):
@@ -291,9 +307,9 @@ def build_rows(rows, convert, curated=None):
 
 
 def png_size(body):
-    """(width, height) of a PNG; anything else is refused."""
-    if body[:8] != b"\x89PNG\r\n\x1a\n" or body[12:16] != b"IHDR":
-        raise game_names.SourceError("the asset endpoint did not return a PNG")
+    """(width, height) of a PNG; anything else, a truncated one included, is refused."""
+    if len(body) < 24 or body[:8] != b"\x89PNG\r\n\x1a\n" or body[12:16] != b"IHDR":
+        raise game_names.SourceError("the asset endpoint did not return a whole PNG")
     return struct.unpack(">II", body[16:24])
 
 
@@ -382,32 +398,88 @@ def print_table(rows, out=None):
         wrapper.detach()
 
 
+def _staged(directory, prefix, suffix, data):
+    """A new temporary file in ``directory`` holding ``data``; its path. Its name starts with a dot,
+    so it never looks like an icon or the manifest."""
+    handle, temporary = tempfile.mkstemp(prefix=prefix, suffix=suffix, dir=directory)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+    except BaseException:
+        os.remove(temporary)
+        raise
+    return temporary
+
+
+def _swap_in(staged):
+    """Replace each target of ``staged`` ((temporary, target) pairs) by its temporary file, all or
+    none: the old content of every target is first copied beside it, and when one replacement
+    fails, the targets already replaced get their old content back (a target that did not exist
+    before is removed) before the error is raised again. A restore that fails too is named in a
+    SourceError raised from the original error; running the generator again then rewrites every
+    file. The temporary files and copies are gone afterwards either way."""
+    backups = []
+    done = []
+    try:
+        for _, target in staged:
+            backup = None
+            if os.path.exists(target):
+                with open(target, "rb") as stream:
+                    backup = _staged(os.path.dirname(target), ".old_", os.path.splitext(target)[1], stream.read())
+            backups.append(backup)
+        try:
+            for (temporary, target), backup in zip(staged, backups):
+                os.replace(temporary, target)
+                done.append((target, backup))
+        except OSError as error:
+            failed = []
+            for target, backup in reversed(done):
+                try:
+                    if backup is None:
+                        os.remove(target)
+                    else:
+                        os.replace(backup, target)
+                except OSError:
+                    failed.append(target)
+            if failed:
+                raise game_names.SourceError(
+                    "could not put back the old content of %s; run the generator again" % ", ".join(failed)) from error
+            raise
+    finally:
+        for path in [temporary for temporary, _ in staged] + [backup for backup in backups if backup]:
+            if os.path.exists(path):
+                os.remove(path)
+
+
 def write_outputs(icon_root, header, rows, icons):
     """Write the icons and the manifest; stale icon_*.png files go. Returns the manifest path.
 
     Called only once every download has succeeded. The manifest is checked to parse back to the
-    same document and replaces the old one in one step.
+    same document. Every file is first written in full beside its target, so a failure while
+    writing (a full disk) leaves the old icons and manifest as they were; then the icons and the
+    manifest replace their old copies together (_swap_in: a failure part way puts the replaced
+    files back), and only then are stale icons deleted, so the manifest never names an icon that is
+    gone (audit 2026-12-06, N3-4 and RV-T5).
     """
     text = render_manifest(header, rows)
     if json.loads(text) != dict(header, rows=rows):
         raise game_names.SourceError("the rendered manifest does not read back as written")
     icon_dir = os.path.join(icon_root, ICON_DIR_NAME)
     os.makedirs(icon_dir, exist_ok=True)
+    manifest = os.path.join(icon_root, MANIFEST_NAME)
+    staged = []
+    try:
+        for icon_id, body in icons.items():
+            staged.append((_staged(icon_dir, ".icon_%d." % icon_id, ".png", body),
+                           os.path.join(icon_dir, "icon_%d.png" % icon_id)))
+        staged.append((_staged(icon_root, ".statuses.", ".json", text.encode("utf-8")), manifest))
+    except BaseException:
+        for temporary, _ in staged:
+            os.remove(temporary)
+        raise
+    _swap_in(staged)
     keep = {"icon_%d.png" % icon_id for icon_id in icons}
     for name in os.listdir(icon_dir):
         if re.fullmatch(r"icon_\d+\.png", name) and name not in keep:
             os.remove(os.path.join(icon_dir, name))
-    for icon_id, body in icons.items():
-        with open(os.path.join(icon_dir, "icon_%d.png" % icon_id), "wb") as handle:
-            handle.write(body)
-    manifest = os.path.join(icon_root, MANIFEST_NAME)
-    handle, temporary = tempfile.mkstemp(prefix=".statuses.", suffix=".json", dir=icon_root)
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
-            stream.write(text)
-        os.replace(temporary, manifest)
-    except BaseException:
-        if os.path.exists(temporary):
-            os.remove(temporary)
-        raise
     return manifest

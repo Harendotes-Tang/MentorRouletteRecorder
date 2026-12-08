@@ -9,6 +9,9 @@ on:
       - 'tools/release-mirror/test_cleanup_refs.py'
       - 'tools/release-mirror/cleanup-plan.json'
       - 'tools/release-mirror/sync_refs.py'
+      # test_cleanup_refs.py checks the plan's anchors against the rewrite map through sync_release.py.
+      - 'tools/release-mirror/sync_release.py'
+      - 'scripts/rewritten-commits.txt'
   delete:
   schedule:
     - cron: '43 */6 * * *'

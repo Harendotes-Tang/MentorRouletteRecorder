@@ -6,9 +6,10 @@ namespace MentorRecorder.Collector.Domain.Events;
 /// A verified semantic event: something the state machine is allowed to react to.
 ///
 /// These types are the only input the state machine accepts, and producing one is a promise
-/// that the value came from a profile-declared opcode and structure, or from the CN clear
-/// content (docs/protocol-profile-format.md section 12), and that every required field parsed
-/// successfully. Partial parses, guesses and heuristics are not verified events
+/// that the value came from a profile-declared opcode and structure, or from a director content
+/// recognised on CN and GLOBAL - the clear (docs/protocol-profile-format.md section 12) and the
+/// duty-start contents behind <see cref="DutyCommenced"/> and <see cref="DutyTimeRemaining"/>
+/// (section 13) - and that every required field parsed successfully. Partial parses, guesses and heuristics are not verified events
 /// (docs/state-machine.md section 0).
 /// </summary>
 public abstract record SemanticEvent
@@ -99,7 +100,7 @@ public sealed record DutyResult : SemanticEvent
 /// <summary>
 /// The duty's director announced that the duty commenced with the local player inside.
 ///
-/// On the CN client this is a content of the generic director message recognised by
+/// On the CN and GLOBAL clients this is a content of the generic director message recognised by
 /// <c>DutyStartSignal</c> (docs/protocol-profile-format.md section 13): it is sent once the
 /// party has loaded and the countdown has run, which a player who joins a duty already under
 /// way never receives for that duty.
@@ -179,9 +180,10 @@ public sealed record CaptureStopped : SemanticEvent
 }
 
 /// <summary>
-/// The bounded capture queue dropped events and created a known sequence gap. Once a duty
-/// has been entered, reliable classification is no longer possible and the run is closed as
-/// INTERRUPTED with LOW confidence.
+/// A known sequence gap: the bounded capture queue dropped events, or a game-connection direction
+/// that carried the profile's messages was damaged and given up (docs/state-machine.md section 7.5).
+/// Once a duty has been entered, reliable classification is no longer possible and the run is
+/// closed as INTERRUPTED with LOW confidence.
 /// </summary>
 public sealed record EventSequenceGap : SemanticEvent
 {

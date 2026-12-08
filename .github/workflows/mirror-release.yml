@@ -1,12 +1,14 @@
 name: Mirror release to GitCode
 
 on:
-  # Reconcile the latest release when the trusted synchronization code changes.
+  # Reconcile the latest release when the trusted synchronization code changes, or the map of
+  # commits the history rewrite renamed, which validate_source reads.
   push:
     branches: [main]
     paths:
       - '.github/workflows/mirror-release.yml'
       - 'tools/release-mirror/**'
+      - 'scripts/rewritten-commits.txt'
   release:
     types: [published, edited]
   workflow_dispatch:

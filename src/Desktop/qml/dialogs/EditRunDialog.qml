@@ -56,7 +56,14 @@ MotionDialog {
         Theme.trackBindingDependency(Runtime.app.characterProfiles)
         return Runtime.app.characterProfile(assignmentProfileId)
     }
-    readonly property bool assignmentBaselineChanged: hasRegionAssignment && assignmentExpectedBaseline >= 0
+    /// The correction has gone out: in flight, saved with images or a 心得 still to apply, or
+    /// waiting to be retried as it was sent. The Collector checks the baseline captured at the
+    /// pick, and its own deduction moves the live one, so the comparison below would read that
+    /// deduction as "changed" and ask for a pick the locked form cannot take (audit 2026-12-06,
+    /// L1-3). From then on the step-3 line and the 修改前后对比 rows show what was sent.
+    readonly property bool assignmentSent: submitting || recordSaved || awaitingRetry
+    readonly property bool assignmentBaselineChanged: hasRegionAssignment && !assignmentSent
+        && assignmentExpectedBaseline >= 0
         && assignmentProfile.region === assignmentRegion
         && assignmentProfile.baseline_completed_count !== assignmentExpectedBaseline
     readonly property bool assignmentProfileReady: hasRegionAssignment && assignmentProfile.region === assignmentRegion

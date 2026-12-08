@@ -844,8 +844,7 @@ MotionDialog {
             AppButton {
                 id: saveButton
                 objectName: "saveReflectionImageButton"
-                text: dialog.busy ? qsTr("正在保存…")
-                    : dialog.batch && outputMode.currentIndex === 0 ? qsTr("保存逐条 PNG")
+                text: dialog.batch && outputMode.currentIndex === 0 ? qsTr("保存逐条 PNG")
                     : dialog.batch ? qsTr("保存合成长图") : qsTr("保存 PNG 图片")
                 iconName: "image-down"
                 variant: "primary"

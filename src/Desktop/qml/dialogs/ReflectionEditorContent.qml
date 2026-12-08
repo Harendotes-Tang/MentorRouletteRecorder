@@ -495,7 +495,7 @@ ColumnLayout {
             // controller drop a second call, so the button waits instead of
             // pretending to submit.
             enabled: !formViewport.dialog.busy && !formViewport.dialog.conflictUnresolved && !formViewport.dialog.unavailable && !(typeof Runtime.app !== "undefined" && Runtime.app.reflectionSaving === true)
-            text: formViewport.dialog.submitting ? qsTranslate("ReflectionDialog", "保存中…") : formViewport.dialog.selectedJobId > 0 ? qsTranslate("ReflectionDialog", "保存记录") : (textArea.text.trim().length === 0 && !!formViewport.dialog.runData.reflection ? qsTranslate("ReflectionDialog", "清空笔记") : qsTranslate("ReflectionDialog", "保存笔记"))
+            text: formViewport.dialog.selectedJobId > 0 ? qsTranslate("ReflectionDialog", "保存记录") : (textArea.text.trim().length === 0 && !!formViewport.dialog.runData.reflection ? qsTranslate("ReflectionDialog", "清空笔记") : qsTranslate("ReflectionDialog", "保存笔记"))
             busy: formViewport.dialog.submitting
             onClicked: formViewport.dialog.saveExplicitNote()
         }

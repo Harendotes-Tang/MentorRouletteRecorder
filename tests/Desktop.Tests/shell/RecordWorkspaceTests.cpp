@@ -358,6 +358,29 @@ private Q_SLOTS:
         QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
     }
 
+    // Audit 2026-12-06 L2-3: notes waiting while the window sits in the tray (an --autostart
+    // launch after an update) do not poll for it the whole session; they open once it is shown.
+    void releaseNotesWaitingForAHiddenWindowDoNotPoll()
+    {
+        WorkspaceScene scene;
+        QVERIFY2(scene.create(), qPrintable(scene.errors));
+        auto *notes = scene.root->findChild<QObject *>(QStringLiteral("releaseNotesDialog"));
+        auto *poll = scene.root->findChild<QObject *>(QStringLiteral("releaseNotesPoll"));
+        QVERIFY(notes && poll);
+        scene.mainWindow()->hide();
+        QTRY_VERIFY(!scene.mainWindow()->isVisible());
+        QVERIFY(scene.root->setProperty("releaseNotesWaiting", true));
+        QVERIFY(!poll->property("running").toBool());
+        QTest::qWait(300);
+        QVERIFY(!notes->property("visible").toBool());
+        QVERIFY(scene.root->property("releaseNotesWaiting").toBool());
+        scene.mainWindow()->show();
+        QTRY_VERIFY(notes->property("visible").toBool());
+        QVERIFY(!scene.root->property("releaseNotesWaiting").toBool());
+        QVERIFY(!poll->property("running").toBool());
+        QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+    }
+
     // Audit 2026-11-10 K1-3: 待处理 while 手动修正 is open as a dialog brings the main window
     // forward; the popup window the editor was last parented to stays hidden.
     void inboxDuringACorrectionDialogDoesNotShowTheEmptyPopupWindow()

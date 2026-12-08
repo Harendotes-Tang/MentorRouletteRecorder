@@ -364,11 +364,14 @@ public static class Wire
             buckets.Add(item);
         }
 
-        return new JsonObject
+        var series = new JsonObject
         {
             ["granularity"] = TrendGranularityToken(trend.Granularity),
             ["buckets"] = buckets,
         };
+        if (trend.TimeZoneUnresolved)
+            series["time_zone_unresolved"] = true;
+        return series;
     }
 
     /// <summary>

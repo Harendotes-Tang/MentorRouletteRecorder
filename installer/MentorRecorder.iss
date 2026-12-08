@@ -449,6 +449,22 @@ function lstrlenW(lpString: Longint): Integer;
 function lstrcpynW(lpString1: String; lpString2: Longint; iMaxLength: Integer): Longint;
   external 'lstrcpynW@kernel32.dll stdcall setuponly';
 
+// The same five functions for UninstallDaclOf: the uninstaller cannot call a setuponly import (its
+// DLL is not loaded there), and an import is either setuponly or uninstallonly.
+function UninstallGetNamedSecurityInfoW(pObjectName: String; ObjectType, SecurityInfo: Cardinal;
+  var ppsidOwner, ppsidGroup, ppDacl, ppSacl, ppSecurityDescriptor: Longint): Cardinal;
+  external 'GetNamedSecurityInfoW@advapi32.dll stdcall uninstallonly';
+function UninstallConvertSecurityDescriptorToStringSecurityDescriptorW(SecurityDescriptor: Longint;
+  RequestedStringSDRevision, SecurityInformation: Cardinal; var StringSecurityDescriptor: Longint;
+  StringSecurityDescriptorLen: Longint): Longint;
+  external 'ConvertSecurityDescriptorToStringSecurityDescriptorW@advapi32.dll stdcall uninstallonly';
+function UninstallLstrlenW(lpString: Longint): Integer;
+  external 'lstrlenW@kernel32.dll stdcall uninstallonly';
+function UninstallLstrcpynW(lpString1: String; lpString2: Longint; iMaxLength: Integer): Longint;
+  external 'lstrcpynW@kernel32.dll stdcall uninstallonly';
+function UninstallLocalFree(hMem: Longint): Longint;
+  external 'LocalFree@kernel32.dll stdcall uninstallonly';
+
 var
   NpcapPage: TOutputMsgWizardPage;
   DownloadPage: TDownloadWizardPage;
@@ -723,6 +739,68 @@ begin
   end;
 end;
 
+// DaclOf for the uninstaller, line for line, through the uninstallonly imports above.
+function UninstallDaclOf(const Path: String): String;
+var
+  Owner, Group, Dacl, Sacl, Descriptor, Text: Longint;
+  Count: Integer;
+begin
+  Result := '';
+  Descriptor := 0;
+  try
+    if UninstallGetNamedSecurityInfoW(Path, SeFileObject, DaclInformation, Owner, Group, Dacl, Sacl,
+         Descriptor) <> 0 then
+      Exit;
+    try
+      Text := 0;
+      if UninstallConvertSecurityDescriptorToStringSecurityDescriptorW(Descriptor, SddlRevision1,
+           DaclInformation, Text, 0) <> 0 then
+        try
+          Count := UninstallLstrlenW(Text);
+          SetLength(Result, Count);
+          if Count > 0 then
+            UninstallLstrcpynW(Result, Text, Count + 1);
+        finally
+          UninstallLocalFree(Text);
+        end;
+    finally
+      UninstallLocalFree(Descriptor);
+    end;
+  except
+    Log(GetExceptionMessage);
+    Result := '';
+  end;
+end;
+
+// A DACL in SDDL form ("D:<flags>(<entry>)...") without its auto-inheritance flags AI and AR. They
+// say only how the entries were derived, and SetFileSecurityW does not keep AI (DaclOf), so they
+// are left out of the comparison; the protected flag P and every entry, in order, still count.
+// '' for anything that is not a DACL.
+function DaclWithoutAutoInheritFlags(const Sddl: String): String;
+var
+  Entries: Integer;
+  Flags: String;
+begin
+  Result := '';
+  if Copy(Sddl, 1, 2) <> 'D:' then
+    Exit;
+  Entries := Pos('(', Sddl);
+  if Entries = 0 then
+    Entries := Length(Sddl) + 1;
+  Flags := Copy(Sddl, 3, Entries - 3);
+  StringChangeEx(Flags, 'AI', '', True);
+  StringChangeEx(Flags, 'AR', '', True);
+  Result := 'D:' + Flags + Copy(Sddl, Entries, Length(Sddl));
+end;
+
+// True when the DACL Observed (as DaclOf reads it) is the one Expected describes: both protected or
+// both not, and the same entries in the same order.
+function IsSameDacl(const Observed, Expected: String): Boolean;
+begin
+  Result := (Observed <> '') and (DaclWithoutAutoInheritFlags(Observed) <> '')
+    and (DaclWithoutAutoInheritFlags(Observed) = DaclWithoutAutoInheritFlags(Expected));
+end;
+
 // True for the names [InstallDelete] removes right after ssInstall: every "{app}\*.dll",
 // "{app}\qt.conf" and "{app}\qt6.conf". A long name ends in ".dll" exactly when it matches the
 // *.dll wildcard, and every comparison ignores case as Windows does, so every name skipped here is
@@ -838,6 +916,32 @@ begin
     or (Pos('|' + Lowercase(Name) + '|', ClearedDirectoryNames) > 0);
 end;
 
+// True when Backup is a real folder - not a link - holding the retirement marker, which only a
+// committed upgrade writes (MarkUpgradeBackupRetired), never a failed restore. On its own this does
+// not show who created the folder; IsLeftoverUpgradeBackup adds that before Setup deletes anything.
+function IsMarkedRetiredBackup(const Backup: String): Boolean;
+begin
+  Result := DirExists(Backup) and (not IsReparsePoint(Backup))
+    and (not IsReparsePoint(AddBackslash(Backup) + UpgradeRetiredMarker))
+    and FileExists(AddBackslash(Backup) + UpgradeRetiredMarker);
+end;
+
+// The message that stops Setup at a backup it does not delete. A backup holding the retirement
+// marker and the administrator-only DACL Setup gave it is one whose installation was uninstalled
+// before the restart that deletes it: with the uninstall entry gone it is no longer recognised as
+// this installation's (IsLeftoverUpgradeBackup) and is left alone, and the user is asked to
+// restart, not to keep a folder of superseded files (audit 2026-12-06, M-5). Only such a folder was
+// scheduled for deletion at restart (RetireUpgradeBackup); for any other - a failed restore, or a
+// marked folder with another DACL - a restart changes nothing, so it gets the "keep the folder"
+// message instead of asking for a restart again after every restart (audit 2026-12-06, RV-T7).
+function UpgradeBackupStopMessage(const Backup: String): String;
+begin
+  if IsMarkedRetiredBackup(Backup) and IsSameDacl(DaclOf(Backup), UpgradeBackupSddl) then
+    Result := FmtMessage(CustomMessage('UpgradeBackupInUse'), [Backup])
+  else
+    Result := FmtMessage(CustomMessage('UpgradeBackupRemaining'), [Backup]);
+end;
+
 // Qt looks for plugins and QML modules in folders directly inside the application's folder (its
 // library paths and its QML import path both include that folder), so a folder there that Setup
 // neither clears nor protects could be loaded into every user's program - for example a QtQuick
@@ -861,7 +965,7 @@ begin
           and (not IsKnownTopLevelDirectory(FindRec.Name)) then
         begin
           if CompareText(FindRec.Name, UpgradeBackupName) = 0 then
-            Result := FmtMessage(CustomMessage('UpgradeBackupRemaining'), [AddBackslash(Dir) + FindRec.Name])
+            Result := UpgradeBackupStopMessage(AddBackslash(Dir) + FindRec.Name)
           else
             Result := FmtMessage(CustomMessage('InstallDirUnknownFolder'), [AddBackslash(Dir) + FindRec.Name]);
           Break;
@@ -1035,50 +1139,31 @@ begin
   ScheduleRemovalAtRestart(Backup);
 end;
 
-// A DACL in SDDL form ("D:<flags>(<entry>)...") without its auto-inheritance flags AI and AR. They
-// say only how the entries were derived, and SetFileSecurityW does not keep AI (DaclOf), so they
-// are left out of the comparison; the protected flag P and every entry, in order, still count.
-// '' for anything that is not a DACL.
-function DaclWithoutAutoInheritFlags(const Sddl: String): String;
-var
-  Entries: Integer;
-  Flags: String;
-begin
-  Result := '';
-  if Copy(Sddl, 1, 2) <> 'D:' then
-    Exit;
-  Entries := Pos('(', Sddl);
-  if Entries = 0 then
-    Entries := Length(Sddl) + 1;
-  Flags := Copy(Sddl, 3, Entries - 3);
-  StringChangeEx(Flags, 'AI', '', True);
-  StringChangeEx(Flags, 'AR', '', True);
-  Result := 'D:' + Flags + Copy(Sddl, Entries, Length(Sddl));
-end;
-
-// True when the DACL Observed (as DaclOf reads it) is the one Expected describes: both protected or
-// both not, and the same entries in the same order.
-function IsSameDacl(const Observed, Expected: String): Boolean;
-begin
-  Result := (Observed <> '') and (DaclWithoutAutoInheritFlags(Observed) <> '')
-    and (DaclWithoutAutoInheritFlags(Observed) = DaclWithoutAutoInheritFlags(Expected));
-end;
-
 // True when Dir\.mr-upgrade-previous is a backup this installer retired after a committed upgrade:
 // Dir is the folder this application's uninstall entry names (written under HKLM by an elevated
-// Setup), the backup is a real folder - not a link - carrying exactly the administrator-only DACL
-// StagePreviousPayload gave it, so no ordinary user created or changed it, and it holds the
-// retirement marker, which a failed restore never writes.
+// Setup), the backup carries exactly the administrator-only DACL StagePreviousPayload gave it, so
+// no ordinary user created or changed it, and it is a real folder holding the retirement marker
+// (IsMarkedRetiredBackup).
 function IsLeftoverUpgradeBackup(const Dir: String): Boolean;
 var
   Backup: String;
 begin
   Backup := AddBackslash(Dir) + UpgradeBackupName;
   Result := IsRegisteredInstallDir(Dir)
-    and DirExists(Backup) and (not IsReparsePoint(Backup))
-    and (not IsReparsePoint(AddBackslash(Backup) + UpgradeRetiredMarker))
-    and FileExists(AddBackslash(Backup) + UpgradeRetiredMarker)
+    and IsMarkedRetiredBackup(Backup)
     and IsSameDacl(DaclOf(Backup), UpgradeBackupSddl);
+end;
+
+// Deletes a retired backup; True when nothing is left of it. DelTree deletes in listing order,
+// where the marker's name comes first: when a file still in use stops it, the marker is already
+// gone. It is put back so the folder is still recognised as a retired backup, not a failed restore,
+// by the Setup the user runs after restarting.
+function DeleteRetiredBackup(const Backup: String): Boolean;
+begin
+  DelTree(Backup, True, True, True);
+  Result := not (DirExists(Backup) or FileExists(Backup));
+  if (not Result) and DirExists(Backup) then
+    MarkUpgradeBackupRetired(Backup);
 end;
 
 // Deletes a retired backup left by the previous Setup (IsLeftoverUpgradeBackup), so this upgrade
@@ -1094,16 +1179,8 @@ begin
   if not IsLeftoverUpgradeBackup(Dir) then
     Exit;
   Log('Removing the retired backup of an earlier upgrade: ' + Backup);
-  DelTree(Backup, True, True, True);
-  if DirExists(Backup) or FileExists(Backup) then
-  begin
-    // DelTree deletes in listing order, where the marker's name comes first: when a file still in
-    // use stops it, the marker is already gone. Put it back so the folder is still recognised as a
-    // retired backup, not a failed restore, by the Setup the user runs after restarting.
-    if DirExists(Backup) then
-      MarkUpgradeBackupRetired(Backup);
+  if not DeleteRetiredBackup(Backup) then
     Result := FmtMessage(CustomMessage('UpgradeBackupInUse'), [Backup]);
-  end;
 end;
 
 // Inno has finished its own rollback before DeinitializeSetup. A name may remain, for
@@ -1523,8 +1600,7 @@ begin
     end
     else if DirExists(AddBackslash(Dir) + UpgradeBackupName) and (not IsLeftoverUpgradeBackup(Dir)) then
     begin
-      SuppressibleMsgBox(FmtMessage(CustomMessage('UpgradeBackupRemaining'), [AddBackslash(Dir) + UpgradeBackupName]),
-        mbError, MB_OK, IDOK);
+      SuppressibleMsgBox(UpgradeBackupStopMessage(AddBackslash(Dir) + UpgradeBackupName), mbError, MB_OK, IDOK);
       Result := False;
     end
     else if DirExists(Dir) and DirectoryHasEntries(Dir) and (not HoldsThisApplication(Dir)) then
@@ -1578,6 +1654,32 @@ begin
     end;
 end;
 
+// A backup the last Setup retired after a committed upgrade (IsMarkedRetiredBackup) holds superseded
+// files only. Once the uninstall entry is gone, the next Setup can no longer tell it belongs to this
+// installation (IsLeftoverUpgradeBackup) and stops on it, so a reinstall into this folder before the
+// restart that deletes it would fail (audit 2026-12-06, M-5). The uninstaller deletes it instead;
+// what is still in use stays, marked, until that restart. Like the next Setup, it deletes the folder
+// only when it also carries the administrator-only DACL Setup gave it (UninstallDaclOf, IsSameDacl),
+// so no ordinary user created or changed it (audit 2026-12-06, RV-T7). The uninstall entry is not
+// consulted: the uninstaller runs from this installation's own folder. A backup without the marker
+// is what a failed restore left, and is kept, as is a marked folder with another DACL.
+procedure RemoveRetiredBackupOnUninstall(const Dir: String);
+var
+  Backup: String;
+begin
+  Backup := AddBackslash(Dir) + UpgradeBackupName;
+  if not IsMarkedRetiredBackup(Backup) then
+    Exit;
+  if not IsSameDacl(UninstallDaclOf(Backup), UpgradeBackupSddl) then
+  begin
+    Log('Kept ' + Backup + ': its DACL is not the one Setup gives a backup');
+    Exit;
+  end;
+  Log('Removing the retired backup of an earlier upgrade: ' + Backup);
+  if not DeleteRetiredBackup(Backup) then
+    Log('Superseded files remain at ' + Backup + '; they are removed at restart');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataRoot: String;
@@ -1590,6 +1692,7 @@ begin
 
   if CurUninstallStep = usPostUninstall then
   begin
+    RemoveRetiredBackupOnUninstall(ExpandConstant('{app}'));
     // The profile the *installing* user named, not the one this uninstaller happens to
     // be elevated as. Falls back to this account only when nothing was recorded.
     DataRoot := UninstallUserDataDir;

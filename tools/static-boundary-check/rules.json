@@ -140,7 +140,9 @@
     "function, mock.patch of a name in a string). It allows exactly two files, by exact path:",
     "tools/duty-data-generator/generate.py, the dev-time generator that downloads the duty",
     "tables and game names from XIVAPI and from the thewakingsands datamining CSVs (the cn and",
-    "the tc repository) and pins those CSVs to a commit through GitHub's commits API, and",
+    "the tc repository) and pins those CSVs to a commit through GitHub's commits API, and with",
+    "--status-icons also the status-effect names (XIVAPI's Status sheet and both Status.csv) and",
+    "icons (XIVAPI's api/asset endpoint), and",
     "tools/release-mirror/sync_release.py, the CI step that mirrors a GitHub release to GitCode;",
     "no other Python file opens a connection. The shared-calibration tools need no allowance: their",
     "Python only reads saved gh output from files; the gh calls that reach GitHub are in the",
@@ -184,7 +186,18 @@
     "fold letter case in the same script and installer types ('$True', 'deucalionclient',",
     "'sendpacket'), and CAP-003 also reads PowerShell's [NetworkMonitorType]::RawSocket. RV5-3:",
     "NET-009/launchers also refuses cmd / powershell / pwsh (and Inno Setup's {cmd}) as the program",
-    "when the same line then hands it /c, -c or -Command and a download command."
+    "when the same line then hands it /c, -c or -Command and a download command.",
+    "",
+    "Audit 2026-12-06. N2-2: the update client builds its GitCode hosts from one constant",
+    "(\"api.\" + MirrorHost), which no host literal matched, so its two GitCode allowances never hit",
+    "and \"file.\" + MirrorHost (the upload host) would have passed. Each GitCode variant now also",
+    "matches its host label as a string joined to something by + or interpolated with {",
+    "('\"file.\" + host', '$\"file.{host}\"', 'f\"file.{host}\"'), and the dead jsdelivr allowance of the",
+    "duty-data generator is gone. N2-1: TXT-001 (qml_plain_text, qml_text.py) settles a bound text",
+    "only with exactly PlainText; any other written format (RichText, StyledText, MarkdownText, a",
+    "conditional or a property) needs '// markup: <reason>' on the text: line, TextEdit and TextArea",
+    "included. 'markup_exempt_prefixes' lifts that one requirement under a vendored directory, with",
+    "its reason; unformatted bindings are still reported there."
   ],
   "version": 6,
   "allow_marker": "BOUNDARY-ALLOW",
@@ -666,10 +679,9 @@
       "variant": "shared-calibration-hosts",
       "category": "outbound-network",
       "pattern": "(?i:jsdelivr)",
-      "message": "共享校准 CDN 的主机名只允许出现在获取客户端、公开仓库脚本目录与开发期数据生成器 / the shared-calibration CDN host names may only appear in the fetch client, tools/shared-calibration/ and the dev-time duty-data generator",
+      "message": "共享校准 CDN 的主机名只允许出现在获取客户端与公开仓库脚本目录 / the shared-calibration CDN host names may only appear in the fetch client and tools/shared-calibration/",
       "allow_paths": [
-        "src/Collector/Protocol/Sharing/SharedCalibrationClient.cs",
-        "tools/duty-data-generator/generate.py"
+        "src/Collector/Protocol/Sharing/SharedCalibrationClient.cs"
       ],
       "allow_path_prefixes": [
         "tools/shared-calibration/"
@@ -696,8 +708,8 @@
       "id": "NET-007",
       "variant": "gitcode-api-host",
       "category": "outbound-network",
-      "pattern": "(?i:api\\.gitcode\\.com)",
-      "message": "GitCode API 主机仅允许出现在专用读取客户端（共享校准、更新检查、副本社区）和发布同步脚本 / GitCode API host is confined to the dedicated readers (shared calibration, update check, duty community) and release mirror tool",
+      "pattern": "(?i:api\\.gitcode\\.com|[\"'](?:[a-z][a-z0-9+.-]*://)?api\\.(?:[\"']\\s*\\+|\\{))",
+      "message": "GitCode API 主机（含以 \"api.\" 拼接或插值出的主机名，可带 \"https://\" 等协议前缀）仅允许出现在专用读取客户端（共享校准、更新检查、副本社区）和发布同步脚本 / the GitCode API host, also built as \"api.\" + host or interpolated, with or without a scheme, is confined to the dedicated readers (shared calibration, update check, duty community) and the release mirror tool",
       "allow_paths": [
         "src/Collector/Community/CommunityHttp.cs",
         "src/Collector/Protocol/Sharing/SharedCalibrationClient.cs",
@@ -709,10 +721,11 @@
       "id": "NET-007",
       "variant": "gitcode-asset-hosts",
       "category": "outbound-network",
-      "pattern": "(?i:file-(?:cdn|upload)\\.gitcode\\.com)",
-      "message": "GitCode 附件域名仅允许出现在更新客户端和专用发布同步脚本 / GitCode asset hosts are confined to the update client and release mirror tool",
+      "pattern": "(?i:file-(?:cdn|upload)\\.gitcode\\.com|[\"'](?:[a-z][a-z0-9+.-]*://)?file-(?:cdn|upload)\\.(?:[\"']\\s*\\+|\\{))",
+      "message": "GitCode 附件域名（含以 \"file-cdn.\" / \"file-upload.\" 拼接或插值出的主机名，可带 \"https://\" 等协议前缀）仅允许出现在更新客户端、它的镜像测试和专用发布同步脚本 / the GitCode asset hosts, also built as \"file-cdn.\" + host or interpolated, with or without a scheme such as \"https://\", are confined to the update client, its mirror tests and the release mirror tool",
       "allow_paths": [
         "src/Collector/Update/UpdateCheckClient.cs",
+        "tests/Collector.UnitTests/Update/UpdateMirrorTests.cs",
         "tools/release-mirror/sync_release.py"
       ]
     },
@@ -720,8 +733,8 @@
       "id": "NET-007",
       "variant": "gitcode-upload-host",
       "category": "outbound-network",
-      "pattern": "(?i:file\\.gitcode\\.com)",
-      "message": "GitCode 专用上传主机仅允许出现在发布同步入口 / GitCode upload host is confined to the release synchronization entry point",
+      "pattern": "(?i:file\\.gitcode\\.com|[\"'](?:[a-z][a-z0-9+.-]*://)?file\\.(?:[\"']\\s*\\+|\\{))",
+      "message": "GitCode 专用上传主机（含以 \"file.\" 拼接或插值出的主机名，可带协议前缀）仅允许出现在发布同步入口 / the GitCode upload host, also built as \"file.\" + host or interpolated, with or without a scheme, is confined to the release synchronization entry point",
       "allow_paths": [
         "tools/release-mirror/sync_release.py"
       ]
@@ -836,7 +849,7 @@
       "id": "NET-010",
       "category": "outbound-network",
       "pattern": "(?:^\\s*(?:import|from)\\s+(?:[\\w.]+(?:\\s+as\\s+\\w+)?\\s*,\\s*)*|\\b(?:__import__|import_module)\\s*\\(\\s*[\"'])(?:urllib\\.request|urllib3|http\\.(?:client|server)|socketserver|requests|httpx|aiohttp|socket|ftplib|smtplib|poplib|imaplib|nntplib|telnetlib|xmlrpc\\.(?:client|server)|websockets?)(?!\\w)|^\\s*from\\s+(?:urllib|http|xmlrpc)\\s+import\\b[^#\\r\\n]*?\\b(?:request|client|server)\\b|^(?:[^#\"'\\r\\n]|\"[^\"\\r\\n]*\"|'[^'\\r\\n]*')*?(?:\\burl(?:open|retrieve)\\s*\\(|\\basyncio\\s*\\.\\s*(?:open_connection|start_server)\\s*\\(|\\.\\s*create_(?:connection|server)\\s*\\(|\\bget_server_certificate\\s*\\()",
-      "message": "Python 脚本不得自行联网或监听（导入网络模块 urllib.request、urllib3、http.client、http.server、socketserver、requests、httpx、aiohttp、socket、ftplib、smtplib、poplib、imaplib、nntplib、telnetlib、xmlrpc.client、xmlrpc.server、websockets，含 __import__ / importlib.import_module，以及调用 urlopen / urlretrieve、asyncio.open_connection / start_server、事件循环或 ssl 的 create_connection / create_server 与 ssl.get_server_certificate）；例外仅限开发期任务数据生成器 tools/duty-data-generator/generate.py 和 CI 发布同步脚本 tools/release-mirror/sync_release.py / Python scripts must not reach the network or listen themselves (importing a network module: urllib.request, urllib3, http.client, http.server, socketserver, requests, httpx, aiohttp, socket, ftplib, smtplib, poplib, imaplib, nntplib, telnetlib, xmlrpc.client, xmlrpc.server or websockets, __import__ and importlib.import_module included, or calling urlopen / urlretrieve, asyncio.open_connection / start_server, an event loop's or ssl's create_connection / create_server, or ssl.get_server_certificate); the exact exceptions are tools/duty-data-generator/generate.py and the CI release synchronization entry tools/release-mirror/sync_release.py",
+      "message": "Python 脚本不得自行联网或监听（导入网络模块 urllib.request、urllib3、http.client、http.server、socketserver、requests、httpx、aiohttp、socket、ftplib、smtplib、poplib、imaplib、nntplib、telnetlib、xmlrpc.client、xmlrpc.server、websockets，含 __import__ / importlib.import_module，以及调用 urlopen / urlretrieve、asyncio.open_connection / start_server、事件循环或 ssl 的 create_connection / create_server 与 ssl.get_server_certificate）；例外仅限开发期任务数据生成器 tools/duty-data-generator/generate.py（下载任务数据表与游戏内名称，加 --status-icons 时下载状态效果名称与 XIVAPI api/asset 的状态图标）和 CI 发布同步脚本 tools/release-mirror/sync_release.py / Python scripts must not reach the network or listen themselves (importing a network module: urllib.request, urllib3, http.client, http.server, socketserver, requests, httpx, aiohttp, socket, ftplib, smtplib, poplib, imaplib, nntplib, telnetlib, xmlrpc.client, xmlrpc.server or websockets, __import__ and importlib.import_module included, or calling urlopen / urlretrieve, asyncio.open_connection / start_server, an event loop's or ssl's create_connection / create_server, or ssl.get_server_certificate); the exact exceptions are tools/duty-data-generator/generate.py (duty tables and game names, and with --status-icons the status-effect names and the status icons from XIVAPI's api/asset) and the CI release synchronization entry tools/release-mirror/sync_release.py",
       "allow_paths": [
         "tools/duty-data-generator/generate.py",
         "tools/release-mirror/sync_release.py"
@@ -865,7 +878,7 @@
   "qml_plain_text": {
     "id": "TXT-001",
     "category": "imported-text",
-    "message": "绑定了非常量文字的 Text / Label 必须写明 textFormat（外来、下载或玩家输入的文字用 Text.PlainText），否则字符串里的 <img>、<a> 等标记会被当成富文本显示；确属有意的富文本在该 text: 行写 // markup: <原因> / a Text or Label whose text is bound to anything but a constant must set textFormat (Text.PlainText for imported, downloaded or typed text), or markup in the string is rendered as rich text; a deliberate rich-text line carries // markup: <reason>",
+    "message": "绑定了非常量文字的 Text / Label 必须写明 textFormat: Text.PlainText（外来、下载或玩家输入的文字），否则字符串里的 <img>、<a> 等标记会被当成富文本显示；以富文本格式（RichText、StyledText、MarkdownText，或可能得出它们的条件表达式与属性，TextEdit / TextArea 同样）显示文字时，必须在该 text: 行写 // markup: <原因>，说明其中的外来文字如何转义；CheckBox、RadioButton、Switch、ToolTip 的 text 与 Dialog、GroupBox 的 title 绑定非常量文字时，须由控件自己的 contentItem / header / label 以纯文本显示 / a Text or Label whose text is bound to anything but a constant must set textFormat: Text.PlainText (imported, downloaded or typed text), or markup in the string is rendered as rich text; a CheckBox, RadioButton, Switch or ToolTip text and a Dialog or GroupBox title bound to anything but a constant must be shown by the control's own contentItem / header / label in plain text; any text item, TextEdit and TextArea included, that renders a rich format (RichText, StyledText, MarkdownText, or a conditional or property that can yield one) carries // markup: <reason> on its text: line, saying how outside text in it is escaped",
     "path_prefix": "src/Desktop/qml/"
   },
   "scan_files": [

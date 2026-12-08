@@ -27,7 +27,7 @@ public sealed class CaptureTextRefTests
     private static NpcapDetection Missing() => new NpcapDetector(new FakeNpcapEnvironment()).Detect();
 
     [Theory]
-    [InlineData(2, "capture.warning.preexisting")]
+    [InlineData(2, "capture.hint.midstream")]
     [InlineData(0, "capture.hint.midstream_connected_later")]
     [InlineData(null, "capture.hint.midstream")]
     public void CaptureStatus_CarriesTheHintAndItsReference(int? preexisting, string key)

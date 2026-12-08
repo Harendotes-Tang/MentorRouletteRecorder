@@ -145,14 +145,25 @@ public sealed class RunRepository
 
     /// <summary>Finds an exact timed duplicate in the destination or among the selected records.</summary>
     /// <remarks>Calendar days and approximate timestamp matches cannot establish a duplicate.</remarks>
+    /// <param name="runs">The records to move.</param>
+    /// <param name="region">Destination region.</param>
+    /// <param name="profileId">Destination character profile.</param>
+    /// <param name="transaction">Enclosing transaction.</param>
+    /// <param name="yieldToLiveCapture">
+    /// True for a batch move and its preview, which give way to a waiting live-capture write between records
+    /// (<see cref="SqliteDatabase.YieldToLiveCapture"/>). False inside one record's correction: a short unit of
+    /// work that must not be refused as a batch (audit 2026-12-06, H1a-1).
+    /// </param>
     internal (string RunId, string MatchId)? FindRegionMigrationDuplicate(
-        IReadOnlyList<MentorRun> runs, Region region, long profileId, SqliteTransaction transaction)
+        IReadOnlyList<MentorRun> runs, Region region, long profileId, SqliteTransaction transaction,
+        bool yieldToLiveCapture)
     {
         var index = new Dictionary<MigrationKey, List<MigrationIdentity>>();
         foreach (var run in runs)
         {
             // Many records of one duty and job share a key, so this scan grows with the square of the selection.
-            _database.YieldToLiveCapture();
+            if (yieldToLiveCapture)
+                _database.YieldToLiveCapture();
             var identity = new MigrationIdentity(run.RunId, run.ContentId, run.DutyName, run.JobId,
                 UtcTimestamp.ToTextOrNull(run.MatchedAtUtc), UtcTimestamp.ToTextOrNull(run.EnteredAtUtc),
                 UtcTimestamp.ToTextOrNull(run.ImportMetadata?.SourceRecordedAtUtc));

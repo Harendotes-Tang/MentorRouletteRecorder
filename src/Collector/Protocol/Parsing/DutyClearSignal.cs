@@ -6,7 +6,7 @@ using MentorRecorder.Collector.Protocol.Decoded;
 namespace MentorRecorder.Collector.Protocol.Parsing;
 
 /// <summary>
-/// The CN duty-clear signal, recognised by its content and never by its opcode.
+/// The duty-clear signal of the CN and GLOBAL clients, recognised by its content and never by its opcode.
 ///
 /// The clear is not a message of its own. It is one content of the generic self-control
 /// message, whose opcode moves with every game patch, so it cannot be declared in a profile

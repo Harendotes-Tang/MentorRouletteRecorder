@@ -153,6 +153,9 @@ public static class CaptureCli
         foreach (var adapter in adapters)
         {
             // Addresses are already masked to a /24; the doctor never prints a full address.
+            // 游戏流量 is CarriesGameTraffic: any connection of the game process, the web connections
+            // it holds at the title screen included, so True there is normal. Whether a trace is
+            // refused as joining mid-game is decided on game traffic alone (GameTrafficConnections).
             var addresses = adapter.MaskedIPv4.Count == 0
                 ? "<无 IPv4>"
                 : string.Join(", ", adapter.MaskedIPv4);

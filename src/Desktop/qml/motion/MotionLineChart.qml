@@ -1,4 +1,5 @@
 import QtQuick
+import "MotionNumberFormat.js" as NumberFormat
 
 // A small line-and-area chart with a scrubber: a vertical line, a dot riding
 // on the line and a value bubble that reads the value under it, plus an
@@ -53,12 +54,18 @@ Item {
     property int revealDuration: 700
 
     property real sweepPhase: 0
-    readonly property real scrubPosition: sweeping && animated
+    // While the sweep runs the scrubber follows it; stopped (no motion,
+    // hidden or minimised) it rests at `position`, the same still picture as
+    // with `animated` false.
+    readonly property real scrubPosition: sweep.running
         ? sweepFrom + (sweepTo - sweepFrom) * (0.5 - 0.5 * Math.cos(sweepPhase * 2 * Math.PI))
         : Math.max(0, Math.min(1, position))
     readonly property bool scrubberShown: (scrubbing || sweeping) && drawn >= 1
     readonly property real scrubValue: valueAt(scrubPosition)
-    readonly property string scrubText: formatValue ? formatValue(scrubValue) : defaultFormat(scrubValue)
+    readonly property string scrubText: {
+        const formatter = root.formatValue
+        return typeof formatter === "function" ? formatter.call(root, scrubValue) : defaultFormat(scrubValue)
+    }
     readonly property bool presentable: visible && (!Window.window
         || (Window.window.visible && Window.window.visibility !== Window.Minimized))
 
@@ -94,10 +101,8 @@ Item {
     function defaultFormat(v) {
         const step = valueStep > 0 ? valueStep : 1
         const rounded = Math.round(v / step) * step
-        const digits = Math.abs(rounded).toFixed(step < 1 ? 1 : 0)
-        const parts = digits.split(".")
-        parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",")
-        return (rounded < 0 ? "-" : "") + valuePrefix + parts.join(".")
+        const digits = Math.abs(rounded).toLocaleString(Qt.locale("en_US"), "f", NumberFormat.decimalPlaces(step))
+        return (rounded < 0 ? "-" : "") + valuePrefix + digits
     }
     function reveal() {
         draw.stop()
@@ -108,6 +113,7 @@ Item {
 
     Component.onCompleted: if (revealOnShow) reveal()
     onAnimatedChanged: if (!animated) { draw.stop(); drawn = 1 }
+    onPresentableChanged: if (!presentable) { draw.stop(); drawn = 1 }
 
     NumberAnimation {
         id: draw
@@ -119,6 +125,7 @@ Item {
         easing.type: Easing.InOutCubic
     }
     NumberAnimation {
+        id: sweep
         target: root
         property: "sweepPhase"
         from: 0
@@ -126,6 +133,8 @@ Item {
         duration: root.sweepPeriod
         loops: Animation.Infinite
         running: root.sweeping && root.animated && root.presentable
+        // The next sweep starts from its first frame, not from where this one stopped.
+        onStopped: root.sweepPhase = 0
     }
 
     onValuesChanged: chart.requestPaint()

@@ -147,7 +147,8 @@ public sealed class CommunityWorkspaceTests
     {
         using var fixture = new TestDatabase();
         var repository = new CommunityRepository(fixture.Database);
-        var note = Draft(NoteId, "reminder", "First revision");
+        var note = Draft(NoteId, "reminder", "开场先拉怪。然后集合。");
+        note["title"] = "开场先拉怪";
         note["links"] = new JsonArray(MacroId);
         var macro = Draft(MacroId, "macro", "/p <t>  ");
         Cache(repository, 1, Published(note, 1), Published(macro, 1));
@@ -155,12 +156,13 @@ public sealed class CommunityWorkspaceTests
         Assert.Equal("installed", Status(workspace.Change("install", Guid.NewGuid().ToString(), new JsonObject { ["id"] = NoteId })));
         Assert.Equal(new[] { NoteId, MacroId }, workspace.List(0)["items"]!.AsArray().Select(LocalRowId));
 
+        // The player rewrites a later sentence; the author then rewrites the first (audit 2026-12-06, R1-1).
         var local = note.DeepClone().AsObject();
-        local["body"] = "My own wording";
+        local["body"] = "开场先拉怪。然后分散。";
         Assert.Equal("saved", Status(workspace.Change("save", Guid.NewGuid().ToString(), Save(local, 1))));
         var next = note.DeepClone().AsObject();
-        next["title"] = "New title";
-        next["body"] = "Author's new wording";
+        next["title"] = "开场先开减伤";
+        next["body"] = "开场先开减伤。然后集合。";
         Cache(repository, 2, Published(next, 2), Published(macro, 1));
         workspace = Open(fixture);
         Assert.Equal("updated", Status(workspace.Change("apply", Guid.NewGuid().ToString(), new JsonObject
@@ -168,9 +170,10 @@ public sealed class CommunityWorkspaceTests
             ["id"] = NoteId, ["revision"] = 2, ["source_revision"] = 2, ["mode"] = "keep",
         })));
         var result = workspace.List(0)["items"]!.AsArray().Single(row => row!["content"]!["id"]!.GetValue<string>() == NoteId)!;
-        Assert.Equal("My own wording", result["content"]!["body"]!.GetValue<string>());
-        Assert.Equal("New title", result["content"]!["title"]!.GetValue<string>());
-        Assert.Equal("Author's new wording", result["upstream"]!["body"]!.GetValue<string>());
+        Assert.Equal("开场先拉怪。然后分散。", result["content"]!["body"]!.GetValue<string>());
+        // The title is the first sentence of the body kept, not the author's new one.
+        Assert.Equal("开场先拉怪", result["content"]!["title"]!.GetValue<string>());
+        Assert.Equal("开场先开减伤。然后集合。", result["upstream"]!["body"]!.GetValue<string>());
 
         var withdrawn = Published(next, 3);
         withdrawn["status"] = "withdrawn";
@@ -618,6 +621,31 @@ public sealed class CommunityWorkspaceTests
         var title = Draft(MacroId, "macro", "/p x");
         title["title"] = "Example\u202e";
         Assert.Equal("invalid_title", Assert.Throws<FormatException>(() => CommunityContent.Validate(title)).Message);
+
+        // A reminder's title is its body's first sentence, derived as the Desktop's reminderTitle derives it. A body
+        // with nothing visible is an empty body, not a missing title on a form without one (audit 2026-12-06, R1-2).
+        var invisible = Draft(NoteId, "reminder", new string(new[] { (char)0x200B, '\r', '\n', (char)0x2060, ' ' }));
+        invisible["title"] = "";
+        Assert.Equal("empty_body", Assert.Throws<FormatException>(() => CommunityContent.Validate(invisible)).Message);
+        Assert.Equal("开场 先拉怪", CommunityContent.ReminderTitle(invisible["body"]!.GetValue<string>() + "  开场\t 先拉怪！然后。"));
+        Assert.Equal("；开头", CommunityContent.ReminderTitle("；开头\n第二行"));
+        Assert.Equal(new string('甲', 10), CommunityContent.ReminderTitle(new string('甲', 10) + "，" + new string('乙', 34)));
+        var smile = char.ConvertFromUtf32(0x1F600);
+        Assert.Equal(string.Concat(Enumerable.Repeat(smile, 40)), CommunityContent.ReminderTitle(string.Concat(Enumerable.Repeat(smile, 41))));
+    }
+
+    // The Desktop derives a reminder's title from the same vectors (DutyCommunityTests::
+    // communityTextRulesMatchThePublisher, DutyCommunityScope.js reminderTitle), counting code points so that a cut
+    // at 40 never splits an emoji (audit 2026-12-06, R2a-1).
+    [Fact]
+    public void ReminderTitlesFollowTheSharedVectors()
+    {
+        var vectors = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures",
+            "shared-calibration", "community-text-vectors.json")))!;
+        var cases = vectors["reminder_title"]!.AsArray();
+        Assert.NotEmpty(cases);
+        foreach (var vector in cases)
+            Assert.Equal(vector![1]!.GetValue<string>(), CommunityContent.ReminderTitle(vector[0]!.GetValue<string>()));
     }
 
     // GitCode can answer before it has synchronised a new commit; its reply must not hide GitHub's.

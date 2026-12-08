@@ -59,10 +59,15 @@
 ## Action 执行的规则
 
 1. 只处理带 `share-calibration` 标签、仍处于打开状态、尚无结果标签（`published` / `rejected` / `needs-maintainer`）的 Issue。
-   **状态与标签一律实时查询**（`gh issue view --json state,labels`，交给 `publish.py` 的 `--live`），不取事件里的那一份：
-   同一个 Issue 的 `labeled` 事件、编辑、重投的事件都可能排在已经作答的那次运行之后，事件里记着的却是它触发那一刻的标签。
+   **状态、标签与内容一律实时查询**（`publish_issue.sh` 以 `gh api repos/<仓库>/issues/<编号>` 读取完整的 REST Issue，交给 `publish.py` 的 `--live`），
+   不取事件里的那一份：同一个 Issue 的 `labeled` 事件、编辑、重投的事件都可能排在已经作答的那次运行之后，事件里记着的却是它触发那一刻的标签。
    转交维护者的 Issue 保持打开、带着 `needs-maintainer`，因此只有现查的标签能挡住第二次回复（结果为 `skipped`，原因 `ALREADY_ANSWERED`）。
-2. 提交者必须是个人账号，`gh api users/<login>` 返回的数字编号必须等于 Issue 作者的编号，账号注册满 **30 天**（正好 30 天算满）。
+   发布任务的 `if` 另按事件里的结果标签（上述三个与报告通道的 `evidence-waiting`）不启动任务，
+   这样已作答、仍打开的 Issue 每被编辑一次，就不会在唯一的发布并发组里排一个空转任务（2026-12-06 审计 N1-1）；
+   `if` 只是减少排队，判定仍以 `publish.py` 现查的结果为准。
+2. 提交者必须是个人账号，`gh api users/<login>` 返回的数字编号必须等于现查 Issue 的作者编号，账号注册满 **30 天**（正好 30 天算满）。
+   作者账号已删除时，GitHub 把 Issue 记在占位账号 `ghost`（编号 10137，注册于 2008 年）名下；它会以一个所有已删除提交者共用的身份通过账龄规则，
+   因此一律按 `ACCOUNT_MISMATCH` 拒收，证据通道同样不受理（`index.is_deleted_account`，2026-12-06 审计 N1-3）。
 3. 正文必须恰好有一个「校准码」栏目、一个「确认」栏目，并勾选「上面的来源属实，我已在软件里核对过」
    （旧版表单的「我在软件里逐条核对过校准时间线」同样有效）；栏目缺失或重复一律拒绝，不作推测。
    「这份校准码的来源」是可选的单行输入框：GitHub 只能用查询参数预填文本框与输入框，不能预选下拉框，因此软件在表单地址里带上
@@ -274,9 +279,10 @@ python tools/publish.py evidence compact --repo . --apply  # 写回 evidence-led
 ## 工作流的安全措施
 
 - 标题、正文、登录名均视为不可信输入。没有任何 `run:` 脚本含 `${{ }}` 表达式；`env:` 只传令牌、仓库名与 Issue 编号；
-  只有 `publish.py` 从事件文件读取 Issue 内容，交回 shell 的每个值（编号、登录名、状态、标签、关闭原因、文件路径、提交说明）都先按白名单校验。
+  只有 `publish.py` 读取 Issue 内容，取自运行时现查的 REST Issue（事件只用来定位 Issue），交回 shell 的每个值（编号、登录名、状态、标签、关闭原因、文件路径、提交说明）都先按白名单校验。
+  补处理 sweep 列出打开的 Issue 时以 `gh api --jq` 只保留编号、状态与标签名，不下载正文。
   `evidence_workflow.py` 只从事件取 Issue 编号，内容与作者一律重新经 REST 读取，全程在 Python 内处理，不交回 shell。
-- 登录名只用于 `gh api "users/$login"`，事先校验为 `[A-Za-z0-9-]{1,39}`；账号编号再与事件中的作者编号比对。
+- 登录名只用于 `gh api "users/$login"`，事先校验为 `[A-Za-z0-9-]{1,39}`；账号编号再与现查 Issue 的作者编号比对。
 - 回复先写入文件，再以 `--body-file` 发送。回显的内容（例如校准码中未知的键名）经 `issue.escape_inline` 处理：去掉换行、控制与零宽字符，
   转义 Markdown/HTML，`@ # : / .` 替换为全角，杜绝提及、链接与自动链接。标题从不回显。
   给对方 Issue 的通知（`conflict-<编号>.md`）不回显任何内容；对方 Issue 编号由 `publish.py` 校验为 1–10 位、不以 0 开头的数字，
@@ -424,6 +430,15 @@ pwsh -NoProfile -File scripts/run-python-tool-tests.ps1   # verify.ps1 的工具
 > 标 `rejected` 并关闭，补处理 sweep 也列出它；推送、回复与关闭之前的 `unchanged` 核对对这种 Issue 比较拒收原因、原始标题与正文、
 > 作者与标签（`_unchanged_view`），否则补丁后的脚本拒收之后不会发出回复。`tools/index.py` 与 `tools/sweep_issues.sh` 本轮只改了注释，不必单独同步。
 > 不需要新标签、secret，也不改写既有的索引、台账与社区数据。推送后公开仓库里仍打开的此类 Issue 由下一次 sweep 回复并关闭。
+>
+> **2026-12-06 审计修复需要补做的同步**，同样须先向用户确认：同一条 `--update-existing` 命令现在还整份写入
+> `.github/ISSUE_TEMPLATE/evidence-calibration.yml`、`template-observation.yml`（提交即同意证据数据按 CC0-1.0 公开）与
+> `tools/sweep_issues.sh`（列出 Issue 时只取编号、状态与标签名），并照常写入 `publish-calibration.yml`（已作答的 Issue 不再启动发布任务）、
+> 四份 README、`LICENSE.md` 与 `community/README.md`、`tools/community/publish.py`（他人条目原样带上时记为「已在共享库中」，不再判失败）、
+> `schemas/community-content-v1.schema.json`（长度上限按 UTF-16 码元计的说明）。
+> 已删除账号（`ghost`）的拒收在 `tools/publish.py`、`tools/evidence_workflow.py` 与 `tools/index.py` 中；`--update-existing`
+> 只给已部署的前两个文件打社区补丁、不改写 `index.py`，因此这一项须用全新的 `sync` 输出与已部署文件逐一比对后合入，三个文件一起推送。
+> 不需要新标签、secret，也不改写既有的索引、台账与社区数据。
 
 以下每一步都会对外产生效果，**执行前逐项向用户确认**：
 

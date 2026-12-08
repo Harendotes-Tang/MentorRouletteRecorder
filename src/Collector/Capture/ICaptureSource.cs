@@ -56,6 +56,13 @@ public sealed record CaptureStartOptions(
 {
     /// <summary>Private device/address configuration; null preserves the legacy single-device entry.</summary>
     public CapturePathPlan? PathPlan { get; init; }
+
+    /// <summary>
+    /// Creation time of the game process, from the process table; null when unknown. A capture that
+    /// starts within <see cref="GameTrafficConnections.FreshLaunchWindow"/> of it counts none of the
+    /// game's connections as already open (<see cref="ICaptureSource.PreexistingTcpConnections"/>).
+    /// </summary>
+    public DateTimeOffset? GameStartedAtUtc { get; init; }
 }
 
 /// <summary>
@@ -238,6 +245,12 @@ public interface ICaptureSource : IDisposable
     /// anything on it. The CN client keeps its zone connection across teleports, making this
     /// the difference between "start the capture, then log in" and a session where every frame
     /// is rejected (docs/live-validation-guide.md section 6).
+    ///
+    /// Only connections that can carry the game's own traffic count (<see cref="GameTrafficConnections"/>),
+    /// and none at all when the game process started moments before the capture
+    /// (<see cref="CaptureStartOptions.GameStartedAtUtc"/>): such a client is not in the world yet, so
+    /// what it holds is web traffic, through a proxy on this computer where the port rule cannot tell
+    /// (audit 2026-12-06, A1-2).
     /// </summary>
     int? PreexistingTcpConnections => null;
 

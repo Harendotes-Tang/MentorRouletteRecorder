@@ -13,6 +13,10 @@ Rectangle {
 
     property var runData: ({})
     property var revisions: []
+    // What `revisions` is (HistoryController::revisionsState): "loading" while the chain is
+    // read, "ready" once it was read, "error" when the read failed. Only a chain that was read
+    // and is empty means 尚无修改记录; a failed read says so and offers 重试 (audit 2026-12-06, I2-2).
+    property string revisionsState: "ready"
     property string activeTab: "info"
 
     signal tabChanged(string tab)
@@ -23,6 +27,8 @@ Rectangle {
     // 撤销最近一次修正（UndoRevision），确认待复核（CorrectRun）。
     signal undoRequested()
     signal reviewRequested()
+    // 修改记录's 重试 after a failed read of the revisions.
+    signal revisionsRetryRequested()
     // 补录笔记 / 编辑笔记 for this run.
     signal reflectRequested()
     signal shareRequested()
@@ -1140,14 +1146,48 @@ Rectangle {
 
                 InsetBox {
                     Layout.fillWidth: true
-                    visible: root.revisions.length === 0
+                    visible: root.revisions.length === 0 && root.revisionsState === "ready"
                     implicitHeight: 44
 
                     Text {
+                        objectName: "noRevisionsText"
                         anchors.centerIn: parent
                         text: qsTr("尚无修改记录。")
                         color: Theme.textSecondary
                         font.pixelSize: Theme.fs(12)
+                    }
+                }
+
+                InsetBox {
+                    objectName: "revisionsReadFailed"
+                    Layout.fillWidth: true
+                    visible: root.revisionsState === "error"
+                    implicitHeight: revisionsFailedRow.implicitHeight + 20
+
+                    RowLayout {
+                        id: revisionsFailedRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 10
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: qsTr("修改记录暂时读不出来。")
+                            textFormat: Text.PlainText
+                            color: Theme.textSecondary
+                            font.pixelSize: Theme.fs(12)
+                            wrapMode: Text.WordWrap
+                        }
+
+                        AppButton {
+                            objectName: "retryRevisionsButton"
+                            compact: true
+                            text: qsTr("重试")
+                            onClicked: root.revisionsRetryRequested()
+                        }
                     }
                 }
 

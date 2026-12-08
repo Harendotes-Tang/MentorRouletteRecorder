@@ -38,6 +38,8 @@ public:
         QJsonObject{{"content_id", 15}, {"duty_category", QString::fromUtf8("四人迷宫")}, {"completed_count", 60}, {"attempt_count", 60}},
         QJsonObject{{"content_id", 42}, {"duty_category", QString::fromUtf8("行会令")}, {"completed_count", 30}, {"attempt_count", 30}},
         QJsonObject{{"content_id", 1}, {"duty_category", QString::fromUtf8("四人迷宫")}, {"completed_count", 10}, {"attempt_count", 10}}};
+    /// GetJobStats rows; while empty, GetJobStats answers `rows` like the other statistics.
+    QJsonArray jobRows;
     QString backendName() const override { return QStringLiteral("chart-test"); }
     bool isConnected() const override { return true; }
     QHash<QString, QJsonObject> regionFilters;
@@ -49,10 +51,11 @@ public:
             regionFilters.insert(type, payload.value(QStringLiteral("filter")).toObject());
         auto *reply = new mr::BackendReply(QString::number(++serial), type, this);
         const bool runs = type == QLatin1String("QueryRuns");
+        const QJsonArray &items = type == QLatin1String("GetJobStats") && !jobRows.isEmpty() ? jobRows : rows;
         const int total = runs ? recordedRuns.value(payload.value(QStringLiteral("filter")).toObject()
                                                        .value(QStringLiteral("region")).toString())
-                               : static_cast<int>(rows.size());
-        const QJsonObject result{{"items", runs ? QJsonArray() : rows}, {"distinct_count", rows.size()},
+                               : static_cast<int>(items.size());
+        const QJsonObject result{{"items", runs ? QJsonArray() : items}, {"distinct_count", items.size()},
             {"page_info", QJsonObject{{"page", 1}, {"page_size", 200}, {"total", total}}}};
         QTimer::singleShot(0, reply, [reply, result] { reply->succeed(result); });
         return reply;
@@ -83,7 +86,8 @@ struct ChartScene {
     {}
 
     bool create(const QString &theme = QStringLiteral("light"), int width = 1280,
-                const QString &style = QStringLiteral("classic"))
+                const QString &style = QStringLiteral("classic"),
+                const QString &pageType = QStringLiteral("DungeonsPage"))
     {
         controller.setThemeMode(theme);
         auto *context = engine.rootContext();
@@ -106,12 +110,14 @@ struct ChartScene {
         });
         QQmlComponent component(&engine);
         component.setData(QByteArrayLiteral("import QtQuick\nimport QtQuick.Controls\nimport MentorRecorder\nApplicationWindow { width: ")
-            + QByteArray::number(width) + QByteArrayLiteral("; height: 1100; visible: true; color: Theme.windowBackground\n"
-              "DungeonsPage { objectName: \"chartPage\"; anchors.fill: parent; anchors.margins: 24 } }"), QUrl());
+            + QByteArray::number(width) + QByteArrayLiteral("; height: 1100; visible: true; color: Theme.windowBackground\n")
+            + pageType.toUtf8() + QByteArrayLiteral(" { objectName: \"chartPage\"; anchors.fill: parent; anchors.margins: 24 } }"), QUrl());
         root.reset(component.create());
         for (const auto &error : component.errors())
             errors += error.toString() + QLatin1Char('\n');
         controller.dungeons()->reload();
+        if (pageType == QLatin1String("JobsPage"))
+            controller.jobs()->reload();
         return root != nullptr;
     }
     QQuickWindow *window() const { return qobject_cast<QQuickWindow *>(root.get()); }
@@ -367,6 +373,46 @@ private slots:
             QVERIFY(bar->property("growing").toBool());
         QVERIFY(entered[0]->property("delay").toInt() < entered[1]->property("delay").toInt());
         QVERIFY(entered[1]->property("delay").toInt() <= 100);
+        QTRY_VERIFY(!entered[1]->property("growing").toBool());
+        QCOMPARE(entered[1]->property("grown").toReal(), 1.0);
+        QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
+    }
+    // The same for the 职业统计 page's 次数 bars (JobsPage carries its own copy of the 12-02 K3-3
+    // fix; audit 2026-12-06, K3-4).
+    void jobAttemptBarsRiseOnEntryNotOnEveryReload()
+    {
+        ChartScene scene;
+        scene.backend.jobRows = {
+            QJsonObject{{"job_id", 19}, {"job_name", QString::fromUtf8("骑士")}, {"attempt_count", 13}, {"completed_count", 12}},
+            QJsonObject{{"job_id", 21}, {"job_name", QString::fromUtf8("战士")}, {"attempt_count", 4}, {"completed_count", 3}}};
+        QVERIFY2(scene.create(QStringLiteral("light"), 1280, QStringLiteral("classic"), QStringLiteral("JobsPage")),
+                 qPrintable(scene.errors));
+        QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+        auto *page = scene.find(QStringLiteral("chartPage"));
+        QVERIFY(page);
+        const auto bars = [&scene] {
+            return mrtest::findVisualItems(scene.window()->contentItem(), QStringLiteral("jobAttemptBar"));
+        };
+        QTRY_COMPARE(bars().size(), 2);
+        // Motion on from here: whether a bar rises is decided as it is built.
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), false);
+        // A reload builds the rows again, here with a third job, so at least one bar is new whether
+        // or not the Repeater keeps the delegates of unchanged rows: none takes its length rising.
+        scene.backend.jobRows.append(QJsonObject{{"job_id", 24}, {"job_name", QString::fromUtf8("白魔法师")},
+                                                 {"attempt_count", 2}, {"completed_count", 2}});
+        scene.controller.jobs()->reload();
+        QTRY_COMPARE(bars().size(), 3);
+        for (auto *bar : bars()) {
+            QVERIFY(!bar->property("growing").toBool());
+            QCOMPARE(bar->property("grown").toReal(), 1.0);
+        }
+        // Entering the page: both bars rise, the top one first.
+        QVERIFY(QMetaObject::invokeMethod(page, "enterBars"));
+        const auto entered = bars();
+        QCOMPARE(entered.size(), 3);
+        for (auto *bar : entered)
+            QVERIFY(bar->property("growing").toBool());
+        QVERIFY(entered[0]->property("delay").toInt() < entered[1]->property("delay").toInt());
         QTRY_VERIFY(!entered[1]->property("growing").toBool());
         QCOMPARE(entered[1]->property("grown").toReal(), 1.0);
         QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));

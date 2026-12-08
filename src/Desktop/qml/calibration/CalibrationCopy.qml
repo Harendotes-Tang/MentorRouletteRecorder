@@ -21,23 +21,28 @@ QtObject {
     readonly property var requiredKeys: ["finder_request_seen", "pop_seen", "duty_entry_seen", "duty_exit_seen"]
     readonly property int seenCount: requiredKeys.filter(key => !!copy.progress[key]).length
     readonly property bool showLocalProgress: copy.active && !copy.done && !copy.sharedRecording
+    // Evidence arrives only while the capture runs: OBSERVING beside a capture that is
+    // starting or stopped is not "calibrating now", so nothing pulses for it (audit
+    // 2026-12-06, K2-3).
     readonly property bool observingLocally: copy.calibrationState === "OBSERVING"
-        && copy.gameRunning && !copy.sharedRecording
+        && copy.gameRunning && !copy.sharedRecording && !copy.waitingForInput
     // 已按本机档案记录，但依据是"申请了哪个随机任务"而非服务器匹配报文，后台仍在
     // 查找该报文；此时须明确说明当前已可正常记录。
     readonly property bool provisional: copy.controller ? copy.controller.provisional : false
     readonly property var shared: copy.controller ? copy.controller.shared : null
     readonly property bool sharedInUse: !!copy.shared && copy.shared.inUse
-    // 共享档案已在记录时，本机校准仍处于观察状态，此时不得提示"正在重新校准、
-    // 期间不会生成记录"。
+    // 共享档案已在记录时，本机校准仍处于观察状态，此时不得提示"正在校准当前游戏版本、
+    // 校准完成前暂时不能自动记录"。
     readonly property bool sharedRecording: copy.sharedInUse && !copy.provisional
     // 已按登录时的核实开始记录，排本与进本仍在核对（plan §18.4）：不得说成"本机已核实"。
     readonly property bool sharedAuditPending: !!copy.shared && copy.shared.auditPending
     // 按排本推断的共享校准先征求一次同意，同意之前不记录。
     readonly property bool sharedConsent: !!copy.shared && copy.shared.view === "consent"
     readonly property var captureStatus: Runtime.app.captureStatus || ({})
+    // DEGRADED is a running capture that has dropped something this session and keeps
+    // recording, so it feeds calibration as RUNNING does (audit 2026-12-06, K4-2).
     readonly property bool waitingForInput: copy.calibrationState === "WAITING"
-        || copy.captureStatus.state !== "RUNNING"
+        || (copy.captureStatus.state !== "RUNNING" && copy.captureStatus.state !== "DEGRADED")
     // 核对请求旁边已有档案在记录（按排本推断的或已完成但缺职业的本机档案、共享档案）：
     // 这次核对只是让之后的记录更准、更全，记录本身并不等它（审查 CS3b-X1）。
     readonly property bool recordingBesideOffer: copy.ready

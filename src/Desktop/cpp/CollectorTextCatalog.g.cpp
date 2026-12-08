@@ -37,6 +37,7 @@ const CatalogueEntry kEntries[] = {
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "你正在排导随，现在更换校准会让接下来这一把记不下来。请等这一把结束后再试。如果已经取消排队，软件可能察觉不到，请退出并重新启动游戏后再试，或在开始排队一小时后再试。", "calibration.change_while_queued"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "导随记录照常进行。已找到补全职业的信息，请核对下面的时间线，再点「核对并启用」；之后的新记录会自动带上职业。", "calibration.completing.job_found"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "没能清空校准进度：保存校准进度的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。", "calibration.discard.evidence_busy"), .args = ""},
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "校准进度已清空，但共享校准的设置（包括「改为本机校准」）没能一起重置：保存它的文件正被其他程序占用（例如安全软件正在检查它）。请稍后再点「清空校准进度」。", "calibration.discard.shared_records"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "部分副本阶段校准文件未能删除。请稍后再次清空校准进度。", "calibration.discard.stage_files"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "retire_local_profile 与 restore_local_profile 不能同时为真。", "calibration.discard_conflict"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "进入副本", "calibration.event.duty_enter"), .args = ""},
@@ -50,7 +51,6 @@ const CatalogueEntry kEntries[] = {
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "离开副本（对应 {entered} 的进本）", "calibration.event.duty_exit_for"), .args = "entered:clock"},
     //: Placeholders: {roulette} a roulette name, already in the interface language. Keep every {placeholder} exactly as written.
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "开始排队：{roulette}", "calibration.event.finder_request"), .args = "roulette:roulette"},
-    {.source = QT_TRANSLATE_NOOP3("CollectorText", "检测到区域加载", "calibration.event.login"), .args = ""},
     //: Placeholders: {roulette} a roulette name, already in the interface language. Keep every {placeholder} exactly as written.
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "匹配弹窗：{roulette}", "calibration.event.pop"), .args = "roulette:roulette"},
     //: Placeholders: {roulette} a roulette name, already in the interface language; {count} a number. Keep every {placeholder} exactly as written.
@@ -62,6 +62,8 @@ const CatalogueEntry kEntries[] = {
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "切换区域", "calibration.event.zone"), .args = ""},
     //: Placeholders: {duty} a duty name, already in the interface language. Keep every {placeholder} exactly as written.
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "切换区域：进入副本 {duty}", "calibration.event.zone_duty"), .args = "duty:duty"},
+    //: The first zone load seen on a game connection; it does not prove that the player logged in.
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "检测到区域加载", "calibration.event.zone_load"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "code_sha256 必须是 64 位小写十六进制。", "calibration.evidence_hash_invalid"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "这次校准还不能启用，暂时没有可核对的时间线。请继续按校准提示操作。", "calibration.not_ready"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "游戏数据读取服务尚未就绪，请稍后重试。", "calibration.pipeline_not_ready"), .args = ""},
@@ -129,7 +131,7 @@ const CatalogueEntry kEntries[] = {
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "已连接游戏，但一直读不到有效数据，可能漏掉了连接开始时的信息。可在方便时登出到标题画面再重新登录（不用关闭游戏），让软件尝试捕获新连接。若仍无记录，请导出诊断报告。", "capture.hint.midstream"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "开始监听时没有检测到游戏连接，现在能检测到了，但还读不到有效数据。请保持记录器开启，回到游戏标题画面重新登录。若仍读不到，请导出诊断报告。", "capture.hint.midstream_connected_later"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "看到了网络流量，但还无法确认游戏连接，暂时不能校准或自动记录。请点“重新检测网卡”；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。", "capture.hint.no_ownership"), .args = ""},
-    {.source = QT_TRANSLATE_NOOP3("CollectorText", "当前监听路径没有收到游戏流量。请在「捕获诊断」重新检测网络路径；仍无法恢复时，请导出诊断报告。", "capture.hint.no_packets"), .args = ""},
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "当前监听路径没有收到游戏流量。请在「捕获诊断」点「重新检测网卡」，重新检测网络路径；仍无法恢复时，请导出诊断报告。", "capture.hint.no_packets"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "正在自动寻找可读取的游戏网络路径，请稍候；暂时无需操作。", "capture.hint.path_recovering"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "Npcap 安装时启用了 “Restrict Npcap driver's access to Administrators only”，当前进程没有管理员权限，无法打开网卡。请以管理员身份运行本软件，或重新安装 Npcap 并取消该限制选项。", "capture.npcap.admin_only"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "检测到 Npcap 的安装记录，但 wpcap.dll 或 Packet.dll 不在 %SystemRoot%\\System32\\Npcap\\ 下，安装可能不完整或已被部分卸载。请重新安装 Npcap（安装时勾选 “WinPcap API-compatible Mode”）。", "capture.npcap.load_failed"), .args = ""},
@@ -158,7 +160,7 @@ const CatalogueEntry kEntries[] = {
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "无法确定游戏流量所在的网卡（不做猜测）。请在诊断页手动选择一张网卡后重试。", "capture.start.adapter_undetermined"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "抓包已在运行，无需重复启动。", "capture.start.already_running"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "启动抓包失败，详情见本机诊断日志。", "capture.start.failed"), .args = ""},
-    {.source = QT_TRANSLATE_NOOP3("CollectorText", "未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动并登录游戏后重试。", "capture.start.game_not_running"), .args = ""},
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动游戏后重试，停在标题画面即可，不用先登录。", "capture.start.game_not_running"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "启动抓包监视器失败，抓包未开始。详情见本机诊断日志。", "capture.start.monitor_failed"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "启动失败且原生采集资源未能释放，已保留资源供停止操作重试。", "capture.start.native_release_failed"), .args = ""},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "没有枚举到任何可用网卡。请确认 Npcap 服务已启动，必要时以管理员身份运行一次本软件。", "capture.start.no_adapters"), .args = ""},

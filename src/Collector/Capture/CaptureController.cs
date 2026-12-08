@@ -98,9 +98,14 @@ public sealed record CaptureServices
     public Func<Export.CandidateRoundReport?> CandidateRoundReport { get; init; } = static () => null;
 
     /// <summary>
-    /// How long the follow-the-game poll waits before retrying an auto-start that was
-    /// refused (no Npcap, no profile, no adapter). Without this the poll would re-refuse
-    /// once a second for as long as the game runs, churning the last-error fields.
+    /// How long the follow-the-game poll waits before retrying an auto-start that was refused
+    /// for want of Npcap (no capture adapter at all included) or failed for a reason the next
+    /// second will not change, and before retrying a card Npcap still does not list after
+    /// <see cref="CaptureController.AdapterMissingQuickRetries"/> quick retries. A refusal that
+    /// readiness can clear -- the game not running yet, no usable protocol profile, a start
+    /// already under way, a card not yet listed or not yet determined -- is retried on the next
+    /// follow tick instead, so capture is listening before the game's first connection
+    /// (<c>PollCore</c>; audit 2026-12-06, Q4-4).
     /// </summary>
     public TimeSpan FollowRetryInterval { get; init; } = TimeSpan.FromSeconds(30);
 
@@ -1098,7 +1103,7 @@ public sealed partial class CaptureController : IDisposable
                     ReadSettingString(OodleLibrarySetting),
                     game.ExecutablePath,
                     game.Region,
-                    game.GameBuild) { PathPlan = pathPlan },
+                    game.GameBuild) { PathPlan = pathPlan, GameStartedAtUtc = game.StartedAtUtc },
                 new Observer(this, run, queue, generation));
 
             // The native reader may have opened another binding after the preferred one failed.
@@ -1522,6 +1527,11 @@ public sealed partial class CaptureController : IDisposable
             ["unconfirmed_tuples"] = ingress.UnconfirmedTuples,
             ["stream_resets"] = ingress.StreamResets,
             ["adapter_dropped"] = ingress.AdapterDropped,
+            // The connection counts behind the MIDSTREAM hint: without them the log cannot tell a
+            // capture that saw the game's handshake from one that joined its connections late.
+            ["handshakes"] = ingress.Handshakes,
+            ["game_connections"] = ingress.GameConnections,
+            ["game_connections_now"] = ingress.GameConnectionsNow,
             // The other two losses that make a session stop counting as calibration evidence
             // (CaptureSessionHealth.IsHealthy); without them the log cannot say why.
             ["damaged_game_directions"] = ingress.DamagedGameDirections,

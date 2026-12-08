@@ -1,24 +1,31 @@
 // 副本提醒与导随宏's shared library tab: entries that read alike folded under the first one,
-// the job filter and each entry's 👍 on GitHub. (The 收藏 star is in DutyCommunityInteraction.)
+// the job filter, each entry's 👍 on GitHub, the maintainer's review, shared text shown as written
+// and the status icons it may show. (The 收藏 star is in DutyCommunityInteraction; the float's
+// module in OverlayDutyNotes.)
 //
 // The scene is the statistics float's (StatisticsSceneFixture.h), opened on Main.qml.
 
 #include "DesktopTestRunner.h"
 #include "DutyCommunitySceneFixture.h"
 #include "MockBackendTestSupport.h"
+#include "ScopedEnvironmentVariable.h"
+#include "StatusCatalog.h"
 #include "TestCollectorGuard.h"
 #include "BundledFonts.h"
 
 #include <QApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFont>
 #include <QJsonArray>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QScopeGuard>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 
 #include <algorithm>
 #include <iterator>
@@ -34,6 +41,9 @@ private Q_SLOTS:
     void sharedLibraryLikesAndUnlikesAfterDeviceAuthorization();
     void maintainerReviewUsesThePublishedSnapshot();
     void aFinishedReviewLeavesTheListBeforeTheLibraryShowsIt();
+    void aSettledReviewIsNotSentAgainFromTheOldSnapshot();
+    void aJobOfferedOnlyWhileTickedKeepsItsRowWhenUnticked();
+    void statusCatalogOffersOnlyTheIconsAtHand();
     void emptySnapshotMarksInstalledSourceRemoved();
     void reopeningKeepsTheActiveRefresh();
     void changedLocalPageIsReadAgainFromTheStart();
@@ -166,9 +176,10 @@ void DutyCommunityLibraryTests::communityPublicLibraryFoldsAndFilters()
     jobFilter->setProperty("options", many);
     jobFilter->setProperty("selection", QVariantList{QStringLiteral("J14")});
     QVariant shown;
-    // listed(term, kept): the panel passes the selection it took when it opened.
+    // listed(term, kept, previous): the panel passes the selection and the options it took when it
+    // opened.
     QVERIFY(QMetaObject::invokeMethod(jobFilter, "listed", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, QString()),
-                                      Q_ARG(QVariant, jobFilter->property("selection"))));
+                                      Q_ARG(QVariant, jobFilter->property("selection")), Q_ARG(QVariant, QVariant(many))));
     QStringList values;
     for (const QVariant &option : qmlMap(shown).value(QStringLiteral("rows")).toList())
         values << option.toMap().value(QStringLiteral("value")).toString();
@@ -464,6 +475,7 @@ void DutyCommunityLibraryTests::maintainerReviewUsesThePublishedSnapshot()
     QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_tracking_stopped"));
     QVERIFY(scene.item(QStringLiteral("dutyCommunityReviewRunLink"), true));
     QVERIFY(scene.item(apply, true)->isEnabled());
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
 // A finished review run moves its entry to the new status at once, while GitHub's CDN still serves
@@ -524,6 +536,143 @@ void DutyCommunityLibraryTests::aFinishedReviewLeavesTheListBeforeTheLibraryShow
                  .contains(s("等待共享库刷新")));
     QCOMPARE(qmlMap(review->property("settled")).size(), 0);
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// R2b-3 (audit 2026-12-06): an entry listed under the status a finished run gave it, before the
+// library shows that, is not sent again, also once another entry's run has finished: the snapshot
+// still holds its old status and revision, so 「改为未核验」 would send 已核验 again and the
+// workflow would refuse the revision.
+void DutyCommunityLibraryTests::aSettledReviewIsNotSentAgainFromTheOldSnapshot()
+{
+    const auto s = [](const char *text) { return QString::fromUtf8(text); };
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    dialog->setProperty("tab", QStringLiteral("public"));
+    const QVariantMap online{{QStringLiteral("enabled"), true}};
+    QVERIFY(QMetaObject::invokeMethod(dialog, "loadPublic", Q_ARG(QVariant, QStringLiteral("online")),
+                                      Q_ARG(QVariant, online)));
+    QTRY_COMPARE(rowIds(dialog->property("publicRows")).size(), 6);
+    scene.backend.setCommunityStaleRefreshes(2);
+    scene.app->setMaintainerToolsVisible(true);
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityReviewOpen"), true));
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewOpen")));
+    auto *review = dialog->findChild<QObject *>(QStringLiteral("dutyCommunityReviewDialog"));
+    QVERIFY(review);
+    QTRY_VERIFY(review->property("visible").toBool() && review->property("configured").toBool());
+    const auto apply = QStringLiteral("dutyCommunityReviewApply");
+    const auto outcome = [&] { return review->property("reviewOutcome").toString(); };
+    // Two entries of 未核验 marked 已核验, each run finished while the library is still the old one.
+    QStringList done;
+    for (int run = 0; run < 2; ++run) {
+        done << qmlMap(review->property("current")).value(QStringLiteral("id")).toString();
+        QVERIFY(scene.click(apply));
+        QTRY_COMPARE(outcome(), QStringLiteral("review_queued"));
+        QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
+        QTRY_COMPARE(outcome(), QStringLiteral("review_waiting_publication"));
+        QTRY_VERIFY(!dialog->property("refreshing").toBool());
+    }
+    QVERIFY(done.at(0) != done.at(1));
+    review->setProperty("filter", QStringLiteral("verified"));
+    const auto ids = [&] {
+        QStringList out;
+        for (const QVariant &item : qmlList(review->property("rows")))
+            out << item.toMap().value(QStringLiteral("id")).toString();
+        return out;
+    };
+    QTRY_VERIFY(ids().contains(done.at(0)));
+    scene.item(QStringLiteral("dutyCommunityReviewEntries"), true)->setProperty("currentIndex", ids().indexOf(done.at(0)));
+    QTRY_COMPARE(qmlMap(review->property("current")).value(QStringLiteral("id")).toString(), done.at(0));
+    QCOMPARE(scene.item(apply, true)->property("text").toString(), s("改为未核验"));
+    QVERIFY(!scene.item(apply, true)->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(review, "submit"));
+    QCOMPARE(qmlMap(review->property("submission")).value(QStringLiteral("id")).toString(), done.at(1));
+    QCOMPARE(outcome(), QStringLiteral("review_waiting_publication"));
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// K3-3 (audit 2026-12-06): a job no entry in range names is offered only while it is ticked.
+// Unticking it from the keyboard keeps its row, counted 0, and the focus on it: the panel's rows
+// are not rebuilt (docs/ui-design.md: 面板开着时勾选或取消勾选不增减行).
+void DutyCommunityLibraryTests::aJobOfferedOnlyWhileTickedKeepsItsRowWhenUnticked()
+{
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    // The local entries name no job: 骑士 is listed only because it is chosen.
+    QVERIFY(QMetaObject::invokeMethod(dialog, "setFilter", Q_ARG(QVariant, QStringLiteral("job")),
+                                      Q_ARG(QVariant, QVariant(QVariantList{QStringLiteral("PLD")}))));
+    QVERIFY(activateMainWindow(scene));
+    QQuickItem *filter = scene.item(QStringLiteral("dutyCommunityJobFilter"), true);
+    QVERIFY(filter);
+    QObject *menu = filter->property("menu").value<QObject *>();
+    QVERIFY(menu && QMetaObject::invokeMethod(menu, "open"));
+    QTRY_VERIFY(menu->property("opened").toBool());
+    const auto row = [&] {
+        return mrtest::findVisualItem(scene.mainWindow()->contentItem(), QStringLiteral("multiFilterOption_PLD"));
+    };
+    QQuickItem *knight = row();
+    QVERIFY(knight && knight->property("checked").toBool());
+    knight->forceActiveFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(knight->hasActiveFocus());
+    QTest::keyClick(scene.mainWindow(), Qt::Key_Space);
+    QTRY_VERIFY(qmlList(dialog->property("jobFilter")).isEmpty());
+    QCOMPARE(row(), knight);
+    QVERIFY(!knight->property("checked").toBool());
+    QVERIFY(knight->hasActiveFocus());
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// The status icons a reminder may show (audit 2026-12-06, R2a-4, R2a-5): a manifest row whose file
+// leaves the icon directory, that names nothing or whose icon is missing is left out, each name is
+// offered once, longest first (物理受伤加重 is found before 受伤加重), and a player's own icon goes
+// before the bundled one. The bundled names leave out everyday words: 加重, Heavy and Slow.
+void DutyCommunityLibraryTests::statusCatalogOffersOnlyTheIconsAtHand()
+{
+    const auto s = [](const char *text) { return QString::fromUtf8(text); };
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    const QDir dir(root.path());
+    QVERIFY(dir.mkpath(QStringLiteral("icons/statuses")) && dir.mkpath(QStringLiteral("own/MentorRecorder/icons/statuses")));
+    for (const char *file : {"icons/statuses/a.png", "icons/statuses/b.png", "outside.png", "own/MentorRecorder/icons/statuses/b.png"}) {
+        QFile png(dir.filePath(QString::fromLatin1(file)));
+        QVERIFY(png.open(QIODevice::WriteOnly) && png.write("png") == 3);
+    }
+    QFile manifest(dir.filePath(QStringLiteral("statuses.json")));
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    manifest.write(R"({"rows": [
+        {"file": "statuses/a.png", "width": 32, "height": 32, "names": {"zh-Hans": ["受伤加重", " "]}},
+        {"file": "statuses/b.png", "names": {"zh-Hans": ["物理受伤加重", "受伤加重", ""]}},
+        {"file": "../outside.png", "names": {"zh-Hans": ["越界"]}},
+        {"file": "statuses/missing.png", "names": {"zh-Hans": ["缺图"]}},
+        {"file": "statuses/a.png", "names": {"zh-Hans": ["", "  "], "en": [""]}}
+    ]})");
+    manifest.close();
+    const mrtest::ScopedEnvironmentVariable own("LOCALAPPDATA", dir.filePath(QStringLiteral("own")).toLocal8Bit());
+    const mr::StatusCatalog catalog(manifest.fileName(), dir.filePath(QStringLiteral("icons")));
+    const QVariantList marks = catalog.marks(QStringLiteral("zh-Hans"));
+    QStringList offered;
+    for (const QVariant &mark : marks)
+        offered << mark.toMap().value(QStringLiteral("name")).toString() + QLatin1Char('=')
+                       + mark.toMap().value(QStringLiteral("source")).toString();
+    QCOMPARE(offered, (QStringList{
+        s("物理受伤加重=") + QUrl::fromLocalFile(dir.filePath(QStringLiteral("own/MentorRecorder/icons/statuses/b.png"))).toString(),
+        s("受伤加重=") + QUrl::fromLocalFile(dir.filePath(QStringLiteral("icons/statuses/a.png"))).toString()}));
+    QCOMPARE(marks.at(1).toMap().value(QStringLiteral("ratio")).toDouble(), 1.0);
+    QVERIFY(catalog.marks(QStringLiteral("en")).isEmpty());
+    QVERIFY(catalog.marks(QStringLiteral("fr")).isEmpty());
+
+    // The names this build bundles, when it has the game art.
+    const mr::StatusCatalog shipped;
+    QStringList names;
+    for (const char *language : {"zh-Hans", "zh-Hant", "en", "ja"})
+        for (const QVariant &mark : shipped.marks(QString::fromLatin1(language)))
+            names << mark.toMap().value(QStringLiteral("name")).toString();
+    if (!names.isEmpty()) {
+        for (const QString &word : {s("加重"), QStringLiteral("Heavy"), QStringLiteral("Slow")})
+            QVERIFY2(!names.contains(word), qPrintable(word));
+        QVERIFY(names.contains(s("减速")) && names.contains(s("ヘヴィ")) && names.contains(QStringLiteral("Stun")));
+    }
 }
 
 void DutyCommunityLibraryTests::localPageAcceptsOnlyValidOffsets()

@@ -30,7 +30,8 @@ namespace MentorRecorder.Collector.Import;
 /// <param name="RegionalFingerprints">
 /// The fingerprints this row would have had under every other region (CN, GLOBAL, TC and UNKNOWN except its own): the
 /// identity a preview gives it once a region is picked for it, and the one 1.8.0 gave a region-less row, which schema 13
-/// made a CN record - the latter also with the job its 职业 text named before the Traditional job names. Read only to offer
+/// made a CN record - the latter also with the job its 职业 text named before the Traditional job names, and, when the row
+/// now has a region, with the duty the earlier name scan gave it without one (audit 2026-12-06, H2-1). Read only to offer
 /// an earlier import of the row as a possible duplicate, never to merge it (audit 2026-11-03 H2-4, re-review RV2-2/RV2-3).
 /// </param>
 /// <param name="PreAliasKeyFingerprint">
@@ -42,7 +43,9 @@ namespace MentorRecorder.Collector.Import;
 /// <paramref name="LegacyFingerprint"/> (and its pre-alias job form) over the facts the row had without a region, when it
 /// now has one: an earlier version read a file without a 区服 column as UNKNOWN, and the Desktop's re-check gives such a
 /// row its default region afterwards. The region it gets later is not part of the identity that version stored
-/// (audit 2026-12-02, H2-1); empty otherwise.
+/// (audit 2026-12-02, H2-1). For a name that resolves only through the audited preference or a loose GLOBAL spelling,
+/// also the form with the duty that version resolved, as <paramref name="PreviousDutyNameFingerprints"/> has it for the
+/// row's own region (audit 2026-12-06, H2-1); empty otherwise.
 /// </param>
 internal sealed record ImportCandidate(int RowNumber, JsonObject Input, MentorRun? Run,
     bool HasStableId, IReadOnlySet<string> ComparedFields, IReadOnlyList<ImportRowText> Errors, IReadOnlyList<ImportRowText> Warnings,
@@ -270,13 +273,26 @@ internal static class RunImportCandidateNormalizer
                     Facts(run with { JobId = jobBeforeAliases is null ? null : (int)jobBeforeAliases })));
             var preAliasKeyFingerprint = jobBeforeAliases == jobId || stable || legacySourceKey is null ? null
                 : Hash(identity + '\n' + Facts(run with { JobId = jobBeforeAliases is null ? null : (int)jobBeforeAliases }));
-            // A GLOBAL name matched only loosely ("The …", a hyphen for the en dash) resolved to no duty before
-            // audit 2026-11-26 H2-2, so its earlier imports carry the identity of the exact-name scan as well.
-            var looselyNamed = named is not null && !string.Equals(named.LocalizedName, dutyName, StringComparison.Ordinal);
-            var previousDuty = !hasExplicitContentId && (duty?.PreferredForNameMatching == true || looselyNamed)
-                ? PreviouslyNamedRun(input, run) : null;
+            var previousDuty = NamedOnlyLately(named, dutyName) ? PreviouslyNamedRun(input, run) : null;
             var previousDutyNameFingerprints = PreviousDutyNameFingerprints(previousDuty, stable ? id : key,
                 stable ? null : legacySourceKey, jobBeforeAliases);
+            // The same earlier name scan over the row without its region, when a re-check gave it one: what an
+            // earlier version stored for a file without a 区服 column (阿修罗歼灭战 named no duty then). Under the
+            // whole-file key it is that row's exact identity; under its own key, like the other regions' forms, it
+            // only offers a possible duplicate (audit 2026-12-06, H2-1).
+            var regionlessDuty = run.Region != Region.Unknown && dutyName is not null && !hasExplicitContentId &&
+                NamedOnlyLately(DutyCatalog.Default.FindByName(dutyName, Region.Unknown), dutyName)
+                    ? PreviouslyNamedRun(input, InRegion(run, Region.Unknown, dutyName, hasExplicitContentId,
+                        suppliedTerritoryId, suppliedDutyCategory))
+                    : null;
+            if (regionlessDuty is not null)
+            {
+                if (legacyFingerprint is not null)
+                    legacyRegionless = [.. legacyRegionless,
+                        .. PreviousDutyNameFingerprints(regionlessDuty, legacySourceKey, null, jobBeforeAliases)];
+                regionalFingerprints = [.. regionalFingerprints,
+                    .. PreviousDutyNameFingerprints(regionlessDuty, stable ? id : key, null, jobBeforeAliases)];
+            }
             BlankImportIdentity? blankIdentity = null;
             if (hadBlankIdentity)
             {
@@ -366,6 +382,18 @@ internal static class RunImportCandidateNormalizer
             DutyCategory = suppliedDutyCategory ?? duty?.DutyCategory,
         };
     }
+
+    /// <summary>
+    /// True when a duty name resolves only through the audited preference or a loose GLOBAL spelling ("The …", a hyphen
+    /// for the en dash), which named no duty before (audit 2026-11-26 H2-2), so its earlier imports carry the identity
+    /// of the exact-name scan as well (<see cref="PreviouslyNamedRun"/>). Never for a row with an explicit id, whose
+    /// name resolves nothing (<paramref name="named"/> is null then).
+    /// </summary>
+    /// <param name="named">The duty the name resolves to now.</param>
+    /// <param name="dutyName">The name as the source wrote it.</param>
+    private static bool NamedOnlyLately(DutyInfo? named, string? dutyName) =>
+        named is not null && (named.PreferredForNameMatching
+            || !string.Equals(named.LocalizedName, dutyName, StringComparison.Ordinal));
 
     /// <summary>
     /// Reproduces the pre-preference name scan solely for matching earlier import provenance.
@@ -549,7 +577,9 @@ internal static class RunImportCandidateNormalizer
             : fallback;
     /// <summary>
     /// The record's region: the template's 区服 words (国服 / 繁中服 / 国际服, also in Traditional spelling) or the wire
-    /// tokens; a blank cell is UNKNOWN (audit 2026-11-03 H2-5).
+    /// tokens; a blank cell is UNKNOWN (audit 2026-11-03 H2-5). So is 未知区服, and the candidate carries both as
+    /// <c>UNKNOWN</c>: for a row without a run id, the Desktop's default-region re-check gives either one the chosen
+    /// region (audit 2026-12-06, H2-2).
     /// </summary>
     private static Region ParseRegion(JsonObject input) => Text(input, "region", 64) switch
     {

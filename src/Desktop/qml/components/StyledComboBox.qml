@@ -223,9 +223,16 @@ ComboBox {
         }
     }
 
-    // Open until the list starts to leave: during its exit the popup is still visible
-    // but disabled (motion/MotionDropdownExit), and the chevron already turns back.
+    // Open while the list is on screen and takes input. The box's own list and the lists the
+    // pages put in place of it leave at once; `enabled` is still read so that a page's popup
+    // given an exit with its input switched off (motion/MotionDropdownExit) would count as
+    // closed, and turn the chevron back, as that exit starts.
     readonly property bool listOpen: control.popup.visible && control.popup.enabled
+    // Seen: the chevron turns only on screen; on a hidden page or in a hidden window it is
+    // at its new angle at once. A minimised window is hidden too, as for StatusPulse,
+    // OverlayBar and HistoryFilterButton (review RV-QML-6).
+    readonly property bool feedbackVisible: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
 
     // The value on show rolls to a newly chosen one (motion/MotionValueRoll): up when the
     // choice lies further down the list, down when further up. Only a change the player
@@ -281,23 +288,24 @@ ComboBox {
         source: Lucide.source("chevron-down", Theme.eorzea ? Theme.gold : Theme.textSecondary)
         sourceSize: Qt.size(24, 24)
         // Card 32's chevron (motion/MotionChevron): half a turn through "pointing left"
-        // in ~200 ms, back as soon as the list starts to leave.
+        // in ~200 ms, back as soon as the list closes.
         rotation: control.listOpen ? 180 : 0
-        Behavior on rotation { enabled: Theme.motion && control.visible; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.OutCubic } }
+        Behavior on rotation { enabled: Theme.motion && control.feedbackVisible; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.OutCubic } }
     }
 
     popup: Popup {
         id: popup
 
         // UI Moments 08, card 32: the list grows out of the field's edge it touches while it
-        // fades in, and shrinks back toward it while it fades out. During the exit the popup
-        // is disabled (MotionDropdownExit): its rows cannot be chosen again and the wheel
-        // reaches what lies beneath. `enabled` must stay unbound for that.
+        // fades in. It has no exit: a Popup that is still fading out takes every press
+        // inside its outline, even disabled (Qt's QQuickPopupPrivate::blockInput), so a click
+        // on whatever the list covered was lost for ~200 ms after a choice. The owner's rule:
+        // a popup whose exit would eat clicks gets an entrance only. `enabled` stays
+        // unbound: MotionDropdownEnter sets it.
         transformOrigin: placement.above ? Popup.Bottom : Popup.Top
         modal: false
         dim: false
         enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
-        exit: MotionDropdownExit { animated: Theme.motion; duration: Theme.motionControl }
 
         // 列表不设高度上限时会超出窗口，下半部分既无法查看也无法点击；
         // 封顶后其余选项由滚动条访问。

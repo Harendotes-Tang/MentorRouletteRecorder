@@ -303,8 +303,17 @@ public sealed class HolminsterDutyStageTests
         var folder = Path.Combine(Path.GetDirectoryName(fixture.Database.Path)!, "duty-stage-calibration");
         Directory.CreateDirectory(folder);
         var digest = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(build)));
-        File.WriteAllText(Path.Combine(folder, $"{DutyStageRecipe.Holminster.Territory}-{digest}.json"), "{ not json");
+        var file = Path.Combine(folder, $"{DutyStageRecipe.Holminster.Territory}-{digest}.json");
+        File.WriteAllText(file, "{ not json");
 
+        Assert.Null(new DutyStageCalibrationStore(fixture.Database.Path, (name, _) => faults.Add(name))
+            .Load(build, DutyStageRecipe.Holminster));
+        Assert.Equal("duty_stage_calibration_load_failed", Assert.Single(faults));
+
+        // A file larger than any binding the store writes is not read either, and that is said too, not passed over
+        // as if nothing had been learned (audit 2026-12-06, D1b-2).
+        faults.Clear();
+        File.WriteAllText(file, "{" + new string(' ', 5000) + "}");
         Assert.Null(new DutyStageCalibrationStore(fixture.Database.Path, (name, _) => faults.Add(name))
             .Load(build, DutyStageRecipe.Holminster));
         Assert.Equal("duty_stage_calibration_load_failed", Assert.Single(faults));

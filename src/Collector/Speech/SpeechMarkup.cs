@@ -11,7 +11,10 @@ namespace MentorRecorder.Collector.Speech;
 /// </summary>
 public static class SpeechMarkup
 {
-    /// <summary>Language of every announcement; the templates are Chinese.</summary>
+    /// <summary>
+    /// The SSML document's language. The sentence itself follows the interface language (since 1.7.3); the voice
+    /// decides how it is spoken.
+    /// </summary>
     public const string Language = "zh-CN";
 
     /// <summary>Smallest speed the OpenAI speech API accepts.</summary>

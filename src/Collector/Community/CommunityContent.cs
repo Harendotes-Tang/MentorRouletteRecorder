@@ -83,6 +83,13 @@ internal static partial class CommunityContent
             Integer(item, "content_id") is < 0 or > 65535)
             throw new FormatException("invalid_content");
 
+        // A reminder's title is its body's first sentence (ReminderTitle), and its form has no title field: a body
+        // that leaves none - nothing but zero-width or refused characters - is an empty body, not a missing title
+        // (audit 2026-12-06, R1-2). Published entries keep the rule they were published under.
+        if (!published && item["type"]!.GetValue<string>() == "reminder" && item["body"] is JsonValue reminder &&
+            reminder.TryGetValue<string>(out var reminderBody) && ReminderTitle(reminderBody).Length == 0)
+            throw new FormatException("empty_body");
+
         if (string.IsNullOrWhiteSpace(String(item, "title", 120, legacy: true)))
             throw new FormatException("invalid_title");
         foreach (var field in new[] { "boss", "phase", "role", "game_version" })
@@ -201,6 +208,75 @@ internal static partial class CommunityContent
     private static bool Refused(char c, bool multiline) =>
         c is (>= '\u202a' and <= '\u202e') or (>= '\u2066' and <= '\u2069') or '\u2028' or '\u2029' ||
         (!multiline && c is (>= '\u200b' and <= '\u200d') or '\u2060' or '\ufeff');
+
+    private static readonly char[] SentenceEnds = ['。', '！', '？', '；', '!', '?', ';'];
+
+    /// <summary>
+    /// A reminder's stored title: the first sentence of its body (docs/duty-community.md), derived as the Desktop
+    /// derives it (DutyCommunityScope.js <c>reminderTitle</c>). The first line that keeps a character once each run
+    /// of white space is one space and what no single-line field may hold is left out; up to its first 。！？；!?;
+    /// (unless the line starts with one); at most 40 characters counted as whole code points, cut at the last ，,、
+    /// among them (which is left out) when that is at least the ninth; spaces trimmed. Empty for a body with nothing
+    /// visible.
+    /// </summary>
+    /// <param name="body">The reminder's body.</param>
+    internal static string ReminderTitle(string body)
+    {
+        var line = string.Empty;
+        for (var start = 0; start <= body.Length && line.Length == 0;)
+        {
+            var end = body.IndexOf('\n', start);
+            var next = end < 0 ? body.Length + 1 : end + 1;
+            // JavaScript's split(/\r?\n/): a carriage return right before the line feed belongs to it.
+            if (end < 0) end = body.Length;
+            else if (end > start && body[end - 1] == '\r') end--;
+            line = VisibleLine(body[start..end]);
+            start = next;
+        }
+
+        var stop = line.IndexOfAny(SentenceEnds);
+        var sentence = stop > 0 ? line[..stop] : line;
+        // Array.from: a surrogate pair is one character, a lone surrogate one as well.
+        var characters = new List<string>(sentence.Length);
+        for (var i = 0; i < sentence.Length;)
+        {
+            var width = char.IsHighSurrogate(sentence[i]) && i + 1 < sentence.Length &&
+                char.IsLowSurrogate(sentence[i + 1]) ? 2 : 1;
+            characters.Add(sentence.Substring(i, width));
+            i += width;
+        }
+        if (characters.Count > 40)
+        {
+            var cut = characters.GetRange(0, 40);
+            var comma = Math.Max(cut.LastIndexOf("，"), Math.Max(cut.LastIndexOf(","), cut.LastIndexOf("、")));
+            characters = comma >= 8 ? cut.GetRange(0, comma) : cut;
+        }
+        return string.Concat(characters).Trim(' ');
+    }
+
+    // One line as the derivation reads it: each run of JavaScript white space (\s) one space, then every
+    // character a single-line field refuses left out (DutyCommunityMatch.js withoutRefused), then trimmed.
+    private static string VisibleLine(string line)
+    {
+        var visible = new StringBuilder(line.Length);
+        var inSpace = false;
+        foreach (var c in line)
+        {
+            var space = IsScriptWhiteSpace(c);
+            if (space && !inSpace)
+                visible.Append(' ');
+            inSpace = space;
+            if (!space && !char.IsControl(c) && !Refused(c, multiline: false))
+                visible.Append(c);
+        }
+        return visible.ToString().Trim(' ');
+    }
+
+    // ECMAScript white space and line terminators: what \s and trim() match in the Desktop's script engine.
+    private static bool IsScriptWhiteSpace(char c) =>
+        c is '\t' or '\n' or '\v' or '\f' or '\r' or ' ' or (char)0x00A0 or (char)0x1680 or
+            (>= (char)0x2000 and <= (char)0x200A) or (char)0x2028 or (char)0x2029 or (char)0x202F or
+            (char)0x205F or (char)0x3000 or (char)0xFEFF;
 
     private static void Values(JsonObject data, string key, int max, Func<string, bool> validate)
     {

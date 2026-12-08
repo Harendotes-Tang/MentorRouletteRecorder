@@ -107,6 +107,70 @@ bool validText(const QString &text, bool multiline, bool strict)
     return true;
 }
 
+/// CommunityContent.ReminderTitle (DutyCommunityScope.js reminderTitle): a reminder's stored title, its
+/// body's first sentence. The first line that keeps a character once each run of JavaScript white space
+/// is one space and what no single-line field may hold is left out; up to its first 。！？；!?; (unless
+/// the line starts with one); at most 40 code points, cut at the last ，,、 among them when that is the
+/// ninth or later; spaces trimmed. Empty for a body with nothing visible.
+QString reminderTitle(const QString &body)
+{
+    const auto scriptSpace = [](char16_t c) {
+        return c == u'\t' || c == u'\n' || c == 0x0B || c == 0x0C || c == u'\r' || c == u' ' || c == 0x00A0
+            || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F
+            || c == 0x205F || c == 0x3000 || c == 0xFEFF;
+    };
+    const auto refused = [](char16_t c) {
+        return c <= 0x1F || (c >= 0x7F && c <= 0x9F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069)
+            || (c >= 0x200B && c <= 0x200D) || c == 0x2060;
+    };
+    QString line;
+    for (const QString &raw : body.split(QLatin1Char('\n'))) {
+        // split(/\r?\n/): a carriage return right before the line feed belongs to it.
+        const QString text = raw.endsWith(QLatin1Char('\r')) ? raw.chopped(1) : raw;
+        bool inSpace = false;
+        for (const QChar c : text) {
+            const bool space = scriptSpace(c.unicode());
+            if (space && !inSpace)
+                line += QLatin1Char(' ');
+            inSpace = space;
+            if (!space && !refused(c.unicode()))
+                line += c;
+        }
+        line = line.trimmed();
+        if (!line.isEmpty())
+            break;
+    }
+    static const QString ends = QStringLiteral("!?;") + QChar(0x3002) + QChar(0xFF01) + QChar(0xFF1F) + QChar(0xFF1B);
+    qsizetype stop = -1;
+    for (qsizetype i = 0; i < line.size() && stop < 0; ++i) {
+        if (ends.contains(line.at(i)))
+            stop = i;
+    }
+    const QString sentence = stop > 0 ? line.left(stop) : line;
+    // Code points, as spread counts them: a surrogate pair is one, a lone surrogate one as well.
+    QStringList characters;
+    for (qsizetype i = 0; i < sentence.size();) {
+        const qsizetype width = sentence.at(i).isHighSurrogate() && i + 1 < sentence.size()
+            && sentence.at(i + 1).isLowSurrogate() ? 2 : 1;
+        characters << sentence.mid(i, width);
+        i += width;
+    }
+    if (characters.size() > 40) {
+        characters = characters.mid(0, 40);
+        qsizetype comma = -1;
+        for (const QChar mark : {QChar(0xFF0C), QChar(u','), QChar(0x3001)})
+            comma = std::max(comma, characters.lastIndexOf(QString(mark)));
+        if (comma >= 8)
+            characters = characters.mid(0, comma);
+    }
+    QString title = characters.join(QString());
+    while (title.startsWith(QLatin1Char(' ')))
+        title.remove(0, 1);
+    while (title.endsWith(QLatin1Char(' ')))
+        title.chop(1);
+    return title;
+}
+
 /// CommunityContent.String: `key` as text of at most `limit` characters that the character rule
 /// accepts, or false.
 bool textValue(const QJsonObject &data, const QString &key, qsizetype limit, bool multiline, bool strict, QString *out)
@@ -122,7 +186,9 @@ bool textValue(const QJsonObject &data, const QString &key, qsizetype limit, boo
 /// The characters refused since audit 2026-11-26 are refused only in a field whose value differs
 /// from `stored`, the entry's saved content (empty for a new entry): published or older local
 /// content is not judged again by the newer rule, so an older entry can still be edited (RC-1, RC-6).
-QString draftError(const QJsonObject &item, const QJsonObject &stored)
+/// A `published` entry (ValidateAsPublished) also keeps the rule that a reminder body leaving no
+/// title is empty, which only drafts are held to.
+QString draftError(const QJsonObject &item, const QJsonObject &stored, bool published = false)
 {
     const auto strict = [&](const QString &key) { return stored.isEmpty() || stored.value(key) != item.value(key); };
     const auto refused = [](const QString &key) { return QStringLiteral("invalid_") + key; };
@@ -161,6 +227,12 @@ QString draftError(const QJsonObject &item, const QJsonObject &stored)
         return refused(QStringLiteral("content_id"));
     if (number < 0 || number > 65535)
         return invalid;
+    // A reminder's title is its body's first sentence and its form has no title field: a body that
+    // leaves none is an empty body, not a missing title (audit 2026-12-06, R1-2).
+    const QJsonValue reminderBody = item.value(QStringLiteral("body"));
+    if (!published && item.value(QStringLiteral("type")).toString() == QLatin1String("reminder")
+        && reminderBody.isString() && reminderTitle(reminderBody.toString()).isEmpty())
+        return QStringLiteral("empty_body");
     if (!text(QStringLiteral("title"), 120, &value) || value.trimmed().isEmpty())
         return QStringLiteral("invalid_title");
     for (const char *field : {"boss", "phase", "role", "game_version"}) {
@@ -475,7 +547,7 @@ QJsonObject importFile(QJsonArray &local, const QJsonObject &payload, bool *thro
         if (upstream.isObject()) {
             const QJsonObject source = upstream.toObject();
             const QJsonObject sourceDraft = draftOf(source);
-            if (!draftError(sourceDraft, sourceDraft).isEmpty()
+            if (!draftError(sourceDraft, sourceDraft, true).isEmpty()
                 || (sourceDraft.value(QStringLiteral("type")) == QLatin1String("macro")
                     && !macroError(sourceDraft.value(QStringLiteral("body")).toString(), QStringLiteral("macro"), 15).isEmpty())
                 || !source.value(QStringLiteral("author")).isObject())
@@ -705,6 +777,15 @@ QJsonObject communityChange(QJsonArray &local, const QJsonArray &published, bool
             const QString key = QString::fromLatin1(field);
             if (key != QLatin1String("links") && basis.value(key) != content.value(key))
                 draft.insert(key, content.value(key));
+        }
+        // A reminder's title is its body's first sentence: once the player changed the body or the
+        // title, it follows the merged body; a copy left alone keeps the source's, a macro its typed
+        // one (CommunityWorkspace.Apply, audit 2026-12-06, R1-1).
+        const bool untouched = basis.value(QStringLiteral("body")) == content.value(QStringLiteral("body"))
+            && basis.value(QStringLiteral("title")) == content.value(QStringLiteral("title"));
+        if (!untouched && draft.value(QStringLiteral("type")).toString() == QLatin1String("reminder")) {
+            if (const QString title = reminderTitle(draft.value(QStringLiteral("body")).toString()); !title.isEmpty())
+                draft.insert(QStringLiteral("title"), title);
         }
         const QJsonValue adoptedValue = old.contains(QStringLiteral("source_links")) && !old.value(QStringLiteral("source_links")).isNull()
             ? old.value(QStringLiteral("source_links")) : basis.value(QStringLiteral("links"));

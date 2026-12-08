@@ -25,6 +25,7 @@
 #include <algorithm>
 
 #include <QDateTime>
+#include <QFont>
 #include <QGuiApplication>
 #include <QImage>
 #include <QJsonArray>
@@ -364,6 +365,27 @@ private Q_SLOTS:
         QCOMPARE(assignment.value(QStringLiteral("expected_baseline")).toInt(), 3);
         QCOMPARE(assignment.value(QStringLiteral("baseline_overlap")).toInt(), 1);
 
+        // Saved, but a staged image could not be applied (this window has no image store): the
+        // dialog stays open and locked. The read after the save brings the target's baseline in
+        // already reduced by the overlap; the captured value moving away from the live one stands
+        // in for that here, the same comparison from the other side. The step-3 line and the
+        // region rows keep what was sent and never ask for another pick (audit 2026-12-06, L1-3).
+        const QString progressBefore = fixture.dialog()->property("assignmentProgressText").toString();
+        QVERIFY2(!progressBefore.contains(QString::fromUtf8("重新选择")), qPrintable(progressBefore));
+        QVERIFY(fixture.dialog()->setProperty("pendingImageAdds", QVariantList{QVariantMap{
+            {QStringLiteral("path"), QStringLiteral("C:/missing/note.png")}, {QStringLiteral("pending"), true}}}));
+        QVariant accepted;
+        QVERIFY(QMetaObject::invokeMethod(fixture.dialog(), "acceptSubmission", Q_RETURN_ARG(QVariant, accepted),
+                                          Q_ARG(QVariant, QVariant(QStringLiteral("completed-auto")))));
+        QVERIFY(accepted.toBool());
+        QVERIFY(fixture.dialog()->property("recordSaved").toBool());
+        QVERIFY(fixture.dialog()->setProperty("assignmentExpectedBaseline", 4));
+        QVERIFY(!fixture.dialog()->property("assignmentBaselineChanged").toBool());
+        QVERIFY(fixture.dialog()->property("assignmentProfileReady").toBool());
+        QCOMPARE(fixture.dialog()->property("assignmentProgressText").toString(), progressBefore);
+        QVERIFY(fixture.item(QStringLiteral("regionAssignmentProgress"))->isVisible());
+        QVERIFY(!qmlList(fixture.dialog()->property("diffRows")).isEmpty());
+
         QVERIFY(fixture.openForRun(row));
         QVERIFY(fixture.goToStep(2));
         QTRY_COMPARE(region->property("currentValue").toString(), QString());
@@ -373,6 +395,36 @@ private Q_SLOTS:
         QVERIFY(fixture.openForRun(row));
         QVERIFY(fixture.goToStep(2));
         QVERIFY(!fixture.item(QStringLiteral("correctRunRegion"))->isVisible());
+    }
+
+    // 修改前后对比 in the gilded styles: the value being replaced is quieter by colour and
+    // struck through, never faded - text at rest keeps full opacity (audit 2026-12-06, S3-1).
+    void theDiffTableFadesNoTextInTheGildedStyles()
+    {
+        EditRunDialogFixture fixture;
+        fixture.engine.rootContext()->setContextProperty(QStringLiteral("ForceUiStyle"), QStringLiteral("eorzea"));
+        QVERIFY2(fixture.create(), qPrintable(fixture.errors));
+        QVERIFY(fixture.openForRun(run(QStringLiteral("run-a"), 70, 19, QStringLiteral("COMPLETED"))));
+        QVERIFY(fixture.click(QStringLiteral("resultPick_INTERRUPTED")));
+        QVERIFY(!qmlList(fixture.dialog()->property("diffRows")).isEmpty());
+        QVERIFY(fixture.goToStep(3));
+        auto *section = fixture.item(QStringLiteral("diffSection"));
+        QVERIFY(section);
+        QTRY_VERIFY(section->isVisible());
+        QStringList faded;
+        int struck = 0;
+        const auto visit = [&](const auto &self, QQuickItem *item) -> void {
+            if (item->inherits("QQuickText") && item->isVisible()) {
+                if (item->opacity() < 1.0)
+                    faded.append(item->property("text").toString());
+                struck += item->property("font").value<QFont>().strikeOut() ? 1 : 0;
+            }
+            for (auto *child : item->childItems())
+                self(self, child);
+        };
+        visit(visit, section);
+        QVERIFY(struck > 0); // the 修改前 cell of the changed result was reached
+        QVERIFY2(faded.isEmpty(), qPrintable(faded.join(QLatin1Char('\n'))));
     }
 
     void noteOnlyCorrectionPreservesProjectedAllianceFacts_data()

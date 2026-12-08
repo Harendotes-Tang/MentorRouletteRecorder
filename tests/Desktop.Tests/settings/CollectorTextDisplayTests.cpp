@@ -126,9 +126,6 @@ private Q_SLOTS:
         mr::CalibrationController controller;
         controller.refreshFromCaptureStatus(capture);
         QCOMPARE(controller.blockers(), (QStringList{chineseOf(finishDuty), older, newer}));
-        QCOMPARE(controller.blockerKeys(),
-                 (QStringList{QStringLiteral("calibration.blocker.finish_duty"), QString(),
-                              QStringLiteral("calibration.blocker.brand_new")}));
         QCOMPARE(controller.events().constFirst().toMap().value(QStringLiteral("label")).toString(),
                  QString::fromUtf8("匹配弹窗：练级迷宫"));
 
@@ -146,14 +143,11 @@ private Q_SLOTS:
         QVERIFY(roulette != QString::fromUtf8("练级迷宫"));
         QCOMPARE(controller.events().constFirst().toMap().value(QStringLiteral("label")).toString(),
                  mrtest::marked("calibration.event.pop", QString::fromUtf8("匹配弹窗：") + roulette));
-        // The keys read the same in every language: the card recognises a sentence by them.
-        QCOMPARE(controller.blockerKeys().constFirst(), QStringLiteral("calibration.blocker.finish_duty"));
 
-        // A refs list of another length is ignored as a whole.
+        // A refs list of another length is ignored as a whole: every row reads as its Chinese.
         calibration.insert(QStringLiteral("blocker_refs"), QJsonArray{json(finishDuty)});
         controller.refreshFromCaptureStatus({{QStringLiteral("calibration"), calibration.toVariantMap()}});
         QCOMPARE(controller.blockers(), (QStringList{chineseOf(finishDuty), older, newer}));
-        QCOMPARE(controller.blockerKeys(), (QStringList{QString(), QString(), QString()}));
     }
 
     // A refusal kept for later holds the reply's message_ref, not the text it

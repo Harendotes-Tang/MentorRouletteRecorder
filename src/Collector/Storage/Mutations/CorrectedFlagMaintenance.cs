@@ -10,7 +10,7 @@ namespace MentorRecorder.Collector.Storage.Mutations;
 /// Until 1.3.1 every <c>CorrectRun</c> set the flag, including the player saying how a pending
 /// run went - which, on a profile that cannot observe a duty's outcome, is every automatic run.
 /// The history page therefore tagged all of them 已修正. The rule is now
-/// <see cref="RunMutationRules.OverrulesTheRecord(bool, IReadOnlyList{RunFieldChange})"/>, and
+/// <see cref="RunMutationRules.OverrulesTheRecord(bool, bool, IReadOnlyList{RunFieldChange})"/>, and
 /// rows written under the old one are brought in line here, at startup.
 ///
 /// Not a migration on purpose: the flag is derived from <c>run_revisions</c>, nothing about the
@@ -29,22 +29,25 @@ public static class CorrectedFlagMaintenance
         ArgumentNullException.ThrowIfNull(database);
         return database.RunInTransaction(transaction =>
         {
-            var flagged = new List<string>();
+            var flagged = new List<(string RunId, bool RegionRecognised)>();
             using (var select = database.CreateCommand())
             {
                 select.Transaction = transaction;
-                select.CommandText = "SELECT run_id FROM mentor_runs WHERE manually_corrected = 1;";
+                // The SQL form of RunMutationRules.RecognisedTheRegion: a moved automatic region is a
+                // correction, a moved hand-entered or imported one is not.
+                select.CommandText = "SELECT run_id, source = 'AUTO_NETWORK' AND NOT " +
+                    RunFilterSql.ImportedHistoryPredicate + " FROM mentor_runs WHERE manually_corrected = 1;";
                 using var reader = select.ExecuteReader();
                 while (reader.Read())
                 {
-                    flagged.Add(reader.GetString(0));
+                    flagged.Add((reader.GetString(0), reader.GetInt64(1) != 0));
                 }
             }
 
             var changed = 0;
-            foreach (var runId in flagged)
+            foreach (var (runId, regionRecognised) in flagged)
             {
-                if (WasOverruled(database, runId, transaction))
+                if (WasOverruled(database, runId, regionRecognised, transaction))
                 {
                     continue;
                 }
@@ -65,7 +68,7 @@ public static class CorrectedFlagMaintenance
     /// read counts as one: the flag is only ever cleared on evidence.
     /// </summary>
     private static bool WasOverruled(
-        SqliteDatabase database, string runId, Microsoft.Data.Sqlite.SqliteTransaction transaction)
+        SqliteDatabase database, string runId, bool regionRecognised, Microsoft.Data.Sqlite.SqliteTransaction transaction)
     {
         using var command = database.CreateCommand();
         command.Transaction = transaction;
@@ -89,7 +92,7 @@ public static class CorrectedFlagMaintenance
             // shows it: acknowledging the review is part of the same revision.
             var wasPending = changes.Any(change =>
                 change.Field == RunFields.PendingReview && Equals(change.OldValue, true));
-            if (RunMutationRules.OverrulesTheRecord(wasPending, changes))
+            if (RunMutationRules.OverrulesTheRecord(wasPending, regionRecognised, changes))
             {
                 return true;
             }

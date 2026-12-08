@@ -7,10 +7,22 @@
 namespace mr {
 namespace {
 const QString kMidstreamIncident = QStringLiteral("capture:midstream");
+/// observeOnlyInThisProcess(): every controller built afterwards starts observe-only.
+bool g_observeOnlyInThisProcess = false;
+
+/// DEGRADED is a RUNNING capture that has dropped something this session. Its
+/// drop counters are cumulative, so it stays DEGRADED while it keeps recording:
+/// it is running for every decision here, as AppController::capturing() counts
+/// it (audit 2026-12-06, K4-2).
+bool captureRunning(const QVariantMap &c)
+{
+    const QString state = c.value(QStringLiteral("state")).toString();
+    return state == QLatin1String("RUNNING") || state == QLatin1String("DEGRADED");
+}
 }
 
 AutomaticRecordingController::AutomaticRecordingController(IBackend *backend, QObject *parent)
-    : QObject(parent), m_backend(backend)
+    : QObject(parent), m_backend(backend), m_observeOnly(g_observeOnlyInThisProcess)
 {
     m_timer.setInterval(kActivePollMs);
     connect(&m_timer, &QTimer::timeout, this, &AutomaticRecordingController::refresh);
@@ -55,6 +67,11 @@ void AutomaticRecordingController::setMaintenance(bool enabled)
     Q_EMIT changed();
     if (!guard.isNull())
         refresh();
+}
+
+void AutomaticRecordingController::observeOnlyInThisProcess()
+{
+    g_observeOnlyInThisProcess = true;
 }
 
 void AutomaticRecordingController::setPollInterval(int milliseconds)
@@ -300,8 +317,7 @@ void AutomaticRecordingController::observeCapture(const QVariantMap &capture)
             return;
         const LiveText checking([] { return tr("正在准备自动记录，请稍候…"); });
         // 新的游戏数据已推翻同一游戏的中途接入故障。设置检查仍在进行，随后才确认能否自动记录。
-        if (sameMidstreamIncident
-            && capture.value(QStringLiteral("state")).toString() == QLatin1String("RUNNING")
+        if (sameMidstreamIncident && captureRunning(capture)
             && !capture.value(QStringLiteral("midstream_suspected")).toBool()
             && silentReason(capture).isEmpty() && receivedGameDataSinceWarning()) {
             clearIncident();
@@ -376,7 +392,8 @@ void AutomaticRecordingController::readSettings(quint64 generation)
         if (!m_followReady) {
             setState(blocked() ? QStringLiteral("blocked") : QStringLiteral("checking"),
                      blocked() ? m_message : LiveText([] { return tr("正在开启游戏启动后自动记录…"); }));
-            if (m_followAttempted || !m_backend) {
+            // An observe-only controller says so instead of writing the setting.
+            if (m_followAttempted || !m_backend || m_observeOnly) {
                 m_followError = [] { return tr("还没能开启自动记录，请点「重试自动记录」。"); };
                 readValidation(generation); return;
             }
@@ -412,7 +429,8 @@ void AutomaticRecordingController::readValidation(quint64 generation)
         if (!m_validationReady) {
             setState(blocked() ? QStringLiteral("blocked") : QStringLiteral("checking"),
                      blocked() ? m_message : LiveText([] { return tr("正在停止验证工具，请稍候。停止后才能自动记录。"); }));
-            if (!m_stopAttempted && m_backend) {
+            // An observe-only controller leaves another process's round running.
+            if (!m_stopAttempted && m_backend && !m_observeOnly) {
                 m_stopAttempted = true;
                 m_backend->stopCaptureValidation()->whenDone(this,
                     [this, generation](bool stopped, const QVariantMap &status, const QString &, const QString &message) {
@@ -602,7 +620,7 @@ void AutomaticRecordingController::project(const QVariantMap &c)
             return captureErrorMessage(c, error);
         })); return;
     }
-    if (c.value(QStringLiteral("state")).toString() != QLatin1String("RUNNING")) {
+    if (!captureRunning(c)) {
         finishUnknown(LiveText([] { return tr("正在启动自动记录服务，请稍候…"); })); return;
     }
     if (!reason.isEmpty()) {
@@ -648,7 +666,7 @@ bool AutomaticRecordingController::projectCalibration(const QVariantMap &c)
 
     if (state == QLatin1String("WAITING")
         || (state == QLatin1String("OBSERVING") && c.contains(QStringLiteral("state"))
-            && c.value(QStringLiteral("state")).toString() != QLatin1String("RUNNING"))) {
+            && !captureRunning(c))) {
         // Armed but nothing is being captured: say so instead of pretending the
         // roulette the player is about to run will be seen.
         const QString error = c.value(QStringLiteral("last_error_code")).toString();

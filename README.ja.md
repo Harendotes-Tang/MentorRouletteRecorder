@@ -253,7 +253,7 @@ pwsh -NoProfile -File scripts/package.ps1 -Configuration Release -Verify
 - シーヴ さんのグローバル版でのデータ収集テストへの協力に感謝します。
 - [Machina.FFXIV](https://github.com/ravahn/machina) は通信のキャプチャとデコードを、[Npcap](https://npcap.com/) はパケットキャプチャドライバーを、
   [Qt](https://www.qt.io/) はデスクトップ UI フレームワークを、[Lucide](https://lucide.dev/) は操作アイコンを提供しています。
-- SQUARE ENIX のジョブ、ロール、コンテンツのアイコンとゲーム内の各言語の名称は、
+- SQUARE ENIX のジョブ、ロール、コンテンツ、ステータス効果のアイコンと、コンテンツ、ジョブ、ステータス効果のゲーム内の各言語の名称は、
   [FINAL FANTASY XIV Materials Usage License](https://support.na.square-enix.com/rule.php?id=5382&tag=authc) に基づき、非商用で配布しています。
   入手元とローカルでの差し替え方法は[ゲームアイコンのライセンスについて](src/Desktop/resources/icons/LICENSE-NOTE.md)（中国語）を参照してください。
 

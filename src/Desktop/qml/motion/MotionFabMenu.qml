@@ -14,8 +14,11 @@ import QtQuick
 // A tap on the button (or Space while it has the keyboard focus) asks for the
 // other state with toggled(open); a tap on an action (or Space on it) emits
 // `actionTriggered` and asks to close with toggled(false); Esc asks to close
-// an open menu. Return, Esc on a closed menu and every key while
-// `interactive` is false go on to the parent.
+// an open menu. Closing from an action that has the keyboard focus moves the
+// focus to the button first (the action hides with the menu). Return, Esc on
+// a closed menu and every key while `interactive` is false go on to the parent.
+// Assistive technology reads the button as `accessibleName` and each action
+// by its name.
 // The host writes `open` back, so its binding stays in place; a host that does
 // not bind `open` sets `autoToggle: true` and the menu writes it itself
 // (`interactive: false` turns input off). `actionDelegate` replaces the built-in glyphs; it is loaded inside the
@@ -30,6 +33,9 @@ Item {
     property bool autoToggle: false
     // Ring drawn around the button or action that has the keyboard focus.
     property color focusColor: "#8ab4f8"
+    // What assistive technology calls the button; its checked state says
+    // whether the menu is open.
+    property string accessibleName: "Actions"
     property bool animated: true
     // Names of the actions; "edit", "camera" and "download" have built-in glyphs.
     property var actions: ["edit", "camera", "download"]
@@ -67,6 +73,18 @@ Item {
     function request(next) {
         if (!root.interactive || next === root.open)
             return false
+        // An action hides as the menu closes: one that holds the keyboard
+        // focus hands it to the button first, so the focus stays in the menu
+        // instead of falling to the window.
+        if (!next) {
+            for (let i = 0; i < actionList.count; ++i) {
+                const entry = actionList.itemAt(i)
+                if (entry && entry.activeFocus) {
+                    fab.forceActiveFocus()
+                    break
+                }
+            }
+        }
         root.toggled(next)
         if (root.autoToggle)
             root.open = next
@@ -82,6 +100,10 @@ Item {
     }
 
     Keys.onEscapePressed: event => { event.accepted = root.request(false) }
+    onOpenChanged: {
+        if (open && interactive && enabled && presentable)
+            fab.forceActiveFocus()
+    }
 
     function offsetOf(i) {
         if (actionOffsets && i < actionOffsets.length)
@@ -91,6 +113,7 @@ Item {
     }
 
     Repeater {
+        id: actionList
         model: root.actions
         Item {
             id: action
@@ -126,6 +149,10 @@ Item {
                         easing.type: travel.targetValue > 0.5 ? Easing.OutCubic : Easing.OutQuad
                     }
                 }
+            }
+            states: State {
+                when: !travel.enabled
+                PropertyChanges { action.progress: root.open ? 1 : 0 }
             }
 
             Rectangle {
@@ -190,6 +217,7 @@ Item {
     // The button: a rounded square that becomes a circle while open.
     Rectangle {
         id: fab
+        objectName: "motionFab"
         width: root.fabSize
         height: root.fabSize
         x: root.fabX - width / 2
@@ -198,6 +226,7 @@ Item {
         radius: root.open ? width / 2 : width * 0.3
         activeFocusOnTab: root.interactive
         Accessible.role: Accessible.Button
+        Accessible.name: root.accessibleName
         Accessible.checkable: true
         Accessible.checked: root.open
         Accessible.onPressAction: root.request(!root.open)
@@ -205,7 +234,7 @@ Item {
         Keys.onSpacePressed: event => { event.accepted = root.request(!root.open) }
         border.width: activeFocus ? 2 : 0
         border.color: root.focusColor
-        Behavior on radius { enabled: root.plays; NumberAnimation { duration: root.turnDuration * 2 / 3; easing.type: Easing.OutCubic } }
+        Behavior on radius { id: roundBehavior; enabled: root.plays; NumberAnimation { duration: root.turnDuration * 2 / 3; easing.type: Easing.OutCubic } }
 
         // The plus; at 135 degrees it reads as a close mark.
         Item {
@@ -214,13 +243,18 @@ Item {
             width: parent.width * 0.42
             height: width
             rotation: root.open ? 135 : 0
-            Behavior on rotation { enabled: root.plays; NumberAnimation { duration: root.turnDuration; easing.type: Easing.OutCubic } }
+            Behavior on rotation { id: turnBehavior; enabled: root.plays; NumberAnimation { duration: root.turnDuration; easing.type: Easing.OutCubic } }
             Rectangle { anchors.centerIn: parent; width: parent.width; height: Math.max(1.2, root.fabSize / 16); radius: height / 2; color: root.fabIconColor }
             Rectangle { anchors.centerIn: parent; height: parent.height; width: Math.max(1.2, root.fabSize / 16); radius: width / 2; color: root.fabIconColor }
         }
         TapHandler {
             enabled: root.interactive
             onTapped: root.request(!root.open)
+        }
+        states: State {
+            when: !roundBehavior.enabled && !turnBehavior.enabled
+            PropertyChanges { fab.radius: root.open ? fab.width / 2 : fab.width * 0.3 }
+            PropertyChanges { mark.rotation: root.open ? 135 : 0 }
         }
     }
     // Read-only views of the motion for hosts and tests.

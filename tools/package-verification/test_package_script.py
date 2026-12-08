@@ -438,8 +438,14 @@ for ($i = 0; $i -lt $statements.Count; $i++) {{
 
     # ------------------------- a release number is spent only by its release commit (M-2, audit 2026-11-20)
 
-    def unsuffixed_guard(self, version, *, skip_verify=False, allow=False, subject=None, failing_git=False):
+    def unsuffixed_guard(self, version, *, skip_verify=False, allow=False, subject=None, failing_git=False,
+                         writes_section=True):
         if subject is not None:
+            if writes_section:
+                # A release commit moves its entries into the version's section (audit 2026-12-06, M-1).
+                (self.repository / "CHANGELOG.md").write_text(
+                    f"# Changelog\n\n## [{version}] - 2026-12-06\n\n- {subject}\n", encoding="utf-8")
+                git("add", "CHANGELOG.md", cwd=self.repository)
             git("commit", "-q", "--allow-empty", "-m", subject, cwd=self.repository)
         return self.run_package_statements(f"""
 $RepoRoot = {ps_literal(self.repository)}
@@ -448,7 +454,7 @@ $SkipVerify = [switch]${'true' if skip_verify else 'false'}
 $AllowUnsuffixedVersion = [switch]${'true' if allow else 'false'}
 $refusal = $null
 try {{
-    . ([scriptblock]::Create((Get-StatementRange '^\\$unsuffixedRefusal\\s*=' '^if \\(\\$unsuffixedRefusal\\)' -Inclusive))) 6>$null
+    . ([scriptblock]::Create((Get-StatementRange '^\\$releaseCommit\\s*=' '^if \\(\\$unsuffixedRefusal\\)' -Inclusive))) 6>$null
 }}
 catch {{ $refusal = $_.Exception.Message }}
 $order = @{{}}

@@ -101,6 +101,15 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("timeout-minutes: 360", text)
         self.assertIn("timeout-minutes: 330", text)
 
+    def test_a_change_of_the_rewrite_map_reruns_the_jobs_that_read_it(self):
+        # N3-1 (audit 2026-12-06): validate_source and the cleanup plan's test read
+        # scripts/rewritten-commits.txt, which lies outside tools/release-mirror/.
+        for name, path in (("mirror-release.yml", "scripts/rewritten-commits.txt"),
+                           ("cleanup-mirror-branches.yml", "scripts/rewritten-commits.txt"),
+                           ("cleanup-mirror-branches.yml", "tools/release-mirror/sync_release.py")):
+            with self.subTest(workflow=name, path=path):
+                self.assertIn(f"      - '{path}'\n", read(name))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

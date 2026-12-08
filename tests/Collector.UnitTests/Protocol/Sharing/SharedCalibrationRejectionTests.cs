@@ -170,6 +170,43 @@ public sealed class SharedCalibrationRejectionTests : IDisposable
         Assert.Empty(restarted.CalibrationStatus().Shared.Candidates);
     }
 
+    /// <summary>
+    /// Audit 2026-12-06, E-2. 清空校准进度 while another program holds the state file open for reading: the player's
+    /// refusal on disk cannot be cleared, so the request fails as one to retry instead of looking done, the refusal still
+    /// stands and nothing shared is fetched. Once the file opens again the retry clears it.
+    /// </summary>
+    [Fact]
+    public async Task ClearingCalibrationWhileTheStateFileIsHeldKeepsTheRefusalAndAsksForARetry()
+    {
+        var code = _bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
+        _bed.Publish(code);
+        var pipeline = await _bed.ReadyPipelineAsync();
+        pipeline.RejectSharedCalibration();
+        await Bed.Idle(pipeline);
+        Assert.True(_bed.Store.IsUserRejected(Region.Cn, Bed.Build));
+        var sent = _bed.Transport.Requests.Count;
+
+        using (_bed.HoldStateFile(FileShare.Read))
+        {
+            var failure = Assert.Throws<CollectorException>(() => pipeline.DiscardCalibration());
+            Assert.Equal(ErrorCodes.CalibrationNotReady, failure.Code);
+            Assert.True(failure.Retryable);
+            Assert.Equal(CollectorTexts.CalibrationDiscardSharedRecords().Key, failure.Text!.Key);
+            await Bed.Idle(pipeline);
+            Assert.True(pipeline.CalibrationStatus().Shared.UserRejected);
+        }
+
+        Assert.Equal(sent, _bed.Transport.Requests.Count);
+        Assert.True(_bed.Store.IsUserRejected(Region.Cn, Bed.Build));
+        Assert.Equal(SharedCalibrationSession.UserRejectedReason, pipeline.ImportCalibrationCode(code.Code).Reason);
+
+        pipeline.DiscardCalibration();
+        await Bed.Idle(pipeline);
+
+        Assert.False(_bed.Store.IsUserRejected(Region.Cn, Bed.Build));
+        Assert.False(pipeline.CalibrationStatus().Shared.UserRejected);
+    }
+
     [Fact]
     public void RejectingBeforeAnyBuildIsKnownChangesAndRecordsNothing()
     {

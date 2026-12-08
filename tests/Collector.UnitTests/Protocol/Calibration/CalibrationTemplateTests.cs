@@ -331,6 +331,30 @@ public sealed class CalibrationTemplateTests : IDisposable
             issue => issue.Code == "E_PROFILE_FIELD_OOB");
     }
 
+    /// <summary>
+    /// Audit 2026-12-06, Q5-7. The request's roulette field becomes the only field of a queue-inferred profile's
+    /// CONTENT_FINDER_POP, which the loader requires to be named roulette_id. A template naming it otherwise could
+    /// never write that profile, so it is no template at all, rather than one that loses the fallback silently.
+    /// </summary>
+    [Fact]
+    public void ARequestRouletteFieldNotNamedRouletteIdIsNoTemplate()
+    {
+        var document = VerifiedDocument();
+        document["calibration"] = CalibrationSection();
+        var named = ProfileLoader.Validate(ProfileTestFiles.Write(_directory.Path, "request-roulette-id", document));
+        Assert.Empty(named.Errors);
+        Assert.NotNull(CalibrationTemplate.From(named.Profile));
+
+        var section = CalibrationSection();
+        ((Dictionary<string, object>)section["finder_request"])["roulette_field"] =
+            ProfileTestFiles.Field("roulette", 0, "u8", min: 1);
+        document["calibration"] = section;
+        var report = ProfileLoader.Validate(ProfileTestFiles.Write(_directory.Path, "request-roulette", document));
+
+        Assert.Empty(report.Errors);
+        Assert.Null(CalibrationTemplate.From(report.Profile));
+    }
+
     [Fact]
     public void CnTemplateReadsTheReplyAsThePop()
     {

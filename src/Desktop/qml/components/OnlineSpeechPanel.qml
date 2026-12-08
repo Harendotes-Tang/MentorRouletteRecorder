@@ -36,9 +36,11 @@ SettingsPanel {
                                                && panel.speech.provider === panel.selectedProvider
     readonly property bool busy: panel.ready && panel.speech.busy
     // Which button started the request now in flight ("save" or "clear"), so that
-    // only that one shows the turning ring; 测试 knows itself by its 测试中… text.
+    // only that one shows the turning ring; 测试 knows itself by the 正在测试… result line.
     property string busyAction: ""
     onBusyChanged: if (!busy) busyAction = ""
+    // The request in flight is a 测试 (SpeechController's result line says 正在测试…).
+    readonly property bool testing: panel.busy && panel.speech.resultText === qsTr("正在测试…")
     property string pendingVoice: ""
 
     // Read from voiceId itself: a handler of voiceIdChanged may run before
@@ -271,9 +273,10 @@ SettingsPanel {
             }
             AppButton {
                 objectName: "onlineSpeechTestButton"
-                text: panel.busy && panel.speech.resultText === qsTr("正在测试…") ? qsTr("测试中…") : qsTr("测试")
+                // No trailing 「…」 on a button: the turning ring shows the wait.
+                text: panel.testing ? qsTr("测试中") : qsTr("测试")
                 enabled: panel.selectedConfigured && !panel.busy
-                busy: panel.busy && panel.speech.resultText === qsTr("正在测试…")
+                busy: panel.testing
                 onClicked: panel.speech.test()
             }
             AppButton {

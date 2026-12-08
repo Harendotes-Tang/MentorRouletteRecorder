@@ -441,19 +441,41 @@ ColumnLayout {
             }
         }
 
-        Text {
-            id: achievementSettingsWaiting
-            objectName: "achievementSettingsWaiting"
+        // A read that failed says so, with 重试, instead of turning for good (audit
+        // 2026-12-06, K1-1); 重试 reads the overview and asks for the region again.
+        RowLayout {
             Layout.fillWidth: true
             visible: !tab.settingsLoaded
-            text: qsTr("正在读取已保存的目标和起始次数，读取完成后才能修改和保存。")
-            color: Theme.textSecondary
-            font.pixelSize: Theme.fs(12)
-            wrapMode: Text.WordWrap
-            leftPadding: achievementSettingsBusy.width + 6
-            BusyMark {
-                id: achievementSettingsBusy
-                y: Math.round((achievementSettingsWaiting.font.pixelSize * 1.35 - height) / 2)
+            spacing: 8
+
+            Text {
+                id: achievementSettingsWaiting
+                objectName: "achievementSettingsWaiting"
+                readonly property bool failed: (Runtime.app.failedAchievementRegions || [])
+                                               .indexOf(Runtime.app.baselineRegion) >= 0
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: failed ? qsTr("暂时读不到已保存的目标和起始次数，读到之后才能修改和保存。")
+                             : qsTr("正在读取已保存的目标和起始次数，读取完成后才能修改和保存。")
+                color: failed ? Theme.orangeText : Theme.textSecondary
+                font.pixelSize: Theme.fs(12)
+                wrapMode: Text.WordWrap
+                leftPadding: achievementSettingsBusy.visible ? achievementSettingsBusy.width + 6 : 0
+                BusyMark {
+                    id: achievementSettingsBusy
+                    visible: !achievementSettingsWaiting.failed
+                    y: Math.round((achievementSettingsWaiting.font.pixelSize * 1.35 - height) / 2)
+                }
+            }
+
+            AppButton {
+                objectName: "achievementSettingsRetry"
+                visible: achievementSettingsWaiting.failed
+                text: qsTr("重试")
+                // Turns until the read it started is answered (review RV-QML-5).
+                busy: Runtime.app.dashboardRetrying === true
+                enabled: !busy
+                onClicked: Runtime.app.retryDashboard()
             }
         }
 
@@ -490,10 +512,12 @@ ColumnLayout {
                 anchors.rightMargin: 14
                 spacing: 16
 
+                // Quieter by colour in the gilded styles, never faded: text at rest keeps
+                // full opacity (ui-design §6.4; audit 2026-12-06, S3-1 / K1-4).
                 Text {
+                    objectName: "progressFormulaCaption"
                     text: qsTr("进度 = 起始次数 + 软件记录")
-                    color: Theme.textSecondary
-                    opacity: Theme.dimOpacity(0.6)
+                    color: Theme.eorzea ? Theme.textMuted : Theme.textSecondary
                     font.pixelSize: Theme.fs(12)
                 }
                 // Each figure rolls on its own and the operators stay still: one
@@ -559,10 +583,10 @@ ColumnLayout {
                     }
                 }
                 Text {
+                    objectName: "baselineExplanation"
                     Layout.fillWidth: true
                     text: qsTr("起始次数：开始用本软件记录前，已经完成的导随次数。可保留或调整，点「保存」后生效；导入时可扣除重复计数。")
-                    color: Theme.textSecondary
-                    opacity: Theme.dimOpacity(0.5)
+                    color: Theme.eorzea ? Theme.textMuted : Theme.textSecondary
                     font.pixelSize: Theme.fs(12)
                     horizontalAlignment: Text.AlignRight
                     wrapMode: Text.WordWrap

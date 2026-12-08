@@ -1,3 +1,57 @@
-MotionKit 0.7.3 (00bc1f0+local), without the QtQuick.Shapes components
+MotionKit 0.7.4 (ab754f4), without the QtQuick.Shapes components
 Vendored copy - edit the kit, then run its tools/sync.py.
-Synced with: --crlf --no-shapes
+Synced with: --crlf --no-shapes --exclude MotionCurveLoader
+Files:
+  MotionBarChart.qml
+  MotionBottomSheet.qml
+  MotionBurst.qml
+  MotionCheckMark.qml
+  MotionChecklist.qml
+  MotionChevron.qml
+  MotionCloudTransfer.qml
+  MotionDialogEnter.qml
+  MotionDialogExit.qml
+  MotionDotMatrix.qml
+  MotionDragRipple.qml
+  MotionDropLine.qml
+  MotionDropdownEnter.qml
+  MotionDropdownExit.qml
+  MotionFabMenu.qml
+  MotionFieldStatus.qml
+  MotionFollowButton.qml
+  MotionGauge.qml
+  MotionIconLoader.qml
+  MotionInkFill.qml
+  MotionLayoutSwitch.qml
+  MotionLevelSlider.qml
+  MotionLineChart.qml
+  MotionNumberFormat.js
+  MotionOtp.qml
+  MotionPop.qml
+  MotionPopupEnter.qml
+  MotionPopupExit.qml
+  MotionProgressBar.qml
+  MotionRadioGroup.qml
+  MotionRangeSlider.qml
+  MotionReaction.qml
+  MotionReorder.qml
+  MotionRing.qml
+  MotionRippleLean.qml
+  MotionRollingNumber.qml
+  MotionRowHighlight.qml
+  MotionRowReveal.qml
+  MotionSearchReveal.qml
+  MotionSelectionSlide.qml
+  MotionShimmer.qml
+  MotionShockwave.frag.qsb
+  MotionShockwave.qml
+  MotionSignalBars.qml
+  MotionSlide.qml
+  MotionSpinSettle.qml
+  MotionSpinner.qml
+  MotionSquircleLoader.qml
+  MotionSyncIcon.qml
+  MotionToggle.qml
+  MotionTypingDots.qml
+  MotionValueRoll.qml
+  MotionVoiceOrb.qml

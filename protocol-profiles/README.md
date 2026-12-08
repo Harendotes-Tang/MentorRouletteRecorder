@@ -32,12 +32,12 @@ protocol-profiles/
   profile.schema.json       JSON Schema（draft 2020-12 子集），加载器按它校验
   cn/
     README.md               国服：档案状态与证据要求
-    cn-unsupported.json     UNSUPPORTED 占位，零消息（其他版本）
+    cn-unsupported.json     UNSUPPORTED 占位，零消息，版本写作 unknown（不参与真实客户端的选择）
     cn.2026.08.05.json      VERIFIED，弹窗 + 换区 + 区域 + 职业，无 DUTY_RESULT
     cn.2026.08.05.candidate.json CANDIDATE，仅 hypotheses，与正式档案并行观察
   global/
     README.md               国际服：状态、候选档案与证据要求
-    global-unsupported.json UNSUPPORTED 占位，零消息（其他版本）
+    global-unsupported.json UNSUPPORTED 占位，零消息，版本写作 unknown（不参与真实客户端的选择）
     global.2026.11.03.json  VERIFIED，匹配通知 + 换区（带区域）+ 职业，无 DUTY_RESULT
     global.2026.11.03.candidate.json CANDIDATE，仅 hypotheses，供「第二轮」记录报文内容
   tc/
@@ -71,7 +71,10 @@ protocol-profiles/
 | `SYNTHETIC` | 为离线测试编造 | 只能放在 `synthetic/`；实时采集选择档案时**不纳入候选** |
 
 另有一个**不出现在文件中**、由目录扫描产生的状态 `AMBIGUOUS`：
-两份均通过校验的档案声明同一个 `(region, game_build)` 时，**两份均被拒绝**。
+两份均通过校验、同属候选或同属非候选的档案声明同一个 `(region, game_build)`（版本号不区分大小写）时，**两份均被拒绝**。
+候选与非候选分开检查，因此同一版本的正式档案可以与其候选档案并存（例如 `cn.2026.08.05.json` 与
+`cn.2026.08.05.candidate.json`）。随包、本机与共享目录合并加载时，同一版本中排在最前的可用档案遮蔽其余非候选档案，
+被遮蔽的档案不参与这项检查（[`../docs/protocol-profile-format.md`](../docs/protocol-profile-format.md) §6、§11.2）。
 
 若按文件名、修改时间或状态择一，记录下来的数据将取决于哪份文件恰好排在前面。
 协议常量不接受这种隐式选择。
@@ -88,10 +91,14 @@ MentorRecorder.Collector.exe --list-profiles [--profiles-dir <path>] [--json]
 
 `tc/` 仍然没有可正式记录的档案，原因是还没有足以确定字段的繁中服证据。`cn/` 自 2026-09-07 起有 `cn.2026.08.05`，
 `global/` 自 2026-11-22 起有 `global.2026.11.03`（候选档案只列 opcode 假设，永不用于记录），
-其每一条常量都可在档案的 `provenance` 中追溯到本机流量或测试者核对。其他版本仍由占位档案表达。
+其每一条常量都可在档案的 `provenance` 中追溯到本机流量或测试者核对。
+国服与国际服的其他版本没有随包档案：选择结果为该版本没有档案（`NoMatch`），软件以上述 VERIFIED 档案的
+`calibration` 段为模板做本机校准，或使用共享校准，完成之前 fail-closed
+（[`../docs/protocol-profile-format.md`](../docs/protocol-profile-format.md) §11）；繁中服没有模板，任何版本都不记录。
 
-占位文件本身有其作用：它将"该区服已知，但没有可用档案"表达为显式且可校验的事实，
-而非目录为空的含糊状态。`UNSUPPORTED` 档案零消息、
+占位文件把"该区服已知，但没有可用档案"写成显式且可校验的文件，而非目录为空的含糊状态。
+它们的 `game_build` 为 `unknown`，只匹配版本写作 `unknown` 的客户端，因此不参与真实客户端的档案选择，
+也不决定上述 fail-closed。`UNSUPPORTED` 档案零消息、
 `mentor_roulette_id` 为 `null`，校验器强制这两点。
 
 逐目录的详细说明见 [`cn/README.md`](cn/README.md)、[`global/README.md`](global/README.md) 与 [`tc/README.md`](tc/README.md)。

@@ -11,8 +11,6 @@ ColumnLayout {
 
     required property var dialog
     readonly property string submitLabel: {
-        if (dialogBody.dialog.submitting)
-            return qsTranslate("EditRunDialog", "提交中…")
         if (dialogBody.dialog.recordSaved)
             return dialogBody.dialog.reflectionPending ? qsTranslate("EditRunDialog", "重试心情和心得")
                                                        : qsTranslate("EditRunDialog", "重试图片")

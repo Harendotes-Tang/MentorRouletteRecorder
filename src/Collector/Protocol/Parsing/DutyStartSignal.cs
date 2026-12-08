@@ -20,8 +20,8 @@ internal readonly record struct DutyStartAnchor(
     ushort Opcode, ushort Director, DutyStartSignalKind Kind, string ConnectionKey, TimeSpan Mono, long Epoch);
 
 /// <summary>
-/// The two CN director messages that say whether a duty was already under way when the player
-/// entered it, recognised by their content and never by their opcode.
+/// The two director messages (CN and GLOBAL) that say whether a duty was already under way when
+/// the player entered it, recognised by their content and never by their opcode.
 ///
 /// They are two more contents of the generic director message the clear is one content of
 /// (<see cref="DutyClearSignal"/>, docs/protocol-profile-format.md section 12), on the same

@@ -20,6 +20,7 @@ if not (HERE / "sync_refs.py").exists():
     sys.path.insert(0, str(HERE.parents[1] / "tools" / "release-mirror"))
 import sync_refs as shared
 import cleanup_refs as m
+import sync_release
 
 REPO, OTHER = m.REPOSITORIES
 SOURCE, TARGET = m.repository_urls(REPO)
@@ -106,21 +107,32 @@ class PlanTests(unittest.TestCase):
             (REPO, "refs/heads/dependabot/pip/tools/LocalAiOcr/setuptools-83.0.0"),
             (REPO, "refs/heads/codex/gitcode-mirror-fallback"),
             (OTHER, "refs/heads/codex/gitcode-actions-mirror")])
+        # The 2026-12-04 history rewrite renamed every commit of both repositories, trees unchanged
+        # (scripts/rewritten-commits.txt). The mirror still holds the approved objects (expected_sha),
+        # while every anchor must be in the rewritten GitHub main, so the anchors name the commits that
+        # now hold the approved trees (audit 2026-12-06, N3-1).
+        renamed = sync_release.rewritten_commits()
+        self.assertEqual(previous[0]["merge_anchor"], renamed["6bf1b18bd76a7ce8f91bb559e01e5639e1d8337e"])
         self.assertEqual(previous[1]["expected_sha"], "b47043a0dbd871cf5af8ced63ba1d36b41e9e089")
-        self.assertEqual(previous[1]["merge_anchor"], previous[1]["expected_sha"])
+        self.assertEqual(previous[1]["merge_anchor"], renamed[previous[1]["expected_sha"]])
+        # MentorRecorder-Calibrations was rewritten the same night: the merge of its PR #8, 3f505bc, is now
+        # ae0452e0 (tree c7b9b3f4, compared in a clone of that repository).
+        self.assertEqual(previous[2]["merge_anchor"], "ae0452e02b1d778adee1effa1e68afdd5cacac93")
         discarded = [e for e in previous if "discard_anchor" in e]
         self.assertEqual(len(discarded), 15)
         self.assertTrue(all(e["repo"] == REPO and e["ref"].startswith("refs/heads/dependabot/")
-                            and e["discard_anchor"] == "afdb03816f879c3e1143a129e11020170433699e"
+                            and e["discard_anchor"] == renamed["afdb03816f879c3e1143a129e11020170433699e"]
                             for e in discarded))
         self.assertEqual(previous[-1], entry(
             ref="refs/heads/fix/dependabot-scan-overlap",
             expected="0d3cc14d6a496c7bf22d88d6205364a76de51798",
-            anchor="ee7e4d7a436021f5e79bce3f243a5bbeb9652841"))
+            anchor=renamed["ee7e4d7a436021f5e79bce3f243a5bbeb9652841"]))
         self.assertEqual(len(additions), 22)
         self.assertTrue(all(e["repo"] == REPO and e["ref"].startswith("refs/heads/dependabot/")
-                            and e.get("discard_anchor") == "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+                            and e.get("discard_anchor") == renamed["144c2537bbb8ce071842fc93f35c77c9c0b801d8"]
                             for e in additions))
+        anchors = {e.get("merge_anchor", e.get("discard_anchor")) for e in actual if e["repo"] == REPO}
+        self.assertFalse(anchors & set(renamed), "an anchor still names a commit the rewrite replaced")
 
     def test_real_plan_approves_only_withdrawn_prerelease_tags(self):
         tags = m.load_tags()
@@ -335,8 +347,10 @@ class CleanupTests(unittest.TestCase):
         self.assertFalse(git.pushes())
 
     def test_missing_anchor_fails_before_target_contact_or_push(self):
+        # N3-1 (audit 2026-12-06): an anchor GitHub main no longer reaches (here: absent from the fetch)
+        # used to fail as "check token, mirror protection, connectivity", even in the tokenless preview.
         git = FakeGit()
-        with self.assertRaises(m.RefSyncError):
+        with self.assertRaisesRegex(m.RefSyncError, "not in GitHub main.*re-anchor"):
             m.cleanup(git, REPO, [entry(anchor=C)], execute=True)
         self.assertEqual(git.target_reads, 0)
         self.assertFalse(git.pushes())

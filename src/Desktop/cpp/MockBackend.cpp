@@ -30,6 +30,8 @@ namespace {
 // The Global client the shipped protocol-profiles/global/global.2026.11.03.json records.
 constexpr const char *kRecordedGlobalBuild = "2026.11.03.0000.0000";
 constexpr const char *kRecordedGlobalProfile = "global.2026.11.03";
+// DisplayTimeZone.MaxIdLength: the longest time-zone id a request may carry.
+constexpr int kMaxTimeZoneIdLength = 100;
 
 // ---------------------------------------------------------------------------
 // The prototype's linear congruential generator, reproduced bit for bit so the
@@ -55,41 +57,43 @@ struct Duty {
     const char *name;
     const char *category;
     int level;
-    const char *expansion;
 };
 
-// Names, levels and versions are the design prototype's. Where the bundled
+// Names and levels are the design prototype's; the level only sizes a drawn
+// duration. No run carries either the level or the version: $defs/Run has neither,
+// and the Desktop joins both in from the bundled catalogue (DutyCatalog::enrich),
+// as it does against the Collector (audit 2026-12-06, J-2). Where the bundled
 // catalogue (data/duties/cn.2026-09-04.json) has the same duty, the content_id
 // is that duty's real id, so the record wizard's catalogue list and its 最近打过
 // chips name the same duty the mock history shows. The others keep the
 // prototype's ids, none of which is one of the real ids used here.
 const Duty kDuties[] = {
-    {  .contentId = 4, .territoryId = 1036, .name = "沙斯塔夏溶洞",         .category = "四人迷宫",   .level = 15, .expansion = "2.0"},
-    {  .contentId = 2, .territoryId = 1037, .name = "塔姆·塔拉墓园",        .category = "四人迷宫",   .level = 16, .expansion = "2.0"},
-    {  .contentId = 3, .territoryId = 1038, .name = "铜铃铜山",             .category = "四人迷宫",   .level = 17, .expansion = "2.0"},
-    { .contentId = 17, .territoryId = 160, .name = "天狼星灯塔",           .category = "四人迷宫",   .level = 32, .expansion = "2.0"},
-    { .contentId = 11, .territoryId = 1043, .name = "石卫塔",               .category = "四人迷宫",   .level = 28, .expansion = "2.0"},
-    { .contentId = 12, .territoryId = 1041, .name = "巴尔达姆霸国",         .category = "四人迷宫",   .level = 47, .expansion = "2.0"},
-    { .contentId = 20, .territoryId = 1045, .name = "魔大陆阿济兹拉",       .category = "四人迷宫",   .level = 59, .expansion = "3.0"},
-    { .contentId = 15, .territoryId = 1052, .name = "帝国南方堡",           .category = "四人迷宫",   .level = 67, .expansion = "4.0"},
-    { .contentId = 44, .territoryId = 1064, .name = "红玉海",               .category = "四人迷宫",   .level = 70, .expansion = "4.1"},
-    {.contentId = 659, .territoryId = 1070, .name = "格鲁格火山",           .category = "四人迷宫",   .level = 73, .expansion = "5.0"},
-    {.contentId = 649, .territoryId = 1073, .name = "水妖幻园",             .category = "四人迷宫",   .level = 80, .expansion = "5.0"},
-    {.contentId = 692, .territoryId = 1078, .name = "魔法宫殿",             .category = "四人迷宫",   .level = 85, .expansion = "6.0"},
-    {.contentId = 844, .territoryId = 1083, .name = "阿尔扎达尔海底遗迹群", .category = "四人迷宫",   .level = 90, .expansion = "6.0"},
-    { .contentId = 70, .territoryId = 1180, .name = "伊库拉尔堡垒",         .category = "四人迷宫",   .level = 93, .expansion = "7.0"},
-    { .contentId = 72, .territoryId = 1189, .name = "起源之矛",             .category = "四人迷宫",  .level = 100, .expansion = "7.0"},
-    { .contentId = 75, .territoryId = 1194, .name = "绯红蜂巢",             .category = "四人迷宫",  .level = 100, .expansion = "7.2"},
-    { .contentId = 56, .territoryId = 1060, .name = "伊弗利特讨伐战",       .category = "讨伐歼灭战", .level = 20, .expansion = "2.0"},
-    { .contentId = 57, .territoryId = 1062, .name = "泰坦讨伐战",           .category = "讨伐歼灭战", .level = 34, .expansion = "2.0"},
-    {.contentId = 239, .territoryId = 1090, .name = "神龙歼灭战",           .category = "讨伐歼灭战", .level = 70, .expansion = "4.0"},
-    {.contentId = 687, .territoryId = 1094, .name = "哈迪斯歼灭战",         .category = "讨伐歼灭战", .level = 80, .expansion = "5.0"},
-    {.contentId = 995, .territoryId = 1196, .name = "佐拉加歼灭战",         .category = "讨伐歼灭战",.level = 100, .expansion = "7.1"},
-    {.contentId = 120, .territoryId = 1200, .name = "魔航船虚无方舟",       .category = "大型任务",   .level = 50, .expansion = "2.3"},
-    {.contentId = 201, .territoryId = 1201, .name = "魔科学研究所",         .category = "大型任务",   .level = 60, .expansion = "3.3"},
-    {.contentId = 700, .territoryId = 1202, .name = "复制工厂废墟",         .category = "大型任务",   .level = 80, .expansion = "5.1"},
-    {.contentId = 300, .territoryId = 1300, .name = "行会令：新兵训练",     .category = "行会令",     .level = 10, .expansion = "2.0"},
-    {.contentId = 301, .territoryId = 1301, .name = "行会令：基础战术",     .category = "行会令",     .level = 15, .expansion = "2.0"},
+    {  .contentId = 4, .territoryId = 1036, .name = "沙斯塔夏溶洞",         .category = "四人迷宫",   .level = 15},
+    {  .contentId = 2, .territoryId = 1037, .name = "塔姆·塔拉墓园",        .category = "四人迷宫",   .level = 16},
+    {  .contentId = 3, .territoryId = 1038, .name = "铜铃铜山",             .category = "四人迷宫",   .level = 17},
+    { .contentId = 17, .territoryId = 160, .name = "天狼星灯塔",           .category = "四人迷宫",   .level = 32},
+    { .contentId = 11, .territoryId = 1043, .name = "石卫塔",               .category = "四人迷宫",   .level = 28},
+    { .contentId = 12, .territoryId = 1041, .name = "巴尔达姆霸国",         .category = "四人迷宫",   .level = 47},
+    { .contentId = 20, .territoryId = 1045, .name = "魔大陆阿济兹拉",       .category = "四人迷宫",   .level = 59},
+    { .contentId = 15, .territoryId = 1052, .name = "帝国南方堡",           .category = "四人迷宫",   .level = 67},
+    { .contentId = 44, .territoryId = 1064, .name = "红玉海",               .category = "四人迷宫",   .level = 70},
+    {.contentId = 659, .territoryId = 1070, .name = "格鲁格火山",           .category = "四人迷宫",   .level = 73},
+    {.contentId = 649, .territoryId = 1073, .name = "水妖幻园",             .category = "四人迷宫",   .level = 80},
+    {.contentId = 692, .territoryId = 1078, .name = "魔法宫殿",             .category = "四人迷宫",   .level = 85},
+    {.contentId = 844, .territoryId = 1083, .name = "阿尔扎达尔海底遗迹群", .category = "四人迷宫",   .level = 90},
+    { .contentId = 70, .territoryId = 1180, .name = "伊库拉尔堡垒",         .category = "四人迷宫",   .level = 93},
+    { .contentId = 72, .territoryId = 1189, .name = "起源之矛",             .category = "四人迷宫",  .level = 100},
+    { .contentId = 75, .territoryId = 1194, .name = "绯红蜂巢",             .category = "四人迷宫",  .level = 100},
+    { .contentId = 56, .territoryId = 1060, .name = "伊弗利特讨伐战",       .category = "讨伐歼灭战", .level = 20},
+    { .contentId = 57, .territoryId = 1062, .name = "泰坦讨伐战",           .category = "讨伐歼灭战", .level = 34},
+    {.contentId = 239, .territoryId = 1090, .name = "神龙歼灭战",           .category = "讨伐歼灭战", .level = 70},
+    {.contentId = 687, .territoryId = 1094, .name = "哈迪斯歼灭战",         .category = "讨伐歼灭战", .level = 80},
+    {.contentId = 995, .territoryId = 1196, .name = "佐拉加歼灭战",         .category = "讨伐歼灭战",.level = 100},
+    {.contentId = 120, .territoryId = 1200, .name = "魔航船虚无方舟",       .category = "大型任务",   .level = 50},
+    {.contentId = 201, .territoryId = 1201, .name = "魔科学研究所",         .category = "大型任务",   .level = 60},
+    {.contentId = 700, .territoryId = 1202, .name = "复制工厂废墟",         .category = "大型任务",   .level = 80},
+    {.contentId = 300, .territoryId = 1300, .name = "行会令：新兵训练",     .category = "行会令",     .level = 10},
+    {.contentId = 301, .territoryId = 1301, .name = "行会令：基础战术",     .category = "行会令",     .level = 15},
 };
 constexpr int kDutyCount = static_cast<int>(sizeof(kDuties) / sizeof(kDuties[0]));
 
@@ -98,11 +102,11 @@ constexpr int kDutyCount = static_cast<int>(sizeof(kDuties) / sizeof(kDuties[0])
 // placed on a few recent runs after the random draw (generateRuns), which keeps
 // the prototype's random stream - and every other run - unchanged.
 const Duty kHighEndDuties[] = {
-    {.contentId = 1015, .territoryId = 1248, .name = "朱诺：第一巡行",                  .category = "大型任务",   .level = 100, .expansion = "7.1"},
-    { .contentId = 278,  .territoryId = 730, .name = "神龙梦幻歼灭战",                  .category = "讨伐歼灭战",  .level = 70, .expansion = "4.3"},
-    { .contentId = 986, .territoryId = 1226, .name = "阿卡狄亚零式登天斗技场 轻量级1",   .category = "大型任务",   .level = 100, .expansion = "7.0"},
-    { .contentId = 866, .territoryId = 1054, .name = "灿烂神域阿格莱亚",                .category = "大型任务",    .level = 90, .expansion = "6.1"},
-    { .contentId = 996, .territoryId = 1201, .name = "佐拉加歼殛战",                    .category = "讨伐歼灭战", .level = 100, .expansion = "7.0"},
+    {.contentId = 1015, .territoryId = 1248, .name = "朱诺：第一巡行",                  .category = "大型任务",   .level = 100},
+    { .contentId = 278,  .territoryId = 730, .name = "神龙梦幻歼灭战",                  .category = "讨伐歼灭战",  .level = 70},
+    { .contentId = 986, .territoryId = 1226, .name = "阿卡狄亚零式登天斗技场 轻量级1",   .category = "大型任务",   .level = 100},
+    { .contentId = 866, .territoryId = 1054, .name = "灿烂神域阿格莱亚",                .category = "大型任务",    .level = 90},
+    { .contentId = 996, .territoryId = 1201, .name = "佐拉加歼殛战",                    .category = "讨伐歼灭战", .level = 100},
 };
 constexpr int kHighEndOffsets[] = {1, 4, 8, 12, 16};
 
@@ -254,16 +258,6 @@ QJsonObject sampleRevision(const QJsonObject &run, const QString &changedAt, con
     return revision;
 }
 
-/// RunMutationRules.ReadsAsInFlight: an automatic run still in flight - UNKNOWN, no end,
-/// not pending review - which every statistic and the review list leave out.
-bool readsAsInFlight(const QJsonObject &run)
-{
-    return run.value(QStringLiteral("source")).toString() == QLatin1String("AUTO_NETWORK")
-           && run.value(QStringLiteral("result")).toString() == QLatin1String("UNKNOWN")
-           && !run.value(QStringLiteral("ended_at_utc")).isString()
-           && !run.value(QStringLiteral("pending_review")).toBool(false);
-}
-
 /// The mutations RunMutationService makes idempotent by request_id, all of which answer a
 /// replay with idempotent_replay: true.
 bool isReplayableMutation(const QString &messageType)
@@ -286,12 +280,23 @@ bool blankRecordedValue(const QJsonValue &value)
            || (value.isString() && value.toString().isEmpty());
 }
 
+/// RunMutationRules.RecognisedTheRegion: capture recognised the region of an automatic run
+/// that is not imported history; anyone else's region was the player's choice.
+bool recognisedTheRegion(const QJsonObject &run)
+{
+    return run.value(QStringLiteral("source")).toString() == QLatin1String("AUTO_NETWORK")
+           && !run.value(QStringLiteral("import_metadata")).isObject();
+}
+
 /// RunMutationRules.OverrulesTheRecord: whether a correction overrules what the software
 /// recorded, and so marks the run 已修正. Saying how a run pending review went, filling a
 /// duty or job the software left blank (null, or the 未知 / UNKNOWN placeholder), and the
 /// note correct nothing; the zone moves with the duty, like the Collector's duty-identity
-/// audit field. Everything else - a recorded duty, job or time, a settled outcome - does.
-bool overrulesTheRecord(bool wasPendingReview, const QJsonArray &changes)
+/// audit field, and whose character the run is filed under was never recorded about the
+/// duty. A region capture recognised (\a regionRecognised) and moved away from a known one
+/// does (lead decision L1-1, audit 2026-12-06). Everything else - a recorded duty, job or
+/// time, a settled outcome - does.
+bool overrulesTheRecord(bool wasPendingReview, bool regionRecognised, const QJsonArray &changes)
 {
     static const QSet<QString> outcome{QStringLiteral("result"), QStringLiteral("pending_review"),
                                        QStringLiteral("contributes_to_goal")};
@@ -301,12 +306,16 @@ bool overrulesTheRecord(bool wasPendingReview, const QJsonArray &changes)
         QStringLiteral("duty_category"), QStringLiteral("joined_in_progress")};
     static const QSet<QString> neverACorrection{QStringLiteral("manually_corrected"),
                                                 QStringLiteral("note"),
-                                                QStringLiteral("territory_id")};
+                                                QStringLiteral("territory_id"),
+                                                QStringLiteral("profile_id")};
     return std::ranges::any_of(changes, [&](const auto &value) {
         const QJsonObject change = value.toObject();
         const QString field = change.value(QStringLiteral("field")).toString();
         if (neverACorrection.contains(field))
             return false;
+        if (field == QLatin1String("region"))
+            return regionRecognised
+                   && change.value(QStringLiteral("old_value")).toString() != QLatin1String("UNKNOWN");
         if (outcome.contains(field))
             return !wasPendingReview;
         return !fillable.contains(field) || !blankRecordedValue(change.value(QStringLiteral("old_value")));
@@ -331,7 +340,9 @@ bool confirmingChange(const QJsonObject &change)
 }
 
 /// RunRevisionRepository.IsConfirming: a confirming change, and nothing the software
-/// recorded overruled.
+/// recorded overruled. A revision does not say whose region it moved, so every move away
+/// from a known region counts as overruling here: a hand-entered or imported run's region
+/// moves only in a move revision, which confirms nothing anyway.
 bool confirmingRevision(const QJsonArray &changes)
 {
     const bool wasPending = std::ranges::any_of(changes, [](const auto &value) {
@@ -340,7 +351,7 @@ bool confirmingRevision(const QJsonArray &changes)
                && change.value(QStringLiteral("old_value")) == QJsonValue(true);
     });
     return std::ranges::any_of(changes, [](const auto &value) { return confirmingChange(value.toObject()); })
-           && !overrulesTheRecord(wasPending, changes);
+           && !overrulesTheRecord(wasPending, true, changes);
 }
 
 /// RunRevisionRepository.IsUndoOf: \a undo puts back every change of \a target and changes
@@ -446,7 +457,7 @@ const char *finalValueRefusal(const QJsonObject &run, QString *code)
     // Without an entry time the two rules above never meet (D1-3, audit 2026-11-03).
     if (matched.isValid() && ended.isValid() && matched > ended)
         return refuse("ERR_TIME_ORDER", "mutation.matched_after_ended");
-    // A run may have no recalled endpoints, whatever its result and source (1d16faa,
+    // A run may have no recalled endpoints, whatever its result and source (76095f0,
     // docs/manual-correction.md §7): the duration then stays unknown.
     const QJsonValue duration = run.value(QStringLiteral("duration_ms"));
     if (duration.isDouble() && duration.toDouble() < 0.0)
@@ -845,11 +856,6 @@ void MockBackend::generateRuns()
         run.insert(QStringLiteral("duty_category"),
                    duty ? QJsonValue(QString::fromUtf8(duty->category))
                         : QJsonValue(QJsonValue::Null));
-        run.insert(QStringLiteral("duty_level"),
-                   duty ? QJsonValue(duty->level) : QJsonValue(QJsonValue::Null));
-        run.insert(QStringLiteral("duty_expansion"),
-                   duty ? QJsonValue(QString::fromUtf8(duty->expansion))
-                        : QJsonValue(QJsonValue::Null));
         run.insert(QStringLiteral("job_id"),
                    job ? QJsonValue(job->id) : QJsonValue(QJsonValue::Null));
         run.insert(QStringLiteral("job_name"),
@@ -902,8 +908,6 @@ void MockBackend::generateRuns()
         run.insert(QStringLiteral("territory_id"), duty.territoryId);
         run.insert(QStringLiteral("duty_name"), QString::fromUtf8(duty.name));
         run.insert(QStringLiteral("duty_category"), QString::fromUtf8(duty.category));
-        run.insert(QStringLiteral("duty_level"), duty.level);
-        run.insert(QStringLiteral("duty_expansion"), QString::fromUtf8(duty.expansion));
         m_runs.replace(index, run);
     }
 
@@ -1029,8 +1033,7 @@ void MockBackend::generateRuns()
     m_runs.replace(70, noJob);
 
     QJsonObject noDuty = m_runs.at(71).toObject();
-    for (const char *field : {"content_id", "territory_id", "duty_name",
-                              "duty_category", "duty_level", "duty_expansion"}) {
+    for (const char *field : {"content_id", "territory_id", "duty_name", "duty_category"}) {
         noDuty.insert(QString::fromLatin1(field), QJsonValue(QJsonValue::Null));
     }
     noDuty.insert(QStringLiteral("detection_confidence"), QStringLiteral("MEDIUM"));
@@ -1228,13 +1231,16 @@ QJsonObject MockBackend::captureStatus() const
                       ? QJsonValue(QJsonValue::Null) : QJsonValue(refusal.ref));
     if (m_adapterUndetermined) {
         // The TCP-table reading behind the refusal: the game's connections map
-        // to no card of Npcap's.
+        // to no card of Npcap's. Both are the game's own traffic (no web
+        // connection to port 80/443), so game_traffic_connections counts them
+        // as the Collector does since audit 2026-12-06 K4-1.
         status.insert(QStringLiteral("network_path"), QJsonObject{
             {QStringLiteral("query_ipv4"), QStringLiteral("OK")},
             {QStringLiteral("query_ipv6"), QStringLiteral("OK")},
             {QStringLiteral("query_adapters"), QStringLiteral("OK")},
             {QStringLiteral("kind"), QStringLiteral("UNMAPPED")},
             {QStringLiteral("ipv4_connections"), 2},
+            {QStringLiteral("game_traffic_connections"), 2},
             {QStringLiteral("unmapped_ipv4_connections"), 2},
             {QStringLiteral("matching_interfaces"), 0},
             {QStringLiteral("candidate_limit_reached"), false},
@@ -1932,7 +1938,8 @@ void MockBackend::touchRun(QJsonObject &run, const QString &changeKind,
 
 QJsonObject MockBackend::applyMutation(const QString &messageType,
                                        const QJsonObject &payload,
-                                       QString *errorCode, QString *errorMessage)
+                                       QString *errorCode, QString *errorMessage,
+                                       QJsonObject *errorDetails)
 {
     const QString reason = payload.value(QStringLiteral("reason")).toString().trimmed();
     if (reason.isEmpty()) {
@@ -2157,7 +2164,8 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
     } else if (messageType == QLatin1String("CorrectRun")) {
         const QJsonObject changes = payload.value(QStringLiteral("changes")).toObject();
         // $defs/CorrectRunRequest.changes is additionalProperties: false, and the
-        // Collector enforces exactly this list (RunFields.Correctable).
+        // Collector enforces exactly this list (RunFields.Correctable, and region_assignment
+        // beside them, RequestParsers.Changes).
         // pending_review is an acknowledgement and accepts only false.
         static const QSet<QString> correctable{
             QStringLiteral("content_id"),      QStringLiteral("duty_name"),
@@ -2166,7 +2174,7 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
             QStringLiteral("ended_at_utc"),    QStringLiteral("duration_ms"),
             QStringLiteral("result"),          QStringLiteral("contributes_to_goal"),
             QStringLiteral("note"),            QStringLiteral("pending_review"),
-            QStringLiteral("joined_in_progress")};
+            QStringLiteral("joined_in_progress"), QStringLiteral("region_assignment")};
         const QString reviewKey = QStringLiteral("pending_review");
         const bool explicitAcknowledgement = changes.contains(reviewKey);
         if (explicitAcknowledgement
@@ -2197,6 +2205,36 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
                 return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.not_boolean",
                                   {{QStringLiteral("field"), key}});
         }
+        // RequestParsers.CorrectRun / RunMutationService.CorrectRun: region_assignment moves one
+        // finished automatic record to a character of another region (audit 2026-12-06, L1-2). It
+        // is an object of the four declared keys, and never travels with a duty edit: the duty is
+        // corrected in the target region's catalogue afterwards.
+        const QString assignmentKey = QStringLiteral("region_assignment");
+        const bool assigning = changes.contains(assignmentKey);
+        const QJsonObject assignment = changes.value(assignmentKey).toObject();
+        if (assigning) {
+            if (!changes.value(assignmentKey).isObject())
+                return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.missing",
+                                  {{QStringLiteral("field"), assignmentKey}});
+            static const QStringList assignmentFields{QStringLiteral("region"), QStringLiteral("profile_id"),
+                                                      QStringLiteral("expected_baseline"),
+                                                      QStringLiteral("baseline_overlap")};
+            for (auto it = assignment.constBegin(); it != assignment.constEnd(); ++it) {
+                if (!assignmentFields.contains(it.key()))
+                    return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.unknown",
+                                      {{QStringLiteral("field"), it.key()}});
+            }
+            for (const QString &field : assignmentFields) {
+                const QJsonValue value = assignment.value(field);
+                if (field == QLatin1String("region") ? !value.isString() : !value.isDouble())
+                    return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.missing",
+                                      {{QStringLiteral("field"), field}});
+            }
+            if (changes.contains(QStringLiteral("content_id")) || changes.contains(QStringLiteral("duty_name"))
+                || changes.contains(QStringLiteral("duty_category")))
+                return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"),
+                                  "mutation.automatic_region.duty_separate");
+        }
         const bool acknowledgesReview = changes.contains(QStringLiteral("result"))
                                         || explicitAcknowledgement;
         QJsonArray applied;
@@ -2207,8 +2245,8 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
                     QString::fromUtf8("请求包含契约未声明的字段 %1。").arg(it.key());
                 return {};
             }
-            if (it.key() == reviewKey)
-                continue; // Record explicit and result-based acknowledgement once below.
+            if (it.key() == reviewKey || it.key() == assignmentKey)
+                continue; // Recorded below: the acknowledgement once, the assignment as region and profile_id.
             const QJsonValue oldValue = run.value(it.key());
             if (oldValue == it.value())
                 continue;
@@ -2261,6 +2299,13 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
         }
         if (QString code; const char *key = finalValueRefusal(run, &code))
             return refuseWith(errorCode, errorMessage, code, key);
+        CharacterProfileEntry *assignedProfile = nullptr;
+        if (assigning) {
+            assignedProfile = assignAutomaticRunRegion(before, run, assignment, applied, errorCode, errorMessage,
+                                                       errorDetails);
+            if (!assignedProfile)
+                return {};
+        }
         // A note/job/time edit does not decide the outcome. Supplying the same
         // result still acknowledges a pending record and produces an audit row.
         if (acknowledgesReview && run.value(reviewKey).toBool(false)) {
@@ -2278,14 +2323,28 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
         if (readsAsInFlight(run) && !readsAsInFlight(before))
             return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"),
                               "mutation.unknown_needs_end");
+        // RunMutationService.FinishAutomaticRegionCorrection checks the baseline last, inside the
+        // same transaction as the commit, so a refusal there leaves the record as it was.
+        if (assignedProfile
+            && !automaticRegionBaselineAccepted(*assignedProfile, assignment, run, errorCode, errorMessage))
+            return {};
         // RunMutationService.CorrectRun: only a correction that overrules the record marks
         // the run, and once marked it stays marked; the revision records the change.
-        if (overrulesTheRecord(before.value(reviewKey).toBool(false), applied)
+        if (overrulesTheRecord(before.value(reviewKey).toBool(false), recognisedTheRegion(before), applied)
             && !run.value(QStringLiteral("manually_corrected")).toBool(false)) {
             applied.append(changeEntry(QStringLiteral("manually_corrected"), false, true));
             run.insert(QStringLiteral("manually_corrected"), true);
         }
         touchRun(run, QStringLiteral("CORRECT"), reason, applied);
+        // RunMutationService.FinishAutomaticRegionCorrection: the overlap the player confirmed
+        // leaves the target's baseline, and the record no longer belongs to the character it
+        // was recorded for, so no identity counts it.
+        if (assignedProfile) {
+            assignedProfile->settings.baselineCompletedCount -=
+                assignment.value(QStringLiteral("baseline_overlap")).toInt();
+            forgetIdentityStamps({runId});
+            emitStatsInvalidatedLater();
+        }
     } else if (messageType == QLatin1String("UndoRevision")) {
         // Replay the newest revision's old_value as a *new* revision.
         // run_revisions stays append-only; nothing is ever deleted.
@@ -2319,10 +2378,12 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
             if (field.isEmpty() || field == QLatin1String("manually_corrected"))
                 continue;
             // RunMutationService.UndoRevision: a region move also changed the target's
-            // baseline and is taken back by another move, never record by record.
+            // baseline and is taken back by another move, never record by record; an
+            // automatic record's by another correction of its region.
             if (field == QLatin1String("region"))
                 return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_UNDO_NOT_ALLOWED"),
-                                  "mutation.undo.region_migration");
+                                  run.value(QStringLiteral("source")).toString() == QLatin1String("AUTO_NETWORK")
+                                      ? "mutation.undo.automatic_region" : "mutation.undo.region_migration");
             QJsonValue restored = change.value(QStringLiteral("old_value"));
             // A profile removed since, or one of another region: the run goes to nobody.
             if (field == QLatin1String("profile_id") && restored.isDouble()) {
@@ -4144,7 +4205,8 @@ BackendReply *MockBackend::request(const QString &messageType, const QJsonObject
                 } else {
                     QJsonObject single = target.toObject();
                     single.insert(QStringLiteral("reason"), reason);
-                    applyMutation(action == QLatin1String("restore") ? QStringLiteral("RestoreRun") : QStringLiteral("SoftDeleteRun"), single, &errorCode, &errorMessage);
+                    applyMutation(action == QLatin1String("restore") ? QStringLiteral("RestoreRun") : QStringLiteral("SoftDeleteRun"), single, &errorCode, &errorMessage,
+                                  &errorDetails);
                     if (!errorCode.isEmpty()) break;
                 }
                 changed.append(id);
@@ -4216,14 +4278,38 @@ BackendReply *MockBackend::request(const QString &messageType, const QJsonObject
             result.insert(QStringLiteral("events"), runEvents(runId));
         }
     } else if (messageType == QLatin1String("GetDashboardStats")) {
-        const QString zoneId = payload.value(QStringLiteral("trend_time_zone")).toString();
-        const QTimeZone zone(zoneId.toUtf8());
-        if (payload.contains(QStringLiteral("trend_time_zone")) && !zone.isValid()) {
-            errorCode = QStringLiteral("ERR_BAD_REQUEST");
-            errorMessage = QString::fromUtf8("无法识别趋势时区。");
+        // RequestParsers.TrendTimeZone (audit 2026-12-06, J-1): left out, the legacy UTC series;
+        // null, the display zone SetDisplayTimeZone holds; an id, that zone. An id the zone
+        // database does not know, or a blank one, costs only the calendar: the trend is cut in
+        // the display zone and says so with time_zone_unresolved. Only a value of the wrong
+        // shape is refused, like any other field.
+        const QString zoneKey = QStringLiteral("trend_time_zone");
+        const QJsonValue requestedZone = payload.value(zoneKey);
+        const QVariantMap field{{QStringLiteral("field"), zoneKey}};
+        QTimeZone zone;
+        bool unresolved = false;
+        if (requestedZone.isNull()) {
+            zone = m_displayZone;
+        } else if (requestedZone.isString()) {
+            const QString id = requestedZone.toString();
+            zone = id.trimmed().isEmpty() ? QTimeZone() : QTimeZone(id.trimmed().toUtf8());
+            unresolved = !zone.isValid();
+            if (unresolved)
+                zone = m_displayZone;
+        }
+        if (!requestedZone.isUndefined() && !requestedZone.isNull() && !requestedZone.isString()) {
+            refuseWith(&errorCode, &errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.not_string", field);
+        } else if (requestedZone.toString().size() > kMaxTimeZoneIdLength) {
+            refuseWith(&errorCode, &errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.too_long",
+                       {{QStringLiteral("field"), zoneKey}, {QStringLiteral("max"), kMaxTimeZoneIdLength}});
         } else {
             result = dashboardStats(payload.value(QStringLiteral("filter")).toObject(),
                                     payload.value(QStringLiteral("trend_granularity")).toString(), zone);
+            if (unresolved) {
+                QJsonObject trend = result.value(QStringLiteral("trend")).toObject();
+                trend.insert(QStringLiteral("time_zone_unresolved"), true);
+                result.insert(QStringLiteral("trend"), trend);
+            }
         }
     } else if (messageType == QLatin1String("GetResultStats")) {
         result = resultStats(payload.value(QStringLiteral("filter")).toObject());
@@ -4259,7 +4345,7 @@ BackendReply *MockBackend::request(const QString &messageType, const QJsonObject
                || messageType == QLatin1String("SoftDeleteRun")
                || messageType == QLatin1String("RestoreRun")
                || messageType == QLatin1String("UpdateAchievementBaseline")) {
-        result = applyMutation(messageType, payload, &errorCode, &errorMessage);
+        result = applyMutation(messageType, payload, &errorCode, &errorMessage, &errorDetails);
     } else if (messageType == QLatin1String("SetRunReflection")) {
         result = applyReflection(payload, &errorCode, &errorMessage);
     } else if (messageType == QLatin1String("PreviewRunImport")) {

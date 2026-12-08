@@ -195,6 +195,38 @@ class TransactionTests(unittest.TestCase):
         with self.assertRaises(m.MirrorError):
             m.validate_source(TAG, COMMIT, self.paths, self.hashes)
 
+    def test_a_package_built_before_the_history_rewrite_matches_only_through_the_map(self):
+        # N3-1 (audit 2026-12-06): the formal 1.10.0 metadata names a30feacc; after the 2026-12-04
+        # rewrite the tag names 3d46bd12, the same tree. Every scheduled catch-up refused the release.
+        exe, checksum, metadata = NAMES
+        old, other = "b" * 40, "c" * 40
+        self.paths[checksum].write_text(self.hashes[exe][1] + "  " + exe, encoding="utf8")
+        doc = {"product": "MentorRecorder", "version": TAG[1:], "prerelease": False,
+               "source_commit": old, "source_worktree_dirty": False, "public_distribution_ready": True}
+        self.paths[metadata].write_text(json.dumps(doc), encoding="utf8")
+        m.validate_source(TAG, COMMIT, self.paths, self.hashes, rewritten={old: COMMIT})
+        for rewritten in ({}, {old: other}, {other: COMMIT}):
+            with self.subTest(rewritten=rewritten), self.assertRaises(m.MirrorError):
+                m.validate_source(TAG, COMMIT, self.paths, self.hashes, rewritten=rewritten)
+        self.paths[metadata].write_text(json.dumps({**doc, "source_worktree_dirty": True}), encoding="utf8")
+        with self.assertRaises(m.MirrorError):
+            m.validate_source(TAG, COMMIT, self.paths, self.hashes, rewritten={old: COMMIT})
+
+    def test_the_rewrite_map_is_the_committed_one_and_refuses_a_malformed_file(self):
+        committed = m.rewritten_commits()
+        self.assertEqual("3d46bd12e227abb65c18d7dfcf6ed92d21eb4d3e",
+                         committed["a30feaccab680b4dccf0bb373dac0dc22001501b"])
+        directory = Path(self.temp.name)
+        self.assertEqual({}, m.rewritten_commits(directory / "absent.txt"))
+        for name, data in (("short", b"a" * 40 + b" " + b"b" * 12 + b"\n"),
+                           ("repeated", (b"a" * 40 + b" " + b"b" * 40 + b"\n") * 2),
+                           ("extra", b"a" * 40 + b" " + b"b" * 40 + b" c\n"),
+                           ("binary", b"\xff\n"), ("large", b"#" * (m.MAX_REWRITE_MAP + 1))):
+            path = directory / (name + ".txt")
+            path.write_bytes(data)
+            with self.subTest(name=name), self.assertRaises(m.MirrorError):
+                m.rewritten_commits(path)
+
 
 class NetworkTests(unittest.TestCase):
     def test_create_preserves_original_notes_and_marks_only_current_latest(self):

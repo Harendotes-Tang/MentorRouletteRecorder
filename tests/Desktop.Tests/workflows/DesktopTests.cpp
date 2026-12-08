@@ -933,6 +933,8 @@ void DesktopTests::appController_routesValidationAndBlocksDuplicateCommands()
              QStringLiteral("NPF_TEST_ADAPTER"));
     QVERIFY(controller.captureCommandBusy());
     QVERIFY(!controller.captureActionEnabled());
+    // No 「…」 on a button: the label of the action under way stays (its ring turns in QML).
+    QCOMPARE(controller.captureActionLabel(), QString::fromUtf8("开始验证"));
 
     controller.toggleCapture();
     QCOMPARE(backend.count(QStringLiteral("StartCaptureValidation")), 1);
@@ -1173,7 +1175,7 @@ void DesktopTests::appController_recordingPollRefreshesNpcapWithTheCapture()
 
 void DesktopTests::appController_forwardsTheBackupInProgress()
 {
-    // 设置 · 数据 binds App.backupRunning: 「正在备份…」 and a disabled 立即备份
+    // 设置 · 数据 binds App.backupRunning: a disabled 立即备份 with its turning ring
     // while one backup is on the wire (review K1-8, ExportController's flag).
     DeferredBackend backend;
     backend.setConnected(true);
@@ -1562,7 +1564,7 @@ void DesktopTests::appController_waitsForValidationModeBeforeNewStart()
         QCOMPARE(controller.protocolProfileStatus(), QStringLiteral("VERIFIED"));
         QVERIFY(!controller.validationStatusLoaded());
         QVERIFY(!controller.captureActionEnabled());
-        QCOMPARE(controller.captureActionLabel(), QString::fromUtf8("正在确认状态…"));
+        QCOMPARE(controller.captureActionLabel(), QString::fromUtf8("正在确认状态"));
         QCOMPARE(controller.captureModeStatusText(),
                  QString::fromUtf8("正在确认捕获状态"));
         QCOMPARE(controller.captureModeCompactText(), QString::fromUtf8("状态未知"));

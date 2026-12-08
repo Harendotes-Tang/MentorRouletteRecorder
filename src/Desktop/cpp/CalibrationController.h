@@ -44,13 +44,11 @@ class CalibrationController final : public QObject
     Q_PROPERTY(bool provisional READ provisional NOTIFY changed)
     /// Player-facing sentences written by the Collector, in the interface language
     /// where blocker_refs allows and in its Chinese otherwise (contracts/
-    /// collector-texts.md). The card clarifies known legacy guidance that mistakes
-    /// retained evidence for current activity.
+    /// collector-texts.md). A row without a reference that is word for word one of
+    /// the two legacy sentences of an older Collector (finish the duty, log in) is
+    /// read as its catalogue entry, whose wording no longer mistakes retained
+    /// evidence for current activity.
     Q_PROPERTY(QStringList blockers READ blockers NOTIFY changed)
-    /// The catalogue key of each of \ref blockers, in the same order; empty for a
-    /// sentence the Collector sent without one. Lets a view recognise a sentence
-    /// in any interface language.
-    Q_PROPERTY(QStringList blockerKeys READ blockerKeys NOTIFY changed)
     Q_PROPERTY(QVariantMap progress READ progress NOTIFY changed)
     /// The timeline in time order, each entry carrying the contract fields plus
     /// \c time_text (local HH:mm) so no view has to parse a timestamp. \c label
@@ -92,7 +90,6 @@ public:
     QString gameBuild() const { return m_gameBuild; }
     bool provisional() const { return m_provisional; }
     QStringList blockers() const;
-    QStringList blockerKeys() const;
     QVariantMap progress() const { return m_progress; }
     QVariantList events() const;
     int confirmCount() const { return m_confirmCount; }

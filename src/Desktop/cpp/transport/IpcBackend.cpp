@@ -202,9 +202,12 @@ QJsonObject IpcBackend::buildRequestForTest(const QString &messageType,
                                         objectArg(args, "round_answers").toVariantMap(),
                                         stringArg(args, "candidate_round_id"));
     } else if (messageType == QLatin1String("GetDashboardStats")) {
+        // trend_time_zone may be null (the Collector's display zone): passed on as it is.
         backend.getDashboardStats(objectArg(args, "filter"),
                                   stringArg(args, "trend_granularity"),
-                                  stringArg(args, "trend_time_zone"));
+                                  args.contains(QLatin1String("trend_time_zone"))
+                                      ? args.value(QLatin1String("trend_time_zone"))
+                                      : QJsonValue(QJsonValue::Undefined));
     } else if (messageType == QLatin1String("GetDungeonStats")) {
         backend.getDungeonStats(objectArg(args, "filter"), intArg(args, "page", 1),
                                 intArg(args, "page_size", 200));

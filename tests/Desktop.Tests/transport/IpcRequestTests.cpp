@@ -461,6 +461,26 @@ QList<RequestVariant> requestVariants()
         // 显示时区 chosen in 设置 › 通用: the IANA id travels as it is.
         {.file=QStringLiteral("SetDisplayTimeZone.chosen"), .messageType=QStringLiteral("SetDisplayTimeZone"),
          .args=QJsonObject{{QStringLiteral("time_zone"), QStringLiteral("Asia/Tokyo")}}},
+        // The overview's trend cut in a chosen 显示时区 (audit 2026-12-06, G2-4 / I5-2) ...
+        {.file=QStringLiteral("GetDashboardStats.trend-zone"), .messageType=QStringLiteral("GetDashboardStats"),
+         .args=QJsonObject{{QStringLiteral("filter"), QJsonObject{{QStringLiteral("region"), QStringLiteral("CN")}}},
+                     {QStringLiteral("trend_granularity"), QStringLiteral("day")},
+                     {QStringLiteral("trend_time_zone"), QStringLiteral("Asia/Tokyo")}}},
+        // ... and while it follows the computer: null, the Collector's display zone.
+        {.file=QStringLiteral("GetDashboardStats.trend-display-zone"), .messageType=QStringLiteral("GetDashboardStats"),
+         .args=QJsonObject{{QStringLiteral("filter"), QJsonObject{{QStringLiteral("region"), QStringLiteral("CN")}}},
+                     {QStringLiteral("trend_granularity"), QStringLiteral("day")},
+                     {QStringLiteral("trend_time_zone"), QJsonValue(QJsonValue::Null)}}},
+        // 手动修正 → 记录区服: one finished automatic record moved to a character of another region.
+        {.file=QStringLiteral("CorrectRun.region-assignment"), .messageType=QStringLiteral("CorrectRun"),
+         .args=QJsonObject{{QStringLiteral("run_id"), QLatin1String(kRunId)},
+                     {QStringLiteral("expected_revision"), 2},
+                     {QStringLiteral("changes"), QJsonObject{{QStringLiteral("region_assignment"),
+                         QJsonObject{{QStringLiteral("region"), QStringLiteral("TC")},
+                                     {QStringLiteral("profile_id"), 2},
+                                     {QStringLiteral("expected_baseline"), 3},
+                                     {QStringLiteral("baseline_overlap"), 1}}}}},
+                     {QStringLiteral("reason"), QString::fromUtf8("改正区服")}}},
         // 自动识别角色 switched off; only the one key travels.
         {.file=QStringLiteral("UpdateCaptureSettings.identification"), .messageType=QStringLiteral("UpdateCaptureSettings"),
          .args=QJsonObject{{QStringLiteral("changes"),

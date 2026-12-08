@@ -482,7 +482,11 @@ MotionDialog {
         const heads = !!groups && groups.length > 0 && !lone
         const flat = !groups || groups.length === 0 || (key === "all" && !heads)
         if (flat) groups = [{ key: "flat", label: "", items: listRows, cap: 0, go: "", stage: true }]
-        // A search or a filter opens the groups that start shut, so every hit is in view.
+        // A search, 类型 or 职业 opens the groups that start shut, so every hit is in view. 区服 and
+        // 语言 do not: the public tab opens with them already set to the player's own (presetFilter)
+        // and keeps a choice made there, so they are where the player reads, not a search. A group
+        // the player went into keeps its place in `collapsed` (select), so it stays open when the
+        // search is cleared.
         const seeking = term.length > 0 || typeFilter.length > 0 || jobFilter.length > 0
         for (const group of groups) {
             const id = key + "/" + group.key
@@ -735,9 +739,11 @@ MotionDialog {
         return statusMarkCache[language]
     }
     /// A reminder's text as StyledText with its status icons, for a Text of `pixelSize`. Such a
-    /// Text must not elide: Qt then draws the icons in the wrong places.
-    function reminderText(item, text, pixelSize, lines) {
-        return Scope.withStatusIcons(text, "", "", statusMarks(item.language), Math.round(pixelSize * 1.3), lines)
+    /// Text must not elide: Qt then draws the icons in the wrong places. `styled`: the Text is
+    /// StyledText, which folds runs of white space, so the spacing is kept (Scope.keptSpacing).
+    function reminderText(item, text, pixelSize, lines, styled) {
+        return Scope.withStatusIcons(text, "", "", statusMarks(item.language), Math.round(pixelSize * 1.3), lines,
+                                     styled === true)
     }
 
     title: qsTr("副本提醒与导随宏")
@@ -1120,8 +1126,14 @@ MotionDialog {
         const shown = listRows.find(line => line.row.content.id === id)
         const head = shown && shown.member ? listRows.find(line => line.group === shown.group && !line.member) : shown
         const heading = head ? listGroupOf(head.row.content) : ""
-        if (listEntries.some(line => line.kind === "head" && line.key === heading && !line.open))
-            toggleListGroup(heading)
+        // The heading opens and is recorded open: one that starts shut and is open only while a
+        // search or a filter is on would shut again when it is cleared, taking the chosen row with
+        // it (audit 2026-12-06, R2a-2).
+        if (listEntries.some(line => line.kind === "head" && line.key === heading) && collapsed[heading] !== false) {
+            const opened = Object.assign({}, collapsed)
+            opened[heading] = false
+            collapsed = opened
+        }
         if (heading && !listEntries.some(line => line.kind === "row" && line.row.content.id === id)) {
             const full = Object.assign({}, uncapped)
             full[heading] = true

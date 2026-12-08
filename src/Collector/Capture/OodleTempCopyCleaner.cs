@@ -27,8 +27,9 @@ public sealed record OodleTempManifestReading(int Present, long Bytes, int Missi
 /// the job. That is not a TEMP scan and does not weaken the rule in
 /// docs/privacy-boundary.md section 4.2: the manifest holds paths this software created and
 /// nothing else, and a path is still only deleted when it sits inside Machina's own temp
-/// subdirectory. The manifest is needed because each copy is 49.5 MiB and the ordinary Desktop
-/// exit kills this process outright, so a finally-block deletion never runs
+/// subdirectory. The manifest is needed because each copy is 49.5 MiB and this process can end
+/// without running a finally block: the Desktop asks it to stop through a stop event, but kills it
+/// when that request cannot be made or goes unanswered, and a crash or a power cut ends it too
 /// (review finding H-2).
 ///
 /// Registration sees every copy Machina makes. Machina 2.4.8.3 stores the copy's path in

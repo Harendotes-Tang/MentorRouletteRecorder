@@ -28,16 +28,16 @@
 | 消息 | 该环境下的返回 |
 |---|---|
 | `GetCaptureStatus` | `state = STOPPED`、`npcap_installed = false`、`ffxiv_running = false`、`profile_status = NONE`、`last_error_code = "UNAVAILABLE"`、`monitor_type = "WinPCap"`、`injected_hook_enabled = false`、`queue_capacity = 4096` |
-| `ListCaptureAdapters` | `npcap_installed = false`、`install_hint` 为 §2 的安装指引、`adapters` 为**本机真实网卡列表**（IP 已按 /24 打码），且**没有任何一张被推荐** |
+| `ListCaptureAdapters` | `npcap_installed = false`、`install_hint` 为 §2 的安装指引、`adapters` 为**本机真实网卡列表**（IP 已按 /24 打码）；除此前手动选过、仍已启用且有 IPv4 地址的网卡（`capture.adapter_id`，§4 第 1 条）外，**不推荐任何网卡** |
 | `GetProtocolProfileStatus` | `status = NONE`，`message` 说明 fail-closed 规则与手工补录途径 |
-| `RescanCapturePaths` | 与 `GetCaptureStatus` 相同；没有正在运行的抓包可检查，只清除自动跟随的重试间隔（该环境下仍无法启动） |
+| `RescanCapturePaths` | 与 `GetCaptureStatus` 相同；没有正在运行的抓包可检查，只清除自动跟随的重试间隔与所选网卡未列出时的快速重试计数，并结束已用尽（`FAILED`）的路径恢复（该环境下仍无法启动） |
 | `StartCapture` | `ERR_NPCAP_MISSING`（`details.capture = "UNAVAILABLE"`、`details.npcap = "NOT_INSTALLED"`） |
 | `StopCapture` | `ERR_CAPTURE_NOT_RUNNING` |
 | `GetStatus` | 除 `capture` 外，另有 `game`、`npcap`、`oodle_mode`、`reads_game_executable`，以及可选的 `update`（更新检查的结果，见 [privacy-boundary.md](privacy-boundary.md) §8.4；该环境下取不到版本号，`update_available = false`） |
 
 > **与 Phase 1 的差别**：即使 Npcap 未安装，`ListCaptureAdapters` 也会列出网卡。
 > 枚举网卡不依赖驱动，将本机网卡与安装指引一并呈现比返回空列表更有价值。
-> 但此时**不推荐任何一张网卡**。缺少游戏连接即无从判断，任意推荐只会造成抓包看似运行、
+> 但此时除用户此前手动选过的网卡外**不推荐任何网卡**。缺少游戏连接即无从判断，任意推荐只会造成抓包看似运行、
 > 实则未捕获任何流量的假象。
 
 `monitor_type` 与 `injected_hook_enabled` 是硬边界常量，可在运行时随时核对。
@@ -64,7 +64,7 @@
 `capture.auto_calibration_enabled = false` 时，仍然返回 `ERR_PROFILE_UNSUPPORTED`。
 
 校准期间 `CaptureStatus.profile_status` 保持 `UNSUPPORTED_BUILD`，`calibration.state`
-取 `OBSERVING` / `READY` / `BLOCKED`，`warnings` 中给出正在重新校准的提示。
+取 `OBSERVING` / `READY` / `BLOCKED`，`warnings` 中给出需要校准的提示（`capture.warning.recalibrating`）。
 用户确认后，采集服务写出本机档案、重新读取目录，并在当前会话内绑定解析器；
 `calibration_bound_at_utc` 记录该时刻，解析计数从零开始。绑定时，卡片等待确认期间本会话见到的、
 该档案所声明的报文，以及与通关结算、副本开始宣布或剩余时间完全相符的报文（只在国服与国际服档案下比较，繁中服不比较）
@@ -99,11 +99,18 @@
 - **默认 `false`**：行为与契约完全一致，返回 `ERR_PROFILE_UNSUPPORTED`。
 - 置为 `true` 后进入**仅诊断模式**：抓包启动，报文仅被计数，
 **不解析任何字段、不写入任何记录**。此时实时采集链路退回 `CountingSink`，
-  该实现只按 opcode 计数，不读取任何字段。`GetStatus.warnings` 会持续提示
-  "抓包正在运行，但协议档案未验证……不会自动写入任何记录（fail-closed）"。
+  该实现只按 opcode 计数，不读取任何字段。`GetStatus.warnings` 会持续给出
+  `capture.warning.profile_unverified`（「游戏数据正在读取中，但还没有确认当前游戏版本是否支持。暂时不能自动记录……」）。
 
 该开关**只放宽观察权限，不放宽记录权限**。
-其唯一用途是 [live-validation-guide.md](live-validation-guide.md) 的第 3 层验证。
+它用于 [live-validation-guide.md](live-validation-guide.md) 的第 3 层验证。
+
+### 1.2 第 5 步的例外之三：候选档案验证
+
+`capture.candidate_validation_enabled`（默认 `false`）开启时，第 5 步同样不拒绝启动：抓包以计数模式运行，
+正式解析器与状态机保持 fail-closed、不写记录，候选观测器按候选档案把观测写入候选账本
+（[privacy-boundary.md](privacy-boundary.md) §5.1）。新区服采证的「第二轮」即依赖这一点
+（[live-validation-guide.md](live-validation-guide.md) §7）。
 
 ## 2. Npcap 检测
 
@@ -271,10 +278,13 @@ IPv6 只做路径诊断，暂不读取负载；专有代理前导或不可见的
 
 `CaptureStatus.network_path` 与导出报告的同名可选对象共用一份白名单：仅包含查询状态、路径类型、
 有界连接/接口计数与能力布尔值，不含地址、端口、网卡名/标识或原始异常。查询失败、截断、未测量时
-计数保持 `null`；旧 Collector 没有该对象时界面不作已测判断。`query_ipv4` / `query_ipv6` /
+计数保持 `null`；旧 Collector 没有该对象时界面不作已测判断。连接计数（`ipv4_connections`、`ipv6_connections`、
+`loopback_connections`、`local_connections` 与各接口计数）包括游戏进程的全部连接，网页连接也在其中；只有
+`game_traffic_connections` 按 §5.5 的规则只计游戏自己的连接（两族合计，上限 32768；IPv4 表读不全时为 `null`，
+IPv6 表读不出时只计 IPv4）。旧 Collector 不发送该字段。`query_ipv4` / `query_ipv6` /
 `query_adapters` 分别表示测量是否完整；`query_ipv4_detail` / `query_ipv6_detail` 是封闭词表的说明
 （失败、截断时是放弃的检查，如 `native_size:5`；成功时是解析跳过的行数，如
-`skipped_rows:3;unknown_state:100`；无话可说时为 `null`），不含地址与异常文本，同一原因只写一次本机日志
+`skipped_rows:3;unknown_state:42`；无话可说时为 `null`），不含地址与异常文本，同一原因只写一次本机日志
 （`tcp_table_unreadable` / `tcp_table_readable`，只按读不出的那一族计原因，游戏退出后重新计）。
 解析只因结构损坏判整族失败：状态 100（已绑定、未连接）视同 LISTEN；其他未知状态的行和游戏自己缺少
 端口或地址的行只跳过并计数。跳过只能发生在证据旁边，不能代替证据：游戏自己的行全都读不出
@@ -311,6 +321,7 @@ IPv6 表读不出时按 IPv4 表选择网卡；IPv4 表读不出仍不猜测。`
 （上一段「所选接口」的规则对它适用），`network_path.capture_open_failures` 记入这次失败；手动指定接口时从不改用其他接口。
 这样的会话在每个跟随周期（约 1 秒）都检查一次路径，而不是每 15 秒：游戏一旦在未被读取的所选接口上建立连接，
 即在当次检查中重建会话并重新尝试打开该接口（仍受上述 30 秒间隔与 3 次尝试的限制）；标题画面期间不重建。
+判断哪张接口承载游戏时，路径恢复只看游戏自己的连接（§5.5）：网页连接等不是游戏自己的连接不使一张接口成为承载接口。
 所有候选接口都已列出却没有一张能打开（例如 Npcap 没有绑定这些网卡）时，启动以 `capture.start.adapter_candidates_unavailable` 拒绝。
 每轮最多 3 次恢复尝试，间隔为 15/30/60 秒，总时限 120 秒；相同路径的重复通知不会刷新预算。
 新有效路径允许开始新一轮恢复，手动选择的范围不被扩大。成功枚举确认原路径全部消失或停用时也进入恢复；查询失败保持未知，不据此判定断网。
@@ -319,13 +330,19 @@ IPv6 表读不出时按 IPv4 表选择网卡；IPv4 表读不出仍不猜测。`
 （原计划中每一张接口的身份、回环角色与地址都不变，新增的都不是回环接口，合计不超过 8 张）时，新网卡直接加入正在运行的读取器：
 它的地址先并入重组器的本机地址，再打开它的读取器，原有接口不关闭也不重开，正在解码的连接保留各自的重组与 Oodle 状态。
 因此登录后再开启加速器或梯子，原网卡上的区域连接继续解码；新网卡通常在游戏经它建立连接之前就已加入，之后经它建立的连接从握手起即可读取。
-新网卡打开时游戏已经经它建立的连接错过了握手，计入 `preexisting_connections`，因此只要这样的连接还在使用，
+新网卡打开时游戏已经经它建立的连接错过了握手，计入 `preexisting_connections`（只计成功打开的新网卡，打不开的新网卡计入 `capture_open_failures`；游戏进程启动不足 20 秒时不计，§5.5），因此只要这样的连接还在使用，
 「软件开始读取时游戏已经登录……」的警告就会出现并提示重新登录。
-游戏在这次检查之前已经离开了会话读取的每一张网卡时不就地加入：旧会话已无可保留，就地加入只会得到一个什么也读不到、又没有任何提示的会话，
+游戏在这次检查之前已经离开了会话读取的每一张网卡时不就地加入（标题画面除外：游戏此时没有自己的连接，不检查承载接口，见下段）：旧会话已无可保留，就地加入只会得到一个什么也读不到、又没有任何提示的会话，
 因此按上文规则重建，新会话的中途接入判定提示重新登录。已关闭读取器的承载接口正在按上文规则处理、确认原路径消失或恢复时同样不就地加入。
 Npcap 尚未列出的新网卡不计入计划，按上文规则处理（游戏连接仍在读取的网卡上时保留会话），下一次检查再尝试加入；
 已列出却打不开的新网卡按启动时的规则计为已关闭的接口（`capture_open_failures` 加一）。
-从未解出 IPC 的会话、手动指定的网卡、新增回环接口以及其他不是单纯新增的变化，仍按上文规则重建。
+**标题画面不进入路径恢复**（2026-12-06）。游戏没有任何游戏自己的连接（标题画面，§5.5：首次登录之前，
+或退出登录回到标题画面之后，不论会话此前是否解出过 IPC）、没有正在进行的记录，且没有正在进行的恢复时，
+路径变化不开始恢复轮次（`path_recovery` 保持 `NONE`）：单纯新增的网卡同样就地加入；
+其他变化（地址改变、接口重新上线等）按上述 30 秒替换间隔静默重建一次，不消耗恢复次数，等待间隔期间的变化在下一次检查时
+重新处理；此前已用尽的恢复（`FAILED`）在这次重建时结束。标题画面本就读不到 IPC，在此开始的恢复只能在登录后结束，
+期间却会显示「自动记录暂不可用」并在约两分钟后报告失败。已在进行中的恢复轮次仍按上文规则继续。
+除此之外，从未解出 IPC 的会话（游戏已有自己的连接时）、手动指定的网卡、新增回环接口以及其他不是单纯新增的变化，仍按上文规则重建。
 「重新检测网卡」（`RescanCapturePaths`）使路径尽快重新检查（与网络变化通知相同），变化后的路径按上文规则处理。
 运行中的自动会话恢复已用尽（`FAILED`）且仍有打不开的计划接口时，恢复以新的次数预算重新开始，因此那张接口会再次尝试，仍受 30 秒替换间隔限制；
 没有打不开的接口时不重新开始恢复，否则只会把「请重新登录」换成两分钟的「正在自动寻找」，什么也不重试。
@@ -374,7 +391,7 @@ Npcap 尚未列出的新网卡不计入计划，按上文规则处理（游戏�
 | `started_at_utc` | 本次抓包开始时间 | 非空 |
 | `packets_observed` | 本会话**成功重组并分帧**后交给上层的报文数 | 持续增长 |
 | `raw_packets_observed` | 网卡上真正读到的 IPv4/TCP 报文数（重组之前）。两端都在本机的报文（本机两个程序之间经回环路径的流量）在游戏自己持有这类连接之前不计入本项与 `ingress.*`，此后连同此前见到的一并计入 | 持续增长 |
-| `preexisting_connections` | 抓包开始时游戏在计划内网卡上已存在的 TCP 连接数，不含网页连接等不是游戏自己的连接（§5.5），先按 IPv4 计：IPv4 有连接即给出该数（即使游戏另有 IPv6 连接）；连接表读取失败、IPv4 连接表读不全，或 IPv4 上没有连接而 IPv6 有连接或读不全时为 `null` | `0` |
+| `preexisting_connections` | 抓包开始时游戏在计划内网卡上已存在的 TCP 连接数，不含网页连接等不是游戏自己的连接（§5.5），先按 IPv4 计：IPv4 有连接即给出该数（即使游戏另有 IPv6 连接）；连接表读取失败、IPv4 连接表读不全，或 IPv4 上没有连接而 IPv6 有连接或读不全时为 `null`。游戏进程启动不足 20 秒时按规则记为 0，不论连接表中有什么（§5.5），此时的 0 不是测得的 | `0` |
 | `silent_reason` | 抓包运行但无任何记录产生时的原因（见 §5.5） | `NONE` |
 | `ingress.*` | 重组阶段各类丢弃计数（见 §5.5） | 全部保持 0 |
 | `packets_dropped` | 因有界队列已满，或 Npcap 报告丢包而丢弃的报文数 | 保持 0 |
@@ -442,10 +459,11 @@ Npcap 尚未列出的新网卡不计入计划，按上文规则处理（游戏�
 
 `DEGRADED` 的定义为：抓包仍在进行（`state = RUNNING`），但 `packets_dropped > 0`
 （有界队列溢出**或** Npcap 报告的驱动、网卡丢包），或队列深度超过容量的 80%。
+桌面端把 `DEGRADED` 视同运行中：自动记录状态、校准说明与捕获诊断页都按正在监听显示。
 
-自 2026-09-04 起，§5.2 中除 `npcap.*` / `game.*` / `oodle_*` 与 `duty_clear_*` 之外的每一项都同时出现在
-§5.1 的 `CaptureStatus` 中。因此诊断页显示的数值与脱敏报告中的数值来自**同一次快照**，
-不会相互矛盾。
+§5.2 中除 `npcap.*` / `game.*` / `oodle_*` / `duty_clear_*`、`run.state` 与 `profile_id` 之外的每一项都同时出现在
+§5.1 的 `CaptureStatus` 中，诊断页与脱敏报告读取的是**同一份快照**。唯一需要注意的差别是丢弃计数：报告的 `dropped`
+只计解析队列溢出，`CaptureStatus.packets_dropped` 另含 Npcap 报告的丢包（`ingress.adapter_dropped`），两者可以不同。
 
 ### 5.3 解析错误列表 `recent_parser_errors`
 
@@ -485,8 +503,8 @@ fail-closed 方式发现，不依赖对未知 opcode 的计数；对未知 opcod
 | 值 | 判定依据 | `hint` 给出的处理建议 |
 |---|---|---|
 | `NONE` | 健康，或证据尚不足以判定。启动后 60 秒内不作判定，证据确凿时除外；游戏自本次抓包开始以来在任何接口上都还没有连接（标题画面、开场动画；网页连接等不是游戏自己的连接不算，见下文）时同样不作判定，此时既不给出提示，也不开始路径恢复 | 无 |
-| `MIDSTREAM` | 开始抓包时游戏已有连接且始终未解出 IPC；或网卡上读到了足够多的报文（≥ 20 条），而**每一条**都因未观察到握手而被丢弃在重组阶段，且系统连接表列出了游戏的连接（或开始时已有连接） | 方便时登出到标题画面再重新登录，无需关闭游戏；游戏中途建立过新连接（例如开启了加速器或代理）时同样先重新登录，重新登录几次仍读不到时再导出诊断报告 |
-| `NO_PACKETS_ON_ADAPTER` | 运行超过 60 秒，游戏已在某个接口上持有连接，而 `raw_packets_observed` 仍为 0 | 当前监听路径没有收到游戏流量，请在「捕获诊断」重新检测网络路径；仍无法恢复时导出诊断报告 |
+| `MIDSTREAM` | 开始抓包时游戏已有连接且始终未解出 IPC；或网卡上读到了足够多的报文（≥ 20 条），而**每一条**都因未观察到握手而被丢弃在重组阶段，且系统连接表列出了游戏的连接（或开始时已有连接） | `preexisting_connections` 为 0、而当前检测到游戏连接（`game_connections_now > 0`）时为 `capture.hint.midstream_connected_later`：保持记录器开启，回到标题画面重新登录；其余情况（开始监听时已有连接，或起始数量未知）为 `capture.hint.midstream`：方便时登出到标题画面再重新登录，无需关闭游戏。两者都在仍读不到时建议导出诊断报告。开始监听时已有连接另由警告 `capture.warning.preexisting` 说明 |
+| `NO_PACKETS_ON_ADAPTER` | 运行超过 60 秒，游戏已在某个接口上持有连接，而 `raw_packets_observed` 仍为 0 | 当前监听路径没有收到游戏流量，请在「捕获诊断」点「重新检测网卡」；仍无法恢复时导出诊断报告 |
 | `NO_STREAM_OWNERSHIP` | 存在原始报文，但没有任何连接被系统确认属于游戏 | 点「重新检测网卡」；使用加速器或代理时，可尝试切换连接模式后重新启动游戏。不据此推断权限不足 |
 
 自动路径恢复进行期间（`path_recovery.state = RECOVERING`，§4），`hint` 统一为「正在自动寻找可读取的游戏网络路径」一句
@@ -508,7 +526,7 @@ fail-closed 方式发现，不依赖对未知 opcode 的计数；对未知 opcod
 | `handshakes` | 因观察到 TCP 握手而建立的流数，不区分程序。长时间为 0 表示该网卡上没有握手报文 |
 | `game_connections` | 开始抓包以来系统归属于游戏的连接数，已去重，不含网页连接等不是游戏自己的连接 |
 | `game_connections_now` | 最近一次读数时系统归属于游戏的连接数，不含网页连接等不是游戏自己的连接 |
-| `damaged_game_directions` | 已在解码的游戏连接中被放弃的方向数（空洞在容忍时间内无法补齐、无法安全解码的报文，或该方向没有自己的握手），本次会话的累计值。该方向此后不再交出任何报文。每个被放弃的方向另带所属连接的连接键，排在该连接已交出的报文之后单独交给协议管线：该方向本次会话交出过当前档案能解析的报文（或尚无任何方向交出过）时，进行中的记录按丢失观测收尾；同一连接的另一方向交出过这类报文时不算（[state-machine.md](state-machine.md) §3.3、§3.7、§7.5）。累计值本身与 `adapter_dropped` 一样不结束任何记录，只用于校准的健康判断与诊断：该值不为 0 的会话不再计作校准证据 |
+| `damaged_game_directions` | 已在解码的游戏连接中被放弃的方向数（空洞在容忍时间内无法补齐、无法安全解码的报文，或该方向没有自己的握手），本次会话的累计值。该方向此后不再交出任何报文。每个被放弃的方向另带所属连接的连接键，排在该连接已交出的报文之后单独交给协议管线：该方向本次会话交出过当前档案能解析的报文（或尚无任何方向交出过）时，进行中的记录按丢失观测收尾；同一连接的另一方向交出过这类报文时不算（[state-machine.md](state-machine.md) §3.3、§3.7、§7.5）。累计值本身与 `adapter_dropped` 一样不结束任何记录，只用于校准的健康判断与诊断：该值不为 0 的会话不再计作共享校准的反驳证据与公开证据；本机校准照常使用 |
 
 **不是游戏自己的连接不算游戏连接。** 以下连接属于游戏进程，却从不承载游戏报文：
 
@@ -519,20 +537,37 @@ fail-closed 方式发现，不依赖对未知 opcode 的计数；对未知 opcod
   这类连接的本地端口是游戏进程正在监听的端口；游戏进程连到自己的服务端的本机连接同样不算；
 - 没有建立连接的套接字（只绑定或正在监听）。
 
-这些连接此前被当作「游戏已有连接」：每次启动游戏都像是中途接入，随即开始路径恢复并弹出「自动记录暂不可用」。
-现在判断游戏是否已有连接时一律不计这些连接：`preexisting_connections`、`game_connections`、`game_connections_now`、
-上表的标题画面规则以及据此开始的路径恢复都只看其余连接。游戏进程的监听端口取自系统 TCP 表，解码时每秒更新一次，游戏进程出现新连接时立即更新，因此刚启动的服务端接受的第一个连接也不会被算作游戏连接。
-§4 的网卡推荐仍看游戏进程的全部连接，只有其中「标题画面」的判断不计这些连接；`network_path` 的连接计数同样包括这些连接。
+判断游戏是否已有连接时一律不计这些连接：`preexisting_connections`、`game_connections`、`game_connections_now`、
+`network_path.game_traffic_connections`、上表的标题画面规则、路径恢复对承载接口的判断，以及 `--capture-trace` 与界面采证的
+「游戏已有连接」判断都只看其余连接。这些连接也不会被解码：游戏若经其他主机的 80 / 443 端口中转连到服务器，这样的会话读不到任何数据
+（目前未见这种用法，国服与国际服的游戏服务器使用其他端口）。
+游戏进程的监听端口取自系统 TCP 表，解码时每秒读取一次，游戏进程出现新连接时立即再读一次，因此刚启动的服务端接受的第一个连接也不会被算作游戏连接；
+这次读取失败时，新出现的连接暂不认领，下一次读取再判断，连续约 20 次（约 1 秒）读不出之后改用上一次读到的监听端口。
+§4 的网卡推荐仍看游戏进程的全部连接，只有其中「标题画面」的判断不计这些连接；除 `game_traffic_connections` 外，`network_path` 的连接计数同样包括这些连接。
 
-`game_connections` 是累计发现的连接数，聊天等后台连接也会计入。诊断提示使用开始监听相应路径时的
-`preexisting_connections` 和当前的 `game_connections_now`。前者大于零时，提示监听前已有游戏连接。
-前者为零、当前已检测到游戏连接时，提示在监听期间检测到了游戏连接。起始数量未知时，提示可能漏掉了
-连接开始时的信息。三种情况都可以保持记录器开启，回到游戏标题画面重新登录，仍读不到时再导出诊断报告。
-解出 IPC 后，如果仍有已列出的连接无法解码，「记录器开始监听相应网络路径时，游戏已有连接…」
-（`capture.warning.preexisting`）仍可提示部分连接存在漏记风险。
+**刚启动的游戏。** 游戏进程启动不足 20 秒时，它还不可能进入游戏世界：启动与第一次连接游戏服务器之间隔着开场、
+标题画面与一次点击，承载游戏数据的区域连接要到选完角色之后才建立。因此开始监听时游戏进程启动不足 20 秒，
+`preexisting_connections` 记为 0（日常监听、新加入的网卡与界面采证都按此处理），无论它持有哪些连接、经由哪个代理；
+启动时间取自内核进程表，读不到时不适用。本机日志 `capture/monitor_started` 另记 `connections_at_start`（计入之前的连接数）与
+`game_launched_just_now`；界面采证的 trace 文件头同样带 `game_launched_just_now`，据此可以区分按规则记的 0 与连接表中确实没有连接。
 
-同一组数值每 30 秒以 `ingress_stats` 事件写入本机诊断日志，因此一次无记录的会话在事后
-仅凭日志便可定位。该事件另带解析队列丢弃的报文数 `queue_dropped`：它与 `damaged_game_directions` 一样，
+**仍会计为游戏连接的网页流量。** 上述端口规则看不出经本机或局域网代理转发的网页流量（例如系统代理模式的 Clash、v2rayN，
+`127.0.0.1:7890`）：这类连接与加速器的本地代理无从区分，仍算作游戏连接。因此使用系统代理时，下列情形仍可能显示
+「自动记录暂不可用」：记录器在游戏启动 20 秒以后才开始监听（开始时即计入 `preexisting_connections`）；或在标题画面停留超过
+60 秒，期间经代理新建的网页连接被认作游戏连接，随后判为 `NO_STREAM_OWNERSHIP` 或 `MIDSTREAM`。`--capture-trace` 不使用
+上述 20 秒规则。
+
+`game_connections` 是累计发现的连接数，聊天等后台连接也会计入，不能据此判断玩家是否重新登录过。诊断提示使用开始监听相应路径时的
+`preexisting_connections` 和当前的 `game_connections_now`，按上表 `MIDSTREAM` 一行选择 `capture.hint.midstream` 或
+`capture.hint.midstream_connected_later`。开始监听时已有游戏连接（`preexisting_connections` 大于 0）由警告
+`capture.warning.preexisting`（「记录器开始监听相应网络路径时，游戏已有连接，这些连接上的数据可能漏记……」）说明，
+提示不再重复这一句；路径恢复进行期间不显示该警告。解出 IPC 后，只要仍有已列出的游戏连接无法解码，该警告继续保留，
+提示部分连接存在漏记风险。
+
+上述计数（含 `handshakes`、`game_connections` 与 `game_connections_now`）每 30 秒以 `ingress_stats` 事件写入本机诊断日志，
+同一行还有 `packets_observed`、`messages_decoded`、`ipc_decoded`、`decode_errors`、`preexisting_connections`、`silent_reason`
+与 `uptime_ms`，因此一次无记录的会话在事后仅凭日志便可大致定位，也能看出 `MIDSTREAM` 选了哪一句提示。
+该事件另带解析队列丢弃的报文数 `queue_dropped`：它与 `damaged_game_directions` 一样，
 不为 0 时该会话不再计作共享校准的反驳证据与公开证据（`SharedCandidateVerifier`、`CalibrationEvidenceCollector`）；
 本机校准仍照常使用该会话的报文，只把健康读数记入诊断，日志据此可以解释校准为何没有进展。日志中不含任何地址、路径或报文内容。
 
@@ -565,8 +600,9 @@ TCP 流量共用同一份预算；归属确认又需等待 30 秒，一次普通
 - 容量默认 4096 条，可通过 `application_settings` 的 `capture.queue_capacity` 调整
   （范围 512–65536，超出范围时自动调整至最近的边界值）。
 - 队列满时的策略为**丢弃最旧的报文**，并累加 `packets_dropped`。
-- **绝不**阻塞抓包回调线程，**绝不**允许队列无界增长。
-  抓包回调一旦阻塞会造成驱动层丢包，其诊断难度高于本软件自身丢包。
+- **绝不**阻塞向队列交付报文的解码线程，**绝不**允许队列无界增长。
+  解码线程一旦阻塞，读取线程随之等待重组缓冲区的锁，进而造成驱动层丢包，其诊断难度高于本软件自身丢包
+  （线程模型见 [architecture.md](architecture.md) §4）。
 - 恒等式为 `offered == delivered + dropped`。单元测试以 10 万条报文配合一个阻塞的 sink
   验证该恒等式，并同时验证队列占用不超过容量。
   `tests/Collector.IntegrationTests/Capture/SoakTests.cs` 在完整抓包链路上再次验证同一恒等式：
@@ -676,7 +712,8 @@ Machina 在自身线程内将失败写入 `Trace`，而不向调用方抛出异�
 
 ## 9. 脱敏诊断报告
 
-诊断页的「导出诊断报告」生成一份脱敏的 JSON，供用户附在 issue 中提交。
+诊断页的「导出诊断报告」生成一份脱敏的 JSON，供用户附在 issue 中提交。桌面端先请用户选择保存位置，
+默认是「文档」文件夹中的 `mentor_diagnostics_<yyyy-MM-dd_HHmmss>.json`（§9.1）。
 该报告采用**白名单**机制而非过滤机制，只复制下列字段，因此后续向快照中新增字段不会造成意外泄漏。
 
 包含：`report_version`（当前为 2，见下）、`generated_at_utc`、`app_version` / `collector_version`
@@ -684,14 +721,16 @@ Machina 在自身线程内将失败写入 `Trace`，而不向调用方抛出异�
 （本次构建的 `CaptureDiagnosticsSnapshot.LiveCaptureStatus`）、`public_distribution_ready`、
 `boundary`（`monitor_type` / `injected_hook_enabled` / 监听端口数（恒为 0） /
 `outbound` / `reads_game_process_memory` / `reads_game_executable` / `oodle_mode`）、
-`npcap`（状态、版本、兼容模式、AdminOnly、是否提权）、
-`game`（是否运行、`process_id`、区服、`game_build`、实例数、安装路径是否可读）、
+`npcap`（状态、是否安装、版本、兼容模式、AdminOnly、是否提权）、
+`game`（是否运行、`process_id`、区服、`game_build`、实例数、客户端已运行的时长 `uptime_ms`、安装路径是否可读）、
 `adapter`（是否已选、指纹、地址数量）、
 `network_path` 与 `path_recovery`（与 `CaptureStatus` 同名对象共用 §4 所述的白名单）、
-`capture`（状态、时长、连接数、速率、`last_error_code`）、
-`counters`（全部计数器，包括 §5.2 的 `duty_clear_signals` 与 `duty_clear_completions`）、`profile`（含 `origin`，取值为随包、本机校准或共享校准）、
-`calibration`（状态、模板档案 id、本机档案 id、阻塞原因、进度、`evidence`、`shared`（§9.6）；
-**不含**时间线，因为时间线记录了用户完成过的副本与轮盘）、`run`、
+`capture`（`state`、契约状态 `contract_state`、`degraded`、时长、连接数、速率、`last_error_code`、`last_error_detail`、
+`silent_reason`、`preexisting_connections`）、
+`counters`（全部计数器，包括 §5.2 的 `duty_clear_signals` 与 `duty_clear_completions`）、`profile`（`origin`，取值为随包、本机校准或共享校准；
+`status`、`profile_id`、`region`、`game_build`）、
+`calibration`（状态、客户端版本、模板档案 id、本机档案 id、绑定时刻、阻塞原因、进度、`evidence`、`shared`（§9.6）等；
+**不含**时间线，因为时间线记录了用户完成过的副本与轮盘）、`run`（`state`、`last_valid_event_at_utc`、`last_valid_event_kind`）、
 `recent_parser_errors`（与 §5.3 为同一批行，由同一个渲染函数产出，
 因此提交的报告与诊断页的截图不会出现差异）、
 `last_validation_failure`（最近一次失败的界面采证中首个失败的 `category`、`stage` 与 `at_utc`，没有失败过时为 `null`；
@@ -723,7 +762,8 @@ Machina 在自身线程内将失败写入 `Trace`，而不向调用方抛出异�
 报告**不包含**下列内容，该约束由 `tests/Collector.UnitTests/Export/ExportDiagnosticsReportTests.cs`
 以正则逐条断言：任何 IPv4 / IPv6 字面量，包括已打码的地址；任何文件系统路径，以及
 `%USERPROFILE%` 等环境变量占位符；任何 Windows SID；`adapter_id` 本身；任何十六进制报文
-转储；任何 `warnings` 自由文本。
+转储；任何 `warnings` 自由文本。报告中唯一的自由文本是 `capture.last_error_detail`：最近一次错误写给玩家的说明，
+出错时可能带有异常说明，因此写出前经过与日志相同的 `RotatingFileLogger.Sanitize`（§8）。
 
 ### 9.1 导出方式
 
@@ -741,6 +781,8 @@ Machina 在自身线程内将失败写入 `Trace`，而不向调用方抛出异�
   桌面端在用户选定保存位置之后读取当时的状态，因此报告描述的是写出那一刻。
   早于此项的采集服务会以 `ERR_BAD_REQUEST` 拒绝整个请求；桌面端这时去掉 `desktop` 再请求一次，报告照常写出，只是没有这一节。
 
+- 桌面端总是给出 `target_path`：保存对话框选定的路径（默认「文档」中的 `mentor_diagnostics_<yyyy-MM-dd_HHmmss>.json`），
+  或 `--export-target` 指定目录下的同名文件；用户取消对话框时不发出请求。
 - 省略 `target_path` 时写入 `<数据库目录>/diagnostics/diag_<yyyyMMdd_HHmm>.json`；
   指向一个已存在的目录时，以同样生成的文件名写入该目录。
 - 目标可以是个人文件夹之外的任意可写本地目录，包括其他盘符。
@@ -779,7 +821,7 @@ Machina 在自身线程内将失败写入 `Trace`，而不向调用方抛出异�
 按倍增的间隔（最长 5 分钟）自动重试释放；在此期间同样不会自动记录，状态中的提示为「上一次采集验证未能完全结束，
 正在自动重试收尾，期间不会自动记录。如长时间未恢复，请重新启动本软件。」命令行
 `--duration-seconds <n>` 最大取 86400；**省略该参数或取 0 表示不限时长**，
-此时只有行数上限（`--max-lines`，默认 20 万，开启 `--duty-phase-probe` 时默认 10 万，最多 25 万）、Ctrl+C 与游戏退出可以结束它。
+此时只有行数上限（`--max-lines`，默认 20 万、最多 25 万；开启 `--duty-phase-probe` 时默认与上限均为 10 万）、Ctrl+C 与游戏退出可以结束它。
 
 trace 同样采用**白名单**机制，每条消息只写入下列字段。
 
@@ -795,16 +837,20 @@ trace 同样采用**白名单**机制，每条消息只写入下列字段。
 | `op` | opcode，写作 `0xNNNN` |
 | `len` | **负载长度**（字节数） |
 | `h12` | 负载 SHA-256 的**前 12 位**十六进制 |
+| `duty_phase` | 仅在开启 `--duty-phase-probe` 且该消息是探针认出的交战线索时出现：`kind`（线索种类），以及该种类所需的少数字段——NPC 的顺序别名（`source_npc` / `target_npc`，技能效果为 `targets[]` 中的 `index`、`npc` 与 `damage_candidate`）、`effect_sequence`，或副本开始与通关的副本控制编号 `director`；不含任何角色编号原值，也不含玩家 |
 
 `h12` 仅用于在同一份取证内比对重复负载。它不是加密手段，也不构成匿名化保证，
 不能作为公开分享整份 trace 的依据。
 
 文件首行为文件头，包含 `trace_version` / `synthetic` / `started_at_utc` / `npcap_version` /
 `game_build` / `region` / `adapter_fingerprint` / `collector_version` / `oodle_mode` /
-`live_capture_status`，其中最后一项与 `--capture-doctor` 报告的是同一取值。
+`midstream` / `preexisting_connections` / `live_capture_status`，其中最后一项与 `--capture-doctor` 报告的是同一取值；
+`preexisting_connections` 是开始时游戏已有的连接数（不计 §5.5 所列不是游戏自己的连接，读不出时为 `null`），`midstream` 表示它是否大于 0。
+界面采证写出的文件头另有 `game_launched_just_now`：为 `true` 时 `preexisting_connections` 是按 §5.5 的 20 秒规则记的 0。
+开启身份探针时另有 `identity_probe: true`，开启 `--duty-phase-probe` 时另有 `duty_phase_probe`（探针格式版本）。
 末行为 summary，包含消息数、解码错误、丢弃数、时长、是否因行数上限被截断、
 Top 40 opcode，以及按连接标识汇总的每条连接的消息数、首末时间与不同 opcode 数（最多区分 64 条连接，
-其余只计数）。两者之间可能夹有用户输入的标记行（`marker` / `t_ms` / `at_utc`）。
+其余只计数）；开启探针时另有 `identity`（见下文）或 `duty_phase_probe`（线索行数、是否截断、别名数、未能记下的别名引用数与按种类的计数）。两者之间可能夹有用户输入的标记行（`marker` / `t_ms` / `at_utc`）。
 
 **身份探针（默认关闭）。** 最初用于在实现角色独立进度之前，核实哪个字段能够区分本人的不同角色。按角色统计与国服的自动识别已随
 1.9.0 提供，识别依据是登录报文中的标识（[state-machine.md](state-machine.md) §3.1），而探针的结论判断的仍是连接的段头编号，
@@ -867,9 +913,11 @@ Top 40 opcode，以及按连接标识汇总的每条连接的消息数、首末�
 对产出的字节反向断言）。`--trace-report` 不把身份行计为无法解析的行，并在概览之后打印 summary 中的汇总表。
 
 真机 trace 还有一项前置条件：必须从**新建立的游戏 TCP 连接**开始。
-若采集服务发现游戏在所选适配器的本地地址上已存在活动连接，将拒绝启动 `--capture-trace`，
-而不是写出一份几乎全为 `decode_errors` 的中途接入文件。对 Oodle 流而言，
-这类文件不属于低质量证据，而属于不可信证据。
+若采集服务发现游戏在计划监听的网卡上已存在活动的游戏连接（不计 §5.5 所列网页连接与游戏进程内服务端接受的连接），
+将拒绝启动 `--capture-trace`，而不是写出一份几乎全为 `decode_errors` 的中途接入文件。对 Oodle 流而言，
+这类文件不属于低质量证据，而属于不可信证据。被拒绝通常说明游戏已经登录：拒绝说明请测试者先登出到标题画面（不用关闭游戏）
+再重新运行；停在标题画面仍被拒绝（例如本机代理软件接管了游戏的网页连接，§5.5）时，可在标题画面加 `--allow-midstream` 重新运行。
+游戏未运行时的拒绝说明请测试者启动游戏并停在标题画面，不要登录。命令行取证不使用 §5.5 的 20 秒规则。
 所选适配器没有可绑定的 IPv4 地址时同样拒绝启动，不会退回到全进程连接计数，
 也不会交由 Machina 自行选择网卡。命令行取证不读取设置中的区服：客户端安装路径不含区服标记时拒绝启动，
 提示用 `--region CN|TC|GLOBAL` 指明区服；该参数不会改标一个路径已表明为其他区服的客户端
@@ -893,8 +941,8 @@ Top 40 opcode，以及按连接标识汇总的每条连接的消息数、首末�
 只用于标记阶段开始或 BOSS 被击败的时刻。大小写不敏感，落盘时统一为小写，其他输入一律忽略。因此地址、路径、
 报文片段与角色名无法经标记入口进入 trace。
 
-有界性是**强制约束**而非约定。消息行默认上限 20 万行（开启 `--duty-phase-probe` 时为 10 万行；`--max-lines`，最多可设为 25 万，
-即 `--trace-report` 能读取的行数），标记行上限 1 万行；达到上限后只计数、不再写入，并在 summary 中标记 `truncated`。
+有界性是**强制约束**而非约定。消息行默认上限 20 万行（`--max-lines`，最多可设为 25 万，即 `--trace-report` 能读取的行数；
+开启 `--duty-phase-probe` 时默认与上限均为 10 万行，更大的 `--max-lines` 被拒绝），标记行上限 1 万行；达到上限后只计数、不再写入，并在 summary 中标记 `truncated`。
 时长由 `--duration-seconds`、游戏进程退出或 Ctrl+C 三者之一封顶。
 输出路径已存在时命令拒绝覆盖，以免破坏既有证据。
 结束时写出配套的 `<out>.sha256` 校验文件，未附哈希的证据不予采信
@@ -959,7 +1007,7 @@ Top 40 opcode，以及按连接标识汇总的每条连接的消息数、首末�
 | `timing_overflow` | 上述表格溢出过多少次。与 `marker_overflow` 不同，该值不为 0 时**不会给出任何按时机认定的候选**：判据的说法是「每次进本之前它都出现过」，而没能入表的形状既不能佐证也不能否定这句话 |
 | `pop_tallies` | 只在回执与匹配通知是两条报文的模板（国际服，[protocol-profile-format.md](protocol-profile-format.md) §11.3.1）下非空，其他模板为空数组：排本有效期间每个弹窗形状 opcode 的 `0x报文=带所排编号的次数/出现次数`，按前者从多到少列出最多 8 行。真正的匹配通知通常两者相等；带其他取值达到 2 次、且不少于带所排编号次数的 opcode 不会被认作匹配通知，匹配时限内随后有已知副本加载的单次其他取值不计入（规则见 [protocol-profile-format.md](protocol-profile-format.md) §11.3.1）。回执 opcode 也在其中，通常为 `0/n` |
 | `zone_outside` | 换区报文所在长度上，**既出现在换区簇内、又在簇外出现过**的形状数量。`zone_candidates` 为 0 时应先查看本项。该值不为 0 表示形状仍然存在，只是本次抓包遗漏了报文：某次换区未被识别为簇，簇内的标记即被记为在簇外出现；簇外出现超过 2 次、且簇外次数乘以 3 超过它恰好出现一次的簇数（含已舍弃的簇）时，该形状失去候选资格（[protocol-profile-format.md](protocol-profile-format.md) §11.3）。此时应重新登录游戏并点击「清空校准进度」，无需等待新版本软件。两项同时为 0 才表示长度确实发生了变化 |
-| `outside_keys` / `overflow` | 前者为在换区簇之外出现过的形状数；后者非零表示有界表曾经溢出，证据已不完整，只能点击「清空校准进度」重新观察。换区簇（最多 64 个）与排本配对（最多 256 条）达到上限时舍弃最早的条目，不计入该值；同一抓包会话内跟踪的连接（最多 64 条）达到上限时，结束最久没有报文的那条（与会话结束时的处理相同，正在排本或换区中的连接最后才结束），也不计入该值；每条连接等待判定是否换区的报文（3 秒内最多 4096 条）在报文洪流中装满时，最早的一条提前计为簇外，只计入 `diagnostics_overflow`，不计入该值（2026-12-03：长时间会话与人多的场景曾因此挡住校准）。`overflow_sources` 按表列出该值的来源（`source=次数`）：`opcodes`、`job_violations`、`outside_shapes`、`cluster_members`、`cluster_territories`、`cluster_territory_readings`、`cluster_jobs`、`cluster_job_violations`、`pending_requests`、`pops`；证据文件同名字段保存这份明细（2026-12-04 起）。`pop_overflow` 按 opcode 列出被丢弃的弹窗样本。挡住校准的只是 `deciding_overflow`：总数减去只供报告的表（`opcodes`、`job_violations`），在回执即弹窗的模板（国服）上还要减去「没有任何排本配对把它当作回执的 opcode」的弹窗样本，因为草稿从不读取这些样本（它们是形状碰巧像弹窗的普通报文）；一旦某个配对以该 opcode 为回执，这部分重新计入。弹窗另成一条报文的模板（国际服）读取所有 opcode 的样本，全部计入。共享校准的核对仍按总数判断，照旧严格。此前写下的证据文件只有总数，读入时按文件里的表判断来源：每张表都未达上限、没有换区簇溢出或被舍弃、也没有装满的弹窗样本桶时，只可能来自连接表或报文缓冲，改记为 `diagnostics_overflow`；只有一个 opcode 的弹窗样本桶装满时，按最坏情况记为该 opcode 的弹窗样本，再按上面的规则判断；其余情况照旧挡住，记在 `unknown` 下；舍弃的换区簇仍留下按形状累计的计数（证据文件中的 `retired_once`）：长度等于换区标记或区域报文的服务器报文，各有多少个舍弃的簇恰好含它一次，簇外次数的比较把这些簇一并计入 |
+| `outside_keys` / `overflow` | 前者为在换区簇之外出现过的形状数；后者非零表示有界表曾经溢出，证据已不完整，只能点击「清空校准进度」重新观察。换区簇（最多 64 个）与排本配对（最多 256 条）达到上限时舍弃最早的条目，不计入该值；同一抓包会话内跟踪的连接（最多 64 条）达到上限时，结束最久没有报文的那条（与会话结束时的处理相同，正在排本或换区中的连接最后才结束），也不计入该值；每条连接等待判定是否换区的报文（3 秒内最多 4096 条）在报文洪流中装满时，最早的一条提前计为簇外，只计入 `diagnostics_overflow`，不计入该值（2026-12-03：长时间会话与人多的场景曾因此挡住校准）。`overflow_sources` 按表列出该值的来源（`source=次数`）：`opcodes`、`session_opcodes`（单个抓包会话内按方向与 opcode 计数的表，或其中「高频报文」名单装满，频率门槛因此不再可信）、`job_violations`、`outside_shapes`、`cluster_members`、`cluster_territories`、`cluster_territory_readings`、`cluster_jobs`、`cluster_job_violations`、`pending_requests`、`pops`；证据文件同名字段保存这份明细（2026-12-04 起）。`pop_overflow` 按 opcode 列出被丢弃的弹窗样本。挡住校准的只是 `deciding_overflow`：总数减去只供报告的表（`opcodes`、`job_violations`），在回执即弹窗的模板（国服）上还要减去「没有任何排本配对把它当作回执的 opcode」的弹窗样本，因为草稿从不读取这些样本（它们是形状碰巧像弹窗的普通报文）；一旦某个配对以该 opcode 为回执，这部分重新计入。弹窗另成一条报文的模板（国际服）读取所有 opcode 的样本，全部计入。共享校准的核对仍按总数判断，照旧严格。此前写下的证据文件只有总数，读入时按文件里的表判断来源：每张表都未达上限、没有换区簇溢出或被舍弃、也没有装满的弹窗样本桶时，只可能来自连接表或报文缓冲，改记为 `diagnostics_overflow`。弹窗样本桶只在写出该文件的旧版本可能因它溢出时才算装满：回执即弹窗的模板（国服）上，满桶须全部是回执窗口之外的样本，且该桶装满之前没有同一 opcode、同一选择器取值的回执窗口内样本；弹窗另成一条报文的模板（国际服）上没有这样的桶，整张弹窗样本表装满也不使来源不明。只有一个 opcode 有这样的桶时，按最坏情况记为该 opcode 的弹窗样本，再按上面的规则判断；其余情况照旧挡住，记在 `unknown` 下；舍弃的换区簇仍留下按形状累计的计数（证据文件中的 `retired_once`）：长度等于换区标记或区域报文的服务器报文，各有多少个舍弃的簇恰好含它一次，簇外次数的比较把这些簇一并计入 |
 
 `progress` 中的 `duty_entry_seen` 与 `duty_exit_seen` 判断的是本次换区能否佐证匹配弹窗，
 而非用户是否进入过副本。后者由 `duty_zone_seen` 表示，卡片上的「进本」一行即按该字段显示。
@@ -990,7 +1038,8 @@ Top 40 opcode，以及按连接标识汇总的每条连接的消息数、首末�
   更早版本写出的文件没有这两项，按「尚无」读入。
 - 点击「清空校准进度」时一并删除该文件，否则下次启动会重新载入已被放弃的证据。文件删不掉时（例如正被安全软件占用），
   该操作以 `ERR_CALIBRATION_NOT_READY`（`calibration.discard.evidence_busy`，可重试）失败，内存中的观察也不丢弃；
-  同一请求中撤下的本机档案保持撤下。若观察证据已清空，但个别副本阶段校准文件无法删除，其余文件会继续清理，桌面收到可重试的 `calibration.discard.stage_files`。再次清空即可重试。观察、玩家自己判为「错」的条目、草稿与
+  同一请求中撤下的本机档案保持撤下。若观察证据已清空，但个别副本阶段校准文件无法删除，其余文件会继续清理，桌面收到可重试的 `calibration.discard.stage_files`。共享校准的记录文件 `state.json` 无法改写时，
+其余进度照常清空，玩家「改为本机校准」的选择与矛盾记录保持不变，桌面收到可重试的 `calibration.discard.shared_records`（§9.6）。再次清空即可重试。观察、玩家自己判为「错」的条目、草稿与
   `frequent` 名单随之清除。本机流量否定过匹配报文、而此时没有抓包会话在观察时，删除之后立即重新写出一份只含这些 opcode 的文件
   （`rejections.pops` 与 `rejections.disproved` 中列出它们，没有观察、配对、换区簇，`frequent` 为空），使它们在其间没有新会话的
   重启之后仍然有效；有会话在观察时，新的观察已持有它们，按通常方式保存。
@@ -1027,7 +1076,7 @@ Top 40 opcode，以及按连接标识汇总的每条连接的消息数、首末�
 ### 9.6 共享校准：`calibration.shared` 与 `boundary.outbound` 的解读
 
 共享校准是本软件默认会主动发起的网络请求之一
-（[privacy-boundary.md](privacy-boundary.md) §8.2）。另三类是默认关闭的在线语音、默认开启的更新检查与副本社区，
+（[privacy-boundary.md](privacy-boundary.md) §8.2）。另三类是默认关闭的在线语音、默认开启的更新检查，以及共享库联网默认关闭的副本社区，
 均见本节后半部分。
 报告中与共享校准相关的只有下列两部分，二者均为白名单，不含地址、主机名、IP、校准码正文、
 opcode 与负载字节。
@@ -1076,7 +1125,7 @@ opcode 与负载字节。
 | 字段 | 含义 |
 |---|---|
 | `enabled` | 设置「允许共享库联网」是否开启（默认关闭）。该开关管共享库下载与应用内点赞；维护者核验同样要求开启 |
-| `kill_switch` | 进程环境变量 `MR_DISABLE_DUTY_COMMUNITY` 是否为 `1`，为 `1` 时本进程不发出任何副本社区请求 |
+| `kill_switch` | 进程环境变量 `MR_DISABLE_DUTY_COMMUNITY` 是否关闭了全部副本社区请求（生效时本进程不发出任何副本社区请求）。除空值、`0`、`false` 之外的取值均视为关闭 |
 | `last_request_utc` | 本进程最近**实际发出**的一次副本社区请求（共享库下载与点赞数读取、投稿进度查询，以及配置了 GitHub 应用的构建中的 GitHub 登录、投稿、点赞状态读取与点赞，`--maintainer-tools` 下的维护者核验）的发出时间，从未发出时为 null；几次请求先后完成时，取发出时间最晚的一次。距上次检查不足 30 秒、或上次成功后不足 2 分钟而直接使用本机缓存的情形不计入；取消登录、退出 GitHub、离线时的拒绝与未到轮询间隔的登录轮询没有发出请求，同样不计入 |
 | `last_outcome` | 该次请求的结果令牌。共享库下载为 `ready`、`empty`、`not_deployed`、`invalid_index`、`stale_mirror` 或 `temporarily_unavailable`；GitHub 请求为该次 `DutyCommunity` 应答的 `status`（例如 `temporarily_unavailable`、`invalid_issue`、`submit_unconfirmed`、`submit_not_sent`）；请求被取消或意外失败时为 `cancelled` 或 `failed`。`last_request_utc` 为 null 时同为 null |
 
@@ -1097,9 +1146,9 @@ opcode 与负载字节。
 | `candidates[].disputed` / `preferred` / `shape_prior` | 2026-10-15 起。`disputed` 列出这份码与本机当前其他候选取值不同的报文（`ZONE_INITIALIZATION`、`ZONE_TERRITORY`、`PLAYER_JOB` 跨匹配方式比对，`CONTENT_FINDER_POP` 只在同一匹配方式内比对；空数组表示没有分歧）；`preferred` 为 true 表示在每个有分歧的报文上，它的取值按提交人数都是最多的，或人数相同时只有它 `shape_prior` 为 true；`shape_prior` 是本机先验：与这台机器在上一版本核实过的档案（本机校准写出的，或已证明的共享档案）识别匹配的方式相同且报文形状一致为 true，方式相同但形状不同为 false，没有可比档案为 null；索引里同名的仓库字段只影响下载与核实顺序，不在此报告。`preferred` 为 false 的已发布码按 `IMPORTED` 的门槛核实（各判据 `gate` 为 `REQUIRED`），这是补丁日多份校准码互相不一致时第一把没有播报的原因，不是码有问题 |
 | `candidates[].audit_pending` / `audit_pending` | 1.1.0 起。正在使用（或可绑定）的共享档案仍有绑定后的判据待核对。为 true 时校准继续执行后台核对，记录照常生成；两个健康会话均发现矛盾时，会撤下档案并把它自绑定起生成的记录标记待复核 |
 | `profile_id` / `bound_at_utc` | 正在使用的共享档案，以及它在抓包会话内开始记录的时刻 |
-| `last_refusal` | 上一次绑定或撤下失败的原因令牌：`NOT_SELECTED`（写出后目录未选中它）、`STAGING_NOT_FOR_THIS_SESSION`、`WRITE_FAILED`、`BUILD_*`、`STALE`（写出期间状态发生变化，例如候选被丢弃、共享开关被关闭或服务停止；这次写出的档案随即删除，不会在下次启动时被采用）、`RECHECK_REQUIRED`（写出期间这份码被隔离或核实门槛发生变化，按新门槛重新核实未通过，写出的档案已丢弃）、`CONTRADICTED`、`REVOKED`、`QUARANTINED`（公开仓库隔离了在用的码，而它尚未完整记录过一次并通过全部判据：档案暂停使用，这份码回到核实中，已有记录不标记待复核）、`REJECTED`、`USER_REJECTED`、`INTERNAL`。撤销或隔离后同一区服、同一版本随即重新开始校准时，该令牌与被拒校准码的记录一并保留，直到点击「清空校准进度」或下一次绑定成功。令牌之外的细节（异常类型、路径）只保留在本机，不写入报告 |
+| `last_refusal` | 上一次绑定或撤下失败的原因令牌：`NOT_SELECTED`（写出后目录未选中它）、`STAGING_NOT_FOR_THIS_SESSION`、`WRITE_FAILED`、`BUILD_*`、`STALE`（写出期间状态发生变化，例如候选被丢弃、共享开关被关闭或服务停止；这次写出的档案随即删除，不会在下次启动时被采用）、`RECHECK_REQUIRED`（写出期间这份码被隔离或核实门槛发生变化，按新门槛重新核实未通过，写出的档案已丢弃）、`CONTRADICTED`、`REVOKED`、`QUARANTINED`（公开仓库隔离了在用的码，而它尚未完整记录过一次并通过全部判据：档案暂停使用，这份码回到核实中，已有记录不标记待复核）、`REJECTED`、`USER_REJECTED`、`USER_REJECTION_NOT_SAVED`（玩家选择了「改为本机校准」，但这一选择没能写入 `state.json`）、`INTERNAL`。撤销或隔离后同一区服、同一版本随即重新开始校准时，该令牌与被拒校准码的记录一并保留，直到点击「清空校准进度」或下一次绑定成功。令牌之外的细节（异常类型、路径）只保留在本机，不写入报告 |
 | `rejected_candidates` | 因矛盾或撤销而被拒绝的校准码数量。矛盾记录跨重启保留，点击「清空校准进度」时清空 |
-| `user_rejected` | 用户已在「其他方式」中选择「改为本机校准」。在点击「清空校准进度」之前，该区服与版本不再获取、导入或绑定任何共享校准，本机校准不受影响。该标志与矛盾记录分开存储，不计入 `rejected_candidates` |
+| `user_rejected` | 用户已在「其他方式」中选择「改为本机校准」。在点击「清空校准进度」之前，该区服与版本不再获取、导入或绑定任何共享校准，本机校准不受影响。该标志与矛盾记录分开存储，不计入 `rejected_candidates`。选择没能保存时（`last_refusal` 为 `USER_REJECTION_NOT_SAVED`），它只在采集服务本次运行期间有效，卡片提供「重试保存」；「清空校准进度」无法改写 `state.json` 时，该标志保持不变，操作以可重试的 `calibration.discard.shared_records` 报告失败 |
 | `recheck` | 1.4.0 起，缺省为 null。表示已有可用档案时仍读取索引的那次检查：`last_utc` 为读取时刻，`status` 与 `last_fetch_status` 采用同一套取值，`reason` 说明为何允许读取——`SHARED_IN_USE`（在用的是其他玩家分享的校准，仓库可能已撤回它）或 `QUEUE_INFERRED_IN_USE`（在用的档案按排本推断匹配，能识别服务器报文的校准码比它更准）。使用随包档案或能识别服务器报文的本机档案时不读索引，该字段保持 null；非排本共享档案已完整记录过一次且判据全部通过时，校准结束后续核对，同样不再读取 |
 
 ## 10. 常见故障排查表
@@ -1113,22 +1162,22 @@ opcode 与负载字节。
 | `ERR_BAD_REQUEST`，`field = adapter_id` | 无法确定游戏流量所在网卡；或所选网卡不在 Npcap 的设备列表中（例如 PPPoE 拨号连接，或 Npcap 未绑定的网卡；自动采集同样如此，不改开其他网卡），此时自动跟随按每秒一次的轮询重试，同一网卡连续 3 次仍不在列表中之后改为每 30 秒重试一次；其间游戏流量所在的推荐网卡换成另一张时，下一次轮询即改用新网卡重试。自动采集只在所选网卡已被列出、却打不开时改用其他网卡（§4） | 在诊断页手动选择一张网卡 |
 | 捕获诊断页显示「正在监听另一张网卡」 | 自动采集的所选网卡已被列出但打不开，正在监听另一张网卡（页面依据：采集运行中、`network_path.capture_open_failures > 0`、正在读取的网卡不是推荐网卡、没有测得游戏连接就在正在读取的网卡上，且网卡列表是在当前路径下重新读到的，§4）；其间可能记录不到导随。游戏在该网卡上建立连接时，会话在约 1 秒内重建并重试 | 一般稍等即可；持续如此时在「网卡选择」中指定游戏使用的网卡 |
 | `capture.start.adapter_candidates_unavailable` | 所有候选网卡都已列出，却没有一张能打开（多为 Npcap 未绑定这些网卡）。可用网卡不超过 8 张时它们都已试过，捕获诊断页不再提供网卡选择，改为提示 Npcap 未能打开任何网卡；超过 8 张时只试了其中一部分，页面仍提供网卡选择 | 点击「重新检测网卡」；仍然如此时以 WinPcap 兼容模式重新安装 Npcap 并重新启动本软件 |
-| 适配器列表为空 | Npcap 服务未启动，或权限不足 | 检查 `npcap` 服务，并以管理员身份运行一次 |
+| 适配器列表为空 | 系统的网卡清单读取失败（列表来自 Windows 的网卡清单，与 Npcap 无关，§0） | 查看本机诊断日志，确认 Windows 网络服务正常后点击「重新检测网卡」；仍为空时重新启动本软件 |
 | `packets_observed` 持续为 0 | 适配器选择有误，或游戏流量经由另一张网卡（例如 VPN 虚拟网卡） | 在适配器列表中改选，并确认游戏连接所在的网卡 |
 | `profile.status = NONE`，`game.install_path_readable = false`，`region = UNKNOWN` | 无法读取游戏安装路径。0.2.1 及更早版本在客户端由管理员身份的启动器拉起时必然出现 | 升级至 0.2.2 及以上；仍无法读取时，请确认游戏仍在运行、且游戏所在磁盘已分配盘符。提权运行对此没有帮助：路径取自内核进程表，本就不需要额外权限 |
 | `packets_observed` 增长但无记录产生 | 协议档案未达到 `VERIFIED`，触发 fail-closed | 查看诊断页的 `profile_status`，此时只能手工补录 |
 | `packets_dropped` 持续增长 | CPU 占用过高，或队列容量过小 | 提高 `capture.queue_capacity`，并关闭其他抓包工具 |
 | `state = FAILED` 且 `last_error_code` 非空 | 监视器致命错误（见 §7），或适配器被拔出、禁用 | 查看日志中的 `monitor_trace`，随后重新调用 `StartCapture` |
 | 开始监听时返回 `ERR_INTERNAL`（`details.monitor = START_FAILED`） | 与 Npcap 无关的启动失败：网卡的数据链路类型不受支持、读取线程未能启动、Oodle 初始化失败等 | 查看本机诊断日志；不需要重装 Npcap。游戏仍在运行时，自动跟随依次等待 30、60、120、240 秒后重试，此后每 5 分钟重试一次；游戏退出后间隔复位，手动开始监听不受此等待限制 |
-| 记录全部为 `INTERRUPTED` | 采集服务频繁重启，或抓包被反复中断 | 查看日志中的 `PROCESS_RESTART` 事件 |
+| 记录全部为 `INTERRUPTED` | 采集服务频繁重启，或抓包被反复中断 | 查看日志中 `startup/database_ready` 的 `recovered_runs` 与 `closed_sessions`；被恢复的记录在数据库的 `run_events` 中带 `PROCESS_RESTART` 事件 |
 | 通关后仍停在待确认：国服或国际服导随通关了，记录却以 `UNKNOWN` 收尾并标记待复核 | 副本内没有收到通关结算，或结算到达时这一场没有处于副本中的记录 | 在开始下一次监听之前导出脱敏诊断报告（两个计数只在下一次监听开始时归零），查看 `counters`：`duty_clear_signals = 0` 表示这一类副本没有发来结算，或游戏更新改变了它的形状（[protocol-profile-format.md](protocol-profile-format.md) §12.3）；`duty_clear_signals` 大于 `duty_clear_completions` 表示结算来了，但到达时没有导随记录处于副本中，例如这一场的进本没有被记录，或该次结算来自非导随的副本。日志中这一场附近的 `protocol/duty_clear_signal` 的 `state_before` 与 `run_id` 可确认是哪一种（§8）。两种情况都可按 [live-validation-guide.md](live-validation-guide.md) §4.1 取证后提交 |
 | 游戏在运行但 `ffxiv_running = false` | 正在等待选择记录对象（`game_selection_required = true`，候选见 `game_processes`，§3）；或游戏以 `ffxiv_dx11` / `ffxiv` 之外的进程名运行；或游戏运行在另一个 Windows 会话中（另一个账户，或同一用户的另一个会话，§3） | 在总览或捕获诊断页的「记录对象」卡片中选择游戏窗口。`StartCapture.process_id` 只接受已锁定的客户端，不能用来指定其他进程；进程名不同的客户端不受支持；其他 Windows 会话中的客户端不会被记录，须在运行游戏的同一会话中使用本软件 |
 
 ## 11. 用户可自行做的边界核对
 
-核对项目参见 [privacy-boundary.md](privacy-boundary.md) §9。诊断页直接展示其中的关键项：
-`monitor_type`、`injected_hook_enabled`、监听端口数（恒为 0）、`oodle_mode` 与
-`reads_game_executable`。出站连接不再标注为恒为 0。本软件默认会发出的请求是获取共享校准与更新检查，
+核对项目参见 [privacy-boundary.md](privacy-boundary.md) §9。以 `--maintainer-tools` 启动时，捕获诊断页的维护者区域展示
+其中的关键项 `monitor_type`、`injected_hook_enabled`、`oodle_mode` 与 `reads_game_executable`；设置页"关于"常驻显示是否读取游戏程序文件。
+监听端口数（恒为 0）只见于脱敏报告的 `boundary.listening_ports`。出站连接不再标注为恒为 0。本软件默认会发出的请求是获取共享校准与更新检查，
 脱敏报告的 `boundary.outbound` 如实给出二者的开关状态（设置项与 `MR_DISABLE_SHARED_FETCH` /
 `MR_DISABLE_UPDATE_CHECK`），以及本进程最近一次实际发出请求的时间与结果（§9.6）。用户自行启用在线语音后，另有
 `boundary.outbound.online_speech` 记录的语音合成请求（[privacy-boundary.md](privacy-boundary.md) §8.3）；

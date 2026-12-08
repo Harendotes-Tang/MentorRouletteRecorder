@@ -78,10 +78,12 @@ Item {
     implicitHeight: fieldHeight + (hint.length > 0 ? 6 + hintText.implicitHeight : 0)
 
     Behavior on labelProgress {
+        id: labelBehavior
         enabled: root.animated && root.duration > 0 && root.presentable
         NumberAnimation { id: labelMove; duration: root.duration; easing.type: Easing.OutCubic }
     }
     Behavior on markProgress {
+        id: markBehavior
         enabled: root.animated && root.markDuration > 0 && root.presentable
         NumberAnimation {
             id: markMove
@@ -89,6 +91,20 @@ Item {
             // Pops with a little overshoot, leaves without one.
             easing.type: root.shownValid ? Easing.OutBack : Easing.InCubic
             easing.overshoot: 2.2
+        }
+    }
+    // Disabling a Behavior alone leaves its running animation going; the
+    // still states put the label and the mark at their end at once.
+    StateGroup {
+        states: State {
+            when: !labelBehavior.enabled
+            PropertyChanges { root.labelProgress: root.floated ? 1 : 0 }
+        }
+    }
+    StateGroup {
+        states: State {
+            when: !markBehavior.enabled
+            PropertyChanges { root.markProgress: root.shownValid ? 1 : 0 }
         }
     }
 
@@ -100,9 +116,18 @@ Item {
         color: root.focused ? root.focusFillColor : root.fillColor
         border.color: root.frameColor
         border.width: root.focused ? root.focusBorderWidth : root.borderWidth
-        Behavior on color { enabled: root.animated && root.presentable; ColorAnimation { duration: root.duration } }
-        Behavior on border.color { enabled: root.animated && root.presentable; ColorAnimation { duration: root.duration } }
-        Behavior on border.width { enabled: root.animated && root.presentable; NumberAnimation { duration: root.duration } }
+        Behavior on color { id: fillTint; enabled: root.animated && root.presentable; ColorAnimation { duration: root.duration } }
+        Behavior on border.color { id: borderTint; enabled: root.animated && root.presentable; ColorAnimation { duration: root.duration } }
+        Behavior on border.width { id: borderGrow; enabled: root.animated && root.presentable; NumberAnimation { duration: root.duration } }
+        states: State {
+            when: !fillTint.enabled && !borderTint.enabled && !borderGrow.enabled
+            PropertyChanges {
+                target: frame
+                color: root.focused ? root.focusFillColor : root.fillColor
+                border.color: root.frameColor
+                border.width: root.focused ? root.focusBorderWidth : root.borderWidth
+            }
+        }
     }
 
     // The label travels between its resting place and the caption line; it
@@ -121,7 +146,15 @@ Item {
             const caption = root.fieldHeight * 0.16
             return resting + (caption - resting) * root.labelProgress
         }
-        Behavior on color { enabled: root.animated && root.presentable; ColorAnimation { duration: root.duration } }
+        Behavior on color { id: labelTint; enabled: root.animated && root.presentable; ColorAnimation { duration: root.duration } }
+        states: State {
+            when: !labelTint.enabled
+            PropertyChanges {
+                labelText.color: root.shownValid && root.tintWhenValid ? root.validColor
+                    : root.focused ? root.focusBorderColor
+                    : root.floated ? root.floatLabelColor : root.labelColor
+            }
+        }
     }
 
     Text {

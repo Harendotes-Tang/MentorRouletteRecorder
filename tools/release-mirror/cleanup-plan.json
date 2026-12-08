@@ -5,247 +5,247 @@
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/setuptools-83.0.0",
       "expected_sha": "ac21b7147bf83528fe2134cc79a8fb408fc86bf1",
-      "merge_anchor": "6bf1b18bd76a7ce8f91bb559e01e5639e1d8337e"
+      "merge_anchor": "13eb93b62cc82da757e9017de56a5e9d408d9ca3"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/codex/gitcode-mirror-fallback",
       "expected_sha": "b47043a0dbd871cf5af8ced63ba1d36b41e9e089",
-      "merge_anchor": "b47043a0dbd871cf5af8ced63ba1d36b41e9e089"
+      "merge_anchor": "7f3ff776e336fbea8fe738c4c2b8916e04af60db"
     },
     {
       "repo": "MentorRecorder-Calibrations",
       "ref": "refs/heads/codex/gitcode-actions-mirror",
       "expected_sha": "077f9717654e8b38aee00cd31649a63a93c8d812",
-      "merge_anchor": "3f505bc51a72b9d88d238c299f3b409db7209005"
+      "merge_anchor": "ae0452e02b1d778adee1effa1e68afdd5cacac93"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/src/Collector/multi-f1afb4641d",
       "expected_sha": "6e30d53c5a45684258c4d47ca48887f1f98fe057",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/numpy-2.5.3",
       "expected_sha": "651aba8fa2081e970a986a4de53e29f93e3dbcf7",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/setuptools-84.0.0",
       "expected_sha": "5fdfee96e7bc440b84fefbc49db015dec58cceff",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/pyinstaller-6.22.3",
       "expected_sha": "540d72523e2428608767426ff55030c9ae66d7f0",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/github_actions/actions/setup-node-7.1.0",
       "expected_sha": "0d4fcce4b57a5f8509bbf058c7978d078e2f46db",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/github_actions/actions/upload-artifact-7.0.2",
       "expected_sha": "a8ed14cb86af9b90aa3270e7c7dca0c19c1591b0",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/numpy-2.5.3",
       "expected_sha": "b5eca93ce68e691aa6ede027ec2a3ed68ff2486c",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/pyinstaller-6.22.3",
       "expected_sha": "b536699751d824913216fd563d996556fa433179",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/setuptools-84.0.0",
       "expected_sha": "2b758479f179c35ae80f66d6f98a0bcf5f2c0c8d",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/tests/Collector.IntegrationTests/JsonSchema.Net-9.4.1",
       "expected_sha": "54900b3363170f1d2e9004c8664b1b81a1f65504",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/src/Collector/multi-478c29cb6e",
       "expected_sha": "096fef7f5587ca46cbab98ed0c9ee05a3b604e60",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/src/Collector/SixLabors.Fonts-3.2.0",
       "expected_sha": "b4801de5366a74afd7a0e80b3e85ce6c1ceba075",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/src/Collector/multi-9560ed536c",
       "expected_sha": "fc6f77f835832194ace981dcb0d5b6f09cc5c709",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/src/Collector/System.Security.Cryptography.Xml-10.0.12",
       "expected_sha": "09a08ffaabf217fc45b292866544ad3b690eb7fd",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/tests/Collector.IntegrationTests/multi-ac7f895426",
       "expected_sha": "3f30c078f2ed57e36be0f513ae36466bc823dbc2",
-      "discard_anchor": "afdb03816f879c3e1143a129e11020170433699e"
+      "discard_anchor": "eea503f4b83c19f62242d197d58002077f2ad472"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/fix/dependabot-scan-overlap",
       "expected_sha": "0d3cc14d6a496c7bf22d88d6205364a76de51798",
-      "merge_anchor": "ee7e4d7a436021f5e79bce3f243a5bbeb9652841"
+      "merge_anchor": "58a7cc5c0b2316350f21fe3910390c0c5addb4e4"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/github_actions/actions/setup-dotnet-6.1.0",
       "expected_sha": "cdb4ac9055ddc97821400584c032d753aa3e2ce2",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/github_actions/actions/setup-python-7.1.0",
       "expected_sha": "1f65c751239280534144be3005484de80bb808cb",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/github_actions/jurplel/install-qt-action-4.5.0",
       "expected_sha": "8279d13c578c9873e173e60fd6ef37af641ae508",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/src/Collector/Machina.FFXIV-2.4.8.2",
       "expected_sha": "9de6945fe37fa0e805609f97e1fea13b7b06b113",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/src/Collector/Machina.FFXIV-2.4.8.3",
       "expected_sha": "f5a761ebc5f7d1b3c9ac02ccf401d16a7b3f3e71",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/src/Collector/Microsoft.Data.Sqlite-10.0.14",
       "expected_sha": "5700dd0d2b14b45fe47a0593dd95c5e371ed1df7",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/src/Collector/Microsoft.Data.Sqlite-10.0.15",
       "expected_sha": "644f411bbd255ee8b1b547aa31a966736c052c3f",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/src/Collector/SQLitePCLRaw.bundle_e_sqlite3-3.0.5",
       "expected_sha": "b585a37c9ae3715cc4bacbd582307bc3f285b30e",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/src/Collector/System.Security.Cryptography.Xml-11.0.0",
       "expected_sha": "e30b128886e89d729a9a9d3ec37bdcd85ee84be8",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/tests/Collector.IntegrationTests/JsonSchema.Net-7.4.0",
       "expected_sha": "b569b999f2d54169d34a4c20cd27a44d9ae8be27",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/tests/Collector.IntegrationTests/JsonSchema.Net-9.6.0",
       "expected_sha": "576c5f26f6583223d655e0a8aa50581406e3dde9",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/tests/Collector.IntegrationTests/multi-45d74c8809",
       "expected_sha": "5d60a4c4f3e72eddd23d0b8f9f1dabd59305138e",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/nuget/tests/Collector.IntegrationTests/multi-5166f76c5a",
       "expected_sha": "28c6d27a20b6f1fe7a32aecfbd8df7725bf8d176",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/certifi-2026.10.23",
       "expected_sha": "7339079d14200c09d578901abcdd00482a966cb6",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/numpy-2.5.4",
       "expected_sha": "b7acc7645c985b7e21cd4d486a65c0639c73316c",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/onnxruntime-1.32.0",
       "expected_sha": "c516b4b2b5cf92f09d49be8cbf4e35e3b7f24f3a",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/pillow-13.0.0",
       "expected_sha": "62012abb2aa41056aabf4890c8a02bc43a5e497c",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/pyinstaller-hooks-contrib-2026.10",
       "expected_sha": "ab70e0a7a3ecf8da1f212230873c6647c6410de1",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/pyinstaller-hooks-contrib-2026.9",
       "expected_sha": "8a210b73765394dd0586e7fdb90798787a1a1824",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/setuptools-84.1.0",
       "expected_sha": "0ce271c45125e657dfa60930929c4ee4dffe14ee",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/LocalAiOcr/setuptools-84.2.1",
       "expected_sha": "776aa8c6d23db62a790c60fd51d926a6e9626d92",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     },
     {
       "repo": "MentorRouletteRecorder",
       "ref": "refs/heads/dependabot/pip/tools/numpy-2.5.4",
       "expected_sha": "29083ea296f4a06e0ceb7d6d529da1591606cced",
-      "discard_anchor": "144c2537bbb8ce071842fc93f35c77c9c0b801d8"
+      "discard_anchor": "3e03afcaf8f964a6a5061d878e8329f7050ae74b"
     }
   ],
   "tags": [

@@ -578,7 +578,10 @@ def _check_account(submitted: _Issue, account: Any) -> tuple:
         return None, Result(REFUSED, ACCOUNT_NOT_PERSONAL, issue=number)
     if not isinstance(account, dict) or not _positive_int(account.get("id")):
         return None, Result(ERROR, ACCOUNT_LOOKUP_FAILED, issue=number)
-    if account["id"] != submitted.user_id:
+    # A deleted author shows as "ghost", an old account every deleted submitter would share: its
+    # submission is not accepted, as its author can no longer be confirmed (audit 2026-12-06, N1-3).
+    if account["id"] != submitted.user_id or repo_index.is_deleted_account(submitted.user_id, submitted.login) \
+            or repo_index.is_deleted_account(account["id"], account.get("login")):
         return None, Result(REFUSED, ACCOUNT_MISMATCH, issue=number)
     if account.get("type") != "User":
         return None, Result(REFUSED, ACCOUNT_NOT_PERSONAL, issue=number)

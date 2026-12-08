@@ -3,8 +3,8 @@
 // ---------------------------------------------------------------------------
 // IBackend implementation on top of the Named Pipe client.
 //
-// Without a running Collector every request fails with a clear
-// "Collector 未连接" message.
+// Without a connected Collector every request fails at once, unsent, with
+// 「后台服务尚未连接。」 (IpcClient::send).
 // ---------------------------------------------------------------------------
 
 #include "IBackend.h"

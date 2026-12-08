@@ -76,9 +76,33 @@ Item {
     property int playedCount: 0
     property var pendingChange: null
     property int generation: 0
+    property int discardedCaptureGeneration: -1
     property int finishesDue: 0
 
     signal finished()
+
+    // ShaderEffectSource captures its item as an opaque root. Flattening a
+    // partially transparent ancestor also changes overlapping children's
+    // alpha. Let Qt composite that subtree normally and draw just the rings.
+    function opaqueItemTree(item: Item): bool {
+        for (let node = item; node; node = node.parent) {
+            if (node.opacity < 1)
+                return false
+        }
+        return true
+    }
+    readonly property bool canReplaceSource: source !== null && source.visible
+            && opaqueItemTree(source) && opaqueItemTree(root)
+    onCanReplaceSourceChanged: {
+        if (!canReplaceSource) {
+            // The live page is visible now. Reinstating its older screenshot
+            // would make a reveal run backwards after the opacity recovers.
+            discardedCaptureGeneration = generation
+            const current = root.frame as HaloFrame
+            if (current)
+                current.grab = null
+        }
+    }
 
     function canPlay() {
         return root.animated && root.supported && root.presentable && root.width > 0 && root.height > 0
@@ -87,23 +111,22 @@ Item {
 
     /// Returns whether a halo was started.
     function play(x, y) {
-        root.finish()
-        if (!root.canPlay())
+        const generation = root.finish()
+        if (generation !== root.generation || !root.canPlay())
             return false
-        root.show(null, x, y)
-        return true
+        return root.show(null, x, y)
     }
 
     /// Returns whether a halo may follow (the capture was requested); either way
     /// change() is applied exactly once and finished() follows.
     function reveal(change, x, y) {
-        root.finish()
-        if (!root.canPlay() || !root.source || !root.source.visible) {
-            change()
-            root.finishLater()
+        const generation = root.finish()
+        if (generation !== root.generation || !root.canPlay() || !root.source || !root.source.visible) {
+            root.changeWithoutHalo(change)
             return false
         }
-        const generation = ++root.generation
+        if (!root.canReplaceSource)
+            return root.applyAndShow(change, generation, null, x, y)
         root.pendingChange = change
         // Device pixels, so the old frame stays sharp on a scaled display.
         const ratio = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
@@ -113,48 +136,66 @@ Item {
                 return
             captureWait.stop()
             root.pendingChange = null
-            change()
-            if (root.canPlay())
-                root.show(result, x, y)
-            else
-                root.finishLater()
+            root.applyAndShow(change, generation, result, x, y)
         }, size)
         if (!requested) {
             root.pendingChange = null
-            change()
-            root.finishLater()
+            root.changeWithoutHalo(change)
             return false
         }
         captureWait.restart()
         return true
     }
 
+    // The callback may cancel this request or replace it with a newer one.
+    function applyAndShow(change, generation, grab, x, y) {
+        let started = false
+        try {
+            change()
+            if (generation === root.generation && root.canPlay())
+                started = root.show(grab, x, y)
+            return started
+        } finally {
+            if (!started)
+                root.finishLater()
+        }
+    }
+
+    function changeWithoutHalo(change) {
+        try {
+            change()
+        } finally {
+            root.finishLater()
+        }
+    }
+
     /// Ends a halo now; a change still waiting for its capture is applied.
     function finish() {
         captureWait.stop()
-        root.generation += 1
+        const generation = ++root.generation
         const change = root.pendingChange
         root.pendingChange = null
-        if (change) {
-            change()
-            // That reveal ends here without a halo.
-            root.finishLater()
-        }
         root.dropFrame()
+        // Release the previous frame before a host callback can install its own.
+        if (change)
+            root.changeWithoutHalo(change)
+        return generation
     }
 
-    // finished() for a reveal that drew no halo, after the caller has returned
-    // (a host may connect to the signal right after calling reveal()).
+    // Defer completion until after a start, capture, or finish has unwound.
+    // A finished handler is then free to start its own frame.
     // Counted, because Qt.callLater runs a function once however often it is queued.
     function finishLater() {
         root.finishesDue += 1
         Qt.callLater(root.emitFinished)
     }
     function emitFinished() {
-        while (root.finishesDue > 0) {
-            root.finishesDue -= 1
+        // A finished handler can start another reveal. Its own callLater must
+        // get a new turn, even when reduced motion completes it immediately.
+        const due = root.finishesDue
+        root.finishesDue = 0
+        for (let i = 0; i < due; ++i)
             root.finished()
-        }
     }
 
     function dropFrame() {
@@ -164,23 +205,25 @@ Item {
         root.frame = null
         item.stopAndHide()
         item.destroy()
-        root.finished()
+        root.finishLater()
     }
 
     function show(grab, x, y) {
         const generation = root.generation
-        const item = frameComponent.createObject(root, { grab: grab, centerX: x, centerY: y })
-        if (!item) {
-            root.finishLater()
-            return
-        }
-        root.playedCount += 1
-        root.frame = item
+        // The source may also have faded while the grab or change() was pending.
+        const usableGrab = root.discardedCaptureGeneration === generation ? null : grab
+        const item = frameComponent.createObject(root, { grab: usableGrab, centerX: x, centerY: y })
+        if (!item)
+            return false
         item.done.connect(function() {
             if (generation === root.generation && root.frame === item)
                 root.dropFrame()
         })
-        item.start()
+        root.frame = item
+        root.playedCount += 1
+        if (root.frame === item)
+            item.start()
+        return true
     }
 
     onAnimatedChanged: if (!root.animated) root.finish()
@@ -276,13 +319,16 @@ Item {
         ShaderEffectSource {
             id: liveContent
             anchors.fill: parent
-            sourceItem: root.source ? root.source : blank
+            sourceItem: root.canReplaceSource ? root.source : blank
             live: true
-            hideSource: false
+            // The shader replaces the page while visible. Drawing the original
+            // as well would composite translucent pixels over themselves.
+            hideSource: frame.visible && root.canReplaceSource && halo.status !== ShaderEffect.Error
             visible: false
         }
 
         ShaderEffect {
+            id: halo
             anchors.fill: parent
             blending: true
 
@@ -298,7 +344,7 @@ Item {
             property real edgeFade: root.edgeFade
             property real darkMode: root.dark ? 1 : 0
             property real swapFrames: frame.grab ? 1 : 0
-            property real hasSource: root.source ? 1 : 0
+            property real hasSource: root.canReplaceSource ? 1 : 0
             property color ring0: root.ring0
             property color ring1: root.ring1
             property color ring2: root.ring2

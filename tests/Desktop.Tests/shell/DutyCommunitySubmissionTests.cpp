@@ -35,6 +35,7 @@ private Q_SLOTS:
     void communityLinksAndSourceUpdatesReadPlainly();
     void communityRefusedSaveIsOfferedBack();
     void communityAuthorWithdrawsPublishedEntries();
+    void aMacroCountsItsLinesAsTheCollectorDoes();
 public:
     Q_INVOKABLE void rememberUrl(const QUrl &url) { opened << url; }
     QList<QUrl> opened;
@@ -727,20 +728,26 @@ void DutyCommunitySubmissionTests::communityRefusedSaveIsOfferedBack()
     QCOMPARE(textOf("dutyCommunityEditorTitle"), title);
     QVERIFY(!field("dutyCommunityRefusedSave"));
 
-    // Saved by an older version with U+200B in the title: the body changes, the title stays.
-    QVariantMap older = qmlList(dialog->property("localRows")).at(1).toMap();
+    // A macro saved by an older version with U+200B in its title: the body changes, the title
+    // stays as it was and is not refused (a reminder's title is derived from its body instead,
+    // audit 2026-12-06 R2b-4). 打完道谢 is a macro.
+    QVariantMap older = qmlList(dialog->property("localRows")).at(2).toMap();
     QVariantMap olderContent = qmlMap(older.value(contentKey));
-    olderContent.insert(QStringLiteral("title"), QStringLiteral("a") + QChar(0x200B) + QStringLiteral("b"));
+    QCOMPARE(olderContent.value(QStringLiteral("type")).toString(), QStringLiteral("macro"));
+    const QString hidden = QStringLiteral("a") + QChar(0x200B) + QStringLiteral("b");
+    olderContent.insert(QStringLiteral("title"), hidden);
     older.insert(contentKey, olderContent);
     QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, older)));
     QQuickItem *editor = field("dutyCommunityEditor");
     QQuickItem *body = field("dutyCommunityEditorBody");
     QVERIFY(editor && body);
+    QCOMPARE(textOf("dutyCommunityEditorTitle"), hidden);
     QSignalSpy saved(editor, SIGNAL(saved(QVariant)));
-    body->setProperty("text", QStringLiteral("edited body"));
+    body->setProperty("text", QStringLiteral("/p edited body"));
     QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
     QCOMPARE(saved.count(), 1);
     QVERIFY(!field("dutyCommunityEditorTitleProblem"));
+    QCOMPARE(qmlMap(qmlMap(saved.at(0).at(0)).value(contentKey)).value(QStringLiteral("title")).toString(), hidden);
 
     QVariant sentence;
     QVERIFY(QMetaObject::invokeMethod(dialog, "statusText", Q_RETURN_ARG(QVariant, sentence),
@@ -834,6 +841,82 @@ void DutyCommunitySubmissionTests::communityAuthorWithdrawsPublishedEntries()
     QCOMPARE(qmlMap(submission->property("twins")).value(idOf(1)).toMap().value(QStringLiteral("kind")).toString(),
              QStringLiteral("withdrawn"));
     QVERIFY(shows("dutyCommunitySubmission", "选中的内容都已从共享库撤回，不能再投稿。"));
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// R2b-1 (audit 2026-12-06): a macro's lines are counted as the Collector counts them when it copies
+// or publishes one, every line. An edited macro is saved without the empty lines after its last
+// line, so 15 lines typed with a final line break read 「15 / 15 行」, copy and are submitted. One
+// saved earlier with that break reads 16 lines, as 投稿 says, and a one-line /p message followed by
+// a break is not offered as a chat message, which the Collector would refuse.
+void DutyCommunitySubmissionTests::aMacroCountsItsLinesAsTheCollectorDoes()
+{
+    const auto s = [](const char *text) { return QString::fromUtf8(text); };
+    const auto contentKey = QStringLiteral("content");
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    QObject *submission = dialog->findChild<QObject *>(QStringLiteral("dutyCommunitySubmission"));
+    QVERIFY(submission);
+    const auto textOf = [&](const char *name) {
+        QQuickItem *shown = scene.item(QString::fromLatin1(name), true);
+        return shown ? shown->property("text").toString() : QStringLiteral("<not shown>");
+    };
+    const auto rowOf = [&](const QString &id) {
+        for (const QVariant &row : qmlList(dialog->property("localRows")))
+            if (qmlMap(qmlMap(row).value(contentKey)).value(QStringLiteral("id")).toString() == id) return qmlMap(row);
+        return QVariantMap();
+    };
+    QStringList fifteen;
+    for (int line = 1; line <= 15; ++line) fifteen << QStringLiteral("/p line %1").arg(line);
+    const QString macro = fifteen.join(u'\n');
+    const QVariantMap thanks = qmlList(dialog->property("localRows")).at(2).toMap();
+    const QString id = qmlMap(thanks.value(contentKey)).value(QStringLiteral("id")).toString();
+    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, thanks)));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorBody"), true));
+    scene.item(QStringLiteral("dutyCommunityEditorBody"), true)->setProperty("text", macro + QStringLiteral("\n\n"));
+    QTRY_COMPARE(textOf("dutyCommunityEditorLines"), s("15 / 15 行"));
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
+    QTRY_COMPARE(qmlMap(rowOf(id).value(contentKey)).value(QStringLiteral("body")).toString(), macro);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, id)));
+    QTRY_COMPARE(textOf("dutyCommunityLineCount"), s("15 / 15 行"));
+    auto *clipboard = QGuiApplication::clipboard();
+    const QString savedText = clipboard->text();
+    const auto restoreClipboard = qScopeGuard([&] { clipboard->setText(savedText); });
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityCopy")));
+    QTRY_COMPARE(dialog->property("copiedKey").toString(), id + QStringLiteral("macro"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "submitRows", Q_ARG(QVariant, QVariant(QStringList{id}))));
+    QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("submit"));
+    QCOMPARE(rowIds(submission->property("submittable")), QStringList{id});
+
+    // Saved by an older version with the break, and a one-line message with one.
+    QVERIFY(scene.click(QStringLiteral("dutyCommunitySubmissionCancel")));
+    QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("view"));
+    QVariantList rows = qmlList(dialog->property("localRows"));
+    const auto withBody = [&](const QString &entry, const QString &body) {
+        for (qsizetype index = 0; index < rows.size(); ++index) {
+            QVariantMap row = qmlMap(rows.at(index));
+            QVariantMap content = qmlMap(row.value(contentKey));
+            if (content.value(QStringLiteral("id")).toString() != entry) continue;
+            content.insert(QStringLiteral("body"), body);
+            row.insert(contentKey, content);
+            rows.replace(index, row);
+        }
+    };
+    const QString hello = QStringLiteral("00000000-0000-4000-8000-000000000005"); // 等动画, a macro of duty 4
+    withBody(id, macro + QLatin1Char('\n'));
+    withBody(hello, s("/p 大家好\n"));
+    dialog->setProperty("localRows", rows);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "pickScope", Q_ARG(QVariant, QStringLiteral("all"))));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, id)));
+    QTRY_COMPARE(textOf("dutyCommunityLineCount"), s("16 / 15 行"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, hello)));
+    QTRY_COMPARE(textOf("dutyCommunityLineCount"), s("2 / 15 行"));
+    QVERIFY(!scene.item(QStringLiteral("dutyCommunityCopyChat"), true));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "submitRows", Q_ARG(QVariant, QVariant(QStringList{id}))));
+    QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("submit"));
+    QCOMPARE(qmlMap(qmlMap(qmlMap(submission->property("plan")).value(QStringLiteral("problems"))).value(id))
+                 .value(QStringLiteral("kind")).toString(), QStringLiteral("lines"));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

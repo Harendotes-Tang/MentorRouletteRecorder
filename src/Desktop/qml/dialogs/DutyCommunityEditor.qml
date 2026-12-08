@@ -185,16 +185,20 @@ ColumnLayout {
     }
 
     // Only a macro's title and the body are required (Design: 必填只有两项); a problem puts the
-    // cursor where it is. A reminder stores its first sentence as the title the Collector requires;
-    // left with its body as it was, it keeps the title it has (one an older version let its author
-    // write), so saving it unchanged changes nothing.
+    // cursor where it is. A reminder stores its first sentence as the title the Collector requires,
+    // derived again at every save, also when only other fields changed, so the stored title always
+    // comes from the body, never from one an older version let its author write (audit 2026-12-06,
+    // R2b-2). A body that leaves no title (nothing but zero-width or refused characters) is an
+    // empty body, as the Collector refuses it (R2b-5). An edited macro is saved without the empty
+    // lines after its last line (Scope.macroText), so the lines the form counts are the ones the
+    // Collector counts (R2b-1); left as it was, the body is saved unchanged.
     function save() {
         refusal = ""
-        const sameBody = body.text === row.content.body.replace(/\r\n/g, "\n")
-        const title = macro ? titleField.text
-            : sameBody && String(row.content.title).trim() ? row.content.title : Scope.reminderTitle(body.text)
+        const stored = row.content.body.replace(/\r\n/g, "\n")
+        const text = body.text === stored || !macro ? body.text : Scope.macroText(body.text)
+        const title = macro ? titleField.text : Scope.reminderTitle(text)
         titleMissing = macro && title.trim().length === 0
-        bodyMissing = body.text.trim().length === 0
+        bodyMissing = text.trim().length === 0 || (!macro && title.length === 0)
         // The Collector holds a field to the character rule only when its value changes, so an
         // entry saved or published before the rule can still be edited (audit 2026-11-26 RC-6).
         // A reminder's title is its body's first sentence without the characters the Collector
@@ -202,7 +206,7 @@ ColumnLayout {
         const titleChanged = title !== row.content.title
         titleProblem = !macro || !titleChanged || Match.validText(title, false)
             ? "" : qsTr("标题里有看不见的特殊字符，请删掉后重新输入")
-        bodyProblem = bodyLimitProblem(body.text, body.text !== row.content.body.replace(/\r\n/g, "\n"))
+        bodyProblem = bodyLimitProblem(text, text !== stored)
         // An edited BOSS / 阶段 becomes the boss, which the Collector holds to 80 characters.
         let stageValue = loadedStage
         if (stageChoice === "custom")
@@ -227,7 +231,7 @@ ColumnLayout {
         const jobsChanged = macro && jobs.join(",") !== loadedJobs
         const updated = Object.assign({}, item, {
             type: type, title: title,
-            body: body.text === item.body.replace(/\r\n/g, "\n") ? item.body : body.text,
+            body: text === stored ? item.body : text,
             content_id: dutyId, region: regionKey, language: store.languageKeys[language.currentIndex],
             boss: stageChanged ? stageValue.trim() : item.boss, phase: stageChanged ? "" : item.phase,
             game_version: versionChanged ? store.versionValue(versionFrom, versionTo) : keptVersion,
@@ -376,6 +380,7 @@ ColumnLayout {
                 Layout.fillHeight: true
                 Layout.minimumHeight: 120
                 macro: editor.macro
+                savedText: editor.row ? editor.row.content.body.replace(/\r\n/g, "\n") : ""
                 problem: editor.bodyMissing
                 placeholderText: editor.macro ? qsTr("一行一条指令，例如：/p 大家好 <se.1>") : qsTr("写下这个副本要注意的事")
                 Connections {
@@ -478,12 +483,13 @@ ColumnLayout {
                             width: Math.max(dutyBox.width, 320)
                             padding: 6
                             // Card 32 (Dropdown): the panel grows out of its top edge under the
-                            // field and fades out toward it; while it fades it takes no input.
+                            // field. It closes at once, as StyledComboBox's list does: a Popup
+                            // still fading out takes every press inside its outline, so a click on
+                            // what the panel covered would be lost.
                             transformOrigin: dutyPlacement.above ? Popup.BottomRight : Popup.TopRight
                             modal: false
                             dim: false
-                            enter: MotionDropdownEnter { animated: Theme.motion }
-                            exit: MotionDropdownExit { animated: Theme.motion }
+                            enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
                             // Rows resolve top to bottom once the list stands where it opens
                             // (`rowsShown`); rows a scroll or a search brings in later stand at once.
                             property bool rowsShown: false
@@ -746,11 +752,12 @@ ColumnLayout {
                             property PopupPlacement placement: PopupPlacement { id: stagePlacement; anchor: stage; popup: stageHints }
                             width: stage.width
                             padding: 4
+                            // Grows out of the field; it closes at once, so a click on what the
+                            // hints covered is not taken by a list still fading out.
                             transformOrigin: stagePlacement.above ? Popup.Bottom : Popup.Top
                             modal: false
                             dim: false
-                            enter: MotionDropdownEnter { animated: Theme.motion }
-                            exit: MotionDropdownExit { animated: Theme.motion }
+                            enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                             onAboutToShow: {
                                 sync()

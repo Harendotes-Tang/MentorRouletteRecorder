@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QImage>
@@ -155,7 +156,7 @@ class CandidateReviewTests : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        QVERIFY(mrtest::registerSourceQmlComponents());
+        QVERIFY(mrtest::registerSourceQml({"components", "pages"}));
     }
 
     void mockResearchWhitelistMatchesCurrentCandidateDeclarations()
@@ -378,6 +379,38 @@ ApplicationWindow {
             QVERIFY(!frame.isNull());
             QVERIFY(frame.save(QDir(screenshotDir).filePath(QStringLiteral("candidate-policy-512-synthetic.png"))));
         }
+    }
+
+    // Audit 2026-12-02 K4-3: the packet pager's page number is drawn in the figure face of the
+    // app's other numbers, not the default face its probe would otherwise take.
+    void thePacketPageNumberUsesTheFigureFace()
+    {
+        mr::MockBackend backend;
+        backend.setCandidateFixture();
+        mr::AppController controller(&backend, nullptr);
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("App"), &controller);
+        engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 1100; height: 800; visible: true
+    color: Theme.surface
+    readonly property string figureFamily: Theme.figureFamily
+    CandidateReviewPage { anchors.fill: parent; showPackets: true }
+})", QUrl());
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root != nullptr, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(window);
+        auto *number = findVisualItem(window->contentItem(), QStringLiteral("candidatePacketPageNumber"));
+        QVERIFY(number);
+        QTRY_VERIFY(number->isVisible());
+        const QString family = root->property("figureFamily").toString();
+        QVERIFY(!family.isEmpty());
+        QCOMPARE(number->property("font").value<QFont>().family(), family);
     }
 
     void delayedOrdinarySettingsReplyPreservesNewCandidateConsent()

@@ -26,10 +26,8 @@ Button {
         menuContent.parent = menuViewport.contentItem
         menuContent.width = Qt.binding(function() { return menuViewport.width })
     }
-    // Open until the panel starts to leave: during its exit (motion/MotionDropdownExit) it
-    // is still visible but disabled, the chevron already turns back, and a click on the
-    // button opens it again instead of being lost.
-    readonly property bool menuShowing: popup.visible && popup.enabled
+    // The panel has no exit (see the Popup), so it is open exactly while it is visible.
+    readonly property bool menuShowing: popup.visible
     // The chosen entry's place in the panel's list, from the top: the button's text rolls
     // up to a choice further down and down to one further up (motion/MotionValueRoll).
     // A button whose text is not one entry of a list keeps 0 and rolls up.
@@ -106,9 +104,9 @@ Button {
             source: Lucide.source("chevron-down", Theme.eorzea ? Theme.gold : Theme.textSecondary)
             sourceSize: Qt.size(24, 24)
             // Card 32's chevron (motion/MotionChevron): half a turn through "pointing left"
-            // in ~200 ms, back as soon as the panel starts to leave.
+            // in ~200 ms, back as soon as the panel closes; unseen it is at its angle at once.
             rotation: control.menuShowing ? 180 : 0
-            Behavior on rotation { enabled: Theme.motion; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.OutCubic } }
+            Behavior on rotation { enabled: Theme.motion && control.visible && control.windowActive; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.OutCubic } }
         }
     }
     Timer { id: rollHold; interval: 100 }
@@ -140,12 +138,11 @@ Button {
         modal: false
         dim: false
         // UI Moments 08, card 32: grows out of the button's edge (below it, right edges
-        // aligned) while fading in; shrinks back toward it while fading out. During the
-        // exit the panel is disabled (MotionDropdownExit): its rows cannot be chosen again
-        // and the wheel reaches what lies beneath. `enabled` stays unbound for that.
+        // aligned) while fading in. It closes at once, as StyledComboBox's list does: a
+        // Popup still fading out takes every press inside its outline, so a click on what
+        // the panel covered would be lost. `enabled` stays unbound: MotionDropdownEnter sets it.
         transformOrigin: placement.above ? Popup.BottomRight : Popup.TopRight
         enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
-        exit: MotionDropdownExit { animated: Theme.motion; duration: Theme.motionControl }
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         onAboutToShow: {
             placement.place(implicitHeight)
@@ -154,11 +151,9 @@ Button {
             if (Theme.motion)
                 rowRevealWindow.restart()
         }
-        // As it starts to show, not once the entrance has played: see DateField. Qt emits
-        // this again when the panel is reopened during its exit.
+        // As it starts to show, not once the entrance has played: see DateField.
         onVisibleChanged: if (visible && control.menuContent) control.menuContent.forceActiveFocus(Qt.PopupFocusReason)
-        // As it starts to leave, not once the exit has played: keys reach the button at
-        // once, and a press outside that put the focus elsewhere is not overridden later.
+        // As it closes, the keys go back to the button.
         onAboutToHide: if (control.visible) control.forceActiveFocus(Qt.PopupFocusReason)
         background: Rectangle {
             id: panelFrame

@@ -182,7 +182,7 @@ public sealed partial class LiveProtocolPipeline
     /// played during the wait is replayed as entry and exit only and ends unknown. Only the exact
     /// signal is kept (<see cref="DutyClearSignal"/>), under the same bounds as everything else.
     ///
-    /// So are the two CN duty-start contents (<see cref="DutyStartSignal"/>), by the same rule:
+    /// So are the two duty-start contents (CN and GLOBAL, <see cref="DutyStartSignal"/>), by the same rule:
     /// without them a duty that commenced during the wait is replayed without its commencement,
     /// and the next live remaining-time report decides it was joined in progress (audit
     /// 2026-10-20, D1-1). A remaining-time report right behind another kept start signal is not

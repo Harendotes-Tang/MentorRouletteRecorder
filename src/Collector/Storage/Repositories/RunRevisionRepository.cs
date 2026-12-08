@@ -228,10 +228,11 @@ public sealed class RunRevisionRepository
     /// <para>
     /// Every other user correction is a confirming revision when it cleared <c>pending_review</c> (true → false)
     /// or filled a blank job, duty or entry kind or an UNKNOWN result, and overruled nothing the software
-    /// recorded (<see cref="RunMutationRules.OverrulesTheRecord(bool, IReadOnlyList{RunFieldChange})"/>). The
+    /// recorded (<see cref="RunMutationRules.OverrulesTheRecord(bool, bool, IReadOnlyList{RunFieldChange})"/>). The
     /// latest confirming revision decides: the run is confirmed when it is in force (not undone). Character and
-    /// region moves change only <c>profile_id</c> / <c>region</c> and confirm nothing; deletion and restore have
-    /// kinds of their own and system revisions another actor, so neither confirms.
+    /// region moves change only <c>profile_id</c> / <c>region</c> and confirm nothing; a correction that moves an
+    /// automatic run's recognised region overrules it, so it confirms nothing either, whatever else it answers;
+    /// deletion and restore have kinds of their own and system revisions another actor, so neither confirms.
     /// </para>
     /// </summary>
     /// <param name="revisions">The run's revisions, oldest first; <c>UserCorrection</c> marks actor USER, kind CORRECT.</param>
@@ -269,7 +270,11 @@ public sealed class RunRevisionRepository
     {
         var wasPending = changes.Any(change =>
             change.Field == RunFields.PendingReview && Equals(change.OldValue, true));
-        return changes.Any(IsConfirmingChange) && !RunMutationRules.OverrulesTheRecord(wasPending, changes);
+        // The diff does not say whose region it was. Reading every region change as overruling is right for
+        // an automatic run and costs nothing for the others: a hand-entered or imported run's region moves
+        // only in a move revision, which carries no confirming change (audit 2026-12-06, L1-1).
+        return changes.Any(IsConfirmingChange) &&
+            !RunMutationRules.OverrulesTheRecord(wasPending, regionRecognised: true, changes);
     }
 
     /// <summary>

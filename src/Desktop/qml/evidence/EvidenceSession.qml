@@ -174,18 +174,27 @@ QtObject {
 
     // ----------------------------------------------------- readability --
     // 报文 never arriving, or decode failures outrunning them: stop and export.
-    // The Collector starts recording at the title screen, where the game holds
-    // no connection and nothing can arrive (review K4-1). The 60 s therefore run
-    // from the first status that counts a TCP connection of the game
+    // The Collector starts recording at the title screen, where the game's own
+    // traffic has no connection yet and nothing can arrive (review K4-1). The 60 s
+    // therefore run from the first status that counts a TCP connection of the game
     // (GetStatus.capture.network_path), never from the start of the recording;
-    // an unmeasured path (null counts) starts nothing.
+    // an unmeasured path (null counts) starts nothing. At the title screen the
+    // client already holds web connections (23 to port 443 and 3 to port 80,
+    // measured 2026-12-06), which are not the game's traffic: a Collector that
+    // counts the game's own connections (game_traffic_connections, null when the
+    // table was not read) decides by them, and an older one, which leaves the field
+    // out, by every connection (audit 2026-12-06, K4-1). The total still has to be
+    // above zero, so a game that talks only to a local proxy stays unmeasured.
     readonly property bool gameConnected: {
         const path = Runtime.app.captureStatus.network_path
         if (!path)
             return false
         const total = Number(path.ipv4_connections || 0) + Number(path.ipv6_connections || 0)
                       - Number(path.loopback_connections || 0)
-        return total > 0
+        if (path.game_traffic_connections === undefined)
+            return total > 0
+        return typeof path.game_traffic_connections === "number" && path.game_traffic_connections > 0
+               && total > 0
     }
     // Date.now() of that first status in this round; 0 while there has been none.
     property real connectedSince: 0

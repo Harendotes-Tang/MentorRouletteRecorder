@@ -35,7 +35,10 @@ Rectangle {
     // Glides only once it has rested on a cell while shown.
     property bool settled: false
     readonly property bool gliding: glide.running
-    readonly property bool glides: animated && duration > 0 && settled && shown
+    // A minimised window stops a glide too (hiding the plate already does, through `settled`).
+    readonly property bool presentable: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
+    readonly property bool glides: animated && duration > 0 && settled && shown && presentable
 
     // Edges the plate left from and is heading to, and how far each edge has gone.
     // Plain values set by retarget(), never bound to the targets.

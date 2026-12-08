@@ -3,7 +3,9 @@
 // where the 2026-12-02 audit found it did not (X2-1 to X2-5, R2a-6, R2b-1): capture status
 // fields and tokens, the job's role group, catalogue references on refusals, tie-breaks, and the
 // 提醒与宏 actions a mock run reaches - submission refusals, file import, the GitHub account
-// actions and the source update in "keep" mode. MockBackendTests.cpp holds the older checks.
+// actions and the source update in "keep" mode; since the 2026-12-06 audit also every Run key
+// against the schema (J-2), the trend calendar's fallback (J-1) and network_path's game traffic
+// count (K4-1). MockBackendTests.cpp holds the older checks.
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
@@ -14,13 +16,17 @@
 
 #include <algorithm>
 
+#include <QDate>
+#include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTest>
+#include <QTimeZone>
 
 namespace {
 
@@ -47,6 +53,47 @@ QString refusalKey(mr::MockBackend &backend, const QString &type, const QJsonObj
     });
     QTest::qWaitFor([&] { return done; }, 3000);
     return key;
+}
+
+/// The property names $defs/<name> of contracts/ipc-v1.schema.json declares; empty when the
+/// schema cannot be read.
+QSet<QString> declaredProperties(const char *name)
+{
+    QFile schema(QStringLiteral(MR_SOURCE_DIR "/contracts/ipc-v1.schema.json"));
+    if (!schema.open(QIODevice::ReadOnly))
+        return {};
+    const QStringList keys = QJsonDocument::fromJson(schema.readAll()).object()
+                                 .value(QStringLiteral("$defs")).toObject()
+                                 .value(QLatin1String(name)).toObject()
+                                 .value(QStringLiteral("properties")).toObject().keys();
+    return QSet<QString>(keys.cbegin(), keys.cend());
+}
+
+/// The keys of \a object that \a declared does not hold, sorted.
+QStringList undeclaredKeys(const QJsonObject &object, const QSet<QString> &declared)
+{
+    QStringList extra;
+    for (const QString &key : object.keys())
+        if (!declared.contains(key))
+            extra.append(key);
+    return extra;
+}
+
+/// Every run QueryRuns lists, deleted ones included, page by page.
+QJsonArray everyListedRun(mr::MockBackend &backend)
+{
+    QJsonArray runs;
+    for (int page = 1; page <= 50; ++page) {
+        const QJsonArray items = ask(backend, QStringLiteral("QueryRuns"),
+                                     {{QStringLiteral("filter"), QJsonObject{{QStringLiteral("include_deleted"), true}}},
+                                      {QStringLiteral("page"), page}, {QStringLiteral("page_size"), 200}})
+                                     .payload.value(QStringLiteral("items")).toArray();
+        if (items.isEmpty())
+            break;
+        for (const auto &item : items)
+            runs.append(item);
+    }
+    return runs;
 }
 
 /// One DutyCommunity action; its whole answer.
@@ -115,23 +162,48 @@ private Q_SLOTS:
             QVERIFY(error.toObject().value(QStringLiteral("code")).toString() != QLatin1String("E_UNKNOWN_OPCODE"));
     }
 
-    // X2-3: $defs/Run and $defs/JobStatsRow have no role_group; the Desktop derives it from the
-    // job, as against the Collector, and a job correction records no role_group change.
-    void runsAndJobRowsCarryNoRoleGroup()
+    // K4-1 parity (audit 2026-12-06): the reading behind 无法确定网卡 carries the game's own
+    // traffic count the Collector now sends, and nothing $defs/NetworkPath does not declare.
+    void networkPathCountsTheGamesOwnTraffic()
     {
         mr::MockBackend backend;
-        const auto noGroup = [](const QJsonArray &rows) {
-            return std::ranges::none_of(rows, [](const QJsonValue &row) {
-                return row.toObject().contains(QStringLiteral("role_group"));
-            });
+        backend.setAdapterUndetermined(true);
+        const Answer status = ask(backend, QStringLiteral("GetCaptureStatus"));
+        QVERIFY(status.ok);
+        const QJsonObject path = status.payload.value(QStringLiteral("network_path")).toObject();
+        const QSet<QString> declared = declaredProperties("NetworkPath");
+        QVERIFY(!declared.isEmpty());
+        QVERIFY2(undeclaredKeys(path, declared).isEmpty(), qPrintable(undeclaredKeys(path, declared).join(u',')));
+        QVERIFY(path.value(QStringLiteral("game_traffic_connections")).isDouble());
+        QVERIFY(path.value(QStringLiteral("game_traffic_connections")).toInt()
+                <= path.value(QStringLiteral("ipv4_connections")).toInt());
+    }
+
+    // X2-3 / J-2 (audit 2026-12-06): $defs/Run is additionalProperties: false, so every key of
+    // every listed run is one the schema declares - checked against the schema itself, not a
+    // list of known offenders. The seeded runs carried the prototype's duty_level and
+    // duty_expansion, which hid DutyCatalog::enrich's join behind the mock's own values.
+    // $defs/JobStatsRow has no role_group either; the Desktop derives it from the job, as
+    // against the Collector, and a job correction records no role_group change.
+    void runsCarryOnlyTheDeclaredRunFields()
+    {
+        mr::MockBackend backend;
+        const QSet<QString> declared = declaredProperties("Run");
+        QVERIFY(declared.contains(QStringLiteral("run_id")));
+        const auto onlyDeclared = [&declared](const QJsonArray &runs) {
+            QStringList extra;
+            for (const auto &run : runs)
+                for (const QString &key : undeclaredKeys(run.toObject(), declared))
+                    if (!extra.contains(key))
+                        extra.append(key);
+            return extra.join(u',');
         };
-        const Answer seeded = ask(backend, QStringLiteral("QueryRuns"),
-                                  {{QStringLiteral("filter"), QJsonObject{}}, {QStringLiteral("page"), 1},
-                                   {QStringLiteral("page_size"), 200}});
-        QVERIFY(seeded.ok);
-        QVERIFY(!seeded.payload.value(QStringLiteral("items")).toArray().isEmpty());
-        QVERIFY(noGroup(seeded.payload.value(QStringLiteral("items")).toArray()));
-        QVERIFY(noGroup(backend.jobStats({})));
+        const QJsonArray seeded = everyListedRun(backend);
+        QVERIFY(seeded.size() > 71);
+        QVERIFY2(onlyDeclared(seeded).isEmpty(), qPrintable(onlyDeclared(seeded)));
+        QVERIFY(std::ranges::none_of(backend.jobStats({}), [](const QJsonValue &row) {
+            return row.toObject().contains(QStringLiteral("role_group"));
+        }));
 
         const QString id = QStringLiteral("11111111-1111-4111-8111-111111111111");
         QJsonObject run = autoRun(id, QStringLiteral("COMPLETED"), true);
@@ -142,11 +214,83 @@ private Q_SLOTS:
                                       {QStringLiteral("changes"), QJsonObject{{QStringLiteral("job_id"), 24}}},
                                       {QStringLiteral("reason"), QString::fromUtf8("核对")}});
         QVERIFY2(corrected.ok, qPrintable(corrected.code + QLatin1Char(' ') + corrected.message));
-        const Answer after = ask(backend, QStringLiteral("QueryRuns"),
-                                 {{QStringLiteral("filter"), QJsonObject{}}, {QStringLiteral("page"), 1},
-                                  {QStringLiteral("page_size"), 200}});
-        QVERIFY(noGroup(after.payload.value(QStringLiteral("items")).toArray()));
+        const QJsonArray after = everyListedRun(backend);
+        QCOMPARE(after.size(), 1);
+        QVERIFY2(onlyDeclared(after).isEmpty(), qPrintable(onlyDeclared(after)));
         QVERIFY(!QJsonDocument(corrected.payload).toJson().contains("role_group"));
+    }
+
+    // J-1 (audit 2026-12-06): RequestParsers.TrendTimeZone. Left out, the legacy UTC days; null,
+    // the display zone SetDisplayTimeZone holds; an id the zone database does not know, or a
+    // blank one, the display zone with time_zone_unresolved, never a refusal. The mock refused
+    // such an id with a sentence of its own, so no mock-backed screen could show the answer the
+    // Collector gives. Only a value of the wrong shape is refused.
+    void trendTimeZoneFallsBackToTheDisplayZoneLikeTheCollector()
+    {
+        mr::MockBackend backend;
+        QJsonObject run = autoRun(QStringLiteral("11111111-1111-4111-8111-111111111111"), QStringLiteral("COMPLETED"), true);
+        // 00:30 on 2 September in Singapore, still 1 September in UTC.
+        run.insert(QStringLiteral("matched_at_utc"), QStringLiteral("2026-09-01T16:30:00.000Z"));
+        run.insert(QStringLiteral("entered_at_utc"), QStringLiteral("2026-09-01T16:31:00.000Z"));
+        run.insert(QStringLiteral("ended_at_utc"), QStringLiteral("2026-09-01T16:50:00.000Z"));
+        run.insert(QStringLiteral("duration_ms"), 1140000.0);
+        backend.resetRuns({run});
+        const QString singapore = QStringLiteral("Asia/Singapore");
+        QVERIFY(ask(backend, QStringLiteral("SetDisplayTimeZone"), {{QStringLiteral("time_zone"), singapore}}).ok);
+
+        const auto request = [](const QJsonValue &zone) {
+            QJsonObject payload{{QStringLiteral("filter"), QJsonObject{}},
+                                {QStringLiteral("trend_granularity"), QStringLiteral("day")}};
+            if (!zone.isUndefined())
+                payload.insert(QStringLiteral("trend_time_zone"), zone);
+            return payload;
+        };
+        const auto trend = [&](const QJsonValue &zone) {
+            const Answer answer = ask(backend, QStringLiteral("GetDashboardStats"), request(zone));
+            return answer.ok ? answer.payload.value(QStringLiteral("trend")).toObject() : QJsonObject();
+        };
+        const auto bucketOn = [](const QJsonObject &series, const QString &key, const QString &value) {
+            for (const auto &bucket : series.value(QStringLiteral("buckets")).toArray())
+                if (bucket.toObject().value(key).toString() == value)
+                    return bucket.toObject();
+            return QJsonObject();
+        };
+
+        const QJsonObject utc = trend(QJsonValue(QJsonValue::Undefined));
+        QCOMPARE(utc.value(QStringLiteral("buckets")).toArray().size(), 30);
+        QVERIFY(!bucketOn(utc, QStringLiteral("start_utc"), QStringLiteral("2026-09-01T00:00:00.000Z")).isEmpty());
+        QCOMPARE(bucketOn(utc, QStringLiteral("start_utc"), QStringLiteral("2026-09-01T00:00:00.000Z"))
+                     .value(QStringLiteral("completed_count")).toInt(), 1);
+        for (const auto &bucket : utc.value(QStringLiteral("buckets")).toArray())
+            QVERIFY(!bucket.toObject().contains(QStringLiteral("start_day")));
+
+        const QJsonObject display = trend(QJsonValue(QJsonValue::Null));
+        QCOMPARE(display.value(QStringLiteral("buckets")).toArray().size(), 30);
+        QVERIFY(!display.contains(QStringLiteral("time_zone_unresolved")));
+        for (const auto &value : display.value(QStringLiteral("buckets")).toArray()) {
+            const QJsonObject bucket = value.toObject();
+            const QDate day = QDate::fromString(bucket.value(QStringLiteral("start_day")).toString(), Qt::ISODate);
+            QVERIFY(day.isValid());
+            QCOMPARE(bucket.value(QStringLiteral("start_utc")).toString(),
+                     day.startOfDay(QTimeZone(singapore.toUtf8())).toUTC().toString(Qt::ISODateWithMs));
+        }
+        QCOMPARE(bucketOn(display, QStringLiteral("start_day"), QStringLiteral("2026-09-02"))
+                     .value(QStringLiteral("completed_count")).toInt(), 1);
+        QCOMPARE(bucketOn(display, QStringLiteral("start_day"), QStringLiteral("2026-09-01"))
+                     .value(QStringLiteral("completed_count")).toInt(), 0);
+        QCOMPARE(trend(singapore), display);
+
+        for (const QString &unknown : {QStringLiteral("Mars/Olympus_Mons"), QStringLiteral(" ")}) {
+            QJsonObject fallback = trend(unknown);
+            QCOMPARE(fallback.value(QStringLiteral("time_zone_unresolved")).toBool(), true);
+            fallback.remove(QStringLiteral("time_zone_unresolved"));
+            QCOMPARE(fallback, display);
+        }
+
+        QCOMPARE(refusalKey(backend, QStringLiteral("GetDashboardStats"), request(42)),
+                 QStringLiteral("ipc.field.not_string"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("GetDashboardStats"), request(QString(101, QLatin1Char('a')))),
+                 QStringLiteral("ipc.field.too_long"));
     }
 
     // X2-4: the refusals the Collector words from its catalogue come with that sentence and its

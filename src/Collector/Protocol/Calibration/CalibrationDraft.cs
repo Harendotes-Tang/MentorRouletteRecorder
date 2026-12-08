@@ -1102,7 +1102,6 @@ public sealed partial record CalibrationDraft(
     private static DateTimeOffset RequestAt(FinderPairHit pair) =>
         pair.ReplyAtUtc - TimeSpan.FromMilliseconds(pair.ReplyTMs - pair.RequestTMs);
 
-    /// <summary>True for a shape some single capture session saw more than <see cref="MaxCandidateOccurrences"/> times (C-4).</summary>
     /// <summary>The part of the snapshot's overflow that a draft on <paramref name="template"/> reads (<see cref="DecidingOverflow(int, IReadOnlyDictionary{string, int}, IReadOnlyDictionary{ushort, int}, IEnumerable{FinderPairHit}, bool)"/>).</summary>
     internal static int DecidingOverflow(CalibrationSnapshot snapshot, CalibrationTemplate template) =>
         DecidingOverflow(snapshot.OverflowCount, snapshot.OverflowSources, snapshot.PopOverflow, snapshot.Pairs,
@@ -1110,7 +1109,9 @@ public sealed partial record CalibrationDraft(
 
     /// <summary>
     /// Owner 2026-12-04. The overflow that voids the draft's claims: the total less what fell out of tables
-    /// no decision here reads. The opcode counts and the evidence-wide job violations only feed the report.
+    /// no decision here reads. The lifetime opcode counts and the evidence-wide job violations only feed the
+    /// report; the per-session counts behind the frequency gates do not, and count
+    /// (<see cref="CalibrationOverflowSource.SessionOpcodes"/>, audit 2026-12-06, C2-1).
     /// On a template whose reply is the pop, the draft reads pop samples only of an opcode some request pair
     /// has as its reply; samples another opcode lost - ordinary traffic in the pop's shape, refused thousands
     /// of times - change nothing it decides, until a pair names that opcode as a reply, when they count
@@ -1128,6 +1129,7 @@ public sealed partial record CalibrationDraft(
         return Math.Max(0, total - reportOnly - unreadPops);
     }
 
+    /// <summary>True for a shape some single capture session saw more than <see cref="MaxCandidateOccurrences"/> times (C-4).</summary>
     private static bool TooFrequent(CalibrationSnapshot snapshot, PacketDirection direction, ushort opcode) =>
         snapshot.FrequentOpcodes.Contains((direction, opcode));
 
@@ -1570,7 +1572,7 @@ public sealed partial record CalibrationDraft(
                 // Keep the wire kind for older clients. A load observed on this
                 // connection does not establish a login or a relogin.
                 kind = "login";
-                label = CollectorTexts.CalibrationEventLogin();
+                label = CollectorTexts.CalibrationEventZoneLoad();
             }
             else if (cluster.TerritoryHits.FirstOrDefault(hit => territoryOpcode is null || hit.Opcode == territoryOpcode)
                      is { DutyName: not null } other)

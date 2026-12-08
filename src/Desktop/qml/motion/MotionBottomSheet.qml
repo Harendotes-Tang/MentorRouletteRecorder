@@ -82,14 +82,22 @@ Item {
         return true
     }
 
-    // Esc asks to close the open sheet; the sheet takes the keyboard focus
-    // while open so Esc reaches it (its content's own keys come first). Esc
-    // on a closed sheet goes on to the parent.
+    // Esc asks to close the open sheet. Opening moves the keyboard focus into
+    // the sheet's body, a focus scope: to the content item that declares
+    // `focus: true`, or to the body itself, so the content's own keys come
+    // first and Esc then reaches the sheet. Closing hands a focus still inside
+    // the body back to the trigger (to the sheet without one). Esc on a closed
+    // sheet goes on to the parent.
     Keys.onEscapePressed: event => { event.accepted = root.requestClose() }
 
     Component.onCompleted: { progress = open ? 1 : 0; _ready = true }
     onOpenChanged: {
-        if (open) root.forceActiveFocus()
+        if (open)
+            body.forceActiveFocus()
+        else if (body.activeFocus && trigger.visible)
+            trigger.forceActiveFocus()
+        else if (body.activeFocus)
+            root.forceActiveFocus()
         rise.stop(); fall.stop()
         if (!_ready || !animated || !presentable) {
             progress = open ? 1 : 0
@@ -121,6 +129,7 @@ Item {
         // Trigger, under the scrim like the rest of the page.
         Rectangle {
             id: trigger
+            objectName: "motionSheetTrigger"
             visible: root.showTrigger
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
@@ -129,7 +138,8 @@ Item {
             height: Math.max(22, Math.round(root.height * 0.12))
             radius: 8
             color: press.pressed ? Qt.darker(root.triggerColor, 1.12) : root.triggerColor
-            activeFocusOnTab: visible
+            // Out of the Tab chain under the open sheet, where Space does nothing.
+            activeFocusOnTab: visible && !root.open
             Accessible.role: Accessible.Button
             Accessible.name: root.triggerText
             Accessible.onPressAction: root.requestOpen()
@@ -188,7 +198,9 @@ Item {
                     color: root.handleColor
                 }
 
-                Item {
+                // A focus scope, so content that declares `focus: true` keeps
+                // it when the open sheet takes the keyboard focus.
+                FocusScope {
                     id: body
                     x: 0
                     y: root.showHandle ? 14 : 8
@@ -236,6 +248,15 @@ Item {
                                         } else if (root.open) {
                                             bubble.pop = 1
                                         }
+                                    }
+                                    // Hidden or with motion switched off mid-pop: full size at once.
+                                    function onAnimatedChanged() { bubble.settle() }
+                                    function onPresentableChanged() { bubble.settle() }
+                                }
+                                function settle() {
+                                    if (popIn.running && (!root.animated || !root.presentable)) {
+                                        popIn.stop()
+                                        bubble.pop = 1
                                     }
                                 }
                                 SequentialAnimation {

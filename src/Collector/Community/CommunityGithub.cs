@@ -39,7 +39,7 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
     internal async Task<JsonObject> RequestAsync(string action, JsonObject payload, CancellationToken cancellationToken,
         CommunityLibrary? library = null)
     {
-        if (transport is null && Environment.GetEnvironmentVariable("MR_DISABLE_DUTY_COMMUNITY") == "1"
+        if (transport is null && CommunityLibrary.KillSwitchSet(Environment.GetEnvironmentVariable)
             && action is not ("cancel" or "sign_out"))
             return Result("offline");
         cancellationToken.ThrowIfCancellationRequested();

@@ -1621,7 +1621,8 @@ public sealed class CaptureControllerTests : IDisposable
 
     /// <summary>
     /// The periodic ingress line is what a session that recorded nothing is diagnosed from
-    /// afterwards, so it carries every loss that makes a session stop counting as evidence.
+    /// afterwards, so it carries every loss that makes a session stop counting as evidence and the
+    /// connection counts the MIDSTREAM hint is chosen from.
     /// </summary>
     [Fact]
     public void TheIngressLogLineCarriesDamagedDirectionsAndQueueDrops()
@@ -1636,7 +1637,10 @@ public sealed class CaptureControllerTests : IDisposable
             ProcessUptime = () => TimeSpan.FromMilliseconds(Interlocked.Read(ref elapsedMs)),
         });
         controller.Start();
-        Source.IngressCounters = CaptureIngressCounters.Empty with { DamagedGameDirections = 3 };
+        Source.IngressCounters = CaptureIngressCounters.Empty with
+        {
+            DamagedGameDirections = 3, Handshakes = 5, GameConnections = 4, GameConnectionsNow = 2,
+        };
         Interlocked.Add(ref elapsedMs, CaptureController.IngressLogIntervalMs);
         controller.Poll();
         controller.Stop();
@@ -1646,6 +1650,9 @@ public sealed class CaptureControllerTests : IDisposable
             text => text.Contains("\"ingress_stats\"", StringComparison.Ordinal));
         Assert.Contains("\"damaged_game_directions\":3", line, StringComparison.Ordinal);
         Assert.Contains("\"queue_dropped\":0", line, StringComparison.Ordinal);
+        Assert.Contains("\"handshakes\":5", line, StringComparison.Ordinal);
+        Assert.Contains("\"game_connections\":4", line, StringComparison.Ordinal);
+        Assert.Contains("\"game_connections_now\":2", line, StringComparison.Ordinal);
     }
 
     /// <summary>

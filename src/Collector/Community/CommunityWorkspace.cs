@@ -181,6 +181,14 @@ internal sealed class CommunityWorkspace(CommunityRepository repository, Communi
                 if (!JsonNode.DeepEquals(basis[key], local[key]))
                     draft[key] = local[key]?.DeepClone();
             }
+            // A reminder's title is its body's first sentence. Merged on its own it could put the player's body under
+            // the author's new title, so once the player changed either, the title follows the merged body; a copy
+            // the player left alone keeps the source's (audit 2026-12-06, R1-1). A macro keeps its typed title.
+            var untouched = JsonNode.DeepEquals(basis["body"], local["body"]) && JsonNode.DeepEquals(basis["title"], local["title"]);
+            if (!untouched && CommunityContent.String(draft, "type", 8) == "reminder" &&
+                draft["body"] is JsonValue merged && merged.TryGetValue<string>(out var body) &&
+                CommunityContent.ReminderTitle(body) is { Length: > 0 } title)
+                draft["title"] = title;
             var adoptedLinks = repository.SourceLinks(localId, tx) ?? basis["links"];
             links = MergeLinks(Strings(adoptedLinks), Strings(local["links"]), offered);
         }

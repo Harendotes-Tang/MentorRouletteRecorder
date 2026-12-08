@@ -100,6 +100,17 @@ $summary = ($statements[$start..($statements.Count - 1)] | ForEach-Object {{ $_.
         self.assertEqual(1, completed.returncode, completed.stdout)
         self.assertNotIn(READY_LINE, completed.stdout)
 
+    def test_the_capture_status_line_is_printed_only_when_its_gate_ran(self):
+        # M-5 (audit 2026-12-06): with -SkipGate live-capture-status the summary still printed
+        # LIVE_CAPTURE_STATUS = VERIFIED_POP_TO_EXIT in green, although nothing had asserted it.
+        status = "LIVE_CAPTURE_STATUS       = VERIFIED_POP_TO_EXIT"
+        self.assertIn(status, self.run_summary().stdout)
+        self.assertIn(status, self.run_summary(skipped=("listener-check",)).stdout)
+        completed = self.run_summary(skipped=("live-capture-status",))
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertNotIn("VERIFIED_POP_TO_EXIT", completed.stdout)
+        self.assertIn("live-capture-status", completed.stdout)
+
 
 @unittest.skipUnless(os.name == "nt", "Windows verification script")
 class VerifyStaticAnalysisStepTests(unittest.TestCase):

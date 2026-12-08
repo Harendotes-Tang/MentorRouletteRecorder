@@ -253,7 +253,7 @@ pwsh -NoProfile -File scripts/package.ps1 -Configuration Release -Verify
 - 感谢シーヴ协助国际服的采证测试。
 - [Machina.FFXIV](https://github.com/ravahn/machina) 提供流量捕获与解码，[Npcap](https://npcap.com/) 提供抓包驱动，
   [Qt](https://www.qt.io/) 提供桌面界面框架，[Lucide](https://lucide.dev/) 提供操作图标。
-- SQUARE ENIX 的职业、职能、副本图标及游戏译名根据
+- SQUARE ENIX 的职业、职能、副本与状态效果图标，以及副本、职业与状态效果的游戏内名称，根据
   [FINAL FANTASY XIV Materials Usage License](https://support.na.square-enix.com/rule.php?id=5382&tag=authc)用于非商业分发。
   来源与本机替换方式见[游戏图标许可说明](src/Desktop/resources/icons/LICENSE-NOTE.md)。
 

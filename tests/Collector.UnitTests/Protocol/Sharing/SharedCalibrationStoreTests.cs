@@ -471,7 +471,8 @@ public sealed class SharedCalibrationStoreTests : IDisposable
         Assert.Null(inert.LastFetch(Region.Cn, Build, Template));
         Assert.False(inert.RecordContradiction(Region.Cn, Build, Template, Template, "session-a", T0).Persisted);
         Assert.False(inert.IsRejected(Region.Cn, Build, Template, Template));
-        Assert.False(inert.ClearRejections(Region.Cn, Build));
+        // Nothing is ever on record, so a clear leaves nothing standing: 清空校准进度 does not report a failure for it.
+        Assert.True(inert.ClearRejections(Region.Cn, Build));
         Assert.Equal(SharedPublication.Unknown, inert.Publication(Region.Cn, Build, Template));
         Assert.Empty(inert.RevokedCodes(Region.Cn, Build));
     }

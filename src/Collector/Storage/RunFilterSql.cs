@@ -75,8 +75,10 @@ public static class RunFilterSql
     /// History sorting anchors an archival day to the first instant of that day in the 显示时区
     /// (<see cref="Domain.Time.DisplayTimeZone"/>, through <see cref="DisplayZoneSqlFunctions.DayStart"/>)
     /// only within the query; game/source facts stay null. Following the computer's zone it is the
-    /// local midnight SQLite's <c>'utc'</c> modifier gave. Trends independently retain their UTC
-    /// calendar-day grouping above.
+    /// local midnight SQLite's <c>'utc'</c> modifier gave. Trends do not use this anchor: a trend
+    /// request that names its calendar (<c>trend_time_zone</c>, which the Desktop sends) is cut from
+    /// <see cref="HistoryInstant"/> and <see cref="HistorySourceDay"/> in that zone, and only a
+    /// request without one keeps the UTC calendar days of <see cref="HistoryDateExpression"/>.
     /// </summary>
     public static string HistorySortDateExpression =>
         "COALESCE(" + HistoryInstant + ", " + DisplayZoneSqlFunctions.DayStart + "((" + HistorySourceDay + ")))";

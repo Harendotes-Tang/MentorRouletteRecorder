@@ -56,18 +56,26 @@ Item {
     }
 
     onActiveChanged: {
-        tinting.stop()
         if (!animated || !presentable) {
-            tint = active ? 1 : 0
+            finishTint()
             return
         }
+        tinting.stop()
         tinting.to = active ? 1 : 0
         tinting.duration = active ? activateDuration : releaseDuration
         tinting.easing.type = active ? Easing.OutCubic : Easing.InOutQuad
         tinting.start()
     }
     NumberAnimation { id: tinting; target: root; property: "tint" }
-    onAnimatedChanged: if (!animated) { tinting.stop(); tint = active ? 1 : 0 }
+    // Without motion or while hidden the tint is at its end colour at once.
+    function finishTint() {
+        tinting.stop()
+        tint = active ? 1 : 0
+    }
+    onAnimatedChanged: if (!animated) finishTint()
+    onPresentableChanged: if (!presentable) finishTint()
+    // Stopped, the disc rests unturned, as it is drawn with `animated` false.
+    onMovingChanged: if (!moving) spin = 0
     // The disc is painted in `metal`, which follows `tint`, `color` and `activeColor`.
     onMetalChanged: disc.requestPaint()
 

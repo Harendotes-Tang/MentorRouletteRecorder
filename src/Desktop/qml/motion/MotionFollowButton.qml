@@ -16,7 +16,9 @@ import QtQuick
 // it has taken effect, so its binding on `following` stays in place. Return
 // is left to the host (a dialog's default button), like Qt's Button.
 // A host that does not bind `following` sets `autoToggle: true` and the button
-// flips itself. Give the instance an `Accessible.name` if the label is not enough.
+// flips itself. Assistive technology reads the pill as `accessibleName` (the
+// visible label by default); set it if the label is not enough (an
+// `Accessible.name` on the instance would name the root, not the focused pill).
 //
 // Departure from the card: the video cross-fades the whole pill, label
 // included; here the label rolls instead (MotionKit never fades text that is
@@ -32,6 +34,9 @@ Item {
     property bool autoToggle: false
     // Ring drawn around the pill while it has the keyboard focus.
     property color focusColor: "#8ab4f8"
+    // What assistive technology calls the pill; its checked state says
+    // whether the viewer follows.
+    property string accessibleName: label
     property alias font: fontProbe.font
 
     property color accentColor: "#e9a8dc"        // "Follow" pill
@@ -83,8 +88,17 @@ Item {
     }
 
     Behavior on grade {
+        id: gradeBehavior
         enabled: root.plays
         NumberAnimation { id: gradeMotion; duration: root.duration; easing.type: Easing.OutCubic }
+    }
+    // Disabling a Behavior alone leaves its running animation going; the
+    // still state puts `grade` at its end value at once.
+    StateGroup {
+        states: State {
+            when: !gradeBehavior.enabled
+            PropertyChanges { root.grade: root.following ? 1 : 0 }
+        }
     }
 
     onFollowingChanged: {
@@ -146,6 +160,7 @@ Item {
 
     Rectangle {
         id: pill
+        objectName: "motionFollowPill"
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         readonly property real tickRoom: root.pillHeight * 0.5
@@ -160,7 +175,7 @@ Item {
         clip: true
         activeFocusOnTab: root.interactive
         Accessible.role: Accessible.Button
-        Accessible.name: root.label
+        Accessible.name: root.accessibleName
         Accessible.checkable: true
         Accessible.checked: root.following
         Accessible.focusable: root.interactive

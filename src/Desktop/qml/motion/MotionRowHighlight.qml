@@ -17,12 +17,25 @@ Rectangle {
     // 0 = no plate, 1 = full plate.
     property real level: active ? 1 : 0
     readonly property bool fading: fade.running
+    // The plate hides itself at level 0, so whether it can be seen is read from
+    // its parent and the window, not from its own `visible`.
+    readonly property bool presentable: (!parent || parent.visible) && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
 
     opacity: level
     visible: level > 0
 
     Behavior on level {
-        enabled: root.animated
+        id: fadeBehavior
+        enabled: root.animated && root.presentable
         NumberAnimation { id: fade; duration: root.duration; easing.type: Easing.OutCubic }
+    }
+    // Disabling a Behavior alone leaves its current job running. Enter the
+    // static state after it is disabled, so the plate shows `active` now.
+    StateGroup {
+        states: State {
+            when: !fadeBehavior.enabled
+            PropertyChanges { root.level: root.active ? 1 : 0 }
+        }
     }
 }

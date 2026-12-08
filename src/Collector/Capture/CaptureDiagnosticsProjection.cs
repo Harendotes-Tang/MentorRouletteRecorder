@@ -67,12 +67,14 @@ internal static class CaptureDiagnosticsProjection
             ? CollectorTexts.CaptureHintPathRecovering()
             : hasRun ? HintFor(reason, ingress, preexisting) : null;
 
-    /// <summary>解释已经作出的沉默判定，不重新采样或改变恢复策略。</summary>
+    /// <summary>
+    /// 解释已经作出的沉默判定，不重新采样或改变恢复策略。开始监听时已有连接的情形由警告
+    /// <c>capture.warning.preexisting</c> 说明，提示不再重复同一句（audit 2026-12-06, A2b-1）。
+    /// </summary>
     internal static UserText? HintFor(CaptureSilentReason reason, CaptureIngressCounters ingress, int? preexisting) => reason switch
     {
         // The cumulative connection count includes background connections and does not tell
         // us whether the player logged in again or changed their network settings.
-        CaptureSilentReason.Midstream when preexisting > 0 => CollectorTexts.CaptureWarningPreexisting(),
         CaptureSilentReason.Midstream when preexisting == 0 && ingress.GameConnectionsNow > 0 =>
             CollectorTexts.CaptureHintMidstreamConnectedLater(),
         CaptureSilentReason.Midstream => CollectorTexts.CaptureHintMidstream(),

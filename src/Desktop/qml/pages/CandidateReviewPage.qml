@@ -8,7 +8,7 @@ import MentorRecorder 1.0
 // 对照核对：按时间列出本次捕获中发生的事件，供玩家对照自身经历或 ACT 时间线
 // 逐条判定“对 / 错 / 不确定”。
 //
-// 每行为一个事件而非一条报文：登录、排本登记、弹窗、进入副本、离开副本、换区。
+// 每行为一个事件而非一条报文：区域加载、排本登记、弹窗、进入副本、离开副本、换区。
 // 进入／离开副本为推断：弹窗后的第一次换区视为进本，下一次视为离开；无弹窗时
 // 仅记为“换区”，不作推断。报文级明细置于页面底部，供维护者查看。
 Item {
@@ -185,7 +185,7 @@ Item {
                 onActivated: function(index) { page.controller.setSessionId(page.sessionChoices[index].session_id) }
             }
             AppButton {
-                text: page.controller.loading ? qsTr("读取中…") : qsTr("刷新")
+                text: qsTr("刷新")
                 iconName: "refresh-cw"
                 iconSpinning: page.refreshing && (page.controller.loading || page.controller.indexLoading)
                 enabled: !page.controller.loading && !page.controller.indexLoading
@@ -195,7 +195,7 @@ Item {
                 }
             }
             AppButton {
-                text: page.controller.exporting ? qsTr("导出中…") : qsTr("导出证据")
+                text: qsTr("导出证据")
                 busy: page.controller.exporting
                 enabled: !page.controller.exporting
                 onClicked: page.controller.exportEvidence()
@@ -360,9 +360,13 @@ Item {
                 onClicked: page.controller.loadPage(page.controller.page - 1)
             }
             RollingNumber {
+                objectName: "candidatePacketPageNumber"
                 visible: page.showPackets
                 text: qsTr("%1 / %2").arg(page.controller.page).arg(Math.max(1, Math.ceil(page.controller.total / page.controller.pageSize)))
                 color: Theme.textPrimary
+                // The figure face of the page's other numbers (audit 2026-12-02, K4-3).
+                font.family: Theme.figureFamily
+                font.weight: Theme.figureWeight(false)
                 font.pixelSize: Theme.fs(12)
             }
             AppButton {
