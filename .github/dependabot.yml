@@ -8,9 +8,15 @@ updates:
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 5
-    # Keep the MIT-only test validator; newer major binary packages add OSMF terms.
     ignore:
+      # Keep the MIT-only test validator; newer major binary packages add OSMF terms.
       - dependency-name: "JsonSchema.Net"
+        update-types: ["version-update:semver-major"]
+      # NPOI 2.8 is licensed under the OSMF EULA and pulls in SkiaSharp; stay on Apache-2.0 2.7.x.
+      - dependency-name: "NPOI"
+        versions: [">= 2.8"]
+      # NPOI 2.7.x calls the Fonts 1.x API at run time; 2.x and later are Split-licensed.
+      - dependency-name: "SixLabors.Fonts"
         update-types: ["version-update:semver-major"]
   # The workflows pin every action to a commit id; Dependabot reads those pins and proposes the
   # upgrade as a commit bump, so pinning costs nothing in maintenance.

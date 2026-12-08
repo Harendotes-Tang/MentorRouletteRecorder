@@ -86,7 +86,7 @@ QtGraphs 6.11.2 使用本项目专用的两行修补版：Windows 纹理尺寸�
 | ZString | 2.6.0 | MIT |
 
 字体库由 NPOI 公式解析内部引用，保留其未经修改的 Apache-2.0 二进制。
-**SixLabors.ImageSharp 4.1.3 仅用于编译，不进入运行或发布资产**；三个项目只取
+**SixLabors.ImageSharp 4.1.4 仅用于编译，不进入运行或发布资产**；三个项目只取
 `compile` 资产，旧版本的五项告警抑制已删除。其原始 Split License 第 2 节对本项目的
 GPL-3.0-or-later 开源使用授予 Apache-2.0，适用说明和原始全文均保留在下述目录。
 实际还原包、版本、源码提交、版权、包 SHA256/内容 SHA512、运行 DLL 哈希与许可证全文

@@ -199,7 +199,7 @@ Machina.FFXIV 包中附带的原生注入载荷 `deucalion-*.dll` 从所有构�
 | `NPOI` 的传递依赖 | 见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | 同上文件逐项列出 |
 | `SixLabors.Fonts`（直接固定，NPOI 公式解析引用） | 1.0.1 | Apache-2.0 |
 | `System.Security.Cryptography.Xml`（直接固定） | 10.0.15 | MIT |
-| `SixLabors.ImageSharp`（仅取编译期资产，不进入运行与发布内容） | 4.1.3 | Six Labors Split License，对本项目授予 Apache-2.0（见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)） |
+| `SixLabors.ImageSharp`（仅取编译期资产，不进入运行与发布内容） | 4.1.4 | Six Labors Split License，对本项目授予 Apache-2.0（见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)） |
 | `xunit` / `xunit.runner.visualstudio`（仅测试） | 2.9.3 / 4.0.0 | Apache-2.0 |
 | `Microsoft.NET.Test.Sdk`（仅测试） | 18.12.0 | MIT |
 | `JsonSchema.Net`（仅集成测试） | 7.4.0 | MIT |

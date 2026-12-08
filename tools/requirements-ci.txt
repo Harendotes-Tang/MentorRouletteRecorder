@@ -11,7 +11,7 @@ pefile==2024.8.26
 # The local OCR helper contract tests exercise pixel geometry and symbol extraction.
 # Keep this CPU-only test closure separate from the frozen runtime's build requirements
 # in tools/LocalAiOcr/requirements-build.txt; this file does not deploy the application.
-numpy==2.5.4
+numpy==2.5.5
 opencv-python-headless==5.0.0.93
 
 # Exercise the real Taiwan Traditional conversion used by the duty-data generator.
@@ -19,4 +19,4 @@ opencc==1.4.2
 
 # The structural checks of the public repository's workflows and issue forms
 # (tools/shared-calibration/test_public_repo_files.py) parse them as YAML.
-PyYAML==6.0.3
+PyYAML==6.0.4

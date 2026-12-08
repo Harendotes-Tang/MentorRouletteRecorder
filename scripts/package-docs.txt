@@ -130,8 +130,8 @@ docs/licenses/xls/SharpZipLib-1.4.2-LICENSE.txt
 docs/licenses/xls/SharpZipLib-1.4.2.nuspec.txt
 docs/licenses/xls/SixLabors.Fonts-1.0.1-LICENSE.txt
 docs/licenses/xls/SixLabors.Fonts-1.0.1.nuspec.txt
-docs/licenses/xls/SixLabors.ImageSharp-4.1.3-LICENSE.txt
-docs/licenses/xls/SixLabors.ImageSharp-4.1.3.nuspec.txt
+docs/licenses/xls/SixLabors.ImageSharp-4.1.4-LICENSE.txt
+docs/licenses/xls/SixLabors.ImageSharp-4.1.4.nuspec.txt
 docs/licenses/xls/System.Formats.Asn1-10.0.15.nuspec.txt
 docs/licenses/xls/System.IO.Hashing-8.0.0-LICENSE.txt
 docs/licenses/xls/System.IO.Hashing-8.0.0-NOTICES.txt

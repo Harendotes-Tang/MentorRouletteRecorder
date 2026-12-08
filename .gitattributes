@@ -31,6 +31,6 @@ docs/licenses/qtgraphs/** -text
 
 # Preserve upstream bytes, including their original line endings and whitespace.
 docs/licenses/xls/*.nuspec.txt -text -whitespace
-docs/licenses/xls/SixLabors.ImageSharp-4.1.3-LICENSE.txt -text -whitespace
+docs/licenses/xls/SixLabors.ImageSharp-4.1.4-LICENSE.txt -text -whitespace
 docs/licenses/xls/System.IO.Hashing-8.0.0-*.txt -text -whitespace
 docs/licenses/sqlite/*.txt -text -whitespace

@@ -241,14 +241,14 @@
       "compile_only": true,
       "copyright": "Copyright © Six Labors",
       "license": "Apache-2.0",
-      "repository_commit": "751037d0c6384c97e77ee1abd86e2203ae8dbd95",
+      "repository_commit": "9aaf00ad47464aa5022fb74dc27d75a8091de3dc",
       "authors": "Six Labors and contributors",
-      "nuspec_file": "SixLabors.ImageSharp-4.1.3.nuspec.txt",
-      "package_sha256": "2997ca222c529e851f9e31b2926cc09b224c1f016b5e4f75c6dad17ee817aae2",
-      "nuget_content_sha512": "l+FDhs0IOjkrzaazC9jlDntwgmMNchTzyLmYkZYSTPhiHAnNFBG2g3kPWkUUZ6QxGzZ+yArj6pLq2YvMUXgi+w==",
-      "license_file": "SixLabors.ImageSharp-4.1.3-LICENSE.txt",
-      "nuget_url": "https://www.nuget.org/packages/SixLabors.ImageSharp/4.1.3",
-      "version": "4.1.3",
+      "nuspec_file": "SixLabors.ImageSharp-4.1.4.nuspec.txt",
+      "package_sha256": "2fef8e5e57b22b8bf30bdc0e752073e6cb7a72b0b8b7c3b6930f816ecad50086",
+      "nuget_content_sha512": "z0E/2QZENPAyQ1KP1via6XXTYbhx8N+kwChWcbp4EjozHlo/0u8aY6TjSKfX1ShXnlyU8lvAArga620wxnWMEw==",
+      "license_file": "SixLabors.ImageSharp-4.1.4-LICENSE.txt",
+      "nuget_url": "https://www.nuget.org/packages/SixLabors.ImageSharp/4.1.4",
+      "version": "4.1.4",
       "id": "SixLabors.ImageSharp",
       "repository_url": "https://github.com/SixLabors/ImageSharp",
       "license_source": "NuGet package LICENSE; section 2 grants Apache-2.0 for use in this GPL-3.0-or-later open-source project"
@@ -367,5 +367,5 @@
       "license_source": "https://raw.githubusercontent.com/Cysharp/ZString/3156134075b89a162fe95350a2e92a4c85ccca59/LICENSE"
     }
   ],
-  "verified_date": "2026-11-18"
+  "verified_date": "2026-12-08"
 }

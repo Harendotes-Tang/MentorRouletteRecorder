@@ -1,6 +1,6 @@
 # XLS 导入依赖核对
 
-首次核对日期为 2026-10-10，最近一次依赖核对为 2026-11-18。
+首次核对日期为 2026-10-10，最近一次依赖核对为 2026-12-08。
 实际框架：`net8.0-windows7.0/win-x64`。
 
 Collector 固定 NPOI `[2.7.6]`，只调用 HSSF 读取真实 BIFF8，并保留已有 XLSX ZIP/XML
@@ -33,7 +33,7 @@ SixLabors.Fonts `[1.0.1]` 保留运行资产：它由 NPOI 公式字符串解析
 生成在没有该库的全新目录中曾抛出缺少程序集错误。实际 `.nuspec` 和对应源码的
 Apache-2.0 全文都保留。导入不会进行自动列宽测量或图片尺寸计算。
 
-SixLabors.ImageSharp 固定到修复版 `[4.1.3]`，在 Collector 以及两个后端测试项目的
+SixLabors.ImageSharp 固定到修复版 `[4.1.4]`，在 Collector 以及两个后端测试项目的
 `PackageReference` 上均明确 `IncludeAssets="compile"`，仅取编译引用，不引入图片
 运行库或该包的构建工具。项目引用的资产排除不会自动传到测试项目，因此三处保持
 同一限制。新构建/发布目录没有
@@ -43,7 +43,7 @@ ImageSharp DLL，`.deps.json` 没有 ImageSharp DLL 运行声明，避免仅删�
 
 包内原始 `LICENSE` 采用 Six Labors Split License，其第 2 节对用于开源软件的情形
 授予 Apache-2.0。本项目以 GPL-3.0-or-later 开源，按此条款登记适用的 Apache-2.0，
-并原样保留该许可全文，见 `SixLabors.ImageSharp-4.1.3-LICENSE.txt`。此结论只描述
+并原样保留该许可全文，见 `SixLabors.ImageSharp-4.1.4-LICENSE.txt`。此结论只描述
 本项目的开源使用条件，不代表该包对任意用途均无条件采用 Apache-2.0。
 适用的 Apache-2.0 全文见 [`../sqlite/Apache-2.0.txt`](../sqlite/Apache-2.0.txt)。
 
