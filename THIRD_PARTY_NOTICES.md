@@ -24,7 +24,7 @@
 SharpPcap 的只读 Npcap 入口交付。本软件不使用 Raw Socket，也不使用注入式钩子。
 包内附带的原生载荷 `deucalion-*.dll` 在构建阶段即从输出中剔除。
 
-### Qt 6.11.2
+### Qt 6.12.1
 
 - 许可证：多数模块 **GNU LGPL v3.0**；本软件使用的 **Qt Graphs** 为 **GNU GPL v3.0 only**
 - 来源：https://www.qt.io/ ，许可说明 https://doc.qt.io/qt-6/licensing.html
@@ -39,6 +39,9 @@ Qt Quick Effects、Qt ShaderTools、Qt Quick 3D（GPLv3-only）、**Qt Lottie An
 
 - `opengl32sw.dll`：Qt 预编译包附带的 Mesa llvmpipe 软件 OpenGL 渲染器，系统没有可用的 OpenGL 2.0 实现时由 Qt 加载。
   Qt 文档的 Mesa llvmpipe 归属说明登记其许可为 MIT License 与 Boost Software License 1.0（Copyright (C) 1999-2007 Brian Paul 等）。
+- `D3Dcompiler_47.dll`：Microsoft 的 Direct3D HLSL 编译器（文件说明为 “Direct3D HLSL Compiler for Redistribution”，
+  版本 6.3.9600.16384，© Microsoft Corporation），随 Qt 6.11.2 预编译包提供，只在以 Qt 6.11.2 构建的发行包中。
+  Qt 6.12.1 的预编译包不再附带它，`windeployqt` 也不再部署它。其再分发条款本项目尚未核对。
 
 Qt Multimedia（LGPL-3.0）仅用于播放在线语音返回的 WAV 音频（`QSoundEffect`）。
 发行包仅包含其 Windows 多媒体后端（`multimedia\windowsmediaplugin.dll`，使用 Windows
@@ -52,7 +55,7 @@ LGPL-3.0 全文随包提供于 `docs/licenses/LGPL-3.0.txt`。发行包中的 `l
 `libstdc++-6.dll`、`libwinpthread-1.dll` 为 MinGW-w64 / GCC 运行时库，按 GPL-3.0 附
 GCC Runtime Library Exception 3.1 分发（`docs/licenses/GCC-RUNTIME-LIBRARY-EXCEPTION-3.1.txt`）。
 
-QtGraphs 6.11.2 使用本项目专用的两行修补版：Windows 纹理尺寸探测改用 D3D11，不屏蔽日志，也不关闭 2D/3D 功能。对应原始源码包、补丁、固定哈希、GPL-3.0-only 正文和重建说明均随包提供于 `docs/licenses/qtgraphs/`；实际 DLL 与 SDK 指纹记录于其中的 `runtime.json`。
+QtGraphs 6.11.2 使用本项目专用的两行修补版：Windows 纹理尺寸探测改用 D3D11，不屏蔽日志，也不关闭 2D/3D 功能。对应原始源码包、补丁、固定哈希、GPL-3.0-only 正文和重建说明均随包提供于 `docs/licenses/qtgraphs/`；实际 DLL 与 SDK 指纹记录于其中的 `runtime.json`。以 Qt 6.12.1 构建的版本不再修补：该 SDK 的 Qt Gui 编译了 Direct3D 12 支持，原样的 QtGraphs 探测不再报警，发行包随附 SDK 自带的未修改 `Qt6Graphs.dll`。`docs/licenses/qtgraphs/` 仍随包提供，只对以 Qt 6.11.2 构建的版本有效，这样的包里才有 `runtime.json`。
 
 ---
 
@@ -131,7 +134,7 @@ libarchive、JBIG-KIT、libiconv、Python 3.11.9、OpenSSL 3.0.13、xz 5.2.5 等
 | System.Text.Encoding.CodePages | 9.0.5 | MIT |
 | System.Runtime.CompilerServices.Unsafe | 6.0.0 | MIT |
 | .NET 8 运行时（Collector 以自包含方式发布，随包分发） | 8.0.x：补丁版本随打包所用的 .NET SDK 而定，以包内 `MentorRecorder.Collector.runtimeconfig.json` 的 `includedFrameworks` 为准（1.10.0 为 8.0.29，1.10.1-beta.3 为 8.0.34） | MIT |
-| MinGW-w64 GCC 运行时（`libstdc++`、`libgcc`） | GCC 13.1 | GPL-3.0 **with GCC Runtime Library Exception** |
+| MinGW-w64 GCC 运行时（`libstdc++`、`libgcc`） | GCC 15.1 | GPL-3.0 **with GCC Runtime Library Exception** |
 | xUnit.net（仅测试，不随发布分发） | 2.9.3 | Apache-2.0 |
 | xunit.runner.visualstudio（仅测试） | 4.0.0 | Apache-2.0 |
 | Microsoft.NET.Test.Sdk（仅测试） | 18.12.0 | MIT |

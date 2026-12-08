@@ -14,20 +14,20 @@ Rectangle {
     property bool macro: true
     /// Drawn in red: the form found the text missing.
     property bool problem: false
-    property alias text: area.text
-    property alias placeholderText: area.placeholderText
-    readonly property alias area: area
+    property alias text: bodyArea.text
+    property alias placeholderText: bodyArea.placeholderText
+    readonly property alias area: bodyArea
     /// The body as the entry has it saved, line breaks as "\n".
     property string savedText: ""
     /// The lines the macro is saved with, as the Collector counts them (it counts every line): the
     /// text as it stands while it is still the saved one, which saving keeps; otherwise without the
     /// empty lines after its last line, which saving leaves out (Scope.macroText). None while the
     /// text holds nothing.
-    readonly property int lineCount: area.text.trim().length
-        ? (area.text === savedText ? area.text : Scope.macroText(area.text)).split("\n").length : 0
-    readonly property int shownRows: Math.max(15, area.text.split("\n").length)
+    readonly property int lineCount: bodyArea.text.trim().length
+        ? (bodyArea.text === savedText ? bodyArea.text : Scope.macroText(bodyArea.text)).split("\n").length : 0
+    readonly property int shownRows: Math.max(15, bodyArea.text.split("\n").length)
     // One row of text, taken from the editor itself so the numbers stay level with the lines.
-    readonly property real rowHeight: Math.max(1, area.cursorRectangle.height)
+    readonly property real rowHeight: Math.max(1, bodyArea.cursorRectangle.height)
     readonly property real gutterWidth: macro ? 44 : 0
     // Until the text is clicked into, an insert goes to the end.
     property bool used: false
@@ -35,9 +35,9 @@ Rectangle {
     // 插入 (Design: 指令另起一行，占位符插在光标处): a command (/p, /e) starts a line of its own,
     // or takes an empty one; a placeholder (<se.1>, <t>) goes where the cursor is, after a space.
     function insert(token, command) {
-        const value = area.text
-        let start = used ? area.selectionStart : value.length
-        let end = used ? area.selectionEnd : value.length
+        const value = bodyArea.text
+        let start = used ? bodyArea.selectionStart : value.length
+        let end = used ? bodyArea.selectionEnd : value.length
         let piece
         if (command) {
             const lineStart = value.lastIndexOf("\n", start - 1) + 1
@@ -56,11 +56,11 @@ Rectangle {
             piece = (before && !/\s$/.test(before) ? " " : "") + token
         }
         // remove + insert keep the edit on the undo stack.
-        area.remove(start, end)
-        area.insert(start, piece)
+        bodyArea.remove(start, end)
+        bodyArea.insert(start, piece)
         used = true
-        area.forceActiveFocus()
-        area.cursorPosition = start + piece.length
+        bodyArea.forceActiveFocus()
+        bodyArea.cursorPosition = start + piece.length
     }
 
     implicitHeight: 120
@@ -68,7 +68,7 @@ Rectangle {
     color: Theme.eorzea ? (Theme.dark ? "#47000000" : "#8cffffff") : Theme.surface
     border.width: 1
     border.color: problem ? Theme.red
-                : area.activeFocus ? (Theme.eorzea ? Theme.gold : Theme.accent)
+                : bodyArea.activeFocus ? (Theme.eorzea ? Theme.gold : Theme.accent)
                 : (Theme.eorzea ? Theme.border : Theme.neutral300)
     clip: true
 
@@ -78,14 +78,14 @@ Rectangle {
         anchors.margins: 1
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        contentWidth: box.macro ? Math.max(width, box.gutterWidth + area.implicitWidth) : width
-        contentHeight: Math.max(height, area.height)
+        contentWidth: box.macro ? Math.max(width, box.gutterWidth + bodyArea.implicitWidth) : width
+        contentHeight: Math.max(height, bodyArea.height)
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
 
         // Keeps the line being typed in view: the editor is not the view's own content.
         function reveal(rect) {
-            const x = rect.x + area.x
+            const x = rect.x + bodyArea.x
             if (rect.y < contentY)
                 contentY = rect.y
             else if (rect.y + rect.height > contentY + height)
@@ -101,7 +101,7 @@ Rectangle {
             visible: box.macro
             x: 0
             width: box.gutterWidth
-            topPadding: area.topPadding
+            topPadding: bodyArea.topPadding
             Repeater {
                 model: box.macro ? box.shownRows : 0
                 delegate: Text {
@@ -130,7 +130,7 @@ Rectangle {
         }
 
         TextArea {
-            id: area
+            id: bodyArea
             objectName: "dutyCommunityEditorBody"
             x: box.gutterWidth
             width: box.macro ? Math.max(flick.width - box.gutterWidth, implicitWidth) : flick.width

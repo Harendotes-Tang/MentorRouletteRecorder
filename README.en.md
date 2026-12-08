@@ -213,7 +213,7 @@ Character identification problems on the Chinese or Global server can be checked
 
 ## Building from source
 
-The verified Windows x64 toolchain uses .NET SDK 10.0.404 (the Collector targets .NET 8; the repository does not pin an SDK version and `dotnet` uses the newest SDK installed, see [CONTRIBUTING.md](CONTRIBUTING.md), in Chinese), Qt 6.11.2, MinGW-w64 GCC 13.1,
+The verified Windows x64 toolchain uses .NET SDK 10.0.404 (the Collector targets .NET 8; the repository does not pin an SDK version and `dotnet` uses the newest SDK installed, see [CONTRIBUTING.md](CONTRIBUTING.md), in Chinese), Qt 6.12.1, MinGW-w64 GCC 15.1,
 CMake 3.24 or later, Ninja, PowerShell 7 and Python 3.12. Full verification requires the Python dependencies in `tools/requirements-ci.txt`
 and the cppcheck version the repository requires. The installer is built with Inno Setup 6.7 or later.
 

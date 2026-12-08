@@ -14,19 +14,19 @@ AppButton {
     readonly property Item windowFocusItem: Window.window ? Window.window.activeFocusItem : null
     property var groups: []
     property real menuWidth: 288
-    readonly property alias menu: popup
+    readonly property alias menu: menuPopup
     signal picked(string key, var item)
 
     // The chevron sits after the label, so the button can still lead with an icon of its own.
     trailingIconName: "chevron-down"
     // The menu has no exit (see the Popup), so it is open exactly while it is visible.
-    readonly property bool menuShowing: popup.visible
+    readonly property bool menuShowing: menuPopup.visible
     // The chevron turns over while the menu is open (card 32: half a turn, back as soon as
     // the menu closes); a button with another mark keeps it still.
     trailingIconRotation: menuShowing && trailingIconName === "chevron-down" ? 180 : 0
     Accessible.role: Accessible.ButtonMenu
-    onClicked: menuShowing ? popup.close() : popup.open()
-    onVisibleChanged: if (!visible) popup.close()
+    onClicked: menuShowing ? menuPopup.close() : menuPopup.open()
+    onVisibleChanged: if (!visible) menuPopup.close()
 
     // The entries resolve top to bottom as the menu opens (card 32), counted across groups;
     // with `entryCount` a long menu opens in the same time as a short one.
@@ -45,10 +45,10 @@ AppButton {
     }
 
     Popup {
-        id: popup
+        id: menuPopup
         x: control.width - width
-        y: placement.above ? -height - placement.gap : control.height + placement.gap
-        property PopupPlacement placement: PopupPlacement { id: placement; anchor: control; popup: popup; gap: 5 }
+        y: menuPlacement.above ? -height - menuPlacement.gap : control.height + menuPlacement.gap
+        property PopupPlacement placement: PopupPlacement { id: menuPlacement; anchor: control; popup: menuPopup; gap: 5 }
         width: control.menuWidth
         padding: 4
         focus: true
@@ -59,24 +59,24 @@ AppButton {
         // aligned) while fading in. It closes at once, as StyledComboBox's list does: a
         // Popup still fading out takes every press inside its outline, so a click on what
         // the menu covered would be lost. `enabled` stays unbound: MotionDropdownEnter sets it.
-        transformOrigin: placement.above ? Popup.BottomRight : Popup.TopRight
+        transformOrigin: menuPlacement.above ? Popup.BottomRight : Popup.TopRight
         enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
         // The item that had the keys before the menu opened (the button, or an editor the
         // button did not take them from) gets them back as the menu closes, so keys are
         // not lost.
         property Item focusBefore: null
         onAboutToShow: {
-            placement.place(implicitHeight)
+            menuPlacement.place(implicitHeight)
             // Emitted before the menu takes the focus, so this is never one of its entries.
-            popup.focusBefore = control.windowFocusItem
-            popup.hotEntry = null
+            menuPopup.focusBefore = control.windowFocusItem
+            menuPopup.hotEntry = null
             control.rowsRevealing = Theme.motion
             if (Theme.motion)
                 rowRevealWindow.restart()
         }
         onAboutToHide: {
-            const before = popup.focusBefore
-            popup.focusBefore = null
+            const before = menuPopup.focusBefore
+            menuPopup.focusBefore = null
             if (before && before.visible && control.visible)
                 before.forceActiveFocus(Qt.PopupFocusReason)
         }
@@ -91,7 +91,7 @@ AppButton {
             border.width: 1
         }
 
-        height: Math.min(implicitHeight, placement.room)
+        height: Math.min(implicitHeight, menuPlacement.room)
         // A menu taller than the room beside its button is cut to that room and scrolls inside.
         contentItem: Flickable {
             id: menuViewport
@@ -151,7 +151,7 @@ AppButton {
                                 required property int index
                                 row: group ? control.rowOf(group.index, index) : 0
                                 count: control.entryCount
-                                shown: popup.visible
+                                shown: menuPopup.visible
                                 animated: Theme.motion && control.rowsRevealing
                                 Layout.fillWidth: true
                                 implicitWidth: entry.implicitWidth
@@ -165,19 +165,19 @@ AppButton {
                                     focusPolicy: Qt.StrongFocus
                                     Accessible.name: modelData.label
                                     onClicked: {
-                                        popup.close()
+                                        menuPopup.close()
                                         control.picked(modelData.key, modelData)
                                     }
                                     // UI Moments 08, card 32: each entry has its own plate; the
                                     // entry the pointer or the keys reach fades its plate in while
                                     // the one they left fades out (motion/MotionRowHighlight).
-                                    onHoveredChanged: if (hovered) popup.hotEntry = entry
-                                    onActiveFocusChanged: if (activeFocus) popup.hotEntry = entry
+                                    onHoveredChanged: if (hovered) menuPopup.hotEntry = entry
+                                    onActiveFocusChanged: if (activeFocus) menuPopup.hotEntry = entry
                                     background: MotionRowHighlight {
                                         objectName: "actionMenuRowHighlight"
                                         radius: Theme.radiusXs
                                         color: Theme.fill
-                                        active: popup.hotEntry === entry && (entry.hovered || entry.activeFocus)
+                                        active: menuPopup.hotEntry === entry && (entry.hovered || entry.activeFocus)
                                         animated: Theme.motion
                                     }
                                     contentItem: RowLayout {

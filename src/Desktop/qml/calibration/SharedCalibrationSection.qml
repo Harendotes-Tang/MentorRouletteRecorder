@@ -35,7 +35,7 @@ Card {
     readonly property bool rejectStopsRun: section.runInFlight && !!section.shared && section.shared.inUse
     onRejectStopsRunChanged: {
         if (section.rejectStopsRun)
-            rejectDialog.close()
+            rejectDialogPopup.close()
     }
     // 换到另一阶段后重新折叠，避免已失效的备用操作留在主要提示旁。
     onViewChanged: {
@@ -55,7 +55,7 @@ Card {
     // calibration row shows no local panel to list them under 下一步).
     property var retainingLines: []
     property alias importDialog: importDialog
-    property alias rejectDialog: rejectDialog
+    property alias rejectDialog: rejectDialogPopup
     // The button whose action set shared.busy: only it shows that it is working,
     // though every button here waits on the same flag.
     readonly property bool sharedBusy: !!section.shared && section.shared.busy
@@ -262,7 +262,7 @@ Card {
             visible: !!section.shared && section.shared.canReject
             text: qsTr("改为本机校准")
             enabled: !section.rejectStopsRun && !!section.shared && !section.shared.busy
-            onClicked: rejectDialog.open()
+            onClicked: rejectDialogPopup.open()
             Keys.onReturnPressed: clicked()
             Keys.onEnterPressed: clicked()
         }
@@ -287,14 +287,14 @@ Card {
     }
 
     MotionDialog {
-        id: rejectDialog
+        id: rejectDialogPopup
         objectName: "sharedRejectDialog"
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
         focus: true
         // Qt Basic's backdrop in eorzea, workbench's .dialog-backdrop in classic.
-        Overlay.modal: Rectangle { color: Theme.modalScrim(rejectDialog.palette.shadow) }
+        Overlay.modal: Rectangle { color: Theme.modalScrim(rejectDialogPopup.palette.shadow) }
         width: 460
         padding: 20
         closePolicy: Popup.CloseOnEscape
@@ -333,7 +333,7 @@ Card {
 
                 AppButton {
                     text: qsTr("取消")
-                    onClicked: rejectDialog.close()
+                    onClicked: rejectDialogPopup.close()
                 }
 
                 AppButton {
@@ -343,7 +343,7 @@ Card {
                     enabled: !section.rejectStopsRun && !!section.shared && !section.shared.busy
                     onClicked: {
                         section.shared.reject()
-                        rejectDialog.close()
+                        rejectDialogPopup.close()
                     }
                 }
             }

@@ -1,6 +1,6 @@
 # 桌面端测试 / Desktop Tests
 
-本目录是桌面端的 Qt Test 套件（C++20，CMake + Ninja + Qt 6.11.2），随顶层 `CMakeLists.txt` 一起构建，由 `ctest` 运行。测试范围见 [`../../docs/build-and-package.md`](../../docs/build-and-package.md) §3.2。
+本目录是桌面端的 Qt Test 套件（C++20，CMake + Ninja + Qt 6.12.1），随顶层 `CMakeLists.txt` 一起构建，由 `ctest` 运行。测试范围见 [`../../docs/build-and-package.md`](../../docs/build-and-package.md) §3.2。
 
 ## 内容
 

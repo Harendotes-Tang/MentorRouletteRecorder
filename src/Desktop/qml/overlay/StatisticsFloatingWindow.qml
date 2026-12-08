@@ -26,7 +26,7 @@ Window {
     property int formDuration: 0
     property real formBlend: 0
 
-    OverlayData { id: ov }
+    OverlayData { id: overlayData }
 
     width: 300
     height: 560
@@ -219,7 +219,7 @@ Window {
                 spacing: 4
 
                 OverlayIcon { name: "grip"; color: Theme.textSecondary; opacity: 0.7; Layout.alignment: Qt.AlignVCenter }
-                OverlayIcon { name: "crest"; color: ov.accent; Layout.alignment: Qt.AlignVCenter }
+                OverlayIcon { name: "crest"; color: overlayData.accent; Layout.alignment: Qt.AlignVCenter }
                 Text {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
@@ -316,7 +316,7 @@ Window {
                         Layout.fillWidth: true
                         // What the float shows, not the 成就 editor's region, which may be
                         // another one still being read (audit 2026-11-10 L3-3).
-                        visible: !ov.progressKnown
+                        visible: !overlayData.progressKnown
                         text: qsTr("数据暂未就绪，已有统计可能不是最新。")
                         wrapMode: Text.WordWrap
                         color: Theme.orangeText
@@ -324,7 +324,7 @@ Window {
                     }
                     StatisticsFloatingContent {
                         Layout.fillWidth: true
-                        ov: ov
+                        ov: overlayData
                         community: floating.community
                         onDutyCommunityRequested: floating.dutyCommunityRequested()
                     }
@@ -340,7 +340,7 @@ Window {
                 anchors.topMargin: 10
                 anchors.bottomMargin: 12
                 visible: floating.customizing
-                ov: ov
+                ov: overlayData
                 controller: floating.controller
                 onDone: floating.customizing = false
             }
@@ -378,7 +378,7 @@ Window {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: 1
-        ov: ov
+        ov: overlayData
         controller: floating.controller
         onLockRequested: floating.controller.locked = true
         onExpandRequested: floating.controller.form = "full"

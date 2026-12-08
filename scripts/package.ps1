@@ -95,11 +95,11 @@ $DesktopManifest = Join-Path $BuildDir 'src\Desktop\MentorRecorder.Desktop.exe.m
 # Example defaults for the documented machine; MR_QT_PREFIX / MR_MINGW_BIN override them
 # (same variables as scripts/build.ps1).
 $QtPrefixConfigured = [Environment]::GetEnvironmentVariable('MR_QT_PREFIX')
-$QtBin = if ([string]::IsNullOrWhiteSpace($QtPrefixConfigured)) { 'D:\APPS\Qt\6.11.2\mingw_64\bin' } else { Join-Path $QtPrefixConfigured 'bin' }
+$QtBin = if ([string]::IsNullOrWhiteSpace($QtPrefixConfigured)) { 'D:\APPS\Qt\6.12.1\mingw_64\bin' } else { Join-Path $QtPrefixConfigured 'bin' }
 $Windeployqt = Join-Path $QtBin 'windeployqt.exe'
 $QmlSourceDir = Join-Path $RepoRoot 'src\Desktop\qml'
 $MinGwBinConfigured = [Environment]::GetEnvironmentVariable('MR_MINGW_BIN')
-$MinGwBin = if ([string]::IsNullOrWhiteSpace($MinGwBinConfigured)) { 'D:\APPS\Qt\Tools\mingw1310_64\bin' } else { $MinGwBinConfigured }
+$MinGwBin = if ([string]::IsNullOrWhiteSpace($MinGwBinConfigured)) { 'D:\APPS\Qt\Tools\mingw1510_64\bin' } else { $MinGwBinConfigured }
 $OutputRoot = if ([System.IO.Path]::IsPathRooted($OutputDir)) {
     [System.IO.Path]::GetFullPath($OutputDir)
 } else {
@@ -1071,7 +1071,10 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
         'Complete corresponding source code for the packaged revision (see source_commit in'
         'BUILD-METADATA.json): https://github.com/Harendotes-Tang/MentorRouletteRecorder'
         'Licence: GPL-3.0-or-later (LICENSE); third-party notices: THIRD_PARTY_NOTICES.md.'
-        'Project-specific QtGraphs corresponding source, patch and build recipe: docs/licenses/qtgraphs/README.md.'
+        # Only a Qt 6.11.2 build ships the patched QtGraphs; a Qt 6.12 build ships the SDK's own.
+        if ($null -ne $qtGraphsContext) {
+            'Project-specific QtGraphs corresponding source, patch and build recipe: docs/licenses/qtgraphs/README.md.'
+        }
     ) | Set-Content -LiteralPath $SourceNotePath -Encoding utf8
 
     # A git that fails (not a repository, "dubious ownership", not installed) prints nothing, and
@@ -1167,10 +1170,11 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
     Write-Head '部署 Qt 运行时 / Deploy Qt runtime'
     # The MinGW SDK supplies release Qt DLLs even for a Debug build of our application.
     # Let windeployqt inspect the imports of the staged executable.
-    $qtDeploymentArguments = @()
-    if ($null -ne $qtGraphsContext) {
-        $qtDeploymentArguments = @(Get-QtGraphsDeploymentArguments -Context $qtGraphsContext)
-    }
+    # No DXC (dxcompiler.dll, dxil.dll): Qt Quick renders with Direct3D 11 here, as the packages
+    # built with Qt 6.11.2 did without it. The Qt 6.12 MinGW SDK has Direct3D 12 support, so
+    # windeployqt would otherwise copy the first DXC it finds on PATH or in a Windows SDK,
+    # whichever program that copy belongs to.
+    $qtDeploymentArguments = @('--no-system-dxc-compiler')
     # --no-ffmpeg / --exclude-plugins: online speech only plays WAV files, which the Windows
     # multimedia backend handles; see $ForbiddenMediaPatterns.
     & $Windeployqt `

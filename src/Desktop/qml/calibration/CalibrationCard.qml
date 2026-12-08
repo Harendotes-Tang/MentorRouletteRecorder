@@ -55,10 +55,10 @@ ColumnLayout {
     function latestEventTime(kinds) {
         var events = card.controller ? card.controller.events : []
         var latest = null
-        for (var i = 0; i < events.length; ++i) {
+        for (let i = 0; i < events.length; ++i) {
             if (!kinds.includes(events[i].kind) || !events[i].at_utc)
                 continue
-            var at = new Date(events[i].at_utc)
+            const at = new Date(events[i].at_utc)
             if (!isNaN(at.getTime()) && (latest === null || at > latest))
                 latest = at
         }

@@ -57,7 +57,7 @@ Button {
     readonly property int iconSize: compact ? 12 : 14
     // The middle of the leading icon in the button's own coordinates, for an
     // effect a page lays around it (TapBurst).
-    readonly property real iconCenterX: icon.x + icon.width / 2
+    readonly property real iconCenterX: iconImage.x + iconImage.width / 2
     readonly property bool hasIcon: (overlayIcon.length > 0 && OverlayIcons.has(overlayIcon))
                                     || (iconName.length > 0 && Lucide.has(iconName))
     readonly property real pixelRatio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
@@ -261,7 +261,7 @@ Button {
 
         // The busy ring stands where the icon is while the button is busy.
         readonly property bool slotShown: control.hasIcon || control.busy
-        readonly property real iconSpan: slotShown ? icon.width : 0
+        readonly property real iconSpan: slotShown ? iconImage.width : 0
         readonly property real gap: slotShown && label.visible ? 6 : 0
         // The trailing icon with the gap before it.
         readonly property real trailingSpan: trailing.visible ? trailing.width + (label.visible || slotShown ? 6 : 0) : 0
@@ -274,13 +274,13 @@ Button {
         readonly property real contentLeft: Math.max(0, (width - contentWidth) / 2)
 
         implicitWidth: iconSpan + gap + label.implicitWidth + trailingSpan
-        implicitHeight: Math.max(slotShown ? icon.height : 0, trailing.visible ? trailing.height : 0,
+        implicitHeight: Math.max(slotShown ? iconImage.height : 0, trailing.visible ? trailing.height : 0,
                                  label.implicitHeight)
         // Let baseline-aligned rows use the rendered label, including its vertical centering.
         baselineOffset: label.y + label.baselineOffset
 
         Image {
-            id: icon
+            id: iconImage
             objectName: "buttonIcon"
             visible: control.hasIcon && !control.busy
             width: control.iconSize
@@ -302,13 +302,13 @@ Button {
             scale: confirmMotion.markScale
             transform: [
                 Rotation {
-                    origin.x: icon.width / 2
-                    origin.y: icon.height / 2
+                    origin.x: iconImage.width / 2
+                    origin.y: iconImage.height / 2
                     angle: confirmMotion.markAngle
                 },
                 Rotation {
-                    origin.x: icon.width / 2
-                    origin.y: icon.height / 2
+                    origin.x: iconImage.width / 2
+                    origin.y: iconImage.height / 2
                     angle: control.iconRotation
                     Behavior on angle { enabled: control.feedbackVisible && Theme.motion; NumberAnimation { duration: Theme.motionControl; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
                 }
@@ -319,8 +319,8 @@ Button {
             MotionSpinSettle {
                 id: iconSpin
                 objectName: "buttonIconSpin"
-                target: icon
-                spinning: control.iconSpinning && control.feedbackVisible && icon.visible
+                target: iconImage
+                spinning: control.iconSpinning && control.feedbackVisible && iconImage.visible
                 animated: Theme.motion
             }
         }
@@ -328,10 +328,10 @@ Button {
         MotionSpinner {
             objectName: "buttonBusyRing"
             visible: control.busy
-            x: icon.x
-            y: icon.y
-            width: icon.width
-            height: icon.height
+            x: iconImage.x
+            y: iconImage.y
+            width: iconImage.width
+            height: iconImage.height
             animated: Theme.motion
             running: control.feedbackVisible
             color: control.foreground
@@ -345,7 +345,7 @@ Button {
             height: control.iconSize
             x: content.contentLeft + content.contentWidth - width
             y: Math.round((parent.height - height) / 2)
-            sourceSize: icon.sourceSize
+            sourceSize: iconImage.sourceSize
             source: visible ? Lucide.source(control.trailingIconName, control.foreground) : ""
             fillMode: Image.PreserveAspectFit
             smooth: true

@@ -34,7 +34,7 @@ RowLayout {
     }
 
     Slider {
-        id: slider
+        id: valueSlider
 
         Layout.preferredWidth: 160
         from: root.from
@@ -48,22 +48,22 @@ RowLayout {
         // clamped, rejected or externally changed setting. Same pattern as
         // CapturePage's adapter combo box.
         Binding {
-            target: slider
+            target: valueSlider
             property: "value"
             value: root.value
             restoreMode: Binding.RestoreNone
         }
 
         background: Rectangle {
-            x: slider.leftPadding
-            y: slider.topPadding + slider.availableHeight / 2 - height / 2
-            width: slider.availableWidth
+            x: valueSlider.leftPadding
+            y: valueSlider.topPadding + valueSlider.availableHeight / 2 - height / 2
+            width: valueSlider.availableWidth
             height: 4
             radius: 2
             color: Theme.fillStrong
 
             Rectangle {
-                width: slider.shownPosition * parent.width
+                width: valueSlider.shownPosition * parent.width
                 height: parent.height
                 radius: 2
                 color: Theme.accent
@@ -71,8 +71,8 @@ RowLayout {
         }
 
         handle: Rectangle {
-            x: slider.leftPadding + slider.shownPosition * (slider.availableWidth - width)
-            y: slider.topPadding + slider.availableHeight / 2 - height / 2
+            x: valueSlider.leftPadding + valueSlider.shownPosition * (valueSlider.availableWidth - width)
+            y: valueSlider.topPadding + valueSlider.availableHeight / 2 - height / 2
             width: 16
             height: 16
             radius: 8
@@ -81,16 +81,16 @@ RowLayout {
             border.color: Theme.surface
             // The held handle grows by about a third (cards 12 / 18), quickly.
             objectName: "sliderRowHandle"
-            scale: slider.pressed ? 1.3 : 1
+            scale: valueSlider.pressed ? 1.3 : 1
             Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
         }
 
         // UI Moments cards 12 / 18: a value set from elsewhere (a reset, a
         // clamped write) glides there; the handle under the pointer follows it
         // directly, and the fill follows the handle.
-        property real shownPosition: slider.visualPosition
+        property real shownPosition: valueSlider.visualPosition
         Behavior on shownPosition {
-            enabled: Theme.motion && !slider.pressed
+            enabled: Theme.motion && !valueSlider.pressed
             NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
         }
 
@@ -99,7 +99,7 @@ RowLayout {
         // A drag that is given up (Esc while the handle is held, the window losing the
         // focus) puts back the value it started from, as on every live slider.
         SliderDragCancel {
-            slider: slider
+            slider: valueSlider
             value: root.value
             onRestore: function(start) { root.moved(Math.round(start)) }
         }

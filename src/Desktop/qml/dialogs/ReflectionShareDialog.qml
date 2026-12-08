@@ -325,7 +325,7 @@ MotionDialog {
     onWindowActiveChanged: if (!windowActive) finishDrag(false)
     onClosed: rememberIdentity()
     onOpened: {
-        preview.contentItem.contentY = 0
+        (preview.contentItem as Flickable).contentY = 0
         if (batch) outputMode.forceActiveFocus()
         else saveButton.forceActiveFocus()
     }

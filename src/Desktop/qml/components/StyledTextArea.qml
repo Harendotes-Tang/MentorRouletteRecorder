@@ -19,6 +19,13 @@ TextArea {
     rightPadding: 10
     topPadding: 8
     bottomPadding: 8
+    // The height follows the text, never the placeholder. Basic's TextArea also takes the
+    // wrapped placeholder's height, which depends on the width; inside a ScrollView that
+    // sits in a layout, the height then feeds back into the width, and Qt 6.12 reports a
+    // binding loop on the placeholder's width. A ScrollView still stretches the area to
+    // its own height, and fixed-height areas are unchanged.
+    implicitHeight: Math.max(contentHeight + topPadding + bottomPadding,
+                             implicitBackgroundHeight + topInset + bottomInset)
 
     background: Rectangle {
         radius: Theme.radiusS

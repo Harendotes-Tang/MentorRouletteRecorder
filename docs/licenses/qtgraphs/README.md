@@ -1,6 +1,8 @@
 # 项目专用 QtGraphs 6.11.2
 
-QtGraphs 的 `CommonUtils::maxTextureSize()` 在 Windows 上固定创建 D3D12 设备。当前 MinGW Qt SDK 没有编译 D3D12 支持，导致每个进程首次创建图表主题时报警。本补丁只把这次纹理尺寸探测改为 D3D11；不改变窗口图形后端、不关闭图表功能，也不屏蔽日志。
+以 Qt 6.12.1 构建的版本不再修补：该 SDK 的 Qt Gui 编译了 Direct3D 12 支持，原样的 QtGraphs 探测不再报警，发行包随附 SDK 自带的未修改 `Qt6Graphs.dll`。本目录的补丁、源码包和重建说明只对以 Qt 6.11.2 构建的版本有效。
+
+QtGraphs 的 `CommonUtils::maxTextureSize()` 在 Windows 上固定创建 D3D12 设备。Qt 6.11.2 的 MinGW SDK 没有编译 D3D12 支持，导致每个进程首次创建图表主题时报警。本补丁只把这次纹理尺寸探测改为 D3D11；不改变窗口图形后端、不关闭图表功能，也不屏蔽日志。
 
 上游来源、固定提交、源码压缩包 SHA256、补丁及修补前后文件 SHA256 见 `dependency-manifest.json`。`qtgraphs-d3d11.patch` 是完整修改。上游代码的 GPL-3.0-only 许可证正文见 `GPL-3.0-only.txt`。
 

@@ -527,15 +527,18 @@ QtObject {
     // The real products of a round (docs/ui-design.md §4.4); the required ones
     // first, then those a maintainer asks for only when needed.
     readonly property var fileDefs: {
+        // The order branches on this local, not on log.required: qmlcachegen 6.12.1 crashes
+        // compiling a member read of an object literal whose object then goes into an array.
+        const logRequired = session.oodleSearch.length > 0
         const log = { key: "log", name: "collector-*.log", desc: session.logFileDesc, mono: true,
-                      required: session.oodleSearch.length > 0, action: "logs", hint: "" }
+                      required: logRequired, action: "logs", hint: "" }
         const ver = { key: "ver", name: "ffxivgame.ver", desc: qsTr("无法识别游戏版本时，在游戏目录"), mono: true, required: false, action: "", hint: "" }
         return [
             { key: "shot", name: qsTr("状态截图"), desc: qsTr("含状态和四项计数"), mono: false, required: true, action: "", hint: "Win + Shift + S" },
             { key: "trace", name: "trace.jsonl", desc: qsTr("本轮取证数据"), mono: true, required: true, action: "folder", hint: "" },
             { key: "sha", name: "trace.jsonl.sha256", desc: qsTr("校验文件，和上面同一目录"), mono: true, required: true, action: "", hint: "" },
             { key: "diag", name: qsTr("诊断报告 JSON"), desc: qsTr("不含游戏内容、网络地址与账号"), mono: false, required: true, action: "diagnostics", hint: "" }
-        ].concat(log.required ? [log, ver] : [ver, log])
+        ].concat(logRequired ? [log, ver] : [ver, log])
     }
     property var files: ({})
     function toggleFile(key) {

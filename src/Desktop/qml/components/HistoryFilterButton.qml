@@ -14,7 +14,7 @@ Button {
     readonly property color filterAccent: invalid ? Theme.red : (Theme.dark ? "#ff9365" : "#ba350b")
     readonly property bool windowActive: !Window.window || (Window.window.visible && Window.window.visibility !== Window.Minimized)
     readonly property color filterTint: Theme.dark ? "#36251f" : "#f7e5dc"
-    readonly property alias menu: popup
+    readonly property alias menu: filterPopup
     /// The panel's content. It sits in a scrolling viewport: a panel taller than
     /// the room beside its button is cut to that room and scrolls inside.
     property Item menuContent: null
@@ -27,7 +27,7 @@ Button {
         menuContent.width = Qt.binding(function() { return menuViewport.width })
     }
     // The panel has no exit (see the Popup), so it is open exactly while it is visible.
-    readonly property bool menuShowing: popup.visible
+    readonly property bool menuShowing: filterPopup.visible
     // The chosen entry's place in the panel's list, from the top: the button's text rolls
     // up to a choice further down and down to one further up (motion/MotionValueRoll).
     // A button whose text is not one entry of a list keeps 0 and rolls up.
@@ -37,7 +37,7 @@ Button {
     // shown: control.rowsShown; animated: Theme.motion && control.rowsRevealing }: with the
     // count every panel opens in the same time, however many rows it has. Rows made while
     // the panel is already open (a search narrowing the list) are simply there.
-    readonly property bool rowsShown: popup.visible
+    readonly property bool rowsShown: filterPopup.visible
     property bool rowsRevealing: false
     Timer {
         id: rowRevealWindow
@@ -50,10 +50,10 @@ Button {
     rightPadding: 10
     focusPolicy: Qt.StrongFocus
     Accessible.name: text
-    onClicked: menuShowing ? popup.close() : popup.open()
-    onVisibleChanged: if (!visible) popup.close()
-    onEnabledChanged: if (!enabled) popup.close()
-    onWindowActiveChanged: if (!windowActive) popup.close()
+    onClicked: menuShowing ? filterPopup.close() : filterPopup.open()
+    onVisibleChanged: if (!visible) filterPopup.close()
+    onEnabledChanged: if (!enabled) filterPopup.close()
+    onWindowActiveChanged: if (!windowActive) filterPopup.close()
     background: Rectangle {
         radius: Theme.radiusS
         color: Theme.eorzea
@@ -96,7 +96,7 @@ Button {
             font.pixelSize: Theme.fs(13)
             color: Theme.textPrimary
             animated: Theme.motion && !rollHold.running
-                      && (label.rolling || popup.visible || control.activeFocus || control.hovered)
+                      && (label.rolling || filterPopup.visible || control.activeFocus || control.hovered)
         }
         TextMetrics { id: labelMetrics; font: label.font; text: control.text }
         Image {
@@ -115,12 +115,12 @@ Button {
         function onLangRevisionChanged() { rollHold.restart() }
     }
     Popup {
-        id: popup
+        id: filterPopup
         x: control.width - width
-        y: placement.above ? -height - placement.gap : control.height + placement.gap
-        property PopupPlacement placement: PopupPlacement { id: placement; anchor: control; popup: popup; gap: 5 }
+        y: filterPlacement.above ? -height - filterPlacement.gap : control.height + filterPlacement.gap
+        property PopupPlacement placement: PopupPlacement { id: filterPlacement; anchor: control; popup: filterPopup; gap: 5 }
         width: control.menuWidth
-        height: Math.min(implicitHeight, placement.room)
+        height: Math.min(implicitHeight, filterPlacement.room)
         padding: 12
         contentItem: Flickable {
             id: menuViewport
@@ -141,11 +141,11 @@ Button {
         // aligned) while fading in. It closes at once, as StyledComboBox's list does: a
         // Popup still fading out takes every press inside its outline, so a click on what
         // the panel covered would be lost. `enabled` stays unbound: MotionDropdownEnter sets it.
-        transformOrigin: placement.above ? Popup.BottomRight : Popup.TopRight
+        transformOrigin: filterPlacement.above ? Popup.BottomRight : Popup.TopRight
         enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         onAboutToShow: {
-            placement.place(implicitHeight)
+            filterPlacement.place(implicitHeight)
             control.hotRow = null
             control.rowsRevealing = Theme.motion
             if (Theme.motion)

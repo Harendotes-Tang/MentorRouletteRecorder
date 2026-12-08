@@ -213,7 +213,7 @@
 
 ## 从源码构建
 
-已验证的 Windows x64 工具链使用 .NET SDK 10.0.404（Collector 目标 .NET 8；仓库不固定 SDK 版本，`dotnet` 选用已安装的最新 SDK，见 [CONTRIBUTING.md](CONTRIBUTING.md)）、Qt 6.11.2、MinGW-w64 GCC 13.1、
+已验证的 Windows x64 工具链使用 .NET SDK 10.0.404（Collector 目标 .NET 8；仓库不固定 SDK 版本，`dotnet` 选用已安装的最新 SDK，见 [CONTRIBUTING.md](CONTRIBUTING.md)）、Qt 6.12.1、MinGW-w64 GCC 15.1、
 CMake 3.24 或更新版本、Ninja、PowerShell 7 与 Python 3.12。完整验证需安装 `tools/requirements-ci.txt` 中的 Python 依赖，
 并准备仓库要求版本的 cppcheck。安装器由 Inno Setup 6.7 或更新版本构建。
 

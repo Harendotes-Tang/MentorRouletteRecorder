@@ -13,7 +13,7 @@ StyledTextField {
 
     /// True when the text is empty or a time the run form accepts.
     readonly property bool valid: text.trim().length === 0 || field.parse(text) !== null
-    readonly property alias pickerOpen: popup.visible
+    readonly property alias pickerOpen: pickerPopup.visible
     readonly property real pixelRatio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
 
     placeholderText: qsTr("时:分")
@@ -84,7 +84,7 @@ StyledTextField {
         const shown = field.parse(field.text)
         if (!shown || shown.hour !== hour || shown.minute !== minute)
             field.text = pad(hour) + ":" + pad(minute)
-        popup.close()
+        pickerPopup.close()
     }
 
     /// Now as { hour, minute, second } in the 显示时区 (Fmt; the system's without it).
@@ -100,7 +100,7 @@ StyledTextField {
     function selectNow() {
         const now = field.nowParts()
         field.text = pad(now.hour) + ":" + pad(now.minute) + ":" + pad(now.second)
-        popup.close()
+        pickerPopup.close()
     }
 
     function openPicker() {
@@ -108,7 +108,7 @@ StyledTextField {
         const now = field.nowParts()
         hourWheel.currentIndex = parsed ? parsed.hour : now.hour
         minuteWheel.currentIndex = parsed ? parsed.minute : now.minute
-        popup.open()
+        pickerPopup.open()
     }
 
     /// The text's length after its last change, typed or set. textEdited is
@@ -138,17 +138,17 @@ StyledTextField {
         smooth: true
 
         HoverHandler { id: clockHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: field.pickerShowing ? popup.close() : field.openPicker() }
+        TapHandler { onTapped: field.pickerShowing ? pickerPopup.close() : field.openPicker() }
     }
     // The picker has no exit (see the Popup), so it is open exactly while it is visible.
-    readonly property bool pickerShowing: popup.visible
+    readonly property bool pickerShowing: pickerPopup.visible
 
     Popup {
-        id: popup
+        id: pickerPopup
         objectName: "timePopup"
-        y: placement.above ? -height - placement.gap : field.height + placement.gap
-        property PopupPlacement placement: PopupPlacement { id: placement; anchor: field; popup: popup }
-        onAboutToShow: placement.place(implicitHeight)
+        y: pickerPlacement.above ? -height - pickerPlacement.gap : field.height + pickerPlacement.gap
+        property PopupPlacement placement: PopupPlacement { id: pickerPlacement; anchor: field; popup: pickerPopup }
+        onAboutToShow: pickerPlacement.place(implicitHeight)
         padding: 8
         // Esc closes only the picker when it holds the focus, not a dialog around the field
         // (audit 2026-11-10 L1-1), as DateField's calendar does.
@@ -159,7 +159,7 @@ StyledTextField {
         // (below it, left edges aligned) while fading in, and closes at once, because a
         // Popup still fading out takes every press inside its outline. `enabled` stays
         // unbound: MotionDropdownEnter sets it. The wheels are not a list: no row reveal.
-        transformOrigin: placement.above ? Popup.BottomLeft : Popup.TopLeft
+        transformOrigin: pickerPlacement.above ? Popup.BottomLeft : Popup.TopLeft
         enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         // As it starts to show, not once the entrance has played: see DateField.
@@ -181,7 +181,7 @@ StyledTextField {
                 spacing: 2
 
                 component Wheel: Tumbler {
-                    id: wheel
+                    id: tumbler
                     width: 44
                     height: 120
                     visibleItemCount: 5
@@ -203,7 +203,7 @@ StyledTextField {
                         anchors.fill: parent
                         acceptedButtons: Qt.NoButton
                         onWheel: function(event) {
-                            wheel.scrollBy(event.angleDelta.y)
+                            tumbler.scrollBy(event.angleDelta.y)
                             event.accepted = true
                         }
                     }
@@ -211,15 +211,15 @@ StyledTextField {
                         id: numberLabel
                         required property var modelData
                         required property int index
-                        objectName: wheel.objectName + "Value" + index
+                        objectName: tumbler.objectName + "Value" + index
                         textFormat: Text.PlainText
                         text: field.pad(modelData)
                         // The value under the bar is the one picked; the others are quieter
                         // the further they lie from it, by colour, never faded (ui-design §6.4).
                         color: Math.abs(Tumbler.displacement) < 0.5 ? Theme.textPrimary
                              : Math.abs(Tumbler.displacement) < 1.5 ? Theme.textSecondary : Theme.textMuted
-                        font.pixelSize: Theme.fs(index === wheel.currentIndex ? 15 : 12)
-                        font.weight: index === wheel.currentIndex ? Font.DemiBold : Font.Normal
+                        font.pixelSize: Theme.fs(index === tumbler.currentIndex ? 15 : 12)
+                        font.weight: index === tumbler.currentIndex ? Font.DemiBold : Font.Normal
                         font.family: Theme.figureFamily
                         font.features: ({ "tnum": 1 })
                         horizontalAlignment: Text.AlignHCenter
@@ -227,7 +227,7 @@ StyledTextField {
                         TapHandler {
                             // DragThreshold yields to the Tumbler's flick gesture.
                             gesturePolicy: TapHandler.DragThreshold
-                            onTapped: wheel.currentIndex = numberLabel.index
+                            onTapped: tumbler.currentIndex = numberLabel.index
                         }
                     }
                 }

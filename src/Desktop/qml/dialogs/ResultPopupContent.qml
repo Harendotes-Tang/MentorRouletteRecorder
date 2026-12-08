@@ -39,7 +39,7 @@ ColumnLayout {
 
     spacing: 0
 
-    OverlayData { id: ov }
+    OverlayData { id: overlayData }
 
     // ---------------------------------------------------------------- 标题栏 --
     Item {
@@ -58,7 +58,7 @@ ColumnLayout {
             anchors.rightMargin: 3
             spacing: 6
 
-            OverlayIcon { name: "crest"; color: ov.accent; Layout.alignment: Qt.AlignVCenter }
+            OverlayIcon { name: "crest"; color: overlayData.accent; Layout.alignment: Qt.AlignVCenter }
             OverlayIcon { name: "clock"; color: Theme.textSecondary; Layout.alignment: Qt.AlignVCenter }
             Text {
                 Layout.leftMargin: -1
@@ -166,7 +166,7 @@ ColumnLayout {
             spacing: 8
             OverlayRunRow {
                 Layout.fillWidth: true
-                ov: ov
+                ov: overlayData
                 run: popup.run
                 name: popup.dialog.dutyText
                 nameSize: 14
@@ -196,20 +196,23 @@ ColumnLayout {
 
         // 本次职业: only when the run has none; the answer is sent with it.
         RowLayout {
+            id: jobRow
             Layout.fillWidth: true
             visible: popup.dialog.needsJob
             spacing: 8
+            // Inside the combo box "popup" is also its own list; read the dialog through this row.
+            readonly property var dialog: popup.dialog
             Text { text: qsTr("本次职业"); color: Theme.textSecondary; font.pixelSize: Theme.fs(11.5) }
             StyledComboBox {
                 id: jobCombo
                 objectName: "completedJobComboCompact"
                 Layout.fillWidth: true
-                enabled: !popup.dialog.busy
-                model: popup.dialog.jobOptions
+                enabled: !jobRow.dialog.busy
+                model: jobRow.dialog.jobOptions
                 textRole: "label"
                 showJobIcons: true
-                Binding { target: jobCombo; property: "currentIndex"; value: popup.dialog.jobIndex; restoreMode: Binding.RestoreNone }
-                onActivated: popup.dialog.jobIndex = currentIndex
+                Binding { target: jobCombo; property: "currentIndex"; value: jobRow.dialog.jobIndex; restoreMode: Binding.RestoreNone }
+                onActivated: jobRow.dialog.jobIndex = currentIndex
             }
         }
 
@@ -332,7 +335,7 @@ ColumnLayout {
                     Layout.preferredWidth: 20
                     Layout.preferredHeight: 20
                     radius: 10
-                    color: popup.cleared ? Theme.green : popup.wasLeft ? ov.warn : Theme.neutral500
+                    color: popup.cleared ? Theme.green : popup.wasLeft ? overlayData.warn : Theme.neutral500
                     scale: resultMarkPop.markScale
                     rotation: resultMarkPop.markAngle
                     MotionPop {
@@ -393,7 +396,7 @@ ColumnLayout {
                         objectName: "popupProgressTo"
                         textFormat: Text.PlainText
                         text: String(popup.dialog.progressTo)
-                        color: ov.accent
+                        color: overlayData.accent
                         font.family: Theme.numFamily
                         font.pixelSize: Theme.fs(15)
                         font.weight: Theme.eorzea ? Font.Bold : Font.DemiBold

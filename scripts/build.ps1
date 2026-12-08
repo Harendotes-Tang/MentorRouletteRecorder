@@ -86,8 +86,8 @@ function Get-ToolchainPath([string]$Variable, [string]$ExampleDefault) {
     return $configured.Replace('\', '/')
 }
 
-$QtPrefix   = Get-ToolchainPath 'MR_QT_PREFIX'  'D:/APPS/Qt/6.11.2/mingw_64'
-$MinGwBin   = Get-ToolchainPath 'MR_MINGW_BIN'  'D:/APPS/Qt/Tools/mingw1310_64/bin'
+$QtPrefix   = Get-ToolchainPath 'MR_QT_PREFIX'  'D:/APPS/Qt/6.12.1/mingw_64'
+$MinGwBin   = Get-ToolchainPath 'MR_MINGW_BIN'  'D:/APPS/Qt/Tools/mingw1510_64/bin'
 $NinjaExe   = Get-ToolchainPath 'MR_NINJA_EXE'  'D:/APPS/Qt/Tools/Ninja/ninja.exe'
 $CMakeExe   = Get-ToolchainPath 'MR_CMAKE_EXE'  'D:/APPS/Qt/Tools/CMake_64/bin/cmake.exe'
 
@@ -127,7 +127,7 @@ if (-not (Test-Path -LiteralPath $CMakeExe)) {
     exit 1
 }
 
-Write-Head 'cmake configure (MinGW + Ninja + Qt 6.11.2)'
+Write-Head 'cmake configure (MinGW + Ninja + Qt 6.12.1)'
 $DevBuildValue = if ($Distribution) { 'OFF' } else { 'ON' }
 if ($Distribution) {
     Write-Host '  MR_DEV_BUILD=OFF：正式构建（package.ps1）/ distribution flavour' -ForegroundColor Yellow

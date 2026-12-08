@@ -138,7 +138,7 @@ FFXIV 流量经 Oodle 压缩。Machina 的 `OodleImplementation` 枚举取自上
 临时副本使用后立即删除，并明确告知用户：设置页"关于"常驻显示是否读取游戏可执行文件，该页「查看软件说明」
 打开的说明窗口「这个软件做什么、不做什么」写明这一点，README 与 [privacy-boundary.md](privacy-boundary.md) §4 同样写明。
 
-## 3. Qt 6.11.2
+## 3. Qt 6.12.1
 
 在开源许可下，Qt 的**多数**模块采用 **LGPL-3.0**，另有一批模块**只提供 GPL-3.0**。
 Qt 官方文档 `https://doc.qt.io/qt-6/licensing.html` 列出的 GPLv3-only 模块包括：
@@ -162,8 +162,14 @@ Qt 官方文档 `https://doc.qt.io/qt-6/licensing.html` 列出的 GPLv3-only 模
 | Qt Quick 3D / Qt ShaderTools | GPL-3.0-only / LGPL-3.0 | 不直接创建 3D 界面；QtGraphs SDK 库的传递运行依赖由部署工具按实际 DLL 导入收集 |
 | Qt Network / OpenGL / Quick Layouts / Quick Shapes / Quick Effects / Lottie Animation / Virtual Keyboard | LGPL-3.0；Lottie Animation 与 Virtual Keyboard 为 **GPL-3.0-only** | 不由本项目代码直接调用；`windeployqt` 按桌面端可执行文件与 QML 的导入关系收集，随包分发（以正式版 1.10.0 发行包的实际内容为准） |
 | `opengl32sw.dll`（Mesa llvmpipe，不是 Qt 模块） | MIT 与 Boost Software License 1.0（Qt 文档的 Mesa llvmpipe 归属说明，Copyright (C) 1999-2007 Brian Paul 等） | Qt 预编译包附带的软件 OpenGL 渲染器，系统没有可用的 OpenGL 2.0 实现时由 Qt 加载；`windeployqt` 从 Qt 安装目录复制 |
+| `D3Dcompiler_47.dll`（Microsoft Direct3D HLSL 编译器，不是 Qt 模块） | Microsoft 专有，© Microsoft Corporation；再分发条款**尚未核对** | 文件说明为 “Direct3D HLSL Compiler for Redistribution”，版本 6.3.9600.16384，随 Qt 6.11.2 预编译包提供；`windeployqt` 从 Qt 安装目录复制。Qt 6.12.1 的预编译包不再附带，`windeployqt` 不再部署 |
 
-本项目为 QtGraphs 6.11.2 的 Windows 纹理尺寸探测提供两行修补，保留原 SDK 的全部 2D/3D 功能与导出符号。专用 DLL 的原始对应源码包、补丁、固定哈希、GPL-3.0-only 正文及重建说明随包放在 `docs/licenses/qtgraphs/`，系统 Qt SDK 不被修改。
+`scripts/package.ps1` 调用 `windeployqt` 时没有加 `--no-opengl-sw` 与 `--no-system-d3d-compiler`，因此以 Qt 6.11.2 构建的发行包都含上表最后两个文件
+（正式版 1.10.0 与 1.10.1-beta.3 的发行包中均可查到）。对 Qt 6.12.1 的构建，`windeployqt --dry-run` 只列出 `opengl32sw.dll`。
+`scripts/package.ps1` 始终加 `--no-system-dxc-compiler`：Qt 6.12.1 的 SDK 编译了 Direct3D 12 支持，不加时 `windeployqt` 会从 PATH
+或 Windows SDK 中找到的任意一份 `dxcompiler.dll`、`dxil.dll` 复制进包，而桌面端以 Direct3D 11 渲染，用不到它们。
+
+本项目为 QtGraphs 6.11.2 的 Windows 纹理尺寸探测提供两行修补，保留原 SDK 的全部 2D/3D 功能与导出符号。专用 DLL 的原始对应源码包、补丁、固定哈希、GPL-3.0-only 正文及重建说明随包放在 `docs/licenses/qtgraphs/`，系统 Qt SDK 不被修改。以 Qt 6.12.1 构建的版本不再修补：该 SDK 的 Qt Gui 编译了 Direct3D 12 支持，原样的 QtGraphs 探测不再报警，发行包随附 SDK 自带的未修改 `Qt6Graphs.dll`。
 
 Qt 的整体许可说明：`https://www.qt.io/licensing/`、`https://doc.qt.io/qt-6/licensing.html`。
 
@@ -178,7 +184,7 @@ Qt 的整体许可说明：`https://www.qt.io/licensing/`、`https://doc.qt.io/q
 本地 OCR 仅处理静态图片，构建时同样移除 OpenCV 的可选 `opencv_videoio_ffmpeg*.dll`；
 完整 OpenCV 上游许可与第三方通知原文仍随包保留。
 据此，本项目无须为 FFmpeg（LGPL-2.1+，视构建选项可能为 GPL）另附许可与源码说明。
-本机 Qt 安装目录内附有 `D:\APPS\Qt\6.11.2\mingw_64\LICENSE` 与 `COPYING.txt`。
+本机 Qt 6.12.1 安装的许可证文本在 `D:\APPS\Qt\Licenses\`（`mingw_64` 目录下不再另附 `LICENSE` 与 `COPYING.txt`）。
 
 > **Qt Graphs 是 GPL-3.0-only**，仅此一项即要求本项目必须与 GPLv3 兼容。
 > 若将来需要解除这一约束，唯一的途径是改用非 Qt 的图表方案。
@@ -186,7 +192,7 @@ Qt 的整体许可说明：`https://www.qt.io/licensing/`、`https://doc.qt.io/q
 
 ### 3.1 MinGW / GCC 运行时
 
-C++ 侧使用 MinGW-w64 GCC 13.1 构建。GCC 运行时库 `libstdc++` 与 `libgcc` 采用
+C++ 侧使用 MinGW-w64 GCC 15.1 构建（Qt 6.12.1 的 MinGW 预编译包用同一版本编译）。GCC 运行时库 `libstdc++` 与 `libgcc` 采用
 **GPL-3.0 + GCC Runtime Library Exception**。该例外允许将运行时库随非 GPL 程序分发，
 对本项目不构成额外限制，因为本项目本身即以 GPLv3 发布。
 发布时需随附这些 DLL 及其许可证声明。

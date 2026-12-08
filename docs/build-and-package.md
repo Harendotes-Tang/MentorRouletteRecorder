@@ -12,9 +12,9 @@
 |---|---|---|
 | .NET SDK | 10.0.404（另装有 9.0.316；版本未固定，见表下说明） | `C:\Program Files\dotnet\dotnet.exe`（在 PATH 上） |
 | .NET 运行时 | 8.0.x（目标框架 `net8.0-windows`，RID `win-x64`）；自包含发布随包的补丁版本随所用 SDK 而定，仓库不固定，以包内 `MentorRecorder.Collector.runtimeconfig.json` 的 `includedFrameworks` 为准（1.10.0 为 8.0.29，1.10.1-beta.3 为 8.0.34） | 同上 |
-| Qt | **6.11.2**（MinGW 64 位） | `D:\APPS\Qt\6.11.2\mingw_64` |
-| C++ 编译器 | GCC 13.1（MinGW-w64） | `D:\APPS\Qt\Tools\mingw1310_64\bin\g++.exe` |
-| C 编译器 | 同上 | `D:\APPS\Qt\Tools\mingw1310_64\bin\gcc.exe` |
+| Qt | **6.12.1**（MinGW 64 位） | `D:\APPS\Qt\6.12.1\mingw_64` |
+| C++ 编译器 | GCC 15.1（MinGW-w64，即 Qt 6.12.1 MinGW 版本所用的编译器） | `D:\APPS\Qt\Tools\mingw1510_64\bin\g++.exe` |
+| C 编译器 | 同上 | `D:\APPS\Qt\Tools\mingw1510_64\bin\gcc.exe` |
 | Ninja | 随 Qt 安装 | `D:\APPS\Qt\Tools\Ninja\ninja.exe` |
 | CMake | 随 Qt 安装（另有系统 cmake 3.28 在 PATH 上） | `D:\APPS\Qt\Tools\CMake_64\bin\cmake.exe` |
 | Python | 3.12 | 在 PATH 上（`python`） |
@@ -222,16 +222,16 @@ Machina.FFXIV 包中附带的原生注入载荷 `deucalion-*.dll` 从所有构�
 > | `MR_NINJA_EXE` | `ninja.exe` |
 > | `MR_CMAKE_EXE` | `cmake.exe`（`scripts/test.ps1` 另用 `MR_CTEST_EXE` 指 `ctest.exe`） |
 
-标准配置命令（MinGW + Ninja + Qt 6.11.2）：
+标准配置命令（MinGW + Ninja + Qt 6.12.1）：
 
 ```powershell
 & "D:\APPS\Qt\Tools\CMake_64\bin\cmake.exe" `
     -S . -B build `
     -G Ninja `
     -DCMAKE_MAKE_PROGRAM="D:/APPS/Qt/Tools/Ninja/ninja.exe" `
-    -DCMAKE_PREFIX_PATH="D:/APPS/Qt/6.11.2/mingw_64" `
-    -DCMAKE_C_COMPILER="D:/APPS/Qt/Tools/mingw1310_64/bin/gcc.exe" `
-    -DCMAKE_CXX_COMPILER="D:/APPS/Qt/Tools/mingw1310_64/bin/g++.exe" `
+    -DCMAKE_PREFIX_PATH="D:/APPS/Qt/6.12.1/mingw_64" `
+    -DCMAKE_C_COMPILER="D:/APPS/Qt/Tools/mingw1510_64/bin/gcc.exe" `
+    -DCMAKE_CXX_COMPILER="D:/APPS/Qt/Tools/mingw1510_64/bin/g++.exe" `
     -DCMAKE_BUILD_TYPE=Release
 ```
 
@@ -244,6 +244,8 @@ Machina.FFXIV 包中附带的原生注入载荷 `deucalion-*.dll` 从所有构�
 CMake 路径一律使用正斜杠 `/`。反斜杠在 CMake 中是转义字符。
 
 ### 项目专用 QtGraphs 运行库
+
+以 Qt 6.12.1 构建的版本不再修补：该 SDK 的 Qt Gui 编译了 Direct3D 12 支持，原样的 QtGraphs 探测不再报警，构建与发行包都使用 SDK 自带的未修改 `Qt6Graphs.dll`。以下只适用于 Qt 6.11.2：
 
 Qt 6.11.2 MinGW x64 构建会自动准备项目专用 `Qt6Graphs.dll`，修正上游 Windows 纹理尺寸查询硬编码 D3D12 的警告；系统 Qt 安装目录不被修改。Qt Creator 选中 Desktop 或测试目标直接构建也会部署并校验此库，DLL 已正确时不会重复覆盖运行中的文件。
 
@@ -335,7 +337,7 @@ ctest 另以 `FAIL_REGULAR_EXPRESSION` 匹配警告输出，任一检查命中�
 ### 3.3 截图
 
 ```powershell
-$env:PATH = "D:\APPS\Qt\6.11.2\mingw_64\bin;$env:PATH"
+$env:PATH = "D:\APPS\Qt\6.12.1\mingw_64\bin;$env:PATH"
 build\src\Desktop\MentorRecorder.Desktop.exe --screenshot out.png --page 5 --theme dark
 ```
 
@@ -385,7 +387,7 @@ build\src\Desktop\MentorRecorder.Desktop.exe --screenshot out.png --page 5 --the
 **A. 由桌面端自行拉起 Collector（最接近发布形态）**
 
 ```powershell
-$env:PATH = "D:\APPS\Qt\6.11.2\mingw_64\bin;$env:PATH"
+$env:PATH = "D:\APPS\Qt\6.12.1\mingw_64\bin;$env:PATH"
 build\src\Desktop\MentorRecorder.Desktop.exe
 ```
 
@@ -445,7 +447,7 @@ Get-Process -Name "MentorRecorder*" -ErrorAction SilentlyContinue
 MinGW 构建的 Qt 应用在运行时需要 Qt 的 `bin` 目录与 MinGW 的 `bin` 目录位于 `PATH` 上：
 
 ```powershell
-$env:PATH = "D:\APPS\Qt\6.11.2\mingw_64\bin;D:\APPS\Qt\Tools\mingw1310_64\bin;$env:PATH"
+$env:PATH = "D:\APPS\Qt\6.12.1\mingw_64\bin;D:\APPS\Qt\Tools\mingw1510_64\bin;$env:PATH"
 ```
 
 发布时改用 `windeployqt`（见 §5）。
@@ -1063,7 +1065,7 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
   上级目录允许普通用户新建条目时，其他本机用户还可以在其中放入 `lib\libQt6Core.a`（默认安装位置对应 `D:\lib`），
   使 Qt 把上级目录当作前缀、先于安装文件夹加载其中的插件与 QML 模块；这类文件位于 `{app}` 之外，也可以在安装之后放入，
   安装程序无法防范。正式构建内嵌的 `qt.conf` 把 Qt 的前缀固定为安装文件夹（§3.7），这一情形因此不再改变桌面端的加载位置。
-- **最低要求在 `InitializeSetup`（`[Code]`）中检查**：低于 Windows 10 版本 1809（内部版本 17763，Qt 6.11 的下限；
+- **最低要求在 `InitializeSetup`（`[Code]`）中检查**：低于 Windows 10 版本 1809（内部版本 17763，Qt 6.12 的下限；
   .NET 8 只需 1607）直接拒绝并说明所需版本；ARM 处理器上的 Windows 10 拒绝安装，因为没有 x64 模拟；
   Windows 11 on ARM 提示抓包未验证后继续；`System32\mfplat.dll` 不存在（Windows “N” 版本）时提示
   语音播报需要媒体功能包后继续。`MinVersion=10.0` 仍然保留，作为 Inno Setup 自身的粗筛。
@@ -1203,5 +1205,5 @@ GitHub 上重新出现时，脚本在镜像上将其恢复，并以清理未完�
    并删除 Deploy 步骤中的 appman 条目；
 2. Help → About Plugins → 取消勾选 `QtApplicationManagerIntegration`，重启 Qt Creator。
 
-此外应使用 **MinGW 64-bit** 的 Qt 6.11.x Kit，不要选择 llvm-mingw 或 MSVC；
+此外应使用 **MinGW 64-bit** 的 Qt 6.12.x Kit，不要选择 llvm-mingw 或 MSVC；
 也可直接使用 `scripts/build.ps1` 在命令行构建。Qt 安装路径不同时，按 §3 调整参数。

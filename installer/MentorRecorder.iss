@@ -49,7 +49,7 @@
 #define NpcapUrl "https://npcap.com/dist/npcap-1.88.exe"
 #define NpcapSha256 "a2f4ec1e5ea353ff67efd24b2ebf081ba44532410fae8d5e146af0310aa4f56b"
 #define SetupBaseName "MentorRecorder-" + AppVersion + "-setup"
-; The floor the runtimes set: Qt 6.11 supports Windows 10 from version 1809 (build 17763)
+; The floor the runtimes set: Qt 6.12 supports Windows 10 from version 1809 (build 17763)
 ; and the self-contained .NET 8 runtime needs 1607, so 1809 is the requirement. Checked in
 ; InitializeSetup with a message that names the version, rather than through MinVersion
 ; alone, whose refusal does not say what would be enough.
@@ -1425,7 +1425,7 @@ begin
   Build := Format('%d.%d.%d', [Version.Major, Version.Minor, Version.Build]);
   Log(Format('System check: Windows %s, ARM64=%d', [Build, Ord(IsArm64)]));
 
-  { Qt 6.11 and the .NET 8 runtime: Windows 10 version 1809 (build 17763) or later. }
+  { Qt 6.12 and the .NET 8 runtime: Windows 10 version 1809 (build 17763) or later. }
   if (Version.Major < 10) or ((Version.Major = 10) and (Version.Build < {#MinWindowsBuild})) then
   begin
     SuppressibleMsgBox(FmtMessage(CustomMessage('WindowsTooOld'), [Build]), mbCriticalError, MB_OK, IDOK);

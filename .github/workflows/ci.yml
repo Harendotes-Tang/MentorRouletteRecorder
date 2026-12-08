@@ -57,12 +57,13 @@ jobs:
           "MR_PYTHON_EXE=$env:pythonLocation/python.exe" | Out-File $env:GITHUB_ENV -Append
       - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4.5.0
         with:
-          # Pinned to the upstream commit that supports Qt 6.11's Windows mingw repository.
+          # Pinned to the upstream commit that added Qt 6.11's Windows mingw repository; not yet
+          # run against Qt 6.12.1 on a runner.
           aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@7e5a5c3d95cf962cfc2f36c86ffa0d2c07f1a0d4'
-          version: "6.11.2"
+          version: "6.12.1"
           arch: win64_mingw
           modules: qtgraphs qtmultimedia qtspeech qtquick3d qtshadertools qttasktree
-          tools: tools_mingw1310 tools_ninja tools_cmake
+          tools: tools_mingw1510 tools_ninja tools_cmake
 
       # The MR_* variables are the supported override for the example toolchain paths in
       # scripts/build.ps1 and scripts/test.ps1. Setting them here keeps CI on the same
@@ -73,14 +74,14 @@ jobs:
           $qt = $env:QT_ROOT_DIR.Replace('\', '/')
           $tools = (Split-Path (Split-Path $qt)).Replace('\', '/')
           "MR_QT_PREFIX=$qt"                            | Out-File $env:GITHUB_ENV -Append
-          "MR_MINGW_BIN=$tools/Tools/mingw1310_64/bin"   | Out-File $env:GITHUB_ENV -Append
+          "MR_MINGW_BIN=$tools/Tools/mingw1510_64/bin"   | Out-File $env:GITHUB_ENV -Append
           "MR_NINJA_EXE=$tools/Tools/Ninja/ninja.exe"    | Out-File $env:GITHUB_ENV -Append
           "MR_CMAKE_EXE=$tools/Tools/CMake_64/bin/cmake.exe" | Out-File $env:GITHUB_ENV -Append
           "MR_CTEST_EXE=$tools/Tools/CMake_64/bin/ctest.exe" | Out-File $env:GITHUB_ENV -Append
           # The Qt test binaries and the MinGW runtime have to be loadable when ctest runs
           # them, and windres finds its preprocessor (gcc) through PATH.
           "$qt/bin"                       | Out-File $env:GITHUB_PATH -Append
-          "$tools/Tools/mingw1310_64/bin" | Out-File $env:GITHUB_PATH -Append
+          "$tools/Tools/mingw1510_64/bin" | Out-File $env:GITHUB_PATH -Append
 
       # Independent of the build, so it runs first: a malformed profile is reported even on
       # a run that later fails to compile.

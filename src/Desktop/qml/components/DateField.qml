@@ -22,7 +22,7 @@ StyledTextField {
     // Record days only decide what the calendar lets you pick. A whole date
     // already in a field stays valid and is queried even when a narrower
     // filter leaves that day without records (review K1-1).
-    onShownMonthChanged: { if (popup.visible && restrictToRecords) calendarRequested(shownMonth) }
+    onShownMonthChanged: { if (pickerPopup.visible && restrictToRecords) calendarRequested(shownMonth) }
     property bool selectionPending: false
     property bool monthView: false
     property string savedStart: ""
@@ -33,7 +33,7 @@ StyledTextField {
     property alias endText: toInput.text
     readonly property bool valid: rangeMode ? fromInput.valid && toInput.valid
                                            : text.length === 0 || parse(text) !== null
-    readonly property alias calendarOpen: popup.visible
+    readonly property alias calendarOpen: pickerPopup.visible
     readonly property real pixelRatio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
     readonly property var years: Array.from({length: 9900}, (_, i) => String(i + 100))
 
@@ -70,7 +70,7 @@ StyledTextField {
         if (rangeMode && restrictToRecords && availableDays.indexOf(chosen) < 0) return
         if (!rangeMode) {
             text = chosen
-            popup.close()
+            pickerPopup.close()
         } else if (!selectionPending) {
             savedStart = fromInput.text
             savedEnd = toInput.text
@@ -82,7 +82,7 @@ StyledTextField {
             fromInput.text = start < chosen ? start : chosen
             toInput.text = start < chosen ? chosen : start
             selectionPending = false
-            popup.close()
+            pickerPopup.close()
         }
     }
     function openCalendar() {
@@ -92,10 +92,10 @@ StyledTextField {
         grid.year = shown.getFullYear()
         grid.month = shown.getMonth()
         monthView = false
-        popup.open()
+        pickerPopup.open()
     }
     // A containing popup can close this nested calendar before restoring its own focus.
-    function closeCalendar() { popup.close() }
+    function closeCalendar() { pickerPopup.close() }
     function shiftMonth(delta) {
         const shown = new Date(grid.year, grid.month + delta, 1)
         if (shown.getFullYear() < 100 || shown.getFullYear() > 9999) return
@@ -115,7 +115,7 @@ StyledTextField {
     }
     TapHandler {
         enabled: field.rangeMode
-        onTapped: field.calendarOpen ? popup.close() : field.openCalendar()
+        onTapped: field.calendarOpen ? pickerPopup.close() : field.openCalendar()
     }
     Image {
         objectName: "calendarIcon"
@@ -130,15 +130,15 @@ StyledTextField {
         HoverHandler { id: calendarHover; cursorShape: Qt.PointingHandCursor }
         TapHandler {
             enabled: !field.rangeMode
-            onTapped: field.calendarOpen ? popup.close() : field.openCalendar()
+            onTapped: field.calendarOpen ? pickerPopup.close() : field.openCalendar()
         }
     }
     Popup {
-        id: popup
+        id: pickerPopup
         objectName: "calendarPopup"
-        y: placement.above ? -height - placement.gap : field.height + placement.gap
-        property PopupPlacement placement: PopupPlacement { id: placement; anchor: field; popup: popup }
-        onAboutToShow: placement.place(implicitHeight)
+        y: pickerPlacement.above ? -height - pickerPlacement.gap : field.height + pickerPlacement.gap
+        property PopupPlacement placement: PopupPlacement { id: pickerPlacement; anchor: field; popup: pickerPopup }
+        onAboutToShow: pickerPlacement.place(implicitHeight)
         padding: 12
         focus: true
         modal: false
@@ -148,7 +148,7 @@ StyledTextField {
         // Popup still fading out takes every press inside its outline, so a click on what
         // the calendar covered would be lost. `enabled` stays unbound: MotionDropdownEnter
         // sets it. The calendar is not a list: no row reveal.
-        transformOrigin: placement.above ? Popup.BottomLeft : Popup.TopLeft
+        transformOrigin: pickerPlacement.above ? Popup.BottomLeft : Popup.TopLeft
         enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         // As it starts to show, not once the entrance has played (onOpened): keys

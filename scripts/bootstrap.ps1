@@ -29,8 +29,8 @@ $script:RepoRoot = Split-Path -Parent $PSScriptRoot
 $script:Missing = New-Object System.Collections.Generic.List[string]
 
 # --- Expected toolchain locations (Qt-bundled CMake/Ninja/MinGW) -------------
-$script:QtRoot      = 'D:\APPS\Qt\6.11.2\mingw_64'
-$script:MinGwRoot   = 'D:\APPS\Qt\Tools\mingw1310_64'
+$script:QtRoot      = 'D:\APPS\Qt\6.12.1\mingw_64'
+$script:MinGwRoot   = 'D:\APPS\Qt\Tools\mingw1510_64'
 $script:NinjaExe    = 'D:\APPS\Qt\Tools\Ninja\ninja.exe'
 $script:CMakeExe    = 'D:\APPS\Qt\Tools\CMake_64\bin\cmake.exe'
 
@@ -114,7 +114,7 @@ else {
 
 $qtConfig = Join-Path $script:QtRoot 'lib\cmake\Qt6\Qt6Config.cmake'
 if (Test-Path -LiteralPath $qtConfig) {
-    Write-Ok 'Qt 6.11.2 (mingw_64)' $script:QtRoot
+    Write-Ok 'Qt 6.12.1 (mingw_64)' $script:QtRoot
     foreach ($m in @('Quick', 'QuickControls2', 'Graphs', 'TextToSpeech', 'Svg')) {
         $p = Join-Path $script:QtRoot ("lib\cmake\Qt6{0}\Qt6{0}Config.cmake" -f $m)
         if (Test-Path -LiteralPath $p) { Write-Ok ("  Qt6::{0}" -f $m) '已安装' }

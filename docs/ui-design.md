@@ -2816,7 +2816,7 @@ Qt 6.11 的 `QSoundEffect` 并不依赖后端插件，缺少插件时只输出�
 随包提供 Windows 后端是为了避免该警告，并使 Qt TextToSpeech 在需要时有可用的后端。
 
 默认使用 offscreen 平台；设置 `QT_QPA_PLATFORM=windows` 可渲染真实窗口。
-截图要求 `D:/APPS/Qt/6.11.2/mingw_64/bin` 位于 `PATH` 中。
+截图要求 `D:/APPS/Qt/6.12.1/mingw_64/bin` 位于 `PATH` 中。
 
 `--mock-*` 与 `--backend ipc` 同时给出时直接拒绝，退出码为 2，以免测试专用开关被静默忽略。
 截图运行，以及使用模拟后端的任何运行（无论是否截图），都启用 `QStandardPaths` 的测试模式

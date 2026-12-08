@@ -25,7 +25,7 @@
 | 验收日期 | 2026-09-04 |
 | 配置 | Release / win-x64 |
 | Collector 版本 | 见 `Directory.Build.props` 的 `<Version>`（ipc v1，schema 见 `--version --json`）；`package.ps1` 会核对两个可执行文件、`BUILD-METADATA.json` 与 `CHANGELOG.md` 顶部版本号是否一致 |
-| Qt | 6.11.2 mingw_64（**示例**路径 `D:/APPS/Qt/6.11.2/mingw_64`，可用 `MR_QT_PREFIX` 覆盖，见 [build-and-package.md](build-and-package.md)） |
+| Qt | 6.12.1 mingw_64（**示例**路径 `D:/APPS/Qt/6.12.1/mingw_64`，可用 `MR_QT_PREFIX` 覆盖，见 [build-and-package.md](build-and-package.md)） |
 | 验收机器 | Windows 11，**无 Npcap、无 FFXIV 客户端** |
 | .NET 用例 | **待重测**。上次完整验收的结果为 477 总数 / 474 通过 / 0 失败 / 3 跳过。Phase 5 加固后 `DiagnosticsLogHygieneTests` 不再含跳过项，并新增了看门狗与补发缓冲用例 |
 | Qt/C++ 用例 | 11 总数 / 11 通过 / 0 失败 |

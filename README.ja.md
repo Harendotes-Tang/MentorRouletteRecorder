@@ -213,7 +213,7 @@ CPU で動作する文字認識と、小型のジョブアイコン分類器を�
 
 ## ソースからのビルド
 
-検証済みの Windows x64 ツールチェーンは、.NET SDK 10.0.404（Collector のターゲットは .NET 8。リポジトリは SDK のバージョンを固定しておらず、`dotnet` はインストール済みの最新の SDK を使います。[CONTRIBUTING.md](CONTRIBUTING.md)（中国語）を参照）、Qt 6.11.2、MinGW-w64 GCC 13.1、
+検証済みの Windows x64 ツールチェーンは、.NET SDK 10.0.404（Collector のターゲットは .NET 8。リポジトリは SDK のバージョンを固定しておらず、`dotnet` はインストール済みの最新の SDK を使います。[CONTRIBUTING.md](CONTRIBUTING.md)（中国語）を参照）、Qt 6.12.1、MinGW-w64 GCC 15.1、
 CMake 3.24 以降、Ninja、PowerShell 7、Python 3.12 です。完全な検証には `tools/requirements-ci.txt` の Python 依存パッケージをインストールし、
 リポジトリが要求するバージョンの cppcheck を用意する必要があります。インストーラーは Inno Setup 6.7 以降でビルドします。
 

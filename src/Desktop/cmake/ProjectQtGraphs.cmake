@@ -1,5 +1,6 @@
 # QtGraphs 6.11.2 probes D3D12 even when Qt Quick uses D3D11. Build the narrowly
 # patched, ABI-checked runtime beside this project, never inside the Qt SDK.
+# Qt 6.12's MinGW SDK is built with D3D12, so its own QtGraphs is used as it is.
 if(WIN32 AND MINGW AND Qt6Graphs_VERSION VERSION_EQUAL "6.11.2")
     find_program(MR_QTGRAPHS_PWSH NAMES pwsh pwsh.exe REQUIRED)
     get_filename_component(MR_QTGRAPHS_PREFIX "${Qt6_DIR}/../../.." ABSOLUTE)
