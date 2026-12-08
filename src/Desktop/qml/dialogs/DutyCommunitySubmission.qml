@@ -500,7 +500,8 @@ ColumnLayout {
                                         return qsTr("这一项已从共享库撤回，不能再用原来的条目投稿；想再公开，请新建一条再投稿")
                                     const other = entry.twin.entry
                                     return pane.published[other.id]
-                                        ? qsTr("共享库已有相同内容「%1」（%2），不再投稿").arg(pane.store.entryName(other)).arg(other.author.login)
+                                        ? qsTr("共享库已有相同内容「%1」（%2），不再投稿").arg(pane.store.entryName(other),
+                                                                             other.author.login)
                                         : qsTr("本次投稿的「%1」已有相同正文，此项不再投稿").arg(pane.store.entryName(other))
                                 }
                                 color: Theme.textSecondary
@@ -566,7 +567,7 @@ ColumnLayout {
                                 textFormat: Text.PlainText
                                 text: entry.outdated
                                     ? qsTr("本地稿件基于第 %1 版，共享库已更新到第 %2 版。请返回条目，核对并应用来源更新后再投稿。")
-                                        .arg(entry.outdated.adopted).arg(entry.outdated.current)
+                                        .arg(entry.outdated.adopted, entry.outdated.current)
                                     : ""
                             }
                             Body {

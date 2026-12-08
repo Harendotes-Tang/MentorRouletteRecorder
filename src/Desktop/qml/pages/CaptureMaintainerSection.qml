@@ -44,7 +44,7 @@ ColumnLayout {
         if (depth === undefined || capacity === undefined)
             return qsTr("队列 — · 丢包 %1").arg(section.counter("packets_dropped"))
         return qsTr("队列 %1 / %2 · 丢包 %3")
-               .arg(depth).arg(capacity).arg(section.counter("packets_dropped"))
+               .arg(depth, capacity, section.counter("packets_dropped"))
     }
 
     function parseRateText() {
@@ -232,9 +232,9 @@ ColumnLayout {
                    : qsTr("未安装")
             sub: section.npcap.status
                  ? qsTr("%1 · WinPcap 兼容 %2 · 仅管理员 %3")
-                   .arg(section.npcap.status)
-                   .arg(section.boolText(section.npcap.winpcap_compatible))
-                   .arg(section.boolText(section.npcap.admin_only))
+                   .arg(section.npcap.status,
+                        section.boolText(section.npcap.winpcap_compatible),
+                        section.boolText(section.npcap.admin_only))
                  : (section.capture.npcap_installed ? qsTr("已就绪") : qsTr("驱动缺失"))
             valueColor: section.capture.npcap_installed ? Theme.textPrimary : Theme.orange
         }
@@ -250,9 +250,9 @@ ColumnLayout {
             value: section.capture.ffxiv_running
                    ? String(section.capture.ffxiv_process_id || 0) : qsTr("未运行")
             sub: qsTr("实例 %1 · build %2 · region %3")
-                 .arg(section.game.instance_count !== undefined ? section.game.instance_count : 0)
-                 .arg(section.capture.game_build || Runtime.fmt.dash())
-                 .arg(section.capture.region || "UNKNOWN")
+                 .arg(section.game.instance_count !== undefined ? section.game.instance_count : 0,
+                      section.capture.game_build || Runtime.fmt.dash(),
+                      section.capture.region || "UNKNOWN")
             valueColor: section.capture.ffxiv_running ? Theme.textPrimary : Theme.neutral400
         }
 
@@ -277,19 +277,19 @@ ColumnLayout {
             kicker: qsTr("消息速率")
             value: section.rateText()
             sub: qsTr("解码 %1 · 解码失败 %2 · 连接 %3")
-                 .arg(section.counter("messages_decoded"))
-                 .arg(section.counter("decode_errors"))
-                 .arg(section.counter("connection_count"))
+                 .arg(section.counter("messages_decoded"),
+                      section.counter("decode_errors"),
+                      section.counter("connection_count"))
         }
 
         CapCell {
             kicker: qsTr("解析成功率")
             value: section.parseRateText()
             sub: qsTr("成功 %1 · 失败 %2 · 去重 %3 · 与记录无关 %4")
-                 .arg(section.counter("parse_ok_count"))
-                 .arg(section.counter("parse_fail_count"))
-                 .arg(section.counter("duplicate_count"))
-                 .arg(section.counter("ignored_count"))
+                 .arg(section.counter("parse_ok_count"),
+                      section.counter("parse_fail_count"),
+                      section.counter("duplicate_count"),
+                      section.counter("ignored_count"))
         }
 
         CapCell {
@@ -313,8 +313,7 @@ ColumnLayout {
             kicker: qsTr("协议档案")
             value: section.profile.profile_id || qsTr("无")
             sub: qsTr("status %1 · build %2")
-                 .arg(Runtime.app.protocolProfileStatus)
-                 .arg(section.profile.game_build || Runtime.fmt.dash())
+                 .arg(Runtime.app.protocolProfileStatus, section.profile.game_build || Runtime.fmt.dash())
             valueColor: Runtime.app.protocolProfileStatus === "VERIFIED" ? Theme.textPrimary : Theme.orange
         }
 
@@ -322,8 +321,8 @@ ColumnLayout {
             kicker: qsTr("Oodle 签名")
             value: section.capture.oodle_signature_source || Runtime.fmt.dash()
             sub: qsTr("档案 %1 · 状态 %2")
-                 .arg(section.capture.oodle_profile_id || Runtime.fmt.dash())
-                 .arg(section.capture.oodle_profile_status || Runtime.fmt.dash())
+                 .arg(section.capture.oodle_profile_id || Runtime.fmt.dash(),
+                      section.capture.oodle_profile_status || Runtime.fmt.dash())
             valueColor: section.capture.oodle_profile_status === "VERIFIED"
                         ? Theme.textPrimary : Theme.orange
         }
@@ -334,8 +333,8 @@ ColumnLayout {
             // not evidence that WinPCap mode is in use.
             value: section.capture.monitor_type || Runtime.fmt.dash()
             sub: qsTr("注入式 hook %1 · 读取游戏可执行文件 %2")
-                 .arg(section.boolText(section.capture.injected_hook_enabled))
-                 .arg(section.boolText(Runtime.app.readsGameExecutable))
+                 .arg(section.boolText(section.capture.injected_hook_enabled),
+                      section.boolText(Runtime.app.readsGameExecutable))
         }
     }
 

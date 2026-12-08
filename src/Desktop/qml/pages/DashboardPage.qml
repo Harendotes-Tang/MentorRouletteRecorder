@@ -611,8 +611,8 @@ ScrollView {
                             implicitWidth: contentItem.implicitWidth + 20 + rightPadding
                             Accessible.name: communityEntry.tip
                             tip: dutyCommunityDialog.currentDutyCount > 0
-                                ? qsTr("%1有 %2 条提醒与宏").arg(dutyCommunityDialog.currentDutyName)
-                                                            .arg(dutyCommunityDialog.currentDutyCount)
+                                ? qsTr("%1有 %2 条提醒与宏").arg(dutyCommunityDialog.currentDutyName,
+                                                           dutyCommunityDialog.currentDutyCount)
                                 : qsTr("副本提醒与导随宏")
                             onClicked: dutyCommunityDialog.openFor()
 
@@ -921,7 +921,7 @@ ScrollView {
 
                 RollingNumber {
                     text: qsTr("%1 条笔记 · %2 次通关未写笔记")
-                          .arg(page.reflectionCountText).arg(page.pendingReflectionCountText)
+                          .arg(page.reflectionCountText, page.pendingReflectionCountText)
                     color: Theme.textSecondary
                     font.pixelSize: Theme.fs(12)
                     font.family: Theme.figureFamily

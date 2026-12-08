@@ -187,9 +187,9 @@ EvidenceStep {
         text: !step.session.technical
               ? qsTr("采证文件：%1").arg(Runtime.fmt.foldUserPath(step.session.status.trace_path || "") || Runtime.fmt.dash())
               : qsTr("Trace：%1\nSHA256 文件：%2\nSHA256：%3")
-                .arg(Runtime.fmt.foldUserPath(step.session.status.trace_path || "") || Runtime.fmt.dash())
-                .arg(Runtime.fmt.foldUserPath(step.session.status.sha256_path || "") || Runtime.fmt.dash())
-                .arg(step.session.status.sha256 || Runtime.fmt.dash())
+                .arg(Runtime.fmt.foldUserPath(step.session.status.trace_path || "") || Runtime.fmt.dash(),
+                     Runtime.fmt.foldUserPath(step.session.status.sha256_path || "") || Runtime.fmt.dash(),
+                     step.session.status.sha256 || Runtime.fmt.dash())
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(11)
         font.family: Theme.monoFamily

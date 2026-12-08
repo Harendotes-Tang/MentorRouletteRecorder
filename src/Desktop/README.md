@@ -44,6 +44,8 @@ C++20 / Qt 6 Quick / QML / Qt Quick Controls / Qt Graphs 桌面端。
 7. 绑定了非常量文字的 `Text` / `Label` 必须设置 `textFormat`（通常为 `Text.PlainText`），使角色名、导入文件中的文字等不被当作标记解释；
    以富文本格式（`RichText`、`StyledText`、`MarkdownText`，或可能得出它们的表达式）显示文字时，`TextEdit` / `TextArea` 也算在内，
    须在 `text:` 行加注释 `// markup: <原因>`，说明其中的外来文字如何转义。由 `tools/static-boundary-check` 强制检查（规则 `TXT-001`）。
+8. 应用 QML/JS（不含 `qml/motion/` 下同步的 MotionKit）中，一个句子有多个占位符时用一次 `arg(a, b, …)` 替换，不得连续调用 `.arg()`：
+   连续调用会把前一个参数（副本名、备注等）中的 `%1` 再次替换。由同一检查强制执行（规则 `TXT-002`）。转义 HTML 用 `Qt.escapeHtml()`。
 
 ## UI 原型
 

@@ -43,6 +43,7 @@ private Q_SLOTS:
     void aFinishedReviewLeavesTheListBeforeTheLibraryShowsIt();
     void aSettledReviewIsNotSentAgainFromTheOldSnapshot();
     void aJobOfferedOnlyWhileTickedKeepsItsRowWhenUnticked();
+    void sharedTextShowsItsMarkupAsWritten();
     void statusCatalogOffersOnlyTheIconsAtHand();
     void emptySnapshotMarksInstalledSourceRemoved();
     void reopeningKeepsTheActiveRefresh();
@@ -620,6 +621,77 @@ void DutyCommunityLibraryTests::aJobOfferedOnlyWhileTickedKeepsItsRowWhenUnticke
     QCOMPARE(row(), knight);
     QVERIFY(!knight->property("checked").toBool());
     QVERIFY(knight->hasActiveFocus());
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// R2a-4 (audit 2026-12-06): shared text holding markup is shown as written. The list's lines are
+// StyledText and the reminder's detail RichText when it has status icons: every piece the author
+// wrote is escaped, and the only image a reminder shows is the catalogue's icon of a status it
+// names. A macro's lines are StyledText too.
+void DutyCommunityLibraryTests::sharedTextShowsItsMarkupAsWritten()
+{
+    const auto s = [](const char *text) { return QString::fromUtf8(text); };
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    const QString markup = s("<img src=\"http://127.0.0.1:9/x.png\"><a href=\"x\">l</a> & 眩晕");
+    // Qt.escapeHtml (Qt 6.12) also writes the author's quotes as &quot;.
+    const QString shownMarkup = s("&lt;img src=&quot;http://127.0.0.1:9/x.png&quot;&gt;&lt;a href=&quot;x&quot;&gt;l&lt;/a&gt; &amp; ");
+    QVariantMap macro = publicEntry(221, "macro", "", "", 0);
+    QVariantMap macroContent = macro.value(QStringLiteral("content")).toMap();
+    macroContent.insert(QStringLiteral("title"), markup);
+    macroContent.insert(QStringLiteral("body"), QStringLiteral("/p ") + markup);
+    macro.insert(QStringLiteral("content"), macroContent);
+    dialog->setProperty("tab", QStringLiteral("public"));
+    dialog->setProperty("publicRows", QVariantList{macro, publicEntry(222, "reminder", markup.toUtf8().constData(), "", 0)});
+    QVERIFY(QMetaObject::invokeMethod(dialog, "showEveryPlace"));
+    QQuickItem *window = scene.mainWindow()->contentItem();
+    QTRY_COMPARE(visibleNamed(window, QStringLiteral("dutyCommunityRowTitle")).size(), 2);
+    for (const char *name : {"dutyCommunityRowTitle", "dutyCommunityRowSub"}) {
+        for (QQuickItem *line : visibleNamed(window, QString::fromLatin1(name))) {
+            const QString text = line->property("text").toString();
+            QVERIFY2(!text.contains(QStringLiteral("<img")) && !text.contains(QStringLiteral("<a ")), qPrintable(text));
+            QVERIFY2(QLatin1String(name) != QLatin1String("dutyCommunityRowTitle") || text.startsWith(shownMarkup),
+                     qPrintable(text));
+        }
+    }
+
+    QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, mockId(221))));
+    QQuickItem *detail = nullptr;
+    QTRY_VERIFY((detail = scene.item(QStringLiteral("dutyCommunityDetail"), true)) != nullptr
+                && dialog->property("currentId").toString() == mockId(221));
+    QVariant line;
+    QVERIFY(QMetaObject::invokeMethod(detail, "lineMarkup", Q_RETURN_ARG(QVariant, line),
+                                      Q_ARG(QVariant, QStringLiteral("/p ") + markup)));
+    QVERIFY2(line.toString().contains(QStringLiteral("&lt;img&nbsp;src=&quot;http")) && line.toString().contains(QStringLiteral("&amp;"))
+                 && !line.toString().contains(QStringLiteral("<img")) && !line.toString().contains(QStringLiteral("<a ")),
+             qPrintable(line.toString()));
+    // A tab and full-width spaces stay as wide as 复制 copies them; StyledText would fold them
+    // (review RV-QML-3).
+    QVERIFY(QMetaObject::invokeMethod(detail, "lineMarkup", Q_RETURN_ARG(QVariant, line),
+                                      Q_ARG(QVariant, QStringLiteral("/p\t<se.1>") + QString(2, QChar(0x3000))
+                                                          + QString::fromUtf8("站位"))));
+    QVERIFY2(line.toString().contains(QStringLiteral("&nbsp;&nbsp;&nbsp;")) && line.toString().contains(QStringLiteral("&emsp;&emsp;"))
+                 && !line.toString().contains(QLatin1Char('\t')) && !line.toString().contains(QChar(0x3000)),
+             qPrintable(line.toString()));
+
+    QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, mockId(222))));
+    QQuickItem *body = nullptr;
+    QTRY_VERIFY((body = scene.item(QStringLiteral("dutyCommunityReminderBody"), true)) != nullptr
+                && dialog->property("currentId").toString() == mockId(222));
+    QVariant marks;
+    QVERIFY(QMetaObject::invokeMethod(dialog, "statusMarks", Q_RETURN_ARG(QVariant, marks),
+                                      Q_ARG(QVariant, QStringLiteral("zh-Hans"))));
+    const QString shown = body->property("text").toString();
+    if (qmlList(marks).isEmpty()) {
+        QCOMPARE(shown, markup);
+    } else {
+        // The body is a rich-text TextEdit: its text is the document Qt serialises again, which
+        // writes the quotes as &quot; too.
+        QVERIFY2(shown.contains(shownMarkup) && shown.count(QStringLiteral("<img ")) == 1
+                     && (shown.contains(QStringLiteral("<img src=\"qrc:")) || shown.contains(QStringLiteral("<img src=\"file:"))),
+                 qPrintable(shown));
+    }
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

@@ -267,7 +267,7 @@ StyledTextField {
                         anchors.fill: parent
                         visible: !field.monthView
                         variant: "ghost"; compact: true
-                        text: qsTr("%1 年 %2 月").arg(grid.year).arg(grid.month + 1)
+                        text: qsTr("%1 年 %2 月").arg(grid.year, grid.month + 1)
                         contentItem: Item {
                             Row {
                                 anchors.centerIn: parent

@@ -1,8 +1,9 @@
 #pragma once
 
 // ---------------------------------------------------------------------------
-// 动效 support for main(): the reduced-motion switch and the hidden
-// `--motion-probe <scenario>` evidence run (docs/ui-design.md 动效).
+// 动效 support for main(): the hidden `--motion-probe <scenario>` evidence run
+// (docs/ui-design.md 动效). The reduced-motion switch follows the system's
+// motion preference through QmlRuntime::followMotionPreference.
 //
 // A probe run keeps the QML animations on, but drives them from a manual clock:
 // it triggers one scenario after the page has settled and writes frames at
@@ -20,10 +21,6 @@ namespace mr {
 class AppController;
 
 namespace motion {
-
-/// True when Windows' "在 Windows 中显示动画" is off
-/// (SystemParametersInfo SPI_GETCLIENTAREAANIMATION). Always false elsewhere.
-bool systemReducesMotion();
 
 /// theme, language, trend-week, trend-month, trend-day, history-rows, settings-tabs.
 QStringList probeScenarios();

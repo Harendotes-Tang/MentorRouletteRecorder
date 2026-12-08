@@ -19,7 +19,7 @@ ColumnLayout {
     readonly property int clears: Number(stats.totalCompletedCount || 0)
     readonly property int attempts: Number(stats.totalAttemptCount || 0)
     readonly property string totalTip: qsTr("通关 %1 · 尝试 %2 · 通关率 %3")
-        .arg(clears).arg(attempts).arg(Runtime.fmt.percent(attempts > 0 ? clears / attempts : undefined, 1))
+        .arg(clears, attempts, Runtime.fmt.percent(attempts > 0 ? clears / attempts : undefined, 1))
 
     function reload() {
         buckets = ready
@@ -105,8 +105,9 @@ ColumnLayout {
                         HoverHandler { id: segmentHover }
                         OverlayToolTip {
                             visible: segmentHover.hovered
-                            text: qsTr("%1 · 通关 %2 次（%3）").arg(categorySegment.modelData.label).arg(Number(categorySegment.modelData.completed_count || 0))
-                                  .arg(Runtime.fmt.percent(categorySegment.modelData.share, 1))
+                            text: qsTr("%1 · 通关 %2 次（%3）").arg(categorySegment.modelData.label,
+                                                               Number(categorySegment.modelData.completed_count || 0),
+                                                               Runtime.fmt.percent(categorySegment.modelData.share, 1))
                         }
                     }
                 }
@@ -125,7 +126,7 @@ ColumnLayout {
             Layout.alignment: Qt.AlignVCenter
             text: !root.ov.controller.statisticsConnected ? qsTr("后台服务未连接")
                 : root.stats.loading ? qsTr("读取中…")
-                : root.stats.loadError.length > 0 ? root.stats.loadError : "%1/%2".arg(root.clears).arg(root.attempts)
+                : root.stats.loadError.length > 0 ? root.stats.loadError : "%1/%2".arg(root.clears, root.attempts)
             textFormat: Text.PlainText
             color: root.stats.loadError.length > 0 ? Theme.orangeText : Theme.textSecondary
             font.pixelSize: Theme.fs(11.5)
@@ -177,8 +178,9 @@ ColumnLayout {
                 HoverHandler { id: legendHover }
                 OverlayToolTip {
                     visible: legendHover.hovered
-                    text: qsTr("%1 · 通关 %2 次（%3）").arg(categoryLegend.modelData.label).arg(Number(categoryLegend.modelData.completed_count || 0))
-                          .arg(Runtime.fmt.percent(categoryLegend.modelData.share, 1))
+                    text: qsTr("%1 · 通关 %2 次（%3）").arg(categoryLegend.modelData.label,
+                                                       Number(categoryLegend.modelData.completed_count || 0),
+                                                       Runtime.fmt.percent(categoryLegend.modelData.share, 1))
                 }
             }
         }

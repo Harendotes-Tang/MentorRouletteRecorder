@@ -372,9 +372,9 @@ MotionDialog {
                     renderType: Theme.bodyRenderType
                     text: !pane.current ? ""
                         : pane.settledOnly(pane.current)
-                        ? qsTr("%1，等待共享库刷新 · 公开修订 %2").arg(pane.store.statusText(pane.statusOf(pane.current)))
-                            .arg(pane.current.revision)
-                        : qsTr("%1 · 公开修订 %2").arg(pane.store.statusText(pane.current.status)).arg(pane.current.revision)
+                        ? qsTr("%1，等待共享库刷新 · 公开修订 %2").arg(pane.store.statusText(pane.statusOf(pane.current)),
+                                                           pane.current.revision)
+                        : qsTr("%1 · 公开修订 %2").arg(pane.store.statusText(pane.current.status), pane.current.revision)
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     color: Theme.textSecondary

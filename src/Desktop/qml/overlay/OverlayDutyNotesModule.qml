@@ -35,7 +35,7 @@ ColumnLayout {
     readonly property string phaseTitle: {
         if (!currentPhase) return qsTr("当前阶段待识别")
         const name = bossName()
-        return name ? qsTr("%1 · %2").arg(currentPhase.label).arg(name) : currentPhase.label
+        return name ? qsTr("%1 · %2").arg(currentPhase.label, name) : currentPhase.label
     }
 
     spacing: 6

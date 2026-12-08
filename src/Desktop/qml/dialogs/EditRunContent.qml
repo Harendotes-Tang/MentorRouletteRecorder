@@ -51,7 +51,7 @@ ColumnLayout {
                 // Raw identifiers and column names are maintainer material; a
                 // player sees the same fact in plain Chinese.
                 textFormat: Text.PlainText
-                text: dialogBody.dialog.editMode && dialogBody.dialog.runData ? (Runtime.app.maintainerToolsVisible ? qsTranslate("EditRunDialog", "%1 · 当前修订 %2").arg(dialogBody.dialog.runData.run_id).arg(dialogBody.dialog.runData.revision || 1) : qsTranslate("EditRunDialog", "修正结果与进度，原记录会保留")) : (Runtime.app.maintainerToolsVisible ? qsTranslate("EditRunDialog", "来源：手动新增") : qsTranslate("EditRunDialog", "这条记录由你手动新增"))
+                text: dialogBody.dialog.editMode && dialogBody.dialog.runData ? (Runtime.app.maintainerToolsVisible ? qsTranslate("EditRunDialog", "%1 · 当前修订 %2").arg(dialogBody.dialog.runData.run_id, dialogBody.dialog.runData.revision || 1) : qsTranslate("EditRunDialog", "修正结果与进度，原记录会保留")) : (Runtime.app.maintainerToolsVisible ? qsTranslate("EditRunDialog", "来源：手动新增") : qsTranslate("EditRunDialog", "这条记录由你手动新增"))
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
                 elide: Text.ElideMiddle

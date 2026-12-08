@@ -92,6 +92,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <QQuickWindow>
 #include <QScreen>
 #include <rhi/qrhi.h>
@@ -1383,11 +1384,14 @@ int main(int argc, char *argv[])
     runtime->setValue(mr::QmlRuntime::Field::ForceSettingsTab, settingsTab);
     runtime->setValue(mr::QmlRuntime::Field::ForceSpeechConfirm, forceSpeechConfirm);
     // Screenshot runs must be deterministic frames: no fades, no sweeps. The
-    // same holds when Windows' 显示动画 is off. A motion probe is the exception:
+    // same holds while Windows' 显示动画 is off, which Qt 6.12 reports as the
+    // motion preference and announces again when it is switched, so the
+    // animations follow it without a restart. A motion probe is the exception:
     // its whole point is the motion.
-    const bool reduceMotion = !motionProbe
-                              && (screenshotMode || mr::motion::systemReducesMotion());
-    runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, reduceMotion);
+    runtime->followMotionPreference(QGuiApplication::styleHints()->accessibility(),
+                                    motionProbe ? mr::QmlRuntime::MotionSource::AlwaysAnimated
+                                    : screenshotMode ? mr::QmlRuntime::MotionSource::AlwaysReduced
+                                                     : mr::QmlRuntime::MotionSource::System);
     runtime->setValue(mr::QmlRuntime::Field::ForceDetailTab, detailTab);
     runtime->setValue(mr::QmlRuntime::Field::ForceOpenReflection,
                                              parser.isSet(openReflectionOption));

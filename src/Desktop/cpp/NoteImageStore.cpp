@@ -426,10 +426,11 @@ QVariantMap NoteImageStore::commit(const QString &runId, const QStringList &adds
         QString target;
         do {
             ++sequence;
+            // One arg() call: a chained one would also replace a "%3" in the folder's own path.
             target = QStringLiteral("%1/%2-%3.%4")
-                         .arg(directory, stamp)
-                         .arg(sequence, 2, 10, QLatin1Char('0'))
-                         .arg(inspection.suffix);
+                         .arg(directory, stamp,
+                              QString::number(sequence).rightJustified(2, QLatin1Char('0')),
+                              inspection.suffix);
         } while (QFileInfo::exists(target));
 
         if (!m_copy(inspection.absolutePath, target)) {

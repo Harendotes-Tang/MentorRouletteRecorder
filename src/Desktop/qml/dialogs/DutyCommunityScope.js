@@ -67,8 +67,9 @@ function grouped(entries, describe) {
     return list.sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
 }
 
+// Qt.escapeHtml (Qt 6.12): &, <, > and " as entities, which StyledText and RichText read back.
 function escaped(text) {
-    return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    return Qt.escapeHtml(String(text))
 }
 
 // `text` as StyledText with every occurrence of `term` (lower case) in `color` and bold.
@@ -131,7 +132,7 @@ function withStatusIcons(text, term, color, marks, size, lines, styled) {
         }
         var mark = byName[hit[0]]
         out += marked(source.slice(at, hit.index))
-            + '<img src="' + escaped(mark.source).replace(/"/g, "&quot;") + '" height="' + Math.round(size)
+            + '<img src="' + escaped(mark.source) + '" height="' + Math.round(size)
             + '" width="' + Math.round(size * (mark.ratio || 0.75)) + '" align="middle">'
             + marked(hit[0])
         at = end

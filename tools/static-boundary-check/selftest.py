@@ -905,6 +905,7 @@ def base_rules() -> dict:
     raw = json.loads(RULES_PATH.read_text(encoding="utf-8"))
     raw["allow_markers"] = []
     raw.get("qml_plain_text", {}).pop("markup_exempt_prefixes", None)
+    raw.get("qml_arg_chain", {}).pop("exclude_prefixes", None)
     return raw
 
 
@@ -2720,9 +2721,10 @@ def cases() -> Iterable[tuple[str, callable]]:
         # is of a scanned type (V5-8: an empty root failed on the missing roots, never reaching the
         # "no file was scanned" check this case is named after).
         raw = {**base_rules(), "scan_files": []}
-        # Allowances and the QML check name paths of their own; this tree holds none of them, and
-        # each would add its own error (audit 2026-12-02, N2-3, N2-1).
+        # Allowances and the QML checks name paths of their own; this tree holds none of them, and
+        # each would add its own error (audit 2026-12-02, N2-3, N2-1; TXT-002).
         raw.pop("qml_plain_text", None)
+        raw.pop("qml_arg_chain", None)
         raw["rules"] = [{key: value for key, value in rule.items()
                          if key not in ("allow_paths", "allow_path_prefixes")} for rule in raw["rules"]]
         with tempfile.TemporaryDirectory() as tmp:
@@ -3017,6 +3019,96 @@ def cases() -> Iterable[tuple[str, callable]]:
                     raise Failure(f"qml_plain_text {bad!r}: expected exit 2 (unusable rules)")
 
         yield f"qml_plain_text with {name} is refused as a rules error", malformed_qml_text
+
+    # --- TXT-002: one .arg(a, b) call, never a chain (Qt 6.12 adoption) --------------------------
+    # qml_text.chained_arg_lines is tested in test_qml_text.py; these cases pin how check.py wires it.
+    def arg_chain_scope_is_pinned() -> None:
+        entry = rules.get("qml_arg_chain", {})
+        if (entry.get("id"), entry.get("path_prefix")) != ("TXT-002", "src/Desktop/qml/") or \
+                [e.get("path_prefix") for e in entry.get("exclude_prefixes", [])] != ["src/Desktop/qml/motion/"]:
+            raise Failure(f"qml_arg_chain no longer checks src/Desktop/qml/ minus motion/ as TXT-002: {entry}")
+
+    yield "the chained-arg check reads src/Desktop/qml/ without motion/ as TXT-002", arg_chain_scope_is_pinned
+
+    chain = 'property string s: qsTr("%1 %2").arg(name).arg(count)'
+    split_chain = 'property string s: qsTr("%1 %2")\n    .arg(name)\n    .arg(count)'
+    exclude_motion = [{"path_prefix": "src/Desktop/qml/motion/", "reason": "vendored kit, older Qt"}]
+    for site, text, exclude, expected in (
+        ("src/Desktop/qml/Sample.qml", chain, None, [2]),
+        ("src/Desktop/qml/dialogs/Scope.js", chain, None, [2]),
+        ("src/Desktop/qml/Sample.qml", split_chain, None, [3]),
+        ("src/Desktop/qml/motion/MotionSample.qml", chain, None, [2]),
+        ("src/Desktop/qml/motion/MotionSample.qml", chain, exclude_motion, []),
+        ("src/Desktop/qml/Sample.qml", 'property string s: qsTr("%1 %2").arg(name, count)', None, []),
+        ("src/Desktop/qml/Sample.qml", 'property string s: "x.arg(1).arg(2)" // .arg(1).arg(2)', None, []),
+        ("tests/Desktop.Tests/Sample.qml", chain, None, []),
+        ("src/Desktop/cpp/Sample.cpp", chain, None, []),
+    ):
+
+        def arg_chain_is_refused(site: str = site, text: str = text, exclude: list | None = exclude,
+                                 expected: list = expected) -> None:
+            raw = base_rules()
+            if exclude is not None:
+                raw["qml_arg_chain"] = {**raw["qml_arg_chain"], "exclude_prefixes": exclude}
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                (root / "src/Desktop/qml/motion").mkdir(parents=True, exist_ok=True)
+                plant(root, site, text)
+                code, report = run_check(root, raw)
+                found = [(v["file"], v["line"], v["rule_id"]) for v in report.get("violations", [])]
+                wanted = [(site, line, "TXT-002") for line in expected]
+                if code != (EXIT_VIOLATION if expected else EXIT_OK) or found != wanted:
+                    raise Failure(f"{text!r} in {site}: expected {wanted}, got {code}: {found} {report.get('errors')}")
+
+        yield (f"TXT-002 {'reports' if expected else 'passes'} {text.splitlines()[0][19:]!r} in {site}"
+               f"{' (motion/ excluded)' if exclude else ''}"), arg_chain_is_refused
+
+    for name, planted, exclude in (
+        ("the QML folder holds no .qml or .js file", False, None),
+        ("an excluded directory is gone", True, exclude_motion),
+    ):
+
+        def arg_chain_fails_closed(planted: bool = planted, exclude: list | None = exclude) -> None:
+            raw = base_rules()
+            if exclude is not None:
+                raw["qml_arg_chain"] = {**raw["qml_arg_chain"], "exclude_prefixes": exclude}
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                if not planted:
+                    (root / "src/Desktop/qml/Sample.qml").unlink()
+                code, report = run_check(root, raw)
+                errors = report.get("errors", [])
+                if code != EXIT_ERROR or not any("qml_arg_chain" in error for error in errors):
+                    raise Failure(f"expected exit 2 naming qml_arg_chain, got {code}: {errors}")
+
+        yield f"TXT-002 fails the run when {name}", arg_chain_fails_closed
+
+    for name, bad in (
+        ("an extra key", {"id": "TXT-002", "category": "c", "message": "m",
+                          "path_prefix": "src/Desktop/qml/", "allow_paths": []}),
+        ("a missing key", {"id": "TXT-002", "category": "c", "message": "m"}),
+        ("TXT-001's id", {"id": "TXT-001", "category": "c", "message": "m", "path_prefix": "src/Desktop/qml/"}),
+        ("a prefix outside the scan", {"id": "TXT-002", "category": "c", "message": "m", "path_prefix": "docs/"}),
+        ("an exclusion outside the prefix", {"id": "TXT-002", "category": "c", "message": "m",
+                                             "path_prefix": "src/Desktop/qml/",
+                                             "exclude_prefixes": [{"path_prefix": "src/Desktop/cpp/", "reason": "r"}]}),
+        ("an exclusion without a reason", {"id": "TXT-002", "category": "c", "message": "m",
+                                           "path_prefix": "src/Desktop/qml/",
+                                           "exclude_prefixes": [{"path_prefix": "src/Desktop/qml/motion/"}]}),
+        ("not an object", "src/Desktop/qml/"),
+    ):
+
+        def malformed_arg_chain(bad=bad) -> None:
+            raw = {**base_rules(), "qml_arg_chain": bad}
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                if run_check_with_rules(root, raw) != EXIT_ERROR:
+                    raise Failure(f"qml_arg_chain {bad!r}: expected exit 2 (unusable rules)")
+
+        yield f"qml_arg_chain with {name} is refused as a rules error", malformed_arg_chain
 
     # --- the README's rule table names every rule entry (ON2-10) ------------------------
     def readme_names_every_rule() -> None:

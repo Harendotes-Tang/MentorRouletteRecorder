@@ -1264,6 +1264,7 @@ private Q_SLOTS:
 
     // Audit 2026-10-20 H2-2: the source name is stored provenance and part of the duplicate
     // fingerprint, so it never follows the interface language; only the label on screen does.
+    // The first file's own "%2" stays as it is (one QString::arg call, Qt 6.12 adoption).
     void sourceNamesTravelInChineseWhateverTheInterfaceLanguage()
     {
         ScreenshotImportBench bench;
@@ -1283,22 +1284,22 @@ private Q_SLOTS:
         QCOMPARE(backend.calls.last().payload.value("source_name").toString(), QStringLiteral("粘贴的表格"));
         answer(backend, preview(QStringLiteral("edited-paste")));
 
-        const QString first = bench.screenshot(QStringLiteral("first.png"));
+        const QString first = bench.screenshot(QStringLiteral("first%2.png"));
         const QString second = bench.screenshot(QStringLiteral("second.png"));
         const QString third = bench.screenshot(QStringLiteral("third.png"));
         QVERIFY(!first.isEmpty() && !second.isEmpty() && !third.isEmpty());
         bench.attach(controller);
         controller.importFiles({first, second});
         QTRY_COMPARE_WITH_TIMEOUT(backend.calls.last().payload.value("source_kind").toString(), QStringLiteral("SCREENSHOT"), 10000);
-        QCOMPARE(backend.calls.last().payload.value("source_name").toString(), QStringLiteral("first.png 等 2 张截图"));
+        QCOMPARE(backend.calls.last().payload.value("source_name").toString(), QStringLiteral("first%2.png 等 2 张截图"));
         echo(backend, "two-images");
-        QCOMPARE(controller.sourceLabel(), QStringLiteral("first.png and 2 screenshots"));
+        QCOMPARE(controller.sourceLabel(), QStringLiteral("first%2.png and 2 screenshots"));
         const qsizetype beforeAppend = backend.calls.size();
         controller.importFiles({third});
         QTRY_COMPARE_WITH_TIMEOUT(backend.calls.size(), beforeAppend + 1, 10000);
-        QCOMPARE(backend.calls.last().payload.value("source_name").toString(), QStringLiteral("first.png 等 3 张截图"));
+        QCOMPARE(backend.calls.last().payload.value("source_name").toString(), QStringLiteral("first%2.png 等 3 张截图"));
         echo(backend, "three-images");
-        QCOMPARE(controller.sourceLabel(), QStringLiteral("first.png and 3 screenshots"));
+        QCOMPARE(controller.sourceLabel(), QStringLiteral("first%2.png and 3 screenshots"));
         controller.setRowSelected(0, true);
         confirmGuessedJob(controller, 0);
         controller.setOwnRecordsConfirmed(true);

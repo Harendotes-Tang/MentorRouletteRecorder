@@ -153,8 +153,8 @@ MotionDialog {
                         {
                             title: qsTr("会读取磁盘上的游戏程序副本"),
                             body: qsTr("解读 FF14 流量需要游戏自带的 Oodle 解压功能。软件会把磁盘上的游戏程序复制到临时目录，只在自己的后台服务中加载、查找解压功能。游戏文件不会随软件分发。停止监听时会删除副本；文件被占用或软件被强制结束时，留待下次启动清理。当前：%1，读取游戏程序 = %2。")
-                                  .arg(Runtime.app.oodleMode ? Runtime.fmt.oodleModeLabel(Runtime.app.oodleMode) : qsTr("未知"))
-                                  .arg(Runtime.app.readsGameExecutable ? qsTr("是") : qsTr("否"))
+                                  .arg(Runtime.app.oodleMode ? Runtime.fmt.oodleModeLabel(Runtime.app.oodleMode) : qsTr("未知"),
+                                       Runtime.app.readsGameExecutable ? qsTr("是") : qsTr("否"))
                         },
                         {
                             title: qsTr("不注入、不读取游戏进程内存"),

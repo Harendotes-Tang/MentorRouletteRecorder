@@ -12,7 +12,7 @@ pwsh -NoProfile -File scripts/verify.ps1 -Configuration Release
 pwsh -NoProfile -File scripts/package.ps1 -Configuration Release -Verify
 ```
 
-完整验证还包括：环境自检（不得有遗留的 MentorRecorder 进程）；静态隐私边界（含 QML 文字格式规则 `TXT-001`）与架构边界；
+完整验证还包括：环境自检（不得有遗留的 MentorRecorder 进程）；静态隐私边界（含 QML 文字格式规则 `TXT-001`：外来文字按纯文本显示，富文本须以 `// markup:` 注明转义方式；`TXT-002`：应用 QML 不得连续调用 `.arg()`，多个占位符用一次 `arg(a, b)` 替换，以免前一个参数中的 `%1` 被再次替换）与架构边界；
 随包全部协议档案的校验；内置导入模板与 `generate-import-templates.py --check` 的一致性；`tools/` 下全部 Python 自测
 （含检查器正反例，运行前逐个导入 `tools/requirements-ci.txt` 所列的包，缺一即失败）；实际 TRX/Qt 测试结果；
 全量 QML/JS 检查（任何警告即失败）；cppcheck；监听、`LIVE_CAPTURE_STATUS`、注入载荷与许可材料检查；

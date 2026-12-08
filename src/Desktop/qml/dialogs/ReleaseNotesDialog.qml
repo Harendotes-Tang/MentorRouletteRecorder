@@ -42,7 +42,7 @@ MotionDialog {
             if (seen.indexOf(entry.category) >= 0) continue
             seen.push(entry.category)
             const count = shownEntries.filter(function(other) { return other.category === entry.category }).length
-            labels.push(qsTr("%1 %2 项").arg(categoryLabel(entry.category, entry.section)).arg(count))
+            labels.push(qsTr("%1 %2 项").arg(categoryLabel(entry.category, entry.section), count))
         }
         if (hiddenCount > 0)
             labels.push(qsTr("另有 %1 项改动未列出").arg(hiddenCount))

@@ -69,7 +69,7 @@ HistoryFilterButton {
     }
 
     selected: selection.length > 0
-    text: selected ? qsTr("%1：%2").arg(title).arg(summary(chosenLabels)) : title
+    text: selected ? qsTr("%1：%2").arg(title, summary(chosenLabels)) : title
     menuWidth: 288
     Accessible.name: text
 

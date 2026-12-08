@@ -149,11 +149,13 @@ void ExportController::exportRuns(ExportFormat format, const QJsonArray &largeTa
             Q_EMIT toastRequested(tr("导出失败：%1").arg(message.isEmpty() ? code : message));
             return;
         }
+        // One arg() call for all three: a chained call would also replace a "%2" the chosen
+        // path itself holds.
         Q_EMIT toastRequested(
             (csv ? tr("已导出 %1 · %2 行 · %3") : tr("已导出 %1 · %2 条 · %3"))
-                .arg(QDir::toNativeSeparators(payload.value(QStringLiteral("target_path")).toString()))
-                .arg(payload.value(QStringLiteral("row_count")).toInt())
-                .arg(byteSize(payload.value(QStringLiteral("byte_count")).toDouble())));
+                .arg(QDir::toNativeSeparators(payload.value(QStringLiteral("target_path")).toString()),
+                     QString::number(payload.value(QStringLiteral("row_count")).toInt()),
+                     byteSize(payload.value(QStringLiteral("byte_count")).toDouble())));
     });
 }
 
@@ -186,8 +188,8 @@ void ExportController::backupDatabase()
                 tr("备份已保存到 %1 · %2 · 数据检查通过 · 已清理 %3 份旧备份")
                     .arg(QDir::toNativeSeparators(
                              payload.value(QStringLiteral("target_path")).toString()),
-                         byteSize(payload.value(QStringLiteral("byte_count")).toDouble()))
-                    .arg(payload.value(QStringLiteral("pruned_count")).toInt()));
+                         byteSize(payload.value(QStringLiteral("byte_count")).toDouble()),
+                         QString::number(payload.value(QStringLiteral("pruned_count")).toInt())));
         });
 }
 

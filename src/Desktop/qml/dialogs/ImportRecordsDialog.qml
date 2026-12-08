@@ -245,7 +245,7 @@ MotionDialog {
                 for (let entry of pageRows)
                     if (((entry.row.evidence || {}).source_image || "") === source) ++count
                 result.push({originalIndex: -1, source: source,
-                    label: source ? qsTr("截图 %1 · %2").arg(sourceNumbers[source]).arg(sourceName(source))
+                    label: source ? qsTr("截图 %1 · %2").arg(sourceNumbers[source], sourceName(source))
                                   : (controller ? controller.sourceLabel : qsTr("导入记录")), count: count})
                 previousSource = source
             }
@@ -640,7 +640,7 @@ MotionDialog {
                 Text {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true; Layout.minimumWidth: 70
-                    text: dialog.controller && dialog.controller.sourceKind === "SCREENSHOT" ? qsTr("%1 张截图 · %2 条记录").arg(dialog.controller.sourceImageCount).arg(dialog.controller.rows.length) : dialog.controller ? dialog.controller.sourceLabel : ""
+                    text: dialog.controller && dialog.controller.sourceKind === "SCREENSHOT" ? qsTr("%1 张截图 · %2 条记录").arg(dialog.controller.sourceImageCount, dialog.controller.rows.length) : dialog.controller ? dialog.controller.sourceLabel : ""
                     elide: Text.ElideMiddle; color: Theme.textPrimary; font.pixelSize: Theme.fs(12)
                     AppToolTip { visible: toolbarSourceHover.hovered; text: dialog.controller ? dialog.controller.sourceLabel : "" }
                     HoverHandler { id: toolbarSourceHover }
@@ -758,9 +758,10 @@ MotionDialog {
                         }
                         Text {
                             objectName: "importPageLabel"; textFormat: Text.PlainText; Layout.fillWidth: true
-                            text: qsTr("第 %1 / %2 页").arg(dialog.reviewPage + 1).arg(dialog.pageCount) + "\n"
-                                + qsTr("%1–%2 / %3 条").arg(dialog.visibleRows.length ? dialog.reviewPage * dialog.reviewPageSize + 1 : 0)
-                                    .arg(Math.min((dialog.reviewPage + 1) * dialog.reviewPageSize, dialog.visibleRows.length)).arg(dialog.visibleRows.length)
+                            text: qsTr("第 %1 / %2 页").arg(dialog.reviewPage + 1, dialog.pageCount) + "\n"
+                                + qsTr("%1–%2 / %3 条").arg(dialog.visibleRows.length ? dialog.reviewPage * dialog.reviewPageSize + 1 : 0,
+                                                           Math.min((dialog.reviewPage + 1) * dialog.reviewPageSize, dialog.visibleRows.length),
+                                                           dialog.visibleRows.length)
                             color: Theme.textSecondary; font.pixelSize: Theme.fs(11); horizontalAlignment: Text.AlignHCenter
                         }
                         AppButton {
@@ -801,7 +802,7 @@ MotionDialog {
                             Text {
                                 textFormat: Text.PlainText
                                 anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 3; visible: parent.groupHeader
-                                text: qsTr("%1  %2 条").arg(modelData.label || "").arg(modelData.count || 0)
+                                text: qsTr("%1  %2 条").arg(modelData.label || "", modelData.count || 0)
                                 color: Theme.textSecondary; font.pixelSize: Theme.fs(11); verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
                                 AppToolTip { visible: groupHover.hovered; text: modelData.label || "" }
                                 HoverHandler { id: groupHover }
@@ -818,7 +819,7 @@ MotionDialog {
                                     ImportCheckBox { objectName: "importRowCheck" + modelData.originalIndex; checked: importRow.selected === true; enabled: !dialog.inputLocked && dialog.controller && dialog.controller.previewValid && importRow.can_import === true; onClicked: { dialog.flushEditors(); dialog.controller.setRowSelected(modelData.originalIndex, checked) } Accessible.name: qsTr("选择导入第 %1 行").arg(modelData.originalIndex + 1) }
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 3
-                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("%1. %2").arg(modelData.originalIndex + 1).arg(dialog.dutyNameOf(importCandidate) || qsTr("副本待识别")); color: importRow.can_import === false ? Theme.orangeText : Theme.textPrimary; font.pixelSize: Theme.fs(12); elide: Text.ElideRight }
+                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("%1. %2").arg(modelData.originalIndex + 1, dialog.dutyNameOf(importCandidate) || qsTr("副本待识别")); color: importRow.can_import === false ? Theme.orangeText : Theme.textPrimary; font.pixelSize: Theme.fs(12); elide: Text.ElideRight }
                                         Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: (dialog.jobNameOf(importCandidate) || qsTr("职业未知")) + " · " + (importCandidate.reflection_text || dialog.statusLabel(importRow)).replace(/\s+/g, " "); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideRight }
                                         Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: importCandidate.source_recorded_at || dialog.statusLabel(importRow); color: Theme.textMuted; font.pixelSize: Theme.fs(10); elide: Text.ElideRight }
                                     }
@@ -860,7 +861,7 @@ MotionDialog {
                                     Item { Layout.fillWidth: true }
                                     AppButton { objectName: "importViewWholeImage"; text: qsTr("查看整张"); compact: true; visible: !!dialog.evidence.source_url; enabled: !dialog.inputLocked; onClicked: { dialog.flushEditors(); imageDialog.zoom = 1; imageDialog.open() } }
                                 }
-                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: !!dialog.evidence.source_url; text: qsTr("文字识别参考分 %1 · %2").arg(Math.round(Number(dialog.evidence.ocr_confidence || 0) * 100)).arg(dialog.iconEvidenceText); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
+                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: !!dialog.evidence.source_url; text: qsTr("文字识别参考分 %1 · %2").arg(Math.round(Number(dialog.evidence.ocr_confidence || 0) * 100), dialog.iconEvidenceText); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
                                 Rectangle {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: Math.max(100, Math.min(220,
@@ -970,7 +971,7 @@ MotionDialog {
                                 Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.recognitionHints.join("\n"); visible: dialog.showRecognitionHints && text.length > 0; color: Theme.orangeText; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
                                 GridLayout {
                                     Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 9
-                                    Text { textFormat: Text.PlainText; objectName: "importDutyCandidateWarning"; Layout.columnSpan: 2; Layout.fillWidth: true; visible: dialog.evidence.duty_candidate_pending === true; text: qsTr("副本待复核：可能是「%1」。\n图片文字识别为「%2」，请对照原图确认。").arg(Theme.dutyLabel(null, dialog.evidence.duty_candidate_name)).arg(dialog.evidence.ocr_duty_name || ""); color: Theme.orangeText; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }
+                                    Text { textFormat: Text.PlainText; objectName: "importDutyCandidateWarning"; Layout.columnSpan: 2; Layout.fillWidth: true; visible: dialog.evidence.duty_candidate_pending === true; text: qsTr("副本待复核：可能是「%1」。\n图片文字识别为「%2」，请对照原图确认。").arg(Theme.dutyLabel(null, dialog.evidence.duty_candidate_name), dialog.evidence.ocr_duty_name || ""); color: Theme.orangeText; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }
                                     FieldLabel { text: qsTr("记录区服") }
                                     StyledComboBox {
                                         objectName: "importRegion"
@@ -1232,7 +1233,7 @@ MotionDialog {
                                     Text { objectName: "importDutyAmbiguityWarning"; textFormat: Text.PlainText; Layout.columnSpan: 2; Layout.fillWidth: true; visible: dialog.ambiguousDutyName; text: qsTr("该名称对应多个副本，请按编号选择；暂时无法确认时可保留未知。"); color: Theme.orangeText; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }
                                     FieldLabel { text: qsTr("副本类别") }
                                     CandidateField { objectName: "importDutyCategory"; Layout.fillWidth: true; storedText: dialog.candidateCategoryLabel; placeholderText: qsTr("根据副本自动填写"); Accessible.description: qsTr("根据匹配的副本资料自动填写类别"); onEditingFinished: dialog.finishCategory(text.trim()) }
-                                    Text { textFormat: Text.PlainText; objectName: "importJobCandidateWarning"; Layout.columnSpan: 2; Layout.fillWidth: true; visible: dialog.evidence.job_candidate_pending === true || dialog.unsupportedSourceJob; text: dialog.unsupportedSourceJob ? qsTr("原记录中的职业不适用于指导者任务，请核对并重新选择。") : qsTr("职业待复核：可能是「%1」（%2），请对照原图确认。").arg(Theme.jobLabel(dialog.evidence.job_candidate_id, dialog.evidence.job_candidate_name)).arg(dialog.iconEvidenceText); color: Theme.orangeText; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }
+                                    Text { textFormat: Text.PlainText; objectName: "importJobCandidateWarning"; Layout.columnSpan: 2; Layout.fillWidth: true; visible: dialog.evidence.job_candidate_pending === true || dialog.unsupportedSourceJob; text: dialog.unsupportedSourceJob ? qsTr("原记录中的职业不适用于指导者任务，请核对并重新选择。") : qsTr("职业待复核：可能是「%1」（%2），请对照原图确认。").arg(Theme.jobLabel(dialog.evidence.job_candidate_id, dialog.evidence.job_candidate_name), dialog.iconEvidenceText); color: Theme.orangeText; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }
                                     FieldLabel { text: qsTr("职业") }
                                     StyledComboBox {
                                         // label: the job as shown; onActivated stores job_id and the Chinese job_name.
@@ -1345,10 +1346,13 @@ MotionDialog {
                         textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap
                         text: dialog.controller.deductFromBaseline
                             ? qsTr("%1：起始次数 %2，扣除 %3 次后为 %4；本次计入 %5 条通关。")
-                                .arg(modelData.label).arg(modelData.baseline_count).arg(modelData.deducted_count)
-                                .arg(modelData.remaining_baseline).arg(modelData.contributing_count)
+                                .arg(modelData.label,
+                                     modelData.baseline_count,
+                                     modelData.deducted_count,
+                                     modelData.remaining_baseline,
+                                     modelData.contributing_count)
                             : qsTr("%1：保留起始次数 %2，本次另计 %3 条通关。")
-                                .arg(modelData.label).arg(modelData.baseline_count).arg(modelData.contributing_count)
+                                .arg(modelData.label, modelData.baseline_count, modelData.contributing_count)
                         color: Theme.textSecondary; font.pixelSize: Theme.fs(11)
                     }
                 }

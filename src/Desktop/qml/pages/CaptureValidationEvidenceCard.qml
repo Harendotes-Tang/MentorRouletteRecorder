@@ -21,7 +21,7 @@ Card {
             const name = row.friendly_name || row.description || qsTr("未命名适配器")
             choices.push({
                 adapter_id: row.adapter_id,
-                label: (row.recommended ? qsTr("%1 · %2 · 推荐") : qsTr("%1 · %2")).arg(name).arg(row.adapter_id)
+                label: (row.recommended ? qsTr("%1 · %2 · 推荐") : qsTr("%1 · %2")).arg(name, row.adapter_id)
             })
         }
         return choices
@@ -248,9 +248,9 @@ Card {
         // issue (docs/privacy-boundary.md section 5). The unfolded value stays
         // with openCaptureValidationFolder().
         text: qsTr("Trace：%1\nSHA256 文件：%2\nSHA256：%3")
-                .arg(Runtime.fmt.foldUserPath(card.validation.trace_path || "") || Runtime.fmt.dash())
-                .arg(Runtime.fmt.foldUserPath(card.validation.sha256_path || "") || Runtime.fmt.dash())
-                .arg(card.validation.sha256 || Runtime.fmt.dash())
+                .arg(Runtime.fmt.foldUserPath(card.validation.trace_path || "") || Runtime.fmt.dash(),
+                     Runtime.fmt.foldUserPath(card.validation.sha256_path || "") || Runtime.fmt.dash(),
+                     card.validation.sha256 || Runtime.fmt.dash())
         textFormat: Text.PlainText
         color: Runtime.app.validationSaved ? Theme.textPrimary : Theme.orangeText
         font.pixelSize: Theme.fs(11)

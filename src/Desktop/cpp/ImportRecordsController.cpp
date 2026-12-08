@@ -469,7 +469,8 @@ QString ImportRecordsController::screenshotSourceName(const QStringList &paths, 
     // The sent name is stored as provenance and hashed into the duplicate fingerprint,
     // so it is the zh-CN wording in every interface language (audit H2-2).
     const QString pattern = forDisplay ? tr("%1 等 %2 张截图") : QStringLiteral("%1 等 %2 张截图");
-    return pattern.arg(first).arg(paths.size()).left(500);
+    // One arg() call: a chained one would also replace a "%2" in the file's own name.
+    return pattern.arg(first, QString::number(paths.size())).left(500);
 }
 
 QString ImportRecordsController::sourceLabel() const

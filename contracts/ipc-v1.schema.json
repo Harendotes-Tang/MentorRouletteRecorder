@@ -2026,7 +2026,7 @@
         },
         "animations": {
           "type": "boolean",
-          "description": "Whether interface animations run: Windows 显示动画 as it was when the Desktop started; false when it was off."
+          "description": "Whether interface animations run: Windows 显示动画 as it is when the report is exported (the Desktop follows changes while it runs); false when it is off."
         },
         "floating_window": {
           "type": "object",

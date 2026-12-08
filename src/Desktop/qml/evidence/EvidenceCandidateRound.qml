@@ -368,8 +368,7 @@ Card {
         visible: card.phase === "running"
         textFormat: Text.PlainText
         text: qsTr("已看到 %1 / %2 种报文 · 共记下 %3 条")
-              .arg(card.seenCount).arg(card.hypotheses.length)
-              .arg(Number(card.status.candidate_observation_count || 0))
+              .arg(card.seenCount, card.hypotheses.length, Number(card.status.candidate_observation_count || 0))
         color: Theme.textSecondary
         font.pixelSize: Theme.fs(12)
         wrapMode: Text.Wrap

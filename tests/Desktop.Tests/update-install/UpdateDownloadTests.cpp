@@ -239,6 +239,15 @@ private Q_SLOTS:
         QTRY_COMPARE(update->downloadStatusText(),
                      QString::fromUtf8("9.9.9 版的安装程序：已下载 27.0 MB"));
         QCOMPARE(update->downloadProgress(), qreal(-1));
+
+        // The version comes from the release: a "%2" in it stays as it is (one QString::arg call,
+        // Qt 6.12 adoption; a chained call put the percentage there).
+        scene.backend->update = updateStatus(download(QStringLiteral("DOWNLOADING"),
+            {{QStringLiteral("version"), QStringLiteral("9.9.9-%2")},
+             {QStringLiteral("received_bytes"), static_cast<qint64>(0.45 * 60 * kMiB)},
+             {QStringLiteral("total_bytes"), 60 * kMiB}}));
+        QTRY_COMPARE(update->downloadStatusText(),
+                     QString::fromUtf8("9.9.9-%2 版的安装程序：已下载 45%（27.0 / 60.0 MB）"));
     }
 
     void aFailureShowsTheCollectorsSentenceRetryAndTheBrowser()

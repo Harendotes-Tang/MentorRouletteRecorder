@@ -33,7 +33,7 @@ ColumnLayout {
                 // 有没有新版本由后台进程判断；这里只把结论接在版本号后面。
                 text: Runtime.app.update.updateAvailable
                       ? qsTr("v%1 · GPL-3.0 或更高版本 · 有新版本 %2")
-                        .arg(Runtime.app.appVersion).arg(Runtime.app.update.latestVersion)
+                        .arg(Runtime.app.appVersion, Runtime.app.update.latestVersion)
                       : qsTr("v%1 · GPL-3.0 或更高版本").arg(Runtime.app.appVersion)
                 textFormat: Text.PlainText
                 color: Theme.textSecondary

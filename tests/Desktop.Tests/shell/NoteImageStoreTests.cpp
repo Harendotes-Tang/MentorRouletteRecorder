@@ -345,6 +345,12 @@ private Q_SLOTS:
         result = fixture.store.commit(kRunId(), {}, {});
         QVERIFY(result.value(QStringLiteral("ok")).toBool());
         QCOMPARE(changed.count(), 4);
+
+        // A folder whose path holds "%3" keeps it in the copy's path (one QString::arg call).
+        mr::NoteImageStore percentStore{QDir(fixture.root.path()).filePath(QStringLiteral("a%3b"))};
+        result = percentStore.commit(kRunId(), {third}, {});
+        QVERIFY2(result.value(QStringLiteral("ok")).toBool(), qPrintable(result.value(QStringLiteral("error")).toString()));
+        QVERIFY(names(percentStore.imagesFor(kRunId())).value(0).endsWith(QStringLiteral("-01.bmp")));
     }
 
     void clipboardImagesUseTheExistingCopyAndDecodeBoundary_data()

@@ -82,7 +82,7 @@ public sealed record FloatingWindowState(bool Visible, FloatingWindowForm Form, 
 /// <param name="GraphicsApi">Graphics API of the main window.</param>
 /// <param name="GpuVendor">Maker of the adapter it renders on.</param>
 /// <param name="Animations">
-/// Whether interface animations run: Windows 显示动画 as it was when the Desktop started.
+/// Whether interface animations run: Windows 显示动画 as it was when the report was asked for.
 /// </param>
 /// <param name="FloatingWindow">The 统计浮窗.</param>
 public sealed record DesktopReportState(

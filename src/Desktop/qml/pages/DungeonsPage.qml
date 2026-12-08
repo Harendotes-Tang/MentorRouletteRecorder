@@ -142,9 +142,9 @@ Item {
                 // read has no counters to report.
                 subtitle: Runtime.app.dungeons.loadError.length > 0
                           ? qsTr("读取失败")
-                          : qsTr("%1 个副本 · %2 次尝试 · %3 次通关").arg(Runtime.app.dungeons.distinctCount)
-                                                      .arg(Runtime.app.dungeons.totalAttemptCount)
-                                                      .arg(Runtime.app.dungeons.totalCompletedCount)
+                          : qsTr("%1 个副本 · %2 次尝试 · %3 次通关").arg(Runtime.app.dungeons.distinctCount,
+                                                                 Runtime.app.dungeons.totalAttemptCount,
+                                                                 Runtime.app.dungeons.totalCompletedCount)
 
                 SegmentedControl {
                     Layout.preferredWidth: 230
@@ -398,8 +398,8 @@ Item {
                                 Layout.preferredWidth: 72
                                 horizontalAlignment: Text.AlignRight
                                 textFormat: Text.PlainText
-                                text: qsTr("%1  %2%").arg(attemptRow.modelData.attempt_count || 0)
-                                                      .arg(Math.round(1000 * Number(attemptRow.modelData.attempt_count || 0)
+                                text: qsTr("%1  %2%").arg(attemptRow.modelData.attempt_count || 0,
+                                                          Math.round(1000 * Number(attemptRow.modelData.attempt_count || 0)
                                                                       / Math.max(1, Runtime.app.dungeons.totalAttemptCount)) / 10)
                                 color: Theme.textPrimary
                                 font.pixelSize: Theme.fs(12)

@@ -190,7 +190,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         text: card.progressMeasured
                               ? qsTr("已识别 %1 / %2 项 · 进度会保留，显示的是已识别的步骤，不是当前游戏状态")
-                                .arg(card.copy.seenCount).arg(card.copy.requiredKeys.length)
+                                .arg(card.copy.seenCount, card.copy.requiredKeys.length)
                               : qsTr("退出游戏或重启软件不会清空进度。以下是已识别的步骤，不是当前游戏状态。")
                         textFormat: Text.PlainText
                         color: Theme.textSecondary

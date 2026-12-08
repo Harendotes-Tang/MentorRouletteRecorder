@@ -50,7 +50,7 @@ ColumnLayout {
                     implicitHeight: resultCardColumn.implicitHeight + 26
                     glide: resultGlide
                     selected: step.wizard.resultCode === modelData.value
-                    accessibleName: qsTr("%1，%2").arg(modelData.label).arg(modelData.desc)
+                    accessibleName: qsTr("%1，%2").arg(modelData.label, modelData.desc)
                     onPicked: step.wizard.pickResult(modelData.value)
 
                     ColumnLayout {
@@ -142,7 +142,7 @@ ColumnLayout {
                                                     : (modelData.value ? "joined" : "fresh"))
                         text: modelData.label
                         checked: step.wizard.joinedInProgress === modelData.value
-                        Accessible.name: qsTr("%1，%2").arg(modelData.label).arg(modelData.desc)
+                        Accessible.name: qsTr("%1，%2").arg(modelData.label, modelData.desc)
                         onPicked: step.wizard.joinedInProgress = modelData.value
                     }
                 }

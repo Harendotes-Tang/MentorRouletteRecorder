@@ -175,7 +175,7 @@ Rectangle {
         const fields = [
             { k: qsTr("版本 / 等级"),
               v: runData.duty_expansion
-                 ? qsTr("%1 · %2级").arg(Theme.expansionName(runData.duty_expansion)).arg(runData.duty_level || 0)
+                 ? qsTr("%1 · %2级").arg(Theme.expansionName(runData.duty_expansion), runData.duty_level || 0)
                  : Runtime.fmt.dash() },
             { k: qsTr("结果"), v: Runtime.fmt.runResultLabel(runData) },
             // The achievement the record counts toward (audit 2026-11-03 L1-1).
@@ -272,8 +272,8 @@ Rectangle {
                     spacing: 8
 
                     CardKicker {
-                        text: qsTr("%1 · 修订 %2").arg(Runtime.fmt.localDate(root.runData.matched_at_utc))
-                                                  .arg(root.runData.revision || 1)
+                        text: qsTr("%1 · 修订 %2").arg(Runtime.fmt.localDate(root.runData.matched_at_utc),
+                                                     root.runData.revision || 1)
                     }
 
                     Tag {
@@ -791,9 +791,9 @@ Rectangle {
                                 visible: Runtime.app.maintainerToolsVisible
                                 textFormat: Text.PlainText
                                 text: qsTr("%1 \u00b7 %2 \u00b7 哈希 %3")
-                                      .arg(eventEntry.modelData.direction || Runtime.fmt.dash())
-                                      .arg(eventEntry.modelData.opcode || Runtime.fmt.dash())
-                                      .arg(eventEntry.modelData.payload_hash || Runtime.fmt.dash())
+                                      .arg(eventEntry.modelData.direction || Runtime.fmt.dash(),
+                                           eventEntry.modelData.opcode || Runtime.fmt.dash(),
+                                           eventEntry.modelData.payload_hash || Runtime.fmt.dash())
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(11)
                                 font.family: Theme.monoFamily
@@ -991,8 +991,8 @@ Rectangle {
                                     textFormat: Text.PlainText
                                     text: root.showRawTokens
                                           ? qsTr("rev %1 \u2192 %2")
-                                            .arg(Math.max(0, Number(revisionBox.modelData.revision || 1) - 1))
-                                            .arg(revisionBox.modelData.revision || 1)
+                                            .arg(Math.max(0, Number(revisionBox.modelData.revision || 1) - 1),
+                                                 revisionBox.modelData.revision || 1)
                                           : qsTr("\u7b2c %1 \u6b21\u4fee\u6539")
                                             .arg(revisionBox.modelData.revision || 1)
                                     color: Theme.textPrimary
@@ -1110,8 +1110,8 @@ Rectangle {
                                 text: qsTr("原因：%1 \u00b7 %2")
                                       .arg(revisionBox.modelData.reason
                                            ? qsTranslate("SystemReason", revisionBox.modelData.reason)
-                                           : qsTr("无原因"))
-                                      .arg(root.showRawTokens
+                                           : qsTr("无原因"),
+                                           root.showRawTokens
                                            ? (revisionBox.modelData.actor || "USER")
                                            : Runtime.fmt.revisionActorLabel(revisionBox.modelData.actor || ""))
                                 textFormat: Text.PlainText

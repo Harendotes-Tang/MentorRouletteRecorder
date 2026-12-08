@@ -138,8 +138,9 @@ ColumnLayout {
                 HoverHandler { id: columnHover }
                 OverlayToolTip {
                     visible: columnHover.hovered
-                    text: qsTr("%1 · 尝试 %2 次（%3）").arg(column.jobName).arg(column.modelData.count)
-                          .arg(Runtime.fmt.percent(column.modelData.share, 1))
+                    text: qsTr("%1 · 尝试 %2 次（%3）").arg(column.jobName,
+                                                       column.modelData.count,
+                                                       Runtime.fmt.percent(column.modelData.share, 1))
                 }
             }
         }

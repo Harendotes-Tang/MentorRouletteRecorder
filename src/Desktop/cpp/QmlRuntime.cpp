@@ -2,6 +2,7 @@
 
 #include "DisplayTimeZone.h"
 
+#include <QAccessibilityHints>
 #include <QJSEngine>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -114,6 +115,22 @@ void QmlRuntime::setValue(Field field, const QVariant &incomingValue)
 void QmlRuntime::setValue(Field field, QObject *service)
 {
     setValue(field, service ? QVariant::fromValue(service) : QVariant{});
+}
+
+void QmlRuntime::followMotionPreference(const QAccessibilityHints *hints, MotionSource source)
+{
+    QObject::disconnect(m_motionPreferenceConnection);
+    m_motionPreferenceConnection = {};
+    if (source != MotionSource::System || !hints) {
+        setValue(Field::ReduceMotion, source == MotionSource::AlwaysReduced);
+        return;
+    }
+    // The preference the signal carries, not a fresh read: it is the value Qt just announced.
+    const auto apply = [this](Qt::MotionPreference preference) {
+        setValue(Field::ReduceMotion, preference == Qt::MotionPreference::ReducedMotion);
+    };
+    apply(hints->motionPreference());
+    m_motionPreferenceConnection = connect(hints, &QAccessibilityHints::motionPreferenceChanged, this, apply);
 }
 
 void QmlRuntime::enableLegacyContextAdapter()

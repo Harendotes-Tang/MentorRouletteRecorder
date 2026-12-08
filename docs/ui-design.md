@@ -2584,7 +2584,8 @@ divider 细边与 600 字重 accent 字色。
 以及页面、标签页与提示条的进场动画。
 `Runtime.reduceMotion` 是 `main.cpp` 为当前 QML 引擎设置的运行参数，在两种情况下为真：
 截图模式，此时帧必须确定；以及 Windows 的「在 Windows 中显示动画」处于关闭状态
-（`SystemParametersInfo(SPI_GETCLIENTAREAANIMATION)` 返回假，该值只在启动时读取一次）。
+（取自 Qt 的系统动效偏好 `QAccessibilityHints::motionPreference`，运行中改动该设置即时生效，无须重启）。
+动效探针运行始终保留动画。
 缓动曲线取 workbench.css 的 `--ease`，即 `cubic-bezier(.2,.7,.2,1)`（`Theme.curveStandard`），
 时长为 200–220 ms（`motionControl` 与 `motionMedium`）。
 

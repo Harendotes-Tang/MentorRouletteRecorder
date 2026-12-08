@@ -19,7 +19,7 @@ Rectangle {
     property string exportDate: Runtime.fmt.todayLocal().replace(/-/g, ".")
     /// Read by ReflectionShareController: nothing transparent to restore, and the file's name.
     readonly property bool opaquePaper: true
-    readonly property string fileStem: qsTr("导随历史记录_%1_第%2页").arg(Runtime.fmt.todayLocal()).arg(runs.page)
+    readonly property string fileStem: qsTr("导随历史记录_%1_第%2页").arg(Runtime.fmt.todayLocal(), runs.page)
 
     readonly property var layout: host.columnLayout
     readonly property int margin: 24
@@ -52,7 +52,7 @@ Rectangle {
             width: parent.width
             topPadding: 4
             bottomPadding: 12
-            text: qsTr("第 %1 / %2 页 · 共 %3 条").arg(sheet.runs.page).arg(sheet.runs.pageCount).arg(sheet.runs.total)
+            text: qsTr("第 %1 / %2 页 · 共 %3 条").arg(sheet.runs.page, sheet.runs.pageCount, sheet.runs.total)
             textFormat: Text.PlainText
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)

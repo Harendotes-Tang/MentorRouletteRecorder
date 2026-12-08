@@ -209,7 +209,7 @@ QtObject {
         if (copy.kind !== "silent")
             return ""
         return qsTr("成功读取 %1 条 · 读取失败 %2 次")
-               .arg(copy.counter("messages_decoded")).arg(copy.counter("decode_errors"))
+               .arg(copy.counter("messages_decoded"), copy.counter("decode_errors"))
     }
 
     function counter(key) {

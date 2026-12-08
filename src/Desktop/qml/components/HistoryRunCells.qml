@@ -29,7 +29,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         checked: cells.host.isChecked(cells.run.run_id)
         enabled: !Runtime.app.historyBatchRunning
-        Accessible.name: qsTr("勾选记录 %1 %2").arg(Theme.dutyName(cells.run) || qsTr("未知副本")).arg(cells.host.dateLabel(cells.run))
+        Accessible.name: qsTr("勾选记录 %1 %2").arg(Theme.dutyName(cells.run) || qsTr("未知副本"),
+                                                cells.host.dateLabel(cells.run))
         onClicked: Runtime.app.setHistoryRunChecked(cells.run, checked)
     }
 
@@ -121,8 +122,8 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     text: cells.run.duty_expansion
-                          ? qsTr("%1 · %2级").arg(Theme.expansionName(cells.run.duty_expansion))
-                                              .arg(cells.run.duty_level || 0)
+                          ? qsTr("%1 · %2级").arg(Theme.expansionName(cells.run.duty_expansion),
+                                                 cells.run.duty_level || 0)
                           : Runtime.fmt.dash()
                     textFormat: Text.PlainText
                     color: Theme.textSecondary

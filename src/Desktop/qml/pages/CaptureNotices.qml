@@ -260,8 +260,8 @@ ColumnLayout {
                 Text {
                     Layout.fillWidth: true
                     text: qsTr("「%1」上收不到游戏数据（常见于开着加速器或 VPN），当前游戏使用的是「%2」。")
-                          .arg(notices.adapterName(notices.staleAdapter))
-                          .arg(notices.adapterName(notices.recommendedAdapter))
+                          .arg(notices.adapterName(notices.staleAdapter),
+                               notices.adapterName(notices.recommendedAdapter))
                     textFormat: Text.PlainText
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(12)

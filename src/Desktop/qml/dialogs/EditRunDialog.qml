@@ -98,8 +98,8 @@ MotionDialog {
             && runData.mentor_roulette_id !== undefined
         const target = characterNames.label(assignmentProfile)
         if (countedAtSource)
-            return qsTr("原角色成就 −1，%1 成就 +%2。").arg(target).arg(gain)
-        return qsTr("%1 成就 +%2。").arg(target).arg(gain)
+            return qsTr("原角色成就 −1，%1 成就 +%2。").arg(target, gain)
+        return qsTr("%1 成就 +%2。").arg(target, gain)
     }
 
     /// recordRegion as regionOptions words it.
@@ -179,7 +179,7 @@ MotionDialog {
         onImagesCommitted: function(added, removed) {
             if (typeof Runtime.app !== "undefined" && Runtime.app && Runtime.app.showToast) {
                 Runtime.app.showToast(added > 0 && removed > 0
-                    ? qsTr("已添加 %1 张图片，移除 %2 张").arg(added).arg(removed)
+                    ? qsTr("已添加 %1 张图片，移除 %2 张").arg(added, removed)
                     : added > 0 ? qsTr("已添加 %1 张图片").arg(added)
                                 : qsTr("已移除 %1 张图片").arg(removed))
             }
@@ -311,7 +311,7 @@ MotionDialog {
         ? qsTr("这条通关记录将计入「未知区服」的单独进度，不计入国服、繁中服或国际服的导随成就。可在「副本与职业」一步选择区服。")
         : dialog.regionalGoalCount > 0
         ? qsTr("这条通关记录将计入%1 %2 次导随成就的进度。填完必填信息后保存生效。")
-              .arg(dialog.recordRegionText).arg(dialog.regionalGoalCount)
+              .arg(dialog.recordRegionText, dialog.regionalGoalCount)
         : qsTr("这条通关记录将计入%1导随成就的进度。填完必填信息后保存生效。").arg(dialog.recordRegionText)
 
     property string matchedDate: ""

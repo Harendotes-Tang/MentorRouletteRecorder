@@ -355,6 +355,28 @@ class ControlTextTests(unittest.TestCase):
         self.assertEqual([3], qml_text.unformatted_text_lines(source, kinds))
 
 
+class ChainedArgTests(unittest.TestCase):
+    """TXT-002 (Qt 6.12 adoption): a chain of .arg() calls substitutes again in what the calls
+    before it put in; one .arg(a, b) call does not."""
+
+    def test_a_chain_is_reported_on_the_line_of_its_first_call(self):
+        self.assertEqual([1], qml_text.chained_arg_lines('t: qsTr("%1 %2").arg(a).arg(b)\n'))
+        self.assertEqual([2], qml_text.chained_arg_lines('t: qsTr("%1 %2")\n    .arg(f(a, [1]))\n    .arg(b)\n'))
+        self.assertEqual([1], qml_text.chained_arg_lines('t: x.arg(a).arg(b).arg(c)\n'))
+
+    def test_a_comment_between_two_calls_still_makes_a_chain(self):
+        self.assertEqual([1], qml_text.chained_arg_lines('t: x.arg(a) // first\n    .arg(b)\n'))
+
+    def test_a_chain_inside_an_argument_is_found(self):
+        self.assertEqual([1], qml_text.chained_arg_lines('t: x.arg(y.arg(a).arg(b))\n'))
+
+    def test_one_call_strings_and_comments_are_not_chains(self):
+        for source in ('t: qsTr("%1 %2").arg(a, b)\n', 't: "x.arg(1).arg(2)"\n', 't: 1 // .arg(1).arg(2)\n',
+                       't: x.arg(a) + y.arg(b)\n', 't: x.arg(")").arg\n', "t: x.arg(a)\nu: y.arg(b)\n"):
+            with self.subTest(source=source):
+                self.assertEqual([], qml_text.chained_arg_lines(source))
+
+
 class MaskTests(unittest.TestCase):
     def test_masking_keeps_offsets_lines_and_quotes(self):
         source = 'a: "x{y}" // c\nb: \'q\' /* d\ne */ f\n'

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
+class QAccessibilityHints;
 class QJSEngine;
 class QQmlEngine;
 
@@ -132,6 +133,25 @@ public:
     /// 借用同线程对象；传入空指针会将服务槽清为空 QVariant。
     void setValue(Field field, QObject *service);
 
+    /// Where reduceMotion comes from (docs/ui-design.md 动效).
+    enum class MotionSource : std::uint8_t {
+        System,         ///< the system's motion preference, followed while the program runs
+        AlwaysReduced,  ///< a screenshot run: its frames must not depend on timing
+        AlwaysAnimated  ///< a motion probe: the motion is what it records
+    };
+
+    /**
+     * @brief Sets reduceMotion and, for MotionSource::System, keeps it equal to the motion
+     *        preference of @p hints (QAccessibilityHints::motionPreference, Qt 6.12): on Windows
+     *        「在 Windows 中显示动画」 (SPI_GETCLIENTAREAANIMATION), which Qt re-reads when the
+     *        setting changes, so switching it takes effect without a restart.
+     * @param hints Borrowed, normally QGuiApplication::styleHints()->accessibility(); null with
+     *              MotionSource::System leaves the animations on.
+     * @param source A screenshot run or a motion probe fixes the value and ignores the preference.
+     * @note A second call replaces the first one's connection.
+     */
+    void followMotionPreference(const QAccessibilityHints *hints, MotionSource source);
+
     /**
      * @brief 仅供源 QML 测试工厂使用：跟踪原 rootContext 入口及其后续变动。
      *
@@ -230,6 +250,7 @@ private:
     // 所有服务引用只存值，不拥有对象；销毁连接绑定 this，避免引擎销毁后回调。
     std::array<QVariant, FieldCount> m_values;
     std::array<QMetaObject::Connection, FieldCount> m_destroyedConnections;
+    QMetaObject::Connection m_motionPreferenceConnection;
     bool m_legacyAdapterEnabled = false;
 };
 

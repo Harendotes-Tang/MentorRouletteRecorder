@@ -80,8 +80,7 @@ MotionDialog {
 
         HeadingLabel {
             Layout.fillWidth: true
-            text: qsTr("从 %2 迁移 %1 条记录").arg(dialog.checkedCount)
-                  .arg(Theme.live(Runtime.fmt.regionLabel(dialog.source)))
+            text: qsTr("从 %2 迁移 %1 条记录").arg(dialog.checkedCount, Theme.live(Runtime.fmt.regionLabel(dialog.source)))
             wrapMode: Text.Wrap
         }
 
@@ -130,7 +129,7 @@ MotionDialog {
             visible: dialog.previewReady
             text: dialog.previewReady
                   ? qsTr("%1 条通关将计入目标角色。目标角色的起始次数为 %2。")
-                    .arg(dialog.preview.contributing_count).arg(dialog.preview.target_baseline)
+                    .arg(dialog.preview.contributing_count, dialog.preview.target_baseline)
                   : ""
             textFormat: Text.PlainText
             color: Theme.textPrimary
@@ -178,8 +177,8 @@ MotionDialog {
             visible: dialog.previewReady && dialog.overlapValid
             text: visible
                   ? qsTr("目标起始次数变为 %1，目标成就进度增加 %2。来源起始次数保持原值。")
-                    .arg(dialog.preview.target_baseline - Number(overlapField.text))
-                    .arg(dialog.preview.contributing_count - Number(overlapField.text))
+                    .arg(dialog.preview.target_baseline - Number(overlapField.text),
+                         dialog.preview.contributing_count - Number(overlapField.text))
                   : ""
             textFormat: Text.PlainText
             color: Theme.textPrimary

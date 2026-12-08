@@ -447,8 +447,8 @@ QtObject {
         if (chain.choosingGame)
             return qsTr("选定游戏后检查对应版本")
         if (chain.maintainer)
-            return qsTr("%1 · build %2").arg(Runtime.app.protocolProfileStatus)
-                   .arg(chain.profile.game_build || chain.capture.game_build || Runtime.fmt.dash())
+            return qsTr("%1 · build %2").arg(Runtime.app.protocolProfileStatus,
+                                             chain.profile.game_build || chain.capture.game_build || Runtime.fmt.dash())
         if (!chain.gameRunning && chain.buildUnknown)
             return qsTr("启动游戏后自动检查")
         if (chain.profileReady)

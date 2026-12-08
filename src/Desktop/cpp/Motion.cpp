@@ -22,10 +22,6 @@
 #include <cstdio>
 #include <functional>
 
-#ifdef Q_OS_WIN
-#include <windows.h>
-#endif
-
 namespace mr::motion {
 
 namespace {
@@ -240,21 +236,6 @@ bool triggerHistoryRows(const AppController *controller)
 }
 
 } // namespace
-
-bool systemReducesMotion()
-{
-#ifdef Q_OS_WIN
-#ifndef SPI_GETCLIENTAREAANIMATION
-#define SPI_GETCLIENTAREAANIMATION 0x1042
-#endif
-    BOOL animate = TRUE;
-    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0))
-        return animate == FALSE;
-    return false;
-#else
-    return false;
-#endif
-}
 
 QStringList probeScenarios()
 {

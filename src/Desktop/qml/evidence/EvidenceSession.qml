@@ -342,14 +342,14 @@ QtObject {
                 label: !session.technical
                        ? (row.recommended ? qsTr("%1 · 推荐").arg(name) : name)
                        : (row.recommended ? qsTr("%1 · %2 · 推荐") : qsTr("%1 · %2"))
-                         .arg(name).arg(row.adapter_id)
+                         .arg(name, row.adapter_id)
             })
         }
         if (!session.adapterAvailable)
             choices.push({
                 adapter_id: Runtime.app.captureAdapterId,
                 label: !session.technical ? qsTr("已选网卡不可用")
-                                          : qsTr("%1 · %2").arg(qsTr("已选网卡不可用")).arg(Runtime.app.captureAdapterId)
+                                          : qsTr("%1 · %2").arg(qsTr("已选网卡不可用"), Runtime.app.captureAdapterId)
             })
         return choices
     }
@@ -605,15 +605,17 @@ QtObject {
             qsTr("游戏版本：%1").arg(Theme.live(Runtime.fmt.gameVersionLabel(Runtime.app.captureStatus.game_build))),
             qsTr("系统：%1").arg(Runtime.app.systemVersion),
             qsTr("测试时间：%1 – %2（%3）")
-                .arg(session.startedAt ? Runtime.fmt.localDateTime(session.startedAt) : unfilled)
-                .arg(session.endedAt ? Runtime.fmt.localTime(session.endedAt) : (session.active ? qsTr("进行中") : unfilled))
-                .arg(session.utcOffsetLabel()),
-            qsTr("区服 / 网卡：%1 · %2").arg(session.regionLabel).arg(session.adapterLabel),
+                .arg(session.startedAt ? Runtime.fmt.localDateTime(session.startedAt) : unfilled,
+                     session.endedAt ? Runtime.fmt.localTime(session.endedAt) : (session.active ? qsTr("进行中") : unfilled),
+                     session.utcOffsetLabel()),
+            qsTr("区服 / 网卡：%1 · %2").arg(session.regionLabel, session.adapterLabel),
             qsTr("步骤：%1").arg(session.markerLine),
             qsTr("结论：%1").arg(session.identityVerdict || qsTr("无")),
             qsTr("计数：报文 %1 · 已写入标记 %2 · 解码失败 %3 · 队列丢弃 %4")
-                .arg(session.countText(session.messageCount)).arg(session.countText(session.markerCount))
-                .arg(session.countText(session.decodeErrors)).arg(session.countText(session.queueDropped))
+                .arg(session.countText(session.messageCount),
+                     session.countText(session.markerCount),
+                     session.countText(session.decodeErrors),
+                     session.countText(session.queueDropped))
         ]
         if (session.phase === "failed")
             lines.push(qsTr("结果：%1").arg(session.failureText))
@@ -631,18 +633,20 @@ QtObject {
             qsTr("游戏版本：%1").arg(Theme.live(Runtime.fmt.gameVersionLabel(Runtime.app.captureStatus.game_build))),
             qsTr("系统：%1").arg(Runtime.app.systemVersion),
             qsTr("测试时间：%1 – %2（%3）")
-                .arg(session.startedAt ? Runtime.fmt.localDateTime(session.startedAt) : unfilled)
-                .arg(session.endedAt ? Runtime.fmt.localTime(session.endedAt) : (session.active ? qsTr("进行中") : unfilled))
-                .arg(session.utcOffsetLabel()),
-            qsTr("区服 / 网卡：%1 · %2").arg(session.regionLabel).arg(session.adapterLabel),
+                .arg(session.startedAt ? Runtime.fmt.localDateTime(session.startedAt) : unfilled,
+                     session.endedAt ? Runtime.fmt.localTime(session.endedAt) : (session.active ? qsTr("进行中") : unfilled),
+                     session.utcOffsetLabel()),
+            qsTr("区服 / 网卡：%1 · %2").arg(session.regionLabel, session.adapterLabel),
             qsTr("加速器或 VPN：%1").arg(vpnText),
             qsTr("随机类型：%1").arg(session.rouletteLabel),
-            qsTr("副本 / 职业：%1 · %2").arg(session.duty || unfilled).arg(session.job || unfilled),
+            qsTr("副本 / 职业：%1 · %2").arg(session.duty || unfilled, session.job || unfilled),
             qsTr("标记：%1").arg(session.markerLine),
             qsTr("情况：%1").arg(session.chipsOn.length > 0 ? session.chipsOn.join(qsTr("、")) : qsTr("无")),
             qsTr("计数：报文 %1 · 已写入标记 %2 · 解码失败 %3 · 队列丢弃 %4")
-                .arg(session.countText(session.messageCount)).arg(session.countText(session.markerCount))
-                .arg(session.countText(session.decodeErrors)).arg(session.countText(session.queueDropped)),
+                .arg(session.countText(session.messageCount),
+                     session.countText(session.markerCount),
+                     session.countText(session.decodeErrors),
+                     session.countText(session.queueDropped)),
             qsTr("附件：%1").arg(attached.length > 0 ? attached.join(qsTr("、")) : qsTr("无"))
         ]
         if (session.phase === "failed")
@@ -671,15 +675,15 @@ QtObject {
                 return qsTr("已确认 %1 / 5 步").arg(Math.min(session.markedCount, 5))
             // The Collector's count of written markers outlives this page; the
             // page's own clicks stand in until it has reported one.
-            return qsTr("%1 · 标记 %2 / 5").arg(session.rouletteLabel)
-                   .arg(session.markerCount !== null ? Math.max(session.markerCount, session.markedCount) : session.markedCount)
+            return qsTr("%1 · 标记 %2 / 5").arg(session.rouletteLabel,
+                                              session.markerCount !== null ? Math.max(session.markerCount, session.markedCount) : session.markedCount)
         case 4:
             if (session.identity)
                 return !(session.saved && session.fileSaved) ? qsTr("已结束，文件不完整")
                      : session.identityResult === "DISTINGUISHED" ? qsTr("已保存 · 连接标识可以区分")
                      : session.identityJudged ? qsTr("已保存 · 连接标识未能区分") : qsTr("已保存 · 没有得出结论")
             return (session.saved && session.fileSaved ? qsTr("已保存 · 文件 %1 / %2") : qsTr("文件不完整 · 文件 %1 / %2"))
-                   .arg(session.copiedRequired).arg(session.requiredFiles.length)
+                   .arg(session.copiedRequired, session.requiredFiles.length)
         default:
             return ""
         }

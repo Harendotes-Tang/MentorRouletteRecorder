@@ -43,7 +43,7 @@ public:
     mr::BackendReply *request(const QString &messageType,
                               const QJsonObject &payload = {}) override
     {
-        if (messageType != QLatin1String("BackupDatabase"))
+        if (messageType != QLatin1String("BackupDatabase") && messageType != QLatin1String("ExportCsv"))
             return MockBackend::request(messageType, payload);
         auto *reply = new mr::BackendReply(QStringLiteral("backup-test"), messageType, this);
         reply->succeed(result);
@@ -175,6 +175,34 @@ private Q_SLOTS:
         controller.backupDatabase();
 
         QCOMPARE(succeeded.count(), 1);
+    }
+
+    // A path the player chose may hold "%2" or "%3": the toasts show it as it is. A chained
+    // QString::arg replaced it with the row or backup count (Qt 6.12 adoption, multi-argument arg).
+    void toastsShowAPathHoldingAPercentSignAsItIs()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = QDir(directory.path()).filePath(QStringLiteral("a%2b%3/runs.csv"));
+        BackupReplyBackend backend;
+        backend.result = {{QStringLiteral("integrity_check_passed"), true}, {QStringLiteral("target_path"), path},
+                          {QStringLiteral("row_count"), 7}, {QStringLiteral("pruned_count"), 4},
+                          {QStringLiteral("byte_count"), 2048}};
+        mr::ExportController controller;
+        controller.setBackend(&backend);
+        controller.setTargetOverride(directory.path());
+        QSignalSpy toast(&controller, &mr::ExportController::toastRequested);
+
+        controller.exportCsv();
+        controller.backupDatabase();
+
+        QCOMPARE(toast.count(), 2);
+        const QString native = QDir::toNativeSeparators(path);
+        QVERIFY2(toast.at(0).first().toString().startsWith(QString::fromUtf8("已导出 %1 · 7 行 · ").arg(native)),
+                 qPrintable(toast.at(0).first().toString()));
+        QVERIFY2(toast.at(1).first().toString().startsWith(QString::fromUtf8("备份已保存到 %1 · ").arg(native))
+                     && toast.at(1).first().toString().endsWith(QString::fromUtf8("已清理 4 份旧备份")),
+                 qPrintable(toast.at(1).first().toString()));
     }
 
     // Audit 2026-10-20 I3-7: before the Collector has named its database, 打开目录 opens the

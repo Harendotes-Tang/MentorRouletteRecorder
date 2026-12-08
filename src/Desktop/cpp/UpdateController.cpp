@@ -515,10 +515,11 @@ QString UpdateController::downloadStatusText() const
         if (download.totalBytes > 0) {
             const qint64 percent = qBound(static_cast<qint64>(0), download.receivedBytes * 100 / download.totalBytes,
                                           static_cast<qint64>(100));
+            // One arg() call: the version in installerName() comes from the release, and a
+            // chained call would also replace a "%2" in it.
             return tr("%1：已下载 %2%（%3 / %4 MB）")
-                .arg(installerName())
-                .arg(percent)
-                .arg(megabytes(download.receivedBytes), megabytes(download.totalBytes));
+                .arg(installerName(), QString::number(percent), megabytes(download.receivedBytes),
+                     megabytes(download.totalBytes));
         }
         return tr("%1：已下载 %2 MB").arg(installerName(), megabytes(download.receivedBytes));
     }

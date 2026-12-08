@@ -26,14 +26,16 @@ QtObject {
     readonly property real progressRatio: Math.min(1, progress / goal)
     readonly property int remaining: Math.max(0, goal - progress)
     readonly property string primaryProgressTip: qsTr("累计进度 %1 / %2（%3）\n还差 %4 次 · 含起始次数 %5 次")
-        .arg(progress).arg(goal).arg(Runtime.fmt.percent(progressRatio, 1)).arg(remaining).arg(baseline)
+        .arg(progress, goal, Runtime.fmt.percent(progressRatio, 1), remaining, baseline)
 
     readonly property string progressTip: regionalAchievements.map(function(row) {
         return Theme.live(Runtime.fmt.regionLabel(row.region)) + " · "
             + qsTr("累计进度 %1 / %2（%3）\n还差 %4 次 · 含起始次数 %5 次")
-              .arg(row.achievement_progress).arg(row.goal_count)
-              .arg(Runtime.fmt.percent(row.achievement_progress / Math.max(1, row.goal_count), 1))
-              .arg(row.remaining).arg(row.baseline_completed_count)
+              .arg(row.achievement_progress,
+                   row.goal_count,
+                   Runtime.fmt.percent(row.achievement_progress / Math.max(1, row.goal_count), 1),
+                   row.remaining,
+                   row.baseline_completed_count)
     }).join("\n\n")
     onPrimaryRegionChanged: { plus = 0; observedProgress = -1; primeProgress() }
 
@@ -104,9 +106,9 @@ QtObject {
     readonly property string runJobName: run ? (Theme.jobName(run) || qsTr("未知")) : ""
     readonly property string runTip: {
         if (matched) return qsTr("已匹配导随，等待进本")
-        if (entered) return qsTr("已进入副本 · %1 · %2").arg(runName).arg(runJobName)
-        if (completed) return qsTr("通关 · %1 · %2").arg(runName).arg(runJobName)
-        if (ended) return qsTr("结果待确认 · %1 · %2").arg(runName).arg(runJobName)
+        if (entered) return qsTr("已进入副本 · %1 · %2").arg(runName, runJobName)
+        if (completed) return qsTr("通关 · %1 · %2").arg(runName, runJobName)
+        if (ended) return qsTr("结果待确认 · %1 · %2").arg(runName, runJobName)
         return ""
     }
 
@@ -188,13 +190,14 @@ QtObject {
     }
     readonly property string timeTip: {
         if (matched) return qsTr("匹配后已过 %1").arg(elapsedText)
-        if (entered) return hasAverage ? qsTr("已进行 %1 · 该副本平均 %2").arg(elapsedText).arg(Runtime.fmt.duration(averageMs))
-                          : hasReference ? qsTr("已进行 %1 · 同类副本平均 %2").arg(elapsedText).arg(Runtime.fmt.duration(referenceMs))
+        if (entered) return hasAverage ? qsTr("已进行 %1 · 该副本平均 %2").arg(elapsedText, Runtime.fmt.duration(averageMs))
+                          : hasReference ? qsTr("已进行 %1 · 同类副本平均 %2").arg(elapsedText,
+                                                                          Runtime.fmt.duration(referenceMs))
                                          : qsTr("已进行 %1").arg(elapsedText)
         if (completed && hasAverage)
             return elapsedMs <= averageMs
-                   ? qsTr("用时 %1 · 比平均快 %2").arg(elapsedText).arg(Runtime.fmt.duration(averageMs - elapsedMs))
-                   : qsTr("用时 %1 · 比平均慢 %2").arg(elapsedText).arg(Runtime.fmt.duration(elapsedMs - averageMs))
+                   ? qsTr("用时 %1 · 比平均快 %2").arg(elapsedText, Runtime.fmt.duration(averageMs - elapsedMs))
+                   : qsTr("用时 %1 · 比平均慢 %2").arg(elapsedText, Runtime.fmt.duration(elapsedMs - averageMs))
         return qsTr("用时 %1").arg(elapsedText)
     }
 

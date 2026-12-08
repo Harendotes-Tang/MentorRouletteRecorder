@@ -78,6 +78,13 @@ Design notes
     cannot carry this project's comments); unformatted bindings are still reported
     there, and an exemption whose directory is gone or that lifts nothing fails the
     run (exit 2).
+*   ``qml_arg_chain`` (optional) names a check of the same kind: under its
+    ``path_prefix`` no ``.qml`` or ``.js`` file may chain ``.arg(a).arg(b)``, since every
+    call substitutes again in what the calls before it produced; Qt 6.12's
+    ``.arg(a, b)`` substitutes once (``qml_text.chained_arg_lines``). ``exclude_prefixes``
+    names directories inside the prefix, each with its reason, that are not read (a
+    vendored copy that must still run on an older Qt). A prefix that is gone or holds no
+    such file, and an exclusion whose directory is gone, fail the run (exit 2).
 *   One rule id may be declared more than once when each entry names a
     different ``variant``: the entries share the id violations are reported
     under, but each has its own pattern and its own allowances, so a file
@@ -321,6 +328,11 @@ class Config:
     # (directory, reason) of every markup_exempt_prefixes entry: under it a rich format needs no
     # "// markup:" reason.
     qml_markup_exempt: tuple[tuple[str, str], ...] = ()
+    # The chained-arg() check (TXT-002, qml_text.chained_arg_lines): its rule, the directory it
+    # reads .qml and .js files under, and the (directory, reason) of every exclude_prefixes entry.
+    arg_chain_rule: Rule | None = None
+    arg_chain_prefix: str = ""
+    arg_chain_excluded: tuple[tuple[str, str], ...] = ()
 
 
 def load_config(rules_path: Path) -> Config:
@@ -423,6 +435,9 @@ def load_config(rules_path: Path) -> Config:
     exclude_paths = read_exclude_paths(raw, scan_dirs, scan_files)
     qml_text_rule, qml_text_prefix, qml_markup_exempt = read_qml_plain_text(
         raw, scan_dirs, exclude_paths, {rule.identifier for rule in rules})
+    arg_chain_rule, arg_chain_prefix, arg_chain_excluded = read_qml_arg_chain(
+        raw, scan_dirs, exclude_paths,
+        {rule.identifier for rule in rules} | ({qml_text_rule.identifier} if qml_text_rule else set()))
     return Config(
         allow_marker=allow_marker,
         marker=marker_regex(allow_marker),
@@ -439,6 +454,9 @@ def load_config(rules_path: Path) -> Config:
         qml_text_rule=qml_text_rule,
         qml_text_prefix=qml_text_prefix,
         qml_markup_exempt=qml_markup_exempt,
+        arg_chain_rule=arg_chain_rule,
+        arg_chain_prefix=arg_chain_prefix,
+        arg_chain_excluded=arg_chain_excluded,
     )
 
 
@@ -489,6 +507,48 @@ def read_markup_exemptions(values: object, prefix: str) -> tuple[tuple[str, str]
             raise RulesError(f"markup_exempt_prefixes entry {exempt!r} is not a directory inside {prefix!r}")
         exemptions.append((exempt, value["reason"].strip()))
     return tuple(exemptions)
+
+
+def read_qml_arg_chain(raw: dict, scan_dirs: tuple[str, ...], exclude_paths: tuple[str, ...],
+                       declared: set[str]) -> tuple[Rule | None, str, tuple[tuple[str, str], ...]]:
+    """``qml_arg_chain`` (TXT-002): absent, or exactly {"id", "category", "message",
+    "path_prefix"} and optionally "exclude_prefixes": [{"path_prefix", "reason"}], each a directory
+    strictly inside the prefix that the check does not read (a vendored copy that must still run
+    on a Qt without the multi-argument arg()). The prefix follows the rules of qml_plain_text's;
+    the id repeats no other check's id."""
+    if "qml_arg_chain" not in raw:
+        return None, "", ()
+    entry = raw["qml_arg_chain"]
+    keys = {"id", "category", "message", "path_prefix"}
+    if not isinstance(entry, dict) or not keys <= set(entry) <= keys | {"exclude_prefixes"} \
+            or not all(isinstance(entry[key], str) and entry[key].strip() for key in keys):
+        raise RulesError("'qml_arg_chain' must have exactly 'id', 'category', 'message' and "
+                         "'path_prefix', each a non-empty string, and optionally 'exclude_prefixes'")
+    identifier = entry["id"].strip()
+    if identifier in declared:
+        raise RulesError(f"qml_arg_chain id {identifier!r} is already a rule id")
+    prefix = check_relative_path("qml_arg_chain path_prefix", entry["path_prefix"], directory=True)
+    if not any(prefix.startswith(scan_dir + "/") for scan_dir in scan_dirs):
+        raise RulesError(f"qml_arg_chain path_prefix {prefix!r} is not inside any scan_dirs entry")
+    if any(prefix.startswith(excluded) for excluded in exclude_paths):
+        raise RulesError(f"qml_arg_chain path_prefix {prefix!r} lies in an excluded path")
+    values = entry.get("exclude_prefixes", [])
+    if not isinstance(values, list):
+        raise RulesError("qml_arg_chain 'exclude_prefixes' must be an array")
+    excluded = []
+    for value in values:
+        if not isinstance(value, dict) or set(value) != {"path_prefix", "reason"} \
+                or not isinstance(value["reason"], str) or not re.search(r"\w", value["reason"]):
+            raise RulesError(f"qml_arg_chain exclude_prefixes entry {value!r} must have exactly "
+                             "'path_prefix' and a non-empty 'reason'")
+        inner = check_relative_path("qml_arg_chain exclude_prefixes path_prefix", value["path_prefix"],
+                                    directory=True)
+        if inner == prefix or not inner.startswith(prefix):
+            raise RulesError(f"qml_arg_chain exclude_prefixes entry {inner!r} is not a directory inside {prefix!r}")
+        excluded.append((inner, value["reason"].strip()))
+    rule = Rule(identifier=identifier, category=entry["category"], message=entry["message"],
+                regex=re.compile(r"(?!)"))
+    return rule, prefix, tuple(excluded)
 
 
 def read_include_extensions(raw: dict) -> frozenset[str]:
@@ -869,6 +929,11 @@ def scan_file(path: Path, config: Config, relative: str, errors: list[str],
                 )
     if reads_qml_text(config, relative):
         qml_sources[relative] = (path, text)
+    if reads_arg_chain(config, relative):
+        source_lines = text.split("\n")
+        violations.extend(Violation(path=path, line_number=line, rule=config.arg_chain_rule,
+                                    line=source_lines[line - 1])
+                          for line in qml_text.chained_arg_lines(text))
     return violations, markers
 
 
@@ -895,6 +960,17 @@ def scan_qml_text(config: Config, qml_sources: dict[str, tuple[Path, str]]) -> t
             violations.append(Violation(path=path, line_number=line_number, rule=config.qml_text_rule,
                                         line=source_lines[line_number - 1]))
     return violations, used
+
+
+_ARG_CHAIN_EXTENSIONS = (".qml", ".js", ".mjs")
+
+
+def reads_arg_chain(config: Config, relative: str) -> bool:
+    """True when the chained-arg() check (TXT-002) reads ``relative``: a .qml or .js file under its
+    prefix and outside every exclude_prefixes entry."""
+    return (config.arg_chain_rule is not None and relative.startswith(config.arg_chain_prefix)
+            and relative.lower().endswith(_ARG_CHAIN_EXTENSIONS)
+            and not any(relative.startswith(inner) for inner, _ in config.arg_chain_excluded))
 
 
 def reads_qml_text(config: Config, relative: str) -> bool:
@@ -1022,6 +1098,18 @@ def run(root: Path, rules_path: Path) -> ScanResult:
                 problem = "lifts no rich-text report"
             if problem:
                 errors.append(f"qml_plain_text markup_exempt_prefixes entry {exempt} {problem}; remove or correct it")
+    if config.arg_chain_rule is not None:
+        problem = missing_as_written(root, config.arg_chain_prefix, directory=True)
+        if problem:
+            errors.append(f"qml_arg_chain path_prefix {config.arg_chain_prefix} {problem}")
+        elif not any(reads_arg_chain(config, relative) for relative in scanned_files):
+            errors.append(f"qml_arg_chain read no .qml or .js file under {config.arg_chain_prefix}, "
+                          "so a pass would prove nothing")
+        # An exclusion whose directory is gone would leave out whatever is created there next.
+        for inner, _ in config.arg_chain_excluded:
+            problem = missing_as_written(root, inner, directory=True)
+            if problem:
+                errors.append(f"qml_arg_chain exclude_prefixes entry {inner} {problem}; remove or correct it")
 
     # Every pinned marker must be present, as often as it is pinned: a pin left behind by a
     # removed marker would quietly admit the next marker written in that file for that rule.

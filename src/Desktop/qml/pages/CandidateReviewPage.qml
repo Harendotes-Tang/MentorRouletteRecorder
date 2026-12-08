@@ -79,7 +79,7 @@ Item {
         case "finder": return qsTr("候选报文：这个时刻是弹窗、点了进入、还是别的（比如刚打完本）？请写在备注里。")
         case "duty_enter": return event.pair_at_utc
                            ? qsTr("推断：确认进入之后的第一次换区。到 %1 离开，共 %2。")
-                             .arg(page.clock(event.pair_at_utc)).arg(page.spanText(event.at_utc, event.pair_at_utc))
+                             .arg(page.clock(event.pair_at_utc), page.spanText(event.at_utc, event.pair_at_utc))
                            : qsTr("推断：确认进入之后的第一次换区，尚未看到离开。")
         case "duty_leave": return qsTr("推断：进本之后的下一次换区。对照 ACT 的最后一场战斗结束时间。")
         default: return qsTr("前面没有副本查找器的操作，所以只当作普通换区，不猜是不是副本。")
@@ -89,7 +89,7 @@ Item {
         const a = new Date(from), b = new Date(to)
         if (isNaN(a.getTime()) || isNaN(b.getTime())) return qsTr("时长未知")
         const seconds = Math.max(0, Math.round((b - a) / 1000))
-        return qsTr("%1 分 %2 秒").arg(Math.floor(seconds / 60)).arg(seconds % 60)
+        return qsTr("%1 分 %2 秒").arg(Math.floor(seconds / 60), seconds % 60)
     }
     function eventColor(kind) {
         return kind === "duty_enter" || kind === "duty_leave" ? Theme.orange
@@ -153,7 +153,7 @@ Item {
                     strip.sentVerdict = modelData.value
                     page.submit(strip.observationId, strip.existingNote, modelData.value)
                 }
-                Accessible.name: qsTr("核对 %1：%2").arg(strip.subject).arg(modelData.label)
+                Accessible.name: qsTr("核对 %1：%2").arg(strip.subject, modelData.label)
             }
         }
     }
@@ -362,7 +362,8 @@ Item {
             RollingNumber {
                 objectName: "candidatePacketPageNumber"
                 visible: page.showPackets
-                text: qsTr("%1 / %2").arg(page.controller.page).arg(Math.max(1, Math.ceil(page.controller.total / page.controller.pageSize)))
+                text: qsTr("%1 / %2").arg(page.controller.page,
+                                          Math.max(1, Math.ceil(page.controller.total / page.controller.pageSize)))
                 color: Theme.textPrimary
                 // The figure face of the page's other numbers (audit 2026-12-02, K4-3).
                 font.family: Theme.figureFamily
@@ -429,26 +430,26 @@ Item {
                         Layout.fillWidth: true
                         text: observationRow.anchor
                             ? qsTr("%1 · 簇 %2 → %3 · 连接 %4")
-                              .arg(observationRow.modelData.hypothesis_name)
-                              .arg(page.localTime(observationRow.modelData.first_observed_at_utc))
-                              .arg(page.localTime(observationRow.modelData.last_observed_at_utc))
-                              .arg(observationRow.modelData.connection_tag)
+                              .arg(observationRow.modelData.hypothesis_name,
+                                   page.localTime(observationRow.modelData.first_observed_at_utc),
+                                   page.localTime(observationRow.modelData.last_observed_at_utc),
+                                   observationRow.modelData.connection_tag)
                             : ((observationRow.modelData.occurrences || 1) > 1
                                ? qsTr("%1 · %2 · 0x%3 · %4 字节 · %5 · 连接 %6 · 出现 %7 次")
-                                 .arg(observationRow.modelData.hypothesis_name)
-                                 .arg(observationRow.modelData.direction)
-                                 .arg(Number(observationRow.modelData.opcode).toString(16).padStart(4, "0"))
-                                 .arg(observationRow.modelData.payload_length)
-                                 .arg(observationRow.modelData.group_name || qsTr("未分组"))
-                                 .arg(observationRow.modelData.connection_tag)
-                                 .arg(observationRow.modelData.occurrences)
+                                 .arg(observationRow.modelData.hypothesis_name,
+                                      observationRow.modelData.direction,
+                                      Number(observationRow.modelData.opcode).toString(16).padStart(4, "0"),
+                                      observationRow.modelData.payload_length,
+                                      observationRow.modelData.group_name || qsTr("未分组"),
+                                      observationRow.modelData.connection_tag,
+                                      observationRow.modelData.occurrences)
                                : qsTr("%1 · %2 · 0x%3 · %4 字节 · %5 · 连接 %6")
-                                 .arg(observationRow.modelData.hypothesis_name)
-                                 .arg(observationRow.modelData.direction)
-                                 .arg(Number(observationRow.modelData.opcode).toString(16).padStart(4, "0"))
-                                 .arg(observationRow.modelData.payload_length)
-                                 .arg(observationRow.modelData.group_name || qsTr("未分组"))
-                                 .arg(observationRow.modelData.connection_tag))
+                                 .arg(observationRow.modelData.hypothesis_name,
+                                      observationRow.modelData.direction,
+                                      Number(observationRow.modelData.opcode).toString(16).padStart(4, "0"),
+                                      observationRow.modelData.payload_length,
+                                      observationRow.modelData.group_name || qsTr("未分组"),
+                                      observationRow.modelData.connection_tag))
                         textFormat: Text.PlainText
                         color: Theme.textSecondary
                         font.pixelSize: Theme.fs(11)

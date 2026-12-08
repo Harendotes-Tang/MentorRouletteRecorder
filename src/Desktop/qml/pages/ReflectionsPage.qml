@@ -137,7 +137,7 @@ ColumnLayout {
         subtitle: !page.runs ? qsTr("暂时无法读取心得")
                   : page.runs.loadError.length > 0 ? qsTr("读取失败")
                   : page.runs.loading ? qsTr("正在读取…")
-                  : qsTr("%1 条心得 · 第 %2 / %3 页").arg(page.runs.total).arg(page.runs.page).arg(page.runs.pageCount)
+                  : qsTr("%1 条心得 · 第 %2 / %3 页").arg(page.runs.total, page.runs.page, page.runs.pageCount)
         // Newest or oldest first. The list is always sorted by its date, so a
         // click only turns the direction; the share dialog starts from it too.
         AppButton {

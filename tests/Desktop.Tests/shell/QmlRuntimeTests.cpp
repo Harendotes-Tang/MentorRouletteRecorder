@@ -2,6 +2,7 @@
 #include "QmlRuntime.h"
 #include "TestCollectorGuard.h"
 
+#include <QAccessibilityHints>
 #include <QCoreApplication>
 #include <QMetaProperty>
 #include <QPointer>
@@ -290,6 +291,39 @@ QtObject {
         QTRY_VERIFY(root->property("reduceMotion").toBool());
         QTRY_COMPARE(root->property("style").toString(), QStringLiteral("harendotes"));
         QCOMPARE(changed.count(), 1);
+    }
+
+    // Qt 6.12 adoption: reduceMotion follows the system's motion preference (on Windows
+    // 「显示动画」) while the program runs; a screenshot run stays reduced and a motion probe
+    // stays animated whatever the preference does.
+    void reduceMotionFollowsTheSystemPreferenceUnlessTheRunFixesIt()
+    {
+        QQmlEngine engine;
+        auto *runtime = Runtime::forEngine(&engine);
+        QAccessibilityHints hints; // NoPreference, as Qt starts it
+        QSignalSpy changed(runtime, &Runtime::reduceMotionChanged);
+
+        runtime->followMotionPreference(&hints, Runtime::MotionSource::System);
+        QVERIFY(!runtime->reduceMotion());
+        emit hints.motionPreferenceChanged(Qt::MotionPreference::ReducedMotion);
+        QVERIFY(runtime->reduceMotion());
+        emit hints.motionPreferenceChanged(Qt::MotionPreference::NoPreference);
+        QVERIFY(!runtime->reduceMotion());
+        QCOMPARE(changed.count(), 2);
+
+        runtime->followMotionPreference(&hints, Runtime::MotionSource::AlwaysReduced);
+        QVERIFY(runtime->reduceMotion());
+        emit hints.motionPreferenceChanged(Qt::MotionPreference::NoPreference);
+        QVERIFY(runtime->reduceMotion());
+
+        runtime->followMotionPreference(&hints, Runtime::MotionSource::AlwaysAnimated);
+        QVERIFY(!runtime->reduceMotion());
+        emit hints.motionPreferenceChanged(Qt::MotionPreference::ReducedMotion);
+        QVERIFY(!runtime->reduceMotion());
+
+        // Without hints the animations stay on.
+        runtime->followMotionPreference(nullptr, Runtime::MotionSource::System);
+        QVERIFY(!runtime->reduceMotion());
     }
 };
 

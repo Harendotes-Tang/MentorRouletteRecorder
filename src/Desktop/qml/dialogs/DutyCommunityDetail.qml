@@ -82,8 +82,10 @@ ColumnLayout {
         const time = new Date(value)
         return value && !isNaN(time.getTime()) ? Qt.formatDate(time, "yyyy-MM-dd") : String(value || "")
     }
+    /// Qt.escapeHtml (Qt 6.12) turns &, <, > and " into entities; then every space becomes
+    /// &nbsp;, which StyledText would otherwise fold.
     function escaped(text) {
-        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;")
+        return Qt.escapeHtml(text).replace(/ /g, "&nbsp;")
     }
     /// One macro line as StyledText: the command and the <placeholders> in their own colours.
     /// Everything the player wrote is escaped first, so it can never act as markup. Spaces are

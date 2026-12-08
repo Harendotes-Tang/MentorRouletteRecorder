@@ -32,7 +32,8 @@ struct DesktopReportReading
     /// PCI vendor id of the adapter the main window renders on; 0 when the
     /// graphics API reports none (OpenGL, the software renderer).
     quint64 gpuVendorId = 0;
-    /// Interface animations run: Windows 显示动画 as read when the Desktop started.
+    /// Interface animations run: Windows 显示动画 as it is when the report is asked for
+    /// (Runtime.reduceMotion follows the setting while the Desktop runs).
     bool animations = true;
     bool floatingWindowVisible = false;
     bool floatingWindowMini = false;

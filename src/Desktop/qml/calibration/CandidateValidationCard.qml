@@ -110,8 +110,8 @@ Card {
     Text {
         Layout.fillWidth: true
         text: qsTr("档案：%1　·　保留观测：%2 条")
-              .arg(Runtime.app.captureStatus.candidate_profile_id || qsTr("尚未匹配"))
-              .arg(Runtime.app.captureStatus.candidate_observation_count || 0)
+              .arg(Runtime.app.captureStatus.candidate_profile_id || qsTr("尚未匹配"),
+                   Runtime.app.captureStatus.candidate_observation_count || 0)
         textFormat: Text.PlainText
         color: Theme.textPrimary
         font.pixelSize: Theme.fs(13)

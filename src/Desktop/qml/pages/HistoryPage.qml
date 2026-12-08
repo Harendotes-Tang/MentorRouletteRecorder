@@ -248,7 +248,7 @@ Item {
     property var contentFilterIds: []
     readonly property var contentFilter: contentFilterIds.length > 0 ? contentFilterIds[0] : null
     readonly property string contentFilterLabel: contentFilterIds.length > 1
-        ? qsTr("%1 等 %2 个副本").arg(dutyLabel(contentFilter)).arg(contentFilterIds.length)
+        ? qsTr("%1 等 %2 个副本").arg(dutyLabel(contentFilter), contentFilterIds.length)
         : dutyLabel(contentFilter)
     // Statistics can link to an old/imported job outside the current mentor
     // choices. Keep that drill-down visible without adding it to the picker.
@@ -267,11 +267,11 @@ Item {
         const group = jobs ? jobs.roleGroup(ids[0]) : ""
         for (let index = 1; group !== "" && index < ids.length; ++index) {
             if (jobs.roleGroup(ids[index]) !== group)
-                return qsTr("职业：%1 等 %2 个职业").arg(Theme.catalogJobName(ids[0])).arg(ids.length)
+                return qsTr("职业：%1 等 %2 个职业").arg(Theme.catalogJobName(ids[0]), ids.length)
         }
         return group !== "" && group !== "未知"
             ? qsTr("职能：%1").arg(Theme.roleGroupName(group))
-            : qsTr("职业：%1 等 %2 个职业").arg(Theme.catalogJobName(ids[0])).arg(ids.length)
+            : qsTr("职业：%1 等 %2 个职业").arg(Theme.catalogJobName(ids[0]), ids.length)
     }
 
     // The chip label comes from App.dutyOptions, the list 副本统计 aggregates by.
@@ -752,9 +752,9 @@ Item {
                 // A failed query is not "0 条匹配".
                 subtitle: Runtime.app.runs.loadError.length > 0
                           ? qsTr("读取失败")
-                          : qsTr("%1 条匹配 · 第 %2 / %3 页").arg(Runtime.app.runs.total)
-                                                             .arg(Runtime.app.runs.page)
-                                                             .arg(Runtime.app.runs.pageCount)
+                          : qsTr("%1 条匹配 · 第 %2 / %3 页").arg(Runtime.app.runs.total,
+                                                             Runtime.app.runs.page,
+                                                             Runtime.app.runs.pageCount)
 
                 // The table is being (re)read: a ring beside the count, no words.
                 BusyMark {

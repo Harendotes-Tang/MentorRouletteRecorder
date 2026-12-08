@@ -74,7 +74,7 @@ MotionDialog {
     readonly property int previewBaseline: typedBaseline >= 0 ? typedBaseline : baselineCount
     readonly property string previewText: recordedCount <= 0 ? ""
         : qsTr("软件中已有 %1 次通关计入进度，总进度为：%2 + %1 = %3。如果按游戏内成就面板的总次数填写起始次数，请先减去这 %1 次，避免重复计算。")
-              .arg(recordedCount).arg(previewBaseline).arg(previewBaseline + recordedCount)
+              .arg(recordedCount, previewBaseline, previewBaseline + recordedCount)
 
     function openDialog(fromSettings) {
         reopened = fromSettings === true

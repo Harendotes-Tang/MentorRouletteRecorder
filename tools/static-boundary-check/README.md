@@ -121,6 +121,16 @@ pwsh -File scripts/verify.ps1                          # 边界检查 + dotnet t
 
 `markup_exempt_prefixes` 列出 `path_prefix` 之内的目录及原因（`{"path_prefix": "…/", "reason": "…"}`），其下的富文本不要求 `// markup:` 注释，AutoText 的非常量绑定照常报告。目前没有配置任何豁免目录：MotionKit 副本 `src/Desktop/qml/motion/` 中唯一的富文本 `MotionSearchReveal.qml` 已在套件中带有 `// markup:` 注释（`marked()` 先转义每段文字再加 `<b>` 高亮），按上述规则照常检查；该选项留给日后不能就地加注释的副本目录。配置的目录不存在，或本次运行没有因它少报任何一处时，以退出码 `2` 结束；条目格式不对（不是数组、缺原因、原因为空、多出键、目录不在 `path_prefix` 之内或等于它）同样以退出码 `2` 结束。自测见 `test_qml_text.py` 与 `selftest.py`。
 
+## QML `arg()` 连写（`TXT-002`）
+
+`rules.json` 的 `qml_arg_chain` 声明第二项按结构进行的检查，编号 `TXT-002`，分类 `imported-text`，范围为 `path_prefix` 所指的 `src/Desktop/qml/`，读取其中的 `.qml` 与 `.js` 文件，实现见 `qml_text.py` 的 `chained_arg_lines`。连写的 `.arg(a).arg(b)` 每一次调用都会在前一次代入的文字里再找 `%1`、`%2`，副本名、备注、玩家或宏的文字里带 `%1` 时句子就会错乱；Qt 6.12 起 QML 的 `arg()` 接受多个参数，`.arg(a, b)` 只代入一次。规则：
+
+- 先删去注释、清空字符串内容（与 `TXT-001` 相同），字符串或注释里的 `.arg(` 不算调用；两次调用之间的空白、换行与注释不打断连写。
+- 报告（退出码 `1`）：每一处连写在其第一个 `.arg` 所在行报告一次；参数中嵌套的连写同样报告。
+- 不读取：模板字符串 `${…}` 中的代码（按字符串内容清空），以及含括号的正则表达式字面量。
+
+`qml_arg_chain` 必须包含 `id`、`category`、`message`、`path_prefix` 四个非空字符串，可另加 `exclude_prefixes`，此外不得有其他键；`id` 不得与行规则或 `TXT-001` 重复，`path_prefix` 的要求与 `TXT-001` 相同，否则以退出码 `2` 结束。`exclude_prefixes` 列出 `path_prefix` 之内不读取的目录及原因（`{"path_prefix": "…/", "reason": "…"}`）。目前只排除 MotionKit 副本 `src/Desktop/qml/motion/`：套件还要在 Qt 6.12 之前的版本上运行，那里没有多参数的 `arg()`。`path_prefix` 不存在或其中没有 `.qml` / `.js` 文件、排除的目录不存在时，以退出码 `2` 结束。
+
 ## 例外标记
 
 一行可以用 `BOUNDARY-ALLOW(<规则编号>): <理由>` 豁免**一条**规则，例如：
@@ -172,6 +182,7 @@ pwsh -File scripts/verify.ps1                          # 边界检查 + dotnet t
 - 一次运行没有扫描到任何文件；
 - 按路径放行的条目已经失效：`allow_paths` 条目不是本次扫描读到的文件（文件已删除、大小写不符、已变成目录或不在扫描范围内），或 `allow_path_prefixes` 条目不是按所写大小写存在的目录。失效的放行不再豁免任何内容，却会让以后出现在该路径上的文件继承豁免，因此必须删除或改正；
 - `TXT-001` 的 `path_prefix` 不存在，或其中没有读到任何 `.qml` 文件（见上文「QML 文字格式」）；
+- `TXT-002` 的 `path_prefix` 不存在或其中没有读到任何 `.qml` / `.js` 文件，或 `exclude_prefixes` 中的目录不存在（见上文「QML `arg()` 连写」）；
 - 例外标记未登记、登记的标记缺失或数量不符、标记所在行没有可豁免的命中，或所在行的命中不止一处、
   原文与登记的 `match` 不一致（见上文）；
 - 规则文件不可用：`include_extensions` 或某条规则的 `only_extensions` / `ignore_case_extensions` 中有不带前导点、含大写字母或

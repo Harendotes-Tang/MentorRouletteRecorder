@@ -1,5 +1,6 @@
 // The float's 提醒与宏 module (OverlayDutyNotesModule): the local entries of the duty the player
-// entered, stepped by stage or following the stage the Collector recognises; and the 攻略 button beside the duty (OverlayGuideButton). These were
+// entered, stepped by stage or following the stage the Collector recognises, and reminders shown as
+// their authors wrote them; and the 攻略 button beside the duty (OverlayGuideButton). These were
 // DutyCommunityLibrary's and DutyCommunity's, which test the dialog (audit 2026-12-06, R2a-4).
 //
 // The scene is the statistics float's (StatisticsSceneFixture.h), opened on Main.qml; the module
@@ -31,6 +32,7 @@ private Q_SLOTS:
     void floatingNotesEmptyStateOpensTheCommunityDialog();
     void floatingNotesInterleaveTrashAndBosses();
     void floatingNotesApplyAutomaticStageWithoutHidingStatistics();
+    void floatingNotesShowAReminderAsItWasWritten();
     void overlayGuideTipSaysWhereItGoes();
 };
 
@@ -472,6 +474,48 @@ void OverlayDutyNotesTests::floatingNotesApplyAutomaticStageWithoutHidingStatist
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 2 · 魔导炮艇"));
     QVERIFY(!scene.item(resume, true) && scene.click(nextStage));
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 3 · 尘世幻龙"));
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// A reminder in the float reads as its author wrote it. With status icons it is StyledText, which
+// reads markup and folds runs of white space: every piece the player wrote is escaped, so markup
+// is shown as written and the only image is the catalogue's icon, and the spacing is kept -
+// indentation, a run of spaces, a tab (audit 2026-12-06, R2a-3, R2a-4). Without an icon at hand
+// (a build without the game art) it is plain text.
+void OverlayDutyNotesTests::floatingNotesShowAReminderAsItWasWritten()
+{
+    Scene scene;
+    const QString written = QString::fromUtf8("<img src=\"http://127.0.0.1:9/x.png\"><a href=\"x\">l</a> & 眩晕\n"
+                                              "   靠墙  再开减伤\t完");
+    scene.backend.communityListOverride = QJsonArray::fromVariantList({
+        overlayEntry(331, "reminder", written.toUtf8().constData(), 17, "")});
+    scene.backend.setLiveMode(mr::MockBackend::LiveMode::Entered);
+    QVERIFY2(scene.create(QStringLiteral("harendotes"), true, true), qPrintable(scene.errors));
+    scene.overlay()->setModules({"duty_notes"});
+    scene.overlay()->setGeometry(QRect(100, 80, 340, 600));
+    QVERIFY(scene.showFloating());
+    QQuickItem *body = nullptr;
+    QTRY_VERIFY((body = scene.item(bodyName(331), true)) != nullptr);
+    auto *dialog = scene.root->findChild<QObject *>(QStringLiteral("dutyCommunityDialog"));
+    QVERIFY(dialog);
+    QVariant marks;
+    QVERIFY(QMetaObject::invokeMethod(dialog, "statusMarks", Q_RETURN_ARG(QVariant, marks),
+                                      Q_ARG(QVariant, QStringLiteral("zh-Hans"))));
+    const QString shown = body->property("text").toString();
+    if (qmlList(marks).isEmpty()) {
+        QCOMPARE(shown, written);
+        QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+        return;
+    }
+    // Qt.escapeHtml (Qt 6.12) writes the author's quotes as &quot; as well.
+    QVERIFY2(shown.startsWith(QStringLiteral("&lt;img src=&quot;http://127.0.0.1:9/x.png&quot;&gt;&lt;a href=&quot;x&quot;&gt;l&lt;/a&gt; &amp; ")),
+             qPrintable(shown));
+    QCOMPARE(shown.count(QStringLiteral("<img ")), 1);
+    QVERIFY2((shown.contains(QStringLiteral("<img src=\"qrc:")) || shown.contains(QStringLiteral("<img src=\"file:")))
+                 && shown.contains(QStringLiteral("statuses/icon_215004.png")), qPrintable(shown));
+    QVERIFY2(shown.endsWith(QString::fromUtf8("<br>&nbsp;&nbsp;&nbsp;靠墙 &nbsp;再开减伤 &nbsp;&nbsp;&nbsp;完")),
+             qPrintable(shown));
+    QCOMPARE(body->property("elide").toInt(), int(Qt::ElideNone));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

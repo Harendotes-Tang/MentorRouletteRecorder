@@ -69,6 +69,10 @@ What is reported
     reason may not be empty.
 
 ``unformatted_text_lines`` returns the 1-based line of every such report.
+
+``chained_arg_lines`` serves a second check, TXT-002 (``qml_arg_chain`` in rules.json): it
+returns the line of every ``.arg(a).arg(b)`` chain in a ``.qml`` or ``.js`` file, which must be one
+``.arg(a, b)`` call since Qt 6.12, so a substituted text that holds ``%1`` is not substituted again.
 """
 
 from __future__ import annotations
@@ -566,3 +570,52 @@ def component_sources(files: Mapping[str, str]) -> list[tuple[str, str]]:
     """``(component name, text)`` for each ``{relative path: text}`` of a ``.qml`` file."""
     return [(path.replace("\\", "/").rsplit("/", 1)[-1][:-len(".qml")], text)
             for path, text in files.items() if path.lower().endswith(".qml")]
+
+
+# --- TXT-002: one arg() call, not a chain -------------------------------------------------------
+_ARG_CALL = re.compile(r"\.arg\(")
+_NEXT_ARG_CALL = re.compile(r"\s*\.arg\(")
+
+
+def _closing_paren(masked: str, opening: int) -> int:
+    """The index of the bracket that closes the one at ``opening``, or -1."""
+    depth = 0
+    for index in range(opening, len(masked)):
+        char = masked[index]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+            if depth == 0:
+                return index
+    return -1
+
+
+def chained_arg_lines(text: str) -> list[int]:
+    """The 1-based line of every chain of ``.arg(...)`` calls, such as
+    ``qsTr("%1 %2").arg(name).arg(count)``: each call substitutes again in what the calls before it
+    produced, so a name, a note or any other text that holds ``%1`` or ``%2`` breaks the sentence.
+    ``.arg(name, count)`` (QML, Qt 6.12) substitutes once. Comments and string contents are masked
+    first (``mask``), so an ``.arg(`` inside them is not a call; white space and line breaks between
+    two calls still make a chain. A chain is reported once, on the line of its first ``.arg``. Not
+    read: code inside a template string's ``${...}`` (masked as string contents) and a regular
+    expression literal that holds a bracket."""
+    masked, _ = mask(text)
+    found: list[int] = []
+    position = 0
+    while (call := _ARG_CALL.search(masked, position)) is not None:
+        end = _closing_paren(masked, call.end() - 1)
+        if end < 0:
+            break
+        chained = False
+        while (following := _NEXT_ARG_CALL.match(masked, end + 1)) is not None:
+            chained = True
+            end = _closing_paren(masked, following.end() - 1)
+            if end < 0:
+                break
+        if chained:
+            found.append(masked.count("\n", 0, call.start()) + 1)
+        if end < 0:
+            break
+        position = end + 1 if chained else call.end()
+    return found

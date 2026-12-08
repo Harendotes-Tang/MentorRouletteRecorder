@@ -414,8 +414,8 @@ ColumnLayout {
                 // 版本号只有采集器读到时才写出来，不在这里编一个「未知」。
                 text: Runtime.app.update.latestVersion.length > 0
                       ? qsTr("最近检查：%1 · 最新版本 %2")
-                        .arg(Runtime.fmt.localTime(Runtime.app.update.lastCheckedAtUtc))
-                        .arg(Runtime.app.update.latestVersion)
+                        .arg(Runtime.fmt.localTime(Runtime.app.update.lastCheckedAtUtc),
+                             Runtime.app.update.latestVersion)
                       : qsTr("最近检查：%1").arg(Runtime.fmt.localTime(Runtime.app.update.lastCheckedAtUtc))
                 textFormat: Text.PlainText
                 color: Theme.textMuted

@@ -355,7 +355,7 @@ ColumnLayout {
             label: qsTr("已识别的游戏角色")
             description: tab.boundIdentityCount === 0 ? qsTr("尚未绑定游戏角色。")
                 : qsTr("软件已经认出 %1 个游戏角色是「%2」。认错了可以解除，下次登录时会在总览重新询问；已有的记录不变。")
-                .arg(tab.boundIdentityCount).arg(tab.characterNames.label(tab.editedCharacter))
+                .arg(tab.boundIdentityCount, tab.characterNames.label(tab.editedCharacter))
             AppButton {
                 objectName: "forgetIdentitiesButton"
                 visible: tab.boundIdentityCount > 0
@@ -526,9 +526,9 @@ ColumnLayout {
                 Row {
                     id: formulaFigures
                     objectName: "progressFormulaFigures"
-                    readonly property string text: "%1 + %2 = %3".arg(tab.previewBaseline)
-                                                              .arg(tab.recordedCount)
-                                                              .arg(tab.previewBaseline + tab.recordedCount)
+                    readonly property string text: "%1 + %2 = %3".arg(tab.previewBaseline,
+                                                                      tab.recordedCount,
+                                                                      tab.previewBaseline + tab.recordedCount)
                     spacing: 0
                     Accessible.role: Accessible.StaticText
                     Accessible.name: formulaFigures.text

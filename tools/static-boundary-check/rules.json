@@ -197,7 +197,12 @@
     "only with exactly PlainText; any other written format (RichText, StyledText, MarkdownText, a",
     "conditional or a property) needs '// markup: <reason>' on the text: line, TextEdit and TextArea",
     "included. 'markup_exempt_prefixes' lifts that one requirement under a vendored directory, with",
-    "its reason; unformatted bindings are still reported there."
+    "its reason; unformatted bindings are still reported there.",
+    "",
+    "Qt 6.12 adoption: TXT-002 (qml_arg_chain, qml_text.chained_arg_lines) refuses a chained",
+    ".arg(a).arg(b) in the app's QML and JavaScript, which substituted again inside a text that held",
+    "%1; one .arg(a, b) call substitutes once. 'exclude_prefixes' leaves out the vendored MotionKit,",
+    "which must still run on an older Qt."
   ],
   "version": 6,
   "allow_marker": "BOUNDARY-ALLOW",
@@ -880,6 +885,18 @@
     "category": "imported-text",
     "message": "绑定了非常量文字的 Text / Label 必须写明 textFormat: Text.PlainText（外来、下载或玩家输入的文字），否则字符串里的 <img>、<a> 等标记会被当成富文本显示；以富文本格式（RichText、StyledText、MarkdownText，或可能得出它们的条件表达式与属性，TextEdit / TextArea 同样）显示文字时，必须在该 text: 行写 // markup: <原因>，说明其中的外来文字如何转义；CheckBox、RadioButton、Switch、ToolTip 的 text 与 Dialog、GroupBox 的 title 绑定非常量文字时，须由控件自己的 contentItem / header / label 以纯文本显示 / a Text or Label whose text is bound to anything but a constant must set textFormat: Text.PlainText (imported, downloaded or typed text), or markup in the string is rendered as rich text; a CheckBox, RadioButton, Switch or ToolTip text and a Dialog or GroupBox title bound to anything but a constant must be shown by the control's own contentItem / header / label in plain text; any text item, TextEdit and TextArea included, that renders a rich format (RichText, StyledText, MarkdownText, or a conditional or property that can yield one) carries // markup: <reason> on its text: line, saying how outside text in it is escaped",
     "path_prefix": "src/Desktop/qml/"
+  },
+  "qml_arg_chain": {
+    "id": "TXT-002",
+    "category": "imported-text",
+    "message": "不要连写 .arg(a).arg(b)：每次调用都会在前一次代入的文字里再找 %1、%2，副本名、备注、玩家或宏的文字里带 %1 就会把句子弄乱；改用一次调用 .arg(a, b)（Qt 6.12） / do not chain .arg(a).arg(b): each call substitutes again inside the text the calls before it put in, so a duty name, note, player or macro text holding %1 corrupts the sentence; use one call .arg(a, b) (Qt 6.12)",
+    "path_prefix": "src/Desktop/qml/",
+    "exclude_prefixes": [
+      {
+        "path_prefix": "src/Desktop/qml/motion/",
+        "reason": "vendored MotionKit copy (qml-motion-kit, synced by its tools/sync.py); the kit also runs on Qt versions before 6.12, which have no multi-argument arg()"
+      }
+    ]
   },
   "scan_files": [
     "CMakeLists.txt",

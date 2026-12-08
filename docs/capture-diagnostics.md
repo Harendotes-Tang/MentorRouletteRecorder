@@ -749,7 +749,7 @@ Machina 在自身线程内将失败写入 `Trace`，而不向调用方抛出异�
   `SOFTWARE`（软件渲染，不经过显卡）、`OTHER` 或 `UNKNOWN`；
 - `gpu_vendor`：主窗口所用显卡的厂商，按 PCI 厂商编号取 `NVIDIA`、`AMD`、`INTEL`、`MICROSOFT`
   （WARP 软件适配器）或 `OTHER`；图形接口不提供编号时（OpenGL、软件渲染）为 `UNKNOWN`；
-- `animations`：界面动画是否开启，取本软件启动时 Windows「显示动画」的设置，关闭时为 `false`。运行中改动这项设置要等本软件重启后才反映；
+- `animations`：界面动画是否开启，取导出时 Windows「显示动画」的设置，关闭时为 `false`。运行中改动这项设置会即时反映；
 - `floating_window`：统计浮窗的 `visible`（是否打开。打开时它是置顶于游戏之上的窗口，记录副本期间有循环动画）、
   `form`（`FULL` 完整窗口或 `MINI` 单行小条）与 `locked`（是否已锁定为鼠标穿透）。
 

@@ -129,7 +129,7 @@ ColumnLayout {
             Layout.leftMargin: 2
             textFormat: Text.PlainText
             text: pane.store.filterActive && pane.store.scopeRows.length !== pane.store.scopeTotal
-                  ? qsTr("%1 / %2 项").arg(pane.count(pane.store.scopeRows.length)).arg(pane.count(pane.store.scopeTotal))
+                  ? qsTr("%1 / %2 项").arg(pane.count(pane.store.scopeRows.length), pane.count(pane.store.scopeTotal))
                   : qsTr("%Ln 项", "", pane.store.scopeRows.length)
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
