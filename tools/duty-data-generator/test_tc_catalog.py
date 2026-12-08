@@ -195,8 +195,13 @@ class TcCatalogTests(unittest.TestCase):
 
     def test_cli_restores_the_duty_catalogue_when_roulette_replacement_fails(self):
         with tempfile.TemporaryDirectory() as root:
-            duty_path = Path(root) / "duties" / "tc.2026-10-24.json"
-            roulette_path = Path(root) / "roulettes" / "tc.json"
+            # The generator resolves destination paths before replacing files.
+            # Keep a different spelling here so the fault injection must match the file itself.
+            alias_parent = Path(root) / "alias"
+            alias_parent.mkdir()
+            output_root = alias_parent / ".."
+            duty_path = output_root / "duties" / "tc.2026-10-24.json"
+            roulette_path = output_root / "roulettes" / "tc.json"
             originals = {duty_path: b"previous duties", roulette_path: b"previous roulettes"}
             for path, original in originals.items():
                 path.parent.mkdir()
@@ -207,7 +212,7 @@ class TcCatalogTests(unittest.TestCase):
             real_replace = os.replace
 
             def roulette_held_open(source, target):
-                if target == roulette_path:
+                if os.path.samefile(target, roulette_path):
                     self.assertNotEqual(originals[duty_path], duty_path.read_bytes())
                     raise PermissionError(13, "the roulette catalogue is in use")
                 real_replace(source, target)
