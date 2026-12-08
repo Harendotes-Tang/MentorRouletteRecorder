@@ -107,30 +107,31 @@ private:
         // A page of rows is sized to the window (review K3-1): the jump at the bottom and the
         // filter bar at the top are both on screen without scrolling, once a change in the
         // bar above the table (the batch bar appearing) has resized the page.
+        // Wait for the model too: the debounced size change can still disable the pager,
+        // reset its draft or move the navigation anchor to a different page.
         const auto reveal = [&](QQuickItem *item) {
             return QTest::qWaitFor([&] {
                 const QRectF area(viewport->mapToScene(QPointF()), viewport->size());
-                return !app.runs()->isLoading() && !viewport->property("moving").toBool()
+                return app.runs()->pageSize() == page->property("rowsThatFit").toInt()
+                    && !app.runs()->isLoading() && !viewport->property("moving").toBool()
                     && qFuzzyIsNull(viewport->property("contentY").toReal())
                     && area.contains(QRectF(item->mapToScene(QPointF()), item->size()));
             }, 3000);
         };
-        QVERIFY(reveal(jump));
-        number->forceActiveFocus();
-        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
-        QTest::keyClick(window, Qt::Key_2);
-        QTest::keyClick(window, Qt::Key_Return);
-        QTRY_COMPARE(app.runs()->page(), 2);
-        QTRY_VERIFY(!app.runs()->isLoading());
-        QCOMPARE(app.checkedHistoryRunCount(), 1);
-        QCOMPARE(app.historyFilter(), filterBeforeJump);
-        number->forceActiveFocus();
-        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
-        QTest::keyClick(window, Qt::Key_1);
-        QTest::keyClick(window, Qt::Key_Return);
-        QTRY_COMPARE(app.runs()->page(), 1);
-        QTRY_VERIFY(!app.runs()->isLoading());
-        QCOMPARE(app.checkedHistoryRunCount(), 1);
+        for (const auto key : {Qt::Key_2, Qt::Key_1}) {
+            const int expectedPage = (key == Qt::Key_2) ? 2 : 1;
+            QVERIFY(reveal(jump));
+            number->forceActiveFocus();
+            QTRY_VERIFY(number->hasActiveFocus());
+            QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+            QTest::keyClick(window, key);
+            QCOMPARE(number->property("text").toString(), QString::number(expectedPage));
+            QTest::keyClick(window, Qt::Key_Return);
+            QTRY_VERIFY(!app.runs()->isLoading());
+            QCOMPARE(app.runs()->page(), expectedPage);
+            QCOMPARE(app.checkedHistoryRunCount(), 1);
+            QCOMPARE(app.historyFilter(), filterBeforeJump);
+        }
         QVERIFY(reveal(jump));
         exerciseFilterConfirmationAndDelete(window, app, page, mark, pending, reveal, warnings);
         QVERIFY(!QTest::currentTestFailed());
@@ -641,6 +642,8 @@ ApplicationWindow {
         auto *window = qobject_cast<QQuickWindow *>(root.get());
         window->resize(narrow ? QSize(720, 760) : QSize(1140, 790));
         QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
         QTRY_VERIFY(!app.runs()->isLoading() && app.runs()->rowCount() > 0);
         auto *page = findVisualItem(window->contentItem(), QStringLiteral("historyUnderTest"));
         QVERIFY(page);
