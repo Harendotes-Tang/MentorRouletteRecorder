@@ -592,7 +592,7 @@ $found | ConvertTo-Json -Compress
 
     def qt_runtime_calls(self):
         return self.run_package_statements(r"""
-$names = @('Assert-QtPrivateRuntime', 'Install-QtGraphsRuntime', 'Assert-InstalledQtGraphsRuntime')
+$names = @('Assert-QtPrivateRuntime', 'Install-QtGraphsRuntime', 'Add-QtGraphs2DModule', 'Assert-InstalledQtGraphsRuntime')
 $calls = @($ast.FindAll({
     param($node)
     $node -is [Management.Automation.Language.CommandAst] -and
@@ -619,9 +619,10 @@ $block = $verifyBlock[0].Extent
         calls = self.qt_runtime_calls()
         self.assertEqual(
             [("windeployqt", False), ("Assert-QtPrivateRuntime", False), ("Install-QtGraphsRuntime", False),
-             ("Assert-QtPrivateRuntime", True), ("Assert-InstalledQtGraphsRuntime", True)],
+             ("Add-QtGraphs2DModule", False), ("Assert-QtPrivateRuntime", True),
+             ("Assert-InstalledQtGraphsRuntime", True)],
             [(call["name"], call["verify"]) for call in calls])
-        for call, target in zip(calls, ("$StageDir", "$StageDir", "$StageDir", "$unpacked", "$unpacked")):
+        for call, target in zip(calls, ("$StageDir", "$StageDir", "$StageDir", "$StageDir", "$unpacked", "$unpacked")):
             with self.subTest(call=call["name"], target=target):
                 self.assertIn(target, call["text"])
 
@@ -679,13 +680,15 @@ $Verify = [switch]$true
 $publicDistributionReady = $true
 $distributionBlockers = @()
 $QmlSourceDir = $StageDir
-$qtGraphsContext = $qtPrivateRuntime = $null
+$qtGraphsContext = $null
+$qtPrivateRuntime = @{{ qt_version = "6.12.1" }}
 $Windeployqt = {ps_literal(deploy)}
 $step = {ps_literal(step)}
 function Write-Head {{}}
 function Assert-QtPrivateRuntime {{}}
 function Add-MinGwRuntime {{}}
 function Add-OffscreenPlatformPlugin {{}}
+function Add-QtGraphs2DModule {{}}
 function Assert-NoForbiddenPayload {{}}
 function Assert-NoLocalPathLeak {{}}
 function Assert-MultimediaLayout {{}}

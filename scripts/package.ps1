@@ -264,6 +264,27 @@ function Add-OffscreenPlatformPlugin([string]$TargetDir) {
     Copy-Item -LiteralPath $source -Destination (Join-Path $platformDir 'qoffscreen.dll') -Force
 }
 
+function Add-QtGraphs2DModule([string]$TargetDir, [version]$QtVersion) {
+    if ($QtVersion -lt [version]'6.12') { return }
+
+    # Qt Graphs 6.12 loads QtGraphs2D.impl at runtime, so the static QML import scan
+    # does not deploy it. Use the same SDK as windeployqt and ship release files only.
+    $relativeImport = 'qml\QtGraphs2D\impl'
+    $sourceImport = Join-Path (Split-Path -Parent $QtBin) $relativeImport
+    $moduleFiles = foreach ($name in @('qmldir', 'qtgraphs2dimplplugin.dll', 'PointMarker.qml', 'ZoomAreaDelegate.qml')) {
+        Join-Path $sourceImport $name
+    }
+    $implementation = Join-Path $QtBin 'Qt6Graphs2DImpl.dll'
+    foreach ($source in ($moduleFiles + $implementation)) {
+        Assert-File $source '缺少 Qt Graphs 2D 运行时文件'
+    }
+
+    $targetImport = Join-Path $TargetDir $relativeImport
+    New-Item -ItemType Directory -Path $targetImport -Force | Out-Null
+    Copy-Item -LiteralPath $moduleFiles -Destination $targetImport -Force
+    Copy-Item -LiteralPath $implementation -Destination $TargetDir -Force
+}
+
 # Online speech plays the Collector's 16-bit PCM WAV files with QSoundEffect, which the
 # Windows Media Foundation backend handles alone (main.cpp sets QT_MEDIA_BACKEND=windows).
 # The FFmpeg backend is therefore not shipped: windeployqt runs with --no-ffmpeg
@@ -1198,6 +1219,7 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
 
     Add-MinGwRuntime $StageDir
     Add-OffscreenPlatformPlugin $StageDir
+    Add-QtGraphs2DModule $StageDir $qtPrivateRuntime.qt_version
 
     function Test-UnpackedPackage {
         Write-Head '解包验证 / Unpack and run'
