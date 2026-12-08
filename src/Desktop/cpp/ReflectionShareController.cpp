@@ -21,6 +21,7 @@
 #include <QUrl>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace {
 QVariant shareProperty(QObject *object, const char *name)
@@ -62,7 +63,8 @@ QQuickItem *findShareVisual(QQuickItem *item, const QString &name)
 {
     if (item->objectName() == name)
         return item;
-    for (auto *child : item->childItems())
+    const auto children = item->childItems();
+    for (auto *child : children)
         if (auto *found = findShareVisual(child, name))
             return found;
     return nullptr;
@@ -81,7 +83,8 @@ bool restorePaperAlpha(QImage &image, QQuickItem *capture)
             cards.append(item);
             return;
         }
-        for (auto *child : item->childItems())
+        const auto children = item->childItems();
+        for (auto *child : children)
             self(self, child);
     };
     collect(collect, capture);
@@ -146,7 +149,7 @@ bool restorePaperAlpha(QImage &image, QQuickItem *capture)
         }
     }
     restored.setDevicePixelRatio(ratio);
-    image = restored;
+    image = std::move(restored);
     return true;
 }
 }
@@ -228,7 +231,8 @@ QString ReflectionShareController::suggestedFileName(QObject *item, const QStrin
         if (label.isEmpty()) label = tr("未知副本");
         stem = tr("导随心得_%1_%2").arg(time, label);
     }
-    stem.replace(QRegularExpression(QStringLiteral("[\\x00-\\x1f<>:\"/\\\\|?*]")), QStringLiteral("_"));
+    static const QRegularExpression unsafeFileNameChars(QStringLiteral("[\\x00-\\x1f<>:\"/\\\\|?*]"));
+    stem.replace(unsafeFileNameChars, QStringLiteral("_"));
     stem = stem.trimmed().left(120);
     if (!stem.isEmpty() && stem.back().isHighSurrogate()) stem.chop(1);
     while (stem.endsWith(QLatin1Char('.')) || stem.endsWith(QLatin1Char(' '))) stem.chop(1);
@@ -297,7 +301,7 @@ QString ReflectionShareController::writeUniquePng(const QImage &image, const QSt
         return {};
     }
     for (;;) {
-        const QString available = availablePngPath(directory, target.fileName());
+        QString available = availablePngPath(directory, target.fileName());
         if (file.rename(available)) {
             file.setAutoRemove(false);
             return available;

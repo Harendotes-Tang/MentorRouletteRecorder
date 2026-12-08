@@ -327,7 +327,6 @@ MotionDialog {
     property string reflectionText: ""
     property alias reflectionPending: submission.reflectionPending
     property alias reflectionSubmitting: submission.reflectionSubmitting
-    property alias reflectionDatabaseKey: submission.reflectionDatabaseKey
     property alias reflectionScopeChanged: submission.reflectionScopeChanged
     readonly property bool hasManualReflection: !editMode
         && (reflectionMood.length > 0 || reflectionText.trim().length > 0)

@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <QTest>
 
+#include <memory>
 #include <utility>
 
 namespace {
@@ -276,15 +277,15 @@ void RunCompletionCoordinatorTests::changedDatabaseDiscardsPendingStatistics()
 void RunCompletionCoordinatorTests::deletingOwnerDiscardsPendingStatistics()
 {
     Harness harness;
-    int announcements = 0;
+    const auto announcements = std::make_shared<int>(0);
     auto *owner = new QObject;
     auto *coordinator = new mr::RunCompletionCoordinator(harness.hooks(), owner, cutoff());
     connect(coordinator, &mr::RunCompletionCoordinator::announcementRequested, this,
-            [&announcements] { ++announcements; });
+            [announcements] { ++*announcements; });
     coordinator->runChanged(QStringLiteral("COMPLETED"), completedRun(), true);
     delete owner;
     harness.waiting.takeFirst()(true);
-    QCOMPARE(announcements, 0);
+    QCOMPARE(*announcements, 0);
 }
 
 void RunCompletionCoordinatorTests::deletingCoordinatorDuringRefreshStopsTheFlow()

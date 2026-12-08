@@ -160,7 +160,7 @@ void TtsService::cancelOnline(const QString &code)
         }
         kept.append(queued);
     }
-    m_onlineQueue = kept;
+    m_onlineQueue = std::move(kept);
     abandonCurrent(code);
 }
 
@@ -194,7 +194,7 @@ void TtsService::dropOnline(bool includeTests)
         if (queued.reportsTest && m_speech)
             m_speech->noteTestResult(false, code, false);
     }
-    m_onlineQueue = kept;
+    m_onlineQueue = std::move(kept);
     if (m_current && (includeTests || !m_current->test))
         abandonCurrent(code);
     // A 试听 that stays in line still has to be played.

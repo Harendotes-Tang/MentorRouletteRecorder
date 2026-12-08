@@ -19,6 +19,36 @@ import "OverlayIcons.js" as OverlayIcons
 Button {
     id: control
     readonly property bool feedbackVisible: visible && (!Window.window || Window.window.visible)
+    // A busy icon (iconSpinning) keeps the button's busy look until the turn it is in has ended,
+    // and for at least 600 ms: a refresh answered from a cache within a frame still greys the
+    // button and turns its icon, so the click is seen to work (owner, 2026-12-08). The icon it
+    // turned stays until then, so a tick standing for the result comes after the turn, and
+    // clicks and keys do nothing meanwhile.
+    readonly property bool busyShown: iconSpinning || busyFloor.running || iconSpin.settling
+    // Enabled and not holding that busy look: what the colours follow.
+    readonly property bool live: enabled && !busyShown
+    property string heldIconName: ""
+    readonly property string shownIconName: busyShown && heldIconName.length > 0 ? heldIconName : iconName
+    onIconSpinningChanged: {
+        if (!iconSpinning)
+            return
+        // The tick of an earlier result is not the icon that turns.
+        if (iconName !== "check")
+            heldIconName = iconName
+        // Work begun while the button is out of sight (a refresh behind a closed panel) has
+        // nothing to show: a later click on it is not held back.
+        if (feedbackVisible)
+            busyFloor.restart()
+    }
+    Timer { id: busyFloor; interval: 600 }
+    Keys.onPressed: event => {
+        if (control.busyShown && [Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select].includes(event.key))
+            event.accepted = true
+    }
+    Keys.onReleased: event => {
+        if (control.busyShown && [Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select].includes(event.key))
+            event.accepted = true
+    }
 
 
     property string variant: "secondary"
@@ -64,7 +94,7 @@ Button {
 
     readonly property bool primary: variant === "primary"
     // The primary plate is showing: hover or press, never at rest.
-    readonly property bool primaryFilled: primary && enabled && (down || hovered)
+    readonly property bool primaryFilled: primary && live && (down || hovered)
     readonly property bool ghost: variant === "ghost"
     // The other theme's page colours (Theme.inverseBackground/Text): the title
     // bar's 深色 / 浅色 switch.
@@ -101,8 +131,8 @@ Button {
     // A button whose icon turns into the tick ("已复制") has done what was asked:
     // the tick swings in from small and tilted and settles a touch past its size,
     // so the answer is seen where the pointer is. Any other icon is simply there.
-    onIconNameChanged: {
-        if (iconName !== "check")
+    onShownIconNameChanged: {
+        if (shownIconName !== "check")
             return
         // A sync icon that turns into the tick stands still first.
         iconSpin.rest()
@@ -142,7 +172,7 @@ Button {
                          ? 0
                          : (Theme.eorzea
                             ? (control.ghost ? 0 : 1)
-                            : (control.ghost || !control.enabled ? 0 : 1)))
+                            : (control.ghost || !control.live ? 0 : 1)))
         border.color: control.keyboardFocusVisible
                       ? (Theme.dark ? "#ffffff" : Theme.accent700)
                       : (Theme.eorzea
@@ -156,7 +186,7 @@ Button {
 
 
         function inverseColor() {
-            if (!control.enabled)
+            if (!control.live)
                 return Theme.fill
             if (!active)
                 return Theme.inverseBackground
@@ -166,7 +196,7 @@ Button {
         }
 
         function eorzeaColor() {
-            if (!control.enabled)
+            if (!control.live)
                 return control.ghost ? Theme.clear(Theme.fill) : Theme.fill
             if (control.primary)
                 return Theme.accentMuted
@@ -178,9 +208,9 @@ Button {
 
         function classicColor() {
             if (control.ghost)
-                return control.enabled && active ? control.hoverColor
+                return control.live && active ? control.hoverColor
                                                  : Theme.clear(control.hoverColor)
-            if (!control.enabled)
+            if (!control.live)
                 return Theme.fill
             if (control.primary)
                 return active ? Theme.accentStrong : Theme.accent
@@ -238,7 +268,7 @@ Button {
 
     // The label colour; the icon is drawn in the same one.
     readonly property color foreground: {
-        if (!control.enabled)
+        if (!control.live)
             return Theme.textMuted
         if (control.inverse)
             return Theme.inverseText
@@ -293,7 +323,7 @@ Button {
                                 Math.round(control.iconSize * control.pixelRatio))
             source: !control.hasIcon ? ""
                     : control.overlayIcon.length > 0 ? OverlayIcons.source(control.overlayIcon, control.foreground)
-                    : Lucide.source(control.iconName, control.iconColor.a > 0 ? control.iconColor : control.foreground,
+                    : Lucide.source(control.shownIconName, control.iconColor.a > 0 ? control.iconColor : control.foreground,
                                     control.iconFilled, control.iconStrokeWidth)
             fillMode: Image.PreserveAspectFit
             smooth: true
@@ -320,7 +350,7 @@ Button {
                 id: iconSpin
                 objectName: "buttonIconSpin"
                 target: iconImage
-                spinning: control.iconSpinning && control.feedbackVisible && iconImage.visible
+                spinning: (control.iconSpinning || busyFloor.running) && control.feedbackVisible && iconImage.visible
                 animated: Theme.motion
             }
         }
@@ -374,5 +404,15 @@ Button {
             ElideTip { active: control.tip.length === 0 }
             font.features: ({ "tnum": 1 })
         }
+    }
+
+    // While the busy look holds after the work ended, the caller may already have enabled the
+    // button again: its presses end here instead of starting the action once more.
+    MouseArea {
+        objectName: "buttonBusyGuard"
+        anchors.fill: parent
+        z: 10
+        enabled: control.busyShown && control.enabled
+        acceptedButtons: Qt.AllButtons
     }
 }

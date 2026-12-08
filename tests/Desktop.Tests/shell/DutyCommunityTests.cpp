@@ -62,7 +62,8 @@ void DutyCommunityTests::withdrawalRequiresOnePublishingAccount()
     Scene scene;
     auto *dialog = openCommunityDialog(scene);
     QVERIFY2(dialog, qPrintable(scene.errors));
-    QVariantList rows = qmlList(dialog->property("localRows")), published;
+    QVariantList rows = qmlList(dialog->property("localRows"));
+    QVariantList published;
     QStringList ids;
     for (int i = 0; i < 2; ++i) {
         QVariantMap row = qmlMap(rows.at(i));
@@ -174,10 +175,13 @@ void DutyCommunityTests::communityBlankStatesAreCentred()
         QQuickItem *text = visibleText(frame, line);
         if (!text) return missing;
         const qreal drawn = text->property("contentWidth").toReal();
-        const int align = text->property("effectiveHorizontalAlignment").toInt();
-        const qreal left = (align & Qt::AlignHCenter) ? (text->width() - drawn) / 2
-                         : (align & Qt::AlignRight) ? text->width() - drawn : 0;
-        return qAbs(text->mapToItem(frame, QPointF(left + drawn / 2, 0)).x() - frame->width() / 2);
+        const auto align = Qt::Alignment::fromInt(text->property("effectiveHorizontalAlignment").toInt());
+        qreal left = 0;
+        if (align.testFlag(Qt::AlignHCenter))
+            left = (text->width() - drawn) / 2;
+        else if (align.testFlag(Qt::AlignRight))
+            left = text->width() - drawn;
+        return qAbs(text->mapToItem(frame, QPointF(left + (drawn / 2), 0)).x() - (frame->width() / 2));
     };
     const auto onboarding = QStringLiteral("dutyCommunityOnboarding");
     const auto onboardingHeading = QString::fromUtf8("还没有提醒或宏");
@@ -274,7 +278,8 @@ void DutyCommunityTests::communityEditorFollowsTheDesign()
     // The revision the entry has in the local list, 0 before it is saved: the Collector (and the
     // mock) refuses a save made from another one.
     const auto revisionNow = [&] {
-        for (const QVariant &entry : qmlList(dialog->property("localRows"))) {
+        const QVariantList rows = qmlList(dialog->property("localRows"));
+        for (const QVariant &entry : rows) {
             const QVariantMap row = qmlMap(entry);
             if (qmlMap(row.value(QStringLiteral("content"))).value(QStringLiteral("id")) == id)
                 return row.value(QStringLiteral("revision")).toInt();
@@ -671,7 +676,8 @@ void DutyCommunityTests::consecutiveRefusalsPreserveBothDrafts()
     // Both replies arrive after a third editor opened. Deliver them explicitly in reverse order.
     scene.backend.setReplyDelay(10000, QStringLiteral("DutyCommunity"));
     const auto rows = qmlList(dialog->property("localRows"));
-    const auto first = rows[0].toMap(), second = rows[1].toMap();
+    const auto first = rows[0].toMap();
+    const auto second = rows[1].toMap();
     const auto send = [&](const QVariantMap &row) {
         return QMetaObject::invokeMethod(dialog, "mutate", Q_ARG(QVariant, QStringLiteral("save")),
                                          Q_ARG(QVariant, row), Q_ARG(QVariant, QVariant()));
@@ -794,7 +800,8 @@ void DutyCommunityTests::communityDirectorySetsTheRangeAndGroupsTheList()
     // What the list draws, as "kind label-or-id".
     const auto drawn = [&] {
         QStringList out;
-        for (const QVariant &value : qmlList(dialog->property("listEntries"))) {
+        const QVariantList entries = qmlList(dialog->property("listEntries"));
+        for (const QVariant &value : entries) {
             const QVariantMap line = value.toMap();
             const QString kind = line.value(QStringLiteral("kind")).toString();
             out << kind + QLatin1Char(' ') + (kind == QLatin1String("head")
@@ -920,15 +927,18 @@ void DutyCommunityTests::communityTextRulesMatchThePublisher()
         const QJSValue result = engine.globalObject().property(QString::fromLatin1(name)).call(args);
         return result;
     };
-    for (const QJsonValue &pair : vectors.value(QStringLiteral("exact_text")).toArray()) {
+    const QJsonArray exactPairs = vectors.value(QStringLiteral("exact_text")).toArray();
+    for (const auto &pair : exactPairs) {
         const QJsonArray item = pair.toArray();
         QCOMPARE(call("exactText", {item.at(0).toString()}).toString(), item.at(1).toString());
     }
-    for (const QJsonValue &pair : vectors.value(QStringLiteral("loose_text")).toArray()) {
+    const QJsonArray loosePairs = vectors.value(QStringLiteral("loose_text")).toArray();
+    for (const auto &pair : loosePairs) {
         const QJsonArray item = pair.toArray();
         QCOMPARE(call("looseText", {item.at(0).toString()}).toString(), item.at(1).toString());
     }
-    for (const QJsonValue &triple : vectors.value(QStringLiteral("similarity")).toArray()) {
+    const QJsonArray similarities = vectors.value(QStringLiteral("similarity")).toArray();
+    for (const auto &triple : similarities) {
         const QJsonArray item = triple.toArray();
         const QJSValue first = call("looseText", {item.at(0).toString()});
         const QJSValue second = call("looseText", {item.at(1).toString()});
@@ -941,10 +951,11 @@ void DutyCommunityTests::communityTextRulesMatchThePublisher()
     // hold (R1-4): the publisher and the Collector run the same cases.
     const QJsonArray repeats = vectors.value(QStringLiteral("repeats")).toArray();
     QVERIFY(!repeats.isEmpty());
-    for (const QJsonValue &value : repeats) {
+    for (const auto &value : repeats) {
         const QJsonObject testCase = value.toObject();
         QVariantMap library;
-        for (const QJsonValue &entry : testCase.value(QStringLiteral("library")).toArray())
+        const QJsonArray libraryEntries = testCase.value(QStringLiteral("library")).toArray();
+        for (const auto &entry : libraryEntries)
             library.insert(entry.toObject().value(QStringLiteral("id")).toString(), entry.toObject().toVariantMap());
         const QJSValue drafts = engine.toScriptValue(testCase.value(QStringLiteral("drafts")).toArray().toVariantList());
         const QVariantMap found = call("repeats", {drafts, engine.toScriptValue(library)}).toVariant().toMap();
@@ -956,7 +967,7 @@ void DutyCommunityTests::communityTextRulesMatchThePublisher()
     }
     const QJsonArray fields = vectors.value(QStringLiteral("field_text")).toArray();
     QVERIFY(!fields.isEmpty());
-    for (const QJsonValue &value : fields) {
+    for (const auto &value : fields) {
         const QJsonArray item = value.toArray();
         const bool accepted = call("validText", {item.at(0).toString(), item.at(1).toBool()}).toBool();
         QVERIFY2(accepted == item.at(2).toBool(),
@@ -973,7 +984,7 @@ void DutyCommunityTests::communityTextRulesMatchThePublisher()
     QVERIFY2(!scoped.isError(), qPrintable(scoped.toString()));
     const QJsonArray titles = vectors.value(QStringLiteral("reminder_title")).toArray();
     QVERIFY(!titles.isEmpty());
-    for (const QJsonValue &value : titles)
+    for (const auto &value : titles)
         QCOMPARE(call("reminderTitle", {value.toArray().at(0).toString()}).toString(), value.toArray().at(1).toString());
 }
 

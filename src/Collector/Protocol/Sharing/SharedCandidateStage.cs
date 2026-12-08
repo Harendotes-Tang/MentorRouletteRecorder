@@ -40,10 +40,11 @@ internal enum StagedEntryKind
 /// </param>
 /// <param name="Direction">The direction that message travelled in, or the direction lost.</param>
 /// <param name="StartAnchor">Validated director metadata on a staged duty-start observation.</param>
+/// <param name="TcpStream">Stream lifetime of the decoded message, kept for identity lookup when replayed.</param>
 internal sealed record StagedEntry(
     StagedEntryKind Kind, DateTimeOffset AtUtc, TimeSpan Mono, SemanticEvent? Event = null, long DroppedCount = 0,
     string? ConnectionKey = null, MessageDirection Direction = MessageDirection.Inbound,
-    DutyStartAnchor? StartAnchor = null);
+    DutyStartAnchor? StartAnchor = null, DecodedTcpStream? TcpStream = null);
 
 /// <summary>
 /// A candidate parser and its bounded staging list for one capture session.
@@ -169,7 +170,7 @@ internal sealed class SharedCandidateStage
                 StagedEntryKind.Event, semanticEvent.ObservedAtUtc, semanticEvent.Mono, semanticEvent,
                 ConnectionKey: message?.ConnectionKey,
                 Direction: message?.Direction ?? MessageDirection.Inbound,
-                StartAnchor: anchor));
+                StartAnchor: anchor, TcpStream: message?.TcpStream));
         }
     }
 }

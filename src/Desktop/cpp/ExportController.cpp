@@ -12,6 +12,8 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -66,20 +68,56 @@ QString ExportController::chooseExportPath(const QString &suggestedName,
     const QString documents =
         QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
 
+    *confirmedReplace = false;
     if (!m_targetOverride.isEmpty()) {
-        *confirmedReplace = false; // Nobody was asked: an existing file stays refused.
         QDir().mkpath(m_targetOverride);
         return QDir(m_targetOverride).absoluteFilePath(suggestedName);
     }
 
-    // The save dialog (default options) asks 「是否替换」 about an existing file, so the path
-    // it returns may be replaced (audit 2026-11-03 G-2).
-    *confirmedReplace = true;
+    // A save dialog only returns the path, even if its native overwrite prompt was never shown.
+    QFileDialog::Options options = QFileDialog::DontConfirmOverwrite;
+#ifdef Q_OS_MACOS
+    // The native macOS chooser ignores DontConfirmOverwrite.
+    options |= QFileDialog::DontUseNativeDialog;
+#endif
     const QString suggested = QDir(documents).absoluteFilePath(suggestedName);
-    if (m_saveDialog)
-        return m_saveDialog(suggested, filter);
-    return QFileDialog::getSaveFileName(nullptr, tr("选择保存位置"),
-                                        suggested, filter);
+    const QPointer<ExportController> guard(this);
+    const auto saveDialog = m_saveDialog;
+    QString path = saveDialog ? saveDialog(suggested, filter)
+        : QFileDialog::getSaveFileName(nullptr, tr("选择保存位置"), suggested, filter, nullptr, options);
+    if (guard.isNull() || path.isEmpty())
+        return {};
+
+    QFileInfo existing(path);
+    existing.stat();
+    if (!existing.isFile())
+        return path;
+
+    bool accepted = false;
+    if (const auto confirm = m_confirmReplace) {
+        accepted = confirm(path);
+    } else {
+        QMessageBox prompt(QMessageBox::Question, tr("替换现有文件"),
+                           tr("文件「%1」已存在。是否替换？").arg(QDir::toNativeSeparators(path)));
+        prompt.setTextFormat(Qt::PlainText);
+        auto *replace = prompt.addButton(tr("替换"), QMessageBox::AcceptRole);
+        auto *cancel = prompt.addButton(tr("取消"), QMessageBox::RejectRole);
+        prompt.setDefaultButton(cancel);
+        prompt.setEscapeButton(cancel);
+        prompt.exec();
+        accepted = prompt.clickedButton() == replace;
+    }
+    if (guard.isNull() || !accepted)
+        return {};
+
+    // If the target changed while the question was open, fall back to an atomic create.
+    // The Collector will refuse it if there is still a file at this path.
+    const QFileInfo current(path);
+    *confirmedReplace = current.isFile()
+        && current.size() == existing.size()
+        && current.birthTime() == existing.birthTime()
+        && current.lastModified() == existing.lastModified();
+    return path;
 }
 
 QJsonObject ExportController::effectiveHistoryFilter() const
@@ -133,7 +171,7 @@ void ExportController::exportRuns(ExportFormat format, const QJsonArray &largeTa
         QStringLiteral("mentor_runs_") + stamp(QStringLiteral("yyyy-MM-dd"))
             + (csv ? QStringLiteral(".csv") : QStringLiteral(".json")),
         csv ? QStringLiteral("CSV (*.csv)") : QStringLiteral("JSON (*.json)"), &replace);
-    if (!guard || !backend || path.isEmpty())
+    if (guard.isNull() || !backend || path.isEmpty())
         return;
     if (backend != m_backend) {
         Q_EMIT toastRequested(tr("导出失败：后台服务已切换。"));
@@ -216,7 +254,7 @@ void ExportController::exportDiagnosticsReport()
     // Empty means the user closed the dialog. The contract would read an
     // omitted target_path as "the managed folder", which is not what somebody
     // who just pressed 取消 asked for.
-    if (!guard || !backend || target.isEmpty())
+    if (guard.isNull() || !backend || target.isEmpty())
         return;
     if (backend != m_backend) {
         Q_EMIT toastRequested(tr("诊断报告导出失败：后台服务已切换。"));

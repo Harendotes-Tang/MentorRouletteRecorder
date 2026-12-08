@@ -11,7 +11,8 @@ inline QQuickItem *visibleText(QQuickItem *parent, const QString &line)
     if (!parent) return nullptr;
     if (parent->inherits("QQuickText") && parent->isVisible() && parent->property("text").toString() == line)
         return parent;
-    for (auto *child : parent->childItems())
+    const auto children = parent->childItems();
+    for (auto *child : children)
         if (auto *match = visibleText(child, line)) return match;
     return nullptr;
 }
@@ -26,7 +27,8 @@ inline QVariantMap qmlMap(const QVariant &value)
 inline QStringList rowIds(const QVariant &value)
 {
     QStringList out;
-    for (const QVariant &row : qmlList(value))
+    const QVariantList rows = qmlList(value);
+    for (const QVariant &row : rows)
         out << row.toMap().value(QStringLiteral("content")).toMap().value(QStringLiteral("id")).toString();
     return out;
 }
@@ -53,7 +55,8 @@ inline QVariantMap publicEntry(int number, const char *type, const char *body, c
 /// Opens every folded heading of the list: 全部 starts with each duty's group shut.
 inline void openListGroups(QObject *dialog)
 {
-    for (const QVariant &value : qmlList(dialog->property("listEntries"))) {
+    const QVariantList entries = qmlList(dialog->property("listEntries"));
+    for (const QVariant &value : entries) {
         const QVariantMap line = value.toMap();
         if (line.value(QStringLiteral("kind")).toString() == QLatin1String("head")
             && !line.value(QStringLiteral("open")).toBool())

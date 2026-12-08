@@ -191,7 +191,8 @@ JobIconClassifier::JobIconClassifier(const QString &modelPath)
         return;
     QSet<int> eligible;
     const JobCatalog catalogue;
-    for (const QVariant &job : catalogue.battleJobs())
+    const QVariantList battleJobs = catalogue.battleJobs();
+    for (const QVariant &job : battleJobs)
         eligible.insert(job.toMap().value(QStringLiteral("job_id")).toInt());
     auto model = std::make_shared<Model>();
     QSet<int> labels;

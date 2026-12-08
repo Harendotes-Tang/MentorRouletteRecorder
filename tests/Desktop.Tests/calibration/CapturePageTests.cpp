@@ -1467,7 +1467,8 @@ private slots:
 
         QStringList texts;
         collectVisibleText(card, texts);
-        for (const QVariant &choice : card->property("adapterChoices").toList())
+        const QVariantList adapterChoices = card->property("adapterChoices").toList();
+        for (const QVariant &choice : adapterChoices)
             texts.append(choice.toMap().value(QStringLiteral("label")).toString());
         const QString all = texts.join(QLatin1Char('\n'));
         static const QRegularExpression hash(QStringLiteral("[0-9A-Fa-f]{64}"));

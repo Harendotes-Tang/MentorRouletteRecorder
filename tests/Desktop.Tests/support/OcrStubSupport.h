@@ -36,7 +36,7 @@ inline const QStringList &ocrModelFiles()
 /// Returns that application folder, or an empty string when any step failed.
 inline QString installOcrStub(const QTemporaryDir &directory, const QString &relativeApp = QStringLiteral("app with spaces"))
 {
-    const QString app = directory.filePath(relativeApp);
+    QString app = directory.filePath(relativeApp);
     const QString models = mr::OfflineOcrEngine::modelsPath(app);
     if (!QDir().mkpath(models)
         || !QFile::copy(QCoreApplication::applicationFilePath(), mr::OfflineOcrEngine::enginePath(app)))

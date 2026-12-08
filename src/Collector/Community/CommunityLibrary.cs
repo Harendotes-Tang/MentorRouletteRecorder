@@ -6,26 +6,27 @@ using MentorRecorder.Collector.Storage.Repositories;
 namespace MentorRecorder.Collector.Community;
 
 internal sealed class CommunityLibrary(CommunityRepository repository, SettingsRepository settings,
-    Func<string, string, int, Func<byte[], bool>, CancellationToken, Task<byte[]?>>? fetch = null,
-    TimeProvider? timeProvider = null, Func<bool>? killSwitch = null)
+    CommunityHttp.PublicationFetcher? fetch = null,
+    TimeProvider? timeProvider = null, Func<bool>? killSwitch = null) : IDisposable
 {
     private const string Enabled = "community.online_enabled";
     internal const int MaxLikesBytes = 65_536;
     internal const int MaxLikeCount = 1_000_000;
     // The largest integer a JSON number carries exactly to the Desktop's QML.
     private const long MaxComment = 9_007_199_254_740_991;
-    private readonly Func<string, string, int, Func<byte[], bool>, CancellationToken, Task<byte[]?>> _fetch =
-        fetch ?? CommunityHttp.GetPublicationAsync;
+    private readonly CommunityHttp.PublicationFetcher _fetch = fetch ?? CommunityHttp.GetPublicationAsync;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     // MR_DISABLE_DUTY_COMMUNITY by default; tests that fake the fetch pass their own.
     private readonly Func<bool> _killSwitch = killSwitch ?? (() => KillSwitchSet(Environment.GetEnvironmentVariable));
-    private readonly SemaphoreSlim _refreshGate = new(1);
-    private readonly object _cacheGate = new();
+    // Serializes revocation against starting a fetch or accepting its result.
+    private readonly object _gate = new();
+    private Refresh? _activeRefresh;
     private Publication? _cache;
     // The 👍 counts read with the last refresh (community/v1/likes.json); memory only, so a
     // restarted app shows none until the library is refreshed again.
     private IReadOnlyDictionary<string, Like> _likes = new Dictionary<string, Like>(StringComparer.Ordinal);
     private bool _loaded;
+    private bool _disposed;
     private DateTimeOffset _nextRefresh;
     private string _lastStatus = "not_refreshed";
     // Replaced as a whole (one reference write), so a report read on another thread never sees
@@ -43,52 +44,130 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
     internal static bool KillSwitchSet(Func<string, string?> readEnvironment) =>
         Protocol.Sharing.SharedCalibrationClient.IsDisabled(readEnvironment(DisableVariable));
 
-    internal bool Online => !_killSwitch() && settings.GetSetting(Enabled) == "true";
+    internal bool Online
+    {
+        get
+        {
+            lock (_gate)
+                return !_disposed && !_killSwitch() && settings.GetSetting(Enabled) == "true";
+        }
+    }
 
-    internal void SetOnline(bool enabled) => settings.SetSetting(Enabled, enabled ? "true" : "false");
+    internal void SetOnline(bool enabled)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            settings.SetSetting(Enabled, enabled ? "true" : "false");
+            if (!enabled)
+                RevokeRefresh();
+        }
+    }
 
-    internal JsonObject Browse(int offset = 0) => Response(Online ? _lastStatus : "offline", offset);
+    internal JsonObject Browse(int offset = 0)
+    {
+        lock (_gate)
+            return Response(Online ? _lastStatus : "offline", offset);
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            // A transport may finish later; the revoked refresh can no longer access the database.
+            _disposed = true;
+            RevokeRefresh();
+        }
+    }
+
+    // Called under _gate. The refresh disposes both sources after cancellation callbacks finish.
+    private void RevokeRefresh()
+    {
+        if (_activeRefresh is not { } refresh)
+            return;
+        _activeRefresh = null;
+        _nextRefresh = default;
+        refresh.Cancellation = Task.WhenAll(refresh.Source.CancelAsync(), refresh.LikesSource.CancelAsync());
+        if (refresh.SentAt is { } at)
+            RecordRequest(new(at, "cancelled"));
+    }
+
+    private bool CanContinue(Refresh refresh) => ReferenceEquals(_activeRefresh, refresh) && Online;
+
+    private JsonObject UnavailableRefresh() => Response(Online ? "not_refreshed" : "offline");
 
     internal async Task<JsonObject> RefreshAsync(CancellationToken cancellationToken, bool force = false)
     {
-        if (!Online)
-            return Response("offline");
-        if (!await _refreshGate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
-            return Response("refreshing");
-        DateTimeOffset? sentAt = null;
+        Refresh refresh;
+        DateTimeOffset now;
+        lock (_gate)
+        {
+            if (!Online)
+                return Response("offline");
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_activeRefresh is not null)
+                return Response("refreshing");
+            now = _timeProvider.GetUtcNow();
+            if (!force && now < _nextRefresh)
+                return Response(_lastStatus);
+            refresh = _activeRefresh = new(cancellationToken);
+            _nextRefresh = now.AddSeconds(30);
+        }
+
+        using var source = refresh.Source;
+        var token = source.Token;
         string? outcome = null;
-        using var likesSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var likesSource = refresh.LikesSource;
         Task<IReadOnlyDictionary<string, Like>?>? likes = null;
         JsonObject Finish(string status)
         {
-            outcome = _lastStatus = status;
-            return Response(status);
+            lock (_gate)
+            {
+                if (!CanContinue(refresh))
+                    return UnavailableRefresh();
+                outcome = _lastStatus = status;
+                return Response(status);
+            }
         }
-        async Task<JsonObject> Ready()
+        async Task<JsonObject> Ready((byte[] Index, byte[] Bytes, Publication Result)? snapshot = null)
         {
             // Only a refresh that reached the library keeps the counts it read.
-            if (await likes!.ConfigureAwait(false) is { } read)
+            var read = await likes!.ConfigureAwait(false);
+            lock (_gate)
             {
-                lock (_cacheGate)
+                if (!CanContinue(refresh))
+                    return UnavailableRefresh();
+                if (snapshot is { } data)
+                {
+                    repository.SaveCache(data.Index, data.Bytes);
+                    _cache = data.Result;
+                    _loaded = true;
+                }
+                if (read is not null)
                     _likes = read;
+                _nextRefresh = now.AddMinutes(2);
+                outcome = _lastStatus = "ready";
+                return Response(outcome);
             }
-            return Finish("ready");
         }
         try
         {
-            var now = _timeProvider.GetUtcNow();
-            if (!force && now < _nextRefresh)
-                return Response(_lastStatus);
-            _nextRefresh = now.AddSeconds(30);
             // An unusable reply from one source (a mirror that has not synchronised yet answering
             // with a placeholder, say) does not decide while the other can still deliver the file.
-            var previous = ReadCache();
-            sentAt = _timeProvider.GetUtcNow();
-            var pending = _fetch("main", "index.json", 4096,
-                bytes => Usable(() => ReadPointer(bytes), pointer => PointerProblem(pointer, previous) is null),
-                cancellationToken);
-            // likes.json sits at main beside the index, so it is read at the same time.
-            likes = FetchLikesAsync(likesSource.Token);
+            Publication? previous;
+            Task<byte[]?> pending;
+            lock (_gate)
+            {
+                if (!CanContinue(refresh))
+                    return UnavailableRefresh();
+                token.ThrowIfCancellationRequested();
+                previous = ReadCache();
+                refresh.SentAt = _timeProvider.GetUtcNow();
+                pending = FetchPublicationAsync(refresh, "main", "index.json", 4096,
+                    bytes => Usable(() => ReadPointer(bytes), pointer => PointerProblem(pointer, previous) is null), token);
+                // likes.json sits at main beside the index, so it is read at the same time.
+                likes = FetchLikesAsync(refresh, likesSource.Token);
+            }
             var index = await pending.ConfigureAwait(false);
             if (index is null)
                 return Finish("not_deployed");
@@ -96,25 +175,21 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
             if (PointerProblem(pointer, previous) is { } problem)
                 return Finish(problem);
             if (previous?.Generation == pointer.Generation)
-            {
-                _nextRefresh = now.AddMinutes(2);
                 return await Ready().ConfigureAwait(false);
-            }
 
-            sentAt = _timeProvider.GetUtcNow();
-            var bundle = await _fetch(pointer.Commit!, "snapshot.json", CommunityContent.MaxSnapshotBytes,
-                bytes => Usable(() => ReadPublication(pointer, bytes)), cancellationToken).ConfigureAwait(false);
-            if (bundle is null)
-                return Finish("temporarily_unavailable");
-            var result = ReadPublication(pointer, bundle);
-            lock (_cacheGate)
+            lock (_gate)
             {
-                repository.SaveCache(index, bundle);
-                _cache = result;
-                _loaded = true;
+                if (!CanContinue(refresh))
+                    return UnavailableRefresh();
+                token.ThrowIfCancellationRequested();
+                refresh.SentAt = _timeProvider.GetUtcNow();
+                pending = FetchPublicationAsync(refresh, pointer.Commit!, "snapshot.json", CommunityContent.MaxSnapshotBytes,
+                    bytes => Usable(() => ReadPublication(pointer, bytes)), token);
             }
-            _nextRefresh = now.AddMinutes(2);
-            return await Ready().ConfigureAwait(false);
+            var bundle = await pending.ConfigureAwait(false);
+            return bundle is null
+                ? Finish("temporarily_unavailable")
+                : await Ready((index, bundle, ReadPublication(pointer, bundle))).ConfigureAwait(false);
         }
         catch (Exception error) when (error is JsonException or FormatException)
         {
@@ -137,12 +212,43 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
             }
             finally
             {
-                if (sentAt is { } at)
-                    RecordRequest(new(at, outcome ?? (cancellationToken.IsCancellationRequested ? "cancelled" : "failed")));
-                _refreshGate.Release();
+                Task cancellation;
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_activeRefresh, refresh))
+                    {
+                        _activeRefresh = null;
+                        if (refresh.SentAt is { } at)
+                            RecordRequest(new(at, outcome ?? (token.IsCancellationRequested || !Online ? "cancelled" : "failed")));
+                    }
+                    cancellation = refresh.Cancellation;
+                }
+                await cancellation.ConfigureAwait(false);
             }
         }
     }
+
+    private sealed class Refresh(CancellationToken cancellationToken)
+    {
+        internal CancellationTokenSource Source { get; } = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        internal CancellationTokenSource LikesSource { get; } = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        internal DateTimeOffset? SentAt { get; set; }
+        internal Task Cancellation { get; set; } = Task.CompletedTask;
+    }
+
+    private Task<byte[]?> FetchPublicationAsync(Refresh refresh, string revision, string file, int maxBytes,
+        Func<byte[], bool> accept, CancellationToken cancellationToken) =>
+        _fetch(revision, file, maxBytes, accept, cancellationToken, send =>
+        {
+            lock (_gate)
+            {
+                // The mirror can start on a later continuation. Recheck consent at the transport boundary.
+                if (!CanContinue(refresh))
+                    throw new OperationCanceledException(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                return send();
+            }
+        });
 
     /// <summary>
     /// The 👍 counts the publishing workflow writes beside the snapshot. They change without a
@@ -151,11 +257,12 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
     /// gives no counts (an empty set), a download that fails or is cancelled keeps the counts read
     /// before (null).
     /// </summary>
-    private async Task<IReadOnlyDictionary<string, Like>?> FetchLikesAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlyDictionary<string, Like>?> FetchLikesAsync(Refresh refresh, CancellationToken cancellationToken)
     {
         try
         {
-            var bytes = await _fetch("main", "likes.json", MaxLikesBytes,
+            cancellationToken.ThrowIfCancellationRequested();
+            var bytes = await FetchPublicationAsync(refresh, "main", "likes.json", MaxLikesBytes,
                 data => Usable(() => ReadLikes(data)), cancellationToken).ConfigureAwait(false);
             return bytes is null ? new Dictionary<string, Like>(StringComparer.Ordinal) : ReadLikes(bytes);
         }
@@ -219,8 +326,11 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
 
     internal Capture.DutyCommunityDiagnostics Diagnostics()
     {
-        var last = Volatile.Read(ref _lastRequest);
-        return new(settings.GetSetting(Enabled) == "true", _killSwitch(), last?.At, last?.Outcome);
+        lock (_gate)
+        {
+            var last = Volatile.Read(ref _lastRequest);
+            return new(!_disposed && settings.GetSetting(Enabled) == "true", _killSwitch(), last?.At, last?.Outcome);
+        }
     }
 
     /// <summary>Returns a review candidate's status only if the cached revision still matches.</summary>
@@ -235,7 +345,7 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
     /// <summary>Resolves the current published entry to its workflow-owned like comment.</summary>
     internal Like? PublishedLike(string id)
     {
-        lock (_cacheGate)
+        lock (_gate)
         {
             var cache = ReadCache();
             // The publisher keeps the original like comment when a later Issue revises the entry.
@@ -269,7 +379,7 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
     private JsonObject LikesOf(Publication? cache)
     {
         IReadOnlyDictionary<string, Like> likes;
-        lock (_cacheGate)
+        lock (_gate)
             likes = _likes;
         var listed = new JsonObject();
         if (cache is null)
@@ -284,9 +394,9 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
 
     private Publication? ReadCache()
     {
-        lock (_cacheGate)
+        lock (_gate)
         {
-            if (_loaded)
+            if (_loaded || _disposed)
                 return _cache;
             _loaded = true;
             if (repository.ReadCache() is not { } bytes)

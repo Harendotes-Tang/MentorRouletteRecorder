@@ -193,10 +193,45 @@ class TcCatalogTests(unittest.TestCase):
             for name in ("tc.2026-10-24.json", "tc.json"):
                 self.assertEqual("existing", (Path(root) / name).read_text(encoding="utf-8"))
 
+    def test_cli_restores_the_duty_catalogue_when_roulette_replacement_fails(self):
+        with tempfile.TemporaryDirectory() as root:
+            duty_path = Path(root) / "duties" / "tc.2026-10-24.json"
+            roulette_path = Path(root) / "roulettes" / "tc.json"
+            originals = {duty_path: b"previous duties", roulette_path: b"previous roulettes"}
+            for path, original in originals.items():
+                path.parent.mkdir()
+                path.write_bytes(original)
+            if os.name == "posix":
+                duty_path.chmod(0o640)
+            original_mode = duty_path.stat().st_mode
+            real_replace = os.replace
+
+            def roulette_held_open(source, target):
+                if target == roulette_path:
+                    self.assertNotEqual(originals[duty_path], duty_path.read_bytes())
+                    raise PermissionError(13, "the roulette catalogue is in use")
+                real_replace(source, target)
+
+            with mock.patch.object(generate, "fetch_datamining_sheets",
+                                   return_value=(synthetic_sources(), provenance())), \
+                    mock.patch.object(generate.output_files.os, "replace", roulette_held_open), \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()) as errors:
+                code = generate.main([
+                    "--tc-catalogues", "--version", "2026-10-24", "--out-dir", str(duty_path.parent),
+                    "--roulettes-out-dir", str(roulette_path.parent), "--raw-dir", os.path.join(root, "raw")])
+
+            self.assertEqual(1, code)
+            self.assertIn("the roulette catalogue is in use", errors.getvalue())
+            self.assertEqual(original_mode, duty_path.stat().st_mode)
+            for path, original in originals.items():
+                self.assertEqual(original, path.read_bytes())
+                self.assertEqual([path], list(path.parent.iterdir()))
+
     def test_cli_dry_run_keeps_no_raw_download_or_output(self):
         with mock.patch.object(generate, "fetch_datamining_sheets",
                                return_value=(synthetic_sources(), provenance())) as fetched, \
-                mock.patch.object(generate, "write_document", side_effect=AssertionError), \
+                mock.patch.object(generate, "write_documents", side_effect=AssertionError), \
                 mock.patch.object(generate.tempfile, "mkdtemp", side_effect=AssertionError), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(0, generate.main(["--tc-catalogues", "--dry-run"]))

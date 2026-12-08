@@ -23,6 +23,8 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <ranges>
+#include <utility>
 
 namespace mr {
 namespace {
@@ -48,8 +50,8 @@ QJsonObject draftOf(const QJsonObject &entry)
 QString macroError(const QString &body, const QString &mode, qsizetype maxLines)
 {
     const QStringList lines = QString(body).replace(QStringLiteral("\r\n"), QStringLiteral("\n")).split(QLatin1Char('\n'));
-    if (body.contains(QChar(0)) || std::any_of(lines.cbegin(), lines.cend(),
-                                               [](const QString &line) { return line.contains(QLatin1Char('\r')); }))
+    if (body.contains(QChar(0)) || std::ranges::any_of(lines,
+                                                       [](const QString &line) { return line.contains(QLatin1Char('\r')); }))
         return QStringLiteral("invalid_body");
     const bool chat = mode == QLatin1String("chat");
     static const QRegularExpression chatCommand(QStringLiteral("\\A/[pa][ \\t]+\\S"));
@@ -92,19 +94,19 @@ bool isId(const QString &value)
 bool validText(const QString &text, bool multiline, bool strict)
 {
     const QString normalized = multiline ? QString(text).replace(QStringLiteral("\r\n"), QStringLiteral("\n")) : text;
-    for (const QChar c : normalized) {
+    return std::ranges::all_of(normalized, [multiline, strict](const QChar c) {
         const char16_t u = c.unicode();
         const bool control = u <= 0x1F || (u >= 0x7F && u <= 0x9F);
-        if (control && !(multiline && (u == u'\n' || u == u'\t')))
+        if (control && (!multiline || (u != u'\n' && u != u'\t')))
             return false;
         if (!strict)
-            continue;
+            return true;
         if ((u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069) || u == 0x2028 || u == 0x2029)
             return false;
         if (!multiline && ((u >= 0x200B && u <= 0x200D) || u == 0x2060 || u == 0xFEFF))
             return false;
-    }
-    return true;
+        return true;
+    });
 }
 
 /// CommunityContent.ReminderTitle (DutyCommunityScope.js reminderTitle): a reminder's stored title, its
@@ -124,7 +126,8 @@ QString reminderTitle(const QString &body)
             || (c >= 0x200B && c <= 0x200D) || c == 0x2060;
     };
     QString line;
-    for (const QString &raw : body.split(QLatin1Char('\n'))) {
+    const QStringList rawLines = body.split(QLatin1Char('\n'));
+    for (const QString &raw : rawLines) {
         // split(/\r?\n/): a carriage return right before the line feed belongs to it.
         const QString text = raw.endsWith(QLatin1Char('\r')) ? raw.chopped(1) : raw;
         bool inSpace = false;
@@ -195,10 +198,9 @@ QString draftError(const QJsonObject &item, const QJsonObject &stored, bool publ
     const auto text = [&](const QString &key, qsizetype limit, QString *out) {
         return textValue(item, key, limit, key == QLatin1String("body"), strict(key), out);
     };
-    const QString invalid = QStringLiteral("invalid_content");
-    if (item.size() != qsizetype(std::size(DraftFields))
-        || !std::all_of(std::begin(DraftFields), std::end(DraftFields),
-                        [&](const char *key) { return item.contains(QLatin1String(key)); }))
+    QString invalid = QStringLiteral("invalid_content");
+    if (item.size() != static_cast<qsizetype>(std::size(DraftFields))
+        || !std::ranges::all_of(DraftFields, [&](const char *key) { return item.contains(QLatin1String(key)); }))
         return invalid;
     int number = 0;
     if (!integerValue(item.value(QStringLiteral("schema_version")), &number))
@@ -210,10 +212,10 @@ QString draftError(const QJsonObject &item, const QJsonObject &stored, bool publ
         return refused(QStringLiteral("id"));
     if (!isId(id))
         return invalid;
-    const struct { const char *key; qsizetype limit; QStringList allowed; } enums[] = {
-        {"type", 8, {QStringLiteral("reminder"), QStringLiteral("macro")}},
-        {"region", 6, {QStringLiteral("ALL"), QStringLiteral("CN"), QStringLiteral("TC"), QStringLiteral("GLOBAL")}},
-        {"language", 7, {QStringLiteral("zh-Hans"), QStringLiteral("zh-Hant"), QStringLiteral("en"), QStringLiteral("ja")}},
+    const struct { const char *key = nullptr; qsizetype limit = 0; QStringList allowed; } enums[] = {
+        {.key = "type", .limit = 8, .allowed = {QStringLiteral("reminder"), QStringLiteral("macro")}},
+        {.key = "region", .limit = 6, .allowed = {QStringLiteral("ALL"), QStringLiteral("CN"), QStringLiteral("TC"), QStringLiteral("GLOBAL")}},
+        {.key = "language", .limit = 7, .allowed = {QStringLiteral("zh-Hans"), QStringLiteral("zh-Hant"), QStringLiteral("en"), QStringLiteral("ja")}},
     };
     QString value;
     for (const auto &field : enums) {
@@ -245,10 +247,11 @@ QString draftError(const QJsonObject &item, const QJsonObject &stored, bool publ
     // CommunityContent.Values: at most ten distinct single-line texts that `accept` takes.
     const auto list = [&](const QString &key, const auto &accept) {
         const QJsonValue node = item.value(key);
-        if (!node.isArray() || node.toArray().size() > 10)
+        const QJsonArray values = node.toArray();
+        if (!node.isArray() || values.size() > 10)
             return false;
         QSet<QString> seen;
-        for (const QJsonValue &entry : node.toArray()) {
+        for (const auto &entry : values) {
             if (!entry.isString() || !validText(entry.toString(), false, strict(key)) || !accept(entry.toString())
                 || seen.contains(entry.toString()))
                 return false;
@@ -419,7 +422,8 @@ QList<QJsonObject> remoteSet(const QJsonArray &entries, const QString &id, bool 
     if (entry.isEmpty() || withdrawn(entry))
         return {};
     QList<QJsonObject> items{entry};
-    for (const QJsonValue &link : entry.value(QStringLiteral("links")).toArray()) {
+    const QJsonArray links = entry.value(QStringLiteral("links")).toArray();
+    for (const auto &link : links) {
         const QJsonObject target = publishedEntry(entries, link.toString());
         if (!target.isEmpty() && !withdrawn(target))
             items.append(target);
@@ -438,7 +442,8 @@ QJsonArray installedLinks(const QJsonArray &local, const QJsonObject &draft, con
                           const QJsonArray &published)
 {
     QJsonArray kept;
-    for (const QJsonValue &link : draft.value(QStringLiteral("links")).toArray()) {
+    const QJsonArray links = draft.value(QStringLiteral("links")).toArray();
+    for (const auto &link : links) {
         const auto target = publishedEntry(published, link.toString());
         if (!target.isEmpty() && !withdrawn(target)
             && (installing.contains(link.toString()) || rowIndex(local, link.toString()) >= 0))
@@ -493,13 +498,13 @@ QJsonObject addMissing(QJsonArray &local, const QList<QJsonObject> &items, const
     }
     // Saved in reverse so the selected entry appears above its newly installed links; the local
     // copy holds the content alone and the published fields stay with `upstream`.
-    for (auto it = missing.crbegin(); it != missing.crend(); ++it) {
-        QJsonObject draft = draftOf(*it);
+    for (const QJsonObject &item : std::views::reverse(std::as_const(missing))) {
+        QJsonObject draft = draftOf(item);
         const auto links = installedLinks(local, draft, installing, published);
         draft.insert(QStringLiteral("links"), links);
         QJsonObject row = localRow(draft, 0, false);
         row.insert(QStringLiteral("source_links"), links);
-        row.insert(QStringLiteral("upstream"), *it);
+        row.insert(QStringLiteral("upstream"), item);
         local.prepend(row);
     }
     return status("installed");
@@ -534,7 +539,7 @@ QJsonObject importFile(QJsonArray &local, const QJsonObject &payload, bool *thro
         return refuse(QStringLiteral("invalid_file"));
     QList<QJsonObject> imported;
     QSet<QString> ids;
-    for (const QJsonValue &value : rows) {
+    for (const auto &value : rows) {
         const QJsonObject row = value.toObject();
         if (!value.isObject() || row.size() != 4)
             return refuse(QStringLiteral("invalid_file"));
@@ -582,7 +587,8 @@ QJsonObject importFile(QJsonArray &local, const QJsonObject &payload, bool *thro
     };
     for (const QJsonObject &row : imported) {
         const QJsonObject item = row.value(QStringLiteral("content")).toObject();
-        for (const QJsonValue &link : item.value(QStringLiteral("links")).toArray()) {
+        const QJsonArray links = item.value(QStringLiteral("links")).toArray();
+        for (const auto &link : links) {
             const QJsonValue type = typeOf(link.toString());
             if (type.isUndefined() || type == item.value(QStringLiteral("type")))
                 return status("invalid_links");
@@ -594,8 +600,8 @@ QJsonObject importFile(QJsonArray &local, const QJsonObject &payload, bool *thro
     }
     if (local.size() + imported.size() > MaxLocalEntries)
         return status("local_limit");
-    for (auto it = imported.crbegin(); it != imported.crend(); ++it)
-        local.prepend(*it);
+    for (const QJsonObject &row : std::views::reverse(std::as_const(imported)))
+        local.prepend(row);
     return status("installed");
 }
 
@@ -642,7 +648,8 @@ QJsonObject communityChange(QJsonArray &local, const QJsonArray &published, bool
             return status("local_limit");
         if (index >= 0 && contentAt(local, index).value(QStringLiteral("type")) != item.value(QStringLiteral("type")))
             return status("invalid_type");
-        for (const QJsonValue &link : item.value(QStringLiteral("links")).toArray()) {
+        const QJsonArray links = item.value(QStringLiteral("links")).toArray();
+        for (const auto &link : links) {
             const int target = rowIndex(local, link.toString());
             if (target < 0 || contentAt(local, target).value(QStringLiteral("type")) == item.value(QStringLiteral("type")))
                 return status("invalid_links");
@@ -735,7 +742,7 @@ QJsonObject communityChange(QJsonArray &local, const QJsonArray &published, bool
             return status("already_installed");
         return addMissing(local, items, published);
     }
-    const QJsonObject remote = items.constFirst();
+    const QJsonObject &remote = items.constFirst();
     QString localId = id;
     const QJsonValue localValue = payload.value(QStringLiteral("local_id"));
     if (!localValue.isUndefined() && !localValue.isNull()) {
@@ -767,7 +774,8 @@ QJsonObject communityChange(QJsonArray &local, const QJsonArray &published, bool
     // The links the source now offers (withdrawn targets left out), in its order; remembered as
     // adopted even when the player's own links leave some out (CommunityWorkspace.Apply).
     QStringList offered;
-    for (const QJsonObject &item : items.mid(1))
+    const QList<QJsonObject> linkedItems = items.mid(1);
+    for (const QJsonObject &item : linkedItems)
         offered << item.value(QStringLiteral("id")).toString();
     QStringList links = offered;
     if (mode == QLatin1String("keep")) {
@@ -791,7 +799,8 @@ QJsonObject communityChange(QJsonArray &local, const QJsonArray &published, bool
             ? old.value(QStringLiteral("source_links")) : basis.value(QStringLiteral("links"));
         const auto strings = [](const QJsonValue &value) {
             QStringList out;
-            for (const QJsonValue &entry : value.toArray())
+            const QJsonArray entries = value.toArray();
+            for (const auto &entry : entries)
                 out << entry.toString();
             return out;
         };
@@ -802,7 +811,7 @@ QJsonObject communityChange(QJsonArray &local, const QJsonArray &published, bool
     // Only the entries the updated draft links to are installed: a linked entry the player deleted
     // or unlinked is not brought back (audit 2026-12-02, R1-1).
     QList<QJsonObject> wanted;
-    for (const QJsonObject &item : items.mid(1)) {
+    for (const QJsonObject &item : linkedItems) {
         if (links.contains(item.value(QStringLiteral("id")).toString()))
             wanted.append(item);
     }
@@ -836,7 +845,7 @@ QJsonObject MockBackend::communitySubmissionProblems(const QJsonObject &payload)
     const QJsonValue authorValue = payload.value(QStringLiteral("author_id"));
     const bool knownAccount = authorValue.isDouble();
     QJsonArray refused;
-    for (const QJsonValue &node : items) {
+    for (const auto &node : items) {
         const QJsonObject draft = node.toObject();
         if (!draft.value(QStringLiteral("id")).isString())
             continue;
@@ -890,7 +899,7 @@ QJsonObject MockBackend::communitySubmissionProblems(const QJsonObject &payload)
     return result;
 }
 
-QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
+QJsonObject MockBackend::dutyCommunityResult(const QJsonObject &payload)
 {
     if (!m_communitySeeded) {
         m_communitySeeded = true;
@@ -900,7 +909,12 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
     const QString action = payload.value(QStringLiteral("action")).toString();
     const QString id = payload.value(QStringLiteral("id")).toString();
     const auto library = [this] {
-        QJsonObject result = status(!m_communityOnline ? "offline" : m_communityFetched ? "ready" : "not_refreshed");
+        const char *state = "not_refreshed";
+        if (!m_communityOnline)
+            state = "offline";
+        else if (m_communityFetched)
+            state = "ready";
+        QJsonObject result = status(state);
         result.insert(QStringLiteral("online"), m_communityOnline);
         result.insert(QStringLiteral("cached"), m_communityFetched);
         result.insert(QStringLiteral("entries"), m_communityFetched ? m_communityPublic : QJsonArray());
@@ -968,7 +982,7 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
             return status("review_invalid");
         entry.insert(QStringLiteral("status"), target);
         entry.insert(QStringLiteral("revision"), revision + 1);
-        m_pendingCommunityReview = entry;
+        m_pendingCommunityReview = std::move(entry);
         auto result = status("review_queued");
         result.insert(QStringLiteral("workflow_run_id"), mockReviewRun);
         return result;
@@ -1056,10 +1070,10 @@ QJsonObject MockBackend::dutyCommunity(const QJsonObject &payload)
         // CommunityGithub.BuildWithdrawalBody: 1 to 20 stable IDs, each once.
         const QJsonArray ids = payload.value(QStringLiteral("withdraw")).toArray();
         QStringList named;
-        for (const QJsonValue &id : ids) {
-            if (!isId(id.toString()) || named.contains(id.toString()))
+        for (const auto &withdrawnId : ids) {
+            if (!isId(withdrawnId.toString()) || named.contains(withdrawnId.toString()))
                 return status("invalid_withdrawal");
-            named << id.toString();
+            named << withdrawnId.toString();
         }
         if (named.isEmpty() || named.size() > 20)
             return status("invalid_withdrawal");

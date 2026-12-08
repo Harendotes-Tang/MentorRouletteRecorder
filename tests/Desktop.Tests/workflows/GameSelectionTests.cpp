@@ -226,7 +226,7 @@ private slots:
         QVariantMap exited = beforeChoice;
         exited.insert(QStringLiteral("game_selection_reason"), QStringLiteral("EXITED"));
         exited.insert(QStringLiteral("game_processes"),
-                      QVariantList{beforeChoice.value(QStringLiteral("game_processes")).toList().first()});
+                      QVariantList{beforeChoice.value(QStringLiteral("game_processes")).toList().constFirst()});
         selection.observe(exited);
         QVERIFY(selection.required());
     }

@@ -138,7 +138,8 @@ void OverlayDutyNotesTests::floatingNotesFollowTheEnteredDutyAndItsPhases()
     refreshOverlayRun(scene, "ENTERED_DUTY", 17, 701);
     QTRY_COMPARE(phaseText(scene), QStringLiteral("开场"));
     QStringList order;
-    for (const auto &group : groups()) order << group.toMap().value(QStringLiteral("key")).toString();
+    const auto groupList = groups();
+    for (const auto &group : groupList) order << group.toMap().value(QStringLiteral("key")).toString();
     QCOMPARE(order.mid(0, 4), QStringList({"p:open", "p:all", "p:b2", "p:p2"}));
     QVERIFY(order.mid(4, 2).contains(QStringLiteral("p:x:tostring")));
     QVERIFY(order.mid(4, 2).contains(QStringLiteral("p:x:场边提示")));
@@ -228,10 +229,10 @@ void OverlayDutyNotesTests::floatingNotesEmptyStateOpensTheCommunityDialog()
     QVERIFY(!scene.item(QStringLiteral("floatingDutyNotesNext"), true));
     const auto manage = QStringLiteral("floatingDutyNotesManage");
     const struct { const char *locale; const char *label; } languages[] = {
-        {"zh-CN", "打开提醒与宏"},
-        {"zh-TW", "開啟提醒與巨集"},
-        {"en", "Open reminders & macros"},
-        {"ja", "リマインダーとマクロを開く"}
+        {.locale = "zh-CN", .label = "打开提醒与宏"},
+        {.locale = "zh-TW", .label = "開啟提醒與巨集"},
+        {.locale = "en", .label = "Open reminders & macros"},
+        {.locale = "ja", .label = "リマインダーとマクロを開く"}
     };
     const auto manageText = [&] {
         const auto *button = scene.item(manage, true);
@@ -273,7 +274,7 @@ void OverlayDutyNotesTests::floatingNotesInterleaveTrashAndBosses()
     const auto originalModules = scene.overlay()->modules();
     const auto notes = QStringLiteral("duty_notes");
     scene.overlay()->toggleModule(notes);
-    scene.overlay()->moveModuleTo(notes, originalModules.indexOf(QStringLiteral("elapsed")) + 1);
+    scene.overlay()->moveModuleTo(notes, static_cast<int>(originalModules.indexOf(QStringLiteral("elapsed")) + 1));
     auto enabled = scene.overlay()->modules();
     QVERIFY(enabled.removeOne(notes));
     QCOMPARE(enabled, originalModules);
@@ -283,7 +284,8 @@ void OverlayDutyNotesTests::floatingNotesInterleaveTrashAndBosses()
     const auto *dialog = scene.root->findChild<QObject *>(QStringLiteral("dutyCommunityDialog"));
     QVERIFY(dialog);
     QStringList headers;
-    for (const auto &entry : qmlList(dialog->property("listEntries"))) {
+    const auto listEntries = qmlList(dialog->property("listEntries"));
+    for (const auto &entry : listEntries) {
         const auto line = entry.toMap();
         if (line.value(QStringLiteral("kind")).toString() == QStringLiteral("head"))
             headers << line.value(QStringLiteral("label")).toString();
@@ -495,7 +497,11 @@ void OverlayDutyNotesTests::floatingNotesShowAReminderAsItWasWritten()
     scene.overlay()->setGeometry(QRect(100, 80, 340, 600));
     QVERIFY(scene.showFloating());
     QQuickItem *body = nullptr;
-    QTRY_VERIFY((body = scene.item(bodyName(331), true)) != nullptr);
+    const auto findBody = [&] {
+        body = scene.item(bodyName(331), true);
+        return body != nullptr;
+    };
+    QTRY_VERIFY(findBody());
     auto *dialog = scene.root->findChild<QObject *>(QStringLiteral("dutyCommunityDialog"));
     QVERIFY(dialog);
     QVariant marks;

@@ -161,7 +161,7 @@ private slots:
         QQmlComponent component(&engine);
         component.setData(R"(import QtQuick
 import MentorRecorder
-ManualRunSubmission { sessionActive: true }
+ManualRunSubmission { sessionActive: true; databaseKey: "db-a" }
 )", QUrl());
         std::unique_ptr<QObject> session(component.create());
         QVERIFY2(session, qPrintable(component.errorString()));
@@ -170,14 +170,33 @@ ManualRunSubmission { sessionActive: true }
         QVERIFY(creates.isValid() && completed.isValid());
         QVERIFY(QMetaObject::invokeMethod(session.get(), "resetSession"));
         const QVariantMap fields{{"note", "original"}};
-        QVERIFY(QMetaObject::invokeMethod(session.get(), "begin",
-                                         Q_ARG(QVariant, true), Q_ARG(QVariant, fields), Q_ARG(QVariant, "reason")));
+        const auto begin = [&] {
+            return QMetaObject::invokeMethod(session.get(), "begin", Q_ARG(QVariant, true),
+                                             Q_ARG(QVariant, fields), Q_ARG(QVariant, "reason"));
+        };
+        QVERIFY(begin()); // The key is present but has not been verified for this connection.
+        QVERIFY(creates.isEmpty());
+        QVERIFY(!session->property("awaitingRetry").toBool());
+        QVERIFY(session->setProperty("identityVerified", true));
+        QVERIFY(begin());
+        QCOMPARE(creates.size(), 1);
         const auto ticket = session->property("submissionTicket").toString();
         QVERIFY(!ticket.isEmpty());
         QVERIFY(QMetaObject::invokeMethod(session.get(), "rejectSubmission",
                                          Q_ARG(QVariant, ""), Q_ARG(QVariant, "ERR_INTERNAL"),
                                          Q_ARG(QVariant, "timeout"), Q_ARG(QVariant, false)));
         QVERIFY(session->property("awaitingRetry").toBool());
+        QVERIFY(session->setProperty("databaseKey", QStringLiteral("db-b")));
+        QVERIFY(QMetaObject::invokeMethod(session.get(), "resume"));
+        QCOMPARE(creates.size(), 1);
+        QCOMPARE(session->property("errorCode").toString(), QStringLiteral("ERR_RECOVERY_SCOPE_CHANGED"));
+        QVERIFY(!session->property("submitting").toBool());
+        QVERIFY(session->property("awaitingRetry").toBool());
+        QVERIFY(session->setProperty("databaseKey", QStringLiteral("db-a")));
+        QVERIFY(session->setProperty("identityVerified", false));
+        QVERIFY(QMetaObject::invokeMethod(session.get(), "resume"));
+        QCOMPARE(creates.size(), 1);
+        QVERIFY(session->setProperty("identityVerified", true));
         QVERIFY(QMetaObject::invokeMethod(session.get(), "resume"));
         QCOMPARE(creates.size(), 2);
         QCOMPARE(mrtest::qmlMap(creates.at(0).at(0)), fields);
@@ -305,7 +324,8 @@ ManualRunSubmission {
         QVERIFY(input && input->isVisible());
 
         QQuickItem *title = nullptr;
-        for (auto *item : scene.root->findChildren<QQuickItem *>())
+        const auto items = scene.root->findChildren<QQuickItem *>();
+        for (auto *item : items)
             if (item->isVisible() && item->property("text").toString() == QStringLiteral("新增遗漏记录"))
                 title = item;
         QVERIFY(title);
@@ -611,7 +631,8 @@ ManualRunSubmission {
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, pos);
         QCOMPARE(scene.dialog()->property("reflectionMood").toString(), QStringLiteral("ok"));
         editor->forceActiveFocus();
-        for (const auto &character : QStringLiteral("my note"))
+        const QString typed = QStringLiteral("my note");
+        for (const auto &character : typed)
             QTest::keyClick(window, character.toLatin1());
         QCOMPARE(scene.dialog()->property("reflectionText").toString(), QStringLiteral("my note"));
         QVERIFY(window->grabWindow().save(QString::fromUtf8(MR_SOURCE_DIR)
@@ -645,7 +666,8 @@ ManualRunSubmission {
         const QString source = scene.jobs.categoryIcon(category);
         QVERIFY(!source.isEmpty());
         QQuickItem *image = nullptr;
-        for (auto *item : icon->childItems())
+        const auto children = icon->childItems();
+        for (auto *item : children)
             if (item->property("source").toUrl().toString() == source) image = item;
         QVERIFY(image);
         QTRY_COMPARE(image->property("status").toInt(), 1); // Image.Ready

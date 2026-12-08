@@ -5,7 +5,7 @@
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QPointer>
-#include <QtTest>
+#include <QTest>
 #include <utility>
 
 namespace {

@@ -74,7 +74,8 @@ QStringList imageFilesOn(const QMimeData *mime)
     if (!mime->hasUrls())
         return files;
     const QStringList suffixes = NoteImageStore::supportedSuffixes();
-    for (const QUrl &url : mime->urls()) {
+    const QList<QUrl> urls = mime->urls();
+    for (const QUrl &url : urls) {
         const QString path = url.isLocalFile() ? url.toLocalFile() : QString();
         if (path.isEmpty() || !suffixes.contains(QFileInfo(path).suffix().toLower()))
             return {};
@@ -135,7 +136,8 @@ QStringList NoteImageStore::supportedSuffixes()
 QString NoteImageStore::nameFilter()
 {
     QStringList globs;
-    for (const QString &suffix : supportedSuffixes())
+    const QStringList suffixes = supportedSuffixes();
+    for (const QString &suffix : suffixes)
         globs.append(QStringLiteral("*.") + suffix);
     return QCoreApplication::translate("mr::NoteImageStore", "图片文件 (%1)").arg(globs.join(QLatin1Char(' ')));
 }
@@ -162,7 +164,8 @@ QVariantList NoteImageStore::imagesFor(const QString &runId) const
         return rows;
 
     QStringList globs;
-    for (const QString &suffix : supportedSuffixes())
+    const QStringList suffixes = supportedSuffixes();
+    for (const QString &suffix : suffixes)
         globs.append(QStringLiteral("*.") + suffix);
 
     const auto entries = QDir(directory).entryInfoList(globs, QDir::Files | QDir::Readable,
@@ -391,7 +394,8 @@ QVariantMap NoteImageStore::commit(const QString &runId, const QStringList &adds
     // Cap on the folder after this commit; a removal that is queued frees a slot.
     if (!inspections.isEmpty()) {
         int remaining = 0;
-        for (const QVariant &row : imagesFor(runId)) {
+        const QVariantList existing = imagesFor(runId);
+        for (const QVariant &row : existing) {
             const QString path = row.toMap().value(QStringLiteral("path")).toString();
             if (!removes.contains(path, Qt::CaseInsensitive))
                 ++remaining;

@@ -267,7 +267,8 @@ private Q_SLOTS:
 
         // Every column: a title and, under it at the same x and width, a cell.
         qreal lastX = -1;
-        for (const QString &key : defaults()) {
+        const QStringList keys = defaults();
+        for (const QString &key : keys) {
             QQuickItem *title = fixture.title(key);
             QQuickItem *cell = fixture.cell(key);
             QVERIFY2(title && cell, qPrintable(key));
@@ -646,7 +647,8 @@ private Q_SLOTS:
         QTRY_COMPARE(qRound(fixture.cell(QStringLiteral("duty"))->width()), 120);
         QCOMPARE(columns->width(QStringLiteral("date")), dateBefore + dutyBefore - 120);
         qreal total = 0;
-        for (const QString &key : defaults())
+        const QStringList keys = defaults();
+        for (const QString &key : keys)
             total += fixture.cell(key)->width();
         QCOMPARE(qRound(total), qRound(available));
 
@@ -845,8 +847,9 @@ private Q_SLOTS:
         auto *sheet = fixture.item(QStringLiteral("historySharePage"));
         QVERIFY(sheet);
         // No controls in the image: neither checkboxes nor the 有笔记 disclosure.
-        for (auto *control : mrtest::findVisualItems(sheet, QStringLiteral("historyRunCheck_") + longId)
-                             + mrtest::findVisualItems(sheet, QStringLiteral("historyReflectionToggle_") + longId))
+        const auto controls = mrtest::findVisualItems(sheet, QStringLiteral("historyRunCheck_") + longId)
+                              + mrtest::findVisualItems(sheet, QStringLiteral("historyReflectionToggle_") + longId);
+        for (auto *control : controls)
             QVERIFY(!control->isVisible());
         auto *sheetNote = findVisualItem(sheet, QStringLiteral("historyShareReflection_") + longId);
         QVERIFY(sheetNote && !sheetNote->property("truncated").toBool());
@@ -903,7 +906,8 @@ private Q_SLOTS:
         QTRY_VERIFY(reset->isEnabled());
 
         // Down to one column: its box cannot be unchecked.
-        for (const QString &key : defaults())
+        const QStringList keys = defaults();
+        for (const QString &key : keys)
             if (key != QLatin1String("date"))
                 columns->setVisible(key, false);
         auto *dateToggle = fixture.item(QStringLiteral("historyColumnToggle_date"));

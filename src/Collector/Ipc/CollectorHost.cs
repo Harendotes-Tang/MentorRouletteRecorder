@@ -657,6 +657,7 @@ public sealed class CollectorHost : IDisposable
 
         // A download in flight is cancelled before anything it could claim into is torn down.
         yield return ("shared_calibration_stop", () => LiveProtocol?.StopSharedCalibration());
+        yield return ("community_library_dispose", CommunityLibrary.Dispose);
         yield return ("speech_dispose", () => Speech?.Dispose());
 
         // Capture goes right after the round, before the update download and check below can use

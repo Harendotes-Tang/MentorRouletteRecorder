@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Protocol.Decoded;
 
@@ -51,13 +52,16 @@ public sealed class CharacterLoginRecognizer
     /// </summary>
     public const int MinimumLength = 1024;
 
-    /// <summary>Connections remembered at once; a game session opens a handful.</summary>
+    /// <summary>Distinct TCP tuples remembered across one capture session.</summary>
     public const int MaxConnections = 256;
 
     /// <summary>How long after its connection's first inbound IPC message a login message may come.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(5);
 
-    private readonly Dictionary<string, Connection> _connections = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _tuples = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Connection> _keyOnlyConnections = new(StringComparer.Ordinal);
+    // The decoder and its queued messages keep the stream alive even after its socket closes.
+    private readonly ConditionalWeakTable<DecodedTcpStream, Connection> _streams = new();
 
     /// <summary>True once a connection could not be remembered because too many were.</summary>
     public bool Saturated { get; private set; }
@@ -65,7 +69,9 @@ public sealed class CharacterLoginRecognizer
     /// <summary>Forgets every connection: another capture session.</summary>
     public void Reset()
     {
-        _connections.Clear();
+        _tuples.Clear();
+        _keyOnlyConnections.Clear();
+        _streams.Clear();
         Saturated = false;
     }
 
@@ -85,26 +91,15 @@ public sealed class CharacterLoginRecognizer
             return false;
         }
 
-        if (!_connections.TryGetValue(message.ConnectionKey, out var connection))
-        {
-            if (_connections.Count >= MaxConnections)
-            {
-                Saturated = true;
-                return false;
-            }
-
-            connection = new Connection(message.Mono, Decided: false);
-            _connections[message.ConnectionKey] = connection;
-        }
-
-        if (connection.Decided)
+        var connection = ConnectionFor(message);
+        if (connection is null || connection.Decided)
         {
             return false;
         }
 
         if (message.Mono - connection.FirstMono > Window)
         {
-            _connections[message.ConnectionKey] = connection with { Decided = true };
+            connection.Decided = true;
             return false;
         }
 
@@ -113,7 +108,7 @@ public sealed class CharacterLoginRecognizer
             return false;
         }
 
-        _connections[message.ConnectionKey] = connection with { Decided = true };
+        connection.Decided = true;
         var payload = message.Payload.Span;
         var target = message.TargetActor;
         if (BinaryPrimitives.ReadUInt32LittleEndian(payload[ActorOffset..]) != target ||
@@ -135,5 +130,42 @@ public sealed class CharacterLoginRecognizer
         message.SourceActor == message.TargetActor &&
         message.Payload.Length >= MinimumLength;
 
-    private readonly record struct Connection(TimeSpan FirstMono, bool Decided);
+    private Connection? ConnectionFor(DecodedMessage message)
+    {
+        var stream = message.TcpStream;
+        Connection? connection;
+        var known = stream is null
+            ? _keyOnlyConnections.TryGetValue(message.ConnectionKey, out connection)
+            : _streams.TryGetValue(stream, out connection);
+        if (known)
+        {
+            return connection;
+        }
+
+        var tupleKey = stream?.TupleKey ?? message.ConnectionKey;
+        if (_tuples.Count >= MaxConnections && !_tuples.Contains(tupleKey))
+        {
+            Saturated = true;
+            return null;
+        }
+
+        _tuples.Add(tupleKey);
+        connection = new Connection(message.Mono);
+        if (stream is null)
+        {
+            _keyOnlyConnections.Add(message.ConnectionKey, connection);
+        }
+        else
+        {
+            _streams.Add(stream, connection);
+        }
+
+        return connection;
+    }
+
+    private sealed class Connection(TimeSpan firstMono)
+    {
+        internal TimeSpan FirstMono { get; } = firstMono;
+        internal bool Decided { get; set; }
+    }
 }

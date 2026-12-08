@@ -7103,6 +7103,30 @@ SHA256：%3</translation>
         <translation>不限</translation>
     </message>
     <message>
+        <source>控制与移动</source>
+        <translation>控制與移動</translation>
+    </message>
+    <message>
+        <source>伤害、治疗与体力</source>
+        <translation>傷害、治療與體力</translation>
+    </message>
+    <message>
+        <source>持续伤害</source>
+        <translation>持續傷害</translation>
+    </message>
+    <message>
+        <source>属性耐性</source>
+        <translation>屬性耐性</translation>
+    </message>
+    <message>
+        <source>也可写作：%1</source>
+        <translation>也可寫作：%1</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>、</translation>
+    </message>
+    <message>
         <source>小队频道</source>
         <translation>小隊頻道</translation>
     </message>
@@ -7161,6 +7185,14 @@ SHA256：%3</translation>
     <message>
         <source>插入</source>
         <translation>插入</translation>
+    </message>
+    <message>
+        <source>插入状态</source>
+        <translation>插入狀態</translation>
+    </message>
+    <message>
+        <source>预览</source>
+        <translation>預覽</translation>
     </message>
     <message>
         <source>适用范围</source>
@@ -8149,6 +8181,14 @@ SHA256：%3</translation>
     <message>
         <source>这条通关记录将计入%1导随成就的进度。填完必填信息后保存生效。</source>
         <translation>這筆通關記錄將計入%1導隨成就的進度。填完必填資訊後儲存即生效。</translation>
+    </message>
+    <message>
+        <source>尚未确认记录库连接，无法保存记录。请等待后台服务连接后重试。</source>
+        <translation>尚未確認記錄庫連線，無法儲存記錄。請等待背景服務連線後再試。</translation>
+    </message>
+    <message>
+        <source>上次提交可能已经保存。请连接原记录库后原样重试，或关闭后先在原记录库的历史记录中确认。</source>
+        <translation>上次送出可能已經儲存。請連線至原記錄庫後原樣重試，或關閉後先在原記錄庫的歷史記錄中確認。</translation>
     </message>
     <message>
         <source>记录库连接已变化，心情和心得尚未保存。请保留输入，并在原记录库的历史记录中确认后补录。</source>
@@ -12118,10 +12158,6 @@ SHA256：%3</translation>
         <translation>後台服務未連線</translation>
     </message>
     <message>
-        <source>其余 %1 个职业</source>
-        <translation>其餘 %1 個職業</translation>
-    </message>
-    <message>
         <source>读取中…</source>
         <translation>讀取中…</translation>
     </message>
@@ -15641,6 +15677,22 @@ SHA256：%3</translation>
 <context>
     <name>mr::ExportController</name>
     <message>
+        <source>替换</source>
+        <translation>取代</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>替换现有文件</source>
+        <translation>取代現有檔案</translation>
+    </message>
+    <message>
+        <source>文件「%1」已存在。是否替换？</source>
+        <translation>檔案「%1」已存在。要取代嗎？</translation>
+    </message>
+    <message>
         <source>导出失败：后台服务已切换。</source>
         <translation>匯出失敗，背景服務已切換。</translation>
     </message>
@@ -16604,6 +16656,10 @@ SHA256：%3</translation>
     <message>
         <source>粘贴的表格</source>
         <translation>貼上的表格</translation>
+    </message>
+    <message>
+        <source>截图预览超过 %1 MiB，请减少本次选择的截图。</source>
+        <translation>螢幕擷取畫面的預覽超過 %1 MiB，請減少這次選取的畫面數量。</translation>
     </message>
     <message>
         <source>识别到的记录超过 1000 条，请分批导入。</source>

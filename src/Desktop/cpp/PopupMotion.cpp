@@ -25,7 +25,7 @@ void PopupMotion::finish(QObject *popup)
     // continuing job, their cancellation does not finish the new transition
     // reentrantly. Qt's manager releases the current animation before finalizing.
     state->transitionManager.cancel();
-    const auto sameTarget = [&guardedPopup, target]() {
+    const auto sameTarget = [&guardedPopup, target] {
         if (!guardedPopup)
             return false;
         const auto *current = QQuickPopupPrivate::get(guardedPopup);

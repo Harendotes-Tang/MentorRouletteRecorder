@@ -6,7 +6,7 @@
 
 #include <QApplication>
 #include <QJsonArray>
-#include <QtTest>
+#include <QTest>
 
 namespace {
 using RegionalImportBackend = mrtest::RecordingBackend;
@@ -98,7 +98,8 @@ private Q_SLOTS:
         for (const QString &typed : {QStringLiteral("The Gilded Araya"), QStringLiteral("the Gilded Araya")})
             QCOMPARE(catalogue->findByName(typed, global).value("content_id").toInt(), 944);
         int checked = 0;
-        for (const QVariant &value : catalogue->allDuties(global)) {
+        const QVariantList allDuties = catalogue->allDuties(global);
+        for (const QVariant &value : allDuties) {
             const QVariantMap duty = value.toMap();
             const int id = duty.value("content_id").toInt();
             if (id == 69 || duty.value("name_ambiguous").toBool())
@@ -174,7 +175,7 @@ private Q_SLOTS:
         QVERIFY(controller.waitingForBaseline());
         QCOMPARE(controller.baselineDeductionPreview(), -1);
         QVERIFY(!controller.baselineChoiceOffered());
-        const QVariantMap missing = controller.baselinePreviews().first().toMap();
+        const QVariantMap missing = controller.baselinePreviews().constFirst().toMap();
         QVERIFY(!missing.value("baseline_known").toBool());
         QVERIFY(!missing.value("baseline_count").isValid());
         QVERIFY(!missing.value("deducted_count").isValid());
@@ -232,7 +233,8 @@ private Q_SLOTS:
         QVERIFY(!candidate.contains("duty_category"));
         QVERIFY(!controller.previewValid());
         QVERIFY(!controller.dutyChoices().isEmpty());
-        for (const QVariant &choice : controller.dutyChoices())
+        const QVariantList dutyChoices = controller.dutyChoices();
+        for (const QVariant &choice : dutyChoices)
             QCOMPARE(choice.toMap().value("region").toString(), QStringLiteral("TC"));
     }
 
@@ -305,7 +307,8 @@ private Q_SLOTS:
         QVERIFY2(readPreview(controller, backend, {previewRow(1, "CN"), previewRow(2, "TC"), previewRow(3, "UNKNOWN")}),
                  "the preview never became valid");
         QStringList shown;
-        for (const QVariant &value : controller.baselinePreviews())
+        const QVariantList baselinePreviews = controller.baselinePreviews();
+        for (const QVariant &value : baselinePreviews)
             shown.append(value.toMap().value("label").toString());
         QCOMPARE(shown, (QStringList{QStringLiteral("国服"), QStringLiteral("繁中服"), QStringLiteral("未知区服")}));
         controller.setOwnRecordsConfirmed(true);
@@ -353,7 +356,7 @@ private Q_SLOTS:
             row.insert("candidate", candidate);
             return row;
         };
-        answerPreview(backend, {readRow(1, QJsonValue::Undefined), readRow(2, QStringLiteral("")),
+        answerPreview(backend, {readRow(1, QJsonValue::Undefined), readRow(2, QLatin1String("")),
                                 readRow(3, QStringLiteral("UNKNOWN")),
                                 readRow(4, QStringLiteral("UNKNOWN"), QStringLiteral("6f1d2c3b-4a5e-4f60-8b7c-9d0e1f2a3b4c")),
                                 previewRow(5, "GLOBAL")});
@@ -379,9 +382,9 @@ private Q_SLOTS:
         QCOMPARE(backend.calls.size(), 2); // Once.
         QCOMPARE(controller.currentCandidate().value("region").toString(), QStringLiteral("TC"));
         // The second reading decides what is preselected, as a first preview: a possible duplicate never is.
-        QVERIFY(controller.rows()[0].toMap().value("selected").toBool());
-        QVERIFY(!controller.rows()[1].toMap().value("selected").toBool());
-        QVERIFY(controller.rows()[4].toMap().value("selected").toBool());
+        QVERIFY(controller.rows().at(0).toMap().value("selected").toBool());
+        QVERIFY(!controller.rows().at(1).toMap().value("selected").toBool());
+        QVERIFY(controller.rows().at(4).toMap().value("selected").toBool());
 
         // A column mapping change reads the source again from scratch: its rows are new ones and
         // take the default region like the first reading (audit 2026-11-10 I3-1).

@@ -256,6 +256,37 @@ public sealed class ManualFieldProtectionTests
         Assert.False(stored.ManuallyCorrected);
     }
 
+    [Theory]
+    [InlineData(RunFields.Note, 59_000L, RunResult.Completed)]
+    [InlineData(RunFields.MatchedAtUtc, 59_000L, RunResult.Completed)]
+    [InlineData(RunFields.DurationMs, 32_000L, RunResult.Completed)]
+    [InlineData(RunFields.Result, 59_000L, RunResult.LeftOrAbandoned)]
+    public void AutomaticVictoryWithClockRollbackKeepsUnrelatedManualValues(
+        string field, long duration, RunResult result)
+    {
+        using var fixture = new Fixture(canDetectResult: true);
+        var corrected = fixture.Correct(new RunChangeSet
+        {
+            Specified = new HashSet<string> { field },
+            Note = "人工备注",
+            MatchedAtUtc = fixture.Start.AddSeconds(-10),
+            DurationMs = 32_000,
+            Result = RunResult.LeftOrAbandoned,
+        });
+
+        fixture.Live.VictoryAt(-30);
+
+        var stored = fixture.Run;
+        Assert.Equal(stored.EnteredAtUtc, stored.EndedAtUtc);
+        Assert.NotNull(stored.EndedAtUtc);
+        Assert.Equal(duration, stored.DurationMs);
+        Assert.Equal(result, stored.Result);
+        Assert.False(stored.PendingReview);
+        Assert.Equal(corrected.Note, stored.Note);
+        Assert.Equal(corrected.MatchedAtUtc, stored.MatchedAtUtc);
+        Assert.Equal(corrected.Revision, stored.Revision);
+    }
+
     /// <summary>
     /// "COMPLETED with a missing endpoint" is one of the contradictions the time-consistency
     /// check names, and the clamp that replaced the roll-back for finding H-8 only orders

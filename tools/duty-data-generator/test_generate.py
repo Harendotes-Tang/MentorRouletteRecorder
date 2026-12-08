@@ -276,6 +276,49 @@ class FetchEnglishRowsTests(unittest.TestCase):
 
 
 class BuildDocumentTests(unittest.TestCase):
+    def test_catalogue_permissions_follow_existing_file_or_creation_defaults(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "catalogue.json")
+            reference = os.path.join(root, "reference")
+            with open(reference, "wb"):
+                pass
+            generate.write_document(path, {"generation": 1})
+            self.assertEqual(os.stat(reference).st_mode & 0o777, os.stat(path).st_mode & 0o777)
+            if os.name == "posix":
+                os.chmod(path, 0o640)
+            previous = os.stat(path).st_mode
+            generate.write_document(path, {"generation": 2})
+            self.assertEqual(previous & 0o777, os.stat(path).st_mode & 0o777)
+            if os.name == "posix":
+                os.chmod(path, 0o440)
+                if not os.access(path, os.W_OK):
+                    with self.assertRaises(PermissionError):
+                        generate.write_document(path, {"generation": 3})
+                    with open(path, encoding="utf-8") as stream:
+                        self.assertEqual({"generation": 2}, json.load(stream))
+
+    def test_a_partial_single_file_write_preserves_the_old_catalogue(self):
+        real_fdopen = os.fdopen
+
+        @contextlib.contextmanager
+        def disk_full_after_writing_prefix(fd, mode):
+            with real_fdopen(fd, mode) as stream:
+                def partial_write(body):
+                    stream.write(body[:5])
+                    raise OSError(28, "No space left on device")
+
+                yield mock.Mock(write=partial_write)
+
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "existing.json")
+            generate.write_document(path, {"old": True})
+            with mock.patch.object(generate.output_files.os, "fdopen", disk_full_after_writing_prefix), \
+                    self.assertRaisesRegex(OSError, "No space"):
+                generate.write_document(path, {"old": False})
+            with open(path, "rb") as stream:
+                self.assertEqual(b'{\n  "old": true\n}\n', stream.read())
+            self.assertEqual(["existing.json"], os.listdir(root))
+
     def test_document_carries_provenance_and_is_not_a_sample(self):
         rows = load_sample_rows()
         names = load_sample_names()
@@ -305,6 +348,7 @@ class WithPartySizeTests(unittest.TestCase):
         # A file generated before party_size existed; row 9 is not in the sample fetch.
         return {
             "schema_version": 1,
+            "region": "CN",
             "data_version": "2026-09-04",
             "provenance": {"xivapi_game_version": "sample-version", "xivapi_sha256": "a" * 64},
             "duties": [
@@ -350,6 +394,32 @@ class WithPartySizeTests(unittest.TestCase):
         twice = generate.with_party_size(once, rows, {})
 
         self.assertEqual(once["duties"], twice["duties"])
+
+    def test_cli_refuses_tc_in_mixed_batch_before_fetching_either_region(self):
+        with tempfile.TemporaryDirectory() as root:
+            global_path = os.path.join(root, "global.json")
+            tc_path = os.path.join(root, "tc.json")
+            documents = {
+                global_path: dict(self.existing_document(), region="GLOBAL"),
+                tc_path: {"region": "TC", "duties": [{"content_id": 1, "party_size": None}]},
+            }
+            originals = {}
+            for path, document in documents.items():
+                generate.write_document(path, document)
+                with open(path, "rb") as stream:
+                    originals[path] = stream.read()
+
+            with mock.patch.object(generate, "fetch_english_rows") as fetch, \
+                    contextlib.redirect_stderr(io.StringIO()) as errors:
+                code = generate.main(["--add-party-size", global_path, tc_path, "--raw-dir", root,
+                                      "--game-version", "sample-version"])
+
+            self.assertEqual(1, code)
+            self.assertIn("--tc-catalogues", errors.getvalue())
+            fetch.assert_not_called()
+            for path, original in originals.items():
+                with open(path, "rb") as stream:
+                    self.assertEqual(original, stream.read())
 
     def test_cli_dry_run_reports_party_sizes_without_rewriting_existing_data(self):
         for dry_run in (True, False):

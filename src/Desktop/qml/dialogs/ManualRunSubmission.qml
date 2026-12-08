@@ -27,7 +27,7 @@ QtObject {
     readonly property bool recordSaved: savedRunId.length > 0
     property bool reflectionPending: false
     property bool reflectionSubmitting: false
-    property string reflectionDatabaseKey: ""
+    property string creationDatabaseKey: ""
     property bool reflectionScopeChanged: false
     property var pendingImageAdds: []
     property var removedImagePaths: []
@@ -52,19 +52,32 @@ QtObject {
         savedRunId = ""
         reflectionPending = false
         reflectionSubmitting = false
-        reflectionDatabaseKey = ""
+        creationDatabaseKey = ""
         reflectionScopeChanged = false
     }
 
     function begin(create, payload, reason) {
-        submitting = true
-        submissionTicket = currentTicket
+        if (create && (!identityVerified || databaseKey.length === 0)) {
+            errorCode = "ERR_RECOVERY_SCOPE_CHANGED"
+            errorText = qsTranslate("EditRunDialog", "尚未确认记录库连接，无法保存记录。请等待后台服务连接后重试。")
+            return
+        }
         lastSubmission = { create: create, payload: payload, reason: reason }
         if (create) {
-            reflectionDatabaseKey = databaseKey
+            creationDatabaseKey = databaseKey
             reflectionScopeChanged = false
-            createRequested(payload, reason)
-        } else correctRequested(payload, reason)
+        }
+        sendLastSubmission()
+    }
+
+    function sendLastSubmission() {
+        errorCode = ""
+        errorText = ""
+        submitting = true
+        submissionTicket = currentTicket
+        if (lastSubmission.create)
+            createRequested(lastSubmission.payload, lastSubmission.reason)
+        else correctRequested(lastSubmission.payload, lastSubmission.reason)
     }
 
     // True means this click belongs to an in-flight or unfinished submission;
@@ -76,13 +89,17 @@ QtObject {
             return true
         }
         if (!awaitingRetry || !lastSubmission) return false
-        errorCode = ""
-        errorText = ""
-        submitting = true
-        submissionTicket = currentTicket
-        if (lastSubmission.create)
-            createRequested(lastSubmission.payload, lastSubmission.reason)
-        else correctRequested(lastSubmission.payload, lastSubmission.reason)
+        if (lastSubmission.create) {
+            // The Collector's idempotency receipt lives in the original database.
+            if (!identityVerified || creationDatabaseKey !== databaseKey) {
+                errorCode = "ERR_RECOVERY_SCOPE_CHANGED"
+                errorText = qsTranslate("EditRunDialog", "上次提交可能已经保存。请连接原记录库后原样重试，或关闭后先在原记录库的历史记录中确认。")
+                return true
+            }
+            // This retry is a fresh request on the verified original scope.
+            reflectionScopeChanged = false
+        }
+        sendLastSubmission()
         return true
     }
 
@@ -148,7 +165,7 @@ QtObject {
             finishWithImages(savedRunId)
             return
         }
-        if (reflectionScopeChanged || !identityVerified || reflectionDatabaseKey !== databaseKey) {
+        if (reflectionScopeChanged || !identityVerified || creationDatabaseKey !== databaseKey) {
             errorCode = "ERR_RECOVERY_SCOPE_CHANGED"
             errorText = qsTranslate("EditRunDialog", "记录库连接已变化，心情和心得尚未保存。请保留输入，并在原记录库的历史记录中确认后补录。")
             return

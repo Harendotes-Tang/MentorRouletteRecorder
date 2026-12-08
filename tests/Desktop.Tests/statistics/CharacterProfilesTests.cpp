@@ -99,7 +99,7 @@ private Q_SLOTS:
         QCOMPARE(app.baselineProfileId(), 0);
         QVERIFY(app.characterProfile(999).isEmpty());
         // The wire maps unchanged.
-        QCOMPARE(app.characterProfiles().first().toMap().value(QStringLiteral("achievement_progress")).toInt(), 13);
+        QCOMPARE(app.characterProfiles().constFirst().toMap().value(QStringLiteral("achievement_progress")).toInt(), 13);
     }
 
     void aRunAssignedToNoneAlsoShowsTheFeatures()
@@ -235,7 +235,7 @@ private Q_SLOTS:
         QCOMPARE(app.checkedHistoryRunCount(), 0);
         QVERIFY2(app.historyBatchFeedback().contains(QLatin1Char('2')), qPrintable(app.historyBatchFeedback()));
         QTRY_COMPARE(profileNumber(app, second, "run_count"), 2);
-        QVERIFY(refreshed.size() >= 1);
+        QVERIFY(!refreshed.isEmpty());
         QTRY_COMPARE(app.dashboard().value(QStringLiteral("achievement_progress")).toInt(), 11);
 
         // The history filter passes both keys through to QueryRuns unchanged.
@@ -335,7 +335,7 @@ private Q_SLOTS:
         QCOMPARE(app.characterIdentification(QStringLiteral("GLOBAL")), QStringLiteral("AUTOMATIC"));
         QCOMPARE(app.characterIdentification(QStringLiteral("UNKNOWN")), QString()); // never read
         QVERIFY(app.characterIdentificationEnabled());
-        QCOMPARE(app.characterProfilesForRegion(QStringLiteral("CN")).first().toMap()
+        QCOMPARE(app.characterProfilesForRegion(QStringLiteral("CN")).constFirst().toMap()
                      .value(QStringLiteral("identity_count")).toInt(), 0);
     }
 
@@ -347,7 +347,7 @@ private Q_SLOTS:
         // profile, which a move of old runs must not celebrate.
         const int second = backend.addCharacterProfile(QStringLiteral("CN"), QStringLiteral("B"), 2, 1, true);
         const int identity = backend.addCharacterIdentity(QStringLiteral("CN"), QStringLiteral("PENDING"), 2);
-        QCOMPARE(backend.characterIdentities().first().toMap().value(QStringLiteral("run_count")).toInt(), 2);
+        QCOMPARE(backend.characterIdentities().constFirst().toMap().value(QStringLiteral("run_count")).toInt(), 2);
         mr::AppController app(&backend, nullptr);
         QVERIFY(load(app));
         QTRY_COMPARE(app.dashboard().value(QStringLiteral("achievement_progress")).toInt(), 1);
@@ -364,7 +364,7 @@ private Q_SLOTS:
         QCOMPARE(saved.at(0).at(0).toInt(), second);
         QCOMPARE(saved.at(0).at(1).toString(), QStringLiteral("bind"));
         // The reply's lists are applied at once.
-        QVERIFY(identitiesChanged.size() >= 1);
+        QVERIFY(!identitiesChanged.isEmpty());
         QVERIFY(app.characterIdentities().isEmpty());
         QCOMPARE(profileNumber(app, second, "run_count"), 2);
         QCOMPARE(profileNumber(app, second, "identity_count"), 1);
@@ -425,7 +425,8 @@ private Q_SLOTS:
         app.bindCharacterIdentity(identity, second);
         QVERIFY(app.runMovesSettling());
         mr::BackendReply *bind = nullptr;
-        for (auto *reply : backend.findChildren<mr::BackendReply *>()) {
+        const auto replies = backend.findChildren<mr::BackendReply *>();
+        for (auto *reply : replies) {
             if (reply->messageType() == QLatin1String("ResolveCharacterIdentity") && !reply->isFinished())
                 bind = reply;
         }
@@ -480,7 +481,7 @@ private Q_SLOTS:
         app.setHistoryRunChecked(app.runs()->runAt(0), true);
         app.assignCheckedHistoryRunsToProfile(original, QStringLiteral("by hand"));
         QTRY_VERIFY(!app.historyBatchRunning() && app.checkedHistoryRunCount() == 0);
-        QCOMPARE(backend.characterIdentities().first().toMap().value(QStringLiteral("run_count")).toInt(), 1);
+        QCOMPARE(backend.characterIdentities().constFirst().toMap().value(QStringLiteral("run_count")).toInt(), 1);
         // A later BIND moves only the run still waiting, not the one moved by hand.
         QSignalSpy saved(&app, &mr::AppController::characterProfileSaved);
         app.bindCharacterIdentity(identity, second);
@@ -567,7 +568,7 @@ private Q_SLOTS:
         // The prompt stops asking about it: the lists are read again.
         QTRY_COMPARE(app.characterIdentities(), backend.characterIdentities());
         QCOMPARE(app.characterIdentities().size(), 1);
-        QCOMPARE(app.characterIdentities().first().toMap().value(QStringLiteral("identity_id")).toInt(), other);
+        QCOMPARE(app.characterIdentities().constFirst().toMap().value(QStringLiteral("identity_id")).toInt(), other);
     }
 
     void ignoreThenAskAgainFlipsTheStateInTurn()
@@ -661,7 +662,7 @@ private Q_SLOTS:
         QCOMPARE(profileNumber(app, second, "identity_count"), 0);
         // The statistics read brings the identity back, waiting, its runs kept by the profile.
         QTRY_COMPARE(app.pendingCharacterIdentities(QStringLiteral("CN")).size(), 1);
-        const QVariantMap back = app.pendingCharacterIdentities(QStringLiteral("CN")).first().toMap();
+        const QVariantMap back = app.pendingCharacterIdentities(QStringLiteral("CN")).constFirst().toMap();
         QCOMPARE(back.value(QStringLiteral("identity_id")).toInt(), identity);
         QCOMPARE(back.value(QStringLiteral("run_count")).toInt(), 0);
         QCOMPARE(profileNumber(app, second, "run_count"), 1);

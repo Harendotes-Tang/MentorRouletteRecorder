@@ -1,5 +1,6 @@
 #include "ImportRecordsController.h"
 #include "ImportPreviewClient.h"
+#include "ImportReplyValidation.h"
 
 #include "CollectorText.h"
 #include "DisplayTimeZone.h"
@@ -16,7 +17,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QImageReader>
+#include <QImage>
 #include <QJsonDocument>
 #include <QLocale>
 #include <QMimeData>
@@ -32,6 +33,7 @@
 #include <cmath>
 #include <limits>
 #include <mutex>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -49,6 +51,17 @@ namespace mr {
 
 namespace {
 
+// Keep the total preview storage within the same allowance as one selection of source files.
+constexpr qint64 MaxScreenshotPreviewBytes = OfflineOcrEngine::MaxImages * OfflineOcrEngine::MaxInputBytes;
+
+qint64 screenshotPreviewBytes(const QHash<QString, OcrImageSnapshot> &snapshots)
+{
+    qint64 total = 0;
+    for (const auto &snapshot : snapshots)
+        total += snapshot.byteCount();
+    return total;
+}
+
 bool selectedRowContributesToGoal(const QVariantMap &row)
 {
     const QVariantMap run = row.value(QStringLiteral("run")).toMap();
@@ -61,16 +74,6 @@ bool selectedRowContributesToGoal(const QVariantMap &row)
         && !run.value(QStringLiteral("pending_review")).toBool()
         && (run.value(QStringLiteral("import_metadata")).toMap().value(QStringLiteral("mentor_confirmed")).toBool()
             || (roulette.isValid() && !roulette.isNull()));
-}
-
-bool boundedInteger(const QVariant &value, int minimum, int maximum, int &result)
-{
-    const QJsonValue json = QJsonValue::fromVariant(value);
-    if (!json.isDouble() || json.toDouble() < minimum || json.toDouble() > maximum
-        || json.toDouble() != json.toInt())
-        return false;
-    result = json.toInt();
-    return true;
 }
 
 /// \a path (absolute, '/' separators) is on a network drive.
@@ -254,6 +257,7 @@ ImportRecordsController::ImportRecordsController(QObject *parent)
             m_candidates = {};
             m_evidence.clear();
             m_sourceImages.clear();
+            m_screenshotSnapshots.clear();
             if (m_error.isEmpty())
                 fail(LiveText([complete] {
                     return complete ? tr("没有识别到完整记录卡片。请裁切到记录列表或粘贴表格后重试。")
@@ -428,6 +432,7 @@ void ImportRecordsController::beginInput(const QString &kind, const QString &nam
     m_text.clear();
     m_candidates = {};
     m_sourceImages.clear();
+    m_screenshotSnapshots.clear();
     m_screenshotStaging.clear();
     m_restoreSelection.clear();
     m_hasAcceptedPreview = false;
@@ -545,7 +550,7 @@ void ImportRecordsController::saveTemplate(const QString &format)
         Q_EMIT changed();
         return;
     }
-    saveTemplateToPath(kind, chooser.selectedFiles().first());
+    saveTemplateToPath(kind, chooser.selectedFiles().constFirst());
 }
 
 bool ImportRecordsController::saveTemplateToPath(const QString &format, const QString &path)
@@ -701,7 +706,8 @@ void ImportRecordsController::pasteClipboard()
     }
     if (mime->hasUrls()) {
         QVariantList urls;
-        for (const QUrl &url : mime->urls())
+        const QList<QUrl> mimeUrls = mime->urls();
+        for (const QUrl &url : mimeUrls)
             urls.append(url);
         importFiles(urls);
         return;
@@ -727,33 +733,43 @@ void ImportRecordsController::importText(const QString &text)
     revalidate();
 }
 
-void ImportRecordsController::recognizeImage(const QString &path, const QByteArray &tsv)
+void ImportRecordsController::recognizeImage(const QString &path, const QByteArray &tsv,
+                                            const OcrImageSnapshot &snapshot)
 {
     if (m_phase != QLatin1String("ocr"))
         return;
-    QImageReader reader(path);
-    reader.setAutoTransform(true);
-    const QImage image = reader.read();
     QString error;
-    const QVariantList recognized = ScreenshotImportParser::parse(image, tsv, path, &error);
+    const QVariantList recognized = ScreenshotImportParser::parse(QImage(snapshot.path()), tsv, path, &error);
     if (!error.isEmpty()) {
         m_error = LiveText::verbatim(error);
         return;
     }
-    QSet<int> eligibleJobs;
-    for (const QVariant &value : JobCatalog().battleJobs())
-        eligibleJobs.insert(value.toMap().value(QStringLiteral("job_id")).toInt());
-    const auto batch = ScreenshotImportStaging::project(recognized, eligibleJobs);
-    if (m_screenshotStaging.active()) {
-        m_screenshotStaging.append(batch.candidates, batch.evidence);
-    } else {
-        for (const auto &candidate : batch.candidates)
-            m_candidates.append(candidate);
-        m_evidence.append(batch.evidence);
+    if (recognized.isEmpty())
+        return;
+    if (snapshot.byteCount() + screenshotPreviewBytes(m_screenshotSnapshots)
+        + screenshotPreviewBytes(m_screenshotStaging.snapshots()) > MaxScreenshotPreviewBytes) {
+        m_error = [] { return tr("截图预览超过 %1 MiB，请减少本次选择的截图。").arg(MaxScreenshotPreviewBytes / (qint64{1024} * 1024)); };
+        m_ocr->cancel();
+        return;
     }
-    if (m_candidates.size() + m_screenshotStaging.candidateCount() > 1000) {
+    if (m_candidates.size() + m_screenshotStaging.candidateCount() + recognized.size() > 1000) {
         m_error = [] { return tr("识别到的记录超过 1000 条，请分批导入。"); };
         m_ocr->cancel();
+        return;
+    }
+    QSet<int> eligibleJobs;
+    const QVariantList battleJobs = JobCatalog().battleJobs();
+    for (const QVariant &value : battleJobs)
+        eligibleJobs.insert(value.toMap().value(QStringLiteral("job_id")).toInt());
+    auto batch = ScreenshotImportStaging::project(recognized, eligibleJobs);
+    batch.snapshots.insert(path, snapshot);
+    if (m_screenshotStaging.active()) {
+        m_screenshotStaging.append(batch);
+    } else {
+        for (const auto &candidate : std::as_const(batch.candidates))
+            m_candidates.append(candidate);
+        m_evidence.append(batch.evidence);
+        m_screenshotSnapshots.insert(batch.snapshots);
     }
 }
 
@@ -885,6 +901,7 @@ void ImportRecordsController::acceptPreview(const QVariantMap &payload)
         m_sourceImages.append(accepted.images);
         m_sourceName = screenshotSourceName(m_sourceImages);
         m_evidence.append(accepted.evidence);
+        m_screenshotSnapshots.insert(accepted.snapshots);
     }
     m_previewId = previewId;
     m_rows = payload.value(QStringLiteral("rows")).toList();
@@ -1148,7 +1165,8 @@ void ImportRecordsController::batchUpdateSelected(const QVariantMap &changes)
         const QVariant id = changes.value(QStringLiteral("job_id"));
         QString name;
         bool eligible = id.isNull();
-        for (const QVariant &choice : jobChoices()) {
+        const QVariantList choices = jobChoices();
+        for (const QVariant &choice : choices) {
             const QVariantMap job = choice.toMap();
             if (!job.value(QStringLiteral("job_id")).isNull() && job.value(QStringLiteral("job_id")) == id) {
                 eligible = true;
@@ -1260,7 +1278,7 @@ void ImportRecordsController::commit()
         QList<int> sorted = m_selected.values();
         std::ranges::sort(sorted);
         QJsonArray numbers;
-        for (int number : sorted)
+        for (int number : std::as_const(sorted))
             numbers.append(number);
         request = {{QStringLiteral("preview_id"), m_previewId}, {QStringLiteral("row_numbers"), numbers}};
         // Only an answered question travels: an older Collector rejects fields it does not know,
@@ -1269,7 +1287,8 @@ void ImportRecordsController::commit()
             request.insert(QStringLiteral("deduct_from_baseline"), true);
     }
     QList<int> rowNumbers;
-    for (const auto &number : request.value(QStringLiteral("row_numbers")).toArray())
+    const QJsonArray requestedNumbers = request.value(QStringLiteral("row_numbers")).toArray();
+    for (const auto &number : requestedNumbers)
         rowNumbers.append(number.toInt());
     const quint64 generation = m_generation;
     m_phase = QStringLiteral("commit");
@@ -1324,7 +1343,8 @@ void ImportRecordsController::commit()
 void ImportRecordsController::removeImportedRows(const QVariantMap &receipt)
 {
     QSet<int> imported;
-    for (const QVariant &value : receipt.value(QStringLiteral("rows")).toList()) {
+    const QVariantList receiptRows = receipt.value(QStringLiteral("rows")).toList();
+    for (const QVariant &value : receiptRows) {
         const QVariantMap outcome = value.toMap();
         const int number = outcome.value(QStringLiteral("row_number")).toInt();
         if (outcome.value(QStringLiteral("status")).toString() == QLatin1String("imported")
@@ -1359,7 +1379,7 @@ void ImportRecordsController::removeImportedRows(const QVariantMap &receipt)
     }
     summary.insert(QStringLiteral("total"), rows.size());
     m_rows = rows;
-    m_candidates = candidates;
+    m_candidates = std::move(candidates);
     m_evidence = evidence;
     m_summary = summary;
     if (rows.isEmpty())
@@ -1370,6 +1390,7 @@ void ImportRecordsController::removeImportedRows(const QVariantMap &receipt)
     m_filePath.clear();
     m_text.clear();
     m_sourceImages.removeIf([&retainedImages](const QString &path) { return !retainedImages.contains(path); });
+    m_screenshotSnapshots.removeIf([&retainedImages](const auto &item) { return !retainedImages.contains(item.key()); });
     if (m_sourceKind == QLatin1String("SCREENSHOT"))
         m_sourceName = screenshotSourceName(m_sourceImages);
     if (rows.isEmpty()) {
@@ -1399,6 +1420,8 @@ void ImportRecordsController::cancel()
     }
     if (m_ocr->busy())
         m_ocr->cancel();
+    if (m_rows.isEmpty())
+        m_screenshotSnapshots.clear();
     invalidatePreview(false);
     m_phase = m_rows.isEmpty() ? QStringLiteral("empty") : QStringLiteral("editing");
     Q_EMIT changed();
@@ -1480,7 +1503,7 @@ QVariantList ImportRecordsController::baselinePreviews() const
             for (const QVariant &value : m_achievements) {
                 const QVariantMap achievement = value.toMap();
                 if (achievement.value(QStringLiteral("region")).toString() == it.key()) {
-                    known = boundedInteger(achievement.value(QStringLiteral("baseline_completed_count")),
+                    known = import_reply::boundedInteger(achievement.value(QStringLiteral("baseline_completed_count")),
                                            0, std::numeric_limits<int>::max(), baseline);
                     break;
                 }
@@ -1523,7 +1546,8 @@ int ImportRecordsController::baselineDeductionPreview() const
     if (waitingForBaseline())
         return -1;
     int count = 0;
-    for (const QVariant &value : baselinePreviews())
+    const QVariantList previews = baselinePreviews();
+    for (const QVariant &value : previews)
         count += value.toMap().value(QStringLiteral("deducted_count")).toInt();
     return count;
 }
@@ -1592,9 +1616,9 @@ QVariantMap ImportRecordsController::currentCandidate() const
 QVariantMap ImportRecordsController::currentEvidence() const
 {
     QVariantMap evidence = m_current >= 0 && m_current < m_evidence.size() ? m_evidence[m_current].toMap() : QVariantMap();
-    const QString path = evidence.value(QStringLiteral("source_image")).toString();
-    if (!path.isEmpty())
-        evidence.insert(QStringLiteral("source_url"), QUrl::fromLocalFile(path));
+    const auto snapshot = m_screenshotSnapshots.constFind(evidence.value(QStringLiteral("source_image")).toString());
+    if (snapshot != m_screenshotSnapshots.cend())
+        evidence.insert(QStringLiteral("source_url"), QUrl::fromLocalFile(snapshot->path()));
     return evidence;
 }
 

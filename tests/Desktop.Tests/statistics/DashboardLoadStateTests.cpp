@@ -26,6 +26,7 @@ class DashboardLoadStateTests : public QObject
 private Q_SLOTS:
     void initTestCase();
     void trendCalendarDegradesInsteadOfFailingTheOverview();
+    void monthLabelMatchesTheCalendarThatCutTheBucket();
     void followingTheComputerTellsTheCollectorFirst();
     void aZoneChangeKeepsTheFiguresUntilTheNewAnswer();
     void aFailedOverviewReadIsNotShownAsZeros();
@@ -96,7 +97,43 @@ void DashboardLoadStateTests::trendCalendarDegradesInsteadOfFailingTheOverview()
     fallback.insert(QStringLiteral("trend"), dayTrend(6, 1, true));
     backend.dashboards.takeLast()->succeed(fallback);
     QCOMPARE(stats.trendCalendar(), QStringLiteral("unresolved"));
-    QCOMPARE(stats.trendBuckets().last().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("12-06"));
+    QCOMPARE(stats.trendBuckets().constLast().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("12-06"));
+}
+
+void DashboardLoadStateTests::monthLabelMatchesTheCalendarThatCutTheBucket()
+{
+    const QString previous = mr::DisplayTimeZone::id();
+    const auto restore = qScopeGuard([previous] { mr::DisplayTimeZone::set(previous); });
+    const QString westOfUtc = QStringLiteral("America/New_York");
+    mr::DisplayTimeZone::set(westOfUtc);
+    QCOMPARE(mr::DisplayTimeZone::id(), westOfUtc);
+    ProgressBackend backend;
+    mr::StatisticsController stats(&backend);
+    const auto answer = [&](const QJsonObject &bucket) {
+        backend.dashboards.takeLast()->succeed({
+            {QStringLiteral("trend"), QJsonObject{{QStringLiteral("granularity"), QStringLiteral("month")},
+                                                 {QStringLiteral("buckets"), QJsonArray{bucket}}}},
+        });
+    };
+    const auto bucket = [&] { return stats.trendBuckets().value(0).toMap(); };
+
+    stats.setTrendMode(QStringLiteral("month"));
+    QCOMPARE(backend.lastDashboardPayload.value(QStringLiteral("trend_granularity")).toString(),
+             QStringLiteral("month"));
+    answer({{QStringLiteral("start_utc"), QStringLiteral("2026-12-01T00:00:00.000Z")},
+            {QStringLiteral("completed_count"), 3}});
+    QCOMPARE(stats.trendCalendar(), QStringLiteral("utc"));
+    QCOMPARE(bucket().value(QStringLiteral("label")).toString(), QStringLiteral("2026-12"));
+    QCOMPARE(bucket().value(QStringLiteral("count")).toInt(), 3);
+
+    // Newer Collectors carry the day of the calendar that actually cut the bucket.
+    stats.refreshTrend();
+    answer({{QStringLiteral("start_utc"), QStringLiteral("2026-11-30T15:00:00.000Z")},
+            {QStringLiteral("start_day"), QStringLiteral("2026-12-01")},
+            {QStringLiteral("completed_count"), 5}});
+    QVERIFY(stats.trendCalendar().isEmpty());
+    QCOMPARE(bucket().value(QStringLiteral("label")).toString(), QStringLiteral("2026-12"));
+    QCOMPARE(bucket().value(QStringLiteral("count")).toInt(), 5);
 }
 
 // Audit 2026-12-06, G2-1 / I2-4: a read naming no zone is cut in the Collector's, so SetDisplayTimeZone
@@ -159,7 +196,8 @@ void DashboardLoadStateTests::aFailedOverviewReadIsNotShownAsZeros()
     stats.refreshDashboard();
     backend.dashboards.takeLast()->fail(QStringLiteral("ERR_TIMEOUT"), QStringLiteral("timed out"));
     QVERIFY(!stats.dashboardLoaded() && stats.dashboardLoadFailed());
-    for (const QVariant &card : stats.statCards())
+    const QVariantList statCards = stats.statCards();
+    for (const QVariant &card : statCards)
         QCOMPARE(card.toMap().value(QStringLiteral("v")).toString(), mr::Formatters::dash());
     const QList<QPointer<mr::BackendReply>> regional = std::exchange(backend.dashboards, {});
     QStringList asked;
@@ -201,7 +239,8 @@ void DashboardLoadStateTests::dashboardSaysWhenItsReadFailed()
     QVERIFY(scene.find("dashboardCompletedLast7Days")); // the cards are statCards delegates, rebuilt per answer: read anew
     QTRY_COMPARE(attempts(), mr::Formatters::dash());
     QCOMPARE(scene.find("dashboardCompletedLast7Days")->property("text").toString(), mr::Formatters::dash());
-    for (const auto &reply : std::exchange(scene.backend.dashboards, {}))
+    const QList<QPointer<mr::BackendReply>> timedOut = std::exchange(scene.backend.dashboards, {});
+    for (const auto &reply : timedOut)
         reply->fail(QStringLiteral("ERR_TIMEOUT"), QStringLiteral("timed out"));
     QTRY_VERIFY(scene.find("achievementRetry_CN") && qobject_cast<QQuickItem *>(scene.find("achievementRetry_CN"))->isVisible());
     QVERIFY(scene.find("achievementWaitingText_CN")->property("text").toString().contains(QString::fromUtf8("暂时读不到")));
@@ -239,7 +278,8 @@ void DashboardLoadStateTests::aRefusedRegionIsAskedAgainOnlyByHand()
     };
     stats.refreshDashboard();
     QCOMPARE(askedAfterOverview(), (QStringList{QStringLiteral("CN"), QStringLiteral("GLOBAL"), QStringLiteral("TC")}));
-    for (const auto &reply : std::exchange(backend.dashboards, {})) {
+    const QList<QPointer<mr::BackendReply>> pending = std::exchange(backend.dashboards, {});
+    for (const auto &reply : pending) {
         const QString region = backend.regionOf(reply);
         if (region == QLatin1String("CN"))
             reply->fail(QStringLiteral("ERR_BAD_REQUEST"), QStringLiteral("refused"));
@@ -296,7 +336,8 @@ ApplicationWindow {
     // refuse until nothing is outstanding.
     const auto refuseAll = [&scene] {
         for (int round = 0; round < 20 && !scene.backend.dashboards.isEmpty(); ++round) {
-            for (const auto &reply : std::exchange(scene.backend.dashboards, {}))
+            const QList<QPointer<mr::BackendReply>> refused = std::exchange(scene.backend.dashboards, {});
+            for (const auto &reply : refused)
                 reply->fail(QStringLiteral("ERR_BAD_REQUEST"), QStringLiteral("refused"));
         }
         return scene.backend.dashboards.isEmpty();
@@ -324,7 +365,8 @@ ApplicationWindow {
     QVERIFY(!scene.backend.dashboards.isEmpty());
     QTRY_VERIFY(waiting->property("text").toString().contains(QString::fromUtf8("正在读取")));
     QVERIFY(!retry->isVisible());
-    for (const auto &reply : std::exchange(scene.backend.dashboards, {})) {
+    const QList<QPointer<mr::BackendReply>> pending = std::exchange(scene.backend.dashboards, {});
+    for (const auto &reply : pending) {
         const QString region = scene.backend.regionOf(reply);
         reply->succeed({{QStringLiteral("achievements"), QJsonArray{ProgressBackend::regionSnapshot(region, 70)}}});
     }

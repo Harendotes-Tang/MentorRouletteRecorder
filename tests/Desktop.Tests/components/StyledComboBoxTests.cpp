@@ -14,6 +14,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QTest>
+#include <algorithm>
 
 namespace {
 
@@ -38,11 +39,7 @@ bool holdsGlidingPlate(const QQuickItem *item)
     if (item->property("leadT").isValid() && item->property("trailT").isValid())
         return true;
     const auto children = item->childItems();
-    for (const QQuickItem *child : children) {
-        if (holdsGlidingPlate(child))
-            return true;
-    }
-    return false;
+    return std::ranges::any_of(children, [](const QQuickItem *child) { return holdsGlidingPlate(child); });
 }
 
 } // namespace

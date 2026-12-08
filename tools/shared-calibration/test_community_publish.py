@@ -423,7 +423,7 @@ class CommunityRepeatTests(unittest.TestCase):
             calls = []
             with patch.object(publisher, "api", lambda _repo, route, *rest: live if route == "issues/15" else [comments]), \
                     patch.object(publisher, "checked", lambda *args, **kwargs: calls.append(args)):
-                publisher.reply("fixture", 15, live, result)
+                publisher.reply("fixture", 15, publisher.ledger_record(live, publisher.fingerprint(live), result))
             return [args[-2:] for args in calls if args[:3] == ("gh", "issue", "edit")], \
                 [args for args in calls if args[:3] == ("gh", "issue", "comment")]
 
@@ -830,9 +830,10 @@ class CommunityWithdrawalTests(unittest.TestCase):
                         self.assertRaises(RuntimeError):
                     publisher.latest_checkout()
             with patch.dict(publisher.os.environ, {"CI": "true", "GITHUB_ACTIONS": "true",
-                                                    "GH_REPO": "Harendotes-Tang/MentorRecorder-Calibrations"}, clear=True):
+                                                    "GH_REPO": "Harendotes-Tang/MentorRecorder-Calibrations"}, clear=True), \
+                    self.assertRaises(RuntimeError):
                 publisher.latest_checkout()
-        self.assertEqual([("fetch", "origin", "main"), ("reset", "--hard", "origin/main")], calls)
+        self.assertEqual([], calls)
 
 
 class CommunityLikeTests(unittest.TestCase):

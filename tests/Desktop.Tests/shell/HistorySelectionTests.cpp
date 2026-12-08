@@ -33,7 +33,7 @@ QJsonArray selectionRuns()
     const QDateTime start(QDate(2026, 9, 1), QTime(12, 0), QTimeZone::UTC);
     QJsonArray rows;
     for (int index = 0; index < kLargeCount; ++index) {
-        const auto entered = start.addSecs(index * 1000);
+        const auto entered = start.addSecs(qint64{1000} * index);
         QJsonObject run = QJsonObject::fromVariantMap(row(selectionRunId(index), 1));
         run.insert(QStringLiteral("source"), QStringLiteral("MANUAL"));
         run.insert(QStringLiteral("region"), QStringLiteral("CN"));
@@ -84,7 +84,7 @@ public:
     mr::BackendReply *request(const QString &type, const QJsonObject &payload = {}) override
     {
         if (type == QLatin1String("StageHistorySelection"))
-            chunks.append({type, payload, {}});
+            chunks.append({.type = type, .payload = payload, .id = {}});
         if (type == QLatin1String("StageHistorySelection") && std::exchange(refuseStageAsBusy, false)) {
             auto *refused = new mr::BackendReply(QStringLiteral("stage-busy"), type, this);
             QTimer::singleShot(0, refused, [refused] {
@@ -105,7 +105,7 @@ public:
     mr::BackendReply *requestWithId(const QString &type, const QJsonObject &payload,
                                     const QString &requestId) override
     {
-        actions.append({type, payload, requestId});
+        actions.append({.type = type, .payload = payload, .id = requestId});
         if (type == QLatin1String("BatchMutateRuns") && !refuseBatchWithKey.isEmpty()) {
             auto *refused = new mr::BackendReply(requestId, type, this);
             QTimer::singleShot(0, refused, [refused, key = std::exchange(refuseBatchWithKey, {})] {
@@ -229,7 +229,7 @@ private Q_SLOTS:
         QVERIFY(!history.checkAllLoading());
         QCOMPARE(history.checkedRunIds(), QStringList{firstId()});
         QCOMPARE(feedback.count(), 1);
-        const auto notice = feedback.takeFirst().first().toString();
+        const auto notice = feedback.takeFirst().constFirst().toString();
         QVERIFY(notice.contains(QStringLiteral("已保留现有勾选")));
         QVERIFY(notice.contains(QStringLiteral("请更新软件后重试")));
         QVERIFY(!backend.last(QStringLiteral("QueryRuns")).reply);
@@ -395,15 +395,15 @@ private Q_SLOTS:
         QVERIFY(!prior.id.isEmpty());
         QVERIFY(!prior.payload.contains(QStringLiteral("runs")));
 
-        const auto firstChecked = history.checkedRunIds().first();
-        const auto previous = std::find_if(dataset.cbegin(), dataset.cend(), [&firstChecked](const QJsonValue &value) {
+        const auto firstChecked = history.checkedRunIds().constFirst();
+        const auto previous = std::ranges::find_if(std::as_const(dataset), [&firstChecked](const QJsonValue &value) {
             return value.toObject().value(QStringLiteral("run_id")).toString() == firstChecked;
         });
         QVERIFY(previous != dataset.cend());
         const auto rechecked = (*previous).toObject().toVariantMap();
         history.setRunChecked(rechecked, false);
         history.setRunChecked(rechecked, true);
-        QCOMPARE(history.checkedRunIds().last(), firstChecked);
+        QCOMPARE(history.checkedRunIds().constLast(), firstChecked);
         history.mutateCheckedRuns(QStringLiteral("soft_delete"), QStringLiteral("测试批量"));
         QTRY_COMPARE_WITH_TIMEOUT(history.checkedRunCount(), 0, 15000);
         QCOMPARE(backend.batches.size(), 2);

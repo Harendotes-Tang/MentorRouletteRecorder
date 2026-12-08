@@ -201,7 +201,7 @@ private slots:
             const QPointF knobCentre = knob->mapToScene(QPointF(knob->width() / 2, knob->height() / 2));
             // The far end of the track, where the knob is not.
             const QPointF bare = toggle->mapToScene(
-                QPointF(on ? knob->width() / 2 + 2 : toggle->width() - knob->width() / 2 - 2, toggle->height() / 2));
+                QPointF(on ? (knob->width() / 2) + 2 : toggle->width() - (knob->width() / 2) - 2, toggle->height() / 2));
             const qreal scale = frame.devicePixelRatio();
             QVERIFY2(frame.pixelColor((knobCentre * scale).toPoint()) != frame.pixelColor((bare * scale).toPoint()),
                      qPrintable(QStringLiteral("%1, %2").arg(style, on ? QStringLiteral("on") : QStringLiteral("off"))));

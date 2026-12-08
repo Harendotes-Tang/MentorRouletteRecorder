@@ -2601,7 +2601,7 @@ divider 细边与 600 字重 accent 字色。
 | `ToggleSwitch` 切换 | 整条轨道在约 150 ms 内换成开启色（`fill`），圆钮在 300 ms 内滑到另一端（`travel`）并在中途拉宽约三分之一，圆钮颜色随后跟上（`shade`）；按住时的 4 px 拉伸保留。减少动效或控件不可见时直接落到终态 |
 | `RollingNumber` | 数字变化时，只有变化的字符滚动一行：数值增大时新字符自下而上，减小时自上而下，时长 `motionRoll`（320 ms）；不缩放、不改变不透明度，字符从右端对齐匹配。首次显示、不可见时的变化和减少动效时直接显示。静止时是一个普通 `Text`，超出宽度时以省略号结尾；变化前或变化后的文字放不下时不滚动，直接换成新文字并保持省略（动效库的 `fits`），隐式宽度始终取整段文字的宽度，滚动的开始与结束不使宽度跳变；读屏软件把整段文字作为一个静态文本读一次（`Accessible.name` 为整段文字，逐字符绘制的部分不对读屏暴露）。用于 `StatCard`、`ProgressRing` 的中心数字、浮窗「累计进度」等处；设置 › 成就的进度算式由三个各自滚动的数字组成，其间的「+」「=」不参与滚动，整式作为一句读出 |
 | `AppButton` 对勾 | `iconName` 变为 `check`（「复制」→「已复制」、刷新成功）时，图标由 0.3 倍、倾斜 50° 弹入并略微过冲，时长 `motionBurst`（520 ms，`MotionPop`）；其他图标变化不播放，文字不参与。「新区服采证」步骤完成时徽标里的对勾同样弹入 |
-| `AppButton` 忙碌图标 | `iconSpinning` 为真时图标每 2 秒转一圈（`MotionSpinSettle` 的默认周期）；变为假时转完当前一圈再停（`MotionSpinSettle`），图标变为对勾时立即回正。共享库两处「刷新」在本次刷新成功后显示对勾 1.6 秒（`refreshDone`）；关于页「检查更新」在检查期间旋转 |
+| `AppButton` 忙碌图标 | `iconSpinning` 为真时图标每 2 秒转一圈（`MotionSpinSettle` 的默认周期）；变为假时转完当前一圈再停（`MotionSpinSettle`）。无论操作多快（例如共享库从缓存立即答复），按钮都先变灰并转动：至少 600 ms、且直到这一圈转完，按钮显示为不可用（`busyShown`），点击与按键都不起作用，转动的图标保持不变，表示结果的对勾在这之后才出现（主人 2026-12-08）；减少动效时不转动，只保持 600 ms 的灰色。共享库两处「刷新」在本次刷新成功后显示对勾 1.6 秒（`refreshDone`）；关于页「检查更新」在检查期间旋转 |
 | `AppButton` 尾部箭头 | `ActionMenuButton` 的菜单打开时，尾部的 `chevron-down` 翻转 180°，时长 `motionControl`；尾部为其他图标时不转 |
 | `TapBurst` | 8 条短线自中心向外飞散并变短消失，时长 `motionBurst`；不接收鼠标事件，不可见或减少动效时不播放。用于「提醒与宏」详情的「点赞」：仅在本次点击请求的点赞生效时播放，切换到一条已点赞的内容时不播放 |
 | 搜索框 | `StyledTextField.searchField` 为真时，前端绘制放大镜，聚焦时取强调色；有内容时末端滑入清除按钮（`searchFieldClear`），文字右边距随之让出。清除等同于一次编辑（发出 `textEdited`）并保持焦点。用于历史记录、「提醒与宏」的两个搜索框 |
@@ -2773,7 +2773,7 @@ build/src/Desktop/MentorRecorder.Desktop.exe --screenshot <png> --page N
     [--mock-candidates]      # 使用固定的候选复核数据（研究载荷保持关闭）
     [--mock-open-share]      # 对第一条心得打开分享图片预览
     [--mock-open-import]     # 打开导入记录对话框
-    [--mock-open-community local|public|offline|new|submit|review]
+    [--mock-open-community local|public|offline|new|reminder|submit|review]
                              # 从总览打开「提醒与宏」：local 本地，public 已允许并刷新的共享库，offline 尚未允许联网的共享库，
                              # new 编辑器，submit 投稿面板，review 维护者核验管理
     [--show-release-notes]   # 在隔离的模拟或截图运行中预览随包的「本次更新」
@@ -2941,7 +2941,7 @@ Phase 4 的真实后端评审截图位于 `build/screenshots/phase4/`，包括
 | `resources/icons/jobs_framed/` | 职业 + 职能边框 | 64×64 | `JobIcon`（默认） |
 | `resources/icons/content_types/` | 副本类型 | — | `CategoryIcon` |
 | `resources/icons/roles/` | **职能图标** | 64×64 RGBA | `RoleIcon` |
-| `resources/icons/statuses/` | 状态图标（眩晕、受伤加重等 53 种，名称见 `statuses.json`） | 48×64 | 提醒正文（`mr::StatusCatalog`，`DutyCommunityScope.js` 的 `withStatusIcons`） |
+| `resources/icons/statuses/` | 状态图标（眩晕、受伤加重等 53 种，名称见 `statuses.json`；玩家简写与「插入状态」的分组见本项目编写的 `resources/status-terms.json`） | 48×64 | 提醒正文、提醒表单的「插入状态」菜单与预览（`mr::StatusCatalog`，`DutyCommunityScope.js` 的 `withStatusIcons`） |
 
 职能图标共六枚，映射由 C++ `mr::RoleCatalog`（QML 运行时入口 `Runtime.roles`）负责：
 

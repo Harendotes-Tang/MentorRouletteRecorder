@@ -174,7 +174,7 @@ bool readPcmWaveHeader(const QString &path, int *durationMs, QString *reason)
                 *durationMs = static_cast<int>(qMin<qint64>(static_cast<qint64>(size) * 1000 / byteRate, 10 * 60 * 1000));
             return true;
         }
-        const qint64 next = static_cast<qint64>(body) + static_cast<qint64>(size) + (size & 1);
+        const qint64 next = static_cast<qint64>(body) + static_cast<qint64>(size) + (size & 1U);
         if (next > head.size())
             break;
         offset = static_cast<qsizetype>(next);

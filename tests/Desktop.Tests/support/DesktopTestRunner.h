@@ -8,6 +8,29 @@
 
 #include <QtTest/QTest>
 
+#ifdef __clang_analyzer__
+// Analysis only. The static analyzer cannot see into QTest::qVerify, so it follows a failed
+// QVERIFY(pointer) as if the test went on and reports the pointer as null on the next line.
+// Spell out the early return the macros perform.
+#undef QVERIFY
+#define QVERIFY(statement) \
+    do { \
+        if (static_cast<bool>(statement)) { \
+        } else { \
+            return; \
+        } \
+    } while (false)
+#undef QVERIFY2
+#define QVERIFY2(statement, description) \
+    do { \
+        if (static_cast<bool>(statement)) { \
+        } else { \
+            static_cast<void>(description); \
+            return; \
+        } \
+    } while (false)
+#endif
+
 // The entry function a suite's former main() becomes; the body stays as it was.
 // DesktopTestMain.cpp calls these entries across translation units; declare that linkage explicitly.
 #define MR_DESKTOP_TEST_SUITE(Name) \

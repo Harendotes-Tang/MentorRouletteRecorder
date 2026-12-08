@@ -21,7 +21,7 @@ QString registeredCommandLine()
 }
 
 /// The account's login Run key; every native QSettings access lands in the audit root instead.
-constexpr auto kRunKey = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr auto kRunKey = R"(HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run)";
 
 #ifdef Q_OS_WIN
 /// Sets this account's MentorRecorder Run value, as an installed copy or an older build left it.

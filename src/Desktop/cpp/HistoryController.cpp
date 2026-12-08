@@ -159,7 +159,7 @@ void HistoryController::adoptRunRevisionFromEvent(const QJsonObject &run)
         if (next == current)
             return false;
         revisionAdvanced |= current.value(QStringLiteral("revision")).toInt() < revision;
-        current = next;
+        current = std::move(next);
         return true;
     };
     bool changed = false;
@@ -511,7 +511,7 @@ void HistoryController::checkAllMatchingRuns()
     m_checkAllLoading = true;
     const QPointer<HistoryController> guard(this);
     Q_EMIT checkedRunsChanged();
-    if (guard)
+    if (!guard.isNull())
         fetchMatchingPage(generation, 1);
 }
 
@@ -596,7 +596,7 @@ void HistoryController::failCheckAll(bool outdatedCollector)
 {
     const QPointer<HistoryController> guard(this);
     cancelCheckAll();
-    if (guard)
+    if (!guard.isNull())
         Q_EMIT toastRequested(outdatedCollector
             ? tr("当前后台服务不支持勾选全部。已保留现有勾选，请更新软件后重试。")
             : tr("暂时读不到全部记录，没有改动勾选，请稍后再试。"));
@@ -687,7 +687,7 @@ QString HistoryController::checkedMigrationSource() const
 {
     if (m_checkedRuns.isEmpty())
         return {};
-    const QString region = m_checkedRuns.cbegin()->value(QStringLiteral("region")).toString(QStringLiteral("UNKNOWN"));
+    QString region = m_checkedRuns.cbegin()->value(QStringLiteral("region")).toString(QStringLiteral("UNKNOWN"));
     for (const QJsonObject &run : m_checkedRuns) {
         const QString source = run.value(QStringLiteral("source")).toString();
         if ((source != QLatin1String("MANUAL") && source != QLatin1String("IMPORT"))
@@ -727,10 +727,12 @@ void HistoryController::previewRegionMigration(const QString &region, int profil
     if (!large)
         payload.insert(QStringLiteral("runs"), targets);
     Q_EMIT regionMigrationChanged();
-    BackendReply *reply = large
-        ? m_backend->requestWithHistorySelection(QStringLiteral("PreviewRunRegionMigration"),
-                                                IBackend::prepareHistorySelection(std::move(payload), targets))
-        : m_backend->request(QStringLiteral("PreviewRunRegionMigration"), payload);
+    BackendReply *reply = nullptr;
+    if (large)
+        reply = m_backend->requestWithHistorySelection(QStringLiteral("PreviewRunRegionMigration"),
+                                                       IBackend::prepareHistorySelection(std::move(payload), targets));
+    else
+        reply = m_backend->request(QStringLiteral("PreviewRunRegionMigration"), payload);
     const QPointer<BackendReply> guard(reply);
     // Counted until answered, whichever generation it belongs to: a preview cleared
     // or replaced here still runs to the end on the Collector (audit 2026-12-02, X1).
@@ -791,7 +793,7 @@ void HistoryController::sendCheckedBatch(const QString &action, int profileId, c
     QJsonObject payload = IBackend::batchMutationPayload(action, targets, reason, profileId, migration);
     std::optional<IBackend::StagedHistoryRequest> staged;
     if (large)
-        staged = IBackend::prepareHistorySelection(std::move(payload), targets);
+        staged = IBackend::prepareHistorySelection(std::exchange(payload, QJsonObject{}), targets);
     const auto &actionPayload = staged ? staged->payload : payload;
     const QString requestId = requestIdFor(m_unansweredBatch,
         QJsonDocument(actionPayload).toJson(QJsonDocument::Compact));

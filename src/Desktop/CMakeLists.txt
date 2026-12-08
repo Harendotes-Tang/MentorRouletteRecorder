@@ -237,10 +237,12 @@ set(MR_CPP_SOURCES
     cpp/ImportRecordsController.h
     cpp/ImportPreviewClient.cpp
     cpp/ImportPreviewClient.h
+    cpp/ImportReplyValidation.h
     cpp/ScreenshotImportStaging.cpp
     cpp/ScreenshotImportStaging.h
     cpp/OfflineOcrEngine.cpp
     cpp/OfflineOcrEngine.h
+    cpp/OcrImageSnapshot.h
     cpp/ScreenshotImportParser.cpp
     cpp/ScreenshotImportParser.h
     cpp/ScreenshotRowLayout.cpp
@@ -626,6 +628,7 @@ qt_add_resources(MentorRecorderDesktopLib "mr_icons"
         ${MR_ICON_STATUSES}
         resources/icons/manifest.json
         resources/icons/statuses.json
+        resources/status-terms.json
         resources/icons/content_types.json
         resources/icons/roles/manifest.json)
 

@@ -5,7 +5,7 @@ using Machina.Infrastructure;
 
 namespace MentorRecorder.Collector.Capture;
 
-/// <summary>Each owned full tuple has separate inbound/outbound Machina IP, TCP and bundle state.</summary>
+/// <summary>Each owned TCP stream has separate inbound and outbound Machina IP, TCP and bundle state.</summary>
 internal sealed class FirstPacketDecoder : IFirstPacketDecoder
 {
     private readonly Chain _inbound, _outbound;

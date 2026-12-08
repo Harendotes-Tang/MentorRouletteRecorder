@@ -46,6 +46,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <utility>
 
 namespace {
 
@@ -583,7 +584,8 @@ void SpeechTests::controller_olderCollectorHidesOnlineSpeech()
     QVERIFY(!speech.supported());
     QVERIFY(!speech.available());
     QVERIFY(speech.voiceRows(settings.ttsVoice()).isEmpty());
-    for (const QVariant &row : tts.voices())
+    const QVariantList voices = tts.voices();
+    for (const QVariant &row : voices)
         QVERIFY(row.toMap().value(QStringLiteral("group")).toString() != QLatin1String("online"));
     QVERIFY(!tts.voiceId().startsWith(QStringLiteral("azure:")));
 
@@ -731,7 +733,7 @@ void SpeechTests::controller_retriesAVoiceSyncTheCollectorCouldNotTake()
     QTRY_COMPARE(backend.countOf(update), 2);
     QTRY_VERIFY(!speech.busy());
     const QJsonObject yunxi{{QStringLiteral("voice"), QStringLiteral("zh-CN-YunxiNeural")}};
-    QCOMPARE(backend.payloadsOf(update).last(), yunxi);
+    QCOMPARE(backend.payloadsOf(update).constLast(), yunxi);
     // Synced now: a further reload sends nothing.
     speech.refresh();
     QTRY_VERIFY(!speech.busy());
@@ -852,7 +854,8 @@ void SpeechTests::mock_writesASilentWaveIntoTtsCache()
         });
     QTRY_VERIFY(!first.isEmpty());
     const QString path = first.value(QStringLiteral("audio_path")).toString();
-    QVERIFY2(QFileInfo(path).fileName().contains(QRegularExpression(QStringLiteral("^[0-9a-f]{64}\\.wav$"))),
+    static const QRegularExpression cacheFileName(QStringLiteral("^[0-9a-f]{64}\\.wav$"));
+    QVERIFY2(QFileInfo(path).fileName().contains(cacheFileName),
              qPrintable(path));
     QCOMPARE(first.value(QStringLiteral("from_cache")).toBool(), false);
     QCOMPARE(first.value(QStringLiteral("provider")).toString(), QStringLiteral("azure"));
@@ -969,7 +972,7 @@ void SpeechTests::routing_failureFallsBackWithOneToastPerCode()
     for (const char *text : {"a", "b", "c", "d", "e"})
         f.say(QString::fromLatin1(text));
     QTRY_COMPARE(f.routes.size(), 5);
-    for (const QString &line : f.routes)
+    for (const QString &line : std::as_const(f.routes))
         QVERIFY2(line.endsWith(QStringLiteral("|local")), qPrintable(line));
     QCOMPARE(f.fallbacks, (QStringList{QStringLiteral("ERR_SPEECH_NETWORK"), QStringLiteral("ERR_SPEECH_NETWORK"),
                                        QStringLiteral("ERR_SPEECH_NETWORK"), QStringLiteral("ERR_SPEECH_AUTH"),
@@ -1010,7 +1013,7 @@ void SpeechTests::routing_refusesFilesOutsideTheCache()
     for (int index = 0; index < refused.size(); ++index)
         f.say(QString::number(index));
     QTRY_COMPARE(f.routes.size(), refused.size());
-    for (const QString &line : f.routes)
+    for (const QString &line : std::as_const(f.routes))
         QVERIFY2(line.endsWith(QStringLiteral("|local")), qPrintable(line));
     QVERIFY(f.player->played.isEmpty());
     QCOMPARE(f.fallbacks.size(), refused.size());
@@ -1108,7 +1111,7 @@ void SpeechTests::routing_neverDropsAnAnnouncement()
     }
     QTRY_COMPARE_WITH_TIMEOUT(f.routes.size(), 6, 5000);
     QStringList spoken;
-    for (const QString &line : f.routes)
+    for (const QString &line : std::as_const(f.routes))
         spoken.append(line.section(QLatin1Char('|'), 1, 1));
     QCOMPARE(spoken, expected);
     QCOMPARE(f.routes.constFirst().section(QLatin1Char('|'), 2), QStringLiteral("online"));
@@ -1394,7 +1397,8 @@ void SpeechTests::voices_mergeLocalAndOnlineRows()
     QTRY_VERIFY(!f.tts.voices().isEmpty());
     QStringList ids;
     QVariantMap xiaoxiao;
-    for (const QVariant &row : f.tts.voices()) {
+    const QVariantList voices = f.tts.voices();
+    for (const QVariant &row : voices) {
         const QVariantMap map = row.toMap();
         ids.append(map.value(QStringLiteral("id")).toString());
         if (map.value(QStringLiteral("id")) == QLatin1String("azure:zh-CN-XiaoxiaoNeural"))

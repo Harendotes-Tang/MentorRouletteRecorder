@@ -45,6 +45,9 @@ public sealed record DecodedMessage(
     /// <summary>Target actor of the segment header, under the same rule.</summary>
     public uint TargetActor { get; init; }
 
+    /// <summary>Shared lifetime of the live TCP stream, held through queueing and replay.</summary>
+    internal DecodedTcpStream? TcpStream { get; init; }
+
     /// <summary>Decode-error count in the live capture when this observation was queued.</summary>
     internal long PreviousDecodeErrors { get; set; }
 
@@ -55,4 +58,13 @@ public sealed record DecodedMessage(
     public override string ToString() => string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
         $"DecodedMessage {{ Direction = {Direction}, SegmentType = {SegmentType}, Opcode = 0x{Opcode:x4}, PayloadLength = {Payload.Length} }}");
+}
+
+/// <summary>Opaque identity of one TCP stream, shared by its decoder and every observation it produced.</summary>
+/// <param name="key">Unique key of this stream's generation.</param>
+/// <param name="tupleKey">Session-salted key for enforcing the cumulative TCP tuple quota.</param>
+internal sealed class DecodedTcpStream(string key, string tupleKey)
+{
+    internal string Key { get; } = key;
+    internal string TupleKey { get; } = tupleKey;
 }

@@ -216,7 +216,7 @@ void TranslatedLayoutTests::communityNamesAndExplanationsStayReadable()
                   .arg(scope->property("hoverEnabled").toBool()).arg(tip->property("text").toString());
         if (!tip->property("visible").toBool()) {
             nudge = !nudge;
-            QTest::mouseMove(scene.mainWindow(), scope->mapToScene(QPointF(scope->width() / 2 + (nudge ? 1 : 0),
+            QTest::mouseMove(scene.mainWindow(), scope->mapToScene(QPointF((scope->width() / 2) + (nudge ? 1 : 0),
                                                                            scope->height() / 2)).toPoint());
             return false;
         }
@@ -233,14 +233,14 @@ void TranslatedLayoutTests::communityNamesAndExplanationsStayReadable()
     auto *menu = insert->property("menu").value<QObject *>();
     QVERIFY(menu);
     QTRY_VERIFY(menu->property("opened").toBool());
-    auto *menuItem = menu->property("contentItem").value<QQuickItem *>();
-    QVERIFY(menuItem);
+    auto *menuFrame = menu->property("contentItem").value<QQuickItem *>();
+    QVERIFY(menuFrame);
     for (const char *key : {"party", "echo", "sound", "wait", "target"}) {
         auto *sub = scene.item(QStringLiteral("actionMenuSub_") + QLatin1String(key), true);
         QVERIFY2(sub, key);
         QVERIFY2(!sub->property("truncated").toBool(), key);
         QTRY_VERIFY2(sub->height() + 0.5 >= sub->property("contentHeight").toReal(), key);
-        QTRY_VERIFY2(boundsIn(sub, menuItem).right() <= menuItem->width() + 0.5, key);
+        QTRY_VERIFY2(boundsIn(sub, menuFrame).right() <= menuFrame->width() + 0.5, key);
     }
     // "Change the number (1–16) for a different sound" no longer fits one line of the menu.
     QVERIFY(scene.item(QStringLiteral("actionMenuSub_sound"), true)->property("lineCount").toInt() >= 2);
@@ -301,14 +301,22 @@ void TranslatedLayoutTests::overviewAchievementCardStaysCompact()
     scene.language.setLanguage(language);
 
     QQuickItem *title = nullptr;
-    QTRY_VERIFY((title = scene.item(QStringLiteral("achievementKicker_CNLabel"), true)) != nullptr);
+    const auto findTitle = [&] {
+        title = scene.item(QStringLiteral("achievementKicker_CNLabel"), true);
+        return title != nullptr;
+    };
+    QTRY_VERIFY(findTitle());
     QTRY_VERIFY(title->width() > 0 && !title->property("text").toString().isEmpty());
     QTRY_VERIFY2(!title->property("truncated").toBool() && title->property("lineCount").toInt() == 1,
                  qPrintable(QStringLiteral("%1: %2 lines in %3 px").arg(title->property("text").toString())
                                 .arg(title->property("lineCount").toInt()).arg(title->width())));
 
     QQuickItem *body = nullptr;
-    QTRY_VERIFY((body = scene.item(QStringLiteral("characterIdentityBody_CN"), true)) != nullptr);
+    const auto findBody = [&] {
+        body = scene.item(QStringLiteral("characterIdentityBody_CN"), true);
+        return body != nullptr;
+    };
+    QTRY_VERIFY(findBody());
     // 日本語 keeps its longer sentence (five lines); it was not part of the English round.
     const int lines = language == QLatin1String("ja") ? 5 : 3;
     QTRY_VERIFY2(body->width() > 0 && body->property("lineCount").toInt() <= lines,
@@ -347,7 +355,11 @@ void TranslatedLayoutTests::captureToolNamesWrap()
     for (const char *row : {"calibrationEvidenceRow", "templateObservationGuideRow", "identityEvidenceRow",
                             "exportDiagnosticsRow"}) {
         QQuickItem *label = nullptr;
-        QTRY_VERIFY2((label = scene.item(QLatin1String(row) + QStringLiteral("Label"), true)) != nullptr, row);
+        const auto findLabel = [&] {
+            label = scene.item(QLatin1String(row) + QStringLiteral("Label"), true);
+            return label != nullptr;
+        };
+        QTRY_VERIFY2(findLabel(), row);
         QTRY_VERIFY2(label->width() > 0, row);
         QVERIFY2(!label->property("truncated").toBool(), row);
         QTRY_VERIFY2(label->height() + 0.5 >= label->property("contentHeight").toReal(), row);

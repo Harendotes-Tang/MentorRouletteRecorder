@@ -889,7 +889,7 @@ QString AppController::captureHealthText() const
     const bool decodeFailed = captureSilent();
     if (!captureMidstreamSuspected() && !m_recording->silent() && !decodeFailed)
         return {};
-    const QString hint = captureHint();
+    QString hint = captureHint();
     if (!hint.isEmpty())
         return hint;
     if (m_recording->silent())
@@ -1382,8 +1382,8 @@ void AppController::probeRecordedRegions(int attempt)
         return;
     static const QStringList kRegions{QStringLiteral("CN"), QStringLiteral("TC"), QStringLiteral("GLOBAL"),
                                       QStringLiteral("UNKNOWN")};
-    struct Probe { QStringList recorded; int remaining; bool failed = false; };
-    const auto probe = std::make_shared<Probe>(Probe{{}, static_cast<int>(kRegions.size())});
+    struct Probe { QStringList recorded; int remaining = 0; bool failed = false; };
+    const auto probe = std::make_shared<Probe>(Probe{.recorded = {}, .remaining = static_cast<int>(kRegions.size())});
     const quint64 generation = ++m_recordedRegionsProbe;
     for (const QString &region : kRegions) {
         m_backend->queryRuns(QJsonObject{{QStringLiteral("region"), region}}, 1, 1)->whenDone(this,
@@ -2701,7 +2701,7 @@ QString AppController::feedbackEmail() const
     return QStringLiteral("mentorrecorder@gmail.com");
 }
 
-bool AppController::openFeedbackEmail()
+bool AppController::openFeedbackEmail() const
 {
     QUrl url(QStringLiteral("mailto:") + feedbackEmail());
     QUrlQuery query;

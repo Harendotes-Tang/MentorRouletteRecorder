@@ -34,6 +34,7 @@
 #include <QTest>
 #include <QVariantList>
 #include <QVariantMap>
+#include <utility>
 
 namespace {
 
@@ -99,6 +100,7 @@ struct ImageFiles {
 };
 
 /// The wizard, with NoteImages pointed at a temp root.
+// NOLINTNEXTLINE(misc-multiple-inheritance): base-from-member, so the store is built before and destroyed after the dialog.
 struct DialogFixture : ImageFiles, EditRunDialogFixture {
     DialogFixture() { imageStore = &files.store; }
 
@@ -256,7 +258,7 @@ private Q_SLOTS:
         StoreFixture fixture;
         const QString existing = fixture.picture(QStringLiteral("existing.png"));
         QVERIFY(fixture.store.addFile(kRunId(), existing).value(QStringLiteral("ok")).toBool());
-        const QString stored = fixture.store.imagesFor(kRunId()).first().toMap()
+        const QString stored = fixture.store.imagesFor(kRunId()).constFirst().toMap()
                                    .value(QStringLiteral("path")).toString();
         const QString damaged = fixture.picture(QStringLiteral("truncated.png"));
         QFile file(damaged);
@@ -296,7 +298,7 @@ private Q_SLOTS:
         const QStringList stored = names(rows);
         QVERIFY2(stored.at(0).endsWith(QStringLiteral("-01.png")), qPrintable(stored.at(0)));
         QVERIFY2(stored.at(1).endsWith(QStringLiteral("-02.jpg")), qPrintable(stored.at(1)));
-        for (const QVariant &row : rows) {
+        for (const QVariant &row : std::as_const(rows)) {
             const QVariantMap map = row.toMap();
             const QString path = map.value(QStringLiteral("path")).toString();
             QVERIFY2(path.startsWith(fixture.runDir() + QLatin1Char('/')), qPrintable(path));
@@ -390,7 +392,8 @@ private Q_SLOTS:
         QCOMPARE(stored.size(), image.size());
         QCOMPARE(stored.pixelColor(0, 0), image.pixelColor(0, 0));
         // The run owns only the committed copy; the bounded conversion file is gone.
-        for (const QString &source : result.value(QStringLiteral("added")).toStringList())
+        const QStringList added = result.value(QStringLiteral("added")).toStringList();
+        for (const QString &source : added)
             QVERIFY(!QFileInfo::exists(source));
     }
 
@@ -531,7 +534,7 @@ private Q_SLOTS:
         QCOMPARE(fixture.store.imagesFor(kRunId()).size(), 1);
 
         const QString stored =
-            fixture.store.imagesFor(kRunId()).first().toMap().value(QStringLiteral("path")).toString();
+            fixture.store.imagesFor(kRunId()).constFirst().toMap().value(QStringLiteral("path")).toString();
         result = fixture.store.removeOne(kRunId(), fixture.pictures.path() + QStringLiteral("/shot.png"));
         QVERIFY(!result.value(QStringLiteral("ok")).toBool());
         QVERIFY(QFileInfo::exists(shot));
@@ -561,7 +564,7 @@ private Q_SLOTS:
 
         // A removal in the same commit frees the slot.
         const QString oldest =
-            fixture.store.imagesFor(kRunId()).first().toMap().value(QStringLiteral("path")).toString();
+            fixture.store.imagesFor(kRunId()).constFirst().toMap().value(QStringLiteral("path")).toString();
         result = fixture.store.commit(kRunId(), {extra}, {oldest});
         QVERIFY2(result.value(QStringLiteral("ok")).toBool(),
                  qPrintable(result.value(QStringLiteral("error")).toString()));
@@ -686,7 +689,7 @@ private Q_SLOTS:
         // A removal queued in the wizard whose file is then deleted elsewhere is
         // no longer a change to save.
         QVERIFY(QMetaObject::invokeMethod(dialog, "unstageNoteImage",
-                                          Q_ARG(QVariant, QVariant(fixture.rows().first().toMap()))));
+                                          Q_ARG(QVariant, QVariant(fixture.rows().constFirst().toMap()))));
         QVERIFY(dialog->property("imagesDirty").toBool());
         QVERIFY(fixture.files.store.removeOne(kRunId(), goneTwo).value(QStringLiteral("ok")).toBool());
         QVERIFY(fixture.rows().isEmpty());
@@ -695,7 +698,7 @@ private Q_SLOTS:
         // Added elsewhere: shown here too, as an existing image, not a pending one.
         QVERIFY(fixture.files.store.addFile(kRunId(), first).value(QStringLiteral("ok")).toBool());
         QCOMPARE(fixture.rows().size(), 1);
-        QVERIFY(!fixture.rows().first().toMap().value(QStringLiteral("pending")).toBool());
+        QVERIFY(!fixture.rows().constFirst().toMap().value(QStringLiteral("pending")).toBool());
 
         // A closed dialog does not follow; reopening reads the folder afresh anyway.
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
@@ -770,7 +773,7 @@ private Q_SLOTS:
         QVERIFY(dialog->property("errorText").toString().isEmpty());
         QVERIFY(dialog->property("imagesDirty").toBool());
         QCOMPARE(fixture.rows().size(), 2);
-        QVERIFY(fixture.rows().first().toMap().value(QStringLiteral("pending")).toBool());
+        QVERIFY(fixture.rows().constFirst().toMap().value(QStringLiteral("pending")).toBool());
         QVERIFY(!QDir(fixture.files.runDir()).exists());
         QTRY_VERIFY(fixture.item(QStringLiteral("saveRunButton"))->isEnabled());
 
@@ -807,8 +810,8 @@ private Q_SLOTS:
         // Reopened: the two are existing images now; removing one and saving deletes it.
         QVERIFY(fixture.openForRun());
         QCOMPARE(fixture.rows().size(), 2);
-        QVERIFY(!fixture.rows().first().toMap().value(QStringLiteral("pending")).toBool());
-        const QVariantMap doomed = fixture.rows().first().toMap();
+        QVERIFY(!fixture.rows().constFirst().toMap().value(QStringLiteral("pending")).toBool());
+        const QVariantMap doomed = fixture.rows().constFirst().toMap();
         QVERIFY(QMetaObject::invokeMethod(dialog, "unstageNoteImage", Q_ARG(QVariant, QVariant(doomed))));
         QCOMPARE(fixture.rows().size(), 1);
         QVERIFY(dialog->property("imagesDirty").toBool());
@@ -970,7 +973,7 @@ private Q_SLOTS:
         QVERIFY(fixture.submit());
         QCOMPARE(creations.count() + corrections.count(), 1);
         QVERIFY(dialog->property("visible").toBool());
-        const QVariantMap pending = fixture.rows().first().toMap();
+        const QVariantMap pending = fixture.rows().constFirst().toMap();
         QVERIFY(QMetaObject::invokeMethod(dialog, "unstageNoteImage", Q_ARG(QVariant, QVariant(pending))));
         QVERIFY(!dialog->property("imagesDirty").toBool());
         QVERIFY(save->property("enabled").toBool());

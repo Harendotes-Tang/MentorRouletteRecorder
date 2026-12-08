@@ -51,36 +51,51 @@ internal sealed class CommunityHttp
     // mirror is asked as well and whichever delivers the file first is used.
     private static readonly TimeSpan SlowAfter = TimeSpan.FromSeconds(3);
 
+    internal delegate Task<byte[]?> StartPublicationRequest(Func<Task<byte[]?>> send);
+
+    internal delegate Task<byte[]?> PublicationFetcher(string revision, string file, int maxBytes,
+        Func<byte[], bool> accept, CancellationToken cancellationToken, StartPublicationRequest startRequest);
+
     internal static Task<byte[]?> GetPublicationAsync(string revision, string file, int maxBytes,
-        Func<byte[], bool> accept, CancellationToken cancellationToken) =>
+        Func<byte[], bool> accept, CancellationToken cancellationToken, StartPublicationRequest startRequest) =>
         GetPublicationAsync(revision, file,
             (url, token) => SendAsync(HttpMethod.Get, url, null, null, maxBytes, token), SlowAfter, cancellationToken,
-            accept);
+            accept, startRequest);
 
     /// <summary>
     /// Returns the file, or null only when both GitHub and the mirror report it missing. A reply
     /// that <paramref name="accept"/> refuses, or that is over the size limit, does not decide: the
     /// other source is awaited, and only when neither delivers a usable file is the refused reply
     /// returned (or the size error thrown) so that the caller reports it.
+    /// When specified, <paramref name="startRequest"/> invokes each send under the caller's current permission.
     /// </summary>
     internal static async Task<byte[]?> GetPublicationAsync(string revision, string file,
         Func<string, CancellationToken, Task<byte[]?>> send, TimeSpan slowAfter, CancellationToken cancellationToken,
-        Func<byte[], bool>? accept = null)
+        Func<byte[], bool>? accept = null, StartPublicationRequest? startRequest = null)
     {
         // Raw GitHub and GitCode receive only a fixed path and a ref. The same download path
         // never accepts an authorization token even if user authentication is active.
         var path = "community/v1/" + file;
         using var abandoned = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task<byte[]?> Start(string url)
+        {
+            Task<byte[]?> Send()
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return send(url, abandoned.Token);
+            }
+            return startRequest is null ? Send() : startRequest(Send);
+        }
+
         try
         {
-            var github = send($"{RawRoot}{revision}/{path}", abandoned.Token);
+            var github = Start($"{RawRoot}{revision}/{path}");
             Task<byte[]?>? mirror = null;
-            Task<byte[]?> Mirror() => mirror ??= send($"{MirrorRoot}{path}?ref={revision}", abandoned.Token);
+            Task<byte[]?> Mirror() => mirror ??= Start($"{MirrorRoot}{path}?ref={revision}");
 
             var first = github;
             if (await Task.WhenAny(github, Task.Delay(slowAfter, abandoned.Token)).ConfigureAwait(false) != github)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 first = await Task.WhenAny(github, Mirror()).ConfigureAwait(false);
             }
             var reply = await Outcome(first, accept, cancellationToken).ConfigureAwait(false);
@@ -138,6 +153,7 @@ internal sealed class CommunityHttp
     private static async Task<byte[]?> SendAsync(HttpMethod method, string url, string? token, HttpContent? content,
         int maxBytes, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
         using var request = new HttpRequestMessage(method, url) { Content = content };

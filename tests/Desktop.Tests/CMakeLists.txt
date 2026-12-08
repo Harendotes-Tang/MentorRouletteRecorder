@@ -280,10 +280,10 @@ endforeach()
 # ImportImageOrientation exercises real EXIF-oriented image pixels in the production QML.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopImportTests
-    SUITES ImportRecordsController RegionalImport ScreenshotImportParser OfflineOcrEngine JobIconClassifier ImportImageOrientation
+    SUITES ImportRecordsController ImportRecordsDialog RegionalImport ScreenshotImportParser OfflineOcrEngine JobIconClassifier ImportImageOrientation
            ImportPreviewClient ScreenshotImportStaging
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
-foreach(suite IN ITEMS ImportRecordsController RegionalImport ScreenshotImportParser OfflineOcrEngine JobIconClassifier
+foreach(suite IN ITEMS ImportRecordsController ImportRecordsDialog RegionalImport ScreenshotImportParser OfflineOcrEngine JobIconClassifier
                        ImportPreviewClient ScreenshotImportStaging)
     mr_desktop_suite_test(MentorRecorderDesktopImportTests ${suite})
     set_tests_properties(MentorRecorder${suite} PROPERTIES ENVIRONMENT "${MR_DESKTOP_ISOLATED_ENVIRONMENT}")

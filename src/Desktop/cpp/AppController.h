@@ -664,6 +664,9 @@ public:
     void applyFormalCaptureStatus(const QVariantMap &capture) override;
     quint64 formalCaptureRevision() const override;
 
+    Q_INVOKABLE QString feedbackEmail() const;
+    Q_INVOKABLE bool openFeedbackEmail() const;
+
 public Q_SLOTS:
     // Also the two Host members QML calls directly.
     void refreshStatus() override;
@@ -825,8 +828,6 @@ public Q_SLOTS:
     /// Open the Npcap website or the project's issue templates in the system browser.
     Q_INVOKABLE void openNpcapWebsite();
     Q_INVOKABLE void openFeedbackPage();
-    QString feedbackEmail() const;
-    Q_INVOKABLE bool openFeedbackEmail();
     /// One GetCaptureStatus, adopted into the collector status: what a
     /// calibration_changed event, or a shared-calibration request that changed
     /// state, costs. Never a run query, a statistics refresh or an announcement.

@@ -78,10 +78,15 @@ ApplicationWindow {
             : "");
         component.setData(source, QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         if (!root)
             return false;
+        if (!QTest::qWaitFor([this] { return !controller.recovery()->databaseKey().isEmpty(); }, 3000)) {
+            errors += QStringLiteral("Mock database identity was not reported.\n");
+            return false;
+        }
 
         auto *edit = dialog();
         edit->setProperty("dutyOptions", QVariantList{duty(70, QStringLiteral("伊库拉尔堡垒")),
@@ -188,7 +193,8 @@ ApplicationWindow {
     QVariantList visibleIds() const
     {
         QVariantList ids;
-        for (const QVariant &row : mrtest::qmlList(dialog()->property("visibleDuties")))
+        const QVariantList duties = mrtest::qmlList(dialog()->property("visibleDuties"));
+        for (const QVariant &row : duties)
             ids.append(mrtest::qmlMap(row).value(QStringLiteral("content_id")).toInt());
         return ids;
     }

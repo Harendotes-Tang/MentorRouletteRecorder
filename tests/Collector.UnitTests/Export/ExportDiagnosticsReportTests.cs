@@ -83,28 +83,12 @@ public sealed class ExportDiagnosticsReportTests : IDisposable
         Assert.Equal(new FileInfo(expected).Length, result.ByteCount);
     }
 
-    [Fact]
-    public void ReplacesAnEarlierReportOfItsOwnGeneratedName()
+    [Theory]
+    [InlineData("diag.json")]
+    [InlineData("diag_20260904_1345.json")]
+    public void RefusesToReplaceAnExplicitFileWithoutPermission(string name)
     {
-        // A report is a fresh observation, so replacing an older file the exporter itself
-        // named is the expected behaviour rather than a conflict the user has to resolve.
-        // Only that name, though: see RefusesToReplaceAFileItDidNotName.
-        var target = _directory.Combine("diag_20260904_1345.json");
-        File.WriteAllText(target, "stale");
-
-        var result = NewExport().Write(Loaded(), "0.1.0", target);
-
-        Assert.Equal(target, result.TargetPath);
-        Assert.DoesNotContain("stale", File.ReadAllText(target), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void RefusesToReplaceAFileItDidNotName()
-    {
-        // "diag.json" is a name a person would plausibly choose, and it is not one this
-        // exporter produces. Replacing it unasked is how a diagnostics report ends up
-        // destroying something the user cannot get back (review finding H3).
-        var target = _directory.Combine("diag.json");
+        var target = _directory.Combine(name);
         File.WriteAllText(target, "stale");
 
         var failure = Assert.Throws<CollectorException>(
@@ -114,10 +98,12 @@ public sealed class ExportDiagnosticsReportTests : IDisposable
         Assert.Equal("stale", File.ReadAllText(target));
     }
 
-    [Fact]
-    public void AnExplicitOverwriteIsHonoured()
+    [Theory]
+    [InlineData("thesis.docx")]
+    [InlineData("diag_20260904_1345.json")]
+    public void AnExplicitOverwriteIsHonoured(string name)
     {
-        var thesis = _directory.Combine("thesis.docx");
+        var thesis = _directory.Combine(name);
         File.WriteAllText(thesis, "十年心血");
 
         var result = NewExport().Write(Loaded(), "0.2.2", thesis, overwrite: true);
@@ -126,18 +112,23 @@ public sealed class ExportDiagnosticsReportTests : IDisposable
         Assert.NotEqual("十年心血", File.ReadAllText(thesis));
     }
 
-    [Fact]
-    public void TheExportersOwnGeneratedNameIsStillReplacedInPlace()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheExportersOwnGeneratedNameIsStillReplacedInPlace(bool namedDirectory)
     {
         // A report is a fresh observation each time. Two reports in the same minute resolve to
         // the same generated name, and refusing the second would be an error the user cannot
         // act on.
         var export = NewExport();
-        var first = export.Write(Loaded(), "0.2.2", _directory.Path);
-        var second = export.Write(Loaded(), "0.2.2", _directory.Path);
+        var target = namedDirectory ? _directory.Path : null;
+        var first = export.Write(Loaded(), "0.2.2", target);
+        File.WriteAllText(first.TargetPath, "stale");
+        var second = export.Write(Loaded(), "0.2.2", target);
 
         Assert.Equal(first.TargetPath, second.TargetPath);
         Assert.StartsWith(DiagnosticsReportExport.FileNamePrefix, Path.GetFileName(second.TargetPath), StringComparison.Ordinal);
+        Assert.NotEqual("stale", File.ReadAllText(second.TargetPath));
     }
 
     [Fact]

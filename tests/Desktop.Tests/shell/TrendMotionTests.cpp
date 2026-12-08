@@ -205,7 +205,8 @@ QList<QRectF> shapesIn(const QList<QRectF> &bars, const QRectF &plot)
 QList<QRectF> layerShapes(QQuickItem *chart)
 {
     QList<QRectF> bars;
-    for (const QQuickItem *bar : layerBars(chart))
+    const auto chartBars = layerBars(chart);
+    for (const QQuickItem *bar : chartBars)
         bars.append(sceneRect(bar));
     return shapesIn(bars, sceneRect(motionLayer(chart)));
 }
@@ -479,16 +480,16 @@ void TrendMotionTests::trendSwitchLeavesEveryBarAtRest()
     const QList<Change> changes{
         // 日 -> 周: the twenty days that have a bar, and the four such weeks the
         // day window did not reach, which come in from the left.
-        {buckets(QStringLiteral("week"), weekCounts()), QStringLiteral("merge"), 24},
+        {.series = buckets(QStringLiteral("week"), weekCounts()), .phase = QStringLiteral("merge"), .movingBars = 24},
         // 周 -> 日: the same twenty days, and the four weeks that leave.
-        {days, QStringLiteral("split"), 24},
+        {.series = days, .phase = QStringLiteral("split"), .movingBars = 24},
         // 30 天 -> 7 天 keeps the slot length: the last seven days widen, the
         // rest leave. Six of the seven and fourteen of the rest have a bar.
-        {buckets(QStringLiteral("day"), dayCounts().mid(23)), QStringLiteral("zoom"), 20},
+        {.series = buckets(QStringLiteral("day"), dayCounts().mid(23)), .phase = QStringLiteral("zoom"), .movingBars = 20},
         // 7 天 -> 30 天: the seven narrow, the others come in.
-        {days, QStringLiteral("zoom"), 20},
+        {.series = days, .phase = QStringLiteral("zoom"), .movingBars = 20},
         // Same slots, new counts and a new axis maximum: only the heights move.
-        {changedDays, QStringLiteral("height"), 20},
+        {.series = changedDays, .phase = QStringLiteral("height"), .movingBars = 20},
     };
     for (const Change &change : changes) {
         switchAndVerifyEnds(chart, change.series, change.phase, change.movingBars);
@@ -661,11 +662,11 @@ void TrendMotionTests::interruptedTrendSwitchGoesOnFromTheFrameOnScreen()
         QVariantList to;
     };
     const QList<Case> cases{
-        {"日 -> 周, back to 日 mid-merge", days, weeks, days},
-        {"日 -> 周, on to 月 mid-merge", days, weeks, months},
-        {"周 -> 日, back to 周 mid-split", weeks, days, weeks},
+        {.what = "日 -> 周, back to 日 mid-merge", .from = days, .via = weeks, .to = days},
+        {.what = "日 -> 周, on to 月 mid-merge", .from = days, .via = weeks, .to = months},
+        {.what = "周 -> 日, back to 周 mid-split", .from = weeks, .via = days, .to = weeks},
         // The bars on screen still stand for weeks: each splits into its days.
-        {"月 -> 周, on to 日 mid-split", months, weeks, days},
+        {.what = "月 -> 周, on to 日 mid-split", .from = months, .via = weeks, .to = days},
     };
     for (const Case &item : cases) {
         // On a loaded machine one late frame can skip the first motion; try again then.

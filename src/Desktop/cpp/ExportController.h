@@ -54,11 +54,12 @@ public:
     /// on a modal dialog.
     void setTargetOverride(const QString &directory);
     QString targetOverride() const { return m_targetOverride; }
-    /// Test seam: stands in for the save dialog, which has confirmed replacing whatever path
-    /// it returns (\a suggestedPath, \a filter as the dialog gets them; empty is 取消).
-    void setSaveDialogForTesting(std::function<QString(const QString &suggestedPath, const QString &filter)> dialog)
+    /// Test seam: choose a path (empty cancels), then separately confirm replacement if it exists.
+    void setSaveDialogForTesting(std::function<QString(const QString &suggestedPath, const QString &filter)> dialog,
+                                 std::function<bool(const QString &path)> confirmReplace = {})
     {
         m_saveDialog = std::move(dialog);
+        m_confirmReplace = std::move(confirmReplace);
     }
 
     /// The filter QueryRuns is currently showing, so an export covers exactly
@@ -125,11 +126,11 @@ Q_SIGNALS:
     void integrityCheckChanged();
 
 private:
-    enum class ExportFormat { Csv, Json };
+    enum class ExportFormat : quint8 { Csv, Json };
     void exportRuns(ExportFormat format, const QJsonArray &largeTargets);
 
-    /// The path to write, and in \a confirmedReplace whether the user already agreed to replace a
-    /// file there: the save dialog asks about an existing one; the --export-target folder never did.
+    /// Returns the path or an empty string on cancellation. \a confirmedReplace requires explicit
+    /// approval for an existing file. The --export-target folder always uses atomic creation.
     QString chooseExportPath(const QString &suggestedName, const QString &filter, bool *confirmedReplace);
     /// Sends ExportDiagnosticsReport and toasts the outcome; a request carrying \a desktop that a
     /// Collector older than the section refuses is sent once more without it.
@@ -137,6 +138,7 @@ private:
                                   const QJsonObject &desktop);
 
     std::function<QString(const QString &, const QString &)> m_saveDialog;
+    std::function<bool(const QString &)> m_confirmReplace;
     std::function<QJsonObject()> m_desktopState;
     bool m_backupRunning = false;
 

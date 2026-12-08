@@ -10,6 +10,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 
@@ -17,6 +18,9 @@ Q_LOGGING_CATEGORY(lcStatuses, "mr.icons")
 
 constexpr auto kManifest = ":/resources/icons/statuses.json";
 constexpr auto kIconRoot = ":/resources/icons";
+constexpr auto kTerms = ":/resources/status-terms.json";
+// As statuses.json: a shorter name would match parts of ordinary words.
+constexpr int kMinNameLength = 2;
 
 const QStringList &contentLanguages()
 {
@@ -37,14 +41,16 @@ bool isPlainRelative(const QString &file)
 namespace mr {
 
 StatusCatalog::StatusCatalog()
-    : StatusCatalog(QString::fromLatin1(kManifest), QString::fromLatin1(kIconRoot))
+    : StatusCatalog(QString::fromLatin1(kManifest), QString::fromLatin1(kIconRoot), QString::fromLatin1(kTerms))
 {
 }
 
-StatusCatalog::StatusCatalog(const QString &manifest, const QString &iconRoot)
-    : m_iconRoot(iconRoot)
+StatusCatalog::StatusCatalog(const QString &manifest, QString iconRoot, const QString &terms)
+    : m_iconRoot(std::move(iconRoot))
 {
     load(manifest);
+    if (!terms.isEmpty())
+        loadTerms(terms);
 }
 
 void StatusCatalog::load(const QString &manifest)
@@ -61,9 +67,11 @@ void StatusCatalog::load(const QString &manifest)
         qCWarning(lcStatuses) << manifest << "parse error" << error.errorString();
         return;
     }
-    for (const QJsonValue &value : doc.object().value(QStringLiteral("rows")).toArray()) {
+    const QJsonArray rows = doc.object().value(QStringLiteral("rows")).toArray();
+    for (const auto &value : rows) {
         const QJsonObject row = value.toObject();
         Status status;
+        status.key = row.value(QStringLiteral("key")).toString();
         status.file = row.value(QStringLiteral("file")).toString();
         if (!isPlainRelative(status.file))
             continue;
@@ -74,16 +82,55 @@ void StatusCatalog::load(const QString &manifest)
         const QJsonObject names = row.value(QStringLiteral("names")).toObject();
         for (const QString &language : contentLanguages()) {
             QStringList list;
-            for (const QJsonValue &name : names.value(language).toArray()) {
+            const QJsonArray languageNames = names.value(language).toArray();
+            for (const auto &name : languageNames) {
                 const QString text = name.toString().trimmed();
                 if (!text.isEmpty() && !list.contains(text))
                     list << text;
             }
             if (!list.isEmpty())
                 status.names.insert(language, list);
+            const QJsonArray leftOutNames =
+                row.value(QStringLiteral("left_out_names")).toObject().value(language).toArray();
+            for (const auto &name : leftOutNames)
+                status.leftOut << name.toString().trimmed();
         }
         if (!status.names.isEmpty())
             m_statuses << status;
+    }
+}
+
+void StatusCatalog::loadTerms(const QString &terms)
+{
+    QFile file(terms);
+    if (!file.open(QIODevice::ReadOnly)) {
+        qCWarning(lcStatuses) << "cannot open" << terms;
+        return;
+    }
+    QJsonParseError error{};
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &error);
+    if (error.error != QJsonParseError::NoError) {
+        qCWarning(lcStatuses) << terms << "parse error" << error.errorString();
+        return;
+    }
+    const QJsonObject byKey = doc.object().value(QStringLiteral("statuses")).toObject();
+    for (Status &status : m_statuses) {
+        const QJsonObject entry = byKey.value(status.key).toObject();
+        status.group = entry.value(QStringLiteral("group")).toString();
+        const QJsonObject aliases = entry.value(QStringLiteral("aliases")).toObject();
+        for (const QString &language : contentLanguages()) {
+            QStringList list;
+            const QJsonArray languageAliases = aliases.value(language).toArray();
+            for (const auto &alias : languageAliases) {
+                const QString text = alias.toString().trimmed();
+                // A word the manifest keeps out of matching stays out, whoever lists it.
+                if (text.size() >= kMinNameLength && !status.leftOut.contains(text)
+                    && !status.names.value(language).contains(text) && !list.contains(text))
+                    list << text;
+            }
+            if (!list.isEmpty())
+                status.aliases.insert(language, list);
+        }
     }
 }
 
@@ -113,32 +160,47 @@ QVariantList StatusCatalog::marks(const QString &language) const
     {
         QString name;
         QString source;
-        double ratio;
+        double ratio = 0;
     };
     QList<Mark> found;
     for (const Status &status : m_statuses) {
-        const QStringList names = status.names.value(language);
+        const QStringList names = status.names.value(language) + status.aliases.value(language);
         if (names.isEmpty())
             continue;
         const QString source = sourceFor(status.file);
         if (source.isEmpty())
             continue;
         for (const QString &name : names) {
-            const bool taken = std::any_of(found.cbegin(), found.cend(),
-                                           [&name](const Mark &mark) { return mark.name == name; });
+            const bool taken = std::ranges::any_of(found, [&name](const Mark &mark) { return mark.name == name; });
             if (!taken)
-                found.append({name, source, status.ratio});
+                found.append({.name = name, .source = source, .ratio = status.ratio});
         }
     }
     // Longest first, so 物理受伤加重 is found before 受伤加重.
-    std::stable_sort(found.begin(), found.end(),
-                     [](const Mark &a, const Mark &b) { return a.name.size() > b.name.size(); });
+    std::ranges::stable_sort(found, [](const Mark &a, const Mark &b) { return a.name.size() > b.name.size(); });
     QVariantList out;
     out.reserve(found.size());
-    for (const Mark &mark : found)
+    for (const Mark &mark : std::as_const(found))
         out << QVariantMap{{QStringLiteral("name"), mark.name}, {QStringLiteral("source"), mark.source},
                            {QStringLiteral("ratio"), mark.ratio}};
     m_marks.insert(language, out);
+    return out;
+}
+
+QVariantList StatusCatalog::terms(const QString &language) const
+{
+    QVariantList out;
+    for (const Status &status : m_statuses) {
+        const QStringList names = status.names.value(language);
+        if (names.isEmpty())
+            continue;
+        out << QVariantMap{{QStringLiteral("key"), status.key},
+                           {QStringLiteral("group"), status.group},
+                           {QStringLiteral("name"), names.constFirst()},
+                           {QStringLiteral("aliases"), status.aliases.value(language)},
+                           {QStringLiteral("source"), sourceFor(status.file)},
+                           {QStringLiteral("ratio"), status.ratio}};
+    }
     return out;
 }
 

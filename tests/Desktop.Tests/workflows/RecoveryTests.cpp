@@ -364,7 +364,7 @@ private Q_SLOTS:
         QVERIFY(controller.busy()); QCOMPARE(controller.count(), 0);
         backend.finish(1, {QJsonObject::fromVariantMap(run(QStringLiteral("second"), true))});
         QVERIFY(!controller.busy()); QCOMPARE(controller.count(), 1);
-        QCOMPARE(controller.items().first().toMap().value(QStringLiteral("runId")).toString(), QStringLiteral("second"));
+        QCOMPARE(controller.items().constFirst().toMap().value(QStringLiteral("runId")).toString(), QStringLiteral("second"));
     }
     void freshOpenDetectsChangedNoteAndMissingRecord()
     {
@@ -431,7 +431,7 @@ private Q_SLOTS:
         QCOMPARE(controller.count(), 1);
         controller.requestOpen(QStringLiteral("with-draft")); QTRY_COMPARE(opened.size(), 3);
         QCOMPARE(controller.count(), 1);
-        const auto item = controller.items().first().toMap();
+        const auto item = controller.items().constFirst().toMap();
         QCOMPARE(item.value(QStringLiteral("runId")).toString(), QStringLiteral("with-draft"));
         QVERIFY(!item.value(QStringLiteral("needsReflection")).toBool());
         QVERIFY(item.value(QStringLiteral("hasDraft")).toBool());
@@ -458,7 +458,7 @@ private Q_SLOTS:
         controller.requestOpen(QStringLiteral("still-there")); QTRY_COMPARE(opened.size(), 1);
         QVERIFY(opened.first().at(0).toMap().value(QStringLiteral("recoveryUnavailable")).toBool());
         QCOMPARE(controller.count(), 1);
-        QVERIFY(controller.items().first().toMap().value(QStringLiteral("needsReflection")).toBool());
+        QVERIFY(controller.items().constFirst().toMap().value(QStringLiteral("needsReflection")).toBool());
         // An item that could not be read may still be put away explicitly.
         controller.dismiss(QStringLiteral("still-there"));
         QCOMPARE(controller.count(), 0);
@@ -570,10 +570,10 @@ private Q_SLOTS:
         QCOMPARE(ready.first().at(0).toMap().value(QStringLiteral("run_id")).toString(), QStringLiteral("from-b"));
         QCOMPARE(ready.first().at(1).toString(), QStringLiteral("reflection"));
         QCOMPARE(controller.count(), 1);
-        QCOMPARE(controller.items().first().toMap().value(QStringLiteral("runId")).toString(), QStringLiteral("from-b"));
+        QCOMPARE(controller.items().constFirst().toMap().value(QStringLiteral("runId")).toString(), QStringLiteral("from-b"));
         controller.setDatabasePath(a); QTRY_VERIFY(!controller.busy());
         QCOMPARE(controller.count(), 1);
-        QCOMPARE(controller.items().first().toMap().value(QStringLiteral("runId")).toString(), QStringLiteral("from-a"));
+        QCOMPARE(controller.items().constFirst().toMap().value(QStringLiteral("runId")).toString(), QStringLiteral("from-a"));
     }
     void sameInputMergeDoesNotProvideTokenForDifferentSubmittedFields()
     {

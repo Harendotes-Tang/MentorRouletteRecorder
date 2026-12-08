@@ -5,6 +5,8 @@
 # few members of each group are opted out again, each for a reason a maintainer can revisit:
 #
 #   misc-const-correctness                  hundreds of "could be const" locals; no defect class
+#   misc-anonymous-namespace-in-header      tests/Desktop.Tests/support headers are shared by suites
+#                                           linked into one executable; each suite keeps its own copy
 #   misc-include-cleaner                    Qt's umbrella headers make include-what-you-use noise
 #   misc-non-private-member-variables...    Host/fixture structs are deliberately plain
 #   modernize-use-auto / -trailing-return   style choices this code base did not make
@@ -13,6 +15,8 @@
 #   readability-redundant-access-specifiers a Q_OBJECT class repeats public:/private: around
 #                                           Q_SLOTS / Q_SIGNALS sections by design
 #   readability-magic-numbers / -length     UI geometry and short loop variables
+#   readability-trailing-comma              lists close on the last element's line here; the fix
+#                                           would write `"x",};` 1,500 times over
 #   readability-braces-around-statements    the code base writes single-statement if bodies
 #   readability-implicit-bool-conversion    `if (ptr)` / `if (!list.isEmpty())` are the Qt idiom
 #   cppcoreguidelines-special-member-...    QObject subclasses rely on Q_DISABLE_COPY/QObject
@@ -31,6 +35,7 @@ Checks: >
   cppcoreguidelines-slicing,
   cppcoreguidelines-virtual-class-destructor,
   misc-*,
+  -misc-anonymous-namespace-in-header,
   -misc-const-correctness,
   -misc-include-cleaner,
   -misc-no-recursion,
@@ -52,6 +57,11 @@ Checks: >
   -readability-magic-numbers,
   -readability-named-parameter,
   -readability-redundant-access-specifiers,
+  -readability-trailing-comma,
   -readability-uppercase-literal-suffix
 HeaderFilterRegex: '(src[/\\]Desktop[/\\]cpp|tests[/\\]Desktop\.Tests)[/\\]'
 FormatStyle: none
+CheckOptions:
+  # QVERIFY / QCOMPARE expand to several statements each, so a UI-flow test with a few hundred
+  # assertions passes the default 800 long before it is hard to read.
+  readability-function-size.StatementThreshold: 1000

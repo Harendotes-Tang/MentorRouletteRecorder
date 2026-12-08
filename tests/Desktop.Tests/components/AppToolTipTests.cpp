@@ -131,7 +131,8 @@ Window { width: 420; height: 200; visible: true
     QVERIFY(cutTip->property("cut").toBool());
     QVERIFY(!wholeTip->property("cut").toBool());
     const auto tipOf = [](const QQuickItem *helper) -> QObject * {
-        for (QObject *child : helper->findChildren<QObject *>()) {
+        const QObjectList children = helper->findChildren<QObject *>();
+        for (QObject *child : children) {
             if (child->inherits("QQuickToolTip"))
                 return child;
         }
@@ -185,7 +186,8 @@ ApplicationWindow {
 })", QUrl());
     const std::unique_ptr<QObject> root(component.create());
     QString errors;
-    for (const auto &error : component.errors())
+    const QList<QQmlError> componentErrors = component.errors();
+    for (const auto &error : componentErrors)
         errors += error.toString() + QLatin1Char('\n');
     QVERIFY2(root, qPrintable(errors));
     auto *window = qobject_cast<QQuickWindow *>(root.get());
@@ -242,7 +244,8 @@ Window { width: 360; height: 200; visible: true
     QVERIFY(plain && tipped);
     const auto bubblesOf = [](const QObject *button) {
         QObjectList bubbles;
-        for (QObject *child : button->findChildren<QObject *>())
+        const QObjectList children = button->findChildren<QObject *>();
+        for (QObject *child : children)
             if (child->inherits("QQuickToolTip"))
                 bubbles.append(child);
         return bubbles;

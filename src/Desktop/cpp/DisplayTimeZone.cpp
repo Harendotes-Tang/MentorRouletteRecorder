@@ -154,7 +154,7 @@ QDateTime DisplayTimeZone::fromWallClock(const QDate &day, const QTime &clock)
 {
     if (!day.isValid() || !clock.isValid())
         return {};
-    return QDateTime(day, clock, current());
+    return {day, clock, current()};
 }
 
 QString DisplayTimeZone::offsetText(const QTimeZone &zone, const QDateTime &at)

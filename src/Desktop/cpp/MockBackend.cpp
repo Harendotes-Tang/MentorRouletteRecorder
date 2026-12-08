@@ -483,11 +483,11 @@ MockBackend::MockBackend(QObject *parent)
     generateRuns();
     // Every sample run belongs to its region's own profile, as the schema-14 migration
     // files the records made before profiles existed.
-    for (qsizetype index = 0; index < m_runs.size(); ++index) {
-        QJsonObject run = m_runs.at(index).toObject();
+    for (auto &&entry : m_runs) {
+        QJsonObject run = entry.toObject();
         if (!run.contains(QStringLiteral("profile_id")))
             run.insert(QStringLiteral("profile_id"), ensureCurrentProfile(runRegion(run)));
-        m_runs[index] = run;
+        entry = run;
     }
     stampAllReviewConfirmed();
 }
@@ -538,7 +538,7 @@ void MockBackend::setRecordingFixture(const QString &state)
 QJsonValue MockBackend::validationIdentitySteps() const
 {
     if (!m_validationIdentityProbe)
-        return QJsonValue(QJsonValue::Null);
+        return {QJsonValue::Null};
     QJsonArray steps;
     for (const QString &marker : {QStringLiteral("character_a"), QStringLiteral("character_b"),
                                   QStringLiteral("character_a_again"), QStringLiteral("after_teleport"),
@@ -1218,13 +1218,16 @@ QJsonObject MockBackend::captureStatus() const
     // ERR_NPCAP_MISSING, and behind ERR_BAD_REQUEST the card the 2026-11-03
     // report could not determine. The page words the first code itself and
     // reads the second from here.
-    const CollectorSentence refusal = m_npcapMissing ? collectorSentence("capture.npcap.not_installed")
-        : m_adapterUndetermined ? collectorSentence("capture.start.adapter_undetermined")
-                                : CollectorSentence{};
-    status.insert(QStringLiteral("last_error_code"),
-                  m_npcapMissing ? QJsonValue(QStringLiteral("ERR_NPCAP_MISSING"))
-                  : m_adapterUndetermined ? QJsonValue(QStringLiteral("ERR_BAD_REQUEST"))
-                                          : QJsonValue(QJsonValue::Null));
+    CollectorSentence refusal;
+    QJsonValue refusalCode(QJsonValue::Null);
+    if (m_npcapMissing) {
+        refusal = collectorSentence("capture.npcap.not_installed");
+        refusalCode = QStringLiteral("ERR_NPCAP_MISSING");
+    } else if (m_adapterUndetermined) {
+        refusal = collectorSentence("capture.start.adapter_undetermined");
+        refusalCode = QStringLiteral("ERR_BAD_REQUEST");
+    }
+    status.insert(QStringLiteral("last_error_code"), refusalCode);
     status.insert(QStringLiteral("last_error_text"), refusal.chinese.isEmpty()
                       ? QJsonValue(QJsonValue::Null) : QJsonValue(refusal.chinese));
     status.insert(QStringLiteral("last_error_ref"), refusal.ref.isEmpty()
@@ -1428,9 +1431,9 @@ QJsonObject MockBackend::captureStatus() const
         status.insert(QStringLiteral("region"), QStringLiteral("GLOBAL"));
         // Candidate validation reads a build no profile records, and the candidate it
         // describes is Global's, not the CN one (re-review RD-6).
-        if (candidateEnabled && calibration.isEmpty())
+        if (candidateEnabled && calibration.isEmpty()) {
             applyGlobalCandidateValidation(status);
-        else if (calibration.isEmpty() && status.value(QStringLiteral("game_build")).isString()) {
+        } else if (calibration.isEmpty() && status.value(QStringLiteral("game_build")).isString()) {
             status.insert(QStringLiteral("game_build"), QString::fromLatin1(kRecordedGlobalBuild));
             if (status.value(QStringLiteral("oodle_profile_id")).isString())
                 status.insert(QStringLiteral("oodle_profile_id"), QString::fromLatin1(kRecordedGlobalProfile));
@@ -1908,12 +1911,12 @@ void MockBackend::stampAllReviewConfirmed()
         const QJsonObject revision = value.toObject();
         byRun[revision.value(QStringLiteral("run_id")).toString()].append(revision);
     }
-    for (qsizetype index = 0; index < m_runs.size(); ++index) {
-        QJsonObject run = m_runs.at(index).toObject();
+    for (auto &&entry : m_runs) {
+        QJsonObject run = entry.toObject();
         run.insert(QStringLiteral("review_confirmed"),
                    !run.value(QStringLiteral("pending_review")).toBool(false)
                        && reviewConfirmedBy(byRun.value(run.value(QStringLiteral("run_id")).toString())));
-        m_runs[index] = run;
+        entry = run;
     }
 }
 
@@ -2370,7 +2373,8 @@ QJsonObject MockBackend::applyMutation(const QString &messageType,
         }
 
         QJsonArray applied;
-        for (const auto &value : target.value(QStringLiteral("changes")).toArray()) {
+        const QJsonArray targetChanges = target.value(QStringLiteral("changes")).toArray();
+        for (const auto &value : targetChanges) {
             const QJsonObject change = value.toObject();
             const QString field = change.value(QStringLiteral("field")).toString();
             // manually_corrected is provenance: RunMutationService.Commit keeps it set
@@ -2722,7 +2726,8 @@ ImportRow normalizeImportRow(const QJsonObject &row, const QString &kind, const 
 {
     ImportRow out;
     out.candidate = row;
-    for (const QString &key : row.keys())
+    const QStringList rowKeys = row.keys();
+    for (const QString &key : rowKeys)
         out.compared.insert(key);
     if (row.value(QStringLiteral("reflection")).isObject())
         out.compared.unite({QStringLiteral("reflection_text"), QStringLiteral("reflection_mood")});
@@ -2788,7 +2793,8 @@ ImportRow normalizeImportRow(const QJsonObject &row, const QString &kind, const 
     const QString jobName = read.text(QStringLiteral("job_name"), 200);
     if (jobId < 0 && !jobName.isEmpty()) {
         QList<qint64> matches;
-        for (const QVariant &value : jobs.allJobs()) {
+        const QVariantList allJobs = jobs.allJobs();
+        for (const QVariant &value : allJobs) {
             const QVariantMap job = value.toMap();
             if (job.value(QStringLiteral("job_name")).toString().compare(jobName, Qt::CaseInsensitive) == 0
                 || job.value(QStringLiteral("abbreviation")).toString().compare(jobName, Qt::CaseInsensitive) == 0)
@@ -2901,7 +2907,8 @@ ImportRow normalizeImportRow(const QJsonObject &row, const QString &kind, const 
     if (!reflectionText.isEmpty() && mood == QLatin1String("unknown"))
         appendSentence(out.warnings, out.warningRefs, "import.warning.mood_missing");
     int sourceWarnings = 0;
-    for (const auto &warning : row.value(QStringLiteral("warnings")).toArray()) {
+    const QJsonArray rowWarnings = row.value(QStringLiteral("warnings")).toArray();
+    for (const auto &warning : rowWarnings) {
         if (sourceWarnings++ == 20)
             break;
         out.warnings.append(warning.isString() ? warning.toString() : QString::number(warning.toDouble()));
@@ -2981,7 +2988,7 @@ ImportRow normalizeImportRow(const QJsonObject &row, const QString &kind, const 
     }
 
     // The candidate in canonical form; a field the source left out stays out.
-    for (const QString &field : row.keys()) {
+    for (const QString &field : rowKeys) {
         const QJsonValue original = row.value(field);
         if ((field == QLatin1String("content_id") || field == QLatin1String("territory_id")
              || field == QLatin1String("duty_category"))
@@ -3116,7 +3123,7 @@ qint64 importCandidateBytes(const QJsonArray &rows)
 int boundedImportPageSize(const QJsonObject &whole, int requested)
 {
     const QJsonArray rows = whole.value(QStringLiteral("rows")).toArray();
-    QList<qint64> rowBytes(rows.size() + 1, qint64(0));
+    QList<qint64> rowBytes(rows.size() + 1, static_cast<qint64>(0));
     for (qsizetype i = 0; i < rows.size(); ++i)
         rowBytes[i + 1] = rowBytes[i] + compactJsonBytes(rows.at(i));
     for (int size = requested; size >= 1; --size) {
@@ -3147,7 +3154,8 @@ QJsonObject MockBackend::previewRunImport(const QJsonObject &payload, QString *e
         return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), key, args);
     };
     const auto unknownField = [&payload](const QStringList &declared) {
-        for (const QString &key : payload.keys()) {
+        const QStringList payloadKeys = payload.keys();
+        for (const QString &key : payloadKeys) {
             if (!declared.contains(key))
                 return key;
         }
@@ -3214,8 +3222,9 @@ QJsonObject MockBackend::previewRunImport(const QJsonObject &payload, QString *e
     if (payload.contains(QStringLiteral("rows"))) {
         // Edited candidates take precedence over the file or text they came from.
         const QJsonValue value = payload.value(QStringLiteral("rows"));
-        bool objects = value.isArray() && value.toArray().size() <= kMaxImportRows;
-        for (const auto &row : value.toArray())
+        const QJsonArray valueRows = value.toArray();
+        bool objects = value.isArray() && valueRows.size() <= kMaxImportRows;
+        for (const auto &row : valueRows)
             objects = objects && row.isObject();
         if (!objects)
             return refuse("import.request.rows_invalid");
@@ -3398,7 +3407,8 @@ QJsonObject MockBackend::commitRunImport(const QJsonObject &payload, QString *er
     const auto refuse = [&](const char *key, const QVariantMap &args = {}) {
         return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), key, args);
     };
-    for (const QString &key : payload.keys()) {
+    const QStringList payloadKeys = payload.keys();
+    for (const QString &key : payloadKeys) {
         static const QStringList declared{QStringLiteral("preview_id"), QStringLiteral("row_numbers"),
                                           QStringLiteral("confirm_own_records"), QStringLiteral("deduct_from_baseline"),
                                           QStringLiteral("profile_id")};
@@ -3413,7 +3423,8 @@ QJsonObject MockBackend::commitRunImport(const QJsonObject &payload, QString *er
         return refuse("import.commit.ids_invalid");
     QList<int> selected;
     bool valid = payload.value(QStringLiteral("row_numbers")).isArray();
-    for (const auto &value : payload.value(QStringLiteral("row_numbers")).toArray()) {
+    const QJsonArray rowNumbers = payload.value(QStringLiteral("row_numbers")).toArray();
+    for (const auto &value : rowNumbers) {
         const int number = value.toInt(0);
         valid = valid && value.isDouble() && number >= 1 && value.toDouble() == number && !selected.contains(number);
         selected.append(number);
@@ -3488,7 +3499,8 @@ QJsonObject MockBackend::commitRunImport(const QJsonObject &payload, QString *er
     for (const QJsonObject &entry : std::as_const(chosen)) {
         const QJsonObject run = entry.value(QStringLiteral("run")).toObject();
         QSet<QString> compared;
-        for (const auto &field : entry.value(QStringLiteral("compared")).toArray())
+        const QJsonArray comparedFields = entry.value(QStringLiteral("compared")).toArray();
+        for (const auto &field : comparedFields)
             compared.insert(field.toString());
         const QString fingerprint = entry.value(QStringLiteral("fingerprint")).toString();
         auto [status, matching] = classifyImportRun(run, entry.value(QStringLiteral("stable")).toBool(), compared,
@@ -3753,11 +3765,14 @@ BackendReply *MockBackend::requestWithId(const QString &messageType, const QJson
         } else {
             QString errorCode;
             QString errorMessage;
-            refuseWith(&errorCode, &errorMessage, QStringLiteral("ERR_IDEMPOTENCY_CONFLICT"),
-                       messageType == QLatin1String("BatchMutateRuns") ? "history.batch.request_reused"
-                       : isCharacterProfileMessage(messageType)        ? "profile.request_reused"
-                       : messageType == QLatin1String("ResolveCharacterIdentity") ? "identity.request_reused"
-                                                                       : "idempotency.request_reused");
+            const char *reusedKey = "idempotency.request_reused";
+            if (messageType == QLatin1String("BatchMutateRuns"))
+                reusedKey = "history.batch.request_reused";
+            else if (isCharacterProfileMessage(messageType))
+                reusedKey = "profile.request_reused";
+            else if (messageType == QLatin1String("ResolveCharacterIdentity"))
+                reusedKey = "identity.request_reused";
+            refuseWith(&errorCode, &errorMessage, QStringLiteral("ERR_IDEMPOTENCY_CONFLICT"), reusedKey);
             const QJsonObject errorRef = m_errorRef;
             m_errorRef = {};
             m_errorRefMessage.clear();
@@ -3917,7 +3932,8 @@ BackendReply *MockBackend::request(const QString &messageType, const QJsonObject
         result.insert(QStringLiteral("adapters"), m_npcapMissing ? QJsonArray() : adapters);
     } else if (messageType == QLatin1String("SelectGameProcess")) {
         bool found = false;
-        for (const auto &value : captureStatus().value(QStringLiteral("game_processes")).toArray()) {
+        const QJsonArray gameProcesses = captureStatus().value(QStringLiteral("game_processes")).toArray();
+        for (const auto &value : gameProcesses) {
             const auto choice = value.toObject();
             if (choice.value(QStringLiteral("process_id")) == payload.value(QStringLiteral("process_id"))
                 && choice.value(QStringLiteral("selection_token")) == payload.value(QStringLiteral("selection_token")))
@@ -4130,17 +4146,19 @@ BackendReply *MockBackend::request(const QString &messageType, const QJsonObject
         }
     } else if (messageType == QLatin1String("GetPendingImageCleanup")) {
         QJsonArray ids;
-        for (const QString &id : m_pendingImageCleanup.mid(0, 2000)) ids.append(id);
+        const auto pending = m_pendingImageCleanup.mid(0, 2000);
+        for (const QString &id : pending) ids.append(id);
         result.insert(QStringLiteral("run_ids"), ids);
     } else if (messageType == QLatin1String("AcknowledgeImageCleanup")) {
         qsizetype acknowledged = 0;
-        for (const auto &id : payload.value(QStringLiteral("run_ids")).toArray())
+        const QJsonArray runIds = payload.value(QStringLiteral("run_ids")).toArray();
+        for (const auto &id : runIds)
             acknowledged += m_pendingImageCleanup.removeAll(id.toString());
         result.insert(QStringLiteral("acknowledged_count"), acknowledged);
     } else if (isCharacterProfileMessage(messageType)) {
         result = applyCharacterProfile(messageType, payload, &errorCode, &errorMessage, &errorDetails);
     } else if (messageType == QLatin1String("DutyCommunity")) {
-        result = dutyCommunity(payload);
+        result = dutyCommunityResult(payload);
         result.insert(QStringLiteral("app_configured"), m_communityGithubConfigured);
     } else if (messageType == QLatin1String("ResolveCharacterIdentity")) {
         result = resolveCharacterIdentity(payload, &errorCode, &errorMessage);

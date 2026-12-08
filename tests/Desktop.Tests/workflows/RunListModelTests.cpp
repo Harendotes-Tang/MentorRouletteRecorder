@@ -87,7 +87,7 @@ private Q_SLOTS:
                            {"to_utc", "2026-09-08T00:00:00Z"}, {"history_from_day", "2026-09-07"},
                            {"history_to_day", "2026-09-07"}};
         model.setFilter(filter); model.requestCalendarDays("2026-09");
-        const auto call = backend.calendarCalls().last();
+        const auto call = backend.calendarCalls().constLast();
         QCOMPARE(call.payload.value("month").toString(), QStringLiteral("2026-09"));
         QCOMPARE(call.payload.value("filter").toObject(), (QJsonObject{{"job", "SCH"}, {"deleted_only", true}}));
         QVERIFY(!call.payload.contains("page")); QVERIFY(!call.payload.contains("page_size"));
@@ -132,7 +132,7 @@ private Q_SLOTS:
     void malformedAnswersAreErrors() {
         QFETCH(QJsonObject, answer);
         CalendarBackend backend; mr::RunListModel model; model.setBackend(&backend);
-        model.requestCalendarDays("2026-09"); backend.calendarCalls().last().reply->succeed(answer);
+        model.requestCalendarDays("2026-09"); backend.calendarCalls().constLast().reply->succeed(answer);
         QVERIFY(!model.calendarLoading()); QVERIFY(!model.calendarError().isEmpty());
         QVERIFY(!model.calendarMonthKnown("2026-09")); QVERIFY(model.calendarAvailableDays().isEmpty());
     }
@@ -141,7 +141,7 @@ private Q_SLOTS:
         model.requestCalendarDays("2026-09"); backend.answer(0, {});
         QVERIFY(model.calendarMonthKnown("2026-09")); QVERIFY(model.calendarError().isEmpty());
         model.ensureCalendarDay("2026-08-01");
-        backend.calendarCalls().last().reply->fail("ERR_TIMEOUT", "calendar timeout");
+        backend.calendarCalls().constLast().reply->fail("ERR_TIMEOUT", "calendar timeout");
         QVERIFY(!model.calendarMonthKnown("2026-08"));
         QCOMPARE(model.calendarDayError("2026-08-01"), QStringLiteral("calendar timeout"));
         model.ensureCalendarDay("2026-08-01"); QCOMPARE(backend.calendarCalls().size(), 2);

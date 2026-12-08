@@ -53,13 +53,13 @@ public:
     int totalAttemptCount() const;
     bool isLoading() const { return m_loading; }
     QString loadError() const { return m_loadError.text(); }
+    Q_INVOKABLE QVariantMap rowAt(int row) const;
+    /// The first \a limit rows, for a "Top N" view.
+    Q_INVOKABLE QVariantList topRows(int limit) const;
 
 public Q_SLOTS:
     void setFilter(const QVariantMap &filter);
     void reload();
-    QVariantMap rowAt(int row) const;
-    /// The first \a limit rows, for a "Top N" view.
-    QVariantList topRows(int limit) const;
 
 Q_SIGNALS:
     void countChanged();

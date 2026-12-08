@@ -24,6 +24,7 @@
 #include <QTranslator>
 #include <memory>
 #include <functional>
+#include <utility>
 
 namespace {
 class QueryBackend final : public mr::IBackend
@@ -87,10 +88,11 @@ public:
         auto *reply = new mr::BackendReply(QStringLiteral("store"), type, this);
         const QJsonObject filter = payload.value(QStringLiteral("filter")).toObject();
         QStringList ids;
-        for (const auto &id : filter.value(QStringLiteral("run_id")).toArray())
+        const QJsonArray runIds = filter.value(QStringLiteral("run_id")).toArray();
+        for (const auto &id : runIds)
             ids.append(id.toString());
         QJsonArray matching;
-        for (const QJsonObject &run : runs) {
+        for (const QJsonObject &run : std::as_const(runs)) {
             if (run.value(QStringLiteral("soft_deleted")).toBool())
                 continue;
             if (filter.value(QStringLiteral("with_reflection")).toBool()
@@ -499,7 +501,8 @@ ApplicationWindow {
         QCOMPARE(select->x(), qreal(0));
         QVERIFY(select->x() + select->width() <= search->x());
         // 宽窗口所有操作同排，窄窗口完整控件换行且不越过工具栏边界。
-        for (auto *control : toolbar->childItems()) {
+        const auto controls = toolbar->childItems();
+        for (auto *control : controls) {
             QVERIFY(control->x() >= 0);
             QVERIFY(control->x() + control->width() <= toolbar->width() + 1);
             if (size.width() >= 1100)
@@ -589,7 +592,7 @@ ApplicationWindow {
         mr::ReflectionLibraryController library(&backend);
         library.setActive(true);
         QTRY_VERIFY(!library.runs()->isLoading());
-        for (const auto &run : backend.runs)
+        for (const auto &run : std::as_const(backend.runs))
             library.toggleSelected(run.toVariantMap());
         QCOMPARE(library.selectedRuns().size(), 201);
         backend.update(QStringLiteral("0"), QStringLiteral("reflection"),
@@ -605,7 +608,7 @@ ApplicationWindow {
         backend.completeSelection();
         QVERIFY(library.property("canShareSelection").toBool());
         QCOMPARE(library.selectedRuns().size(), 201);
-        QCOMPARE(library.selectedRuns().first().toMap().value(QStringLiteral("reflection")).toMap()
+        QCOMPARE(library.selectedRuns().constFirst().toMap().value(QStringLiteral("reflection")).toMap()
                      .value(QStringLiteral("text")).toString(), QStringLiteral("新心得"));
         backend.failingSelectionChunk = 0;
         library.reload();
@@ -640,7 +643,7 @@ ApplicationWindow {
         QVERIFY(library.selectedRuns().isEmpty());
         backend.completeSelection();
         QCOMPARE(library.selectedRuns().size(), 10);
-        QCOMPARE(library.selectedRuns().first().toMap().value(QStringLiteral("reflection")).toMap()
+        QCOMPARE(library.selectedRuns().constFirst().toMap().value(QStringLiteral("reflection")).toMap()
                      .value(QStringLiteral("text")).toString(), QStringLiteral("新心得"));
     }
     void selectionFailureAndDisconnectKeepIdsButBlockSharing() {
@@ -697,7 +700,7 @@ ApplicationWindow {
         while (!backend.pendingSelections.isEmpty())
             backend.completeSelection();
         QTRY_VERIFY(!library.runs()->isLoading());
-        QCOMPARE(library.selectedRuns().first().toMap().value(QStringLiteral("reflection")).toMap()
+        QCOMPARE(library.selectedRuns().constFirst().toMap().value(QStringLiteral("reflection")).toMap()
                      .value(QStringLiteral("text")).toString(), QStringLiteral("新心得"));
         library.clearSelection();
         QVERIFY(!library.property("canShareSelection").toBool());

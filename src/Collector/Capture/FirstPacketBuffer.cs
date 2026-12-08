@@ -41,22 +41,24 @@ internal sealed record FirstPacketLimits(int Bytes = 8 * 1024 * 1024, int Packet
 /// </summary>
 internal sealed class FirstPacketBuffer
 {
+    // Shared across buffers so a stream key cannot be reused if a monitor is recreated.
+    private static long _nextStreamId;
     private readonly object _gate = new();
     private readonly uint _pid;
     private readonly HashSet<uint> _localIPs;
     private readonly bool _includeLoopback;
     private readonly FirstPacketLimits _limits;
     private readonly Func<TimeSpan> _clock;
-    private readonly Func<TCPConnection, IFirstPacketDecoder> _decoderFactory;
-    private readonly Action<TCPConnection>? _ownedStreamEnded;
-    private readonly Action<TCPConnection, bool>? _directionDamaged;
+    private readonly Func<OwnedTcpStream, IFirstPacketDecoder> _decoderFactory;
+    private readonly Action<OwnedTcpStream>? _ownedStreamEnded;
+    private readonly Action<OwnedTcpStream, bool>? _directionDamaged;
     private readonly Dictionary<FirstPacketTuple, StreamState> _streams = new();
 
     /// <summary>
     /// Ends and abandoned directions found under the lock, by either thread, in the order they were
     /// found; reported by the next Pump after release - before it decodes, for what the reader found.
     /// </summary>
-    private readonly List<(TCPConnection Connection, StreamReport Kind)> _reports = new();
+    private readonly List<(OwnedTcpStream Stream, StreamReport Kind)> _reports = new();
     private int _bytes, _packets;
     private long _rawPackets, _droppedNoStream, _droppedNoSyn, _expiredStreams, _unconfirmedTuples, _streamResets;
     private long _handshakes, _gameConnections, _gameConnectionsNow, _gameConnectionsReadable;
@@ -161,9 +163,9 @@ internal sealed class FirstPacketBuffer
     /// the stream decoded before it, so the parser can tell whether the connection that lost the
     /// direction was carrying the run (audit 2026-10-03, CS3a-X1).
     /// </param>
-    internal FirstPacketBuffer(uint localIP, uint pid, Func<TCPConnection, IFirstPacketDecoder> decoderFactory,
+    internal FirstPacketBuffer(uint localIP, uint pid, Func<OwnedTcpStream, IFirstPacketDecoder> decoderFactory,
         FirstPacketLimits? limits = null, Func<TimeSpan>? clock = null,
-        Action<TCPConnection>? ownedStreamEnded = null, Action<TCPConnection, bool>? directionDamaged = null)
+        Action<OwnedTcpStream>? ownedStreamEnded = null, Action<OwnedTcpStream, bool>? directionDamaged = null)
         : this(new[] { localIP }, pid, decoderFactory, limits, clock, ownedStreamEnded, directionDamaged)
     {
     }
@@ -178,9 +180,9 @@ internal sealed class FirstPacketBuffer
     /// <param name="directionDamaged">Reports a confirmed game direction abandoned after a gap or unsafe sequence.</param>
     /// <param name="includeLoopback">Allows the IPv4 127/8 range when an identified loopback reader is retained.</param>
     internal FirstPacketBuffer(IReadOnlyCollection<uint> localIPs, uint pid,
-        Func<TCPConnection, IFirstPacketDecoder> decoderFactory,
+        Func<OwnedTcpStream, IFirstPacketDecoder> decoderFactory,
         FirstPacketLimits? limits = null, Func<TimeSpan>? clock = null,
-        Action<TCPConnection>? ownedStreamEnded = null, Action<TCPConnection, bool>? directionDamaged = null,
+        Action<OwnedTcpStream>? ownedStreamEnded = null, Action<OwnedTcpStream, bool>? directionDamaged = null,
         bool includeLoopback = false)
     {
         ArgumentNullException.ThrowIfNull(localIPs);
@@ -394,7 +396,7 @@ internal sealed class FirstPacketBuffer
     /// </summary>
     /// <param name="owned">Connections the operating system currently attributes to the game.</param>
     /// <returns>The reports to make before decoding, in the order they were found; null once decoded.</returns>
-    private (TCPConnection Connection, StreamReport Kind)[]? TakeReportsOrPump(IReadOnlyCollection<TCPConnection> owned)
+    private (OwnedTcpStream Stream, StreamReport Kind)[]? TakeReportsOrPump(IReadOnlyCollection<TCPConnection> owned)
     {
         lock (_gate)
         {
@@ -405,7 +407,7 @@ internal sealed class FirstPacketBuffer
     }
 
     /// <summary>Takes the reports queued so far, in the order they were found; null when none are. Under the lock.</summary>
-    private (TCPConnection Connection, StreamReport Kind)[]? TakeReports()
+    private (OwnedTcpStream Stream, StreamReport Kind)[]? TakeReports()
     {
         if (_reports.Count == 0) return null;
         var reports = _reports.ToArray();
@@ -416,7 +418,7 @@ internal sealed class FirstPacketBuffer
     /// <summary>Makes the reports queued so far, in the order they were found, outside the lock.</summary>
     private void Report()
     {
-        (TCPConnection Connection, StreamReport Kind)[]? reports;
+        (OwnedTcpStream Stream, StreamReport Kind)[]? reports;
         lock (_gate)
         {
             reports = TakeReports();
@@ -426,17 +428,17 @@ internal sealed class FirstPacketBuffer
     }
 
     /// <summary>Makes <paramref name="reports"/>, in order. Never under the lock: the listeners reach the state machine.</summary>
-    private void Report((TCPConnection Connection, StreamReport Kind)[] reports)
+    private void Report((OwnedTcpStream Stream, StreamReport Kind)[] reports)
     {
-        foreach (var (connection, kind) in reports)
+        foreach (var (stream, kind) in reports)
         {
             if (kind == StreamReport.Ended)
             {
-                _ownedStreamEnded?.Invoke(connection);
+                _ownedStreamEnded?.Invoke(stream);
             }
             else
             {
-                _directionDamaged?.Invoke(connection, kind == StreamReport.InboundDamaged);
+                _directionDamaged?.Invoke(stream, kind == StreamReport.InboundDamaged);
             }
         }
     }
@@ -487,7 +489,7 @@ internal sealed class FirstPacketBuffer
                 // Both endpoints owned by the selected process do not identify a single game
                 // connection. Likewise, an already-decoding tuple may not silently switch its game
                 // endpoint when the OS table changes: a fresh SYN is needed for a replacement.
-                if (hasDirect && hasReverse || stream.Connection is not null && (hasDirect || hasReverse) &&
+                if (hasDirect && hasReverse || stream.Owned is not null && (hasDirect || hasReverse) &&
                     stream.ReverseGameDirection != hasReverse)
                 {
                     ReportEnded(stream);
@@ -500,8 +502,8 @@ internal sealed class FirstPacketBuffer
                     stream.MissingSince = null;
                     stream.Confirmed = true;
                     stream.ReverseGameDirection = hasReverse;
-                    stream.Connection ??= connection;
-                    stream.Decoder ??= _decoderFactory(connection!);
+                    stream.Owned ??= new OwnedTcpStream(connection!, Interlocked.Increment(ref _nextStreamId));
+                    stream.Decoder ??= _decoderFactory(stream.Owned.Value);
                     readable++;
                 }
                 else
@@ -587,16 +589,15 @@ internal sealed class FirstPacketBuffer
 
     /// <summary>
     /// Queues one "this connection ended" report, once per stream, for the next Pump to make
-    /// after the lock is released. A stream is only worth reporting when it actually decoded
-    /// something: the client opens and closes lobby connections constantly before login, and
-    /// none of that is evidence about a run.
+    /// after the lock is released. The monitor filters these reports to streams that delivered
+    /// messages before deciding whether the game has stopped talking.
     /// </summary>
     /// <param name="stream">Stream that is about to be removed.</param>
     private void ReportEnded(StreamState stream)
     {
-        if (stream.Reported || stream.Connection is not { } connection) return;
+        if (stream.Reported || stream.Owned is not { } owned) return;
         stream.Reported = true;
-        _reports.Add((connection, StreamReport.Ended));
+        _reports.Add((owned, StreamReport.Ended));
     }
 
     internal void Tick() { lock (_gate) { if (!_stopped && Failure is null) Expire(); } }
@@ -720,9 +721,9 @@ internal sealed class FirstPacketBuffer
         // Reported with its connection, like an end and in order with the ends, after the lock is
         // released: which connection lost a direction decides whether a run lost anything
         // (audit 2026-10-03, CS3a-X1).
-        if (stream.Connection is { } connection)
+        if (stream.Owned is { } owned)
         {
-            _reports.Add((connection, inbound ^ stream.ReverseGameDirection ? StreamReport.InboundDamaged : StreamReport.OutboundDamaged));
+            _reports.Add((owned, inbound ^ stream.ReverseGameDirection ? StreamReport.InboundDamaged : StreamReport.OutboundDamaged));
         }
 
         for (var i = stream.Pending.Count - 1; i >= 0; i--)
@@ -806,8 +807,8 @@ internal sealed class FirstPacketBuffer
         internal readonly List<Packet> Pending = new();
         internal IFirstPacketDecoder? Decoder;
 
-        /// <summary>Connection this stream decodes, once ownership was confirmed.</summary>
-        internal TCPConnection? Connection;
+        /// <summary>The owned stream generation, assigned once when its decoder is created.</summary>
+        internal OwnedTcpStream? Owned;
         internal bool Closing, Confirmed, CountedUnconfirmed;
 
         /// <summary>True once this stream's end has been reported; reported at most once.</summary>
@@ -817,5 +818,10 @@ internal sealed class FirstPacketBuffer
         internal TimeSpan? MissingSince;
     }
 }
+
+/// <summary>One owned TCP stream, even when its four-tuple was used by an earlier stream.</summary>
+/// <param name="Connection">Operating-system row that confirmed ownership and the game's direction.</param>
+/// <param name="Id">Process-local sequence shared by messages and reports for this decoder.</param>
+internal readonly record struct OwnedTcpStream(TCPConnection Connection, long Id);
 
 internal interface IFirstPacketDecoder { void Feed(byte[] ipv4, bool inbound); }

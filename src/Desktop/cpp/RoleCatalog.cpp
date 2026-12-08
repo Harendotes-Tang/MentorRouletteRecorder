@@ -82,7 +82,8 @@ void RoleCatalog::load()
     }
 
     // Every key the mapping can produce must resolve, manifest or not.
-    for (const QString &role : roleGroups()) {
+    const QStringList groups = roleGroups();
+    for (const QString &role : groups) {
         const QString key = roleKey(role);
         if (!m_iconsByKey.contains(key))
             m_iconsByKey.insert(key, builtinPath(key));

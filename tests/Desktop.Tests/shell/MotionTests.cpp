@@ -301,7 +301,7 @@ void MotionTests::mainWorkspaceCentersPagesWhenTheWindowIsWide()
             QVERIFY2(host, qPrintable(QString::number(page)));
             const auto *area = host->parentItem();
             QTRY_COMPARE(host->width(), size.width() == 1920 ? pageWidths.at(page - 1) : area->width());
-            QTRY_VERIFY(qAbs(2 * host->x() + host->width() - area->width()) <= 1.0);
+            QTRY_VERIFY(qAbs((2 * host->x()) + host->width() - area->width()) <= 1.0);
             QTRY_COMPARE(host->height(), area->height());
         }
     }
@@ -334,7 +334,7 @@ ApplicationWindow {
     scene.controller.navigate(1);
     auto *host = scene.item(QStringLiteral("host"));
     QVERIFY(host && !host->childItems().isEmpty());
-    QCOMPARE(host->childItems().first()->opacity(), 1.0);
+    QCOMPARE(host->childItems().constFirst()->opacity(), 1.0);
     QVERIFY(!entrance->property("running").toBool());
     scene.controller.navigate(0);
     scene.window()->show();

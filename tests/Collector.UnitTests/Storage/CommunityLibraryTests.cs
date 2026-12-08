@@ -29,7 +29,7 @@ public sealed class CommunityLibraryTests
         string Likes(int count) => new JsonObject { ["schema_version"] = 1, ["likes"] = new JsonObject
             { [NoteId] = Like(count, 2_400_000_101L), [MacroId] = Like(4, 2_400_000_102L) } }.ToJsonString();
         object served = Likes(12);
-        var library = new CommunityLibrary(new CommunityRepository(fixture.Database), settings, (_, file, _, _, _) =>
+        var library = new CommunityLibrary(new CommunityRepository(fixture.Database), settings, (_, file, _, _, _, _) =>
         {
             if (file != "likes.json")
                 return Task.FromResult<byte[]?>(file == "index.json" ? index : bytes);
@@ -80,7 +80,7 @@ public sealed class CommunityLibraryTests
             { [NoteId] = new JsonObject { ["count"] = 3, ["issue"] = 53, ["comment"] = comment } } }.ToJsonString());
         var clock = new TestTime();
         var library = new CommunityLibrary(new CommunityRepository(fixture.Database),
-            new SettingsRepository(fixture.Database, fixture.Clock), (_, file, _, _, _) =>
+            new SettingsRepository(fixture.Database, fixture.Clock), (_, file, _, _, _, _) =>
                 Task.FromResult<byte[]?>(file == "index.json" ? index : file == "likes.json" ? likes : bytes),
             clock, killSwitch: () => false);
         library.SetOnline(true);
@@ -199,7 +199,7 @@ public sealed class CommunityLibraryTests
         var older = Publication(1, Published(Draft(NoteId, "reminder", "Older text"), 1));
         var served = newer;
         var refused = new List<string>();
-        var library = new CommunityLibrary(repository, settings, (_, file, _, accept, _) =>
+        var library = new CommunityLibrary(repository, settings, (_, file, _, accept, _, _) =>
         {
             if (file == "likes.json")
                 return Task.FromResult<byte[]?>(null);
@@ -218,6 +218,184 @@ public sealed class CommunityLibraryTests
         Assert.Equal(2, result["generation"]!.GetValue<int>());
         Assert.Equal("Newer text", result["entries"]![0]!["body"]!.GetValue<string>());
         Assert.Empty(refused);
+    }
+
+    [Theory]
+    [InlineData("index.json")]
+    [InlineData("snapshot.json")]
+    [InlineData("likes.json")]
+    public async Task DisablingOnlineRevokesRefreshAndKeepsTheLastCache(string delayedFile)
+    {
+        using var fixture = new TestDatabase();
+        var repository = new CommunityRepository(fixture.Database);
+        Cache(repository, 1);
+        var next = Publication(2);
+        var held = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new List<string>();
+        using var library = new CommunityLibrary(repository, new SettingsRepository(fixture.Database, fixture.Clock),
+            (_, file, _, _, token, _) =>
+            {
+                requests.Add(file);
+                if (file != delayedFile)
+                    return Task.FromResult(file == "index.json" ? next.Index : file == "snapshot.json" ? next.Bytes : null);
+                entered.SetResult(token);
+                return held.Task;
+            }, killSwitch: () => false);
+        library.SetOnline(true);
+        var refresh = library.RefreshAsync(default);
+        var token = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        library.SetOnline(false);
+        var cancellationRequested = token.IsCancellationRequested;
+        held.SetResult(delayedFile == "index.json" ? next.Index : delayedFile == "snapshot.json" ? next.Bytes : null);
+        var result = await refresh.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(cancellationRequested);
+        Assert.Equal("offline", Status(result));
+        Assert.False(result["online"]!.GetValue<bool>());
+        Assert.Equal(1, result["generation"]!.GetValue<int>());
+        Assert.Equal(1, CommunityLibrary.ReadPointer(repository.ReadCache()!.Value.Index).Generation);
+        if (delayedFile == "index.json")
+            Assert.DoesNotContain("snapshot.json", requests);
+    }
+
+    [Fact]
+    public async Task ReenablingOnlineCanRefreshBeforeARevokedSnapshotArrives()
+    {
+        using var fixture = new TestDatabase();
+        var repository = new CommunityRepository(fixture.Database);
+        Cache(repository, 1);
+        var stale = Publication(2);
+        var current = Publication(3);
+        var held = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fresh = false;
+        using var library = new CommunityLibrary(repository, new SettingsRepository(fixture.Database, fixture.Clock),
+            (_, file, _, _, _, _) =>
+            {
+                if (file == "likes.json")
+                    return Task.FromResult<byte[]?>(null);
+                if (file == "index.json")
+                    return Task.FromResult<byte[]?>(fresh ? current.Index : stale.Index);
+                if (fresh)
+                    return Task.FromResult<byte[]?>(current.Bytes);
+                entered.SetResult();
+                return held.Task;
+            }, new TestTime(), killSwitch: () => false);
+
+        library.SetOnline(true);
+        var obsolete = library.RefreshAsync(default);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        library.SetOnline(false);
+        library.SetOnline(true);
+        fresh = true;
+        var latest = await library.RefreshAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
+        held.SetResult(stale.Bytes);
+        await obsolete.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("ready", Status(latest));
+        Assert.Equal(3, CommunityLibrary.ReadPointer(repository.ReadCache()!.Value.Index).Generation);
+        Assert.Equal("ready", Status(library.Browse()));
+        Assert.Equal(3, library.Current()?.Generation);
+    }
+
+    [Fact]
+    public async Task DisposingOnlineRefreshIgnoresALateResponseAfterTheDatabaseCloses()
+    {
+        using var fixture = new TestDatabase();
+        var next = Publication(1);
+        var held = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var library = new CommunityLibrary(new CommunityRepository(fixture.Database),
+            new SettingsRepository(fixture.Database, fixture.Clock), (_, file, _, _, token, _) =>
+            {
+                if (file != "index.json")
+                    return Task.FromResult<byte[]?>(null);
+                entered.SetResult(token);
+                return held.Task;
+            }, killSwitch: () => false);
+        library.SetOnline(true);
+        var refresh = library.RefreshAsync(default);
+        var token = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        library.Dispose();
+        fixture.Database.Dispose();
+        held.SetResult(next.Index);
+
+        Assert.True(token.IsCancellationRequested);
+        Assert.Equal("offline", Status(await refresh.WaitAsync(TimeSpan.FromSeconds(5))));
+    }
+
+    [Fact]
+    public async Task PublicationFetchDoesNotAskTheMirrorAfterRevocation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var requests = 0;
+        var refresh = CommunityHttp.GetPublicationAsync("main", "index.json", (_, _) =>
+        {
+            ++requests;
+            cancellation.Cancel();
+            return Task.FromResult<byte[]?>(null);
+        }, TimeSpan.FromMinutes(1), cancellation.Token);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
+        Assert.Equal(1, requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RevokingLibraryPermissionPreventsASelectedMirrorFromSending(bool githubIsSlow)
+    {
+        using var fixture = new TestDatabase();
+        var github = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mirrorSelected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseMirror = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new List<string>();
+        if (!githubIsSlow)
+            github.SetResult(null);
+
+        using var library = new CommunityLibrary(new CommunityRepository(fixture.Database),
+            new SettingsRepository(fixture.Database, fixture.Clock), (revision, file, _, accept, token, start) =>
+            {
+                if (file == "likes.json")
+                    return Task.FromResult<byte[]?>(null);
+
+                var starts = 0;
+                async Task<byte[]?> Start(Func<Task<byte[]?>> send)
+                {
+                    if (++starts == 2)
+                    {
+                        mirrorSelected.SetResult();
+                        await releaseMirror.Task;
+                    }
+                    return await start(send);
+                }
+
+                return CommunityHttp.GetPublicationAsync(revision, file, (url, _) =>
+                {
+                    requests.Add(url);
+                    return github.Task;
+                }, githubIsSlow ? TimeSpan.Zero : TimeSpan.FromMinutes(1), token, accept, Start);
+            }, killSwitch: () => false);
+
+        library.SetOnline(true);
+        var refresh = library.RefreshAsync(default);
+        try
+        {
+            await mirrorSelected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            library.SetOnline(false);
+            releaseMirror.SetResult();
+
+            Assert.Equal("offline", Status(await refresh.WaitAsync(TimeSpan.FromSeconds(5))));
+            Assert.StartsWith(CommunityHttp.RawRoot, Assert.Single(requests), StringComparison.Ordinal);
+        }
+        finally
+        {
+            releaseMirror.TrySetResult();
+            github.TrySetResult(null);
+        }
     }
 
     [Fact]
@@ -340,7 +518,7 @@ public sealed class CommunityLibraryTests
         note["status"] = "community";
         var served = Publication(1, note);
         var library = new CommunityLibrary(repository, new SettingsRepository(fixture.Database, fixture.Clock),
-            (_, file, _, _, _) => Task.FromResult(file == "likes.json" ? null :
+            (_, file, _, _, _, _) => Task.FromResult(file == "likes.json" ? null :
                 file == "index.json" ? served.Index : served.Bytes), new TestTime(), killSwitch: () => false);
         library.SetOnline(true);
         await library.RefreshAsync(default);
@@ -394,10 +572,10 @@ public sealed class CommunityLibraryTests
         };
         var requests = 0;
         var library = new CommunityLibrary(repository, new SettingsRepository(fixture.Database, fixture.Clock),
-            (revision, file, _, accept, token) => file == "index.json"
+            (revision, file, _, accept, token, start) => file == "index.json"
                 ? CommunityHttp.GetPublicationAsync(revision, file,
                     (_, _) => Task.FromResult<byte[]?>(++requests == 1 ? firstIndex : newer.Index),
-                    TimeSpan.FromMinutes(1), token, accept)
+                    TimeSpan.FromMinutes(1), token, accept, start)
                 : Task.FromResult<byte[]?>(file == "snapshot.json" ? newer.Bytes : null), killSwitch: () => false);
 
         library.SetOnline(true);

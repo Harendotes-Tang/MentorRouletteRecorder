@@ -248,7 +248,7 @@ QString ownStartTimeUtcTicks()
     if (!GetProcessTimes(GetCurrentProcess(), &creation, &exited, &kernel, &user))
         return {};
     const quint64 fileTime =
-        (static_cast<quint64>(creation.dwHighDateTime) << 32) | static_cast<quint64>(creation.dwLowDateTime);
+        (static_cast<quint64>(creation.dwHighDateTime) << 32U) | static_cast<quint64>(creation.dwLowDateTime);
     // FILETIME counts 100 ns intervals since 1601-01-01; .NET ticks since 0001-01-01.
     constexpr quint64 kFileTimeEpochAsTicks = 504911232000000000ULL;
     return QString::number(fileTime + kFileTimeEpochAsTicks);
@@ -1198,10 +1198,9 @@ void CollectorProcess::noteBackendConnected(bool connected)
     // Anything still in flight was aimed at a holder that is now answering.
     abortTakeover();
     m_restartTimer.stop();
-    if (m_state == State::Reused || m_state == State::Exited || m_state == State::Idle || m_state == State::Starting) {
-        if (!isRunning())
-            setState(State::Reused);
-    }
+    if ((m_state == State::Reused || m_state == State::Exited || m_state == State::Idle || m_state == State::Starting)
+        && !isRunning())
+        setState(State::Reused);
 }
 
 void CollectorProcess::onFinished(int exitCode, QProcess::ExitStatus status)
@@ -1232,7 +1231,8 @@ void CollectorProcess::onFinished(int exitCode, QProcess::ExitStatus status)
             if (m_vacantRelaunches == 0 && m_vacantWatchUntil.hasExpired())
                 m_vacantWatchUntil = QDeadlineTimer(m_vacantWatchWindowMs);
             if (!m_vacantWatchUntil.hasExpired()) {
-                m_vacantWatchTimer.setInterval(m_vacantWatchMs << qMin(m_vacantRelaunches, kMaxVacantRelaunches));
+                const auto shift = static_cast<unsigned>(qMin(m_vacantRelaunches, kMaxVacantRelaunches));
+                m_vacantWatchTimer.setInterval(static_cast<int>(static_cast<unsigned>(m_vacantWatchMs) << shift));
                 m_vacantWatchTimer.start();
             }
         }

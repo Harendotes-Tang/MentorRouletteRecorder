@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using MentorRecorder.Collector.Capture;
@@ -53,13 +54,12 @@ public sealed partial class LiveProtocolPipeline
 
     private const string IdentityStatsMessage = "角色档案已更新，统计需要重新查询。";
 
-    /// <summary>Game connections whose login is remembered per capture session.</summary>
-    private const int MaxSessionLogins = 64;
-
     private readonly CharacterLoginRecognizer _logins = new();
-    // Game connection of this session -> digest of the lasting identifier of the character that
-    // logged in on it. Each login opens a connection of its own, and the match of a run comes on it.
-    private readonly Dictionary<string, string> _loginDigests = new(StringComparer.Ordinal);
+    // The decoder, the hand-off queue and staged events can still use the digest after the
+    // socket ended. The weak key releases it when none of them holds the stream anymore.
+    private readonly ConditionalWeakTable<DecodedTcpStream, string> _streamLoginDigests = new();
+    // Messages without a capture lifetime use their value key and the recognizer's session quota.
+    private readonly Dictionary<string, string> _keyOnlyLoginDigests = new(StringComparer.Ordinal);
     private string? _lastLoginDigest;
     private bool _loginMissingNoted;
     private bool _saturationNoted;
@@ -71,7 +71,7 @@ public sealed partial class LiveProtocolPipeline
     private bool _identificationEnabled;
     private bool _identityStatsOwed;
     // The connection of the message a run is being matched from, while the parser is at it.
-    private string? _matchingConnection;
+    private (string? Key, DecodedTcpStream? Stream) _matchingConnection;
 
     /// <summary>Raised for the log; see <see cref="CharacterIdentityNote"/>.</summary>
     public event Action<CharacterIdentityNote>? CharacterIdentityNoted;
@@ -175,7 +175,7 @@ public sealed partial class LiveProtocolPipeline
     private void BeginCharacterIdentification()
     {
         ForgetLogins();
-        _matchingConnection = null;
+        _matchingConnection = default;
         _identityKeyTried = false;
         _identityKey = null;
         if (IdentificationActive)
@@ -263,7 +263,8 @@ public sealed partial class LiveProtocolPipeline
             _saturationNoted = false;
         }
 
-        _loginDigests.Clear();
+        _streamLoginDigests.Clear();
+        _keyOnlyLoginDigests.Clear();
         _lastLoginDigest = null;
         _loginMissingNoted = false;
     }
@@ -303,12 +304,15 @@ public sealed partial class LiveProtocolPipeline
             }
 
             var digest = key.Digest(identifier);
-            if (_loginDigests.Count >= MaxSessionLogins && !_loginDigests.ContainsKey(message.ConnectionKey))
+            if (message.TcpStream is { } stream)
             {
-                _loginDigests.Clear();
+                _streamLoginDigests.Add(stream, digest);
+            }
+            else
+            {
+                _keyOnlyLoginDigests[message.ConnectionKey] = digest;
             }
 
-            _loginDigests[message.ConnectionKey] = digest;
             _lastLoginDigest = digest;
             var observation = _identities.Observe(_selection.Region, key.KeyId, digest);
             if (observation.IdentityId is null)
@@ -336,10 +340,10 @@ public sealed partial class LiveProtocolPipeline
     /// from <paramref name="connection"/>, so a run it creates belongs to the character that logged in
     /// there.
     /// </summary>
-    private void MatchingFrom(string? connection, Action apply)
+    private void MatchingFrom(string? connection, DecodedTcpStream? stream, Action apply)
     {
         var outer = _matchingConnection;
-        _matchingConnection = connection;
+        _matchingConnection = (connection, stream);
         try
         {
             apply();
@@ -386,7 +390,18 @@ public sealed partial class LiveProtocolPipeline
                 : null;
         }
 
-        if (_matchingConnection is not { } connection || !_loginDigests.TryGetValue(connection, out var digest))
+        var (connection, stream) = _matchingConnection;
+        string? digest = null;
+        if (stream is not null)
+        {
+            _streamLoginDigests.TryGetValue(stream, out digest);
+        }
+        else if (connection is not null)
+        {
+            _keyOnlyLoginDigests.TryGetValue(connection, out digest);
+        }
+
+        if (digest is null)
         {
             Note(new CharacterIdentityNote("character_unknown_at_match"));
             return new CharacterIdentityObservation(null, null, StatisticsChanged: false);

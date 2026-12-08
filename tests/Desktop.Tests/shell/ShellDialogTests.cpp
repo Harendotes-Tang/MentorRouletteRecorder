@@ -44,8 +44,10 @@
 #include <QTimer>
 #include <QUuid>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -135,7 +137,8 @@ void collectVisibleText(QQuickItem *item, QStringList &texts)
     const QVariant text = item->property("text");
     if (text.isValid() && !text.toString().isEmpty())
         texts.append(text.toString());
-    for (QQuickItem *child : item->childItems())
+    const auto children = item->childItems();
+    for (QQuickItem *child : children)
         collectVisibleText(child, texts);
 }
 
@@ -185,6 +188,12 @@ struct Shell {
         controller.reset();
     }
 
+    void reportDatabase()
+    {
+        backend.answers[QStringLiteral("GetStatus")].insert(QStringLiteral("database_path"),
+                                                            directory.filePath(QStringLiteral("records.sqlite")));
+    }
+
     bool create()
     {
         if (!backend.answers.contains(QStringLiteral("GetDashboardStats")))
@@ -212,7 +221,8 @@ struct Shell {
         QQmlComponent component(engine.get(), QUrl::fromLocalFile(
             QString::fromUtf8(MR_DESKTOP_QML_DIR) + QStringLiteral("/Main.qml")));
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         return root != nullptr;
     }
@@ -250,7 +260,8 @@ struct Shell {
                 return nullptr;
             if (at->property("text").toString() == text)
                 return at;
-            for (QQuickItem *child : at->childItems()) {
+            const auto children = at->childItems();
+            for (QQuickItem *child : children) {
                 if (QQuickItem *found = walk(child))
                     return found;
             }
@@ -359,13 +370,15 @@ QString refusalSentence(const char *place)
 bool refuse(ShellBackend &backend, const QString &type, const char *place)
 {
     mr::BackendReply *reply = backend.held(type);
-    for (const Refusal &refusal : kRefusals) {
-        if (reply && qstrcmp(refusal.place, place) == 0) {
-            reply->fail(QString::fromLatin1(refusal.code), QString::fromUtf8(refusal.sentence));
-            return true;
-        }
-    }
-    return false;
+    if (!reply)
+        return false;
+    const auto *const refusal = std::ranges::find_if(kRefusals, [place](const Refusal &candidate) {
+        return qstrcmp(candidate.place, place) == 0;
+    });
+    if (refusal == std::ranges::end(kRefusals))
+        return false;
+    reply->fail(QString::fromLatin1(refusal->code), QString::fromUtf8(refusal->sentence));
+    return true;
 }
 
 void refuseRecordChanges(Shell &shell, QHash<QString, QString> &shown)
@@ -470,10 +483,12 @@ void refuseReflectionChanges(Shell &shell, QHash<QString, QString> &shown)
 void refuseEverywhere(bool maintainer, QHash<QString, QString> &shown)
 {
     Shell shell;
+    shell.reportDatabase();
     shell.backend.holdTypes << QStringLiteral("SoftDeleteRun") << QStringLiteral("CreateManualRun")
                             << QStringLiteral("UpdateAchievementBaseline") << QStringLiteral("CorrectRun")
                             << QStringLiteral("SetRunReflection");
     QVERIFY2(shell.create(), qPrintable(shell.errors));
+    QTRY_VERIFY(!shell.controller->recovery()->databaseKey().isEmpty());
     shell.controller->setMaintainerToolsVisible(maintainer);
     QTRY_VERIFY(shell.controller->achievementSettingsLoaded());
 
@@ -620,7 +635,7 @@ private Q_SLOTS:
         QTRY_VERIFY(detailButton->hasActiveFocus());
         QTest::keyClick(shell.window(), Qt::Key_Space);
         QTRY_VERIFY(text->isVisible());
-        QCOMPARE(text->property("text").toString(), notes.entries().first().toMap().value("detail").toString());
+        QCOMPARE(text->property("text").toString(), notes.entries().constFirst().toMap().value("detail").toString());
         QTest::keyClick(shell.window(), Qt::Key_Tab);
         QTRY_VERIFY(text->hasActiveFocus());
         QTest::keyClick(shell.window(), Qt::Key_Backtab);
@@ -690,7 +705,7 @@ private Q_SLOTS:
         const auto baseline = [](QQuickItem *item) {
             return item->mapToScene(QPointF(0, item->baselineOffset())).y();
         };
-        for (const QVariant &value : entries) {
+        for (const QVariant &value : std::as_const(entries)) {
             const QVariantMap entry = value.toMap();
             if (entry.value("highlight").toBool() || entry.value("tag").toString().isEmpty())
                 continue;
@@ -833,7 +848,8 @@ private Q_SLOTS:
         // blurs and a faded one was hard to read (owner, 2026-10-21).
         QList<QQuickItem *> options;
         std::function<void(QQuickItem *)> collect = [&](QQuickItem *at) {
-            for (QQuickItem *child : at->childItems()) {
+            const auto children = at->childItems();
+            for (QQuickItem *child : children) {
                 if (child->metaObject()->indexOfProperty("resting") >= 0)
                     options.append(child);
                 collect(child);
@@ -1290,7 +1306,8 @@ private Q_SLOTS:
         QVERIFY2(text.contains(QStringLiteral("229 + 20 = 249")), qPrintable(text));
 
         // Nothing in the guide still speaks of an effective time.
-        for (const QString &shown : shell.visibleTexts()) {
+        const QStringList visibleTexts = shell.visibleTexts();
+        for (const QString &shown : visibleTexts) {
             QVERIFY2(!shown.contains(QString::fromUtf8("生效时间")), qPrintable(shown));
             QVERIFY2(!shown.contains(QString::fromUtf8("不会重复计入")), qPrintable(shown));
         }
@@ -1614,8 +1631,10 @@ private Q_SLOTS:
     void aSubmissionWithoutAnAnswerIsRetriedUnchangedUnderItsRequestId()
     {
         Shell shell;
+        shell.reportDatabase();
         shell.backend.holdTypes << QStringLiteral("CreateManualRun");
         QVERIFY2(shell.create(), qPrintable(shell.errors));
+        QTRY_VERIFY(!shell.controller->recovery()->databaseKey().isEmpty());
         auto *dialog = shell.named(QStringLiteral("editRunDialog"));
         QVERIFY(dialog);
         QVERIFY(shell.call("openCreateDialog"));
@@ -1668,9 +1687,11 @@ private Q_SLOTS:
     void aSubmissionThatNeverLeftTheDesktopLeavesTheFormEditable()
     {
         Shell shell;
+        shell.reportDatabase();
         shell.backend.holdTypes << QStringLiteral("CreateManualRun");
         shell.backend.unsentTypes << QStringLiteral("CreateManualRun");
         QVERIFY2(shell.create(), qPrintable(shell.errors));
+        QTRY_VERIFY(!shell.controller->recovery()->databaseKey().isEmpty());
         auto *dialog = shell.named(QStringLiteral("editRunDialog"));
         QVERIFY(dialog);
         QVERIFY(shell.call("openCreateDialog"));
@@ -1964,7 +1985,8 @@ private Q_SLOTS:
         stored.insert(QStringLiteral("region"), owner);
         // Deliver all held snapshots, including superseded scope reads. The owner entry
         // must arrive explicitly before its fields can become editable.
-        for (const auto &call : shell.backend.callsOf(QStringLiteral("GetDashboardStats")))
+        const auto dashboardCalls = shell.backend.callsOf(QStringLiteral("GetDashboardStats"));
+        for (const auto &call : dashboardCalls)
             if (call.reply && !call.reply->isFinished()) call.reply->succeed({{"achievements", QJsonArray{stored}}});
         QTRY_VERIFY(field->isEnabled());
         QTRY_VERIFY(field->hasActiveFocus());
@@ -2081,7 +2103,8 @@ private Q_SLOTS:
                 if (item->opacity() < 1.0)
                     faded.append(item->property("text").toString());
             }
-            for (auto *child : item->childItems())
+            const auto children = item->childItems();
+            for (auto *child : children)
                 self(self, child);
         };
         visit(visit, shell.item(QStringLiteral("readsGameExecutableTile")));

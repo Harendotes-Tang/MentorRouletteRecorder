@@ -60,7 +60,8 @@ ApplicationWindow {
             source.replace("id: popup", "id: popup; parent: Overlay.overlay");
         component.setData(custom.isEmpty() ? source : custom, QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         if (!root)
             return false;

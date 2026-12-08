@@ -1,4 +1,5 @@
 #include "DesktopTestRunner.h"
+#include "FileTestSupport.h"
 #include "MockBackendTestSupport.h"
 #include "ScopedEnvironmentVariable.h"
 #include "QmlComponentTestSupport.h"
@@ -8,9 +9,12 @@
 #include "Formatters.h"
 #include "MockBackend.h"
 
+#include <QApplication>
 #include <QDesktopServices>
 #include <QJsonArray>
+#include <QMessageBox>
 #include <QPointer>
+#include <QPushButton>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -19,9 +23,11 @@
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
-#include <QtTest>
+#include <QTimer>
+#include <QTest>
 
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -231,9 +237,7 @@ private Q_SLOTS:
         QCOMPARE(opened.urls, QList<QUrl>{QUrl::fromLocalFile(QDir::cleanPath(dataDirectory))});
     }
 
-    // Audit 2026-11-03 G-2: the save dialog has already asked 「是否替换」 about an existing
-    // file, so the export it confirmed must not be refused as 「目标文件已存在」. A target
-    // nobody confirmed (--export-target) still never replaces anything.
+    // Each export requires a separate yes before replacing an existing file.
     void confirmedSaveTargetIsReplacedAndAnUnconfirmedOneIsNot()
     {
         QTemporaryDir directory;
@@ -242,16 +246,20 @@ private Q_SLOTS:
         mr::ExportController controller;
         controller.setBackend(&backend);
         QStringList suggested;
+        QStringList confirmed;
         controller.setSaveDialogForTesting([&](const QString &name, const QString &) {
             suggested.append(QFileInfo(name).fileName());
             const QString path = directory.filePath(QFileInfo(name).fileName());
-            QFile existing(path); // The file the dialog asked about.
-            return existing.open(QIODevice::WriteOnly) ? path : QString();
+            return mrtest::writeFile(path, "existing") ? path : QString();
+        }, [&](const QString &path) {
+            confirmed.append(QFileInfo(path).fileName());
+            return true;
         });
         controller.exportCsv();
         controller.exportJson();
         controller.exportDiagnosticsReport();
         QCOMPARE(suggested.size(), 3);
+        QCOMPARE(confirmed, suggested);
         for (const QString &type : {QStringLiteral("ExportCsv"), QStringLiteral("ExportJson"),
                                    QStringLiteral("ExportDiagnosticsReport")}) {
             QVERIFY2(backend.exports.contains(type), qPrintable(type));
@@ -264,11 +272,99 @@ private Q_SLOTS:
         controller.exportJson();
         controller.exportDiagnosticsReport();
         QCOMPARE(suggested.size(), 3); // No dialog for the harness target.
+        QCOMPARE(confirmed.size(), 3);
         for (const QString &type : {QStringLiteral("ExportCsv"), QStringLiteral("ExportJson"),
                                    QStringLiteral("ExportDiagnosticsReport")}) {
             QVERIFY2(backend.exports.contains(type), qPrintable(type));
             QVERIFY2(!backend.exports.value(type).contains(QStringLiteral("overwrite")), qPrintable(type));
         }
+    }
+
+    void newSaveTargetKeepsAtomicCreationForAllExports()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        RecordingExportBackend backend;
+        mr::ExportController controller;
+        controller.setBackend(&backend);
+        bool prompted = false;
+        controller.setSaveDialogForTesting([&](const QString &name, const QString &) {
+            return directory.filePath(QFileInfo(name).fileName());
+        }, [&](const QString &) {
+            prompted = true;
+            return true;
+        });
+        controller.exportCsv();
+        controller.exportJson();
+        controller.exportDiagnosticsReport();
+        QVERIFY(!prompted);
+        QCOMPARE(backend.exports.size(), 3);
+        for (const auto &payload : std::as_const(backend.exports))
+            QVERIFY(!payload.contains(QStringLiteral("overwrite")));
+    }
+
+    void replacementPromptDefaultsToCancellation()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QString path = directory.filePath(QStringLiteral("export %2 & copy.csv"));
+        QVERIFY(mrtest::writeFile(path, "an existing export"));
+        RecordingExportBackend backend;
+        mr::ExportController controller;
+        controller.setBackend(&backend);
+        controller.setSaveDialogForTesting([&](const QString &, const QString &) { return path; });
+
+        bool displayedPath = false;
+        bool safeDefault = false;
+        QTimer probe;
+        probe.setSingleShot(true);
+        connect(&probe, &QTimer::timeout, this, [&] {
+            auto *dialog = QApplication::activeModalWidget();
+            auto *prompt = qobject_cast<QMessageBox *>(dialog);
+            if (prompt) {
+                displayedPath = prompt->textFormat() == Qt::PlainText
+                    && prompt->text().contains(QDir::toNativeSeparators(path));
+                const auto *cancel = prompt->defaultButton();
+                safeDefault = cancel && cancel->text() == QStringLiteral("取消") && cancel == prompt->escapeButton();
+            }
+            if (dialog)
+                dialog->close();
+        });
+        probe.start(0);
+        controller.exportCsv();
+        QVERIFY(displayedPath);
+        QVERIFY(safeDefault);
+        QVERIFY(backend.exports.isEmpty());
+    }
+
+    void replacementPermissionExpiresWhenTargetDisappearsOrChanges_data()
+    {
+        QTest::addColumn<bool>("replaced");
+        QTest::newRow("removed") << false;
+        QTest::newRow("recreated") << true;
+    }
+
+    void replacementPermissionExpiresWhenTargetDisappearsOrChanges()
+    {
+        QFETCH(bool, replaced);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QString path = directory.filePath(QStringLiteral("export.csv"));
+        QVERIFY(mrtest::writeFile(path, "old"));
+        RecordingExportBackend backend;
+        mr::ExportController controller;
+        controller.setBackend(&backend);
+        bool changed = false;
+        controller.setSaveDialogForTesting([&](const QString &, const QString &) { return path; },
+                                          [&](const QString &target) {
+            changed = QFile::remove(target) && (!replaced || mrtest::writeFile(target, "new export"));
+            return true;
+        });
+        controller.exportCsv();
+        QVERIFY(changed);
+        const QJsonObject request = backend.exports.value(QStringLiteral("ExportCsv"));
+        QCOMPARE(request.value(QStringLiteral("target_path")).toString(), path);
+        QVERIFY(!request.contains(QStringLiteral("overwrite")));
     }
 
     // Audit 2026-11-03 K1-8: 立即备份 pressed again while a backup runs writes no second copy,
@@ -635,7 +731,8 @@ MR_DESKTOP_TEST_SUITE(ExportFailure)
     mrtest::disableCollectorLaunch();
     if (qEnvironmentVariableIsEmpty("QT_QPA_FONTDIR"))
         qputenv("QT_QPA_FONTDIR", "C:/Windows/Fonts");
-    QGuiApplication app(argc, argv);
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication app(argc, argv);
     ExportFailureTests tests;
     return QTest::qExec(&tests, argc, argv);
 }

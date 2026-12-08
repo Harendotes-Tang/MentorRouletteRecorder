@@ -72,7 +72,8 @@ struct Pages {
         QQmlComponent component(engine.get(), QUrl::fromLocalFile(
             QString::fromUtf8(MR_DESKTOP_QML_DIR) + QStringLiteral("/Main.qml")));
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const QList<QQmlError> componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         if (!root)
             return false;
@@ -84,7 +85,8 @@ struct Pages {
             return false;
         // The mock's game build has no support file, so the window raises its modal 无法自动记录
         // notice once the status is read; acknowledged here, it leaves the pages to the test.
-        QTest::qWaitFor([this] { return shown(QStringLiteral("automaticRecordingAcknowledge")) != nullptr; }, 3000);
+        static_cast<void>(QTest::qWaitFor(
+            [this] { return shown(QStringLiteral("automaticRecordingAcknowledge")) != nullptr; }, 3000));
         return dismissRecordingNotice();
     }
 
@@ -157,14 +159,19 @@ private Q_SLOTS:
         pages.app->createCharacterProfile(QStringLiteral("GLOBAL"), QStringLiteral("目标"), 2000, 1444, true);
         int target = 0;
         auto targetProfile = [&] {
-            for (const auto &value : pages.app->characterProfilesForRegion(QStringLiteral("GLOBAL"))) {
+            const QVariantList profiles = pages.app->characterProfilesForRegion(QStringLiteral("GLOBAL"));
+            for (const auto &value : profiles) {
                 const auto profile = value.toMap();
                 if (profile.value(QStringLiteral("display_name")).toString() == QStringLiteral("目标"))
                     return profile.value(QStringLiteral("profile_id")).toInt();
             }
             return 0;
         };
-        QTRY_VERIFY((target = targetProfile()) > 0);
+        auto targetFound = [&] {
+            target = targetProfile();
+            return target > 0;
+        };
+        QTRY_VERIFY(targetFound());
         const QString note = QStringLiteral("迁移验证笔记");
         pages.app->createManualRun({{QStringLiteral("region"), QStringLiteral("CN")},
                                     {QStringLiteral("result"), QStringLiteral("COMPLETED")},
@@ -181,7 +188,11 @@ private Q_SLOTS:
             }
             return QVariantMap();
         };
-        QTRY_VERIFY(!(run = findRecord()).isEmpty());
+        auto recordFound = [&] {
+            run = findRecord();
+            return !run.isEmpty();
+        };
+        QTRY_VERIFY(recordFound());
         pages.app->setHistoryRunChecked(run, true);
         QTRY_VERIFY(pages.shown(QStringLiteral("batchMoveRegionButton")));
         QVERIFY(pages.click(QStringLiteral("batchMoveRegionButton")));
@@ -414,7 +425,7 @@ private Q_SLOTS:
         QVERIFY(pages.click(QStringLiteral("characterProfileSave")));
         QTRY_COMPARE(pages.app->characterProfilesForRegion(QStringLiteral("CN")).size(), 2);
         QTRY_VERIFY(!dialog->property("visible").toBool());
-        const int added = pages.app->characterProfilesForRegion(QStringLiteral("CN")).last().toMap()
+        const int added = pages.app->characterProfilesForRegion(QStringLiteral("CN")).constLast().toMap()
                               .value(QStringLiteral("profile_id")).toInt();
         QCOMPARE(pages.profile(added).value(QStringLiteral("display_name")).toString(), QString::fromUtf8("小号"));
         // Not switched to: records keep going to the character that was current.

@@ -17,17 +17,8 @@ public sealed class CapturePipelineTests
     public void MachinaMonitor_UsesPreparedFirstPacketTransport_ForStatefulOodleStartup()
     {
         using var source = new MachinaCaptureSource(RotatingFileLogger.Disabled);
-        var configure = typeof(MachinaCaptureSource).GetMethod(
-            "Configure", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(configure);
-
-        using var monitor = Assert.IsType<FirstPacketMonitor>(configure!.Invoke(
-            source,
-            new object[]
-            {
-                new CaptureStartOptions(
-                    "test", 1, System.Net.IPAddress.Parse("192.0.2.10"), null, OodleMode.FfxivTcp, null, null),
-            }));
+        using var monitor = source.Configure(new CaptureStartOptions(
+            "test", 1, System.Net.IPAddress.Parse("192.0.2.10"), null, OodleMode.FfxivTcp, null, null));
 
         Assert.IsAssignableFrom<IMachinaMonitor>(monitor);
     }
@@ -52,7 +43,7 @@ public sealed class CapturePipelineTests
         segment[12] = (byte)FfxivFraming.SegmentTypeIpc;
 
         typeof(MachinaCaptureSource).GetMethod("OnMessage", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(source, new object?[] { null, 0L, segment, MessageDirection.Inbound });
+            .Invoke(source, new object[] { new DecodedTcpStream("stream", "tuple"), 0L, segment, MessageDirection.Inbound });
         now = TimeSpan.FromMilliseconds(5678);
 
         Assert.Equal(1, observer.Messages);

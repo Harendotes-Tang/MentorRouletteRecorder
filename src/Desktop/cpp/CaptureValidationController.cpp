@@ -249,8 +249,8 @@ void CaptureValidationController::scheduleRetry()
         return;
     }
     // 750 / 1500 / 3000 / 6000 ms, then flat. Backoff, not a fixed drum beat.
-    const int shift = qMin(failures, 3);
-    m_pollTimer.setInterval(kBasePollMs * (1 << shift));
+    const auto shift = static_cast<unsigned>(qMin(failures, 3));
+    m_pollTimer.setInterval(kBasePollMs * static_cast<int>(1U << shift));
     if (!m_pollTimer.isActive())
         m_pollTimer.start();
 }

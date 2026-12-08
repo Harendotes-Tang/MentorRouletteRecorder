@@ -462,10 +462,16 @@ else {
         else {
             Write-Host ("  Collector pid {0} 正在服务命名管道。" -f $serve.Id)
 
-            $owned = @()
             $netTcp = Get-Command 'Get-NetTCPConnection' -ErrorAction SilentlyContinue
             if ($netTcp) {
-                $owned = @(Get-NetTCPConnection -OwningProcess $serve.Id -ErrorAction SilentlyContinue)
+                $owned = @()
+                try {
+                    $owned = @(Get-NetTCPConnection -ErrorAction Stop | Where-Object OwningProcess -EQ $serve.Id)
+                    if ($owned.Count -eq 0) {
+                        Write-Host '  Get-NetTCPConnection: 该进程没有任何 TCP 端点。' -ForegroundColor Green
+                    }
+                }
+                catch { Write-Host ("  Get-NetTCPConnection 查询失败，改用 netstat: {0}" -f $_.Exception.Message) -ForegroundColor Yellow }
                 if ($owned.Count -gt 0) {
                     foreach ($row in $owned) {
                         Write-Host ("  {0}:{1} -> {2}:{3} {4}" -f
@@ -474,9 +480,6 @@ else {
                     }
                     Add-Failure 'listener-check' 'Collector 持有 TCP 端点；本项目只允许命名管道。'
                 }
-                else {
-                    Write-Host '  Get-NetTCPConnection: 该进程没有任何 TCP 端点。' -ForegroundColor Green
-                }
             }
             else {
                 Write-Host '  Get-NetTCPConnection 不可用，改用 netstat。' -ForegroundColor Yellow
@@ -484,17 +487,17 @@ else {
 
             # docs/privacy-boundary.md section 9 tells the user to run exactly this, so run
             # exactly this rather than only the PowerShell cmdlet.
-            $netstat = @(netstat -ano | Select-String -SimpleMatch (" " + $serve.Id) |
-                Where-Object { $_.Line -match ('\s' + [regex]::Escape($serve.Id) + '\s*$') })
-            if ($netstat.Count -gt 0) {
-                foreach ($line in $netstat) {
-                    Write-Host ("  netstat: {0}" -f $line.Line.Trim()) -ForegroundColor Red
+            try {
+                $netstatOutput = @(netstat -ano)
+                if ($LASTEXITCODE -ne 0) { throw "netstat -ano 退出码 $LASTEXITCODE。" }
+                $endpoints = @($netstatOutput | Where-Object { $_ -match ('\s' + $serve.Id + '\s*$') })
+                if ($endpoints.Count -gt 0) {
+                    foreach ($line in $endpoints) { Write-Host ("  netstat: {0}" -f $line.Trim()) -ForegroundColor Red }
+                    throw 'netstat -ano 显示该进程占用了 TCP/UDP 端点。'
                 }
-                Add-Failure 'listener-check' 'netstat -ano 显示该进程占用了 TCP/UDP 端点。'
-            }
-            else {
                 Write-Host '  netstat -ano: 该进程一行都没有。' -ForegroundColor Green
             }
+            catch { Add-Failure 'listener-check' $_.Exception.Message }
         }
     }
     finally {
@@ -518,74 +521,41 @@ Write-Head 'LIVE_CAPTURE_STATUS 断言 / Live capture status assertion'
 # injected_hook_enabled are fixed properties the Collector reports about itself, so those two
 # comparisons confirm the report still says so; they are not what keeps an injection path out
 # of the build - the static boundary check and the payload scan are.
+. (Join-Path $PSScriptRoot 'package-runtime.ps1')
 if (Test-GateSkipped 'live-capture-status') { }
 elseif (-not (Test-Path -LiteralPath $collectorExe)) {
     Add-Failure 'live-capture-status' ("找不到 Collector 可执行文件: {0}" -f $collectorExe)
 }
 else {
-    # stdout and stderr go to separate files: merging them would let an unrelated warning
-    # line turn valid JSON into a parse failure, which this gate reports as "the boundary
-    # assertion could not be made".
-    $doctorBase = Join-Path ([System.IO.Path]::GetTempPath()) ("mr-doctor-{0}" -f ([guid]::NewGuid().ToString('N')))
-    $doctorOut = "$doctorBase.out"
-    $doctorErr = "$doctorBase.err"
-    [string]$doctorText = ''
-    $doctorExit = -1
     try {
-        # The assertion is independent of the machine it runs on.
-        #
-        # --capture-doctor exits 0 when this machine could capture right now and 1 when it
-        # could not (no Npcap, no game client, no suitable adapter). Both are accepted; only
-        # a crash or a non-JSON answer is a failure. The three tokens asserted afterwards are
-        # compile-time constants in src/Collector/Capture/CaptureDiagnostics.cs
-        # (LiveCaptureStatus, MonitorType, InjectedHookEnabled), describing what the build is
-        # allowed to do rather than what the machine has installed, so a CI runner without
-        # Npcap must produce the same three values as a developer machine.
-        $run = Start-Process -FilePath $collectorExe `
-            -ArgumentList @('--capture-doctor', '--json') `
-            -PassThru -NoNewWindow -Wait `
-            -RedirectStandardOutput $doctorOut -RedirectStandardError $doctorErr
+        $info = New-IsolatedPackageStartInfo -Executable $collectorExe -WorkingDirectory (Split-Path -Parent $collectorExe) `
+            -Arguments @('--capture-doctor', '--json')
+        $run = Invoke-PackageVerificationProcess -StartInfo $info -TimeoutSeconds 60
+        if ($run.TimedOut) { throw '--capture-doctor 超过 60 秒，未取得诊断结果。' }
+        # Exit 1 is a valid diagnostic on a machine that cannot capture right now.
         $doctorExit = $run.ExitCode
-        if (Test-Path -LiteralPath $doctorOut) {
-            $doctorText = Get-Content -LiteralPath $doctorOut -Raw -Encoding UTF8
+        if ($doctorExit -notin @(0, 1)) { throw "--capture-doctor 退出码 $doctorExit（允许 0 或 1）。" }
+        $doctor = ConvertFrom-Json -InputObject $run.Stdout -AsHashtable -NoEnumerate
+        if ($doctor -isnot [System.Collections.IDictionary] -or
+            $doctor['boundary'] -isnot [System.Collections.IDictionary]) {
+            throw '采集诊断必须返回包含 boundary 对象的报告。'
         }
-    }
-    finally {
-        foreach ($path in @($doctorOut, $doctorErr)) {
-            Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        $status = $doctor['live_capture_status']
+        $monitor = $doctor['boundary']['monitor_type']
+        $hook = $doctor['boundary']['injected_hook_enabled']
+        if ($status -isnot [string] -or $status -cne 'VERIFIED_POP_TO_EXIT') {
+            throw "live_capture_status 应为 VERIFIED_POP_TO_EXIT，实际为 '$status'。"
         }
-    }
-
-    if ($doctorExit -notin @(0, 1)) {
-        Add-Failure 'live-capture-status' `
-            ("--capture-doctor 退出码 {0}（允许 0 或 1）: {1}" -f $doctorExit, $doctorText.Trim())
-    }
-    else {
-        try {
-            $doctor = ConvertFrom-Json -InputObject $doctorText -AsHashtable -NoEnumerate
-            if ($doctor -isnot [System.Collections.IDictionary] -or
-                $doctor['boundary'] -isnot [System.Collections.IDictionary]) {
-                throw '采集诊断必须返回包含 boundary 对象的报告。'
-            }
-            $status = $doctor['live_capture_status']
-            $monitor = $doctor['boundary']['monitor_type']
-            $hook = $doctor['boundary']['injected_hook_enabled']
-            if ($status -isnot [string] -or $status -cne 'VERIFIED_POP_TO_EXIT') {
-                throw "live_capture_status 应为 VERIFIED_POP_TO_EXIT，实际为 '$status'。"
-            }
-            if ($monitor -isnot [string] -or $monitor -cne 'WinPCap') {
-                throw "monitor_type 应为 WinPCap，实际为 '$monitor'。"
-            }
-            if ($hook -isnot [bool] -or $hook) {
-                throw 'injected_hook_enabled 必须为布尔值 false。'
-            }
-            Write-Host ("  live_capture_status={0} monitor_type={1} injected_hook={2} (exit {3})" -f
-                $status, $monitor, $hook, $doctorExit) -ForegroundColor Green
+        if ($monitor -isnot [string] -or $monitor -cne 'WinPCap') {
+            throw "monitor_type 应为 WinPCap，实际为 '$monitor'。"
         }
-        catch {
-            Add-Failure 'live-capture-status' $_.Exception.Message
+        if ($hook -isnot [bool] -or $hook) {
+            throw 'injected_hook_enabled 必须为布尔值 false。'
         }
+        Write-Host ("  live_capture_status={0} monitor_type={1} injected_hook={2} (exit {3})" -f
+            $status, $monitor, $hook, $doctorExit) -ForegroundColor Green
     }
+    catch { Add-Failure 'live-capture-status' $_.Exception.Message }
 }
 
 # ------------------------------------------------- 8. injection payload scan ------

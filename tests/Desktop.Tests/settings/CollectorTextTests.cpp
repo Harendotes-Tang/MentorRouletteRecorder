@@ -50,8 +50,8 @@ const mr::collector_text::CatalogueEntry *entryWith(const char *kind)
 {
     for (const auto *it = mr::collector_text::catalogueBegin(); it != mr::collector_text::catalogueEnd();
          ++it) {
-        for (const QString &part :
-             QString::fromUtf8(it->args).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QStringList parts = QString::fromUtf8(it->args).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (const QString &part : parts) {
             if (part.section(QLatin1Char(':'), 1) == QLatin1String(kind))
                 return it;
         }
@@ -73,8 +73,8 @@ QVariant sampleValue(const QString &kind)
 QVariantMap sampleRef(const mr::collector_text::CatalogueEntry &entry)
 {
     QVariantMap args;
-    for (const QString &part :
-         QString::fromUtf8(entry.args).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    const QStringList parts = QString::fromUtf8(entry.args).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const QString &part : parts) {
         const QStringList pair = part.split(QLatin1Char(':'));
         args.insert(pair.at(0), sampleValue(pair.at(1)));
     }
@@ -105,12 +105,12 @@ private Q_SLOTS:
     void simplifiedChineseIsTheCatalogueWording()
     {
         // No translator: every key renders its source with the values put in.
+        static const QRegularExpression placeholder(QStringLiteral("\\{[a-z_]+\\}"));
         for (const auto *it = mr::collector_text::catalogueBegin();
              it != mr::collector_text::catalogueEnd(); ++it) {
             const QString rendered = mr::collector_text::render(sampleRef(*it), QStringLiteral("备用"));
             QVERIFY2(rendered != QStringLiteral("备用"), it->source.key);
-            QVERIFY2(!rendered.contains(QRegularExpression(QStringLiteral("\\{[a-z_]+\\}"))),
-                     qPrintable(rendered));
+            QVERIFY2(!rendered.contains(placeholder), qPrintable(rendered));
         }
     }
 

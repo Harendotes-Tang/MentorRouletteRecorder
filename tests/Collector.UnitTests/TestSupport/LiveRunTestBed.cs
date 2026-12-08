@@ -97,8 +97,11 @@ internal sealed class LiveRunTestBed
     });
 
     /// <summary>The duty cleared a minute after the start.</summary>
-    public void Victory() => Accept(new DutyResult
+    public void Victory() => VictoryAt(60);
+
+    /// <summary>The duty cleared at a monotonic minute, with the supplied wall-clock offset.</summary>
+    public void VictoryAt(int seconds) => Accept(new DutyResult
     {
-        Key = Key("victory", 60), ObservedAtUtc = Start.AddSeconds(60), Mono = TimeSpan.FromSeconds(60), Victory = true,
+        Key = Key("victory", seconds), ObservedAtUtc = Start.AddSeconds(seconds), Mono = TimeSpan.FromSeconds(60), Victory = true,
     });
 }

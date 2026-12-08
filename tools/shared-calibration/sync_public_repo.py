@@ -34,7 +34,7 @@ REPO = HERE.parent.parent
 PUBLIC_DIRECTORY = HERE / "public-repo"
 RUNTIME_FILES = (
     "sharecode.py", "rebuild.py", "index.py", "issue.py", "publish.py", "publish_issue.sh", "sweep_issues.sh",
-    "report_issue.sh", "evidence.py", "evidence_workflow.py", "community_classification.py",
+    "report_issue.sh", "evidence.py", "evidence_workflow.py", "community_classification.py", "workflow_checkout.py",
 )
 RENAMED = {"dot-gitattributes": ".gitattributes", "dot-gitignore": ".gitignore"}
 EXTERNAL_RUNTIME_FILES = {"tools/sync_refs.py": "tools/release-mirror/sync_refs.py",
@@ -57,7 +57,7 @@ COMMUNITY_MANAGED = {
     # The evidence forms state the CC0 consent LICENSE.md names, and the sweep lists only the fields the
     # refreshed `pending` reads (audit 2026-12-06, N1-4 and N1-2); neither carries calibration logic.
     ".github/ISSUE_TEMPLATE/evidence-calibration.yml", ".github/ISSUE_TEMPLATE/template-observation.yml",
-    "tools/sweep_issues.sh",
+    "tools/sweep_issues.sh", "tools/publish_issue.sh", "tools/workflow_checkout.py",
 }
 # The lines refresh_calibration_guard adds to a deployed tools/publish.py, exactly as in publish.py here.
 _COMMUNITY_REFUSAL = '    COMMUNITY_FORMAT: "这是「提醒与宏」投稿的格式，不是共享校准码，因此不在这里受理。",\n'
@@ -164,7 +164,7 @@ def _unchanged_view_source() -> str:
 
 
 def refresh_calibration_guard(name: str, current: bytes) -> bytes:
-    """Apply the community guard without replacing the deployed calibration implementation."""
+    """Apply the workflow safeguards without replacing the deployed calibration implementation."""
     content = current.decode("utf-8")
     newline = "\r\n" if "\r\n" in content else "\n"
     content = content.replace("\r\n", "\n")
@@ -203,18 +203,24 @@ def refresh_calibration_guard(name: str, current: bytes) -> bytes:
              "    before, after = _unchanged_view(original, original), _unchanged_view(original, current)\n"
              "    if before is None or after is None or before != after:\n"),
         ]
-    else:
+    elif name == "tools/evidence_workflow.py":
         replacements = [
             (("import sharecode",), "import sharecode\n" + import_line),
+            ((import_line,), import_line + "\nfrom workflow_checkout import require_checkout"),
+            (('    repo = os.environ.get("GH_REPO", "")\n'
+              '    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo): raise RuntimeError("GH_REPO invalid")',),
+             '    repo = require_checkout("evidence-calibration", "report-calibration")'),
             (("        if not labels & LABELS: return",),
              '        if not labels & LABELS or classify_community(live, labels) != "other": return'),
         ]
+    else:
+        replacements = [(('main() {\n',), 'main() {\n  python -B tools/workflow_checkout.py\n')]
     for befores, after in replacements:
         if after in content:
             continue
         found = [before for before in befores if content.count(before) == 1]
         if len(found) != 1:
-            raise SyncError("cannot identify the deployed community guard in " + name)
+            raise SyncError("cannot identify the deployed guard in " + name)
         content = content.replace(found[0], after)
     return content.replace("\n", newline).encode("utf-8")
 
@@ -232,7 +238,7 @@ def update_existing(out: Path, repo: Path = REPO) -> list:
         if any((out / "community/v1").glob("*.json")) or any((out / "community/v1").glob("*/*.json")):
             raise SyncError("existing community data has no index or submission ledger")
         names.update(COMMUNITY_SEEDS)
-    for name in ("tools/publish.py", "tools/evidence_workflow.py"):
+    for name in ("tools/publish.py", "tools/evidence_workflow.py", "tools/publish_issue.sh"):
         target = out / name
         if not target.is_file():
             raise SyncError("missing deployed calibration tool: " + name)

@@ -22,7 +22,7 @@ public sealed class FirstPacketTests
     public void PacketsBeforeOwnershipUseRealMachinaDecodersExactlyOnce(int link)
     {
         var messages = new List<(byte[] Bytes, bool Inbound)>();
-        var buffer = new FirstPacketBuffer(Local, 42, c => new FirstPacketDecoder(c,
+        var buffer = new FirstPacketBuffer(Local, 42, stream => new FirstPacketDecoder(stream.Connection,
             (_, _, bytes, inbound) => messages.Add((bytes.ToArray(), inbound))));
         var bundle = Bundle(0x1234);
         buffer.Offer(Packet(false, 100, 2, link: link), link);
@@ -51,7 +51,7 @@ public sealed class FirstPacketTests
     public void EachTupleAndDirectionHasIndependentMachinaState()
     {
         var messages = new List<(ushort Port, bool Inbound, ushort Opcode)>();
-        var buffer = new FirstPacketBuffer(Local, 42, c => new FirstPacketDecoder(c,
+        var buffer = new FirstPacketBuffer(Local, 42, stream => new FirstPacketDecoder(stream.Connection,
             (connection, _, bytes, inbound) => messages.Add((connection.LocalPort, inbound,
                 Opcode(bytes)))));
         foreach (var port in new ushort[] { 41000, 41001 })
@@ -370,12 +370,12 @@ public sealed class FirstPacketTests
     {
         var time = TimeSpan.Zero;
         var reports = new List<string>();
-        var buffer = new FirstPacketBuffer(Local, 42, c => new FirstPacketDecoder(c,
+        var buffer = new FirstPacketBuffer(Local, 42, stream => new FirstPacketDecoder(stream.Connection,
             (_, _, bytes, inbound) => reports.Add(
                 (inbound ? "in " : "out ") + Opcode(bytes))),
             clock: () => time,
-            directionDamaged: (connection, inbound) => reports.Add(
-                "damaged " + connection.LocalPort + (inbound ? " in" : " out")));
+            directionDamaged: (stream, inbound) => reports.Add(
+                "damaged " + stream.Connection.LocalPort + (inbound ? " in" : " out")));
         buffer.Offer(Packet(false, 100, 2), 101);
         buffer.Offer(Packet(true, 500, 18), 101);
         buffer.Offer(Packet(false, 101, 24, Bundle(1)), 101);
@@ -407,9 +407,9 @@ public sealed class FirstPacketTests
     public void ANewHandshakeOnADecodingTupleReportsTheOldStreamsEndBeforeTheNewStreamsMessages()
     {
         var reports = new List<string>();
-        var buffer = new FirstPacketBuffer(Local, 42, c => new FirstPacketDecoder(c,
+        var buffer = new FirstPacketBuffer(Local, 42, stream => new FirstPacketDecoder(stream.Connection,
             (_, _, bytes, _) => reports.Add("message " + Opcode(bytes))),
-            ownedStreamEnded: connection => reports.Add("ended " + connection.LocalPort));
+            ownedStreamEnded: stream => reports.Add("ended " + stream.Connection.LocalPort));
         buffer.Offer(Packet(false, 100, 2), 101);
         buffer.Offer(Packet(false, 101, 24, Bundle(1)), 101);
         buffer.Pump(new[] { Owned() });
@@ -433,11 +433,11 @@ public sealed class FirstPacketTests
         var reports = new List<string>();
         var reconnected = false;
         FirstPacketBuffer? buffer = null;
-        buffer = new FirstPacketBuffer(Local, 42, c => new FirstPacketDecoder(c,
+        buffer = new FirstPacketBuffer(Local, 42, stream => new FirstPacketDecoder(stream.Connection,
             (_, _, bytes, _) => reports.Add("message " + Opcode(bytes))),
-            ownedStreamEnded: connection =>
+            ownedStreamEnded: stream =>
             {
-                reports.Add("ended " + connection.LocalPort);
+                reports.Add("ended " + stream.Connection.LocalPort);
                 if (reconnected) return;
                 reconnected = true;
                 // The reader thread, between this report and the decode.
@@ -608,7 +608,7 @@ public sealed class FirstPacketTests
     public void ConfirmedTailAndCloseInOnePumpPreserveTheLastCompleteIpc(byte flags, bool finCarriesData)
     {
         var messages = new List<byte[]>();
-        var buffer = new FirstPacketBuffer(Local, 42, c => new FirstPacketDecoder(c,
+        var buffer = new FirstPacketBuffer(Local, 42, stream => new FirstPacketDecoder(stream.Connection,
             (_, _, bytes, _) => messages.Add(bytes.ToArray())));
         buffer.Offer(Packet(false, 100, 2), 101);
         buffer.Pump(new[] { Owned() });
@@ -687,7 +687,7 @@ public sealed class FirstPacketTests
         var time = TimeSpan.Zero;
         var ended = new List<TCPConnection>();
         var buffer = new FirstPacketBuffer(Local, 42, _ => new Sink(), clock: () => time,
-            ownedStreamEnded: ended.Add);
+            ownedStreamEnded: stream => ended.Add(stream.Connection));
         buffer.Offer(Packet(false, 100, 2), 101);
         buffer.Offer(Packet(true, 500, 18), 101);
         buffer.Pump(new[] { Owned() });
@@ -827,7 +827,7 @@ public sealed class FirstPacketTests
     public void SequenceWrapOnTheWireDecodesWithoutTheActualMachinaDecoderLooping(uint synSequence, int prefixLength)
     {
         var messages = 0;
-        var buffer = new FirstPacketBuffer(Local, 42, c => new FirstPacketDecoder(c,
+        var buffer = new FirstPacketBuffer(Local, 42, stream => new FirstPacketDecoder(stream.Connection,
             (_, _, _, _) => messages++));
         buffer.Offer(Packet(false, synSequence, 2), 101);
         buffer.Pump(new[] { Owned() });
@@ -856,10 +856,10 @@ public sealed class FirstPacketTests
     {
         var created = 0;
         var messages = 0;
-        var buffer = new FirstPacketBuffer(Local, 42, c =>
+        var buffer = new FirstPacketBuffer(Local, 42, stream =>
         {
             created++;
-            return new FirstPacketDecoder(c, (_, _, _, _) => messages++);
+            return new FirstPacketDecoder(stream.Connection, (_, _, _, _) => messages++);
         });
         buffer.Offer(Packet(false, uint.MaxValue, 2), 101);
         buffer.Offer(Packet(false, 0, 24, Bundle(9)), 101);
@@ -909,8 +909,8 @@ public sealed class FirstPacketTests
         var reports = new List<string>();
         var buffer = new FirstPacketBuffer(Local, 42, _ => new SmallFrameRecorder(reports),
             clock: () => TimeSpan.Zero,
-            directionDamaged: (connection, inbound) => reports.Add(
-                "damaged " + connection.LocalPort + (inbound ? " in" : " out")));
+            directionDamaged: (stream, inbound) => reports.Add(
+                "damaged " + stream.Connection.LocalPort + (inbound ? " in" : " out")));
         const uint syn = 0x80000100u;
         buffer.Offer(Packet(false, syn, 2), 101);
         buffer.Offer(Packet(true, 500, 18), 101);
@@ -965,7 +965,7 @@ public sealed class FirstPacketTests
     public void NonWrappingBoundarySequencesStillDecodeExactlyOnce(uint synSequence)
     {
         var messages = 0;
-        var buffer = new FirstPacketBuffer(Local, 42, c => new FirstPacketDecoder(c,
+        var buffer = new FirstPacketBuffer(Local, 42, stream => new FirstPacketDecoder(stream.Connection,
             (_, _, _, _) => messages++));
         buffer.Offer(Packet(false, synSequence, 2), 101);
         buffer.Offer(Packet(false, synSequence + 1, 24, Bundle(9)), 101);
@@ -1014,12 +1014,12 @@ public sealed class FirstPacketTests
     internal static ushort Opcode(byte[] message) => BinaryPrimitives.ReadUInt16LittleEndian(message.AsSpan(18));
 
     /// <summary>Real Machina decoders that record the opcode of every message they deliver.</summary>
-    internal static Func<TCPConnection, IFirstPacketDecoder> Decoding(List<ushort> opcodes) =>
-        connection => new FirstPacketDecoder(connection, (_, _, bytes, _) => opcodes.Add(Opcode(bytes)));
+    internal static Func<OwnedTcpStream, IFirstPacketDecoder> Decoding(List<ushort> opcodes) =>
+        stream => new FirstPacketDecoder(stream.Connection, (_, _, bytes, _) => opcodes.Add(Opcode(bytes)));
 
     /// <summary>Real Machina decoders that record the direction and opcode of every message they deliver.</summary>
-    internal static Func<TCPConnection, IFirstPacketDecoder> Decoding(List<(bool Inbound, ushort Opcode)> messages) =>
-        connection => new FirstPacketDecoder(connection, (_, _, bytes, inbound) => messages.Add((inbound, Opcode(bytes))));
+    internal static Func<OwnedTcpStream, IFirstPacketDecoder> Decoding(List<(bool Inbound, ushort Opcode)> messages) =>
+        stream => new FirstPacketDecoder(stream.Connection, (_, _, bytes, inbound) => messages.Add((inbound, Opcode(bytes))));
 
     internal sealed class Sink : IFirstPacketDecoder
     {
@@ -1049,19 +1049,23 @@ public sealed class FirstPacketTests
         return bytes;
     }
 
-    internal static byte[] Bundle(ushort opcode)
+    internal static byte[] Bundle(ushort opcode, byte[]? payload = null, uint actor = 0)
     {
-        var bundle = new byte[76];
+        payload ??= new byte[] { 1, 2, 3, 4 };
+        var segmentLength = FfxivFraming.HeaderBytes + payload.Length;
+        var bundle = new byte[40 + segmentLength];
         BinaryPrimitives.WriteUInt32LittleEndian(bundle, 0x41a05252);
         BinaryPrimitives.WriteUInt64LittleEndian(bundle.AsSpan(16), 123456789);
         BinaryPrimitives.WriteUInt32LittleEndian(bundle.AsSpan(24), (uint)bundle.Length);
         BinaryPrimitives.WriteUInt16LittleEndian(bundle.AsSpan(30), 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(bundle.AsSpan(36), 36);
+        BinaryPrimitives.WriteUInt32LittleEndian(bundle.AsSpan(36), (uint)segmentLength);
         var segment = bundle.AsSpan(40);
-        BinaryPrimitives.WriteUInt32LittleEndian(segment, 36);
-        BinaryPrimitives.WriteUInt16LittleEndian(segment[12..], 3);
+        BinaryPrimitives.WriteUInt32LittleEndian(segment, (uint)segmentLength);
+        BinaryPrimitives.WriteUInt32LittleEndian(segment[4..], actor);
+        BinaryPrimitives.WriteUInt32LittleEndian(segment[8..], actor);
+        BinaryPrimitives.WriteUInt16LittleEndian(segment[12..], FfxivFraming.SegmentTypeIpc);
         BinaryPrimitives.WriteUInt16LittleEndian(segment[18..], opcode);
-        new byte[] { 1, 2, 3, 4 }.CopyTo(segment[32..]);
+        payload.CopyTo(segment[FfxivFraming.HeaderBytes..]);
         return bundle;
     }
 }

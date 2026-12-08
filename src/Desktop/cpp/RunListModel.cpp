@@ -11,6 +11,8 @@
 #include <QJsonValue>
 #include <QPointer>
 
+#include <utility>
+
 namespace mr {
 
 RunListModel::RunListModel(QObject *parent) : QAbstractListModel(parent)
@@ -283,7 +285,7 @@ void RunListModel::setCalendarFilter(const QVariantMap &filter)
         scope.remove(key);
     if (scope == m_calendarFilter)
         return;
-    m_calendarFilter = scope;
+    m_calendarFilter = std::move(scope);
     invalidateCalendar();
 }
 
@@ -328,7 +330,8 @@ void RunListModel::loadCalendarMonth(const QString &month, bool retryError)
         bool valid = ok && answer.value(QStringLiteral("month")).toString() == month
                         && daysValue.isArray();
         if (valid) {
-            for (const auto &value : daysValue.toArray()) {
+            const QJsonArray dayValues = daysValue.toArray();
+            for (const auto &value : dayValues) {
                 const QString day = value.toString();
                 if (!value.isString() || !validCalendarDay(day) || day.left(7) != month
                         || (!days.isEmpty() && day <= days.last())) {

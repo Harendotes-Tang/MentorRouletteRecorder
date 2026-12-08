@@ -71,7 +71,8 @@ QString Formatters::systemUtcOffset()
 QVariantList Formatters::displayTimeZoneOptions()
 {
     QVariantList options;
-    for (const QString &id : DisplayTimeZone::curatedIds()) {
+    const QStringList ids = DisplayTimeZone::curatedIds();
+    for (const QString &id : ids) {
         const QString label = DisplayTimeZone::offsetLabel(QTimeZone(id.toUtf8()))
             + QStringLiteral(" · ") + id;
         options.append(QVariantMap{{QStringLiteral("value"), id}, {QStringLiteral("text"), label}});

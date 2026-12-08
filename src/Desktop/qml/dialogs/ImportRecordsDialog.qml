@@ -12,13 +12,12 @@ MotionDialog {
     property var controller: typeof Runtime.importRecords !== "undefined" ? Runtime.importRecords : null
     readonly property bool working: controller ? controller.busy : false
     readonly property bool inputLocked: working || (controller && controller.pendingCommitConfirmation)
-    readonly property var candidate: controller ? controller.currentCandidate : ({})
-    readonly property var evidence: controller ? controller.currentEvidence : ({})
+    readonly property var candidate: currentVisibleRow >= 0 ? controller.currentCandidate : ({})
+    readonly property var evidence: currentVisibleRow >= 0 ? controller.currentEvidence : ({})
     readonly property string iconEvidenceText: evidence.icon_evidence_type === "classifier"
         ? qsTr("图标识别得分 %1/100").arg(Math.round(Number(evidence.icon_confidence || 0) * 100))
         : qsTr("图形相似度 %1%").arg(Math.round(Number(evidence.icon_confidence || 0) * 100))
-    readonly property var rowData: controller && controller.currentRow >= 0
-                                   ? controller.rows[controller.currentRow] : ({})
+    readonly property var rowData: currentVisiblePosition >= 0 ? visibleRows[currentVisiblePosition].row : ({})
     readonly property int jobChoiceIndex: jobOptionIndex()
     readonly property bool unsupportedSourceJob: jobChoiceIndex < 0
     property bool showMapping: false
@@ -65,6 +64,8 @@ MotionDialog {
         {text: qsTr("中途"), value: true}
     ]
     readonly property var visibleRows: projectRows(activeFilter)
+    readonly property int currentVisiblePosition: controller ? visiblePositionOf(controller.currentRow) : -1
+    readonly property int currentVisibleRow: currentVisiblePosition < 0 ? -1 : visibleRows[currentVisiblePosition].originalIndex
     readonly property int reviewPageSize: 100
     property int reviewPage: 0
     readonly property int pageCount: Math.max(1, Math.ceil(visibleRows.length / reviewPageSize))
@@ -273,17 +274,18 @@ MotionDialog {
         activeFilter = filter
         navigationHint = ""
         showRecognitionHints = false
-        const rows = projectRows(filter)
-        let found = false
-        for (let entry of rows)
-            if (entry.originalIndex === controller.currentRow) found = true
-        if (!found && rows.length) controller.currentRow = rows[0].originalIndex
+        if (currentVisiblePosition < 0) reviewPage = 0
         syncPageToCurrent()
         candidateList.forceActiveFocus(Qt.MouseFocusReason)
     }
     function syncPageToCurrent() {
-        const position = visiblePosition()
-        reviewPage = position >= 0 ? Math.floor(position / reviewPageSize) : Math.max(0, Math.min(reviewPage, pageCount - 1))
+        if (!controller) return
+        if (currentVisiblePosition >= 0) {
+            reviewPage = Math.floor(currentVisiblePosition / reviewPageSize)
+            return
+        }
+        reviewPage = Math.max(0, Math.min(reviewPage, pageCount - 1))
+        controller.currentRow = pageRows.length ? pageRows[0].originalIndex : -1
     }
     function choosePage(page) {
         flushEditors()
@@ -291,29 +293,29 @@ MotionDialog {
         if (pageRows.length) controller.currentRow = pageRows[0].originalIndex
         candidateList.forceActiveFocus(Qt.TabFocusReason)
     }
-    function visiblePosition() {
+    function visiblePositionOf(row) {
         for (let i = 0; i < visibleRows.length; ++i)
-            if (visibleRows[i].originalIndex === controller.currentRow) return i
+            if (visibleRows[i].originalIndex === row) return i
         return -1
     }
     function navigateRow(delta) {
-        const rows = visibleRows.slice()
-        let position = visiblePosition()
-        const next = position < 0 ? 0 : position + delta
-        if (next >= 0 && next < rows.length) selectRow(rows[next].originalIndex)
+        const next = currentVisiblePosition < 0 ? reviewPage * reviewPageSize : currentVisiblePosition + delta
+        if (next >= 0 && next < visibleRows.length) selectRow(visibleRows[next].originalIndex)
         candidateList.forceActiveFocus(Qt.MouseFocusReason)
     }
     function checkAndNext() {
         // Snapshot the filtered original indices before selecting hides a row.
         const rows = visibleRows.slice()
-        const position = visiblePosition()
-        const row = controller.currentRow
+        const position = currentVisiblePosition
+        const row = currentVisibleRow
+        if (row < 0 || inputLocked) return
         flushEditors()
-        if (!controller.previewValid || row < 0 || !controller.rows[row].can_import) {
+        if (row !== currentVisibleRow) return
+        if (!controller.previewValid || !rowData.can_import) {
             navigationHint = qsTr("内容有修改，请先重新校验再勾选。")
             return
         }
-        if (jobGuessPending(controller.rows[row])) {
+        if (jobGuessPending(rowData)) {
             navigationHint = qsTr("职业是按图标推测的，请先在「职业」中确认，再勾选。")
             return
         }
@@ -327,10 +329,11 @@ MotionDialog {
         candidateList.forceActiveFocus(Qt.MouseFocusReason)
     }
     function toggleCurrentSelection() {
-        const row = controller.currentRow
+        const row = currentVisibleRow
+        if (row < 0 || inputLocked) return
         flushEditors()
-        if (controller.previewValid && row >= 0 && controller.rows[row].can_import)
-            controller.setRowSelected(row, controller.rows[row].selected !== true)
+        if (row === currentVisibleRow && controller.previewValid && rowData.can_import)
+            controller.setRowSelected(row, rowData.selected !== true)
         candidateList.forceActiveFocus(Qt.MouseFocusReason)
     }
     function editorOwnsPaste() {
@@ -396,8 +399,8 @@ MotionDialog {
         open()
     }
     function flushReflection() {
-        if (reflectionEditor.editingRow >= 0 && reflectionEditor.text !== reflectionEditor.originalText) {
-            const row = reflectionEditor.editingRow
+        const row = reflectionEditor.editingRow
+        if (visiblePositionOf(row) >= 0 && reflectionEditor.text !== reflectionEditor.originalText) {
             const text = reflectionEditor.text
             reflectionEditor.originalText = text
             controller.updateCandidate(row, {reflection_text: text})
@@ -405,6 +408,7 @@ MotionDialog {
     }
     function selectRow(row) {
         flushEditors()
+        if (visiblePositionOf(row) < 0) return
         controller.currentRow = row
         syncPageToCurrent()
     }
@@ -415,12 +419,15 @@ MotionDialog {
         flushReflection()
     }
     function edit(key, value) {
-        if (!controller || controller.currentRow < 0)
-            return
-        flushReflection()
         let changes = {}
         changes[key] = value
-        controller.updateCandidate(controller.currentRow, changes)
+        updateCurrentCandidate(changes)
+    }
+    function updateCurrentCandidate(changes) {
+        const row = currentVisibleRow
+        if (row < 0 || inputLocked) return
+        flushReflection()
+        if (row === currentVisibleRow) controller.updateCandidate(row, changes)
     }
     function value(key) { return candidate && candidate[key] !== null && candidate[key] !== undefined ? String(candidate[key]) : "" }
     /// 耗时（毫秒）as typed: digits, with or without thousands separators, become the number; any
@@ -515,10 +522,7 @@ MotionDialog {
     }
     /// Selecting a catalogue duty writes name and identity together.
     function acceptDuty(duty) {
-        if (!controller || controller.currentRow < 0)
-            return
-        flushReflection()
-        controller.updateCandidate(controller.currentRow, {
+        updateCurrentCandidate({
             duty_name: duty.duty_name, content_id: duty.content_id,
             territory_id: duty.territory_id, duty_category: duty.duty_category,
             duty_source: "manual"
@@ -610,7 +614,14 @@ MotionDialog {
         controller.revalidate()
     }
 
-    onClosed: if (controller && !controller.committing && !controller.pendingCommitConfirmation) controller.cancel()
+    onClosed: {
+        if (!controller || controller.committing || controller.pendingCommitConfirmation)
+            return
+        if (controller.sourceKind === "SCREENSHOT")
+            controller.reset()
+        else
+            controller.cancel()
+    }
     // Opening and mouse row changes blur editors without highlighting a toolbar
     // action. Tab still enters the first button and retains its keyboard cue.
     onOpened: importContent.forceActiveFocus(Qt.PopupFocusReason)
@@ -776,17 +787,18 @@ MotionDialog {
                         id: candidateList
                         objectName: "importCandidates"
                         Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 3; model: dialog.listItems; activeFocusOnTab: true
-                        currentIndex: { if (!dialog.controller) return -1; for (let i = 0; i < dialog.listItems.length; ++i) if (dialog.listItems[i].originalIndex === dialog.controller.currentRow) return i; return -1 }
+                        currentIndex: dialog.currentVisibleRow < 0 ? -1
+                            : dialog.listItems.findIndex(item => item.originalIndex === dialog.currentVisibleRow)
                         highlightFollowsCurrentItem: false
                         onCurrentIndexChanged: Qt.callLater(function() {
                             const row = candidateList.currentIndex
-                            if (row < 0) return
+                            if (row < 0 || row >= dialog.listItems.length) return
                             const precedingGroup = row > 0 && dialog.listItems[row - 1].originalIndex < 0
                             candidateList.positionViewAtIndex(precedingGroup ? row - 1 : row, ListView.Contain)
                         })
                         ScrollBar.vertical: ScrollBar {}
                         Keys.onPressed: function(event) {
-                            if (!activeFocus || dialog.inputLocked) return
+                            if (!activeFocus || dialog.inputLocked || dialog.visibleRows.length === 0) return
                             if (event.key === Qt.Key_Up) { dialog.navigateRow(-1); event.accepted = true }
                             else if (event.key === Qt.Key_Down) { dialog.navigateRow(1); event.accepted = true }
                             else if (event.key === Qt.Key_Space) { dialog.toggleCurrentSelection(); event.accepted = true }
@@ -810,13 +822,23 @@ MotionDialog {
                             Rectangle {
                                 objectName: "importRecordRow" + modelData.originalIndex
                                 anchors.fill: parent; visible: !parent.groupHeader; radius: Theme.radiusS
-                                color: dialog.controller && modelData.originalIndex === dialog.controller.currentRow ? Theme.accentMuted : rowHover.hovered ? Theme.fill : Theme.surface
-                                border.color: dialog.controller && modelData.originalIndex === dialog.controller.currentRow ? Theme.accent : Theme.border
+                                color: modelData.originalIndex === dialog.currentVisibleRow ? Theme.accentMuted : rowHover.hovered ? Theme.fill : Theme.surface
+                                border.color: modelData.originalIndex === dialog.currentVisibleRow ? Theme.accent : Theme.border
                                 HoverHandler { id: rowHover }
                                 TapHandler { enabled: !dialog.inputLocked; onTapped: { dialog.selectRow(modelData.originalIndex); candidateList.forceActiveFocus(Qt.MouseFocusReason) } }
                                 RowLayout {
                                     anchors.fill: parent; anchors.margins: 6; spacing: 5
-                                    ImportCheckBox { objectName: "importRowCheck" + modelData.originalIndex; checked: importRow.selected === true; enabled: !dialog.inputLocked && dialog.controller && dialog.controller.previewValid && importRow.can_import === true; onClicked: { dialog.flushEditors(); dialog.controller.setRowSelected(modelData.originalIndex, checked) } Accessible.name: qsTr("选择导入第 %1 行").arg(modelData.originalIndex + 1) }
+                                    ImportCheckBox {
+                                        objectName: "importRowCheck" + modelData.originalIndex
+                                        checked: importRow.selected === true
+                                        enabled: !dialog.inputLocked && dialog.controller && dialog.controller.previewValid && importRow.can_import === true
+                                        onClicked: {
+                                            dialog.flushEditors()
+                                            if (dialog.visiblePositionOf(modelData.originalIndex) >= 0)
+                                                dialog.controller.setRowSelected(modelData.originalIndex, checked)
+                                        }
+                                        Accessible.name: qsTr("选择导入第 %1 行").arg(modelData.originalIndex + 1)
+                                    }
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 3
                                         Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("%1. %2").arg(modelData.originalIndex + 1, dialog.dutyNameOf(importCandidate) || qsTr("副本待识别")); color: importRow.can_import === false ? Theme.orangeText : Theme.textPrimary; font.pixelSize: Theme.fs(12); elide: Text.ElideRight }
@@ -835,19 +857,22 @@ MotionDialog {
                     Layout.fillWidth: true; Layout.fillHeight: true; spacing: 12
                     RowLayout {
                         Layout.fillWidth: true; spacing: 6
+                        visible: dialog.currentVisibleRow >= 0
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
                             // 「第 %1 条」 is one plain sentence that elides; nothing in it rolls.
-                            Text { objectName: "importRowNumber"; textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("第 %1 条").arg(dialog.controller ? dialog.controller.currentRow + 1 : 0); color: Theme.textPrimary; font.pixelSize: Theme.fs(13); font.bold: true; elide: Text.ElideRight }
+                            Text { objectName: "importRowNumber"; textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("第 %1 条").arg(dialog.currentVisibleRow + 1); color: Theme.textPrimary; font.pixelSize: Theme.fs(13); font.bold: true; elide: Text.ElideRight }
                             Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.sourceName(dialog.evidence.source_image) || (dialog.controller ? dialog.controller.sourceLabel : ""); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideMiddle }
                         }
-                        AppButton { objectName: "importPrevious"; text: qsTr("上一条"); iconName: "chevron-left"; compact: true; enabled: !dialog.inputLocked && dialog.visiblePosition() > 0; onClicked: dialog.navigateRow(-1) }
-                        AppButton { objectName: "importNext"; text: qsTr("下一条"); iconName: "chevron-right"; compact: true; enabled: !dialog.inputLocked && dialog.visiblePosition() + 1 < dialog.visibleRows.length; onClicked: dialog.navigateRow(1) }
+                        AppButton { objectName: "importPrevious"; text: qsTr("上一条"); iconName: "chevron-left"; compact: true; enabled: !dialog.inputLocked && dialog.currentVisiblePosition > 0; onClicked: dialog.navigateRow(-1) }
+                        AppButton { objectName: "importNext"; text: qsTr("下一条"); iconName: "chevron-right"; compact: true; enabled: !dialog.inputLocked && dialog.currentVisiblePosition + 1 < dialog.visibleRows.length; onClicked: dialog.navigateRow(1) }
                         AppButton { objectName: "importSelectNext"; text: qsTr("勾选并下一条"); variant: "primary"; compact: true; enabled: !dialog.inputLocked && dialog.controller && dialog.controller.previewValid && dialog.rowData.can_import === true; onClicked: dialog.checkAndNext(); tip: qsTr("列表聚焦时也可按 Enter") }
                     }
-                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: dialog.navigationHint.length > 0; text: dialog.navigationHint; color: Theme.orangeText; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
+                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: dialog.currentVisibleRow >= 0 && dialog.navigationHint.length > 0; text: dialog.navigationHint; color: Theme.orangeText; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
                     RowLayout {
                         Layout.fillWidth: true; Layout.fillHeight: true; spacing: 12
+                        visible: dialog.currentVisibleRow >= 0
+                        enabled: dialog.currentVisibleRow >= 0
                         ScrollView {
                             id: sourcePane
                             objectName: "importSourcePane"
@@ -869,9 +894,7 @@ MotionDialog {
                                         ? sourcePane.availableWidth * dialog.evidence.source_rect.height / dialog.evidence.source_rect.width + 8 : 160))
                                     visible: !!dialog.evidence.source_url
                                     color: Theme.insetBackground; radius: Theme.radiusS; clip: true
-                                    // OCR coordinates refer to the EXIF-oriented image. Qt's
-                                    // sourceClipRect clips before that transform, so crop the
-                                    // oriented visual here instead of clipping encoded pixels.
+                                    // The image and OCR coordinates refer to the same oriented PNG snapshot.
                                     Item {
                                         id: sourceCrop
                                         objectName: "importSourceCrop"
@@ -944,7 +967,7 @@ MotionDialog {
                                     font.pixelSize: Theme.fs(13); wrapMode: TextEdit.Wrap; selectByMouse: true; enabled: !dialog.inputLocked
                                     leftPadding: 10; rightPadding: 10; topPadding: 10; bottomPadding: 10
                                     Accessible.name: qsTr("导入记录心得全文")
-                                    onActiveFocusChanged: { if (activeFocus) { editingRow = dialog.controller.currentRow; originalText = text } else { dialog.flushReflection(); editingRow = -1 } }
+                                    onActiveFocusChanged: { if (activeFocus) { editingRow = dialog.currentVisibleRow; originalText = text } else { dialog.flushReflection(); editingRow = -1 } }
                                     background: Rectangle { color: Theme.surface; border.color: Theme.neutral300; radius: Theme.radiusS }
                                 }
                                 }
@@ -1239,7 +1262,7 @@ MotionDialog {
                                         // label: the job as shown; onActivated stores job_id and the Chinese job_name.
                                         objectName: "importJob"; Layout.fillWidth: true; model: Theme.labelledJobs(dialog.controller ? dialog.controller.jobChoices : []); textRole: "label"; currentIndex: Theme.live(dialog.jobChoiceIndex)
                                         displayText: dialog.unsupportedSourceJob ? qsTr("%1（来源职业）").arg(dialog.jobNameOf(dialog.candidate) || qsTr("职业 %1").arg(dialog.value("job_id"))) : (model[currentIndex] ? model[currentIndex].label : "")
-                                        onActivated: function(index) { dialog.flushReflection(); dialog.controller.updateCandidate(dialog.controller.currentRow, {job_id: model[index].job_id, job_name: index ? model[index].job_name : null}) }
+                                        onActivated: function(index) { dialog.updateCurrentCandidate({job_id: model[index].job_id, job_name: index ? model[index].job_name : null}) }
                                     }
                                     FieldLabel { text: qsTr("原记录时间") }
                                     CandidateField { objectName: "importSourceRecordedAt"; Layout.fillWidth: true; storedText: dialog.value("source_recorded_at"); placeholderText: "yyyy-MM-dd HH:mm:ss"; onEditingFinished: dialog.edit("source_recorded_at", text.trim() || null) }
@@ -1652,7 +1675,7 @@ MotionDialog {
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true
                 contentWidth: Math.max(width, fullImage.width); contentHeight: Math.max(height, fullImage.height)
                 ScrollBar.vertical: ScrollBar {} ScrollBar.horizontal: ScrollBar {}
-                Image { id: fullImage; objectName: "importWholeImage"; autoTransform: true; source: dialog.evidence.source_url || ""; width: implicitWidth * imageDialog.zoom; height: implicitHeight * imageDialog.zoom; x: Math.max(0, (fullImageViewport.width - width) / 2); asynchronous: true; cache: false }
+                Image { id: fullImage; objectName: "importWholeImage"; autoTransform: true; source: imageDialog.visible ? (dialog.evidence.source_url || "") : ""; width: implicitWidth * imageDialog.zoom; height: implicitHeight * imageDialog.zoom; x: Math.max(0, (fullImageViewport.width - width) / 2); asynchronous: true; cache: false }
             }
             Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("拖动或滚动查看截图，关闭后继续核对当前记录。"); color: Theme.textSecondary; font.pixelSize: Theme.fs(11) }
         }

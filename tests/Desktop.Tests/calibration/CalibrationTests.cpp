@@ -474,7 +474,8 @@ private Q_SLOTS:
         QCOMPARE(controller.confirmCount(), 4);
         QCOMPARE(controller.events().size(), 5);
         QStringList ids;
-        for (const auto &value : controller.events()) {
+        const QVariantList events = controller.events();
+        for (const auto &value : events) {
             ids.append(value.toMap().value(QStringLiteral("event_id")).toString());
             QVERIFY(!value.toMap().value(QStringLiteral("time_text")).toString().isEmpty());
         }
@@ -524,7 +525,8 @@ private Q_SLOTS:
 
         QSignalSpy confirmed(&controller, &mr::CalibrationController::confirmed);
         QVariantMap verdicts;
-        for (const auto &value : controller.events()) {
+        const QVariantList events = controller.events();
+        for (const auto &value : events) {
             const auto entry = value.toMap();
             if (entry.value(QStringLiteral("requires_confirmation")).toBool())
                 verdicts.insert(entry.value(QStringLiteral("event_id")).toString(),
@@ -989,7 +991,7 @@ private Q_SLOTS:
         app.refreshStatus();
         QTRY_COMPARE(app.calibration()->state(), QStringLiteral("BLOCKED"));
         QCOMPARE(app.calibration()->blockers().size(), 1);
-        verifyPlayerCopy(app.calibration()->blockers().first());
+        verifyPlayerCopy(app.calibration()->blockers().constFirst());
         QTRY_VERIFY(view.item(QStringLiteral("calibrationBlockers")));
     }
 
@@ -1166,7 +1168,8 @@ private Q_SLOTS:
         const std::function<void(QQuickItem *)> collect = [&lines, &collect](QQuickItem *item) {
             if (item->objectName() == QLatin1String("calibrationBlockerText"))
                 lines.append(item->property("text").toString());
-            for (auto *child : item->childItems())
+            const QList<QQuickItem *> children = item->childItems();
+            for (auto *child : children)
                 collect(child);
         };
         QTRY_VERIFY((lines.clear(), collect(view.card), lines.size() == 2));

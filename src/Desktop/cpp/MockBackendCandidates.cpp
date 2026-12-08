@@ -7,6 +7,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <utility>
 
 using namespace mr::mock;
 
@@ -302,25 +303,25 @@ QJsonArray MockBackend::candidateRoundHypotheses()
         int length;
     };
     static const Row rows[] = {
-        {"QUEUE_REGISTRATION", "排本申请（候选）", "0x0215", "C2S", "queue", 24},
-        {"FINDER_ACTION_022B", "排本前的客户端操作（候选）", "0x022b", "C2S", "queue", 24},
-        {"FINDER_STATE_NOTIFICATION", "副本查找器状态更新（候选）", "0x016f", "S2C", "finder", 40},
-        {"POP_CANDIDATE_0332", "匹配成功候选 A", "0x0332", "S2C", "queue", 16},
-        {"POP_CANDIDATE_02CB", "匹配成功候选 B（或确认进度）", "0x02cb", "S2C", "queue", 24},
-        {"QUEUE_SIDE_03BF", "排本附带报文 03bf", "0x03bf", "S2C", "queue", 40},
-        {"QUEUE_SIDE_0337", "排本附带报文 0337", "0x0337", "S2C", "queue", 8},
-        {"ZONE_INIT_031F", "进本／换区 031f", "0x031f", "S2C", "zone_load", 456},
-        {"TERRITORY_CANDIDATE_027D", "副本识别候选 A", "0x027d", "S2C", "identity", 136},
-        {"TERRITORY_CANDIDATE_00AB", "副本识别候选 B", "0x00ab", "S2C", "identity", 136},
-        {"ZONE_MEMBER_010D", "进本／换区 010d", "0x010d", "S2C", "zone_load", 640},
-        {"ZONE_MEMBER_0346", "进本／换区 0346", "0x0346", "S2C", "zone_load", 808},
-        {"JOB_CANDIDATE_02F5", "职业识别候选 02f5", "0x02f5", "S2C", "identity", 16},
-        {"JOB_CANDIDATE_02D8", "职业识别候选 02d8", "0x02d8", "S2C", "identity", 16},
-        {"JOB_CANDIDATE_03B0", "职业识别候选 03b0", "0x03b0", "S2C", "identity", 16},
-        {"JOB_CANDIDATE_02FF", "职业识别候选 02ff", "0x02ff", "S2C", "identity", 16},
-        {"ZONE_MEMBER_0317", "进本／换区 0317", "0x0317", "S2C", "zone_load", 1216},
-        {"ZONE_MEMBER_02FC", "进本／换区 02fc", "0x02fc", "S2C", "zone_load", 664},
-        {"ZONE_MEMBER_0176", "进本／换区 0176", "0x0176", "S2C", "zone_load", 656},
+        {.name = "QUEUE_REGISTRATION", .label = "排本申请（候选）", .opcode = "0x0215", .direction = "C2S", .group = "queue", .length = 24},
+        {.name = "FINDER_ACTION_022B", .label = "排本前的客户端操作（候选）", .opcode = "0x022b", .direction = "C2S", .group = "queue", .length = 24},
+        {.name = "FINDER_STATE_NOTIFICATION", .label = "副本查找器状态更新（候选）", .opcode = "0x016f", .direction = "S2C", .group = "finder", .length = 40},
+        {.name = "POP_CANDIDATE_0332", .label = "匹配成功候选 A", .opcode = "0x0332", .direction = "S2C", .group = "queue", .length = 16},
+        {.name = "POP_CANDIDATE_02CB", .label = "匹配成功候选 B（或确认进度）", .opcode = "0x02cb", .direction = "S2C", .group = "queue", .length = 24},
+        {.name = "QUEUE_SIDE_03BF", .label = "排本附带报文 03bf", .opcode = "0x03bf", .direction = "S2C", .group = "queue", .length = 40},
+        {.name = "QUEUE_SIDE_0337", .label = "排本附带报文 0337", .opcode = "0x0337", .direction = "S2C", .group = "queue", .length = 8},
+        {.name = "ZONE_INIT_031F", .label = "进本／换区 031f", .opcode = "0x031f", .direction = "S2C", .group = "zone_load", .length = 456},
+        {.name = "TERRITORY_CANDIDATE_027D", .label = "副本识别候选 A", .opcode = "0x027d", .direction = "S2C", .group = "identity", .length = 136},
+        {.name = "TERRITORY_CANDIDATE_00AB", .label = "副本识别候选 B", .opcode = "0x00ab", .direction = "S2C", .group = "identity", .length = 136},
+        {.name = "ZONE_MEMBER_010D", .label = "进本／换区 010d", .opcode = "0x010d", .direction = "S2C", .group = "zone_load", .length = 640},
+        {.name = "ZONE_MEMBER_0346", .label = "进本／换区 0346", .opcode = "0x0346", .direction = "S2C", .group = "zone_load", .length = 808},
+        {.name = "JOB_CANDIDATE_02F5", .label = "职业识别候选 02f5", .opcode = "0x02f5", .direction = "S2C", .group = "identity", .length = 16},
+        {.name = "JOB_CANDIDATE_02D8", .label = "职业识别候选 02d8", .opcode = "0x02d8", .direction = "S2C", .group = "identity", .length = 16},
+        {.name = "JOB_CANDIDATE_03B0", .label = "职业识别候选 03b0", .opcode = "0x03b0", .direction = "S2C", .group = "identity", .length = 16},
+        {.name = "JOB_CANDIDATE_02FF", .label = "职业识别候选 02ff", .opcode = "0x02ff", .direction = "S2C", .group = "identity", .length = 16},
+        {.name = "ZONE_MEMBER_0317", .label = "进本／换区 0317", .opcode = "0x0317", .direction = "S2C", .group = "zone_load", .length = 1216},
+        {.name = "ZONE_MEMBER_02FC", .label = "进本／换区 02fc", .opcode = "0x02fc", .direction = "S2C", .group = "zone_load", .length = 664},
+        {.name = "ZONE_MEMBER_0176", .label = "进本／换区 0176", .opcode = "0x0176", .direction = "S2C", .group = "zone_load", .length = 656},
     };
     QJsonArray hypotheses;
     for (const Row &row : rows) {
@@ -661,8 +662,8 @@ QJsonObject MockBackend::applyCaptureSettings(const QJsonObject &payload,
         }
     } else if (payload.contains(profileKey)
                || (m_candidatePlayerRoundActive && (payload.contains(enabledKey) || payload.contains(researchKey))
-                   && !(payload.contains(enabledKey) && !payload.value(enabledKey).toBool(true)
-                        && payload.value(researchKey).toArray().isEmpty()))) {
+                   && (!payload.contains(enabledKey) || payload.value(enabledKey).toBool(true)
+                       || !payload.value(researchKey).toArray().isEmpty()))) {
         // A generic whitelist write must not replace the consented scope of a player round;
         // only switching validation off (with no whitelist, or an empty one) ends it.
         return refuseWith(errorCode, errorMessage, badRequestCode, "candidate.round_finish_first");
@@ -711,9 +712,12 @@ QJsonObject MockBackend::applyCaptureSettings(const QJsonObject &payload,
         // No unknown or unbounded opcode can be enabled through manual input.
         QSet<QString> eligible;
         // A Global client's candidate is the round's (applyGlobalCandidateValidation).
-        const auto hypotheses = m_candidateRound || nextRegion == QLatin1String("GLOBAL") ? candidateRoundHypotheses()
-            : nextRegion == QLatin1String("CN") ? declaredCandidateHypotheses() : QJsonArray();
-        for (const auto &value : hypotheses) {
+        QJsonArray hypotheses;
+        if (m_candidateRound || nextRegion == QLatin1String("GLOBAL"))
+            hypotheses = candidateRoundHypotheses();
+        else if (nextRegion == QLatin1String("CN"))
+            hypotheses = declaredCandidateHypotheses();
+        for (const auto &value : std::as_const(hypotheses)) {
             const auto hypothesis = value.toObject();
             if (hypothesis.value(QStringLiteral("research_eligible")).toBool())
                 eligible.insert(hypothesis.value(QStringLiteral("opcode")).toString());
@@ -729,7 +733,7 @@ QJsonObject MockBackend::applyCaptureSettings(const QJsonObject &payload,
         QStringList sorted = unique.values();
         std::ranges::sort(sorted);
         QJsonArray normalized;
-        for (const QString &token : sorted)
+        for (const QString &token : std::as_const(sorted))
             normalized.append(token);
         next.insert(QStringLiteral("research_payload_opcodes"), normalized);
     }
@@ -744,7 +748,7 @@ QJsonObject MockBackend::applyCaptureSettings(const QJsonObject &payload,
             && !m_candidateRoundGuesses.contains(roundKey))
             m_candidateRoundGuesses.insert(roundKey, next.value(roundKey));
     }
-    m_captureSettings = next;
+    m_captureSettings = std::move(next);
     m_lastCaptureSettingsUpdate = payload;
     return captureSettings();
 }

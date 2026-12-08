@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace {
 
@@ -386,7 +387,7 @@ QVariantMap DutyCatalog::findByName(const QString &name, const QString &region) 
     if (rows.size() == 1)
         return rows.first();
     QVariantMap preferred;
-    for (const auto &row : rows) {
+    for (const auto &row : std::as_const(rows)) {
         if (!preferredForNameMatching(row))
             continue;
         if (!preferred.isEmpty())

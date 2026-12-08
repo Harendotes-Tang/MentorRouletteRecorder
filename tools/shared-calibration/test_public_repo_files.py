@@ -24,6 +24,7 @@ import issue as issue_form
 import publish
 import sharecode
 import sync_public_repo
+from workflow_checkout import CHECKOUT_PATH
 
 try:
     import yaml
@@ -132,6 +133,18 @@ class WorkflowSecurityTests(unittest.TestCase):
         for script in scripts:
             with self.subTest(script[:40]):
                 self.assertNotIn("${{", script)
+
+    @unittest.skipIf(yaml is None, YAML_MISSING)
+    def test_each_publisher_uses_its_dedicated_main_checkout(self):
+        community = WORKFLOW.with_name("publish-community-content.yml")
+        for workflow in (WORKFLOW, REPORT_WORKFLOW, EVIDENCE_WORKFLOW, community):
+            data = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+            with self.subTest(workflow=workflow.name):
+                self.assertEqual(CHECKOUT_PATH, data["defaults"]["run"]["working-directory"])
+                for job in data["jobs"].values():
+                    checkout, = (step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+                    self.assertEqual(CHECKOUT_PATH, checkout["with"]["path"])
+                    self.assertEqual("main", checkout["with"]["ref"])
 
     def test_untrusted_event_text_is_never_referenced(self):
         # The body is compared with the community marker once, in the publish job's `if` (audit 2026-12-02 N1-1);

@@ -711,7 +711,8 @@ void RecoveryUiTests::theMainWindowNoteEditorKeepsItsOwnLook()
     const auto collect = [&](auto &&self, QQuickItem *parent) -> void {
         const QString text = parent->property("text").toString();
         if (!text.isEmpty() && parent->isVisible()) texts.append(text);
-        for (auto *child : parent->childItems()) self(self, child);
+        const auto children = parent->childItems();
+        for (auto *child : children) self(self, child);
     };
     collect(collect, scene.editor()->property("inlineContent").value<QQuickItem *>());
     QVERIFY2(texts.contains(QString::fromUtf8("导随笔记")), qPrintable(texts.join(QLatin1Char('|'))));
@@ -973,7 +974,8 @@ void RecoveryUiTests::noNpcapWarningWhileNothingIsKnownAboutNpcap()
         bool found = false;
         const auto visit = [&](auto &&self, QQuickItem *parent) -> void {
             if (parent->isVisible() && parent->property("text").toString() == text) found = true;
-            for (auto *child : parent->childItems()) self(self, child);
+            const auto children = parent->childItems();
+            for (auto *child : children) self(self, child);
         };
         visit(visit, scene.mainWindow()->contentItem());
         return found;
@@ -1191,7 +1193,7 @@ void RecoveryUiTests::overviewUsesUnifiedCountAndSharedActions()
     QVERIFY(scene.click(QStringLiteral("deferReflectionButton")));
     QTRY_VERIFY(!scene.editor()->property("editingActive").toBool() && !scene.host()->isVisible());
 
-    const QString firstId = scene.app->recovery()->items().first().toMap().value(QStringLiteral("runId")).toString();
+    const QString firstId = scene.app->recovery()->items().constFirst().toMap().value(QStringLiteral("runId")).toString();
     QVERIFY(scene.click(QStringLiteral("openPendingWork_") + firstId));
     QTRY_VERIFY(scene.workspaceActive());
     QCOMPARE(scene.editor()->property("runId").toString(), firstId);
@@ -1237,11 +1239,17 @@ void RecoveryUiTests::overviewFailedReadKeepsRecoveryAccess()
     QTRY_VERIFY(!scene.app->recovery()->error().isEmpty());
     QTRY_VERIFY(card->isVisible());
     QCOMPARE(scene.app->recovery()->count(), 0);
-    for (auto *item : card->findChildren<QQuickItem *>())
+    const auto cardItems = card->findChildren<QQuickItem *>();
+    for (auto *item : cardItems)
         QVERIFY(!item->isVisible() || !item->property("text").toString().startsWith(QString::fromUtf8("没有待处理")));
     QVERIFY(scene.click(QStringLiteral("pendingWorkAllButton")));
     QTRY_VERIFY(scene.inbox()->property("opened").toBool());
     scene.backend.refusePendingReads = false;
+    // A read under way keeps 刷新 greyed and turning a moment after it ends, and a click on it then
+    // does nothing (AppButton.busyShown, owner 2026-12-08): click once it can be used again.
+    QQuickItem *refresh = scene.item(QStringLiteral("refreshPendingWorkButton"));
+    QVERIFY(refresh);
+    QTRY_VERIFY_WITH_TIMEOUT(refresh->property("live").toBool(), 4000);
     QVERIFY(scene.click(QStringLiteral("refreshPendingWorkButton")));
     QTRY_VERIFY(!scene.app->recovery()->busy());
     QTRY_VERIFY(scene.app->recovery()->error().isEmpty());

@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using MentorRecorder.Collector.Protocol.Profiles;
 
 namespace MentorRecorder.Collector.Update;
@@ -33,9 +32,7 @@ public sealed record UpdateMetadataReadResult(string? Version, string? Refusal)
 public static class UpdateMetadata
 {
     /// <summary>Layout a version must have before it is looked at further.</summary>
-    public const string VersionPattern = @"^\d+\.\d+\.\d+$";
-
-    private static readonly Regex Version = new(@"^[0-9]+\.[0-9]+\.[0-9]+\z", RegexOptions.CultureInvariant);
+    public const string VersionPattern = UpdateVersion.StablePattern;
 
     private static readonly byte[] Utf8Bom = { 0xEF, 0xBB, 0xBF };
 
@@ -86,11 +83,11 @@ public static class UpdateMetadata
     }
 
     /// <summary>
-    /// True for a version in the one shape this reader accepts: three runs of ASCII digits joined by dots, with
-    /// nothing before, between or after them - no suffix, no space, no line break, no other script's digits.
+    /// True when the version can be compared as a published stable release.
     /// </summary>
     /// <param name="text">Candidate version.</param>
-    public static bool IsVersion([NotNullWhen(true)] string? text) => text is not null && Version.IsMatch(text);
+    public static bool IsVersion([NotNullWhen(true)] string? text) =>
+        text is not null && UpdateVersion.TryParse(text, out _);
 
     private static bool HasDuplicateKey(JsonElement root)
     {

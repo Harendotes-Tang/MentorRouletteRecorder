@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 using namespace mr::mock;
 
@@ -60,11 +61,12 @@ struct MigrationIdentity
 MigrationIdentity migrationIdentity(const QJsonObject &run)
 {
     const auto time = [](const QJsonValue &value) { return value.isString() ? value.toString() : QString(); };
-    return {run.value(QStringLiteral("run_id")), run.value(QStringLiteral("content_id")),
-            run.value(QStringLiteral("duty_name")).toString(), run.value(QStringLiteral("job_id")),
-            time(run.value(QStringLiteral("matched_at_utc"))), time(run.value(QStringLiteral("entered_at_utc"))),
-            time(run.value(QStringLiteral("import_metadata")).toObject()
-                     .value(QStringLiteral("source_recorded_at_utc")))};
+    return {.runId = run.value(QStringLiteral("run_id")), .contentId = run.value(QStringLiteral("content_id")),
+            .dutyName = run.value(QStringLiteral("duty_name")).toString(), .jobId = run.value(QStringLiteral("job_id")),
+            .matched = time(run.value(QStringLiteral("matched_at_utc"))),
+            .entered = time(run.value(QStringLiteral("entered_at_utc"))),
+            .source = time(run.value(QStringLiteral("import_metadata")).toObject()
+                               .value(QStringLiteral("source_recorded_at_utc")))};
 }
 
 /// MigrationIdentity.Keys: the content id (the duty name only when there is none), the job,
@@ -427,7 +429,7 @@ QJsonObject MockBackend::applyCharacterProfile(const QString &messageType, const
             return refuse(badRequest, "profile.delete_current");
         // The recycle bin included: no record loses its owner without a revision.
         int runs = 0;
-        for (const auto &value : m_runs) {
+        for (const auto &value : std::as_const(m_runs)) {
             if (runProfileId(value.toObject()) == profile->id)
                 ++runs;
         }
@@ -593,7 +595,8 @@ QJsonObject MockBackend::regionMigrationDuplicate(const QList<QJsonObject> &runs
     QHash<QString, QList<MigrationIdentity>> index;
     for (const QJsonObject &run : runs) {
         const MigrationIdentity identity = migrationIdentity(run);
-        for (const QString &key : migrationKeys(identity)) {
+        const QStringList keys = migrationKeys(identity);
+        for (const QString &key : keys) {
             QList<MigrationIdentity> &matches = index[key];
             for (const MigrationIdentity &earlier : std::as_const(matches)) {
                 if (migrationCompatible(identity, earlier))
@@ -608,8 +611,10 @@ QJsonObject MockBackend::regionMigrationDuplicate(const QList<QJsonObject> &runs
         if (index.isEmpty() || runRegion(other) != region || (owner != 0 && owner != profileId))
             continue;
         const MigrationIdentity identity = migrationIdentity(other);
-        for (const QString &key : migrationKeys(identity)) {
-            for (const MigrationIdentity &selected : index.value(key)) {
+        const QStringList keys = migrationKeys(identity);
+        for (const QString &key : keys) {
+            const QList<MigrationIdentity> selection = index.value(key);
+            for (const MigrationIdentity &selected : selection) {
                 if (migrationCompatible(identity, selected))
                     return duplicate(selected.runId, identity.runId);
             }

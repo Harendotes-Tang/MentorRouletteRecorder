@@ -38,7 +38,8 @@ bool clickNewRecord(const ShippingWindowScene &scene)
         if (parent->property("text").toString() == QStringLiteral("新增记录")
             && parent->metaObject()->indexOfSignal("clicked()") >= 0)
             return parent;
-        for (auto *child : parent->childItems())
+        const auto children = parent->childItems();
+        for (auto *child : children)
             if (auto *found = self(self, child)) return found;
         return nullptr;
     };
@@ -175,6 +176,58 @@ private Q_SLOTS:
         QCOMPARE(scene.backend.commands.count(QStringLiteral("CreateManualRun")), 1);
         QCOMPARE(scene.backend.commands.count(QStringLiteral("SetRunReflection")), 2);
         QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+    }
+
+    void unconfirmedCreationCanOnlyRetryInTheOriginalDatabase()
+    {
+        WorkspaceScene scene;
+        scene.backend.holdManualCreations = true;
+        QVERIFY2(scene.create(), qPrintable(scene.errors));
+        auto *recovery = scene.app->recovery();
+        const QString originalDatabase = recovery->databaseKey();
+        const QString originalDirectory = scene.backend.dataDirectory();
+        QVERIFY(!originalDatabase.isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(scene.root.get(), "openCreateDialog"));
+        auto *manual = scene.manual();
+        QTRY_VERIFY(scene.inlineSession(manual));
+        manual->setProperty("matchedTime", QStringLiteral("12:00:00"));
+        manual->setProperty("enteredTime", QStringLiteral("12:01:00"));
+        manual->setProperty("endedTime", QStringLiteral("12:30:00"));
+        manual->setProperty("noteText", QStringLiteral("第一次填写"));
+        QVERIFY(QMetaObject::invokeMethod(manual, "submit"));
+        QCOMPARE(scene.backend.manualCreations.size(), 1);
+        const auto first = scene.backend.manualCreations.constFirst();
+        QVERIFY(first.reply && !first.requestId.isEmpty());
+        first.reply->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("保存结果尚未确认。"));
+        QTRY_VERIFY(manual->property("awaitingRetry").toBool());
+
+        const auto reconnect = [&scene](const QString &directory) {
+            scene.backend.connected = false;
+            Q_EMIT scene.backend.connectionChanged();
+            scene.backend.setDataDirectory(directory);
+            scene.backend.connected = true;
+            Q_EMIT scene.backend.connectionChanged();
+        };
+        reconnect(scene.directory.filePath(QStringLiteral("other-data")));
+        QTRY_VERIFY(recovery->identityVerified() && recovery->databaseKey() != originalDatabase);
+        QVERIFY(QMetaObject::invokeMethod(manual, "submit"));
+        QCOMPARE(scene.backend.manualCreations.size(), 1);
+        QCOMPARE(manual->property("errorCode").toString(), QStringLiteral("ERR_RECOVERY_SCOPE_CHANGED"));
+        QVERIFY(manual->property("awaitingRetry").toBool());
+        QVERIFY(scene.inlineSession(manual));
+
+        reconnect(originalDirectory);
+        QTRY_VERIFY(recovery->identityVerified() && recovery->databaseKey() == originalDatabase);
+        manual->setProperty("noteText", QStringLiteral("后来修改的备注"));
+        QVERIFY(QMetaObject::invokeMethod(manual, "submit"));
+        QCOMPARE(scene.backend.manualCreations.size(), 2);
+        const auto retry = scene.backend.manualCreations.constLast();
+        QCOMPARE(retry.requestId, first.requestId);
+        QCOMPARE(retry.payload, first.payload);
+        QVERIFY(retry.reply);
+        retry.reply->succeed({{QStringLiteral("run_id"), QStringLiteral("saved-run")},
+                              {QStringLiteral("revision"), 1}});
+        QTRY_VERIFY(!manual->property("editingActive").toBool());
     }
 
     void escapeOnAnotherPageDoesNotCloseTheHiddenReflectionSession()

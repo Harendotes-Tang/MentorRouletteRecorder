@@ -54,7 +54,7 @@ private Q_SLOTS:
         QFETCH(bool, clear);
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
-        const auto key = mr::CollectorProcess::CommunityActionsTokenVariable;
+        const auto *const key = mr::CollectorProcess::CommunityActionsTokenVariable;
         const mrtest::ScopedEnvironmentVariable inherited(key, QByteArrayLiteral("sentinel-inherited"));
         const QByteArray test = enable && !clear
             ? QByteArrayLiteral("if \"%MENTORRECORDER_COMMUNITY_ACTIONS_TOKEN%\"==\"sentinel-explicit\" exit /b 4\r\n")
@@ -179,9 +179,9 @@ private Q_SLOTS:
         // The distribution name is the contract with the Collector's PipeNaming.ForSid.
         QCOMPARE(distribution, mr::ipc::pipeNameForSid(sid));
 
-        const QRegularExpression distributionShape(
+        static const QRegularExpression distributionShape(
             QStringLiteral("^MentorRecorder\\.([0-9a-f]{32})\\.v1$"));
-        const QRegularExpression developmentShape(
+        static const QRegularExpression developmentShape(
             QStringLiteral("^MentorRecorder\\.([0-9a-f]{32})\\.dev\\.v1$"));
         const QRegularExpressionMatch distributionMatch = distributionShape.match(distribution);
         const QRegularExpressionMatch developmentMatch = developmentShape.match(development);
@@ -194,7 +194,8 @@ private Q_SLOTS:
         // Still a name the Collector's --pipe accepts: no separators, no
         // whitespace, at most 200 characters (CommandLineOptions.ParsePipeName).
         QVERIFY(development.size() <= 200);
-        QVERIFY(!development.contains(QRegularExpression(QStringLiteral("[\\\\/\\s]"))));
+        static const QRegularExpression separatorOrSpace(QStringLiteral("[\\\\/\\s]"));
+        QVERIFY(!development.contains(separatorOrSpace));
 
         // An unreadable SID yields no name in either flavour, never one with an empty hash.
         QVERIFY(mr::ipc::pipeNameForSid(QString(), Flavour::Distribution).isEmpty());

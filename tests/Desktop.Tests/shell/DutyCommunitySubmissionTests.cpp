@@ -216,7 +216,7 @@ void DutyCommunitySubmissionTests::communitySubmissionUsesAdoptedOrConfirmedRevi
     QVERIFY2(dialog, qPrintable(scene.errors));
     QObject *submission = dialog->findChild<QObject *>(QStringLiteral("dutyCommunitySubmission"));
     QVERIFY(submission);
-    QVariantMap row = qmlList(dialog->property("localRows")).first().toMap();
+    QVariantMap row = qmlList(dialog->property("localRows")).constFirst().toMap();
     const auto idKey = QStringLiteral("id");
     const auto contentKey = QStringLiteral("content");
     const auto basesKey = QStringLiteral("base_revisions");
@@ -393,7 +393,7 @@ void DutyCommunitySubmissionTests::communitySubmissionWaitsForCurrentPublicSnaps
     QVERIFY2(dialog, qPrintable(scene.errors));
     auto *submission = dialog->findChild<QObject *>(QStringLiteral("dutyCommunitySubmission"));
     QVERIFY(submission);
-    const auto row = qmlList(dialog->property("localRows")).first().toMap();
+    const auto row = qmlList(dialog->property("localRows")).constFirst().toMap();
     auto existing = row.value(QStringLiteral("content")).toMap();
     const QVariant chosen = QStringList{existing.value(QStringLiteral("id")).toString()};
     existing.insert(QStringLiteral("title"), QStringLiteral("Published title"));
@@ -609,7 +609,11 @@ void DutyCommunitySubmissionTests::communitySubmissionShowsEverythingItPublishes
     QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("view"));
     QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, id)));
     QQuickItem *longSource = nullptr;
-    QTRY_VERIFY((longSource = visibleText(scene.mainWindow()->contentItem(), QString(200, QLatin1Char('x')))) != nullptr);
+    const auto findLongSource = [&] {
+        longSource = visibleText(scene.mainWindow()->contentItem(), QString(200, QLatin1Char('x')));
+        return longSource != nullptr;
+    };
+    QTRY_VERIFY(findLongSource());
     QVERIFY(!longSource->property("truncated").toBool());
     QVERIFY(longSource->property("lineCount").toInt() > 1);
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
@@ -639,7 +643,11 @@ void DutyCommunitySubmissionTests::communityLinksAndSourceUpdatesReadPlainly()
     QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, reminderId)));
     QTRY_COMPARE(dialog->property("currentId").toString(), reminderId);
     QQuickItem *link = nullptr;
-    QTRY_VERIFY((link = visibleText(scene.mainWindow()->contentItem(), s("关联项 · 打完道谢"))) != nullptr);
+    const auto findLink = [&] {
+        link = visibleText(scene.mainWindow()->contentItem(), s("关联项 · 打完道谢"));
+        return link != nullptr;
+    };
+    QTRY_VERIFY(findLink());
     // The row of links is laid out a frame after its text appears: click once it has its place.
     QQuickItem *linkRow = link;
     while (linkRow && !linkRow->inherits("QQuickFlow"))
@@ -777,7 +785,8 @@ void DutyCommunitySubmissionTests::communityAuthorWithdrawsPublishedEntries()
     // withdrawn since; row 3's entry has left the library (purged 30 days after its withdrawal).
     QVariantList published;
     for (int index = 0; index < 4; ++index) {
-        QVariantMap row = local.at(index).toMap(), content = contentOf(index);
+        QVariantMap row = local.at(index).toMap();
+        QVariantMap content = contentOf(index);
         content.insert(QStringLiteral("links"), QVariantList());
         QVariantMap copy = asPublished(content, 960 + index).value(contentKey).toMap();
         copy.insert(QStringLiteral("status"), index > 0 ? QStringLiteral("withdrawn") : QStringLiteral("community"));
@@ -863,7 +872,8 @@ void DutyCommunitySubmissionTests::aMacroCountsItsLinesAsTheCollectorDoes()
         return shown ? shown->property("text").toString() : QStringLiteral("<not shown>");
     };
     const auto rowOf = [&](const QString &id) {
-        for (const QVariant &row : qmlList(dialog->property("localRows")))
+        const QVariantList rows = qmlList(dialog->property("localRows"));
+        for (const QVariant &row : rows)
             if (qmlMap(qmlMap(row).value(contentKey)).value(QStringLiteral("id")).toString() == id) return qmlMap(row);
         return QVariantMap();
     };

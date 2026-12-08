@@ -9,8 +9,9 @@ import "Lucide.js" as Lucide
 AppButton {
     id: control
 
-    /// [{ head, items: [{ key, icon, label, sub, code }] }]; `code`, when given, is shown as
-    /// typed in a small monospace chip in place of the icon (the macro editor's 插入 menu).
+    /// [{ head, items: [{ key, icon, label, sub, code, image }] }]; `code`, when given, is shown as
+    /// typed in a small monospace chip in place of the icon (the macro editor's 插入 menu), and
+    /// `image` is a picture's URL drawn there instead (插入状态's status icons).
     readonly property Item windowFocusItem: Window.window ? Window.window.activeFocusItem : null
     property var groups: []
     property real menuWidth: 288
@@ -183,13 +184,16 @@ AppButton {
                                     contentItem: RowLayout {
                                         spacing: 10
                                         Image {
+                                            readonly property bool picture: !!entry.modelData.image
                                             visible: !entry.modelData.code
                                             Layout.alignment: Qt.AlignTop
-                                            Layout.topMargin: 2
+                                            Layout.topMargin: picture ? 0 : 2
                                             Layout.preferredWidth: 14
-                                            Layout.preferredHeight: 14
-                                            source: Lucide.source(entry.modelData.icon || "", Theme.textSecondary)
-                                            sourceSize: Qt.size(28, 28)
+                                            Layout.preferredHeight: picture ? 18 : 14
+                                            fillMode: Image.PreserveAspectFit
+                                            source: picture ? entry.modelData.image
+                                                            : Lucide.source(entry.modelData.icon || "", Theme.textSecondary)
+                                            sourceSize: picture ? Qt.size(28, 36) : Qt.size(28, 28)
                                         }
                                         Rectangle {
                                             visible: !!entry.modelData.code

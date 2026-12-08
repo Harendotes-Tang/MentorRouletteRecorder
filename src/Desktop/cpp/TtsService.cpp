@@ -216,7 +216,7 @@ void TtsService::refreshVoiceList()
     entries.reserve(all.size());
     for (const QVoice &voice : all)
         entries.append({.name = voice.name(), .locale = voice.locale(), .gender = voice.gender()});
-    m_voiceEntries = entries;
+    m_voiceEntries = std::move(entries);
     m_engineVoices = all;
     reorderVoices();
     m_voices = describeVoices(m_voiceEntries);
@@ -244,7 +244,7 @@ void TtsService::reorderVoices()
         }
     }
     m_voiceEntries = ordered;
-    m_engineVoices = engineOrdered;
+    m_engineVoices = std::move(engineOrdered);
     Q_EMIT voicesChanged();
 }
 
@@ -261,7 +261,8 @@ void TtsService::applyDefaultVoice()
     // engine offers so the feature still works on an English-only install.
     const QLocale chinese(QLocale::Chinese, QLocale::China);
     if (m_engine->locale() != chinese) {
-        for (const QLocale &locale : m_engine->availableLocales()) {
+        const QList<QLocale> locales = m_engine->availableLocales();
+        for (const QLocale &locale : locales) {
             if (locale.language() == QLocale::Chinese
                 && locale.territory() == QLocale::China) {
                 m_engine->setLocale(locale);

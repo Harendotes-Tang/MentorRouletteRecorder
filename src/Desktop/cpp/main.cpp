@@ -365,7 +365,8 @@ void trackRecordingWarningWorkArea(QQuickWindow *mainWindow)
     const auto trackScreen = [warning, update](QScreen *screen) {
         QObject::connect(screen, &QScreen::availableGeometryChanged, warning, update);
     };
-    for (auto *screen : QGuiApplication::screens())
+    const auto screens = QGuiApplication::screens();
+    for (auto *screen : screens)
         trackScreen(screen);
     QObject::connect(qGuiApp, &QGuiApplication::screenAdded, warning, trackScreen);
     update();
@@ -388,7 +389,8 @@ QQuickItem *findVisualItem(QQuickItem *root, const QString &objectName)
         return nullptr;
     if (root->objectName() == objectName)
         return root;
-    for (QQuickItem *child : root->childItems()) {
+    const auto children = root->childItems();
+    for (QQuickItem *child : children) {
         if (QQuickItem *match = findVisualItem(child, objectName))
             return match;
     }
@@ -439,7 +441,7 @@ bool verifyRecordingAlertFlow(QQuickWindow *window, mr::MockBackend *backend, mr
         if (!settled)
             qCritical("recording fixture %s: expected %s, got %s (warning active: %d)",
                       qPrintable(fixture), qPrintable(state), qPrintable(app->recording()->state()),
-                      int(app->recording()->warningActive()));
+                      static_cast<int>(app->recording()->warningActive()));
         return settled;
     };
     if (!observe(QStringLiteral("waiting"), QStringLiteral("waiting")) || isOpen()) return false;
@@ -586,7 +588,7 @@ bool verifyValidationMarkerKeyboard(QQuickWindow *window, const mr::MockBackend 
 
 int main(int argc, char *argv[])
 {
-    const auto actionsTokenKey = mr::CollectorProcess::CommunityActionsTokenVariable;
+    const auto *const actionsTokenKey = mr::CollectorProcess::CommunityActionsTokenVariable;
     const QString communityActionsToken = qEnvironmentVariable(actionsTokenKey);
     // Keep the credential out of the environment inherited by browsers or other children.
     qunsetenv(actionsTokenKey);
@@ -750,7 +752,8 @@ int main(int argc, char *argv[])
     QCommandLineOption openCommunityOption(
         QStringLiteral("mock-open-community"),
         QStringLiteral("Open 副本提醒与导随宏 from the dashboard: local, public (allowed and refreshed), "
-                       "offline (the public tab before it is allowed), new (the editor), submit or review."),
+                       "offline (the public tab before it is allowed), new (the editor), reminder (the reminder form "
+                       "naming statuses, with its preview), submit or review."),
         QStringLiteral("view"), QString());
     QCommandLineOption validationKeyboardOption(
         QStringLiteral("mock-validation-keyboard"),
@@ -967,10 +970,9 @@ int main(int argc, char *argv[])
     // Snapshot before any controller can create desktop.ini: an older settings file
     // without ui/language already means Simplified Chinese and must survive upgrades.
     // Setup writes only the machine-local default; each user persists their own choice.
-    const bool hadUserSettings = QFileInfo::exists(mr::AppSettings::filePath());
     const QString installerDefaultsPath = !mr::build::isDevelopmentBuild()
             && !mr::AppSettings::isHarnessRun(screenshotMode, selectedBackend)
-            && !hadUserSettings
+            && !QFileInfo::exists(mr::AppSettings::filePath())
         ? QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("installer-language.ini"))
         : QString();
 
@@ -1359,8 +1361,8 @@ int main(int argc, char *argv[])
     const QString openCommunity = parser.value(openCommunityOption);
     if (!openCommunity.isEmpty()
         && !QStringList{QStringLiteral("local"), QStringLiteral("public"), QStringLiteral("offline"), QStringLiteral("review"),
-                        QStringLiteral("new"), QStringLiteral("submit")}.contains(openCommunity)) {
-        std::fprintf(stderr, "invalid --mock-open-community value: %s (expected local, public, offline, new, submit or review)\n",
+                        QStringLiteral("new"), QStringLiteral("reminder"), QStringLiteral("submit")}.contains(openCommunity)) {
+        std::fprintf(stderr, "invalid --mock-open-community value: %s (expected local, public, offline, new, reminder, submit or review)\n",
                      qPrintable(openCommunity));
         return 2;
     }
@@ -1388,10 +1390,12 @@ int main(int argc, char *argv[])
     // motion preference and announces again when it is switched, so the
     // animations follow it without a restart. A motion probe is the exception:
     // its whole point is the motion.
-    runtime->followMotionPreference(QGuiApplication::styleHints()->accessibility(),
-                                    motionProbe ? mr::QmlRuntime::MotionSource::AlwaysAnimated
-                                    : screenshotMode ? mr::QmlRuntime::MotionSource::AlwaysReduced
-                                                     : mr::QmlRuntime::MotionSource::System);
+    auto motionSource = mr::QmlRuntime::MotionSource::System;
+    if (motionProbe)
+        motionSource = mr::QmlRuntime::MotionSource::AlwaysAnimated;
+    else if (screenshotMode)
+        motionSource = mr::QmlRuntime::MotionSource::AlwaysReduced;
+    runtime->followMotionPreference(QGuiApplication::styleHints()->accessibility(), motionSource);
     runtime->setValue(mr::QmlRuntime::Field::ForceDetailTab, detailTab);
     runtime->setValue(mr::QmlRuntime::Field::ForceOpenReflection,
                                              parser.isSet(openReflectionOption));
@@ -1513,7 +1517,8 @@ int main(int argc, char *argv[])
             QQuickWindow *shown = subject();
             return shown->title().contains(needle) || sceneShowsText(shown->contentItem(), needle);
         };
-        for (const QString &needle : parser.values(verifyTextOption)) {
+        const QStringList needles = parser.values(verifyTextOption);
+        for (const QString &needle : needles) {
             if (needle.isEmpty())
                 continue;
             // Rendering a heavy theme can postpone the mock backend's queued replies

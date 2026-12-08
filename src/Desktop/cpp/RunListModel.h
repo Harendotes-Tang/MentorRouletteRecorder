@@ -78,6 +78,8 @@ public:
     Q_INVOKABLE void setCalendarFilter(const QVariantMap &filter);
     Q_INVOKABLE void requestCalendarDays(const QString &month);
     Q_INVOKABLE void ensureCalendarDay(const QString &day);
+    /// The run at \a row as a plain map, or an empty map.
+    Q_INVOKABLE QVariantMap runAt(int row) const;
 
 public Q_SLOTS:
     /// Replace the filter and go back to page 1.
@@ -88,8 +90,6 @@ public Q_SLOTS:
     void previousPage();
     /// Toggle direction when \a field is already the sort key.
     void sortBy(const QString &field);
-    /// The run at \a row as a plain map, or an empty map.
-    QVariantMap runAt(int row) const;
 
 Q_SIGNALS:
     /// Every explicit reload invalidates derived data, including a reload that

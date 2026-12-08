@@ -2,8 +2,9 @@
 #include "ScreenshotImportStaging.h"
 
 #include <QCoreApplication>
+#include <QJsonArray>
 #include <QJsonObject>
-#include <QtTest>
+#include <QTest>
 
 namespace {
 class ScreenshotImportStagingTests final : public QObject
@@ -15,7 +16,8 @@ private Q_SLOTS:
         const QJsonArray accepted{QJsonObject{{"note", "accepted"}}};
         mr::ScreenshotImportStaging staging;
         staging.begin({QStringLiteral("second.png")}, QStringLiteral("complete"));
-        staging.append({QJsonObject{{"note", "pending"}}}, {QVariantMap{{"source_image", "second.png"}}});
+        staging.append({.candidates = {QJsonObject{{"note", "pending"}}},
+                        .evidence = {QVariantMap{{"source_image", "second.png"}}}});
         QCOMPARE(staging.mergedCandidates(accepted).size(), 2);
         QCOMPARE(staging.discard(), QStringLiteral("complete"));
         QVERIFY(!staging.active());
@@ -29,7 +31,7 @@ private Q_SLOTS:
         staging.begin({QStringLiteral("second.png")}, QStringLiteral("editing"));
         const QJsonArray candidates{QJsonObject{{"note", "pending"}}};
         const QVariantList evidence{QVariantMap{{"source_image", "second.png"}}};
-        staging.append(candidates, evidence);
+        staging.append({.candidates = candidates, .evidence = evidence});
         const auto accepted = staging.take();
         QCOMPARE(accepted.images, QStringList{QStringLiteral("second.png")});
         QCOMPARE(accepted.candidates, candidates);

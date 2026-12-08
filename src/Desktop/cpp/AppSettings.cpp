@@ -308,7 +308,8 @@ QVariantMap AppSettings::historyColumnWidths() const
     // allKeys() is const; beginGroup() is not.
     const QString prefix = QStringLiteral("history/column_width/");
     QVariantMap widths;
-    for (const QString &key : m_settings.allKeys())
+    const QStringList keys = m_settings.allKeys();
+    for (const QString &key : keys)
         if (key.startsWith(prefix))
             widths.insert(key.mid(prefix.size()), m_settings.value(key));
     return widths;

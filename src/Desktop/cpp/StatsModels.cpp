@@ -18,6 +18,7 @@
 #include <QVariantList>
 
 #include <algorithm>
+#include <utility>
 
 namespace mr {
 
@@ -51,7 +52,8 @@ const MainScenarioMembership &mainScenarioMembership()
             qWarning("invalid installed main-scenario membership resource");
             return result;
         }
-        for (const auto &value : root.value(QStringLiteral("duties")).toArray()) {
+        const QJsonArray duties = root.value(QStringLiteral("duties")).toArray();
+        for (const auto &value : duties) {
             const QJsonValue id = value.toObject().value(QStringLiteral("content_id"));
             if (!id.isDouble() || id.toInteger() <= 0
                 || static_cast<double>(id.toInteger()) != id.toDouble()
@@ -94,9 +96,9 @@ QVariantMap contentHistory(const QSet<qint64> &contentIds)
     if (contentIds.isEmpty())
         return {};
     QList<qint64> sorted(contentIds.cbegin(), contentIds.cend());
-    std::sort(sorted.begin(), sorted.end());
+    std::ranges::sort(sorted);
     QVariantList ids;
-    for (const qint64 id : sorted)
+    for (const qint64 id : std::as_const(sorted))
         ids.append(id);
     return {{QStringLiteral("content_id"), ids}};
 }
@@ -455,6 +457,9 @@ QVariantList DungeonStatsModel::categoryBreakdown() const
         // Categories are the Collector's / the catalogue's (Chinese) words,
         // shown in the interface language; the unknown bucket is this
         // program's own label.
+        QVariantMap history;
+        if (category != unknown)
+            history = category == trials && trialsByDuty ? contentHistory(ordinaryTrialIds) : categoryHistory(category);
         out.append(completionBucket(category == unknown ? QStringLiteral("unknown")
                                                         : QStringLiteral("category:") + category,
                    category == unknown ? tr("未识别")
@@ -462,9 +467,7 @@ QVariantList DungeonStatsModel::categoryBreakdown() const
                    counts.value(category), total,
                    category == unknown ? QStringLiteral("neutral500") : tokens.at(i % tokens.size()),
                    category == unknown,
-                   category == unknown ? QVariantMap()
-                   : category == trials && trialsByDuty ? contentHistory(ordinaryTrialIds)
-                                                        : categoryHistory(category)));
+                   history));
         // Insert the display-only slice without changing ordinary category
         // indices/colors. Its separate count cannot collide with a supplied
         // category label, and zero remains a known bucket with the same denominator.
@@ -574,9 +577,9 @@ QVariantList JobStatsModel::roleBreakdown() const
                 played.insert(id.toInteger());
         }
         QList<qint64> sorted(played.cbegin(), played.cend());
-        std::sort(sorted.begin(), sorted.end());
+        std::ranges::sort(sorted);
         QVariantList jobIds;
-        for (const qint64 id : sorted)
+        for (const qint64 id : std::as_const(sorted))
             jobIds.append(id);
         QVariantMap entry;
         entry.insert(QStringLiteral("role_group"), group);

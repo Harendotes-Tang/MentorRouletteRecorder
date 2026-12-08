@@ -77,6 +77,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import game_names  # noqa: E402  (offline parse / merge / write half of --game-names)
+import output_files  # noqa: E402  (staged generator output replacement)
 import tc_catalog  # noqa: E402  (offline TC catalogue parser; no cross-region fallback)
 import status_icons  # noqa: E402  (offline pick / merge / write half of --status-icons)
 
@@ -144,14 +145,19 @@ UNKNOWN_CATEGORY = "其他"
 # --------------------------------------------------------------------------- fetching
 
 
-def http_get(url: str, timeout: int = 60) -> bytes:
+def http_get(url: str, timeout: int = 60, *, max_bytes: int | None = None) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     # TLS 1.2 or better, certificate verification on. Both are the defaults of a modern
     # Python; they are stated explicitly so that a downgrade would be a visible edit.
     context = ssl.create_default_context()
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
-        return response.read()
+        if max_bytes is None:
+            return response.read()
+        body = response.read(max_bytes + 1)
+        if len(body) > max_bytes:
+            raise ValueError("download exceeds %d bytes: %s" % (max_bytes, url))
+        return body
 
 
 def keep_raw(raw_dir: str | None, name: str, body: bytes) -> None:
@@ -547,10 +553,7 @@ def add_name_preferences_to_files(paths, raw_dir, game_version=None, *, dry_run=
     if dry_run:
         print("dry run: nothing written")
         return 0
-    for path, result in updated:
-        write_document(path, result)
-        print("wrote %s" % path)
-    return 0
+    return write_catalogues(updated)
 
 
 def with_party_size(document, english_rows, source):
@@ -592,17 +595,24 @@ def with_party_size(document, english_rows, source):
 def add_party_size_to_files(paths, raw_dir, game_version=None, *, dry_run=False):
     """--add-party-size: rewrite existing files in place. Returns a process exit code."""
     documents = []
-    for path in paths:
-        with io.open(path, "r", encoding="utf-8") as handle:
-            documents.append((path, json.load(handle)))
+    try:
+        for path in paths:
+            with io.open(path, "r", encoding="utf-8") as handle:
+                document = json.load(handle)
+            if not isinstance(document, dict) or document.get("region") not in ("CN", "GLOBAL"):
+                raise ValueError("%s is not a CN or GLOBAL duty table; "
+                                 "use --tc-catalogues for TC data" % path)
+            pinned = game_version or (document.get("provenance") or {}).get("xivapi_game_version")
+            if not isinstance(pinned, str) or not pinned:
+                raise ValueError("%s records no xivapi_game_version; pass --game-version" % path)
+            documents.append((path, document, pinned))
+    except (OSError, ValueError, AttributeError) as error:
+        print("FAILED to read party-size inputs: %s" % error, file=sys.stderr)
+        print("no file was written", file=sys.stderr)
+        return 1
 
     fetched = {}
-    for path, document in documents:
-        pinned = game_version or (document.get("provenance") or {}).get("xivapi_game_version")
-        if not pinned:
-            print("FAILED: %s records no xivapi_game_version; pass --game-version" % path,
-                  file=sys.stderr)
-            return 1
+    for _, _, pinned in documents:
         if pinned not in fetched:
             try:
                 rows, urls, digest, api_version = fetch_english_rows(raw_dir, pinned)
@@ -625,8 +635,7 @@ def add_party_size_to_files(paths, raw_dir, game_version=None, *, dry_run=False)
             })
 
     updated = []
-    for path, document in documents:
-        pinned = game_version or document["provenance"]["xivapi_game_version"]
+    for path, document, pinned in documents:
         rows, source = fetched[pinned]
         result = with_party_size(document, rows, source)
         updated.append((path, result))
@@ -639,11 +648,7 @@ def add_party_size_to_files(paths, raw_dir, game_version=None, *, dry_run=False)
         print("dry run: nothing written")
         return 0
 
-    # Written only after every file was built, so a failure leaves all of them unchanged.
-    for path, result in updated:
-        write_document(path, result)
-        print("wrote %s" % path)
-    return 0
+    return write_catalogues(updated)
 
 
 def party_size_counts(duties):
@@ -698,9 +703,34 @@ def make_provenance(urls, digests, counts, api_version, cn_fetched):
 
 
 def write_document(path, document):
-    with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(document, handle, ensure_ascii=False, indent=2)
-        handle.write("\n")
+    write_documents([(path, document)])
+
+
+def write_documents(documents):
+    # Resolve symlinks as the original in-place writer did when opening its destination.
+    files = {os.path.realpath(path): (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+             for path, document in documents}
+    # A writable directory permits replacing a read-only file on POSIX. Keep the catalogue
+    # writer's original permission check without truncating the file before all outputs are ready.
+    for path in files:
+        try:
+            descriptor = os.open(path, os.O_WRONLY)
+        except FileNotFoundError:
+            continue
+        os.close(descriptor)
+    output_files.write_files(files)
+
+
+def write_catalogues(documents):
+    """Write all duty catalogue outputs and report their paths only after success."""
+    try:
+        write_documents(documents)
+    except (OSError, ValueError) as error:
+        print("FAILED to write catalogues: %s" % error, file=sys.stderr)
+        return 1
+    for path, _ in documents:
+        print("wrote %s" % path)
+    return 0
 
 
 # --------------------------------------------------------------------------- game names: fetching
@@ -710,11 +740,12 @@ def utc_timestamp():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def http_get_retrying(url):
+def http_get_retrying(url, *, max_bytes=None):
     """http_get with a short retry for dropped connections; a 4xx answer is not retried."""
+    options = {} if max_bytes is None else {"max_bytes": max_bytes}
     for attempt in range(1, FETCH_ATTEMPTS + 1):
         try:
-            return http_get(url)
+            return http_get(url, **options)
         except urllib.error.HTTPError as error:
             if error.code < 500 or attempt == FETCH_ATTEMPTS:
                 raise
@@ -932,7 +963,8 @@ def gather_status_icons(args, raw_dir, version, converter):
     icons = {}
     for row in built:
         if row["icon_id"] not in icons:
-            body = http_get_retrying(status_asset_url(row["source_path"], game_version))
+            body = http_get_retrying(status_asset_url(row["source_path"], game_version),
+                                     max_bytes=status_icons.MAX_ICON_PNG_BYTES)
             keep_raw(raw_dir, "icon_%d.png" % row["icon_id"], body)
             icons[row["icon_id"]] = body
     xivapi = {
@@ -1034,15 +1066,9 @@ def run_tc_catalogues(args, raw_dir, version):
         return 0
     duty_dir = args.out_dir or os.path.join(REPO, "data", "duties")
     roulette_dir = args.roulettes_out_dir or os.path.join(REPO, "data", "roulettes")
-    os.makedirs(duty_dir, exist_ok=True)
-    os.makedirs(roulette_dir, exist_ok=True)
     duty_path = os.path.join(duty_dir, "tc.%s.json" % version)
     roulette_path = os.path.join(roulette_dir, "tc.json")
-    write_document(duty_path, duties)
-    write_document(roulette_path, roulettes)
-    print("wrote %s" % duty_path)
-    print("wrote %s" % roulette_path)
-    return 0
+    return write_catalogues([(duty_path, duties), (roulette_path, roulettes)])
 
 
 def main(argv):
@@ -1060,7 +1086,7 @@ def main(argv):
                              "provenance.xivapi_game_version); XIVAPI's latest by default")
     parser.add_argument("--dry-run", action="store_true", help="fetch and report, write nothing")
     parser.add_argument("--add-party-size", nargs="+", metavar="FILE", default=None,
-                        help="add party_size to existing data files in place, fetched at the "
+                        help="add party_size to existing CN and GLOBAL files, fetched at the "
                              "game version each file records; nothing else in them changes")
     parser.add_argument("--add-name-preferences", nargs="+", metavar="FILE", default=None,
                         help="add reviewed preferred_for_name_matching flags and their provenance "
@@ -1195,14 +1221,12 @@ def main(argv):
         return 0
 
     out_dir = args.out_dir or os.path.join(REPO, "data", "duties")
-    os.makedirs(out_dir, exist_ok=True)
     global_path = os.path.join(out_dir, "global.%s.json" % version)
     cn_path = os.path.join(out_dir, "cn.%s.json" % version)
-    write_document(global_path, build_document("GLOBAL", "en", version, global_duties, provenance))
-    write_document(cn_path, build_document("CN", "zh-Hans", version, cn_duties, provenance))
-    print("wrote %s" % global_path)
-    print("wrote %s" % cn_path)
-    return 0
+    return write_catalogues([
+        (global_path, build_document("GLOBAL", "en", version, global_duties, provenance)),
+        (cn_path, build_document("CN", "zh-Hans", version, cn_duties, provenance)),
+    ])
 
 
 if __name__ == "__main__":

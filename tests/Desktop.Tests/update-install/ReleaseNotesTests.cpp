@@ -53,7 +53,8 @@ QStringList presentationProblems(const QString &changelog, const QString &versio
     for (const auto &value : annotations) {
         const QJsonObject single{{"version", version}, {"entries", QJsonArray{value}}};
         qsizetype matches = 0;
-        for (const auto &entry : mr::ReleaseNotesController::parseEntries(changelog, version, QJsonDocument(single).toJson()))
+        const QVariantList entries = mr::ReleaseNotesController::parseEntries(changelog, version, QJsonDocument(single).toJson());
+        for (const auto &entry : entries)
             matches += entry.toMap().value("curated").toBool() ? 1 : 0;
         if (matches != 1)
             problems.append(QStringLiteral("annotation \"%1\" matches %2 entries of %3")
@@ -188,7 +189,7 @@ private Q_SLOTS:
         QJsonObject presentation{{"version", "1.7.3-beta.1"}, {"entries", QJsonArray{annotation}}};
         const auto parse = [&] (const QString &source) {
             return mr::ReleaseNotesController::parseEntries(source, "1.7.3-beta.1",
-                         QJsonDocument(presentation).toJson()).first().toMap();
+                         QJsonDocument(presentation).toJson()).constFirst().toMap();
         };
         auto projected = parse(log);
         QCOMPARE(projected.value("title").toString(), QStringLiteral("Curated title"));
@@ -279,7 +280,7 @@ private Q_SLOTS:
         QCOMPARE(notes.entries().size(), unannotated.size());
         int hidden = 0;
         for (qsizetype i = 0; i < unannotated.size(); ++i) {
-            const auto entry = notes.entries()[i].toMap();
+            const auto entry = notes.entries().at(i).toMap();
             QCOMPARE(entry.value("detail"), unannotated[i].toMap().value("detail"));
             QVERIFY(!entry.value("title").toString().isEmpty());
             QVERIFY(!entry.value("summary").toString().isEmpty());

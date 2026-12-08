@@ -256,4 +256,9 @@ QVariantList DutyCommunityController::statusMarks(const QString &language) const
     return m_statuses.marks(language);
 }
 
+QVariantList DutyCommunityController::statusTerms(const QString &language) const
+{
+    return m_statuses.terms(language);
+}
+
 } // namespace mr

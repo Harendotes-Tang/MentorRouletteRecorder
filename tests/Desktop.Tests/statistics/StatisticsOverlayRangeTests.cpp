@@ -67,12 +67,8 @@ private Q_SLOTS:
         QGuiApplication::setFont(QFont(QStringLiteral("Noto Sans SC")));
     }
 
-    // 职业统计 on the float: the six jobs with most attempts each get a column with their own
-    // count; the rest share one 「其余 N 个职业」 column with their summed count, named without
-    // 文字标签 and on a locked float, which takes no hover (audit 2026-12-06, L3-3). That the
-    // chosen period reaches GetJobStats is pinned by periodModelsShareFiltersAndRejectLateReplies
-    // (L3-4). Above the modules, 本机校准 counts the steps the observing fixture has seen.
-    void showsSixPlayedJobsAndFoldsTheRest()
+    // Only the highest-ranked jobs that fit are displayed, even when the float is resized or locked.
+    void showsPlayedJobsInOneRow()
     {
         registerSceneQmlTypes();
         QVERIFY(QDir().mkpath(QString::fromUtf8(MR_SOURCE_DIR) + kEvidence()));
@@ -93,40 +89,52 @@ private Q_SLOTS:
                                {QStringLiteral("role"), id.isNull() ? QStringLiteral("UNKNOWN") : QStringLiteral("TANK")}};
         };
         scene.backend.pendingRows.last()->succeed({
-            {QStringLiteral("items"), QJsonArray{job(19, 9), job(21, 8), job(32, 7), job(37, 6), job(24, 5),
-                                               job(28, 4), job(33, 3), job(QJsonValue::Null, 2)}}});
+            {QStringLiteral("items"), QJsonArray{job(19, 13), job(21, 12), job(32, 11), job(37, 10), job(24, 9),
+                                               job(28, 8), job(33, 7), job(20, 6), job(22, 5), job(23, 4),
+                                               job(25, 3), job(QJsonValue::Null, 2)}}});
         auto *module = scene.item(QStringLiteral("floatingJobStatistics"), true);
         QVERIFY(module);
-        QTRY_COMPARE(qmlList(module->property("columns")).size(), 7);
+        QTRY_COMPARE(qmlList(module->property("columns")).size(), 4);
         const auto columns = qmlList(module->property("columns"));
         QCOMPARE(columns.at(0).toMap().value(QStringLiteral("job_id")).toInt(), 19);
-        QCOMPARE(columns.at(0).toMap().value(QStringLiteral("count")).toInt(), 9);
-        QCOMPARE(columns.at(5).toMap().value(QStringLiteral("job_id")).toInt(), 28);
-        QCOMPARE(columns.at(5).toMap().value(QStringLiteral("count")).toInt(), 4);
-        const QVariantMap rest = columns.last().toMap();
-        QVERIFY(rest.value(QStringLiteral("folded")).toBool());
-        QCOMPARE(rest.value(QStringLiteral("jobs")).toInt(), 2);
-        QCOMPARE(rest.value(QStringLiteral("count")).toInt(), 5);
+        QCOMPARE(columns.at(0).toMap().value(QStringLiteral("count")).toInt(), 13);
+        QCOMPARE(columns.last().toMap().value(QStringLiteral("job_id")).toInt(), 37);
+        QCOMPARE(columns.last().toMap().value(QStringLiteral("count")).toInt(), 10);
+        QCOMPARE(columns.at(0).toMap().value(QStringLiteral("share")).toDouble(), 13.0 / 90.0);
         auto *icon = scene.item(QStringLiteral("floatingJobIcon"), true);
         QVERIFY(icon);
         QCOMPARE(icon->property("jobId").toInt(), 19);
         QVERIFY(!scene.textItemsContaining(scene.jobs.jobName(19)).isEmpty());
-        QVERIFY(!scene.textItemsContaining(scene.jobs.jobName(28)).isEmpty());
-        QVERIFY(scene.textItemsContaining(scene.jobs.jobName(33)).isEmpty());
-        const QString restName = QString::fromUtf8("其余 2 个职业");
-        QVERIFY(!scene.textItemsContaining(restName).isEmpty());
-        auto *flow = scene.item(QStringLiteral("floatingJobState"), true);
-        QVERIFY(flow);
+        QVERIFY(!scene.textItemsContaining(scene.jobs.jobName(37)).isEmpty());
+        QVERIFY(scene.textItemsContaining(scene.jobs.jobName(24)).isEmpty());
+        auto *row = scene.item(QStringLiteral("floatingJobState"), true);
+        QVERIFY(row);
+        const auto fitsInOneRow = [row](int expected) {
+            int count = 0;
+            const auto columns = row->childItems();
+            for (const auto *column : columns) {
+                if (column->objectName() != QStringLiteral("floatingJobColumn"))
+                    continue;
+                if (column->y() != 0 || column->x() < 0 || column->x() + column->width() > row->width()
+                    || column->height() > row->height())
+                    return false;
+                ++count;
+            }
+            return count == expected;
+        };
         QTRY_COMPARE(scene.floating()->width(), 240);
-        QTRY_VERIFY(flow->height() > icon->parentItem()->height());
-        // Without 文字标签 the jobs show their icons only; the folded column still says what it holds.
+        QTRY_VERIFY(fitsInOneRow(4));
         scene.overlay()->setLabels(false);
-        QTRY_VERIFY(scene.textItemsContaining(scene.jobs.jobName(19)).isEmpty());
-        QVERIFY(!scene.textItemsContaining(restName).isEmpty());
+        QTRY_VERIFY(fitsInOneRow(7));
+        QVERIFY(scene.textItemsContaining(scene.jobs.jobName(19)).isEmpty());
+        scene.floating()->setWidth(320);
+        QTRY_VERIFY(fitsInOneRow(10));
+        const auto wider = qmlList(module->property("columns"));
+        QCOMPARE(wider.last().toMap().value(QStringLiteral("job_id")).toInt(), 23);
+        QVERIFY(scene.textItemsContaining(QString::fromUtf8("其余")).isEmpty());
         scene.overlay()->setLocked(true);
         QTRY_VERIFY(scene.overlay()->locked());
-        QVERIFY(!scene.textItemsContaining(restName).isEmpty());
-        QCOMPARE(qmlList(module->property("columns")).size(), 7);
+        QTRY_VERIFY(fitsInOneRow(10));
         QTRY_VERIFY(scene.item(QStringLiteral("floatingCalibrationProgress"), true));
         const auto calibrationCount = [&scene] {
             auto *count = scene.item(QStringLiteral("floatingCalibrationCount"), true);
@@ -191,7 +199,8 @@ private Q_SLOTS:
             const QVariantList rows = overlay.moduleRows();
             QCOMPARE(rows.first().toMap().value(QStringLiteral("key")).toString(), QStringLiteral("attempts"));
             QStringList actual;
-            for (const QVariant &row : rows.mid(1))
+            const QVariantList laterRows = rows.mid(1);
+            for (const QVariant &row : laterRows)
                 actual.append(row.toMap().value(QStringLiteral("key")).toString());
             QCOMPARE(actual, order + QStringList{QStringLiteral("duty_notes")});
             if (gainsAttempts)

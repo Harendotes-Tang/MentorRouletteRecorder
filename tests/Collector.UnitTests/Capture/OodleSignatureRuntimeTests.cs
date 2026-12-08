@@ -396,10 +396,11 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
             .SetValue(source, runtime);
         var onMessage = typeof(MachinaCaptureSource).GetMethod("OnMessage", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var onTrace = typeof(MachinaCaptureSource).GetMethod("OnMonitorTrace", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        onMessage.Invoke(source, new object?[] { null, 0L, Segment(segmentType: 7, length: 16), MessageDirection.Inbound });
+        var stream = new DecodedTcpStream("stream", "tuple");
+        onMessage.Invoke(source, new object[] { stream, 0L, Segment(segmentType: 7, length: 16), MessageDirection.Inbound });
         if (ipcRead)
         {
-            onMessage.Invoke(source, new object?[] { null, 0L, Segment(FfxivFraming.SegmentTypeIpc, 32), MessageDirection.Inbound });
+            onMessage.Invoke(source, new object[] { stream, 0L, Segment(FfxivFraming.SegmentTypeIpc, 32), MessageDirection.Inbound });
         }
 
         onTrace.Invoke(source, new object[] { MachinaCaptureSource.DecodeFailureTraceMarkers[0] });

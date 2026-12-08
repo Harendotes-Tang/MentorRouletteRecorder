@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using Machina.FFXIV.Oodle;
 using Machina.Infrastructure;
 using MentorRecorder.Collector.Contracts.Texts;
+using MentorRecorder.Collector.Protocol.Decoded;
 
 namespace MentorRecorder.Collector.Capture;
 
@@ -13,6 +14,7 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
 {
     private readonly INpcapPacketReader _reader;
     private readonly FirstPacketBuffer _buffer;
+    private readonly string _captureSessionId;
     private readonly Func<IReadOnlyCollection<TCPConnection>> _connections;
     private readonly Func<IReadOnlyCollection<ushort>> _listeningPorts;
     private IReadOnlyCollection<ushort> _listening = Array.Empty<ushort>();
@@ -25,9 +27,9 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     private readonly CancellationTokenSource _cancel = new();
     private readonly ManualResetEventSlim _readerReady = new();
     private Action<UserText>? _fault;
-    private Action<TCPConnection, long, byte[], bool>? _message;
+    private Action<DecodedTcpStream, long, byte[], bool>? _message;
     private Action? _connectionClosed;
-    private Action<TCPConnection, bool>? _directionDamaged;
+    private Action<string, bool>? _directionDamaged;
 
     /// <summary>
     /// Connections that produced at least one decoded message.
@@ -37,7 +39,7 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     /// would turn every ordinary login into a lost connection (review finding H-6). Bounded by
     /// <see cref="MaxTrackedConnections"/> so churn cannot grow the set without limit.
     /// </summary>
-    private readonly HashSet<(uint LocalIP, ushort LocalPort, uint RemoteIP, ushort RemotePort)> _delivered = new();
+    private readonly HashSet<long> _delivered = new();
 
     /// <summary>Upper bound on connections remembered as having delivered messages.</summary>
     internal const int MaxTrackedConnections = 256;
@@ -74,31 +76,38 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     private IOodleNative? _ownedNative;
 
     internal FirstPacketMonitor(CaptureStartOptions options,
-        Action<TCPConnection, long, byte[], bool> message, Action<UserText> fault,
+        Action<DecodedTcpStream, long, byte[], bool> message, Action<UserText> fault,
         INpcapPacketReader? reader = null, Func<IReadOnlyCollection<TCPConnection>>? connections = null,
         Action? initialize = null, TimeSpan? joinTimeout = null, OodleTempCopyCleaner? cleaner = null,
-        Action? connectionClosed = null, Action<TCPConnection, bool>? directionDamaged = null,
+        Action? connectionClosed = null, Action<string, bool>? directionDamaged = null,
         Func<IReadOnlyCollection<ushort>>? listeningPorts = null)
     {
         _cleaner = cleaner ?? new OodleTempCopyCleaner();
         if (cleaner is null) _cleaner.Arm(options.GameExecutablePath);
         var plan = CapturePathPlan.FromOptions(options);
         _reader = reader ?? new MultiplexedNpcapPacketReader(options);
+        _captureSessionId = options.CaptureSessionId;
         _message = message; _fault = fault; _connectionClosed = connectionClosed;
         _directionDamaged = directionDamaged;
         _joinTimeout = joinTimeout ?? TimeSpan.FromSeconds(5);
         var localIPs = plan.Bindings.SelectMany(binding => binding.LocalAddresses)
             .Where(CapturePathPlan.IsUsableAddress)
             .Select(ip => BinaryPrimitives.ReadUInt32LittleEndian(ip.GetAddressBytes())).Distinct().ToArray();
-        _buffer = new(localIPs, checked((uint)options.ProcessId), c =>
-            new FirstPacketDecoder(c, (connection, epoch, bytes, inbound) =>
+        _buffer = new(localIPs, checked((uint)options.ProcessId), stream =>
+        {
+            var connection = stream.Connection;
+            var tupleKey = ConnectionKey.From(_captureSessionId, connection.LocalIP, connection.LocalPort,
+                connection.RemoteIP, connection.RemotePort);
+            var decodedStream = new DecodedTcpStream(StreamKey(stream), tupleKey);
+            return new FirstPacketDecoder(connection, (_, epoch, bytes, inbound) =>
             {
                 if (_cancel.IsCancellationRequested) return;
                 // Remembered before the message is handed on, so a connection that ends in the
                 // very next pump is still known to have produced something.
-                if (_delivered.Count < MaxTrackedConnections) _delivered.Add(Identify(connection));
-                Volatile.Read(ref _message)?.Invoke(connection, epoch, bytes, inbound);
-            }), ownedStreamEnded: OnOwnedStreamEnded, directionDamaged: OnDirectionDamaged,
+                if (_delivered.Count < MaxTrackedConnections) _delivered.Add(stream.Id);
+                Volatile.Read(ref _message)?.Invoke(decodedStream, epoch, bytes, inbound);
+            });
+        }, ownedStreamEnded: OnOwnedStreamEnded, directionDamaged: OnDirectionDamaged,
             includeLoopback: plan.Bindings.Any(binding => binding.IsLoopback));
         // A path that carried the game is as essential as the selected one (re-review 2026-11-03, RV1-1).
         if (_reader is MultiplexedNpcapPacketReader multiplexed) multiplexed.TreatAsRequired(_buffer.CarriedGame);
@@ -309,10 +318,10 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     /// connection was never disturbed (review finding R-2). The game has stopped talking
     /// only when nothing is left, the reading docs/state-machine.md section 3.6 requires.
     /// </summary>
-    /// <param name="connection">Connection the buffer was decoding.</param>
-    private void OnOwnedStreamEnded(TCPConnection connection)
+    /// <param name="stream">Stream the buffer was decoding.</param>
+    private void OnOwnedStreamEnded(OwnedTcpStream stream)
     {
-        if (_cancel.IsCancellationRequested || !_delivered.Remove(Identify(connection))) return;
+        if (_cancel.IsCancellationRequested || !_delivered.Remove(stream.Id)) return;
         if (_delivered.Count != 0) return;
         Volatile.Read(ref _connectionClosed)?.Invoke();
     }
@@ -322,13 +331,15 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     /// connection: whether the loss touches a run depends on what that connection carried, which
     /// only the parser knows (audit 2026-10-03, CS3a-X1).
     /// </summary>
-    /// <param name="connection">Connection the buffer was decoding.</param>
+    /// <param name="stream">Stream the buffer was decoding.</param>
     /// <param name="inbound">True when the server-to-client direction was given up.</param>
-    private void OnDirectionDamaged(TCPConnection connection, bool inbound)
+    private void OnDirectionDamaged(OwnedTcpStream stream, bool inbound)
     {
         if (_cancel.IsCancellationRequested) return;
-        Volatile.Read(ref _directionDamaged)?.Invoke(connection, inbound);
+        Volatile.Read(ref _directionDamaged)?.Invoke(StreamKey(stream), inbound);
     }
+
+    private string StreamKey(OwnedTcpStream stream) => ConnectionKey.FromStream(_captureSessionId, stream.Id);
 
     private void Fault(UserText reason)
     {

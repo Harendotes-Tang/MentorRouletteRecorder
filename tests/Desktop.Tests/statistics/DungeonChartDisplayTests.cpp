@@ -113,7 +113,8 @@ struct ChartScene {
             + QByteArray::number(width) + QByteArrayLiteral("; height: 1100; visible: true; color: Theme.windowBackground\n")
             + pageType.toUtf8() + QByteArrayLiteral(" { objectName: \"chartPage\"; anchors.fill: parent; anchors.margins: 24 } }"), QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         controller.dungeons()->reload();
         if (pageType == QLatin1String("JobsPage"))
@@ -361,7 +362,8 @@ private slots:
         // A reload builds the rows again, here as a shorter list: nothing rises.
         QVERIFY(page->setProperty("topLimit", 2));
         QTRY_COMPARE(bars().size(), 2);
-        for (auto *bar : bars()) {
+        const auto reloaded = bars();
+        for (auto *bar : reloaded) {
             QVERIFY(!bar->property("growing").toBool());
             QCOMPARE(bar->property("grown").toReal(), 1.0);
         }
@@ -402,7 +404,8 @@ private slots:
                                                  {"attempt_count", 2}, {"completed_count", 2}});
         scene.controller.jobs()->reload();
         QTRY_COMPARE(bars().size(), 3);
-        for (auto *bar : bars()) {
+        const auto reloaded = bars();
+        for (auto *bar : reloaded) {
             QVERIFY(!bar->property("growing").toBool());
             QCOMPARE(bar->property("grown").toReal(), 1.0);
         }
@@ -561,7 +564,7 @@ private slots:
         scene.controller.navigate(0);
         auto *ring = findVisualItem(special, QStringLiteral("shareDonutRing"));
         QVERIFY(ring);
-        const QPoint threeOClock = ring->mapToScene(QPointF(ring->width() / 2 + 65, ring->height() / 2)).toPoint();
+        const QPoint threeOClock = ring->mapToScene(QPointF((ring->width() / 2) + 65, ring->height() / 2)).toPoint();
         QTest::mouseMove(scene.window(), threeOClock);
         QTRY_COMPARE(special->property("highlightedKey").toString(), QStringLiteral("main-scenario"));
         QCOMPARE(text(special, "shareDonutNumber"), QStringLiteral("60"));
@@ -575,7 +578,7 @@ private slots:
         QTRY_COMPARE(scene.controller.currentPage(), 1);
         filter = scene.controller.historyFilter();
         QCOMPARE(filter.value(QStringLiteral("content_id")).toList().size(), 1);
-        QCOMPARE(filter.value(QStringLiteral("content_id")).toList().first().toInt(), 15);
+        QCOMPARE(filter.value(QStringLiteral("content_id")).toList().constFirst().toInt(), 15);
         QCOMPARE(filter.value(QStringLiteral("result")).toList(), QVariantList{QStringLiteral("COMPLETED")});
         QVERIFY(!filter.contains(QStringLiteral("duty_category")));
 
@@ -682,7 +685,8 @@ private slots:
         QVERIFY(scene.capture(QString::fromLatin1(QTest::currentDataTag()) + QStringLiteral("-selected-view.png")));
         QVERIFY(scene.click(QStringLiteral("customizeDungeonCharts")));
         QVERIFY(scene.click(QStringLiteral("categoryChartVisibility")));
-        for (const auto &value : scene.controller.dungeons()->specialDutyBreakdown()) {
+        const QVariantList breakdown = scene.controller.dungeons()->specialDutyBreakdown();
+        for (const auto &value : breakdown) {
             const QString key = value.toMap().value("key").toString();
             if (key != QLatin1String("main-scenario"))
                 QVERIFY(scene.click(QStringLiteral("specialBucket:") + key));

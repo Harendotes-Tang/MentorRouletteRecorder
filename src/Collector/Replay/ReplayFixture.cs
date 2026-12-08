@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Domain.Events;
@@ -62,10 +61,7 @@ public static class ReplayFixtureLoader
     /// <param name="path">Path to the <c>.fixture.json</c> file.</param>
     public static ReplayFixture Load(string path)
     {
-        var (bytes, actualHash) = VerifiedFixtureFile.Read(path, "fixture");
-
-        var document = JsonSerializer.Deserialize<FixtureDocument>(bytes)
-            ?? throw new InvalidDataException("fixture document is empty");
+        var (document, actualHash) = VerifiedFixtureFile.ReadJson<FixtureDocument>(path, "fixture");
         Validate(document);
         var profile = document.Profile!;
         var session = document.Session!;
@@ -114,14 +110,22 @@ public static class ReplayFixtureLoader
             throw new InvalidDataException("fixture session id or timestamp is invalid");
         }
 
+        // Account for the earliest stamp when the replay subtracts two elapsed times.
+        var earliest = Math.Min(0, document.Events[0]?.MonotonicMs ?? 0);
+        var lastRepresentableMs = TimeSpan.MaxValue.Ticks / TimeSpan.TicksPerMillisecond + earliest;
         long previous = -1;
         foreach (var row in document.Events)
         {
-            if (string.IsNullOrWhiteSpace(row.Kind) || string.IsNullOrWhiteSpace(row.EventKey) ||
+            if (row is null || string.IsNullOrWhiteSpace(row.Kind) || string.IsNullOrWhiteSpace(row.EventKey) ||
                 row.MonotonicMs < previous || !UtcTimestamp.TryParse(row.ObservedAtUtc, out _))
             {
                 throw new InvalidDataException(
                     "fixture events must be monotonically ordered, keyed and UTC stamped");
+            }
+
+            if (row.MonotonicMs > lastRepresentableMs)
+            {
+                throw new InvalidDataException("fixture monotonic_ms exceeds the supported time range");
             }
 
             previous = row.MonotonicMs;

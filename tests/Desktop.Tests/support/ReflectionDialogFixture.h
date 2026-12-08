@@ -156,7 +156,8 @@ ApplicationWindow {
 })",
                           QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         return root != nullptr;
     }

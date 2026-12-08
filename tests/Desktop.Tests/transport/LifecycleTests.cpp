@@ -231,7 +231,7 @@ void LifecycleTests::theCollectorIsAlwaysToldOurProcessIdSoItCannotBeOrphaned()
     // Later than 2020-01-01 as .NET UTC ticks and not in the future.
     QVERIFY(ticks > 637134336000000000ULL);
     const qulonglong nowTicks =
-        (static_cast<qulonglong>(QDateTime::currentDateTimeUtc().toMSecsSinceEpoch()) * 10000ULL)
+        (static_cast<qulonglong>(QDateTime::currentMSecsSinceEpoch()) * 10000ULL)
         + 621355968000000000ULL;
     QVERIFY(ticks <= nowTicks);
 }

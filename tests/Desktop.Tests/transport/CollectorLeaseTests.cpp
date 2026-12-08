@@ -162,9 +162,11 @@ void CollectorLeaseTests::anAlreadyRunningExitIsReusedWithoutARestartLoop()
 
     // When each launch began and each exit 4 was reported; before the collector, which reports its stop.
     QElapsedTimer clock;
-    QList<qint64> starts, exits;
+    QList<qint64> starts;
+    QList<qint64> exits;
     mr::CollectorProcess collector(stub, nullptr);
-    constexpr int kWatchMs = 50, kWindowMs = 1000;
+    constexpr int kWatchMs = 50;
+    constexpr int kWindowMs = 1000;
     collector.setVacantWatchForTest(kWatchMs, kWindowMs);
     QSignalSpy restarts(&collector, &mr::CollectorProcess::restarted);
     QObject::connect(&collector, &mr::CollectorProcess::stateChanged, &collector, [&] {
@@ -190,7 +192,7 @@ void CollectorLeaseTests::anAlreadyRunningExitIsReusedWithoutARestartLoop()
         // 1 s of the first exit: four at most (50 + 100 + 200 + 400 < 1000 < 1550).
         QVERIFY2(starts.size() <= 5, qPrintable(QString::number(starts.size())));
         for (int k = 1; k < starts.size(); ++k)
-            QVERIFY2(starts.at(k) - exits.at(k - 1) >= (kWatchMs << (k - 1)) * 9 / 10, qPrintable(QString::number(k)));
+            QVERIFY2(starts.at(k) - exits.at(k - 1) >= (static_cast<unsigned>(kWatchMs) << static_cast<unsigned>(k - 1)) * 9U / 10U, qPrintable(QString::number(k)));
     }
     QCOMPARE(restarts.count(), 0);
     QVERIFY(!collector.restartPending());

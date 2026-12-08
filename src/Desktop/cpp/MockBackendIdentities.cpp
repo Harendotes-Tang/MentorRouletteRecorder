@@ -124,7 +124,7 @@ int MockBackend::addCharacterIdentity(const QString &region, const QString &stat
         }
     }
     identity.lastSeen = m_now.toUTC();
-    identity.firstSeen = identity.lastSeen.addDays(-3).addSecs(-60 * identity.id);
+    identity.firstSeen = identity.lastSeen.addDays(-3).addSecs(qint64{-60} * identity.id);
 
     QSet<QString> claimed;
     for (const CharacterIdentityEntry &other : std::as_const(m_identities))

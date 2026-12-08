@@ -59,7 +59,8 @@ int intArg(const QJsonObject &args, const char *name, int fallback)
 QList<int> intListArg(const QJsonObject &args, const char *name)
 {
     QList<int> values;
-    for (const auto &value : args.value(QLatin1String(name)).toArray())
+    const QJsonArray items = args.value(QLatin1String(name)).toArray();
+    for (const auto &value : items)
         values.append(value.toInt());
     return values;
 }
@@ -67,7 +68,8 @@ QList<int> intListArg(const QJsonObject &args, const char *name)
 QStringList stringListArg(const QJsonObject &args, const char *name)
 {
     QStringList values;
-    for (const auto &value : args.value(QLatin1String(name)).toArray())
+    const QJsonArray items = args.value(QLatin1String(name)).toArray();
+    for (const auto &value : items)
         values.append(value.toString());
     return values;
 }
@@ -147,8 +149,11 @@ QJsonObject IpcBackend::buildRequestForTest(const QString &messageType,
     } else if (messageType == QLatin1String("GetCalibrationShareCode")) {
         backend.getCalibrationShareCode();
     } else if (messageType == QLatin1String("GetCalibrationEvidence")
-             || messageType == QLatin1String("GetTemplateObservation")) {
-        // These preview controllers use the generic request entry directly.
+             || messageType == QLatin1String("GetTemplateObservation")
+             || messageType == QLatin1String("PreviewRunRegionMigration")
+             || messageType == QLatin1String("QueryHistorySelection")
+             || messageType == QLatin1String("StageHistorySelection")) {
+        // These controllers use the generic request entry directly.
         backend.request(messageType, args);
     } else if (messageType == QLatin1String("CheckSharedCalibration")) {
         backend.checkSharedCalibration();
@@ -252,10 +257,6 @@ QJsonObject IpcBackend::buildRequestForTest(const QString &messageType,
                                        args.value(QLatin1String("make_current")).toBool(false));
     } else if (messageType == QLatin1String("DeleteCharacterProfile")) {
         backend.deleteCharacterProfile(intArg(args, "profile_id", 0));
-    } else if (messageType == QLatin1String("PreviewRunRegionMigration")
-               || messageType == QLatin1String("QueryHistorySelection")
-               || messageType == QLatin1String("StageHistorySelection")) {
-        backend.request(messageType, args);
     } else if (messageType == QLatin1String("BatchMutateRuns")) {
         const QString action = stringArg(args, "action");
         backend.request(messageType, batchMutationPayload(action, args.value(QLatin1String("runs")).toArray(),

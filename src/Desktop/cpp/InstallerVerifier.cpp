@@ -115,7 +115,9 @@ bool InstallerHold::isRegularFile() const
     FILE_ATTRIBUTE_TAG_INFO tag = {};
     if (!::GetFileInformationByHandleEx(m_handle, FileAttributeTagInfo, &tag, sizeof(tag)))
         return false;
-    return (tag.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0;
+    constexpr DWORD kNotRegular = static_cast<DWORD>(FILE_ATTRIBUTE_DIRECTORY)
+        | static_cast<DWORD>(FILE_ATTRIBUTE_REPARSE_POINT);
+    return (tag.FileAttributes & kNotRegular) == 0;
 #else
     return false;
 #endif

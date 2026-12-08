@@ -1,5 +1,7 @@
 #pragma once
 
+#include "OcrImageSnapshot.h"
+
 #include <QByteArray>
 #include <QObject>
 #include <QPointer>
@@ -50,7 +52,8 @@ public:
 
 Q_SIGNALS:
     void changed();
-    void imageRecognized(const QString &sourcePath, const QByteArray &tsv);
+    /// A successful consumer may hold the worker's PNG as preview evidence. sourcePath is provenance.
+    void imageRecognized(const QString &sourcePath, const QByteArray &tsv, const mr::OcrImageSnapshot &snapshot);
     void failed(const QString &message);
     void finished(bool complete);
 

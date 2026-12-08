@@ -46,7 +46,8 @@ private Q_SLOTS:
         QCOMPARE(changed.size(), 1);
 
         // The last shown column cannot go.
-        for (const QString &key : defaults())
+        const QStringList keys = defaults();
+        for (const QString &key : keys)
             columns.setVisible(key, false);
         QCOMPARE(columns.visible(), QStringList{QStringLiteral("marks")});
         QVERIFY(!columns.canHide(QStringLiteral("marks")));
@@ -83,7 +84,7 @@ private Q_SLOTS:
         mr::HistoryColumnsController columns(nullptr);
         columns.setVisible(QStringLiteral("entered"), false);
         columns.moveTo(QStringLiteral("duty"), 0);
-        QCOMPARE(columns.visible().first(), QStringLiteral("duty"));
+        QCOMPARE(columns.visible().constFirst(), QStringLiteral("duty"));
         // 进本 keeps its slot between 日期 and 结束; the shown columns take the new order.
         QStringList expected{QStringLiteral("duty"), QStringLiteral("entered"), QStringLiteral("date"),
                              QStringLiteral("ended"), QStringLiteral("category"), QStringLiteral("job"),
@@ -91,7 +92,7 @@ private Q_SLOTS:
                              QStringLiteral("marks")};
         QCOMPARE(columns.order(), expected);
         columns.moveTo(QStringLiteral("duty"), 999); // 越界：落到最后。
-        QCOMPARE(columns.visible().last(), QStringLiteral("duty"));
+        QCOMPARE(columns.visible().constLast(), QStringLiteral("duty"));
         QCOMPARE(columns.order().indexOf(QStringLiteral("entered")), 1);
         columns.moveTo(QStringLiteral("entered"), 0); // 隐藏的列不能拖。
         QCOMPARE(columns.order().indexOf(QStringLiteral("entered")), 1);
@@ -115,7 +116,7 @@ private Q_SLOTS:
             columns.setWidth(QStringLiteral("date"), 150);
             columns.setWidth(QStringLiteral("job"), 90);
             QCOMPARE(settings.historyHiddenColumns(), QStringList{QStringLiteral("source")});
-            QCOMPARE(settings.historyColumnOrder().first(), QStringLiteral("marks"));
+            QCOMPARE(settings.historyColumnOrder().constFirst(), QStringLiteral("marks"));
             QCOMPARE(settings.historyColumnWidths().value(QStringLiteral("date")).toInt(), 150);
         }
         {
@@ -123,7 +124,7 @@ private Q_SLOTS:
             mr::HistoryColumnsController columns(&settings);
             QVERIFY(columns.customised());
             QVERIFY(!columns.isVisible(QStringLiteral("source")));
-            QCOMPARE(columns.visible().first(), QStringLiteral("marks"));
+            QCOMPARE(columns.visible().constFirst(), QStringLiteral("marks"));
             QCOMPARE(columns.order().size(), defaults().size());
             QCOMPARE(columns.width(QStringLiteral("date")), 150);
             QCOMPARE(columns.width(QStringLiteral("job")), 90);
@@ -182,7 +183,7 @@ private Q_SLOTS:
             columns.setWidth(character, 120);
             columns.setCharacterOffered(false);
             QVERIFY(!columns.visible().contains(character));
-            QCOMPARE(columns.visible().first(), QStringLiteral("marks"));
+            QCOMPARE(columns.visible().constFirst(), QStringLiteral("marks"));
         }
         // What was stored for it waits for the next time it is offered.
         mr::AppSettings settings(path, nullptr);
@@ -203,7 +204,8 @@ private Q_SLOTS:
         mr::AppSettings settings(directory.filePath(QStringLiteral("columns.ini")), nullptr);
         mr::HistoryColumnsController columns(&settings);
         columns.setCharacterOffered(true);
-        for (const QString &key : defaults())
+        const QStringList keys = defaults();
+        for (const QString &key : keys)
             columns.setVisible(key, false);
         QCOMPARE(columns.visible(), QStringList{QStringLiteral("character")});
         QSignalSpy changed(&columns, &mr::HistoryColumnsController::layoutChanged);
@@ -237,7 +239,8 @@ private Q_SLOTS:
         mr::HistoryColumnsController columns(&settings);
         // Unknown keys go, repeats collapse, the rest follow in the design order.
         QStringList expected{QStringLiteral("marks"), QStringLiteral("date")};
-        for (const QString &key : defaults())
+        const QStringList keys = defaults();
+        for (const QString &key : keys)
             if (!expected.contains(key))
                 expected.append(key);
         QCOMPARE(columns.order(), expected);

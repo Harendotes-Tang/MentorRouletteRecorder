@@ -371,6 +371,23 @@ public sealed class UpdateCheckServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AnUncomparableVersionCannotReplaceThePreviousOffer()
+    {
+        var transport = new Transport();
+        using var service = Service(transport);
+        await ObserveAndSettleAsync(service);
+
+        transport.Version = "1000000.0.0";
+        _clock.UtcNow = T0.AddHours(25);
+        var snapshot = await ObserveAndSettleAsync(service);
+
+        Assert.Equal("MALFORMED", snapshot.LastOutcome);
+        Assert.Equal(Published, snapshot.LatestVersion);
+        Assert.True(snapshot.UpdateAvailable);
+        Assert.Equal("\"" + Published + "\"", _settings.GetSetting(UpdateCheckService.LatestVersionSetting));
+    }
+
+    [Fact]
     public async Task APrivateRepositoryIsRecordedQuietly()
     {
         var transport = new Transport { Status = 404 };

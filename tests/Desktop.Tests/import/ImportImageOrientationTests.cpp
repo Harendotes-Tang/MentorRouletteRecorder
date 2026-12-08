@@ -11,9 +11,7 @@
 #include <QQuickItemGrabResult>
 #include <QQuickWindow>
 #include <QQmlComponent>
-#include <QQmlContext>
 #include <QQmlEngine>
-#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QTemporaryDir>
@@ -64,9 +62,9 @@ private slots:
         QVERIFY(raw.save(&buffer, orientation == 0 ? "PNG" : "JPEG"));
         QByteArray exif = QByteArray::fromHex("45786966000049492a0008000000010012010300010000000100000000000000");
         exif[24] = static_cast<char>(orientation);
-        const qsizetype length = exif.size() + 2;
+        const auto length = static_cast<quint32>(exif.size() + 2);
         if (orientation != 0)
-            encoded.insert(2, QByteArray::fromHex("ffe1") + static_cast<char>(length >> 8) + static_cast<char>(length & 255) + exif);
+            encoded.insert(2, QByteArray::fromHex("ffe1") + static_cast<char>(length >> 8U) + static_cast<char>(length & 255U) + exif);
         const QString suffix = filenameDpr == 1 ? QString() : QStringLiteral("@2x");
         const QString path = directory.filePath(orientation == 0
             ? QStringLiteral("plain%1.png").arg(suffix) : QStringLiteral("oriented%1.jpg").arg(suffix));
@@ -151,91 +149,6 @@ ApplicationWindow {
         QTRY_COMPARE(crop->property("status").toInt(), 0);
         QCOMPARE(viewport->width(), 0.0);
         QCOMPARE(viewport->height(), 0.0);
-    }
-    // 「第 %1 条」 and 「已勾选 %1 条」 are whole sentences: one plain text that elides, not a
-    // rolling figure that clips mid-glyph and rolls the words beside the number
-    // (audit 2026-12-02, L2-3).
-    void rowAndSelectionSentencesAreOneElidingText()
-    {
-        QQmlEngine engine;
-        QQmlComponent component(&engine);
-        component.setData(R"(import QtQuick
-import QtQuick.Controls
-import MentorRecorder
-ApplicationWindow {
-    width: 120; height: 160; visible: true
-    ImportRecordsDialog { controller: null }
-})", QUrl::fromLocalFile(QString::fromUtf8(MR_DESKTOP_QML_DIR) + "/dialogs/SentenceProbe.qml"));
-        std::unique_ptr<QObject> root(component.create());
-        QVERIFY2(root != nullptr, qPrintable(component.errorString()));
-        for (const char *name : {"importRowNumber", "importSelectedCount"}) {
-            auto *text = root->findChild<QQuickItem *>(QString::fromLatin1(name));
-            QVERIFY2(text && text->inherits("QQuickText"), name);
-            QCOMPARE(text->property("elide").toInt(), int(Qt::ElideRight));
-            QCOMPARE(text->property("textFormat").toInt(), 0); // Text.PlainText
-        }
-        QCOMPARE(root->findChild<QQuickItem *>(QStringLiteral("importSelectedCount"))->property("text").toString(),
-                 QString::fromUtf8("还没有勾选记录"));
-    }
-    // 耗时（毫秒）: digits, thousands separators allowed, are read as the number; anything else is
-    // kept as typed, so the Collector refuses the row instead of the duration silently becoming
-    // empty, as Number() made it (audit 2026-12-06, L2-1).
-    void aTypedDurationIsReadOrRefusedNeverErased()
-    {
-        QQmlEngine engine;
-        QQmlComponent component(&engine);
-        component.setData(R"(import QtQuick
-import QtQuick.Controls
-import MentorRecorder
-ApplicationWindow {
-    width: 120; height: 160; visible: true
-    ImportRecordsDialog { controller: null }
-})", QUrl::fromLocalFile(QString::fromUtf8(MR_DESKTOP_QML_DIR) + "/dialogs/DurationProbe.qml"));
-        std::unique_ptr<QObject> root(component.create());
-        QVERIFY2(root != nullptr, qPrintable(component.errorString()));
-        QObject *dialog = root->findChild<QObject *>(QStringLiteral("importRecordsDialog"));
-        QVERIFY(dialog);
-        const auto read = [dialog](const QString &typed) {
-            QVariant returned;
-            QMetaObject::invokeMethod(dialog, "durationValue", Q_RETURN_ARG(QVariant, returned), Q_ARG(QVariant, typed));
-            return returned;
-        };
-        QCOMPARE(read(QStringLiteral("1200000")).toDouble(), 1200000.0);
-        QCOMPARE(read(QStringLiteral(" 1,200,000 ")).toDouble(), 1200000.0);
-        QCOMPARE(read(QString::fromUtf8("1，200 000")).toDouble(), 1200000.0);
-        for (const char *typed : {"20分钟", "20:00", "20 min"}) {
-            const QVariant kept = read(QString::fromUtf8(typed));
-            QCOMPARE(kept.typeId(), int(QMetaType::QString));
-            QCOMPARE(kept.toString(), QString::fromUtf8(typed));
-        }
-        QVERIFY(read(QStringLiteral("  ")).isNull());
-    }
-    // The four filters are buttons without `text`: a screen reader is told each one's label and
-    // count (audit 2026-12-06, L2-3).
-    void theRecordFiltersAreNamedForScreenReaders()
-    {
-        QQmlEngine engine;
-        QQmlComponent component(&engine);
-        component.setData(R"(import QtQuick
-import QtQuick.Controls
-import MentorRecorder
-ApplicationWindow {
-    width: 120; height: 160; visible: true
-    ImportRecordsDialog { controller: null }
-})", QUrl::fromLocalFile(QString::fromUtf8(MR_DESKTOP_QML_DIR) + "/dialogs/FilterNameProbe.qml"));
-        std::unique_ptr<QObject> root(component.create());
-        QVERIFY2(root != nullptr, qPrintable(component.errorString()));
-        const QList<QPair<const char *, const char *>> filters{
-            {"importFilterAll", "全部"}, {"importFilterAttention", "需处理"},
-            {"importFilterUnknownJob", "职业未知"}, {"importFilterUnselected", "未勾选"}};
-        for (const auto &[name, label] : filters) {
-            auto *button = root->findChild<QQuickItem *>(QString::fromLatin1(name));
-            QVERIFY2(button, name);
-            QQmlExpression spoken(qmlContext(button), button, QStringLiteral("Accessible.name"));
-            const QString text = spoken.evaluate().toString();
-            QVERIFY2(!spoken.hasError(), qPrintable(spoken.error().toString()));
-            QCOMPARE(text, QString::fromUtf8(label) + QStringLiteral(" 0"));
-        }
     }
 };
 } // namespace

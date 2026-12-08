@@ -30,6 +30,7 @@
 #include <QTimer>
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 namespace {
 class TestBackend final : public mr::IBackend
@@ -452,13 +453,13 @@ ApplicationWindow {
         // Nothing is paired, because nothing says it was a duty.
         QVERIFY(controller.anchorPairs().isEmpty());
         QCOMPARE(kinds(controller.timeline()), QStringList({"zone", "login"}));
-        QCOMPARE(controller.timeline().last().toMap().value(QStringLiteral("observation_id")).toString(), QStringLiteral("19999"));
-        QCOMPARE(controller.timeline().first().toMap().value(QStringLiteral("observation_id")).toString(), QStringLiteral("0"));
+        QCOMPARE(controller.timeline().constLast().toMap().value(QStringLiteral("observation_id")).toString(), QStringLiteral("19999"));
+        QCOMPARE(controller.timeline().constFirst().toMap().value(QStringLiteral("observation_id")).toString(), QStringLiteral("0"));
         controller.loadPage(400);
         QTRY_VERIFY(!controller.loading());
         QCOMPARE(controller.page(), 400);
-        QCOMPARE(controller.rows().last().toMap().value(QStringLiteral("observation_id")).toString(), QStringLiteral("19999"));
-        for (const auto &call : backend.calls)
+        QCOMPARE(controller.rows().constLast().toMap().value(QStringLiteral("observation_id")).toString(), QStringLiteral("19999"));
+        for (const auto &call : std::as_const(backend.calls))
             if (call.type == QLatin1String("QueryCandidateObservations")) QVERIFY(call.payload.value(QStringLiteral("page_size")).toInt() <= 200);
     }
 
@@ -474,7 +475,8 @@ ApplicationWindow {
         // Three connections, three logins; s1/c1 has a second burst (id 0, later t_ms).
         QCOMPARE(controller.timeline().size(), 4);
         int logins = 0;
-        for (const auto &value : controller.timeline())
+        const QVariantList timeline = controller.timeline();
+        for (const auto &value : timeline)
             if (value.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("login")) ++logins;
         QCOMPARE(logins, 3);
         controller.setSessionId(QStringLiteral("s2"));
@@ -496,13 +498,13 @@ ApplicationWindow {
         QVERIFY2(indexed(controller, backend), "the candidate index never completed");
         // Newest first.
         QCOMPARE(kinds(controller.timeline()), QStringList({"zone", "duty_leave", "duty_enter", "finder", "queue", "login"}));
-        const auto finder = controller.timeline()[3].toMap();
+        const auto finder = controller.timeline().at(3).toMap();
         QCOMPARE(finder.value(QStringLiteral("count")).toInt(), 2);
-        const auto entry = controller.timeline()[2].toMap();
-        const auto leave = controller.timeline()[1].toMap();
+        const auto entry = controller.timeline().at(2).toMap();
+        const auto leave = controller.timeline().at(1).toMap();
         QCOMPARE(entry.value(QStringLiteral("pair_at_utc")).toString(), leave.value(QStringLiteral("at_utc")).toString());
         QCOMPARE(controller.anchorPairs().size(), 1);
-        const auto pair = controller.anchorPairs().first().toMap();
+        const auto pair = controller.anchorPairs().constFirst().toMap();
         QVERIFY(pair.value(QStringLiteral("complete")).toBool());
         QCOMPARE(pair.value(QStringLiteral("first_observation_id")).toString(), QStringLiteral("4"));
         QCOMPARE(pair.value(QStringLiteral("last_observation_id")).toString(), QStringLiteral("5"));
@@ -550,7 +552,8 @@ ApplicationWindow {
         // Capture order (t_ms 1..4) wins over the corrected wall clock: id 0 is the login,
         // the rest follow in monotonic order, newest first.
         QStringList ids;
-        for (const auto &value : controller.timeline()) ids.append(value.toMap().value("observation_id").toString());
+        const QVariantList timeline = controller.timeline();
+        for (const auto &value : timeline) ids.append(value.toMap().value("observation_id").toString());
         QCOMPARE(ids, QStringList({"3", "2", "1", "0"}));
         QCOMPARE(kinds(controller.timeline()), QStringList({"zone", "zone", "zone", "login"}));
     }
@@ -574,7 +577,7 @@ ApplicationWindow {
             // Mixing connection-local t_ms and cross-connection display UTC formed a cycle:
             // zone > finder by t_ms, finder > queue by UTC, queue > zone by cluster-first UTC.
             QCOMPARE(observationIds(controller.timeline()), QStringList({"10", "11", "12"}));
-            const auto anchor = controller.timeline().first().toMap();
+            const auto anchor = controller.timeline().constFirst().toMap();
             QCOMPARE(anchor.value(QStringLiteral("at_utc")).toString(), QStringLiteral("2026-09-06T01:49:07.000Z"));
             QCOMPARE(anchor.value(QStringLiteral("t_ms")).toLongLong(), static_cast<qint64>(10000));
             QCOMPARE(kinds(controller.timeline()), QStringList({"login", "finder", "queue"}));
@@ -602,8 +605,8 @@ ApplicationWindow {
         // either connection must not split a session or reorder its shared monotonic clock.
         QCOMPARE(observationIds(controller.timeline()), QStringList({"21", "20", "11", "10"}));
         QCOMPARE(controller.sessions().size(), 2);
-        QCOMPARE(controller.sessions()[0].toMap().value(QStringLiteral("session_id")).toString(), QStringLiteral("s2"));
-        QCOMPARE(controller.sessions()[1].toMap().value(QStringLiteral("session_id")).toString(), QStringLiteral("s1"));
+        QCOMPARE(controller.sessions().at(0).toMap().value(QStringLiteral("session_id")).toString(), QStringLiteral("s2"));
+        QCOMPARE(controller.sessions().at(1).toMap().value(QStringLiteral("session_id")).toString(), QStringLiteral("s1"));
         QCOMPARE(kinds(controller.timeline()), QStringList({"queue", "login", "queue", "login"}));
         QVERIFY(controller.anchorPairs().isEmpty());
     }
@@ -623,8 +626,8 @@ ApplicationWindow {
             mr::CandidateReviewController controller;
             QVERIFY2(indexed(controller, backend), "the candidate index never completed");
             QCOMPARE(observationIds(controller.timeline()), QStringList({"4", "5", "8", "2"}));
-            QCOMPARE(controller.sessions()[0].toMap().value(QStringLiteral("session_id")).toString(), QStringLiteral("s1"));
-            QCOMPARE(controller.sessions()[1].toMap().value(QStringLiteral("session_id")).toString(), QStringLiteral("s2"));
+            QCOMPARE(controller.sessions().at(0).toMap().value(QStringLiteral("session_id")).toString(), QStringLiteral("s1"));
+            QCOMPARE(controller.sessions().at(1).toMap().value(QStringLiteral("session_id")).toString(), QStringLiteral("s2"));
         } while (std::ranges::next_permutation(order).found);
     }
 
@@ -649,13 +652,13 @@ ApplicationWindow {
         // The first cluster starts before the three-minute limit but establishes its anchor
         // after it. Only the later, fresh finder notification can produce a duty entry.
         QCOMPARE(kinds(controller.timeline()), QStringList({"duty_leave", "duty_enter", "finder", "zone", "finder", "login"}));
-        QCOMPARE(controller.timeline()[3].toMap().value(QStringLiteral("t_ms")).toLongLong(), static_cast<qint64>(201000));
-        const auto entry = controller.timeline()[1].toMap();
-        const auto leave = controller.timeline()[0].toMap();
+        QCOMPARE(controller.timeline().at(3).toMap().value(QStringLiteral("t_ms")).toLongLong(), static_cast<qint64>(201000));
+        const auto entry = controller.timeline().at(1).toMap();
+        const auto leave = controller.timeline().at(0).toMap();
         QCOMPARE(entry.value(QStringLiteral("t_ms")).toLongLong(), static_cast<qint64>(320000));
         QCOMPARE(leave.value(QStringLiteral("t_ms")).toLongLong(), static_cast<qint64>(900000));
         QCOMPARE(controller.anchorPairs().size(), 1);
-        const auto pair = controller.anchorPairs().first().toMap();
+        const auto pair = controller.anchorPairs().constFirst().toMap();
         QCOMPARE(pair.value(QStringLiteral("first_observation_id")).toString(), QStringLiteral("4"));
         QCOMPARE(pair.value(QStringLiteral("last_observation_id")).toString(), QStringLiteral("5"));
         QCOMPARE(pair.value(QStringLiteral("first_at_utc")), entry.value(QStringLiteral("at_utc")));
@@ -677,7 +680,7 @@ ApplicationWindow {
         QVERIFY(controller.sessionId().isEmpty());
         QCOMPARE(controller.page(), 1);
         QCOMPARE(controller.total(), 1);
-        QCOMPARE(controller.rows().first().toMap().value("capture_session_id").toString(), QStringLiteral("current"));
+        QCOMPARE(controller.rows().constFirst().toMap().value("capture_session_id").toString(), QStringLiteral("current"));
     }
 
     void rejectsDuplicateRowsDespiteMatchingTotal()
@@ -705,7 +708,7 @@ ApplicationWindow {
         backend.calls[1].reply->succeed(backend.query(backend.calls[1].payload));
         backend.calls[0].reply->succeed(backend.query(backend.calls[0].payload));
         QCOMPARE(controller.sessionId(), QStringLiteral("s2"));
-        QCOMPARE(controller.rows().first().toMap().value(QStringLiteral("capture_session_id")).toString(), QStringLiteral("s2"));
+        QCOMPARE(controller.rows().constFirst().toMap().value(QStringLiteral("capture_session_id")).toString(), QStringLiteral("s2"));
     }
 
     void settingsAreSingleFlightAndFailureNeverPublishesAnOptimisticValue()
@@ -746,14 +749,14 @@ ApplicationWindow {
         controller.review(QStringLiteral("0"), QStringLiteral("WRONG"), QStringLiteral("重复请求"));
         QCOMPARE(backend.count("ReviewCandidateObservation"), 1);
         backend.calls[1].reply->fail(QStringLiteral("ERR_DB_BUSY"), QStringLiteral("稍后重试"));
-        QCOMPARE(controller.rows().first().toMap().value(QStringLiteral("review_note")).toString(), QStringLiteral("原备注"));
+        QCOMPARE(controller.rows().constFirst().toMap().value(QStringLiteral("review_note")).toString(), QStringLiteral("原备注"));
         QCOMPARE(finished.last()[1].toBool(), false);
         controller.review(QStringLiteral("0"), QStringLiteral("CORRECT"), QStringLiteral("新备注"));
         backend.calls[2].reply->succeed({{QStringLiteral("observation_id"), QStringLiteral("0")},
             {QStringLiteral("review_verdict"), QStringLiteral("CORRECT")},
             {QStringLiteral("reviewed_at_utc"), QStringLiteral("2026-09-05T00:00:00.000Z")}});
-        QCOMPARE(controller.rows().first().toMap().value(QStringLiteral("review_note")).toString(), QStringLiteral("新备注"));
-        QCOMPARE(controller.rows().first().toMap().value(QStringLiteral("review_verdict")).toString(), QStringLiteral("CORRECT"));
+        QCOMPARE(controller.rows().constFirst().toMap().value(QStringLiteral("review_note")).toString(), QStringLiteral("新备注"));
+        QCOMPARE(controller.rows().constFirst().toMap().value(QStringLiteral("review_verdict")).toString(), QStringLiteral("CORRECT"));
         QCOMPARE(finished.last()[1].toBool(), true);
     }
 
@@ -769,7 +772,7 @@ ApplicationWindow {
         controller.setBackend(&backend);
         controller.loadPage(1);
         backend.calls.last().reply->succeed(backend.query(backend.calls.last().payload));
-        QCOMPARE(controller.rows().first().toMap().value(QStringLiteral("observation_id")).toString(),
+        QCOMPARE(controller.rows().constFirst().toMap().value(QStringLiteral("observation_id")).toString(),
                  QStringLiteral("0"));
 
         controller.loadPage(2);
@@ -786,7 +789,7 @@ ApplicationWindow {
             reread.reply->succeed(backend.query(reread.payload));
         QVERIFY(!controller.loading());
         QCOMPARE(controller.page(), 2);
-        QCOMPARE(controller.rows().first().toMap().value(QStringLiteral("observation_id")).toString(),
+        QCOMPARE(controller.rows().constFirst().toMap().value(QStringLiteral("observation_id")).toString(),
                  QStringLiteral("50"));
     }
 
@@ -820,7 +823,8 @@ ApplicationWindow {
         QVERIFY(controller.total() > 200);
         QCOMPARE(controller.sessions().size(), 2);
         QVERIFY(!controller.anchorPairs().isEmpty());
-        for (const auto &value : controller.rows()) QVERIFY(!value.toMap().contains(QStringLiteral("payload_hex")));
+        const QVariantList rows = controller.rows();
+        for (const auto &value : rows) QVERIFY(!value.toMap().contains(QStringLiteral("payload_hex")));
     }
 };
 } // namespace

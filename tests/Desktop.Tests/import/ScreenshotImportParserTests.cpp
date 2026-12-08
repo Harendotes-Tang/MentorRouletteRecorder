@@ -506,7 +506,8 @@ void ScreenshotImportParserTests::jobTemplatesExcludeBaseCraftingAndLimitedJobs(
     const QVariantList rows = mr::ScreenshotImportParser::parse(image, ocrTsvHeader() + card(100), {});
     QCOMPARE(rows.size(), 1);
     QSet<int> eligible;
-    for (const QVariant &job : mr::JobCatalog().battleJobs())
+    const QVariantList battleJobs = mr::JobCatalog().battleJobs();
+    for (const QVariant &job : battleJobs)
         eligible.insert(job.toMap().value(QStringLiteral("job_id")).toInt());
     const QVariantMap row = rows[0].toMap();
     for (const QString &key : {QStringLiteral("job_id"), QStringLiteral("job_candidate_id"), QStringLiteral("icon_runner_up_id")}) {

@@ -487,11 +487,16 @@ public sealed class MachinaCaptureSource : ICaptureSource
         });
     }
 
-    private IMachinaMonitor Configure(CaptureStartOptions options) => new FirstPacketMonitor(options,
-        (connection, epoch, bytes, inbound) => OnMessage(connection, epoch, bytes,
+    /// <summary>Wires the source's callbacks to the monitor. Tests can supply synthetic ingress and ownership.</summary>
+    internal FirstPacketMonitor Configure(
+        CaptureStartOptions options,
+        INpcapPacketReader? reader = null,
+        Func<IReadOnlyCollection<TCPConnection>>? connections = null,
+        Action? initialize = null) => new(options,
+        (stream, epoch, bytes, inbound) => OnMessage(stream, epoch, bytes,
             inbound ? MessageDirection.Inbound : MessageDirection.Outbound),
         reason => { ICaptureSourceObserver? sink; lock (_gate) sink = _observer; sink?.OnFault(reason, null); },
-        cleaner: _cleaner,
+        reader: reader, connections: connections, initialize: initialize, cleaner: _cleaner,
         connectionClosed: OnConnectionClosed,
         directionDamaged: OnDirectionDamaged);
 
@@ -519,29 +524,20 @@ public sealed class MachinaCaptureSource : ICaptureSource
     /// connection was carrying the run (audit 2026-10-03, CS3a-X1); the session-wide count in the
     /// ingress counters says only how many.
     /// </summary>
-    /// <param name="connection">Connection that lost the direction.</param>
+    /// <param name="connectionKey">Opaque key of the stream that lost the direction.</param>
     /// <param name="inbound">True when the server-to-client direction was given up.</param>
-    private void OnDirectionDamaged(TCPConnection connection, bool inbound)
+    private void OnDirectionDamaged(string connectionKey, bool inbound)
     {
         ICaptureSourceObserver? observer;
-        CaptureStartOptions? options;
         lock (_gate)
         {
             observer = _observer;
-            options = _options;
         }
 
-        if (observer is null || options is null)
-        {
-            return;
-        }
-
-        observer.OnDirectionDamaged(
-            Key(options.CaptureSessionId, connection),
-            inbound ? MessageDirection.Inbound : MessageDirection.Outbound);
+        observer?.OnDirectionDamaged(connectionKey, inbound ? MessageDirection.Inbound : MessageDirection.Outbound);
     }
 
-    private void OnMessage(TCPConnection? connection, long epoch, byte[]? message, MessageDirection direction)
+    private void OnMessage(DecodedTcpStream stream, long epoch, byte[]? message, MessageDirection direction)
     {
         ICaptureSourceObserver? observer;
         CaptureStartOptions? options;
@@ -595,8 +591,9 @@ public sealed class MachinaCaptureSource : ICaptureSource
                 frame.SegmentType,
                 frame.Opcode,
                 payload,
-                Key(options.CaptureSessionId, connection))
+                stream.Key)
             {
+                TcpStream = stream,
                 SourceActor = frame.SourceActor,
                 TargetActor = frame.TargetActor,
             });
@@ -653,16 +650,6 @@ public sealed class MachinaCaptureSource : ICaptureSource
         var count = Volatile.Read(ref _preexistingTcpConnections);
         return count >= 0 ? count : null;
     }
-
-    private static string Key(string captureSessionId, TCPConnection? connection) =>
-        connection is null
-            ? ConnectionKey.From(captureSessionId, 0, 0, 0, 0)
-            : ConnectionKey.From(
-                captureSessionId,
-                connection.LocalIP,
-                connection.LocalPort,
-                connection.RemoteIP,
-                connection.RemotePort);
 
     /// <summary>
     /// Turns one Machina trace line into at most one log record.

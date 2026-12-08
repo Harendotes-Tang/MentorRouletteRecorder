@@ -105,6 +105,27 @@ ColumnLayout {
         return out
     }
     // 插入 (Design: 常用指令和占位符): commands start a line, placeholders go at the cursor.
+    /// The content language the form is set to: whose names 插入状态 offers and the preview draws.
+    readonly property string contentLanguage: store.languageKeys[language.currentIndex] || "zh-Hans"
+    /// 插入状态 (owner, 2026-12-08): the statuses by group under their game names, the shorthand
+    /// also recognised named under each; none in a build that knows no status.
+    readonly property var statusGroups: {
+        const heads = ({ control: qsTr("控制与移动"), damage: qsTr("伤害、治疗与体力"),
+                         dot: qsTr("持续伤害"), resistance: qsTr("属性耐性") })
+        const terms = store.statusTerms(contentLanguage)
+        return ["control", "damage", "dot", "resistance"].map(group => ({
+            head: heads[group],
+            items: terms.filter(term => term.group === group).map(term => ({
+                key: term.key, label: term.name, name: term.name, image: term.source,
+                sub: term.aliases.length ? qsTr("也可写作：%1").arg(term.aliases.join(qsTr("、"))) : "" }))
+        })).filter(group => group.items.length > 0)
+    }
+    /// The reminder as it will be shown, its status icons in place; "" while it names no status.
+    readonly property string previewText: {
+        if (macro) return ""
+        const shown = store.reminderText({ language: contentLanguage }, body.text, Theme.fs(13), true)
+        return shown.indexOf("<img ") >= 0 ? shown : ""
+    }
     readonly property var insertItems: [
         { key: "party", code: "/p", command: true, label: qsTr("小队频道"), sub: qsTr("这一行发到小队频道") },
         { key: "echo", code: "/e", command: true, label: qsTr("只给自己看"), sub: qsTr("这一行只有你自己看得到") },
@@ -372,6 +393,16 @@ ColumnLayout {
                     groups: [{ head: "", items: editor.insertItems }]
                     onPicked: (key, item) => body.insert(item.code, item.command)
                 }
+                ActionMenuButton {
+                    objectName: "dutyCommunityEditorInsertStatus"
+                    visible: !editor.macro && editor.statusGroups.length > 0
+                    variant: "ghost"
+                    compact: true
+                    text: qsTr("插入状态")
+                    menuWidth: 300
+                    groups: editor.statusGroups
+                    onPicked: (key, item) => body.insertWord(item.name)
+                }
             }
             DutyCommunityBodyEdit {
                 id: body
@@ -386,6 +417,42 @@ ColumnLayout {
                 Connections {
                     target: body.area
                     function onTextChanged() { editor.bodyMissing = false; editor.bodyProblem = "" }
+                }
+            }
+            // The reminder as it will be shown, its status icons in place (owner, 2026-12-08). The
+            // text above stays plain, so typing, the input method and Ctrl + Z work as anywhere.
+            ColumnLayout {
+                objectName: "dutyCommunityEditorPreview"
+                visible: editor.previewText !== ""
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                spacing: 4
+                Caption { text: qsTr("预览") }
+                InsetBox {
+                    Layout.fillWidth: true
+                    implicitHeight: Math.min(previewEdit.implicitHeight, 140) + 2
+                    ScrollView {
+                        id: previewScroll
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        contentWidth: availableWidth
+                        clip: true
+                        TextEdit {
+                            id: previewEdit
+                            objectName: "dutyCommunityEditorPreviewText"
+                            width: previewScroll.availableWidth
+                            padding: 8
+                            readOnly: true
+                            selectByMouse: false
+                            activeFocusOnPress: false
+                            textFormat: TextEdit.RichText
+                            wrapMode: TextEdit.Wrap
+                            text: editor.previewText === "" ? "" // markup: escaped player text + local status icons (Scope.withStatusIcons)
+                                : "<div style=\"white-space: pre-wrap\">" + editor.previewText + "</div>"
+                            color: Theme.textPrimary
+                            font.pixelSize: Theme.fs(13)
+                        }
+                    }
                 }
             }
             RowLayout {

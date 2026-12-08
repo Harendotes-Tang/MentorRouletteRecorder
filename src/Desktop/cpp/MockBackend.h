@@ -373,7 +373,7 @@ private:
                                   QString *errorMessage, QJsonObject *errorDetails);
     // -- 副本提醒与导随宏 (MockBackendCommunity.cpp) --------------------------
     /// $defs/Results/DutyCommunity for one action against the in-memory library.
-    QJsonObject dutyCommunity(const QJsonObject &payload);
+    QJsonObject dutyCommunityResult(const QJsonObject &payload);
     /// CommunityWorkspace.SubmissionProblems: `{ status: items_refused, items }` naming each entry
     /// of a prepare_issue / submit the library would refuse, or an empty object.
     QJsonObject communitySubmissionProblems(const QJsonObject &payload) const;

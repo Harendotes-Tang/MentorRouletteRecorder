@@ -315,7 +315,8 @@ QQuickItem *findTextItem(QQuickItem *from, const QString &text)
         return nullptr;
     if (from->property("text").toString() == text && from->property("textFormat").isValid())
         return from;
-    for (QQuickItem *child : from->childItems()) {
+    const auto children = from->childItems();
+    for (QQuickItem *child : children) {
         if (auto *match = findTextItem(child, text))
             return match;
     }
@@ -329,7 +330,8 @@ void collectVisibleText(QQuickItem *item, QStringList &texts)
     const QVariant text = item->property("text");
     if (text.isValid() && !text.toString().isEmpty())
         texts.append(text.toString());
-    for (QQuickItem *child : item->childItems())
+    const auto children = item->childItems();
+    for (QQuickItem *child : children)
         collectVisibleText(child, texts);
 }
 
@@ -372,7 +374,8 @@ ApplicationWindow {
     HistoryPage { objectName: "history"; anchors.fill: parent }
 })", QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         return root != nullptr;
     }
@@ -502,7 +505,8 @@ private Q_SLOTS:
         const QStringList labels{QStringLiteral("Correct manually"),
                                  QStringLiteral("Mark as reviewed"),
                                  QStringLiteral("Delete record")};
-        for (auto *child : actions->childItems()) {
+        const auto actionChildren = actions->childItems();
+        for (auto *child : actionChildren) {
             if (!child->isVisible() || !child->property("text").isValid())
                 continue;
             QVERIFY(buttons.size() < labels.size());
@@ -706,24 +710,26 @@ private Q_SLOTS:
         QCOMPARE(mr::Formatters::revisionFieldVisible(field), visible);
         if (!visible)
             return;
+        static const QRegularExpression latin(QStringLiteral("[A-Za-z_]"));
         const QString label = mr::Formatters::fieldLabel(field);
-        QVERIFY2(!label.contains(QRegularExpression(QStringLiteral("[A-Za-z_]"))), qPrintable(label));
+        QVERIFY2(!label.contains(latin), qPrintable(label));
         QCOMPARE(mr::Formatters::revisionFieldValue(field, value), shown);
     }
 
     void changeKindsActorsAndEventsHaveChineseNames()
     {
+        static const QRegularExpression latin(QStringLiteral("[A-Za-z_]"));
         for (const char *kind : {"CREATE_AUTO", "CREATE_MANUAL", "CORRECT", "SOFT_DELETE", "RESTORE",
                                  "IMPORT", "SOMETHING_NEWER"}) {
             const QString label = mr::Formatters::changeKindLabel(QString::fromLatin1(kind));
-            QVERIFY2(!label.isEmpty() && !label.contains(QRegularExpression(QStringLiteral("[A-Za-z_]"))),
+            QVERIFY2(!label.isEmpty() && !label.contains(latin),
                      kind);
         }
         QCOMPARE(mr::Formatters::changeKindLabel(QStringLiteral("CREATE_AUTO")), QString::fromUtf8("自动记录"));
         QCOMPARE(mr::Formatters::changeKindLabel(QStringLiteral("CORRECT")), QString::fromUtf8("修正"));
         for (const char *actor : {"USER", "SYSTEM", ""}) {
             const QString label = mr::Formatters::revisionActorLabel(QString::fromLatin1(actor));
-            QVERIFY2(!label.isEmpty() && !label.contains(QRegularExpression(QStringLiteral("[A-Za-z_]"))),
+            QVERIFY2(!label.isEmpty() && !label.contains(latin),
                      actor);
         }
         QVERIFY(mr::Formatters::revisionActorLabel(QStringLiteral("USER"))
@@ -735,7 +741,7 @@ private Q_SLOTS:
                                  "MATCH_ANNOUNCED", "MATCH_CANCELLED", "TIMEOUT_TICK",
                                  "PROCESS_RESTART", "PROFILE_LOST", "SOMETHING_NEWER"}) {
             const QString label = mr::Formatters::runEventLabel(QString::fromLatin1(type));
-            QVERIFY2(!label.isEmpty() && !label.contains(QRegularExpression(QStringLiteral("[A-Za-z_]"))),
+            QVERIFY2(!label.isEmpty() && !label.contains(latin),
                      type);
         }
         // The capture page's names, where the two vocabularies overlap.
@@ -846,7 +852,8 @@ private Q_SLOTS:
 
         // The 待复核 row of the 信息 tab, as the player reads it.
         const auto pendingRow = [&scene] {
-            for (const QString &text : scene.panelTexts()) {
+            const QStringList texts = scene.panelTexts();
+            for (const QString &text : texts) {
                 if (text.startsWith(QString::fromUtf8("是 · ")))
                     return text;
             }

@@ -156,7 +156,7 @@ private:
     /// "MM-dd HH:mm · <session> · N 条" for one session summary, in the language on screen.
     static QString sessionLabel(const QVariantMap &summary);
     void buildTimeline();
-    void writeSettings(const QJsonObject &changes, std::function<void()> applied = {});
+    void writeSettings(const QJsonObject &changes, const std::function<void()> &applied = {});
     void clearRoundFinishDraft();
     /// Reads the exported player round kept in the local settings (I4-1).
     void restoreExportedRound();

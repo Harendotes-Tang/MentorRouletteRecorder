@@ -12,6 +12,7 @@
 #include <QSignalSpy>
 #include <QTest>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -170,7 +171,7 @@ private Q_SLOTS:
         backend.last(QStringLiteral("GetDashboardStats")).reply->fail(QStringLiteral("ERR_INTERNAL"),
                                                                        QStringLiteral("timeout"));
         QCOMPARE(statistics.trendBuckets().size(), 1);
-        QCOMPARE(statistics.trendBuckets().first().toMap().value(QStringLiteral("count")).toInt(), 4);
+        QCOMPARE(statistics.trendBuckets().constFirst().toMap().value(QStringLiteral("count")).toInt(), 4);
     }
 
     // 审查 OI-5：修订链按页读取（默认第 1 页、50 条、升序）。超过一页时最新的
@@ -189,9 +190,9 @@ private Q_SLOTS:
             ++answered;
         }
         QCOMPARE(history.selectedRunRevisions().size(), 260);
-        QCOMPARE(history.selectedRunRevisions().last().toMap().value(QStringLiteral("revision")).toInt(), 260);
+        QCOMPARE(history.selectedRunRevisions().constLast().toMap().value(QStringLiteral("revision")).toInt(), 260);
         QVERIFY(history.selectedRunCanUndo());
-        for (const auto &call : backend.calls) {
+        for (const auto &call : std::as_const(backend.calls)) {
             if (call.type == QLatin1String("GetRunRevisions"))
                 QVERIFY(call.payload.value(QStringLiteral("page_size")).toInt() <= 200);
         }
@@ -532,8 +533,8 @@ private Q_SLOTS:
         oldRevisions->succeed(revisions(99));
         oldEvents->succeed({{QStringLiteral("events"), QJsonArray{QJsonObject{{"kind", "A"}}}}});
         QCOMPARE(history.selectedRun().value(QStringLiteral("run_id")).toString(), QStringLiteral("B"));
-        QCOMPARE(history.selectedRunRevisions().last().toMap().value(QStringLiteral("revision")).toInt(), 4);
-        QCOMPARE(history.selectedRunEvents().first().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("B"));
+        QCOMPARE(history.selectedRunRevisions().constLast().toMap().value(QStringLiteral("revision")).toInt(), 4);
+        QCOMPARE(history.selectedRunEvents().constFirst().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("B"));
         QVERIFY(history.selectedRunCanUndo());
         history.selectRun(run(QStringLiteral("B")));
         QVERIFY(!history.hasSelection());

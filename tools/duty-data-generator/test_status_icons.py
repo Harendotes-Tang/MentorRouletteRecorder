@@ -18,6 +18,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,9 +28,15 @@ import game_names  # noqa: E402
 import status_icons  # noqa: E402
 
 
-def png(width=48, height=64):
-    """The bytes png_size reads: signature, IHDR length and tag, then width and height."""
-    return b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + struct.pack(">II", width, height) + b"rest"
+def png_chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def png(width=48, height=64, *, value=255):
+    """A complete synthetic RGBA PNG of a solid color."""
+    pixels = (b"\x00" + bytes((value, 180, 90, 255)) * width) * height
+    return (b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + png_chunk(b"IDAT", zlib.compress(pixels)) + png_chunk(b"IEND", b""))
 
 
 def mark(text):
@@ -229,11 +236,75 @@ class OutputTests(unittest.TestCase):
             status_icons.png_size(b"<html>not found</html>")
 
     def test_a_truncated_png_is_refused_as_a_source_error(self):
-        # Audit 2026-12-06, N3-4: a body cut inside IHDR raised struct.error, which generate.py does not catch.
-        for size in (16, 20, 23):
+        body = png()
+        for size in range(len(body)):
             with self.subTest(size=size), self.assertRaises(game_names.SourceError):
-                status_icons.png_size(png()[:size])
-        self.assertEqual((48, 64), status_icons.png_size(png()[:24]))
+                status_icons.png_size(body[:size])
+        self.assertEqual((48, 64), status_icons.png_size(body))
+
+    def test_png_refuses_invalid_crc_or_image_data_even_with_a_trailer(self):
+        body = png(1, 1)
+        header, trailer = body[:33], body[-12:]
+        compressed = zlib.compress(b"\x00\x10\x20\x30\xff")
+        for description, broken in (
+                ("CRC", body[:41] + bytes([body[41] ^ 1]) + body[42:]),
+                ("no image data", header + trailer),
+                ("incomplete compressed stream", header + png_chunk(b"IDAT", compressed[:-1]) + trailer),
+                ("short scanline", header + png_chunk(b"IDAT", zlib.compress(b"\x00\x10")) + trailer),
+                ("excess scanline", header + png_chunk(b"IDAT", zlib.compress(b"\x00" * 10)) + trailer),
+                ("invalid filter", header + png_chunk(b"IDAT", zlib.compress(b"\x05\x10\x20\x30\xff")) + trailer),
+                ("trailing compressed bytes", header + png_chunk(b"IDAT", compressed + b"extra") + trailer),
+                ("second compressed stream", header + png_chunk(b"IDAT", compressed * 2) + trailer),
+                ("trailing payload", body + b"rest")):
+            with self.subTest(description), self.assertRaises(game_names.SourceError):
+                status_icons.png_size(broken)
+
+    def test_png_accepts_an_image_stream_split_across_idat_chunks(self):
+        body = png()
+        header, compressed, trailer = body[:33], body[41:-16], body[-12:]
+        split = header + png_chunk(b"IDAT", compressed[:1]) + png_chunk(b"IDAT", compressed[1:]) + trailer
+        self.assertEqual((48, 64), status_icons.png_size(split))
+
+    def test_png_transparency_must_match_the_color_type_and_chunk_order(self):
+        def sample(color_type, before_data, after_data=b""):
+            header = struct.pack(">IIBBBBB", 1, 1, 8, color_type, 0, 0, 0)
+            pixel_bytes = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
+            return (b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", header) + before_data
+                    + png_chunk(b"IDAT", zlib.compress(bytes(1 + pixel_bytes)))
+                    + after_data + png_chunk(b"IEND", b""))
+
+        palette = png_chunk(b"PLTE", b"\x00\x00\x00\xff\xff\xff")
+        gray = png_chunk(b"tRNS", b"\x00\x10")
+        rgb = png_chunk(b"tRNS", b"\x00\x10\x00\x20\x00\x30")
+        indexed = png_chunk(b"tRNS", b"\x00")
+        empty = png_chunk(b"tRNS", b"")
+        for color_type, before in ((0, gray), (2, rgb), (2, palette + rgb), (3, palette + indexed)):
+            with self.subTest(color_type=color_type, before=before):
+                self.assertEqual((1, 1), status_icons.png_size(sample(color_type, before)))
+
+        for description, body in (
+                ("empty grayscale", sample(0, empty)),
+                ("empty truecolor", sample(2, empty)),
+                ("empty indexed", sample(3, palette + empty)),
+                ("empty RGBA", sample(6, empty)),
+                ("wrong grayscale length", sample(0, rgb)),
+                ("wrong truecolor length", sample(2, gray)),
+                ("excess palette entries", sample(3, palette + png_chunk(b"tRNS", b"\x00\x80\xff"))),
+                ("grayscale already has alpha", sample(4, gray)),
+                ("before required palette", sample(3, indexed + palette)),
+                ("before optional palette", sample(2, rgb + palette)),
+                ("after image data", sample(2, b"", rgb)),
+                ("duplicate transparency", sample(2, rgb + rgb))):
+            with self.subTest(description), self.assertRaises(game_names.SourceError):
+                status_icons.png_size(body)
+
+    def test_png_checks_the_encoded_file_and_dimension_limits(self):
+        body = png()
+        with mock.patch.object(status_icons, "MAX_ICON_PNG_BYTES", len(body) - 1), \
+                self.assertRaisesRegex(game_names.SourceError, "exceeds .* bytes"):
+            status_icons.png_size(body)
+        with self.assertRaisesRegex(game_names.SourceError, "dimensions"):
+            status_icons.png_size(png(status_icons.MAX_ICON_SIDE + 1, 1))
 
     def test_the_manifest_reads_back_with_one_line_lists(self):
         rows, _ = self.built()
@@ -270,28 +341,28 @@ class OutputTests(unittest.TestCase):
         # between left the old manifest naming icons that were gone. Now nothing changes until every file is
         # written, and stale icons go last.
         rows, icons = self.built()
-        real_mkstemp, real_replace = tempfile.mkstemp, os.replace
+        real_stage, real_replace = status_icons.output_files._stage, os.replace
         made = []
 
         def disk_full_on_the_second_file(*args, **kwargs):
             made.append(args)
             if len(made) == 2:
                 raise OSError(28, "No space left on device")
-            return real_mkstemp(*args, **kwargs)
+            return real_stage(*args, **kwargs)
 
         def first_icon_held_open(source, target):
-            if target.endswith("icon_215004.png"):
+            if target.name == "icon_215004.png":
                 raise PermissionError(13, "The file is in use")
             return real_replace(source, target)
 
         # RV-T5 (audit 2026-12-06): the manifest is replaced last. Failing there used to leave both new icons
         # beside the old manifest, whose sizes and digests no longer matched them.
         def manifest_held_open(source, target):
-            if target.endswith(status_icons.MANIFEST_NAME):
+            if target.name == status_icons.MANIFEST_NAME:
                 raise PermissionError(13, "The file is in use")
             return real_replace(source, target)
 
-        for name, patch in (("staging", mock.patch.object(status_icons.tempfile, "mkstemp", disk_full_on_the_second_file)),
+        for name, patch in (("staging", mock.patch.object(status_icons.output_files, "_stage", disk_full_on_the_second_file)),
                             ("replacing", mock.patch.object(status_icons.os, "replace", first_icon_held_open)),
                             ("replacing the last file", mock.patch.object(status_icons.os, "replace", manifest_held_open))):
             made.clear()
@@ -316,13 +387,12 @@ class OutputTests(unittest.TestCase):
                     self.assertEqual(b"old manifest", handle.read())
                 self.assertEqual(["statuses", "statuses.json"], sorted(os.listdir(root)))
 
-    def test_a_restore_that_fails_too_is_named(self):
-        # RV-T5: when an old icon cannot be put back either, the error says which and that a rerun fixes it.
+    def test_a_restore_that_fails_preserves_and_names_the_backup(self):
         rows, icons = self.built()
         real_replace = os.replace
 
         def manifest_and_restore_held_open(source, target):
-            if target.endswith(status_icons.MANIFEST_NAME) or os.path.basename(source).startswith(".old_"):
+            if target.name == status_icons.MANIFEST_NAME or source.name.startswith(".old_"):
                 raise PermissionError(13, "The file is in use")
             return real_replace(source, target)
 
@@ -332,11 +402,18 @@ class OutputTests(unittest.TestCase):
             with open(os.path.join(folder, "icon_215004.png"), "wb") as handle:
                 handle.write(b"old")
             held_open = mock.patch.object(status_icons.os, "replace", manifest_and_restore_held_open)
-            with held_open, self.assertRaises(status_icons.game_names.SourceError) as caught:
+            with held_open, self.assertRaises(OSError) as caught:
                 status_icons.write_outputs(root, self.header(), rows, icons)
             self.assertIn("icon_215004.png", str(caught.exception))
             self.assertIn("again", str(caught.exception))
-            self.assertEqual(["icon_215004.png"], sorted(os.listdir(folder)), "the new icon without an old one is removed")
+            names = sorted(os.listdir(folder))
+            self.assertEqual(2, len(names))
+            backup, remaining_icon = names
+            self.assertEqual("icon_215004.png", remaining_icon)
+            self.assertTrue(backup.startswith(".old_"))
+            self.assertIn(backup, str(caught.exception))
+            with open(os.path.join(folder, backup), "rb") as handle:
+                self.assertEqual(b"old", handle.read())
             self.assertEqual(["statuses"], sorted(os.listdir(root)), "no temporary file or copy is left")
 
     def test_the_table_lists_one_line_per_status(self):

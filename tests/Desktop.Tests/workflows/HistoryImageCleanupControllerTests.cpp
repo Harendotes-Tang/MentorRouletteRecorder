@@ -18,6 +18,7 @@
 #include <QTest>
 
 #include <memory>
+#include <utility>
 
 namespace {
 QString firstRun()
@@ -46,7 +47,8 @@ public:
             pendingRead = reply;
         } else if (type == QLatin1String("AcknowledgeImageCleanup")) {
             QStringList ids;
-            for (const auto &id : payload.value(QStringLiteral("run_ids")).toArray())
+            const QJsonArray runIds = payload.value(QStringLiteral("run_ids")).toArray();
+            for (const auto &id : runIds)
                 ids.append(id.toString());
             acknowledgements.append(ids);
             pendingAck = reply;
@@ -67,15 +69,17 @@ public:
             return MockBackend::request(type, payload);
         auto *reply = new mr::BackendReply(QStringLiteral("cleanup"), type, this);
         if (type == QLatin1String("GetPendingImageCleanup")) {
-            QJsonArray ids; for (const QString &id : pending.mid(0, 2000)) ids.append(id);
+            const QStringList page = pending.mid(0, 2000);
+            QJsonArray ids; for (const QString &id : page) ids.append(id);
             reply->succeed({{QStringLiteral("run_ids"), ids}});
         } else {
             QStringList ids;
-            for (const auto &id : payload.value(QStringLiteral("run_ids")).toArray()) ids.append(id.toString());
+            const QJsonArray runIds = payload.value(QStringLiteral("run_ids")).toArray();
+            for (const auto &id : runIds) ids.append(id.toString());
             acknowledgements.append(ids);
             if (failAck) { reply->fail(QStringLiteral("ERR_PIPE_CLOSED"), QStringLiteral("连接中断"));
             } else {
-                for (const QString &id : ids) pending.removeAll(id);
+                for (const QString &id : std::as_const(ids)) pending.removeAll(id);
                 reply->succeed({{QStringLiteral("acknowledged_count"), ids.size()}});
             }
         }
@@ -263,7 +267,7 @@ MR_DESKTOP_TEST_SUITE(HistoryImageCleanupController)
     // Collector or data folder (TestCollectorGuard.h). Must precede any construction.
     mrtest::disableCollectorLaunch();
     QGuiApplication app(argc, argv);
-    app.setAttribute(Qt::AA_Use96Dpi, true);
+    QGuiApplication::setAttribute(Qt::AA_Use96Dpi, true);
     HistoryImageCleanupControllerTests tests;
     return QTest::qExec(&tests, argc, argv);
 }

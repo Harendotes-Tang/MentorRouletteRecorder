@@ -45,6 +45,7 @@
 #include <QtMath>
 #include <algorithm>
 #include <functional>
+#include <utility>
 
 namespace {
 class ImportThemeState : public QObject
@@ -521,7 +522,7 @@ struct ImportDialogStage
             QJsonObject{{"duty_category", QStringLiteral("四人迷宫")}}));
     }
 
-    void verifyImportCategoryEditing()
+    void verifyImportCategoryEditing() const
     {
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(category));
         QTRY_VERIFY(category->hasActiveFocus());
@@ -532,7 +533,7 @@ struct ImportDialogStage
         QTRY_COMPARE(backend.calls.size(), beforeCategoryEdit + 1);
         const QJsonObject explicitCategory = sentRows(backend).first().toObject();
         QCOMPARE(explicitCategory.value("duty_category").toString(), QStringLiteral("InvalidCategory"));
-        QVERIFY(!controller.rows().first().toMap().value("run").toMap().contains("duty_category"));
+        QVERIFY(!controller.rows().constFirst().toMap().value("run").toMap().contains("duty_category"));
         answer(backend, singleRowPreview(explicitCategory,
             QJsonObject{{"duty_category", QStringLiteral("四人迷宫")}}));
         QCOMPARE(category->property("text").toString(), QStringLiteral("InvalidCategory"));
@@ -546,7 +547,7 @@ struct ImportDialogStage
         const QJsonObject clearedCategory = sentRows(backend).first().toObject();
         QVERIFY(clearedCategory.contains("duty_category"));
         QVERIFY(clearedCategory.value("duty_category").isNull());
-        QVERIFY(!controller.rows().first().toMap().value("run").toMap().contains("duty_category"));
+        QVERIFY(!controller.rows().constFirst().toMap().value("run").toMap().contains("duty_category"));
         QVERIFY(controller.currentCandidate().value("duty_category").toString().isEmpty());
         answer(backend, singleRowPreview(clearedCategory));
         QCOMPARE(category->property("text").toString(), QString());
@@ -620,9 +621,9 @@ struct ImportDialogStage
         QTRY_VERIFY(content->hasActiveFocus());
         QVERIFY(!choose->hasActiveFocus());
         QVERIFY(!choose->property("keyboardFocusVisible").toBool());
-        QCOMPARE(controller.rows()[0].toMap().value("candidate").toMap().value("reflection_text").toString(),
+        QCOMPARE(controller.rows().at(0).toMap().value("candidate").toMap().value("reflection_text").toString(),
                  QStringLiteral("逐行切换前编辑的合成全文"));
-        QCOMPARE(controller.rows()[1].toMap().value("candidate").toMap().value("reflection_text").toString(),
+        QCOMPARE(controller.rows().at(1).toMap().value("candidate").toMap().value("reflection_text").toString(),
                  QStringLiteral("合成正文"));
         controller.revalidate();
         QJsonObject editedPreview = preview(QStringLiteral("row-edited-preview"));
@@ -748,7 +749,8 @@ struct ImportDialogStage
         QCOMPARE(job->property("displayText").toString(), QStringLiteral("刻木匠（来源职业）"));
         QTRY_VERIFY(jobWarning->isVisible());
         QVERIFY(jobWarning->property("text").toString().contains(QStringLiteral("请核对")));
-        for (const QVariant &choice : controller.jobChoices())
+        const QVariantList jobChoices = controller.jobChoices();
+        for (const QVariant &choice : jobChoices)
             QVERIFY(choice.toMap().value("job_id").toInt() != 8);
         const qsizetype beforeExternalJobPreview = backend.calls.size();
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(revalidate));
@@ -980,8 +982,9 @@ private Q_SLOTS:
         QVERIFY(controller.templateInstructions().contains(QStringLiteral("null")));
         QVERIFY(controller.templateInstructions().contains(QStringLiteral("2000")));
 
-        QTimer::singleShot(0, [] {
-            for (QWidget *widget : QApplication::topLevelWidgets())
+        QTimer::singleShot(0, qApp, [] {
+            const QWidgetList topLevels = QApplication::topLevelWidgets();
+            for (QWidget *widget : topLevels)
                 if (auto *chooser = qobject_cast<QFileDialog *>(widget))
                     chooser->reject();
         });
@@ -1460,9 +1463,9 @@ private Q_SLOTS:
         const QJsonArray edited = sentRows(backend);
         answer(backend, previewCandidates(edited, "second", {10, 20, 30}));
         QCOMPARE(controller.selectedCount(), 2);
-        QVERIFY(controller.rows()[0].toMap().value("selected").toBool());
-        QVERIFY(!controller.rows()[1].toMap().value("selected").toBool());
-        QVERIFY(controller.rows()[2].toMap().value("selected").toBool());
+        QVERIFY(controller.rows().at(0).toMap().value("selected").toBool());
+        QVERIFY(!controller.rows().at(1).toMap().value("selected").toBool());
+        QVERIFY(controller.rows().at(2).toMap().value("selected").toBool());
         QVERIFY(controller.canCommit());
         controller.revalidate();
         QJsonObject response = previewCandidates(edited, "third", {10, 20, 30});
@@ -1499,9 +1502,9 @@ private Q_SLOTS:
         answer(backend, withRow(previewCandidates(candidates, "suspects", {1, 2, 3}), 1,
                                 [](QJsonObject &row) { row.insert("status", "possible_duplicate"); }));
         QCOMPARE(controller.selectedCount(), 2);
-        QVERIFY(controller.rows()[0].toMap().value("selected").toBool());
-        QVERIFY(!controller.rows()[1].toMap().value("selected").toBool());
-        QVERIFY(controller.rows()[2].toMap().value("selected").toBool());
+        QVERIFY(controller.rows().at(0).toMap().value("selected").toBool());
+        QVERIFY(!controller.rows().at(1).toMap().value("selected").toBool());
+        QVERIFY(controller.rows().at(2).toMap().value("selected").toBool());
         controller.setRowSelected(1, true); // Still the user's to choose.
         QCOMPARE(controller.selectedCount(), 3);
     }
@@ -1584,6 +1587,10 @@ private Q_SLOTS:
         const QVariantList original = controller.rows();
         const QVariantMap originalSummary = controller.summary();
         const QString sourceName = controller.sourceLabel();
+        const QString firstSnapshot = controller.currentEvidence().value("source_url").toUrl().toLocalFile();
+        QVERIFY(!firstSnapshot.isEmpty() && firstSnapshot != firstImage);
+        QVERIFY(QFile::remove(firstImage));
+        QCOMPARE(QImage(firstSnapshot).size(), syntheticImportImage().size());
         const QString badImage = bench.path(QStringLiteral("bad.png"));
         createFile(badImage, "not an image");
         controller.importFiles({badImage});
@@ -1615,6 +1622,7 @@ private Q_SLOTS:
         QCOMPARE(controller.rows(), original);
         QVERIFY(controller.previewValid());
         QCOMPARE(controller.sourceImageCount(), 1);
+        QVERIFY(QFileInfo::exists(firstSnapshot));
         qputenv("MR_TEST_OCR_SLEEP", "1");
         controller.importFiles({secondImage});
         QTest::qWait(100);
@@ -1633,10 +1641,14 @@ private Q_SLOTS:
         QCOMPARE(controller.sourceImageCount(), 2);
         QCOMPARE(controller.rows().size(), 2);
         QCOMPARE(controller.selectedCount(), 1);
-        QCOMPARE(controller.rows()[0].toMap().value("evidence").toMap().value("source_image").toString(), firstImage);
-        QCOMPARE(controller.rows()[1].toMap().value("evidence").toMap().value("source_image").toString(), secondImage);
-        QVERIFY(!controller.rows()[1].toMap().value("selected").toBool());
+        QCOMPARE(controller.rows().at(0).toMap().value("evidence").toMap().value("source_image").toString(), firstImage);
+        QCOMPARE(controller.rows().at(1).toMap().value("evidence").toMap().value("source_image").toString(), secondImage);
+        QVERIFY(!controller.rows().at(1).toMap().value("selected").toBool());
+        controller.setCurrentRow(1);
+        const QString secondSnapshot = controller.currentEvidence().value("source_url").toUrl().toLocalFile();
+        QVERIFY(QFileInfo::exists(secondSnapshot) && secondSnapshot != secondImage);
         controller.importText("副本\nnew table");
+        QVERIFY(!QFileInfo::exists(firstSnapshot) && !QFileInfo::exists(secondSnapshot));
         QCOMPARE(controller.sourceImageCount(), 0);
         QCOMPARE(controller.sourceKind(), QStringLiteral("PASTE"));
         QVERIFY(controller.rows().isEmpty());
@@ -1847,7 +1859,7 @@ private Q_SLOTS:
 
         // A junction in an ordinary folder that leads onto the "network drive".
         const QString link = local + QStringLiteral("/link");
-        if (mrtest::makeJunction(link, share) && QFileInfo(link + QStringLiteral("/shared.png")).exists()) {
+        if (mrtest::makeJunction(link, share) && QFileInfo::exists(link + QStringLiteral("/shared.png"))) {
             controller.importFiles({link + QStringLiteral("/shared.png")});
             QVERIFY(!controller.busy());
             QCOMPARE(controller.errorText(), refusal);
@@ -2087,7 +2099,7 @@ private Q_SLOTS:
         QVERIFY(controller.previewValid());
         QCOMPARE(controller.rows().size(), 1);
         QCOMPARE(controller.selectedCount(), 0);
-        QVERIFY(!controller.rows().first().toMap().value("selected").toBool());
+        QVERIFY(!controller.rows().constFirst().toMap().value("selected").toBool());
         QVariantMap evidence = controller.currentEvidence();
         QCOMPARE(evidence.value("job_candidate_id").toInt(), originalJob);
         QVERIFY(evidence.value("job_candidate_pending").toBool());
@@ -2105,7 +2117,8 @@ private Q_SLOTS:
         QVERIFY(evidence.value("duty_candidate_pending").toBool());
         const mr::JobCatalog catalog;
         QSet<int> eligible;
-        for (const QVariant &job : catalog.battleJobs())
+        const QVariantList battleJobs = catalog.battleJobs();
+        for (const QVariant &job : battleJobs)
             eligible.insert(job.toMap().value("job_id").toInt());
         QVERIFY(eligible.contains(originalJob));
         controller.setOwnRecordsConfirmed(true);
@@ -2126,7 +2139,7 @@ private Q_SLOTS:
         const QString reviewedDuty = changeJob ? QStringLiteral("手动合成副本") : canonicalDuty;
         controller.updateCandidate(0, {{"duty_name", reviewedDuty}});
         QVERIFY(!controller.currentEvidence().value("duty_candidate_pending").toBool());
-        QVERIFY(!controller.rows().first().toMap().value("evidence").toMap().value("duty_candidate_pending").toBool());
+        QVERIFY(!controller.rows().constFirst().toMap().value("evidence").toMap().value("duty_candidate_pending").toBool());
         QVERIFY(controller.currentEvidence().value("job_candidate_pending").toBool());
         QCOMPARE(controller.currentCandidate().value("duty_name").toString(), reviewedDuty);
         QCOMPARE(controller.previewValid(), !changeJob);
@@ -2137,7 +2150,7 @@ private Q_SLOTS:
         controller.updateCandidate(0, {{"job_id", reviewedJob}, {"job_name", catalog.jobName(reviewedJob)}});
         QVERIFY(!changes.isEmpty());
         QVERIFY(!controller.currentEvidence().value("job_candidate_pending").toBool());
-        QVERIFY(!controller.rows().first().toMap().value("evidence").toMap().value("job_candidate_pending").toBool());
+        QVERIFY(!controller.rows().constFirst().toMap().value("evidence").toMap().value("job_candidate_pending").toBool());
         QCOMPARE(controller.currentCandidate().value("job_id").toInt(), reviewedJob);
         QCOMPARE(backend.calls.size(), 1); // Confirmation/edit never sends an implicit commit or preview.
         if (!changeJob) {
@@ -2170,7 +2183,7 @@ private Q_SLOTS:
             QCOMPARE(controller.currentEvidence().value("ocr_duty_name").toString(), recognizedDuty);
             QCOMPARE(controller.selectedCount(), 1); // The explicitly chosen screenshot survives a valid re-preview.
         }
-        for (const auto &call : backend.calls)
+        for (const auto &call : std::as_const(backend.calls))
             QCOMPARE(call.type, QStringLiteral("PreviewRunImport"));
     }
 
@@ -2246,14 +2259,14 @@ private Q_SLOTS:
         const QJsonObject run{{"duty_name", QStringLiteral("合成副本")}, {"duty_category", QStringLiteral("四人迷宫")}};
         answer(backend, singleRowPreview(candidate, run));
         QCOMPARE(controller.currentCandidate().value("duty_category").toString(), QStringLiteral("四人迷宫"));
-        QVERIFY(!controller.rows().first().toMap().value("candidate").toMap().contains("duty_category"));
+        QVERIFY(!controller.rows().constFirst().toMap().value("candidate").toMap().contains("duty_category"));
         controller.revalidate();
         const QJsonObject sent = sentRows(backend).first().toObject();
         QCOMPARE(sent, candidate);
         QVERIFY(!sent.contains("duty_category"));
         answer(backend, singleRowPreview(sent, run));
         QCOMPARE(controller.currentCandidate().value("duty_category").toString(), QStringLiteral("四人迷宫"));
-        QVERIFY(!controller.rows().first().toMap().value("candidate").toMap().contains("duty_category"));
+        QVERIFY(!controller.rows().constFirst().toMap().value("candidate").toMap().contains("duty_category"));
     }
 
     void explicitDutyCategoryEditClearsDerivedDisplay_data()
@@ -2284,7 +2297,7 @@ private Q_SLOTS:
             QVERIFY(edited.value("duty_category").isNull());
         else
             QCOMPARE(edited.value("duty_category").toString(), QStringLiteral("InvalidCategory"));
-        QVERIFY(!controller.rows().first().toMap().value("run").toMap().contains("duty_category"));
+        QVERIFY(!controller.rows().constFirst().toMap().value("run").toMap().contains("duty_category"));
         controller.revalidate();
         const QJsonObject sent = sentRows(backend).first().toObject();
         QVERIFY(sent.contains("duty_category"));
@@ -2311,7 +2324,7 @@ private Q_SLOTS:
         controller.updateCandidate(0, {{"duty_name", QStringLiteral("新合成副本")}});
         QVERIFY(!controller.previewValid());
         QCOMPARE(controller.selectedCount(), 0);
-        const QVariantMap displayRun = controller.rows().first().toMap().value("run").toMap();
+        const QVariantMap displayRun = controller.rows().constFirst().toMap().value("run").toMap();
         for (const QString &key : {QStringLiteral("content_id"), QStringLiteral("territory_id"),
                                   QStringLiteral("duty_category"), QStringLiteral("duty_source")}) {
             QVERIFY2(!controller.currentCandidate().contains(key), qPrintable(key));
@@ -2331,7 +2344,7 @@ private Q_SLOTS:
         answer(backend, singleRowPreview(edited, resolved, QStringLiteral("new-duty-preview")));
         QVERIFY(controller.previewValid());
         QCOMPARE(controller.currentCandidate().value("duty_category").toString(), QStringLiteral("讨伐歼灭战"));
-        QVERIFY(!controller.rows().first().toMap().value("candidate").toMap().contains("duty_category"));
+        QVERIFY(!controller.rows().constFirst().toMap().value("candidate").toMap().contains("duty_category"));
         controller.revalidate();
         QVERIFY(!sentRows(backend).first().toObject().contains("duty_category"));
         answer(backend, singleRowPreview(edited, resolved));
@@ -2416,8 +2429,8 @@ private Q_SLOTS:
         }
         QCOMPARE(edited[0].toObject().value("source_recorded_at").toString(), local);
         QCOMPARE(edited[2].toObject().value("source_recorded_at").toString(), QStringLiteral("2026-10-08"));
-        QVERIFY(controller.rows()[2].toMap().value("incomplete").toBool());
-        QVERIFY(controller.rows()[2].toMap().value("run").toMap().value("pending_review").toBool());
+        QVERIFY(controller.rows().at(2).toMap().value("incomplete").toBool());
+        QVERIFY(controller.rows().at(2).toMap().value("run").toMap().value("pending_review").toBool());
         for (int i : {3, 4}) {
             const QJsonObject candidate = edited[i].toObject();
             QCOMPARE(candidate.value("source_recorded_at_utc").toString(), utc);
@@ -2784,7 +2797,7 @@ private Q_SLOTS:
         const QJsonObject normalized{{"job_id", 21}, {"job_name", QStringLiteral("战士")}};
         answer(backend, singleRowPreview(warrior, normalized));
         QCOMPARE(controller.currentCandidate().value("job_id").toInt(), 21);
-        QVERIFY(!controller.rows().first().toMap().value("candidate").toMap().contains("job_id"));
+        QVERIFY(!controller.rows().constFirst().toMap().value("candidate").toMap().contains("job_id"));
         controller.updateCandidate(0, {{"job_id", QVariant()}, {"job_name", QVariant()}});
         QVERIFY(controller.currentCandidate().contains("job_id"));
         QVERIFY(controller.currentCandidate().value("job_id").isNull());
@@ -3160,7 +3173,7 @@ private Q_SLOTS:
         controller.setAchievements({QVariantMap{{"region", "CN"}, {"baseline_completed_count", 1500}}});
         QCOMPARE(reflection->property("text").toString(), QStringLiteral("Corrected while reading"));
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(keep));
-        QTRY_COMPARE(controller.rows()[0].toMap().value("candidate").toMap().value("reflection_text").toString(),
+        QTRY_COMPARE(controller.rows().at(0).toMap().value("candidate").toMap().value("reflection_text").toString(),
                      QStringLiteral("Corrected while reading"));
         QCOMPARE(reflection->property("text").toString(), QStringLiteral("Corrected while reading"));
         QVERIFY(!controller.deductFromBaseline());
@@ -3172,7 +3185,7 @@ private Q_SLOTS:
         controller.setAchievements({QVariantMap{{"region", "CN"}, {"baseline_completed_count", 1499}}});
         QCOMPARE(recorded->property("text").toString(), QStringLiteral("2026-10-09 20:15:00"));
         QVERIFY(QMetaObject::invokeMethod(dialog, "flushEditors"));
-        QTRY_COMPARE(controller.rows()[0].toMap().value("candidate").toMap().value("source_recorded_at").toString(),
+        QTRY_COMPARE(controller.rows().at(0).toMap().value("candidate").toMap().value("source_recorded_at").toString(),
                      QStringLiteral("2026-10-09 20:15:00"));
         QCOMPARE(recorded->property("text").toString(), QStringLiteral("2026-10-09 20:15:00"));
         // Switching rows still shows the other row's own values.
@@ -3199,7 +3212,7 @@ ApplicationWindow {
     ImportRecordsDialog {}
 })", "ImportRegionProbe.qml"), qPrintable(scene.qml.errors));
         QTRY_COMPARE(controller.defaultRegion(), QStringLiteral("TC"));
-        for (const auto &[shown, expected] : {std::pair{QStringLiteral(""), QStringLiteral("CN")},
+        for (const auto &[shown, expected] : {std::pair{QString(), QStringLiteral("CN")},
                                               std::pair{QStringLiteral("UNKNOWN"), QStringLiteral("CN")},
                                               std::pair{QStringLiteral("GLOBAL"), QStringLiteral("GLOBAL")},
                                               std::pair{QStringLiteral("CN"), QStringLiteral("CN")}}) {
@@ -3671,8 +3684,8 @@ ApplicationWindow {
         QTRY_VERIFY(!mappingDialog->property("visible").toBool());
         QTRY_VERIFY(recordList->isVisible());
         QCOMPARE(controller.rows().size(), 2);
-        QCOMPARE(controller.rows()[0].toMap().value("row_number").toInt(), 1);
-        QCOMPARE(controller.rows()[1].toMap().value("row_number").toInt(), 2);
+        QCOMPARE(controller.rows().at(0).toMap().value("row_number").toInt(), 1);
+        QCOMPARE(controller.rows().at(1).toMap().value("row_number").toInt(), 2);
         QQuickItem *secondRow = nullptr;
         const auto locateSecondRow = [&] {
             secondRow = mrtest::findVisualItem(recordList, QStringLiteral("importRecordRow1"));
@@ -3683,7 +3696,7 @@ ApplicationWindow {
         QTRY_COMPARE(controller.currentRow(), 1);
         QCOMPARE(controller.currentCandidate().value("duty_name").toString(), QStringLiteral("第二副本"));
         QCOMPARE(duty->property("text").toString(), QStringLiteral("第二副本"));
-        QCOMPARE(controller.rows()[0].toMap().value("candidate").toMap().value("duty_name").toString(), QStringLiteral("第一副本"));
+        QCOMPARE(controller.rows().at(0).toMap().value("candidate").toMap().value("duty_name").toString(), QStringLiteral("第一副本"));
         QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
     }
 };

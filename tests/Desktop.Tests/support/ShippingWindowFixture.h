@@ -22,6 +22,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QPointer>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -34,6 +35,7 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace {
 
@@ -68,14 +70,33 @@ inline QVariantMap finishedRun(bool completed = false, int sequence = 1)
 /// The MockBackend, listing every request type it is sent; it refuses the next note, the
 /// fresh reads of one run or the reads of 待复核 when a test asks it to.
 struct ObservedBackend : mr::MockBackend {
+    struct ManualCreation {
+        QString requestId;
+        QJsonObject payload;
+        QPointer<mr::BackendReply> reply;
+    };
     QStringList commands;
+    QList<ManualCreation> manualCreations;
     int freshReads = 0;
     bool refuseNextReflection = false;
     bool refuseFreshRead = false;
     bool refusePendingReads = false;
     bool connected = true;
+    bool holdManualCreations = false;
 
     bool isConnected() const override { return connected; }
+
+    mr::BackendReply *requestWithId(const QString &type, const QJsonObject &payload,
+                                   const QString &requestId) override
+    {
+        if (!holdManualCreations || type != QLatin1String("CreateManualRun"))
+            return mr::MockBackend::requestWithId(type, payload, requestId);
+        auto *reply = new mr::BackendReply(requestId, type, this);
+        commands.append(type);
+        manualCreations.append({.requestId = requestId, .payload = payload, .reply = reply});
+        return reply;
+    }
+
 
     mr::BackendReply *request(const QString &type, const QJsonObject &payload = {}) override
     {
@@ -100,7 +121,7 @@ struct ObservedBackend : mr::MockBackend {
 struct ShippingWindowScene {
     /// Where a scene that shares no folder makes its own: under evidenceDirectory(), which
     /// the suite creates first, or in the system temp folder.
-    enum class Folder { Evidence, SystemTemp };
+    enum class Folder : quint8 { Evidence, SystemTemp };
 
     QTemporaryDir directory;
     mr::AppSettings settings;
@@ -162,7 +183,8 @@ struct ShippingWindowScene {
         });
         QQmlComponent component(&engine, QUrl::fromLocalFile(QString::fromUtf8(MR_DESKTOP_QML_DIR) + QStringLiteral("/Main.qml")));
         root.reset(component.create());
-        for (const auto &error : component.errors()) errors += error.toString() + QLatin1Char('\n');
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors) errors += error.toString() + QLatin1Char('\n');
         if (!root) return false;
         // Exercise the real initial connection/GetStatus handshake. Manually
         // assigning the scope here can race the queued startup connection and
@@ -218,7 +240,8 @@ struct ShippingWindowScene {
     {
         const auto find = [&](auto &&self, QQuickItem *parent) -> QQuickItem * {
             if (parent->objectName() == name && parent->isVisible()) return parent;
-            for (auto *child : parent->childItems())
+            const auto children = parent->childItems();
+            for (auto *child : children)
                 if (auto *match = self(self, child)) return match;
             return nullptr;
         };
@@ -232,7 +255,7 @@ struct ShippingWindowScene {
         }
         auto windows = root->findChildren<QQuickWindow *>();
         windows.prepend(mainWindow());
-        for (auto *window : windows)
+        for (auto *window : std::as_const(windows))
             if (window->isVisible())
                 if (auto *match = find(find, window->contentItem())) return match;
         return nullptr;
@@ -312,7 +335,8 @@ struct ShippingWindowScene {
         const auto collect = [&](auto &&self, QQuickItem *parent) -> void {
             const QString text = parent->property("text").toString();
             if (!text.isEmpty() && parent->isVisible()) result.append(text);
-            for (auto *child : parent->childItems()) self(self, child);
+            const auto children = parent->childItems();
+            for (auto *child : children) self(self, child);
         };
         collect(collect, host()->contentItem());
         return result;

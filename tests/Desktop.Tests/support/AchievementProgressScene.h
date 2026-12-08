@@ -118,7 +118,9 @@ struct Scene {
                 errors += warning.toString() + QLatin1Char('\n');
         });
         QQmlComponent component(&engine);
-        component.setData(!custom.isEmpty() ? custom : dashboard ? QByteArray(R"(import QtQuick
+        QByteArray source = custom;
+        if (source.isEmpty())
+            source = dashboard ? QByteArray(R"(import QtQuick
 import QtQuick.Controls
 import MentorRecorder
 ApplicationWindow {
@@ -138,9 +140,11 @@ ApplicationWindow {
         detail: Fmt.percent(value / maximum, 1)
     }
     AchievementConfetti { objectName: "confetti"; anchors.fill: parent }
-})"), QUrl());
+})");
+        component.setData(source, QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         return root != nullptr;
     }
@@ -153,7 +157,8 @@ ApplicationWindow {
         // parent is the page. Inspect the rendered item tree as well.
         std::function<QQuickItem *(QQuickItem *)> visit = [&](QQuickItem *item) -> QQuickItem * {
             if (item->objectName() == QLatin1String(name)) return item;
-            for (auto *child : item->childItems()) if (auto *match = visit(child)) return match;
+            const auto children = item->childItems();
+            for (auto *child : children) if (auto *match = visit(child)) return match;
             return nullptr;
         };
         return window() ? visit(window()->contentItem()) : nullptr;

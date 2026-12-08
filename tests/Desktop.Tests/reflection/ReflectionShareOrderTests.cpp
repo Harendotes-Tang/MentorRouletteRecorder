@@ -137,7 +137,8 @@ private Q_SLOTS:
         QVERIFY(directory.isValid());
         const QString path = directory.filePath(QStringLiteral("card.png"));
         std::barrier ready(2);
-        QString paths[2], errors[2];
+        QString paths[2];
+        QString errors[2];
         const QColor colors[] = {Qt::red, Qt::blue};
         const auto write = [&](int index) {
             QImage image(128, 128, QImage::Format_RGB32);
@@ -189,7 +190,7 @@ ApplicationWindow {
         QTRY_COMPARE(dialog->property("width").toReal(), 1500.0);
         QTRY_COMPARE(stack->width(), dialog->property("cardLimit").toReal());
         QVERIFY(preview->width() > 1400);
-        QVERIFY(qAbs(stack->mapToItem(preview, QPointF(stack->width() / 2, 0)).x() - preview->width() / 2) < 12);
+        QVERIFY(qAbs(stack->mapToItem(preview, QPointF(stack->width() / 2, 0)).x() - (preview->width() / 2)) < 12);
         QVERIFY(!findVisualItem(host->contentItem(), QStringLiteral("reflectionShareCloseButton"))->isVisible());
 
         const QStringList newest{QStringLiteral("3"), QStringLiteral("2"), QStringLiteral("1")};
@@ -447,7 +448,7 @@ ApplicationWindow {
             "Second reflection line\nThird reflection line\nFourth reflection line\nFifth reflection line\n"
             "Sixth reflection line\nSeventh reflection line\nLong reflection last line");
         auto runs = ShareScene::runs();
-        for (qsizetype i : {qsizetype(1), qsizetype(2)}) {
+        for (qsizetype i : {qsizetype{1}, qsizetype{2}}) {
             auto run = runs[i].toMap();
             run[QStringLiteral("duty_name")] = i == 1 ? QStringLiteral("The Hidden Citadel") : QStringLiteral("The Amber Keep");
             run[QStringLiteral("reflection")] = QVariantMap{{QStringLiteral("text"), i == 1 ? longNote : shortNote}};
@@ -477,7 +478,7 @@ ApplicationWindow {
         QVERIFY(sourceText && targetTitle && targetText);
         const auto date = target->property("playedDate").toString().mid(5).replace(QLatin1Char('-'), QLatin1Char('.'));
         const auto children = target->childItems();
-        const auto dateItem = std::find_if(children.cbegin(), children.cend(), [&date](const QQuickItem *item) {
+        const auto dateItem = std::ranges::find_if(children, [&date](const QQuickItem *item) {
             return item->property("text").toString() == date;
         });
         QVERIFY(dateItem != children.cend());

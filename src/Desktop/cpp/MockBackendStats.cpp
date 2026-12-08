@@ -57,7 +57,8 @@ QSet<qint64> zonesOfOnly(const QJsonArray &contentIds, const QString &region)
     if (wanted.isEmpty())
         return {};
     QHash<qint64, QSet<qint64>> dutiesByZone;
-    for (const QVariant &row : mr::DutyCatalog::shared()->allDuties(region)) {
+    const QVariantList duties = mr::DutyCatalog::shared()->allDuties(region);
+    for (const QVariant &row : duties) {
         const QVariantMap duty = row.toMap();
         const QVariant zone = duty.value(QStringLiteral("territory_id"));
         if (zone.isValid())
@@ -177,21 +178,21 @@ struct AliasedJob
 };
 
 const AliasedJob kAliasedJobs[] = {
-    {22, "龙骑士", "dragoon", "DRG", {"龙骑", nullptr}},
-    {23, "吟游诗人", "bard", "BRD", {"诗人", nullptr}},
-    {24, "白魔法师", "white mage", "WHM", {"白魔", nullptr}},
-    {25, "黑魔法师", "black mage", "BLM", {"黑魔", nullptr}},
-    {27, "召唤师", "summoner", "SMN", {"召唤", nullptr}},
-    {31, "机工士", "machinist", "MCH", {"机工", nullptr}},
-    {32, "暗黑骑士", "dark knight", "DRK", {"暗骑", "黑骑"}},
-    {33, "占星术士", "astrologian", "AST", {"占星", nullptr}},
-    {35, "赤魔法师", "red mage", "RDM", {"赤魔", nullptr}},
-    {36, "青魔法师", "blue mage", "BLU", {"青魔", nullptr}},
-    {37, "绝枪战士", "gunbreaker", "GNB", {"绝枪", "枪刃"}},
-    {39, "钐镰客", "reaper", "RPR", {"钐镰", "镰刀"}},
-    {41, "蝰蛇剑士", "viper", "VPR", {"蝰蛇", nullptr}},
-    {42, "绘灵法师", "pictomancer", "PCT", {"绘灵", "画家"}},
-    {43, "驯兽师", "beastmaster", "BST", {"驯兽", nullptr}},
+    {.id = 22, .nameZh = "龙骑士", .nameEn = "dragoon", .abbreviation = "DRG", .aliases = {"龙骑", nullptr}},
+    {.id = 23, .nameZh = "吟游诗人", .nameEn = "bard", .abbreviation = "BRD", .aliases = {"诗人", nullptr}},
+    {.id = 24, .nameZh = "白魔法师", .nameEn = "white mage", .abbreviation = "WHM", .aliases = {"白魔", nullptr}},
+    {.id = 25, .nameZh = "黑魔法师", .nameEn = "black mage", .abbreviation = "BLM", .aliases = {"黑魔", nullptr}},
+    {.id = 27, .nameZh = "召唤师", .nameEn = "summoner", .abbreviation = "SMN", .aliases = {"召唤", nullptr}},
+    {.id = 31, .nameZh = "机工士", .nameEn = "machinist", .abbreviation = "MCH", .aliases = {"机工", nullptr}},
+    {.id = 32, .nameZh = "暗黑骑士", .nameEn = "dark knight", .abbreviation = "DRK", .aliases = {"暗骑", "黑骑"}},
+    {.id = 33, .nameZh = "占星术士", .nameEn = "astrologian", .abbreviation = "AST", .aliases = {"占星", nullptr}},
+    {.id = 35, .nameZh = "赤魔法师", .nameEn = "red mage", .abbreviation = "RDM", .aliases = {"赤魔", nullptr}},
+    {.id = 36, .nameZh = "青魔法师", .nameEn = "blue mage", .abbreviation = "BLU", .aliases = {"青魔", nullptr}},
+    {.id = 37, .nameZh = "绝枪战士", .nameEn = "gunbreaker", .abbreviation = "GNB", .aliases = {"绝枪", "枪刃"}},
+    {.id = 39, .nameZh = "钐镰客", .nameEn = "reaper", .abbreviation = "RPR", .aliases = {"钐镰", "镰刀"}},
+    {.id = 41, .nameZh = "蝰蛇剑士", .nameEn = "viper", .abbreviation = "VPR", .aliases = {"蝰蛇", nullptr}},
+    {.id = 42, .nameZh = "绘灵法师", .nameEn = "pictomancer", .abbreviation = "PCT", .aliases = {"绘灵", "画家"}},
+    {.id = 43, .nameZh = "驯兽师", .nameEn = "beastmaster", .abbreviation = "BST", .aliases = {"驯兽", nullptr}},
 };
 
 bool sameText(const QString &text, const char *name)
@@ -244,7 +245,8 @@ QList<QJsonObject> MockBackend::selectRuns(const QJsonObject &filter,
     const QString reflectionText = filter.value(QStringLiteral("reflection_text")).toString().trimmed();
     // RunFilterSql: name_exact matches duty_name or job_name by equality.
     QSet<QString> nameExact;
-    for (const auto &name : filter.value(QStringLiteral("name_exact")).toArray()) {
+    const QJsonArray exactNames = filter.value(QStringLiteral("name_exact")).toArray();
+    for (const auto &name : exactNames) {
         if (!name.toString().isEmpty())
             nameExact.insert(name.toString());
     }
@@ -391,7 +393,8 @@ QJsonObject MockBackend::queryRunCalendarDaysPayload(const QJsonObject &payload)
     const QString month = payload.value(QStringLiteral("month")).toString();
     QSet<QString> unique;
     // selectRuns leaves historical imports out of the actionable review filter.
-    for (const QJsonObject &run : selectRuns(filter, false)) {
+    const QList<QJsonObject> runs = selectRuns(filter, false);
+    for (const QJsonObject &run : runs) {
         QDate day = sourceCalendarDay(run);
         if (!day.isValid())
             day = fromIso(fieldForSort(run, QStringLiteral("history_date"))).toTimeZone(m_displayZone).date();
@@ -401,7 +404,7 @@ QJsonObject MockBackend::queryRunCalendarDaysPayload(const QJsonObject &payload)
     QStringList sorted = unique.values();
     sorted.sort();
     QJsonArray days;
-    for (const QString &day : sorted) days.append(day);
+    for (const QString &day : std::as_const(sorted)) days.append(day);
     return {{QStringLiteral("month"), month}, {QStringLiteral("days"), days}};
 }
 
@@ -509,7 +512,8 @@ QJsonObject MockBackend::queryHistorySelection(const QJsonObject &payload, QStri
         m_historySelectionTouched.remove(evicted);
         id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         QList<QJsonObject> snapshot;
-        for (const auto &run : selectRuns(payload.value(QStringLiteral("filter")).toObject(), false)) {
+        const QList<QJsonObject> runs = selectRuns(payload.value(QStringLiteral("filter")).toObject(), false);
+        for (const auto &run : runs) {
             QJsonObject selected;
             for (const auto &name : {"run_id", "revision", "soft_deleted", "source", "region", "capture_session_id"}) {
                 const QLatin1String field(name);
@@ -597,7 +601,7 @@ QJsonObject MockBackend::stageHistorySelection(const QJsonObject &payload, QStri
         m_historySelectionTouched.remove(evicted);
     }
     stage.chunks.append(targets);
-    stage.targets = staged;
+    stage.targets = std::move(staged);
     stage.sealed = final.toBool();
     m_stagedHistorySelections.insert(id, stage);
     touchHistorySelection(id);
@@ -746,7 +750,8 @@ QJsonObject MockBackend::trendSeries(const QJsonObject &filter,
     QList<int> counts;
     counts.fill(0, starts.size());
 
-    for (const QJsonObject &run : selectRuns(filter, true)) {
+    const QList<QJsonObject> runs = selectRuns(filter, true);
+    for (const QJsonObject &run : runs) {
         if (run.value(QStringLiteral("result")).toString() != QLatin1String("COMPLETED"))
             continue;
         QDate day = sourceCalendarDay(run);
@@ -975,7 +980,8 @@ qint64 idOf(const QJsonValue &value)
 QHash<qint64, QList<qint64>> dutiesByZone(const QString &region)
 {
     QHash<qint64, QList<qint64>> zones;
-    for (const QVariant &row : mr::DutyCatalog::shared()->allDuties(region)) {
+    const QVariantList duties = mr::DutyCatalog::shared()->allDuties(region);
+    for (const QVariant &row : duties) {
         const QVariantMap duty = row.toMap();
         const QVariant zone = duty.value(QStringLiteral("territory_id"));
         if (!zone.isValid() || zone.isNull())
@@ -1017,7 +1023,8 @@ QJsonArray MockBackend::dungeonStats(const QJsonObject &filter) const
     QList<Group> groups; // in order of first appearance, like LINQ's GroupBy
     QHash<QString, int> indexOf;
 
-    for (const QJsonObject &run : selectRuns(filter, true)) {
+    const QList<QJsonObject> runs = selectRuns(filter, true);
+    for (const QJsonObject &run : runs) {
         const QString owner = runRegion(run);
         if (!regionalZones.contains(owner))
             regionalZones.insert(owner, dutiesByZone(owner));
@@ -1124,7 +1131,8 @@ QJsonArray MockBackend::jobStats(const QJsonObject &filter) const
     // role are the job catalogue's, not whatever a run carries.
     QList<qint64> order; // in order of first appearance, like LINQ's GroupBy
     QHash<qint64, Aggregate> byJob;
-    for (const QJsonObject &run : selectRuns(filter, true)) {
+    const QList<QJsonObject> runs = selectRuns(filter, true);
+    for (const QJsonObject &run : runs) {
         const qint64 jobId = idOf(run.value(QStringLiteral("job_id")));
         if (!byJob.contains(jobId))
             order.append(jobId);

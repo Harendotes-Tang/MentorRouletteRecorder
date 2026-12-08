@@ -203,7 +203,8 @@ ApplicationWindow {
     StatisticsFloatingWindow { }
 })", QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors()) errors += error.toString() + QLatin1Char('\n');
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors) errors += error.toString() + QLatin1Char('\n');
         return root != nullptr;
     }
     QQuickWindow *mainWindow() const { return qobject_cast<QQuickWindow *>(root.get()); }
@@ -220,7 +221,8 @@ ApplicationWindow {
         // Repeater and Popup items may be visually parented outside their QObject subtree.
         const auto find = [&](auto &&self, QQuickItem *parent) -> QQuickItem * {
             if (parent->objectName() == name && (!requireVisible || parent->isVisible())) return parent;
-            for (auto *child : parent->childItems())
+            const auto children = parent->childItems();
+            for (auto *child : children)
                 if (auto *match = self(self, child)) return match;
             return nullptr;
         };
@@ -278,7 +280,8 @@ ApplicationWindow {
         const auto collect = [&](auto &&self, QQuickItem *parent) -> void {
             const QString text = parent->property("text").toString();
             if (!text.isEmpty() && parent->isVisible()) result.append(text);
-            for (auto *child : parent->childItems()) self(self, child);
+            const auto children = parent->childItems();
+            for (auto *child : children) self(self, child);
         };
         collect(collect, floating()->contentItem());
         return result;
@@ -291,7 +294,8 @@ ApplicationWindow {
             for (QObject *child : parent->children())
                 if (child->inherits("QQuickAbstractAnimation") && child->property("loops").toInt() < 0)
                     result.append(child);
-            for (auto *item : parent->childItems()) self(self, item);
+            const auto items = parent->childItems();
+            for (auto *item : items) self(self, item);
         };
         collect(collect, floating()->contentItem());
         return result;
@@ -299,7 +303,8 @@ ApplicationWindow {
     int runningEndlessAnimations() const
     {
         int running = 0;
-        for (QObject *animation : endlessAnimations())
+        const QList<QObject *> animations = endlessAnimations();
+        for (QObject *animation : animations)
             running += animation->property("running").toBool() ? 1 : 0;
         return running;
     }
@@ -311,7 +316,8 @@ ApplicationWindow {
             for (QObject *child : parent->children())
                 if (child->inherits("QQuickToolTip") && child->property("text").toString().contains(part))
                     result.append(child);
-            for (auto *item : parent->childItems()) self(self, item);
+            const auto items = parent->childItems();
+            for (auto *item : items) self(self, item);
         };
         collect(collect, floating()->contentItem());
         return result;
@@ -323,7 +329,8 @@ ApplicationWindow {
         const auto collect = [&](auto &&self, QQuickItem *parent) -> void {
             if (parent->inherits("QQuickText") && parent->isVisible() && parent->property("text").toString().contains(part))
                 result.append(parent);
-            for (auto *item : parent->childItems()) self(self, item);
+            const auto items = parent->childItems();
+            for (auto *item : items) self(self, item);
         };
         collect(collect, floating()->contentItem());
         return result;
@@ -331,7 +338,8 @@ ApplicationWindow {
     /// The float's OverlayData: what its modules show.
     QObject *overlayData() const
     {
-        for (QObject *object : root->findChildren<QObject *>())
+        const auto objects = root->findChildren<QObject *>();
+        for (QObject *object : objects)
             if (QByteArray(object->metaObject()->className()).startsWith("OverlayData"))
                 return object;
         return nullptr;

@@ -589,21 +589,38 @@ elif a[:2] == ["issue", "comment"]:
     git = _workflow_tests.WorkflowScriptTests.git
     origin_show = _workflow_tests.WorkflowScriptTests.origin_show
     gh_calls = _workflow_tests.WorkflowScriptTests.gh_calls
+    issue_stub = _workflow_tests.WorkflowScriptTests.issue_stub
+    dirty_checkout = _workflow_tests.WorkflowScriptTests.dirty_checkout
+    checkout_state = _workflow_tests.WorkflowScriptTests.checkout_state
 
     def event_for(self, item, number, account=12):
         issue = {"number": number, "state": "open", "body": "### 公开证据摘要\n\n```json\n" + json.dumps(item) + "\n```",
                  "labels": [{"name": "template-observation" if item["kind"] == "TEMPLATE_OBSERVATION" else "calibration-evidence"}],
                  "user": {"id": account, "login": "Player" + str(account), "type": "User"}, "title": "evidence"}
-        (self.stub / ("repos_owner_calibrations_issues_%d.json" % number)).write_text(json.dumps(issue), encoding="utf-8")
+        self.issue_stub(number).write_text(json.dumps(issue), encoding="utf-8")
         (self.stub / ("users_Player%d.json" % account)).write_text(json.dumps(dict(issue["user"], created_at="2020-01-01T00:00:00Z")), encoding="utf-8")
         event = self.root / ("event-%d.json" % number); event.write_text(json.dumps({"issue": issue}), encoding="utf-8")
         return event, issue
 
     def execute(self, event=None, expected_code=0, **extra_env):
         args = ["--event", str(event)] if event else ["--sweep"]
-        result = subprocess.run([sys.executable, "-c", 'import sys,os;sys.path.insert(0,"tools");import index;index.MAX_INDEX_BYTES=int(os.environ.get("EVIDENCE_TEST_INDEX_LIMIT",index.MAX_INDEX_BYTES));import evidence_workflow;sys.exit(evidence_workflow.main())', *args],
-                                cwd=self.work, env=dict(self.env, **extra_env), capture_output=True, text=True, encoding="utf-8", timeout=120)
+        env = self.env | {"GITHUB_WORKFLOW_REF": _workflow_tests.workflow_ref("evidence-calibration")} | extra_env
+        if "EVIDENCE_TEST_INDEX_LIMIT" in env:
+            command = ["-c", 'import sys,os;sys.path.insert(0,"tools");import index;index.MAX_INDEX_BYTES=int(os.environ["EVIDENCE_TEST_INDEX_LIMIT"]);import evidence_workflow;sys.exit(evidence_workflow.main())']
+        else:
+            command = ["tools/evidence_workflow.py"]
+        result = subprocess.run([sys.executable, "-B", *command, *args], cwd=self.work, env=env,
+                                capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(expected_code, result.returncode, result.stderr)
+
+    def test_event_and_sweep_refuse_an_ordinary_checkout_before_changing_it(self):
+        event, _ = self.event_for(receipt(kind="TEMPLATE_OBSERVATION"), 88)
+        state = self.dirty_checkout()
+        for entry in (event, None):
+            with self.subTest(entry=entry):
+                self.execute(entry, expected_code=1, GITHUB_WORKSPACE=self.work.as_posix())
+                self.assertEqual(state, self.checkout_state())
+        self.assertEqual([], self.gh_calls())
 
     def seed_published_code(self):
         import index as repo_index
@@ -661,7 +678,7 @@ elif a[:2] == ["issue", "comment"]:
         two = copy.deepcopy(one); two["evidence_id"] = str(uuid.uuid4()); two["sessions"].append(receipt("PASS")["sessions"][0])
         event, edited = self.event_for(two, 61)
         edited["body"] = edited["body"].replace("\n", "\r\n")
-        (self.stub / "repos_owner_calibrations_issues_61.json").write_text(json.dumps(edited), encoding="utf-8")
+        self.issue_stub(61).write_text(json.dumps(edited), encoding="utf-8")
         self.execute(event)
         ledger = json.loads(self.origin_show("main:evidence-ledger.json"))
         self.assertEqual({12}, {vote["account"] for vote in ledger["votes"].values()})
@@ -680,7 +697,7 @@ elif a[:2] == ["issue", "comment"]:
         for number, label, body in ((44, "calibration-evidence", "invalid"), (45, "calibration-report", "plain report")):
             event, issue = self.event_for(receipt(), number, number - 40)
             issue["labels"] = [{"name": label}]; issue["body"] = body
-            (self.stub / ("repos_owner_calibrations_issues_%d.json" % number)).write_text(json.dumps(issue), encoding="utf-8")
+            self.issue_stub(number).write_text(json.dumps(issue), encoding="utf-8")
             self.execute(event)
         ledger = json.loads(self.origin_show("main:evidence-ledger.json"))
         self.assertEqual({"41": 1, "42": 2, "43": 3, "44": 3, "45": 3}, ledger["answered"])
@@ -692,7 +709,7 @@ elif a[:2] == ["issue", "comment"]:
         event, _ = self.event_for(honest, 100, 1); self.execute(event)
         event, placeholder = self.event_for(honest, 99, 2)
         placeholder["body"] = "placeholder"
-        (self.stub / "repos_owner_calibrations_issues_99.json").write_text(json.dumps(placeholder), encoding="utf-8")
+        self.issue_stub(99).write_text(json.dumps(placeholder), encoding="utf-8")
         self.execute(event)
         before = json.loads(self.origin_show("main:evidence-ledger.json"))
         event, _ = self.event_for(honest, 99, 2); self.execute(event)
@@ -719,9 +736,10 @@ elif a[:2] == ["issue", "comment"]:
         index_before = self.origin_show("main:index.json")
         _, report = self.event_for(receipt(), 51)
         report["labels"] = [{"name": "calibration-report"}]; report["body"] = "plain report"
-        (self.stub / "repos_owner_calibrations_issues_51.json").write_text(json.dumps(report), encoding="utf-8")
+        self.issue_stub(51).write_text(json.dumps(report), encoding="utf-8")
         event = self.root / "event-51.json"; event.write_text(json.dumps({"issue": report}), encoding="utf-8")
-        for _ in range(2): self.execute(event)
+        for _ in range(2):
+            self.execute(event, GITHUB_WORKFLOW_REF=_workflow_tests.workflow_ref("report-calibration"))
         ledger = json.loads(self.origin_show("main:evidence-ledger.json"))
         self.assertEqual(({"51": {"account": 12}}, {}, {}), (ledger["reports"], ledger["receipts"], ledger["votes"]))
         self.assertEqual(index_before, self.origin_show("main:index.json"))
@@ -761,7 +779,7 @@ elif a[:2] == ["issue", "comment"]:
         self.git("push", "--quiet", "origin", "HEAD:main", cwd=self.work)
         _, report = self.event_for(receipt(), 66)
         report["labels"] = [{"name": "calibration-report"}]; report["body"] = "plain report"
-        (self.stub / "repos_owner_calibrations_issues_66.json").write_text(json.dumps(report), encoding="utf-8")
+        self.issue_stub(66).write_text(json.dumps(report), encoding="utf-8")
         _, candidate = self.event_for(receipt(kind="TEMPLATE_OBSERVATION"), 67, 2)
         (self.stub / "open.json").write_text(json.dumps([report, candidate]), encoding="utf-8")
         self.execute()
@@ -773,7 +791,7 @@ elif a[:2] == ["issue", "comment"]:
         item = receipt(kind="TEMPLATE_OBSERVATION")
         event, issue = self.event_for(item, 71)
         issue["body"] = '### 公开证据摘要\n\n{"payload":"$(touch injected)"}'
-        (self.stub / "repos_owner_calibrations_issues_71.json").write_text(json.dumps(issue), encoding="utf-8")
+        self.issue_stub(71).write_text(json.dumps(issue), encoding="utf-8")
         self.execute(event)
         event, _ = self.event_for(item, 71)
         self.execute(event)
@@ -846,7 +864,7 @@ elif a[:2] == ["issue", "comment"]:
                              (23, {"id": 4242, "login": "ghost", "type": "User"})):
             event, issue = self.event_for(receipt(kind="TEMPLATE_OBSERVATION"), number)
             issue["user"] = user
-            (self.stub / ("repos_owner_calibrations_issues_%d.json" % number)).write_text(json.dumps(issue), encoding="utf-8")
+            self.issue_stub(number).write_text(json.dumps(issue), encoding="utf-8")
             (self.stub / ("users_" + user["login"] + ".json")).write_text(
                 json.dumps(dict(user, created_at="2008-05-13T00:00:00Z")), encoding="utf-8")
             event.write_text(json.dumps({"issue": issue}), encoding="utf-8")
@@ -864,7 +882,7 @@ elif a[:2] == ["issue", "comment"]:
     def test_sweep_page_accepts_one_hundred_full_issue_bodies(self):
         (self.stub / "single-page").touch()
         issues = [{"number": i, "labels": [], "body": "x" * 4096,
-                   "url": "https://api.github.com/repos/owner/calibrations/issues/" + str(i)} for i in range(1, 101)]
+                   "url": f"https://api.github.com/repos/{_workflow_tests.PUBLIC_REPO}/issues/{i}"} for i in range(1, 101)]
         (self.stub / "open.json").write_text(json.dumps(issues), encoding="utf-8")
         self.assertGreater((self.stub / "open.json").stat().st_size, 256 * 1024)
         self.execute()
@@ -876,13 +894,11 @@ elif a[:2] == ["issue", "comment"]:
         issue = {"number": 10, "state": "open", "body": "### 公开证据摘要\n\n```json\n" + json.dumps(item) + "\n```",
                  "labels": [{"name": "template-observation"}], "user": {"id": 12, "login": "Player", "type": "User"},
                  "title": "candidate", "updated_at": "2026-10-15T00:00:00Z"}
-        (self.stub / "repos_owner_calibrations_issues_10.json").write_text(json.dumps(issue), encoding="utf-8")
+        self.issue_stub(10).write_text(json.dumps(issue), encoding="utf-8")
         (self.stub / "users_Player.json").write_text(json.dumps({"id": 12, "login": "Player", "type": "User", "created_at": "2020-01-01T00:00:00Z"}), encoding="utf-8")
         event = self.root / "event.json"; event.write_text(json.dumps({"issue": issue}), encoding="utf-8")
         for _ in range(2):
-            result = subprocess.run([sys.executable, "-c", 'import sys;sys.path.insert(0,"tools");import evidence_workflow;sys.exit(evidence_workflow.main())', "--event", str(event)],
-                                    cwd=self.work, env=self.env, capture_output=True, text=True, encoding="utf-8", timeout=60)
-            self.assertEqual(0, result.returncode, result.stderr)
+            self.execute(event)
         ledger = json.loads(self.origin_show("main:evidence-ledger.json"))
         self.assertEqual(1, ledger["sequence"])
         self.assertEqual(1, len(ledger["receipts"]))

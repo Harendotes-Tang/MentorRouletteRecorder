@@ -114,7 +114,8 @@ void GameNames::load()
     // extending any service's actual catalogue membership or territory data.
     QSet<QString> conflictingAliases;
     for (const QString &region : {QStringLiteral("CN"), QStringLiteral("GLOBAL"), QStringLiteral("TC")}) {
-        for (const QVariant &row : DutyCatalog::shared()->allDuties(region)) {
+        const QVariantList duties = DutyCatalog::shared()->allDuties(region);
+        for (const QVariant &row : duties) {
             const QVariantMap duty = row.toMap();
             const QString name = duty.value(QStringLiteral("duty_name")).toString();
             const QVariantMap resolved = DutyCatalog::shared()->findByName(name, region);
@@ -134,14 +135,16 @@ void GameNames::load()
         }
     }
     const JobCatalog jobs;
-    for (const QVariant &row : jobs.allJobs()) {
+    const QVariantList allJobs = jobs.allJobs();
+    for (const QVariant &row : allJobs) {
         const QVariantMap job = row.toMap();
         const QString name = job.value(QStringLiteral("job_name")).toString();
         if (!name.isEmpty() && !m_jobIdByName.contains(name))
             m_jobIdByName.insert(name, job.value(QStringLiteral("job_id")).toLongLong());
     }
     const QJsonObject roulettes = readObject(kRoulettesResource);
-    for (const auto &value : roulettes.value(QStringLiteral("roulettes")).toArray()) {
+    const QJsonArray rouletteRows = roulettes.value(QStringLiteral("roulettes")).toArray();
+    for (const auto &value : rouletteRows) {
         const QJsonObject roulette = value.toObject();
         const QString name = roulette.value(QStringLiteral("localized_name")).toString();
         if (!name.isEmpty())

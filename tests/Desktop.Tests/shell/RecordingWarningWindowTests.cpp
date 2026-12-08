@@ -326,10 +326,10 @@ private slots:
         QTRY_VERIFY(scene.warning()->isVisible());
         const auto recoveringSerial = scene.app.recording()->warningSerial();
         auto *const handle = std::bit_cast<HWND>(scene.warning()->winId());
-        const auto style = ::GetWindowLongPtrW(handle, GWL_EXSTYLE);
-        QVERIFY(style & WS_EX_NOACTIVATE);
-        QVERIFY(style & WS_EX_TOPMOST);
-        QVERIFY(style & WS_EX_TOOLWINDOW);
+        const auto style = static_cast<ULONG_PTR>(::GetWindowLongPtrW(handle, GWL_EXSTYLE));
+        QVERIFY(style & ULONG_PTR{WS_EX_NOACTIVATE});
+        QVERIFY(style & ULONG_PTR{WS_EX_TOPMOST});
+        QVERIFY(style & ULONG_PTR{WS_EX_TOOLWINDOW});
         QCOMPARE(::GetWindow(handle, GW_OWNER), HWND(nullptr));
         QCOMPARE(::GetForegroundWindow(), foreground);
         scene.failed();

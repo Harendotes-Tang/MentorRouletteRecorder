@@ -470,16 +470,16 @@ public sealed class FirstPacketLifecycleTests
     public void AnAbandonedDirectionIsForwardedWithItsOwnConnection()
     {
         var reader = new Reader();
-        var delivered = 0;
-        var damaged = new ConcurrentQueue<(ushort LocalPort, bool Inbound)>();
+        var delivered = new ConcurrentQueue<(string Key, ushort Opcode)>();
+        var damaged = new ConcurrentQueue<(string Key, bool Inbound)>();
         using var monitor = new FirstPacketMonitor(
             Options,
-            (_, _, _, _) => Interlocked.Increment(ref delivered),
+            (stream, _, bytes, _) => delivered.Enqueue((stream.Key, FirstPacketTests.Opcode(bytes))),
             _ => { },
             reader,
             () => new[] { FirstPacketTests.Owned(), FirstPacketTests.Owned(41001) },
             () => { },
-            directionDamaged: (connection, inbound) => damaged.Enqueue((connection.LocalPort, inbound)));
+            directionDamaged: (key, inbound) => damaged.Enqueue((key, inbound)));
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 100, 2));
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 101, 24, FirstPacketTests.Bundle(0x1111)));
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 200, 2, port: 41001));
@@ -487,17 +487,21 @@ public sealed class FirstPacketLifecycleTests
             FirstPacketTests.Packet(false, 201, 24, FirstPacketTests.Bundle(0x2222), port: 41001));
         monitor.Prepare();
         monitor.Start();
-        WaitFor(() => Volatile.Read(ref delivered) >= 2, "both connections deliver");
+        WaitFor(() => delivered.Count >= 2, "both connections deliver");
 
         // Half the sequence space ahead of what the second connection expects next (277): that
         // direction cannot be followed any more. The first connection is untouched.
         reader.Packets.Enqueue(
             FirstPacketTests.Packet(false, 0x80000115u, 24, FirstPacketTests.Bundle(0x3333), port: 41001));
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 177, 24, FirstPacketTests.Bundle(0x4444)));
-        WaitFor(() => !damaged.IsEmpty && Volatile.Read(ref delivered) >= 3, "the loss is reported, the rest decodes");
+        WaitFor(() => !damaged.IsEmpty && delivered.Count >= 3, "the loss is reported, the rest decodes");
 
         monitor.Stop();
-        Assert.Equal(((ushort)41001, false), Assert.Single(damaged));
+        var (firstKey, _) = Assert.Single(delivered, item => item.Opcode == 0x1111);
+        var (secondKey, _) = Assert.Single(delivered, item => item.Opcode == 0x2222);
+        Assert.NotEqual(firstKey, secondKey);
+        Assert.Equal(firstKey, Assert.Single(delivered, item => item.Opcode == 0x4444).Key);
+        Assert.Equal((secondKey, false), Assert.Single(damaged));
     }
 
     /// <summary>A table that stays unreadable is still a fault: ownership can no longer be confirmed.</summary>
@@ -521,7 +525,7 @@ public sealed class FirstPacketLifecycleTests
         Assert.True(condition(), because);
     }
 
-    private sealed class Reader : INpcapPacketReader
+    internal sealed class Reader : INpcapPacketReader
     {
         internal readonly ConcurrentQueue<byte[]> Packets = new();
         internal bool FailOpen, OpenCalled, Disposed;

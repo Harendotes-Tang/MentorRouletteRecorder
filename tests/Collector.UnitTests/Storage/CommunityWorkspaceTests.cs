@@ -225,7 +225,7 @@ public sealed class CommunityWorkspaceTests
         var calls = new List<(string Revision, string File)>();
         var clock = new TestTime();
         var failing = false;
-        var library = new CommunityLibrary(repository, settings, (revision, file, _, _, _) =>
+        var library = new CommunityLibrary(repository, settings, (revision, file, _, _, _, _) =>
         {
             calls.Add((revision, file));
             if (failing)

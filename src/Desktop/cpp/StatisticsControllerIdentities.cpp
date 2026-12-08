@@ -15,6 +15,7 @@
 #include "IpcFraming.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace mr {
 namespace {
@@ -152,7 +153,7 @@ void StatisticsController::askAgainAboutCharacterIdentities(const QString &regio
     if (!m_backend)
         return;
     QList<int> ignored;
-    for (const auto &value : m_identities) {
+    for (const auto &value : std::as_const(m_identities)) {
         const QJsonObject identity = value.toObject();
         if (inRegion(identity, region)
             && identity.value(QStringLiteral("state")).toString() == QLatin1String("IGNORED"))

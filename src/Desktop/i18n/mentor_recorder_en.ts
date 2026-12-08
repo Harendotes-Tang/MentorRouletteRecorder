@@ -7108,6 +7108,30 @@ SHA256: %3</translation>
         <translation>Any</translation>
     </message>
     <message>
+        <source>控制与移动</source>
+        <translation>Control and movement</translation>
+    </message>
+    <message>
+        <source>伤害、治疗与体力</source>
+        <translation>Damage, healing and HP</translation>
+    </message>
+    <message>
+        <source>持续伤害</source>
+        <translation>Damage over time</translation>
+    </message>
+    <message>
+        <source>属性耐性</source>
+        <translation>Elemental resistance</translation>
+    </message>
+    <message>
+        <source>也可写作：%1</source>
+        <translation>Also written: %1</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>, </translation>
+    </message>
+    <message>
         <source>小队频道</source>
         <translation>Party chat</translation>
     </message>
@@ -7166,6 +7190,14 @@ SHA256: %3</translation>
     <message>
         <source>插入</source>
         <translation>Insert</translation>
+    </message>
+    <message>
+        <source>插入状态</source>
+        <translation>Insert status</translation>
+    </message>
+    <message>
+        <source>预览</source>
+        <translation>Preview</translation>
     </message>
     <message>
         <source>适用范围</source>
@@ -8158,6 +8190,14 @@ SHA256: %3</translation>
     <message>
         <source>这条通关记录将计入%1导随成就的进度。填完必填信息后保存生效。</source>
         <translation>This clear will count toward the %1 mentor achievement. Fill in the required fields and save to apply.</translation>
+    </message>
+    <message>
+        <source>尚未确认记录库连接，无法保存记录。请等待后台服务连接后重试。</source>
+        <translation>The record store connection hasn&apos;t been verified. Wait for the background service to connect, then try saving again.</translation>
+    </message>
+    <message>
+        <source>上次提交可能已经保存。请连接原记录库后原样重试，或关闭后先在原记录库的历史记录中确认。</source>
+        <translation>The previous submission may have been saved. Reconnect to the original record store and retry unchanged, or close this form and check its history first.</translation>
     </message>
     <message>
         <source>记录库连接已变化，心情和心得尚未保存。请保留输入，并在原记录库的历史记录中确认后补录。</source>
@@ -12127,10 +12167,6 @@ Recorder</translation>
         <translation>Backend service disconnected</translation>
     </message>
     <message>
-        <source>其余 %1 个职业</source>
-        <translation>Other jobs (%1)</translation>
-    </message>
-    <message>
         <source>读取中…</source>
         <translation>Loading…</translation>
     </message>
@@ -15651,6 +15687,22 @@ The region cannot be changed while listening or collecting evidence.</translatio
 <context>
     <name>mr::ExportController</name>
     <message>
+        <source>替换</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>替换现有文件</source>
+        <translation>Replace existing file</translation>
+    </message>
+    <message>
+        <source>文件「%1」已存在。是否替换？</source>
+        <translation>The file “%1” already exists. Replace it?</translation>
+    </message>
+    <message>
         <source>导出失败：后台服务已切换。</source>
         <translation>Export failed because the background service changed.</translation>
     </message>
@@ -16614,6 +16666,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>粘贴的表格</source>
         <translation>Pasted table</translation>
+    </message>
+    <message>
+        <source>截图预览超过 %1 MiB，请减少本次选择的截图。</source>
+        <translation>Screenshot previews exceed %1 MiB. Select fewer screenshots.</translation>
     </message>
     <message>
         <source>识别到的记录超过 1000 条，请分批导入。</source>

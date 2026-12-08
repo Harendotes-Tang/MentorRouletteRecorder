@@ -207,7 +207,7 @@ private:
     /// \a forDisplay the same name in the interface language (audit H2-2).
     QString screenshotSourceName(const QStringList &paths, bool forDisplay = false) const;
     void fail(const LiveText &message);
-    void recognizeImage(const QString &path, const QByteArray &tsv);
+    void recognizeImage(const QString &path, const QByteArray &tsv, const OcrImageSnapshot &snapshot);
     RunImportSource previewSource() const;
     QJsonObject previewRequest() const;
     /// The re-check of this batch, with \a candidate in place of row \a row (none when -1) and
@@ -219,6 +219,7 @@ private:
     OfflineOcrEngine *m_ocr;
     ImportPreviewClient *m_previewClient;
     std::unique_ptr<QTemporaryDir> m_clipboardFiles;
+    QHash<QString, OcrImageSnapshot> m_screenshotSnapshots;
     QJsonArray m_candidates;
     QVariantList m_evidence;
     QVariantList m_rows;

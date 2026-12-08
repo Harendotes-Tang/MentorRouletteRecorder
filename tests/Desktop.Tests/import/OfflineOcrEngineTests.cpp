@@ -116,6 +116,13 @@ int worker(int argc, char **argv)
     const QString mode = qEnvironmentVariable("MR_TEST_AI_OCR_MODE");
     if (mode == QLatin1String("sleep"))
         QThread::msleep(15000);
+    if (mode == QLatin1String("wait-for-source-change")) {
+        const QString release = QStringLiteral("source-changed");
+        for (int i = 0; i < 1000 && !QFileInfo::exists(release); ++i)
+            QThread::msleep(10);
+        if (!QFileInfo::exists(release))
+            return 19;
+    }
     if (mode == QLatin1String("fail"))
         return 7;
     if (mode == QLatin1String("no-output"))
@@ -227,7 +234,7 @@ private Q_SLOTS:
         bmp[1] = 'M';
         const auto put = [&bmp](int offset, quint32 value) {
             for (int i = 0; i < 4; ++i)
-                bmp[offset + i] = static_cast<char>((value >> (i * 8)) & 255);
+                bmp[offset + i] = static_cast<char>((value >> (8U * static_cast<unsigned>(i))) & 255U);
         };
         put(2, 300000054);
         put(10, 54);
@@ -284,6 +291,7 @@ private Q_SLOTS:
         QCOMPARE(QDir::cleanPath(args[6].toString()), QDir::cleanPath(mr::OfflineOcrEngine::modelsPath(bench.app)));
         QCOMPARE(record.value(QStringLiteral("omp_threads")).toString(), QStringLiteral("2"));
         QVERIFY(!record.value(QStringLiteral("pythonpath_present")).toBool());
+        bench.recognized.clear(); // The last consumer releases the preview PNG.
         QVERIFY(!QFileInfo::exists(record.value(QStringLiteral("cwd")).toString()));
         QCOMPARE(bench.engine.completedImages(), 1);
         QVERIFY(!bench.engine.busy());
@@ -362,6 +370,51 @@ private Q_SLOTS:
         QVERIFY(bench.recognized.isEmpty() && !bench.engine.busy());
         const QString work = workDirectoryOf(ready);
         QVERIFY(!work.isEmpty());
+        QVERIFY(!QFileInfo::exists(work));
+    }
+
+    void recognizedImageIsTheSnapshotEvenIfOriginalChanges_data()
+    {
+        QTest::addColumn<bool>("replace");
+        QTest::newRow("removed") << false;
+        QTest::newRow("replaced") << true;
+    }
+
+    void recognizedImageIsTheSnapshotEvenIfOriginalChanges()
+    {
+        QFETCH(bool, replace);
+        EngineBench bench;
+        QVERIFY(!bench.app.isEmpty());
+        const QString path = bench.screenshot();
+        QVERIFY(!path.isEmpty());
+        const QString ready = bench.directory.filePath(QStringLiteral("ready"));
+        qputenv("MR_TEST_AI_OCR_READY", ready.toUtf8());
+        qputenv("MR_TEST_AI_OCR_MODE", "wait-for-source-change");
+
+        QVERIFY(bench.engine.start({path}));
+        QTRY_VERIFY(!workDirectoryOf(ready).isEmpty());
+        const QString work = workDirectoryOf(ready);
+        QVERIFY(QFile::remove(path));
+        if (replace) {
+            QImage replacement(16, 16, QImage::Format_RGB32);
+            replacement.fill(Qt::red);
+            QVERIFY(replacement.save(path));
+        }
+        QVERIFY(writeFile(QDir(work).filePath(QStringLiteral("source-changed")), "ready"));
+
+        QTRY_COMPARE(bench.finished.size(), 1);
+        QVERIFY(bench.finished.first().first().toBool());
+        QVERIFY(bench.failures.isEmpty());
+        QCOMPARE(bench.recognized.size(), 1);
+        QCOMPARE(bench.recognized.first().at(0).toString(), path);
+        QCOMPARE(bench.recognized.first().at(1).toByteArray(), wholeImageTsv());
+        const QString snapshotPath = bench.recognized.first().at(2).value<mr::OcrImageSnapshot>().path();
+        QCOMPARE(snapshotPath, QDir(work).filePath(QStringLiteral("input.png")));
+        const QImage snapshot(snapshotPath);
+        QCOMPARE(snapshot.size(), QSize(1851, 1082));
+        QCOMPARE(snapshot.pixelColor(0, 0), QColor(45, 69, 38));
+        QVERIFY(!QFileInfo::exists(QDir(work).filePath(QStringLiteral("recognized.tsv"))));
+        bench.recognized.clear();
         QVERIFY(!QFileInfo::exists(work));
     }
 
@@ -473,7 +526,8 @@ private Q_SLOTS:
         QTest::qWait(100);
         const auto activeProcesses = [&bench] {
             int count = 0;
-            for (auto *process : bench.engine.findChildren<QProcess *>())
+            const auto processes = bench.engine.findChildren<QProcess *>();
+            for (auto *process : processes)
                 if (process->state() != QProcess::NotRunning)
                     ++count;
             return count;

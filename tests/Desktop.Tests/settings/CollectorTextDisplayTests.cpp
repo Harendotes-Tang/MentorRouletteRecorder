@@ -258,7 +258,8 @@ private Q_SLOTS:
         speech.setBackend(&backend);
         QTRY_VERIFY(speech.loaded());
         const auto labelOf = [&speech](const QString &id) {
-            for (const QVariant &row : speech.voiceRows(QString())) {
+            const QVariantList rows = speech.voiceRows(QString());
+            for (const QVariant &row : rows) {
                 if (row.toMap().value(QStringLiteral("id")).toString() == id)
                     return row.toMap().value(QStringLiteral("label")).toString();
             }

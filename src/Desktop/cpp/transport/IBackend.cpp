@@ -89,7 +89,7 @@ private:
                 }
                 const bool sealed = answer.value(QStringLiteral("sealed")).toBool();
                 const int next = answer.value(QStringLiteral("next_chunk_index")).toInt();
-                const auto chunks = (m_targets.size() - 1) / IBackend::kHistorySelectionPageSize + 1;
+                const auto chunks = ((m_targets.size() - 1) / IBackend::kHistorySelectionPageSize) + 1;
                 if (answer.value(QStringLiteral("selection_id")).toString() != m_selectionId
                     || (sealed ? next != chunks : last || next <= m_index || next >= chunks)) {
                     m_result->failUnsent(QStringLiteral("ERR_INTERNAL"),
@@ -660,7 +660,7 @@ IBackend::StagedHistoryRequest IBackend::prepareHistorySelection(QJsonObject pay
     auto canonical = historyTargets(targets);
     payload.remove(QStringLiteral("runs"));
     payload.insert(QStringLiteral("selection_id"), historySelectionDigest(canonical));
-    return {std::move(payload), std::move(canonical)};
+    return {.payload = std::move(payload), .targets = std::move(canonical)};
 }
 
 BackendReply *IBackend::requestWithHistorySelection(const QString &messageType, StagedHistoryRequest request,

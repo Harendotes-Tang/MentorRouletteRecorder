@@ -183,7 +183,7 @@ QVariantList ReflectionLibraryController::orderedByDate(const QVariantList &runs
     });
     QVariantList result;
     result.reserve(keyed.size());
-    for (const auto &entry : keyed)
+    for (const auto &entry : std::as_const(keyed))
         result.append(entry.second);
     return result;
 }
@@ -344,7 +344,8 @@ void ReflectionLibraryController::refreshSelection()
                 return;
             }
             QHash<QString, QVariantMap> fresh;
-            for (const QVariant &item : payload.value(QStringLiteral("items")).toList()) {
+            const QVariantList items = payload.value(QStringLiteral("items")).toList();
+            for (const QVariant &item : items) {
                 const QVariantMap run = item.toMap();
                 fresh.insert(run.value(QStringLiteral("run_id")).toString(), run);
             }

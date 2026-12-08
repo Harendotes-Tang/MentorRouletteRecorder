@@ -296,12 +296,9 @@ public interface ICaptureSource : IDisposable
 }
 
 /// <summary>
-/// Turns a TCP tuple into a stable, opaque key.
-///
-/// The pipeline needs to tell one connection from another (the game opens several), but must
-/// never carry an address. A truncated SHA-256 over the tuple does both: equal tuples give
-/// equal keys within a session, and the key reveals nothing about the network
-/// (docs/privacy-boundary.md section 5).
+/// Creates opaque keys for connections within a capture session. Live capture keys identify
+/// individual TCP streams, including successive streams that use the same address and port tuple.
+/// The pipeline receives only the key (docs/privacy-boundary.md section 5).
 /// </summary>
 public static class ConnectionKey
 {
@@ -320,6 +317,15 @@ public static class ConnectionKey
         var text = string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
             $"{captureSessionId}|{localIp}|{localPort}|{remoteIp}|{remotePort}");
+        return Hash(text);
+    }
+
+    /// <summary>Builds a key from the capture session and the identifier of one owned TCP stream.</summary>
+    internal static string FromStream(string captureSessionId, long streamId) =>
+        Hash(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{captureSessionId}|{streamId}"));
+
+    private static string Hash(string text)
+    {
         var digest = SHA256.HashData(Encoding.UTF8.GetBytes(text));
         return Convert.ToHexString(digest).ToLowerInvariant()[..KeyLength];
     }

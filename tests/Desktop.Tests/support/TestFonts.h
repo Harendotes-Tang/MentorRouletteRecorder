@@ -25,7 +25,8 @@ inline QStringList useWindowsFonts(std::initializer_list<const char *> files)
     const QString windowsDir = qEnvironmentVariable("WINDIR", QStringLiteral("C:/Windows"));
     for (const char *file : files) {
         const int id = QFontDatabase::addApplicationFont(QDir(windowsDir).filePath(QString::fromLatin1(file)));
-        for (const QString &family : QFontDatabase::applicationFontFamilies(id)) {
+        const QStringList loaded = QFontDatabase::applicationFontFamilies(id);
+        for (const QString &family : loaded) {
             if (!families.contains(family))
                 families.append(family);
         }

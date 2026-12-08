@@ -22,7 +22,7 @@
 #include "DutyCatalog.h"
 #include "JobCatalog.h"
 #include "NoteImageStore.h"
-#include <algorithm>
+#include <initializer_list>
 
 #include <QDateTime>
 #include <QFont>
@@ -327,7 +327,8 @@ private Q_SLOTS:
         fixture.controller.createCharacterProfile(QStringLiteral("TC"), QStringLiteral("小号"), 100, 3, false);
         const auto tcProfiles = [&] { return fixture.controller.characterProfilesForRegion(QStringLiteral("TC")); };
         const auto targetId = [&] {
-            for (const auto &profile : tcProfiles()) {
+            const auto profiles = tcProfiles();
+            for (const auto &profile : profiles) {
                 const auto entry = profile.toMap();
                 if (entry.value(QStringLiteral("display_name")) == QStringLiteral("小号"))
                     return entry.value(QStringLiteral("profile_id")).toInt();
@@ -419,7 +420,8 @@ private Q_SLOTS:
                     faded.append(item->property("text").toString());
                 struck += item->property("font").value<QFont>().strikeOut() ? 1 : 0;
             }
-            for (auto *child : item->childItems())
+            const auto children = item->childItems();
+            for (auto *child : children)
                 self(self, child);
         };
         visit(visit, section);
@@ -1301,7 +1303,8 @@ private Q_SLOTS:
         QCOMPARE(note->property("placeholderText").toString(),
                  QString::fromUtf8("例如：程序未运行时手动补录") + hint);
         const auto noteChange = [&fixture]() -> QVariantMap {
-            for (const QVariant &row : qmlList(fixture.dialog()->property("diffRows"))) {
+            const QVariantList rows = qmlList(fixture.dialog()->property("diffRows"));
+            for (const QVariant &row : rows) {
                 if (qmlMap(row).value(QStringLiteral("k")).toString() == QString::fromUtf8("备注"))
                     return qmlMap(row);
             }
@@ -1685,7 +1688,8 @@ private Q_SLOTS:
         const auto groups = qmlList(fixture.dialog()->property("jobGroups"));
         QCOMPARE(qmlMap(groups.first()).value(QStringLiteral("role")).toString(), QStringLiteral("原记录"));
         for (qsizetype i = 1; i < groups.size(); ++i) {
-            for (const auto &row : qmlList(qmlMap(groups.at(i)).value(QStringLiteral("jobs"))))
+            const QVariantList jobs = qmlList(qmlMap(groups.at(i)).value(QStringLiteral("jobs")));
+            for (const auto &row : jobs)
                 QVERIFY(qmlMap(row).value(QStringLiteral("job_id")).toInt() != retiredJobId);
         }
 
@@ -1722,7 +1726,8 @@ private Q_SLOTS:
         // A reused dialog must not leak the old job into a newly created record.
         QVERIFY(QMetaObject::invokeMethod(fixture.dialog(), "openForCreate"));
         QCOMPARE(fixture.dialog()->property("jobIndex").toInt(), 0);
-        for (const auto &row : qmlList(fixture.dialog()->property("jobOptionList"))) {
+        const QVariantList jobOptions = qmlList(fixture.dialog()->property("jobOptionList"));
+        for (const auto &row : jobOptions) {
             const auto option = qmlMap(row);
             QVERIFY(!option.value(QStringLiteral("preservesRunJob")).toBool());
             QVERIFY(option.value(QStringLiteral("job_id")).toInt() != retiredJobId);
@@ -1903,7 +1908,8 @@ private Q_SLOTS:
         QHash<QString, int> difficulties;
         const QStringList roulette = {u("四人迷宫"), u("讨伐歼灭战"), u("大型任务"), u("团队任务"),
                                       u("行会令")};
-        for (const QVariant &value : catalog->allDuties()) {
+        const QVariantList duties = catalog->allDuties();
+        for (const QVariant &value : duties) {
             const QVariantMap row = value.toMap();
             if (!roulette.contains(row.value(QStringLiteral("duty_category")).toString()))
                 continue;
@@ -1946,7 +1952,8 @@ private Q_SLOTS:
         QCOMPARE(savage.value(QStringLiteral("party_size")).toInt(), 8);
         QCOMPARE(savage.value(QStringLiteral("duty_category")).toString(), u("大型任务"));
         int raids = 0;
-        for (const QVariant &value : catalog->allDuties(QStringLiteral("TC"))) {
+        const QVariantList tcDuties = catalog->allDuties(QStringLiteral("TC"));
+        for (const QVariant &value : tcDuties) {
             const QVariantMap row = value.toMap();
             const QString category = row.value(QStringLiteral("duty_category")).toString();
             if (category != u("大型任务") && category != u("团队任务"))
@@ -2004,11 +2011,11 @@ private Q_SLOTS:
         QVERIFY2(dialog->property("progressExplanation").toString().contains(QString::fromUtf8("国服")),
                  qPrintable(dialog->property("progressExplanation").toString()));
 
-        // A named region on the dashboard is the new record's, with that region's goal.
+        // Wait for the configured goal: the startup request can still publish the default TC row.
         fixture.controller.refreshAchievementRegions();
-        QTRY_VERIFY(std::ranges::any_of(fixture.controller.achievements(), [](const QVariant &entry) {
-            return entry.toMap().value(QStringLiteral("region")).toString() == QLatin1String("TC");
-        }));
+        QTRY_COMPARE(fixture.controller.achievementForRegion(QStringLiteral("TC"))
+                         .value(QStringLiteral("goal_count")).toInt(), 1500);
+        // A named region on the dashboard is the new record's, with that region's goal.
         fixture.controller.setRecordRegion(QStringLiteral("TC"));
         openNew();
         QCOMPARE(dialog->property("recordRegion").toString(), QStringLiteral("TC"));

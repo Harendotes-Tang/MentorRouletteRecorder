@@ -488,9 +488,9 @@ fail-closed 方式发现，不依赖对未知 opcode 的计数；对未知 opcod
 
 ### 5.4 连接键
 
-每条 `DecodedMessage` 携带一个 `ConnectionKey`，取
-`SHA-256(会话 id | 本地 IP | 本地端口 | 远端 IP | 远端端口)` 的前 16 个十六进制字符。
-该值可用于区分连接，但**不含任何地址**；由于会话 id 参与哈希，它跨会话不可关联。
+每条实时采集的 `DecodedMessage` 携带一个 `ConnectionKey`，取
+`SHA-256(会话 id | TCP 流编号)` 的前 16 个十六进制字符。同一条流的两个方向共用连接键；
+地址和端口相同的新握手会获得新键。连接键不含网络地址，不跨会话关联。
 
 ### 5.5 抓包运行但无记录产生：`silent_reason` 与 `ingress.*`
 
@@ -704,7 +704,7 @@ Machina 在自身线程内将失败写入 `Trace`，而不向调用方抛出异�
   新角色未记下）、`character_unknown_at_match`（匹配报文所在的连接在本会话中没有登录报文，或记录不来自某条连接，这一场记为未分配）、
   `login_not_recognised`（本会话一条登录报文也没有认出时的第一次匹配，每个会话只记一次；这一场归入当前档案，但区服有两个或更多档案、且本机最近一次认出的角色不属于当前档案时记为未分配，
   见 [state-machine.md](state-machine.md) §3.1）、
-  `connection_limit_reached`（本会话跟踪的连接达到 256 条，此后的新连接不再判定有无登录，每个会话只记一次，`count` 为该上限）。
+  `connection_limit_reached`（本会话跟踪的 TCP 四元组达到 256 个，遇到第 257 个四元组时拒绝判定，每个会话只记一次，`count` 为该上限）。
   带 `error` 的行，以及 `key_unusable`、`key_replace_failed`、`key_unavailable`、`login_not_recognised`、`character_unknown_at_match`
   与 `connection_limit_reached` 为 Warn，其余为 Info。
   相关设置 `capture.character_identification_enabled`（是否区分角色，默认开启）与 `capture.character_identity_key_failures`

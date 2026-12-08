@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <utility>
 
 #ifdef Q_OS_WIN
 // libstdc++ on MinGW defines NOMINMAX itself; see CollectorProcess.cpp.
@@ -111,8 +112,8 @@ void IpcClient::expireOverdueRequests()
 {
     // An answer already waiting in the socket is not late: a GUI thread that was
     // blocked can run this timer before readyRead (review 2026-12-02 RV-DC-2).
-    if (std::any_of(m_pending.cbegin(), m_pending.cend(),
-                    [](const Pending &pending) { return pending.deadline.hasExpired(); })) {
+    if (std::ranges::any_of(std::as_const(m_pending),
+                            [](const Pending &pending) { return pending.deadline.hasExpired(); })) {
         readWaitingBytes();
     }
     bool subscriptionUnanswered = false;

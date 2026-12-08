@@ -6,7 +6,7 @@
 
 namespace mr {
 namespace {
-const QString kMidstreamIncident = QStringLiteral("capture:midstream");
+constexpr QLatin1StringView kMidstreamIncident("capture:midstream");
 /// observeOnlyInThisProcess(): every controller built afterwards starts observe-only.
 bool g_observeOnlyInThisProcess = false;
 
@@ -675,11 +675,13 @@ bool AutomaticRecordingController::projectCalibration(const QVariantMap &c)
             // The Collector's own sentence for a code this build cannot word
             // stands as a sentence of its own, not inside the bracket.
             const QString sentence = collectorErrorSentence(c, error);
-            const QString detail = (error.isEmpty() || error == QLatin1String("NONE"))
-                ? tr("正在连接游戏，暂时不能自动记录。")
-                : !sentence.isEmpty()
-                ? tr("暂时读不到游戏数据，正在重试。%1 请查看「捕获诊断」。").arg(sentence)
-                : tr("暂时读不到游戏数据（%1），正在重试。请查看「捕获诊断」。").arg(Formatters::captureErrorLabel(error));
+            QString detail;
+            if (error.isEmpty() || error == QLatin1String("NONE"))
+                detail = tr("正在连接游戏，暂时不能自动记录。");
+            else if (!sentence.isEmpty())
+                detail = tr("暂时读不到游戏数据，正在重试。%1 请查看「捕获诊断」。").arg(sentence);
+            else
+                detail = tr("暂时读不到游戏数据（%1），正在重试。请查看「捕获诊断」。").arg(Formatters::captureErrorLabel(error));
             return tr("当前游戏版本需要校准。%1").arg(detail);
         }));
         return true;
@@ -829,7 +831,7 @@ QString AutomaticRecordingController::silentReason(const QVariantMap &c)
 QString AutomaticRecordingController::silentMessage(const QVariantMap &c, const QString &reason)
 {
     // hint_ref renders it in the interface language (contracts/collector-texts.md).
-    const QString hint = collector_text::render(c.value(QStringLiteral("hint_ref")),
+    QString hint = collector_text::render(c.value(QStringLiteral("hint_ref")),
                                                 c.value(QStringLiteral("hint")).toString());
     if (!hint.isEmpty())
         return hint;
@@ -865,9 +867,13 @@ QString AutomaticRecordingController::collectorErrorSentence(const QVariantMap &
 QString AutomaticRecordingController::captureErrorMessage(const QVariantMap &c, const QString &code)
 {
     const QString sentence = collectorErrorSentence(c, code);
-    const QString detail = !sentence.isEmpty() ? sentence
-        : Formatters::captureErrorKnown(code) ? Formatters::captureErrorLabel(code)
-        : tr("%1（代码 %2）").arg(Formatters::captureErrorLabel(code), code);
+    QString detail;
+    if (!sentence.isEmpty())
+        detail = sentence;
+    else if (Formatters::captureErrorKnown(code))
+        detail = Formatters::captureErrorLabel(code);
+    else
+        detail = tr("%1（代码 %2）").arg(Formatters::captureErrorLabel(code), code);
     return tr("暂时不能自动记录。%1 请查看「捕获诊断」。").arg(detail);
 }
 }

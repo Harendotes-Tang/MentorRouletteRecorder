@@ -22,6 +22,7 @@ py() {
 }
 
 main() {
+  python -B tools/workflow_checkout.py
   local work="${RUNNER_TEMP:?RUNNER_TEMP is not set}/sweep"
   local number failed=0
   local fields='map(select(has("pull_request") | not) | {number, state, labels: [.labels[]? | {name}]})'

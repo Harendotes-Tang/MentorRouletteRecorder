@@ -25,16 +25,24 @@
 #include <QTest>
 #include <QUrl>
 
+#include <algorithm>
+#include <utility>
+
 namespace {
 
-const QString kSubmitted = QStringLiteral("00000000-0000-4000-8000-000000000103");
+const QString &submittedId()
+{
+    static const QString value = QStringLiteral("00000000-0000-4000-8000-000000000103");
+    return value;
+}
 
 /// Every visible item under \a parent named \a name.
 void collectVisible(QQuickItem *parent, const QString &name, QList<QQuickItem *> &out)
 {
     if (!parent || !parent->isVisible()) return;
     if (parent->objectName() == name) out << parent;
-    for (auto *child : parent->childItems()) collectVisible(child, name, out);
+    const QList<QQuickItem *> children = parent->childItems();
+    for (auto *child : children) collectVisible(child, name, out);
 }
 
 /// One DutyCommunity request to the scene's mock, waited for.
@@ -46,14 +54,15 @@ QVariantMap askCommunity(Scene &scene, QJsonObject payload, const QString &actio
     QObject context;
     scene.backend.request(QStringLiteral("DutyCommunity"), payload)->whenDone(
         &context, [&](bool, const QVariantMap &result, const QString &, const QString &) { answer = result; done = true; });
-    QTest::qWaitFor([&] { return done; }, 3000);
+    static_cast<void>(QTest::qWaitFor([&] { return done; }, 3000));
     return answer;
 }
 
 /// The local row of \a id the dialog holds, or an empty map.
 QVariantMap localRow(QObject *dialog, const QString &id)
 {
-    for (const QVariant &row : qmlList(dialog->property("localRows")))
+    const QVariantList rows = qmlList(dialog->property("localRows"));
+    for (const QVariant &row : rows)
         if (qmlMap(qmlMap(row).value(QStringLiteral("content"))).value(QStringLiteral("id")).toString() == id)
             return qmlMap(row);
     return {};
@@ -232,7 +241,7 @@ void DutyCommunityInteractionTests::submissionShowsEachRefusedEntryAndGoesOnWith
     QObject *submission = dialog->findChild<QObject *>(QStringLiteral("dutyCommunitySubmission"));
     QVERIFY(submission);
     const QStringList ids = rowIds(dialog->property("localRows"));
-    const QString refusedId = ids.at(3);
+    const QString &refusedId = ids.at(3);
     const QString title = qmlMap(localRow(dialog, refusedId).value(QStringLiteral("content"))).value(QStringLiteral("title")).toString();
     QVERIFY(QMetaObject::invokeMethod(dialog, "submitRows", Q_ARG(QVariant, QVariant(QStringList{ids.at(2), refusedId}))));
     QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("submit"));
@@ -282,26 +291,26 @@ void DutyCommunityInteractionTests::anEditedCopyIsSubmittedAsAPersonalVersion()
     QVERIFY2(dialog, qPrintable(scene.errors));
     QObject *submission = dialog->findChild<QObject *>(QStringLiteral("dutyCommunitySubmission"));
     QVERIFY(submission);
-    QCOMPARE(askCommunity(scene, {{QStringLiteral("id"), kSubmitted}}, QStringLiteral("install")).value(QStringLiteral("status")).toString(),
+    QCOMPARE(askCommunity(scene, {{QStringLiteral("id"), submittedId()}}, QStringLiteral("install")).value(QStringLiteral("status")).toString(),
              QStringLiteral("installed"));
     QVERIFY(QMetaObject::invokeMethod(dialog, "loadLocal"));
-    QTRY_VERIFY(!localRow(dialog, kSubmitted).isEmpty());
-    const QVariantMap row = localRow(dialog, kSubmitted);
+    QTRY_VERIFY(!localRow(dialog, submittedId()).isEmpty());
+    const QVariantMap row = localRow(dialog, submittedId());
     QJsonObject edited = QJsonObject::fromVariantMap(qmlMap(row.value(QStringLiteral("content"))));
     edited.insert(QStringLiteral("body"), QStringLiteral("/p my own words"));
     QCOMPARE(askCommunity(scene, {{QStringLiteral("content"), edited}, {QStringLiteral("revision"), row.value(QStringLiteral("revision")).toInt()},
                                   {QStringLiteral("position"), 0}, {QStringLiteral("favorite"), false}},
                           QStringLiteral("save")).value(QStringLiteral("status")).toString(), QStringLiteral("saved"));
     QVERIFY(QMetaObject::invokeMethod(dialog, "loadLocal"));
-    QTRY_COMPARE(localRow(dialog, kSubmitted).value(QStringLiteral("revision")).toInt(), row.value(QStringLiteral("revision")).toInt() + 1);
+    QTRY_COMPARE(localRow(dialog, submittedId()).value(QStringLiteral("revision")).toInt(), row.value(QStringLiteral("revision")).toInt() + 1);
 
-    QVERIFY(QMetaObject::invokeMethod(dialog, "submitRows", Q_ARG(QVariant, QVariant(QStringList{kSubmitted}))));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "submitRows", Q_ARG(QVariant, QVariant(QStringList{submittedId()}))));
     QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("submit"));
     // Signed out, the copy would be sent, with the note that only its publisher's revision is taken.
-    QCOMPARE(rowIds(submission->property("submittable")), QStringList{kSubmitted});
+    QCOMPARE(rowIds(submission->property("submittable")), QStringList{submittedId()});
     QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunitySubmissionNotice"), true));
     QVERIFY(scene.click(QStringLiteral("dutyCommunitySaveAsPersonal")));
-    QTRY_VERIFY(!rowIds(submission->property("selected")).contains(kSubmitted));
+    QTRY_VERIFY(!rowIds(submission->property("selected")).contains(submittedId()));
     const QStringList copy = rowIds(submission->property("selected"));
     QCOMPARE(copy.size(), 1);
     QCOMPARE(rowIds(submission->property("submittable")), copy);
@@ -316,7 +325,7 @@ void DutyCommunityInteractionTests::aPersonalCopyDoesNotHideTheOriginalInstall()
     QObject *dialog = openCommunityDialog(scene);
     QVERIFY2(dialog, qPrintable(scene.errors));
     const QString fork = QStringLiteral("10000000-0000-4000-8000-000000000109");
-    const QJsonObject source{{QStringLiteral("id"), kSubmitted}};
+    const QJsonObject source{{QStringLiteral("id"), submittedId()}};
     QCOMPARE(askCommunity(scene, source, QStringLiteral("install")).value("status").toString(), QStringLiteral("installed"));
     QJsonObject copy = source;
     copy.insert(QStringLiteral("local_id"), fork);
@@ -329,10 +338,10 @@ void DutyCommunityInteractionTests::aPersonalCopyDoesNotHideTheOriginalInstall()
     QTRY_VERIFY(!localRow(dialog, fork).isEmpty());
     QVariant installed;
     QVERIFY(QMetaObject::invokeMethod(dialog, "isInstalled", Q_RETURN_ARG(QVariant, installed),
-                                      Q_ARG(QVariant, QVariant(kSubmitted))));
+                                      Q_ARG(QVariant, QVariant(submittedId()))));
     QVERIFY(!installed.toBool());
-    QVERIFY(QMetaObject::invokeMethod(dialog, "installAll", Q_ARG(QVariant, QVariant(QStringList{kSubmitted}))));
-    QTRY_VERIFY(!localRow(dialog, kSubmitted).isEmpty());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "installAll", Q_ARG(QVariant, QVariant(QStringList{submittedId()}))));
+    QTRY_VERIFY(!localRow(dialog, submittedId()).isEmpty());
     QVERIFY(!localRow(dialog, fork).isEmpty());
 }
 
@@ -422,7 +431,8 @@ void DutyCommunityInteractionTests::favoriteStarIsLucideAndFilledWhenChosen()
     QObject *dialog = openCommunityDialog(scene);
     QVERIFY2(dialog, qPrintable(scene.errors));
     QVariantMap first;
-    for (const QVariant &row : qmlList(dialog->property("localRows")))
+    const QVariantList rows = qmlList(dialog->property("localRows"));
+    for (const QVariant &row : rows)
         if (first.isEmpty() && !row.toMap().value(QStringLiteral("favorite")).toBool()) first = row.toMap();
     QVERIFY(!first.isEmpty());
     const QString id = qmlMap(first.value(QStringLiteral("content"))).value(QStringLiteral("id")).toString();
@@ -467,7 +477,8 @@ void DutyCommunityInteractionTests::theStarSparksOnlyOnceTheFavouriteIsSaved()
     QObject *burst = scene.root->findChild<QObject *>(QStringLiteral("dutyCommunityRowStarBurst"));
     QVERIFY(burst);
     const auto clickPlainStar = [&] {
-        for (const QVariant &row : qmlList(dialog->property("localRows"))) {
+        const QVariantList rows = qmlList(dialog->property("localRows"));
+        for (const QVariant &row : rows) {
             if (qmlMap(row).value(QStringLiteral("favorite")).toBool()) continue;
             QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, qmlMap(qmlMap(row).value(QStringLiteral("content"))).value(QStringLiteral("id"))));
             QList<QQuickItem *> stars;
@@ -505,7 +516,11 @@ void DutyCommunityInteractionTests::keyboardFocusSurvivesARailToggle()
     QObject *dialog = openCommunityDialog(scene);
     QVERIFY2(dialog, qPrintable(scene.errors));
     QQuickItem *caret = nullptr;
-    QTRY_VERIFY((caret = scene.item(QStringLiteral("dutyCommunityScopeCaret"), true)) != nullptr);
+    const auto findCaret = [&] {
+        caret = scene.item(QStringLiteral("dutyCommunityScopeCaret"), true);
+        return caret != nullptr;
+    };
+    QTRY_VERIFY(findCaret());
     // Active focus and the key press need the main window to be the active one.
     QVERIFY(activateMainWindow(scene));
     QObject *alert = scene.root->findChild<QObject *>(QStringLiteral("automaticRecordingAlert"));
@@ -534,7 +549,7 @@ void DutyCommunityInteractionTests::aClickOnTheShownRangeLeavesTheSearchBoxItsKe
     const auto dutyPick = [&](const QString &key) -> QQuickItem * {
         QList<QQuickItem *> picks;
         collectVisible(scene.mainWindow()->contentItem(), QStringLiteral("dutyCommunityScope"), picks);
-        for (QQuickItem *pick : picks) {
+        for (QQuickItem *pick : std::as_const(picks)) {
             const QString entryKey = pick->parentItem() ? pick->parentItem()->property("entryKey").toString() : QString();
             if (key.isEmpty() ? entryKey.startsWith(QStringLiteral("d:")) && entryKey != QStringLiteral("d:0") : entryKey == key)
                 return pick;
@@ -542,13 +557,17 @@ void DutyCommunityInteractionTests::aClickOnTheShownRangeLeavesTheSearchBoxItsKe
         return nullptr;
     };
     QQuickItem *pick = nullptr;
-    QTRY_VERIFY((pick = dutyPick(QString())) != nullptr);
+    const auto findPick = [&](const QString &pickKey) {
+        pick = dutyPick(pickKey);
+        return pick != nullptr;
+    };
+    QTRY_VERIFY(findPick(QString()));
     const QString key = pick->parentItem()->property("entryKey").toString();
     const QString label = qmlMap(pick->parentItem()->property("entry")).value(QStringLiteral("label")).toString();
     QVERIFY(!label.isEmpty());
     QVERIFY(QMetaObject::invokeMethod(dialog, "pickScope", Q_ARG(QVariant, key)));
     QTRY_COMPARE(dialog->property("activeScope").toString(), key);
-    QTRY_VERIFY((pick = dutyPick(key)) != nullptr && pick->width() > 0);
+    QTRY_VERIFY(findPick(key) && pick->width() > 0);
     QTest::mouseClick(scene.mainWindow(), Qt::LeftButton, Qt::NoModifier,
                       pick->mapToScene(pick->boundingRect().center()).toPoint());
     QTRY_VERIFY(pick->hasActiveFocus());
@@ -641,7 +660,8 @@ void DutyCommunityInteractionTests::aReminderIsNamedByItsTextAndFoldsUnderItsDut
     const QString reminderId = QStringLiteral("00000000-0000-4000-8000-000000000002");
     const auto heads = [&] {
         QList<QVariantMap> out;
-        for (const QVariant &value : qmlList(dialog->property("listEntries")))
+        const QVariantList entries = qmlList(dialog->property("listEntries"));
+        for (const QVariant &value : entries)
             if (value.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("head")) out << value.toMap();
         return out;
     };
@@ -657,7 +677,8 @@ void DutyCommunityInteractionTests::aReminderIsNamedByItsTextAndFoldsUnderItsDut
     QTRY_VERIFY(visibleText(scene.mainWindow()->contentItem(), s("1 个提醒 · 1 个宏")));
 
     const auto reminderDuty = [&] {
-        for (const QVariantMap &head : heads())
+        const QList<QVariantMap> headRows = heads();
+        for (const QVariantMap &head : headRows)
             if (head.value(QStringLiteral("key")).toString().startsWith(QLatin1String("all/d:"))
                 && head.value(QStringLiteral("reminders")).toInt() == 1)
                 return head;
@@ -670,10 +691,11 @@ void DutyCommunityInteractionTests::aReminderIsNamedByItsTextAndFoldsUnderItsDut
     // it keeps its row (audit 2026-12-06, R2a-2). 等动画 is duty 4's macro.
     const QString macroId = QStringLiteral("00000000-0000-4000-8000-000000000005");
     const auto listed = [&](const QString &id) {
-        for (const QVariant &value : qmlList(dialog->property("listEntries")))
-            if (value.toMap().value(QStringLiteral("row")).toMap().value(QStringLiteral("content")).toMap()
-                    .value(QStringLiteral("id")).toString() == id) return true;
-        return false;
+        const QVariantList entries = qmlList(dialog->property("listEntries"));
+        return std::ranges::any_of(entries, [&id](const QVariant &value) {
+            return value.toMap().value(QStringLiteral("row")).toMap().value(QStringLiteral("content")).toMap()
+                       .value(QStringLiteral("id")).toString() == id;
+        });
     };
     QVERIFY(!listed(macroId));
     dialog->setProperty("query", s("动画"));
@@ -717,8 +739,11 @@ void DutyCommunityInteractionTests::aReminderIsNamedByItsTextAndFoldsUnderItsDut
                                       Q_ARG(QVariant, QStringLiteral("zh-Hans"))));
     const bool icons = !qmlList(marks).isEmpty();
     QQuickItem *shown = nullptr;
-    QTRY_VERIFY((shown = scene.item(QStringLiteral("dutyCommunityReminderBody"), true))
-                && shown->property("text").toString().contains(stun) == icons);
+    const auto findShown = [&] {
+        shown = scene.item(QStringLiteral("dutyCommunityReminderBody"), true);
+        return shown != nullptr;
+    };
+    QTRY_VERIFY(findShown() && shown->property("text").toString().contains(stun) == icons);
     // The list's one line, cut with an ellipsis when long, keeps the plain text.
     QTRY_VERIFY(visibleText(scene.mainWindow()->contentItem(), s("先拉到墙边！踩到会眩晕4s。")));
     QVERIFY(activateMainWindow(scene));
@@ -882,7 +907,8 @@ void DutyCommunityInteractionTests::communityMockAnswersAsTheCollectorDoes()
     QCOMPARE(status(save(reminderContent, reminder.value(revisionKey).toInt()), "save"), QStringLiteral("saved"));
     QCOMPARE(status({{idKey, firstId}, {revisionKey, 9}}, "delete"), QStringLiteral("local_conflict"));
     QCOMPARE(status({{idKey, firstId}, {revisionKey, 1}}, "delete"), QStringLiteral("deleted"));
-    for (const QVariant &row : rows())
+    const QVariantList afterDelete = rows();
+    for (const QVariant &row : afterDelete)
         QVERIFY(!row.toMap().value(contentKey).toMap().value(QStringLiteral("links")).toList().contains(firstId));
 
     // install brings the entry an entry links to, above it, and the copy links to it (RE-5).

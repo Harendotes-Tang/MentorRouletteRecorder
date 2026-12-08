@@ -14,6 +14,7 @@
 #include <QPointer>
 #include <QUuid>
 #include <algorithm>
+#include <utility>
 
 namespace {
 constexpr int kIndexPageSize = 200;
@@ -21,7 +22,11 @@ constexpr int kMaxObservations = 20000;
 /// The player round last exported and the two files it produced, as compact JSON in the local
 /// Desktop settings, so a restarted card shows that round as exported instead of offering a
 /// second export without the tester's answers (audit 2026-11-26 I4-1).
-const QString kExportedRoundKey = QStringLiteral("candidate_round/exported");
+const QString &exportedRoundKey()
+{
+    static const QString value = QStringLiteral("candidate_round/exported");
+    return value;
+}
 
 /// A round id as startRound mints it: a UUID without braces; empty for anything else.
 QString canonicalRoundId(const QString &id)
@@ -141,7 +146,7 @@ void CandidateReviewController::setSettings(AppSettings *settings)
 void CandidateReviewController::restoreExportedRound()
 {
     const QJsonObject saved = QJsonDocument::fromJson(
-        m_settings->value(kExportedRoundKey, QString()).toUtf8()).object();
+        m_settings->value(exportedRoundKey(),QString()).toUtf8()).object();
     const QString id = canonicalRoundId(saved.value(QStringLiteral("round_id")).toString());
     const QString target = saved.value(QStringLiteral("target_path")).toString();
     if (id.isEmpty() || target.isEmpty()) return;
@@ -159,7 +164,7 @@ void CandidateReviewController::rememberExportedRound(const QString &roundId, co
         {QStringLiteral("target_path"), result.value(QStringLiteral("target_path")).toString()},
         {QStringLiteral("sha256_path"), result.value(QStringLiteral("sha256_path")).toString()},
     }).toJson(QJsonDocument::Compact));
-    m_settings->setValue(kExportedRoundKey, saved);
+    m_settings->setValue(exportedRoundKey(), saved);
 }
 
 void CandidateReviewController::clearRoundFinishDraft()
@@ -390,7 +395,7 @@ void CandidateReviewController::indexFailed(const LiveText &message, bool retrya
 void CandidateReviewController::finishIndex()
 {
     m_sessions.clear();
-    for (auto summary : m_indexSessions) {
+    for (auto summary : std::as_const(m_indexSessions)) {
         summary[QStringLiteral("label")] = sessionLabel(summary);
         m_sessions.append(summary);
     }
@@ -441,7 +446,7 @@ void CandidateReviewController::buildTimeline()
 {
     m_timeline.clear();
     m_pairs.clear();
-    for (auto rows : m_indexEvents) {
+    for (auto rows : std::as_const(m_indexEvents)) {
         std::ranges::sort(rows, before);
         bool sawLogin = false;
         bool inDuty = false;
@@ -449,7 +454,7 @@ void CandidateReviewController::buildTimeline()
         qint64 lastFinderAt = -1;
         qsizetype lastFinderIndex = -1;
         qsizetype entryIndex = -1;
-        for (const auto &value : rows) {
+        for (const auto &value : std::as_const(rows)) {
             const auto row = value.toMap();
             const auto name = row.value(QStringLiteral("hypothesis_name")).toString();
             const auto t = row.value(QStringLiteral("t_ms")).toLongLong();
@@ -628,7 +633,7 @@ void CandidateReviewController::review(const QString &id, const QString &verdict
         });
 }
 
-void CandidateReviewController::writeSettings(const QJsonObject &changes, std::function<void()> applied)
+void CandidateReviewController::writeSettings(const QJsonObject &changes, const std::function<void()> &applied)
 {
     if (!m_backend || !m_backend->isConnected() || m_settingsBusy) return;
     const int generation = m_connectionGeneration;

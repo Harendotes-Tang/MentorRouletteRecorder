@@ -69,7 +69,8 @@ const QHash<QString, Entry> &table()
             entry.source = it->source.text;
             entry.key = it->source.key;
             const QString spec = QString::fromUtf8(it->args);
-            for (const QString &part : spec.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QStringList parts = spec.split(QLatin1Char(','), Qt::SkipEmptyParts);
+            for (const QString &part : parts) {
                 const qsizetype colon = part.indexOf(QLatin1Char(':'));
                 const std::optional<Kind> kind = kindNamed(part.mid(colon + 1));
                 // The generator writes only known kinds; a hand-edited table that

@@ -28,7 +28,8 @@ using mrtest::runCount;
 /// The id of \a region's first character profile, or 0 when the region has none.
 int regionProfileId(const mr::MockBackend &backend, const QString &region)
 {
-    for (const auto &value : backend.characterProfiles()) {
+    const QJsonArray profiles = backend.characterProfiles();
+    for (const auto &value : profiles) {
         if (value.toObject().value("region").toString() == region)
             return value.toObject().value("profile_id").toInt();
     }
@@ -118,7 +119,8 @@ private Q_SLOTS:
         backend.resetRuns({completed, first, second});
 
         const auto unknown = [](const QJsonObject &stats) {
-            for (const auto &entry : stats.value("buckets").toArray()) {
+            const QJsonArray buckets = stats.value("buckets").toArray();
+            for (const auto &entry : buckets) {
                 const QJsonObject bucket = entry.toObject();
                 if (bucket.value("result").toString() == QLatin1String("UNKNOWN"))
                     return bucket;
@@ -378,7 +380,7 @@ private Q_SLOTS:
                  mr::DutyCatalog::shared()->lookup(17, QStringLiteral("GLOBAL")).value("duty_name").toString());
         QSignalSpy events(&backend, &mr::IBackend::liveEvent);
         backend.simulateRunTransitions(QStringLiteral("COMPLETED"));
-        QVERIFY(events.size() > 0);
+        QVERIFY(!events.isEmpty());
 
         // Self-calibration is offered on Global: its messages are not refused for the region.
         backend.setCalibrationFixture(QStringLiteral("observing"));
@@ -428,7 +430,8 @@ private Q_SLOTS:
         QCOMPARE(cn.value("baseline_completed_count").toInt(), 1374);
         QCOMPARE(profiles.at(1).toObject().value("region").toString(), QStringLiteral("TC"));
         QJsonObject entry;
-        for (const auto &value : stats.value("achievements").toArray())
+        const QJsonArray achievements = stats.value("achievements").toArray();
+        for (const auto &value : achievements)
             if (value.toObject().value("region") == QStringLiteral("CN")) entry = value.toObject();
         QCOMPARE(entry.value("profile_id"), cn.value("profile_id"));
         QCOMPARE(entry.value("profile_count").toInt(), 1);
@@ -439,7 +442,8 @@ private Q_SLOTS:
         const Answer page = ask(backend, QStringLiteral("QueryRuns"),
                                 {{"filter", QJsonObject{{"region", "CN"}}}, {"page_size", 200}});
         QVERIFY(!page.payload.value("items").toArray().isEmpty());
-        for (const auto &run : page.payload.value("items").toArray())
+        const QJsonArray pageItems = page.payload.value("items").toArray();
+        for (const auto &run : pageItems)
             QCOMPARE(run.toObject().value("profile_id"), cn.value("profile_id"));
         QCOMPARE(ask(backend, QStringLiteral("GetCurrentRun")).payload.value("run").toObject().value("profile_id"),
                  cn.value("profile_id"));
@@ -843,7 +847,7 @@ private Q_SLOTS:
         plain.addCharacterIdentity(QStringLiteral("CN"), QStringLiteral("PENDING"), 2);
         QCOMPARE(plain.characterProfiles().size(), 2); // CN and TC, one each
         QCOMPARE(plain.characterIdentities().size(), 1);
-        QCOMPARE(plain.characterIdentities().first().toMap().value(QStringLiteral("run_count")).toInt(), 2);
+        QCOMPARE(plain.characterIdentities().constFirst().toMap().value(QStringLiteral("run_count")).toInt(), 2);
         const QJsonObject stats = plain.dashboardStats({{QStringLiteral("region"), QStringLiteral("CN")}});
         const QJsonObject cn = stats.value(QStringLiteral("achievements")).toArray().first().toObject();
         QCOMPARE(cn.value(QStringLiteral("unassigned_run_count")).toInt(), 2);
@@ -861,7 +865,7 @@ private Q_SLOTS:
         const int before = unassigned(profiles);
         QCOMPARE(before, 3);
         profiles.addCharacterIdentity(QStringLiteral("CN"), QStringLiteral("PENDING"), 2);
-        QCOMPARE(profiles.characterIdentities().first().toMap().value(QStringLiteral("run_count")).toInt(), 2);
+        QCOMPARE(profiles.characterIdentities().constFirst().toMap().value(QStringLiteral("run_count")).toInt(), 2);
         QCOMPARE(unassigned(profiles), before);
     }
 };

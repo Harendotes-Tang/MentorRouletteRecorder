@@ -16,7 +16,6 @@ import hashlib
 import io
 import json
 import os
-import struct
 import sys
 import tempfile
 import unittest
@@ -30,6 +29,7 @@ sys.path.insert(0, HERE)
 import game_names  # noqa: E402
 import generate  # noqa: E402
 import status_icons  # noqa: E402
+from test_status_icons import png as make_png  # noqa: E402
 
 SAMPLE_VERSION = "sample-version"
 TC_SHA = "a" * 40
@@ -45,9 +45,7 @@ STATUSES = {
 
 
 def png(icon):
-    """A PNG header png_size accepts; the icon id in the tail keeps each body distinct."""
-    return (b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + struct.pack(">II", 48, 64)
-            + str(icon).encode("ascii"))
+    return make_png(value=icon % 256)
 
 
 def status_csv(column):
@@ -74,16 +72,17 @@ class FakeStatusSources:
     """Serves the --status-icons sources. A URL built from anything but generate.py's roots
     fails the test instead of reaching a host."""
 
-    def __init__(self, page_size=None, filler=0, failing_icon=None):
+    def __init__(self, page_size=None, filler=0, failing_icon=None, truncated_icon=None):
         self.page_size = page_size
         self.failing_icon = failing_icon
+        self.truncated_icon = truncated_icon
         self.requests = []
         self.statuses = dict(STATUSES)
         for offset in range(filler):
             self.statuses[1000 + offset] = (215900 + offset, "填充%d" % offset, "填充%d" % offset,
                                             "Filler %d" % offset, "フィラー%d" % offset)
 
-    def __call__(self, url, timeout=60):
+    def __call__(self, url, timeout=60, *, max_bytes=None):
         self.requests.append(url)
         if url == generate.XIVAPI_ROOT + "/version":
             return self.encode({"versions": [{"key": SAMPLE_VERSION, "names": ["7.58x1"]},
@@ -91,10 +90,14 @@ class FakeStatusSources:
         if url.startswith(generate.XIVAPI_ROOT + "/sheet/Status?"):
             return self.sheet(url)
         if url.startswith(generate.XIVAPI_ROOT + "/asset?"):
+            if max_bytes != status_icons.MAX_ICON_PNG_BYTES:
+                raise AssertionError("asset request has no PNG byte limit")
             query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
             icon = int(query["path"].rsplit("/", 1)[1].split("_")[0])
             if icon == self.failing_icon:
                 raise urllib.error.HTTPError(url, 404, "not found", {}, None)
+            if icon == self.truncated_icon:
+                return png(icon)[:24]
             return png(icon)
         if url.startswith(generate.GITHUB_API_ROOT + "/repos/"):
             sha = TC_SHA if game_names.TC_REPOSITORY in url else CN_SHA
@@ -181,6 +184,14 @@ class StatusIconsRunTests(unittest.TestCase):
         self.assertIn("icon_215004.png", raw)
         self.assertIn("wrote 3 statuses, 3 icons", out)
 
+    def test_asset_download_does_not_read_past_the_byte_limit(self):
+        response = io.BytesIO(b"oversized response")
+        with mock.patch.object(response, "read", wraps=response.read) as read, \
+                mock.patch("urllib.request.urlopen", return_value=response), \
+                self.assertRaisesRegex(ValueError, "exceeds 4 bytes"):
+            generate.http_get_retrying("https://example.invalid/", max_bytes=4)
+        read.assert_called_once_with(5)
+
     def test_the_status_sheet_may_run_past_the_ten_page_default(self):
         sources = FakeStatusSources(page_size=1, filler=12)
 
@@ -216,6 +227,25 @@ class StatusIconsRunTests(unittest.TestCase):
         self.assertIn("no file was written", err)
         self.assertEqual("old", self.manifest())
         self.assertFalse(os.path.exists(os.path.join(self.out, status_icons.ICON_DIR_NAME)))
+
+    def test_a_truncated_icon_response_never_replaces_the_existing_outputs(self):
+        icon_dir = os.path.join(self.out, status_icons.ICON_DIR_NAME)
+        os.makedirs(icon_dir)
+        icon_path = os.path.join(icon_dir, "icon_215005.png")
+        with open(icon_path, "wb") as handle:
+            handle.write(png(215005))
+        with open(os.path.join(self.out, status_icons.MANIFEST_NAME), "w", encoding="utf-8") as handle:
+            handle.write("old")
+
+        code, _, err = self.run_generator(FakeStatusSources(truncated_icon=215005))
+
+        self.assertEqual(1, code)
+        self.assertIn("PNG", err)
+        self.assertIn("no file was written", err)
+        self.assertEqual("old", self.manifest())
+        self.assertEqual([os.path.basename(icon_path)], os.listdir(icon_dir))
+        with open(icon_path, "rb") as handle:
+            self.assertEqual(png(215005), handle.read())
 
     def test_status_icons_is_a_run_of_its_own(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:

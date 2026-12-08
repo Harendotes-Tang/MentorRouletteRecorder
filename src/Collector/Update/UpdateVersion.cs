@@ -31,8 +31,9 @@ public readonly record struct UpdateVersion(
     /// <summary>Longest prerelease label kept; anything past this is truncated, never parsed.</summary>
     public const int MaxPrereleaseLabelLength = 64;
 
-    private static readonly Regex Pattern = new(
-        @"^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})\z", RegexOptions.CultureInvariant);
+    internal const string StablePattern = @"^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})\z";
+
+    private static readonly Regex Pattern = new(StablePattern, RegexOptions.CultureInvariant);
 
     private static readonly Regex NumericIdentifier = new(
         @"^[0-9]{1,9}\z", RegexOptions.CultureInvariant);

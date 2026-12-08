@@ -2000,7 +2000,7 @@
         "overwrite": {
           "type": "boolean",
           "default": false,
-          "description": "Whether a file the exporter did not name may be replaced. False (the default) refuses an existing destination with ERR_EXPORT_FAILED, so a mistyped or mis-picked path cannot destroy a document. The exporter's own generated name, diag_<yyyyMMdd_HHmm>.json, is replaced either way: a report is a fresh observation, and two reports in the same minute resolve to the same name."
+          "description": "Whether an explicit file target may be replaced. False (the default) refuses an existing explicit target with ERR_EXPORT_FAILED even if its name matches diag_<yyyyMMdd_HHmm>.json. When the request names a directory or omits the path, the Collector chooses the file name and replaces a same-minute report at that generated path."
         },
         "desktop": {
           "$ref": "#/$defs/DiagnosticsDesktopState",

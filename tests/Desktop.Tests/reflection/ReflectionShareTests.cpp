@@ -54,7 +54,8 @@ QList<QQuickItem *> visibleEntries(QQuickItem *at)
     QList<QQuickItem *> entries;
     if (at->objectName() == QStringLiteral("reflectionShareEntry") && at->isVisible())
         entries.append(at);
-    for (auto *child : at->childItems())
+    const auto children = at->childItems();
+    for (auto *child : children)
         entries.append(visibleEntries(child));
     return entries;
 }
@@ -349,7 +350,8 @@ private:
             // 使用真实按键完成 ID 编辑、焦点切换和关闭。
             input->forceActiveFocus();
             QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
-            for (char character : QByteArrayLiteral("Adventurer@World")) QTest::keyClick(window, character);
+            const QByteArray typed = QByteArrayLiteral("Adventurer@World");
+            for (char character : typed) QTest::keyClick(window, character);
             QTest::keyClick(window, Qt::Key_Tab);
             QTRY_VERIFY(saveButton->isEnabled());
             QCOMPARE(settings.shareGameIdentity(), QStringLiteral("Adventurer@World"));
@@ -372,7 +374,8 @@ private:
             QCOMPARE(controller.suggestedFileName(&simple), QStringLiteral("导随心得_时间未知_副本_名称___.png"));
             // 实际批量写入相同名称，验证递增后缀及保留旧文件字节。
             individual = nullptr;
-            for (auto *card : completeCards(window->contentItem())) if (card->isVisible()) { individual = card; break; }
+            const auto cards = completeCards(window->contentItem());
+            for (auto *card : cards) if (card->isVisible()) { individual = card; break; }
             QVERIFY(individual);
             const QVariantMap batch{{QStringLiteral("run_id"), QStringLiteral("batch-a")}, {QStringLiteral("item"), QVariant::fromValue<QObject *>(individual)}};
             controller.saveBatchTo({batch}, output.path());
@@ -543,7 +546,8 @@ private Q_SLOTS:
         const QByteArray outlines = expected.fontTable("CFF ");
         QVERIFY(!outlines.isEmpty());
         QCOMPARE(actual.fontTable("CFF "), outlines);
-        for (QChar character : QStringLiteral("末日暗影亚马乌罗提赤色熊喵龙巢神殿导随记录心得"))
+        const QString supportedSample = QStringLiteral("末日暗影亚马乌罗提赤色熊喵龙巢神殿导随记录心得");
+        for (QChar character : supportedSample)
             QVERIFY2(actual.supportsCharacter(character), qPrintable(QString(character)));
         if (resource.contains(QStringLiteral("NotoSerifSC"))) {
             // Curve 的字形缓存会把字体复制到64px；Windows按同名字体重新选脸时，
@@ -551,7 +555,8 @@ private Q_SLOTS:
             QRawFont resized = actual;
             resized.setPixelSize(64);
             const QRawFont expected64(resource, 64);
-            for (QChar character : QStringLiteral("日马提ヴォルカニック・ハートABC")) {
+            const QString outlineSample = QStringLiteral("日马提ヴォルカニック・ハートABC");
+            for (QChar character : outlineSample) {
                 const QString sample(character);
                 const auto glyphs = resized.glyphIndexesForString(sample);
                 const auto expectedGlyphs = expected64.glyphIndexesForString(sample);
@@ -868,7 +873,7 @@ Window { visible: true; width: 1180; height: 1000
         if (single) card->setProperty("runData", run);
         else card->setProperty("runsData", QVariantList{run, run});
         QTRY_COMPARE(visibleEntries(card).size(), single ? 1 : 2);
-        auto *entry = visibleEntries(card).first();
+        auto *entry = visibleEntries(card).constFirst();
         auto *title = findVisualItem(entry, QStringLiteral("reflectionShareDutyTitle"));
         auto *metadata = findVisualItem(entry, QStringLiteral("reflectionShareResultText"));
         QVERIFY(title && metadata);
@@ -906,7 +911,8 @@ Window { visible: true; width: 1180; height: 1000
             QVERIFY(!heading->property("truncated").toBool());
         }
         const QString closingPunctuation = QStringLiteral(")）]】」』・：");
-        for (const QString &line : title->property("text").toString().split(QLatin1Char('\n'))) {
+        const QStringList titleLines = title->property("text").toString().split(QLatin1Char('\n'));
+        for (const QString &line : titleLines) {
             const QString trimmed = line.trimmed();
             QVERIFY2(trimmed.isEmpty() || !closingPunctuation.contains(trimmed.front()), qPrintable(title->property("text").toString()));
         }
@@ -986,7 +992,8 @@ Window { visible: true; width: 1180; height: 1000
         QString rendered;
         const auto collectText = [&rendered](auto &&self, QQuickItem *item) -> void {
             rendered += item->property("text").toString() + QLatin1Char('\n');
-            for (auto *child : item->childItems()) self(self, child);
+            const auto children = item->childItems();
+            for (auto *child : children) self(self, child);
         };
         collectText(collectText, card);
         QVERIFY(rendered.contains(QStringLiteral("未记录心情")));
@@ -1320,7 +1327,7 @@ Window { visible: true; width: 1180; height: 900
             QVERIFY(QImage(scroll).save(QDir(evidence).filePath(QStringLiteral("example-scroll.png"))));
         card->setProperty("runsData", QVariantList{runs.first()});
         QTRY_COMPARE(visibleEntries(card).size(), 1);
-        auto *singleEntry = visibleEntries(card).first();
+        auto *singleEntry = visibleEntries(card).constFirst();
         QCOMPARE(card->height(), 506.0);
         QCOMPARE(singleEntry->property("dividerY").toReal(), 238.0);
         for (const auto &[name, baseline] : {std::pair{"reflectionShareDutyTitle", 156.0},
@@ -1526,11 +1533,14 @@ MR_DESKTOP_TEST_SUITE(ReflectionShare) {
     const QDir userFonts(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
                          + QStringLiteral("/Microsoft/Windows/Fonts"));
     int preloadedNotoCount = 0;
-    if (!bundledFontsOnly)
-        for (const QDir &directory : {QDir(windowsDir.filePath(QStringLiteral("Fonts"))), userFonts})
-            for (const QString &file : directory.entryList({QStringLiteral("Noto*SC*.ttf")}, QDir::Files))
+    if (!bundledFontsOnly) {
+        for (const QDir &directory : {QDir(windowsDir.filePath(QStringLiteral("Fonts"))), userFonts}) {
+            const QStringList files = directory.entryList({QStringLiteral("Noto*SC*.ttf")}, QDir::Files);
+            for (const QString &file : files)
                 if (QFontDatabase::addApplicationFont(directory.filePath(file)) >= 0)
                     ++preloadedNotoCount;
+        }
+    }
     qInfo() << "Preloaded system Noto files:" << preloadedNotoCount;
 #endif
     if (!mr::registerBundledFonts())

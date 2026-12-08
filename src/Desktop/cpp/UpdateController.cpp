@@ -292,7 +292,7 @@ void UpdateController::refreshFromStatus(const QVariantMap &status)
         releaseInstaller();
     const bool sameDownload = next.download == m_state.download;
     const bool changedState = !(next == m_state);
-    m_state = next;
+    m_state = std::move(next);
     updatePolling(available);
     // A sentence about the last 立即安装 is about that one READY file only.
     const bool problemStale = !m_installProblem.isEmpty()

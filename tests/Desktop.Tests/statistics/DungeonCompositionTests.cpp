@@ -34,6 +34,7 @@
 #include <limits>
 #include <memory>
 #include <tuple>
+#include <utility>
 
 namespace {
 
@@ -167,7 +168,8 @@ qreal sceneLeft(QQuickItem *item)
 qreal childrenRight(QQuickItem *layout)
 {
     qreal right = 0;
-    for (QQuickItem *child : layout->childItems())
+    const QList<QQuickItem *> children = layout->childItems();
+    for (QQuickItem *child : children)
         right = qMax(right, child->x() + child->width());
     return right;
 }
@@ -217,7 +219,8 @@ ApplicationWindow {
         QQmlComponent component(&engine);
         component.setData(qml, QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const QList<QQmlError> componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         controller.dungeons()->reload();
         if (pageType == QLatin1String("JobsPage"))
@@ -677,7 +680,8 @@ private Q_SLOTS:
             const QString suffix = QStringLiteral(" · ") + mr::Formatters::regionLabel(region);
             const auto visit = [&](const auto &self, QQuickItem *item) -> void {
                 if (item->property("text").toString().endsWith(suffix)) ++found;
-                for (auto *child : item->childItems()) self(self, child);
+                const QList<QQuickItem *> children = item->childItems();
+                for (auto *child : children) self(self, child);
             };
             visit(visit, scene.window()->contentItem());
             return found;
@@ -747,7 +751,7 @@ private Q_SLOTS:
                       << findVisualItem(chart, QStringLiteral("shareDonutLabel") + QString::number(index))
                       << count << share;
             }
-            for (QQuickItem *cell : cells) {
+            for (QQuickItem *cell : std::as_const(cells)) {
                 QVERIFY(cell);
                 const QPointF cellPosition = cell->mapToItem(chart, QPointF());
                 QVERIFY2(cellPosition.x() >= -0.5
@@ -807,7 +811,8 @@ private Q_SLOTS:
     void recognizedJobNamesResolveRolesWithoutReplacingIds()
     {
         mr::JobCatalog catalogue;
-        for (const QVariant &value : catalogue.allJobs()) {
+        const QVariantList jobs = catalogue.allJobs();
+        for (const QVariant &value : jobs) {
             const auto job = value.toMap();
             const auto id = job.value("job_id");
             const auto expected = catalogue.roleGroup(id);
@@ -840,9 +845,9 @@ private Q_SLOTS:
         QVERIFY(roles[5].toMap().contains("history_filter"));
         QVERIFY(roles[5].toMap().value("history_filter").toMap().isEmpty());
         int sum = 0;
-        for (const QVariant &role : roles) sum += role.toMap().value("attempt_count").toInt();
+        for (const QVariant &role : std::as_const(roles)) sum += role.toMap().value("attempt_count").toInt();
         QCOMPARE(sum, model.totalAttemptCount());
-        QVERIFY(model.topRows(0).first().toMap().value("job_id").isNull());
+        QVERIFY(model.topRows(0).constFirst().toMap().value("job_id").isNull());
         backend.jobRows[0] = QJsonObject{{"job_id", QJsonValue::Null}, {"job_name", "Carpenter"}, {"attempt_count", 0}};
         model.reload();
         QTRY_COMPARE(model.totalAttemptCount(), 0);
@@ -1135,7 +1140,7 @@ private Q_SLOTS:
         QVERIFY2(childrenRight(header->parentItem()) <= header->parentItem()->width() + 0.5,
                  qPrintable(QStringLiteral("header row %1 px wide holds %2 px")
                             .arg(header->parentItem()->width()).arg(childrenRight(header->parentItem()))));
-        for (QQuickItem *cell : cells) {
+        for (QQuickItem *cell : std::as_const(cells)) {
             QVERIFY2(childrenRight(cell->parentItem()) <= cell->parentItem()->width() + 0.5,
                      qPrintable(QStringLiteral("row %1 px wide holds %2 px")
                                 .arg(cell->parentItem()->width()).arg(childrenRight(cell->parentItem()))));

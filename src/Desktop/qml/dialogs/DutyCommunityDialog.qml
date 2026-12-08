@@ -738,6 +738,14 @@ MotionDialog {
         if (!(language in statusMarkCache)) statusMarkCache[language] = service.statusMarks(language)
         return statusMarkCache[language]
     }
+    /// The statuses the reminder form's 插入状态 offers (StatusCatalog::terms, through the
+    /// service), read once per language.
+    readonly property var statusTermCache: ({})
+    function statusTerms(language) {
+        if (!service || typeof service.statusTerms !== "function") return []
+        if (!(language in statusTermCache)) statusTermCache[language] = service.statusTerms(language)
+        return statusTermCache[language]
+    }
     /// A reminder's text as StyledText with its status icons, for a Text of `pixelSize`. Such a
     /// Text must not elide: Qt then draws the icons in the wrong places. `styled`: the Text is
     /// StyledText, which folds runs of white space, so the spacing is kept (Scope.keptSpacing).

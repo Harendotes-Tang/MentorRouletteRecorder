@@ -17,7 +17,7 @@ Math.NET 的包未记录提交，其许可证来自
 `b75861cbc49be1ce4b02410e324b5755ffcb17a2`，未修改上游二进制。
 
 `dependency-manifest.json` 有 16 个 XLS 相关还原包，其中 15 个包含实际发布运行
-资产，ImageSharp 为编译资产。它同时记录 NuGet 包 SHA256、NuGet 内容 SHA512、
+资产，ImageSharp 为编译资产。它同时记录下载的 .nupkg 整包 SHA256、还原后的 `project.assets.json` 中 `libraries` 对应包的 `sha512`、
 实际发布 DLL 的 SHA256、许可证来源和源码仓库；既有 Machina、Sqlite、SharpPcap
 及其传递依赖分别声明；SQLite 安全升级的版本和原生 DLL 哈希见
 [`../sqlite/`](../sqlite/)。

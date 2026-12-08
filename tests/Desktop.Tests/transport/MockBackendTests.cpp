@@ -69,7 +69,8 @@ Answer queryRuns(mr::MockBackend &backend, const QJsonObject &filter = {})
 QStringList foundRunIds(mr::MockBackend &backend, const QJsonObject &filter)
 {
     QStringList ids;
-    for (const auto &item : queryRuns(backend, filter).payload.value(QStringLiteral("items")).toArray())
+    const QJsonArray items = queryRuns(backend, filter).payload.value(QStringLiteral("items")).toArray();
+    for (const auto &item : items)
         ids.append(item.toObject().value(QStringLiteral("run_id")).toString());
     ids.sort();
     return ids;
@@ -111,7 +112,8 @@ QJsonObject lastRevision(mr::MockBackend &backend, const QString &runId)
 QHash<QString, QJsonObject> changesByField(const QJsonObject &revision)
 {
     QHash<QString, QJsonObject> changes;
-    for (const auto &value : revision.value(QStringLiteral("changes")).toArray())
+    const QJsonArray changeList = revision.value(QStringLiteral("changes")).toArray();
+    for (const auto &value : changeList)
         changes.insert(value.toObject().value(QStringLiteral("field")).toString(), value.toObject());
     return changes;
 }
@@ -135,7 +137,8 @@ Answer correct(mr::MockBackend &backend, const QString &runId, const QJsonObject
 {
     const Answer page = queryRuns(backend, {{QStringLiteral("text"), QString()}});
     int revision = 0;
-    for (const auto &item : page.payload.value(QStringLiteral("items")).toArray()) {
+    const QJsonArray items = page.payload.value(QStringLiteral("items")).toArray();
+    for (const auto &item : items) {
         if (item.toObject().value(QStringLiteral("run_id")).toString() == runId)
             revision = item.toObject().value(QStringLiteral("revision")).toInt();
     }
@@ -150,7 +153,8 @@ Answer correct(mr::MockBackend &backend, const QString &runId, const QJsonObject
 Answer commitWholePreview(mr::MockBackend &backend, const Answer &preview)
 {
     QJsonArray numbers;
-    for (const auto &row : preview.payload.value(QStringLiteral("rows")).toArray())
+    const QJsonArray rows = preview.payload.value(QStringLiteral("rows")).toArray();
+    for (const auto &row : rows)
         numbers.append(row.toObject().value(QStringLiteral("row_number")));
     return ask(backend, QStringLiteral("CommitRunImport"),
                {{QStringLiteral("preview_id"), preview.payload.value(QStringLiteral("preview_id"))},
@@ -236,7 +240,8 @@ private Q_SLOTS:
         const QSet<int> allianceIds{92, 102, 111, 120, 168, 220, 281, 550, 636,
                                    700, 736, 779, 866, 911, 962, 1015, 1058, 1117};
         QSet<QString> expected;
-        for (const auto &value : all.payload.value(QStringLiteral("items")).toArray()) {
+        const QJsonArray allItems = all.payload.value(QStringLiteral("items")).toArray();
+        for (const auto &value : allItems) {
             const QJsonObject run = value.toObject();
             if (allianceIds.contains(run.value(QStringLiteral("content_id")).toInt())
                 || run.value(QStringLiteral("duty_category")).toString() == QString::fromUtf8("团队任务"))
@@ -249,14 +254,16 @@ private Q_SLOTS:
         const Answer team = query("团队任务");
         QVERIFY(team.ok);
         QSet<QString> actual;
-        for (const auto &value : team.payload.value(QStringLiteral("items")).toArray())
+        const QJsonArray teamItems = team.payload.value(QStringLiteral("items")).toArray();
+        for (const auto &value : teamItems)
             actual.insert(value.toObject().value(QStringLiteral("run_id")).toString());
         QCOMPARE(actual, expected);
         QCOMPARE(team.payload.value(QStringLiteral("page_info")).toObject().value(QStringLiteral("total")).toInt(),
                  static_cast<int>(expected.size()));
         const Answer raid = query("大型任务");
         QVERIFY(raid.ok);
-        for (const auto &value : raid.payload.value(QStringLiteral("items")).toArray())
+        const QJsonArray raidItems = raid.payload.value(QStringLiteral("items")).toArray();
+        for (const auto &value : raidItems)
             QVERIFY(!expected.contains(value.toObject().value(QStringLiteral("run_id")).toString()));
     }
 
@@ -582,12 +589,14 @@ private Q_SLOTS:
         mr::MockBackend backend;
         const Answer page = queryRuns(backend);
         QSet<QString> seen;
-        for (const auto &item : page.payload.value(QStringLiteral("items")).toArray()) {
+        const QJsonArray items = page.payload.value(QStringLiteral("items")).toArray();
+        for (const auto &item : items) {
             const QJsonObject run = item.toObject();
             const Answer events = ask(backend, QStringLiteral("GetRunEvents"),
                                       {{QStringLiteral("run_id"), run.value(QStringLiteral("run_id"))}});
             QVERIFY(events.ok);
-            for (const auto &value : events.payload.value(QStringLiteral("events")).toArray()) {
+            const QJsonArray eventList = events.payload.value(QStringLiteral("events")).toArray();
+            for (const auto &value : eventList) {
                 const QJsonObject event = value.toObject();
                 const QString type = event.value(QStringLiteral("event_type")).toString();
                 seen.insert(type);
@@ -648,7 +657,8 @@ private Q_SLOTS:
         QVERIFY(flaggedTotal > 0);
         QCOMPARE(clear.payload.value(QStringLiteral("page_info")).toObject()
                      .value(QStringLiteral("total")).toInt(), all - flaggedTotal);
-        for (const auto &item : clear.payload.value(QStringLiteral("items")).toArray())
+        const QJsonArray clearItems = clear.payload.value(QStringLiteral("items")).toArray();
+        for (const auto &item : clearItems)
             QVERIFY(!item.toObject().value(QStringLiteral("pending_review")).toBool());
     }
 
@@ -860,7 +870,8 @@ private Q_SLOTS:
         QCOMPARE(stats.value(QStringLiteral("completed_count")).toInt(), 1);
         QCOMPARE(stats.value(QStringLiteral("unfinished_pending_review")).toInt(), 1);
         int unknown = -1;
-        for (const auto &bucket : backend.resultStats({}).value(QStringLiteral("buckets")).toArray()) {
+        const QJsonArray buckets = backend.resultStats({}).value(QStringLiteral("buckets")).toArray();
+        for (const auto &bucket : buckets) {
             if (bucket.toObject().value(QStringLiteral("result")).toString() == QLatin1String("UNKNOWN"))
                 unknown = bucket.toObject().value(QStringLiteral("count")).toInt();
         }
@@ -927,7 +938,8 @@ private Q_SLOTS:
             QCOMPARE(first.value(QStringLiteral("actor")).toString(), QStringLiteral("SYSTEM"));
             QCOMPARE(first.value(QStringLiteral("changed_at_utc")), run.value(QStringLiteral("matched_at_utc")));
             QHash<QString, QJsonValue> created;
-            for (const auto &value : first.value(QStringLiteral("changes")).toArray()) {
+            const QJsonArray creationChanges = first.value(QStringLiteral("changes")).toArray();
+            for (const auto &value : creationChanges) {
                 const QJsonObject change = value.toObject();
                 QVERIFY(change.value(QStringLiteral("old_value")).isNull());
                 created.insert(change.value(QStringLiteral("field")).toString(),
@@ -1253,7 +1265,8 @@ private Q_SLOTS:
         const auto found = [&backend](int contentId) {
             const QJsonObject filter{{QStringLiteral("content_id"), QJsonArray{contentId}}};
             QStringList ids;
-            for (const auto &item : queryRuns(backend, filter).payload.value(QStringLiteral("items")).toArray())
+            const QJsonArray items = queryRuns(backend, filter).payload.value(QStringLiteral("items")).toArray();
+            for (const auto &item : items)
                 ids.append(item.toObject().value(QStringLiteral("run_id")).toString().left(1));
             ids.sort();
             return ids;
@@ -1277,7 +1290,8 @@ private Q_SLOTS:
         const Answer page = queryRuns(backend, {{QStringLiteral("include_deleted"), true}});
         int deleted = 0;
         int recovered = 0;
-        for (const auto &item : page.payload.value(QStringLiteral("items")).toArray()) {
+        const QJsonArray items = page.payload.value(QStringLiteral("items")).toArray();
+        for (const auto &item : items) {
             const QJsonObject run = item.toObject();
             const bool isDeleted = run.value(QStringLiteral("soft_deleted")).toBool();
             const bool isPending = run.value(QStringLiteral("pending_review")).toBool();
@@ -1896,7 +1910,8 @@ private Q_SLOTS:
             QVERIFY(sameSentence(voice.toObject().value(QStringLiteral("label")),
                                  voice.toObject().value(QStringLiteral("label_ref"))));
         }
-        for (const auto &voice : speech.payload.value(QStringLiteral("openai_voices")).toArray())
+        const QJsonArray openai = speech.payload.value(QStringLiteral("openai_voices")).toArray();
+        for (const auto &voice : openai)
             QVERIFY(!voice.toObject().contains(QStringLiteral("label_ref")));
 
         // A refusal: message_ref beside the message, as $defs/ErrorPayload carries it.
@@ -2591,7 +2606,8 @@ private Q_SLOTS:
                  "{\"region\":\"繁中服\",\"content_id\":3,\"result\":\"完成\"}]")}});
         QVERIFY2(words.ok, qPrintable(words.message));
         QStringList regions;
-        for (const auto &row : words.payload.value(QStringLiteral("rows")).toArray()) {
+        const QJsonArray wordRows = words.payload.value(QStringLiteral("rows")).toArray();
+        for (const auto &row : wordRows) {
             QVERIFY(row.toObject().value(QStringLiteral("status")).toString() != QLatin1String("invalid"));
             regions.append(row.toObject().value(QStringLiteral("run")).toObject().value(QStringLiteral("region")).toString());
         }

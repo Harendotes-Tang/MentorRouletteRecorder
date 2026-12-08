@@ -21,6 +21,7 @@ if Path(__file__).parent.name == "community":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from community_classification import MARKER, classify, labels
+from workflow_checkout import require_checkout
 
 ROOT = Path("community/v1")
 INDEX = ROOT / "index.json"
@@ -59,6 +60,9 @@ MAX_LIVE_ENTRIES = 350
 # at most this many of its Issues publish something on one day (by the Issue's update date).
 MAX_ACCOUNT_ENTRIES = 40
 MAX_ACCOUNT_DAILY = 5
+DAILY_LIMIT = "daily-limit"
+# Old ledgers stored only the displayed sentence, without a reason code.
+LEGACY_DAILY_LIMIT = re.compile(r"This account has published [0-9]+ submissions today\. Edit this Issue again tomorrow\.")
 # Withdrawn entries stay in the snapshot for WITHDRAWN_RETENTION. Since authors withdraw their
 # own, publishing and withdrawing in turn could fill the snapshot for everyone meanwhile; an
 # account's entries of any status are held to this many.
@@ -367,10 +371,27 @@ def count_publication(ledger, record):
     days[record["day"]] = days.get(record["day"], 0) + 1
 
 
+def issue_day(issue):
+    return str(issue.get("updated_at") or "")[:10]
+
+
+def same_fingerprint(record, digest):
+    return bool(record) and record["fingerprint"] == digest
+
+
+def may_retry_daily_limit(record, issue):
+    """An Issue update on a later UTC day may carry an author's title edit."""
+    result = record["result"]
+    daily_limit = result["status"] == "failed" and (
+        result.get("reason") == DAILY_LIMIT or
+        ("reason" not in result and LEGACY_DAILY_LIMIT.fullmatch(result.get("detail") or "")))
+    return daily_limit and record.get("day") and issue_day(issue) > record["day"]
+
+
 def ledger_record(issue, digest, result):
     user = issue.get("user") or {}
     return {"fingerprint": digest, "result": result, "author": user.get("id"),
-            "day": str(issue.get("updated_at") or "")[:10]}
+            "day": issue_day(issue)}
 
 
 def without(entries, identifier, now):
@@ -498,7 +519,8 @@ def evaluate(issue, entries, ledger=None):
             validate(draft)
             candidates.append(draft)
         if candidates and published_on(ledger, author["id"], timestamp[:10]) >= MAX_ACCOUNT_DAILY:
-            raise Invalid(f"This account has published {MAX_ACCOUNT_DAILY} submissions today. Edit this Issue again tomorrow.")
+            return {"status": "failed", "reason": DAILY_LIMIT,
+                    "detail": f"This account has published {MAX_ACCOUNT_DAILY} submissions today. Edit this Issue again tomorrow."}, entries
         # The same text twice is published once: the first stays and a later one is named in the
         # receipt and left out. Links to a left-out new item point at the first; a left-out
         # revision keeps the published version, so links to it stay.
@@ -574,6 +596,23 @@ def api(repo, route, *args):
     return json.loads(checked("gh", "api", f"repos/{repo}/{route}", *args))
 
 
+def retry_edit_time(repo, issue, after_day):
+    """Find the latest title edit by the author after the day of the refused submission."""
+    author_id = issue_author(issue)["id"]
+    pages = api(repo, f"issues/{issue['number']}/events?per_page=100", "--paginate", "--slurp")
+    latest = None
+    for page in pages:
+        for event in page:
+            actor = event.get("actor") or {}
+            if event.get("event") != "renamed" or actor.get("type") != "User" or actor.get("id") != author_id:
+                continue
+            created = event.get("created_at")
+            if (isinstance(created, str) and after_day < created[:10] and created <= issue["updated_at"]
+                    and (latest is None or created > latest)):
+                latest = created
+    return latest
+
+
 def fingerprint(issue):
     user = issue.get("user") or {}
     return hashlib.sha256(encode([issue.get("body"), issue.get("state"), classify(issue),
@@ -642,8 +681,9 @@ def files_for(entries, revised, generation):
             "snapshot_sha256": digest}
 
 
-def receipt_marker(number, digest):
-    return f"<!-- mr-community-receipt:{number}:{digest} -->"
+def receipt_marker(number, digest, receipt_day=None):
+    day = f":{receipt_day}" if receipt_day else ""
+    return f"<!-- mr-community-receipt:{number}:{digest}{day} -->"
 
 
 def bot_comment_header(comment):
@@ -658,13 +698,15 @@ def has_receipt(repo, number, marker):
     return any(bot_comment_header(comment) == marker for page in comments for comment in page)
 
 
-def reply(repo, number, original, result):
+def reply(repo, number, record):
     live = api(repo, f"issues/{number}")
-    if fingerprint(live) != fingerprint(original):
+    digest = fingerprint(live)
+    if not same_fingerprint(record, digest):
         return
     present = labels(live)
+    result = record["result"]
     label = RESULT_LABELS[result["status"]]
-    marker = receipt_marker(number, fingerprint(live))
+    marker = receipt_marker(number, digest, record.get("receipt_day"))
     first = not has_receipt(repo, number, marker)
 
     def edit(flag, name):
@@ -762,11 +804,7 @@ def receipt(result):
 
 
 def latest_checkout():
-    # A hard reset to origin/main: only the publisher's own Actions checkout may be reset this way.
-    # Anywhere else (a developer's clone, a test that forgot to stub this) it would throw work away.
-    if (os.environ.get("CI") != "true" or os.environ.get("GITHUB_ACTIONS") != "true"
-            or os.environ.get("GH_REPO") != "Harendotes-Tang/MentorRecorder-Calibrations"):
-        raise RuntimeError("latest_checkout resets the checkout; it runs only in the public repository's workflow.")
+    require_checkout("publish-community-content")
     git("fetch", "origin", "main")
     git("reset", "--hard", "origin/main")
 
@@ -780,13 +818,24 @@ def process(repo, number):
         index, ledger, entries = load()
         digest = fingerprint(issue)
         previous = ledger["issues"].get(str(number))
-        if previous and previous["fingerprint"] == digest:
-            reply(repo, number, issue, previous["result"])
-            return
-        result, revised = evaluate(issue, entries, ledger)
+        retried_at = None
+        if same_fingerprint(previous, digest):
+            if may_retry_daily_limit(previous, issue):
+                retried_at = retry_edit_time(repo, issue, previous["day"])
+            if retried_at is None:
+                reply(repo, number, previous)
+                return
+        # Comments and labels can advance updated_at. Only the author's title edit supplies the
+        # new quota date for a retry of the same submission.
+        submission = issue | {"updated_at": retried_at} if retried_at else issue
+        result, revised = evaluate(submission, entries, ledger)
         if result is None:
             return
-        record = ledger_record(issue, digest, result)
+        record = ledger_record(submission, digest, result)
+        # A quota retry can produce a fresh answer for the same fingerprint. Use a separate
+        # marker so an earlier failure comment does not suppress the new receipt.
+        if retried_at:
+            record["receipt_day"] = record["day"]
         if revised != entries:
             index = files_for(entries, revised, index["generation"] + 1)
             count_publication(ledger, record)
@@ -795,11 +844,12 @@ def process(repo, number):
         write(LEDGER, ledger)
         git("add", "--", INDEX.as_posix(), LEDGER.as_posix())
         git("commit", "-m", f"Record community issue #{number}")
-        if fingerprint(api(repo, f"issues/{number}")) != digest:
+        live = api(repo, f"issues/{number}")
+        if fingerprint(live) != digest or issue_day(live) != issue_day(issue):
             continue
         push = subprocess.run(("git", "push", "origin", "HEAD:main"), check=False)
         if push.returncode == 0:
-            reply(repo, number, issue, result)
+            reply(repo, number, record)
             return
         time.sleep(attempt + 1)
     raise RuntimeError(f"Community issue #{number} changed or main advanced during all attempts.")
@@ -1011,9 +1061,9 @@ def sweep(repo):
             number = issue["number"]
             previous = ledger["issues"].get(str(number))
             digest = fingerprint(issue)
-            if (previous and previous["fingerprint"] == digest
+            if (same_fingerprint(previous, digest) and not may_retry_daily_limit(previous, issue)
                     and RESULT_LABELS[previous["result"]["status"]] in labels(issue)):
-                expected[number] = receipt_marker(number, digest)
+                expected[number] = receipt_marker(number, digest, previous.get("receipt_day"))
             else:
                 retry(number)
         if len(issues) < 100:
@@ -1120,10 +1170,10 @@ def main():
     parser.add_argument("--status", choices=["community", "verified", "outdated", "withdrawn", "removed"])
     parser.add_argument("--revision", type=int)
     args = parser.parse_args()
-    repo = os.environ["GH_REPO"]
-    if os.environ.get("CI") != "true" or os.environ.get("GITHUB_ACTIONS") != "true" or \
-            repo != "Harendotes-Tang/MentorRecorder-Calibrations":
-        parser.error("Use the isolated GitHub Actions checkout for publication.")
+    try:
+        repo = require_checkout("publish-community-content")
+    except RuntimeError as error:
+        parser.error(str(error))
     git("config", "user.name", "github-actions[bot]")
     git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
     if args.event:

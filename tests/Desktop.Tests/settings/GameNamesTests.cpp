@@ -108,7 +108,8 @@ QStringList listedRuns(mr::IBackend &backend, const QVariantMap &filter)
     if (!listed.done)
         return {QStringLiteral("TEST_NO_REPLY")};
     QStringList ids;
-    for (const QJsonValue &item : listed.payload.value(QStringLiteral("items")).toArray())
+    const QJsonArray items = listed.payload.value(QStringLiteral("items")).toArray();
+    for (const auto &item : items)
         ids.append(item.toObject().value(QStringLiteral("run_id")).toString());
     ids.sort();
     return ids;
@@ -304,7 +305,8 @@ QtObject {
             switchTo(code);
             QSet<QString> labels;
             int count = 0;
-            for (const auto &value : mr::DutyCatalog::shared()->allDuties()) {
+            const QVariantList duties = mr::DutyCatalog::shared()->allDuties();
+            for (const auto &value : duties) {
                 QVariantMap row = value.toMap();
                 if (!row.value("name_ambiguous").toBool()) continue;
                 ++count;
@@ -356,10 +358,13 @@ QtObject {
     void everyRecordedNameFitsInOneSearch()
     {
         QSet<QString> all;
-        for (const QString &region : {QStringLiteral("CN"), QStringLiteral("TC"), QStringLiteral("GLOBAL")})
-            for (const QVariant &row : mr::DutyCatalog::shared()->allDuties(region))
+        for (const QString &region : {QStringLiteral("CN"), QStringLiteral("TC"), QStringLiteral("GLOBAL")}) {
+            const QVariantList duties = mr::DutyCatalog::shared()->allDuties(region);
+            for (const QVariant &row : duties)
                 all.insert(row.toMap().value(QStringLiteral("duty_name")).toString());
-        for (const QVariant &row : mr::JobCatalog().allJobs())
+        }
+        const QVariantList jobs = mr::JobCatalog().allJobs();
+        for (const QVariant &row : jobs)
             all.insert(row.toMap().value(QStringLiteral("job_name")).toString());
         QVERIFY2(all.size() > 1000, "The combined region aliases exercise the former CN-only capacity");
         QVERIFY2(all.size() <= mr::GameNames::kMaxSearchNames, qPrintable(QString::number(all.size())));
@@ -748,7 +753,8 @@ ApplicationWindow {
         const auto visibleIds = [dialog](const QString &query) {
             dialog->setProperty("dutyQuery", query);
             QVariantList ids;
-            for (const QVariant &row : qmlList(dialog->property("visibleDuties")))
+            const QVariantList rows = qmlList(dialog->property("visibleDuties"));
+            for (const QVariant &row : rows)
                 ids.append(qmlMap(row).value(QStringLiteral("content_id")).toInt());
             return ids;
         };

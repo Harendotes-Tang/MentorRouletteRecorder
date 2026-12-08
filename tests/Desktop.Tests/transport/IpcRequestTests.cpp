@@ -611,7 +611,8 @@ void IpcRequestTests::buildsOneSamplePerMessageType()
 {
     QVERIFY(QDir().mkpath(QStringLiteral(MR_IPC_REQUEST_OUTPUT_DIR)));
 
-    for (const QString &type : allMessageTypes()) {
+    const QStringList types = allMessageTypes();
+    for (const QString &type : types) {
         const QJsonObject envelope = mr::IpcBackend::buildRequestForTest(type, argsFor(type));
         QVERIFY2(!envelope.isEmpty(), qPrintable(type));
         QCOMPARE(envelope.value(QStringLiteral("message_type")).toString(), type);
@@ -626,7 +627,8 @@ void IpcRequestTests::buildsOneSamplePerMessageType()
     }
     const QString variants = QStringLiteral(MR_IPC_REQUEST_OUTPUT_DIR) + QStringLiteral("/variants");
     QVERIFY(QDir().mkpath(variants));
-    for (const RequestVariant &variant : requestVariants()) {
+    const QList<RequestVariant> variantList = requestVariants();
+    for (const RequestVariant &variant : variantList) {
         const QJsonObject envelope = mr::IpcBackend::buildRequestForTest(variant.messageType, variant.args);
         QCOMPARE(envelope.value(QStringLiteral("message_type")).toString(), variant.messageType);
         const QString path = variants + QLatin1Char('/') + variant.file + QStringLiteral(".json");
@@ -636,7 +638,8 @@ void IpcRequestTests::buildsOneSamplePerMessageType()
 
 void IpcRequestTests::samplesMatchTheCommittedFixtures()
 {
-    for (const QString &type : allMessageTypes()) {
+    const QStringList types = allMessageTypes();
+    for (const QString &type : types) {
         compareWithSample(mr::IpcBackend::buildRequestForTest(type, argsFor(type)),
                           QStringLiteral(MR_IPC_REQUEST_FIXTURE_DIR) + QLatin1Char('/') + type + QStringLiteral(".json"),
                           type + QStringLiteral(" drifted from its committed sample; regenerate from ")
@@ -649,7 +652,8 @@ void IpcRequestTests::samplesMatchTheCommittedFixtures()
 // G-3 / I1-1 (audit 2026-10-20): the import dialog's other request shapes are pinned too.
 void IpcRequestTests::variantsMatchTheCommittedFixtures()
 {
-    for (const RequestVariant &variant : requestVariants()) {
+    const QList<RequestVariant> variantList = requestVariants();
+    for (const RequestVariant &variant : variantList) {
         compareWithSample(mr::IpcBackend::buildRequestForTest(variant.messageType, variant.args),
                           QStringLiteral(MR_IPC_REQUEST_FIXTURE_DIR) + QStringLiteral("/variants/")
                               + variant.file + QStringLiteral(".json"),

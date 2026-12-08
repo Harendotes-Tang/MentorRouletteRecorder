@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Protocol.Decoded;
@@ -43,10 +42,7 @@ public static class DecodedFixtureLoader
     /// <param name="path">Path to the <c>.decoded.json</c> file.</param>
     public static DecodedFixture Load(string path)
     {
-        var (bytes, actualHash) = VerifiedFixtureFile.Read(path, "decoded fixture");
-
-        var document = JsonSerializer.Deserialize<FixtureDocument>(bytes)
-            ?? throw new InvalidDataException("decoded fixture document is empty");
+        var (document, actualHash) = VerifiedFixtureFile.ReadJson<FixtureDocument>(path, "decoded fixture");
         Validate(document);
 
         var fixtureId = document.FixtureId!;
@@ -55,9 +51,15 @@ public static class DecodedFixtureLoader
             ? new DateTimeOffset(2026, 9, 4, 2, 0, 0, TimeSpan.Zero)
             : UtcTimestamp.Parse(document.StartedAtUtc);
 
+        var latestOffsetMs = (DateTimeOffset.MaxValue - started).Ticks / TimeSpan.TicksPerMillisecond;
         var messages = new List<DecodedMessage>(document.Messages!.Length);
         foreach (var row in document.Messages)
         {
+            if (row.TimeMs > latestOffsetMs)
+            {
+                throw new InvalidDataException("decoded fixture t_ms exceeds the supported timestamp range");
+            }
+
             messages.Add(new DecodedMessage(
                 sessionId,
                 string.Equals(row.Direction, "CLIENT_TO_SERVER", StringComparison.Ordinal)
@@ -118,7 +120,7 @@ public static class DecodedFixtureLoader
         long previous = -1;
         foreach (var row in document.Messages)
         {
-            if (row.TimeMs < previous || row.TimeMs < 0 ||
+            if (row is null || row.TimeMs < previous || row.TimeMs < 0 ||
                 row.Opcode is < 0 or > ushort.MaxValue ||
                 row.SegmentType is < 0 or > ushort.MaxValue ||
                 row.Epoch < 0 || row.PayloadHex is null)

@@ -107,7 +107,7 @@ public sealed class LoopbackPacketTests
         var messages = new List<(bool Inbound, ushort Opcode)>();
         var buffer = new FirstPacketBuffer(Array.Empty<uint>(), 42,
             FirstPacketTests.Decoding(messages),
-            ownedStreamEnded: ended.Add, includeLoopback: true);
+            ownedStreamEnded: stream => ended.Add(stream.Connection), includeLoopback: true);
         Handshake(buffer, owned, gameInitiates: false);
         buffer.Offer(Packet(owned, true, 501, 24, FirstPacketTests.Bundle(1)), 101);
         buffer.Pump(new[] { owned });
@@ -292,7 +292,8 @@ public sealed class LoopbackPacketTests
         var messages = new List<(bool Inbound, ushort Opcode)>();
         var buffer = new FirstPacketBuffer(Array.Empty<uint>(), 42,
             FirstPacketTests.Decoding(messages),
-            ownedStreamEnded: ended.Add, directionDamaged: (connection, inbound) => damaged.Add((connection, inbound)),
+            ownedStreamEnded: stream => ended.Add(stream.Connection),
+            directionDamaged: (stream, inbound) => damaged.Add((stream.Connection, inbound)),
             includeLoopback: true);
         Handshake(buffer, owned, gameInitiates: false);
         buffer.Offer(Packet(owned, true, 501, 24, FirstPacketTests.Bundle(1)), 101);

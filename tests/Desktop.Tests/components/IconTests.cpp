@@ -396,7 +396,7 @@ void IconTests::appButton_labelsCarryNoEllipsis()
                 inText = true;
             else if (!(inText && continues))
                 inText = false;
-            bool bad = inText && std::any_of(parts.literals.cbegin(), parts.literals.cend(), hasEllipsis);
+            bool bad = inText && std::ranges::any_of(parts.literals, hasEllipsis);
             if (open.contains(QLatin1String("ActionMenuButton"))) {
                 const QRegularExpressionMatch entry = menuLabel.match(line);
                 bad = bad || (entry.hasMatch() && hasEllipsis(entry.captured(1)));
@@ -448,7 +448,8 @@ Item {
     QTRY_COMPARE_WITH_TIMEOUT(icon->property("status").toInt(), 1 /* Image.Ready */, 5000);
     // The current page's icon is drawn in the label's colour.
     QQuickItem *label = nullptr;
-    for (QQuickItem *child : withIcon->findChildren<QQuickItem *>()) {
+    const auto children = withIcon->findChildren<QQuickItem *>();
+    for (QQuickItem *child : children) {
         if (child->property("text").toString() == QStringLiteral("历史记录")) {
             label = child;
             break;

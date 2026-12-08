@@ -41,7 +41,8 @@ bool roundVisible(const EvidenceScene &scene)
 QStringList eligibleOpcodes(QSet<QString> *groups)
 {
     QStringList opcodes;
-    for (const auto &value : mr::MockBackend::candidateRoundHypotheses()) {
+    const QJsonArray hypotheses = mr::MockBackend::candidateRoundHypotheses();
+    for (const auto &value : hypotheses) {
         const QJsonObject hypothesis = value.toObject();
         if (!hypothesis.value(QStringLiteral("research_eligible")).toBool())
             continue;
@@ -349,7 +350,6 @@ private Q_SLOTS:
         QVERIFY(!edited(scene, "job_before"));
 
         // The round goes on: unedited fields follow, the edited one keeps the tester's text.
-        const QJsonValue null(QJsonValue::Null);
         scene.backend.setCandidateRoundGuesses({{QStringLiteral("started_at_utc"), QStringLiteral("2026-11-21T08:00:00.000Z")},
                                                 {QStringLiteral("first_roulette"), guess(999, nullptr)},
                                                 {QStringLiteral("job_before"), guess(21, "战士")},

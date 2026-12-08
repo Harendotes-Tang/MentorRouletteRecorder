@@ -71,7 +71,8 @@ QString textStartingWith(QQuickItem *from, const QString &prefix)
     QString text = from->property("text").toString();
     if (text.startsWith(prefix))
         return text;
-    for (QQuickItem *child : from->childItems()) {
+    const QList<QQuickItem *> children = from->childItems();
+    for (QQuickItem *child : children) {
         const QString match = textStartingWith(child, prefix);
         if (!match.isEmpty())
             return match;
@@ -84,7 +85,7 @@ void verifyCompactImageLimitsAndScrolling(DialogFixture &fixture, bool askingRes
     fixture.dialog()->setProperty("pendingSwitchId", QStringLiteral("another-run"));
     QVERIFY(QMetaObject::invokeMethod(fixture.dialog(), "pasteNoteImage"));
     QVERIFY(QMetaObject::invokeMethod(fixture.dialog(), "removeNoteImage",
-        Q_ARG(QVariant, QVariant(fixture.images.imagesFor(kImageRunId()).first().toMap()))));
+        Q_ARG(QVariant, QVariant(fixture.images.imagesFor(kImageRunId()).constFirst().toMap()))));
     QCOMPARE(fixture.images.imagesFor(kImageRunId()).size(), 3);
     auto *strip = fixture.dialog()->findChild<QObject *>(QStringLiteral("reflectionNoteImagesCompact"));
     QVERIFY(strip);
@@ -332,14 +333,19 @@ private Q_SLOTS:
         if (standalone && !askingResult) {
             // The popup: 粘贴图片 shares the bottom row with 完成 instead of taking a line of its own.
             const auto shown = [&fixture](const QString &name) -> QQuickItem * {
-                for (auto *item : fixture.dialog()->findChildren<QQuickItem *>(name))
+                const auto items = fixture.dialog()->findChildren<QQuickItem *>(name);
+                for (auto *item : items)
                     if (item->isVisible() && item->width() > 0) return item;
                 return nullptr;
             };
             QQuickItem *paste = nullptr;
             QQuickItem *finish = nullptr;
-            QTRY_VERIFY((paste = shown(QStringLiteral("pasteReflectionImageButtonCompact")))
-                        && (finish = shown(QStringLiteral("saveReflectionButton"))));
+            const auto bothShown = [&] {
+                paste = shown(QStringLiteral("pasteReflectionImageButtonCompact"));
+                finish = paste ? shown(QStringLiteral("saveReflectionButton")) : nullptr;
+                return paste && finish;
+            };
+            QTRY_VERIFY(bothShown());
             const qreal pasteMiddle = paste->mapToScene(QPointF(0, paste->height() / 2)).y();
             const qreal finishMiddle = finish->mapToScene(QPointF(0, finish->height() / 2)).y();
             QVERIFY2(qAbs(pasteMiddle - finishMiddle) <= 1.0,

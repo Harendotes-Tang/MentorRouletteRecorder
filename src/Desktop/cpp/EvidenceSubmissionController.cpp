@@ -141,8 +141,9 @@ void EvidenceSubmissionController::refreshFromCaptureStatus(const QVariantMap &c
     const auto calibration = capture.value(QStringLiteral("calibration")).toMap();
     QJsonArray candidates;
     QVariantList choices;
-    for (const auto &item : calibration.value(QStringLiteral("shared")).toMap()
-                                 .value(QStringLiteral("candidates")).toList()) {
+    const QVariantList sharedCandidates = calibration.value(QStringLiteral("shared")).toMap()
+                                              .value(QStringLiteral("candidates")).toList();
+    for (const auto &item : sharedCandidates) {
         const auto row = item.toMap();
         candidates.append(QJsonObject{{QStringLiteral("sha12"), row.value(QStringLiteral("sha12")).toString()},
                                       {QStringLiteral("code_sha256"), row.value(QStringLiteral("code_sha256")).toString()}});

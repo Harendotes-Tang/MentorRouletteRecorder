@@ -165,6 +165,7 @@ report() {
 }
 
 main() {
+  python -B tools/workflow_checkout.py
   local event="${1:?usage: bash tools/publish_issue.sh <event.json>}"
   local number work account live out
   number="$(py event-field --event "$event" --name number)"

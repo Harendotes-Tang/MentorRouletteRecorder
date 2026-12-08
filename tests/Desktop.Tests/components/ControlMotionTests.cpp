@@ -32,7 +32,7 @@ private slots:
     void tickSwingsIntoAButtonThatConfirms();
     void tapBurstRunsOnlyWhileSeenAndMoving();
     void searchFieldOffersAClearButtonOnceItHoldsText();
-    void busyIconFinishesItsTurnOrGivesWayToTheTick();
+    void busyIconTurnsOnceBeforeTheTick();
     void barGlidesToItsRatioAndGrowsInOnRequest();
     void resortedRowsSlideFromTheirOldPlaces();
     void neighboursLeanAwayFromTheDropLine();
@@ -116,7 +116,7 @@ Window { width: 200; height: 100; visible: true
     if (control->property("travel").toReal() < 1.0) {
         QVERIFY(control->property("fill").toReal() > control->property("travel").toReal());
         const qreal travel = control->property("travel").toReal();
-        QCOMPARE(knob->width(), 16.0 + 16.0 * 0.32 * std::sin(3.14159265358979323846 * travel));
+        QCOMPARE(knob->width(), 16.0 + (16.0 * 0.32 * std::sin(3.14159265358979323846 * travel)));
     }
     QTRY_VERIFY_WITH_TIMEOUT(!control->property("moving").toBool(), 1000);
     QCOMPARE(knob->x(), control->width() - knob->width() - 2);
@@ -337,8 +337,10 @@ Window { width: 320; height: 120; visible: true
 }
 
 // A busy icon (AppButton.iconSpinning) turns; when the work ends it finishes its turn and rests
-// at zero, and an icon that becomes the tick stands still at once.
-void ControlMotionTests::busyIconFinishesItsTurnOrGivesWayToTheTick()
+// at zero. However short the work - a refresh answered from a cache - the button keeps its busy
+// look, greyed and taking no clicks, for at least 600 ms and until the turn is done, and a tick
+// standing for the result comes after it (owner, 2026-12-08: 刷新时应当变灰后出现刷新的动效).
+void ControlMotionTests::busyIconTurnsOnceBeforeTheTick()
 {
     mrtest::QmlComponentScene scene;
     auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
@@ -347,7 +349,8 @@ void ControlMotionTests::busyIconFinishesItsTurnOrGivesWayToTheTick()
 import QtQuick.Window
 import MentorRecorder
 Window { width: 240; height: 120; visible: true
-    AppButton { objectName: "sync"; x: 30; y: 30; iconName: "refresh-cw"; text: "Sync" }
+    AppButton { objectName: "sync"; x: 30; y: 30; iconName: "refresh-cw"; text: "Sync"
+                property int clicks: 0; onClicked: ++clicks }
 })", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
     QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
     auto *button = scene.root->findChild<QQuickItem *>(QStringLiteral("sync"));
@@ -356,30 +359,51 @@ Window { width: 240; height: 120; visible: true
     auto *icon = button->findChild<QQuickItem *>(QStringLiteral("buttonIcon"));
     QVERIFY(spin && icon);
     QVERIFY(!spin->property("running").toBool());
+    const auto click = [&] {
+        QTest::mouseClick(scene.window(), Qt::LeftButton, Qt::NoModifier,
+                          button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+    };
 
+    // Long work: it turns while the work lasts, then finishes the turn it is in.
     button->setProperty("iconSpinning", true);
     QVERIFY(spin->property("running").toBool());
     QTRY_VERIFY(icon->rotation() > 0);
+    QTest::qWait(700);
     button->setProperty("iconSpinning", false);
     QVERIFY(!spin->property("running").toBool());
     QVERIFY(spin->property("settling").toBool());
+    QVERIFY(button->property("busyShown").toBool());
     QTRY_VERIFY(!spin->property("settling").toBool());
     QCOMPARE(icon->rotation(), 0.0);
+    QVERIFY(!button->property("busyShown").toBool());
 
+    // Work over within a frame, its tick already set: the button stays greyed and turning, the
+    // tick and a new click both wait.
     button->setProperty("iconSpinning", true);
-    QTRY_VERIFY(icon->rotation() > 0);
     button->setProperty("iconSpinning", false);
     button->setProperty("iconName", QStringLiteral("check"));
-    QVERIFY(!spin->property("settling").toBool());
+    QVERIFY(button->property("busyShown").toBool());
+    QVERIFY(!button->property("live").toBool());
+    QCOMPARE(button->property("shownIconName").toString(), QStringLiteral("refresh-cw"));
+    QTRY_VERIFY(icon->rotation() > 0);
+    click();
+    QCOMPARE(button->property("clicks").toInt(), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(!button->property("busyShown").toBool(), 4000);
+    QCOMPARE(button->property("shownIconName").toString(), QStringLiteral("check"));
     QCOMPARE(icon->rotation(), 0.0);
+    QVERIFY(button->property("live").toBool());
+    click();
+    QCOMPARE(button->property("clicks").toInt(), 1);
 
-    // Without motion it neither turns nor settles.
+    // Without motion it neither turns nor settles, but still greys for a moment.
     button->setProperty("iconName", QStringLiteral("refresh-cw"));
     runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, true);
     button->setProperty("iconSpinning", true);
     QVERIFY(!spin->property("running").toBool());
     button->setProperty("iconSpinning", false);
     QVERIFY(!spin->property("settling").toBool());
+    QVERIFY(button->property("busyShown").toBool());
+    QTRY_VERIFY(!button->property("busyShown").toBool());
     QCOMPARE(icon->rotation(), 0.0);
 }
 
@@ -622,7 +646,8 @@ ApplicationWindow {
 })", QUrl());
     const std::unique_ptr<QObject> root(component.create());
     QString errors;
-    for (const auto &error : component.errors())
+    const auto componentErrors = component.errors();
+    for (const auto &error : componentErrors)
         errors += error.toString() + QLatin1Char('\n');
     QVERIFY2(root, qPrintable(errors));
 
@@ -861,8 +886,8 @@ Window { width: 360; height: 480; visible: true
 })", QStringLiteral("/components/ControlMotionProbe.qml")), qPrintable(scene.errors));
     QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
     const struct { const char *name; int minRows; int maxRows; } boxes[] = {
-        {"longBox", 4, 12},
-        {"shortBox", 3, 3},
+        {.name = "longBox", .minRows = 4, .maxRows = 12},
+        {.name = "shortBox", .minRows = 3, .maxRows = 3},
     };
     for (const auto &entry : boxes) {
         auto *box = scene.root->findChild<QQuickItem *>(QLatin1String(entry.name));

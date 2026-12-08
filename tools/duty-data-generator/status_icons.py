@@ -25,9 +25,10 @@ import os
 import re
 import struct
 import sys
-import tempfile
+import zlib
 
 import game_names
+import output_files
 
 ICON_ROOT = os.path.join(game_names.REPO, "src", "Desktop", "resources", "icons")
 ICON_DIR_NAME = "statuses"
@@ -39,6 +40,9 @@ XIVAPI_LANGUAGES = ("en", "ja")
 XIVAPI_MAX_PAGES = 40
 MIN_MATCH_LENGTH = 2
 GENERATOR = "tools/duty-data-generator/generate.py --status-icons"
+# Bound both the encoded file and pixel data. The bundled status icons are 48 × 64 pixels.
+MAX_ICON_PNG_BYTES = 16 * 1024 * 1024
+MAX_ICON_SIDE = 1024
 
 # key, canonical Status row, extra rows. The canonical row is the generic, most widely used row
 # of that name whose icon carries no stack badge. status_ids then lists every row with the same
@@ -306,11 +310,112 @@ def build_rows(rows, convert, curated=None):
             for key, canonical, aliases in (CURATED if curated is None else curated)]
 
 
+def _png_chunks(body):
+    if body[:8] != b"\x89PNG\r\n\x1a\n":
+        raise game_names.SourceError("the asset endpoint did not return a PNG")
+    offset = 8
+    while len(body) - offset >= 12:
+        length, kind = struct.unpack_from(">I4s", body, offset)
+        checksum = offset + 8 + length
+        end = checksum + 4
+        if end > len(body):
+            raise game_names.SourceError("truncated PNG chunk")
+        if not re.fullmatch(rb"[A-Za-z]{2}[A-Z][A-Za-z]", kind):
+            raise game_names.SourceError("invalid PNG chunk type")
+        if zlib.crc32(body[offset + 4:checksum]) != struct.unpack_from(">I", body, checksum)[0]:
+            raise game_names.SourceError("PNG chunk CRC mismatch: %s" % kind.decode("ascii"))
+        if kind == b"IEND" and (length or end != len(body)):
+            raise game_names.SourceError("invalid PNG IEND")
+        yield kind, body[offset + 8:checksum]
+        offset = end
+
+
+def _png_scanline_groups(width, height, bits_per_pixel, interlace):
+    # Each Adam7 pass has its own rectangle of sampled pixels and its own scanline width.
+    passes = ((0, 0, 1, 1),) if not interlace else (
+        (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+        (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2),
+    )
+    for x, y, dx, dy in passes:
+        columns = (width - x + dx - 1) // dx
+        rows = (height - y + dy - 1) // dy
+        if columns and rows:
+            yield 1 + (columns * bits_per_pixel + 7) // 8, rows
+
+
+def _check_png_pixels(compressed, groups):
+    groups = tuple(groups)
+    expected = sum(stride * rows for stride, rows in groups)
+    decoder = zlib.decompressobj()
+    try:
+        pixels = decoder.decompress(compressed, expected + 1)
+    except zlib.error as error:
+        raise game_names.SourceError("invalid PNG image data") from error
+    if not decoder.eof or len(pixels) != expected:
+        raise game_names.SourceError("PNG image data does not match its dimensions")
+    # A display decoder may ignore padding in the last IDAT. Bundled files must contain
+    # exactly one compressed image stream, with no extra bytes to publish or hash.
+    if decoder.unused_data:
+        raise game_names.SourceError("PNG contains bytes after the compressed image stream")
+    start = 0
+    for stride, rows in groups:
+        end = start + stride * rows
+        if any(value > 4 for value in pixels[start:end:stride]):
+            raise game_names.SourceError("invalid PNG scanline filter")
+        start = end
+
+
 def png_size(body):
-    """(width, height) of a PNG; anything else, a truncated one included, is refused."""
-    if len(body) < 24 or body[:8] != b"\x89PNG\r\n\x1a\n" or body[12:16] != b"IHDR":
-        raise game_names.SourceError("the asset endpoint did not return a whole PNG")
-    return struct.unpack(">II", body[16:24])
+    """Return the dimensions once the PNG container and filtered image data are complete."""
+    if len(body) > MAX_ICON_PNG_BYTES:
+        raise game_names.SourceError("PNG exceeds %d bytes" % MAX_ICON_PNG_BYTES)
+    chunks = _png_chunks(body)
+    kind, header = next(chunks, (None, b""))
+    if kind != b"IHDR" or len(header) != 13:
+        raise game_names.SourceError("missing or truncated PNG IHDR")
+    width, height, depth, color_type, compression, filter_method, interlace = struct.unpack(
+        ">IIBBBBB", header)
+    formats = {0: (1, (1, 2, 4, 8, 16)), 2: (3, (8, 16)), 3: (1, (1, 2, 4, 8)),
+               4: (2, (8, 16)), 6: (4, (8, 16))}
+    channels, depths = formats.get(color_type, (0, ()))
+    if not (0 < width <= MAX_ICON_SIDE and 0 < height <= MAX_ICON_SIDE):
+        raise game_names.SourceError("PNG dimensions must be within 1–%d pixels" % MAX_ICON_SIDE)
+    if depth not in depths or compression != 0 or filter_method != 0 or interlace not in (0, 1):
+        raise game_names.SourceError("invalid PNG image header")
+
+    compressed = bytearray()
+    palette_entries = 0
+    seen_transparency = seen_data = data_ended = False
+    for kind, payload in chunks:
+        if kind == b"IDAT":
+            if data_ended or (color_type == 3 and not palette_entries):
+                raise game_names.SourceError("invalid PNG IDAT order")
+            seen_data = True
+            compressed.extend(payload)
+        elif kind == b"PLTE":
+            limit = 1 << depth if color_type == 3 else 256
+            if (palette_entries or seen_transparency or seen_data or color_type in (0, 4)
+                    or not 0 < len(payload) <= 3 * limit or len(payload) % 3):
+                raise game_names.SourceError("invalid PNG palette")
+            palette_entries = len(payload) // 3
+        elif kind == b"tRNS":
+            if seen_transparency or seen_data:
+                raise game_names.SourceError("invalid PNG tRNS order")
+            if color_type == 3:
+                valid_length = 0 < len(payload) <= palette_entries
+            else:
+                valid_length = len(payload) == {0: 2, 2: 6}.get(color_type)
+            if not valid_length:
+                raise game_names.SourceError("invalid PNG tRNS for its color type or palette")
+            seen_transparency = True
+        elif kind == b"IEND":
+            _check_png_pixels(compressed, _png_scanline_groups(width, height, channels * depth, interlace))
+            return width, height
+        elif kind[:1].isupper():
+            raise game_names.SourceError("unexpected PNG critical chunk: %s" % kind.decode("ascii"))
+        elif seen_data:
+            data_ended = True
+    raise game_names.SourceError("missing or truncated PNG IEND")
 
 
 def with_icons(rows, icons):
@@ -398,66 +503,13 @@ def print_table(rows, out=None):
         wrapper.detach()
 
 
-def _staged(directory, prefix, suffix, data):
-    """A new temporary file in ``directory`` holding ``data``; its path. Its name starts with a dot,
-    so it never looks like an icon or the manifest."""
-    handle, temporary = tempfile.mkstemp(prefix=prefix, suffix=suffix, dir=directory)
-    try:
-        with os.fdopen(handle, "wb") as stream:
-            stream.write(data)
-    except BaseException:
-        os.remove(temporary)
-        raise
-    return temporary
-
-
-def _swap_in(staged):
-    """Replace each target of ``staged`` ((temporary, target) pairs) by its temporary file, all or
-    none: the old content of every target is first copied beside it, and when one replacement
-    fails, the targets already replaced get their old content back (a target that did not exist
-    before is removed) before the error is raised again. A restore that fails too is named in a
-    SourceError raised from the original error; running the generator again then rewrites every
-    file. The temporary files and copies are gone afterwards either way."""
-    backups = []
-    done = []
-    try:
-        for _, target in staged:
-            backup = None
-            if os.path.exists(target):
-                with open(target, "rb") as stream:
-                    backup = _staged(os.path.dirname(target), ".old_", os.path.splitext(target)[1], stream.read())
-            backups.append(backup)
-        try:
-            for (temporary, target), backup in zip(staged, backups):
-                os.replace(temporary, target)
-                done.append((target, backup))
-        except OSError as error:
-            failed = []
-            for target, backup in reversed(done):
-                try:
-                    if backup is None:
-                        os.remove(target)
-                    else:
-                        os.replace(backup, target)
-                except OSError:
-                    failed.append(target)
-            if failed:
-                raise game_names.SourceError(
-                    "could not put back the old content of %s; run the generator again" % ", ".join(failed)) from error
-            raise
-    finally:
-        for path in [temporary for temporary, _ in staged] + [backup for backup in backups if backup]:
-            if os.path.exists(path):
-                os.remove(path)
-
-
 def write_outputs(icon_root, header, rows, icons):
     """Write the icons and the manifest; stale icon_*.png files go. Returns the manifest path.
 
     Called only once every download has succeeded. The manifest is checked to parse back to the
     same document. Every file is first written in full beside its target, so a failure while
     writing (a full disk) leaves the old icons and manifest as they were; then the icons and the
-    manifest replace their old copies together (_swap_in: a failure part way puts the replaced
+    manifest replace their old copies together (a failure part way puts the replaced
     files back), and only then are stale icons deleted, so the manifest never names an icon that is
     gone (audit 2026-12-06, N3-4 and RV-T5).
     """
@@ -465,21 +517,13 @@ def write_outputs(icon_root, header, rows, icons):
     if json.loads(text) != dict(header, rows=rows):
         raise game_names.SourceError("the rendered manifest does not read back as written")
     icon_dir = os.path.join(icon_root, ICON_DIR_NAME)
-    os.makedirs(icon_dir, exist_ok=True)
     manifest = os.path.join(icon_root, MANIFEST_NAME)
-    staged = []
-    try:
-        for icon_id, body in icons.items():
-            staged.append((_staged(icon_dir, ".icon_%d." % icon_id, ".png", body),
-                           os.path.join(icon_dir, "icon_%d.png" % icon_id)))
-        staged.append((_staged(icon_root, ".statuses.", ".json", text.encode("utf-8")), manifest))
-    except BaseException:
-        for temporary, _ in staged:
-            os.remove(temporary)
-        raise
-    _swap_in(staged)
-    keep = {"icon_%d.png" % icon_id for icon_id in icons}
+    icon_files = {"icon_%d.png" % icon_id: body for icon_id, body in icons.items()}
+    files = {os.path.join(icon_dir, name): body for name, body in icon_files.items()}
+    files[manifest] = text.encode("utf-8")
+    os.makedirs(icon_dir, exist_ok=True)
+    output_files.write_files(files)
     for name in os.listdir(icon_dir):
-        if re.fullmatch(r"icon_\d+\.png", name) and name not in keep:
+        if re.fullmatch(r"icon_\d+\.png", name) and name not in icon_files:
             os.remove(os.path.join(icon_dir, name))
     return manifest

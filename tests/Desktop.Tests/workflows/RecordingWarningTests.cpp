@@ -312,9 +312,9 @@ private slots:
         if (transition == QLatin1String("disconnected")) {
             backend.reconnect(false);
         } else {
-            if (transition == QLatin1String("status-unavailable"))
+            if (transition == QLatin1String("status-unavailable")) {
                 backend.statusFails = true;
-            else if (transition == QLatin1String("choosing-game")) {
+            } else if (transition == QLatin1String("choosing-game")) {
                 backend.capture["game_selection_required"] = true;
                 backend.capture["game_processes"] = QJsonArray{QJsonObject{{"process_id", 456}}};
             } else {

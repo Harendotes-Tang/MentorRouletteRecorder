@@ -160,8 +160,10 @@ void OfflineOcrEngine::startNext()
     QImageReader reader(m_files[m_index]);
     reader.setAutoTransform(true);
     const QImage image = reader.read();
-    const QString input = m_work->filePath(QStringLiteral("input.png"));
-    if (image.isNull() || !image.save(input, "PNG")) {
+    const QString input = OcrImageSnapshot::pngPath(*m_work);
+    if (image.isNull() || static_cast<qint64>(image.width()) * image.height() > MaxPixels
+        || !image.save(input, "PNG")
+        || QFileInfo(input).size() > (MaxPixels * 4) + (qint64{1024} * 1024)) {
         stopWithError(tr("无法读取图片或保存识别用的副本：%1。请重新保存图片，并检查临时目录是否可写。").arg(currentFile()));
         return;
     }
@@ -270,9 +272,12 @@ void OfflineOcrEngine::finishImage(const QByteArray &tsv)
     const QString sourcePath = m_files[m_index];
     ++m_index;
     m_imageSize = {};
+    // Keep only the worker input for the preview. The worker and its result file are finished.
+    QFile::remove(m_outputFile);
     m_outputFile.clear();
-    m_work.reset();
-    Q_EMIT imageRecognized(sourcePath, tsv);
+    const qint64 byteCount = QFileInfo(OcrImageSnapshot::pngPath(*m_work)).size();
+    const OcrImageSnapshot snapshot(std::move(m_work), byteCount);
+    Q_EMIT imageRecognized(sourcePath, tsv, snapshot);
     if (!m_busy || generation != m_generation)
         return;
     Q_EMIT changed();

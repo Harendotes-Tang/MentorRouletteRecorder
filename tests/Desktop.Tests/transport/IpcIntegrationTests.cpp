@@ -379,7 +379,8 @@ void IpcIntegrationTests::queryRunsHonoursFilterAndPaging()
     filter.insert(QStringLiteral("result"), QJsonArray{QStringLiteral("LEFT_OR_ABANDONED")});
     const Outcome left = await(m_backend->queryRuns(filter, 1, 10, sort));
     QVERIFY(left.ok);
-    for (const QVariant &row : left.payload.value(QStringLiteral("items")).toList()) {
+    const QVariantList leftItems = left.payload.value(QStringLiteral("items")).toList();
+    for (const QVariant &row : leftItems) {
         QCOMPARE(row.toMap().value(QStringLiteral("result")).toString(),
                  QStringLiteral("LEFT_OR_ABANDONED"));
     }
@@ -632,12 +633,14 @@ void IpcIntegrationTests::exportDiagnosticsReportWritesASanitizedFile()
 
     // This is the one file the project invites a user to hand to a stranger.
     const QString text = QString::fromUtf8(bytes);
-    QVERIFY(!QRegularExpression(QStringLiteral("\\b\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\b"))
-                 .match(text)
-                 .hasMatch());
-    QVERIFY(!QRegularExpression(QStringLiteral("[A-Za-z]:\\\\")).match(text).hasMatch());
-    QVERIFY(!QRegularExpression(QStringLiteral("\\bS-1-\\d+(?:-\\d+)+\\b")).match(text).hasMatch());
-    QVERIFY(!QRegularExpression(QStringLiteral("[0-9a-fA-F]{16,}")).match(text).hasMatch());
+    static const QRegularExpression ipAddress(QStringLiteral("\\b\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\b"));
+    static const QRegularExpression drivePath(QStringLiteral("[A-Za-z]:\\\\"));
+    static const QRegularExpression windowsSid(QStringLiteral("\\bS-1-\\d+(?:-\\d+)+\\b"));
+    static const QRegularExpression longHex(QStringLiteral("[0-9a-fA-F]{16,}"));
+    QVERIFY(!ipAddress.match(text).hasMatch());
+    QVERIFY(!drivePath.match(text).hasMatch());
+    QVERIFY(!windowsSid.match(text).hasMatch());
+    QVERIFY(!longHex.match(text).hasMatch());
 
     // A network destination is refused before any file operation.
     const QString forbidden =
@@ -861,7 +864,8 @@ void IpcIntegrationTests::personalImportPreviewCommitRetryAndCompletion()
     const auto unknownBefore = await(m_backend->getDashboardStats({{QStringLiteral("region"), QStringLiteral("UNKNOWN")}}));
     QVERIFY(unknownBefore.ok);
     const auto achievement = [](const Outcome &snapshot, const QString &region) {
-        for (const QVariant &value : snapshot.payload.value(QStringLiteral("achievements")).toList()) {
+        const QVariantList achievements = snapshot.payload.value(QStringLiteral("achievements")).toList();
+        for (const QVariant &value : achievements) {
             const QVariantMap entry = value.toMap();
             if (entry.value(QStringLiteral("region")).toString() == region)
                 return entry;
@@ -958,7 +962,7 @@ void IpcIntegrationTests::personalImportPreviewCommitRetryAndCompletion()
 
     const auto duplicate = await(m_backend->request(QStringLiteral("PreviewRunImport"), source));
     QVERIFY(duplicate.ok);
-    QCOMPARE(duplicate.payload.value(QStringLiteral("rows")).toList().front().toMap().value(QStringLiteral("status")).toString(), QStringLiteral("duplicate"));
+    QCOMPARE(duplicate.payload.value(QStringLiteral("rows")).toList().constFirst().toMap().value(QStringLiteral("status")).toString(), QStringLiteral("duplicate"));
     QJsonObject conflicting = candidate;
     conflicting.insert(QStringLiteral("run_id"), run.value(QStringLiteral("run_id")).toString());
     conflicting.insert(QStringLiteral("reflection_text"), QString::fromUtf8("同编号的另一段正文"));
@@ -966,7 +970,7 @@ void IpcIntegrationTests::personalImportPreviewCommitRetryAndCompletion()
     conflictSource.insert(QStringLiteral("rows"), QJsonArray{conflicting});
     const auto conflict = await(m_backend->request(QStringLiteral("PreviewRunImport"), conflictSource));
     QVERIFY(conflict.ok);
-    const auto conflictRow = conflict.payload.value(QStringLiteral("rows")).toList().front().toMap();
+    const auto conflictRow = conflict.payload.value(QStringLiteral("rows")).toList().constFirst().toMap();
     QCOMPARE(conflictRow.value(QStringLiteral("status")).toString(), QStringLiteral("conflict"));
     const auto kept = await(m_backend->queryRuns(filter, 1, 10));
     QCOMPARE(kept.payload.value(QStringLiteral("items")), history.payload.value(QStringLiteral("items")));

@@ -477,7 +477,7 @@ void AchievementProgressTests::failedScopeReadNeverRetainsAnotherRegionsCounts()
     QCOMPARE(stats.completedLast7Days(), 0);
     QVERIFY(stats.trendBuckets().isEmpty());
     QCOMPARE(stats.achievements().size(), 1);
-    QCOMPARE(stats.achievements().first().toMap().value(QStringLiteral("region")).toString(), QStringLiteral("TC"));
+    QCOMPARE(stats.achievements().constFirst().toMap().value(QStringLiteral("region")).toString(), QStringLiteral("TC"));
 }
 
 void AchievementProgressTests::regionalGoalReadUsesTheRunsRegion()

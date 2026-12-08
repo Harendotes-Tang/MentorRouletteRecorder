@@ -22,11 +22,13 @@ python tools/duty-data-generator/test_generate.py            # 离线单元测�
 | `--raw-dir <dir>` | 临时目录 | 原始下载的存放位置，不进入仓库：指向仓库目录或其子目录时直接拒绝运行（退出码 2）；未指定时在系统临时目录（`TMP` / `TEMP`）下新建，临时目录本身位于仓库内时同样拒绝运行。`--dry-run` 时不保存原始下载 |
 | `--dry-run` | 关 | 抓取并打印统计，**不写任何文件**：不写输出、不保存原始下载、不创建临时目录 |
 | `--game-version <key>` | XIVAPI 当前版本 | 将每一页请求固定到该游戏版本，即 `provenance.xivapi_game_version` 记录的键。无论是否指定，`ContentFinderCondition` 的每一页都必须报告同一个游戏版本：某页未报告版本、与指定的版本不同或与第 1 页不同时，生成器报错退出（退出码 1），不写任何文件 |
-| `--add-party-size <file>…` | — | 不生成新版本，只为这些已有文件逐行补写 `party_size`（置于 `level` 之后），行顺序与其余字段逐字不变；按各文件记录的 `xivapi_game_version` 抓取，来源记入 `provenance.party_size`。任一步骤失败均不写文件 |
+| `--add-party-size <file>…` | — | 为已有的 `CN` 和 `GLOBAL` 目录逐行补写 `party_size`（置于 `level` 之后），保留行顺序与其余字段；按各文件记录的 `xivapi_game_version` 抓取，来源记入 `provenance.party_size`。联网前检查所有输入的 `region`，包含 TC 文件的批次会退出。TC 队伍人数由 `--tc-catalogues` 从繁中服来源生成 |
 | `--add-name-preferences <file>…` | — | 按文件原有游戏版本复核显式规则，只为经审计的编号补 `preferred_for_name_matching: true`，来源记入 `provenance.name_matching`；不抓取当前中文名称，不改旧来源、字段或顺序。拒绝覆盖游戏版本；校验失败不写任何文件。与其他生成／补写模式分开运行。繁中服文件（`region` 为 `TC`）不经 XIVAPI，离线按该文件自身的行复核同一规则（见「繁中服目录」）；对它指定 `--game-version` 即拒绝运行 |
 
 一次运行**同时**写出 `global.<version>.json` 与 `cn.<version>.json`。
 两者共用同一次 XIVAPI 抓取，仅名称所用的列不同。
+普通生成、繁中服生成及批量补写都在文件完整写入同目录的临时文件后才替换目标。
+替换其中一份失败时，恢复已经替换的文件。恢复也失败时，错误消息会列出对应文件及可用备份。
 
 ## 数据来源与字段
 
@@ -170,13 +172,13 @@ python tools/duty-data-generator/test_generate_status_icons.py          # 含 --
 
 - 英文与日文名称、图标编号与 `_hr1.tex` 路径取自 XIVAPI v2 的 `Status` 表（`language=en` / `language=ja`），每页固定到同一游戏版本；
 - 简体中文与繁体中文名称取自 `ffxiv-datamining-cn` 与 `ffxiv-datamining-tc` 的 `Status.csv`，各固定为运行时解析出的提交；繁中客户端缺少的状态以 OpenCC `s2twp` 由简体中文转换，并在该行记为 `zh_hant_source: opencc`；
-- 图标取自 XIVAPI 的 `api/asset`（`format=png`，同一游戏版本），`statuses.json` 记录每个文件的尺寸、字节数与 SHA-256。
+- 图标取自 XIVAPI 的 `api/asset`（`format=png`，同一游戏版本）。单个响应最多 16 MiB，PNG 的宽高各最多 1024 像素。生成器先验证数据块、校验和、结束标记和完整的压缩像素流，再写入图标并在 `statuses.json` 记录尺寸、字节数与 SHA-256。
 
 `statuses.json` 位于 `src/` 下，静态边界检查不允许其中出现 GitHub API 与原始内容主机名（NET-007），因此它只记录两个 CSV 的仓库、提交、客户端版本与 SHA-256，不记录请求地址。
 联网与 URL 构造只在 `generate.py` 中；`status_icons.py` 不联网，负责挑选、合并名称与写出。全部下载成功后才写文件：每个文件先完整写到目标旁的临时文件，
 全部写好后，先把每个将被替换的原有文件复制一份在旁，再逐个替换（清单最后）；某一个替换失败时，已替换的文件改回原有内容
 （原先没有的图标删去），然后才报告错误；全部替换成功后才删去不再使用的 `icon_*.png`。因此写出或替换中途失败时原有的图标与清单保持不变；
-连改回也失败时（文件被其他程序占用），错误中列出未能改回的文件，重新运行即可全部重写；`--raw-dir`、`--dry-run` 的规则与其他模式相同，`--out-dir` 在本模式下默认为 `src/Desktop/resources/icons`。
+恢复也失败时（例如文件被其他程序占用），错误会列出未能恢复的文件及可用备份，备份保留在目标目录。`--raw-dir`、`--dry-run` 的规则与其他模式相同，`--out-dir` 在本模式下默认为 `src/Desktop/resources/icons`。
 图标与名称的版权说明见 [`../../src/Desktop/resources/icons/LICENSE-NOTE.md`](../../src/Desktop/resources/icons/LICENSE-NOTE.md)。
 
 ## 输出

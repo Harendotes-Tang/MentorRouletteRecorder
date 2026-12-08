@@ -428,7 +428,7 @@ QVariantList RecoveryController::items() const
         if (!ids.contains(it.key()))
             ids.append(it.key());
     QVariantList result;
-    for (const QString &id : ids) {
+    for (const QString &id : std::as_const(ids)) {
         const QVariantMap entry = m_entries.value(id);
         const bool needsResult = m_pending.contains(id) || entry.value(QStringLiteral("result")).toBool();
         const bool needsReflection = entry.value(QStringLiteral("reflection")).toBool();

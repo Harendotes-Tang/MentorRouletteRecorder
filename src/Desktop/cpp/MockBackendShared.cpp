@@ -419,7 +419,8 @@ QJsonObject MockBackend::calibrationEvidence(const QString &messageType, const Q
     // Every fixture candidate is the committed test vector, whether or not its row names
     // the full identity (code_sha256 is optional on the wire).
     QStringList candidates;
-    for (const auto &candidate : candidatesFor(m_sharedState)) {
+    const QJsonArray sharedCandidates = candidatesFor(m_sharedState);
+    for (const auto &candidate : sharedCandidates) {
         const QJsonValue identity = candidate.toObject().value(QStringLiteral("code_sha256"));
         candidates.append(identity.isString() ? identity.toString() : QLatin1String(kVectorSha256));
     }

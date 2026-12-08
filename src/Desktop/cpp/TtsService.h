@@ -171,6 +171,8 @@ public:
     /// in deliver() exists to prevent. \a state is a QTextToSpeech::State.
     static bool voiceApplicableInState(int state);
 
+    Q_INVOKABLE bool languageVoiceMissing() const;
+
 public Q_SLOTS:
     /// Speak \a text verbatim. No-op when TTS is off or unavailable.
     void speak(const QString &text);
@@ -209,8 +211,6 @@ public Q_SLOTS:
     Q_INVOKABLE void setVoice(const QString &id);
     /// Windows 设置 › 时间和语言 › 语音, where a voice for another language is added.
     Q_INVOKABLE void openSpeechSettings();
-
-    bool languageVoiceMissing() const;
 
 Q_SIGNALS:
     void availabilityChanged();

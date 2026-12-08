@@ -67,7 +67,8 @@ QString gateOf(const QVariantList &candidates)
             continue;
         ++considered;
         QString gate;
-        for (const auto &criterion : candidate.value(QStringLiteral("criteria")).toList()) {
+        const QVariantList criteria = candidate.value(QStringLiteral("criteria")).toList();
+        for (const auto &criterion : criteria) {
             const QVariantMap row = criterion.toMap();
             if (row.value(QStringLiteral("message")).toString() == QLatin1String("CONTENT_FINDER_POP"))
                 gate = row.value(QStringLiteral("gate")).toString();
@@ -168,7 +169,7 @@ void SharedCalibrationController::refreshFromCaptureStatus(const QVariantMap &ca
 
     if (next == m_inputs)
         return;
-    m_inputs = next;
+    m_inputs = std::move(next);
     Q_EMIT changed();
 }
 

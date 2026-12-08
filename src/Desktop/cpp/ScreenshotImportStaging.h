@@ -1,5 +1,8 @@
 #pragma once
 
+#include "OcrImageSnapshot.h"
+
+#include <QHash>
 #include <QJsonArray>
 #include <QSet>
 #include <QStringList>
@@ -12,6 +15,7 @@ struct ScreenshotImportBatch
     QStringList images;
     QJsonArray candidates;
     QVariantList evidence;
+    QHash<QString, OcrImageSnapshot> snapshots;
 };
 
 enum class ScreenshotSelectionFailure : quint8 { None, AlreadyAccepted, RepeatedSelection, TooMany };
@@ -34,8 +38,9 @@ public:
     bool active() const { return !m_pending.images.isEmpty(); }
     qsizetype candidateCount() const { return m_pending.candidates.size(); }
     const QStringList &images() const { return m_pending.images; }
+    const QHash<QString, OcrImageSnapshot> &snapshots() const { return m_pending.snapshots; }
     void begin(QStringList images, QString previousPhase);
-    void append(const QJsonArray &candidates, const QVariantList &evidence);
+    void append(const ScreenshotImportBatch &batch);
     QJsonArray mergedCandidates(const QJsonArray &accepted) const;
     ScreenshotImportBatch take();
     QString discard();

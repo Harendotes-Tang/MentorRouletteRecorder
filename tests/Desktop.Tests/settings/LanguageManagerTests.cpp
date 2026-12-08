@@ -52,7 +52,8 @@ QStringList glyphFaces(const QString &family, const QString &text)
     layout.createLine();
     layout.endLayout();
     QStringList faces;
-    for (const QGlyphRun &run : layout.glyphRuns())
+    const QList<QGlyphRun> runs = layout.glyphRuns();
+    for (const QGlyphRun &run : runs)
         faces.append(run.rawFont().familyName().toLower());
     return faces;
 }
@@ -70,7 +71,8 @@ QList<QPointF> latinGlyphs(const QString &family, const QString &text)
     if (runs.size() != 1)
         return {};
     QList<QPointF> glyphs = runs.constFirst().positions();
-    for (const quint32 index : runs.constFirst().glyphIndexes())
+    const QList<quint32> indexes = runs.constFirst().glyphIndexes();
+    for (const quint32 index : indexes)
         glyphs.append(QPointF(index, 0));
     return glyphs;
 }
@@ -171,7 +173,8 @@ private Q_SLOTS:
     void installerLanguageSeedsFirstSettings_data()
     {
         QTest::addColumn<QString>("code");
-        for (const QString &code : mr::LanguageManager::supportedCodes())
+        const QStringList codes = mr::LanguageManager::supportedCodes();
+        for (const QString &code : codes)
             QTest::newRow(qPrintable(code)) << code;
     }
 
@@ -492,7 +495,8 @@ Window {
                 QVERIFY(QTest::qWaitFor([&] { return !frames.isEmpty(); }));
                 QQuickItem *label = nullptr;
                 int checked = 0;
-                for (auto *item : navigation->findChildren<QQuickItem *>()) {
+                const QList<QQuickItem *> items = navigation->findChildren<QQuickItem *>();
+                for (auto *item : items) {
                     const QString text = item->property("text").toString();
                     if (text != navigation->property("label").toString()
                         && text != navigation->property("sub").toString())
@@ -537,7 +541,8 @@ Window {
     void speechSettingsArePerLanguage()
     {
         QSettings raw(mr::AppSettings::filePath(), QSettings::IniFormat);
-        for (const QString &key : raw.allKeys()) {
+        const QStringList keys = raw.allKeys();
+        for (const QString &key : keys) {
             if (key.startsWith(QLatin1String("tts/")))
                 raw.remove(key);
         }

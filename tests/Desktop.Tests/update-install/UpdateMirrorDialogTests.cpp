@@ -276,7 +276,11 @@ private Q_SLOTS:
         QCOMPARE(toasts.size(), expired ? 1 : 0);
         if (expired)
             QVERIFY(toasts.constFirst().constFirst().toString().contains(QStringLiteral("GitHub 的下载已经结束")));
-        const int expectedChoices = retry ? 2 : (action == QLatin1String("finished") ? 0 : 1);
+        int expectedChoices = 1;
+        if (retry)
+            expectedChoices = 2;
+        else if (action == QLatin1String("finished"))
+            expectedChoices = 0;
         QCOMPARE(shell.backend.choices.size(), expectedChoices);
     }
 };

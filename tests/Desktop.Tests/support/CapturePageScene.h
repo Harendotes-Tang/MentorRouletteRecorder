@@ -35,7 +35,8 @@ namespace {
     const QVariant text = item->property("text");
     if (text.isValid() && !text.toString().isEmpty())
         texts.append(text.toString());
-    for (auto *child : item->childItems())
+    const auto children = item->childItems();
+    for (auto *child : children)
         collectVisibleText(child, texts);
 }
 

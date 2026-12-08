@@ -154,7 +154,7 @@ void StatisticsController::renameCharacterProfile(int profileId, const QString &
     // with the Collector's own sentence.
     watchProfileRequest(QStringLiteral("rename"),
                         m_backend->updateCharacterProfile(profileId,
-                                                          displayName.isNull() ? QStringLiteral("") : displayName,
+                                                          displayName.isNull() ? QLatin1String("") : displayName,
                                                           false, ipc::newRequestId()));
 }
 

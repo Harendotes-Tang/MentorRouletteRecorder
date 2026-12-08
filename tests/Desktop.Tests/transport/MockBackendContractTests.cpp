@@ -51,7 +51,7 @@ QString refusalKey(mr::MockBackend &backend, const QString &type, const QJsonObj
         if (reply) key = reply->errorRef().toMap().value(QStringLiteral("key")).toString();
         done = true;
     });
-    QTest::qWaitFor([&] { return done; }, 3000);
+    static_cast<void>(QTest::qWaitFor([&] { return done; }, 3000));
     return key;
 }
 
@@ -66,14 +66,15 @@ QSet<QString> declaredProperties(const char *name)
                                  .value(QStringLiteral("$defs")).toObject()
                                  .value(QLatin1String(name)).toObject()
                                  .value(QStringLiteral("properties")).toObject().keys();
-    return QSet<QString>(keys.cbegin(), keys.cend());
+    return {keys.cbegin(), keys.cend()};
 }
 
 /// The keys of \a object that \a declared does not hold, sorted.
 QStringList undeclaredKeys(const QJsonObject &object, const QSet<QString> &declared)
 {
     QStringList extra;
-    for (const QString &key : object.keys())
+    const QStringList keys = object.keys();
+    for (const QString &key : keys)
         if (!declared.contains(key))
             extra.append(key);
     return extra;
@@ -129,7 +130,8 @@ QJsonArray localRows(mr::MockBackend &backend)
 
 QJsonObject localRow(mr::MockBackend &backend, const QString &id)
 {
-    for (const auto &row : localRows(backend))
+    const auto rows = localRows(backend);
+    for (const auto &row : rows)
         if (row.toObject().value(QStringLiteral("content")).toObject().value(QStringLiteral("id")).toString() == id)
             return row.toObject();
     return {};
@@ -192,10 +194,12 @@ private Q_SLOTS:
         QVERIFY(declared.contains(QStringLiteral("run_id")));
         const auto onlyDeclared = [&declared](const QJsonArray &runs) {
             QStringList extra;
-            for (const auto &run : runs)
-                for (const QString &key : undeclaredKeys(run.toObject(), declared))
+            for (const auto &run : runs) {
+                const QStringList undeclared = undeclaredKeys(run.toObject(), declared);
+                for (const QString &key : undeclared)
                     if (!extra.contains(key))
                         extra.append(key);
+            }
             return extra.join(u',');
         };
         const QJsonArray seeded = everyListedRun(backend);
@@ -250,7 +254,8 @@ private Q_SLOTS:
             return answer.ok ? answer.payload.value(QStringLiteral("trend")).toObject() : QJsonObject();
         };
         const auto bucketOn = [](const QJsonObject &series, const QString &key, const QString &value) {
-            for (const auto &bucket : series.value(QStringLiteral("buckets")).toArray())
+            const QJsonArray buckets = series.value(QStringLiteral("buckets")).toArray();
+            for (const auto &bucket : buckets)
                 if (bucket.toObject().value(key).toString() == value)
                     return bucket.toObject();
             return QJsonObject();
@@ -261,13 +266,15 @@ private Q_SLOTS:
         QVERIFY(!bucketOn(utc, QStringLiteral("start_utc"), QStringLiteral("2026-09-01T00:00:00.000Z")).isEmpty());
         QCOMPARE(bucketOn(utc, QStringLiteral("start_utc"), QStringLiteral("2026-09-01T00:00:00.000Z"))
                      .value(QStringLiteral("completed_count")).toInt(), 1);
-        for (const auto &bucket : utc.value(QStringLiteral("buckets")).toArray())
+        const QJsonArray utcBuckets = utc.value(QStringLiteral("buckets")).toArray();
+        for (const auto &bucket : utcBuckets)
             QVERIFY(!bucket.toObject().contains(QStringLiteral("start_day")));
 
         const QJsonObject display = trend(QJsonValue(QJsonValue::Null));
         QCOMPARE(display.value(QStringLiteral("buckets")).toArray().size(), 30);
         QVERIFY(!display.contains(QStringLiteral("time_zone_unresolved")));
-        for (const auto &value : display.value(QStringLiteral("buckets")).toArray()) {
+        const QJsonArray displayBuckets = display.value(QStringLiteral("buckets")).toArray();
+        for (const auto &value : displayBuckets) {
             const QJsonObject bucket = value.toObject();
             const QDate day = QDate::fromString(bucket.value(QStringLiteral("start_day")).toString(), Qt::ISODate);
             QVERIFY(day.isValid());
@@ -425,7 +432,7 @@ private Q_SLOTS:
         const QJsonObject macro = draft(301, QStringLiteral("macro"), QStringLiteral("Imported"), QStringLiteral("/p hi"));
         QJsonObject reminder = draft(302, QStringLiteral("reminder"), QStringLiteral("Linked"), QStringLiteral("text"));
         reminder.insert(QStringLiteral("links"), QJsonArray{entryId(301)});
-        const int before = localRows(backend).size();
+        const qsizetype before = localRows(backend).size();
         QCOMPARE(communityStatus(backend, QStringLiteral("import_file"), {{QStringLiteral("file"), file({row(macro), row(reminder)})}}),
                  QStringLiteral("installed"));
         const QJsonArray after = localRows(backend);
@@ -497,7 +504,7 @@ private Q_SLOTS:
                      QStringLiteral("review_queued"));
             QCOMPARE(communityStatus(backend, QStringLiteral("review_run"), {{QStringLiteral("workflow_run_id"), 5'000'000'012.0}}),
                      QStringLiteral("review_succeeded"));
-            const int before = localRows(backend).size();
+            const qsizetype before = localRows(backend).size();
             QCOMPARE(communityStatus(backend, QStringLiteral("apply"),
                                      {{QStringLiteral("id"), reminder},
                                       {QStringLiteral("revision"), localRow(backend, reminder).value(QStringLiteral("revision")).toInt()},

@@ -45,6 +45,7 @@ private Q_SLOTS:
     void aJobOfferedOnlyWhileTickedKeepsItsRowWhenUnticked();
     void sharedTextShowsItsMarkupAsWritten();
     void statusCatalogOffersOnlyTheIconsAtHand();
+    void reminderFormInsertsStatusesAndPreviewsTheirIcons();
     void emptySnapshotMarksInstalledSourceRemoved();
     void reopeningKeepsTheActiveRefresh();
     void changedLocalPageIsReadAgainFromTheStart();
@@ -66,7 +67,8 @@ QList<QQuickItem *> visibleNamed(QQuickItem *root, const QString &name)
     QList<QQuickItem *> out;
     if (!root || !root->isVisible()) return out;
     if (root->objectName() == name) out << root;
-    for (QQuickItem *child : root->childItems())
+    const QList<QQuickItem *> children = root->childItems();
+    for (QQuickItem *child : children)
         out << visibleNamed(child, name);
     return out;
 }
@@ -97,7 +99,8 @@ void DutyCommunityLibraryTests::communityPublicLibraryFoldsAndFilters()
         publicEntry(205, "reminder", "/p 辛苦了嗷♡ <se.2>\n/p 下次见", "", 0)});
     const auto listed = [&] {
         QStringList out;
-        for (const QVariant &entry : qmlList(dialog->property("listRows")))
+        const QVariantList rows = qmlList(dialog->property("listRows"));
+        for (const QVariant &entry : rows)
             out << entry.toMap().value(QStringLiteral("row")).toMap().value(QStringLiteral("content")).toMap()
                        .value(QStringLiteral("id")).toString();
         return out;
@@ -182,7 +185,8 @@ void DutyCommunityLibraryTests::communityPublicLibraryFoldsAndFilters()
     QVERIFY(QMetaObject::invokeMethod(jobFilter, "listed", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, QString()),
                                       Q_ARG(QVariant, jobFilter->property("selection")), Q_ARG(QVariant, QVariant(many))));
     QStringList values;
-    for (const QVariant &option : qmlMap(shown).value(QStringLiteral("rows")).toList())
+    const QVariantList options = qmlMap(shown).value(QStringLiteral("rows")).toList();
+    for (const QVariant &option : options)
         values << option.toMap().value(QStringLiteral("value")).toString();
     QCOMPARE(values.size(), 13);
     QCOMPARE(values.last(), QStringLiteral("J14"));
@@ -235,6 +239,8 @@ void DutyCommunityLibraryTests::reopeningKeepsTheActiveRefresh()
     QTRY_COMPARE(rowIds(dialog->property("publicRows")), QStringList{row.value(QStringLiteral("id")).toString()});
     QVERIFY(!dialog->property("refreshing").toBool());
     QTRY_VERIFY(!spin->property("running").toBool());
+    // It finishes the turn it is in before standing still (AppButton.busyShown).
+    QTRY_VERIFY(!spin->property("settling").toBool());
     auto *icon = refresh->findChild<QQuickItem *>(QStringLiteral("buttonIcon"));
     QVERIFY(icon);
     QCOMPARE(icon->rotation(), 0);
@@ -308,9 +314,12 @@ void DutyCommunityLibraryTests::sharedLibraryShowsLikesAndSortsByThem()
     QQuickItem *content = scene.mainWindow()->contentItem();
     QTRY_VERIFY(!visibleNamed(content, QStringLiteral("dutyCommunityRowLikes")).isEmpty());
     QStringList counts;
-    for (QQuickItem *likes : visibleNamed(content, QStringLiteral("dutyCommunityRowLikes")))
-        for (QQuickItem *child : likes->childItems())
+    const QList<QQuickItem *> likeRows = visibleNamed(content, QStringLiteral("dutyCommunityRowLikes"));
+    for (QQuickItem *likes : likeRows) {
+        const QList<QQuickItem *> children = likes->childItems();
+        for (QQuickItem *child : children)
             if (child->inherits("QQuickText")) counts << child->property("text").toString();
+    }
     QVERIFY2(counts.contains(QStringLiteral("27")) && counts.contains(QStringLiteral("0")), qPrintable(counts.join(u',')));
     QCOMPARE(visibleNamed(content, QStringLiteral("dutyCommunityRowLikes")).size(),
              qmlList(dialog->property("listRows")).size() - 1);
@@ -318,7 +327,8 @@ void DutyCommunityLibraryTests::sharedLibraryShowsLikesAndSortsByThem()
     // 点赞最多: 105 (27), 101 (12), 102 (3) in that order, the entry without a count last.
     QVERIFY(QMetaObject::invokeMethod(dialog, "setSort", Q_ARG(QVariant, QStringLiteral("likes"))));
     QStringList order;
-    for (const QVariant &entry : qmlList(dialog->property("listRows")))
+    const QVariantList sortedRows = qmlList(dialog->property("listRows"));
+    for (const QVariant &entry : sortedRows)
         order << entry.toMap().value(QStringLiteral("row")).toMap().value(QStringLiteral("content")).toMap()
                      .value(QStringLiteral("id")).toString();
     QVERIFY2(order.indexOf(mockId(105)) == 0 && order.indexOf(mockId(101)) < order.indexOf(mockId(102))
@@ -450,7 +460,7 @@ void DutyCommunityLibraryTests::maintainerReviewUsesThePublishedSnapshot()
     QTRY_COMPARE(review->property("filter").toString(), QStringLiteral("verified"));
     const auto verified = qmlList(review->property("rows"));
     QCOMPARE(verified.size(), 2);
-    const auto updated = std::find_if(verified.cbegin(), verified.cend(), [&id](const QVariant &item) {
+    const auto updated = std::ranges::find_if(verified, [&id](const QVariant &item) {
         return item.toMap().value(QStringLiteral("id")).toString() == id;
     });
     QVERIFY(updated != verified.cend());
@@ -513,7 +523,8 @@ void DutyCommunityLibraryTests::aFinishedReviewLeavesTheListBeforeTheLibraryShow
     review->setProperty("filter", QStringLiteral("verified"));
     const auto ids = [&] {
         QStringList out;
-        for (const QVariant &item : qmlList(review->property("rows")))
+        const QVariantList rows = qmlList(review->property("rows"));
+        for (const QVariant &item : rows)
             out << item.toMap().value(QStringLiteral("id")).toString();
         return out;
     };
@@ -577,7 +588,8 @@ void DutyCommunityLibraryTests::aSettledReviewIsNotSentAgainFromTheOldSnapshot()
     review->setProperty("filter", QStringLiteral("verified"));
     const auto ids = [&] {
         QStringList out;
-        for (const QVariant &item : qmlList(review->property("rows")))
+        const QVariantList rows = qmlList(review->property("rows"));
+        for (const QVariant &item : rows)
             out << item.toMap().value(QStringLiteral("id")).toString();
         return out;
     };
@@ -648,7 +660,8 @@ void DutyCommunityLibraryTests::sharedTextShowsItsMarkupAsWritten()
     QQuickItem *window = scene.mainWindow()->contentItem();
     QTRY_COMPARE(visibleNamed(window, QStringLiteral("dutyCommunityRowTitle")).size(), 2);
     for (const char *name : {"dutyCommunityRowTitle", "dutyCommunityRowSub"}) {
-        for (QQuickItem *line : visibleNamed(window, QString::fromLatin1(name))) {
+        const QList<QQuickItem *> lines = visibleNamed(window, QString::fromLatin1(name));
+        for (QQuickItem *line : lines) {
             const QString text = line->property("text").toString();
             QVERIFY2(!text.contains(QStringLiteral("<img")) && !text.contains(QStringLiteral("<a ")), qPrintable(text));
             QVERIFY2(QLatin1String(name) != QLatin1String("dutyCommunityRowTitle") || text.startsWith(shownMarkup),
@@ -658,8 +671,11 @@ void DutyCommunityLibraryTests::sharedTextShowsItsMarkupAsWritten()
 
     QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, mockId(221))));
     QQuickItem *detail = nullptr;
-    QTRY_VERIFY((detail = scene.item(QStringLiteral("dutyCommunityDetail"), true)) != nullptr
-                && dialog->property("currentId").toString() == mockId(221));
+    const auto findDetail = [&] {
+        detail = scene.item(QStringLiteral("dutyCommunityDetail"), true);
+        return detail != nullptr;
+    };
+    QTRY_VERIFY(findDetail() && dialog->property("currentId").toString() == mockId(221));
     QVariant line;
     QVERIFY(QMetaObject::invokeMethod(detail, "lineMarkup", Q_RETURN_ARG(QVariant, line),
                                       Q_ARG(QVariant, QStringLiteral("/p ") + markup)));
@@ -677,8 +693,11 @@ void DutyCommunityLibraryTests::sharedTextShowsItsMarkupAsWritten()
 
     QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, mockId(222))));
     QQuickItem *body = nullptr;
-    QTRY_VERIFY((body = scene.item(QStringLiteral("dutyCommunityReminderBody"), true)) != nullptr
-                && dialog->property("currentId").toString() == mockId(222));
+    const auto findBody = [&] {
+        body = scene.item(QStringLiteral("dutyCommunityReminderBody"), true);
+        return body != nullptr;
+    };
+    QTRY_VERIFY(findBody() && dialog->property("currentId").toString() == mockId(222));
     QVariant marks;
     QVERIFY(QMetaObject::invokeMethod(dialog, "statusMarks", Q_RETURN_ARG(QVariant, marks),
                                       Q_ARG(QVariant, QStringLiteral("zh-Hans"))));
@@ -713,8 +732,9 @@ void DutyCommunityLibraryTests::statusCatalogOffersOnlyTheIconsAtHand()
     QFile manifest(dir.filePath(QStringLiteral("statuses.json")));
     QVERIFY(manifest.open(QIODevice::WriteOnly));
     manifest.write(R"({"rows": [
-        {"file": "statuses/a.png", "width": 32, "height": 32, "names": {"zh-Hans": ["受伤加重", " "]}},
-        {"file": "statuses/b.png", "names": {"zh-Hans": ["物理受伤加重", "受伤加重", ""]}},
+        {"key": "up", "file": "statuses/a.png", "width": 32, "height": 32, "names": {"zh-Hans": ["受伤加重", " "]}},
+        {"key": "phys", "file": "statuses/b.png", "names": {"zh-Hans": ["物理受伤加重", "受伤加重", ""]},
+         "left_out_names": {"zh-Hans": ["加重"]}},
         {"file": "../outside.png", "names": {"zh-Hans": ["越界"]}},
         {"file": "statuses/missing.png", "names": {"zh-Hans": ["缺图"]}},
         {"file": "statuses/a.png", "names": {"zh-Hans": ["", "  "], "en": [""]}}
@@ -737,14 +757,95 @@ void DutyCommunityLibraryTests::statusCatalogOffersOnlyTheIconsAtHand()
     // The names this build bundles, when it has the game art.
     const mr::StatusCatalog shipped;
     QStringList names;
-    for (const char *language : {"zh-Hans", "zh-Hant", "en", "ja"})
-        for (const QVariant &mark : shipped.marks(QString::fromLatin1(language)))
+    for (const char *language : {"zh-Hans", "zh-Hant", "en", "ja"}) {
+        const QVariantList shippedMarks = shipped.marks(QString::fromLatin1(language));
+        for (const QVariant &mark : shippedMarks)
             names << mark.toMap().value(QStringLiteral("name")).toString();
+    }
     if (!names.isEmpty()) {
         for (const QString &word : {s("加重"), QStringLiteral("Heavy"), QStringLiteral("Slow")})
             QVERIFY2(!names.contains(word), qPrintable(word));
         QVERIFY(names.contains(s("减速")) && names.contains(s("ヘヴィ")) && names.contains(QStringLiteral("Stun")));
+        QVERIFY(names.contains(s("易伤")) && names.contains(s("死宣")));
     }
+
+    // Player shorthand (status-terms.json) counts as a name of its status: 易伤 draws 受伤加重's
+    // icon. A one-character word, a name the status already has and a word the manifest keeps out
+    // of matching are not taken; the 插入状态 menu lists every status by its game name in the
+    // manifest's order, one without an icon at hand too (owner, 2026-12-08).
+    QFile terms(dir.filePath(QStringLiteral("status-terms.json")));
+    QVERIFY(terms.open(QIODevice::WriteOnly));
+    terms.write(R"({"statuses": {
+        "up": {"group": "damage", "aliases": {"zh-Hans": ["易伤", "易", "受伤加重"]}},
+        "phys": {"group": "damage", "aliases": {"zh-Hans": ["物理易伤", "加重"]}}}})");
+    terms.close();
+    const mr::StatusCatalog termed(manifest.fileName(), dir.filePath(QStringLiteral("icons")), terms.fileName());
+    QStringList termedNames;
+    const QVariantList termedMarks = termed.marks(QStringLiteral("zh-Hans"));
+    for (const QVariant &mark : termedMarks)
+        termedNames << mark.toMap().value(QStringLiteral("name")).toString();
+    QCOMPARE(termedNames, (QStringList{s("物理受伤加重"), s("受伤加重"), s("物理易伤"), s("易伤")}));
+    QStringList menu;
+    const QVariantList termRows = termed.terms(QStringLiteral("zh-Hans"));
+    for (const QVariant &term : termRows) {
+        const QVariantMap entry = term.toMap();
+        menu << entry.value(QStringLiteral("key")).toString() + QLatin1Char(':') + entry.value(QStringLiteral("group")).toString()
+                    + QLatin1Char(':') + entry.value(QStringLiteral("name")).toString() + QLatin1Char(':')
+                    + entry.value(QStringLiteral("aliases")).toStringList().join(QLatin1Char('/')) + QLatin1Char(':')
+                    + (entry.value(QStringLiteral("source")).toString().isEmpty() ? QStringLiteral("-") : QStringLiteral("icon"));
+    }
+    QCOMPARE(menu, (QStringList{s("up:damage:受伤加重:易伤:icon"), s("phys:damage:物理受伤加重:物理易伤:icon"), s("::缺图::-")}));
+}
+
+// The reminder form's 插入状态 menu lists the statuses by group under their game names, naming the
+// shorthand also recognised; a pick goes in at the cursor without a space between Chinese words,
+// and while the text names a status a preview under it shows the icons the reminder will have, for
+// the shorthand too (owner, 2026-12-08). A macro has no such menu.
+void DutyCommunityLibraryTests::reminderFormInsertsStatusesAndPreviewsTheirIcons()
+{
+    const auto s = [](const char *text) { return QString::fromUtf8(text); };
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "editNew", Q_ARG(QVariant, QStringLiteral("reminder")), Q_ARG(QVariant, QVariant())));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorInsertStatus"), true));
+    QQuickItem *menu = scene.item(QStringLiteral("dutyCommunityEditorInsertStatus"), true);
+    QVariantMap vulnerability;
+    QStringList heads;
+    const QVariantList groups = qmlList(menu->property("groups"));
+    for (const QVariant &group : groups) {
+        heads << group.toMap().value(QStringLiteral("head")).toString();
+        const QVariantList items = group.toMap().value(QStringLiteral("items")).toList();
+        for (const QVariant &item : items)
+            if (item.toMap().value(QStringLiteral("key")).toString() == QLatin1String("vulnerability_up"))
+                vulnerability = item.toMap();
+    }
+    QCOMPARE(heads, (QStringList{s("控制与移动"), s("伤害、治疗与体力"), s("持续伤害"), s("属性耐性")}));
+    QCOMPARE(vulnerability.value(QStringLiteral("label")).toString(), s("受伤加重"));
+    QVERIFY(vulnerability.value(QStringLiteral("sub")).toString().contains(s("易伤")));
+
+    QQuickItem *area = scene.item(QStringLiteral("dutyCommunityEditorBody"), true);
+    QVERIFY(area);
+    area->setProperty("text", s("踩到会"));
+    QVERIFY(!scene.item(QStringLiteral("dutyCommunityEditorPreview"), true));
+    QVERIFY(QMetaObject::invokeMethod(menu, "picked", Q_ARG(QString, QStringLiteral("vulnerability_up")),
+                                      Q_ARG(QVariant, QVariant(vulnerability))));
+    QCOMPARE(area->property("text").toString(), s("踩到会受伤加重"));
+    const QString icon = QStringLiteral("statuses/icon_215020.png");
+    const auto preview = [&] {
+        QQuickItem *text = scene.item(QStringLiteral("dutyCommunityEditorPreviewText"), true);
+        return text ? text->property("text").toString() : QString();
+    };
+    QTRY_VERIFY(preview().contains(icon));
+    area->setProperty("text", s("别吃易伤"));
+    QTRY_VERIFY(preview().contains(icon));
+    area->setProperty("text", s("没有状态"));
+    QTRY_VERIFY(!scene.item(QStringLiteral("dutyCommunityEditorPreview"), true));
+
+    QVERIFY(QMetaObject::invokeMethod(dialog, "editNew", Q_ARG(QVariant, QStringLiteral("macro")), Q_ARG(QVariant, QVariant())));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorInsert"), true));
+    QVERIFY(!scene.item(QStringLiteral("dutyCommunityEditorInsertStatus"), true));
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
 void DutyCommunityLibraryTests::localPageAcceptsOnlyValidOffsets()
@@ -764,7 +865,8 @@ void DutyCommunityLibraryTests::localPageAcceptsOnlyValidOffsets()
     rows.removeFirst();
     QCOMPARE(list(1).value(items), QJsonValue(rows));
     QCOMPARE(list(400).value(items), QJsonValue(QJsonArray()));
-    for (const auto &invalid : QJsonArray{QStringLiteral("1"), true, 0.5, 2147483648LL, -1, 401})
+    const QJsonArray invalidOffsets{QStringLiteral("1"), true, 0.5, 2147483648LL, -1, 401};
+    for (const auto &invalid : invalidOffsets)
         QCOMPARE(list(invalid).value(QStringLiteral("status")).toString(), QStringLiteral("invalid_offset"));
 }
 

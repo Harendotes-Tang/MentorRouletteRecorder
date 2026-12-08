@@ -68,6 +68,7 @@
 #include <algorithm>
 #include <limits>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -425,7 +426,7 @@ private Q_SLOTS:
         // The overview reads carry trend_time_zone; the achievement reads that follow do not.
         const auto overviewReads = [&backend] {
             QList<mrtest::ControlledBackend::Call> reads;
-            for (const auto &call : backend.calls) {
+            for (const auto &call : std::as_const(backend.calls)) {
                 if (call.type == QLatin1String("GetDashboardStats")
                     && call.payload.contains(QStringLiteral("trend_time_zone")))
                     reads.append(call);
@@ -438,15 +439,15 @@ private Q_SLOTS:
 
         statistics.refreshDashboard();
         QCOMPARE(overviewReads().size(), 1);
-        QVERIFY(zoneOf(overviewReads().last()).isNull());
+        QVERIFY(zoneOf(overviewReads().constLast()).isNull());
 
         mr::DisplayTimeZone::set(QStringLiteral("Asia/Tokyo"));
         QCOMPARE(overviewReads().size(), 2);
-        const auto tokyo = overviewReads().last();
+        const auto tokyo = overviewReads().constLast();
         QCOMPARE(zoneOf(tokyo).toString(), QStringLiteral("Asia/Tokyo"));
         mr::DisplayTimeZone::set(QStringLiteral("America/New_York"));
         QCOMPARE(overviewReads().size(), 3);
-        const auto newYork = overviewReads().last();
+        const auto newYork = overviewReads().constLast();
         QCOMPARE(zoneOf(newYork).toString(), QStringLiteral("America/New_York"));
 
         // Thirty Tokyo days ending 2026-12-06, one completion on each of the last two. Each
@@ -488,7 +489,7 @@ private Q_SLOTS:
         // Back to following the computer: read again, naming no zone.
         mr::DisplayTimeZone::set(QString());
         QTRY_COMPARE(overviewReads().size(), 4);
-        QVERIFY(zoneOf(overviewReads().last()).isNull());
+        QVERIFY(zoneOf(overviewReads().constLast()).isNull());
     }
 
     void theCollectorIsToldOnEveryConnectionAndEveryChange()

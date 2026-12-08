@@ -361,10 +361,10 @@ void DesktopTests::ipcFraming_roundTripsAndRejectsInvalidPayload()
     const QByteArray badBody = QByteArrayLiteral("{not-json");
     QByteArray badFrame;
     const quint32 length = static_cast<quint32>(badBody.size());
-    badFrame.append(static_cast<char>(length & 0xff));
-    badFrame.append(static_cast<char>((length >> 8) & 0xff));
-    badFrame.append(static_cast<char>((length >> 16) & 0xff));
-    badFrame.append(static_cast<char>((length >> 24) & 0xff));
+    badFrame.append(static_cast<char>(length & 0xffU));
+    badFrame.append(static_cast<char>((length >> 8U) & 0xffU));
+    badFrame.append(static_cast<char>((length >> 16U) & 0xffU));
+    badFrame.append(static_cast<char>((length >> 24U) & 0xffU));
     badFrame.append(badBody);
     QCOMPARE(mr::ipc::takeFrame(badFrame, decoded), mr::ipc::FrameStatus::BadJson);
 }
@@ -848,7 +848,8 @@ void DesktopTests::appController_mentorJobChoicesExcludeLimitedJobsButKeepTheirN
     mr::MockBackend backend;
     mr::AppController controller(&backend, nullptr);
     QSet<int> choices;
-    for (const QVariant &value : controller.battleJobOptions())
+    const QVariantList options = controller.battleJobOptions();
+    for (const QVariant &value : options)
         choices.insert(value.toMap().value(QStringLiteral("job_id")).toInt());
 
     const QSet<int> mentorJobs = {19, 20, 21, 22, 23, 24, 25, 27, 28, 30, 31,
@@ -859,7 +860,8 @@ void DesktopTests::appController_mentorJobChoicesExcludeLimitedJobsButKeepTheirN
     const mr::JobCatalog catalogue;
     QCOMPARE(controller.battleJobOptions(), catalogue.battleJobs());
     QSet<int> catalogueChoices;
-    for (const QVariant &value : catalogue.battleJobs())
+    const QVariantList catalogueJobs = catalogue.battleJobs();
+    for (const QVariant &value : catalogueJobs)
         catalogueChoices.insert(value.toMap().value(QStringLiteral("job_id")).toInt());
     QCOMPARE(catalogueChoices, mentorJobs);
     QCOMPARE(catalogue.jobName(36), QString::fromUtf8("青魔法师"));
@@ -1087,7 +1089,8 @@ void DesktopTests::appController_recentDutiesKeepEachRunsRegion()
     for (int id : {4, 2, 3, 11, 15, 239})
         runs.append(run(id, "CN"));
     QStringList got;
-    for (const QVariant &value : mr::AppController::recentDutiesFromRuns(runs, 5)) {
+    const QVariantList recent = mr::AppController::recentDutiesFromRuns(runs, 5);
+    for (const QVariant &value : recent) {
         const QVariantMap row = value.toMap();
         got.append(row.value(QStringLiteral("region")).toString() + QLatin1Char(':')
                    + QString::number(row.value(QStringLiteral("content_id")).toLongLong()));
@@ -1644,7 +1647,8 @@ void DesktopTests::dutyCatalog_sameNamesKeepEveryIdentityAndResolveOnlyAnExplici
 {
     const auto *catalog = mr::DutyCatalog::shared();
     QHash<QString, QSet<qint64>> idsByName;
-    for (const auto &value : catalog->allDuties()) {
+    const QVariantList duties = catalog->allDuties();
+    for (const auto &value : duties) {
         const auto row = value.toMap();
         idsByName[row.value("duty_name").toString()].insert(row.value("content_id").toLongLong());
     }
@@ -1736,7 +1740,8 @@ void DesktopTests::dutyCatalog_fillsLevelAndExpansionByTerritoryWhenContentIdIsM
 
     // Zones shared by several duties only yield what all of them agree on.
     QHash<qint64, QList<qint64>> byTerritory;
-    for (const QVariant &row : catalogue->allDuties()) {
+    const QVariantList allDuties = catalogue->allDuties();
+    for (const QVariant &row : allDuties) {
         const QVariantMap duty = row.toMap();
         if (duty.contains(QStringLiteral("territory_id")))
             byTerritory[duty.value(QStringLiteral("territory_id")).toLongLong()]

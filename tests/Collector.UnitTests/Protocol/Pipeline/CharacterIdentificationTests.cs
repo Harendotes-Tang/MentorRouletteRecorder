@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.Net;
 using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
@@ -126,6 +128,148 @@ public sealed class CharacterIdentificationTests
         Assert.True(Recognise(recognizer, Inbound(0x1001, LoginPayload(Main, 0x1001), opened + TimeSpan.FromMinutes(1))).Recognised);
     }
 
+    [Theory]
+    [InlineData(1)] // FIN
+    [InlineData(4)] // RST
+    [InlineData(0)] // A new SYN replaces a stream whose close was not captured.
+    public void ReusedTcpTupleRecognizesTheNewLoginAndFilesItsRun(byte closeFlag)
+    {
+        using var rig = new Rig(recording: true);
+        using var received = new BlockingCollection<DecodedMessage>();
+        using var closed = new ManualResetEventSlim();
+        var reader = new FirstPacketLifecycleTests.Reader();
+        var owned = new[] { FirstPacketTests.Owned() };
+        MachinaCaptureSource? configuredSource = null;
+        using var source = new MachinaCaptureSource(
+            options => configuredSource!.Configure(options, reader, () => owned, initialize: () => { }),
+            connectionCounter: (_, _) => 0);
+        configuredSource = source;
+        source.Start(new CaptureStartOptions(rig.Session, 42, IPAddress.Parse("192.0.2.10"),
+            null, OodleMode.LibraryTcp, null, null), new ReconnectObserver(received, closed));
+
+        uint SendLogin(uint clientSyn, uint serverSyn, ulong character, uint actor)
+        {
+            var bundle = FirstPacketTests.Bundle(0x01ae, LoginPayload(character, actor), actor);
+            reader.Packets.Enqueue(FirstPacketTests.Packet(false, clientSyn, 2));
+            reader.Packets.Enqueue(FirstPacketTests.Packet(true, serverSyn, 18));
+            reader.Packets.Enqueue(FirstPacketTests.Packet(true, serverSyn + 1, 24, bundle));
+            return serverSyn + 1 + (uint)bundle.Length;
+        }
+
+        DecodedMessage AcceptLogin()
+        {
+            Assert.True(received.TryTake(out var login, TimeSpan.FromSeconds(5)));
+            Assert.NotNull(login);
+            Assert.Equal(MessageDirection.Inbound, login.Direction);
+            Assert.Equal(rig.Session, login.CaptureSessionId);
+            rig.Pipeline.Accept(login);
+            return login;
+        }
+
+        var nextSequence = SendLogin(100, 500, Main, 0x1001);
+        var first = AcceptLogin();
+        Assert.Equal(1, rig.BoundIdentities());
+        Assert.Empty(rig.Statistics.GetIdentities());
+
+        if (closeFlag != 0)
+        {
+            reader.Packets.Enqueue(FirstPacketTests.Packet(true, nextSequence, closeFlag));
+            Assert.True(closed.Wait(TimeSpan.FromSeconds(5)));
+        }
+
+        // Reuse the same OS row and both ports. After an explicit close, even the SYN sequences
+        // can match the old ones, because the buffer has already discarded that stream.
+        rig.Db.Clock.UtcNow += TimeSpan.FromSeconds(1);
+        SendLogin(closeFlag == 0 ? 1000u : 100u, closeFlag == 0 ? 3000u : 500u, Alt, 0x2002);
+        var second = AcceptLogin();
+        Assert.True(closed.IsSet);
+        var firstStream = Assert.IsType<DecodedTcpStream>(first.TcpStream);
+        var secondStream = Assert.IsType<DecodedTcpStream>(second.TcpStream);
+        Assert.Equal(firstStream.TupleKey, secondStream.TupleKey);
+        Assert.NotEqual(first.ConnectionKey, second.ConnectionKey);
+
+        var runId = rig.Pop(0x2002, stream: secondStream);
+        var runs = new RunRepository(rig.Db.Database);
+        Assert.Null(runs.Get(runId)!.ProfileId);
+        var pending = Assert.Single(rig.Statistics.GetIdentities());
+        Assert.Equal(CharacterIdentityState.Pending, pending.Identity.State);
+        Assert.Equal(1, pending.RunCount);
+
+        var altProfile = rig.Profiles.Create(new CreateCharacterProfileCommand(
+            Guid.NewGuid().ToString("D"), Region.Cn, "小号", 2000, 0, false, pending.Identity.IdentityId));
+        Assert.Equal(altProfile.ProfileId, runs.Get(runId)!.ProfileId);
+    }
+
+    [Fact]
+    public void TheSessionQuotaCountsDistinctTuplesAcrossMoreThan256Reconnects()
+    {
+        var recognizer = new CharacterLoginRecognizer();
+        const uint actor = 0x1001;
+        var payload = LoginPayload(Main, actor);
+        var originalStream = new DecodedTcpStream("original", "zone");
+        DecodedMessage Login(DecodedTcpStream stream) =>
+            Inbound(actor, payload, TimeSpan.Zero, stream.Key) with { TcpStream = stream };
+
+        Assert.True(Recognise(recognizer, Login(originalStream)).Recognised);
+        for (var i = 0; i <= CharacterLoginRecognizer.MaxConnections; i++)
+        {
+            var stream = new DecodedTcpStream($"zone-{i}", "zone");
+            var login = Login(stream);
+            Assert.True(Recognise(recognizer, login).Recognised);
+            Assert.False(Recognise(recognizer, login).Recognised);
+        }
+
+        // A message queued before the older stream ended still belongs to its original decision.
+        Assert.False(Recognise(recognizer, Login(originalStream)).Recognised);
+        Assert.False(recognizer.Saturated);
+        for (var i = 1; i < CharacterLoginRecognizer.MaxConnections; i++)
+        {
+            Assert.True(Recognise(recognizer, Login(new DecodedTcpStream($"other-{i}", $"tuple-{i}"))).Recognised);
+        }
+
+        Assert.False(Recognise(recognizer, Login(new DecodedTcpStream("overflow", "overflow"))).Recognised);
+        Assert.True(recognizer.Saturated);
+        Assert.True(Recognise(recognizer, Login(new DecodedTcpStream("zone-reopened", "zone"))).Recognised);
+    }
+
+    [Fact]
+    public void RepeatedLoginsKeepTheDigestOfAnOlderStreamStillInUse()
+    {
+        using var rig = new Rig(recording: true);
+        var runs = new RunRepository(rig.Db.Database);
+        var mainProfile = rig.Current();
+        var mainStream = new DecodedTcpStream("main", "main");
+        rig.Pipeline.Accept(Inbound(0x1001, LoginPayload(Main, 0x1001), TimeSpan.Zero, mainStream.Key, rig.Session)
+            with { TcpStream = mainStream });
+
+        // More successful logins than the former digest cache could hold, all on the same tuple.
+        var altStream = new DecodedTcpStream("alt-latest", "alt");
+        for (var i = 1; i <= 65; i++)
+        {
+            var stream = i == 65 ? altStream : new DecodedTcpStream($"alt-{i}", "alt");
+            rig.Db.Clock.UtcNow += TimeSpan.FromSeconds(1);
+            rig.Pipeline.Accept(Inbound(0x2002, LoginPayload(Alt, 0x2002), TimeSpan.FromSeconds(i),
+                stream.Key, rig.Session) with { TcpStream = stream });
+        }
+
+        Assert.Equal(CharacterIdentityState.Pending, Assert.Single(rig.Statistics.GetIdentities()).Identity.State);
+        var run = runs.Get(rig.Pop(0x1001, stream: mainStream));
+        Assert.Equal(mainProfile, run!.ProfileId);
+
+        Assert.Null(runs.Get(rig.Pop(0x2002, stream: altStream))!.ProfileId);
+        Assert.Equal(1, Assert.Single(rig.Statistics.GetIdentities()).RunCount);
+    }
+
+    private sealed class ReconnectObserver(
+        BlockingCollection<DecodedMessage> messages,
+        ManualResetEventSlim closed) : ICaptureSourceObserver
+    {
+        public void OnMessage(DecodedMessage message) => messages.Add(message);
+        public void OnConnectionClosed() => closed.Set();
+        public void OnDecodeError() { }
+        public void OnFault(string reason, Exception? error) { }
+    }
+
     private sealed class Rig : IDisposable
     {
         private static readonly byte[] KeyBytes = Enumerable.Range(1, CaptureIdentityProbe.KeyBytes).Select(value => (byte)value).ToArray();
@@ -216,15 +360,16 @@ public sealed class CharacterIdentificationTests
         /// bundle time, so it is a run of its own: neither the last one offered again nor a repeat
         /// of the same message.
         /// </summary>
-        public string Pop(uint actor, string? connection = null)
+        public string Pop(uint actor, string? connection = null, DecodedTcpStream? stream = null)
         {
             var pop = new byte[8];
             BinaryPrimitives.WriteUInt16LittleEndian(pop, 42);
             BinaryPrimitives.WriteUInt32LittleEndian(pop.AsSpan(4), 900_001);
             var at = Mono(3600);
             Pipeline.Accept(new DecodedMessage(Session, MessageDirection.Inbound, Db.Clock.UtcNow.Add(at),
-                at, (long)at.TotalMilliseconds, 61440, 61441, pop, connection ?? LastConnection)
+                at, (long)at.TotalMilliseconds, 61440, 61441, pop, stream?.Key ?? connection ?? LastConnection)
             {
+                TcpStream = stream,
                 SourceActor = actor,
                 TargetActor = actor,
             });

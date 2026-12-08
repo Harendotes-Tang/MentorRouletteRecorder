@@ -54,6 +54,7 @@
 #include <QUrl>
 
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -66,7 +67,8 @@ void collectText(QQuickItem *item, QStringList &texts)
     const QVariant text = item->property("text");
     if (text.isValid() && !text.toString().isEmpty())
         texts.append(text.toString());
-    for (auto *child : item->childItems())
+    const auto children = item->childItems();
+    for (auto *child : children)
         collectText(child, texts);
 }
 
@@ -262,18 +264,15 @@ private Q_SLOTS:
         QVERIFY2(props.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(props.fileName()));
         const QString text = QString::fromUtf8(props.readAll());
 
-        const QRegularExpressionMatch prefix =
-            QRegularExpression(QStringLiteral("<VersionPrefix>([^<]*)</VersionPrefix>"))
-                .match(text);
+        static const QRegularExpression prefixPattern(QStringLiteral("<VersionPrefix>([^<]*)</VersionPrefix>"));
+        static const QRegularExpression suffixPattern(QStringLiteral("<VersionSuffix>([^<]*)</VersionSuffix>"));
+        static const QRegularExpression numericVersion(QStringLiteral("^\\d+\\.\\d+\\.\\d+$"));
+        const QRegularExpressionMatch prefix = prefixPattern.match(text);
         QVERIFY2(prefix.hasMatch(), "Directory.Build.props carries no <VersionPrefix>");
-        const QRegularExpressionMatch suffix =
-            QRegularExpression(QStringLiteral("<VersionSuffix>([^<]*)</VersionSuffix>"))
-                .match(text);
+        const QRegularExpressionMatch suffix = suffixPattern.match(text);
 
         QString expected = prefix.captured(1).trimmed();
-        QVERIFY2(QRegularExpression(QStringLiteral("^\\d+\\.\\d+\\.\\d+$"))
-                     .match(expected).hasMatch(),
-                 qPrintable(expected));
+        QVERIFY2(numericVersion.match(expected).hasMatch(), qPrintable(expected));
         if (suffix.hasMatch() && !suffix.captured(1).trimmed().isEmpty())
             expected += QLatin1Char('-') + suffix.captured(1).trimmed();
 
@@ -970,7 +969,7 @@ ApplicationWindow {
         // mirror (docs/privacy-boundary.md §8.4, §8.6), another operator that sees the
         // player's IP address; 联网三 names it, as 联网一 does.
         QString update;
-        for (const QString &text : texts) {
+        for (const QString &text : std::as_const(texts)) {
             if (text.startsWith(QString::fromUtf8("默认在启动软件时")))
                 update = text;
         }

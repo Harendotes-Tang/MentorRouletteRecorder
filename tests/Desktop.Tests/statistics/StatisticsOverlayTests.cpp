@@ -150,7 +150,8 @@ QJsonArray datedAttemptRuns()
         run.insert(QStringLiteral("duty_category"), categories.at(sequence - 2));
         run.insert(QStringLiteral("job_id"), jobs.at(sequence - 2));
         // Statistics group by observed identity; free-text names alone are one unknown duty.
-        for (const auto &entry : mr::DutyCatalog::shared()->allDuties()) {
+        const QVariantList duties = mr::DutyCatalog::shared()->allDuties();
+        for (const auto &entry : duties) {
             const QVariantMap duty = entry.toMap();
             if (duty.value(QStringLiteral("duty_category")).toString() == categories.at(sequence - 2)) {
                 run.insert(QStringLiteral("content_id"), duty.value(QStringLiteral("content_id")));
@@ -297,7 +298,8 @@ private:
 
     static QObject *visibleTip(Scene &scene, const QString &name)
     {
-        for (auto *candidate : scene.root->findChildren<QObject *>(name)) {
+        const auto candidates = scene.root->findChildren<QObject *>(name);
+        for (auto *candidate : candidates) {
             auto *owner = candidate->property("parent").value<QQuickItem *>();
             if (owner && owner->isVisible()) return candidate;
         }
@@ -487,9 +489,9 @@ void StatisticsOverlayTests::moduleOrderSurvivesSwitchingOff()
         QCOMPARE(overlay.modules(), QStringList({"attempts", "progress", "current_duty", "elapsed", "dungeons", "jobs", "pending_work"}));
         // Drag: the row lands where it was dropped, counted in the full order.
         overlay.moveModuleTo(QStringLiteral("pending_work"), 0);
-        QCOMPARE(overlay.modules().first(), QStringLiteral("pending_work"));
+        QCOMPARE(overlay.modules().constFirst(), QStringLiteral("pending_work"));
         overlay.moveModuleTo(QStringLiteral("pending_work"), 99);
-        QCOMPARE(overlay.modules().last(), QStringLiteral("pending_work"));
+        QCOMPARE(overlay.modules().constLast(), QStringLiteral("pending_work"));
         overlay.toggleModule(QStringLiteral("jobs"));
         overlay.moveModule(QStringLiteral("dungeons"), 1); // past the hidden row
         QCOMPARE(overlay.moduleRows().at(5).toMap().value(QStringLiteral("key")).toString(), QStringLiteral("dungeons"));
@@ -519,7 +521,7 @@ void StatisticsOverlayTests::invalidPreferencesAreBounded()
     QCOMPARE(overlay.opacity(), 0.85);
     QCOMPARE(overlay.geometry(), QRect(-1000000, 1000000, 520, 150));
     QCOMPARE(overlay.modules(), QStringList({"jobs"}));
-    QCOMPARE(overlay.moduleRows().first().toMap().value(QStringLiteral("key")).toString(), QStringLiteral("attempts"));
+    QCOMPARE(overlay.moduleRows().constFirst().toMap().value(QStringLiteral("key")).toString(), QStringLiteral("attempts"));
     QCOMPARE(overlay.moduleRows().at(1).toMap().value(QStringLiteral("key")).toString(), QStringLiteral("dungeons"));
     QCOMPARE(overlay.moduleRows().size(), 8);
     QCOMPARE(overlay.form(), QStringLiteral("full"));
@@ -700,7 +702,8 @@ void StatisticsOverlayTests::customizationFooterRemainsReachableWithEightModules
     QCOMPARE(scene.overlay()->moduleRows().size(), 8);
     // Every module row carries its own mark: 排本次数 does not borrow 待处理's inbox.
     QStringList icons;
-    for (const QVariant &value : scene.overlay()->moduleRows()) {
+    const QVariantList moduleRows = scene.overlay()->moduleRows();
+    for (const QVariant &value : moduleRows) {
         const QString key = value.toMap().value(QStringLiteral("key")).toString();
         auto *icon = scene.item(QStringLiteral("floatingModuleIcon_") + key);
         QVERIFY2(icon, qPrintable(key));
@@ -828,7 +831,8 @@ void StatisticsOverlayTests::formControlsLeadRightActionGroup()
     QVERIFY(expand->mapToScene(QPointF(expand->width(), 0)).x() < lock->mapToScene(QPointF()).x());
     // All direct row children, including both controls, fit the minimum width.
     progress->ensurePolished();
-    for (auto *child : progress->childItems()) {
+    const auto progressChildren = progress->childItems();
+    for (auto *child : progressChildren) {
         if (!child->isVisible() || child->width() <= 0) continue;
         const QRectF bounds(child->mapToItem(progress, QPointF()), child->size());
         QVERIFY2(bounds.left() >= -0.5 && bounds.right() <= progress->width() + 0.5,
@@ -1234,7 +1238,8 @@ void StatisticsOverlayTests::pendingRowOpensTheFirstRecord()
     }
     scene.overlay()->setLabels(true);
     QTRY_VERIFY(!scene.textItemsContaining(shown + QString::fromUtf8(" 条")).isEmpty());
-    for (auto *label : scene.textItemsContaining(shown + QString::fromUtf8(" 条"))) {
+    const auto labels = scene.textItemsContaining(shown + QString::fromUtf8(" 条"));
+    for (auto *label : labels) {
         const QString text = label->property("text").toString();
         QVERIFY2(!text.contains(QString::fromUtf8("待确认")) && !text.contains(QString::fromUtf8("结果未知")), qPrintable(text));
     }
@@ -1408,7 +1413,8 @@ void StatisticsOverlayTests::paceBarScalesByTheDutyThenItsCategory()
     QVariantMap history = completedRun();
     if (!sameDuty) {
         QVariantMap other;
-        for (const auto &entry : mr::DutyCatalog::shared()->allDuties()) {
+        const QVariantList duties = mr::DutyCatalog::shared()->allDuties();
+        for (const auto &entry : duties) {
             const QVariantMap duty = entry.toMap();
             if (duty.value(QStringLiteral("content_id")).toLongLong() != 17
                 && duty.value(QStringLiteral("duty_category")).toString() == category) {
@@ -1563,7 +1569,8 @@ void StatisticsOverlayTests::runRowsShowTheCategoryIcon()
         auto *icon = row->findChild<QQuickItem *>(QStringLiteral("reminderCategoryIcon"));
         if (!icon || !icon->isVisible())
             return QStringLiteral("%1 shows no category icon").arg(rowName);
-        for (auto *item : row->findChildren<QQuickItem *>()) {
+        const auto rowItems = row->findChildren<QQuickItem *>();
+        for (auto *item : rowItems) {
             if (item->isVisible() && item->property("text").toString() == QString::fromUtf8("迷"))
                 return QStringLiteral("%1 still shows the badge").arg(rowName);
         }
@@ -1607,7 +1614,8 @@ void StatisticsOverlayTests::miniBarDrawsNothingBelowTheRunRow()
     QVERIFY(progress && run);
     const qreal runBottom = run->mapToItem(bar, QPointF(0, run->height())).y();
     QStringList below;
-    for (auto *item : bar->findChildren<QQuickItem *>()) {
+    const auto barItems = bar->findChildren<QQuickItem *>();
+    for (auto *item : barItems) {
         if (!item->isVisible() || item->width() <= 0 || item->height() <= 0) continue;
         const qreal top = item->mapToItem(bar, QPointF(0, 0)).y();
         if (top >= runBottom - 0.5)
@@ -1639,7 +1647,8 @@ void StatisticsOverlayTests::importedTextIsShownAsWritten()
     QVERIFY(scene.showFloating());
     // 文字标签 puts the category's name in the legend.
     QTRY_VERIFY(!scene.textItemsContaining(markup).isEmpty());
-    for (auto *text : scene.textItemsContaining(markup))
+    const auto markupItems = scene.textItemsContaining(markup);
+    for (auto *text : markupItems)
         QCOMPARE(text->property("textFormat").toInt(), int(Qt::PlainText));
     // The legend and stacked bar show the category in their tips.
     const auto tips = scene.tipsContaining(markup);
@@ -1664,7 +1673,8 @@ Item {
     auto *reference = probe->findChild<QQuickItem *>(QStringLiteral("reference"));
     QVERIFY(toast && reference);
     QQuickItem *message = nullptr;
-    for (auto *child : toast->childItems())
+    const auto toastChildren = toast->childItems();
+    for (auto *child : toastChildren)
         if (child->inherits("QQuickText")) message = child;
     QVERIFY(message);
     QCOMPARE(message->property("textFormat").toInt(), int(Qt::PlainText));
@@ -1742,7 +1752,8 @@ void StatisticsOverlayTests::plusPillIgnoresASwitchOfCurrentCharacter()
     scene.backend.setLiveMode(mr::MockBackend::LiveMode::None);
     scene.backend.resetRuns({QJsonObject::fromVariantMap(completedRun(1))});
     QJsonObject first;
-    for (const auto &profile : scene.backend.characterProfiles())
+    const QJsonArray profiles = scene.backend.characterProfiles();
+    for (const auto &profile : profiles)
         if (profile.toObject().value(QStringLiteral("region")).toString() == QLatin1String("CN")
             && profile.toObject().value(QStringLiteral("is_current")).toBool())
             first = profile.toObject();
@@ -1897,7 +1908,7 @@ void StatisticsOverlayTests::emptyStateSaysWhenTheHiddenModulesAppear()
     QVERIFY(scene.showFloating());
     QTRY_VERIFY(scene.app->recovery()->identityVerified());
     QCOMPARE(scene.app->recovery()->count(), 0);
-    const struct { QStringList modules; const char *text; } cases[] = {
+    const struct { QStringList modules; const char *text = nullptr; } cases[] = {
         {.modules = {QStringLiteral("pending_work")}, .text = "有待处理记录时显示。"},
         {.modules = {QStringLiteral("current_duty")}, .text = "所选内容进本后显示。"},
         {.modules = {QStringLiteral("current_duty"), QStringLiteral("pending_work")},
@@ -1917,7 +1928,8 @@ void StatisticsOverlayTests::emptyStateSaysWhenTheHiddenModulesAppear()
 void StatisticsOverlayTests::categoryBarKeepsSmallCategories()
 {
     const auto contentIdOf = [](const QString &category) {
-        for (const auto &entry : mr::DutyCatalog::shared()->allDuties()) {
+        const QVariantList duties = mr::DutyCatalog::shared()->allDuties();
+        for (const auto &entry : duties) {
             const QVariantMap duty = entry.toMap();
             if (duty.value(QStringLiteral("duty_category")).toString() == category)
                 return duty.value(QStringLiteral("content_id"));
@@ -1951,7 +1963,8 @@ void StatisticsOverlayTests::categoryBarKeepsSmallCategories()
         const auto collect = [&](auto &&self, QQuickItem *parent) -> void {
             if (parent->objectName() == QLatin1String("floatingCategorySegment") && parent->isVisible())
                 result.append(parent);
-            for (auto *child : parent->childItems()) self(self, child);
+            const auto children = parent->childItems();
+            for (auto *child : children) self(self, child);
         };
         collect(collect, scene.floating()->contentItem());
         return result;
@@ -2251,7 +2264,8 @@ void StatisticsOverlayTests::attemptRangeRenderedEvidence()
     QVERIFY(scene.showFloating());
     QTRY_COMPARE(scene.floating()->width(), 240);
     QTRY_VERIFY(scene.overlay()->attemptsKnown());
-    for (const QVariant &entry : scene.overlay()->attemptPeriodOptions()) {
+    const QVariantList periodOptions = scene.overlay()->attemptPeriodOptions();
+    for (const QVariant &entry : periodOptions) {
         const QVariantMap period = entry.toMap();
         const QString name = QStringLiteral("floatingAttemptPeriod_") + period.value(QStringLiteral("key")).toString();
         QQuickItem *button = scene.item(name, true);
@@ -2269,7 +2283,8 @@ void StatisticsOverlayTests::attemptRangeRenderedEvidence()
     // in the 1.10.0 video).
     scene.floating()->resize(300, 560);
     QTRY_COMPARE(scene.floating()->contentItem()->width(), 300);
-    for (const QVariant &entry : scene.overlay()->attemptPeriodOptions()) {
+    const QVariantList widePeriodOptions = scene.overlay()->attemptPeriodOptions();
+    for (const QVariant &entry : widePeriodOptions) {
         const QString name = QStringLiteral("floatingAttemptPeriod_")
                              + entry.toMap().value(QStringLiteral("key")).toString() + QStringLiteral("Label");
         QQuickItem *label = scene.item(name, true);
@@ -2316,17 +2331,18 @@ void StatisticsOverlayTests::nativeInputStylesAndTrayRecovery()
     QVERIFY(scene.showFloating());
     scene.overlay()->setLocked(true);
     QTest::qWait(40);
-    auto nativeStyle = [&] { return GetWindowLongPtr(std::bit_cast<HWND>(scene.floating()->winId()), GWL_EXSTYLE); };
-    QVERIFY(nativeStyle() & WS_EX_TRANSPARENT);
-    QVERIFY(nativeStyle() & WS_EX_NOACTIVATE);
-    QVERIFY(nativeStyle() & WS_EX_TOPMOST);
+    auto nativeStyle = [&] { return static_cast<quintptr>(GetWindowLongPtr(std::bit_cast<HWND>(scene.floating()->winId()), GWL_EXSTYLE)); };
+    QVERIFY(nativeStyle() & quintptr{WS_EX_TRANSPARENT});
+    QVERIFY(nativeStyle() & quintptr{WS_EX_NOACTIVATE});
+    QVERIFY(nativeStyle() & quintptr{WS_EX_TOPMOST});
     QCOMPARE(GetWindow(std::bit_cast<HWND>(scene.floating()->winId()), GW_OWNER), HWND(nullptr));
     mr::TrayController tray(scene.app.get(), &scene.settings, scene.mainWindow());
     QVERIFY2(tray.isActive(), "Native tray unavailable; native overlay assertions above still ran.");
     QAction *toggle = nullptr;
     QAction *unlock = nullptr;
     QAction *pending = nullptr;
-    for (auto *widget : QApplication::allWidgets()) {
+    const QWidgetList widgets = QApplication::allWidgets();
+    for (auto *widget : widgets) {
         if (auto *menu = qobject_cast<QMenu *>(widget)) {
             if (auto *action = menu->findChild<QAction *>(QStringLiteral("statisticsFloatingWindowAction"))) toggle = action;
             if (auto *action = menu->findChild<QAction *>(QStringLiteral("unlockStatisticsFloatingWindowAction"))) unlock = action;
@@ -2336,8 +2352,8 @@ void StatisticsOverlayTests::nativeInputStylesAndTrayRecovery()
     QVERIFY(toggle && unlock && unlock->isVisible() && pending);
     unlock->trigger();
     QTRY_VERIFY(!scene.overlay()->locked());
-    QVERIFY(!(nativeStyle() & WS_EX_TRANSPARENT));
-    QVERIFY(!(nativeStyle() & WS_EX_NOACTIVATE));
+    QVERIFY(!(nativeStyle() & quintptr{WS_EX_TRANSPARENT}));
+    QVERIFY(!(nativeStyle() & quintptr{WS_EX_NOACTIVATE}));
     scene.mainWindow()->hide();
     QVERIFY(scene.floating()->isVisible());
     toggle->trigger();

@@ -11,6 +11,8 @@
 #include <QRegularExpression>
 #include <QStringList>
 
+#include <utility>
+
 namespace {
 
 QString bundledChangelog()
@@ -44,7 +46,7 @@ Version parseVersion(const QString &version)
     if (!match.captured(4).isEmpty())
         parsed.prerelease = match.captured(4).split(QLatin1Char('.'));
     static const QRegularExpression numeric(QStringLiteral("^[0-9]+$"));
-    for (const auto &part : parsed.prerelease) {
+    for (const auto &part : std::as_const(parsed.prerelease)) {
         if (numeric.match(part).hasMatch() && part.size() > 1 && part.startsWith(QLatin1Char('0')))
             return {};
     }
@@ -66,7 +68,8 @@ QStringList versionBody(const QString &changelog, const QString &version)
     static const QRegularExpression heading(QStringLiteral("^## +\\[([^\\]]+)\\](?:[ \\t].*)?$"));
     QStringList body;
     bool selected = false;
-    for (QString line : changelog.split(QLatin1Char('\n'))) {
+    const QStringList changelogLines = changelog.split(QLatin1Char('\n'));
+    for (QString line : changelogLines) {
         if (line.endsWith(QLatin1Char('\r')))
             line.chop(1);
         if (line.startsWith(QLatin1String("## "))) {
@@ -145,11 +148,14 @@ bool ReleaseNotesController::isNewerVersion(const QString &current, const QStrin
 
 QString ReleaseNotesController::extractNotes(const QString &changelog, const QString &version)
 {
+    static const QRegularExpression headingMarker(QStringLiteral("^#{3,6} +"));
+    static const QRegularExpression bulletMarker(QStringLiteral("^[-*] +"));
     QStringList body;
-    for (QString line : versionBody(changelog, version)) {
+    const QStringList bodyLines = versionBody(changelog, version);
+    for (QString line : bodyLines) {
         // 本地纯文本，不解释图片、HTML、外部链接或资源引用。
-        line.remove(QRegularExpression(QStringLiteral("^#{3,6} +")));
-        line.replace(QRegularExpression(QStringLiteral("^[-*] +")), QString::fromUtf8("• "));
+        line.remove(headingMarker);
+        line.replace(bulletMarker, QString::fromUtf8("• "));
         line.remove(QLatin1Char('`'));
         body.append(line);
     }
@@ -178,9 +184,11 @@ QVariantList ReleaseNotesController::parseEntries(const QString &changelog, cons
         const QString digest = QString::fromLatin1(QCryptographicHash::hash(
                                        source.toUtf8(), QCryptographicHash::Sha256).toHex());
         const QString plain = QString(source).remove(QStringLiteral("**"));
-        const qsizetype sentenceEnd = plain.indexOf(QRegularExpression(QString::fromUtf8("[。！？\\n]")));
+        static const QRegularExpression sentenceBreak(QString::fromUtf8("[。！？\\n]"));
+        static const QRegularExpression titleBreak(QString::fromUtf8("[：，。！？\\n]"));
+        const qsizetype sentenceEnd = plain.indexOf(sentenceBreak);
         const QString summary = sentenceEnd >= 0 ? plain.left(sentenceEnd + 1) : plain;
-        const qsizetype titleEnd = summary.indexOf(QRegularExpression(QString::fromUtf8("[：，。！？\\n]")));
+        const qsizetype titleEnd = summary.indexOf(titleBreak);
         const QString title = titleEnd > 0 ? summary.left(titleEnd) : summary;
         // 开头的粗体导语已由标题与摘要显示，展开的说明从导语之后开始；
         // 导语比摘要长（含多句）时整段保留，不丢内容。
@@ -218,7 +226,8 @@ QVariantList ReleaseNotesController::parseEntries(const QString &changelog, cons
     };
     static const QRegularExpression category(QStringLiteral("^###[ \\t]+(.+)$"));
     static const QRegularExpression bullet(QStringLiteral("^[-*][ \\t]+"));
-    for (QString line : versionBody(changelog, version)) {
+    const QStringList bodyLines = versionBody(changelog, version);
+    for (QString line : bodyLines) {
         const auto heading = category.match(line);
         if (heading.hasMatch()) {
             flush();

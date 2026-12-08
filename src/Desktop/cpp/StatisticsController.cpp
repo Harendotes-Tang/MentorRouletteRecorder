@@ -79,7 +79,7 @@ void StatisticsController::setSystemZoneIdSource(std::function<QByteArray()> sou
 QString StatisticsController::trendZoneKey() const
 {
     // '|' is in no zone id, so following the computer never reads as a chosen zone.
-    const QString chosen = DisplayTimeZone::id();
+    QString chosen = DisplayTimeZone::id();
     if (!chosen.isEmpty())
         return chosen;
     QString key(QLatin1Char('|'));
@@ -91,7 +91,7 @@ QString StatisticsController::trendZoneKey() const
 QJsonValue StatisticsController::trendTimeZoneValue() const
 {
     if (m_trendZoneRefused)
-        return QJsonValue(QJsonValue::Undefined);
+        return {QJsonValue::Undefined};
     const QString chosen = DisplayTimeZone::id();
     return chosen.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(chosen);
 }
@@ -170,7 +170,8 @@ void StatisticsController::sweepAchievementRegions(bool scopeReadOk, const QStri
     // read was put off, and a few times at most: a refusal would be refused after every read
     // for the rest of the connection (review RV-CPP L-1). 重试 asks for every failed region.
     const bool everyFailedRegion = std::exchange(m_reaskEveryFailedRegion, false);
-    for (const QString &region : failedAchievementRegions()) {
+    const QStringList failedRegions = failedAchievementRegions();
+    for (const QString &region : failedRegions) {
         if (everyFailedRegion) {
             m_achievementReasks.remove(region);
         } else {
@@ -325,7 +326,8 @@ QVariantList StatisticsController::achievements() const
     // (SettingsRepository.GetAchievementRegions). Implicit zero defaults for import
     // validation do not add UNKNOWN to this view.
     QSet<QString> shown{QStringLiteral("CN"), QStringLiteral("TC"), QStringLiteral("GLOBAL")};
-    for (const auto &entry : m_dashboard.value(QStringLiteral("achievements")).toArray())
+    const QJsonArray dashboardEntries = m_dashboard.value(QStringLiteral("achievements")).toArray();
+    for (const auto &entry : dashboardEntries)
         shown.insert(entry.toObject().value(QStringLiteral("region")).toString());
     for (const QString &region : {QStringLiteral("CN"), QStringLiteral("TC"),
                                  QStringLiteral("GLOBAL"), QStringLiteral("UNKNOWN")}) {
@@ -362,7 +364,7 @@ void StatisticsController::adoptAchievements(const QJsonObject &dashboard, const
         legacy.insert(QStringLiteral("region"), region.isEmpty() ? QStringLiteral("CN") : region);
         entries.append(legacy);
     }
-    for (const auto &entry : entries) {
+    for (const auto &entry : std::as_const(entries)) {
         const auto row = entry.toObject();
         const QString key = row.value(QStringLiteral("region")).toString();
         if (!key.isEmpty() && serial >= m_acceptedRegionalSerial.value(key)) {
@@ -490,7 +492,7 @@ void StatisticsController::observeAchievement(const QJsonObject &dashboard, quin
         legacy.insert(QStringLiteral("region"), QStringLiteral("CN"));
         entries.append(legacy);
     }
-    for (const auto &entry : entries) {
+    for (const auto &entry : std::as_const(entries)) {
         const QString region = entry.toObject().value(QStringLiteral("region")).toString();
         if (m_acceptedRegionalSerial.value(region) != serial) continue;
         const QJsonObject row = m_achievements.value(region, entry.toObject());
@@ -587,26 +589,31 @@ void StatisticsController::applyTrendSeries(const QJsonObject &trend)
 {
     const QString granularity = trend.value(QStringLiteral("granularity")).toString();
     m_trendSeriesGranularity = granularity;
-    const QString format = granularity == QLatin1String("month")
-                               ? QStringLiteral("yyyy-MM") : QStringLiteral("MM-dd");
+    const bool monthly = granularity == QLatin1String("month");
+    const QString format = monthly ? QStringLiteral("yyyy-MM") : QStringLiteral("MM-dd");
 
     m_trendBuckets.clear();
     const QJsonArray buckets = trend.value(QStringLiteral("buckets")).toArray();
     // start_day comes with every bucket of a series cut by a named or the display zone; a
     // series without it is the UTC days of a Collector older than trend_time_zone.
-    m_trendCalendar = trend.value(QStringLiteral("time_zone_unresolved")).toBool()
-        ? QStringLiteral("unresolved")
-        : !buckets.isEmpty() && !buckets.first().toObject().contains(QStringLiteral("start_day"))
-            ? QStringLiteral("utc") : QString();
+    if (trend.value(QStringLiteral("time_zone_unresolved")).toBool())
+        m_trendCalendar = QStringLiteral("unresolved");
+    else if (!buckets.isEmpty() && !buckets.first().toObject().contains(QStringLiteral("start_day")))
+        m_trendCalendar = QStringLiteral("utc");
+    else
+        m_trendCalendar = QString();
     for (const auto &value : buckets) {
         const QJsonObject entry = value.toObject();
         const QString startUtc = entry.value(QStringLiteral("start_utc")).toString();
 
         QVariantMap bucket;
         const QString startDay = entry.value(QStringLiteral("start_day")).toString();
-        const QDate day = startDay.isEmpty()
-            ? DisplayTimeZone::dateOf(parseUtcTimestamp(entry.value(QStringLiteral("start_utc"))))
-            : QDate::fromString(startDay, Qt::ISODate);
+        QDate day = QDate::fromString(startDay, Qt::ISODate);
+        if (startDay.isEmpty()) {
+            const QDateTime start = parseUtcTimestamp(startUtc);
+            // Older Collectors cut months at midnight UTC, before the same date in western zones.
+            day = monthly ? start.toUTC().date() : DisplayTimeZone::dateOf(start);
+        }
         bucket.insert(QStringLiteral("label"), day.toString(format));
         bucket.insert(QStringLiteral("count"),
                       entry.value(QStringLiteral("completed_count")).toInt());
@@ -726,7 +733,8 @@ QVariantList StatisticsController::statCards() const
 {
     const QJsonObject breakdown = m_dashboard.value(QStringLiteral("result_breakdown")).toObject();
     QHash<QString, int> counts;
-    for (const auto &value : breakdown.value(QStringLiteral("buckets")).toArray()) {
+    const QJsonArray resultBuckets = breakdown.value(QStringLiteral("buckets")).toArray();
+    for (const auto &value : resultBuckets) {
         const QJsonObject bucket = value.toObject();
         counts.insert(bucket.value(QStringLiteral("result")).toString(),
                       bucket.value(QStringLiteral("count")).toInt());

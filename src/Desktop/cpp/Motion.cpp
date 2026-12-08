@@ -21,6 +21,7 @@
 
 #include <cstdio>
 #include <functional>
+#include <memory>
 
 namespace mr::motion {
 
@@ -205,7 +206,7 @@ bool triggerLanguage(QQuickWindow *window)
 {
     QQuickItem *tab = findItem(window->contentItem(), QStringLiteral("settingsGeneralTab"));
     QQuickItem *wave = findItem(window->contentItem(), QStringLiteral("languageWave"));
-    auto *language = LanguageManager::instance();
+    const auto *language = LanguageManager::instance();
     if (!tab || !wave || !language) {
         std::fputs("motion probe: language card or halo layer missing\n", stderr);
         return false;
@@ -224,11 +225,11 @@ bool triggerLanguage(QQuickWindow *window)
 bool triggerHistoryRows(const AppController *controller)
 {
     RunListModel *runs = controller->runs();
-    bool reset = false;
+    const auto reset = std::make_shared<bool>(false);
     const auto connection = QObject::connect(runs, &QAbstractItemModel::modelReset,
-                                             runs, [&reset] { reset = true; });
+                                             runs, [reset] { *reset = true; });
     runs->reload();
-    const bool ok = waitFor([&reset] { return reset; }, 3000);
+    const bool ok = waitFor([reset] { return *reset; }, 3000);
     QObject::disconnect(connection);
     if (!ok)
         std::fputs("motion probe: the history rows were not reloaded\n", stderr);
@@ -271,7 +272,8 @@ void installProbeClock()
     probeClock->install();
     probeClock->followRealTime(true);
     // Hand the clock back while the event loop still exists.
-    QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, [] {
+    QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
+                     QCoreApplication::instance(), [] {
         if (!probeClock)
             return;
         probeClock->followRealTime(false);

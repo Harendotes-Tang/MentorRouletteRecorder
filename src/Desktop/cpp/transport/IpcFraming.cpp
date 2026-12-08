@@ -15,10 +15,10 @@ QByteArray encodeFrame(const QJsonObject &envelope)
     const quint32 length = static_cast<quint32>(body.size());
     QByteArray frame;
     frame.reserve(4 + body.size());
-    frame.append(static_cast<char>(length & 0xff));
-    frame.append(static_cast<char>((length >> 8) & 0xff));
-    frame.append(static_cast<char>((length >> 16) & 0xff));
-    frame.append(static_cast<char>((length >> 24) & 0xff));
+    frame.append(static_cast<char>(length & 0xffU));
+    frame.append(static_cast<char>((length >> 8U) & 0xffU));
+    frame.append(static_cast<char>((length >> 16U) & 0xffU));
+    frame.append(static_cast<char>((length >> 24U) & 0xffU));
     frame.append(body);
     return frame;
 }
@@ -30,9 +30,9 @@ FrameStatus takeFrame(QByteArray &buffer, QJsonObject &out)
 
     const auto *raw = reinterpret_cast<const quint8 *>(buffer.constData());
     const quint32 length = static_cast<quint32>(raw[0])
-                         | (static_cast<quint32>(raw[1]) << 8)
-                         | (static_cast<quint32>(raw[2]) << 16)
-                         | (static_cast<quint32>(raw[3]) << 24);
+                         | (static_cast<quint32>(raw[1]) << 8U)
+                         | (static_cast<quint32>(raw[2]) << 16U)
+                         | (static_cast<quint32>(raw[3]) << 24U);
 
     if (static_cast<qint64>(length) > kMaxFrameBytes)
         return FrameStatus::Oversized;

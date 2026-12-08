@@ -137,9 +137,12 @@ $caller = {ps_literal(directory)}
 $env:MR_DATA_DIR = $caller
 $collectorExe = (Get-Command pwsh).Source
 function Test-GateSkipped([string]$Name) {{ return $false }}
-function Add-Failure([string]$Name, [string]$Detail) {{ throw "$Name $Detail" }}
+function Add-Failure([string]$Name, [string]$Detail) {{ $script:probe['failure'] = "$Name $Detail" }}
 function Get-NetTCPConnection {{ param($OwningProcess, $ErrorAction) }}
-function netstat {{ }}
+function netstat {{
+    $global:LASTEXITCODE = if ($scenario -eq 'netstatError') {{ 7 }} else {{ 0 }}
+    if ($scenario -eq 'udp') {{ '  UDP    127.0.0.1:1234   *:*   123' }}
+}}
 function Start-Process {{
     param($FilePath, $ArgumentList, [switch]$PassThru, [switch]$NoNewWindow,
           $RedirectStandardOutput, $RedirectStandardError)
@@ -150,22 +153,25 @@ function Start-Process {{
         root = $root; exists = [IO.Directory]::Exists($root)
         databaseParent = [IO.Path]::GetDirectoryName($db); logParent = [IO.Path]::GetDirectoryName($logs)
     }}
-    if ($script:failLaunch) {{ throw 'fixture launch failure' }}
+    if ($scenario -eq 'launchError') {{ throw 'fixture launch failure' }}
     [IO.File]::WriteAllText($RedirectStandardOutput, '{{"mode":"serve"}}')
     [pscustomobject]@{{ Id = 123; HasExited = $true }}
 }}
 $gate = $ast.EndBlock.Statements | Where-Object {{ $_.Extent.Text.StartsWith("if (Test-GateSkipped 'listener-check')") }}
 if (@($gate).Count -ne 1) {{ throw 'Missing listener gate' }}
 $run = [scriptblock]::Create($gate.Extent.Text)
-$results = foreach ($script:failLaunch in @($false, $true)) {{
-    try {{ . $run 6>$null }} catch {{ if (-not $script:failLaunch -or $_.Exception.Message -ne 'fixture launch failure') {{ throw }} }}
+$results = foreach ($scenario in @('ok', 'launchError', 'netstatError', 'udp')) {{
+    try {{ . $run 6>$null }} catch {{ if ($scenario -ne 'launchError' -or $_.Exception.Message -ne 'fixture launch failure') {{ throw }} }}
     $script:probe['restored'] = $env:MR_DATA_DIR
     $script:probe['removed'] = -not (Test-Path -LiteralPath $script:probe.root)
     $script:probe
 }}
 $results | ConvertTo-Json -Compress
 """)
-            self.assertEqual(2, len(observed))
+            self.assertEqual(4, len(observed))
+            self.assertNotIn("failure", observed[0])
+            self.assertIn("7", observed[2]["failure"])
+            self.assertIn("TCP/UDP", observed[3]["failure"])
             self.assertNotEqual(observed[0]["root"], observed[1]["root"])
             for probe in observed:
                 self.assertNotEqual(directory, probe["root"])
@@ -187,27 +193,32 @@ $results | ConvertTo-Json -Compress
         malformed.append(json.dumps({"boundary": valid["boundary"]}))
         cases = [(0, report, False) for report in malformed]
         cases += [(0, json.dumps(valid), True), (1, json.dumps(valid), True), (2, json.dumps(valid), False)]
-        records = [{"exit": code, "text": report} for code, report, _ in cases]
+        records = [{"exit": code, "text": report, "timeout": False} for code, report, _ in cases]
+        records.append({"exit": 0, "text": json.dumps(valid), "timeout": True})
         observed = self.run_script(REPO / "scripts/verify.ps1", f"""
-$decision = $ast.FindAll({{ param($node)
-    $node -is [Management.Automation.Language.IfStatementAst] -and
-    $node.Extent.Text.StartsWith('if ($doctorExit -notin')
-}}, $true)
+$collectorExe = (Get-Command pwsh).Source
+. {ps_literal(REPO / "scripts/package-runtime.ps1")}
+function Test-GateSkipped([string]$Name) {{ return $false }}
+function Invoke-PackageVerificationProcess($StartInfo, $TimeoutSeconds) {{
+    if ($TimeoutSeconds -ne 60) {{ throw 'Unexpected timeout' }}
+    return [pscustomobject]@{{ 'ExitCode' = $case.exit; 'Stdout' = $case.text; 'TimedOut' = $case.timeout }}
+}}
+$decision = $ast.EndBlock.Statements | Where-Object {{ $_.Extent.Text.StartsWith("if (Test-GateSkipped 'live-capture-status')") }}
 if (@($decision).Count -ne 1) {{ throw 'Missing capture doctor decision' }}
-$run = [scriptblock]::Create($decision.Extent.Text)
+$gateScript = [scriptblock]::Create($decision.Extent.Text)
 function Add-Failure([string]$Name, [string]$Detail) {{
     if ($Name -ne 'live-capture-status') {{ throw "Unexpected gate $Name" }}
     $script:failed = $true
 }}
 $results = @()
 foreach ($case in (ConvertFrom-Json {ps_literal(json.dumps(records))})) {{
-    $doctorText = $case.text; $doctorExit = $case.exit; $script:failed = $false
-    . $run 6>$null
+    $script:failed = $false
+    . $gateScript 6>$null
     $results += @(-not $script:failed)
 }}
 $results | ConvertTo-Json -Compress
 """)
-        self.assertEqual([passed for _, _, passed in cases], observed)
+        self.assertEqual([passed for _, _, passed in cases] + [False], observed)
 
     # ------------- spent version numbers and released sections (M-1, M-3, M-7, audit 2026-12-02)
 

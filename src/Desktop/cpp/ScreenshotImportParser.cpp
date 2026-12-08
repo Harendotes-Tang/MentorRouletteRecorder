@@ -23,6 +23,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace mr::screenshot {
 
@@ -133,7 +134,8 @@ int catalogueMaxLevel()
 {
     static const int maxLevel = [] {
         int top = 0;
-        for (const DutyNameTemplate &candidate : loadDutyNameTemplates())
+        const auto templates = loadDutyNameTemplates();
+        for (const DutyNameTemplate &candidate : templates)
             top = std::max(top, candidate.level);
         return top;
     }();
@@ -644,7 +646,7 @@ QVariantList ScreenshotImportParser::parse(const QImage &image, const QByteArray
             }
         }
         int left = qRound(image.width() * 0.25);
-        for (const Word &word : lines[first].words) {
+        for (const Word &word : lines.at(first).words) {
             if (word.rect.left() >= image.width() * 0.16) {
                 left = word.rect.left();
                 break;
@@ -749,7 +751,7 @@ QVariantList ScreenshotImportParser::parse(const QImage &image, const QByteArray
     }
     if (rows.isEmpty())
         return candidates;
-    for (const RowRecord &row : rows)
+    for (const RowRecord &row : std::as_const(rows))
         candidates.append(rowCandidate(image, row, templates, dutyTemplates, sourceImagePath));
     // Web rows and any card found outside them, top to bottom.
     std::ranges::stable_sort(candidates, [](const QVariant &a, const QVariant &b) {
@@ -768,7 +770,7 @@ QList<ScreenshotImportParser::RowGeometry> ScreenshotImportParser::rowFields(con
         return {};
     QList<RowGeometry> result;
     result.reserve(rows.size());
-    for (const RowRecord &row : rows)
+    for (const RowRecord &row : std::as_const(rows))
         result.append(rowGeometry(row));
     return result;
 }

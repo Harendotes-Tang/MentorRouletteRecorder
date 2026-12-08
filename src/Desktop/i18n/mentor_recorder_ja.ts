@@ -7103,6 +7103,30 @@ SHA256：%3</translation>
         <translation>指定なし</translation>
     </message>
     <message>
+        <source>控制与移动</source>
+        <translation>行動制限・移動</translation>
+    </message>
+    <message>
+        <source>伤害、治疗与体力</source>
+        <translation>ダメージ・回復・HP</translation>
+    </message>
+    <message>
+        <source>持续伤害</source>
+        <translation>継続ダメージ</translation>
+    </message>
+    <message>
+        <source>属性耐性</source>
+        <translation>属性耐性</translation>
+    </message>
+    <message>
+        <source>也可写作：%1</source>
+        <translation>略記：%1</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>、</translation>
+    </message>
+    <message>
         <source>小队频道</source>
         <translation>パーティチャット</translation>
     </message>
@@ -7161,6 +7185,14 @@ SHA256：%3</translation>
     <message>
         <source>插入</source>
         <translation>挿入</translation>
+    </message>
+    <message>
+        <source>插入状态</source>
+        <translation>ステータスを挿入</translation>
+    </message>
+    <message>
+        <source>预览</source>
+        <translation>プレビュー</translation>
     </message>
     <message>
         <source>适用范围</source>
@@ -8149,6 +8181,14 @@ SHA256：%3</translation>
     <message>
         <source>这条通关记录将计入%1导随成就的进度。填完必填信息后保存生效。</source>
         <translation>このクリア記録は%1のメンターのアチーブメントの進捗に加算されます。必須項目を入力して保存すると反映されます。</translation>
+    </message>
+    <message>
+        <source>尚未确认记录库连接，无法保存记录。请等待后台服务连接后重试。</source>
+        <translation>記録データベースへの接続を確認できないため、保存できません。バックグラウンドサービスの接続を待ってから、もう一度お試しください。</translation>
+    </message>
+    <message>
+        <source>上次提交可能已经保存。请连接原记录库后原样重试，或关闭后先在原记录库的历史记录中确认。</source>
+        <translation>前回の送信は保存されている可能性があります。元の記録データベースに接続して同じ内容で再試行するか、この画面を閉じて元のデータベースの履歴を先に確認してください。</translation>
     </message>
     <message>
         <source>记录库连接已变化，心情和心得尚未保存。请保留输入，并在原记录库的历史记录中确认后补录。</source>
@@ -12118,10 +12158,6 @@ SHA256：%3</translation>
         <translation>バックエンドサービスに未接続</translation>
     </message>
     <message>
-        <source>其余 %1 个职业</source>
-        <translation>その他 %1 ジョブ</translation>
-    </message>
-    <message>
         <source>读取中…</source>
         <translation>読み込み中…</translation>
     </message>
@@ -15641,6 +15677,22 @@ SHA256：%3</translation>
 <context>
     <name>mr::ExportController</name>
     <message>
+        <source>替换</source>
+        <translation>置き換える</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>キャンセル</translation>
+    </message>
+    <message>
+        <source>替换现有文件</source>
+        <translation>既存のファイルを置き換える</translation>
+    </message>
+    <message>
+        <source>文件「%1」已存在。是否替换？</source>
+        <translation>ファイル「%1」は既に存在します。置き換えますか？</translation>
+    </message>
+    <message>
         <source>导出失败：后台服务已切换。</source>
         <translation>バックグラウンドサービスが切り替わったため、エクスポートできませんでした。</translation>
     </message>
@@ -16604,6 +16656,10 @@ SHA256：%3</translation>
     <message>
         <source>粘贴的表格</source>
         <translation>貼り付けた表</translation>
+    </message>
+    <message>
+        <source>截图预览超过 %1 MiB，请减少本次选择的截图。</source>
+        <translation>スクリーンショットのプレビューが %1 MiB を超えました。選択する枚数を減らしてください。</translation>
     </message>
     <message>
         <source>识别到的记录超过 1000 条，请分批导入。</source>

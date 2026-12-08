@@ -17,6 +17,7 @@ QString imageIdentity(const QString &path)
     return identity;
 #endif
 }
+
 }
 
 ScreenshotSelectionResult ScreenshotImportStaging::validateSelection(
@@ -76,11 +77,12 @@ void ScreenshotImportStaging::begin(QStringList images, QString previousPhase)
     m_previousPhase = std::move(previousPhase);
 }
 
-void ScreenshotImportStaging::append(const QJsonArray &candidates, const QVariantList &evidence)
+void ScreenshotImportStaging::append(const ScreenshotImportBatch &batch)
 {
-    for (const auto &candidate : candidates)
+    for (const auto &candidate : batch.candidates)
         m_pending.candidates.append(candidate);
-    m_pending.evidence.append(evidence);
+    m_pending.evidence.append(batch.evidence);
+    m_pending.snapshots.insert(batch.snapshots);
 }
 
 QJsonArray ScreenshotImportStaging::mergedCandidates(const QJsonArray &accepted) const

@@ -1014,7 +1014,7 @@ public sealed partial class LiveProtocolPipeline :
         {
             var pending = _dutyStage as DutyStageCalibration;
             var stageProfile = _dutyStageProfile;
-            MatchingFrom(message.ConnectionKey, () =>
+            MatchingFrom(message.ConnectionKey, message.TcpStream, () =>
                 ApplyAndPublish(() => parser.DeliverVerified(semanticEvent, message), replayed));
             if (!partialCombatHistory && semanticEvent is DutyResult { Victory: true } &&
                 _processor?.Machine.State == RunState.Completed && pending is not null &&
@@ -1091,7 +1091,7 @@ public sealed partial class LiveProtocolPipeline :
         if (stateChanged)
         {
             _dutyStage = null;
-            _dutyStageConnection = afterState == RunState.EnteredDuty ? _matchingConnection : null;
+            _dutyStageConnection = afterState == RunState.EnteredDuty ? _matchingConnection.Key : null;
         }
         UpdateRunTimer(machine);
 

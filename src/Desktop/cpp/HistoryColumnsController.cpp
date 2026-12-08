@@ -41,7 +41,8 @@ QStringList completeOrder(const QStringList &input)
     // 角色, new to an order stored before it existed, takes its design place before 标记.
     if (!order.contains(kCharacter) && order.contains(QStringLiteral("marks")))
         order.insert(order.indexOf(QStringLiteral("marks")), kCharacter);
-    for (const QString &key : fullOrder())
+    const QStringList full = fullOrder();
+    for (const QString &key : full)
         if (!order.contains(key))
             order.append(key);
     return order;
@@ -62,7 +63,8 @@ HistoryColumnsController::HistoryColumnsController(AppSettings *settings, QObjec
     , m_order(completeOrder(settings ? settings->historyColumnOrder() : QStringList()))
 {
     if (settings) {
-        for (const QString &key : settings->historyHiddenColumns())
+        const QStringList hidden = settings->historyHiddenColumns();
+        for (const QString &key : hidden)
             if (known(key) && !m_hidden.contains(key))
                 m_hidden.append(key);
         const QVariantMap widths = settings->historyColumnWidths();

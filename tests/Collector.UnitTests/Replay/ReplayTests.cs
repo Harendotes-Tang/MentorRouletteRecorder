@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Protocol.Calibration;
@@ -86,6 +87,42 @@ public sealed class ReplayTests
         Assert.Equal(0, exitCode);
         Assert.Contains("\"final_state\": \"COMPLETED\"", output, StringComparison.Ordinal);
         Assert.Contains("\"statistics\"", output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--replay", "{")]
+    [InlineData("--replay-decoded", "{")]
+    [InlineData("--replay", "{\"schema_version\":{}}")]
+    [InlineData("--replay-decoded", "{\"format_version\":{}}")]
+    public void Program_ReturnsDataErrorForMalformedReplayJson(string mode, string json) =>
+        AssertProgramRejectsFixture(mode, json);
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, long.MaxValue)]
+    [InlineData(true, long.MaxValue)]
+    public void Program_ReturnsDataErrorForNullOrOverflowingReplayRow(bool decoded, long? elapsed)
+    {
+        var path = decoded ? Path.Combine(DecodedDirectory, "synthetic_complete.decoded.json") : FixturePath;
+        var document = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        var rows = document[decoded ? "messages" : "events"]!.AsArray();
+        if (elapsed is { } milliseconds)
+            rows[^1]![decoded ? "t_ms" : "monotonic_ms"] = milliseconds;
+        else
+            rows[^1] = null;
+
+        AssertProgramRejectsFixture(decoded ? "--replay-decoded" : "--replay", document.ToJsonString());
+    }
+
+    [Fact]
+    public void Program_ReturnsDataErrorWhenDecodedOffsetOverflowsTheStartTimestamp()
+    {
+        var path = Path.Combine(DecodedDirectory, "synthetic_complete.decoded.json");
+        var document = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        document["started_at_utc"] = "9999-12-31T23:59:59.999Z";
+
+        AssertProgramRejectsFixture("--replay-decoded", document.ToJsonString());
     }
 
     // ----------------------------------------------------------- decoded fixtures ----
@@ -242,6 +279,21 @@ public sealed class ReplayTests
         Assert.Contains("synthetic-v1", text, StringComparison.Ordinal);
         Assert.Contains("cn-unsupported", text, StringComparison.Ordinal);
         Assert.Contains("global-unsupported", text, StringComparison.Ordinal);
+    }
+
+    private static void AssertProgramRejectsFixture(string mode, string json)
+    {
+        using var temp = new TempDirectory("ReplayMalformed");
+        var fixturePath = temp.Combine("malformed.json");
+        var databasePath = temp.Combine("replay.db");
+        File.WriteAllText(fixturePath, json);
+        File.WriteAllText(fixturePath + ".sha256", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fixturePath))));
+
+        var (exitCode, output) = RunProgram(mode, fixturePath, "--database", databasePath);
+
+        Assert.Equal(3, exitCode);
+        Assert.Empty(output);
+        Assert.False(File.Exists(databasePath));
     }
 
     /// <summary>Runs the Collector's entry point with its standard output captured and its errors discarded.</summary>

@@ -127,7 +127,8 @@ inline Answer previewImport(mr::MockBackend &backend, const QString &kind, const
 inline QStringList importStatuses(const Answer &preview)
 {
     QStringList statuses;
-    for (const auto &row : preview.payload.value(QStringLiteral("rows")).toArray())
+    const QJsonArray rows = preview.payload.value(QStringLiteral("rows")).toArray();
+    for (const auto &row : rows)
         statuses.append(row.toObject().value(QStringLiteral("status")).toString());
     return statuses;
 }

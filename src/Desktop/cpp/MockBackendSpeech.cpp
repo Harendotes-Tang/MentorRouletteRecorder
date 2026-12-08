@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 namespace mr {
 namespace {
@@ -114,9 +115,10 @@ bool isVoice(const QString &provider, const QString &voice)
 QString normalizeBaseUrl(const QString &raw)
 {
     const QString text = raw.trimmed();
+    static const QRegularExpression whitespace(QStringLiteral("\\s"));
     if (text.isEmpty() || text.size() > 2048 || text.contains(QLatin1Char('?'))
         || text.contains(QLatin1Char('#')) || text.contains(QLatin1Char('\\'))
-        || text.contains(QRegularExpression(QStringLiteral("\\s")))) {
+        || text.contains(whitespace)) {
         return {};
     }
     const QUrl url(text, QUrl::StrictMode);
@@ -344,7 +346,7 @@ QJsonObject MockBackend::updateSpeechPayload(const QJsonObject &payload, QString
             return refuse("speech.api_key_needs_target");
     }
 
-    m_speech = next;
+    m_speech = std::move(next);
     if (keyGiven)
         m_speechHasKey = !key.isEmpty();  // the key itself is dropped here
     else if (oldBinding != newBinding)

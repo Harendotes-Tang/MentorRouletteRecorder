@@ -81,7 +81,8 @@ void JobIconClassifierTests::modelLabelCoverageMatchesEligibleCatalogue()
     QVERIFY(modelJobs.remove(0));
     QSet<int> eligible;
     const mr::JobCatalog catalogue;
-    for (const QVariant &row : catalogue.battleJobs())
+    const QVariantList battleJobs = catalogue.battleJobs();
+    for (const QVariant &row : battleJobs)
         eligible.insert(row.toMap().value(QStringLiteral("job_id")).toInt());
     QCOMPARE(modelJobs, eligible);
     const mr::JobIconClassifier packaged;
@@ -94,7 +95,8 @@ void JobIconClassifierTests::knownJobsAcrossSizesAndBackgrounds_data()
     QTest::addColumn<int>("size");
     QTest::addColumn<QColor>("background");
     const mr::JobCatalog catalogue;
-    for (const QVariant &row : catalogue.battleJobs()) {
+    const QVariantList battleJobs = catalogue.battleJobs();
+    for (const QVariant &row : battleJobs) {
         const int id = row.toMap().value(QStringLiteral("job_id")).toInt();
         for (int size : {24, 48, 80}) {
             for (const QColor &background : {QColor(45, 69, 38), QColor(241, 241, 241)}) {
@@ -159,10 +161,12 @@ void JobIconClassifierTests::excludedJobsNeverBecomeReliableEligibleIdentities()
     const mr::JobIconClassifier classifier(sourceModel());
     const mr::JobCatalog catalogue;
     QSet<int> eligible;
-    for (const QVariant &row : catalogue.battleJobs())
+    const QVariantList battleJobs = catalogue.battleJobs();
+    for (const QVariant &row : battleJobs)
         eligible.insert(row.toMap().value(QStringLiteral("job_id")).toInt());
     int tested = 0;
-    for (const QVariant &row : catalogue.allJobs()) {
+    const QVariantList allJobs = catalogue.allJobs();
+    for (const QVariant &row : allJobs) {
         const int id = row.toMap().value(QStringLiteral("job_id")).toInt();
         if (eligible.contains(id))
             continue;

@@ -440,7 +440,8 @@ QRect rowDeleteMarkPixels(const QImage &image, const RowRecord &row)
     };
     const int smallest = std::max(8, glyph / 2);
     QRect best;
-    for (const Component &part : components(mask, width, height, true)) {
+    const auto parts = components(mask, width, height, true);
+    for (const Component &part : parts) {
         // The stroke ends in the rightmost columns are the mark's top and bottom.
         const int right = part.bounds.right();
         int top = height;
@@ -619,7 +620,8 @@ QList<Word> assignNoteLines(const QList<Word> &notes, RowRecord &row)
     const int columnRight = row.deleteRect.isValid() && !row.deleteMark.isValid()
         ? row.deleteRect.left() - 1 : row.rect.right();
     QRect previousLine;
-    for (const QList<Word> &note : visualLines(notes)) {
+    const auto noteLines = visualLines(notes);
+    for (const QList<Word> &note : noteLines) {
         const QString text = joinWords(note);
         if (text.isEmpty())
             continue;
@@ -701,7 +703,8 @@ void assignRowColumns(const QImage &image, const QList<Line> &lines, const QList
         return row.iconRect.adjusted(-2, -2, 2, 2).contains(word.rect.center()) || isTypeIconWord(word, image, surface);
     });
     duty.erase(removed.begin(), removed.end());
-    for (const QList<Word> &line : visualLines(duty))
+    const auto dutyLines = visualLines(duty);
+    for (const QList<Word> &line : dutyLines)
         row.duty.append(line);
     used.append(row.duty);
     if (!row.deleteMark.isValid())

@@ -1,5 +1,6 @@
 #include "ImportPreviewClient.h"
 #include "CollectorText.h"
+#include "ImportReplyValidation.h"
 
 #include <QJsonValue>
 #include <QSet>
@@ -9,15 +10,7 @@
 
 namespace mr {
 namespace {
-bool boundedInteger(const QVariant &value, int minimum, int maximum, int &result)
-{
-    const QJsonValue json = QJsonValue::fromVariant(value);
-    if (!json.isDouble() || json.toDouble() < minimum || json.toDouble() > maximum
-        || json.toDouble() != json.toInt())
-        return false;
-    result = json.toInt();
-    return true;
-}
+using import_reply::boundedInteger;
 
 bool completePreview(const QVariantMap &payload)
 {

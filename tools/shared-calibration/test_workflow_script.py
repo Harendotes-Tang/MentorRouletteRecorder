@@ -9,6 +9,7 @@ for Windows, never from WSL.
 
 from __future__ import annotations
 
+from contextlib import chdir
 import datetime as dt
 import json
 import os
@@ -20,11 +21,14 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import community_publish as community
 import testsupport
 import index as repo_index
 import sharecode
 import sync_public_repo
+from workflow_checkout import CHECKOUT_PATH, PUBLIC_REPO
 
 GH_STUB = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$STUB_DIR/gh.log"
@@ -40,10 +44,11 @@ if [ "$1" = issue ] && [ "$2" = view ]; then
   esac
 elif [ "$1" = issue ] && [ "$2" = comment ]; then
   if [ "$4" = --body-file ]; then cat "$5" >> "$STUB_DIR/comment-$3.md"; else printf '%s\\n' "$5" >> "$STUB_DIR/comment-$3.md"; fi
-  if [ -e "$STUB_DIR/repos_owner_calibrations_issues_$3.json" ]; then
-    python -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["updated_at"]="2026-09-16T08:00:01Z"; open(p,"w").write(json.dumps(d))' "$STUB_DIR/repos_owner_calibrations_issues_$3.json"
+  issue_stub="$STUB_DIR/repos_$(printf '%s' "$GH_REPO" | tr '/' '_')_issues_$3.json"
+  if [ -e "$issue_stub" ]; then
+    python -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["updated_at"]="2026-09-16T08:00:01Z"; open(p,"w").write(json.dumps(d))' "$issue_stub"
     if [ -e "$STUB_DIR/after-comment-$3.json" ]; then
-      cp "$STUB_DIR/after-comment-$3.json" "$STUB_DIR/repos_owner_calibrations_issues_$3.json"
+      cp "$STUB_DIR/after-comment-$3.json" "$issue_stub"
     fi
   fi
 elif [ "$1" = issue ] && [ "$2" = close ]; then
@@ -98,6 +103,10 @@ BASH = _find_bash()
 GIT = shutil.which("git")
 
 
+def workflow_ref(name):
+    return f"{PUBLIC_REPO}/.github/workflows/{name}.yml@refs/heads/main"
+
+
 def _write_script(path: Path, text: str) -> None:
     path.write_bytes(text.encode("utf-8"))
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -116,15 +125,19 @@ class WorkflowScriptTests(unittest.TestCase):
         _write_script(bin_directory / "gh", GH_STUB)
         self.runner = self.root / "runner"
         self.runner.mkdir()
+        workspace = self.root / "workspace"
+        workspace.mkdir()
         config = self.root / "gitconfig"
         config.write_text("[user]\n\tname = Test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n", encoding="utf-8")
         self.env = dict(os.environ)
         self.env.pop("PYTHONPATH", None)
         self.env.update(
             PATH=os.pathsep.join([str(bin_directory), str(Path(sys.executable).parent), os.environ.get("PATH", "")]),
-            GIT_CONFIG_GLOBAL=str(config), GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
+            GIT_CONFIG_GLOBAL=str(config), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_COUNT="0", GIT_TERMINAL_PROMPT="0",
             RUNNER_TEMP=self.runner.as_posix(), STUB_DIR=self.stub.as_posix(),
-            GH_REPO="owner/calibrations", GH_TOKEN="not-a-token", PYTHONUTF8="1",
+            GH_REPO=PUBLIC_REPO, GH_TOKEN="not-a-token", PYTHONUTF8="1",
+            CI="true", GITHUB_ACTIONS="true", GITHUB_REPOSITORY=PUBLIC_REPO,
+            GITHUB_WORKFLOW_REF=workflow_ref("publish-calibration"), GITHUB_WORKSPACE=workspace.as_posix(),
         )
         self.origin = self.root / "origin.git"
         self.git("init", "--quiet", "--bare", str(self.origin))
@@ -134,8 +147,10 @@ class WorkflowScriptTests(unittest.TestCase):
         self.git("add", "-A", cwd=seed)
         self.git("commit", "--quiet", "-m", "seed", cwd=seed)
         self.git("push", "--quiet", self.origin.as_posix(), "HEAD:refs/heads/main", cwd=seed)
-        self.work = self.root / "work"
-        self.git("clone", "--quiet", self.origin.as_posix(), str(self.work))
+        self.work = workspace / CHECKOUT_PATH
+        remote = f"https://github.com/{PUBLIC_REPO}"
+        self.git("config", "--file", str(config), f"url.{self.origin.as_posix()}.insteadOf", remote)
+        self.git("clone", "--quiet", remote, str(self.work))
 
     def _remove_tree(self):
         def make_writable(function, path, _):
@@ -155,6 +170,9 @@ class WorkflowScriptTests(unittest.TestCase):
     def origin_log(self) -> list:
         return [line.split(" ", 1) for line in self.git("--git-dir", str(self.origin), "log", "--format=%H %s", "main").stdout.splitlines()]
 
+    def issue_stub(self, number):
+        return self.stub / f"repos_{PUBLIC_REPO.replace('/', '_')}_issues_{number}.json"
+
     def submission(self, number, user_id, login, code, created="2020-01-01T00:00:00Z", with_account=True) -> tuple:
         issue = {"number": number, "state": "open", "title": "[共享校准] CN " + testsupport.BUILD,
                  "body": testsupport.issue_body(code), "labels": [{"name": "share-calibration"}],
@@ -162,7 +180,7 @@ class WorkflowScriptTests(unittest.TestCase):
         if with_account:
             account = {"id": user_id, "login": login, "type": "User", "created_at": created}
             (self.stub / ("users_%s.json" % login)).write_text(json.dumps(account), encoding="utf-8")
-        (self.stub / ("repos_owner_calibrations_issues_%d.json" % number)).write_text(json.dumps(issue, ensure_ascii=False), encoding="utf-8")
+        self.issue_stub(number).write_text(json.dumps(issue, ensure_ascii=False), encoding="utf-8")
         event = self.root / ("event-%d.json" % number)
         event.write_text(json.dumps({"action": "opened", "issue": issue}, ensure_ascii=False), encoding="utf-8")
         self.set_live(number, ("share-calibration",))
@@ -171,6 +189,168 @@ class WorkflowScriptTests(unittest.TestCase):
     def run_bash(self, script: str, *args, **env) -> subprocess.CompletedProcess:
         return subprocess.run([BASH, script, *args], cwd=self.work, env=dict(self.env, **env), capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=900)
+
+    def dirty_checkout(self):
+        (self.work / "index.json").write_bytes(b"staged change\n")
+        self.git("add", "index.json", cwd=self.work)
+        (self.work / "index.json").write_bytes(b"worktree change\n")
+        (self.work / "untracked.txt").write_bytes(b"untracked change\n")
+        return self.checkout_state()
+
+    def checkout_state(self):
+        return (self.git("rev-parse", "HEAD", cwd=self.work).stdout,
+                self.git("show", ":index.json", cwd=self.work).stdout,
+                (self.work / "index.json").read_bytes(), (self.work / "untracked.txt").read_bytes(),
+                (self.work / ".git/config").read_bytes())
+
+    def test_publication_and_sweep_refuse_an_ordinary_checkout_before_changing_it(self):
+        _, event = self.submission(22, 125, "Test-Player", sharecode.encode(testsupport.payload()))
+        for name in ("publish-22", "sweep"):
+            (self.runner / name).mkdir()
+            (self.runner / name / "keep.txt").touch()
+        state = self.dirty_checkout()
+        commands = (("tools/publish_issue.sh", event.as_posix()), ("tools/sweep_issues.sh",))
+        for command in commands:
+            for env in ({"GITHUB_ACTIONS": ""}, {"GITHUB_WORKSPACE": self.work.as_posix()},
+                        {"GITHUB_WORKFLOW_REF": workflow_ref("evidence-calibration")}):
+                with self.subTest(command=command, env=env):
+                    failed = self.run_bash(*command, **env)
+                    self.assertEqual(1, failed.returncode, failed.stderr)
+                    self.assertIn("dedicated GitHub Actions checkout", failed.stderr)
+                    self.assertEqual(state, self.checkout_state())
+        self.assertEqual([], self.gh_calls())
+        for name in ("publish-22", "sweep"):
+            self.assertTrue((self.runner / name / "keep.txt").is_file())
+
+    def test_community_quota_failure_retries_on_later_utc_edit_and_publishes_only_once(self):
+        number, author = 24, 201
+        identifier = "241ff32e-2e0f-4730-9f70-558a9308297b"
+        draft = dict(schema_version=1, id=identifier, type="macro", content_id=4, region="CN",
+                     language="zh-Hans", title="开场提醒", body="/p 开场 <t>", boss="", phase="", role="",
+                     tags=[], game_version="7.3", links=[], source="")
+        submission = dict(schema_version=1, consent=True, license="CC-BY-4.0", items=[draft], base_revisions={})
+        issue = dict(number=number, state="open", title="Contribution", updated_at="2026-11-18T11:00:00Z",
+                     user={"id": author, "type": "User", "login": "player-name"}, labels=[{"name": "community-failed"}],
+                     body=community.MARKER + "\n\n```json\n" + json.dumps(submission) + "\n```")
+        digest = community.fingerprint(issue)
+        legacy = {"status": "failed", "detail": "This account has published 5 submissions today. Edit this Issue again tomorrow."}
+        tally = {"2026-11-18": 5, "2026-11-19": 5}
+        ledger = dict(schema_version=1, issues={str(number): community.ledger_record(issue, digest, legacy)}, daily={str(author): tally})
+        bot = {"type": "Bot", "login": "github-actions[bot]"}
+        issue_url = f"https://api.github.com/repos/{PUBLIC_REPO}/issues/{number}"
+        comments = [dict(user=bot, issue_url=issue_url, body=community.receipt_marker(number, digest) + "\n" + community.receipt(legacy))]
+        events = [[], []]
+        event_reads = 0
+        events_outage = False
+        comment_outage = False
+        checked = community.checked
+
+        def rename(actor, created_at):
+            return dict(event="renamed", actor=actor, created_at=created_at,
+                        rename={"from": "Previous title", "to": "Edited title"})
+
+        def api(repo, route, *args):
+            nonlocal event_reads
+            self.assertEqual(PUBLIC_REPO, repo)
+            if route.startswith("issues?"):
+                return [issue]
+            if route.startswith("issues/comments?"):
+                return comments
+            if route.startswith(f"issues/{number}/comments?"):
+                return [comments]
+            if route == f"issues/{number}/events?per_page=100":
+                self.assertEqual(("--paginate", "--slurp"), args)
+                event_reads += 1
+                if events_outage:
+                    raise subprocess.CalledProcessError(1, ("gh", "api", route))
+                return events
+            self.assertEqual(f"issues/{number}", route)
+            return issue
+
+        def command(*args, **kwargs):
+            if args[0] == "git":
+                return checked(*args, **kwargs)
+            if args[:3] == ("gh", "issue", "comment"):
+                if comment_outage:
+                    raise subprocess.CalledProcessError(1, args)
+                comments.append(dict(user=bot, issue_url=issue_url, body=args[-1]))
+            else:
+                self.assertEqual(("gh", "issue", "edit"), args[:3])
+                flag, label = args[-2:]
+                if flag == "--add-label":
+                    issue["labels"].append({"name": label})
+                else:
+                    issue["labels"].remove({"name": label})
+
+        env = self.env | {"GITHUB_WORKFLOW_REF": workflow_ref("publish-community-content")}
+        run = subprocess.run
+
+        def run_in_checkout(args, **kwargs):
+            return run(args, env=env, **kwargs)
+
+        with chdir(self.work), patch.object(os, "environ", env), patch.object(subprocess, "run", run_in_checkout), \
+                patch.object(community, "api", api), patch.object(community, "checked", command):
+            community.write(community.LEDGER, ledger)
+            community.git("add", "--", community.LEDGER.as_posix())
+            community.git("commit", "-m", "Seed legacy quota failure")
+            community.git("push", "origin", "HEAD:main")
+            original_head = community.git("rev-parse", "HEAD")
+
+            issue.update(title="Same UTC day", updated_at="2026-11-18T23:59:59Z")
+            events[0].append(rename(issue["user"], issue["updated_at"]))
+            community.process(PUBLIC_REPO, number)
+            self.assertEqual(original_head, community.git("rev-parse", "HEAD"))
+            self.assertEqual(1, len(comments))
+            self.assertEqual(0, event_reads)
+
+            issue["updated_at"] = "2026-11-19T00:00:00Z"  # A comment has no corresponding rename event.
+            community.sweep(PUBLIC_REPO)
+            self.assertEqual(original_head, community.git("rev-parse", "HEAD"))
+
+            issue.update(title="Maintainer edit", updated_at="2026-11-19T00:00:01Z")
+            events[0].extend((rename({"id": 307, "type": "User"}, "2026-11-19T00:00:00Z"),
+                              rename({"id": 41898282, "type": "Bot"}, "2026-11-19T00:00:01Z"),
+                              {"event": "labeled", "actor": issue["user"], "created_at": issue["updated_at"]}))
+            community.sweep(PUBLIC_REPO)
+            self.assertEqual(original_head, community.git("rev-parse", "HEAD"))
+            self.assertEqual(1, len(comments))
+
+            issue.update(title="Retry at midnight", updated_at="2026-11-20T00:00:00Z")
+            events[0].extend({"event": "labeled"} for _ in range(100 - len(events[0])))
+            events[1].append(rename(issue["user"], "2026-11-19T00:00:02Z"))
+            events_outage = True
+            with self.assertRaisesRegex(RuntimeError, f"Community issues to retry: \\[{number}\\]"):
+                community.sweep(PUBLIC_REPO)
+            self.assertEqual(original_head, community.git("rev-parse", "HEAD"))
+            events_outage = False
+            comment_outage = True
+            with self.assertRaisesRegex(RuntimeError, f"Community issues to retry: \\[{number}\\]"):
+                community.sweep(PUBLIC_REPO)
+            comment_outage = False
+            community.sweep(PUBLIC_REPO)
+            _, loaded, entries = community.load()
+            self.assertEqual({}, entries)
+            self.assertEqual(community.DAILY_LIMIT, loaded["issues"][str(number)]["result"]["reason"])
+            self.assertEqual(community.receipt_marker(number, digest, "2026-11-19"), community.bot_comment_header(comments[-1]))
+            self.assertEqual(2, len(comments))
+
+            issue.update(title="Try again", updated_at="2026-11-21T00:00:00Z")
+            events[1].append(rename(issue["user"], "2026-11-20T00:00:00Z"))
+            community.process(PUBLIC_REPO, number)
+            published_head = community.git("rev-parse", "HEAD")
+            issue.update(title="Later edit after success", updated_at="2026-11-22T00:00:00Z")
+            previous_reads = event_reads
+            community.sweep(PUBLIC_REPO)
+            community.process(PUBLIC_REPO, number)
+            self.assertEqual(previous_reads, event_reads)
+            self.assertEqual(published_head, community.git("rev-parse", "HEAD"))
+            self.assertEqual(3, len(comments))
+            self.assertEqual(community.receipt_marker(number, digest, "2026-11-20"), community.bot_comment_header(comments[-1]))
+            index, loaded, entries = community.load()
+            self.assertEqual({identifier}, set(entries))
+            self.assertEqual(1, index["generation"])
+            self.assertEqual(tally | {"2026-11-20": 1}, loaded["daily"][str(author)])
+            self.assertEqual([{"name": "community-published"}], issue["labels"])
 
     def gh_calls(self) -> list:
         log = self.stub / "gh.log"
@@ -184,7 +364,7 @@ class WorkflowScriptTests(unittest.TestCase):
         number = issue["number"]
         name = ("after-comment-%d.json" % number if after_comment else
                 "issue-%d-read-%d.json" % (number, at_read) if at_read is not None else
-                "repos_owner_calibrations_issues_%d.json" % number)
+                self.issue_stub(number).name)
         (self.stub / name).write_text(json.dumps(current), encoding="utf-8")
         return current
 
@@ -264,7 +444,7 @@ class WorkflowScriptTests(unittest.TestCase):
     def test_failure_fallback_leaves_an_unreadable_current_issue_unanswered(self):
         issue, _ = self.submission(39, 4242, "Octo-Cat", sharecode.encode(testsupport.payload()))
         self.failed_snapshot(issue)
-        (self.stub / "repos_owner_calibrations_issues_39.json").unlink()
+        self.issue_stub(39).unlink()
 
         completed = self.run_failure_fallback(39)
 
@@ -377,7 +557,7 @@ class WorkflowScriptTests(unittest.TestCase):
         self.assertEqual(log[1][0], entry["commit"])
         self.assertEqual(code.encode("ascii"), self.origin_show("%s:%s" % (entry["commit"], entry["path"])))
         calls = self.gh_calls()
-        for expected in ("api repos/owner/calibrations/issues/7", "api users/Octo-Cat", "issue edit 7 --add-label published",
+        for expected in (f"api repos/{PUBLIC_REPO}/issues/7", "api users/Octo-Cat", "issue edit 7 --add-label published",
                          "issue close 7 --reason completed"):
             self.assertIn(expected, calls)
         self.assertTrue(any(call.startswith("issue comment 7 --body-file ") for call in calls))
@@ -540,7 +720,7 @@ class WorkflowScriptTests(unittest.TestCase):
         # open, and every edit queued another job in the publish-calibration group.
         issue, _ = self.submission(13, 5005, "mixed-player", sharecode.encode(testsupport.payload()))
         issue = dict(issue, body="<!-- mentor-recorder:community-content:v1 -->\n\n" + issue["body"])
-        (self.stub / "repos_owner_calibrations_issues_13.json").write_text(json.dumps(issue, ensure_ascii=False), encoding="utf-8")
+        self.issue_stub(13).write_text(json.dumps(issue, ensure_ascii=False), encoding="utf-8")
         (self.stub / "open.json").write_text(json.dumps([issue]), encoding="utf-8")
 
         completed = self.run_bash("tools/sweep_issues.sh")
@@ -562,7 +742,7 @@ class WorkflowScriptTests(unittest.TestCase):
         completed = self.run_bash("tools/publish_issue.sh", closed.as_posix())
         self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
         self.assertIn("nothing to do", completed.stdout)
-        self.assertEqual(["api repos/owner/calibrations/issues/12"], self.gh_calls())
+        self.assertEqual([f"api repos/{PUBLIC_REPO}/issues/12"], self.gh_calls())
         self.assertEqual(["seed"], [subject for _, subject in self.origin_log()])
 
         _, unknown = self.submission(13, 5005, "ghost-player", sharecode.encode(testsupport.payload()), with_account=False)
@@ -610,7 +790,7 @@ class WorkflowScriptTests(unittest.TestCase):
         """What `gh issue view --json state,labels` will answer from now on: the issue as it is now."""
         live = {"state": state, "labels": [{"name": name} for name in labels]}
         (self.stub / ("live-%d.json" % number)).write_text(json.dumps(live), encoding="utf-8")
-        path = self.stub / ("repos_owner_calibrations_issues_%d.json" % number)
+        path = self.issue_stub(number)
         if path.exists():
             issue = json.loads(path.read_text(encoding="utf-8"))
             issue.update(state=state.lower(), labels=live["labels"])

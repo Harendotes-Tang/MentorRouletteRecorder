@@ -169,6 +169,8 @@ jobs:
             artifacts/security-quality/
             artifacts/static-analysis/
             build/tests/Desktop.Tests/*.qtlog.txt
+            build/tests/Desktop.Tests/MentorRecorderIpcIntegration.txt
+            build/tests/Desktop.Tests/MentorRecorderIpcRequests.txt
           if-no-files-found: warn
           retention-days: 14
 

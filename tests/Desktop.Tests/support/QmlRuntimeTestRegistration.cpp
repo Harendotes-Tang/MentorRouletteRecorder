@@ -32,7 +32,8 @@ void registerTestRuntime()
         const QDir directory(root + folder);
         if (!directory.exists())
             qFatal("Feature QML test source directory is missing: %s", qPrintable(directory.path()));
-        for (const QString &file : directory.entryList({QStringLiteral("*.qml")}, QDir::Files)) {
+        const QStringList files = directory.entryList({QStringLiteral("*.qml")}, QDir::Files);
+        for (const QString &file : files) {
             const QByteArray name = file.chopped(4).toUtf8();
             qmlRegisterType(QUrl::fromLocalFile(directory.filePath(file)),
                             "MentorRecorder", 1, 0, name.constData());

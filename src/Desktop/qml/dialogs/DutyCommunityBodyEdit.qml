@@ -55,6 +55,20 @@ Rectangle {
             const before = value.slice(0, start)
             piece = (before && !/\s$/.test(before) ? " " : "") + token
         }
+        put(start, end, piece)
+    }
+    // 插入状态 (owner, 2026-12-08): a word goes where the cursor is, parted by a space only from a
+    // Latin word or figure next to it - never from Chinese or Japanese text.
+    function insertWord(word) {
+        const value = bodyArea.text
+        const start = used ? bodyArea.selectionStart : value.length
+        const end = used ? bodyArea.selectionEnd : value.length
+        const latin = /[A-Za-z0-9]/
+        const piece = (latin.test(value.charAt(start - 1)) && latin.test(word.charAt(0)) ? " " : "") + word
+            + (latin.test(value.charAt(end)) && latin.test(word.charAt(word.length - 1)) ? " " : "")
+        put(start, end, piece)
+    }
+    function put(start, end, piece) {
         // remove + insert keep the edit on the undo stack.
         bodyArea.remove(start, end)
         bodyArea.insert(start, piece)

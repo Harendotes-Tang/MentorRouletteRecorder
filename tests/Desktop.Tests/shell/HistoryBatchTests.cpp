@@ -219,6 +219,8 @@ private Q_SLOTS:
                             {"achievement_progress", 0}, {"remaining", 2000}},
                 QJsonObject{{"region", "GLOBAL"}, {"goal_count", 100}, {"baseline_completed_count", 0},
                             {"achievement_progress", progress}, {"remaining", 100 - progress}}};
+            // By index: answering a read may queue the next one.
+            // NOLINTNEXTLINE(modernize-loop-convert)
             for (qsizetype index = 0; index < backend.calls.size(); ++index) {
                 const QPointer<mr::BackendReply> reply = backend.calls.at(index).reply;
                 if (backend.calls.at(index).type == QLatin1String("GetDashboardStats") && reply && !reply->isFinished())
@@ -653,7 +655,8 @@ ApplicationWindow {
             detail->setProperty("runData", missing);
             QCOMPARE(detail->property("importIncomplete").toBool(), source == QLatin1String("IMPORT"));
             bool hasSupplement = false;
-            for (const QVariant &field : mrtest::qmlList(detail->property("infoFields")))
+            const QVariantList infoFields = mrtest::qmlList(detail->property("infoFields"));
+            for (const QVariant &field : infoFields)
                 hasSupplement |= field.toMap().value(QStringLiteral("v")).toString() == QStringLiteral("待补充");
             QCOMPARE(hasSupplement, source == QLatin1String("IMPORT"));
         }
@@ -664,7 +667,8 @@ ApplicationWindow {
                 QVariant returned;
                 QMetaObject::invokeMethod(page, "runMarks", Q_RETURN_ARG(QVariant, returned), Q_ARG(QVariant, QVariant(run)));
                 QStringList labels;
-                for (const QVariant &mark : mrtest::qmlList(returned)) {
+                const QVariantList marks = mrtest::qmlList(returned);
+                for (const QVariant &mark : marks) {
                     const QVariantMap entry = mark.toMap();
                     if (entry.value(QStringLiteral("tip")).toString().size() < 6) return QStringList{QStringLiteral("(no tip)")};
                     labels.append(entry.value(QStringLiteral("label")).toString());

@@ -30,6 +30,13 @@ ScrollView {
                 dutyCommunityDialog.openReview()
             } else if (page.forceOpenCommunity === "new")
                 dutyCommunityDialog.editNew("macro", null)
+            else if (page.forceOpenCommunity === "reminder") {
+                // A reminder that names statuses, the shorthand 易伤 among them: its form shows
+                // 插入状态 and the preview with the icons (screenshot fixture).
+                const item = Object.assign(dutyCommunityDialog.blankItem("reminder"), {
+                    body: "踩入捕兽夹后会被眩晕4s，1s后会被附加15s切伤，并受到血量上限25%的固定伤害。\n吃到易伤后不要再站进圈里。" })
+                dutyCommunityDialog.startEdit({ content: item, revision: 0, position: 0, favorite: false })
+            }
             else if (page.forceOpenCommunity === "submit")
                 dutyCommunityDialog.submitRows(dutyCommunityDialog.localRows.slice(0, 2).map(row => row.content.id))
         }

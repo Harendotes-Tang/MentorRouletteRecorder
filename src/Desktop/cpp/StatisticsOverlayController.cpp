@@ -66,7 +66,8 @@ QStringList completeOrder(const QStringList &input)
     // of their old modules and insert the new count first.
     if (!result.contains(QStringLiteral("attempts")))
         result.prepend(QStringLiteral("attempts"));
-    for (const QString &key : moduleKeys())
+    const QStringList keys = moduleKeys();
+    for (const QString &key : keys)
         if (!result.contains(key))
             result.append(key);
     return result;
@@ -87,7 +88,8 @@ QScreen *screenFor(const QRect &geometry)
 {
     QScreen *chosen = QGuiApplication::primaryScreen();
     qint64 bestArea = 0;
-    for (QScreen *screen : QGuiApplication::screens()) {
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    for (QScreen *screen : screens) {
         const QRect overlap = screen->availableGeometry().intersected(geometry);
         const qint64 area = overlap.isValid() ? static_cast<qint64>(overlap.width()) * overlap.height() : 0;
         if (area > bestArea) {

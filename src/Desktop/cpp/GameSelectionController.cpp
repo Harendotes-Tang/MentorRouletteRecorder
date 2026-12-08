@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QPointer>
 #include <algorithm>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
@@ -186,7 +187,7 @@ void GameSelectionController::cancelPick()
 void GameSelectionController::observeForegroundProcess(int processId)
 {
     if (!picking() || m_busy) return;
-    for (const auto &value : m_pickChoices) {
+    for (const auto &value : std::as_const(m_pickChoices)) {
         const auto choice = value.toMap();
         if (choice.value(QStringLiteral("process_id")).toInt() == processId) {
             cancelPick();

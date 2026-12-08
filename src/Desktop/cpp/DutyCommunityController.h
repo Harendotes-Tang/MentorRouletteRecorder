@@ -41,6 +41,8 @@ public:
     /// The status names of a content language whose icon is at hand, longest first: what a shown
     /// reminder draws an icon in front of (StatusCatalog::marks).
     Q_INVOKABLE QVariantList statusMarks(const QString &language) const;
+    /// The statuses of the reminder form's 插入状态 menu (StatusCatalog::terms).
+    Q_INVOKABLE QVariantList statusTerms(const QString &language) const;
 
 signals:
     /// \a error is empty on success. A failed request answers with `{ error_code }` alone as \a result

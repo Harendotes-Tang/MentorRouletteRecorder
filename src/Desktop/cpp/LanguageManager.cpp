@@ -179,7 +179,8 @@ QVariantList LanguageManager::languages() const
 
 QString LanguageManager::displayFamily(const QString &code) const
 {
-    for (const QString &family : preferredFamiliesFor(code)) {
+    const QStringList preferred = preferredFamiliesFor(code);
+    for (const QString &family : preferred) {
         if (QFontDatabase::hasFamily(family))
             return family;
     }
@@ -197,7 +198,8 @@ QString LanguageManager::withInterfaceFallback(const QString &family) const
     // Qt tries an alias's substitutes in order for every character, so the face
     // draws what it has and the interface stack the rest.
     QStringList stack{family};
-    for (const QString &face : QFont::substitutes(m_fontFamily)) {
+    const QStringList substitutes = QFont::substitutes(m_fontFamily);
+    for (const QString &face : substitutes) {
         if (!stack.contains(face, Qt::CaseInsensitive))
             stack.append(face);
     }
@@ -300,7 +302,8 @@ void LanguageManager::applyFont(const QString &code)
             for (const LanguageInfo &info : kLanguages)
                 preferred.append(preferredFamiliesFor(QString::fromLatin1(info.code)));
             current.clear();
-            for (const QString &family : QFont::substitutes(currentAlias)) {
+            const QStringList aliasSubstitutes = QFont::substitutes(currentAlias);
+            for (const QString &family : aliasSubstitutes) {
                 if (!preferred.contains(family, Qt::CaseInsensitive))
                     current.append(family);
             }
@@ -315,7 +318,8 @@ void LanguageManager::applyFont(const QString &code)
     }
 
     QStringList substitutes;
-    for (const QString &family : preferredFamiliesFor(code)) {
+    const QStringList preferredFamilies = preferredFamiliesFor(code);
+    for (const QString &family : preferredFamilies) {
         if (QFontDatabase::hasFamily(family))
             substitutes.append(family);
     }

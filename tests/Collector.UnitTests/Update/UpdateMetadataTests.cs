@@ -13,13 +13,15 @@ public sealed class UpdateMetadataTests
     private static UpdateMetadataReadResult Read(string text) =>
         UpdateMetadata.Read(Encoding.UTF8.GetBytes(text));
 
-    [Fact]
-    public void AVersionOfThreeNumbersIsRead()
+    [Theory]
+    [InlineData("1.2.3")]
+    [InlineData("999999.000001.012345")]
+    public void AVersionOfThreeNumbersIsRead(string version)
     {
-        var result = Read("{\"version\": \"1.2.3\"}");
+        var result = Read($$"""{"version":"{{version}}"}""");
 
         Assert.True(result.IsReadable);
-        Assert.Equal("1.2.3", result.Version);
+        Assert.Equal(version, result.Version);
         Assert.Null(result.Refusal);
     }
 
@@ -65,6 +67,9 @@ public sealed class UpdateMetadataTests
     [InlineData("{\"version\": \"1.2\"}", "INVALID:version")]
     [InlineData("{\"version\": \"1.2.3-rc.1\"}", "INVALID:version")]
     [InlineData("{\"version\": \" 1.2.3\"}", "INVALID:version")]
+    [InlineData("{\"version\": \"1000000.0.0\"}", "INVALID:version")]
+    [InlineData("{\"version\": \"1.0000000.0\"}", "INVALID:version")]
+    [InlineData("{\"version\": \"1.0.9999999\"}", "INVALID:version")]
     public void AnythingElseIsRefusedWithAReason(string text, string refusal)
     {
         var result = Read(text);

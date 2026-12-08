@@ -31,8 +31,8 @@ public sealed record DiagnosticsReportResult(
 /// are refused with <c>ERR_EXPORT_FAILED</c> (<see cref="ExportPaths"/>).
 ///
 /// Replacing an existing file is a separate question from being allowed to write there, and it
-/// is answered narrowly: the exporter replaces a file only when the name is one it generated
-/// itself, <c>diag_&lt;yyyyMMdd_HHmm&gt;.json</c>. Anything else needs <c>overwrite: true</c>
+/// is answered narrowly: the exporter replaces a file by default only when it chooses the
+/// name for this request, <c>diag_&lt;yyyyMMdd_HHmm&gt;.json</c>. An explicit file needs <c>overwrite: true</c>
 /// in the request, so that <c>ExportDiagnosticsReport {target_path: "D:\thesis.docx"}</c> -- a
 /// plausible slip in a file dialog -- cannot destroy the file (review finding H3).
 /// </summary>
@@ -107,9 +107,9 @@ public sealed class DiagnosticsReportExport
 
         var observedAt = _clock.UtcNow;
         var now = UtcTimestamp.Truncate(observedAt);
-        var fullPath = ExportPaths.ResolveTarget(targetPath, () => DefaultDirectory, FileNameFor(now));
+        var fullPath = ExportPaths.ResolveTarget(targetPath, () => DefaultDirectory, FileNameFor(now), out var generatedName);
 
-        var allowOverwrite = overwrite || IsGeneratedName(Path.GetFileName(fullPath));
+        var allowOverwrite = overwrite || generatedName;
         ExportPaths.PrepareDestination(fullPath, allowOverwrite);
 
         var report = SanitizedDiagnosticsReport.Build(
@@ -130,31 +130,5 @@ public sealed class DiagnosticsReportExport
         }
 
         return new DiagnosticsReportResult(fullPath, bytes.LongLength, now);
-    }
-
-    /// <summary>
-    /// True when a file name is one this exporter would have produced:
-    /// <c>diag_&lt;yyyyMMdd_HHmm&gt;.json</c>, and nothing else. The timestamp is parsed rather
-    /// than pattern-matched so that a file merely starting with <c>diag_</c> -- which a user
-    /// may well have named themselves -- is not mistaken for ours.
-    /// </summary>
-    /// <param name="fileName">File name of the resolved destination.</param>
-    public static bool IsGeneratedName(string fileName)
-    {
-        if (string.IsNullOrEmpty(fileName) ||
-            !fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        var stem = Path.GetFileNameWithoutExtension(fileName);
-        return stem.Length == FileNamePrefix.Length + TimestampFormat.Length &&
-            stem.StartsWith(FileNamePrefix, StringComparison.Ordinal) &&
-            DateTime.TryParseExact(
-                stem[FileNamePrefix.Length..],
-                TimestampFormat,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out _);
     }
 }

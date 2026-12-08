@@ -264,7 +264,8 @@ ApplicationWindow {
     SettingsPage { objectName: "settingsPage"; anchors.fill: parent }
 })", QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         return root != nullptr;
     }
@@ -320,7 +321,8 @@ ApplicationWindow {
     ReflectionDialog { objectName: "reflection" }
 })", QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         return root != nullptr;
     }
@@ -375,7 +377,8 @@ ApplicationWindow {
     ImportCalibrationCodeDialog { }
 })", QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         return root != nullptr;
     }
@@ -427,7 +430,8 @@ ApplicationWindow {
     }
 })", QUrl());
         root.reset(component.create());
-        for (const auto &error : component.errors())
+        const auto componentErrors = component.errors();
+        for (const auto &error : componentErrors)
             errors += error.toString() + QLatin1Char('\n');
         return root != nullptr;
     }
@@ -446,7 +450,8 @@ ApplicationWindow {
             const QVariant text = at->property("text");
             if (text.isValid() && !text.toString().isEmpty())
                 texts.append(text.toString());
-            for (auto *child : at->childItems())
+            const auto children = at->childItems();
+            for (auto *child : children)
                 walk(child);
         };
         walk(qobject_cast<QQuickWindow *>(root.get())->contentItem());
@@ -461,7 +466,8 @@ QQuickItem *findWithProperty(QQuickItem *from, const char *property, const QStri
         return nullptr;
     if (from->property(property).toString() == value)
         return from;
-    for (QQuickItem *child : from->childItems()) {
+    const auto children = from->childItems();
+    for (QQuickItem *child : children) {
         if (QQuickItem *match = findWithProperty(child, property, value))
             return match;
     }
@@ -477,7 +483,8 @@ QString textStartingWith(QQuickItem *from, const QString &prefix)
     QString text = from->property("text").toString();
     if (text.startsWith(prefix))
         return text;
-    for (QQuickItem *child : from->childItems()) {
+    const auto children = from->childItems();
+    for (QQuickItem *child : children) {
         const QString match = textStartingWith(child, prefix);
         if (!match.isEmpty())
             return match;
@@ -1131,8 +1138,8 @@ void UiWorkflowRegressionTests::unrelatedReflectionReplyDoesNotCloseAnIdleDialog
     QVERIFY(fixture.openResult());
     QTRY_VERIFY(fixture.dialog()->property("visible").toBool());
     fixture.textArea()->setProperty("text", QStringLiteral("unsent draft"));
-    fixture.controller.reflectionSaved(QStringLiteral("fixture-run"), false);
-    fixture.controller.reflectionFailed(QStringLiteral("ERR_BUSY"), QStringLiteral("unrelated refusal"));
+    Q_EMIT fixture.controller.reflectionSaved(QStringLiteral("fixture-run"), false);
+    Q_EMIT fixture.controller.reflectionFailed(QStringLiteral("ERR_BUSY"), QStringLiteral("unrelated refusal"));
     QVERIFY(fixture.dialog()->property("visible").toBool());
     QVERIFY(fixture.dialog()->property("errorText").toString().isEmpty());
     QCOMPARE(fixture.textArea()->property("text").toString(), QStringLiteral("unsent draft"));
@@ -1740,7 +1747,7 @@ void UiWorkflowRegressionTests::historyMirrorsEveryFilterAndClearsStaleControls(
     }
     fixture.controller.showHistoryForJob(21);
     QVERIFY(QMetaObject::invokeMethod(fixture.history(), "applyFilter"));
-    QCOMPARE(fixture.controller.historyFilter().value(QStringLiteral("job_id")).toList().first().toInt(), 21);
+    QCOMPARE(fixture.controller.historyFilter().value(QStringLiteral("job_id")).toList().constFirst().toInt(), 21);
     QCOMPARE(fixture.controller.historyFilter().size(), 2); // job_id plus date_field
 }
 
@@ -1956,7 +1963,7 @@ void UiWorkflowRegressionTests::externalHistoryFilterCancelsPendingDebounce()
     QCOMPARE(changes.count(), 1);
     QTest::qWait(360);
     QCOMPARE(changes.count(), 1);
-    QCOMPARE(fixture.controller.historyFilter().value(QStringLiteral("job_id")).toList().first().toInt(), 19);
+    QCOMPARE(fixture.controller.historyFilter().value(QStringLiteral("job_id")).toList().constFirst().toInt(), 19);
 }
 
 void UiWorkflowRegressionTests::mockCorrectionAcknowledgesOnlyExplicitOutcome_data()
@@ -2048,7 +2055,8 @@ void UiWorkflowRegressionTests::mockCorrectionAcknowledgesOnlyExplicitOutcome()
     QCOMPARE(revisions.size(), succeeds ? 1 : 0);
     if (succeeds) {
         int acknowledgements = 0;
-        for (const auto &change : revisions.first().toMap().value(QStringLiteral("changes")).toList()) {
+        const QVariantList changes = revisions.constFirst().toMap().value(QStringLiteral("changes")).toList();
+        for (const auto &change : changes) {
             if (change.toMap().value(QStringLiteral("field")).toString() == QLatin1String("pending_review"))
                 ++acknowledgements;
         }
@@ -2101,7 +2109,8 @@ ApplicationWindow {
 })", QUrl());
     const std::unique_ptr<QObject> root(component.create());
     QString errors;
-    for (const auto &error : component.errors())
+    const auto componentErrors = component.errors();
+    for (const auto &error : componentErrors)
         errors += error.toString() + QLatin1Char('\n');
     QVERIFY2(root, qPrintable(errors));
 

@@ -26,7 +26,7 @@ EXPECTED = {
     "index.json", "submissions.json", "templates/cn.2026.08.05.json", "templates/global.2026.11.03.json",
     "tools/index.py", "tools/issue.py",
     "tools/publish.py", "tools/publish_issue.sh", "tools/rebuild.py", "tools/report_issue.sh", "tools/sharecode.py",
-    "tools/sweep_issues.sh",
+    "tools/sweep_issues.sh", "tools/workflow_checkout.py",
     "tools/evidence.py", "tools/evidence_workflow.py", "schemas/calibration-evidence-v1.schema.json",
     ".github/ISSUE_TEMPLATE/evidence-calibration.yml", ".github/ISSUE_TEMPLATE/template-observation.yml",
     ".github/workflows/evidence-calibration.yml",
@@ -118,6 +118,27 @@ class SyncTests(unittest.TestCase):
         self.assertLessEqual(documents, set(sync_public_repo.update_existing(self.out)))
         for name in documents:
             self.assertEqual(expected[name], (self.out / name).read_bytes(), name)
+
+    def test_update_installs_the_checkout_guard_without_overwriting_existing_calibration_tools(self):
+        tools = self.out / "tools"
+        guard = tools / "workflow_checkout.py"
+        guard.unlink()
+        shell = tools / "publish_issue.sh"
+        evidence = tools / "evidence_workflow.py"
+        old_shell = shell.read_bytes().replace(b"  python -B tools/workflow_checkout.py\n", b"")
+        old_evidence = (evidence.read_bytes().replace(b"from workflow_checkout import require_checkout\n", b"")
+                        .replace(b'    repo = require_checkout("evidence-calibration", "report-calibration")',
+                                 b'    repo = os.environ.get("GH_REPO", "")\n'
+                                 b'    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo): raise RuntimeError("GH_REPO invalid")'))
+        tail = b"\n# Deployment-specific change\n"
+        shell.write_bytes(old_shell + tail)
+        evidence.write_bytes(old_evidence + tail)
+        sync_public_repo.update_existing(self.out)
+        self.assertTrue(guard.is_file())
+        self.assertIn(b"main() {\n  python -B tools/workflow_checkout.py\n", shell.read_bytes())
+        self.assertIn(b'    repo = require_checkout("evidence-calibration", "report-calibration")\n', evidence.read_bytes())
+        self.assertTrue(shell.read_bytes().endswith(tail))
+        self.assertTrue(evidence.read_bytes().endswith(tail))
 
     def test_updates_seed_community_only_when_both_data_files_are_absent(self):
         for name in sync_public_repo.COMMUNITY_SEEDS:

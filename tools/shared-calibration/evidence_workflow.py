@@ -23,6 +23,7 @@ import evidence
 import index as repo_index
 import sharecode
 from community_classification import classify as classify_community
+from workflow_checkout import require_checkout
 
 LABELS = {"calibration-evidence", "template-observation", "calibration-report"}
 MARKER = "<!-- mentorrecorder-evidence-v1 -->"
@@ -301,8 +302,7 @@ def main(argv=None):
     parser.add_argument("--event", type=Path)
     parser.add_argument("--sweep", action="store_true")
     args = parser.parse_args(argv)
-    repo = os.environ.get("GH_REPO", "")
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo): raise RuntimeError("GH_REPO invalid")
+    repo = require_checkout("evidence-calibration", "report-calibration")
     if args.sweep:
         run("git", "fetch", "--quiet", "origin", "main")
         run("git", "reset", "--quiet", "--hard", "origin/main")

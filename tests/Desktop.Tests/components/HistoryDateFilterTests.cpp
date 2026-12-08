@@ -42,11 +42,11 @@ Window {
 })", QStringLiteral("/components/HistoryDateProbe.qml"));
     }
     QObject *filter() const { return root->findChild<QObject *>(QStringLiteral("filter")); }
-    bool choose(const QString &key)
+    bool choose(const QString &key) const
     {
         return QMetaObject::invokeMethod(filter(), "choose", Q_ARG(QVariant, key));
     }
-    bool refresh() { return QMetaObject::invokeMethod(filter(), "refreshRelativeRange"); }
+    bool refresh() const { return QMetaObject::invokeMethod(filter(), "refreshRelativeRange"); }
 };
 
 class HistoryDateFilterTests final : public QObject
@@ -81,7 +81,8 @@ private Q_SLOTS:
         QCOMPARE(filter->property("invalid").toBool(), invalid);
         const QString why = QString::fromUtf8("日期尚未应用，请检查格式与起止顺序");
         QObject *tip = nullptr;
-        for (QObject *child : filter->findChildren<QObject *>())
+        const QObjectList children = filter->findChildren<QObject *>();
+        for (QObject *child : children)
             if (child->inherits("QQuickToolTip") && child->property("text").toString() == why)
                 tip = child;
         QVERIFY(tip);
@@ -319,10 +320,12 @@ Window { width: 480; height: 640; visible: true
         QVERIFY(count && count->inherits("QQuickText"));
         QCOMPARE(count->property("text").toString(), QString::fromUtf8("已选 2 项"));
         QQuickItem *plate = nullptr;
-        for (QQuickItem *at = third; at && !plate; at = at->parentItem())
-            for (QQuickItem *sibling : at->childItems())
+        for (QQuickItem *at = third; at && !plate; at = at->parentItem()) {
+            const QList<QQuickItem *> siblings = at->childItems();
+            for (QQuickItem *sibling : siblings)
                 if (sibling->objectName() == QLatin1String("filterRowHighlight"))
                     plate = sibling;
+        }
         QVERIFY(plate);
         QTRY_VERIFY(plate->property("active").toBool());
 

@@ -52,16 +52,24 @@ public static class ExportPaths
     /// <param name="targetPath">调用者指定的文件或已有目录；空白表示使用默认目录。</param>
     /// <param name="defaultDirectory">仅在路径空白时调用，取得默认目录；显式目标不依赖此目录。</param>
     /// <param name="defaultFileName">调用者按本次操作时间生成的文件名。</param>
-    internal static string ResolveTarget(string? targetPath, Func<string> defaultDirectory, string defaultFileName)
+    internal static string ResolveTarget(string? targetPath, Func<string> defaultDirectory, string defaultFileName) =>
+        ResolveTarget(targetPath, defaultDirectory, defaultFileName, out _);
+
+    /// <inheritdoc cref="ResolveTarget(string, Func{string}, string)"/>
+    /// <param name="generatedName">本次解析实际补全了文件名时为 true。</param>
+    internal static string ResolveTarget(
+        string? targetPath, Func<string> defaultDirectory, string defaultFileName, out bool generatedName)
     {
         if (string.IsNullOrWhiteSpace(targetPath))
         {
+            generatedName = true;
             return Resolve(Path.Combine(defaultDirectory(), defaultFileName));
         }
 
         var resolved = Resolve(targetPath);
+        generatedName = Directory.Exists(resolved);
         // 追加文件名后再次检查：目录合法不代表该文件的链接最终落点也合法。
-        return Directory.Exists(resolved)
+        return generatedName
             ? Resolve(Path.Combine(resolved, defaultFileName))
             : resolved;
     }
