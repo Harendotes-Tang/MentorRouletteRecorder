@@ -4,7 +4,8 @@
     python tools/collector-texts/test_generate.py
 
 Besides the generator's own rules they check the repository: the catalogue is valid, both
-generated files are up to date, every key is used by the Collector, and every key has a
+generated files are up to date, every key is used by the Collector or kept for Desktop
+compatibility, and every key has a
 finished translation in each src/Desktop/i18n/*.ts with the same {placeholders} as the
 Chinese (contracts/collector-texts.md section 5).
 """
@@ -156,9 +157,15 @@ class RepositoryTests(unittest.TestCase):
                     continue
                 with io.open(os.path.join(directory, name), "r", encoding="utf-8") as handle:
                     used.update(pattern.findall(handle.read()))
-        unused = [text.key for text in self.texts if text.method not in used]
+        # Current Collectors resolve a known executable on its own. Desktop still
+        # recognizes the old warning from Collectors that refused path/EXE conflicts.
+        path_mismatch = "capture.game.region_path_executable_mismatch"
+        desktop = os.path.join(generate.REPO, "src", "Desktop", "cpp", "AutomaticRecordingController.cpp")
+        with io.open(desktop, encoding="utf-8") as handle:
+            self.assertIn(f'"{path_mismatch}"', handle.read())
 
-        self.assertEqual([], unused, "catalogue keys no Collector code uses")
+        unused = {text.key for text in self.texts if text.method not in used}
+        self.assertEqual({path_mismatch}, unused, "unexpected unused or missing compatibility keys")
 
     def test_every_key_has_a_finished_translation_with_the_same_placeholders(self):
         self.assertTrue(TS_FILES, "no src/Desktop/i18n/*.ts")

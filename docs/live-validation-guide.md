@@ -212,10 +212,9 @@ MentorRecorder.Collector.exe --capture-trace trace.jsonl
 `Get-NetAdapter | Format-Table Name, InterfaceGuid` 查到；`ListCaptureAdapters` 返回的 `adapter_id` 即此值）。
 `--capture-doctor` 的网卡列表只显示名称，不打印该标识。一般无需指定：省略时取证使用推荐网卡。
 
-客户端的区服只按安装路径中的关键字判定（[capture-diagnostics.md](capture-diagnostics.md) §3），命令行取证不读取设置中的区服。
-安装路径不含区服标记时（例如安装在自定义文件夹 `D:\Games\FF14\` 中的客户端），命令以“无法确定这个客户端所属的区服，取证未开始”拒绝启动，
-此时加上 `--region CN`、`--region TC` 或 `--region GLOBAL` 指明区服。该参数只用于不含区服标记的路径：
-路径已表明另一个区服时同样拒绝，不会被改标。
+客户端的区服优先按随包档案中的 EXE 指纹判定。指纹无法唯一匹配时再按安装路径判定（[capture-diagnostics.md](capture-diagnostics.md) §3）。
+命令行取证不读取设置中的区服。若指纹和路径都无法确定区服，使用 `--region CN`、`--region TC` 或 `--region GLOBAL`。
+路径只标记一个区服且与该参数冲突时，命令拒绝开始取证。
 
 该命令**不打开数据库、不建立命名管道、不解析任何字段**（显式开启的 `--duty-phase-probe` 除外，见下文），只写入指定的文件。
 若目标文件已存在，命令拒绝覆盖，因此每轮取证应使用新的文件名。

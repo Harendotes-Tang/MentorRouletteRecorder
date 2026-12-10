@@ -1984,8 +1984,8 @@
 <context>
     <name>CaptureRegionSelector</name>
     <message>
-        <source>自动（按安装路径）</source>
-        <translation>自動（安裝路徑）</translation>
+        <source>自动识别</source>
+        <translation>自動識別</translation>
     </message>
     <message>
         <source>国服 CN</source>
@@ -2004,8 +2004,8 @@
         <translation>遊戲區服</translation>
     </message>
     <message>
-        <source>按当前运行的客户端的安装路径自动识别；无法识别时，请选择它实际使用的国服、繁中服或国际服。</source>
-        <translation>依目前執行的用戶端的安裝路徑自動識別；無法識別時，請選擇它實際使用的國服、繁中服或國際服。</translation>
+        <source>优先按游戏程序文件识别区服，其次看安装路径。仍无法识别时可手动选择。</source>
+        <translation>優先依遊戲執行檔識別區服，其次看安裝路徑。仍無法識別時可手動選擇。</translation>
     </message>
 </context>
 <context>
@@ -9443,8 +9443,8 @@ SHA256：%3</translation>
         <translation>進行中</translation>
     </message>
     <message>
-        <source>区服 / 网卡：%1 · %2</source>
-        <translation>區服 / 網卡：%1 · %2</translation>
+        <source>区服设置 / 网卡：%1 · %2</source>
+        <translation>區服設定 / 網卡：%1 · %2</translation>
     </message>
     <message>
         <source>加速器或 VPN：%1</source>
@@ -9767,6 +9767,10 @@ SHA256：%3</translation>
     <message>
         <source>单轮最长 2 小时，含等待时间</source>
         <translation>單輪最長 2 小時，含等待時間</translation>
+    </message>
+    <message>
+        <source>区服设置：%1</source>
+        <translation>區服設定：%1</translation>
     </message>
 </context>
 <context>
@@ -13904,12 +13908,12 @@ SHA256：%3</translation>
         <translation>遊戲區服</translation>
     </message>
     <message>
-        <source>默认按安装路径识别，自定义目录可能无法识别。
-请选择实际使用的区服，保存后会重新检查。
+        <source>优先按游戏程序文件识别区服，其次看安装路径。
+路径也无法判断时可手动选择，保存后会重新检查。
 监听或采证期间不可修改。</source>
-        <translation>預設依安裝路徑辨識，自訂目錄可能無法辨識。
-請選擇實際使用的區服，儲存後會重新檢查。
-監聽或採證期間不可修改。</translation>
+        <translation>優先依遊戲執行檔識別區服，其次看安裝路徑。
+路徑也無法判斷時可手動選擇，儲存後會重新檢查。
+監聽或採集驗證資料期間無法修改。</translation>
     </message>
     <message>
         <source>当前后台服务不支持这项设置，暂时无法修改。</source>

@@ -255,8 +255,8 @@ ColumnLayout {
             showDivider: captureSettingsErrorText.visible
             label: qsTr("游戏区服")
             description: tab.captureSettingDescription(
-                qsTr("默认按安装路径识别，自定义目录可能无法识别。\n"
-                     + "请选择实际使用的区服，保存后会重新检查。\n"
+                qsTr("优先按游戏程序文件识别区服，其次看安装路径。\n"
+                     + "路径也无法判断时可手动选择，保存后会重新检查。\n"
                      + "监听或采证期间不可修改。"))
 
             CaptureRegionSelector {

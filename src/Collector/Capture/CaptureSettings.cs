@@ -22,7 +22,7 @@ namespace MentorRecorder.Collector.Capture;
 /// <param name="AdapterId">Remembered adapter; null means automatic selection.</param>
 /// <param name="LogRetentionDays">Days of diagnostic log history kept.</param>
 /// <param name="AllowWithoutProfile">Allow counters-only capture with no verified profile.</param>
-/// <param name="RegionOverride">Forced service region, or null for path-based detection.</param>
+/// <param name="RegionOverride">Fallback service region for an unidentified executable with an inconclusive path, or null for automatic detection.</param>
 /// <param name="SharedCalibrationEnabled">
 /// Whether a build with no profile fetches other players' shared calibrations. On by default.
 /// Turning it off cancels a download in flight; it never removes a shared profile that already
@@ -78,16 +78,16 @@ public static class CaptureSettingsStore
     /// <summary>Setting holding the diagnostic log retention, in days.</summary>
     public const string LogRetentionDaysSetting = "diagnostics.log_retention_days";
 
-    /// <summary>Setting holding an explicit service region, used when the path cannot say.</summary>
+    /// <summary>Setting holding an explicit service region for clients without a recognizable executable or path.</summary>
     public const string RegionOverrideSetting = "capture.region_override";
 
     /// <summary>
     /// The installation <see cref="RegionOverrideSetting"/> was chosen for: a SHA-256 fingerprint of
     /// its executable path, never the path itself (docs/privacy-boundary.md keeps game paths out of
     /// the database). An empty string means "chosen, not yet bound": the next running client whose
-    /// path names no region (or several) binds it. Absent or null means unbound, as an override saved by 1.8.0 is (audit 2026-11-03, A2-1).
-    /// The binding is still written but no longer consulted: the choice applies to every client whose
-    /// path names no single region (re-review 2026-11-26, RA-3).
+    /// executable is unidentified and whose path names no region (or several) binds it. Absent or null means unbound, as an override saved by 1.8.0 is (audit 2026-11-03, A2-1).
+    /// The binding is still written but no longer consulted: the choice applies whenever the executable
+    /// is unidentified and the path names no single region (re-review 2026-11-26, RA-3).
     /// </summary>
     public const string RegionOverrideInstallSetting = "capture.region_override_install";
 
@@ -419,7 +419,7 @@ public sealed record CaptureSettingsUpdate
     /// <summary>Allow counters-only capture with no verified profile.</summary>
     public bool? AllowWithoutProfile { get; init; }
 
-    /// <summary>Forced service region; null returns to path-based detection.</summary>
+    /// <summary>Manual fallback region; null returns to automatic detection.</summary>
     public Region? RegionOverride { get; init; }
 
     /// <summary>True when the request named <c>region_override</c> at all.</summary>

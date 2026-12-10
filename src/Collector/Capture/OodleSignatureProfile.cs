@@ -389,9 +389,8 @@ public sealed class OodleSignatureProfile
 
     /// <summary>
     /// The region whose signature profile records this exact executable (SHA-256 and size), or
-    /// null when no profile in the directory does, or profiles of more than one region do. The
-    /// game locator uses it only to refuse a region that contradicts it, never to name one
-    /// (audit 2026-11-26, A2b-1 / D2-2): an executable no profile knows changes nothing.
+    /// null when no profile in the directory does, or profiles of more than one region do.
+    /// The game locator uses a unique match before considering the path or manual region.
     /// </summary>
     /// <param name="directory">Signature profile directory.</param>
     /// <param name="exeSha256">SHA-256 of the executable, lowercase hex.</param>

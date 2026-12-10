@@ -77,14 +77,8 @@ ColumnLayout {
         && (!notices.capture.region || notices.capture.region === "UNKNOWN")
         && notices.capture.install_path_readable !== false
         && !Runtime.app.gameSelection.selectionRequired
-    // The region is also unknown when the install path, the program file and a
-    // region chosen in settings disagree. GetStatus.warning_refs then carries
-    // capture.game.region_override_mismatch when a region was chosen (its
-    // sentence says how to fix it: clear the choice, or move the game), or
-    // capture.game.region_path_executable_mismatch when none was (the folder
-    // name misled the path reading; the game has to be moved). The install
-    // path names a region then, so the path sentence would be untrue (review
-    // RV1-5).
+    // An unidentified executable leaves the path and manual selection to decide the region.
+    // Older Collectors may also report a path/executable disagreement.
     readonly property var regionMismatchRef: {
         const status = Runtime.app.collectorStatus
         const refs = status.warning_refs || []
@@ -98,9 +92,7 @@ ColumnLayout {
         return null
     }
     readonly property string regionMismatchText: notices.regionMismatchRef ? notices.regionMismatchRef.text : ""
-    // Without a region chosen, choosing one does not settle the contradiction:
-    // the Collector refuses a region the program file disagrees with, so 设置区服
-    // is not offered for it (audit 2026-12-02, fix report F1, A2a-2).
+    // A manual choice cannot resolve a path/executable disagreement reported by an older Collector.
     readonly property bool regionPathMismatch: !!notices.regionMismatchRef
         && notices.regionMismatchRef.key === "capture.game.region_path_executable_mismatch"
     // 本机校准出来的档案生效后，校准卡片连同「清空校准进度」「导入校准码」一起消失，

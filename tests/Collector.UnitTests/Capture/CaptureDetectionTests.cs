@@ -290,56 +290,63 @@ public sealed class CaptureDetectionTests
         Assert.Equal("null", settings.GetSetting(CaptureSettingsStore.RegionOverrideInstallSetting));
     }
 
-    /// <summary>
-    /// Audit 2026-11-26, A2b-1 / D2-2. CN and Global report the same build, so the executable itself
-    /// is the second check: when a shipped Oodle signature profile records this exact file for one
-    /// region, a client the path or the choice puts in another region fails closed, and a choice is
-    /// not bound to it. A file no profile knows changes nothing, and no region is ever named by it.
-    /// </summary>
-    [Fact]
-    public void AnExecutableAShippedProfileRecordsForAnotherRegionFailsClosed()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(Region.Cn)]
+    [InlineData(Region.Global)]
+    public void KnownCnExecutableWinsInTheSteamGlobalFolder(Region? choice)
     {
-        const string unmarked = @"D:\Games\FF14\game\ffxiv_dx11.exe";
-        const string cnMarked = @"D:\SdoA\FFXIV\game\ffxiv_dx11.exe";
-        Region? known = Region.Global;
+        const string steam = @"D:\SteamLibrary\steamapps\common\FINAL FANTASY XIV Online\game\ffxiv_dx11.exe";
+        var processes = new FakeGameProcessProvider().Add(GameProcessLocator.Dx11ProcessName, 7, null, steam);
+        var versionFile = Path.Combine(Path.GetDirectoryName(steam)!, GameProcessLocator.VersionFileName);
+        var files = new FakeGameFileReader().With(versionFile, "2026.08.05.0000.0000");
+
+        var detection = new GameProcessLocator(processes, files)
+            .WithRegionOverride(() => choice)
+            .WithExecutableRegion(path => path == steam ? Region.Cn : null)
+            .Locate();
+
+        Assert.Equal(Region.Cn, detection.Region);
+        Assert.Equal("2026.08.05.0000.0000", detection.GameBuild);
+        Assert.Empty(detection.Warnings);
+    }
+
+    [Theory]
+    [InlineData(@"D:\SteamLibrary\steamapps\common\FINAL FANTASY XIV Online\game\ffxiv_dx11.exe", Region.Cn)]
+    [InlineData(@"D:\SdoA\FFXIV\game\ffxiv_dx11.exe", null)]
+    [InlineData(@"D:\SdoA\FFXIV\game\ffxiv_dx11.exe", Region.Cn)]
+    [InlineData(@"D:\Games\FF14\game\ffxiv_dx11.exe", Region.Cn)]
+    public void KnownGlobalExecutableWinsOverCnHints(string exe, Region? choice)
+    {
         var bound = new List<string>();
-        var processes = new FakeGameProcessProvider().Add(GameProcessLocator.Dx11ProcessName, 7, null, unmarked);
-        var chosen = new GameProcessLocator(processes, new FakeGameFileReader())
-            .WithRegionOverride(() => new CaptureRegionOverride(Region.Cn, null, bound.Add))
-            .WithExecutableRegion(_ => known);
+        var processes = new FakeGameProcessProvider().Add(GameProcessLocator.Dx11ProcessName, 7, null, exe);
+        var versionFile = Path.Combine(Path.GetDirectoryName(exe)!, GameProcessLocator.VersionFileName);
+        var files = new FakeGameFileReader().With(versionFile, "2026.11.03.0000.0000");
+        var locator = new GameProcessLocator(processes, files)
+            .WithRegionOverride(() => choice is { } region ? new CaptureRegionOverride(region, null, bound.Add) : null)
+            .WithExecutableRegion(path => path == exe ? Region.Global : null);
 
-        var labelled = chosen.Locate();
-        Assert.Equal(Region.Unknown, labelled.Region);
-        Assert.Contains(labelled.Warnings, warning =>
-            warning.Key == Contracts.Texts.CollectorTexts.CaptureGameRegionOverrideMismatch().Key);
+        var detection = locator.Locate();
+
+        Assert.Equal(Region.Global, detection.Region);
+        Assert.Empty(detection.Warnings);
         Assert.Empty(bound);
+    }
 
-        processes.Clear();
-        processes.Add(GameProcessLocator.Dx11ProcessName, 8, null, cnMarked);
-        var byPath = new GameProcessLocator(processes, new FakeGameFileReader()).WithExecutableRegion(_ => known);
-        var contradicted = byPath.Locate();
-        Assert.Equal(Region.Unknown, contradicted.Region);
-        // No choice was made, so the warning names only the path and the program file (audit 2026-12-02, A2a-2).
-        Assert.Contains(contradicted.Warnings, warning =>
-            warning.Key == Contracts.Texts.CollectorTexts.CaptureGameRegionPathExecutableMismatch().Key);
-        Assert.DoesNotContain(contradicted.Warnings, warning =>
+    [Fact]
+    public void UnreadableExecutableFingerprintFallsBackToTheExistingRegionRules()
+    {
+        const string steam = @"D:\SteamLibrary\steamapps\common\FINAL FANTASY XIV Online\game\ffxiv_dx11.exe";
+        var processes = new FakeGameProcessProvider().Add(GameProcessLocator.Dx11ProcessName, 7, null, steam);
+        var locator = new GameProcessLocator(processes, new FakeGameFileReader())
+            .WithExecutableRegion(_ => throw new IOException("Executable unavailable"));
+
+        Assert.Equal(Region.Global, locator.Locate().Region);
+
+        var detection = locator.WithRegionOverride(() => Region.Cn).Locate();
+        Assert.Equal(Region.Unknown, detection.Region);
+        Assert.Contains(detection.Warnings, warning =>
             warning.Key == Contracts.Texts.CollectorTexts.CaptureGameRegionOverrideMismatch().Key);
-
-        known = Region.Cn;
-        Assert.Equal(Region.Cn, byPath.Locate().Region);
-        known = null;
-        Assert.Equal(Region.Cn, byPath.Locate().Region);
-
-        // Never a source of a region: an unmarked client with no choice stays Unknown.
-        processes.Clear();
-        processes.Add(GameProcessLocator.Dx11ProcessName, 9, null, unmarked);
-        known = Region.Global;
-        Assert.Equal(Region.Unknown, byPath.Locate().Region);
-
-        // The choice agrees with the file: applied and bound.
-        known = Region.Cn;
-        Assert.Equal(Region.Cn, chosen.Locate().Region);
-        Assert.Equal(new[] { unmarked }, bound);
     }
 
     [Fact]

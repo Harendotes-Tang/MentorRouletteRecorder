@@ -1306,19 +1306,11 @@ kicker `padding: 12px 0 4px`；`freeLayout` 面板 `padding: 20px 24px`，间距
 * **自动记录**（`captureRegionSettingsCard`）：唯一一行「游戏区服」，右侧为区服下拉框（`captureRegionSettingControl`，
   `components/CaptureRegionSelector.qml`，写入 `UpdateCaptureSettings.region_override`），小字为
   「默认按安装路径识别，自定义目录可能无法识别。」「请选择实际使用的区服，保存后会重新检查。」「监听或采证期间不可修改。」三行；
-  选项为「自动（按安装路径）」「国服 CN」「繁中服 TC」「国际服 GLOBAL」；监听、采证或命令在途时下拉框不可操作。
+  选项为「自动识别」「国服 CN」「繁中服 TC」「国际服 GLOBAL」。监听、采证或命令在途时下拉框不可操作。
   `App.captureSettingsError` 以橙色显示在该面板底部。捕获页「版本支持」一行在区服未知时（`CaptureNotices.offersRegionSetting`）
-  提供「设置区服」并请玩家到这里选择：说明一般为「无法从安装路径判断区服。请在「设置 → 通用」中选择实际使用的国服、繁中服或国际服，
-  保存后会重新检查。」；`GetStatus.warning_refs` 中带有 `capture.game.region_override_mismatch` 时，改为显示采集服务的这句警告
-  （按界面语言，开头为「设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致」），
-  因为此时区服未知不是路径判断不出，而是手动选择与客户端本身相矛盾。
-  未手动选择区服、而安装路径与程序文件表明的区服互相矛盾时，警告的键为 `capture.game.region_path_executable_mismatch`，
-  同样显示采集服务的原句（请玩家移动游戏文件夹），并且不提供「设置区服」，因为采集服务不会采用程序文件所否定的区服。
-  安装路径恰好表明一个区服时以路径为准：手动选择与之一致不改变任何东西，与之相反则不采用，该客户端的区服为未知、暂不自动记录，
-  并显示上述警告，无论这份安装是否曾被较早的版本绑定过。手动选择只用于安装路径判断不出区服、或表明多个区服的客户端，
-  且对每一个这样的客户端都生效；采集服务仍记下第一个这样运行的客户端安装，但判定区服时不再参考这项记录。另外，随包 Oodle 签名档案按程序文件的 SHA-256 与大小认出客户端属于另一区服时，
-  同样判为未知并给出同一警告。采集服务不再发出 `capture.game.region_override_applied`。见 [capture-diagnostics.md](capture-diagnostics.md)。
-  区服下拉框的无障碍说明为「按当前运行的客户端的安装路径自动识别；无法识别时，请选择它实际使用的国服、繁中服或国际服。」。
+  提供「设置区服」。带有 `capture.game.region_override_mismatch` 时显示采集服务的路径与手选冲突警告。
+  旧版采集服务仍可能给出 `capture.game.region_path_executable_mismatch`，此时保留原警告显示和按钮状态。
+  区服判定优先使用随包档案中的 EXE 指纹。没有匹配时沿用路径和手动选择。见 [capture-diagnostics.md](capture-diagnostics.md)。
 * **记录**：「结束后询问本次结果」（`Settings.confirmPrompt`，默认开启）、「通关后提醒记笔记」
   （`Settings.reflectPrompt`，默认开启），以及「提醒方式」（`promptPresentationControl`，`Settings.promptPresentation`，
   INI 键 `general/promptPresentation`）：独立小窗（`window`，默认）/ 浮窗提示（`floating`）/ 仅保留待办（`inbox`），

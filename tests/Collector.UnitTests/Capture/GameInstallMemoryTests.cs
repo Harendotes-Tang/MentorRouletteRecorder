@@ -251,6 +251,25 @@ public sealed class GameInstallMemoryTests : IDisposable
     }
 
     [Fact]
+    public void Locator_UsesTheExecutableRegionOfARememberedSteamInstall()
+    {
+        const string steam = @"D:\SteamLibrary\steamapps\common\FINAL FANTASY XIV Online\game\ffxiv_dx11.exe";
+        var versionFile = Path.Combine(Path.GetDirectoryName(steam)!, GameProcessLocator.VersionFileName);
+        var files = new FakeGameFileReader().With(versionFile, Build);
+        var locator = new GameProcessLocator(new FakeGameProcessProvider(), files)
+            .WithInstallMemory(new RecordingInstallMemory { Stored = steam })
+            .WithRegionOverride(() => Region.Global)
+            .WithExecutableRegion(path => path == steam ? Region.Cn : null);
+
+        var detection = locator.Locate();
+
+        Assert.False(detection.Running);
+        Assert.Null(detection.ExecutablePath);
+        Assert.Equal(Build, detection.GameBuild);
+        Assert.Equal(Region.Cn, detection.Region);
+    }
+
+    [Fact]
     public void Locator_AppliesTheRegionOverride_ToARememberedInstall()
     {
         const string unmarked = @"D:\Games\FF14\game\ffxiv_dx11.exe";

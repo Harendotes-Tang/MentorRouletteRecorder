@@ -58,10 +58,9 @@ public interface IGameFileReader
 /// <param name="ProcessName">Process name of the chosen instance.</param>
 /// <param name="StartedAtUtc">Start time of the chosen instance.</param>
 /// <param name="Region">
-/// Region of the running client's install path, or of the remembered one when the client is not
-/// running: the region the path names, or the player's manual choice where the path names none;
-/// Unknown when neither is readable, when the choice contradicts the path, or when a shipped Oodle
-/// signature profile records this exact executable for another region.
+/// Region of the running client or remembered installation. A unique match in shipped executable
+/// profiles takes priority. Otherwise the install path and manual choice determine the region,
+/// with Unknown for missing or conflicting region information.
 /// </param>
 /// <param name="GameBuild">
 /// Build read from <c>ffxivgame.ver</c> in the running client's directory, or in the remembered
@@ -112,7 +111,7 @@ public sealed record GameProcessDetection(
 /// no handle on it either. To check the region, the client's executable file is hashed whole
 /// (<see cref="GameExecutableHash"/>, tens of megabytes the first time per file version, cached after)
 /// and the shipped Oodle signature profiles are read (<see cref="OodleSignatureProfile.RegionOfExecutable"/>);
-/// a profile recording that exact file for another region makes the region unknown. This code
+/// a unique region for that exact file takes precedence over the install path and manual choice. This code
 /// never reads the game's memory and never attaches to it in any way (docs/privacy-boundary.md
 /// section 2, items 2 and 3). A path that still cannot be read is simply left unknown -- the
 /// region and the build then stay unknown too, and the profile layer refuses to parse, which is
@@ -186,12 +185,8 @@ public sealed class GameProcessLocator
     /// <param name="processes">Process listing source; the real machine when null.</param>
     /// <param name="files">Text file source; the real filesystem when null.</param>
     /// <param name="regionOverride">
-    /// Optional source of an explicit region, read on every <see cref="Locate"/>.
-    /// <see cref="GuessRegion"/> matches substrings of the install path, and an ordinary CN
-    /// installation under, say, <c>D:\Games\FF14\</c> contains none of the markers; without an
-    /// override such a user is permanently locked out of every path that requires a known
-    /// region. Such an override is bound to no installation: it never relabels a client whose
-    /// path names another region (audit 2026-11-03, A2-1).
+    /// Optional source of a manual region. The choice fills in when the executable and path do
+    /// not identify a region. A choice that contradicts a single path marker leaves the region unknown.
     /// </param>
     /// <param name="installMemory">
     /// Where the install path is remembered across runs; inert by default, so only the shipping
@@ -223,9 +218,8 @@ public sealed class GameProcessLocator
     }
 
     /// <summary>
-    /// Returns a copy of this locator that consults an explicit region bound to no installation: it
-    /// applies only to a client whose path names no region, or several, such as one given on the
-    /// trace command line.
+    /// Returns a copy with an explicit fallback region, for example from the trace command line.
+    /// The choice applies to unidentified executables whose path names no unique region.
     /// </summary>
     /// <param name="regionOverride">Source of the override; may return null for "not set".</param>
     public GameProcessLocator WithRegionOverride(Func<Region?> regionOverride)
@@ -236,8 +230,8 @@ public sealed class GameProcessLocator
     }
 
     /// <summary>
-    /// Returns a copy of this locator that consults the region the user chose and the installation
-    /// it was chosen for (<see cref="CaptureSettingsStore.ReadRegionOverride"/>).
+    /// Returns a copy that can use the player's fallback region and record the first installation
+    /// identified by that choice (<see cref="CaptureSettingsStore.ReadRegionOverride"/>).
     /// </summary>
     /// <param name="regionOverride">Source of the override; may return null for "not set".</param>
     public GameProcessLocator WithRegionOverride(Func<CaptureRegionOverride?> regionOverride)
@@ -358,42 +352,30 @@ public sealed class GameProcessLocator
                 : CollectorTexts.CaptureGamePathUnknown());
         }
 
-        var detected = GuessRegion(chosen.ExecutablePath);
-        var forced = SafeRegionOverride();
-        var region = RegionOf(forced, detected, chosen.ExecutablePath, out var contradicted);
-        if (contradicted)
+        Region region;
+        if (ReadExecutableRegion(chosen.ExecutablePath) is { } knownRegion)
         {
-            // The path names one region and the choice another, or the executable is the one a
-            // shipped profile records for another region: nothing is applied and nothing is bound.
-            // Recording waits until the user clears or changes the choice (audit 2026-11-26, A2b-1).
-            // With no choice made, only the path and the executable disagree, and the sentence must
-            // not speak of a choice (audit 2026-12-02, A2a-2).
-            warnings.Add(forced is null
-                ? CollectorTexts.CaptureGameRegionPathExecutableMismatch()
-                : CollectorTexts.CaptureGameRegionOverrideMismatch());
+            region = knownRegion;
         }
-        else if (forced is not null)
+        else
         {
-            // A choice applies only to a path that names no region, or several, and then to every
-            // such client, not only the first. The binding to the first such client is still written
-            // (audit 2026-11-03, A2-1) but no longer consulted: RegionOf never reads it
-            // (re-review 2026-11-26, RA-3). Only the executable check above stops a choice from
-            // labelling another unmarked installation of a different region.
-            if (detected == Region.Unknown && forced.Bind is { } bind &&
-                !string.IsNullOrWhiteSpace(chosen.ExecutablePath))
+            var detected = GuessRegion(chosen.ExecutablePath);
+            var forced = SafeRegionOverride();
+            region = RegionFromPath(detected, forced);
+            if (forced is not null)
             {
-                SafeBind(bind, chosen.ExecutablePath);
+                if (region == Region.Unknown)
+                    warnings.Add(CollectorTexts.CaptureGameRegionOverrideMismatch());
+                else if (detected == Region.Unknown && forced.Bind is { } bind &&
+                         !string.IsNullOrWhiteSpace(chosen.ExecutablePath))
+                    SafeBind(bind, chosen.ExecutablePath);
             }
-        }
-        else if (detected == Region.Unknown && chosen.ExecutablePath is not null)
-        {
-            // Distinct from "the path is unreadable": the path was read fine, it simply
-            // carries none of the markers, or markers of both regions. That is a permanent
-            // condition and waiting will never fix it, so the message has to say what the
-            // user can actually do (H-9).
-            warnings.Add(HasMarkersOfSeveralRegions(chosen.ExecutablePath)
-                ? CollectorTexts.CaptureGameRegionAmbiguous()
-                : CollectorTexts.CaptureGameRegionUnmarked());
+            else if (region == Region.Unknown && chosen.ExecutablePath is { } path)
+            {
+                warnings.Add(HasMarkersOfSeveralRegions(path)
+                    ? CollectorTexts.CaptureGameRegionAmbiguous()
+                    : CollectorTexts.CaptureGameRegionUnmarked());
+            }
         }
 
         var build = ReadBuild(chosen.ExecutablePath);
@@ -466,66 +448,40 @@ public sealed class GameProcessLocator
         // Everything about a session stays empty: no process was found, and the path is not
         // carried out of here either, so nothing downstream can read this as a client to
         // observe or render a path it must not (docs/privacy-boundary.md section 5).
-        var detected = GuessRegion(remembered);
+        var region = ReadExecutableRegion(remembered) ??
+            RegionFromPath(GuessRegion(remembered), SafeRegionOverride());
         return new GameProcessDetection(
-            false, null, null, null,
-            RegionOf(SafeRegionOverride(), detected, remembered, out _),
+            false, null, null, null, region,
             build, 0, null, Array.Empty<UserText>());
     }
 
-    /// <summary>
-    /// The region of a client (audit 2026-11-26, A2b-1, owner decision). A path that names exactly
-    /// one region decides: a choice that agrees changes nothing, a choice that disagrees is not
-    /// applied and the client is Unknown -- fail closed -- whatever installation the choice was
-    /// once bound to. A choice fills in wherever the path names no region, or several -- for every
-    /// such client; the installation it is bound to is not consulted (re-review 2026-11-26, RA-3). As a
-    /// second check, a region the executable itself contradicts - a shipped Oodle signature
-    /// profile records this exact file for another region - is Unknown as well; an executable no
-    /// profile knows changes nothing.
-    /// </summary>
-    /// <param name="forced">The user's choice, or null.</param>
-    /// <param name="detected">The region the path names.</param>
-    /// <param name="executablePath">The client's executable path.</param>
-    /// <param name="contradicted">True when the answer is Unknown because of a contradiction.</param>
-    private Region RegionOf(
-        CaptureRegionOverride? forced, Region detected, string? executablePath, out bool contradicted)
+    /// <summary>Resolves the region when no shipped profile identifies the executable.</summary>
+    /// <param name="detected">Region named by the install path, or Unknown for no unique marker.</param>
+    /// <param name="forced">Manual region choice, if one was made.</param>
+    /// <returns>The path region, the choice for an inconclusive path, or Unknown for a conflict.</returns>
+    private static Region RegionFromPath(Region detected, CaptureRegionOverride? forced)
     {
-        contradicted = false;
-        if (forced is not null && detected != Region.Unknown && detected != forced.Region)
-        {
-            contradicted = true;
-            return Region.Unknown;
-        }
+        if (detected == Region.Unknown)
+            return forced?.Region ?? Region.Unknown;
 
-        var region = detected == Region.Unknown && forced is not null ? forced.Region : detected;
-        if (region != Region.Unknown && ContradictsExecutable(region, executablePath))
-        {
-            contradicted = true;
-            return Region.Unknown;
-        }
-
-        return region;
+        return forced is null || forced.Region == detected ? detected : Region.Unknown;
     }
 
-    /// <summary>
-    /// True when a shipped Oodle signature profile records this exact executable for a region other
-    /// than <paramref name="region"/>. Only the file on disk is read; nothing that fails here can
-    /// break process discovery.
-    /// </summary>
-    private bool ContradictsExecutable(Region region, string? executablePath)
+    /// <summary>Looks up the region of a known executable file on disk.</summary>
+    /// <param name="executablePath">Executable path, or null if the process path is unavailable.</param>
+    /// <returns>The matching region, or null if the file cannot be identified.</returns>
+    private Region? ReadExecutableRegion(string? executablePath)
     {
         if (string.IsNullOrWhiteSpace(executablePath))
-        {
-            return false;
-        }
+            return null;
 
         try
         {
-            return _executableRegion(executablePath) is { } known && known != region;
+            return _executableRegion(executablePath);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            return false;
+            return null;
         }
     }
 

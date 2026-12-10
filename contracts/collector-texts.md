@@ -126,4 +126,4 @@ MR-TEXT {"key":"startup.db_locked","args":{"path":"D:\\MentorRecorder\\data\\men
    沿用这些文件中已有的用词。
 
 `tools/collector-texts/test_generate.py`（`scripts/verify.ps1` 的工具自测）检查：
-目录合法、两个生成文件是最新的、每个键都被采集服务使用、三种译文齐全且占位符与中文一致。
+目录合法、生成文件与目录一致、每个键都由采集服务使用或为旧版采集服务保留桌面显示兼容、三种译文齐全且占位符一致。

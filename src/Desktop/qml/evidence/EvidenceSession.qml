@@ -307,7 +307,7 @@ QtObject {
     }
 
     // --------------------------------------------------- region / adapter --
-    readonly property string regionLabel: {
+    readonly property string regionSettingLabel: {
         const code = Runtime.app.captureSettings.region_override
         switch (code) {
         case "CN": return qsTr("国服 CN")
@@ -608,7 +608,7 @@ QtObject {
                 .arg(session.startedAt ? Runtime.fmt.localDateTime(session.startedAt) : unfilled,
                      session.endedAt ? Runtime.fmt.localTime(session.endedAt) : (session.active ? qsTr("进行中") : unfilled),
                      session.utcOffsetLabel()),
-            qsTr("区服 / 网卡：%1 · %2").arg(session.regionLabel, session.adapterLabel),
+            qsTr("区服设置 / 网卡：%1 · %2").arg(session.regionSettingLabel, session.adapterLabel),
             qsTr("步骤：%1").arg(session.markerLine),
             qsTr("结论：%1").arg(session.identityVerdict || qsTr("无")),
             qsTr("计数：报文 %1 · 已写入标记 %2 · 解码失败 %3 · 队列丢弃 %4")
@@ -636,7 +636,7 @@ QtObject {
                 .arg(session.startedAt ? Runtime.fmt.localDateTime(session.startedAt) : unfilled,
                      session.endedAt ? Runtime.fmt.localTime(session.endedAt) : (session.active ? qsTr("进行中") : unfilled),
                      session.utcOffsetLabel()),
-            qsTr("区服 / 网卡：%1 · %2").arg(session.regionLabel, session.adapterLabel),
+            qsTr("区服设置 / 网卡：%1 · %2").arg(session.regionSettingLabel, session.adapterLabel),
             qsTr("加速器或 VPN：%1").arg(vpnText),
             qsTr("随机类型：%1").arg(session.rouletteLabel),
             qsTr("副本 / 职业：%1 · %2").arg(session.duty || unfilled, session.job || unfilled),
@@ -660,7 +660,7 @@ QtObject {
     function summary(n) {
         switch (n) {
         case 1:
-            return session.regionLabel + " · " + session.adapterLabel
+            return session.regionSettingLabel + " · " + session.adapterLabel
                    + (session.startedAt ? " · " + qsTr("开始于 %1").arg(Runtime.fmt.localTime(session.startedAt)) : "")
         case 2:
             // A round stopped or failed before the data was readable says only its count.

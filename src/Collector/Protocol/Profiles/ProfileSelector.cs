@@ -8,8 +8,8 @@ namespace MentorRecorder.Collector.Protocol.Profiles;
 ///
 /// Live capture does not use it: it selects with the region and build of the game-process
 /// detection (<c>GameProcessDetection</c>), whose build is read from the launcher's
-/// <c>ffxivgame.ver</c> text file next to the client and whose region follows the install path
-/// (docs/protocol-profile-format.md section 8). Nothing here opens a process. The default
+/// <c>ffxivgame.ver</c> text file next to the client and whose region comes from the known executable
+/// fingerprint or the installation and settings fallback (docs/protocol-profile-format.md section 8). Nothing here opens a process. The default
 /// implementation knows nothing, which is the safe answer.
 /// </summary>
 public interface IGameBuildSource

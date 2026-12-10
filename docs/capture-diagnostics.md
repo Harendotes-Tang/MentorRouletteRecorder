@@ -166,30 +166,21 @@ Npcap 的官方安装程序并启动其向导，由用户自行完成安装（[p
   凡是需要打开游戏进程句柄、读取其模块表才能得到路径的做法，都与本节末尾的边界承诺
   相抵触，已由静态边界检查的规则挡在代码之外。内核不返回结果时，安装路径即留空，
   不提权、不重试、不推测。
-- **区服判定**：仅依据安装路径中的关键字。`SdoA` / `Shanda` 等判为 `CN`，
-  `Square Enix` / `FINAL FANTASY XIV - A Realm Reborn` / `FINAL FANTASY XIV Online`（Steam 的安装文件夹）判为 `GLOBAL`
-  （Steam 库位于带国服关键字的文件夹下时，按下文「多个区服的关键字同时出现」处理），
-  `USERJOY GAMES` / `FINAL FANTASY XIV TC` 判为 `TC`（来自玩家公开报告的繁中服启动器默认目录
-  `C:\Program Files\USERJOY GAMES\FINAL FANTASY XIV TC`，尚未在本项目的真机验收中核对），
-  无法识别时为 `UNKNOWN`；多个区服的关键字同时出现时同样为 `UNKNOWN`，并提示在设置中手动指定区服。
-  路径恰好表明一个区服时，以路径为准。手动指定的区服（`capture.region_override`）只对路径无法识别或同时带有多个区服关键字的
-  客户端生效，且对每一个这类客户端都生效，不限于某一份安装。采集服务仍把第一个按它处理的这类客户端记作绑定对象
-  （设置中只保存该路径的 SHA-256 指纹 `capture.region_override_install`，不保存路径本身），但判定区服时不再读取这项绑定；
-  能阻止这一选择把另一份未标明区服、实属其他区服的安装认作所选区服的，只有下文按随包签名档案核对程序文件的那道检查。
-  路径明确表明另一个区服时，不论该安装是否曾被早先版本绑定，
-  手动指定都不生效也不绑定，区服为 `UNKNOWN`（fail-closed），并提示「设置中手动指定的区服、这个客户端的安装路径和它的程序文件表明的区服不一致，……」
-  （`capture.game.region_override_mismatch`），此时验证以 `WAITING_REGION` 等待，说明改用
-  `capture.validation.waiting_region_mismatch`。早先版本的 `capture.game.region_override_applied`（绑定的安装按手动区服处理）不再出现。
-  另有一道核对：采集服务计算客户端主程序文件的 SHA-256 与大小（同一文件版本只计算一次，只读磁盘文件），
-  随包的某份 Oodle 签名档案（`protocol-profiles/oodle-signatures/`）把这个文件登记为另一个区服时，区服同样为 `UNKNOWN`。
-  设置中手动指定了区服时给出同一条提示；没有手动指定区服、只是路径与程序文件不一致时，提示改为「这个客户端的安装路径和它的程序文件表明的区服不一致，……」
-  （`capture.game.region_path_executable_mismatch`），说明多半是安装文件夹的名称让软件认错了区服，请把游戏移到名称里不带其他区服字样的文件夹；
-  这种情况下路径已明确表明一个区服，手动指定区服不起作用，捕获诊断页因此不提供「设置区服」。没有任何档案登记的文件不受影响，这道核对也从不据此给出区服。
+- **区服判定**：先计算客户端主程序文件的 SHA-256 与大小，查询随包 Oodle 签名档案
+  （`protocol-profiles/oodle-signatures/`）。匹配到唯一的区服时，使用档案区服。Steam 的国际服目录启动已收录的国服客户端时，仍识别为国服。
+  指纹无法唯一匹配时，再检查安装路径中的关键字。`SdoA` / `Shanda` 等判为 CN，`Square Enix` /
+  `FINAL FANTASY XIV - A Realm Reborn` / `FINAL FANTASY XIV Online` 判为 GLOBAL，`USERJOY GAMES` /
+  `FINAL FANTASY XIV TC` 判为 TC。繁中服目录标记来自玩家公开报告，尚未经本项目实机核对。
+  路径没有区服关键字或标记了多个区服时，可用手动选择补足区服，否则为 UNKNOWN。
+  路径只标记一个区服而手选了另一区服时，结果为 UNKNOWN，捕获诊断显示 `capture.game.region_override_mismatch`，
+  验证以 `WAITING_REGION` 等待并使用 `capture.validation.waiting_region_mismatch`。
+  只有实际使用手动选择时，才把第一份按该选择识别的安装记录在 `capture.region_override_install` 中。
+  该设置保存路径的 SHA-256 指纹，区服判定无需读取这项绑定。
 - **客户端版本**：读取 exe 同目录下启动器的 **`ffxivgame.ver` 文本文件**。
   只接受长度不超过 64、且仅含 `0-9 A-Z a-z . _ -` 的短串，否则视为读取失败。
   游戏未运行时改从记住的安装目录读取同一个文件，见本节末。
 
-**边界**：上述信息全部来自内核进程表与磁盘上的一个文本文件。本软件
+**边界**：上述信息来自内核进程表、本地客户端文件及随包签名档案。本软件
 **从不**打开游戏进程句柄，**从不**读取游戏进程内存，**从不**附加到游戏进程。
 关于是否读取游戏可执行文件，参见 [privacy-boundary.md](privacy-boundary.md) §4。
 
@@ -236,7 +227,7 @@ Npcap 的官方安装程序并启动其向导，由用户自行完成安装（[p
 
 **游戏未运行时的客户端版本**：采集服务把上次看到的游戏程序路径记在数据库同目录的
 `game-install.json`（[privacy-boundary.md](privacy-boundary.md) §9）。没有找到任何游戏进程时，
-它按同样的规则读取该目录下的 `ffxivgame.ver` 与路径关键字，因此软件启动后即可得知客户端版本与区服，
+它按同样的规则读取该目录下的 `ffxivgame.ver`，并用 EXE 指纹或路径规则判断区服，因此软件启动后即可得知客户端版本与区服，
 档案匹配与共享校准获取（§8.2）不必等到玩家登录游戏。这种情况下 `ffxiv_running` 仍为 `false`，
 `ffxiv_process_id` 与 `install_path_readable` 仍为空：已知的是**安装**，不是一个可供监听的客户端，
 启动抓包依旧以 `ERR_FFXIV_NOT_RUNNING` 拒绝。记住的路径只在采集服务内部使用，不进入 IPC 应答、

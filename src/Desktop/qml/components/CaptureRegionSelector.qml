@@ -8,7 +8,7 @@ StyledComboBox {
 
     property bool interactionAllowed: true
     readonly property var regionChoices: [
-        { value: null, label: qsTr("自动（按安装路径）") },
+        { value: null, label: qsTr("自动识别") },
         { value: "CN", label: qsTr("国服 CN") },
         { value: "TC", label: qsTr("繁中服 TC") },
         { value: "GLOBAL", label: qsTr("国际服 GLOBAL") }
@@ -40,5 +40,5 @@ StyledComboBox {
             Runtime.app.updateCaptureSetting("region_override", control.regionChoices[index].value)
     }
     Accessible.name: qsTr("游戏区服")
-    Accessible.description: qsTr("按当前运行的客户端的安装路径自动识别；无法识别时，请选择它实际使用的国服、繁中服或国际服。")
+    Accessible.description: qsTr("优先按游戏程序文件识别区服，其次看安装路径。仍无法识别时可手动选择。")
 }

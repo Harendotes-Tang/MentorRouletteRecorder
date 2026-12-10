@@ -82,7 +82,7 @@ ColumnLayout {
             Layout.fillWidth: true
             textFormat: Text.PlainText
             text: side.session.blank ? qsTr("还没开始")
-                  : side.session.regionLabel + " · " + side.session.adapterLabel
+                  : qsTr("区服设置：%1").arg(side.session.regionSettingLabel) + " · " + side.session.adapterLabel
             color: Theme.textSecondary
             font.pixelSize: Theme.fs(12)
             elide: Text.ElideRight

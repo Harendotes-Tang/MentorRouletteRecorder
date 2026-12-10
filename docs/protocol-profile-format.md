@@ -425,7 +425,7 @@ python tools/protocol-profile-validator/validate.py [--stamp] <file>...
 ## 8. 档案选择与版本识别
 
 `ProfileSelector` 的输入是 `region` + `game_build`。实时抓包中二者来自游戏进程检测（`GameProcessDetection`）：
-版本号读自客户端同目录下启动器的 `ffxivgame.ver` **文本文件**，区服依据安装路径判定
+版本号读自客户端同目录下启动器的 `ffxivgame.ver` **文本文件**，区服优先按随包档案中的 EXE 指纹判定，无法匹配时按安装路径和手动设置判定
 （[capture-diagnostics.md](capture-diagnostics.md) §3），不打开游戏进程。
 `IGameBuildSource` 的默认实现 `UnknownGameBuildSource` 不提供任何版本信息，因此始终 fail-closed。
 

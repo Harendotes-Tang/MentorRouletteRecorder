@@ -1984,8 +1984,8 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
 <context>
     <name>CaptureRegionSelector</name>
     <message>
-        <source>自动（按安装路径）</source>
-        <translation>Automatic (installation path)</translation>
+        <source>自动识别</source>
+        <translation>Automatic</translation>
     </message>
     <message>
         <source>国服 CN</source>
@@ -2004,8 +2004,8 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Game region</translation>
     </message>
     <message>
-        <source>按当前运行的客户端的安装路径自动识别；无法识别时，请选择它实际使用的国服、繁中服或国际服。</source>
-        <translation>Detect from the installation path of the running client; if detection fails, select the Chinese, Traditional Chinese or Global service it actually uses.</translation>
+        <source>优先按游戏程序文件识别区服，其次看安装路径。仍无法识别时可手动选择。</source>
+        <translation>Detect the region from the game executable first, then from the install path. Select a region if it is still unknown.</translation>
     </message>
 </context>
 <context>
@@ -9452,8 +9452,8 @@ SHA256: %3</translation>
         <translation>In progress</translation>
     </message>
     <message>
-        <source>区服 / 网卡：%1 · %2</source>
-        <translation>Region / adapter: %1 · %2</translation>
+        <source>区服设置 / 网卡：%1 · %2</source>
+        <translation>Region setting / adapter: %1 · %2</translation>
     </message>
     <message>
         <source>加速器或 VPN：%1</source>
@@ -9776,6 +9776,10 @@ SHA256: %3</translation>
     <message>
         <source>单轮最长 2 小时，含等待时间</source>
         <translation>Up to 2 hours per round, waiting included</translation>
+    </message>
+    <message>
+        <source>区服设置：%1</source>
+        <translation>Region setting: %1</translation>
     </message>
 </context>
 <context>
@@ -13914,11 +13918,11 @@ Turning this off excludes the clear from achievement progress, but the run still
         <translation>Game region</translation>
     </message>
     <message>
-        <source>默认按安装路径识别，自定义目录可能无法识别。
-请选择实际使用的区服，保存后会重新检查。
+        <source>优先按游戏程序文件识别区服，其次看安装路径。
+路径也无法判断时可手动选择，保存后会重新检查。
 监听或采证期间不可修改。</source>
-        <translation>The region is detected from the installation path. Custom folders may not be recognized.
-Select the region you use; it will be checked again after saving.
+        <translation>The game executable takes priority, followed by the install path.
+If the path cannot identify the region, select it manually. Saving checks the region again.
 The region cannot be changed while listening or collecting evidence.</translation>
     </message>
     <message>

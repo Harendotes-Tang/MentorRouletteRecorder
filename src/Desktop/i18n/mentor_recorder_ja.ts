@@ -1984,8 +1984,8 @@
 <context>
     <name>CaptureRegionSelector</name>
     <message>
-        <source>自动（按安装路径）</source>
-        <translation>自動（インストール先から判定）</translation>
+        <source>自动识别</source>
+        <translation>自動判定</translation>
     </message>
     <message>
         <source>国服 CN</source>
@@ -2004,8 +2004,8 @@
         <translation>ゲームのリージョン</translation>
     </message>
     <message>
-        <source>按当前运行的客户端的安装路径自动识别；无法识别时，请选择它实际使用的国服、繁中服或国际服。</source>
-        <translation>実行中のクライアントのインストール先から自動判別します。判別できない場合は、そのクライアントが利用している中国版、繁体字中国語版、グローバル版を選んでください。</translation>
+        <source>优先按游戏程序文件识别区服，其次看安装路径。仍无法识别时可手动选择。</source>
+        <translation>ゲームの実行ファイル、次にインストール先の順で地域を判定します。判定できない場合は手動で選択できます。</translation>
     </message>
 </context>
 <context>
@@ -9443,8 +9443,8 @@ SHA256：%3</translation>
         <translation>進行中</translation>
     </message>
     <message>
-        <source>区服 / 网卡：%1 · %2</source>
-        <translation>地域 / アダプター：%1 · %2</translation>
+        <source>区服设置 / 网卡：%1 · %2</source>
+        <translation>地域設定 / アダプター：%1 · %2</translation>
     </message>
     <message>
         <source>加速器或 VPN：%1</source>
@@ -9767,6 +9767,10 @@ SHA256：%3</translation>
     <message>
         <source>单轮最长 2 小时，含等待时间</source>
         <translation>1 回は最長 2 時間（待ち時間を含む）</translation>
+    </message>
+    <message>
+        <source>区服设置：%1</source>
+        <translation>地域設定：%1</translation>
     </message>
 </context>
 <context>
@@ -13904,12 +13908,12 @@ SHA256：%3</translation>
         <translation>ゲームのリージョン</translation>
     </message>
     <message>
-        <source>默认按安装路径识别，自定义目录可能无法识别。
-请选择实际使用的区服，保存后会重新检查。
+        <source>优先按游戏程序文件识别区服，其次看安装路径。
+路径也无法判断时可手动选择，保存后会重新检查。
 监听或采证期间不可修改。</source>
-        <translation>インストール先から自動判定します。独自のフォルダーでは判定できないことがあります。
-利用中のリージョンを選択すると、保存後に再確認します。
-監視中または証拠収集中は変更できません。</translation>
+        <translation>ゲームの実行ファイル、次にインストール先の順で地域を判定します。
+インストール先でも判定できない場合は手動で選択できます。保存後に再確認します。
+キャプチャ中や検証データの収集中は変更できません。</translation>
     </message>
     <message>
         <source>当前后台服务不支持这项设置，暂时无法修改。</source>

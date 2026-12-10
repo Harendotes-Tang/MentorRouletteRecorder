@@ -1,0 +1,40 @@
+{
+  "exe_sha256": "15a24e8e26491b0cd0cb210897b8cc3540b786cf9d982e4102f6681fefdb3fb4",
+  "exe_size": 51916032,
+  "game_build": "2026.11.25.0000.0000",
+  "generated_at_utc": "2026-12-10T10:23:05Z",
+  "profile_sha256": "85d8a0c2f9df3ba0acb937d939aabf4c25ffc30266ffd52ebfcd915e83b90bca",
+  "region": "CN",
+  "reproduction": "unchecked",
+  "resolved_rvas": {
+    "OodleFree": "028DC9F0",
+    "OodleMalloc": "028DC9E8",
+    "OodleNetwork1TCP_Decode": "01E54AA0",
+    "OodleNetwork1TCP_Encode": "01E4E300",
+    "OodleNetwork1TCP_State_Size": "01E54AE0",
+    "OodleNetwork1TCP_Train": "01E54AF0",
+    "OodleNetwork1UDP_Decode": "01E54C40",
+    "OodleNetwork1UDP_Encode": "01E4E910",
+    "OodleNetwork1UDP_State_Size": "01E552E0",
+    "OodleNetwork1UDP_Train": "01E55790",
+    "OodleNetwork1_Shared_SetWindow": "01E56B30",
+    "OodleNetwork1_Shared_Size": "01E56C60"
+  },
+  "schema_version": 1,
+  "signatures": {
+    "OodleFree": "48 8b cb f3 ab 4d 85 c0 74 ?? 49 8b c8 ff 15",
+    "OodleMalloc": "41 be 00 00 00 40 ba 10 00 00 00 49 8b ce ff 15",
+    "OodleNetwork1TCP_Decode": "4c 8b 11 48 89 6c ** ** 4d 85 d2 74 ** 49 8b ca e8",
+    "OodleNetwork1TCP_Encode": "48 8b ** 48 8d ** ** ** c6 44 ** ** ** 49 8b ** 48 89 44 ** ** e8",
+    "OodleNetwork1TCP_State_Size": "48 8b 7f ** 48 85 f6 75 ** 48 89 ** ** e8 ** ** ** ** 4c ** ** e8",
+    "OodleNetwork1TCP_Train": "41 83 ** 01 75 ** 48 8b 0f e8",
+    "OodleNetwork1UDP_Decode": "74 ** 49 8b ca e8 ** ** ** ** eb ** 48 8b 49 ** e8",
+    "OodleNetwork1UDP_Encode": "48 83 c7 02 4d 8b c4 48 89 7c ** ** e8",
+    "OodleNetwork1UDP_State_Size": "48 8b 7f ** 48 85 f6 75 ** 48 89 ** ** e8",
+    "OodleNetwork1UDP_Train": "41 83 ** 01 75 ** 48 8b 0f e8 ** ** ** ** eb ** 48 8b 4f ** e8",
+    "OodleNetwork1_Shared_SetWindow": "4c 8b 43 ** 41 b9 00 00 10 00 ba ** 00 00 00 48 89 43 ** 48 8b c8 e8",
+    "OodleNetwork1_Shared_Size": "48 83 7b ** 00 75 ** b9 11 00 00 00 e8"
+  },
+  "source": "tools/oodle-signature-finder",
+  "status": "CANDIDATE"
+}
