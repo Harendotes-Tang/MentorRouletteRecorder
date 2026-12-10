@@ -78,10 +78,10 @@ QtGraphs 6.11.2 使用本项目专用的两行修补版：Windows 纹理尺寸�
 | NSax | 1.0.2 | LGPL-3.0-only |
 | SharpZipLib | 1.4.2 | MIT |
 | SixLabors.Fonts | 1.0.1 | Apache-2.0 |
-| Microsoft.Bcl.Cryptography | 10.0.15 | MIT |
-| System.Formats.Asn1 | 10.0.15 | MIT |
-| System.Security.Cryptography.Pkcs | 10.0.15 | MIT |
-| System.Security.Cryptography.Xml | 10.0.15 | MIT |
+| Microsoft.Bcl.Cryptography | 10.0.16 | MIT |
+| System.Formats.Asn1 | 10.0.16 | MIT |
+| System.Security.Cryptography.Pkcs | 10.0.16 | MIT |
+| System.Security.Cryptography.Xml | 10.0.16 | MIT |
 | System.IO.Hashing | 8.0.0 | MIT |
 | ZString | 2.6.0 | MIT |
 

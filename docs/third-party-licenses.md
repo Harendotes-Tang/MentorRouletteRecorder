@@ -21,7 +21,7 @@
 [`licenses/xls/dependency-manifest.json`](licenses/xls/dependency-manifest.json)。
 它以 NPOI 2.7.6 的实际 NuGet 包及新 Release 发布资产为准；登记包括 NSax 的
 LGPL-3.0-only、保留的 SixLabors.Fonts 1.0.1、修复版 System.Security.Cryptography.Xml
-10.0.15 和修复版 ImageSharp 4.1.4 的编译资产限制，不将主库 Apache-2.0 误当全部传递
+10.0.16 和修复版 ImageSharp 4.1.4 的编译资产限制，不将主库 Apache-2.0 误当全部传递
 依赖的许可。ImageSharp 原始 Split License 第 2 节对本 GPL-3.0-or-later 开源项目授予
 Apache-2.0；原始许可全文和适用条件一并保留。
 

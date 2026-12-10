@@ -25,7 +25,7 @@ Math.NET 的包未记录提交，其许可证来自
 ## 运行资产与审计
 
 NPOI 默认依赖的 System.Security.Cryptography.Xml 8.0.2 有已知漏洞。Collector 固定采用
-`[10.0.15]`，并还原同版本的 Pkcs、Asn1 和 Microsoft.Bcl.Cryptography。
+`[10.0.16]`，并还原同版本的 Pkcs、Asn1 和 Microsoft.Bcl.Cryptography。
 四者均提供 .NET 8 的运行资产并采用 MIT。11.0.0 的构建目标会报告当前
 `net8.0-windows` 未获支持。
 

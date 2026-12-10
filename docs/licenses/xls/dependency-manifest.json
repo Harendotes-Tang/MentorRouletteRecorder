@@ -94,25 +94,25 @@
     {
       "runtime_assets": [
         {
-          "sha256": "89b168f62bd7075a1d69d4b5429e42cbe8ea78199fffe50f6d1e548f1c6fa625",
+          "sha256": "5681f4dca45ecde9d85f5bde5be0807a3e665d3243aa41f524f78f1f9d0fb566",
           "file": "Microsoft.Bcl.Cryptography.dll"
         }
       ],
       "compile_only": false,
       "copyright": "© Microsoft Corporation. All rights reserved.",
       "license": "MIT",
-      "repository_commit": "8e0f8ed2312954727f8919d7d1c2f78b483b4ee7",
+      "repository_commit": "70751fcf866e05a69b085a8d9e233b5da81aef80",
       "authors": "Microsoft",
-      "nuspec_file": "Microsoft.Bcl.Cryptography-10.0.15.nuspec.txt",
-      "package_sha256": "16fba39f21cc28dfc80c4b5ee4c3c688aabaaf97ed26d9b7d28bd75e4110064d",
-      "nuget_content_sha512": "hJw6ERV3MBPjI/nhGPAUQMLBhc0xu2UPxcUuKPgrhsGiV0uKEcZknXICvo14PL+v37U9SdZFCUYo19qbkvLg3A==",
+      "nuspec_file": "Microsoft.Bcl.Cryptography-10.0.16.nuspec.txt",
+      "package_sha256": "9402875f0eb9fb8c4a314b33f69e4046dd471fb163a6869a5948e5f9ac11d97b",
+      "nuget_content_sha512": "RwBTKBhOWE9vu8iX9RQPoEooRSaBwGdQMK+fRRjzan21cmjstnitC5d31xmxzdtXnpxXSFVhw1GZFOIo7NTHkA==",
       "license_file": "../dotnet-MIT.txt",
-      "nuget_url": "https://www.nuget.org/packages/Microsoft.Bcl.Cryptography/10.0.15",
-      "version": "10.0.15",
+      "nuget_url": "https://www.nuget.org/packages/Microsoft.Bcl.Cryptography/10.0.16",
+      "version": "10.0.16",
       "id": "Microsoft.Bcl.Cryptography",
       "repository_url": "https://github.com/dotnet/dotnet",
       "license_source": "NuGet declares MIT; shared text retained from docs/licenses/dotnet-MIT.txt",
-      "third_party_notices_file": "dotnet-10.0.15-THIRD-PARTY-NOTICES.txt"
+      "third_party_notices_file": "dotnet-10.0.16-THIRD-PARTY-NOTICES.txt"
     },
     {
       "runtime_assets": [
@@ -256,25 +256,25 @@
     {
       "runtime_assets": [
         {
-          "sha256": "0d805eb6727075bd6d714e76ec6b650e887eff3e86dbf269d616a0b44998537f",
+          "sha256": "c42d292d201cce347edb211e379a847910a8e5cdcecdb21d05315d1dc1fb16bd",
           "file": "System.Formats.Asn1.dll"
         }
       ],
       "compile_only": false,
       "copyright": "© Microsoft Corporation. All rights reserved.",
       "license": "MIT",
-      "repository_commit": "8e0f8ed2312954727f8919d7d1c2f78b483b4ee7",
+      "repository_commit": "70751fcf866e05a69b085a8d9e233b5da81aef80",
       "authors": "Microsoft",
-      "nuspec_file": "System.Formats.Asn1-10.0.15.nuspec.txt",
-      "package_sha256": "abc8ae7f7153619c737ac614e52c3a90354c77a91248f6d5479a1db7622fe9be",
-      "nuget_content_sha512": "v74r4sIPf6jj80nBIISv4duxjrEvuyAOPQFHb7EePO7elvjfjGsdMpG8lbTm1nG+osyvXLg80A9qsygaTfsjrQ==",
+      "nuspec_file": "System.Formats.Asn1-10.0.16.nuspec.txt",
+      "package_sha256": "6c9c12ae014f2b539a505ebb98d9c4c8d026e3d9c70df5d62a5591cdbbbbd7f2",
+      "nuget_content_sha512": "FZ6x92fgHOP4GqR057MnW0iIJUUwPhgCnjZ098JMeZHkQKRTEJlsVTjcLzYpbI8AYbQuJjrb6OT9nNnwGvLKCQ==",
       "license_file": "../dotnet-MIT.txt",
-      "nuget_url": "https://www.nuget.org/packages/System.Formats.Asn1/10.0.15",
-      "version": "10.0.15",
+      "nuget_url": "https://www.nuget.org/packages/System.Formats.Asn1/10.0.16",
+      "version": "10.0.16",
       "id": "System.Formats.Asn1",
       "repository_url": "https://github.com/dotnet/dotnet",
       "license_source": "NuGet declares MIT; shared text retained from docs/licenses/dotnet-MIT.txt",
-      "third_party_notices_file": "dotnet-10.0.15-THIRD-PARTY-NOTICES.txt"
+      "third_party_notices_file": "dotnet-10.0.16-THIRD-PARTY-NOTICES.txt"
     },
     {
       "runtime_assets": [
@@ -301,48 +301,48 @@
     {
       "runtime_assets": [
         {
-          "sha256": "13658641aa901c620e52790ef42c6c26660df4ce5b572ed4f6ab6793bd5a48d5",
+          "sha256": "f9f4e3c4509b9d19adbb23cfcd0261cc5d5bd7febad4b16c5ccb3db4d6bb4933",
           "file": "System.Security.Cryptography.Pkcs.dll"
         }
       ],
       "compile_only": false,
       "copyright": "© Microsoft Corporation. All rights reserved.",
       "license": "MIT",
-      "repository_commit": "8e0f8ed2312954727f8919d7d1c2f78b483b4ee7",
+      "repository_commit": "70751fcf866e05a69b085a8d9e233b5da81aef80",
       "authors": "Microsoft",
-      "nuspec_file": "System.Security.Cryptography.Pkcs-10.0.15.nuspec.txt",
-      "package_sha256": "72d349612da39d21ee2ee45dfbcf45c7d80908ccfabd5b64da5ba61c71b46a60",
-      "nuget_content_sha512": "4jEv/lXDuQkh60lPU3hlwASErXdv1ZMKmsxVuBfZWiVKT5Q2QGo58kTa6rN519+PU+m4Hsj1m3yT8fN+Xw0XZw==",
+      "nuspec_file": "System.Security.Cryptography.Pkcs-10.0.16.nuspec.txt",
+      "package_sha256": "15845e58c1766648db963dd130b023026887e5baa214bc7bdf51d28e32f39305",
+      "nuget_content_sha512": "gRnExUQuTqqhqKjmluyrH+oALicoAA+2wXWgT4zEIwOdLkNdcZwnUh4nEjyNh1HjhFEQLDwA2fCibQaNbMPKag==",
       "license_file": "../dotnet-MIT.txt",
-      "nuget_url": "https://www.nuget.org/packages/System.Security.Cryptography.Pkcs/10.0.15",
-      "version": "10.0.15",
+      "nuget_url": "https://www.nuget.org/packages/System.Security.Cryptography.Pkcs/10.0.16",
+      "version": "10.0.16",
       "id": "System.Security.Cryptography.Pkcs",
       "repository_url": "https://github.com/dotnet/dotnet",
       "license_source": "NuGet declares MIT; shared text retained from docs/licenses/dotnet-MIT.txt",
-      "third_party_notices_file": "dotnet-10.0.15-THIRD-PARTY-NOTICES.txt"
+      "third_party_notices_file": "dotnet-10.0.16-THIRD-PARTY-NOTICES.txt"
     },
     {
       "runtime_assets": [
         {
-          "sha256": "3d6568453ce1da49234f740c41b270efe188fc30ef7efd2e4294a84c2d49fd53",
+          "sha256": "f07bdfad2ed49c53ba9f33147341f8f9dbf05254fc50d8d3c5e1365fa6cae35d",
           "file": "System.Security.Cryptography.Xml.dll"
         }
       ],
       "compile_only": false,
       "copyright": "© Microsoft Corporation. All rights reserved.",
       "license": "MIT",
-      "repository_commit": "8e0f8ed2312954727f8919d7d1c2f78b483b4ee7",
+      "repository_commit": "70751fcf866e05a69b085a8d9e233b5da81aef80",
       "authors": "Microsoft",
-      "nuspec_file": "System.Security.Cryptography.Xml-10.0.15.nuspec.txt",
-      "package_sha256": "fd82e0ee2de53b8a683f45838d4b654381a183c1610e6087bbf24bcfa5d6ec7e",
-      "nuget_content_sha512": "KV9nyhwORMX8BsErzPzxMFPlstLQFdBqYM6/t+N0F9BZdCAqMmanP4X4NJpegMNq+AoNZmtOmn/1hL0zPQaPiA==",
+      "nuspec_file": "System.Security.Cryptography.Xml-10.0.16.nuspec.txt",
+      "package_sha256": "23a8d057efaa81452b2364aa209d7207c73f3686e403d7358f1f094d1ed1df79",
+      "nuget_content_sha512": "hto53GVoG8gclyE8vo4uagoksQy8GkonohT+U8hV4CRaloAudIwavIhjTXPBphV3aRjGp/W6nKCk/OKo8OnvSg==",
       "license_file": "../dotnet-MIT.txt",
-      "nuget_url": "https://www.nuget.org/packages/System.Security.Cryptography.Xml/10.0.15",
-      "version": "10.0.15",
+      "nuget_url": "https://www.nuget.org/packages/System.Security.Cryptography.Xml/10.0.16",
+      "version": "10.0.16",
       "id": "System.Security.Cryptography.Xml",
       "repository_url": "https://github.com/dotnet/dotnet",
       "license_source": "NuGet declares MIT; shared text retained from docs/licenses/dotnet-MIT.txt",
-      "third_party_notices_file": "dotnet-10.0.15-THIRD-PARTY-NOTICES.txt"
+      "third_party_notices_file": "dotnet-10.0.16-THIRD-PARTY-NOTICES.txt"
     },
     {
       "runtime_assets": [
@@ -367,5 +367,5 @@
       "license_source": "https://raw.githubusercontent.com/Cysharp/ZString/3156134075b89a162fe95350a2e92a4c85ccca59/LICENSE"
     }
   ],
-  "verified_date": "2026-12-08"
+  "verified_date": "2026-12-10"
 }
