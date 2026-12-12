@@ -446,7 +446,7 @@ private Q_SLOTS:
         QTest::addColumn<QString>("origin");
         QTest::addColumn<QString>("explanation");
         QTest::newRow("local") << "LOCAL_CALIBRATION"
-            << QString::fromUtf8("这台电脑已完成校准，可以正常自动记录。如果没有自动识别到通关，请在离开副本后打开记录补上结果。");
+            << QString::fromUtf8("本机校准与当前游戏版本匹配。自动记录状态见上方。如果没有自动识别到通关，请在离开副本后打开记录补上结果。");
         QTest::newRow("shared") << "SHARED_CALIBRATION"
             << QString::fromUtf8("其他玩家分享的校准已通过检查，适用于当前游戏版本。自动记录状态见上方。");
         QTest::newRow("shipped") << "SHIPPED"

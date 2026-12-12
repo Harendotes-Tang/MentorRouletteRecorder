@@ -39,9 +39,10 @@ QtObject {
     readonly property bool npcapReady: Runtime.app.npcapInstalled
                                        && (chain.npcapStatus === "" || chain.npcapStatus === "READY")
     readonly property string adapterId: String(chain.capture.adapter_id || "")
-    readonly property var adapterRow: {
+    readonly property var adapterRow: adapterById(chain.adapterId)
+    function adapterById(id) {
         for (let index = 0; index < Runtime.app.captureAdapters.length; ++index) {
-            if (Runtime.app.captureAdapters[index].adapter_id === chain.adapterId)
+            if (Runtime.app.captureAdapters[index].adapter_id === id)
                 return Runtime.app.captureAdapters[index]
         }
         return null
@@ -93,10 +94,7 @@ QtObject {
     // so a language switch re-renders it with them. Empty for a code this
     // build words itself, and from a Collector that sent no sentence.
     function collectorErrorSentence() {
-        if (chain.errorCode.length === 0 || Runtime.fmt.captureErrorKnown(chain.errorCode))
-            return ""
-        const text = String(chain.capture.last_error_text || "")
-        return text.length > 0 ? Runtime.fmt.collectorText(chain.capture.last_error_ref, text) : ""
+        return Runtime.app.recording.collectorErrorSentence(chain.capture, chain.errorCode)
     }
     // The 2026-11-03 report: the Collector refused its own start because it
     // could not tell which card carries the game, and asked for a choice this
@@ -230,7 +228,16 @@ QtObject {
     // 网卡选择 is on the page: offered, and not answered by the stale-card
     // notice. The hero and the 网卡 node point at it only then (audit
     // 2026-12-02, RV-QML L-4).
-    readonly property bool adapterPickerShown: chain.adapterChoiceOffered && !chain.staleNoticeShown
+    readonly property bool adapterAttention: chain.adapterChoiceOffered && !chain.staleNoticeShown
+    property bool adapterExpanded: false
+    readonly property bool adapterPickerShown: chain.adapterAttention || chain.adapterExpanded
+    readonly property bool adapterBusy: Runtime.app.validationActive || Runtime.app.captureCommandBusy
+        || chain.pathRecoveryState === "RECOVERING" || chain.choosingGame
+    readonly property bool adapterWritable: Runtime.app.backendConnected && Runtime.app.captureSettingsSupported
+        && Runtime.app.captureSettingsLoaded && !Runtime.app.captureSettingsPending && !chain.adapterBusy
+    readonly property bool canRetryCapture: chain.capture.state === "FAILED" && chain.gameRunning
+        && chain.npcapReady && chain.profileStatus === "VERIFIED" && !chain.adapterBusy
+        && Runtime.app.backendConnected && !Runtime.app.capturing
     readonly property bool silent: Runtime.app.captureMidstreamSuspected || Runtime.app.captureSilent
                                    || Runtime.app.recording.silent
     // Some of the game's connections were already open when the reader started on their
@@ -509,7 +516,7 @@ QtObject {
                  : chain.adapterStale ? qsTr("之前选择的网卡收不到游戏数据")
                  : chain.listeningElsewhere ? qsTr("游戏使用的网卡打不开，正在监听这一张")
                  : chain.noAdapterOpens ? qsTr("所有网卡都没能打开")
-                 : chain.adapterPickerShown ? qsTr("请在下方选择网卡")
+                 : chain.adapterAttention ? qsTr("请在下方选择网卡")
                  : chain.connectionsUnread ? qsTr("部分游戏连接读不到")
                  : Runtime.app.captureSettings.adapter_id ? qsTr("已保存网卡偏好")
                  : chain.silent ? ""

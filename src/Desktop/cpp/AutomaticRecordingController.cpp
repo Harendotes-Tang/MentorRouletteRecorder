@@ -852,7 +852,10 @@ QString AutomaticRecordingController::silentMessage(const QVariantMap &c, const 
 /// is what a player reads for a code this build cannot word itself.
 QString AutomaticRecordingController::collectorErrorSentence(const QVariantMap &c, const QString &code)
 {
-    if (Formatters::captureErrorKnown(code))
+    const auto ref = c.value(QStringLiteral("last_error_ref")).toMap();
+    const bool monitorFault = code == QLatin1String("ERR_INTERNAL")
+        && ref.value(QStringLiteral("key")).toString().startsWith(QLatin1String("capture.fault.monitor_"));
+    if (Formatters::captureErrorKnown(code) && !monitorFault)
         return {};
     const QString text = c.value(QStringLiteral("last_error_text")).toString();
     if (text.isEmpty())

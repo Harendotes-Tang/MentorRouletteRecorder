@@ -365,6 +365,30 @@ public static partial class CollectorTexts
     public static UserText CaptureFaultMonitor() =>
         new("capture.fault.monitor", "抓包监视器报告了致命错误，抓包已停止。详情见本机诊断日志。");
 
+    /// <summary><c>capture.fault.monitor_load</c>: 无法加载游戏程序文件，采集已停止。请检查文件是否可读。</summary>
+    public static UserText CaptureFaultMonitorLoad() =>
+        new("capture.fault.monitor_load", "无法加载游戏程序文件，采集已停止。请检查文件是否可读。");
+
+    /// <summary><c>capture.fault.monitor_missing</c>: 找不到游戏程序文件，采集已停止。请重新检测游戏。</summary>
+    public static UserText CaptureFaultMonitorMissing() =>
+        new("capture.fault.monitor_missing", "找不到游戏程序文件，采集已停止。请重新检测游戏。");
+
+    /// <summary><c>capture.fault.monitor_network</c>: 无法获取网络数据，采集已停止。请重新检测网卡。</summary>
+    public static UserText CaptureFaultMonitorNetwork() =>
+        new("capture.fault.monitor_network", "无法获取网络数据，采集已停止。请重新检测网卡。");
+
+    /// <summary><c>capture.fault.monitor_oodle</c>: 游戏解压签名不匹配，采集已停止。请检查记录器更新。</summary>
+    public static UserText CaptureFaultMonitorOodle() =>
+        new("capture.fault.monitor_oodle", "游戏解压签名不匹配，采集已停止。请检查记录器更新。");
+
+    /// <summary><c>capture.fault.monitor_open</c>: Npcap 无法打开网卡，采集已停止。请重新检测网卡。</summary>
+    public static UserText CaptureFaultMonitorOpen() =>
+        new("capture.fault.monitor_open", "Npcap 无法打开网卡，采集已停止。请重新检测网卡。");
+
+    /// <summary><c>capture.fault.monitor_pcap</c>: Npcap 抓包出错，采集已停止。请检查网卡和驱动。</summary>
+    public static UserText CaptureFaultMonitorPcap() =>
+        new("capture.fault.monitor_pcap", "Npcap 抓包出错，采集已停止。请检查网卡和驱动。");
+
     /// <summary><c>capture.fault.npcap_read</c>: Npcap 读取失败，已停止采集。</summary>
     public static UserText CaptureFaultNpcapRead() =>
         new("capture.fault.npcap_read", "Npcap 读取失败，已停止采集。");

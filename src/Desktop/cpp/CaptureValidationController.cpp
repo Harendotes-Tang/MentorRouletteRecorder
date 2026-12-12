@@ -489,7 +489,7 @@ void CaptureValidationController::toggle()
 
     if ((m_host && m_host->candidateValidationEnabled()) || effectiveProfileStatus() == kVerified) {
         ++m_generation;
-        startFormalCapture();
+        startFormalCapture(m_adapterId);
         return;
     }
     startValidation();
@@ -562,12 +562,31 @@ void CaptureValidationController::stopValidation()
         });
 }
 
-void CaptureValidationController::startFormalCapture()
+bool CaptureValidationController::canRetryFormalCapture() const
+{
+    return actionEnabled() && !active() && m_host && !m_host->formalCapturing()
+        && effectiveProfileStatus() == kVerified;
+}
+
+void CaptureValidationController::retryFormalCapture()
+{
+    if (!canRetryFormalCapture())
+        return;
+
+    ++m_generation;
+    m_commandBusy = true;
+    m_error.clear();
+    Q_EMIT changed();
+    // Let the Collector resolve the saved preference, including a stale route.
+    startFormalCapture({});
+}
+
+void CaptureValidationController::startFormalCapture(const QString &adapterId)
 {
     const quint64 generation = m_generation;
     const quint64 captureRevision = m_host ? m_host->formalCaptureRevision() : 0;
 
-    BackendReply *reply = m_backend->startCapture(m_adapterId);
+    BackendReply *reply = m_backend->startCapture(adapterId);
     const QPointer<BackendReply> guard(reply);
     reply->whenDone(this, [this, guard, generation, captureRevision](bool ok, const QVariantMap &payload,
                                             const QString &code, const QString &message) {

@@ -5,8 +5,7 @@ import QtQuick.Controls 6.8
 import QtQuick.Layouts
 import MentorRecorder 1.0
 
-// The blocks between the hero card and 解析. Each one appears only while it has
-// something to say; with none of them visible the block takes no room.
+// Network preferences stay accessible below the hero. Notices follow the capture state.
 //   adapterPreferenceStaleNotice  the remembered card lost the game's traffic
 //   captureAdapterPicker ........ 网卡选择: the Collector could not pick the card,
 //                                 or listens on another one (CaptureAdapterPicker)
@@ -149,7 +148,7 @@ ColumnLayout {
     readonly property bool followOn: !Runtime.app.captureSettingsLoaded || !!Runtime.app.captureSettings.follow_game
     readonly property bool readinessVisible: Runtime.app.maintainerToolsVisible && !Runtime.app.capturing
 
-    visible: notices.calibrationCardVisible || notices.profileCardVisible
+    visible: !!notices.chain || notices.calibrationCardVisible || notices.profileCardVisible
              || notices.staleVisible || notices.adapterPickerVisible || notices.readinessVisible
     spacing: 12
 
@@ -161,11 +160,11 @@ ColumnLayout {
         return null
     }
 
-    /// A name a player can recognise. The opaque adapter_id is the last resort.
+    /// Keep device identifiers out of player-facing notices.
     function adapterName(row) {
         if (!row)
             return Runtime.fmt.dash()
-        return row.friendly_name || row.description || row.adapter_id || Runtime.fmt.dash()
+        return picker.adapterName(row)
     }
 
     // Players never read a profile id or a status token here
@@ -197,7 +196,7 @@ ColumnLayout {
     function profileExplanation() {
         // 本机校准生成的档案与随包档案同等对待，但须向用户说明其来源。
         if (notices.profileOrigin === "LOCAL_CALIBRATION" && notices.profileStatus === "VERIFIED")
-            return qsTr("这台电脑已完成校准，可以正常自动记录。"
+            return qsTr("本机校准与当前游戏版本匹配。自动记录状态见上方。"
                         + "如果没有自动识别到通关，请在离开副本后打开记录补上结果。")
         if (notices.profileOrigin === "SHARED_CALIBRATION" && notices.profileStatus === "VERIFIED")
             return qsTr("其他玩家分享的校准已通过检查，适用于当前游戏版本。自动记录状态见上方。")
@@ -274,22 +273,54 @@ ColumnLayout {
                 objectName: "useRecommendedAdapterButton"
                 text: qsTr("使用推荐网卡")
                 variant: "primary"
-                enabled: Runtime.app.captureSettingsSupported && Runtime.app.captureSettingsLoaded
+                enabled: !!notices.chain && notices.chain.adapterWritable
                 onClicked: {
                     const recommended = notices.recommendedAdapter
                     if (!recommended)
                         return
-                    Runtime.app.updateCaptureSetting("adapter_id", recommended.adapter_id)
-                    Runtime.app.captureAdapterId = recommended.adapter_id
+                    picker.choose(recommended.adapter_id)
                 }
             }
         }
     }
 
-    // The Collector could not pick the card that carries the game (2026-11-03
-    // report), or its reading of the game's connections leaves no card to pick:
-    // the player chooses one here, or goes back to 自动选择.
+    RowLayout {
+        Layout.fillWidth: true
+        visible: !!notices.chain && !notices.chain.adapterAttention
+        spacing: 10
+
+        Text {
+            objectName: "adapterPreferenceSummary"
+            Layout.fillWidth: true
+            text: {
+                if (!notices.chain || !Runtime.app.captureSettingsLoaded)
+                    return qsTr("网卡选择")
+                const id = Runtime.app.captureSettings.adapter_id
+                const saved = id ? notices.chain.adapterById(id) : null
+                const preference = id ? (saved ? picker.adapterName(saved) : qsTr("已选网卡不可用"))
+                                      : qsTr("自动选择")
+                return qsTr("当前网卡：%1　偏好：%2").arg(notices.chain.adapterValue(), preference)
+            }
+            textFormat: Text.PlainText
+            font.pixelSize: Theme.fs(12)
+            color: Theme.textSecondary
+            wrapMode: Text.Wrap
+        }
+
+        AppButton {
+            objectName: "toggleAdapterPickerButton"
+            compact: true
+            text: notices.chain && notices.chain.adapterExpanded ? qsTr("收起网卡列表") : qsTr("选择网卡")
+            onClicked: {
+                notices.chain.adapterExpanded = !notices.chain.adapterExpanded
+                if (notices.chain.adapterExpanded)
+                    Runtime.app.refreshStatus()
+            }
+        }
+    }
+
     CaptureAdapterPicker {
+        id: picker
         Layout.fillWidth: true
         visible: notices.adapterPickerVisible
         adapterOpenFailed: !!notices.chain && notices.chain.adapterOpenFailed

@@ -282,6 +282,8 @@ public sealed class CaptureControllerTests : IDisposable
         Assert.True(wifi.Recommended);
         Assert.False(wifi.PreferenceStale);
         Assert.True(CaptureWire.Adapter(vpn)["preference_stale"]!.GetValue<bool>());
+        Assert.False(CaptureWire.Adapter(vpn)["has_game_connection"]!.GetValue<bool>());
+        Assert.True(CaptureWire.Adapter(wifi)["has_game_connection"]!.GetValue<bool>());
 
         // The capture follows the traffic, not the remembered preference.
         Assert.Equal("wifi", controller.Start().AdapterId);
@@ -1055,6 +1057,20 @@ public sealed class CaptureControllerTests : IDisposable
         Assert.Equal(CollectorTexts.CaptureFaultMonitor(), error.Text);
         Assert.Equal("抓包监视器报告了致命错误，抓包已停止。详情见本机诊断日志。", error.Message);
         Assert.Equal(CaptureControllerState.Faulted, controller.State);
+    }
+
+    [Fact]
+    public void MonitorSignatureFailureSurvivesStartupAndDiagnosticExport()
+    {
+        WithGame();
+        _faultTextDuringStart = MachinaCaptureSource.MonitorFailureText(CaptureFailureCategory.OodleSignatureMismatch);
+        using var controller = Build();
+        Assert.Throws<CollectorException>(() => controller.Start());
+
+        var snapshot = controller.Snapshot();
+        Assert.Equal("capture.fault.monitor_oodle", CaptureWire.LastErrorRef(snapshot)?["key"]?.GetValue<string>());
+        var report = SanitizedDiagnosticsReport.Build(snapshot, "test", _database.Clock.UtcNow);
+        Assert.Equal("capture.fault.monitor_oodle", report["capture"]?["monitor_failure"]?.GetValue<string>());
     }
 
     [Fact]

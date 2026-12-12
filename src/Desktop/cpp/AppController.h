@@ -106,6 +106,8 @@ class AppController final : public QObject, public CaptureValidationController::
     Q_PROPERTY(bool markerCommandBusy READ markerCommandBusy NOTIFY validationChanged)
     Q_PROPERTY(bool validationMarkerEnabled READ validationMarkerEnabled NOTIFY validationChanged)
     Q_PROPERTY(QString captureActionLabel READ captureActionLabel NOTIFY validationChanged)
+    Q_PROPERTY(bool captureSettingsPending READ captureSettingsPending NOTIFY captureSettingsChanged)
+    Q_PROPERTY(bool captureRetryEnabled READ captureRetryEnabled NOTIFY validationChanged)
     Q_PROPERTY(bool captureActionEnabled READ captureActionEnabled NOTIFY validationChanged)
     Q_PROPERTY(bool templateObservationActionEnabled READ templateObservationActionEnabled NOTIFY validationChanged)
     Q_PROPERTY(QString captureModeStatusText READ captureModeStatusText NOTIFY validationChanged)
@@ -439,8 +441,19 @@ public:
     bool markerCommandBusy() const { return m_capture->markerBusy(); }
     bool validationMarkerEnabled() const { return m_capture->markerEnabled(); }
     QString captureActionLabel() const { return m_capture->actionLabel(); }
-    bool captureActionEnabled() const { return m_capture->actionEnabled(); }
-    bool templateObservationActionEnabled() const { return m_capture->metadataActionEnabled(); }
+    bool captureSettingsPending() const
+    {
+        return !m_pendingCaptureSettings.isEmpty() || m_captureSettingsWritesInFlight > 0;
+    }
+    bool captureRetryEnabled() const;
+    bool captureActionEnabled() const
+    {
+        return m_capture->actionEnabled() && (!m_syncSessionAdapterOnSave || capturing() || validationActive());
+    }
+    bool templateObservationActionEnabled() const
+    {
+        return m_capture->metadataActionEnabled() && (!m_syncSessionAdapterOnSave || validationActive());
+    }
     QString captureModeStatusText() const { return m_capture->modeStatusText(); }
     QString captureModeCompactText() const { return m_capture->modeCompactText(); }
     QString captureAdapterId() const { return m_capture->adapterId(); }
@@ -690,6 +703,7 @@ public Q_SLOTS:
     void refreshCaptureSettings();
 
     void toggleCapture();
+    void retryFailedCapture();
     /// 玩家显式开始/停止元数据采证，不启动正式记录、不切换维护者模式。
     void toggleTemplateObservation();
     /// 下一轮玩家采证是否为「角色识别」：只影响之后开始的一轮，进行中的一轮以采集器状态为准。
@@ -1182,6 +1196,7 @@ private:
     /// because two debounced writes can overlap and the first reply must not
     /// speak for the second: clearing a flag there let the poll in while a write
     /// was still outstanding (审查第 11 条).
+    bool m_syncSessionAdapterOnSave = false;
     int m_captureSettingsWritesInFlight = 0;
     bool m_captureSettingsSupported = true;
     quint64 m_candidateSettingsGeneration = 0;

@@ -720,8 +720,19 @@ public sealed class MachinaCaptureSource : ICaptureSource
         // into ours. Without this, a monitor that died on startup would sit at zero packets
         // and look merely idle.
         if (category is { } failure)
-            observer?.OnMonitorFault(failure, CollectorTexts.CaptureFaultMonitor());
+            observer?.OnMonitorFault(failure, MonitorFailureText(failure));
     }
+
+    internal static UserText MonitorFailureText(CaptureFailureCategory failure) => failure switch
+    {
+        CaptureFailureCategory.OodleSignatureMismatch => CollectorTexts.CaptureFaultMonitorOodle(),
+        CaptureFailureCategory.GameExecutableMissing => CollectorTexts.CaptureFaultMonitorMissing(),
+        CaptureFailureCategory.GameExecutableLoad => CollectorTexts.CaptureFaultMonitorLoad(),
+        CaptureFailureCategory.NetworkDataUnavailable => CollectorTexts.CaptureFaultMonitorNetwork(),
+        CaptureFailureCategory.PcapOpen => CollectorTexts.CaptureFaultMonitorOpen(),
+        CaptureFailureCategory.PcapError => CollectorTexts.CaptureFaultMonitorPcap(),
+        _ => CollectorTexts.CaptureFaultMonitor(),
+    };
 
     /// <summary>Machina's and our scanner's line for a signature that was not found.</summary>
     public const string MissingSignatureMarker = "Missing Signature [";

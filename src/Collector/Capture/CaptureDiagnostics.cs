@@ -527,6 +527,8 @@ public static class SanitizedDiagnosticsReport
                 ["connection_count"] = snapshot.ConnectionCount,
                 ["message_rate_per_second"] = Math.Round(snapshot.MessageRatePerSecond, 3),
                 ["last_error_code"] = snapshot.LastErrorCode,
+                ["monitor_failure"] = snapshot.LastErrorText?.Key is { } key &&
+                    key.StartsWith("capture.fault.monitor_", StringComparison.Ordinal) ? key : null,
                 // The code alone is a dead end: ERR_INTERNAL covers a monitor that died, a
                 // source that would not release and a protocol thread that would not exit, and
                 // a player cannot be asked to send a log file to tell them apart. Run through

@@ -241,7 +241,7 @@ public sealed class OodleSignatureRuntime : IDisposable
 
     /// <summary>
     /// Selects, in this order: the profile whose region, build, byte length and executable SHA-256 all
-    /// match; else the newest VERIFIED profile of the same region as a donor, when each of its patterns
+    /// match and whose status is allowed for this session; else the newest VERIFIED profile of the same region as a donor, when each of its patterns
     /// lands on a call of its own inside this executable's code (<see cref="PatternFallbackSource"/>); else, when the
     /// round allows a candidate signature and no crash marker stands for this executable, a set found on
     /// this machine. Returning null means Machina's built-in scanner remains in effect.
@@ -295,7 +295,11 @@ public sealed class OodleSignatureRuntime : IDisposable
                 out problems);
         }
 
-        if (profile is null && !string.IsNullOrWhiteSpace(executableHash) && executableSize > 0 &&
+        // An exact fingerprint may identify the region before its signatures are verified.
+        // Ordinary recording must still try the verified donor in that case.
+        var candidateBlocked = profile?.Status == OodleSignatureProfile.CandidateStatus &&
+            !options.AllowCandidateOodleSignature;
+        if ((profile is null || candidateBlocked) && !string.IsNullOrWhiteSpace(executableHash) && executableSize > 0 &&
             OodleSignatureProfile.FindPatternDonor(directory, options.Region) is { } donor)
         {
             // A patch changes the executable, so no profile can match it by hash, but the

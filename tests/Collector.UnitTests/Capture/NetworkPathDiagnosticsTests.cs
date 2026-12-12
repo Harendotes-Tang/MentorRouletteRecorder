@@ -360,6 +360,25 @@ public sealed class NetworkPathDiagnosticsTests
         Assert.True(recommended.CarriesGameTraffic);
         // Path recovery does not take the card for one the game talks over (audit 2026-12-06, A1-1).
         Assert.False(recommended.CarriesOwnGameTraffic);
+        Assert.False(CaptureWire.Adapter(recommended)["has_game_connection"]!.GetValue<bool>());
+    }
+
+    private sealed class FailedTrafficQuery : IProcessTcpTable
+    {
+        public IReadOnlyList<IPAddress> LocalAddresses(int processId) => [IPAddress.Parse("192.168.31.77")];
+        public IReadOnlyList<IPAddress> GameTrafficLocalAddresses(int processId) =>
+            throw new InvalidOperationException("filtered TCP table unavailable");
+    }
+
+    [Fact]
+    public void FailedTrafficQueryKeepsRecoveryFallbackWithoutClaimingAGameConnection()
+    {
+        var enumerator = new AdapterEnumerator(new FakeAdapterProvider()
+            .Add("wifi", "Wi-Fi", addresses: "192.168.31.77"), new FailedTrafficQuery());
+        var adapter = Assert.Single(enumerator.List(GamePid));
+        Assert.True(adapter.Recommended);
+        Assert.True(adapter.CarriesOwnGameTraffic);
+        Assert.False(CaptureWire.Adapter(adapter)["has_game_connection"]!.GetValue<bool>());
     }
 
     /// <summary>

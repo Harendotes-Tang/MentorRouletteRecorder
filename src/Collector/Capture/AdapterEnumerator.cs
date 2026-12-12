@@ -65,7 +65,10 @@ public sealed record CaptureAdapterView(
     /// cannot read look abandoned by the game nor open a recovery before login (audit 2026-12-06,
     /// A1-1). Equal to <see cref="CarriesGameTraffic"/> when that narrower reading failed.
     /// </summary>
-    internal bool CarriesOwnGameTraffic { get; init; }
+    internal bool CarriesOwnGameTraffic => ConfirmedGameTraffic ?? CarriesGameTraffic;
+
+    /// <summary>Null when the filtered TCP query failed. Only a positive reading warrants a UI badge.</summary>
+    internal bool? ConfirmedGameTraffic { get; init; }
 
     /// <summary>
     /// True when this interface has an IPv4 default gateway, i.e. it is the one Windows would
@@ -228,7 +231,7 @@ public sealed class AdapterEnumerator
                 LocalAddresses = adapter.IPv4Addresses.ToArray(),
                 HasDefaultRoute = adapter.HasDefaultRoute,
                 PreferredRoute = adapter.PreferredRoute,
-                CarriesOwnGameTraffic = trafficAddressSet is null ? carries : Carries(adapter, trafficAddressSet),
+                ConfirmedGameTraffic = trafficAddressSet is null ? null : Carries(adapter, trafficAddressSet),
             });
         }
 

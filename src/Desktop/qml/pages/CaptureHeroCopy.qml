@@ -191,7 +191,7 @@ QtObject {
             return copy.blockedText()
         case "elsewhere":
             // 网卡选择 is named only while the page shows it.
-            return copy.chain && copy.chain.adapterPickerShown
+            return copy.chain && copy.chain.adapterAttention
                 ? qsTr("游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可；如果一直如此，可以在下方「网卡选择」里指定游戏使用的网卡。")
                 : qsTr("游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，这期间可能记录不到导随。软件会自动重试，一般稍等即可。")
         case "partial":
@@ -306,7 +306,7 @@ QtObject {
         // usable cards: its sentence asks for a choice that cannot help, so the
         // page says what can (audit 2026-12-02, K2-2).
         if (copy.chain && copy.chain.noAdapterOpens)
-            return qsTr("Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），然后重新启动本软件。")
+            return qsTr("Npcap 没能打开这台电脑上的任何一张网卡，软件会自动重试。网卡偏好将在下次选卡时生效。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），然后重新启动本软件。")
         let text = String(Runtime.app.recording.message || "")
         // Without a capture status the page hides the install steps a kept Npcap incident
         // points at, so its instruction goes and its verdict stays (audit 2026-11-20, K2-1).

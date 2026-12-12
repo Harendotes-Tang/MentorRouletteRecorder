@@ -787,6 +787,7 @@
         "is_loopback": { "type": "boolean" },
         "is_up": { "type": "boolean" },
         "recommended": { "type": "boolean", "default": false },
+        "has_game_connection": { "type": "boolean", "description": "An observed game process connection maps to this adapter. Excludes web connections when classified. Does not imply successful decoding." },
         "preference_stale": { "type": "boolean", "default": false, "description": "True for the adapter the user chose earlier when it no longer carries the game's traffic and another adapter does (the 加速器/VPN case). That other adapter is the recommended one; this flag lets the UI say why the selection moved." }
       }
     },

@@ -803,6 +803,18 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
 <context>
     <name>CaptureAdapterPicker</name>
     <message>
+        <source>正在选择游戏、恢复连接或执行采集操作，暂时无法更改网卡。</source>
+        <translation>Adapter changes are paused during game selection, recovery or capture operations.</translation>
+    </message>
+    <message>
+        <source>偏好将在下次选择网卡时生效。</source>
+        <translation>The preference takes effect at the next adapter selection.</translation>
+    </message>
+    <message>
+        <source>有游戏连接</source>
+        <translation>Game connection</translation>
+    </message>
+    <message>
         <source>未命名网卡</source>
         <translation>Unnamed adapter</translation>
     </message>
@@ -1414,8 +1426,8 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>.</translation>
     </message>
     <message>
-        <source>Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），然后重新启动本软件。</source>
-        <translation>Npcap couldn&apos;t open any network adapter on this PC, so choosing another adapter won&apos;t help; the app keeps retrying. If it keeps happening, click “Check adapters again”; if that doesn&apos;t help either, reinstall Npcap (check “Install Npcap in WinPcap API-compatible Mode”) and restart the app.</translation>
+        <source>Npcap 没能打开这台电脑上的任何一张网卡，软件会自动重试。网卡偏好将在下次选卡时生效。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），然后重新启动本软件。</source>
+        <translation>Npcap couldn&apos;t open any network adapter on this PC. The app will retry automatically. Adapter preferences apply at the next selection. If it keeps happening, click “Check adapters again”; if that doesn&apos;t help either, reinstall Npcap (check “Install Npcap in WinPcap API-compatible Mode”) and restart the app.</translation>
     </message>
     <message>
         <source>尚未安装 Npcap 驱动，暂时不能自动记录。</source>
@@ -1432,6 +1444,10 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
 </context>
 <context>
     <name>CaptureHeroPanel</name>
+    <message>
+        <source>重试采集</source>
+        <translation>Retry capture</translation>
+    </message>
     <message>
         <source>检测到的 IPv6 连接暂不支持读取。</source>
         <translation>Reading the detected IPv6 connections is not supported yet.</translation>
@@ -1751,6 +1767,30 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
 <context>
     <name>CaptureNotices</name>
     <message>
+        <source>网卡选择</source>
+        <translation>Network adapter</translation>
+    </message>
+    <message>
+        <source>已选网卡不可用</source>
+        <translation>Saved adapter unavailable</translation>
+    </message>
+    <message>
+        <source>自动选择</source>
+        <translation>Automatic</translation>
+    </message>
+    <message>
+        <source>当前网卡：%1　偏好：%2</source>
+        <translation>Current adapter: %1    Preference: %2</translation>
+    </message>
+    <message>
+        <source>收起网卡列表</source>
+        <translation>Hide adapters</translation>
+    </message>
+    <message>
+        <source>选择网卡</source>
+        <translation>Select adapter</translation>
+    </message>
+    <message>
         <source>尚未识别游戏区服</source>
         <translation>Game region not yet recognized</translation>
     </message>
@@ -1811,8 +1851,8 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>No matching game version support file found yet</translation>
     </message>
     <message>
-        <source>这台电脑已完成校准，可以正常自动记录。如果没有自动识别到通关，请在离开副本后打开记录补上结果。</source>
-        <translation>This PC has finished calibrating and records automatically. If a clear isn&apos;t recognized automatically, open the record after you leave the duty and fill in the result.</translation>
+        <source>本机校准与当前游戏版本匹配。自动记录状态见上方。如果没有自动识别到通关，请在离开副本后打开记录补上结果。</source>
+        <translation>Local calibration matches this game version. See above for recording status. If a clear is missed, open the record after leaving the duty to add the result.</translation>
     </message>
     <message>
         <source>其他玩家分享的校准已通过检查，适用于当前游戏版本。自动记录状态见上方。</source>
@@ -2457,6 +2497,36 @@ SHA256: %3</translation>
 </context>
 <context>
     <name>CollectorText</name>
+    <message>
+        <source>游戏解压签名不匹配，采集已停止。请检查记录器更新。</source>
+        <comment>capture.fault.monitor_oodle</comment>
+        <translation>Game decompression signatures do not match. Capture stopped. Check for a recorder update.</translation>
+    </message>
+    <message>
+        <source>找不到游戏程序文件，采集已停止。请重新检测游戏。</source>
+        <comment>capture.fault.monitor_missing</comment>
+        <translation>Game executable not found. Capture stopped. Detect the game again.</translation>
+    </message>
+    <message>
+        <source>无法加载游戏程序文件，采集已停止。请检查文件是否可读。</source>
+        <comment>capture.fault.monitor_load</comment>
+        <translation>Capture stopped. Check that the game executable is readable.</translation>
+    </message>
+    <message>
+        <source>无法获取网络数据，采集已停止。请重新检测网卡。</source>
+        <comment>capture.fault.monitor_network</comment>
+        <translation>Network data unavailable. Capture stopped. Detect adapters again.</translation>
+    </message>
+    <message>
+        <source>Npcap 无法打开网卡，采集已停止。请重新检测网卡。</source>
+        <comment>capture.fault.monitor_open</comment>
+        <translation>Npcap could not open the adapter. Capture stopped. Detect adapters again.</translation>
+    </message>
+    <message>
+        <source>Npcap 抓包出错，采集已停止。请检查网卡和驱动。</source>
+        <comment>capture.fault.monitor_pcap</comment>
+        <translation>Npcap capture failed. Check the adapter and driver.</translation>
+    </message>
     <message>
         <source>只能迁移尚未删除的导入记录和手动补录。</source>
         <comment>history.region.ineligible</comment>

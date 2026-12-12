@@ -211,9 +211,11 @@ Card {
             }
         }
 
-        RowLayout {
+        GridLayout {
             Layout.alignment: Qt.AlignTop
-            spacing: 8
+            columns: hero.chain.canRetryCapture ? 2 : 4
+            columnSpacing: 8
+            rowSpacing: 8
 
             AppButton {
                 objectName: "openNpcapButton"
@@ -228,6 +230,14 @@ Card {
                 visible: hero.broken
                 text: qsTr("重新检测")
                 onClicked: Runtime.app.rescanAdapters()
+            }
+
+            AppButton {
+                objectName: "retryFailedCaptureButton"
+                visible: hero.chain.canRetryCapture
+                enabled: Runtime.app.captureRetryEnabled
+                text: qsTr("重试采集")
+                onClicked: Runtime.app.retryFailedCapture()
             }
 
             AppButton {
@@ -256,8 +266,7 @@ Card {
                 // button for the one action (audit 2026-12-06, K2-4).
                 visible: Runtime.app.captureSettingsLoaded && !!Runtime.app.captureSettings.adapter_id
                          && !hero.chain.adapterPickerShown
-                enabled: Runtime.app.captureSettingsSupported && Runtime.app.backendConnected
-                         && !Runtime.app.validationActive && !Runtime.app.captureCommandBusy
+                enabled: hero.chain.adapterWritable
                 variant: "ghost"
                 text: qsTranslate("CaptureAdapterPicker", "改回自动选择")
                 onClicked: Runtime.app.resetCaptureAdapterPreference()

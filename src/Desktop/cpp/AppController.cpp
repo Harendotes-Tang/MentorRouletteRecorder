@@ -364,6 +364,11 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
     // QML and the tray consume the unified capture projection through
     // validationChanged, but it depends on both validation and formal capture
     // state, so every formal status mutation is forwarded to the same notifier.
+    // A stop can finish after the preference save. Apply the confirmed default once both settle.
+    connect(this, &AppController::validationChanged, this, [this] {
+        if (m_syncSessionAdapterOnSave && !captureSettingsPending() && !captureCommandBusy() && !validationActive())
+            setCaptureAdapterId(m_captureSettings.value(QStringLiteral("adapter_id")).toString());
+    });
     connect(this, &AppController::statusChanged,
             this, &AppController::validationChanged);
     connect(this, &AppController::captureSettingsChanged,
@@ -585,6 +590,7 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
             // save would send are unknown until the next connection re-reads them.
             m_statistics->forgetAchievementSettings();
             m_captureSettingsLoaded = false;
+            m_syncSessionAdapterOnSave = false;
             m_captureSettingsTimer.stop();
             m_pendingCaptureSettings = QJsonObject();
             Q_EMIT statusChanged();
@@ -1030,10 +1036,15 @@ void AppController::updateCaptureSetting(const QString &key, const QVariant &val
     if (!m_backend || !m_captureSettingsSupported || !isCaptureSettingKey(key))
         return;
 
-    // Optimistic locally so the control does not snap back while the debounce
-    // runs; the authoritative object always comes from the reply.
+    // Switches respond immediately. Only a confirmed adapter may become a session default.
+    if (key == QLatin1String("adapter_id")) {
+        if (captureSettingsPending())
+            return;
+        m_syncSessionAdapterOnSave = true;
+    } else {
+        m_captureSettings.insert(key, QJsonValue::fromVariant(value));
+    }
     ++m_captureSettingsEditGeneration;
-    m_captureSettings.insert(key, QJsonValue::fromVariant(value));
     m_pendingCaptureSettings.insert(key, QJsonValue::fromVariant(value));
     Q_EMIT captureSettingsChanged();
     m_captureSettingsTimer.start();
@@ -1045,7 +1056,6 @@ void AppController::resetCaptureAdapterPreference()
     if (!backendConnected() || !m_captureSettingsSupported || !m_captureSettingsLoaded
         || m_captureSettings.value(key).toString().isEmpty() || validationActive() || captureCommandBusy())
         return;
-    setCaptureAdapterId(QString());
     updateCaptureSetting(key, QVariant());
 }
 
@@ -1068,6 +1078,9 @@ void AppController::flushCaptureSettings()
                      const QString &code, const QString &message) {
             if (m_captureSettingsWritesInFlight > 0)
                 --m_captureSettingsWritesInFlight;
+            const auto adapterKey = QStringLiteral("adapter_id");
+            if (changes.contains(adapterKey) && (!ok || !payload.contains(adapterKey)))
+                m_syncSessionAdapterOnSave = false;
             if (!ok) {
                 m_captureSettingsError = [code, message] {
                     return message.isEmpty() ? tr("没能保存自动记录设置：%1").arg(code) : message;
@@ -1094,7 +1107,7 @@ void AppController::flushCaptureSettings()
             // those, so only the fields this write itself sent may be adopted.
             // Taking the whole object would bounce the switch the user moved
             // second back to its old value (审查第 11 条).
-            if (m_captureSettingsWritesInFlight > 0 || !m_pendingCaptureSettings.isEmpty()) {
+            if (captureSettingsPending()) {
                 for (auto it = confirmed.begin(); it != confirmed.end(); ++it) {
                     if (!changes.contains(it.key()) && m_captureSettings.contains(it.key()))
                         *it = m_captureSettings.value(it.key());
@@ -1103,7 +1116,6 @@ void AppController::flushCaptureSettings()
             m_captureSettings = confirmed;
             m_captureSettingsLoaded = true;
             m_captureSettingsError.clear();
-            const auto adapterKey = QStringLiteral("adapter_id");
             if (changes.value(adapterKey).isNull() && confirmed.value(adapterKey).isNull()
                 && !m_pendingCaptureSettings.contains(adapterKey))
                 showToast(tr("已改回自动选择网卡"));
@@ -2378,21 +2390,42 @@ void AppController::showHistoryForJobs(const QVariantMap &constraint)
 
 void AppController::setCaptureAdapterId(const QString &adapterId)
 {
+    // An explicit choice for evidence takes precedence over an outstanding preference save.
+    const bool wasPending = m_syncSessionAdapterOnSave;
+    m_syncSessionAdapterOnSave = false;
     const QString before = m_capture->adapterId();
     m_capture->setAdapterId(adapterId);
     if (m_capture->adapterId() != before)
         Q_EMIT captureAdapterIdChanged();
+    else if (wasPending)
+        Q_EMIT validationChanged();
 }
 
 void AppController::toggleCapture()
 {
-    if (!m_maintainerToolsVisible) return;
+    if (!m_maintainerToolsVisible || !captureActionEnabled()) return;
     m_capture->toggle();
+}
+
+bool AppController::captureRetryEnabled() const
+{
+    // StartCapture reads the persisted preference. Wait through the debounce and acknowledgement.
+    return captureStatus().value(QStringLiteral("state")).toString() == QLatin1String("FAILED")
+        && ffxivRunning() && npcapInstalled() && backendConnected()
+        && !captureSettingsPending()
+        && m_capture->canRetryFormalCapture();
+}
+
+void AppController::retryFailedCapture()
+{
+    if (captureRetryEnabled())
+        m_capture->retryFormalCapture();
 }
 
 void AppController::toggleTemplateObservation()
 {
-    m_capture->toggleMetadataObservation();
+    if (templateObservationActionEnabled())
+        m_capture->toggleMetadataObservation();
 }
 
 void AppController::setTemplateObservationIdentity(bool identity)

@@ -218,6 +218,7 @@ public static class CaptureWire
             ["is_loopback"] = adapter.IsLoopback,
             ["is_up"] = adapter.IsUp,
             ["recommended"] = adapter.Recommended,
+            ["has_game_connection"] = adapter.ConfirmedGameTraffic == true,
 
             // True for the adapter the user chose earlier that no longer carries the game's
             // traffic while another one does -- the 加速器/VPN case. The UI can then say so

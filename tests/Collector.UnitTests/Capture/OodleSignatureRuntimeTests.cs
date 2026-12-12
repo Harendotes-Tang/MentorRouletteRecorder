@@ -193,6 +193,28 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void ExactCandidateDoesNotDisplaceVerifiedDonorDuringRecording()
+    {
+        var (image, executable) = NativeFixtureAsExecutable();
+        WriteDonorProfile(image, "2026.08.05.0000.0000", OodleSignatureProfile.VerifiedStatus);
+        const string build = "2026.11.25.0000.0000";
+        OodleSignatureTestFiles.WriteFor(_root.Combine(OodleSignatureProfile.DirectoryName),
+            "cn.candidate", build, executable);
+        var options = new CaptureStartOptions(
+            "test", 1, null, null, OodleMode.FfxivTcp, null, executable, Region.Cn, build);
+
+        using var recording = OodleSignatureRuntime.TryCreate(options, _root.Path);
+        Assert.NotNull(recording);
+        Assert.True(recording.IsPatternFallback);
+        Assert.Equal(OodleSignatureProfile.VerifiedStatus, recording.Profile.Status);
+
+        using var trace = OodleSignatureRuntime.TryCreate(
+            options with { AllowCandidateOodleSignature = true }, _root.Path);
+        Assert.NotNull(trace);
+        Assert.Equal("cn.candidate", trace.Profile.Id);
+    }
+
+    [Fact]
     public void ACandidateDonorOrAPatternThatDoesNotFitFallsBackToBuiltin()
     {
         var (image, executable) = NativeFixtureAsExecutable();

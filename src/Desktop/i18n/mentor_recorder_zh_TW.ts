@@ -803,6 +803,18 @@
 <context>
     <name>CaptureAdapterPicker</name>
     <message>
+        <source>正在选择游戏、恢复连接或执行采集操作，暂时无法更改网卡。</source>
+        <translation>正在選擇遊戲、恢復連線或執行擷取操作，暫時無法變更網路卡。</translation>
+    </message>
+    <message>
+        <source>偏好将在下次选择网卡时生效。</source>
+        <translation>偏好將在下次選擇網路卡時生效。</translation>
+    </message>
+    <message>
+        <source>有游戏连接</source>
+        <translation>有遊戲連線</translation>
+    </message>
+    <message>
         <source>未命名网卡</source>
         <translation>未命名的網路卡</translation>
     </message>
@@ -1414,8 +1426,8 @@
         <translation>。</translation>
     </message>
     <message>
-        <source>Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），然后重新启动本软件。</source>
-        <translation>Npcap 沒能開啟這台電腦上的任何一張網路卡，換選網路卡也無濟於事，軟體會自動重試。如果一直如此，請點「重新偵測網路卡」；仍然不行時，重新安裝 Npcap（勾選「Install Npcap in WinPcap API-compatible Mode」），然後重新啟動本軟體。</translation>
+        <source>Npcap 没能打开这台电脑上的任何一张网卡，软件会自动重试。网卡偏好将在下次选卡时生效。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），然后重新启动本软件。</source>
+        <translation>Npcap 沒能開啟這台電腦上的任何一張網路卡，軟體會自動重試。網路卡偏好將在下次選擇時生效。如果一直如此，請點「重新偵測網路卡」；仍然不行時，重新安裝 Npcap（勾選「Install Npcap in WinPcap API-compatible Mode」），然後重新啟動本軟體。</translation>
     </message>
     <message>
         <source>尚未安装 Npcap 驱动，暂时不能自动记录。</source>
@@ -1432,6 +1444,10 @@
 </context>
 <context>
     <name>CaptureHeroPanel</name>
+    <message>
+        <source>重试采集</source>
+        <translation>重試擷取</translation>
+    </message>
     <message>
         <source>检测到的 IPv6 连接暂不支持读取。</source>
         <translation>偵測到的 IPv6 連線暫不支援讀取。</translation>
@@ -1751,6 +1767,30 @@
 <context>
     <name>CaptureNotices</name>
     <message>
+        <source>网卡选择</source>
+        <translation>網路卡選擇</translation>
+    </message>
+    <message>
+        <source>已选网卡不可用</source>
+        <translation>已選網路卡無法使用</translation>
+    </message>
+    <message>
+        <source>自动选择</source>
+        <translation>自動選擇</translation>
+    </message>
+    <message>
+        <source>当前网卡：%1　偏好：%2</source>
+        <translation>目前網路卡：%1　偏好：%2</translation>
+    </message>
+    <message>
+        <source>收起网卡列表</source>
+        <translation>收合網路卡清單</translation>
+    </message>
+    <message>
+        <source>选择网卡</source>
+        <translation>選擇網路卡</translation>
+    </message>
+    <message>
         <source>尚未识别游戏区服</source>
         <translation>尚未辨識遊戲區服</translation>
     </message>
@@ -1811,8 +1851,8 @@
         <translation>還沒找到適用的遊戲版本支援檔案</translation>
     </message>
     <message>
-        <source>这台电脑已完成校准，可以正常自动记录。如果没有自动识别到通关，请在离开副本后打开记录补上结果。</source>
-        <translation>這台電腦已完成校準，可以正常自動記錄。如果沒有自動辨識到通關，請在離開副本後開啟記錄補上結果。</translation>
+        <source>本机校准与当前游戏版本匹配。自动记录状态见上方。如果没有自动识别到通关，请在离开副本后打开记录补上结果。</source>
+        <translation>本機校準與目前遊戲版本相符。自動記錄狀態請見上方。若未自動辨識通關，請在離開副本後開啟記錄補上結果。</translation>
     </message>
     <message>
         <source>其他玩家分享的校准已通过检查，适用于当前游戏版本。自动记录状态见上方。</source>
@@ -2455,6 +2495,36 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>CollectorText</name>
+    <message>
+        <source>游戏解压签名不匹配，采集已停止。请检查记录器更新。</source>
+        <comment>capture.fault.monitor_oodle</comment>
+        <translation>遊戲解壓縮簽章不符，擷取已停止。請檢查記錄器更新。</translation>
+    </message>
+    <message>
+        <source>找不到游戏程序文件，采集已停止。请重新检测游戏。</source>
+        <comment>capture.fault.monitor_missing</comment>
+        <translation>找不到遊戲程式檔案，擷取已停止。請重新偵測遊戲。</translation>
+    </message>
+    <message>
+        <source>无法加载游戏程序文件，采集已停止。请检查文件是否可读。</source>
+        <comment>capture.fault.monitor_load</comment>
+        <translation>無法載入遊戲程式檔案，擷取已停止。請檢查檔案是否可讀。</translation>
+    </message>
+    <message>
+        <source>无法获取网络数据，采集已停止。请重新检测网卡。</source>
+        <comment>capture.fault.monitor_network</comment>
+        <translation>無法取得網路資料，擷取已停止。請重新偵測網路卡。</translation>
+    </message>
+    <message>
+        <source>Npcap 无法打开网卡，采集已停止。请重新检测网卡。</source>
+        <comment>capture.fault.monitor_open</comment>
+        <translation>Npcap 無法開啟網路卡，擷取已停止。請重新偵測網路卡。</translation>
+    </message>
+    <message>
+        <source>Npcap 抓包出错，采集已停止。请检查网卡和驱动。</source>
+        <comment>capture.fault.monitor_pcap</comment>
+        <translation>Npcap 擷取出錯，擷取已停止。請檢查網路卡與驅動程式。</translation>
+    </message>
     <message>
         <source>只能迁移尚未删除的导入记录和手动补录。</source>
         <comment>history.region.ineligible</comment>

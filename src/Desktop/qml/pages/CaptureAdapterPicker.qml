@@ -18,8 +18,7 @@ import MentorRecorder 1.0
 // table lists them, without the opaque adapter_id; 「使用这张网卡」 writes the
 // card into CaptureSettings.adapter_id the way the stale-card notice does, and
 // the Collector's own poll retries with it; 「改回自动选择」 clears the setting.
-// When to show the card is CaptureChainModel.adapterPickerShown's call (offered,
-// and not answered by the stale-card notice).
+// The player can also expand this list while automatic selection is healthy or idle.
 Card {
     id: picker
     objectName: "captureAdapterPicker"
@@ -28,11 +27,11 @@ Card {
     // The page's CaptureChainModel: the usable-card rule and the fallback state.
     property var chain: null
     readonly property string chosenId: String(Runtime.app.captureSettings.adapter_id || "")
-    readonly property bool writable: Runtime.app.captureSettingsSupported && Runtime.app.captureSettingsLoaded
+    readonly property bool writable: !!picker.chain && picker.chain.adapterWritable
 
     horizontalPadding: 20
     verticalPadding: 14
-    borderColor: Theme.orange
+    borderColor: picker.chain && picker.chain.adapterAttention ? Theme.orange : Theme.neutral400
     spacing: 10
 
     /// A name a player can recognise: the connection name Windows shows, else
@@ -68,8 +67,9 @@ Card {
     /// rediscovery (CaptureController.RediscoverNetworkPaths), so nothing else
     /// is asked of it.
     function choose(adapterId) {
+        if (!picker.writable || !adapterId)
+            return
         Runtime.app.updateCaptureSetting("adapter_id", adapterId)
-        Runtime.app.captureAdapterId = adapterId
     }
 
     ColumnLayout {
@@ -89,7 +89,11 @@ Card {
         Text {
             objectName: "captureAdapterPickerText"
             Layout.fillWidth: true
-            text: picker.chain && picker.chain.listeningElsewhere
+            text: picker.chain && picker.chain.adapterBusy
+                  ? qsTr("正在选择游戏、恢复连接或执行采集操作，暂时无法更改网卡。")
+                  : picker.chain && !picker.chain.adapterAttention
+                  ? qsTr("偏好将在下次选择网卡时生效。")
+                  : picker.chain && picker.chain.listeningElsewhere
                   ? qsTr("游戏使用的网卡暂时无法打开，软件正在监听另一张网卡，并会自动重试。也可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。")
                   : picker.adapterOpenFailed
                   ? qsTr("网卡较多，自动检测只试了其中一部分，试过的都没能打开。可以在这里指定游戏使用的网卡；选错了可以随时改回自动选择。")
@@ -160,6 +164,11 @@ Card {
             }
 
             Tag {
+                visible: adapterRow.modelData.has_game_connection === true
+                text: qsTr("有游戏连接")
+            }
+
+            Tag {
                 visible: adapterRow.modelData.is_loopback
                 text: qsTr("本机回环")
             }
@@ -210,6 +219,7 @@ Card {
 
         AppButton {
             objectName: "captureAdapterPickerRescan"
+            enabled: Runtime.app.backendConnected && !!picker.chain && !picker.chain.adapterBusy
             compact: true
             text: qsTr("重新检测网卡")
             onClicked: Runtime.app.rescanAdapters()
@@ -235,7 +245,7 @@ Card {
             objectName: "captureAdapterAutoButton"
             compact: true
             text: qsTr("改回自动选择")
-            enabled: picker.writable && !Runtime.app.validationActive && !Runtime.app.captureCommandBusy
+            enabled: picker.writable
             onClicked: Runtime.app.resetCaptureAdapterPreference()
         }
     }

@@ -100,6 +100,8 @@ public:
     /// Refresh GetCaptureValidationStatus.
     void refreshStatusSnapshot();
     void toggle();
+    bool canRetryFormalCapture() const;
+    void retryFormalCapture();
     void toggleMetadataObservation();
     /// The next player-started round is a guided identity round (StartCaptureValidation
     /// identity_probe). Read when the round starts; a running round is what the Collector says.
@@ -117,7 +119,7 @@ Q_SIGNALS:
 private:
     void startValidation(bool switchFromUnsupported = false, bool identityProbe = false);
     void stopValidation();
-    void startFormalCapture();
+    void startFormalCapture(const QString &adapterId);
     void applyStatus(const QVariantMap &payload, bool clearError = true);
     /// \a message empty: the code is what is shown.
     void setFailure(const QString &code, const LiveText &message);

@@ -803,6 +803,18 @@
 <context>
     <name>CaptureAdapterPicker</name>
     <message>
+        <source>正在选择游戏、恢复连接或执行采集操作，暂时无法更改网卡。</source>
+        <translation>ゲームの選択、接続の復旧、キャプチャ操作中はアダプターを変更できません。</translation>
+    </message>
+    <message>
+        <source>偏好将在下次选择网卡时生效。</source>
+        <translation>設定は次のアダプター選択時に適用されます。</translation>
+    </message>
+    <message>
+        <source>有游戏连接</source>
+        <translation>ゲーム接続あり</translation>
+    </message>
+    <message>
         <source>未命名网卡</source>
         <translation>名前のないアダプター</translation>
     </message>
@@ -1414,8 +1426,8 @@
         <translation>。</translation>
     </message>
     <message>
-        <source>Npcap 没能打开这台电脑上的任何一张网卡，换选网卡也无济于事，软件会自动重试。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），然后重新启动本软件。</source>
-        <translation>Npcap はこの PC のどのアダプターも開けなかったため、別のアダプターを選んでも解決しません。アプリは自動で再試行を続けます。この状態が続く場合は「アダプターを再検出」を押してください。それでも解決しない場合は、Npcap を再インストール（「Install Npcap in WinPcap API-compatible Mode」にチェック）してから、このアプリを再起動してください。</translation>
+        <source>Npcap 没能打开这台电脑上的任何一张网卡，软件会自动重试。网卡偏好将在下次选卡时生效。如果一直如此，请点「重新检测网卡」；仍然不行时，重新安装 Npcap（勾选「Install Npcap in WinPcap API-compatible Mode」），然后重新启动本软件。</source>
+        <translation>Npcap はこの PC のどのアダプターも開けませんでした。自動で再試行します。優先設定は次のアダプター選択時に適用されます。この状態が続く場合は「アダプターを再検出」を押してください。それでも解決しない場合は、Npcap を再インストール（「Install Npcap in WinPcap API-compatible Mode」にチェック）してから、このアプリを再起動してください。</translation>
     </message>
     <message>
         <source>尚未安装 Npcap 驱动，暂时不能自动记录。</source>
@@ -1432,6 +1444,10 @@
 </context>
 <context>
     <name>CaptureHeroPanel</name>
+    <message>
+        <source>重试采集</source>
+        <translation>キャプチャを再試行</translation>
+    </message>
     <message>
         <source>检测到的 IPv6 连接暂不支持读取。</source>
         <translation>検出された IPv6 接続の読み取りには、現在対応していません。</translation>
@@ -1751,6 +1767,30 @@
 <context>
     <name>CaptureNotices</name>
     <message>
+        <source>网卡选择</source>
+        <translation>アダプターの選択</translation>
+    </message>
+    <message>
+        <source>已选网卡不可用</source>
+        <translation>選択したアダプターは使用できません</translation>
+    </message>
+    <message>
+        <source>自动选择</source>
+        <translation>自動選択</translation>
+    </message>
+    <message>
+        <source>当前网卡：%1　偏好：%2</source>
+        <translation>現在のアダプター：%1　優先設定：%2</translation>
+    </message>
+    <message>
+        <source>收起网卡列表</source>
+        <translation>一覧を閉じる</translation>
+    </message>
+    <message>
+        <source>选择网卡</source>
+        <translation>アダプターを選択</translation>
+    </message>
+    <message>
         <source>尚未识别游戏区服</source>
         <translation>ゲームのリージョンを判定できません</translation>
     </message>
@@ -1811,8 +1851,8 @@
         <translation>使えるバージョン対応ファイルがまだ見つかりません</translation>
     </message>
     <message>
-        <source>这台电脑已完成校准，可以正常自动记录。如果没有自动识别到通关，请在离开副本后打开记录补上结果。</source>
-        <translation>この PC での校正は完了しており、通常どおり自動記録できます。クリアを自動で識別できなかった場合は、コンテンツから退出したあとで記録を開いて結果を補ってください。</translation>
+        <source>本机校准与当前游戏版本匹配。自动记录状态见上方。如果没有自动识别到通关，请在离开副本后打开记录补上结果。</source>
+        <translation>ローカルの調整結果は現在のゲームバージョンに一致します。自動記録の状態は上部で確認できます。クリアを検出できなかった場合は、退出後に記録を開いて結果を追加してください。</translation>
     </message>
     <message>
         <source>其他玩家分享的校准已通过检查，适用于当前游戏版本。自动记录状态见上方。</source>
@@ -2455,6 +2495,36 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>CollectorText</name>
+    <message>
+        <source>游戏解压签名不匹配，采集已停止。请检查记录器更新。</source>
+        <comment>capture.fault.monitor_oodle</comment>
+        <translation>ゲームの展開用シグネチャが一致しないため、キャプチャを停止しました。記録ツールの更新を確認してください。</translation>
+    </message>
+    <message>
+        <source>找不到游戏程序文件，采集已停止。请重新检测游戏。</source>
+        <comment>capture.fault.monitor_missing</comment>
+        <translation>ゲームの実行ファイルが見つかりません。ゲームを再検出してください。</translation>
+    </message>
+    <message>
+        <source>无法加载游戏程序文件，采集已停止。请检查文件是否可读。</source>
+        <comment>capture.fault.monitor_load</comment>
+        <translation>ゲームの実行ファイルを読み込めません。読み取り権限を確認してください。</translation>
+    </message>
+    <message>
+        <source>无法获取网络数据，采集已停止。请重新检测网卡。</source>
+        <comment>capture.fault.monitor_network</comment>
+        <translation>ネットワーク情報を取得できません。アダプターを再検出してください。</translation>
+    </message>
+    <message>
+        <source>Npcap 无法打开网卡，采集已停止。请重新检测网卡。</source>
+        <comment>capture.fault.monitor_open</comment>
+        <translation>Npcap がアダプターを開けません。アダプターを再検出してください。</translation>
+    </message>
+    <message>
+        <source>Npcap 抓包出错，采集已停止。请检查网卡和驱动。</source>
+        <comment>capture.fault.monitor_pcap</comment>
+        <translation>Npcap のキャプチャに失敗しました。アダプターとドライバーを確認してください。</translation>
+    </message>
     <message>
         <source>只能迁移尚未删除的导入记录和手动补录。</source>
         <comment>history.region.ineligible</comment>

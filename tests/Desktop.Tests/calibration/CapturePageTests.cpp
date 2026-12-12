@@ -93,6 +93,9 @@ public:
     /// not take the change, which aBlockedVerifiedBuildIsNotStartingToListen relies on.
     bool acceptWrites = false;
     bool refuseWrites = false;
+    bool holdWrite = false;
+    QPointer<mr::BackendReply> heldWrite;
+    QJsonObject startPayload;
 
     QString backendName() const override { return QStringLiteral("mock"); }
     bool isConnected() const override { return true; }
@@ -100,6 +103,8 @@ public:
     mr::BackendReply *request(const QString &type, const QJsonObject &payload = {}) override
     {
         ++counts[type];
+        if (type == QLatin1String("StartCapture"))
+            startPayload = payload;
         auto *reply = new mr::BackendReply(type, type, this);
         if (type == QLatin1String("GetStatus")) {
             QJsonObject status = extras;
@@ -118,7 +123,10 @@ public:
             } else {
                 for (auto it = payload.begin(); it != payload.end(); ++it)
                     settings.insert(it.key(), it.value());
-                reply->succeed(settings);
+                if (holdWrite)
+                    heldWrite = reply;
+                else
+                    reply->succeed(settings);
             }
         }
         // Follow-the-game on and no validation session: the recording controller
@@ -2094,15 +2102,17 @@ private slots:
         const QString hero = scene.text(QStringLiteral("captureHeroText"));
         const QString summary = scene.text(QStringLiteral("captureChainSummary"));
         if (exhausted) {
-            // Audit 2026-12-02 K2-2: both usable cards were in the plan and neither
-            // opened, so a choice cannot help. The page says so and offers a fresh
-            // look at the cards instead of the picker.
+            // All cards failed. Keep the failure visible even when setting a future preference.
             QVERIFY2(!hero.contains(sentence), qPrintable(hero));
-            QVERIFY2(hero.contains(QString::fromUtf8("换选网卡也无济于事")), qPrintable(hero));
+            QVERIFY2(hero.contains(QString::fromUtf8("网卡偏好将在下次选卡时生效")), qPrintable(hero));
             QVERIFY2(summary.contains(QString::fromUtf8("Npcap 未能打开任何一张网卡")), qPrintable(summary));
             QCOMPARE(chainSub(scene, "adapter"), QString::fromUtf8("所有网卡都没能打开"));
             QTRY_VERIFY(scene.shows(QStringLiteral("rescanAdaptersButton")));
             QVERIFY(!scene.shows(QStringLiteral("captureAdapterPicker")));
+            QVERIFY(scene.shows(QStringLiteral("toggleAdapterPickerButton")));
+            QVERIFY(QMetaObject::invokeMethod(scene.item(QStringLiteral("toggleAdapterPickerButton")), "clicked"));
+            QTRY_VERIFY(scene.shows(QStringLiteral("captureAdapterPicker")));
+            QVERIFY(scene.text(QStringLiteral("captureChainSummary")).contains(QString::fromUtf8("Npcap 未能打开")));
             const QString screenshot = qEnvironmentVariable("MR_CAPTURE_ADAPTER_FAILURE_SCREENSHOT");
             if (!screenshot.isEmpty()) {
                 auto *window = scene.page->window();
@@ -2152,7 +2162,7 @@ private slots:
         const QString text = scene.text(QStringLiteral("captureAdapterPickerText"));
         QVERIFY2(text.contains(QString::fromUtf8("只试了其中一部分")), qPrintable(text));
         QCOMPARE(chainSub(scene, "adapter"), QString::fromUtf8("请在下方选择网卡"));
-        QVERIFY(!scene.text(QStringLiteral("captureHeroText")).contains(QString::fromUtf8("换选网卡也无济于事")));
+        QVERIFY(!scene.text(QStringLiteral("captureHeroText")).contains(QString::fromUtf8("网卡偏好将在下次选卡时生效")));
     }
 
     // Audit 2026-12-02 K2-1: the Collector could not open the card the game uses (the
@@ -2226,6 +2236,80 @@ private slots:
         QVERIFY(!scene.text(QStringLiteral("captureHeroText")).contains(QString::fromUtf8("网卡选择")));
     }
 
+    void aFailedMonitorOffersRetryWithoutStartingValidation()
+    {
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        const auto ref = mrtest::textRef("capture.fault.monitor_oodle");
+        backend->capture = {{"state", "FAILED"}, {"ffxiv_running", true}, {"ffxiv_process_id", 8544},
+                            {"npcap_installed", true}, {"profile_status", "VERIFIED"}, {"region", "CN"},
+                            {"game_build", "2026.11.25.0000.0000"}, {"last_error_code", "ERR_INTERNAL"},
+                            {"last_error_ref", QJsonObject::fromVariantMap(ref)},
+                            {"last_error_text", mr::collector_text::chinese(ref)}};
+        QVERIFY(scene.open());
+        QTRY_VERIFY(scene.text(QStringLiteral("captureChainSummary")).contains(QString::fromUtf8("解压签名")));
+        QTRY_VERIFY(scene.shows(QStringLiteral("retryFailedCaptureButton")));
+        auto *retry = scene.item(QStringLiteral("retryFailedCaptureButton"));
+        QTRY_VERIFY(retry->isEnabled());
+        backend->acceptWrites = true;
+        backend->holdWrite = true;
+        scene.app->updateCaptureSetting(QStringLiteral("adapter_id"), QStringLiteral("saved-device"));
+        QVERIFY(!retry->isEnabled());
+        scene.app->retryFailedCapture();
+        QCOMPARE(backend->counts.value(QStringLiteral("StartCapture")), 0);
+        QTRY_VERIFY(backend->heldWrite);
+        QVERIFY(!retry->isEnabled());
+        QVERIFY(!scene.app->captureActionEnabled());
+        QVERIFY(!scene.app->templateObservationActionEnabled());
+        scene.app->toggleTemplateObservation();
+        QCOMPARE(backend->counts.value(QStringLiteral("StartCaptureValidation")), 0);
+        scene.app->setCaptureAdapterId(QStringLiteral("evidence"));
+        QVERIFY(scene.app->captureActionEnabled());
+        backend->heldWrite->succeed(backend->settings);
+        QTRY_VERIFY(retry->isEnabled());
+        QCOMPARE(scene.app->captureAdapterId(), QStringLiteral("evidence"));
+        QVERIFY(QMetaObject::invokeMethod(retry, "clicked"));
+        QTRY_COMPARE(backend->counts.value(QStringLiteral("StartCapture")), 1);
+        QVERIFY(!backend->startPayload.contains(QStringLiteral("adapter_id")));
+        QCOMPARE(backend->counts.value(QStringLiteral("StopCapture")), 0);
+        QCOMPARE(backend->counts.value(QStringLiteral("StartCaptureValidation")), 0);
+    }
+
+    void anIdlePlayerCanChooseAnAdapterWithoutStartingCapture()
+    {
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        backend->acceptWrites = true;
+        backend->capture = {{"state", "STOPPED"}, {"ffxiv_running", false}, {"npcap_installed", true}};
+        backend->adapters = {{"npcap_installed", true}, {"adapters", QJsonArray{
+            QJsonObject{{"adapter_id", "fixture"}, {"friendly_name", "Ethernet"},
+                        {"is_loopback", false}, {"recommended", true},
+                        {"is_up", true}, {"ipv4_addresses", QJsonArray{"192.168.1.x"}}}}}};
+        QVERIFY(scene.open());
+        const auto toggle = QStringLiteral("toggleAdapterPickerButton");
+        QTRY_VERIFY(scene.shows(toggle));
+        QVERIFY(!scene.shows(QStringLiteral("captureAdapterPicker")));
+        QVERIFY(QMetaObject::invokeMethod(scene.item(toggle), "clicked"));
+        QTRY_VERIFY(scene.shows(QStringLiteral("captureAdapterUseButton_0")));
+        auto *use = scene.item(QStringLiteral("captureAdapterUseButton_0"));
+        QTRY_VERIFY(use->isEnabled());
+        QTRY_VERIFY(scene.app->templateObservationActionEnabled());
+        backend->holdWrite = true;
+        QVERIFY(QMetaObject::invokeMethod(use, "clicked"));
+        QTRY_VERIFY(backend->heldWrite);
+        QVERIFY(!scene.app->templateObservationActionEnabled());
+        scene.app->toggleTemplateObservation();
+        QCOMPARE(backend->counts.value(QStringLiteral("StartCaptureValidation")), 0);
+        backend->heldWrite->succeed(backend->settings);
+        QTRY_VERIFY(scene.app->templateObservationActionEnabled());
+        QCOMPARE(backend->writes.size(), 1);
+        QCOMPARE(backend->writes.first().value("adapter_id").toString(), QStringLiteral("fixture"));
+        QTRY_COMPARE(scene.app->captureAdapterId(), QStringLiteral("fixture"));
+        QVERIFY(QMetaObject::invokeMethod(scene.item(toggle), "clicked"));
+        QTRY_VERIFY(scene.text(QStringLiteral("adapterPreferenceSummary")).contains(QStringLiteral("Ethernet")));
+        QCOMPARE(backend->counts.value(QStringLiteral("StartCapture")), 0);
+    }
+
     void theSavedAdapterCanBeClearedWithoutOpeningThePicker_data()
     {
         QTest::addColumn<bool>("refuseWrites");
@@ -2242,6 +2326,7 @@ private slots:
         backend->acceptWrites = true;
         backend->refuseWrites = refuseWrites;
         QVERIFY(scene.open());
+        scene.app->setCaptureAdapterId(QStringLiteral("saved-device"));
         const auto buttonName = QStringLiteral("resetCaptureAdapterPreferenceButton");
         QTRY_VERIFY(scene.shows(buttonName));
         QVERIFY(!scene.shows(QStringLiteral("captureAdapterPicker")));
@@ -2250,7 +2335,9 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(scene.item(buttonName), "clicked"));
         QTRY_COMPARE(backend->writes.size(), 1);
         QCOMPARE(backend->writes.constFirst(), QJsonObject({{"adapter_id", QJsonValue::Null}}));
+        QTRY_VERIFY(!scene.app->captureSettingsPending());
         QTRY_COMPARE(scene.shows(buttonName), refuseWrites);
+        QCOMPARE(scene.app->captureAdapterId(), refuseWrites ? QStringLiteral("saved-device") : QString());
         QCOMPARE(backend->counts.value(QStringLiteral("StartCapture")), starts);
         QCOMPARE(backend->counts.value(QStringLiteral("StopCapture")), stops);
     }
@@ -2461,6 +2548,7 @@ private slots:
                                                          {"ipv6_capture_supported", false}}}};
         backend->adapters = {{"adapters", QJsonArray{
                QJsonObject{{"adapter_id", "old"}, {"friendly_name", "Old adapter"}, {"preference_stale", stale},
+                           {"ipv4_addresses", QJsonArray{"192.168.1.x"}},
                            {"is_loopback", false}, {"is_up", true}, {"recommended", false}},
                QJsonObject{{"adapter_id", "new"}, {"friendly_name", "New adapter"}, {"recommended", stale},
                            {"is_loopback", false}, {"is_up", true}}}}};
@@ -2468,6 +2556,12 @@ private slots:
         QTRY_COMPARE(scene.app->captureAdapters().size(), 2);
         QTRY_COMPARE(scene.shows(QStringLiteral("captureAdapterPicker")), picker);
         QCOMPARE(scene.shows(QStringLiteral("useRecommendedAdapterButton")), stale);
+        if (recovery == QLatin1String("RECOVERING")) {
+            QVERIFY(QMetaObject::invokeMethod(scene.item(QStringLiteral("toggleAdapterPickerButton")), "clicked"));
+            QTRY_VERIFY(scene.shows(QStringLiteral("captureAdapterPicker")));
+            QVERIFY(!scene.item(QStringLiteral("captureAdapterUseButton_0"))->isEnabled());
+            QVERIFY(scene.text(QStringLiteral("captureAdapterPickerText")).contains(QString::fromUtf8("暂时无法更改")));
+        }
         if (kind == QLatin1String("IPV6_ONLY")) {
             // Instead of the cards, the page says this connection cannot be read.
             QVERIFY2(scene.text(QStringLiteral("captureNetworkPathSummary")).contains(QString::fromUtf8("暂不支持读取")),
