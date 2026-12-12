@@ -74,7 +74,7 @@
       ==========================================================================================
     -->
     <VersionPrefix>1.10.1</VersionPrefix>
-    <VersionSuffix>beta.7</VersionSuffix>
+    <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
     <InformationalVersion>$(Version)</InformationalVersion>
