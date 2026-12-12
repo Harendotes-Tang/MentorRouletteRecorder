@@ -14,7 +14,7 @@ pillow==13.0.0
 protobuf==7.36.2
 pyclipper==1.4.0
 PyYAML==6.0.3
-rapidocr==3.10.0
+rapidocr==3.10.1
 requests==2.34.2
 shapely==2.2.0
 six==1.17.0
