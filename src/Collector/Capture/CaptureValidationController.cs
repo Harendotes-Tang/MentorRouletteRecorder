@@ -576,7 +576,6 @@ public sealed partial class CaptureValidationController : IDisposable
                 ? CollectorTexts.CaptureValidationWaitingAdapterChosen()
                 : CollectorTexts.CaptureValidationWaitingAdapter());
         var plan = CapturePathPlan.Create(adapters, selected, automatic: !s.AdapterWasExplicit);
-        s.AdapterId ??= selected.Id;
         var identity = (game.ProcessId.Value, game.StartedAtUtc);
         if (s.BlockedClients.Contains(identity))
         {
@@ -724,7 +723,8 @@ public sealed partial class CaptureValidationController : IDisposable
         { FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = false });
         public int AcceptedMarkers;
         public Func<TimeSpan>? Elapsed;
-        public string? AdapterId = adapterId, Path, Digest, ErrorCode;
+        public readonly string? AdapterId = adapterId;
+        public string? Path, Digest, ErrorCode;
         public DateTimeOffset? Started, Ended;
         public CaptureTraceSink? Sink;
         public DecodedMessageQueue? Queue;

@@ -467,8 +467,9 @@ void AutomaticRecordingController::readCapture(quint64 generation)
     if (!m_backend) return;
     m_initializationPending = false;
     const auto revision = m_captureRevision;
+    const auto sequence = nextStatusSequence();
     m_backend->getStatus()->whenDone(this,
-        [this, generation, revision](bool ok, const QVariantMap &p, const QString &, const QString &error) {
+        [this, generation, revision, sequence](bool ok, const QVariantMap &p, const QString &, const QString &error) {
         if (generation != m_generation) return;
         m_busy = false;
         if (revision != m_captureRevision) {
@@ -486,13 +487,13 @@ void AutomaticRecordingController::readCapture(quint64 generation)
         }
         observeStatusWarnings(p);
         QVariantMap sections;
-        for (const auto *name : {"npcap", "game"}) {
+        for (const auto *name : {"npcap", "game", "update"}) {
             const auto key = QString::fromLatin1(name);
             if (p.value(key).metaType().id() == QMetaType::QVariantMap)
                 sections.insert(key, p.value(key));
         }
         const QPointer<AutomaticRecordingController> guard(this);
-        Q_EMIT statusSectionsRead(sections);
+        Q_EMIT statusSectionsRead(sections, sequence);
         if (guard.isNull()) return;
         observeCapture(capture);
     });

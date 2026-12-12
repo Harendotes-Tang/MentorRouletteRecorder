@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Ipc;
+using MentorRecorder.Collector.Protocol.Calibration;
 using MentorRecorder.Collector.Protocol.Decoded;
 using MentorRecorder.Collector.Protocol.Pipeline;
 using MentorRecorder.Collector.Protocol.Profiles;
@@ -199,6 +200,122 @@ public sealed class SharedCalibrationSwapTimingTests : IDisposable
         Assert.Equal(
             UtcTimestamp.Truncate(_bed.Db.Clock.UtcNow - SharedBindResult.ClockAllowance),
             _bed.Store.BoundSince(Region.Cn, Bed.Build, document));
+    }
+
+    private DecodedMessage DelayedNoise(string session, long monoMs, int queueMs)
+    {
+        var noise = CalibrationObserverTests.Noise(monoMs, monoMs + 500).First() with
+        {
+            CaptureSessionId = session,
+            QueuedAt = (_bed.Db.Clock, _bed.Db.Clock.Elapsed),
+        };
+        _bed.Db.Clock.Elapsed += TimeSpan.FromMilliseconds(queueMs);
+        return noise;
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(true, 6000)]
+    public void AReplayedEntryCountsOnlySilenceSinceTheLastMessageForDisplay(bool laterMessage, int queueMs)
+    {
+        var pipeline = _bed.Pipeline(_bed.Services(fetch: false));
+        pipeline.Refresh(Bed.Game());
+        var session = _bed.Start(pipeline);
+        Bed.Feed(pipeline, session, CalibrationObserverTests.Session1());
+        Bed.Feed(pipeline, session, CalibrationObserverTests.QueueAndPop(400_000, 9, 416_000)
+            .Concat(CalibrationObserverTests.Cluster(420_000, 1039).Where(message => message.Mono <= TimeSpan.FromMilliseconds(420_400))));
+        if (laterMessage)
+        {
+            _bed.Db.Clock.Elapsed += TimeSpan.FromSeconds(30);
+            pipeline.Accept(DelayedNoise(session, 450_400, queueMs));
+        }
+        _bed.Db.Clock.Elapsed += TimeSpan.FromSeconds(9);
+        Assert.True(pipeline.ConfirmCalibration(Bed.AllCorrect(pipeline.CalibrationStatus())).BoundInSession);
+        var current = pipeline.GetCurrentRun();
+        Assert.Equal(RunState.EnteredDuty, current.State);
+        var capturedMs = laterMessage ? 30_000 : 0;
+        Assert.InRange(current.ElapsedMs!.Value, capturedMs + queueMs + 9_000, capturedMs + queueMs + 14_000);
+        pipeline.OnConnectionLost(session);
+        Assert.Equal(capturedMs, Assert.Single(_bed.AllRuns()).DurationMs);
+        pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
+    }
+
+    [Theory]
+    [InlineData(false, 5000, 0, 0)]
+    [InlineData(false, 5001, 0, 0)]
+    [InlineData(false, 4900, 200, 0)]
+    [InlineData(false, 0, 0, 6000)]
+    [InlineData(true, 5000, 0, 0)]
+    [InlineData(true, 5001, 0, 0)]
+    [InlineData(true, 4900, 200, 0)]
+    [InlineData(true, 0, 0, 6000)]
+    public async Task AStagedPopupAgesDuringSilenceBeforeBinding(bool shared, int silenceMs, int writeMs, int queueMs)
+    {
+        var bus = new LiveEventBus(_bed.Db.Clock);
+        var pipeline = _bed.Pipeline(_bed.Services(fetch: false), bus);
+        pipeline.Refresh(Bed.Game());
+        var session = _bed.Start(pipeline);
+        SharedCandidateStage? stage = null;
+        if (shared)
+        {
+            _bed.WriteSharedProfile(_bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState).Payload);
+            stage = new SharedCandidateStage(session, _bed.DiskSelect()(Bed.Game()).Profile!);
+        }
+        else
+        {
+            Bed.Feed(pipeline, session, CalibrationObserverTests.Session1());
+            Assert.Equal(CalibrationState.Ready, pipeline.CalibrationStatus().State);
+        }
+
+        using var live = bus.Subscribe(Guid.NewGuid().ToString("D"));
+        _bed.Db.Clock.Elapsed = TimeSpan.FromHours(2);
+        foreach (var item in CalibrationObserverTests.QueueAndPop(400_000, 9, 416_000))
+        {
+            var message = item with { CaptureSessionId = session };
+            pipeline.Accept(message);
+            stage?.Accept(message);
+        }
+        var popupAt = _bed.Db.Clock.Elapsed;
+        if (queueMs > 0)
+        {
+            // A later packet was decoded just 100 ms after the popup but delivered six seconds late.
+            _bed.Db.Clock.Elapsed += TimeSpan.FromMilliseconds(100);
+            var noise = DelayedNoise(session, 416_100, queueMs);
+            pipeline.Accept(noise);
+            stage?.Accept(noise);
+        }
+        _bed.Db.Clock.Elapsed += TimeSpan.FromMilliseconds(silenceMs);
+        var beforeWrite = _bed.Db.Clock.Elapsed;
+        if (writeMs > 0)
+        {
+            using var command = _bed.Db.Database.CreateCommand();
+            command.Connection!.CreateFunction("advance_match_clock", () =>
+            {
+                _bed.Db.Clock.Elapsed += TimeSpan.FromMilliseconds(writeMs);
+                return 0L;
+            });
+            command.CommandText = "CREATE TEMP TRIGGER delay_match AFTER INSERT ON mentor_runs " +
+                "BEGIN SELECT advance_match_clock(); END;";
+            command.ExecuteNonQuery();
+        }
+        if (stage is not null)
+        {
+            var result = ((ISharedCalibrationHost)pipeline).CommitSharedBind(
+                new SharedBindRequest(Bed.SharedProfileId, _bed.DiskSelect(), stage));
+            Assert.Equal(SharedBindOutcome.Bound, result.Outcome);
+        }
+        else
+        {
+            Assert.True(pipeline.ConfirmCalibration(Bed.AllCorrect(pipeline.CalibrationStatus())).BoundInSession);
+        }
+
+        var match = Assert.Single(await StateChanges(live), payload => payload["state"]!.GetValue<string>() == "MENTOR_MATCHED");
+        Assert.Equal(beforeWrite + TimeSpan.FromMilliseconds(writeMs), _bed.Db.Clock.Elapsed);
+        if (_bed.Db.Clock.Elapsed - popupAt > TimeSpan.FromSeconds(5)) Assert.False(match.ContainsKey("match_from_queue"));
+        else Assert.False(match["match_from_queue"]!.GetValue<bool>());
+        Assert.Single(_bed.AllRuns());
+        pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
     }
 
     /// <summary>

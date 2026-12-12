@@ -60,18 +60,23 @@ public sealed record SemanticEventProcessorOptions(
 /// </summary>
 public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecycleListener
 {
-    private sealed record ProcessorCheckpoint(
-        StateMachineCheckpoint Machine,
+    private sealed record RunIndexCheckpoint(
         HashSet<string> TouchedRunIds,
         HashSet<string> NewRunIds,
         HashSet<string> AlreadyPersistedRunIds,
-        List<string> PendingRevisionRunIds,
-        Dictionary<string, TimeSpan> MatchMonoByRun,
+        Dictionary<string, TimeSpan> MatchMonoByRun);
+
+    private sealed record ProcessorCheckpoint(
+        MentorRunStateMachine.EventCheckpoint Machine,
+        string[] PendingRevisionRunIds,
         long LifecycleOrdinal,
         int RunsUpdated,
         int EventsAppended,
         int EventsDeduped,
-        int RevisionsAppended);
+        int RevisionsAppended)
+    {
+        public RunIndexCheckpoint? RunIndex { get; set; }
+    }
 
     private readonly MentorRunStateMachine _machine;
     private readonly SemanticEventProcessorOptions _options;
@@ -179,7 +184,11 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
     /// <summary>Applies one event inside an existing transaction.</summary>
     /// <param name="semanticEvent">Verified semantic event.</param>
     /// <param name="transaction">Enclosing transaction.</param>
-    public ProcessedEvent Process(SemanticEvent semanticEvent, SqliteTransaction transaction)
+    public ProcessedEvent Process(SemanticEvent semanticEvent, SqliteTransaction transaction) =>
+        Process(semanticEvent, transaction, null);
+
+    private ProcessedEvent Process(SemanticEvent semanticEvent, SqliteTransaction transaction,
+        ProcessorCheckpoint? checkpoint)
     {
         ArgumentNullException.ThrowIfNull(semanticEvent);
         ArgumentNullException.ThrowIfNull(transaction);
@@ -188,6 +197,10 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
         var transition = _machine.Handle(semanticEvent);
         foreach (var command in transition.Commands)
         {
+            // Only CreateRun edits the session-wide run indexes. Keep the original snapshot
+            // across retries, even if a retry generates a different run id.
+            if (checkpoint is not null && command is CreateRunCommand)
+                checkpoint.RunIndex ??= CaptureRunIndex();
             Apply(command, semanticEvent, transaction);
         }
 
@@ -264,7 +277,7 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
             {
                 _runInTransaction(transaction =>
                 {
-                    Process(semanticEvent, transaction);
+                    Process(semanticEvent, transaction, checkpoint);
                     AppendPendingRevisions(transaction);
                 });
                 LastStorageError = null;
@@ -315,14 +328,17 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
         _ => ex.GetType().Name + ": " + ex.Message,
     };
 
-    private ProcessorCheckpoint CaptureCheckpoint() =>
+    private RunIndexCheckpoint CaptureRunIndex() =>
         new(
-            _machine.Checkpoint(),
             new HashSet<string>(_touchedRunIds, StringComparer.Ordinal),
             new HashSet<string>(_newRunIds, StringComparer.Ordinal),
             new HashSet<string>(_alreadyPersistedRunIds, StringComparer.Ordinal),
-            new List<string>(_pendingRevisionRunIds),
-            new Dictionary<string, TimeSpan>(_matchMonoByRun, StringComparer.Ordinal),
+            new Dictionary<string, TimeSpan>(_matchMonoByRun, StringComparer.Ordinal));
+
+    private ProcessorCheckpoint CaptureCheckpoint() =>
+        new(
+            _machine.CheckpointEvent(),
+            _pendingRevisionRunIds.ToArray(),
             _lifecycleOrdinal,
             RunsUpdated,
             EventsAppended,
@@ -331,25 +347,28 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
 
     private void RestoreCheckpoint(ProcessorCheckpoint checkpoint)
     {
-        _machine.Restore(checkpoint.Machine);
+        _machine.RestoreEvent(checkpoint.Machine);
 
-        _touchedRunIds.Clear();
-        _touchedRunIds.UnionWith(checkpoint.TouchedRunIds);
+        if (checkpoint.RunIndex is { } index)
+        {
+            _touchedRunIds.Clear();
+            _touchedRunIds.UnionWith(index.TouchedRunIds);
 
-        _newRunIds.Clear();
-        _newRunIds.UnionWith(checkpoint.NewRunIds);
+            _newRunIds.Clear();
+            _newRunIds.UnionWith(index.NewRunIds);
 
-        _alreadyPersistedRunIds.Clear();
-        _alreadyPersistedRunIds.UnionWith(checkpoint.AlreadyPersistedRunIds);
+            _alreadyPersistedRunIds.Clear();
+            _alreadyPersistedRunIds.UnionWith(index.AlreadyPersistedRunIds);
+
+            _matchMonoByRun.Clear();
+            foreach (var pair in index.MatchMonoByRun)
+            {
+                _matchMonoByRun[pair.Key] = pair.Value;
+            }
+        }
 
         _pendingRevisionRunIds.Clear();
         _pendingRevisionRunIds.AddRange(checkpoint.PendingRevisionRunIds);
-
-        _matchMonoByRun.Clear();
-        foreach (var pair in checkpoint.MatchMonoByRun)
-        {
-            _matchMonoByRun[pair.Key] = pair.Value;
-        }
 
         _lifecycleOrdinal = checkpoint.LifecycleOrdinal;
         RunsUpdated = checkpoint.RunsUpdated;

@@ -233,7 +233,7 @@ public sealed partial class LiveProtocolPipeline
 
     /// <summary>
     /// Hands the staged entries to the state machine through the path live events take, in order. What was
-    /// staged more than <see cref="FreshMatchAge"/> ago, on the capture source's clock, is replayed rather
+    /// staged more than <see cref="FreshMatchAge"/> ago, including silence before binding, is replayed rather
     /// than announced (see <see cref="ApplyAndPublish"/>). The connection and direction each event came in on
     /// are remembered as the bound parser's would be, and a direction lost while nothing was bound is judged
     /// against them as it reaches the machine: the way the replay after a confirmed local calibration judges
@@ -245,7 +245,6 @@ public sealed partial class LiveProtocolPipeline
         // Through the sink the bound parser feeds, so a staged clear (CN and GLOBAL) is counted as a live one is.
         // For a shared profile that sink is the processor itself, or the duty-clear tally in front of it.
         var sink = _boundSink ?? processor;
-        var now = LifecycleMono();
         foreach (var entry in stage.Drain())
         {
             try
@@ -256,7 +255,7 @@ public sealed partial class LiveProtocolPipeline
                         // Replayed from the connection it came on, so a run it creates belongs to the
                         // character that logged in there, not to whoever logged in last.
                         MatchingFrom(entry.ConnectionKey, entry.TcpStream, () =>
-                            ApplyAndPublish(() => sink.Accept(semanticEvent), replayed: now - entry.Mono > FreshMatchAge));
+                            ApplyAndPublish(() => sink.Accept(semanticEvent), stagedMono: entry.Mono));
                         if (entry.StartAnchor is { } anchor)
                             _dutyStage?.RestoreStartAnchor(anchor);
 

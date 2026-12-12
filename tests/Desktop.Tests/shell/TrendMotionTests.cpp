@@ -6,6 +6,7 @@
 
 #include "DesktopTestRunner.h"
 #include "MotionSceneFixture.h"
+#include "RoleCatalog.h"
 #include "TestCollectorGuard.h"
 
 #include <QApplication>
@@ -262,6 +263,8 @@ class TrendMotionTests : public QObject
 
 private Q_SLOTS:
     void initTestCase();
+    void hiddenTrendRebuildsWithLatestBuckets();
+    void hiddenChartFeedbackSettlesImmediately();
     void trendSwitchLeavesEveryBarAtRest();
     void trendMergeIsOneContinuousMotion();
     void trendSplitStartsOnTheBarsOnScreen();
@@ -282,6 +285,66 @@ private:
 void TrendMotionTests::initTestCase()
 {
     QVERIFY(mrtest::registerShippingQml());
+}
+
+void TrendMotionTests::hiddenTrendRebuildsWithLatestBuckets()
+{
+    Scene scene;
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 720; height: 260; visible: true
+    TrendChart { objectName: "trend"; anchors.fill: parent }
+})", true), qPrintable(scene.errors));
+    auto *trend = scene.item(QStringLiteral("trend"));
+    QVERIFY(trend);
+    const auto child = [&]() {
+        return scene.item(trend->property("useGraphs").toBool()
+            ? QStringLiteral("completionTrendChart") : QStringLiteral("completionTrendBars"));
+    };
+    QTRY_VERIFY(child());
+    QVERIFY(trend->setProperty("presentationActive", false));
+    QTRY_VERIFY(!child());
+    QVERIFY(trend->setProperty("buckets", buckets(QStringLiteral("day"), {2, 3})));
+    const auto latest = buckets(QStringLiteral("day"), {1, 3, 5});
+    QVERIFY(trend->setProperty("buckets", latest));
+    QVERIFY(!child());
+    QVERIFY(trend->setProperty("presentationActive", true));
+    QTRY_VERIFY(child());
+    QCOMPARE(child()->property("buckets").toList(), latest);
+}
+
+void TrendMotionTests::hiddenChartFeedbackSettlesImmediately()
+{
+    mr::RoleCatalog roles;
+    Scene scene;
+    scene.engine.rootContext()->setContextProperty(QStringLiteral("Roles"), &roles);
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 680; height: 320; visible: true
+    StatBar { objectName: "bar"; width: 400; ratio: 0.1 }
+    ShareDonut {
+        objectName: "donut"; y: 40; width: 600
+        items: [{key:"a", label:"A", count:4, color:"red"}, {key:"b", label:"B", count:2, color:"blue"}]
+    }
+})", false), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *bar = scene.item(QStringLiteral("bar"));
+    auto *donut = scene.item(QStringLiteral("donut"));
+    auto *segment = scene.item(QStringLiteral("shareDonutSegment0"));
+    QVERIFY(bar && donut && segment);
+    QVERIFY(bar->setProperty("ratio", 0.8));
+    QVERIFY(donut->setProperty("ringKey", QStringLiteral("a")));
+    QVERIFY(bar->property("shownRatio").toReal() < 0.8);
+    QVERIFY(segment->property("strokeWidth").toReal() < 23);
+    scene.window()->hide();
+    QCOMPARE(bar->property("shownRatio").toReal(), 0.8);
+    QCOMPARE(segment->property("strokeWidth").toReal(), 23.0);
+    QVERIFY(bar->setProperty("ratio", 0.6));
+    QCOMPARE(bar->property("shownRatio").toReal(), 0.6);
 }
 
 void TrendMotionTests::trendHoverMatchesRenderedBars()

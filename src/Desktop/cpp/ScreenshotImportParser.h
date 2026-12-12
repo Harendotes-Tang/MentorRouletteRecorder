@@ -4,10 +4,16 @@
 #include <QImage>
 #include <QList>
 #include <QRect>
+#include <QSet>
 #include <QString>
 #include <QVariantList>
 
+#include <memory>
+
 namespace mr {
+namespace screenshot {
+struct IconTemplates;
+}
 
 /**
  * @brief 将本地 OCR 的标准 TSV 和 dlog 记录截图图像证据投影为待确认候选。
@@ -66,6 +72,14 @@ public:
      * 不改变 parse() 的候选字段，也不读写文件。
      */
     static QList<RowGeometry> rowFields(const QImage &image, const QByteArray &tsv);
+
+private:
+    friend class OfflineOcrEngine;
+    // One parser per OCR batch. Local icon files may change between imports.
+    QVariantList parseImage(const QImage &image, const QByteArray &tsv, const QString &sourceImagePath,
+                            QString *error, QString *invalidTsv);
+    const QSet<int> &eligibleJobs() const;
+    std::shared_ptr<const screenshot::IconTemplates> m_icons;
 };
 
 } // namespace mr

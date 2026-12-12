@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using MentorRecorder.Collector.Capture;
@@ -51,18 +50,17 @@ public sealed class CandidateEvidenceExporter(
         var path = ExportPaths.Resolve(
             targetPath ?? Path.Combine(DefaultDirectory, FileNameFor(clock.UtcNow)));
         var sidecar = ExportPaths.Resolve(path + ".sha256");
-        ExportPaths.PrepareDestination(path, overwrite: false);
-        ExportPaths.PrepareDestination(sidecar, overwrite: false);
         var observationCount = 0;
         var reviewCount = 0;
-        var hash = string.Empty;
-        var created = false;
-        var createdSidecar = false;
+        string hash;
+        long byteCount;
+        var published = false;
         try
         {
-            using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using var evidence = new AtomicExportFile(path, overwrite: false);
+            using var checksum = new AtomicExportFile(sidecar, overwrite: false);
+            using (var file = new FileStream(evidence.TemporaryPath, FileMode.Open, FileAccess.Write, FileShare.None))
             {
-                created = true;
                 using var writer = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = true });
                 // The repository's read-only snapshot spans the synchronous enumeration, on a
                 // connection of its own with no database gate held, so the capture thread keeps
@@ -114,24 +112,27 @@ public sealed class CandidateEvidenceExporter(
                     writer.Flush();
                 });
             }
-            using (var file = File.OpenRead(path))
-                hash = Convert.ToHexString(SHA256.HashData(file)).ToLowerInvariant();
-            using (var file = new FileStream(sidecar, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var file = File.OpenRead(evidence.TemporaryPath))
             {
-                createdSidecar = true;
-                file.Write(Encoding.UTF8.GetBytes(hash + "  " + Path.GetFileName(path) + "\n"));
+                byteCount = file.Length;
+                hash = Convert.ToHexString(SHA256.HashData(file)).ToLowerInvariant();
             }
+            File.WriteAllText(checksum.TemporaryPath, hash + "  " + Path.GetFileName(path) + "\n");
+
+            // 两次重命名之间仍可能中断；只有校验文件也发布并匹配时才是一对完整证据。
+            evidence.Commit();
+            published = true;
+            checksum.Commit();
         }
         catch (Exception ex)
         {
-            if (createdSidecar) TryRemove(sidecar);
-            if (created) TryRemove(path);
+            if (published) TryRemove(path);
             if (ex is IOException or UnauthorizedAccessException)
                 throw new CollectorException(ErrorCodes.ExportFailed, CollectorTexts.ExportCandidateEvidenceFailed(), inner: ex);
             throw;
         }
         return new CandidateExportResult(path, sidecar, hash, observationCount,
-            reviewCount, new FileInfo(path).Length, clock.UtcNow);
+            reviewCount, byteCount, clock.UtcNow);
     }
 
     private static void TryRemove(string path)

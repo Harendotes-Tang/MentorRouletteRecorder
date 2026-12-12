@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Run the real summary block of scripts/verify.ps1 without running any of its gates.
 
-The summary decides whether a run may print ``PUBLIC_DISTRIBUTION_READY = true``. That
-line is a claim about a *complete* run: every gate, the unfiltered test suite, and a fresh
-build. The test parses verify.ps1, takes the top-level statements from the summary heading
+Only package.ps1 assesses distribution readiness. The test parses verify.ps1, takes the top-level statements from the summary heading
 to the end of the script, and evaluates only those against chosen inputs - no build, no
 test, no probe process runs. The same technique as test_package_build_directory.py.
 """
@@ -22,7 +20,7 @@ import unittest
 
 REPO = Path(__file__).resolve().parents[2]
 VERIFY = REPO / "scripts" / "verify.ps1"
-READY_LINE = "PUBLIC_DISTRIBUTION_READY = true"
+READY_LINE = "VERIFICATION_COMPLETE = true"
 
 
 def ps_literal(value):
@@ -73,12 +71,13 @@ $summary = ($statements[$start..($statements.Count - 1)] | ForEach-Object {{ $_.
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         return completed
 
-    def test_a_complete_run_states_the_distribution_claim(self):
+    def test_a_complete_run_only_states_verification_completeness(self):
         # Guards the harness itself: without it the assertions below could pass because
         # nothing was printed at all.
         completed = self.run_summary()
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertIn(READY_LINE, completed.stdout)
+        self.assertNotIn("PUBLIC_DISTRIBUTION_READY", completed.stdout)
 
     def test_a_run_without_a_fresh_build_is_partial(self):
         # -NoBuild tests whatever binaries are already on disk, which may predate the
@@ -265,6 +264,7 @@ exit $summaryExit
         completed = self.run_tool_step()
         self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
         self.assertIn(READY_LINE, completed.stdout)
+        self.assertNotIn("PUBLIC_DISTRIBUTION_READY", completed.stdout)
         self.assertIn('"Complete":true', completed.stdout)
 
     def test_skipped_tool_test_marks_verification_partial_without_failing(self):

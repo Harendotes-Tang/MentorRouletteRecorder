@@ -131,6 +131,48 @@ private Q_SLOTS:
                         "MentorRecorder", 1, 0, "ReflectionShareWindow");
     }
 
+    void shareDatesAndFileNamesUseOnlyRealPlayTimes()
+    {
+        ShareScene share;
+        auto &scene = share.scene;
+        QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    visible: true; width: 580; height: 900
+    ReflectionShareCard { width: 570 }
+})", QStringLiteral("/ReflectionShareDateTest.qml")), qPrintable(scene.errors));
+        auto *card = scene.root->findChild<QQuickItem *>(QStringLiteral("reflectionShareCard"));
+        QVERIFY(card);
+        auto run = ShareScene::runs().first().toMap();
+        run.remove(QStringLiteral("matched_at_utc"));
+        run.insert(QStringLiteral("import_metadata"), QVariantMap{
+            {QStringLiteral("source_recorded_at"), QStringLiteral("1999-01-01")}});
+        card->setProperty("runData", run);
+        QVERIFY(share.controller.suggestedFileName(card).contains(QStringLiteral("时间未知")));
+        QVERIFY(mr::Formatters::playedAtUtc(run).isEmpty());
+
+        const QString ended = QStringLiteral("2025-06-14T06:30:00Z");
+        const QString entered = QStringLiteral("2024-06-14T06:30:00Z");
+        run.insert(QStringLiteral("ended_at_utc"), ended);
+        const auto endedOnly = run;
+        card->setProperty("runData", run);
+        QCOMPARE(mr::Formatters::playedAtUtc(run), ended);
+        QVERIFY(share.controller.suggestedFileName(card).contains(QStringLiteral("2025-06")));
+        run.insert(QStringLiteral("entered_at_utc"), entered);
+        QCOMPARE(mr::Formatters::playedAtUtc(run), entered);
+        run.remove(QStringLiteral("ended_at_utc"));
+        card->setProperty("runData", run);
+        QVERIFY(share.controller.suggestedFileName(card).contains(QStringLiteral("2024-06")));
+        card->setProperty("runsData", QVariantList{run, endedOnly});
+        QTRY_VERIFY(card->property("spansYears").toBool());
+        auto *heading = findVisualItem(card, QStringLiteral("reflectionShareCollectionMeta"));
+        QVERIFY(heading);
+        const QString dates = heading->property("dateLabel").toString();
+        QVERIFY(dates.contains(QStringLiteral("2024")) && dates.contains(QStringLiteral("2025")));
+        QVERIFY(!dates.contains(QStringLiteral("1999")));
+    }
+
     void concurrentBatchExportsKeepBothImages()
     {
         QTemporaryDir directory;

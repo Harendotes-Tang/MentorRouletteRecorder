@@ -4,8 +4,14 @@
 #include "IBackend.h"
 #include "LiveText.h"
 #include <QGuiApplication>
+#include <QPlatformSurfaceEvent>
 #include <QScreen>
 #include <QTimer>
+#ifdef Q_OS_WIN
+#include <QOperatingSystemVersion>
+#include <qt_windows.h>
+#include <bit>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -105,6 +111,29 @@ QRect fitToAvailableScreen(const QRect &geometry)
     return chosen ? mr::StatisticsOverlayController::fitGeometry(geometry, chosen->availableGeometry())
                   : mr::StatisticsOverlayController::validGeometry(geometry);
 }
+
+bool requestCaptureExclusion(QWindow *window, bool exclude)
+{
+#ifdef Q_OS_WIN
+    // Older Windows treats 0x11 as WDA_MONITOR and leaves a black rectangle.
+    if (QGuiApplication::platformName() == QLatin1String("windows")
+        && QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows10_2004) {
+        auto *const handle = std::bit_cast<HWND>(window->winId());
+        const DWORD requested = exclude ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
+        if (!handle || !::SetWindowDisplayAffinity(handle, requested))
+            return false;
+        DWORD applied = WDA_NONE;
+        if (::GetWindowDisplayAffinity(handle, &applied))
+            return applied == requested;
+        // Windows only documents readback for layered windows. Qt may switch
+        // this style when mouse pass-through changes.
+        return !(::GetWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_LAYERED);
+    }
+#else
+    Q_UNUSED(window);
+#endif
+    return !exclude;
+}
 } // namespace
 
 namespace mr {
@@ -134,6 +163,7 @@ StatisticsOverlayController::StatisticsOverlayController(AppSettings *settings, 
     m_order = completeOrder(settings ? settings->statisticsOverlayModuleOrder(enabled) : enabled);
     m_modules = enabledInOrder(m_order, enabled);
     if (settings) {
+        connect(settings, &AppSettings::overlayCaptureChanged, this, &StatisticsOverlayController::syncCaptureExclusion);
         const double saved = settings->statisticsOverlayOpacity();
         m_opacity = std::isfinite(saved) ? qBound(kMinimumOpacity, saved, 1.0) : kDefaultOpacity;
         m_labels = settings->statisticsOverlayLabels();
@@ -151,6 +181,55 @@ StatisticsOverlayController::StatisticsOverlayController(AppSettings *settings, 
         Q_EMIT attemptPeriodOptionsChanged();
         Q_EMIT attemptsChanged();
     });
+}
+void StatisticsOverlayController::bindStatisticsWindow(QWindow *window)
+{
+    if (m_statisticsWindow || !window || !window->isTopLevel()
+        || window->objectName() != QLatin1String("statisticsFloatingWindow"))
+        return;
+    m_statisticsWindow = window;
+    window->installEventFilter(this);
+    connect(window, &QWindow::visibleChanged, this, [this](bool visible) {
+        if (visible)
+            syncCaptureExclusion();
+    });
+    syncCaptureExclusion();
+}
+bool StatisticsOverlayController::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::PlatformSurface && watched == m_statisticsWindow) {
+        const auto *surface = static_cast<QPlatformSurfaceEvent *>(event);
+        if (surface->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated) {
+            syncCaptureExclusion();
+        } else {
+            m_captureResetNeeded = false;
+            setCaptureExclusionFailed(false);
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+void StatisticsOverlayController::syncCaptureExclusion()
+{
+    // winId() creates a surface. Wait for Qt to create it when the player opens
+    // the float. A hidden, previously used surface can still need a reset.
+    auto *window = m_statisticsWindow.data();
+    if (!window || !window->handle())
+        return;
+    const bool exclude = m_settings && m_settings->excludeStatisticsFromCapture();
+    const bool needsRequest = exclude ? m_visible : m_captureResetNeeded;
+    if (!needsRequest)
+        return;
+    const bool applied = m_captureRequest ? m_captureRequest(window, exclude)
+                                         : requestCaptureExclusion(window, exclude);
+    m_captureResetNeeded = exclude || !applied;
+    setCaptureExclusionFailed(!applied);
+}
+void StatisticsOverlayController::setCaptureExclusionFailed(bool failed)
+{
+    if (m_captureExclusionFailed == failed)
+        return;
+    m_captureExclusionFailed = failed;
+    Q_EMIT captureExclusionFailedChanged();
 }
 QStringList StatisticsOverlayController::defaultModules()
 {
@@ -397,6 +476,7 @@ void StatisticsOverlayController::setLocked(bool locked)
         return;
     m_locked = locked;
     Q_EMIT lockedChanged();
+    syncCaptureExclusion();
 }
 void StatisticsOverlayController::setOpacity(double opacity)
 {
@@ -496,6 +576,7 @@ void StatisticsOverlayController::setForm(const QString &form)
     m_form = bounded;
     if (m_settings) m_settings->setStatisticsOverlayForm(m_form);
     Q_EMIT formChanged();
+    syncCaptureExclusion();
     updateAttemptsActivity();
 }
 void StatisticsOverlayController::setLabels(bool labels)

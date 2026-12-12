@@ -117,6 +117,17 @@ def starts_this_installation(command, app):
     return ascii_fold(trimmed[:len(expected)]) == ascii_fold(expected)
 
 
+class UninstallUserDataTests(unittest.TestCase):
+    def test_incomplete_deletion_reports_the_path_and_preserves_its_registry_key(self):
+        uninstall = routine(pascal_code(), "CurUninstallStepChanged")
+        self.assertRegex(uninstall, r"MB_DEFBUTTON2\) = IDYES then\s+if \(not DelTree\(DataDir, True, True, True\)\)"
+                         r" or DirExists\(DataDir\) then\s+begin\s+Log\([^;]+DataDir\);\s+"
+                         r"MsgBox\(FmtMessage\(CustomMessage\('UserDataRemaining'\), \[DataDir\]\), mbError, MB_OK\);"
+                         r"\s+Exit;\s+end;\s+RegDeleteKeyIncludingSubkeys\(HKEY_LOCAL_MACHINE, UserDataRegKey\)")
+        messages = re.findall(r"(?m)^(\w+)\.UserDataRemaining=.*%1$", installer_text())
+        self.assertCountEqual(messages, ("chinesesimplified", "chinesetraditional", "english", "japanese"))
+
+
 class UninstallLoginEntryTests(unittest.TestCase):
     def setUp(self):
         self.code = pascal_code()

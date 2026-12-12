@@ -13,12 +13,30 @@ Rectangle {
     // grow() replays that for a bar that already exists.
     property bool growsIn: false
     property int delay: 0
-    readonly property bool feedbackVisible: visible && (!Window.window || Window.window.visible)
-    property real shownRatio: Math.max(0, Math.min(1, ratio))
+    readonly property bool feedbackVisible: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
+    readonly property real targetRatio: Math.max(0, Math.min(1, ratio))
+    property real shownRatio: 0
+    property bool initialized: false
     property real grown: 1
     readonly property bool growing: entrance.running
-    Behavior on shownRatio { enabled: root.feedbackVisible && Theme.motion;
-        NumberAnimation { duration: Theme.motionTrendHeight; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard }
+    NumberAnimation {
+        id: advance
+        target: root
+        property: "shownRatio"
+        duration: Theme.motionTrendHeight
+        easing.type: Easing.Bezier
+        easing.bezierCurve: Theme.curveStandard
+    }
+    onTargetRatioChanged: {
+        if (!initialized) return
+        advance.stop()
+        if (animationAllowed) {
+            advance.to = targetRatio
+            advance.start()
+        } else {
+            shownRatio = targetRatio
+        }
     }
     SequentialAnimation {
         id: entrance
@@ -28,7 +46,7 @@ Rectangle {
     }
     /// Rise from nothing again, `delay` ms late: a page entered with its bars already built.
     function grow() {
-        if (!Theme.motion || !feedbackVisible)
+        if (!animationAllowed)
             return
         entrance.stop()
         grown = 0
@@ -41,13 +59,17 @@ Rectangle {
         return Math.round(Math.min(index, count - 1) / Math.max(1, count)
                           * Math.max(0, Theme.motionListReveal - Theme.motionTrendHeight))
     }
-    Component.onCompleted: if (growsIn) grow()
-    onFeedbackVisibleChanged: if (!feedbackVisible) entrance.stop()
-    Connections {
-        target: Theme
-        function onMotionChanged() {
-            if (!Theme.motion)
-                entrance.stop()
+    Component.onCompleted: {
+        shownRatio = targetRatio
+        initialized = true
+        if (growsIn) grow()
+    }
+    readonly property bool animationAllowed: feedbackVisible && Theme.motion
+    onAnimationAllowedChanged: {
+        if (!animationAllowed && initialized) {
+            entrance.stop()
+            advance.stop()
+            shownRatio = targetRatio
         }
     }
 

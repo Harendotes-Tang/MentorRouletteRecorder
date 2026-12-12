@@ -170,10 +170,14 @@ ComboBox {
                 anchors.fill: parent
                 spacing: 7
 
-                JobIcon {
-                    visible: control.showJobIcons
-                    jobId: option.model.job_id !== undefined ? option.model.job_id : null
-                    size: 20
+                Loader {
+                    active: control.showJobIcons
+                    visible: active
+                    sourceComponent: JobIcon {
+                        objectName: "comboJobIcon"
+                        jobId: option.model.job_id !== undefined ? option.model.job_id : null
+                        size: 20
+                    }
                 }
 
                 Text { renderType: Theme.bodyRenderType;
@@ -188,10 +192,14 @@ ComboBox {
                     ElideTip {}
                 }
 
-                RoleIcon {
-                    visible: control.showJobIcons
-                    role: Runtime.jobs.roleGroup(option.model.job_id !== undefined ? option.model.job_id : null)
-                    size: 18
+                Loader {
+                    active: control.showJobIcons
+                    visible: active
+                    sourceComponent: RoleIcon {
+                        objectName: "comboRoleIcon"
+                        role: Runtime.jobs.roleGroup(option.model.job_id !== undefined ? option.model.job_id : null)
+                        size: 18
+                    }
                 }
             }
         }

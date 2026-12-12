@@ -81,10 +81,12 @@ public sealed class ParserErrorRepository
     {
         using var command = _database.CreateCommand();
         command.Transaction = transaction;
+        // Keep the same timestamp/id cut, but let the time index find the oldest excess
+        // rows directly. Usually there is at most one, even during a burst of refusals.
         command.CommandText =
             "DELETE FROM parser_errors WHERE error_id IN (" +
-            "SELECT error_id FROM parser_errors ORDER BY occurred_at_utc DESC, error_id DESC " +
-            "LIMIT -1 OFFSET $keep);";
+            "SELECT error_id FROM parser_errors ORDER BY occurred_at_utc, error_id " +
+            "LIMIT max(0, (SELECT COUNT(*) FROM parser_errors) - $keep));";
         command.Parameters.AddWithValue("$keep", MaxRows);
         command.ExecuteNonQuery();
     }

@@ -442,8 +442,7 @@ void UpdateController::checkNow()
         }
         // The answer carries `update` under exactly the key a status does, so
         // the one projection this class has adopts it unchanged.
-        refreshFromStatus(payload);
-        Q_EMIT changed();
+        adoptUpdateAnswer(payload);
         Q_EMIT toastRequested(checkSentence(payload));
     });
 }
@@ -609,7 +608,7 @@ void UpdateController::sendStart(bool reinstall)
         [this, before](bool ok, const QVariantMap &payload, const QString &code, const QString &) {
         m_downloadRequestOut = false;
         if (ok) {
-            adoptDownloadAnswer(payload);
+            adoptUpdateAnswer(payload);
             const Download &after = m_state.download;
             // No place shows a failure while nothing newer is on offer.
             if (after.state == kFailed && !updateAvailable()) {
@@ -650,7 +649,7 @@ void UpdateController::cancelDownload()
         [this](bool ok, const QVariantMap &payload, const QString &code, const QString &) {
         m_downloadRequestOut = false;
         if (ok) {
-            adoptDownloadAnswer(payload);
+            adoptUpdateAnswer(payload);
             return;
         }
         Q_EMIT changed();
@@ -735,7 +734,7 @@ void UpdateController::confirmMirrorOfferRetry()
     }
 }
 
-void UpdateController::adoptDownloadAnswer(const QVariantMap &payload)
+void UpdateController::adoptUpdateAnswer(const QVariantMap &payload)
 {
     // The answer carries `update` under the key a status does. The holder of
     // the status adopts it too, so the next status change cannot bring back

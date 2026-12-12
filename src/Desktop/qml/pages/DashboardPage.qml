@@ -7,6 +7,7 @@ import MentorRecorder 1.0
 
 ScrollView {
     id: page
+    property bool presentationActive: true
     objectName: "dashboardPage"
     readonly property alias communityDialog: dutyCommunityDialog
 
@@ -74,6 +75,12 @@ ScrollView {
     signal openManualRequested()
     signal openCaptureRequested()
     signal openSettingsRequested()
+
+    function editAchievement(region) {
+        Runtime.app.baselineRegion = region
+        Runtime.app.baselineProfileId = 0
+        page.openSettingsRequested()
+    }
     // Opens ReflectionDialog for `run` with the given kicker.
     signal reflectRequested(var run, string kicker)
     // Jumps to the history page with `run` selected on the 心得 tab.
@@ -473,10 +480,7 @@ ScrollView {
                         achievement: Runtime.app.visibleAchievements[index] || ({ region: "", goal_count: 0,
                             baseline_completed_count: 0, achievement_progress: 0, remaining: 0 })
                         compact: Runtime.app.visibleAchievements.length > 1
-                        onEditRequested: function(region) {
-                            Runtime.app.baselineRegion = region
-                            page.openSettingsRequested()
-                        }
+                        onEditRequested: function(region) { page.editAchievement(region) }
                     }
                 }
                 // Editing remains reachable while the first authoritative snapshot is pending.
@@ -517,10 +521,7 @@ ScrollView {
                             AppButton {
                                 text: qsTranslate("RegionalAchievementCard", "修改")
                                 variant: "ghost"
-                                onClicked: {
-                                    Runtime.app.baselineRegion = waitingCard.modelData
-                                    page.openSettingsRequested()
-                                }
+                                onClicked: page.editAchievement(waitingCard.modelData)
                             }
                             AppButton {
                                 objectName: "achievementRetry_" + waitingCard.modelData
@@ -831,7 +832,8 @@ ScrollView {
                 TrendChart {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    buckets: Runtime.app.trendBuckets
+                    presentationActive: page.presentationActive && page.visible
+                    buckets: presentationActive ? Runtime.app.trendBuckets : []
                 }
 
                 // When it could not (audit 2026-12-06, G2-1): the Collector did not take the

@@ -75,6 +75,35 @@ private Q_SLOTS:
 
     // -- the download ---------------------------------------------------------
 
+    void manualCheckAndAutomaticPollShareTheLatestUpdate()
+    {
+        Scene scene;
+        const QJsonObject initial{{QStringLiteral("enabled"), true}, {QStringLiteral("update_available"), false}};
+        scene.open(initial);
+        auto *update = scene.update();
+        QTRY_VERIFY(update->canCheck());
+        QVERIFY(!update->updateAvailable());
+        scene.backend->checkAnswer = updateStatus(download(QStringLiteral("IDLE")));
+        const auto oldSequence = scene.app->recording()->nextStatusSequence();
+        update->checkNow();
+        QTRY_VERIFY(update->updateAvailable());
+        auto *recording = scene.app->recording();
+        const QVariantMap capture{{QStringLiteral("ffxiv_running"), false}};
+        Q_EMIT recording->statusSectionsRead({{QStringLiteral("update"), initial.toVariantMap()}}, oldSequence);
+        recording->observeCapture(capture);
+        QVERIFY(update->updateAvailable());
+        QCOMPARE(update->latestVersion(), QLatin1String(kVersion));
+
+        // An actual newer GetStatus, including the automatic poll, can withdraw or restore it.
+        scene.backend->capture = QJsonObject::fromVariantMap(capture);
+        scene.backend->update = initial;
+        recording->refresh();
+        QTRY_VERIFY(!update->updateAvailable());
+        scene.backend->update = scene.backend->checkAnswer;
+        recording->refresh();
+        QTRY_VERIFY(update->updateAvailable());
+    }
+
     void aCollectorWithoutTheFeatureKeepsTheBrowserDownload()
     {
         Scene scene;

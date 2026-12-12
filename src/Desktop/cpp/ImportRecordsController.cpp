@@ -9,7 +9,6 @@
 #include "IpcFraming.h"
 #include "JobCatalog.h"
 #include "OfflineOcrEngine.h"
-#include "ScreenshotImportParser.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -60,6 +59,25 @@ qint64 screenshotPreviewBytes(const QHash<QString, OcrImageSnapshot> &snapshots)
     for (const auto &snapshot : snapshots)
         total += snapshot.byteCount();
     return total;
+}
+
+// These errors describe information lost while reading the source, before individual
+// fields were validated. Editing a time or a result cannot reconstruct a missing cell.
+bool hasSourceError(const QVariantMap &row)
+{
+    if (row.value(QStringLiteral("status")).toString() != QLatin1String("invalid"))
+        return false;
+    const auto refs = row.value(QStringLiteral("error_refs")).toList();
+    for (const auto &ref : refs) {
+        const QString key = ref.toMap().value(QStringLiteral("key")).toString();
+        if (key.startsWith(QLatin1String("import.table.")) || key.startsWith(QLatin1String("import.cell."))
+            || key.startsWith(QLatin1String("import.sheet.")) || key.startsWith(QLatin1String("import.json."))
+            || key.startsWith(QLatin1String("import.backup.")))
+            return true;
+    }
+    // Older Collectors sent no references. A normalized run on an invalid row
+    // means field validation succeeded but the source could not be read intact.
+    return !row.value(QStringLiteral("run")).toMap().isEmpty();
 }
 
 bool selectedRowContributesToGoal(const QVariantMap &row)
@@ -234,7 +252,7 @@ ImportRecordsController::ImportRecordsController(QObject *parent)
         Q_EMIT changed();
     });
     connect(m_ocr, &OfflineOcrEngine::changed, this, &ImportRecordsController::changed);
-    connect(m_ocr, &OfflineOcrEngine::imageRecognized, this, &ImportRecordsController::recognizeImage);
+    connect(m_ocr, &OfflineOcrEngine::imageParsed, this, &ImportRecordsController::recognizeImage);
     connect(m_ocr, &OfflineOcrEngine::failed, this, [this](const QString &message) { m_error = LiveText::verbatim(message); });
     connect(m_ocr, &OfflineOcrEngine::finished, this, [this](bool complete) {
         if (m_phase != QLatin1String("ocr"))
@@ -501,7 +519,6 @@ void ImportRecordsController::reset()
     cancel();
     beginInput({}, {});
     m_columnMapping.clear();
-    m_clipboardFiles.reset();
     m_phase = QStringLiteral("empty");
     Q_EMIT changed();
 }
@@ -594,6 +611,12 @@ bool ImportRecordsController::saveTemplateToPath(const QString &format, const QS
 
 void ImportRecordsController::importFiles(const QVariantList &pathsOrUrls)
 {
+    importSources(pathsOrUrls, {}, {});
+}
+
+void ImportRecordsController::importSources(const QVariantList &pathsOrUrls, const QImage &clipboardImage,
+                                            std::unique_ptr<QTemporaryDir> clipboardDirectory)
+{
     if (busy() || pendingCommitConfirmation() || pathsOrUrls.isEmpty())
         return;
     QStringList files;
@@ -612,7 +635,7 @@ void ImportRecordsController::importFiles(const QVariantList &pathsOrUrls)
             fail(collector_text::live(collector_text::textRef("import.preview.path_not_local"), QString()));
             return;
         }
-        if (path.isEmpty() || nextKind.isEmpty() || !QFileInfo(path).isFile()) {
+        if (path.isEmpty() || nextKind.isEmpty() || (!clipboardDirectory && !QFileInfo(path).isFile())) {
             fail(LiveText([] { return tr("请选择可读取的本地 CSV、XLS、XLSX、JSON、数据库或截图文件。"); }));
             return;
         }
@@ -653,7 +676,7 @@ void ImportRecordsController::importFiles(const QVariantList &pathsOrUrls)
             m_sourceImages = files;
         }
         m_phase = QStringLiteral("ocr");
-        if (!m_ocr->start(files)) {
+        if (!m_ocr->startInput(files, clipboardImage, std::move(clipboardDirectory))) {
             if (append) {
                 discardAppend(m_error);
             } else {
@@ -690,18 +713,13 @@ void ImportRecordsController::pasteClipboard()
             fail(LiveText([] { return tr("剪贴板图片无法读取或超过 5000 万像素。"); }));
             return;
         }
-        if (!m_clipboardFiles)
-            m_clipboardFiles = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/mentor-import-clipboard-XXXXXX"));
-        if (!m_clipboardFiles->isValid()) {
+        auto directory = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/mentor-import-clipboard-XXXXXX"));
+        if (!directory->isValid()) {
             fail(LiveText([] { return tr("无法创建剪贴板图片副本，请检查本地磁盘权限。"); }));
             return;
         }
-        const QString path = m_clipboardFiles->filePath(QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".png"));
-        if (!image.save(path, "PNG")) {
-            fail(LiveText([] { return tr("无法保存剪贴板图片副本。"); }));
-            return;
-        }
-        importFiles({path});
+        const QString path = directory->filePath(QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".png"));
+        importSources({path}, image, std::move(directory));
         return;
     }
     if (mime->hasUrls()) {
@@ -733,40 +751,31 @@ void ImportRecordsController::importText(const QString &text)
     revalidate();
 }
 
-void ImportRecordsController::recognizeImage(const QString &path, const QByteArray &tsv,
-                                            const OcrImageSnapshot &snapshot)
+void ImportRecordsController::recognizeImage(const ScreenshotImportBatch &batch, const QString &error)
 {
     if (m_phase != QLatin1String("ocr"))
         return;
-    QString error;
-    const QVariantList recognized = ScreenshotImportParser::parse(QImage(snapshot.path()), tsv, path, &error);
     if (!error.isEmpty()) {
         m_error = LiveText::verbatim(error);
         return;
     }
-    if (recognized.isEmpty())
+    if (batch.candidates.isEmpty())
         return;
-    if (snapshot.byteCount() + screenshotPreviewBytes(m_screenshotSnapshots)
+    if (screenshotPreviewBytes(batch.snapshots) + screenshotPreviewBytes(m_screenshotSnapshots)
         + screenshotPreviewBytes(m_screenshotStaging.snapshots()) > MaxScreenshotPreviewBytes) {
         m_error = [] { return tr("截图预览超过 %1 MiB，请减少本次选择的截图。").arg(MaxScreenshotPreviewBytes / (qint64{1024} * 1024)); };
         m_ocr->cancel();
         return;
     }
-    if (m_candidates.size() + m_screenshotStaging.candidateCount() + recognized.size() > 1000) {
+    if (m_candidates.size() + m_screenshotStaging.candidateCount() + batch.candidates.size() > 1000) {
         m_error = [] { return tr("识别到的记录超过 1000 条，请分批导入。"); };
         m_ocr->cancel();
         return;
     }
-    QSet<int> eligibleJobs;
-    const QVariantList battleJobs = JobCatalog().battleJobs();
-    for (const QVariant &value : battleJobs)
-        eligibleJobs.insert(value.toMap().value(QStringLiteral("job_id")).toInt());
-    auto batch = ScreenshotImportStaging::project(recognized, eligibleJobs);
-    batch.snapshots.insert(path, snapshot);
     if (m_screenshotStaging.active()) {
         m_screenshotStaging.append(batch);
     } else {
-        for (const auto &candidate : std::as_const(batch.candidates))
+        for (const auto &candidate : batch.candidates)
             m_candidates.append(candidate);
         m_evidence.append(batch.evidence);
         m_screenshotSnapshots.insert(batch.snapshots);
@@ -798,6 +807,11 @@ RunImportSource ImportRecordsController::previewSource() const
 {
     RunImportSource source;
     source.rows = m_screenshotStaging.mergedCandidates(m_candidates);
+    // Keep positions without letting a lossy projection enter the duplicate index.
+    // An empty object always fails the Collector's empty-row check.
+    for (int i = 0; i < m_rows.size() && i < source.rows.size(); ++i)
+        if (m_rows.at(i).toMap().value(QStringLiteral("source_error")).toBool())
+            source.rows[i] = QJsonObject{};
     source.kind = m_sourceKind;
     source.name = !m_screenshotStaging.active() ? m_sourceName : screenshotSourceName(m_sourceImages + m_screenshotStaging.images());
     source.timeZone = m_timeZone;
@@ -846,7 +860,7 @@ void ImportRecordsController::revalidate()
             fail(LiveText([] { return tr("这批记录太大，无法重新校验，当前内容没有改动。请分成几批重新导入。"); }));
         return;
     }
-    if (!m_screenshotStaging.active())
+    if (!m_screenshotStaging.active() && previewValid())
         invalidatePreview();
     m_error.clear();
     m_phase = QStringLiteral("preview");
@@ -904,12 +918,39 @@ void ImportRecordsController::acceptPreview(const QVariantMap &payload)
         m_screenshotSnapshots.insert(accepted.snapshots);
     }
     m_previewId = previewId;
+    const QVariantList previousRows = std::move(m_rows);
     m_rows = payload.value(QStringLiteral("rows")).toList();
     m_summary = payload.value(QStringLiteral("summary")).toMap();
     m_candidates = {};
     m_selected.clear();
+    // A batch twin points to an earlier candidate. Rows without a stable run_id
+    // (including screenshots) get a fresh run UUID on each Collector preview.
+    QHash<QString, QString> refreshedRunIds;
+    const bool hasSourceRows = m_sourceKind == QLatin1String("PASTE") || m_sourceKind == QLatin1String("CSV")
+        || m_sourceKind == QLatin1String("XLS") || m_sourceKind == QLatin1String("XLSX") || m_sourceKind == QLatin1String("JSON");
     for (int i = 0; i < m_rows.size(); ++i) {
         QVariantMap row = m_rows[i].toMap();
+        const auto previous = previousRows.value(i).toMap();
+        if (previous.value(QStringLiteral("source_error")).toBool()) {
+            // Restore the source diagnostics in place, using this preview's commit numbering.
+            const auto number = row.value(QStringLiteral("row_number"));
+            const auto status = row.value(QStringLiteral("status")).toString();
+            if (status != QLatin1String("invalid")) {
+                m_summary[status] = qMax(0, m_summary.value(status).toInt() - 1);
+                const auto invalid = QStringLiteral("invalid");
+                m_summary[invalid] = m_summary.value(invalid).toInt() + 1;
+            }
+            const auto incomplete = QStringLiteral("incomplete");
+            m_summary[incomplete] = m_summary.value(incomplete).toInt()
+                + previous.value(incomplete).toBool() - row.value(incomplete).toBool();
+            row = previous;
+            row.insert(QStringLiteral("row_number"), number);
+        }
+        // The original sheet can have gaps. Only row_number belongs to the current commit.
+        if (hasSourceRows)
+            row.insert(QStringLiteral("source_row_number"),
+                       previous.value(QStringLiteral("source_row_number"), row.value(QStringLiteral("row_number"))));
+        row.insert(QStringLiteral("source_error"), hasSourceError(row));
         const QVariantMap candidate = row.value(QStringLiteral("candidate")).toMap();
         m_candidates.append(QJsonObject::fromVariantMap(candidate));
         // Preserve Desktop-only OCR warnings and source coordinates separately.
@@ -922,9 +963,25 @@ void ImportRecordsController::acceptPreview(const QVariantMap &payload)
         // possible duplicate is only ever ticked by the user (audit H2-1).
         const int number = row.value(QStringLiteral("row_number")).toInt();
         // Reading a first preview again with the default region decides afresh (applyDefaultRegion).
-        const bool selected = selectable && (m_hasAcceptedPreview && !m_preselectAgain ? m_restoreSelection.contains(i)
-            : m_sourceKind != QLatin1String("SCREENSHOT")
-                && row.value(QStringLiteral("status")).toString() != QLatin1String("possible_duplicate"));
+        const bool suspect = row.value(QStringLiteral("status")).toString() == QLatin1String("possible_duplicate");
+        const bool restoring = m_hasAcceptedPreview && !m_preselectAgain;
+        bool selected = selectable && !suspect && m_sourceKind != QLatin1String("SCREENSHOT");
+        if (restoring) {
+            selected = selectable && m_restoreSelection.contains(i);
+            if (selected && suspect) {
+                const auto oldMatch = previous.value(QStringLiteral("matching_run_id")).toString().toLower();
+                const auto newMatch = row.value(QStringLiteral("matching_run_id")).toString().toLower();
+                selected = previous.value(QStringLiteral("status")).toString() == QLatin1String("possible_duplicate")
+                    && refreshedRunIds.value(oldMatch, oldMatch) == newMatch;
+            }
+            if (candidate.value(QStringLiteral("run_id")).toString().isEmpty()
+                && previous.value(QStringLiteral("candidate")).toMap().value(QStringLiteral("run_id")).toString().isEmpty()) {
+                const auto oldId = previous.value(QStringLiteral("run")).toMap().value(QStringLiteral("run_id")).toString();
+                const auto newId = row.value(QStringLiteral("run")).toMap().value(QStringLiteral("run_id")).toString();
+                if (!oldId.isEmpty() && !newId.isEmpty())
+                    refreshedRunIds.insert(oldId.toLower(), newId.toLower());
+            }
+        }
         row.insert(QStringLiteral("selected"), selected);
         if (selected)
             m_selected.insert(number);
@@ -952,6 +1009,8 @@ void ImportRecordsController::applyDefaultRegion(int firstNew)
         return;
     QList<int> targets;
     for (int i = qMax(0, firstNew); i < m_candidates.size(); ++i) {
+        if (m_rows.at(i).toMap().value(QStringLiteral("source_error")).toBool())
+            continue;
         const QJsonObject candidate = m_candidates[i].toObject();
         const QString region = candidate.value(QStringLiteral("region")).toString();
         if (region.isEmpty() || (region == QLatin1String("UNKNOWN")
@@ -969,13 +1028,7 @@ void ImportRecordsController::applyDefaultRegion(int firstNew)
         return;
     // A first preview is preselected again on the second reading, from what that reading says.
     m_preselectAgain = firstNew == 0;
-    {
-        const QScopedValueRollback<bool> batchEditing(m_batchEditing, true);
-        const QScopedValueRollback<bool> settingDefault(m_settingDefaultRegion, true);
-        for (int index : targets)
-            updateCandidate(index, change);
-    }
-    revalidate();
+    applyBatch(targets, change, true);
 }
 
 void ImportRecordsController::rememberSelectedIndices()
@@ -1005,6 +1058,8 @@ void ImportRecordsController::invalidatePreview(bool rememberSelection)
 void ImportRecordsController::updateCandidate(int row, const QVariantMap &changes)
 {
     if (busy() || pendingCommitConfirmation() || row < 0 || row >= m_candidates.size())
+        return;
+    if (row < m_rows.size() && m_rows.at(row).toMap().value(QStringLiteral("source_error")).toBool())
         return;
     QJsonObject candidate = m_candidates[row].toObject();
     bool candidateChanged = false;
@@ -1092,7 +1147,7 @@ void ImportRecordsController::updateCandidate(int row, const QVariantMap &change
         }
     }
     if (!candidateChanged) {
-        if (evidenceReviewed)
+        if (evidenceReviewed && !m_batchEditing)
             Q_EMIT changed();
         return;
     }
@@ -1132,6 +1187,8 @@ void ImportRecordsController::updateCandidate(int row, const QVariantMap &change
         }
         m_rows[row] = display;
     }
+    if (m_batchEditing)
+        return;
     invalidatePreview();
     m_commitResult.clear();
     m_phase = QStringLiteral("editing");
@@ -1195,8 +1252,7 @@ void ImportRecordsController::batchUpdateSelected(const QVariantMap &changes)
             return;
         }
     }
-    // 先冻结真实数组下标。第一条修改使校验失效并暂时清空显示勾选，
-    // 后续目标不能再从这个变化中的集合获取。
+    // 在整批预览失效之前冻结选中的真实数组下标。
     QList<int> targets;
     for (int i = 0; i < m_rows.size(); ++i) {
         const QVariantMap row = m_rows[i].toMap();
@@ -1212,11 +1268,23 @@ void ImportRecordsController::batchUpdateSelected(const QVariantMap &changes)
         fail(LiveText([] { return tr("批量设置后这批记录太大，无法重新校验，没有修改任何记录。"); }));
         return;
     }
-    const QScopedValueRollback<bool> batchEditing(m_batchEditing, true);
-    for (int index : targets)
-        updateCandidate(index, normalized);
     if (!targets.isEmpty())
-        revalidate();
+        applyBatch(targets, normalized, false);
+}
+
+void ImportRecordsController::applyBatch(const QList<int> &targets, const QVariantMap &changes, bool defaultRegion)
+{
+    invalidatePreview();
+    m_commitResult.clear();
+    {
+        const QScopedValueRollback<bool> batchEditing(m_batchEditing, true);
+        const QScopedValueRollback<bool> settingDefault(m_settingDefaultRegion, defaultRegion);
+        for (int index : targets)
+            updateCandidate(index, changes);
+    }
+    revalidate();
+    if (changes.contains(QStringLiteral("region")))
+        Q_EMIT choicesChanged();
 }
 
 void ImportRecordsController::setRowSelected(int row, bool selected)
@@ -1397,7 +1465,6 @@ void ImportRecordsController::removeImportedRows(const QVariantMap &receipt)
         m_sourceKind.clear();
         m_sourceName.clear();
         m_columnMapping.clear();
-        m_clipboardFiles.reset();
         m_ownConfirmed = false;
         m_hasAcceptedPreview = false;
         m_deductChosen = false;
@@ -1642,6 +1709,8 @@ void ImportRecordsController::setTimeZone(const QString &zone)
     m_timeZoneChosen = true;
     static const QRegularExpression explicitOffset(QStringLiteral(R"((?:Z|[+-]\d{2}:\d{2})$)"));
     for (int i = 0; i < m_candidates.size(); ++i) {
+        if (i < m_rows.size() && m_rows.at(i).toMap().value(QStringLiteral("source_error")).toBool())
+            continue;
         QJsonObject candidate = m_candidates[i].toObject();
         QJsonObject metadata = candidate.value(QStringLiteral("import_metadata")).toObject();
         const QJsonValue raw = candidate.contains(QStringLiteral("source_recorded_at"))

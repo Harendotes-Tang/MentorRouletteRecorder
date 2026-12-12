@@ -41,6 +41,7 @@ RESULT_LABELS = {"published": "community-published", "failed": "community-failed
 WITHDRAWAL = {"schema_version", "withdraw"}
 # Added beside the result label while a published item reads like one already in the library.
 SIMILAR_LABEL = "community-similar"
+SIMILAR_HEADING = "Published, and reads like entries already in the library (a maintainer may review):"
 FIELDS = {"schema_version", "id", "type", "content_id", "region", "language", "title", "body",
           "boss", "phase", "role", "tags", "game_version", "links", "source"}
 PUBLIC_FIELDS = FIELDS | {"author", "license", "revision", "updated_at", "status", "issue"}
@@ -339,11 +340,23 @@ def stored(entries, author_id):
     return sum(item["author"]["id"] == author_id for item in entries.values())
 
 
-def oversized(entries):
-    return len(encode(list(entries.values()))) + 100 > MAX_BYTES
+def snapshot(entries, generation):
+    return {"schema_version": 1, "generation": generation, "entries": list(entries.values())}
 
 
-def validate_capacity(entries, revised, author_id):
+def oversized(entries, generation=1, *, reserve_withdrawals=False):
+    size = len(encode(snapshot(entries, generation)))
+    if reserve_withdrawals:
+        # An author can withdraw each live item separately. Timestamps are fixed width.
+        active = [item for item in entries.values() if item["status"] != "withdrawn"]
+        size += len(str(generation + len(active))) - len(str(generation))
+        for item in active:
+            size += len("withdrawn") - len(item["status"])
+            size += len(str(item["revision"] + 1)) - len(str(item["revision"]))
+    return size > MAX_BYTES
+
+
+def validate_capacity(entries, revised, author_id, generation=1, *, reserve_withdrawals=True):
     own = live(revised, author_id)
     if own > MAX_ACCOUNT_ENTRIES and own > live(entries, author_id):
         raise Invalid(f"An account can have at most {MAX_ACCOUNT_ENTRIES} live entries in the library.")
@@ -351,7 +364,8 @@ def validate_capacity(entries, revised, author_id):
     if held > MAX_ACCOUNT_STORED and held > stored(entries, author_id):
         raise Invalid(f"An account can have at most {MAX_ACCOUNT_STORED} entries in the library, withdrawn ones "
                       "included. Withdrawn entries leave the library 30 days after their withdrawal.")
-    if (live(revised) > MAX_LIVE_ENTRIES and live(revised) > live(entries)) or len(revised) > MAX_ENTRIES or oversized(revised):
+    if ((live(revised) > MAX_LIVE_ENTRIES and live(revised) > live(entries)) or len(revised) > MAX_ENTRIES
+            or oversized(revised, generation, reserve_withdrawals=reserve_withdrawals)):
         raise Invalid("The current community release has reached its capacity.")
 
 
@@ -388,10 +402,14 @@ def may_retry_daily_limit(record, issue):
     return daily_limit and record.get("day") and issue_day(issue) > record["day"]
 
 
-def ledger_record(issue, digest, result):
+def ledger_record(issue, digest, result, previous=None):
     user = issue.get("user") or {}
-    return {"fingerprint": digest, "result": result, "author": user.get("id"),
-            "day": issue_day(issue)}
+    record = {"fingerprint": digest, "result": result, "author": user.get("id"),
+              "day": issue_day(issue)}
+    if previous:
+        # A -> B -> A can produce a different decision on the second A.
+        record["receipt_sequence"] = previous.get("receipt_sequence", 1) + 1
+    return record
 
 
 def without(entries, identifier, now):
@@ -431,7 +449,7 @@ def purge(entries, now):
     return identifiers, revised
 
 
-def withdraw(identifiers, entries, author, timestamp):
+def withdraw(identifiers, entries, author, timestamp, generation=1):
     """An author takes their own entries out of use: each is marked withdrawn with a new revision,
     so that installed copies say so and nobody can import it any more. Its text and its links stay,
     as when a maintainer withdraws it. An entry already withdrawn stays as it is, so the same
@@ -449,7 +467,7 @@ def withdraw(identifiers, entries, author, timestamp):
             revised[identifier] = dict(current, status="withdrawn", revision=current["revision"] + 1,
                                        updated_at=timestamp)
             validate(revised[identifier], published=True, legacy=True)
-    if revised != entries and oversized(revised):
+    if revised != entries and oversized(revised, generation):
         raise Invalid("The current community release has reached its capacity.")
     return {"status": "withdrawn", "ids": list(identifiers)}, revised
 
@@ -462,7 +480,7 @@ def issue_author(issue):
     return {"id": user["id"], "login": user["login"]}
 
 
-def evaluate(issue, entries, ledger=None):
+def evaluate(issue, entries, ledger=None, *, generation=1):
     """ledger: the submissions ledger (its daily tally and removed IDs); None for an empty one."""
     ledger = ledger or {}
     category = classify(issue)
@@ -475,7 +493,7 @@ def evaluate(issue, entries, ledger=None):
         author = issue_author(issue)
         timestamp = dt.datetime.strptime(issue["updated_at"], "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")
         if is_withdrawal(block):
-            return withdraw(parse_withdrawal(block), entries, author, timestamp)
+            return withdraw(parse_withdrawal(block), entries, author, timestamp, generation)
         data = parse_submission(issue)
         revised = dict(entries)
         unchanged, candidates, withdrawn, refused, carried = set(), [], [], [], []
@@ -552,7 +570,8 @@ def evaluate(issue, entries, ledger=None):
                 revised[identifier] = dict(item, links=links)
                 validate(revised[identifier], published=True)
         validate_links(revised)
-        validate_capacity(entries, revised, author["id"])
+        if changed:
+            validate_capacity(entries, revised, author["id"], generation)
         if not kept and not skipped:
             if carried and not withdrawn:
                 result = {"status": "duplicate", "skipped": [], "carried": carried}
@@ -673,8 +692,7 @@ def files_for(entries, revised, generation):
         target = ROOT / folder / (identifier + ".json")
         write(target, item)
         paths.append(target.as_posix())
-    digest = hashlib.sha256(write(SNAPSHOT, {"schema_version": 1, "generation": generation,
-                                               "entries": list(revised.values())})).hexdigest()
+    digest = hashlib.sha256(write(SNAPSHOT, snapshot(revised, generation))).hexdigest()
     git("add", "--", *paths)
     git("commit", "-m", f"Publish community snapshot {generation}")
     return {"schema_version": 1, "generation": generation, "snapshot_commit": git("rev-parse", "HEAD"),
@@ -686,6 +704,12 @@ def receipt_marker(number, digest, receipt_day=None):
     return f"<!-- mr-community-receipt:{number}:{digest}{day} -->"
 
 
+def record_marker(number, record):
+    # Older retries used the UTC date. Keep matching those receipts until re-evaluation.
+    suffix = record.get("receipt_sequence", record.get("receipt_day"))
+    return receipt_marker(number, record["fingerprint"], suffix)
+
+
 def bot_comment_header(comment):
     user = comment.get("user") or {}
     if user.get("type") == "Bot" and user.get("login") == "github-actions[bot]":
@@ -693,9 +717,17 @@ def bot_comment_header(comment):
     return None
 
 
-def has_receipt(repo, number, marker):
+def bot_receipts(repo, number):
     comments = api(repo, f"issues/{number}/comments?per_page=100", "--paginate", "--slurp")
-    return any(bot_comment_header(comment) == marker for page in comments for comment in page)
+    for page in comments:
+        for comment in page:
+            header = bot_comment_header(comment)
+            if header:
+                yield header, comment["body"]
+
+
+def has_receipt(repo, number, marker):
+    return any(header == marker for header, _ in bot_receipts(repo, number))
 
 
 def reply(repo, number, record):
@@ -706,22 +738,31 @@ def reply(repo, number, record):
     present = labels(live)
     result = record["result"]
     label = RESULT_LABELS[result["status"]]
-    marker = receipt_marker(number, digest, record.get("receipt_day"))
-    first = not has_receipt(repo, number, marker)
+    marker = record_marker(number, record)
+    # A new decision gets a new comment. Only the first similarity notice for this
+    # fingerprint gets a label, even when the author restores an earlier body.
+    needs_comment = True
+    add_similar = bool(result.get("similar")) and SIMILAR_LABEL not in present
+    prefix = receipt_marker(number, digest).removesuffix(" -->")
+    same_body = re.compile(re.escape(prefix) + r"(?::(?:[0-9]+|[0-9]{4}-[0-9]{2}-[0-9]{2}))? -->")
+    for header, body in bot_receipts(repo, number):
+        if header == marker:
+            needs_comment = False
+            break
+        if add_similar and same_body.fullmatch(header) and SIMILAR_HEADING in body.splitlines():
+            add_similar = False
 
     def edit(flag, name):
         checked("gh", "issue", "edit", str(number), "--repo", repo, flag, name)
 
     for old in sorted((present & set(RESULT_LABELS.values())) - {label}):
         edit("--remove-label", old)
-    # community-similar is advice for maintainers. It comes with the first receipt for this text
-    # and never again, so a maintainer who has looked can remove it. The result label goes last:
-    # the sweep skips an issue that has it, so anything that fails before it is retried.
-    if result.get("similar") and first and SIMILAR_LABEL not in present:
+    # Set the result label last so the sweep retries earlier failures.
+    if needs_comment and add_similar:
         edit("--add-label", SIMILAR_LABEL)
     elif not result.get("similar") and SIMILAR_LABEL in present:
         edit("--remove-label", SIMILAR_LABEL)
-    if first:
+    if needs_comment:
         checked("gh", "issue", "comment", str(number), "--repo", repo, "--body", marker + "\n" + receipt(result))
     if label not in present:
         edit("--add-label", label)
@@ -795,7 +836,7 @@ def receipt(result):
     if refused:
         lines += [""] + refused
     if result.get("similar"):
-        lines += ["", "Published, and reads like entries already in the library (a maintainer may review):"]
+        lines += ["", SIMILAR_HEADING]
         for identifier, found in result["similar"].items():
             others = ", ".join(f"`{entry['id']}` by `{entry['author']}`" for entry in found)
             lines.append(f"- `{identifier}`: {others}")
@@ -828,16 +869,13 @@ def process(repo, number):
         # Comments and labels can advance updated_at. Only the author's title edit supplies the
         # new quota date for a retry of the same submission.
         submission = issue | {"updated_at": retried_at} if retried_at else issue
-        result, revised = evaluate(submission, entries, ledger)
+        generation = index["generation"] + 1
+        result, revised = evaluate(submission, entries, ledger, generation=generation)
         if result is None:
             return
-        record = ledger_record(submission, digest, result)
-        # A quota retry can produce a fresh answer for the same fingerprint. Use a separate
-        # marker so an earlier failure comment does not suppress the new receipt.
-        if retried_at:
-            record["receipt_day"] = record["day"]
+        record = ledger_record(submission, digest, result, previous)
         if revised != entries:
-            index = files_for(entries, revised, index["generation"] + 1)
+            index = files_for(entries, revised, generation)
             count_publication(ledger, record)
         ledger["issues"][str(number)] = record
         write(INDEX, index)
@@ -1063,7 +1101,7 @@ def sweep(repo):
             digest = fingerprint(issue)
             if (same_fingerprint(previous, digest) and not may_retry_daily_limit(previous, issue)
                     and RESULT_LABELS[previous["result"]["status"]] in labels(issue)):
-                expected[number] = receipt_marker(number, digest, previous.get("receipt_day"))
+                expected[number] = record_marker(number, previous)
             else:
                 retry(number)
         if len(issues) < 100:
@@ -1101,7 +1139,8 @@ def moderate(identifier, status, expected_revision):
         updated = dict(current, status=status, revision=expected_revision + 1, updated_at=now)
         revised = dict(entries)
         revised[identifier] = updated
-        validate_capacity(entries, revised, current["author"]["id"])
+        validate_capacity(entries, revised, current["author"]["id"], index["generation"] + 1,
+                          reserve_withdrawals=status != "withdrawn")
         index = files_for(entries, revised, index["generation"] + 1)
         write(INDEX, index)
         git("add", "--", INDEX.as_posix())

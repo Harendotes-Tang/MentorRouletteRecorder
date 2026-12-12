@@ -479,6 +479,66 @@ private Q_SLOTS:
         QVERIFY(pages.profile(empty).isEmpty());
     }
 
+    void overviewEditAndGuideFollowTheActualCurrentCharacter()
+    {
+        Pages pages;
+        const QString cn = QStringLiteral("CN");
+        const int alt = pages.backend.addCharacterProfile(cn, QStringLiteral("B"), 222, 22, false);
+        QVERIFY2(pages.create(), qPrintable(pages.errors));
+        const int original = pages.currentOf(cn);
+        QVERIFY(pages.openAchievementSettings());
+        pages.app->setBaselineProfileId(alt);
+        pages.app->navigate(0);
+        QTRY_VERIFY(pages.shown(QStringLiteral("achievementCard")));
+        QVERIFY(QMetaObject::invokeMethod(pages.shown(QStringLiteral("achievementCard")),
+                                          "editRequested", Q_ARG(QString, cn)));
+        QTRY_COMPARE(pages.app->baselineProfileId(), 0);
+        QTRY_VERIFY(pages.shown(QStringLiteral("baselineField")));
+        auto *field = pages.shown(QStringLiteral("baselineField"));
+        field->forceActiveFocus();
+        QVERIFY(field->setProperty("text", QStringLiteral("177")));
+        pages.app->renameCharacterProfile(alt, QStringLiteral("B2"));
+        QTRY_COMPARE(pages.profile(alt).value(QStringLiteral("display_name")).toString(), QStringLiteral("B2"));
+        QCOMPARE(field->property("text").toString(), QStringLiteral("177"));
+        pages.app->selectCharacterProfile(alt);
+        QTRY_COMPARE(field->property("text").toString(), QStringLiteral("22"));
+        QCOMPARE(pages.shown(QStringLiteral("goalField"))->property("text").toString(), QStringLiteral("222"));
+
+        QObject *guide = pages.object(QStringLiteral("baselineDialog"));
+        QVERIFY(guide && QMetaObject::invokeMethod(guide, "openDialog", Q_ARG(QVariant, QVariant(true))));
+        QTRY_VERIFY(guide->property("opened").toBool());
+        QVERIFY(guide->setProperty("edited", true));
+        QVERIFY(guide->setProperty("goalText", QStringLiteral("333")));
+        QVERIFY(guide->setProperty("baselineText", QStringLiteral("33")));
+        pages.app->selectCharacterProfile(original);
+        QTRY_COMPARE(pages.currentOf(cn), original);
+        QTRY_COMPARE(guide->property("goalText").toString(), QString::number(pages.app->goalCount()));
+        QCOMPARE(guide->property("baselineText").toString(), QString::number(pages.app->baselineCount()));
+    }
+
+    void historyKeepsTheSelectedProfileWhenOnlyAnotherRegionHasSeveralCharacters()
+    {
+        Pages pages;
+        const QString cn = QStringLiteral("CN");
+        const int alt = pages.backend.addCharacterProfile(cn, QStringLiteral("B"), 1000, 0, false);
+        pages.backend.addCharacterProfile(QStringLiteral("TC"), QStringLiteral("C"), 1000, 0, false);
+        QVERIFY2(pages.create(), qPrintable(pages.errors));
+        const int original = pages.currentOf(cn);
+        pages.app->navigate(1);
+        QTRY_VERIFY(pages.shown(QStringLiteral("historyCharacterFilter")));
+        auto *filter = pages.shown(QStringLiteral("historyCharacterFilter"));
+        QVERIFY(Pages::pick(filter, original));
+        QTRY_COMPARE(pages.app->historyFilter().value(QStringLiteral("profile_id")).toInt(), original);
+        pages.app->deleteCharacterProfile(alt);
+        QTRY_VERIFY(!pages.app->characterFeaturesVisible(cn));
+        QVERIFY(pages.app->characterFeaturesVisible(QStringLiteral("TC")));
+        QCOMPARE(filter->property("currentValue").toInt(), original);
+        QCOMPARE(pages.app->historyFilter().value(QStringLiteral("profile_id")).toInt(), original);
+        QVERIFY(Pages::pick(filter, 0));
+        QTRY_VERIFY(!pages.app->historyFilter().contains(QStringLiteral("profile_id")));
+        QCOMPARE(filter->property("currentValue").toInt(), 0);
+    }
+
     /// The overview card names the current character and switches it.
     void theOverviewCardSwitchesTheCharacterNewRecordsGoTo()
     {

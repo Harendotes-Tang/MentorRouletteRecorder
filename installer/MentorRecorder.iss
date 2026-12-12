@@ -132,6 +132,7 @@ chinesesimplified.NpcapPageSubtitle=本软件依赖 Npcap 被动读取网卡上�
 chinesesimplified.NpcapPageText=检测到本机没有安装 Npcap。%n%nNpcap 的免费许可证不允许随本软件一起分发，所以安装程序会从官网 npcap.com 下载 Npcap {#NpcapVersion} 的官方安装程序（已校验 SHA-256）并启动它。%n%n请在 Npcap 的安装向导里保持默认选项，特别是勾选“Install Npcap in WinPcap API-compatible Mode”，完成后回到这里继续。%n%n如果稍后想手动安装，也可以随时从 https://npcap.com 下载。
 chinesesimplified.NpcapDownloadFailed=下载 Npcap 失败：%1%n%n安装会继续，但在你手动安装 Npcap 之前软件无法抓包。请到 https://npcap.com 下载并安装。
 chinesesimplified.NpcapStillMissing=Npcap 仍未安装。软件已经装好，但在安装 Npcap 之前无法抓包。请到 https://npcap.com 下载并安装。
+chinesesimplified.UserDataRemaining=部分记录数据未能删除。请关闭占用文件的程序，然后手动检查并清理以下文件夹：%n%n%1
 chinesesimplified.RemoveUserData=是否同时删除本机的记录数据（%1）？%n%n选择“否”会保留你的导随记录、备份和设置，以便重新安装后继续使用。%n%n备注图片不在其中：它们保存在安装文件夹的“%2”中，无论选择哪一项都会保留。如果不再需要，请在卸载完成后手动删除该文件夹。
 chinesesimplified.InstallDirIsLink=所选的安装文件夹“%1”是一个链接（联接点或符号链接），实际指向别处的文件夹。%n%n为防止程序文件被安装或授权到链接所指的位置，请选择一个普通文件夹。
 chinesesimplified.InstallDirNotEmpty=所选的文件夹“%1”中已有其他文件。%n%n为防止程序文件被篡改，安装程序会把安装文件夹设为只有管理员可以修改、其他用户只能读取和运行，这同样会作用到其中原有的文件。请选择一个新的或空的文件夹。
@@ -155,6 +156,7 @@ english.NpcapPageSubtitle=This application reads game traffic passively through 
 english.NpcapPageText=Npcap is not installed on this computer.%n%nThe Npcap free licence does not allow it to be redistributed with this application, so Setup will download the official Npcap {#NpcapVersion} installer from npcap.com (SHA-256 verified) and start it.%n%nKeep the defaults in the Npcap wizard, in particular "Install Npcap in WinPcap API-compatible Mode", then return here to continue.%n%nYou can also install it later from https://npcap.com.
 english.NpcapDownloadFailed=Downloading Npcap failed: %1%n%nSetup will continue, but capture cannot work until Npcap is installed. Please download it from https://npcap.com.
 english.NpcapStillMissing=Npcap is still not installed. The application is installed, but capture cannot work until Npcap is present. Please download it from https://npcap.com.
+english.UserDataRemaining=Some recorded data could not be deleted. Close any programs using these files, then check and clean up this folder manually:%n%n%1
 english.RemoveUserData=Also delete the recorded data on this computer (%1)?%n%nChoose "No" to keep your records, backups and settings for a later reinstall.%n%nNote images are not part of it: they are kept in "%2" in the installation folder whichever you choose. Delete that folder by hand after uninstalling if you no longer need them.
 english.InstallDirIsLink=The selected folder "%1" is a link (a junction or symbolic link) to a folder elsewhere.%n%nSo that program files are never installed into, or granted on, the place it points to, please choose an ordinary folder.
 english.InstallDirNotEmpty=The selected folder "%1" already contains other files.%n%nTo keep the program files from being tampered with, Setup makes the installation folder modifiable by administrators only and readable and executable by other users; that would apply to the files already there as well. Please choose a new or empty folder.
@@ -179,6 +181,7 @@ chinesetraditional.NpcapPageSubtitle=本軟體透過 Npcap 被動讀取網路介
 chinesetraditional.NpcapPageText=偵測到這台電腦尚未安裝 Npcap。%n%nNpcap 的免費授權不允許隨本軟體一併散布，因此安裝程式會從官方網站 npcap.com 下載 Npcap {#NpcapVersion} 的官方安裝程式（已驗證 SHA-256）並啟動它。%n%n請在 Npcap 安裝精靈中保留預設選項，尤其要勾選「Install Npcap in WinPcap API-compatible Mode」，完成後回到這裡繼續。%n%n如果想稍後手動安裝，也可以隨時從 https://npcap.com 下載。
 chinesetraditional.NpcapDownloadFailed=下載 Npcap 失敗：%1%n%n安裝會繼續，但在您手動安裝 Npcap 之前，軟體無法擷取封包。請至 https://npcap.com 下載並安裝。
 chinesetraditional.NpcapStillMissing=Npcap 仍未安裝。軟體已經安裝完成，但在安裝 Npcap 之前無法擷取封包。請至 https://npcap.com 下載並安裝。
+chinesetraditional.UserDataRemaining=部分記錄資料無法刪除。請關閉使用檔案的程式，然後手動檢查並清理以下資料夾：%n%n%1
 chinesetraditional.RemoveUserData=是否同時刪除這台電腦上的記錄資料（%1）？%n%n選擇「否」會保留您的導隨記錄、備份和設定，以便重新安裝後繼續使用。%n%n備註圖片不包含在內：它們儲存在安裝資料夾的「%2」中，無論選擇哪一項都會保留。如果不再需要，請在解除安裝完成後手動刪除該資料夾。
 chinesetraditional.InstallDirIsLink=選取的安裝資料夾「%1」是一個連結（接合點或符號連結），實際指向其他位置的資料夾。%n%n為避免將程式檔案安裝至連結指向的位置，或變更該位置的存取權限，請選擇一般資料夾。
 chinesetraditional.InstallDirNotEmpty=選取的資料夾「%1」中已有其他檔案。%n%n為避免程式檔案遭到竄改，安裝程式會將安裝資料夾設為僅系統管理員可以修改，其他使用者只能讀取和執行；其中原有的檔案也會套用相同權限。請選擇新的或空白的資料夾。
@@ -202,6 +205,7 @@ japanese.NpcapPageSubtitle=このソフトウェアは Npcap を通じてゲー�
 japanese.NpcapPageText=このコンピューターには Npcap がインストールされていません。%n%nNpcap の無料ライセンスでは本ソフトウェアへの同梱が認められていないため、セットアップは公式サイト npcap.com から Npcap {#NpcapVersion} の公式インストーラー（SHA-256 検証済み）をダウンロードして起動します。%n%nNpcap のセットアップでは既定の設定を維持し、特に「Install Npcap in WinPcap API-compatible Mode」を有効にしてください。完了したら、この画面に戻って続行してください。%n%n後で手動でインストールする場合も、https://npcap.com からダウンロードできます。
 japanese.NpcapDownloadFailed=Npcap のダウンロードに失敗しました：%1%n%nセットアップは続行しますが、Npcap を手動でインストールするまではパケットをキャプチャできません。https://npcap.com からダウンロードしてインストールしてください。
 japanese.NpcapStillMissing=Npcap がまだインストールされていません。本ソフトウェアのインストールは完了しましたが、Npcap をインストールするまではパケットをキャプチャできません。https://npcap.com からダウンロードしてインストールしてください。
+japanese.UserDataRemaining=一部の記録データを削除できませんでした。ファイルを使用中のプログラムを終了してから、次のフォルダーを確認し、残ったファイルを手動で削除してください。%n%n%1
 japanese.RemoveUserData=このコンピューターの記録データ（%1）も削除しますか？%n%n「いいえ」を選ぶと、記録、バックアップ、設定が保持され、再インストール後も引き続き使用できます。%n%nメモ画像はこのデータに含まれません。どちらを選んでも、インストールフォルダー内の「%2」に保持されます。不要になった場合は、アンインストール完了後にそのフォルダーを手動で削除してください。
 japanese.InstallDirIsLink=選択したインストールフォルダー「%1」は、別の場所にあるフォルダーへのリンク（ジャンクションまたはシンボリックリンク）です。%n%nリンク先にプログラムファイルをインストールしたり、リンク先のアクセス権を変更したりしないよう、通常のフォルダーを選択してください。
 japanese.InstallDirNotEmpty=選択したフォルダー「%1」には、すでに他のファイルが存在します。%n%nプログラムファイルの改ざんを防ぐため、セットアップはインストールフォルダーを管理者のみが変更できるようにし、他のユーザーには読み取りと実行のみを許可します。この権限は、すでに存在するファイルにも適用されます。新しいフォルダーまたは空のフォルダーを選択してください。
@@ -1706,7 +1710,12 @@ begin
     // Nothing is ever deleted without this prompt, and its default answer is "No".
     if DirExists(DataDir) then
       if MsgBox(FmtMessage(CustomMessage('RemoveUserData'), [DataDir, ImagesDir]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-        DelTree(DataDir, True, True, True);
+        if (not DelTree(DataDir, True, True, True)) or DirExists(DataDir) then
+        begin
+          Log('Could not completely remove user data at ' + DataDir);
+          MsgBox(FmtMessage(CustomMessage('UserDataRemaining'), [DataDir]), mbError, MB_OK);
+          Exit;
+        end;
 
     RegDeleteKeyIncludingSubkeys(HKEY_LOCAL_MACHINE, UserDataRegKey);
   end;

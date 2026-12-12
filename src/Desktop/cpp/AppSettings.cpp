@@ -521,6 +521,32 @@ void AppSettings::setMinimizeToTray(bool enabled)
     Q_EMIT generalChanged();
 }
 
+bool AppSettings::preferIntegratedGraphics() const
+{
+    return m_settings.value(QStringLiteral("general/prefer_integrated_graphics"), true).toBool();
+}
+
+void AppSettings::setPreferIntegratedGraphics(bool enabled)
+{
+    if (preferIntegratedGraphics() == enabled)
+        return;
+    m_settings.setValue(QStringLiteral("general/prefer_integrated_graphics"), enabled);
+    Q_EMIT generalChanged();
+}
+
+bool AppSettings::excludeStatisticsFromCapture() const
+{
+    return m_settings.value(QStringLiteral("statistics_overlay/exclude_from_capture"), false).toBool();
+}
+
+void AppSettings::setExcludeStatisticsFromCapture(bool enabled)
+{
+    if (excludeStatisticsFromCapture() == enabled)
+        return;
+    m_settings.setValue(QStringLiteral("statistics_overlay/exclude_from_capture"), enabled);
+    Q_EMIT overlayCaptureChanged();
+}
+
 bool AppSettings::reflectPrompt() const
 {
     return m_settings.value(QStringLiteral("general/reflectPrompt"), true).toBool();

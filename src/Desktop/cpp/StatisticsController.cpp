@@ -849,15 +849,19 @@ void StatisticsController::updateAchievementBaseline(int goal, int baseline, con
         Q_EMIT toastRequested(message);
         return;
     }
+    // Pin the displayed owner before any signal can switch the selection.
+    // Only an empty region or a legacy Collector needs the implicit target.
+    const QString region = m_baselineRegion;
+    const int profile = m_baselineProfileId != 0 ? m_baselineProfileId
+        : m_achievements.value(region).value(QStringLiteral("profile_id")).toInt();
     // Old reads cannot prime a milestone observation after a settings write.
     ++m_achievementObservationGeneration;
     m_regionalObservations[m_baselineRegion].ready = false;
     // Counted before the request: a pipe that is down answers inside the call.
     if (m_baselineSavesInFlight++ == 0)
         Q_EMIT baselineSavingChanged();
-    // A named profile travels as profile_id; 0 leaves it out (the region's current one).
-    m_backend->updateAchievementBaseline(goal, baseline, reason, {}, m_baselineRegion, m_baselineProfileId)
-        ->whenDone(this, [this, region = m_baselineRegion, profile = m_baselineProfileId](bool ok, const QVariantMap &payload, const QString &code,
+    m_backend->updateAchievementBaseline(goal, baseline, reason, {}, region, profile)
+        ->whenDone(this, [this, region, profile](bool ok, const QVariantMap &payload, const QString &code,
                                 const QString &message) {
             m_regionalObservations[region].ready = false;
             // Before the outcome, so whoever takes the answer may already send again.

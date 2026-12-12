@@ -342,6 +342,70 @@ private slots:
         QCOMPARE(scene.settings.dungeonSpecialHiddenBuckets(), QStringList{QStringLiteral("main-scenario")});
         QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
     }
+    void hiddenStatisticsCatchUpOnceWithoutReplayingBars_data()
+    {
+        QTest::addColumn<bool>("jobs");
+        QTest::newRow("dungeons") << false;
+        QTest::newRow("jobs") << true;
+    }
+
+    void hiddenStatisticsCatchUpOnceWithoutReplayingBars()
+    {
+        QFETCH(bool, jobs);
+        ChartScene scene;
+        scene.backend.jobRows = {
+            QJsonObject{{"job_id", 19}, {"attempt_count", 60}, {"completed_count", 60}},
+            QJsonObject{{"job_id", 24}, {"attempt_count", 40}, {"completed_count", 40}}};
+        const auto type = jobs ? QStringLiteral("JobsPage") : QStringLiteral("DungeonsPage");
+        QVERIFY2(scene.create(QStringLiteral("light"), 1280, QStringLiteral("classic"), type),
+                 qPrintable(scene.errors));
+        QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+        auto *page = scene.find(QStringLiteral("chartPage"));
+        QVERIFY(page);
+        mr::StatsRowsModel *model = jobs ? static_cast<mr::StatsRowsModel *>(scene.controller.jobs())
+                                        : scene.controller.dungeons();
+        QTRY_COMPARE(model->totalAttemptCount(), 100);
+        QTRY_COMPARE(page->property("maxAttempts").toInt(), 60);
+        const auto chartTotal = [&scene, jobs] {
+            auto *chart = scene.find(jobs ? QStringLiteral("jobsDonut") : QStringLiteral("dungeonCategoryPie"));
+            return chart ? chart->property(jobs ? "total" : "completedTotal").toInt() : -1;
+        };
+        QTRY_COMPARE(chartTotal(), 100);
+        QSignalSpy rowsChanged(page, SIGNAL(rowsCacheChanged()));
+        QSignalSpy breakdownChanged(page, jobs ? SIGNAL(rolesCacheChanged()) : SIGNAL(categoriesCacheChanged()));
+        QVERIFY(rowsChanged.isValid() && breakdownChanged.isValid());
+        QVERIFY(page->setProperty("presentationActive", false));
+        if (!jobs)
+            QVERIFY(page->setProperty("topLimit", 1));
+        auto &rows = jobs ? scene.backend.jobRows : scene.backend.rows;
+        for (const int count : {75, 90}) {
+            auto row = rows.at(0).toObject();
+            row.insert("attempt_count", count);
+            row.insert("completed_count", count);
+            rows[0] = row;
+            model->reload();
+            QTRY_COMPARE(model->maxAttemptCount(), count);
+            QCOMPARE(page->property("maxAttempts").toInt(), 60);
+            QCOMPARE(chartTotal(), 100);
+            QCOMPARE(rowsChanged.count(), 0);
+            QCOMPARE(breakdownChanged.count(), 0);
+        }
+        QVERIFY(page->setProperty("presentationActive", true));
+        QTRY_COMPARE(chartTotal(), 130);
+        QCOMPARE(page->property("maxAttempts").toInt(), 90);
+        QCOMPARE(qmlList(page->property("rowsCache")).size(), jobs ? 2 : 1);
+        if (!jobs) {
+            QCOMPARE(page->property("totalAttempts").toInt(), 130);
+            QCOMPARE(scene.find(QStringLiteral("dungeonSpecialPie"))->property("completedTotal").toInt(), 130);
+        }
+        QVERIFY(!page->property("barsEntering").toBool());
+        QVERIFY(page->setProperty("presentationActive", false));
+        QVERIFY(page->setProperty("presentationActive", true));
+        QCOMPARE(rowsChanged.count(), 1);
+        QCOMPARE(breakdownChanged.count(), 1);
+        QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
+    }
+
     // Audit 2026-12-02, K3-3: the 出现次数 bars rise when the page is entered, the whole column
     // within the list's reveal (400 ms, each rise 300 ms), and bars a reload builds take their
     // length at once instead of rising again.

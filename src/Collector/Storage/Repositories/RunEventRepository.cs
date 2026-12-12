@@ -88,6 +88,20 @@ public sealed class RunEventRepository
         return command.ExecuteScalar() is not null;
     }
 
+    /// <summary>在撤销事务中识别已收尾的局次。自动收尾写入终态事件，但不递增人工修订号。</summary>
+    internal bool HasTerminalTransition(string runId, SqliteTransaction transaction)
+    {
+        using var command = _database.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM run_events WHERE run_id = $run_id " +
+            "AND to_state NOT IN ($idle, $matched, $entered) LIMIT 1;";
+        command.Parameters.AddWithValue("$run_id", runId);
+        command.Parameters.AddWithValue("$idle", EnumWire<RunState>.Format(RunState.Idle));
+        command.Parameters.AddWithValue("$matched", EnumWire<RunState>.Format(RunState.MentorMatched));
+        command.Parameters.AddWithValue("$entered", EnumWire<RunState>.Format(RunState.EnteredDuty));
+        return command.ExecuteScalar() is not null;
+    }
+
     /// <summary>Next free sequence number for a run.</summary>
     /// <param name="runId">Run identifier.</param>
     /// <param name="transaction">Enclosing transaction, or null.</param>

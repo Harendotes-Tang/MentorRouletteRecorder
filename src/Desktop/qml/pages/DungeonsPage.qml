@@ -12,6 +12,14 @@ Item {
     property var rowsCache: []
     property var categoriesCache: []
     property var specialDutiesCache: []
+    property bool presentationActive: true
+    property bool initialized: false
+    readonly property bool pageActive: initialized && presentationActive && visible
+    property bool rowsDirty: true
+    property bool categoriesDirty: true
+    property bool specialDutiesDirty: true
+    property int maxAttempts: 1
+    property int totalAttempts: 0
     property bool customizingCharts: false
     readonly property bool wideStatistics: contentColumn.width >= 1000
     // The table's 类型 column: 55 px fits every Chinese category; the names in
@@ -57,15 +65,36 @@ Item {
     }
 
     function reloadRows() {
+        rowsDirty = !pageActive
+        if (rowsDirty)
+            return
+        // Keep the bars on the same snapshot as their rows, including while
+        // hidden. A background refresh then leaves their bindings alone.
+        maxAttempts = Runtime.app.dungeons.maxAttemptCount
+        totalAttempts = Runtime.app.dungeons.totalAttemptCount
         const unknown = Theme.dutyLabel(null, "未知副本")
-        rowsCache = Runtime.app.dungeons.topRows(topLimit === 0 ? 0 : topLimit)
+        rowsCache = Runtime.app.dungeons.topRows(topLimit)
             .filter(row => Number(row.attempt_count || 0) !== 0
                            || (Theme.dutyName(row) || unknown) !== unknown)
     }
 
-    function reloadCompositions() {
-        categoriesCache = Runtime.app.dungeons.categoryBreakdown()
-        specialDutiesCache = Runtime.app.dungeons.specialDutyBreakdown()
+    readonly property bool needsCategories: pageActive && (Runtime.settings.dungeonCategoryChartVisible || customizingCharts)
+    readonly property bool needsSpecialDuties: pageActive && (Runtime.settings.dungeonSpecialChartVisible || customizingCharts)
+    onNeedsCategoriesChanged: reloadCategories()
+    onNeedsSpecialDutiesChanged: if (needsSpecialDuties && specialDutiesDirty) reloadSpecialDuties()
+
+    function reloadCategories() {
+        Runtime.app.dungeons.ensureCategoryBreakdown(page.needsCategories)
+        if (needsCategories && categoriesDirty) {
+            categoriesCache = Runtime.app.dungeons.categoryBreakdown()
+            categoriesDirty = false
+        }
+    }
+
+    function reloadSpecialDuties() {
+        specialDutiesDirty = !needsSpecialDuties
+        if (needsSpecialDuties)
+            specialDutiesCache = Runtime.app.dungeons.specialDutyBreakdown()
     }
 
     function setBucketSelected(special, key, selected) {
@@ -82,9 +111,14 @@ Item {
             Runtime.settings.dungeonCategoryHiddenBuckets = hidden
     }
 
-    Component.onCompleted: {
-        reloadRows()
-        reloadCompositions()
+    Component.onCompleted: initialized = true
+    onPageActiveChanged: {
+        if (!pageActive) {
+            barsEntryWindow.stop()
+            barsEntering = false
+        } else if (rowsDirty) {
+            reloadRows()
+        }
     }
     onTopLimitChanged: reloadRows()
 
@@ -95,6 +129,8 @@ Item {
     property bool barsEntering: false
     signal barsEnter()
     function enterBars() {
+        if (!pageActive)
+            return
         barsEntering = true
         barsEntryWindow.restart()
         barsEnter()
@@ -112,9 +148,23 @@ Item {
 
     Connections {
         target: Runtime.app.dungeons
+        function onSnapshotReady() {
+            if (page.needsCategories)
+                Runtime.app.dungeons.ensureCategoryBreakdown(true)
+            else
+                page.categoriesDirty = true
+        }
+        function onCategoryBreakdownChanged() {
+            page.categoriesDirty = true
+            if (page.needsCategories)
+                page.reloadCategories()
+        }
         function onCountChanged() {
             page.reloadRows()
-            page.reloadCompositions()
+            page.categoriesDirty = true
+            if (page.needsCategories)
+                page.reloadCategories()
+            page.reloadSpecialDuties()
         }
     }
 
@@ -305,12 +355,23 @@ Item {
                     Layout.maximumWidth: page.wideStatistics ? 400 : Number.POSITIVE_INFINITY
                     Layout.alignment: Qt.AlignTop
                     spacing: 12
+                Text {
+                    Layout.fillWidth: true
+                    visible: Runtime.settings.dungeonCategoryChartVisible && page.categoriesCache.length === 0
+                    textFormat: Text.PlainText
+                    text: qsTr("副本类型占比") + " · " + (Runtime.app.dungeons.categoryLoadFailed
+                          ? qsTr("读取失败") : qsTranslate("OverlayDutyStatsModule", "读取中…"))
+                    color: Runtime.app.dungeons.categoryLoadFailed ? Theme.orangeText : Theme.textSecondary
+                    font.pixelSize: Theme.fs(13)
+                    wrapMode: Text.WordWrap
+                }
                 CompletionPieChart {
                     id: categoryPie
                     objectName: "dungeonCategoryPie"
                     Layout.fillWidth: true
-                    visible: Runtime.settings.dungeonCategoryChartVisible
+                    visible: Runtime.settings.dungeonCategoryChartVisible && page.categoriesCache.length > 0
                     title: qsTr("副本类型占比")
+                    detail: Runtime.app.dungeons.categoryLoadFailed ? qsTr("读取失败") : ""
                     buckets: page.categoriesCache
                     hiddenBucketKeys: Runtime.settings.dungeonCategoryHiddenBuckets
                     sortByCount: true
@@ -387,7 +448,7 @@ Item {
                                 growsIn: page.barsEntering
                                 delay: attemptBar.staggered(attemptRow.index, page.rowsCache.length)
                                 ratio: Number(attemptRow.modelData.attempt_count || 0)
-                                       / Math.max(1, Runtime.app.dungeons.maxAttemptCount)
+                                       / page.maxAttempts
                                 Connections {
                                     target: page
                                     function onBarsEnter() { attemptBar.grow() }
@@ -400,7 +461,7 @@ Item {
                                 textFormat: Text.PlainText
                                 text: qsTr("%1  %2%").arg(attemptRow.modelData.attempt_count || 0,
                                                           Math.round(1000 * Number(attemptRow.modelData.attempt_count || 0)
-                                                                      / Math.max(1, Runtime.app.dungeons.totalAttemptCount)) / 10)
+                                                                      / Math.max(1, page.totalAttempts)) / 10)
                                 color: Theme.textPrimary
                                 font.pixelSize: Theme.fs(12)
                                 font.weight: Theme.figureWeight(true)

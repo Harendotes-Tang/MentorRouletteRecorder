@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QDate>
 #include <QFile>
+#include <QHash>
 #include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -26,6 +27,18 @@
 #include <utility>
 
 namespace mr::screenshot {
+
+struct JobTemplate {
+    int id = 0;
+    QImage mask;
+    double aspect = 0;
+};
+
+struct IconTemplates {
+    QHash<int, QString> names;
+    QSet<int> eligible;
+    QList<JobTemplate> masks;
+};
 
 int colorDistance(QRgb a, QRgb b)
 {
@@ -71,13 +84,6 @@ struct DutyNameTemplate {
     int level = 0;
     QString name;
     QString normalizedName;
-};
-
-struct JobTemplate {
-    int id = 0;
-    QString name;
-    QImage mask;
-    double aspect = 0;
 };
 
 struct IconMatch {
@@ -129,20 +135,25 @@ QList<DutyNameTemplate> loadDutyNameTemplates()
     return templates;
 }
 
+const QList<DutyNameTemplate> &dutyNameTemplates()
+{
+    static const auto templates = loadDutyNameTemplates();
+    return templates;
+}
+
 /** @brief 随包副本目录中的最高等级，供网页单行记录检查形近误读的等级；读不到目录时为 0（不检查）。 */
 int catalogueMaxLevel()
 {
     static const int maxLevel = [] {
         int top = 0;
-        const auto templates = loadDutyNameTemplates();
-        for (const DutyNameTemplate &candidate : templates)
+        for (const DutyNameTemplate &candidate : dutyNameTemplates())
             top = std::max(top, candidate.level);
         return top;
     }();
     return maxLevel;
 }
 
-QString matchedDutyName(const QString &ocrName, int level, const QList<DutyNameTemplate> &templates)
+QString matchedDutyName(const QString &ocrName, int level)
 {
     const QString normalized = normalizedDutyName(ocrName);
     const auto chineseLetters = std::count_if(normalized.cbegin(), normalized.cend(), [](QChar character) {
@@ -153,7 +164,7 @@ QString matchedDutyName(const QString &ocrName, int level, const QList<DutyNameT
     QString bestName;
     int bestDistance = std::numeric_limits<int>::max();
     int runnerUpDistance = std::numeric_limits<int>::max();
-    for (const DutyNameTemplate &candidate : templates) {
+    for (const DutyNameTemplate &candidate : dutyNameTemplates()) {
         if (candidate.level != level || candidate.normalizedName.size() != normalized.size())
             continue;
         int distance = 0;
@@ -292,14 +303,26 @@ QImage glyphMask(const QImage &image, double &aspect)
     return binary.copy(bounds).scaled(32, 32, Qt::IgnoreAspectRatio, Qt::FastTransformation);
 }
 
-QList<JobTemplate> loadJobTemplates()
+const mr::JobIconClassifier &iconClassifier()
 {
+    static const mr::JobIconClassifier classifier;
+    return classifier;
+}
+
+std::shared_ptr<const IconTemplates> loadJobTemplates()
+{
+    // This QObject stays on the calling thread. Only immutable values survive the load.
     const mr::JobCatalog catalogue;
     const QVariantList jobs = catalogue.battleJobs();
-    QList<JobTemplate> out;
+    auto out = std::make_shared<IconTemplates>();
+    const bool needMasks = !iconClassifier().isAvailable();
     for (const QVariant &value : jobs) {
         const QVariantMap job = value.toMap();
         const int id = job.value(QStringLiteral("job_id")).toInt();
+        out->eligible.insert(id);
+        out->names.insert(id, job.value(QStringLiteral("job_name")).toString());
+        if (!needMasks)
+            continue;
         const QUrl url(catalogue.plainIcon(id));
         QString path;
         if (url.isLocalFile())
@@ -314,16 +337,15 @@ QList<JobTemplate> loadJobTemplates()
             continue;
         JobTemplate candidate;
         candidate.id = id;
-        candidate.name = job.value(QStringLiteral("job_name")).toString();
         candidate.mask = glyphMask(reader.read(), candidate.aspect);
         if (!candidate.mask.isNull())
-            out.append(std::move(candidate));
+            out->masks.append(std::move(candidate));
     }
     return out;
 }
 
 IconMatch matchIcon(const QImage &image, const QRect &card, int textLeft,
-                    const QList<JobTemplate> &templates, bool measuredLeft = false)
+                    const IconTemplates &templates, bool measuredLeft)
 {
     const int iconRight = std::min(card.right(), measuredLeft ? textLeft - 2
                                                               : textLeft - std::max(2, image.width() / 80));
@@ -336,30 +358,28 @@ IconMatch matchIcon(const QImage &image, const QRect &card, int textLeft,
         return {};
     const QImage crop = image.copy(QRect(iconLeft, card.top() + verticalInset,
                                          iconRight - iconLeft, card.height() - (verticalInset * 2)));
-    static const mr::JobIconClassifier classifier;
-    const mr::JobIconClassifier::Result result = classifier.classify(crop);
+    const mr::JobIconClassifier::Result result = iconClassifier().classify(crop);
     if (result.available) {
         // 模型拒识时不再尝试把同一未知图形靠模板变成可靠职业。
-        const mr::JobCatalog catalogue;
         IconMatch match;
         match.id = result.id;
         match.candidateId = result.candidateId;
-        match.candidateName = result.candidateId > 0 ? catalogue.jobName(result.candidateId) : QString();
+        match.candidateName = templates.names.value(result.candidateId);
         match.confidence = result.confidence;
         match.runnerUpId = result.runnerUpId;
-        match.runnerUpName = result.runnerUpId > 0 ? catalogue.jobName(result.runnerUpId) : QString();
+        match.runnerUpName = templates.names.value(result.runnerUpId);
         match.runnerUpConfidence = result.runnerUpConfidence;
         match.classifier = true;
         return match;
     }
-    if (templates.isEmpty())
+    if (templates.masks.isEmpty())
         return {};
     double aspect = 0;
     const QImage mask = glyphMask(crop, aspect);
     if (mask.isNull())
         return {};
     IconMatch best;
-    for (const JobTemplate &candidate : templates) {
+    for (const JobTemplate &candidate : templates.masks) {
         int intersection = 0;
         int unionCount = 0;
         for (int y = 0; y < 32; ++y) {
@@ -379,11 +399,11 @@ IconMatch matchIcon(const QImage &image, const QRect &card, int textLeft,
             best.runnerUpName = best.candidateName;
             best.runnerUpConfidence = best.confidence;
             best.candidateId = candidate.id;
-            best.candidateName = candidate.name;
+            best.candidateName = templates.names.value(candidate.id);
             best.confidence = score;
         } else if (score > best.runnerUpConfidence) {
             best.runnerUpId = candidate.id;
-            best.runnerUpName = candidate.name;
+            best.runnerUpName = templates.names.value(candidate.id);
             best.runnerUpConfidence = score;
         }
     }
@@ -431,13 +451,12 @@ void addEvidenceWarnings(QStringList &warnings, const Evidence &evidence, const 
 }
 
 QVariantMap candidateMap(const QImage &image, const Evidence &evidence, QStringList warnings,
-                         const QList<JobTemplate> &templates, const QList<DutyNameTemplate> &dutyTemplates,
-                         const QString &sourceImagePath)
+                         const IconTemplates &templates, const QString &sourceImagePath)
 {
     const IconMatch icon = matchIcon(image, evidence.iconArea, evidence.textLeft, templates,
                                      evidence.measuredIconLeft);
     const QString dutyCandidate = evidence.anchoredDutyTitle
-        ? matchedDutyName(evidence.duty, evidence.level, dutyTemplates) : QString();
+        ? matchedDutyName(evidence.duty, evidence.level) : QString();
     const bool dutyPending = !dutyCandidate.isEmpty() && dutyCandidate != evidence.duty;
     addEvidenceWarnings(warnings, evidence, icon, dutyPending);
 
@@ -470,8 +489,8 @@ QVariantMap candidateMap(const QImage &image, const Evidence &evidence, QStringL
     return row;
 }
 
-QVariantMap rowCandidate(const QImage &image, const RowRecord &row, const QList<JobTemplate> &templates,
-                         const QList<DutyNameTemplate> &dutyTemplates, const QString &sourceImagePath)
+QVariantMap rowCandidate(const QImage &image, const RowRecord &row, const IconTemplates &templates,
+                         const QString &sourceImagePath)
 {
     QStringList warnings;
     if (row.recoveredLevelPrefix)
@@ -496,23 +515,27 @@ QVariantMap rowCandidate(const QImage &image, const RowRecord &row, const QList<
     evidence.deletionOverlaps = row.deletionOverlaps;
     evidence.pagingOverlaps = row.pagingOverlaps;
     evidence.nearEdge = row.rect.top() == 0 || row.rect.bottom() >= image.height() - 1;
-    return candidateMap(image, evidence, warnings, templates, dutyTemplates, sourceImagePath);
+    return candidateMap(image, evidence, warnings, templates, sourceImagePath);
 }
 
 /**
  * @brief 校验输入，读出供手机卡片使用的物理行，并按全部单词找出网页单行记录（其行内文字不再作为
  * 手机卡片标题或时间锚点）。成功时返回空字符串，否则返回中文原因。
  */
-QString readInput(const QImage &image, const QByteArray &tsv, QList<Line> &lines, QList<RowRecord> &rows)
+QString readInput(const QImage &image, const QByteArray &tsv, QList<Line> &lines, QList<RowRecord> &rows,
+                  QString *invalidTsv = nullptr)
 {
     if (image.isNull() || static_cast<qint64>(image.width()) * image.height() > mr::ScreenshotImportParser::MaxImagePixels)
         return QCoreApplication::translate("mr::ScreenshotImportParser", "截图为空或超过 5000 万像素上限。");
-    if (tsv.isEmpty() || tsv.size() > mr::ScreenshotImportParser::MaxTsvBytes)
+    if ((!invalidTsv && tsv.isEmpty()) || tsv.size() > mr::ScreenshotImportParser::MaxTsvBytes)
         return QCoreApplication::translate("mr::ScreenshotImportParser", "识别输出为空或超过 8 MiB 上限。");
     QList<Line> allLines;
     QString error;
-    if (!readLines(tsv, image.size(), lines, error, &allLines))
+    if (!readLines(tsv, image.size(), lines, error, &allLines)) {
+        if (invalidTsv)
+            *invalidTsv = error;
         return error;
+    }
     rows = rowRecords(image, allLines, catalogueMaxLevel());
     if (rows.size() > mr::ScreenshotImportParser::MaxCandidates)
         return QCoreApplication::translate("mr::ScreenshotImportParser", "截图中识别到的记录超过 1000 条，请分批导入。");
@@ -526,6 +549,17 @@ namespace mr {
 QVariantList ScreenshotImportParser::parse(const QImage &image, const QByteArray &tsv,
                                            const QString &sourceImagePath, QString *error)
 {
+    return ScreenshotImportParser().parseImage(image, tsv, sourceImagePath, error, nullptr);
+}
+
+const QSet<int> &ScreenshotImportParser::eligibleJobs() const
+{
+    return m_icons->eligible;
+}
+
+QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByteArray &tsv,
+                                                const QString &sourceImagePath, QString *error, QString *invalidTsv)
+{
     if (error)
         error->clear();
     const auto fail = [&](const QString &message) {
@@ -535,7 +569,7 @@ QVariantList ScreenshotImportParser::parse(const QImage &image, const QByteArray
     };
     QList<Line> lines;
     QList<RowRecord> rows;
-    const QString inputError = readInput(image, tsv, lines, rows);
+    const QString inputError = readInput(image, tsv, lines, rows, invalidTsv);
     if (!inputError.isEmpty())
         return fail(inputError);
 
@@ -566,12 +600,13 @@ QVariantList ScreenshotImportParser::parse(const QImage &image, const QByteArray
                 words.append(word);
             }
         }
-        QRegularExpressionMatch match = titlePattern.match(joinWords(words));
+        const QString titleText = joinWords(words);
+        QRegularExpressionMatch match = titlePattern.match(titleText);
         QRect detectedCard;
         bool recoveredLevelPrefix = false;
         bool anchoredDutyTitle = false;
         if (!match.hasMatch()) {
-            match = missingLevelPrefix.match(joinWords(words));
+            match = missingLevelPrefix.match(titleText);
             if (!match.hasMatch() || words.isEmpty() || !blueIcon.isValid()
                 || blueIcon.left() <= words.front().rect.left())
                 continue;
@@ -662,10 +697,10 @@ QVariantList ScreenshotImportParser::parse(const QImage &image, const QByteArray
     if (headers.isEmpty() && rows.isEmpty())
         return fail(QCoreApplication::translate("mr::ScreenshotImportParser", "没有识别到带副本等级和名称，或完整记录时间的卡片。请检查截图是否清晰完整，也可改用表格或文件导入。"));
 
-    const QList<JobTemplate> templates = loadJobTemplates();
-    const QList<DutyNameTemplate> dutyTemplates = loadDutyNameTemplates();
+    if (!m_icons)
+        m_icons = loadJobTemplates();
     QVariantList candidates;
-    candidates.reserve(headers.size());
+    candidates.reserve(headers.size() + rows.size());
     for (qsizetype index = 0; index < headers.size(); ++index) {
         const Header &header = headers[index];
         const Line &title = lines[header.line];
@@ -747,12 +782,12 @@ QVariantList ScreenshotImportParser::parse(const QImage &image, const QByteArray
         evidence.deletionOverlaps = deletionOverlaps;
         evidence.pagingOverlaps = pagingOverlaps;
         evidence.nearEdge = rect.bottom() >= image.height() - 1 || (surfaceFound && rect.top() == 0);
-        candidates.append(candidateMap(image, evidence, warnings, templates, dutyTemplates, sourceImagePath));
+        candidates.append(candidateMap(image, evidence, warnings, *m_icons, sourceImagePath));
     }
     if (rows.isEmpty())
         return candidates;
     for (const RowRecord &row : std::as_const(rows))
-        candidates.append(rowCandidate(image, row, templates, dutyTemplates, sourceImagePath));
+        candidates.append(rowCandidate(image, row, *m_icons, sourceImagePath));
     // Web rows and any card found outside them, top to bottom.
     std::ranges::stable_sort(candidates, [](const QVariant &a, const QVariant &b) {
         return a.toMap().value(QStringLiteral("source_rect")).toMap().value(QStringLiteral("y")).toInt()

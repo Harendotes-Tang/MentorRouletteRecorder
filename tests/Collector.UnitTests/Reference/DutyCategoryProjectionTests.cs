@@ -71,10 +71,7 @@ public sealed class DutyCategoryProjectionTests
             .First(d => d.Region == Region.Cn && d.DutyCategory == "大型任务" && d.PartySize == 8);
         var normal = TestDatabase.Run(contentId: eight.ContentId) with { DutyCategory = "大型任务" };
         var custom = alliance with { RunId = Guid.NewGuid().ToString("D"), DutyCategory = "自定义" };
-        fixture.Database.RunInTransaction(tx =>
-        {
-            runs.Insert(alliance, tx); runs.Insert(zoneOnly, tx); runs.Insert(normal, tx); runs.Insert(custom, tx);
-        });
+        fixture.InsertWithFirstRevision(alliance, zoneOnly, normal, custom);
         var filter = new RunFilter { DutyCategories = new[] { "团队任务" } };
         var first = runs.Query(filter, null, 1, 1);
         var second = runs.Query(filter, null, 2, 1);
@@ -90,6 +87,21 @@ public sealed class DutyCategoryProjectionTests
         Assert.Equal(4, statistics.GetDashboard().AttemptCount);
         Assert.Equal(4, new[] { "团队任务", "大型任务", "自定义" }.Sum(category =>
             statistics.GetDashboard(new RunFilter { DutyCategories = new[] { category } }).CompletedCount));
+        void AssertMixedDuty()
+        {
+            var mixed = Assert.Single(statistics.GetDungeonStats(), row => row.ContentId == 92);
+            Assert.Equal(3, mixed.CompletedCount);
+            Assert.Null(mixed.DutyCategory);
+            Assert.Equal(2, Assert.Single(statistics.GetDungeonStats(filter)).CompletedCount);
+            var customFilter = new RunFilter { DutyCategories = new[] { "自定义" } };
+            Assert.Equal(1, Assert.Single(statistics.GetDungeonStats(customFilter)).CompletedCount);
+        }
+
+        AssertMixedDuty();
+        fixture.Mutations().CorrectRun(new CorrectRunCommand(
+            Guid.NewGuid().ToString("D"), alliance.RunId, alliance.Revision, "only note", new RunChangeSet
+            { Specified = new HashSet<string> { RunFields.Note }, Note = "unchanged category" }));
+        AssertMixedDuty();
         Assert.Equal("大型任务", runs.Get(alliance.RunId)!.DutyCategory);
         Assert.Null(runs.Get(zoneOnly.RunId)!.DutyCategory);
     }

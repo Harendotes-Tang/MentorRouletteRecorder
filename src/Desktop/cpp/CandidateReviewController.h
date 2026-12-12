@@ -149,6 +149,7 @@ Q_SIGNALS:
     void captureStatusRefreshRequested();
 
 private:
+    void clearIndex();
     void startIndex(bool retry = false);
     void readIndexPage(int page, int generation);
     void indexFailed(const LiveText &message, bool retryable);

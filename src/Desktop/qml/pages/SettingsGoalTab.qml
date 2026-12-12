@@ -123,7 +123,23 @@ ColumnLayout {
         tab.characterAction = "select"
         Runtime.app.selectCharacterProfile(tab.editedCharacterId)
     }
+    function refillAchievement() {
+        tab.baselineText = String(Runtime.app.baselineCount)
+        tab.goalText = String(Runtime.app.goalCount)
+        // Refilling a focused field can mark it edited.
+        tab.achievementEdited = false
+    }
+
+    function resetAchievement() {
+        tab.baselineErrorText = ""
+        tab.baselineReasonText = ""
+        tab.refillAchievement()
+    }
+
     onEditedCharacterIdChanged: {
+        // Following the current character keeps baselineProfileId at 0 even
+        // when a login or an overview switch changes the owner of the draft.
+        tab.resetAchievement()
         tab.deleteArmed = false
         tab.characterErrorText = ""
     }
@@ -161,12 +177,7 @@ ColumnLayout {
                 tab.ownCharacterRequests -= 1
             tab.characterErrorText = ""
         }
-        function onBaselineProfileIdChanged() {
-            tab.baselineErrorText = ""
-            tab.baselineText = String(Runtime.app.baselineCount)
-            tab.goalText = String(Runtime.app.goalCount)
-            tab.achievementEdited = false
-        }
+        function onBaselineProfileIdChanged() { tab.resetAchievement() }
     }
 
     // Held by an object of its own, as SettingsSpeechTab holds its dialog: the tab is a
@@ -213,21 +224,13 @@ ColumnLayout {
     Connections {
         target: Runtime.app
         function onDashboardChanged() {
-            if (tab.achievementEdited)
-                return
-            tab.baselineText = String(Runtime.app.baselineCount)
-            tab.goalText = String(Runtime.app.goalCount)
+            if (!tab.achievementEdited)
+                tab.refillAchievement()
         }
         // A region picked anywhere - this tab, the dashboard card's 修改, the
         // first-run guide - drops the previous region's unsaved numbers: saved,
         // they would be written onto the new region (review K1-2).
-        function onBaselineRegionChanged() {
-            tab.baselineErrorText = ""
-            tab.baselineText = String(Runtime.app.baselineCount)
-            tab.goalText = String(Runtime.app.goalCount)
-            // Last: refilling a focused field counts as typing in it.
-            tab.achievementEdited = false
-        }
+        function onBaselineRegionChanged() { tab.resetAchievement() }
         // The Collector's own refusal (ERR_REASON_REQUIRED, ERR_BAD_REQUEST …)
         // of this card's save is shown next to the field, not only in a toast
         // that scrolls away.

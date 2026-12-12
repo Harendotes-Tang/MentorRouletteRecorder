@@ -31,16 +31,26 @@ SettingsPanel {
     /// Reading provider subscribes the binding to the controller's settings.
     readonly property bool draftInForce: panel.ready && panel.speech.provider.length > 0
         && panel.speech.draftInForce(panel.draftProvider, regionField.text, urlField.text)
+    // Compare consecutive drafts too: neither B nor C need be the saved target A.
+    readonly property string targetIdentity: panel.ready
+        ? panel.speech.draftTarget(panel.draftProvider, regionField.text, urlField.text) : ""
+    onTargetIdentityChanged: keyField.text = ""
     readonly property bool keyStored: panel.draftInForce && panel.speech.hasKey
     readonly property bool selectedConfigured: panel.ready && panel.speech.configured
                                                && panel.speech.provider === panel.selectedProvider
     readonly property bool busy: panel.ready && panel.speech.busy
-    // Which button started the request now in flight ("save" or "clear"), so that
-    // only that one shows the turning ring; 测试 knows itself by the 正在测试… result line.
+    readonly property string compatibleVoice: voiceField.text.trim() || "alloy"
+    // Saving clears the field immediately. A rejected replacement must not
+    // silently enable a test with the previous key, even after a keyless save.
+    property bool submittingKey: false
+    property bool keyUnconfirmed: false
+    readonly property bool canTest: panel.selectedConfigured && panel.keyStored && !panel.busy
+        && !panel.keyUnconfirmed && !keyField.text.trim().length
+        && (panel.azureDraft ? panel.azureVoiceName() === panel.speech.voice
+            : modelField.text.trim() === panel.speech.openaiModel && panel.compatibleVoice === panel.speech.voice)
     property string busyAction: ""
     onBusyChanged: if (!busy) busyAction = ""
-    // The request in flight is a 测试 (SpeechController's result line says 正在测试…).
-    readonly property bool testing: panel.busy && panel.speech.resultText === qsTr("正在测试…")
+    readonly property bool testing: panel.busy && panel.busyAction === "test"
     property string pendingVoice: ""
 
     // Read from voiceId itself: a handler of voiceIdChanged may run before
@@ -82,6 +92,8 @@ SettingsPanel {
             return
         // Out of the field before anything else happens with it.
         const key = keyField.text
+        panel.submittingKey = key.trim().length > 0
+        if (panel.submittingKey) panel.keyUnconfirmed = true
         keyField.text = ""
         let fields
         if (panel.azureDraft) {
@@ -90,9 +102,9 @@ SettingsPanel {
         } else {
             fields = { provider: "openai_compatible", openai_base_url: urlField.text.trim(),
                        openai_model: modelField.text.trim(),
-                       voice: voiceField.text.trim().length > 0 ? voiceField.text.trim() : "alloy" }
+                       voice: panel.compatibleVoice }
         }
-        if (key.trim().length > 0)
+        if (panel.submittingKey)
             fields.api_key = key
         panel.pendingVoice = panel.speech.voiceIdFor(fields.provider, fields.voice)
         panel.speech.save(fields)
@@ -112,6 +124,9 @@ SettingsPanel {
         }
 
         function onSaveFinished(ok) {
+            if (ok && (panel.submittingKey || !panel.speech.hasKey))
+                panel.keyUnconfirmed = false
+            panel.submittingKey = false
             const voice = panel.pendingVoice
             panel.pendingVoice = ""
             if (ok && voice.length > 0)
@@ -275,9 +290,13 @@ SettingsPanel {
                 objectName: "onlineSpeechTestButton"
                 // No trailing 「…」 on a button: the turning ring shows the wait.
                 text: panel.testing ? qsTr("测试中") : qsTr("测试")
-                enabled: panel.selectedConfigured && !panel.busy
+                enabled: panel.canTest
                 busy: panel.testing
-                onClicked: panel.speech.test()
+                onClicked: {
+                    if (!panel.canTest) return
+                    panel.speech.test()
+                    panel.busyAction = panel.busy ? "test" : ""
+                }
             }
             AppButton {
                 objectName: "onlineSpeechSaveButton"

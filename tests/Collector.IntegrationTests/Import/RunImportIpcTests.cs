@@ -287,7 +287,51 @@ public sealed class RunImportIpcTests
         }
     }
 
-    private static void WriteWorkbook(string path, string header)
+    [Theory]
+    [InlineData("CSV", "副本,结果\n缺列\n正常,通关", "import.table.width_mismatch")]
+    [InlineData("CSV", "副本,副本名称\n第一项,第二项", "import.table.duplicate_mapping")]
+    [InlineData("XLSX", null, "import.cell.formula")]
+    public async Task SourceErrorPlaceholderCannotBeCommittedAfterRegionAndZoneRecheck(string kind, string? text, string key)
+    {
+        await using var fixture = ServerFixture.Start();
+        await using var client = await fixture.ConnectAsync();
+        var request = new JsonObject { ["source_kind"] = kind, ["time_zone"] = "+08:00" };
+        if (text is null)
+        {
+            var path = Path.Combine(fixture.DataDirectory, "formula.xlsx");
+            WriteWorkbook(path, "进入方式", formula: true);
+            request["file_path"] = path;
+        }
+        else request["text"] = text;
+        var first = (await client.SendAsync("PreviewRunImport", request)).Require()["rows"]!.AsArray();
+        Assert.Equal("invalid", first[0]!["status"]!.GetValue<string>());
+        Assert.Equal(key, first[0]!["error_refs"]![0]!["key"]!.GetValue<string>());
+        // Mirror the Desktop's positional placeholder. Only intact projections are editable.
+        var candidates = new JsonArray(new JsonObject());
+        foreach (var valid in first.Skip(1))
+        {
+            var candidate = valid!["candidate"]!.DeepClone();
+            candidate["region"] = "CN";
+            candidates.Add(candidate);
+        }
+        var preview = (await client.SendAsync("PreviewRunImport", new JsonObject
+        {
+            ["source_kind"] = kind, ["rows"] = candidates, ["time_zone"] = "+09:00", ["page_size"] = 100,
+        })).Require();
+        ContractSchema.Validate("$defs/Responses/PreviewRunImport", preview, "source-error recheck");
+        Assert.False(preview["rows"]![0]!["can_import"]!.GetValue<bool>());
+        Assert.Equal("import.row.empty", preview["rows"]![0]!["error_refs"]![0]!["key"]!.GetValue<string>());
+        Assert.Equal(first.Count - 1, preview["summary"]!["new"]!.GetValue<int>());
+        var commit = new JsonObject
+        {
+            ["preview_id"] = preview["preview_id"]!.DeepClone(), ["row_numbers"] = new JsonArray(1),
+            ["confirm_own_records"] = true,
+        };
+        Assert.Equal(ErrorCodes.BadRequest, (await client.SendAsync("CommitRunImport", commit)).ErrorCode);
+        Assert.Empty((await client.SendAsync("QueryRuns")).Require()["items"]!.AsArray());
+    }
+
+    private static void WriteWorkbook(string path, string header, bool formula = false)
     {
         using var file = File.Create(path);
         using var zip = new ZipArchive(file, ZipArchiveMode.Create);
@@ -329,6 +373,9 @@ public sealed class RunImportIpcTests
             Row(2, "水晶塔 古代人迷宫", "骑士", "2026-09-01", "正常"),
             Row(3, "水晶塔 古代人迷宫", "骑士", "2026-09-02", "中途"),
             Row(4, "水晶塔 古代人迷宫", "骑士", "2026-09-03", ""))));
+        if (formula)
+            sheet.Descendants(ns + "c").Single(cell => (string?)cell.Attribute("r") == "B2")
+                .ReplaceNodes(new XElement(ns + "f", "1+1"));
         Add("xl/worksheets/sheet1.xml", sheet.ToString());
     }
 

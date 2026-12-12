@@ -66,7 +66,12 @@ public sealed class IdempotencyRepository
 
     private string? Lookup(string requestId, SqliteTransaction? transaction)
     {
-        ThrowIfPurgedRequest(requestId, transaction);
+        requestId = ResolveUnpurgedRequest(requestId, transaction, null);
+        return ReadReceipt(requestId, transaction);
+    }
+
+    private string? ReadReceipt(string requestId, SqliteTransaction? transaction)
+    {
         using var command = _database.CreateCommand();
         command.Transaction = transaction;
         command.CommandText =
@@ -86,7 +91,8 @@ public sealed class IdempotencyRepository
     internal bool IsFinishedImportCommit(string requestId, SqliteTransaction transaction)
     {
         ArgumentException.ThrowIfNullOrEmpty(requestId);
-        if (Lookup(requestId, transaction) is not null)
+        requestId = ResolveUnpurgedRequest(requestId, transaction, null);
+        if (ReadReceipt(requestId, transaction) is not null)
             return true;
 
         using var command = _database.CreateCommand();
@@ -122,6 +128,7 @@ public sealed class IdempotencyRepository
 
     private bool AppliedLookup(string requestId, SqliteTransaction? transaction)
     {
+        requestId = _database.RequestIds.Resolve(requestId, _database, transaction);
         using var command = _database.CreateCommand();
         command.Transaction = transaction;
         command.CommandText =
@@ -136,7 +143,7 @@ public sealed class IdempotencyRepository
         // Older versions deleted the response even for baselines. The surviving display
         // history is still evidence, including when another message type reuses this id.
         return new SettingsRepository(_database, _clock).ReadAllBaselineAudit(transaction)
-            .Any(entry => string.Equals(entry.RequestId, requestId, StringComparison.Ordinal));
+            .Any(entry => string.Equals(entry.RequestId, requestId, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -159,6 +166,7 @@ public sealed class IdempotencyRepository
         {
             if (!Guid.TryParseExact(entry.RequestId, "D", out _) || !UtcTimestamp.TryParse(entry.ChangedAtUtc, out _))
                 continue;
+            _database.RequestIds.Note(entry.RequestId);
             requestId.Value = entry.RequestId;
             created.Value = entry.ChangedAtUtc;
             command.ExecuteNonQuery();
@@ -169,11 +177,16 @@ public sealed class IdempotencyRepository
     public void ThrowIfPurgedRequest(string requestId, SqliteTransaction? transaction = null, string? previewId = null)
     {
         if (transaction is null)
-        {
-            _database.Read(_ => { ThrowIfPurgedRequestCore(requestId, null, previewId); return 0; });
-            return;
-        }
-        ThrowIfPurgedRequestCore(requestId, transaction, previewId);
+            _database.Read(_ => ResolveUnpurgedRequest(requestId, null, previewId));
+        else
+            ResolveUnpurgedRequest(requestId, transaction, previewId);
+    }
+
+    internal string ResolveUnpurgedRequest(string requestId, SqliteTransaction? transaction, string? previewId)
+    {
+        var storedId = _database.RequestIds.Resolve(requestId, _database, transaction);
+        ThrowIfPurgedRequestCore(storedId, transaction, previewId);
+        return storedId;
     }
 
     private void ThrowIfPurgedRequestCore(string requestId, SqliteTransaction? transaction, string? previewId)
@@ -222,6 +235,7 @@ public sealed class IdempotencyRepository
             "INSERT INTO ipc_idempotency (request_id, message_type, response_json, created_at_utc) " +
             "VALUES ($request_id, $message_type, $response_json, $created);";
         command.Parameters.AddWithValue("$request_id", requestId);
+        _database.RequestIds.Note(requestId);
         command.Parameters.AddWithValue("$message_type", messageType);
         command.Parameters.AddWithValue("$response_json", responseJson);
         command.Parameters.AddWithValue("$created", UtcTimestamp.ToText(UtcTimestamp.Truncate(_clock.UtcNow)));

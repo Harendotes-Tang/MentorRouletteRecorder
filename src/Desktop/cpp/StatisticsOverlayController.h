@@ -8,7 +8,9 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QTimeZone>
+#include <QWindow>
 #include <functional>
+#include <utility>
 #include "StatsModels.h"
 
 class QTimer;
@@ -28,6 +30,7 @@ class StatisticsOverlayController final : public QObject
     Q_OBJECT
     Q_PROPERTY(bool visible READ visible NOTIFY visibleChanged)
     Q_PROPERTY(bool locked READ locked WRITE setLocked NOTIFY lockedChanged)
+    Q_PROPERTY(bool captureExclusionFailed READ captureExclusionFailed NOTIFY captureExclusionFailedChanged)
     Q_PROPERTY(double opacity READ opacity WRITE setOpacity NOTIFY opacityChanged)
     Q_PROPERTY(QRect geometry READ geometry NOTIFY geometryChanged)
     /// The modules on screen, in order. Switching one off keeps its place in
@@ -60,6 +63,12 @@ public:
                                          CalendarClock clock = {});
     bool visible() const { return m_visible; }
     bool locked() const { return m_locked; }
+    bool captureExclusionFailed() const { return m_captureExclusionFailed; }
+    /// Observe the QML-owned statistics window without creating a native surface.
+    Q_INVOKABLE void bindStatisticsWindow(QWindow *window);
+    /// Test seam for accepting or refusing a request on the actual floating window.
+    using CaptureRequest = std::function<bool(QWindow *, bool exclude)>;
+    void setCaptureRequestForTesting(CaptureRequest request) { m_captureRequest = std::move(request); }
     double opacity() const { return m_opacity; }
     QRect geometry() const { return m_geometry; }
     QStringList modules() const { return m_modules; }
@@ -114,6 +123,7 @@ public:
 Q_SIGNALS:
     void visibleChanged();
     void lockedChanged();
+    void captureExclusionFailedChanged();
     void opacityChanged();
     void geometryChanged();
     void modulesChanged();
@@ -126,6 +136,14 @@ Q_SIGNALS:
     /// Manual open only: the existing models may refresh once.
     void opened();
 private:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void syncCaptureExclusion();
+    void setCaptureExclusionFailed(bool failed);
+    QPointer<QWindow> m_statisticsWindow;
+    CaptureRequest m_captureRequest;
+    bool m_captureExclusionFailed = false;
+    // Clear only a surface we have touched, including after failed verification.
+    bool m_captureResetNeeded = false;
     QPointer<AppSettings> m_settings;
     QPointer<IBackend> m_backend;
     DungeonStatsModel *m_dungeons;

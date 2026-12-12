@@ -15,6 +15,7 @@
 #include "MockBackend.h"
 
 #include "CollectorText.h"
+#include "SpeechTarget.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -110,31 +111,6 @@ bool isVoice(const QString &provider, const QString &voice)
     return provider == speechProviders().openAi && isName(voice);
 }
 
-/// SpeechValidation.TryNormalizeBaseUrl: https, or http for loopback only; no
-/// user, query or fragment; trailing slashes removed.
-QString normalizeBaseUrl(const QString &raw)
-{
-    const QString text = raw.trimmed();
-    static const QRegularExpression whitespace(QStringLiteral("\\s"));
-    if (text.isEmpty() || text.size() > 2048 || text.contains(QLatin1Char('?'))
-        || text.contains(QLatin1Char('#')) || text.contains(QLatin1Char('\\'))
-        || text.contains(whitespace)) {
-        return {};
-    }
-    const QUrl url(text, QUrl::StrictMode);
-    if (!url.isValid() || url.isRelative() || url.host().isEmpty() || !url.userInfo().isEmpty())
-        return {};
-    const QString host = url.host().toLower();
-    const bool loopback = host == QLatin1String("localhost") || host == QLatin1String("127.0.0.1")
-                          || host == QLatin1String("::1");
-    if (url.scheme() != QLatin1String("https") && !(url.scheme() == QLatin1String("http") && loopback))
-        return {};
-    QString normalized = text;
-    while (normalized.endsWith(QLatin1Char('/')))
-        normalized.chop(1);
-    return normalized;
-}
-
 QString stringField(const QJsonObject &object, const char *name)
 {
     return object.value(QLatin1String(name)).toString();
@@ -147,7 +123,7 @@ QString keyBinding(const QJsonObject &settings)
     if (provider == speechProviders().azure && isRegion(stringField(settings, "azure_region")))
         return QStringLiteral("azure:") + stringField(settings, "azure_region");
     if (provider == speechProviders().openAi) {
-        const QString url = normalizeBaseUrl(stringField(settings, "openai_base_url"));
+        const QString url = normalizedSpeechUrl(stringField(settings, "openai_base_url"));
         if (!url.isEmpty())
             return QStringLiteral("openai_compatible:") + url;
     }
@@ -161,7 +137,7 @@ bool isComplete(const QJsonObject &settings)
     if (provider == speechProviders().azure)
         return isRegion(stringField(settings, "azure_region")) && isVoice(provider, voice);
     if (provider == speechProviders().openAi) {
-        return !normalizeBaseUrl(stringField(settings, "openai_base_url")).isEmpty()
+        return !normalizedSpeechUrl(stringField(settings, "openai_base_url")).isEmpty()
                && isName(stringField(settings, "openai_model")) && isVoice(provider, voice);
     }
     return false;
@@ -173,7 +149,7 @@ QString targetHost(const QJsonObject &settings)
     if (provider == speechProviders().azure && isRegion(stringField(settings, "azure_region")))
         return stringField(settings, "azure_region") + QStringLiteral(".azure-speech.invalid");
     if (provider == speechProviders().openAi) {
-        const QString url = normalizeBaseUrl(stringField(settings, "openai_base_url"));
+        const QString url = normalizedSpeechUrl(stringField(settings, "openai_base_url"));
         if (!url.isEmpty())
             return QUrl(url).host();
     }
@@ -314,7 +290,7 @@ QJsonObject MockBackend::updateSpeechPayload(const QJsonObject &payload, QString
     }
     if (payload.contains(QStringLiteral("openai_base_url"))) {
         const QString raw = payload.value(QStringLiteral("openai_base_url")).toString().trimmed();
-        const QString url = normalizeBaseUrl(raw);
+        const QString url = normalizedSpeechUrl(raw);
         if (!raw.isEmpty() && url.isEmpty())
             return refuse("speech.settings.endpoint_invalid");
         next.insert(QStringLiteral("openai_base_url"), url);

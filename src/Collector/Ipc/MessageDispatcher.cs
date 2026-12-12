@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Contracts.Errors;
 using MentorRecorder.Collector.Capture;
@@ -7,6 +5,7 @@ using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Domain.Queries;
+using MentorRecorder.Collector.Domain.Statistics;
 using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Export;
 
@@ -24,6 +23,8 @@ public sealed class MessageDispatcher
 {
     private readonly CollectorHost _host;
     private readonly RunExporter _exporter;
+    private readonly StatisticsPageCache<DungeonStatisticsRow> _dungeonPages;
+    private readonly StatisticsPageCache<JobStatisticsRow> _jobPages;
     // Whole-history exports materialise their results. Keep one active per host; the
     // connection's existing deferred-response bound also limits callers waiting here. The
     // deferred backup, diagnostics report and candidate evidence export take the same slot.
@@ -51,6 +52,8 @@ public sealed class MessageDispatcher
         ArgumentNullException.ThrowIfNull(host);
         _host = host;
         _exporter = host.Exporter;
+        _dungeonPages = new(host.Database, host.Clock);
+        _jobPages = new(host.Database, host.Clock);
     }
 
     /// <summary>为真实数据库/管道测试替换导出读取依赖；其他服务仍使用同一 host。</summary>
@@ -667,37 +670,25 @@ public sealed class MessageDispatcher
     private JsonObject GetDungeonStats(PayloadReader reader)
     {
         var (filter, paging, sort) = PagedStats(reader);
-        var rows = _host.Statistics.GetDungeonStats(filter);
-        var ordered = StatsSorting.Order(
-            rows,
-            sort,
-            row => row.AttemptCount,
-            row => row.CompletedCount,
-            row => row.CompletionRate,
-            row => row.AverageDurationMs,
-            row => row.DutyName);
+        var (page, total) = _dungeonPages.Page(filter, paging, sort, zone =>
+            StatsSorting.Order(_host.Statistics.GetDungeonStats(filter, zone), sort,
+                row => row.AttemptCount, row => row.CompletedCount, row => row.CompletionRate,
+                row => row.AverageDurationMs, row => row.DutyName), Wire.DungeonRow);
 
         // distinct_count is the number of duties the filter matched, not the number of rows
         // this page happens to carry. It is stated on the wire because a client counting its
         // own rows silently reports the page size once TopN or paging truncates the list.
-        var page = Page(ordered, paging, Wire.DungeonRow);
-        page["distinct_count"] = ordered.Count;
+        page["distinct_count"] = total;
         return page;
     }
 
     private JsonObject GetJobStats(PayloadReader reader)
     {
         var (filter, paging, sort) = PagedStats(reader);
-        var rows = _host.Statistics.GetJobStats(filter);
-        var ordered = StatsSorting.Order(
-            rows,
-            sort,
-            row => row.AttemptCount,
-            row => row.CompletedCount,
-            row => row.CompletionRate,
-            row => row.AverageDurationMs,
-            row => row.JobName);
-        return Page(ordered, paging, Wire.JobRow);
+        return _jobPages.Page(filter, paging, sort, zone =>
+            StatsSorting.Order(_host.Statistics.GetJobStats(filter, zone), sort,
+                row => row.AttemptCount, row => row.CompletedCount, row => row.CompletionRate,
+                row => row.AverageDurationMs, row => row.JobName), Wire.JobRow).Page;
     }
 
     private JsonObject GetRunRevisions(PayloadReader reader)
@@ -1001,30 +992,5 @@ public sealed class MessageDispatcher
         var paging = RequestParsers.Paging(reader);
         var sort = StatsSorting.Read(reader.Object("sort"));
         return (filter, paging, sort);
-    }
-
-    private static JsonObject Page<T>(
-        IReadOnlyList<T> rows, PageRequest paging, Func<T, JsonObject> render)
-    {
-        var items = new JsonArray();
-        var offset = ((long)paging.Page - 1) * paging.PageSize;
-        // A contract-valid page can be far beyond Int32 offsets. Check the long offset
-        // against the materialised list before casting; an out-of-range page is empty.
-        if (offset < rows.Count)
-        {
-            foreach (var row in rows.Skip((int)offset).Take(paging.PageSize))
-            {
-                items.Add(render(row));
-            }
-        }
-
-        var result = Wire.PagedItems(items, paging.Page, paging.PageSize, rows.Count);
-        if (rows.Count > paging.PageSize)
-        {
-            // Hash the same ordered aggregate that supplied the slice, including off-page changes.
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(rows);
-            result["snapshot_id"] = Convert.ToHexString(SHA256.HashData(bytes));
-        }
-        return result;
     }
 }

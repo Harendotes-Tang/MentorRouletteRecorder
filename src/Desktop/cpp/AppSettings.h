@@ -32,6 +32,8 @@ class AppSettings : public QObject
     // -- 通用 ---------------------------------------------------------------
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY generalChanged)
     Q_PROPERTY(bool followFfxiv READ followFfxiv WRITE setFollowFfxiv NOTIFY generalChanged)
+    Q_PROPERTY(bool preferIntegratedGraphics READ preferIntegratedGraphics WRITE setPreferIntegratedGraphics NOTIFY generalChanged)
+    Q_PROPERTY(bool excludeStatisticsFromCapture READ excludeStatisticsFromCapture WRITE setExcludeStatisticsFromCapture NOTIFY overlayCaptureChanged)
     Q_PROPERTY(bool minimizeToTray READ minimizeToTray WRITE setMinimizeToTray NOTIFY generalChanged)
     Q_PROPERTY(bool autostartWritable READ autostartWritable CONSTANT)
     Q_PROPERTY(QString autostartUnavailableReason READ autostartUnavailableReason CONSTANT)
@@ -215,6 +217,10 @@ public:
 
     bool minimizeToTray() const;
     void setMinimizeToTray(bool enabled);
+    bool preferIntegratedGraphics() const;
+    void setPreferIntegratedGraphics(bool enabled);
+    bool excludeStatisticsFromCapture() const;
+    void setExcludeStatisticsFromCapture(bool enabled);
 
     bool reflectPrompt() const;
     void setReflectPrompt(bool enabled);
@@ -310,6 +316,7 @@ public:
 Q_SIGNALS:
     void sharingChanged();
     void generalChanged();
+    void overlayCaptureChanged();
     void displayTimeZoneChanged();
     void appearanceChanged();
     void ttsChanged();

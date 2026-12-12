@@ -30,7 +30,10 @@ StyledComboBox {
         Theme.trackBindingDependency(Runtime.app.characterIdentities)
         const rows = []
         for (const profile of Runtime.app.characterProfiles)
-            if (Runtime.app.characterFeaturesVisible(String(profile.region)))
+            // A still-applied history filter stays visible even when its region
+            // no longer needs a picker of its own.
+            if (Number(profile.profile_id) === control.selection
+                    || Runtime.app.characterFeaturesVisible(String(profile.region)))
                 rows.push(profile)
         return rows
     }

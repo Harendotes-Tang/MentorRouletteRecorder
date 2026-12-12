@@ -157,6 +157,33 @@ public sealed class CandidateRoundReporterTests : IDisposable
         Assert.Equal(_fixture.Clock.UtcNow, _settings.GetSettingUpdatedAtUtc(CaptureSettingsStore.CandidateRoundMarkSetting));
     }
 
+    [Theory]
+    [InlineData("write")]
+    [InlineData("body")]
+    [InlineData("checksum")]
+    public void EvidenceIsStagedAndPublicationFailurePreservesCompetingFiles(string failure)
+    {
+        using var directory = new TempDirectory(strict: true);
+        var path = directory.Combine("evidence.json");
+        var sidecar = path + ".sha256";
+        var exporter = new CandidateEvidenceExporter(_ledger, _fixture.Clock, _fixture.Path);
+        var error = Assert.Throws<CollectorException>(() => exporter.Export(path, null, null, _ =>
+        {
+            Assert.False(File.Exists(path));
+            Assert.False(File.Exists(sidecar));
+            if (failure == "write") throw new IOException("injected evidence failure");
+            File.WriteAllText(failure == "body" ? path : sidecar, "existing");
+            return null;
+        }));
+
+        Assert.Equal(ErrorCodes.ExportFailed, error.Code);
+        Assert.Equal(failure == "body", File.Exists(path));
+        Assert.Equal(failure == "checksum", File.Exists(sidecar));
+        Assert.Empty(Directory.EnumerateFiles(directory.Path, AtomicExportFile.TemporaryPrefix + "*"));
+        if (failure != "write")
+            Assert.Equal("existing", File.ReadAllText(failure == "body" ? path : sidecar));
+    }
+
     [Fact]
     public void TheEvidenceFileCarriesTheGuessesBesideWhatThePlayerWrote()
     {
@@ -166,6 +193,11 @@ public sealed class CandidateRoundReporterTests : IDisposable
         var exporter = new CandidateEvidenceExporter(_ledger, _fixture.Clock, _fixture.Path, Reporter().Read);
 
         var result = exporter.Export(answers: new CandidateRoundAnswers("Leveling", null, null, "The Praetorium"));
+        var bytes = File.ReadAllBytes(result.TargetPath);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+        Assert.Equal(bytes.LongLength, result.ByteCount);
+        Assert.Equal(hash, result.Sha256);
+        Assert.Equal(hash + "  " + Path.GetFileName(result.TargetPath) + "\n", File.ReadAllText(result.Sha256Path));
 
         using var document = JsonDocument.Parse(File.ReadAllText(result.TargetPath));
         var report = document.RootElement.GetProperty("round_report");

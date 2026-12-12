@@ -5,6 +5,8 @@
 #include "GameNames.h"
 #include "IBackend.h"
 #include "JobCatalog.h"
+#include "RunStatistics.h"
+#include <QUuid>
 
 #include <QJsonArray>
 #include <QFile>
@@ -18,6 +20,7 @@
 #include <QVariantList>
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace mr {
@@ -89,18 +92,22 @@ QVariantMap categoryHistory(const QString &category)
     return {{QStringLiteral("duty_category"), QVariantList{category}}};
 }
 
-/// The duties themselves, in ascending order so the same rows always give the
-/// same filter. No ids, no filter.
+/// Keep history filters independent of the order of rows in a ranking.
+QVariantList sortedIds(QList<qint64> sorted)
+{
+    std::ranges::sort(sorted);
+    QVariantList ids;
+    ids.reserve(sorted.size());
+    for (const qint64 id : std::as_const(sorted))
+        ids.append(id);
+    return ids;
+}
+
 QVariantMap contentHistory(const QSet<qint64> &contentIds)
 {
     if (contentIds.isEmpty())
         return {};
-    QList<qint64> sorted(contentIds.cbegin(), contentIds.cend());
-    std::ranges::sort(sorted);
-    QVariantList ids;
-    for (const qint64 id : std::as_const(sorted))
-        ids.append(id);
-    return {{QStringLiteral("content_id"), ids}};
+    return {{QStringLiteral("content_id"), sortedIds(contentIds.values())}};
 }
 
 QString dutyCategory(const QJsonObject &row)
@@ -167,20 +174,10 @@ int StatsRowsModel::distinctCount() const
     return qMax(m_distinctCount, static_cast<int>(m_rows.size()));
 }
 
-int StatsRowsModel::maxAttemptCount() const
-{
-    int max = 1;
-    for (const QJsonObject &row : m_rows)
-        max = qMax(max, row.value(QStringLiteral("attempt_count")).toInt());
-    return max;
-}
-
 int StatsRowsModel::totalAttemptCount() const
 {
-    int total = 0;
-    for (const QJsonObject &row : m_rows)
-        total += row.value(QStringLiteral("attempt_count")).toInt();
-    return total;
+    // The existing QML property is an int even when a synthetic sum exceeds it.
+    return static_cast<int>(qMin<qint64>(m_totals.attempts, std::numeric_limits<int>::max()));
 }
 
 void StatsRowsModel::setFilter(const QVariantMap &filter)
@@ -250,7 +247,7 @@ void StatsRowsModel::loadPage(quint64 generation, int page, QList<QJsonObject> r
                     return;
                 }
 
-                const QJsonObject object = QJsonObject::fromVariantMap(response);
+                const QJsonObject object = guard ? guard->payload() : QJsonObject::fromVariantMap(response);
                 const QJsonArray items = object.value(QStringLiteral("items")).toArray();
                 const QJsonObject info = object.value(QStringLiteral("page_info")).toObject();
                 const int reportedTotal = info.value(QStringLiteral("total")).toInt(
@@ -293,10 +290,18 @@ void StatsRowsModel::loadPage(quint64 generation, int page, QList<QJsonObject> r
                 m_loading = false;
                 m_hasSnapshot = true;
                 m_loadedFilter = m_filter;
+                m_snapshotGeneration = generation;
                 if (!unchanged) {
                     beginResetModel();
                     m_rows = std::move(rows);
                     m_distinctCount = total;
+                    m_totals = {};
+                    for (const auto &row : std::as_const(m_rows)) {
+                        const int attempts = row.value(QStringLiteral("attempt_count")).toInt();
+                        m_totals.maxAttempts = qMax(m_totals.maxAttempts, attempts);
+                        m_totals.attempts += attempts;
+                        m_totals.completed += completionCount(row);
+                    }
                     endResetModel();
                 }
                 setLoadError({});
@@ -304,6 +309,8 @@ void StatsRowsModel::loadPage(quint64 generation, int page, QList<QJsonObject> r
                     Q_EMIT countChanged();
                 if (wasLoading)
                     Q_EMIT loadingChanged();
+                if (generation == m_loadGeneration)
+                    Q_EMIT snapshotReady();
             });
 }
 
@@ -322,6 +329,7 @@ void StatsRowsModel::failLoad(quint64 generation, const QString &code, const Liv
     beginResetModel();
     m_rows.clear();
     m_distinctCount = 0;
+    m_totals = {};
     m_loading = false;
     m_hasSnapshot = false;
     endResetModel();
@@ -390,12 +398,270 @@ void DungeonStatsModel::retranslateRows()
     }
 }
 
-qint64 DungeonStatsModel::totalCompletedCount() const
+struct DungeonStatsModel::CategoryTotals {
+    QJsonObject filter;
+    QList<QJsonObject> ranking;
+    bool needsDetails = false;
+    qint64 completed = 0;
+    QMap<QString, qint64> counts;
+    qint64 extremeCount = 0;
+    QSet<qint64> extremeIds;
+    QSet<qint64> ordinaryTrialIds;
+    QSet<qint64> otherCategoryIds;
+    QSet<QString> unfilterableCategories;
+    QSet<qint64> unfilterableTrialIds;
+    bool ordinaryTrialsNumbered = true;
+
+    void add(const QString &category, const QJsonValue &id, const QString &region, qint64 count,
+             bool matchesHistory = true)
+    {
+        completed += count;
+        const bool trial = category == QString::fromUtf8("讨伐歼灭战");
+        // A catalogue fallback contributes to the pie, but SQL only filters
+        // recorded categories and the alliance projection.
+        if (count > 0 && !matchesHistory) {
+            unfilterableCategories.insert(category);
+            if (trial && id.isDouble())
+                unfilterableTrialIds.insert(id.toInteger());
+        }
+        if (trial && DutyCatalog::shared()->isExtremeTrial(id.toVariant(), region)) {
+            extremeCount += count;
+            if (count > 0)
+                extremeIds.insert(id.toInteger());
+            return;
+        }
+        counts[category] += count;
+        if (count <= 0)
+            return;
+        if (trial) {
+            if (id.isDouble())
+                ordinaryTrialIds.insert(id.toInteger());
+            else
+                ordinaryTrialsNumbered = false;
+        } else if (id.isDouble()) {
+            otherCategoryIds.insert(id.toInteger());
+        }
+    }
+
+    QVariantMap trialHistory(const QSet<qint64> &ids) const
+    {
+        auto history = contentHistory(ids);
+        // A custom category on the same duty must not leak into a trial drill-down.
+        if (ids.intersects(otherCategoryIds)) {
+            if (ids.intersects(unfilterableTrialIds))
+                return {};
+            history.insert(QStringLiteral("duty_category"), QVariantList{QString::fromUtf8("讨伐歼灭战")});
+        }
+        return history;
+    }
+};
+
+struct DungeonStatsModel::CategoryRead {
+    static constexpr int fullPageSize = 200;
+    int pageSize = fullPageSize;
+    CategoryTotals totals;
+    QSet<QUuid> seen;
+    QList<QJsonObject> filters;
+    qsizetype seenBeforeFilter = 0;
+    // A negative key covers all rows without a content id in one region:
+    // the ranking has no territory id with which to distinguish them.
+    QMap<QString, QHash<qint64, qint64>> remaining;
+    int expected = -1;
+
+    void prepareFilters()
+    {
+        QJsonObject filter = totals.filter;
+        filter.insert(QStringLiteral("result"), QJsonArray{QStringLiteral("COMPLETED")});
+        // Statistics always exclude deleted runs, including when the caller's
+        // original listing filter requested them.
+        filter.remove(QStringLiteral("include_deleted"));
+        filter.remove(QStringLiteral("deleted_only"));
+        for (auto it = remaining.cbegin(); it != remaining.cend(); ++it) {
+            QJsonObject scope = filter;
+            scope.insert(QStringLiteral("region"), it.key());
+            // No content_id can name a shared territory. Only its region needs
+            // that broader read; other regions may have long unrelated histories.
+            if (it->contains(-1)) {
+                filters.append(scope);
+                continue;
+            }
+            // RunFilter also resolves unique territories. Split at the contract
+            // limit rather than dropping the filter for large catalogues.
+            constexpr qsizetype limit = 500;
+            const QVariantList ids = sortedIds(it->keys());
+            for (qsizetype i = 0; i < ids.size(); i += limit) {
+                scope.insert(QStringLiteral("content_id"), QJsonArray::fromVariantList(ids.mid(i, limit)));
+                filters.append(scope);
+            }
+        }
+    }
+};
+
+void DungeonStatsModel::setCategoryLoadFailed(bool failed)
 {
-    qint64 total = 0;
-    for (const QJsonObject &row : m_rows)
-        total += completionCount(row);
-    return total;
+    if (failed == m_categoryLoadFailed)
+        return;
+    m_categoryLoadFailed = failed;
+    Q_EMIT categoryLoadFailedChanged();
+}
+
+void DungeonStatsModel::ensureCategoryBreakdown(bool active)
+{
+    m_categoryActive = active;
+    if (!active || !m_backend || !m_hasSnapshot || m_snapshotGeneration != m_loadGeneration
+        || m_categoryGeneration == m_loadGeneration)
+        return;
+    setCategoryLoadFailed(false);
+    // Equal denominators can conceal a changed duty or category. Only an
+    // unchanged ranking may keep the last full chart through a failed refresh.
+    if (m_categories && (m_categories->filter != m_loadedFilter || m_categories->ranking != m_rows))
+        m_categories.reset();
+    m_categoryGeneration = m_loadGeneration;
+    // Only a uniform chart is fully determined by the ranking. An identical
+    // mixed ranking still needs its per-run categories checked on each refresh.
+    if (m_categories && !m_categories->needsDetails)
+        return;
+
+    auto read = std::make_shared<CategoryRead>();
+    read->totals.filter = m_loadedFilter;
+    read->totals.ranking = m_rows; // Implicitly shared until the ranking changes.
+    // The ranking omits territory ids. If one shared territory needs detail,
+    // all unnumbered rows in that region must be counted from the same read.
+    QSet<QString> byTerritory;
+    for (const auto &row : std::as_const(m_rows)) {
+        if (!row.value(QStringLiteral("content_id")).isDouble() && completionCount(row) > 1
+            && row.value(QStringLiteral("duty_category")).isNull()
+            && row.value(QStringLiteral("duty_name")).toString() != QString::fromUtf8("未知副本")
+            && !row.value(QStringLiteral("region")).toString().isEmpty())
+            byTerritory.insert(row.value(QStringLiteral("region")).toString());
+    }
+    for (const auto &row : std::as_const(m_rows)) {
+        const QString region = row.value(QStringLiteral("region")).toString();
+        const auto id = row.value(QStringLiteral("content_id"));
+        const qint64 count = completionCount(row);
+        const bool detail = id.isDouble()
+            ? !region.isEmpty() && count > 1 && row.value(QStringLiteral("duty_category")).isNull()
+            : byTerritory.contains(region);
+        if (detail)
+            read->remaining[region][id.toInteger(-1)] += count;
+        else
+            read->totals.add(dutyCategory(row), id, region, count);
+    }
+    if (read->remaining.isEmpty()) {
+        m_categories = std::make_shared<CategoryTotals>(std::move(read->totals));
+        return;
+    }
+    read->totals.needsDetails = true;
+    read->prepareFilters();
+    // Defer even the first page: ranking and navigation take precedence.
+    QTimer::singleShot(0, this, [this, generation = m_loadGeneration, read] {
+        readCategoryPage(generation, 1, read);
+    });
+}
+
+void DungeonStatsModel::readCategoryPage(quint64 generation, int page, const std::shared_ptr<CategoryRead> &read)
+{
+    if (!m_backend || generation != m_loadGeneration)
+        return;
+    if (!m_categoryActive) {
+        m_categoryGeneration = 0;
+        return;
+    }
+    const int pageSize = read->pageSize;
+    auto *reply = m_backend->queryRuns(read->filters.constFirst(), page, pageSize);
+    reply->whenDone(this, [this, generation, page, read, pageSize, reply](bool ok, const QVariantMap &,
+                                                                         const QString &, const QString &) {
+        if (generation != m_loadGeneration)
+            return;
+        if (!ok && pageSize == CategoryRead::fullPageSize
+            && reply->errorRef().toMap().value(QStringLiteral("key")).toString()
+                   == QLatin1String("ipc.response_too_large")) {
+            // Escaped notes and reflections can exceed 4 MiB. Resume at
+            // exactly the rejected offset, retaining earlier validated pages.
+            read->pageSize = 50;
+            const int retryPage = (page - 1) * pageSize / read->pageSize + 1;
+            QTimer::singleShot(0, this, [this, generation, retryPage, read] {
+                readCategoryPage(generation, retryPage, read);
+            });
+            return;
+        }
+        const auto payload = reply->payload();
+        const auto info = payload.value(QStringLiteral("page_info")).toObject();
+        const int total = info.value(QStringLiteral("total")).toInt(-1);
+        const auto items = payload.value(QStringLiteral("items")).toArray();
+        if (page == 1) {
+            read->expected = total;
+            read->seenBeforeFilter = read->seen.size();
+        }
+        const qsizetype received = read->seen.size() - read->seenBeforeFilter;
+        if (!ok || info.value(QStringLiteral("page")).toInt() != page
+            || info.value(QStringLiteral("page_size")).toInt() != pageSize
+            || total != read->expected || total <= received
+            || items.size() != qMin<qsizetype>(pageSize, total - received))
+            return setCategoryLoadFailed(true);
+        const QString scope = read->filters.constFirst().value(QStringLiteral("region")).toString();
+        auto &regionRows = read->remaining[scope];
+        const auto *catalogue = DutyCatalog::shared();
+        for (const auto &item : items) {
+            const auto run = item.toObject();
+            const QString id = run.value(QStringLiteral("run_id")).toString().toLower();
+            const QUuid runId = QUuid::fromString(id);
+            const QString region = run.value(QStringLiteral("region")).toString();
+            // The all-zero UUID is valid. Compare the canonical spelling to
+            // reject malformed ids without confusing them with that UUID.
+            if (runId.toString(QUuid::WithoutBraces) != id
+                || read->seen.contains(runId) || scope != region
+                || run.value(QStringLiteral("result")).toString() != QLatin1String("COMPLETED"))
+                return setCategoryLoadFailed(true);
+            read->seen.insert(runId);
+            if (!isConfirmedMentor(run))
+                continue;
+            auto content = run.value(QStringLiteral("content_id")).toVariant();
+            const int territory = run.value(QStringLiteral("territory_id")).toInt(-1);
+            QVariantMap mapped;
+            if (content.isNull()) {
+                mapped = catalogue->uniqueDutyForTerritory(territory, region);
+                content = mapped.value(QStringLiteral("content_id"));
+            }
+            auto remaining = regionRows.find(content.isNull() ? -1 : content.toLongLong());
+            if (remaining == regionRows.end())
+                continue;
+            if (--remaining.value() < 0)
+                return setCategoryLoadFailed(true);
+            // A shared zone can supply a category without naming a duty.
+            // Completely unknown zones ignore even a free-text category.
+            if (content.isNull())
+                mapped = catalogue->rankingDuty(content, territory, region);
+            const QString effective = !content.isNull() || !mapped.isEmpty()
+                ? catalogue->displayedCategory(run.toVariantMap()) : QString();
+            QString category = effective.trimmed();
+            const bool matchesHistory = !category.isEmpty() && effective == category;
+            if (category.isEmpty()) {
+                if (mapped.isEmpty() && !content.isNull())
+                    mapped = catalogue->rankingDuty(content, territory, region);
+                category = mapped.value(QStringLiteral("duty_category")).toString().trimmed();
+            }
+            read->totals.add(category.isEmpty() ? QString::fromUtf8("未识别") : category,
+                             QJsonValue::fromVariant(content), region, 1, matchesHistory);
+        }
+        const bool lastPage = read->seen.size() - read->seenBeforeFilter == total;
+        if (lastPage) {
+            read->filters.removeFirst();
+            read->pageSize = CategoryRead::fullPageSize;
+        }
+        if (!read->filters.isEmpty()) {
+            QTimer::singleShot(0, this, [this, generation, next = lastPage ? 1 : page + 1, read] {
+                readCategoryPage(generation, next, read);
+            });
+            return;
+        }
+        // QueryRuns also lists unconfirmed records. Publish only complete,
+        // statistics-eligible totals agreeing with this ranking's denominator.
+        if (read->totals.completed != totalCompletedCount())
+            return setCategoryLoadFailed(true);
+        m_categories = std::make_shared<CategoryTotals>(std::move(read->totals));
+        Q_EMIT categoryBreakdownChanged();
+    });
 }
 
 QVariantList DungeonStatsModel::categoryBreakdown() const
@@ -405,39 +671,24 @@ QVariantList DungeonStatsModel::categoryBreakdown() const
     const QStringList order{QString::fromUtf8("四人迷宫"), QString::fromUtf8("讨伐歼灭战"),
                             QString::fromUtf8("大型任务"), QString::fromUtf8("团队任务"),
                             QString::fromUtf8("行会令")};
-    QMap<QString, qint64> counts;
-    for (const QString &category : order)
-        counts.insert(category, 0);
-    const QString unknown = QString::fromUtf8("未识别"); // key; labelled below
-    counts.insert(unknown, 0);
-    qint64 extremeCount = 0;
+    const QString unknown = QString::fromUtf8("未识别");
     const QString trials = QString::fromUtf8("讨伐歼灭战");
-    // 极神 is no category a RunFilter knows, so its runs are listed by duty; once
-    // it holds any, so are the remaining trials, which the category alone would
-    // list together with them. A trial row without a number keeps the category.
-    QSet<qint64> extremeIds;
-    QSet<qint64> ordinaryTrialIds;
-    bool ordinaryTrialsNumbered = true;
-    for (const QJsonObject &row : m_rows) {
-        const QString category = dutyCategory(row);
-        const qint64 completions = completionCount(row);
-        const QJsonValue id = row.value(QStringLiteral("content_id"));
-        if (category == trials
-            && DutyCatalog::shared()->isExtremeTrial(id.toVariant(), row.value(QStringLiteral("region")).toString())) {
-            extremeCount += completions;
-            if (completions > 0)
-                extremeIds.insert(id.toInteger());
-        } else {
-            counts[category] += completions;
-            if (category == trials && completions > 0) {
-                if (id.isDouble())
-                    ordinaryTrialIds.insert(id.toInteger());
-                else
-                    ordinaryTrialsNumbered = false;
-            }
-        }
+    const qint64 total = totalCompletedCount();
+    CategoryTotals aggregate;
+    const auto *totals = m_categoryGeneration == m_snapshotGeneration ? m_categories.get() : nullptr;
+    if (!totals || totals->filter != m_loadedFilter || totals->completed != total) {
+        // A modern chart never presents the ranking's representative category
+        // as a result while its own read is pending or has failed.
+        if (total > 0 && m_categoryGeneration == m_snapshotGeneration)
+            return {};
+        // Older backends and readers of the ranking alone have no detailed snapshot.
+        for (const auto &row : m_rows)
+            aggregate.add(dutyCategory(row), row.value(QStringLiteral("content_id")),
+                          row.value(QStringLiteral("region")).toString(), completionCount(row));
+        totals = &aggregate;
     }
-    const bool trialsByDuty = !extremeIds.isEmpty() && ordinaryTrialsNumbered;
+    const auto &counts = totals->counts;
+    const bool trialsByDuty = !totals->extremeIds.isEmpty() && totals->ordinaryTrialsNumbered;
 
     QStringList categories = order;
     for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
@@ -450,7 +701,6 @@ QVariantList DungeonStatsModel::categoryBreakdown() const
     const QStringList tokens{QStringLiteral("dutyDungeon"), QStringLiteral("dutyTrial"),
                              QStringLiteral("dutyAlliance"), QStringLiteral("dutyRaid"),
                              QStringLiteral("dutyGuild"), QStringLiteral("dutyMainScenario")};
-    const qint64 total = totalCompletedCount();
     QVariantList out;
     for (qsizetype i = 0; i < categories.size(); ++i) {
         const QString &category = categories.at(i);
@@ -458,8 +708,10 @@ QVariantList DungeonStatsModel::categoryBreakdown() const
         // shown in the interface language; the unknown bucket is this
         // program's own label.
         QVariantMap history;
-        if (category != unknown)
-            history = category == trials && trialsByDuty ? contentHistory(ordinaryTrialIds) : categoryHistory(category);
+        if (category == trials && trialsByDuty)
+            history = totals->trialHistory(totals->ordinaryTrialIds);
+        else if (category != unknown && !totals->unfilterableCategories.contains(category))
+            history = categoryHistory(category);
         out.append(completionBucket(category == unknown ? QStringLiteral("unknown")
                                                         : QStringLiteral("category:") + category,
                    category == unknown ? tr("未识别")
@@ -472,8 +724,8 @@ QVariantList DungeonStatsModel::categoryBreakdown() const
         // indices/colors. Its separate count cannot collide with a supplied
         // category label, and zero remains a known bucket with the same denominator.
         if (category == trials)
-            out.append(completionBucket(QStringLiteral("trial:extreme"), tr("极神"), extremeCount, total,
-                                        QStringLiteral("dutyExtreme"), false, contentHistory(extremeIds)));
+            out.append(completionBucket(QStringLiteral("trial:extreme"), tr("极神"), totals->extremeCount, total,
+                                        QStringLiteral("dutyExtreme"), false, totals->trialHistory(totals->extremeIds)));
     }
     return out;
 }
@@ -499,8 +751,9 @@ QVariantList DungeonStatsModel::specialDutyBreakdown() const
             group = 1;
         else if (!catalogue.isEmpty() && membership.available)
             group = 2;
-        counts[group] += completionCount(row);
-        if (group == 0 && completionCount(row) > 0)
+        const auto completed = completionCount(row);
+        counts[group] += completed;
+        if (group == 0 && completed > 0)
             mainScenarioIds.insert(id.toInteger());
     }
     const qint64 total = totalCompletedCount();
@@ -553,37 +806,32 @@ QVariantList JobStatsModel::roleBreakdown() const
     // when present instead of dropping them from the distribution.
     QStringList order{QString::fromUtf8("坦克"), QString::fromUtf8("治疗"), QString::fromUtf8("近战"),
                       QString::fromUtf8("远程物理"), QString::fromUtf8("魔法"), QString::fromUtf8("未知")};
+    struct RoleTotals {
+        int attempts = 0;
+        QSet<qint64> played;
+    };
+    QHash<QString, RoleTotals> totals;
     for (const QJsonObject &row : m_rows) {
-        if (roleGroupOf(row) == QString::fromUtf8("其他")) {
-            order.insert(order.size() - 1, QString::fromUtf8("其他"));
-            break;
-        }
+        // decorate() already resolved this job for the table.
+        const auto group = row.value(QStringLiteral("role_group")).toString();
+        auto &role = totals[group];
+        const int count = row.value(QStringLiteral("attempt_count")).toInt();
+        role.attempts += count;
+        // A name-only or unknown job has no history filter.
+        const QJsonValue id = row.value(QStringLiteral("job_id"));
+        if (count > 0 && id.isDouble() && group != QString::fromUtf8("未知"))
+            role.played.insert(id.toInteger());
     }
+    if (totals.contains(QString::fromUtf8("其他")))
+        order.insert(order.size() - 1, QString::fromUtf8("其他"));
 
     QVariantList out;
     for (const QString &group : order) {
-        int attempts = 0;
-        // What lists the group's runs in 历史记录: its jobs that were played, in
-        // ascending order. A row known by name only has no number to filter
-        // by, and 未知 is "no job", which no filter says.
-        QSet<qint64> played;
-        for (const QJsonObject &row : m_rows) {
-            if (roleGroupOf(row) != group)
-                continue;
-            const int count = row.value(QStringLiteral("attempt_count")).toInt();
-            attempts += count;
-            const QJsonValue id = row.value(QStringLiteral("job_id"));
-            if (count > 0 && id.isDouble() && group != QString::fromUtf8("未知"))
-                played.insert(id.toInteger());
-        }
-        QList<qint64> sorted(played.cbegin(), played.cend());
-        std::ranges::sort(sorted);
-        QVariantList jobIds;
-        for (const qint64 id : std::as_const(sorted))
-            jobIds.append(id);
+        const auto role = totals.value(group);
+        const auto jobIds = sortedIds(role.played.values());
         QVariantMap entry;
         entry.insert(QStringLiteral("role_group"), group);
-        entry.insert(QStringLiteral("attempt_count"), attempts);
+        entry.insert(QStringLiteral("attempt_count"), role.attempts);
         entry.insert(QStringLiteral("color_token"), JobCatalog::tokenForRoleGroup(group));
         entry.insert(QStringLiteral("history_filter"),
                      jobIds.isEmpty() ? QVariantMap() : QVariantMap{{QStringLiteral("job_id"), jobIds}});

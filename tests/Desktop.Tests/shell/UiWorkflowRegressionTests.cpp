@@ -2571,8 +2571,11 @@ void UiWorkflowRegressionTests::onlineKeyFieldIsNeverFilledAndEmptiesOnSave()
     QTRY_VERIFY(fixture.item(QStringLiteral("onlineSpeechClearKeyButton"))->isEnabled());
     QCOMPARE(key->property("text").toString(), QString());
 
-    key->setProperty("text", QStringLiteral("typed-secret-1"));
+    // Changing the region drops the draft for eastasia. Only the key typed for westus may be sent.
+    key->setProperty("text", QStringLiteral("eastasia-only"));
     fixture.item(QStringLiteral("onlineSpeechRegionField"))->setProperty("text", QStringLiteral("westus"));
+    QCOMPARE(key->property("text").toString(), QString());
+    key->setProperty("text", QStringLiteral("typed-secret-1"));
     QVERIFY(QMetaObject::invokeMethod(fixture.item(QStringLiteral("onlineSpeechSaveButton")), "clicked"));
     // Emptied at once, before the Collector has answered.
     QCOMPARE(key->property("text").toString(), QString());
@@ -2601,10 +2604,12 @@ void UiWorkflowRegressionTests::onlineKeyFieldIsNeverFilledAndEmptiesOnSave()
 
     // A refused save keeps the typed fields but not the key.
     fixture.backend.failures.insert(QStringLiteral("UpdateSpeechSettings"), QStringLiteral("ERR_BAD_REQUEST"));
-    key->setProperty("text", QStringLiteral("typed-secret-2"));
     fixture.item(QStringLiteral("onlineSpeechRegionField"))->setProperty("text", QStringLiteral("bad region!"));
+    key->setProperty("text", QStringLiteral("typed-secret-2"));
     QVERIFY(QMetaObject::invokeMethod(fixture.item(QStringLiteral("onlineSpeechSaveButton")), "clicked"));
     QTRY_VERIFY(!fixture.controller.speech()->busy());
+    QCOMPARE(fixture.backend.lastPayloads.value(QStringLiteral("UpdateSpeechSettings"))
+                 .value(QStringLiteral("api_key")).toString(), QStringLiteral("typed-secret-2"));
     QCOMPARE(key->property("text").toString(), QString());
     QCOMPARE(fixture.item(QStringLiteral("onlineSpeechRegionField"))->property("text").toString(),
              QStringLiteral("bad region!"));

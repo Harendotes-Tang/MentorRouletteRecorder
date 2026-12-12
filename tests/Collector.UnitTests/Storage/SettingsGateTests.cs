@@ -1,20 +1,13 @@
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Domain.Queries;
+using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.UnitTests;
 
 /// <summary>
-/// One connection, one gate.
-///
-/// The whole process shares a single SQLite connection and <c>SqliteDatabase</c> serialises
-/// access to it. A repository read that skips the gate is wrong, not merely unsynchronised:
-/// ADO.NET refuses a command on a connection with a pending local transaction, so a dashboard
-/// read fails with ERR_INTERNAL whenever the capture thread happens to be writing a run. The
-/// dashboard is especially exposed because its three reads are three separate trips through
-/// the gate (review finding H2).
-///
-/// Every transaction-less overload must therefore gate itself. These tests assert that by
-/// holding a transaction open on another thread while calling them.
+/// Settings on the shared connection must respect the writer gate. Statistics use a separate
+/// reader and must remain consistent even if a capture transaction commits during aggregation.
 /// </summary>
 public sealed class SettingsGateTests : IDisposable
 {
@@ -41,23 +34,118 @@ public sealed class SettingsGateTests : IDisposable
     [Fact]
     public async Task TheDashboardStillAnswersWhileTheCaptureThreadIsWriting()
     {
-        var statistics = new StatisticsRepository(_database.Database, _settings);
+        var owner = _database.CurrentProfile();
+        _database.InsertRuns(TestDatabase.Run() with { ProfileId = owner });
+        var statistics = new StatisticsRepository(_database.Database, _settings, clock: _database.Clock);
         using var release = new ManualResetEventSlim();
         using var writing = new ManualResetEventSlim();
-
-        var writer = Task.Run(() => _database.Database.RunInTransaction(_ =>
+        var writer = Task.Run(() => _database.Database.RunInTransaction(tx =>
         {
+            new RunRepository(_database.Database).Insert(TestDatabase.Run() with { ProfileId = owner }, tx);
             writing.Set();
-            release.Wait(TimeSpan.FromSeconds(20));
+            Assert.True(release.Wait(TimeSpan.FromSeconds(20)));
         }));
-        Assert.True(writing.Wait(TimeSpan.FromSeconds(20)));
+        try
+        {
+            Assert.True(writing.Wait(TimeSpan.FromSeconds(10)));
+            await Task.Run(() =>
+            {
+                var dashboard = statistics.GetDashboard();
+                Assert.Equal(1, dashboard.AchievementProgress);
+                Assert.Equal(1, dashboard.Trend.Buckets[^1].CompletedCount);
+                Assert.Equal(1, Assert.Single(statistics.GetDungeonStats()).CompletedCount);
+                Assert.Equal(1, Assert.Single(statistics.GetJobStats()).CompletedCount);
+            }).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            release.Set();
+            await writer.WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        Assert.Equal(2, statistics.GetDashboard().CompletedCount);
+    }
 
-        var reading = Task.Run(() => statistics.GetDashboard());
-        release.Set();
+    [Fact]
+    public async Task LiveCaptureCanCommitBetweenTheDashboardCountsAndTrendWithoutChangingThatTrend()
+    {
+        var owner = _database.CurrentProfile();
+        _database.InsertRuns(TestDatabase.Run() with { ProfileId = owner });
+        using var countingTrend = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var clock = new TrendClock(_database.Clock.UtcNow, countingTrend, release);
+        var statistics = new StatisticsRepository(_database.Database, _settings, clock: clock);
+        var filter = new RunFilter { Region = Region.Cn };
+        var reading = Task.Run(() => statistics.GetDashboard(filter));
+        try
+        {
+            Assert.True(countingTrend.Wait(TimeSpan.FromSeconds(10)));
+            var runs = new RunRepository(_database.Database);
+            await Task.Run(() => _database.Database.RunLiveCaptureTransaction(tx =>
+                runs.Insert(TestDatabase.Run() with { ProfileId = owner }, tx))).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            release.Set();
+        }
 
-        await writer.WaitAsync(TimeSpan.FromSeconds(20));
         var dashboard = await reading.WaitAsync(TimeSpan.FromSeconds(20));
-        Assert.NotNull(dashboard);
+        Assert.Equal(1, dashboard.CompletedCount);
+        Assert.Equal(1, dashboard.AchievementProgress);
+        Assert.Equal(1, dashboard.Trend.Buckets[^1].CompletedCount);
+        var next = statistics.GetDashboard(filter);
+        Assert.Equal(2, next.CompletedCount);
+        Assert.Equal(2, next.AchievementProgress);
+        Assert.Equal(2, next.Trend.Buckets[^1].CompletedCount);
+    }
+
+    private sealed class TrendClock(DateTimeOffset now, ManualResetEventSlim counting, ManualResetEventSlim release) : IClock
+    {
+        public DateTimeOffset UtcNow
+        {
+            get
+            {
+                counting.Set();
+                Assert.True(release.Wait(TimeSpan.FromSeconds(20)));
+                return now;
+            }
+        }
+
+        public TimeSpan Elapsed => TimeSpan.Zero;
+    }
+
+    [Fact]
+    public void NestedStatisticsSeeTheirOwnTransactionButCannotPublishItsVersion()
+    {
+        var statistics = new StatisticsRepository(_database.Database, _settings, clock: _database.Clock);
+        var owner = _database.CurrentProfile();
+        _database.Database.RunInTransaction(tx =>
+        {
+            new RunRepository(_database.Database).Insert(TestDatabase.Run() with { ProfileId = owner }, tx);
+            Assert.Null(_database.Database.TryGetChangeVersion());
+            var dashboard = statistics.GetDashboard();
+            Assert.Equal(1, dashboard.AchievementProgress);
+            Assert.Equal(1, dashboard.Trend.Buckets[^1].CompletedCount);
+            Assert.Equal(1, Assert.Single(statistics.GetDungeonStats()).CompletedCount);
+            Assert.Equal(1, Assert.Single(statistics.GetJobStats()).CompletedCount);
+        });
+        Assert.NotNull(_database.Database.TryGetChangeVersion());
+    }
+
+    [Fact]
+    public void StatisticsCreatedOnASnapshotStayOnThatSnapshot()
+    {
+        _database.InsertRuns(TestDatabase.Run());
+        _database.Database.ReadSnapshot((view, _) =>
+        {
+            var statistics = new StatisticsRepository(view, new SettingsRepository(view, _database.Clock));
+            Assert.Null(view.TryGetChangeVersion());
+            Assert.Equal(1, statistics.GetDashboard().CompletedCount);
+            _database.InsertRuns(TestDatabase.Run());
+            Assert.Equal(1, statistics.GetDashboard().CompletedCount);
+            Assert.Equal(1, Assert.Single(statistics.GetDungeonStats()).CompletedCount);
+            Assert.Equal(1, Assert.Single(statistics.GetJobStats()).CompletedCount);
+            return true;
+        });
     }
 
     /// <summary>

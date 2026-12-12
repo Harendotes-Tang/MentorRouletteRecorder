@@ -1,3 +1,5 @@
+using MentorRecorder.Collector.Domain.Time;
+
 namespace MentorRecorder.Collector.Protocol.Decoded;
 
 /// <summary>Direction of a decoded FF14 IPC message relative to the local client.</summary>
@@ -50,6 +52,12 @@ public sealed record DecodedMessage(
 
     /// <summary>Decode-error count in the live capture when this observation was queued.</summary>
     internal long PreviousDecodeErrors { get; set; }
+
+    /// <summary>
+    /// In-memory timestamp before the bounded queue. Keep its clock with it so the pipeline never
+    /// subtracts elapsed times with different origins. Direct deliveries have no queue timestamp.
+    /// </summary>
+    internal (IClock? Clock, TimeSpan At) QueuedAt { get; set; }
 
     /// <summary>
     /// Deliberately not the generated record text, which would print both actors: a message that

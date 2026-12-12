@@ -16,6 +16,7 @@ internal interface IMachinaMonitor : IDisposable
     /// double need not invent counters it never measured.
     /// </summary>
     CaptureIngressCounters Ingress => CaptureIngressCounters.Empty;
+    CaptureLoss Loss => CaptureLoss.From(Ingress);
     CapturePathStatus PathStatus => CapturePathStatus.Unmeasured;
 
     /// <summary>

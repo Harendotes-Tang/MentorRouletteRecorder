@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
+using MentorRecorder.Collector.Domain.Queries;
 using MentorRecorder.Collector.Protocol.Pipeline;
 using MentorRecorder.Collector.Storage;
 using MentorRecorder.Collector.Storage.Mutations;
@@ -16,6 +17,41 @@ namespace MentorRecorder.Collector.UnitTests;
 /// </summary>
 public sealed class RepositoryTests
 {
+    [Theory]
+    [InlineData(ParserErrorRepository.MaxRows - 1, "id0001", "id0002")]
+    [InlineData(ParserErrorRepository.MaxRows, "id0001", "id0003")]
+    [InlineData(ParserErrorRepository.MaxRows + 1, "id0003", "id0004")]
+    public void ParserErrorsTrimTheOldestTimestampThenSmallestIdWithinTheInsertTransaction(
+        int seeded, string first, string second)
+    {
+        using var fixture = new TestDatabase();
+        var errors = new ParserErrorRepository(fixture.Database, fixture.Clock);
+        fixture.Database.RunInTransaction(tx =>
+        {
+            using var command = fixture.Database.CreateCommand();
+            command.Transaction = tx;
+            command.CommandText = """
+                WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n < $seeded)
+                INSERT INTO parser_errors(error_id, occurred_at_utc, kind)
+                SELECT printf('id%04d', n),
+                       CASE WHEN n = 2 THEN '1999-01-01T00:00:00.000Z' ELSE '2000-01-01T00:00:00.000Z' END,
+                       'seed' FROM ids;
+                """;
+            command.Parameters.AddWithValue("$seeded", seeded);
+            command.ExecuteNonQuery();
+            errors.Record("latest", null, null, tx);
+
+            command.Parameters.Clear();
+            command.CommandText = "SELECT error_id FROM parser_errors WHERE kind = 'seed' ORDER BY error_id LIMIT 2;";
+            using var rows = command.ExecuteReader();
+            Assert.True(rows.Read());
+            Assert.Equal(first, rows.GetString(0));
+            Assert.True(rows.Read());
+            Assert.Equal(second, rows.GetString(0));
+        });
+        Assert.Equal(ParserErrorRepository.MaxRows, errors.Count());
+    }
+
     [Fact]
     public void Repositories_RoundTripSessionRunEventAndRevision()
     {
@@ -266,6 +302,33 @@ public sealed class RepositoryTests
         delete.CommandText = "DELETE FROM run_revisions WHERE run_id = $run;";
         delete.Parameters.AddWithValue("$run", run.RunId);
         Assert.Throws<SqliteException>(() => delete.ExecuteNonQuery());
+    }
+
+    [Theory]
+    [InlineData(SortDirection.Desc)]
+    [InlineData(SortDirection.Asc)]
+    public void DeepHistoryPagesKeepTiesAndMissingTimesInStableOrder(SortDirection direction)
+    {
+        using var fixture = new TestDatabase();
+        var repository = new RunRepository(fixture.Database);
+        var records = Enumerable.Range(1, 407).Select(i => TestDatabase.Run(
+            runId: $"00000000-0000-4000-8000-{i:D12}",
+            result: i % 5 == 0 ? RunResult.CancelledBeforeEntry : RunResult.Completed,
+            enteredAt: fixture.Clock.UtcNow.AddHours(-(i % 3))) with
+        {
+            Note = new string('a', 1000),
+        }).Reverse().ToArray();
+        fixture.InsertRuns(records);
+        var sort = new RunSort(RunSortField.EnteredAtUtc, direction);
+        var ordered = records.OrderBy(r => r.EnteredAtUtc is null);
+        var expected = (direction == SortDirection.Asc
+            ? ordered.ThenBy(r => r.EnteredAtUtc)
+            : ordered.ThenByDescending(r => r.EnteredAtUtc))
+            .ThenBy(r => r.RunId, StringComparer.Ordinal).Select(r => r.RunId);
+        var pages = Enumerable.Range(1, 3).Select(page => repository.Query(null, sort, page, 200)).ToArray();
+        Assert.All(pages, page => Assert.Equal(records.Length, page.Total));
+        Assert.Equal(expected, pages.SelectMany(page => page.Items).Select(r => r.RunId));
+        Assert.Equal(records[0].Note, pages[2].Items[0].Note);
     }
 
     [Fact]

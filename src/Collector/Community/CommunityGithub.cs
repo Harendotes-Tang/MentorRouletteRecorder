@@ -164,16 +164,25 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
             return Result("like_rate_limited");
         if (library.PublishedLike(id) is not { } like)
             return Result("like_unavailable");
-        var access = await AccessAsync(request, token).ConfigureAwait(false);
+        var target = new LikeTarget(library, id, like);
+        var access = await AccessAsync(request, token, target).ConfigureAwait(false);
         if (access is null)
-            return Result("signed_out");
+            return Result(library.Online ? "signed_out" : "offline");
 
         JsonObject comment;
         try
         {
-            comment = await Send(request, HttpMethod.Get,
-                IssueUrl + "/comments/" + like.Comment.ToString(CultureInfo.InvariantCulture), access, null, token)
-                .ConfigureAwait(false);
+            Task<JsonObject>? lookup;
+            lock (_gate)
+            {
+                if (request.Superseded)
+                    return Result("signed_out");
+                lookup = target.Start(() => Send(request, HttpMethod.Get,
+                    IssueUrl + "/comments/" + like.Comment.ToString(CultureInfo.InvariantCulture), access, null, token));
+            }
+            if (lookup is null)
+                return Result(library.Online ? "like_unavailable" : "offline");
+            comment = await lookup.ConfigureAwait(false);
         }
         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
         {
@@ -190,27 +199,28 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
         var node = CommunityContent.String(comment, "node_id", 100);
         if (node.Length == 0 || !node.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '='))
             return Result("like_unavailable");
-        // A refresh may have replaced the comment, or the player may have signed out during the GET.
-        if (!library.Online || library.PublishedLike(id) is not { } current ||
-            current.Issue != like.Issue || current.Comment != like.Comment)
-            return Result("like_unavailable");
 
         var field = desired switch { true => "addReaction", false => "removeReaction", null => "node" };
         var query = desired is null
             ? "query($id: ID!) { node(id: $id) { ... on IssueComment { " + ReactionGroups + " } } }"
             : "mutation($id: ID!) { " + field + "(input: {subjectId: $id, content: THUMBS_UP}) { " + ReactionGroups + " } }";
-        Task<JsonObject> pending;
+        Task<JsonObject>? pending;
         lock (_gate)
         {
             if (request.Superseded)
                 return Result("signed_out");
-            request.Posted = desired is not null;
-            pending = Send(request, HttpMethod.Post, CommunityHttp.GraphQl, access, CommunityHttp.Json(new JsonObject
+            pending = target.Start(() =>
             {
-                ["query"] = query,
-                ["variables"] = new JsonObject { ["id"] = node },
-            }), token);
+                request.Posted = desired is not null;
+                return Send(request, HttpMethod.Post, CommunityHttp.GraphQl, access, CommunityHttp.Json(new JsonObject
+                {
+                    ["query"] = query,
+                    ["variables"] = new JsonObject { ["id"] = node },
+                }), token);
+            });
         }
+        if (pending is null)
+            return Result(library.Online ? "like_unavailable" : "offline");
         try
         {
             var reply = await pending.ConfigureAwait(false);
@@ -602,7 +612,12 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
         return new JsonObject { ["status"] = status, ["issue"] = issue };
     }
 
-    private async Task<string?> AccessAsync(ActiveRequest request, CancellationToken token)
+    private sealed record LikeTarget(CommunityLibrary Library, string Id, CommunityLibrary.Like Comment)
+    {
+        internal Task<JsonObject>? Start(Func<Task<JsonObject>> send) => Library.StartLikeRequest(Id, Comment, send);
+    }
+
+    private async Task<string?> AccessAsync(ActiveRequest request, CancellationToken token, LikeTarget? like = null)
     {
         string? stored;
         lock (_gate)
@@ -617,8 +632,18 @@ internal sealed class CommunityGithub(string dataDirectory, string? clientId = n
             return CommunityContent.String(saved, "access", 1024);
         if (saved["refresh"]?.GetValue<string>() is not { Length: > 0 } refresh)
             return null;
-        var response = await FormAsync(request, TokenUrl, token, ("grant_type", "refresh_token"), ("refresh_token", refresh))
-            .ConfigureAwait(false);
+        Task<JsonObject> Refresh() =>
+            FormAsync(request, TokenUrl, token, ("grant_type", "refresh_token"), ("refresh_token", refresh));
+        Task<JsonObject>? pending;
+        lock (_gate)
+        {
+            if (request.Superseded)
+                return null;
+            pending = like is null ? Refresh() : like.Start(Refresh);
+        }
+        if (pending is null)
+            return null;
+        var response = await pending.ConfigureAwait(false);
         lock (_gate)
         {
             if (request.Superseded)

@@ -14,6 +14,7 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
 {
     private readonly INpcapPacketReader _reader;
     private readonly FirstPacketBuffer _buffer;
+    private readonly Func<CaptureInterfaceBinding, bool> _carriedGame;
     private readonly string _captureSessionId;
     private readonly Func<IReadOnlyCollection<TCPConnection>> _connections;
     private readonly Func<IReadOnlyCollection<ushort>> _listeningPorts;
@@ -110,7 +111,8 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
         }, ownedStreamEnded: OnOwnedStreamEnded, directionDamaged: OnDirectionDamaged,
             includeLoopback: plan.Bindings.Any(binding => binding.IsLoopback));
         // A path that carried the game is as essential as the selected one (re-review 2026-11-03, RV1-1).
-        if (_reader is MultiplexedNpcapPacketReader multiplexed) multiplexed.TreatAsRequired(_buffer.CarriedGame);
+        _carriedGame = _buffer.CarriedGame;
+        if (_reader is MultiplexedNpcapPacketReader multiplexed) multiplexed.TreatAsRequired(_carriedGame);
         _connections = connections ?? (() =>
         {
             // Fresh list avoids Machina's per-tuple socket lifecycle and stale removed rows.
@@ -138,7 +140,16 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     /// evidence (audit 2026-11-03, A1-2).
     /// </remarks>
     public CaptureIngressCounters Ingress =>
-        _buffer.Counters with { AdapterDropped = _reader.DroppedPacketsOn(_buffer.CarriedGame) };
+        _buffer.Counters with { AdapterDropped = _reader.DroppedPacketsOn(_carriedGame) };
+
+    public CaptureLoss Loss
+    {
+        get
+        {
+            var damaged = _buffer.DamagedGameDirections;
+            return new(_reader.DroppedPacketsOn(_carriedGame), damaged);
+        }
+    }
 
     public CapturePathStatus PathStatus => _reader.PathStatus;
 

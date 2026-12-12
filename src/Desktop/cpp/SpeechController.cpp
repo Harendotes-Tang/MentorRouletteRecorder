@@ -2,6 +2,7 @@
 
 #include "CollectorText.h"
 #include "IBackend.h"
+#include "SpeechTarget.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -35,14 +36,6 @@ QVariantList voiceList(const QJsonValue &value)
         rows.append(row);
     }
     return rows;
-}
-
-QString normalizedUrl(const QString &url)
-{
-    QString text = url.trimmed();
-    while (text.endsWith(QLatin1Char('/')))
-        text.chop(1);
-    return text;
 }
 
 QVariantMap voiceRow(const QString &provider, const QString &name, const QString &label)
@@ -234,16 +227,23 @@ QString SpeechController::describeTarget(const QString &provider, const QString 
                : tr("微软 Azure 语音（%1 区域）").arg(typedRegion);
 }
 
+QString SpeechController::draftTarget(const QString &provider, const QString &region,
+                                      const QString &baseUrl)
+{
+    if (provider == kAzure)
+        return provider + QLatin1Char(':') + region.trimmed().toLower();
+    const QString url = normalizedSpeechUrl(baseUrl);
+    // Invalid drafts are still distinct targets while the address is being typed.
+    return provider + QLatin1Char(':') + (url.isEmpty() ? baseUrl.trimmed() : url);
+}
+
 bool SpeechController::draftInForce(const QString &provider, const QString &region,
                                     const QString &baseUrl) const
 {
     if (!available() || provider != m_provider)
         return false;
-    if (provider == kAzure)
-        return region.trimmed().toLower() == azureRegion();
-    if (provider == kOpenAi)
-        return normalizedUrl(baseUrl) == openaiBaseUrl();
-    return false;
+    return (provider == kAzure || provider == kOpenAi)
+        && draftTarget(provider, region, baseUrl) == draftTarget(m_provider, azureRegion(), openaiBaseUrl());
 }
 
 QString SpeechController::hostOfUrl(const QString &url)

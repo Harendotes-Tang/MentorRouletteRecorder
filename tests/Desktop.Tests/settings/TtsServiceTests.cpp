@@ -1319,6 +1319,7 @@ void TtsServiceTests::appController_runsTheDailyBackupOnTheFirstConnection()
     settings.setLastAutoBackupDate(QString());
 
     EventOnlyBackend backend;
+    backend.currentRun = QJsonObject{{QStringLiteral("state"), QStringLiteral("IDLE")}};
     backend.setConnected(false);
     mr::AppController controller(&backend, &settings, nullptr, nullptr, kSilentSpeech);
     QTest::qWait(80);
@@ -1352,6 +1353,7 @@ void TtsServiceTests::appController_runsTheDailyBackupAgainOnTheNextDay()
     settings.setLastAutoBackupDate(QString());
 
     EventOnlyBackend backend;
+    backend.currentRun = QJsonObject{{QStringLiteral("state"), QStringLiteral("IDLE")}};
     mr::AppController controller(&backend, &settings, nullptr, nullptr, kSilentSpeech);
     QDate today(2026, 10, 3);
     controller.setTodayForTest([&today] { return today; });

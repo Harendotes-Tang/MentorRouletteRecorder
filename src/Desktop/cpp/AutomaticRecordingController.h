@@ -91,6 +91,8 @@ public:
     /// Current poll period in milliseconds. \ref kIdlePollMs while the game is
     /// not running, \ref kActivePollMs otherwise.
     int pollIntervalMs() const { return m_timer.interval(); }
+    /// Shared request order for full status reads, automatic polls and update replies.
+    quint64 nextStatusSequence() { return ++m_statusSequence; }
     /// 本进程接纳捕获事实的序号；连接变化也递增，使旧请求不能覆盖新观察。
     quint64 captureRevision() const { return m_captureRevision; }
     /// 接纳其他已确认的捕获回应。只发布有效的游戏运行事实；不会启动采证或写设置。
@@ -124,10 +126,10 @@ Q_SIGNALS:
     /// Every capture snapshot this poll read; the calibration card follows it so progress
     /// ticks appear within one poll interval instead of on the next state change.
     void captureObserved(const QVariantMap &capture);
-    /// The `npcap` and `game` sections of the GetStatus this poll read, emitted
+    /// The `npcap`, `game` and `update` sections of the GetStatus this poll read, emitted
     /// just before captureObserved for the same snapshot; only the sections the
     /// answer carried.
-    void statusSectionsRead(const QVariantMap &sections);
+    void statusSectionsRead(const QVariantMap &sections, quint64 sequence);
 private:
     void readSettings(quint64 generation);
     void readValidation(quint64 generation);
@@ -175,6 +177,7 @@ private:
     QTimer m_timer;
     quint64 m_generation = 0;
     quint64 m_captureRevision = 0;
+    quint64 m_statusSequence = 0;
     QVariantMap m_latestCapture;
     /// The Collector's own sentence for a region left unknown because a manual
     /// choice made for another client contradicts this one's install path: its

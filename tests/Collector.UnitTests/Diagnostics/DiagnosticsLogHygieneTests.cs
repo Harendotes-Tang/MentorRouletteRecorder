@@ -397,6 +397,22 @@ public sealed class DiagnosticsLogHygieneTests : IDisposable
 
     /// <summary>Audit 2026-11-26, Gb-5: an expired day held open elsewhere does not cost the first line of today.</summary>
     [Fact]
+    public void RetentionPrunesOnlyNamesProducedByTheLogger()
+    {
+        using var logger = new RotatingFileLogger(_directory.Path, Clock());
+        string PathFor(string suffix) => _directory.Combine($"collector-20260101{suffix}.log");
+        string[] owned = ["", ".1", ".4", ".pending-1", ".pending-5"];
+        string[] copies = ["-ticket-original", ".personal", ".0", ".5", ".01", ".pending-0", ".pending-6", ".1.extra"];
+        foreach (var suffix in owned.Concat(copies))
+            File.WriteAllText(PathFor(suffix), "keep unrelated files");
+        File.WriteAllText(logger.CurrentPath, "current");
+        logger.ApplyRetention(7);
+        Assert.All(owned, suffix => Assert.False(File.Exists(PathFor(suffix))));
+        Assert.All(copies, suffix => Assert.True(File.Exists(PathFor(suffix))));
+        Assert.True(File.Exists(logger.CurrentPath));
+    }
+
+    [Fact]
     public void AnExpiredDayHeldOpenDoesNotCostTodaysFirstLine()
     {
         var stale = _directory.Combine("collector-20260101.log");

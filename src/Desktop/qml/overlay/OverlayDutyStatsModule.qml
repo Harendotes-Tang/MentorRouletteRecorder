@@ -21,7 +21,14 @@ ColumnLayout {
     readonly property string totalTip: qsTr("通关 %1 · 尝试 %2 · 通关率 %3")
         .arg(clears, attempts, Runtime.fmt.percent(attempts > 0 ? clears / attempts : undefined, 1))
 
+    function requestCategories() {
+        if (root.stats)
+            root.stats.ensureCategoryBreakdown(root.visible && root.ready)
+    }
+    onVisibleChanged: reload()
+
     function reload() {
+        requestCategories()
         buckets = ready
             ? stats.categoryBreakdown().filter(function(row) { return Number(row.completed_count || 0) > 0 })
             : []
@@ -29,6 +36,8 @@ ColumnLayout {
     Component.onCompleted: reload()
     Connections {
         target: root.stats
+        function onSnapshotReady() { root.requestCategories() }
+        function onCategoryBreakdownChanged() { root.reload() }
         function onCountChanged() { root.reload() }
     }
     onReadyChanged: reload()
@@ -126,7 +135,10 @@ ColumnLayout {
             Layout.alignment: Qt.AlignVCenter
             text: !root.ov.controller.statisticsConnected ? qsTr("后台服务未连接")
                 : root.stats.loading ? qsTr("读取中…")
-                : root.stats.loadError.length > 0 ? root.stats.loadError : "%1/%2".arg(root.clears, root.attempts)
+                : root.stats.loadError.length > 0 ? root.stats.loadError
+                : root.stats.categoryLoadFailed ? qsTranslate("DungeonsPage", "读取失败")
+                : root.clears > 0 && root.buckets.length === 0 ? qsTr("读取中…")
+                : "%1/%2".arg(root.clears, root.attempts)
             textFormat: Text.PlainText
             color: root.stats.loadError.length > 0 ? Theme.orangeText : Theme.textSecondary
             font.pixelSize: Theme.fs(11.5)

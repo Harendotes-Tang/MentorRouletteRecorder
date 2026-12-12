@@ -1,6 +1,7 @@
 #include "ReflectionLibraryController.h"
 #include "DisplayTimeZone.h"
 #include "Formatters.h"
+#include "workflows/UtcTimestamp.h"
 #include "IBackend.h"
 
 #include <QDate>
@@ -17,12 +18,9 @@ namespace {
 /// QDateTime for a record that has none (MockBackendStats::fieldForSort agrees).
 QDateTime historyInstant(const QVariantMap &run, const QTimeZone &zone)
 {
-    for (const QString &key : {QStringLiteral("matched_at_utc"), QStringLiteral("entered_at_utc"),
-                               QStringLiteral("ended_at_utc")}) {
-        const QDateTime value = QDateTime::fromString(run.value(key).toString(), Qt::ISODateWithMs);
-        if (value.isValid())
-            return value;
-    }
+    const QDateTime played = mr::parseUtcTimestamp(mr::Formatters::playedAtUtc(run));
+    if (played.isValid())
+        return played;
     const QVariantMap source = run.value(QStringLiteral("import_metadata")).toMap();
     QDateTime recorded =
         QDateTime::fromString(source.value(QStringLiteral("source_recorded_at_utc")).toString(), Qt::ISODateWithMs);

@@ -8,6 +8,7 @@ import "components/Lucide.js" as Lucide
 
 ApplicationWindow {
     id: window
+    readonly property bool chartsActive: window.visible && window.visibility !== Window.Minimized
     readonly property bool recordEditorOccupied: editDialog.editingActive
         || reflectionDialog.editingActive || reflectionDialog.busy
     // An editor the player can see. One parked on the record page with 「返回」 or another page
@@ -1209,6 +1210,7 @@ ApplicationWindow {
                             anchors.fill: parent
 
                         DashboardPage {
+                            presentationActive: window.chartsActive
                             id: dashboard
                             anchors.fill: parent
                             // Keep the scrollbar in the shell's outer gutter.
@@ -1284,6 +1286,7 @@ ApplicationWindow {
                             contentWidthLimit: 1440
 
                         DungeonsPage {
+                            presentationActive: window.chartsActive
                             anchors.fill: parent
                         }
                         }
@@ -1293,6 +1296,7 @@ ApplicationWindow {
                             contentWidthLimit: 1280
 
                         JobsPage {
+                            presentationActive: window.chartsActive
                             anchors.fill: parent
                         }
                         }

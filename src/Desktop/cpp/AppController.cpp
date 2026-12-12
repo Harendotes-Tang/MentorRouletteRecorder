@@ -82,6 +82,11 @@ QString preferredRecordRegion(const mr::AppSettings &settings)
     return QStringLiteral("GLOBAL");
 }
 
+bool dutyInProgress(const QString &state)
+{
+    return state == QLatin1String("MENTOR_MATCHED") || state == QLatin1String("ENTERED_DUTY");
+}
+
 /// The keys $defs/UpdateCaptureSettingsRequest accepts. An unknown key is
 /// dropped rather than sent into an additionalProperties:false schema, which
 /// would be refused outright.
@@ -121,8 +126,8 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
             .enabled = m_settings && m_settings->autoBackup(),
             .lastBackupDate = m_settings ? m_settings->lastAutoBackupDate() : QString(),
             .connected = m_backend && m_backend->isConnected(),
-            .runKnown = m_currentRunKnown,
-            .dutyInProgress = state == QLatin1String("MENTOR_MATCHED") || state == QLatin1String("ENTERED_DUTY"),
+            .runKnown = m_currentRunKnown && !m_runStateDirty,
+            .dutyInProgress = dutyInProgress(state),
         };
     }, this);
     connect(m_dailyBackup, &DailyBackupScheduler::backupRequested, this, &AppController::backupDatabase);
@@ -175,6 +180,15 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
         // QML closes the old editor before the recovery journal changes.
         // Its close callbacks must not re-offer a queued run from that scope.
         m_completion->invalidateContext(true);
+        // Only an established database being replaced emits scopeChanging.
+        // A reconnect may already have requested a summary under the previous
+        // key. Replace that request once the new key has actually been installed.
+        connect(m_recovery, &RecoveryController::scopeChanged, this,
+                &AppController::refreshReflections, Qt::SingleShotConnection);
+        if (!m_reflectionSummary.isEmpty()) {
+            m_reflectionSummary = {};
+            Q_EMIT reflectionsChanged();
+        }
         m_history->invalidateDatabaseScope();
     });
     connect(m_recovery, &RecoveryController::promptReady, this,
@@ -208,9 +222,15 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
     // the capture that follows, or a repaired Npcap keeps reading as missing
     // until some other status read (review K2-1).
     connect(m_recording, &AutomaticRecordingController::statusSectionsRead,
-            this, [this](const QVariantMap &sections) {
-        for (auto it = sections.cbegin(); it != sections.cend(); ++it)
+            this, [this](const QVariantMap &sections, quint64 sequence) {
+        for (auto it = sections.cbegin(); it != sections.cend(); ++it) {
+            if (it.key() == QLatin1String("update")) {
+                if (sequence < m_lastUpdateSequence)
+                    continue;
+                m_lastUpdateSequence = sequence;
+            }
             m_collectorStatus.insert(it.key(), QJsonObject::fromVariantMap(it.value().toMap()));
+        }
     });
     connect(m_recording, &AutomaticRecordingController::captureObserved,
             this, [this](const QVariantMap &capture) {
@@ -285,23 +305,27 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
             [this] { m_update->refreshFromStatus(collectorStatus()); });
     connect(m_update, &UpdateController::toastRequested, this, &AppController::showToast);
     // 下载并安装: while the download runs, its progress comes from the status
-    // read every other part of the window uses; an answer to the two download
-    // messages is adopted into that same status.
+    // read every other part of the window uses. Manual checks and download
+    // replies update that same status ahead of any older poll still in flight.
     connect(m_update, &UpdateController::statusRefreshRequested, this,
             &AppController::readCollectorStatus);
     connect(m_update, &UpdateController::updateAnswered, this, [this](const QVariantMap &update) {
         if (m_collectorStatus.isEmpty())
             return;
+        m_lastUpdateSequence = m_recording->nextStatusSequence();
         m_collectorStatus.insert(QStringLiteral("update"), QJsonObject::fromVariantMap(update));
         Q_EMIT statusChanged();
     });
     // 立即安装 waits for a run to end: matched or in the duty is a run in
     // progress, and until the current run has been read it is not known.
     m_update->setRunProbe([this]() -> std::optional<bool> {
-        if (!m_currentRunKnown)
+        if (!backendConnected())
             return std::nullopt;
-        const QString state = currentRunState();
-        return state == QLatin1String("MENTOR_MATCHED") || state == QLatin1String("ENTERED_DUTY");
+        if (!m_currentRunKnown || m_runStateDirty) {
+            refreshCurrentRun();
+            return std::nullopt;
+        }
+        return dutyInProgress(currentRunState());
     });
     m_update->setErrorFormatter(
         [this](const QString &message, const QString &code) { return errorText(message, code); });
@@ -550,6 +574,7 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
             m_captureAnswerAtUtc = QDateTime();
             m_currentRun = QJsonObject();
             m_currentRunKnown = false;
+            ++m_currentRunReadGeneration;
             // The live-event watermark is deliberately NOT reset here: every
             // reconnect to the same Collector replays the same events. Identity
             // comes from event_id, which is stable across that replay and
@@ -814,10 +839,14 @@ void AppController::adoptCaptureAnswer(const QJsonObject &capture)
     m_recording->observeCapture(capture.toVariantMap());
 }
 
-void AppController::adoptCollectorAnswer(const QVariantMap &payload, quint64 captureRevision)
+void AppController::adoptCollectorAnswer(const QVariantMap &payload, quint64 captureRevision, quint64 statusSequence)
 {
     const auto previous = m_collectorStatus;
     m_collectorStatus = QJsonObject::fromVariantMap(payload);
+    if (statusSequence < m_lastUpdateSequence)
+        m_collectorStatus.insert(QStringLiteral("update"), previous.value(QStringLiteral("update")));
+    else
+        m_lastUpdateSequence = statusSequence;
     auto capture = m_collectorStatus.value(QStringLiteral("capture")).toObject();
     const auto game = m_collectorStatus.value(QStringLiteral("game")).toObject();
     if (game.contains(QStringLiteral("install_path_readable")))
@@ -1117,7 +1146,7 @@ QVariantMap AppController::currentGuideRun() const
 {
     const auto state = currentRunState();
     if (!m_currentRunKnown || !backendConnected()
-        || (state != QLatin1String("MENTOR_MATCHED") && state != QLatin1String("ENTERED_DUTY")))
+        || !dutyInProgress(state))
         return {};
     return currentRun().value(QStringLiteral("run")).toMap();
 }
@@ -1154,6 +1183,7 @@ QVariant AppController::liveElapsedMs() const
 
 void AppController::refreshAll()
 {
+    m_completion->takePendingRefresh();
     refreshStatus();
     refreshCaptureSettings();
     refreshDashboard();
@@ -1184,15 +1214,16 @@ void AppController::readCollectorStatus()
     const quint64 generation = ++m_recoveryStatusReadGeneration;
     const quint64 connectionGeneration = m_recoveryConnectionGeneration;
     const auto captureRevision = m_recording->captureRevision();
+    const auto statusSequence = m_recording->nextStatusSequence();
     m_backend->getStatus()->whenDone(
-        this, [this, generation, connectionGeneration, captureRevision]
+        this, [this, generation, connectionGeneration, captureRevision, statusSequence]
                     (bool ok, const QVariantMap &payload, const QString &,
                      const QString &) {
             if (generation != m_recoveryStatusReadGeneration
                 || connectionGeneration != m_recoveryConnectionGeneration)
                 return;
             if (ok) {
-                adoptCollectorAnswer(payload, captureRevision);
+                adoptCollectorAnswer(payload, captureRevision, statusSequence);
             } else {
                 // One failed read on a live pipe (one queued behind a long
                 // BackupDatabase, say) says nothing about the capture: its last
@@ -1205,6 +1236,8 @@ void AppController::readCollectorStatus()
                 // (review RV3-2 / RV5-7). Without a pipe nothing is known.
                 const QJsonObject previous = m_collectorStatus;
                 m_collectorStatus = QJsonObject();
+                if (backendConnected() && statusSequence < m_lastUpdateSequence)
+                    m_collectorStatus.insert(QStringLiteral("update"), previous.value(QStringLiteral("update")));
                 if (m_backend && m_backend->isConnected()
                     && previous.value(QStringLiteral("capture")).isObject()) {
                     for (const auto *name : {"capture", "npcap", "game"}) {
@@ -1238,9 +1271,14 @@ void AppController::refreshCurrentRun()
 {
     if (!m_backend)
         return;
+    const auto generation = ++m_currentRunReadGeneration;
     m_backend->getCurrentRun()->whenDone(
-        this, [this](bool ok, const QVariantMap &payload, const QString &,
-                     const QString &) {
+        this, [this, generation](bool ok, const QVariantMap &payload, const QString &,
+                                 const QString &) {
+            if (generation != m_currentRunReadGeneration)
+                return;
+            if (ok)
+                m_runStateDirty = payload.value(QStringLiteral("state")).toString().isEmpty();
             // One failed read on a live pipe (a deadline behind a long database
             // request) says nothing about the duty: the last answer stays, as the
             // capture status does. A lost connection clears it in the connection
@@ -1642,12 +1680,17 @@ void AppController::handleLiveEvent(const QVariantMap &event)
 
     if (kind == QLatin1String("run_state_changed")
         || type == QLatin1String("StateChanged")) {
-        // The current-run card is re-read first so the rest of the UI catches
-        // up; the announcement itself reads the duty off the event's own run
-        // rather than waiting for that reply.
-        refreshCurrentRun();
-        m_recovery->refresh();
+        m_runStateDirty = true;
         const QString state = event.value(QStringLiteral("state")).toString();
+        if (!state.isEmpty() && state != QLatin1String("IDLE") && !dutyInProgress(state)) {
+            // Finish clears the machine's run id before this event is published.
+            // Reject a pre-transition answer even while the new read is queued.
+            ++m_currentRunReadGeneration;
+            m_completion->deferTerminalRefresh();
+        } else {
+            refreshCurrentRun();
+            m_recovery->refresh();
+        }
         const QJsonObject run =
             QJsonObject::fromVariantMap(event.value(QStringLiteral("run")).toMap());
         // Only the two in-progress states are announced from here. Terminal
@@ -1708,6 +1751,10 @@ void AppController::handleLiveEvent(const QVariantMap &event)
         || finished) {
         const QJsonObject run =
             QJsonObject::fromVariantMap(event.value(QStringLiteral("run")).toMap());
+        // A changed row can arrive without StateChanged. Its reads may also
+        // wait for the end of the batch; older replies must not win that race.
+        ++m_currentRunReadGeneration;
+        ++m_reflectionReadGeneration;
         m_completion->runChanged(event.value(QStringLiteral("state")).toString(), run, finished);
         return;
     }
@@ -1743,6 +1790,8 @@ bool AppController::adoptLiveEventOnce(const QVariantMap &event)
             if (m_lastLiveSequence >= 0 && sequence > m_lastLiveSequence
                 && sequence - m_lastLiveSequence > 1 && !m_liveResyncQueued) {
                 m_liveResyncQueued = true;
+                m_runStateDirty = true;
+                ++m_currentRunReadGeneration;
                 const auto connectionGeneration = m_recoveryConnectionGeneration;
                 QTimer::singleShot(0, this, [this, connectionGeneration] {
                     m_liveResyncQueued = false;
@@ -1774,6 +1823,15 @@ bool AppController::adoptLiveEventOnce(const QVariantMap &event)
 
 void AppController::refreshAfterStatsInvalidated()
 {
+    // This hint also covers unrelated edits and carries no run id. Always
+    // query after it, absorbing only work that has not yet been sent.
+    if (m_completion->takePendingRefresh()) {
+        const QPointer<AppController> guard(this);
+        const auto context = m_completion->captureContext();
+        refreshCurrentRun();
+        if (!guard || !m_completion->isCurrentContext(context))
+            return;
+    }
     refreshDashboard();
     refreshTrend();
     refreshReflections();
@@ -1947,9 +2005,13 @@ void AppController::refreshReflections()
 {
     if (!m_backend)
         return;
+    const auto generation = ++m_reflectionReadGeneration;
+    const auto context = m_completion->captureContext();
     m_backend->getReflectionSummary(3)->whenDone(
-        this, [this](bool ok, const QVariantMap &payload, const QString &,
+        this, [this, generation, context](bool ok, const QVariantMap &payload, const QString &,
                      const QString &) {
+            if (generation != m_reflectionReadGeneration || !m_completion->isCurrentContext(context))
+                return;
             m_reflectionSummary = ok ? QJsonObject::fromVariantMap(payload) : QJsonObject();
             Q_EMIT reflectionsChanged();
         });
@@ -2390,9 +2452,10 @@ void AppController::rescanGame()
     const auto generation = ++m_recoveryStatusReadGeneration;
     const auto connectionGeneration = m_recoveryConnectionGeneration;
     const auto captureRevision = m_recording->captureRevision();
+    const auto statusSequence = m_recording->nextStatusSequence();
     m_backend->getStatus()->whenDone(
-        this, [this, generation, connectionGeneration, captureRevision](bool ok, const QVariantMap &payload, const QString &code,
-                     const QString &message) {
+        this, [this, generation, connectionGeneration, captureRevision, statusSequence]
+              (bool ok, const QVariantMap &payload, const QString &code, const QString &message) {
             if (connectionGeneration != m_recoveryConnectionGeneration)
                 return;
             // Only the newest status read is adopted. A rescan a later read has
@@ -2404,7 +2467,7 @@ void AppController::rescanGame()
                 return;
             }
             if (current) {
-                adoptCollectorAnswer(payload, captureRevision);
+                adoptCollectorAnswer(payload, captureRevision, statusSequence);
                 // It may have superseded the read that would have named the
                 // database, so it names it itself (review I1-5).
                 const QString path = payload.value(QStringLiteral("database_path")).toString();

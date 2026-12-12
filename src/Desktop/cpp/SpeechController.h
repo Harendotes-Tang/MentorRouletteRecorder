@@ -105,6 +105,9 @@ public:
     /// The panel's 播报文字会发送到 <…> for a draft that may not be saved yet.
     Q_INVOKABLE QString describeTarget(const QString &provider, const QString &region,
                                        const QString &baseUrl) const;
+    /// The target identity for a key typed into the online speech form.
+    Q_INVOKABLE static QString draftTarget(const QString &provider, const QString &region,
+                                           const QString &baseUrl);
     /// True when a draft names the target the stored key is bound to: the service in
     /// force with the same Azure region or the same OpenAI-compatible address
     /// (OnlineSpeechClient.KeyBinding). 保存 for any other target without a new key

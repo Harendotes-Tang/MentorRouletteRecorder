@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QTimer>
 #include <QVariantMap>
 
 #include <functional>
@@ -49,10 +50,14 @@ public:
     explicit RunCompletionCoordinator(Hooks hooks, QObject *parent = nullptr,
                                       QDateTime cutoffUtc = QDateTime::currentDateTimeUtc());
 
-    /// StateChanged 已刷新当前记录并处理在途播报；此处先刷新统计，再按完成状态登记心得。
+    /// 终态的当前记录、待办和统计可与紧随的记录变更一起读取。提示仍在收到事件时登记。
+    void deferTerminalRefresh();
+    /// 全量刷新覆盖了待发的读取。返回 true 表示还需刷新当前记录。
+    bool takePendingRefresh();
+    /// StateChanged 已处理在途播报；此处按状态刷新统计并登记心得。
     void stateChanged(const QString &state, const QJsonObject &run);
-    /// 依次刷新历史、当前记录、心得和恢复项，再接纳事件修订；只有 finished 才登记结果
-    /// 问题并等待本次统计完成后请求终态播报。非完成事件仍可提供已完成记录的心得提示。
+    /// 结算可合并历史、当前记录、心得和待办的读取。每次立即接纳修订、登记提示；
+    /// 只有 finished 才登记结果问题并等待本次统计完成后请求终态播报。
     void runChanged(const QString &state, const QJsonObject &run, bool finished);
 
     Context captureContext() const;
@@ -95,9 +100,16 @@ Q_SIGNALS:
                                bool snapshotUsable);
 
 private:
+    void beginPendingRefresh();
+    bool refreshViews(bool rowsChanged);
+    void flushPendingRefresh();
     void emitNextReflectionPrompt();
     void emitNextResultConfirmation();
     Hooks m_hooks;
+    QTimer m_refreshTimer;
+    Context m_pendingContext;
+    bool m_pendingDashboard = false;
+    bool m_pendingRows = false;
     quint64 m_generation = 0;
     quint64 m_scopeGeneration = 0;
     QDateTime m_cutoffUtc;

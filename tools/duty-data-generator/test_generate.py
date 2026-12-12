@@ -421,6 +421,26 @@ class WithPartySizeTests(unittest.TestCase):
                 with open(path, "rb") as stream:
                     self.assertEqual(original, stream.read())
 
+    def test_unusable_party_sizes_leave_the_whole_batch_intact(self):
+        first = self.existing_document()
+        second = dict(first, region="GLOBAL", duties=[{"content_id": 9, "party_size": 24}])
+        matched = load_sample_rows()[1]
+        for page in ({}, {"rows": []}, {"rows": [{"row_id": 99}]},
+                     {"rows": [matched]}, {"rows": [matched, {"row_id": 9, "fields": {}}]}):
+            with self.subTest(page=page), tempfile.TemporaryDirectory() as directory:
+                originals = {os.path.join(directory, doc["region"]): json.dumps(doc).encode()
+                             for doc in (first, second)}
+                for path, data in originals.items():
+                    with open(path, "wb") as handle:
+                        handle.write(data)
+                response = json.dumps(dict(page, version="sample-version")).encode()
+                with mock.patch.object(generate, "http_get", return_value=response), \
+                        contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(1, generate.add_party_size_to_files(list(originals), None))
+                for path, data in originals.items():
+                    with open(path, "rb") as handle:
+                        self.assertEqual(data, handle.read())
+
     def test_cli_dry_run_reports_party_sizes_without_rewriting_existing_data(self):
         for dry_run in (True, False):
             with self.subTest(dry_run=dry_run), tempfile.TemporaryDirectory() as directory:

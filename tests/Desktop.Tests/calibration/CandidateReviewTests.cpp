@@ -42,7 +42,9 @@ public:
     bool automatic = true;
     bool inconsistentIndex = false;
     QString backendName() const override { return QStringLiteral("mock"); }
-    bool isConnected() const override { return true; }
+    bool online = true;
+    bool isConnected() const override { return online; }
+    void setOnline(bool value) { online = value; Q_EMIT connectionChanged(); }
     mr::BackendReply *request(const QString &type, const QJsonObject &payload = {}) override
     {
         auto *reply = new mr::BackendReply(QString::number(calls.size()), type, this);
@@ -791,6 +793,66 @@ ApplicationWindow {
         QCOMPARE(controller.page(), 2);
         QCOMPARE(controller.rows().constFirst().toMap().value(QStringLiteral("observation_id")).toString(),
                  QStringLiteral("50"));
+    }
+
+    void reviewDuringIndexingIgnoresOldPages()
+    {
+        TestBackend backend;
+        backend.automatic = false;
+        for (int i = 0; i < 201; ++i)
+            backend.rows.append(row(i, QStringLiteral("s1"), QStringLiteral("c1"), i == 0));
+        mr::CandidateReviewController controller;
+        controller.setBackend(&backend);
+        controller.refresh();
+        QCOMPARE(backend.calls.size(), 2);
+        backend.calls[0].reply->succeed(backend.query(backend.calls[0].payload));
+        backend.calls[1].reply->succeed(backend.query(backend.calls[1].payload));
+        QTRY_COMPARE(backend.calls.size(), 3);
+        const auto oldPage = backend.calls.last();
+        controller.review(QStringLiteral("0"), QStringLiteral("CORRECT"), QStringLiteral("新备注"));
+        const auto verdict = backend.calls.last();
+        QCOMPARE(verdict.type, QStringLiteral("ReviewCandidateObservation"));
+        auto saved = backend.rows.at(0).toObject();
+        saved[QStringLiteral("review_verdict")] = QStringLiteral("CORRECT");
+        saved[QStringLiteral("review_note")] = QStringLiteral("新备注");
+        backend.rows.replace(0, saved);
+        backend.automatic = true;
+        verdict.reply->succeed(saved);
+        oldPage.reply->succeed(backend.query(oldPage.payload));
+        QTRY_VERIFY(controller.indexComplete());
+        QCOMPARE(controller.timeline().size(), 1);
+        const auto event = controller.timeline().constFirst().toMap();
+        QCOMPARE(event.value(QStringLiteral("review_verdict")).toString(), QStringLiteral("CORRECT"));
+        const auto note = event.value(QStringLiteral("review_note")).toString();
+        QCOMPARE(note, QStringLiteral("新备注"));
+        QCOMPARE(controller.rows().constFirst().toMap().value(QStringLiteral("review_note")).toString(), note);
+        controller.review(QStringLiteral("0"), QStringLiteral("UNSURE"), note);
+        QCOMPARE(backend.calls.last().payload.value(QStringLiteral("note")).toString(), note);
+    }
+
+    void disconnectClearsObservationsAndReconnectRebuildsTheIndex()
+    {
+        TestBackend backend;
+        backend.rows = {eventAt(1, QStringLiteral("ZONE_LOAD"), 1000)};
+        mr::CandidateReviewController controller;
+        QVERIFY(indexed(controller, backend));
+        controller.setActive(true);
+        QTRY_COMPARE(controller.total(), 1);
+        QCOMPARE(controller.timeline().size(), 1);
+        backend.setOnline(false);
+        QVERIFY(controller.rows().isEmpty());
+        QVERIFY(controller.timeline().isEmpty());
+        QVERIFY(controller.sessions().isEmpty());
+        QCOMPARE(controller.total(), 0);
+        QCOMPARE(controller.indexLoadedCount(), 0);
+        controller.review(QStringLiteral("1"), QStringLiteral("WRONG"), QString());
+        QCOMPARE(backend.count("ReviewCandidateObservation"), 0);
+        backend.rows = {eventAt(2, QStringLiteral("ZONE_LOAD"), 2000)};
+        backend.setOnline(true);
+        QTRY_VERIFY(controller.indexComplete() && !controller.loading());
+        QCOMPARE(controller.total(), 1);
+        QCOMPARE(observationIds(controller.timeline()), QStringList{QStringLiteral("2")});
+        QCOMPARE(observationIds(controller.rows()), QStringList{QStringLiteral("2")});
     }
 
     void candidateLiveEventDoesNotRefreshFormalViewsOrAnnounce()

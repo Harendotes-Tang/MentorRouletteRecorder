@@ -1007,7 +1007,7 @@ private:
     /// that is older than it (see handleLiveEvent).
     void adoptCaptureAnswer(const QJsonObject &capture);
     /// 同连接晚到的回应仍可更新下载等信息，但捕获事实须保留较新的观察。
-    void adoptCollectorAnswer(const QVariantMap &payload, quint64 captureRevision);
+    void adoptCollectorAnswer(const QVariantMap &payload, quint64 captureRevision, quint64 statusSequence);
     void readCaptureSettings(bool preserveWriteError);
     /// Template values a real announcement would use right now. \a run is the
     /// run the announcement is about; its duty name wins over the (possibly
@@ -1069,6 +1069,11 @@ private:
     /// m_currentRun holds an answer from this connection. Cleared on
     /// disconnect: until it is read again, a duty may be in progress.
     bool m_currentRunKnown = false;
+    // The card can retain the last answer while installation and backup wait for a post-event read.
+    bool m_runStateDirty = false;
+    quint64 m_currentRunReadGeneration = 0;
+    quint64 m_reflectionReadGeneration = 0;
+    quint64 m_lastUpdateSequence = 0;
     /// Failed connects in a row while the Collector state is Reused. At
     /// \ref kReusedTakeoverAttempts the serve lease is taken over, instead of a
     /// new child being launched on every attempt.

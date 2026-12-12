@@ -202,28 +202,18 @@ public sealed class MachinaCaptureSource : ICaptureSource
     /// and want this one while another holds this one and wants the buffer lock: a hang of the
     /// whole collector, on the exact path a silent capture is being diagnosed from.
     /// </remarks>
-    public CaptureIngressCounters IngressCounters
-    {
-        get
-        {
-            IMachinaMonitor? monitor;
-            lock (_gate)
-            {
-                monitor = _monitor;
-            }
+    public CaptureIngressCounters IngressCounters => CurrentMonitor?.Ingress ?? CaptureIngressCounters.Empty;
 
-            return monitor?.Ingress ?? CaptureIngressCounters.Empty;
-        }
-    }
+    CaptureLoss ICaptureSource.Loss => CurrentMonitor?.Loss ?? default;
 
     /// <inheritdoc />
-    public CapturePathStatus PathStatus
+    public CapturePathStatus PathStatus => CurrentMonitor?.PathStatus ?? CapturePathStatus.Unmeasured;
+
+    private IMachinaMonitor? CurrentMonitor
     {
         get
         {
-            IMachinaMonitor? monitor;
-            lock (_gate) monitor = _monitor;
-            return monitor?.PathStatus ?? CapturePathStatus.Unmeasured;
+            lock (_gate) return _monitor;
         }
     }
 

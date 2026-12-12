@@ -148,11 +148,7 @@ public sealed class RunReflectionService
 
         if (!string.Equals(snapshot.Fingerprint, fingerprint, StringComparison.Ordinal))
         {
-            throw new CollectorException(
-                ErrorCodes.IdempotencyConflict,
-                CollectorTexts.IdempotencyRequestReused(),
-                new Dictionary<string, object?> { ["conflict"] = "idempotency" },
-                field: "request_id");
+            throw CollectorException.ReusedRequestId();
         }
 
         return snapshot;

@@ -259,7 +259,7 @@ Q_SIGNALS:
     void toastRequested(const QString &message);
     /// Re-read the Collector status now (a download is running).
     void statusRefreshRequested();
-    /// A StartUpdateDownload / CancelUpdateDownload answer carried \a update, the
+    /// A check or download answer carried \a update, the
     /// $defs/UpdateStatus the status holder should adopt, so a later status
     /// change does not bring back the state before it.
     void updateAnswered(const QVariantMap &update);
@@ -319,8 +319,8 @@ private:
     /// "9.9.9 版的安装程序", or a version-less wording.
     QString installerName() const;
     void sendStart(bool reinstall);
-    /// Adopt a StartUpdateDownload / CancelUpdateDownload answer.
-    void adoptDownloadAnswer(const QVariantMap &payload);
+    /// Adopt a check or download answer.
+    void adoptUpdateAnswer(const QVariantMap &payload);
     /// Arms or stops the status re-read for the state just adopted.
     void updatePolling(bool projectionAvailable);
     void stopPolling();

@@ -16,6 +16,37 @@ public sealed class CommunitySourceUpdateTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void SelectingBothAnEntryAndItsDependencyInstallsBothSetsOfDirectLinks(bool macroFirst)
+    {
+        using var fixture = new TestDatabase();
+        var reminder = Draft(Reminder, "reminder", "See macro");
+        reminder["links"] = new JsonArray(Macro);
+        var macro = Draft(Macro, "macro", "/p First");
+        macro["links"] = new JsonArray(Other);
+        var other = Draft(Other, "reminder", "Another note");
+        other["links"] = new JsonArray(Macro);
+        Cache(new CommunityRepository(fixture.Database), 1,
+            Published(reminder, 1), Published(macro, 1), Published(other, 1));
+        var workspace = Open(fixture);
+        string Install(string id) => Change(workspace, "install", new() { ["id"] = id });
+        Assert.Equal("installed", Install(macroFirst ? Macro : Reminder));
+        Assert.Equal(2, workspace.List(0)["items"]!.AsArray().Count);
+        Assert.Equal("installed", Install(macroFirst ? Reminder : Macro));
+        Assert.Equal(3, workspace.List(0)["items"]!.AsArray().Count);
+        Assert.True(JsonNode.DeepEquals(macro["links"], Row(workspace, Macro)["content"]!["links"]));
+        Assert.Equal("already_installed", Install(Macro));
+
+        var row = Row(workspace, Macro);
+        var edited = row["content"]!.DeepClone().AsObject();
+        edited["links"] = new JsonArray();
+        Assert.Equal("saved", Change(workspace, "save", Save(edited, row["revision"]!.GetValue<int>())));
+        Assert.Equal("already_installed", Install(Macro));
+        Assert.Empty(Row(workspace, Macro)["content"]!["links"]!.AsArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void UntouchedProjectedLinksAdoptTheUpdateAfterReopening(bool fork)
     {
         using var fixture = new TestDatabase();

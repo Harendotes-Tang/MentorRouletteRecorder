@@ -6,6 +6,7 @@ using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Protocol.Calibration;
 using MentorRecorder.Collector.Protocol.Decoded;
+using MentorRecorder.Collector.Protocol.Parsing;
 using MentorRecorder.Collector.Protocol.Pipeline;
 using MentorRecorder.Collector.Storage.Repositories;
 
@@ -26,6 +27,26 @@ public sealed class LivePipelineDatabaseWaitTests
 
     /// <summary>Well under <see cref="DatabaseBlocker.GivingWayHold"/>: a step that waited the hold out took longer.</summary>
     private static readonly TimeSpan Prompt = TimeSpan.FromSeconds(5);
+
+    [Fact]
+    public void IdenticalRefusalsPersistIndividuallyEvenOnceTheErrorRingIsFull()
+    {
+        using var fixture = new TestDatabase();
+        var (pipeline, session) = Recording(fixture, new LiveEventBus(fixture.Clock));
+        var stored = new ParserErrorRepository(fixture.Database, fixture.Clock);
+        var invalid = Message(session, 61441, 1000, new byte[1]);
+        for (var i = 0; i < ProfileMessageParser.ErrorRingCapacity + 1; i++) pipeline.Accept(invalid);
+        Assert.Equal(ProfileMessageParser.ErrorRingCapacity + 1, stored.Count());
+        Assert.Equal(ProfileMessageParser.ErrorRingCapacity, pipeline.RecentErrors.Count);
+
+        pipeline.Accept(Message(session, 50000, 1500, new byte[1]));
+        pipeline.Accept(Pop(session, 2000));
+        Assert.Equal(1, pipeline.IgnoredCount);
+        Assert.Equal(1, pipeline.ParseOkCount);
+        Assert.Equal(ProfileMessageParser.ErrorRingCapacity + 1, pipeline.ParseFailCount);
+        Assert.Equal(pipeline.ParseFailCount, stored.Count());
+        pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
+    }
 
     /// <summary>
     /// A finished run read on a pipe's read loop, where reads wait only briefly for the database, during a long hold:

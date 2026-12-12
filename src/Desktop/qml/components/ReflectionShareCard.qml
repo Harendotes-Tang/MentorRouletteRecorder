@@ -23,7 +23,7 @@ Item {
     readonly property bool spansYears: {
         const years = ({})
         for (let i = 0; i < entries.length; ++i) {
-            const date = Runtime.fmt.localDate(entries[i].matched_at_utc)
+            const date = Runtime.fmt.localDate(Runtime.fmt.playedAtUtc(entries[i]))
             if (date !== Runtime.fmt.dash()) years[date.slice(0, 4)] = true
         }
         return Object.keys(years).length > 1
@@ -35,7 +35,7 @@ Item {
     function collectionDates() {
         const dates = []
         for (let i = 0; i < entries.length; ++i) {
-            const date = Runtime.fmt.localDate(entries[i].matched_at_utc)
+            const date = Runtime.fmt.localDate(Runtime.fmt.playedAtUtc(entries[i]))
             if (date !== Runtime.fmt.dash()) dates.push(date.replace(/-/g, "."))
         }
         dates.sort()

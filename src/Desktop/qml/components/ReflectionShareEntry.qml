@@ -26,14 +26,15 @@ Item {
         resultText.y + resultText.height, mood.visible ? mood.y + mood.height : 0)
     readonly property real bodyTop: single ? dividerY + 30
         : Math.max(92 + titleShift, metadataBottom + 15, !knownTime ? timeText.y + timeText.height + 16 : 0)
-    readonly property string playedDate: runData.matched_at_utc ? Runtime.fmt.localDate(runData.matched_at_utc) : Runtime.fmt.dash()
+    readonly property string played: Runtime.fmt.playedAtUtc(runData)
+    readonly property string playedDate: Runtime.fmt.localDate(played)
     readonly property bool knownTime: playedDate !== Runtime.fmt.dash()
     width: 1140
     height: body.text.length > 0 ? bodyTop + Math.max(1, body.lineCount) * 48
         : single ? Math.max(290, bodyTop + 22) : Math.max(76, bodyTop)
 
     function dateLabel() {
-        if (knownTime) return Runtime.fmt.localDateTime(runData.matched_at_utc).replace(/-/g, ".").slice(0, 16)
+        if (knownTime) return Runtime.fmt.localDateTime(played).replace(/-/g, ".").slice(0, 16)
         const source = runData.import_metadata || ({})
         if (source.source_recorded_at_utc)
             return qsTr("原站记录时间：%1 · 游玩时间未知").arg(Runtime.fmt.localDateTime(source.source_recorded_at_utc))
@@ -115,7 +116,7 @@ Item {
         renderType: Text.CurveRendering
         visible: !entry.single && entry.knownTime
         x: 84; y: 54 - baselineOffset; width: 106
-        text: entry.knownTime ? Runtime.fmt.localTime(entry.runData.matched_at_utc).slice(0, 5) : ""
+        text: entry.knownTime ? Runtime.fmt.localTime(entry.played).slice(0, 5) : ""
         textFormat: Text.PlainText; horizontalAlignment: Text.AlignRight; color: "#6E5A44"
         font { family: "MR Reflection Serif"; pixelSize: 21; letterSpacing: 0.5 }
     }

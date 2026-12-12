@@ -129,8 +129,9 @@ Window {
     width: 480; height: 400; visible: true
     StyledComboBox { objectName: "box"; x: 20; y: 20; width: 160
                      textRole: "name"; sectionRole: "group"
-                     model: [{ name: "骑士", group: "坦克" }, { name: "战士", group: "坦克" },
-                             { name: "白魔法师", group: "治疗" }] }
+                     showJobIcons: true
+                     model: [{ name: "骑士", group: "坦克", job_id: 19 }, { name: "战士", group: "坦克", job_id: 21 },
+                             { name: "白魔法师", group: "治疗", job_id: 24 }] }
 })"), qPrintable(scene.errors));
     QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
     QQuickItem *box = scene.root->findChild<QQuickItem *>(QStringLiteral("box"));
@@ -143,6 +144,27 @@ Window {
     QTRY_COMPARE(list->property("count").toInt(), 3);
     // Two groups, two headers.
     QTRY_COMPARE(mrtest::findVisualItems(list, QStringLiteral("comboSectionHeader")).size(), 2);
+    const auto jobs = [list] { return mrtest::findVisualItems(list, QStringLiteral("comboJobIcon")); };
+    const auto roles = [list] { return mrtest::findVisualItems(list, QStringLiteral("comboRoleIcon")); };
+    QTRY_COMPARE(jobs().size(), 3);
+    QTRY_COMPARE(roles().size(), 3);
+    const int expectedJobs[] = {19, 21, 24};
+    for (int index = 0; index < 3; ++index) {
+        QQuickItem *row = nullptr;
+        QVERIFY(QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, index)));
+        QVERIFY(row);
+        const auto job = mrtest::findVisualItems(row, QStringLiteral("comboJobIcon"));
+        const auto role = mrtest::findVisualItems(row, QStringLiteral("comboRoleIcon"));
+        QCOMPARE(job.size(), 1);
+        QCOMPARE(role.size(), 1);
+        QVERIFY(job.first()->isVisible() && role.first()->isVisible());
+        QCOMPARE(job.first()->size(), QSizeF(20, 20));
+        QCOMPARE(role.first()->size(), QSizeF(18, 18));
+        QCOMPARE(job.first()->property("jobId").toInt(), expectedJobs[index]);
+        QCOMPARE(role.first()->property("role").toString(), index == 2 ? QStringLiteral("治疗") : QStringLiteral("坦克"));
+    }
+    QVERIFY(box->setProperty("showJobIcons", false));
+    QTRY_VERIFY(jobs().isEmpty() && roles().isEmpty());
     QCOMPARE(scene.warnings.count(), 0);
 }
 
@@ -152,7 +174,9 @@ Window {
 // Without motion the plates switch at once.
 void StyledComboBoxTests::dropdownRowPlatesFadeInPlace()
 {
+    // A text-only list must not touch either job or role catalogues.
     mrtest::QmlComponentScene scene;
+    QSignalSpy warnings(&scene.engine, &QQmlEngine::warnings);
     auto *runtime = mr::QmlRuntime::forEngine(&scene.engine);
     runtime->setValue(mr::QmlRuntime::Field::ReduceMotion, false);
     QVERIFY2(scene.create(R"(import QtQuick
@@ -215,6 +239,7 @@ Window { width: 320; height: 320; visible: true
     QCOMPARE(level(first), 1.0);
     QCOMPARE(level(second), 0.0);
     QVERIFY(!second->isVisible());
+    QCOMPARE(warnings.count(), 0);
 }
 
 // The list opens below its field; when it does not fit there it opens on the side with more

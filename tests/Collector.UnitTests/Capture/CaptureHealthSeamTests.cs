@@ -56,6 +56,60 @@ public sealed class CaptureHealthSeamTests : IDisposable
         Assert.False(readings[^1].IsHealthy);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LateIngressIsNotAttributedToTheReplacementSession(bool snapshot)
+    {
+        using var gate = new NextReadGate();
+        var first = new PausingSource(gate);
+        using var controller = Build(factory: () => first.IsDisposed ? CreateSource() : first);
+        controller.Start();
+        // Poll reads liveness once before reporting health.
+        first.ReadsUntilPause = snapshot ? 1 : 2;
+        gate.PauseNextRead();
+        var read = Task.Run(() =>
+        {
+            if (!snapshot) controller.Poll();
+            return controller.Snapshot();
+        });
+        string? replacement;
+        try
+        {
+            Assert.True(gate.Entered.Wait(TimeSpan.FromSeconds(10)));
+            controller.Stop();
+            replacement = controller.Start().CaptureSessionId;
+        }
+        finally { gate.Release(); }
+        var result = await read;
+        Assert.Equal(replacement, result.CaptureSessionId);
+        Assert.Equal(0, result.Ingress.AdapterDropped);
+        Assert.Equal(0, result.Ingress.DamagedGameDirections);
+        Assert.Single(_health.Readings, health => health.CaptureSessionId == replacement);
+        Assert.True(_health.Readings[^1].IsHealthy);
+    }
+
+    private sealed class PausingSource(NextReadGate gate) : ICaptureSource
+    {
+        public int ReadsUntilPause;
+        public bool IsDisposed { get; private set; }
+        public string Kind => "fake";
+        public bool IsRunning { get; private set; }
+        public bool ReadsGameExecutable => false;
+        public int? PreexistingTcpConnections => 0;
+        public CaptureIngressCounters IngressCounters
+        {
+            get
+            {
+                if (Interlocked.Decrement(ref ReadsUntilPause) == 0) gate.Pass("ingress counters");
+                return new CaptureIngressCounters(AdapterDropped: 4, DamagedGameDirections: 1);
+            }
+        }
+        public void Start(CaptureStartOptions options, ICaptureSourceObserver observer) => IsRunning = true;
+        public void Stop() => IsRunning = false;
+        public void Dispose() => IsDisposed = true;
+    }
+
     [Fact]
     public void AMidstreamVerdictReachesTheListenerWithTheConnectionsItAttachedTo()
     {
@@ -109,23 +163,61 @@ public sealed class CaptureHealthSeamTests : IDisposable
     }
 
     [Fact]
+    public void ConsecutiveDeliveriesReportOnlyChangesToHealthBeforeEachMessage()
+    {
+        using var delivered = new AutoResetEvent(false);
+        var atDelivery = new List<int>();
+        using var controller = Build(sink: new CallbackSink(_ =>
+        {
+            atDelivery.Add(_health.Readings.Count);
+            delivered.Set();
+        }));
+        controller.Start();
+        void Deliver()
+        {
+            Source.PushOpcode(1);
+            Assert.True(delivered.WaitOne(TimeSpan.FromSeconds(10)));
+        }
+
+        Deliver();
+        Source.IngressCounters = new CaptureIngressCounters(RawPackets: 33, StreamResets: 4);
+        Deliver();
+        Source.IngressCounters = Source.IngressCounters with { AdapterDropped = 2 };
+        Deliver();
+        Deliver();
+        Source.PreexistingTcpConnections = 3;
+        Deliver();
+        Source.IngressCounters = Source.IngressCounters with { DamagedGameDirections = 1 };
+        Deliver();
+
+        Assert.Equal(new[] { 2, 2, 3, 3, 4, 5 }, atDelivery);
+        var last = _health.Readings[^1];
+        Assert.Equal(2, last.AdapterDropped);
+        Assert.Equal(3, last.PreexistingConnections);
+        Assert.Equal(1, last.DamagedGameDirections);
+    }
+
+    [Fact]
     public void QueueOverflowIsUnhealthyBeforeTheNextSurvivingMessageIsParsed()
     {
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         using var resumed = new ManualResetEventSlim();
         CaptureSessionHealth? atDelivery = null;
+        DecodedMessage? survivor = null;
         var calls = 0;
         _settings.SetSetting(CaptureController.QueueCapacitySetting, "512");
-        using var controller = Build(sink: new CallbackSink(_ =>
+        using var controller = Build(sink: new CallbackSink(message =>
         {
-            if (Interlocked.Increment(ref calls) == 1)
+            var call = Interlocked.Increment(ref calls);
+            if (call == 1)
             {
                 entered.Set();
                 release.Wait(TimeSpan.FromSeconds(10));
             }
-            else
+            else if (call == 2)
             {
+                survivor = message;
                 atDelivery = _health.Readings[^1];
                 resumed.Set();
             }
@@ -135,9 +227,16 @@ public sealed class CaptureHealthSeamTests : IDisposable
         {
             Source.PushOpcode(1);
             Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            var queuedAt = TimeSpan.FromSeconds(13);
+            _database.Clock.Elapsed = queuedAt;
             for (var i = 0; i < 600; i++) Source.PushOpcode(2);
+            _database.Clock.Elapsed += TimeSpan.FromSeconds(6);
             release.Set();
             Assert.True(resumed.Wait(TimeSpan.FromSeconds(10)));
+            var received = survivor;
+            Assert.NotNull(received);
+            Assert.Same(_database.Clock, received.QueuedAt.Clock);
+            Assert.Equal(queuedAt, received.QueuedAt.At);
             Assert.False(atDelivery!.IsHealthy);
             Assert.True(atDelivery.DecodedMessagesDropped > 0);
             Assert.Equal(0, atDelivery.AdapterDropped);
@@ -146,8 +245,9 @@ public sealed class CaptureHealthSeamTests : IDisposable
         controller.Stop();
     }
 
-    private CaptureController Build(ICaptureHealthListener? health = null, IDecodedMessageSink? sink = null) => new(
-        DeclaredCapture.Services(_database, _settings, _processes, _adapters, _tcp, CreateSource) with
+    private CaptureController Build(ICaptureHealthListener? health = null, IDecodedMessageSink? sink = null,
+        Func<ICaptureSource>? factory = null) => new(
+        DeclaredCapture.Services(_database, _settings, _processes, _adapters, _tcp, factory ?? CreateSource) with
         {
             Health = health ?? _health,
             Sink = sink,

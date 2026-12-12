@@ -65,6 +65,7 @@
 #include "RoleCatalog.h"
 #include "RunFormValidator.h"
 #include "PipeName.h"
+#include "ReplayGraphics.h"
 #include "SingleInstanceGuard.h"
 #include "SpeechPlayer.h"
 #include "StatisticsOverlayController.h"
@@ -311,8 +312,8 @@ void roundWindowCorners(QQuickWindow *window)
 /// The PCI vendor id of the adapter \a window renders on, kept current from the
 /// render thread, which owns the QRhi: read when the scene graph comes up (again
 /// after a device loss re-creates it) and cleared when it goes. 0 while there is
-/// none, and always with the software renderer. QRhi is Qt's private RHI API,
-/// which only this executable links.
+/// none, and always with the software renderer. QRhi is Qt's private RHI API, also used by
+/// the startup adapter check before any Quick window exists.
 std::shared_ptr<std::atomic<quint64>> trackGpuVendor(QQuickWindow *window)
 {
     auto vendor = std::make_shared<std::atomic<quint64>>(0);
@@ -1126,6 +1127,11 @@ int main(int argc, char *argv[])
             return 0;
         }
     }
+
+    // Set Qt's adapter preference before constructing any Quick windows.
+    if (!mr::AppSettings::isHarnessRun(screenshotMode, selectedBackend)
+        && settings.preferIntegratedGraphics())
+        mr::preferIntegratedGraphicsForReplay();
 
     mr::IBackend *backend = nullptr;
     mr::MockBackend *mockBackend = nullptr;

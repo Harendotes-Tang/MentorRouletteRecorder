@@ -203,6 +203,7 @@ private:
     /// Adopts \a dashboard's profiles unless a newer list (by \a serial) is held.
     void adoptProfiles(const QJsonObject &dashboard, quint64 serial);
     void applyProfiles(const QJsonArray &profiles, quint64 serial);
+    void projectCurrentProfiles();
     /// Watches one profile request through to characterProfileSaved / characterProfileFailed.
     /// With \a then, an accepted answer calls it instead of emitting characterProfileSaved,
     /// before characterProfileSaving drops, so a chain of requests reads as one save.

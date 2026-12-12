@@ -30,7 +30,7 @@
           离线 OCR 依赖清单（docs/licenses/ocr/dependency-manifest.json）所列的许可证文件，
           且其 SHA-256 与清单一致
       9b. 离线 OCR 运行验证：构建目录部署了 OCR 时，按固定清单核对并实际运行一次版本查询
-          与识别探测；未部署时记为跳过，这次运行因此不评定 PUBLIC_DISTRIBUTION_READY
+          与识别探测；未部署时记为跳过，这次运行因此属于部分验证
 
     静态边界检查失败按构建失败处理，它守护的是不可协商的行为边界
     （见 docs/privacy-boundary.md）。
@@ -670,18 +670,13 @@ if ($NoBuild) {
 }
 if ($failures.Count -eq 0) {
     Write-Host '  已执行的关卡没有失败。' -ForegroundColor Green
-    # PUBLIC_DISTRIBUTION_READY is a claim about a complete run. A run that skipped a gate,
-    # filtered the test suite (CI passes -TestFilter 'Category!=Soak') or reused existing
-    # binaries with -NoBuild (which may predate the source being verified) did not make the
-    # observation the claim rests on and must not print it; the exit code is still 0 because
-    # everything requested passed. Release acceptance is the complete run in
-    # docs/release-checklist.md.
+    # Only package.ps1 can assess the finished artifact for distribution.
     if (-not $verificationComplete) {
-        Write-Host '  这是一次部分验证，不评定 PUBLIC_DISTRIBUTION_READY；' -ForegroundColor Yellow
+        Write-Host '  VERIFICATION_COMPLETE = false（部分验证）' -ForegroundColor Yellow
         Write-Host '  发布验收要用不带 -SkipGate / -TestFilter / -NoBuild 的完整运行。' -ForegroundColor Yellow
     }
     else {
-        Write-Host '  PUBLIC_DISTRIBUTION_READY = true（见 docs/release-checklist.md）' -ForegroundColor Green
+        Write-Host '  VERIFICATION_COMPLETE = true' -ForegroundColor Green
     }
     # Step 7 is the only observation behind this line; a run that skipped it did not make it
     # (audit 2026-12-06, M-5).

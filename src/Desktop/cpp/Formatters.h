@@ -37,6 +37,8 @@ public:
     Q_INVOKABLE static QString dash() { return QStringLiteral("—"); }
 
     // -- time ---------------------------------------------------------------
+    /// First valid match, entry or end timestamp. Source-site dates are not play times.
+    Q_INVOKABLE static QString playedAtUtc(const QVariantMap &run);
     /// "HH:mm:ss" in local time, or an em dash.
     Q_INVOKABLE static QString localTime(const QVariant &utcIso);
     /// "yyyy-MM-dd" in local time, or an em dash.

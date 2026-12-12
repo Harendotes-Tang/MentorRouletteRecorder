@@ -358,6 +358,45 @@ private Q_SLOTS:
         QVERIFY(QFile::remove(file.path));
     }
 
+    void stateEventInvalidatesIdleDuringChecksum_data()
+    {
+        QTest::addColumn<bool>("hold");
+        QTest::newRow("read-failed-online") << false;
+        QTest::newRow("read-still-pending") << true;
+    }
+
+    void stateEventInvalidatesIdleDuringChecksum()
+    {
+        QFETCH(bool, hold);
+        Scene scene;
+        const auto file = writeInstaller(scene.installerPath(), 512LL * 1024);
+        scene.open(Scene::ready(file.path, file.sha256));
+        auto *update = scene.update();
+        QSignalSpy read(scene.app.get(), &mr::AppController::currentRunChanged);
+        QTRY_VERIFY(!read.isEmpty());
+        QTRY_COMPARE(update->downloadPhase(), QStringLiteral("ready"));
+        update->setHashSliceBytes(4096);
+        update->install();
+        QVERIFY(update->verifyingInstaller());
+        // Queue an older IDLE reply, then invalidate it without losing the pipe.
+        scene.app->refreshStatus();
+        scene.backend->holdCurrentRun = hold;
+        scene.backend->failCurrentRun = !hold;
+        Q_EMIT scene.backend->liveEvent({{QStringLiteral("kind"), QStringLiteral("run_state_changed")},
+                                         {QStringLiteral("state"), QStringLiteral("MENTOR_MATCHED")}});
+        QTRY_VERIFY(!update->verifyingInstaller());
+        QVERIFY(!update->installProblem().isEmpty());
+        QVERIFY(scene.events.isEmpty());
+
+        scene.backend->holdCurrentRun = false;
+        scene.backend->failCurrentRun = false;
+        read.clear();
+        scene.app->refreshStatus();
+        QTRY_VERIFY(!read.isEmpty());
+        update->install();
+        QTRY_COMPARE(scene.events, (QStringList{QStringLiteral("launch"), QStringLiteral("quit")}));
+    }
+
     void aPipeDropDuringTheChecksumStartsNothing()
     {
         Scene scene;

@@ -210,6 +210,13 @@ public sealed class CollectorException : Exception
     public static CollectorException BadRequest(UserText text, string? field = null) =>
         new(ErrorCodes.BadRequest, text, field: field);
 
+    /// <summary>请求编号对应不同内容或多种无法区分的旧拼写，不能安全地返回任一回执。</summary>
+    internal static CollectorException ReusedRequestId() => new(
+        ErrorCodes.IdempotencyConflict,
+        CollectorTexts.IdempotencyRequestReused(),
+        new Dictionary<string, object?> { ["conflict"] = "idempotency" },
+        field: "request_id");
+
     /// <summary>为已执行但响应已清理的请求构造错误，供调用者拒绝旧编号再次写入。</summary>
     /// <param name="requestId">已执行请求的编号，随错误详情返回。</param>
     internal static CollectorException ExpiredIdempotencyResponse(string requestId) => new(

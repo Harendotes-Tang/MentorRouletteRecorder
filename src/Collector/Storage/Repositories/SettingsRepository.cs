@@ -261,6 +261,7 @@ public sealed class SettingsRepository
         try
         {
             return (JsonSerializer.Deserialize<BaselineAuditEntry[]>(json) ?? Array.Empty<BaselineAuditEntry>())
+                .Where(entry => entry is not null)
                 .Select(entry => entry with { Region = region }).ToArray();
         }
         catch (JsonException)

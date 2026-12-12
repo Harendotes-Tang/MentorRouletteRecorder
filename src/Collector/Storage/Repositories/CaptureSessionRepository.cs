@@ -145,6 +145,16 @@ public sealed class CaptureSessionRepository
         return command.ExecuteNonQuery();
     }
 
+    /// <summary>在调用方的事务内确认指定会话已有结束时间。缺少会话记录时返回 false。</summary>
+    internal bool IsClosed(string captureSessionId, SqliteTransaction transaction)
+    {
+        using var command = _database.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM capture_sessions WHERE capture_session_id = $id AND ended_at_utc IS NOT NULL;";
+        command.Parameters.AddWithValue("$id", captureSessionId);
+        return command.ExecuteScalar() is not null;
+    }
+
     /// <summary>Lists sessions that were never closed, oldest first.</summary>
     /// <param name="transaction">Enclosing transaction, or null.</param>
     public IReadOnlyList<CaptureSession> ListOpen(SqliteTransaction? transaction)

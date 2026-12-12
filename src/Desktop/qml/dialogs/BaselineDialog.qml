@@ -76,6 +76,23 @@ MotionDialog {
         : qsTr("软件中已有 %1 次通关计入进度，总进度为：%2 + %1 = %3。如果按游戏内成就面板的总次数填写起始次数，请先减去这 %1 次，避免重复计算。")
               .arg(recordedCount, previewBaseline, previewBaseline + recordedCount)
 
+    // The guide follows the current profile even while a modal popup is open.
+    readonly property string owner: {
+        Theme.trackBindingDependency(Runtime.app.dashboard)
+        const region = Runtime.app.baselineRegion
+        return region + "/" + String(Runtime.app.achievementForRegion(region).profile_id || 0)
+    }
+    onOwnerChanged: {
+        if (!visible)
+            return
+        // The dashboard bindings can update in any order. Read the pair from
+        // the controller together and discard only the previous owner's draft.
+        baselineText = String(Runtime.app.baselineCount)
+        goalText = String(Runtime.app.goalCount)
+        errorText = ""
+        edited = false
+    }
+
     function openDialog(fromSettings) {
         reopened = fromSettings === true
         edited = false

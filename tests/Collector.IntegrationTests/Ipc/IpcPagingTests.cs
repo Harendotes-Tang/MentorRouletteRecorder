@@ -1,6 +1,9 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Ipc;
+using MentorRecorder.Collector.Storage;
+using MentorRecorder.Collector.Storage.Mutations;
+using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.IntegrationTests;
 
@@ -26,6 +29,41 @@ public sealed class IpcPagingTests
         var changed = (await client.SendAsync("GetDungeonStats", Page(2, 1))).Require();
         Assert.Equal(3, changed["distinct_count"]!.GetValue<int>());
         Assert.NotEqual(snapshot, changed["snapshot_id"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("GetDungeonStats", "content_id", 900001, 900002)]
+    [InlineData("GetJobStats", "job_id", 19, 20)]
+    public async Task RankingPagesFollowACommitFromAnotherConnection(
+        string messageType, string idField, int firstId, int secondId)
+    {
+        await using var fixture = ServerFixture.Start(host =>
+        {
+            host.Mutations.CreateManualRun(PipeServerTests.ManualRun(0));
+            host.Mutations.CreateManualRun(PipeServerTests.ManualRun(1) with { JobId = 20 });
+        });
+        await using var client = await fixture.ConnectAsync();
+        var first = (await client.SendAsync(messageType, Page(1, 1))).Require();
+        var second = (await client.SendAsync(messageType, Page(2, 1))).Require();
+        Assert.Equal(firstId, Assert.Single(first["items"]!.AsArray())![idField]!.GetValue<int>());
+        Assert.Equal(secondId, Assert.Single(second["items"]!.AsArray())![idField]!.GetValue<int>());
+        var snapshot = first["snapshot_id"]!.GetValue<string>();
+        Assert.Equal(snapshot, second["snapshot_id"]!.GetValue<string>());
+
+        var clock = fixture.Host.Clock;
+        using (var writer = SqliteDatabase.Open(fixture.DatabasePath, clock))
+        {
+            var mutations = new RunMutationService(writer, new SettingsRepository(writer, clock), clock);
+            mutations.CreateManualRun(PipeServerTests.ManualRun(4) with { JobId = 20 });
+        }
+
+        var changed = (await client.SendAsync(messageType, Page(2, 1))).Require();
+        Assert.Equal(firstId, Assert.Single(changed["items"]!.AsArray())![idField]!.GetValue<int>());
+        Assert.NotEqual(snapshot, changed["snapshot_id"]!.GetValue<string>());
+        var all = (await client.SendAsync(messageType, Page(1, 200))).Require();
+        Assert.Null(all["snapshot_id"]);
+        Assert.Equal(2, all["items"]!.AsArray().Count);
+        Assert.Equal(secondId, all["items"]![0]![idField]!.GetValue<int>());
     }
 
     [Fact]
@@ -131,6 +169,7 @@ public sealed class IpcPagingTests
         Assert.Equal("QueryRuns", refused.MessageType);
         Assert.Equal(ErrorCodes.Internal, refused.ErrorCode);
         Assert.Contains("4 MiB", refused.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal("ipc.response_too_large", refused.Payload["message_ref"]!["key"]!.GetValue<string>());
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var page = 1; page <= 4; page++)

@@ -63,7 +63,13 @@ internal static class CommunityTestData
     internal sealed class TestProtector : ISecretProtector
     {
         public byte[] Protect(byte[] plaintext) => plaintext.Select(value => (byte)(value ^ 0x42)).ToArray();
-        public byte[] Unprotect(byte[] ciphertext) => Protect(ciphertext);
+        internal Action? OnRead { get; set; }
+
+        public byte[] Unprotect(byte[] ciphertext)
+        {
+            OnRead?.Invoke();
+            return Protect(ciphertext);
+        }
     }
 
     internal sealed class TestTime : TimeProvider

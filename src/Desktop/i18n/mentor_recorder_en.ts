@@ -13910,6 +13910,30 @@ Turning this off excludes the clear from achievement progress, but the run still
 <context>
     <name>SettingsGeneralTab</name>
     <message>
+        <source>游戏录屏</source>
+        <translation>Game recording</translation>
+    </message>
+    <message>
+        <source>NVIDIA 即时回放兼容模式</source>
+        <translation>NVIDIA Instant Replay compatibility</translation>
+    </message>
+    <message>
+        <source>同时有 NVIDIA 独显和可用核显时，优先用核显显示本软件，减少误录。重启软件后生效，无法保证回放选中游戏。</source>
+        <translation>If both an NVIDIA GPU and integrated graphics are available, this app prefers integrated graphics to reduce accidental recordings. Restart the app to apply. Instant Replay may still select the wrong window.</translation>
+    </message>
+    <message>
+        <source>录屏时隐藏统计浮窗</source>
+        <translation>Hide the statistics overlay in recordings</translation>
+    </message>
+    <message>
+        <source>未能更改浮窗的录屏设置，请检查实际录制画面。</source>
+        <translation>Could not change the overlay recording setting. Check the recorded video.</translation>
+    </message>
+    <message>
+        <source>仅对支持此功能的录屏工具生效，也可能影响截图和屏幕共享。</source>
+        <translation>Only works with supported recorders. May also affect screenshots and screen sharing.</translation>
+    </message>
+    <message>
         <source>自动记录</source>
         <translation>Automatic recording</translation>
     </message>
@@ -14577,6 +14601,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
 </context>
 <context>
     <name>StatisticsFloatingWindow</name>
+    <message>
+        <source>浮窗录屏设置失败</source>
+        <translation>Capture setting failed</translation>
+    </message>
     <message>
         <source>导随统计浮窗</source>
         <translation>Mentor stats overlay</translation>

@@ -97,8 +97,9 @@ ColumnLayout {
         return ""
     }
     function dateLabel(run) {
-        if (run.matched_at_utc)
-            return Runtime.fmt.localDateTime(run.matched_at_utc)
+        const played = Runtime.fmt.playedAtUtc(run)
+        if (played)
+            return Runtime.fmt.localDateTime(played)
         const source = run.import_metadata || ({})
         if (source.source_recorded_at_utc)
             return qsTr("原站记录时间：%1").arg(Runtime.fmt.localDateTime(source.source_recorded_at_utc))

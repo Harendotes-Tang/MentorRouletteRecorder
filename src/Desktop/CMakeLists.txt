@@ -163,12 +163,14 @@ if(WIN32)
     # per-user Named Pipe name. No other process is opened.
     target_link_libraries(MentorRecorderDesktopLib PUBLIC advapi32)
     # dwmapi: DwmSetWindowAttribute rounds the frameless window's corners on Windows 11.
-    target_link_libraries(MentorRecorderDesktopLib PUBLIC dwmapi)
+    target_link_libraries(MentorRecorderDesktopLib PUBLIC dwmapi PRIVATE dxgi Qt6::GuiPrivate)
 endif()
 
 set(MR_CPP_SOURCES
     cpp/BundledFonts.cpp
     cpp/BundledFonts.h
+    cpp/ReplayGraphics.cpp
+    cpp/ReplayGraphics.h
     cpp/AutomaticRecordingController.cpp
     cpp/AutomaticRecordingController.h
     cpp/GameSelectionController.cpp
@@ -290,8 +292,10 @@ set(MR_CPP_SOURCES
     cpp/SpeechAudioFile.h
     cpp/SpeechController.cpp
     cpp/SpeechController.h
+    cpp/SpeechTarget.h
     cpp/SpeechPlayer.cpp
     cpp/SpeechPlayer.h
+    cpp/RunStatistics.h
     cpp/StatsModels.cpp
     cpp/StatsModels.h
     cpp/TrayController.cpp

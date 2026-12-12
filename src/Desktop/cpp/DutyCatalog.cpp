@@ -18,6 +18,10 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcDuties, "mr.duties")
 
+// Collector DutyCatalog.UnknownFallbackOrder. TC also borrows missing party
+// sizes from the other catalogues, so the same order is used when loading.
+const QStringList regionOrder{QStringLiteral("CN"), QStringLiteral("GLOBAL"), QStringLiteral("TC")};
+
 /// A GLOBAL duty name as a player may write it, the Collector's SameGlobalName: letter case
 /// and surrounding spaces ignored, an en dash read as a hyphen.
 QString looseGlobalName(const QString &name)
@@ -99,9 +103,7 @@ void DutyCatalog::load()
 {
     const QDir directory(QStringLiteral(":/data/duties"));
     const QStringList names = directory.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
-    // TC last: its rows borrow a party size from the regions that carry one
-    // (loadRegion), so those are loaded first.
-    for (const QString &wanted : {QStringLiteral("CN"), QStringLiteral("GLOBAL"), QStringLiteral("TC")}) {
+    for (const QString &wanted : regionOrder) {
         for (const QString &name : names) {
             if (name.section(QLatin1Char('.'), 0, 0).toUpper() == wanted)
                 loadRegion(directory.filePath(name), wanted);
@@ -339,7 +341,7 @@ bool DutyCatalog::isExtremeTrial(const QVariant &contentId, const QString &regio
     const double numericId = contentId.toDouble();
     if (!std::isfinite(numericId))
         return false;
-    const QVariantMap duty = lookup(contentId, region);
+    const QVariantMap duty = rankingDuty(contentId, -1, region);
     if (duty.isEmpty() || duty.value(QStringLiteral("content_id")).toDouble() != numericId
         || duty.value(QStringLiteral("duty_category")).toString() != QString::fromUtf8("讨伐歼灭战"))
         return false;
@@ -370,6 +372,21 @@ QVariantMap DutyCatalog::lookup(const QVariant &contentId, const QString &region
     bool ok = false;
     const qint64 key = contentId.toLongLong(&ok);
     return ok ? data.byContentId.value(key) : QVariantMap();
+}
+
+QVariantMap DutyCatalog::rankingDuty(const QVariant &contentId, int territoryId, const QString &region) const
+{
+    const auto find = [&](const QString &owner) {
+        return contentId.isNull() ? lookupByTerritory(territoryId, owner) : lookup(contentId, owner);
+    };
+    if (region != QLatin1String("UNKNOWN"))
+        return find(region);
+    for (const auto &owner : regionOrder) {
+        const auto row = find(owner);
+        if (!row.isEmpty())
+            return row;
+    }
+    return {};
 }
 
 QVariantMap DutyCatalog::findByName(const QString &name, const QString &region) const
@@ -428,6 +445,25 @@ QVariantMap DutyCatalog::lookupByTerritory(const QVariant &territoryId, const QS
 
 QVariantMap DutyCatalog::uniqueDutyForTerritory(int territoryId, const QString &region) const
 {
+    if (region == QLatin1String("UNKNOWN")) {
+        // A regional table may have no mapping. Every table that does have
+        // one must identify the same, single duty (FindUniqueByTerritory).
+        QVariantMap agreed;
+        for (const auto &owner : regionOrder) {
+            const auto &zones = catalogue(owner).byTerritoryId;
+            const auto rows = zones.constFind(territoryId);
+            if (rows == zones.cend())
+                continue;
+            if (rows->size() != 1)
+                return {};
+            const auto &row = rows->first();
+            if (agreed.isEmpty())
+                agreed = row;
+            else if (agreed.value(QStringLiteral("content_id")) != row.value(QStringLiteral("content_id")))
+                return {};
+        }
+        return agreed;
+    }
     const auto &duties = catalogue(region).byTerritoryId;
     const auto found = duties.constFind(territoryId);
     return found != duties.cend() && found->size() == 1 ? found->first() : QVariantMap{};

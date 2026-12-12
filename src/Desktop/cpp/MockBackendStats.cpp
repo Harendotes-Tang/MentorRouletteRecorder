@@ -654,8 +654,14 @@ QJsonObject MockBackend::queryRunsPayload(const QJsonObject &payload) const
 
     QJsonArray items;
     const qint64 first = static_cast<qint64>(page - 1) * pageSize;
-    for (qint64 i = first; i < qMin(static_cast<qint64>(total), first + pageSize); ++i)
-        items.append(rows.at(static_cast<int>(i)));
+    for (qint64 i = first; i < qMin(static_cast<qint64>(total), first + pageSize); ++i) {
+        auto run = rows.at(static_cast<int>(i));
+        // Older fixtures omit the region. Return the same owner used when
+        // filtering and grouping these runs without changing the stored fixture.
+        if (!run.contains(QStringLiteral("region")))
+            run.insert(QStringLiteral("region"), runRegion(run));
+        items.append(run);
+    }
 
     QJsonObject pageInfo;
     pageInfo.insert(QStringLiteral("page"), page);
@@ -1015,6 +1021,7 @@ QJsonArray MockBackend::dungeonStats(const QJsonObject &filter) const
         QJsonValue category;
         QString nameUpdatedAt;
         QJsonValue latestCategory;
+        QSet<QString> completedCategories;
         QString latestUpdatedAt;
         bool hasLatestRow = false;
         QString lastSeen;
@@ -1048,12 +1055,14 @@ QJsonArray MockBackend::dungeonStats(const QJsonObject &filter) const
         Group &group = groups[indexOf.value(key)];
         accumulate(group.aggregate, run);
 
-        // Prefer the category of the most recent named run, matching the Collector.
+        // Only duties with no completions use the most recent named run's category.
         // If every name is missing, retain the latest identified row's category fact.
         // A row without a duty identity is 未知副本 regardless of its free text.
         const QString name = run.value(QStringLiteral("duty_name")).toString();
         const QString updated = run.value(QStringLiteral("updated_at_utc")).toString();
         const bool identified = contentId >= 0 || zone >= 0;
+        if (identified && run.value(QStringLiteral("result")).toString() == QLatin1String("COMPLETED"))
+            group.completedCategories.insert(mr::DutyCatalog::shared()->displayedCategory(run.toVariantMap()));
         if (identified && (!group.hasLatestRow || updated > group.latestUpdatedAt)) {
             group.latestCategory = mr::DutyCatalog::shared()->displayedCategory(run.toVariantMap());
             group.latestUpdatedAt = updated;
@@ -1091,8 +1100,14 @@ QJsonArray MockBackend::dungeonStats(const QJsonObject &filter) const
         else
             row.insert(QStringLiteral("duty_name"),
                        !mappedName.isEmpty() ? mappedName : QString::fromUtf8("未知副本"));
-        const QJsonValue category = group.name.isEmpty() ? group.latestCategory : group.category;
-        if (category.isString() && !category.toString().isEmpty())
+        auto categories = group.completedCategories;
+        if (categories.remove(QString()))
+            categories.insert(mappedCategory);
+        const QJsonValue category = categories.isEmpty()
+            ? (group.name.isEmpty() ? group.latestCategory : group.category) : QJsonValue(*categories.cbegin());
+        if (categories.size() > 1)
+            row.insert(QStringLiteral("duty_category"), QJsonValue::Null);
+        else if (category.isString() && !category.toString().isEmpty())
             row.insert(QStringLiteral("duty_category"), category);
         else
             row.insert(QStringLiteral("duty_category"),

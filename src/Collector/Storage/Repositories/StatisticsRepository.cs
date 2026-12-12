@@ -59,13 +59,17 @@ public sealed class StatisticsRepository
     public DashboardStatistics GetDashboard(
         RunFilter? filter = null, TrendGranularity granularity = TrendGranularity.Day,
         TimeZoneInfo? trendTimeZone = null) =>
-        // All four reads happen under one hold of the database gate; taken separately they
-        // could straddle a capture commit and describe different databases (review finding
-        // L-17). The gate is re-entrant, so the reads below keep gating themselves as well.
-        _database.Read(_ => BuildDashboard(filter, granularity, trendTimeZone));
+        _database.ReadConsistent((view, transaction) =>
+        {
+            // Runs, trend, profiles and settings must all see the same capture commit. Bind
+            // the dependent repositories to the reader too, so none takes the writer gate.
+            var statistics = ReferenceEquals(view, _database) ? this
+                : new StatisticsRepository(view, new SettingsRepository(view, _clock), _jobs, _duties, _clock);
+            return statistics.BuildDashboard(filter, granularity, trendTimeZone, transaction);
+        });
 
     private DashboardStatistics BuildDashboard(
-        RunFilter? filter, TrendGranularity granularity, TimeZoneInfo? trendTimeZone)
+        RunFilter? filter, TrendGranularity granularity, TimeZoneInfo? trendTimeZone, SqliteTransaction transaction)
     {
         var rows = LoadRows(filter);
         var breakdown = BuildBreakdown(rows);
@@ -79,10 +83,8 @@ public sealed class StatisticsRepository
         var joinedInProgress = rows.Count(JoinedInProgress);
         var entryKnown = rows.Count(row => IsAttempt(row) && row.JoinedInProgress is not null);
 
-        // Still under GetDashboard's one hold of the database gate: these reads gate themselves
-        // too (see SettingsRepository.GetAchievementSettings), and re-enter it at once.
-        var profiles = GetProfiles();
-        var achievements = GetAchievements(filter?.Region, profiles);
+        var profiles = GetProfiles(transaction);
+        var achievements = GetAchievements(filter?.Region, profiles, transaction);
         var achievement = achievements.Single(value => value.Region == (filter?.Region ?? Region.Cn));
         // A listing narrowed to one character shows that character's progress; any other listing
         // shows the progress of the region's current profile.
@@ -115,7 +117,7 @@ public sealed class StatisticsRepository
             rows.Count(row => row.PendingReview && !row.ImportedHistory),
             GetTrend(filter, granularity, trendTimeZone),
             joinedInProgress,
-            Ratio(joinedInProgress, entryKnown), achievements, profiles, GetIdentities());
+            Ratio(joinedInProgress, entryKnown), achievements, profiles, GetIdentities(transaction));
     }
 
     /// <summary>
@@ -123,12 +125,12 @@ public sealed class StatisticsRepository
     /// region's for a player with one character.
     /// </summary>
     private IReadOnlyList<RegionalAchievementStatistics> GetAchievements(
-        Region? selected, IReadOnlyList<CharacterProfileStatistics> profiles)
+        Region? selected, IReadOnlyList<CharacterProfileStatistics> profiles, SqliteTransaction transaction)
     {
         var regions = selected is { } region ? new[] { region } : _settings.GetAchievementRegions();
         var unassigned = CountGrouped(
             "SELECT region, COUNT(*) FROM mentor_runs WHERE soft_deleted = 0 AND profile_id IS NULL GROUP BY region;");
-        var identification = IdentificationEnabled();
+        var identification = IdentificationEnabled(transaction);
         return regions.Select(owner =>
         {
             var mode = CharacterIdentification.ModeFor(owner, identification);
@@ -144,7 +146,7 @@ public sealed class StatisticsRepository
             }
 
             // A region nobody has recorded or set anything for is shown with the defaults.
-            var settings = _settings.GetAchievementSettings(region: owner);
+            var settings = _settings.GetAchievementSettings(transaction, owner);
             return new RegionalAchievementStatistics(owner, settings.GoalCount, settings.BaselineCompletedCount,
                 settings.BaselineCompletedCount, Math.Max(settings.GoalCount - settings.BaselineCompletedCount, 0),
                 0, null, 0, unassignedCount, mode);
@@ -155,11 +157,11 @@ public sealed class StatisticsRepository
     /// <c>capture.character_identification_enabled</c> as it stands; on when it was never written
     /// or cannot be read, like every other reader of it.
     /// </summary>
-    private bool IdentificationEnabled()
+    private bool IdentificationEnabled(SqliteTransaction transaction)
     {
         try
         {
-            return _settings.GetSetting(CharacterIdentification.EnabledSetting) is not { } raw ||
+            return _settings.GetSetting(CharacterIdentification.EnabledSetting, transaction) is not { } raw ||
                    !string.Equals(raw.Trim(), "false", StringComparison.Ordinal);
         }
         catch (CollectorException)
@@ -172,10 +174,12 @@ public sealed class StatisticsRepository
     /// Unbound characters and characters awaiting confirmation for an upgraded profile, with
     /// their unowned runs. Upgraded-profile registration precedes ordinary questions.
     /// </summary>
-    public IReadOnlyList<CharacterIdentityStatistics> GetIdentities() => _database.Read(_ =>
+    public IReadOnlyList<CharacterIdentityStatistics> GetIdentities() => _database.Read(_ => GetIdentities(null));
+
+    private IReadOnlyList<CharacterIdentityStatistics> GetIdentities(SqliteTransaction? transaction)
     {
-        var runs = _settings.Identities.CountUnassignedRuns();
-        return (IReadOnlyList<CharacterIdentityStatistics>)_settings.Identities.List()
+        var runs = _settings.Identities.CountUnassignedRuns(transaction);
+        return _settings.Identities.List(transaction)
             .Where(identity => identity.State != CharacterIdentityState.Bound || identity.RegistrationProfileId is not null)
             .OrderBy(identity => identity.Region == Region.Cn ? 0 : identity.Region == Region.Tc ? 1 : 2)
             .ThenBy(identity => identity.Region)
@@ -185,14 +189,16 @@ public sealed class StatisticsRepository
             .Select(identity => new CharacterIdentityStatistics(
                 identity, runs.TryGetValue(identity.IdentityId, out var count) ? count : 0))
             .ToArray();
-    });
+    }
 
     /// <summary>
     /// Every character profile with its progress: the profile's baseline plus every confirmed,
     /// contributing completion that belongs to it, whenever it ended
     /// (docs/statistics-definitions.md). A run assigned to no profile counts for none.
     /// </summary>
-    public IReadOnlyList<CharacterProfileStatistics> GetProfiles() => _database.Read(_ =>
+    public IReadOnlyList<CharacterProfileStatistics> GetProfiles() => _database.Read(_ => GetProfiles(null));
+
+    private IReadOnlyList<CharacterProfileStatistics> GetProfiles(SqliteTransaction? transaction)
     {
         var filter = RunFilterSql.Build(RunFilter.Empty, forStatistics: true);
         var completed = CountGrouped(
@@ -202,8 +208,8 @@ public sealed class StatisticsRepository
         var runs = CountGrouped(
             "SELECT profile_id, COUNT(*) FROM mentor_runs WHERE soft_deleted = 0 AND profile_id IS NOT NULL "
             + "GROUP BY profile_id;");
-        var identities = _settings.Identities.CountByProfile();
-        return (IReadOnlyList<CharacterProfileStatistics>)_settings.Profiles.List().Select(profile =>
+        var identities = _settings.Identities.CountByProfile(transaction);
+        return _settings.Profiles.List(transaction).Select(profile =>
         {
             var key = profile.ProfileId.ToString(CultureInfo.InvariantCulture);
             var count = completed.TryGetValue(key, out var done) ? done : 0;
@@ -214,7 +220,7 @@ public sealed class StatisticsRepository
                 runs.TryGetValue(key, out var all) ? (int)Math.Min(all, int.MaxValue) : 0,
                 identities.TryGetValue(profile.ProfileId, out var bound) ? bound : 0);
         }).ToArray();
-    });
+    }
 
     private Dictionary<string, long> CountGrouped(string sql, RunFilterSql.Fragment? filter = null)
     {
@@ -465,14 +471,16 @@ public sealed class StatisticsRepository
     /// twice.
     /// </summary>
     /// <param name="filter">Listing filter; null means no constraint.</param>
-    public IReadOnlyList<DungeonStatisticsRow> GetDungeonStats(RunFilter? filter = null)
+    public IReadOnlyList<DungeonStatisticsRow> GetDungeonStats(RunFilter? filter = null) =>
+        GetDungeonStats(filter, DisplayTimeZone.Current);
+
+    internal IReadOnlyList<DungeonStatisticsRow> GetDungeonStats(RunFilter? filter, TimeZoneInfo displayZone)
     {
-        return LoadRows(filter)
+        return LoadRankingRows(filter, displayZone)
             .GroupBy(DutyKey)
             .Select(group =>
             {
                 var attempts = group.Count(IsAttempt);
-                var completed = group.Count(row => row.Result == RunResult.Completed);
                 // The (null, null) group has no duty identity, so no run in it names the row: it is 未知副本 whatever an
                 // imported row's free text says (statistics-definitions §10; re-review 2026-10-20, RV2-4).
                 var unidentified = group.Key.ContentId is null && group.Key.TerritoryId is null;
@@ -484,12 +492,25 @@ public sealed class StatisticsRepository
                 var mapped = group.Key.ContentId is { } contentId
                     ? _duties.Find(contentId, region)
                     : _duties.FindByTerritory(group.Key.TerritoryId, region);
-                // Category facts need not have a recorded display name. Preserve a custom
-                // category even when the name is supplied by the reference catalogue.
-                var categoryRow = recent ?? group.OrderByDescending(row => row.UpdatedAtUtc).First();
-                var category = unidentified ? null
-                    : _duties.Categories.Resolve(categoryRow.DutyCategory,
-                        categoryRow.ContentId, categoryRow.TerritoryId, categoryRow.Region) ?? mapped?.DutyCategory;
+                // The chart counts clears. Only a category shared by all of them
+                // describes this row; a mixed row needs per-run classification.
+                string? CategoryOf(StatRow row) => _duties.Categories.Resolve(
+                    row.DutyCategory, row.ContentId, row.TerritoryId, row.Region) ?? mapped?.DutyCategory;
+
+                var completed = 0;
+                string? category = null;
+                foreach (var row in group)
+                {
+                    if (row.Result != RunResult.Completed) continue;
+                    ++completed;
+                    if (unidentified) continue;
+                    if (completed == 1)
+                        category = CategoryOf(row);
+                    else if (category is not null && category != CategoryOf(row))
+                        category = null;
+                }
+                if (completed == 0 && !unidentified)
+                    category = CategoryOf(recent ?? group.OrderByDescending(row => row.UpdatedAtUtc).First());
                 return new DungeonStatisticsRow(
                     group.Key.ContentId,
                     recent?.DutyName ?? mapped?.LocalizedName ?? DutyCatalog.UnknownDutyName,
@@ -534,9 +555,12 @@ public sealed class StatisticsRepository
     }
 
     /// <summary>Aggregates by job id, keeping null as a visible unknown group.</summary>
-    public IReadOnlyList<JobStatisticsRow> GetJobStats(RunFilter? filter = null)
+    public IReadOnlyList<JobStatisticsRow> GetJobStats(RunFilter? filter = null) =>
+        GetJobStats(filter, DisplayTimeZone.Current);
+
+    internal IReadOnlyList<JobStatisticsRow> GetJobStats(RunFilter? filter, TimeZoneInfo displayZone)
     {
-        return LoadRows(filter)
+        return LoadRankingRows(filter, displayZone)
             .GroupBy(row => row.JobId)
             .Select(group =>
             {
@@ -558,12 +582,15 @@ public sealed class StatisticsRepository
             .ToArray();
     }
 
-    private IReadOnlyList<StatRow> LoadRows(RunFilter? filter)
+    private IReadOnlyList<StatRow> LoadRankingRows(RunFilter? filter, TimeZoneInfo displayZone) =>
+        _database.ReadConsistent((view, _) => LoadRows(filter, view), displayZone);
+
+    private IReadOnlyList<StatRow> LoadRows(RunFilter? filter, SqliteDatabase? view = null)
     {
         var fragment = RunFilterSql.Build(filter, forStatistics: true, _duties);
-        return _database.Read(_ =>
+        return (view ?? _database).Read(connection =>
         {
-            using var command = _database.CreateCommand();
+            using var command = connection.CreateCommand();
             command.CommandText =
                 "SELECT content_id, job_id, duty_name, duty_category, entered_at_utc, ended_at_utc, " +
                 "duration_ms, result, detection_confidence, contributes_to_goal, manually_corrected, " +

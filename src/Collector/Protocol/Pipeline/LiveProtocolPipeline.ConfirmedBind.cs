@@ -289,7 +289,6 @@ public sealed partial class LiveProtocolPipeline
             _popWatchSince = oldest.ObservedAtUtc;
         }
 
-        var now = LifecycleMono();
         foreach (var entry in waited)
         {
             try
@@ -297,10 +296,7 @@ public sealed partial class LiveProtocolPipeline
                 switch (entry.Kind)
                 {
                     case CardWaitKind.Message when entry.Message is { } message:
-                        var parsedBefore = parser.GetParserStats().ParseOk;
-                        ParseAndPublish(parser, message, replayed: now - message.Mono > FreshMatchAge,
-                            partialCombatHistory: true);
-                        NoteProfileConnection(message, parsedBefore, parser.GetParserStats().ParseOk);
+                        ParseAndPublish(parser, message, replayed: true);
                         break;
                     case CardWaitKind.EventsDropped:
                         ForgetDutyClearExit();

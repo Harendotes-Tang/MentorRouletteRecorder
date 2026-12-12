@@ -479,16 +479,33 @@ internal static class RunImportCandidateNormalizer
         return string.Format(CultureInfo.InvariantCulture, "{0:D4}-{1:D2}-{2:D2}", Part(1), Part(2), Part(3));
     }
 
+    // For comparison only. Keep stored facts and historical fingerprints unchanged.
+    internal static int? DutyIdentity(int? content, int? territory, Region region) =>
+        content ?? DutyCatalog.Default.FindUniqueByTerritory(territory, region)?.ContentId;
+
     /// <summary>Captured identity and audit counters are excluded; conflicting personal facts are retained.</summary>
     public static bool SameProvidedFacts(ImportCandidate incoming, MentorRun local)
     {
-        var importedFacts = FactValues(incoming.Run!);
+        var run = incoming.Run!;
+        var importedFacts = FactValues(run);
         var localFacts = FactValues(local);
+        // Native CSV has no territory column. Its blank content_id still agrees with
+        // a territory-only run, even when the normalizer inferred an id from the name.
+        if (incoming.ComparedFields.Contains("content_id") && run.ContentId != local.ContentId)
+        {
+            var supplied = Int(incoming.Input, "content_id");
+            if (supplied == local.ContentId) importedFacts["content_id"] = supplied;
+            else
+            {
+                importedFacts["content_id"] = DutyIdentity(supplied, Int(incoming.Input, "territory_id"), run.Region);
+                localFacts["content_id"] = DutyIdentity(local.ContentId, local.TerritoryId, local.Region);
+            }
+        }
         // Comparison includes explicit optional facts even when the historical fingerprint
         // omitted their keys. Keep FactValues unchanged so old import identities still match.
-        importedFacts["mentor_confirmed"] = incoming.Run!.ImportMetadata?.MentorConfirmed;
+        importedFacts["mentor_confirmed"] = run.ImportMetadata?.MentorConfirmed;
         localFacts["mentor_confirmed"] = local.ImportMetadata?.MentorConfirmed;
-        importedFacts["joined_in_progress"] = incoming.Run.JoinedInProgress;
+        importedFacts["joined_in_progress"] = run.JoinedInProgress;
         localFacts["joined_in_progress"] = local.JoinedInProgress;
         // A note is stored as typed but read back trimmed, so surrounding whitespace is no difference
         // (audit 2026-11-20, H2-1). The fingerprint in FactValues stays as it was.

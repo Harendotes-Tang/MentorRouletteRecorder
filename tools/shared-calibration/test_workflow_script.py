@@ -331,7 +331,7 @@ class WorkflowScriptTests(unittest.TestCase):
             _, loaded, entries = community.load()
             self.assertEqual({}, entries)
             self.assertEqual(community.DAILY_LIMIT, loaded["issues"][str(number)]["result"]["reason"])
-            self.assertEqual(community.receipt_marker(number, digest, "2026-11-19"), community.bot_comment_header(comments[-1]))
+            self.assertEqual(community.receipt_marker(number, digest, 2), community.bot_comment_header(comments[-1]))
             self.assertEqual(2, len(comments))
 
             issue.update(title="Try again", updated_at="2026-11-21T00:00:00Z")
@@ -345,12 +345,33 @@ class WorkflowScriptTests(unittest.TestCase):
             self.assertEqual(previous_reads, event_reads)
             self.assertEqual(published_head, community.git("rev-parse", "HEAD"))
             self.assertEqual(3, len(comments))
-            self.assertEqual(community.receipt_marker(number, digest, "2026-11-20"), community.bot_comment_header(comments[-1]))
+            self.assertEqual(community.receipt_marker(number, digest, 3), community.bot_comment_header(comments[-1]))
             index, loaded, entries = community.load()
             self.assertEqual({identifier}, set(entries))
             self.assertEqual(1, index["generation"])
             self.assertEqual(tally | {"2026-11-20": 1}, loaded["daily"][str(author)])
             self.assertEqual([{"name": "community-published"}], issue["labels"])
+
+            # Reverting to the original body after a successful edit can now fail at the
+            # daily limit. Neither of the old success/failure receipts should mask it.
+            original_body = issue["body"]
+            issue["body"] = original_body.replace(json.dumps(draft["title"]), '"Second"')
+            self.assertNotEqual(original_body, issue["body"])
+            community.process(PUBLIC_REPO, number)
+            issue["body"] = original_body
+            comment_outage = True
+            with patch.object(community, "MAX_ACCOUNT_DAILY", 1), self.assertRaises(subprocess.CalledProcessError):
+                community.process(PUBLIC_REPO, number)
+            comment_outage = False
+            community.sweep(PUBLIC_REPO)
+            community.sweep(PUBLIC_REPO)
+            community.process(PUBLIC_REPO, number)
+            _, loaded, entries = community.load()
+            self.assertEqual("Second", entries[identifier]["title"])
+            self.assertEqual(5, len(comments))
+            self.assertEqual(community.receipt_marker(number, digest, 5), community.bot_comment_header(comments[-1]))
+            self.assertIn("tomorrow", comments[-1]["body"])
+            self.assertEqual(community.DAILY_LIMIT, loaded["issues"][str(number)]["result"]["reason"])
 
     def gh_calls(self) -> list:
         log = self.stub / "gh.log"

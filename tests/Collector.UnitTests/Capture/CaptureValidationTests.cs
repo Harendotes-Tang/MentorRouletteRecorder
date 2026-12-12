@@ -107,6 +107,48 @@ public sealed class CaptureValidationTests
         Until(controller, "state", "COMPLETED");
     }
 
+    private sealed class SwitchingAdapters : IAdapterProvider
+    {
+        public volatile bool Switched;
+        private readonly FakeAdapterProvider _first = new FakeAdapterProvider().Add("a", "A", addresses: "192.168.1.2");
+        private readonly FakeAdapterProvider _second = new FakeAdapterProvider().Add("b", "B", addresses: "192.168.2.2");
+        public IReadOnlyList<AdapterInfo> List() => (Switched ? _second : _first).List();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyAutomaticValidationFollowsANewAdapterAfterRestart(bool explicitAdapter)
+    {
+        using var db = new TestDatabase();
+        var source = new FakeCaptureSource();
+        var adapters = new SwitchingAdapters();
+        var game = Game();
+        var services = Services(() => Volatile.Read(ref game), source, (pid, _) => pid == 42 ? 1 : 0);
+        services = services with { Trace = services.Trace with
+        {
+            Adapters = new AdapterEnumerator(adapters, new FakeProcessTcpTable()
+                .With(42, "192.168.1.2").With(43, "192.168.2.2")),
+        } };
+        using var controller = new CaptureValidationController(db.Path, new(), services);
+        controller.Start(explicitAdapter ? "a" : null);
+        Until(controller, "reason", "WAITING_RESTART");
+        adapters.Switched = true;
+        Volatile.Write(ref game, Game(43));
+        if (explicitAdapter)
+        {
+            Until(controller, "reason", "WAITING_ADAPTER");
+            Assert.Equal(0, source.StartCount);
+        }
+        else
+        {
+            Until(controller, "state", "RECORDING");
+            Assert.Equal("b", source.LastOptions!.AdapterId);
+        }
+        controller.Stop();
+        Until(controller, "state", "COMPLETED");
+    }
+
     [Fact]
     public void CandidateIsRecheckedBeforeSourceStart()
     {

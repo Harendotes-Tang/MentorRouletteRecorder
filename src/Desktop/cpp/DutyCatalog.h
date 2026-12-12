@@ -55,6 +55,10 @@ public:
     /// versionForExpansion().
     Q_INVOKABLE QVariantMap lookup(const QVariant &contentId, const QString &region = QString()) const;
 
+    /// Statistics use Collector's CN, GLOBAL, TC fallback for UNKNOWN records.
+    /// A territory alone can supply a category without implying a duty identity.
+    QVariantMap rankingDuty(const QVariant &contentId, int territoryId, const QString &region) const;
+
     /// Exact region-specific name resolution: one identity, or one explicitly preferred
     /// identity among same-name rows. Other ambiguous names remain unresolved.
     /// Known regions never fall back to a different region; omitted/UNKNOWN retains legacy CN lookup.
@@ -73,6 +77,7 @@ public:
     Q_INVOKABLE QVariantMap lookupByTerritory(const QVariant &territoryId, const QString &region = QString()) const;
 
     /// Resolves a territory to an identity only when the region has exactly one enabled duty there.
+    /// For UNKNOWN all installed regions with a mapping must agree on that single identity.
     QVariantMap uniqueDutyForTerritory(int territoryId, const QString &region) const;
 
     /// 人数 group of a duty: 四人迷宫 4, 讨伐歼灭战 8, 团队任务 24, 行会令 and

@@ -70,6 +70,9 @@ public:
                            {QStringLiteral("run"), QJsonValue::Null},
                            {QStringLiteral("elapsed_ms"), QJsonValue::Null}};
     bool failCurrentRun = false;
+    bool holdCurrentRun = false;
+    QJsonObject checkAnswer;
+    QJsonObject capture;
     bool connected = true;
     int statusReads = 0;
     struct Sent {
@@ -110,7 +113,14 @@ public:
             answer = {{QStringLiteral("database_ready"), true}};
             if (!update.isEmpty())
                 answer.insert(QStringLiteral("update"), update);
+            if (!capture.isEmpty())
+                answer.insert(QStringLiteral("capture"), capture);
+        } else if (type == QLatin1String("CheckUpdateNow")) {
+            update = checkAnswer;
+            answer = {{QStringLiteral("update"), update}};
         } else if (type == QLatin1String("GetCurrentRun")) {
+            if (holdCurrentRun)
+                return reply;
             ok = !failCurrentRun;
             code = QStringLiteral("ERR_INTERNAL");
             answer = currentRun;

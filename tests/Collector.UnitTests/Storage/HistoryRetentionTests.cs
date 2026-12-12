@@ -534,6 +534,42 @@ public sealed class HistoryRetentionTests
     }
 
     [Fact]
+    public void MigrationPreviewYieldsWhenCaptureStartsWaitingDuringTheDestinationScan()
+    {
+        using var f = new Fixture();
+        var db = f.Db.Database;
+        var target = f.Db.CurrentProfile(Region.Tc);
+        var source = TestDatabase.Run() with { ProfileId = f.Db.CurrentProfile() };
+        f.Db.InsertWithFirstRevision(source, TestDatabase.Run(enteredAt: f.Db.Clock.UtcNow.AddDays(-1)) with
+        {
+            Region = Region.Tc, ProfileId = target,
+        });
+        BatchRunTarget[] selection = [new(source.RunId, source.Revision)];
+
+        // 仅在读取目标区服时启动写入，确保已通过来源记录的让步检查。
+        Thread? writer = null;
+        using var setup = db.CreateCommand();
+        setup.Connection!.CreateFunction("mr_wait_for_capture", () =>
+        {
+            writer ??= StartWaitingLiveCaptureWrite(db);
+            return 1L;
+        });
+        setup.CommandText = """
+            CREATE TEMP VIEW mentor_runs AS SELECT * FROM main.mentor_runs
+            WHERE CASE WHEN region = 'TC' THEN mr_wait_for_capture() ELSE 1 END;
+            """;
+        setup.ExecuteNonQuery();
+
+        var refusal = Assert.Throws<CollectorException>(() =>
+            f.Mutations.PreviewRunRegionMigration(selection, Region.Tc, target));
+        Assert.True(writer!.Join(TimeSpan.FromSeconds(10)));
+        Assert.Equal((ErrorCodes.DbBusy, true, "history.batch.yielded_to_recording"),
+            (refusal.Code, refusal.Retryable, refusal.Text?.Key));
+        Assert.Equal(0, CountRows(f, "ipc_idempotency"));
+        Assert.Equal(1, f.Mutations.PreviewRunRegionMigration(selection, Region.Tc, target).TargetCompletedCount);
+    }
+
+    [Fact]
     public void ALiveCaptureWriteWaitingBehindALongStagedBatchGetsTheGateWithinASecond()
     {
         using var f = new Fixture();
@@ -654,15 +690,21 @@ public sealed class HistoryRetentionTests
         Thread? writer = null;
         var answer = database.Read(_ =>
         {
-            writer = new Thread(() => database.RunLiveCaptureTransaction(_ => { })) { IsBackground = true };
-            writer.Start();
-            Assert.True(SpinWait.SpinUntil(() => database.IsLiveCaptureWaiting, TimeSpan.FromSeconds(10)));
-            Thread.Sleep(SqliteDatabase.LiveCaptureYieldAfterMs + 50);
+            writer = StartWaitingLiveCaptureWrite(database);
             return work();
         });
         Assert.True(writer!.Join(TimeSpan.FromSeconds(10)));
         Assert.False(database.IsLiveCaptureWaiting);
         return answer;
+    }
+
+    private static Thread StartWaitingLiveCaptureWrite(SqliteDatabase database)
+    {
+        var writer = new Thread(() => database.RunLiveCaptureTransaction(_ => { })) { IsBackground = true };
+        writer.Start();
+        Assert.True(SpinWait.SpinUntil(() => database.IsLiveCaptureWaiting, TimeSpan.FromSeconds(10)));
+        Thread.Sleep(SqliteDatabase.LiveCaptureYieldAfterMs + 50);
+        return writer;
     }
 
     private readonly Xunit.Abstractions.ITestOutputHelper _output;

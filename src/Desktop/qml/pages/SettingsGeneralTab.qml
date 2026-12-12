@@ -581,4 +581,28 @@ ColumnLayout {
             }
         }
     }
+
+    SettingsPanel {
+        visible: Qt.platform.os === "windows"
+        kicker: qsTr("游戏录屏")
+
+        SettingToggleRow {
+            objectName: "preferIntegratedGraphicsToggle"
+            label: qsTr("NVIDIA 即时回放兼容模式")
+            description: qsTr("同时有 NVIDIA 独显和可用核显时，优先用核显显示本软件，减少误录。重启软件后生效，无法保证回放选中游戏。")
+            checked: Runtime.settings.preferIntegratedGraphics
+            onToggled: function(value) { Runtime.settings.preferIntegratedGraphics = value }
+        }
+
+        SettingToggleRow {
+            objectName: "excludeStatisticsFromCaptureToggle"
+            showDivider: false
+            label: qsTr("录屏时隐藏统计浮窗")
+            description: Runtime.app.statisticsOverlay && Runtime.app.statisticsOverlay.captureExclusionFailed
+                ? qsTr("未能更改浮窗的录屏设置，请检查实际录制画面。")
+                : qsTr("仅对支持此功能的录屏工具生效，也可能影响截图和屏幕共享。")
+            checked: Runtime.settings.excludeStatisticsFromCapture
+            onToggled: function(value) { Runtime.settings.excludeStatisticsFromCapture = value }
+        }
+    }
 }

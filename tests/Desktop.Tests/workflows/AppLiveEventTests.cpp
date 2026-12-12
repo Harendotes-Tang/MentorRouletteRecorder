@@ -1,12 +1,16 @@
 #include "DesktopTestRunner.h"
 #include "TestCollectorGuard.h"
 #include "AppController.h"
+#include "AppSettings.h"
 #include "IBackend.h"
+#include "RunListModel.h"
 #include "TtsService.h"
 #include <QGuiApplication>
 #include <QHash>
 #include <QList>
 #include <QPointer>
+#include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 
 namespace {
@@ -16,16 +20,25 @@ public:
     QHash<QString, int> calls;
     /// GetCurrentRun replies, for a test that answers them itself.
     QList<QPointer<mr::BackendReply>> currentRunReads;
+    QList<QPointer<mr::BackendReply>> statusReads;
+    QList<QPointer<mr::BackendReply>> reflectionReads;
+    QStringList dashboardRegions;
     bool connected = true;
     QString backendName() const override { return QStringLiteral("mock"); }
     bool isConnected() const override { return connected; }
-    mr::BackendReply *request(const QString &type, const QJsonObject & = {}) override
+    mr::BackendReply *request(const QString &type, const QJsonObject &payload = {}) override
     {
         ++calls[type];
         // Pending replies isolate event routing from asynchronous reply effects.
         auto *reply = new mr::BackendReply(QString::number(calls[type]), type, this);
         if (type == QLatin1String("GetCurrentRun"))
             currentRunReads.append(reply);
+        else if (type == QLatin1String("GetStatus"))
+            statusReads.append(reply);
+        else if (type == QLatin1String("GetReflectionSummary"))
+            reflectionReads.append(reply);
+        else if (type == QLatin1String("GetDashboardStats"))
+            dashboardRegions.append(payload.value("filter").toObject().value("region").toString());
         return reply;
     }
     void send(qint64 sequence, const QString &id = {})
@@ -44,6 +57,127 @@ class AppLiveEventTests final : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    void reconnectToAnotherDatabaseReplacesTheReflectionSummary()
+    {
+        EventBackend backend;
+        mr::AppController app(&backend, nullptr, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        QVERIFY(!backend.statusReads.isEmpty());
+        backend.statusReads.last()->succeed({{"database_path", "first.db"}});
+        QCOMPARE(backend.reflectionReads.size(), 1); // first identity needs no extra read
+        backend.reflectionReads.last()->succeed({{"total", 1}});
+        QCOMPARE(app.reflectionSummary().value("total").toInt(), 1);
+
+        backend.connection(false);
+        backend.connection(true);
+        QCOMPARE(backend.reflectionReads.size(), 2);
+        const auto beforeIdentity = backend.reflectionReads.last();
+        QSignalSpy changes(&app, &mr::AppController::reflectionsChanged);
+        backend.statusReads.last()->succeed({{"database_path", "second.db"}});
+        QCOMPARE(changes.count(), 1);
+        QVERIFY(app.reflectionSummary().isEmpty());
+        QCOMPARE(backend.reflectionReads.size(), 3);
+        beforeIdentity->succeed({{"total", 7}});
+        QVERIFY(app.reflectionSummary().isEmpty());
+        backend.reflectionReads.last()->succeed({{"total", 2}});
+        QCOMPARE(app.reflectionSummary().value("total").toInt(), 2);
+
+        backend.connection(false);
+        backend.connection(true);
+        backend.statusReads.last()->succeed({{"database_path", "second.db"}});
+        QCOMPARE(backend.reflectionReads.size(), 4); // reconnect to the same database
+        backend.reflectionReads.last()->succeed({{"total", 3}});
+        QCOMPARE(app.reflectionSummary().value("total").toInt(), 3);
+    }
+
+    void dailyBackupWaitsForFreshIdleAfterMatch()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        mr::AppSettings settings(directory.filePath(QStringLiteral("settings.ini")), nullptr);
+        settings.setAutoBackup(true);
+        EventBackend backend;
+        mr::AppController app(&backend, &settings, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        QVERIFY(!backend.currentRunReads.isEmpty());
+        backend.currentRunReads.last()->succeed({{"state", "IDLE"}});
+        Q_EMIT backend.liveEvent({{"kind", "run_state_changed"}, {"state", "MENTOR_MATCHED"}});
+        app.runDailyBackupIfDue();
+        QCOMPARE(backend.calls.value("BackupDatabase"), 0);
+        backend.currentRunReads.last()->failTransport(QStringLiteral("ERR_TIMEOUT"), QStringLiteral("timed out"));
+        app.runDailyBackupIfDue();
+        QCOMPARE(backend.calls.value("BackupDatabase"), 0);
+        app.refreshStatus();
+        backend.currentRunReads.last()->succeed({{"state", "IDLE"}});
+        QCOMPARE(backend.calls.value("BackupDatabase"), 1);
+    }
+
+    void terminalEventsShareReadsButKeepRevisionAndRegionalStatistics()
+    {
+        EventBackend backend;
+        mr::AppController app(&backend, nullptr, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        app.setRecordRegion(QStringLiteral("CN"));
+        app.selectRun({{"run_id", "one"}, {"revision", 1}});
+        QSignalSpy reloads(app.runs(), &mr::RunListModel::reloadStarted);
+        QSignalSpy revisions(&app, &mr::AppController::runRevisionChanged);
+        backend.calls.clear();
+        backend.dashboardRegions.clear();
+        // The machine has already cleared its id. Only the row events carry the run.
+        const QVariantMap run{{"run_id", "one"}, {"revision", 2}, {"region", "TC"},
+                              {"result", "COMPLETED"}, {"ended_at_utc", "2026-10-01T00:00:00Z"}};
+        Q_EMIT backend.liveEvent({{"kind", "run_state_changed"}, {"sequence", 1}, {"state", "COMPLETED"}});
+        Q_EMIT backend.liveEvent({{"kind", "run_updated"}, {"sequence", 2}, {"run", run}});
+        QCOMPARE(revisions.count(), 1);
+        QCOMPARE(app.selectedRun().value("revision").toInt(), 2);
+        Q_EMIT backend.liveEvent({{"kind", "run_finished"}, {"sequence", 3}, {"state", "COMPLETED"}, {"run", run}});
+        QCOMPARE(backend.dashboardRegions, QStringList({"CN", "TC"}));
+        Q_EMIT backend.liveEvent({{"kind", "stats_invalidated"}, {"sequence", 4}});
+        QTest::qWait(50); // the fallback must not issue a second round
+        QCOMPARE(backend.dashboardRegions, QStringList({"CN", "TC", "CN"}));
+        QCOMPARE(reloads.count(), 1);
+        QCOMPARE(backend.calls.value("GetCurrentRun"), 1);
+        QCOMPARE(backend.calls.value("GetReflectionSummary"), 1);
+        QCOMPARE(revisions.count(), 1);
+        // An independent invalidation must always read again, even without another run event.
+        Q_EMIT backend.liveEvent({{"kind", "stats_invalidated"}, {"sequence", 5}});
+        QCOMPARE(reloads.count(), 2);
+        QCOMPARE(backend.calls.value("GetReflectionSummary"), 2);
+        QCOMPARE(backend.calls.value("GetCurrentRun"), 1);
+    }
+
+    void missingInvalidationStillRefreshesAndRejectsOlderReplies()
+    {
+        EventBackend backend;
+        mr::AppController app(&backend, nullptr, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        QSignalSpy reloads(app.runs(), &mr::RunListModel::reloadStarted);
+        QVERIFY(!backend.currentRunReads.isEmpty() && !backend.reflectionReads.isEmpty());
+        const auto oldCurrent = backend.currentRunReads.last();
+        const auto oldSummary = backend.reflectionReads.last();
+        backend.calls.clear();
+        const QVariantMap run{{"run_id", "one"}, {"ended_at_utc", "2026-10-01T00:00:00Z"}};
+        Q_EMIT backend.liveEvent({{"kind", "run_updated"}, {"run", run}});
+        oldCurrent->succeed({{"state", "ENTERED_DUTY"}});
+        QCOMPARE(app.currentRunState(), QStringLiteral("IDLE"));
+        QTRY_COMPARE(reloads.count(), 1);
+        QCOMPARE(backend.calls.value("GetCurrentRun"), 1);
+        QCOMPARE(backend.calls.value("GetReflectionSummary"), 1);
+        QCOMPARE(backend.calls.value("GetDashboardStats"), 0);
+        backend.reflectionReads.last()->succeed({{"total", 2}});
+        oldSummary->succeed({{"total", 1}});
+        QCOMPARE(app.reflectionSummary().value("total").toInt(), 2);
+    }
+
+    void reconnectReplacesPendingTerminalRefresh()
+    {
+        EventBackend backend;
+        mr::AppController app(&backend, nullptr, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        Q_EMIT backend.liveEvent({{"kind", "run_state_changed"}, {"state", "UNKNOWN_FINAL_STATE"}});
+        backend.connection(false);
+        backend.connection(true);
+        backend.calls.clear();
+        QTest::qWait(50);
+        QCOMPARE(backend.calls.value("GetCurrentRun"), 0);
+        QCOMPARE(backend.calls.value("GetDashboardStats"), 0);
+    }
+
     void contiguousHeartbeatsDoNotRefresh()
     {
         EventBackend backend;

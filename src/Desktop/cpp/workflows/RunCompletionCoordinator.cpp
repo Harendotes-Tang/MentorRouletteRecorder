@@ -2,7 +2,6 @@
 #include "UtcTimestamp.h"
 
 #include <QPointer>
-#include <QTimer>
 
 #include <utility>
 
@@ -15,6 +14,11 @@ RunCompletionCoordinator::RunCompletionCoordinator(Hooks hooks, QObject *parent,
              && m_hooks.refreshRecovery && m_hooks.adoptRunRevision && m_hooks.requestDashboard
              && m_hooks.databaseKey && m_hooks.identityVerified && m_hooks.reflectionPromptEnabled
              && m_hooks.resultPromptEnabled && m_hooks.offerRecovery);
+    // One pipeline step may span several pipe reads. Bound the wait even if the
+    // final stats_invalidated is missing or more events keep arriving.
+    m_refreshTimer.setSingleShot(true);
+    m_refreshTimer.setInterval(16);
+    connect(&m_refreshTimer, &QTimer::timeout, this, &RunCompletionCoordinator::flushPendingRefresh);
 }
 
 RunCompletionCoordinator::Context RunCompletionCoordinator::captureContext() const
@@ -36,6 +40,7 @@ bool RunCompletionCoordinator::isSameScope(const Context &context) const
 
 void RunCompletionCoordinator::invalidateContext(bool clearPrompts)
 {
+    takePendingRefresh();
     ++m_generation;
     if (!clearPrompts)
         return;
@@ -50,29 +55,86 @@ void RunCompletionCoordinator::invalidateContext(bool clearPrompts)
     m_reflectionPromptBusy = false;
 }
 
+void RunCompletionCoordinator::beginPendingRefresh()
+{
+    if (m_refreshTimer.isActive() && isCurrentContext(m_pendingContext))
+        return;
+    m_pendingContext = captureContext();
+    m_pendingRows = false;
+    m_pendingDashboard = false;
+    m_refreshTimer.start();
+}
+
+void RunCompletionCoordinator::deferTerminalRefresh()
+{
+    beginPendingRefresh();
+    m_pendingDashboard = true;
+}
+
+bool RunCompletionCoordinator::takePendingRefresh()
+{
+    const bool pending = (m_pendingRows || m_pendingDashboard) && isCurrentContext(m_pendingContext);
+    m_refreshTimer.stop();
+    m_pendingDashboard = false;
+    m_pendingRows = false;
+    return pending;
+}
+
+void RunCompletionCoordinator::flushPendingRefresh()
+{
+    const bool rowsChanged = m_pendingRows;
+    const bool dashboard = m_pendingDashboard;
+    // Clear before any hook: a synchronous listener may start the next batch.
+    if (!takePendingRefresh() || !refreshViews(rowsChanged))
+        return;
+    if (dashboard)
+        m_hooks.requestDashboard({});
+}
+
 void RunCompletionCoordinator::stateChanged(const QString &state, const QJsonObject &run)
 {
     const QPointer<RunCompletionCoordinator> guard(this);
     const auto context = captureContext();
-    m_hooks.requestDashboard({});
+    if (!m_pendingDashboard)
+        m_hooks.requestDashboard({});
     if (!guard.isNull() && isCurrentContext(context) && state == QLatin1String("COMPLETED"))
         offerReflection(run);
+}
+
+bool RunCompletionCoordinator::refreshViews(bool rowsChanged)
+{
+    const QPointer<RunCompletionCoordinator> guard(this);
+    const auto context = captureContext();
+    // Each synchronous operation can notify listeners that close the owner or switch its
+    // database. Stop that old flow before it can touch another scope's models or prompts.
+    if (rowsChanged) {
+        m_hooks.refreshHistory();
+        if (guard.isNull() || !isCurrentContext(context)) return false;
+    }
+    m_hooks.refreshCurrentRun();
+    if (guard.isNull() || !isCurrentContext(context)) return false;
+    if (rowsChanged) {
+        m_hooks.refreshReflections();
+        if (guard.isNull() || !isCurrentContext(context)) return false;
+    }
+    m_hooks.refreshRecovery();
+    return !guard.isNull() && isCurrentContext(context);
 }
 
 void RunCompletionCoordinator::runChanged(const QString &state, const QJsonObject &run, bool finished)
 {
     const QPointer<RunCompletionCoordinator> guard(this);
     const auto context = captureContext();
-    // Each synchronous operation can notify listeners that close the owner or switch its
-    // database. Stop that old flow before it can touch another scope's models or prompts.
-    m_hooks.refreshHistory();
-    if (guard.isNull() || !isCurrentContext(context)) return;
-    m_hooks.refreshCurrentRun();
-    if (guard.isNull() || !isCurrentContext(context)) return;
-    m_hooks.refreshReflections();
-    if (guard.isNull() || !isCurrentContext(context)) return;
-    m_hooks.refreshRecovery();
-    if (guard.isNull() || !isCurrentContext(context)) return;
+    if (m_refreshTimer.isActive() || (!finished && run.value(QStringLiteral("ended_at_utc")).isString())) {
+        beginPendingRefresh();
+        m_pendingRows = true;
+        // The selected overview below also fulfils a pending StateChanged.
+        // Do this before prompt listeners can start another batch.
+        if (finished)
+            m_pendingDashboard = false;
+    } else if (!refreshViews(true)) {
+        return;
+    }
     m_hooks.adoptRunRevision(run);
     if (guard.isNull() || !isCurrentContext(context)) return;
 

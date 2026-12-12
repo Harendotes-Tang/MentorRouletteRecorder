@@ -6,6 +6,7 @@
 
 #include <QApplication>
 #include <QJsonArray>
+#include <QSignalSpy>
 #include <QTest>
 
 namespace {
@@ -327,6 +328,163 @@ private Q_SLOTS:
         QVERIFY2(status.contains(QStringLiteral("未知区服：扣除 1 次，起始次数改为 2")), qPrintable(status));
         for (const QString &code : {QStringLiteral("CN"), QStringLiteral("TC"), QStringLiteral("UNKNOWN")})
             QVERIFY2(!status.contains(code), qPrintable(status));
+    }
+
+    void sourceErrorsSurviveRegionAndTimeZoneWhileFieldErrorsCanBeFixed()
+    {
+        RegionalImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        controller.setDefaultRegion(QStringLiteral("CN"));
+        controller.importText(QStringLiteral("副本,结果\n缺列\n正常,通关"));
+        const auto invalid = [](int number, const QString &key) {
+            auto row = previewRow(number, number == 2 ? "TC" : "UNKNOWN");
+            row.insert("status", "invalid");
+            row.insert("can_import", false);
+            row.insert("run", QJsonValue::Null);
+            row.insert("errors", QJsonArray{key});
+            row.insert("error_refs", QJsonArray{QJsonObject{{"key", key}}});
+            return row;
+        };
+        const auto broken = invalid(2, QStringLiteral("import.table.width_mismatch"));
+        answerPreview(backend, {broken, invalid(3, "import.cell.formula"), invalid(4, "import.table.duplicate_mapping"),
+                                invalid(5, "import.row.result_invalid"), previewRow(6, "UNKNOWN")});
+        QCOMPARE(backend.calls.size(), 2);
+        const auto sent = backend.last().payload.value("rows").toArray();
+        for (int i = 0; i < 3; ++i)
+            QCOMPARE(sent.at(i).toObject(), QJsonObject{});
+        QCOMPARE(sent.at(4).toObject().value("region").toString(), QStringLiteral("CN"));
+        // Even a backend that misclassifies the placeholders cannot make those rows selectable.
+        const QJsonArray checkedRows{previewRow(1, "CN"), previewRow(2, "CN"), previewRow(3, "CN"),
+                                     previewRow(4, "CN"), previewRow(5, "CN")};
+        answerPreview(backend, {checkedRows.at(0), checkedRows.at(1), checkedRows.at(2),
+                                invalid(4, "import.row.result_invalid"), checkedRows.at(4)});
+        QCOMPARE(controller.selectedCount(), 1);
+        QCOMPARE(controller.rows().at(0).toMap().value("errors").toList(), broken.value("errors").toArray().toVariantList());
+        QCOMPARE(controller.rows().at(0).toMap().value("source_row_number").toInt(), 2);
+        QCOMPARE(controller.rows().at(0).toMap().value("row_number").toInt(), 1);
+        controller.updateCandidate(0, {{"result", "COMPLETED"}});
+        QVERIFY(controller.previewValid());
+        controller.updateCandidate(3, {{"result", "UNKNOWN"}});
+        QVERIFY(!controller.previewValid());
+        controller.setTimeZone(QStringLiteral("+09:00"));
+        controller.revalidate();
+        const auto retry = backend.last().payload.value("rows").toArray();
+        QCOMPARE(retry.at(0).toObject(), QJsonObject{});
+        QCOMPARE(retry.at(3).toObject().value("result").toString(), QStringLiteral("UNKNOWN"));
+        answerPreview(backend, checkedRows);
+        controller.setAllImportableSelected(true);
+        QCOMPARE(controller.selectedCount(), 2);
+        QCOMPARE(controller.summary().value("invalid").toInt(), 3);
+        QCOMPARE(controller.rows().at(0).toMap().value("source_row_number").toInt(), 2);
+        controller.setColumnMapping({{"副本名称", "note"}});
+        controller.revalidate();
+        QVERIFY(!backend.last().payload.contains("rows"));
+        answerPreview(backend, {previewRow(2, "CN")});
+        QCOMPARE(controller.selectedCount(), 1);
+    }
+
+    void sparseSourceNumbersSurviveRecheckWhileCommitUsesLatestNumbers()
+    {
+        RegionalImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        controller.setBaselineLoaded(true);
+        controller.setDefaultRegion(QStringLiteral("CN"));
+        controller.importText(QStringLiteral("副本\n合成副本"));
+        answerPreview(backend, {previewRow(20, "UNKNOWN"), previewRow(38, "UNKNOWN")});
+        QCOMPARE(backend.calls.size(), 2);
+        answerPreview(backend, {previewRow(1, "CN"), previewRow(2, "CN")});
+        controller.setRowSelected(0, false);
+        controller.revalidate();
+        answerPreview(backend, {previewRow(1, "CN"), previewRow(2, "CN")});
+        QCOMPARE(controller.rows().at(0).toMap().value("source_row_number").toInt(), 20);
+        QCOMPARE(controller.rows().at(1).toMap().value("source_row_number").toInt(), 38);
+        controller.setOwnRecordsConfirmed(true);
+        QVERIFY(controller.canCommit());
+        controller.commit();
+        QCOMPARE(backend.last().payload.value("row_numbers").toArray(), QJsonArray{2});
+    }
+
+    void suspectedDuplicateNeedsSelectionAfterTimeEdit()
+    {
+        RegionalImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        QVERIFY(readPreview(controller, backend, {previewRow(2, "CN")}));
+        QCOMPARE(controller.selectedCount(), 1);
+        controller.updateCandidate(0, {{"entered_at_utc", "2026-09-01T08:00:00.000Z"}});
+        controller.revalidate();
+        auto suspect = previewRow(1, "CN");
+        suspect.insert("status", "possible_duplicate");
+        suspect.insert("matching_run_id", "01b68b43-fccb-4576-95e0-8619a7405acb");
+        answerPreview(backend, {suspect});
+        QCOMPARE(controller.selectedCount(), 0);
+        controller.setRowSelected(0, true);
+        controller.revalidate();
+        answerPreview(backend, {suspect});
+        QCOMPARE(controller.selectedCount(), 1);
+        controller.updateCandidate(0, {{"entered_at_utc", "2026-09-01T09:00:00.000Z"}});
+        controller.revalidate();
+        suspect.insert("matching_run_id", "83632eef-47e7-4c6a-97ad-61cea590c98c");
+        answerPreview(backend, {suspect});
+        QCOMPARE(controller.selectedCount(), 0);
+    }
+
+    void batchTwinSelectionFollowsTheSameCardAcrossGeneratedRunIds()
+    {
+        RegionalImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        const auto twins = [](const QString &first, const QString &second, const QString &match) {
+            auto a = previewRow(1, "CN");
+            auto b = previewRow(2, "CN");
+            auto suspect = previewRow(3, "CN");
+            a.insert("run", QJsonObject{{"run_id", first}});
+            b.insert("run", QJsonObject{{"run_id", second}});
+            suspect.insert("status", "possible_duplicate");
+            suspect.insert("matching_run_id", match);
+            return QJsonArray{a, b, suspect};
+        };
+        QVERIFY(readPreview(controller, backend, twins("a1", "b1", "a1")));
+        controller.setAllImportableSelected(false);
+        controller.setRowSelected(2, true);
+        controller.revalidate();
+        answerPreview(backend, twins("a2", "b2", "a2"));
+        QCOMPARE(controller.selectedCount(), 1);
+        controller.revalidate();
+        answerPreview(backend, twins("a3", "b3", "b3"));
+        QCOMPARE(controller.selectedCount(), 0);
+    }
+
+    void regionBatchNotifiesOncePerPhase()
+    {
+        RegionalImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        controller.setDefaultRegion(QStringLiteral("CN"));
+        controller.importText(QStringLiteral("副本\n合成副本"));
+        QJsonArray rows;
+        for (int i = 1; i <= 1200; ++i)
+            rows.append(previewRow(i, i == 1 ? "TC" : "UNKNOWN"));
+        QSignalSpy changed(&controller, &mr::ImportRecordsController::changed);
+        QSignalSpy choices(&controller, &mr::ImportRecordsController::choicesChanged);
+        answerPreview(backend, rows);
+        QCOMPARE(backend.calls.size(), 2);
+        QCOMPARE(changed.count(), 2); // First preview accepted, then one recheck started.
+        QCOMPARE(choices.count(), 1);
+        const auto sent = backend.last().payload.value("rows").toArray();
+        QCOMPARE(sent.size(), rows.size());
+        QCOMPARE(sent.first().toObject().value("region").toString(), QStringLiteral("TC"));
+        QCOMPARE(sent.last().toObject().value("region").toString(), QStringLiteral("CN"));
+        answerPreview(backend, rows);
+        changed.clear();
+        choices.clear();
+        controller.batchUpdateSelected({{"region", "GLOBAL"}});
+        QCOMPARE(backend.calls.size(), 3);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(choices.count(), 1);
+        QCOMPARE(backend.last().payload.value("rows").toArray().last().toObject().value("region").toString(), QStringLiteral("GLOBAL"));
     }
 
     // Audit 2026-11-03 H1-1 (decision): a row whose source names no region - no 区服 column, a blank

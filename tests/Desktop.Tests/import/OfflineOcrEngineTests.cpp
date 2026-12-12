@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -11,6 +12,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -342,11 +344,58 @@ private Q_SLOTS:
     void emptyWholeImageResultRemainsEmpty()
     {
         EngineBench bench;
+        QSignalSpy parsed(&bench.engine, &mr::OfflineOcrEngine::imageParsed);
         qputenv("MR_TEST_AI_OCR_MODE", "empty");
         QVERIFY(bench.engine.start({bench.screenshot()}));
         QTRY_COMPARE_WITH_TIMEOUT(bench.finished.size(), 1, 5000);
         QVERIFY(bench.finished[0][0].toBool());
         QCOMPARE(bench.recognized[0][1].toByteArray(), ocrTsvHeader());
+        QCOMPARE(parsed.size(), 1);
+        QVERIFY(!parsed.first().at(1).toString().isEmpty()); // Valid TSV, no cards to import.
+        QVERIFY(parsed.first().at(0).value<mr::ScreenshotImportBatch>().candidates.isEmpty());
+    }
+
+    void parsedWebRowsKeepLeftColumnsAndReturnToOwnerThread()
+    {
+        EngineBench bench;
+        QImage image(1851, 1082, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        {
+            QPainter painter(&image);
+            for (int i = 0; i < 10; ++i)
+                painter.fillRect(QRect(7, 7 + i * 108, 1829, 92), QColor(45, 69, 38));
+        }
+        const QString path = bench.directory.filePath(QStringLiteral("web.png"));
+        QVERIFY(image.save(path));
+        mr::ScreenshotImportBatch result;
+        QString error;
+        QThread *callbackThread = nullptr;
+        connect(&bench.engine, &mr::OfflineOcrEngine::imageParsed, this,
+                [&](const mr::ScreenshotImportBatch &batch, const QString &message) {
+            callbackThread = QThread::currentThread();
+            result = batch;
+            error = message;
+        }, Qt::DirectConnection);
+        QVERIFY(bench.engine.start({path}));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.finished.size(), 1, 10000);
+        QCOMPARE(callbackThread, bench.engine.thread());
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(result.candidates.size(), 10);
+        QCOMPARE(result.evidence.size(), 10);
+        for (int i = 0; i < 10; ++i) {
+            const auto row = result.candidates.at(i).toObject();
+            const auto evidence = result.evidence.at(i).toMap();
+            // The Lv.90 box and the start of the title are both inside the mobile watermark cut-off.
+            QCOMPARE(evidence.value("duty_level").toInt(), 90);
+            QCOMPARE(evidence.value("ocr_duty_name").toString(), QStringLiteral("近东秘宝阿尔扎达尔海底遗迹群"));
+            QCOMPARE(row.value("reflection_text").toString(), QStringLiteral("无事发生.jpg（第 %1 条；啵啵030!）").arg(i + 1));
+        }
+        const QString snapshot = result.snapshots.value(path).path();
+        QVERIFY(QFileInfo::exists(snapshot));
+        bench.recognized.clear();
+        QVERIFY(QFileInfo::exists(snapshot));
+        result = {};
+        QVERIFY(!QFileInfo::exists(snapshot));
     }
 
     void failuresNeverEmitPartialImage_data()
@@ -360,6 +409,7 @@ private Q_SLOTS:
     {
         QFETCH(QByteArray, mode);
         EngineBench bench;
+        QSignalSpy parsed(&bench.engine, &mr::OfflineOcrEngine::imageParsed);
         const QString ready = bench.directory.filePath(QStringLiteral("ready"));
         qputenv("MR_TEST_AI_OCR_READY", ready.toUtf8());
         qputenv("MR_TEST_AI_OCR_MODE", mode);
@@ -368,6 +418,7 @@ private Q_SLOTS:
         QVERIFY(!bench.finished[0][0].toBool());
         QCOMPARE(bench.failures.size(), 1);
         QVERIFY(bench.recognized.isEmpty() && !bench.engine.busy());
+        QVERIFY(parsed.isEmpty());
         const QString work = workDirectoryOf(ready);
         QVERIFY(!work.isEmpty());
         QVERIFY(!QFileInfo::exists(work));
@@ -473,6 +524,22 @@ private Q_SLOTS:
         QVERIFY(!QFileInfo::exists(work));
     }
 
+    void destructionDuringPreparationCannotLaunchProcess()
+    {
+        QTemporaryDir directory;
+        const QString log = directory.filePath(QStringLiteral("workers.jsonl"));
+        qputenv("MR_TEST_AI_OCR_LOG", log.toUtf8());
+        {
+            mr::OfflineOcrEngine engine;
+            engine.setApplicationDirectoryForTesting(installOcrStub(directory));
+            QVERIFY(engine.start({createScreenshot(directory)}));
+            QCoreApplication::sendPostedEvents(&engine, QEvent::MetaCall);
+            QVERIFY(engine.findChildren<QProcess *>().isEmpty());
+        }
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        QVERIFY(!QFileInfo::exists(log));
+    }
+
     void drainsNoisyPipesWithoutChangingRecognition()
     {
         EngineBench bench;
@@ -511,6 +578,55 @@ private Q_SLOTS:
         QVERIFY(bench.recognized.isEmpty() && bench.engine.findChildren<QProcess *>().isEmpty());
     }
 
+    void cancellationAfterPreparationDispatchCannotLaunchAnOldProcess()
+    {
+        EngineBench bench;
+        const QString first = bench.screenshot();
+        const QString second = bench.screenshot(QStringLiteral("restart.png"));
+        const QString log = bench.directory.filePath(QStringLiteral("workers.jsonl"));
+        qputenv("MR_TEST_AI_OCR_LOG", log.toUtf8());
+        QVERIFY(bench.engine.start({first}));
+        // Deliver the queued start, but not its background completion.
+        QCoreApplication::sendPostedEvents(&bench.engine, QEvent::MetaCall);
+        QVERIFY(bench.engine.findChildren<QProcess *>().isEmpty());
+        bench.engine.cancel();
+        QVERIFY(bench.engine.start({second}));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.finished.size(), 2, 10000);
+        QVERIFY(!bench.finished[0][0].toBool() && bench.finished[1][0].toBool());
+        QCOMPARE(bench.recognized.size(), 1);
+        QCOMPARE(bench.recognized[0][0].toString(), second);
+        QFile file(log);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll().count('\n'), 1);
+    }
+
+    void cancellationAfterProcessExitDropsPendingParserResult()
+    {
+        EngineBench bench;
+        QSignalSpy parsed(&bench.engine, &mr::OfflineOcrEngine::imageParsed);
+        const QString first = bench.screenshot();
+        const QString second = bench.screenshot(QStringLiteral("restart.png"));
+        bool armed = false;
+        connect(&bench.engine, &mr::OfflineOcrEngine::changed, this, [&] {
+            auto *process = bench.engine.findChild<QProcess *>();
+            if (armed || !process)
+                return;
+            armed = true;
+            // The engine connected first, so parsing has been submitted when we cancel.
+            connect(process, &QProcess::finished, this, [&] {
+                bench.engine.cancel();
+                QVERIFY(bench.engine.start({second}));
+            });
+        });
+        QVERIFY(bench.engine.start({first}));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.finished.size(), 2, 10000);
+        QVERIFY(!bench.finished[0][0].toBool() && bench.finished[1][0].toBool());
+        QVERIFY(bench.failures.isEmpty());
+        QCOMPARE(parsed.size(), 1);
+        QCOMPARE(bench.recognized.size(), 1);
+        QCOMPARE(bench.recognized[0][0].toString(), second);
+    }
+
     // Start, cancel and start again before either queued launch ran: the engine owns exactly one
     // running worker, and each start settles once.
     void rapidCancelRestartOwnsOnlyOneProcess()
@@ -523,7 +639,6 @@ private Q_SLOTS:
         bench.engine.cancel();
         QVERIFY(!bench.engine.busy());
         QVERIFY(bench.engine.start({path})); // Before either queued start ran.
-        QTest::qWait(100);
         const auto activeProcesses = [&bench] {
             int count = 0;
             const auto processes = bench.engine.findChildren<QProcess *>();
@@ -532,7 +647,7 @@ private Q_SLOTS:
                     ++count;
             return count;
         };
-        QCOMPARE(activeProcesses(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(activeProcesses(), 1, 3000);
         bench.engine.cancel();
         QTRY_VERIFY_WITH_TIMEOUT(!bench.engine.busy(), 5000);
         QTRY_COMPARE_WITH_TIMEOUT(activeProcesses(), 0, 5000);

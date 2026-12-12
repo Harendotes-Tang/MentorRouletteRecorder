@@ -239,7 +239,7 @@ catch {{ $refusal = $_.Exception.Message }}
 
     # ----------------------------------------------- public_distribution_ready
 
-    def distribution_claim(self, *, failing_git, verify=True, verification_complete=True):
+    def distribution_claim(self, *, failing_git, verify=True, verification_complete=True, prerelease=False):
         return self.run_package_statements(f"""
 $RepoRoot = {ps_literal(self.repository)}
 $stagedDoctor = [pscustomobject]@{{ public_distribution_ready = $true }}
@@ -248,7 +248,7 @@ $verifiedProfileIds = @('global.test.verified')
 $SkipVerify = [switch]$false
 $verificationResult = [pscustomobject]@{{ Complete = ${'true' if verification_complete else 'false'}; Succeeded = $true }}
 $Verify = [switch]${'true' if verify else 'false'}
-$IsPrerelease = $false
+$IsPrerelease = [switch]${'true' if prerelease else 'false'}
 $Version = '9.9.9'
 . ([scriptblock]::Create((Get-Assignments @(
     '$sourceState', '$sourceCommit', '$sourceCommitAvailable', '$sourceDirty'))))
@@ -262,6 +262,15 @@ $Version = '9.9.9'
         claim = self.distribution_claim(failing_git=False)
         self.assertEqual([], claim["blockers"])
         self.assertTrue(claim["ready"])
+
+    def test_complete_preflight_does_not_override_prerelease_or_dirty_source(self):
+        claim = self.distribution_claim(failing_git=False, prerelease=True)
+        self.assertFalse(claim["ready"])
+        self.assertTrue(any("先行版" in blocker for blocker in claim["blockers"]))
+        (self.repository / "scripts/released-changelog-sections.txt").write_text("modified", encoding="ascii")
+        claim = self.distribution_claim(failing_git=False)
+        self.assertFalse(claim["ready"])
+        self.assertTrue(any("source_worktree_dirty" in blocker for blocker in claim["blockers"]))
 
     def test_a_failing_git_blocks_the_distribution_claim(self):
         # git exits 128, prints nothing on stdout: an empty `git status` is not a clean tree,

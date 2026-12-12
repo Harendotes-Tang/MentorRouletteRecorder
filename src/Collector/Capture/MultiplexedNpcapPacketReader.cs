@@ -69,8 +69,12 @@ internal sealed class MultiplexedNpcapPacketReader : INpcapPacketReader
         // counted twice for an instant, never left out of the loss reading.
         var pollers = Volatile.Read(ref _pollers);
         var closed = Volatile.Read(ref _closed);
-        return closed.Where(path => include(path.Binding)).Sum(path => path.Dropped) +
-            pollers.Where(entry => include(entry.Binding)).Sum(entry => entry.Reader.DroppedPackets);
+        long closedDrops = 0, activeDrops = 0;
+        foreach (var path in closed)
+            if (include(path.Binding)) closedDrops = checked(closedDrops + path.Dropped);
+        foreach (var entry in pollers)
+            if (include(entry.Binding)) activeDrops = checked(activeDrops + entry.Reader.DroppedPackets);
+        return closedDrops + activeDrops;
     }
 
     public void Open()

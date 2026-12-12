@@ -1,14 +1,20 @@
 #include "OfflineOcrEngine.h"
+#include "ScreenshotImportParser.h"
 #include "ScreenshotOcrText.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFuture>
 #include <QImage>
 #include <QImageReader>
+#include <QMetaMethod>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QPromise>
+
+#include <exception>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -16,9 +22,45 @@
 
 namespace mr {
 
+namespace {
+
+bool validImageSize(const QSize &size)
+{
+    return !size.isEmpty() && static_cast<qint64>(size.width()) * size.height() <= OfflineOcrEngine::MaxPixels;
+}
+
+bool validFileSize(qint64 bytes)
+{
+    return bytes > 0 && bytes <= OfflineOcrEngine::MaxInputBytes;
+}
+
+QString recognitionFailure(const QString &source)
+{
+    return OfflineOcrEngine::tr("图片未能完成识别：%1。请检查图片后重试；仍失败时请使用完整安装包修复图片识别组件。")
+        .arg(QFileInfo(source).fileName());
+}
+
+} // namespace
+
+// One image at a time, shared only for lifetime. The worker owns the contents
+// during each step. Cancellation releases the engine's reference immediately.
+struct OfflineOcrEngine::ImageWork {
+    QString source;
+    std::unique_ptr<QTemporaryDir> directory;
+    QImage image;
+    QString outputFile;
+    qint64 byteCount = 0;
+    QByteArray tsv;
+    QString failure;
+    std::shared_ptr<ScreenshotImportParser> parser;
+    ScreenshotImportBatch batch;
+    QString parseError;
+};
+
 OfflineOcrEngine::OfflineOcrEngine(QObject *parent)
     : QObject(parent), m_applicationDirectory(QCoreApplication::applicationDirPath())
 {
+    m_worker.setMaxThreadCount(1);
     m_timeout.setSingleShot(true);
     connect(&m_timeout, &QTimer::timeout, this, [this] {
         stopWithError(tr("图片识别超时，已停止。请裁切图片，只保留记录区域后重试。"));
@@ -27,6 +69,9 @@ OfflineOcrEngine::OfflineOcrEngine(QObject *parent)
 
 OfflineOcrEngine::~OfflineOcrEngine()
 {
+    ++m_generation;
+    m_busy = false;
+    m_worker.clear();
     m_timeout.stop();
     if (m_process) {
         m_process->disconnect(this);
@@ -81,6 +126,12 @@ QString OfflineOcrEngine::currentFile() const
 
 bool OfflineOcrEngine::start(const QStringList &files)
 {
+    return startInput(files, {}, {});
+}
+
+bool OfflineOcrEngine::startInput(const QStringList &files, const QImage &clipboardImage,
+                                  std::unique_ptr<QTemporaryDir> clipboardDirectory)
+{
     if (m_busy)
         return false;
     m_files = files;
@@ -96,21 +147,31 @@ bool OfflineOcrEngine::start(const QStringList &files)
         Q_EMIT failed(missing);
         return false;
     }
-    // Validate all headers first; oversized images are never eagerly decoded.
-    for (const QString &path : files) {
-        const QFileInfo info(path);
-        QImageReader reader(path);
-        const QSize size = reader.size();
-        if (!info.isAbsolute() || !info.isFile() || info.size() <= 0 || info.size() > MaxInputBytes
-            || !size.isValid() || static_cast<qint64>(size.width()) * size.height() > MaxPixels) {
-            Q_EMIT failed(tr("图片无法读取或超过限制（20 MiB、5000 万像素）：%1").arg(info.fileName()));
-            return false;
+    // A clipboard image is already decoded and checked by the GUI. Its unique
+    // provenance file will be created alongside input.png by the same worker.
+    if (clipboardDirectory) {
+        m_work = std::make_shared<ImageWork>();
+        m_work->directory = std::move(clipboardDirectory);
+        m_work->image = clipboardImage;
+    } else {
+        // Validate all file headers first; oversized images are never eagerly decoded.
+        for (const QString &path : files) {
+            const QFileInfo info(path);
+            if (!info.isAbsolute() || !info.isFile() || !validFileSize(info.size())
+                || !validImageSize(QImageReader(path).size())) {
+                Q_EMIT failed(tr("图片无法读取或超过限制（20 MiB、5000 万像素）：%1").arg(info.fileName()));
+                return false;
+            }
         }
     }
+    if (isSignalConnected(QMetaMethod::fromSignal(&OfflineOcrEngine::imageParsed)))
+        m_parser = std::make_shared<ScreenshotImportParser>();
     m_busy = true;
     const quint64 generation = ++m_generation;
+    const QPointer<OfflineOcrEngine> guard(this);
     Q_EMIT changed();
-    queueNext(generation);
+    if (guard && generation == m_generation)
+        queueNext(generation);
     return true;
 }
 
@@ -152,29 +213,85 @@ void OfflineOcrEngine::startNext()
         settle();
         return;
     }
-    m_work = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/mentor-record-ocr-XXXXXX"));
-    if (!m_work->isValid()) {
-        stopWithError(tr("无法创建本地识别临时目录，请检查磁盘空间和权限。"));
-        return;
-    }
-    QImageReader reader(m_files[m_index]);
-    reader.setAutoTransform(true);
-    const QImage image = reader.read();
-    const QString input = OcrImageSnapshot::pngPath(*m_work);
-    if (image.isNull() || static_cast<qint64>(image.width()) * image.height() > MaxPixels
-        || !image.save(input, "PNG")
-        || QFileInfo(input).size() > (MaxPixels * 4) + (qint64{1024} * 1024)) {
-        stopWithError(tr("无法读取图片或保存识别用的副本：%1。请重新保存图片，并检查临时目录是否可写。").arg(currentFile()));
-        return;
-    }
-    m_imageSize = image.size();
-    m_outputFile = m_work->filePath(QStringLiteral("recognized.tsv"));
-    m_timeout.start(m_timeoutMs);
-    launchProcess(input);
+    if (!m_work)
+        m_work = std::make_shared<ImageWork>();
+    m_work->source = m_files[m_index];
+    m_work->parser = m_parser;
+    runStep(prepareInput, &OfflineOcrEngine::launchProcess);
 }
 
-void OfflineOcrEngine::launchProcess(const QString &input)
+void OfflineOcrEngine::runStep(void (*task)(ImageWork &), void (OfflineOcrEngine::*ready)())
 {
+    // Only the context-bound continuation touches the engine and its signals.
+    // An old step may still finish after cancellation or destruction.
+    QPromise<void> step;
+    step.future().then(this, [this, generation = m_generation, ready] {
+        if (!m_busy || generation != m_generation)
+            return;
+        if (!m_work->failure.isEmpty())
+            stopWithError(m_work->failure);
+        else
+            (this->*ready)();
+    });
+    m_worker.start([work = m_work, task, step = std::move(step)]() mutable {
+        step.start();
+        try {
+            task(*work);
+        } catch (const std::exception &) {
+            // A thread-pool runnable cannot propagate an allocation or processing exception.
+            work->failure = recognitionFailure(work->source);
+        }
+        work.reset();
+        step.finish();
+    });
+}
+
+void OfflineOcrEngine::prepareInput(ImageWork &work)
+{
+    const bool clipboard = !work.image.isNull();
+    if (!work.directory)
+        work.directory = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/mentor-record-ocr-XXXXXX"));
+    if (!work.directory->isValid()) {
+        work.failure = tr("无法创建本地识别临时目录，请检查磁盘空间和权限。");
+        return;
+    }
+    const QFileInfo source(work.source);
+    if (!clipboard) {
+        // Recheck the file actually opened: it may have changed since the batch header check.
+        QFile file(work.source);
+        if (file.open(QIODevice::ReadOnly) && validFileSize(file.size())) {
+            QImageReader reader(&file);
+            reader.setAutoTransform(true);
+            if (validImageSize(reader.size()))
+                work.image = reader.read();
+        }
+    }
+    // PNG stores straight alpha. Match its colour samples even when the clipboard
+    // supplied a premultiplied image, without decoding the PNG a second time.
+    if (work.image.pixelFormat().premultiplied() == QPixelFormat::Premultiplied)
+        work.image.convertTo(work.image.depth() > 32 ? QImage::Format_RGBA64 : QImage::Format_ARGB32);
+    const QString input = OcrImageSnapshot::pngPath(*work.directory);
+    if (validImageSize(work.image.size()) && work.image.save(input, "PNG"))
+        work.byteCount = QFileInfo(input).size();
+    if (work.byteCount <= 0 || work.byteCount > (MaxPixels * 4) + (qint64{1024} * 1024)) {
+        work.failure = clipboard
+            ? QCoreApplication::translate("mr::ImportRecordsController", "无法保存剪贴板图片副本。")
+            : tr("无法读取图片或保存识别用的副本：%1。请重新保存图片，并检查临时目录是否可写。").arg(source.fileName());
+        return;
+    }
+    if (clipboard) {
+        if (work.byteCount > MaxInputBytes)
+            work.failure = tr("图片无法读取或超过限制（20 MiB、5000 万像素）：%1").arg(source.fileName());
+        else if (!QFile::copy(input, work.source))
+            work.failure = QCoreApplication::translate("mr::ImportRecordsController", "无法保存剪贴板图片副本。");
+    }
+    work.outputFile = work.directory->filePath(QStringLiteral("recognized.tsv"));
+}
+
+void OfflineOcrEngine::launchProcess()
+{
+    const QString input = OcrImageSnapshot::pngPath(*m_work->directory);
+    m_timeout.start(m_timeoutMs);
     m_diagnostics.clear();
     auto *process = new QProcess(this);
     m_process = process;
@@ -190,7 +307,7 @@ void OfflineOcrEngine::launchProcess(const QString &input)
     for (const QString &name : {QStringLiteral("OMP_NUM_THREADS"), QStringLiteral("OPENBLAS_NUM_THREADS"), QStringLiteral("MKL_NUM_THREADS")})
         environment.insert(name, QStringLiteral("2"));
     process->setProcessEnvironment(environment);
-    process->setWorkingDirectory(m_work->path());
+    process->setWorkingDirectory(m_work->directory->path());
     QString program = enginePath(m_applicationDirectory);
 #ifdef Q_OS_WIN
     program = QDir::toNativeSeparators(QFileInfo(program).absoluteFilePath());
@@ -203,7 +320,7 @@ void OfflineOcrEngine::launchProcess(const QString &input)
     }
 #endif
     process->setProgram(program);
-    process->setArguments({QStringLiteral("--input"), input, QStringLiteral("--output"), m_outputFile,
+    process->setArguments({QStringLiteral("--input"), input, QStringLiteral("--output"), m_work->outputFile,
                            QStringLiteral("--models"), modelsPath(m_applicationDirectory)});
     // Drain pipes without recording OCR text; diagnostic retention is bounded.
     connect(process, &QProcess::readyReadStandardError, this, [this, process, generation] {
@@ -225,17 +342,20 @@ void OfflineOcrEngine::launchProcess(const QString &input)
     outputCheck->setInterval(250);
     connect(outputCheck, &QTimer::timeout, this, [this, process, generation] {
         if (generation == m_generation && process == m_process
-            && (QFileInfo(m_outputFile).size() > MaxOutputBytes
-                || QFileInfo(m_outputFile + QStringLiteral(".partial")).size() > MaxOutputBytes))
+            && (QFileInfo(m_work->outputFile).size() > MaxOutputBytes
+                || QFileInfo(m_work->outputFile + QStringLiteral(".partial")).size() > MaxOutputBytes))
             stopWithError(tr("识别结果超过 8 MiB，已停止。请裁切图片，只保留记录区域后重试。"));
     });
     outputCheck->start();
+    const QPointer<OfflineOcrEngine> guard(this);
     process->start();
-    Q_EMIT changed();
+    if (guard && generation == m_generation)
+        Q_EMIT changed();
 }
 
 void OfflineOcrEngine::processFinished(int exitCode, bool crashed)
 {
+    m_timeout.stop();
     if (m_process) {
         m_process->disconnect(this);
         m_process->deleteLater();
@@ -245,48 +365,72 @@ void OfflineOcrEngine::processFinished(int exitCode, bool crashed)
         settle();
         return;
     }
-    QFile output(m_outputFile);
-    if (crashed || exitCode != 0 || !output.open(QIODevice::ReadOnly) || output.size() > MaxOutputBytes) {
-        stopWithError(tr("图片未能完成识别：%1。请检查图片后重试；仍失败时请使用完整安装包修复图片识别组件。").arg(currentFile()));
+    if (crashed || exitCode != 0) {
+        stopWithError(recognitionFailure(m_work->source));
         return;
     }
-    const QByteArray tsv = output.read(MaxOutputBytes + 1);
-    output.close();
-    if (tsv.size() > MaxOutputBytes) {
-        stopWithError(tr("识别结果过大，已停止。请裁切图片，只保留记录区域后重试。"));
-        return;
-    }
-    QList<screenshot::Line> lines;
-    QString error;
-    if (!screenshot::readLines(tsv, m_imageSize, lines, error)) {
-        stopWithError(tr("图片识别结果无法读取。%1").arg(error));
-        return;
-    }
-    finishImage(tsv);
+    runStep(parseOutput, &OfflineOcrEngine::finishImage);
 }
 
-void OfflineOcrEngine::finishImage(const QByteArray &tsv)
+void OfflineOcrEngine::parseOutput(ImageWork &work)
+{
+    QFile output(work.outputFile);
+    if (!output.open(QIODevice::ReadOnly) || output.size() > MaxOutputBytes) {
+        work.failure = recognitionFailure(work.source);
+        return;
+    }
+    work.tsv = output.read(MaxOutputBytes + 1);
+    if (output.error() != QFileDevice::NoError) {
+        work.failure = recognitionFailure(work.source);
+        return;
+    }
+    output.close();
+    QFile::remove(work.outputFile);
+    if (work.tsv.size() > MaxOutputBytes) {
+        work.failure = tr("识别结果过大，已停止。请裁切图片，只保留记录区域后重试。");
+        return;
+    }
+    QString invalidTsv;
+    if (work.parser) {
+        // parseImage validates the TSV once, retaining both mobile and full-width web rows.
+        const auto rows = work.parser->parseImage(work.image, work.tsv, work.source, &work.parseError, &invalidTsv);
+        if (!rows.isEmpty())
+            work.batch = ScreenshotImportStaging::project(rows, work.parser->eligibleJobs());
+    } else {
+        QList<screenshot::Line> lines;
+        screenshot::readLines(work.tsv, work.image.size(), lines, invalidTsv);
+    }
+    work.image = {};
+    if (!invalidTsv.isEmpty())
+        work.failure = tr("图片识别结果无法读取。%1").arg(invalidTsv);
+}
+
+void OfflineOcrEngine::finishImage()
 {
     const quint64 generation = m_generation;
-    m_timeout.stop();
-    const QString sourcePath = m_files[m_index];
+    auto work = std::move(m_work);
     ++m_index;
-    m_imageSize = {};
-    // Keep only the worker input for the preview. The worker and its result file are finished.
-    QFile::remove(m_outputFile);
-    m_outputFile.clear();
-    const qint64 byteCount = QFileInfo(OcrImageSnapshot::pngPath(*m_work)).size();
-    const OcrImageSnapshot snapshot(std::move(m_work), byteCount);
-    Q_EMIT imageRecognized(sourcePath, tsv, snapshot);
-    if (!m_busy || generation != m_generation)
+    const OcrImageSnapshot snapshot(std::move(work->directory), work->byteCount);
+    const QPointer<OfflineOcrEngine> guard(this);
+    Q_EMIT imageRecognized(work->source, work->tsv, snapshot);
+    if (!guard || !m_busy || generation != m_generation)
+        return;
+    if (work->parser) {
+        if (!work->batch.candidates.isEmpty())
+            work->batch.snapshots.insert(work->source, snapshot);
+        Q_EMIT imageParsed(work->batch, work->parseError);
+    }
+    if (!guard || !m_busy || generation != m_generation)
         return;
     Q_EMIT changed();
-    queueNext(generation);
+    if (guard && generation == m_generation)
+        queueNext(generation);
 }
 
 void OfflineOcrEngine::settle()
 {
     const quint64 terminalGeneration = ++m_generation;
+    m_worker.clear();
     m_timeout.stop();
     if (m_process) {
         m_process->disconnect(this);
@@ -294,17 +438,17 @@ void OfflineOcrEngine::settle()
         m_process = nullptr;
     }
     m_work.reset();
-    m_imageSize = {};
-    m_outputFile.clear();
+    m_parser.reset();
     const bool complete = !m_cancelled && m_failure.isEmpty() && m_index == m_files.size();
     const QString failure = m_failure;
     m_busy = false;
+    const QPointer<OfflineOcrEngine> guard(this);
     Q_EMIT changed();
-    if (terminalGeneration != m_generation)
+    if (!guard || terminalGeneration != m_generation)
         return;
     if (!failure.isEmpty()) {
         Q_EMIT failed(failure);
-        if (terminalGeneration != m_generation)
+        if (!guard || terminalGeneration != m_generation)
             return;
     }
     Q_EMIT finished(complete);

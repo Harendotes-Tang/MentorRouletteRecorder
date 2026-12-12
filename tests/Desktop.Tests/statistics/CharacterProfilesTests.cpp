@@ -16,6 +16,8 @@
 #include "DesktopTestRunner.h"
 #include "TestCollectorGuard.h"
 #include "AppController.h"
+#include "ControlledWorkflowBackend.h"
+#include "StatisticsController.h"
 #include "AppSettings.h"
 #include "IpcFraming.h"
 #include "MockBackend.h"
@@ -173,6 +175,45 @@ private Q_SLOTS:
         QCOMPARE(saved.at(3).at(1).toString(), QStringLiteral("delete"));
         QVERIFY(app.characterProfile(created).isEmpty());
         QVERIFY(!app.characterFeaturesVisible(QStringLiteral("TC")));
+    }
+
+    void filteredOverviewKeepsOtherRegionsCurrentWhenAnOldReadArrives()
+    {
+        mrtest::ControlledBackend backend;
+        const QString tc = QStringLiteral("TC");
+        const QString cn = QStringLiteral("CN");
+        const QString read = QStringLiteral("GetDashboardStats");
+        mr::StatisticsController stats(&backend, nullptr, cn);
+        const auto character = [tc](int id, int baseline, bool current) {
+            return QJsonObject{{QStringLiteral("region"), tc}, {QStringLiteral("profile_id"), id},
+                               {QStringLiteral("is_current"), current}, {QStringLiteral("goal_count"), 2000},
+                               {QStringLiteral("baseline_completed_count"), baseline},
+                               {QStringLiteral("achievement_progress"), baseline},
+                               {QStringLiteral("completed_count"), 0}, {QStringLiteral("remaining"), 2000 - baseline}};
+        };
+        const QJsonObject previous{{QStringLiteral("profiles"), QJsonArray{character(1, 500, true), character(2, 20, false)}},
+                                   {QStringLiteral("achievements"), QJsonArray{character(1, 500, true)}}};
+        stats.setBaselineRegion(tc);
+        backend.last(read).reply->succeed(previous);
+        QCOMPARE(stats.baselineCount(), 500);
+        stats.setBaselineProfileId(2);
+        stats.refreshAchievementRegions();
+        const auto late = backend.last(read).reply;
+        stats.selectCharacterProfile(2);
+        backend.last(QStringLiteral("UpdateCharacterProfile")).reply->succeed(
+            {{QStringLiteral("profile_id"), 2},
+             {QStringLiteral("profiles"), QJsonArray{character(1, 500, false), character(2, 20, true)}}});
+        stats.setBaselineRegion(cn);
+        stats.setBaselineRegion(tc);
+        QCOMPARE(stats.baselineProfileId(), 0);
+        QCOMPARE(stats.baselineCount(), 20);
+        late->succeed(previous);
+        QCOMPARE(stats.baselineCount(), 20);
+        QCOMPARE(stats.achievementForRegion(tc).value(QStringLiteral("profile_id")).toInt(), 2);
+        stats.updateAchievementBaseline(2500, stats.baselineCount(), QStringLiteral("goal"));
+        const auto sent = backend.last(QStringLiteral("UpdateAchievementBaseline")).payload;
+        QCOMPARE(sent.value(QStringLiteral("profile_id")).toInt(), 2);
+        QCOMPARE(sent.value(QStringLiteral("baseline_completed_count")).toInt(), 20);
     }
 
     void baselineProfileIdEditsTheNamedProfileOnly()

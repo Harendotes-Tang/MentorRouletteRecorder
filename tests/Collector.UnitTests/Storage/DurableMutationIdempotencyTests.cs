@@ -55,6 +55,16 @@ public sealed class DurableMutationIdempotencyTests
             Create(); // A real successful mutation runs the production pruning path.
         }
 
+        // Older versions pruned the response but kept the bounded baseline audit.
+        public void RemoveLegacyReceipt(string requestId) => Db.Database.RunInTransaction(tx =>
+        {
+            using var command = Db.Database.CreateCommand();
+            command.Transaction = tx;
+            command.CommandText = "DELETE FROM ipc_idempotency WHERE request_id = $id;";
+            command.Parameters.AddWithValue("$id", requestId);
+            command.ExecuteNonQuery();
+        });
+
         public string? StoredBody(string requestId)
         {
             using var command = Db.Database.CreateCommand();
@@ -77,6 +87,60 @@ public sealed class DurableMutationIdempotencyTests
     }
 
     // ---- what makes a resend the same request: an unambiguous fingerprint of its body ----
+
+    [Theory]
+    [InlineData("789AbCde-2222-4333-8444-555555555555", "789abcde-2222-4333-8444-555555555555")]
+    [InlineData("789abcde-2222-4333-8444-555555555555", "789ABCDE-2222-4333-8444-555555555555")]
+    public void ResendingTheSameUuidReplaysEvenWhenItsSpellingChanges(string original, string retry)
+    {
+        using var f = new Fixture();
+        var command = f.NewRun(original);
+        var first = f.Mutations.CreateManualRun(command);
+        var resend = command with { RequestId = retry };
+        var replay = f.Mutations.CreateManualRun(resend);
+        Assert.True(replay.IdempotentReplay);
+        Assert.Equal(first.RunId, replay.RunId);
+        var conflict = Assert.Throws<CollectorException>(() =>
+            f.Mutations.CreateManualRun(resend with { Note = "different" }));
+        Assert.Equal(ErrorCodes.IdempotencyConflict, conflict.Code);
+        f.ExpireAndPrune();
+        AssertExpired(() => f.Mutations.CreateManualRun(resend));
+    }
+
+    [Fact]
+    public void DifferentConnectionWritingUpperCaseDoesNotBypassReplay()
+    {
+        using var f = new Fixture();
+        using var other = MentorRecorder.Collector.Storage.SqliteDatabase.Open(f.Db.Path, f.Db.Clock);
+        var receipts = new IdempotencyRepository(other, f.Db.Clock);
+        const string key = "789abcde-2222-4333-8444-555555555555";
+        Assert.Null(receipts.TryGetResponse(key));
+        var first = f.Mutations.CreateManualRun(f.NewRun(key.ToUpperInvariant()));
+        Assert.Equal(f.StoredBody(key.ToUpperInvariant()), receipts.TryGetResponse(key));
+        Assert.NotNull(receipts.TryGetResponse(key));
+        Assert.False(first.IdempotentReplay);
+    }
+
+    [Fact]
+    public void HistoricalCaseCollisionDoesNotReplayAnotherRunsReceiptAfterPruning()
+    {
+        using var f = new Fixture();
+        const string original = "789abcde-2222-4333-8444-555555555555";
+        var command = f.NewRun(original);
+        f.Mutations.CreateManualRun(command);
+        var body = f.StoredBody(original)!;
+        f.ExpireAndPrune();
+        // A pre-fix client could have created a second, still replayable receipt.
+        f.Store(original.ToUpperInvariant(), "CreateManualRun", body);
+        f.Db.Reopen();
+        AssertExpired(() => f.Mutations.CreateManualRun(command));
+        Assert.Equal(body, f.Receipts.TryGetResponse(original.ToUpperInvariant()));
+        var ambiguous = Assert.Throws<CollectorException>(() =>
+            f.Receipts.TryGetResponse("789AbCde-2222-4333-8444-555555555555"));
+        Assert.Equal(ErrorCodes.IdempotencyConflict, ambiguous.Code);
+        Assert.Equal("request_id", ambiguous.Field);
+        Assert.Equal("idempotency", ambiguous.Details!["conflict"]);
+    }
 
     [Fact]
     public void Fingerprint_DistinguishesAShiftedFieldBoundary()
@@ -439,6 +503,26 @@ public sealed class DurableMutationIdempotencyTests
     }
 
     [Fact]
+    public void NullBaselineAuditEntriesPreserveLegacyRequestsAndDoNotBlockAnotherRegion()
+    {
+        using var f = new Fixture();
+        var settings = f.Db.Settings();
+        var original = f.Baseline(10);
+        f.Mutations.UpdateAchievementBaseline(original);
+        var key = SettingsRepository.BaselineHistoryKey + ".profile." + f.Db.CurrentProfile();
+        var audit = settings.GetSetting(key)!;
+        settings.SetSetting(key, "[null," + audit[1..^1] + ",null]");
+        f.RemoveLegacyReceipt(original.RequestId);
+
+        Assert.Equal(original.RequestId, Assert.Single(settings.ReadBaselineAudit()).RequestId);
+        AssertExpired(() => f.Mutations.UpdateAchievementBaseline(original));
+        var create = f.NewRun() with { Region = Region.Tc };
+        Assert.Equal(Region.Tc, f.Mutations.CreateManualRun(create).Run!.Region);
+        Assert.True(f.Mutations.CreateManualRun(create).IdempotentReplay);
+        Assert.Equal(10, settings.GetAchievementSettings().BaselineCompletedCount);
+    }
+
+    [Fact]
     public void LegacyPrunedReceiptIsRecoveredBeforeItsLastAuditEntryIsTrimmed()
     {
         using var f = new Fixture();
@@ -446,15 +530,7 @@ public sealed class DurableMutationIdempotencyTests
         var service = f.Mutations;
         var original = f.Baseline(10);
         service.UpdateAchievementBaseline(original);
-        // Model an older version: the response was deleted, but its bounded audit survives.
-        f.Db.Database.RunInTransaction(tx =>
-        {
-            using var command = f.Db.Database.CreateCommand();
-            command.Transaction = tx;
-            command.CommandText = "DELETE FROM ipc_idempotency WHERE request_id = $id;";
-            command.Parameters.AddWithValue("$id", original.RequestId);
-            command.ExecuteNonQuery();
-        });
+        f.RemoveLegacyReceipt(original.RequestId);
         Assert.True(f.Receipts.WasAppliedBeforePrune(original.RequestId));
         f.Db.Clock.UtcNow = f.Db.Clock.UtcNow.AddDays(2);
         for (var index = 0; index < SettingsRepository.MaxBaselineAuditEntries; ++index)

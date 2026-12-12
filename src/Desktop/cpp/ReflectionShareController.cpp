@@ -216,7 +216,7 @@ QString ReflectionShareController::suggestedFileName(QObject *item, const QStrin
             .arg(entries.size());
     } else {
         const QVariantMap run = entries.isEmpty() ? shareProperty(item, "runData").toMap() : entries.first().toMap();
-        QString time = Formatters::localDateTime(run.value(QStringLiteral("matched_at_utc")));
+        QString time = Formatters::localDateTime(Formatters::playedAtUtc(run));
         if (time == Formatters::dash()) {
             time = tr("时间未知");
         } else {

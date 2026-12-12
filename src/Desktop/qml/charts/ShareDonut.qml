@@ -17,6 +17,13 @@ import MentorRecorder 1.0
 // sum, so the owner decides what the denominator is by what it passes.
 GridLayout {
     id: root
+    readonly property bool feedbackVisible: visible && (!Window.window
+        || (Window.window.visible && Window.window.visibility !== Window.Minimized))
+    readonly property bool animationAllowed: feedbackVisible && Theme.motion
+    onAnimationAllowedChanged: {
+        if (!animationAllowed && entrance.running)
+            entrance.complete()
+    }
 
     property var items: []
     /// Under the total in the middle while nothing is picked out.
@@ -125,7 +132,7 @@ GridLayout {
     // The prototype's dzIn: the ring turns and grows into place when its page
     // is entered. The owner calls this; nothing moves with motion reduced.
     function playEntrance() {
-        if (Theme.motion && root.total > 0)
+        if (root.animationAllowed && root.total > 0)
             entrance.restart()
     }
 
@@ -197,7 +204,8 @@ GridLayout {
                     readonly property bool hot: root.hotKey === modelData.key
                     readonly property bool dimmed: root.hotKey !== "" && !hot && !modelData.quiet
                     readonly property color tone: modelData.color
-                    property real strokeWidth: hot ? root.ringWidthHot : root.ringWidth
+                    readonly property real targetWidth: hot ? root.ringWidthHot : root.ringWidth
+                    property real strokeWidth: targetWidth
 
                     objectName: "shareDonutSegment" + index
                     // Room for the wider stroke of the item picked out.
@@ -208,9 +216,43 @@ GridLayout {
                     height: root.ringSize + bleed * 2
                     opacity: dimmed ? 0.28 : 1
 
-                    Behavior on opacity { NumberAnimation { duration: Theme.motion ? 180 : 0 } }
-                    Behavior on strokeWidth { NumberAnimation { duration: Theme.motion ? 180 : 0 } }
-                    onStrokeWidthChanged: requestPaint()
+                    // One interruptible transition for the stroke and dimming.
+                    // A hidden window must not keep requesting canvas repaints.
+                    property bool initialized: false
+                    Component.onCompleted: {
+                        strokeWidth = targetWidth
+                        opacity = dimmed ? 0.28 : 1
+                        initialized = true
+                    }
+                    function updateFeedback() {
+                        if (!initialized) return
+                        feedback.stop()
+                        if (root.animationAllowed) {
+                            widen.to = targetWidth
+                            fade.to = dimmed ? 0.28 : 1
+                            feedback.start()
+                        } else {
+                            strokeWidth = targetWidth
+                            opacity = dimmed ? 0.28 : 1
+                        }
+                    }
+                    onTargetWidthChanged: updateFeedback()
+                    onDimmedChanged: updateFeedback()
+                    ParallelAnimation {
+                        id: feedback
+                        NumberAnimation { id: widen; target: segment; property: "strokeWidth"; duration: 180 }
+                        NumberAnimation { id: fade; target: segment; property: "opacity"; duration: 180 }
+                    }
+                    Connections {
+                        target: root
+                        function onAnimationAllowedChanged() {
+                            if (!root.animationAllowed) segment.updateFeedback()
+                        }
+                        function onFeedbackVisibleChanged() {
+                            if (root.feedbackVisible) segment.requestPaint()
+                        }
+                    }
+                    onStrokeWidthChanged: if (root.feedbackVisible) requestPaint()
 
                     onPaint: {
                         const ctx = getContext("2d")

@@ -17,6 +17,8 @@
 #include "LiveText.h"
 #include "ScreenshotImportStaging.h"
 
+class QImage;
+
 namespace mr {
 class IBackend;
 class OfflineOcrEngine;
@@ -182,6 +184,8 @@ Q_SIGNALS:
     void imported(const QVariantMap &result);
 
 private:
+    void importSources(const QVariantList &pathsOrUrls, const QImage &clipboardImage,
+                       std::unique_ptr<QTemporaryDir> clipboardDirectory);
     void beginInput(const QString &kind, const QString &name);
     /// The next screenshots are added to the batch on screen. A batch nothing was shown of -
     /// its first preview failed - is none (audit 2026-11-03 I3-1).
@@ -193,6 +197,7 @@ private:
     /// 国服 / 繁中服 / 国际服 / 未知区服, as the baseline preview and the import result name a region.
     static QString regionName(const QString &region);
     void rememberSelectedIndices();
+    void applyBatch(const QList<int> &targets, const QVariantMap &changes, bool defaultRegion);
     void invalidatePreview(bool rememberSelection = true);
     /// Accepts only the complete, validated snapshot returned by ImportPreviewClient.
     void acceptPreview(const QVariantMap &payload);
@@ -207,7 +212,7 @@ private:
     /// \a forDisplay the same name in the interface language (audit H2-2).
     QString screenshotSourceName(const QStringList &paths, bool forDisplay = false) const;
     void fail(const LiveText &message);
-    void recognizeImage(const QString &path, const QByteArray &tsv, const OcrImageSnapshot &snapshot);
+    void recognizeImage(const ScreenshotImportBatch &batch, const QString &error);
     RunImportSource previewSource() const;
     QJsonObject previewRequest() const;
     /// The re-check of this batch, with \a candidate in place of row \a row (none when -1) and
@@ -218,7 +223,6 @@ private:
     QPointer<IBackend> m_backend;
     OfflineOcrEngine *m_ocr;
     ImportPreviewClient *m_previewClient;
-    std::unique_ptr<QTemporaryDir> m_clipboardFiles;
     QHash<QString, OcrImageSnapshot> m_screenshotSnapshots;
     QJsonArray m_candidates;
     QVariantList m_evidence;

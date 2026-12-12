@@ -245,13 +245,13 @@ endforeach()
 # LanguageManager cannot find the application's resource.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopStatisticsTests
-    SUITES StatsRowsModel StatisticsOverlay StatisticsOverlayRange DungeonComposition DungeonChartDisplay AchievementProgress
+    SUITES StatsRowsModel StatisticsOverlay OverlayCapture StatisticsOverlayRange DungeonComposition DungeonChartDisplay AchievementProgress
            DashboardLoadState CharacterProfiles OverlayDutyNotes
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 mr_desktop_test_translations(MentorRecorderDesktopStatisticsTests
     LRELEASE_TARGET MentorRecorderStatisticsTestTranslations RESOURCE statistics_test_i18n FOLDER statistics-i18n
     LANGUAGES en ja zh_TW)
-foreach(suite IN ITEMS StatsRowsModel StatisticsOverlay StatisticsOverlayRange AchievementProgress DashboardLoadState
+foreach(suite IN ITEMS StatsRowsModel StatisticsOverlay OverlayCapture StatisticsOverlayRange AchievementProgress DashboardLoadState
                        CharacterProfiles OverlayDutyNotes)
     mr_desktop_suite_test(MentorRecorderDesktopStatisticsTests ${suite})
 endforeach()
@@ -344,8 +344,8 @@ mr_desktop_suite_test(MentorRecorderDesktopComponentsTests ToggleSwitch NO_LOG)
 #   and the history page's date range in the new zone, without changing the machine's own zone.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopSettingsTests
-    SUITES LanguageManager GameNames CollectorText CollectorTextDisplay Speech TtsService DisplayTimeZone)
-foreach(suite IN ITEMS LanguageManager GameNames CollectorText CollectorTextDisplay Speech DisplayTimeZone)
+    SUITES LanguageManager GameNames CollectorText CollectorTextDisplay Speech OnlineSpeechPanel ReplayGraphics TtsService DisplayTimeZone)
+foreach(suite IN ITEMS LanguageManager GameNames CollectorText CollectorTextDisplay Speech OnlineSpeechPanel ReplayGraphics DisplayTimeZone)
     mr_desktop_suite_test(MentorRecorderDesktopSettingsTests ${suite})
 endforeach()
 mr_desktop_suite_test(MentorRecorderDesktopSettingsTests TtsService NO_LOG)

@@ -80,6 +80,7 @@ MotionDialog {
     property alias conflictUnresolved: reflectionSession.conflictUnresolved
     property alias draftToken: reflectionSession.draftToken
     property alias submittedDraftToken: reflectionSession.submittedDraftToken
+    property string submittedReviewJobToken: ""
     /// The text the last saveReflection sent: the note, or a mood word.
     property alias submittedNote: reflectionSession.submittedNote
     property alias baselineText: reflectionSession.baselineText
@@ -691,6 +692,13 @@ MotionDialog {
         dialog.pendingSwitchId = ""
         dialog.pendingResult = result
         dialog.pendingReason = reasonText
+        dialog.submittedReviewJobToken = ""
+        if (!saveNote && !dialog.compact && result.length > 0 && dialog.selectedJobId > 0
+            && dialog.storedNote(dialog.noteText) === dialog.baselineText && dialog.mood === dialog.baselineMood) {
+            // Flush a pending edit, but do not rewrite an already saved draft over a newer one.
+            if (draftTimer.running) dialog.persistDraft()
+            dialog.submittedReviewJobToken = dialog.draftToken
+        }
         dialog.resolving = true
         // Submit the correction only after the 心得 was accepted, so a failed
         // save cannot be hidden by a successful result write.
@@ -780,6 +788,9 @@ MotionDialog {
                     Runtime.app.readGoalProgress(dialog.runId, dialog.runData.region || "CN")
                 return
             }
+            if (kind === "review" && dialog.submittedReviewJobToken && dialog.recovery
+                && dialog.editScope === dialog.recovery.databaseKey)
+                dialog.recovery.clearDraft(dialog.runId, dialog.submittedReviewJobToken)
             // The job is saved, and with it the draft that held it. A note left
             // empty is the 完成 without one: handled, not 待补笔记 (audit
             // 2026-11-03 L2-2; a note that was saved first is already marked).

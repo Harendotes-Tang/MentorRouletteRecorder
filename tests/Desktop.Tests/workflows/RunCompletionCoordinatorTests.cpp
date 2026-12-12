@@ -76,6 +76,9 @@ private Q_SLOTS:
     void deletingCoordinatorDuringRefreshStopsTheFlow();
     void promptListenerCanInvalidateCompletionBeforeStatistics();
     void stateChangeReadsStatisticsWithoutTerminalSpeech();
+    void terminalStateWithoutRowStillRefreshes();
+    void pendingReadsNeverCombinePromptsOrSpeechAcrossRuns();
+    void pendingRefreshStopsWhenItsDatabaseChanges();
     void promptsWaitForAcknowledgmentAndRespectResultDialog();
     void unverifiedIdentityPersistsWithoutOpeningPrompt();
     void replayAndRepeatedCompletionDoNotSpeakAgain();
@@ -329,6 +332,52 @@ void RunCompletionCoordinatorTests::stateChangeReadsStatisticsWithoutTerminalSpe
     QCOMPARE(prompts.count(), 1);
     QCOMPARE(speech.count(), 0);
     QVERIFY(harness.waiting.isEmpty());
+}
+
+void RunCompletionCoordinatorTests::terminalStateWithoutRowStillRefreshes()
+{
+    Harness harness;
+    mr::RunCompletionCoordinator coordinator(harness.hooks(), nullptr, cutoff());
+    coordinator.deferTerminalRefresh();
+    coordinator.stateChanged(QStringLiteral("COMPLETED"), {});
+    QVERIFY(harness.calls.isEmpty());
+    QTRY_COMPARE(harness.calls, QStringList({"current", "recovery", "statistics"}));
+}
+
+void RunCompletionCoordinatorTests::pendingReadsNeverCombinePromptsOrSpeechAcrossRuns()
+{
+    Harness harness;
+    mr::RunCompletionCoordinator coordinator(harness.hooks(), nullptr, cutoff());
+    QSignalSpy prompts(&coordinator, &mr::RunCompletionCoordinator::reflectionPromptRequested);
+    QSignalSpy speech(&coordinator, &mr::RunCompletionCoordinator::announcementRequested);
+    for (const auto &id : {QStringLiteral("first"), QStringLiteral("second")}) {
+        const auto run = completedRun(id);
+        coordinator.runChanged({}, run, false);
+        coordinator.runChanged(QStringLiteral("COMPLETED"), run, true);
+    }
+    QCOMPARE(harness.calls.count("revision"), 4);
+    QCOMPARE(prompts.count(), 2);
+    QCOMPARE(harness.waiting.size(), 2);
+    harness.waiting.takeLast()(true);
+    harness.waiting.takeFirst()(false);
+    QCOMPARE(speech.count(), 2);
+    QCOMPARE(speech.first().at(1).toJsonObject().value("run_id").toString(), QStringLiteral("second"));
+    QCOMPARE(speech.last().at(1).toJsonObject().value("run_id").toString(), QStringLiteral("first"));
+    QTRY_COMPARE(harness.calls.count("history"), 1);
+    QCOMPARE(harness.calls.count("current"), 1);
+    QCOMPARE(harness.calls.count("reflections"), 1);
+    QCOMPARE(harness.calls.count("recovery"), 1);
+}
+
+void RunCompletionCoordinatorTests::pendingRefreshStopsWhenItsDatabaseChanges()
+{
+    Harness harness;
+    mr::RunCompletionCoordinator coordinator(harness.hooks(), nullptr, cutoff());
+    coordinator.runChanged({}, completedRun(), false);
+    const auto before = harness.calls;
+    harness.database = QStringLiteral("database-two");
+    QTest::qWait(50);
+    QCOMPARE(harness.calls, before);
 }
 
 void RunCompletionCoordinatorTests::promptsWaitForAcknowledgmentAndRespectResultDialog()

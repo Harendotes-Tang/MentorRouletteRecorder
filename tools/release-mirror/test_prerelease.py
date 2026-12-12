@@ -284,7 +284,7 @@ class CatchupTests(unittest.TestCase):
         self.assertEqual(calls, [m.GH + "/releases/latest", m.GH + "/releases?per_page=20&page=1",
                                  m.GC + "/releases?page=1&per_page=20"])
 
-    def test_formal_mirror_deleted_on_github_is_reported_and_never_deleted(self):
+    def test_missing_or_changed_formal_source_is_reported_and_never_deleted(self):
         requests = []
         class Api:
             def api(self, url, *, auth=False, method="GET", payload=None):
@@ -296,12 +296,19 @@ class CatchupTests(unittest.TestCase):
                 if url == m.GC + "/releases?page=1&per_page=20":
                     # The same listing the Collector's GitCode fallback reads.
                     return [{"tag_name": "v1.7.2", "prerelease": False, "draft": False},
+                            {"tag_name": "v1.7.5"}, {"tag_name": "v1.7.4"}, {"tag_name": "v1.7.3"},
                             {"tag_name": "v1.7.1", "prerelease": False},
                             {"tag_name": "v1.7.0"},  # no flags: the Collector treats it as formal
                             {"tag_name": "v1.6.0", "prerelease": False, "draft": True},
                             {"tag_name": "v1.7.3-beta.1", "prerelease": True},
                             {"tag_name": "v1.5.0/../x", "prerelease": False},
                             {"tag_name": None}]
+                if url == m.GH + "/releases/tags/v1.7.5":
+                    return dict(SOURCE, tag_name="v1.7.5", prerelease=True)
+                if url == m.GH + "/releases/tags/v1.7.4":
+                    return dict(SOURCE, tag_name="v1.7.4", draft=True)
+                if url == m.GH + "/releases/tags/v1.7.3":
+                    return dict(SOURCE, tag_name="v1.7.2")
                 if url == m.GH + "/releases/tags/v1.7.2":
                     return {**SOURCE, "tag_name": "v1.7.2"}
                 if url in (m.GH + "/releases/tags/v1.7.1", m.GH + "/releases/tags/v1.7.0"):
@@ -312,13 +319,13 @@ class CatchupTests(unittest.TestCase):
                 m.catch_up(Api(), Path("unused"))
         self.assertEqual([c.args[1] for c in sync.call_args_list], ["v1.7.2", TAG])
         message = str(failure.exception)
-        self.assertIn("v1.7.1: deleted on GitHub but still published on GitCode", message)
-        self.assertIn("v1.7.0: deleted on GitHub but still published on GitCode", message)
+        for tag in ("v1.7.5", "v1.7.4", "v1.7.3", "v1.7.1", "v1.7.0"):
+            self.assertIn(tag + ": no matching formal release on GitHub but still published on GitCode", message)
         for other in ("v1.7.2:", "v1.6.0", "beta.1", "v1.5.0"):
             self.assertNotIn(other, message)
         self.assertEqual({method for method, _ in requests}, {"GET"})
         self.assertEqual([url for _, url in requests if url.startswith(m.GH + "/releases/tags/")],
-                         [m.GH + "/releases/tags/" + tag for tag in ("v1.7.2", "v1.7.1", "v1.7.0")])
+                         [m.GH + "/releases/tags/" + tag for tag in ("v1.7.2", "v1.7.5", "v1.7.4", "v1.7.3", "v1.7.1", "v1.7.0")])
 
     def test_invalid_mirror_listing_fails_the_check_without_starving_synchronization(self):
         for listing in ({"tag_name": "v1.7.1"}, [{"tag_name": "v1.7.%d" % n} for n in range(21)], ["v1.7.1"]):

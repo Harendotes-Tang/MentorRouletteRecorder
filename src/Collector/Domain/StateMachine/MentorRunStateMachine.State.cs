@@ -54,7 +54,14 @@ public sealed partial class MentorRunStateMachine
     }
 
     /// <summary>Captures the machine's mutable state so a failed storage commit can be undone.</summary>
-    public StateMachineCheckpoint Checkpoint() =>
+    public StateMachineCheckpoint Checkpoint() => CaptureState(_dedup.Snapshot());
+
+    /// <summary>Valid across a single Handle call. Longer-lived checkpoints own a full key snapshot.</summary>
+    internal readonly record struct EventCheckpoint(StateMachineCheckpoint State, BoundedDedupSet.BeforeAdd Dedup);
+
+    internal EventCheckpoint CheckpointEvent() => new(CaptureState(Array.Empty<string>()), _dedup.Mark());
+
+    private StateMachineCheckpoint CaptureState(IReadOnlyList<string> dedupKeys) =>
         new(
             _state,
             _runId,
@@ -69,7 +76,7 @@ public sealed partial class MentorRunStateMachine
             _profileLost,
             ParserErrorCount,
             DuplicateCount,
-            _dedup.Snapshot())
+            dedupKeys)
             {
                 PendingQueue = _pendingQueue,
                 PendingQueueEntry = _pendingQueueEntry,
@@ -85,6 +92,18 @@ public sealed partial class MentorRunStateMachine
     public void Restore(StateMachineCheckpoint checkpoint)
     {
         ArgumentNullException.ThrowIfNull(checkpoint);
+        RestoreState(checkpoint);
+        _dedup.Restore(checkpoint.DedupKeys);
+    }
+
+    internal void RestoreEvent(EventCheckpoint checkpoint)
+    {
+        RestoreState(checkpoint.State);
+        _dedup.UndoAdd(checkpoint.Dedup);
+    }
+
+    private void RestoreState(StateMachineCheckpoint checkpoint)
+    {
         _state = checkpoint.State;
         _runId = checkpoint.RunId;
         _matchedMono = checkpoint.MatchedMono;
@@ -105,6 +124,5 @@ public sealed partial class MentorRunStateMachine
         _profileLost = checkpoint.ProfileLost;
         ParserErrorCount = checkpoint.ParserErrorCount;
         DuplicateCount = checkpoint.DuplicateCount;
-        _dedup.Restore(checkpoint.DedupKeys);
     }
 }

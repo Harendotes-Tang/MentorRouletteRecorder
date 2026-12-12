@@ -101,6 +101,33 @@ private Q_SLOTS:
                  QStringLiteral("ERR_BAD_REQUEST"));
     }
 
+    void mixedDutyDetailsUseTheRankingsRegionForLegacyRuns()
+    {
+        mr::MockBackend backend;
+        auto first = autoRun(QStringLiteral("11111111-1111-4111-8111-111111111111"), QStringLiteral("COMPLETED"), true);
+        first.remove("region");
+        first.insert("content_id", 92);
+        first.insert("duty_category", QStringLiteral("大型任务"));
+        auto second = first;
+        second.insert("run_id", QStringLiteral("22222222-2222-4222-8222-222222222222"));
+        second.insert("duty_category", QStringLiteral("自定义"));
+        backend.resetRuns({first, second});
+
+        const auto ranking = backend.dungeonStats({});
+        QCOMPARE(ranking.size(), 1);
+        const auto duty = ranking.first().toObject();
+        QCOMPARE(duty.value("region").toString(), QStringLiteral("CN"));
+        QVERIFY(duty.value("duty_category").isNull());
+        const QJsonObject filter{{"region", duty.value("region")}, {"content_id", QJsonArray{92}},
+                                 {"result", QJsonArray{"COMPLETED"}}};
+        const Answer answer = ask(backend, QStringLiteral("QueryRuns"), {{"filter", filter}});
+        QVERIFY(answer.ok);
+        const auto runs = answer.payload.value("items").toArray();
+        QCOMPARE(runs.size(), 2);
+        for (const auto &run : runs)
+            QCOMPARE(run.toObject().value("region").toString(), QStringLiteral("CN"));
+    }
+
     void resultSharesUseOnlyAttemptsWithinTheRegionFilter()
     {
         mr::MockBackend backend;

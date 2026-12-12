@@ -1,20 +1,22 @@
 #pragma once
 
-#include "OcrImageSnapshot.h"
+#include "ScreenshotImportStaging.h"
 
 #include <QByteArray>
 #include <QObject>
 #include <QPointer>
-#include <QSize>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QTimer>
 
 #include <memory>
 
 class QProcess;
+class QImage;
 
 namespace mr {
+class ScreenshotImportParser;
 
 /// Runs only the packaged CPU neural OCR on owned PNG copies. Each image is processed
 /// serially; cancellation/timeout kills the owned process before deleting its work.
@@ -54,14 +56,23 @@ Q_SIGNALS:
     void changed();
     /// A successful consumer may hold the worker's PNG as preview evidence. sourcePath is provenance.
     void imageRecognized(const QString &sourcePath, const QByteArray &tsv, const mr::OcrImageSnapshot &snapshot);
+    /// Optional import consumer. A valid TSV can still have no usable records.
+    void imageParsed(const mr::ScreenshotImportBatch &batch, const QString &error);
     void failed(const QString &message);
     void finished(bool complete);
 
 private:
+    friend class ImportRecordsController;
+    struct ImageWork;
+    bool startInput(const QStringList &files, const QImage &clipboardImage,
+                    std::unique_ptr<QTemporaryDir> clipboardDirectory);
     void startNext();
     void queueNext(quint64 generation);
-    void launchProcess(const QString &input);
-    void finishImage(const QByteArray &tsv);
+    void runStep(void (*task)(ImageWork &), void (OfflineOcrEngine::*ready)());
+    static void prepareInput(ImageWork &work);
+    static void parseOutput(ImageWork &work);
+    void launchProcess();
+    void finishImage();
     void stopWithError(const QString &message);
     void settle();
     void processFinished(int exitCode, bool crashed);
@@ -69,10 +80,10 @@ private:
     QString m_applicationDirectory;
     QStringList m_files;
     QPointer<QProcess> m_process;
-    std::unique_ptr<QTemporaryDir> m_work;
+    QThreadPool m_worker;
+    std::shared_ptr<ImageWork> m_work;
+    std::shared_ptr<ScreenshotImportParser> m_parser;
     QTimer m_timeout;
-    QString m_outputFile;
-    QSize m_imageSize;
     QString m_failure;
     QByteArray m_diagnostics;
     int m_timeoutMs = DefaultTimeoutMs;

@@ -111,9 +111,36 @@ void StatisticsController::adoptProfiles(const QJsonObject &dashboard, quint64 s
 {
     // An older Collector sends no list; what is held stays.
     adoptIdentities(dashboard, serial);
-    if (!dashboard.contains(QStringLiteral("profiles")) || serial < m_profilesSerial)
+    if (!dashboard.contains(QStringLiteral("profiles")))
         return;
+    if (serial < m_profilesSerial) {
+        // A late first read of another region still supplies its regional
+        // metadata, but must not restore the former character's numbers.
+        projectCurrentProfiles();
+        return;
+    }
     applyProfiles(dashboard.value(QStringLiteral("profiles")).toArray(), serial);
+}
+
+void StatisticsController::projectCurrentProfiles()
+{
+    // Even a filtered dashboard supplies every profile. The Collector projects
+    // these exact fields from the current profile into each regional row.
+    // Keep regional-only metadata and never mark an unread region loaded.
+    for (const auto &value : m_profiles) {
+        const QJsonObject profile = value.toObject();
+        if (!profile.value(QStringLiteral("is_current")).toBool())
+            continue;
+        const QString region = profile.value(QStringLiteral("region")).toString();
+        if (!m_loadedAchievementRegions.contains(region)
+            || m_acceptedRegionalSerial.value(region) >= m_profilesSerial)
+            continue;
+        auto &row = m_achievements[region];
+        for (const auto &key : {QStringLiteral("profile_id"), QStringLiteral("goal_count"),
+                                QStringLiteral("baseline_completed_count"), QStringLiteral("achievement_progress"),
+                                QStringLiteral("remaining"), QStringLiteral("completed_count")})
+            row.insert(key, profile.value(key));
+    }
 }
 
 void StatisticsController::applyProfiles(const QJsonArray &profiles, quint64 serial)
@@ -122,6 +149,7 @@ void StatisticsController::applyProfiles(const QJsonArray &profiles, quint64 ser
     if (profiles == m_profiles)
         return;
     m_profiles = profiles;
+    projectCurrentProfiles();
     const bool baselineProfileGone =
         m_baselineProfileId != 0 && findProfile(m_profiles, m_baselineProfileId).isEmpty();
     if (baselineProfileGone)

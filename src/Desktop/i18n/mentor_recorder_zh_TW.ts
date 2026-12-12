@@ -13900,6 +13900,30 @@ SHA256：%3</translation>
 <context>
     <name>SettingsGeneralTab</name>
     <message>
+        <source>游戏录屏</source>
+        <translation>遊戲錄影</translation>
+    </message>
+    <message>
+        <source>NVIDIA 即时回放兼容模式</source>
+        <translation>NVIDIA 即時重播相容模式</translation>
+    </message>
+    <message>
+        <source>同时有 NVIDIA 独显和可用核显时，优先用核显显示本软件，减少误录。重启软件后生效，无法保证回放选中游戏。</source>
+        <translation>同時有 NVIDIA 獨立顯示卡和可用的內建顯示卡時，本軟體會優先使用內建顯示卡，減少誤錄。重新啟動軟體後生效，無法保證重播會選中遊戲。</translation>
+    </message>
+    <message>
+        <source>录屏时隐藏统计浮窗</source>
+        <translation>錄影時隱藏統計浮窗</translation>
+    </message>
+    <message>
+        <source>未能更改浮窗的录屏设置，请检查实际录制画面。</source>
+        <translation>無法變更浮窗的錄影設定，請檢查實際錄製畫面。</translation>
+    </message>
+    <message>
+        <source>仅对支持此功能的录屏工具生效，也可能影响截图和屏幕共享。</source>
+        <translation>僅對支援此功能的錄影工具生效，也可能影響螢幕截圖和螢幕分享。</translation>
+    </message>
+    <message>
         <source>自动记录</source>
         <translation>自動記錄</translation>
     </message>
@@ -14567,6 +14591,10 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>StatisticsFloatingWindow</name>
+    <message>
+        <source>浮窗录屏设置失败</source>
+        <translation>浮窗錄影設定失敗</translation>
+    </message>
     <message>
         <source>导随统计浮窗</source>
         <translation>導隨統計浮窗</translation>

@@ -45,14 +45,18 @@ internal sealed class CommunityRepository(SqliteDatabase database)
         {
             using var command = database.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "SELECT fingerprint, response_json FROM community_receipts WHERE request_id = $id";
+            command.CommandText = "SELECT fingerprint, response_json, request_id FROM community_receipts " +
+                "WHERE request_id = $id COLLATE NOCASE ORDER BY (request_id = $id) DESC LIMIT 2";
             command.Parameters.AddWithValue("$id", requestId);
             using (var reader = command.ExecuteReader())
             {
                 if (reader.Read())
-                    return reader.GetString(0) == fingerprint
-                        ? JsonNode.Parse(reader.GetString(1))!.AsObject()
-                        : new JsonObject { ["status"] = "request_conflict" };
+                {
+                    var responseJson = reader.GetString(1);
+                    if (reader.GetString(0) != fingerprint || (reader.GetString(2) != requestId && reader.Read()))
+                        return new JsonObject { ["status"] = "request_conflict" };
+                    return JsonNode.Parse(responseJson)!.AsObject();
+                }
             }
 
             var response = change(transaction);

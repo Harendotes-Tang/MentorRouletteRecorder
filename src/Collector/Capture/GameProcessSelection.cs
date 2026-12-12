@@ -45,6 +45,7 @@ internal sealed class GameProcessSelection(GameProcessLocator locator)
             if (current.Running || _reason != "EXITED" || previous.StartedAtUtc is null ||
                 string.IsNullOrWhiteSpace(previous.ExecutablePath)) return current;
             var replacements = _choices.Values.Where(choice =>
+                !IsExistingPeer(choice.Candidate) &&
                 (string.IsNullOrWhiteSpace(choice.Candidate.ExecutablePath) ||
                  string.Equals(choice.Candidate.ExecutablePath, previous.ExecutablePath, StringComparison.OrdinalIgnoreCase)) &&
                 !previous.Processes.Any(old => old.ProcessId == choice.Candidate.ProcessId &&

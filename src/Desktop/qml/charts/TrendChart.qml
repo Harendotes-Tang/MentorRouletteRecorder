@@ -10,6 +10,7 @@ import MentorRecorder 1.0
 Item {
     id: root
 
+    property bool presentationActive: true
     property var buckets: []
 
     readonly property bool useGraphs: (typeof Runtime.graphsAvailable !== "undefined")
@@ -24,6 +25,7 @@ Item {
     implicitHeight: 156
 
     Loader {
+        active: root.presentationActive
         anchors.fill: parent
         sourceComponent: root.useGraphs ? graphsChart : fallbackChart
     }

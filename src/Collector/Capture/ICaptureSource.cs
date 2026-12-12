@@ -217,6 +217,13 @@ public sealed record CaptureIngressCounters(
     public bool AllDroppedBeforeDecode => RawPackets > 0 && DroppedBeforeDecode >= RawPackets;
 }
 
+/// <summary>Only the counters needed before delivering a message to calibration.</summary>
+internal readonly record struct CaptureLoss(long AdapterDropped, long DamagedGameDirections)
+{
+    internal static CaptureLoss From(CaptureIngressCounters ingress) =>
+        new(ingress.AdapterDropped, ingress.DamagedGameDirections);
+}
+
 /// <summary>
 /// A source of decoded FF14 messages.
 ///
@@ -261,6 +268,9 @@ public interface ICaptureSource : IDisposable
     /// not read an adapter at all.
     /// </summary>
     CaptureIngressCounters IngressCounters => CaptureIngressCounters.Empty;
+
+    /// <summary>Loss so far, sampled before every delivery. Sources may skip unrelated diagnostics.</summary>
+    internal CaptureLoss Loss => CaptureLoss.From(IngressCounters);
 
     /// <summary>Native candidate/open facts without device identities or addresses.</summary>
     CapturePathStatus PathStatus => CapturePathStatus.Unmeasured;

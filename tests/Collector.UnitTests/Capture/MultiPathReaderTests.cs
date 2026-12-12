@@ -308,6 +308,9 @@ public sealed class MultiPathReaderTests
         Assert.True(SpinWait.SpinUntil(() => monitor.Ingress.AdapterDropped == 5, TimeSpan.FromSeconds(5)),
             monitor.Ingress.ToString());
         Assert.Equal(1, monitor.Ingress.GameConnections);
+        Assert.Equal(CaptureLoss.From(monitor.Ingress), monitor.Loss);
+        Volatile.Write(ref readers["selected"].Dropped, 13);
+        Assert.Equal(13, monitor.Loss.AdapterDropped);
         monitor.Stop();
     }
 

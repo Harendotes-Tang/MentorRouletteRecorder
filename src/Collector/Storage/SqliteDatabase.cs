@@ -20,7 +20,10 @@ public sealed class SqliteDatabase : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly Func<string, SqliteConnection> _openReadOnly;
+    private readonly bool _canOpenSnapshot;
     private readonly object _gate = new();
+    // Snapshots share the writer's hints. Only the database can prove that a request was applied.
+    internal RequestIdSpellings RequestIds { get; private init; } = new();
     private bool _disposed;
 
     // Stopwatch timestamp of the moment a live-capture write began to wait for _gate; 0 while none waits.
@@ -43,6 +46,8 @@ public sealed class SqliteDatabase : IDisposable
         Path = path;
         SchemaVersion = schemaVersion;
         _openReadOnly = openReadOnly;
+        _canOpenSnapshot = snapshotZone is null && System.IO.Path.IsPathFullyQualified(connection.DataSource)
+            && File.Exists(path);
         // The writer and every read-only snapshot view (ReadSnapshot) run the repositories' queries,
         // whose days are cut in the 显示时区. The bare read-only connections of the integrity check,
         // the backup and the candidate-evidence export run no such query and go without.
@@ -123,6 +128,7 @@ public sealed class SqliteDatabase : IDisposable
             }
 
             database.SchemaVersion = version;
+            database.RequestIds.Load(connection);
             return database;
         }
         catch (SqliteException ex)
@@ -272,6 +278,54 @@ public sealed class SqliteDatabase : IDisposable
     }
 
     /// <summary>
+    /// Compare only on this writer connection. total_changes includes this connection's writes
+    /// (even rolled-back ones), data_version covers commits by other connections. Never wait for
+    /// the writer or let a pending transaction supply a reusable result.
+    /// </summary>
+    internal (long Local, long External)? TryGetChangeVersion()
+    {
+        if (!_canOpenSnapshot || Monitor.IsEntered(_gate) || !Monitor.TryEnter(_gate))
+            return null;
+        try
+        {
+            using var command = CreateCommand();
+            if (command.Transaction is not null) return null;
+            command.CommandText = "SELECT total_changes();";
+            var local = (long)command.ExecuteScalar()!;
+            command.CommandText = "PRAGMA data_version;";
+            return (local, (long)command.ExecuteScalar()!);
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is 5 or 6)
+        {
+            return null;
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
+        }
+    }
+
+    /// <summary>
+    /// Use a separate WAL reader for normal queries. Nested reads must see their enclosing
+    /// transaction, including uncommitted changes. A private in-memory database cannot be reopened.
+    /// </summary>
+    internal T ReadConsistent<T>(Func<SqliteDatabase, SqliteTransaction, T> read, TimeZoneInfo? displayZone = null)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        if (_canOpenSnapshot && !Monitor.IsEntered(_gate))
+            return ReadSnapshot(read, displayZone: displayZone);
+
+        return Read(connection =>
+        {
+            // Microsoft.Data.Sqlite binds a newly created command to the active transaction.
+            using var command = connection.CreateCommand();
+            if (command.Transaction is { } current) return read(this, current);
+            using var transaction = connection.BeginTransaction(IsolationLevel.Serializable, deferred: true);
+            return read(this, transaction);
+        });
+    }
+
+    /// <summary>
     /// 在独立只读连接的同一延迟事务中读取快照，不取得实时写入连接的门闩。
     /// 第一次实际读取确定 WAL 快照；后续分页及附件查询必须使用传入的事务。
     /// 显示时区在创建快照时固定，避免仅有日期的记录在后续页改变排序位置。
@@ -279,8 +333,10 @@ public sealed class SqliteDatabase : IDisposable
     /// <typeparam name="T">全部物化后的读取结果，不得返回尚未消费的 reader 或枚举。</typeparam>
     /// <param name="read">仅在回调期间有效的只读数据库视图和事务；不得保存或释放它们。</param>
     /// <param name="cancellationToken">在打开连接前和结束读取前检查的取消请求。</param>
+    /// <param name="displayZone">与查询缓存键一致的显示时区，省略时在打开快照前读取。</param>
     internal T ReadSnapshot<T>(
-        Func<SqliteDatabase, SqliteTransaction, T> read, CancellationToken cancellationToken = default)
+        Func<SqliteDatabase, SqliteTransaction, T> read, CancellationToken cancellationToken = default,
+        TimeZoneInfo? displayZone = null)
     {
         ArgumentNullException.ThrowIfNull(read);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -289,8 +345,11 @@ public sealed class SqliteDatabase : IDisposable
         {
             // This view owns only its read-only connection and its own gate. Reusing the
             // repository against it keeps filtering and attachment hydration in one place.
-            var zone = DisplayTimeZone.Current;
-            using var snapshot = new SqliteDatabase(_openReadOnly(Path), Path, SchemaVersion, _openReadOnly, zone);
+            var zone = displayZone ?? DisplayTimeZone.Current;
+            using var snapshot = new SqliteDatabase(_openReadOnly(Path), Path, SchemaVersion, _openReadOnly, zone)
+            {
+                RequestIds = RequestIds,
+            };
             using var transaction = snapshot._connection.BeginTransaction(IsolationLevel.Serializable, deferred: true);
             var result = read(snapshot, transaction);
             cancellationToken.ThrowIfCancellationRequested();

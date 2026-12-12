@@ -74,14 +74,7 @@ public static class CrashRecoveryService
                     continue;
                 }
 
-                var repaired = protection.Merge(run, run with
-                {
-                    Result = run.EnteredAtUtc is null ? RunResult.CancelledBeforeEntry : RunResult.Interrupted,
-                    DetectionConfidence = DetectionConfidence.Low,
-                    PendingReview = true,
-                    EndedAtUtc = run.EndedAtUtc ?? now,
-                    UpdatedAtUtc = now,
-                }, tx) with { Revision = run.Revision + 1 };
+                var repaired = protection.SettleAfterRestart(run, now, tx) with { Revision = run.Revision + 1 };
 
                 host.Runs.Update(repaired, run.Revision, tx);
                 host.Revisions.Append(
@@ -148,11 +141,8 @@ public static class CrashRecoveryService
     /// <summary>
     /// Puts right the closed automatic runs that never entered a duty yet carry a result other than
     /// <c>CANCELLED_BEFORE_ENTRY</c>: what crash recovery and a profile lost mid-match wrote before
-    /// audit 2026-10-03 (ODp-3, OG-5). The correction rules refuse every edit of such a row, a note or
-    /// a plain confirmation included, so the player could not resolve it from the review list it was
-    /// put on. Each one gets a system revision, and fields a human corrected are kept; a row that
-    /// field protection leaves unchanged is skipped. Once repaired a row no longer matches, so this
-    /// runs once per row.
+    /// audit 2026-10-03 (ODp-3, OG-5). Skip rows whose entry time was deliberately cleared or whose
+    /// outcome was decided by the player. Each repair adds one system revision and no longer matches.
     /// </summary>
     /// <param name="host">Host whose database to use.</param>
     /// <param name="protection">Manual field protection, shared with the recovery pass.</param>
@@ -164,7 +154,7 @@ public static class CrashRecoveryService
         DateTimeOffset now,
         Microsoft.Data.Sqlite.SqliteTransaction transaction)
     {
-        var runIds = FindClosedUnenteredAutomaticRuns(host, "result IN ($interrupted, $unknown)", transaction,
+        var runIds = FindClosedAutomaticRunsWithoutEntryTime(host, "result IN ($interrupted, $unknown)", transaction,
             ("$interrupted", EnumWire<RunResult>.Format(RunResult.Interrupted)),
             ("$unknown", EnumWire<RunResult>.Format(RunResult.Unknown)));
 
@@ -176,13 +166,7 @@ public static class CrashRecoveryService
                 continue;
             }
 
-            var repaired = protection.Merge(run, run with
-            {
-                Result = RunResult.CancelledBeforeEntry,
-                DetectionConfidence = DetectionConfidence.Low,
-                PendingReview = true,
-                UpdatedAtUtc = now,
-            }, transaction) with { Revision = run.Revision + 1 };
+            var repaired = protection.SettleAfterRestart(run, now, transaction) with { Revision = run.Revision + 1 };
             if (repaired.Result != RunResult.CancelledBeforeEntry)
             {
                 continue;
@@ -229,7 +213,7 @@ public static class CrashRecoveryService
         Microsoft.Data.Sqlite.SqliteTransaction transaction)
     {
         // Both columns hold UtcTimestamp.Format text (fixed width, UTC), so text order is time order.
-        var runIds = FindClosedUnenteredAutomaticRuns(host,
+        var runIds = FindClosedAutomaticRunsWithoutEntryTime(host,
             "matched_at_utc IS NOT NULL AND matched_at_utc > ended_at_utc", transaction);
 
         var repairedRuns = new List<MentorRun>();
@@ -276,14 +260,14 @@ public static class CrashRecoveryService
     }
 
     /// <summary>
-    /// Ids of the closed automatic runs (not imported, not deleted) that never entered a duty and meet
-    /// <paramref name="condition"/>, oldest first.
+    /// Closed automatic runs without an entry timestamp that meet <paramref name="condition"/>, oldest first.
+    /// An absent timestamp alone does not establish that the player never entered the duty.
     /// </summary>
     /// <param name="host">Host whose database to use.</param>
     /// <param name="condition">Further SQL condition on <c>mentor_runs</c>; values go in <paramref name="parameters"/>.</param>
     /// <param name="transaction">Enclosing transaction.</param>
     /// <param name="parameters">Named values the condition uses.</param>
-    private static List<string> FindClosedUnenteredAutomaticRuns(
+    private static List<string> FindClosedAutomaticRunsWithoutEntryTime(
         CollectorHost host,
         string condition,
         Microsoft.Data.Sqlite.SqliteTransaction transaction,

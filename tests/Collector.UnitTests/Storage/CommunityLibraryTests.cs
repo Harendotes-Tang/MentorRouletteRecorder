@@ -184,8 +184,30 @@ public sealed class CommunityLibraryTests
         remoteComment["body"] = "<!-- mr-community-like:different-entry -->";
         Assert.Equal("like_unavailable", Status(await Request(true)));
         Assert.Equal(["node", "addReaction", "addReaction", "removeReaction", "removeReaction"], reactions);
-        library.SetOnline(false);
+        // Consent can be withdrawn while the refresh response is in flight. The next
+        // transport call would start a new comment lookup after the switch was turned off.
+        tokens.Write(client, """{"access":"expired","refresh":"test","expires":0}""");
+        var refreshCalls = 0;
+        github = new CommunityGithub(directory, client, timeProvider: clock, protector: protector,
+            transport: (method, url, token, body, ct) =>
+            {
+                ++refreshCalls;
+                Assert.Equal(HttpMethod.Post, method);
+                Assert.IsType<FormUrlEncodedContent>(body);
+                Assert.Null(token);
+                body?.Dispose();
+                library.SetOnline(false);
+                return Task.FromResult(new JsonObject { ["access_token"] = access });
+            });
+        protector.OnRead = () => library.SetOnline(false);
         Assert.Equal("offline", Status(await Request(true)));
+        Assert.Equal(0, refreshCalls);
+        protector.OnRead = null;
+        library.SetOnline(true);
+        Assert.Equal("offline", Status(await Request(true)));
+        Assert.Equal(1, refreshCalls);
+        Assert.Equal("offline", Status(await Request(true)));
+        Assert.Equal(1, refreshCalls);
     }
 
     [Fact]

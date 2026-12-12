@@ -18,10 +18,26 @@ internal sealed class ManualRunFieldProtection(SqliteDatabase database)
     /// <param name="current">事务中读取的当前行。</param>
     /// <param name="proposed">该次自动观察建议写入的行。</param>
     /// <param name="transaction">串行保护人工修订读取与自动写入的事务。</param>
-    public MentorRun Merge(MentorRun current, MentorRun proposed, SqliteTransaction transaction)
+    public MentorRun Merge(MentorRun current, MentorRun proposed, SqliteTransaction transaction) =>
+        Merge(current, proposed, ReadFields(current.RunId, transaction));
+
+    /// <summary>重启收尾及旧数据修复共用同一轮修订重放。人工清空时间不抹去已经进本的事实。</summary>
+    internal MentorRun SettleAfterRestart(MentorRun current, DateTimeOffset now, SqliteTransaction transaction)
     {
-        // 以追加式修订为准：历史标记可能被撤销回退为 false，不能据此跳过重放。
         var fields = ReadFields(current.RunId, transaction);
+        var entered = current.EnteredAtUtc is not null || fields.Contains(RunFields.EnteredAtUtc);
+        return Merge(current, current with
+        {
+            Result = entered ? RunResult.Interrupted : RunResult.CancelledBeforeEntry,
+            DetectionConfidence = DetectionConfidence.Low,
+            PendingReview = true,
+            EndedAtUtc = current.EndedAtUtc ?? now,
+            UpdatedAtUtc = now,
+        }, fields);
+    }
+
+    private static MentorRun Merge(MentorRun current, MentorRun proposed, HashSet<string> fields)
+    {
         foreach (var change in RunMutationRules.Diff(proposed, current))
         {
             if (fields.Contains(change.Field))

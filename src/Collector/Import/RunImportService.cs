@@ -213,7 +213,7 @@ public sealed partial class RunImportService
                 var candidate = candidates[index];
                 var ownIdentity = candidate with { BlankIdentity = null };
                 if (!claimed && candidate.Errors.Count == 0
-                    && (!multiple || Classify(ownIdentity, transaction).Status is not ("duplicate" or "conflict")))
+                    && (!multiple || ClassifyIdentity(ownIdentity, transaction).Status is not ("duplicate" or "conflict")))
                 {
                     retained.Add(candidate.Input["source_key"]!.GetValue<string>());
                     claimed = true;
@@ -316,11 +316,11 @@ public sealed partial class RunImportService
     {
         return _database.RunInTransaction(transaction =>
         {
-            _idempotency.ThrowIfPurgedRequest(requestId, transaction, previewId);
+            var storedRequestId = _idempotency.ResolveUnpurgedRequest(requestId, transaction, previewId);
             var receipt = FindReceipt(previewId, transaction);
             // A fresh request id can replay a committed preview. A key already owned by
             // a different import or mutation must never claim that preview's success.
-            if (receipt?.RequestId != requestId)
+            if (receipt?.RequestId != storedRequestId)
             {
                 if (_idempotency.TryGetResponse(requestId, transaction) is not null)
                     throw new CollectorException(ErrorCodes.IdempotencyConflict,
@@ -356,7 +356,7 @@ public sealed partial class RunImportService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 _database.YieldToLiveCapture();
-                var (status, matching) = Classify(candidate, transaction);
+                var (status, matching) = ClassifyIdentity(candidate, transaction);
                 if (status == "duplicate") duplicateCount++;
                 else if (status == "conflict") conflictCount++;
                 else
@@ -459,11 +459,11 @@ public sealed partial class RunImportService
         var seenIds = new Dictionary<string, ImportCandidate>(StringComparer.Ordinal);
         var seenFingerprints = new Dictionary<string, ImportCandidate>(StringComparer.Ordinal);
         var seenTwins = new Dictionary<string, ImportCandidate>(StringComparer.Ordinal);
+        var classifications = ClassifyPreview(preview.Candidates, transaction, cancellationToken);
         foreach (var candidate in preview.Candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (status, matching) = candidate.Run is null || candidate.Errors.Count != 0
-                ? ("invalid", (string?)null) : Classify(candidate, transaction);
+            var (status, matching) = classifications[candidate.RowNumber];
             if (candidate.Run is { } run && status is "new" or "possible_duplicate")
             {
                 if (candidate.HasStableId && seenIds.TryGetValue(run.RunId, out var earlier))
@@ -512,15 +512,20 @@ public sealed partial class RunImportService
 
     /// <summary>
     /// What makes two rows of one batch the same record: the duty, the same clock time (game entry or source
-    /// time) and the same reflection text. Null without a clock time: one day can hold several runs of a duty.
+    /// time) and the same reflection text. Neither a day alone nor an unidentified duty establishes a twin.
     /// </summary>
-    private static string? TwinKey(MentorRun run) =>
-        run.EnteredAtUtc is null && run.ImportMetadata?.SourceRecordedAtUtc is null ? null
-            : new JsonArray(
-                EnumWire<Region>.Format(run.Region),
-                run.ContentId is { } content ? "content:" + content.ToString(CultureInfo.InvariantCulture) : "name:" + run.DutyName,
-                UtcTimestamp.ToTextOrNull(run.EnteredAtUtc), UtcTimestamp.ToTextOrNull(run.ImportMetadata?.SourceRecordedAtUtc),
-                run.Reflection?.Text).ToJsonString(Wire.JsonOptions);
+    private static string? TwinKey(MentorRun run)
+    {
+        var sourceTime = run.ImportMetadata?.SourceRecordedAtUtc;
+        if (run.EnteredAtUtc is null && sourceTime is null) return null;
+        var content = RunImportCandidateNormalizer.DutyIdentity(run.ContentId, run.TerritoryId, run.Region);
+        if (content is null && string.IsNullOrWhiteSpace(run.DutyName)) return null;
+        return new JsonArray(
+            EnumWire<Region>.Format(run.Region),
+            content is { } id ? "content:" + id.ToString(CultureInfo.InvariantCulture) : "name:" + run.DutyName,
+            UtcTimestamp.ToTextOrNull(run.EnteredAtUtc), UtcTimestamp.ToTextOrNull(sourceTime),
+            run.Reflection?.Text).ToJsonString(Wire.JsonOptions);
+    }
 
     /// <summary>
     /// "无法读取导入内容：" and why. The parser's own sentence nests as a reference; an operating-system, SQLite, XML or
@@ -536,7 +541,9 @@ public sealed partial class RunImportService
             : CollectorException.BadRequest(verbatim.Chinese, "file_path");
     }
 
-    private (string Status, string? Matching) Classify(ImportCandidate candidate, SqliteTransaction transaction)
+    // Commit and historical blank-key assignment need all identity checks, including region
+    // migrations. Time-based suggestions never block an insert and belong only to the preview.
+    private (string Status, string? Matching) ClassifyIdentity(ImportCandidate candidate, SqliteTransaction transaction)
     {
         var incoming = candidate.Run!;
         var previous = candidate.PreviousFingerprints();
@@ -566,57 +573,242 @@ public sealed partial class RunImportService
                 return ("duplicate", regional);
             regionalMatch ??= regional;
         }
-        if (regionalMatch is not null) return ("possible_duplicate", regionalMatch);
-        var nearby = FindNearby(incoming, transaction);
-        return nearby is null ? ("new", null) : ("possible_duplicate", nearby);
+        return regionalMatch is null ? ("new", null) : ("possible_duplicate", regionalMatch);
     }
 
-    /// <summary>
-    /// A local run of the same duty that may be this record: entered within a minute, the same source
-    /// time, or - when one of the two has no clock time - the same source day as written in the source
-    /// and, where both name one, the same job (audit 2026-10-20 H2-1). Two clock times decide on their own.
-    /// Only a row that stays UNKNOWN - from a command-line or JSON caller, or a Desktop candidate that keeps 未知区服 -
-    /// is looked for in every region, since a region may have been picked for it when it was imported before (audit
-    /// 2026-11-03 H2-4). A row with a named region, including one the Desktop gave its default region before this
-    /// reading, is looked for in that region and among UNKNOWN runs only; its fingerprints are still compared under
-    /// every other region (see Classify). Two named regions are never compared by time (contracts/CHANGELOG.md 2026-10-24).
-    /// </summary>
-    private string? FindNearby(MentorRun incoming, SqliteTransaction transaction)
+    private const string NearbyColumns = "r.run_id, r.content_id, r.territory_id, r.region, r.duty_name";
+    internal const string NearbyEntrySql = "SELECT " + NearbyColumns +
+        ", r.entered_at_utc FROM mentor_runs r WHERE r.entered_at_utc BETWEEN $from AND $to ORDER BY r.entered_at_utc;";
+
+    private readonly record struct EntryKey(Region Region, int? Content, string? Name);
+    private readonly record struct EntryWindow(int Row, EntryKey Key, string From, string To);
+
+    // Both window bounds advance in entry order. A later, smaller id outlives and
+    // supersedes every larger id at the back. Each stored id enters and leaves at most once.
+    private sealed class EntryMatches
     {
-        var sourceTime = incoming.ImportMetadata?.SourceRecordedAtUtc;
-        var sourceDay = RunImportCandidateNormalizer.SourceDay(incoming.ImportMetadata?.SourceRecordedAt);
-        if (incoming.EnteredAtUtc is null && sourceTime is null && sourceDay is null) return null;
-        if (incoming.ContentId is null && string.IsNullOrWhiteSpace(incoming.DutyName)) return null;
-        var entered = incoming.EnteredAtUtc?.ToUniversalTime();
-        // Valid imported timestamps can be at either endpoint of the representable range.
-        // Clip the search window there while preserving its inclusive one-minute boundary.
-        DateTimeOffset? from = entered is { } start
-            ? start < DateTimeOffset.MinValue.AddMinutes(1) ? DateTimeOffset.MinValue : start.AddMinutes(-1)
-            : null;
-        DateTimeOffset? to = entered is { } end
-            ? end > DateTimeOffset.MaxValue.AddMinutes(-1) ? DateTimeOffset.MaxValue : end.AddMinutes(1)
-            : null;
-        using var command = _database.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "SELECT r.run_id FROM mentor_runs r LEFT JOIN run_import_metadata im ON im.run_id = r.run_id " +
-            "WHERE ($region IS NULL OR r.region = $region OR r.region = 'UNKNOWN') AND " +
-            "(r.content_id = $content OR ($content IS NULL AND r.duty_name = $name)) AND " +
-            "(($entered IS NOT NULL AND r.entered_at_utc BETWEEN $from AND $to) OR " +
-            "($source IS NOT NULL AND im.source_recorded_at_utc = $source) OR " +
-            "($day IS NOT NULL AND ($undated = 1 OR (r.entered_at_utc IS NULL AND im.source_recorded_at_utc IS NULL)) " +
-            "AND ($job IS NULL OR r.job_id IS NULL OR r.job_id = $job) AND " + SourceDaySql("im.source_recorded_at") + " = $day)) " +
-            "ORDER BY r.run_id LIMIT 1;";
-        command.Parameters.AddWithValue("$region", incoming.Region == Region.Unknown ? DBNull.Value : (object)EnumWire<Region>.Format(incoming.Region));
-        command.Parameters.AddWithValue("$content", (object?)incoming.ContentId ?? DBNull.Value);
-        command.Parameters.AddWithValue("$name", (object?)incoming.DutyName ?? DBNull.Value);
-        command.Parameters.AddWithValue("$entered", (object?)UtcTimestamp.ToTextOrNull(incoming.EnteredAtUtc) ?? DBNull.Value);
-        command.Parameters.AddWithValue("$from", (object?)UtcTimestamp.ToTextOrNull(from) ?? DBNull.Value);
-        command.Parameters.AddWithValue("$to", (object?)UtcTimestamp.ToTextOrNull(to) ?? DBNull.Value);
-        command.Parameters.AddWithValue("$source", (object?)UtcTimestamp.ToTextOrNull(sourceTime) ?? DBNull.Value);
-        command.Parameters.AddWithValue("$day", (object?)sourceDay ?? DBNull.Value);
-        command.Parameters.AddWithValue("$undated", incoming.EnteredAtUtc is null && sourceTime is null ? 1 : 0);
-        command.Parameters.AddWithValue("$job", (object?)incoming.JobId ?? DBNull.Value);
-        return command.ExecuteScalar() as string;
+        private readonly LinkedList<(string Entered, string Id)> _minima = new();
+
+        public void Include(string entered, string id)
+        {
+            while (_minima.Last is { } last && string.CompareOrdinal(last.Value.Id, id) >= 0)
+                _minima.RemoveLast();
+            _minima.AddLast((entered, id));
+        }
+
+        public string? First(string from)
+        {
+            while (_minima.First is { } first && string.CompareOrdinal(first.Value.Entered, from) < 0)
+                _minima.RemoveFirst();
+            return _minima.First?.Value.Id;
+        }
+    }
+
+    private readonly record struct SourceKey(string TimeOrDay, Region Region, int? Content, string? Name, bool RequireNoClock);
+
+    // A day-only comparison accepts a missing job on either side. Store the first id
+    // separately for those two wildcard cases and for each job this batch requests.
+    private sealed class SourceMatches
+    {
+        private string? _anyJob;
+        private string? _missingJob;
+        private Dictionary<int, string?>? _jobs;
+
+        public void Request(int? job)
+        {
+            if (job is { } id) (_jobs ??= []).TryAdd(id, null);
+        }
+
+        public void Include(string runId, int? job)
+        {
+            _anyJob = FirstRunId(_anyJob, runId);
+            if (job is null) _missingJob = FirstRunId(_missingJob, runId);
+            else if (_jobs is not null && _jobs.TryGetValue(job.Value, out var first))
+                _jobs[job.Value] = FirstRunId(first, runId);
+        }
+
+        public string? Find(int? job) => job is null ? _anyJob : FirstRunId(_missingJob, _jobs?.GetValueOrDefault(job.Value));
+    }
+
+    // Preserve ORDER BY run_id across all matching paths, regardless of query order.
+    private static string? FirstRunId(string? first, string? other) =>
+        first is null || other is not null && string.CompareOrdinal(other, first) < 0 ? other : first;
+
+    private static bool RegionsMatch(Region incoming, Region stored) =>
+        incoming == Region.Unknown || stored == Region.Unknown || incoming == stored;
+
+    /// <summary>
+    /// Classifies all rows in the preview's read snapshot. Game entry times use the existing range
+    /// index. Source times and days have no index, so collect only the keys needed by this batch
+    /// and check the import history once. No history rows are retained in the preview cache.
+    /// </summary>
+    private Dictionary<int, (string Status, string? Matching)> ClassifyPreview(
+        IReadOnlyList<ImportCandidate> candidates, SqliteTransaction transaction, CancellationToken cancellationToken)
+    {
+        var results = new Dictionary<int, (string Status, string? Matching)>(candidates.Count);
+        var sourceTimes = new HashSet<string>(StringComparer.Ordinal);
+        var sourceDays = new HashSet<string>(StringComparer.Ordinal);
+        var matches = new Dictionary<SourceKey, SourceMatches>();
+        var requests = new List<(int Row, SourceMatches Group, int? Job)>();
+        var territories = new Dictionary<(Region Region, int Territory), int?>();
+        var windows = new List<EntryWindow>();
+        foreach (var candidate in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (candidate.Run is not { } run || candidate.Errors.Count != 0)
+            {
+                results[candidate.RowNumber] = ("invalid", null);
+                continue;
+            }
+            var identity = ClassifyIdentity(candidate, transaction);
+            results[candidate.RowNumber] = identity;
+            if (identity.Status != "new") continue;
+            var content = run.ContentId ?? ResolveTerritory(run.Region, run.TerritoryId);
+            if (content is null && string.IsNullOrWhiteSpace(run.DutyName)) continue;
+            var name = content is null ? run.DutyName : null;
+            var time = UtcTimestamp.ToTextOrNull(run.ImportMetadata?.SourceRecordedAtUtc);
+            if (time is not null)
+            {
+                sourceTimes.Add(time);
+                Request(candidate.RowNumber, new SourceKey(time, run.Region, content, name, false), null);
+            }
+            if (RunImportCandidateNormalizer.SourceDay(run.ImportMetadata?.SourceRecordedAt) is { } day)
+            {
+                sourceDays.Add(day);
+                var hasClock = run.EnteredAtUtc is not null || time is not null;
+                Request(candidate.RowNumber, new SourceKey(day, run.Region, content, name, hasClock), run.JobId);
+            }
+            if (run.EnteredAtUtc?.ToUniversalTime() is not { } entered) continue;
+            // Clip the inclusive one-minute window at the ends of the representable calendar.
+            var from = UtcTimestamp.ToText(entered < DateTimeOffset.MinValue.AddMinutes(1)
+                ? DateTimeOffset.MinValue : entered.AddMinutes(-1));
+            var to = UtcTimestamp.ToText(entered > DateTimeOffset.MaxValue.AddMinutes(-1)
+                ? DateTimeOffset.MaxValue : entered.AddMinutes(1));
+            windows.Add(new EntryWindow(candidate.RowNumber, new EntryKey(run.Region, content, name), from, to));
+        }
+        if (windows.Count != 0) MatchEntries();
+        if (requests.Count != 0)
+        {
+            using var source = _database.CreateCommand();
+            source.Transaction = transaction;
+            source.CommandText =
+                "SELECT " + NearbyColumns + ", im.source_recorded_at_utc, " +
+                SourceDaySql("im.source_recorded_at") + " AS source_day, r.entered_at_utc, r.job_id " +
+                "FROM run_import_metadata im JOIN mentor_runs r ON r.run_id = im.run_id " +
+                "WHERE im.source_recorded_at_utc IN (SELECT value FROM json_each($times)) " +
+                "OR source_day IN (SELECT value FROM json_each($days));";
+            source.Parameters.AddWithValue("$times", System.Text.Json.JsonSerializer.Serialize(sourceTimes));
+            source.Parameters.AddWithValue("$days", System.Text.Json.JsonSerializer.Serialize(sourceDays));
+            using var reader = source.ExecuteReader();
+            while (reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var storedRegion = EnumWire<Region>.Parse(reader.GetString(3));
+                var content = StoredContent(reader, storedRegion);
+                var name = reader.IsDBNull(4) ? null : reader.GetString(4);
+                var id = reader.GetString(0);
+                var time = reader.IsDBNull(5) ? null : reader.GetString(5);
+                var day = reader.IsDBNull(6) ? null : reader.GetString(6);
+                int? job = reader.IsDBNull(8) ? null : reader.GetInt32(8);
+                var requestedTime = time is not null && sourceTimes.Contains(time) ? time : null;
+                var noClock = time is null && reader.IsDBNull(7);
+                // Only a fixed number of lookups per historical row, even if the whole
+                // batch shares a source day. UTC timestamps and calendar days have distinct formats.
+                foreach (var region in EnumWire<Region>.AllValues)
+                {
+                    if (!RegionsMatch(region, storedRegion)) continue;
+                    if (requestedTime is not null) Include(requestedTime, region, false, null);
+                    if (day is null) continue;
+                    Include(day, region, false, job);
+                    if (noClock) Include(day, region, true, job);
+                }
+
+                void Include(string key, Region region, bool requireNoClock, int? matchingJob)
+                {
+                    if (content is not null)
+                        matches.GetValueOrDefault(new SourceKey(key, region, content, null, requireNoClock))?.Include(id, matchingJob);
+                    if (name is not null)
+                        matches.GetValueOrDefault(new SourceKey(key, region, null, name, requireNoClock))?.Include(id, matchingJob);
+                }
+            }
+            foreach (var (row, group, job) in requests)
+                if (group.Find(job) is { } matching) Consider(row, matching);
+        }
+        return results;
+
+        void MatchEntries()
+        {
+            // Sorting on both clipped endpoints also orders windows tied at MinValue or MaxValue.
+            windows.Sort(static (left, right) =>
+            {
+                var byStart = string.CompareOrdinal(left.From, right.From);
+                return byStart != 0 ? byStart : string.CompareOrdinal(left.To, right.To);
+            });
+            using var entry = _database.CreateCommand();
+            entry.Transaction = transaction;
+            entry.CommandText = NearbyEntrySql;
+            var from = entry.Parameters.Add("$from", SqliteType.Text);
+            var to = entry.Parameters.Add("$to", SqliteType.Text);
+            for (var next = 0; next < windows.Count;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var last = next;
+                while (last + 1 < windows.Count && string.CompareOrdinal(windows[last + 1].From, windows[last].To) <= 0)
+                    last++;
+                var groups = new Dictionary<EntryKey, EntryMatches>();
+                for (var i = next; i <= last; i++) groups.TryAdd(windows[i].Key, new EntryMatches());
+                from.Value = windows[next].From;
+                to.Value = windows[last].To;
+                using var reader = entry.ExecuteReader();
+                while (reader.Read())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var entered = reader.GetString(5);
+                    // Finish only windows strictly before this row. Both endpoints are inclusive.
+                    while (next <= last && string.CompareOrdinal(windows[next].To, entered) < 0)
+                        Finish(windows[next++]);
+                    var storedRegion = EnumWire<Region>.Parse(reader.GetString(3));
+                    var content = StoredContent(reader, storedRegion);
+                    var name = reader.IsDBNull(4) ? null : reader.GetString(4);
+                    var id = reader.GetString(0);
+                    foreach (var region in EnumWire<Region>.AllValues)
+                    {
+                        if (!RegionsMatch(region, storedRegion)) continue;
+                        if (content is not null)
+                            groups.GetValueOrDefault(new EntryKey(region, content, null))?.Include(entered, id);
+                        if (name is not null)
+                            groups.GetValueOrDefault(new EntryKey(region, null, name))?.Include(entered, id);
+                    }
+                }
+                while (next <= last) Finish(windows[next++]);
+
+                void Finish(EntryWindow window)
+                {
+                    if (groups[window.Key].First(window.From) is { } id) Consider(window.Row, id);
+                }
+            }
+        }
+
+        int? ResolveTerritory(Region region, int? territory)
+        {
+            if (territory is not { } id) return null;
+            if (!territories.TryGetValue((region, id), out var resolved))
+                territories[(region, id)] = resolved = RunImportCandidateNormalizer.DutyIdentity(null, id, region);
+            return resolved;
+        }
+
+        int? StoredContent(SqliteDataReader reader, Region region) => !reader.IsDBNull(1)
+            ? reader.GetInt32(1) : ResolveTerritory(region, reader.IsDBNull(2) ? null : reader.GetInt32(2));
+
+        void Request(int row, SourceKey key, int? job)
+        {
+            if (!matches.TryGetValue(key, out var group)) matches.Add(key, group = new SourceMatches());
+            group.Request(job);
+            requests.Add((row, group, job));
+        }
+
+        void Consider(int row, string id) =>
+            results[row] = ("possible_duplicate", FirstRunId(results[row].Matching, id));
     }
 
     /// <summary>

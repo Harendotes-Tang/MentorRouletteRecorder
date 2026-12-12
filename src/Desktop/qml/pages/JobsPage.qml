@@ -10,6 +10,11 @@ Item {
 
     property var rowsCache: []
     property var rolesCache: []
+    property bool presentationActive: true
+    property bool initialized: false
+    readonly property bool pageActive: initialized && presentationActive && visible
+    property bool rowsDirty: true
+    property int maxAttempts: 1
     // The 中途加入 column: 58 px holds the four CJK characters; the English
     // header ("Joined late") is wider and takes the room it needs.
     readonly property int joinedColumnWidth: Math.max(58, Math.ceil(joinedHeaderMeasure.implicitWidth))
@@ -52,6 +57,10 @@ Item {
     }
 
     function reloadRows() {
+        rowsDirty = !pageActive
+        if (rowsDirty)
+            return
+        maxAttempts = Runtime.app.jobs.maxAttemptCount
         const unknown = Theme.jobLabel(null, "未知")
         rowsCache = Runtime.app.jobs.topRows(0).filter(row => Number(row.attempt_count || 0) !== 0
             || (Theme.jobName(row) || unknown) !== unknown)
@@ -86,7 +95,15 @@ Item {
         }
     }
 
-    Component.onCompleted: reloadRows()
+    Component.onCompleted: initialized = true
+    onPageActiveChanged: {
+        if (!pageActive) {
+            barsEntryWindow.stop()
+            barsEntering = false
+        } else if (rowsDirty) {
+            reloadRows()
+        }
+    }
 
     Connections {
         target: Runtime.app.jobs
@@ -100,6 +117,8 @@ Item {
     property bool barsEntering: false
     signal barsEnter()
     function enterBars() {
+        if (!pageActive)
+            return
         barsEntering = true
         barsEntryWindow.restart()
         barsEnter()
@@ -173,7 +192,7 @@ Item {
                     Connections {
                         target: roleCard.pageHost
                         enabled: roleCard.pageHost !== null
-                        function onEntered() { donut.playEntrance() }
+                        function onEntered() { if (page.pageActive) donut.playEntrance() }
                     }
 
                     ShareDonutHead {
@@ -367,7 +386,7 @@ Item {
                                         growsIn: page.barsEntering
                                         delay: jobBar.staggered(jobRow.index, page.rowsCache.length)
                                         ratio: Number(jobRow.modelData.attempt_count || 0)
-                                               / Math.max(1, Runtime.app.jobs.maxAttemptCount)
+                                               / page.maxAttempts
                                         Connections {
                                             target: page
                                             function onBarsEnter() { jobBar.grow() }

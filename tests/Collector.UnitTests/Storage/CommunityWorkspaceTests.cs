@@ -24,6 +24,7 @@ public sealed class CommunityWorkspaceTests
         var payload = Save(macro, 0, true);
         Assert.Equal("saved", Status(workspace.Change("save", request, payload)));
         Assert.Equal("saved", Status(workspace.Change("save", request, payload)));
+        Assert.Equal("saved", Status(workspace.Change("save", request.ToUpperInvariant(), payload)));
         Assert.Equal("local_conflict", Status(workspace.Change("save", Guid.NewGuid().ToString(), payload)));
 
         fixture.Reopen();

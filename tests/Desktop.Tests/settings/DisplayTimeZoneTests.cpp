@@ -358,6 +358,30 @@ private Q_SLOTS:
         QCOMPARE(mr::DisplayTimeZone::offsetText(QTimeZone("Asia/Kolkata")), QStringLiteral("+05:30"));
     }
 
+    void windowsRecordingControlsHaveIndependentDefaults()
+    {
+        SettingsScene scene;
+        QVERIFY(scene.open());
+        auto *gpu = scene.item(QStringLiteral("preferIntegratedGraphicsToggle"));
+        auto *overlay = scene.item(QStringLiteral("excludeStatisticsFromCaptureToggle"));
+        QVERIFY(gpu && overlay);
+#ifdef Q_OS_WIN
+        QTRY_VERIFY(gpu->isVisible() && overlay->isVisible());
+        QTRY_VERIFY(gpu->width() > 0 && overlay->width() > 0);
+        QTRY_VERIFY(gpu->height() > 0 && overlay->y() >= gpu->y() + gpu->height() - 1);
+        QVERIFY(gpu->property("checked").toBool());
+        QVERIFY(!overlay->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(overlay, "toggled", Q_ARG(bool, true)));
+        QVERIFY(scene.settings->excludeStatisticsFromCapture());
+        QVERIFY(scene.settings->preferIntegratedGraphics());
+        QVERIFY(QMetaObject::invokeMethod(gpu, "toggled", Q_ARG(bool, false)));
+        QVERIFY(!scene.settings->preferIntegratedGraphics());
+        QVERIFY(scene.settings->excludeStatisticsFromCapture());
+#else
+        QVERIFY(!gpu->isVisible() && !overlay->isVisible());
+#endif
+    }
+
     void theSettingsRowListsTheSystemFirstAndStoresTheChoice()
     {
         SettingsScene scene;

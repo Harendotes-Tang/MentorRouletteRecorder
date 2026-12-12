@@ -56,7 +56,8 @@ InsetBox {
 
             Text {
                 textFormat: Text.PlainText
-                text: root.runData.matched_at_utc ? Runtime.fmt.localDate(root.runData.matched_at_utc)
+                readonly property string played: Runtime.fmt.playedAtUtc(root.runData)
+                text: played ? Runtime.fmt.localDate(played)
                       : root.runData.import_metadata && root.runData.import_metadata.source_recorded_at_utc
                         ? qsTr("原站 %1").arg(Runtime.fmt.localDate(root.runData.import_metadata.source_recorded_at_utc))
                       : root.runData.import_metadata && root.runData.import_metadata.source_recorded_at

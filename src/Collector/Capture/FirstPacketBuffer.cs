@@ -81,6 +81,7 @@ internal sealed class FirstPacketBuffer
     private bool _stopped, _decoding;
     internal UserText? Failure { get; private set; }
     internal (int Bytes, int Packets, int Tuples) Usage { get { lock (_gate) return (_bytes, _packets, _streams.Count); } }
+    internal long DamagedGameDirections => Interlocked.Read(ref _damagedGameDirections);
 
     /// <summary>
     /// What ingress saw and what it threw away.
@@ -108,7 +109,7 @@ internal sealed class FirstPacketBuffer
                 Handshakes: Read(ref _handshakes, ref _localHandshakes),
                 GameConnections: Interlocked.Read(ref _gameConnections),
                 GameConnectionsNow: Interlocked.Read(ref _gameConnectionsNow),
-                DamagedGameDirections: Interlocked.Read(ref _damagedGameDirections),
+                DamagedGameDirections: DamagedGameDirections,
                 GameConnectionsReadable: Interlocked.Read(ref _gameConnectionsReadable));
         }
     }
@@ -124,11 +125,22 @@ internal sealed class FirstPacketBuffer
     {
         ArgumentNullException.ThrowIfNull(binding);
         var addresses = Volatile.Read(ref _gameLocalIPs);
-        if (binding.IsLoopback && (Volatile.Read(ref _gameUsesLocal) != 0 || addresses.Any(address => (address & 0xff) == 127)))
-            return true;
-        return binding.LocalAddresses.Any(address =>
-            address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
-            Array.IndexOf(addresses, BinaryPrimitives.ReadUInt32LittleEndian(address.GetAddressBytes())) >= 0);
+        if (binding.IsLoopback)
+        {
+            if (Volatile.Read(ref _gameUsesLocal) != 0) return true;
+            foreach (var address in addresses)
+                if ((address & 0xff) == 127) return true;
+        }
+        Span<byte> bytes = stackalloc byte[4];
+        for (var i = 0; i < binding.LocalAddresses.Count; i++)
+        {
+            var address = binding.LocalAddresses[i];
+            if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+                address.TryWriteBytes(bytes, out _) &&
+                Array.IndexOf(addresses, BinaryPrimitives.ReadUInt32LittleEndian(bytes)) >= 0)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>Counts one event in the ordinary counter, or in its local twin for traffic between two local endpoints.</summary>

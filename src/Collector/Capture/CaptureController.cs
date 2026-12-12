@@ -418,8 +418,6 @@ public sealed partial class CaptureController : IDisposable
         // Read outside the lock, deliberately. The decode worker holds the reassembly buffer's
         // own lock while it feeds a decoded message all the way through to this controller, so
         // taking that buffer's lock from inside _gate would invert the order and can deadlock.
-        var counters = IngressCounters();
-
         ICaptureSource? pathSource;
         string? pathAdapterId;
         string[]? plannedPaths;
@@ -435,6 +433,7 @@ public sealed partial class CaptureController : IDisposable
         // 系统表读取和原生源状态都在控制器锁外完成；迟到的路径结果不归给新会话。
         // Start/stop also take snapshots while serializing lifecycle changes. Leave those
         // unmeasured; the next ordinary status read samples host facts outside either gate.
+        var counters = ReadIngress(pathSource);
         var pathStatus = ReadPathStatus(pathSource);
         // Every planned card with an open reader: a game connection on any of them is being read,
         // whichever card is the primary one (owner 2026-12-03). Without measured reader facts only
@@ -460,7 +459,8 @@ public sealed partial class CaptureController : IDisposable
             var state = CaptureDiagnosticsProjection.State(_state, npcap);
 
             var observed = run?.PacketsObserved ?? 0;
-            var ingress = run is null ? CaptureIngressCounters.Empty : counters;
+            var currentSource = IsCurrentSource(pathSource, pathGeneration);
+            var ingress = run is not null && currentSource ? counters : CaptureIngressCounters.Empty;
             var uptime = run?.Elapsed ?? TimeSpan.Zero;
             var rate = run is null ? 0 : _rate.Observe(observed, uptime);
 
@@ -491,7 +491,7 @@ public sealed partial class CaptureController : IDisposable
                 AdapterName = run?.OpenedAdapter?.FriendlyName,
                 AdapterMaskedIPv4 = run?.OpenedAdapter?.MaskedIPv4 ?? Array.Empty<string>(),
                 PathRecovery = _pathRecovery.Snapshot(ProcessUptimeMs),
-                NetworkPath = pathGeneration == _generation && ReferenceEquals(pathSource, _source) &&
+                NetworkPath = currentSource &&
                     _game?.ProcessId == game.ProcessId && _game?.StartedAtUtc == game.StartedAtUtc &&
                     (run is null || run.Observes(game))
                     ? networkPath : NetworkPathDiagnosticsSnapshot.Unmeasured,
@@ -1051,8 +1051,7 @@ public sealed partial class CaptureController : IDisposable
         var sourceStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         DecodedMessageQueue? queue = null;
         queue = new DecodedMessageQueue(
-            new HealthReportingSink(_sink,
-                () => DeliveryHealth(sessionId, source, queue?.DroppedCount ?? 0), ReportHealth),
+            new HealthReportingSink(this, sessionId, source, () => queue?.DroppedCount ?? 0),
             ReadQueueCapacity(),
             error => OnFault(CollectorTexts.CaptureFaultPipeline(), error, generation),
             onDropped: null,
@@ -1419,16 +1418,14 @@ public sealed partial class CaptureController : IDisposable
     {
         CaptureSilentReason reason;
         int? preexisting;
-        long generation;
-        var counters = IngressCounters(); // Outside _gate: see the note in Snapshot.
+        var (source, generation, counters) = ReadSessionIngress();
         lock (_gate)
         {
-            if (_state != CaptureControllerState.Running || _run is not { } run)
+            if (!IsCurrentSource(source, generation) || _state != CaptureControllerState.Running || _run is not { } run)
             {
                 return;
             }
 
-            generation = _generation;
             preexisting = _preexistingConnections;
             reason = CaptureHealthPolicy.Classify(
                 new CaptureHealthReading(run.IpcMessagesDecoded, run.DecodeErrors, run.Elapsed),
@@ -1497,10 +1494,10 @@ public sealed partial class CaptureController : IDisposable
         CaptureSilentReason reason;
         int? preexisting;
         long queueDropped;
-        var ingress = IngressCounters(); // Outside _gate: see the note in Snapshot.
+        var (source, generation, ingress) = ReadSessionIngress();
         lock (_gate)
         {
-            if (_state != CaptureControllerState.Running || _run is not { } current)
+            if (!IsCurrentSource(source, generation) || _state != CaptureControllerState.Running || _run is not { } current)
             {
                 return;
             }
@@ -2100,6 +2097,22 @@ public sealed partial class CaptureController : IDisposable
     /// </summary>
     private CaptureIngressCounters IngressCounters() => ReadIngress(Volatile.Read(ref _source));
 
+    /// <summary>Read outside the lock, then validate under the lock before attributing counters to a run.</summary>
+    private (ICaptureSource? Source, long Generation, CaptureIngressCounters Counters) ReadSessionIngress()
+    {
+        ICaptureSource? source;
+        long generation;
+        lock (_gate)
+        {
+            source = _source;
+            generation = _generation;
+        }
+        return (source, generation, ReadIngress(source));
+    }
+
+    private bool IsCurrentSource(ICaptureSource? source, long generation) =>
+        generation == _generation && ReferenceEquals(source, _source);
+
     /// <summary>
     /// Hands the running session's capture health to the health listener: the silent reason as it
     /// stands, the connections it attached to midway and the adapter's drops so far. Outside
@@ -2109,11 +2122,11 @@ public sealed partial class CaptureController : IDisposable
     /// </summary>
     private void ReportHealth()
     {
-        var ingress = IngressCounters(); // Outside _gate: see the note on IngressCounters.
+        var (source, generation, ingress) = ReadSessionIngress();
         Protocol.Calibration.CaptureSessionHealth health;
         lock (_gate)
         {
-            if (_state != CaptureControllerState.Running || _run is not { } run)
+            if (!IsCurrentSource(source, generation) || _state != CaptureControllerState.Running || _run is not { } run)
             {
                 return;
             }
@@ -2123,15 +2136,6 @@ public sealed partial class CaptureController : IDisposable
         }
 
         ReportHealth(health);
-    }
-
-    private CaptureSessionHealth DeliveryHealth(string sessionId, ICaptureSource source, long dropped)
-    {
-        var ingress = ReadIngress(source);
-        CaptureSilentReason silentReason;
-        lock (_gate) silentReason = _silentReason;
-        return new CaptureSessionHealth(sessionId, silentReason, source.PreexistingTcpConnections,
-            ingress.AdapterDropped, dropped, ingress.DamagedGameDirections);
     }
 
     private void ReportHealth(Protocol.Calibration.CaptureSessionHealth health)
@@ -2148,17 +2152,20 @@ public sealed partial class CaptureController : IDisposable
 
     /// <summary>Reads a source's ingress counters; same threading rule as <see cref="IngressCounters"/>.</summary>
     /// <param name="source">Source to read, possibly null.</param>
-    private CaptureIngressCounters ReadIngress(ICaptureSource? source)
+    private CaptureIngressCounters ReadIngress(ICaptureSource? source) =>
+        ReadIngress(source, static current => current.IngressCounters, CaptureIngressCounters.Empty);
+
+    private T ReadIngress<T>(ICaptureSource? source, Func<ICaptureSource, T> read, T empty)
     {
         try
         {
-            return source?.IngressCounters ?? CaptureIngressCounters.Empty;
+            return source is null ? empty : read(source) ?? empty;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
             // A source being torn down concurrently must not be able to fail a status read.
             _services.Logger.WriteError("capture", "ingress_counters_failed", ex);
-            return CaptureIngressCounters.Empty;
+            return empty;
         }
     }
 
@@ -2381,20 +2388,27 @@ public sealed partial class CaptureController : IDisposable
     /// never on the capture callback, and reports only changed readings.
     /// </summary>
     private sealed class HealthReportingSink(
-        IDecodedMessageSink sink, Func<CaptureSessionHealth> read, Action<CaptureSessionHealth> report)
+        CaptureController controller, string sessionId, ICaptureSource source, Func<long> queueDropped)
         : IDecodedMessageSink
     {
-        private CaptureSessionHealth? _last;
+        private (long Dropped, CaptureLoss Loss, CaptureSilentReason Reason, int? Preexisting)? _last;
 
         public void Accept(DecodedMessage message)
         {
-            var health = read();
-            if (health != _last)
+            // Read each time, in delivery order. The volatile silent reason is the only
+            // controller state needed here. Allocate a listener record only on a change.
+            var dropped = queueDropped();
+            var loss = controller.ReadIngress(source, static current => current.Loss, default(CaptureLoss));
+            var reason = controller._silentReason;
+            var preexisting = source.PreexistingTcpConnections;
+            var health = (Dropped: dropped, Loss: loss, Reason: reason, Preexisting: preexisting);
+            if (_last is not { } last || last != health)
             {
-                report(health);
+                controller.ReportHealth(new CaptureSessionHealth(sessionId, reason, preexisting,
+                    loss.AdapterDropped, dropped, loss.DamagedGameDirections));
                 _last = health;
             }
-            sink.Accept(message);
+            controller._sink.Accept(message);
         }
     }
 
@@ -2532,6 +2546,8 @@ public sealed partial class CaptureController : IDisposable
 
         public void OnMessage(DecodedMessage message)
         {
+            var clock = _controller._services.Clock;
+            message.QueuedAt = (clock, clock.Elapsed);
             _run.CountMessage(message);
             message.PreviousDecodeErrors = _run.DecodeErrors;
             _queue.Offer(message);

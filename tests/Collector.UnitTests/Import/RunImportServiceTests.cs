@@ -6,9 +6,11 @@ using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Domain.Queries;
 using MentorRecorder.Collector.Domain.Statistics;
+using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Export;
 using MentorRecorder.Collector.Import;
 using MentorRecorder.Collector.Ipc;
+using MentorRecorder.Collector.Reference;
 using MentorRecorder.Collector.Storage;
 using MentorRecorder.Collector.Storage.Repositories;
 using static MentorRecorder.Collector.UnitTests.ImportPreviews;
@@ -292,12 +294,14 @@ public sealed class RunImportServiceTests
     }
 
     [Theory]
-    [InlineData("CSV")]
-    [InlineData("JSON")]
-    public void NativeExportRoundTripDeduplicatesUuidDespiteFieldsAbsentFromCsv(string kind)
+    [InlineData("CSV", false)]
+    [InlineData("JSON", false)]
+    [InlineData("CSV", true)]
+    [InlineData("JSON", true)]
+    public void NativeExportRoundTripDeduplicatesUuidDespiteFieldsAbsentFromCsv(string kind, bool territoryOnly)
     {
         using var fixture = new TestDatabase();
-        var local = TestDatabase.Run() with { Note = "仅 JSON 含此字段" };
+        var local = (territoryOnly ? TerritoryOnlyRun() : TestDatabase.Run()) with { Note = "仅 JSON 含此字段" };
         fixture.InsertRuns(local);
         var repository = new RunRepository(fixture.Database);
         var path = Path.Combine(Path.GetDirectoryName(fixture.Path)!, "export." + kind.ToLowerInvariant());
@@ -447,6 +451,41 @@ public sealed class RunImportServiceTests
     }
 
     [Fact]
+    public void BusyRetrySnapshotSeesAnotherConnectionsUppercaseCommitBeforeWriterRefresh()
+    {
+        using var fixture = new TestDatabase();
+        using var other = MentorRecorder.Collector.Storage.SqliteDatabase.Open(fixture.Path, fixture.Clock);
+        var service = new RunImportService(other, fixture.Clock);
+        var preview = service.PreviewSource("ROWS", rows: new JsonArray(History()), timeZone: "+08:00");
+        const string key = "789ABCDE-2222-4333-8444-555555555555";
+        CommitAll(service, preview, key);
+        fixture.Database.ReadSnapshot((snapshot, tx) =>
+        {
+            var receipts = new IdempotencyRepository(snapshot, fixture.Clock);
+            Assert.True(receipts.IsFinishedImportCommit(key, tx));
+            Assert.True(receipts.IsFinishedImportCommit(key.ToLowerInvariant(), tx));
+            return true;
+        });
+    }
+
+    [Fact]
+    public void LegacyImportReceiptCannotOverrideAnExactMutationKey()
+    {
+        using var fixture = new TestDatabase();
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var preview = service.PreviewSource("ROWS", rows: new JsonArray(History()), timeZone: "+08:00");
+        const string key = "789abcde-2222-4333-8444-555555555555";
+        CommitAll(service, preview, key);
+        Assert.True(CommitAll(service, preview, key.ToUpperInvariant())["replayed"]!.GetValue<bool>());
+        // Historical data can have separate receipts for the two spellings.
+        fixture.Database.RunInTransaction(tx => new IdempotencyRepository(fixture.Database, fixture.Clock)
+            .Store(key.ToUpperInvariant(), "CreateManualRun", "{}", tx));
+        Assert.Equal(ErrorCodes.IdempotencyConflict,
+            Assert.Throws<CollectorException>(() => CommitAll(service, preview, key.ToUpperInvariant())).Code);
+        Assert.True(CommitAll(service, preview, key)["replayed"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void ReplayOfCommittedPreviewRejectsAKeyOwnedByAnotherImportOrMutation()
     {
         using var fixture = new TestDatabase();
@@ -523,6 +562,101 @@ public sealed class RunImportServiceTests
             mutations.CorrectRun(new CorrectRunCommand(requestId, runId, 1, "测试编号复用", change))).Code);
         Assert.Null(new RunRepository(fixture.Database).Get(runId)!.Note);
         Assert.Equal(1, fixture.Count("run_revisions"));
+    }
+
+    [Theory]
+    [InlineData(1037, 2, "CN", -60, "possible_duplicate")]
+    [InlineData(1037, 2, "CN", 60, "possible_duplicate")]
+    [InlineData(1037, 2, "CN", 61, "new")]
+    [InlineData(1037, 2, "TC", 0, "new")]
+    [InlineData(1037, 2, "UNKNOWN", 0, "possible_duplicate")]
+    [InlineData(792, 600, "CN", 0, "new")]
+    public void NearbyAutomaticRunRequiresUniqueTerritoryInItsOwnRegion(int territory, int content,
+        string region, int seconds, string expected)
+    {
+        using var fixture = new TestDatabase();
+        var local = TestDatabase.Run(source: RunSource.AutoNetwork, contentId: null) with { TerritoryId = territory };
+        fixture.InsertRuns(local);
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var incoming = new JsonObject
+        {
+            ["region"] = region, ["content_id"] = content,
+            ["entered_at_utc"] = UtcTimestamp.ToText(local.EnteredAtUtc!.Value.AddSeconds(seconds)),
+        };
+        var preview = service.PreviewSource("ROWS", rows: new JsonArray(incoming));
+        Assert.Equal(expected, Status(preview));
+        Assert.Equal(expected == "new" ? null : local.RunId, Row(preview)["matching_run_id"]?.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("territory_id", 1037, "content_id", 2, true)]
+    [InlineData("content_id", 2, "territory_id", 1037, true)]
+    [InlineData("territory_id", 792, "content_id", 600, false)]
+    [InlineData("territory_id", 792, "territory_id", 792, false)]
+    [InlineData("territory_id", 7000001, "territory_id", 7000002, false)]
+    public void BatchTwinsRequireAnIdentifiableDutyInEitherOrder(string firstField, int firstId,
+        string secondField, int secondId, bool twins)
+    {
+        using var fixture = new TestDatabase();
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        static JsonObject Candidate(string field, int id) => new()
+        {
+            ["region"] = "CN", [field] = id, ["entered_at_utc"] = "2026-09-01T08:00:00.000Z",
+        };
+        var preview = service.PreviewSource("ROWS", rows: new JsonArray(
+            Candidate(firstField, firstId), Candidate(secondField, secondId)));
+        Assert.Equal("new", Status(preview));
+        Assert.Equal(twins ? "possible_duplicate" : "new", Status(preview, 1));
+        Assert.Equal(twins ? Row(preview)["run"]!["run_id"]!.GetValue<string>() : null,
+            Row(preview, 1)["matching_run_id"]?.GetValue<string>());
+        Assert.True(Row(preview, 1)["can_import"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void IncomingTerritoryAloneFindsExplicitLocalDuty()
+    {
+        using var fixture = new TestDatabase();
+        var local = TestDatabase.Run(contentId: 2);
+        fixture.InsertRuns(local);
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var incoming = new JsonObject
+        {
+            ["region"] = "CN", ["territory_id"] = 1037, ["entered_at_utc"] = UtcTimestamp.ToText(local.EnteredAtUtc!.Value),
+        };
+        Assert.Equal("possible_duplicate", Status(service.PreviewSource("ROWS", rows: new JsonArray(incoming))));
+    }
+
+    private static MentorRun TerritoryOnlyRun()
+    {
+        var duty = DutyCatalog.Default.FindUniqueByTerritory(1037, Region.Cn)!;
+        return TestDatabase.Run(source: RunSource.AutoNetwork, contentId: null) with
+        {
+            TerritoryId = 1037, DutyName = duty.LocalizedName, DutyCategory = duty.DutyCategory,
+        };
+    }
+
+    [Fact]
+    public void NativeTerritoryOnlyRunDeduplicatesWithoutMaskingChangedFacts()
+    {
+        using var fixture = new TestDatabase();
+        var local = TerritoryOnlyRun();
+        fixture.InsertRuns(local);
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var row = Wire.Run(local);
+        string ReadStatus() => Status(service.PreviewSource("JSON", text: new JsonArray(row.DeepClone()).ToJsonString()));
+        Assert.Null(row["content_id"]);
+        Assert.Equal("duplicate", ReadStatus());
+        row["content_id"] = 2;
+        Assert.Equal("duplicate", ReadStatus());
+        row["content_id"] = 4;
+        Assert.Equal("conflict", ReadStatus());
+        row["content_id"] = null;
+        row["territory_id"] = 792;
+        Assert.Equal("conflict", ReadStatus());
+        row["territory_id"] = local.TerritoryId;
+        row["result"] = "LEFT_OR_ABANDONED";
+        Assert.Equal("conflict", ReadStatus());
+        Assert.Equal(1, fixture.Count("mentor_runs"));
     }
 
     [Fact]

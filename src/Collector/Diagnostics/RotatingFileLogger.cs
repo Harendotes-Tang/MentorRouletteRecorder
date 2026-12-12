@@ -208,11 +208,13 @@ public sealed partial class RotatingFileLogger : IDisposable
         }
     }
 
+    private const string FilePrefix = "collector-";
+
     /// <summary>Path of the file currently being appended to.</summary>
     public string CurrentPath =>
         Path.Combine(
             _directory,
-            "collector-" + _clock.UtcNow.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log");
+            FilePrefix + _clock.UtcNow.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log");
 
     /// <summary>Writes one structured line.</summary>
     /// <param name="level">Severity.</param>
@@ -543,23 +545,40 @@ public sealed partial class RotatingFileLogger : IDisposable
         stream.Write(bytes, 0, bytes.Length);
     }
 
+    private static string ArchiveSuffix(int slot) => $".{slot}.log";
+    private static string PendingSuffix(int slot) => $".pending-{slot}.log";
+
+    // A copy saved alongside the logs can have the same date and a different suffix.
+    private static bool IsLogSuffix(string suffix)
+    {
+        if (suffix == ".log")
+            return true;
+        for (var slot = 1; slot <= MaxFiles; slot++)
+        {
+            if (suffix == PendingSuffix(slot) || (slot < MaxFiles && suffix == ArchiveSuffix(slot)))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>Deletes every log file whose day is older than <see cref="RetentionDays"/>.</summary>
     private void PruneOldDays()
     {
-        const int dateOffset = 10;
         const int dateLength = 8;
         var cutoff = _clock.UtcNow.AddDays(-RetentionDays).UtcDateTime.Date;
 
-        foreach (var file in Directory.GetFiles(_directory, "collector-*.log"))
+        foreach (var file in Directory.GetFiles(_directory, FilePrefix + "*.log"))
         {
-            var stem = Path.GetFileNameWithoutExtension(file);
-            if (stem.Length < dateOffset + dateLength)
+            var name = Path.GetFileName(file);
+            var dateEnd = FilePrefix.Length + dateLength;
+            if (!name.StartsWith(FilePrefix, StringComparison.Ordinal) || name.Length < dateEnd ||
+                !IsLogSuffix(name[dateEnd..]))
             {
                 continue;
             }
 
             if (DateTime.TryParseExact(
-                    stem.Substring(dateOffset, dateLength),
+                    name.AsSpan(FilePrefix.Length, dateLength),
                     "yyyyMMdd",
                     CultureInfo.InvariantCulture,
                     DateTimeStyles.None,
@@ -646,8 +665,8 @@ public sealed partial class RotatingFileLogger : IDisposable
     private void Rotate(string path, bool startNew)
     {
         var stem = Path.GetFileNameWithoutExtension(path);
-        string Archive(int slot) => Path.Combine(_directory, $"{stem}.{slot}.log");
-        string Pending(int slot) => Path.Combine(_directory, $"{stem}.pending-{slot}.log");
+        string Archive(int slot) => Path.Combine(_directory, stem + ArchiveSuffix(slot));
+        string Pending(int slot) => Path.Combine(_directory, stem + PendingSuffix(slot));
 
         // A directory in an archive slot cannot be replaced by a log. Leave the entire
         // chain in place and keep appending until the obstruction is removed.

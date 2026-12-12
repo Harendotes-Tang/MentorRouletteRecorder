@@ -265,11 +265,12 @@ public sealed partial class LiveProtocolPipeline :
     private string? _runTimerRunId;
 
     /// <summary>
-    /// How long the run had already been in its duty when <see cref="_runTimer"/> started: nothing for an
-    /// entry seen live, the distance on the message clock for an entry replayed after the fact.
+    /// How long the run had already been in its duty when <see cref="_runTimer"/> started,
+    /// including any silence before a delayed calibration bound.
     /// </summary>
     private TimeSpan _runTimerOffset;
     private TimeSpan? _lastMessageMono;
+    private (IClock? Clock, TimeSpan At) _lastMessageReceivedAt;
     private string? _sessionId;
     private bool _active;
 
@@ -596,6 +597,7 @@ public sealed partial class LiveProtocolPipeline :
             _sessionTimer = Stopwatch.StartNew();
             _runTimer = null;
             _lastMessageMono = null;
+            _lastMessageReceivedAt = default;
             _profileConnections.Clear();
             _counting = new CountingSink();
             BeginCharacterIdentification();
@@ -719,6 +721,10 @@ public sealed partial class LiveProtocolPipeline :
     {
         ArgumentNullException.ThrowIfNull(message);
 
+        // Direct deliveries have no queue. Stamp them before waiting for the pipeline lock.
+        var receivedAt = message.QueuedAt;
+        if (receivedAt.Clock is null) receivedAt = (_clock, _clock.Elapsed);
+
         // Every database write this message causes - the login identification, a parser-error row, a
         // candidate row, a shared-calibration flag, not only the semantic write - waits for the database
         // as live capture, so a long batch, purge or import gives way to it (SqliteDatabase.YieldToLiveCapture).
@@ -736,6 +742,7 @@ public sealed partial class LiveProtocolPipeline :
                 // stopwatch, so the last one observed is what a lifecycle event must be stamped
                 // with (see LifecycleMono).
                 _lastMessageMono = message.Mono;
+                _lastMessageReceivedAt = receivedAt;
                 // Before the parser: the message that matches a run is already counted when the
                 // run asks who is logged in.
                 ObserveCharacter(message);
@@ -760,15 +767,10 @@ public sealed partial class LiveProtocolPipeline :
                 // advance the state machine after the first missing observation while the
                 // controller's asynchronous fault path is stopping the source.
                 ThrowIfStorageFailed();
-                var beforeStats = _parser.GetParserStats();
                 // A run this message matches belongs to the character that logged in on its connection.
-                ParseAndPublish(_parser, message);
-
-                var afterStats = _parser.GetParserStats();
-                NoteProfileConnection(message, beforeStats.ParseOk, afterStats.ParseOk);
-                if (afterStats.ParseFailed > beforeStats.ParseFailed && afterStats.RecentErrors.Count > 0)
+                if (ParseAndPublish(_parser, message) is { } error)
                 {
-                    PersistParserError(afterStats.RecentErrors[^1]);
+                    PersistParserError(error);
                 }
 
                 // Only once the parser is done with the message: withdrawing replaces the parser and
@@ -902,22 +904,6 @@ public sealed partial class LiveProtocolPipeline :
     }
 
     /// <summary>
-    /// Remembers the connection and the direction a message arrived on when the bound parser turned
-    /// it into an event, so that direction, given up later, counts as a gap
-    /// (<see cref="OnDirectionDamaged"/>).
-    /// </summary>
-    /// <param name="message">Message the parser was just given.</param>
-    /// <param name="parsedBefore">The parser's successful parses before it.</param>
-    /// <param name="parsedAfter">The parser's successful parses after it.</param>
-    private void NoteProfileConnection(DecodedMessage message, long parsedBefore, long parsedAfter)
-    {
-        if (parsedAfter > parsedBefore)
-        {
-            NoteProfileConnection(message.ConnectionKey, message.Direction);
-        }
-    }
-
-    /// <summary>
     /// Remembers a direction that delivered a message turned into an event: by the bound parser, or by
     /// the staging a shared bind drains (<see cref="DrainStaged"/>).
     /// </summary>
@@ -1000,6 +986,18 @@ public sealed partial class LiveProtocolPipeline :
     private TimeSpan LifecycleMono() => _lastMessageMono ?? _sessionTimer?.Elapsed ?? TimeSpan.Zero;
 
     /// <summary>
+    /// Only the live display and announcements advance through queueing and silence. Earlier
+    /// intervals come from the messages, so delivery delays are never counted twice.
+    /// Persisted lifecycle events stay on the unmodified capture clock.
+    /// </summary>
+    private TimeSpan PresentationAge(TimeSpan observed)
+    {
+        var (clock, at) = _lastMessageReceivedAt;
+        var sinceArrival = clock is null ? TimeSpan.Zero : clock.Elapsed - at;
+        return (LifecycleMono() - observed) + (sinceArrival > TimeSpan.Zero ? sinceArrival : TimeSpan.Zero);
+    }
+
+    /// <summary>
     /// How old a replayed match may be and still be announced as the popup on the player's screen. Staged
     /// events are handed over in one go when a shared calibration binds, so a popup from before the loading
     /// screen would otherwise be spoken at entry time, seconds late and back to back with the entry.
@@ -1007,23 +1005,35 @@ public sealed partial class LiveProtocolPipeline :
     public static readonly TimeSpan FreshMatchAge = TimeSpan.FromSeconds(5);
 
     /// <summary>Only verified semantic events can change a run. Unrelated packets still update parser diagnostics.</summary>
-    private void ParseAndPublish(ProfileMessageParser parser, DecodedMessage message, bool replayed = false,
-        bool partialCombatHistory = false)
+    private ParserError? ParseAndPublish(ProfileMessageParser parser, DecodedMessage message, bool replayed = false)
     {
-        if (parser.ParseEvent(message) is { } semanticEvent)
+        var semanticEvent = parser.ParseEvent(message, out var error);
+        if (semanticEvent is not null)
         {
-            var pending = _dutyStage as DutyStageCalibration;
-            var stageProfile = _dutyStageProfile;
-            MatchingFrom(message.ConnectionKey, message.TcpStream, () =>
-                ApplyAndPublish(() => parser.DeliverVerified(semanticEvent, message), replayed));
-            if (!partialCombatHistory && semanticEvent is DutyResult { Victory: true } &&
-                _processor?.Machine.State == RunState.Completed && pending is not null &&
-                stageProfile is not null && pending.Complete(message) is { } carriers)
-            {
-                _stageCalibration.Save(stageProfile.GameBuild, pending.Recipe, carriers);
-            }
+            error = PublishVerified(parser, message, semanticEvent, replayed);
         }
-        ObserveDutyStage(message, partialCombatHistory);
+        ObserveDutyStage(message, partialCombatHistory: replayed);
+        // A verified event marks its direction even if the sink refused it. Ignore and parse failures do not.
+        if (semanticEvent is not null) NoteProfileConnection(message.ConnectionKey, message.Direction);
+        return error;
+    }
+
+    private ParserError? PublishVerified(ProfileMessageParser parser, DecodedMessage message,
+        SemanticEvent semanticEvent, bool replayed)
+    {
+        ParserError? error = null;
+        var pending = _dutyStage as DutyStageCalibration;
+        var stageProfile = _dutyStageProfile;
+        MatchingFrom(message.ConnectionKey, message.TcpStream, () =>
+            ApplyAndPublish(() => error = parser.DeliverVerified(semanticEvent, message),
+                stagedMono: replayed ? message.Mono : null));
+        if (!replayed && semanticEvent is DutyResult { Victory: true } &&
+            _processor?.Machine.State == RunState.Completed && pending is not null &&
+            stageProfile is not null && pending.Complete(message) is { } carriers)
+        {
+            _stageCalibration.Save(stageProfile.GameBuild, pending.Recipe, carriers);
+        }
+        return error;
     }
 
     /// <summary>Updates the optional in-memory overlay projection for one active supported run.</summary>
@@ -1062,12 +1072,11 @@ public sealed partial class LiveProtocolPipeline :
 
     /// <summary>Applies one step to the state machine and publishes what it changed.</summary>
     /// <param name="action">The step to apply.</param>
-    /// <param name="replayed">
-    /// True when the step replays something that happened a while ago. A MENTOR_MATCHED it causes is
-    /// published without a match source: the desktop speaks only for an explicit server match, and a popup
-    /// that old is history, not news. Everything else about the event, and every record, is unchanged.
+    /// <param name="stagedMono">
+    /// Original observation time for a staged event, null for live traffic. A replayed match that has
+    /// aged past <see cref="FreshMatchAge"/> at publication omits its source to suppress the announcement.
     /// </param>
-    private void ApplyAndPublish(Action action, bool replayed = false)
+    private void ApplyAndPublish(Action action, TimeSpan? stagedMono = null)
     {
         // The reads after the step publish what it did. They wait for the database as live capture, whoever
         // applies the step - the capture thread, or a request handler replaying what a confirmation or a shared
@@ -1120,8 +1129,11 @@ public sealed partial class LiveProtocolPipeline :
             if (stateChanged && afterState == RunState.EnteredDuty)
                 _dutyStage = CreateDutyStage(currentRun);
 
+            // Committing the match and reading back its row can take it past the announcement window.
+            var staleMatch = afterState == RunState.MentorMatched && stagedMono is { } mono &&
+                PresentationAge(mono) > FreshMatchAge;
             _liveEvents.PublishState(afterState, currentRun,
-                replayed && afterState == RunState.MentorMatched ? null : machine.MatchFromQueue && !observed,
+                staleMatch ? null : machine.MatchFromQueue && !observed,
                 afterState == RunState.MentorMatched ? machine.MatchOffers : null);
         }
 
@@ -1215,7 +1227,7 @@ public sealed partial class LiveProtocolPipeline :
 
         if (_runTimer is null || !string.Equals(_runTimerRunId, runId, StringComparison.Ordinal))
         {
-            var behind = LifecycleMono() - entered;
+            var behind = PresentationAge(entered);
             _runTimerOffset = behind > TimeSpan.Zero ? behind : TimeSpan.Zero;
             _runTimerRunId = runId;
             _runTimer = Stopwatch.StartNew();

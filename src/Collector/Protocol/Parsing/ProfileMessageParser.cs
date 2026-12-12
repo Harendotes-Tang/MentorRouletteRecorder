@@ -97,42 +97,43 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
     /// <inheritdoc />
     public void Accept(DecodedMessage message)
     {
-        if (ParseEvent(message) is { } semanticEvent) DeliverVerified(semanticEvent, message);
+        if (ParseEvent(message, out _) is { } semanticEvent) DeliverVerified(semanticEvent, message);
     }
 
     /// <summary>Parses and counts a message without reading any run state. A refusal or an ignored message yields no event.</summary>
-    internal SemanticEvent? ParseEvent(DecodedMessage message)
+    internal SemanticEvent? ParseEvent(DecodedMessage message, out ParserError? error)
     {
         if (message is null)
         {
-            Fail(ParserErrorCode.Internal, 0, PacketDirection.None, "null message");
+            error = Fail(ParserErrorCode.Internal, 0, PacketDirection.None, "null message");
             return null;
         }
         try
         {
-            return Parse(message);
+            return Parse(message, out error);
         }
         catch (Exception ex)
         {
-            FailUnhandled(message, ex);
+            error = FailUnhandled(message, ex);
             return null;
         }
     }
 
     /// <summary>Delivers a verified event, including duplicates whose handling belongs to the state machine.</summary>
-    internal void DeliverVerified(SemanticEvent semanticEvent, DecodedMessage message)
+    internal ParserError? DeliverVerified(SemanticEvent semanticEvent, DecodedMessage message)
     {
         try
         {
             _sink.Accept(semanticEvent);
+            return null;
         }
         catch (Exception ex)
         {
-            FailUnhandled(message, ex);
+            return FailUnhandled(message, ex);
         }
     }
 
-    private void FailUnhandled(DecodedMessage message, Exception ex) =>
+    private ParserError FailUnhandled(DecodedMessage message, Exception ex) =>
         Fail(ParserErrorCode.Internal, message.Opcode, ToPacketDirection(message.Direction),
             "unhandled " + ex.GetType().Name);
 
@@ -147,8 +148,9 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
         }
     }
 
-    private SemanticEvent? Parse(DecodedMessage message)
+    private SemanticEvent? Parse(DecodedMessage message, out ParserError? error)
     {
+        error = null;
         // Framing assigns opcode 0 to segments without an IPC header. Heartbeats and
         // session control remain visible to capture/trace, but are not failed business
         // messages. Keep genuine IPC opcode 0 and synthetic profile segments on the normal
@@ -161,7 +163,7 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
         var direction = ToPacketDirection(message.Direction);
         if (_profile is not { } profile || !_binding.IsUsable)
         {
-            Fail(
+            error = Fail(
                 ParserErrorCode.ProfileUnsupported, message.Opcode, direction,
                 "no usable protocol profile is in force");
             return null;
@@ -173,7 +175,7 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
             // client's own tables, which this project neither ships nor derives, so the only
             // honest answer is a refusal the diagnostics page can show
             // (docs/protocol-profile-format.md section 3.6).
-            Fail(
+            error = Fail(
                 ParserErrorCode.ProfileUnsupported, message.Opcode, direction,
                 "the profile declares this opcode as obfuscated by the client");
             return null;
@@ -247,7 +249,7 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
 
         if (!definition.AcceptsLength(payload.Length))
         {
-            Fail(
+            error = Fail(
                 ParserErrorCode.LengthMismatch, message.Opcode, direction,
                 string.Create(
                     CultureInfo.InvariantCulture,
@@ -260,7 +262,7 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
         {
             if (field.Offset < 0 || field.Size <= 0 || field.Offset + field.Size > payload.Length)
             {
-                Fail(
+                error = Fail(
                     ParserErrorCode.OffsetOutOfBounds, message.Opcode, direction,
                     definition.Name + "." + field.Name + ": reads past the end of the payload");
                 return null;
@@ -286,7 +288,7 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
                     return null;
                 }
 
-                Fail(
+                error = Fail(
                     ParserErrorCode.FieldConstraint, message.Opcode, direction,
                     definition.Name + "." + field.Name + ": value is outside the declared constraints");
                 return null;
@@ -307,7 +309,7 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
         var semanticEvent = Build(definition, values, key, message);
         if (semanticEvent is null)
         {
-            Fail(
+            error = Fail(
                 ParserErrorCode.FieldConstraint, message.Opcode, direction,
                 definition.Name + ": a required field was not declared by the profile");
             return null;
@@ -527,17 +529,18 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
         }
     }
 
-    private void Fail(ParserErrorCode code, ushort opcode, PacketDirection direction, string message)
+    private ParserError Fail(ParserErrorCode code, ushort opcode, PacketDirection direction, string message)
     {
         lock (_gate)
         {
             _parseFailed++;
-            _errors.Enqueue(new ParserError(
-                code, opcode, direction, message, UtcTimestamp.Truncate(_clock.UtcNow)));
-            while (_errors.Count > ErrorRingCapacity)
+            var error = new ParserError(code, opcode, direction, message, UtcTimestamp.Truncate(_clock.UtcNow));
+            if (_errors.Count == ErrorRingCapacity)
             {
                 _errors.Dequeue();
             }
+            _errors.Enqueue(error);
+            return error;
         }
     }
 }

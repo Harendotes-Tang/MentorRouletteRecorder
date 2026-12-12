@@ -12,6 +12,59 @@ namespace MentorRecorder.Collector.UnitTests;
 /// <summary>Restart recovery shares field protection and processes protected open rows once.</summary>
 public sealed class CrashRecoveryServiceTests
 {
+    [Fact]
+    public void EntryTimeClearedWhileRecordingStillCountsAsAnAttemptAfterRestart()
+    {
+        using var fixture = new Fixture();
+        fixture.Correct(new RunChangeSet
+        {
+            Specified = new HashSet<string> { RunFields.EnteredAtUtc }, EnteredAtUtc = null,
+        });
+
+        using var host = fixture.Restart(60);
+        var recovered = host.Runs.Get(fixture.RunId)!;
+        Assert.Null(recovered.EnteredAtUtc);
+        Assert.Equal(RunResult.Interrupted, recovered.Result);
+        Assert.True(recovered.PendingReview);
+        Assert.Equal(1, host.Statistics.GetDashboard().AttemptCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClearingEntryTimeAfterRecoveryDoesNotTurnAnAttemptIntoACancellation(bool undo)
+    {
+        using var fixture = new Fixture();
+        MentorRun expected;
+        using (var first = fixture.Restart(60))
+        {
+            var recovered = first.Runs.Get(fixture.RunId)!;
+            Assert.NotNull(recovered.EnteredAtUtc);
+            expected = first.Mutations.CorrectRun(new CorrectRunCommand(
+                NewId(), recovered.RunId, recovered.Revision, "进本时间不确定", new RunChangeSet
+                {
+                    Specified = new HashSet<string> { RunFields.EnteredAtUtc }, EnteredAtUtc = null,
+                })).Run!;
+            Assert.Null(expected.EnteredAtUtc);
+            if (undo)
+            {
+                expected = first.Mutations.UndoRevision(new RunReasonCommand(
+                    NewId(), expected.RunId, expected.Revision, "恢复进本时间")).Run!;
+                Assert.Equal(recovered.EnteredAtUtc, expected.EnteredAtUtc);
+            }
+            Assert.Equal(1, first.Statistics.GetDashboard().AttemptCount);
+        }
+
+        using var second = fixture.Restart(180);
+        var actual = second.Runs.Get(fixture.RunId)!;
+        Assert.Equal(expected, actual);
+        Assert.Equal(RunResult.Interrupted, actual.Result);
+        Assert.True(actual.PendingReview);
+        Assert.Equal(expected.Revision, second.Revisions.ListForRun(actual.RunId, 1, 50).Total);
+        Assert.Equal(1, second.Statistics.GetDashboard().AttemptCount);
+        AssertOneRestartMarker(second, actual.RunId);
+    }
+
     /// <summary>
     /// Review finding L-19. Undoing a correction back to the values the record was created
     /// with withdraws the decision, so restart recovery may close the run as it closes any
@@ -21,11 +74,7 @@ public sealed class CrashRecoveryServiceTests
     public void RestartClosesARunWhoseCorrectionWasUndone_AndNeverFindsItTwice()
     {
         using var fixture = new Fixture();
-        var corrected = fixture.Correct(new RunChangeSet
-        {
-            Specified = new HashSet<string> { RunFields.Result, RunFields.EndedAtUtc },
-            Result = RunResult.Completed, EndedAtUtc = fixture.Start.AddSeconds(30),
-        });
+        var corrected = fixture.MarkCompleted();
         var undone = fixture.Service.UndoRevision(new RunReasonCommand(
             NewId(), fixture.RunId, corrected.Revision, "撤销误填的结局与结束时间")).Run!;
         Assert.True(undone.ManuallyCorrected);
@@ -48,6 +97,32 @@ public sealed class CrashRecoveryServiceTests
         Assert.Equal(0, second.Recovery.RecoveredCount);
         Assert.Equal(recovered, second.Runs.Get(fixture.RunId));
         AssertOneRestartMarker(second, fixture.RunId);
+    }
+
+    [Fact]
+    public void UndoAfterRestartCannotReopenAManuallyCompletedRunWithoutATerminalEvent()
+    {
+        using var fixture = new Fixture();
+        var corrected = fixture.MarkCompleted();
+
+        using var host = fixture.Restart(60);
+        Assert.Equal(0, host.Recovery.RecoveredCount);
+        Assert.NotNull(host.Sessions.Get(corrected.CaptureSessionId!)?.EndedAtUtc);
+        Assert.DoesNotContain(host.Events.ListForRun(fixture.RunId),
+            item => item.EventType == CrashRecoveryService.EventType);
+        var before = host.Runs.Get(fixture.RunId)!;
+        Assert.Equal(corrected.Revision, before.Revision);
+        var revisions = host.Revisions.ListForRun(fixture.RunId, 1, 50).Total;
+
+        var error = Assert.Throws<CollectorException>(() => host.Mutations.UndoRevision(new RunReasonCommand(
+            NewId(), fixture.RunId, corrected.Revision, "撤销人工通关")));
+
+        Assert.Equal(ErrorCodes.UndoNotAllowed, error.Code);
+        Assert.Equal("expected_revision", error.Field);
+        Assert.Equal(before, host.Runs.Get(fixture.RunId));
+        Assert.Equal(revisions, host.Revisions.ListForRun(fixture.RunId, 1, 50).Total);
+        var stats = host.Statistics.GetDashboard();
+        Assert.Equal((1, 1, 0), (stats.AttemptCount, stats.CompletedCount, stats.UnfinishedPendingReview));
     }
 
     /// <summary>
@@ -610,6 +685,12 @@ public sealed class CrashRecoveryServiceTests
                 }, tx);
             });
         }
+
+        public MentorRun MarkCompleted() => Correct(new RunChangeSet
+        {
+            Specified = new HashSet<string> { RunFields.Result, RunFields.EndedAtUtc },
+            Result = RunResult.Completed, EndedAtUtc = Start.AddSeconds(30),
+        });
 
         public MentorRun Correct(RunChangeSet changes)
         {

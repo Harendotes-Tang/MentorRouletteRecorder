@@ -14,11 +14,7 @@ public sealed class ManualFieldProtectionTests
     {
         using var fixture = new Fixture();
         var manualEnd = fixture.Start.AddSeconds(30);
-        var corrected = fixture.Correct(new RunChangeSet
-        {
-            Specified = new HashSet<string> { RunFields.Result, RunFields.EndedAtUtc },
-            Result = RunResult.Completed, EndedAtUtc = manualEnd,
-        });
+        var corrected = fixture.MarkCompleted();
 
         fixture.Live.Exit();
 
@@ -29,6 +25,46 @@ public sealed class ManualFieldProtectionTests
         Assert.False(stored.PendingReview);
         Assert.Equal(corrected.Revision, stored.Revision);
         Assert.Equal(stored.Revision, fixture.Revisions.ListForRun(stored.RunId, 1, 50).Total);
+    }
+
+    [Theory]
+    [InlineData("victory")]
+    [InlineData("exit")]
+    [InlineData("disconnect")]
+    public void UndoCannotReopenAnAutomaticallySettledManualResult(string terminal)
+    {
+        using var fixture = new Fixture(canDetectResult: true);
+        var corrected = fixture.MarkCompleted();
+        if (terminal == "victory") fixture.Live.Victory();
+        else if (terminal == "exit") fixture.Live.Exit();
+        else fixture.Live.Processor.OnConnectionLost(fixture.Start.AddMinutes(1), TimeSpan.FromMinutes(1));
+        Assert.Null(fixture.Live.Machine.CurrentRunId);
+        var before = fixture.Run;
+        Assert.Equal(corrected.Revision, before.Revision);
+
+        var error = Assert.Throws<CollectorException>(() => fixture.Service.UndoRevision(new RunReasonCommand(
+            Guid.NewGuid().ToString("D"), corrected.RunId, corrected.Revision, "撤销人工通关")));
+
+        Assert.Equal(ErrorCodes.UndoNotAllowed, error.Code);
+        Assert.Equal(before, fixture.Run);
+        Assert.Equal(before.Revision, fixture.Revisions.ListForRun(before.RunId, 1, 50).Total);
+        var stats = fixture.Statistics.GetDashboard();
+        Assert.Equal((1, 1, 0), (stats.AttemptCount, stats.CompletedCount, stats.UnfinishedPendingReview));
+    }
+
+    [Fact]
+    public void UndoBeforeVictoryStillAllowsAutomaticSettlement()
+    {
+        using var fixture = new Fixture(canDetectResult: true);
+        var corrected = fixture.MarkCompleted();
+        var undone = fixture.Service.UndoRevision(new RunReasonCommand(
+            Guid.NewGuid().ToString("D"), corrected.RunId, corrected.Revision, "撤销人工通关")).Run!;
+        Assert.True(RunMutationRules.ReadsAsInFlight(undone));
+        fixture.Live.Victory();
+        Assert.Equal(RunResult.Completed, fixture.Run.Result);
+        Assert.Equal(59_000, fixture.Run.DurationMs);
+        Assert.Equal(undone.Revision, fixture.Run.Revision);
+        Assert.Equal(1, fixture.Statistics.GetDashboard().CompletedCount);
     }
 
     [Fact]
@@ -497,6 +533,12 @@ public sealed class ManualFieldProtectionTests
         public StatisticsRepository Statistics { get; }
 
         public MentorRun Run => Runs.Get(_runId)!;
+
+        public MentorRun MarkCompleted() => Correct(new RunChangeSet
+        {
+            Specified = new HashSet<string> { RunFields.Result, RunFields.EndedAtUtc },
+            Result = RunResult.Completed, EndedAtUtc = Start.AddSeconds(30),
+        });
 
         public MentorRun Correct(RunChangeSet changes) => Service.CorrectRun(new CorrectRunCommand(
             Guid.NewGuid().ToString("D"), Run.RunId, Run.Revision, "人工核对后更正", changes)).Run!;

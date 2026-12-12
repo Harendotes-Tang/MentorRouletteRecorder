@@ -518,17 +518,22 @@ def publish(mirror, source: dict, commit: str, paths: dict, hashes: dict) -> Non
             mirror.verify(name, hashes[name])
 
 
-def synchronize(http: Http, tag: str | None, directory: Path) -> str:
-    if tag is not None:
-        artifact_names(tag)
-    source = http.api(GH + ("/releases/tags/" + tag if tag else "/releases/latest"), auth=True)
+def published_tag(source: object, tag: str | None) -> str:
     require(isinstance(source, dict) and source.get("draft") is False
             and type(source.get("prerelease")) is bool,
             "Only published releases can be mirrored")
     require(tag is None or source.get("tag_name") == tag, "Source release tag differs from request")
-    tag = source["tag_name"]
-    names = artifact_names(tag)
+    tag = source.get("tag_name")
     require(source["prerelease"] == is_prerelease(tag), "Release identity disagrees with tag")
+    return tag
+
+
+def synchronize(http: Http, tag: str | None, directory: Path) -> str:
+    if tag is not None:
+        artifact_names(tag)
+    source = http.api(GH + ("/releases/tags/" + tag if tag else "/releases/latest"), auth=True)
+    tag = published_tag(source, tag)
+    names = artifact_names(tag)
     require(isinstance(source.get("name"), str) and isinstance(source.get("body"), str), "Missing release notes")
     assets = asset_map(source)
     require(all(n in assets for n in names), "Source release assets incomplete; retry after publishing finishes")
@@ -559,7 +564,7 @@ def synchronize(http: Http, tag: str | None, directory: Path) -> str:
 
 
 def withdrawn_formal_releases(http: Http) -> list[str]:
-    """Formal GitCode releases whose GitHub release is gone; reported, never deleted."""
+    """Formal GitCode releases without a matching published formal GitHub release; reported, never deleted."""
     # The same listing the Collector's GitCode update fallback reads.
     releases = http.api(GC + "/releases?page=1&per_page=20")
     require(isinstance(releases, list) and len(releases) <= 20
@@ -573,8 +578,13 @@ def withdrawn_formal_releases(http: Http) -> list[str]:
                 or any(release.get(key, False) is not False for key in ("draft", "prerelease"))):
             continue
         try:
-            http.api(GH + "/releases/tags/" + tag, auth=True)
+            source = http.api(GH + "/releases/tags/" + tag, auth=True)
         except Missing:
+            withdrawn.append(tag)
+            continue
+        try:
+            published_tag(source, tag)
+        except MirrorError:
             withdrawn.append(tag)
     return withdrawn
 
@@ -597,11 +607,11 @@ def catch_up(http: Http, directory: Path) -> list[str]:
                         "Cannot establish the latest formal release")
                 tags.append(latest["tag_name"])
             elif channel == "withdrawal":
-                # A release deleted on GitHub stays on GitCode, where the Collector would
+                # A withdrawn formal release can stay on GitCode, where the Collector would
                 # still offer it. Removing it there is the maintainer's decision.
                 for tag in withdrawn_formal_releases(http):
-                    failures.append(tag + ": deleted on GitHub but still published on GitCode;"
-                                    " delete the GitCode release by hand")
+                    failures.append(tag + ": no matching formal release on GitHub but still published on GitCode;"
+                                    " review the GitCode release manually")
             else:
                 releases = http.api(GH + "/releases?per_page=20&page=1", auth=True)
                 require(isinstance(releases, list) and len(releases) <= 20, "Invalid bounded source release listing")

@@ -18,6 +18,7 @@ MotionDialog {
         ? qsTr("图标识别得分 %1/100").arg(Math.round(Number(evidence.icon_confidence || 0) * 100))
         : qsTr("图形相似度 %1%").arg(Math.round(Number(evidence.icon_confidence || 0) * 100))
     readonly property var rowData: currentVisiblePosition >= 0 ? visibleRows[currentVisiblePosition].row : ({})
+    readonly property bool sourceError: rowData.source_error === true
     readonly property int jobChoiceIndex: jobOptionIndex()
     readonly property bool unsupportedSourceJob: jobChoiceIndex < 0
     property bool showMapping: false
@@ -810,6 +811,7 @@ MotionDialog {
                             readonly property bool groupHeader: modelData.originalIndex < 0
                             readonly property var importRow: modelData.row || ({})
                             readonly property var importCandidate: importRow.candidate || ({})
+                            readonly property int sourceRowNumber: importRow.source_row_number || modelData.originalIndex + 1
                             width: candidateList.width; height: groupHeader ? 27 : 67
                             Text {
                                 textFormat: Text.PlainText
@@ -837,11 +839,11 @@ MotionDialog {
                                             if (dialog.visiblePositionOf(modelData.originalIndex) >= 0)
                                                 dialog.controller.setRowSelected(modelData.originalIndex, checked)
                                         }
-                                        Accessible.name: qsTr("选择导入第 %1 行").arg(modelData.originalIndex + 1)
+                                        Accessible.name: qsTr("选择导入第 %1 行").arg(sourceRowNumber)
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 3
-                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("%1. %2").arg(modelData.originalIndex + 1, dialog.dutyNameOf(importCandidate) || qsTr("副本待识别")); color: importRow.can_import === false ? Theme.orangeText : Theme.textPrimary; font.pixelSize: Theme.fs(12); elide: Text.ElideRight }
+                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("%1. %2").arg(sourceRowNumber, dialog.dutyNameOf(importCandidate) || qsTr("副本待识别")); color: importRow.can_import === false ? Theme.orangeText : Theme.textPrimary; font.pixelSize: Theme.fs(12); elide: Text.ElideRight }
                                         Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: (dialog.jobNameOf(importCandidate) || qsTr("职业未知")) + " · " + (importCandidate.reflection_text || dialog.statusLabel(importRow)).replace(/\s+/g, " "); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideRight }
                                         Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: importCandidate.source_recorded_at || dialog.statusLabel(importRow); color: Theme.textMuted; font.pixelSize: Theme.fs(10); elide: Text.ElideRight }
                                     }
@@ -938,7 +940,7 @@ MotionDialog {
                                 }
                                 Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: !dialog.evidence.source_url; text: qsTr("表格记录没有原图，请对照原文件核对右侧内容和心得。"); color: Theme.textSecondary; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }
                                 SectionHeading { text: qsTr("心得全文") }
-                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("识别出的文字和原图不一致，直接在这里修改。"); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
+                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; visible: !dialog.sourceError; text: qsTr("识别出的文字和原图不一致，直接在这里修改。"); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
                                 ScrollView {
                                     id: reflectionScroll
                                     objectName: "importReflectionScroll"
@@ -950,6 +952,7 @@ MotionDialog {
                                 TextArea {
                                     id: reflectionEditor
                                     objectName: "importReflectionText"
+                                    readOnly: dialog.sourceError
                                     property int editingRow: -1
                                     property string originalText: ""
                                     // Written in only while not being edited, as CandidateField (L2-1).
@@ -980,7 +983,7 @@ MotionDialog {
                             Layout.fillWidth: true; Layout.minimumWidth: 297; Layout.fillHeight: true; clip: true
                             contentWidth: availableWidth; ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                             ColumnLayout {
-                                width: fieldsPane.availableWidth; spacing: 10; enabled: !dialog.inputLocked
+                                width: fieldsPane.availableWidth; spacing: 10; enabled: !dialog.inputLocked && !dialog.sourceError
                                 SectionHeading { text: qsTr("识别结果") }
                                 Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: (dialog.rowData.error_texts || dialog.rowData.errors || []).join("\n"); visible: text.length > 0; color: Theme.red; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
                                 AppButton {
@@ -988,10 +991,10 @@ MotionDialog {
                                     text: dialog.showRecognitionHints ? qsTr("收起识别提示") : qsTr("查看 %1 条识别提示").arg(dialog.recognitionHints.length)
                                     variant: "ghost"
                                     compact: true
-                                    visible: dialog.recognitionHints.length > 0
+                                    visible: !dialog.sourceError && dialog.recognitionHints.length > 0
                                     onClicked: dialog.showRecognitionHints = !dialog.showRecognitionHints
                                 }
-                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.recognitionHints.join("\n"); visible: dialog.showRecognitionHints && text.length > 0; color: Theme.orangeText; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
+                                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.recognitionHints.join("\n"); visible: (dialog.sourceError || dialog.showRecognitionHints) && text.length > 0; color: Theme.orangeText; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
                                 GridLayout {
                                     Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 9
                                     Text { textFormat: Text.PlainText; objectName: "importDutyCandidateWarning"; Layout.columnSpan: 2; Layout.fillWidth: true; visible: dialog.evidence.duty_candidate_pending === true; text: qsTr("副本待复核：可能是「%1」。\n图片文字识别为「%2」，请对照原图确认。").arg(Theme.dutyLabel(null, dialog.evidence.duty_candidate_name), dialog.evidence.ocr_duty_name || ""); color: Theme.orangeText; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }

@@ -65,6 +65,25 @@ public sealed class BoundedDedupSet
     /// <summary>Copies the retained keys in FIFO order so a caller can restore them later.</summary>
     public string[] Snapshot() => _order.ToArray();
 
+    /// <summary>One Handle call can append at most one key and evict only the previous head.</summary>
+    internal readonly record struct BeforeAdd(int Count, string? Oldest);
+
+    internal BeforeAdd Mark() => new(Count, _order.TryPeek(out var oldest) ? oldest : null);
+
+    /// <summary>
+    /// Undo zero or one Add since the mark. Only the failed transaction pays for a FIFO copy.
+    /// A duplicate or a transaction that never began changed neither count nor head.
+    /// </summary>
+    internal void UndoAdd(BeforeAdd before)
+    {
+        if (before == Mark()) return;
+
+        var after = Snapshot();
+        Clear();
+        if (before.Count == Capacity) Add(before.Oldest!);
+        for (var i = 0; i < after.Length - 1; i++) Add(after[i]);
+    }
+
     /// <summary>Replaces the retained keys with a previously captured FIFO snapshot.</summary>
     /// <param name="keys">Keys to restore, oldest first.</param>
     public void Restore(IEnumerable<string> keys)

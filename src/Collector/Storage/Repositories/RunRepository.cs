@@ -194,6 +194,8 @@ public sealed class RunRepository
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
+            if (yieldToLiveCapture)
+                _database.YieldToLiveCapture();
             var identity = new MigrationIdentity(reader.GetString(0), GetNullableInt(reader, 1),
                 GetNullableString(reader, 2), reader.GetInt32(3), GetNullableString(reader, 4),
                 GetNullableString(reader, 5), GetNullableString(reader, 6));
@@ -342,12 +344,18 @@ public sealed class RunRepository
             using (var command = _database.CreateCommand())
             {
                 command.Transaction = transaction;
-                command.CommandText =
-                    $"SELECT {Columns} FROM mentor_runs WHERE {fragment.Where} ORDER BY {orderBy} " +
-                    "LIMIT $limit OFFSET $offset;";
+                // Sort narrow keys for deep pages. Carrying notes and all other fields through
+                // SQLite's OFFSET sorter for each page makes long classification reads expensive.
+                // The outer order restores the same tie and NULL rules after the primary lookup.
+                var offset = ((long)page - 1) * pageSize;
+                command.CommandText = offset < Paging.MaxPageSize
+                    ? $"SELECT {Columns} FROM mentor_runs WHERE {fragment.Where} ORDER BY {orderBy} LIMIT $limit OFFSET $offset;"
+                    : $"SELECT {Columns} FROM mentor_runs WHERE rowid IN (" +
+                      $"SELECT rowid FROM mentor_runs WHERE {fragment.Where} ORDER BY {orderBy} LIMIT $limit OFFSET $offset" +
+                      $") ORDER BY {orderBy};";
                 RunFilterSql.Bind(command, fragment);
                 command.Parameters.AddWithValue("$limit", pageSize);
-                command.Parameters.AddWithValue("$offset", ((long)page - 1) * pageSize);
+                command.Parameters.AddWithValue("$offset", offset);
                 using var reader = command.ExecuteReader();
                 while (reader.Read())
                 {
@@ -437,7 +445,7 @@ public sealed class RunRepository
         var column = RunFilterSql.ColumnOf(sort.Field);
         var direction = sort.Direction == SortDirection.Asc ? "ASC" : "DESC";
         // Keep NULLs last in both directions and break ties by the stable run identity.
-        return $"({column} IS NULL) ASC, {column} {direction}, run_id ASC";
+        return $"{column} {direction} NULLS LAST, run_id ASC";
     }
 
     /// <summary>

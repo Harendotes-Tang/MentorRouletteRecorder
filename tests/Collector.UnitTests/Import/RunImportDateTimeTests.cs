@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Import;
 using MentorRecorder.Collector.Storage.Repositories;
@@ -63,6 +64,117 @@ public sealed class RunImportDateTimeTests
         var row = Row(preview);
         Assert.Equal(nearby ? "possible_duplicate" : "new", row["status"]!.GetValue<string>());
         Assert.Equal(nearby ? local.RunId : null, row["matching_run_id"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public void NearbyEntryLookupSearchesTheEntryTimeIndex()
+    {
+        using var fixture = new TestDatabase();
+        using var command = fixture.Database.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + RunImportService.NearbyEntrySql;
+        command.Parameters.AddWithValue("$from", "2026-09-10T00:00:00.000Z");
+        command.Parameters.AddWithValue("$to", "2026-09-10T00:02:00.000Z");
+        using var reader = command.ExecuteReader();
+        var steps = new List<string>();
+        while (reader.Read()) steps.Add(reader.GetString(3));
+        Assert.Contains(steps, step => step.Contains("SEARCH r USING INDEX ix_runs_entered", StringComparison.Ordinal));
+        Assert.DoesNotContain(steps, step => step.Contains("TEMP B-TREE", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void MillisecondEntryWindowsKeepInclusiveMinimaAndOriginalRowOrder()
+    {
+        using var fixture = new TestDatabase();
+        var start = fixture.Clock.UtcNow;
+        static string Id(int id) => $"00000000-0000-0000-0000-{id:D12}";
+        MentorRun Stored(int id, int offset) => TestDatabase.Run(Id(id), enteredAt: start.AddMilliseconds(offset),
+            contentId: null) with { Region = Region.Unknown, TerritoryId = 1037 };
+        fixture.InsertRuns(Enumerable.Range(0, 192).Select(i => Stored(1000 + i, i - 60000)).ToArray());
+        fixture.InsertRuns(Stored(1, 0) with { Region = Region.Tc }, Stored(2, 0) with { TerritoryId = 792 },
+            Stored(3, 0) with { ContentId = 4 }, Stored(6, 60064), Stored(5, 60064), Stored(4, 60128), Stored(7, 300000));
+
+        var offsets = Enumerable.Range(0, 192).Reverse().Concat(new[] { 120129, 300000 }).ToArray();
+        var rows = new JsonArray(offsets.Select(offset => new JsonObject
+        {
+            ["region"] = "CN", ["content_id"] = 2, ["entered_at_utc"] = UtcTimestamp.ToText(start.AddMilliseconds(offset)),
+        }).ToArray());
+        var preview = new RunImportService(fixture.Database, fixture.Clock).PreviewSource("ROWS", rows: rows);
+        for (var i = 0; i < offsets.Length; i++)
+        {
+            var expected = offsets[i] switch
+            {
+                < 64 => Id(1000 + offsets[i]), < 128 => Id(5), < 192 => Id(4),
+                120129 => null, _ => Id(7),
+            };
+            Assert.Equal(expected, Row(preview, i)["matching_run_id"]?.GetValue<string>());
+        }
+    }
+
+    [Theory]
+    [InlineData(2, 3, 4)]
+    [InlineData(3, 2, 4)]
+    [InlineData(4, 3, 2)]
+    public void NearbySuggestionsKeepTheFirstRunIdAcrossEntryClockAndSourceDay(int byEntry, int byClock, int byDay)
+    {
+        using var fixture = new TestDatabase();
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        const string entry = "2026-09-10T00:01:00.000Z";
+        const string clock = "2026-09-10T00:30:00+08:00";
+        static string Id(int id) => $"00000000-0000-0000-0000-{id:D12}";
+        static JsonObject Record(int id, string? entered, string? source, int job = 19, string region = "CN") => new()
+        {
+            ["run_id"] = Id(id), ["region"] = region, ["content_id"] = 2, ["job_id"] = job,
+            ["entered_at_utc"] = entered, ["source_recorded_at"] = source,
+        };
+        var history = service.PreviewSource("ROWS", rows: new JsonArray(
+            Record(1, entry, clock, region: "TC"), Record(byDay, null, "2026.9.10"),
+            Record(byClock, null, "2026-09-09T16:30:00Z", job: 21), Record(byEntry, entry, null)));
+        Assert.Equal(4, CommitAll(service, history)["imported_count"]!.GetValue<int>());
+
+        var preview = service.PreviewSource("ROWS", rows: new JsonArray(
+            Record(5, entry, clock), Record(6, null, clock, job: 23), Record(7, null, "2026/9/10", job: 23)));
+        Assert.Equal("possible_duplicate", Status(preview));
+        Assert.Equal(Id(2), Row(preview)["matching_run_id"]!.GetValue<string>());
+        Assert.Equal(Id(byClock), Row(preview, 1)["matching_run_id"]!.GetValue<string>());
+        Assert.Equal("new", Status(preview, 2));
+        Assert.Equal(3, CommitAll(service, preview)["imported_count"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void DenseSourceDayKeepsRegionJobClockAndTerritoryMatchesIndependent()
+    {
+        using var fixture = new TestDatabase();
+        const string date = "2026-09-10";
+        const string clock = "2026-09-10T11:00:00.000Z";
+        const string later = "2026-09-10T12:00:00.000Z";
+        static string Id(int id) => $"00000000-0000-0000-0000-{id:D12}";
+        MentorRun Stored(int id, int? job, Region region = Region.Unknown, int territory = 1037, string? time = null) =>
+            TestDatabase.Run(Id(id), source: RunSource.Import, contentId: null, jobId: job) with
+            {
+                Region = region, TerritoryId = territory, DutyName = "历史副本别名",
+                MatchedAtUtc = null, EnteredAtUtc = null, EndedAtUtc = null, DurationMs = null,
+                ImportMetadata = new RunImportMetadata("ROWS", null, time ?? date, UtcTimestamp.ParseOrNull(time),
+                    fixture.Clock.UtcNow, RunImportCandidateNormalizer.Hash(Id(id))),
+            };
+        fixture.InsertImported(Enumerable.Range(5, 128).Select(i => Stored(i, 19)).ToArray());
+        fixture.InsertImported(Stored(4, null), Stored(3, 21), Stored(2, 19, time: clock),
+            Stored(1, 19, Region.Tc), Stored(0, null, territory: 792));
+
+        static JsonObject Incoming(int? job, string source = date, string region = "CN") => new()
+        {
+            ["content_id"] = 2, ["region"] = region, ["job_id"] = job, ["source_recorded_at"] = source,
+        };
+        var rows = new JsonArray(Enumerable.Range(0, 128).Select(_ => Incoming(19)).ToArray());
+        rows.Add(Incoming(21));
+        rows.Add(Incoming(23));
+        rows.Add(Incoming(null, region: "UNKNOWN"));
+        rows.Add(Incoming(null, later));
+        rows.Add(Incoming(19, later));
+        rows.Add(Incoming(23, clock));
+        rows.Add(new JsonObject { ["duty_name"] = "历史副本别名", ["region"] = "CN", ["source_recorded_at"] = date });
+        var preview = new RunImportService(fixture.Database, fixture.Clock).PreviewSource("ROWS", rows: rows);
+        var expected = Enumerable.Repeat(2, 128).Concat(new[] { 3, 4, 1, 3, 4, 2, 0 }).Select(Id);
+        Assert.Equal(expected, preview["rows"]!.AsArray().Select(row => row!["matching_run_id"]!.GetValue<string>()));
     }
 
     // --------------------------------------------- the region of local game times ----

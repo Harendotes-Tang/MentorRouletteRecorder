@@ -19,6 +19,17 @@ namespace mr {
 
 Formatters::Formatters(QObject *parent) : QObject(parent) {}
 
+QString Formatters::playedAtUtc(const QVariantMap &run)
+{
+    for (const QString &key : {QStringLiteral("matched_at_utc"), QStringLiteral("entered_at_utc"),
+                               QStringLiteral("ended_at_utc")}) {
+        const QString time = run.value(key).toString();
+        if (parseUtcTimestamp(time).isValid())
+            return time;
+    }
+    return {};
+}
+
 QDateTime Formatters::parse(const QVariant &utcIso)
 {
     if (!utcIso.isValid() || utcIso.isNull())

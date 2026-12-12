@@ -333,11 +333,18 @@ public sealed partial class RunMutationService
             // flight" row every statistic leaves out, which no restart closes again because its
             // restart marker exists, so the run was gone for good (audit 2026-10-03, OG-4). The
             // player settles such a run with a correction instead.
-            if (target.Actor == RevisionActor.System && RunMutationRules.ReadsAsInFlight(restored))
+            // 实时收尾会写终态事件。人工已结算时重启只关闭旧会话，不会补写该局的终态事件。
+            // 两种证据均在撤销事务中读取，避免持有数据库锁时反向获取采集管线锁。
+            if (RunMutationRules.ReadsAsInFlight(restored) &&
+                (target.Actor == RevisionActor.System ||
+                 new RunEventRepository(_database).HasTerminalTransition(before.RunId, tx) ||
+                 (before.CaptureSessionId is { } sessionId && new CaptureSessionRepository(_database).IsClosed(sessionId, tx))))
             {
                 throw new CollectorException(
                     ErrorCodes.UndoNotAllowed,
-                    CollectorTexts.MutationUndoSystemSettlement(),
+                    target.Actor == RevisionActor.System
+                        ? CollectorTexts.MutationUndoSystemSettlement()
+                        : CollectorTexts.MutationUnknownNeedsEnd(),
                     new Dictionary<string, object?> { ["run_id"] = before.RunId },
                     field: "expected_revision");
             }
@@ -778,11 +785,7 @@ public sealed partial class RunMutationService
                     // the client its *new* change was applied. See contracts/error-codes.md and
                     // docs/manual-correction.md section 4. details.conflict is kept for clients
                     // written against the older ERR_BAD_REQUEST spelling.
-                    throw new CollectorException(
-                        ErrorCodes.IdempotencyConflict,
-                        CollectorTexts.IdempotencyRequestReused(),
-                        new Dictionary<string, object?> { ["conflict"] = "idempotency" },
-                        field: "request_id");
+                    throw CollectorException.ReusedRequestId();
                 }
 
                 return (snapshot, true);

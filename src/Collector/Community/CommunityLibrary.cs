@@ -343,6 +343,19 @@ internal sealed class CommunityLibrary(CommunityRepository repository, SettingsR
     }
 
     /// <summary>Resolves the current published entry to its workflow-owned like comment.</summary>
+    // Serialize admission with SetOnline(false), but never hold the switch while
+    // waiting for the response. A refreshed snapshot can also move the like target.
+    internal Task<JsonObject>? StartLikeRequest(string id, Like expected, Func<Task<JsonObject>> send)
+    {
+        lock (_gate)
+        {
+            if (!Online || PublishedLike(id) is not { } current ||
+                current.Issue != expected.Issue || current.Comment != expected.Comment)
+                return null;
+            return send();
+        }
+    }
+
     internal Like? PublishedLike(string id)
     {
         lock (_gate)

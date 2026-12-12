@@ -33,13 +33,23 @@ public sealed class ValidationRestartSelectionTests
         Assert.False(fixture.Ownership.IsHeld);
     }
 
-    [Fact]
-    public void OtherExistingClientIsNotTakenOverWhileWaitingForTheReplacement()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void OtherExistingClientIsNotTakenOverWhileWaitingForTheReplacement(bool unreadable, bool seenLater)
     {
         using var fixture = new Fixture();
         // Capture has already pinned 42 before the second client appears.
-        fixture.Processes.Set(Client(42, 0), Client(99, 1));
+        var peer = Client(99, 1);
+        if (!seenLater)
+            fixture.Processes.Set(Client(42, 0), unreadable ? peer with { StartedAtUtc = null } : peer);
         fixture.StartWaitingForRestart();
+        if (seenLater)
+        {
+            fixture.Processes.Set(Client(42, 0), peer);
+            Assert.Equal(42, fixture.Capture.RescanGame().ProcessId);
+        }
         fixture.Processes.Set(Client(99, 1));
         Assert.Equal("EXITED", fixture.Capture.RescanGame().SelectionReason);
         fixture.Connections = 0;

@@ -13900,6 +13900,30 @@ SHA256：%3</translation>
 <context>
     <name>SettingsGeneralTab</name>
     <message>
+        <source>游戏录屏</source>
+        <translation>ゲーム録画</translation>
+    </message>
+    <message>
+        <source>NVIDIA 即时回放兼容模式</source>
+        <translation>NVIDIA インスタントリプレイ互換モード</translation>
+    </message>
+    <message>
+        <source>同时有 NVIDIA 独显和可用核显时，优先用核显显示本软件，减少误录。重启软件后生效，无法保证回放选中游戏。</source>
+        <translation>NVIDIA GPU と内蔵 GPU の両方が使える場合は、誤録画を減らすために本アプリで内蔵 GPU を優先します。再起動後に反映されます。ゲームが録画対象になる保証はありません。</translation>
+    </message>
+    <message>
+        <source>录屏时隐藏统计浮窗</source>
+        <translation>録画から統計ウィンドウを除外</translation>
+    </message>
+    <message>
+        <source>未能更改浮窗的录屏设置，请检查实际录制画面。</source>
+        <translation>統計ウィンドウの録画設定を変更できませんでした。実際の録画をご確認ください。</translation>
+    </message>
+    <message>
+        <source>仅对支持此功能的录屏工具生效，也可能影响截图和屏幕共享。</source>
+        <translation>対応する録画ツールでのみ有効です。スクリーンショットや画面共有にも影響する場合があります。</translation>
+    </message>
+    <message>
         <source>自动记录</source>
         <translation>自動記録</translation>
     </message>
@@ -14567,6 +14591,10 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>StatisticsFloatingWindow</name>
+    <message>
+        <source>浮窗录屏设置失败</source>
+        <translation>録画設定に失敗</translation>
+    </message>
     <message>
         <source>导随统计浮窗</source>
         <translation>メンター統計オーバーレイ</translation>

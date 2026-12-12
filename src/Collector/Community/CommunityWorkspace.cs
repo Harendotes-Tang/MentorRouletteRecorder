@@ -110,9 +110,31 @@ internal sealed class CommunityWorkspace(CommunityRepository repository, Communi
     {
         if (items.Count == 0)
             return Result("source_unavailable");
-        if (repository.Get(Id(items[0].Source), tx) is not null)
+        var root = items[0];
+        var id = Id(root.Source);
+        var existing = repository.Get(id, tx);
+        if (existing is null)
+            return AddMissing(items, tx);
+
+        // A previous selection in the same basket may have installed this entry as
+        // a dependency, without following its own links. Only complete a pristine
+        // projection of this exact publication. Never restore a user's removed links.
+        if (Revision(existing) != 1 || !JsonNode.DeepEquals(existing["upstream"], root.Source) ||
+            repository.SourceLinks(id, tx) is not { } adopted ||
+            !JsonNode.DeepEquals(existing["content"]!["links"], adopted) ||
+            adopted.Count >= root.AvailableLinks.Length ||
+            !Strings(adopted).All(link => root.AvailableLinks.Contains(link)))
             return Result("already_installed");
-        return AddMissing(items, tx);
+
+        var result = AddMissing(items, tx);
+        if (result["status"]!.GetValue<string>() != "installed")
+            return result;
+
+        var links = InstalledLinks(root, null, tx);
+        existing["content"]!["links"] = links;
+        existing["revision"] = Revision(existing) + 1;
+        repository.Save(existing, tx, updateOrder: false, sourceLinks: links);
+        return result;
     }
 
     private JsonObject AddMissing(IReadOnlyList<RemoteEntry> items, SqliteTransaction tx)

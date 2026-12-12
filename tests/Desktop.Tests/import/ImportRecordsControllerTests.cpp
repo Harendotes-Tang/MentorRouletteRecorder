@@ -1981,6 +1981,8 @@ private Q_SLOTS:
         QCOMPARE(controller.currentEvidence(), evidence);
         QCOMPARE(controller.currentEvidence().value("source_image").toString(), retainedImage);
         QCOMPARE(controller.currentCandidate().value("reflection_text").toString(), QStringLiteral("retained edit"));
+        QCOMPARE(controller.rows().first().toMap().value("row_number").toInt(), 2);
+        QVERIFY(!controller.rows().first().toMap().contains("source_row_number"));
         controller.importFiles({appendedImage});
         QTRY_COMPARE_WITH_TIMEOUT(backend.calls.size(), 4, 10000);
         const QJsonArray remaining = sentRows(backend);
@@ -1992,6 +1994,19 @@ private Q_SLOTS:
         QCOMPARE(controller.currentEvidence().value("source_image").toString(), retainedImage);
         controller.setCurrentRow(1);
         QCOMPARE(controller.currentEvidence().value("source_image").toString(), appendedImage);
+        // The retained card was originally number 2, the newly appended card is now number 2.
+        ImportThemeState theme;
+        ImportDialogScene scene(controller, theme);
+        QVERIFY2(scene.open(1240, 800, "ImportAppendedCardNumbers.qml"), qPrintable(scene.qml.errors));
+        auto *list = scene.find("importCandidates");
+        QVERIFY(list);
+        for (int i = 0; i < 2; ++i) {
+            const QString name = QStringLiteral("importRecordRow%1").arg(i);
+            QTRY_VERIFY(mrtest::findVisualItem(list, name));
+            auto *delegate = mrtest::findVisualItem(list, name)->parentItem();
+            QVERIFY(delegate);
+            QCOMPARE(delegate->property("sourceRowNumber").toInt(), i + 1);
+        }
     }
     void committedScreenshotBatchStartsFreshAfterAnInputError()
     {

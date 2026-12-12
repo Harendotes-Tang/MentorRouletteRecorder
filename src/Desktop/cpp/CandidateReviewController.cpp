@@ -123,9 +123,10 @@ void CandidateReviewController::disconnected()
     m_loading = m_indexLoading = m_indexComplete = m_exporting = m_settingsBusy = m_finishing = false;
     m_roundSettingsKnown = false;
     m_rows.clear();
+    m_total = 0;
+    m_hasNewObservations = false;
     m_sessions.clear();
-    m_pairs.clear();
-    m_indexIds.clear();
+    clearIndex();
     m_reviewBusyId.clear();
     m_indexMessage = [] { return tr("连接后刷新候选观测。"); };
     Q_EMIT changed();
@@ -299,26 +300,31 @@ void CandidateReviewController::loadPage(int page)
         });
 }
 
-void CandidateReviewController::startIndex(bool retry)
+void CandidateReviewController::clearIndex()
 {
-    if (!m_backend || !m_backend->isConnected()) return;
-    ++m_indexGeneration;
-    m_indexRetried = retry;
-    m_indexChanged = false;
-    m_indexLoading = true;
-    m_indexComplete = false;
     m_indexExpectedTotal = -1;
     m_indexIds.clear();
     m_indexSessions.clear();
     m_indexEvents.clear();
     m_pairs.clear();
     m_timeline.clear();
+}
+
+void CandidateReviewController::startIndex(bool retry)
+{
+    if (!m_backend || !m_backend->isConnected()) return;
+    const int generation = ++m_indexGeneration;
+    m_indexRetried = retry;
+    m_indexChanged = false;
+    m_indexLoading = true;
+    m_indexComplete = false;
+    clearIndex();
     m_indexUpperUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     m_indexMessage = [retry] {
         return retry ? tr("观测发生变化，重新读取会话索引（1/1）……") : tr("正在读取完整会话与锚点索引……");
     };
     Q_EMIT changed();
-    readIndexPage(1, m_indexGeneration);
+    if (generation == m_indexGeneration) readIndexPage(1, generation);
 }
 
 void CandidateReviewController::readIndexPage(int page, int generation)
@@ -587,7 +593,7 @@ void CandidateReviewController::observeLiveEvent(const QVariantMap &event)
 
 void CandidateReviewController::review(const QString &id, const QString &verdict, const QString &note)
 {
-    if (!m_backend || !m_reviewBusyId.isEmpty()) return;
+    if (!m_backend || !m_backend->isConnected() || !m_reviewBusyId.isEmpty()) return;
     if (id.isEmpty() || !QStringList{QStringLiteral("CORRECT"), QStringLiteral("WRONG"), QStringLiteral("UNSURE")}.contains(verdict)
         || note.size() > 2000) {
         m_reviewError = [] { return tr("请选择有效观测与核对结论，备注最多 2000 字符。"); };
@@ -604,6 +610,7 @@ void CandidateReviewController::review(const QString &id, const QString &verdict
     const int cancelledPage = ++m_pageGeneration; // A pending read must not replace the just-reviewed row with older data.
     m_loading = false;
     Q_EMIT changed();
+    if (generation != m_connectionGeneration) return;
     BackendReply *reviewReply = m_backend->reviewCandidateObservation(id, verdict, note);
     const QPointer<BackendReply> reviewGuard(reviewReply);
     reviewReply->whenDone(this,
@@ -624,7 +631,10 @@ void CandidateReviewController::review(const QString &id, const QString &verdict
                     }
                 };
                 patch(m_rows);
-                patch(m_timeline);
+                // Earlier pages and the outstanding request can both predate the verdict.
+                if (m_indexLoading) startIndex();
+                else patch(m_timeline);
+                if (generation != m_connectionGeneration) return;
             }
             // No later read was started meanwhile: finish the one this review cut off.
             if (pageWasLoading && cancelledPage == m_pageGeneration) loadPage(m_page);

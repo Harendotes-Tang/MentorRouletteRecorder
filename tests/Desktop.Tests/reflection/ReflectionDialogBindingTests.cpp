@@ -18,6 +18,7 @@
 #include "ReflectionDialogFixture.h"
 #include "AppController.h"
 #include "NoteImageStore.h"
+#include "RecoveryController.h"
 
 #include <QClipboard>
 #include <QColor>
@@ -145,6 +146,51 @@ private Q_SLOTS:
     void cleanup()
     {
         QGuiApplication::clipboard()->clear();
+    }
+
+    void inlineReviewClearsOnlyItsSubmittedJobDraft_data()
+    {
+        QTest::addColumn<bool>("debounced");
+        QTest::addColumn<bool>("refuse");
+        QTest::addColumn<bool>("newerDraft");
+        QTest::newRow("before-debounce") << false << false << false;
+        QTest::newRow("after-debounce") << true << false << false;
+        QTest::newRow("refused") << true << true << false;
+        QTest::newRow("newer-note") << true << false << true;
+    }
+
+    void inlineReviewClearsOnlyItsSubmittedJobDraft()
+    {
+        QFETCH(bool, debounced);
+        QFETCH(bool, refuse);
+        QFETCH(bool, newerDraft);
+        DialogFixture fixture;
+        QVERIFY2(fixture.create(), qPrintable(fixture.errors));
+        auto *dialog = fixture.dialog();
+        auto *recovery = fixture.controller.recovery();
+        QTRY_VERIFY(!fixture.controller.collectorStatus().isEmpty());
+        auto run = finishedRun(QStringLiteral("job-review"), QStringLiteral("水晶塔"), 1);
+        run.insert(QStringLiteral("job_id"), 0);
+        fixture.backend.resetRuns(QJsonArray{QJsonObject::fromVariantMap(run)});
+        dialog->setProperty("inlinePresentation", true);
+        QVERIFY(fixture.openForResult(run));
+        QTRY_VERIFY(fixture.controller.battleJobOptions().size() > 0);
+        dialog->setProperty("jobIndex", 1);
+        QVERIFY(dialog->property("selectedJobId").toInt() > 0);
+        if (debounced)
+            QTRY_VERIFY(!recovery->draft(run).isEmpty());
+        const QString reason = refuse ? QString() : QStringLiteral("确认结果");
+        QVERIFY(QMetaObject::invokeMethod(dialog, "resolveWith",
+            Q_ARG(QVariant, QVariant(QStringLiteral("COMPLETED"))), Q_ARG(QVariant, QVariant(reason))));
+        if (newerDraft)
+            QVERIFY(recovery->saveDraft(run, {{QStringLiteral("text"), QStringLiteral("later note")}}));
+        QTRY_VERIFY(!dialog->property("resolving").toBool());
+        QCOMPARE(dialog->property("editingActive").toBool(), refuse);
+        if (newerDraft)
+            QCOMPARE(recovery->draft(run).value(QStringLiteral("text")).toString(), QStringLiteral("later note"));
+        else
+            QCOMPARE(recovery->draft(run).isEmpty(), !refuse);
+        QVERIFY(!fixture.backend.commands.contains(QStringLiteral("SetRunReflection")));
     }
 
     void editingSessionKeepsNoteSemanticsWithoutVisualControls()

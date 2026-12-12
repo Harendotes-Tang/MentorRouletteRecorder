@@ -16,6 +16,7 @@ Window {
     signal dutyCommunityRequested()
 
     readonly property var controller: Runtime.app.statisticsOverlay
+    Component.onCompleted: controller.bindStatisticsWindow(floating)
     readonly property bool mini: controller.form === "mini"
     readonly property bool locked: controller.locked
     property bool positionReady: false
@@ -383,6 +384,41 @@ Window {
         onLockRequested: floating.controller.locked = true
         onExpandRequested: floating.controller.form = "full"
         onMoveRequested: floating.startSystemMove()
+    }
+
+    // Show failures even when the main window is in the tray. Keep the
+    // floating window's focus, click-through and saved geometry unchanged.
+    Timer {
+        id: warningTimer
+        interval: 6000
+    }
+    Rectangle {
+        objectName: "overlayCaptureWarning"
+        readonly property bool failed: floating.visible && floating.controller.captureExclusionFailed
+        onFailedChanged: {
+            if (failed) warningTimer.restart()
+            else warningTimer.stop()
+        }
+        visible: failed && warningTimer.running
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: floating.mini ? 4 : 34
+        width: Math.min(parent.width - (floating.mini ? 112 : 20), captureWarning.implicitWidth + 20)
+        height: 24
+        radius: Theme.radiusM
+        color: Theme.surfaceRaised
+        border.color: Theme.orangeText
+        Text {
+            id: captureWarning
+            anchors.centerIn: parent
+            width: parent.width - 10
+            horizontalAlignment: Text.AlignHCenter
+            color: Theme.orangeText
+            font.pixelSize: Theme.fs(12)
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 9
+            text: qsTr("浮窗录屏设置失败")
+        }
     }
 
     // While the opacity slider is held its own Esc puts the value back; two enabled Esc

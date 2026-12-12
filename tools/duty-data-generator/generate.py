@@ -227,7 +227,9 @@ def fetch_english_rows(raw_dir: str | None, game_version: str | None = None):
                 "多半是生成时恰逢数据更新；请稍后重新生成，或用 --game-version 固定版本。"
                 % (first_version, len(pages), page_version))
         api_version = page_version
-        page_rows = document.get("rows") or []
+        page_rows = document.get("rows")
+        if not isinstance(page_rows, list) or (not rows and not page_rows):
+            raise ValueError("ContentFinderCondition 第 %d 页缺少有效的 rows 数据。" % len(pages))
         if not page_rows:
             break
         for row in page_rows:
@@ -638,10 +640,13 @@ def add_party_size_to_files(paths, raw_dir, game_version=None, *, dry_run=False)
     for path, document, pinned in documents:
         rows, source = fetched[pinned]
         result = with_party_size(document, rows, source)
+        counts = party_size_counts(result["duties"])
+        if not any(size is not None for size in counts):
+            print("FAILED: no usable party sizes for %s; no file was written" % path, file=sys.stderr)
+            return 1
         updated.append((path, result))
         print("%s: %d rows" % (path, len(result["duties"])))
-        for size, count in sorted(party_size_counts(result["duties"]).items(),
-                                  key=lambda item: str(item[0])):
+        for size, count in sorted(counts.items(), key=lambda item: str(item[0])):
             print("  party_size %-5s %d" % (size, count))
 
     if dry_run:

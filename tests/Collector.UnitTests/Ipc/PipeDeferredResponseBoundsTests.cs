@@ -126,8 +126,8 @@ public sealed class PipeDeferredResponseBoundsTests
     /// Audit 2026-11-26, G-1: a batch change over a staged selection that waits for the database does not hold the
     /// connection. The release of its selection and a version request sent after it on the same connection are
     /// answered first, and the batch still applies to the set it was admitted with once the database is free.
-    /// Audit 2026-12-02, G2-1: a request that reads the database, sent after the batch while the database is still
-    /// held, is refused as busy and retryable after a short wait instead of holding the version request behind it.
+    /// The dashboard can read the committed WAL snapshot. A revision read still needs the writer gate and must
+    /// return a retryable busy response after a short wait instead of holding the version request behind it.
     /// </summary>
     [Fact]
     public async Task AStagedBatchWaitingForTheDatabaseDoesNotHoldTheReadLoop()
@@ -135,7 +135,7 @@ public sealed class PipeDeferredResponseBoundsTests
         using var fixture = new TestDatabase();
         using var host = OpenHost(fixture);
         var (run, selection) = StageOneManualRun(fixture, host);
-        var batch =new IpcRequest(Guid.NewGuid().ToString("D"), "BatchMutateRuns", new JsonObject
+        var batch = new IpcRequest(Guid.NewGuid().ToString("D"), "BatchMutateRuns", new JsonObject
         {
             ["action"] = "soft_delete", ["selection_id"] = selection, ["reason"] = "批量删除",
         });
@@ -146,15 +146,17 @@ public sealed class PipeDeferredResponseBoundsTests
             ["filter"] = new JsonObject
             {
                 ["date_field"] = "entered_at_utc", ["from_utc"] = "2026-08-01T00:00:00.000Z",
-                ["include_deleted"] = false, ["to_utc"] = "2026-09-01T00:00:00.000Z",
+                ["include_deleted"] = false, ["to_utc"] = "2026-09-05T00:00:00.000Z",
             },
             ["trend_granularity"] = "week",
         });
+        var revisions = new IpcRequest(Guid.NewGuid().ToString("D"), "GetRunRevisions",
+            new JsonObject { ["run_id"] = run.RunId });
         var version = new IpcRequest(Guid.NewGuid().ToString("D"), "GetVersion", new JsonObject());
 
         var blocker = new DatabaseBlocker(host.Database);
         await blocker.Entered.WaitAsync(TimeSpan.FromSeconds(90));
-        using var stream = new ScriptedPipePeer(batch, release, dashboard, version);
+        using var stream = new ScriptedPipePeer(batch, release, dashboard, revisions, version);
         using var lifetime = new CancellationTokenSource();
         var serving = new PipeConnection(stream, new MessageDispatcher(host)).ServeAsync(lifetime.Token);
         try
@@ -164,10 +166,14 @@ public sealed class PipeDeferredResponseBoundsTests
             var third = await stream.NextWrittenAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(90));
             Assert.Equal(release.RequestId, first["request_id"]!.GetValue<string>());
             Assert.Equal(dashboard.RequestId, second["request_id"]!.GetValue<string>());
-            Assert.False(second["ok"]!.GetValue<bool>());
-            Assert.Equal(ErrorCodes.DbBusy, second["error"]!["code"]!.GetValue<string>());
-            Assert.True(second["error"]!["retryable"]!.GetValue<bool>());
-            Assert.Equal(version.RequestId, third["request_id"]!.GetValue<string>());
+            Assert.True(second["ok"]!.GetValue<bool>(), second.ToJsonString());
+            Assert.Equal(1, second["payload"]!["completed_count"]!.GetValue<int>());
+            Assert.Equal(revisions.RequestId, third["request_id"]!.GetValue<string>());
+            Assert.False(third["ok"]!.GetValue<bool>());
+            Assert.Equal(ErrorCodes.DbBusy, third["error"]!["code"]!.GetValue<string>());
+            Assert.True(third["error"]!["retryable"]!.GetValue<bool>());
+            var fourth = await stream.NextWrittenAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(90));
+            Assert.Equal(version.RequestId, fourth["request_id"]!.GetValue<string>());
             Assert.False(blocker.Finished);
         }
         finally
