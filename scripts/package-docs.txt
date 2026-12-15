@@ -100,8 +100,8 @@ docs/licenses/qtgraphs/qtgraphs-d3d11.patch
 docs/licenses/qtgraphs/qtgraphs-source.tar.gz
 docs/licenses/sqlite/Apache-2.0.txt
 docs/licenses/sqlite/MIT.txt
-docs/licenses/sqlite/Microsoft.Data.Sqlite-10.0.15.nuspec.txt
-docs/licenses/sqlite/Microsoft.Data.Sqlite.Core-10.0.15.nuspec.txt
+docs/licenses/sqlite/Microsoft.Data.Sqlite-10.0.16.nuspec.txt
+docs/licenses/sqlite/Microsoft.Data.Sqlite.Core-10.0.16.nuspec.txt
 docs/licenses/sqlite/README.md
 docs/licenses/sqlite/SQLite-3.53.4.nuspec.txt
 docs/licenses/sqlite/SQLite-Public-Domain.txt
