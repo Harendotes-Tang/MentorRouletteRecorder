@@ -125,7 +125,7 @@ libarchive、JBIG-KIT、libiconv、Python 3.11.9、OpenSSL 3.0.13、xz 5.2.5 等
 
 | 组件 | 版本 | 许可证 |
 |---|---|---|
-| Microsoft.Data.Sqlite / .Core | 10.0.15 | MIT |
+| Microsoft.Data.Sqlite / .Core | 10.0.16 | MIT |
 | SQLitePCLRaw.core / .bundle_e_sqlite3 / .config.e_sqlite3 / .provider.e_sqlite3 | 3.0.5 | Apache-2.0 |
 | SQLite（`e_sqlite3`，经由 `SQLite` 包附带） | 3.53.4 | Public Domain |
 | SharpPcap | 6.3.1 | MIT |
@@ -137,7 +137,7 @@ libarchive、JBIG-KIT、libiconv、Python 3.11.9、OpenSSL 3.0.13、xz 5.2.5 等
 | MinGW-w64 GCC 运行时（`libstdc++`、`libgcc`） | GCC 15.1 | GPL-3.0 **with GCC Runtime Library Exception** |
 | xUnit.net（仅测试，不随发布分发） | 2.9.3 | Apache-2.0 |
 | xunit.runner.visualstudio（仅测试） | 4.0.0 | Apache-2.0 |
-| Microsoft.NET.Test.Sdk（仅测试） | 18.12.0 | MIT |
+| Microsoft.NET.Test.Sdk（仅测试） | 18.13.0 | MIT |
 | JsonSchema.Net（仅测试） | 7.4.0 | MIT |
 | Json.More.Net（仅测试，JsonSchema.Net 的传递依赖） | 2.1.1 | MIT |
 | JsonPointer.Net（仅测试，JsonSchema.Net 的传递依赖） | 5.3.1 | MIT |

@@ -309,8 +309,8 @@ MotionKit 的部分组件参考了以下公开来源，均以 QML 或着色器�
 |---|---|---|---|
 | `Machina.FFXIV` | 2.4.8.3 | **GPL-3.0** | 直接依赖 |
 | `Machina` | 2.3.1.3 | **GPL-3.0** | 传递依赖 |
-| `Microsoft.Data.Sqlite` | 10.0.15 | MIT | 直接依赖 |
-| `Microsoft.Data.Sqlite.Core` | 10.0.15 | MIT | 传递依赖 |
+| `Microsoft.Data.Sqlite` | 10.0.16 | MIT | 直接依赖 |
+| `Microsoft.Data.Sqlite.Core` | 10.0.16 | MIT | 传递依赖 |
 | `SQLitePCLRaw.core` | 3.0.5 | Apache-2.0 | 传递依赖 |
 | `SQLitePCLRaw.bundle_e_sqlite3` | 3.0.5 | Apache-2.0 | 直接固定版本；元包自身无运行 DLL |
 | `SQLitePCLRaw.config.e_sqlite3` | 3.0.5 | Apache-2.0 | 传递依赖，提供 `SQLitePCLRaw.batteries_v2.dll` |
@@ -324,7 +324,7 @@ MotionKit 的部分组件参考了以下公开来源，均以 QML 或着色器�
 | `System.Runtime.CompilerServices.Unsafe` | 6.0.0 | MIT | 传递依赖 |
 | `xunit` | 2.9.3 | Apache-2.0 | 仅测试 |
 | `xunit.runner.visualstudio` | 4.0.0 | Apache-2.0 | 仅测试 |
-| `Microsoft.NET.Test.Sdk` | 18.12.0 | MIT | 仅测试 |
+| `Microsoft.NET.Test.Sdk` | 18.13.0 | MIT | 仅测试 |
 | `JsonSchema.Net` | 7.4.0 | MIT | 仅测试（集成测试直接依赖） |
 | `Json.More.Net` | 2.1.1 | MIT | 仅测试（`JsonSchema.Net` 的传递依赖） |
 | `JsonPointer.Net` | 5.3.1 | MIT | 仅测试（`JsonSchema.Net` 的传递依赖） |
@@ -336,7 +336,7 @@ MotionKit 的部分组件参考了以下公开来源，均以 QML 或着色器�
 仓库不固定；以包内 `MentorRecorder.Collector.runtimeconfig.json` 的 `includedFrameworks` 为准（正式版 1.10.0 为 8.0.29，
 1.10.1-beta.3 为 8.0.34）。
 
-Microsoft.Data.Sqlite 10.0.15、SQLitePCLRaw 3.0.5 和 SQLite 3.53.4 的七个原始包声明、
+Microsoft.Data.Sqlite 10.0.16、SQLitePCLRaw 3.0.5 和 SQLite 3.53.4 的七个原始包声明、
 包 SHA256/内容 SHA512、已还原 win-x64 运行 DLL 哈希，以及 MIT、Apache-2.0 和
 SQLite public domain 原文保存在 [`licenses/sqlite/`](licenses/sqlite/)。2026-11-03 直接加载
 已还原包的原生 DLL，`sqlite3_libversion()` 返回 3.53.4；清单记录的是本次依赖图实际
