@@ -91,7 +91,7 @@ XIVAPI 侧的链接字段允许缺失：取不到时写 `null` / `UNKNOWN` / `�
 而它所由来的 `Chaotic Alliance Raid` 只是其中一个副本。该编号缺少名称而分类又被用到时，生成器报错退出。
 
 ```bash
-python tools/duty-data-generator/generate.py --game-names --version 2026-10-15
+python tools/duty-data-generator/generate.py --game-names --version 2026-12-14 --tc-ref 8adc04cbe4eb469017025a80d9a439451805523d --cn-ref 2c6741cffe3cfe70f093c54c463791364e515d8d
 python tools/duty-data-generator/generate.py --game-names --dry-run   # 抓取并统计，不写任何文件
 python tools/duty-data-generator/test_game_names.py                   # 离线单元测试（解析、合并、写出）
 python tools/duty-data-generator/test_generate_game_names.py          # 含 --game-names 的抓取与命令行测试
@@ -117,7 +117,7 @@ CI 发布同步脚本 `tools/release-mirror/sync_release.py`），负责全部�
 ## 繁中服目录（`--tc-catalogues`）
 
 ```bash
-python tools/duty-data-generator/generate.py --tc-catalogues --version 2026-10-24 --tc-ref 1cf1f9fb735bad0748848dbd3f4de05721fe619a
+python tools/duty-data-generator/generate.py --tc-catalogues --version 2026-12-14 --tc-ref 8adc04cbe4eb469017025a80d9a439451805523d
 python tools/duty-data-generator/test_tc_catalog.py
 ```
 

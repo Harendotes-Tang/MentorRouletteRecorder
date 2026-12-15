@@ -46,10 +46,10 @@ constexpr int kReapGraceMs = 200;
 /// The Collector executable file name, as it appears in the system task list.
 const char *kCollectorImageName = "MentorRecorder.Collector.exe";
 
-/// Deadline for one system-tool call. Short enough that a stuck tool cannot
-/// stall the sequence; it runs asynchronously either way, so it never blocks
-/// the GUI thread.
-constexpr int kToolTimeoutMs = 1500;
+/// Deadline for one system-tool call. Long enough for tasklist on a busy machine
+/// or behind a virus scan; it runs asynchronously either way, so it never blocks
+/// the GUI thread, and a list that misses it is asked again rather than believed.
+constexpr int kToolTimeoutMs = 5000;
 
 /// What a tool call reports when it could not be run or had to be killed.
 constexpr int kToolFailedExitCode = -1;
@@ -1053,6 +1053,7 @@ void CollectorProcess::continueTakeover()
         return;
     }
     ++m_takeoverAttempts;
+    m_politeKillSent = false;
     if (serveLeaseLooksVacant()) {
         finishTakeover();
         if (tryRelaunchForLease(/*counted=*/true)) {
@@ -1073,17 +1074,60 @@ void CollectorProcess::continueTakeover()
     // evidence. The system task list answers "which image is this pid right
     // now" without this process opening a handle to it
     // (docs/privacy-boundary.md section 4.2).
+    listTakeoverHolder(&CollectorProcess::onHolderListed);
+}
+
+void CollectorProcess::listTakeoverHolder(void (CollectorProcess::*listed)(const QString &), bool askedAgain)
+{
     runTool(QStringLiteral("tasklist.exe"),
             {QStringLiteral("/FI"), QStringLiteral("PID eq %1").arg(m_takeoverPid),
              QStringLiteral("/FO"), QStringLiteral("CSV"), QStringLiteral("/NH")},
-            [this](int exitCode, const QString &output) { onHolderListed(exitCode, output); });
+            [this, listed, askedAgain](int exitCode, const QString &output) {
+        if (m_stopRequested || !m_takeoverBusy || !validateTakeoverHolder())
+            return;
+        if (exitCode == 0) {
+            (this->*listed)(output);
+            return;
+        }
+        // Failed, or killed at its deadline on a busy machine: the empty output
+        // says neither that the holder left nor that it is no Collector.
+        qCWarning(lcCollector) << "tasklist gave no answer for" << m_takeoverPid << "exit code" << exitCode;
+        if (askedAgain) {
+            abandonUncertainTakeover();
+            return;
+        }
+        const quint64 generation = m_takeoverGeneration;
+        QTimer::singleShot(kHolderProbeMs, this, [this, generation, listed] {
+            if (generation == m_takeoverGeneration && !m_stopRequested && m_takeoverBusy
+                && validateTakeoverHolder())
+                listTakeoverHolder(listed, /*askedAgain=*/true);
+        });
+    });
 }
 
-void CollectorProcess::onHolderListed(int exitCode, const QString &output)
+void CollectorProcess::abandonUncertainTakeover()
 {
-    Q_UNUSED(exitCode)
-    if (m_stopRequested || !m_takeoverBusy || !validateTakeoverHolder())
+    const qint64 pid = m_takeoverPid;
+    const bool asked = m_politeKillSent;
+    finishTakeover();
+    if (!asked) {
+        // Nothing was done to the holder. continueTakeover() counted this attempt
+        // before anything was known, so it is given back.
+        if (m_takeoverAttempts > 0)
+            --m_takeoverAttempts;
         return;
+    }
+    // It was asked to leave, and whether it did is not known: the attempt stays
+    // counted, so a holder that keeps the task list from answering is not asked
+    // without end, and the player is told as much instead of nothing.
+    emitTakeoverOnce(false,
+                     tr("采集服务被一个没有响应的旧实例（进程 %1）占用，已请求它退出，"
+                        "但暂时无法确认它是否已经退出。如果后台服务仍未恢复，请在任务管理器中结束它后重试。")
+                         .arg(pid));
+}
+
+void CollectorProcess::onHolderListed(const QString &output)
+{
     if (!tasklistNamesCollector(output, m_takeoverPid)) {
         // Whatever serve.pid named, it is not a Collector any more.
         finishTakeover();
@@ -1096,6 +1140,7 @@ void CollectorProcess::onHolderListed(int exitCode, const QString &output)
     // Politely first. taskkill without /F posts WM_CLOSE, which a console
     // Collector will usually ignore - but a holder that can act on it exits
     // through its own shutdown path instead of losing whatever it was writing.
+    m_politeKillSent = true;
     runTool(QStringLiteral("taskkill.exe"),
             {QStringLiteral("/PID"), QString::number(m_takeoverPid)},
             [this](int code, const QString &out) { onPoliteKillFinished(code, out); });
@@ -1121,18 +1166,12 @@ void CollectorProcess::onPoliteKillFinished(int exitCode, const QString &output)
         if (generation != m_takeoverGeneration || m_stopRequested || !m_takeoverBusy
             || !validateTakeoverHolder())
             return;
-        runTool(QStringLiteral("tasklist.exe"),
-                {QStringLiteral("/FI"), QStringLiteral("PID eq %1").arg(m_takeoverPid),
-                 QStringLiteral("/FO"), QStringLiteral("CSV"), QStringLiteral("/NH")},
-                [this](int code, const QString &out) { onHolderRelisted(code, out); });
+        listTakeoverHolder(&CollectorProcess::onHolderRelisted);
     });
 }
 
-void CollectorProcess::onHolderRelisted(int exitCode, const QString &output)
+void CollectorProcess::onHolderRelisted(const QString &output)
 {
-    Q_UNUSED(exitCode)
-    if (m_stopRequested || !m_takeoverBusy || !validateTakeoverHolder())
-        return;
     if (!tasklistNamesCollector(output, m_takeoverPid)) {
         qCInfo(lcCollector) << "serve-lease holder" << m_takeoverPid
                             << "left on request; starting our own";

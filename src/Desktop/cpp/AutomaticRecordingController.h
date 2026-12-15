@@ -2,6 +2,7 @@
 
 #include "IBackend.h"
 #include "LiveText.h"
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QQmlEngine>
 #include <QTimer>
@@ -102,18 +103,26 @@ public:
     /// with a region chosen, capture.game.region_path_executable_mismatch without).
     /// Captures from events carry no warnings, so the last full answer stands.
     void observeStatusWarnings(const QVariantMap &status);
-    /// One observation is three serialized IPC requests, hence the long idle
+    /// A full observation is three serialized IPC requests, hence the long idle
     /// period: while the game is not running nothing this reads can change except
     /// "the game started", which arrives as a status event anyway.
     static constexpr int kActivePollMs = 2000;
     static constexpr int kIdlePollMs = 10000;
+    /// How long a clean read of follow-the-game and of the validation tool stands
+    /// for \ref poll. Only a full \ref refresh reads them sooner.
+    static constexpr int kPrerequisiteRecheckMs = 10000;
+    /// The full observation: settings, validation tool, then the status.
     Q_INVOKABLE void refresh();
+    /// The timer's observation, and a status event's: the status alone while both
+    /// prerequisites were confirmed less than \ref kPrerequisiteRecheckMs ago,
+    /// otherwise \ref refresh. A steady recording costs one request a period, not three.
+    void poll();
     Q_INVOKABLE void retry();
     Q_INVOKABLE void acknowledge();
     /// Dismiss the current warning or recovery confirmation. Acknowledging a warning
     /// leaves its episode active. TrayController tracks system notification delivery.
     Q_INVOKABLE void acknowledgeWarning();
-    /// Prefer specific monitor faults over the generic internal error label.
+    /// Prefer actionable monitor and elevated Oodle faults over the generic internal error label.
     Q_INVOKABLE static QString collectorErrorSentence(const QVariantMap &capture, const QString &code);
 
 Q_SIGNALS:
@@ -129,13 +138,18 @@ Q_SIGNALS:
     /// Every capture snapshot this poll read; the calibration card follows it so progress
     /// ticks appear within one poll interval instead of on the next state change.
     void captureObserved(const QVariantMap &capture);
-    /// The `npcap`, `game` and `update` sections of the GetStatus this poll read, emitted
-    /// just before captureObserved for the same snapshot; only the sections the
-    /// answer carried.
+    /// The available npcap, game and update sections and both warning lists
+    /// (empty if absent), just before captureObserved for the same snapshot.
     void statusSectionsRead(const QVariantMap &sections, quint64 sequence);
 private:
     void readSettings(quint64 generation);
     void readValidation(quint64 generation);
+    /// readCapture once both prerequisites have just been read: a clean pair is
+    /// remembered for \ref poll, anything else is read again on the next one.
+    void readCaptureAfterChecks(quint64 generation);
+    /// The next poll reads both prerequisites again, and a check already under way
+    /// confirms nothing.
+    void invalidatePrerequisites();
     void readCapture(quint64 generation);
     void finishUnknown(const LiveText &message);
     void project(const QVariantMap &capture);
@@ -173,6 +187,11 @@ private:
     /// being torn down (review finding M-1).
     QPointer<IBackend> m_backend;
     QTimer m_timer;
+    /// Started by the last clean read of both prerequisites; invalid otherwise.
+    QElapsedTimer m_prerequisitesConfirmed;
+    /// Raised by every invalidation; a check confirms only if none came after it started.
+    quint64 m_prerequisiteEpoch = 0;
+    quint64 m_checkEpoch = 0;
     quint64 m_generation = 0;
     quint64 m_captureRevision = 0;
     quint64 m_statusSequence = 0;

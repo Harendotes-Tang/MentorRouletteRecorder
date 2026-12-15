@@ -47,7 +47,22 @@ private Q_SLOTS:
         QVERIFY(!catalogue->lookup(5, QStringLiteral("CN")).isEmpty());
         QVERIFY(catalogue->lookup(900001, QStringLiteral("CN")).isEmpty());
         QVERIFY(!catalogue->dataVersion().isEmpty());
-        QCOMPARE(catalogue->allDuties(QStringLiteral("TC")).size(), 782);
+        QCOMPARE(catalogue->allDuties(QStringLiteral("TC")).size(), 800);
+    }
+
+    void tcRefreshUsesNativeNamesAndPreservesRetiredTrials()
+    {
+        const auto *catalogue = mr::DutyCatalog::shared();
+        const QString tc = QStringLiteral("TC");
+        const QString name = QStringLiteral("永恆黑暗殲滅戰");
+        QCOMPARE(catalogue->findByName(name, tc).value("content_id").toInt(), 1061);
+        QCOMPARE(catalogue->lookup(1061, tc).value("territory_id").toInt(), 1295);
+        QCOMPARE(mr::GameNames::shared()->dutyIn(QStringLiteral("zh-TW"), 1061, {}), name);
+        QVERIFY(catalogue->isExtremeTrial(1062, tc));
+        QCOMPARE(catalogue->lookup(1058, tc).value("party_size").toInt(), 24);
+        QCOMPARE(catalogue->lookup(1042, tc).value("duty_name").toString(), QStringLiteral("幻 青龍征魂戰"));
+        QCOMPARE(catalogue->lookup(1029, tc).value("duty_name").toString(), QStringLiteral("幻 朱雀征魂戰"));
+        QVERIFY(catalogue->findByName(QStringLiteral("濱海戰場"), tc).isEmpty());
     }
     void tcTerritoryAndNameUseTheirOwnCatalogue()
     {

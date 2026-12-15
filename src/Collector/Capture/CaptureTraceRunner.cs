@@ -610,7 +610,7 @@ public static class CaptureTraceRunner
             {
                 source.Stop();
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
             {
                 services.Logger.WriteError("capture", "trace_source_stop_failed", ex);
             }
@@ -852,7 +852,7 @@ internal static class GameTcpConnectionProbe
             // (audit 2026-11-10, A2-1). Only an unreadable IPv4 table is worth waiting for.
             return tables.IPv6.Status == NetworkQueryStatus.Success ? new(0, false) : GameConnectionCount.NoAnswer;
         }
-        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception error) when (ExceptionFilter.Recoverable(error))
         {
             return GameConnectionCount.Failed;
         }
@@ -872,7 +872,7 @@ internal static class GameTcpConnectionProbe
             info.UpdateTCPIPConnections(connections);
             return CountOnLocalAddress(connections, localAddress!);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             return null;
         }
@@ -980,7 +980,7 @@ public sealed class CaptureTraceMarkerPump : IDisposable
 
                 line = reader.ReadLine();
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
             {
                 Notify(onError, ex);
                 return;
@@ -997,7 +997,7 @@ public sealed class CaptureTraceMarkerPump : IDisposable
                 if (writeMarker is null) sink.WriteMarker(line);
                 else if (!writeMarker(line)) return;
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
             {
                 Notify(onSinkError, ex);
                 return;
@@ -1012,7 +1012,7 @@ public sealed class CaptureTraceMarkerPump : IDisposable
             callback?.Invoke(error);
         }
         catch (Exception callbackError)
-            when (callbackError is not OutOfMemoryException and not StackOverflowException)
+            when (ExceptionFilter.Recoverable(callbackError))
         {
             // Diagnostics and stop callbacks are best-effort; this background thread must end.
         }

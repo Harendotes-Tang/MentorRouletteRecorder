@@ -428,6 +428,8 @@ public static partial class RunImportSourceParser
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (file.Length > MaxInputBytes) throw Invalid(CollectorTexts.ImportSourceFileTooLarge());
+        // 投影在 try 之外：它是本软件自身的代码，其中的错误不能被当作“无法读取”。
+        var records = new List<TableRow>();
         try
         {
             using var zip = new ZipArchive(file, ZipArchiveMode.Read);
@@ -478,7 +480,6 @@ public static partial class RunImportSourceParser
             }
 
             var worksheet = LoadXml(entries, worksheetPath, required: true)!;
-            var records = new List<TableRow>();
             var previousRow = 0;
             long expandedTextBytes = 0;
             var worksheetRows = 0;
@@ -512,12 +513,13 @@ public static partial class RunImportSourceParser
                 if (ordered.Any(cell => cell.Text.Length != 0) || errors.Count != 0)
                     records.Add(new TableRow(number, ordered, errors));
             }
-            return ProjectSpreadsheetRows(records, mapping);
         }
         catch (Exception error) when (error is XmlException or OverflowException or ArgumentOutOfRangeException or RegexMatchTimeoutException)
         {
             throw Invalid(CollectorTexts.ImportXlsxUnreadable(), error);
         }
+
+        return ProjectSpreadsheetRows(records, mapping);
     }
 
     private static XDocument? LoadXml(Dictionary<string, ZipArchiveEntry> entries, string name, bool required)
@@ -555,16 +557,49 @@ public static partial class RunImportSourceParser
         return string.Join('/', path);
     }
 
-    private static IReadOnlyList<string> ReadSharedStrings(XDocument? document)
+    private static SharedStringTable ReadSharedStrings(XDocument? document)
     {
-        if (document is null) return Array.Empty<string>();
+        if (document is null) return SharedStringTable.Empty;
         var output = new List<string>();
         foreach (var item in document.Descendants().Where(element => element.Name.LocalName == "si"))
         {
             if (output.Count >= 100_000) throw Invalid(CollectorTexts.ImportXlsxTooManyStrings());
             output.Add(ExcelText(item));
         }
-        return output;
+        return new SharedStringTable(output);
+    }
+
+    /// <summary>
+    /// The shared strings of a workbook, each decoded (<see cref="ExcelString"/>) the first time a cell refers to it
+    /// and then reused: a long string that thousands of cells refer to was decoded again for every one of them
+    /// (review 2026-12-14 item 56). The row errors decoding gave are kept with the text and added again for each cell,
+    /// through the same de-duplication, so every row reads exactly as before.
+    /// </summary>
+    internal sealed class SharedStringTable(IReadOnlyList<string> raw)
+    {
+        public static SharedStringTable Empty { get; } = new(Array.Empty<string>());
+
+        private readonly (string Text, UserText[] Errors)?[] _decoded = new (string, UserText[])?[raw.Count];
+
+        public int Count => raw.Count;
+
+        /// <summary>How many strings have been decoded so far; for tests.</summary>
+        internal int DecodeCount { get; private set; }
+
+        /// <summary>The cell text of string <paramref name="index"/>, adding its decoding errors to <paramref name="errors"/>.</summary>
+        public string Read(int index, List<UserText> errors)
+        {
+            if (_decoded[index] is not { } decoded)
+            {
+                var own = new List<UserText>();
+                decoded = (ExcelString(raw[index], own), own.ToArray());
+                _decoded[index] = decoded;
+                DecodeCount++;
+            }
+
+            foreach (var error in decoded.Errors) AddError(errors, error);
+            return decoded.Text;
+        }
     }
 
     private static string ExcelText(XElement item) => string.Concat(item.Descendants()
@@ -663,7 +698,7 @@ public static partial class RunImportSourceParser
         return index != 0 && int.TryParse(reference.AsSpan(position), out var referencedRow) && referencedRow == row ? index - 1 : -1;
     }
 
-    private static string ReadExcelCell(XElement cell, IReadOnlyList<string> strings, IReadOnlyList<ExcelCellStyle> dateStyles,
+    private static string ReadExcelCell(XElement cell, SharedStringTable strings, IReadOnlyList<ExcelCellStyle> dateStyles,
         bool date1904, List<UserText> errors)
     {
         if (cell.Elements().Any(element => element.Name.LocalName == "f"))
@@ -679,7 +714,7 @@ public static partial class RunImportSourceParser
         {
             if (!int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var index) || index < 0 || index >= strings.Count)
             { errors.Add(CollectorTexts.ImportCellSharedStringInvalid()); return string.Empty; }
-            return ExcelString(strings[index], errors);
+            return strings.Read(index, errors);
         }
         if (type == "e") { errors.Add(CollectorTexts.ImportCellErrorValue()); return string.Empty; }
         if (type is not (null or "n" or "b" or "d" or "str")) errors.Add(CollectorTexts.ImportCellTypeUnsupported());

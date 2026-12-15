@@ -152,7 +152,7 @@ public sealed class CharacterIdentityKey
                 return Ready(IdentityProbeKey.LoadOrCreate(path, secrets));
             }
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             return CharacterIdentityKeyResult.Unavailable;
         }

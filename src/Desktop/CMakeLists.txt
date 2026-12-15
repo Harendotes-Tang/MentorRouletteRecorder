@@ -7,7 +7,9 @@
 #   * the only IPC is a *client* connection to the Collector's Named Pipe.
 # ---------------------------------------------------------------------------
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS
+# 6.12: the QML uses Qt.escapeHtml (dialogs/DutyCommunityScope.js) and multi-argument
+# string arg(), which Qt 6.11 and earlier do not have.
+find_package(Qt6 6.12 REQUIRED COMPONENTS
     Core
     Gui
     Qml
@@ -25,7 +27,7 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS
 include(cmake/QtPrivateModules.cmake)
 mr_find_qt_private_modules()
 
-qt_standard_project_setup(REQUIRES 6.8)
+qt_standard_project_setup(REQUIRES 6.12)
 
 option(MR_DEV_BUILD
     "Development build: own data root (MentorRecorder-dev), own pipe, dev marker; scripts/package.ps1 turns it OFF"
@@ -668,7 +670,7 @@ qt_add_resources(MentorRecorderDesktopLib "mr_duties"
         # Display names of duties, jobs and roulettes in 繁體中文 / English / 日本語
         # (GameNames, data/i18n/README.md), and the Chinese roulette names they are
         # looked up by.
-        "${CMAKE_CURRENT_SOURCE_DIR}/../../data/i18n/game-names.2026-10-15.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../data/i18n/game-names.2026-12-14.json"
         ${MR_ROULETTE_CATALOGUES})
 
 # Templates are saved from embedded bytes, independent of install location/network.
@@ -791,6 +793,8 @@ qt_add_executable(MentorRecorder.Desktop WIN32
     cpp/main.cpp
     cpp/Motion.cpp
     cpp/Motion.h
+    cpp/ScreenshotRun.cpp
+    cpp/ScreenshotRun.h
     "${MR_APP_RC}"
     resources/app/MentorRecorder.Desktop.manifest)
 

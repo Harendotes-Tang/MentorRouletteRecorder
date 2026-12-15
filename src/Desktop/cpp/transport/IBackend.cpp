@@ -350,9 +350,9 @@ BackendReply *IBackend::getCalibrationShareCode()
     return request(QStringLiteral("GetCalibrationShareCode"));
 }
 
-BackendReply *IBackend::checkSharedCalibration()
+BackendReply *IBackend::checkSharedCalibration(const QJsonObject &recovery)
 {
-    return request(QStringLiteral("CheckSharedCalibration"));
+    return request(QStringLiteral("CheckSharedCalibration"), recovery);
 }
 
 BackendReply *IBackend::importCalibrationCode(const QString &code)
@@ -732,6 +732,14 @@ BackendReply *IBackend::acknowledgeImageCleanup(const QStringList &runIds)
     return request(QStringLiteral("AcknowledgeImageCleanup"), payload);
 }
 
+bool RunImportSource::isKnownKind(const QString &kind)
+{
+    static const QStringList kinds{QStringLiteral("CSV"), QStringLiteral("XLS"), QStringLiteral("XLSX"),
+                                   QStringLiteral("JSON"), QStringLiteral("BACKUP"), QStringLiteral("PASTE"),
+                                   QStringLiteral("SCREENSHOT"), QStringLiteral("ROWS")};
+    return kinds.contains(kind);
+}
+
 QJsonObject IBackend::previewRunImportPayload(const RunImportSource &source)
 {
     QJsonObject payload;
@@ -900,13 +908,15 @@ BackendReply *IBackend::checkUpdateNow()
     return request(QStringLiteral("CheckUpdateNow"));
 }
 
-BackendReply *IBackend::startUpdateDownload(bool reinstall)
+BackendReply *IBackend::startUpdateDownload(bool reinstall, const QString &expectedVersion)
 {
     // Omitted rather than sent as false: the contract's default is false, as
     // DiscardCalibration's flags are.
     QJsonObject payload;
     if (reinstall)
         payload.insert(QStringLiteral("reinstall"), true);
+    if (!expectedVersion.isEmpty())
+        payload.insert(QStringLiteral("expected_version"), expectedVersion);
     return request(QStringLiteral("StartUpdateDownload"), payload);
 }
 

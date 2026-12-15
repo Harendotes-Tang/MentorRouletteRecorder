@@ -1,4 +1,6 @@
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Recovery;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Domain.Events;
 using MentorRecorder.Collector.Domain.Time;
@@ -25,8 +27,9 @@ public static class ImportedHistoryMaintenance
     /// outcome/time facts, preserving subsequent human changes to unrelated fields.
     /// </summary>
     /// <param name="host">Open local host; this pass writes only its database.</param>
+    /// <param name="logger">Reports a damaged row skipped during startup recovery.</param>
     /// <returns>Number of rows changed and given a system correction revision.</returns>
-    public static int Run(CollectorHost host)
+    public static int Run(CollectorHost host, RotatingFileLogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         var changed = host.Database.RunInTransaction(transaction =>
@@ -44,33 +47,35 @@ public static class ImportedHistoryMaintenance
             var count = 0;
             foreach (var id in ids)
             {
-                var before = host.Runs.GetInternal(id, transaction)!;
-                if (!HasAppendableAuditChain(host, before, transaction)) continue;
-                var restored = RestoreProvenRestartChanges(host, before, transaction);
-                var clearTimeReview = restored.PendingReview && (restored.Result == RunResult.Unknown
-                    || (restored.Result != RunResult.CancelledBeforeEntry
-                        && (restored.EnteredAtUtc is null || (restored.Result == RunResult.Completed && restored.EndedAtUtc is null))));
-                var now = UtcTimestamp.Truncate(host.Clock.UtcNow);
-                var after = restored with
+                CrashRecoveryService.RepairOne(transaction, id, logger, () =>
                 {
-                    Source = RunSource.Import,
-                    PendingReview = restored.PendingReview && !clearTimeReview,
-                    Revision = before.Revision + 1,
-                    UpdatedAtUtc = now,
-                };
-                var changes = RunMutationRules.Diff(before, after).ToList();
-                if (before.Source != RunSource.Import)
-                    changes.Insert(0, new("source", EnumWire<RunSource>.Format(before.Source), "IMPORT"));
-                if (changes.Count == 0) continue;
-                host.Runs.Update(after, before.Revision, transaction);
-                host.Revisions.Append(new RunRevision
-                {
-                    RevisionId = Guid.NewGuid().ToString("D"), RunId = id, Revision = after.Revision,
-                    ChangedAtUtc = now, ChangeKind = ChangeKind.Correct, Actor = RevisionActor.System,
-                    Reason = AuditReason,
-                    Changes = changes,
-                }, transaction);
-                count++;
+                    if (host.Runs.GetInternal(id, transaction) is not { } before) return;
+                    if (!HasAppendableAuditChain(host, before, transaction)) return;
+                    var restored = RestoreProvenRestartChanges(host, before, transaction);
+                    // Selected by the same rule as MentorRun.IsImportedHistory, so this is the incomplete-import rule.
+                    var clearTimeReview = restored.PendingReview && restored.IsIncompleteImport;
+                    var now = UtcTimestamp.Truncate(host.Clock.UtcNow);
+                    var after = restored with
+                    {
+                        Source = RunSource.Import,
+                        PendingReview = restored.PendingReview && !clearTimeReview,
+                        Revision = before.Revision + 1,
+                        UpdatedAtUtc = now,
+                    };
+                    var changes = RunMutationRules.Diff(before, after).ToList();
+                    if (before.Source != RunSource.Import)
+                        changes.Insert(0, new("source", EnumWire<RunSource>.Format(before.Source), "IMPORT"));
+                    if (changes.Count == 0) return;
+                    host.Runs.Update(after, before.Revision, transaction);
+                    host.Revisions.Append(new RunRevision
+                    {
+                        RevisionId = Guid.NewGuid().ToString("D"), RunId = id, Revision = after.Revision,
+                        ChangedAtUtc = now, ChangeKind = ChangeKind.Correct, Actor = RevisionActor.System,
+                        Reason = AuditReason,
+                        Changes = changes,
+                    }, transaction);
+                    count++;
+                });
             }
             return count;
         });

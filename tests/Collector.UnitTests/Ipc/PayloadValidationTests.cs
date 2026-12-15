@@ -237,6 +237,22 @@ public sealed class PayloadValidationTests
         Assert.Equal(ErrorCodes.BadRequest, error.Code);
     }
 
+    /// <summary>
+    /// Review 2026-12-14, maintainability D: every UUID field reads by one rule. <c>Guid.TryParseExact</c> alone also
+    /// took a signed or <c>0x</c>-prefixed group, which only the mirror offer refused until now.
+    /// </summary>
+    [Theory]
+    [InlineData("+0000001-0000-0000-0000-000000000000", false)]
+    [InlineData("0x000001-0000-0000-0000-000000000000", false)]
+    [InlineData("00000000-0000-4000-8000-00000000000A", true)]
+    [InlineData("00000000-0000-4000-8000-00000000000a", true)]
+    public void EveryUuidFieldTakesOnlyTheCanonicalForm(string id, bool accepted)
+    {
+        Assert.Equal(accepted, WireUuid.IsValid(id));
+        var read = Record.Exception(() => Reader("{\"run_id\":\"" + id + "\"}").RequiredUuid("run_id"));
+        Assert.Equal(accepted, read is null);
+    }
+
     [Fact]
     public void UpdateBaseline_WithAGoalBelowOne_IsRefused()
     {

@@ -15,7 +15,7 @@ internal sealed record CandidatePlayerRound(string Id, string ProfileId, DateTim
         try
         {
             var round = JsonSerializer.Deserialize<CandidatePlayerRound>(json);
-            return round is { ProfileId.Length: > 0 } && Guid.TryParseExact(round.Id, "D", out _)
+            return round is { ProfileId.Length: > 0 } && Domain.WireUuid.IsValid(round.Id)
                 ? round : null;
         }
         catch (JsonException)

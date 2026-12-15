@@ -40,7 +40,9 @@ Rectangle {
         let end = used ? bodyArea.selectionEnd : value.length
         let piece
         if (command) {
-            const lineStart = value.lastIndexOf("\n", start - 1) + 1
+            // At the very start there is no line before the cursor: lastIndexOf reads -1 as 0 and
+            // would find a break right after it (review 2026-12-14, #29).
+            const lineStart = start > 0 ? value.lastIndexOf("\n", start - 1) + 1 : 0
             const next = value.indexOf("\n", start)
             const lineEnd = next < 0 ? value.length : next
             if (value.slice(lineStart, lineEnd).trim() === "") {

@@ -242,6 +242,81 @@ public sealed class IpcHardeningTests
         dispatcher.EndIntegrityCheck();
     }
 
+    [Theory]
+    [InlineData("abcdef01-2345-4678-9abc-0123456789ab", "ABCDEF01-2345-4678-9ABC-0123456789AB")]
+    [InlineData("ABCDEF01-2345-4678-9ABC-0123456789AB", "abcdef01-2345-4678-9abc-0123456789ab")]
+    [InlineData("abCDeF01-2345-4678-9AbC-0123456789aB", "ABCDEF01-2345-4678-9ABC-0123456789AB")]
+    public void RunIdCaseDoesNotChangeTheTargetOrTheRequestEcho(string stored, string submitted)
+    {
+        using var database = new TestDatabase();
+        database.InsertWithFirstRevision(TestDatabase.Run(stored));
+        database.Database.Dispose();
+        using var host = CollectorHost.Open(database.Path, database.Clock, InertCapture.Services());
+        var dispatcher = new MessageDispatcher(host);
+        JsonObject Send(string type, JsonObject payload, string? requestId = null) =>
+            dispatcher.Dispatch(new IpcRequest(requestId ?? Guid.NewGuid().ToString("D"), type, payload));
+
+        var page = Send("QueryRuns", new JsonObject
+        {
+            ["filter"] = new JsonObject { ["run_id"] = new JsonArray(submitted) },
+        });
+        Assert.Equal(stored, Assert.Single(page["items"]!.AsArray())!["run_id"]!.GetValue<string>());
+        var events = Send("GetRunEvents", new JsonObject { ["run_id"] = submitted });
+        Assert.Equal(stored, events["run_id"]!.GetValue<string>());
+        var reflection = Send("SetRunReflection", new JsonObject
+        {
+            ["run_id"] = submitted, ["mood"] = "good", ["text"] = "同一条记录",
+        });
+        Assert.Equal(stored, reflection["run_id"]!.GetValue<string>());
+        Assert.Equal("同一条记录", host.Runs.Get(stored)!.Reflection!.Text);
+
+        const string requestId = "789ABCDE-2222-4333-8444-555555555555";
+        var correction = new JsonObject
+        {
+            ["run_id"] = submitted, ["reason"] = "更正结果", ["expected_revision"] = 1L,
+            ["changes"] = new JsonObject { ["result"] = "DISCONNECTED" },
+        };
+        var corrected = Send("CorrectRun", correction, requestId);
+        Assert.Equal(stored, corrected["run_id"]!.GetValue<string>());
+        Assert.Equal(requestId, IpcEnvelope.Success(requestId, "CorrectRun", corrected)["request_id"]!.GetValue<string>());
+        correction["run_id"] = stored;
+        Assert.True(Send("CorrectRun", correction, requestId)["idempotent_replay"]!.GetValue<bool>());
+        var revisions = Send("GetRunRevisions", new JsonObject { ["run_id"] = submitted });
+        Assert.Equal(2, revisions["items"]!.AsArray().Count);
+
+        Send("SoftDeleteRun", new JsonObject
+        {
+            ["run_id"] = submitted, ["expected_revision"] = 2L, ["reason"] = "误删",
+        });
+        Assert.True(host.Runs.Get(stored)!.SoftDeleted);
+        Send("BatchMutateRuns", new JsonObject
+        {
+            ["action"] = "restore", ["reason"] = "恢复误删",
+            ["runs"] = new JsonArray(new JsonObject { ["run_id"] = submitted, ["expected_revision"] = 3L }),
+        });
+        Assert.False(host.Runs.Get(stored)!.SoftDeleted);
+    }
+
+    [Fact]
+    public void ACaseCollisionBetweenLegacyKeysCannotEditEitherRun()
+    {
+        using var database = new TestDatabase();
+        const string lower = "abcdef01-2345-4678-9abc-0123456789ab";
+        var upper = lower.ToUpperInvariant();
+        database.InsertWithFirstRevision(TestDatabase.Run(lower), TestDatabase.Run(upper));
+        database.Database.Dispose();
+        using var host = CollectorHost.Open(database.Path, database.Clock, InertCapture.Services());
+        var dispatcher = new MessageDispatcher(host);
+        var error = Assert.Throws<CollectorException>(() => dispatcher.Dispatch(
+            new IpcRequest(Guid.NewGuid().ToString("D"), "SoftDeleteRun", new JsonObject
+            {
+                ["run_id"] = upper, ["expected_revision"] = 1L, ["reason"] = "删除",
+            })));
+        Assert.Equal(ErrorCodes.NotFound, error.Code);
+        Assert.False(host.Runs.Get(lower)!.SoftDeleted);
+        Assert.False(host.Runs.Get(upper)!.SoftDeleted);
+    }
+
     private static IpcRequest IntegrityRequest() =>
         new(Guid.NewGuid().ToString("D"), "CheckDatabaseIntegrity", new JsonObject());
 

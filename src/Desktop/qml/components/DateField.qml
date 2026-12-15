@@ -31,7 +31,13 @@ StyledTextField {
     property alias endField: toInput
     property alias startText: fromInput.text
     property alias endText: toInput.text
-    readonly property bool valid: rangeMode ? fromInput.valid && toInput.valid
+    // 开始 later than 结束, typed so (the calendar orders its two picks): the Collector
+    // refuses such a query, so the range is not valid and reads red, as the history page's
+    // pair of dates does (HistoryDateFilter.inverted).
+    readonly property bool rangeInverted: rangeMode && fromInput.valid && toInput.valid
+                                          && fromInput.text.trim().length > 0 && toInput.text.trim().length > 0
+                                          && fromInput.text.trim() > toInput.text.trim()
+    readonly property bool valid: rangeMode ? fromInput.valid && toInput.valid && !rangeInverted
                                            : text.length === 0 || parse(text) !== null
     readonly property alias calendarOpen: pickerPopup.visible
     readonly property real pixelRatio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
@@ -195,7 +201,7 @@ StyledTextField {
                         width: 138
                         placeholderText: qsTr("开始 · 年/月/日")
                         readonly property bool valid: text.length === 0 || field.parse(text) !== null
-                        color: valid ? Theme.textPrimary : Theme.red
+                        color: valid && !field.rangeInverted ? Theme.textPrimary : Theme.red
                         Accessible.name: qsTr("开始日期")
                         onTextEdited: field.selectionPending = false
                         onTextChanged: { if (field.restrictToRecords && field.parse(text) !== null) field.endpointRequested(text.trim()) }
@@ -210,7 +216,7 @@ StyledTextField {
                         width: 138
                         placeholderText: qsTr("结束 · 年/月/日")
                         readonly property bool valid: text.length === 0 || field.parse(text) !== null
-                        color: valid ? Theme.textPrimary : Theme.red
+                        color: valid && !field.rangeInverted ? Theme.textPrimary : Theme.red
                         Accessible.name: qsTr("结束日期")
                         onTextEdited: field.selectionPending = false
                         onTextChanged: { if (field.restrictToRecords && field.parse(text) !== null) field.endpointRequested(text.trim()) }

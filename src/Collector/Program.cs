@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using System.Threading;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -132,11 +135,10 @@ public static class Program
     /// <summary>
     /// How many times the liveness probe is retried before the holder is called hung.
     ///
-    /// A Collector still opening its database -- integrity check, migration, crash recovery --
-    /// has created the pipe but does not yet answer, and one shutting down has stopped
-    /// answering but still holds the lease. Both are ordinary and both last well over a second
-    /// on a large database, while exit code 6 makes the Desktop run <c>taskkill /F</c> (review
-    /// finding R-3). Six half-second attempts give the holder three seconds to answer first.
+    /// A lease without a listening pipe needs no probe during startup or shutdown. Once the
+    /// pipe exists a slow response must not be mistaken for a hung process: exit code 6 makes
+    /// the Desktop run <c>taskkill /F</c> (review finding R-3). Six half-second attempts give
+    /// the holder three seconds to answer first.
     /// </summary>
     public const int LivenessProbeAttempts = 6;
 
@@ -154,6 +156,13 @@ public static class Program
     {
         ArgumentException.ThrowIfNullOrEmpty(pipeName);
         return "Local\\" + pipeName + ServeLeaseSuffix;
+    }
+
+    /// <summary>The same per-user pipe spans all logons. Unlike event names, pipe names ignore case.</summary>
+    public static string MachineServeLeaseName(string pipeName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(pipeName);
+        return @"Global\" + pipeName.ToUpperInvariant() + ServeLeaseSuffix;
     }
 
     /// <summary>Product identifier used in IPC handshakes and log headers.</summary>
@@ -498,18 +507,14 @@ public static class Program
         // throw-away database must not rotate -- let alone prune -- the diagnostics of the
         // user sitting at the machine.
         using var logger = new RotatingFileLogger(logDirectory, Domain.Time.SystemClock.Instance);
-        // Declared before the lease so it is disposed after it: serve.pid names the holder for as long
-        // as the lease is held. A Desktop reads a missing serve.pid as a vacant lease and starts a
-        // Collector of its own, which the lease refuses while this one is still shutting down (audit
-        // 2026-12-02, G1-2).
-        using var servePid = new ServePidFile();
-        using var serveLease = AcquireServeLease(pipeName, logger);
+        using var serveLease = AcquireServeLease(pipeName, options.DatabasePath, logger);
         using var stopping = new CancellationTokenSource();
         using var stopRequested = OpenStopRequest(pipeName, stopping, logger);
         // Declare the watchdog before every resource whose disposal it supervises. Its
         // hard-exit deadline must survive a blocked pipe, capture or database shutdown.
         using var watchdog = StartParentWatchdog(options, stopping, logger);
-        using var host = OpenHost(options, logger);
+        using var host = OpenHost(serveLease, logger);
+        serveLease.Host = host;
 
         logger.Write(LogLevel.Info, "startup", "database_ready", new Dictionary<string, object?>
         {
@@ -554,6 +559,12 @@ public static class Program
             {
                 server.PrepareFirstInstance();
             }
+            catch (PipeServer.PipeNameTakenException)
+            {
+                // The name was free when the lease was taken and is held now: someone created the pipe in between
+                // (review 2026-12-14 item 54). Refuse exactly as the lease would have, after asking who holds it.
+                throw AlreadyRunningOrHung(logger, "pipe", pipeName, ProbePipe(pipeName));
+            }
             catch (ArgumentException ex)
             {
                 // A --pipe name Windows reserves (e.g. "anonymous") is refused by the BCL with an
@@ -566,7 +577,7 @@ public static class Program
 
             // Only advertise ownership after the first pipe has its final security. The file is
             // removed once the lease is released, on every way out of here.
-            servePid.Write(logDirectory, pipeName, logger);
+            serveLease.Pid.Write(logDirectory, pipeName, logger);
 
             if (options.Json)
             {
@@ -622,17 +633,22 @@ public static class Program
     /// mapped to the same documented refusal here rather than left to end the process unhandled
     /// (OF-4).
     /// </summary>
-    /// <param name="options">Parsed command line; names the database.</param>
+    /// <param name="lease">Owns the pipe and database path; also retains the file identity through shutdown.</param>
     /// <param name="logger">The rotating log, already open.</param>
-    private static CollectorHost OpenHost(CommandLineOptions options, RotatingFileLogger logger)
+    private static CollectorHost OpenHost(ServeLease lease, RotatingFileLogger logger)
     {
+        var path = lease.DatabasePath;
         try
         {
-            return CollectorHost.Open(options.DatabasePath, logger: logger);
+            // Only --serve takes this lease. Keep the actual file pinned until SQLite has
+            // opened it; the host must not recover a live session reached via a second name.
+            DatabasePaths.EnsureParentDirectory(path);
+            using var file = PinDatabase(path);
+            lease.ClaimDatabaseFile(file, logger);
+            return CollectorHost.Open(path, logger: logger);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
-            var path = Path.GetFullPath(options.DatabasePath ?? DatabasePaths.DefaultDatabasePath);
             var refusal = ex switch
             {
                 Microsoft.Data.Sqlite.SqliteException sqlite => SqliteDatabase.RefusalToOpen(sqlite, path),
@@ -659,6 +675,23 @@ public static class Program
             }
 
             throw refusal;
+        }
+    }
+
+    private static SafeFileHandle PinDatabase(string path)
+    {
+        try
+        {
+            // OPEN_ALWAYS never truncates. Two first starts through different junctions
+            // both obtain handles to the same new file before either can run migrations.
+            return File.OpenHandle(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            // Preserve startup's typed database refusals when Windows fails before SQLite.
+            var text = (ex.HResult & 0xffff) is 39 or 112
+                ? CollectorTexts.StartupDbOpenDiskFull(path) : CollectorTexts.StartupDbOpenAccess(path);
+            throw new CollectorException(ErrorCodes.DbIntegrity, text, inner: ex);
         }
     }
 
@@ -791,8 +824,8 @@ public static class Program
     /// stale file left by a crash is harmless: it is overwritten on the next successful lease,
     /// and the lease is what decides who serves.
     ///
-    /// Removed only after the lease is released (<see cref="ServeAsync"/> disposes it right after
-    /// the lease), so its absence never means the lease is still held. It is removed only while it still names
+    /// Removed by <see cref="ServeLease"/> only after all handles have been released, so its absence
+    /// never means the lease is still held. It is removed only while it still names
     /// this process: once the lease is gone, the next Collector may already have written its own.
     /// </summary>
     private sealed class ServePidFile : IDisposable
@@ -932,33 +965,110 @@ public static class Program
     }
 
     /// <summary>
+    /// Keep the pipe leases, database lease and PID until the last parser callback has finished.
+    /// On a hard exit Windows reclaims the handles and the next owner replaces the stale PID.
+    /// </summary>
+    private sealed class ServeLease(
+        EventWaitHandle machine, EventWaitHandle local, EventWaitHandle database, string path) : IDisposable
+    {
+        private EventWaitHandle? _fileLease;
+        public string DatabasePath { get; } = path;
+        public ServePidFile Pid { get; } = new();
+        public CollectorHost? Host { get; set; }
+
+        public void ClaimDatabaseFile(SafeFileHandle file, RotatingFileLogger logger)
+        {
+            // FILE_ID_INFO contains a 64-bit volume serial followed by a 128-bit file ID.
+            // Hard links and junction aliases yield the same bytes, even on ReFS.
+            const int fileIdInfo = 18;
+            var identity = new byte[8 + 16];
+            if (!GetFileInformationByHandleEx(file, fileIdInfo, identity, (uint)identity.Length))
+                throw new CollectorException(ErrorCodes.DbIntegrity, CollectorTexts.StartupDbOpenIo(DatabasePath),
+                    inner: new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
+
+            var key = Convert.ToHexString(SHA256.HashData(identity));
+            _fileLease = AcquireLeaseEvent(@"Global\MentorRecorder.databaseFile." + key, logger,
+                () => DatabaseBusy(DatabasePath));
+        }
+
+        public void Dispose()
+        {
+            if (Host?.DatabaseClosed is { IsCompleted: false } pending)
+            {
+                _ = pending.ContinueWith(_ => Release(), CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                return;
+            }
+
+            Release();
+        }
+
+        private void Release()
+        {
+            _fileLease?.Dispose();
+            database.Dispose();
+            local.Dispose();
+            machine.Dispose();
+            Pid.Dispose();
+        }
+    }
+
+    /// <summary>
     /// Takes the single-instance lease for <paramref name="pipeName"/>, or refuses to start.
     ///
-    /// Two gates, because the lease alone has a blind spot: the named event lives in the
-    /// <c>Local\</c> namespace, which is per logon session, so the same user logged on twice --
-    /// a switched user, an RDP session alongside a console session -- would take two leases and
-    /// two Collectors would fight over one database. The pipe is machine-wide and answers what
-    /// the lease cannot.
+    /// Two simultaneous logons can both observe an absent pipe. Claim the machine-wide event
+    /// before either can run crash recovery; keep the local event for older same-session clients.
     ///
     /// The refusal is neither <c>ERR_INTERNAL</c> nor exit code 3: "another Collector is
     /// already serving" is an ordinary outcome the Desktop acts on by connecting to the running
     /// one, and <see cref="ExitCodeAlreadyRunning"/> exists to keep it apart from a fault.
     /// </summary>
     /// <param name="pipeName">
-    /// Bare pipe name this Collector serves. The lease is keyed by it so a harness Collector on
-    /// its own pipe and the user's Collector on the per-user pipe can both be alive.
+    /// Bare pipe name this Collector serves. A harness can still run on a separate pipe and database.
     /// </param>
-    /// <param name="logger">Local diagnostic log; the refusal is recorded before it is thrown.</param>
-    private static IDisposable AcquireServeLease(string pipeName, RotatingFileLogger logger)
+    /// <param name="databasePath">Database path from the command line, or null for the managed database.</param>
+    /// <param name="logger">Local diagnostic log.</param>
+    private static ServeLease AcquireServeLease(string pipeName, string? databasePath, RotatingFileLogger logger)
     {
-        var name = ServeLeaseName(pipeName);
-
         var presence = ProbePipe(pipeName);
         if (presence != PipePresence.Absent)
         {
             throw AlreadyRunningOrHung(logger, "pipe", pipeName, presence);
         }
 
+        // A different --pipe is not a different database. Normalize just as SqliteDatabase.Open
+        // does, without creating a file or including a user's directory in a kernel object name.
+        var path = Path.GetFullPath(string.IsNullOrWhiteSpace(databasePath)
+            ? DatabasePaths.DefaultDatabasePath : databasePath);
+        var databaseKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant())));
+        Exception PipeBusy() => AlreadyRunningOrHung(logger, "lease", pipeName, ProbePipe(pipeName));
+        var machine = AcquireLeaseEvent(MachineServeLeaseName(pipeName), logger, PipeBusy);
+        EventWaitHandle? local = null;
+        try
+        {
+            local = AcquireLeaseEvent(ServeLeaseName(pipeName), logger, PipeBusy);
+            var database = AcquireLeaseEvent(@"Global\MentorRecorder.database." + databaseKey, logger,
+                () => DatabaseBusy(path));
+            return new ServeLease(machine, local, database, path);
+        }
+        catch
+        {
+            local?.Dispose();
+            machine.Dispose();
+            throw;
+        }
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(
+        SafeFileHandle file, int informationClass, [Out] byte[] information, uint length);
+
+    private static CollectorException DatabaseBusy(string path) =>
+        new(ErrorCodes.DbBusy, CollectorTexts.StartupDbLocked(path), retryable: true);
+
+    private static EventWaitHandle AcquireLeaseEvent(string name, RotatingFileLogger logger, Func<Exception> refusal)
+    {
         try
         {
             // A named event is used as a lifetime lease rather than a Mutex: a Mutex is
@@ -974,9 +1084,7 @@ public static class Program
             {
                 lease.Dispose();
 
-                // Re-read the pipe: between the two gates the holder may have finished
-                // creating it, or finished tearing it down.
-                throw AlreadyRunningOrHung(logger, "lease", pipeName, ProbePipe(pipeName));
+                throw refusal();
             }
 
             return lease;

@@ -86,7 +86,7 @@ public static class IpcEnvelope
         }
 
         var requestId = ReadString(envelope, "request_id");
-        if (requestId is null || !Guid.TryParseExact(requestId, "D", out _))
+        if (requestId is null || !Domain.WireUuid.IsValid(requestId))
         {
             throw CollectorException.BadRequest(CollectorTexts.IpcRequestBadRequestId(), "request_id");
         }
@@ -153,7 +153,7 @@ public static class IpcEnvelope
                 }
             }
 
-            return seen == 1 && id is not null && Guid.TryParseExact(id, "D", out _) ? id : null;
+            return seen == 1 && id is not null && Domain.WireUuid.IsValid(id) ? id : null;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {

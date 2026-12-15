@@ -9,10 +9,11 @@ namespace MentorRecorder.Collector.Update;
 /// <param name="Refusal">
 /// Why the document was refused (<c>NOT_JSON</c>, which includes bytes that are not UTF-8 and a key
 /// or string holding a lone surrogate escape; <c>NOT_AN_OBJECT</c>, <c>DUPLICATE_KEY</c>,
-/// <c>MISSING:version</c>, <c>INVALID:version</c>), or null when it was read. Never repeats the
+/// <c>MISSING:version</c>, <c>INVALID:version</c>, <c>INVALID:update_policy</c>), or null when it was read. Never repeats the
 /// document's content.
 /// </param>
-public sealed record UpdateMetadataReadResult(string? Version, string? Refusal)
+/// <param name="Policy">Validated release targets, or null for legacy metadata and refusals.</param>
+public sealed record UpdateMetadataReadResult(string? Version, string? Refusal, UpdatePolicy? Policy = null)
 {
     /// <summary>True when the document was usable.</summary>
     public bool IsReadable => Refusal is null;
@@ -21,13 +22,13 @@ public sealed record UpdateMetadataReadResult(string? Version, string? Refusal)
 }
 
 /// <summary>
-/// Reads the <c>BUILD-METADATA.json</c> published beside a release.
+/// Reads the common shape of <c>UPDATE-METADATA.json</c>, historical <c>BUILD-METADATA.json</c>
+/// and cached release metadata. The transport additionally requires a policy on the dedicated channel.
 ///
 /// The document is untrusted input from the network, so it is read the way the shared-calibration
-/// index is: strict UTF-8 with a byte-order mark tolerated, a JSON object at the root, at most one
-/// fact taken from it - a <c>version</c> of three numbers - and every other key ignored. Nothing is
-/// repaired, guessed or executed; the version is only ever compared and displayed. Pure: no IO, no
-/// clock.
+/// index is: strict UTF-8 with a byte-order mark tolerated, a JSON object at the root, a stable
+/// <c>version</c> and an optional complete <c>update_policy</c>. Other root keys are ignored.
+/// Pure: no IO, no clock.
 /// </summary>
 public static class UpdateMetadata
 {
@@ -76,9 +77,36 @@ public static class UpdateMetadata
             }
 
             var text = version.ValueKind == JsonValueKind.String ? version.GetString() : null;
-            return IsVersion(text)
-                ? new UpdateMetadataReadResult(text, null)
-                : UpdateMetadataReadResult.Refuse("INVALID:version");
+            if (!IsVersion(text))
+            {
+                return UpdateMetadataReadResult.Refuse("INVALID:version");
+            }
+
+            if (!root.TryGetProperty("update_policy", out var targets))
+            {
+                return new UpdateMetadataReadResult(text, null);
+            }
+
+            return ReadPolicy(targets) is { } policy && policy.IsValidFor(text)
+                ? new UpdateMetadataReadResult(text, null, policy)
+                : UpdateMetadataReadResult.Refuse("INVALID:update_policy");
+        }
+    }
+
+    private static UpdatePolicy? ReadPolicy(JsonElement targets)
+    {
+        if (targets.ValueKind != JsonValueKind.Object || HasDuplicateKey(targets))
+        {
+            return null;
+        }
+
+        try
+        {
+            return targets.Deserialize<UpdatePolicy>();
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

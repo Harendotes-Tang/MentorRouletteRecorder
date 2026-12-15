@@ -304,13 +304,9 @@ public sealed class RunRevisionRepository
         RunFields.PendingReview => Equals(change.OldValue, true) && Equals(change.NewValue, false),
         RunFields.Result => Equals(change.OldValue, "UNKNOWN") && change.NewValue is string result && result != "UNKNOWN",
         RunFields.JobId or RunFields.ContentId or RunFields.DutyName or RunFields.JoinedInProgress =>
-            IsBlank(change.OldValue) && !IsBlank(change.NewValue),
+            RunMutationRules.IsBlank(change.OldValue) && !RunMutationRules.IsBlank(change.NewValue),
         _ => false,
     };
-
-    // The blank values RunMutationRules.OverrulesTheRecord treats as "the software had none".
-    private static bool IsBlank(object? value) =>
-        value is null or "未知" or "UNKNOWN" || (value is string text && text.Length == 0);
 
     private static RunRevision ReadRow(SqliteDataReader reader) => new()
     {
@@ -335,6 +331,36 @@ public sealed class RunRevisionRepository
             .Select(c => new ChangeRow(c.Field, c.OldValue, c.NewValue))
             .ToArray();
         return JsonSerializer.Serialize(rows, ChangeJsonOptions);
+    }
+
+    /// <summary>
+    /// The runs among <paramref name="runIds"/> whose first revision is an import (<see cref="MentorRun.CreatedByImport"/>),
+    /// in one query.
+    /// </summary>
+    /// <param name="runIds">Runs to classify.</param>
+    /// <param name="transaction">Enclosing transaction, or null.</param>
+    internal IReadOnlySet<string> FindCreatedByImport(IReadOnlyList<string> runIds, SqliteTransaction? transaction)
+    {
+        ArgumentNullException.ThrowIfNull(runIds);
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        if (runIds.Count == 0)
+            return found;
+
+        using var command = _database.CreateCommand();
+        command.Transaction = transaction;
+        var names = new string[runIds.Count];
+        for (var i = 0; i < runIds.Count; i++)
+        {
+            names[i] = "$id" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            command.Parameters.AddWithValue(names[i], runIds[i]);
+        }
+
+        command.CommandText = "SELECT run_id FROM run_revisions WHERE revision = 1 AND change_kind = 'IMPORT' " +
+            $"AND run_id IN ({string.Join(", ", names)});";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            found.Add(reader.GetString(0));
+        return found;
     }
 
     /// <summary>Whether this record's exact import provenance has been moved to another region.</summary>

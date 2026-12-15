@@ -3,7 +3,7 @@
   "schema_version": 1,
   "language": "zh-Hans",
   "source": "job id / abbreviation / English name from the public xivapi v2 ClassJob sheet (https://v2.xivapi.com/api/sheet/ClassJob, exdschema rev 83e965d0, accessed 2026-09-04); Simplified Chinese names and the six role groups are maintained by this project, because the public endpoint does not serve Chinese. No game file, asset or binary is copied here - only an id-to-name mapping, per docs/privacy-boundary.md section 7.",
-  "aliases_zh_tw_source": "aliases_zh_tw is each job's name in the Traditional Chinese (TC) client, as the thewakingsands/ffxiv-datamining-tc ClassJob export at commit 1cf1f9fb735bad0748848dbd3f4de05721fe619a spells it (recorded in data/i18n/game-names.2026-10-15.json). A name only converted from Simplified Chinese is not listed. Import resolves these names; search does not.",
+  "aliases_zh_tw_source": "aliases_zh_tw is each job's name in the Traditional Chinese (TC) client, as the thewakingsands/ffxiv-datamining-tc ClassJob export at commit 1cf1f9fb735bad0748848dbd3f4de05721fe619a spells it (recorded in data/i18n/game-names.2026-10-15.json, which v1.10.1 still carries); the export at commit 8adc04cbe4eb469017025a80d9a439451805523d recorded in data/i18n/game-names.2026-12-14.json spells every one of them the same. A name only converted from Simplified Chinese is not listed. Import resolves these names; search does not.",
   "role_values": [
     "坦克",
     "治疗",

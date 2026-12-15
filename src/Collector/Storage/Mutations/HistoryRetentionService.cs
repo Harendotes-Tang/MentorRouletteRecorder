@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using MentorRecorder.Collector.Contracts.Errors;
 using MentorRecorder.Collector.Contracts.Texts;
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Time;
 
@@ -14,17 +15,28 @@ public sealed class HistoryRetentionService : IDisposable
 {
     public const int MaxBatchSize = 2000;
     public const int MaxRetentionDays = 36500;
+
+    /// <summary>Most expired rows one purge transaction removes; a check purges the rest in further transactions.</summary>
+    public const int ExpiryBatchSize = 500;
+
+    /// <summary>How far the wall clock may run ahead of the monotonic clock between two checks of one process.</summary>
+    public static readonly TimeSpan ClockJumpTolerance = TimeSpan.FromHours(1);
     private readonly SqliteDatabase _database;
     private readonly IClock _clock;
     private readonly Action<IReadOnlyList<string>>? _onPurged;
+    private readonly Func<RotatingFileLogger?>? _logger;
     private readonly object _maintenanceGate = new();
     private DateTimeOffset? _lastCheck;
+    private (DateTimeOffset Wall, TimeSpan Elapsed)? _anchor;
+    private bool _behindLogged;
     private Timer? _timer;
     private bool _disposed;
 
-    /// <summary>Creates retention maintenance; onPurged cleans caches after commit and must not throw.</summary>
-    public HistoryRetentionService(SqliteDatabase database, IClock clock, Action<IReadOnlyList<string>>? onPurged = null)
-    { _database = database; _clock = clock; _onPurged = onPurged; }
+    /// <summary>Creates retention maintenance; onPurged cleans caches after each committed purge and must not throw.</summary>
+    /// <param name="logger">Where a check skipped for an implausible clock is reported; nothing is logged when null.</param>
+    public HistoryRetentionService(SqliteDatabase database, IClock clock, Action<IReadOnlyList<string>>? onPurged = null,
+        Func<RotatingFileLogger?>? logger = null)
+    { _database = database; _clock = clock; _onPurged = onPurged; _logger = logger; }
 
     public int GetRetentionDays() => _database.Read(_ =>
     {
@@ -50,10 +62,33 @@ public sealed class HistoryRetentionService : IDisposable
     public IReadOnlyList<string> PendingImageCleanup() => _database.RunInTransaction(tx =>
     {
         using var command = _database.CreateCommand(); command.Transaction = tx;
-        command.CommandText = "SELECT run_id FROM pending_image_cleanup ORDER BY last_attempt_order, queued_at_utc, run_id LIMIT 2000;";
-        var ids = new List<string>(); using (var reader = command.ExecuteReader())
-            while (reader.Read()) ids.Add(reader.GetString(0));
+        // The Desktop lowercases attachment directory names. Expiry purges by exact database
+        // key, so even an old queue entry may point at a different, still-live record's files.
+        command.CommandText = """
+            SELECT p.run_id FROM pending_image_cleanup p
+            WHERE NOT EXISTS (SELECT 1 FROM mentor_runs r WHERE r.run_id = p.run_id)
+            ORDER BY p.last_attempt_order, p.queued_at_utc, p.run_id LIMIT $limit OFFSET $offset;
+            """;
+        command.Parameters.AddWithValue("$limit", MaxBatchSize);
+        var offset = command.Parameters.Add("$offset", SqliteType.Integer);
+        var ids = new List<string>();
+        var page = new List<string>();
+        for (long start = 0; ids.Count < MaxBatchSize; start += MaxBatchSize)
+        {
+            // Do not let a full page of ambiguous keys starve later, safe cleanup work.
+            offset.Value = start;
+            page.Clear();
+            using (var reader = command.ExecuteReader())
+                while (reader.Read()) page.Add(reader.GetString(0));
+            foreach (var id in page)
+            {
+                if (_database.StoredRunIdOrNull(id) == id) ids.Add(id);
+                if (ids.Count == MaxBatchSize) break;
+            }
+            if (page.Count < MaxBatchSize) break;
+        }
         if (ids.Count == 0) return ids;
+        command.Parameters.Clear();
         command.CommandText = "SELECT COALESCE(MAX(last_attempt_order),0)+1 FROM pending_image_cleanup;";
         var ordinal = (long)command.ExecuteScalar()!;
         foreach (var id in ids)
@@ -76,7 +111,8 @@ public sealed class HistoryRetentionService : IDisposable
             {
                 using var command = _database.CreateCommand(); command.Transaction = tx;
                 command.CommandText = "DELETE FROM pending_image_cleanup WHERE run_id = $id;";
-                command.Parameters.AddWithValue("$id", id); count += command.ExecuteNonQuery();
+                command.Parameters.AddWithValue("$id", _database.StoredRunId(id));
+                count += command.ExecuteNonQuery();
             }
             return count;
         });
@@ -85,7 +121,7 @@ public sealed class HistoryRetentionService : IDisposable
     internal static void ValidateIds(IReadOnlyList<string> ids, bool allowEmpty = false)
     {
         if ((!allowEmpty && ids.Count == 0) || ids.Count > MaxBatchSize ||
-            ids.Any(id => !Guid.TryParseExact(id, "D", out _)) || ids.Distinct(StringComparer.OrdinalIgnoreCase).Count() != ids.Count)
+            ids.Any(id => !WireUuid.IsValid(id)) || ids.Distinct(StringComparer.OrdinalIgnoreCase).Count() != ids.Count)
             throw CollectorException.BadRequest(CollectorTexts.HistoryBatchIdsInvalid(MaxBatchSize), "run_ids");
     }
 
@@ -184,37 +220,105 @@ public sealed class HistoryRetentionService : IDisposable
 
     internal static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 
-    /// <summary>Runs once at startup and every elapsed day. Never touches backups or exported files.</summary>
+    /// <summary>
+    /// Runs once at startup and every elapsed day. Never touches backups or exported files.
+    /// <para>
+    /// Expiry is measured by the wall clock, which can be wrong (review 2026-12-14 item 8):
+    /// </para>
+    /// <list type="bullet">
+    /// <item>A clock running <em>ahead</em> purges too early, so the daily check compares how far the wall clock moved
+    /// since the last completed check of this process with how far the monotonic clock did (which counts sleep and
+    /// hibernation too). Ahead by more than <see cref="ClockJumpTolerance"/>, it purges nothing, logs, and keeps
+    /// comparing with that same last trusted check until the two agree again; the Collector's next start trusts the
+    /// clock afresh. A clock that is already ahead when the Collector starts cannot be told from the database, which
+    /// holds nothing later than the clock: that case is not covered.</item>
+    /// <item>A clock running <em>behind</em> only moves the cutoff earlier, which never purges early; a check behind
+    /// the latest change recorded therefore still runs and logs once. Skipping it would stall expiry for good after a
+    /// single write stamped by a clock that ran ahead and was put right.</item>
+    /// </list>
+    /// <para>
+    /// The startup check (<paramref name="force"/>) has no earlier check of its own process to compare with. Rows are
+    /// purged at most <see cref="ExpiryBatchSize"/> to a transaction, so live capture gets the database between them.
+    /// A clock set back behind the previous check does not hold the daily check up until it gets there again.
+    /// </para>
+    /// </summary>
+    /// <param name="force">Run whatever the daily cadence says: the startup check.</param>
     public int CheckExpired(bool force = false)
     {
         lock (_maintenanceGate)
         {
             if (_disposed) return 0;
             var now = UtcTimestamp.Truncate(_clock.UtcNow);
-            if (!force && _lastCheck is { } last && now - last < TimeSpan.FromDays(1)) return 0;
-            var purgedIds = _database.RunInTransaction(tx =>
+            var elapsed = _clock.Elapsed;
+            if (!force && _lastCheck is { } last && now >= last && now - last < TimeSpan.FromDays(1)) return 0;
+            if (!force && _anchor is { } anchor && now - (anchor.Wall + (elapsed - anchor.Elapsed)) > ClockJumpTolerance)
             {
-                using var command = _database.CreateCommand(); command.Transaction = tx;
-                command.CommandText = "SELECT retention_days FROM history_retention_settings WHERE id=1;";
-                var days = Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
-                if (days == 0) return new List<string>();
-                command.CommandText = "SELECT run_id FROM mentor_runs WHERE soft_deleted=1 AND deleted_at_utc <= $cutoff ORDER BY run_id;";
-                command.Parameters.AddWithValue("$cutoff", UtcTimestamp.ToText(now - TimeSpan.FromDays(days)));
-                var ids = new List<string>(); using (var reader = command.ExecuteReader())
-                    while (reader.Read()) ids.Add(reader.GetString(0));
-                var repository = new Repositories.RunRepository(_database);
-                var runs = ids.Select(id =>
+                _logger?.Invoke()?.Write(LogLevel.Warn, "storage", "history_retention_clock_jumped", new Dictionary<string, object?>
                 {
-                    _database.YieldToLiveCapture();
-                    return repository.GetInternal(id, tx)!;
-                }).ToArray();
-                Purge(runs, tx); return ids;
-            });
-            if (purgedIds.Count > 0) _onPurged?.Invoke(purgedIds);
+                    ["now_utc"] = UtcTimestamp.ToText(now),
+                    ["expected_utc"] = UtcTimestamp.ToText(UtcTimestamp.Truncate(anchor.Wall + (elapsed - anchor.Elapsed))),
+                });
+                _lastCheck = now;
+                return 0;
+            }
+
+            if (!_behindLogged && LatestRecordedChange() is { } latest && now < latest)
+            {
+                _behindLogged = true;
+                _logger?.Invoke()?.Write(LogLevel.Warn, "storage", "history_retention_clock_behind", new Dictionary<string, object?>
+                {
+                    ["now_utc"] = UtcTimestamp.ToText(now),
+                    ["latest_change_utc"] = UtcTimestamp.ToText(latest),
+                });
+            }
+
+            var purged = 0;
+            List<string> batch;
+            do
+            {
+                batch = PurgeExpiredBatch(now);
+                if (batch.Count > 0) _onPurged?.Invoke(batch);
+                purged += batch.Count;
+            }
+            while (batch.Count == ExpiryBatchSize);
             _lastCheck = now;
-            return purgedIds.Count;
+            _anchor = (now, elapsed);
+            return purged;
         }
     }
+
+    /// <summary>
+    /// The latest change time this software stamped on a record. <c>created_at_utc</c> is left out: an import
+    /// carries the source file's own value, which may lie anywhere.
+    /// </summary>
+    private DateTimeOffset? LatestRecordedChange() => _database.Read(_ =>
+    {
+        using var command = _database.CreateCommand();
+        command.CommandText = "SELECT MAX(updated_at_utc) FROM mentor_runs;";
+        return UtcTimestamp.TryParse(command.ExecuteScalar() as string, out var latest) ? latest : (DateTimeOffset?)null;
+    });
+
+    /// <summary>Purges, in one transaction, up to <see cref="ExpiryBatchSize"/> rows expired at <paramref name="now"/>.</summary>
+    private List<string> PurgeExpiredBatch(DateTimeOffset now) => _database.RunInTransaction(tx =>
+    {
+        using var command = _database.CreateCommand(); command.Transaction = tx;
+        command.CommandText = "SELECT retention_days FROM history_retention_settings WHERE id=1;";
+        var days = Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        if (days == 0) return new List<string>();
+        command.CommandText = "SELECT run_id FROM mentor_runs WHERE soft_deleted=1 AND deleted_at_utc <= $cutoff " +
+            "ORDER BY run_id LIMIT $limit;";
+        command.Parameters.AddWithValue("$cutoff", UtcTimestamp.ToText(now - TimeSpan.FromDays(days)));
+        command.Parameters.AddWithValue("$limit", ExpiryBatchSize);
+        var ids = new List<string>(); using (var reader = command.ExecuteReader())
+            while (reader.Read()) ids.Add(reader.GetString(0));
+        var repository = new Repositories.RunRepository(_database);
+        var runs = ids.Select(id =>
+        {
+            _database.YieldToLiveCapture();
+            return repository.GetInternal(id, tx)!;
+        }).ToArray();
+        Purge(runs, tx); return ids;
+    });
 
     public void StartDailyChecks(Action<Exception> onFailure, Action<int>? onPurged = null)
     {

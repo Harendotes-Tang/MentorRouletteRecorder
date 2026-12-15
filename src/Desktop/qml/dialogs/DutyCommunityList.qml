@@ -630,6 +630,7 @@ ColumnLayout {
                 objectName: "dutyCommunityBulkExport"
                 compact: true
                 visible: !pane.store.remote
+                enabled: !pane.store.deleting
                 iconName: "file-down"
                 text: qsTr("导出")
                 onClicked: pane.store.exportRows(pane.store.checkedIds)
@@ -638,6 +639,7 @@ ColumnLayout {
                 objectName: "dutyCommunityBulkSubmit"
                 compact: true
                 visible: !pane.store.remote
+                enabled: !pane.store.deleting
                 iconName: "send"
                 text: qsTr("投稿")
                 onClicked: pane.store.submitRows(pane.store.checkedIds)

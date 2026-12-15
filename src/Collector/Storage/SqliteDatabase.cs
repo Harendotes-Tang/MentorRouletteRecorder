@@ -24,7 +24,15 @@ public sealed class SqliteDatabase : IDisposable
     private readonly object _gate = new();
     // Snapshots share the writer's hints. Only the database can prove that a request was applied.
     internal RequestIdSpellings RequestIds { get; private init; } = new();
+    private RunIdSpellings RunIds { get; init; } = new();
+
     private bool _disposed;
+
+    /// <summary>Returns null when a UUID identifies several legacy records or tombstones.</summary>
+    internal string? StoredRunIdOrNull(string id) => RunIds.Resolve(this, id);
+
+    /// <summary>Refuse a targeted operation if the wire UUID has no unique primary-key spelling.</summary>
+    internal string StoredRunId(string id) => StoredRunIdOrNull(id) ?? throw CollectorException.NotFound(id);
 
     // Stopwatch timestamp of the moment a live-capture write began to wait for _gate; 0 while none waits.
     private long _liveCaptureWaitingSince;
@@ -349,6 +357,7 @@ public sealed class SqliteDatabase : IDisposable
             using var snapshot = new SqliteDatabase(_openReadOnly(Path), Path, SchemaVersion, _openReadOnly, zone)
             {
                 RequestIds = RequestIds,
+                RunIds = RunIds,
             };
             using var transaction = snapshot._connection.BeginTransaction(IsolationLevel.Serializable, deferred: true);
             var result = read(snapshot, transaction);
@@ -782,6 +791,13 @@ public sealed class SqliteDatabase : IDisposable
         line = Diagnostics.RotatingFileLogger.Sanitize(line);
         return line.Length > MaxIntegrityDetailLength ? line[..MaxIntegrityDetailLength] : line;
     }
+
+    /// <summary>
+    /// Where storage components that only hold the database report what they had to work around, such as a
+    /// correction whose audit row cannot be read. The host points it at its log once the log exists; nothing is
+    /// logged while it is null.
+    /// </summary>
+    internal Func<Diagnostics.RotatingFileLogger?>? DiagnosticLog { get; set; }
 
     /// <summary>Runs a read-only <paramref name="work"/> serialised against writers.</summary>
     /// <typeparam name="T">Result type.</typeparam>

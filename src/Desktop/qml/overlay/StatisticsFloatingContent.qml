@@ -11,6 +11,8 @@ ColumnLayout {
     required property var ov
     required property var community
     signal dutyCommunityRequested()
+    // The notes loader stays active while collapsed. Its QObject reference clears on unload.
+    property OverlayDutyNotesModule notesModule: null
 
     readonly property var dutyNotesDuty: ov.entered && ov.run && community ? community.service.dutyIdentity(ov.run) : null
     readonly property string dutyNotesRunKey: ov.run && dutyNotesDuty
@@ -99,6 +101,8 @@ ColumnLayout {
     Component {
         id: dutyNotesModule
         OverlayDutyNotesModule {
+            id: notes
+            Component.onCompleted: content.notesModule = notes
             community: content.community
             duty: content.dutyNotesDuty
             selectedStage: content.dutyNotesPhase

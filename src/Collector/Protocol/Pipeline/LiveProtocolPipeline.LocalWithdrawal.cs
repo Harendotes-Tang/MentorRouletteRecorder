@@ -144,10 +144,9 @@ public sealed partial class LiveProtocolPipeline
             }
         }
 
-        if (ReloadedSelect() is { } select)
-        {
-            ReselectAfterProfileChange(select);
-        }
+        // A catalogue that cannot be re-read leaves the selector in force, which refuses the withdrawn id all the same:
+        // calibration is re-armed either way (review 2026-12-14, item 41).
+        ReselectAfterProfileChange(ReloadedSelect() ?? _select);
 
         _calibration.RejectPopOpcode(opcode);
         NotifyCalibrationChanged();

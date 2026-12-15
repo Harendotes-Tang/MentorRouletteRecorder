@@ -17,6 +17,8 @@
 #include <utility>
 
 namespace {
+constexpr int kMaxRetentionDays = 36500;
+
 /// Keep only fields accepted by both creation and correction contracts; the
 /// edit form also carries catalogue-only display fields that cannot be sent.
 QJsonObject contractRunFields(const QJsonObject &fields)
@@ -95,6 +97,7 @@ HistoryController::HistoryController(IBackend *backend, QObject *parent)
     // The existing model borrows a raw backend pointer. Keep that borrow within
     // this workflow's backend lifetime, including independently owned models.
     connect(backend, &QObject::destroyed, this, [this] {
+        invalidateRetentionSettings();
         m_runs->setBackend(nullptr);
         cancelCheckAll();
     });
@@ -105,6 +108,7 @@ HistoryController::HistoryController(IBackend *backend, QObject *parent)
     connect(DisplayTimeZone::notifier(), &DisplayTimeZone::changed, this, &HistoryController::rebaseFilterDays);
     connect(backend, &IBackend::connectionChanged, this, [this] {
         invalidateResultRequests();
+        invalidateRetentionSettings();
         cancelCheckAll();
         if (m_regionPreviewLoading)
             clearRegionMigrationPreview();
@@ -131,6 +135,8 @@ void HistoryController::invalidateResultRequests()
 void HistoryController::invalidateDatabaseScope()
 {
     invalidateResultRequests();
+    invalidateRetentionSettings();
+    refreshRetentionSettings();
     m_unansweredCorrection = {};
     m_unansweredBatch = {};
     clearSelection();
@@ -870,6 +876,18 @@ void HistoryController::sendCheckedBatch(const QString &action, int profileId, c
         });
 }
 
+void HistoryController::invalidateRetentionSettings()
+{
+    // Both a pending read and a pending save belong to the previous connection.
+    ++m_retentionGeneration;
+    if (!retentionLoaded() && !m_retentionSaving && m_retentionFeedback.isEmpty())
+        return;
+    m_retentionDays = -1;
+    m_retentionSaving = false;
+    m_retentionFeedback.clear();
+    Q_EMIT retentionChanged();
+}
+
 void HistoryController::refreshRetentionSettings()
 {
     if (!m_backend || !m_backend->isConnected() || m_retentionSaving)
@@ -881,9 +899,9 @@ void HistoryController::refreshRetentionSettings()
                                                            const QString &, const QString &message) {
             if (generation != m_retentionGeneration)
                 return;
-            m_retentionLoaded = true;
-            if (ok) {
-                m_retentionDays = payload.value(QStringLiteral("retention_days")).toInt();
+            const int days = QJsonValue::fromVariant(payload.value(QStringLiteral("retention_days"))).toInt(-1);
+            if (ok && days >= 0 && days <= kMaxRetentionDays) {
+                m_retentionDays = days;
                 m_retentionFeedback.clear();
             } else {
                 m_retentionDays = -1;
@@ -897,25 +915,28 @@ void HistoryController::refreshRetentionSettings()
 
 void HistoryController::updateRetentionSettings(int days)
 {
-    if (!m_backend || !m_backend->isConnected() || m_retentionSaving)
+    if (!m_backend || !m_backend->isConnected() || !retentionLoaded() || m_retentionSaving)
         return;
-    if (days < 0 || days > 36500) {
+    if (days < 0 || days > kMaxRetentionDays) {
         m_retentionFeedback = [] { return tr("请输入 1–36500 天，或选择永不自动清理。"); };
         Q_EMIT retentionChanged();
         return;
     }
-    ++m_retentionGeneration;
+    const quint64 generation = ++m_retentionGeneration;
     m_retentionSaving = true;
     m_retentionFeedback.clear();
     Q_EMIT retentionChanged();
+    if (generation != m_retentionGeneration)
+        return;
     BackendReply *saveReply = m_backend->updateHistoryRetentionSettings(days);
     const QPointer<BackendReply> saveGuard(saveReply);
-    saveReply->whenDone(this, [this, days, saveGuard](bool ok, const QVariantMap &payload,
-                                                     const QString &code, const QString &message) {
+    saveReply->whenDone(this, [this, generation, days, saveGuard](bool ok, const QVariantMap &payload,
+                                                                 const QString &code, const QString &message) {
+            if (generation != m_retentionGeneration)
+                return;
             m_retentionSaving = false;
             if (ok) {
                 m_retentionDays = payload.value(QStringLiteral("retention_days"), days).toInt();
-                m_retentionLoaded = true;
                 m_retentionFeedback = [] { return tr("已保存删除记录的保留期。"); };
             } else {
                 m_retentionFeedback = message.isEmpty() ? LiveText::verbatim(code)
@@ -940,8 +961,7 @@ void HistoryController::sendRunMutation(const QString &kind, const QString &runI
         if (contextGeneration != m_resultRequestContextGeneration)
             return;
         if (!ok) {
-            Q_EMIT mutationFailed(code, message, kind, runId, sent && sent->neverSent());
-            Q_EMIT toastRequested(message.isEmpty() ? code : message);
+            reportMutationFailure(code, message, kind, runId, sent && sent->neverSent());
             return;
         }
         adoptRunMutation(kind, payload, keepSelection);
@@ -962,11 +982,32 @@ void HistoryController::adoptRunMutation(const QString &kind, const QVariantMap 
         loadRevisionsForSelection();
     }
 
+    announceMutation(kind, payload);
+
+    if (!keepSelection && stillSelected)
+        clearSelection();
+    Q_EMIT refreshRequested();
+}
+
+void HistoryController::reportMutationFailure(const QString &code, const QString &message,
+                                              const QString &kind, const QString &runId, bool neverSent)
+{
+    Q_EMIT mutationFailed(code, message, kind, runId, neverSent);
+    Q_EMIT toastRequested(message.isEmpty() ? code : message);
+}
+
+void HistoryController::announceMutation(const QString &kind, const QVariantMap &payload)
+{
     Q_EMIT mutationSucceeded(kind, payload.value(QStringLiteral("run_id")).toString(),
                              payload.value(QStringLiteral("revision")).toInt(),
                              payload.value(QStringLiteral("audit_event_id")).toString());
 
-    if (kind == QLatin1String("correct")) {
+    if (kind == QLatin1String("create")) {
+        Q_EMIT toastRequested(tr("已创建手动记录 %1 · 修订 %2 · 统计已重算")
+                      .arg(payload.value(QStringLiteral("run_id")).toString().left(8),
+                           QString::number(
+                               payload.value(QStringLiteral("revision")).toInt())));
+    } else if (kind == QLatin1String("correct")) {
         Q_EMIT toastRequested(tr("已保存 %1 修订 %2 · 统计已重算")
                       .arg(payload.value(QStringLiteral("run_id")).toString().left(8),
                            QString::number(
@@ -988,10 +1029,6 @@ void HistoryController::adoptRunMutation(const QString &kind, const QVariantMap 
         Q_EMIT toastRequested(tr("已补录职业 · 修订 %1")
                       .arg(payload.value(QStringLiteral("revision")).toInt()));
     }
-
-    if (!keepSelection && stillSelected)
-        clearSelection();
-    Q_EMIT refreshRequested();
 }
 
 void HistoryController::createManualRun(const QVariantMap &fields, const QString &reason)
@@ -1026,19 +1063,11 @@ void HistoryController::createManualRun(const QVariantMap &fields, const QString
                                                  const QString &code, const QString &message) {
             settle(m_unansweredCreate, requestId, ok, code);
             if (!ok) {
-                Q_EMIT mutationFailed(code, message, QStringLiteral("create"), QString(),
+                reportMutationFailure(code, message, QStringLiteral("create"), QString(),
                                       sent && sent->neverSent());
-                Q_EMIT toastRequested(message.isEmpty() ? code : message);
                 return;
             }
-            Q_EMIT mutationSucceeded(
-                QStringLiteral("create"), payload.value(QStringLiteral("run_id")).toString(),
-                payload.value(QStringLiteral("revision")).toInt(),
-                payload.value(QStringLiteral("audit_event_id")).toString());
-            Q_EMIT toastRequested(tr("已创建手动记录 %1 · 修订 %2 · 统计已重算")
-                          .arg(payload.value(QStringLiteral("run_id")).toString().left(8),
-                               QString::number(
-                                   payload.value(QStringLiteral("revision")).toInt())));
+            announceMutation(QStringLiteral("create"), payload);
             Q_EMIT refreshRequested();
         });
 }
@@ -1217,8 +1246,7 @@ void HistoryController::sendResultCorrection(const QString &runId, int expectedR
                                                    jobId);
             return;
         }
-        Q_EMIT mutationFailed(code, message, kind, runId, sent && sent->neverSent());
-        Q_EMIT toastRequested(message.isEmpty() ? code : message);
+        reportMutationFailure(code, message, kind, runId, sent && sent->neverSent());
     });
 }
 
@@ -1243,8 +1271,7 @@ void HistoryController::retryResultCorrectionWithFreshRevision(const QString &ru
             if (contextGeneration != m_resultRequestContextGeneration)
                 return;
             if (!ok) {
-                Q_EMIT mutationFailed(code, message, kind, runId);
-                Q_EMIT toastRequested(message.isEmpty() ? code : message);
+                reportMutationFailure(code, message, kind, runId);
                 return;
             }
             const QString reopen =
@@ -1274,8 +1301,7 @@ void HistoryController::retryResultCorrectionWithFreshRevision(const QString &ru
                 Q_EMIT runRevisionChanged(runId, newest);
                 if (contextGeneration != m_resultRequestContextGeneration)
                     return;
-                Q_EMIT mutationFailed(QStringLiteral("ERR_REVISION_CONFLICT"), reopen, kind, runId);
-                Q_EMIT toastRequested(reopen);
+                reportMutationFailure(QStringLiteral("ERR_REVISION_CONFLICT"), reopen, kind, runId);
                 return;
             }
             // Publish the observed revision for read-only projections. Forms
@@ -1290,8 +1316,7 @@ void HistoryController::retryResultCorrectionWithFreshRevision(const QString &ru
                 const QString text = result.isEmpty()
                     ? tr("这条记录的职业刚刚已在别处修改过，本次没有改动。请重新打开记录后再决定。")
                     : tr("这条记录的结果刚刚已在别处确认过，本次没有改动。请查看当前记录后再决定。");
-                Q_EMIT mutationFailed(QStringLiteral("ERR_REVISION_CONFLICT"), text, kind, runId);
-                Q_EMIT toastRequested(text);
+                reportMutationFailure(QStringLiteral("ERR_REVISION_CONFLICT"), text, kind, runId);
                 return;
             }
             sendResultCorrection(runId, newest, result, reason, jobId, /*allowRetry=*/false);

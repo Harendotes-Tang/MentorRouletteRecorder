@@ -1,9 +1,11 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import MentorRecorder 1.0
 
 // 迷你条: the goal progress on one line (crest, figure, bar, percentage) and,
-// during a run, the duty and its time on a second one. The whole bar is the
+// during a run, the duty and its time, then one optional pinned macro. The bar is the
 // drag handle. The prototype's 2 px pace line along the bottom edge is not
 // drawn (owner, 2026-10-28): the time against the average stays in the full
 // float's 副本用时 module.
@@ -12,12 +14,32 @@ Item {
 
     required property var ov
     required property var controller
+    required property var community
+    required property var pinnedItems
+    required property var reminders
+    required property string reminderStage
+    onReminderStageChanged: reminderViewport.rewind()
+    readonly property string pinSequence: pinnedItems.map(entry => entry.row.content.id).join("/")
+    property int pinIndex: 0
+    onPinSequenceChanged: pinIndex = 0
+    readonly property var macro: pinnedItems[pinIndex]?.row.content ?? null
+    readonly property string copyKey: macro ? macro.id + "macro" : ""
+    readonly property string copyError: macro && community?.copyFailure?.key === copyKey
+        ? community.copyFailure.message : ""
     property bool movingEnabled: true
     property bool secondaryActionsEnabled: true
     readonly property bool compactProgress: width < 270
     signal lockRequested()
     signal expandRequested()
     signal moveRequested()
+
+    component MacroStep: AppButton {
+        visible: !root.controller.locked && root.pinnedItems.length > 1
+        compact: true
+        variant: "ghost"
+        implicitWidth: 24
+        Accessible.name: tip
+    }
 
     implicitHeight: column.implicitHeight + 6 + 6
 
@@ -200,6 +222,117 @@ Item {
             }
             HoverHandler { id: runHover }
             OverlayToolTip { clearOf: root; visible: runHover.hovered; text: root.ov.runTip + "\n" + root.ov.timeTip }
+        }
+
+        // Move by whole lines, so neither the first nor the last line is cut in half.
+        Item {
+            id: reminderViewport
+            objectName: "floatingMiniReminders"
+            visible: root.reminders.length > 0
+            Layout.fillWidth: true
+            Layout.rightMargin: 4
+            Layout.topMargin: 4
+            implicitHeight: Math.min(2, reminderBody.lineCount) * reminderBody.lineHeight
+            clip: true
+            property int firstLine: 0
+            function rewind() {
+                firstLine = 0
+                if (advance.running) advance.restart()
+            }
+
+            Text {
+                id: reminderBody
+                objectName: "floatingMiniReminderText"
+                width: parent.width
+                font.pixelSize: Theme.fs(12)
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Math.ceil(Theme.fs(20))
+                wrapMode: Text.Wrap
+                color: Theme.textPrimary
+                // reminderText escapes each player's text before inserting local status icons.
+                text: root.reminders.map(note => // markup: escaped reminders and local status icons
+                    root.community.reminderText(note, note.body, font.pixelSize, true, true)).join("<br>")
+                textFormat: Text.StyledText
+                onTextChanged: reminderViewport.rewind()
+                onWidthChanged: reminderViewport.rewind()
+                y: -reminderViewport.firstLine * lineHeight
+                Behavior on y {
+                    enabled: Theme.motion && reminderViewport.firstLine > 0
+                    NumberAnimation { duration: Theme.motionSlow; easing.type: Easing.InOutSine }
+                }
+            }
+            HoverHandler { id: reminderHover; enabled: !root.controller.locked }
+            Timer {
+                id: advance
+                interval: 4000
+                repeat: true
+                running: reminderViewport.visible && root.Window.window?.visible === true
+                    && reminderBody.lineCount > 2 && (!reminderHover.hovered || root.controller.locked)
+                onTriggered: {
+                    const next = reminderViewport.firstLine + 2
+                    reminderViewport.firstLine = next < reminderBody.lineCount ? next : 0
+                }
+            }
+        }
+
+        RowLayout {
+            visible: !!root.macro
+            enabled: !root.controller.locked && root.secondaryActionsEnabled
+            Layout.fillWidth: true
+            Layout.rightMargin: 4
+            Layout.topMargin: 4
+            spacing: 4
+
+            MacroStep {
+                objectName: "floatingMiniMacroPrevious"
+                enabled: root.pinIndex > 0
+                iconName: "chevron-left"
+                tip: qsTr("上一个置顶宏")
+                onClicked: --root.pinIndex
+            }
+            Text {
+                objectName: "floatingMiniMacroTitle"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: root.macro ? root.macro.title : ""
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: Theme.textPrimary
+                font.pixelSize: Theme.fs(12)
+                font.weight: Font.DemiBold
+                ElideTip { floating: true }
+            }
+            MacroStep {
+                objectName: "floatingMiniMacroNext"
+                enabled: root.pinIndex + 1 < root.pinnedItems.length
+                iconName: "chevron-right"
+                tip: qsTr("下一个置顶宏")
+                onClicked: ++root.pinIndex
+            }
+            AppButton {
+                objectName: "floatingMiniMacroCopy"
+                readonly property bool copied: !!root.macro && root.community?.copiedKey === root.copyKey
+                variant: enabled ? "secondary" : "ghost"
+                compact: true
+                text: copied ? qsTr("已复制") : qsTr("复制")
+                iconName: copied ? "check" : "copy"
+                // A phase change can replace the selected macro between press and release.
+                property string pressedKey: ""
+                onPressed: pressedKey = root.copyKey
+                onClicked: if (root.macro && pressedKey === root.copyKey)
+                    root.community.copyLocalMacro(root.macro.id)
+            }
+        }
+        Text {
+            objectName: "floatingMiniMacroError"
+            visible: root.copyError.length > 0
+            Layout.fillWidth: true
+            text: root.copyError
+            textFormat: Text.PlainText
+            color: Theme.red
+            font.pixelSize: Theme.fs(11)
+            elide: Text.ElideRight
+            ElideTip { floating: true }
         }
     }
 }

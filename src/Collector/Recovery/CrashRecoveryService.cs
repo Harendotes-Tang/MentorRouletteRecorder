@@ -1,3 +1,7 @@
+using System.Runtime.ExceptionServices;
+using System.Text.Json;
+using MentorRecorder.Collector.Contracts.Errors;
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Domain.Time;
@@ -5,6 +9,7 @@ using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Domain.Events;
 using MentorRecorder.Collector.Storage.Mutations;
 using MentorRecorder.Collector.Storage;
+using Microsoft.Data.Sqlite;
 
 namespace MentorRecorder.Collector.Recovery;
 
@@ -46,15 +51,22 @@ public sealed record CrashRecoveryReport(
 /// through <c>CorrectRun</c> with a reason, can turn it into <c>COMPLETED</c>.
 /// The <c>PROCESS_RESTART</c> event carries a stable <c>event_key</c>, so restarting twice
 /// over the same run cannot append the marker twice.
+///
+/// Each run is repaired inside a savepoint of its own: a run whose repair fails is left exactly as it
+/// was and logged, the others are still repaired, and the next launch tries it again (review 2026-12-14
+/// item 7). A player's correction whose audit row cannot be read protects every field of its run.
 /// </summary>
 public static class CrashRecoveryService
 {
     /// <summary>Event type written to the run trail.</summary>
     public const string EventType = "PROCESS_RESTART";
 
+    private const string RunSavepoint = "crash_recovery_run";
+
     /// <summary>Runs the recovery pass and publishes one live event per recovered run.</summary>
     /// <param name="host">Host whose database and event bus to use.</param>
-    public static CrashRecoveryReport Run(CollectorHost host)
+    /// <param name="logger">Where a run whose repair failed is reported; nothing is logged when null.</param>
+    public static CrashRecoveryReport Run(CollectorHost host, RotatingFileLogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(host);
 
@@ -63,51 +75,38 @@ public static class CrashRecoveryService
         var repairedEarlier = new List<MentorRun>();
         var flaggedEarlier = new List<MentorRun>();
         var retimedEarlier = new List<MentorRun>();
-        var protection = new ManualRunFieldProtection(host.Database);
+        var protection = new ManualRunFieldProtection(host.Database, logger);
 
         var closedSessions = host.Database.RunInTransaction(tx =>
         {
-            foreach (var run in host.Runs.FindOpenRunsFromOtherSessions(host.CaptureSessionId, tx))
+            var leftInFlight = new List<MentorRun>();
+            foreach (var runId in host.Runs.FindOpenRunIdsFromOtherSessions(host.CaptureSessionId, tx))
             {
-                if (host.Events.ExistsByKey(RestartKey(run), tx))
+                RepairOne(tx, runId, logger, () =>
                 {
-                    continue;
-                }
-
-                var repaired = protection.SettleAfterRestart(run, now, tx) with { Revision = run.Revision + 1 };
-
-                host.Runs.Update(repaired, run.Revision, tx);
-                host.Revisions.Append(
-                    new RunRevision
+                    if (host.Runs.GetInternal(runId, tx) is not { } run)
                     {
-                        RevisionId = Guid.NewGuid().ToString("D"),
-                        RunId = repaired.RunId,
-                        Revision = repaired.Revision,
-                        ChangedAtUtc = now,
-                        ChangeKind = ChangeKind.Correct,
-                        Actor = RevisionActor.System,
+                        return;
+                    }
 
-                        // A system revision still carries a reason: the audit timeline in the
-                        // UI must be able to say why a row changed without the user guessing.
-                        Reason = (repaired.Result, repaired.PendingReview) switch
-                        {
-                            (RunResult.Interrupted, true) => "程序重启时发现未完结记录，已记为中断并标记待复核。",
-                            (RunResult.CancelledBeforeEntry, true) =>
-                                "程序重启时发现未完结记录，它尚未进入副本，已记为进本前取消并标记待复核。",
-                            _ => "程序重启时发现未完结记录，已保留人工决定并处理未保护的结束字段。",
-                        },
-                        RequestId = null,
-                        Changes = Changes(run, repaired),
-                    },
-                    tx);
+                    if (!host.Events.ExistsByKey(RestartKey(run), tx))
+                    {
+                        run = CloseOpenRun(host, protection, run, now, tx);
+                        recovered.Add(run);
+                    }
 
-                AppendRestartEvent(host, repaired, now, tx);
-                recovered.Add(repaired);
+                    // A protected end time may still be null after recovery. Keep the same
+                    // second repair pass without re-reading rows that just failed to load.
+                    if (RunMutationRules.ReadsAsInFlight(run))
+                    {
+                        leftInFlight.Add(run);
+                    }
+                });
             }
 
-            repairedEarlier.AddRange(RepairNeverEnteredRuns(host, protection, now, tx));
-            retimedEarlier.AddRange(RepairEndedBeforeMatchedRuns(host, protection, now, tx));
-            flaggedEarlier.AddRange(FlagRunsLeftInFlight(host, now, tx));
+            repairedEarlier.AddRange(RepairNeverEnteredRuns(host, protection, now, tx, logger));
+            retimedEarlier.AddRange(RepairEndedBeforeMatchedRuns(host, protection, now, tx, logger));
+            flaggedEarlier.AddRange(FlagRunsLeftInFlight(host, leftInFlight, now, tx, logger));
             return host.Sessions.CloseAllOpen(host.CaptureSessionId, now, CaptureEndReason.Unknown, tx);
         });
 
@@ -139,6 +138,53 @@ public static class CrashRecoveryService
     }
 
     /// <summary>
+    /// Closes one run a previous process left open, unless the player's revisions protect its fields, and marks
+    /// it with the restart event so no later pass takes it up again.
+    /// </summary>
+    /// <param name="host">Host whose database to use.</param>
+    /// <param name="protection">Manual field protection, shared with the recovery pass.</param>
+    /// <param name="run">The open run, as read in <paramref name="transaction"/>.</param>
+    /// <param name="now">Discovery time.</param>
+    /// <param name="transaction">Enclosing transaction.</param>
+    private static MentorRun CloseOpenRun(
+        CollectorHost host,
+        ManualRunFieldProtection protection,
+        MentorRun run,
+        DateTimeOffset now,
+        SqliteTransaction transaction)
+    {
+        var repaired = protection.SettleAfterRestart(run, now, transaction) with { Revision = run.Revision + 1 };
+
+        host.Runs.Update(repaired, run.Revision, transaction);
+        host.Revisions.Append(
+            new RunRevision
+            {
+                RevisionId = Guid.NewGuid().ToString("D"),
+                RunId = repaired.RunId,
+                Revision = repaired.Revision,
+                ChangedAtUtc = now,
+                ChangeKind = ChangeKind.Correct,
+                Actor = RevisionActor.System,
+
+                // A system revision still carries a reason: the audit timeline in the
+                // UI must be able to say why a row changed without the user guessing.
+                Reason = (repaired.Result, repaired.PendingReview) switch
+                {
+                    (RunResult.Interrupted, true) => "程序重启时发现未完结记录，已记为中断并标记待复核。",
+                    (RunResult.CancelledBeforeEntry, true) =>
+                        "程序重启时发现未完结记录，它尚未进入副本，已记为进本前取消并标记待复核。",
+                    _ => "程序重启时发现未完结记录，已保留人工决定并处理未保护的结束字段。",
+                },
+                RequestId = null,
+                Changes = Changes(run, repaired),
+            },
+            transaction);
+
+        AppendRestartEvent(host, repaired, now, transaction);
+        return repaired;
+    }
+
+    /// <summary>
     /// Puts right the closed automatic runs that never entered a duty yet carry a result other than
     /// <c>CANCELLED_BEFORE_ENTRY</c>: what crash recovery and a profile lost mid-match wrote before
     /// audit 2026-10-03 (ODp-3, OG-5). Skip rows whose entry time was deliberately cleared or whose
@@ -148,11 +194,13 @@ public static class CrashRecoveryService
     /// <param name="protection">Manual field protection, shared with the recovery pass.</param>
     /// <param name="now">Discovery time.</param>
     /// <param name="transaction">Enclosing transaction.</param>
+    /// <param name="logger">Where a run whose repair failed is reported.</param>
     private static List<MentorRun> RepairNeverEnteredRuns(
         CollectorHost host,
         ManualRunFieldProtection protection,
         DateTimeOffset now,
-        Microsoft.Data.Sqlite.SqliteTransaction transaction)
+        SqliteTransaction transaction,
+        RotatingFileLogger? logger)
     {
         var runIds = FindClosedAutomaticRunsWithoutEntryTime(host, "result IN ($interrupted, $unknown)", transaction,
             ("$interrupted", EnumWire<RunResult>.Format(RunResult.Interrupted)),
@@ -161,34 +209,37 @@ public static class CrashRecoveryService
         var repairedRuns = new List<MentorRun>();
         foreach (var runId in runIds)
         {
-            if (host.Runs.GetInternal(runId, transaction) is not { } run)
+            RepairOne(transaction, runId, logger, () =>
             {
-                continue;
-            }
-
-            var repaired = protection.SettleAfterRestart(run, now, transaction) with { Revision = run.Revision + 1 };
-            if (repaired.Result != RunResult.CancelledBeforeEntry)
-            {
-                continue;
-            }
-
-            host.Runs.Update(repaired, run.Revision, transaction);
-            host.Revisions.Append(
-                new RunRevision
+                if (host.Runs.GetInternal(runId, transaction) is not { } run)
                 {
-                    RevisionId = Guid.NewGuid().ToString("D"),
-                    RunId = repaired.RunId,
-                    Revision = repaired.Revision,
-                    ChangedAtUtc = now,
-                    ChangeKind = ChangeKind.Correct,
-                    Actor = RevisionActor.System,
-                    Reason = "这条记录尚未进入副本，早期版本却记为中断或结局未知，因而无法确认或补充说明；" +
-                        "现改记为进本前取消并标记待复核。",
-                    RequestId = null,
-                    Changes = Changes(run, repaired),
-                },
-                transaction);
-            repairedRuns.Add(repaired);
+                    return;
+                }
+
+                var repaired = protection.SettleAfterRestart(run, now, transaction) with { Revision = run.Revision + 1 };
+                if (repaired.Result != RunResult.CancelledBeforeEntry)
+                {
+                    return;
+                }
+
+                host.Runs.Update(repaired, run.Revision, transaction);
+                host.Revisions.Append(
+                    new RunRevision
+                    {
+                        RevisionId = Guid.NewGuid().ToString("D"),
+                        RunId = repaired.RunId,
+                        Revision = repaired.Revision,
+                        ChangedAtUtc = now,
+                        ChangeKind = ChangeKind.Correct,
+                        Actor = RevisionActor.System,
+                        Reason = "这条记录尚未进入副本，早期版本却记为中断或结局未知，因而无法确认或补充说明；" +
+                            "现改记为进本前取消并标记待复核。",
+                        RequestId = null,
+                        Changes = Changes(run, repaired),
+                    },
+                    transaction);
+                repairedRuns.Add(repaired);
+            });
         }
 
         return repairedRuns;
@@ -206,11 +257,13 @@ public static class CrashRecoveryService
     /// <param name="protection">Manual field protection, shared with the recovery pass.</param>
     /// <param name="now">Discovery time.</param>
     /// <param name="transaction">Enclosing transaction.</param>
+    /// <param name="logger">Where a run whose repair failed is reported.</param>
     private static List<MentorRun> RepairEndedBeforeMatchedRuns(
         CollectorHost host,
         ManualRunFieldProtection protection,
         DateTimeOffset now,
-        Microsoft.Data.Sqlite.SqliteTransaction transaction)
+        SqliteTransaction transaction,
+        RotatingFileLogger? logger)
     {
         // Both columns hold UtcTimestamp.Format text (fixed width, UTC), so text order is time order.
         var runIds = FindClosedAutomaticRunsWithoutEntryTime(host,
@@ -219,41 +272,44 @@ public static class CrashRecoveryService
         var repairedRuns = new List<MentorRun>();
         foreach (var runId in runIds)
         {
-            if (host.Runs.GetInternal(runId, transaction) is not { MatchedAtUtc: { } matched } run
-                || run.EndedAtUtc is not { } ended || matched <= ended)
+            RepairOne(transaction, runId, logger, () =>
             {
-                continue;
-            }
-
-            var repaired = protection.Merge(run, run with
-            {
-                EndedAtUtc = matched,
-                UpdatedAtUtc = now,
-            }, transaction) with { Revision = run.Revision + 1 };
-
-            // Field protection keeps a hand-corrected end time; then this row is not ours to change.
-            if (repaired.EndedAtUtc != matched || repaired.Result != run.Result)
-            {
-                continue;
-            }
-
-            host.Runs.Update(repaired, run.Revision, transaction);
-            host.Revisions.Append(
-                new RunRevision
+                if (host.Runs.GetInternal(runId, transaction) is not { MatchedAtUtc: { } matched } run
+                    || run.EndedAtUtc is not { } ended || matched <= ended)
                 {
-                    RevisionId = Guid.NewGuid().ToString("D"),
-                    RunId = repaired.RunId,
-                    Revision = repaired.Revision,
-                    ChangedAtUtc = now,
-                    ChangeKind = ChangeKind.Correct,
-                    Actor = RevisionActor.System,
-                    Reason = "这条记录尚未进入副本，早期版本在本机时钟回拨时把结束时间记得早于匹配时间，" +
-                        "因而无法确认或补充说明；现把结束时间改为匹配时间。",
-                    RequestId = null,
-                    Changes = Changes(run, repaired),
-                },
-                transaction);
-            repairedRuns.Add(repaired);
+                    return;
+                }
+
+                var repaired = protection.Merge(run, run with
+                {
+                    EndedAtUtc = matched,
+                    UpdatedAtUtc = now,
+                }, transaction) with { Revision = run.Revision + 1 };
+
+                // Field protection keeps a hand-corrected end time; then this row is not ours to change.
+                if (repaired.EndedAtUtc != matched || repaired.Result != run.Result)
+                {
+                    return;
+                }
+
+                host.Runs.Update(repaired, run.Revision, transaction);
+                host.Revisions.Append(
+                    new RunRevision
+                    {
+                        RevisionId = Guid.NewGuid().ToString("D"),
+                        RunId = repaired.RunId,
+                        Revision = repaired.Revision,
+                        ChangedAtUtc = now,
+                        ChangeKind = ChangeKind.Correct,
+                        Actor = RevisionActor.System,
+                        Reason = "这条记录尚未进入副本，早期版本在本机时钟回拨时把结束时间记得早于匹配时间，" +
+                            "因而无法确认或补充说明；现把结束时间改为匹配时间。",
+                        RequestId = null,
+                        Changes = Changes(run, repaired),
+                    },
+                    transaction);
+                repairedRuns.Add(repaired);
+            });
         }
 
         return repairedRuns;
@@ -270,7 +326,7 @@ public static class CrashRecoveryService
     private static List<string> FindClosedAutomaticRunsWithoutEntryTime(
         CollectorHost host,
         string condition,
-        Microsoft.Data.Sqlite.SqliteTransaction transaction,
+        SqliteTransaction transaction,
         params (string Name, string Value)[] parameters)
     {
         var runIds = new List<string>();
@@ -308,54 +364,92 @@ public static class CrashRecoveryService
     /// matches, so this runs once per run.
     /// </summary>
     /// <param name="host">Host whose database to use.</param>
+    /// <param name="runs">Open, restart-marked runs still outside the review list.</param>
     /// <param name="now">Discovery time.</param>
     /// <param name="transaction">Enclosing transaction.</param>
+    /// <param name="logger">Where a run whose repair failed is reported.</param>
     private static List<MentorRun> FlagRunsLeftInFlight(
         CollectorHost host,
+        IReadOnlyList<MentorRun> runs,
         DateTimeOffset now,
-        Microsoft.Data.Sqlite.SqliteTransaction transaction)
+        SqliteTransaction transaction,
+        RotatingFileLogger? logger)
     {
         var flagged = new List<MentorRun>();
-        foreach (var run in host.Runs.FindOpenRunsFromOtherSessions(host.CaptureSessionId, transaction))
+        foreach (var run in runs)
         {
-            if (!RunMutationRules.ReadsAsInFlight(run) || !host.Events.ExistsByKey(RestartKey(run), transaction))
+            RepairOne(transaction, run.RunId, logger, () =>
             {
-                continue;
-            }
-
-            var repaired = run with
-            {
-                PendingReview = true,
-                UpdatedAtUtc = now,
-                Revision = run.Revision + 1,
-            };
-            host.Runs.Update(repaired, run.Revision, transaction);
-            host.Revisions.Append(
-                new RunRevision
+                var repaired = run with
                 {
-                    RevisionId = Guid.NewGuid().ToString("D"),
-                    RunId = repaired.RunId,
-                    Revision = repaired.Revision,
-                    ChangedAtUtc = now,
-                    ChangeKind = ChangeKind.Correct,
-                    Actor = RevisionActor.System,
-                    Reason = "这条记录结果未知、没有结束时间，早期版本因此把它当作仍在进行：既不计入统计，" +
-                        "也不出现在待复核中，以后也不会再被收尾。现标记为待复核，其他内容保持不变，请补上实际结果或结束时间。",
-                    RequestId = null,
-                    Changes = Changes(run, repaired),
-                },
-                transaction);
-            flagged.Add(repaired);
+                    PendingReview = true,
+                    UpdatedAtUtc = now,
+                    Revision = run.Revision + 1,
+                };
+                host.Runs.Update(repaired, run.Revision, transaction);
+                host.Revisions.Append(
+                    new RunRevision
+                    {
+                        RevisionId = Guid.NewGuid().ToString("D"),
+                        RunId = repaired.RunId,
+                        Revision = repaired.Revision,
+                        ChangedAtUtc = now,
+                        ChangeKind = ChangeKind.Correct,
+                        Actor = RevisionActor.System,
+                        Reason = "这条记录结果未知、没有结束时间，早期版本因此把它当作仍在进行：既不计入统计，" +
+                            "也不出现在待复核中，以后也不会再被收尾。现标记为待复核，其他内容保持不变，请补上实际结果或结束时间。",
+                        RequestId = null,
+                        Changes = Changes(run, repaired),
+                    },
+                    transaction);
+                flagged.Add(repaired);
+            });
         }
 
         return flagged;
+    }
+
+    /// <summary>
+    /// Repairs one run inside a savepoint of the enclosing transaction. A run whose repair fails is put back as it
+    /// was and logged, and the pass goes on with the next run; the next launch tries it again. A failure the
+    /// savepoint cannot contain, such as one of the transaction itself, still fails the pass.
+    /// </summary>
+    /// <param name="transaction">Enclosing transaction.</param>
+    /// <param name="runId">The run being repaired, for the log.</param>
+    /// <param name="logger">Where a failed repair is reported.</param>
+    /// <param name="repair">Reads, writes and records one run.</param>
+    internal static void RepairOne(SqliteTransaction transaction, string runId, RotatingFileLogger? logger, Action repair)
+    {
+        transaction.Save(RunSavepoint);
+        try
+        {
+            repair();
+        }
+        catch (Exception ex) when (ex is CollectorException or RunRuleViolationException or SqliteException
+            or JsonException or FormatException or ArgumentException or InvalidOperationException)
+        {
+            logger?.WriteError("storage", "crash_recovery_run_failed", ex, "run_id=" + runId);
+            try
+            {
+                transaction.Rollback(RunSavepoint);
+            }
+            catch (Exception rollback) when (rollback is SqliteException or InvalidOperationException)
+            {
+                // SQLite has rolled the whole transaction back itself (SQLITE_FULL, an I/O error): the pass cannot go
+                // on. What it reports is why the run failed, not that the savepoint was gone.
+                logger?.WriteError("storage", "crash_recovery_rollback_failed", rollback, "run_id=" + runId);
+                ExceptionDispatchInfo.Capture(ex).Throw();
+            }
+        }
+
+        transaction.Release(RunSavepoint);
     }
 
     private static void AppendRestartEvent(
         CollectorHost host,
         MentorRun run,
         DateTimeOffset now,
-        Microsoft.Data.Sqlite.SqliteTransaction transaction)
+        SqliteTransaction transaction)
     {
         host.Events.Append(
             new RunEvent

@@ -39,6 +39,7 @@ public:
     using Status = QSettings::Status;
     static constexpr Status NoError = QSettings::NoError;
     static constexpr Status AccessError = QSettings::AccessError;
+    static constexpr Status FormatError = QSettings::FormatError;
 
     IsolatedSettings(const QString &requested, Format format, QObject *parent = nullptr)
         : m_settings(isolatedFilePath(format), IniFormat, parent)

@@ -218,23 +218,13 @@ function Invoke-OcrRuntimeProcess {
             $info.get_EnvironmentVariables().Remove($name)
         }
     }
-    $process = [System.Diagnostics.Process]::Start($info)
-    try {
-        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
-        $stderrTask = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(30000)) {
-            $process.Kill($true)
-            $process.WaitForExit()
-            throw '离线 OCR 验证超过 30 秒，进程已停止。'
-        }
-        $stdout = $stdoutTask.GetAwaiter().GetResult()
-        $stderr = $stderrTask.GetAwaiter().GetResult()
-        if ($process.ExitCode -ne 0) {
-            throw ("离线 OCR 验证失败 (exit {0}): {1}" -f $process.ExitCode, $stderr.Trim())
-        }
-        return [pscustomobject]@{ Stdout = $stdout; Stderr = $stderr }
+    # Bound pipe draining as well as process exit when a child inherits the output handles.
+    $result = Invoke-PackageVerificationProcess -StartInfo $info -TimeoutSeconds 30
+    if ($result.TimedOut) { throw '离线 OCR 验证超过 30 秒，进程已停止。' }
+    if ($result.ExitCode -ne 0) {
+        throw ("离线 OCR 验证失败 (exit {0}): {1}" -f $result.ExitCode, (Format-ProcessOutputExcerpt $result.Stderr))
     }
-    finally { $process.Dispose() }
+    return [pscustomobject]@{ Stdout = $result.Stdout; Stderr = $result.Stderr }
 }
 
 function Test-OcrRuntime {

@@ -34,6 +34,10 @@ public sealed class CollectorHost : IDisposable
     private readonly object _captureSettingsGate = new();
     private RotatingFileLogger _logger = RotatingFileLogger.Disabled;
     private bool _disposed;
+    private Task _captureStopped = Task.CompletedTask;
+
+    /// <summary>A parser still writing after the shutdown budget keeps the database and serve lease alive.</summary>
+    internal Task DatabaseClosed { get; private set; } = Task.CompletedTask;
 
     private CollectorHost(SqliteDatabase database, IClock clock, string captureSessionId)
     {
@@ -50,7 +54,9 @@ public sealed class CollectorHost : IDisposable
         Mutations = new RunMutationService(database, Settings, clock, onPurged: LiveEvents.ForgetRuns);
         Profiles = new CharacterProfileService(database, Settings, clock);
         Identities = new CharacterIdentityService(database, Settings, clock);
-        HistoryRetention = new HistoryRetentionService(database, clock, LiveEvents.ForgetRuns);
+        HistoryRetention = new HistoryRetentionService(database, clock, LiveEvents.ForgetRuns, () => _logger);
+        // Read at every write, so it follows _logger once BuildCaptureServices has set it.
+        database.DiagnosticLog = () => _logger;
         HistorySelections = new HistorySelectionStore(database);
         var communityRepository = new CommunityRepository(database);
         CommunityLibrary = new CommunityLibrary(communityRepository, Settings);
@@ -271,8 +277,19 @@ public sealed class CollectorHost : IDisposable
             ReclaimOodleTempCopies(path, logger);
             var host = new CollectorHost(database, effectiveClock, Guid.NewGuid().ToString("D"));
             host.Settings.EnsureDefaults();
-            ImportedHistoryMaintenance.Run(host);
-            host.Recovery = CrashRecoveryService.Run(host);
+            ImportedHistoryMaintenance.Run(host, logger);
+            try
+            {
+                host.Recovery = CrashRecoveryService.Run(host, logger);
+            }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+            {
+                // A run that cannot be repaired is skipped inside the pass; this is the pass itself failing.
+                // Runs a previous process left open stay open, and the next launch tries again (review
+                // 2026-12-14 item 7), as for the maintenance below.
+                logger?.WriteError("storage", "crash_recovery_failed", ex);
+            }
+
             try
             {
                 // Rows flagged under the pre-1.3.1 rule (every CorrectRun, confirmations included).
@@ -298,7 +315,8 @@ public sealed class CollectorHost : IDisposable
                 host.Settings,
                 updateClient,
                 Program.Version,
-                effectiveClock);
+                effectiveClock,
+                logger: () => host._logger);
             host.UpdateDownloads = new UpdateDownloadService(
                 host.Updates, updateClient, new UpdateDownloadFiles(dataDirectory), effectiveClock, () => host._logger);
 
@@ -624,8 +642,8 @@ public sealed class CollectorHost : IDisposable
         //
         // Every step is isolated so that one subsystem refusing to shut down cannot take the
         // next one's cleanup with it -- notably the database close, the capture lease and the
-        // capture source (review findings L-3, R-15). The first failure is the one reported,
-        // after everything else has been released.
+        // capture source (review findings L-3, R-15). On a parser timeout the caller still receives
+        // the failure within budget, but closing the database belongs to the last parser callback.
         Exception? failure;
         try
         {
@@ -634,13 +652,53 @@ public sealed class CollectorHost : IDisposable
         }
         finally
         {
-            Database.Dispose();
             _disposed = true;
+            if (_captureStopped.IsCompleted)
+                Database.Dispose();
+            else
+                DatabaseClosed = CloseAfterCaptureAsync();
         }
 
         if (failure is not null)
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
+
+    private void StopCapture()
+    {
+        if (Capture is null) return;
+        _captureStopped = Task.WhenAll(_captureStopped, Capture.DisposeForHostAsync());
+    }
+
+    private void FinishCapture(TimeSpan elapsed)
+    {
+        // Count updater waits against the same deadline. Reserve two seconds for close and exit.
+        var remaining = ParentProcessWatchdog.DefaultHardExitDelay - elapsed - TimeSpan.FromSeconds(2);
+        try
+        {
+            _captureStopped.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero)
+                .GetAwaiter().GetResult();
+        }
+        catch (TimeoutException ex) when (!_captureStopped.IsCompleted)
+        {
+            throw Capture.ReleaseTimedOut(ex);
+        }
+    }
+
+    private async Task CloseAfterCaptureAsync()
+    {
+        try
+        {
+            await _captureStopped.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
+        {
+            _logger.WriteError("shutdown", "capture_final_release_failed", ex);
+        }
+        finally
+        {
+            Database.Dispose();
         }
     }
 
@@ -651,12 +709,15 @@ public sealed class CollectorHost : IDisposable
         // removes the crash marker of a self-found Oodle signature set, and the Desktop and the
         // parent watchdog give the whole shutdown ten seconds (audit 2026-11-20, A2-1).
         // Non-blocking; the validation dispose below still waits for the round to finish.
+        var shutdown = Stopwatch.StartNew();
         yield return ("validation_stop", () => Validation?.Stop());
         yield return ("history_retention_dispose", HistoryRetention.Dispose);
         yield return ("history_selection_dispose", HistorySelections.Dispose);
 
-        // A download in flight is cancelled before anything it could claim into is torn down.
-        yield return ("shared_calibration_stop", () => LiveProtocol?.StopSharedCalibration());
+        // Block new claims immediately. Cancellation and parser teardown can both need the
+        // live pipeline gate; they share one deadline and both must finish before closing.
+        yield return ("shared_calibration_stop", () =>
+            _captureStopped = LiveProtocol?.StopSharedCalibrationAsync() ?? Task.CompletedTask);
         yield return ("community_library_dispose", CommunityLibrary.Dispose);
         yield return ("speech_dispose", () => Speech?.Dispose());
 
@@ -664,7 +725,7 @@ public sealed class CollectorHost : IDisposable
         // up their waits: once the round has released the capture lease, the automatic-recording
         // timer would otherwise start a live capture while the host is shutting down (re-review R1-1).
         yield return ("validation_dispose", () => Validation?.Dispose());
-        yield return ("capture_dispose", () => Capture?.Dispose());
+        yield return ("capture_dispose", StopCapture);
 
         // A download in flight is cancelled and its partial file removed; it writes nothing to the database,
         // but the process should not exit with a .part half-written.
@@ -673,6 +734,11 @@ public sealed class CollectorHost : IDisposable
         // The update check writes settings from a background task; it is stopped and waited for
         // before the database can start closing under it.
         yield return ("update_check_dispose", () => Updates?.Dispose());
+
+        // A late parser can return while the two update services stop. Only spend what
+        // remains of the shutdown budget on it, after cancellation has reached both.
+        if (!_captureStopped.IsCompletedSuccessfully)
+            yield return ("capture_finish", () => FinishCapture(shutdown.Elapsed));
     }
 
     /// <summary>

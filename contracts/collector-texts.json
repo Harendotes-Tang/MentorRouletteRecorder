@@ -494,6 +494,10 @@
     "capture.oodle.previous_not_released": "上次自动记录尚未完全停止，本次监听未开始。请稍后重试；仍失败时重启软件并导出诊断报告。",
     "capture.oodle.machina_incompatible": "自动记录组件不兼容，本次监听未开始。请更新或重新安装完整的软件；仍失败时导出诊断报告。",
     "capture.oodle.profile_load_failed": "准备读取游戏数据时出错，本次监听未开始。可能是磁盘空间不足、安全软件拦截了游戏程序文件，或游戏更新后暂不兼容。请稍后重试；仍失败时导出诊断报告。",
+    "capture.oodle.elevated_executable_unrecognised": "以管理员身份运行时，本软件只接受本版本已收录的游戏程序，当前游戏程序不在其中，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项），或更新到收录了这个游戏版本的新版。",
+    "capture.oodle.elevated_library_refused": "以管理员身份运行时，本软件不载入自备的 Oodle 库，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。",
+    "capture.oodle.elevated_folder_unsafe": "以管理员身份运行时，本软件要把游戏程序先复制到安装目录中只有管理员可写的文件夹再读取，但这个文件夹不可信（可能被普通程序改动过）或复制失败，因此没有开始读取游戏数据。请重新安装本软件，或以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。",
+    "capture.oodle.temporary_signature_paused": "上次使用补丁日临时签名时采集服务没有正常结束，本次先不使用它，可能读不到游戏数据；24 小时后或更新本软件后会自动再试一次。",
     "capture.select.start_time_unknown": "暂时无法确认该游戏的启动时间，请重新检测后再选择。",
     "capture.ownership_busy": "正式采集或验证会话尚未结束，请先停止并等待资源释放。",
     "capture.settings.research_needs_validation": "请先开启候选档案验证，再设置研究白名单。",
@@ -717,6 +721,7 @@
     "sharing.import.user_rejected": "当前游戏版本已选择只用「本机校准」，暂时不能「手动导入校准码」。如需使用共享校准，请先点「清空校准进度」，再「手动导入校准码」。",
     "sharing.import.check_pending": "暂时无法检查这份校准码。请等当前的共享校准检查有结果后，再「手动导入校准码」。",
     "sharing.import.state_unreadable": "暂时读不到本机保存的共享校准记录（可能被其他程序占用），请稍后再导入。",
+    "sharing.check.reset_failed": "未能备份并重置共享校准状态。请确认游戏版本未变、文件可读写，再刷新状态后重试。",
     "sharing.check.state_unreadable": "暂时读不到本机保存的共享校准记录（可能被其他程序占用），请稍后再查找。",
     "sharing.code.paste_whole": "请粘贴完整的校准码。",
     "sharing.import.not_imported": {

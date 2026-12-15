@@ -73,6 +73,40 @@ ColumnLayout {
         if (currentPhase.code === "boss" && currentPhase.n === 3 && group.code === "last") return true
         return currentPhase.code === "trash" && group.key === "p:trash"
     }
+    // Keep groups intact for navigation, even if every macro of a stage is pinned.
+    // Both forms use this same selection, including manual overrides and stage aliases.
+    readonly property var pinOrder: community ? community.pinnedMacros : []
+    readonly property var activeItems: {
+        // In the compact view show the new stage before repeating whole-duty advice.
+        const stage = [], common = []
+        for (const group of groups) {
+            if (alwaysShown(group)) common.push(...group.items)
+            else if (belongsToCurrentPhase(group)) stage.push(...group.items)
+        }
+        return stage.concat(common)
+    }
+    readonly property var pinnedItems: {
+        if (!pinOrder.length) return []
+        const visibleMacros = new Map()
+        for (const entry of activeItems) {
+            const note = entry.row.content
+            if (note.type === "macro") visibleMacros.set(note.id, entry)
+        }
+        return pinOrder.filter(id => visibleMacros.has(id)).map(id => visibleMacros.get(id))
+    }
+    readonly property var reminders: activeItems.map(entry => entry.row.content).filter(note => note.type === "reminder")
+    readonly property var displayGroups: {
+        if (!pinOrder.length) return groups
+        // Only the first section changes with the stage. Keep expanded general reminders alive.
+        const ids = new Set(pinOrder)
+        const result = [{ key: "pinned", code: "pinned", label: qsTr("置顶宏") }]
+        for (const group of groups) {
+            const items = group.items.filter(entry => !ids.has(entry.row.content.id))
+            if (items.length) result.push(Object.assign({}, group, { items: items }))
+        }
+        return result
+    }
+
     function selectStep(step) {
         const next = phases[phaseIndex + step]
         if (next) phaseSelected(next.raw)
@@ -144,12 +178,14 @@ ColumnLayout {
     }
 
     Repeater {
-        model: root.groups
+        model: root.displayGroups
         delegate: ColumnLayout {
             id: section
             required property var modelData
-            readonly property bool pinned: root.alwaysShown(modelData)
-            readonly property bool open: pinned || root.belongsToCurrentPhase(modelData)
+            readonly property bool isPinGroup: modelData.code === "pinned"
+            readonly property bool showLabel: isPinGroup || root.alwaysShown(modelData)
+            readonly property bool open: isPinGroup ? root.pinnedItems.length > 0
+                : showLabel || root.belongsToCurrentPhase(modelData)
 
             objectName: "floatingDutyNotesGroup_" + modelData.key
             visible: open
@@ -158,7 +194,7 @@ ColumnLayout {
 
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
             Text {
-                visible: section.pinned
+                visible: section.showLabel
                 Layout.fillWidth: true
                 text: section.modelData.label
                 textFormat: Text.PlainText
@@ -169,7 +205,7 @@ ColumnLayout {
                 font.weight: Font.DemiBold
             }
             Repeater {
-                model: section.open ? section.modelData.items : []
+                model: section.isPinGroup ? root.pinnedItems : section.open ? section.modelData.items : []
                 delegate: ColumnLayout {
                     id: entry
                     required property var modelData
@@ -209,6 +245,8 @@ ColumnLayout {
                         }
                         NotesButton {
                             objectName: "floatingDutyNotesCopy_" + entry.note.id
+                            enabled: !Runtime.app.statisticsOverlay.locked
+                            variant: enabled ? "secondary" : "ghost"
                             text: root.community.copiedKey === entry.copyKey ? qsTr("已复制") : qsTr("复制")
                             // The copy mark turns into the tick, which swings in (AppButton).
                             iconName: root.community.copiedKey === entry.copyKey ? "check" : "copy"

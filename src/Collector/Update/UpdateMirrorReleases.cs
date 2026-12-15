@@ -9,15 +9,17 @@ internal static class UpdateMirrorReleases
     internal const int MaxBytes = 256 * 1024;
     private const int MaxReleases = 20;
 
+    internal readonly record struct Candidate(string Version, string AssetName);
+
     /// <summary>Returns complete formal releases newest first; null denotes malformed or ambiguous input.</summary>
-    internal static IReadOnlyList<string>? Read(ReadOnlyMemory<byte> bytes)
+    internal static IReadOnlyList<Candidate>? Read(ReadOnlyMemory<byte> bytes)
     {
         if (!WellFormedJson.TryParse(bytes, new JsonDocumentOptions { MaxDepth = 16 }, out var document)) return null;
         using (document)
         {
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() > MaxReleases || HasDuplicates(root)) return null;
-            var versions = new Dictionary<string, UpdateVersion>(StringComparer.Ordinal);
+            var versions = new Dictionary<string, (UpdateVersion Parsed, string AssetName)>(StringComparer.Ordinal);
             foreach (var release in root.EnumerateArray())
             {
                 if (release.ValueKind != JsonValueKind.Object ||
@@ -38,13 +40,15 @@ internal static class UpdateMirrorReleases
                     names.Add(name.GetString()!);
                 }
                 var installer = "MentorRecorder-" + version + "-setup.exe";
-                if (names.Contains(UpdateCheckClient.AssetFileName) && names.Contains(installer) && names.Contains(installer + UpdateCheckClient.ChecksumSuffix))
-                {
-                    if (!versions.TryAdd(version, parsed)) return null;
-                }
+                if (!names.Contains(installer) || !names.Contains(installer + UpdateCheckClient.ChecksumSuffix)) continue;
+                // Pick exactly one metadata attachment per tag. The compatibility file can
+                // legitimately name an older universal version, so never prefer it over a policy.
+                var metadataName = names.Contains(UpdateCheckClient.AssetFileName)
+                    ? UpdateCheckClient.AssetFileName : UpdateCheckClient.LegacyAssetFileName;
+                if (names.Contains(metadataName) && !versions.TryAdd(version, (parsed, metadataName))) return null;
             }
-            return versions.OrderByDescending(pair => pair.Value.Major).ThenByDescending(pair => pair.Value.Minor)
-                .ThenByDescending(pair => pair.Value.Patch).Select(pair => pair.Key).ToArray();
+            return versions.OrderByDescending(pair => pair.Value.Parsed.Major).ThenByDescending(pair => pair.Value.Parsed.Minor)
+                .ThenByDescending(pair => pair.Value.Parsed.Patch).Select(pair => new Candidate(pair.Key, pair.Value.AssetName)).ToArray();
         }
     }
 

@@ -74,6 +74,10 @@ ColumnLayout {
         return text
     }
 
+    function networkSettingLabel(text, saving) {
+        return saving ? qsTr("%1（正在保存…）").arg(text) : text
+    }
+
     // What the 开机启动 switch can do here, said as it is: the account has one
     // login entry, which belongs to the installed copy, so a development build
     // never touches it; a test run keeps away from it; and an entry Windows did
@@ -357,13 +361,16 @@ ColumnLayout {
         }
 
         SettingToggleRow {
+            id: sharedCalibrationRow
             objectName: "sharedCalibrationToggle"
+            readonly property bool saving: Runtime.app.pendingPrivacySettings.indexOf("shared_calibration_enabled") >= 0
             showDivider: false
-            label: qsTr("游戏更新后获取其他玩家的共享校准")
+            label: tab.networkSettingLabel(qsTr("游戏更新后获取其他玩家的共享校准"), sharedCalibrationRow.saving)
             description: tab.captureSettingDescription(
                 qsTr("默认开启。自动校准开启时，软件会联网查找其他玩家分享的校准，检查可用后再使用。"
                      + "请求不含账号或设备身份信息，不会上传你的游戏数据。关闭后仍可手动导入校准码。"))
             toggleEnabled: Runtime.app.captureSettingsSupported && Runtime.app.captureSettingsLoaded
+                           && !sharedCalibrationRow.saving
             checked: !Runtime.app.captureSettingsLoaded
                      || Runtime.app.captureSettings.shared_calibration_enabled !== false
             onToggled: function(value) {
@@ -380,10 +387,12 @@ ColumnLayout {
         kicker: qsTr("更新")
 
         SettingToggleRow {
+            id: updateCheckRow
             objectName: "updateCheckToggle"
+            readonly property bool saving: Runtime.app.pendingPrivacySettings.indexOf("update_check_enabled") >= 0
             // The row below it is always there now: the button lives in it.
             showDivider: true
-            label: qsTr("检查新版本并提示")
+            label: tab.networkSettingLabel(qsTr("检查新版本并提示"), updateCheckRow.saving)
             description: tab.captureSettingDescription(
                 qsTr("默认开启，启动软件时及持续运行期间会定期检查更新，有新版本时在总览提示；关闭后「检查更新」也不可用，并会取消下载、删除已准备好的安装包。"
                      + "请求不含账号"
@@ -391,6 +400,7 @@ ColumnLayout {
                      + "点「下载安装包」只下载安装包并校验，准备好后还需点「立即安装」启动安装。"
                      + "软件不会自行下载或安装新版本。"))
             toggleEnabled: Runtime.app.captureSettingsSupported && Runtime.app.captureSettingsLoaded
+                           && !updateCheckRow.saving
             checked: !Runtime.app.captureSettingsLoaded
                      || Runtime.app.captureSettings.update_check_enabled !== false
             onToggled: function(value) {
@@ -413,7 +423,7 @@ ColumnLayout {
                 visible: Runtime.app.update.available && Runtime.app.update.lastCheckedAtUtc.length > 0
                 // 版本号只有采集器读到时才写出来，不在这里编一个「未知」。
                 text: Runtime.app.update.latestVersion.length > 0
-                      ? qsTr("最近检查：%1 · 最新版本 %2")
+                      ? qsTr("最近检查：%1 · 最新适用版本 %2")
                         .arg(Runtime.fmt.localTime(Runtime.app.update.lastCheckedAtUtc),
                              Runtime.app.update.latestVersion)
                       : qsTr("最近检查：%1").arg(Runtime.fmt.localTime(Runtime.app.update.lastCheckedAtUtc))

@@ -8,6 +8,7 @@
 #include "PipeName.h"
 
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -103,6 +104,48 @@ inline bool ageServePid(const QString &directory, qint64 milliseconds)
                                      QFileDevice::FileModificationTime);
     file.close();
     return ok;
+}
+
+/// A program that stays alive until it is killed, so a stop() that waits can be
+/// timed. PAUSE blocks on the standard input QProcess gives it and nothing ever
+/// writes to that pipe; it also ignores the WM_CLOSE terminate() sends, which
+/// is the worst case stop() has to stay fast through.
+inline QString longLivedProgram(const QString &directory)
+{
+#ifdef Q_OS_WIN
+    return writeStubScript(directory, QStringLiteral("long-lived.cmd"),
+                           QByteArrayLiteral("pause > nul\r\n"));
+#else
+    Q_UNUSED(directory)
+    return QStringLiteral("/bin/sleep");
+#endif
+}
+
+/// A program that exits with the Collector's "the lease is held but the holder
+/// is not answering" code.
+inline QString unresponsiveHolderProgram(const QString &directory)
+{
+#ifdef Q_OS_WIN
+    return writeStubScript(directory, QStringLiteral("unresponsive-holder.cmd"),
+                           QByteArrayLiteral("exit /b ")
+                               + QByteArray::number(mr::CollectorProcess::kUnresponsiveHolderExitCode)
+                               + QByteArrayLiteral("\r\n"));
+#else
+    Q_UNUSED(directory)
+    return QString();
+#endif
+}
+
+/// A stop-event name no Collector is waiting on.
+///
+/// Every takeover sets the holder's stop event, and the shipping name is
+/// derived from the current user's SID - i.e. it is exactly the event the
+/// developer's own running Collector is waiting on. A test must never set that
+/// one.
+inline QString isolatedStopEventName()
+{
+    return QStringLiteral("Local\\mr-lifecycle-test-%1.stop")
+        .arg(QCoreApplication::applicationPid());
 }
 
 } // namespace mrtest

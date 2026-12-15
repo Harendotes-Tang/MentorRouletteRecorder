@@ -56,6 +56,10 @@
 > 判断哪张网卡承载游戏流量需要按系统 TCP 表过滤，
 > 而过滤的前提是已知游戏进程的 PID，否则第 3、4 步无法进行。
 
+自动跟随（每秒一次）因第 5 步被拒后，只要仍是同一个客户端、档案仍不可用，之后的每次轮询只重新判断档案，
+不再重复第 1、3、4 步的 Npcap 检测与网卡枚举；档案变为可用（例如校准已启用、共享校准已绑定）后的下一次轮询照常完整检查并启动。
+手动开始仍按上表顺序完整检查。日志 `adapter_preference_stale` 只在所记住的网卡不再承载游戏这一情形出现或变化时写一次。
+
 ### 1.0 第 5 步的例外之一：本机校准
 
 自 0.3.0 起，当没有档案匹配当前版本、但随包目录中存在同区服且带 `calibration` 段的
@@ -78,13 +82,25 @@
 表示同区服最新 `VERIFIED` 档案的模式在新 exe 上重扫成功
 （protocol-profiles/oodle-signatures/README.md）。该字段仍为 `builtin` 则表示模式匹配同样失败，
 国服客户端此时通常无法解出任何报文，`messages_decoded` 将持续为 0。
+`pattern-fallback` 时 `oodle_profile_status` 为 `CANDIDATE`：模式来源档案只在它自己的 exe 上验证过，在当前 exe 上没有。
+随包目录中另有与当前 exe 精确对应的 `CANDIDATE` 档案时（日志 `oodle_signature_source` 的 `rvas_checked_against`），
+重扫得到的每个调用位置还必须与该档案的 `resolved_rvas` 一致，不一致的调用不交给 Machina，本次改用 `builtin`。
 取证会话里，`oodle_profile_id` 以 `discovered.` 开头的 `pattern-fallback` 表示这组签名是本机查找得出的候选（见同一 README 的「本机查找」），不是随包档案。
 本机查找在同区服模式来源档案被拒（日志 `oodle_signature_donor_rejected`）时同样进行。取证会话里为 `builtin` 时，
 多半是本机查找没有找全（日志有 `oodle_signature_discovery` 与 `reason = incomplete` 的最后手段内容），或数据目录中留有该 exe 的
-`oodle-discovered-<SHA-256>.marker`：上一轮使用本机查找结果时没有正常结束，日志 `oodle_signature_source` 的 `fallback_reason`
-为「a signature set found on this machine did not end its last round cleanly; not searched again」，并以 `reason = crashed`
-写出最后手段内容。该标记在采集源正常停止时删除（桌面端正常退出与父进程看护经停止事件在 10 秒内走到这一步，采集服务关闭时
-先请采证轮次停止）；强制结束、崩溃、停止超过 10 秒、关闭手动启动的控制台窗口或 Windows 注销关机时保留，删除后恢复查找。
+`oodle-discovered-<SHA-256>.marker`。使用模式来源档案或本机查找结果（两者都不是为这个 exe 记录的签名）之前写下该标记，
+其中记有 exe 摘要、写入时间、Collector 版本与连续遗留的轮数，不含路径、用户或报文。标记在解出第一条游戏报文时、或采集源正常停止时删除
+（桌面端正常退出与父进程看护经停止事件在 10 秒内走到这一步，采集服务关闭时先请采证轮次停止）。标记仍在，说明上一轮既没有解出报文，
+也没有正常结束，可能是这组签名使采集服务崩溃，也可能只是在标题画面被强制结束。第一次遗留时下一轮照常再试一次；
+同一版本连续第二次遗留后，24 小时内对这个 exe 两者都不再使用，日志 `oodle_signature_source` 为 `builtin`、`fallback_reason` 为
+「a signature set not recorded for this executable did not end its last round cleanly; not searched again」，诊断页的提示中出现
+`capture.oodle.temporary_signature_paused`；24 小时后或更新到另一个版本后再试一次。日志 `oodle_signature_marker_left` 记录遗留轮数与是否暂停。
+只有取证会话会以 `reason = crashed` 写出最后手段内容，正式记录不写。
+
+采集服务以管理员身份运行时，游戏可执行文件必须与随包某份 `VERIFIED` 签名档案登记的 SHA-256 与大小完全一致才会载入，
+自备 Oodle 库不载入（[privacy-boundary.md](privacy-boundary.md) §4.3）。不满足时监听不开始，`last_error_code` 为 `ERR_INTERNAL`，
+`last_error_text` 引用 `capture.oodle.elevated_executable_unrecognised`（自备库为 `capture.oodle.elevated_library_refused`，受保护文件夹不可信为 `capture.oodle.elevated_folder_unsafe`），
+日志 `capture/oodle_elevated_refused` 记录拒绝原因与 exe 摘要前缀；采证会话的失败类别为 `ElevatedExecutableUnrecognised`。
 
 ### 1.1 第 5 步的例外之二：`capture.allow_without_profile`
 

@@ -77,6 +77,18 @@ class OcrRuntimeTests(unittest.TestCase):
         for file in self.manifest["files"]:
             self.assertEqual(file["sha256"], hashlib.sha256((target / "ocr" / file["path"]).read_bytes()).hexdigest())
 
+    def test_ocr_probe_uses_the_bounded_process_and_rejects_partial_output(self):
+        output = self.run_ps(
+            "function Invoke-PackageVerificationProcess($StartInfo, $TimeoutSeconds) {\n"
+            "  if ($TimeoutSeconds -ne 30 -or $StartInfo.Environment.ContainsKey('PYTHONPATH')) { throw 'bad probe' }\n"
+            "  [pscustomobject]@{TimedOut=$true; ExitCode=0; Stdout='partial'; Stderr=''}\n"
+            "}\n"
+            "$env:PYTHONPATH='untrusted'\n"
+            "Invoke-OcrRuntimeProcess -RuntimeDirectory $source -Arguments @('--version')\n",
+            expect_success=False)
+        self.assertIn("30 秒", output)
+        self.assertNotIn("partial", output)
+
     def test_helper_launch_preserves_extended_local_and_unc_paths(self):
         # Intercept at the process factory: the tiny deployment fixture is not
         # executable and no network share or external process is accessed.

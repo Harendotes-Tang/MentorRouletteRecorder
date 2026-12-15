@@ -375,7 +375,7 @@ public sealed class MessageDispatcher
     /// </summary>
     private JsonObject ReplayFinishedCommit(IpcRequest request, CancellationToken cancellationToken)
     {
-        if (request.MessageType != "CommitRunImport" || !Guid.TryParseExact(request.RequestId, "D", out _))
+        if (request.MessageType != "CommitRunImport" || !WireUuid.IsValid(request.RequestId))
             throw ImportBusy();
         var finished = _host.Database.ReadSnapshot((snapshot, transaction) =>
             new Storage.Repositories.IdempotencyRepository(snapshot, _host.Clock).IsFinishedImportCommit(request.RequestId, transaction),
@@ -481,6 +481,7 @@ public sealed class MessageDispatcher
             messages.Add(CollectorTexts.StatusLogWritesLost(suppressed));
         }
 
+        var update = _host.Updates.Observe();
         var status = new JsonObject
         {
             ["collector_version"] = Program.Version,
@@ -500,7 +501,7 @@ public sealed class MessageDispatcher
             // Poll-driven: reading the status is what makes a check fall due, and the answer comes
             // from the cache whether or not one was scheduled (docs/privacy-boundary.md §8.4). The
             // download's progress is read here too: the Desktop polls this while one runs.
-            ["update"] = Update.UpdateWire.Status(_host.Updates.Observe(), _host.UpdateDownloads.Snapshot()),
+            ["update"] = Update.UpdateWire.Status(update, _host.UpdateDownloads.WithdrawUnlessCurrent(update)),
         };
 
         // The game, Npcap and the two Oodle disclosures. The last two exist because
@@ -630,7 +631,7 @@ public sealed class MessageDispatcher
     {
         reader.RejectUnknown("month", "filter");
         var month = RequestParsers.CalendarMonth(reader);
-        var days = _host.Runs.QueryCalendarDays(month, RequestParsers.Filter(reader.Object("filter")));
+        var days = _host.Runs.QueryCalendarDays(month, HistorySelectionHandlers.ReadFilter(_host, reader.Object("filter")));
         return new JsonObject
         {
             ["month"] = month,
@@ -641,7 +642,7 @@ public sealed class MessageDispatcher
     private JsonObject QueryRuns(PayloadReader reader)
     {
         reader.RejectUnknown("filter", "sort", "page", "page_size");
-        var filter = RequestParsers.Filter(reader.Object("filter"));
+        var filter = HistorySelectionHandlers.ReadFilter(_host, reader.Object("filter"));
         var sort = RequestParsers.Sort(reader.Object("sort"));
         var paging = RequestParsers.Paging(reader);
         return Wire.Runs(_host.Runs.Query(filter, sort, paging.Page, paging.PageSize));
@@ -650,7 +651,7 @@ public sealed class MessageDispatcher
     private JsonObject GetDashboardStats(PayloadReader reader)
     {
         reader.RejectUnknown("filter", "trend_granularity", "trend_time_zone");
-        var filter = RequestParsers.Filter(reader.Object("filter"));
+        var filter = HistorySelectionHandlers.ReadFilter(_host, reader.Object("filter"));
         var granularity = RequestParsers.TrendGranularity(reader);
         var calendar = RequestParsers.TrendTimeZone(reader);
         var dashboard = _host.Statistics.GetDashboard(filter, granularity, calendar.Zone);
@@ -664,7 +665,7 @@ public sealed class MessageDispatcher
     private JsonObject GetResultStats(PayloadReader reader)
     {
         reader.RejectUnknown("filter");
-        return Wire.ResultStats(_host.Statistics.GetResultStats(RequestParsers.Filter(reader.Object("filter"))));
+        return Wire.ResultStats(_host.Statistics.GetResultStats(HistorySelectionHandlers.ReadFilter(_host, reader.Object("filter"))));
     }
 
     private JsonObject GetDungeonStats(PayloadReader reader)
@@ -694,7 +695,7 @@ public sealed class MessageDispatcher
     private JsonObject GetRunRevisions(PayloadReader reader)
     {
         reader.RejectUnknown("run_id", "page", "page_size");
-        var runId = reader.RequiredUuid("run_id");
+        var runId = _host.Database.StoredRunId(reader.RequiredRunId());
         var paging = RequestParsers.Paging(reader);
 
         if (_host.Runs.Get(runId) is null)
@@ -715,7 +716,7 @@ public sealed class MessageDispatcher
     private JsonObject GetRunEvents(PayloadReader reader)
     {
         reader.RejectUnknown("run_id");
-        var runId = reader.RequiredUuid("run_id");
+        var runId = _host.Database.StoredRunId(reader.RequiredRunId());
         var run = _host.Runs.Get(runId) ?? throw CollectorException.NotFound(runId);
 
         var events = new JsonArray();
@@ -896,7 +897,7 @@ public sealed class MessageDispatcher
                 throw CollectorException.BadRequest(CollectorTexts.ExportSelectionRequiresDeleted(), "payload.filter.include_deleted");
             targets = _host.HistorySelections.RequireStaged(selectionId);
         }
-        var filter = targets is null ? RequestParsers.Filter(filterReader) : new RunFilter { IncludeDeleted = true };
+        var filter = targets is null ? HistorySelectionHandlers.ReadFilter(_host, filterReader) : new RunFilter { IncludeDeleted = true };
         var overwrite = reader.Bool("overwrite") ?? false;
         // The same RunSort QueryRuns takes: the Desktop sends the history list's current order,
         // so the file reads top to bottom the way the list does (contracts/CHANGELOG.md 2026-11-03).
@@ -985,10 +986,10 @@ public sealed class MessageDispatcher
         return payload;
     }
 
-    private static (RunFilter? Filter, PageRequest Paging, StatsSort Sort) PagedStats(PayloadReader reader)
+    private (RunFilter? Filter, PageRequest Paging, StatsSort Sort) PagedStats(PayloadReader reader)
     {
         reader.RejectUnknown("filter", "page", "page_size", "sort");
-        var filter = RequestParsers.Filter(reader.Object("filter"));
+        var filter = HistorySelectionHandlers.ReadFilter(_host, reader.Object("filter"));
         var paging = RequestParsers.Paging(reader);
         var sort = StatsSorting.Read(reader.Object("sort"));
         return (filter, paging, sort);

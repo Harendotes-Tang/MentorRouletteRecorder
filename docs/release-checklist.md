@@ -142,10 +142,10 @@ pwsh -NoProfile -File scripts/package.ps1 -Force -Verify
 
 ### 发布页必须附带 / release assets
 
-`BUILD-METADATA.json` 除随包分发外，还必须作为**独立的发布资产**上传到 GitHub 的发布页
-（0.9.1 已经如此）。更新检查读取的正是
-`releases/latest/download/BUILD-METADATA.json`（[privacy-boundary.md](privacy-boundary.md) §8.4）；
-该资产缺失时，所有用户的检查都只会得到"未找到"并静默降级，界面上不出现任何提示。
+公开正式版从 `MentorRecorder-<版本>-win-x64-updates\` 同时上传 `UPDATE-METADATA.json` 与 `BUILD-METADATA.json`。
+核对前者含实际版本及完整策略。全区发布时两份文件应完全相同，定向发布时后者只含最近全区版的 `version`。
+**勿将包内的 `BUILD-METADATA.json` 直接上传到正式版发布页**，否则跳过过渡版本的旧客户端会把定向更新当作全区更新。
+上传后分别核对 `releases/latest/download/` 下两个入口的实际响应和 SHA-256（[privacy-boundary.md](privacy-boundary.md) §8.4）。
 
 安装程序必须以 `MentorRecorder-<版本>-setup.exe` 为名，上传到标签为 `v<版本>` 的发布页：
 「下载安装包」由采集服务下载，「在浏览器中下载」由浏览器下载，两者使用的地址都是
@@ -429,8 +429,7 @@ Get-Content <解包目录>\BUILD-METADATA.json | ConvertFrom-Json |
 `N` 从 1 开始逐次递增。这样的构建：
 
 - 可以作为 GitHub 的**预发布**（pre-release）发布，tag 形如 `vX.Y.Z-beta.N`，打在 `dev` 上；
-- **绝不**标记为 latest。更新检查读取的是 `releases/latest/download/BUILD-METADATA.json`，
-  GitHub 的 latest 会跳过预发布，正式版用户因此不会被引向测试包；
+- **绝不**标记为 latest。新旧更新入口都从 `releases/latest/download/` 读取，GitHub 的 latest 会跳过预发布；
 - `BUILD-METADATA.json` 中 `version` 为完整版本号、`prerelease` 为 `true`，
   `public_distribution_ready` 恒为 `false`（第 7 节）。
 
@@ -462,8 +461,10 @@ Get-Content <解包目录>\BUILD-METADATA.json | ConvertFrom-Json |
 GitHub Release 标题统一使用「导随记录器 <完整版本号>」，不随意拼接临时说明。
 测试包必须是预发布，并保留正式版 latest。
 
-发布提交（测试包与正式版都一样）**只包含**版本号的改动、`CHANGELOG.md` 中 `[Unreleased]` 条目的移动，以及下文要求的「本次更新」展示文件；
+发布提交（测试包与正式版都一样）**只包含**版本号的改动、`CHANGELOG.md` 中 `[Unreleased]` 条目的移动、
+`scripts/release-update-policy.txt` 末尾为本版追加的更新策略行（格式见该文件开头），以及下文要求的「本次更新」展示文件；
 代码、迁移、契约、测试与文档的改动一律先以各自的提交进入 `dev`，经验证后再切发布提交。
+通过验证的打包只采用发布提交中已提交的策略文件，文件未提交或有未提交的改动时版本预检拒绝（[build-and-package.md](build-and-package.md) §2）。
 tag **打在发布提交本身上**：打包与打 tag 之间不再有任何提交；打过 tag 之后需要重新打包时，HEAD 必须仍是这个提交，否则版本预检拒绝（第 9.2 节）。
 
 ```powershell
@@ -496,7 +497,7 @@ git tag v1.4.0-beta.1                             # 可选：仅当需要作为�
 该段落与正式版段落一样受第 1 节第 29 项保护，不得再改；之后的变更写进 `[Unreleased]`。
 下一个测试包把 `VersionSuffix` 改为 `beta.2`，依此类推。正式发布时测试包的段落原样保留，正式版另起一段。
 
-作为预发布分发时，GitHub 发布页同样附带第 9.4 节列出的五个资产（含独立的 `BUILD-METADATA.json`，见第 2 节）；
+作为预发布分发时，GitHub 发布页附带第 9.4 节列出的前四个资产及包内的 `BUILD-METADATA.json`，共五个资产；
 GitCode 镜像只复制其中的安装程序、zip 与二者的 `.sha256`（第 9.5 节）。
 
 改动版本号（测试包与正式版都一样）的同一提交中，须同时整理「本次更新」的展示文件
@@ -505,6 +506,11 @@ GitCode 镜像只复制其中的安装程序、zip 与二者的 `.sha256`（第 
 `MentorRecorderReleaseNotes`（`bundledPresentationMatchesTheCurrentVersionEntryByEntry`）失败，`verify.ps1` 随之失败。
 
 ### 9.4 切一个正式发布
+
+下面的 1.4.0 用于示意版本号。同步正式版标签并为本次版本追加策略。上一次正式发布已经提供 `UPDATE-METADATA.json` 时，
+须在示例的打包命令中追加 `-PreviousUpdateMetadata <上一正式版的实际发布原件路径>`。即便该版已经撤回也要使用其留存的原件，
+跳过未发布的版本、先行版和 1.10.1 旧基线。核对来源与安全目标的规则见 [build-and-package.md](build-and-package.md) §2。
+安全补发必须使用更高版本号并声明 `ALL SECURITY`。不覆盖同名附件，不修改旧标签的策略。
 
 ```powershell
 git switch dev
@@ -532,13 +538,14 @@ git tag v1.4.0
 验证过的提交完全相同，不会引入任何从未被验证过的合并树。快进失败即说明 `main` 上有 `dev`
 没有的提交，应当先查清，而不是改用合并提交掩盖。
 
-发布页需附带五个资产（见第 2 节「发布页必须附带」与打包输出）：
+采用双入口的正式版发布页需附带六个资产（见第 2 节「发布页必须附带」与打包输出）：
 
-1. `MentorRecorder-1.4.0-win-x64.zip`
-2. `MentorRecorder-1.4.0-win-x64.zip.sha256`
-3. `MentorRecorder-1.4.0-setup.exe`
-4. `MentorRecorder-1.4.0-setup.exe.sha256`（软件内下载核对安装程序用的就是它，缺失时不下载）
-5. `BUILD-METADATA.json`（独立资产，更新检查读取的就是它）
+1. `MentorRecorder-<版本>-win-x64.zip`
+2. `MentorRecorder-<版本>-win-x64.zip.sha256`
+3. `MentorRecorder-<版本>-setup.exe`
+4. `MentorRecorder-<版本>-setup.exe.sha256`（软件内下载核对安装程序用的就是它，缺失时不下载）
+5. `UPDATE-METADATA.json`（供支持定向更新的客户端读取，保留已发布原件供下一版预检）
+6. `BUILD-METADATA.json`（供旧客户端读取的全区入口）
 
 正式发布不得勾选 pre-release；测试包必须勾选。
 
@@ -551,8 +558,8 @@ GitHub 发布页（正式版与测试包）发布之后，确认 GitCode 镜像�
    `Verified complete GitCode mirror: v<版本>`。附件在发布之后才上传完毕时，该次运行以
    「Source release assets incomplete」失败，此时以该标签手动运行该工作流。
 2. GitCode 发布页 `https://gitcode.com/Harendotes-Tang/MentorRouletteRecorder/releases/v<版本>` 的标题与说明
-   与 GitHub 一致；正式版附带安装程序、其 `.sha256` 与 `BUILD-METADATA.json`，测试包附带安装程序与 zip
-   及二者的 `.sha256`，并标为预发布。
+   与 GitHub 一致。正式版附带安装程序、其 `.sha256` 与两份更新清单（1.10.1 及以前只有旧清单），逐个下载核对 SHA-256。
+   测试包附带安装程序与 zip 及二者的 `.sha256`，并标为预发布。
 3. 此后编辑 GitHub 上的标题或说明时，由编辑触发的运行同样成功，GitCode 上的文字随之更新。
 4. 撤回一个正式版（删除其 GitHub 发布）时，同时在 GitCode 上手动删除同一发布。否则此后每次补齐运行都以
    「deleted on GitHub but still published on GitCode」失败，采集服务的更新后备读取也仍会看到该版本。

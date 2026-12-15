@@ -157,9 +157,20 @@ public sealed record MentorRun
     /// <summary>Provenance of an imported personal record; null for existing captures and manual entries.</summary>
     public RunImportMetadata? ImportMetadata { get; init; }
 
-    /// <summary>Imported provenance, independent of the original capture label on older rows.</summary>
+    /// <summary>
+    /// True when the run's first revision is an import: how a record imported before its source and metadata were
+    /// stored is still recognised. Not a <c>mentor_runs</c> column: hydrated from <c>run_revisions</c> by
+    /// <c>RunRepository</c> on every read, like <see cref="ReviewConfirmed"/>.
+    /// </summary>
     [JsonIgnore]
-    public bool IsImportedHistory => Source == RunSource.Import || ImportMetadata is not null;
+    public bool CreatedByImport { get; init; }
+
+    /// <summary>
+    /// Imported provenance, independent of the original capture label on older rows: the same three facts as
+    /// <c>RunFilterSql.ImportedHistoryPredicate</c>, so a rule asked in C# and in SQL gets one answer.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsImportedHistory => Source == RunSource.Import || ImportMetadata is not null || CreatedByImport;
 
     /// <summary>Imported facts still awaiting completion; unknown source time never supplies missing game times.</summary>
     [JsonIgnore]

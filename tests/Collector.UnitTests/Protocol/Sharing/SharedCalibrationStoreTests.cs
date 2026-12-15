@@ -1,4 +1,3 @@
-using System.Text.Json;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Protocol.Calibration;
 using MentorRecorder.Collector.Protocol.Sharing;
@@ -403,26 +402,156 @@ public sealed class SharedCalibrationStoreTests : IDisposable
     [InlineData("{\"schema_version\":1,\"revoked\":[\"\\udc00\"],\"codes\":[{\"code_sha256\":\"\\ud800\"}]}")]
     [InlineData("{\"schema_version\":99,\"fetches\":[]}")]
     [InlineData("{\"schema_version\":1,\"fetches\":7,\"codes\":{\"x\":1},\"revoked\":[1,2],\"rejections\":[{\"template_sha256\":5,\"sessions\":\"a\"}]}")]
-    public void AStateFileThatCannotBeUnderstoodReadsAsEmptyAndNeverCostsACode(string text)
+    public void AStateFileThatCannotBeUnderstoodIsNeitherTrustedNorOverwritten(string text)
     {
         var code = Candidate(0xF001, submitters: 5);
         _store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.Ok, code), T0);
         File.WriteAllText(StateFile, text);
 
+        AssertUnknownAndKept(code, File.ReadAllBytes(StateFile));
+    }
+
+    /// <summary>
+    /// Review 2026-12-14, item 4. A state file this version cannot read as a whole - too large, not UTF-8 - is an
+    /// unknown like one it cannot open, never an empty bookkeeping that the next write replaces.
+    /// </summary>
+    [Fact]
+    public void AStateFileTooLargeOrNotUtf8IsNeitherTrustedNorOverwritten()
+    {
+        var code = Candidate(0xF001, submitters: 5);
+        _store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.Ok, code), T0);
+        var text = File.ReadAllText(StateFile);
+
+        var notUtf8 = System.Text.Encoding.UTF8.GetBytes(text).Concat(new byte[] { 0xff, 0xfe, 0x20 }).ToArray();
+        File.WriteAllBytes(StateFile, notUtf8);
+        AssertUnknownAndKept(code, notUtf8);
+
+        var tooLarge = System.Text.Encoding.UTF8.GetBytes(text.TrimEnd().TrimEnd('}') + ",\"padding\":\"" +
+            new string(' ', (int)SharedCalibrationState.MaxBytes) + "\"}");
+        File.WriteAllBytes(StateFile, tooLarge);
+        AssertUnknownAndKept(code, tooLarge);
+    }
+
+    /// <summary>
+    /// Review 2026-12-14, item 4, the case that mattered: a state file holding a revocation that this version cannot
+    /// read - most plausibly one a newer version wrote, after a downgrade. Read as empty, the revoked code was offered
+    /// again, and the next write replaced the revocation for good; an offline player could not get it back.
+    /// </summary>
+    [Fact]
+    public void ARevocationSurvivesAStateFileOfAnotherSchema()
+    {
+        var revoked = Candidate(0xF001, submitters: 5);
+        _store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.Ok, revoked), T0);
+        Assert.True(_store.RecordFetch(Region.Cn, Build, Template,
+            Bed.Fetched(SharedFetchStatus.NoneForBuild) with { RevokedCodeSha256s = new[] { revoked.CodeSha256 } },
+            T0.AddHours(7)).Recorded);
+        Assert.Empty(_store.LoadCandidates(Region.Cn, Build, Template));
+        var newer = File.ReadAllText(StateFile).Replace("\"schema_version\": 1", "\"schema_version\": 2", StringComparison.Ordinal)
+            .Replace("\"schema_version\":1", "\"schema_version\":2", StringComparison.Ordinal);
+        Assert.Contains("\"schema_version\"", newer, StringComparison.Ordinal);
+        File.WriteAllText(StateFile, newer);
+
+        // Offline: the index cannot be read, and nothing may be written over the revocation.
+        Assert.False(_store.RecordFetch(Region.Cn, Build, Template,
+            Bed.Fetched(SharedFetchStatus.IndexUnavailable), T0.AddHours(14)).Recorded);
+        AssertUnknownAndKept(revoked, System.Text.Encoding.UTF8.GetBytes(newer));
+        Assert.Contains(revoked.CodeSha256, File.ReadAllText(StateFile), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// What an unknown state file means (E-2, review 2026-12-14 item 4): nothing stored is offered, the code's rejection
+    /// and the player's refusal are unknown, no record is written, and the file stays exactly as it was. The code file
+    /// stays too.
+    /// </summary>
+    private void AssertUnknownAndKept(SharedCalibrationCandidate code, byte[] stateBytes)
+    {
         Assert.Null(_store.LastFetch(Region.Cn, Build, Template));
-        Assert.False(_store.IsRejected(Region.Cn, Build, Template, code.CodeSha256));
-        var loaded = Assert.Single(_store.LoadCandidates(Region.Cn, Build, Template));
-        Assert.Equal(0, loaded.Submitters);
-
-        var contradiction = _store.RecordContradiction(Region.Cn, Build, Template, code.CodeSha256, "session-a", T0.AddHours(1));
-
-        Assert.True(contradiction.Persisted);
-        Assert.Equal(1, contradiction.Sessions);
-        using (JsonDocument.Parse(File.ReadAllText(StateFile)))
-        {
-        }
-
+        Assert.Empty(_store.LoadCandidates(Region.Cn, Build, Template));
+        Assert.Null(_store.IsRejected(Region.Cn, Build, Template, code.CodeSha256));
+        Assert.Null(_store.IsUserRejected(Region.Cn, Build));
+        Assert.False(_store.RecordContradiction(Region.Cn, Build, Template, code.CodeSha256, "session-a", T0.AddHours(1)).Persisted);
+        Assert.False(_store.RecordUserRejection(Region.Cn, Build, T0.AddHours(1)));
+        Assert.False(_store.ClearRejections(Region.Cn, Build));
+        Assert.False(_store.RecordSettled(Region.Cn, Build, Template, T0.AddHours(1)));
+        Assert.False(_store.RecordBound(Region.Cn, Build, Template, code.CodeSha256, T0.AddHours(1)));
+        // A fetch that did not read the index has nothing to rebuild the state from.
+        Assert.False(_store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.IndexUnavailable), T0.AddHours(21)).Recorded);
+        // Not handed out either: whether it was revoked cannot be read (review 2026-12-14, second round, item 3).
+        Assert.Null(_store.CodeText(Region.Cn, Build, code.CodeSha256));
+        Assert.Equal(stateBytes, File.ReadAllBytes(StateFile));
         Assert.True(File.Exists(FileOf(code)));
+    }
+
+    /// <summary>
+    /// Review 2026-12-14, second round, item 4. An empty or blank state file says nothing - it cannot hold a revocation
+    /// either - so it reads as missing instead of locking the build's shared calibration away.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData(" \r\n\t ")]
+    public void AnEmptyOrBlankStateFileReadsAsMissing(string text)
+    {
+        var code = Candidate(0xF001);
+        _store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.Ok, code), T0);
+        File.WriteAllText(StateFile, text);
+
+        Assert.Single(_store.LoadCandidates(Region.Cn, Build, Template));
+        Assert.False(_store.IsRejected(Region.Cn, Build, Template, code.CodeSha256));
+        Assert.True(_store.RecordContradiction(Region.Cn, Build, Template, code.CodeSha256, "session-a", T0.AddHours(1)).Persisted);
+    }
+
+    [Fact]
+    public void ResetPreservesOversizedEvidenceAndDoesNotOfferCachedCodesBeforeAReadableIndex()
+    {
+        var cached = Candidate(0xF001);
+        _store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.Ok, cached), T0);
+        using (var file = File.OpenWrite(StateFile))
+            file.SetLength(SharedCalibrationState.MaxBytes + 1);
+        var original = File.ReadAllBytes(StateFile);
+        var fingerprint = Assert.IsType<string>(_store.RecoveryFingerprint(Region.Cn, Build));
+        var backup = Assert.IsType<string>(_store.RecoverState(Region.Cn, Build, fingerprint, T0));
+        Assert.Equal(original, File.ReadAllBytes(Path.Combine(Directory_, backup)));
+        Assert.True(File.Exists(FileOf(cached)));
+        Assert.True(_store.ClearRejections(Region.Cn, Build));
+        Assert.True(_store.RecordFetch(Region.Cn, Build, Template,
+            Bed.Fetched(SharedFetchStatus.IndexUnavailable), T0.AddHours(1)).Recorded);
+        Assert.Empty(_store.LoadCandidates(Region.Cn, Build, Template));
+        Assert.Null(_store.LoadCandidate(Region.Cn, Build, Template, cached.CodeSha256));
+        Assert.Null(_store.CodeText(Region.Cn, Build, cached.CodeSha256));
+        Assert.Null(_store.IsRejected(Region.Cn, Build, Template, cached.CodeSha256));
+        Assert.True(_store.RecordFetch(Region.Cn, Build, Template,
+            Bed.Fetched(SharedFetchStatus.NoneForBuild) with { RevokedCodeSha256s = [cached.CodeSha256] },
+            T0.AddHours(2)).Recorded);
+        Assert.Equal(SharedPublication.Revoked, _store.Publication(Region.Cn, Build, cached.CodeSha256));
+        Assert.Empty(_store.LoadCandidates(Region.Cn, Build, Template));
+    }
+
+    /// <summary>
+    /// Review 2026-12-14, second round, item 4. An unreadable state stays unknown only until a fetch reads an index: the
+    /// old file is then kept beside it as evidence and the state rebuilt from that index, its revocations first, so the
+    /// revoked code stays hidden and the rest of the index is offered again.
+    /// </summary>
+    [Fact]
+    public void AnIndexReadRebuildsAnUnreadableStateKeepingTheOldFileAndTheRevocations()
+    {
+        var revoked = Candidate(0xF001, submitters: 5);
+        var fresh = Candidate(0xF002, submitters: 3);
+        _store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.Ok, revoked), T0);
+        File.WriteAllText(StateFile, "{\"schema_version\":2,\"revoked\":[]}");
+        var unreadable = File.ReadAllBytes(StateFile);
+
+        var rebuilt = _store.RecordFetch(Region.Cn, Build, Template,
+            Bed.Fetched(SharedFetchStatus.Ok, fresh) with { RevokedCodeSha256s = new[] { revoked.CodeSha256 } }, T0.AddHours(7));
+
+        Assert.True(rebuilt.Recorded);
+        Assert.NotNull(rebuilt.PreservedUnreadableState);
+        Assert.StartsWith(SharedCalibrationStore.StateFileName + SharedCalibrationStore.UnreadableSuffix, rebuilt.PreservedUnreadableState);
+        Assert.Equal(unreadable, File.ReadAllBytes(Path.Combine(Directory_, rebuilt.PreservedUnreadableState!)));
+        Assert.Equal(fresh.CodeSha256, Assert.Single(_store.LoadCandidates(Region.Cn, Build, Template)).CodeSha256);
+        Assert.Contains(revoked.CodeSha256, _store.RevokedCodes(Region.Cn, Build));
+        Assert.Null(_store.CodeText(Region.Cn, Build, revoked.CodeSha256));
+        Assert.Equal(SharedPublication.Revoked, _store.Publication(Region.Cn, Build, revoked.CodeSha256));
+        Assert.True(File.Exists(FileOf(revoked)));
     }
 
     /// <summary>
@@ -507,6 +636,30 @@ public sealed class SharedCalibrationStoreTests : IDisposable
         // Another build's bookkeeping says nothing about this one.
         Assert.Equal(SharedPublication.Unknown, _store.Publication(Region.Cn, OtherBuild, stored.CodeSha256));
         Assert.Throws<ArgumentException>(() => _store.Publication(Region.Cn, Build, "not-a-sha"));
+    }
+
+    /// <summary>
+    /// Review 2026-12-14, item 42. A pasted code is looked up by its hash, not among the eight best: one the index
+    /// published behind eight better-attested codes keeps what the index said about it - its submitters and its
+    /// quarantine - instead of reading as an unattested, unrestricted code until the next download.
+    /// </summary>
+    [Fact]
+    public void ACodeBehindTheEightBestIsStillFoundByItsHashWithItsHints()
+    {
+        var better = Enumerable.Range(0, SharedCalibrationIndex.MaxCandidates)
+            .Select(index => Candidate(0xF100 + index, submitters: 5)).ToArray();
+        var behind = Candidate(0xF001, submitters: 2) with { Quarantined = true, QuarantineEpoch = 3 };
+        _store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.Ok, better.Append(behind).ToArray()), T0);
+        Assert.DoesNotContain(_store.LoadCandidates(Region.Cn, Build, Template), item => item.CodeSha256 == behind.CodeSha256);
+
+        var found = _store.LoadCandidate(Region.Cn, Build, Template, behind.CodeSha256);
+
+        Assert.NotNull(found);
+        Assert.Equal(2, found!.Submitters);
+        Assert.True(found.Quarantined);
+        Assert.Equal(3, found.QuarantineEpoch);
+        Assert.Null(_store.LoadCandidate(Region.Cn, Build, OtherTemplate, behind.CodeSha256));
+        Assert.Null(_store.LoadCandidate(Region.Cn, Build, Template, Candidate(0xF0FF).CodeSha256));
     }
 
     /// <summary>

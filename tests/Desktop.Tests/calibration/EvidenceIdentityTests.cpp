@@ -9,6 +9,7 @@
 
 #include <QGuiApplication>
 #include <QJsonArray>
+#include <QQuickItem>
 #include <QQuickStyle>
 #include <QStandardPaths>
 
@@ -281,6 +282,50 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(session, "startNextRound"));
         QTRY_VERIFY(!scene.sessionValue("identity").toBool());
         QTRY_VERIFY(purpose->isEnabled());
+        QCOMPARE(scene.warnings->size(), 0);
+    }
+
+    // The other kind asked for (its entry on 捕获诊断) while a failed round is on the page leaves
+    // that round as it is and says which round comes next; the failed round's own 开始采证 then
+    // starts the kind asked for, not the one on screen. The kind on screen asked for again leaves
+    // nothing waiting (review 2026-12-14, #35).
+    void anotherPurposeAskedForStartsWithTheNextRound()
+    {
+        EvidenceScene scene;
+        // The game closed, so a round can be started from the page.
+        scene.backend.setRecordingFixture(QStringLiteral("waiting"));
+        QVERIFY(scene.open(QStringLiteral("IDLE")));
+        QTRY_VERIFY(!scene.app->ffxivRunning());
+        scene.report(identityStatus(QStringLiteral("FAILED"), QStringLiteral("INCOMPLETE"), {}));
+        QTRY_COMPARE(scene.sessionValue("phase").toString(), QStringLiteral("failed"));
+        auto *session = scene.session();
+        auto *notice = scene.item(QStringLiteral("evidenceNextPurposeNotice"));
+        QVERIFY(session && notice);
+        const auto choose = [session](const char *purpose) {
+            return QMetaObject::invokeMethod(session, "choosePurpose", Q_ARG(QVariant, QString::fromLatin1(purpose)));
+        };
+        const QString given = scene.sessionValue("purpose").toString();
+        QVERIFY(choose("identity"));
+        QCOMPARE(scene.sessionValue("nextPurpose").toString(), QString());
+        QVERIFY(!notice->isVisible());
+        QVERIFY(choose("region"));
+        QCOMPARE(scene.sessionValue("nextPurpose").toString(), QStringLiteral("region"));
+        // The failed round is still what the page shows; only the line under the title says more.
+        QVERIFY(scene.sessionValue("identity").toBool());
+        QCOMPARE(scene.sessionValue("purpose").toString(), given);
+        QTRY_VERIFY(notice->isVisible());
+        QVERIFY(scene.text(QStringLiteral("evidenceNextPurposeNotice")).contains(QString::fromUtf8("新区服适配")));
+
+        QTRY_VERIFY(scene.sessionValue("canStart").toBool());
+        QVERIFY(QMetaObject::invokeMethod(session, "start"));
+        QTRY_COMPARE(scene.backend.counts.value(QStringLiteral("StartCaptureValidation")), 1);
+        QVERIFY(!scene.backend.validationIdentityProbe());
+        // Once the new round is under way, nothing waits any more.
+        scene.report(roundStatus(QStringLiteral("WAITING"), QStringLiteral("round-next")));
+        QTRY_VERIFY(!scene.sessionValue("identity").toBool());
+        QCOMPARE(scene.sessionValue("nextPurpose").toString(), QString());
+        QCOMPARE(scene.sessionValue("purpose").toString(), QStringLiteral("region"));
+        QVERIFY(!notice->isVisible());
         QCOMPARE(scene.warnings->size(), 0);
     }
 };

@@ -971,7 +971,7 @@
         "oodle_profile_status": {
           "type": ["string", "null"],
           "enum": ["CANDIDATE", "VERIFIED", null],
-          "description": "Status declared by the Oodle signature profile in force; null when the built-in table is used. CANDIDATE profiles - a discovered. set included - are only ever used by an explicit forensic/validation run."
+          "description": "Status of the Oodle signatures in force; null when the built-in table is used. VERIFIED: an exact profile verified for this executable. CANDIDATE: a candidate profile (a discovered set included) used by an explicit forensic/validation run, or, in ordinary recording, a verified donor's patterns borrowed for an executable they are not yet verified on (pattern-fallback)."
         }
       }
     },
@@ -1038,7 +1038,8 @@
       "additionalProperties": false,
       "description": "Asks the Collector to download the installer of latest_version (docs/privacy-boundary.md §8.6).",
       "properties": {
-        "reinstall": { "type": "boolean", "default": false, "description": "false or absent: only a version strictly newer than this build is downloaded (NO_UPDATE otherwise). true: the newest published version is downloaded whatever this build is, as long as one is known - a maintainer's way to fetch the published installer again. The Desktop offers it in the maintainer tools only." }
+        "expected_version": { "type": "string", "pattern": "^[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}$", "description": "Version confirmed by the user. A stale selection starts no transfer. An applicable running download or verified installer is preserved. Otherwise the enabled service returns NO_UPDATE." },
+        "reinstall": { "type": "boolean", "default": false, "description": "false or absent: only a version strictly newer than this build is downloaded (NO_UPDATE otherwise). true: the newest applicable version is downloaded whatever this build is, as long as one is known - a maintainer's way to fetch the published installer again. The Desktop offers it in the maintainer tools only." }
       }
     },
     "SetDisplayTimeZoneRequest": {
@@ -1095,8 +1096,9 @@
       "properties": {
         "enabled": { "type": "boolean", "description": "Whether update_check_enabled allows a check at all. Default true." },
         "update_available": { "type": "boolean", "description": "True when latest_version is strictly newer than this build. A running prerelease counts as older than the release it was cut towards. Always false while enabled is false, whatever an earlier check found." },
-        "latest_version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "Newest published version this installation has learned of. Absent until a check has succeeded; kept across a failed check and across restarts." },
-        "release_url": { "type": "string", "description": "The release page to show the user: this project's newest release on GitHub, or, when latest_version was learned from the GitCode mirror, that version's release page on the mirror. Where latest_version was learned is kept with it, so this survives a restart. Always present." },
+        "security_version": { "type": "string", "pattern": "^[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}$", "description": "Latest universal security fix not yet installed. Present only while the applicable update carries a security recommendation." },
+        "latest_version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "Highest stable release applicable to local character regions. The accepted policy survives a failed check and restart." },
+        "release_url": { "type": "string", "description": "The release page to show the user: the applicable release on GitHub (latest for legacy metadata), or, when latest_version was learned from the GitCode mirror, that version's release page on the mirror. Where latest_version was learned is kept with it, so this survives a restart. Always present." },
         "installer_url": { "type": "string", "description": "Where the installer of latest_version is published: this project's release asset MentorRecorder-<version>-setup.exe under releases/download/v<version>/ on GitHub, or the same file attached to that version's release on the GitCode mirror when latest_version was learned from the mirror (kept with it across a restart, like release_url). Present exactly when latest_version is. The update check never requests it. The in-app download (StartUpdateDownload, docs/privacy-boundary.md §8.6) starts at GitHub whatever this says and falls back to the mirror on its own; the Desktop hands this address to the user's browser when the download is left to the browser." },
         "download": { "$ref": "#/$defs/UpdateDownload" },
         "last_checked_at_utc": { "type": "string", "description": "When a check was last attempted, successfully or not. Absent until one has been." },
@@ -1202,7 +1204,8 @@
         { "if": { "properties": { "message_type": { "const": "ExportCandidateEvidence" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/ExportCandidateEvidenceRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "ConfirmCalibration" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/ConfirmCalibrationRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "DiscardCalibration" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/DiscardCalibrationRequest" } } } },
-        { "if": { "properties": { "message_type": { "enum": ["GetCalibrationShareCode", "CheckSharedCalibration", "AcceptSharedQueueInference", "RejectSharedCalibration"] } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/EmptyPayload" } } } },
+        { "if": { "properties": { "message_type": { "enum": ["GetCalibrationShareCode", "AcceptSharedQueueInference", "RejectSharedCalibration"] } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/EmptyPayload" } } } },
+        { "if": { "properties": { "message_type": { "const": "CheckSharedCalibration" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/CheckSharedCalibrationRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "ImportCalibrationCode" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/ImportCalibrationCodeRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "GetCalibrationEvidence" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/CalibrationEvidenceRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "GetTemplateObservation" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/EmptyPayload" } } } },
@@ -1942,10 +1945,29 @@
         "bound_at_utc": { "$ref": "#/$defs/NullableUtcTimestamp", "description": "When it began recording inside a running capture session." },
         "last_refusal": { "type": ["string", "null"], "pattern": "^[A-Z0-9_]{1,64}$", "description": "Why the last bind or withdrawal did not go through, as a short token (NOT_SELECTED, WRITE_FAILED, CONTRADICTED, REVOKED, REJECTED, USER_REJECTED, STALE...). USER_REJECTION_NOT_SAVED while user_rejected is true means the choice applies in this process and RejectSharedCalibration can be retried to save it." },
         "rejected_candidates": { "type": "integer", "minimum": 0, "description": "Candidates with status REJECTED." },
+        "state_recovery_token": { "$ref": "#/$defs/SharedStateRecoveryToken", "description": "Opaque local confirmation offered only for corrupt, readable state. Ignore absent values and discard on scope changes." },
         "user_rejected": { "type": "boolean", "description": "True while the player's 改为本机校准 stands for this build: nothing shared is fetched, imported or bound until DiscardCalibration (清空校准进度)." },
         "audit_pending": { "type": "boolean", "description": "True while the profile in use records with an audited criterion still waiting (§18.4): a PUBLISHED code bound at login whose match or duty entry has not yet been seen to behave. Optional: a Collector before 1.1.0 does not send it." },
         "recheck": { "oneOf": [{ "$ref": "#/$defs/SharedCalibrationRecheck" }, { "type": "null" }], "description": "The last index read that happened although a profile was already recording (docs/privacy-boundary.md §8.2), or null while none has. Optional: a Collector before 1.4.0 does not send it." }
       }
+    },
+    "SharedStateRecoveryToken": { "type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64 },
+    "CheckSharedCalibrationRequest": {
+      "description": "Empty requests check the index. A complete reset request confirms a local backup and reset for the exact affected state and sends nothing to the network.",
+      "oneOf": [
+        { "$ref": "#/$defs/EmptyPayload" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reset_unreadable", "region", "game_build", "state_recovery_token"],
+          "properties": {
+            "reset_unreadable": { "const": true },
+            "region": { "enum": ["CN", "GLOBAL", "TC"] },
+            "game_build": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", "maxLength": 128 },
+            "state_recovery_token": { "$ref": "#/$defs/SharedStateRecoveryToken" }
+          }
+        }
+      ]
     },
     "ImportCalibrationCodeRequest": {
       "type": "object",
@@ -2617,7 +2639,7 @@
           "additionalProperties": false,
           "required": ["outcome"],
           "properties": {
-            "outcome": { "type": "string", "enum": ["STARTED", "ALREADY_FETCHING", "RECENTLY_CHECKED", "DISABLED", "NOT_NEEDED"], "description": "DISABLED: the setting is off or this build has no download wired. NOT_NEEDED: not calibrating, a profile already records, or the player refused shared calibration for the build - nothing is sent; also when this machine's shared-calibration bookkeeping cannot be read right now, so whether the player refused is unknown (nothing is sent either; then message and message_ref are present). RECENTLY_CHECKED: a manual check ran seconds ago and its answer stands for this one; nothing is running, so the card already shows the result." },
+            "outcome": { "type": "string", "enum": ["STARTED", "ALREADY_FETCHING", "RECENTLY_CHECKED", "DISABLED", "NOT_NEEDED", "RESET"], "description": "RESET: the confirmed local backup and replacement both succeeded, with no network request. DISABLED: the setting is off or this build has no download wired. NOT_NEEDED: not calibrating, a profile already records, or the player refused shared calibration for the build - nothing is sent; also when this machine's shared-calibration bookkeeping cannot be read right now, so whether the player refused is unknown (nothing is sent either; then message and message_ref are present). RECENTLY_CHECKED: a manual check ran seconds ago and its answer stands for this one; nothing is running, so the card already shows the result." },
             "message": { "type": "string", "maxLength": 1000, "description": "Present only when the outcome alone would tell the player something untrue; the Desktop shows it instead of its own sentence for the outcome. zh-Hans, no hex. Since 2026-10-21 only for NOT_NEEDED while the bookkeeping cannot be read (sharing.check.state_unreadable): asking again later may succeed. Optional: absent otherwise, and a Collector before 2026-10-21 never sends it." },
             "message_ref": { "$ref": "#/$defs/TextRef", "description": "message as a catalogue reference (contracts/collector-texts.md); present exactly when message is." }
           }

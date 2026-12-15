@@ -17,8 +17,19 @@ namespace MentorRecorder.Packaging
     {
         public int ExitCode { get; set; }
         public bool TimedOut { get; set; }
+        // True when a stream passed VerificationJob.MaxOutputBytesPerStream: the job was terminated,
+        // the streams hold only their first bytes and the exit code is OutputLimitExitCode.
+        public bool OutputTruncated { get; set; }
         public string Stdout { get; set; }
         public string Stderr { get; set; }
+    }
+
+    // Set once by either stream reader; read by the thread that owns the job handle.
+    internal sealed class OutputLimitFlag
+    {
+        private int reached;
+        public bool IsSet { get { return Volatile.Read(ref reached) != 0; } }
+        public void Set() { Interlocked.Exchange(ref reached, 1); }
     }
 
     // One operation owns one job; analysis callers may start several operations
@@ -74,6 +85,10 @@ namespace MentorRecorder.Packaging
         private const uint ExtendedStartupInfoPresent = 0x80000;
         private const uint CreateNoWindow = 0x08000000;
         private const uint TimeoutExitCode = 124;
+        // Output is read in chunks and each stream keeps at most this many bytes. A probe that writes
+        // more is stopped like a hung one and never reported as a pass (review 2026-12-14, item 57).
+        public const int MaxOutputBytesPerStream = 32 * 1024 * 1024;
+        public const uint OutputLimitExitCode = 125;
 
         public static VerificationOperation Start(ProcessStartInfo info, int timeoutSeconds)
         {
@@ -97,7 +112,8 @@ namespace MentorRecorder.Packaging
             bool attributesInitialized = false;
             bool processAssigned = false;
             ProcessInformation process = new ProcessInformation();
-            StreamReader stdout = null, stderr = null;
+            FileStream stdout = null, stderr = null;
+            OutputLimitFlag outputLimit = new OutputLimitFlag();
             Exception primaryFailure = null;
             try
             {
@@ -161,20 +177,23 @@ namespace MentorRecorder.Packaging
                 Close(ref stdoutWrite);
                 Close(ref stderrWrite);
                 Close(ref stdin);
-                stdout = Reader(ref stdoutRead, info.StandardOutputEncoding);
-                stderr = Reader(ref stderrRead, info.StandardErrorEncoding);
-                Task<string> stdoutTask = stdout.ReadToEndAsync();
-                Task<string> stderrTask = stderr.ReadToEndAsync();
+                stdout = OpenPipe(ref stdoutRead);
+                stderr = OpenPipe(ref stderrRead);
+                Task<string> stdoutTask = Capture(stdout, info.StandardOutputEncoding, outputLimit);
+                Task<string> stderrTask = Capture(stderr, info.StandardErrorEncoding, outputLimit);
                 Check(ResumeThread(process.Thread) != UInt32.MaxValue, "ResumeThread");
                 Close(ref process.Thread);
 
                 // Parent exit is insufficient: a child can retain the pipes and
                 // package/data files. Wait for the owned job, under the same budget.
-                bool timedOut = !WaitForEmptyJob(job, budget, timeoutSeconds * 1000L, cancellation);
-                if (timedOut)
+                // A stream past its byte limit stops the job early, from this thread,
+                // which alone owns the job handle.
+                bool emptied = WaitForEmptyJob(job, budget, timeoutSeconds * 1000L, cancellation, outputLimit);
+                bool timedOut = !emptied && !outputLimit.IsSet;
+                if (!emptied)
                 {
-                    Check(TerminateJobObject(job, TimeoutExitCode), "TerminateJobObject");
-                    if (!WaitForEmptyJob(job, Stopwatch.StartNew(), 5000, CancellationToken.None))
+                    Check(TerminateJobObject(job, timedOut ? TimeoutExitCode : OutputLimitExitCode), "TerminateJobObject");
+                    if (!WaitForEmptyJob(job, Stopwatch.StartNew(), 5000, CancellationToken.None, null))
                         throw new TimeoutException("Package verification job did not stop within its cleanup budget.");
                 }
                 Check(WaitForSingleObject(process.Process, 5000) == 0, "WaitForSingleObject(process)");
@@ -182,9 +201,14 @@ namespace MentorRecorder.Packaging
                 Check(GetExitCodeProcess(process.Process, out exitCode), "GetExitCodeProcess");
                 if (!Task.WhenAll(stdoutTask, stderrTask).Wait(5000))
                     throw new TimeoutException("Package verification output did not close within its drain budget.");
+                // Read after both readers finished: a probe can pass the limit and exit on its own
+                // before the wait above notices. Cut output never counts as a pass.
+                bool truncated = outputLimit.IsSet;
+                if (truncated) exitCode = OutputLimitExitCode;
                 return new VerificationResult
                 {
                     ExitCode = unchecked((int)exitCode), TimedOut = timedOut, // BOUNDARY-ALLOW(INJ-009): Plain verification result fields populated from the owned child; no Process member access.
+                    OutputTruncated = truncated,
                     Stdout = stdoutTask.GetAwaiter().GetResult(), Stderr = stderrTask.GetAwaiter().GetResult()
                 };
             }
@@ -203,7 +227,7 @@ namespace MentorRecorder.Packaging
                     try
                     {
                         Check(TerminateJobObject(job, TimeoutExitCode), "TerminateJobObject(cleanup)");
-                        if (!WaitForEmptyJob(job, Stopwatch.StartNew(), 5000, CancellationToken.None))
+                        if (!WaitForEmptyJob(job, Stopwatch.StartNew(), 5000, CancellationToken.None, null))
                             throw new TimeoutException("Verification job still has active processes after cleanup.");
                     }
                     catch (Exception error) { cleanupFailures.Add(error); }
@@ -249,16 +273,44 @@ namespace MentorRecorder.Packaging
             }
         }
 
-        private static StreamReader Reader(ref IntPtr readHandle, Encoding encoding)
+        private static FileStream OpenPipe(ref IntPtr readHandle)
         {
             SafeFileHandle owned = new SafeFileHandle(readHandle, true);
             readHandle = IntPtr.Zero;
-            try { return new StreamReader(new FileStream(owned, FileAccess.Read), encoding ?? Encoding.UTF8, true); }
+            try { return new FileStream(owned, FileAccess.Read); }
             catch { owned.Dispose(); throw; }
         }
 
+        // Keeps the first MaxOutputBytesPerStream bytes. On the first byte past them it stops
+        // reading and sets the flag; the probe then blocks on a full pipe until its job ends.
+        // Decoding is the one the former StreamReader applied (byte order marks detected).
+        private static Task<string> Capture(FileStream pipe, Encoding encoding, OutputLimitFlag limit)
+        {
+            return Task.Factory.StartNew(() =>
+            {
+                MemoryStream kept = new MemoryStream();
+                byte[] chunk = new byte[81920];
+                int read;
+                while ((read = pipe.Read(chunk, 0, chunk.Length)) > 0)
+                {
+                    int room = MaxOutputBytesPerStream - (int)kept.Length;
+                    kept.Write(chunk, 0, Math.Min(read, room));
+                    if (read > room)
+                    {
+                        limit.Set();
+                        break;
+                    }
+                }
+                kept.Position = 0;
+                using (StreamReader reader = new StreamReader(kept, encoding ?? Encoding.UTF8, true))
+                    return reader.ReadToEnd();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+
+        // True once the job has no process left; false when the budget runs out or, given a
+        // flag, as soon as that flag is set.
         private static bool WaitForEmptyJob(IntPtr job, Stopwatch budget, long milliseconds,
-            CancellationToken cancellation)
+            CancellationToken cancellation, OutputLimitFlag stop)
         {
             while (true)
             {
@@ -267,6 +319,7 @@ namespace MentorRecorder.Packaging
                 Check(QueryInformationJobObject(job, 1, out accounting,
                     (uint)Marshal.SizeOf<BasicAccountingInformation>(), IntPtr.Zero), "QueryInformationJobObject");
                 if (accounting.ActiveProcesses == 0) return true;
+                if (stop != null && stop.IsSet) return false;
                 long remaining = milliseconds - budget.ElapsedMilliseconds;
                 if (remaining <= 0) return false;
                 Thread.Sleep((int)Math.Min(25, remaining));

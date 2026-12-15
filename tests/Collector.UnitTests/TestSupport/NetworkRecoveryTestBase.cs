@@ -26,6 +26,7 @@ public abstract class NetworkRecoveryTestBase
         private readonly TestDatabase _database = new();
         private long _now;
         internal readonly MutableAdapters Adapters = new();
+        internal readonly CaptureOwnership Ownership = new();
 
         /// <summary>The game's own connections: what a logged-in client holds.</summary>
         internal readonly FakeProcessTcpTable Tcp = new();
@@ -73,6 +74,7 @@ public abstract class NetworkRecoveryTestBase
                         NetworkChanged = callback;
                         return new CallbackSubscription(() => UnsubscriptionCount++);
                     },
+                    Ownership = Ownership,
                     Lifecycle = Lifecycle,
                     RunState = () => CurrentRunState,
                     RunUnderWay = () => ParkedQueue || CurrentRunState is RunState.MentorMatched or RunState.EnteredDuty,

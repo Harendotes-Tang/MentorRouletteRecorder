@@ -171,6 +171,7 @@ public sealed partial class RunMutationService
     {
         ArgumentNullException.ThrowIfNull(command);
 
+        command = command with { RunId = _database.StoredRunId(command.RunId) };
         var reason = RunMutationValidation.RequireReason(command.Reason);
         var fingerprint = MutationSnapshotCodec.Fingerprint(
             "CorrectRun",
@@ -275,6 +276,7 @@ public sealed partial class RunMutationService
     {
         ArgumentNullException.ThrowIfNull(command);
 
+        command = command with { RunId = _database.StoredRunId(command.RunId) };
         var reason = RunMutationValidation.RequireReason(command.Reason);
         var fingerprint = MutationSnapshotCodec.Fingerprint(
             "UndoRevision",
@@ -336,9 +338,7 @@ public sealed partial class RunMutationService
             // 实时收尾会写终态事件。人工已结算时重启只关闭旧会话，不会补写该局的终态事件。
             // 两种证据均在撤销事务中读取，避免持有数据库锁时反向获取采集管线锁。
             if (RunMutationRules.ReadsAsInFlight(restored) &&
-                (target.Actor == RevisionActor.System ||
-                 new RunEventRepository(_database).HasTerminalTransition(before.RunId, tx) ||
-                 (before.CaptureSessionId is { } sessionId && new CaptureSessionRepository(_database).IsClosed(sessionId, tx))))
+                (target.Actor == RevisionActor.System || RecordingEnded(before, tx)))
             {
                 throw new CollectorException(
                     ErrorCodes.UndoNotAllowed,
@@ -520,6 +520,7 @@ public sealed partial class RunMutationService
     {
         ArgumentNullException.ThrowIfNull(command);
 
+        command = command with { RunId = _database.StoredRunId(command.RunId) };
         var reason = RunMutationValidation.RequireReason(command.Reason);
         var fingerprint = MutationSnapshotCodec.Fingerprint(
             messageType,
@@ -626,8 +627,17 @@ public sealed partial class RunMutationService
         var deletion = _revisions.GetLatestOfKind(before.RunId, ChangeKind.SoftDelete, transaction);
         var wasPending = deletion?.Changes.Any(change =>
             change.Field == RunFields.PendingReview && Equals(change.OldValue, true)) == true;
-        return before with { SoftDeleted = false, PendingReview = before.PendingReview || wasPending };
+        var restored = before with { SoftDeleted = false, PendingReview = before.PendingReview || wasPending };
+        // A run deleted during capture may have missed restart recovery. Only an active
+        // recording can still finish it without a human decision.
+        return RunMutationRules.ReadsAsInFlight(restored) && RecordingEnded(restored, transaction)
+            ? restored with { PendingReview = true }
+            : restored;
     }
+
+    private bool RecordingEnded(MentorRun run, SqliteTransaction transaction) =>
+        new RunEventRepository(_database).HasTerminalTransition(run.RunId, transaction) ||
+        (run.CaptureSessionId is { } sessionId && new CaptureSessionRepository(_database).IsClosed(sessionId, transaction));
 
     private static DateTimeOffset? FinalDeletionTime(MentorRun before, MentorRun candidate, DateTimeOffset now) =>
         !candidate.SoftDeleted ? null : before.SoftDeleted ? before.DeletedAtUtc : now;
@@ -764,7 +774,7 @@ public sealed partial class RunMutationService
     private (MutationSnapshot Snapshot, bool Replayed) ApplySnapshot(
         string requestId, string messageType, string fingerprint, Func<SqliteTransaction, MutationSnapshot> work)
     {
-        if (!Guid.TryParseExact(requestId, "D", out _))
+        if (!WireUuid.IsValid(requestId))
         {
             throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotUuid("request_id"), "request_id");
         }

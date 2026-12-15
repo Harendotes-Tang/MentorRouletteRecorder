@@ -44,15 +44,13 @@ internal sealed partial class SharedCalibrationSession
             _selectedEvidenceIdentity = identity;
             return;
         }
-        var stored = Attempt(() => _services.SharedCalibrations.LoadCandidates(profile.Region, profile.GameBuild, template.Source.ProfileSha256))
-            ?.FirstOrDefault(item => item.CodeSha256 == candidate.CandidateId);
         var previous = _selectedEvidenceCandidate;
         _selectedEvidenceIdentity = identity;
         _selectedEvidenceCandidate = candidate.CandidateId;
         if (previous is not null && previous != candidate.CandidateId) ReleaseEvidenceCandidate(previous);
-        // The live index may be newer than disk when a state write failed, or this code fell below the cache limit.
+        // The observer may already have a live epoch newer than the disk cache.
         var epoch = _publicEvidence.RegisteredEpoch(profile.Region, profile.GameBuild, template, candidate.CandidateId)
-            ?? stored?.QuarantineEpoch ?? 0;
+            ?? RestoredHints(profile.Region, profile.GameBuild, template.Source.ProfileSha256, candidate.CandidateId).Epoch;
         _publicEvidence.Register(profile.Region, profile.GameBuild, template, candidate, epoch);
     }
 

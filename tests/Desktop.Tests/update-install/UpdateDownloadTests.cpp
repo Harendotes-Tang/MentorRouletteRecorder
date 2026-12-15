@@ -4,8 +4,8 @@
 // What it pins:
 //   * a Collector without update.download, or one that refuses
 //     StartUpdateDownload as unknown, leaves 下载新版本 to the browser;
-//   * 下载安装包 sends StartUpdateDownload with {} and the maintainer tools'
-//     重新下载最新正式版 sends {reinstall: true}; 取消 sends CancelUpdateDownload;
+//   * 下载安装包 and 重新下载最新正式版 pin the known target via expected_version.
+//     Only the maintainer action sends reinstall. 取消 sends CancelUpdateDownload.
 //   * while the download is DOWNLOADING or VERIFYING the status is re-read through
 //     the application's own status read, and that stops when the state moves on,
 //     when the pipe drops and when the application quits;
@@ -119,7 +119,7 @@ private Q_SLOTS:
         QCOMPARE(scene.backend->countOf(QStringLiteral("StartUpdateDownload")), 0);
     }
 
-    void downloadAndInstallAsksTheCollectorWithAnEmptyRequest()
+    void downloadAndInstallAsksForTheVersionOnScreen()
     {
         Scene scene;
         scene.open(updateStatus(download(QStringLiteral("IDLE"))));
@@ -136,7 +136,8 @@ private Q_SLOTS:
         QVERIFY(!update->downloadActionEnabled());
         QTRY_COMPARE(update->downloadPhase(), QStringLiteral("downloading"));
         QCOMPARE(scene.backend->countOf(QStringLiteral("StartUpdateDownload")), 1);
-        QCOMPARE(scene.backend->sent.constFirst().payload, QJsonObject());
+        QCOMPARE(scene.backend->sent.constFirst().payload,
+                 (QJsonObject{{QStringLiteral("expected_version"), QLatin1String(kVersion)}}));
         QCOMPARE(update->downloadActionText(), QString::fromUtf8("取消"));
         QVERIFY(update->downloadActionEnabled());
         // The download is the Collector's; the browser is not involved.
@@ -153,7 +154,70 @@ private Q_SLOTS:
         update->reinstallLatest();
         QTRY_COMPARE(scene.backend->countOf(QStringLiteral("StartUpdateDownload")), 1);
         QCOMPARE(scene.backend->sent.constFirst().payload,
-                 (QJsonObject{{QStringLiteral("reinstall"), true}}));
+                 (QJsonObject{{QStringLiteral("reinstall"), true},
+                              {QStringLiteral("expected_version"), QLatin1String(kVersion)}}));
+    }
+
+    void reinstallWaitsForTheVersionEvenIfTheCheckIsAboutToReply()
+    {
+        Scene scene;
+        auto unknown = updateStatus(download(QStringLiteral("IDLE")));
+        unknown.remove(QStringLiteral("latest_version"));
+        unknown.insert(QStringLiteral("update_available"), false);
+        scene.open(unknown);
+        auto *update = scene.update();
+        QTRY_VERIFY(update->downloadSupported());
+        QVERIFY(!update->canReinstall());
+        scene.backend->checkAnswer = updateStatus(download(QStringLiteral("IDLE")));
+        scene.backend->checkAnswer.insert(QStringLiteral("update_available"), false);
+        update->checkNow();
+        QVERIFY(update->checking());
+        update->reinstallLatest();
+        QTRY_VERIFY(update->canReinstall());
+        QCOMPARE(scene.backend->countOf(QStringLiteral("StartUpdateDownload")), 0);
+        update->reinstallLatest();
+        QTRY_COMPARE(scene.backend->countOf(QStringLiteral("StartUpdateDownload")), 1);
+        QCOMPARE(scene.backend->sent.constFirst().payload.value(QStringLiteral("expected_version")).toString(),
+                 QLatin1String(kVersion));
+    }
+
+    void aDifferentApplicableVersionRequiresAnotherClick()
+    {
+        Scene scene;
+        scene.open(updateStatus(download(QStringLiteral("IDLE"))));
+        auto *update = scene.update();
+        QTRY_COMPARE(update->downloadPhase(), QStringLiteral("offer"));
+        auto next = updateStatus(download(QStringLiteral("FAILED"), {{"failure", "NO_UPDATE"}}));
+        next.insert(QStringLiteral("latest_version"), QStringLiteral("9.9.8"));
+        scene.backend->startAnswer = next;
+        update->startDownload();
+        QTRY_COMPARE(update->latestVersion(), QStringLiteral("9.9.8"));
+        QCOMPARE(update->downloadPhase(), QStringLiteral("offer"));
+        QVERIFY(update->downloadStatusText().isEmpty());
+        QVERIFY(scene.app->toastMessage().contains(QStringLiteral("重新确认")));
+        QCOMPARE(scene.backend->sent.size(), 1);
+        QVERIFY(scene.opened.isEmpty());
+        QVERIFY(scene.launched.isEmpty());
+        update->downloadAction();
+        QCOMPARE(scene.backend->sent.size(), 2);
+        QCOMPARE(scene.backend->sent.constLast().payload.value(QStringLiteral("expected_version")).toString(),
+                 QStringLiteral("9.9.8"));
+    }
+
+    void aDelayedRefusalDoesNotDownloadAnotherVersionInTheBrowser()
+    {
+        Scene scene;
+        scene.open(updateStatus(download(QStringLiteral("IDLE"))));
+        auto *update = scene.update();
+        QTRY_COMPARE(update->downloadPhase(), QStringLiteral("offer"));
+        scene.backend->refuseStart = QStringLiteral("ERR_BAD_REQUEST");
+        update->startDownload();
+        auto next = scene.backend->update;
+        next.insert(QStringLiteral("latest_version"), QStringLiteral("9.9.8"));
+        update->refreshFromStatus({{"update", next.toVariantMap()}});
+        QTRY_VERIFY(update->downloadActionEnabled());
+        QVERIFY(scene.opened.isEmpty());
+        QVERIFY(update->downloadSupported());
     }
 
     void aCollectorThatRefusesTheMessageFallsBackToTheBrowser()
@@ -432,8 +496,7 @@ private Q_SLOTS:
         QTRY_COMPARE(update->downloadPhase(), QStringLiteral("offer"));
         QCOMPARE(backend.cancelUpdateDownloadCount(), 1);
 
-        // Nothing newer known: 下载安装包 is not offered, and the maintainer's
-        // reinstall is answered NO_UPDATE, with a sentence for the player.
+        // No version known: the maintainer cannot consent to an unidentified installer.
         backend.setUpdateAvailable(false);
         app.refreshStatus();
         QTRY_VERIFY(!update->updateAvailable());
@@ -442,16 +505,10 @@ private Q_SLOTS:
         QTest::qWait(30);
         QCOMPARE(backend.startUpdateDownloadCount(), 0);
         update->reinstallLatest();
-        QTRY_COMPARE(backend.startUpdateDownloadCount(), 1);
-        QCOMPARE(backend.lastStartUpdateDownload(), (QJsonObject{{QStringLiteral("reinstall"), true}}));
-        // With no newer version on offer the refusal is said once - the Collector's
-        // NO_UPDATE sentence, which the mock sends with its catalogue key - and the
-        // update places keep 检查更新 rather than a 重试 that cannot succeed.
-        QTRY_COMPARE(app.toastMessage(),
-                     QString::fromUtf8("目前没有比正在使用的版本更新的正式版可供下载；如需确认，请先点击「检查更新」。"));
+        QVERIFY(!update->canReinstall());
+        QCOMPARE(backend.startUpdateDownloadCount(), 0);
         QCOMPARE(update->downloadPhase(), QString());
         QVERIFY(update->canCheck());
-        QVERIFY(readsWithoutLatin(app.toastMessage()));
 
         // An old Collector: no download object and the messages refused.
         mr::MockBackend old;
@@ -588,7 +645,8 @@ private Q_SLOTS:
         QVERIFY(maintainer.press(QStringLiteral("reinstallLatestButton")));
         QTRY_COMPARE(maintainer.backend->startUpdateDownloadCount(), 1);
         QCOMPARE(maintainer.backend->lastStartUpdateDownload(),
-                 (QJsonObject{{QStringLiteral("reinstall"), true}}));
+                 (QJsonObject{{QStringLiteral("reinstall"), true},
+                              {QStringLiteral("expected_version"), QStringLiteral("99.9.9")}}));
     }
 
     void anOldCollectorKeepsTheBrowserButtonEverywhere()

@@ -49,6 +49,38 @@ public sealed class LivePipelineDatabaseWaitTests
     }
 
     /// <summary>
+    /// A refusal's diagnostic row is written under the pipeline lock inside the per-message live-capture scope, so
+    /// it waits for the database as live capture does: a long hold gives way and the row is still kept, instead of
+    /// the capture thread waiting the hold out (review 2026-12-14, item 43: already so since H1a-1; the test pins it).
+    /// </summary>
+    [Fact]
+    public async Task ARefusalIsPersistedPromptlyWhileALongHoldGivesWay()
+    {
+        using var fixture = new TestDatabase();
+        var (pipeline, session) = Recording(fixture, new LiveEventBus(fixture.Clock));
+        var stored = new ParserErrorRepository(fixture.Database, fixture.Clock);
+
+        var holder = DatabaseBlocker.GivingWay(fixture.Database);
+        await holder.Entered.WaitAsync(TimeSpan.FromSeconds(10));
+        var refused = Stopwatch.StartNew();
+        try
+        {
+            pipeline.Accept(Message(session, 61441, 1000, new byte[1]));
+        }
+        finally
+        {
+            refused.Stop();
+            await holder.DisposeAsync();
+        }
+
+        Assert.True(refused.Elapsed < Prompt, $"the refusal waited {refused.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.True(holder.GaveWay);
+        Assert.Equal(1, pipeline.ParseFailCount);
+        Assert.Equal(1, stored.Count());
+        pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
+    }
+
+    /// <summary>
     /// A finished run read on a pipe's read loop, where reads wait only briefly for the database, during a long hold:
     /// the collapse to IDLE is answered and published once at once. A terminal state holds no run, so the collapse
     /// reads no row and has nothing the short wait could refuse after the machine moved (re-review 2026-12-02, RV-C1:

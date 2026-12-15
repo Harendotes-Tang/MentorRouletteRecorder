@@ -5,10 +5,10 @@
 
 .DESCRIPTION
     这些函数没有任何副作用（除读取传入的文件与只读地询问 git 外；例外是 Add-ReleasedVersionLedgerEntry
-    与 Add-LocalReleasedVersionLedgerEntry，它们向已用版本号清单或本机的已打包版本记录追加一行），
+    与 Add-LocalReleasedVersionLedgerEntry 追加已用版本号，Write-ReleaseUpdateAssets 写入独立发布附件），
     因此可以被点源引入并单独自测：
-    tools/package-verification/test_package_version.py 会逐条验证，
-    scripts/run-python-tool-tests.ps1 与 scripts/verify.ps1 会运行该自测。
+    tools/package-verification/test_package_version.py 会逐条验证（更新策略的函数见同目录的
+    test_release_update_policy.py），scripts/run-python-tool-tests.ps1 与 scripts/verify.ps1 会运行该自测。
 
     版本号只有一个来源：Directory.Build.props 的 <VersionPrefix>（三段数字）与可选的
     <VersionSuffix>（先行版标签，如 beta.1）。二者合成的完整版本号是人看到的那一个；
@@ -551,6 +551,291 @@ function Read-VersionTable {
     }
     return (ConvertFrom-VersionTableLines -Lines ([IO.File]::ReadAllLines($Path, [Text.Encoding]::UTF8)) `
         -Source $Path -Pattern $Pattern -Shape $Shape)
+}
+
+$script:MrPolicyRegion = '(?:CN|TC|GLOBAL)'
+$script:MrPolicyLinePattern = '^' + $script:MrTableVersionPattern +
+    "\s+(?<value>(?:ALL|$script:MrPolicyRegion(?:,$script:MrPolicyRegion)?)\s+(?:NORMAL|SECURITY)(?:\s+(?:UNPUBLISHED|WITHDRAWN))?)$"
+$script:MrPolicyShape = '完整版本号 ALL或区服列表 NORMAL或SECURITY [UNPUBLISHED或WITHDRAWN]'
+$script:MrLegacyRelease = '1.10.1'
+$script:MrPolicyPath = 'scripts/release-update-policy.txt'
+
+function Read-TaggedUpdatePolicies {
+    <#
+    .SYNOPSIS
+        逐个核对正式标签（本次打包的版本除外）与已用版本号清单，从标签提交读取原始策略。只有打包记录不能证明已发布。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoRoot,
+        [Parameter(Mandatory = $true)]$Ledger,
+        [Parameter(Mandatory = $true)][string]$Version
+    )
+
+    if ($Ledger.Problem) { throw $Ledger.Problem }
+    # A clean package consumes its number even if its tag is absent locally.
+    # Require an explicit historical decision without turning it into a download target.
+    $policies = @{}
+    foreach ($number in $Ledger.Entries.Keys) {
+        if ($number -ne $Version -and $number -notmatch '-' -and
+            [version]$number -gt [version]$script:MrLegacyRelease -and
+            $Ledger.Entries[$number] -match '^[0-9a-f]{7,40}$') {
+            $policies[$number] = $null
+        }
+    }
+    $tags = @(& git -C $RepoRoot tag --list 'v*' 2>$null)
+    if ($LASTEXITCODE -ne 0) { throw '无法读取正式版标签。' }
+    $path = $script:MrPolicyPath
+    foreach ($tag in $tags) {
+        $number = Get-ReleasedChangelogTagVersion -Tag $tag
+        if (-not $number -or $number -match '-' -or [version]$number -lt [version]$script:MrLegacyRelease) { continue }
+        # The version being packaged is not history yet. Its tag may sit on the release commit before
+        # the first package run, which is what appends its ledger row; whether the number may be
+        # packaged here is Get-ReusedVersionRefusal's and Get-LedgerReuseRefusal's decision, and its
+        # policy comes from the working file (review 2026-12-14, follow-up to item 16).
+        if ($number -eq $Version) { continue }
+        $state = Get-VersionTagState -RepoRoot $RepoRoot -Version $number
+        if ($state.Problem -or -not $state.TagCommit) { throw "无法读取 $tag 指向的提交。$($state.Problem)" }
+        # A missing line is not a different build: name the line that is missing (review 2026-12-14, item 16).
+        if (-not $Ledger.Entries.Contains($number)) {
+            throw ("已用版本号清单 {0} 没有登记正式版标签 {1}。确认 {1} 是从这个提交干净构建并发布的之后，把这一行加进清单并提交：{2}" -f
+                $Ledger.Path, $tag, (Format-ReleasedVersionLedgerLine -Version $number -Commit $state.TagCommit))
+        }
+        $recorded = [string]$Ledger.Entries[$number]
+        if ($recorded -notmatch '^[0-9a-f]{7,40}$' -or -not $state.TagCommit.StartsWith($recorded, [StringComparison]::Ordinal)) {
+            throw "$tag 与已用版本号清单中的干净构建提交不一致：标签指向 $($state.TagCommit)，清单登记的是「$number $recorded」。"
+        }
+        if ($number -eq $script:MrLegacyRelease) { continue }
+        $snapshot = Read-CommittedFileText -RepoRoot $RepoRoot -Commit $state.TagCommit -Path $path
+        if ($snapshot.Problem -or -not $snapshot.Present) {
+            throw "无法核对 $tag 中的 $path。$($snapshot.Problem)"
+        }
+        $table = ConvertFrom-VersionTableLines -Lines ($snapshot.Text -split "`n") -Source "${tag}:$path" `
+            -Pattern $script:MrPolicyLinePattern -Shape $script:MrPolicyShape
+        if ($table.Problem) { throw $table.Problem }
+        if (-not $table.Entries.Contains($number) -or @($table.Entries.Keys)[-1] -cne $number) {
+            throw "$tag 的更新策略末行没有声明正式版 $number。"
+        }
+        $policies[$number] = $table.Entries[$number]
+    }
+    return $policies
+}
+
+# The previous tag records the build decision. Only the actual published attachment
+# can reveal a security designation supplemented after that build.
+function Assert-PublishedUpdateContinuity {
+    param(
+        [Parameter(Mandatory)][string]$Previous,
+        [Parameter(Mandatory)][string]$Commit,
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Policy,
+        [string]$MetadataPath
+    )
+
+    if (-not $MetadataPath -or -not (Test-Path -LiteralPath $MetadataPath -PathType Leaf)) {
+        throw "请通过 -PreviousUpdateMetadata 提供上次正式发布 v$Previous 的 UPDATE-METADATA.json 原件。"
+    }
+    $file = Get-Item -LiteralPath $MetadataPath
+    if ($file.Length -gt 16KB) { throw '上一版更新清单过大。' }
+    $raw = [IO.File]::ReadAllText($file.FullName, [Text.UTF8Encoding]::new($false, $true))
+    $document = [System.Text.Json.JsonDocument]::Parse($raw)
+    try {
+        # ConvertFrom-Json silently keeps the last of duplicate properties.
+        $root = $document.RootElement
+        $targets = $root.GetProperty('update_policy')
+        foreach ($element in $root, $targets) {
+            $seen = @{}
+            foreach ($field in $element.EnumerateObject()) {
+                if ($seen.ContainsKey($field.Name)) { throw "上一版更新清单含重复字段 $($field.Name)。" }
+                $seen[$field.Name] = $true
+            }
+        }
+        if ($root.GetProperty('product').GetString() -cne 'MentorRecorder' -or
+            $root.GetProperty('version').GetString() -cne $Previous -or
+            $root.GetProperty('source_commit').GetString() -cne $Commit -or
+            $root.GetProperty('prerelease').GetBoolean() -or
+            $root.GetProperty('source_worktree_dirty').GetBoolean() -or
+            -not $root.GetProperty('public_distribution_ready').GetBoolean()) {
+            throw "上一版更新清单与 v$Previous 的正式发布来源不一致。"
+        }
+        $all = $targets.GetProperty('all').GetString()
+        $latest = $false
+        foreach ($key in 'all', 'CN', 'TC', 'GLOBAL', 'security') {
+            $item = $targets.GetProperty($key)
+            if ($key -eq 'security' -and $item.ValueKind -eq 'Null') { continue }
+            $value = $item.GetString()
+            if ($value -cnotmatch '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\z' -or
+                [version]$value -gt [version]$Previous -or
+                ($key -eq 'security' -and [version]$value -gt [version]$all) -or
+                ($key -ne 'security' -and [version]$value -lt [version]$all)) {
+                throw "上一版清单的 $key 目标不合法。"
+            }
+            if ($key -ne 'security' -and $value -ceq $Previous) { $latest = $true }
+            if (-not $Policy[$key] -or [version]$Policy[$key] -lt [version]$value) {
+                throw "不能降低已发布的 $key 目标 $value。安全补发须升版并声明 ALL SECURITY。"
+            }
+        }
+        if (-not $latest) { throw "上一版更新清单未覆盖 v$Previous。" }
+    } finally {
+        $document.Dispose()
+    }
+}
+
+# Create only the two standalone release assets. Never change the provenance
+# document in the installer or zip. The legacy mirror skips a tag whose version differs.
+function Write-ReleaseUpdateAssets {
+    param([string]$BuildMetadataPath, [string]$Directory)
+
+    if ((Get-Item -LiteralPath $BuildMetadataPath).Length -gt 16KB) { throw '更新清单超过客户端 16 KiB 上限。' }
+    $build = Get-Content -LiteralPath $BuildMetadataPath -Raw -Encoding utf8 | ConvertFrom-Json
+    if (-not $build.public_distribution_ready -or $build.prerelease -or -not $build.update_policy.all) {
+        throw '仅允许为通过发布检查的正式版生成更新附件。'
+    }
+    New-Item -ItemType Directory -Path $Directory -ErrorAction Stop | Out-Null
+    $current = Join-Path $Directory 'UPDATE-METADATA.json'
+    $legacy = Join-Path $Directory 'BUILD-METADATA.json'
+    [IO.File]::Copy($BuildMetadataPath, $current)
+    if ($build.version -ceq $build.update_policy.all) {
+        [IO.File]::Copy($current, $legacy)
+    } else {
+        $compat = @{ version = $build.update_policy.all } | ConvertTo-Json -Compress
+        $stream = [IO.File]::Open($legacy, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+        try { $stream.Write([Text.Encoding]::UTF8.GetBytes($compat)) } finally { $stream.Dispose() }
+    }
+}
+
+function Read-ReleaseUpdatePolicy {
+    <#
+    .SYNOPSIS
+        按发布顺序累积各区正式版本。先行版必须声明范围及等级，但不推进正式目标。
+        仅允许 -SkipVerify 的本地包缺少本版声明，此时返回 $null，不写入更新策略。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Version,
+        [System.Collections.IDictionary]$TaggedPolicies,
+        [ref]$PreviousPublished,
+        [switch]$SkipVerify
+    )
+
+    $table = Read-VersionTable -Path $Path -Pattern $script:MrPolicyLinePattern -Shape $script:MrPolicyShape `
+        -Missing '找不到更新策略清单 {0}'
+    if ($table.Problem) { throw $table.Problem }
+    if ($Version -cnotin $table.Entries.Keys) {
+        if ($SkipVerify) { return $null }
+        throw "$Path 未为 $Version 明确指定更新范围和等级。"
+    }
+
+    $policy = [ordered]@{ all = $null; CN = $null; TC = $null; GLOBAL = $null; security = $null }
+    $legacy = $script:MrLegacyRelease
+    if ($null -ne $TaggedPolicies) {
+        foreach ($number in $TaggedPolicies.Keys) {
+            if ($null -eq $TaggedPolicies[$number]) {
+                if (-not $table.Entries.Contains($number)) {
+                    throw "$Path 缺少已打包正式版 $number 的历史策略。请同步标签并明确其发布状态。"
+                }
+                continue
+            }
+            if (($table.Entries[$number] -creplace '\s+WITHDRAWN$', '') -cne $TaggedPolicies[$number]) {
+                throw "$Path 中正式版 $number 的策略与 v$number 标签不一致。"
+            }
+        }
+    }
+    $lastStable = $null
+    $previous = $null
+    $withdrawn = @{ security = $null }
+    foreach ($number in $table.Entries.Keys) {
+        $scope, $level, $status = $table.Entries[$number] -split '\s+'
+        if (-not $lastStable -and ($number -cne $legacy -or $scope -cne 'ALL' -or $level -cne 'NORMAL')) {
+            throw "$Path 必须保留旧版基线 $legacy ALL NORMAL。"
+        }
+        $regions = $scope.Split(',')
+        if ($regions.Count -eq 2 -and $regions[0] -eq $regions[1]) {
+            throw "$Path 中 $number 重复指定了同一区服。"
+        }
+        if ($level -eq 'SECURITY' -and $scope -ne 'ALL') {
+            throw "$Path 中 $number 的 SECURITY 更新必须面向 ALL。"
+        }
+        # Match Collector UpdateVersion.StablePattern and compare numeric components, including 9 -> 10.
+        $prefix = Get-NormalizedVersion $number
+        if ($prefix -notmatch '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' -or
+            ($lastStable -and [version]$prefix -le [version]$lastStable)) {
+            throw "$Path 中 $number 的版本号无效或未超过上个正式版 $lastStable。"
+        }
+        if ($number -eq $prefix -and $number -ne $Version -and $number -ne $legacy -and $status -ne 'UNPUBLISHED') {
+            $previous = $number
+        }
+        if ($status) {
+            if ($number -eq $Version -or $number -eq $legacy -or $number -ne $prefix) {
+                throw "$Path 中只有历史正式版可标记为 $status。"
+            }
+            if ($status -eq 'WITHDRAWN') {
+                foreach ($target in $regions) { $withdrawn[$target] = $number }
+                if ($level -eq 'SECURITY') { $withdrawn.security = $number }
+            }
+            $lastStable = $number
+            continue
+        }
+        if ($number -ne $prefix) { continue }
+        if ($number -ne $Version -and $number -ne $legacy -and
+            $null -ne $TaggedPolicies -and -not $TaggedPolicies[$number]) {
+            throw "$Path 中正式版 $number 缺少 v$number 标签，不能作为更新目标。请同步标签或标明未发布、已撤回。"
+        }
+        if ($scope -eq 'ALL') {
+            $policy.all = $number
+            $regions = 'CN', 'TC', 'GLOBAL'
+            if ($level -eq 'SECURITY') { $policy.security = $number }
+        }
+        foreach ($target in $regions) { $policy[$target] = $number }
+        $lastStable = $number
+    }
+    if (@($table.Entries.Keys)[-1] -cne $Version) {
+        throw "$Path 最后一行策略必须对应本次打包的 $Version。"
+    }
+    # Existing clients reject the entire response if even one target goes backwards.
+    if ($withdrawn.security -and (-not $policy.security -or [version]$policy.security -le [version]$withdrawn.security)) {
+        throw "安全版本 $($withdrawn.security) 已撤回，需要后续 ALL SECURITY 版本接替。"
+    }
+    foreach ($target in 'ALL', 'CN', 'TC', 'GLOBAL') {
+        if ($withdrawn[$target] -and [version]$policy[$target] -le [version]$withdrawn[$target]) {
+            throw "版本 $($withdrawn[$target]) 已撤回，需要后续覆盖 $target 的正式版接替。"
+        }
+    }
+    if ($policy.all -eq $legacy -and ($policy.CN -ne $legacy -or $policy.TC -ne $legacy -or $policy.GLOBAL -ne $legacy)) {
+        throw "$Path 中首个支持区服更新的可用正式版必须面向 ALL。"
+    }
+    if ($null -ne $PreviousPublished) { $PreviousPublished.Value = $previous }
+    return $policy
+}
+
+function Get-UncommittedUpdatePolicyRefusal {
+    <#
+    .SYNOPSIS
+        更新策略是否就是源码提交中的那一份 / Why the working policy is not the one $Commit holds; $null when it is.
+    .DESCRIPTION
+        BUILD-METADATA.json 把 update_policy 与 source_commit 写在一起，因此验证包只能采用 $Commit 中已提交的
+        scripts/release-update-policy.txt：文件未提交（含未跟踪）或工作区内容与提交不同时返回拒绝的说明，
+        $Commit 不是 40 位提交号或 git 无法回答时同样拒绝（审查 2026-12-14 第 17 项）。比较按行进行，不计换行方式与 BOM。
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoRoot,
+        [AllowEmptyString()][AllowNull()][string]$Commit
+    )
+
+    $path = $script:MrPolicyPath
+    $advice = '验证包只采用已提交的更新策略，BUILD-METADATA.json 的 update_policy 才能与 source_commit 对应。'
+    if ($Commit -notmatch '^[0-9a-f]{40}$') { return "无法确定源码提交，不能确认 $path 已提交。$advice" }
+    $short = $Commit.Substring(0, 12)
+    $committed = Read-CommittedFileText -RepoRoot $RepoRoot -Commit $Commit -Path $path
+    if ($committed.Problem) { return "无法读取源码提交 $short 中的 ${path}：$($committed.Problem)" }
+    if (-not $committed.Present) { return "$path 没有提交到源码提交 $short。$advice 请先提交这份文件。" }
+    $working = Join-Path $RepoRoot $path
+    if (-not (Test-Path -LiteralPath $working -PathType Leaf)) {
+        return "工作区中没有 $path，而源码提交 $short 中有它。$advice 请先还原这份文件。"
+    }
+    $text = [IO.File]::ReadAllLines($working, [Text.Encoding]::UTF8) -join "`n"
+    if ($text -cne $committed.Text.TrimStart([char]0xFEFF)) {
+        return "$path 有未提交的改动，与源码提交 $short 中的不同。$advice 请先提交或还原这份文件。"
+    }
+    return $null
 }
 
 function Get-ReleasedVersionLedgerPath {

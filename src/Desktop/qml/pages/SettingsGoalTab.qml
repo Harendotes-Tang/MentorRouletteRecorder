@@ -16,19 +16,23 @@ ColumnLayout {
     property string goalText: String(Runtime.app.goalCount)
     property string baselineReasonText: ""
     property string baselineErrorText: ""
-    // Set as soon as the user types and cleared on submit, so a dashboard
-    // refresh never overwrites a half-finished edit.
+    // Set as soon as the user types, and kept while this card's save is out and after a
+    // refusal: a dashboard refresh never overwrites a half-finished or refused edit. Only an
+    // accepted save lets the stored figures back in, as in the first-run guide
+    // (BaselineDialog.beginSave; review 2026-12-14, #30).
     property bool achievementEdited: false
-    // The card's own saves still unanswered. The first-run guide, reopened from
-    // here, saves through the same request, and its refusal is the guide's to show
-    // (review S33-4). The guide never sends beside another baseline save and the
-    // card cannot send while the guide is open, so the next baseline answer while
-    // one of these is out is the card's.
-    property int ownSavesOut: 0
+    // The first-run guide uses the same operation and shows its own refusals.
+    // Neither form sends beside a pending baseline save.
+    property bool cardSaving: false
     // Until the stored goal and baseline have been read on this connection the
     // fields hold defaults; saving them would overwrite the stored baseline
     // (audit 2026-10-03, CS7-D3), so they can be neither edited nor saved.
+    // A dashboard reply can arrive before GetStatus verifies which database it came from.
     readonly property bool settingsLoaded: Runtime.app.achievementSettingsLoaded
+        && Runtime.app.backendConnected && Runtime.app.recovery.identityVerified
+    readonly property bool canEditAchievement: tab.settingsLoaded && !tab.cardSaving
+    readonly property bool canSaveAchievement: tab.canEditAchievement && !Runtime.app.baselineSaving
+    readonly property bool canChangeCharacter: tab.settingsLoaded && !Runtime.app.characterProfileSaving
 
     // The Collector's achievement_progress, and the part of it this software
     // recorded. Not completed_count: a COMPLETED run that does not count towards
@@ -45,17 +49,11 @@ ColumnLayout {
     readonly property int recordedCount: Math.max(0, tab.progressCount - Runtime.app.baselineCount)
     // The baseline field read the way 保存 reads it: a whole number of at least 0,
     // else -1. An empty field is no number, and is not saved as 0.
-    readonly property int typedBaseline: tab.parseBaseline(tab.baselineText)
+    readonly property int typedBaseline: Theme.wholeCount(tab.baselineText, 0)
     // The formula previews what 保存 would give (B3-1): the baseline is what was
     // completed before installing, and every completion this software recorded is
     // added on top. Until the field holds a number the stored figures stand.
     readonly property int previewBaseline: tab.typedBaseline >= 0 ? tab.typedBaseline : Runtime.app.baselineCount
-
-    function parseBaseline(text) {
-        const value = Number(text)
-        return String(text).trim().length > 0 && Number.isFinite(value) && value >= 0
-            ? Math.floor(value) : -1
-    }
 
     // ---------------------------------------------------------------- 角色 --
     // A region holds one character profile until the player adds another; the
@@ -89,12 +87,14 @@ ColumnLayout {
         return Runtime.app.ignoredCharacterIdentityCount(Runtime.app.baselineRegion)
     }
     function forgetEditedCharacterIdentities() {
+        if (!tab.canChangeCharacter) return
         tab.characterErrorText = ""
         tab.ownCharacterRequests += 1
         tab.characterAction = "forget"
         Runtime.app.forgetCharacterIdentities(tab.editedCharacterId)
     }
     function askAgainAboutIgnoredCharacters() {
+        if (!tab.canChangeCharacter) return
         tab.characterErrorText = ""
         tab.ownCharacterRequests += 1
         tab.characterAction = "ask_again"
@@ -118,6 +118,7 @@ ColumnLayout {
                && tab.characterAction === action
     }
     function selectEditedCharacter() {
+        if (!tab.canChangeCharacter) return
         tab.characterErrorText = ""
         tab.ownCharacterRequests += 1
         tab.characterAction = "select"
@@ -136,12 +137,28 @@ ColumnLayout {
         tab.refillAchievement()
     }
 
-    onEditedCharacterIdChanged: {
-        // Following the current character keeps baselineProfileId at 0 even
-        // when a login or an overview switch changes the owner of the draft.
+    function resetCharacterDraft() {
         tab.resetAchievement()
         tab.deleteArmed = false
         tab.characterErrorText = ""
+    }
+
+    // Following the current character keeps baselineProfileId at 0 even
+    // when a login or an overview switch changes the owner of the draft.
+    onEditedCharacterIdChanged: tab.resetCharacterDraft()
+
+    Connections {
+        target: Runtime.app.recovery
+        // Profile numbers can coincide across databases. A reconnect to the
+        // same database does not emit this signal and keeps the unsaved draft.
+        function onScopeChanging() {
+            tab.resetCharacterDraft()
+            tab.cardSaving = false
+            tab.ownCharacterRequests = 0
+            tab.characterAction = ""
+            characterDialog.waiting = false
+            characterDialog.close()
+        }
     }
 
     function pickCharacter(profileId) {
@@ -152,6 +169,7 @@ ColumnLayout {
     }
 
     function deleteEditedCharacter() {
+        if (!tab.canChangeCharacter) return
         if (!tab.deleteArmed) {
             tab.deleteArmed = true
             return
@@ -185,6 +203,7 @@ ColumnLayout {
     QtObject {
         readonly property CharacterProfileDialog dialog: CharacterProfileDialog {
             id: characterDialog
+            submissionEnabled: tab.settingsLoaded
             parent: Overlay.overlay
             anchors.centerIn: parent
             // A character just added here is the one to look at next. One registered from the
@@ -235,21 +254,25 @@ ColumnLayout {
         // of this card's save is shown next to the field, not only in a toast
         // that scrolls away.
         function onBaselineFailed(code, message) {
-            if (tab.ownSavesOut === 0)
+            if (!tab.cardSaving)
                 return
-            tab.ownSavesOut -= 1
+            tab.cardSaving = false
             tab.baselineErrorText = Runtime.app.errorText(message, code)
         }
         function onBaselineSaved(goal, baseline) {
-            if (tab.ownSavesOut > 0)
-                tab.ownSavesOut -= 1
+            if (!tab.cardSaving)
+                return
+            tab.cardSaving = false
+            // Accepted: the read that follows brings the stored figures into the fields.
+            tab.achievementEdited = false
         }
     }
 
     function submitAchievement() {
-        const goal = Number(tab.goalText)
+        if (!tab.canSaveAchievement) return
+        const goal = Theme.wholeCount(tab.goalText, 1)
         const baseline = tab.typedBaseline
-        if (!Number.isFinite(goal) || goal < 1) {
+        if (goal < 0) {
             baselineErrorText = qsTr("「目标值」请填写大于 0 的整数。")
             return
         }
@@ -262,11 +285,11 @@ ColumnLayout {
             return
         }
         baselineErrorText = ""
-        achievementEdited = false
-        // Counted before the request: a refusal can arrive inside the call.
-        ownSavesOut += 1
-        Runtime.app.updateAchievementBaseline(Math.floor(goal), baseline,
-                                      Theme.storedReason(baselineReasonText))
+        // What is sent stays in the fields until the answer (onBaselineSaved, onBaselineFailed).
+        achievementEdited = true
+        // Marked before the request: a refusal can arrive inside the call.
+        cardSaving = true
+        Runtime.app.updateAchievementBaseline(goal, baseline, Theme.storedReason(baselineReasonText))
     }
 
     SettingsPanel {
@@ -309,7 +332,7 @@ ColumnLayout {
             AppButton {
                 objectName: "addCharacterButton"
                 text: qsTr("添加角色")
-                enabled: tab.settingsLoaded && !Runtime.app.characterProfileSaving
+                enabled: tab.canChangeCharacter
                 onClicked: characterDialog.openToAdd(Runtime.app.baselineRegion)
             }
         }
@@ -328,13 +351,13 @@ ColumnLayout {
                 text: qsTr("设为当前角色")
                 variant: "primary"
                 busy: tab.characterBusy("select")
-                enabled: !Runtime.app.characterProfileSaving
+                enabled: tab.canChangeCharacter
                 onClicked: tab.selectEditedCharacter()
             }
             AppButton {
                 objectName: "renameCharacterButton"
                 text: qsTr("改名")
-                enabled: !Runtime.app.characterProfileSaving
+                enabled: tab.canChangeCharacter
                 onClicked: characterDialog.openToRename(tab.editedCharacter)
             }
             AppButton {
@@ -342,7 +365,7 @@ ColumnLayout {
                 visible: tab.severalCharacters && !tab.editingCurrentCharacter
                 text: tab.deleteArmed ? qsTr("确认删除") : qsTr("删除")
                 busy: tab.characterBusy("delete")
-                enabled: !Runtime.app.characterProfileSaving
+                enabled: tab.canChangeCharacter
                 onClicked: tab.deleteEditedCharacter()
             }
         }
@@ -364,7 +387,7 @@ ColumnLayout {
                 visible: tab.boundIdentityCount > 0
                 text: qsTr("解除")
                 busy: tab.characterBusy("forget")
-                enabled: !Runtime.app.characterProfileSaving
+                enabled: tab.canChangeCharacter
                 onClicked: tab.forgetEditedCharacterIdentities()
             }
         }
@@ -378,7 +401,7 @@ ColumnLayout {
                 objectName: "askAgainButton"
                 text: qsTr("重新询问")
                 busy: tab.characterBusy("ask_again")
-                enabled: !Runtime.app.characterProfileSaving
+                enabled: tab.canChangeCharacter
                 onClicked: tab.askAgainAboutIgnoredCharacters()
             }
         }
@@ -415,7 +438,9 @@ ColumnLayout {
                 objectName: "goalField"
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                enabled: tab.settingsLoaded
+                // Not while this card's save is out: typed then, the figures would be overwritten by
+                // the read that follows an accepted save. The first-run guide waits the same way.
+                enabled: tab.canEditAchievement
                 text: tab.goalText
                 inputMethodHints: Qt.ImhDigitsOnly
                 validator: IntValidator { bottom: 1; top: 999999 }
@@ -432,7 +457,7 @@ ColumnLayout {
                 objectName: "baselineField"
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                enabled: tab.settingsLoaded
+                enabled: tab.canEditAchievement
                 text: tab.baselineText
                 inputMethodHints: Qt.ImhDigitsOnly
                 validator: IntValidator { bottom: 0; top: 999999 }
@@ -454,8 +479,8 @@ ColumnLayout {
             Text {
                 id: achievementSettingsWaiting
                 objectName: "achievementSettingsWaiting"
-                readonly property bool failed: (Runtime.app.failedAchievementRegions || [])
-                                               .indexOf(Runtime.app.baselineRegion) >= 0
+                readonly property bool failed: Runtime.app.databaseIdentityReadFailed
+                    || (Runtime.app.failedAchievementRegions || []).indexOf(Runtime.app.baselineRegion) >= 0
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
                 text: failed ? qsTr("暂时读不到已保存的目标和起始次数，读到之后才能修改和保存。")
@@ -491,6 +516,7 @@ ColumnLayout {
             StyledTextField {
                 objectName: "baselineReasonField"
                 Layout.fillWidth: true
+                enabled: tab.canEditAchievement
                 // Stored in its source text when left as it was (Theme.storedReason).
                 exampleText: qsTranslate("SystemReason", "调整开始记录前已完成的导随次数")
                 placeholderText: qsTr("例如：调整开始记录前已完成的导随次数") + exampleHint
@@ -624,8 +650,8 @@ ColumnLayout {
                 objectName: "saveAchievementButton"
                 text: qsTr("保存")
                 variant: "primary"
-                busy: tab.ownSavesOut > 0 && Runtime.app.baselineSaving
-                enabled: tab.settingsLoaded
+                busy: tab.cardSaving
+                enabled: tab.canSaveAchievement
                 onClicked: tab.submitAchievement()
             }
         }

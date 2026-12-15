@@ -95,10 +95,28 @@ public sealed class LiveEventBus
     /// </summary>
     private readonly object _gate = new();
     private readonly Queue<JsonObject> _replay = new(ReplayCapacity);
-    // IDs only: reject snapshots prepared before a committed purge for this host's lifetime.
-    private readonly HashSet<string> _purgedRuns = new(StringComparer.OrdinalIgnoreCase);
+    // IDs only, each with when it was purged: reject snapshots prepared before a committed purge. A snapshot is
+    // published moments after it is read, so the ids are kept for PurgedRunMemory rather than for the host's
+    // lifetime, oldest dropped first (review 2026-12-14 item 55).
+    private readonly Dictionary<string, TimeSpan> _purgedRuns = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<(string RunId, TimeSpan PurgedAt)> _purgeOrder = new();
     private readonly IClock _clock;
     private long _sequence;
+
+    /// <summary>How long a purged run's id is remembered to refuse a snapshot read before the purge.</summary>
+    internal static readonly TimeSpan PurgedRunMemory = TimeSpan.FromHours(1);
+
+    /// <summary>Purged run ids currently remembered; for tests.</summary>
+    internal int RememberedPurgeCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _purgedRuns.Count;
+            }
+        }
+    }
 
     /// <summary>Creates a bus stamping events with <paramref name="clock"/>.</summary>
     /// <param name="clock">Clock used for <c>emitted_at_utc</c>.</param>
@@ -154,23 +172,45 @@ public sealed class LiveEventBus
     /// <param name="runIds">Permanently deleted record IDs; retained without their bodies.</param>
     public void ForgetRuns(IReadOnlyList<string> runIds)
     {
+        ArgumentNullException.ThrowIfNull(runIds);
         lock (_gate)
         {
-            _purgedRuns.UnionWith(runIds);
+            var now = _clock.Elapsed;
+            ForgetOldPurges(now);
+            var purged = new HashSet<string>(runIds, StringComparer.OrdinalIgnoreCase);
+            foreach (var runId in purged)
+            {
+                _purgedRuns[runId] = now;
+                _purgeOrder.Enqueue((runId, now));
+            }
+
             var count = _replay.Count;
             for (var index = 0; index < count; index++)
             {
                 var payload = _replay.Dequeue();
                 if (!IsPurged(payload)) _replay.Enqueue(payload);
             }
+
+            // Earlier purges were taken out of the queues when they happened, and IsPurged has refused them since.
             foreach (var subscription in _subscriptions.Values)
-                subscription.ForgetRuns(_purgedRuns);
+                subscription.ForgetRuns(purged);
+        }
+    }
+
+    // Called under _gate. An id purged again later carries the later time; only its newest entry removes it.
+    private void ForgetOldPurges(TimeSpan now)
+    {
+        while (_purgeOrder.TryPeek(out var oldest) && now - oldest.PurgedAt >= PurgedRunMemory)
+        {
+            _purgeOrder.Dequeue();
+            if (_purgedRuns.TryGetValue(oldest.RunId, out var at) && at == oldest.PurgedAt)
+                _purgedRuns.Remove(oldest.RunId);
         }
     }
 
     private bool IsPurged(JsonObject payload) =>
         payload["run"]?["run_id"] is JsonValue id && id.TryGetValue<string>(out var value)
-        && _purgedRuns.Contains(value);
+        && _purgedRuns.ContainsKey(value);
 
     /// <summary>Publishes a run-shaped event.</summary>
     /// <param name="kind">Semantic kind.</param>
@@ -301,6 +341,7 @@ public sealed class LiveEventBus
 
         lock (_gate)
         {
+            ForgetOldPurges(_clock.Elapsed);
             if (IsPurged(payload)) return;
             // Taken inside the lock that fans the event out: outside it, two publishers could
             // enqueue out of order and a subscriber would see sequence numbers move backwards.

@@ -2042,13 +2042,6 @@ private slots:
         QCOMPARE(row->property("description").toString(), standing);
         QCOMPARE(scene.text(QStringLiteral("identityEvidenceButton")), QString::fromUtf8("继续"));
         QCOMPARE(scene.text(QStringLiteral("templateObservationGuideButton")), QString::fromUtf8("采证步骤"));
-
-        // Asking for the other kind puts the finished round away and opens the page for it.
-        QVERIFY(session->property("identity").toBool());
-        QVERIFY(QMetaObject::invokeMethod(scene.item(QStringLiteral("templateObservationGuideButton")), "clicked"));
-        QTRY_VERIFY(scene.page->property("observationGuideExpanded").toBool());
-        QTRY_VERIFY(!session->property("identity").toBool());
-        QCOMPARE(session->property("purpose").toString(), QStringLiteral("region"));
     }
 
     // The 2026-11-03 report: the Collector refused to start capture because it

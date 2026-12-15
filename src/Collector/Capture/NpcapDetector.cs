@@ -308,6 +308,11 @@ public sealed class WindowsNpcapEnvironment : INpcapEnvironment
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
             {
+                // A token that cannot be read reads as not elevated. This process reads its own token, which it
+                // may always query, so this does not happen in practice; were it to, the cost here is a sentence
+                // about Npcap's administrator-only mode that does not apply. The elevated-run gate (ElevatedOodleGate)
+                // relies on this too: an elevated process that could not tell would skip that gate, so the answer
+                // must stay this direct read of the process's own token and never a guess from anything else.
                 return false;
             }
         }

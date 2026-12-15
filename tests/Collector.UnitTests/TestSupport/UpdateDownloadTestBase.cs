@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Diagnostics;
+using MentorRecorder.Collector.Storage;
 using MentorRecorder.Collector.Storage.Repositories;
 using MentorRecorder.Collector.Update;
 using Failure = MentorRecorder.Collector.Update.UpdateDownloadFailure;
@@ -51,6 +51,9 @@ public abstract class UpdateDownloadTestBase : IDisposable
 
     /// <summary>The settings store every service of the test shares; nothing is in it until a test writes it.</summary>
     protected SettingsRepository Settings => _settings;
+
+    /// <summary>Changes the regional audience through the same database the update check reads.</summary>
+    protected SqliteDatabase Database => _database.Database;
 
     /// <summary>The update check behind the service <see cref="Service"/> made last.</summary>
     protected UpdateCheckService LastCheck => _checks[^1];
@@ -193,58 +196,6 @@ public abstract class UpdateDownloadTestBase : IDisposable
     }
 
     // ---------------------------------------------------------------------------- test doubles
-
-    /// <summary>
-    /// A directory junction, which needs no elevation (a symbolic link does). <c>mklink</c> is a <c>cmd</c> built-in;
-    /// the link is awaited by looking for it rather than by waiting on the process, whose members that open a handle
-    /// are off limits outside a short allowed list (static rule INJ-009).
-    /// </summary>
-    protected static class Junction
-    {
-        public static async Task CreateAsync(string link, string target)
-        {
-            Mklink("/J", link, target);
-            await Poll.UntilAsync(() => IsJunction(link), "mklink /J must create the junction");
-        }
-
-        /// <summary>The same, for a seam that runs synchronously on the download's own task.</summary>
-        public static void Create(string link, string target)
-        {
-            Mklink("/J", link, target);
-            var waited = Stopwatch.StartNew();
-            while (!IsJunction(link))
-            {
-                Assert.True(waited.Elapsed < Patience, "mklink /J must create the junction");
-                Thread.Sleep(10);
-            }
-        }
-
-        private static bool IsJunction(string link) =>
-            Directory.Exists(link) && File.GetAttributes(link).HasFlag(FileAttributes.ReparsePoint);
-    }
-
-    /// <summary>A hard link, which needs no elevation either: a second name for the same file, made by <c>mklink /H</c>.</summary>
-    protected static class HardLink
-    {
-        public static async Task CreateAsync(string link, string target)
-        {
-            Mklink("/H", link, target);
-            await Poll.UntilAsync(() => File.Exists(link), "mklink /H must create the hard link");
-        }
-    }
-
-    private static void Mklink(string kind, string link, string target)
-    {
-        var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
-        foreach (var argument in new[] { "/c", "mklink", kind, link, target })
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        using (Process.Start(start))
-        {
-        }
-    }
 
     /// <summary>
     /// What another process of the same user can try against <c>updates</c> while the Collector uses it: move it aside

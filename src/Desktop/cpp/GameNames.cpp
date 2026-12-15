@@ -16,7 +16,7 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcNames, "mr.names")
 
-constexpr auto kNamesResource = ":/data/i18n/game-names.2026-10-15.json";
+constexpr auto kNamesResource = ":/data/i18n/game-names.2026-12-14.json";
 constexpr auto kRoulettesResource = ":/data/roulettes/cn.json";
 constexpr auto kSourceCode = "zh-CN";
 

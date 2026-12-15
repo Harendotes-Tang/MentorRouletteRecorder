@@ -139,6 +139,8 @@ private:
 /// leaves out page_size and asks for the whole preview in one answer.
 struct RunImportSource
 {
+    /// Exact tokens in $defs/RunImportSourceKind. Callers decide whether to normalize first.
+    static bool isKnownKind(const QString &kind);
     QString kind;
     QString name;
     QString timeZone;
@@ -228,8 +230,8 @@ public:
     /// The share code of the local calibration in force. Refused with
     /// ERR_SHARE_CODE_UNAVAILABLE, details.reason saying why.
     BackendReply *getCalibrationShareCode();
-    /// 立即检查: asks the Collector to fetch shared calibrations now.
-    BackendReply *checkSharedCalibration();
+    /// Empty payload requests a check. A confirmed recovery instead carries the local file scope and token.
+    BackendReply *checkSharedCalibration(const QJsonObject &recovery = {});
     /// 导入校准码: \a code is the text the player pasted.
     BackendReply *importCalibrationCode(const QString &code);
     /// Accepts, once for this build, a shared calibration that infers the
@@ -472,10 +474,11 @@ public:
     /// installer of latest_version and its published SHA-256, and answers at once
     /// with update.download as it now stands; progress is read from GetStatus. It
     /// never runs the file. \a reinstall is the maintainer tools' 重新下载最新正式版
-    /// and is put on the wire only when true, so the ordinary click sends {}.
+    /// and is put on the wire only when true. \a expectedVersion binds the click
+    /// to the version shown, omitted when no version is known.
     /// A Collector older than the message refuses it (ERR_BAD_REQUEST /
     /// ERR_UNKNOWN_MESSAGE), and the browser downloads the installer instead.
-    BackendReply *startUpdateDownload(bool reinstall = false);
+    BackendReply *startUpdateDownload(bool reinstall = false, const QString &expectedVersion = {});
     /// {} -> {update: $defs/UpdateStatus}. Stops a running download and removes
     /// what was written; changes nothing in any other state.
     BackendReply *cancelUpdateDownload();
@@ -485,6 +488,8 @@ public:
 
 Q_SIGNALS:
     void connectionChanged();
+    /// Replies still arrive but an acknowledged subscription stopped delivering events.
+    void liveEventsStalled();
     /// One LiveEvent payload (see $defs/LiveEvent).
     void liveEvent(const QVariantMap &event);
 

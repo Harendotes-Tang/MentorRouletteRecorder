@@ -23,9 +23,8 @@ namespace MentorRecorder.Collector.Import;
 /// matches (re-review 2026-10-21, RV5-3); null when the job resolves as it did.
 /// </param>
 /// <param name="PreviousDutyNameFingerprints">
-/// Earlier exact-name inference fingerprints, including older source-key and job-alias forms,
-/// when an audited catalog preference newly resolves the name. Read only for duplicate/purge
-/// checks; supplied content ids never produce these compatibility identities.
+/// Earlier catalogue fingerprints for duplicate/purge checks, including older key and job forms.
+/// A newly catalogued TC id keeps any explicit source id and drops only newly inferred facts.
 /// </param>
 /// <param name="RegionalFingerprints">
 /// The fingerprints this row would have had under every other region (CN, GLOBAL, TC and UNKNOWN except its own): the
@@ -54,6 +53,9 @@ internal sealed record ImportCandidate(int RowNumber, JsonObject Input, MentorRu
     string? PreAliasKeyFingerprint = null, BlankImportIdentity? BlankIdentity = null,
     IReadOnlyList<string>? LegacyRegionlessFingerprints = null)
 {
+    // 只有旧版按名消歧的指纹需要跨预览传递。目录新增行的旧指纹要按本次输入重新计算。
+    internal bool CachePreviousDutyNames { get; init; }
+
     internal IEnumerable<string> PreviousFingerprints()
     {
         if (LegacyFingerprint is { } legacy) yield return legacy;
@@ -114,7 +116,7 @@ internal static class RunImportCandidateNormalizer
         {
             var originalId = Text(input, "run_id", 64);
             var stable = !string.IsNullOrEmpty(originalId);
-            if (stable && !Guid.TryParseExact(originalId, "D", out _))
+            if (stable && !WireUuid.IsValid(originalId))
                 throw Bad(CollectorTexts.ImportRowRunIdInvalid());
             var id = stable ? Guid.Parse(originalId!).ToString("D") : Guid.NewGuid().ToString("D");
             var importedMetadata = input["import_metadata"] as JsonObject;
@@ -273,18 +275,28 @@ internal static class RunImportCandidateNormalizer
                     Facts(run with { JobId = jobBeforeAliases is null ? null : (int)jobBeforeAliases })));
             var preAliasKeyFingerprint = jobBeforeAliases == jobId || stable || legacySourceKey is null ? null
                 : Hash(identity + '\n' + Facts(run with { JobId = jobBeforeAliases is null ? null : (int)jobBeforeAliases }));
-            var previousDuty = NamedOnlyLately(named, dutyName) ? PreviouslyNamedRun(input, run) : null;
+            var newlyMatchedName = NamedOnlyLately(named, dutyName);
+            var previousDuty = newlyMatchedName ? PreviouslyNamedRun(input, run)
+                : BeforeTraditionalCatalogueEntry(run, duty, dutyName, hasExplicitContentId,
+                    suppliedTerritoryId, suppliedDutyCategory);
             var previousDutyNameFingerprints = PreviousDutyNameFingerprints(previousDuty, stable ? id : key,
                 stable ? null : legacySourceKey, jobBeforeAliases);
             // The same earlier name scan over the row without its region, when a re-check gave it one: what an
             // earlier version stored for a file without a 区服 column (阿修罗歼灭战 named no duty then). Under the
             // whole-file key it is that row's exact identity; under its own key, like the other regions' forms, it
             // only offers a possible duplicate (audit 2026-12-06, H2-1).
-            var regionlessDuty = run.Region != Region.Unknown && dutyName is not null && !hasExplicitContentId &&
-                NamedOnlyLately(DutyCatalog.Default.FindByName(dutyName, Region.Unknown), dutyName)
-                    ? PreviouslyNamedRun(input, InRegion(run, Region.Unknown, dutyName, hasExplicitContentId,
-                        suppliedTerritoryId, suppliedDutyCategory))
-                    : null;
+            MentorRun? regionlessDuty = null;
+            if (run.Region != Region.Unknown)
+            {
+                var match = hasExplicitContentId ? DutyCatalog.Default.Find(run.ContentId, Region.Unknown)
+                    : DutyCatalog.Default.FindByName(dutyName, Region.Unknown);
+                if (!hasExplicitContentId && NamedOnlyLately(match, dutyName))
+                    regionlessDuty = PreviouslyNamedRun(input, InRegion(run, Region.Unknown, dutyName,
+                        hasExplicitContentId, suppliedTerritoryId, suppliedDutyCategory));
+                else if (match?.Region == Region.Tc)
+                    regionlessDuty = BeforeTraditionalCatalogueEntry(run with { Region = Region.Unknown },
+                        match, dutyName, hasExplicitContentId, suppliedTerritoryId, suppliedDutyCategory);
+            }
             if (regionlessDuty is not null)
             {
                 if (legacyFingerprint is not null)
@@ -317,6 +329,7 @@ internal static class RunImportCandidateNormalizer
                 var supplied = field switch
                 {
                     "content_id" => hasExplicitContentId,
+                    "duty_name" when previousDuty is not null => dutyName is not null,
                     "territory_id" => suppliedTerritoryId is not null,
                     "duty_category" => suppliedDutyCategory is not null,
                     _ => true,
@@ -336,7 +349,7 @@ internal static class RunImportCandidateNormalizer
             }
             return new ImportCandidate(row.RowNumber, input, run, stable, comparedFields, errors, warnings, legacyFingerprint,
                 preAliasFingerprint, previousDutyNameFingerprints, regionalFingerprints, preAliasKeyFingerprint, blankIdentity,
-                legacyRegionless);
+                legacyRegionless) { CachePreviousDutyNames = newlyMatchedName };
         }
         catch (Exception failure) when (failure is CollectorException or FormatException or ArgumentException or InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
         {
@@ -418,6 +431,23 @@ internal static class RunImportCandidateNormalizer
             ContentId = previousId,
             TerritoryId = Int(input, "territory_id") ?? previousDuty?.TerritoryId,
             DutyCategory = Text(input, "duty_category", 200) ?? previousDuty?.DutyCategory,
+        };
+    }
+
+    // 繁中旧表未收录时，导入只保留原始单元格。仅在实际命中繁中行时复原旧指纹，
+    // 避免 UNKNOWN 的同编号国服记录被误认。内嵌目录按版本降序排列。
+    private static MentorRun? BeforeTraditionalCatalogueEntry(MentorRun run, DutyInfo? duty, string? dutyName,
+        bool hasExplicitContentId, int? suppliedTerritoryId, string? suppliedDutyCategory)
+    {
+        if (duty?.Region != Region.Tc) return null;
+        var first = DutyCatalog.Default.Documents.LastOrDefault(document => document.Region == Region.Tc && !document.IsSample);
+        if (first is null || first.Rows.ContainsKey(duty.ContentId)) return null;
+        return run with
+        {
+            ContentId = hasExplicitContentId ? run.ContentId : null,
+            DutyName = dutyName,
+            TerritoryId = suppliedTerritoryId,
+            DutyCategory = suppliedDutyCategory,
         };
     }
 

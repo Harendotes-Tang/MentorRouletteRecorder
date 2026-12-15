@@ -11,11 +11,12 @@ namespace MentorRecorder.Collector.Update;
 ///
 /// One download at a time, held in memory: IDLE → DOWNLOADING → VERIFYING → READY | FAILED, and a cancel goes back to
 /// IDLE. <see cref="Start"/> and <see cref="Cancel"/> answer at once - they are called on the IPC read loop - and the
-/// download itself (<see cref="UpdateDownloadTransfer"/>) runs on a background task that touches neither the database
-/// nor the capture thread. <see cref="Snapshot"/> is what every <c>UpdateStatus</c> reports, received bytes included,
+/// download itself (<see cref="UpdateDownloadTransfer"/>) runs on a background task. When replacing a download,
+/// it rechecks regional eligibility after the old one has stopped, before it touches the files or network.
+/// <see cref="Snapshot"/> is what every <c>UpdateStatus</c> reports, received bytes included,
 /// so polling <c>GetStatus</c> shows the progress.
 ///
-/// One background task at a time, too: a new one is never started while the last is still alive, not even after a
+/// One transfer at a time: a new one cannot touch the files while the last is still alive, not even after a
 /// cancel - a step that cannot be cancelled, such as flushing or renaming a large file, may outlive any wait - so two
 /// downloads never meet on the same file. And at most one new download per
 /// <see cref="UpdateDownloadLimits.StartInterval"/>, however often it is asked for. Switching the update check off
@@ -30,6 +31,11 @@ public sealed class UpdateDownloadService : IDisposable
 {
     /// <summary>How long <see cref="Dispose"/> waits for a cancelled download to remove its partial file.</summary>
     public static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// How long a replacement can wait in the background for the previous transfer to finish before returning to IDLE.
+    /// </summary>
+    public static readonly TimeSpan WithdrawnUnwindWait = TimeSpan.FromSeconds(2);
 
     private const string LogComponent = "update";
 
@@ -112,6 +118,7 @@ public sealed class UpdateDownloadService : IDisposable
     /// <param name="useGitCode">True to attempt the switch, false to continue GitHub.</param>
     public UpdateDownloadSnapshot ResolveMirrorOffer(string offerId, bool useGitCode)
     {
+        WithdrawUnlessCurrent(_check.Snapshot());
         lock (_gate)
         {
             if (_mirrorOffer is { } offer &&
@@ -167,8 +174,12 @@ public sealed class UpdateDownloadService : IDisposable
     /// READY and is being hashed once more; otherwise DOWNLOADING, with the download started on a background task.
     /// </summary>
     /// <param name="reinstall">Download the newest published version whatever this build is (maintainer tools).</param>
-    public UpdateDownloadSnapshot Start(bool reinstall = false)
+    /// <param name="expectedVersion">用户看到的版本。区服或版本变化后需重新确认；旧客户端可以省略。</param>
+    public UpdateDownloadSnapshot Start(bool reinstall = false, string? expectedVersion = null)
     {
+        var check = _check.Snapshot();
+        WithdrawUnlessCurrent(check, out var withdrawn);
+
         lock (_gate)
         {
             if (_disposed || _current.IsRunning)
@@ -176,9 +187,14 @@ public sealed class UpdateDownloadService : IDisposable
                 return SnapshotLocked();
             }
 
-            var check = _check.Snapshot();
-            if (Refusal(check, reinstall) is { } refusal)
+            if (Refusal(check, reinstall, expectedVersion) is { } refusal)
             {
+                // A delayed request for a superseded offer cannot revoke the current verified file.
+                if (refusal.Failure == UpdateDownloadFailure.NoUpdate && expectedVersion is not null
+                    && expectedVersion != check.LatestVersion && _current.State == UpdateDownloadState.Ready
+                    && _current.Version == check.LatestVersion)
+                    return _current;
+
                 // FAILED keeps nothing usable: an installer that was READY is no longer offered.
                 Discard(_current);
                 _current = refusal;
@@ -197,13 +213,15 @@ public sealed class UpdateDownloadService : IDisposable
                 _current = UpdateDownloadSnapshot.Idle;
             }
 
-            if ((ready is not null && IsRecent(_verifiedAt)) || _job is { Task.IsCompleted: false } ||
-                IsRecent(_launchedAt))
+            // Only a replacement can queue behind the job this request withdrew. An explicit cancel
+            // still requires that job to finish before the user can start another download.
+            if ((ready is not null && IsRecent(_verifiedAt)) || IsRecent(_launchedAt)
+                || (_job is { Task.IsCompleted: false } && _job.Task != withdrawn))
             {
                 return _current;
             }
 
-            Launch(version, reinstall, ready);
+            Launch(version, reinstall, ready, withdrawn);
             return _current;
         }
     }
@@ -227,8 +245,7 @@ public sealed class UpdateDownloadService : IDisposable
             _current = UpdateDownloadSnapshot.Idle;
         }
 
-        // Outside the lock: cancelling can run the download's continuation inline, and that takes the lock too.
-        job?.TryCancel();
+        _ = job?.TryCancelAsync();
         return UpdateDownloadSnapshot.Idle;
     }
 
@@ -238,36 +255,61 @@ public sealed class UpdateDownloadService : IDisposable
     /// being checked again - is deleted, and the download reports FAILED (DISABLED) with a sentence saying so.
     /// Changes nothing when no download was running or ready. Answers at once.
     /// </summary>
-    public UpdateDownloadSnapshot Withdraw()
+    public UpdateDownloadSnapshot Withdraw() => WithdrawUnlessCurrent(null);
+
+    /// <summary>
+    /// 在状态和检查应答中撤回已不适用的下载，防止角色被删除后继续提供旧安装包。
+    /// <para>
+    /// 适用版本变了（<paramref name="check"/> 仍开启）时只改状态：停止进行中的下载（后台任务按取消的方式清理它写下的
+    /// <c>.part</c>），READY 回到 IDLE，不在 IPC 读循环里删文件；Desktop 可能正在对那个文件求哈希，删除失败也会让状态与
+    /// 磁盘不一致。不再提供的安装包由下一次下载或启动时的 <see cref="RemoveLeftovers"/> 清除（评审 2026-12-14 第 14 项）。
+    /// 关闭更新检查（<paramref name="check"/> 为 null 或已关闭）时按 <see cref="Withdraw"/> 的约定删除。
+    /// </para>
+    /// </summary>
+    /// <param name="check">当前的检查状态；null 表示更新检查已关闭。</param>
+    internal UpdateDownloadSnapshot WithdrawUnlessCurrent(UpdateCheckSnapshot? check) => WithdrawUnlessCurrent(check, out _);
+
+    /// <param name="check">当前的检查状态；null 表示更新检查已关闭。</param>
+    /// <param name="stopped">这次停止的下载任务，仍在收尾；没有停止任何下载时为 null。</param>
+    private UpdateDownloadSnapshot WithdrawUnlessCurrent(UpdateCheckSnapshot? check, out Task? stopped)
     {
+        stopped = null;
         Job? job = null;
         UpdateDownloadSnapshot withdrawn;
+        var superseded = check is { Enabled: true };
         lock (_gate)
         {
             var previous = _current;
-            if (_disposed || !(previous.IsRunning || previous.State == UpdateDownloadState.Ready))
+            if (_disposed || !(previous.IsRunning || previous.State == UpdateDownloadState.Ready)
+                || (superseded && check!.LatestVersion == previous.Version))
             {
-                return previous;
+                return SnapshotLocked();
             }
 
             if (previous.IsRunning)
             {
-                // The background task deletes what it wrote when it unwinds; DiscardIfWithdrawn the rest.
+                // The background task deletes what it wrote when it unwinds; when the check is switched off,
+                // DiscardIfWithdrawn the rest.
                 job = _job;
-                _withdrawn = _generation;
+                if (!superseded)
+                {
+                    _withdrawn = _generation;
+                }
+
                 _generation++;
             }
-            else
+            else if (!superseded)
             {
                 Discard(previous);
             }
 
-            _current = withdrawn = UpdateDownloadSnapshot.Failed(
-                previous.Version, UpdateDownloadFailure.Disabled, UpdateDownloadMessages.Withdrawn);
+            _current = withdrawn = superseded
+                ? UpdateDownloadSnapshot.Idle
+                : UpdateDownloadSnapshot.Failed(previous.Version, UpdateDownloadFailure.Disabled, UpdateDownloadMessages.Withdrawn);
         }
 
-        // Outside the lock, as in Cancel.
-        job?.TryCancel();
+        _ = job?.TryCancelAsync();
+        stopped = job?.Task;
         return withdrawn;
     }
 
@@ -320,10 +362,9 @@ public sealed class UpdateDownloadService : IDisposable
             return;
         }
 
-        job.TryCancel();
         try
         {
-            job.Task.Wait(StopTimeout);
+            Task.WhenAll(job.TryCancelAsync(), job.Task).Wait(StopTimeout);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
@@ -331,7 +372,7 @@ public sealed class UpdateDownloadService : IDisposable
         }
     }
 
-    private UpdateDownloadSnapshot? Refusal(UpdateCheckSnapshot check, bool reinstall)
+    private UpdateDownloadSnapshot? Refusal(UpdateCheckSnapshot check, bool reinstall, string? expectedVersion)
     {
         if (_client.IsDisabledNow)
         {
@@ -344,6 +385,7 @@ public sealed class UpdateDownloadService : IDisposable
         }
 
         return check.LatestVersion is null || (!reinstall && !check.UpdateAvailable)
+            || (expectedVersion is not null && expectedVersion != check.LatestVersion)
             ? UpdateDownloadSnapshot.Failed(null, UpdateDownloadFailure.NoUpdate)
             : null;
     }
@@ -359,10 +401,8 @@ public sealed class UpdateDownloadService : IDisposable
     // Called under the lock. A moment ago means less than the start interval on the monotonic clock.
     private bool IsRecent(TimeSpan? at) => at is { } moment && _clock.Elapsed - moment < _limits.StartInterval;
 
-    // Called under the lock, and only once the last task has ended (Start), so no two tasks ever touch updates\ at the
-    // same time. The task is not handed the token: one cancelled before it ran would never run its body, and the body
-    // is what removes the partial file.
-    private void Launch(string version, bool reinstall, UpdateDownloadSnapshot? ready)
+    // Reserve the new generation under the lock so Cancel, Withdraw and Dispose can revoke it even while queued.
+    private void Launch(string version, bool reinstall, UpdateDownloadSnapshot? ready, Task? withdrawn)
     {
         var generation = ++_generation;
         var cancel = new CancellationTokenSource();
@@ -370,8 +410,41 @@ public sealed class UpdateDownloadService : IDisposable
         _current = ready is null
             ? UpdateDownloadSnapshot.Downloading(version, 0, null)
             : UpdateDownloadSnapshot.Verifying(version, ready.ReceivedBytes ?? 0, ready.TotalBytes);
-        var task = Task.Run(() => RunAsync(generation, version, reinstall, ready, cancel));
+        var task = Task.Run(() => RunAsync(generation, version, reinstall, ready, cancel, withdrawn));
         _job = new Job(task, cancel);
+    }
+
+    private async Task<bool> CanReplaceAsync(
+        Task withdrawn, long generation, string version, bool reinstall, CancellationToken cancellation)
+    {
+        try
+        {
+            await withdrawn.WaitAsync(WithdrawnUnwindWait, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Publish(generation, UpdateDownloadSnapshot.Idle);
+            // Keep ownership until cleanup actually ends, even on cancellation or timeout.
+            await withdrawn.ConfigureAwait(false);
+            return false;
+        }
+
+        cancellation.ThrowIfCancellationRequested();
+        var check = _check.Snapshot();
+        lock (_gate)
+        {
+            if (_disposed || generation != _generation)
+                return false;
+            // Pin the offer even for older clients that omitted expected_version.
+            if (Refusal(check, reinstall, version) is { } refusal)
+            {
+                _current = refusal;
+                return false;
+            }
+
+            _launchedAt = _clock.Elapsed;
+            return true;
+        }
     }
 
     private async Task RunAsync(
@@ -379,10 +452,15 @@ public sealed class UpdateDownloadService : IDisposable
         string version,
         bool reinstall,
         UpdateDownloadSnapshot? ready,
-        CancellationTokenSource cancel)
+        CancellationTokenSource cancel,
+        Task? withdrawn)
     {
         try
         {
+            if (withdrawn is not null &&
+                !await CanReplaceAsync(withdrawn, generation, version, reinstall, cancel.Token).ConfigureAwait(false))
+                return;
+
             cancel.Token.ThrowIfCancellationRequested();
             if (ready is not null && await IsIntactAsync(ready, cancel.Token).ConfigureAwait(false))
             {
@@ -412,7 +490,7 @@ public sealed class UpdateDownloadService : IDisposable
     }
 
     // Withdraw took this task's download away while it ran: an installer it was checking again, or had just verified
-    // and renamed, goes too. Nothing else can have written that name since, because no task starts before this ends.
+    // and renamed, goes too. A queued replacement waits until this cleanup has finished.
     private void DiscardIfWithdrawn(long generation, string version)
     {
         lock (_gate)
@@ -430,7 +508,8 @@ public sealed class UpdateDownloadService : IDisposable
 
     private async Task DownloadAsync(long generation, string version, bool reinstall, CancellationToken cancellation)
     {
-        Publish(generation, UpdateDownloadSnapshot.Downloading(version, 0, null));
+        if (!Publish(generation, UpdateDownloadSnapshot.Downloading(version, 0, null)))
+            return;
         var started = _clock.Elapsed;
         _logger().Write(LogLevel.Info, LogComponent, "update_download_started", new Dictionary<string, object?>
         {
@@ -528,11 +607,12 @@ public sealed class UpdateDownloadService : IDisposable
 
     private sealed record Job(Task Task, CancellationTokenSource Cancellation)
     {
-        public void TryCancel()
+        public async Task TryCancelAsync()
         {
             try
             {
-                Cancellation.Cancel();
+                // The pipe reader must not run transport cancellation callbacks inline.
+                await Cancellation.CancelAsync().ConfigureAwait(false);
             }
             catch (ObjectDisposedException)
             {

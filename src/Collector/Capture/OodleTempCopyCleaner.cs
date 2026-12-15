@@ -55,6 +55,7 @@ public sealed class OodleTempCopyCleaner
     private readonly string? _manifestPath;
     private readonly HashSet<string> _owned = new(StringComparer.OrdinalIgnoreCase);
     private bool _armed;
+    private string? _armedParent;
 
     /// <summary>Creates a cleaner.</summary>
     /// <param name="directory">TEMP root; the process temp folder when null.</param>
@@ -74,7 +75,18 @@ public sealed class OodleTempCopyCleaner
     public bool IsArmed => _armed;
 
     /// <summary>Enables explicit ownership registration; does not inspect any directory.</summary>
-    public void Arm(string? gameExecutablePath) => _armed = !string.IsNullOrWhiteSpace(gameExecutablePath);
+    /// <param name="gameExecutablePath">The executable Machina is given; nothing is registered without one.</param>
+    /// <param name="tempDirectory">
+    /// The temp folder Machina copies into for this start, when it is not this cleaner's own: an elevated start points
+    /// it into the protected folder (ElevatedOodleGate). A copy registered there is swept like any other; one a crash
+    /// leaves behind is removed when that folder is next opened, not by <see cref="SweepManifest"/>.
+    /// </param>
+    public void Arm(string? gameExecutablePath, string? tempDirectory = null)
+    {
+        _armed = !string.IsNullOrWhiteSpace(gameExecutablePath);
+        _armedParent = Path.Combine(
+            tempDirectory is null ? _directory : Path.GetFullPath(tempDirectory), MachinaTempFolderName);
+    }
 
     /// <summary>
     /// Reads the exact path stored by a known native object. Unknown dependency layouts or
@@ -94,7 +106,7 @@ public sealed class OodleTempCopyCleaner
         {
             if (field.GetValue(native) is not string path || string.IsNullOrWhiteSpace(path)) return;
             var full = Path.GetFullPath(path);
-            var expectedParent = Path.Combine(_directory, MachinaTempFolderName);
+            var expectedParent = _armedParent ?? Path.Combine(_directory, MachinaTempFolderName);
             if (!string.Equals(Path.GetDirectoryName(full), expectedParent, StringComparison.OrdinalIgnoreCase)) return;
             if (_owned.Add(full)) UpdateManifest(Array.Empty<string>());
         }

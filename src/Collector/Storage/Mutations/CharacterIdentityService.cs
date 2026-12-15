@@ -210,7 +210,7 @@ public sealed class CharacterIdentityService
     public CharacterIdentityOutcome Resolve(ResolveCharacterIdentityCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (!Guid.TryParseExact(command.RequestId, "D", out _))
+        if (!WireUuid.IsValid(command.RequestId))
         {
             throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotUuid("request_id"), "request_id");
         }

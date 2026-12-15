@@ -38,6 +38,9 @@ Card {
     // state is told on that row and the 帮助适配其他区服 row keeps its standing sentence.
     readonly property bool evidenceIdentity: !!tools.evidenceSession && tools.evidenceSession.identity
                                              && (tools.evidenceActive || tools.evidenceEnded)
+    // The kind asked for to come after the finished round on the page: its row says so
+    // (EvidenceSession.nextPurpose, review 2026-12-14, #35).
+    readonly property string evidenceNext: tools.evidenceSession ? tools.evidenceSession.nextPurpose : ""
 
     horizontalPadding: 20
     verticalPadding: 16
@@ -77,7 +80,8 @@ Card {
         objectName: "templateObservationGuideRow"
         visible: !!tools.evidence
         label: qsTr("帮助适配其他区服")
-        description: tools.evidenceIdentity ? qsTr("按步骤采集报文元数据，未适配的区服仍不正式记录")
+        description: tools.evidenceNext === "region" ? qsTr("排在下一轮：上一轮回传后，点「开始下一轮」开始")
+                     : tools.evidenceIdentity ? qsTr("按步骤采集报文元数据，未适配的区服仍不正式记录")
                      : tools.evidenceActive ? qsTr("采证中 · %1").arg(tools.evidenceClock.elapsedText)
                      : tools.evidenceSaved ? qsTr("已保存，等回传")
                      : tools.evidenceFailed ? qsTr("采证失败，可回传已有文件")
@@ -97,7 +101,8 @@ Card {
         objectName: "identityEvidenceRow"
         visible: !!tools.evidence
         label: qsTr("角色识别采证")
-        description: !tools.evidenceIdentity ? qsTr("两个角色轮流登录，核实软件能否区分它们；不新增正式记录")
+        description: tools.evidenceNext === "identity" ? qsTr("排在下一轮：上一轮回传后，点「开始下一轮」开始")
+                     : !tools.evidenceIdentity ? qsTr("两个角色轮流登录，核实软件能否区分它们；不新增正式记录")
                      : tools.evidenceActive ? qsTr("采证中 · %1").arg(tools.evidenceClock.elapsedText)
                      : tools.evidenceSaved ? qsTr("已保存，等回传")
                      : tools.evidenceFailed ? qsTr("采证失败，可回传已有文件")

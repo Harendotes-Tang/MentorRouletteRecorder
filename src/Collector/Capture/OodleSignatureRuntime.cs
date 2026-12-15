@@ -31,17 +31,26 @@ public sealed class OodleSignatureScan : ISigScan
     private const int MaximumImageBytes = 512 * 1024 * 1024;
     private readonly string _profileId;
     private readonly IReadOnlyDictionary<SignatureType, int[]> _signatures;
+    private readonly IReadOnlyDictionary<SignatureType, int>? _expectedRvas;
     private IReadOnlyList<OodleSignatureMatch> _lastResults = Array.Empty<OodleSignatureMatch>();
 
     /// <summary>Creates a scanner from an already validated profile.</summary>
-    /// <param name="profile">Exact-executable profile.</param>
-    public OodleSignatureScan(OodleSignatureProfile profile)
+    /// <param name="profile">Profile whose patterns are scanned.</param>
+    /// <param name="expectedRvas">
+    /// Where each call must resolve, or null to take wherever the unique match resolves. A call
+    /// resolving elsewhere is withheld from Machina - which writes its allocator hooks and binds its
+    /// delegates at the returned offsets before anything else can refuse them - and still reported
+    /// in <see cref="LastResults"/> (review 2026-12-14, item 3).
+    /// </param>
+    public OodleSignatureScan(
+        OodleSignatureProfile profile, IReadOnlyDictionary<SignatureType, int>? expectedRvas = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
         _profileId = profile.Id;
         _signatures = profile.Signatures.ToDictionary(
             pair => pair.Key,
             pair => pair.Value.ToArray());
+        _expectedRvas = expectedRvas;
     }
 
     /// <summary>Results of the most recent scan, ordered by <see cref="SignatureType"/>.</summary>
@@ -84,7 +93,13 @@ public sealed class OodleSignatureScan : ISigScan
             }
 
             results.Add(new OodleSignatureMatch(type, hits.Count, target));
-            if (hits.Count == 1 && target is { } rva)
+            if (hits.Count == 1 && target is { } misplaced && !OodleSignatureRuntime.AtExpectedRva(type, misplaced, _expectedRvas))
+            {
+                Trace.WriteLine(
+                    $"{nameof(OodleSignatureScan)}.{nameof(Read)}: Unexpected offset for Signature [{type}].",
+                    "DEBUG-MACHINA");
+            }
+            else if (hits.Count == 1 && target is { } rva)
             {
                 resolved.Add(type, rva);
                 Trace.WriteLine(
@@ -179,13 +194,19 @@ public sealed class OodleSignatureRuntime : IDisposable
     private bool _installed;
     private readonly OodleTempCopyCleaner? _cleaner;
     private readonly bool _requireExactRvas;
-    // Set only for a discovered set whose capture knows the Collector's data directory.
+    private readonly IReadOnlyDictionary<SignatureType, int>? _expectedRvas;
+    // Set only for a set not recorded for this executable - a donor's or one found on this machine -
+    // whose capture knows the Collector's data directory; with this executable's hash and the marker
+    // an earlier round left, if any.
     private string? _crashSentinelPath;
+    private string? _crashSentinelHash;
+    private OodleCrashMarker? _leftoverMarker;
 
     /// <summary>
-    /// File name prefix of the marker kept while a discovered set is in force. The rest of the
-    /// name is the executable's SHA-256; the file holds that hash and nothing else - no path, no
-    /// user, no packet data.
+    /// File name prefix of the marker kept while a set not recorded for this executable - a donor's
+    /// or one found on this machine - is in force and has not yet decoded a game message. The rest
+    /// of the name is the executable's SHA-256; the file holds that hash and nothing else - no path,
+    /// no user, no packet data. The prefix predates donors being guarded too (review 2026-12-14, item 3).
     /// </summary>
     public const string CrashSentinelPrefix = "oodle-discovered-";
 
@@ -197,16 +218,22 @@ public sealed class OodleSignatureRuntime : IDisposable
         OodleImplementation implementation,
         OodleSignatureProfile profile,
         RotatingFileLogger logger, OodleTempCopyCleaner? cleaner)
-        : this(gameExecutablePath, implementation, profile, logger, cleaner, requireExactRvas: true)
+        : this(gameExecutablePath, implementation, profile, logger, cleaner, requireExactRvas: true,
+            expectedRvas: profile.ResolvedRvas)
     {
     }
 
+    /// <param name="expectedRvas">
+    /// Where every call must resolve in the mapped image: the profile's own RVAs for an exact
+    /// profile, those of the exact CANDIDATE profile a donor stands in for, or null for none.
+    /// </param>
     private OodleSignatureRuntime(
         string gameExecutablePath,
         OodleImplementation implementation,
         OodleSignatureProfile profile,
         RotatingFileLogger logger, OodleTempCopyCleaner? cleaner,
-        bool requireExactRvas)
+        bool requireExactRvas,
+        IReadOnlyDictionary<SignatureType, int>? expectedRvas)
     {
         _gameExecutablePath = gameExecutablePath;
         _implementation = implementation;
@@ -214,13 +241,28 @@ public sealed class OodleSignatureRuntime : IDisposable
         _logger = logger;
         _cleaner = cleaner;
         _requireExactRvas = requireExactRvas;
+        _expectedRvas = expectedRvas;
     }
+
+    /// <summary>
+    /// Where every call must resolve for the install to succeed, or null when the unique match
+    /// decides on its own (a donor with no exact profile beside it, or a set found on this machine).
+    /// </summary>
+    internal IReadOnlyDictionary<SignatureType, int>? ExpectedRvas => _expectedRvas;
+
+    /// <summary>
+    /// Status of the set in force as diagnostics report it: the profile's own for an exact profile,
+    /// <see cref="OodleSignatureProfile.CandidateStatus"/> for any other set. A donor is VERIFIED on
+    /// the executable it was written for, never on this one (review 2026-12-14, item 3).
+    /// </summary>
+    public string StatusToken => IsPatternFallback ? OodleSignatureProfile.CandidateStatus : _profile.Status;
 
     /// <summary>
     /// True when the profile is a pattern donor for an executable it was not generated from
     /// (a client build with no signature profile of its own). The install then requires every
-    /// signature to hit exactly once but does not compare RVAs, and a failure falls back to
-    /// Machina's built-in table instead of refusing capture.
+    /// signature to hit exactly once, compares RVAs only with an exact CANDIDATE profile's when one
+    /// exists (<see cref="ExpectedRvas"/>), and a failure falls back to Machina's built-in table
+    /// instead of refusing capture.
     /// </summary>
     public bool IsPatternFallback => !_requireExactRvas;
 
@@ -251,14 +293,17 @@ public sealed class OodleSignatureRuntime : IDisposable
     /// <param name="logger">Local diagnostics.</param>
     /// <param name="cleaner">Owner of Machina's temp copies, or null.</param>
     /// <param name="dataDirectory">
-    /// The Collector's data directory, where the marker of a discovered set in force is kept;
+    /// The Collector's data directory, where the marker of a donor's or discovered set in force is kept;
     /// null keeps no marker (audit 2026-11-20, A2-1).
+    /// </param>
+    /// <param name="notice">
+    /// Told the sentence for the diagnostics when a leftover marker holds a temporary set back (<see cref="OodleCrashMarker"/>).
     /// </param>
     public static OodleSignatureRuntime? TryCreate(
         CaptureStartOptions options,
         string? profileRoot = null,
         RotatingFileLogger? logger = null, OodleTempCopyCleaner? cleaner = null,
-        string? dataDirectory = null)
+        string? dataDirectory = null, Action<UserText>? notice = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         var localLogger = logger ?? RotatingFileLogger.Disabled;
@@ -295,11 +340,30 @@ public sealed class OodleSignatureRuntime : IDisposable
                 out problems);
         }
 
+        var hashKnown = !string.IsNullOrWhiteSpace(executableHash) && executableSize > 0;
+        // A marker left behind: the last round that used a set not recorded for this executable - a
+        // donor's patterns or a set found on this machine - neither decoded anything nor stopped
+        // cleanly. Once is tried again; a second time in a row holds both kinds back for a day or
+        // until another version (OodleCrashMarker; audit 2026-11-20, A2-1; review 2026-12-14, item 3).
+        var sentinel = hashKnown ? CrashSentinelPath(dataDirectory, executableHash!) : null;
+        var leftover = sentinel is null ? null : OodleCrashMarker.Read(sentinel);
+        var crashed = leftover?.Holds(DateTimeOffset.UtcNow) == true;
+        if (leftover is not null)
+        {
+            localLogger.Write(LogLevel.Warn, "capture", "oodle_signature_marker_left", new Dictionary<string, object?>
+            {
+                ["attempts"] = leftover.Attempts,
+                ["same_version"] = string.Equals(leftover.CollectorVersion, OodleCrashMarker.CurrentVersion, StringComparison.Ordinal),
+                ["held"] = crashed,
+            });
+        }
+
         // An exact fingerprint may identify the region before its signatures are verified.
-        // Ordinary recording must still try the verified donor in that case.
+        // Ordinary recording must still try the verified donor in that case, and the donor's calls
+        // must then land where that CANDIDATE recorded them (review 2026-12-14, item 3).
         var candidateBlocked = profile?.Status == OodleSignatureProfile.CandidateStatus &&
             !options.AllowCandidateOodleSignature;
-        if ((profile is null || candidateBlocked) && !string.IsNullOrWhiteSpace(executableHash) && executableSize > 0 &&
+        if ((profile is null || candidateBlocked) && hashKnown && !crashed &&
             OodleSignatureProfile.FindPatternDonor(directory, options.Region) is { } donor)
         {
             // A patch changes the executable, so no profile can match it by hash, but the
@@ -307,7 +371,7 @@ public sealed class OodleSignatureRuntime : IDisposable
             // new image; the built-in table is known not to find the CN training functions
             // (protocol-profiles/oodle-signatures/README.md), so this is what keeps a patched
             // client decodable long enough to calibrate.
-            if (donor.PatternsFitExecutable(options.GameExecutablePath, out var donorProblem))
+            if (donor.PatternsFitExecutable(options.GameExecutablePath, executableHash!, executableSize, out var donorProblem))
             {
                 localLogger.Write(
                     LogLevel.Info,
@@ -321,10 +385,16 @@ public sealed class OodleSignatureRuntime : IDisposable
                         ["region"] = EnumWire<Region>.Format(options.Region),
                         ["game_build"] = options.GameBuild,
                         ["exe_hash_prefix"] = GameExecutableHash.Prefix(executableHash),
+                        ["rvas_checked_against"] = candidateBlocked ? profile!.Id : null,
                     });
                 return new OodleSignatureRuntime(
                     options.GameExecutablePath, OodleImplementation.FfxivTcp, donor, localLogger, cleaner,
-                    requireExactRvas: false);
+                    requireExactRvas: false, expectedRvas: candidateBlocked ? profile!.ResolvedRvas : null)
+                {
+                    _crashSentinelPath = sentinel,
+                    _crashSentinelHash = executableHash,
+                    _leftoverMarker = leftover,
+                };
             }
 
             localLogger.Write(
@@ -339,16 +409,11 @@ public sealed class OodleSignatureRuntime : IDisposable
                 });
         }
 
-        var searchAllowed = profile is null && options.AllowCandidateOodleSignature &&
-            !string.IsNullOrWhiteSpace(executableHash) && executableSize > 0;
-        var sentinel = searchAllowed ? CrashSentinelPath(dataDirectory, executableHash!) : null;
-        // A marker left behind: the last round that used a set found on this machine for this
-        // executable never stopped cleanly, most likely because that set ended the Collector.
-        // The code around its call sites is logged, as the round itself could not, and no set
-        // is searched for this executable again; the marker stays.
-        var crashed = sentinel is not null && File.Exists(sentinel);
-        if (crashed)
+        var searchAllowed = profile is null && options.AllowCandidateOodleSignature && hashKnown;
+        if (searchAllowed && crashed)
         {
+            // Only where a search was allowed, the evidence round (docs/privacy-boundary.md section
+            // 4): the code around the call sites is logged, as the round itself could not.
             LogContextFromFile(localLogger, options.GameExecutablePath, directory, "crashed");
         }
 
@@ -360,10 +425,17 @@ public sealed class OodleSignatureRuntime : IDisposable
             // started may use what this machine can find by itself, like any other CANDIDATE.
             return new OodleSignatureRuntime(
                 options.GameExecutablePath, OodleImplementation.FfxivTcp, discovered, localLogger, cleaner,
-                requireExactRvas: false)
+                requireExactRvas: false, expectedRvas: null)
             {
                 _crashSentinelPath = sentinel,
+                _crashSentinelHash = executableHash,
+                _leftoverMarker = leftover,
             };
+        }
+
+        if (crashed && (profile is null || candidateBlocked))
+        {
+            notice?.Invoke(CollectorTexts.CaptureOodleTemporarySignaturePaused());
         }
 
         if (profile is null)
@@ -381,7 +453,7 @@ public sealed class OodleSignatureRuntime : IDisposable
                     ["fallback_reason"] = string.IsNullOrWhiteSpace(executableHash)
                         ? "executable hash unavailable"
                         : crashed
-                            ? "a signature set found on this machine did not end its last round cleanly; not searched again"
+                            ? "a signature set not recorded for this executable did not end its last round cleanly; not searched again"
                             : directory is null
                                 ? "signature profile directory missing"
                                 : "no exact region/build/size/hash match",
@@ -529,9 +601,10 @@ public sealed class OodleSignatureRuntime : IDisposable
     }
 
     /// <summary>
-    /// Removes the marker of this discovered set: the capture that used it stopped cleanly.
-    /// Does nothing for any other set. A marker that cannot be removed is only logged; the next
-    /// round then treats the set as one that ended the Collector, which costs a search, not data.
+    /// Removes the marker of this donor's or discovered set: the capture that used it decoded a game
+    /// message or stopped cleanly. Does nothing for an exact profile. A marker that cannot be removed
+    /// is only logged; the next round then treats the set as one that ended the Collector, which
+    /// costs the built-in table for this executable, not data already recorded.
     /// </summary>
     public void ClearCrashSentinel()
     {
@@ -550,8 +623,8 @@ public sealed class OodleSignatureRuntime : IDisposable
         }
     }
 
-    /// <summary>Writes the marker before a discovered set is handed to Machina.</summary>
-    private void ArmCrashSentinel()
+    /// <summary>Writes the marker before a donor's or discovered set is handed to Machina.</summary>
+    internal void ArmCrashSentinel()
     {
         if (_crashSentinelPath is not { } path)
         {
@@ -561,7 +634,8 @@ public sealed class OodleSignatureRuntime : IDisposable
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, _profile.ExeSha256 + Environment.NewLine);
+            File.WriteAllText(path,
+                OodleCrashMarker.Next(_crashSentinelHash ?? _profile.ExeSha256, _leftoverMarker, DateTimeOffset.UtcNow).Format());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -704,7 +778,7 @@ public sealed class OodleSignatureRuntime : IDisposable
             throw Refused(CollectorTexts.CaptureOodleMachinaIncompatible());
         }
 
-        var scan = new OodleSignatureScan(_profile);
+        var scan = new OodleSignatureScan(_profile, _expectedRvas);
         var native = new OodleNative_Ffxiv(scan);
         // From here on Machina may run the functions the set names inside this process.
         ArmCrashSentinel();
@@ -728,7 +802,7 @@ public sealed class OodleSignatureRuntime : IDisposable
                 contract.NativeField.SetValue(null, native);
                 if (_cleaner is null) native.Initialize(_gameExecutablePath);
                 else _cleaner.TrackInitialization(native, () => native.Initialize(_gameExecutablePath));
-                var scanComplete = ScanMatchesProfile(scan.LastResults, _profile, _requireExactRvas);
+                var scanComplete = ScanMatches(scan.LastResults, _expectedRvas);
                 if (!native.Initialized || !scanComplete)
                 {
                     throw new InvalidOperationException(
@@ -740,7 +814,7 @@ public sealed class OodleSignatureRuntime : IDisposable
                 _installed = true;
             }
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             // The set was refused without ending the process: it is not in force.
             ClearCrashSentinel();
@@ -758,7 +832,7 @@ public sealed class OodleSignatureRuntime : IDisposable
                 }
             }
             catch (Exception cleanupError)
-                when (cleanupError is not OutOfMemoryException and not StackOverflowException)
+                when (ExceptionFilter.Recoverable(cleanupError))
             {
                 _logger.WriteError(
                     "capture", "oodle_signature_override_cleanup_failed", cleanupError);
@@ -796,13 +870,30 @@ public sealed class OodleSignatureRuntime : IDisposable
         ArgumentNullException.ThrowIfNull(results);
         ArgumentNullException.ThrowIfNull(profile);
 
-        return results.Count == Enum.GetValues<SignatureType>().Length &&
-            results.All(result =>
-                result.MatchCount == 1 &&
-                result.ResolvedRva is { } actualRva &&
-                (!requireExactRvas ||
-                 (profile.ResolvedRvas.TryGetValue(result.Type, out var expectedRva) && actualRva == expectedRva)));
+        return ScanMatches(results, requireExactRvas ? profile.ResolvedRvas : null);
     }
+
+    /// <summary>
+    /// Every signature matched exactly once and, when <paramref name="expectedRvas"/> is given,
+    /// resolved exactly where it says.
+    /// </summary>
+    /// <param name="results">What the scanner reported, one entry per signature type.</param>
+    /// <param name="expectedRvas">Where each call must resolve, or null for anywhere.</param>
+    private static bool ScanMatches(
+        IReadOnlyList<OodleSignatureMatch> results, IReadOnlyDictionary<SignatureType, int>? expectedRvas) =>
+        results.Count == Enum.GetValues<SignatureType>().Length &&
+        results.All(result =>
+            result.MatchCount == 1 &&
+            result.ResolvedRva is { } actualRva &&
+            AtExpectedRva(result.Type, actualRva, expectedRvas));
+
+    /// <summary>True when there is no expectation, or <paramref name="rva"/> is exactly the expected one.</summary>
+    /// <param name="type">Signature the call belongs to.</param>
+    /// <param name="rva">Where its unique match resolved.</param>
+    /// <param name="expectedRvas">Where each call must resolve, or null for anywhere.</param>
+    internal static bool AtExpectedRva(
+        SignatureType type, int rva, IReadOnlyDictionary<SignatureType, int>? expectedRvas) =>
+        expectedRvas is null || (expectedRvas.TryGetValue(type, out var expected) && rva == expected);
 
     private void LogScanResults(OodleSignatureScan scan)
     {
@@ -818,8 +909,7 @@ public sealed class OodleSignatureRuntime : IDisposable
             .Where(result =>
                 result.MatchCount == 1 &&
                 result.ResolvedRva is { } actualRva &&
-                _profile.ResolvedRvas.TryGetValue(result.Type, out var expectedRva) &&
-                actualRva != expectedRva)
+                !AtExpectedRva(result.Type, actualRva, _expectedRvas))
             .Select(result => result.Type.ToString())
             .ToArray();
         var found = scan.LastResults
@@ -873,7 +963,7 @@ public sealed class OodleSignatureRuntime : IDisposable
                 _installed = false;
             }
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             _logger.WriteError("capture", "oodle_signature_override_cleanup_failed", ex);
             throw new CollectorException(ErrorCodes.Internal, "Oodle 原生资源释放失败，已保留资源供停止操作重试。", inner: ex);

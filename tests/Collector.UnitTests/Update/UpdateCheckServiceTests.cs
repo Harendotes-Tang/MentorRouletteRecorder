@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Storage.Repositories;
 using MentorRecorder.Collector.Update;
 
@@ -61,15 +62,18 @@ public sealed class UpdateCheckServiceTests : IDisposable
     [Fact]
     public async Task TheFirstObserveSchedulesOneCheckAndStampsIt()
     {
-        var transport = new Transport();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = new Transport { Gate = gate };
         var service = Service(transport);
 
         var observed = service.Observe();
+        gate.SetResult();
         await SettleAsync(service);
         var settled = service.Snapshot();
 
         Assert.True(observed.Enabled);
         Assert.Equal(UpdateCheckClient.ReleaseUrl, observed.ReleaseUrl);
+        Assert.Equal(UpdateCheckClient.GitHubReleaseUrl(Published), settled.ReleaseUrl);
         Assert.Equal(1, transport.Calls);
         Assert.Equal(T0, settled.LastCheckedAtUtc);
         Assert.Equal(Published, settled.LatestVersion);
@@ -669,6 +673,219 @@ public sealed class UpdateCheckServiceTests : IDisposable
         Assert.Equal(T0, service.Snapshot().LastCheckedAtUtc);
     }
 
+    private const string Targeted = """
+        {"version":"2.0.4","update_policy":{"all":"2.0.2","TC":"2.0.3","CN":"2.0.4","GLOBAL":"2.0.2","security":"2.0.1"}}
+        """;
+
+    [Fact]
+    public async Task ProfilesSelectTheHighestEligibleReleaseAcrossRestarts()
+    {
+        _settings.EnsureDefaults();
+        var transport = new Transport { Metadata = Targeted };
+        using var service = Service(transport);
+        var empty = await ObserveAndSettleAsync(service);
+        Assert.Equal("2.0.2", empty.LatestVersion);
+        Assert.Equal("2.0.1", empty.SecurityVersion);
+        var tc = _database.CurrentProfile(Region.Tc);
+        _database.Database.RunInTransaction(tx => _settings.Profiles.Rename(tc, "角色", tx));
+        Assert.Equal("2.0.3", service.Snapshot().LatestVersion);
+        Assert.Equal(UpdateCheckClient.GitHubReleaseUrl("2.0.3"), service.Snapshot().ReleaseUrl);
+        var cn = _database.Database.RunInTransaction(tx => _settings.Profiles.Insert(Region.Cn, "国服角色", 2000, 0, false, tx));
+        Assert.Equal("2.0.4", service.Snapshot().LatestVersion);
+        _database.Database.RunInTransaction(tx => _settings.Profiles.Delete(cn.ProfileId, tx));
+        Assert.Equal("2.0.3", service.Snapshot().LatestVersion);
+        Assert.Equal(1, transport.Calls);
+
+        using var restarted = Service(transport, "2.0.1");
+        Assert.Equal("2.0.3", restarted.Snapshot().LatestVersion);
+        Assert.Null(restarted.Snapshot().SecurityVersion);
+        restarted.ApplySetting(false);
+        Assert.False(restarted.Snapshot().UpdateAvailable);
+        Assert.Null(restarted.Snapshot().SecurityVersion);
+    }
+
+    [Fact]
+    public async Task APreviousClientSeesOnlyTheUniversalTargetInItsCache()
+    {
+        _settings.EnsureDefaults();
+        var transport = new Transport { Metadata = Targeted };
+        using (var service = Service(transport))
+            await service.CheckNowAsync();
+        Assert.Equal("\"2.0.2\"", _settings.GetSetting(UpdateCheckService.LatestVersionSetting));
+        // An older client used an earlier mirror; its write must not roll back the policy.
+        _settings.SetSetting(UpdateCheckService.LatestVersionSetting, "\"2.0.1\"");
+        _settings.SetSetting(UpdateCheckService.LatestSourceSetting, "\"GIT_CODE\"");
+        var tc = _database.CurrentProfile(Region.Tc);
+        _database.Database.RunInTransaction(tx => _settings.Profiles.Rename(tc, "角色", tx));
+        using var restarted = Service(transport);
+        Assert.Equal("2.0.3", restarted.Snapshot().LatestVersion);
+        Assert.Equal(UpdateCheckClient.InstallerUrl("2.0.3"), restarted.Snapshot().InstallerUrl);
+        Assert.Equal("2.0.1", restarted.Snapshot().SecurityVersion);
+    }
+
+    [Fact]
+    public async Task NewerUniversalCacheKeepsTheKnownSecurityFloorAndItsOwnOrigin()
+    {
+        var transport = new Transport { Metadata = Targeted };
+        using (var service = Service(transport))
+            await service.CheckNowAsync();
+        _settings.SetSetting(UpdateCheckService.LatestVersionSetting, "\"2.0.5\"");
+        _settings.SetSetting(UpdateCheckService.LatestSourceSetting, "\"GIT_CODE\"");
+        using var restarted = Service(transport);
+        await restarted.CheckNowAsync();
+        Assert.Equal("2.0.5", restarted.Snapshot().LatestVersion);
+        Assert.Equal(UpdateCheckClient.GitCodeInstallerUrl("2.0.5"), restarted.Snapshot().InstallerUrl);
+        Assert.Equal("2.0.1", restarted.Snapshot().SecurityVersion);
+    }
+
+    [Fact]
+    public void UpgradingAPreviousPolicyRepairsTheCompatibilityKey()
+    {
+        _settings.SetSetting(UpdateCheckService.LatestVersionSetting, "\"2.0.4\"");
+        _settings.SetSetting(UpdateCheckService.PolicySetting, Targeted);
+        using var service = Service(new Transport());
+        Assert.Equal("2.0.2", service.Snapshot().LatestVersion);
+        Assert.Equal("\"2.0.2\"", _settings.GetSetting(UpdateCheckService.LatestVersionSetting));
+    }
+
+    [Fact]
+    public void UnnamedProfilesCountOnlyWithActivity()
+    {
+        _settings.EnsureDefaults();
+        var cn = _database.CurrentProfile(Region.Cn);
+        var tc = _database.CurrentProfile(Region.Tc);
+        Assert.Empty(_settings.Profiles.RegionsWithCharacters());
+        _database.Database.RunInTransaction(tx =>
+        {
+            _settings.Identities.Insert(Region.Cn, "test", new string('a', 32), cn, tx);
+            _settings.Profiles.Insert(Region.Global, "", 2000, 1, true, tx);
+        });
+        _database.InsertRuns(TestDatabase.Run() with { Region = Region.Tc, ProfileId = tc });
+        Assert.True(_settings.Profiles.RegionsWithCharacters().SetEquals([Region.Cn, Region.Global, Region.Tc]));
+    }
+
+    [Theory]
+    [InlineData("2.0.2", "2.0.2", "2.0.1")]
+    [InlineData("2.0.1", "2.0.3", "2.0.1")]
+    [InlineData("2.0.2", "2.0.3", "2.0.0")]
+    public async Task ANewerPublicationCannotRollBackIndividualTargets(string all, string tc, string security)
+    {
+        var transport = new Transport { Metadata = Targeted };
+        using var service = Service(transport);
+        await service.CheckNowAsync();
+        transport.Metadata = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            version = "2.0.5", update_policy = new { all, TC = tc, CN = "2.0.5", GLOBAL = "2.0.2", security }
+        });
+        await service.CheckNowAsync();
+        Assert.Equal("MALFORMED", service.Snapshot().LastOutcome);
+        using var restarted = Service(transport);
+        Assert.Equal("MALFORMED", restarted.Snapshot().LastOutcome);
+        Assert.Equal("2.0.2", restarted.Snapshot().LatestVersion);
+        Assert.Equal("2.0.1", restarted.Snapshot().SecurityVersion);
+    }
+
+    [Fact]
+    public async Task APolicyCannotDisappearOnAnotherReadingOrRestart()
+    {
+        var transport = new Transport { Metadata = Targeted };
+        using var service = Service(transport);
+        await service.CheckNowAsync();
+        transport.Metadata = """{"version":"2.0.4"}""";
+        await service.CheckNowAsync();
+        Assert.Equal("2.0.2", service.Snapshot().LatestVersion);
+        Assert.Equal("2.0.1", service.Snapshot().SecurityVersion);
+        _settings.SetSetting(UpdateCheckService.PolicySetting, "{}");
+        using var damaged = Service(transport);
+        Assert.Null(damaged.Snapshot().InstallerUrl);
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 13. The status poll reads which regions have a character; when that read fails, the
+    /// poll keeps the regions it read last - or, having read none, offers the universal release - instead of failing.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "2.0.3")]
+    [InlineData(false, "2.0.2")]
+    public async Task AFailedRegionReadKeepsTheLastRegionsOrOffersTheUniversalRelease(bool readBefore, string expected)
+    {
+        _settings.EnsureDefaults();
+        var tc = _database.CurrentProfile(Region.Tc);
+        _database.Database.RunInTransaction(tx => _settings.Profiles.Rename(tc, "角色", tx));
+        using var service = Service(new Transport { Metadata = Targeted });
+        await service.CheckNowAsync();
+        if (readBefore)
+        {
+            Assert.Equal("2.0.3", service.Snapshot().LatestVersion);
+        }
+
+        using (var command = _database.Database.CreateCommand())
+        {
+            // A read that fails the way a damaged or locked database does; the write moves the change counter on,
+            // so no cached answer stands in for the read.
+            command.CommandText = "ALTER TABLE character_profiles RENAME TO unreadable_profiles;";
+            command.ExecuteNonQuery();
+        }
+
+        _settings.SetSetting(UpdateCheckService.EnabledSetting, "true");
+        var snapshot = service.Snapshot();
+        Assert.Equal(expected, snapshot.LatestVersion);
+        Assert.True(snapshot.UpdateAvailable);
+    }
+
+    private static string TargetedWith(string tc, string? security, string version = "2.0.4") =>
+        System.Text.Json.JsonSerializer.Serialize(new
+        {
+            version, update_policy = new { all = "2.0.2", TC = tc, CN = version, GLOBAL = "2.0.2", security },
+        });
+
+    /// <summary>
+    /// Honor historical corrections that raised a target, but never lower one already accepted.
+    /// New security corrections are published as separate universal releases.
+    /// </summary>
+    [Fact]
+    public async Task ThePolicyOfTheSameVersionMayBeRaisedButNotLowered()
+    {
+        var transport = new Transport { Metadata = TargetedWith("2.0.3", security: null) };
+        using var service = Service(transport);
+        await service.CheckNowAsync();
+        Assert.Null(service.Snapshot().SecurityVersion);
+
+        transport.Metadata = Targeted;
+        await service.CheckNowAsync();
+        Assert.Equal("OK", service.Snapshot().LastOutcome);
+        Assert.Equal("2.0.1", service.Snapshot().SecurityVersion);
+
+        transport.Metadata = TargetedWith("2.0.2", security: "2.0.1");
+        await service.CheckNowAsync();
+        Assert.Equal("MALFORMED", service.Snapshot().LastOutcome);
+        transport.Metadata = TargetedWith("2.0.3", security: null);
+        await service.CheckNowAsync();
+        Assert.Equal("MALFORMED", service.Snapshot().LastOutcome);
+        Assert.Contains("\"TC\":\"2.0.3\"", _settings.GetSetting(UpdateCheckService.PolicySetting), StringComparison.Ordinal);
+        Assert.Equal("2.0.1", service.Snapshot().SecurityVersion);
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 15. An answer older than the version already learned - a mirror that has not caught up -
+    /// changes nothing, and the check that got it still succeeded: it is not reported as malformed metadata.
+    /// </summary>
+    [Fact]
+    public async Task AnAnswerBehindTheAcceptedPolicyKeepsItAndIsNoMalformedCheck()
+    {
+        var transport = new Transport { Metadata = Targeted };
+        using var service = Service(transport);
+        await service.CheckNowAsync();
+
+        transport.Metadata = TargetedWith("2.0.3", security: "2.0.1", version: "2.0.3");
+        await service.CheckNowAsync();
+
+        Assert.Equal("OK", service.Snapshot().LastOutcome);
+        Assert.Equal("\"2.0.2\"", _settings.GetSetting(UpdateCheckService.LatestVersionSetting));
+        Assert.Equal("2.0.2", service.Snapshot().LatestVersion);
+        Assert.Equal("2.0.1", service.Snapshot().SecurityVersion);
+    }
+
     // ------------------------------------------------------------------------ test doubles
 
     /// <summary>Answers the one address with a metadata document, counting and optionally holding calls.</summary>
@@ -676,6 +893,8 @@ public sealed class UpdateCheckServiceTests : IDisposable
     {
         private readonly TaskCompletionSource _invoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _calls;
+
+        public string? Metadata { get; set; }
 
         public string? Version { get; set; } = Published;
 
@@ -699,7 +918,7 @@ public sealed class UpdateCheckServiceTests : IDisposable
             }
 
             var body = Encoding.UTF8.GetBytes(
-                Version is null ? "{}" : "{\"version\": \"" + Version + "\"}");
+                Metadata ?? (Version is null ? "{}" : UpdateMetadataFixture.Universal(Version)));
             return new UpdateTransportResponse(Status, uri, null, body.Length, new MemoryStream(body));
         }
     }

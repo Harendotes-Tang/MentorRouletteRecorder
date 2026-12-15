@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Import;
@@ -538,6 +540,59 @@ public sealed class DurableMutationIdempotencyTests
         Assert.DoesNotContain(settings.ReadBaselineAudit(), row => row.RequestId == original.RequestId);
         AssertExpired(() => service.UpdateAchievementBaseline(original));
         Assert.Equal(119, settings.GetAchievementSettings().BaselineCompletedCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeductionRetainsAnEvictedLegacyRequestEvenAfterRestart(bool moveRegion)
+    {
+        using var f = new Fixture();
+        var service = f.Mutations;
+        var original = f.Baseline(10);
+        service.UpdateAchievementBaseline(original);
+        for (var index = 1; index < SettingsRepository.MaxBaselineAuditEntries; ++index)
+            service.UpdateAchievementBaseline(f.Baseline(10 + index));
+        f.RemoveLegacyReceipt(original.RequestId);
+        var settings = f.Db.Settings();
+        var baseline = settings.GetAchievementSettings().BaselineCompletedCount;
+        Assert.Equal(original.RequestId, settings.ReadBaselineAudit()[0].RequestId);
+        Assert.Null(f.StoredBody(original.RequestId));
+
+        if (moveRegion)
+        {
+            var run = service.CreateManualRun(f.NewRun() with { Region = Region.Tc }).Run!;
+            var move = f.Batch(run, RunMutationService.MoveRegionAction) with
+            {
+                Migration = new RunRegionMigration(Region.Cn, f.Db.CurrentProfile(), baseline, 1),
+            };
+            // Even a failure after the history rotates must roll the marker back with the move.
+            using (var command = f.Db.Database.CreateCommand())
+            {
+                command.CommandText = $"CREATE TEMP TRIGGER block_receipt BEFORE INSERT ON ipc_idempotency " +
+                    $"WHEN NEW.request_id = '{move.RequestId}' BEGIN SELECT RAISE(ABORT, 'test: no receipt'); END;";
+                command.ExecuteNonQuery();
+                Assert.Throws<SqliteException>(() => service.BatchMutateRuns(move));
+                Assert.Null(f.StoredBody(original.RequestId));
+                Assert.Equal(original.RequestId, settings.ReadBaselineAudit()[0].RequestId);
+                Assert.Equal(baseline, settings.GetAchievementSettings().BaselineCompletedCount);
+                command.CommandText = "DROP TRIGGER block_receipt;";
+                command.ExecuteNonQuery();
+            }
+            service.BatchMutateRuns(move);
+        }
+        else
+        {
+            var imports = new RunImportService(f.Db.Database, f.Db.Clock);
+            var preview = imports.PreviewSource("JSON", rows: new JsonArray(Wire.Run(TestDatabase.Run())));
+            imports.Commit(preview["preview_id"]!.GetValue<string>(), [1], true, Id(), deductFromBaseline: true);
+        }
+
+        f.Db.Reopen();
+        Assert.DoesNotContain(f.Db.Settings().ReadBaselineAudit(), row => row.RequestId == original.RequestId);
+        Assert.Equal("null", f.StoredBody(original.RequestId));
+        AssertExpired(() => f.Mutations.UpdateAchievementBaseline(original));
+        Assert.Equal(baseline - 1, f.Db.Settings().GetAchievementSettings().BaselineCompletedCount);
     }
 
     [Fact]

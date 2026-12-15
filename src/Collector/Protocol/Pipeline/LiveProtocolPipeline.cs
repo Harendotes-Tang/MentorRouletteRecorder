@@ -317,7 +317,9 @@ public sealed partial class LiveProtocolPipeline :
         _stageCalibration = new DutyStageCalibrationStore(database.Path,
             (eventName, error) => RaiseCalibrationFault(eventName, null, error));
         _parserErrors = new ParserErrorRepository(database, clock);
-        _select = select;
+        // Wrapped like every reloaded selector: should a withdrawal find no catalogue to re-read, this one stays in
+        // force and must not hand the withdrawn profile back (review 2026-12-14, item 41).
+        _select = WithoutWithdrawn(select);
         _selectCandidate = selectCandidate ?? (game => new ProfileSelector(ProfileCatalog.LoadDefault(allowCandidate: true))
             .SelectCandidate(game.Region, game.GameBuild, enabled: true));
         var settingsRepository = new SettingsRepository(database, clock);
@@ -1088,12 +1090,28 @@ public sealed partial class LiveProtocolPipeline :
         var beforeState = machine.State;
         var beforeId = machine.CurrentRunId;
         var beforeRun = beforeId is null ? null : _runs.Get(beforeId);
-        var beforeFinished = beforeRun?.EndedAtUtc is not null;
         var beforeOffers = machine.MatchOffers;
 
         action();
         ThrowIfStorageFailed();
 
+        var stateChanged = PublishTransition(machine, beforeState, beforeId, beforeOffers, stagedMono);
+        var changed = beforeId is not null && PublishRunBefore(machine, beforeId, beforeRun, stateChanged);
+        changed |= PublishRunCreated(machine.CurrentRunId, beforeId);
+        if (changed)
+        {
+            _liveEvents.PublishStatsInvalidated("自动记录已更新，统计需要重新查询。");
+        }
+    }
+
+    /// <summary>
+    /// The first part of <see cref="ApplyAndPublish"/>: moves the duty stage and the run timer with the machine, and
+    /// publishes its new state when the step changed it, offered the match again or opened another run.
+    /// </summary>
+    /// <returns>True when the state or the run in flight changed.</returns>
+    private bool PublishTransition(
+        MentorRunStateMachine machine, RunState beforeState, string? beforeId, int beforeOffers, TimeSpan? stagedMono)
+    {
         var afterState = machine.State;
         var afterId = machine.CurrentRunId;
         var stateChanged = beforeState != afterState || beforeId != afterId;
@@ -1104,7 +1122,6 @@ public sealed partial class LiveProtocolPipeline :
         }
         UpdateRunTimer(machine);
 
-        var changed = false;
         // A match offered again - somebody withdrew and the finder re-formed the party - is the
         // same run in the same state, so nothing would be published and the desktop would have
         // nothing to speak for. The offer count is what changed.
@@ -1137,60 +1154,69 @@ public sealed partial class LiveProtocolPipeline :
                 afterState == RunState.MentorMatched ? machine.MatchOffers : null);
         }
 
-        if (beforeId is not null)
+        return stateChanged;
+    }
+
+    /// <summary>
+    /// The second part of <see cref="ApplyAndPublish"/>: publishes what the step did to the run that was in flight
+    /// before it - its row updated, or the run finished.
+    /// </summary>
+    /// <returns>True when its row changed.</returns>
+    private bool PublishRunBefore(MentorRunStateMachine machine, string beforeId, MentorRun? beforeRun, bool stateChanged)
+    {
+        var changed = false;
+        var updated = _runs.Get(beforeId);
+
+        // Automatic writes retain their audit revision, and separate observations may
+        // have the same millisecond timestamp. Compare the immutable row values so
+        // entry, job and territory changes still invalidate the client's cached views.
+        if (updated is not null && updated != beforeRun)
         {
-            var updated = _runs.Get(beforeId);
-
-            // Automatic writes retain their audit revision, and separate observations may
-            // have the same millisecond timestamp. Compare the immutable row values so
-            // entry, job and territory changes still invalidate the client's cached views.
-            if (updated is not null && updated != beforeRun)
+            if (!stateChanged && machine.State == RunState.EnteredDuty &&
+                (updated.TerritoryId != beforeRun?.TerritoryId || updated.ContentId != beforeRun?.ContentId))
             {
-                if (!stateChanged && afterState == RunState.EnteredDuty &&
-                    (updated.TerritoryId != beforeRun?.TerritoryId || updated.ContentId != beforeRun?.ContentId))
-                {
-                    _dutyStage = CreateDutyStage(updated);
-                }
-
-                _liveEvents.PublishRun(LiveEventKind.RunUpdated, updated);
-                changed = true;
+                _dutyStage = CreateDutyStage(updated);
             }
 
-            // The terminal state has to be published from the row, not from the machine.
-            // MentorRunStateMachine.RestartOn writes the terminal state and then immediately
-            // clears it to start the next run, so a before/after sample of machine.State never
-            // sees it when one pop follows another (spec gaps P1-18, P1-19).
-            if (updated is not null && !beforeFinished && updated.EndedAtUtc is not null)
-            {
-                _liveEvents.PublishRunFinished(updated, RunStateProjection.TerminalFromResult(updated.Result));
-                if (_shared.OnRunFinished(updated))
-                {
-                    FinishSharedRetention(updated.ProtocolProfileId!, machine.MatchFromQueue);
-                }
-
-                // The machine is between runs again, so a withdrawal or a swap held back while the run was
-                // under way may go ahead. Not here: this is inside the parser's own message, and both
-                // replace the parser. Asked for instead, and answered once the message is finished with.
-                // Calibration may already have ended here, which stops the two-second refresh from ever
-                // asking again, so the question has to be raised from this side.
-                _sharedIdleAgain = true;
-            }
+            _liveEvents.PublishRun(LiveEventKind.RunUpdated, updated);
+            changed = true;
         }
 
-        if (afterId is not null && !string.Equals(afterId, beforeId, StringComparison.Ordinal))
+        // The terminal state has to be published from the row, not from the machine.
+        // MentorRunStateMachine.RestartOn writes the terminal state and then immediately
+        // clears it to start the next run, so a before/after sample of machine.State never
+        // sees it when one pop follows another (spec gaps P1-18, P1-19).
+        if (updated is not null && beforeRun?.EndedAtUtc is null && updated.EndedAtUtc is not null)
         {
-            var created = _runs.Get(afterId);
-            if (created is not null)
+            _liveEvents.PublishRunFinished(updated, RunStateProjection.TerminalFromResult(updated.Result));
+            if (_shared.OnRunFinished(updated))
             {
-                _liveEvents.PublishRun(LiveEventKind.RunCreated, created);
-                changed = true;
+                FinishSharedRetention(updated.ProtocolProfileId!, machine.MatchFromQueue);
             }
+
+            // The machine is between runs again, so a withdrawal or a swap held back while the run was
+            // under way may go ahead. Not here: this is inside the parser's own message, and both
+            // replace the parser. Asked for instead, and answered once the message is finished with.
+            // Calibration may already have ended here, which stops the two-second refresh from ever
+            // asking again, so the question has to be raised from this side.
+            _sharedIdleAgain = true;
         }
 
-        if (changed)
+        return changed;
+    }
+
+    /// <summary>The third part of <see cref="ApplyAndPublish"/>: publishes a run the step opened.</summary>
+    /// <returns>True when one was opened and could be read.</returns>
+    private bool PublishRunCreated(string? afterId, string? beforeId)
+    {
+        if (afterId is null || string.Equals(afterId, beforeId, StringComparison.Ordinal) ||
+            _runs.Get(afterId) is not { } created)
         {
-            _liveEvents.PublishStatsInvalidated("自动记录已更新，统计需要重新查询。");
+            return false;
         }
+
+        _liveEvents.PublishRun(LiveEventKind.RunCreated, created);
+        return true;
     }
 
     /// <summary>True for the states a run rests in once it is over.</summary>

@@ -20,6 +20,40 @@ internal sealed partial class SharedCalibrationSession
     // Accessed under _gate, unlike the off-gate disk cache used by PrepareAll.
     private readonly HashSet<string> _revoked = new(StringComparer.Ordinal);
 
+    // Keep one bounded index under the gate. Dropping a downloaded candidate (for example when
+    // disabling fetches) must not make a later paste consult only an older copy on disk.
+    private IReadOnlyList<SharedIndexEntry> _liveEntries = Array.Empty<SharedIndexEntry>();
+
+    private SharedIndexEntry? LiveEntry(string sha, int minimumEpoch = 0) =>
+        _liveEntries.FirstOrDefault(entry => entry.CodeSha256 == sha && entry.QuarantineEpoch >= minimumEpoch);
+
+    // A late or cancelled response may tighten a gate, never lift one. Only a complete check
+    // can release a quarantine, and never by rolling its evidence generation backwards.
+    private void RememberIndex(SharedCalibrationFetchResult result)
+    {
+        var previous = _liveEntries.ToDictionary(entry => entry.CodeSha256, StringComparer.Ordinal);
+        _liveEntries = result.IndexEntries
+            .Where(entry => !result.StoppedAfterIndex || entry.Quarantined)
+            .Select(entry => previous.TryGetValue(entry.CodeSha256, out var old) && old.QuarantineEpoch > entry.QuarantineEpoch
+                ? old : entry)
+            .Concat(_liveEntries.Where(entry => entry.Quarantined || entry.QuarantineEpoch > 0))
+            .DistinctBy(entry => entry.CodeSha256, StringComparer.Ordinal)
+            .Take(SharedCalibrationIndex.MaxEntries)
+            .ToArray();
+    }
+
+    // Selected profiles can fall below the download shortlist. Read the exact code, retaining a
+    // live index whose write failed unless a later generation has already reached the store.
+    private (int Submitters, bool? ShapePrior, bool Quarantined, int Epoch) RestoredHints(
+        Region region, string build, string? templateSha, string sha)
+    {
+        var stored = Attempt(() => _services.SharedCalibrations.CodeHints(region, build, templateSha, sha));
+        var epoch = stored?.QuarantineEpoch ?? 0;
+        return LiveEntry(sha, epoch) is { } live
+            ? (live.Submitters, live.ShapePrior, live.Quarantined, live.QuarantineEpoch)
+            : (stored?.Submitters ?? 0, stored?.ShapePrior, stored?.Quarantined == true, epoch);
+    }
+
     // ------------------------------------------------------------------ fetching
 
     private SharedCheckAnswer MaybeFetch(SharedContext context, bool manual)
@@ -156,9 +190,22 @@ internal sealed partial class SharedCalibrationSession
         }
 
         var result = await fetch.ConfigureAwait(false);
-        if (result is not null)
+        if (result is { IndexWasRead: true } && (ticket.Cancellation.IsCancellationRequested || result.StoppedAfterIndex))
         {
-            Attempt(() => store.RecordFetch(region, build, templateSha, result, _clock.UtcNow));
+            // Persist safety notices only. A partial, superseded download must not seed an offer
+            // that the withdrawal path would immediately read back from the store.
+            result = result with
+            {
+                StoppedAfterIndex = true,
+                Candidates = Array.Empty<SharedCalibrationCandidate>(),
+                IndexEntries = result.IndexEntries.Where(entry => entry.Quarantined).ToArray(),
+            };
+        }
+        if (result is not null &&
+            Attempt(() => store.RecordFetch(region, build, templateSha, result, _clock.UtcNow))
+                is { Recorded: true, PreservedUnreadableState: { } kept })
+        {
+            _host.SharedStateRebuilt(kept);
         }
 
         return (true, last, result);
@@ -200,10 +247,23 @@ internal sealed partial class SharedCalibrationSession
             _recheck = new SharedRecheckRecord(_clock.UtcNow, read.Status, why);
         }
 
-        if (_stopped || !_enabled || _key != ticket.Key || ticket.Cancellation.IsCancellationRequested ||
-            IsUserRejected(ticket.Key.Region, ticket.Key.GameBuild))
+        // Disarming automatic calibration cancels its ticket but leaves the selected shared
+        // profile recording. Its own region/build restrictions still apply after an arm change.
+        var sameArm = _key == ticket.Key;
+        var stillBound = _bound is { Sha: not null } active && active.Region == ticket.Key.Region &&
+                         active.GameBuild == ticket.Key.GameBuild;
+        if (_stopped || (!sameArm && !stillBound) || IsUserRejected(ticket.Key.Region, ticket.Key.GameBuild))
         {
-            // Setting off, disarmed, another build or template, or refused by the player: whatever came back is not for this.
+            _host.SharedCalibrationChanged();
+            return;
+        }
+
+        if (!sameArm || !_enabled || ticket.Cancellation.IsCancellationRequested || result is { StoppedAfterIndex: true })
+        {
+            // Even with a failed state write, honour restrictions already read for this profile.
+            // Nothing from a cancelled download may be promoted, offered or bound.
+            if (result is { IndexWasRead: true })
+                ApplyFetchResult(result with { StoppedAfterIndex = true }, Array.Empty<Prepared>());
             _host.SharedCalibrationChanged();
             return;
         }
@@ -277,6 +337,7 @@ internal sealed partial class SharedCalibrationSession
             return false;
         }
 
+        RememberIndex(result);
         _revoked.UnionWith(result.RevokedCodeSha256s);
         foreach (var candidate in _candidates.Where(item => _revoked.Contains(item.Sha)).ToArray())
         {
@@ -285,7 +346,7 @@ internal sealed partial class SharedCalibrationSession
 
         // A quarantine held for the end of a run answers to the index read last: this one holds it again below if it
         // still quarantines the code in use, and otherwise lets it go (audit 2026-11-03, E-1).
-        if (_deferred is { Reason: QuarantinedReason })
+        if (!result.StoppedAfterIndex && _deferred is { Reason: QuarantinedReason })
         {
             _deferred = null;
         }
@@ -299,24 +360,27 @@ internal sealed partial class SharedCalibrationSession
 
         // The download/cache shortlist is bounded. A live candidate or binding can fall below that
         // limit after its ranking changes; the readable index still tightens its current gate.
-        foreach (var candidate in _candidates.ToArray())
+        foreach (var candidate in _candidates)
         {
-            if (result.IndexEntries.FirstOrDefault(entry => entry.CodeSha256 == candidate.Sha) is not { } entry)
+            if (LiveEntry(candidate.Sha, candidate.QuarantineEpoch) is not { } entry ||
+                (result.StoppedAfterIndex && !entry.Quarantined))
                 continue;
-            Register(candidate.Prepared with
+            if (entry.Quarantined || candidate.QuarantineEpoch != entry.QuarantineEpoch)
+                candidate.Gate = SharedCandidateProvenance.Imported;
+            if (!result.StoppedAfterIndex)
             {
-                Submitters = entry.Submitters,
-                ShapePrior = entry.ShapePrior,
-                LocalPrior = candidate.LocalPrior,
-                Quarantined = entry.Quarantined,
-                QuarantineEpoch = entry.QuarantineEpoch,
-            }, candidate.Source, candidate.Provenance);
+                candidate.Submitters = entry.Submitters;
+                candidate.ShapePrior = entry.ShapePrior;
+            }
+            candidate.Quarantined = entry.Quarantined;
+            candidate.QuarantineEpoch = entry.QuarantineEpoch;
+            RegisterEvidenceCandidate(candidate.Prepared.Declared, entry.QuarantineEpoch);
         }
 
         if (_bound is { Sha: { } boundCode } bound)
         {
             var current = prepared.FirstOrDefault(item => item.Sha == boundCode);
-            var entry = result.IndexEntries.FirstOrDefault(item => item.CodeSha256 == boundCode);
+            var entry = LiveEntry(boundCode, current?.QuarantineEpoch ?? 0);
             // A new template may recover the bound document as another code. Its traffic cannot be
             // reported under the original published code's quarantine generation.
             if ((current?.Declared ?? bound.Declared) is { } declared && declared.CandidateId == boundCode &&
@@ -351,7 +415,7 @@ internal sealed partial class SharedCalibrationSession
         {
             if (_deferred is not { Reason: "REVOKED" })
             {
-                _deferred = new DeferredWithdrawal(QuarantinedReason, prepared);
+                _deferred = new DeferredWithdrawal(bound, QuarantinedReason, prepared);
             }
 
             return false;
@@ -374,9 +438,9 @@ internal sealed partial class SharedCalibrationSession
     /// <param name="prepared">The other codes that index offered.</param>
     private void WithdrawRevoked(IReadOnlyList<Prepared> prepared)
     {
-        if (_host.SharedRunInFlight())
+        if (_bound is { } bound && _host.SharedRunInFlight())
         {
-            _deferred = new DeferredWithdrawal("REVOKED", prepared);
+            _deferred = new DeferredWithdrawal(bound, "REVOKED", prepared);
             return;
         }
 
@@ -399,7 +463,7 @@ internal sealed partial class SharedCalibrationSession
     /// <summary>Off the gate: stored codes first (best first), then fresh ones the store could not keep, rebuilt through the template.</summary>
     private IReadOnlyList<Prepared> PrepareAll(FetchTicket ticket, SharedCalibrationFetchResult? result)
     {
-        if (ticket.Cancellation.IsCancellationRequested)
+        if (ticket.Cancellation.IsCancellationRequested || result is { StoppedAfterIndex: true })
         {
             return Array.Empty<Prepared>();
         }
@@ -414,6 +478,7 @@ internal sealed partial class SharedCalibrationSession
             var existing = codes.FindIndex(code => code.CodeSha256 == fetched.CodeSha256);
             if (existing >= 0)
             {
+                if (codes[existing].QuarantineEpoch > fetched.QuarantineEpoch) continue;
                 // Fresh safety hints must not depend on whether the disk cache could be updated.
                 codes[existing] = (fetched.CodeSha256, fetched.Payload, fetched.Submitters, fetched.ShapePrior,
                     fetched.Quarantined, fetched.QuarantineEpoch);
@@ -442,6 +507,7 @@ internal sealed partial class SharedCalibrationSession
                     // A readable index restricts the cached payload even if every file download or
                     // the state-file write failed. Never let a stale login gate commit meanwhile.
                     var cached = codes[existing];
+                    if (cached.QuarantineEpoch > entry.QuarantineEpoch) continue;
                     codes[existing] = (cached.CodeSha256, cached.Payload, entry.Submitters, entry.ShapePrior,
                         entry.Quarantined, entry.QuarantineEpoch);
                 }
@@ -562,12 +628,15 @@ internal sealed partial class SharedCalibrationSession
         {
             // What the index said about it - submitters and the shape prior - as for a downloaded code (GateFor, ChooseCandidate).
             var (region, build, templateSha, _) = context.Key;
-            var stored = Attempt(() => _services.SharedCalibrations.LoadCandidates(region, build, templateSha))
-                ?.FirstOrDefault(item => string.Equals(item.CodeSha256, sha, StringComparison.Ordinal));
+            // By its hash, not among the eight best: one published behind them keeps its quarantine (review 2026-12-14, item 42).
+            var stored = Attempt(() => _services.SharedCalibrations.LoadCandidate(region, build, templateSha, sha));
+            // A locked file cannot earn a shortcut, but its absence must not reset the evidence epoch.
+            var hints = stored is null ? Attempt(() => _services.SharedCalibrations.CodeHints(region, build, templateSha, sha)) : null;
             prepared = prepared with
             {
                 Submitters = stored?.Submitters ?? 0, ShapePrior = stored?.ShapePrior,
-                Quarantined = stored?.Quarantined ?? false, QuarantineEpoch = stored?.QuarantineEpoch ?? 0,
+                Quarantined = stored?.Quarantined ?? hints?.Quarantined ?? false,
+                QuarantineEpoch = stored?.QuarantineEpoch ?? hints?.QuarantineEpoch ?? 0,
             };
         }
 

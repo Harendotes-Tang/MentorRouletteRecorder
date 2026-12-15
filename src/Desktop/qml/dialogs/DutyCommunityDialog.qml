@@ -142,7 +142,8 @@ MotionDialog {
     property bool refreshDone: false
     onRefreshingChanged: if (refreshing) refreshDone = false
     Timer { id: refreshDoneTimer; interval: 1600; onTriggered: root.refreshDone = false }
-    readonly property bool publicUpdatePending: publicAction === "refresh" || publicAction === "online"
+    readonly property bool publicUpdatePending: refreshing && publicAction !== "browse"
+    property bool refreshAfterBrowse: false
     property string libraryStatus: ""
     property string note: ""
     property string selectedId: ""
@@ -210,6 +211,36 @@ MotionDialog {
     property bool dense: false
     /// When a local entry was last copied, { id: ISO time }; this computer only.
     property var recent: ({})
+    // Ordered local IDs only. The content and its eligibility still come from localRows.
+    property var pinnedMacros: []
+    function setPinnedMacros(ids) {
+        pinnedMacros = ids
+        saveView()
+    }
+    function eligibleForOverlay(row) {
+        return !row.upstream || !!row.favorite
+    }
+    function toggleMacroPin(row) {
+        if (!row || remote || row.content.type !== "macro") return
+        const id = row.content.id
+        if (pinnedMacros.includes(id)) setPinnedMacros(pinnedMacros.filter(key => key !== id))
+        else if (eligibleForOverlay(row)) setPinnedMacros(pinnedMacros.concat(id))
+    }
+    function moveMacroPin(id, step) {
+        const from = pinnedMacros.indexOf(id), to = from + step
+        if (from < 0 || to < 0 || to >= pinnedMacros.length) return
+        const next = pinnedMacros.slice()
+        next.splice(from, 1)
+        next.splice(to, 0, id)
+        setPinnedMacros(next)
+    }
+    // Only prune after a complete read or confirmed deletion, never on an empty loading state.
+    function pruneMacroPins() {
+        if (!pinnedMacros.length) return
+        const valid = new Set(localRows.filter(row => row.content.type === "macro").map(row => row.content.id))
+        const keep = pinnedMacros.filter(id => valid.has(id))
+        if (keep.length !== pinnedMacros.length) setPinnedMacros(keep)
+    }
     readonly property string sortKey: activeScope === "recent" ? "used" : remote ? sortPublic : sortLocal
     readonly property var sortOptions: remote
         ? [{ value: "updated", label: qsTr("最近更新") }, { value: "likes", label: qsTr("点赞最多") },
@@ -232,6 +263,9 @@ MotionDialog {
         sortLocal = ["updated", "used", "title"].includes(view.sortLocal) ? view.sortLocal : "updated"
         sortPublic = ["updated", "likes", "verified", "title"].includes(view.sortPublic) ? view.sortPublic : "updated"
         dense = view.dense === true
+        const pins = view.pinnedMacros
+        pinnedMacros = pins && typeof pins === "object" && typeof pins.length === "number"
+            ? Array.from(new Set(Array.from(pins).filter(id => typeof id === "string" && id.length))) : []
         recent = view.recent && typeof view.recent === "object" ? view.recent : ({})
         publicPreset = view.publicPreset !== false
         const next = Object.assign({}, filters)
@@ -242,6 +276,7 @@ MotionDialog {
     function saveView() {
         if (!settings) return
         settings.dutyCommunityView = { sortLocal: sortLocal, sortPublic: sortPublic, dense: dense, recent: recent,
+            pinnedMacros: pinnedMacros,
             publicPreset: publicPreset, publicRegion: filters["public"].region, publicLanguage: filters["public"].language }
     }
     /// Copying a local entry is what 最近用过 remembers: the newest 30.
@@ -336,7 +371,7 @@ MotionDialog {
     function overlayGroups(activeDuty) {
         const own = [], general = []
         for (const row of localRows) {
-            if ((!row.upstream || row.favorite) && Scope.fitsCurrent(row.content, activeDuty)) {
+            if (eligibleForOverlay(row) && Scope.fitsCurrent(row.content, activeDuty)) {
                 const entries = row.content.content_id === 0 ? general : own
                 entries.push({ row: row })
             }
@@ -994,19 +1029,30 @@ MotionDialog {
             if (result.app_configured !== undefined) root.configured = result.app_configured
             // A build without a GitHub App offers the browser route alone.
             if (result.status === "app_not_configured") root.configured = false
-            request.done(error ? { status: "transport_error", message: message, busy: busy } : result)
+            request.done(error ? { status: "transport_error", message: message, busy: busy,
+                                   code: result.error_code || "", put_off: !!result.put_off } : result)
         }
     }
 
+    // GetStatus also emits backendChanged. Only a new connection needs the
+    // local snapshots, and reconnecting does not request a network refresh.
+    property bool backendAvailable: false
+    function updateConnection() {
+        const connected = Runtime.app.backendConnected
+        if (backendAvailable === connected) return
+        backendAvailable = connected
+        if (!connected) {
+            refreshAfterBrowse = false
+            return
+        }
+        if (visible) reload()
+        else loadLocal()
+    }
     Connections {
         target: Runtime.app
-        function onBackendChanged() {
-            if (!Runtime.app.backendConnected) return
-            if (root.visible) root.reload()
-            else root.loadLocal()
-        }
+        function onBackendChanged() { root.updateConnection() }
     }
-    Component.onCompleted: { loadView(); if (Runtime.app.backendConnected) loadLocal() }
+    Component.onCompleted: { loadView(); updateConnection() }
 
     function pages(action, args, done, failed, isCurrent) {
         const all = []
@@ -1035,6 +1081,7 @@ MotionDialog {
     }
     function loadPublic(action, args) {
         const request = ++publicRequest
+        refreshAfterBrowse = false
         publicAction = action
         pages(action, args || ({}), (entries, result) => {
             publicSnapshotCached = result.cached === true
@@ -1043,8 +1090,8 @@ MotionDialog {
             if (action !== "browse") likeCheckedKey = ""
             online = result.online
             libraryStatus = result.status
-            // A first visit can reach the shared tab while browse is still reading the saved switch.
-            if (online && (action === "online" || (action === "browse" && visible && !exiting && remote)))
+            const enabledByPlayer = action === "online" && args?.enabled === true
+            if (online && (enabledByPlayer || (refreshAfterBrowse && visible && !exiting && remote)))
                 loadPublic("refresh")
             else {
                 publicAction = ""
@@ -1066,6 +1113,7 @@ MotionDialog {
         const request = ++localRequest
         pages("list", {}, entries => {
             localRows = entries
+            pruneMacroPins()
             favoriteBusy = false
             // An entry just saved stays in view: filters that would hide it are dropped. Only
             // while the player is still where the save left them - a form, the submission pane or
@@ -1073,8 +1121,13 @@ MotionDialog {
             const wanted = revealId
             revealId = ""
             if (wanted && stillInPlace("local")) reveal(wanted)
+            settleDelete(true)
             if (then) then()
-        }, result => { favoriteBusy = false; report(result) }, () => request === localRequest)
+        }, result => {
+            favoriteBusy = false
+            settleDelete(false)
+            report(result)
+        }, () => request === localRequest)
     }
     /// Whether the list of `place` ("local" or "public") is still what the player looks at: no
     /// form, no submission pane, the same tab, the dialog open.
@@ -1092,8 +1145,15 @@ MotionDialog {
     /// 共享库 refreshes each time it is opened once the player allowed it online (owner,
     /// 2026-11-23). The Collector answers from its cache within 30 s of its last check (2 min after
     /// a successful one), so switching back and forth does not reach GitHub every time.
-    function refreshPublic() { if (online && !publicUpdatePending) loadPublic("refresh") }
-    onOpened: reload()
+    function refreshPublic() {
+        // The player can open this tab before browse returns the saved switch.
+        if (publicAction === "browse") refreshAfterBrowse = true
+        else if (online && !publicUpdatePending) loadPublic("refresh")
+    }
+    onOpened: {
+        reload()
+        if (remote) refreshPublic()
+    }
     onDutyKeyChanged: if (visible && activeScope === "cur") { selectedId = ""; compare.close() }
     onTabChanged: { selectedId = ""; basket = []; mode = "view"; confirmingDelete = false; if (tab === "public") refreshPublic() }
     onCurrentIdChanged: confirmingDelete = false
@@ -1243,10 +1303,17 @@ MotionDialog {
     }
 
     function mutate(action, args, nextId) {
+        mutateThen(action, args, nextId, null)
+    }
+    /// mutate(); `answered(done)`, when given, learns whether the Collector made the change, before
+    /// the list is read again.
+    function mutateThen(action, args, nextId, answered) {
         const place = tab
         call(action, args, result => {
             report(result)
-            if (!["saved", "installed", "deleted", "updated"].includes(result.status)) {
+            const done = ["saved", "installed", "deleted", "updated"].includes(result.status)
+            if (answered) answered(done)
+            if (!done) {
                 // Reopen the refused draft only while the dialog is still available for editing.
                 // Its recovery action also survives closing and reopening the dialog.
                 if (action === "save") {
@@ -1306,8 +1373,36 @@ MotionDialog {
         }
         step(0)
     }
+    // A delete under way, including the list read after the Collector confirms it. The question
+    // stays with 确定删除 turning and 取消 waiting, so a second press of a double click lands on
+    // nothing: it used to send the delete again, whose conflict covered 「已删除」, or to land on the
+    // 投稿 that took 确定删除's place (review 2026-12-14, #12).
+    property bool deleting: false
+    property string confirmedDeleteId: ""
     function removeCurrent() {
-        if (current) mutate("delete", { id: currentId, revision: current.revision }, "")
+        if (!current || deleting) return
+        const id = currentId
+        deleting = true
+        mutateThen("delete", { id: id, revision: current.revision }, undefined, done => {
+            if (done) {
+                confirmedDeleteId = id
+            } else {
+                deleting = false
+                confirmingDelete = false
+            }
+        })
+    }
+    function settleDelete(reloaded) {
+        if (!confirmedDeleteId) return
+        // A failed reread leaves the old snapshot. Never let export or
+        // submission take an entry the Collector has confirmed deleting.
+        if (!reloaded) {
+            localRows = localRows.filter(row => row.content.id !== confirmedDeleteId)
+            pruneMacroPins()
+        }
+        confirmedDeleteId = ""
+        deleting = false
+        confirmingDelete = false
     }
     function copyBody(copyMode) {
         copyRow(current, copyMode)
@@ -1352,10 +1447,12 @@ MotionDialog {
         return picked
     }
     function exportRows(ids) {
+        if (deleting) return
         const status = service.exportFile(batch(ids))
         if (status) report({ status: status })
     }
     function submitRows(ids) {
+        if (deleting) return
         const picked = batch(ids)
         if (!picked.length) { note = statusText("invalid_submission"); return }
         mode = "submit"

@@ -42,8 +42,22 @@ public static class SharedCalibrationHandlers
     /// <summary>Handles <c>CheckSharedCalibration</c>.</summary>
     /// <param name="host">Collector host.</param>
     /// <param name="reader">Request payload.</param>
-    public static JsonObject Check(CollectorHost host, PayloadReader reader) =>
-        CheckResponse(EmptyRequest(host, reader).CheckSharedCalibration());
+    public static JsonObject Check(CollectorHost host, PayloadReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(reader);
+        if (reader.IsEmpty) return CheckResponse(RequirePipeline(host).CheckSharedCalibration());
+
+        reader.RejectUnknown("reset_unreadable", "region", "game_build", "state_recovery_token");
+        if (reader.Bool("reset_unreadable") != true)
+            throw CollectorException.BadRequest(CollectorTexts.IpcFieldOnlyValues("reset_unreadable", "true"), "payload.reset_unreadable");
+        var region = reader.RequiredEnum<Region>("region");
+        var build = reader.RequiredString("game_build", 128);
+        var token = reader.RequiredString("state_recovery_token", 64);
+        if (region == Region.Unknown || !SharedCalibrationIndex.IsBuild(build) || !SharedCalibrationIndex.IsSha256(token))
+            throw CollectorException.BadRequest(CollectorTexts.SharingCheckResetFailed(), "payload");
+        return CheckResponse(RequirePipeline(host).RecoverSharedState(region, build, token));
+    }
 
     /// <summary>Handles <c>ImportCalibrationCode</c>. The length is checked before anything decodes the text.</summary>
     /// <param name="host">Collector host.</param>

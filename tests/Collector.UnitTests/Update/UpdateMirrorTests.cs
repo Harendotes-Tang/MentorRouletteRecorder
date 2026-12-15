@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Update;
 
 namespace MentorRecorder.Collector.UnitTests;
@@ -9,20 +10,34 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
     private static UpdateCheckClient Client(UpdateTransport transport, TimeSpan? timeout = null) =>
         new(transport.Send, timeout, readEnvironment: _ => null);
 
-    private static string Release(string version, bool complete = true, string type = "attach") => JsonSerializer.Serialize(new
+    private static string Release(string version, bool complete = true, string type = "attach",
+        string[]? metadata = null)
     {
-        tag_name = "v" + version,
-        prerelease = false,
-        assets = (complete ? new[] { UpdateCheckClient.AssetFileName, "MentorRecorder-" + version + "-setup.exe", "MentorRecorder-" + version + "-setup.exe.sha256" } : new[] { "MentorRecorder-" + version + "-setup.exe" })
-            .Select(name => new { name, type, browser_download_url = "https://attacker.invalid/file" }).ToArray()
-    });
+        var installer = "MentorRecorder-" + version + "-setup.exe";
+        var assets = new List<string> { installer };
+        if (complete)
+        {
+            assets.Add(installer + UpdateCheckClient.ChecksumSuffix);
+            assets.AddRange(metadata ?? [UpdateCheckClient.AssetFileName]);
+        }
+        return JsonSerializer.Serialize(new
+        {
+            tag_name = "v" + version,
+            prerelease = false,
+            assets = assets.Select(name => new { name, type, browser_download_url = "https://attacker.invalid/file" }),
+        });
+    }
+
     private static readonly string PublishedListing = "[" + Release(Published) + "]";
+    private const string CnOnlyAfterSecurityRelease = """
+        {"version":"1.10.3","update_policy":{"all":"1.10.2","CN":"1.10.3","TC":"1.10.2","GLOBAL":"1.10.2","security":"1.10.2"}}
+        """;
     private static UpdateTransport MirrorInstaller(UpdateTransport transport, string? checksum = null) => transport
         .On(MirrorUri(InstallerFile + ".sha256"), Encoding.ASCII.GetBytes(checksum ?? Sha(Installer)))
         .On(MirrorUri(InstallerFile), Installer);
-    private static UpdateTransport MirrorMetadata(string listing, string metadata = "{\"version\":\"2.0.0\"}") => new UpdateTransport()
+    private static UpdateTransport MirrorMetadata(string listing, string? metadata = null) => new UpdateTransport()
         .On(UpdateCheckClient.GitCodeReleasesUri(), listing)
-        .On(MirrorUri(UpdateCheckClient.AssetFileName), metadata);
+        .On(MirrorUri(UpdateCheckClient.AssetFileName), metadata ?? UpdateMetadataFixture.Universal(Published));
     private static UpdateDownloadLimits SlowLimits() => Limits() with { SlowWindow = TimeSpan.FromMilliseconds(80) };
 
     [Fact]
@@ -32,12 +47,97 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
         var result = await Client(transport).FetchAsync();
         Assert.Equal(Published, result.LatestVersion);
         Assert.Equal(UpdateSource.GitCode, result.Source);
-        Assert.Equal(new[] { UpdateCheckClient.MetadataUri(), UpdateCheckClient.GitCodeReleasesUri(), MirrorUri(UpdateCheckClient.AssetFileName) }, transport.Requests);
-        var mismatchedTransport = MirrorMetadata(PublishedListing, "{\"version\":\"8.0.0\"}");
+        Assert.Equal(new[] { UpdateCheckClient.MetadataUri(), UpdateCheckClient.LegacyMetadataUri(),
+            UpdateCheckClient.GitCodeReleasesUri(), MirrorUri(UpdateCheckClient.AssetFileName) }, transport.Requests);
+        var mismatchedTransport = MirrorMetadata(PublishedListing, UpdateMetadataFixture.Universal("8.0.0"));
         var mismatched = await Client(mismatchedTransport).FetchAsync();
         Assert.Contains(MirrorUri(UpdateCheckClient.AssetFileName), mismatchedTransport.Requests);
         Assert.Equal(UpdateCheckOutcome.NotFound, mismatched.Outcome);
         Assert.Null(mismatched.LatestVersion);
+    }
+
+    [Fact]
+    public async Task AHistoricalMirrorListingUsesItsOnlyMetadataAttachment()
+    {
+        var listing = "[" + Release("1.10.1", metadata: [UpdateCheckClient.LegacyAssetFileName]) + "]";
+        var legacy = UpdateCheckClient.GitCodeAssetUri("1.10.1", UpdateCheckClient.LegacyAssetFileName);
+        var transport = new UpdateTransport().On(UpdateCheckClient.GitCodeReleasesUri(), listing)
+            .On(legacy, """{"version":"1.10.1"}""");
+
+        var result = await Client(transport).FetchAsync();
+
+        Assert.Equal(UpdateSource.GitCode, result.Source);
+        Assert.Equal("1.10.1", result.LatestVersion);
+        Assert.Null(result.Policy);
+        Assert.Equal(legacy, transport.Requests.Last());
+    }
+
+    [Fact]
+    public async Task APolicyAttachmentWithoutTargetsCannotDowngradeToTheSameTagsLegacyFile()
+    {
+        var listing = "[" + Release(Published, metadata: [UpdateCheckClient.LegacyAssetFileName, UpdateCheckClient.AssetFileName]) + "]";
+        var legacy = MirrorUri(UpdateCheckClient.LegacyAssetFileName);
+        var transport = MirrorMetadata(listing, """{"version":"2.0.0"}""")
+            .On(legacy, """{"version":"2.0.0"}""");
+
+        var result = await Client(transport).FetchAsync();
+
+        Assert.Null(result.LatestVersion);
+        Assert.Contains(MirrorUri(UpdateCheckClient.AssetFileName), transport.Requests);
+        Assert.DoesNotContain(legacy, transport.Requests);
+    }
+
+    [Fact]
+    public async Task ACompatibilityProjectionCannotEraseASecurityRecommendation()
+    {
+        var transport = new UpdateTransport().On(UpdateCheckClient.MetadataUri(), CnOnlyAfterSecurityRelease);
+        using (var check = CheckService(Client(transport)))
+            Assert.Equal(UpdateCheckOutcome.Ok, (await check.CheckNowAsync()).Outcome);
+        transport.On(UpdateCheckClient.MetadataUri(), 404)
+            .On(UpdateCheckClient.LegacyMetadataUri(), """{"version":"1.10.2"}""");
+
+        using var restarted = CheckService(Client(transport));
+        await restarted.CheckNowAsync();
+
+        Assert.Equal(UpdateCheckClient.LegacyMetadataUri(), transport.Requests.Last());
+        Assert.Equal("1.10.2", restarted.Snapshot().SecurityVersion);
+        Assert.Equal("\"1.10.2\"", Settings.GetSetting(UpdateCheckService.LatestVersionSetting));
+        // Only the compatibility key is universal. A fresh policy-aware client must still
+        // recover the CN release, including its security recommendation, without a request.
+        var requests = transport.Requests.Count;
+        Database.RunInTransaction(tx => Settings.Profiles.Insert(Region.Cn, "角色", 2000, 0, false, tx));
+        using var offline = CheckService(Client(transport));
+        var snapshot = offline.Snapshot();
+        Assert.Equal("1.10.3", snapshot.LatestVersion);
+        Assert.Equal("1.10.2", snapshot.SecurityVersion);
+        Assert.Equal(requests, transport.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(UpdateSource.GitHub)]
+    [InlineData(UpdateSource.GitCode)]
+    public async Task SkippingTheTransitionReleaseStillSelectsTheUniversalTargetOutsideCn(UpdateSource source)
+    {
+        var transport = new UpdateTransport();
+        if (source == UpdateSource.GitHub)
+            transport.On(UpdateCheckClient.MetadataUri(), CnOnlyAfterSecurityRelease);
+        else
+            transport.On(UpdateCheckClient.MetadataUri(), 503)
+                .On(UpdateCheckClient.GitCodeReleasesUri(), "[" + Release("1.10.3") + "]")
+                .On(UpdateCheckClient.GitCodeAssetUri("1.10.3", UpdateCheckClient.AssetFileName), CnOnlyAfterSecurityRelease);
+        using var service = CheckService(Client(transport), "1.10.1");
+        Database.RunInTransaction(tx => Settings.Profiles.Insert(Region.Tc, "角色", 2000, 0, false, tx));
+        Assert.Equal(source, (await service.CheckNowAsync()).Source);
+        var universal = service.Snapshot();
+        Assert.Equal("1.10.2", universal.LatestVersion);
+        Assert.Equal("1.10.2", universal.SecurityVersion);
+        Assert.Equal(source == UpdateSource.GitHub ? UpdateCheckClient.InstallerUrl("1.10.2")
+            : UpdateCheckClient.GitCodeInstallerUrl("1.10.2"), universal.InstallerUrl);
+
+        var count = transport.Requests.Count;
+        Database.RunInTransaction(tx => Settings.Profiles.Insert(Region.Cn, "角色", 2000, 0, false, tx));
+        Assert.Equal("1.10.3", service.Snapshot().LatestVersion);
+        Assert.Equal(count, transport.Requests.Count);
     }
 
     [Theory]
@@ -49,7 +149,7 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
     {
         var transport = MirrorMetadata(listing);
         var result = await Client(transport).FetchAsync();
-        Assert.Equal(new[] { UpdateCheckClient.MetadataUri(), UpdateCheckClient.GitCodeReleasesUri() }, transport.Requests);
+        Assert.Equal(new[] { UpdateCheckClient.MetadataUri(), UpdateCheckClient.LegacyMetadataUri(), UpdateCheckClient.GitCodeReleasesUri() }, transport.Requests);
         Assert.Equal(UpdateCheckOutcome.NotFound, result.Outcome);
         Assert.Null(result.LatestVersion);
     }
@@ -59,7 +159,7 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
     {
         var transport = MirrorMetadata("[" + Release(Published, type: "source") + "]");
         var result = await Client(transport).FetchAsync();
-        Assert.Equal(new[] { UpdateCheckClient.MetadataUri(), UpdateCheckClient.GitCodeReleasesUri() }, transport.Requests);
+        Assert.Equal(new[] { UpdateCheckClient.MetadataUri(), UpdateCheckClient.LegacyMetadataUri(), UpdateCheckClient.GitCodeReleasesUri() }, transport.Requests);
         Assert.Equal(UpdateCheckOutcome.NotFound, result.Outcome);
         Assert.Null(result.LatestVersion);
     }
@@ -115,14 +215,14 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
         Assert.Equal(UpdateCheckClient.GitCodeReleaseUrl(Published), snapshot.ReleaseUrl);
         Assert.Equal(UpdateCheckClient.GitCodeInstallerUrl(Published), snapshot.InstallerUrl);
 
-        var github = new UpdateTransport().On(UpdateCheckClient.MetadataUri(), "{\"version\":\"" + Published + "\"}");
+        var github = new UpdateTransport().On(UpdateCheckClient.MetadataUri(), UpdateMetadataFixture.Universal(Published));
         using (var service = CheckService(Client(github)))
         {
             Assert.Equal(UpdateSource.GitHub, (await service.CheckNowAsync()).Source);
         }
 
         using var again = CheckService(Client(new UpdateTransport()));
-        Assert.Equal(UpdateCheckClient.ReleaseUrl, again.Snapshot().ReleaseUrl);
+        Assert.Equal(UpdateCheckClient.GitHubReleaseUrl(Published), again.Snapshot().ReleaseUrl);
         Assert.Equal(UpdateCheckClient.InstallerUrl(Published), again.Snapshot().InstallerUrl);
     }
 
@@ -194,6 +294,7 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
     [InlineData("decline")]
     [InlineData("finish")]
     [InlineData("cancel")]
+    [InlineData("changed target")]
     [InlineData("mirror unavailable after accept")]
     [InlineData("primary ends during re-open")]
     [InlineData("decline, then GitHub fails")]
@@ -234,6 +335,13 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
                 github.Resume();
             }
         }
+        else if (choice == "changed target")
+        {
+            transport.On(UpdateCheckClient.MetadataUri(), UpdateMetadataFixture.Universal("2.0.1"));
+            await LastCheck.CheckNowAsync();
+            Assert.Equal(UpdateDownloadState.Idle, service.ResolveMirrorOffer(offer.MirrorOfferId!, true).State);
+            Assert.Equal(1, Volatile.Read(ref mirrorOpens));
+        }
         else if (choice == "cancel")
         {
             service.Cancel();
@@ -248,7 +356,7 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
         var final = await SettleAsync(service);
         Assert.Equal(final, service.ResolveMirrorOffer(offer.MirrorOfferId!, useGitCode: true));
         Assert.Null(final.MirrorOfferId);
-        if (choice == "cancel")
+        if (choice is "cancel" or "changed target")
         {
             Assert.Equal(UpdateDownloadState.Idle, final.State);
             AssertNothingKept();
@@ -258,7 +366,7 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
             Assert.Equal(UpdateDownloadState.Ready, final.State);
             Assert.Equal(Installer, await File.ReadAllBytesAsync(InstallerPath()));
         }
-        Assert.Equal(choice is "accept" or "cancel" or "decline, then GitHub fails" ? prefix : Installer.Length,
+        Assert.Equal(choice is "accept" or "cancel" or "changed target" or "decline, then GitHub fails" ? prefix : Installer.Length,
             github.BytesRead);
         Assert.Equal(choice is "accept" or "mirror unavailable after accept" or "primary ends during re-open"
             or "decline, then GitHub fails" ? 2 : 1, mirrorOpens);
@@ -459,5 +567,41 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
         await service.CheckNowAsync();
         Assert.Equal(UpdateCheckClient.GitCodeReleaseUrl(Published), service.Snapshot().ReleaseUrl);
         Assert.Equal(UpdateCheckClient.GitCodeInstallerUrl(Published), service.Snapshot().InstallerUrl);
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 15. A mirror that has not caught up with the version already learned changes nothing, and
+    /// the check still succeeded: the settings page must not call it malformed metadata.
+    /// </summary>
+    [Fact]
+    public async Task AMirrorBehindTheKnownVersionKeepsItAndIsNoMalformedCheck()
+    {
+        Settings.SetSetting(UpdateCheckService.LatestVersionSetting, "\"3.0.0\"");
+        using var service = CheckService(Client(MirrorMetadata(PublishedListing)));
+        await service.CheckNowAsync();
+        Assert.Equal("OK", service.Snapshot().LastOutcome);
+        Assert.Equal("3.0.0", service.Snapshot().LatestVersion);
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 15. GitHub answered the version with its security fix; the mirror still serves the same
+    /// version with the policy as it was before. That is a mirror behind, not malformed metadata: OK, and the accepted
+    /// policy stays.
+    /// </summary>
+    [Fact]
+    public async Task AMirrorStillServingTheOlderPolicyOfTheSameVersionKeepsTheAcceptedOne()
+    {
+        Settings.SetSetting(UpdateCheckService.LatestVersionSetting, "\"2.0.0\"");
+        Settings.SetSetting(UpdateCheckService.PolicySetting,
+            """{"version":"2.0.0","update_policy":{"all":"2.0.0","CN":"2.0.0","TC":"2.0.0","GLOBAL":"2.0.0","security":"1.9.0"}}""");
+        using var service = CheckService(Client(MirrorMetadata(PublishedListing,
+            """{"version":"2.0.0","update_policy":{"all":"2.0.0","CN":"2.0.0","TC":"2.0.0","GLOBAL":"2.0.0","security":null}}""")));
+        Assert.Equal("1.9.0", service.Snapshot().SecurityVersion);
+
+        await service.CheckNowAsync();
+
+        Assert.Equal("OK", service.Snapshot().LastOutcome);
+        Assert.Equal("1.9.0", service.Snapshot().SecurityVersion);
+        Assert.Contains("\"security\":\"1.9.0\"", Settings.GetSetting(UpdateCheckService.PolicySetting), StringComparison.Ordinal);
     }
 }

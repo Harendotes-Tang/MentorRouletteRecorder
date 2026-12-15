@@ -380,6 +380,56 @@ public sealed class LifecycleProcessTests : IDisposable
         _collector = collector;
     }
 
+    [Theory]
+    [InlineData("case")]
+    [InlineData("junction")]
+    [InlineData("hardlink")]
+    public async Task AnotherPipeCannotRecoverTheServingCollectorsDatabase(string alias)
+    {
+        var folder = Directory.CreateDirectory(_directory.Combine("data")).FullName;
+        var database = Path.Combine(folder, "shared.db");
+        var alternatePath = Path.Combine(folder, ".", "SHARED.DB");
+        if (alias == "junction")
+        {
+            // First start creates the file. The second reaches that new identity through a junction.
+            var link = _directory.Combine("linked");
+            await UnitTests.Junction.CreateAsync(link, folder);
+            alternatePath = Path.Combine(link, "shared.db");
+        }
+        else if (alias == "hardlink")
+        {
+            // Give an existing file two distinct names before either process handles it.
+            Storage.SqliteDatabase.Open(database, Domain.Time.SystemClock.Instance).Dispose();
+            alternatePath = Path.Combine(folder, "alias.db");
+            await UnitTests.HardLink.CreateAsync(alternatePath, database);
+        }
+
+        await using var serving = await _collector.ServeAsync(database);
+        var pipe = "MentorRecorder.test." + Guid.NewGuid().ToString("N") + ".v1";
+
+        var refused = CollectorProcessFixture.RunToCompletion(
+            "--serve", "--db", alternatePath, "--pipe", pipe, "--json");
+
+        Assert.Equal(3, refused.ExitCode);
+        Assert.Contains(ErrorCodes.DbBusy, refused.StandardError, StringComparison.Ordinal);
+        AssertStartupTextRef(refused.StandardError, "startup.db_locked");
+        Assert.False(File.Exists(Path.Combine(folder, "logs", Program.ServePidFileNameFor(pipe))));
+        await using var client = await serving.ConnectAsync();
+        (await client.SendAsync("GetVersion", new JsonObject())).Require();
+    }
+
+    [Fact]
+    public void ADirectoryInPlaceOfTheDatabaseStillUsesTheTypedStartupRefusal()
+    {
+        var directory = Directory.CreateDirectory(_directory.Combine("invalid.db")).FullName;
+        var refused = CollectorProcessFixture.RunToCompletion("--serve", "--db", directory, "--json");
+
+        Assert.Equal(3, refused.ExitCode);
+        Assert.Contains(ErrorCodes.DbIntegrity, refused.StandardError, StringComparison.Ordinal);
+        AssertStartupTextRef(refused.StandardError, "startup.db_open_access");
+        Assert.Empty(Directory.EnumerateFileSystemEntries(directory));
+    }
+
     [Fact]
     public async Task ASecondServeIsRefusedAndTheFirstKeepsServing()
     {
@@ -522,7 +572,9 @@ public sealed class LifecycleProcessTests : IDisposable
     {
         await using var serving = await _collector.ServeAsync(_directory.Combine("pid-order.db"));
         var pidFile = _directory.Combine("logs", Program.ServePidFileNameFor(serving.PipeName));
-        var leaseName = Program.ServeLeaseName(serving.PipeName);
+        var leaseName = Program.MachineServeLeaseName(serving.PipeName);
+        Assert.True(EventWaitHandle.TryOpenExisting(Program.ServeLeaseName(serving.PipeName), out var local));
+        local.Dispose();
         Assert.True(File.Exists(pidFile), "the serving process must name itself in " + pidFile);
         Assert.True(EventWaitHandle.TryOpenExisting(leaseName, out var held), "the serving process must hold its lease");
         held.Dispose();

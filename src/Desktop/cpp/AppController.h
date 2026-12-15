@@ -107,6 +107,7 @@ class AppController final : public QObject, public CaptureValidationController::
     Q_PROPERTY(bool validationMarkerEnabled READ validationMarkerEnabled NOTIFY validationChanged)
     Q_PROPERTY(QString captureActionLabel READ captureActionLabel NOTIFY validationChanged)
     Q_PROPERTY(bool captureSettingsPending READ captureSettingsPending NOTIFY captureSettingsChanged)
+    Q_PROPERTY(QStringList pendingPrivacySettings READ pendingPrivacySettings NOTIFY captureSettingsChanged)
     Q_PROPERTY(bool captureRetryEnabled READ captureRetryEnabled NOTIFY validationChanged)
     Q_PROPERTY(bool captureActionEnabled READ captureActionEnabled NOTIFY validationChanged)
     Q_PROPERTY(bool templateObservationActionEnabled READ templateObservationActionEnabled NOTIFY validationChanged)
@@ -196,8 +197,9 @@ class AppController final : public QObject, public CaptureValidationController::
     /// read before kept on screen (audit 2026-12-06, K1-1).
     Q_PROPERTY(bool dashboardLoaded READ dashboardLoaded NOTIFY dashboardLoadStateChanged)
     Q_PROPERTY(bool dashboardLoadFailed READ dashboardLoadFailed NOTIFY dashboardLoadStateChanged)
-    /// A 重试 (retryDashboard) is unanswered (StatisticsController::dashboardRetrying).
+    /// 重试 waits for both the dashboard and any missing database identity.
     Q_PROPERTY(bool dashboardRetrying READ dashboardRetrying NOTIFY dashboardLoadStateChanged)
+    Q_PROPERTY(bool databaseIdentityReadFailed READ databaseIdentityReadFailed NOTIFY dashboardLoadStateChanged)
     /// Regions whose goal and baseline could not be read (StatisticsController::failedAchievementRegions).
     Q_PROPERTY(QStringList failedAchievementRegions READ failedAchievementRegions NOTIFY dashboardChanged)
     /// "" / "unresolved" / "utc": how the trend is cut (StatisticsController::trendCalendar).
@@ -445,6 +447,9 @@ public:
     {
         return !m_pendingCaptureSettings.isEmpty() || m_captureSettingsWritesInFlight > 0;
     }
+    QStringList pendingPrivacySettings() const { return m_pendingPrivacySettings; }
+    quint64 privacyWriteGeneration() const { return m_privacyWriteGeneration; }
+    bool privacySaveFailed() const { return m_privacySaveFailed; }
     bool captureRetryEnabled() const;
     bool captureActionEnabled() const
     {
@@ -542,7 +547,9 @@ public:
     int completedLast30Days() const { return m_statistics->completedLast30Days(); }
     bool dashboardLoaded() const { return m_statistics->dashboardLoaded(); }
     bool dashboardLoadFailed() const { return m_statistics->dashboardLoadFailed(); }
-    bool dashboardRetrying() const { return m_statistics->dashboardRetrying(); }
+    bool dashboardRetrying() const
+    { return m_statistics->dashboardRetrying() || m_identityRead == IdentityRead::Retrying; }
+    bool databaseIdentityReadFailed() const { return m_identityRead != IdentityRead::Normal; }
     QStringList failedAchievementRegions() const { return m_statistics->failedAchievementRegions(); }
     QString trendCalendar() const { return m_statistics->trendCalendar(); }
     int goalCount() const;
@@ -697,7 +704,7 @@ public Q_SLOTS:
     void refreshDashboard();
     /// 重试 on the overview, 设置 › 成就 and the first-start guide: the overview read again and
     /// every region whose achievement read failed (StatisticsController::retryDashboard), and
-    /// the trend.
+    /// the trend. A missing database identity also needs another GetStatus.
     void retryDashboard();
     void refreshTrend();
     void refreshCaptureSettings();
@@ -713,7 +720,8 @@ public Q_SLOTS:
     void addCaptureValidationMarker(const QString &marker);
     void openCaptureValidationFolder();
     /// Write one $defs/CaptureSettings field through UpdateCaptureSettings.
-    /// Debounced, so dragging a spin box does not send one message per step.
+    /// Network consent is sent immediately and confirmed separately. Other
+    /// edits are debounced so dragging a spin box does not send every step.
     void updateCaptureSetting(const QString &key, const QVariant &value);
     /// Clear the saved adapter selection without interrupting the current capture.
     void resetCaptureAdapterPreference();
@@ -997,6 +1005,50 @@ Q_SIGNALS:
     void runRevisionChanged(const QString &runId, int revision);
 
 private:
+    // Constructor steps, called once and in this order (a signal's slots run in the
+    // order they were connected, so the order is part of the behaviour).
+    /// The daily backup, the clean-up of purged runs' images and the 显示时区 sync.
+    void wireHousekeeping();
+    /// What a finished run asks of the window: reads, prompts and announcements.
+    void wireRunCompletion();
+    /// The recovery journal changing database scope, and its queued prompts.
+    void wireRecovery();
+    /// The statistics float: its tables, region and attempts.
+    void wireStatisticsOverlay();
+    /// Capture validation, automatic recording, the game choice and the status sections they read.
+    void wireCapture();
+    /// 本机校准 and 共享校准 following the capture status.
+    void wireCalibration();
+    /// 检查新版本, 下载安装包 and 立即安装 (UpdateController).
+    void wireUpdates();
+    /// Announcements and online speech: the backend, toasts and the tts-cache folder.
+    void wireSpeech();
+    /// Candidate review sharing the capture settings with the window.
+    void wireCandidateReview();
+    /// The one validationChanged notifier for the capture projection.
+    void wireValidation();
+    /// Export, backup and the integrity check.
+    void wireExport();
+    /// The dashboard, achievements, baseline and character profiles.
+    void wireStatistics();
+    /// The history page: mutations, batches, filters and the export's view of them.
+    void wireHistory();
+    /// The theme and first-run state from the settings, and a settings save that failed.
+    void initAppearance();
+    /// The pipe to the Collector: connecting, losing it, and live events.
+    void wireServiceConnection();
+    void subscribeLiveEvents();
+    void reportLiveEventsUnavailable();
+    /// The supervisor of our own Collector child: restarts, refusals and takeovers.
+    void wireCollectorSupervision();
+    /// IBackend::connectionChanged: a connection, its loss, or another failed reconnect.
+    void onBackendConnectionChanged();
+    /// One failed connect, as the supervisor of our own Collector counts it: start our
+    /// child, or after \ref kReusedTakeoverAttempts take the serve lease over.
+    void superviseFailedConnect();
+    /// What nothing is known about without a connection: cleared once per disconnection.
+    void clearForDisconnect();
+
     void applySystemTheme();
 
     void handleLiveEvent(const QVariantMap &event);
@@ -1052,11 +1104,22 @@ private:
     /// The GetStatus half of refreshStatus(): one read of the Collector status,
     /// adopted as every status is. 下载并安装 re-reads it while a download runs.
     void readCollectorStatus();
+    enum class IdentityRead { Normal, Failed, Retrying };
+    void setIdentityRead(IdentityRead state);
+    void finishIdentityRead(quint64 generation, quint64 connection, const QString &path);
+    /// Withhold update actions until the Collector has evaluated the new local profiles/settings.
+    bool updateEligibilityPending() const;
+    /// A profile, the baseline or 检查新版本 is being changed here: withdraw the offer until a
+    /// status read after the change has come back.
+    void refreshUpdateEligibility();
+    /// stats_invalidated: read the status again behind a fence, withdrawing nothing under way.
+    void rereadUpdateEligibility();
 
     /// True when \a event has not been seen before; remembers it if so.
     /// Bounded: only the most recent ids are kept.
     bool adoptLiveEventOnce(const QVariantMap &event);
     void flushCaptureSettings();
+    void sendCaptureSettings(const QJsonObject &changes, const QString &privacyKey = {});
 
     /// QPointer, not a raw pointer: IpcClient fails every in-flight request
     /// from its own destructor, and those callbacks run while the backend is
@@ -1088,6 +1151,16 @@ private:
     quint64 m_currentRunReadGeneration = 0;
     quint64 m_reflectionReadGeneration = 0;
     quint64 m_lastUpdateSequence = 0;
+    /// The status adopted last carries an update projection read at or after
+    /// m_lastUpdateSequence; the next statusChanged hands it on as fresh.
+    bool m_updateStatusFresh = false;
+    /// Network switches are sent individually and never replayed across a reconnect.
+    QStringList m_pendingPrivacySettings;
+    quint64 m_privacyWriteGeneration = 0;
+    bool m_privacySaveFailed = false;
+    /// The window has been cleared for the current disconnection; a reconnect that
+    /// fails again changes nothing more on screen.
+    bool m_disconnectAdopted = false;
     /// Failed connects in a row while the Collector state is Reused. At
     /// \ref kReusedTakeoverAttempts the serve lease is taken over, instead of a
     /// new child being launched on every attempt.
@@ -1120,6 +1193,7 @@ private:
     /// Namespace adoption accepts only the newest GetStatus issued on the
     /// current connection; an older reply must not reopen another journal.
     quint64 m_recoveryStatusReadGeneration = 0;
+    IdentityRead m_identityRead = IdentityRead::Normal;
     quint64 m_captureSettingsEditGeneration = 0;
     quint64 m_recoveryConnectionGeneration = 0;
     TtsService *m_tts = nullptr;
@@ -1180,6 +1254,9 @@ private:
     /// seen, so its events are adopted and pull this watermark back down.
     qint64 m_lastLiveSequence = -1;
     bool m_liveResyncQueued = false;
+    bool m_liveEventsUnavailable = false;
+    /// A successful ACK alone does not replenish the retry budget.
+    int m_liveSubscriptionAttempts = 0;
     QString m_themeMode = QStringLiteral("system");
     bool m_maintainerToolsVisible = false;
     QString m_toastMessage;

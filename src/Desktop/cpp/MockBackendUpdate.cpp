@@ -168,7 +168,9 @@ QJsonObject MockBackend::applyUpdateDownload(const QString &messageType, const Q
     if (!captureSettings().value(QStringLiteral("update_check_enabled")).toBool(true)) {
         // DISABLED because of the setting (UpdateDownloadMessages.SettingOff).
         failUpdateDownload(QStringLiteral("DISABLED"), "update.download.setting_off");
-    } else if (!m_updateAvailable) {
+    } else if (!m_updateAvailable
+               || payload.value(QStringLiteral("expected_version")).toString(updateFixtureTokens().latestVersion)
+                      != updateFixtureTokens().latestVersion) {
         // The mock only knows 99.9.9 while it says there is an update, so even
         // reinstall has nothing to fetch otherwise.
         failUpdateDownload(QStringLiteral("NO_UPDATE"), "update.download.no_update");

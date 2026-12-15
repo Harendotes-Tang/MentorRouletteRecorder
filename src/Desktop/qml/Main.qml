@@ -1769,7 +1769,8 @@ ApplicationWindow {
             const achievement = Runtime.app.achievementForRegion(Runtime.app.baselineRegion)
             return Math.max(0, Number(achievement.achievement_progress || 0) - Runtime.app.baselineCount)
         }
-        settingsLoaded: Runtime.app.achievementSettingsLoaded
+        settingsLoaded: Runtime.app.achievementSettingsLoaded && Runtime.app.backendConnected
+                        && Runtime.app.recovery.identityVerified
         busy: Runtime.app.baselineSaving
         // The goal typed in the dialog travels with the signal: writing it into
         // goalCount would cut that binding, and a guide reopened after 设置 · 目标

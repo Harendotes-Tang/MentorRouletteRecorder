@@ -10,6 +10,15 @@ namespace MentorRecorder.Collector.Ipc;
 /// <summary>Bounded IPC pages and upload chunks for an exact checked history set.</summary>
 internal static class HistorySelectionHandlers
 {
+    /// <summary>Use the stored primary keys in every history, statistics and export filter.</summary>
+    internal static RunFilter? ReadFilter(CollectorHost host, PayloadReader? reader)
+    {
+        var filter = RequestParsers.Filter(reader);
+        return filter is { RunIds.Count: > 0 }
+            ? filter with { RunIds = filter.RunIds.Select(host.Database.StoredRunId).ToArray() }
+            : filter;
+    }
+
     /// <summary>Creates, pages or releases a temporary selection handle.</summary>
     public static JsonObject Query(CollectorHost host, PayloadReader reader, CancellationToken cancellationToken)
     {
@@ -25,7 +34,7 @@ internal static class HistorySelectionHandlers
             return new JsonObject { ["released"] = true };
         }
 
-        var page = reader.Has("page") ? reader.RequiredInt("page", 1) : 1;
+        var page = reader.OptionalInt("page", 1) ?? 1;
         if (reader.Has("selection_id"))
         {
             reader.RejectUnknown("selection_id", "page");
@@ -35,7 +44,7 @@ internal static class HistorySelectionHandlers
 
         if (page != 1)
             throw CollectorException.BadRequest(CollectorTexts.HistorySelectionFirstPageRequired(), "payload.page");
-        var result = selections.Freeze(RequestParsers.Filter(reader.Object("filter")), cancellationToken);
+        var result = selections.Freeze(ReadFilter(host, reader.Object("filter")), cancellationToken);
         return Page(result.Id, result.Page);
     }
 
@@ -80,8 +89,8 @@ internal static class HistorySelectionHandlers
     private static bool IsDigest(string id) => id.Length == 64 &&
         id.All(static value => value is >= '0' and <= '9' or >= 'a' and <= 'f');
 
-    private static string FreezeId(string id) => Guid.TryParseExact(id, "D", out var parsed)
-        ? parsed.ToString("D")
+    private static string FreezeId(string id) => WireUuid.IsValid(id)
+        ? id.ToLowerInvariant()
         : throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotUuid("selection_id"), "payload.selection_id");
 
     private static JsonObject Page(string id, Page<HistorySelectionRow> page) => new()

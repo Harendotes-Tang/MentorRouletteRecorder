@@ -42,8 +42,10 @@ def find_shell():
 
 
 @unittest.skipUnless(os.name == "nt", "Windows packaging helpers")
-class PackageVersionHelperTests(unittest.TestCase):
-    """Drives the helpers through one PowerShell process and reads back JSON."""
+class PackageHelperTestCase(unittest.TestCase):
+    """Drives the helpers through one PowerShell process and reads back JSON.
+
+    Holds no tests; test_release_update_policy.py shares it."""
 
     @classmethod
     def setUpClass(cls):
@@ -68,6 +70,20 @@ trap {{ [Console]::Error.WriteLine($_.Exception.Message + "`n" + $_.ScriptStackT
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         self.assertEqual(0, completed.returncode, completed.stderr)
         return json.loads(completed.stdout)
+
+    def make_repository(self, directory):
+        repository = Path(directory) / "repo"
+        repository.mkdir()
+        for arguments in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "initial"]):
+            subprocess.run(
+                ["git", "-c", "user.name=package test", "-c",
+                 "user.email=package-test@example.invalid", "-c", "commit.gpgsign=false",
+                 *arguments], cwd=repository, check=True, capture_output=True)
+        return repository
+
+
+class PackageVersionHelperTests(PackageHelperTestCase):
+    """Version, CHANGELOG, tag, ledger and source-tree helpers."""
 
     # ------------------------------------------------------------------ props
 
@@ -791,16 +807,6 @@ trap {{ [Console]::Error.WriteLine($_.Exception.Message + "`n" + $_.ScriptStackT
             path = ""
         return self.run_helpers(
             path + f"Get-SourceTreeState -RepoRoot {ps_literal(repository)} | ConvertTo-Json -Compress")
-
-    def make_repository(self, directory):
-        repository = Path(directory) / "repo"
-        repository.mkdir()
-        for arguments in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "initial"]):
-            subprocess.run(
-                ["git", "-c", "user.name=package test", "-c",
-                 "user.email=package-test@example.invalid", "-c", "commit.gpgsign=false",
-                 *arguments], cwd=repository, check=True, capture_output=True)
-        return repository
 
     @unittest.skipUnless(shutil.which("git"), "git is required")
     def test_a_committed_tree_reports_its_commit_and_cleanliness(self):

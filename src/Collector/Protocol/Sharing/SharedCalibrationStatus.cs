@@ -155,6 +155,9 @@ public sealed record SharedCalibrationSnapshot(
     /// </summary>
     public bool UserRejected { get; init; }
 
+    /// <summary>One local confirmation offer for damaged state, absent during normal operation.</summary>
+    public string? StateRecoveryToken { get; init; }
+
     /// <summary>
     /// True while the profile in use records with an audited criterion still waiting (plan §18.4): a published
     /// code bound at login whose match or duty entry has not yet been seen to behave.
@@ -238,6 +241,9 @@ public enum SharedCheckOutcome
 
     /// <summary>Nothing to fetch for: not calibrating, or a profile is already recording.</summary>
     NotNeeded,
+
+    /// <summary>The user confirmed a local backup and reset. No network request was sent.</summary>
+    Reset,
 }
 
 /// <summary>The answer to <c>CheckSharedCalibration</c>.</summary>

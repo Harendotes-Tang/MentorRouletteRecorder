@@ -439,7 +439,7 @@ public sealed class DecodedMessageQueue : IDisposable
             _sink.Accept(message);
             Interlocked.Increment(ref _delivered);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             // A broken sink never crashes this worker. The owner callback may keep the queue
             // alive for diagnostics, or stop capture when continuing would lose run data.

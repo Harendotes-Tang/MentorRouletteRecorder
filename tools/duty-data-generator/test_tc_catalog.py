@@ -299,16 +299,16 @@ class TcCatalogTests(unittest.TestCase):
 
     def test_bundled_tc_rows_exclude_converted_missing_ids_and_keep_native_divergences(self):
         root = Path(__file__).resolve().parents[2]
-        duty_doc = json.loads((root / "data/duties/tc.2026-10-24.json").read_text(encoding="utf-8"))
-        names = json.loads((root / "data/i18n/game-names.2026-10-15.json").read_text(encoding="utf-8"))
+        duty_doc = json.loads(max((root / "data/duties").glob("tc.*.json")).read_text(encoding="utf-8"))
+        names = json.loads(max((root / "data/i18n").glob("game-names.*.json")).read_text(encoding="utf-8"))
         cn = json.loads((root / "data/duties/cn.2026-09-04.json").read_text(encoding="utf-8"))
         tc = {row["content_id"]: row for row in duty_doc["duties"]}
         converted = set(names["zh-TW_converted"]["duties"])
-        self.assertEqual(76, len(converted))
+        self.assertEqual(59, len(converted))
         self.assertTrue(converted.isdisjoint(tc))
         self.assertEqual(converted, {row["content_id"] for row in cn["duties"]} - tc.keys())
-        self.assertEqual(782, len(tc))
-        self.assertEqual({1029}, tc.keys() - {row["content_id"] for row in cn["duties"]})
+        self.assertEqual(799, len(tc))
+        self.assertEqual({1042}, tc.keys() - {row["content_id"] for row in cn["duties"]})
         for row_id, territory in {5: 172, 13: 171, 36: 434, 235: 616}.items():
             self.assertEqual(territory, tc[row_id]["territory_id"])
         self.assertNotEqual(tc[69]["territory_id"], tc[944]["territory_id"])
@@ -317,8 +317,13 @@ class TcCatalogTests(unittest.TestCase):
         self.assertNotIn("preferred_for_name_matching", tc[69])
         self.assertEqual([{"preferred_content_id": 944, "duplicate_content_id": 69}],
                          duty_doc["provenance"]["name_matching"]["rules"])
-        self.assertEqual(COMMIT, duty_doc["provenance"]["datamining_tc"]["commit"])
-        self.assertEqual("2026.09.14.0000.0000", duty_doc["provenance"]["client_build"])
+        commit = duty_doc["provenance"]["datamining_tc"]["commit"]
+        self.assertEqual("8adc04cbe4eb469017025a80d9a439451805523d", commit)
+        self.assertEqual(commit, names["provenance"]["datamining_tc"]["commit"])
+        self.assertEqual("2026.11.05.0000.0000", duty_doc["provenance"]["client_build"])
+        for key, entry in names["duties"].items():
+            if int(key) in tc:
+                self.assertEqual(tc[int(key)]["localized_name"], entry["zh-TW"], key)
 
 
 if __name__ == "__main__":

@@ -257,6 +257,52 @@ public sealed class OodleSignatureProfile
             : null;
     }
 
+    private static readonly object FitGate = new();
+    private static readonly Dictionary<(string Donor, string Executable, long Size), (bool Fits, string Problem)> FitConclusions = new();
+
+    /// <summary>Donor and executable pairs whose <see cref="PatternsFitExecutable(string, out string)"/> conclusion is kept.</summary>
+    internal const int MaxFitConclusions = 16;
+
+    /// <summary>
+    /// <see cref="PatternsFitExecutable(string, out string)"/> for an executable known by its SHA-256 and size, read
+    /// once per donor and executable: every start, fault retry and path replacement used to read the whole file into
+    /// memory again for the same answer (review 2026-12-14, item 50). A file that could not be read is not remembered.
+    /// </summary>
+    /// <param name="executablePath">Executable to check.</param>
+    /// <param name="executableSha256">Its SHA-256, lowercase hex.</param>
+    /// <param name="executableSize">Its size in bytes.</param>
+    /// <param name="problem">Why the donor cannot be used, when it cannot.</param>
+    public bool PatternsFitExecutable(
+        string executablePath, string executableSha256, long executableSize, out string problem)
+    {
+        var key = (ProfileSha256, executableSha256, executableSize);
+        lock (FitGate)
+        {
+            if (FitConclusions.TryGetValue(key, out var known))
+            {
+                problem = known.Problem;
+                return known.Fits;
+            }
+        }
+
+        var fits = Fit(executablePath, out problem, out var readable);
+        if (readable)
+        {
+            lock (FitGate)
+            {
+                if (FitConclusions.Count >= MaxFitConclusions)
+                {
+                    FitConclusions.Clear();
+                }
+
+                FitConclusions[key] = (fits, problem);
+            }
+        }
+
+        return fits;
+    }
+
+
     /// <summary>
     /// Checks a donor's patterns against the bytes of an executable file: every signature
     /// must hit exactly once, at a call site <see cref="OodleSignatureDiscovery.IsCallSite"/>
@@ -266,7 +312,11 @@ public sealed class OodleSignatureProfile
     /// </summary>
     /// <param name="executablePath">Executable to check.</param>
     /// <param name="problem">Why the donor cannot be used, when it cannot.</param>
-    public bool PatternsFitExecutable(string executablePath, out string problem)
+    public bool PatternsFitExecutable(string executablePath, out string problem) =>
+        Fit(executablePath, out problem, out _);
+
+    /// <summary><see cref="PatternsFitExecutable(string, out string)"/>, saying too whether the file could be read at all.</summary>
+    private bool Fit(string executablePath, out string problem, out bool readable)
     {
         byte[] image;
         try
@@ -276,8 +326,11 @@ public sealed class OodleSignatureProfile
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             problem = "executable unreadable: " + ex.GetType().Name;
+            readable = false;
             return false;
         }
+
+        readable = true;
 
         // Audit 2026-11-26, A2-1: the donor runs in ordinary recording, so it passes the same
         // gate as a set this machine found - a call inside code, and no two signatures on one call.
@@ -385,6 +438,33 @@ public sealed class OodleSignatureProfile
         }
 
         return matches.Count == 1 ? matches[0] : null;
+    }
+
+    /// <summary>
+    /// The VERIFIED profile in <paramref name="directory"/> that records this exact executable
+    /// (SHA-256 and size), whatever region or build it names, or null when none does. A CANDIDATE
+    /// profile for the same file does not count. Two VERIFIED profiles naming one file agree on
+    /// the file, so either answers.
+    /// </summary>
+    /// <param name="directory">Signature profile directory.</param>
+    /// <param name="exeSha256">SHA-256 of the executable, lowercase hex.</param>
+    /// <param name="exeSize">Size of that executable in bytes.</param>
+    public static OodleSignatureProfile? FindVerifiedExecutable(string? directory, string exeSha256, long exeSize)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory) ||
+            string.IsNullOrWhiteSpace(exeSha256) || exeSize <= 0)
+        {
+            return null;
+        }
+
+        return Directory
+            .EnumerateFiles(directory, "*.json", SearchOption.TopDirectoryOnly)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .Select(file => TryLoad(file, out _))
+            .FirstOrDefault(profile => profile is not null &&
+                string.Equals(profile.Status, VerifiedStatus, StringComparison.Ordinal) &&
+                profile.ExeSize == exeSize &&
+                string.Equals(profile.ExeSha256, exeSha256, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

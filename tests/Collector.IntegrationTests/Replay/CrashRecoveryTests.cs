@@ -34,6 +34,32 @@ public sealed class CrashRecoveryTests : IDisposable
         database.RunInTransaction(tx => write(database, tx));
     }
 
+    [Fact]
+    public void ALeaseInAnotherLogonPreventsRecoveryBeforeThePipeIsReady()
+    {
+        var runId = SeedUnfinishedRun();
+        var pipeName = "MentorRecorder.test." + Guid.NewGuid().ToString("N") + ".v1";
+        // Simulate another logon: only the machine-wide event is visible. Neither the local
+        // event nor the pipe exists yet, and the active session must not be mistaken for a crash.
+        var name = Program.MachineServeLeaseName(pipeName);
+        Assert.StartsWith(@"Global\", name, StringComparison.Ordinal);
+        using var lease = new EventWaitHandle(false, EventResetMode.ManualReset, name, out var created);
+        Assert.True(created);
+
+        var (exitCode, _, _) = CollectorProcessFixture.RunToCompletion(
+            "--serve", "--db", _databasePath, "--pipe", pipeName.ToUpperInvariant(), "--json");
+
+        Assert.Equal(Program.ExitCodeAlreadyRunning, exitCode);
+        Assert.False(File.Exists(_directory.Combine("logs", Program.ServePidFileNameFor(pipeName))));
+        using var database = SqliteDatabase.Open(_databasePath, SystemClock.Instance);
+        var run = new RunRepository(database).Get(runId)!;
+        Assert.Equal(RunResult.Unknown, run.Result);
+        Assert.False(run.PendingReview);
+        Assert.Equal(1, run.Revision);
+        Assert.Null(new CaptureSessionRepository(database).Get(run.CaptureSessionId!)!.EndedAtUtc);
+        Assert.Equal(1, new RunRevisionRepository(database).ListForRun(runId, 1, 50).Total);
+    }
+
     /// <summary>
     /// Writes a run that is still in flight, exactly as a process that died between the duty
     /// finder pop and the duty result would have left it.

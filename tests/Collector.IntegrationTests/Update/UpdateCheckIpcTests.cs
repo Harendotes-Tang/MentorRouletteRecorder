@@ -13,6 +13,32 @@ namespace MentorRecorder.Collector.IntegrationTests;
 public sealed class UpdateCheckIpcTests
 {
     [Fact]
+    public async Task AutomaticAndManualChecksExposeOnlyTheApplicableSecurityRelease()
+    {
+        var requests = 0;
+        var client = new UpdateCheckClient((uri, _) =>
+        {
+            Interlocked.Increment(ref requests);
+            var body = Encoding.UTF8.GetBytes("""
+                {"version":"9.8.7","update_policy":{"all":"9.8.5","CN":"9.8.5","TC":"9.8.7","GLOBAL":"9.8.5","security":"9.8.4"}}
+                """);
+            return Task.FromResult(new UpdateTransportResponse(200, uri, null, body.Length, new MemoryStream(body)));
+        }, readEnvironment: _ => null);
+        await using var fixture = ServerFixture.Start(updateCheckClient: client);
+        foreach (var method in new[] { "CheckUpdateNow", "GetStatus" })
+        {
+            var update = (await fixture.CallAsync(method)).Require()["update"]!.AsObject();
+            ContractSchema.Validate("$defs/UpdateStatus", update, "regional security status");
+            Assert.Equal("9.8.5", update["latest_version"]!.GetValue<string>());
+            Assert.Equal("9.8.4", update["security_version"]!.GetValue<string>());
+            Assert.Equal(UpdateCheckClient.InstallerUrl("9.8.5"), update["installer_url"]!.GetValue<string>());
+        }
+        var stale = (await fixture.CallAsync("StartUpdateDownload", new JsonObject { ["expected_version"] = "9.8.7" })).Require();
+        Assert.Equal("NO_UPDATE", stale["update"]!["download"]!["failure"]!.GetValue<string>());
+        Assert.Equal(1, requests);
+    }
+
+    [Fact]
     public async Task GetStatusCarriesTheUpdateObject()
     {
         await using var fixture = ServerFixture.Start();
@@ -45,7 +71,7 @@ public sealed class UpdateCheckIpcTests
                     requested.Add(uri);
                 }
 
-                var body = Encoding.UTF8.GetBytes("{\"version\": \"9.8.7\"}");
+                var body = Encoding.UTF8.GetBytes(UpdateMetadataFixture.Universal("9.8.7"));
                 return Task.FromResult(new UpdateTransportResponse(200, uri, null, body.Length, new MemoryStream(body)));
             },
             readEnvironment: _ => null);

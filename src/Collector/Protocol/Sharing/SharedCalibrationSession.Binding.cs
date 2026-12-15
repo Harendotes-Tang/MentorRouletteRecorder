@@ -251,15 +251,16 @@ internal sealed partial class SharedCalibrationSession
             _host.FlagSharedRecords(bound.ProfileId, bound.RecordsFromUtc, reason);
         }
 
+        var offerKey = _key;
         Schedule(() =>
         {
-            Withdraw(bound, pending);
+            Withdraw(bound, pending, offerKey);
             return Task.CompletedTask;
         });
         _host.SharedCalibrationChanged();
     }
 
-    private void Withdraw(BoundProfile bound, IReadOnlyList<Prepared>? pending = null)
+    private void Withdraw(BoundProfile bound, IReadOnlyList<Prepared>? pending, SharedKey? offerKey)
     {
         // Under the same file lock the bind takes, so that "is this still the document I withdrew?" is asked and
         // answered with no write able to slip in between: a compare-and-delete on the file's own bytes would
@@ -284,6 +285,9 @@ internal sealed partial class SharedCalibrationSession
                     return;
                 }
 
+                // Reselection can itself re-arm this same build. Reject offers whose arm changed
+                // before that step, while the old file was being removed off the gate.
+                if (_key != offerKey) pending = null;
                 _host.ReselectAfterSharedChange(select);
                 Sync();
                 if (pending is not { Count: > 0 })
@@ -345,9 +349,16 @@ internal sealed partial class SharedCalibrationSession
     /// <param name="prepared">Codes rebuilt from the index just read, best first.</param>
     private void RegisterDownloaded(IReadOnlyList<Prepared> prepared)
     {
+        if (_stopped || !_enabled || _key is not { } key || _host.SharedContext()?.Key != key ||
+            IsUserRejected(key.Region, key.GameBuild))
+            return;
         var selection = _host.SharedSelection();
-        foreach (var candidate in prepared.Where(item => CanReplace(selection, item.Payload.MatchSource)))
+        foreach (var candidate in prepared)
         {
+            var payload = candidate.Payload;
+            if (payload.Region != key.Region || payload.GameBuild != key.GameBuild ||
+                payload.TemplateSha256 != key.TemplateSha256 || !CanReplace(selection, payload.MatchSource))
+                continue;
             Register(candidate, SharedCandidateSource.Downloaded, SharedCandidateProvenance.Published);
         }
     }
@@ -363,31 +374,18 @@ internal sealed partial class SharedCalibrationSession
 
         if (string.Equals(_bound?.Sha, prepared.Sha, StringComparison.Ordinal))
         {
-            RegisterEvidenceCandidate(prepared.Declared, prepared.QuarantineEpoch);
+            // Adoption and index reads own the evidence epoch. A paste may have read older disk state.
             return null;
         }
 
         if (_candidates.FirstOrDefault(candidate => candidate.Sha == prepared.Sha) is { } known)
         {
-            // One code, one candidate. A download of a code the player had pasted proves it published (plan §18.5), and
-            // what the index now says about it - submitters and the shape prior - replaces what was known before; the
-            // consensus reads it from there on its next use. The conflict mark has done its work in the download order.
-            // The local prior is this machine's own and was read again with this code; it changes only when the machine
-            // has since verified a calibration for another build.
+            // A download can promote a paste. Only ApplyFetchResult changes an existing candidate's
+            // index hints: even a readable disk cache may predate an index whose write failed.
             known.LocalPrior = prepared.LocalPrior;
-            if (prepared.Quarantined || known.QuarantineEpoch != prepared.QuarantineEpoch)
-                known.Gate = SharedCandidateProvenance.Imported;
-            known.Quarantined = prepared.Quarantined;
-            known.QuarantineEpoch = prepared.QuarantineEpoch;
-            RegisterEvidenceCandidate(prepared.Declared, prepared.QuarantineEpoch);
             if (provenance == SharedCandidateProvenance.Published)
             {
                 known.Provenance = SharedCandidateProvenance.Published;
-                if (prepared.Submitters > 0)
-                {
-                    known.Submitters = prepared.Submitters;
-                    known.ShapePrior = prepared.ShapePrior;
-                }
             }
 
             return null;
@@ -406,6 +404,15 @@ internal sealed partial class SharedCalibrationSession
         if (_candidates.Count + (_bound?.Declared is null ? 0 : 1) >= CalibrationObserver.MaxCandidates)
         {
             return "TOO_MANY_CANDIDATES";
+        }
+
+        if (LiveEntry(prepared.Sha, prepared.QuarantineEpoch) is { } entry)
+        {
+            prepared = prepared with
+            {
+                Submitters = entry.Submitters, ShapePrior = entry.ShapePrior,
+                Quarantined = entry.Quarantined, QuarantineEpoch = entry.QuarantineEpoch,
+            };
         }
 
         _host.RegisterSharedCandidate(prepared.Declared);
@@ -489,22 +496,22 @@ internal sealed partial class SharedCalibrationSession
             return;
         }
 
-        if (bound.Declared is null && context.Selection.Profile is { } profile &&
-            SharedProfileBuilder.RecoverPayload(profile, context.Template) is { } payload &&
-            SharedCandidateVerifier.Candidate(payload, context.Template) is { } declared)
+        if (bound.Declared is null && context.Selection.Profile is { } profile)
         {
             // The code is the one recorded when the document was bound, when that was kept: read back through a template a
             // software update replaced, the profile names another identity than the one the repository published. The
             // observer still counts it under the identity this template gives it.
-            bound.Sha = RecordedCode(bound) ?? declared.CandidateId;
+            var payload = SharedProfileBuilder.RecoverPayload(profile, context.Template);
+            var declared = payload is null ? null : SharedCandidateVerifier.Candidate(payload, context.Template);
+            if ((RecordedCode(bound) ?? declared?.CandidateId) is not { } sha)
+                return;
+            bound.Sha = sha;
             bound.Declared = declared;
-            var storedEvidence = Attempt(() => _services.SharedCalibrations.LoadCandidates(
-                context.Key.Region, context.Key.GameBuild, context.Key.TemplateSha256))
-                ?.FirstOrDefault(item => item.CodeSha256 == bound.Sha);
+            var hints = RestoredHints(context.Key.Region, context.Key.GameBuild, context.Key.TemplateSha256, sha);
             // A recovered identity different from the recorded code cannot represent that code's evidence.
-            if (declared.CandidateId == bound.Sha)
-                RegisterEvidenceCandidate(declared, storedEvidence?.QuarantineEpoch ?? 0);
-            bound.MatchSource = payload.MatchSource;
+            if (declared is not null && declared.CandidateId == sha)
+                RegisterEvidenceCandidate(declared, hints.Epoch);
+            bound.MatchSource = payload?.MatchSource;
             bound.Provenance = DisplayedProvenance(bound.Region, bound.GameBuild, bound.Sha, SharedCandidateProvenance.Published);
 
             // Adopted from disk - after a restart, or after a withdrawal whose delete failed: a code this
@@ -512,7 +519,7 @@ internal sealed partial class SharedCalibrationSession
             // process, so a file that cannot be deleted does not turn every selection into a retry. Only a
             // rejection the records show: a state file another program holds open for a moment is none, and
             // withdrawing over it would flag every run the profile recorded (re-review 2026-10-20, RV2-1).
-            if (!bound.Proven && !_withdrawn.Contains(bound.ProfileId) &&
+            if (declared is not null && !bound.Proven && !_withdrawn.Contains(bound.ProfileId) &&
                 (_rejected.Contains(declared.CandidateId) || Attempt(() => _services.SharedCalibrations.IsRejected(
                     context.Key.Region, context.Key.GameBuild, context.Key.TemplateSha256, declared.CandidateId)) == true))
             {
@@ -530,16 +537,22 @@ internal sealed partial class SharedCalibrationSession
                 return;
             }
 
-            // Held for the end of a run in flight like a revocation (audit 2026-11-03, E-1); meanwhile it keeps being watched.
-            if (!bound.Proven && storedEvidence?.Quarantined == true && declared.CandidateId == bound.Sha &&
-                Prepare(bound.Sha, payload, context.Template, _clock.UtcNow) is { } restricted &&
-                WithdrawQuarantined(bound, new[]
-                {
-                    restricted with { Submitters = storedEvidence.Submitters, ShapePrior = storedEvidence.ShapePrior,
-                        Quarantined = true, QuarantineEpoch = storedEvidence.QuarantineEpoch },
-                }))
+            // The recorded identity controls withdrawal even if a new template cannot reproduce it.
+            // Only re-offer the payload when it is still the exact same code under that template.
+            if (!bound.Proven && hints.Quarantined)
             {
-                return;
+                var pending = Array.Empty<Prepared>();
+                if (payload is not null && declared?.CandidateId == sha &&
+                    Prepare(sha, payload, context.Template, _clock.UtcNow) is { } restricted)
+                {
+                    pending = new[]
+                    {
+                        restricted with { Submitters = hints.Submitters, ShapePrior = hints.ShapePrior,
+                            Quarantined = true, QuarantineEpoch = hints.Epoch },
+                    };
+                }
+                if (WithdrawQuarantined(bound, pending))
+                    return;
             }
         }
 
@@ -550,27 +563,21 @@ internal sealed partial class SharedCalibrationSession
     }
 
     /// <summary>
-    /// What the card shows of a shared profile adopted from disk once it is proven (review 2026-10-15). One settled in an
-    /// earlier process that reads the server's own match records on with calibration disarmed, so there is no context,
-    /// <see cref="AdoptBound"/> never recovers its code, and the snapshot - which lists only a profile whose code is known -
-    /// would show nothing: no 这份校准好用，告诉其他玩家 after a restart, although the share code can be given. Its code is
-    /// recovered once through the shipped template, as the share export does. Whether the repository published it is read
-    /// off this machine's own store - is the code kept there. Its shape prior stays unknown: nothing is left to compare it
-    /// with, and the card does not need it. Nothing is fetched (docs/privacy-boundary.md §8.2), and a profile bound in this
-    /// process, which knows all of this already, is left as it is.
+    /// Recovers the identity for the card and checks the last local index when calibration is
+    /// disarmed. A restart may have interrupted a deferred withdrawal before the run ended.
+    /// A proven profile is exempt from quarantine only. No request or observer is started here.
     /// </summary>
-    private void DescribeSettled(SharedContext? context)
+    private void DescribeAdopted(SharedContext? context)
     {
-        if (_bound is not { Proven: true, Source: null, Described: false } bound)
+        if (_bound is not { Source: null, Described: false } bound || (!bound.Proven && context is not null))
         {
             return;
         }
 
-        bound.Described = true;
+        var template = context?.Template ?? Attempt(() => _services.SelectTemplate(bound.Region));
         if (bound.Sha is null)
         {
             // The code recorded when the document was bound, else the one the profile reads as through the template.
-            var template = context?.Template ?? Attempt(() => _services.SelectTemplate(bound.Region));
             var payload = template is not null && _host.SharedSelection().Profile is { } profile &&
                           string.Equals(profile.ProfileId, bound.ProfileId, StringComparison.Ordinal)
                 ? Attempt(() => SharedProfileBuilder.RecoverPayload(profile, template))
@@ -584,13 +591,16 @@ internal sealed partial class SharedCalibrationSession
             bound.MatchSource = payload?.MatchSource;
         }
 
-        // The revocation check AdoptBound makes, which never ran: no calibration is armed beside a settled profile (review
-        // 2026-10-15, M1). The store's record of the last index read answers it; nothing is fetched.
+        bound.Described = true;
         if (IsRevoked(bound))
         {
             WithdrawRevoked(Array.Empty<Prepared>());
             return;
         }
+
+        if (!bound.Proven && RestoredHints(bound.Region, bound.GameBuild, template?.Source.ProfileSha256, bound.Sha).Quarantined &&
+            WithdrawQuarantined(bound, Array.Empty<Prepared>()))
+            return;
 
         bound.Provenance = DisplayedProvenance(bound.Region, bound.GameBuild, bound.Sha, SharedCandidateProvenance.Published);
     }
@@ -659,6 +669,7 @@ internal sealed partial class SharedCalibrationSession
                       string.Equals(rearmed.GameBuild, owing.GameBuild, StringComparison.Ordinal)))
             ? owed with { Pending = Array.Empty<Prepared>() }
             : null;
+        _recovery = null;
         _key = key;
         if (key is { } next)
         {

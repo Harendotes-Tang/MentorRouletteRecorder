@@ -24,6 +24,25 @@ constexpr QLatin1StringView kDownloading("DOWNLOADING");
 constexpr QLatin1StringView kVerifying("VERIFYING");
 constexpr QLatin1StringView kReady("READY");
 constexpr QLatin1StringView kFailed("FAILED");
+constexpr int kReminderDelayMs = 24 * 60 * 60 * 1000;
+
+bool matchesRelease(const QUrl &url, const QString &version)
+{
+    if (!UpdateController::isReleaseUrl(url) || url.hasQuery() || url.hasFragment())
+        return false;
+    const QString path = url.path(QUrl::FullyDecoded).section(QLatin1Char('/'), 3);
+    if (url.host() == QLatin1String("gitcode.com"))
+        return path == QStringLiteral("releases/v") + version;
+    // Collectors predating regional targeting supplied only the latest page.
+    return path == QLatin1String("releases/latest") || path == QStringLiteral("releases/tag/v") + version;
+}
+
+bool matchesInstaller(const QUrl &url, const QString &version)
+{
+    return !version.isEmpty() && UpdateController::isInstallerUrl(url)
+           && url.path(QUrl::FullyDecoded).endsWith(
+               QStringLiteral("/releases/download/v%1/MentorRecorder-%1-setup.exe").arg(version));
+}
 
 /// A Collector that does not know the message answers one of these.
 bool isUnknownMessage(const QString &code)
@@ -54,6 +73,12 @@ UpdateController::UpdateController(QObject *parent)
     m_pollTimer.setSingleShot(true);
     m_pollTimer.setInterval(kDownloadPollMs);
     connect(&m_pollTimer, &QTimer::timeout, this, &UpdateController::statusRefreshRequested);
+    m_reminderTimer.setSingleShot(true);
+    // A day exceeds the Windows precise timer range. Recheck the UTC deadline on wakeup.
+    connect(&m_reminderTimer, &QTimer::timeout, this, [this] {
+        refreshSecurityReminder();
+        Q_EMIT changed();
+    });
     // Nothing is re-read and nothing is hashed once the application is leaving.
     if (auto *application = QCoreApplication::instance())
         connect(application, &QCoreApplication::aboutToQuit, this, &UpdateController::stopForQuit);
@@ -66,6 +91,7 @@ UpdateController::~UpdateController() = default;
 void UpdateController::setSettings(AppSettings *settings)
 {
     m_settings = settings;
+    refreshSecurityReminder();
     Q_EMIT changed();
 }
 
@@ -114,6 +140,18 @@ void UpdateController::setRunProbe(RunProbe probe)
     m_runProbe = std::move(probe);
 }
 
+void UpdateController::setPrivacySettingsPending(bool pending)
+{
+    if (m_privacySettingsPending == pending)
+        return;
+    m_privacySettingsPending = pending;
+    if (pending && verifyingInstaller()) {
+        releaseInstaller();
+        Q_EMIT toastRequested(tr("正在保存联网设置，已停止校验安装包。请在保存后重新点击「立即安装」。"));
+    }
+    Q_EMIT changed();
+}
+
 void UpdateController::setErrorFormatter(ErrorFormatter formatter)
 {
     if (formatter)
@@ -149,6 +187,8 @@ QString UpdateController::headline() const
 {
     if (!updateAvailable() || m_state.latestVersion.isEmpty())
         return {};
+    if (securityUpdate() && !dismissed())
+        return tr("%1 版包含安全修复，强烈建议尽快更新").arg(m_state.latestVersion);
     return tr("有新版本 %1").arg(m_state.latestVersion);
 }
 
@@ -167,9 +207,27 @@ bool UpdateController::dismissed() const
 {
     if (m_state.latestVersion.isEmpty())
         return false;
+    if (securityUpdate())
+        return m_reminderTimer.isActive();
     const QString remembered =
         m_settings ? m_settings->dismissedUpdateVersion() : m_dismissedVersion;
     return remembered == m_state.latestVersion;
+}
+
+void UpdateController::refreshSecurityReminder()
+{
+    m_reminderTimer.stop();
+    if (!securityUpdate())
+        return;
+    if (m_settings) {
+        m_snoozedVersion = m_state.securityVersion;
+        m_remindAtUtc = m_settings->securityReminderAt(m_snoozedVersion);
+    }
+    if (m_snoozedVersion != m_state.securityVersion)
+        return;
+    const qint64 remaining = QDateTime::currentDateTimeUtc().msecsTo(m_remindAtUtc);
+    if (remaining > 0 && remaining <= kReminderDelayMs)
+        m_reminderTimer.start(static_cast<int>(remaining));
 }
 
 bool UpdateController::isReleaseUrl(const QUrl &url)
@@ -258,7 +316,36 @@ UpdateController::Download UpdateController::downloadFrom(const QVariant &raw)
     return download;
 }
 
+void UpdateController::invalidateEligibility()
+{
+    ++m_eligibilityGeneration;
+    m_checking = false;
+    m_downloadRequestOut = false;
+    // Keep explicit reinstall consent until the refreshed snapshot identifies the target.
+    m_resolvedMirrorOfferId.clear();
+    m_mirrorSwitchNeedsConfirmation = false;
+    stopPolling();
+    stopVerification();
+    refreshFromStatus({});
+}
+
+void UpdateController::fenceAnswers()
+{
+    ++m_answerFence;
+    m_statusRefreshPending = true;
+}
+
 void UpdateController::refreshFromStatus(const QVariantMap &status)
+{
+    adoptStatus(status, false);
+}
+
+void UpdateController::refreshFromFreshStatus(const QVariantMap &status)
+{
+    adoptStatus(status, true);
+}
+
+void UpdateController::adoptStatus(const QVariantMap &status, bool fresh)
 {
     const QVariant raw = status.value(QStringLiteral("update"));
     const bool available = raw.typeId() == QMetaType::QVariantMap;
@@ -267,18 +354,20 @@ void UpdateController::refreshFromStatus(const QVariantMap &status)
     State next;
     next.available = available;
     next.enabled = update.value(QStringLiteral("enabled")).toBool();
-    // The Collector's own verdict, adopted verbatim: this process owns no
-    // version comparison of any kind.
-    next.updateAvailable = update.value(QStringLiteral("update_available")).toBool();
+    // Only the Collector decides which version is newer and applicable.
     next.latestVersion = update.value(QStringLiteral("latest_version")).toString();
+    next.updateAvailable = next.enabled && !next.latestVersion.isEmpty()
+                           && update.value(QStringLiteral("update_available")).toBool();
+    if (next.updateAvailable)
+        next.securityVersion = update.value(QStringLiteral("security_version")).toString();
     next.lastCheckedAtUtc = update.value(QStringLiteral("last_checked_at_utc")).toString();
     // The address is kept only if this process would be willing to open it, so
     // no view can offer a button that leads somewhere else.
     const QString url = update.value(QStringLiteral("release_url")).toString();
-    if (isReleaseUrl(QUrl(url)))
+    if (next.enabled && matchesRelease(QUrl(url), next.latestVersion))
         next.releaseUrl = url;
     const QString installer = update.value(QStringLiteral("installer_url")).toString();
-    if (isInstallerUrl(QUrl(installer)))
+    if (next.enabled && matchesInstaller(QUrl(installer), next.latestVersion))
         next.installerUrl = installer;
     // The download as the Collector reports it. Nothing here is decided by
     // this process: the file is checked only when 立即安装 is pressed.
@@ -286,21 +375,44 @@ void UpdateController::refreshFromStatus(const QVariantMap &status)
 
     // An actual update snapshot can withdraw or replace the file while it is held.
     // A status read without the update projection supplies no new decision.
-    if (m_hasher && available && (!next.enabled || next.download.state != kReady
-            || next.latestVersion != m_pendingInstaller.version || next.download.version != m_pendingInstaller.version
-            || next.download.filePath != m_pendingInstaller.path || next.download.sha256 != m_pendingInstaller.sha256))
-        releaseInstaller();
+    if (available && (!next.enabled || next.latestVersion != m_reinstallVersion
+            || next.download.state == kIdle || next.download.state == kFailed))
+        m_reinstallVersion.clear();
+    // The file 立即安装 is checking, or has checked and holds until a status read owed
+    // since stats_invalidated has answered (m_awaitingStatus).
+    const Installer *held = m_hasher ? &m_pendingInstaller : (m_awaitingStatus ? &*m_awaitingStatus : nullptr);
+    if (held && available && (!next.readyForInstall(m_reinstallVersion)
+            || next.latestVersion != held->version
+            || next.download.filePath != held->path || next.download.sha256 != held->sha256))
+        stopVerification();
     const bool sameDownload = next.download == m_state.download;
     const bool changedState = !(next == m_state);
+    const bool refreshReminder = next.securityVersion != m_state.securityVersion
+                                 || (m_reminderTimer.isActive() && QDateTime::currentDateTimeUtc() >= m_remindAtUtc);
     m_state = std::move(next);
+    if (refreshReminder)
+        refreshSecurityReminder();
     updatePolling(available);
     // A sentence about the last 立即安装 is about that one READY file only.
     const bool problemStale = !m_installProblem.isEmpty()
                               && (!sameDownload || m_state.download.state != kReady);
     if (problemStale)
         m_installProblem.clear();
-    if (changedState || problemStale)
+    if (changedState || problemStale || refreshReminder)
         Q_EMIT changed();
+
+    // The first status read sent after fenceAnswers() ends the wait it began. A file
+    // checked meanwhile starts now if that status still offers it (checked above);
+    // a status without the update projection decides nothing, so it is let go of.
+    if (!fresh || !std::exchange(m_statusRefreshPending, false) || !m_awaitingStatus)
+        return;
+    if (!available) {
+        stopVerification();
+        Q_EMIT changed();
+        return;
+    }
+    const Installer checked = *std::exchange(m_awaitingStatus, std::nullopt);
+    launchVerified(checked);
 }
 
 bool UpdateController::downloadRunning() const
@@ -348,7 +460,16 @@ void UpdateController::releaseInstaller()
         m_hasher.reset();
     }
     m_pendingInstaller = {};
+    m_awaitingStatus.reset();
     m_heldInstaller.release();
+}
+
+void UpdateController::stopVerification()
+{
+    const bool wasVerifying = verifyingInstaller();
+    releaseInstaller();
+    if (wasVerifying)
+        Q_EMIT toastRequested(tr("适用版本有变化，已停止校验安装包，没有启动安装程序。"));
 }
 
 void UpdateController::showReleasePage(const QString &opened)
@@ -365,14 +486,30 @@ void UpdateController::showReleasePage(const QString &opened)
     Q_EMIT toastRequested(opened);
 }
 
+bool UpdateController::refusedWhileStatusOwed()
+{
+    // stats_invalidated may have changed which version applies: no address is handed
+    // to the browser until the status read it asked for has answered.
+    if (!m_statusRefreshPending)
+        return false;
+    Q_EMIT toastRequested(tr("正在确认适用的版本，请稍后再试。"));
+    return true;
+}
+
 void UpdateController::openReleasePage()
 {
+    if (refusedWhileStatusOwed())
+        return;
     showReleasePage(tr("已打开更新说明。"
                        "可在发布页查看详情并自行下载。"));
 }
 
 void UpdateController::openInstallerDownload()
 {
+    if (refusedWhileStatusOwed())
+        return;
+    if (!updateAvailable() && !m_state.readyForInstall(m_reinstallVersion))
+        return;
     const QUrl url(m_state.installerUrl);
     if (!isInstallerUrl(url)) {
         // A Collector that names no installer, or none this process would open:
@@ -401,6 +538,8 @@ QString UpdateController::checkSentence(const QVariantMap &payload) const
         return tr("「检查新版本并提示」已关闭，打开后才能检查。");
     if (outcome == QLatin1String("BLOCKED"))
         return tr("此电脑已停用更新检查。");
+    if (securityUpdate() && !dismissed())
+        return headline();
 
     // CHECKED: a check ran, and how it ended is the answer's own
     // update.last_outcome. The verdict is read back from the state the answer
@@ -428,10 +567,14 @@ void UpdateController::checkNow()
     // waited for rather than sent twice.
     if (!canCheck())
         return;
+    const auto generation = m_eligibilityGeneration;
+    const auto fence = m_answerFence;
     m_checking = true;
     Q_EMIT changed();
     m_backend->checkUpdateNow()->whenDone(this,
-        [this](bool ok, const QVariantMap &payload, const QString &, const QString &) {
+        [this, generation, fence](bool ok, const QVariantMap &payload, const QString &, const QString &) {
+        if (generation != m_eligibilityGeneration)
+            return;
         m_checking = false;
         if (!ok) {
             // No reply, a refusal from a Collector too old for the message, or
@@ -442,7 +585,7 @@ void UpdateController::checkNow()
         }
         // The answer carries `update` under exactly the key a status does, so
         // the one projection this class has adopts it unchanged.
-        adoptUpdateAnswer(payload);
+        adoptUpdateAnswer(payload, fence);
         Q_EMIT toastRequested(checkSentence(payload));
     });
 }
@@ -451,9 +594,15 @@ void UpdateController::checkNow()
 // 下载安装包
 // ---------------------------------------------------------------------------
 
+bool UpdateController::State::readyForInstall(const QString &reinstallVersion) const
+{
+    return enabled && download.state == kReady && !latestVersion.isEmpty()
+           && download.version == latestVersion && (updateAvailable || latestVersion == reinstallVersion);
+}
+
 QString UpdateController::downloadPhase() const
 {
-    if (!m_state.available)
+    if (!m_state.available || !m_state.enabled)
         return {};
     if (!downloadSupported())
         return updateAvailable() ? QStringLiteral("browser") : QString();
@@ -462,11 +611,13 @@ QString UpdateController::downloadPhase() const
         return QStringLiteral("downloading");
     if (state == kVerifying)
         return QStringLiteral("verifying");
-    if (state == kReady && m_state.enabled && m_state.download.version == m_state.latestVersion)
+    if (m_state.readyForInstall(m_reinstallVersion))
         return QStringLiteral("ready");
     // A failure is offered a 重试 only while there is something to download;
     // otherwise (重新下载最新正式版 with nothing newer known) it was said once.
-    if (state == kFailed)
+    // NO_UPDATE may describe a stale request for a different region's build.
+    // A new offer needs a fresh click, not a retry of that old request.
+    if (state == kFailed && m_state.download.failure != QLatin1String("NO_UPDATE"))
         return updateAvailable() ? QStringLiteral("failed") : QString();
     // IDLE, or a state a later Collector adds: what there is to offer.
     return updateAvailable() ? QStringLiteral("offer") : QString();
@@ -493,7 +644,7 @@ QString UpdateController::downloadActionText() const
 bool UpdateController::downloadActionEnabled() const
 {
     const QString phase = downloadPhase();
-    if (phase.isEmpty())
+    if (phase.isEmpty() || (phase == QLatin1String("ready") && m_privacySettingsPending))
         return false;
     if (phase == QLatin1String("browser"))
         return true;
@@ -564,8 +715,8 @@ bool UpdateController::downloadEngaged() const
 
 bool UpdateController::canReinstall() const
 {
-    return downloadSupported() && !downloadRunning() && !m_downloadRequestOut
-           && !verifyingInstaller();
+    return enabled() && !m_state.latestVersion.isEmpty() && downloadSupported()
+           && !downloadRunning() && !m_downloadRequestOut && !verifyingInstaller();
 }
 
 void UpdateController::downloadAction()
@@ -600,16 +751,44 @@ void UpdateController::sendStart(bool reinstall)
 {
     if (!m_backend || m_downloadRequestOut)
         return;
+    const QString expectedVersion = latestVersion();
+    const auto generation = m_eligibilityGeneration;
+    const auto fence = m_answerFence;
     m_downloadRequestOut = true;
     m_installProblem.clear();
     Q_EMIT changed();
     const Download before = m_state.download;
-    m_backend->startUpdateDownload(reinstall)->whenDone(this,
-        [this, before](bool ok, const QVariantMap &payload, const QString &code, const QString &) {
+    m_backend->startUpdateDownload(reinstall, expectedVersion)->whenDone(this,
+        [this, before, expectedVersion, reinstall, generation, fence](
+            bool ok, const QVariantMap &payload, const QString &code, const QString &) {
+        if (generation != m_eligibilityGeneration) {
+            // The state it reports predates a change made here and is not adopted.
+            // The consent it confirms is kept: refreshFromStatus lets it stand only
+            // while a fresh status still offers exactly that version.
+            const QString consent = reinstall ? expectedVersion : QString();
+            if (ok && consent != m_reinstallVersion) {
+                m_reinstallVersion = consent;
+                Q_EMIT changed();
+            }
+            return;
+        }
         m_downloadRequestOut = false;
+        // A newer status may already have withdrawn the offer while the reply
+        // was in flight. Never restore that offer or fall back to its URL.
+        if (!enabled() || latestVersion() != expectedVersion) {
+            Q_EMIT changed();
+            if (enabled())
+                Q_EMIT toastRequested(tr("适用版本已变化，请重新确认后再下载。"));
+            return;
+        }
         if (ok) {
-            adoptUpdateAnswer(payload);
+            m_reinstallVersion = reinstall ? expectedVersion : QString();
+            adoptUpdateAnswer(payload, fence);
             const Download &after = m_state.download;
+            if (latestVersion() != expectedVersion) {
+                Q_EMIT toastRequested(tr("适用版本已变化，请重新确认后再下载。"));
+                return;
+            }
             // No place shows a failure while nothing newer is on offer.
             if (after.state == kFailed && !updateAvailable()) {
                 Q_EMIT toastRequested(after.message.isEmpty()
@@ -627,7 +806,7 @@ void UpdateController::sendStart(bool reinstall)
             return;
         }
         Q_EMIT changed();
-        if (isUnknownMessage(code)) {
+        if (isUnknownMessage(code) && updateAvailable()) {
             // A Collector without the feature: the click asked for the
             // installer, and the browser is how this build got it before.
             m_downloadRefused = true;
@@ -643,13 +822,17 @@ void UpdateController::cancelDownload()
 {
     if (!m_backend || m_downloadRequestOut || !downloadRunning())
         return;
+    const auto generation = m_eligibilityGeneration;
+    const auto fence = m_answerFence;
     m_downloadRequestOut = true;
     Q_EMIT changed();
     m_backend->cancelUpdateDownload()->whenDone(this,
-        [this](bool ok, const QVariantMap &payload, const QString &code, const QString &) {
+        [this, generation, fence](bool ok, const QVariantMap &payload, const QString &code, const QString &) {
+        if (generation != m_eligibilityGeneration)
+            return;
         m_downloadRequestOut = false;
         if (ok) {
-            adoptUpdateAnswer(payload);
+            adoptUpdateAnswer(payload, fence);
             return;
         }
         Q_EMIT changed();
@@ -734,7 +917,7 @@ void UpdateController::confirmMirrorOfferRetry()
     }
 }
 
-void UpdateController::adoptUpdateAnswer(const QVariantMap &payload)
+void UpdateController::adoptUpdateAnswer(const QVariantMap &payload, quint64 fence)
 {
     // The answer carries `update` under the key a status does. The holder of
     // the status adopts it too, so the next status change cannot bring back
@@ -742,8 +925,13 @@ void UpdateController::adoptUpdateAnswer(const QVariantMap &payload)
     const QVariant update = payload.value(QStringLiteral("update"));
     if (update.typeId() == QMetaType::QVariantMap)
         Q_EMIT updateAnswered(update.toMap());
-    refreshFromStatus(payload);
+    // Asked after the last fence, the answer is as fresh as a status read.
+    adoptStatus(payload, fence == m_answerFence);
     Q_EMIT changed();
+    // Sent before stats_invalidated, the answer may describe what applied before
+    // it, and adopting it set aside the status read that event asked for.
+    if (fence != m_answerFence)
+        Q_EMIT statusRefreshRequested();
 }
 
 // ---------------------------------------------------------------------------
@@ -780,7 +968,7 @@ void UpdateController::refuseInstall(LiveText sentenceToStore, const QString &co
 
 void UpdateController::install()
 {
-    if (m_quitting || downloadPhase() != QLatin1String("ready") || m_hasher)
+    if (installationBlockedBySettingsOrExit() || downloadPhase() != QLatin1String("ready") || verifyingInstaller())
         return;
     m_installProblem.clear();
     if (const QString code = runRefusal(); !code.isEmpty()) {
@@ -790,6 +978,8 @@ void UpdateController::install()
         return;
     }
 
+    if (installationBlockedBySettingsOrExit())
+        return;
     // Snapshot what was reported when the button was pressed: that file is
     // the one checked, and the one started.
     const Download &download = m_state.download;
@@ -864,6 +1054,18 @@ void UpdateController::onInstallerHashed(bool ok, const QString &sha256)
                       QStringLiteral("INSTALLER_CHECKSUM_MISMATCH"));
         return;
     }
+    // stats_invalidated asked for the status again and the answer is not in yet: the
+    // file stays held, and starts once that answer still offers it (adoptStatus).
+    if (m_statusRefreshPending) {
+        m_awaitingStatus = installer;
+        Q_EMIT changed();
+        return;
+    }
+    launchVerified(installer);
+}
+
+void UpdateController::launchVerified(const Installer &installer)
+{
     // A run may have begun while the file was read: asked again right before
     // the start. The file itself cannot have changed - it is still held - and
     // its path still names what is held.
@@ -871,6 +1073,13 @@ void UpdateController::onInstallerHashed(bool ok, const QString &sha256)
         refuseInstall(LiveText([runInProgress = code == QLatin1String("RUN_IN_PROGRESS")] {
             return runRefusalSentence(runInProgress);
         }), code);
+        return;
+    }
+    // runRefusal() probes the host and may have synchronously triggered an
+    // edit. Re-check at the launch boundary too, before handing off to Windows.
+    if (installationBlockedBySettingsOrExit()) {
+        releaseInstaller();
+        Q_EMIT changed();
         return;
     }
     if (!m_heldInstaller.isRegularFile() || !m_heldInstaller.isAt(installer.path)) {
@@ -895,8 +1104,17 @@ void UpdateController::onInstallerHashed(bool ok, const QString &sha256)
 
 void UpdateController::dismiss()
 {
-    if (m_state.latestVersion.isEmpty())
+    if (!updateAvailable() || dismissed())
         return;
+    if (securityUpdate()) {
+        m_snoozedVersion = m_state.securityVersion;
+        m_remindAtUtc = QDateTime::currentDateTimeUtc().addMSecs(kReminderDelayMs);
+        if (m_settings)
+            m_settings->setSecurityReminderAt(m_snoozedVersion, m_remindAtUtc);
+        refreshSecurityReminder();
+        Q_EMIT changed();
+        return;
+    }
     m_dismissedVersion = m_state.latestVersion;
     if (m_settings)
         m_settings->setDismissedUpdateVersion(m_state.latestVersion);

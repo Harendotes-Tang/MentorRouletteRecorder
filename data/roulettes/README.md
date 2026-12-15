@@ -94,7 +94,7 @@ data/roulettes/
   `cn.2026.08.05.json` 的本机流量证据中逐一核对；早先的版本把该 CSV 中的名称错配到了
   编号 5、6、8、17 上，现行名称以流量核对为准，详见 `cn.json` 的 `provenance.note`。
 - **`global.json`**：编号与 `cn.json` 相同，英文名称逐条取自
-  `data/i18n/game-names.2026-10-15.json` 中 `roulettes` 的 `en` 项，即
+  `data/i18n/game-names.2026-12-14.json` 中 `roulettes` 的 `en` 项，即
   `tools/duty-data-generator/game_names.py` 从 XIVAPI 取得的英文客户端
   `ContentRoulette` 分类名称（例如 15 = Alliance Raids，17 = Normal Raids）。
   `ReferenceCatalogTests` 校验两处逐条一致，并校验 `tc.json` 与同一文件的 `zh-TW` 项一致。

@@ -90,6 +90,13 @@ public sealed class MachinaCaptureSource : ICaptureSource
     private readonly Func<int, System.Net.IPAddress?, int?> _connectionCounter = GameTcpConnectionProbe.TryCount;
     private readonly bool _hasCustomConnectionCounter;
     private readonly Func<int, CapturePathPlan, int?>? _pathConnectionCounter;
+    // Whether this process runs elevated, asked at every start (ElevatedOodleGate), and the
+    // shipped profile root the gate and the signature runtime read; null is the installed one.
+    private readonly Func<bool> _elevated = static () => WindowsNpcapEnvironment.Instance.IsElevated;
+    private readonly string? _profileRoot;
+    private readonly ElevatedOodleArea.Policy? _areaPolicy;
+    // Why the built-in table is in force when a temporary signature set was held back; for the diagnostics.
+    private UserText? _signatureNotice;
     private MachinaTraceListener? _traceListener;
     private ICaptureSourceObserver? _observer;
     private CaptureStartOptions? _options;
@@ -158,17 +165,30 @@ public sealed class MachinaCaptureSource : ICaptureSource
             oodleTempManifestPath);
     }
 
+    /// <summary>A source over a synthetic monitor, for tests.</summary>
+    /// <param name="elevated">
+    /// Whether the process counts as elevated for <see cref="ElevatedOodleGate"/>; not elevated when
+    /// null, so a test suite run from an elevated shell behaves as it does from an ordinary one.
+    /// </param>
+    /// <param name="profileRoot">Profile root standing in for the shipped one; the installed one when null.</param>
+    /// <param name="protectedArea">Protected folder standing in for the installation folder's; that one when null.</param>
     internal MachinaCaptureSource(Func<CaptureStartOptions, IMachinaMonitor> monitorFactory,
         Func<int, System.Net.IPAddress?, int?>? connectionCounter = null,
         Func<int, CapturePathPlan, int?>? pathConnectionCounter = null,
         RotatingFileLogger? logger = null,
-        string? oodleTempManifestPath = null)
+        string? oodleTempManifestPath = null,
+        Func<bool>? elevated = null,
+        string? profileRoot = null,
+        ElevatedOodleArea.Policy? protectedArea = null)
         : this(logger, oodleTempManifestPath: oodleTempManifestPath)
     {
         _monitorFactory = monitorFactory;
         _connectionCounter = connectionCounter ?? GameTcpConnectionProbe.TryCount;
         _hasCustomConnectionCounter = connectionCounter is not null;
         _pathConnectionCounter = pathConnectionCounter;
+        _elevated = elevated ?? (static () => false);
+        _profileRoot = profileRoot;
+        _areaPolicy = protectedArea;
     }
 
     /// <inheritdoc />
@@ -226,12 +246,15 @@ public sealed class MachinaCaptureSource : ICaptureSource
             {
                 if (_monitor is null)
                 {
-                    return OodleSignatureUse.None;
+                    // A failed built-in start has already removed the monitor by the time
+                    // its owner reads the reason why temporary signatures were skipped.
+                    return _signatureNotice is null ? OodleSignatureUse.None
+                        : OodleSignatureUse.None with { Notice = _signatureNotice };
                 }
 
                 return _oodleSignatureRuntime is { } runtime
-                    ? new OodleSignatureUse(runtime.SourceToken, runtime.Profile.Id, runtime.Profile.Status)
-                    : OodleSignatureUse.Builtin;
+                    ? new OodleSignatureUse(runtime.SourceToken, runtime.Profile.Id, runtime.StatusToken)
+                    : OodleSignatureUse.Builtin with { Notice = _signatureNotice };
             }
         }
     }
@@ -245,9 +268,9 @@ public sealed class MachinaCaptureSource : ICaptureSource
         lock (_lifecycleGate) StartCore(options, observer);
     }
 
-    private void StartCore(CaptureStartOptions options, ICaptureSourceObserver observer)
+    private void StartCore(CaptureStartOptions requested, ICaptureSourceObserver observer)
     {
-        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(requested);
         ArgumentNullException.ThrowIfNull(observer);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -258,9 +281,20 @@ public sealed class MachinaCaptureSource : ICaptureSource
                 throw new CollectorException(
                     ErrorCodes.CaptureAlreadyRunning, CollectorTexts.CaptureStartAlreadyRunning());
             }
+        }
 
+        // Elevated, nothing is mapped into this process before the gate has accepted the executable, and what
+        // Machina is given is the gate's verified copy in the protected folder, held until this start has returned
+        // (ElevatedOodleGate). Entered before anything of this source changes, so a refusal leaves it as it was.
+        // Starts are serialized by the lifecycle gate, so the check above still holds below.
+        using var executableGate = ElevatedOodleGate.Enter(requested, _elevated(), _profileRoot, _logger, _areaPolicy);
+        var options = executableGate.Effective(requested);
+
+        lock (_gate)
+        {
             _observer = observer;
             _options = options;
+            _signatureNotice = null;
             _framingRejectionSampleLogged = 0;
             lock (_traceGate)
             {
@@ -276,8 +310,9 @@ public sealed class MachinaCaptureSource : ICaptureSource
         if (ReadsGameExecutable)
         {
             // Enable registration of the exact native-owned copy path during initialization.
-            // Directory contents, file lengths and hashes cannot establish ownership.
-            _cleaner.Arm(options.GameExecutablePath);
+            // Directory contents, file lengths and hashes cannot establish ownership. Elevated, Machina's
+            // copy lands under the protected temp folder instead of the user's.
+            _cleaner.Arm(options.GameExecutablePath, executableGate.TempRoot);
         }
 
         var monitor = _monitorFactory?.Invoke(options) ?? Configure(options);
@@ -299,30 +334,36 @@ public sealed class MachinaCaptureSource : ICaptureSource
             // no game connection whose handshake was missed (audit 2026-12-06, A1-2).
             launchedJustNow = GameTrafficConnections.LaunchedJustNow(options.GameStartedAtUtc, _clock.UtcNow);
             Volatile.Write(ref _preexistingTcpConnections, launchedJustNow ? 0 : connectionsAtStart ?? -1);
-            // Own both resources before startup can fail. A rollback failure must leave
-            // references on the source so its owner can retry instead of releasing Oodle.
-            var signatureRuntime = OodleSignatureRuntime.TryCreate(
-                options, logger: _logger, cleaner: _cleaner, dataDirectory: _dataDirectory);
-            _oodleSignatureRuntime = signatureRuntime;
-            try
-            {
-                signatureRuntime?.Install();
-            }
-            catch (CollectorException ex) when (signatureRuntime is { IsPatternFallback: true })
-            {
-                // A donor that fit the file but not the mapped image is not a reason to
-                // refuse capture: the built-in table is the same answer we had before.
-                _logger.WriteError("capture", "oodle_pattern_fallback_failed", ex);
-                signatureRuntime.Dispose();
-                _oodleSignatureRuntime = null;
-            }
 
-            // Attach after profile initialization so bootstrap fallback traces are not
-            // mistaken for a live-monitor fault.
-            var listener = new MachinaTraceListener(OnMonitorTrace);
-            Trace.Listeners.Add(listener);
-            _traceListener = listener;
-            monitor.Start();
+            // Everything that makes Machina copy and load the executable happens in here.
+            using (executableGate.RedirectTemp())
+            {
+                // Own both resources before startup can fail. A rollback failure must leave
+                // references on the source so its owner can retry instead of releasing Oodle.
+                var signatureRuntime = OodleSignatureRuntime.TryCreate(
+                    options, _profileRoot, _logger, _cleaner, _dataDirectory,
+                    notice: text => { lock (_gate) _signatureNotice = text; });
+                _oodleSignatureRuntime = signatureRuntime;
+                try
+                {
+                    signatureRuntime?.Install();
+                }
+                catch (CollectorException ex) when (signatureRuntime is { IsPatternFallback: true })
+                {
+                    // A donor that fit the file but not the mapped image is not a reason to
+                    // refuse capture: the built-in table is the same answer we had before.
+                    _logger.WriteError("capture", "oodle_pattern_fallback_failed", ex);
+                    signatureRuntime.Dispose();
+                    _oodleSignatureRuntime = null;
+                }
+
+                // Attach after profile initialization so bootstrap fallback traces are not
+                // mistaken for a live-monitor fault.
+                var listener = new MachinaTraceListener(OnMonitorTrace);
+                Trace.Listeners.Add(listener);
+                _traceListener = listener;
+                monitor.Start();
+            }
         }
         catch (Exception ex)
         {
@@ -348,6 +389,16 @@ public sealed class MachinaCaptureSource : ICaptureSource
             ["game_launched_just_now"] = launchedJustNow,
             ["remote_ip_filter"] = false,
         });
+    }
+
+    /// <summary>
+    /// Puts a runtime in force on a started source, as a successful install would. A successful install needs a real
+    /// client, so tests of what the source does with a set in force - its marker, its diagnostics - start here.
+    /// </summary>
+    /// <param name="runtime">The runtime to keep.</param>
+    internal void KeepSignatureRuntimeForTest(OodleSignatureRuntime runtime)
+    {
+        lock (_gate) _oodleSignatureRuntime = runtime;
     }
 
     /// <inheritdoc />
@@ -431,8 +482,8 @@ public sealed class MachinaCaptureSource : ICaptureSource
         try
         {
             Detach(monitor);
-            // The monitor stopped and the process is still here: a discovered set in force did
-            // not end the Collector (audit 2026-11-20, A2-1).
+            // The monitor stopped and the process is still here: a donor's or discovered set in
+            // force did not end the Collector (audit 2026-11-20, A2-1).
             signatureRuntime?.ClearCrashSentinel();
             // The last resort, and only here: a discovered set that read nothing and failed
             // to read something was wrong. Before the runtime is released, so the excerpts
@@ -485,10 +536,10 @@ public sealed class MachinaCaptureSource : ICaptureSource
         Action? initialize = null) => new(options,
         (stream, epoch, bytes, inbound) => OnMessage(stream, epoch, bytes,
             inbound ? MessageDirection.Inbound : MessageDirection.Outbound),
-        reason => { ICaptureSourceObserver? sink; lock (_gate) sink = _observer; sink?.OnFault(reason, null); },
+        (reason, error) => { ICaptureSourceObserver? sink; lock (_gate) sink = _observer; sink?.OnFault(reason, error); },
         reader: reader, connections: connections, initialize: initialize, cleaner: _cleaner,
         connectionClosed: OnConnectionClosed,
-        directionDamaged: OnDirectionDamaged);
+        directionDamaged: OnDirectionDamaged, logger: _logger);
 
     /// <summary>
     /// One connection that had been delivering decoded game messages is over: it was closed
@@ -527,7 +578,7 @@ public sealed class MachinaCaptureSource : ICaptureSource
         observer?.OnDirectionDamaged(connectionKey, inbound ? MessageDirection.Inbound : MessageDirection.Outbound);
     }
 
-    private void OnMessage(DecodedTcpStream stream, long epoch, byte[]? message, MessageDirection direction)
+    internal void OnMessage(DecodedTcpStream stream, long epoch, byte[]? message, MessageDirection direction)
     {
         ICaptureSourceObserver? observer;
         CaptureStartOptions? options;
@@ -554,9 +605,13 @@ public sealed class MachinaCaptureSource : ICaptureSource
 
             // Only an IPC segment proves the set decoded anything: control segments (keep-alives)
             // frame even while every compressed bundle fails (audit 2026-11-20, A1-2).
-            if (frame.SegmentType == FfxivFraming.SegmentTypeIpc)
+            if (frame.SegmentType == FfxivFraming.SegmentTypeIpc &&
+                Interlocked.Increment(ref _messagesRead) == 1)
             {
-                Interlocked.Increment(ref _messagesRead);
+                // A set that decompressed a game message is not the one that ends the Collector:
+                // its marker goes now, so a round cut off later - by a shutdown, say - does not
+                // keep the next round from using it (review 2026-12-14, item 3).
+                Volatile.Read(ref _oodleSignatureRuntime)?.ClearCrashSentinel();
             }
 
             // The payload is copied out of Machina's buffer immediately: the buffer is reused
@@ -588,7 +643,7 @@ public sealed class MachinaCaptureSource : ICaptureSource
                 TargetActor = frame.TargetActor,
             });
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             // A malformed message is data, not a bug in the caller. Count it and carry on;
             // throwing back into Machina's capture loop would end the capture.
@@ -851,7 +906,7 @@ public sealed class MachinaCaptureSource : ICaptureSource
             Trace.Listeners.Remove(listener);
             listener.Dispose();
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             _logger.WriteError("capture", "trace_listener_remove_failed", ex);
         }
@@ -869,7 +924,7 @@ public sealed class MachinaCaptureSource : ICaptureSource
 
             return removed;
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             _logger.WriteError("capture", "oodle_temp_sweep_failed", ex);
             return 0;
@@ -960,7 +1015,7 @@ public sealed class MachinaCaptureSource : ICaptureSource
             {
                 _onLine(message);
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
             {
                 // A diagnostic path must never be able to break the thread it observes.
             }

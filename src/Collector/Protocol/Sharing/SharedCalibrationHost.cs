@@ -108,7 +108,8 @@ internal interface ISharedCalibrationHost
     bool HasFinishedSharedRun(string profileId, DateTimeOffset? sinceUtc);
 
     /// <summary>
-    /// True while a run is under way: matched, or inside the duty. Taking a profile out of use then would
+    /// True while a run is under way: matched, inside the duty, or a queue request parked that the machine would still
+    /// turn into a run. Taking a profile out of use then would
     /// close the run the way a stopped capture closes it, and swapping one for another would hand the
     /// evening to a fresh state machine, so both wait for the machine to be between runs.
     /// </summary>
@@ -151,4 +152,13 @@ internal interface ISharedCalibrationHost
 
     /// <summary>Tells the Desktop when what it shows changed.</summary>
     void SharedCalibrationChanged();
+
+    /// <summary>
+    /// An index read rebuilt a state file this version could not understand; the old one was kept as
+    /// <paramref name="evidenceFile"/>. For the local log only.
+    /// </summary>
+    /// <param name="evidenceFile">File name of the kept copy; no path.</param>
+    void SharedStateRebuilt(string evidenceFile)
+    {
+    }
 }

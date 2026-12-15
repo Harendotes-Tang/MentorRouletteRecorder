@@ -790,6 +790,38 @@ RowRecord rowRecord(const QImage &image, const QList<Line> &lines, int index, in
     return row;
 }
 
+/// 同一截图里等级漏读的单行记录。只参考正常行的列位置，等级和所有文字都不能从邻行复制。
+RowRecord recoverWebRow(const QImage &image, const QList<Line> &lines, int index, const RowRecord &reference)
+{
+    const auto &line = lines[index];
+    if (line.words.size() < 2 || reference.duty.isEmpty() || sourceTime(line.text).isEmpty())
+        return {};
+    RowRecord row;
+    row.levelRect = reference.levelRect;
+    const int h = row.levelRect.height();
+    const int dutyLeft = reference.duty.first().rect.left();
+    row.levelRect.moveCenter(QPoint(row.levelRect.center().x(), line.rect.center().y()));
+    const Word *date = rowDate(lines, {index}, row.levelRect);
+    if (!date || date->rect.height() > 2 * h || date->rect.height() * 2 < h)
+        return {};
+    const QRect surface = rowSurface(image, row.levelRect, date->rect, line.words);
+    if (!surface.isValid() || surface.height() > reference.rect.height() + 2 * h
+        || linesBetween(lines, index, surface.top(), surface.bottom()).size() != 1)
+        return {};
+    QRgb colour = 0;
+    row.rect = rowExtent(image, surface, row.levelRect, line.rect.top(), colour);
+    if (std::abs(row.rect.left() - reference.rect.left()) > h
+        || std::abs(row.rect.right() - reference.rect.right()) > h)
+        return {};
+    row.iconArea = rowIconArea(image, row.rect, row.levelRect, colour);
+    assignRowColumns(image, lines, {index}, *date, colour, row);
+    if (!row.timeValid || row.duty.isEmpty() || std::abs(row.duty.first().rect.left() - dutyLeft) > 2 * h)
+        return {};
+    row.line = index;
+    row.recoveredLevelPrefix = true;
+    return row;
+}
+
 } // namespace
 
 namespace mr::screenshot {
@@ -805,6 +837,31 @@ QList<RowRecord> rowRecords(const QImage &image, const QList<Line> &lines, int m
         RowRecord row = rowRecord(image, lines, i, maxLevel);
         if (row.line >= 0)
             rows.append(std::move(row));
+    }
+    if (rows.isEmpty() || rows.size() > ScreenshotImportParser::MaxCandidates)
+        return rows;
+
+    // 只在已识别的网页行之间或两端寻找遗漏，保留真实行的顺序和边界。
+    QList<RowRecord> recovered;
+    qsizetype next = 0;
+    for (int i = 0; i < lines.size(); ++i) {
+        const int y = lines[i].rect.center().y();
+        while (next < rows.size() && rows.at(next).rect.bottom() < y)
+            ++next;
+        if (next < rows.size() && y >= rows.at(next).rect.top())
+            continue;
+        const auto &reference = rows.at(next < rows.size() ? next : next - 1);
+        RowRecord row = recoverWebRow(image, lines, i, reference);
+        if (row.line < 0 || (next > 0 && row.rect.top() <= rows.at(next - 1).rect.bottom())
+            || (next < rows.size() && row.rect.bottom() >= rows.at(next).rect.top()))
+            continue;
+        recovered.append(std::move(row));
+        if (rows.size() + recovered.size() > ScreenshotImportParser::MaxCandidates)
+            break;
+    }
+    if (!recovered.isEmpty()) {
+        rows.append(std::move(recovered));
+        std::ranges::sort(rows, {}, &RowRecord::line);
     }
     return rows;
 }

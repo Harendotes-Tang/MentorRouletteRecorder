@@ -103,6 +103,125 @@ private Q_SLOTS:
         QVERIFY(update->installProblem().isEmpty());
     }
 
+    void anOlderReadyInstallerRequiresAnExplicitReinstall()
+    {
+        Scene scene;
+        const InstallerFile file = writeInstaller(scene.installerPath());
+        auto ready = Scene::ready(file.path, file.sha256);
+        ready.insert(QStringLiteral("update_available"), false);
+        scene.open(ready);
+        auto *update = scene.update();
+        QTRY_VERIFY(update->canReinstall());
+        QVERIFY(update->downloadPhase().isEmpty());
+        update->install();
+        QVERIFY(!update->verifyingInstaller());
+        update->reinstallLatest();
+        QTRY_COMPARE(update->downloadPhase(), QStringLiteral("ready"));
+        // A record, a note or an import changes no applicable version: the
+        // explicit reinstall stays on offer while the status is read again.
+        const int reads = scene.backend->statusReads;
+        Q_EMIT scene.backend->liveEvent({{"kind", "stats_invalidated"}});
+        QCOMPARE(update->downloadPhase(), QStringLiteral("ready"));
+        QTRY_VERIFY(scene.backend->statusReads > reads);
+        QTRY_COMPARE(update->downloadPhase(), QStringLiteral("ready"));
+        QVERIFY(scene.launched.isEmpty());
+        update->install();
+        QTRY_COMPARE(scene.launched.size(), 1);
+    }
+
+    void aWithdrawnOfferCannotLaunchDuringTheFinalChecksum()
+    {
+        Scene scene;
+        const InstallerFile file = writeInstaller(scene.installerPath());
+        auto ready = Scene::ready(file.path, file.sha256);
+        scene.open(ready);
+        auto *update = scene.update();
+        QTRY_COMPARE(update->downloadPhase(), QStringLiteral("ready"));
+        update->install();
+        QVERIFY(update->verifyingInstaller());
+        QSignalSpy toasts(update, &mr::UpdateController::toastRequested);
+        ready.insert(QStringLiteral("update_available"), false);
+        update->refreshFromStatus({{"update", ready.toVariantMap()}});
+        QVERIFY(!update->verifyingInstaller());
+        QVERIFY(update->downloadPhase().isEmpty());
+        // The ring stopped turning, and the player is told why nothing started.
+        QCOMPARE(toasts.count(), 1);
+        QVERIFY(toasts.constFirst().constFirst().toString().contains(QString::fromUtf8("已停止校验")));
+        QCoreApplication::processEvents();
+        QVERIFY(scene.launched.isEmpty());
+    }
+
+    void aChecksumThatEndsBeforeTheFreshStatusWaitsForIt_data()
+    {
+        QTest::addColumn<bool>("stillOffered");
+        QTest::newRow("same offer") << true;
+        QTest::newRow("offer withdrawn") << false;
+    }
+
+    // Clicked after stats_invalidated and before the status it asks for: the checked file
+    // stays held and waits for that answer. Still offered, it starts without another
+    // click; withdrawn, nothing starts and the player is told why.
+    void aChecksumThatEndsBeforeTheFreshStatusWaitsForIt()
+    {
+        QFETCH(bool, stillOffered);
+        Scene scene;
+        const InstallerFile file = writeInstaller(scene.installerPath());
+        scene.open(Scene::ready(file.path, file.sha256));
+        QSignalSpy runRead(scene.app.get(), &mr::AppController::currentRunChanged);
+        auto *update = scene.update();
+        QTRY_COMPARE(update->downloadPhase(), QStringLiteral("ready"));
+        QTRY_VERIFY(!runRead.isEmpty());
+        scene.backend->holdStatus = true;
+        Q_EMIT scene.backend->liveEvent({{"kind", "stats_invalidated"}});
+        update->install();
+        QTest::qWait(100);
+        QVERIFY2(scene.launched.isEmpty(), "started before the status read had answered");
+        QVERIFY(update->verifyingInstaller());
+        QVERIFY(!update->downloadActionEnabled());
+        QVERIFY(!scene.backend->heldStatus.isEmpty());
+
+        QSignalSpy toasts(update, &mr::UpdateController::toastRequested);
+        if (!stillOffered)
+            scene.backend->update = {{"enabled", true}, {"update_available", false}};
+        scene.backend->releaseStatus();
+        if (stillOffered) {
+            QTRY_COMPARE(scene.events, (QStringList{QStringLiteral("launch"), QStringLiteral("quit")}));
+            return;
+        }
+        QTRY_VERIFY(!update->verifyingInstaller());
+        QCOMPARE(toasts.count(), 1);
+        QVERIFY(toasts.constFirst().constFirst().toString().contains(QString::fromUtf8("已停止校验")));
+        QTest::qWait(50);
+        QVERIFY(scene.launched.isEmpty());
+        // Given up: the file is let go of, and a clean-up can delete it.
+        QVERIFY(QFile::remove(file.path));
+    }
+
+    void statsInvalidatedDuringTheChecksumKeepsAnUnchangedOffer()
+    {
+        Scene scene;
+        const InstallerFile file = writeInstaller(scene.installerPath(), 512LL * 1024);
+        scene.open(Scene::ready(file.path, file.sha256));
+        QSignalSpy runRead(scene.app.get(), &mr::AppController::currentRunChanged);
+        auto *update = scene.update();
+        update->setHashSliceBytes(4096);
+        QTRY_COMPARE(update->downloadPhase(), QStringLiteral("ready"));
+        QTRY_VERIFY(!runRead.isEmpty());
+        const int reads = scene.backend->statusReads;
+        QSignalSpy toasts(update, &mr::UpdateController::toastRequested);
+        update->install();
+        QVERIFY(update->verifyingInstaller());
+        // An automatic record, a note, an import or a clean-up: the fresh status
+        // names the same installer, so the checksum carries on and the file starts.
+        Q_EMIT scene.backend->liveEvent({{"kind", "stats_invalidated"}});
+        QVERIFY(update->verifyingInstaller());
+        QCOMPARE(update->downloadPhase(), QStringLiteral("ready"));
+        QTRY_COMPARE(scene.events, (QStringList{QStringLiteral("launch"), QStringLiteral("quit")}));
+        QVERIFY(scene.backend->statusReads > reads);
+        QVERIFY(toasts.isEmpty());
+        QVERIFY(update->installProblem().isEmpty());
+    }
+
     void theInstallerPathMayDifferOnlyInLetterCase()
     {
         // Windows compares paths without regard to case; the file name itself

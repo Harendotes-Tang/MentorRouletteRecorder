@@ -60,12 +60,8 @@ MotionDialog {
 
     // Parsed the way 保存并开始 parses it, so the line below describes what is sent:
     // a whole number of at least 0, else -1. An empty field is no number, and is
-    // not saved as 0 (从 0 开始 is there for that).
-    readonly property int typedBaseline: {
-        const parsed = Number(baselineText)
-        return baselineText.trim().length > 0 && Number.isFinite(parsed) && parsed >= 0
-            ? Math.floor(parsed) : -1
-    }
+    // not saved as 0 (从 0 开始 is there for that). 设置 › 成就 reads its fields the same way.
+    readonly property int typedBaseline: Theme.wholeCount(baselineText, 0)
     // The progress the typed baseline gives (B3-1): every completion this software
     // recorded is added on top of it, whenever it ended. Shown once there are such
     // records - a guide opened late - because the game's own total already holds
@@ -80,7 +76,8 @@ MotionDialog {
     readonly property string owner: {
         Theme.trackBindingDependency(Runtime.app.dashboard)
         const region = Runtime.app.baselineRegion
-        return region + "/" + String(Runtime.app.achievementForRegion(region).profile_id || 0)
+        return Runtime.app.recovery.databaseKey + "/" + region + "/"
+            + String(Runtime.app.achievementForRegion(region).profile_id || 0)
     }
     onOwnerChanged: {
         if (!visible)
@@ -219,8 +216,8 @@ MotionDialog {
             Text {
                 id: baselineWaitingLabel
                 objectName: "baselineWaitingText"
-                readonly property bool failed: (Runtime.app.failedAchievementRegions || [])
-                                               .indexOf(Runtime.app.baselineRegion) >= 0
+                readonly property bool failed: Runtime.app.databaseIdentityReadFailed
+                    || (Runtime.app.failedAchievementRegions || []).indexOf(Runtime.app.baselineRegion) >= 0
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
                 text: failed
@@ -280,14 +277,14 @@ MotionDialog {
                 // The goal shown, not the one stored: it may have been changed
                 // here (audit 2026-10-03, DT6-X2).
                 onClicked: {
-                    const goal = Number(dialog.goalText)
-                    if (!Number.isFinite(goal) || goal < 1) {
+                    const goal = Theme.wholeCount(dialog.goalText, 1)
+                    if (goal < 0) {
                         dialog.errorText = qsTr("目标值必须是大于 0 的整数。")
                         return
                     }
                     dialog.skipping = true
                     dialog.beginSave()
-                    dialog.skipped(Math.floor(goal),
+                    dialog.skipped(goal,
                                    dialog.reopened ? QT_TRANSLATE_NOOP("SystemReason", "在设置中改为从 0 开始")
                                                    : QT_TRANSLATE_NOOP("SystemReason", "首次启动未填写起始次数"))
                 }
@@ -320,18 +317,18 @@ MotionDialog {
                 busy: dialog.saving && !dialog.skipping
                 onClicked: {
                     const parsed = dialog.typedBaseline
-                    const goal = Number(dialog.goalText)
+                    const goal = Theme.wholeCount(dialog.goalText, 1)
                     if (parsed < 0) {
                         dialog.errorText = qsTr("起始次数必须是大于等于 0 的整数。")
                         return
                     }
-                    if (!Number.isFinite(goal) || goal < 1) {
+                    if (goal < 0) {
                         dialog.errorText = qsTr("目标值必须是大于 0 的整数。")
                         return
                     }
                     dialog.skipping = false
                     dialog.beginSave()
-                    dialog.saved(Math.floor(parsed), Math.floor(goal),
+                    dialog.saved(parsed, goal,
                                  dialog.reopened ? QT_TRANSLATE_NOOP("SystemReason", "在设置中重新填写起始次数")
                                                  : QT_TRANSLATE_NOOP("SystemReason", "首次启动填写起始次数"))
                 }

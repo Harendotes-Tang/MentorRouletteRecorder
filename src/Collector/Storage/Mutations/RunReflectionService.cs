@@ -67,11 +67,12 @@ public sealed class RunReflectionService
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        if (!Guid.TryParseExact(command.RequestId, "D", out _))
+        if (!WireUuid.IsValid(command.RequestId))
         {
             throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotUuid("request_id"), "request_id");
         }
 
+        command = command with { RunId = _database.StoredRunId(command.RunId) };
         var text = ReflectionText.Normalize(command.Text);
         var fingerprint = MutationSnapshotCodec.Fingerprint(
             "SetRunReflection", command.RunId, ReflectionText.Format(command.Mood), text);

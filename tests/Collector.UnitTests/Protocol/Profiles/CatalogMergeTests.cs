@@ -63,6 +63,42 @@ public sealed class CatalogMergeTests : IDisposable
     private string RestampShippedCandidate(string profileId, string gameBuild) =>
         Restamp(CandidateTemplatePath, ShippedRoot, profileId, gameBuild);
 
+    /// <summary>
+    /// Review 2026-12-14, item 44. A directory that cannot be listed is refused like an unreadable file - one failed
+    /// report for that root - and the catalogue still loads: the Collector must not fail to construct its capture
+    /// service because a folder under the user's data directory denies listing.
+    /// </summary>
+    [Fact]
+    public void ARootThatCannotBeListedIsRefusedAloneAndTheCatalogueStillLoads()
+    {
+        const string build = "2099.01.01.0000.0000";
+        RestampShipped("cn.2099.01.01", build);
+        RestampLocal("cn.2099.02.01.local", "2099.02.01.0000.0000");
+        var denied = new DirectoryInfo(Path.Combine(LocalRoot, "denied"));
+        denied.Create();
+        var rule = new System.Security.AccessControl.FileSystemAccessRule(
+            System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+            System.Security.AccessControl.FileSystemRights.ListDirectory,
+            System.Security.AccessControl.AccessControlType.Deny);
+        var security = System.IO.FileSystemAclExtensions.GetAccessControl(denied);
+        security.AddAccessRule(rule);
+        System.IO.FileSystemAclExtensions.SetAccessControl(denied, security);
+        try
+        {
+            var catalog = ProfileCatalog.LoadMerged(ShippedRoot, LocalRoot);
+
+            Assert.True(new ProfileSelector(catalog).Select(Region.Cn, build).IsUsable);
+            var refused = Assert.Single(catalog.Entries, entry => entry.Origin == ProfileOrigin.Local);
+            Assert.Null(refused.Profile);
+            Assert.Equal("E_PROFILE_DIRECTORY_UNREADABLE", Assert.Single(refused.Report.Errors).Code);
+        }
+        finally
+        {
+            security.RemoveAccessRule(rule);
+            System.IO.FileSystemAclExtensions.SetAccessControl(denied, security);
+        }
+    }
+
     [Fact]
     public void LocalOnlyBuild_IsUsableAndTaggedOriginLocal()
     {

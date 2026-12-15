@@ -83,7 +83,7 @@ internal sealed partial class SharedCalibrationSession
     private readonly HashSet<string> _withdrawn = new(StringComparer.Ordinal);
     private SharedKey? _key;
     private bool _enabled;
-    private bool _stopped;
+    private volatile bool _stopped;
     private FetchTicket? _fetch;
     private bool _fetchVisible;
     private TimeSpan? _nextAutoFetchAt;
@@ -152,7 +152,7 @@ internal sealed partial class SharedCalibrationSession
             MaybeFetch(context, manual: false);
         }
 
-        DescribeSettled(context);
+        DescribeAdopted(context);
         ObserveSelectedEvidence();
     }
 
@@ -217,6 +217,8 @@ internal sealed partial class SharedCalibrationSession
         else
         {
             CancelFetch();
+            if (_deferred is { } owed)
+                _deferred = owed with { Pending = Array.Empty<Prepared>() };
             foreach (var candidate in _candidates.Where(item => item.Source == SharedCandidateSource.Downloaded).ToArray())
             {
                 Drop(candidate, rejected: false);
@@ -426,10 +428,13 @@ internal sealed partial class SharedCalibrationSession
         }
     }
 
+    /// <summary>Refuse new claims immediately, even when a parser callback is holding the pipeline gate.</summary>
+    internal void RequestStop() => _stopped = true;
+
     /// <summary>The service is stopping: cancel the download and claim nothing more.</summary>
     public void Stop()
     {
-        _stopped = true;
+        RequestStop();
         CancelFetch();
     }
 
@@ -492,6 +497,8 @@ internal sealed partial class SharedCalibrationSession
         }
 
         _deferred = null;
+        if (!ReferenceEquals(_bound, deferred.Owner))
+            return;
         if (deferred.Reason != QuarantinedReason)
         {
             Supersede(deferred.Reason, pending: deferred.Pending);
@@ -823,6 +830,7 @@ internal sealed partial class SharedCalibrationSession
             RejectionNeedsSaving() ? "USER_REJECTION_NOT_SAVED" : _lastRefusal)
         {
             UserRejected = UserRejectedNow(),
+            StateRecoveryToken = RecoveryToken(),
             AuditPending = _bound is { Proven: false, Verification.AuditPending: true },
             LastSentAtUtc = _lastSentAtUtc,
             LastSentStatus = _lastSentStatus,
@@ -935,7 +943,7 @@ internal sealed partial class SharedCalibrationSession
     /// A withdrawal of the profile in use held until the run under way has ended: <c>REVOKED</c> or <c>QUARANTINED</c>, with
     /// the other codes of the index that asked for it, offered once it has happened.
     /// </summary>
-    private sealed record DeferredWithdrawal(string Reason, IReadOnlyList<Prepared> Pending);
+    private sealed record DeferredWithdrawal(BoundProfile Owner, string Reason, IReadOnlyList<Prepared> Pending);
 
     private sealed class Candidate
     {
@@ -1068,7 +1076,7 @@ internal sealed partial class SharedCalibrationSession
         /// <summary>This machine's own shape prior for its code as the candidate had it when bound here; null for one adopted from disk.</summary>
         public bool? LocalShapePrior { get; init; }
 
-        /// <summary>A profile adopted from disk and proven has been described for the card once; never retried.</summary>
+        /// <summary>The identity of an adopted profile has been recovered for the card and checked against local restrictions.</summary>
         public bool Described { get; set; }
     }
 }

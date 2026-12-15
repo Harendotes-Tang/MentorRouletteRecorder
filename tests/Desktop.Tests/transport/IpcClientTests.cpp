@@ -12,6 +12,7 @@
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -26,10 +27,15 @@ private Q_SLOTS:
     void aNewlyStartedCollectorIsReachedWithoutTheGrownBackoff();
     void theClientRefusesAPipeServedByAnotherAccount();
     void aRequestThatNeverLeftTheClientSaysSo();
+    void traceOmitsImportContentAndSecretsBeforeCommit();
     void aSubscribedConnectionThatFallsSilentIsDropped();
+    void heartbeatEchoIsBoundedBeforeCalculatingDeadlines_data();
+    void heartbeatEchoIsBoundedBeforeCalculatingDeadlines();
+    void aReplacementSubscriptionTimeoutPreservesOtherWrites();
     void anUnansweredSubscriptionDropsTheConnection();
     void aFrameAlreadyWaitingIsReadBeforeASilenceDrop();
     void aSilenceCheckThatRanLateWaitsOneMoreLimit();
+    void aRequestCutOffByTheCollectorIsToldInTheInterfaceLanguage();
 };
 
 #ifdef Q_OS_WIN
@@ -42,16 +48,17 @@ bool subscribe(mrtest::TestPipe &pipe, mr::IpcClient &client, int heartbeatMs)
     if (!QTest::qWaitFor([&client] { return client.isConnected(); }, 5000))
         return false;
     const QString type = QStringLiteral("SubscribeLiveEvents");
-    client.send(new mr::BackendReply(mr::ipc::newRequestId(), type, &client), type, {});
+    auto *reply = new mr::BackendReply(mr::ipc::newRequestId(), type, &client);
+    QSignalSpy ack(reply, &mr::BackendReply::done);
+    client.send(reply, type, {});
     QByteArray bytes;
     QJsonObject request;
     if (!QTest::qWaitFor([&] { return !request.isEmpty() || pipe.takeRequest(bytes, request); }, 5000))
         return false;
     return pipe.writeReply(request, {{QStringLiteral("subscription_id"), QStringLiteral("s")},
                                      {QStringLiteral("heartbeat_interval_ms"), heartbeatMs}})
-        && QTest::qWaitFor([&] {
-               return client.silenceLimitMs() == heartbeatMs * mr::IpcClient::kSilentIntervalsBeforeReconnect;
-           }, 5000);
+        && QTest::qWaitFor([&] { return !ack.isEmpty(); }, 5000)
+        && ack.first().first().toBool();
 }
 #endif
 
@@ -73,6 +80,49 @@ void IpcClientTests::theClientConnectsToAPipeThisUserServes()
     client.start();
     QTRY_VERIFY_WITH_TIMEOUT(client.isConnected(), 5000);
     QVERIFY(client.lastError().isEmpty());
+    client.stop();
+#endif
+}
+
+void IpcClientTests::traceOmitsImportContentAndSecretsBeforeCommit()
+{
+#ifndef Q_OS_WIN
+    QSKIP("The production named-pipe transport fixture requires Windows.");
+#else
+    const auto oldTrace = qgetenv("MR_IPC_TRACE");
+    const auto restore = qScopeGuard([oldTrace] {
+        if (oldTrace.isNull())
+            qunsetenv("MR_IPC_TRACE");
+        else
+            qputenv("MR_IPC_TRACE", oldTrace);
+    });
+    qputenv("MR_IPC_TRACE", "1");
+    mrtest::TestPipe pipe("trace");
+    QVERIFY(pipe.isValid());
+    mr::IpcClient client;
+    client.setServerName(pipe.serverName);
+    client.start();
+    QTRY_VERIFY(client.isConnected());
+
+    const QString type = QStringLiteral("PreviewRunImport");
+    const QJsonObject preview{{"source_kind", "SCREENSHOT"}, {"source_name", "private-file.png"},
+                              {"rows", QJsonArray{QJsonObject{{"reflection", "private-ocr-sentinel"}}}},
+                              {"page_size", 12}};
+    QTest::ignoreMessage(QtInfoMsg, R"(--> PreviewRunImport {"page_size":12,"row_count":1,"source_kind":"SCREENSHOT"})");
+    client.send(new mr::BackendReply(mr::ipc::newRequestId(), type, &client), type, preview);
+    QByteArray bytes;
+    QJsonObject request;
+    QTRY_VERIFY(!request.isEmpty() || pipe.takeRequest(bytes, request));
+    QCOMPARE(request.value("payload").toObject(), preview);
+
+    // Even malformed metadata cannot become an escape hatch for free text.
+    QTest::ignoreMessage(QtInfoMsg, "--> PreviewRunImport {}");
+    client.send(new mr::BackendReply(mr::ipc::newRequestId(), type, &client), type,
+                {{"source_kind", "private-kind"}, {"page", "private-page"}, {"text", "private-paste"}});
+    const QString speech = QStringLiteral("UpdateSpeechSettings");
+    QTest::ignoreMessage(QtInfoMsg, "--> UpdateSpeechSettings {}");
+    client.send(new mr::BackendReply(mr::ipc::newRequestId(), speech, &client), speech,
+                {{"api_key", "private-key"}, {"endpoint", "private-endpoint"}});
     client.stop();
 #endif
 }
@@ -198,6 +248,7 @@ void IpcClientTests::aSubscribedConnectionThatFallsSilentIsDropped()
     mr::IpcClient client;
     QVERIFY(subscribe(pipe, client, 1000));
     QCOMPARE(client.silenceLimitMs(), 3000);
+    QSignalSpy stalled(&client, &mr::IpcClient::liveEventsStalled);
 
     // Halfway through the window the server answers a status poll as busy.
     QTest::qWait(2000);
@@ -217,13 +268,71 @@ void IpcClientTests::aSubscribedConnectionThatFallsSilentIsDropped()
     QVERIFY(pipe.writeFrame(mr::ipc::encodeFrame(busy)));
     QTRY_COMPARE(pollDone.size(), 1);
     QTest::qWait(2000);
+    client.runSilenceCheckForTest();
     QVERIFY2(client.isConnected(), "a busy answer is a sign of life");
+    QCOMPARE(stalled.size(), 1); // the reply does not prove the event stream is alive
+    client.runSilenceCheckForTest();
+    QCOMPARE(stalled.size(), 1);
 
     // Then nothing at all: the connection is dropped within the window.
     QSignalSpy changed(&client, &mr::IpcClient::connectionChanged);
     QTRY_VERIFY_WITH_TIMEOUT(!client.isConnected(), 4000);
     QVERIFY(!changed.isEmpty());
     QCOMPARE(client.silenceLimitMs(), 0);
+#endif
+}
+
+void IpcClientTests::heartbeatEchoIsBoundedBeforeCalculatingDeadlines_data()
+{
+    QTest::addColumn<int>("interval");
+    QTest::addColumn<int>("expected");
+    QTest::newRow("below") << 999 << 15000;
+    QTest::newRow("min") << 1000 << 3000;
+    QTest::newRow("max") << 60000 << 180000;
+    QTest::newRow("above") << 60001 << 15000;
+    QTest::newRow("overflow") << 2147483647 << 15000;
+}
+
+void IpcClientTests::heartbeatEchoIsBoundedBeforeCalculatingDeadlines()
+{
+#ifndef Q_OS_WIN
+    QSKIP("The production named-pipe transport fixture requires Windows.");
+#else
+    QFETCH(int, interval);
+    QFETCH(int, expected);
+    mrtest::TestPipe pipe("heartbeat-range");
+    mr::IpcClient client;
+    QVERIFY(subscribe(pipe, client, interval));
+    QCOMPARE(client.silenceLimitMs(), expected);
+#endif
+}
+
+void IpcClientTests::aReplacementSubscriptionTimeoutPreservesOtherWrites()
+{
+#ifndef Q_OS_WIN
+    QSKIP("The production named-pipe transport fixture requires Windows.");
+#else
+    mrtest::TestPipe pipe("replace-subscription");
+    mr::IpcClient client;
+    QVERIFY(subscribe(pipe, client, 1000));
+    const QString save = QStringLiteral("UpdateCaptureSettings");
+    auto *write = new mr::BackendReply(mr::ipc::newRequestId(), save, &client);
+    QSignalSpy saved(write, &mr::BackendReply::done);
+    client.send(write, save, {{"shared_calibration_enabled", false}});
+    QByteArray bytes;
+    QJsonObject request;
+    QTRY_VERIFY(!request.isEmpty() || pipe.takeRequest(bytes, request));
+    const QString type = QStringLiteral("SubscribeLiveEvents");
+    auto *retry = new mr::BackendReply(mr::ipc::newRequestId(), type, &client);
+    QSignalSpy timedOut(retry, &mr::BackendReply::done);
+    client.send(retry, type, {}, 100);
+    QTRY_COMPARE(timedOut.size(), 1);
+    QVERIFY(!timedOut.first().first().toBool());
+    QVERIFY(client.isConnected());
+    QVERIFY(saved.isEmpty());
+    QVERIFY(pipe.writeReply(request, {{"shared_calibration_enabled", false}}));
+    QTRY_COMPARE(saved.size(), 1);
+    QVERIFY(saved.first().first().toBool());
 #endif
 }
 
@@ -281,15 +390,16 @@ void IpcClientTests::aFrameAlreadyWaitingIsReadBeforeASilenceDrop()
     mrtest::TestPipe pipe("waiting");
     QVERIFY(pipe.isValid());
     mr::IpcClient client;
-    QVERIFY(subscribe(pipe, client, 100));
+    QVERIFY(subscribe(pipe, client, 1000));
+    QTest::qWait(1700);
     QSignalSpy events(&client, &mr::IpcClient::eventReceived);
     const QJsonObject heartbeat{{QStringLiteral("protocol_version"), mr::ipc::kProtocolVersion},
                                 {QStringLiteral("message_type"), QStringLiteral("Event")},
                                 {QStringLiteral("payload"), QJsonObject{{QStringLiteral("event_type"),
                                                                          QStringLiteral("heartbeat")}}}};
     QVERIFY(pipe.writeFrame(mr::ipc::encodeFrame(heartbeat)));
-    // No event loop from here: the frame waits while the 300 ms limit runs out.
-    QTest::qSleep(500);
+    // No event loop from here: the frame waits past the 3 s limit.
+    QTest::qSleep(1500);
     client.runSilenceCheckForTest();
     QVERIFY2(client.isConnected(), "a frame that is already waiting is a sign of life");
     QCOMPARE(events.size(), 1);
@@ -307,11 +417,43 @@ void IpcClientTests::aSilenceCheckThatRanLateWaitsOneMoreLimit()
     mrtest::TestPipe pipe("late-check");
     QVERIFY(pipe.isValid());
     mr::IpcClient client;
-    QVERIFY(subscribe(pipe, client, 100));
+    QVERIFY(subscribe(pipe, client, 1000));
     QTest::qSleep(mr::IpcClient::kLateSilenceCheckMs + 500);
     client.runSilenceCheckForTest();
     QVERIFY2(client.isConnected(), "a check that ran late restarts the clock");
-    QTRY_VERIFY_WITH_TIMEOUT(!client.isConnected(), 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(!client.isConnected(), 5000);
+#endif
+}
+
+// The Collector going away mid-request is said in the interface language, never in
+// the socket's own (English) wording.
+void IpcClientTests::aRequestCutOffByTheCollectorIsToldInTheInterfaceLanguage()
+{
+#ifndef Q_OS_WIN
+    QSKIP("The named-pipe fixture requires Windows.");
+#else
+    mrtest::TestPipe pipe("cut-off");
+    QVERIFY(pipe.isValid());
+    mr::IpcClient client;
+    client.setServerName(pipe.serverName);
+    client.start();
+    QTRY_VERIFY_WITH_TIMEOUT(client.isConnected(), 5000);
+    const QString type = QStringLiteral("GetStatus");
+    auto *reply = new mr::BackendReply(mr::ipc::newRequestId(), type, &client);
+    QString message;
+    bool done = false;
+    reply->whenDone(&client, [&](bool, const QVariantMap &, const QString &, const QString &text) {
+        message = text;
+        done = true;
+    });
+    client.send(reply, type, {});
+    QByteArray bytes;
+    QJsonObject request;
+    QTRY_VERIFY(!request.isEmpty() || pipe.takeRequest(bytes, request));
+    pipe.close();
+    QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
+    QVERIFY2(message.contains(QString::fromUtf8("连接已中断")), qPrintable(message));
+    client.stop();
 #endif
 }
 

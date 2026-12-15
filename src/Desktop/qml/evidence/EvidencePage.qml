@@ -55,6 +55,18 @@ ColumnLayout {
         }
     }
 
+    // The round asked for while this one is still here (EvidenceSession.nextPurpose).
+    Text {
+        objectName: "evidenceNextPurposeNotice"
+        Layout.fillWidth: true
+        visible: page.session.nextPurpose.length > 0
+        textFormat: Text.PlainText
+        text: qsTr("下一轮是「%1」：这一轮回传后，点「开始下一轮」开始。").arg(page.session.nextPurposeLabel)
+        color: Theme.orangeText
+        font.pixelSize: Theme.fs(13)
+        wrapMode: Text.WordWrap
+    }
+
     // `.ev-grid`: minmax(0,1fr) 272px
     GridLayout {
         Layout.fillWidth: true

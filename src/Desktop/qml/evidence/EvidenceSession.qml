@@ -47,6 +47,34 @@ QtObject {
     // round is under way; once there is one, the Collector's identity_probe says
     // which it is, so a page reopened in the middle of a round shows the right steps.
     property string purpose: "region"
+    // A purpose asked for (the other kind's entry on 捕获诊断) while a finished round is still on
+    // the page: that round stays with what was filled in for its hand-over, and the round after it
+    // is of this kind - from 开始下一轮, or from 开始采证 straight after a failed round. "" while
+    // nothing waits (review 2026-12-14, #35).
+    property string nextPurpose: ""
+    readonly property string nextPurposeLabel: nextPurpose === "identity" ? qsTranslate("EvidenceSetupStep", "角色识别")
+                                               : nextPurpose === "region" ? qsTranslate("EvidenceSetupStep", "新区服适配")
+                                               : ""
+    /// What an entry on 捕获诊断 asks for: the purpose itself while no round is on the page; while a
+    /// finished one is, the round after it - nothing, if that is the kind already on screen. A
+    /// round under way changes nothing.
+    function choosePurpose(wanted) {
+        if (session.blank) {
+            session.purpose = wanted
+            session.nextPurpose = ""
+        } else if (session.ended) {
+            session.nextPurpose = (wanted === "identity") === session.identity ? "" : wanted
+        }
+    }
+    /// The round asked for while the last one was on the page becomes the page's purpose: once that
+    /// round is put away, or once a new one is under way (it is then what the Collector says it is).
+    function takeNextPurpose() {
+        if (session.nextPurpose.length === 0)
+            return
+        session.purpose = session.nextPurpose
+        session.nextPurpose = ""
+    }
+    onActiveChanged: if (session.active) session.takeNextPurpose()
     readonly property bool identity: (session.active || session.ended)
                                      ? !!session.status.identity_probe : session.purpose === "identity"
     // INCOMPLETE | DISTINGUISHED | SAME_IDENTITY | UNSTABLE, or "" outside an identity round.
@@ -731,9 +759,10 @@ QtObject {
     function start() {
         if (!session.canStart)
             return
-        // What the page shows is what is asked for: after a failed round that is the
+        // The round asked for to come next, else what the page shows: after a failed round the
         // kind of the round still on screen, otherwise the purpose chosen.
-        Runtime.app.setTemplateObservationIdentity(session.identity)
+        Runtime.app.setTemplateObservationIdentity(session.nextPurpose.length > 0
+                                                   ? session.nextPurpose === "identity" : session.identity)
         Runtime.app.toggleTemplateObservation()
     }
     function stop() {
@@ -763,6 +792,7 @@ QtObject {
         session.noteConnection()
     }
     function resetRound() {
+        session.takeNextPurpose()
         session.pendingMark = null
         session.connectedSince = 0
         session.oodleSearch = ""

@@ -1,9 +1,11 @@
 using System.Text.Json.Nodes;
+using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Protocol.Calibration;
 using MentorRecorder.Collector.Protocol.Pipeline;
 using MentorRecorder.Collector.Protocol.Profiles;
 using MentorRecorder.Collector.Protocol.Sharing;
+using MentorRecorder.Collector.Storage.Repositories;
 using Bed = MentorRecorder.Collector.UnitTests.SharedCalibrationTestBed;
 
 namespace MentorRecorder.Collector.UnitTests;
@@ -42,6 +44,50 @@ public sealed class SharedCalibrationQuarantineTests
         Assert.Equal(code.Code, cached.Code);
         Assert.Equal(SharedPublication.Published, bed.Store.Publication(Region.Cn, Bed.Build, code.Sha));
         Assert.False(bed.Store.IsRejected(Region.Cn, Bed.Build, Bed.TemplateSha, code.Sha));
+    }
+
+    [Fact]
+    public async Task AnOlderMirrorCannotLiftTheStoredQuarantineAtStartup()
+    {
+        using var bed = new Bed();
+        var code = bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
+        bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 2));
+        var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, fetched, bed.Db.Clock.UtcNow).Recorded);
+
+        bed.Db.Clock.UtcNow += SharedCalibrationStore.AutoFetchInterval + TimeSpan.FromSeconds(1);
+        bed.PublishListed(new Bed.Listing(code, QuarantineEpoch: 1));
+        var pipeline = await bed.ReadyPipelineAsync();
+        Assert.Equal(SharedFetchStatus.Ok, pipeline.CalibrationStatus().Shared.LastSentStatus);
+        var saved = Assert.Single(bed.Store.LoadCandidates(Region.Cn, Bed.Build, Bed.TemplateSha));
+        Assert.True(saved.Quarantined);
+        Assert.Equal(2, saved.QuarantineEpoch);
+        var session = bed.Start(pipeline);
+        await Bed.FeedAndSettleAsync(pipeline, session, Bed.Login(Bed.Evening()));
+        Assert.Equal(ProfileStatus.UnsupportedBuild, pipeline.Current.Status);
+        await Bed.StopAndSettleAsync(pipeline, session);
+    }
+
+    [Fact]
+    public async Task PastingWhileTheCachedCodeIsLockedKeepsItsEvidenceEpoch()
+    {
+        using var bed = new Bed();
+        var code = bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
+        bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 3));
+        var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, fetched, bed.Db.Clock.UtcNow).Recorded);
+        using var held = File.Open(Path.Combine(Path.GetDirectoryName(bed.StatePath)!,
+            code.Sha[..12] + SharedCalibrationIndex.CodeExtension), FileMode.Open, FileAccess.Read, FileShare.None);
+        var pipeline = await bed.ReadyPipelineAsync(bed.Services(fetch: false) with { SharedCalibrations = bed.Store });
+        Assert.Equal(SharedImportOutcome.Applied, pipeline.ImportCalibrationCode(code.Code).Outcome);
+        var session = bed.Start(pipeline);
+        await Bed.FeedAndSettleAsync(pipeline, session, Bed.Login(Bed.Evening()));
+        Assert.Equal(ProfileStatus.UnsupportedBuild, pipeline.Current.Status);
+        await Bed.FeedAndSettleAsync(pipeline, session, Bed.AfterLogin(Bed.Evening()));
+        await Bed.StopAndSettleAsync(pipeline, session);
+        var evidence = pipeline.GetCalibrationEvidence(code.Sha);
+        Assert.True(evidence.Available);
+        Assert.Equal(3, JsonNode.Parse(evidence.EvidenceJson!)!["target"]!["quarantine_epoch"]!.GetValue<int>());
     }
 
     [Fact]
@@ -90,26 +136,165 @@ public sealed class SharedCalibrationQuarantineTests
         Assert.False(pipeline.GetCalibrationEvidence(code.Sha).Available);
     }
 
-    [Fact]
-    public async Task RestartDoesNotAdoptAnUnprovenProfileWhoseStoredCodeIsNowQuarantined()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task RestartDoesNotAdoptAnUnprovenProfileWhoseStoredCodeIsNowQuarantined(
+        bool outsideCandidateLimit, bool lockCode)
     {
         using var bed = new Bed();
         var (code, pipeline, session) = await BoundAtLoginAsync(bed);
         pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
         pipeline.StopSharedCalibration();
         await Bed.Idle(pipeline);
-        bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 1));
+        if (outsideCandidateLimit)
+            PublishBehindEightCachedCandidates(bed, code);
+        else
+            bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 1));
         var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
         Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, fetched, bed.Db.Clock.UtcNow).Recorded);
-
+        var requests = bed.Transport.Requests.Count;
+        using var held = lockCode ? File.Open(Path.Combine(Path.GetDirectoryName(bed.StatePath)!,
+            code.Sha[..12] + SharedCalibrationIndex.CodeExtension), FileMode.Open, FileAccess.Read, FileShare.None) : null;
         var restarted = await bed.ReadyPipelineAsync();
+        Assert.Equal(requests, bed.Transport.Requests.Count);
         Assert.Equal(ProfileStatus.UnsupportedBuild, restarted.Current.Status);
+        if (outsideCandidateLimit || lockCode)
+        {
+            Assert.DoesNotContain(bed.Store.LoadCandidates(Region.Cn, Bed.Build, Bed.TemplateSha), item => item.CodeSha256 == code.Sha);
+            held?.Dispose();
+            AssertNotAccused(bed, code);
+            return;
+        }
         var second = bed.Start(restarted);
         await Bed.FeedAndSettleAsync(restarted, second, Bed.Before(Bed.Evening(), 30_000), hour: 1);
         Assert.Equal(ProfileStatus.UnsupportedBuild, restarted.Current.Status);
         await Bed.FeedAndSettleAsync(restarted, second, Bed.From(Bed.Evening(), 30_000), hour: 1);
         Assert.Equal(ProfileStatus.Verified, restarted.Current.Status);
         restarted.OnCaptureStopped(second, CaptureEndReason.UserStop);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PastingAndRereadingStaleDiskStateCannotLiftALiveQuarantine(bool disableBeforePaste)
+    {
+        using var bed = new Bed();
+        var code = bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
+        bed.Publish(code);
+        var pipeline = await bed.ReadyPipelineAsync();
+        using var stateLock = bed.HoldStateFile(FileShare.Read);
+        bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 1));
+        Assert.Equal(SharedCheckOutcome.Started, pipeline.CheckSharedCalibrationNow());
+        await Bed.Idle(pipeline);
+        Assert.False(Assert.Single(bed.Store.LoadCandidates(Region.Cn, Bed.Build, Bed.TemplateSha)).Quarantined);
+
+        if (disableBeforePaste) pipeline.ApplySharedCalibrationSetting(false);
+        Assert.Equal(SharedImportOutcome.Applied, pipeline.ImportCalibrationCode(code.Code).Outcome);
+        var session = bed.Start(pipeline);
+        await Bed.FeedAndSettleAsync(pipeline, session, Bed.Login(Bed.Evening()));
+        Assert.Equal(ProfileStatus.UnsupportedBuild, pipeline.Current.Status);
+
+        bed.Transport.Unreachable = true;
+        if (disableBeforePaste)
+        {
+            pipeline.ApplySharedCalibrationSetting(true);
+            await Bed.Idle(pipeline);
+        }
+        bed.Db.Clock.Elapsed += SharedCalibrationSession.ManualCheckInterval;
+        Assert.Equal(SharedCheckOutcome.Started, pipeline.CheckSharedCalibrationNow());
+        await Bed.Idle(pipeline);
+        Assert.Equal(ProfileStatus.UnsupportedBuild, pipeline.Current.Status);
+
+        bed.Transport.Unreachable = false;
+        bed.Publish(code); // An older mirror still serves the unrestricted generation zero.
+        bed.Db.Clock.Elapsed += SharedCalibrationSession.ManualCheckInterval;
+        Assert.Equal(SharedCheckOutcome.Started, pipeline.CheckSharedCalibrationNow());
+        await Bed.Idle(pipeline);
+        Assert.Equal(ProfileStatus.UnsupportedBuild, pipeline.Current.Status);
+
+        bed.PublishListed(new Bed.Listing(code, QuarantineEpoch: 1));
+        bed.Db.Clock.Elapsed += SharedCalibrationSession.ManualCheckInterval;
+        Assert.Equal(SharedCheckOutcome.Started, pipeline.CheckSharedCalibrationNow());
+        await Bed.Idle(pipeline);
+        Assert.Equal(ProfileStatus.Verified, pipeline.Current.Status);
+        await Bed.StopAndSettleAsync(pipeline, session);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task DisablingDuringTheNextDownloadKeepsOnlyTheReadRestrictions(bool revoked, bool blockStateWrite)
+    {
+        using var bed = new Bed();
+        var (code, pipeline, session) = await BoundAtLoginAsync(bed);
+        using var stateLock = blockStateWrite ? bed.HoldStateFile(FileShare.Read) : null;
+        var other = await ReadRestrictionWhileDisablingAsync(bed, pipeline, code, revoked,
+            () => pipeline.ApplySharedCalibrationSetting(false));
+        Assert.Equal(ProfileStatus.UnsupportedBuild, pipeline.Current.Status);
+        var shared = pipeline.CalibrationStatus().Shared;
+        Assert.Equal(revoked ? "REVOKED" : "QUARANTINED", shared.LastRefusal);
+        Assert.DoesNotContain(shared.Candidates, item => item.CodeSha256 == other.Sha);
+        Assert.False(File.Exists(bed.SharedProfilePath));
+        if (revoked)
+            Assert.Equal("REVOKED", pipeline.ImportCalibrationCode(code.Code).Reason);
+        await Bed.StopAndSettleAsync(pipeline, session);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    public async Task DisarmingDuringDownloadStillRestrictsTheRecordingProfile(bool revoked, bool inFlight, bool blockStateWrite)
+    {
+        using var bed = new Bed();
+        var code = bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
+        bed.Publish(code);
+        var pipeline = await bed.ReadyPipelineAsync();
+        var session = bed.Start(pipeline);
+        await Bed.FeedAndSettleAsync(pipeline, session, Bed.Before(Bed.Evening(), inFlight ? 123_000 : 30_000));
+        Assert.Equal(ProfileOrigin.Shared, pipeline.Current.Origin);
+        if (inFlight) Assert.Equal(RunState.MentorMatched, pipeline.RunState);
+
+        using var stateLock = blockStateWrite ? bed.HoldStateFile(FileShare.Read) : null;
+        var other = await ReadRestrictionWhileDisablingAsync(bed, pipeline, code, revoked,
+            () => pipeline.ApplyCalibrationSetting(false));
+        Assert.False(pipeline.CalibrationArmed);
+        Assert.Equal(inFlight, File.Exists(bed.SharedProfilePath));
+        if (inFlight) Assert.Equal(RunState.MentorMatched, pipeline.RunState);
+        await Bed.StopAndSettleAsync(pipeline, session);
+        Assert.False(File.Exists(bed.SharedProfilePath));
+        Assert.Equal(ProfileStatus.UnsupportedBuild, pipeline.Current.Status);
+        var shared = pipeline.CalibrationStatus().Shared;
+        Assert.Equal(revoked ? "REVOKED" : "QUARANTINED", shared.LastRefusal);
+        Assert.DoesNotContain(shared.Candidates, item => item.CodeSha256 == other.Sha);
+    }
+
+    private static async Task<SharedCode> ReadRestrictionWhileDisablingAsync(
+        Bed bed, LiveProtocolPipeline pipeline, SharedCode code, bool revoked, Action disable)
+    {
+        var other = Bed.Encode(code.Payload with { ZoneOpcode = 60001 });
+        bed.PublishListed(new Bed.Listing(code, Revoked: revoked, Quarantined: !revoked, QuarantineEpoch: 2),
+            new Bed.Listing(other, Submitters: 3));
+        var cancelled = false;
+        bed.Transport.BeforeAnswer = (uri, token) =>
+        {
+            if (uri != SharedCalibrationClient.IndexUri(SharedCalibrationSource.GithubRaw))
+            {
+                disable();
+                cancelled = token.IsCancellationRequested;
+            }
+            return Task.CompletedTask;
+        };
+        Assert.Equal(SharedCheckOutcome.Started, pipeline.CheckSharedCalibrationNow());
+        await Bed.Idle(pipeline);
+
+        Assert.True(cancelled);
+        Assert.Equal(SharedFetchStatus.Cancelled, pipeline.CalibrationStatus().Shared.LastSentStatus);
+        return other;
     }
 
     [Theory]
@@ -215,15 +400,93 @@ public sealed class SharedCalibrationQuarantineTests
         AssertNotAccused(bed, code);
     }
 
-    [Fact]
-    public async Task RefreshedOriginalCodeEpochCannotLabelAnIdentityRecoveredThroughAnotherTemplate()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task DisarmedRestartChecksStoredRestrictionsWithoutFetching(bool revoked, bool proven)
     {
         using var bed = new Bed();
+        var code = bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
+        bed.Publish(code);
+        var pipeline = await bed.ReadyPipelineAsync();
+        var session = bed.Start(pipeline);
+        var traffic = Bed.Evening().ToArray();
+        await Bed.FeedAndSettleAsync(pipeline, session, Bed.Before(traffic, 200_000));
+        Assert.Equal(RunState.EnteredDuty, pipeline.RunState);
+        if (proven)
+            await Bed.FeedAndSettleAsync(pipeline, session, Bed.From(traffic, 200_000));
+        Assert.Equal(proven, bed.Store.IsSettled(Region.Cn, Bed.Build, ProfileLoader.Load(bed.SharedProfilePath).ProfileSha256));
+
+        // Simulate the process ending after the index reached disk, before a deferred withdrawal ran.
+        pipeline.StopSharedCalibration();
+        await Bed.Idle(pipeline);
+        CaptureSettingsStore.Apply(new SettingsRepository(bed.Db.Database, bed.Db.Clock),
+            new CaptureSettingsUpdate { AutoCalibrationEnabled = false });
+        bed.PublishListed(new Bed.Listing(code, Revoked: revoked, Quarantined: !revoked, QuarantineEpoch: 2));
+        var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, fetched, bed.Db.Clock.UtcNow).Recorded);
+        var requests = bed.Transport.Requests.Count;
+        var restarted = await bed.ReadyPipelineAsync();
+
+        Assert.False(restarted.CalibrationArmed);
+        Assert.Equal(requests, bed.Transport.Requests.Count);
+        var retained = proven && !revoked;
+        Assert.Equal(retained, File.Exists(bed.SharedProfilePath));
+        Assert.Equal(retained ? ProfileStatus.Verified : ProfileStatus.UnsupportedBuild, restarted.Current.Status);
+        if (!retained)
+            Assert.Equal(revoked ? "REVOKED" : "QUARANTINED", restarted.CalibrationStatus().Shared.LastRefusal);
+    }
+
+    private static SharedCode WriteBoundProfile(Bed bed)
+    {
         var code = bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
         var built = Bed.BuildSharedProfile(code.Payload);
         Assert.Equal(SharedProfileBuildStatus.Built, built.Status);
         SharedProfileFiles.Write(built, bed.SharedRoot);
         Assert.True(bed.Store.RecordBound(Region.Cn, Bed.Build, built.ProfileSha256!, code.Sha, bed.Db.Clock.UtcNow));
+        return code;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CachedQuarantineWithdrawsTheRecordedIdentityAfterATemplateChange(bool incompatible)
+    {
+        using var bed = new Bed();
+        var code = WriteBoundProfile(bed);
+        var changed = CalibrationTemplate.From(Bed.Template.Source with
+        {
+            ProfileSha256 = new string('1', 64),
+            MentorRouletteId = Bed.Template.MentorRouletteId + (incompatible ? 1 : 0),
+        })!;
+        var recovered = SharedProfileBuilder.RecoverPayload(ProfileLoader.Load(bed.SharedProfilePath), changed);
+        if (incompatible)
+            Assert.Null(recovered);
+        else
+            Assert.NotEqual(code.Sha, ShareCode.Sha256(recovered!));
+
+        bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 7));
+        var services = bed.Services() with { SelectTemplate = _ => changed };
+        var fetched = await services.FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, changed.Source.ProfileSha256, fetched, bed.Db.Clock.UtcNow).Recorded);
+        var requests = bed.Transport.Requests.Count;
+        var pipeline = await bed.ReadyPipelineAsync(services);
+
+        Assert.Equal(requests, bed.Transport.Requests.Count);
+        Assert.Equal(ProfileStatus.UnsupportedBuild, pipeline.Current.Status);
+        Assert.Equal("QUARANTINED", pipeline.CalibrationStatus().Shared.LastRefusal);
+        Assert.Empty(pipeline.CalibrationStatus().Shared.Candidates);
+        Assert.False(File.Exists(bed.SharedProfilePath));
+        AssertNotAccused(bed, code);
+    }
+
+    [Fact]
+    public async Task RefreshedOriginalCodeEpochCannotLabelAnIdentityRecoveredThroughAnotherTemplate()
+    {
+        using var bed = new Bed();
+        var code = WriteBoundProfile(bed);
         var changed = CalibrationTemplate.From(Bed.Template.Source with { ProfileSha256 = new string('1', 64) })!;
         var recovered = SharedProfileBuilder.RecoverPayload(ProfileLoader.Load(bed.SharedProfilePath), changed)!;
         var alias = ShareCode.Sha256(recovered);
@@ -333,8 +596,10 @@ public sealed class SharedCalibrationQuarantineTests
         }
     }
 
-    [Fact]
-    public async Task ReadQuarantineWithFailedDownloadsDoesNotUnloadAFullyVerifiedLocalBindingAfterRestart()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadQuarantineWithFailedDownloadsDoesNotUnloadAFullyVerifiedLocalBindingAfterRestart(bool outsideCandidateLimit)
     {
         using var bed = new Bed();
         var code = bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
@@ -351,15 +616,22 @@ public sealed class SharedCalibrationQuarantineTests
         pipeline.StopSharedCalibration();
         await Bed.Idle(pipeline);
 
-        bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 1));
+        if (outsideCandidateLimit)
+            PublishBehindEightCachedCandidates(bed, code);
+        else
+            bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 1));
         FailCodeDownloads(bed);
         var refreshed = await services.FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
         Assert.Equal(SharedFetchStatus.CodesUnavailable, refreshed.Status);
         Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, refreshed, bed.Db.Clock.UtcNow).Recorded);
         var restarted = await bed.ReadyPipelineAsync(services);
-        Assert.True(Assert.Single(bed.Store.LoadCandidates(Region.Cn, Bed.Build, Bed.TemplateSha)).Quarantined);
+        Assert.True(bed.Store.LoadCandidate(Region.Cn, Bed.Build, Bed.TemplateSha, code.Sha)!.Quarantined);
         Assert.Equal(ProfileStatus.Verified, restarted.Current.Status);
         Assert.False(restarted.CalibrationArmed);
+        bed.Play(restarted, traffic, hour: 1);
+        var evidence = restarted.GetCalibrationEvidence(code.Sha);
+        Assert.True(evidence.Available);
+        Assert.Equal(1, JsonNode.Parse(evidence.EvidenceJson!)!["target"]!["quarantine_epoch"]!.GetValue<int>());
     }
 
     [Fact]

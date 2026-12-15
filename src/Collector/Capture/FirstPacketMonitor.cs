@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using Machina.FFXIV.Oodle;
 using Machina.Infrastructure;
 using MentorRecorder.Collector.Contracts.Texts;
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Protocol.Decoded;
 
 namespace MentorRecorder.Collector.Capture;
@@ -27,7 +28,7 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     private readonly Action _initialize;
     private readonly CancellationTokenSource _cancel = new();
     private readonly ManualResetEventSlim _readerReady = new();
-    private Action<UserText>? _fault;
+    private Action<UserText, Exception?>? _fault;
     private Action<DecodedTcpStream, long, byte[], bool>? _message;
     private Action? _connectionClosed;
     private Action<string, bool>? _directionDamaged;
@@ -74,15 +75,22 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
     private bool _disposed;
     private readonly TimeSpan _joinTimeout;
     private readonly OodleTempCopyCleaner _cleaner;
+    private readonly RotatingFileLogger _logger;
     private IOodleNative? _ownedNative;
 
+    /// <param name="fault">
+    /// Told once when the capture fails, with the sentence for the player and the exception behind it, if any, for
+    /// the local log (review 2026-12-14, item 9).
+    /// </param>
+    /// <param name="logger">Local log for what does not fault the capture; disabled when null.</param>
     internal FirstPacketMonitor(CaptureStartOptions options,
-        Action<DecodedTcpStream, long, byte[], bool> message, Action<UserText> fault,
+        Action<DecodedTcpStream, long, byte[], bool> message, Action<UserText, Exception?> fault,
         INpcapPacketReader? reader = null, Func<IReadOnlyCollection<TCPConnection>>? connections = null,
         Action? initialize = null, TimeSpan? joinTimeout = null, OodleTempCopyCleaner? cleaner = null,
         Action? connectionClosed = null, Action<string, bool>? directionDamaged = null,
-        Func<IReadOnlyCollection<ushort>>? listeningPorts = null)
+        Func<IReadOnlyCollection<ushort>>? listeningPorts = null, RotatingFileLogger? logger = null)
     {
+        _logger = logger ?? RotatingFileLogger.Disabled;
         _cleaner = cleaner ?? new OodleTempCopyCleaner();
         if (cleaner is null) _cleaner.Arm(options.GameExecutablePath);
         var plan = CapturePathPlan.FromOptions(options);
@@ -211,7 +219,7 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
                 if (!received) _cancel.Token.WaitHandle.WaitOne(5);
             }
         }
-        catch (Exception) { Fault(CollectorTexts.CaptureFaultNpcapRead()); }
+        catch (Exception error) { Fault(CollectorTexts.CaptureFaultNpcapRead(), error); }
         finally { _readerReady.Set(); }
     }
 
@@ -232,12 +240,14 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
                     owned = GameTraffic(_connections());
                     failedReadings = 0;
                 }
-                catch (Exception) when (++failedReadings < MaxFailedConnectionReadings)
+                catch (Exception error) when (++failedReadings < MaxFailedConnectionReadings)
                 {
                     // Machina 2.3.1.3 throws when GetExtendedTcpTable fails. One such reading
                     // says nothing about the game's connections, so this tick neither grants nor
                     // ends anything; faulting here ended the duty in flight and restarted the
-                    // capture mid-connection (audit 2026-10-03, OA-3).
+                    // capture mid-connection (audit 2026-10-03, OA-3). The first of a run of
+                    // failures is logged, so one that clears by itself still leaves its reason.
+                    if (failedReadings == 1) _logger.WriteError("capture", "connection_table_read_failed", error);
                     _cancel.Token.WaitHandle.WaitOne(50);
                     continue;
                 }
@@ -246,7 +256,7 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
                 _cancel.Token.WaitHandle.WaitOne(50);
             }
         }
-        catch (Exception) { Fault(CollectorTexts.CaptureFaultOwnershipDecode()); }
+        catch (Exception error) { Fault(CollectorTexts.CaptureFaultOwnershipDecode(), error); }
     }
 
     /// <summary>
@@ -286,7 +296,7 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
             _listening = _listeningPorts();
             _failedListeningReadings = 0;
         }
-        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception error) when (ExceptionFilter.Recoverable(error))
         {
             // A connection handed on at the previous tick is not new to the buffer, even when the list
             // above was just cleared: holding back a stream that is already decoding would leave it
@@ -352,11 +362,13 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
 
     private string StreamKey(OwnedTcpStream stream) => ConnectionKey.FromStream(_captureSessionId, stream.Id);
 
-    private void Fault(UserText reason)
+    /// <param name="reason">The sentence for the player.</param>
+    /// <param name="error">What failed, for the local log; null for a failure the buffer named itself.</param>
+    private void Fault(UserText reason, Exception? error = null)
     {
         _cancel.Cancel();
         _buffer.Fault(reason);
-        if (Interlocked.Exchange(ref _faulted, 1) == 0) Volatile.Read(ref _fault)?.Invoke(reason);
+        if (Interlocked.Exchange(ref _faulted, 1) == 0) Volatile.Read(ref _fault)?.Invoke(reason, error);
     }
 
     public void Stop()

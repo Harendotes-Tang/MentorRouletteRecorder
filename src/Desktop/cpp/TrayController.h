@@ -20,6 +20,7 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QTimer>
 
 #include <memory>
 
@@ -89,13 +90,21 @@ private:
     void notifyServiceUnavailable();
     /// The menu's and the icon's own words, set again after a language switch.
     void retranslate();
+    /// A user close waits for the outstanding network consents before
+    /// aboutToQuit stops the update controller and flushes recovery state.
+    bool deferUserQuit();
+    void finishPrivacyWait();
 
     /// The queued startup replay can outlive the controller when a direct
     /// warning consumer closes it before that replay reaches the event loop.
     QPointer<AppController> m_controller;
     AppSettings *m_settings = nullptr;
-    QWindow *m_window = nullptr;
+    /// A QPointer too: the window may be destroyed first, whatever order main() keeps.
+    QPointer<QWindow> m_window;
     QSystemTrayIcon *m_tray = nullptr;
+    QTimer m_privacyDeadline;
+    quint64 m_privacyWaitGeneration = 0;
+    bool m_privacyTimeoutReported = false;
     quint64 m_lastWarningSerial = 0;
     quint64 m_lastRecoverySerial = 0;
     quint64 m_lastServiceNoticeSerial = 0;

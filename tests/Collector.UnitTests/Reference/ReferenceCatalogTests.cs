@@ -6,6 +6,18 @@ namespace MentorRecorder.Collector.UnitTests;
 public sealed class ReferenceCatalogTests
 {
     [Fact]
+    public void BundledTraditionalDutiesIncludeCurrentAndRetiredTrials()
+    {
+        var duties = DutyCatalog.Default;
+        Assert.Equal(1061, duties.FindByName("永恆黑暗殲滅戰", Region.Tc)?.ContentId);
+        Assert.Equal(1296, duties.Find(1062, Region.Tc)?.TerritoryId);
+        Assert.Equal(24, duties.Find(1058, Region.Tc)?.PartySize);
+        Assert.Equal("幻 青龍征魂戰", duties.NameOf(1042, Region.Tc));
+        Assert.Equal("幻 朱雀征魂戰", duties.NameOf(1029, Region.Tc));
+        Assert.Null(duties.FindByName("濱海戰場", Region.Tc));
+    }
+
+    [Fact]
     public void TraditionalCataloguesKeepNativeTerritoriesAndNeverBorrowKnownRegionRows()
     {
         var duties = DutyCatalog.Compose(new[]

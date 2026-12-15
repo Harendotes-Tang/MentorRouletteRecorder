@@ -37,6 +37,11 @@ public static class UpdateWire
             status["latest_version"] = latest;
         }
 
+        if (snapshot.SecurityVersion is { } security)
+        {
+            status["security_version"] = security;
+        }
+
         if (snapshot.InstallerUrl is { } installer)
         {
             status["installer_url"] = installer;

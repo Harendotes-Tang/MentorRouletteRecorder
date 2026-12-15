@@ -69,14 +69,23 @@ bool isLongRunning(const QString &messageType)
     return kLongRunning.contains(messageType);
 }
 
-/// Set MR_IPC_TRACE=1 to have every outgoing request written to stderr.
-///
-/// Requests only, never responses: a development aid for checking that a page
-/// really sends the filter it claims to. Off unless the variable is set.
-bool traceEnabled()
+/// Trace only paging and the shape of an import, never user-supplied text,
+/// paths, filter values, credentials or row contents (including uncommitted OCR).
+QJsonObject traceMetadata(const QJsonObject &payload)
 {
-    static const bool enabled = qEnvironmentVariableIntValue("MR_IPC_TRACE") != 0;
-    return enabled;
+    QJsonObject metadata;
+    for (const auto &key : {QStringLiteral("page"), QStringLiteral("page_size")}) {
+        const auto value = payload.value(key);
+        if (value.toInt(-1) >= 0)
+            metadata.insert(key, value);
+    }
+    const auto kind = payload.value(QStringLiteral("source_kind")).toString();
+    if (mr::RunImportSource::isKnownKind(kind))
+        metadata.insert(QStringLiteral("source_kind"), kind);
+    const auto rows = payload.value(QStringLiteral("rows"));
+    if (rows.isArray())
+        metadata.insert(QStringLiteral("row_count"), rows.toArray().size());
+    return metadata;
 }
 } // namespace
 
@@ -84,6 +93,7 @@ namespace mr {
 
 IpcClient::IpcClient(QObject *parent)
     : QObject(parent), m_serverName(ipc::currentUserServerName())
+    , m_traceEnabled(qEnvironmentVariableIntValue("MR_IPC_TRACE") != 0)
 {
     m_socket = new QLocalSocket(this);
     connect(m_socket, &QLocalSocket::connected, this, &IpcClient::onConnected);
@@ -135,19 +145,25 @@ void IpcClient::expireOverdueRequests()
     // A Collector that accepts the connection but cannot answer its subscription
     // is not serving it. Kept, the connection would bring no live events and no
     // heartbeats, and nothing would ever reconnect it (review 2026-12-02 RV-DC-1).
-    if (subscriptionUnanswered && isConnected())
+    // A replacement subscription on a responsive pipe must not abort writes.
+    // Its caller handles the retry deadline, independently of frame silence.
+    if (subscriptionUnanswered && !m_sinceLiveEvent.isValid() && isConnected())
         dropSilentConnection();
 }
 
 void IpcClient::checkSilence()
 {
     const qint64 sinceCheck = m_sinceSilenceCheck.isValid() ? m_sinceSilenceCheck.restart() : 0;
+    const auto eventsOverdue = [this] {
+        return !m_liveStallReported && m_sinceLiveEvent.isValid()
+               && m_sinceLiveEvent.elapsed() > m_silenceLimitMs;
+    };
     if (m_silenceLimitMs <= 0 || !isConnected() || !m_sinceLastFrame.isValid()
-        || m_sinceLastFrame.elapsed() <= m_silenceLimitMs) {
+        || (m_sinceLastFrame.elapsed() <= m_silenceLimitMs && !eventsOverdue())) {
         return;
     }
     // Bytes the event loop has not delivered yet are a frame like any other.
-    if (!readWaitingBytes() || m_sinceLastFrame.elapsed() <= m_silenceLimitMs)
+    if (!readWaitingBytes())
         return;
     if (sinceCheck > kLateSilenceCheckMs) {
         // This process was not running either - the machine slept, or the GUI
@@ -155,9 +171,16 @@ void IpcClient::checkSilence()
         // It gets one whole limit to speak (review 2026-12-02 RV-DC-2).
         qCInfo(lcIpc) << "silence check ran" << sinceCheck << "ms after the last one; waiting one more limit";
         m_sinceLastFrame.restart();
+        if (m_sinceLiveEvent.isValid())
+            m_sinceLiveEvent.restart();
         return;
     }
-    dropSilentConnection();
+    if (m_sinceLastFrame.elapsed() > m_silenceLimitMs) {
+        dropSilentConnection();
+    } else if (eventsOverdue()) {
+        m_liveStallReported = true;
+        Q_EMIT liveEventsStalled();
+    }
 }
 
 bool IpcClient::readWaitingBytes()
@@ -233,8 +256,11 @@ void IpcClient::reconnectSoon()
 
 void IpcClient::armSilenceCheck(int heartbeatIntervalMs)
 {
-    m_silenceLimitMs = (heartbeatIntervalMs > 0 ? heartbeatIntervalMs : kDefaultHeartbeatIntervalMs)
-                       * kSilentIntervalsBeforeReconnect;
+    // $defs/SubscribeLiveEventsRequest permits 1–60 s. A malformed echo
+    // must not overflow the deadline or force an immediate reconnect loop.
+    const int interval = heartbeatIntervalMs >= 1000 && heartbeatIntervalMs <= 60000
+                         ? heartbeatIntervalMs : kDefaultHeartbeatIntervalMs;
+    m_silenceLimitMs = interval * kSilentIntervalsBeforeReconnect;
     m_sinceLastFrame.start();
     m_sinceSilenceCheck.start();
     m_silenceTimer.start();
@@ -245,6 +271,8 @@ void IpcClient::disarmSilenceCheck()
     m_silenceLimitMs = 0;
     m_silenceTimer.stop();
     m_sinceLastFrame.invalidate();
+    m_sinceLiveEvent.invalidate();
+    m_liveStallReported = false;
     m_sinceSilenceCheck.invalidate();
 }
 
@@ -256,8 +284,7 @@ void IpcClient::dropSilentConnection()
     m_connectionReady = false;
     m_lastError = [] { return tr("后台服务长时间没有回应，正在重新连接。"); };
     m_buffer.clear();
-    failAllPending(QStringLiteral("ERR_INTERNAL"),
-                   tr("与后台服务的连接已中断，暂时无法确认操作结果。连接恢复后，请先检查操作结果。"));
+    failPendingAsInterrupted();
     m_socket->abort();
     if (!m_reconnectTimer.isActive()) {
         // abort() reported no disconnect of its own.
@@ -368,8 +395,7 @@ void IpcClient::onDisconnected()
     disarmSilenceCheck();
     // Pending requests are failed, never silently replayed: a mutation may
     // already have been applied on the other side.
-    failAllPending(QStringLiteral("ERR_INTERNAL"),
-                   tr("与后台服务的连接已中断，暂时无法确认操作结果。连接恢复后，请先检查操作结果。"));
+    failPendingAsInterrupted();
     m_buffer.clear();
     Q_EMIT connectionChanged();
     scheduleReconnect();
@@ -380,8 +406,10 @@ void IpcClient::onError(QLocalSocket::LocalSocketError error)
     Q_UNUSED(error)
     m_connectionReady = false;
     disarmSilenceCheck();
+    // The socket's own wording (Qt's, in English) stays the connection detail; a
+    // request that was waiting is told in the interface language, as on a disconnect.
     m_lastError = LiveText::verbatim(m_socket->errorString());
-    failAllPending(QStringLiteral("ERR_INTERNAL"), m_lastError.text());
+    failPendingAsInterrupted();
     if (m_socket->state() != QLocalSocket::UnconnectedState)
         m_socket->abort();
     Q_EMIT connectionChanged();
@@ -449,6 +477,9 @@ void IpcClient::dispatch(const QJsonObject &envelope)
     }
 
     if (view.kind == ipc::EnvelopeKind::Event) {
+        if (m_sinceLiveEvent.isValid())
+            m_sinceLiveEvent.restart();
+        m_liveStallReported = false;
         Q_EMIT eventReceived(view.payload);
         return;
     }
@@ -465,6 +496,8 @@ void IpcClient::dispatch(const QJsonObject &envelope)
     if (view.ok && pending.subscription) {
         armSilenceCheck(view.payload.value(QStringLiteral("heartbeat_interval_ms"))
                             .toInt(kDefaultHeartbeatIntervalMs));
+        m_sinceLiveEvent.start();
+        m_liveStallReported = false;
     }
     if (!pending.reply)
         return;
@@ -489,6 +522,12 @@ void IpcClient::failAllPending(const QString &code, const QString &message)
     }
 }
 
+void IpcClient::failPendingAsInterrupted()
+{
+    failAllPending(QStringLiteral("ERR_INTERNAL"),
+                   tr("与后台服务的连接已中断，暂时无法确认操作结果。连接恢复后，请先检查操作结果。"));
+}
+
 void IpcClient::send(BackendReply *reply, const QString &messageType,
                      const QJsonObject &payload, int timeoutMs)
 {
@@ -509,19 +548,10 @@ void IpcClient::send(BackendReply *reply, const QString &messageType,
         return;
     }
 
-    if (traceEnabled()) {
-        // The online-speech key is write-only and never logged: the trace shows
-        // that one was sent, not what it was (docs/privacy-boundary.md §8.3).
-        QJsonObject traced = payload;
-        if (traced.contains(QStringLiteral("api_key"))) {
-            traced.insert(QStringLiteral("api_key"),
-                          traced.value(QStringLiteral("api_key")).toString().isEmpty()
-                              ? QStringLiteral("<clear>")
-                              : QStringLiteral("<redacted>"));
-        }
+    if (m_traceEnabled) {
         qCInfo(lcIpc).noquote()
             << "-->" << messageType
-            << QString::fromUtf8(QJsonDocument(traced).toJson(QJsonDocument::Compact));
+            << QString::fromUtf8(QJsonDocument(traceMetadata(payload)).toJson(QJsonDocument::Compact));
     }
 
     const QByteArray frame =

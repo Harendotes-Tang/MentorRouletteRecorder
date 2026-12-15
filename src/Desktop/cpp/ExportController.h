@@ -143,6 +143,8 @@ private:
     bool m_backupRunning = false;
 
     QPointer<IBackend> m_backend;
+    // A pipe reconnect can select another database without replacing IBackend.
+    quint64 m_connectionGeneration = 0;
     QJsonObject m_historyFilter;
     QStringList m_checkedRunIds;
     QString m_sortField;

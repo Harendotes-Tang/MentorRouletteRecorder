@@ -120,15 +120,27 @@ public sealed class PayloadReader
             ? text
             : throw CollectorException.BadRequest(CollectorTexts.IpcFieldMissing(name), Field(name));
 
-    /// <summary>Reads a required UUID.</summary>
+    /// <summary>
+    /// Reads a string that may be left out but not sent as null: null when absent, otherwise as
+    /// <see cref="RequiredString"/> reads it.
+    /// </summary>
+    /// <param name="name">Property name.</param>
+    /// <param name="maxLength">Longest accepted string.</param>
+    public string? OptionalString(string name, int maxLength = 4000) =>
+        Has(name) ? RequiredString(name, maxLength) : null;
+
+    /// <summary>Reads a required UUID in the canonical form (<see cref="WireUuid"/>).</summary>
     /// <param name="name">Property name.</param>
     public string RequiredUuid(string name)
     {
         var text = RequiredString(name, 64);
-        return Guid.TryParseExact(text, "D", out _)
+        return WireUuid.IsValid(text)
             ? text
             : throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotUuid(name), Field(name));
     }
+
+    /// <summary>Canonical run identity for IPC, independent of the request id echoed by the envelope.</summary>
+    public string RequiredRunId() => RequiredUuid("run_id").ToLowerInvariant();
 
     /// <summary>Reads an integer, or null when absent or JSON null.</summary>
     /// <param name="name">Property name.</param>
@@ -172,6 +184,16 @@ public sealed class PayloadReader
     public int RequiredInt(string name, int minimum = int.MinValue, int maximum = int.MaxValue) =>
         Int(name, minimum, maximum)
             ?? throw CollectorException.BadRequest(CollectorTexts.IpcFieldMissing(name), Field(name));
+
+    /// <summary>
+    /// Reads an integer that may be left out but not sent as null: null when absent, otherwise as
+    /// <see cref="RequiredInt"/> reads it. The caller supplies the default with <c>??</c>.
+    /// </summary>
+    /// <param name="name">Property name.</param>
+    /// <param name="minimum">Smallest accepted value.</param>
+    /// <param name="maximum">Largest accepted value.</param>
+    public int? OptionalInt(string name, int minimum = int.MinValue, int maximum = int.MaxValue) =>
+        Has(name) ? RequiredInt(name, minimum, maximum) : null;
 
     /// <summary>Reads a boolean, or null when absent or JSON null.</summary>
     /// <param name="name">Property name.</param>
@@ -237,6 +259,16 @@ public sealed class PayloadReader
     public TEnum RequiredEnum<TEnum>(string name)
         where TEnum : struct, Enum =>
         Enum<TEnum>(name) ?? throw CollectorException.BadRequest(CollectorTexts.IpcFieldMissing(name), Field(name));
+
+    /// <summary>
+    /// Reads an enum token that may be left out but not sent as null: null when absent, otherwise as
+    /// <see cref="RequiredEnum{TEnum}"/> reads it.
+    /// </summary>
+    /// <typeparam name="TEnum">Enum type declared in the domain.</typeparam>
+    /// <param name="name">Property name.</param>
+    public TEnum? OptionalEnum<TEnum>(string name)
+        where TEnum : struct, Enum =>
+        Has(name) ? RequiredEnum<TEnum>(name) : null;
 
     /// <summary>Reads an array of integers; an absent property yields an empty list.</summary>
     /// <param name="name">Property name.</param>

@@ -109,7 +109,7 @@ public:
     void setOwnRecordsConfirmed(bool confirmed);
     int selectedCount() const { return static_cast<int>(m_selected.size()); }
     int pendingJobSelectedCount() const;
-    /// A guessed job never travels unconfirmed (owner rule: job icons stay manual confirmation),
+    /// Selected suggestions below the recognizer acceptance threshold need explicit confirmation,
     /// and a batch that adds to the progress waits for the stored baseline (audit L2-9).
     bool canCommit() const
     {
@@ -164,6 +164,8 @@ public:
     Q_INVOKABLE void batchUpdateSelected(const QVariantMap &changes);
     Q_INVOKABLE void setRowSelected(int row, bool selected);
     Q_INVOKABLE void setAllImportableSelected(bool selected);
+    /// Confirm the selected suggestions in the preview without changing jobs or committing.
+    Q_INVOKABLE void confirmSelectedJobs();
     Q_INVOKABLE void commit();
     /// Stops owned OCR or invalidates read-only requests. An active commit is
     /// awaited because cancelling its UI cannot undo a Collector transaction.
@@ -199,6 +201,12 @@ private:
     void rememberSelectedIndices();
     void applyBatch(const QList<int> &targets, const QVariantMap &changes, bool defaultRegion);
     void invalidatePreview(bool rememberSelection = true);
+    /// Change the shown row \a index in place: take it, let \a edit change it, put it back.
+    /// Nothing for an index past the shown rows.
+    void patchRow(int index, const std::function<void(QVariantMap &row)> &edit);
+    /// Tick or untick row \a index: the row numbers to import and the row's own mark
+    /// change together.
+    void applySelected(int index, bool selected);
     /// Accepts only the complete, validated snapshot returned by ImportPreviewClient.
     void acceptPreview(const QVariantMap &payload);
     /// Puts \c error_texts / \c warning_texts on a preview row: its errors and
@@ -206,6 +214,7 @@ private:
     static void renderCollectorTexts(QVariantMap &row);
     /// Row \a index still carries the icon's job guess, not yet confirmed by the user.
     bool jobCandidatePending(int index) const;
+    void setRowEvidence(int row, const QVariantMap &evidence);
     void discardAppend(const LiveText &message);
     void removeImportedRows(const QVariantMap &receipt);
     /// The batch's source name: the zh-CN wording stored as provenance, or with

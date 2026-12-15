@@ -18,8 +18,9 @@ ColumnLayout {
 
     readonly property int clears: Number(stats.totalCompletedCount || 0)
     readonly property int attempts: Number(stats.totalAttemptCount || 0)
-    readonly property string totalTip: qsTr("通关 %1 · 尝试 %2 · 通关率 %3")
-        .arg(clears, attempts, Runtime.fmt.percent(attempts > 0 ? clears / attempts : undefined, 1))
+    // %n: the attempts pick their plural form (review 2026-12-14, #39).
+    readonly property string totalTip: qsTr("通关 %1 · 尝试 %n · 通关率 %2", "", attempts)
+        .arg(clears, Runtime.fmt.percent(attempts > 0 ? clears / attempts : undefined, 1))
 
     function requestCategories() {
         if (root.stats)

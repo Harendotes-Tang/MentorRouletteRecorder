@@ -182,6 +182,24 @@ public sealed class LifecyclePipeSecurityTests : IDisposable
         await Assert.ThrowsAsync<TimeoutException>(() => client.ConnectAsync(100));
     }
 
+    /// <summary>
+    /// Review 2026-12-14 item 54. Startup checks that nobody serves the name before it creates the first instance. A pipe
+    /// someone created in between must refuse that instance rather than take it in as one more instance of theirs: the
+    /// first instance is created with <see cref="PipeOptions.FirstPipeInstance"/>.
+    /// </summary>
+    [Fact]
+    public async Task TheFirstInstanceIsRefusedWhenThePipeNameWasTakenSinceTheProbe()
+    {
+        var name = "MentorRecorder.prepared-taken." + Guid.NewGuid().ToString("N") + ".v1";
+        await using var squatter = new NamedPipeServerStream(name, PipeDirection.InOut,
+            PipeServer.MaxConcurrentConnections, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.WriteThrough);
+        await using var server = new PipeServer(new MessageDispatcher(_host), name);
+
+        var refused = Assert.Throws<TargetInvocationException>(() => PrepareShippingPipe(server));
+        Assert.IsAssignableFrom<IOException>(refused.InnerException);
+        Assert.Null(typeof(PipeServer).GetField("_preparedStream", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server));
+    }
+
     [Fact]
     public async Task DisposingBeforeTheAcceptLoopReleasesThePreparedInstance()
     {

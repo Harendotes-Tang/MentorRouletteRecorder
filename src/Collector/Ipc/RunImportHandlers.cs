@@ -19,7 +19,7 @@ public static class RunImportHandlers
                 reader.RequiredInt("page", 1), cancellationToken);
         }
         reader.RejectUnknown("source_kind", "file_path", "text", "rows", "column_mapping", "time_zone", "source_name", "page_size");
-        var pageSize = reader.Has("page_size") ? reader.RequiredInt("page_size", 1, 100) : (int?)null;
+        var pageSize = reader.OptionalInt("page_size", 1, 100);
         JsonArray? rows = null;
         if (reader.Has("rows"))
         {

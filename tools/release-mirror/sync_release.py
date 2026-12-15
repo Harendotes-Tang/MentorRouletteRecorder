@@ -10,6 +10,7 @@ API contracts: https://docs.gitcode.com/docs/apis/ (Release and Tag sections).
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from datetime import datetime
 import hashlib
 import json
@@ -36,6 +37,10 @@ PRERELEASE_TAG = re.compile(
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 MAX_INSTALLER = 2 * 1024**3
 MAX_JSON = 2 * 1024**2
+LEGACY_METADATA = "BUILD-METADATA.json"
+POLICY_METADATA = "UPDATE-METADATA.json"
+LAST_LEGACY = (1, 10, 1)
+DOWNLOAD_TARGETS = ("all", "CN", "TC", "GLOBAL")
 RELEASE_BUDGET_SECONDS = 5 * 60 * 60
 UPLOAD_MINIMUM_SPEED = 4 * 1024
 UPLOAD_TIMEOUT_SECONDS = 3 * 60 * 60
@@ -300,13 +305,24 @@ def is_prerelease(tag: str) -> bool:
     return True
 
 
+def stable_version(value: str) -> tuple[int, int, int]:
+    """Only stable versions that name a canonical tag and fit the Collector's parser."""
+    require(isinstance(value, str) and TAG.fullmatch("v" + value) is not None
+            and all(len(part) <= 6 for part in value.split(".")), "Invalid stable release version")
+    major, minor, patch = value.split(".")
+    return int(major), int(minor), int(patch)
+
+
 def artifact_names(tag: str) -> tuple[str, ...]:
     prerelease = is_prerelease(tag)
     exe = f"MentorRecorder-{tag[1:]}-setup.exe"
     if prerelease:
         portable = f"MentorRecorder-{tag[1:]}-win-x64.zip"
         return exe, exe + ".sha256", portable, portable + ".sha256"
-    return exe, exe + ".sha256", "BUILD-METADATA.json"
+    # A client that only knows the old name must not see a regional release as universal.
+    if stable_version(tag[1:]) <= LAST_LEGACY:
+        return exe, exe + ".sha256", LEGACY_METADATA
+    return exe, exe + ".sha256", POLICY_METADATA, LEGACY_METADATA
 
 
 def asset_map(release: dict) -> dict:
@@ -320,6 +336,11 @@ def asset_map(release: dict) -> dict:
         name = asset["name"]
         require(name not in result, "Duplicate release asset name")
         result[name] = asset
+    if POLICY_METADATA in result and not release.get("prerelease"):
+        # A new client prefers this name. An unverified extra on a historical tag
+        # would silently override the only file that tag was supposed to publish.
+        require(POLICY_METADATA in artifact_names(release.get("tag_name")),
+                "Unexpected update policy on a legacy release")
     return result
 
 
@@ -377,17 +398,52 @@ def rewritten_commits(path: Path = REWRITTEN_COMMITS) -> dict[str, str]:
     return result
 
 
+def read_metadata(path: Path) -> dict:
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        require(len(fields) == len(pairs), "Duplicate release metadata field")
+        return fields
+
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_fields)
+    except (ValueError, RecursionError):
+        raise MirrorError("Invalid release metadata") from None
+    require(isinstance(doc, dict), "Invalid release metadata")
+    return doc
+
+
+def validate_channels(doc: dict, paths: dict[str, Path]) -> None:
+    """Match UpdatePolicy.IsValidFor and the packager's legacy projection before uploading either."""
+    policy = doc.get("update_policy")
+    require(isinstance(policy, dict) and set(policy) == {*DOWNLOAD_TARGETS, "security"},
+            "Missing or malformed update policy")
+    latest = stable_version(doc["version"])
+    baseline = stable_version(policy["all"])
+    targets = [stable_version(policy[region]) for region in DOWNLOAD_TARGETS if region != "all"]
+    require(LAST_LEGACY < baseline <= min(targets) and max(targets) == latest
+            and (policy["security"] is None or stable_version(policy["security"]) <= baseline),
+            "Invalid regional or security target")
+    if latest == baseline:
+        require(paths[LEGACY_METADATA].read_bytes() == paths[POLICY_METADATA].read_bytes(),
+                "Universal release metadata differs across channels")
+    else:
+        require(read_metadata(paths[LEGACY_METADATA]) == {"version": policy["all"]},
+                "Legacy metadata must contain only the universal version")
+
+
 def validate_source(tag: str, commit: str, paths: dict[str, Path], hashes: dict,
-                    rewritten: dict[str, str] | None = None) -> None:
+                    rewritten: dict[str, str] | None = None) -> dict | None:
+    """Return this release's validated policy, absent on legacy releases and prereleases."""
     names = artifact_names(tag)
-    for binary, checksum in zip(names[::2], names[1::2]):
+    binaries = names if is_prerelease(tag) else names[:2]
+    for binary, checksum in zip(binaries[::2], binaries[1::2]):
         line = paths[checksum].read_text(encoding="utf-8-sig").strip()
         match = re.fullmatch(r"([0-9a-fA-F]{64})[ \t]+\*?" + re.escape(binary), line)
         require(match is not None and match[1].lower() == hashes[binary][1], "Source binary checksum mismatch")
     if is_prerelease(tag):
-        return
+        return None
     metadata = names[2]
-    doc = json.loads(paths[metadata].read_text(encoding="utf-8-sig"))
+    doc = read_metadata(paths[metadata])
     source = doc.get("source_commit")
     # A package built before the history rewrite names the old commit of the tag's tree. Only a
     # commit the committed rewrite map names is translated; any other difference still fails.
@@ -398,6 +454,22 @@ def validate_source(tag: str, commit: str, paths: dict[str, Path], hashes: dict,
             and doc.get("source_worktree_dirty") is False
             and doc.get("public_distribution_ready") is True,
             "Source build metadata is not a clean distributable build of the release tag")
+    if metadata == POLICY_METADATA:
+        validate_channels(doc, paths)
+        return doc["update_policy"]
+    return None
+
+
+def validate_dependency(parent: dict, version: str, prior: dict | None) -> None:
+    """Reject a rollback, or an installer used outside its originally published scope."""
+    require(prior is not None, "Missing referenced update policy")
+    for key, earlier in prior.items():
+        offered = parent[key]
+        if earlier is not None:
+            require(offered is not None and stable_version(offered) >= stable_version(earlier),
+                    "Update target regresses: " + key)
+        if offered == version:
+            require(earlier == version, "Referenced release does not cover target: " + key)
 
 
 def notes_equal(source: str, mirror) -> bool:
@@ -446,10 +518,12 @@ class RemoteMirror:
                                     expected[0], {CDN_HOST})
         require(actual == expected, "Mirror asset content conflicts with GitHub: " + name)
 
-    def verify_release(self, source):
+    def verify_release(self, source, *, installer_only=False):
         current = self.release()
         validate_mirror_identity(current, source)
-        require(all(name in asset_map(current) for name in artifact_names(self.tag)),
+        assets = asset_map(current)
+        names = artifact_names(self.tag)
+        require(all(name in assets for name in (names[:2] if installer_only else names)),
                 "Mirror release is missing required attachments")
 
     def upload(self, name, path):
@@ -463,6 +537,7 @@ class RemoteMirror:
 def validate_mirror_release(existing, source):
     """Tag and channel must match; the title and notes may still predate a GitHub edit."""
     require(isinstance(existing, dict) and existing.get("tag_name") == source["tag_name"]
+            and existing.get("draft", False) is False
             and existing.get("prerelease") is source["prerelease"]
             and (not source["prerelease"] or existing.get("release_status") == "pre"),
             "Existing mirror release identity conflicts with GitHub")
@@ -477,7 +552,8 @@ def validate_mirror_identity(existing, source):
     require(text_current(existing, source), "Existing mirror release identity or notes conflict with GitHub")
 
 
-def publish(mirror, source: dict, commit: str, paths: dict, hashes: dict) -> None:
+def publish(mirror, source: dict, commit: str, paths: dict, hashes: dict,
+            *, check_targets: Callable[[], None] | None = None, installer_only: bool = False) -> None:
     """Validate every preexisting asset before mutating; commit metadata last."""
     names = artifact_names(source["tag_name"])
     existing = mirror.release()
@@ -485,18 +561,25 @@ def publish(mirror, source: dict, commit: str, paths: dict, hashes: dict) -> Non
     if existing is not None:
         validate_mirror_release(existing, source)
         assets = asset_map(existing)
-        require(source["prerelease"] or names[2] not in assets or all(n in assets for n in names),
-                "Existing completion metadata has missing attachments; refusing repair in place")
+        if not source["prerelease"]:
+            # Either metadata file can make a release visible. A retry may fill in only the
+            # final compatibility file after the policy-aware file has been verified.
+            for i in range(2, len(names)):
+                require(names[i] not in assets or all(n in assets for n in names[:i]),
+                        "Existing completion metadata has missing attachments; refusing repair in place")
         for name in names:
             if name in assets:
                 mirror.verify(name, hashes[name])
+    if check_targets:
+        check_targets()
+    if existing is not None:
         if not text_current(existing, source):
             # The GitHub title or notes were edited after mirroring. Every registered
             # attachment matched, so only the text follows; missing attachments come next.
             mirror.update(source, commit)
     else:
         mirror.create(source, commit)
-    for name in names:  # Formal metadata is last; beta has both binary/checksum pairs.
+    for name in (names[:2] if installer_only else names):
         if name not in assets:
             try:
                 mirror.upload(name, paths[name])
@@ -528,7 +611,9 @@ def published_tag(source: object, tag: str | None) -> str:
     return tag
 
 
-def synchronize(http: Http, tag: str | None, directory: Path) -> str:
+def synchronize(http: Http, tag: str | None, directory: Path,
+                *, checked_targets: dict[str, dict] | None = None,
+                parent: dict | None = None) -> str:
     if tag is not None:
         artifact_names(tag)
     source = http.api(GH + ("/releases/tags/" + tag if tag else "/releases/latest"), auth=True)
@@ -537,15 +622,18 @@ def synchronize(http: Http, tag: str | None, directory: Path) -> str:
     require(isinstance(source.get("name"), str) and isinstance(source.get("body"), str), "Missing release notes")
     assets = asset_map(source)
     require(all(n in assets for n in names), "Source release assets incomplete; retry after publishing finishes")
-    if source["prerelease"]:
-        require(all(isinstance(assets[n].get("digest"), str)
-                    and re.fullmatch(r"sha256:[0-9a-f]{64}", assets[n]["digest"]) for n in names),
-                "Source prerelease asset digest missing or invalid")
+    # GitHub's digest is the only check that does not come from the same download as the assets
+    # (the .sha256 files and release metadata do), so a release without one is not mirrored,
+    # formal or prerelease (review 2026-12-14, item 58).
+    require(all(isinstance(assets[n].get("digest"), str)
+                and re.fullmatch(r"sha256:[0-9a-f]{64}", assets[n]["digest"]) for n in names),
+            "Source asset digest missing or invalid")
     commit = tag_commit(http, tag)
     verify_mirror_tag(http, tag, commit)
     paths, hashes = {}, {}
-    limits = (MAX_INSTALLER, 1024, MAX_INSTALLER, 1024) if source["prerelease"] else (MAX_INSTALLER, 1024, 16 * 1024)
-    for name, limit in zip(names, limits):
+    limits = ((MAX_INSTALLER, 1024) * 2 if source["prerelease"]
+              else (MAX_INSTALLER, 1024) + (16 * 1024,) * (len(names) - 2))
+    for name, limit in zip(names, limits, strict=True):
         asset = assets[name]
         require(type(asset.get("size")) is int and 0 < asset["size"] <= limit,
                 "Invalid source asset size")
@@ -554,12 +642,41 @@ def synchronize(http: Http, tag: str | None, directory: Path) -> str:
         hashes[name] = http.download(download_url("github.com", tag, name), path, limit,
                                      {"release-assets.githubusercontent.com", "objects.githubusercontent.com"})
         require(hashes[name][0] == asset["size"], "Source asset size changed during download")
-        if asset.get("digest"):
-            require(asset["digest"] == "sha256:" + hashes[name][1], "GitHub asset digest mismatch")
-    validate_source(tag, commit, paths, hashes)
+        require(asset["digest"] == "sha256:" + hashes[name][1], "GitHub asset digest mismatch")
+    policy = validate_source(tag, commit, paths, hashes)
+    if parent is not None:
+        validate_dependency(parent, tag[1:], policy)
+    checked = checked_targets if checked_targets is not None else {}
+
+    # Only the current publication determines which installers must be available.
+    # An older regional release can refer to a withdrawn, now superseded target.
+    # Supply its installer without advertising that obsolete policy in the listing.
+    targets = {policy[key] for key in DOWNLOAD_TARGETS} - {tag[1:]} if policy else set()
+    installer_only = parent is not None and any("v" + version not in checked for version in targets)
+
+    def check_targets() -> None:
+        # Check even on scheduled retries. Processing oldest first lets us validate
+        # the direct dependencies of a historical policy before advertising it.
+        for version in sorted(targets, key=stable_version):
+            target = "v" + version
+            try:
+                if parent is not None:
+                    validate_dependency(policy, version, checked[target])
+                    continue
+                with tempfile.TemporaryDirectory(dir=directory) as scratch:
+                    synchronize(http, target, Path(scratch), checked_targets=checked, parent=policy)
+            except MirrorError as error:
+                raise MirrorError(f"Referenced installer {target}: {error}") from error
+
     mirror = RemoteMirror(http, tag, directory)
-    publish(mirror, source, commit, paths, hashes)
-    mirror.verify_release(source)
+    publish(mirror, source, commit, paths, hashes, installer_only=installer_only,
+            check_targets=check_targets if targets and not installer_only else None)
+    if installer_only:
+        mirror.verify_release(source, installer_only=True)
+    else:
+        mirror.verify_release(source)
+    if policy:
+        checked[tag] = policy
     return tag
 
 

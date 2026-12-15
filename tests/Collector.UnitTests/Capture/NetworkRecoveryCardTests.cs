@@ -12,6 +12,43 @@ public sealed class NetworkRecoveryCardTests : NetworkRecoveryTestBase
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ValidationDuringReplacementPreflightDoesNotSpendTheNextStart(bool retryFactory)
+    {
+        using var fixture = new Fixture();
+        fixture.Start();
+        fixture.Adapters.Add("virtual", "10.24.0.2");
+        fixture.Notify(100);
+        fixture.Tick(2_100);
+        Assert.Equal(CaptureControllerState.Idle, fixture.Controller.State);
+        AssertRecovering(fixture.Status, 1);
+        if (retryFactory)
+        {
+            fixture.FactoryFails = true;
+            fixture.Tick(2_100);
+            fixture.FactoryFails = false;
+        }
+
+        var now = retryFactory ? 32_100 : 2_100;
+        fixture.Adapters.PauseNextRead();
+        var poll = Task.Run(() => fixture.Tick(now));
+        Assert.True(fixture.Adapters.Entered.Wait(TimeSpan.FromSeconds(5)));
+        using (fixture.Ownership.Acquire())
+        {
+            fixture.Adapters.Release();
+            await poll.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(CaptureControllerState.Idle, fixture.Controller.State);
+            Assert.Equal(1, fixture.Status.PathRecovery.Attempts);
+        }
+
+        fixture.Tick(now + 1_000);
+        Assert.Equal(CaptureControllerState.Running, fixture.Controller.State);
+        Assert.Equal(retryFactory ? 2 : 1, fixture.Status.PathRecovery.Attempts);
+        Assert.Equal(2, fixture.Sources.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void RemovingAnInterfaceOrChangingItsAddressesRebuildsTheEffectivePlan(bool remove)
     {
         using var fixture = new Fixture();

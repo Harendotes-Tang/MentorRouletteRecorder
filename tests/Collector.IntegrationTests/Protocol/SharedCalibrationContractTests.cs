@@ -84,6 +84,32 @@ public sealed class SharedCalibrationContractTests
     }
 
     [Fact]
+    public void RecoveringSharedStateRequiresTheEntireConfirmationAndLeavesEmptyChecksCompatible()
+    {
+        var token = new string('b', 64);
+        var snapshot = CalibrationStatusSnapshot.Idle with { Shared = Everything() with { StateRecoveryToken = token } };
+        var status = CalibrationWire.Status(snapshot)["shared"]!.AsObject();
+        ContractSchema.Validate("$defs/SharedCalibrationStatus", status, "local recovery offered");
+        Assert.False(CalibrationWire.Report(snapshot)["shared"]!.AsObject().ContainsKey("state_recovery_token"));
+        Assert.False(CalibrationWire.Status(CalibrationStatusSnapshot.Idle)["shared"]!.AsObject().ContainsKey("state_recovery_token"));
+        var request = new JsonObject
+        {
+            ["reset_unreadable"] = true, ["region"] = "TC", ["game_build"] = "2026.09.08.0000.0000",
+            ["state_recovery_token"] = status["state_recovery_token"]!.GetValue<string>(),
+        };
+        ContractSchema.Validate("$defs/CheckSharedCalibrationRequest", new JsonObject(), "ordinary check");
+        ContractSchema.Validate("$defs/CheckSharedCalibrationRequest", request, "confirmed recovery");
+        foreach (var key in request.Select(item => item.Key))
+        {
+            var missing = request.DeepClone().AsObject();
+            Assert.True(missing.Remove(key));
+            Assert.False(ContractSchema.Evaluate("$defs/CheckSharedCalibrationRequest", missing).IsValid);
+        }
+        request["state_recovery_token"] = token.ToUpperInvariant();
+        Assert.False(ContractSchema.Evaluate("$defs/CheckSharedCalibrationRequest", request).IsValid);
+    }
+
+    [Fact]
     public void TheConsensusFieldsAreDeclaredWithTheMessageNamesTheyCarry()
     {
         var candidate = ContractSchema.Root["$defs"]!["SharedCalibrationCandidate"]!["properties"]!;

@@ -64,6 +64,8 @@ using mrtest::qmlList;
 class OverlayReplyBackend : public mr::MockBackend
 {
 public:
+    bool connected = true;
+    bool isConnected() const override { return connected; }
     bool holdDashboard = false;
     bool holdRows = false;
     /// A region whose own dashboard reads stay unanswered.

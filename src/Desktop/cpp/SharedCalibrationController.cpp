@@ -2,12 +2,14 @@
 
 #include "CalibrationController.h"
 #include "CollectorText.h"
+#include "Formatters.h"
 #include "IBackend.h"
 #include "LiveText.h"
 
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QGuiApplication>
+#include <QRegularExpression>
 #include <QVariantList>
 
 #include <algorithm>
@@ -126,7 +128,21 @@ SharedCalibrationController::SharedCalibrationController(QObject *parent)
 
 void SharedCalibrationController::setBackend(IBackend *backend)
 {
+    if (m_backend == backend)
+        return;
+    if (m_backend)
+        disconnect(m_backend, &IBackend::connectionChanged, this, nullptr);
     m_backend = backend;
+    // A reconnect can point to a different Collector with the same build and even the same damaged bytes.
+    const auto invalidate = [this] {
+        if (!m_inputs.recovery.isEmpty()) {
+            m_inputs.recovery = {};
+            Q_EMIT changed();
+        }
+    };
+    invalidate();
+    if (m_backend)
+        connect(m_backend, &IBackend::connectionChanged, this, invalidate);
 }
 
 void SharedCalibrationController::setUrlOpener(UrlOpener opener)
@@ -167,6 +183,19 @@ void SharedCalibrationController::refreshFromCaptureStatus(const QVariantMap &ca
     next.profileOrigin = capture.value(QStringLiteral("profile_origin")).toString();
     next.profileStatus = capture.value(QStringLiteral("profile_status")).toString();
 
+    const auto token = shared.value(QStringLiteral("state_recovery_token")).toString();
+    const auto region = capture.value(QStringLiteral("region")).toString();
+    const auto build = capture.value(QStringLiteral("game_build")).toString();
+    static const QRegularExpression tokenPattern(QStringLiteral("\\A[a-f0-9]{64}\\z"));
+    if (m_backend && m_backend->isConnected() && !region.isEmpty() && !build.isEmpty()
+        && tokenPattern.match(token).hasMatch()) {
+        next.recovery = {{QStringLiteral("reset_unreadable"), true},
+                         {QStringLiteral("region"), region},
+                         {QStringLiteral("game_build"), build},
+                         {QStringLiteral("state_recovery_token"), token}};
+    }
+    if (next.recovery != m_inputs.recovery)
+        ++m_recoveryRevision;
     if (next == m_inputs)
         return;
     m_inputs = std::move(next);
@@ -193,6 +222,8 @@ bool SharedCalibrationController::recordingAlready() const
 
 QString SharedCalibrationController::view() const
 {
+    if (recoveryRevision())
+        return QStringLiteral("damaged");
     // A refusal also reports REJECTED, so the player's own choice is read first: the
     // card must say "as you chose", never "it did not match".
     if (m_inputs.available && m_inputs.userRejected)
@@ -223,6 +254,8 @@ QString SharedCalibrationController::view() const
 QString SharedCalibrationController::headline() const
 {
     const QString current = view();
+    if (current == QLatin1String("damaged"))
+        return tr("本机的共享校准状态已损坏，已暂停查找。");
     if (current == QLatin1String("fetching"))
         return tr("正在查找其他玩家分享的校准，本机校准也会继续。");
     if (current == QLatin1String("verifying")) {
@@ -274,6 +307,8 @@ QString SharedCalibrationController::headline() const
 QString SharedCalibrationController::detail() const
 {
     const QString current = view();
+    if (current == QLatin1String("damaged"))
+        return tr("可以先备份损坏的文件，再重置此版本的共享校准状态。此操作不会联网。");
     if (current == QLatin1String("verifying")) {
         if (recordingAlready())
             return tr("自动记录照常进行。检查通过后会自动换用新的共享校准，已保存的记录不会改动。");
@@ -326,7 +361,7 @@ bool SharedCalibrationController::canImport() const
     // 重新观察" - after which the same code is downloaded again. A player holding a
     // friend's better code had no way in at all. The Collector never refused an import
     // in this phase (SharedCalibrationSession.Import); only this card did.
-    return m_inputs.available && calibrating() && !m_inputs.userRejected && !inUse();
+    return m_inputs.available && calibrating() && !m_inputs.userRejected && !inUse() && !recoveryRevision();
 }
 
 bool SharedCalibrationController::canReject() const
@@ -440,9 +475,43 @@ void SharedCalibrationController::end()
     Q_EMIT changed();
 }
 
+QString SharedCalibrationController::recoveryTarget() const
+{
+    if (m_inputs.recovery.isEmpty())
+        return {};
+    return Formatters::regionLabel(m_inputs.recovery.value(QStringLiteral("region")).toString())
+         + QStringLiteral(" · ") + m_inputs.recovery.value(QStringLiteral("game_build")).toString();
+}
+
+void SharedCalibrationController::resetDamagedState(quint32 revision)
+{
+    if (!revision || revision != recoveryRevision() || !begin())
+        return;
+    // begin() emits changed synchronously. Revalidate before sending; an empty
+    // request would be a network check instead of the approved local operation.
+    if (revision != recoveryRevision() || !m_backend || !m_backend->isConnected()) {
+        end();
+        return;
+    }
+    m_backend->checkSharedCalibration(m_inputs.recovery)->whenDone(this,
+        [this, revision](bool ok, const QVariantMap &payload, const QString &, const QString &message) {
+        const bool sameTarget = revision == recoveryRevision();
+        const bool reset = ok && outcomeOf(payload) == QLatin1String("RESET");
+        if (sameTarget && reset)
+            m_inputs.recovery = {};
+        end();
+        if (sameTarget) {
+            Q_EMIT notice(reset ? tr("已备份并重置。当前游戏版本只用本机校准。")
+                                : !ok && !message.isEmpty() ? message
+                                : tr("未能确认重置结果，请刷新后检查。"));
+        }
+        Q_EMIT refreshRequested();
+    });
+}
+
 void SharedCalibrationController::checkNow()
 {
-    if (!begin())
+    if (recoveryRevision() || !begin())
         return;
     m_backend->checkSharedCalibration()->whenDone(this,
         [this](bool ok, const QVariantMap &payload, const QString &, const QString &message) {

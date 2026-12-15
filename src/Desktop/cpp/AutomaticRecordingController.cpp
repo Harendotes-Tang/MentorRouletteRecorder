@@ -25,12 +25,13 @@ AutomaticRecordingController::AutomaticRecordingController(IBackend *backend, QO
     : QObject(parent), m_backend(backend), m_observeOnly(g_observeOnlyInThisProcess)
 {
     m_timer.setInterval(kActivePollMs);
-    connect(&m_timer, &QTimer::timeout, this, &AutomaticRecordingController::refresh);
+    connect(&m_timer, &QTimer::timeout, this, &AutomaticRecordingController::poll);
     connect(backend, &IBackend::connectionChanged, this, [this] {
         // A connection change is the one moment nothing may be assumed about
         // the game, so the fast period comes back until an observation says
         // otherwise.
         setPollInterval(kActivePollMs);
+        invalidatePrerequisites();
         ++m_generation;
         ++m_captureRevision;
         m_latestCapture.clear();
@@ -55,6 +56,7 @@ void AutomaticRecordingController::setMaintenance(bool enabled)
 {
     if (m_maintenance == enabled) return;
     m_maintenance = enabled;
+    invalidatePrerequisites();
     ++m_generation;
     m_busy = false;
     m_followError.clear();
@@ -87,6 +89,7 @@ void AutomaticRecordingController::setUserObservation(bool enabled)
 {
     if (m_userObservation == enabled) return;
     m_userObservation = enabled;
+    invalidatePrerequisites();
     ++m_generation; // 已在途的初始化不能越过玩家刚开始的采证。
     m_busy = false;
     m_stopAttempted = false;
@@ -277,8 +280,17 @@ void AutomaticRecordingController::retry()
     refresh();
 }
 
+void AutomaticRecordingController::invalidatePrerequisites()
+{
+    m_prerequisitesConfirmed.invalidate();
+    ++m_prerequisiteEpoch;
+}
+
 void AutomaticRecordingController::refresh()
 {
+    // Whatever asked for a full read may have changed a prerequisite: until a read that
+    // starts after it has come back clean, poll() reads them too.
+    invalidatePrerequisites();
     if (m_maintenance || m_busy || !m_backend || !m_backend->isConnected()) return;
     if (m_userObservation) {
         setState(QStringLiteral("observing"), LiveText([] { return tr("正在进行你主动开启的元数据采证，自动记录已暂停。请在「捕获诊断」停止采证。"); }));
@@ -286,7 +298,21 @@ void AutomaticRecordingController::refresh()
     }
     m_busy = true;
     m_initializationPending = true;
+    m_checkEpoch = m_prerequisiteEpoch;
     readSettings(m_generation);
+}
+
+void AutomaticRecordingController::poll()
+{
+    const bool prerequisitesFresh = m_prerequisitesConfirmed.isValid()
+                                    && !m_prerequisitesConfirmed.hasExpired(kPrerequisiteRecheckMs);
+    if (!prerequisitesFresh || m_maintenance || m_busy || m_userObservation || !m_backend
+        || !m_backend->isConnected()) {
+        refresh();
+        return;
+    }
+    m_busy = true;
+    readCapture(m_generation);
 }
 
 void AutomaticRecordingController::observeCapture(const QVariantMap &capture)
@@ -423,7 +449,7 @@ void AutomaticRecordingController::readValidation(quint64 generation)
         if (!ok || !p.contains(QStringLiteral("active"))) {
             setState(blocked() ? QStringLiteral("blocked") : QStringLiteral("checking"),
                      blocked() ? m_message : LiveText([] { return tr("正在检查验证工具是否已停止…"); }));
-            readCapture(generation); return;
+            readCaptureAfterChecks(generation); return;
         }
         m_validationReady = !p.value(QStringLiteral("active")).toBool();
         if (!m_validationReady) {
@@ -444,7 +470,7 @@ void AutomaticRecordingController::readValidation(quint64 generation)
                     if (!m_validationReady && !m_stopPending)
                         m_validationError = [message] { return tr("验证工具还没有停止，暂时不能自动记录。请点「重试自动记录」。%1").arg(message); };
                     else m_validationError.clear();
-                    readCapture(generation);
+                    readCaptureAfterChecks(generation);
                 });
                 return;
             }
@@ -458,8 +484,18 @@ void AutomaticRecordingController::readValidation(quint64 generation)
             m_stopPending = false;
             m_validationError.clear();
         }
-        readCapture(generation);
+        readCaptureAfterChecks(generation);
     });
+}
+
+void AutomaticRecordingController::readCaptureAfterChecks(quint64 generation)
+{
+    if (m_followReady && m_validationReady && m_followError.isEmpty() && m_validationError.isEmpty()
+        && m_checkEpoch == m_prerequisiteEpoch)
+        m_prerequisitesConfirmed.start();
+    else
+        m_prerequisitesConfirmed.invalidate();
+    readCapture(generation);
 }
 
 void AutomaticRecordingController::readCapture(quint64 generation)
@@ -492,9 +528,15 @@ void AutomaticRecordingController::readCapture(quint64 generation)
             if (p.value(key).metaType().id() == QMetaType::QVariantMap)
                 sections.insert(key, p.value(key));
         }
+        // Both lists belong to this capture. An older Collector may omit
+        // warning_refs, and a clean snapshot may omit both lists.
+        for (const auto *name : {"warnings", "warning_refs"}) {
+            const auto key = QString::fromLatin1(name);
+            sections.insert(key, p.value(key).toList());
+        }
         const QPointer<AutomaticRecordingController> guard(this);
         Q_EMIT statusSectionsRead(sections, sequence);
-        if (guard.isNull()) return;
+        if (guard.isNull() || generation != m_generation || revision != m_captureRevision) return;
         observeCapture(capture);
     });
 }
@@ -853,9 +895,13 @@ QString AutomaticRecordingController::silentMessage(const QVariantMap &c, const 
 QString AutomaticRecordingController::collectorErrorSentence(const QVariantMap &c, const QString &code)
 {
     const auto ref = c.value(QStringLiteral("last_error_ref")).toMap();
-    const bool monitorFault = code == QLatin1String("ERR_INTERNAL")
-        && ref.value(QStringLiteral("key")).toString().startsWith(QLatin1String("capture.fault.monitor_"));
-    if (Formatters::captureErrorKnown(code) && !monitorFault)
+    const QString key = ref.value(QStringLiteral("key")).toString();
+    const bool actionableFault = code == QLatin1String("ERR_INTERNAL")
+        && (key.startsWith(QLatin1String("capture.fault.monitor_"))
+            || key == QLatin1String("capture.oodle.elevated_executable_unrecognised")
+            || key == QLatin1String("capture.oodle.elevated_library_refused")
+            || key == QLatin1String("capture.oodle.elevated_folder_unsafe"));
+    if (Formatters::captureErrorKnown(code) && !actionableFault)
         return {};
     const QString text = c.value(QStringLiteral("last_error_text")).toString();
     if (text.isEmpty())

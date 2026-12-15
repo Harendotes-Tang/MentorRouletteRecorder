@@ -1,3 +1,4 @@
+using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Update;
 using Failure = MentorRecorder.Collector.Update.UpdateDownloadFailure;
 using State = MentorRecorder.Collector.Update.UpdateDownloadState;
@@ -10,6 +11,150 @@ namespace MentorRecorder.Collector.UnitTests;
 /// </summary>
 public sealed class UpdateDownloadServiceTests : UpdateDownloadTestBase
 {
+    [Fact]
+    public async Task TheConfirmedVersionCannotBeReplacedByAnotherOffer()
+    {
+        var transport = new UpdateTransport().Publish(Published, Installer);
+        var service = Service(transport);
+        Assert.Equal(Failure.NoUpdate, service.Start(expectedVersion: "9.9.9").Failure);
+        Assert.Empty(transport.Requests);
+        service.Start(expectedVersion: Published);
+        Assert.Equal(State.Ready, (await SettleAsync(service)).State);
+        var ready = service.Snapshot();
+        Assert.Equal(ready, service.Start(expectedVersion: "1.9.9"));
+        Assert.True(File.Exists(InstallerPath()));
+        var changed = LastCheck.Snapshot() with { LatestVersion = "9.9.9" };
+        Assert.Equal(State.Idle, service.WithdrawUnlessCurrent(changed).State);
+        // A status read only withdraws the offer; the file goes with the next clean-up (review 2026-12-14 item 14).
+        Assert.True(File.Exists(InstallerPath()));
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 14, follow-up. Asked to download the version now offered while the download of the one it
+    /// replaced is still running, <c>Start</c> withdraws that download and queues the new one without blocking the caller.
+    /// </summary>
+    [Fact]
+    public async Task AStartThatWithdrawsASupersededDownloadStartsTheNewOneOnceTheOldHasUnwound()
+    {
+        var transport = new UpdateTransport()
+            .Publish(Published, Installer, body: new SlowToUnwindStream(Installer[..20_000]))
+            .Publish("2.0.1", Installer);
+        var service = Service(transport);
+        service.Start();
+        await Poll.UntilAsync(() => service.Snapshot().ReceivedBytes > 0, "the first download must be under way");
+        transport.On(UpdateCheckClient.MetadataUri(), UpdateMetadataFixture.Universal("2.0.1"));
+        await LastCheck.CheckNowAsync();
+
+        var answer = service.Start(expectedVersion: "2.0.1");
+
+        Assert.Equal(State.Downloading, answer.State);
+        Assert.Equal("2.0.1", answer.Version);
+        Assert.Equal(State.Ready, (await SettleAsync(service)).State);
+        Assert.Equal(Installer, await File.ReadAllBytesAsync(InstallerPath("2.0.1")));
+        Assert.False(File.Exists(PartPath()), "the withdrawn download removes its own .part");
+    }
+
+    [Theory]
+    [InlineData("disabled", Failure.Disabled)]
+    [InlineData("region", Failure.NoUpdate)]
+    [InlineData("cancel", null)]
+    public async Task AQueuedReplacementRechecksItsOfferBeforeSending(string change, Failure? expected)
+    {
+        const string target = "2.0.1";
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = new UpdateTransport()
+            .Publish(Published, Installer, onChecksum: () => release.Task)
+            .Publish(target, Installer);
+        var service = Service(transport);
+        var profile = Database.RunInTransaction(tx =>
+            Settings.Profiles.Insert(Region.Cn, "角色", 2000, 0, false, tx));
+        try
+        {
+            service.Start();
+            await Poll.UntilAsync(() => transport.Requests.Count == 1, "the first checksum must be in flight");
+            transport.On(UpdateCheckClient.MetadataUri(), """
+                {"version":"2.0.1","update_policy":{"all":"2.0.0","TC":"2.0.0","CN":"2.0.1","GLOBAL":"2.0.0","security":null}}
+                """);
+            await LastCheck.CheckNowAsync();
+            Assert.Equal(target, LastCheck.Snapshot().LatestVersion);
+            var previous = service.Running!;
+            var queued = service.Start(expectedVersion: target);
+            Assert.Equal(State.Downloading, queued.State);
+            Assert.Equal(target, queued.Version);
+            Assert.False(previous.IsCompleted);
+            if (change == "disabled")
+                LastCheck.ApplySetting(false);
+            else if (change == "region")
+                Database.RunInTransaction(tx => Settings.Profiles.Delete(profile.ProfileId, tx));
+            else
+                service.Cancel();
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        var final = await SettleAsync(service);
+        Assert.Equal(expected is null ? State.Idle : State.Failed, final.State);
+        Assert.Equal(expected, final.Failure);
+        Assert.Equal(new[] { ChecksumUri(Published), UpdateCheckClient.MetadataUri() }, transport.Requests);
+        AssertNothingKept(target);
+    }
+
+    /// <summary>Serves a prefix, then stalls; cancelled, it takes a moment to unwind, as a real transfer can.</summary>
+    private sealed class SlowToUnwindStream(byte[] prefix) : AsyncOnlyStream
+    {
+        private int _position;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_position < prefix.Length)
+            {
+                var count = Math.Min(buffer.Length, prefix.Length - _position);
+                prefix.AsMemory(_position, count).CopyTo(buffer);
+                _position += count;
+                return count;
+            }
+
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                await Task.Delay(300, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
+
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 14. The status poll that finds the offered version changed withdraws a READY installer
+    /// without deleting anything on the IPC read loop, where the Desktop may be hashing that very file; the installer
+    /// no longer offered is removed with the leftovers at the next start, or by the next download.
+    /// </summary>
+    [Fact]
+    public async Task AStatusReadWithdrawsASupersededInstallerAndLeavesItsRemovalToTheNextCleanUp()
+    {
+        var transport = new UpdateTransport().Publish(Published, Installer).Publish("2.0.1", Installer);
+        var service = Service(transport);
+        Assert.Equal(State.Ready, (await StartAndSettleAsync(service)).State);
+        transport.On(UpdateCheckClient.MetadataUri(), UpdateMetadataFixture.Universal("2.0.1"));
+        await LastCheck.CheckNowAsync();
+
+        Assert.Equal(State.Idle, service.WithdrawUnlessCurrent(LastCheck.Snapshot()).State);
+        Assert.True(File.Exists(InstallerPath()));
+        Assert.Equal(1, service.RemoveLeftovers());
+        Assert.False(File.Exists(InstallerPath()));
+
+        await File.WriteAllBytesAsync(InstallerPath(), Installer);
+        Assert.Equal(State.Ready, (await StartAndSettleAsync(service)).State);
+        Assert.False(File.Exists(InstallerPath()));
+        Assert.True(File.Exists(InstallerPath("2.0.1")));
+    }
+
     // --------------------------------------------------------------------------- the happy path
 
     [Fact]

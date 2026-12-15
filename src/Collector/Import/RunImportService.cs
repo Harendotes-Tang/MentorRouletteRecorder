@@ -137,9 +137,8 @@ public sealed partial class RunImportService
             cancellationToken.ThrowIfCancellationRequested();
             var candidate = RunImportCandidateNormalizer.Normalize(row, sourceKind, sourceName, timeZone, now,
                 legacyKeys.GetValueOrDefault(row.RowNumber));
-            // The normalizer produces these only for an inferred preferred duty. An
-            // explicit id can have exactly the same facts hash and must not inherit them.
-            if (candidate.Run?.ImportMetadata is not { } metadata) return candidate;
+            // 显式补入的事实与自动推断的事实可能产生相同指纹，不能混用旧表匹配结果。
+            if (!candidate.CachePreviousDutyNames || candidate.Run?.ImportMetadata is not { } metadata) return candidate;
             var blank = candidate.BlankIdentity;
             return candidate with
             {
@@ -245,7 +244,7 @@ public sealed partial class RunImportService
                 foreach (var candidate in preview.Candidates)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (candidate.Run?.ImportMetadata is not { } metadata) continue;
+                    if (!candidate.CachePreviousDutyNames || candidate.Run?.ImportMetadata is not { } metadata) continue;
                     Remember(metadata.SourceFingerprint, candidate.PreviousDutyNameFingerprints);
                     if (candidate.BlankIdentity is { } blank)
                         Remember(blank.Fingerprint, blank.PreviousDutyNameFingerprints);
@@ -284,7 +283,7 @@ public sealed partial class RunImportService
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!confirmOwnRecords) throw CollectorException.BadRequest(CollectorTexts.ImportCommitOwnRecordsRequired(), "confirm_own_records");
-        if (!Guid.TryParseExact(previewId, "D", out _) || !Guid.TryParseExact(requestId, "D", out _))
+        if (!WireUuid.IsValid(previewId) || !WireUuid.IsValid(requestId))
             throw CollectorException.BadRequest(CollectorTexts.ImportCommitIdsInvalid());
         if (rowNumbers.Count == 0 || rowNumbers.Count > MaxRows || rowNumbers.Distinct().Count() != rowNumbers.Count)
             throw CollectorException.BadRequest(CollectorTexts.ImportCommitSelectionInvalid(), "row_numbers");
@@ -547,10 +546,12 @@ public sealed partial class RunImportService
     {
         var incoming = candidate.Run!;
         var previous = candidate.PreviousFingerprints();
-        if (_idempotency.IsPurgedRun(incoming.RunId, incoming.ImportMetadata?.SourceFingerprint, transaction)
-            || previous.Any(fingerprint => _idempotency.IsPurgedRun(incoming.RunId, fingerprint, transaction)))
-            return ("conflict", incoming.RunId);
-        if (candidate.HasStableId && _runs.GetInternal(incoming.RunId, transaction) is { } local)
+        var storedId = candidate.HasStableId ? _database.StoredRunIdOrNull(incoming.RunId) : incoming.RunId;
+        if (storedId is null) return ("conflict", null);
+        if (_idempotency.IsPurgedRun(storedId, incoming.ImportMetadata?.SourceFingerprint, transaction)
+            || previous.Any(fingerprint => _idempotency.IsPurgedRun(storedId, fingerprint, transaction)))
+            return ("conflict", storedId);
+        if (candidate.HasStableId && _runs.GetInternal(storedId, transaction) is { } local)
             return (RunImportCandidateNormalizer.SameProvidedFacts(candidate, local) ? "duplicate" : "conflict", local.RunId);
         if ((_imports.FindFingerprint(incoming.ImportMetadata!.SourceFingerprint, transaction)
             ?? previous.Select(fingerprint => _imports.FindFingerprint(fingerprint, transaction))

@@ -14,6 +14,8 @@ ColumnLayout {
     readonly property var integrity: Runtime.app.integrityCheckResult || ({})
     // A backup in progress: 立即备份 waits for its answer (audit 2026-11-03 K1-8).
     readonly property bool backupRunning: Runtime.app.backupRunning === true
+    readonly property bool retentionReady: Runtime.app.backendConnected && Runtime.app.historyRetentionLoaded
+    readonly property bool retentionEditable: retentionReady && !Runtime.app.historyRetentionSaving
     signal openImportRequested()
     Component.onCompleted: Runtime.app.refreshHistoryRetentionSettings()
 
@@ -182,9 +184,9 @@ ColumnLayout {
                 id: retentionMode
                 objectName: "historyRetentionMode"
                 Layout.preferredWidth: 160
-                enabled: Runtime.app.historyRetentionLoaded && Runtime.app.historyRetentionDays >= 0 && !Runtime.app.historyRetentionSaving
+                enabled: tab.retentionEditable
                 model: [qsTr("按天自动清理"), qsTr("永不自动清理")]
-                currentIndex: Theme.live(Runtime.app.historyRetentionDays === 0 ? 1 : 0)
+                currentIndex: Theme.live(!tab.retentionReady ? -1 : Runtime.app.historyRetentionDays === 0 ? 1 : 0)
                 onActivated: if (currentIndex === 1) Runtime.app.updateHistoryRetentionSettings(0)
             }
         }
@@ -197,8 +199,8 @@ ColumnLayout {
                 id: retentionDays
                 objectName: "historyRetentionDays"
                 Layout.preferredWidth: 90
-                enabled: Runtime.app.historyRetentionLoaded && Runtime.app.historyRetentionDays >= 0 && !Runtime.app.historyRetentionSaving
-                text: Runtime.app.historyRetentionDays > 0 ? String(Runtime.app.historyRetentionDays) : "30"
+                enabled: tab.retentionEditable
+                text: tab.retentionReady ? String(Runtime.app.historyRetentionDays || 30) : ""
                 inputMethodHints: Qt.ImhDigitsOnly
                 validator: IntValidator { bottom: 1; top: 36500 }
                 Accessible.name: qsTr("已删除记录保留天数")
@@ -207,7 +209,7 @@ ColumnLayout {
                 objectName: "saveHistoryRetention"
                 text: qsTr("保存")
                 busy: Runtime.app.historyRetentionSaving
-                enabled: Runtime.app.historyRetentionLoaded && Runtime.app.historyRetentionDays >= 0 && !Runtime.app.historyRetentionSaving && retentionDays.acceptableInput
+                enabled: tab.retentionEditable && retentionDays.acceptableInput
                 onClicked: Runtime.app.updateHistoryRetentionSettings(Number(retentionDays.text))
             }
         }

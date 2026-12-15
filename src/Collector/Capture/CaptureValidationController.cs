@@ -400,7 +400,12 @@ public sealed partial class CaptureValidationController : IDisposable
                 catch (Exception ex)
                 {
                     Fault(s, ex, category: ex is CollectorException { Code: ErrorCodes.NpcapMissing }
-                        ? CaptureFailureCategory.PcapOpen : CaptureFailureCategory.MonitorStart);
+                        ? CaptureFailureCategory.PcapOpen
+                        : ElevatedOodleGate.RefusedExecutable(ex)
+                            ? CaptureFailureCategory.ElevatedExecutableUnrecognised
+                            : ElevatedOodleGate.RefusedFolder(ex)
+                                ? CaptureFailureCategory.ElevatedFolderUnsafe
+                                : CaptureFailureCategory.MonitorStart);
                 }
                 lock (_gate)
                 {
@@ -603,11 +608,7 @@ public sealed partial class CaptureValidationController : IDisposable
     }
 
     private static bool SamePaths(CapturePathPlan first, CapturePathPlan second) =>
-        first.Automatic == second.Automatic && first.Bindings.Count == second.Bindings.Count &&
-        first.Bindings.All(binding => second.Bindings.FirstOrDefault(other =>
-                string.Equals(CapturePathPlan.NormalizeIdentity(binding.AdapterId),
-                    CapturePathPlan.NormalizeIdentity(other.AdapterId), StringComparison.OrdinalIgnoreCase)) is { } other &&
-            binding.IsLoopback == other.IsLoopback && binding.LocalAddresses.ToHashSet().SetEquals(other.LocalAddresses));
+        first.Automatic == second.Automatic && first.SamePaths(second);
 
     /// <param name="Adapter">Selected adapter.</param>
     /// <param name="Plan">Paths to capture.</param>

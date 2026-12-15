@@ -311,9 +311,12 @@ public sealed partial class CaptureController : IDisposable
     private readonly object _gate = new();
     private readonly object _lifecycleGate = new();
     private readonly Timer? _followTimer;
+    private readonly CaptureControllerSettings _settingValues;
+    private readonly CaptureSessionRows _sessionRows;
 
     private CaptureControllerState _state = CaptureControllerState.Idle;
     private CaptureRun? _run;
+    private (CaptureRun Run, UserText Notice)? _failedSignature;
     private ICaptureSource? _source;
     private DecodedMessageQueue? _queue;
     private NpcapDetection? _npcap;
@@ -327,6 +330,9 @@ public sealed partial class CaptureController : IDisposable
     private UserText? _pendingStartFaultText;
     private Exception? _pendingStartFaultError;
     private bool _disposed;
+
+    /// <summary>Set once <see cref="Dispose"/> has begun: the follow poll then only retries a release that timed out.</summary>
+    private volatile bool _disposeRequested;
     private volatile CaptureSilentReason _silentReason;
     private int? _preexistingConnections;
 
@@ -347,6 +353,15 @@ public sealed partial class CaptureController : IDisposable
     private long _faultRetryAtMs = -1;
     private long _faultBackoffMs;
     private long _ingressLoggedAtMs = -1;
+
+    /// <summary>
+    /// The client a start was last refused for because its profile is not usable; the follow poll then asks the profile
+    /// alone until it changes (<see cref="ProfileStillRefuses"/>). Guarded by <see cref="_gate"/>.
+    /// </summary>
+    private (int? ProcessId, DateTimeOffset? StartedAtUtc)? _profileRefusedGame;
+
+    /// <summary>The stale-preference situation last logged, so a start that meets it again does not repeat it.</summary>
+    private string? _stalePreferenceLogged;
 
     /// <summary>Starts in a row the source refused because Npcap did not list <see cref="_adapterMissingId"/>.</summary>
     private int _adapterMissingStarts;
@@ -369,6 +384,8 @@ public sealed partial class CaptureController : IDisposable
     public CaptureController(CaptureServices? services = null)
     {
         _services = services ?? new CaptureServices();
+        _settingValues = new CaptureControllerSettings(_services.Settings, _services.Logger);
+        _sessionRows = new CaptureSessionRows(_services);
         _gameSelection = new GameProcessSelection(_services.Game);
         _faultBackoffMs = (long)_services.FaultRetryInterval.TotalMilliseconds;
         var counting = new CountingSink();
@@ -410,7 +427,7 @@ public sealed partial class CaptureController : IDisposable
         var calibration = _services.CalibrationStatus();
         // The one outbound request's switches, read as they stand now (docs/privacy-boundary.md §8.2). A setting
         // that is missing or unreadable is its default, on.
-        var sharedCalibrationEnabled = ReadSetting(CaptureSettingsStore.SharedCalibrationSetting) is not JsonValue sharedSetting ||
+        var sharedCalibrationEnabled = _settingValues.Read(CaptureSettingsStore.SharedCalibrationSetting) is not JsonValue sharedSetting ||
                                        !sharedSetting.TryGetValue<bool>(out var sharedOn) || sharedOn;
         var sharedFetchKillSwitch = Protocol.Sharing.SharedCalibrationClient.IsDisabled(
             Environment.GetEnvironmentVariable(Protocol.Sharing.SharedCalibrationClient.DisableVariable));
@@ -467,6 +484,10 @@ public sealed partial class CaptureController : IDisposable
             bool? validationLeaseReleasing = _ownershipLease is null && _services.Ownership.IsHeld
                 ? _services.Ownership.IsReleasing : null;
             var decodedIpc = run?.IpcMessagesDecoded;
+            var signature = _source?.SignatureUse ?? OodleSignatureUse.None;
+            var signatureNotice = _state == CaptureControllerState.Running ? signature.Notice : null;
+            if (_failedSignature is { } failed && failed.Run.Observes(game))
+                signatureNotice = failed.Notice;
             var warnings = CaptureDiagnosticsProjection.Warnings(
                 game, npcap, profile, state, validationLeaseReleasing, _preexistingConnections,
                 _pathRecovery.State, decodedIpc, ingress);
@@ -528,11 +549,11 @@ public sealed partial class CaptureController : IDisposable
                 MidstreamSuspected = run is null ? null : _silentReason == CaptureSilentReason.Midstream,
                 Hint = CaptureDiagnosticsProjection.Hint(
                     _pathRecovery.State, run is not null, _silentReason, ingress, _preexistingConnections),
-                OodleSignature = _source?.SignatureUse ?? OodleSignatureUse.None,
+                Warnings = signatureNotice is { } notice ? warnings.Append(notice).ToArray() : warnings,
+                OodleSignature = signature,
                 LastErrorCode = _lastErrorCode,
                 LastErrorMessage = _lastErrorMessage,
                 LastErrorText = _lastErrorText,
-                Warnings = warnings,
             };
         }
     }
@@ -582,7 +603,9 @@ public sealed partial class CaptureController : IDisposable
             if (_services.Ownership.IsHeld && _ownershipLease is null)
                 throw new CollectorException(ErrorCodes.CaptureAlreadyRunning,
                     CollectorTexts.CaptureSelectValidationRunning());
-            if (State is CaptureControllerState.Running or CaptureControllerState.Starting || _releaseFailed)
+            // STOPPING here is a fault's teardown still waiting for this gate: finished by the stop (item 48).
+            if (State is CaptureControllerState.Running or CaptureControllerState.Starting or CaptureControllerState.Stopping ||
+                _releaseFailed)
                 StopCore();
             if (_releaseFailed || _source is not null || _queue is not null)
                 throw new CollectorException(ErrorCodes.Internal, CollectorTexts.CaptureSelectPreviousNotFinished());
@@ -616,7 +639,7 @@ public sealed partial class CaptureController : IDisposable
     public IReadOnlyList<CaptureAdapterView> RescanAdapters()
     {
         var game = DetectGame(force: false);
-        return _services.Adapters.List(game.ProcessId, ReadSettingString(AdapterSetting));
+        return _services.Adapters.List(game.ProcessId, _settingValues.String(AdapterSetting));
     }
 
     /// <summary>
@@ -647,23 +670,57 @@ public sealed partial class CaptureController : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (ResolveProfile(DetectGame(force: false)).Status == ProfileStatus.Verified)
                 throw CollectorException.BadRequest(CollectorTexts.CaptureValidationSwitchRefusedVerified());
-            if (State is CaptureControllerState.Running or CaptureControllerState.Starting || _releaseFailed)
+            if (State is CaptureControllerState.Running or CaptureControllerState.Starting or CaptureControllerState.Stopping ||
+                _releaseFailed)
                 StopCore();
             return validation.Start(adapterId, identityProbe);
         }
     }
 
-    private CaptureDiagnosticsSnapshot StartOwned(string? adapterId, int? processId)
+    private CaptureDiagnosticsSnapshot StartOwned(string? adapterId, int? processId, bool following = false)
     {
         lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedException.ThrowIf(_disposeRequested, this);
+            if (_ownershipLease is not null)
+                throw new CollectorException(ErrorCodes.CaptureAlreadyRunning, CollectorTexts.CaptureStartAlreadyRunning());
+        }
+
+        // Held by a validation round: refused at once, as before, without the pre-flight. The lease itself is taken
+        // only once the pre-flight has passed (OwnAndLaunch).
+        _services.Ownership.ThrowIfHeld();
+        Func<CaptureDiagnosticsSnapshot> launch;
+        try { launch = PrepareStart(adapterId, processId); }
+        catch
+        {
+            if (following) CommitRecoveryStart();
+            throw;
+        }
+
+        return OwnAndLaunch(launch, following);
+    }
+
+    /// <summary>
+    /// Takes the capture for a start whose pre-flight passed, and launches it. Taken only now: held through the
+    /// detection and the card listing before, it made a validation started in that moment answer 采集被占用 while
+    /// the follow poll was only looking (review 2026-12-14, item 47).
+    /// </summary>
+    private CaptureDiagnosticsSnapshot OwnAndLaunch(Func<CaptureDiagnosticsSnapshot> launch, bool following)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposeRequested, this);
             if (_ownershipLease is not null)
                 throw new CollectorException(ErrorCodes.CaptureAlreadyRunning, CollectorTexts.CaptureStartAlreadyRunning());
             _ownershipLease = _services.Ownership.Acquire();
             _generation++;
         }
-        try { return StartCore(adapterId, processId); }
+
+        try
+        {
+            if (following) CommitRecoveryStart();
+            return launch();
+        }
         catch
         {
             lock (_gate)
@@ -675,7 +732,7 @@ public sealed partial class CaptureController : IDisposable
         }
     }
 
-    private CaptureDiagnosticsSnapshot StartCore(string? adapterId, int? processId)
+    private Func<CaptureDiagnosticsSnapshot> PrepareStart(string? adapterId, int? processId)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -721,7 +778,7 @@ public sealed partial class CaptureController : IDisposable
         if (processId is > 0 && processId != game.ProcessId)
             throw CollectorException.BadRequest(CollectorTexts.CaptureStartProcessNotSelected(), "process_id");
         var targetPid = game.ProcessId.Value;
-        var adapters = _services.Adapters.List(targetPid, ReadSettingString(AdapterSetting));
+        var adapters = _services.Adapters.List(targetPid, _settingValues.String(AdapterSetting));
         if (adapters.Count == 0)
         {
             throw Refuse(
@@ -734,8 +791,15 @@ public sealed partial class CaptureController : IDisposable
         // 加速器/VPN case. Recorded because the selection silently moving is exactly the
         // kind of thing a user cannot reconstruct afterwards. No GUID and no address: the
         // adapter GUID is stable across reboots and therefore identifies the machine
-        // (docs/privacy-boundary.md section 5).
-        if (adapters.Any(candidate => candidate.PreferenceStale))
+        // (docs/privacy-boundary.md section 5). Once per situation: a start that meets the
+        // same cards again adds nothing (review 2026-12-14, item 10). The key stays in memory.
+        var stale = adapters.Any(candidate => candidate.PreferenceStale)
+            ? string.Join(',', adapters.Where(candidate => candidate.PreferenceStale || candidate.Recommended)
+                .Select(candidate => (candidate.Recommended ? "+" : "-") + candidate.Id))
+            : null;
+        var staleIsNew = stale is not null && !string.Equals(stale, _stalePreferenceLogged, StringComparison.Ordinal);
+        _stalePreferenceLogged = stale;
+        if (staleIsNew)
         {
             _services.Logger.Write(LogLevel.Warn, "capture", "adapter_preference_stale", new Dictionary<string, object?>
             {
@@ -755,13 +819,9 @@ public sealed partial class CaptureController : IDisposable
         }
 
         var profile = ResolveProfile(game);
-        // Calibration is the third way past the gate, and the narrowest: the pipeline only
-        // arms it for "no profile matches this build" with a shipped template at hand, never
-        // for an ambiguous directory or a load failure.
-        var allowWithoutProfile = (ReadSettingBool(AllowWithoutProfileSetting) ?? false) ||
-            (ReadSettingBool(CaptureSettingsStore.CandidateValidationSetting) ?? false) ||
-            profile.CalibrationActive;
-        if (profile.Status != ProfileStatus.Verified && !allowWithoutProfile)
+        var profileAllows = ProfileAllowsStart(profile);
+        lock (_gate) _profileRefusedGame = profileAllows ? null : (game.ProcessId, game.StartedAtUtc);
+        if (!profileAllows)
         {
             // Fail-closed, as required by contracts/error-codes.md. The diagnostics-only
             // opt-in exists for the live-validation pass that has to happen before any profile
@@ -776,7 +836,7 @@ public sealed partial class CaptureController : IDisposable
                 });
         }
 
-        return Launch(adapter, adapters, targetPid, game, profile, adapterId is not null);
+        return () => Launch(adapter, adapters, targetPid, game, profile, adapterId is not null);
     }
 
     /// <summary>Stops observing. Refuses when nothing is running, rather than succeeding silently.</summary>
@@ -787,9 +847,15 @@ public sealed partial class CaptureController : IDisposable
 
     private CaptureDiagnosticsSnapshot StopCore()
     {
+        bool faultPending;
         lock (_gate)
         {
-            if (_state is not (CaptureControllerState.Running or CaptureControllerState.Starting) && !_releaseFailed)
+            // Inside the lifecycle gate a session is STOPPING only while a fault's teardown waits for this gate
+            // (OnFault): every other teardown runs inside it. The stop finishes that teardown, and the session still
+            // ends as the error it was, instead of answering "not running" (review 2026-12-14, item 48).
+            faultPending = _state == CaptureControllerState.Stopping;
+            if (_state is not (CaptureControllerState.Running or CaptureControllerState.Starting) && !_releaseFailed &&
+                !faultPending)
             {
                 throw new CollectorException(
                     ErrorCodes.CaptureNotRunning,
@@ -801,7 +867,7 @@ public sealed partial class CaptureController : IDisposable
             ResetPathRecovery();
         }
 
-        if (!Teardown(CaptureEndReason.UserStop))
+        if (!Teardown(faultPending ? CaptureEndReason.Error : CaptureEndReason.UserStop))
         {
             var reason = _queue is not null ? CollectorTexts.CaptureStopPipelineBusy() : CollectorTexts.CaptureStopSourceBusy();
             throw new CollectorException(ErrorCodes.Internal, reason);
@@ -818,8 +884,8 @@ public sealed partial class CaptureController : IDisposable
     /// problem is to have it happen by itself (docs/live-validation-guide.md section 6).
     /// </summary>
     public bool FollowGameEnabled =>
-        ReadSettingBool(FollowGameSetting)
-            ?? (ReadSettingBool(AutostartSetting) is true || FollowGameDefault);
+        _settingValues.Bool(FollowGameSetting)
+            ?? (_settingValues.Bool(AutostartSetting) is true || FollowGameDefault);
 
     /// <summary>Default of <see cref="FollowGameSetting"/> when nothing was ever written.</summary>
     public const bool FollowGameDefault = true;
@@ -867,6 +933,11 @@ public sealed partial class CaptureController : IDisposable
             // tear down a newly selected session. Health callbacks stay outside this gate.
             lock (_lifecycleGate)
             {
+                if (_disposeRequested)
+                {
+                    RetryRelease();
+                    return;
+                }
                 CaptureRun? currentRun;
                 lock (_gate)
                 {
@@ -919,6 +990,10 @@ public sealed partial class CaptureController : IDisposable
             }
 
             RetryRelease();
+            if (_disposeRequested)
+            {
+                return;
+            }
 
             // A fault must not be terminal for the lifetime of the process: following only
             // from Idle would mean one transient driver failure costs capture until a restart.
@@ -974,7 +1049,21 @@ public sealed partial class CaptureController : IDisposable
                 return;
             }
 
+            // Refused for this client's profile before: the follow poll waits for the profile alone, instead
+            // of probing Npcap and listing every card's TCP table each second for the hours a patch day lasts
+            // (review 2026-12-14, item 10). The next tick after it becomes usable starts as before.
+            if (ProfileStillRefuses(game))
+            {
+                return;
+            }
+
             StartFollowingWithRecovery(game);
+        }
+        catch (CollectorException ex) when (ex.Code == ErrorCodes.BadRequest &&
+            ex.Text?.Key == CollectorTexts.CaptureOwnershipBusy().Key)
+        {
+            // A validation acquired the lease between the poll's check and the end of pre-flight.
+            // It is the same skip as IsHeld above, including when the lease has since been returned.
         }
         catch (CollectorException ex)
         {
@@ -1010,7 +1099,7 @@ public sealed partial class CaptureController : IDisposable
                     + (long)_services.FollowRetryInterval.TotalMilliseconds;
             }
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             _services.Logger.WriteError("capture", "follow_poll_failed", ex);
         }
@@ -1032,6 +1121,7 @@ public sealed partial class CaptureController : IDisposable
         lock (_gate)
         {
             _state = CaptureControllerState.Starting;
+            _failedSignature = null;
             _lastErrorCode = null;
             _lastErrorMessage = null;
             _lastErrorText = null;
@@ -1077,7 +1167,8 @@ public sealed partial class CaptureController : IDisposable
             // The session row and protocol pipeline must exist before the source is allowed to
             // invoke its first callback. Otherwise a fast source could produce a run whose
             // capture_session_id has not been inserted yet.
-            var sessionRecorded = RecordSessionRow(run, game, profile, out var sessionError);
+            var sessionRecorded = _sessionRows.Record(
+                run.CaptureSessionId, run.StartedAtUtc, run.Adapter?.Id, game, profile, out var sessionError);
             // A calibration session intends to become a recording session, so its row is as
             // mandatory as a verified one's: the hot-bind later refuses without it.
             if (!sessionRecorded && (profile.Status == ProfileStatus.Verified || profile.CalibrationActive))
@@ -1099,7 +1190,7 @@ public sealed partial class CaptureController : IDisposable
                     adapter.BindAddress,
                     adapter.Id,
                     oodle,
-                    ReadSettingString(OodleLibrarySetting),
+                    _settingValues.String(OodleLibrarySetting),
                     game.ExecutablePath,
                     game.Region,
                     game.GameBuild) { PathPlan = pathPlan, GameStartedAtUtc = game.StartedAtUtc },
@@ -1143,6 +1234,9 @@ public sealed partial class CaptureController : IDisposable
         }
         catch (Exception ex)
         {
+            // Native startup can already have rolled back the monitor. Preserve its explanation
+            // before releasing the source, without claiming the fallback is actually running.
+            var signature = ReadIngress(source, static current => current.SignatureUse, OodleSignatureUse.None);
             var released = StopAndDisposeSource(source);
             sourceStarted.TrySetResult(false);
             var queueStopped = StopQueue(queue);
@@ -1154,12 +1248,12 @@ public sealed partial class CaptureController : IDisposable
                     _services.Lifecycle.OnCaptureStopped(sessionId, CaptureEndReason.Error);
                 }
                 catch (Exception lifecycleError)
-                    when (lifecycleError is not OutOfMemoryException and not StackOverflowException)
+                    when (ExceptionFilter.Recoverable(lifecycleError))
                 {
                     _services.Logger.WriteError("capture", "lifecycle_start_rollback_failed", lifecycleError);
                 }
             }
-            if (queueStopped) CloseSessionRow(run, CaptureEndReason.Error);
+            if (queueStopped) _sessionRows.Close(run.CaptureSessionId, CaptureEndReason.Error);
 
             var refusal = ex as CollectorException ?? new CollectorException(
                 ErrorCodes.Internal, CollectorTexts.CaptureStartFailed(), inner: ex);
@@ -1174,6 +1268,7 @@ public sealed partial class CaptureController : IDisposable
 
             lock (_gate)
             {
+                _failedSignature = signature.Notice is { } notice ? (run, notice) : null;
                 _adapterMissingStarts = !adapterMissing ? 0
                     : _adapterMissingId == adapter.Id ? _adapterMissingStarts + 1 : 1;
                 _adapterMissingId = adapterMissing ? adapter.Id : null;
@@ -1224,7 +1319,7 @@ public sealed partial class CaptureController : IDisposable
 
         if (adapterWasExplicit)
         {
-            WriteSetting(AdapterSetting, JsonValue.Create(adapter.Id));
+            _settingValues.Write(AdapterSetting, JsonValue.Create(adapter.Id));
         }
 
         var snapshot = Snapshot();
@@ -1238,10 +1333,10 @@ public sealed partial class CaptureController : IDisposable
     {
         try
         {
-            return _services.Adapters.List(game.ProcessId, ReadSettingString(AdapterSetting))
+            return _services.Adapters.List(game.ProcessId, _settingValues.String(AdapterSetting))
                 .FirstOrDefault(candidate => candidate.Recommended)?.Id;
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             return null;
         }
@@ -1344,13 +1439,13 @@ public sealed partial class CaptureController : IDisposable
                 }
                 _services.Lifecycle.OnCaptureStopped(run.CaptureSessionId, ended);
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+            catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
             {
                 _services.Logger.WriteError("capture", "lifecycle_stop_failed", ex);
             }
             finally
             {
-                CloseSessionRow(run, ended);
+                _sessionRows.Close(run.CaptureSessionId, ended);
             }
         }
 
@@ -1543,15 +1638,7 @@ public sealed partial class CaptureController : IDisposable
         });
     }
 
-    private static bool SamePaths(CapturePathPlan? left, CapturePathPlan right)
-    {
-        if (left is null || left.Bindings.Count != right.Bindings.Count) return false;
-        return left.Bindings.All(binding => right.Bindings.Any(other =>
-            CapturePathPlan.NormalizeIdentity(binding.AdapterId).Equals(
-                CapturePathPlan.NormalizeIdentity(other.AdapterId), StringComparison.OrdinalIgnoreCase) &&
-            binding.IsLoopback == other.IsLoopback &&
-            binding.LocalAddresses.ToHashSet().SetEquals(other.LocalAddresses)));
-    }
+    private static bool SamePaths(CapturePathPlan? left, CapturePathPlan right) => right.SamePaths(left);
 
     /// <summary>
     /// Finishes a stop that could not release everything: the parser was still inside the sink
@@ -1582,7 +1669,10 @@ public sealed partial class CaptureController : IDisposable
                 reason = _releaseReason;
             }
 
-            if (TeardownCore(reason))
+            if (!TeardownCore(reason)) return;
+            if (_disposeRequested)
+                DisposeCore(); // No status read against a host already closing its database.
+            else
                 Publish(Snapshot(), "未能及时结束的上一次采集已完成收尾。");
         }
     }
@@ -1697,7 +1787,7 @@ public sealed partial class CaptureController : IDisposable
         {
             _services.Lifecycle.OnEventsDropped(sessionId, count);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             _services.Logger.WriteError("capture", "lifecycle_dropped_failed", ex);
         }
@@ -1779,7 +1869,7 @@ public sealed partial class CaptureController : IDisposable
         {
             _services.Lifecycle.OnConnectionLost(captureSessionId);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             _services.Logger.WriteError("capture", "lifecycle_connection_lost_failed", ex);
             OnFault(CollectorTexts.CaptureFaultPipeline(), ex, generation);
@@ -1876,7 +1966,7 @@ public sealed partial class CaptureController : IDisposable
         {
             _services.Lifecycle.OnDirectionDamaged(captureSessionId, connectionKey, direction);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             _services.Logger.WriteError("capture", "lifecycle_direction_damaged_failed", ex);
             OnFault(CollectorTexts.CaptureFaultPipeline(), ex, generation);
@@ -1963,10 +2053,10 @@ public sealed partial class CaptureController : IDisposable
     private bool StopAndDisposeSource(ICaptureSource? source)
     {
         try { source?.Stop(); }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         { _services.Logger.WriteError("capture", "source_stop_failed", ex); }
         try { source?.Dispose(); return true; }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         { _services.Logger.WriteError("capture", "source_dispose_failed", ex); return false; }
     }
 
@@ -1980,65 +2070,33 @@ public sealed partial class CaptureController : IDisposable
         }
     }
 
-    private bool RecordSessionRow(
-        CaptureRun run, GameProcessDetection game, ProfileStatusSnapshot profile, out Exception? failure)
-    {
-        failure = null;
-        if (_services.Database is not { } database || _services.Sessions is not { } sessions)
-        {
-            return true;
-        }
+    /// <summary>
+    /// Step 5 of the pre-flight (docs/capture-diagnostics.md section 1): the profile is VERIFIED, or recording is
+    /// opted out of it. Calibration is the third way past the gate, and the narrowest: the pipeline only arms it for
+    /// "no profile matches this build" with a shipped template at hand, never for an ambiguous directory or a load
+    /// failure.
+    /// </summary>
+    /// <param name="profile">The profile status for the client being started.</param>
+    private bool ProfileAllowsStart(ProfileStatusSnapshot profile) =>
+        profile.Status == ProfileStatus.Verified ||
+        (_settingValues.Bool(AllowWithoutProfileSetting) ?? false) ||
+        (_settingValues.Bool(CaptureSettingsStore.CandidateValidationSetting) ?? false) ||
+        profile.CalibrationActive;
 
-        try
+    /// <summary>True while the last start was refused for this very client's profile and the profile still refuses.</summary>
+    /// <param name="game">The client the follow poll would start for.</param>
+    private bool ProfileStillRefuses(GameProcessDetection game)
+    {
+        lock (_gate)
         {
-            var inserted = database.RunInTransaction(tx => sessions.Insert(
-                new CaptureSession
-                {
-                    CaptureSessionId = run.CaptureSessionId,
-                    StartedAtUtc = run.StartedAtUtc,
-                    CollectorVersion = _services.CollectorVersion,
-                    Region = game.Region,
-                    GameBuild = game.GameBuild,
-                    ProtocolProfileId = profile.ProfileId,
-                    ProfileStatus = profile.Status,
-                    AdapterId = run.Adapter?.Id,
-                },
-                tx));
-            if (!inserted)
+            if (_profileRefusedGame is not { } refused || refused.ProcessId != game.ProcessId ||
+                refused.StartedAtUtc != game.StartedAtUtc)
             {
-                failure = new InvalidDataException("capture session already exists");
-                _services.Logger.WriteError("capture", "session_row_duplicate", failure);
                 return false;
             }
-
-            return true;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
-        {
-            // Diagnostics-only capture may continue without the audit row, but a verified live
-            // session cannot: later run writes would fail their capture_session foreign key.
-            _services.Logger.WriteError("capture", "session_row_failed", ex);
-            failure = ex;
-            return false;
-        }
-    }
-
-    private void CloseSessionRow(CaptureRun run, CaptureEndReason reason)
-    {
-        if (_services.Database is not { } database || _services.Sessions is not { } sessions)
-        {
-            return;
         }
 
-        try
-        {
-            database.RunInTransaction(tx => sessions.Close(
-                run.CaptureSessionId, UtcTimestamp.Truncate(_services.Clock.UtcNow), reason, tx));
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
-        {
-            _services.Logger.WriteError("capture", "session_close_failed", ex);
-        }
+        return !ProfileAllowsStart(ResolveProfile(game));
     }
 
     /// <summary>
@@ -2083,6 +2141,8 @@ public sealed partial class CaptureController : IDisposable
         var detection = _gameSelection.Refresh();
         lock (_gate)
         {
+            if (_failedSignature is { } failed && !failed.Run.Observes(detection))
+                _failedSignature = null;
             _game = detection;
             _gameTakenAtMs = ProcessUptimeMs;
         }
@@ -2144,7 +2204,7 @@ public sealed partial class CaptureController : IDisposable
         {
             _services.Health.OnCaptureHealth(health);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             _services.Logger.WriteError("capture", "health_report_failed", ex);
         }
@@ -2161,7 +2221,7 @@ public sealed partial class CaptureController : IDisposable
         {
             return source is null ? empty : read(source) ?? empty;
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             // A source being torn down concurrently must not be able to fail a status read.
             _services.Logger.WriteError("capture", "ingress_counters_failed", ex);
@@ -2178,13 +2238,13 @@ public sealed partial class CaptureController : IDisposable
         // supplied their own Oodle DLL, because it does not touch the game binary at all.
         // Otherwise the default reads the game executable from disk, which is disclosed
         // through GetStatus.reads_game_executable.
-        var path = ReadSettingString(OodleLibrarySetting);
+        var path = _settingValues.String(OodleLibrarySetting);
         return string.IsNullOrWhiteSpace(path) ? OodleMode.FfxivTcp : OodleMode.LibraryTcp;
     }
 
     private int ReadQueueCapacity()
     {
-        var configured = ReadSettingInt(QueueCapacitySetting) ?? DecodedMessageQueue.DefaultCapacity;
+        var configured = _settingValues.Int(QueueCapacitySetting) ?? DecodedMessageQueue.DefaultCapacity;
         return Math.Clamp(configured, DecodedMessageQueue.MinCapacity, DecodedMessageQueue.MaxCapacity);
     }
 
@@ -2194,50 +2254,9 @@ public sealed partial class CaptureController : IDisposable
         {
             return _services.RunState();
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             return Domain.RunState.Idle;
-        }
-    }
-
-    private JsonNode? ReadSetting(string key)
-    {
-        if (_services.Settings is not { } settings)
-        {
-            return null;
-        }
-
-        try
-        {
-            var raw = settings.GetSetting(key);
-            return raw is null ? null : JsonNode.Parse(raw);
-        }
-        catch (Exception ex) when (ex is JsonException or CollectorException)
-        {
-            return null;
-        }
-    }
-
-    private string? ReadSettingString(string key) =>
-        ReadSetting(key) is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
-            ? text
-            : null;
-
-    private bool? ReadSettingBool(string key) =>
-        ReadSetting(key) is JsonValue value && value.TryGetValue<bool>(out var flag) ? flag : null;
-
-    private int? ReadSettingInt(string key) =>
-        ReadSetting(key) is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;
-
-    private void WriteSetting(string key, JsonNode? value)
-    {
-        try
-        {
-            _services.Settings?.SetSetting(key, value?.ToJsonString() ?? "null");
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
-        {
-            _services.Logger.WriteError("capture", "setting_write_failed", ex);
         }
     }
 
@@ -2344,10 +2363,43 @@ public sealed partial class CaptureController : IDisposable
         {
             _services.StatusListener?.OnCaptureStatusChanged(snapshot, message);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             _services.Logger.WriteError("capture", "status_publish_failed", ex);
         }
+    }
+
+    /// <summary>
+    /// Host shutdown must outlive the last parser callback. Once the ordinary drain has timed out
+    /// no more messages can be accepted. Wait outside the lifecycle gate for that last callback,
+    /// then finish the original teardown even when no follow timer is enabled.
+    /// </summary>
+    internal Task DisposeForHostAsync()
+    {
+        // A follow tick can hold the lifecycle gate while waiting for the parser. Prevent
+        // further starts now and let the host bound the whole release, including that wait.
+        _disposeRequested = true;
+        return Task.Run(FinishHostShutdownAsync);
+    }
+
+    private async Task FinishHostShutdownAsync()
+    {
+        Task parserExited;
+        lock (_lifecycleGate)
+        {
+            try
+            {
+                DisposeCore();
+                return;
+            }
+            catch (TimeoutException) when (_queue is { } queue)
+            {
+                parserExited = queue.Completion;
+            }
+        }
+
+        await parserExited.ConfigureAwait(false);
+        Dispose();
     }
 
     /// <inheritdoc />
@@ -2363,8 +2415,8 @@ public sealed partial class CaptureController : IDisposable
             return;
         }
 
-        _followTimer?.Dispose();
-        _networkChangeSubscription?.Dispose();
+        // From here the follow poll only finishes a release; it never starts a capture again.
+        _disposeRequested = true;
         lock (_gate) ResetPathRecovery();
 
         if (_ownershipLease is not null)
@@ -2373,13 +2425,23 @@ public sealed partial class CaptureController : IDisposable
         }
         if (_releaseFailed)
         {
+            // The follow timer stays: its RetryRelease is what finishes this release once the stuck worker
+            // returns. Stopped first, a dispose that timed out was never retried (review 2026-12-14, item 49).
             // The last error names the stage the parser thread was stuck in; without it a
             // timed-out release cannot be told apart from a worker that never woke up.
-            throw new TimeoutException(
-                "采集资源尚未退出，不能释放仍被使用的会话与数据库。" +
-                (string.IsNullOrEmpty(_lastErrorMessage) ? string.Empty : " " + _lastErrorMessage));
+            throw ReleaseTimedOut();
         }
+
+        _followTimer?.Dispose();
+        _networkChangeSubscription?.Dispose();
         _disposed = true;
+    }
+
+    internal TimeoutException ReleaseTimedOut(Exception? cause = null)
+    {
+        var detail = Volatile.Read(ref _lastErrorMessage);
+        return new TimeoutException("采集资源尚未退出，不能释放仍被使用的会话与数据库。" +
+            (string.IsNullOrEmpty(detail) ? string.Empty : " " + detail), cause);
     }
 
     /// <summary>
@@ -2410,164 +2472,5 @@ public sealed partial class CaptureController : IDisposable
             }
             controller._sink.Accept(message);
         }
-    }
-
-    /// <summary>Mutable counters of one capture session.</summary>
-    private sealed class CaptureRun
-    {
-        private readonly Stopwatch _mono = Stopwatch.StartNew();
-        private readonly Func<TimeSpan>? _uptime;
-        private readonly TimeSpan _startedAt;
-        private readonly HashSet<string> _connections = new(StringComparer.Ordinal);
-        private long _packets;
-        private long _decoded;
-        private long _ipcDecoded;
-        private long _decodeErrors;
-
-        public CaptureRun(
-            string captureSessionId,
-            DateTimeOffset startedAtUtc,
-            GameProcessDetection game,
-            CaptureAdapterView? adapter,
-            OodleMode oodle,
-            bool readsGameExecutable,
-            bool adapterWasExplicit = false,
-            Func<TimeSpan>? uptime = null)
-        {
-            CaptureSessionId = captureSessionId;
-            StartedAtUtc = startedAtUtc;
-            GameProcessId = game.ProcessId;
-            GameStartedAtUtc = game.StartedAtUtc;
-            Adapter = adapter;
-            OpenedAdapter = adapter;
-            Oodle = oodle;
-            ReadsGameExecutable = readsGameExecutable;
-            AdapterWasExplicit = adapterWasExplicit;
-            _uptime = uptime;
-            _startedAt = uptime?.Invoke() ?? TimeSpan.Zero;
-        }
-
-        /// <summary>True when the user named this adapter rather than the software choosing it.</summary>
-        public bool AdapterWasExplicit { get; }
-
-        /// <summary>The running plan; grows, under the state gate, when the session takes a new path (ExtendPaths).</summary>
-        public CapturePathPlan? PathPlan { get; set; }
-
-        public string CaptureSessionId { get; }
-
-        public DateTimeOffset StartedAtUtc { get; }
-
-        private int? GameProcessId { get; }
-
-        private DateTimeOffset? GameStartedAtUtc { get; }
-
-        public bool Observes(GameProcessDetection game) => game.Running &&
-            game.ProcessId == GameProcessId && game.StartedAtUtc is not null && game.StartedAtUtc == GameStartedAtUtc;
-
-        /// <summary>Whether the observed incarnation is still listed; a failed listing says yes.</summary>
-        public bool StillListed(GameProcessLocator locator) =>
-            GameProcessId is not { } processId || locator.IsRunning(processId, GameStartedAtUtc);
-
-        /// <summary>The planned selection recorded when the session row is created.</summary>
-        public CaptureAdapterView? Adapter { get; }
-
-        /// <summary>The primary reader actually opened at startup, published with the running session.</summary>
-        public CaptureAdapterView? OpenedAdapter { get; set; }
-
-        /// <summary>
-        /// True when the automatic plan's selected card could not be opened at startup and
-        /// <see cref="OpenedAdapter"/> is another candidate. Set once, before the run is published.
-        /// </summary>
-        public bool SelectedAdapterClosed { get; set; }
-
-        public OodleMode Oodle { get; }
-
-        public bool ReadsGameExecutable { get; }
-
-        public TimeSpan Elapsed => _uptime is null ? _mono.Elapsed : _uptime() - _startedAt;
-
-        public long PacketsObserved => Interlocked.Read(ref _packets);
-
-        public long MessagesDecoded => Interlocked.Read(ref _decoded);
-
-        public long IpcMessagesDecoded => Interlocked.Read(ref _ipcDecoded);
-
-        public long DecodeErrors => Interlocked.Read(ref _decodeErrors);
-
-        public int ConnectionCount
-        {
-            get
-            {
-                lock (_connections)
-                {
-                    return _connections.Count;
-                }
-            }
-        }
-
-        public void CountMessage(DecodedMessage message)
-        {
-            Interlocked.Increment(ref _packets);
-            Interlocked.Increment(ref _decoded);
-            if (message.SegmentType == FfxivFraming.SegmentTypeIpc)
-                Interlocked.Increment(ref _ipcDecoded);
-
-            lock (_connections)
-            {
-                if (_connections.Count < MaxTrackedConnections)
-                {
-                    _connections.Add(message.ConnectionKey);
-                }
-            }
-        }
-
-        public void CountDecodeError()
-        {
-            Interlocked.Increment(ref _packets);
-            Interlocked.Increment(ref _decodeErrors);
-        }
-    }
-
-    /// <summary>Bridges one capture source to this session's counters and bounded queue.</summary>
-    private sealed class Observer : ICaptureSourceObserver
-    {
-        private readonly CaptureController _controller;
-        private readonly CaptureRun _run;
-        private readonly DecodedMessageQueue _queue;
-        private readonly long _generation;
-
-        public Observer(CaptureController controller, CaptureRun run, DecodedMessageQueue queue, long generation)
-        {
-            _controller = controller;
-            _run = run;
-            _queue = queue;
-            _generation = generation;
-        }
-
-        public void OnMessage(DecodedMessage message)
-        {
-            var clock = _controller._services.Clock;
-            message.QueuedAt = (clock, clock.Elapsed);
-            _run.CountMessage(message);
-            message.PreviousDecodeErrors = _run.DecodeErrors;
-            _queue.Offer(message);
-            if (message.SegmentType == FfxivFraming.SegmentTypeIpc)
-                _controller.NoteDecoded(_generation);
-        }
-
-        public void OnDecodeError()
-        {
-            _run.CountDecodeError();
-            _controller.NoteDecodeError(_generation);
-        }
-
-        public void OnFault(string reason, Exception? error) => _controller.OnFault(reason, error, _generation);
-
-        public void OnFault(UserText reason, Exception? error) => _controller.OnFault(reason, error, _generation);
-
-        public void OnConnectionClosed() => _controller.OnConnectionLost(_queue, _generation);
-
-        public void OnDirectionDamaged(string connectionKey, MessageDirection direction) =>
-            _controller.OnDirectionDamaged(_queue, _generation, connectionKey, direction);
     }
 }

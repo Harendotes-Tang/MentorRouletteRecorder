@@ -1,5 +1,6 @@
 using MentorRecorder.Collector.Contracts.Errors;
 using MentorRecorder.Collector.Domain.Mutations;
+using MentorRecorder.Collector.Domain.Queries;
 using MentorRecorder.Collector.Storage;
 using MentorRecorder.Collector.Storage.Repositories;
 
@@ -73,6 +74,27 @@ public sealed class HistorySelectionStoreTests
         Assert.False(oldest.SoftDeleted);
         store.Release(snapshot.Id);
         Assert.Equal(ErrorCodes.NotFound, Assert.Throws<CollectorException>(() => store.ReadPage(snapshot.Id, 2)).Code);
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 55. The handles were bounded but not what one of them holds: a staged set accepts at most
+    /// <see cref="HistorySelectionStore.MaxStagedTargets"/> records, and a chunk that would pass it is refused whole.
+    /// </summary>
+    [Fact]
+    public void AStagedSetCannotGrowPastItsBound()
+    {
+        using var fixture = new TestDatabase();
+        using var store = new HistorySelectionStore(fixture.Database);
+        var targets = Enumerable.Range(0, HistorySelectionStore.MaxStagedTargets + 1)
+            .Select(index => new BatchRunTarget(index.ToString("x8") + "-0000-4000-8000-000000000001", 1)).ToArray();
+        var id = HistorySelectionStore.Digest(targets);
+        var chunks = targets.Chunk(Paging.MaxPageSize).ToArray();
+        for (var index = 0; index < chunks.Length - 1; index++)
+            store.Stage(id, index, chunks[index], last: false);
+
+        var refused = Assert.Throws<CollectorException>(() => store.Stage(id, chunks.Length - 1, chunks[^1], last: true));
+        Assert.Equal(ErrorCodes.BadRequest, refused.Code);
+        Assert.Equal(ErrorCodes.NotFound, Assert.Throws<CollectorException>(() => store.RequireStaged(id)).Code);
     }
 
     [Fact]

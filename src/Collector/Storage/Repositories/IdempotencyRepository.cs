@@ -164,7 +164,7 @@ public sealed class IdempotencyRepository
         command.Parameters.AddWithValue("$baseline_type", BaselineMessageType);
         foreach (var entry in history)
         {
-            if (!Guid.TryParseExact(entry.RequestId, "D", out _) || !UtcTimestamp.TryParse(entry.ChangedAtUtc, out _))
+            if (!Domain.WireUuid.IsValid(entry.RequestId) || !UtcTimestamp.TryParse(entry.ChangedAtUtc, out _))
                 continue;
             _database.RequestIds.Note(entry.RequestId);
             requestId.Value = entry.RequestId;

@@ -22,8 +22,17 @@ Card {
     readonly property bool auditPending: !!section.shared && section.shared.auditPending
     // 页面已说明「已使用其他玩家分享的校准」时，此处不再重复标题。
     property bool headlineShownByCard: false
+    readonly property int recoveryRevision: section.shared ? section.shared.recoveryRevision : 0
+    onRecoveryRevisionChanged: {
+        if (rejectDialogPopup && rejectDialogPopup.recovery)
+            rejectDialogPopup.close()
+    }
+    onVisibleChanged: {
+        if (!visible && rejectDialogPopup && rejectDialogPopup.recovery)
+            rejectDialogPopup.close()
+    }
     readonly property bool offersSomething: !!section.shared
-        && (section.shared.canCheck || section.shared.canImport
+        && (section.recoveryRevision !== 0 || section.shared.canCheck || section.shared.canImport
             || section.shared.canReject || section.shared.canShare || section.shared.rejectionNeedsSaving)
     readonly property bool hasOtherWays: !!section.shared
         && (section.shared.canImport || section.shared.canReject)
@@ -72,7 +81,7 @@ Card {
     function toneColor() {
         if (section.view === "verified")
             return Theme.green
-        if (["consent", "rejected", "unavailable"].indexOf(section.view) >= 0)
+        if (["consent", "rejected", "unavailable", "damaged"].indexOf(section.view) >= 0)
             return Theme.orangeText
         return Theme.textPrimary
     }
@@ -215,6 +224,19 @@ Card {
         }
 
         AppButton {
+            objectName: "sharedRecoveryButton"
+            visible: section.recoveryRevision !== 0
+            text: qsTr("备份并重置")
+            enabled: !!section.shared && !section.shared.busy
+            busy: section.sharedBusy && section.busyBy === "recovery"
+            onClicked: {
+                if (!section.recoveryRevision || !enabled) return
+                rejectDialogPopup.revision = section.recoveryRevision
+                rejectDialogPopup.open()
+            }
+        }
+
+        AppButton {
             objectName: "sharedCheckButton"
             visible: !!section.shared && section.shared.canCheck
             variant: "primary"
@@ -262,7 +284,10 @@ Card {
             visible: !!section.shared && section.shared.canReject
             text: qsTr("改为本机校准")
             enabled: !section.rejectStopsRun && !!section.shared && !section.shared.busy
-            onClicked: rejectDialogPopup.open()
+            onClicked: {
+                rejectDialogPopup.revision = 0
+                rejectDialogPopup.open()
+            }
             Keys.onReturnPressed: clicked()
             Keys.onEnterPressed: clicked()
         }
@@ -288,14 +313,18 @@ Card {
 
     MotionDialog {
         id: rejectDialogPopup
-        objectName: "sharedRejectDialog"
+        // Both actions switch to local calibration. Pin the confirmed file to the
+        // revision shown on opening, even if only its contents change meanwhile.
+        property int revision: 0
+        readonly property bool recovery: revision !== 0
+        objectName: recovery ? "sharedRecoveryDialog" : "sharedRejectDialog"
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
         focus: true
         // Qt Basic's backdrop in eorzea, workbench's .dialog-backdrop in classic.
         Overlay.modal: Rectangle { color: Theme.modalScrim(rejectDialogPopup.palette.shadow) }
-        width: 460
+        width: parent ? Math.min(460, parent.width - 24) : 460
         padding: 20
         closePolicy: Popup.CloseOnEscape
 
@@ -306,13 +335,16 @@ Card {
 
             HeadingLabel {
                 Layout.fillWidth: true
-                text: qsTr("改为本机校准？")
+                text: rejectDialogPopup.recovery ? qsTr("备份并重置共享校准状态？") : qsTr("改为本机校准？")
+                wrapMode: Text.WordWrap
                 font.pixelSize: Theme.dialogTitleSize(20)
             }
 
             Text {
                 Layout.fillWidth: true
-                text: section.shared && section.shared.inUse
+                text: rejectDialogPopup.recovery && section.shared
+                      ? qsTr("将备份 %1 的损坏文件，再重置共享校准状态。此版本将只用本机校准，已保存的记录不受影响。若要再次获取共享校准，请点「清空校准进度」重新观察，尚未完成的本机校准进度也会清空。").arg(section.shared.recoveryTarget)
+                      : section.shared && section.shared.inUse
                       ? qsTr("将停止使用当前的共享校准。如果已有可用的本机校准，会改用它记录；否则需要重新校准，完成前暂时不能自动记录。已保存的记录不受影响。"
                              + "当前游戏版本将不再使用共享校准。想重新使用时，点「清空校准进度」"
                              + "，本机尚未完成的校准进度也会一起清空。")
@@ -337,12 +369,19 @@ Card {
                 }
 
                 AppButton {
-                    objectName: "sharedRejectConfirm"
+                    objectName: rejectDialogPopup.recovery ? "sharedRecoveryConfirm" : "sharedRejectConfirm"
                     variant: "primary"
-                    text: qsTr("改为本机校准")
+                    text: rejectDialogPopup.recovery ? qsTr("备份并重置") : qsTr("改为本机校准")
                     enabled: !section.rejectStopsRun && !!section.shared && !section.shared.busy
+                             && rejectDialogPopup.revision === section.recoveryRevision
                     onClicked: {
-                        section.shared.reject()
+                        if (!enabled || !rejectDialogPopup.visible) return
+                        if (rejectDialogPopup.recovery) {
+                            section.shared.resetDamagedState(rejectDialogPopup.revision)
+                            section.claimBusy("recovery")
+                        } else {
+                            section.shared.reject()
+                        }
                         rejectDialogPopup.close()
                     }
                 }

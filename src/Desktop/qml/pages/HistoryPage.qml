@@ -151,7 +151,7 @@ Item {
         const marks = []
         if (run.source !== "IMPORT" && run.pending_review)
             marks.push({ label: qsTr("待复核"), tip: qsTr("软件记下了这一局，但没能确定结局，请打开记录确认结果。") })
-        if (page.importIncomplete(run))
+        if (Theme.importIncomplete(run))
             marks.push({ label: qsTr("待补充"), tip: qsTr("导入的记录缺少结果或游戏内时间，补上后这个标记会消失。") })
         // 中途加入: the duty was already under way at the entry
         // ($defs/Run.joined_in_progress); null and false say nothing here.
@@ -174,13 +174,6 @@ Item {
         return marks
     }
 
-    function importIncomplete(run) {
-        if (run.source !== "IMPORT") return false
-        if (run.import_metadata) return !!run.import_metadata.incomplete
-        const result = run.result || "UNKNOWN"
-        return result === "UNKNOWN" || (result !== "CANCELLED_BEFORE_ENTRY"
-            && (!run.entered_at_utc || (result === "COMPLETED" && !run.ended_at_utc)))
-    }
     // Characters are told apart only where the player keeps more than one
     // (or left records unassigned): the 角色 column, its filter and 改角色 appear
     // then, for the region on show. A stand-in App without profiles has none.

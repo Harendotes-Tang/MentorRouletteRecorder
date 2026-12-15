@@ -202,6 +202,80 @@ public sealed class SharedCalibrationSwapTimingTests : IDisposable
             _bed.Store.BoundSince(Region.Cn, Bed.Build, document));
     }
 
+    /// <summary>
+    /// Review 2026-12-14, item 5. A code bound between two runs swaps the parser at once; when that swap fails - the
+    /// session row cannot be written - the code is selected all the same, so the swap is owed, exactly as when it fails
+    /// later (<c>SettleOwedSharedSwap</c>). Forgotten, the old parser recorded the rest of the session under a shared
+    /// profile the card and the diagnostics already showed, and withdrawing that profile could not stop it.
+    /// </summary>
+    [Fact]
+    public async Task ASwapThatFailsWhenTheCodeIsBoundIsOwedNotForgotten()
+    {
+        _bed.WriteLocalProfile(CalibrationTrafficCases.QueueRequest);
+        var pipeline = _bed.Pipeline(_bed.Services(fetch: false));
+        Assert.Equal(ProfileOrigin.Local, pipeline.Refresh(Bed.Game()).Origin);
+        var session = _bed.Start(pipeline);
+        await FeedSettling(pipeline, session, CalibrationObserverTests.Noise(1_000, 10_000));
+        var local = SessionProfile(session);
+        _bed.WriteSharedProfile(_bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState).Payload);
+        using (var reject = _bed.Db.Database.CreateCommand())
+        {
+            reject.CommandText = "CREATE TEMP TRIGGER reject_profile_update BEFORE UPDATE OF protocol_profile_id ON capture_sessions " +
+                "BEGIN SELECT RAISE(ABORT, 'transient profile update failure'); END;";
+            reject.ExecuteNonQuery();
+        }
+
+        var result = ((ISharedCalibrationHost)pipeline).CommitSharedBind(
+            new SharedBindRequest(Bed.SharedProfileId, _bed.DiskSelect(), null));
+
+        Assert.Equal(SharedBindOutcome.Selected, result.Outcome);
+        Assert.True(result.SwapOwed);
+        Assert.Equal("AFTER_THIS_RUN", result.Reason);
+        Assert.Equal(local, SessionProfile(session));
+
+        using (var recover = _bed.Db.Database.CreateCommand())
+        {
+            recover.CommandText = "DROP TRIGGER reject_profile_update;";
+            recover.ExecuteNonQuery();
+        }
+
+        await FeedSettling(pipeline, session, CalibrationObserverTests.Noise(10_000, 12_000));
+        Assert.Equal(Bed.SharedProfileId, SessionProfile(session));
+        pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
+    }
+
+    /// <summary>
+    /// Review 2026-12-14, item 40. The shared session holds a withdrawal or a swap while a run is under way, and a queue
+    /// request the queue-inferred machine has parked is one: the machine still reads IDLE, but the duty that request
+    /// leads to would be lost with the profile. It reads the pipeline's own rule (RunUnderWay), not the bare state.
+    /// </summary>
+    [Fact]
+    public async Task AQueueRequestTheMachineHasParkedCountsAsARunInFlight()
+    {
+        _bed.WriteLocalProfile(CalibrationTrafficCases.QueueRequest);
+        var pipeline = _bed.Pipeline(_bed.Services(fetch: false));
+        Assert.Equal(ProfileOrigin.Local, pipeline.Refresh(Bed.Game()).Origin);
+        var session = _bed.Start(pipeline);
+        var evening = ReportedEvening();
+        var host = (ISharedCalibrationHost)pipeline;
+
+        await FeedSettling(pipeline, session, Bed.Before(evening, 100_000));
+        Assert.False(host.SharedRunInFlight());
+
+        await FeedSettling(pipeline, session, Bed.From(Bed.Before(evening, 101_000), 100_000));
+        Assert.Equal(RunState.Idle, pipeline.RunState);
+        Assert.True(host.SharedRunInFlight());
+        pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
+    }
+
+    private string? SessionProfile(string session)
+    {
+        using var command = _bed.Db.Database.CreateCommand();
+        command.CommandText = "SELECT protocol_profile_id FROM capture_sessions WHERE capture_session_id = $id";
+        command.Parameters.AddWithValue("$id", session);
+        return command.ExecuteScalar() as string;
+    }
+
     private DecodedMessage DelayedNoise(string session, long monoMs, int queueMs)
     {
         var noise = CalibrationObserverTests.Noise(monoMs, monoMs + 500).First() with

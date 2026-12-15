@@ -1,5 +1,6 @@
 #include "AppController.h"
 #include "AutomaticRecordingController.h"
+#include "AutomaticRecordingTestSupport.h"
 #include "CollectorProcess.h"
 #include "DesktopTestRunner.h"
 #include "RecordingWarningTestSupport.h"
@@ -7,6 +8,7 @@
 #include "TrayController.h"
 
 #include <QApplication>
+#include <QCloseEvent>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QWindow>
@@ -217,6 +219,22 @@ private Q_SLOTS:
         QTRY_COMPARE(deliveries, 2);
     }
 
+    // The window may be destroyed before the tray, whatever order main() keeps: the tray
+    // then has nothing to show and nothing to ask, and does not reach for it.
+    void theTrayOutlivesItsWindow()
+    {
+        WarningBackend backend;
+        backend.connected = false;
+        mr::AppController app(&backend, nullptr);
+        app.setServiceNoticeDelayForTest(30);
+        auto window = std::make_unique<QWindow>();
+        int deliveries = 0;
+        WarningTray tray(&app, deliveries, window.get());
+        window.reset();
+        tray.showWindow();
+        QTRY_COMPARE(deliveries, 1);
+    }
+
     void trayAnnouncesRecoveryOnceAfterAWarning()
     {
         WarningBackend backend;
@@ -354,6 +372,71 @@ private Q_SLOTS:
         app.recording()->refresh();
         QCoreApplication::processEvents();
         QCOMPARE(notifications.count(), 0);
+    }
+
+    void aWindowCloseDuringAnUnconfirmedNetworkSaveWarnsInsteadOfQuitting_data()
+    {
+        QTest::addColumn<bool>("timeout");
+        QTest::newRow("refused") << false;
+        QTest::newRow("timeout") << true;
+    }
+
+    void aWindowCloseDuringAnUnconfirmedNetworkSaveWarnsInsteadOfQuitting()
+    {
+        QFETCH(bool, timeout);
+        RecordingBackend backend;
+        backend.holdWrites = true;
+        mr::AppController app(&backend, nullptr);
+        QWindow window;
+        mr::TrayController tray(&app, nullptr, &window);
+        window.showMinimized();
+        QTRY_COMPARE(window.windowState(), Qt::WindowMinimized);
+        app.updateCaptureSetting("shared_calibration_enabled", false);
+        QCOMPARE(backend.heldWrites.size(), 1);
+        QCloseEvent close;
+        QCoreApplication::sendEvent(&window, &close);
+        QVERIFY(!close.isAccepted());
+        QVERIFY(!mr::TrayController::quitRequested());
+        if (!timeout)
+            backend.heldWrites.first()->fail("ERR_TEST", "save failed");
+        QTRY_VERIFY_WITH_TIMEOUT(app.toastMessage().contains(QStringLiteral("再次退出")), 4000);
+        QVERIFY(window.isVisible());
+        QVERIFY(window.windowState() != Qt::WindowMinimized);
+        QVERIFY(!mr::TrayController::quitRequested());
+        if (timeout) {
+            // The first request still hangs. A new switch gets its own wait
+            // instead of inheriting the previous permission to exit.
+            app.updateCaptureSetting("update_check_enabled", false);
+            QCOMPARE(backend.heldWrites.size(), 2);
+            QCloseEvent nextClose;
+            QCoreApplication::sendEvent(&window, &nextClose);
+            QVERIFY(!nextClose.isAccepted());
+            QVERIFY(!mr::TrayController::quitRequested());
+            backend.completeWrite(0);
+            QVERIFY(!mr::TrayController::quitRequested());
+            backend.heldWrites.at(1)->fail("ERR_TEST", "second save failed");
+            QVERIFY(!mr::TrayController::quitRequested());
+        }
+    }
+
+    // Last: a successful orderly exit sets the process-wide quit flag.
+    void aWindowCloseWaitsForBothNetworkSavesEvenWithoutATray()
+    {
+        RecordingBackend backend;
+        backend.holdWrites = true;
+        mr::AppController app(&backend, nullptr);
+        QWindow window;
+        mr::TrayController tray(&app, nullptr, &window);
+        app.updateCaptureSetting("shared_calibration_enabled", false);
+        app.updateCaptureSetting("update_check_enabled", false);
+        QCOMPARE(backend.heldWrites.size(), 2);
+        QCloseEvent close;
+        QCoreApplication::sendEvent(&window, &close);
+        QVERIFY(!close.isAccepted());
+        backend.completeWrite(0);
+        QVERIFY(!mr::TrayController::quitRequested());
+        backend.completeWrite(1);
+        QVERIFY(mr::TrayController::quitRequested());
     }
 };
 

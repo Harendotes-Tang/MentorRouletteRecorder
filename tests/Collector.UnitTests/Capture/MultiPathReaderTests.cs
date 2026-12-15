@@ -170,7 +170,7 @@ public sealed class MultiPathReaderTests
         var index = 0;
         var initializeCalls = 0;
         var multiplexed = new MultiplexedNpcapPacketReader(Options(), _ => readers[index++]);
-        using var monitor = new FirstPacketMonitor(Options(), (_, _, _, _) => { }, _ => { }, multiplexed,
+        using var monitor = new FirstPacketMonitor(Options(), (_, _, _, _) => { }, (_, _) => { }, multiplexed,
             () => Array.Empty<Machina.Infrastructure.TCPConnection>(), () =>
             {
                 Interlocked.Increment(ref initializeCalls);
@@ -196,7 +196,7 @@ public sealed class MultiPathReaderTests
         var readers = new[] { new Reader(101), new Reader(1), new Reader(0) };
         var index = 0;
         var multiplexed = new MultiplexedNpcapPacketReader(Options(), _ => readers[index++]);
-        var monitor = new FirstPacketMonitor(Options(), (_, _, _, _) => { }, _ => { }, multiplexed,
+        var monitor = new FirstPacketMonitor(Options(), (_, _, _, _) => { }, (_, _) => { }, multiplexed,
             () => Array.Empty<Machina.Infrastructure.TCPConnection>(), () => { }, TimeSpan.FromMilliseconds(100));
         try
         {
@@ -298,7 +298,7 @@ public sealed class MultiPathReaderTests
             LocalPort = 50000, RemotePort = 55006, ProcessId = 42,
         };
         var multiplexed = new MultiplexedNpcapPacketReader(Options(), binding => readers[binding.AdapterId]);
-        using var monitor = new FirstPacketMonitor(Options(), (_, _, _, _) => { }, _ => { }, multiplexed,
+        using var monitor = new FirstPacketMonitor(Options(), (_, _, _, _) => { }, (_, _) => { }, multiplexed,
             () => new[] { game }, () => { });
 
         monitor.Prepare();
@@ -333,7 +333,7 @@ public sealed class MultiPathReaderTests
         };
         using var faulted = new ManualResetEventSlim();
         var multiplexed = new MultiplexedNpcapPacketReader(Options(), binding => readers[binding.AdapterId]);
-        using var monitor = new FirstPacketMonitor(Options(), (_, _, _, _) => { }, _ => faulted.Set(), multiplexed,
+        using var monitor = new FirstPacketMonitor(Options(), (_, _, _, _) => { }, (_, _) => faulted.Set(), multiplexed,
             () => new[] { game }, () => { });
 
         monitor.Prepare();
@@ -446,7 +446,7 @@ public sealed class MultiPathReaderTests
             LocalPort = 50000, RemotePort = 55006, ProcessId = 42,
         };
         var multiplexed = new MultiplexedNpcapPacketReader(WiredAndWiFiOptions(), binding => readers[binding.AdapterId]);
-        using var monitor = new FirstPacketMonitor(WiredAndWiFiOptions(), (_, _, _, _) => { }, _ => { }, multiplexed,
+        using var monitor = new FirstPacketMonitor(WiredAndWiFiOptions(), (_, _, _, _) => { }, (_, _) => { }, multiplexed,
             () => new[] { game }, () => { });
         Assert.Null(monitor.ExtendPaths(new[] { Tunnel() }));
 

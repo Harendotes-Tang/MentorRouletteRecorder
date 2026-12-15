@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using MentorRecorder.Collector.Contracts.Errors;
 using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Domain;
@@ -7,6 +8,42 @@ namespace MentorRecorder.Collector.Protocol.Sharing;
 // SharedCalibrationSession, continued: the player's own refusal of shared calibration for a build.
 internal sealed partial class SharedCalibrationSession
 {
+    // Only this process can relate the opaque confirmation token to a damaged file.
+    private (Region Region, string Build, string Fingerprint, string Token)? _recovery;
+
+    private string? RecoveryToken()
+    {
+        // Do not disturb a shared profile in use or an outstanding read, download or bind.
+        if (!_stopped && _pending == 0 && _fetch is null && _binding is null && _bound is null &&
+            RefusalScope() is { } scope && SharedCalibrationIndex.IsBuild(scope.Build) &&
+            (_unsavedRejections.Contains(scope) || UserRejection(scope.Region, scope.Build) is null) &&
+            Attempt(() => _services.SharedCalibrations.RecoveryFingerprint(scope.Region, scope.Build)) is { } fingerprint)
+        {
+            if (_recovery is { } previous && (previous.Region, previous.Build) == scope && previous.Fingerprint == fingerprint)
+                return previous.Token;
+            var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+            _recovery = (scope.Region, scope.Build, fingerprint, token);
+            return token;
+        }
+        _recovery = null;
+        return null;
+    }
+
+    /// <summary>Consume the confirmation for exactly the file the user saw. Never start a fetch.</summary>
+    public SharedCheckAnswer RecoverState(Region region, string build, string token)
+    {
+        if (RecoveryToken() != token || _recovery is not { } offer ||
+            offer.Region != region || offer.Build != build ||
+            Attempt(() => _services.SharedCalibrations.RecoverState(region, build, offer.Fingerprint, _clock.UtcNow)) is not { } backup)
+            throw new CollectorException(ErrorCodes.CalibrationNotReady, CollectorTexts.SharingCheckResetFailed(), retryable: true);
+
+        _recovery = null;
+        _unsavedRejections.Remove((region, build));
+        ApplyUserRejection(region, build);
+        _host.SharedStateRebuilt(backup);
+        return new SharedCheckAnswer(SharedCheckOutcome.Reset);
+    }
+
     /// <summary>
     /// 不用共享的，我自己校准. Cancels a download, drops every candidate, remembers the refusal for the region and
     /// build in the store - apart from the contradiction records - and withdraws the shared profile in force, if
@@ -27,6 +64,15 @@ internal sealed partial class SharedCalibrationSession
         if (saved) _unsavedRejections.Remove(target);
         else _unsavedRejections.Add(target);
 
+        var result = ApplyUserRejection(target.Region, target.Build);
+        if (!saved)
+            throw new CollectorException(ErrorCodes.CalibrationNotReady, CollectorTexts.SharingRejectionWriteFailed(),
+                retryable: true);
+        return result;
+    }
+
+    private SharedRejectResult ApplyUserRejection(Region region, string build)
+    {
         CancelFetch();
         var dropped = _candidates.Count;
         foreach (var candidate in _candidates.ToArray())
@@ -35,7 +81,7 @@ internal sealed partial class SharedCalibrationSession
         }
 
         _binding = null;
-        _userRejection = (target.Region, target.Build, true);
+        _userRejection = (region, build, true);
         var withdrawn = _bound?.ProfileId;
         if (_bound is not null)
         {
@@ -47,10 +93,6 @@ internal sealed partial class SharedCalibrationSession
         }
 
         _host.SharedCalibrationChanged();
-        if (!saved)
-            throw new CollectorException(ErrorCodes.CalibrationNotReady, CollectorTexts.SharingRejectionWriteFailed(),
-                retryable: true);
-
         return new SharedRejectResult(withdrawn, dropped);
     }
 

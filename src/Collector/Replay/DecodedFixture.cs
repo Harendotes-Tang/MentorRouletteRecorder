@@ -107,7 +107,7 @@ public static class DecodedFixtureLoader
                 "a decoded fixture must declare synthetic: true; real captures never enter the test tree");
         }
 
-        if (document.CaptureSessionId is { } sessionId && !Guid.TryParseExact(sessionId, "D", out _))
+        if (document.CaptureSessionId is { } sessionId && !Domain.WireUuid.IsValid(sessionId))
         {
             throw new InvalidDataException("decoded fixture capture_session_id is not a UUID");
         }

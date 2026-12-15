@@ -25,8 +25,12 @@ data/duties/
 |---|---|---|---|
 | `cn.2026-09-04.json` | CN | 857 | XIVAPI v2 + ffxiv-datamining-cn |
 | `global.2026-09-04.json` | GLOBAL | 857 | XIVAPI v2 |
-| `tc.2026-10-24.json` | TC | 782 | 固定提交的 ffxiv-datamining-tc 原生行 |
+| `tc.2026-12-14.json` | TC | 799 | 繁中客户端 `2026.11.05.0000.0000` 原生行 |
+| `tc.2026-10-24.json` | TC | 782 | 繁中客户端 `2026.09.14.0000.0000` 原生行（历史回退） |
 | `cn.sample.json` | CN | 4 启用 | 合成样例，`sample: true` |
+
+新版繁中表新增 18 个编号。采集服务和桌面端从旧表补回新版缺少的「幻 朱雀征魂戰」（1029），
+合计可查询 800 个编号。历史副本仍可补录，不代表当前可排队。
 
 这些文件均由 `src/Collector/MentorRecorder.Collector.csproj` 以**内嵌资源**形式编入程序集
 （`data/duties/*.json` → `MentorRecorder.Collector.Data.Duties.<file>`）。

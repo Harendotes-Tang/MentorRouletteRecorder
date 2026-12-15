@@ -452,6 +452,96 @@ private Q_SLOTS:
         QCOMPARE(library.runs()->total(), 1);
     }
 
+    // A half-picked mouse range and a range typed the wrong way round are not queried: the
+    // list keeps its last answer, the field turns red, and no 「清空选择后再应用新筛选？」 asks
+    // about a filter the player has not finished, as on the history page (review 2026-12-14, #11).
+    void unfinishedOrInvertedDateRangeKeepsTheAppliedFilter() {
+        QueryBackend backend;
+        mr::ReflectionLibraryController library(&backend);
+        LibraryPageScene scene;
+        QVERIFY2(scene.create(library, kSearchPageQml), qPrintable(scene.errors));
+        QObject *page = scene.root->findChild<QObject *>(QStringLiteral("page"));
+        QObject *range = scene.root->findChild<QObject *>(QStringLiteral("reflectionDateRange"));
+        QVERIFY(page && range);
+        library.setActive(true);
+        QTRY_VERIFY(!library.runs()->isLoading());
+        range->setProperty("startText", QStringLiteral("2026-09-01"));
+        range->setProperty("endText", QStringLiteral("2026-09-10"));
+        QVERIFY(QMetaObject::invokeMethod(page, "applyFilter"));
+        QCOMPARE(library.filter().value(QStringLiteral("history_from_day")).toString(), QStringLiteral("2026-09-01"));
+        QCOMPARE(library.filter().value(QStringLiteral("history_to_day")).toString(), QStringLiteral("2026-09-10"));
+        QTRY_VERIFY(!library.runs()->isLoading());
+        const QVariantMap applied = library.filter();
+
+        // The first day of a new mouse range: nothing is sent until the second.
+        range->setProperty("selectionPending", true);
+        range->setProperty("startText", QStringLiteral("2026-09-20"));
+        range->setProperty("endText", QString());
+        QVERIFY(QMetaObject::invokeMethod(page, "applyFilter"));
+        QCOMPARE(library.filter(), applied);
+
+        // With a selection, an inverted range asks nothing either: it is not a filter yet.
+        range->setProperty("selectionPending", false);
+        range->setProperty("startText", QStringLiteral("2026-09-01"));
+        range->setProperty("endText", QStringLiteral("2026-09-10"));
+        QVERIFY(range->property("valid").toBool());
+        library.setPageSelected(true);
+        QCOMPARE(library.selectedCount(), 1);
+        QSignalSpy confirm(&library, &mr::ReflectionLibraryController::filterChangeNeedsConfirmation);
+        range->setProperty("startText", QStringLiteral("2026-09-20"));
+        QVERIFY(!range->property("valid").toBool());
+        QVERIFY(QMetaObject::invokeMethod(page, "applyFilter"));
+        QCOMPARE(confirm.count(), 0);
+        QCOMPARE(library.filter(), applied);
+        // Nor does the debounce the edits started.
+        QTest::qWait(400);
+        QCOMPARE(confirm.count(), 0);
+        QCOMPARE(library.filter(), applied);
+    }
+
+    // 「导入记录 · 待补充」 follows the history page's rule: an imported record without
+    // import_metadata (an older Collector) is judged by its result and times, so the two pages
+    // mark the same records (review 2026-12-14, maintainability A).
+    void importedRecordsAwaitingDetailsAreMarkedAsInHistory() {
+        StoreBackend backend;
+        backend.add(QStringLiteral("legacy"), QStringLiteral("旧导入"));
+        backend.update(QStringLiteral("legacy"), QStringLiteral("source"), QStringLiteral("IMPORT"));
+        backend.update(QStringLiteral("legacy"), QStringLiteral("result"), QStringLiteral("UNKNOWN"));
+        backend.add(QStringLiteral("incomplete"), QStringLiteral("缺时间"));
+        backend.update(QStringLiteral("incomplete"), QStringLiteral("source"), QStringLiteral("IMPORT"));
+        backend.update(QStringLiteral("incomplete"), QStringLiteral("import_metadata"),
+                       QJsonObject{{QStringLiteral("incomplete"), true}});
+        backend.add(QStringLiteral("complete"), QStringLiteral("已补全"));
+        backend.update(QStringLiteral("complete"), QStringLiteral("source"), QStringLiteral("IMPORT"));
+        backend.update(QStringLiteral("complete"), QStringLiteral("import_metadata"),
+                       QJsonObject{{QStringLiteral("incomplete"), false}});
+        backend.add(QStringLiteral("recorded"), QStringLiteral("自动记录"));
+        backend.update(QStringLiteral("recorded"), QStringLiteral("source"), QStringLiteral("AUTO_NETWORK"));
+        mr::ReflectionLibraryController library(&backend);
+        LibraryPageScene scene;
+        QVERIFY2(scene.create(library, kSearchPageQml), qPrintable(scene.errors));
+        auto *window = qobject_cast<QQuickWindow *>(scene.root.get());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        library.setActive(true);
+        QTRY_COMPARE(library.runs()->total(), 4);
+        // One line per entry: the legacy import and the one its metadata calls incomplete.
+        const auto marked = [window] {
+            int count = 0;
+            const auto visit = [&count](auto &&self, QQuickItem *item) -> void {
+                if (item->objectName() == QLatin1String("reflectionImportIncomplete") && item->isVisible())
+                    ++count;
+                const auto children = item->childItems();
+                for (auto *child : children)
+                    self(self, child);
+            };
+            visit(visit, window->contentItem());
+            return count;
+        };
+        QTRY_COMPARE(marked(), 2);
+        QTest::qWait(50);
+        QCOMPARE(marked(), 2);
+    }
+
     void realLibraryKeyboardSelectionAndFilterCancel_data() {
         QTest::addColumn<QSize>("size");
         QTest::addColumn<bool>("dark");

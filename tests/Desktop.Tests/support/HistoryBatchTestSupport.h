@@ -30,8 +30,9 @@ public:
     struct Call { QString type; QJsonObject payload; QString id; QPointer<mr::BackendReply> reply; };
     QList<Call> calls;
     mr::IpcClient *transport = nullptr;
+    bool online = true;
     QString backendName() const override { return QStringLiteral("controlled"); }
-    bool isConnected() const override { return true; }
+    bool isConnected() const override { return online; }
     mr::BackendReply *request(const QString &type, const QJsonObject &payload = {}) override {
         auto *reply = new mr::BackendReply(QString::number(calls.size()), type, this);
         calls.append({.type=type, .payload=payload, .id={}, .reply=reply});

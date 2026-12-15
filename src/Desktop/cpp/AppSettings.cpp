@@ -5,13 +5,16 @@
 
 #include <QCoreApplication>
 #include <QDate>
+#include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace {
 
@@ -106,11 +109,48 @@ AppSettings::AppSettings(const QString &iniPath, build::Flavour flavour, QObject
     , m_flavour(flavour)
 {
     QDir().mkpath(QFileInfo(iniPath).absolutePath());
+    // A file Qt could not read in full is copied aside before anything is written
+    // back over it: the next save keeps only what was read.
+    if (m_settings.status() == QSettings::FormatError) {
+        const QString unreadable = m_settings.fileName();
+        const QString copy = unreadable + QStringLiteral(".unreadable-")
+                             + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMddHHmmss"));
+        if (QFile::copy(unreadable, copy))
+            qWarning().noquote() << "settings file could not be read in full; kept a copy at" << copy;
+        else
+            qWarning().noquote() << "settings file could not be read in full, nor copied to" << copy;
+    }
     // A 显示时区 Qt does not know (an edited file, a zone retired from the
     // machine's database) is the system's, and is not kept as a choice.
     const QString zoneKey = QStringLiteral("general/displayTimeZone");
     if (m_settings.contains(zoneKey) && displayTimeZone().isEmpty())
         m_settings.remove(zoneKey);
+}
+
+void AppSettings::persist()
+{
+    // QSettings keeps the first error it met for the rest of the session and has no
+    // result per sync(). So a save failed when this sync() turned a clean status into
+    // AccessError, or when the file (before it exists, its folder) cannot be written.
+    // FormatError is about reading: a file that could not be read in full at start-up
+    // was copied aside then (constructor), and its saves still reach the disk.
+    // Not caught: a write refused while the file stays writable (another program
+    // holding it, say) once QSettings already holds an error from earlier.
+    const QSettings::Status before = m_settings.status();
+    m_settings.sync();
+    const bool refusedNow = before == QSettings::NoError && m_settings.status() == QSettings::AccessError;
+    const QFileInfo file(m_settings.fileName());
+    const bool writable = file.exists() ? file.isWritable() : QFileInfo(file.absolutePath()).isWritable();
+    if (!refusedNow && writable) {
+        m_saveFailureReported = false;
+        return;
+    }
+    // Said once while it lasts; a save that gets through makes the next failure news again.
+    if (std::exchange(m_saveFailureReported, true))
+        return;
+    qWarning().noquote() << "settings could not be saved to" << m_settings.fileName()
+                         << "status" << static_cast<int>(m_settings.status()) << "writable" << writable;
+    Q_EMIT saveFailed();
 }
 
 bool AppSettings::hasRawOption(const QStringList &arguments, const QString &name)
@@ -342,7 +382,7 @@ void AppSettings::setShareGameIdentity(const QString &identity)
     if (shareGameIdentity() == trimmed)
         return;
     m_settings.setValue(QStringLiteral("share/game_identity"), trimmed);
-    m_settings.sync();
+    persist();
     Q_EMIT sharingChanged();
 }
 
@@ -374,7 +414,7 @@ QString AppSettings::releaseNotesSeenVersion() const
 void AppSettings::setReleaseNotesSeenVersion(const QString &version)
 {
     m_settings.setValue(QStringLiteral("ui/release_notes_seen_version"), version);
-    m_settings.sync();
+    persist();
 }
 
 void AppSettings::setFirstRunCompleted(bool completed)
@@ -887,6 +927,21 @@ void AppSettings::setDismissedUpdateVersion(const QString &version)
     m_settings.setValue(QStringLiteral("ui/update_dismissed_version"), version);
 }
 
+QDateTime AppSettings::securityReminderAt(const QString &version) const
+{
+    const auto reminder = m_settings.value(QStringLiteral("ui/security_update_reminder")).toMap();
+    return reminder.value(QStringLiteral("version")).toString() == version
+               ? reminder.value(QStringLiteral("at_utc")).toDateTime() : QDateTime();
+}
+
+void AppSettings::setSecurityReminderAt(const QString &version, const QDateTime &atUtc)
+{
+    m_settings.setValue(QStringLiteral("ui/security_update_reminder"),
+                        QVariantMap{{QStringLiteral("version"), version},
+                                    {QStringLiteral("at_utc"), atUtc.toUTC()}});
+    persist();
+}
+
 // ---------------------------------------------------------------------------
 // Raw access
 // ---------------------------------------------------------------------------
@@ -918,7 +973,7 @@ void AppSettings::setCandidateRoundFinishDraft(const QVariantMap &draft)
         m_settings.remove(key);
     else
         m_settings.setValue(key, draft);
-    m_settings.sync();
+    persist();
 }
 
 void AppSettings::setValue(const QString &key, const QVariant &value)

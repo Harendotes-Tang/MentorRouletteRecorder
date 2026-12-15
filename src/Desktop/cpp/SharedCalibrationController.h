@@ -19,6 +19,7 @@
 // sentence built here.
 // ---------------------------------------------------------------------------
 
+#include <QJsonObject>
 #include <QObject>
 #include <QPointer>
 #include <QQmlEngine>
@@ -39,7 +40,7 @@ class SharedCalibrationController final : public QObject
     /// and then nothing that would send one of the five requests is offered.
     Q_PROPERTY(bool available READ available NOTIFY changed)
     /// What the card shows: none, disabled, fetching, unavailable,
-    /// none_for_build, verifying, consent, verified, rejected or user_rejected.
+    /// none_for_build, verifying, consent, verified, rejected, damaged or user_rejected.
     Q_PROPERTY(QString view READ view NOTIFY changed)
     /// The player-facing sentence for view, and the one that explains it.
     Q_PROPERTY(QString headline READ headline NOTIFY changed)
@@ -59,6 +60,9 @@ class SharedCalibrationController final : public QObject
     Q_PROPERTY(bool rejectionNeedsSaving READ rejectionNeedsSaving NOTIFY changed)
     /// Which of the card's buttons make sense right now.
     Q_PROPERTY(bool canCheck READ canCheck NOTIFY changed)
+    /// Opaque UI generation, zero for a healthy or unavailable state. The file token stays in C++.
+    Q_PROPERTY(quint32 recoveryRevision READ recoveryRevision NOTIFY changed)
+    Q_PROPERTY(QString recoveryTarget READ recoveryTarget NOTIFY changed)
     Q_PROPERTY(bool canImport READ canImport NOTIFY changed)
     Q_PROPERTY(bool canReject READ canReject NOTIFY changed)
     Q_PROPERTY(bool canShare READ canShare NOTIFY changed)
@@ -100,6 +104,8 @@ public:
     bool userRejected() const { return m_inputs.userRejected; }
     bool rejectionNeedsSaving() const { return m_inputs.rejectionNeedsSaving; }
     bool canCheck() const;
+    quint32 recoveryRevision() const { return m_inputs.recovery.isEmpty() ? 0 : m_recoveryRevision; }
+    QString recoveryTarget() const;
     bool canImport() const;
     bool canReject() const;
     bool canShare() const;
@@ -124,6 +130,8 @@ public Q_SLOTS:
     void refreshFromCaptureStatus(const QVariantMap &capture);
     /// 立即检查.
     void checkNow();
+    /// Confirm the backup and local reset offered by this exact status snapshot.
+    void resetDamagedState(quint32 revision);
     /// 分享给其他玩家: GetCalibrationShareCode, then clipboard and browser.
     void share();
     /// 导入校准码. Surrounding whitespace is dropped; empty text is never sent.
@@ -161,6 +169,7 @@ private:
         QString gate;
         QString phase;
         QString lastFetchStatus;
+        QJsonObject recovery;
         QString calibrationState = QStringLiteral("IDLE");
         QString profileOrigin;
         QString profileStatus;
@@ -182,6 +191,7 @@ private:
     UrlOpener m_openUrl;
     ClipboardWriter m_copy;
     Inputs m_inputs;
+    quint32 m_recoveryRevision = 0;
     bool m_busy = false;
 };
 

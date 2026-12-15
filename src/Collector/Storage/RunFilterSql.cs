@@ -17,7 +17,10 @@ namespace MentorRecorder.Collector.Storage;
 /// </summary>
 public static class RunFilterSql
 {
-    /// <summary>Only explicit local provenance identifies historical imports.</summary>
+    /// <summary>
+    /// Only explicit local provenance identifies historical imports: the SQL form of
+    /// <see cref="MentorRun.IsImportedHistory"/>. Change the two together.
+    /// </summary>
     public const string ImportedHistoryPredicate = "(source = 'IMPORT' OR " +
         "EXISTS (SELECT 1 FROM run_import_metadata im WHERE im.run_id = mentor_runs.run_id) OR " +
         "EXISTS (SELECT 1 FROM run_revisions ir WHERE ir.run_id = mentor_runs.run_id " +

@@ -58,11 +58,17 @@ ScreenshotImportBatch ScreenshotImportStaging::project(const QVariantList &recog
                 evidence.insert(key, row.take(key));
         }
         const int jobCandidate = evidence.value(QStringLiteral("job_candidate_id")).toInt();
-        const bool eligible = eligibleJobs.contains(jobCandidate);
-        evidence.insert(QStringLiteral("job_candidate_pending"), eligible);
+        const bool eligible = jobCandidate > 0 && eligibleJobs.contains(jobCandidate);
+        // The recognizer only returns job_id when its own acceptance checks pass.
+        // A rounded confidence alone loses the margin and feature-distance checks.
+        const bool accepted = row.value(QStringLiteral("job_id")).toInt() == jobCandidate;
+        evidence.insert(QStringLiteral("job_candidate_pending"), eligible && !accepted);
         if (eligible) {
             row.insert(QStringLiteral("job_id"), jobCandidate);
             row.insert(QStringLiteral("job_name"), evidence.value(QStringLiteral("job_candidate_name")));
+        } else {
+            row.remove(QStringLiteral("job_id"));
+            row.remove(QStringLiteral("job_name"));
         }
         result.candidates.append(QJsonObject::fromVariantMap(row));
         result.evidence.append(evidence);

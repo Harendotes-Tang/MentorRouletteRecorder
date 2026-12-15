@@ -1,4 +1,5 @@
 using MentorRecorder.Collector.Capture;
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Domain.StateMachine;
@@ -596,6 +597,173 @@ public sealed class CrashRecoveryServiceTests
         Assert.Equal(deleted.Revision, after.Revision);
     }
 
+    /// <summary>
+    /// Review 2026-12-14 item 7. A player's correction whose audit row cannot be read used to throw out of
+    /// <see cref="CollectorHost.Open"/> on every launch. Such a correction now protects every field: recovery
+    /// overwrites nothing the player may have decided, puts the run on the review list and does not come back.
+    /// </summary>
+    [Fact]
+    public void AnUnreadableCorrectionNeitherStopsTheStartNorLetsRecoveryOverwriteTheRun()
+    {
+        using var fixture = new Fixture();
+        var before = fixture.Run;
+        fixture.AppendUnreadableCorrection();
+        using var logs = new TempDirectory();
+        using var logger = new RotatingFileLogger(logs.Path, fixture.Clock);
+
+        MentorRun recovered;
+        using (var first = fixture.Restart(60, logger))
+        {
+            // Every field is kept, and the log says for which run (review follow-up: once per run).
+            Assert.Single(File.ReadAllLines(logger.CurrentPath),
+                line => line.Contains("\"event\":\"manual_field_audit_unreadable\"", StringComparison.Ordinal)
+                    && line.Contains(fixture.RunId, StringComparison.Ordinal));
+            Assert.Equal(new[] { fixture.RunId }, first.Recovery.RecoveredRunIds);
+            recovered = first.Runs.Get(fixture.RunId)!;
+            Assert.Equal(
+                (before.Result, before.EnteredAtUtc, before.EndedAtUtc, before.DurationMs, before.DetectionConfidence),
+                (recovered.Result, recovered.EnteredAtUtc, recovered.EndedAtUtc, recovered.DurationMs, recovered.DetectionConfidence));
+            Assert.True(recovered.PendingReview);
+            AssertOneRestartMarker(first, fixture.RunId);
+        }
+
+        using var second = fixture.Restart(180);
+        Assert.Equal(0, second.Recovery.RecoveredCount);
+        Assert.Equal(recovered, second.Runs.Get(fixture.RunId));
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 7. A run whose repair fails is left as it was and logged; the other runs are still
+    /// recovered, and the next launch tries the failed one again.
+    /// </summary>
+    [Fact]
+    public void ARunWhoseRecoveryFailsIsSkippedAndLoggedWhileTheOthersAreRecovered()
+    {
+        using var fixture = new Fixture();
+        var other = fixture.OpenAnotherRun();
+        fixture.RefuseUpdatesOf(fixture.RunId);
+        using var logs = new TempDirectory();
+        using var logger = new RotatingFileLogger(logs.Path, fixture.Clock);
+
+        using var host = fixture.Restart(60, logger);
+
+        Assert.Equal(new[] { other }, host.Recovery.RecoveredRunIds);
+        Assert.Equal(RunResult.Interrupted, host.Runs.Get(other)!.Result);
+        var skipped = host.Runs.Get(fixture.RunId)!;
+        Assert.Null(skipped.EndedAtUtc);
+        Assert.False(skipped.PendingReview);
+        Assert.DoesNotContain(host.Events.ListForRun(fixture.RunId), item => item.EventType == CrashRecoveryService.EventType);
+        Assert.Single(File.ReadAllLines(logger.CurrentPath),
+            line => line.Contains("\"event\":\"crash_recovery_run_failed\"", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 7, follow-up. A savepoint that can no longer be rolled back - SQLite has already rolled the
+    /// whole transaction back, as it does on SQLITE_FULL or an I/O error - must not hide why the run failed: both are
+    /// logged, and the run's own failure is what the pass reports.
+    /// </summary>
+    [Fact]
+    public void ARollbackThatFailsDoesNotHideWhyTheRunFailed()
+    {
+        using var database = new TestDatabase();
+        using var logs = new TempDirectory();
+        using var logger = new RotatingFileLogger(logs.Path, database.Clock);
+        var failure = new System.Text.Json.JsonException("unreadable change list");
+
+        var thrown = Assert.Throws<System.Text.Json.JsonException>(() => database.Database.RunInTransaction(tx =>
+            CrashRecoveryService.RepairOne(tx, NewId(), logger, () =>
+            {
+                tx.Rollback();
+                throw failure;
+            })));
+
+        Assert.Same(failure, thrown);
+        var lines = File.ReadAllLines(logger.CurrentPath);
+        Assert.Single(lines, line => line.Contains("\"event\":\"crash_recovery_run_failed\"", StringComparison.Ordinal));
+        Assert.Single(lines, line => line.Contains("\"event\":\"crash_recovery_rollback_failed\"", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 7. When the recovery pass as a whole fails, the Collector still starts, as it does
+    /// when the corrected-flag maintenance next to it fails, and the next launch tries again.
+    /// </summary>
+    [Fact]
+    public void ARecoveryPassThatFailsAsAWholeDoesNotStopTheStart()
+    {
+        using var fixture = new Fixture();
+        fixture.RefuseSessionUpdates();
+        using var logs = new TempDirectory();
+        using var logger = new RotatingFileLogger(logs.Path, fixture.Clock);
+
+        using var host = fixture.Restart(60, logger);
+
+        Assert.Equal(0, host.Recovery.RecoveredCount);
+        Assert.Null(host.Runs.Get(fixture.RunId)!.EndedAtUtc);
+        Assert.Single(File.ReadAllLines(logger.CurrentPath),
+            line => line.Contains("\"event\":\"crash_recovery_failed\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnUnreadableTimestampIsIsolatedBeforeTheOtherRunIsRecovered()
+    {
+        using var fixture = new Fixture();
+        var other = fixture.OpenAnotherRun();
+        fixture.DamageTimestamp();
+        using var logs = new TempDirectory();
+        using var logger = new RotatingFileLogger(logs.Path, fixture.Clock);
+
+        using var host = fixture.Restart(60, logger);
+
+        Assert.Equal(new[] { other }, host.Recovery.RecoveredRunIds);
+        Assert.Equal(RunResult.Interrupted, host.Runs.Get(other)!.Result);
+        AssertOneRestartMarker(host, other);
+        using var check = host.Database.CreateCommand();
+        check.CommandText = "SELECT updated_at_utc FROM mentor_runs WHERE run_id=$id AND ended_at_utc IS NULL;";
+        check.Parameters.AddWithValue("$id", fixture.RunId);
+        Assert.Equal("bad", check.ExecuteScalar());
+        Assert.DoesNotContain(host.Events.ListForRun(fixture.RunId), item => item.EventType == CrashRecoveryService.EventType);
+        Assert.Single(File.ReadAllLines(logger.CurrentPath),
+            line => line.Contains("\"event\":\"crash_recovery_run_failed\"", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RestoringAfterRestartFlagsAnUnfinishedRunDeletedDuringCapture(bool batch)
+    {
+        using var fixture = new Fixture();
+        var before = fixture.Run;
+        Assert.True(RunMutationRules.ReadsAsInFlight(before));
+        var deleted = fixture.Service.SoftDeleteRun(new RunReasonCommand(
+            NewId(), before.RunId, before.Revision, "录制中误删")).Run!;
+
+        using var host = fixture.Restart(60);
+        Assert.Equal(0, host.Recovery.RecoveredCount);
+        if (batch)
+            host.Mutations.BatchMutateRuns(new BatchMutateRunsCommand(
+                NewId(), "restore", [new BatchRunTarget(deleted.RunId, deleted.Revision)], "恢复误删记录"));
+        else
+            host.Mutations.RestoreRun(new RunReasonCommand(NewId(), deleted.RunId, deleted.Revision, "恢复误删记录"));
+
+        var restored = host.Runs.Get(before.RunId)!;
+        Assert.False(restored.SoftDeleted);
+        Assert.True(restored.PendingReview);
+        Assert.Equal(RunResult.Unknown, restored.Result);
+        Assert.Null(restored.EndedAtUtc);
+        Assert.False(RunMutationRules.ReadsAsInFlight(restored));
+    }
+
+    [Fact]
+    public void RestoringBeforeTheRecordingEndsKeepsItInFlight()
+    {
+        using var fixture = new Fixture();
+        var deleted = fixture.Service.SoftDeleteRun(new RunReasonCommand(
+            NewId(), fixture.RunId, fixture.Run.Revision, "录制中误删")).Run!;
+        var restored = fixture.Service.RestoreRun(new RunReasonCommand(
+            NewId(), deleted.RunId, deleted.Revision, "恢复误删记录")).Run!;
+        Assert.True(RunMutationRules.ReadsAsInFlight(restored));
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly TestDatabase _database = new();
@@ -699,11 +867,58 @@ public sealed class CrashRecoveryServiceTests
                 NewId(), RunId, current.Revision, "人工核对后更正", changes)).Run!;
         }
 
-        public CollectorHost Restart(int seconds)
+        public TestClock Clock => _database.Clock;
+
+        public void DamageTimestamp() => Execute(
+            "UPDATE mentor_runs SET updated_at_utc = 'bad' WHERE run_id = $id;", ("$id", RunId));
+
+        /// <summary>Another run, matched and entered under a capture session of its own.</summary>
+        public string OpenAnotherRun()
+        {
+            var live = new LiveRunTestBed(_database,
+                ProfileBinding.Live("review", Region.Cn, ProfileStatus.Verified, 42, false));
+            var runId = live.Pop(contentId: null);
+            live.Enter(contentId: null, territoryId: null, isDutyInstance: true);
+            return runId;
+        }
+
+        /// <summary>A correction in the player's name whose stored change list is not JSON.</summary>
+        public void AppendUnreadableCorrection() => Execute("""
+            UPDATE mentor_runs SET revision = revision + 1 WHERE run_id = $run_id;
+            INSERT INTO run_revisions(revision_id, run_id, revision, changed_at_utc, change_kind, actor, reason, changes_json)
+            SELECT $revision_id, run_id, revision, updated_at_utc, 'CORRECT', 'USER', '人工核对后更正', '[{"field":'
+            FROM mentor_runs WHERE run_id = $run_id;
+            """, ("$run_id", RunId), ("$revision_id", NewId()));
+
+        /// <summary>Makes every write to <paramref name="runId"/> fail, as a damaged row would.</summary>
+        public void RefuseUpdatesOf(string runId) => Execute($"""
+            CREATE TRIGGER test_refuse_run_update BEFORE UPDATE ON mentor_runs WHEN OLD.run_id = '{runId}'
+            BEGIN SELECT RAISE(ABORT, 'test: this row cannot be written'); END;
+            """);
+
+        /// <summary>Makes closing the capture sessions fail, which fails the recovery pass as a whole.</summary>
+        public void RefuseSessionUpdates() => Execute("""
+            CREATE TRIGGER test_refuse_session_update BEFORE UPDATE ON capture_sessions
+            BEGIN SELECT RAISE(ABORT, 'test: sessions cannot be closed'); END;
+            """);
+
+        public CollectorHost Restart(int seconds, RotatingFileLogger? logger = null)
         {
             _database.Database.Dispose();
             _database.Clock.UtcNow = Start.AddSeconds(seconds);
-            return CollectorHost.Open(_database.Path, _database.Clock, new CaptureServices());
+            return CollectorHost.Open(_database.Path, _database.Clock, new CaptureServices(), logger);
+        }
+
+        private void Execute(string sql, params (string Name, string Value)[] parameters)
+        {
+            using var command = _database.Database.CreateCommand();
+            command.CommandText = sql;
+            foreach (var (name, value) in parameters)
+            {
+                command.Parameters.AddWithValue(name, value);
+            }
+
+            command.ExecuteNonQuery();
         }
 
         public void Dispose() => _database.Dispose();

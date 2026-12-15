@@ -33,6 +33,7 @@
   <ItemGroup>
     <!-- Shared with the unit tests: keeps every run out of the real data folder. -->
     <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\Collector.UnitTests\TestSupport\FileSystemLinks.cs" Link="TestSupport\FileSystemLinks.cs" />
   </ItemGroup>
 
   <ItemGroup>

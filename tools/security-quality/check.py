@@ -48,7 +48,8 @@ def run(command: list[str], root: Path, timeout: int = 300) -> subprocess.Comple
                                       encoding="utf-8", errors="replace", timeout=timeout + 30, check=False,
                                       env=environment)
             if response.returncode:
-                raise GateError("Bounded process dispatcher failed")
+                # The dispatcher prints one short reason, e.g. the output limit; never the child's output.
+                raise GateError("Bounded process dispatcher failed: " + response.stderr.strip()[-500:])
             payload = json.loads(response.stdout)
             if not isinstance(payload, dict) or type(payload.get("ExitCode")) is not int or type(payload.get("TimedOut")) is not bool or not isinstance(payload.get("Stdout"), str) or not isinstance(payload.get("Stderr"), str):
                 raise GateError("Bounded process dispatcher returned an invalid result")

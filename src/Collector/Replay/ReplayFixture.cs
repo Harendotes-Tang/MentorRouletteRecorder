@@ -104,7 +104,7 @@ public static class ReplayFixtureLoader
             throw new InvalidDataException("a fixture may not declare a VERIFIED protocol profile");
         }
 
-        if (!Guid.TryParseExact(document.Session.CaptureSessionId, "D", out _) ||
+        if (!Domain.WireUuid.IsValid(document.Session.CaptureSessionId) ||
             !UtcTimestamp.TryParse(document.Session.StartedAtUtc, out _))
         {
             throw new InvalidDataException("fixture session id or timestamp is invalid");

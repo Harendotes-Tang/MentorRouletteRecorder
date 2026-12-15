@@ -16,6 +16,7 @@
 #include "BuildFlavour.h"
 
 #include <QObject>
+#include <QDateTime>
 #include <QSettings>
 #include <QString>
 #include <QRect>
@@ -300,6 +301,10 @@ public:
     QString dismissedUpdateVersion() const;
     void setDismissedUpdateVersion(const QString &version);
 
+    /// UTC deadline for the last deferred security fix. Invalid for any other fix.
+    QDateTime securityReminderAt(const QString &version) const;
+    void setSecurityReminderAt(const QString &version, const QDateTime &atUtc);
+
     /// 已关闭更新说明的最高完整版本；空表示尚未读过。与忽略待下载版本互相独立。
     QString releaseNotesSeenVersion() const;
     /// 同步写入本地 INI；调用方负责仅在关闭说明时保存更高版本。
@@ -323,8 +328,15 @@ Q_SIGNALS:
     void dataChanged();
     void dungeonChartsChanged();
     void dutyCommunityViewChanged();
+    /// A save written out at once (sync()) did not reach the disk: the value holds
+    /// for this session only. Said once while saves keep failing, and again for a
+    /// failure after a save got through.
+    void saveFailed();
 
 private:
+    /// sync() for a save that must not wait for the exit, and \ref saveFailed when it
+    /// did not reach the disk.
+    void persist();
     /// tts/<leaf> for 简体中文, tts/<language>/<leaf> otherwise.
     QString ttsKey(const char *leaf) const;
     QString templateValue(const char *leaf) const;
@@ -340,6 +352,8 @@ private:
     QString m_speechLanguage = QStringLiteral("zh-CN");
     build::Flavour m_flavour = build::thisBuild();
     bool m_autostartRegistrationFailed = false;
+    /// saveFailed has been said for the failure going on now (persist()).
+    bool m_saveFailureReported = false;
 };
 
 /// Read the persisted UI scale before QApplication exists, so the value can be

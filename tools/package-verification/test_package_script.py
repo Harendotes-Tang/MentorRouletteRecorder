@@ -635,36 +635,54 @@ $block = $verifyBlock[0].Extent
             with self.subTest(call=call["name"], target=target):
                 self.assertIn(target, call["text"])
 
+    def test_stable_preflight_requires_the_last_published_attachment(self):
+        git("tag", "v9.9.8", cwd=self.repository)
+        policy = self.repository / "scripts/release-update-policy.txt"
+        policy.write_text("1.10.1 ALL NORMAL\n9.9.8 ALL NORMAL\n9.9.9 ALL SECURITY\n", encoding="ascii")
+        errors = self.run_package_statements(rf"""
+$Version = '9.9.9'
+$RepoRoot = {ps_literal(self.repository)}
+$taggedPolicies = @{{ '9.9.8' = 'ALL NORMAL' }}
+$SkipVerify = $IsPrerelease = $false
+$PreviousUpdateMetadata = $null
+$preflight = [scriptblock]::Create((Get-StatementRange '^\$previousPublished\s*=' '^if \(\$previousPublished ' -Inclusive))
+@(foreach ($reusedVersionRefusal in $null, 'spent') {{
+    try {{ . $preflight; 'accepted' }} catch {{ $_.Exception.Message }}
+}}) | ConvertTo-Json -AsArray
+""")
+        self.assertIn("-PreviousUpdateMetadata", errors[0])
+        self.assertIn("-AllowReusedVersion", errors[1])
+
     def build_metadata(self, *, verify):
         metadata = self.directory / "BUILD-METADATA.json"
+        (self.repository / "scripts/release-update-policy.txt").write_text(
+            "1.10.1 ALL NORMAL\n9.9.8 ALL SECURITY\n9.9.9 TC NORMAL\n", encoding="ascii")
         self.run_package_statements(f"""
 $Version = '9.9.9'
-$IsPrerelease = $false
+$RepoRoot = {ps_literal(self.repository)}
+$taggedPolicies = @{{ '9.9.8' = 'ALL SECURITY' }}
+$SkipVerify = $IsPrerelease = $false
+. ([scriptblock]::Create((Get-Assignments @('$previousPublished', '$updatePolicy'))))
 $Configuration = 'Release'
 $sourceState = [ordered]@{{ Commit = ('a' * 40); Dirty = $false; Problem = $null }}
 $liveCaptureStatus = 'VERIFIED_POP_TO_EXIT'
-$sourceProfileStatus = 'VERIFIED'
-$packagedProfileStatus = 'VERIFIED'
+$sourceProfileStatus = $packagedProfileStatus = 'VERIFIED'
 $publicDistributionReady = $false
 $distributionBlockers = @()
-$qtGraphsContext = $null
-$qtPrivateRuntime = $null
+$qtGraphsContext = $qtPrivateRuntime = $null
 $Verify = [switch]${'true' if verify else 'false'}
 $BuildMetadataPath = {ps_literal(metadata)}
-$write = $ast.Find({{
-    param($node)
-    $node -is [Management.Automation.Language.PipelineAst] -and
-    $node.PipelineElements[-1] -is [Management.Automation.Language.CommandAst] -and
-    $node.PipelineElements[-1].Extent.Text -match '^Set-Content -LiteralPath \\$BuildMetadataPath'
-}}, $true)
-if (-not $write) {{ throw 'The BUILD-METADATA.json writer was not found' }}
-. ([scriptblock]::Create($write.Extent.Text))
+. ([scriptblock]::Create((Get-FunctionDefinitions @('Write-BuildMetadata'))))
+Write-BuildMetadata
 @{{}} | ConvertTo-Json -Compress
 """)
         return json.loads(metadata.read_text(encoding="utf-8-sig"))
 
     def test_build_metadata_says_whether_the_archive_was_unpacked_and_run(self):
-        self.assertIs(True, self.build_metadata(verify=True)["unpack_verified"])
+        metadata = self.build_metadata(verify=True)
+        self.assertIs(True, metadata["unpack_verified"])
+        self.assertEqual({"all": "9.9.8", "CN": "9.9.8", "TC": "9.9.9", "GLOBAL": "9.9.8",
+                          "security": "9.9.8"}, metadata["update_policy"])
         self.assertIs(False, self.build_metadata(verify=False)["unpack_verified"])
 
     def failed_archive_step(self, step):
@@ -675,6 +693,7 @@ if (-not $write) {{ throw 'The BUILD-METADATA.json writer was not found' }}
         deploy.write_text("exit " + ("17" if step == "deploy" else "0"), encoding="ascii")
         return self.run_package_statements(rf"""
 $StageDir = {ps_literal(stage)}
+$updatePolicy = $null
 $ZipPath = $StageDir + '.zip'
 $ZipHashPath = $ZipPath + '.sha256'
 $BuildMetadataPath = Join-Path $StageDir 'BUILD-METADATA.json'
@@ -885,7 +904,7 @@ Set-Content -LiteralPath $installer -Value 'stale installer'
 Set-Content -LiteralPath ($installer + '.sha256') -Value 'stale checksum'
 $refusal = $null
 try {{
-    . ([scriptblock]::Create((Get-StatementRange '^Assert-ReplaceAllowed\\b' '^New-Item -ItemType Directory -Path \\$StageDir')))
+    . ([scriptblock]::Create((Get-StatementRange '^\\$releaseAssets\\s*=' '^New-Item -ItemType Directory -Path \\$StageDir')))
 }}
 catch {{ $refusal = $_.Exception.Message }}
 [ordered]@{{
@@ -902,6 +921,19 @@ catch {{ $refusal = $_.Exception.Message }}
         outcome = self.replace_outputs(force=False)
         self.assertTrue(outcome["refused"])
         self.assertIn("MentorRecorder-9.9.9-setup.exe", outcome["message"])
+
+    def test_replace_channel_assets_never_discards_unrelated_files(self):
+        assets = self.directory / "artifacts" / "MentorRecorder-9.9.9-win-x64-updates"
+        assets.mkdir(parents=True)
+        for name in ("BUILD-METADATA.json", "UPDATE-METADATA.json", "unrelated.txt"):
+            (assets / name).write_bytes(b"original")
+        outcome = self.replace_outputs(force=True)
+        self.assertTrue(outcome["refused"])
+        self.assertIn("更新附件目录", outcome["message"])
+        self.assertEqual(b"original", (assets / "unrelated.txt").read_bytes())
+        (assets / "unrelated.txt").unlink()
+        self.assertFalse(self.replace_outputs(force=True)["refused"])
+        self.assertFalse(assets.exists())
 
     def test_force_removes_a_stale_installer_even_when_none_is_built(self):
         # -NoInstaller, or no ISCC on this machine: the installer step never runs, so the

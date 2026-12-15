@@ -21,6 +21,39 @@ public sealed class SharedCalibrationPipelineTests : IDisposable
 
     public void Dispose() => _bed.Dispose();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RebuildingAnUnreadableStateReportsSuccessOnlyAfterReplacement(bool blockReplacement)
+    {
+        _bed.Publish(_bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState));
+        var pipeline = await _bed.ReadyPipelineAsync();
+        var reported = new List<string?>();
+        pipeline.CalibrationFault += (name, reason, _) =>
+        {
+            if (name == "shared_state_rebuilt") reported.Add(reason);
+        };
+        // This pipeline already checked consent while the state was readable.
+        File.WriteAllText(_bed.StatePath, "{");
+        using var stateLock = blockReplacement ? _bed.HoldStateFile(FileShare.Read) : null;
+        Assert.Equal(SharedCheckOutcome.Started, pipeline.CheckSharedCalibrationNow());
+        await Bed.Idle(pipeline);
+
+        var backup = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(_bed.StatePath)!,
+            SharedCalibrationStore.StateFileName + SharedCalibrationStore.UnreadableSuffix + "*"));
+        Assert.Equal("{", File.ReadAllText(backup));
+        if (blockReplacement)
+        {
+            Assert.Equal("{", File.ReadAllText(_bed.StatePath));
+            Assert.Empty(reported);
+        }
+        else
+        {
+            Assert.NotNull(_bed.Store.LastFetch(Region.Cn, Bed.Build, Bed.TemplateSha));
+            Assert.Equal(Path.GetFileName(backup), Assert.Single(reported));
+        }
+    }
+
     [Fact]
     public async Task ADownloadedCodeVerifiesOnLiveTrafficAndRecordsInsideTheSameSession()
     {

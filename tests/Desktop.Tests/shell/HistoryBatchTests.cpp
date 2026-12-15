@@ -79,7 +79,14 @@ private:
         QTRY_VERIFY(confirm && confirm->isVisible());
         QVERIFY(window->grabWindow().save(directory + QStringLiteral("/history-confirm-") + QString::fromLatin1(QTest::currentDataTag()) + QStringLiteral(".png")));
         clickItem(window, confirm);
+        // While the batch runs, 全选当前页 waits with the rows' own boxes (review 2026-12-14, #32).
+        QVERIFY(app.historyBatchRunning());
+        QVERIFY(!app.runs()->isLoading());
+        auto *selectAll = findVisualItem(window->contentItem(), QStringLiteral("selectCurrentHistoryPage"));
+        QVERIFY(selectAll);
+        QVERIFY(!selectAll->isEnabled());
         QTRY_VERIFY(!app.historyBatchRunning() && app.checkedHistoryRunCount() == 0);
+        QTRY_VERIFY(selectAll->isEnabled());
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
@@ -513,6 +520,72 @@ ApplicationWindow {
         history.mutateCheckedRuns(QStringLiteral("purge"), QStringLiteral("原因"));
         QVERIFY(backend.last(QStringLiteral("BatchMutateRuns")).reply);
     }
+    void retentionNeedsAValidReadAfterReconnect()
+    {
+        ControlledBackend backend;
+        mr::HistoryController history(&backend);
+        const QString read = QStringLiteral("GetHistoryRetentionSettings");
+        const QString write = QStringLiteral("UpdateHistoryRetentionSettings");
+        const QString days = QStringLiteral("retention_days");
+        history.refreshRetentionSettings();
+        backend.last(read).reply->succeed({{days, 90}});
+        QVERIFY(history.retentionLoaded());
+        history.refreshRetentionSettings();
+        const auto stale = backend.last(read).reply;
+        backend.online = false;
+        Q_EMIT backend.connectionChanged();
+        QVERIFY(!history.retentionLoaded());
+        QCOMPARE(history.retentionDays(), -1);
+        backend.online = true;
+        Q_EMIT backend.connectionChanged();
+        const auto current = backend.last(read).reply;
+        QVERIFY(current && current != stale);
+        stale->succeed({{days, 90}});
+        QVERIFY(!history.retentionLoaded());
+        history.updateRetentionSettings(90);
+        QVERIFY(!backend.last(write).reply);
+        current->fail(QStringLiteral("ERR_TIMEOUT"), QStringLiteral("timeout"));
+        QVERIFY(!history.retentionLoaded());
+        history.updateRetentionSettings(0);
+        QVERIFY(!backend.last(write).reply);
+        history.refreshRetentionSettings();
+        backend.last(read).reply->succeed({});
+        QVERIFY(!history.retentionLoaded()); // Missing days must not mean "never purge".
+        history.refreshRetentionSettings();
+        backend.last(read).reply->succeed({{days, 7}});
+        QCOMPARE(history.retentionDays(), 7);
+        history.updateRetentionSettings(14);
+        QCOMPARE(backend.last(write).payload.value(days).toInt(), 14);
+    }
+
+    void staleRetentionSaveCannotFinishANewDatabasesSave()
+    {
+        ControlledBackend backend;
+        mr::HistoryController history(&backend);
+        const QString read = QStringLiteral("GetHistoryRetentionSettings");
+        const QString write = QStringLiteral("UpdateHistoryRetentionSettings");
+        const QString days = QStringLiteral("retention_days");
+        history.refreshRetentionSettings();
+        backend.last(read).reply->succeed({{days, 30}});
+        history.updateRetentionSettings(0);
+        const auto previous = backend.last(write).reply;
+        QVERIFY(previous && history.retentionSaving());
+        history.invalidateDatabaseScope();
+        QVERIFY(!history.retentionSaving());
+        QVERIFY(!history.retentionLoaded());
+        backend.last(read).reply->succeed({{days, 60}});
+        history.updateRetentionSettings(45);
+        const auto current = backend.last(write).reply;
+        QVERIFY(current && current != previous);
+        previous->succeed({{days, 0}});
+        QVERIFY(history.retentionSaving());
+        QCOMPARE(history.retentionDays(), 60);
+        QVERIFY(history.retentionFeedback().isEmpty());
+        current->succeed({{days, 45}});
+        QVERIFY(!history.retentionSaving());
+        QCOMPARE(history.retentionDays(), 45);
+    }
+
     void retentionOnlyChangesAfterCollectorConfirmation() {
         ControlledBackend backend;
         mr::HistoryController history(&backend);
@@ -651,10 +724,14 @@ ApplicationWindow {
         QVERIFY(detail);
         for (const QString &source : {QStringLiteral("IMPORT"), QStringLiteral("AUTO_NETWORK")}) {
             const QVariantMap missing{{QStringLiteral("source"), source}, {QStringLiteral("result"), QStringLiteral("COMPLETED")}};
+            // The 标记 column and the detail ask the same rule (Theme.importIncomplete).
             QVariant returned;
             const QVariant input = missing;
-            QVERIFY(QMetaObject::invokeMethod(page, "importIncomplete", Q_RETURN_ARG(QVariant, returned), Q_ARG(QVariant, input)));
-            QCOMPARE(returned.toBool(), source == QLatin1String("IMPORT"));
+            QVERIFY(QMetaObject::invokeMethod(page, "runMarks", Q_RETURN_ARG(QVariant, returned), Q_ARG(QVariant, input)));
+            const QVariantList marks = mrtest::qmlList(returned);
+            QCOMPARE(std::ranges::any_of(marks, [](const QVariant &mark) {
+                return mark.toMap().value(QStringLiteral("label")).toString() == QString::fromUtf8("待补充");
+            }), source == QLatin1String("IMPORT"));
             detail->setProperty("runData", missing);
             QCOMPARE(detail->property("importIncomplete").toBool(), source == QLatin1String("IMPORT"));
             bool hasSupplement = false;
@@ -741,6 +818,8 @@ ApplicationWindow {
         auto *checkbox = findVisualItem(window->contentItem(), QStringLiteral("historyRunCheck_") + run.value(QStringLiteral("run_id")).toString());
         QVERIFY(checkbox);
         QCOMPARE(selectAll->mapToScene(QPointF()).x(), checkbox->mapToScene(QPointF()).x());
+        // The batch delete at the end stays under way long enough to look at the page meanwhile.
+        backend.setReplyDelay(300, QStringLiteral("BatchMutateRuns"));
         exerciseSelectionAndFilterConfirmation(window, app, page, checkbox, selectAll, mark, pending, warnings);
         QVERIFY(!QTest::currentTestFailed());
     }

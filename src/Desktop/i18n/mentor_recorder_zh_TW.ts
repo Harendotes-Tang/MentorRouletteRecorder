@@ -1779,8 +1779,8 @@
         <translation>自動選擇</translation>
     </message>
     <message>
-        <source>当前网卡：%1　偏好：%2</source>
-        <translation>目前網路卡：%1　偏好：%2</translation>
+        <source>当前网卡：%1&#x3000;偏好：%2</source>
+        <translation>目前網路卡：%1&#x3000;偏好：%2</translation>
     </message>
     <message>
         <source>收起网卡列表</source>
@@ -2089,6 +2089,10 @@
     <message>
         <source>按步骤采集报文元数据，未适配的区服仍不正式记录</source>
         <translation>按步驟採集報文中繼資料，未適配的區服仍不正式記錄</translation>
+    </message>
+    <message>
+        <source>排在下一轮：上一轮回传后，点「开始下一轮」开始</source>
+        <translation>排在下一輪：上一輪回傳後，點「開始下一輪」開始</translation>
     </message>
     <message>
         <source>采证步骤</source>
@@ -2987,6 +2991,26 @@ SHA256：%3</translation>
         <source>Npcap 可用。抓包全程只读，从不发送任何数据包。</source>
         <comment>capture.npcap.ready</comment>
         <translation>Npcap 可用。封包擷取全程唯讀，從不傳送任何封包。</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，本软件只接受本版本已收录的游戏程序，当前游戏程序不在其中，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项），或更新到收录了这个游戏版本的新版。</source>
+        <comment>capture.oodle.elevated_executable_unrecognised</comment>
+        <translation>以系統管理員身分執行時，本軟體只接受本版本已收錄的遊戲程式，目前的遊戲程式不在其中，因此沒有開始讀取遊戲資料。請以一般權限執行本軟體（Npcap 安裝時限制為僅限系統管理員使用的，需重新安裝 Npcap 並取消該限制選項），或更新到收錄了這個遊戲版本的新版。</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，本软件要把游戏程序先复制到安装目录中只有管理员可写的文件夹再读取，但这个文件夹不可信（可能被普通程序改动过）或复制失败，因此没有开始读取游戏数据。请重新安装本软件，或以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。</source>
+        <comment>capture.oodle.elevated_folder_unsafe</comment>
+        <translation>以系統管理員身分執行時，本軟體要把遊戲程式先複製到安裝目錄中只有系統管理員可寫入的資料夾再讀取，但這個資料夾不可信（可能被一般程式改動過）或複製失敗，因此沒有開始讀取遊戲資料。請重新安裝本軟體，或以一般權限執行本軟體（Npcap 安裝時限制為僅限系統管理員使用的，需重新安裝 Npcap 並取消該限制選項）。</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，本软件不载入自备的 Oodle 库，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。</source>
+        <comment>capture.oodle.elevated_library_refused</comment>
+        <translation>以系統管理員身分執行時，本軟體不載入自備的 Oodle 程式庫，因此沒有開始讀取遊戲資料。請以一般權限執行本軟體（Npcap 安裝時限制為僅限系統管理員使用的，需重新安裝 Npcap 並取消該限制選項）。</translation>
+    </message>
+    <message>
+        <source>上次使用补丁日临时签名时采集服务没有正常结束，本次先不使用它，可能读不到游戏数据；24 小时后或更新本软件后会自动再试一次。</source>
+        <comment>capture.oodle.temporary_signature_paused</comment>
+        <translation>上次使用改版日臨時簽章時採集服務沒有正常結束，本次先不使用它，可能讀不到遊戲資料；24 小時後或更新本軟體後會自動再試一次。</translation>
     </message>
     <message>
         <source>正式采集或验证会话尚未结束，请先停止并等待资源释放。</source>
@@ -4964,6 +4988,11 @@ SHA256：%3</translation>
         <translation>未記錄心情僅適用於匯入的心得。</translation>
     </message>
     <message>
+        <source>未能备份并重置共享校准状态。请确认游戏版本未变、文件可读写，再刷新状态后重试。</source>
+        <comment>sharing.check.reset_failed</comment>
+        <translation>無法備份並重設共享校準狀態。請確認遊戲版本未變、檔案可讀寫，再重新整理狀態後重試。</translation>
+    </message>
+    <message>
         <source>暂时读不到本机保存的共享校准记录（可能被其他程序占用），请稍后再查找。</source>
         <comment>sharing.check.state_unreadable</comment>
         <translation>暫時讀不到本機儲存的共享校準記錄（可能被其他程式佔用），請稍後再尋找。</translation>
@@ -6191,6 +6220,30 @@ SHA256：%3</translation>
 <context>
     <name>DutyCommunityDetail</name>
     <message>
+        <source>取消浮窗置顶</source>
+        <translation>取消浮窗置頂</translation>
+    </message>
+    <message>
+        <source>浮窗置顶</source>
+        <translation>浮窗置頂</translation>
+    </message>
+    <message>
+        <source>收藏后才会在浮窗显示</source>
+        <translation>收藏後才會在浮窗顯示</translation>
+    </message>
+    <message>
+        <source>置顶顺序 %1 / %2</source>
+        <translation>置頂順序 %1 / %2</translation>
+    </message>
+    <message>
+        <source>上移置顶宏</source>
+        <translation>上移置頂巨集</translation>
+    </message>
+    <message>
+        <source>下移置顶宏</source>
+        <translation>下移置頂巨集</translation>
+    </message>
+    <message>
         <source>副本</source>
         <translation>副本</translation>
     </message>
@@ -6363,10 +6416,6 @@ SHA256：%3</translation>
         <translation>在本機檢視</translation>
     </message>
     <message>
-        <source>删除后不能恢复，确定删除？</source>
-        <translation>刪除後無法復原，確定刪除？</translation>
-    </message>
-    <message>
         <source>确定删除</source>
         <translation>確定刪除</translation>
     </message>
@@ -6383,12 +6432,20 @@ SHA256：%3</translation>
         <translation>投稿</translation>
     </message>
     <message>
+        <source>删除「%1」后不能恢复，确定删除？</source>
+        <translation>刪除「%1」後無法復原，確定刪除？</translation>
+    </message>
+    <message>
         <source>导出 %1 项</source>
         <translation>匯出 %1 項</translation>
     </message>
     <message>
         <source>投稿 %1 项</source>
         <translation>投稿 %1 項</translation>
+    </message>
+    <message>
+        <source>取消勾选后可删除当前条目</source>
+        <translation>取消勾選後可刪除目前條目</translation>
     </message>
     <message>
         <source>删除</source>
@@ -8880,6 +8937,10 @@ SHA256：%3</translation>
         <source>帮助适配其他区服 · 不新增正式记录</source>
         <translation>幫助適配其他區服 · 不新增正式記錄</translation>
     </message>
+    <message>
+        <source>下一轮是「%1」：这一轮回传后，点「开始下一轮」开始。</source>
+        <translation>下一輪是「%1」：這一輪回傳後，點「開始下一輪」開始。</translation>
+    </message>
 </context>
 <context>
     <name>EvidenceReadinessStep</name>
@@ -10763,8 +10824,20 @@ SHA256：%3</translation>
         <translation>內容有修改，請先重新驗證再勾選。</translation>
     </message>
     <message>
-        <source>职业是按图标推测的，请先在「职业」中确认，再勾选。</source>
-        <translation>職業是依圖示推測的，請先在「職業」中確認，再勾選。</translation>
+        <source>职业待确认</source>
+        <translation>職業待確認</translation>
+    </message>
+    <message>
+        <source>副本待复核</source>
+        <translation>副本待複核</translation>
+    </message>
+    <message>
+        <source>全部确认职业</source>
+        <translation>全部確認職業</translation>
+    </message>
+    <message>
+        <source>保留已勾选记录各自的职业，确认后仍需点击导入。</source>
+        <translation>保留已勾選記錄各自的職業，確認後仍需點選匯入。</translation>
     </message>
     <message>
         <source>需重新校验</source>
@@ -10897,6 +10970,10 @@ SHA256：%3</translation>
     <message>
         <source>第 %1 条</source>
         <translation>第 %1 筆</translation>
+    </message>
+    <message>
+        <source>第 %1 行</source>
+        <translation>第 %1 行</translation>
     </message>
     <message>
         <source>上一条</source>
@@ -11914,10 +11991,6 @@ SHA256：%3</translation>
         <translation>變更服務、區域或位址後需填寫對應的金鑰。點「儲存」時若未填新金鑰，原本的金鑰會被清除。</translation>
     </message>
     <message>
-        <source>正在测试…</source>
-        <translation>正在測試…</translation>
-    </message>
-    <message>
         <source>测试</source>
         <translation>測試</translation>
     </message>
@@ -12047,6 +12120,12 @@ SHA256：%3</translation>
         <source>已进行 %1 · 同类副本平均 %2</source>
         <translation>已進行 %1 · 同類副本平均 %2</translation>
     </message>
+    <message numerus="yes">
+        <source>%n 条记录待处理，点击逐条处理</source>
+        <translation>
+            <numerusform>%n 筆記錄待處理，點擊逐筆處理</numerusform>
+        </translation>
+    </message>
     <message>
         <source>匹配后已过 %1</source>
         <translation>配對後已過 %1</translation>
@@ -12070,10 +12149,6 @@ SHA256：%3</translation>
     <message>
         <source>用时 %1</source>
         <translation>用時 %1</translation>
-    </message>
-    <message>
-        <source>%1 条记录待处理，点击逐条处理</source>
-        <translation>%1 筆記錄待處理，點擊逐筆處理</translation>
     </message>
     <message>
         <source>迷</source>
@@ -12102,6 +12177,10 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>OverlayDutyNotesModule</name>
+    <message>
+        <source>置顶宏</source>
+        <translation>置頂巨集</translation>
+    </message>
     <message>
         <source>恢复自动</source>
         <translation>恢復自動</translation>
@@ -12181,9 +12260,11 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>OverlayDutyStatsModule</name>
-    <message>
-        <source>通关 %1 · 尝试 %2 · 通关率 %3</source>
-        <translation>通關 %1 · 嘗試 %2 · 通關率 %3</translation>
+    <message numerus="yes">
+        <source>通关 %1 · 尝试 %n · 通关率 %2</source>
+        <translation>
+            <numerusform>通關 %1 · 嘗試 %n · 通關率 %2</numerusform>
+        </translation>
     </message>
     <message>
         <source>副本统计 · 按类型通关</source>
@@ -12220,16 +12301,18 @@ SHA256：%3</translation>
         <translation>未知</translation>
     </message>
     <message>
-        <source>%1 · 尝试 %2 次（%3）</source>
-        <translation>%1 · 嘗試 %2 次（%3）</translation>
-    </message>
-    <message>
         <source>暂无统计</source>
         <translation>暫無統計</translation>
     </message>
     <message>
         <source>后台服务未连接</source>
         <translation>後台服務未連線</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 · 尝试 %n 次（%2）</source>
+        <translation>
+            <numerusform>%1 · 嘗試 %n 次（%2）</numerusform>
+        </translation>
     </message>
     <message>
         <source>读取中…</source>
@@ -12238,6 +12321,22 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>OverlayMiniBar</name>
+    <message>
+        <source>上一个置顶宏</source>
+        <translation>上一個置頂巨集</translation>
+    </message>
+    <message>
+        <source>下一个置顶宏</source>
+        <translation>下一個置頂巨集</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>複製</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>已複製</translation>
+    </message>
     <message>
         <source>锁定位置和大小，鼠标穿透；在主窗口或托盘解锁</source>
         <translation>鎖定位置和大小，滑鼠穿透；在主視窗或系統匣解鎖</translation>
@@ -13970,6 +14069,10 @@ SHA256：%3</translation>
 <context>
     <name>SettingsGeneralTab</name>
     <message>
+        <source>%1（正在保存…）</source>
+        <translation>%1（正在儲存…）</translation>
+    </message>
+    <message>
         <source>游戏录屏</source>
         <translation>遊戲錄影</translation>
     </message>
@@ -14122,8 +14225,8 @@ SHA256：%3</translation>
         <translation>預設開啟，啟動軟體時及持續執行期間會定期檢查更新，有新版本時在總覽提示；關閉後「檢查更新」也無法使用，並會取消下載、刪除已準備好的安裝程式。請求不含帳號或裝置身分資訊。點「下載安裝程式」只下載並驗證安裝程式，準備好後還需點「立即安裝」啟動安裝。軟體不會自行下載或安裝新版本。</translation>
     </message>
     <message>
-        <source>最近检查：%1 · 最新版本 %2</source>
-        <translation>最近檢查：%1 · 最新版本 %2</translation>
+        <source>最近检查：%1 · 最新适用版本 %2</source>
+        <translation>最近檢查：%1 · 最新適用版本 %2</translation>
     </message>
     <message>
         <source>最近检查：%1</source>
@@ -14588,6 +14691,18 @@ SHA256：%3</translation>
 <context>
     <name>SharedCalibrationSection</name>
     <message>
+        <source>备份并重置</source>
+        <translation>備份並重設</translation>
+    </message>
+    <message>
+        <source>备份并重置共享校准状态？</source>
+        <translation>要備份並重設共享校準狀態嗎？</translation>
+    </message>
+    <message>
+        <source>将备份 %1 的损坏文件，再重置共享校准状态。此版本将只用本机校准，已保存的记录不受影响。若要再次获取共享校准，请点「清空校准进度」重新观察，尚未完成的本机校准进度也会清空。</source>
+        <translation>會先備份 %1 的損壞檔案，再重設共享校準狀態。此版本將只用本機校準，已儲存的記錄不受影響。若要再次取得共享校準，請按「清空校準進度」重新觀察，尚未完成的本機校準進度也會清空。</translation>
+    </message>
+    <message>
         <source>重试保存</source>
         <translation>重試儲存</translation>
     </message>
@@ -14855,6 +14970,10 @@ SHA256：%3</translation>
 <context>
     <name>UpdateNotice</name>
     <message>
+        <source>24 小时后提醒</source>
+        <translation>24 小時後提醒</translation>
+    </message>
+    <message>
         <source>更新</source>
         <translation>更新</translation>
     </message>
@@ -14880,6 +14999,18 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>mr::AppController</name>
+    <message>
+        <source>实时通知暂不可用，可能收不到匹配提醒。请重启软件。</source>
+        <translation>即時通知暫時無法使用，可能收不到配對提醒。請重新啟動軟體。</translation>
+    </message>
+    <message>
+        <source>联网设置尚未确认，请在连接恢复后检查。</source>
+        <translation>連線設定尚未確認，請在連線恢復後檢查。</translation>
+    </message>
+    <message>
+        <source>设置没能保存到磁盘，刚才的更改在重启后可能丢失。请确认数据目录可以写入。</source>
+        <translation>設定沒能儲存到磁碟，剛才的變更在重新啟動後可能遺失。請確認資料目錄可以寫入。</translation>
+    </message>
     <message>
         <source>已经一分钟没有连上后台服务，软件会继续自动重试。</source>
         <translation>已經一分鐘沒有連上背景服務，軟體會繼續自動重試。</translation>
@@ -15585,6 +15716,10 @@ SHA256：%3</translation>
     <message>
         <source>采集服务刚刚启动，请稍候。</source>
         <translation>採集服務剛剛啟動，請稍候。</translation>
+    </message>
+    <message>
+        <source>采集服务被一个没有响应的旧实例（进程 %1）占用，已请求它退出，但暂时无法确认它是否已经退出。如果后台服务仍未恢复，请在任务管理器中结束它后重试。</source>
+        <translation>採集服務被一個沒有回應的舊執行個體（處理程序 %1）佔用，已要求它結束，但暫時無法確認它是否已經結束。如果背景服務仍未恢復，請在工作管理員中結束它後重試。</translation>
     </message>
     <message>
         <source>采集服务被一个没有响应的旧实例（进程 %1）占用，已请求它退出并重新启动采集服务。</source>
@@ -17572,6 +17707,22 @@ SHA256：%3</translation>
 <context>
     <name>mr::SharedCalibrationController</name>
     <message>
+        <source>本机的共享校准状态已损坏，已暂停查找。</source>
+        <translation>本機的共享校準狀態已損壞，已暫停尋找。</translation>
+    </message>
+    <message>
+        <source>可以先备份损坏的文件，再重置此版本的共享校准状态。此操作不会联网。</source>
+        <translation>可以先備份損壞的檔案，再重設此版本的共享校準狀態。此操作不會連線。</translation>
+    </message>
+    <message>
+        <source>已备份并重置。当前游戏版本只用本机校准。</source>
+        <translation>已備份並重設。目前遊戲版本只用本機校準。</translation>
+    </message>
+    <message>
+        <source>未能确认重置结果，请刷新后检查。</source>
+        <translation>無法確認重設結果，請重新整理後檢查。</translation>
+    </message>
+    <message>
         <source>正在查找其他玩家分享的校准，本机校准也会继续。</source>
         <translation>正在尋找其他玩家分享的校準，本機校準也會繼續。</translation>
     </message>
@@ -18054,6 +18205,10 @@ SHA256：%3</translation>
 <context>
     <name>mr::TrayController</name>
     <message>
+        <source>未能确认联网设置已保存，请检查设置。再次退出将直接关闭软件。</source>
+        <translation>未能確認連線設定已儲存，請檢查設定。再次結束將直接關閉軟體。</translation>
+    </message>
+    <message>
         <source>开始捕获</source>
         <translation>開始擷取</translation>
     </message>
@@ -18165,6 +18320,18 @@ SHA256：%3</translation>
 <context>
     <name>mr::UpdateController</name>
     <message>
+        <source>正在保存联网设置，已停止校验安装包。请在保存后重新点击「立即安装」。</source>
+        <translation>正在儲存連線設定，已停止驗證安裝檔。請在儲存後重新點選「立即安裝」。</translation>
+    </message>
+    <message>
+        <source>%1 版包含安全修复，强烈建议尽快更新</source>
+        <translation>%1 版包含安全性修正，強烈建議儘快更新</translation>
+    </message>
+    <message>
+        <source>适用版本已变化，请重新确认后再下载。</source>
+        <translation>適用版本已變更，請重新確認後再下載。</translation>
+    </message>
+    <message>
         <source>未能确认是否已切换下载源，请查看下载状态。</source>
         <translation>無法確認是否已切換下載來源，請查看下載狀態。</translation>
     </message>
@@ -18177,12 +18344,20 @@ SHA256：%3</translation>
         <translation>目前為 %1。點「下載新版本」以瀏覽器下載安裝檔，再自行執行安裝。</translation>
     </message>
     <message>
+        <source>适用版本有变化，已停止校验安装包，没有启动安装程序。</source>
+        <translation>適用版本有變化，已停止校驗安裝檔，沒有啟動安裝程式。</translation>
+    </message>
+    <message>
         <source>后台服务未提供可用的发布页地址，无法打开更新说明。</source>
         <translation>背景服務未提供可用的發布頁面網址，無法開啟更新說明。</translation>
     </message>
     <message>
         <source>无法打开浏览器，请自行前往项目发布页下载新版本。</source>
         <translation>無法開啟瀏覽器，請自行前往專案發布頁面下載新版本。</translation>
+    </message>
+    <message>
+        <source>正在确认适用的版本，请稍后再试。</source>
+        <translation>正在確認適用的版本，請稍後再試。</translation>
     </message>
     <message>
         <source>已打开更新说明。可在发布页查看详情并自行下载。</source>

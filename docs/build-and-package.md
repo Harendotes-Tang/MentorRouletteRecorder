@@ -115,7 +115,18 @@ Windows 版本资源的 `FILEVERSION` / `PRODUCTVERSION` 是四段数字，放�
 
 **版本预检的顺序**：`package.ps1` 在任何验证与构建之前依次核对：CHANGELOG 顶部段落；已发布段落未被改动（tag、已用版本号清单与冻结的段落指纹）；
 正式版本号只来自其发布提交；先行版只来自其发布提交或 `-SkipVerify`；版本号未被另一份内容用过：依次核对 tag、
-已提交的清单行未被删改（`Get-LedgerRemovalRefusal`）、已用版本号清单与本机的已打包版本记录（均为 `Get-LedgerReuseRefusal`）。
+已提交的清单行未被删改（`Get-LedgerRemovalRefusal`）、已用版本号清单与本机的已打包版本记录（均为 `Get-LedgerReuseRefusal`）；
+最后读取更新策略 `scripts/release-update-policy.txt`。未使用 `-SkipVerify` 时，本机每个 1.10.1 及之后的正式版 tag 都须在已用版本号清单中
+登记为该 tag 的提交（`Read-TaggedUpdatePolicies`；缺行时报出应补入清单的那一行）。本次打包的版本除外：它的 tag 可以先于首次打包
+打在发布提交上，清单行由这次打包追加，能否在此打包由上文的 tag 与清单规则判断。策略文件须已提交到这一次读取的源码提交，
+且工作区中没有改动（`Get-UncommittedUpdatePolicyRefusal`），包内 `BUILD-METADATA.json` 中的 `update_policy` 因此总与 `source_commit` 对应。
+
+**核对已发布的更新目标。** 从第二个采用定向清单的正式版起，打包时用 `-PreviousUpdateMetadata <文件路径>` 指定上一正式版
+实际发布的 `UPDATE-METADATA.json` 原件。按策略清单的正式版顺序选择，计入已撤回的 `WITHDRAWN`，跳过 `UNPUBLISHED`、
+先行版和没有策略的旧基线 1.10.1。撤回前应保存原件和标签，便于以后核对。预检离线比对来源提交、版本、分发状态和各项目标，
+缺少原件、目标降低或安全目标丢失均会阻止打包。不要用工作区重建的清单代替已发布附件。先行版和 `-SkipVerify` 本地包不做此核对。
+安全补发一律提升正式版本号并追加 `ALL SECURITY`。`-AllowReusedVersion` 不能用于绕过这项要求。
+即使旧标签写的是 `ALL NORMAL`，也要承接实际发布清单里后来补上的安全目标。
 
 **已用版本号清单**：`scripts/released-versions.txt` 记录每一个交给过任何人的版本号（正式版与先行版），无论是否打过 tag；
 本机 tag 已不完整，该文件是已发布版本的记录。每行一个版本，格式为 `<版本号> <提交>`：提交为 7–40 位小写十六进制，
@@ -303,10 +314,12 @@ ctest --test-dir build --output-on-failure
 | `MentorRecorderRunListModel` | 历史记录的分页模型 `RunListModel`（筛选、排序、翻页，记录总数减少时收回页码） |
 | `MentorRecorderRunFormValidator` | `RunFormValidator`（全部校验分支与前后对比 diff） |
 | `MentorRecorderTtsService` | `TtsService` 模板替换与语速/音量映射（会发声的用例使用 Qt 的静音测试语音引擎，不经过本机语音；缺少该插件时这些用例明确跳过）、MockBackend 的 live 事件、契约 `$defs/LiveEvent` 每个 `kind` 的路由 |
+| `MentorRecorderMatchAnnouncement` | 「匹配成功」只为服务器确认的匹配播报一次：先到的队列推断或来源缺失、格式不对的同一次匹配不占用这次播报；同样使用静音测试语音引擎 |
 | `MentorRecorderIpcRequests` | 每种消息的请求样本与 `tests/Fixtures/ipc-requests/` 对拍 |
 | `MentorRecorderIpcClient` | 管道客户端本身：只连接当前用户的管道（属主核对）、重连与新启动的 Collector 的快速重连、从未发出的请求，以及静默检查（未应答的订阅、读入已到达的帧、迟到的检查）。 |
 | `MentorRecorderLifecycle` | 检查 Collector 启动与重启退避、IPC 请求时限，以及旧版设置文件的读取。 |
-| `MentorRecorderCollectorLease` | 使用替身子进程和隔离的 Windows 停止事件，验证租约复用、主动停止，以及连接恢复或租约更换时取消接管。 |
+| `MentorRecorderCollectorLease` | 使用替身子进程和隔离的 Windows 停止事件，验证租约复用、主动停止，以及连接恢复或租约更换时取消宽限。 |
+| `MentorRecorderCollectorTakeover` | 以脚本应答 `tasklist`/`taskkill`，验证接管无响应占用者的顺序：先宽限、再核对、先礼后兵；租约更换或连接恢复时中止；`tasklist` 失败或超时不作为占用者已退出的依据，再问一次仍无应答就放弃本次接管：尚未请求占用者退出时不计次，已请求时计次并提示无法确认它是否已退出。 |
 | `MentorRecorderUpdateDownload` | 检查下载状态映射、进度轮询、取消与重试反馈、离线模拟后端，以及总览、通用和关于页的下载操作。 |
 | `MentorRecorderUpdateInstall` | 安装前核对位置、普通文件和 SHA-256，检查导随期间的安装保护、文件句柄的释放时机，以及正式构建和模拟后端各自的启动与退出行为。 |
 | `MentorRecorderInstallerHold` | 在真实文件上检验 `InstallerHold`：按「立即安装」的方式持有的程序仍能启动（`whoami.exe` 的副本运行至退出码 0），持有期间及运行之后都不能以写入方式打开、改名、删除，也不能改名其所在文件夹，释放后可以删除；正被写入的文件无法持有；文件夹不能被持有；经由联接点到达的文件不被视为该路径上的文件；符号链接按链接本身持有且不算普通文件；通过所持句柄读取的内容与文件内容一致。本机无法创建所需的链接时相应用例跳过：创建文件符号链接需要相应权限，没有时符号链接一例跳过 |
@@ -737,7 +750,11 @@ CI 的 `verify` 作业时限为 120 分钟。
 
 `build.ps1` 显式导出编译数据库。默认每次分析写入独立的
 `artifacts/static-analysis/run-<id>/`，避免覆盖并行会话的日志；每个工具的整个进程树
-由 Windows Job Object 管理，受 `-ToolTimeoutSeconds` 预算约束。cppcheck XML 缺少必需
+由 Windows Job Object 管理，受 `-ToolTimeoutSeconds` 预算约束（`scripts/package-process-job.cs`，打包验证、QML 检查与 CI 下载等共用）。
+标准输出与标准错误按块读取，各只保留前 32 MiB；任一流超过时整个作业被终止，结果标记 `OutputTruncated`，
+退出码固定为 125，不会被当作通过。`Invoke-PackageVerificationProcess`（`scripts/package-runtime.ps1`）与
+`scripts/run-bounded-process.ps1` 遇到截断直接报错，只说明超限、不附输出；本脚本把同一说明写进该工具的 `.err` 日志。
+其他错误信息引用进程输出时，只保留首尾共约 4000 个字符（`Format-ProcessOutputExcerpt`）。cppcheck XML 缺少必需
 结构或分析未完成时按失败处理，不能解释为零告警。
 
 `verify.ps1` 以 `-Tool cppcheck` 调用本脚本（`-Jobs` 取 2 与处理器数中的较小者）。脚本无法运行（例如找不到
@@ -804,8 +821,10 @@ MentorRecorder/
 ```powershell
 pwsh -File scripts/package.ps1
 pwsh -File scripts/package.ps1 -Configuration Debug -OutputDir out\pkg
-pwsh -File scripts/package.ps1 -Force           # 仅替换脚本自己的同名目录、zip、zip.sha256 与同版本的安装器及其 .sha256
+pwsh -File scripts/package.ps1 -Force           # 仅替换同名暂存目录、更新附件目录、zip 和安装器及其校验文件
 pwsh -File scripts/package.ps1 -Force -Verify   # 再解包运行一次，证明运行时依赖完整
+# 上一正式版已发布定向清单时，传入实际发布的原件
+pwsh -File scripts/package.ps1 -Force -Verify -PreviousUpdateMetadata .\previous\UPDATE-METADATA.json
 ```
 
 默认行为：
@@ -860,10 +879,12 @@ pwsh -File scripts/package.ps1 -Force -Verify   # 再解包运行一次，证明
 数据库与日志被明确列入禁止内容，原因是它们并非多余文件，而是**其他用户的游玩记录**
 与**其他机器的诊断数据**。发布包中出现其中任何一项都属于隐私事故，而非打包瑕疵。
 
-`BUILD-METADATA.json` 除随包分发外，还必须作为**独立的发布资产**上传到 GitHub 的发布页
-（0.9.1 已经如此）：更新检查读取的地址是 `releases/latest/download/BUILD-METADATA.json`
-（[privacy-boundary.md](privacy-boundary.md) §8.4）。该资产缺失时，检查只会得到"未找到"并静默降级，
-用户不会收到任何新版本提示。
+**正式版的两份更新附件。** 只有通过公开分发检查的正式版才会生成 `MentorRecorder-<版本>-win-x64-updates\`。
+把该目录中的两份文件原样上传到同一个 GitHub 发布页，**禁止直接上传安装包或 zip 内的同名构建清单**。
+
+- `UPDATE-METADATA.json` 与包内构建清单逐字节一致，含本次实际版本和完整的 `update_policy`。
+- `BUILD-METADATA.json` 供旧客户端读取。全区版与新清单逐字节一致。定向版只含 `version`，其值取 `update_policy.all`，
+  例如 1.10.2 全区版之后发布 1.10.3 国服版，旧入口仍返回 `{"version":"1.10.2"}`。读取规则见 [privacy-boundary.md](privacy-boundary.md) §8.4。
 
 安装程序 `MentorRecorder-<版本>-setup.exe` 与其校验和 `MentorRecorder-<版本>-setup.exe.sha256`（§5.3 生成，内容为
 64 位十六进制 SHA-256、两个空格与文件名）同样必须作为发布资产上传到标签为 `v<版本>` 的发布页：
@@ -1120,18 +1141,20 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
 补齐 GitHub 上的最新正式版，以及最近 20 个发布中最晚发布的测试包，并核对已撤回的正式版（见下）。
 
 - 只复制已发布（非草稿）的发布，且镜像上的同名标签必须已指向与 GitHub 相同的提交；该脚本从不创建或改动标签。
-- 正式版复制安装程序、其 `.sha256` 与 `BUILD-METADATA.json`；测试包复制安装程序与 zip 及二者的 `.sha256`。
-  附件从 GitHub 下载后核对大小、GitHub 记录的 SHA-256 与 `.sha256` 文件；正式版的 `BUILD-METADATA.json`
-  还必须记录同一版本号、`prerelease = false`、与标签指向同一提交的 `source_commit`（2026-12-04 之前打出的包记录的是改写前的提交，
+- 正式版复制安装程序、其 `.sha256` 与两份更新清单。1.10.1 及更早的历史正式版只使用原有的 `BUILD-METADATA.json`，
+  不接受额外的定向清单。测试包复制安装程序与 zip 及二者的 `.sha256`。
+  附件从 GitHub 下载后核对大小、GitHub 记录的 SHA-256 与 `.sha256` 文件。校验文件和附件来自同一个发布，
+  GitHub 发布接口的 `digest` 帮助独立核对，任一必需附件缺少它时，正式版与测试包都在下载前停下，不复制。
+  镜像检查新旧清单是否符合 §5 的全区和定向规则。完整构建清单还必须记录同一版本号、`prerelease = false`、与标签指向同一提交的 `source_commit`（2026-12-04 之前打出的包记录的是改写前的提交，
   `scripts/rewritten-commits.txt` 把它对应到标签的提交时同样接受，见 §2「改写前后的提交对照表」；其他不一致仍拒绝）、`source_worktree_dirty = false`
   与 `public_distribution_ready = true`，否则不复制。
 - 镜像上尚无该发布时，以 GitHub 的标题与说明新建：测试包标为预发布；正式版只有在它是 GitHub 当前的最新
   正式版时才标为最新版本。
 - 镜像上已有该发布时，先核对标签与类别（正式版或测试包），并逐个以匿名下载核对已有附件与 GitHub 的原文件
   一致；全部一致后，GitHub 上被编辑过的标题或说明随之更新到镜像，再补传缺少的附件。附件内容冲突、类别不符，
-  或正式版已有 `BUILD-METADATA.json` 却缺少其他附件时，运行失败，不替换也不删除任何附件。
-- 每个附件上传后都以匿名下载核对 SHA-256，正式版的 `BUILD-METADATA.json` 最后上传；运行结束前再读回一次，
-  核对标题、说明与附件是否齐全。
+  或正式版已有更新清单却缺少按顺序应先上传的附件时，运行失败，保留已有附件。
+- 每个附件上传后都以匿名下载核对 SHA-256。正式版先传安装程序和校验文件，再传 `UPDATE-METADATA.json`，最后传
+  `BUILD-METADATA.json`。若中断时只差最后一份兼容清单，重试会核对已有附件后补齐。运行结束前再读回一次，核对标题、说明与附件是否齐全。
 
 **已撤回的正式版。** 补齐运行还读取 GitCode 发布清单的第一页（最多 20 个，与采集服务的更新后备读取同一清单），
 并就其中每个正式版向 GitHub 查询同一标签。GitHub 答复该发布不存在（HTTP 404）时，运行失败，并逐个写明
@@ -1168,14 +1191,13 @@ GitHub 上重新出现时，脚本在镜像上将其恢复，并以清理未完�
   网络连接或服务端对 lease 与原子推送的支持。
 - 「Source release assets incomplete」：GitHub 发布页的附件尚未全部上传；上传完毕后在 Actions 中以该标签
   手动运行 `mirror-release.yml`，或等待定时运行。
-- 「Source build metadata is not a clean distributable build of the release tag」：正式版发布页上的
-  `BUILD-METADATA.json` 不是由该标签的干净提交打出、`public_distribution_ready = true` 的产物；按
-  [release-checklist.md](release-checklist.md) §9.4 重新打包并替换 GitHub 上的附件后重新运行。`source_commit` 是改写前的提交而
-  对照表中没有它时，同样报这一条。
+- 「Source build metadata is not a clean distributable build of the release tag」表示完整构建清单与正式版标签或公开分发条件不符。
+  核对 `UPDATE-METADATA.json`（历史版用 `BUILD-METADATA.json`）及改写前的 `source_commit` 是否有对应记录。
+  已发布的同名附件不得替换。确需更正内容时按 [release-checklist.md](release-checklist.md) §9.4 另发新版本。
 - 「Approved retirement anchor is not in GitHub main」：计划中的锚点不在 GitHub `main` 的历史中；按
   `scripts/rewritten-commits.txt` 把它改为持有同一棵树的提交后重新运行。
-- 附件内容冲突，或镜像上已有的发布与 GitHub 不符：脚本不做任何修复；维护者在 GitCode 上核对该发布，
-  手动删除错误的附件或发布后重新运行。
+- 附件内容冲突，或镜像上已有的发布与 GitHub 不符时，先核对两端原始附件和摘要。停止复制有冲突的版本，
+  需要撤回时同时处理两端的发布，内容更正后以新版本号重新发布。
 - 已撤回的正式版：见上。
 - 单个文件最多上传 3 小时，实际时限也受本轮剩余预算限制。网络错误或时限用尽后可重新运行。
   指定标签的手动运行将整轮预算用于该版本。发布复制会先核对已有附件，再补传缺少的附件。

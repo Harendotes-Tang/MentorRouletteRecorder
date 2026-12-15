@@ -17,6 +17,8 @@ import unittest
 
 
 REPO = Path(__file__).resolve().parents[2]
+# VerificationJob.MaxOutputBytesPerStream in scripts/package-process-job.cs.
+OUTPUT_LIMIT = 32 * 1024 * 1024
 
 
 def ps_literal(value: object) -> str:
@@ -49,20 +51,27 @@ class PackageRuntimeBudgetTests(unittest.TestCase):
     def assert_process_exited(self, pid: int):
         assert_process_exited(self, pid)
 
-    def probe(self, source: str, timeout: int = 10) -> dict:
+    def probe(self, source: str, timeout: int = 10, report: str = "$result", raw: bool = False) -> dict:
+        """Runs `source` through Invoke-PackageVerificationProcess, or with `raw` through
+        Start-PackageVerificationProcess, which returns a cut result instead of refusing it.
+        A refusal comes back as {"Refusal": message}."""
         shell = shutil.which("pwsh")
         self.assertIsNotNone(shell, "PowerShell 7 is required for package verification")
+        call = (f"$operation = Start-PackageVerificationProcess -StartInfo $info -TimeoutSeconds {timeout}\n"
+                "try { $result = $operation.Wait() } finally { $operation.Dispose() }\n" if raw else
+                f"$result = Invoke-PackageVerificationProcess -StartInfo $info -TimeoutSeconds {timeout}\n")
         with tempfile.TemporaryDirectory(prefix="mr package timeout ") as directory:
             child = Path(directory) / "child.py"
             child.write_text(source, encoding="utf-8")
             script = Path(directory) / "probe.ps1"
             script.write_text(
                 "$ErrorActionPreference = 'Stop'\n"
+                "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n"
                 f". {ps_literal(REPO / 'scripts/package-runtime.ps1')}\n"
                 f"$info = New-IsolatedPackageStartInfo -Executable {ps_literal(sys.executable)} "
                 f"-WorkingDirectory {ps_literal(directory)} -Arguments @({ps_literal(child)})\n"
-                f"$result = Invoke-PackageVerificationProcess -StartInfo $info -TimeoutSeconds {timeout}\n"
-                "$result | ConvertTo-Json -Compress\n",
+                f"try {{\n{call}{report} | ConvertTo-Json -Compress\n}}\n"
+                "catch { @{ Refusal = $_.Exception.Message } | ConvertTo-Json -Compress }\n",
                 encoding="utf-8-sig",
             )
             run = subprocess.run(
@@ -90,6 +99,67 @@ class PackageRuntimeBudgetTests(unittest.TestCase):
         self.assertEqual(0, result["ExitCode"])
         self.assertEqual("o" * 250000, result["Stdout"])
         self.assertEqual("e" * 250000, result["Stderr"])
+        self.assertIs(False, result["OutputTruncated"])
+
+    # Review 2026-12-14 item 57: output used to be read to the end in memory, for up to 7200 seconds.
+    # Each stream now keeps at most OUTPUT_LIMIT bytes; past that the job is stopped.
+
+    def capped(self, source: str, *, raw: bool = True) -> dict:
+        return self.probe(
+            source, timeout=60, raw=raw,
+            report="$result | Select-Object TimedOut, OutputTruncated, ExitCode, "
+                   "@{ n = 'Out'; e = { $_.Stdout.Length } }, @{ n = 'Err'; e = { $_.Stderr.Length } }, "
+                   "@{ n = 'Pid'; e = { $_.Stdout.Substring(0, [Math]::Min(16, $_.Stdout.Length)).Split([char]10)[0] } }")
+
+    def test_runaway_stdout_is_capped_and_its_job_terminated(self):
+        started = time.monotonic()
+        result = self.capped("import os, sys\nprint(os.getpid(), flush=True)\n"
+                             "while True:\n    sys.stdout.write('o' * 1048576)\n")
+        self.assertEqual((True, False, 125, OUTPUT_LIMIT),
+                         (result["OutputTruncated"], result["TimedOut"], result["ExitCode"], result["Out"]))
+        self.assertLess(time.monotonic() - started, 45)
+        self.assert_process_exited(int(result["Pid"]))
+
+    def test_runaway_stderr_is_capped_like_stdout(self):
+        result = self.capped("import os, sys\nprint(os.getpid(), flush=True)\n"
+                             "while True:\n    sys.stderr.write('e' * 1048576)\n")
+        self.assertEqual((True, False, 125, OUTPUT_LIMIT),
+                         (result["OutputTruncated"], result["TimedOut"], result["ExitCode"], result["Err"]))
+        self.assert_process_exited(int(result["Pid"]))
+
+    def test_output_of_exactly_the_limit_is_complete_and_passes(self):
+        result = self.capped(f"import sys\nsys.stdout.buffer.write(b'o' * {OUTPUT_LIMIT})\n", raw=False)
+        self.assertEqual((False, False, 0, OUTPUT_LIMIT),
+                         (result["OutputTruncated"], result["TimedOut"], result["ExitCode"], result["Out"]))
+
+    def test_a_probe_that_passes_the_limit_and_exits_by_itself_is_still_cut(self):
+        # The last bytes fit in the pipe, so the probe can exit 0 before the job is stopped;
+        # the truncation alone must still make it a failure.
+        result = self.capped(f"import sys\nsys.stdout.buffer.write(b'o' * {OUTPUT_LIMIT + 1})\n")
+        self.assertEqual((True, False, 125, OUTPUT_LIMIT),
+                         (result["OutputTruncated"], result["TimedOut"], result["ExitCode"], result["Out"]))
+
+    def test_invoke_refuses_cut_output_without_quoting_it(self):
+        result = self.capped("import sys\nwhile True:\n    sys.stdout.write('o' * 1048576)\n", raw=False)
+        self.assertEqual(["Refusal"], list(result))
+        self.assertIn("32 MiB", result["Refusal"])
+        self.assertIn("125", result["Refusal"])
+        self.assertNotIn("oooo", result["Refusal"])
+
+    def test_json_dispatcher_reports_cut_output_as_a_failure_without_the_output(self):
+        shell = shutil.which("pwsh")
+        self.assertIsNotNone(shell)
+        request = {"executable": sys.executable,
+                   "arguments": ["-c", "import sys\nwhile True: sys.stdout.write('o' * 1048576)"],
+                   "working_directory": str(REPO), "timeout_seconds": 60}
+        run = subprocess.run(
+            [shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-File",
+             str(REPO / "scripts/run-bounded-process.ps1")],
+            input=json.dumps(request).encode("utf-8"), capture_output=True, timeout=90, check=False)
+        self.assertEqual(1, run.returncode)
+        self.assertEqual(b"", run.stdout)
+        self.assertIn("32 MiB", run.stderr.decode("utf-8", errors="replace"))
+        self.assertLess(len(run.stderr), 1000)
 
     def test_hung_probe_is_terminated_and_not_reported_as_success(self):
         started = time.monotonic()

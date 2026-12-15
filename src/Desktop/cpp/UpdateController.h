@@ -5,7 +5,7 @@
 //
 // Projects the optional `update` object the Collector puts on its status into
 // the banner on 总览 and the version row in 设置 · 关于. Every decision belongs
-// to the Collector: this class never compares two versions, never builds an
+// to the Collector: this class never orders versions, never builds an
 // address and never fetches anything. It shows what arrived and, on an explicit
 // click, hands the address the Collector named to the system browser - the same
 // path AppController::openNpcapWebsite takes, behind the same kind of predicate
@@ -22,7 +22,8 @@
 // here either.
 //
 // 忽略此版本 is remembered per version in AppSettings, so a later release raises
-// the banner again without the user having to undo anything.
+// the banner again without the user having to undo anything. A security fix
+// can only be deferred for 24 hours, keyed by that fix, not the offered build.
 //
 // 下载并安装 (docs/privacy-boundary.md §8.6) is two clicks, one request each.
 // The first sends StartUpdateDownload: the Collector downloads the installer and
@@ -43,6 +44,7 @@
 #include "InstallerVerifier.h"
 #include "LiveText.h"
 
+#include <QDateTime>
 #include <QObject>
 #include <QPointer>
 #include <QQmlEngine>
@@ -72,6 +74,7 @@ class UpdateController final : public QObject
     Q_PROPERTY(bool enabled READ enabled NOTIFY changed)
     /// The Collector's own verdict, adopted verbatim.
     Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY changed)
+    Q_PROPERTY(bool securityUpdate READ securityUpdate NOTIFY changed)
     Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY changed)
     /// This build's version, for the sentence that names both.
     Q_PROPERTY(QString currentVersion READ currentVersion CONSTANT)
@@ -85,7 +88,7 @@ class UpdateController final : public QObject
     /// The banner's two sentences. Empty headline while there is nothing to say.
     Q_PROPERTY(QString headline READ headline NOTIFY changed)
     Q_PROPERTY(QString detail READ detail NOTIFY changed)
-    /// 忽略此版本 was pressed for exactly the version now on offer.
+    /// The ordinary offer was skipped or this security fix is still deferred.
     Q_PROPERTY(bool dismissed READ dismissed NOTIFY changed)
     /// A CheckUpdateNow request is out. The buttons that would send another
     /// one are disabled while it is true.
@@ -167,6 +170,9 @@ public:
     void setQuitter(Quitter quitter);
     /// Without one the run state is unknown and 立即安装 is refused.
     void setRunProbe(RunProbe probe);
+    /// An installer exits the application. Never launch while a network
+    /// preference write or its required read-back is outstanding.
+    void setPrivacySettingsPending(bool pending);
     void setErrorFormatter(ErrorFormatter formatter);
     /// By default CollectorProcess::collectorDataDirectory().
     void setDataDirectoryProvider(DirectoryProvider provider);
@@ -177,6 +183,7 @@ public:
     bool available() const { return m_state.available; }
     bool enabled() const { return m_state.enabled; }
     bool updateAvailable() const { return m_state.available && m_state.updateAvailable; }
+    bool securityUpdate() const { return !m_state.securityVersion.isEmpty(); }
     QString latestVersion() const { return m_state.latestVersion; }
     static QString currentVersion();
     QString releaseUrl() const { return m_state.releaseUrl; }
@@ -203,7 +210,9 @@ public:
     QString mirrorOfferId() const;
     QString mirrorNotice() const;
     QString installProblem() const { return m_installProblem.text(); }
-    bool verifyingInstaller() const { return m_hasher != nullptr; }
+    /// 立即安装 is checking the file, or has checked it and waits for the status read
+    /// stats_invalidated asked for before it starts it.
+    bool verifyingInstaller() const { return m_hasher != nullptr || m_awaitingStatus.has_value(); }
     bool browserFallbackOffered() const;
     bool downloadEngaged() const;
     bool canReinstall() const;
@@ -211,6 +220,19 @@ public:
     bool polling() const { return m_polling; }
     /// Called after the shell adopts a successful, current GetStatus response.
     void confirmMirrorOfferRetry();
+    /// Withdraw actions immediately, including a checksum already in progress
+    /// (said in a toast). Only a fresh Collector status may restore an offer.
+    /// For changes made in this window: a profile, the baseline, the setting.
+    void invalidateEligibility();
+    /// Something may have changed what applies (stats_invalidated), but nothing
+    /// under way is withdrawn: the status read after it decides. An answer to a
+    /// request sent before now is still adopted, then followed by a status read.
+    /// Until a status read sent after it has answered (refreshFromFreshStatus), no
+    /// address goes to the browser and a checked installer waits before it starts.
+    void fenceAnswers();
+    /// refreshFromStatus for a status read sent after the last fenceAnswers(): it
+    /// ends the wait that began.
+    void refreshFromFreshStatus(const QVariantMap &status);
 
     /// True only for an https://github.com/Harendotes-Tang/MentorRouletteRecorder
     /// address without credentials and on the default port: the one kind of
@@ -231,7 +253,7 @@ public Q_SLOTS:
     /// it; this process fetches nothing and installs nothing. Without an installer
     /// address it would open, the release page instead.
     void openInstallerDownload();
-    /// 忽略此版本, for the version currently on offer only.
+    /// Skip this ordinary release, or defer the security reminder for 24 hours.
     void dismiss();
     /// 检查更新. Sends CheckUpdateNow, adopts the `update` object it answers
     /// with, and asks for one toast sentence. A second press while the first
@@ -292,6 +314,7 @@ private:
     struct State
     {
         QString latestVersion;
+        QString securityVersion;
         QString releaseUrl;
         QString installerUrl;
         QString lastCheckedAtUtc;
@@ -300,6 +323,7 @@ private:
         bool enabled = false;
         bool updateAvailable = false;
 
+        bool readyForInstall(const QString &reinstallVersion) const;
         bool operator==(const State &) const = default;
     };
 
@@ -319,11 +343,14 @@ private:
     /// "9.9.9 版的安装程序", or a version-less wording.
     QString installerName() const;
     void sendStart(bool reinstall);
-    /// Adopt a check or download answer.
-    void adoptUpdateAnswer(const QVariantMap &payload);
+    void refreshSecurityReminder();
+    /// Adopt a check or download answer to a request sent at answer fence \a fence.
+    void adoptUpdateAnswer(const QVariantMap &payload, quint64 fence);
     /// Arms or stops the status re-read for the state just adopted.
     void updatePolling(bool projectionAvailable);
     void stopPolling();
+    /// The host's run probe can synchronously start a settings write or request exit.
+    bool installationBlockedBySettingsOrExit() const { return m_quitting || m_privacySettingsPending; }
     /// The code of what holds 立即安装 back (RUN_STATE_UNKNOWN / RUN_IN_PROGRESS), or
     /// empty when it may proceed.
     QString runRefusal() const;
@@ -335,6 +362,16 @@ private:
     void onInstallerHashed(bool ok, const QString &sha256);
     /// Stops any checksum in progress and releases the file held for that installation.
     void releaseInstaller();
+    /// Adopt \a status; \a fresh when it was read after the last fenceAnswers().
+    void adoptStatus(const QVariantMap &status, bool fresh);
+    /// The last steps of 立即安装 for a file whose checksum matched: the run state,
+    /// the file still being the one held, the start and the exit.
+    void launchVerified(const Installer &installer);
+    /// True, after saying so, while a status read owed since fenceAnswers() is out.
+    bool refusedWhileStatusOwed();
+    /// releaseInstaller() because what applies changed; a checksum it stops is
+    /// said in a toast, so 立即安装 does not just quietly turn back.
+    void stopVerification();
     /// Stops the re-read and the hashing and lets go of the installer: the
     /// application is quitting.
     void stopForQuit();
@@ -354,8 +391,16 @@ private:
     ErrorFormatter m_errorText;
     DirectoryProvider m_dataDirectory;
     State m_state;
+    quint64 m_eligibilityGeneration = 0;
+    /// Raised by fenceAnswers(); an answer sent under an older value is read again.
+    quint64 m_answerFence = 0;
     /// Remembers 忽略此版本 while no AppSettings is attached.
     QString m_dismissedVersion;
+    QString m_snoozedVersion;
+    QDateTime m_remindAtUtc;
+    QTimer m_reminderTimer;
+    /// Only a maintainer's explicit reinstall may launch a build that is not newer.
+    QString m_reinstallVersion;
     QString m_resolvedMirrorOfferId;
     bool m_mirrorSwitchNeedsConfirmation = false;
     bool m_checking = false;
@@ -369,6 +414,7 @@ private:
     bool m_polling = false;
     /// The application is quitting: nothing is re-read, hashed or started any more.
     bool m_quitting = false;
+    bool m_privacySettingsPending = false;
     QTimer m_pollTimer;
     /// A recipe, so a language switch re-renders it (LiveText.h).
     LiveText m_installProblem;
@@ -379,6 +425,10 @@ private:
     /// Set while the installer is being hashed before it is started.
     std::unique_ptr<InstallerHasher> m_hasher;
     Installer m_pendingInstaller;
+    /// Checked and held, waiting for the status read owed since fenceAnswers().
+    std::optional<Installer> m_awaitingStatus;
+    /// A status read sent after fenceAnswers() has not answered yet.
+    bool m_statusRefreshPending = false;
     qint64 m_hashSliceBytes = InstallerHasher::kDefaultSliceBytes;
 };
 

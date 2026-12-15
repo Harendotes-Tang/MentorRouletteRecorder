@@ -143,6 +143,12 @@ public sealed record OodleSignatureUse(string? Source, string? ProfileId, string
 
     /// <summary>Machina's own built-in signature table.</summary>
     public static OodleSignatureUse Builtin { get; } = new("builtin", null, null);
+
+    /// <summary>
+    /// A sentence for the diagnostics' warnings when the set in force is not the one this round would normally use -
+    /// a temporary set held back after a round that did not end cleanly; null otherwise. Not on the wire.
+    /// </summary>
+    public UserText? Notice { get; init; }
 }
 
 /// <summary>

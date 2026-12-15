@@ -217,6 +217,26 @@ public sealed class ProtocolParserTests : IDisposable
             Assert.Single(parser.GetParserStats().RecentErrors).Code);
     }
 
+    /// <summary>
+    /// Review 2026-12-14, item 45. A u64 the signed 64-bit domain cannot hold is a value outside what the profile can
+    /// accept: refused as a field constraint, like any other, and not counted as an internal error of the parser.
+    /// </summary>
+    [Fact]
+    public void AU64BeyondTheSignedRangeIsAConstraintRefusalNotAnInternalError()
+    {
+        var (sink, parser) = NewParser(_profile);
+        var payload = new byte[24];
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0), 42);
+        BinaryPrimitives.WriteUInt64LittleEndian(payload.AsSpan(8), ulong.MaxValue);
+
+        parser.Accept(Message(100, payload));
+
+        Assert.Empty(sink.Events);
+        var error = Assert.Single(parser.GetParserStats().RecentErrors);
+        Assert.Equal(ParserErrorCode.FieldConstraint, error.Code);
+        Assert.Contains("CONTENT_FINDER_POP.token", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void SegmentTypeMismatchDoesNotMatchTheMessage()
     {

@@ -15,7 +15,7 @@ namespace MentorRecorder.Collector.UnitTests;
 /// </summary>
 public sealed class UpdateCheckClientTests
 {
-    private const string Metadata = "{\"version\": \"9.9.9\"}";
+    private static readonly string Metadata = UpdateMetadataFixture.Universal("9.9.9");
 
     private static UpdateCheckClient Client(UpdateTransport transport, TimeSpan? timeout = null) =>
         new(transport.Send, timeout ?? TimeSpan.FromSeconds(5), _ => null);
@@ -47,13 +47,15 @@ public sealed class UpdateCheckClientTests
     // ------------------------------------------------------------------------ addresses
 
     [Fact]
-    public void TheOneAddressIsTheLatestReleaseAsset()
+    public void BothChannelsUseFixedLatestReleaseAssets()
     {
         var uri = UpdateCheckClient.MetadataUri();
 
         Assert.Equal("Harendotes-Tang", UpdateCheckClient.Owner);
         Assert.Equal("MentorRouletteRecorder", UpdateCheckClient.Repository);
-        Assert.Equal("BUILD-METADATA.json", UpdateCheckClient.AssetFileName);
+        Assert.Equal("UPDATE-METADATA.json", UpdateCheckClient.AssetFileName);
+        Assert.Equal("BUILD-METADATA.json", UpdateCheckClient.LegacyAssetFileName);
+        Assert.Equal(new Uri(uri, "BUILD-METADATA.json"), UpdateCheckClient.LegacyMetadataUri());
         Assert.Equal(Uri.UriSchemeHttps, uri.Scheme);
         Assert.True(uri.IsDefaultPort);
         Assert.Equal(string.Empty, uri.Query);
@@ -72,6 +74,8 @@ public sealed class UpdateCheckClientTests
         Assert.Equal(
             "/" + UpdateCheckClient.Owner + "/" + UpdateCheckClient.Repository + "/releases/latest",
             release.AbsolutePath);
+
+        Assert.Equal(new Uri(release, "tag/v1.5.12").AbsoluteUri, UpdateCheckClient.GitHubReleaseUrl("1.5.12"));
     }
 
     /// <summary>
@@ -117,6 +121,7 @@ public sealed class UpdateCheckClientTests
     [InlineData("v1.5.1")]
     public void AnAddressIsRefusedForAnythingButThreePlainNumbers(string? version)
     {
+        Assert.Null(UpdateCheckClient.GitHubReleaseUrl(version));
         Assert.Null(UpdateCheckClient.InstallerUrl(version));
         Assert.Null(UpdateCheckClient.ChecksumUrl(version));
     }
@@ -180,8 +185,81 @@ public sealed class UpdateCheckClientTests
 
         Assert.Equal(Outcome.Ok, result.Outcome);
         Assert.Equal("9.9.9", result.LatestVersion);
+        Assert.Equal(new UpdatePolicy("9.9.9", "9.9.9", "9.9.9", "9.9.9", null), result.Policy);
         Assert.Equal(200, result.StatusCode);
         Assert.Equal(new[] { UpdateCheckClient.MetadataUri() }, transport.Requests);
+    }
+
+    [Fact]
+    public async Task APreviousReleaseWithOnlyTheLegacyAssetRemainsReadable()
+    {
+        var transport = new UpdateTransport()
+            .On(UpdateCheckClient.MetadataUri(), 404)
+            .On(UpdateCheckClient.LegacyMetadataUri(), """{"version":"1.10.1"}""");
+
+        var result = await Client(transport).FetchAsync();
+
+        Assert.Equal(Outcome.Ok, result.Outcome);
+        Assert.Equal("1.10.1", result.LatestVersion);
+        Assert.Null(result.Policy);
+        Assert.Equal(new[] { UpdateCheckClient.MetadataUri(), UpdateCheckClient.LegacyMetadataUri() }, transport.Requests);
+    }
+
+    [Theory]
+    [InlineData(200, Outcome.Malformed)]
+    [InlineData(403, Outcome.RateLimited)]
+    [InlineData(503, Outcome.HttpStatus)]
+    public async Task AnInvalidPolicyOrServerErrorCannotUseTheCompatibilityAsset(int status, Outcome expected)
+    {
+        var transport = new UpdateTransport().On(UpdateCheckClient.LegacyMetadataUri(), """{"version":"1.10.2"}""");
+        if (status == 200)
+            transport.On(UpdateCheckClient.MetadataUri(), """{"version":"1.10.3"}""");
+        else
+            transport.On(UpdateCheckClient.MetadataUri(), status);
+
+        var result = await Client(transport).FetchAsync();
+
+        Assert.Equal(expected, result.Outcome);
+        Assert.Null(result.LatestVersion);
+        Assert.Equal(new[] { UpdateCheckClient.MetadataUri(), UpdateCheckClient.GitCodeReleasesUri() }, transport.Requests);
+    }
+
+    [Theory]
+    [InlineData(UpdateSource.GitHub)]
+    [InlineData(UpdateSource.GitCode)]
+    public async Task BothSourcesPreserveThePolicyAndMalformedPrimaryFallsBack(UpdateSource source)
+    {
+        const string metadata = """
+            {"version":"2.0.0","update_policy":{
+                "all":"1.0.0","CN":"1.0.0","TC":"2.0.0","GLOBAL":"1.0.0","security":"1.0.0"}}
+            """;
+        var transport = new UpdateTransport();
+        if (source == UpdateSource.GitHub)
+        {
+            transport.On(UpdateCheckClient.MetadataUri(), metadata)
+                .On(UpdateCheckClient.LegacyMetadataUri(), """{"version":"1.0.0"}""");
+        }
+        else
+        {
+            transport.On(UpdateCheckClient.MetadataUri(), """{"version":"3.0.0","update_policy":null}""")
+                .On(UpdateCheckClient.GitCodeReleasesUri(), """
+                    [{"tag_name":"v2.0.0","assets":[
+                        {"name":"BUILD-METADATA.json","type":"attach"},
+                        {"name":"UPDATE-METADATA.json","type":"attach"},
+                        {"name":"MentorRecorder-2.0.0-setup.exe","type":"attach"},
+                        {"name":"MentorRecorder-2.0.0-setup.exe.sha256","type":"attach"}]}]
+                    """)
+                .On(UpdateCheckClient.GitCodeAssetUri("2.0.0", UpdateCheckClient.AssetFileName), metadata)
+                .On(UpdateCheckClient.GitCodeAssetUri("2.0.0", UpdateCheckClient.LegacyAssetFileName), """{"version":"1.0.0"}""");
+        }
+
+        var result = await Client(transport).FetchAsync();
+
+        Assert.Equal(Outcome.Ok, result.Outcome);
+        Assert.Equal(source, result.Source);
+        Assert.Equal("2.0.0", result.LatestVersion);
+        Assert.Equal(new UpdatePolicy("1.0.0", "1.0.0", "2.0.0", "1.0.0", "1.0.0"), result.Policy);
+        Assert.DoesNotContain(transport.Requests, uri => uri.AbsolutePath.Contains(UpdateCheckClient.LegacyAssetFileName, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -323,7 +401,7 @@ public sealed class UpdateCheckClientTests
     [Fact]
     public async Task ARelativeLocationIsResolvedAgainstTheAddressThatSentIt()
     {
-        var target = SameHost("/owner/repo/releases/download/v9.9.9/BUILD-METADATA.json");
+        var target = SameHost("/owner/repo/releases/download/v9.9.9/UPDATE-METADATA.json");
         var transport = new UpdateTransport()
             .On(
                 UpdateCheckClient.MetadataUri(),
@@ -710,7 +788,7 @@ public sealed class UpdateCheckClientTests
     [Fact]
     public async Task TheMetadataCheckKeepsItsOwnRedirectRule()
     {
-        var target = new Uri("https://raw." + ContentDomain + "/owner/repo/main/BUILD-METADATA.json", UriKind.Absolute);
+        var target = new Uri("https://raw." + ContentDomain + "/owner/repo/main/UPDATE-METADATA.json", UriKind.Absolute);
         var transport = new UpdateTransport()
             .OnRedirect(UpdateCheckClient.MetadataUri(), target)
             .On(target, Metadata);

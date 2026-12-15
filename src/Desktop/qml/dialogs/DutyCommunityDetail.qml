@@ -14,6 +14,8 @@ ColumnLayout {
     readonly property var row: store.current
     readonly property var item: row ? row.content : null
     readonly property bool macro: !!item && item.type === "macro"
+    // A reminder has no title of its own (owner, 2026-12-06): where it applies heads it.
+    readonly property string heading: !item ? "" : macro ? item.title : store.reminderHeading(item)
     // A macro's lines as the Collector counts them when it copies or publishes one: every line, an
     // empty last one too (CommunityContent.MacroError), so 「n / 15 行」 and 复制队聊／团聊消息
     // promise only what 复制 does (audit 2026-12-06, R2b-1). The editor saves an edited macro
@@ -136,8 +138,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
-                    // A reminder has no title of its own (owner, 2026-12-06): where it applies heads it.
-                    text: !pane.item ? "" : pane.macro ? pane.item.title : pane.store.reminderHeading(pane.item)
+                    text: pane.heading
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(18)
                     font.bold: true
@@ -211,6 +212,60 @@ ColumnLayout {
                         likeAsked = pane.like.liked === false ? pane.item.id : ""
                         pane.store.toggleLike(pane.item.id)
                     }
+                }
+            }
+
+            RowLayout {
+                id: pins
+                readonly property int position: pane.macro && !pane.store.remote
+                    ? pane.store.pinnedMacros.indexOf(pane.item.id) : -1
+                readonly property bool pinned: position >= 0
+                readonly property bool needsStar: !!pane.row && !pane.store.eligibleForOverlay(pane.row)
+                visible: pane.macro && !pane.store.remote
+                Layout.fillWidth: true
+                Layout.leftMargin: 24
+                Layout.rightMargin: 24
+                spacing: 6
+
+                AppButton {
+                    objectName: "dutyCommunityPinMacro"
+                    compact: true
+                    enabled: pins.pinned || !pins.needsStar
+                    text: pins.pinned ? qsTr("取消浮窗置顶") : qsTr("浮窗置顶")
+                    onClicked: pane.store.toggleMacroPin(pane.row)
+                }
+                Text {
+                    objectName: "dutyCommunityPinPosition"
+                    visible: pins.pinned || pins.needsStar
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: pins.needsStar ? qsTr("收藏后才会在浮窗显示")
+                        : qsTr("置顶顺序 %1 / %2").arg(pins.position + 1, pane.store.pinnedMacros.length)
+                    wrapMode: Text.Wrap
+                    font.pixelSize: Theme.fs(12)
+                    color: Theme.textSecondary
+                }
+                AppButton {
+                    objectName: "dutyCommunityPinUp"
+                    visible: pins.pinned
+                    enabled: pins.position > 0
+                    compact: true
+                    implicitWidth: 30
+                    iconName: "arrow-up"
+                    tip: qsTr("上移置顶宏")
+                    Accessible.name: tip
+                    onClicked: pane.store.moveMacroPin(pane.item.id, -1)
+                }
+                AppButton {
+                    objectName: "dutyCommunityPinDown"
+                    visible: pins.pinned
+                    enabled: pins.position + 1 < pane.store.pinnedMacros.length
+                    compact: true
+                    implicitWidth: 30
+                    iconName: "arrow-down"
+                    tip: qsTr("下移置顶宏")
+                    Accessible.name: tip
+                    onClicked: pane.store.moveMacroPin(pane.item.id, 1)
                 }
             }
 
@@ -515,24 +570,37 @@ ColumnLayout {
         RowLayout {
             id: trailing
             objectName: "dutyCommunityTrailingActions"
+            // A changed selection can expose the regular buttons at the
+            // confirm button's position before the new list has arrived.
+            enabled: !pane.store.deleting
             x: Math.max(0, actions.width - implicitWidth)
             y: actions.oneLine ? Math.round((actions.implicitHeight - implicitHeight) / 2) : leading.height + 8
             spacing: 8
 
+            // Names the entry 确定删除 takes: the open one, which with nothing opened is the list's
+            // first (review 2026-12-14, #12). A long title wraps beside the buttons.
             Text {
+                objectName: "dutyCommunityDeletePrompt"
                 renderType: Theme.bodyRenderType
                 visible: pane.store.confirmingDelete
-                text: qsTr("删除后不能恢复，确定删除？")
+                Layout.maximumWidth: Math.max(0, actions.width - confirmDelete.implicitWidth
+                                              - cancelDelete.implicitWidth - trailing.spacing * 2)
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: qsTr("删除「%1」后不能恢复，确定删除？").arg(pane.heading)
                 color: Theme.textPrimary
                 font.pixelSize: Theme.fs(13)
             }
             AppButton {
+                id: confirmDelete
                 objectName: "dutyCommunityConfirmDelete"
                 visible: pane.store.confirmingDelete
                 text: qsTr("确定删除")
+                busy: pane.store.deleting
                 onClicked: pane.store.removeCurrent()
             }
             AppButton {
+                id: cancelDelete
                 visible: pane.store.confirmingDelete
                 variant: "ghost"
                 text: qsTr("取消")
@@ -554,9 +622,15 @@ ColumnLayout {
                 text: pane.ticked > 0 ? qsTr("投稿 %1 项").arg(pane.ticked) : qsTr("投稿")
                 onClicked: pane.store.submitRows(pane.actionIds)
             }
+            // Only the open entry is deleted. While entries are ticked, 导出 and 投稿 beside it take
+            // those, and a 删除 there would read as theirs: it waits until no entry is ticked
+            // (review 2026-12-14, #12). The list has no batch delete either.
             AppButton {
                 objectName: "dutyCommunityDelete"
                 visible: !pane.store.remote && !pane.store.confirmingDelete
+                enabled: pane.ticked === 0
+                // Disabled controls still take the pointer, so the tip says why.
+                tip: pane.ticked > 0 ? qsTr("取消勾选后可删除当前条目") : ""
                 variant: "ghost"
                 text: qsTr("删除")
                 onClicked: pane.store.confirmingDelete = true

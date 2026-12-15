@@ -51,7 +51,14 @@ ExportController::ExportController(QObject *parent) : QObject(parent)
 
 void ExportController::setBackend(IBackend *backend)
 {
+    if (m_backend == backend)
+        return;
+    if (m_backend)
+        disconnect(m_backend, &IBackend::connectionChanged, this, nullptr);
+    ++m_connectionGeneration;
     m_backend = backend;
+    if (backend)
+        connect(backend, &IBackend::connectionChanged, this, [this] { ++m_connectionGeneration; });
 }
 
 void ExportController::setTargetOverride(const QString &directory)
@@ -166,6 +173,7 @@ void ExportController::exportRuns(ExportFormat format, const QJsonArray &largeTa
     const QJsonObject sort = historySort();
     const QPointer<ExportController> guard(this);
     const auto backend = m_backend;
+    const quint64 generation = m_connectionGeneration;
     bool replace = false;
     const QString path = chooseExportPath(
         QStringLiteral("mentor_runs_") + stamp(QStringLiteral("yyyy-MM-dd"))
@@ -173,7 +181,7 @@ void ExportController::exportRuns(ExportFormat format, const QJsonArray &largeTa
         csv ? QStringLiteral("CSV (*.csv)") : QStringLiteral("JSON (*.json)"), &replace);
     if (guard.isNull() || !backend || path.isEmpty())
         return;
-    if (backend != m_backend) {
+    if (generation != m_connectionGeneration || !backend->isConnected()) {
         Q_EMIT toastRequested(tr("导出失败：后台服务已切换。"));
         return;
     }
@@ -245,6 +253,7 @@ void ExportController::exportDiagnosticsReport()
     // its backend may be gone or replaced when it returns.
     const QPointer<ExportController> guard(this);
     const auto backend = m_backend;
+    const quint64 generation = m_connectionGeneration;
     bool replace = false;
     const QString target = chooseExportPath(
         QStringLiteral("mentor_diagnostics_")
@@ -256,7 +265,7 @@ void ExportController::exportDiagnosticsReport()
     // who just pressed 取消 asked for.
     if (guard.isNull() || !backend || target.isEmpty())
         return;
-    if (backend != m_backend) {
+    if (generation != m_connectionGeneration || !backend->isConnected()) {
         Q_EMIT toastRequested(tr("诊断报告导出失败：后台服务已切换。"));
         return;
     }
@@ -270,9 +279,10 @@ void ExportController::exportDiagnosticsReport()
 void ExportController::requestDiagnosticsReport(IBackend *backend, const QString &target,
                                                 bool replace, const QJsonObject &desktop)
 {
+    const quint64 generation = m_connectionGeneration;
     BackendReply *reply = backend->exportDiagnosticsReport(target, replace, desktop);
     reply->whenDone(this, [this, guard = QPointer<BackendReply>(reply), sent = QPointer<IBackend>(backend),
-                           target, replace, withDesktop = !desktop.isEmpty()](
+                           generation, target, replace, withDesktop = !desktop.isEmpty()](
                               bool ok, const QVariantMap &payload, const QString &code,
                               const QString &message) {
             // A Collector older than the desktop section (contracts/CHANGELOG.md,
@@ -280,7 +290,7 @@ void ExportController::requestDiagnosticsReport(IBackend *backend, const QString
             // is what the user asked for, so it is asked for once more without the
             // section. A refusal of anything else - a token this Collector does not
             // know included - is shown as it is, so a contract mismatch is not hidden.
-            if (!ok && withDesktop && sent && sent == m_backend
+            if (!ok && withDesktop && sent && generation == m_connectionGeneration && sent->isConnected()
                 && collector_text::refusesUnknownField(guard, code, message, QStringLiteral("desktop"))) {
                 requestDiagnosticsReport(sent, target, replace, {});
                 return;

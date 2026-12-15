@@ -80,8 +80,10 @@ public enum UpdateSource
 /// message, an address or a host.
 /// </param>
 /// <param name="Source">Source of the accepted metadata; not persisted as a network preference.</param>
+/// <param name="Policy">Validated regional targets, or null for a legacy release or failed check.</param>
 public sealed record UpdateCheckResult(
-    UpdateCheckOutcome Outcome, string? LatestVersion = null, int? StatusCode = null, string? Detail = null, UpdateSource Source = UpdateSource.GitHub);
+    UpdateCheckOutcome Outcome, string? LatestVersion = null, int? StatusCode = null, string? Detail = null,
+    UpdateSource Source = UpdateSource.GitHub, UpdatePolicy? Policy = null);
 
 /// <summary>
 /// The update check as <c>GetStatus</c> reports it. Read from a cache, so asking for it never waits
@@ -89,10 +91,10 @@ public sealed record UpdateCheckResult(
 /// </summary>
 /// <param name="Enabled">Whether <c>update.check_enabled</c> allows a check at all.</param>
 /// <param name="UpdateAvailable">
-/// True when checks are allowed and the published version is strictly newer than this build's; false whenever
+/// True when checks are allowed and the applicable version is strictly newer than this build's; false whenever
 /// <paramref name="Enabled"/> is false.
 /// </param>
-/// <param name="LatestVersion">Newest published version this process knows of, or null.</param>
+/// <param name="LatestVersion">Newest version applicable to the current local profiles, or null.</param>
 /// <param name="LastCheckedAtUtc">When a check was last attempted, successfully or not.</param>
 /// <param name="LastOutcome">How that attempt ended, as an <see cref="UpdateCheckOutcome"/> token.</param>
 /// <param name="ReleaseUrl">The release page a human is sent to; this software never requests it.</param>
@@ -101,6 +103,7 @@ public sealed record UpdateCheckResult(
 /// whatever <paramref name="Enabled"/> and <paramref name="UpdateAvailable"/> say. The check never requests it;
 /// the download the user asks for does (docs/privacy-boundary.md section 8.6), or their browser.
 /// </param>
+/// <param name="SecurityVersion">Latest universal security fix still requiring a reminder, or null.</param>
 public sealed record UpdateCheckSnapshot(
     bool Enabled,
     bool UpdateAvailable,
@@ -108,7 +111,8 @@ public sealed record UpdateCheckSnapshot(
     DateTimeOffset? LastCheckedAtUtc,
     string? LastOutcome,
     string ReleaseUrl,
-    string? InstallerUrl);
+    string? InstallerUrl,
+    string? SecurityVersion = null);
 
 /// <summary>
 /// What the sanitized diagnostics report may say about the update check
@@ -119,7 +123,7 @@ public sealed record UpdateCheckSnapshot(
 /// <param name="KillSwitch">True when <c>MR_DISABLE_UPDATE_CHECK</c> stops every check of this process.</param>
 /// <param name="LastCheckedAtUtc">When a check was last attempted.</param>
 /// <param name="LastOutcome">How that attempt ended.</param>
-/// <param name="LatestVersion">Newest published version this process knows of.</param>
+/// <param name="LatestVersion">Newest version applicable to the current local profiles, or null.</param>
 public sealed record UpdateCheckDiagnostics(
     bool Enabled, bool KillSwitch, DateTimeOffset? LastCheckedAtUtc, string? LastOutcome, string? LatestVersion)
 {

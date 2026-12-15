@@ -479,6 +479,37 @@ private Q_SLOTS:
         QVERIFY(pages.profile(empty).isEmpty());
     }
 
+    void sameProfileNumberInAnotherDatabaseOwnsNeitherDraftNorDeleteConfirmation()
+    {
+        Pages pages;
+        const int alt = pages.backend.addCharacterProfile(QStringLiteral("CN"), QStringLiteral("B"), 222, 22, false);
+        QVERIFY2(pages.create(), qPrintable(pages.errors));
+        QVERIFY(pages.openAchievementSettings());
+        pages.app->setBaselineProfileId(alt);
+        QTRY_VERIFY(pages.shown(QStringLiteral("deleteCharacterButton")));
+        QQuickItem *field = pages.shown(QStringLiteral("baselineField"));
+        QVERIFY(field);
+        field->forceActiveFocus();
+        QVERIFY(field->setProperty("text", QStringLiteral("177")));
+        QVERIFY(pages.click(QStringLiteral("deleteCharacterButton")));
+        auto *button = pages.shown(QStringLiteral("deleteCharacterButton"));
+        QTRY_COMPARE(button->property("text").toString(), QStringLiteral("确认删除"));
+        const auto path = pages.backend.dataDirectory();
+        pages.app->recovery()->setDatabasePath(path + QStringLiteral("/another.db"));
+        QCOMPARE(pages.app->baselineProfileId(), 0);
+        QCOMPARE(field->property("text").toString(), QString::number(pages.app->baselineCount()));
+        QCOMPARE(button->property("text").toString(), QStringLiteral("删除"));
+
+        QObject *guide = pages.object(QStringLiteral("baselineDialog"));
+        QVERIFY(guide && QMetaObject::invokeMethod(guide, "openDialog", Q_ARG(QVariant, QVariant(true))));
+        QTRY_VERIFY(guide->property("opened").toBool());
+        QVERIFY(guide->setProperty("edited", true));
+        QVERIFY(guide->setProperty("baselineText", QStringLiteral("179")));
+        pages.app->recovery()->setDatabasePath(path + QStringLiteral("/third.db"));
+        QCOMPARE(guide->property("baselineText").toString(), QString::number(pages.app->baselineCount()));
+        QVERIFY(!guide->property("edited").toBool());
+    }
+
     void overviewEditAndGuideFollowTheActualCurrentCharacter()
     {
         Pages pages;

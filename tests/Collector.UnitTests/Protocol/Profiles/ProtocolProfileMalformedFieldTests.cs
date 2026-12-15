@@ -38,6 +38,32 @@ public sealed class ProtocolProfileMalformedFieldTests : IDisposable
         return path;
     }
 
+    // ----------------------------------------------------- repeated keys ----
+
+    /// <summary>
+    /// Review 2026-12-14, item 46. A key that appears twice in one object is refused before anything reads it, as
+    /// tools/protocol-profile-validator/validate.py, share codes and the index refuse it: otherwise this loader read
+    /// one of the two values while the canonical hash covered both.
+    /// </summary>
+    [Theory]
+    [InlineData("\"game_build\":", "\"game_build\": \"other-build\", \"game_build\":", "game_build")]
+    [InlineData("\"capture_fixture\":", "\"capture_fixture\": \"x\", \"capture_fixture\":", "capture_fixture")]
+    public void ARepeatedKeyIsAProfileErrorBeforeAnythingIsRead(string find, string replace, string key)
+    {
+        var path = ProfileTestFiles.Write(_directory, "repeated-key", ProfileTestFiles.Valid());
+        var text = File.ReadAllText(path);
+        var damaged = text.Replace(find, replace, StringComparison.Ordinal);
+        Assert.NotEqual(text, damaged);
+        File.WriteAllText(path, damaged);
+
+        var report = ProfileLoader.Validate(path);
+
+        Assert.Null(report.Profile);
+        var error = Assert.Single(report.Errors);
+        Assert.Equal("E_PROFILE_PARSE", error.Code);
+        Assert.Contains(key, error.Message, StringComparison.Ordinal);
+    }
+
     // ----------------------------------------------------- lone surrogate escapes ----
 
     [Theory]

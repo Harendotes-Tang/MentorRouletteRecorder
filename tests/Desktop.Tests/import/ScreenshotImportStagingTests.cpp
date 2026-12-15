@@ -59,6 +59,21 @@ private Q_SLOTS:
         QVERIFY(!batch.evidence[1].toMap().value("job_candidate_pending").toBool());
     }
 
+    void onlyMatchingAcceptedIdentitiesSkipReview()
+    {
+        const QVariantList rows{
+            QVariantMap{{"job_id", 19}, {"job_candidate_id", 19}},
+            QVariantMap{{"job_candidate_id", 19}, {"icon_confidence", 1.0}},
+            QVariantMap{{"job_id", 24}, {"job_candidate_id", 19}},
+            QVariantMap{{"job_id", 99}, {"job_candidate_id", 99}},
+            QVariantMap{}};
+        const auto batch = mr::ScreenshotImportStaging::project(rows, {19, 24});
+        for (int i = 0; i < rows.size(); ++i) {
+            QCOMPARE(batch.evidence.at(i).toMap().value("job_candidate_pending").toBool(), i == 1 || i == 2);
+            QCOMPARE(batch.candidates.at(i).toObject().value("job_id").toInt(), i < 3 ? 19 : 0);
+        }
+    }
+
     void validatesDuplicatesBeforeCapacityWithoutChangingStaging()
     {
         using Failure = mr::ScreenshotSelectionFailure;

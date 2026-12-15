@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QPointer>
 #include <QQuickStyle>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -21,6 +22,7 @@
 
 #include <functional>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -71,10 +73,16 @@ public:
                            {QStringLiteral("elapsed_ms"), QJsonValue::Null}};
     bool failCurrentRun = false;
     bool holdCurrentRun = false;
+    bool holdPrivacyWrite = false;
+    QPointer<mr::BackendReply> heldPrivacyWrite;
     QJsonObject checkAnswer;
     QJsonObject capture;
     bool connected = true;
     int statusReads = 0;
+    /// GetStatus is answered only when the test calls releaseStatus(), with `update` as
+    /// it is then: the window between a status read and its answer.
+    bool holdStatus = false;
+    QList<QPointer<mr::BackendReply>> heldStatus;
     struct Sent {
         QString type;
         QJsonObject payload;
@@ -88,6 +96,28 @@ public:
     {
         connected = value;
         Q_EMIT connectionChanged();
+    }
+
+    /// $defs/GetStatusResponse as far as these tests need it.
+    QJsonObject statusAnswer() const
+    {
+        QJsonObject answer{{QStringLiteral("database_ready"), true}};
+        if (!update.isEmpty())
+            answer.insert(QStringLiteral("update"), update);
+        if (!capture.isEmpty())
+            answer.insert(QStringLiteral("capture"), capture);
+        return answer;
+    }
+
+    /// Answers every held GetStatus now.
+    void releaseStatus()
+    {
+        holdStatus = false;
+        const auto held = std::exchange(heldStatus, {});
+        for (const auto &reply : held) {
+            if (reply)
+                reply->succeed(statusAnswer());
+        }
     }
 
     int countOf(const QString &type) const
@@ -110,11 +140,17 @@ public:
         QJsonObject answer;
         if (type == QLatin1String("GetStatus")) {
             ++statusReads;
-            answer = {{QStringLiteral("database_ready"), true}};
-            if (!update.isEmpty())
-                answer.insert(QStringLiteral("update"), update);
-            if (!capture.isEmpty())
-                answer.insert(QStringLiteral("capture"), capture);
+            if (holdStatus) {
+                heldStatus.append(reply);
+                return reply;
+            }
+            answer = statusAnswer();
+        } else if (type == QLatin1String("UpdateCaptureSettings")) {
+            if (holdPrivacyWrite) {
+                heldPrivacyWrite = reply;
+                return reply;
+            }
+            answer = payload;
         } else if (type == QLatin1String("CheckUpdateNow")) {
             update = checkAnswer;
             answer = {{QStringLiteral("update"), update}};

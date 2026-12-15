@@ -1,12 +1,13 @@
 using System.Text;
+using System.Text.Json;
+using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Update;
 
 namespace MentorRecorder.Collector.UnitTests;
 
 /// <summary>
-/// The published build metadata as untrusted input. Nothing in the file is acted on beyond one
-/// version string of three numbers; every other key is ignored and every malformed document is
-/// refused whole, with a reason that never repeats the file's content.
+/// Only version and update policy affect the result. Malformed documents are refused whole,
+/// with a reason that never repeats the file's content.
 /// </summary>
 public sealed class UpdateMetadataTests
 {
@@ -22,7 +23,77 @@ public sealed class UpdateMetadataTests
 
         Assert.True(result.IsReadable);
         Assert.Equal(version, result.Version);
+        Assert.Null(result.Policy);
         Assert.Null(result.Refusal);
+    }
+
+    [Fact]
+    public void EligibleRegionsSelectTheirNewestTargetByNumericVersion()
+    {
+        var result = Read("""
+            {"version":"1.10.4","commit":"ignored","update_policy":{
+                "all":"1.9.9","CN":"1.10.4","TC":"1.10.3","GLOBAL":"1.10.1","security":"1.9.8"}}
+            """);
+
+        Assert.True(result.IsReadable);
+        Assert.Equal("1.10.4", result.Version);
+        var policy = Assert.IsType<UpdatePolicy>(result.Policy);
+        Assert.Equal("1.9.8", policy.Security);
+        Assert.Equal("1.9.9", policy.Select(new HashSet<Region>()));
+        Assert.Equal("1.9.9", policy.Select(new HashSet<Region> { Region.Unknown }));
+        Assert.Equal("1.10.1", policy.Select(new HashSet<Region> { Region.Global }));
+        Assert.Equal("1.10.3", policy.Select(new HashSet<Region> { Region.Global, Region.Tc }));
+        Assert.Equal("1.10.4", policy.Select(new HashSet<Region> { Region.Cn, Region.Tc }));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("2.0.0")]
+    public void UniversalReleaseRoundTripsWithAllFiveKeys(string? security)
+    {
+        var policy = new UpdatePolicy("2.0.0", "2.0.0", "2.0.0", "2.0.0", security);
+        var json = JsonSerializer.SerializeToElement(policy);
+        Assert.Equal(new[] { "CN", "GLOBAL", "TC", "all", "security" },
+            json.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        var result = Read(JsonSerializer.Serialize(new { version = "2.0.0", update_policy = policy }));
+        Assert.Equal(policy, result.Policy);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("false")]
+    [InlineData("{}")]
+    [InlineData("""{"all":"1.0.0","CN":"2.0.0","TC":"1.0.0","GLOBAL":"1.0.0"}""")]
+    [InlineData("""{"all":"1.0.0","CN":"2.0.0","TC":"1.0.0","GLOBAL":"1.0.0","security":null,"x":0}""")]
+    [InlineData("""{"all":"1.0.0","CN":"2.0.0","TC":"1.0.0","GLOBAL":"1.0.0","security":null,"security":null}""")]
+    [InlineData("""{"all":"1.0.0","CN":"2.0.0","TC":"1.0.0","global":"1.0.0","security":null}""")]
+    [InlineData("""{"all":"1.0.0","CN":"2.0.0","TC":"1.0.0","GLOBAL":null,"security":null}""")]
+    [InlineData("""{"all":"1.0.0","CN":"2.0.0","TC":1,"GLOBAL":"1.0.0","security":null}""")]
+    [InlineData("""{"all":"1.0.0","CN":"2.0.0","TC":"1.0.0","GLOBAL":"1.0.0","security":false}""")]
+    public void ExplicitPolicyRequiresExactlyFiveTypedKeys(string policy)
+    {
+        var result = Read($$"""{"version":"2.0.0","update_policy":{{policy}}}""");
+        Assert.Equal("INVALID:update_policy", result.Refusal);
+        Assert.Null(result.Version);
+        Assert.Null(result.Policy);
+    }
+
+    [Theory]
+    [InlineData("1.0.0-beta.1", "2.0.0", "1.0.0", "1.0.0", null)]
+    [InlineData("1.0.0", "2.0.0", "1.1.0-beta", "1.0.0", null)]
+    [InlineData("1.0.0", "2.0.0", "1.0.0", "1.0.0", "PRIVATE")]
+    [InlineData("1.0.0", "2.0.0", "1.0.0", "1.0.0", "1.0.1")]
+    [InlineData("1.0.0", "2.0.0", "0.9.9", "1.0.0", null)]
+    [InlineData("1.0.0", "2.0.0", "1.0.0", "2.0.1", null)]
+    [InlineData("1.0.0", "1.1.0", "1.0.0", "1.0.0", null)]
+    public void InvalidVersionOrRangeRejectsTheEntireRelease(string all, string cn, string tc, string global, string? security)
+    {
+        var policy = new UpdatePolicy(all, cn, tc, global, security);
+        var result = Read(JsonSerializer.Serialize(new { version = "2.0.0", update_policy = policy }));
+        Assert.Equal("INVALID:update_policy", result.Refusal);
+        Assert.Null(result.Version);
+        Assert.Null(result.Policy);
     }
 
     [Fact]

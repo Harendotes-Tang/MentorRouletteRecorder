@@ -893,6 +893,28 @@ QtObject {
         }
     }
 
+    // 目标 and 起始次数 as 保存 reads them, in the first-run guide and in 设置 › 成就 alike: a
+    // whole number of at least `least` (1 for a goal, 0 for a starting count), else -1. An
+    // empty field is no number, and is not saved as 0 (review 2026-12-14, maintainability E).
+    function wholeCount(text, least) {
+        const value = Number(text)
+        return String(text).trim().length > 0 && Number.isFinite(value) && value >= least
+            ? Math.floor(value) : -1
+    }
+
+    // 导入记录 · 待补充: an imported record that still lacks its result or its game times.
+    // The Collector says so in import_metadata.incomplete; a record from an older Collector
+    // without that field is judged by its result and times. The history list, the detail
+    // panel and the reflections page all ask here, so they mark the same records
+    // (review 2026-12-14, maintainability A).
+    function importIncomplete(run) {
+        if (!run || run.source !== "IMPORT") return false
+        if (run.import_metadata) return !!run.import_metadata.incomplete
+        const result = run.result || "UNKNOWN"
+        return result === "UNKNOWN" || (result !== "CANCELLED_BEFORE_ENTRY"
+            && (!run.entered_at_utc || (result === "COMPLETED" && !run.ended_at_utc)))
+    }
+
     // A mood selected without a written note is stored as its Chinese label.
     function reflectionDisplayText(text) {
         const value = text || ""

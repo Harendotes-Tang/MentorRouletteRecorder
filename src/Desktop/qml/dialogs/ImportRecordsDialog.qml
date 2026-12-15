@@ -67,12 +67,17 @@ MotionDialog {
     readonly property var visibleRows: projectRows(activeFilter)
     readonly property int currentVisiblePosition: controller ? visiblePositionOf(controller.currentRow) : -1
     readonly property int currentVisibleRow: currentVisiblePosition < 0 ? -1 : visibleRows[currentVisiblePosition].originalIndex
+    // The number a row goes by in the list and above the record under review alike: its row in
+    // the original sheet (source_row_number, which can skip numbers), else its place in the
+    // preview (review 2026-12-14, #34).
+    function rowNumber(row, originalIndex) { return row.source_row_number || originalIndex + 1 }
     readonly property int reviewPageSize: 100
     property int reviewPage: 0
     readonly property int pageCount: Math.max(1, Math.ceil(visibleRows.length / reviewPageSize))
     readonly property var pageRows: visibleRows.slice(reviewPage * reviewPageSize, (reviewPage + 1) * reviewPageSize)
     readonly property var listItems: groupedRows()
     readonly property int attentionCount: projectRows("attention").length
+    readonly property int pendingJobCount: projectRows("pendingJobs").length
     readonly property int unknownJobCount: projectRows("unknown").length
     readonly property int unselectedCount: projectRows("unselected").length
     readonly property bool allImportableSelected: allRowsSelected()
@@ -220,6 +225,7 @@ MotionDialog {
             const row = rows[i]
             const c = row.candidate || {}
             if (filter === "attention" && !rowNeedsAttention(row)) continue
+            if (filter === "pendingJobs" && !jobGuessPending(row)) continue
             const jobId = Object.prototype.hasOwnProperty.call(c, "job_id") ? c.job_id : (row.run || {}).job_id
             if (filter === "unknown" && jobId !== null && jobId !== undefined) continue
             if (filter === "unselected" && row.selected === true) continue
@@ -262,8 +268,7 @@ MotionDialog {
         const rows = controller ? controller.rows : []
         let importable = 0
         for (let row of rows) {
-            // 全选 leaves a guessed job for the user to confirm, so it does not count here.
-            if (row.can_import === true && !jobGuessPending(row)) {
+            if (row.can_import === true) {
                 ++importable
                 if (row.selected !== true) return false
             }
@@ -316,10 +321,7 @@ MotionDialog {
             navigationHint = qsTr("内容有修改，请先重新校验再勾选。")
             return
         }
-        if (jobGuessPending(rowData)) {
-            navigationHint = qsTr("职业是按图标推测的，请先在「职业」中确认，再勾选。")
-            return
-        }
+
         controller.setRowSelected(row, true)
         navigationHint = ""
         if (position >= 0 && position + 1 < rows.length)
@@ -329,12 +331,20 @@ MotionDialog {
         syncPageToCurrent()
         candidateList.forceActiveFocus(Qt.MouseFocusReason)
     }
-    function toggleCurrentSelection() {
-        const row = currentVisibleRow
+    function setChecked(row, selected) {
         if (row < 0 || inputLocked) return
         flushEditors()
-        if (row === currentVisibleRow && controller.previewValid && rowData.can_import)
-            controller.setRowSelected(row, rowData.selected !== true)
+        if (!controller.previewValid || visiblePositionOf(row) < 0) return
+        const offset = candidateList.contentY - candidateList.originY
+        const position = currentVisiblePosition
+        controller.setRowSelected(row, selected)
+        if (activeFilter !== "unselected" || !selected) return
+        if (position >= 0 && currentVisiblePosition < 0 && visibleRows.length)
+            controller.currentRow = visibleRows[Math.min(position, visibleRows.length - 1)].originalIndex
+        candidateList.restoreOffset(offset)
+    }
+    function toggleCurrentSelection() {
+        setChecked(currentVisibleRow, rowData.selected !== true)
         candidateList.forceActiveFocus(Qt.MouseFocusReason)
     }
     function editorOwnsPaste() {
@@ -595,11 +605,17 @@ MotionDialog {
     function statusLabel(row) {
         if (!controller.previewValid)
             return qsTr("需重新校验")
+        if (row.can_import) {
+            const labels = []
+            if (row.status === "possible_duplicate") labels.push(qsTr("可能重复，请核对"))
+            if (jobGuessPending(row)) labels.push(qsTr("职业待确认"))
+            if ((row.evidence || {}).duty_candidate_pending) labels.push(qsTr("副本待复核"))
+            if (labels.length) return labels.join(" · ")
+        }
         switch (row.status) {
         case "new": return row.incomplete ? qsTr("待补充信息") : qsTr("可导入")
         case "duplicate": return qsTr("重复，跳过")
         case "conflict": return qsTr("冲突，保留本地")
-        case "possible_duplicate": return qsTr("可能重复，请核对")
         default: return qsTr("需要修正")
         }
     }
@@ -733,6 +749,12 @@ MotionDialog {
                             width: parent.width; spacing: 5
                             FilterButton { objectName: "importFilterAll"; filterKey: "all"; label: qsTr("全部"); count: dialog.controller ? dialog.controller.rows.length : 0; enabled: !dialog.inputLocked; plate: filterPlate }
                             FilterButton { objectName: "importFilterAttention"; filterKey: "attention"; label: qsTr("需处理"); count: dialog.attentionCount; enabled: !dialog.inputLocked; plate: filterPlate }
+                            FilterButton {
+                                objectName: "importFilterPendingJobs"; filterKey: "pendingJobs"
+                                label: qsTr("职业待确认"); count: dialog.pendingJobCount
+                                visible: count > 0 || dialog.activeFilter === filterKey
+                                enabled: !dialog.inputLocked; plate: filterPlate
+                            }
                             FilterButton { objectName: "importFilterUnknownJob"; filterKey: "unknown"; label: qsTr("职业未知"); count: dialog.unknownJobCount; enabled: !dialog.inputLocked; plate: filterPlate }
                             FilterButton { objectName: "importFilterUnselected"; filterKey: "unselected"; label: qsTr("未勾选"); count: dialog.unselectedCount; enabled: !dialog.inputLocked; plate: filterPlate }
                         }
@@ -787,10 +809,18 @@ MotionDialog {
                     ListView {
                         id: candidateList
                         objectName: "importCandidates"
-                        Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 3; model: dialog.listItems; activeFocusOnTab: true
+                        Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 3; model: dialog.listItems.length; activeFocusOnTab: true
                         currentIndex: dialog.currentVisibleRow < 0 ? -1
                             : dialog.listItems.findIndex(item => item.originalIndex === dialog.currentVisibleRow)
                         highlightFollowsCurrentItem: false
+                        function restoreOffset(offset) {
+                            Qt.callLater(function() {
+                                if (dialog.activeFilter !== "unselected" || !candidateList.count) return
+                                candidateList.forceLayout()
+                                candidateList.contentY = candidateList.originY
+                                    + Math.max(0, Math.min(offset, candidateList.contentHeight - candidateList.height))
+                            })
+                        }
                         onCurrentIndexChanged: Qt.callLater(function() {
                             const row = candidateList.currentIndex
                             if (row < 0 || row >= dialog.listItems.length) return
@@ -806,46 +836,54 @@ MotionDialog {
                             else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { dialog.checkAndNext(); event.accepted = true }
                         }
                         delegate: Item {
-                            required property var modelData
                             required property int index
-                            readonly property bool groupHeader: modelData.originalIndex < 0
-                            readonly property var importRow: modelData.row || ({})
+                            // Keep the delegates and viewport when only row values change.
+                            // A JS array as the model resets the list on every checkbox click.
+                            readonly property var entry: dialog.listItems[index] || ({originalIndex: -1})
+                            readonly property bool groupHeader: entry.originalIndex < 0
+                            readonly property var importRow: entry.row || ({})
                             readonly property var importCandidate: importRow.candidate || ({})
-                            readonly property int sourceRowNumber: importRow.source_row_number || modelData.originalIndex + 1
+                            readonly property int sourceRowNumber: dialog.rowNumber(importRow, entry.originalIndex)
                             width: candidateList.width; height: groupHeader ? 27 : 67
                             Text {
                                 textFormat: Text.PlainText
                                 anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 3; visible: parent.groupHeader
-                                text: qsTr("%1  %2 条").arg(modelData.label || "", modelData.count || 0)
+                                text: qsTr("%1  %2 条").arg(entry.label || "", entry.count || 0)
                                 color: Theme.textSecondary; font.pixelSize: Theme.fs(11); verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
-                                AppToolTip { visible: groupHover.hovered; text: modelData.label || "" }
+                                AppToolTip { visible: groupHover.hovered; text: entry.label || "" }
                                 HoverHandler { id: groupHover }
                             }
                             Rectangle {
-                                objectName: "importRecordRow" + modelData.originalIndex
+                                objectName: "importRecordRow" + entry.originalIndex
                                 anchors.fill: parent; visible: !parent.groupHeader; radius: Theme.radiusS
-                                color: modelData.originalIndex === dialog.currentVisibleRow ? Theme.accentMuted : rowHover.hovered ? Theme.fill : Theme.surface
-                                border.color: modelData.originalIndex === dialog.currentVisibleRow ? Theme.accent : Theme.border
+                                color: entry.originalIndex === dialog.currentVisibleRow ? Theme.accentMuted : rowHover.hovered ? Theme.fill : Theme.surface
+                                border.color: entry.originalIndex === dialog.currentVisibleRow ? Theme.accent : Theme.border
                                 HoverHandler { id: rowHover }
-                                TapHandler { enabled: !dialog.inputLocked; onTapped: { dialog.selectRow(modelData.originalIndex); candidateList.forceActiveFocus(Qt.MouseFocusReason) } }
+                                TapHandler { enabled: !dialog.inputLocked; onTapped: { dialog.selectRow(entry.originalIndex); candidateList.forceActiveFocus(Qt.MouseFocusReason) } }
                                 RowLayout {
                                     anchors.fill: parent; anchors.margins: 6; spacing: 5
                                     ImportCheckBox {
-                                        objectName: "importRowCheck" + modelData.originalIndex
+                                        objectName: "importRowCheck" + entry.originalIndex
                                         checked: importRow.selected === true
                                         enabled: !dialog.inputLocked && dialog.controller && dialog.controller.previewValid && importRow.can_import === true
-                                        onClicked: {
-                                            dialog.flushEditors()
-                                            if (dialog.visiblePositionOf(modelData.originalIndex) >= 0)
-                                                dialog.controller.setRowSelected(modelData.originalIndex, checked)
-                                        }
+                                        focusPolicy: Qt.TabFocus
+                                        onClicked: dialog.setChecked(entry.originalIndex, checked)
                                         Accessible.name: qsTr("选择导入第 %1 行").arg(sourceRowNumber)
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 3
                                         Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("%1. %2").arg(sourceRowNumber, dialog.dutyNameOf(importCandidate) || qsTr("副本待识别")); color: importRow.can_import === false ? Theme.orangeText : Theme.textPrimary; font.pixelSize: Theme.fs(12); elide: Text.ElideRight }
-                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: (dialog.jobNameOf(importCandidate) || qsTr("职业未知")) + " · " + (importCandidate.reflection_text || dialog.statusLabel(importRow)).replace(/\s+/g, " "); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideRight }
-                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: importCandidate.source_recorded_at || dialog.statusLabel(importRow); color: Theme.textMuted; font.pixelSize: Theme.fs(10); elide: Text.ElideRight }
+                                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: (dialog.jobNameOf(importCandidate) || qsTr("职业未知")) + (importCandidate.reflection_text ? " · " + importCandidate.reflection_text.replace(/\s+/g, " ") : ""); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideRight }
+                                        Text {
+                                            objectName: "importReviewStatus" + entry.originalIndex
+                                            readonly property bool attention: dialog.rowNeedsAttention(importRow)
+                                            readonly property string timeText: importCandidate.source_recorded_at || ""
+                                            textFormat: Text.PlainText; Layout.fillWidth: true
+                                            text: attention && timeText ? dialog.statusLabel(importRow) + " · " + timeText
+                                                                        : timeText || dialog.statusLabel(importRow)
+                                            color: attention ? Theme.orangeText : Theme.textMuted
+                                            font.pixelSize: Theme.fs(10); elide: Text.ElideRight
+                                        }
                                     }
                                 }
                                 AppToolTip { visible: rowHover.hovered; restDelay: 700; text: (dialog.dutyNameOf(importCandidate) || qsTr("副本待识别")) + "\n" + dialog.statusLabel(importRow) }
@@ -863,7 +901,7 @@ MotionDialog {
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
                             // 「第 %1 条」 is one plain sentence that elides; nothing in it rolls.
-                            Text { objectName: "importRowNumber"; textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("第 %1 条").arg(dialog.currentVisibleRow + 1); color: Theme.textPrimary; font.pixelSize: Theme.fs(13); font.bold: true; elide: Text.ElideRight }
+                            Text { objectName: "importRowNumber"; textFormat: Text.PlainText; Layout.fillWidth: true; text: (dialog.rowData.source_row_number ? qsTr("第 %1 行") : qsTr("第 %1 条")).arg(dialog.rowNumber(dialog.rowData, dialog.currentVisibleRow)); color: Theme.textPrimary; font.pixelSize: Theme.fs(13); font.bold: true; elide: Text.ElideRight }
                             Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.sourceName(dialog.evidence.source_image) || (dialog.controller ? dialog.controller.sourceLabel : ""); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); elide: Text.ElideMiddle }
                         }
                         AppButton { objectName: "importPrevious"; text: qsTr("上一条"); iconName: "chevron-left"; compact: true; enabled: !dialog.inputLocked && dialog.currentVisiblePosition > 0; onClicked: dialog.navigateRow(-1) }
@@ -1402,6 +1440,19 @@ MotionDialog {
                     color: waitingForBaseline || pendingJobs > 0 ? Theme.orangeText : Theme.textMuted; font.pixelSize: Theme.fs(10); elide: Text.ElideRight
                     AppToolTip { visible: selectionHintHover.hovered && parent.truncated; text: parent.text }
                     HoverHandler { id: selectionHintHover }
+                }
+            }
+            AppButton {
+                objectName: "importConfirmSelectedJobs"
+                visible: dialog.hasRows && dialog.controller.pendingJobSelectedCount > 0
+                enabled: !dialog.inputLocked && dialog.controller && dialog.controller.previewValid
+                text: qsTr("全部确认职业"); compact: true
+                tip: qsTr("保留已勾选记录各自的职业，确认后仍需点击导入。")
+                onClicked: {
+                    dialog.flushEditors()
+                    dialog.controller.confirmSelectedJobs()
+                    if (dialog.activeFilter === "pendingJobs" && dialog.pendingJobCount === 0)
+                        dialog.chooseFilter("all")
                 }
             }
             ImportCheckBox { objectName: "importOwnRecordsConfirmed"; visible: dialog.hasRows; text: qsTr("我确认这些是自己的记录"); checked: dialog.controller ? dialog.controller.ownRecordsConfirmed : false; enabled: !dialog.inputLocked; onToggled: if (dialog.controller) dialog.controller.ownRecordsConfirmed = checked }

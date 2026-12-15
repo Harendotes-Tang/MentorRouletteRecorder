@@ -212,11 +212,44 @@ private slots:
         const auto oldCapture = b.capture;
         b.capture["ffxiv_running"] = false;
         app.applyFormalCaptureStatus(b.capture.toVariantMap());
-        old->succeed({{"capture", oldCapture}, {"game", b.game}});
+        old->succeed({{"capture", oldCapture}, {"game", b.game}, {"warnings", QJsonArray{"stale"}}});
+        QVERIFY(app.collectorWarnings().isEmpty());
         QVERIFY(!app.ffxivRunning());
         QVERIFY(!app.recording()->blocked());
         QVERIFY(!app.recording()->pendingAlert());
         QCOMPARE(app.recording()->state(), QStringLiteral("waiting"));
+    }
+    void recordingPollPublishesAndClearsTheTemporarySignatureWarning() {
+        RecordingBackend b;
+        mr::AppController app(&b, nullptr);
+        b.holdStatus = true;
+        app.refreshStatus();
+        auto *old = b.held;
+        QVERIFY(old);
+
+        const auto ref = mr::collector_text::textRef("capture.oodle.temporary_signature_paused");
+        b.warnings = QJsonArray{"fallback"};
+        b.warningRefs = QJsonArray{QJsonObject::fromVariantMap(ref)};
+        app.recording()->refresh();
+        const QVariantList expected{mr::collector_text::render(ref, QStringLiteral("fallback"))};
+        QCOMPARE(app.collectorWarnings(), expected);
+        QCOMPARE(app.collectorStatus().value("warning_refs").toList(), b.warningRefs.toVariantList());
+        old->succeed({{"capture", b.capture}, {"warnings", QJsonArray{"old"}}});
+        QCOMPARE(app.collectorWarnings(), expected);
+
+        // A failed status read cannot disprove the last poll. A successful
+        // legacy answer without refs can, and must not reuse the old key.
+        b.holdStatus = true;
+        app.refreshStatus();
+        b.held->fail("ERR_TIMEOUT", "timeout");
+        QCOMPARE(app.collectorWarnings(), expected);
+        b.warnings = QJsonArray{"legacy"};
+        b.warningRefs = {};
+        app.recording()->refresh();
+        QCOMPARE(app.collectorWarnings(), QVariantList{QStringLiteral("legacy")});
+        b.warnings = {};
+        app.recording()->refresh();
+        QVERIFY(app.collectorWarnings().isEmpty());
     }
     void oldConnectionStatusCannotReplaceTheReconnectedGame() {
         RecordingBackend b;
@@ -579,6 +612,57 @@ private slots:
         QCOMPARE(c.pollIntervalMs(), mr::AutomaticRecordingController::kActivePollMs);
     }
 
+    // While the game runs and both prerequisites were just confirmed, the poll (and a
+    // status event) reads the status alone: follow-the-game and the validation tool are
+    // read again only after kPrerequisiteRecheckMs, or at once on an explicit refresh.
+    void aSteadyPollReadsOnlyTheStatus() {
+        RecordingBackend b; mr::AutomaticRecordingController c(&b);
+        c.refresh(); QCOMPARE(c.state(), "listening");
+        b.calls.clear();
+        c.poll(); c.poll();
+        QCOMPARE(b.calls, (QStringList{"GetStatus", "GetStatus"}));
+        QCOMPARE(c.state(), "listening");
+        c.refresh();
+        QVERIFY(b.calls.contains("GetCaptureSettings")); QVERIFY(b.calls.contains("GetCaptureValidationStatus"));
+
+        // What was not confirmed is read on every poll.
+        b.failSettings = true; c.refresh(); b.calls.clear();
+        c.poll();
+        QVERIFY(b.calls.contains("GetCaptureSettings"));
+    }
+
+    // A refresh asked for while a full read is under way voids what that read confirms:
+    // it may have read the settings before the change the refresh is about.
+    void aRefreshDuringACheckKeepsItFromStandingForThePoll() {
+        RecordingBackend b; b.holdSettings = true; mr::AutomaticRecordingController c(&b);
+        c.refresh(); QVERIFY(b.heldSettings);
+        b.settings["follow_game"] = false;
+        c.refresh();
+        b.heldSettings->succeed(QJsonObject{{"follow_game", true}});
+        QCOMPARE(c.state(), "listening");
+        b.settings["follow_game"] = true; b.calls.clear();
+        c.poll();
+        QVERIFY2(b.calls.contains("GetCaptureSettings"), "the poll trusted a check the refresh had voided");
+    }
+
+    // 设置 › 跟随游戏 is a maintainer switch. Its write, and the end of the maintenance
+    // that allows it, are each followed by a full read: the confirmation window of the
+    // steady poll never hides the change.
+    void aFollowSwitchChangeIsReadAtOnce() {
+        RecordingBackend b; mr::AppController app(&b, nullptr);
+        auto *recording = app.recording();
+        recording->refresh(); QCOMPARE(recording->state(), "listening");
+        b.calls.clear(); recording->poll();
+        QCOMPARE(b.calls, QStringList{"GetStatus"});
+        app.setMaintainerToolsVisible(true);
+        app.updateCaptureSetting("follow_game", false);
+        QTRY_VERIFY(!b.writes.isEmpty());
+        QCOMPARE(b.writes.last(), QJsonObject({{"follow_game", false}}));
+        b.calls.clear();
+        app.setMaintainerToolsVisible(false);
+        QVERIFY(b.calls.contains("GetCaptureSettings"));
+    }
+
     // The 2 s poll returns the value the Collector held when asked. Adopting it
     // while a local edit is still waiting out the 400 ms debounce snaps the
     // switch back under the user's cursor.
@@ -618,11 +702,11 @@ private slots:
         QCOMPARE(app.captureSettings().value("update_check_enabled").toBool(), false);
         b.holdWrites = true;
 
-        // 两次改动各自走完 400 ms 防抖后先后上路，第一条尚未回应。
+        // 普通设置防抖结束后，联网开关立即发送，此时第一条尚未回应。
         app.updateCaptureSetting("autostart", true);
         QTRY_VERIFY(b.heldWrites.size() == 1);
         app.updateCaptureSetting("update_check_enabled", true);
-        QTRY_VERIFY(b.heldWrites.size() == 2);
+        QCOMPARE(b.heldWrites.size(), 2);
 
         // 第一条回应到达。它带回的是采集服务处理它时的设置，其中第二个开关还是
         // 旧值；第二条仍在途，故界面必须保留用户刚拨的那一下。
@@ -641,6 +725,93 @@ private slots:
         b.settings["update_check_enabled"] = false;
         app.recording()->refresh();
         QCOMPARE(app.captureSettings().value("update_check_enabled").toBool(), false);
+    }
+
+    void networkChoicesAreSentIndividuallyAndSurviveAnOlderReply() {
+        RecordingBackend b;
+        b.settings["shared_calibration_enabled"] = true;
+        b.settings["update_check_enabled"] = true;
+        mr::AppController app(&b, nullptr);
+        b.holdWrites = true;
+        app.updateCaptureSetting("autostart", true);
+        app.updateCaptureSetting("shared_calibration_enabled", false);
+        app.updateCaptureSetting("update_check_enabled", false);
+        QCOMPARE(b.heldWrites.size(), 2);
+        QCOMPARE(b.heldWritePayloads.at(0), QJsonObject({{"shared_calibration_enabled", false}}));
+        QCOMPARE(b.heldWritePayloads.at(1), QJsonObject({{"update_check_enabled", false}}));
+        QCOMPARE(app.pendingPrivacySettings().size(), 2);
+        b.completeWrite(1);
+        QCOMPARE(app.pendingPrivacySettings(), QStringList({"shared_calibration_enabled"}));
+        b.heldWrites.at(0)->succeed({{"shared_calibration_enabled", false}, {"update_check_enabled", true}});
+        QVERIFY(app.pendingPrivacySettings().isEmpty());
+        QVERIFY(!app.captureSettings().value("update_check_enabled").toBool());
+        QVERIFY(!app.captureSettings().value("shared_calibration_enabled").toBool());
+        QTRY_COMPARE(b.heldWrites.size(), 3);
+        QCOMPARE(b.heldWritePayloads.at(2), QJsonObject({{"autostart", true}}));
+    }
+
+    void networkChoicesAreReadBackRatherThanReplayedAfterDisconnect() {
+        RecordingBackend b;
+        b.settings["update_check_enabled"] = true;
+        mr::AppController app(&b, nullptr);
+        b.holdWrites = true;
+        app.updateCaptureSetting("update_check_enabled", false);
+        QCOMPARE(b.heldWrites.size(), 1);
+        b.reconnect();
+        QVERIFY(app.privacySaveFailed());
+        QVERIFY(!app.captureSettingsPending());
+        QVERIFY(app.pendingPrivacySettings().isEmpty());
+        QVERIFY(app.captureSettingsLoaded());
+        QVERIFY(app.captureSettings().value("update_check_enabled").toBool());
+        b.heldWrites.at(0)->succeed({{"update_check_enabled", false}});
+        QVERIFY(app.captureSettings().value("update_check_enabled").toBool());
+        QCOMPARE(b.writes.size(), 1);
+    }
+
+    void networkWriteNeedsConfirmationOfTheRequestedValue() {
+        RecordingBackend b;
+        b.settings["shared_calibration_enabled"] = true;
+        mr::AppController app(&b, nullptr);
+        b.holdWrites = true;
+        app.updateCaptureSetting("shared_calibration_enabled", false);
+        QCOMPARE(b.heldWrites.size(), 1);
+        b.heldWrites.at(0)->succeed(b.settings);
+        QVERIFY(app.privacySaveFailed());
+        QVERIFY(!app.captureSettingsError().isEmpty());
+        QVERIFY(app.captureSettings().value("shared_calibration_enabled").toBool());
+        app.updateCaptureSetting("shared_calibration_enabled", false);
+        QCOMPARE(b.heldWrites.size(), 2);
+        b.completeWrite(1);
+        QVERIFY(!app.privacySaveFailed());
+        QVERIFY(!app.captureSettings().value("shared_calibration_enabled").toBool());
+    }
+
+    void aSuccessfulNetworkWriteDoesNotHideAnotherRefusal_data() {
+        QTest::addColumn<int>("refused");
+        QTest::newRow("older-refused") << 0;
+        QTest::newRow("newer-refused") << 1;
+    }
+
+    void aSuccessfulNetworkWriteDoesNotHideAnotherRefusal() {
+        QFETCH(int, refused);
+        const QStringList keys{"shared_calibration_enabled", "update_check_enabled"};
+        RecordingBackend b;
+        for (const auto &key : keys)
+            b.settings[key] = true;
+        mr::AppController app(&b, nullptr);
+        b.holdWrites = true;
+        for (const auto &key : keys)
+            app.updateCaptureSetting(key, false);
+        QCOMPARE(b.heldWrites.size(), 2);
+        b.heldWrites.at(refused)->fail("ERR_TEST", "refused");
+        QVERIFY(!app.captureSettingsLoaded());
+        b.completeWrite(1 - refused);
+        QVERIFY(app.pendingPrivacySettings().isEmpty());
+        QVERIFY(app.privacySaveFailed());
+        QVERIFY(app.captureSettingsLoaded());
+        QCOMPARE(app.captureSettingsError(), QStringLiteral("refused"));
+        QVERIFY(app.captureSettings().value(keys.at(refused)).toBool());
+        QVERIFY(!app.captureSettings().value(keys.at(1 - refused)).toBool());
     }
 
     // 「点重新检测游戏再试」 is only accurate if the rescan re-reads everything

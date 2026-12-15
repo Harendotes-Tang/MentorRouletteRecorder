@@ -204,7 +204,7 @@ function Start-Tool([string]$Exe, [string[]]$ArgumentList, [string]$StdoutPath,
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $operation = Start-PackageVerificationProcess -StartInfo $info -TimeoutSeconds $ToolTimeoutSeconds
     return [pscustomobject]@{
-        Job = $operation; Stdout = ''; Stderr = ''; StdoutPath = $StdoutPath
+        Job = $operation; Executable = $Exe; Stdout = ''; Stderr = ''; StdoutPath = $StdoutPath
         Clock = $clock; TimedOut = $false
     }
 }
@@ -215,6 +215,12 @@ function Wait-Tool($Handle) {
         $Handle.TimedOut = $result.TimedOut
         $Handle.Stdout = $result.Stdout
         $Handle.Stderr = $result.Stderr
+        if ($result.OutputTruncated) {
+            # Exit code 125 alone would not say why: the console and the .err log name the limit.
+            $limit = Get-PackageOutputLimitMessage -Executable $Handle.Executable
+            Write-Host ('  ' + $limit) -ForegroundColor Red
+            $Handle.Stderr = $Handle.Stderr + "`n" + $limit
+        }
         [System.IO.File]::WriteAllText($Handle.StdoutPath, $Handle.Stdout, $Utf8NoBom)
         [System.IO.File]::WriteAllText(($Handle.StdoutPath -replace '\.log$', '.err'), $Handle.Stderr, $Utf8NoBom)
         if ($Handle.TimedOut) { return 124 }

@@ -61,6 +61,15 @@ public:
 class RecordingExportBackend final : public mr::MockBackend
 {
 public:
+    bool online = true;
+    bool isConnected() const override { return online; }
+    void reconnect()
+    {
+        online = false;
+        Q_EMIT connectionChanged();
+        online = true;
+        Q_EMIT connectionChanged();
+    }
     QHash<QString, QJsonObject> exports;
     int backups = 0;
     QPointer<mr::BackendReply> pendingBackup;
@@ -88,6 +97,7 @@ public:
     QString code = QStringLiteral("ERR_BAD_REQUEST");
     QString key = QStringLiteral("ipc.field.unknown");
     QString field = QStringLiteral("desktop");
+    bool reconnectBeforeRefusal = false;
     /// Also refuse the request without the section, with this code; empty accepts it.
     QString plainRefusal;
 
@@ -101,6 +111,8 @@ public:
         if (!withDesktop && plainRefusal.isEmpty())
             return MockBackend::request(messageType, payload);
         auto *reply = new mr::BackendReply(QStringLiteral("refusing-collector"), messageType, this);
+        if (reconnectBeforeRefusal)
+            Q_EMIT connectionChanged();
         if (withDesktop)
             reply->fail(code, QStringLiteral("refused: %1").arg(field), {},
                         QJsonObject{{QStringLiteral("key"), key},
@@ -303,6 +315,43 @@ private Q_SLOTS:
             QVERIFY(!payload.contains(QStringLiteral("overwrite")));
     }
 
+    void reconnectInvalidatesExportTarget_data()
+    {
+        QTest::addColumn<bool>("duringConfirmation");
+        QTest::newRow("choose-path") << false;
+        QTest::newRow("confirm-replacement") << true;
+    }
+
+    void reconnectInvalidatesExportTarget()
+    {
+        QFETCH(bool, duringConfirmation);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString target = directory.filePath(QStringLiteral("export.json"));
+        if (duringConfirmation)
+            QVERIFY(mrtest::writeFile(target, "existing"));
+        RecordingExportBackend backend;
+        mr::ExportController controller;
+        controller.setBackend(&backend);
+        QSignalSpy toast(&controller, &mr::ExportController::toastRequested);
+        controller.setSaveDialogForTesting([&](const QString &, const QString &) {
+            if (!duringConfirmation)
+                backend.reconnect();
+            return target;
+        }, [&](const QString &) {
+            backend.reconnect();
+            return true;
+        });
+        controller.exportCsv();
+        controller.exportJson();
+        controller.exportDiagnosticsReport();
+        QVERIFY(backend.exports.isEmpty());
+        QCOMPARE(toast.count(), 3);
+        controller.setTargetOverride(directory.path());
+        controller.exportJson();
+        QVERIFY(backend.exports.contains(QStringLiteral("ExportJson")));
+    }
+
     void replacementPromptDefaultsToCancellation()
     {
         QTemporaryDir directory;
@@ -490,6 +539,13 @@ private Q_SLOTS:
         QTRY_COMPARE(toast.count(), 1); // The mock answers on the event loop.
         QVERIFY(saved());
 
+        backend.reconnectBeforeRefusal = true;
+        exportOnce();
+        QCOMPARE(backend.reports.size(), 1); // A fallback must use the same connection.
+        QCOMPARE(toast.count(), 1);
+        QVERIFY(!saved());
+        backend.reconnectBeforeRefusal = false;
+
         backend.plainRefusal = QStringLiteral("ERR_EXPORT_FAILED"); // The retry is refused too.
         exportOnce();
         QCOMPARE(backend.reports.size(), 2);
@@ -603,6 +659,22 @@ private Q_SLOTS:
         QVERIFY(backup->property("busy").toBool());
         app->setProperty("backupRunning", false);
         QVERIFY(backup->isEnabled());
+
+        auto *mode = tab->findChild<QQuickItem *>(QStringLiteral("historyRetentionMode"));
+        auto *days = tab->findChild<QQuickItem *>(QStringLiteral("historyRetentionDays"));
+        auto *save = tab->findChild<QQuickItem *>(QStringLiteral("saveHistoryRetention"));
+        QVERIFY(mode && days && save);
+        QVERIFY(mode->isEnabled() && days->isEnabled() && save->isEnabled());
+        app->setProperty("backendConnected", false);
+        QVERIFY(!mode->isEnabled() && !days->isEnabled() && !save->isEnabled());
+        app->setProperty("historyRetentionLoaded", false);
+        app->setProperty("backendConnected", true);
+        QVERIFY(!mode->isEnabled() && !days->isEnabled() && !save->isEnabled());
+        QVERIFY(days->property("text").toString().isEmpty());
+        app->setProperty("historyRetentionDays", 7);
+        app->setProperty("historyRetentionLoaded", true);
+        QCOMPARE(days->property("text").toString(), QStringLiteral("7"));
+        QVERIFY(mode->isEnabled() && days->isEnabled() && save->isEnabled());
     }
 
     // The sort the 「日期」 column shows reaches the export through the application

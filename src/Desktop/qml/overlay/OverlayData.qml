@@ -206,7 +206,8 @@ QtObject {
     readonly property int pendingCount: pending.length
     // The count holds runs waiting for their result, for a note, or with an
     // unsaved draft, so the words claim none of those for all of them.
-    readonly property string pendingTip: qsTr("%1 条记录待处理，点击逐条处理").arg(pendingCount)
+    // %n: the count picks its plural form ("1 run" in English; review 2026-12-14, #39).
+    readonly property string pendingTip: qsTr("%n 条记录待处理，点击逐条处理", "", pendingCount)
     property bool pendingNew: false
     // How many arrived while the pill is up: one change can bring several
     // (audit 2026-11-10 L3-4).

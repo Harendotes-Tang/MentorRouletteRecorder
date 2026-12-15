@@ -477,6 +477,18 @@ public static partial class CollectorTexts
     public static UserText CaptureNpcapReady() =>
         new("capture.npcap.ready", "Npcap 可用。抓包全程只读，从不发送任何数据包。");
 
+    /// <summary><c>capture.oodle.elevated_executable_unrecognised</c>: 以管理员身份运行时，本软件只接受本版本已收录的游戏程序，当前游戏程序不在其中，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项），或更新到收录了这个游戏版本的新版。</summary>
+    public static UserText CaptureOodleElevatedExecutableUnrecognised() =>
+        new("capture.oodle.elevated_executable_unrecognised", "以管理员身份运行时，本软件只接受本版本已收录的游戏程序，当前游戏程序不在其中，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项），或更新到收录了这个游戏版本的新版。");
+
+    /// <summary><c>capture.oodle.elevated_folder_unsafe</c>: 以管理员身份运行时，本软件要把游戏程序先复制到安装目录中只有管理员可写的文件夹再读取，但这个文件夹不可信（可能被普通程序改动过）或复制失败，因此没有开始读取游戏数据。请重新安装本软件，或以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。</summary>
+    public static UserText CaptureOodleElevatedFolderUnsafe() =>
+        new("capture.oodle.elevated_folder_unsafe", "以管理员身份运行时，本软件要把游戏程序先复制到安装目录中只有管理员可写的文件夹再读取，但这个文件夹不可信（可能被普通程序改动过）或复制失败，因此没有开始读取游戏数据。请重新安装本软件，或以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。");
+
+    /// <summary><c>capture.oodle.elevated_library_refused</c>: 以管理员身份运行时，本软件不载入自备的 Oodle 库，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。</summary>
+    public static UserText CaptureOodleElevatedLibraryRefused() =>
+        new("capture.oodle.elevated_library_refused", "以管理员身份运行时，本软件不载入自备的 Oodle 库，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。");
+
     /// <summary><c>capture.oodle.machina_incompatible</c>: 自动记录组件不兼容，本次监听未开始。请更新或重新安装完整的软件；仍失败时导出诊断报告。</summary>
     public static UserText CaptureOodleMachinaIncompatible() =>
         new("capture.oodle.machina_incompatible", "自动记录组件不兼容，本次监听未开始。请更新或重新安装完整的软件；仍失败时导出诊断报告。");
@@ -488,6 +500,10 @@ public static partial class CollectorTexts
     /// <summary><c>capture.oodle.profile_load_failed</c>: 准备读取游戏数据时出错，本次监听未开始。可能是磁盘空间不足、安全软件拦截了游戏程序文件，或游戏更新后暂不兼容。请稍后重试；仍失败时导出诊断报告。</summary>
     public static UserText CaptureOodleProfileLoadFailed() =>
         new("capture.oodle.profile_load_failed", "准备读取游戏数据时出错，本次监听未开始。可能是磁盘空间不足、安全软件拦截了游戏程序文件，或游戏更新后暂不兼容。请稍后重试；仍失败时导出诊断报告。");
+
+    /// <summary><c>capture.oodle.temporary_signature_paused</c>: 上次使用补丁日临时签名时采集服务没有正常结束，本次先不使用它，可能读不到游戏数据；24 小时后或更新本软件后会自动再试一次。</summary>
+    public static UserText CaptureOodleTemporarySignaturePaused() =>
+        new("capture.oodle.temporary_signature_paused", "上次使用补丁日临时签名时采集服务没有正常结束，本次先不使用它，可能读不到游戏数据；24 小时后或更新本软件后会自动再试一次。");
 
     /// <summary><c>capture.ownership_busy</c>: 正式采集或验证会话尚未结束，请先停止并等待资源释放。</summary>
     public static UserText CaptureOwnershipBusy() =>
@@ -1980,6 +1996,10 @@ public static partial class CollectorTexts
     /// <summary><c>reflection.unrecorded_mood_import_only</c>: 未记录心情仅适用于导入的心得。</summary>
     public static UserText ReflectionUnrecordedMoodImportOnly() =>
         new("reflection.unrecorded_mood_import_only", "未记录心情仅适用于导入的心得。");
+
+    /// <summary><c>sharing.check.reset_failed</c>: 未能备份并重置共享校准状态。请确认游戏版本未变、文件可读写，再刷新状态后重试。</summary>
+    public static UserText SharingCheckResetFailed() =>
+        new("sharing.check.reset_failed", "未能备份并重置共享校准状态。请确认游戏版本未变、文件可读写，再刷新状态后重试。");
 
     /// <summary><c>sharing.check.state_unreadable</c>: 暂时读不到本机保存的共享校准记录（可能被其他程序占用），请稍后再查找。</summary>
     public static UserText SharingCheckStateUnreadable() =>

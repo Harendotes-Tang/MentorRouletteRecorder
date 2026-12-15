@@ -76,6 +76,28 @@ public sealed record CapturePathPlan(
         return Guid.TryParse(token, out var guid) ? guid.ToString("D") : id;
     }
 
+    /// <summary>The binding this plan holds for an interface, by its normalised identity; null when none.</summary>
+    /// <param name="identity">A <see cref="NormalizeIdentity"/> result.</param>
+    internal CaptureInterfaceBinding? BindingFor(string identity) =>
+        Bindings.FirstOrDefault(binding => string.Equals(NormalizeIdentity(binding.AdapterId), identity, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The one rule for "this interface is planned the same way": the same loopback role and the same set of local
+    /// addresses. The caller has matched the identities.
+    /// </summary>
+    internal static bool PlannedAlike(CaptureInterfaceBinding first, CaptureInterfaceBinding second) =>
+        first.IsLoopback == second.IsLoopback && first.LocalAddresses.ToHashSet().SetEquals(second.LocalAddresses);
+
+    /// <summary>
+    /// True when <paramref name="other"/> plans exactly the interfaces this plan does, each <see cref="PlannedAlike"/>.
+    /// Whether either plan is automatic is not compared; a caller to whom that matters compares it too.
+    /// </summary>
+    /// <param name="other">The plan to compare with; null is never the same.</param>
+    internal bool SamePaths(CapturePathPlan? other) =>
+        other is not null && other.Bindings.Count == Bindings.Count &&
+        Bindings.All(binding => other.BindingFor(NormalizeIdentity(binding.AdapterId)) is { } planned &&
+            PlannedAlike(binding, planned));
+
     internal static CapturePathPlan FromOptions(CaptureStartOptions options)
     {
         if (options.PathPlan is { } plan) return plan;

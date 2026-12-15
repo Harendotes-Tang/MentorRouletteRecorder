@@ -521,7 +521,7 @@ public sealed class CandidateObservationRepository
     private static string? Text(SqliteDataReader reader, int index) => reader.IsDBNull(index) ? null : reader.GetString(index);
     private static void RequireUuid(string id, string field)
     {
-        if (!Guid.TryParseExact(id, "D", out _))
+        if (!Domain.WireUuid.IsValid(id))
             throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotUuid(field), field == "request_id" ? field : "payload." + field);
     }
 

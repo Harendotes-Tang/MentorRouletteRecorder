@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Domain.Queries;
@@ -112,6 +113,81 @@ public sealed class HistoryRetentionTests
         Assert.Equal(0, f.Retention.CheckExpired(force: true));
         f.Db.Clock.UtcNow += TimeSpan.FromDays(1); Assert.Equal(1, f.Retention.CheckExpired(force: true));
         Assert.Throws<CollectorException>(() => f.Retention.UpdateRetentionDays(36501));
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 8. A write stamped while the clock ran years ahead must not stop expiry for good once the
+    /// clock is put right. A clock behind recorded history only moves the cutoff earlier, so the check runs, and says
+    /// once that the clock is behind.
+    /// </summary>
+    [Fact]
+    public void AWriteStampedByAClockYearsAheadDoesNotStallExpiry()
+    {
+        using var f = new Fixture(); var start = f.Db.Clock.UtcNow; var run = f.Delete(f.Create());
+        f.Db.Clock.UtcNow = start.AddYears(4); f.Create();
+        using var logs = new TempDirectory();
+        using var logger = new RotatingFileLogger(logs.Path, f.Db.Clock);
+        using var retention = new HistoryRetentionService(f.Db.Database, f.Db.Clock, logger: () => logger);
+
+        f.Db.Clock.UtcNow = start.AddDays(31);
+        Assert.Equal(1, retention.CheckExpired(force: true));
+        Assert.Null(f.Runs.Get(run.RunId));
+        Assert.Equal(0, retention.CheckExpired(force: true));
+        Assert.Single(File.ReadAllLines(logger.CurrentPath),
+            line => line.Contains("\"event\":\"history_retention_clock_behind\"", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Review 2026-12-14 item 8. Within one run of the Collector the hourly check compares how far the wall clock moved
+    /// with how far the monotonic clock did: a wall clock that jumped ahead purges nothing, and the check goes on once
+    /// the two agree again.
+    /// </summary>
+    [Fact]
+    public void AWallClockThatJumpsAheadWhileRunningPurgesNothingUntilTheMonotonicClockAgrees()
+    {
+        using var f = new Fixture(); var start = f.Db.Clock.UtcNow; var run = f.Delete(f.Create());
+        using var logs = new TempDirectory();
+        using var logger = new RotatingFileLogger(logs.Path, f.Db.Clock);
+        using var retention = new HistoryRetentionService(f.Db.Database, f.Db.Clock, logger: () => logger);
+        var origin = f.Db.Clock.Elapsed;
+        Assert.Equal(0, retention.CheckExpired(force: true));
+
+        f.Db.Clock.UtcNow = start.AddDays(40); f.Db.Clock.Elapsed = origin + TimeSpan.FromHours(2);
+        Assert.Equal(0, retention.CheckExpired());
+        Assert.NotNull(f.Runs.Get(run.RunId));
+        Assert.Single(File.ReadAllLines(logger.CurrentPath),
+            line => line.Contains("\"event\":\"history_retention_clock_jumped\"", StringComparison.Ordinal));
+
+        f.Db.Clock.UtcNow = start.AddDays(41); f.Db.Clock.Elapsed = origin + TimeSpan.FromDays(41);
+        Assert.Equal(1, retention.CheckExpired());
+        Assert.Null(f.Runs.Get(run.RunId));
+    }
+
+    /// <summary>Review 2026-12-14 item 8: one purge transaction holds the database for a bounded number of rows.</summary>
+    [Fact]
+    public void ExpiredRowsArePurgedInTransactionsOfBoundedSize()
+    {
+        using var f = new Fixture();
+        f.Db.Database.RunInTransaction(tx =>
+        {
+            for (var i = 0; i <= HistoryRetentionService.ExpiryBatchSize; i++) f.Runs.Insert(TestDatabase.Run(softDeleted: true), tx);
+        });
+        var batches = new List<int>();
+        using var retention = new HistoryRetentionService(f.Db.Database, f.Db.Clock, ids => batches.Add(ids.Count));
+        f.Db.Clock.UtcNow += TimeSpan.FromDays(31);
+        Assert.Equal(HistoryRetentionService.ExpiryBatchSize + 1, retention.CheckExpired(force: true));
+        Assert.Equal(new[] { HistoryRetentionService.ExpiryBatchSize, 1 }, batches);
+    }
+
+    /// <summary>Review 2026-12-14 item 8: a clock set back behind the last check does not hold the daily check up until it gets there again.</summary>
+    [Fact]
+    public void AClockSetBackBehindTheLastCheckDoesNotHoldUpTheDailyCheck()
+    {
+        using var f = new Fixture(); var start = f.Db.Clock.UtcNow;
+        f.Db.Clock.UtcNow = start.AddDays(100); Assert.Equal(0, f.Retention.CheckExpired());
+        f.Db.Clock.UtcNow = start.AddDays(5); var run = f.Delete(f.Create());
+        f.Db.Clock.UtcNow = start.AddDays(36); Assert.Equal(1, f.Retention.CheckExpired());
+        Assert.Null(f.Runs.Get(run.RunId));
     }
 
     [Fact]
@@ -357,7 +433,9 @@ public sealed class HistoryRetentionTests
         using var existing = host.LiveEvents.Subscribe("existing");
         if (expired)
         {
+            // Thirty-one days pass on both clocks: the hourly check trusts a wall clock the monotonic one agrees with.
             fixture.Clock.UtcNow += TimeSpan.FromDays(31);
+            fixture.Clock.Elapsed += TimeSpan.FromDays(31);
             Assert.Equal(1, host.HistoryRetention.CheckExpired());
         }
         else
@@ -437,6 +515,38 @@ public sealed class HistoryRetentionTests
         f.Batch("purge", f.Delete(run));
         Assert.Equal(ErrorCodes.IdempotencyConflict, Assert.Throws<CollectorException>(() => f.Mutations.CreateManualRun(command)).Code);
         Assert.Null(f.Runs.Get(run.RunId));
+    }
+
+    [Fact]
+    public void ExpiryAndOldCleanupQueuesNeverOfferSharedImageDirectoriesOrStarveSafeItems()
+    {
+        using var f = new Fixture();
+        const string lower = "abcdef01-2345-4678-9abc-0123456789ab";
+        var upper = lower.ToUpperInvariant();
+        f.Db.InsertRuns(TestDatabase.Run(lower), TestDatabase.Run(upper, softDeleted: true));
+        f.Db.Clock.UtcNow += TimeSpan.FromDays(31);
+        Assert.Equal(1, f.Retention.CheckExpired(force: true));
+        Assert.NotNull(f.Runs.Get(lower));
+        Assert.Null(f.Runs.Get(upper));
+        Assert.Empty(f.Retention.PendingImageCleanup());
+
+        var safe = Id();
+        using var seed = f.Db.Database.CreateCommand();
+        seed.CommandText = """
+            WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2000)
+            INSERT INTO purged_run_tombstones(run_id,purged_at_utc)
+            SELECT printf('aaaaaaaa-2222-4333-8444-%012d',i),'old' FROM n;
+            INSERT INTO pending_image_cleanup(run_id,queued_at_utc)
+            SELECT run_id,'old' FROM purged_run_tombstones WHERE run_id LIKE 'aaaaaaaa-%';
+            INSERT INTO purged_run_tombstones(run_id,purged_at_utc)
+            SELECT upper(run_id),'old' FROM pending_image_cleanup WHERE run_id LIKE 'aaaaaaaa-%';
+            INSERT INTO pending_image_cleanup(run_id,queued_at_utc,last_attempt_order) VALUES($safe,'now',1);
+            """;
+        seed.Parameters.AddWithValue("$safe", safe);
+        seed.ExecuteNonQuery();
+        f.Db.Reopen();
+        using var reopened = new HistoryRetentionService(f.Db.Database, f.Db.Clock);
+        Assert.Equal(safe, Assert.Single(reopened.PendingImageCleanup()));
     }
 
     [Fact]

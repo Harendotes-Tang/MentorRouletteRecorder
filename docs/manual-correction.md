@@ -53,7 +53,8 @@
 
 `BatchMutateRuns` 支持 `soft_delete`、`restore`、`purge`、`assign_profile` 与 `move_region`。
 桌面端可直接提交最多 2000 条 `runs[{run_id,expected_revision}]`。更多记录先通过
-`StageHistorySelection` 分页传送，再以同一份已封存的 `selection_id` 提交。两种方式均需填写理由，
+`StageHistorySelection` 分页传送，再以同一份已封存的 `selection_id` 提交；一份暂存选择最多 100000 条，
+超出的分块整块拒绝（`ERR_BAD_REQUEST`，`history.batch.ids_invalid`）。两种方式均需填写理由，
 整批先检查版本及状态，任何冲突均不写入。
 批量操作为实时记录让路：以 `selection_id` 提交时若有一场记录正在进行（未删除、处于进行中形态、所属采集会话尚未结束），
 开始前即答 `ERR_DB_BUSY`（`history.batch.run_in_progress`）；已执行过的同一 `request_id` 仍按回执重放。

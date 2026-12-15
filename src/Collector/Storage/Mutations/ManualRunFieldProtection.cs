@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Storage.Repositories;
@@ -9,8 +11,15 @@ namespace MentorRecorder.Collector.Storage.Mutations;
 /// 在自动写入的同一事务内读取人工修订，仅保留人实际更正过的字段。
 /// 不建立第二份持久化标记，也不把系统恢复、创建记录或来源标记当成人工决定。
 /// </summary>
-internal sealed class ManualRunFieldProtection(SqliteDatabase database)
+/// <param name="database">The database whose revisions are read in the caller's transaction.</param>
+/// <param name="logger">
+/// Where an unreadable correction is reported; <see cref="SqliteDatabase.DiagnosticLog"/> when null, so the live
+/// pipeline reports it too.
+/// </param>
+internal sealed class ManualRunFieldProtection(SqliteDatabase database, RotatingFileLogger? logger = null)
 {
+    private readonly HashSet<string> _reportedUnreadable = new(StringComparer.Ordinal);
+
     /// <summary>
     /// 合并当前人工值与自动建议。调用者持有数据库事务；返回新行，不自行写库或追加修订。
     /// 人工标识所关联的显示字段一起保留，其他字段可继续由抓包补齐。
@@ -25,7 +34,7 @@ internal sealed class ManualRunFieldProtection(SqliteDatabase database)
     internal MentorRun SettleAfterRestart(MentorRun current, DateTimeOffset now, SqliteTransaction transaction)
     {
         var fields = ReadFields(current.RunId, transaction);
-        var entered = current.EnteredAtUtc is not null || fields.Contains(RunFields.EnteredAtUtc);
+        var entered = current.EnteredAtUtc is not null || fields?.Contains(RunFields.EnteredAtUtc) == true;
         return Merge(current, current with
         {
             Result = entered ? RunResult.Interrupted : RunResult.CancelledBeforeEntry,
@@ -36,8 +45,22 @@ internal sealed class ManualRunFieldProtection(SqliteDatabase database)
         }, fields);
     }
 
-    private static MentorRun Merge(MentorRun current, MentorRun proposed, HashSet<string> fields)
+    /// <param name="fields">人工决定的字段；为 null 表示有人工修订无法读取，按全部可审计字段受保护处理。</param>
+    private static MentorRun Merge(MentorRun current, MentorRun proposed, HashSet<string>? fields)
     {
+        // 读不出的人工修订可能决定过任何可审计字段：这些字段与可信度一律保留当前值，
+        // 人无法更正的自动字段照常写入（评审 2026-12-14 第 7 项）。
+        if (fields is null)
+        {
+            var kept = proposed with { Region = current.Region, DetectionConfidence = current.DetectionConfidence };
+            foreach (var change in RunMutationRules.Diff(kept, current))
+            {
+                kept = RunFieldWriter.Apply(kept, change.Field, change.NewValue);
+            }
+
+            return kept;
+        }
+
         foreach (var change in RunMutationRules.Diff(proposed, current))
         {
             if (fields.Contains(change.Field))
@@ -147,15 +170,23 @@ internal sealed class ManualRunFieldProtection(SqliteDatabase database)
     ///
     /// 参照物是本轮保护开始时 USER/CORRECT 修订的 OldValue，而非创建初值或历史第一轮旧值。
     /// 解除保护后自动补齐可能已改变字段；下次更正必须以当时的值开始新一轮保护。
+    ///
+    /// 任何一条人工更正读不出时返回 null：无法证明哪些字段未被人决定，全部按受保护处理。
+    /// 与 <c>FindReviewConfirmed</c>、<c>CorrectedFlagMaintenance</c> 一样取保守结论，不让一条坏修订阻断启动。
     /// </summary>
     /// <param name="runId">记录标识。</param>
     /// <param name="transaction">串行保护读取与写入的事务。</param>
-    private HashSet<string> ReadFields(string runId, SqliteTransaction transaction)
+    private HashSet<string>? ReadFields(string runId, SqliteTransaction transaction)
     {
         var baseline = new Dictionary<string, object?>(StringComparer.Ordinal);
         var fields = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var changes in ReadChangeSets(
-            runId, "actor = 'USER' AND change_kind = 'CORRECT'", transaction))
+        if (ReadChangeSets(runId, "actor = 'USER' AND change_kind = 'CORRECT'", transaction) is not { } changeSets)
+        {
+            ReportUnreadable(runId);
+            return null;
+        }
+
+        foreach (var changes in changeSets)
         {
             foreach (var change in changes)
             {
@@ -178,7 +209,23 @@ internal sealed class ManualRunFieldProtection(SqliteDatabase database)
         return fields;
     }
 
-    private List<IReadOnlyList<RunFieldChange>> ReadChangeSets(
+    /// <summary>每条记录只记一次：实时管线对同一记录的每个事件都会读修订。</summary>
+    private void ReportUnreadable(string runId)
+    {
+        lock (_reportedUnreadable)
+        {
+            if (!_reportedUnreadable.Add(runId))
+            {
+                return;
+            }
+        }
+
+        (logger ?? database.DiagnosticLog?.Invoke())?.Write(LogLevel.Warn, "storage", "manual_field_audit_unreadable",
+            new Dictionary<string, object?> { ["run_id"] = runId });
+    }
+
+    /// <summary>按修订顺序返回匹配修订的变更列表；任何一条读不出时返回 null。</summary>
+    private List<IReadOnlyList<RunFieldChange>>? ReadChangeSets(
         string runId, string predicate, SqliteTransaction transaction)
     {
         using var command = database.CreateCommand();
@@ -190,7 +237,14 @@ internal sealed class ManualRunFieldProtection(SqliteDatabase database)
         var sets = new List<IReadOnlyList<RunFieldChange>>();
         while (reader.Read())
         {
-            sets.Add(RunRevisionRepository.DeserializeChanges(reader.GetString(0)));
+            try
+            {
+                sets.Add(RunRevisionRepository.DeserializeChanges(reader.GetString(0)));
+            }
+            catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+            {
+                return null;
+            }
         }
 
         return sets;

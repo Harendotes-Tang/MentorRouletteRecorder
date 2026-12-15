@@ -45,15 +45,14 @@ Item {
         page.observationGuideExpanded = true
     }
 
-    // The page is opened for one purpose. A round of the other kind that is over and
-    // still on the page is put away first (its files stay where they are); one that
-    // is under way stays, and the row that would have replaced it is disabled.
+    // The page is opened for one purpose. A round that is over and still on the page
+    // stays there with what was filled in for its hand-over (加速器, 副本, 职业, 标签, the
+    // file ticks) until the player puts it away with 开始下一轮; a purpose of the other
+    // kind waits for the round after it, and the page and its row say so. Putting it away
+    // here lost all that without asking (review 2026-12-14, #35). One under way stays too,
+    // and the row that would have replaced it is disabled.
     function chooseEvidencePurpose(purpose) {
-        const session = evidencePage.session
-        if (!session.active && session.ended && session.identity !== (purpose === "identity"))
-            session.startNextRound()
-        if (session.blank)
-            session.purpose = purpose
+        evidencePage.session.choosePurpose(purpose)
     }
 
     // Screenshot mode (--mock-open-evidence steps|report).

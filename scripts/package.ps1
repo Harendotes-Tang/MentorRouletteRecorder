@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     打包 MentorRecorder / Package MentorRecorder.
@@ -29,6 +29,9 @@ param(
     [string]$Configuration = 'Release',
 
     [string]$OutputDir = 'artifacts',
+
+    # Original policy-aware attachment of the last published stable tag, including late security corrections.
+    [string]$PreviousUpdateMetadata,
 
     [switch]$SkipVerify,
 
@@ -470,15 +473,15 @@ function Invoke-StagedCollectorJson {
         }
 
         if ($AllowedExitCodes -notcontains $processExit) {
-            throw ("{0} 退出码 {1}（允许 {2}）:`n{3}`n{4}" -f
-                $Label, $processExit, ($AllowedExitCodes -join ','), $stdout.Trim(), $stderr.Trim())
+            throw ("{0} 退出码 {1}（允许 {2}）:`n{3}`n{4}" -f $Label, $processExit, ($AllowedExitCodes -join ','),
+                (Format-ProcessOutputExcerpt $stdout), (Format-ProcessOutputExcerpt $stderr))
         }
 
         try {
             return ($stdout | ConvertFrom-Json)
         }
         catch {
-            throw ("{0} 的输出不是 JSON:`n{1}" -f $Label, $stdout.Trim())
+            throw ("{0} 的输出不是 JSON:`n{1}" -f $Label, (Format-ProcessOutputExcerpt $stdout))
         }
     }
     finally {
@@ -580,6 +583,13 @@ function Assert-StagedVersion([string]$TargetDir) {
     $observed['BUILD-METADATA.json'] = @((Get-FullVersion $metadata.version), $Version)
     $observed['BUILD-METADATA.json (prerelease)'] =
         @([string][bool]$metadata.prerelease, [string]$IsPrerelease)
+    if ($null -ne $updatePolicy) {
+        if ($metadata.PSObject.Properties.Name -cnotcontains 'update_policy' -or
+            (ConvertTo-Json -InputObject $metadata.update_policy -Compress) -cne
+            (ConvertTo-Json -InputObject $updatePolicy -Compress)) {
+            throw 'BUILD-METADATA.json 的 update_policy 与版本预检不一致。'
+        }
+    }
 
     foreach ($key in $observed.Keys) {
         $value = $observed[$key][0]
@@ -983,6 +993,28 @@ if ($reusedVersionRefusal) {
     Write-Host ("  按 -AllowReusedVersion 继续：{0}" -f $reusedVersionRefusal) -ForegroundColor Yellow
 }
 
+$taggedPolicies = if ($SkipVerify) { $null } else {
+    Read-TaggedUpdatePolicies -RepoRoot $RepoRoot -Ledger $releasedLedger -Version $Version
+}
+# BUILD-METADATA.json writes update_policy beside source_commit: a verified package takes the policy only
+# as the commit read above holds it, never an untracked or edited copy (review 2026-12-14, item 17).
+$policyRefusal = if ($SkipVerify) { $null } else {
+    Get-UncommittedUpdatePolicyRefusal -RepoRoot $RepoRoot -Commit $sourceStateBeforeVerify.Commit
+}
+if ($policyRefusal) { throw $policyRefusal }
+$previousPublished = $null
+$updatePolicy = Read-ReleaseUpdatePolicy -Path (Join-Path $RepoRoot 'scripts/release-update-policy.txt') `
+    -Version $Version -TaggedPolicies $taggedPolicies -SkipVerify:$SkipVerify -PreviousPublished ([ref]$previousPublished)
+if ($reusedVersionRefusal -and $null -ne $updatePolicy -and $updatePolicy.security -ceq $Version) {
+    throw "安全补发必须使用更高的 ALL SECURITY 正式版本，不允许通过 -AllowReusedVersion 重用 $Version。"
+}
+if ($previousPublished -and -not $SkipVerify -and -not $IsPrerelease) {
+    $prior = Get-VersionTagState -RepoRoot $RepoRoot -Version $previousPublished
+    if ($prior.Problem -or -not $prior.TagCommit) { throw "无法核对上一正式版 v$previousPublished 的源码提交。" }
+    Assert-PublishedUpdateContinuity -Previous $previousPublished -Commit $prior.TagCommit `
+        -Policy $updatePolicy -MetadataPath $PreviousUpdateMetadata
+}
+
 Invoke-WithPackageOutputLock -Directory $OutputRoot -Build {
     # The source the binaries are built from, read before verify.ps1 and build.ps1 run and required
     # unchanged where BUILD-METADATA.json records it (audit 2026-10-20, M-2): a checkout, stash or
@@ -1026,7 +1058,19 @@ Invoke-WithPackageOutputLock -Directory $OutputRoot -Build {
     # The same-version installer and its checksum are outputs of this run even when the installer
     # step will not run (-NoInstaller, or no ISCC here): left in place, an earlier run's setup.exe
     # would sit beside the new zip and pass for its installer.
-    Assert-ReplaceAllowed @($StageDir, $CollectorStage, $ZipPath, $ZipHashPath, $InstallerPath, $InstallerHashPath)
+    $releaseAssets = $StageDir + '-updates'
+    Assert-ReplaceAllowed @($StageDir, $CollectorStage, $ZipPath, $ZipHashPath, $InstallerPath, $InstallerHashPath, $releaseAssets)
+    if (Test-Path -LiteralPath $releaseAssets) {
+        $old = Get-Item -LiteralPath $releaseAssets -Force
+        if (-not $old.PSIsContainer -or ($old.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            @(Get-ChildItem -LiteralPath $releaseAssets -Force | Where-Object {
+                $_.PSIsContainer -or $_.Name -notin 'BUILD-METADATA.json', 'UPDATE-METADATA.json' -or
+                ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
+            }).Count) {
+            throw "更新附件目录含其他内容，拒绝覆盖 $releaseAssets。"
+        }
+        Remove-IfExists $releaseAssets
+    }
     Remove-IfExists $StageDir
     Remove-IfExists $CollectorStage
     if (Test-Path -LiteralPath $ZipPath) {
@@ -1258,8 +1302,6 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
 
             function Invoke-Unpacked([string]$Exe, [string[]]$PackageArgs, [int[]]$AllowedExitCodes, [string]$Label,
                                      [switch]$Offscreen) {
-                $out = Join-Path $verifyRoot ("{0}.out" -f $Label)
-                $err = Join-Path $verifyRoot ("{0}.err" -f $Label)
                 $startInfo = New-IsolatedPackageStartInfo -Executable $Exe -Arguments $PackageArgs `
                     -WorkingDirectory $unpacked -Offscreen:$Offscreen
                 # Kill switches for the unpacked runs (docs/privacy-boundary.md sections 8.2, 8.3, 8.4, 8.7).
@@ -1271,16 +1313,16 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
                 $processExit = $result.ExitCode
                 $stdout = $result.Stdout
                 $stderr = $result.Stderr
-                Set-Content -LiteralPath $out -Value $stdout -Encoding UTF8
-                Set-Content -LiteralPath $err -Value $stderr -Encoding UTF8
 
                 if ($result.TimedOut) {
-                    throw ("{0} exceeded the 60-second package verification timeout; see {1} and {2}." -f $Label, $out, $err)
+                    throw ("{0} 解包验证超过 60 秒，输出摘要如下。`n{1}`n{2}" -f $Label,
+                        (Format-ProcessOutputExcerpt $stdout), (Format-ProcessOutputExcerpt $stderr))
                 }
 
                 if ($AllowedExitCodes -notcontains $processExit) {
-                    throw ("{0} 退出码 {1}（允许 {2}）:`n{3}`n{4}" -f
-                        $Label, $processExit, ($AllowedExitCodes -join ','), $stdout.Trim(), $stderr.Trim())
+                    throw ("{0} 退出码 {1}（允许 {2}），输出摘要如下。`n{3}`n{4}" -f
+                        $Label, $processExit, ($AllowedExitCodes -join ','), (Format-ProcessOutputExcerpt $stdout),
+                        (Format-ProcessOutputExcerpt $stderr))
                 }
 
                 Write-Host ("  [ok] {0} (exit {1})" -f $Label, $processExit) -ForegroundColor Green
@@ -1404,8 +1446,8 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
         }
     }
 
-    try {
-        [ordered]@{
+    function Write-BuildMetadata {
+        $buildMetadata = [ordered]@{
             product = 'MentorRecorder'
             version = $Version
             # True when `version` carries a prerelease suffix (1.4.0-beta.1): a test build, never
@@ -1435,8 +1477,13 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
             qtgraphs_runtime = $(if ($null -ne $qtGraphsContext) { Assert-QtGraphsCachedRuntime -Context $qtGraphsContext } else { $null })
             qt_private_runtime = $qtPrivateRuntime
             produced_at_utc = [DateTimeOffset]::UtcNow.ToString('O')
-        } | ConvertTo-Json | Set-Content -LiteralPath $BuildMetadataPath -Encoding utf8
+        }
+        if ($null -ne $updatePolicy) { $buildMetadata.update_policy = $updatePolicy }
+        $buildMetadata | ConvertTo-Json | Set-Content -LiteralPath $BuildMetadataPath -Encoding utf8
+    }
 
+    try {
+        Write-BuildMetadata
         Write-Head '禁止内容核对 / Forbidden content assertions'
         Assert-NoForbiddenPayload $StageDir
         Assert-NoLocalPathLeak $StageDir
@@ -1553,6 +1600,10 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
     }
 
     Write-Host ''
+    if ($publicDistributionReady -and -not $IsPrerelease) {
+        Write-ReleaseUpdateAssets -BuildMetadataPath $BuildMetadataPath -Directory $releaseAssets
+        Write-Host ("发布页须同时上传此目录内的两份更新清单：{0}" -f $releaseAssets) -ForegroundColor Green
+    }
     Write-Host ("发布目录: {0}" -f $StageDir) -ForegroundColor Green
     Write-Host ("ZIP: {0}" -f $ZipPath) -ForegroundColor Green
     Write-Host ("ZIP SHA256: {0}" -f $ZipHashPath) -ForegroundColor Green

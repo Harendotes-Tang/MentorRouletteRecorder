@@ -7,7 +7,7 @@ using MentorRecorder.Collector.Domain;
 
 namespace MentorRecorder.Collector.Protocol.Sharing;
 
-/// <summary>What the index said about a stored code when it was fetched; used only to order candidates.</summary>
+/// <summary>What the index said about a code, including ordering and quarantine when its file is unavailable.</summary>
 /// <param name="CodeSha256">Identity of the code.</param>
 /// <param name="Submitters">Distinct submitters.</param>
 /// <param name="FirstPublishedAtUtc">First publication.</param>
@@ -74,6 +74,9 @@ internal sealed record SharedCalibrationState(
     string? SettledProfileSha256 = null,
     SharedBinding? Binding = null)
 {
+    /// <summary>A reset lost the old index. Even after clearing the local-only choice, trust no cached code until a new index is read.</summary>
+    internal bool AwaitingIndex { get; init; }
+
     /// <summary>The shared profile document whose watch ended (plan §18.4); written as the optional <c>settled_profile_sha256</c>.</summary>
     internal SharedCalibrationState WithSettled(string profileSha256) => this with { SettledProfileSha256 = profileSha256 };
 
@@ -121,10 +124,17 @@ internal sealed record SharedCalibrationState(
             .ToArray(),
     };
 
-    internal SharedCalibrationState WithHints(IEnumerable<SharedCodeHints> hints) => this with
+    internal SharedCalibrationState WithHints(IEnumerable<SharedCodeHints> hints)
     {
-        Codes = hints.Concat(Codes).DistinctBy(entry => entry.CodeSha256, StringComparer.Ordinal).Take(MaxCodes).ToArray(),
-    };
+        var previous = Codes.ToDictionary(entry => entry.CodeSha256, StringComparer.Ordinal);
+        return this with
+        {
+            Codes = hints.Concat(Codes).DistinctBy(entry => entry.CodeSha256, StringComparer.Ordinal).Take(MaxCodes)
+                .Select(hint => previous.TryGetValue(hint.CodeSha256, out var old) && old.QuarantineEpoch > hint.QuarantineEpoch
+                    ? old : hint)
+                .ToArray(),
+        };
+    }
 
     internal SharedCalibrationState WithRevoked(IEnumerable<string> revoked) => this with
     {
@@ -171,19 +181,34 @@ internal sealed record SharedCalibrationState(
 
     // ------------------------------------------------------------------------ reading
 
-    /// <summary>Reads a state file's text; anything not understood reads as absent. Never throws.</summary>
-    internal static SharedCalibrationState Parse(string text)
+    /// <summary>
+    /// Reads a state file's text. False when the text as a whole cannot be understood - not JSON, not an object,
+    /// another <c>schema_version</c> (a newer version's file after a downgrade), a list field that is not a list, a
+    /// string that cannot be read: that is an unknown, never an empty bookkeeping (review 2026-12-14, item 4). A single
+    /// entry that cannot be read is dropped and the rest kept. Never throws.
+    /// </summary>
+    /// <param name="text">The file's text.</param>
+    /// <param name="state">What it says; <see cref="Empty"/> when false.</param>
+    internal static bool TryParse(string text, out SharedCalibrationState state)
     {
+        state = Empty;
         try
         {
             using var document = JsonDocument.Parse(text, ReadOptions);
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || Int(root, "schema_version") != SchemaVersion)
+            if (root.ValueKind != JsonValueKind.Object || SharedCalibrationIndex.HasDuplicateKey(root) ||
+                Int(root, "schema_version") != SchemaVersion ||
+                ListFields.Any(name => root.TryGetProperty(name, out var list) && list.ValueKind != JsonValueKind.Array))
             {
-                return Empty;
+                return false;
             }
 
-            return new SharedCalibrationState(
+            // An ambiguous refusal must not be mistaken for permission to contact the repository.
+            var refused = ReadStamp(root, "user_rejected_at");
+            if (refused is null && root.TryGetProperty("user_rejected_at", out _))
+                return false;
+
+            state = new SharedCalibrationState(
                 Items(root, "fetches").Select(ReadFetch).OfType<SharedFetchRecord>()
                     .DistinctBy(record => record.TemplateSha256, StringComparer.Ordinal).Take(MaxFetches).ToArray(),
                 Items(root, "codes").Select(ReadHints).OfType<SharedCodeHints>()
@@ -191,15 +216,23 @@ internal sealed record SharedCalibrationState(
                 Empty.WithRevoked(Items(root, "revoked").Select(StringOf).OfType<string>()).Revoked,
                 Items(root, "rejections").Select(ReadRejection).OfType<SharedRejection>()
                     .DistinctBy(rejection => (rejection.TemplateSha256, rejection.CodeSha256)).Take(MaxRejections).ToArray(),
-                ReadStamp(root, "user_rejected_at"),
+                refused,
                 StringOf(root, "settled_profile_sha256") is { } settled && SharedCalibrationIndex.IsSha256(settled) ? settled : null,
-                root.TryGetProperty("bound", out var bound) ? ReadBinding(bound) : null);
+                root.TryGetProperty("bound", out var bound) ? ReadBinding(bound) : null)
+            {
+                AwaitingIndex = root.TryGetProperty("awaiting_index", out var pending) && pending.GetBoolean(),
+            };
+            return true;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
         {
-            return Empty;
+            state = Empty;
+            return false;
         }
     }
+
+    /// <summary>Fields that hold lists; one that holds anything else means another schema.</summary>
+    private static readonly string[] ListFields = { "fetches", "codes", "revoked", "rejections" };
 
     private static SharedFetchRecord? ReadFetch(JsonElement item)
     {
@@ -347,6 +380,7 @@ internal sealed record SharedCalibrationState(
                 ["last_at"] = Stamp(rejection.LastAtUtc),
             }),
         };
+        if (AwaitingIndex) node["awaiting_index"] = true;
         if (UserRejectedAtUtc is { } refused)
         {
             node["user_rejected_at"] = Stamp(refused);

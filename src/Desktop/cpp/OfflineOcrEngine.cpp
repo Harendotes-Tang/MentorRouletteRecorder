@@ -170,7 +170,7 @@ bool OfflineOcrEngine::startInput(const QStringList &files, const QImage &clipbo
     const quint64 generation = ++m_generation;
     const QPointer<OfflineOcrEngine> guard(this);
     Q_EMIT changed();
-    if (guard && generation == m_generation)
+    if (!guard.isNull() && generation == m_generation)
         queueNext(generation);
     return true;
 }
@@ -276,7 +276,10 @@ void OfflineOcrEngine::prepareInput(ImageWork &work)
     if (work.byteCount <= 0 || work.byteCount > (MaxPixels * 4) + (qint64{1024} * 1024)) {
         work.failure = clipboard
             ? QCoreApplication::translate("mr::ImportRecordsController", "无法保存剪贴板图片副本。")
-            : tr("无法读取图片或保存识别用的副本：%1。请重新保存图片，并检查临时目录是否可写。").arg(source.fileName());
+            // Named explicitly: after the other branch's translate() lupdate files a bare tr() here
+            // under a context the running code never asks for.
+            : QCoreApplication::translate("mr::OfflineOcrEngine",
+                  "无法读取图片或保存识别用的副本：%1。请重新保存图片，并检查临时目录是否可写。").arg(source.fileName());
         return;
     }
     if (clipboard) {
@@ -349,7 +352,7 @@ void OfflineOcrEngine::launchProcess()
     outputCheck->start();
     const QPointer<OfflineOcrEngine> guard(this);
     process->start();
-    if (guard && generation == m_generation)
+    if (!guard.isNull() && generation == m_generation)
         Q_EMIT changed();
 }
 
@@ -413,17 +416,17 @@ void OfflineOcrEngine::finishImage()
     const OcrImageSnapshot snapshot(std::move(work->directory), work->byteCount);
     const QPointer<OfflineOcrEngine> guard(this);
     Q_EMIT imageRecognized(work->source, work->tsv, snapshot);
-    if (!guard || !m_busy || generation != m_generation)
+    if (guard.isNull() || !m_busy || generation != m_generation)
         return;
     if (work->parser) {
         if (!work->batch.candidates.isEmpty())
             work->batch.snapshots.insert(work->source, snapshot);
         Q_EMIT imageParsed(work->batch, work->parseError);
     }
-    if (!guard || !m_busy || generation != m_generation)
+    if (guard.isNull() || !m_busy || generation != m_generation)
         return;
     Q_EMIT changed();
-    if (guard && generation == m_generation)
+    if (!guard.isNull() && generation == m_generation)
         queueNext(generation);
 }
 
@@ -444,11 +447,11 @@ void OfflineOcrEngine::settle()
     m_busy = false;
     const QPointer<OfflineOcrEngine> guard(this);
     Q_EMIT changed();
-    if (!guard || terminalGeneration != m_generation)
+    if (guard.isNull() || terminalGeneration != m_generation)
         return;
     if (!failure.isEmpty()) {
         Q_EMIT failed(failure);
-        if (!guard || terminalGeneration != m_generation)
+        if (guard.isNull() || terminalGeneration != m_generation)
             return;
     }
     Q_EMIT finished(complete);

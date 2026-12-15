@@ -1,5 +1,10 @@
 # IPC 契约变更记录 / IPC contract changelog
 
+## 2026-12-15 · 共享校准状态的本地备份与重置
+
+- `SharedCalibrationStatus.state_recovery_token` 只在当前版本的状态损坏且可备份时出现。桌面端须经用户确认，原样回传令牌、`region`、`game_build` 和 `reset_unreadable: true` 给 `CheckSharedCalibration`。只在备份和原子替换均成功时返回 `RESET`。旧采集端拒绝非空请求，空请求仍是原来的检查操作。
+- 令牌不包含文件路径、档案编号或文件摘要。受占用、状态已恢复、确认过期或无法写入时不重置。重置后保留当前版本只用本机校准的选择，详见 [隐私边界](../docs/privacy-boundary.md) §8.2。
+
 ## 2026-12-07 · 趋势时区不再拒绝、CSV 日期按显示时区、游戏流量连接数（审查 2026-12-06 修复）
 
 - `StatsRequest.trend_time_zone` 改为字符串或 `null`：省略时仍为原有的 UTC 序列；`null` 表示采集服务当前的显示时区

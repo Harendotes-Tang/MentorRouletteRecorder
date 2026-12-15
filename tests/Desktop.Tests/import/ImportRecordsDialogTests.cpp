@@ -15,6 +15,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QTest>
+#include <algorithm>
 #include <memory>
 
 namespace {
@@ -39,6 +40,72 @@ private slots:
     void initTestCase()
     {
         QVERIFY(mrtest::registerSourceQml({"components", "dialogs"}));
+    }
+
+    void selectingAnotherRowPreservesScrollPosition_data()
+    {
+        QTest::addColumn<bool>("unselected");
+        QTest::newRow("all") << false;
+        QTest::newRow("unselected") << true;
+    }
+
+    void selectingAnotherRowPreservesScrollPosition()
+    {
+        mrtest::RecordingBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        controller.importText(QStringLiteral("副本\t职业\n合成副本\t骑士"));
+        QJsonArray rows;
+        for (int i = 1; i <= 10; ++i) {
+            const QJsonObject candidate{{"duty_name", QStringLiteral("副本%1").arg(i)}, {"job_id", 19}};
+            rows.append(QJsonObject{{"row_number", i}, {"status", "new"}, {"can_import", true}, {"candidate", candidate}});
+        }
+        backend.last().reply->succeed({{"preview_id", "scroll-preview"}, {"rows", rows},
+                                       {"summary", QJsonObject{{"total", 10}, {"new", 10}}}});
+        controller.setAllImportableSelected(false);
+        controller.setCurrentRow(5);
+        LightImportTheme theme;
+        mrtest::QmlComponentScene scene;
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("App"), &theme);
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ImportRecords"), &controller);
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 1080; height: 750; visible: true
+    ImportRecordsDialog { Component.onCompleted: open() }
+})", QStringLiteral("/dialogs/ScrollSelection.qml")), qPrintable(scene.errors));
+        auto *window = scene.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto *list = scene.root->findChild<QQuickItem *>(QStringLiteral("importCandidates"));
+        QVERIFY(list);
+        QFETCH(bool, unselected);
+        if (unselected) {
+            auto *filter = scene.root->findChild<QQuickItem *>(QStringLiteral("importFilterUnselected"));
+            QVERIFY(filter);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(filter));
+        }
+        QTRY_COMPARE(list->property("currentIndex").toInt(), 6);
+        QTest::qWait(100);
+        QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtEnd"));
+        QTest::qWait(50);
+        const auto y = list->property("contentY").toReal();
+        QVERIFY2(y > list->property("originY").toReal(), qPrintable(QStringLiteral("scroll %1 origin %2 height %3 total %4").arg(y).arg(list->property("originY").toReal()).arg(list->height()).arg(list->property("contentHeight").toReal())));
+        auto *check = mrtest::findVisualItem(list, QStringLiteral("importRowCheck7"));
+        QVERIFY(check);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(check));
+        QTRY_COMPARE(controller.selectedCount(), 1);
+        QTest::qWait(100);
+        QCOMPARE(controller.currentRow(), 5);
+        if (unselected) {
+            QCOMPARE(list->property("count").toInt(), 10);
+            QVERIFY(list->property("atYEnd").toBool());
+            QVERIFY(list->property("contentY").toReal() > list->property("originY").toReal());
+        } else {
+            QCOMPARE(list->property("contentY").toReal(), y);
+        }
+        QVERIFY(controller.rows()[7].toMap().value("selected").toBool());
     }
 
     void emptyReviewFilterCannotChangeAHiddenRow()
@@ -116,6 +183,59 @@ ApplicationWindow {
         QTest::keyClick(window, Qt::Key_Space);
         QCOMPARE(controller.selectedCount(), 1);
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    // The list and the record under review call a row by the same number: the row of the original
+    // sheet, which can skip numbers, not its place in the preview - and a sheet row is a 行
+    // (review 2026-12-14, #34).
+    void theListAndTheReviewNumberARowAlike()
+    {
+        mrtest::RecordingBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        controller.importText(QStringLiteral("副本\t职业\n合成副本\t骑士\n\n\n第二副本\t骑士"));
+        const QJsonObject candidate{{"duty_name", QStringLiteral("合成副本")},
+                                    {"job_id", 19}, {"job_name", QStringLiteral("骑士")}};
+        const QJsonObject first{{"row_number", 3}, {"status", "new"}, {"can_import", true}, {"candidate", candidate}};
+        const QJsonObject second{{"row_number", 7}, {"status", "new"}, {"can_import", true}, {"candidate", candidate}};
+        backend.last().reply->succeed({{"preview_id", "gapped-preview"}, {"rows", QJsonArray{first, second}},
+                                       {"summary", QJsonObject{{"total", 2}, {"new", 2}}}});
+        QCOMPARE(controller.rows().at(1).toMap().value(QStringLiteral("source_row_number")).toInt(), 7);
+
+        LightImportTheme theme;
+        mrtest::QmlComponentScene scene;
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("App"), &theme);
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ImportRecords"), &controller);
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 980; height: 640; visible: true
+    ImportRecordsDialog { Component.onCompleted: open() }
+})", QStringLiteral("/dialogs/RowNumberProbe.qml")), qPrintable(scene.errors));
+        auto *window = scene.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto *number = scene.root->findChild<QQuickItem *>(QStringLiteral("importRowNumber"));
+        QVERIFY(number);
+        QTRY_COMPARE(controller.currentRow(), 0);
+        QTRY_COMPARE(number->property("text").toString(), QString::fromUtf8("第 3 行"));
+        controller.setCurrentRow(1);
+        QTRY_COMPARE(number->property("text").toString(), QString::fromUtf8("第 7 行"));
+        // The list says the same number before the duty.
+        QQuickItem *row = mrtest::findVisualItem(window->contentItem(), QStringLiteral("importRecordRow1"));
+        QVERIFY(row);
+        const auto texts = [](auto &&self, QQuickItem *item, QStringList &out) -> void {
+            if (item->inherits("QQuickText"))
+                out << item->property("text").toString();
+            const auto children = item->childItems();
+            for (auto *child : children)
+                self(self, child, out);
+        };
+        QStringList shown;
+        texts(texts, row, shown);
+        QVERIFY2(std::ranges::any_of(shown, [](const QString &text) { return text.startsWith(QStringLiteral("7. ")); }),
+                 qPrintable(shown.join(QLatin1Char('|'))));
     }
 
     // 「第 %1 条」 and 「已勾选 %1 条」 are whole sentences: one plain text that elides, not a

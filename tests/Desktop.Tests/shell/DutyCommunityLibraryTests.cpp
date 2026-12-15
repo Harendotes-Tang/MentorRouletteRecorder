@@ -42,6 +42,7 @@ private Q_SLOTS:
     void maintainerReviewUsesThePublishedSnapshot();
     void aFinishedReviewLeavesTheListBeforeTheLibraryShowsIt();
     void aSettledReviewIsNotSentAgainFromTheOldSnapshot();
+    void aTransportFailureKeepsTheAccountAndThePoll();
     void aJobOfferedOnlyWhileTickedKeepsItsRowWhenUnticked();
     void sharedTextShowsItsMarkupAsWritten();
     void statusCatalogOffersOnlyTheIconsAtHand();
@@ -466,13 +467,16 @@ void DutyCommunityLibraryTests::maintainerReviewUsesThePublishedSnapshot()
     QVERIFY(updated != verified.cend());
     QCOMPARE(updated->toMap().value(QStringLiteral("revision")).toInt(), 2);
 
-    entries->setProperty("currentIndex", static_cast<int>(std::distance(verified.cbegin(), updated)));
+    QVERIFY(QMetaObject::invokeMethod(review, "pick",
+                                      Q_ARG(QVariant, static_cast<int>(std::distance(verified.cbegin(), updated)))));
     QCOMPARE(scene.item(apply, true)->property("text").toString(), s("改为未核验"));
     QVERIFY(scene.click(apply));
     QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
     QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
     QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_visible"));
     QCOMPARE(qmlList(review->property("rows")).size(), 1);
+    // The entry sent has left 已核验; the one left is picked before it is sent (#37).
+    QVERIFY(QMetaObject::invokeMethod(review, "pick", Q_ARG(QVariant, 0)));
     QVERIFY(scene.click(apply));
     QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
     scene.backend.heldCommunityAction = QStringLiteral("review_run");
@@ -491,7 +495,10 @@ void DutyCommunityLibraryTests::maintainerReviewUsesThePublishedSnapshot()
 
 // A finished review run moves its entry to the new status at once, while GitHub's CDN still serves
 // the old snapshot, and the pane keeps asking until the library shows it (owner, 2026-12-06:
-// 核验成功后没有从未核验里删去).
+// 核验成功后没有从未核验里删去). The list is built anew on every library read and when a run
+// settles, and a list view then goes back to its first row: the pick follows its entry by id, and
+// once the entry has left the list nothing is picked, so the button never goes out for another
+// entry (review 2026-12-14, #37).
 void DutyCommunityLibraryTests::aFinishedReviewLeavesTheListBeforeTheLibraryShowsIt()
 {
     const auto s = [](const char *text) { return QString::fromUtf8(text); };
@@ -511,16 +518,6 @@ void DutyCommunityLibraryTests::aFinishedReviewLeavesTheListBeforeTheLibraryShow
     QVERIFY(review);
     QTRY_VERIFY(review->property("visible").toBool() && review->property("configured").toBool());
     QCOMPARE(qmlList(review->property("rows")).size(), 5);
-    const QString id = qmlMap(review->property("current")).value(QStringLiteral("id")).toString();
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewApply")));
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
-    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
-
-    // The run succeeded but the library still has the old snapshot: the entry has left 未核验.
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_waiting_publication"));
-    QTRY_VERIFY(!dialog->property("refreshing").toBool());
-    QCOMPARE(qmlList(review->property("rows")).size(), 4);
-    review->setProperty("filter", QStringLiteral("verified"));
     const auto ids = [&] {
         QStringList out;
         const QVariantList rows = qmlList(review->property("rows"));
@@ -528,8 +525,41 @@ void DutyCommunityLibraryTests::aFinishedReviewLeavesTheListBeforeTheLibraryShow
             out << item.toMap().value(QStringLiteral("id")).toString();
         return out;
     };
+    const auto currentId = [&] { return qmlMap(review->property("current")).value(QStringLiteral("id")).toString(); };
+    auto *entries = scene.item(QStringLiteral("dutyCommunityReviewEntries"), true);
+    QVERIFY(entries);
+    scene.mainWindow()->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(scene.mainWindow()));
+    entries->forceActiveFocus();
+    QTRY_VERIFY(entries->hasActiveFocus());
+    QTest::keyClick(scene.mainWindow(), Qt::Key_Down);
+    QTest::keyClick(scene.mainWindow(), Qt::Key_Down);
+    QTRY_COMPARE(currentId(), ids().at(2));
+    const QString id = currentId();
+    // The library read again hands over the same entries as new rows: the pick stays, and so do
+    // the keyboard and Space, on its row rather than the first (#37).
+    dialog->setProperty("publicRows", dialog->property("publicRows"));
+    QCOMPARE(currentId(), id);
+    QTRY_COMPARE(entries->property("currentIndex").toInt(), 2);
+    QTRY_VERIFY(entries->property("currentItem").value<QQuickItem *>()->hasActiveFocus());
+    QTest::keyClick(scene.mainWindow(), Qt::Key_Space);
+    QCOMPARE(currentId(), id);
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewApply")));
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
+    QCOMPARE(qmlMap(review->property("submission")).value(QStringLiteral("id")).toString(), id);
+    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
+
+    // The run succeeded but the library still has the old snapshot: the entry has left 未核验,
+    // and nothing there is picked in its place.
+    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_waiting_publication"));
+    QTRY_VERIFY(!dialog->property("refreshing").toBool());
+    QCOMPARE(qmlList(review->property("rows")).size(), 4);
+    QVERIFY(currentId().isEmpty());
+    QTRY_COMPARE(entries->property("currentIndex").toInt(), -1);
+    QVERIFY(!scene.item(QStringLiteral("dutyCommunityReviewApply"), true));
+    review->setProperty("filter", QStringLiteral("verified"));
     QTRY_VERIFY(ids().contains(id));
-    scene.item(QStringLiteral("dutyCommunityReviewEntries"), true)->setProperty("currentIndex", ids().indexOf(id));
+    QVERIFY(QMetaObject::invokeMethod(review, "pick", Q_ARG(QVariant, ids().indexOf(id))));
     QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityReviewPublicStatus"), true)->property("text").toString()
                     .contains(s("等待共享库刷新")));
     QVERIFY(!scene.item(QStringLiteral("dutyCommunityReviewApply"), true)->property("enabled").toBool());
@@ -577,6 +607,8 @@ void DutyCommunityLibraryTests::aSettledReviewIsNotSentAgainFromTheOldSnapshot()
     // Two entries of 未核验 marked 已核验, each run finished while the library is still the old one.
     QStringList done;
     for (int run = 0; run < 2; ++run) {
+        // The first run's entry leaves 未核验 and nothing is picked until the maintainer picks (#37).
+        QVERIFY(QMetaObject::invokeMethod(review, "pick", Q_ARG(QVariant, 0)));
         done << qmlMap(review->property("current")).value(QStringLiteral("id")).toString();
         QVERIFY(scene.click(apply));
         QTRY_COMPARE(outcome(), QStringLiteral("review_queued"));
@@ -594,13 +626,61 @@ void DutyCommunityLibraryTests::aSettledReviewIsNotSentAgainFromTheOldSnapshot()
         return out;
     };
     QTRY_VERIFY(ids().contains(done.at(0)));
-    scene.item(QStringLiteral("dutyCommunityReviewEntries"), true)->setProperty("currentIndex", ids().indexOf(done.at(0)));
+    QVERIFY(QMetaObject::invokeMethod(review, "pick", Q_ARG(QVariant, ids().indexOf(done.at(0)))));
     QTRY_COMPARE(qmlMap(review->property("current")).value(QStringLiteral("id")).toString(), done.at(0));
     QCOMPARE(scene.item(apply, true)->property("text").toString(), s("改为未核验"));
     QVERIFY(!scene.item(apply, true)->property("enabled").toBool());
     QVERIFY(QMetaObject::invokeMethod(review, "submit"));
     QCOMPARE(qmlMap(review->property("submission")).value(QStringLiteral("id")).toString(), done.at(1));
     QCOMPARE(outcome(), QStringLiteral("review_waiting_publication"));
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// A failed request says nothing about the GitHub account: it stays, and 退出 GitHub with it (the
+// Collector may still hold the token). A device grant's poll put off - the Collector busy, the
+// request or its answer lost on the way - is asked again while the code can still be valid; a
+// refusal of the Collector's own, or a grant past that, stops it (review 2026-12-14, #31).
+void DutyCommunityLibraryTests::aTransportFailureKeepsTheAccountAndThePoll()
+{
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    auto *auth = dialog->property("authorization").value<QObject *>();
+    QObject *service = dialog->property("service").value<QObject *>();
+    QObject *poll = auth ? auth->property("poll").value<QObject *>() : nullptr;
+    QVERIFY(auth && service && poll);
+    // Sends \a action and answers it at once, before the mock does; a failure is \a code alone.
+    const auto ask = [&](const char *action, const QVariantMap &result, const char *code = nullptr) {
+        QMetaObject::invokeMethod(auth, "auth", Q_ARG(QVariant, QString::fromLatin1(action)));
+        const QVariantMap answer = code ? QVariantMap{{QStringLiteral("error_code"), QString::fromLatin1(code)}} : result;
+        return QMetaObject::invokeMethod(service, "answered", Q_ARG(int, dialog->property("serial").toInt()),
+            Q_ARG(QVariantMap, answer), Q_ARG(QString, code ? QStringLiteral("fixture failure") : QString()));
+    };
+    const auto login = [&] { return qmlMap(auth->property("account")).value(QStringLiteral("login")).toString(); };
+    const QVariantMap grant{{QStringLiteral("status"), QStringLiteral("authorizing")},
+                            {QStringLiteral("user_code"), QStringLiteral("USER-3")}, {QStringLiteral("interval"), 5}};
+    const auto polling = [&] { return auth->property("authorizing").toBool() && poll->property("running").toBool(); };
+
+    QVERIFY(ask("account", {{QStringLiteral("status"), QStringLiteral("signed_in")},
+                            {QStringLiteral("account"), QVariantMap{{QStringLiteral("login"), QStringLiteral("player")}}}}));
+    for (const char *code : {"ERR_PIPE_CLOSED", "ERR_INTERNAL"}) {
+        QVERIFY(ask("account", {}, code));
+        QVERIFY(ask("sign_out", {}, code));
+        QCOMPARE(login(), QStringLiteral("player"));
+    }
+    QVERIFY(ask("sign_in", grant));
+    for (const char *code : {"ERR_DB_BUSY", "ERR_TIMEOUT", "ERR_PIPE_CLOSED", "ERR_DISCONNECTED"}) {
+        QVERIFY(QMetaObject::invokeMethod(poll, "stop"));
+        QVERIFY2(ask("poll", {}, code) && polling(), code);
+    }
+    QCOMPARE(auth->property("code").toString(), QStringLiteral("USER-3"));
+    QVERIFY(ask("poll", {}, "ERR_INTERNAL"));
+    QVERIFY(!polling());
+    // Past the longest a device code lives, a lost poll is not asked again either.
+    QVERIFY(ask("sign_in", grant));
+    QVERIFY(auth->setProperty("grantDeadline", 1));
+    QVERIFY(ask("poll", {}, "ERR_TIMEOUT"));
+    QVERIFY(!polling());
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
@@ -845,6 +925,22 @@ void DutyCommunityLibraryTests::reminderFormInsertsStatusesAndPreviewsTheirIcons
     QVERIFY(QMetaObject::invokeMethod(dialog, "editNew", Q_ARG(QVariant, QStringLiteral("macro")), Q_ARG(QVariant, QVariant())));
     QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorInsert"), true));
     QVERIFY(!scene.item(QStringLiteral("dutyCommunityEditorInsertStatus"), true));
+
+    // A macro's command takes the empty line at the cursor, the first one too: looked for from index
+    // -1, the line before the cursor was found after it ("//e p hello"; review 2026-12-14, #29).
+    QQuickItem *bodyEdit = scene.item(QStringLiteral("dutyCommunityEditorBodyEdit"), true);
+    area = scene.item(QStringLiteral("dutyCommunityEditorBody"), true);
+    QVERIFY(bodyEdit && area);
+    const auto insertAt = [&](const QString &text, int cursor) {
+        area->setProperty("text", text);
+        bodyEdit->setProperty("used", true);
+        area->setProperty("cursorPosition", cursor);
+        QMetaObject::invokeMethod(bodyEdit, "insert", Q_ARG(QVariant, QStringLiteral("/e")), Q_ARG(QVariant, true));
+        return area->property("text").toString();
+    };
+    QCOMPARE(insertAt(QStringLiteral("\n/p hello"), 0), QStringLiteral("/e \n/p hello"));
+    QCOMPARE(insertAt(QStringLiteral("/p hello\n\n/p bye"), 9), QStringLiteral("/p hello\n/e \n/p bye"));
+    QCOMPARE(insertAt(QStringLiteral("/p hello"), 0), QStringLiteral("/p hello\n/e "));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

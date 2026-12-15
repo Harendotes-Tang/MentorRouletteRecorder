@@ -1,4 +1,4 @@
-find_package(Qt6 6.8 REQUIRED COMPONENTS
+find_package(Qt6 6.12 REQUIRED COMPONENTS
     Core
     Gui
     Qml
@@ -140,7 +140,8 @@ add_test(NAME MentorRecorderRunCompletionCoordinator
 # IpcClient: the pipe client itself - the owner check, reconnecting, a request never written, and
 #   dropping a connection that stops speaking.
 # Lifecycle: Collector startup, restart backoff, IPC deadlines and compatibility with older settings.
-# CollectorLease: serve-lease reuse, deliberate stop and takeover against isolated stubs.
+# CollectorLease: serve-lease reuse and deliberate stop against isolated stubs.
+# CollectorTakeover: taking the lease over from an unresponsive holder, every system tool scripted.
 # MockBackend: the offline backend answers in the Collector's shapes (paging, sort, event types).
 # MockBackendContract: the offline backend sends only contract fields and answers 提醒与宏 as the Collector does.
 # SingleInstance: one Desktop per user - the guard and the "show the first window" request.
@@ -149,7 +150,7 @@ add_test(NAME MentorRecorderRunCompletionCoordinator
 #   binary, plus this build's own flavour. Needs no Collector.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopTransportTests
-    SUITES IpcRequest IpcIntegration IpcClient Lifecycle CollectorLease MockBackend MockBackendRegional MockBackendContract SingleInstance BuildFlavour
+    SUITES IpcRequest IpcIntegration IpcClient Lifecycle CollectorLease CollectorTakeover MockBackend MockBackendRegional MockBackendContract SingleInstance BuildFlavour
     DEFINITIONS
         MR_IPC_REQUEST_OUTPUT_DIR="${CMAKE_BINARY_DIR}/ipc-requests"
         MR_IPC_REQUEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/Fixtures/ipc-requests")
@@ -161,7 +162,7 @@ mr_desktop_suite_test(MentorRecorderDesktopTransportTests IpcIntegration LOG "Me
 set_tests_properties(MentorRecorderIpcIntegration PROPERTIES
     WORKING_DIRECTORY "$<TARGET_FILE_DIR:MentorRecorderDesktopTransportTests>"
     TIMEOUT 120)
-foreach(suite IN ITEMS Lifecycle CollectorLease BuildFlavour)
+foreach(suite IN ITEMS Lifecycle CollectorLease CollectorTakeover BuildFlavour)
     mr_desktop_suite_test(MentorRecorderDesktopTransportTests ${suite} NO_LOG)
 endforeach()
 mr_desktop_suite_test(MentorRecorderDesktopTransportTests IpcClient)
@@ -211,12 +212,17 @@ set_tests_properties(MentorRecorderHistoryImageCleanupController
 # TranslatedLayout: the window in its longer translations - 提醒与宏's panes and menus, the overview's
 #   achievement card - and the catalogues' plural forms.
 # QmlWarningCounter: the screenshot harness's own count of QML/JS runtime warnings.
+# AchievementSettings: 设置 › 成就's 目标 / 起始次数 against what is stored - kept through a refusal and
+#   while their save is out (split from UiWorkflowRegression).
+# DutyCommunityRequest: what one 提醒与宏 request tells the dialog - its result, or a failure's code and
+#   whether it was put off (never sent, lost, busy) rather than refused.
 # QmlRuntime is registered with its own environment below, after the common one is applied.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopShellTests
     SUITES ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryBatch HistorySelection HistoryColumns
            HistoryColumnsController RunDetailPanel EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlRuntime QmlWarningCounter
            CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission DutyCommunityInteraction TranslatedLayout
+           AchievementSettings DutyCommunityRequest
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 # The manual-record editor stays alive while the real interface language changes.
 mr_desktop_test_translations(MentorRecorderDesktopShellTests
@@ -225,7 +231,7 @@ mr_desktop_test_translations(MentorRecorderDesktopShellTests
 foreach(suite IN ITEMS ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryColumns
                        HistoryColumnsController RunDetailPanel EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlWarningCounter
                        CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission DutyCommunityInteraction
-                       TranslatedLayout)
+                       TranslatedLayout AchievementSettings DutyCommunityRequest)
     mr_desktop_suite_test(MentorRecorderDesktopShellTests ${suite})
 endforeach()
 foreach(suite IN ITEMS HistoryBatch HistorySelection)
@@ -240,19 +246,21 @@ endforeach()
 # OverlayDutyNotes: the float's 提醒与宏 module and its 攻略 button.
 # DashboardLoadState: the overview's own read - trend calendar, a failed read, the regions whose
 #   achievement read failed and 重试 (split from AchievementProgress).
+# OverlayCustomizePanel: the float's 自定义 panel lets go of the keyboard however it closes.
+# OverlayPluralText: the float's counted sentences pick their plural form from the count.
 # The float switches the real interface language in place, so the shipping catalogues are
 # compiled into this executable instead of silently falling back to Chinese when
 # LanguageManager cannot find the application's resource.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopStatisticsTests
     SUITES StatsRowsModel StatisticsOverlay OverlayCapture StatisticsOverlayRange DungeonComposition DungeonChartDisplay AchievementProgress
-           DashboardLoadState CharacterProfiles OverlayDutyNotes
+           DashboardLoadState CharacterProfiles OverlayDutyNotes OverlayCustomizePanel OverlayPluralText
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 mr_desktop_test_translations(MentorRecorderDesktopStatisticsTests
     LRELEASE_TARGET MentorRecorderStatisticsTestTranslations RESOURCE statistics_test_i18n FOLDER statistics-i18n
     LANGUAGES en ja zh_TW)
 foreach(suite IN ITEMS StatsRowsModel StatisticsOverlay OverlayCapture StatisticsOverlayRange AchievementProgress DashboardLoadState
-                       CharacterProfiles OverlayDutyNotes)
+                       CharacterProfiles OverlayDutyNotes OverlayCustomizePanel OverlayPluralText)
     mr_desktop_suite_test(MentorRecorderDesktopStatisticsTests ${suite})
 endforeach()
 foreach(suite IN ITEMS DungeonComposition DungeonChartDisplay)
@@ -263,13 +271,15 @@ endforeach()
 # ---------------------------------------------------------------------------
 # calibration/ - calibration, shared calibration, the capture page and candidate review.
 # CapturePage: 捕获诊断 in shipping QML - title row, 链路, 解析, player vocabulary.
+# CaptureEvidenceTools: 捕获诊断's 采证 entries while a finished round waits, and the maintainer's
+#   桌面验证取证 card and its adapter (split from CapturePage).
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopCalibrationTests
     SUITES Calibration SharedCalibration SharedCalibrationCard ProtocolProfileCard CapturePage CandidateReview EvidenceSubmission
-           EvidencePage EvidenceIdentity EvidenceCandidateRound CaptureValidationController)
+           EvidencePage EvidenceIdentity EvidenceCandidateRound CaptureValidationController CaptureEvidenceTools)
 foreach(suite IN ITEMS Calibration SharedCalibration SharedCalibrationCard ProtocolProfileCard CapturePage CandidateReview
                        EvidenceSubmission EvidencePage EvidenceIdentity EvidenceCandidateRound
-                       CaptureValidationController)
+                       CaptureValidationController CaptureEvidenceTools)
     mr_desktop_suite_test(MentorRecorderDesktopCalibrationTests ${suite})
 endforeach()
 
@@ -281,10 +291,10 @@ endforeach()
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopImportTests
     SUITES ImportRecordsController ImportRecordsDialog RegionalImport ScreenshotImportParser OfflineOcrEngine JobIconClassifier ImportImageOrientation
-           ImportPreviewClient ScreenshotImportStaging
+           ImportPreviewClient ScreenshotImportStaging ScreenshotMixedLayout
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 foreach(suite IN ITEMS ImportRecordsController ImportRecordsDialog RegionalImport ScreenshotImportParser OfflineOcrEngine JobIconClassifier
-                       ImportPreviewClient ScreenshotImportStaging)
+                       ImportPreviewClient ScreenshotImportStaging ScreenshotMixedLayout)
     mr_desktop_suite_test(MentorRecorderDesktopImportTests ${suite})
     set_tests_properties(MentorRecorder${suite} PROPERTIES ENVIRONMENT "${MR_DESKTOP_ISOLATED_ENVIRONMENT}")
 endforeach()
@@ -339,13 +349,16 @@ mr_desktop_suite_test(MentorRecorderDesktopComponentsTests ToggleSwitch NO_LOG)
 # Speech: 在线语音 - SpeechController, TtsService routing, the tts-cache path check.
 # TtsService: template substitution, rate/volume mapping, live events. Its announcements go to Qt's
 #   silent mock speech engine and never to the machine's own voice; without that plugin they are skipped.
+# MatchAnnouncement: 匹配成功 said only for the server's match, even after an unconfirmed one (same engine).
 # DisplayTimeZone: 显示时区 - formatting in the chosen zone, the setting, daylight saving, the offered
 #   list and the settings row, telling the Collector (SetDisplayTimeZone) and reading its days again,
 #   and the history page's date range in the new zone, without changing the machine's own zone.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopSettingsTests
-    SUITES LanguageManager GameNames CollectorText CollectorTextDisplay Speech OnlineSpeechPanel ReplayGraphics TtsService DisplayTimeZone)
-foreach(suite IN ITEMS LanguageManager GameNames CollectorText CollectorTextDisplay Speech OnlineSpeechPanel ReplayGraphics DisplayTimeZone)
+    SUITES LanguageManager GameNames CollectorText CollectorTextDisplay Speech OnlineSpeechPanel ReplayGraphics TtsService MatchAnnouncement
+           DisplayTimeZone)
+foreach(suite IN ITEMS LanguageManager GameNames CollectorText CollectorTextDisplay Speech OnlineSpeechPanel ReplayGraphics MatchAnnouncement
+                       DisplayTimeZone)
     mr_desktop_suite_test(MentorRecorderDesktopSettingsTests ${suite})
 endforeach()
 mr_desktop_suite_test(MentorRecorderDesktopSettingsTests TtsService NO_LOG)
@@ -361,8 +374,11 @@ mr_desktop_suite_test(MentorRecorderDesktopSettingsTests TtsService NO_LOG)
 # ReleaseNotes: the curated 本次更新 list.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopUpdateInstallTests
-    SUITES UpdateNotice UpdateDownload UpdateInstall UpdateMirrorDialog InstallerHold ReleaseNotes)
-foreach(suite IN ITEMS UpdateNotice UpdateDownload UpdateInstall UpdateMirrorDialog InstallerHold ReleaseNotes)
+    SUITES UpdateNotice UpdateSecurity UpdateDownload UpdateInstall UpdateMirrorDialog InstallerHold ReleaseNotes)
+mr_desktop_test_translations(MentorRecorderDesktopUpdateInstallTests
+    LRELEASE_TARGET MentorRecorderUpdateTestTranslations RESOURCE update_test_i18n FOLDER update-i18n
+    LANGUAGES en ja zh_TW)
+foreach(suite IN ITEMS UpdateNotice UpdateSecurity UpdateDownload UpdateInstall UpdateMirrorDialog InstallerHold ReleaseNotes)
     mr_desktop_suite_test(MentorRecorderDesktopUpdateInstallTests ${suite})
 endforeach()
 
@@ -453,15 +469,17 @@ mr_desktop_qml_test(MentorRecorderQmlBaselineDialog
 # CLI boundary. Each of these must exit with code 2 exactly *and* print the
 # refusal that names the option. WILL_FAIL would also accept a crash, a missing
 # Qt DLL or an unrelated exit 3, so they go through expect_exit.cmake instead.
-# mr_desktop_expect_exit(<name> CODE <exit code> OUTPUT <text> ARGS <argument>...)
+# mr_desktop_expect_exit(<name> CODE <exit code> OUTPUT <text> [REJECT <text>] ARGS <argument>...)
+# REJECT: text the output must not contain.
 function(mr_desktop_expect_exit name)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "CODE;OUTPUT" "ARGS")
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "CODE;OUTPUT;REJECT" "ARGS")
     add_test(NAME ${name}
         COMMAND ${CMAKE_COMMAND}
             -DMR_COMMAND=$<TARGET_FILE:MentorRecorder.Desktop>
             "-DMR_ARGS=${ARG_ARGS}"
             -DMR_EXPECT_CODE=${ARG_CODE}
             "-DMR_EXPECT_OUTPUT=${ARG_OUTPUT}"
+            "-DMR_REJECT_OUTPUT=${ARG_REJECT}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/support/expect_exit.cmake")
 endfunction()
 
@@ -469,6 +487,16 @@ endfunction()
 # data. The process rejects it before loading QML.
 mr_desktop_expect_exit(MentorRecorderDesktopRejectsInvalidBackend
     CODE 2 OUTPUT "invalid --backend value" ARGS --backend invalid)
+
+# The options that only pick what the window opens on are refused before a Collector
+# is supervised ("collector data root" is logged when one is), so the refusal never
+# waits for one to stop.
+mr_desktop_expect_exit(MentorRecorderDesktopRejectsInvalidUiStyleBeforeTheCollector
+    CODE 2 OUTPUT "invalid --mock-ui-style value" REJECT "collector data root"
+    ARGS --backend ipc --mock-ui-style bogus)
+mr_desktop_expect_exit(MentorRecorderDesktopRejectsInvalidDetailTabBeforeTheCollector
+    CODE 2 OUTPUT "invalid --mock-detail-tab value" REJECT "collector data root"
+    ARGS --backend ipc --mock-detail-tab bogus)
 
 # Mock-only knobs must not be accepted while the real IPC backend is selected,
 # or the test-only flags would be silently ignored.

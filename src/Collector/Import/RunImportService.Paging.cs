@@ -33,7 +33,7 @@ public sealed partial class RunImportService
     public JsonObject PreviewPage(string previewId, int page, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!Guid.TryParseExact(previewId, "D", out _))
+        if (!Domain.WireUuid.IsValid(previewId))
             throw CollectorException.BadRequest(CollectorTexts.ImportCommitIdsInvalid(), "preview_id");
         Preview preview;
         lock (_gate)

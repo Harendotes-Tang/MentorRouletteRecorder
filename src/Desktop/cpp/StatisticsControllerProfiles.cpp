@@ -34,6 +34,12 @@ QJsonObject findProfile(const QJsonArray &profiles, int profileId)
     return {};
 }
 
+bool belongsToRegion(const QJsonArray &profiles, int profileId, const QString &region)
+{
+    const auto profile = findProfile(profiles, profileId);
+    return !profile.isEmpty() && profile.value(QStringLiteral("region")).toString() == region;
+}
+
 } // namespace
 
 QVariantList StatisticsController::characterProfilesForRegion(const QString &region) const
@@ -96,11 +102,8 @@ void StatisticsController::setBaselineProfileId(int profileId)
 {
     if (profileId == m_baselineProfileId)
         return;
-    if (profileId != 0) {
-        const QJsonObject profile = findProfile(m_profiles, profileId);
-        if (profile.isEmpty() || profile.value(QStringLiteral("region")).toString() != m_baselineRegion)
-            return;
-    }
+    if (profileId != 0 && !belongsToRegion(m_profiles, profileId, m_baselineRegion))
+        return;
     m_baselineProfileId = profileId;
     Q_EMIT baselineProfileIdChanged();
     // goalCount / baselineCount follow it.
@@ -150,8 +153,10 @@ void StatisticsController::applyProfiles(const QJsonArray &profiles, quint64 ser
         return;
     m_profiles = profiles;
     projectCurrentProfiles();
+    // The dashboard may arrive before the new database identity. A number
+    // now listed in another region cannot remain the editor's write target.
     const bool baselineProfileGone =
-        m_baselineProfileId != 0 && findProfile(m_profiles, m_baselineProfileId).isEmpty();
+        m_baselineProfileId != 0 && !belongsToRegion(m_profiles, m_baselineProfileId, m_baselineRegion);
     if (baselineProfileGone)
         m_baselineProfileId = 0;
     Q_EMIT characterProfilesChanged();

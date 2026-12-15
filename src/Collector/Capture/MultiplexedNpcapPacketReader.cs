@@ -122,7 +122,7 @@ internal sealed class MultiplexedNpcapPacketReader : INpcapPacketReader
                 UpdateStatus();
                 if (cleanupError is not null)
                     throw new AggregateException("捕获路径启动失败且资源尚未释放，保留供重试。", openError, cleanupError);
-                if (!_plan.Automatic || openError is OutOfMemoryException or StackOverflowException) throw;
+                if (!_plan.Automatic || !ExceptionFilter.Recoverable(openError)) throw;
                 // The selected card missing from Npcap's device list is not a card that failed to
                 // open: Npcap usually lists it a moment later (a 加速器 or VPN card that just came
                 // up), or never (PPPoE, a card Npcap is not bound to). Either way the refusal goes
@@ -215,7 +215,7 @@ internal sealed class MultiplexedNpcapPacketReader : INpcapPacketReader
             entry.Reader.Open();
             return entry;
         }
-        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception error) when (ExceptionFilter.Recoverable(error))
         {
             listed = !NpcapPacketReader.IsAdapterListChanged(error);
             if (entry is not null) Release(entry);
@@ -231,7 +231,7 @@ internal sealed class MultiplexedNpcapPacketReader : INpcapPacketReader
             entry.Reader.Dispose();
             lock (_paths) _owned.Remove(entry);
         }
-        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception error) when (ExceptionFilter.Recoverable(error))
         {
             // Retained in _owned: the capture's own release retries it.
         }
@@ -278,7 +278,7 @@ internal sealed class MultiplexedNpcapPacketReader : INpcapPacketReader
             // A failure inside the receiver is the reassembler's, not this path's: it still ends
             // the capture, as it always did. So does the failure of a path that carried the game.
             catch (Exception error) when (!_receiving && !IsEssential(entry.Binding) &&
-                error is not OutOfMemoryException and not StackOverflowException)
+                ExceptionFilter.Recoverable(error))
             {
                 Close(entry);
             }
@@ -307,7 +307,7 @@ internal sealed class MultiplexedNpcapPacketReader : INpcapPacketReader
     {
         long dropped;
         try { dropped = entry.Reader.DroppedPackets; }
-        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException) { dropped = 0; }
+        catch (Exception error) when (ExceptionFilter.Recoverable(error)) { dropped = 0; }
         lock (_paths)
         {
             Volatile.Write(ref _closed, _closed.Append((entry.Binding, dropped)).ToArray());

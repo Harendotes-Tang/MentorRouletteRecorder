@@ -88,4 +88,38 @@ internal static class WellFormedJson
                 break;
         }
     }
+
+    /// <summary>
+    /// The first key that appears twice in one object anywhere in <paramref name="element"/>, as a dotted path from
+    /// the object holding it, or null when there is none. A repeated key is two values for one field, and readers
+    /// disagree on which one counts - System.Text.Json keeps both and the canonical hash covers both, while the
+    /// Python tools refuse the document - so every document this project reads refuses it.
+    /// </summary>
+    /// <param name="element">A readable element (<see cref="IsReadable"/>).</param>
+    internal static string? DuplicateKey(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (!seen.Add(property.Name))
+                    {
+                        return property.Name;
+                    }
+
+                    if (DuplicateKey(property.Value) is { } nested)
+                    {
+                        return property.Name + "." + nested;
+                    }
+                }
+
+                return null;
+            case JsonValueKind.Array:
+                return element.EnumerateArray().Select(DuplicateKey).FirstOrDefault(name => name is not null);
+            default:
+                return null;
+        }
+    }
 }

@@ -282,6 +282,40 @@ public sealed class RunImportSourceParserTests : IDisposable
         Assert.All(rows, row => Assert.Empty(row.Errors));
     }
 
+    /// <summary>
+    /// Review 2026-12-14 item 56: a shared string is decoded once however many cells refer to it, and every row that
+    /// refers to it still gets the same bounded text and the same row error.
+    /// </summary>
+    [Fact]
+    public void Xlsx_ASharedStringReusedByManyRowsGivesEachRowItsTextAndErrors()
+    {
+        var shared = "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>副本</t></si><si><t>" +
+            new string('长', 8001) + "</t></si></sst>";
+        var worksheet = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>" +
+            "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>" +
+            string.Concat(Enumerable.Range(2, 3).Select(row => $"<row r=\"{row}\"><c r=\"A{row}\" t=\"s\"><v>1</v></c></row>")) +
+            "</sheetData></worksheet>";
+        var rows = RunImportSourceParser.Parse("XLSX", ImportWorkbookFiles.Write(_directory.Path, worksheet, sharedStrings: shared));
+        Assert.Equal(3, rows.Count);
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(8000, Text(row, "duty_name").Length);
+            Assert.Contains(row.Errors, error => error.Contains("8000", StringComparison.Ordinal));
+        });
+    }
+
+    /// <summary>Review 2026-12-14 item 56: a shared string is decoded the first time a cell refers to it, and only then.</summary>
+    [Fact]
+    public void Xlsx_ASharedStringIsDecodedOnceHoweverManyCellsReferToIt()
+    {
+        var table = new RunImportSourceParser.SharedStringTable(["副本", "_x0041_" + new string('长', 10)]);
+        var errors = new List<MentorRecorder.Collector.Contracts.Texts.UserText>();
+        for (var cell = 0; cell < 5; cell++)
+            Assert.Equal("A" + new string('长', 10), table.Read(1, errors));
+        Assert.Equal(1, table.DecodeCount);
+        Assert.Empty(errors);
+    }
+
     [Fact]
     public void Xlsx_EmptySheetHasNoRowsAndOverwideRowsRemainErrors()
     {

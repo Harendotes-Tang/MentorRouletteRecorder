@@ -66,6 +66,8 @@ public:
     QJsonObject captureAfterDiscard;
     QJsonObject currentRun;
     QList<QJsonObject> discards;
+    QList<QJsonObject> sharedChecks;
+    QString resetError;
     QString discardErrorCode;
     QString discardErrorMessage;
     int captureStatusReads = 0;
@@ -86,6 +88,14 @@ public:
             reply->succeed(capture);
         } else if (type == QLatin1String("GetCurrentRun")) {
             reply->succeed(currentRun);
+        } else if (type == QLatin1String("CheckSharedCalibration")) {
+            sharedChecks.append(payload);
+            if (!resetError.isEmpty())
+                reply->fail("ERR_CALIBRATION_NOT_READY", resetError);
+            else if (payload.value("reset_unreadable").toBool())
+                reply->succeed({{"outcome", "RESET"}});
+            else
+                reply->succeed({{"outcome", "STARTED"}});
         } else if (type == QLatin1String("DiscardCalibration")) {
             discards.append(payload);
             if (!captureAfterDiscard.isEmpty())

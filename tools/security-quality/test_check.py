@@ -190,6 +190,13 @@ class ProcessTests(unittest.TestCase):
             CHECK.run([sys.executable, "-c", script], Path(folder), 1)
         self.assertLess(time.monotonic() - started, 30.0)
 
+    @unittest.skipUnless(os.name == "nt", "the Windows dispatcher caps output per stream")
+    def test_cut_output_is_a_gate_error_that_names_the_limit(self):
+        # Review 2026-12-14 item 57: the dispatcher refuses output past its limit without returning it.
+        with tempfile.TemporaryDirectory() as folder, self.assertRaisesRegex(CHECK.GateError, "32 MiB"):
+            CHECK.run([sys.executable, "-c", "import sys\nwhile True: sys.stdout.write('o' * 1048576)"],
+                      Path(folder), 60)
+
 
 class RemoteTests(unittest.TestCase):
     def ci_api(self, checks):

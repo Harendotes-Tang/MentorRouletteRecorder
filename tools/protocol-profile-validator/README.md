@@ -278,14 +278,11 @@ build/docs-replay/bad/synthetic-v1.json: FAILED
 ## 两份实现的已知差异
 
 两侧检查项一一对应，目标是 Collector 拒绝的档案 Python 校验器也一定拒绝；反过来并不处处成立。
-已知差异有以下四处，每一处都是 Python 侧更严格，即 Python 拒绝而 Collector 接受：
+已知差异有以下三处，每一处都是 Python 侧更严格，即 Python 拒绝而 Collector 接受：
 
 1. §4 中 `SYNTHETIC` 位置检查的适用范围：Python 侧无条件检查。
-2. 重复的 JSON 键：Python 在读取时即拒绝（`duplicate key`）。Collector 的解析器允许重复键，
-   但规范化 JSON 会写出每一个条目，因此由 Python 盖章、按去重后文档计算的哈希在 Collector 侧
-   永远对不上（`E_PROFILE_HASH`）；只有手工按含重复键的规范化形式计算哈希时，Collector 才会接受。
-3. UTF-8 BOM：Python 的 `json` 模块拒绝以 BOM 开头的文件，Collector 读取时去掉 BOM 后照常校验。
-4. 非法 UTF-8 字节：Python 按严格 UTF-8 读取，遇到非法字节即报告无法读取档案；Collector 的
+2. UTF-8 BOM：Python 的 `json` 模块拒绝以 BOM 开头的文件，Collector 读取时去掉 BOM 后照常校验。
+3. 非法 UTF-8 字节：Python 按严格 UTF-8 读取，遇到非法字节即报告无法读取档案；Collector 的
    `File.ReadAllText` 把非法字节替换为 U+FFFD 后照常校验。
 
 含孤立代理项转义（如 `"\ud800"`）的字符串无法编码为 UTF-8，因而算不出规范化哈希：Python 将该档案判为无效

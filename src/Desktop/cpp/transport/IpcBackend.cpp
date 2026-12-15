@@ -84,6 +84,7 @@ IpcBackend::IpcBackend(QObject *parent, const QString &serverName)
         m_client->setServerName(serverName);
     connect(m_client, &IpcClient::connectionChanged,
             this, &IBackend::connectionChanged);
+    connect(m_client, &IpcClient::liveEventsStalled, this, &IBackend::liveEventsStalled);
     connect(m_client, &IpcClient::eventReceived, this,
             [this](const QJsonObject &event) { Q_EMIT liveEvent(event.toVariantMap()); });
     m_client->start();
@@ -156,7 +157,7 @@ QJsonObject IpcBackend::buildRequestForTest(const QString &messageType,
         // These controllers use the generic request entry directly.
         backend.request(messageType, args);
     } else if (messageType == QLatin1String("CheckSharedCalibration")) {
-        backend.checkSharedCalibration();
+        backend.checkSharedCalibration(args);
     } else if (messageType == QLatin1String("ImportCalibrationCode")) {
         backend.importCalibrationCode(stringArg(args, "code"));
     } else if (messageType == QLatin1String("AcceptSharedQueueInference")) {
@@ -324,7 +325,8 @@ QJsonObject IpcBackend::buildRequestForTest(const QString &messageType,
     } else if (messageType == QLatin1String("CheckUpdateNow")) {
         backend.checkUpdateNow();
     } else if (messageType == QLatin1String("StartUpdateDownload")) {
-        backend.startUpdateDownload(args.value(QLatin1String("reinstall")).toBool(false));
+        backend.startUpdateDownload(args.value(QLatin1String("reinstall")).toBool(false),
+                                    args.value(QLatin1String("expected_version")).toString());
     } else if (messageType == QLatin1String("CancelUpdateDownload")) {
         backend.cancelUpdateDownload();
     } else if (messageType == QLatin1String("ResolveUpdateMirrorOffer")) {

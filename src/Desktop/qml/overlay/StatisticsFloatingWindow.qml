@@ -324,6 +324,7 @@ Window {
                         font.pixelSize: Theme.fs(11)
                     }
                     StatisticsFloatingContent {
+                        id: fullContent
                         Layout.fillWidth: true
                         ov: overlayData
                         community: floating.community
@@ -369,6 +370,10 @@ Window {
     // ---------------------------------------------------------------- 迷你条 --
     OverlayMiniBar {
         id: miniBar
+        community: floating.community
+        pinnedItems: fullContent.notesModule ? fullContent.notesModule.pinnedItems : []
+        reminders: fullContent.notesModule && floating.mini ? fullContent.notesModule.reminders : []
+        reminderStage: fullContent.dutyNotesRunKey + "/" + (fullContent.notesModule?.currentPhase?.key ?? "")
         objectName: "floatingMiniContent"
         visible: floating.mini || floating.transitioning
         enabled: floating.mini

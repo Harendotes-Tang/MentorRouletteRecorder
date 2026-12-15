@@ -21,6 +21,7 @@ public:
     /// GetCurrentRun replies, for a test that answers them itself.
     QList<QPointer<mr::BackendReply>> currentRunReads;
     QList<QPointer<mr::BackendReply>> statusReads;
+    QList<QPointer<mr::BackendReply>> subscriptions;
     QList<QPointer<mr::BackendReply>> reflectionReads;
     QStringList dashboardRegions;
     bool connected = true;
@@ -35,6 +36,8 @@ public:
             currentRunReads.append(reply);
         else if (type == QLatin1String("GetStatus"))
             statusReads.append(reply);
+        else if (type == QLatin1String("SubscribeLiveEvents"))
+            subscriptions.append(reply);
         else if (type == QLatin1String("GetReflectionSummary"))
             reflectionReads.append(reply);
         else if (type == QLatin1String("GetDashboardStats"))
@@ -57,6 +60,102 @@ class AppLiveEventTests final : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    void subscriptionRefusalHasABoundedRetryEvenWhenStatusKeepsWorking()
+    {
+        EventBackend backend;
+        mr::AppController app(&backend, nullptr, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        const auto healthy = app.collectorStatusText();
+        for (int attempt = 1; attempt <= 3; ++attempt) {
+            QTRY_COMPARE(backend.subscriptions.size(), attempt);
+            backend.subscriptions.last()->fail("ERR_BAD_REQUEST", "refused");
+            app.refreshStatus();
+            backend.statusReads.last()->succeed({});
+            QVERIFY(app.backendConnected());
+        }
+        QVERIFY(app.collectorStatusText().contains(QStringLiteral("实时通知")));
+        QCOMPARE(app.toastMessage(), app.collectorStatusText());
+        QTest::qWait(1700);
+        QCOMPARE(backend.subscriptions.size(), 3);
+        backend.send(1);
+        QCOMPARE(app.collectorStatusText(), healthy);
+    }
+
+    void subscriptionRetryRecoversAndDoesNotCrossConnections()
+    {
+        EventBackend backend;
+        mr::AppController app(&backend, nullptr, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        const auto healthy = app.collectorStatusText();
+        QCOMPARE(backend.subscriptions.size(), 1);
+        backend.subscriptions.last()->fail("ERR_DB_BUSY", "busy");
+        QTRY_COMPARE(backend.subscriptions.size(), 2);
+        backend.subscriptions.last()->succeed({{"heartbeat_interval_ms", 5000}});
+        QCOMPARE(app.collectorStatusText(), healthy);
+        backend.connection(false);
+        backend.connection(true);
+        QCOMPARE(backend.subscriptions.size(), 3);
+        backend.subscriptions.last()->fail("ERR_DB_BUSY", "busy");
+        backend.connection(false);
+        backend.connection(true);
+        QCOMPARE(backend.subscriptions.size(), 4);
+        backend.subscriptions.last()->succeed({});
+        QTest::qWait(700);
+        QCOMPARE(backend.subscriptions.size(), 4);
+        QCOMPARE(app.collectorStatusText(), healthy);
+    }
+
+    void subscriptionAckAloneCannotHideAStalledEventPump()
+    {
+        EventBackend backend;
+        mr::AppController app(&backend, nullptr, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        const auto healthy = app.collectorStatusText();
+        QCOMPARE(backend.subscriptions.size(), 1);
+        backend.subscriptions.last()->succeed({{"heartbeat_interval_ms", 1000}});
+        for (int attempt = 2; attempt <= 3; ++attempt) {
+            Q_EMIT backend.liveEventsStalled();
+            QCOMPARE(backend.subscriptions.size(), attempt);
+            backend.subscriptions.last()->succeed({{"heartbeat_interval_ms", 1000}});
+            app.refreshStatus();
+            backend.statusReads.last()->succeed({});
+            QVERIFY(app.collectorStatusText().contains(QStringLiteral("实时通知")));
+            QVERIFY(app.backendConnected());
+        }
+        Q_EMIT backend.liveEventsStalled();
+        QCOMPARE(backend.subscriptions.size(), 3);
+        backend.send(1);
+        QCOMPARE(app.collectorStatusText(), healthy);
+        Q_EMIT backend.liveEventsStalled();
+        QCOMPARE(backend.subscriptions.size(), 4);
+        backend.subscriptions.last()->fail("ERR_BAD_REQUEST", "duplicate");
+        backend.send(2);
+        QTest::qWait(700);
+        QCOMPARE(backend.subscriptions.size(), 4);
+        QCOMPARE(app.collectorStatusText(), healthy);
+    }
+
+    void replayingTheSameRetainedEventDoesNotRenewTheSubscriptionBudget()
+    {
+        EventBackend backend;
+        mr::AppController app(&backend, nullptr, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        const auto healthy = app.collectorStatusText();
+        const QVariantMap retained{{"kind", "stats_invalidated"}, {"event_id", "retained"}, {"sequence", 1}};
+        QCOMPARE(backend.subscriptions.size(), 1);
+        backend.subscriptions.last()->succeed({});
+        Q_EMIT backend.liveEvent(retained);
+        for (int retry = 1; retry <= 3; ++retry) {
+            Q_EMIT backend.liveEventsStalled();
+            QCOMPARE(backend.subscriptions.size(), 1 + retry);
+            backend.subscriptions.last()->succeed({});
+            Q_EMIT backend.liveEvent(retained);
+            QVERIFY(app.collectorStatusText().contains(QStringLiteral("实时通知")));
+        }
+        Q_EMIT backend.liveEventsStalled();
+        QCOMPARE(backend.subscriptions.size(), 4);
+        backend.send(2);
+        QCOMPARE(app.collectorStatusText(), healthy);
+        Q_EMIT backend.liveEventsStalled();
+        QCOMPARE(backend.subscriptions.size(), 5);
+    }
+
     void reconnectToAnotherDatabaseReplacesTheReflectionSummary()
     {
         EventBackend backend;
@@ -298,6 +397,37 @@ private Q_SLOTS:
 
         backend.connection(false);
         QCOMPARE(app.currentRunState(), QStringLiteral("IDLE"));
+    }
+
+    // The pipe client reports every failed reconnect. Only the first one after a
+    // connection clears what the window shows; the ones after it change nothing.
+    void aReconnectThatFailsAgainClearsNothingMore()
+    {
+        EventBackend backend;
+        mr::AppController app(&backend, nullptr, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        QSignalSpy status(&app, &mr::AppController::statusChanged);
+        QSignalSpy run(&app, &mr::AppController::currentRunChanged);
+        QSignalSpy settings(&app, &mr::AppController::captureSettingsChanged);
+        QSignalSpy backendState(&app, &mr::AppController::backendChanged);
+        backend.connection(false);
+        const auto statusAfterDrop = status.count();
+        const auto runAfterDrop = run.count();
+        const auto settingsAfterDrop = settings.count();
+        const auto backendAfterDrop = backendState.count();
+        QVERIFY(statusAfterDrop >= 1 && runAfterDrop >= 1 && settingsAfterDrop >= 1);
+        for (int attempt = 0; attempt < 3; ++attempt)
+            backend.connection(false);
+        QCOMPARE(status.count(), statusAfterDrop);
+        QCOMPARE(run.count(), runAfterDrop);
+        QCOMPARE(settings.count(), settingsAfterDrop);
+        // Each attempt is still passed on: the service row and the Collector supervision count them.
+        QCOMPARE(backendState.count(), backendAfterDrop + 3);
+
+        // A connection in between makes the next drop clear the window again.
+        backend.connection(true);
+        status.clear();
+        backend.connection(false);
+        QVERIFY(status.count() >= 1);
     }
 };
 } // namespace

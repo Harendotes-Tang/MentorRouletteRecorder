@@ -78,6 +78,36 @@ function Invoke-PackageVerificationProcess {
     )
 
     $operation = Start-PackageVerificationProcess -StartInfo $StartInfo -TimeoutSeconds $TimeoutSeconds
-    try { return $operation.Wait() }
+    try { $result = $operation.Wait() }
     finally { $operation.Dispose() }
+    # Cut output is no result at all. Refused here, for every caller, without quoting it.
+    if ($result.OutputTruncated) { throw (Get-PackageOutputLimitMessage -Executable $StartInfo.FileName) }
+    return $result
+}
+
+function Get-PackageOutputLimitMessage([string]$Executable) {
+    # The one wording for a probe stopped by the per-stream byte limit of package-process-job.cs.
+    $mebibytes = [MentorRecorder.Packaging.VerificationJob]::MaxOutputBytesPerStream / 1MB
+    return ("{0} 的输出超过每个流 {1} MiB 的上限，已终止它的整个进程树（退出码 {2}）；被截断的输出不能作为结果。" -f
+        $Executable, $mebibytes, [MentorRecorder.Packaging.VerificationJob]::OutputLimitExitCode)
+}
+
+function Format-ProcessOutputExcerpt {
+    <#
+    .SYNOPSIS
+        Process output shortened for an error message: its first and last characters, and how many were left out.
+    .DESCRIPTION
+        Output may run to megabytes; an exception message carries at most $MaxChars of it. The full
+        text belongs in a log file the caller names.
+    #>
+    param(
+        [AllowEmptyString()][AllowNull()][string]$Text,
+        [ValidateRange(64, 1048576)][int]$MaxChars = 4000
+    )
+
+    $trimmed = ([string]$Text).Trim()
+    if ($trimmed.Length -le $MaxChars) { return $trimmed }
+    $half = [int][Math]::Floor($MaxChars / 2)
+    return ("{0}`n…（中间省略 {1} 个字符）…`n{2}" -f $trimmed.Substring(0, $half),
+        ($trimmed.Length - 2 * $half), $trimmed.Substring($trimmed.Length - $half))
 }

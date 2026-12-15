@@ -1779,8 +1779,8 @@
         <translation>自動選択</translation>
     </message>
     <message>
-        <source>当前网卡：%1　偏好：%2</source>
-        <translation>現在のアダプター：%1　優先設定：%2</translation>
+        <source>当前网卡：%1&#x3000;偏好：%2</source>
+        <translation>現在のアダプター：%1&#x3000;優先設定：%2</translation>
     </message>
     <message>
         <source>收起网卡列表</source>
@@ -2089,6 +2089,10 @@
     <message>
         <source>按步骤采集报文元数据，未适配的区服仍不正式记录</source>
         <translation>手順どおりにパケットのメタデータを採取します。未対応の地域は正式には記録されません。</translation>
+    </message>
+    <message>
+        <source>排在下一轮：上一轮回传后，点「开始下一轮」开始</source>
+        <translation>次の回：前の回を送ったあと「次の回を始める」で開始</translation>
     </message>
     <message>
         <source>采证步骤</source>
@@ -2987,6 +2991,26 @@ SHA256：%3</translation>
         <source>Npcap 可用。抓包全程只读，从不发送任何数据包。</source>
         <comment>capture.npcap.ready</comment>
         <translation>Npcap を使用できます。キャプチャは常に読み取り専用で、パケットを送信することは一切ありません。</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，本软件只接受本版本已收录的游戏程序，当前游戏程序不在其中，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项），或更新到收录了这个游戏版本的新版。</source>
+        <comment>capture.oodle.elevated_executable_unrecognised</comment>
+        <translation>管理者として実行している場合、このアプリはこのバージョンに収録済みのゲームプログラムしか受け付けません。現在のゲームプログラムは含まれていないため、ゲームデータの読み取りを開始していません。このアプリを通常の権限で実行するか（Npcap のインストール時に管理者のみに制限した場合は、Npcap をインストールし直してこの制限オプションをオフにしてください）、このゲームバージョンを収録した新しいバージョンに更新してください。</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，本软件要把游戏程序先复制到安装目录中只有管理员可写的文件夹再读取，但这个文件夹不可信（可能被普通程序改动过）或复制失败，因此没有开始读取游戏数据。请重新安装本软件，或以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。</source>
+        <comment>capture.oodle.elevated_folder_unsafe</comment>
+        <translation>管理者として実行している場合、このアプリはゲームプログラムをインストール先の管理者だけが書き込めるフォルダーにコピーしてから読み込みます。このフォルダーが信頼できない（通常のプログラムに変更された可能性がある）か、コピーに失敗したため、ゲームデータの読み取りを開始していません。このアプリをインストールし直すか、通常の権限で実行してください（Npcap のインストール時に管理者のみに制限した場合は、Npcap をインストールし直してこの制限オプションをオフにしてください）。</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，本软件不载入自备的 Oodle 库，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。</source>
+        <comment>capture.oodle.elevated_library_refused</comment>
+        <translation>管理者として実行している場合、このアプリは独自に用意した Oodle ライブラリを読み込まないため、ゲームデータの読み取りを開始していません。このアプリを通常の権限で実行してください（Npcap のインストール時に管理者のみに制限した場合は、Npcap をインストールし直してこの制限オプションをオフにしてください）。</translation>
+    </message>
+    <message>
+        <source>上次使用补丁日临时签名时采集服务没有正常结束，本次先不使用它，可能读不到游戏数据；24 小时后或更新本软件后会自动再试一次。</source>
+        <comment>capture.oodle.temporary_signature_paused</comment>
+        <translation>前回パッチ日の一時シグネチャを使ったときに収集サービスが正常に終了しなかったため、今回は使用しません。ゲームデータを読み取れない場合があります。24 時間後、またはこのアプリの更新後に自動で再試行します。</translation>
     </message>
     <message>
         <source>正式采集或验证会话尚未结束，请先停止并等待资源释放。</source>
@@ -4964,6 +4988,11 @@ SHA256：%3</translation>
         <translation>「気分は未記録」はインポートした感想にのみ使用できます。</translation>
     </message>
     <message>
+        <source>未能备份并重置共享校准状态。请确认游戏版本未变、文件可读写，再刷新状态后重试。</source>
+        <comment>sharing.check.reset_failed</comment>
+        <translation>共有の校正状態をバックアップしてリセットできませんでした。ゲームのバージョンが変わっていないことと、ファイルの読み書きができることを確認し、状態を更新してから再試行してください。</translation>
+    </message>
+    <message>
         <source>暂时读不到本机保存的共享校准记录（可能被其他程序占用），请稍后再查找。</source>
         <comment>sharing.check.state_unreadable</comment>
         <translation>この PC に保存されている共有された校正の記録を現在読み取れません（ほかのプログラムに使用されている可能性があります）。しばらくしてからもう一度探してください。</translation>
@@ -6191,6 +6220,30 @@ SHA256：%3</translation>
 <context>
     <name>DutyCommunityDetail</name>
     <message>
+        <source>取消浮窗置顶</source>
+        <translation>固定を解除</translation>
+    </message>
+    <message>
+        <source>浮窗置顶</source>
+        <translation>オーバーレイに固定</translation>
+    </message>
+    <message>
+        <source>收藏后才会在浮窗显示</source>
+        <translation>お気に入りに登録すると表示されます</translation>
+    </message>
+    <message>
+        <source>置顶顺序 %1 / %2</source>
+        <translation>固定順 %1 / %2</translation>
+    </message>
+    <message>
+        <source>上移置顶宏</source>
+        <translation>固定マクロを上へ</translation>
+    </message>
+    <message>
+        <source>下移置顶宏</source>
+        <translation>固定マクロを下へ</translation>
+    </message>
+    <message>
         <source>副本</source>
         <translation>コンテンツ</translation>
     </message>
@@ -6363,10 +6416,6 @@ SHA256：%3</translation>
         <translation>ローカルで表示</translation>
     </message>
     <message>
-        <source>删除后不能恢复，确定删除？</source>
-        <translation>削除すると元に戻せません。削除しますか？</translation>
-    </message>
-    <message>
         <source>确定删除</source>
         <translation>削除する</translation>
     </message>
@@ -6383,12 +6432,20 @@ SHA256：%3</translation>
         <translation>投稿</translation>
     </message>
     <message>
+        <source>删除「%1」后不能恢复，确定删除？</source>
+        <translation>「%1」を削除すると元に戻せません。削除しますか？</translation>
+    </message>
+    <message>
         <source>导出 %1 项</source>
         <translation>%1 件を書き出す</translation>
     </message>
     <message>
         <source>投稿 %1 项</source>
         <translation>%1 件を投稿</translation>
+    </message>
+    <message>
+        <source>取消勾选后可删除当前条目</source>
+        <translation>チェックを外すと表示中の項目を削除できます</translation>
     </message>
     <message>
         <source>删除</source>
@@ -8880,6 +8937,10 @@ SHA256：%3</translation>
         <source>帮助适配其他区服 · 不新增正式记录</source>
         <translation>他の地域への対応に協力 · 正式な記録は作りません</translation>
     </message>
+    <message>
+        <source>下一轮是「%1」：这一轮回传后，点「开始下一轮」开始。</source>
+        <translation>次の回は「%1」です。この回を送ったあと「次の回を始める」で始めます。</translation>
+    </message>
 </context>
 <context>
     <name>EvidenceReadinessStep</name>
@@ -10763,8 +10824,20 @@ SHA256：%3</translation>
         <translation>内容が変更されています。再検証してからチェックしてください。</translation>
     </message>
     <message>
-        <source>职业是按图标推测的，请先在「职业」中确认，再勾选。</source>
-        <translation>ジョブはアイコンから推測したものです。先に「ジョブ」で確認してからチェックしてください。</translation>
+        <source>职业待确认</source>
+        <translation>ジョブ要確認</translation>
+    </message>
+    <message>
+        <source>副本待复核</source>
+        <translation>コンテンツ要確認</translation>
+    </message>
+    <message>
+        <source>全部确认职业</source>
+        <translation>ジョブを一括確認</translation>
+    </message>
+    <message>
+        <source>保留已勾选记录各自的职业，确认后仍需点击导入。</source>
+        <translation>選択した各記録のジョブをそのまま確定します。保存には別途インポートが必要です。</translation>
     </message>
     <message>
         <source>需重新校验</source>
@@ -10897,6 +10970,10 @@ SHA256：%3</translation>
     <message>
         <source>第 %1 条</source>
         <translation>%1 件目</translation>
+    </message>
+    <message>
+        <source>第 %1 行</source>
+        <translation>%1 行目</translation>
     </message>
     <message>
         <source>上一条</source>
@@ -11914,10 +11991,6 @@ SHA256：%3</translation>
         <translation>サービス、リージョン、アドレスを変更したら、対応するキーを入力してください。新しいキーを入力せずに「保存」を押すと、元のキーは消去されます。</translation>
     </message>
     <message>
-        <source>正在测试…</source>
-        <translation>テスト中…</translation>
-    </message>
-    <message>
         <source>测试</source>
         <translation>テスト</translation>
     </message>
@@ -12047,6 +12120,12 @@ SHA256：%3</translation>
         <source>已进行 %1 · 同类副本平均 %2</source>
         <translation>経過 %1 · 同じ種類のコンテンツの平均 %2</translation>
     </message>
+    <message numerus="yes">
+        <source>%n 条记录待处理，点击逐条处理</source>
+        <translation>
+            <numerusform>要対応の記録が %n 件。クリックして1件ずつ処理</numerusform>
+        </translation>
+    </message>
     <message>
         <source>匹配后已过 %1</source>
         <translation>マッチから %1</translation>
@@ -12070,10 +12149,6 @@ SHA256：%3</translation>
     <message>
         <source>用时 %1</source>
         <translation>所要 %1</translation>
-    </message>
-    <message>
-        <source>%1 条记录待处理，点击逐条处理</source>
-        <translation>要対応の記録が %1 件。クリックして1件ずつ処理</translation>
     </message>
     <message>
         <source>迷</source>
@@ -12102,6 +12177,10 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>OverlayDutyNotesModule</name>
+    <message>
+        <source>置顶宏</source>
+        <translation>固定マクロ</translation>
+    </message>
     <message>
         <source>恢复自动</source>
         <translation>自動に戻す</translation>
@@ -12181,9 +12260,11 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>OverlayDutyStatsModule</name>
-    <message>
-        <source>通关 %1 · 尝试 %2 · 通关率 %3</source>
-        <translation>クリア %1 · 挑戦 %2 · クリア率 %3</translation>
+    <message numerus="yes">
+        <source>通关 %1 · 尝试 %n · 通关率 %2</source>
+        <translation>
+            <numerusform>クリア %1 · 挑戦 %n · クリア率 %2</numerusform>
+        </translation>
     </message>
     <message>
         <source>副本统计 · 按类型通关</source>
@@ -12220,16 +12301,18 @@ SHA256：%3</translation>
         <translation>不明</translation>
     </message>
     <message>
-        <source>%1 · 尝试 %2 次（%3）</source>
-        <translation>%1 · 挑戦 %2 回（%3）</translation>
-    </message>
-    <message>
         <source>暂无统计</source>
         <translation>統計はまだありません</translation>
     </message>
     <message>
         <source>后台服务未连接</source>
         <translation>バックエンドサービスに未接続</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 · 尝试 %n 次（%2）</source>
+        <translation>
+            <numerusform>%1 · 挑戦 %n 回（%2）</numerusform>
+        </translation>
     </message>
     <message>
         <source>读取中…</source>
@@ -12238,6 +12321,22 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>OverlayMiniBar</name>
+    <message>
+        <source>上一个置顶宏</source>
+        <translation>前の固定マクロ</translation>
+    </message>
+    <message>
+        <source>下一个置顶宏</source>
+        <translation>次の固定マクロ</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>コピー</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>コピー済み</translation>
+    </message>
     <message>
         <source>锁定位置和大小，鼠标穿透；在主窗口或托盘解锁</source>
         <translation>位置とサイズをロックし、クリックを通過させます。メインウィンドウかトレイから解除</translation>
@@ -13970,6 +14069,10 @@ SHA256：%3</translation>
 <context>
     <name>SettingsGeneralTab</name>
     <message>
+        <source>%1（正在保存…）</source>
+        <translation>%1（保存中…）</translation>
+    </message>
+    <message>
         <source>游戏录屏</source>
         <translation>ゲーム録画</translation>
     </message>
@@ -14122,8 +14225,8 @@ SHA256：%3</translation>
         <translation>既定でオンです。起動時と実行中に定期的に更新を確認し、新しいバージョンを概要に表示します。オフにすると「更新を確認」も無効になり、ダウンロードが中止され、準備済みのインストーラーが削除されます。リクエストにアカウントや端末識別情報は含まれません。「インストーラーをダウンロード」はダウンロードと検証のみを行い、準備ができたら「今すぐインストール」で起動します。アプリが勝手に新しいバージョンをダウンロードまたはインストールすることはありません。</translation>
     </message>
     <message>
-        <source>最近检查：%1 · 最新版本 %2</source>
-        <translation>最終確認：%1 · 最新バージョン %2</translation>
+        <source>最近检查：%1 · 最新适用版本 %2</source>
+        <translation>最終確認：%1 · 適用可能な最新バージョン %2</translation>
     </message>
     <message>
         <source>最近检查：%1</source>
@@ -14588,6 +14691,18 @@ SHA256：%3</translation>
 <context>
     <name>SharedCalibrationSection</name>
     <message>
+        <source>备份并重置</source>
+        <translation>バックアップしてリセット</translation>
+    </message>
+    <message>
+        <source>备份并重置共享校准状态？</source>
+        <translation>共有の校正状態をバックアップしてリセットしますか？</translation>
+    </message>
+    <message>
+        <source>将备份 %1 的损坏文件，再重置共享校准状态。此版本将只用本机校准，已保存的记录不受影响。若要再次获取共享校准，请点「清空校准进度」重新观察，尚未完成的本机校准进度也会清空。</source>
+        <translation>%1 の破損ファイルをバックアップしてから、共有の校正状態をリセットします。このバージョンではこの PC の校正だけを使います。保存済みの記録は残ります。共有された校正を再び取得するには「校正の進捗をリセット」を選んでください。この PC で進行中の校正もリセットされます。</translation>
+    </message>
+    <message>
         <source>重试保存</source>
         <translation>保存を再試行</translation>
     </message>
@@ -14855,6 +14970,10 @@ SHA256：%3</translation>
 <context>
     <name>UpdateNotice</name>
     <message>
+        <source>24 小时后提醒</source>
+        <translation>24 時間後に再通知</translation>
+    </message>
+    <message>
         <source>更新</source>
         <translation>更新</translation>
     </message>
@@ -14880,6 +14999,18 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>mr::AppController</name>
+    <message>
+        <source>实时通知暂不可用，可能收不到匹配提醒。请重启软件。</source>
+        <translation>リアルタイム通知を利用できません。マッチングの通知が届かない可能性があります。アプリを再起動してください。</translation>
+    </message>
+    <message>
+        <source>联网设置尚未确认，请在连接恢复后检查。</source>
+        <translation>オンライン設定を確認できませんでした。接続が復旧したら設定を確認してください。</translation>
+    </message>
+    <message>
+        <source>设置没能保存到磁盘，刚才的更改在重启后可能丢失。请确认数据目录可以写入。</source>
+        <translation>設定をディスクに保存できませんでした。直前の変更は再起動後に失われる可能性があります。データフォルダーに書き込めるか確認してください。</translation>
+    </message>
     <message>
         <source>已经一分钟没有连上后台服务，软件会继续自动重试。</source>
         <translation>1 分間バックグラウンドサービスに接続できていません。アプリが自動で再試行を続けます。</translation>
@@ -15585,6 +15716,10 @@ SHA256：%3</translation>
     <message>
         <source>采集服务刚刚启动，请稍候。</source>
         <translation>収集サービスを起動したところです。しばらくお待ちください。</translation>
+    </message>
+    <message>
+        <source>采集服务被一个没有响应的旧实例（进程 %1）占用，已请求它退出，但暂时无法确认它是否已经退出。如果后台服务仍未恢复，请在任务管理器中结束它后重试。</source>
+        <translation>収集サービスが応答しない古いインスタンス（プロセス %1）に占有されています。終了を要求しましたが、終了したかどうかはまだ確認できません。バックグラウンドサービスが回復しない場合は、タスクマネージャーで終了してから再試行してください。</translation>
     </message>
     <message>
         <source>采集服务被一个没有响应的旧实例（进程 %1）占用，已请求它退出并重新启动采集服务。</source>
@@ -17572,6 +17707,22 @@ SHA256：%3</translation>
 <context>
     <name>mr::SharedCalibrationController</name>
     <message>
+        <source>本机的共享校准状态已损坏，已暂停查找。</source>
+        <translation>この PC の共有の校正状態が破損したため、検索を一時停止しました。</translation>
+    </message>
+    <message>
+        <source>可以先备份损坏的文件，再重置此版本的共享校准状态。此操作不会联网。</source>
+        <translation>破損したファイルをバックアップし、このバージョンの共有の校正状態をリセットできます。ネットワークには接続しません。</translation>
+    </message>
+    <message>
+        <source>已备份并重置。当前游戏版本只用本机校准。</source>
+        <translation>バックアップとリセットが完了しました。現在のゲームバージョンではこの PC の校正だけを使います。</translation>
+    </message>
+    <message>
+        <source>未能确认重置结果，请刷新后检查。</source>
+        <translation>リセット結果を確認できませんでした。更新して再度確認してください。</translation>
+    </message>
+    <message>
         <source>正在查找其他玩家分享的校准，本机校准也会继续。</source>
         <translation>ほかのプレイヤーが共有した校正を探しています。この PC での校正も並行して続けます。</translation>
     </message>
@@ -18054,6 +18205,10 @@ SHA256：%3</translation>
 <context>
     <name>mr::TrayController</name>
     <message>
+        <source>未能确认联网设置已保存，请检查设置。再次退出将直接关闭软件。</source>
+        <translation>オンライン設定が保存されたか確認できませんでした。設定を確認してください。もう一度終了すると、アプリはすぐに閉じます。</translation>
+    </message>
+    <message>
         <source>开始捕获</source>
         <translation>キャプチャ開始</translation>
     </message>
@@ -18165,6 +18320,18 @@ SHA256：%3</translation>
 <context>
     <name>mr::UpdateController</name>
     <message>
+        <source>正在保存联网设置，已停止校验安装包。请在保存后重新点击「立即安装」。</source>
+        <translation>オンライン設定を保存中のため、インストーラーの検証を中止しました。保存後にもう一度「今すぐインストール」をクリックしてください。</translation>
+    </message>
+    <message>
+        <source>%1 版包含安全修复，强烈建议尽快更新</source>
+        <translation>バージョン %1 にはセキュリティ修正が含まれています。早めの更新を強くおすすめします。</translation>
+    </message>
+    <message>
+        <source>适用版本已变化，请重新确认后再下载。</source>
+        <translation>適用可能なバージョンが変わりました。ダウンロード前にもう一度ご確認ください。</translation>
+    </message>
+    <message>
         <source>未能确认是否已切换下载源，请查看下载状态。</source>
         <translation>ダウンロード元の切り替えを確認できませんでした。ダウンロード状況を確認してください。</translation>
     </message>
@@ -18177,12 +18344,20 @@ SHA256：%3</translation>
         <translation>現在は %1 です。「新しいバージョンをダウンロード」を押すとブラウザでインストーラーをダウンロードするので、ご自身で実行してインストールしてください。</translation>
     </message>
     <message>
+        <source>适用版本有变化，已停止校验安装包，没有启动安装程序。</source>
+        <translation>対象のバージョンが変わったため、インストーラーの検証を中止しました。インストーラーは起動していません。</translation>
+    </message>
+    <message>
         <source>后台服务未提供可用的发布页地址，无法打开更新说明。</source>
         <translation>バックグラウンドサービスから有効なリリースページのアドレスが提供されていないため、更新内容を開けません。</translation>
     </message>
     <message>
         <source>无法打开浏览器，请自行前往项目发布页下载新版本。</source>
         <translation>ブラウザを開けません。プロジェクトのリリースページにアクセスして、新しいバージョンをダウンロードしてください。</translation>
+    </message>
+    <message>
+        <source>正在确认适用的版本，请稍后再试。</source>
+        <translation>対象のバージョンを確認しています。しばらくしてから再試行してください。</translation>
     </message>
     <message>
         <source>已打开更新说明。可在发布页查看详情并自行下载。</source>

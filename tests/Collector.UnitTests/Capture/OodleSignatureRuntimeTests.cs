@@ -7,6 +7,7 @@ using System.Text.Json;
 using Machina.FFXIV.Memory;
 using Machina.FFXIV.Oodle;
 using MentorRecorder.Collector.Capture;
+using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Ipc;
@@ -60,6 +61,42 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
 
             Assert.Contains("mapped Oodle image", error.Message, StringComparison.Ordinal);
             Assert.Empty(scanner.LastResults);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(memory);
+        }
+    }
+
+    /// <summary>
+    /// Review 2026-12-14, item 3. A call whose target is not where the expected RVAs put it is
+    /// never handed to Machina, which writes its allocator hooks and binds its delegates at what the
+    /// scan returns before any later check could refuse it. The scan still reports where it landed.
+    /// </summary>
+    [Fact]
+    public void TheScannerWithholdsACallThatResolvesAwayFromItsExpectedRva()
+    {
+        var (image, patterns, targets) = MappedImageWithEverySignature();
+        var profile = OodleSignatureProfile.Discovered(Region.Cn, Build, new string('a', 64), image.Length, patterns);
+        var memory = Marshal.AllocHGlobal(image.Length);
+        try
+        {
+            Marshal.Copy(image, 0, memory, image.Length);
+
+            Assert.Equal(targets, new OodleSignatureScan(profile).Read(memory));
+            Assert.Equal(targets, new OodleSignatureScan(profile, targets).Read(memory));
+
+            var expected = new Dictionary<SignatureType, int>(targets)
+            {
+                [SignatureType.OodleNetwork1TCP_Train] = targets[SignatureType.OodleNetwork1TCP_Train] + 0x40,
+            };
+            var scan = new OodleSignatureScan(profile, expected);
+            var resolved = scan.Read(memory);
+
+            Assert.False(resolved.ContainsKey(SignatureType.OodleNetwork1TCP_Train));
+            Assert.Equal(targets.Count - 1, resolved.Count);
+            Assert.Equal(targets[SignatureType.OodleNetwork1TCP_Train],
+                scan.LastResults.Single(result => result.Type == SignatureType.OodleNetwork1TCP_Train).ResolvedRva);
         }
         finally
         {
@@ -136,6 +173,7 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
     public class FailingNative : DispatchProxy
     {
         public bool Fail = true;
+        public bool FailOnlyFirst;
         public int Attempts;
         public string? MarkerPath;
         public bool MarkerPresentAtFirstAttempt;
@@ -145,7 +183,7 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
             {
                 if (Attempts == 0 && MarkerPath is not null) MarkerPresentAtFirstAttempt = File.Exists(MarkerPath);
                 Attempts++;
-                if (Fail) throw new IOException("synthetic uninitialize fault");
+                if (Fail && !(FailOnlyFirst && Attempts > 1)) throw new IOException("synthetic uninitialize fault");
             }
             return targetMethod.ReturnType == typeof(bool) ? false : null;
         }
@@ -207,11 +245,19 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
         Assert.NotNull(recording);
         Assert.True(recording.IsPatternFallback);
         Assert.Equal(OodleSignatureProfile.VerifiedStatus, recording.Profile.Status);
+        // Review 2026-12-14, item 3: the donor's calls must land where the exact CANDIDATE recorded
+        // them, and the status in force is not the donor's VERIFIED: its patterns were never
+        // verified on this executable.
+        var candidate = OodleSignatureProfile.TryLoad(
+            _root.Combine(OodleSignatureProfile.DirectoryName, "cn.candidate.json"), out _)!;
+        Assert.Equal(candidate.ResolvedRvas, recording.ExpectedRvas);
+        Assert.Equal(OodleSignatureProfile.CandidateStatus, recording.StatusToken);
 
         using var trace = OodleSignatureRuntime.TryCreate(
             options with { AllowCandidateOodleSignature = true }, _root.Path);
         Assert.NotNull(trace);
         Assert.Equal("cn.candidate", trace.Profile.Id);
+        Assert.Equal(candidate.ResolvedRvas, trace.ExpectedRvas);
     }
 
     [Fact]
@@ -449,7 +495,7 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
     /// <c>crashed</c>, uses the built-in table and says so, and keeps the marker.
     /// </summary>
     [Fact]
-    public void ADiscoveredSetWhoseRoundDidNotStopCleanlyIsNeverUsedAgain()
+    public void ADiscoveredSetWhoseRoundsDidNotStopCleanlyIsHeldBack()
     {
         var data = _root.Combine("data");
         using var logger = NewLogger();
@@ -457,28 +503,29 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
         var hash = GameExecutableHash.Compute(options.GameExecutablePath)!;
         var marker = OodleSignatureRuntime.CrashSentinelPath(data, hash)!;
         Assert.DoesNotContain(Path.GetFileName(options.GameExecutablePath!), marker, StringComparison.OrdinalIgnoreCase);
-        var arm = typeof(OodleSignatureRuntime).GetMethod("ArmCrashSentinel", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         // Written when the set is handed to Machina, removed by a clean stop of the source.
         using (var runtime = OodleSignatureRuntime.TryCreate(options, _root.Path, logger, dataDirectory: data))
         {
             Assert.True(runtime!.IsDiscovered);
             Assert.False(File.Exists(marker));
-            arm.Invoke(runtime, null);
-            Assert.Equal(hash, File.ReadAllText(marker).Trim());
+            runtime.ArmCrashSentinel();
+            Assert.Equal(hash, OodleCrashMarker.Read(marker)!.ExeSha256);
             var source = new MachinaCaptureSource(_ => new MachinaCleanupTests.NativeMonitor());
             source.Start(new CaptureStartOptions("synthetic", 42, null, null, OodleMode.LibraryTcp, null, null),
                 new NullCaptureObserver());
-            typeof(MachinaCaptureSource).GetField("_oodleSignatureRuntime", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(source, runtime);
+            source.KeepSignatureRuntimeForTest(runtime);
             source.Stop();
             Assert.False(File.Exists(marker));
         }
 
-        // A round that never stopped leaves it behind.
-        using (var runtime = OodleSignatureRuntime.TryCreate(options, _root.Path, logger, dataDirectory: data))
+        // Two rounds in a row that never stopped leave it behind (review 2026-12-14, second round, item 2: one
+        // leftover is tried once more).
+        for (var round = 0; round < 2; round++)
         {
-            arm.Invoke(runtime!, null);
+            using var runtime = OodleSignatureRuntime.TryCreate(options, _root.Path, logger, dataDirectory: data);
+            Assert.True(runtime!.IsDiscovered);
+            runtime.ArmCrashSentinel();
         }
 
         var before = File.ReadAllLines(logger.CurrentPath).Length;
@@ -533,15 +580,19 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
     /// one beside its temp-copy manifest: a marker left there by a round that died makes the next
     /// round fall back to the built-in table without searching again.
     /// </summary>
-    [Fact]
-    public void TheCaptureSourceLooksForTheMarkerBesideItsTempManifest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCaptureSourceLooksForTheMarkerBesideItsTempManifest(bool failStart)
     {
         var data = _root.Combine("data");
         var options = DiscoveryOptions();
         var hash = GameExecutableHash.Compute(options.GameExecutablePath)!;
         var marker = OodleSignatureRuntime.CrashSentinelPath(data, hash)!;
         Directory.CreateDirectory(data);
-        File.WriteAllText(marker, hash + Environment.NewLine);
+        // A second leftover in a row from this version: held back (review 2026-12-14, second round, item 2).
+        var now = DateTimeOffset.UtcNow;
+        File.WriteAllText(marker, OodleCrashMarker.Next(hash, OodleCrashMarker.Next(hash, null, now), now).Format());
         using var logger = NewLogger();
         // Should the marker be missed, the discovered set's install stops at this probe instead of
         // initialising anything, and the assertions below fail.
@@ -551,13 +602,19 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
         lock (FactoryLock) NativeField.SetValue(null, native);
         WriteImplementation(OodleImplementation.FfxivTcp);
         var source = new MachinaCaptureSource(
-            _ => new MachinaCleanupTests.NativeMonitor(), connectionCounter: (_, _) => 0, logger: logger,
+            _ => new MachinaCleanupTests.NativeMonitor { FailStart = failStart },
+            connectionCounter: (_, _) => 0, logger: logger,
             oodleTempManifestPath: Path.Combine(data, "oodle-temp-copies.json"));
         try
         {
-            source.Start(options, new NullCaptureObserver());
+            if (failStart)
+                Assert.Throws<CollectorException>(() => source.Start(options, new NullCaptureObserver()));
+            else
+                source.Start(options, new NullCaptureObserver());
 
-            Assert.Equal(OodleSignatureUse.Builtin, source.SignatureUse);
+            var active = failStart ? OodleSignatureUse.None : OodleSignatureUse.Builtin;
+            Assert.Equal(active with { Notice = CollectorTexts.CaptureOodleTemporarySignaturePaused() },
+                source.SignatureUse);
             Assert.Contains(File.ReadAllLines(logger.CurrentPath), line =>
                 line.Contains("oodle_signature_source", StringComparison.Ordinal) &&
                 line.Contains("not searched again", StringComparison.Ordinal));
@@ -584,15 +641,7 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
     }
 
     /// <summary>The test output's e_sqlite3.dll, a real x64 PE image, copied in as the client executable.</summary>
-    private (byte[] Image, string Executable) NativeFixtureAsExecutable()
-    {
-        var nativeFixture = Path.Combine(AppContext.BaseDirectory, "e_sqlite3.dll");
-        Assert.True(File.Exists(nativeFixture), "The x64 test output must contain e_sqlite3.dll.");
-        var image = File.ReadAllBytes(nativeFixture);
-        var executable = _root.Combine("ffxiv_dx11.exe");
-        File.WriteAllBytes(executable, image);
-        return (image, executable);
-    }
+    private (byte[] Image, string Executable) NativeFixtureAsExecutable() => OodleSignatureTestFiles.NativeFixtureAsExecutable(_root.Path);
 
     /// <summary>A log under the test root, on a clock in 2026.</summary>
     private RotatingFileLogger NewLogger() =>
@@ -606,6 +655,41 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
         return runtime;
     }
 
+    /// <summary>
+    /// A minimal mapped PE32+ image holding one call site per signature, each a unique run ending on
+    /// <c>e8</c> (<c>ff 15</c> for the allocator pair), with the patterns and the RVAs they resolve to.
+    /// </summary>
+    private static (byte[] Image, Dictionary<SignatureType, int[]> Patterns, Dictionary<SignatureType, int> Targets)
+        MappedImageWithEverySignature()
+    {
+        const int peOffset = 0x80;
+        const int optionalHeader = peOffset + 4 + 20;
+        var image = new byte[0x1000];
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(0, 2), 0x5a4d);
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(0x3c, 4), peOffset);
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(peOffset, 4), 0x00004550);
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(optionalHeader, 2), 0x020b);
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(optionalHeader + 56, 4), image.Length);
+
+        var patterns = new Dictionary<SignatureType, int[]>();
+        var targets = new Dictionary<SignatureType, int>();
+        var site = 0x400;
+        foreach (var type in Enum.GetValues<SignatureType>())
+        {
+            var tail = type is SignatureType.OodleMalloc or SignatureType.OodleFree
+                ? new byte[] { 0xff, 0x15 }
+                : new byte[] { 0xe8 };
+            var bytes = new byte[] { 0x41, (byte)(site >> 4), 0x42, 0x43, 0x44, 0x45, 0x46, 0x47 }.Concat(tail).ToArray();
+            bytes.CopyTo(image, site);
+            BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(site + bytes.Length, 4), 0x10);
+            patterns[type] = bytes.Select(value => (int)value).ToArray();
+            targets[type] = site + bytes.Length + 4 + 0x10;
+            site += 0x40;
+        }
+
+        return (image, patterns, targets);
+    }
+
     /// <summary>A framed segment of <paramref name="length"/> bytes and the given type.</summary>
     private static byte[] Segment(ushort segmentType, int length)
     {
@@ -615,89 +699,11 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
         return bytes;
     }
 
-    /// <summary>
-    /// Writes a VERIFIED/CANDIDATE profile bound to *another* executable whose patterns are
-    /// unique byte runs taken from <paramref name="image"/> (or runs that do not occur in it).
-    /// </summary>
+    /// <summary>A donor profile for another executable whose patterns are runs of <paramref name="image"/>; see <see cref="OodleSignatureTestFiles.WriteDonor"/>.</summary>
     private void WriteDonorProfile(
         byte[] image, string build, string status, bool fit = true,
-        IReadOnlyList<(SignatureType Type, string Pattern)>? replace = null)
-    {
-        var directory = _root.Combine(OodleSignatureProfile.DirectoryName);
-        Directory.CreateDirectory(directory);
-        var patterns = new Dictionary<string, object>();
-        var sections = OodleSignatureRuntime.PeSections(image);
-        var offset = 0x1000;
-        foreach (var type in Enum.GetValues<SignatureType>())
-        {
-            // A pattern must end at a resolvable call operand: `ff 15` for the allocator
-            // pair, `e8` for everything else.
-            var indirect = type is SignatureType.OodleMalloc or SignatureType.OodleFree;
-            string text;
-            var replaced = replace?.Where(given => given.Type == type).Select(given => given.Pattern).FirstOrDefault();
-            if (replaced is not null)
-            {
-                text = replaced;
-            }
-            else if (fit)
-            {
-                while (true)
-                {
-                    var ends = indirect
-                        ? image[offset + 8] == 0xff && image[offset + 9] == 0x15
-                        : image[offset + 8] == 0xe8;
-                    if (ends)
-                    {
-                        var run = image.AsSpan(offset, indirect ? 10 : 9).ToArray();
-                        text = string.Join(' ', run.Select(b => b.ToString("x2")));
-                        OodleSignaturePattern.TryParse(text, out var pattern, out _);
-                        // A call site both the donor check and the search accept (audit
-                        // 2026-11-20, A2-1: the search takes only calls inside code).
-                        var hits = OodleSignaturePattern.FindAll(pattern, image, limit: 2);
-                        var target = hits.Count == 1
-                            ? OodleSignaturePattern.ResolveRelativeTarget(image, hits[0], pattern.Length)
-                            : null;
-                        if (hits.Count == 1 && target is > 0 && target < image.Length &&
-                            OodleSignatureDiscovery.IsCallSite(image, sections, hits[0], pattern))
-                        {
-                            offset += 64;
-                            break;
-                        }
-                    }
-
-                    offset += 1;
-                }
-            }
-            else
-            {
-                text = indirect ? "de ad be ef de ad be ef ff 15" : "de ad be ef de ad be ef e8";
-            }
-
-            patterns[type.ToString()] = text;
-        }
-
-        var otherHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("other executable " + build)))
-            .ToLowerInvariant();
-        var document = new Dictionary<string, object?>
-        {
-            ["schema_version"] = OodleSignatureProfile.SupportedSchemaVersion,
-            ["region"] = "CN",
-            ["game_build"] = build,
-            ["exe_sha256"] = otherHash,
-            ["exe_size"] = image.LongLength + 1,
-            ["generated_at_utc"] = "2026-09-05T00:00:00Z",
-            ["source"] = OodleSignatureProfile.FinderSource,
-            ["status"] = status,
-            ["signatures"] = patterns,
-            ["resolved_rvas"] = Enum.GetValues<SignatureType>().ToDictionary(
-                type => type.ToString(), _ => (object)"00000010"),
-            ["profile_sha256"] = new string('0', 64),
-        };
-        var json = JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true });
-        document["profile_sha256"] = ProfileLoader.ComputeProfileHash(json);
-        json = JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(Path.Combine(directory, "cn." + build + ".json"), json, new UTF8Encoding(false));
-    }
+        IReadOnlyList<(SignatureType Type, string Pattern)>? replace = null) =>
+        OodleSignatureTestFiles.WriteDonor(_root.Path, image, build, status, fit, replace);
 
     public void Dispose()
     {

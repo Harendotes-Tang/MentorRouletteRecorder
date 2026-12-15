@@ -49,9 +49,10 @@ ColumnLayout {
     readonly property string profileStatus: String(notices.capture.profile_status || "")
     readonly property string profileOrigin: String(notices.capture.profile_origin || "")
 
-    // 本机校准的卡片只在校准还在进行时出现（契约状态不是 IDLE）。
+    // 校准暂停时仍需保留已损坏的共享状态的本地恢复入口。
     readonly property var sharedCalibration: Runtime.app.calibration ? Runtime.app.calibration.shared : null
-    readonly property bool calibrationCardVisible: !!Runtime.app.calibration && Runtime.app.calibration.state !== "IDLE"
+    readonly property bool calibrationCardVisible: !!Runtime.app.calibration
+        && (Runtime.app.calibration.state !== "IDLE" || calibration.recoveryOnly)
     readonly property Item calibrationLocalColumn: notices.calibrationCardVisible && calibration.width >= 640
         ? calibration.localPanelColumn : null
     readonly property Item calibrationSideColumn: notices.calibrationLocalColumn

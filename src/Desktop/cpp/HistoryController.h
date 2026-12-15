@@ -123,7 +123,7 @@ public:
     bool filterConfirmationPending() const { return m_filterConfirmationPending; }
     void confirmHistoryFilterChange(bool apply);
     int retentionDays() const { return m_retentionDays; }
-    bool retentionLoaded() const { return m_retentionLoaded; }
+    bool retentionLoaded() const { return m_retentionDays >= 0; }
     bool retentionSaving() const { return m_retentionSaving; }
     QString retentionFeedback() const { return m_retentionFeedback.text(); }
     void refreshRetentionSettings();
@@ -170,6 +170,7 @@ private:
                           const QJsonObject &migration = {});
     QJsonArray checkedBatchTargets() const;
     void discardCheckedRuns();
+    void invalidateRetentionSettings();
     void fetchMatchingPage(quint64 generation, int page);
     void failCheckAll(bool outdatedCollector = false);
     /// \a attempt counts the reads of this chain already put off (see kRevisionReadAttempts).
@@ -182,6 +183,12 @@ private:
                                     bool keepSelection);
     void adoptRunMutation(const QString &kind, const QVariantMap &payload,
                                      bool keepSelection);
+    /// A mutation that was refused or got no answer: the form that sent it hears why
+    /// (mutationFailed), and the window shows the sentence, or the code without one.
+    void reportMutationFailure(const QString &code, const QString &message, const QString &kind,
+                               const QString &runId, bool neverSent = false);
+    /// An accepted mutation: mutationSucceeded and the toast that names what it did.
+    void announceMutation(const QString &kind, const QVariantMap &payload);
     void sendResultCorrection(const QString &runId, int expectedRevision,
                                          const QString &result, const QString &reason,
                                          int jobId, bool allowRetry);
@@ -245,7 +252,6 @@ private:
     // The three feedback lines are recipes, so a language switch re-renders them (LiveText.h).
     LiveText m_batchFeedback;
     int m_retentionDays = -1;
-    bool m_retentionLoaded = false;
     bool m_retentionSaving = false;
     quint64 m_retentionGeneration = 0;
     LiveText m_retentionFeedback;

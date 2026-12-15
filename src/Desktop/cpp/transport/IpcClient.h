@@ -92,12 +92,14 @@ public:
     /// many intervals is treated as gone: the stream is dropped and the client
     /// reconnects. Any frame counts, an ERR_DB_BUSY answer included, and the
     /// heartbeat pump runs beside the request loop, so a long request does not
-    /// starve it. Until the subscription is answered the default interval
-    /// applies, from the moment the connection is made, and a subscription
-    /// that is not answered within its deadline drops the connection too.
+    /// starve it. The default applies from connect until the first ACK. An
+    /// unanswered initial subscription drops the connection at its deadline.
+    /// After an ACK, missing events with a responsive pipe signal a stalled
+    /// stream instead. A replacement subscription timing out leaves the pipe
+    /// and outstanding business requests intact.
     static constexpr int kSilentIntervalsBeforeReconnect = 3;
-    /// The interval assumed when the subscription answer names none, and before
-    /// it has been answered; the Collector's own default
+    /// The interval assumed before the ACK, or when the interval it names
+    /// is missing or outside 1000–60000 ms; the Collector's own default
     /// (PipeConnection.DefaultHeartbeatMs).
     static constexpr int kDefaultHeartbeatIntervalMs = 5000;
     /// Milliseconds without a frame after which the connection is dropped: the
@@ -143,6 +145,7 @@ public:
 
 Q_SIGNALS:
     void connectionChanged();
+    void liveEventsStalled();
     void eventReceived(const QJsonObject &liveEvent);
 
 private:
@@ -153,6 +156,9 @@ private:
     void scheduleReconnect();
     void dispatch(const QJsonObject &envelope);
     void failAllPending(const QString &code, const QString &message);
+    /// The connection went away under the requests still waiting: the one sentence
+    /// they all get, in the interface language.
+    void failPendingAsInterrupted();
     void abortStream(const LiveText &reason);
     /// Fails every request whose deadline has passed.
     void expireOverdueRequests();
@@ -186,12 +192,17 @@ private:
     QTimer m_silenceTimer;
     /// Restarted by every frame read from the connection.
     QElapsedTimer m_sinceLastFrame;
+    /// Started only by a subscription ACK. Replies keep the pipe alive,
+    /// but only a delivered event (including Heartbeat) resets this clock.
+    QElapsedTimer m_sinceLiveEvent;
+    bool m_liveStallReported = false;
     /// Restarted by every silence check, to tell a check that ran late.
     QElapsedTimer m_sinceSilenceCheck;
     int m_silenceLimitMs = 0;
     QByteArray m_buffer;
     QHash<QString, Pending> m_pending;
     QString m_serverName;
+    const bool m_traceEnabled;
     /// A recipe, so connectionDetail follows a language switch (LiveText.h).
     LiveText m_lastError;
     /// Empty in the shipping build: \ref pipeOwnedByCurrentUser decides.

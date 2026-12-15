@@ -43,6 +43,8 @@ public static class CalibrationWire
         ArgumentNullException.ThrowIfNull(snapshot);
         var node = Report(snapshot);
         node.Remove("evidence");
+        // This one local confirmation belongs only on the interactive status, never in a diagnostic report.
+        if (snapshot.Shared.StateRecoveryToken is { } token) node["shared"]!["state_recovery_token"] = token;
         node["blocker_refs"] = UserText.ToJsonArray(snapshot.Blockers);
         node["events"] = new JsonArray(snapshot.Events.Select(item => (JsonNode?)Event(item)).ToArray());
         return node;

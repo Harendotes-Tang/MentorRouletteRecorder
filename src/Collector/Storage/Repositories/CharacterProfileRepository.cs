@@ -20,6 +20,37 @@ public sealed class CharacterProfileRepository
 
     private readonly SqliteDatabase _database;
     private readonly IClock _clock;
+    private sealed record RegionalActivity((long Local, long External) Version, IReadOnlySet<Region> Regions);
+    private RegionalActivity? _activity;
+
+    /// <summary>仅返回已有角色的区服。自动占位档案需有绑定、历史记录或基数才能计入。</summary>
+    internal IReadOnlySet<Region> RegionsWithCharacters()
+    {
+        // 版本在读取前获取。并发写入至多使下次轮询重新读取，不在更新锁内等待写事务。
+        var version = _database.TryGetChangeVersion();
+        if (Volatile.Read(ref _activity) is { } cached && cached.Version == version)
+            return cached.Regions;
+
+        var regions = _database.ReadConsistent(static (database, transaction) =>
+        {
+            using var command = database.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT DISTINCT p.region FROM character_profiles p
+                WHERE p.region <> 'UNKNOWN' AND (
+                    p.display_name <> '' OR p.baseline_completed_count > 0
+                    OR EXISTS (SELECT 1 FROM character_identities i WHERE i.profile_id = p.profile_id)
+                    OR EXISTS (SELECT 1 FROM mentor_runs r WHERE r.profile_id = p.profile_id)
+                )
+                """;
+            using var reader = command.ExecuteReader();
+            var result = new HashSet<Region>();
+            while (reader.Read()) result.Add(EnumWire<Region>.Parse(reader.GetString(0)));
+            return result;
+        });
+        if (version is { } stamp) Volatile.Write(ref _activity, new RegionalActivity(stamp, regions));
+        return regions;
+    }
 
     /// <summary>Creates a repository over an open database.</summary>
     /// <param name="database">Open database.</param>

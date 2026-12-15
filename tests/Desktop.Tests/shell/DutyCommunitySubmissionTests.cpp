@@ -24,6 +24,7 @@ class DutyCommunitySubmissionTests : public QObject
 private Q_SLOTS:
     void initTestCase();
     void communityDetailActionsTakeTheTickedEntries();
+    void communityDeleteNamesTheOpenEntryOnly();
     void communitySubmissionLeavesOutWhatIsAlreadyPublic();
     void communityBrowserSubmissionWaitsForThePaste();
     void communitySubmissionUsesAdoptedOrConfirmedRevision();
@@ -99,6 +100,59 @@ void DutyCommunitySubmissionTests::communityDetailActionsTakeTheTickedEntries()
     QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunitySubmitBrowser"), true));
     QCOMPARE(scene.item(QStringLiteral("dutyCommunitySubmitBrowser"), true)->property("text").toString(),
              s("点此复制（2 项）并粘贴到 GitHub 当中"));
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// 删除 takes only the open entry, beside 导出 N 项 and 投稿 N 项 that take the ticked ones: while
+// entries are ticked it is not offered and says why, its question names the entry, and 确定删除
+// goes once - the question stays, turning, until the list is read again, so a second press of a
+// double click lands on nothing, not on the 投稿 that takes its place (review 2026-12-14, #12).
+void DutyCommunitySubmissionTests::communityDeleteNamesTheOpenEntryOnly()
+{
+    const auto s = [](const char *text) { return QString::fromUtf8(text); };
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    const QStringList shown = rowIds(dialog->property("filtered"));
+    QVERIFY(shown.size() >= 2);
+    const auto deleteButton = [&] { return scene.item(QStringLiteral("dutyCommunityDelete"), true); };
+    QVERIFY(QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, shown.at(0))));
+    QTRY_VERIFY(deleteButton() && deleteButton()->isEnabled());
+
+    // Another entry ticked: 导出 / 投稿 take it, 删除 would not, so it waits.
+    QVERIFY(QMetaObject::invokeMethod(dialog, "toggleChecked", Q_ARG(QVariant, shown.at(1))));
+    QTRY_COMPARE(scene.item(QStringLiteral("dutyCommunitySubmit"), true)->property("text").toString(), s("投稿 1 项"));
+    QTRY_VERIFY(!deleteButton()->isEnabled());
+    QCOMPARE(deleteButton()->property("tip").toString(), s("取消勾选后可删除当前条目"));
+    QTest::mouseMove(scene.mainWindow(), deleteButton()->mapToScene(deleteButton()->boundingRect().center()).toPoint());
+    QTRY_VERIFY(deleteButton()->property("hovered").toBool()); // so its tip can show
+    QVERIFY(QMetaObject::invokeMethod(dialog, "toggleChecked", Q_ARG(QVariant, shown.at(1))));
+    QTRY_VERIFY(deleteButton()->isEnabled());
+    QCOMPARE(deleteButton()->property("tip").toString(), QString());
+
+    // The question names the entry the detail shows.
+    const QString title = scene.item(QStringLiteral("dutyCommunityDetailTitle"), true)->property("text").toString();
+    QVERIFY(!title.isEmpty());
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityDelete")));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityDeletePrompt"), true));
+    QCOMPARE(scene.item(QStringLiteral("dutyCommunityDeletePrompt"), true)->property("text").toString(),
+             s("删除「%1」后不能恢复，确定删除？").arg(title));
+
+    scene.backend.setReplyDelay(300, QStringLiteral("DutyCommunity"));
+    const int before = dialog->property("serial").toInt();
+    QQuickItem *confirm = scene.item(QStringLiteral("dutyCommunityConfirmDelete"), true);
+    QVERIFY(confirm);
+    const QPoint pressed = confirm->mapToScene(confirm->boundingRect().center()).toPoint();
+    QTest::mouseClick(scene.mainWindow(), Qt::LeftButton, Qt::NoModifier, pressed);
+    QVERIFY(dialog->property("deleting").toBool());
+    QVERIFY(dialog->property("confirmingDelete").toBool());
+    QVERIFY(confirm->isVisible() && !confirm->isEnabled() && confirm->property("busy").toBool());
+    QTest::mouseClick(scene.mainWindow(), Qt::LeftButton, Qt::NoModifier, pressed);
+    QCOMPARE(dialog->property("serial").toInt(), before + 1);
+    QCOMPARE(dialog->property("mode").toString(), QStringLiteral("view"));
+    QTRY_VERIFY(!rowIds(dialog->property("localRows")).contains(shown.at(0)));
+    QTRY_VERIFY(!dialog->property("deleting").toBool());
+    QVERIFY(!dialog->property("confirmingDelete").toBool());
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

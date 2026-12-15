@@ -46,19 +46,22 @@ ColumnLayout {
 
     function applyFilter() {
         if (!controller) return
+        // A half-picked mouse range, a date that is not whole and an inverted range
+        // (开始 after 结束, which the Collector refuses) are neither queried nor
+        // left out of the query: the field reads red and the list keeps its last
+        // answer until the range is whole, as on the history page (review
+        // 2026-12-14, #11). Leaving the dates out would show every reflection, or
+        // ask to clear the selection, for a range still being picked.
+        if (dateRange.selectionPending || !dateRange.valid) return
         // Keep note words as typed and add the recorded names the text names.
         const text = search.text.trim()
         const filter = { text: text }
         // 日期范围: both bounds go out as UTC instants plus the typed local days
-        // (imported records may only have a day). A half-picked mouse range and
-        // an inverted range (开始 after 结束, which the Collector refuses) send
-        // no dates at all.
+        // (imported records may only have a day).
         const fromDay = dateRange.startText.trim(), toDay = dateRange.endText.trim()
         const from = page.toUtcRange(fromDay, false), to = page.toUtcRange(toDay, true)
-        if (!dateRange.selectionPending && !(from && to && from > to)) {
-            if (from) { filter.from_utc = from; filter.history_from_day = fromDay }
-            if (to) { filter.to_utc = to; filter.history_to_day = toDay }
-        }
+        if (from) { filter.from_utc = from; filter.history_from_day = fromDay }
+        if (to) { filter.to_utc = to; filter.history_to_day = toDay }
         // The names come from the language the text was typed in: while it is
         // unchanged, the applied filter's names stand, so a language switch alone
         // never turns the same search into another filter (review K3-4).
@@ -388,8 +391,10 @@ ColumnLayout {
                         wrapMode: Text.Wrap
                     }
                     Text {
+                        objectName: "reflectionImportIncomplete"
                         Layout.fillWidth: true
-                        visible: !!(entry.run.import_metadata && entry.run.import_metadata.incomplete)
+                        // The history page's 待补充 rule, older Collectors' records included.
+                        visible: Theme.importIncomplete(entry.run)
                         text: qsTr("导入记录 · 待补充")
                         color: Theme.orangeText
                         font.pixelSize: Theme.fs(12)

@@ -201,8 +201,7 @@ QJsonObject argsFor(const QString &messageType)
         // folder. The committed samples originate on the Collector side
         // (tests/Fixtures/README.md); this wrapper must preserve their payloads.
     } else if (messageType == QLatin1String("StartUpdateDownload")) {
-        // The one optional field set, so the sample pins its name: the maintainer
-        // tools' 重新下载最新正式版. 下载并安装 itself sends {} (the default false).
+        // Legacy maintainer request without an expected_version.
         args.insert(QStringLiteral("reinstall"), true);
     } else if (messageType == QLatin1String("ResolveUpdateMirrorOffer")) {
         args.insert(QStringLiteral("offer_id"), QStringLiteral("11111111-2222-4333-8444-666666666706"));

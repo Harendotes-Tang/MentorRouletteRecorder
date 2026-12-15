@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Update;
 
@@ -203,6 +204,9 @@ public sealed class UpdateDownloadIpcTests
     [InlineData("StartUpdateDownload", "{\"reinstall\":\"yes\"}")]
     [InlineData("StartUpdateDownload", "{\"reinstall\":1}")]
     [InlineData("StartUpdateDownload", "{\"version\":\"9.8.7\"}")]
+    [InlineData("StartUpdateDownload", "{\"expected_version\":\"1.2.3-beta.1\"}")]
+    [InlineData("StartUpdateDownload", "{\"expected_version\":null}")]
+    [InlineData("StartUpdateDownload", "{\"expected_version\":123}")]
     [InlineData("CancelUpdateDownload", "{\"reinstall\":true}")]
     [InlineData("ResolveUpdateMirrorOffer", "{\"offer_id\":\"missing\",\"use_gitcode\":true}")]
     [InlineData("ResolveUpdateMirrorOffer", "{\"offer_id\":\"+0000001-0000-0000-0000-000000000000\",\"use_gitcode\":true}")]
@@ -253,6 +257,45 @@ public sealed class UpdateDownloadIpcTests
         {
             transport.Release();
         }
+    }
+
+    [Fact]
+    public async Task AReplacementAndStatusAnswerBeforeThePreviousDownloadFinishesOnTheSamePipe()
+    {
+        var clock = new DownloadClock();
+        var transport = new Transport { HoldChecksum = true, HoldCleanup = true };
+        await using var fixture = ServerFixture.Start(updateCheckClient: transport.Client(), clock: clock);
+        await using var client = await fixture.ConnectAsync();
+        try
+        {
+            (await client.SendAsync("CheckUpdateNow")).Require();
+            (await client.SendAsync("StartUpdateDownload")).Require();
+            await transport.ChecksumAsked.WaitAsync(Patience);
+            clock.Elapsed += UpdateDownloadLimits.Default.StartInterval;
+            transport.Latest = "9.8.8";
+            // Refresh the cache without a status read withdrawing the previous transfer before Start.
+            await fixture.Host.Updates.CheckNowAsync();
+            var start = (await client.SendAsync("StartUpdateDownload",
+                new JsonObject { ["expected_version"] = transport.Latest })).Require();
+            Assert.Equal("DOWNLOADING", Download(start)["state"]!.GetValue<string>());
+            await transport.ChecksumReleased.WaitAsync(Patience);
+            var status = Download(await StatusAsync(client));
+            Assert.Equal(transport.Latest, status["version"]!.GetValue<string>());
+            Assert.Equal("DOWNLOADING", status["state"]!.GetValue<string>());
+            var cancelled = (await client.SendAsync("CancelUpdateDownload")).Require();
+            Assert.Equal("IDLE", Download(cancelled)["state"]!.GetValue<string>());
+            Assert.DoesNotContain(transport.Requests, uri => uri.AbsoluteUri == UpdateCheckClient.ChecksumUrl(transport.Latest));
+        }
+        finally
+        {
+            transport.Release();
+        }
+    }
+
+    private sealed class DownloadClock : IClock
+    {
+        public DateTimeOffset UtcNow { get; } = DateTimeOffset.UtcNow;
+        public TimeSpan Elapsed { get; set; }
     }
 
     /// <summary>
@@ -326,6 +369,11 @@ public sealed class UpdateDownloadIpcTests
         /// <summary>Holds the checksum request until it is cancelled or <see cref="Release"/> is called.</summary>
         public bool HoldChecksum { get; init; }
 
+        /// <summary>Keeps the cancelled request alive until the test releases it.</summary>
+        public bool HoldCleanup { get; init; }
+
+        public string Latest { get; set; } = Published;
+
         /// <summary>Serves this many installer bytes, then stalls until the read is cancelled.</summary>
         public int? StallAfter { get; init; }
 
@@ -362,7 +410,7 @@ public sealed class UpdateDownloadIpcTests
             var address = uri.AbsoluteUri;
             if (address == UpdateCheckClient.MetadataUri().AbsoluteUri)
             {
-                return Body(uri, Encoding.UTF8.GetBytes("{\"version\": \"" + Published + "\"}"));
+                return Body(uri, Encoding.UTF8.GetBytes(UpdateMetadataFixture.Universal(Latest)));
             }
 
             if (address == UpdateCheckClient.ChecksumUrl(Published))
@@ -397,6 +445,8 @@ public sealed class UpdateDownloadIpcTests
                 finally
                 {
                     _checksumReleased.TrySetResult();
+                    if (HoldCleanup)
+                        await _release.Task.ConfigureAwait(false);
                 }
             }
 

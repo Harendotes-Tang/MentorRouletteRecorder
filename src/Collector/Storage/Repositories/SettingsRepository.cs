@@ -161,7 +161,13 @@ public sealed class SettingsRepository
 
         // Settings that name no profile mean the region's current one, as in UpdateAchievementSettings.
         var profileId = settings.ProfileId ?? Profiles.EnsureCurrent(settings.Region, transaction).ProfileId;
-        var history = ReadBaselineAuditRow(transaction, profileId, settings.Region).ToList();
+        var (stored, unreadable) = ReadStoredBaselineAudit(transaction, profileId, settings.Region);
+        if (unreadable is not null)
+        {
+            KeepUnreadableBaselineAudit(profileId, unreadable, auditEventId, settings.UpdatedAtUtc, transaction);
+        }
+
+        var history = stored.ToList();
         history.Add(new BaselineAuditEntry(
             auditEventId,
             requestId,
@@ -171,9 +177,15 @@ public sealed class SettingsRepository
             UtcTimestamp.ToText(settings.UpdatedAtUtc),
             reason, settings.Region));
 
-        var trimmed = history.Count > MaxBaselineAuditEntries
-            ? history.GetRange(history.Count - MaxBaselineAuditEntries, MaxBaselineAuditEntries)
-            : history;
+        var excess = history.Count - MaxBaselineAuditEntries;
+        if (excess > 0)
+        {
+            // Imports and region moves also rotate this history. A legacy request may
+            // have no other receipt, so retain its identity in the same transaction.
+            new IdempotencyRepository(_database, _clock)
+                .RememberBaselineHistory(history.GetRange(0, excess), transaction);
+            history.RemoveRange(0, excess);
+        }
 
         using var command = _database.CreateCommand();
         command.Transaction = transaction;
@@ -182,7 +194,7 @@ public sealed class SettingsRepository
             "VALUES ($key, $value, $now) " +
             "ON CONFLICT(key) DO UPDATE SET value_json = $value, updated_at_utc = $now;";
         command.Parameters.AddWithValue("$key", AuditKey(profileId));
-        command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(trimmed));
+        command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(history));
         command.Parameters.AddWithValue("$now", UtcTimestamp.ToText(settings.UpdatedAtUtc));
         command.ExecuteNonQuery();
     }
@@ -220,7 +232,29 @@ public sealed class SettingsRepository
     internal IReadOnlyList<BaselineAuditEntry> ReadAllBaselineAudit(SqliteTransaction? transaction = null) =>
         Profiles.List(transaction).SelectMany(profile => ReadBaselineAudit(profile, transaction)).ToArray();
 
-    /// <summary>Drops the baseline change history of a profile that is being removed.</summary>
+    /// <summary>
+    /// Keeps a stored history this version cannot read beside the new one, instead of letting the change that is
+    /// being recorded overwrite it with a list that starts afresh (review 2026-12-14 item 51). The text is kept
+    /// verbatim, as a JSON string, under <c>&lt;audit key&gt;.unreadable.&lt;audit_event_id&gt;</c>; nothing reads it
+    /// back, and it goes with the profile.
+    /// </summary>
+    private void KeepUnreadableBaselineAudit(
+        long profileId, string unreadable, string auditEventId, DateTimeOffset at, SqliteTransaction transaction)
+    {
+        using var command = _database.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            "INSERT INTO application_settings (key, value_json, updated_at_utc) VALUES ($key, $value, $now) " +
+            "ON CONFLICT(key) DO NOTHING;";
+        command.Parameters.AddWithValue("$key", UnreadableAuditPrefix(profileId) + auditEventId);
+        command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(unreadable));
+        command.Parameters.AddWithValue("$now", UtcTimestamp.ToText(at));
+        command.ExecuteNonQuery();
+    }
+
+    private static string UnreadableAuditPrefix(long profileId) => AuditKey(profileId) + ".unreadable.";
+
+    /// <summary>Drops the baseline change history of a profile that is being removed, kept unreadable copies included.</summary>
     /// <param name="profileId">Profile identifier.</param>
     /// <param name="transaction">Enclosing transaction.</param>
     internal void DeleteBaselineAudit(long profileId, SqliteTransaction transaction)
@@ -229,8 +263,10 @@ public sealed class SettingsRepository
 
         using var command = _database.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "DELETE FROM application_settings WHERE key = $key;";
+        command.CommandText = "DELETE FROM application_settings WHERE key = $key " +
+            "OR substr(key, 1, length($unreadable)) = $unreadable;";
         command.Parameters.AddWithValue("$key", AuditKey(profileId));
+        command.Parameters.AddWithValue("$unreadable", UnreadableAuditPrefix(profileId));
         command.ExecuteNonQuery();
     }
 
@@ -247,6 +283,11 @@ public sealed class SettingsRepository
     });
 
     private IReadOnlyList<BaselineAuditEntry> ReadBaselineAuditRow(
+        SqliteTransaction? transaction, long profileId, Region region) =>
+        ReadStoredBaselineAudit(transaction, profileId, region).Entries;
+
+    /// <summary>The stored history, and the stored text itself when it cannot be read (then the history reads empty).</summary>
+    private (IReadOnlyList<BaselineAuditEntry> Entries, string? Unreadable) ReadStoredBaselineAudit(
         SqliteTransaction? transaction, long profileId, Region region)
     {
         using var command = _database.CreateCommand();
@@ -255,18 +296,18 @@ public sealed class SettingsRepository
         command.Parameters.AddWithValue("$key", AuditKey(profileId));
         if (command.ExecuteScalar() is not string json)
         {
-            return Array.Empty<BaselineAuditEntry>();
+            return (Array.Empty<BaselineAuditEntry>(), null);
         }
 
         try
         {
-            return (JsonSerializer.Deserialize<BaselineAuditEntry[]>(json) ?? Array.Empty<BaselineAuditEntry>())
+            return ((JsonSerializer.Deserialize<BaselineAuditEntry[]>(json) ?? Array.Empty<BaselineAuditEntry>())
                 .Where(entry => entry is not null)
-                .Select(entry => entry with { Region = region }).ToArray();
+                .Select(entry => entry with { Region = region }).ToArray(), null);
         }
         catch (JsonException)
         {
-            return Array.Empty<BaselineAuditEntry>();
+            return (Array.Empty<BaselineAuditEntry>(), json);
         }
     }
 

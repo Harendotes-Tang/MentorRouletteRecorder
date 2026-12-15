@@ -407,7 +407,7 @@ IconMatch matchIcon(const QImage &image, const QRect &card, int textLeft,
             best.runnerUpConfidence = score;
         }
     }
-    // Heuristic evidence, intentionally conservative and always user-confirmed.
+    // Keep weak matches as reviewable candidates only.
     if (best.confidence >= 0.82 && best.confidence - best.runnerUpConfidence >= 0.12)
         best.id = best.candidateId;
     return best;
@@ -436,7 +436,7 @@ void addEvidenceWarnings(QStringList &warnings, const Evidence &evidence, const 
         addWarning(warnings, QStringLiteral(QT_TRANSLATE_NOOP("mr::ScreenshotImportParser", "原记录时间不代表实际游戏时间，请在预览中确认它所在的地区或时区。")));
     if (evidence.duty.isEmpty())
         addWarning(warnings, QStringLiteral(QT_TRANSLATE_NOOP("mr::ScreenshotImportParser", "副本名称未识别完整，请对照原图补充。")));
-    if (evidence.level == 0)
+    if (evidence.level == 0 && evidence.duty.isEmpty())
         addWarning(warnings, QStringLiteral(QT_TRANSLATE_NOOP("mr::ScreenshotImportParser", "未能识别副本标题，已保留这张记录卡片，请对照原图补充副本信息。")));
     if (evidence.body.isEmpty())
         addWarning(warnings, QStringLiteral(QT_TRANSLATE_NOOP("mr::ScreenshotImportParser", "未识别到心得正文，请检查原图是否被裁切或遮挡。")));
@@ -704,7 +704,23 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
     for (qsizetype index = 0; index < headers.size(); ++index) {
         const Header &header = headers[index];
         const Line &title = lines[header.line];
-        const int endLine = index + 1 < headers.size() ? headers[index + 1].line : static_cast<int>(lines.size());
+        // A web row is a record boundary too. A titleless card may have no following
+        // mobile header, and must never inherit another record's time or body.
+        int endLine = index + 1 < headers.size() ? headers[index + 1].line : static_cast<int>(lines.size());
+        for (int i = header.line + 1; i < endLine; ++i) {
+            if (inRow(lines[i])) {
+                endLine = i;
+                break;
+            }
+        }
+        const int lower = index == 0 ? 0 : lines[headers[index - 1].line].rect.bottom() + 1;
+        const int upper = endLine < lines.size() ? lines[endLine].rect.top() - 1 : image.height() - 1;
+        // An anchor's initial card may have been clipped at the next timestamp,
+        // including timestamps inside the same note. Measure the actual surface first.
+        bool surfaceFound = false;
+        QRect rect = cardRect(image, title, lower, upper, upper, surfaceFound);
+        if (!surfaceFound && header.detectedCard.isValid())
+            rect = header.detectedCard;
         int timeLine = -1;
         QString recordedAt;
         bool timeValid = false;
@@ -712,6 +728,8 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
         if (header.recoveredLevelPrefix)
             addWarning(warnings, QStringLiteral(QT_TRANSLATE_NOOP("mr::ScreenshotImportParser", "副本等级标记未识别完整，已保留这张记录卡片，请对照原图核对副本标题。")));
         for (int i = header.line; i < endLine; ++i) {
+            if (lines[i].rect.center().y() > rect.bottom())
+                break;
             bool valid = false;
             const QString time = sourceTime(lines[i].text, &valid);
             if (!time.isEmpty()) {
@@ -722,14 +740,8 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
                 timeValid = valid;
             }
         }
-        const int lower = index == 0 ? 0 : lines[headers[index - 1].line].rect.bottom() + 1;
-        const int upper = index + 1 < headers.size() ? lines[headers[index + 1].line].rect.top() - 1
-                                                    : image.height() - 1;
-        const int fallbackBottom = timeLine >= 0 ? lines[timeLine].rect.bottom() + title.rect.height()
-                                                : upper;
-        bool surfaceFound = false;
-        const QRect rect = header.detectedCard.isValid() ? header.detectedCard
-            : cardRect(image, title, lower, upper, fallbackBottom, surfaceFound);
+        if (!surfaceFound && !header.detectedCard.isValid() && timeLine >= 0)
+            rect.setBottom(std::min(upper, lines[timeLine].rect.bottom() + title.rect.height()));
         QStringList body;
         double confidenceTotal = 0;
         int confidenceWeight = 0;

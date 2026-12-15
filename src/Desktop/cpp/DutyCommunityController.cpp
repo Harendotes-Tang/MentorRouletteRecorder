@@ -12,6 +12,7 @@
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStringDecoder>
@@ -155,12 +156,18 @@ void DutyCommunityController::request(int ticket, const QString &action, const Q
     }
     auto args = QJsonObject::fromVariantMap(payload);
     args.insert(QStringLiteral("action"), action);
-    m_backend->dutyCommunity(args)->whenDone(this, [this, ticket](bool ok, const QVariantMap &result,
-                                                     const QString &code, const QString &error) {
+    BackendReply *reply = m_backend->dutyCommunity(args);
+    const QPointer<BackendReply> sent(reply);
+    reply->whenDone(this, [this, ticket, sent](bool ok, const QVariantMap &result,
+                                               const QString &code, const QString &error) {
         // A failed request has no result; its error code goes along so the dialog can tell a
         // retryable refusal (ERR_DB_BUSY: nothing was done, try again shortly) from the others.
+        // put_off also covers a request never sent or lost on the way, which keep a generic
+        // code: only the reply knows (review 2026-12-14, #31).
         if (!ok) {
-            emit answered(ticket, {{QStringLiteral("error_code"), code}}, error);
+            emit answered(ticket, {{QStringLiteral("error_code"), code},
+                                   {QStringLiteral("put_off"), BackendReply::wasPutOff(sent.data(), code)}},
+                          error);
             return;
         }
         emit answered(ticket, result, QString());

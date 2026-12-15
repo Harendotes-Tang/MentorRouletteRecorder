@@ -23,7 +23,32 @@ MotionDialog {
         return !!entry && statusOf(entry) !== entry.status
     }
     readonly property var rows: store.publicRows.map(row => row.content).filter(entry => statusOf(entry) === filter)
-    readonly property var current: rows[entries.currentIndex] || rows[0] || null
+    /// The entry the maintainer picked, by id. The list is built anew whenever the library is read
+    /// and when a run settles, and a list view then goes back to its first row: an index would send
+    /// the next 改为已核验 for another entry (review 2026-12-14, #37). None picked yet: the first
+    /// row. The picked entry gone from the list (its run moved it to the other status): none.
+    property string pickedId: ""
+    readonly property var current: pickedId.length === 0 ? rows[0] || null
+        : rows.find(entry => entry.id === pickedId) || null
+    /// Picks the entry at `index` of the list, as a click or ↑ ↓ does.
+    function pick(index) {
+        const entry = rows[index]
+        if (!entry)
+            return
+        pickedId = entry.id
+        entries.currentIndex = index
+        entries.positionViewAtIndex(index, ListView.Contain)
+    }
+    function pickNext(step) {
+        const at = current ? rows.findIndex(entry => entry.id === current.id) : -1
+        pick(Math.max(0, Math.min(rows.length - 1, at + step)))
+    }
+    // Rows built anew send the list view back to its first row, and the keyboard and Space with
+    // it: once it has, they go back to the picked entry, or to no row when it left the list.
+    function followPick() {
+        entries.currentIndex = current ? rows.findIndex(entry => entry.id === current.id) : -1
+    }
+    onRowsChanged: Qt.callLater(pane.followPick)
     property bool configured: false
     property bool busy: false
     property string reviewOutcome: ""
@@ -54,14 +79,13 @@ MotionDialog {
     background: DialogFrame {}
     onOpened: {
         filter = "community"
+        pickedId = ""
         entries.currentIndex = 0
         entries.forceActiveFocus(Qt.PopupFocusReason)
         store.call("review_info", {}, reply => {
             // A busy Collector (ERR_DB_BUSY) answered nothing about the token: keep what is known.
             if (!reply.busy) configured = reply.status === "review_ready"
         })
-        if (!store.refreshing)
-            store.refreshPublic()
     }
 
     function refreshLibrary() {
@@ -97,8 +121,6 @@ MotionDialog {
             } else {
                 submission = null
             }
-            if (reviewOutcome === "review_stale")
-                refreshLibrary()
         })
     }
 
@@ -261,7 +283,7 @@ MotionDialog {
             currentValue: pane.filter
             options: [{ value: "community", label: qsTr("未核验") },
                       { value: "verified", label: qsTr("已核验") }]
-            onActivated: value => { pane.filter = value; entries.currentIndex = 0 }
+            onActivated: value => { pane.filter = value; pane.pickedId = ""; entries.currentIndex = 0 }
         }
 
         RowLayout {
@@ -283,7 +305,11 @@ MotionDialog {
                     objectName: "dutyCommunityReviewEntries"
                     model: pane.rows
                     clip: true
-                    keyNavigationEnabled: true
+                    // ↑ ↓ pick by id (pane.pick); the view's own index goes back to 0 whenever the
+                    // rows are built anew.
+                    keyNavigationEnabled: false
+                    Keys.onUpPressed: pane.pickNext(-1)
+                    Keys.onDownPressed: pane.pickNext(1)
                     activeFocusOnTab: true
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
@@ -296,7 +322,7 @@ MotionDialog {
                         highlighted: modelData.id === (pane.current || {}).id
                         text: pane.store.entryName(modelData)
                         onClicked: {
-                            entries.currentIndex = index
+                            pane.pick(index)
                             entries.forceActiveFocus()
                         }
                         background: Rectangle {

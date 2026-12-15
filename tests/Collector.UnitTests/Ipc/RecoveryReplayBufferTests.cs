@@ -75,6 +75,32 @@ public sealed class RecoveryReplayBufferTests
         Assert.Null(await closing.WaitAsync(TimeSpan.FromSeconds(2)));
     }
 
+    /// <summary>
+    /// Review 2026-12-14 item 55. The bus remembers a purged run long enough to refuse a snapshot read before the purge
+    /// and published after it, but not for the life of the process: the ids grew with every purge until the Collector
+    /// stopped.
+    /// </summary>
+    [Fact]
+    public void PurgedRunsAreRememberedForAWhileNotForTheLifeOfTheProcess()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var bus = new LiveEventBus(clock);
+        var first = TestDatabase.Run();
+        var second = TestDatabase.Run();
+        bus.ForgetRuns(new[] { first.RunId });
+
+        clock.Elapsed += LiveEventBus.PurgedRunMemory - TimeSpan.FromSeconds(1);
+        bus.PublishRun(LiveEventKind.RunUpdated, first);
+        Assert.Equal(0, bus.ReplayCount);
+        Assert.Equal(1, bus.RememberedPurgeCount);
+
+        clock.Elapsed += TimeSpan.FromSeconds(1);
+        bus.ForgetRuns(new[] { second.RunId });
+        Assert.Equal(1, bus.RememberedPurgeCount);
+        bus.PublishRun(LiveEventKind.RunUpdated, second);
+        Assert.Equal(0, bus.ReplayCount);
+    }
+
     [Fact]
     public async Task ASubscriberThatArrivesAfterwardsStillReceivesWhatItMissed()
     {

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Storage.Repositories;
@@ -29,7 +30,7 @@ public sealed class UpdateCheckService : IDisposable
     /// <summary>When a check was last attempted, successfully or not.</summary>
     public const string LastCheckedSetting = "update.last_checked_at_utc";
 
-    /// <summary>Newest published version this installation has learned of.</summary>
+    /// <summary>Universal version safe for clients that predate regional targeting.</summary>
     public const string LatestVersionSetting = "update.latest_version";
 
     /// <summary>How the last attempt ended, as an <see cref="UpdateCheckOutcome"/> token.</summary>
@@ -41,6 +42,9 @@ public sealed class UpdateCheckService : IDisposable
     /// F-1). The origin of the stored version only, never a preference for where to ask next.
     /// </summary>
     public const string LatestSourceSetting = "update.latest_source";
+
+    /// <summary>仅保存公开的版本策略，不保存角色或本机命中范围。</summary>
+    internal const string PolicySetting = "update.release_policy";
 
     /// <summary>Shortest time between two checks, before the jitter is added.</summary>
     public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
@@ -62,11 +66,14 @@ public sealed class UpdateCheckService : IDisposable
     private readonly UpdateCheckClient _client;
     private readonly UpdateVersion? _local;
     private readonly IClock _clock;
+    private readonly Func<RotatingFileLogger?>? _logger;
     private readonly object _gate = new();
     private readonly CancellationTokenSource _stopping = new();
+    private static readonly IReadOnlySet<Region> NoRegions = new HashSet<Region>();
 
     private DateTimeOffset? _lastCheckedAtUtc;
     private string? _latestVersion;
+    private UpdatePolicy? _policy;
     private UpdateSource _latestSource;
     private string? _lastOutcome;
     private bool _checkedThisProcess;
@@ -75,6 +82,8 @@ public sealed class UpdateCheckService : IDisposable
     private Task? _pending;
     private CancellationTokenSource? _check;
     private bool _disposed;
+    private IReadOnlySet<Region>? _regions;
+    private int _regionReadFailing;
 
     /// <summary>Creates the service and reads the state a previous run left behind.</summary>
     /// <param name="settings">Settings repository; the only thing this service writes to.</param>
@@ -85,12 +94,14 @@ public sealed class UpdateCheckService : IDisposable
     /// Draws this process's jitter once; clamped into <c>[0, <see cref="MaxJitter"/>)</c>. A random
     /// draw when null.
     /// </param>
+    /// <param name="logger">The local diagnostic log, read at every write; none when null.</param>
     public UpdateCheckService(
         SettingsRepository settings,
         UpdateCheckClient client,
         string localVersion,
         IClock clock,
-        Func<TimeSpan>? jitter = null)
+        Func<TimeSpan>? jitter = null,
+        Func<RotatingFileLogger?>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(client);
@@ -99,6 +110,7 @@ public sealed class UpdateCheckService : IDisposable
         _settings = settings;
         _client = client;
         _clock = clock;
+        _logger = logger;
         _local = UpdateVersion.TryParseLocal(localVersion, out var parsed) ? parsed : null;
         Jitter = Clamp(jitter is null ? Random.Shared.NextDouble() * MaxJitter : jitter());
 
@@ -115,6 +127,37 @@ public sealed class UpdateCheckService : IDisposable
             ? source
             : UpdateSource.GitHub;
         _lastOutcome = ReadString(LastOutcomeSetting);
+        if (settings.GetSetting(PolicySetting) is { } raw && raw != "null")
+            RestorePolicy(raw);
+    }
+
+    private void RestorePolicy(string raw)
+    {
+        // 旧客户端可以独立改写全区版本和来源。损坏的定向策略不能退化为全区版。
+        var saved = UpdateMetadata.Read(System.Text.Encoding.UTF8.GetBytes(raw));
+        if (saved.Version is not { } version || saved.Policy is not { } policy)
+        {
+            _latestVersion = null;
+            return;
+        }
+
+        if (_latestVersion is { } all && UpdateVersion.TryParse(all, out var universal)
+            && UpdateVersion.TryParse(version, out var previous) && UpdateVersion.IsNewer(universal, previous))
+        {
+            // 旧入口已经读到下一次全区发布。保留已知安全下限，仍要求后续应答带策略。
+            _policy = new UpdatePolicy(all, all, all, all, policy.Security);
+            return;
+        }
+
+        using var document = JsonDocument.Parse(raw);
+        if (document.RootElement.TryGetProperty("source", out var origin)
+            && origin.ValueKind == JsonValueKind.String && EnumWire<UpdateSource>.TryParse(origin.GetString(), out var source))
+            _latestSource = source;
+        // 旧格式曾把定向版本写进兼容键，首次读回时修正，避免降级后越区提示。
+        if (_latestVersion == version && version != policy.All)
+            _settings.SetSetting(LatestVersionSetting, Text(policy.All));
+        _latestVersion = version;
+        _policy = policy;
     }
 
     /// <summary>This process's jitter, drawn once at startup and constant afterwards.</summary>
@@ -146,32 +189,68 @@ public sealed class UpdateCheckService : IDisposable
         return Snapshot();
     }
 
-    /// <summary>The state as it stands. Reads nothing and sends nothing.</summary>
+    /// <summary>按当前有效角色投影缓存的发布信息。仅定向更新需要查询本地角色，不触发网络请求。</summary>
     public UpdateCheckSnapshot Snapshot()
     {
         DateTimeOffset? lastChecked;
         string? latest;
         string? outcome;
         UpdateSource source;
+        UpdatePolicy? policy;
         lock (_gate)
         {
             lastChecked = _lastCheckedAtUtc;
             latest = _latestVersion;
             outcome = _lastOutcome;
             source = _latestSource;
+            policy = _policy;
         }
 
         // Switched off, nothing is offered: docs/privacy-boundary.md §8.4 promises the banner goes away (audit
         // 2026-10-03, OE-5). The version found earlier is still reported, for the settings page and diagnostics.
+        if (policy is not null && policy.All != latest)
+            latest = policy.Select(RegionsWithCharacters());
         var enabled = _enabled;
+        var available = enabled && IsNewer(latest);
+        var releaseUrl = source == UpdateSource.GitCode && latest is not null
+            ? UpdateCheckClient.GitCodeReleaseUrl(latest)!
+            : policy is not null && latest is not null
+                ? UpdateCheckClient.GitHubReleaseUrl(latest)!
+                : UpdateCheckClient.ReleaseUrl;
         return new UpdateCheckSnapshot(
             enabled,
-            enabled && IsNewer(latest),
+            available,
             latest,
             lastChecked,
             outcome,
-            source == UpdateSource.GitCode ? UpdateCheckClient.GitCodeReleaseUrl(latest)! : UpdateCheckClient.ReleaseUrl,
-            source == UpdateSource.GitCode ? UpdateCheckClient.GitCodeInstallerUrl(latest) : UpdateCheckClient.InstallerUrl(latest));
+            releaseUrl,
+            source == UpdateSource.GitCode ? UpdateCheckClient.GitCodeInstallerUrl(latest) : UpdateCheckClient.InstallerUrl(latest),
+            available && IsNewer(policy?.Security) ? policy!.Security : null);
+    }
+
+    /// <summary>
+    /// 有角色的区服。读库失败时不让状态轮询失败：沿用上一次读到的区服；从未读到时返回空集合，即全区版
+    /// （评审 2026-12-14 第 13 项）。连续失败只在第一次记日志，恢复后再失败会再记。
+    /// </summary>
+    private IReadOnlySet<Region> RegionsWithCharacters()
+    {
+        try
+        {
+            var regions = _settings.Profiles.RegionsWithCharacters();
+            Volatile.Write(ref _regions, regions);
+            Volatile.Write(ref _regionReadFailing, 0);
+            return regions;
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or Contracts.Errors.CollectorException
+            or InvalidOperationException or FormatException)
+        {
+            if (Interlocked.Exchange(ref _regionReadFailing, 1) == 0)
+            {
+                _logger?.Invoke()?.WriteError("update", "update_region_read_failed", ex);
+            }
+
+            return Volatile.Read(ref _regions) ?? NoRegions;
+        }
     }
 
     /// <summary>What the sanitized diagnostics report may state. Never an address.</summary>
@@ -461,34 +540,100 @@ public sealed class UpdateCheckService : IDisposable
 
         var now = UtcTimestamp.Truncate(_clock.UtcNow);
         string? acceptedVersion = null;
+        string outcome;
         lock (_gate)
         {
             _lastCheckedAtUtc = now;
-            _lastOutcome = EnumWire<UpdateCheckOutcome>.Format(result.Outcome);
-            if (result.Outcome == UpdateCheckOutcome.Ok && result.LatestVersion is { } version &&
-                !(result.Source == UpdateSource.GitCode && UpdateVersion.TryParse(_latestVersion, out var previous) &&
-                  UpdateVersion.TryParse(version, out var candidate) && UpdateVersion.IsNewer(previous, candidate)))
+            var status = result.Outcome;
+            if (status == UpdateCheckOutcome.Ok && result.LatestVersion is { } version)
             {
-                _latestVersion = acceptedVersion = version;
-                _latestSource = result.Source;
+                switch (Judge(result, version))
+                {
+                    case Verdict.Accept:
+                        _latestVersion = acceptedVersion = version;
+                        _latestSource = result.Source;
+                        _policy = result.Policy;
+                        break;
+                    case Verdict.Behind:
+                        // The check worked; it found nothing newer than what is known. OK, and the cache stays.
+                        break;
+                    default:
+                        // A transport success does not mean the installed build is up to date.
+                        status = UpdateCheckOutcome.Malformed;
+                        break;
+                }
             }
+            _lastOutcome = outcome = EnumWire<UpdateCheckOutcome>.Format(status);
         }
 
         var values = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [LastCheckedSetting] = Text(UtcTimestamp.ToText(now)),
-            [LastOutcomeSetting] = Text(EnumWire<UpdateCheckOutcome>.Format(result.Outcome)),
+            [LastOutcomeSetting] = Text(outcome),
         };
 
         // A failed check keeps whatever version the last successful one learned: the user is not
         // told the update vanished because a server was down. Where it was learned goes with it.
         if (acceptedVersion is { } latest)
         {
-            values[LatestVersionSetting] = Text(latest);
+            values[LatestVersionSetting] = Text(result.Policy?.All ?? latest);
             values[LatestSourceSetting] = Text(EnumWire<UpdateSource>.Format(result.Source));
+            values[PolicySetting] = result.Policy is null ? "null"
+                : JsonSerializer.Serialize(new { version = latest, update_policy = result.Policy, source = EnumWire<UpdateSource>.Format(result.Source) });
         }
 
         _settings.SetSettings(values, _ => 0);
+    }
+
+    private enum Verdict
+    {
+        /// <summary>Replaces the cached version and policy.</summary>
+        Accept,
+
+        /// <summary>Older than the cached version, as a mirror that has not caught up answers: changes nothing.</summary>
+        Behind,
+
+        /// <summary>Contradicts the accepted policy: recorded as MALFORMED, the cache stays.</summary>
+        Refuse,
+    }
+
+    /// <summary>
+    /// 判断一次成功应答能否替换缓存（评审 2026-12-14 第 15 项）。
+    /// <para>
+    /// 比缓存旧的版本不回退缓存，检查本身仍算成功（OK），不再记为元数据异常：镜像落后是正常现象。
+    /// 未接受过定向策略时沿用原规则，只有 GitHub 能让版本回落。
+    /// </para>
+    /// <para>
+    /// 已接受定向策略后，同版或更新版的应答必须带策略，且 all、CN、TC、GLOBAL、security 五个目标都不低于已接受的值：
+    /// 兼容历史上同一版本曾补发或调高 security 等目标的情况。新的安全补发必须升版并面向全区。
+    /// 取舍：降低目标或去掉策略可能把不适合某个区服的版本推给它，也可能是被篡改或过时的副本，这里无法区分，
+    /// 因此一律拒绝并记为 MALFORMED；维护者确需降低目标时只能发布新版本，且新版本同样不能降低。
+    /// 例外：GitCode 镜像对同一版本仍给出维护者调高之前的策略，是镜像尚未同步，按落后处理（OK，保留已接受的策略）；
+    /// 同样的应答来自 GitHub 仍记为 MALFORMED。
+    /// </para>
+    /// </summary>
+    private Verdict Judge(UpdateCheckResult result, string version)
+    {
+        static bool AtLeast(string? next, string? previous) =>
+            !UpdateVersion.TryParse(previous, out var oldVersion) ||
+            (UpdateVersion.TryParse(next, out var newVersion) && !UpdateVersion.IsNewer(oldVersion, newVersion));
+
+        var behind = !AtLeast(version, _latestVersion);
+        if (_policy is null)
+            return behind && result.Source == UpdateSource.GitCode ? Verdict.Behind : Verdict.Accept;
+
+        if (behind)
+            return Verdict.Behind;
+
+        if (result.Policy is { } next
+            && AtLeast(next.All, _policy.All)
+            && AtLeast(next.Cn, _policy.Cn)
+            && AtLeast(next.Tc, _policy.Tc)
+            && AtLeast(next.Global, _policy.Global)
+            && AtLeast(next.Security, _policy.Security))
+            return Verdict.Accept;
+
+        return result.Source == UpdateSource.GitCode && version == _latestVersion ? Verdict.Behind : Verdict.Refuse;
     }
 
     private bool IsNewer(string? latest) =>

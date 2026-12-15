@@ -218,6 +218,25 @@ void DutyCatalog::loadRegion(const QString &resource, const QString &region)
         rows.append(row);
     }
 
+    // 同区服目录按日期从旧到新加载。与 Collector 的 Compose 一致，旧表只补
+    // 新版缺失的编号（例如轮换下线的幻巧战），再统一计算同名歧义与领地索引。
+    if (installed != m_catalogues.cend()) {
+        QSet<qint64> currentIds;
+        for (const auto &row : std::as_const(rows))
+            currentIds.insert(row.value(QStringLiteral("content_id")).toLongLong());
+        for (const auto &previous : installed->ordered) {
+            const QVariantMap row = previous.toMap();
+            const qint64 id = row.value(QStringLiteral("content_id")).toLongLong();
+            if (currentIds.contains(id))
+                continue;
+            rows.append(row);
+            if (installed->allianceRaidIds.contains(id))
+                data.allianceRaidIds.insert(id);
+            if (installed->statedPartySizes.contains(id))
+                data.statedPartySizes.insert(id, installed->statedPartySizes.value(id));
+        }
+    }
+
     QHash<QString, int> nameCounts;
     for (const auto &row : std::as_const(rows))
         ++nameCounts[row.value(QStringLiteral("duty_name")).toString()];

@@ -799,24 +799,6 @@ class ImportRecordsControllerTests : public QObject
     Q_OBJECT
 
 private:
-    static void verifyPendingJobDialog(mr::ImportRecordsController &controller)
-    {
-        ImportThemeState theme;
-        ImportDialogScene scene(controller, theme);
-        QVERIFY2(scene.open(1240, 800, "ImportPendingJobProbe.qml"), qPrintable(scene.qml.errors));
-        auto *window = scene.window();
-        QVERIFY(window && QTest::qWaitForWindowExposed(window));
-        auto *dialog = scene.find<QObject>("importRecordsDialog");
-        auto *footerHint = scene.find("importSelectionHint");
-        QVERIFY(dialog && footerHint);
-        QCOMPARE(controller.currentRow(), 0);
-        QVERIFY(QMetaObject::invokeMethod(dialog, "checkAndNext"));
-        QCOMPARE(controller.selectedCount(), 0);
-        QVERIFY(!dialog->property("navigationHint").toString().isEmpty());
-        controller.setRowSelected(0, true); // An explicit tick is still the user's choice.
-        QTRY_VERIFY(footerHint->property("text").toString().contains(QStringLiteral("职业")));
-    }
-
     static void verifyPagedKeyboard(mr::ImportRecordsController &controller, QObject *dialog,
                                     QQuickItem *list, QQuickItem *selectAll, QQuickItem *nextPage,
                                     QQuickItem *job, QQuickWindow *window)
@@ -2050,14 +2032,93 @@ private Q_SLOTS:
         QCOMPARE(controller.currentEvidence().value("source_image").toString(), nextImage);
     }
 
-    void screenshotJobPrefillRequiresExplicitReview_data()
+    void confirmOnlySelectedSuggestionsKeepsEachJob()
+    {
+        ScreenshotImportBench bench;
+        QVERIFY(bench.ready());
+        ImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        bench.attach(controller);
+        controller.importFiles({bench.screenshot(QStringLiteral("mixed.png"))});
+        auto *engine = controller.findChild<mr::OfflineOcrEngine *>();
+        QVERIFY(engine && controller.busy());
+        // Supply uncertain matches before the stub's last card, independent of installed models.
+        QVariantList guesses;
+        for (int job : {19, 24, 28})
+            guesses.append(QVariantMap{{"job_candidate_id", job}, {"job_candidate_name", mr::JobCatalog().jobName(job)},
+                                       {"duty_name", QStringLiteral("混合职业")}, {"source_recorded_at", "2024-08-27 14:31:57"},
+                                       {"reflection_text", QStringLiteral("有心得也要显示待确认")}});
+        engine->imageParsed(mr::ScreenshotImportStaging::project(guesses, {19, 24, 28}), {});
+        QTRY_COMPARE_WITH_TIMEOUT(backend.calls.size(), 1, 10000);
+        answer(backend, withRow(previewCandidates(sentRows(backend)), 1, [](QJsonObject &row) {
+            row.insert("status", "possible_duplicate");
+        }));
+        QCOMPARE(controller.rows().size(), 4);
+        QCOMPARE(controller.selectedCount(), 0);
+        controller.setAllImportableSelected(true);
+        QCOMPARE(controller.selectedCount(), 4);
+        controller.setAllImportableSelected(false);
+        ImportThemeState theme;
+        ImportDialogScene scene(controller, theme);
+        QVERIFY2(scene.open(980, 640, "ImportPendingJobProbe.qml"), qPrintable(scene.qml.errors));
+        auto *window = scene.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto *dialog = scene.find<QObject>("importRecordsDialog");
+        auto *confirm = scene.find("importConfirmSelectedJobs");
+        auto *hint = scene.find("importSelectionHint");
+        auto *filter = scene.find("importFilterPendingJobs");
+        QVERIFY(dialog && confirm && hint && filter);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "checkAndNext"));
+        QCOMPARE(controller.selectedCount(), 1);
+        QCOMPARE(controller.currentRow(), 1);
+        controller.setRowSelected(1, true);
+        controller.setOwnRecordsConfirmed(true);
+        QCOMPARE(controller.pendingJobSelectedCount(), 2);
+        QVERIFY(!controller.canCommit());
+        controller.commit();
+        QCOMPARE(backend.calls.size(), 1);
+        QTRY_VERIFY(hint->property("text").toString().contains(QStringLiteral("职业")));
+        QTRY_VERIFY(confirm->isVisible() && confirm->width() > 0 && filter->isVisible());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          filter->mapToScene(filter->boundingRect().center()).toPoint());
+        QTRY_COMPARE(dialog->property("activeFilter").toString(), QStringLiteral("pendingJobs"));
+        auto *status = mrtest::findShownVisualItem(window->contentItem(), QStringLiteral("importReviewStatus1"));
+        QVERIFY(status);
+        QVERIFY(status->property("text").toString().contains(QStringLiteral("职业待确认")));
+        QVERIFY(status->property("text").toString().contains(QStringLiteral("可能重复")));
+        const QString evidence = qEnvironmentVariable("MR_IMPORT_ENTRY_SCREENSHOTS");
+        if (!evidence.isEmpty()) {
+            QVERIFY(QDir().mkpath(evidence));
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(QDir(evidence).filePath(QStringLiteral("pending-jobs.png"))));
+        }
+        const auto before = controller.rows();
+        controller.setOwnRecordsConfirmed(false);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          confirm->mapToScene(confirm->boundingRect().center()).toPoint());
+        QTRY_COMPARE(controller.pendingJobSelectedCount(), 0);
+        QVERIFY(!controller.canCommit());
+        controller.setOwnRecordsConfirmed(true);
+        QVERIFY(controller.canCommit());
+        QCOMPARE(backend.calls.size(), 1);
+        QCOMPARE(controller.selectedCount(), 2);
+        QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
+        for (int i = 0; i < 3; ++i) {
+            const auto row = controller.rows().at(i).toMap();
+            QCOMPARE(row.value("candidate"), before.at(i).toMap().value("candidate"));
+            QCOMPARE(row.value("evidence").toMap().value("job_candidate_pending").toBool(), i == 2);
+        }
+    }
+
+    void screenshotJobReviewFollowsRecognizer_data()
     {
         QTest::addColumn<bool>("changeJob");
         QTest::newRow("confirm-same-job") << false;
         QTest::newRow("manually-change-job") << true;
     }
 
-    void screenshotJobPrefillRequiresExplicitReview()
+    void screenshotJobReviewFollowsRecognizer()
     {
         QFETCH(bool, changeJob);
         ScreenshotImportBench bench;
@@ -2117,7 +2178,7 @@ private Q_SLOTS:
         QVERIFY(!controller.rows().constFirst().toMap().value("selected").toBool());
         QVariantMap evidence = controller.currentEvidence();
         QCOMPARE(evidence.value("job_candidate_id").toInt(), originalJob);
-        QVERIFY(evidence.value("job_candidate_pending").toBool());
+        QCOMPARE(evidence.value("job_candidate_pending").toBool(), !useClassifier);
         if (useClassifier) {
             QCOMPARE(evidence.value("icon_evidence_type").toString(), QStringLiteral("classifier"));
             QVERIFY(evidence.value("icon_confidence").toDouble() >= 0.99);
@@ -2138,32 +2199,29 @@ private Q_SLOTS:
         QVERIFY(eligible.contains(originalJob));
         controller.setOwnRecordsConfirmed(true);
         QVERIFY(!controller.canCommit());
-        // Audit 2026-10-20 L2-4: a job guessed from the icon stays a question until the user
-        // answers it. 全选 and 勾选并下一条 pass the row by, and no commit carries the guess.
         controller.setAllImportableSelected(true);
-        QCOMPARE(controller.selectedCount(), 0);
-        verifyPendingJobDialog(controller);
-        if (QTest::currentTestFailed()) return;
-
         QCOMPARE(controller.selectedCount(), 1);
-        QCOMPARE(controller.pendingJobSelectedCount(), 1);
-        QVERIFY(!controller.canCommit());
-        controller.commit();
-        QCOMPARE(backend.calls.size(), 1);
+        QCOMPARE(controller.pendingJobSelectedCount(), useClassifier ? 0 : 1);
+        QCOMPARE(controller.canCommit(), useClassifier);
+        if (!useClassifier) {
+            controller.commit();
+            QCOMPARE(backend.calls.size(), 1);
+        }
         QSignalSpy changes(&controller, &mr::ImportRecordsController::changed);
         const QString reviewedDuty = changeJob ? QStringLiteral("手动合成副本") : canonicalDuty;
         controller.updateCandidate(0, {{"duty_name", reviewedDuty}});
         QVERIFY(!controller.currentEvidence().value("duty_candidate_pending").toBool());
         QVERIFY(!controller.rows().constFirst().toMap().value("evidence").toMap().value("duty_candidate_pending").toBool());
-        QVERIFY(controller.currentEvidence().value("job_candidate_pending").toBool());
+        QCOMPARE(controller.currentEvidence().value("job_candidate_pending").toBool(), !useClassifier);
         QCOMPARE(controller.currentCandidate().value("duty_name").toString(), reviewedDuty);
         QCOMPARE(controller.previewValid(), !changeJob);
         QCOMPARE(controller.selectedCount(), changeJob ? 0 : 1);
-        QVERIFY(!controller.canCommit()); // Reviewing the duty does not answer the job.
+        QCOMPARE(controller.canCommit(), useClassifier && !changeJob);
         const int alternativeJob = originalJob == 19 ? 24 : 19;
         const int reviewedJob = changeJob ? alternativeJob : originalJob;
         controller.updateCandidate(0, {{"job_id", reviewedJob}, {"job_name", catalog.jobName(reviewedJob)}});
-        QVERIFY(!changes.isEmpty());
+        if (changeJob || !useClassifier)
+            QVERIFY(!changes.isEmpty());
         QVERIFY(!controller.currentEvidence().value("job_candidate_pending").toBool());
         QVERIFY(!controller.rows().constFirst().toMap().value("evidence").toMap().value("job_candidate_pending").toBool());
         QCOMPARE(controller.currentCandidate().value("job_id").toInt(), reviewedJob);

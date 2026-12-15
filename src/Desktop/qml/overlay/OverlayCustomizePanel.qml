@@ -22,6 +22,10 @@ Item {
     readonly property bool sliderHeld: opacityCancel.held
 
     implicitHeight: viewport.implicitHeight
+    // Hidden, the panel lets go of the keyboard: a grip or the opacity slider keeping it would
+    // go on taking ↑ ↓ ← → behind the float's content and write them to the settings
+    // (review 2026-12-14, #33). A visible-only change keeps the focus; disabling drops it.
+    enabled: visible
     onVisibleChanged: if (!visible) list.cancelDrag(false)
 
     ScrollView {

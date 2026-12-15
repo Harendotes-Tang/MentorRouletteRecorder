@@ -1779,7 +1779,7 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
         <translation>Automatic</translation>
     </message>
     <message>
-        <source>当前网卡：%1　偏好：%2</source>
+        <source>当前网卡：%1&#x3000;偏好：%2</source>
         <translation>Current adapter: %1    Preference: %2</translation>
     </message>
     <message>
@@ -2089,6 +2089,10 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
     <message>
         <source>按步骤采集报文元数据，未适配的区服仍不正式记录</source>
         <translation>Collect packet metadata step by step. Unsupported regions still aren&apos;t recorded.</translation>
+    </message>
+    <message>
+        <source>排在下一轮：上一轮回传后，点「开始下一轮」开始</source>
+        <translation>Up next: start it with “Start another round” once the last round is sent back</translation>
     </message>
     <message>
         <source>采证步骤</source>
@@ -2989,6 +2993,26 @@ SHA256: %3</translation>
         <source>Npcap 可用。抓包全程只读，从不发送任何数据包。</source>
         <comment>capture.npcap.ready</comment>
         <translation>Npcap is available. Capture is read-only throughout and never sends any packets.</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，本软件只接受本版本已收录的游戏程序，当前游戏程序不在其中，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项），或更新到收录了这个游戏版本的新版。</source>
+        <comment>capture.oodle.elevated_executable_unrecognised</comment>
+        <translation>When run as administrator, this app accepts only the game programs this version knows, and the current game program isn&apos;t one of them, so no game data is being read. Run this app without administrator rights (if Npcap was installed restricted to administrators, reinstall Npcap with that restriction unchecked), or update to a version that knows this game version.</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，本软件要把游戏程序先复制到安装目录中只有管理员可写的文件夹再读取，但这个文件夹不可信（可能被普通程序改动过）或复制失败，因此没有开始读取游戏数据。请重新安装本软件，或以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。</source>
+        <comment>capture.oodle.elevated_folder_unsafe</comment>
+        <translation>When run as administrator, this app first copies the game program into a folder of its installation that only administrators can write, and reads that copy. The folder can&apos;t be trusted (an ordinary program may have changed it) or the copy failed, so no game data is being read. Reinstall this app, or run it without administrator rights (if Npcap was installed restricted to administrators, reinstall Npcap with that restriction unchecked).</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，本软件不载入自备的 Oodle 库，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项）。</source>
+        <comment>capture.oodle.elevated_library_refused</comment>
+        <translation>When run as administrator, this app doesn&apos;t load a supplied Oodle library, so no game data is being read. Run this app without administrator rights (if Npcap was installed restricted to administrators, reinstall Npcap with that restriction unchecked).</translation>
+    </message>
+    <message>
+        <source>上次使用补丁日临时签名时采集服务没有正常结束，本次先不使用它，可能读不到游戏数据；24 小时后或更新本软件后会自动再试一次。</source>
+        <comment>capture.oodle.temporary_signature_paused</comment>
+        <translation>The capture service didn&apos;t stop normally the last time it used the temporary patch-day signatures, so they aren&apos;t used this time and game data may not be read. They&apos;re tried again automatically after 24 hours or once this app is updated.</translation>
     </message>
     <message>
         <source>正式采集或验证会话尚未结束，请先停止并等待资源释放。</source>
@@ -4966,6 +4990,11 @@ SHA256: %3</translation>
         <translation>“No mood” only applies to imported notes.</translation>
     </message>
     <message>
+        <source>未能备份并重置共享校准状态。请确认游戏版本未变、文件可读写，再刷新状态后重试。</source>
+        <comment>sharing.check.reset_failed</comment>
+        <translation>Could not back up and reset shared calibration. Check that the game version has not changed and the file is readable and writable, then refresh and try again.</translation>
+    </message>
+    <message>
         <source>暂时读不到本机保存的共享校准记录（可能被其他程序占用），请稍后再查找。</source>
         <comment>sharing.check.state_unreadable</comment>
         <translation>The shared calibration records saved on this computer can&apos;t be read right now (another program may be using them). Try looking again later.</translation>
@@ -6194,6 +6223,30 @@ SHA256: %3</translation>
 <context>
     <name>DutyCommunityDetail</name>
     <message>
+        <source>取消浮窗置顶</source>
+        <translation>Unpin from overlay</translation>
+    </message>
+    <message>
+        <source>浮窗置顶</source>
+        <translation>Pin to overlay</translation>
+    </message>
+    <message>
+        <source>收藏后才会在浮窗显示</source>
+        <translation>Add to favorites to show in the overlay</translation>
+    </message>
+    <message>
+        <source>置顶顺序 %1 / %2</source>
+        <translation>Pin order %1 / %2</translation>
+    </message>
+    <message>
+        <source>上移置顶宏</source>
+        <translation>Move pinned macro up</translation>
+    </message>
+    <message>
+        <source>下移置顶宏</source>
+        <translation>Move pinned macro down</translation>
+    </message>
+    <message>
         <source>副本</source>
         <translation>Duty</translation>
     </message>
@@ -6366,10 +6419,6 @@ SHA256: %3</translation>
         <translation>View local copy</translation>
     </message>
     <message>
-        <source>删除后不能恢复，确定删除？</source>
-        <translation>This can&apos;t be undone. Delete it?</translation>
-    </message>
-    <message>
         <source>确定删除</source>
         <translation>Delete</translation>
     </message>
@@ -6386,12 +6435,20 @@ SHA256: %3</translation>
         <translation>Submit</translation>
     </message>
     <message>
+        <source>删除「%1」后不能恢复，确定删除？</source>
+        <translation>Delete “%1”? This can&apos;t be undone.</translation>
+    </message>
+    <message>
         <source>导出 %1 项</source>
         <translation>Export selected (%1)</translation>
     </message>
     <message>
         <source>投稿 %1 项</source>
         <translation>Submit selected (%1)</translation>
+    </message>
+    <message>
+        <source>取消勾选后可删除当前条目</source>
+        <translation>Untick entries to delete the open one</translation>
     </message>
     <message>
         <source>删除</source>
@@ -8889,6 +8946,10 @@ SHA256: %3</translation>
         <source>帮助适配其他区服 · 不新增正式记录</source>
         <translation>Helps support other regions · creates no records</translation>
     </message>
+    <message>
+        <source>下一轮是「%1」：这一轮回传后，点「开始下一轮」开始。</source>
+        <translation>Next round: %1. Start it with “Start another round” once this one is sent back.</translation>
+    </message>
 </context>
 <context>
     <name>EvidenceReadinessStep</name>
@@ -10772,8 +10833,20 @@ SHA256: %3</translation>
         <translation>The content changed; validate again before checking it.</translation>
     </message>
     <message>
-        <source>职业是按图标推测的，请先在「职业」中确认，再勾选。</source>
-        <translation>The job was guessed from the icon. Confirm it under “Job” before checking this record.</translation>
+        <source>职业待确认</source>
+        <translation>Job to confirm</translation>
+    </message>
+    <message>
+        <source>副本待复核</source>
+        <translation>Review duty</translation>
+    </message>
+    <message>
+        <source>全部确认职业</source>
+        <translation>Confirm all jobs</translation>
+    </message>
+    <message>
+        <source>保留已勾选记录各自的职业，确认后仍需点击导入。</source>
+        <translation>Keep the job on each checked record. Click Import separately to save.</translation>
     </message>
     <message>
         <source>需重新校验</source>
@@ -10906,6 +10979,10 @@ SHA256: %3</translation>
     <message>
         <source>第 %1 条</source>
         <translation>Record %1</translation>
+    </message>
+    <message>
+        <source>第 %1 行</source>
+        <translation>Row %1</translation>
     </message>
     <message>
         <source>上一条</source>
@@ -11923,10 +12000,6 @@ Recorder</translation>
         <translation>After changing the service, region or URL, enter the matching key. If you click “Save” without a new key, the old key is cleared.</translation>
     </message>
     <message>
-        <source>正在测试…</source>
-        <translation>Testing…</translation>
-    </message>
-    <message>
         <source>测试</source>
         <translation>Test</translation>
     </message>
@@ -12056,6 +12129,13 @@ Recorder</translation>
         <source>已进行 %1 · 同类副本平均 %2</source>
         <translation>Elapsed %1 · this duty type averages %2</translation>
     </message>
+    <message numerus="yes">
+        <source>%n 条记录待处理，点击逐条处理</source>
+        <translation>
+            <numerusform>%n run needs attention. Click to go through it</numerusform>
+            <numerusform>%n runs need attention. Click to go through them one by one</numerusform>
+        </translation>
+    </message>
     <message>
         <source>匹配后已过 %1</source>
         <translation>Matched %1 ago</translation>
@@ -12079,10 +12159,6 @@ Recorder</translation>
     <message>
         <source>用时 %1</source>
         <translation>Took %1</translation>
-    </message>
-    <message>
-        <source>%1 条记录待处理，点击逐条处理</source>
-        <translation>%1 runs need attention. Click to go through them one by one</translation>
     </message>
     <message>
         <source>迷</source>
@@ -12111,6 +12187,10 @@ Recorder</translation>
 </context>
 <context>
     <name>OverlayDutyNotesModule</name>
+    <message>
+        <source>置顶宏</source>
+        <translation>Pinned macros</translation>
+    </message>
     <message>
         <source>恢复自动</source>
         <translation>Resume auto</translation>
@@ -12190,9 +12270,12 @@ Recorder</translation>
 </context>
 <context>
     <name>OverlayDutyStatsModule</name>
-    <message>
-        <source>通关 %1 · 尝试 %2 · 通关率 %3</source>
-        <translation>%1 cleared · %2 attempts · %3 clear rate</translation>
+    <message numerus="yes">
+        <source>通关 %1 · 尝试 %n · 通关率 %2</source>
+        <translation>
+            <numerusform>%1 cleared · %n attempt · %2 clear rate</numerusform>
+            <numerusform>%1 cleared · %n attempts · %2 clear rate</numerusform>
+        </translation>
     </message>
     <message>
         <source>副本统计 · 按类型通关</source>
@@ -12229,16 +12312,19 @@ Recorder</translation>
         <translation>Unknown</translation>
     </message>
     <message>
-        <source>%1 · 尝试 %2 次（%3）</source>
-        <translation>%1 · %2 attempts (%3)</translation>
-    </message>
-    <message>
         <source>暂无统计</source>
         <translation>No statistics yet</translation>
     </message>
     <message>
         <source>后台服务未连接</source>
         <translation>Backend service disconnected</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 · 尝试 %n 次（%2）</source>
+        <translation>
+            <numerusform>%1 · %n attempt (%2)</numerusform>
+            <numerusform>%1 · %n attempts (%2)</numerusform>
+        </translation>
     </message>
     <message>
         <source>读取中…</source>
@@ -12247,6 +12333,22 @@ Recorder</translation>
 </context>
 <context>
     <name>OverlayMiniBar</name>
+    <message>
+        <source>上一个置顶宏</source>
+        <translation>Previous pinned macro</translation>
+    </message>
+    <message>
+        <source>下一个置顶宏</source>
+        <translation>Next pinned macro</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>已复制</source>
+        <translation>Copied</translation>
+    </message>
     <message>
         <source>锁定位置和大小，鼠标穿透；在主窗口或托盘解锁</source>
         <translation>Lock position and size; clicks pass through. Unlock from the main window or the tray</translation>
@@ -13980,6 +14082,10 @@ Turning this off excludes the clear from achievement progress, but the run still
 <context>
     <name>SettingsGeneralTab</name>
     <message>
+        <source>%1（正在保存…）</source>
+        <translation>%1 (saving…)</translation>
+    </message>
+    <message>
         <source>游戏录屏</source>
         <translation>Game recording</translation>
     </message>
@@ -14132,8 +14238,8 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>On by default. Checks at startup and periodically while running; new versions appear on Overview. Turning this off also disables “Check for updates”, cancels downloads and removes the prepared installer. Requests contain no account or device identity. “Download installer” only downloads and verifies the installer; click “Install now” once ready to launch it. The app does not download or install new versions on its own.</translation>
     </message>
     <message>
-        <source>最近检查：%1 · 最新版本 %2</source>
-        <translation>Last checked: %1 · latest version %2</translation>
+        <source>最近检查：%1 · 最新适用版本 %2</source>
+        <translation>Last checked: %1 · latest applicable version %2</translation>
     </message>
     <message>
         <source>最近检查：%1</source>
@@ -14598,6 +14704,18 @@ The region cannot be changed while listening or collecting evidence.</translatio
 <context>
     <name>SharedCalibrationSection</name>
     <message>
+        <source>备份并重置</source>
+        <translation>Back up and reset</translation>
+    </message>
+    <message>
+        <source>备份并重置共享校准状态？</source>
+        <translation>Back up and reset shared calibration?</translation>
+    </message>
+    <message>
+        <source>将备份 %1 的损坏文件，再重置共享校准状态。此版本将只用本机校准，已保存的记录不受影响。若要再次获取共享校准，请点「清空校准进度」重新观察，尚未完成的本机校准进度也会清空。</source>
+        <translation>The damaged file for %1 will be backed up before shared calibration is reset. This version will use local calibration only. Saved records will stay intact. To look for shared calibrations again, select “Clear calibration progress”. This also clears unfinished local calibration progress.</translation>
+    </message>
+    <message>
         <source>重试保存</source>
         <translation>Retry saving</translation>
     </message>
@@ -14865,6 +14983,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
 <context>
     <name>UpdateNotice</name>
     <message>
+        <source>24 小时后提醒</source>
+        <translation>Remind me in 24 hours</translation>
+    </message>
+    <message>
         <source>更新</source>
         <translation>Update</translation>
     </message>
@@ -14890,6 +15012,18 @@ The region cannot be changed while listening or collecting evidence.</translatio
 </context>
 <context>
     <name>mr::AppController</name>
+    <message>
+        <source>实时通知暂不可用，可能收不到匹配提醒。请重启软件。</source>
+        <translation>Live notifications are unavailable. You may miss match alerts. Please restart the app.</translation>
+    </message>
+    <message>
+        <source>联网设置尚未确认，请在连接恢复后检查。</source>
+        <translation>Online settings are unconfirmed. Check them once the connection is restored.</translation>
+    </message>
+    <message>
+        <source>设置没能保存到磁盘，刚才的更改在重启后可能丢失。请确认数据目录可以写入。</source>
+        <translation>Settings couldn&apos;t be saved to disk, so recent changes may be lost after a restart. Check that the data folder is writable.</translation>
+    </message>
     <message>
         <source>已经一分钟没有连上后台服务，软件会继续自动重试。</source>
         <translation>There has been no connection to the background service for a minute. The app keeps retrying automatically.</translation>
@@ -15595,6 +15729,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>采集服务刚刚启动，请稍候。</source>
         <translation>The capture service has just started. Please wait a moment.</translation>
+    </message>
+    <message>
+        <source>采集服务被一个没有响应的旧实例（进程 %1）占用，已请求它退出，但暂时无法确认它是否已经退出。如果后台服务仍未恢复，请在任务管理器中结束它后重试。</source>
+        <translation>The capture service is held by an old unresponsive instance (process %1). It was asked to exit, but whether it has exited can&apos;t be confirmed yet. If the background service doesn&apos;t recover, end it in Task Manager and try again.</translation>
     </message>
     <message>
         <source>采集服务被一个没有响应的旧实例（进程 %1）占用，已请求它退出并重新启动采集服务。</source>
@@ -17582,6 +17720,22 @@ The region cannot be changed while listening or collecting evidence.</translatio
 <context>
     <name>mr::SharedCalibrationController</name>
     <message>
+        <source>本机的共享校准状态已损坏，已暂停查找。</source>
+        <translation>The local shared calibration state is damaged. Checks are paused.</translation>
+    </message>
+    <message>
+        <source>可以先备份损坏的文件，再重置此版本的共享校准状态。此操作不会联网。</source>
+        <translation>You can back up the damaged file and reset shared calibration for this version. This works offline.</translation>
+    </message>
+    <message>
+        <source>已备份并重置。当前游戏版本只用本机校准。</source>
+        <translation>Backup and reset complete. This game version now uses local calibration only.</translation>
+    </message>
+    <message>
+        <source>未能确认重置结果，请刷新后检查。</source>
+        <translation>Could not confirm the reset. Refresh to check the result.</translation>
+    </message>
+    <message>
         <source>正在查找其他玩家分享的校准，本机校准也会继续。</source>
         <translation>Looking for calibrations shared by other players; local calibration continues too.</translation>
     </message>
@@ -18064,6 +18218,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
 <context>
     <name>mr::TrayController</name>
     <message>
+        <source>未能确认联网设置已保存，请检查设置。再次退出将直接关闭软件。</source>
+        <translation>Could not confirm that online settings were saved. Check your settings. Choosing Quit again will close the app immediately.</translation>
+    </message>
+    <message>
         <source>开始捕获</source>
         <translation>Start capture</translation>
     </message>
@@ -18175,6 +18333,18 @@ The region cannot be changed while listening or collecting evidence.</translatio
 <context>
     <name>mr::UpdateController</name>
     <message>
+        <source>正在保存联网设置，已停止校验安装包。请在保存后重新点击「立即安装」。</source>
+        <translation>Installer verification stopped while online settings are being saved. Click Install now again after saving.</translation>
+    </message>
+    <message>
+        <source>%1 版包含安全修复，强烈建议尽快更新</source>
+        <translation>Version %1 includes a security fix. We strongly recommend updating now.</translation>
+    </message>
+    <message>
+        <source>适用版本已变化，请重新确认后再下载。</source>
+        <translation>The applicable version has changed. Confirm the new version before downloading.</translation>
+    </message>
+    <message>
         <source>未能确认是否已切换下载源，请查看下载状态。</source>
         <translation>Couldn’t confirm the download source switch. Check the download status.</translation>
     </message>
@@ -18187,12 +18357,20 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Current version: %1. Click “Download new version” to download the installer in your browser, then run it yourself.</translation>
     </message>
     <message>
+        <source>适用版本有变化，已停止校验安装包，没有启动安装程序。</source>
+        <translation>The applicable version changed, so the installer check stopped and the installer wasn&apos;t started.</translation>
+    </message>
+    <message>
         <source>后台服务未提供可用的发布页地址，无法打开更新说明。</source>
         <translation>The background service didn&apos;t provide a usable release page address, so the release notes can&apos;t be opened.</translation>
     </message>
     <message>
         <source>无法打开浏览器，请自行前往项目发布页下载新版本。</source>
         <translation>Couldn&apos;t open the browser. Go to the project&apos;s release page yourself to download the new version.</translation>
+    </message>
+    <message>
+        <source>正在确认适用的版本，请稍后再试。</source>
+        <translation>Checking which version applies. Try again in a moment.</translation>
     </message>
     <message>
         <source>已打开更新说明。可在发布页查看详情并自行下载。</source>

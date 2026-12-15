@@ -1048,11 +1048,29 @@ void ImportRecordsController::invalidatePreview(bool rememberSelection)
     m_previewId.clear();
     m_commitRequestId.clear();
     m_selected.clear();
-    for (QVariant &value : m_rows) {
-        QVariantMap row = value.toMap();
-        row.insert(QStringLiteral("selected"), false);
-        value = row;
-    }
+    for (int i = 0; i < m_rows.size(); ++i)
+        patchRow(i, [](QVariantMap &row) { row.insert(QStringLiteral("selected"), false); });
+}
+
+void ImportRecordsController::patchRow(int index, const std::function<void(QVariantMap &row)> &edit)
+{
+    if (index < 0 || index >= m_rows.size())
+        return;
+    QVariantMap row = m_rows[index].toMap();
+    edit(row);
+    m_rows[index] = row;
+}
+
+void ImportRecordsController::applySelected(int index, bool selected)
+{
+    patchRow(index, [this, selected](QVariantMap &row) {
+        const int number = row.value(QStringLiteral("row_number")).toInt();
+        if (selected)
+            m_selected.insert(number);
+        else
+            m_selected.remove(number);
+        row.insert(QStringLiteral("selected"), selected);
+    });
 }
 
 void ImportRecordsController::updateCandidate(int row, const QVariantMap &changes)
@@ -1137,14 +1155,8 @@ void ImportRecordsController::updateCandidate(int row, const QVariantMap &change
             evidence.insert(QStringLiteral("duty_candidate_pending"), false);
             evidenceReviewed = true;
         }
-        if (evidenceReviewed) {
-            m_evidence[row] = evidence;
-            if (row < m_rows.size()) {
-                QVariantMap display = m_rows[row].toMap();
-                display.insert(QStringLiteral("evidence"), evidence);
-                m_rows[row] = display;
-            }
-        }
+        if (evidenceReviewed)
+            setRowEvidence(row, evidence);
     }
     if (!candidateChanged) {
         if (evidenceReviewed && !m_batchEditing)
@@ -1170,8 +1182,7 @@ void ImportRecordsController::updateCandidate(int row, const QVariantMap &change
         }
     }
     m_candidates[row] = candidate;
-    if (row < m_rows.size()) {
-        QVariantMap display = m_rows[row].toMap();
+    patchRow(row, [&](QVariantMap &display) {
         display.insert(QStringLiteral("candidate"), candidate.toVariantMap());
         if (dutyNameChanged || regionChanged) {
             QVariantMap run = display.value(QStringLiteral("run")).toMap();
@@ -1185,8 +1196,7 @@ void ImportRecordsController::updateCandidate(int row, const QVariantMap &change
             run.remove(QStringLiteral("duty_category"));
             display.insert(QStringLiteral("run"), run);
         }
-        m_rows[row] = display;
-    }
+    });
     if (m_batchEditing)
         return;
     invalidatePreview();
@@ -1291,17 +1301,33 @@ void ImportRecordsController::setRowSelected(int row, bool selected)
 {
     if (busy() || pendingCommitConfirmation() || !previewValid() || row < 0 || row >= m_rows.size())
         return;
-    QVariantMap display = m_rows[row].toMap();
-    if (!display.value(QStringLiteral("can_import")).toBool())
+    if (!m_rows[row].toMap().value(QStringLiteral("can_import")).toBool())
         return;
-    const int number = display.value(QStringLiteral("row_number")).toInt();
-    if (selected)
-        m_selected.insert(number);
-    else
-        m_selected.remove(number);
-    display.insert(QStringLiteral("selected"), selected);
-    m_rows[row] = display;
+    applySelected(row, selected);
     Q_EMIT changed();
+}
+
+void ImportRecordsController::setRowEvidence(int row, const QVariantMap &evidence)
+{
+    m_evidence[row] = evidence;
+    patchRow(row, [&evidence](QVariantMap &display) { display.insert(QStringLiteral("evidence"), evidence); });
+}
+
+void ImportRecordsController::confirmSelectedJobs()
+{
+    if (busy() || pendingCommitConfirmation() || !previewValid())
+        return;
+    bool confirmed = false;
+    for (int i = 0; i < m_rows.size(); ++i) {
+        if (!m_rows.at(i).toMap().value(QStringLiteral("selected")).toBool() || !jobCandidatePending(i))
+            continue;
+        QVariantMap evidence = m_evidence.at(i).toMap();
+        evidence.insert(QStringLiteral("job_candidate_pending"), false);
+        setRowEvidence(i, evidence);
+        confirmed = true;
+    }
+    if (confirmed)
+        Q_EMIT changed();
 }
 
 bool ImportRecordsController::jobCandidatePending(int index) const
@@ -1323,14 +1349,9 @@ void ImportRecordsController::setAllImportableSelected(bool selected)
     if (busy() || pendingCommitConfirmation() || !previewValid())
         return;
     for (int i = 0; i < m_rows.size(); ++i) {
-        QVariantMap display = m_rows[i].toMap();
-        // 全选 passes by a job the icon only guessed: the user confirms it on the row first.
-        if (!display.value(QStringLiteral("can_import")).toBool() || (selected && jobCandidatePending(i)))
+        if (!m_rows[i].toMap().value(QStringLiteral("can_import")).toBool())
             continue;
-        const int number = display.value(QStringLiteral("row_number")).toInt();
-        if (selected) m_selected.insert(number); else m_selected.remove(number);
-        display.insert(QStringLiteral("selected"), selected);
-        m_rows[i] = display;
+        applySelected(i, selected);
     }
     Q_EMIT changed();
 }
@@ -1727,11 +1748,9 @@ void ImportRecordsController::setTimeZone(const QString &zone)
             candidate.insert(QStringLiteral("import_metadata"), metadata);
         }
         m_candidates[i] = candidate;
-        if (i < m_rows.size()) {
-            QVariantMap display = m_rows[i].toMap();
+        patchRow(i, [&candidate](QVariantMap &display) {
             display.insert(QStringLiteral("candidate"), candidate.toVariantMap());
-            m_rows[i] = display;
-        }
+        });
     }
     invalidatePreview();
     Q_EMIT changed();

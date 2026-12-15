@@ -10,8 +10,7 @@ import MentorRecorder 1.0
 // 「立即安装」，由本软件再次核对后启动安装程序并退出；失败后是「重试」，旁边另有
 // 「在浏览器中下载」。不支持软件内下载的后台进程仍是原来的「下载新版本」，由系统
 // 浏览器下载。「查看更新说明」打开发布页。
-// 「忽略此版本」只对这一个版本有效，更新到更新的版本后会再次提示；已经开始的下载
-// 不会因此从总览页消失。
+// 普通版本可以忽略。安全修复只能延迟提醒，已开始的下载仍显示进度。
 Card {
     id: notice
 
@@ -30,7 +29,8 @@ Card {
         Layout.fillWidth: true
         textFormat: Text.PlainText
         text: Runtime.app.update.headline
-        color: Theme.textPrimary
+        color: Runtime.app.update.securityUpdate && !Runtime.app.update.dismissed
+               ? Theme.orangeText : Theme.textPrimary
         font.pixelSize: Theme.fs(14)
         font.bold: true
         wrapMode: Text.WordWrap
@@ -49,6 +49,7 @@ Card {
 
     UpdateDownloadStatus {
         namePrefix: "updateNotice"
+        showSecurityReminder: false // Already in the headline.
         Layout.fillWidth: true
     }
 
@@ -73,8 +74,8 @@ Card {
 
         AppButton {
             objectName: "dismissUpdateButton"
-            visible: !Runtime.app.update.downloadEngaged
-            text: qsTr("忽略此版本")
+            visible: Runtime.app.update.securityUpdate ? !Runtime.app.update.dismissed : !Runtime.app.update.downloadEngaged
+            text: Runtime.app.update.securityUpdate ? qsTr("24 小时后提醒") : qsTr("忽略此版本")
             onClicked: Runtime.app.update.dismiss()
         }
 

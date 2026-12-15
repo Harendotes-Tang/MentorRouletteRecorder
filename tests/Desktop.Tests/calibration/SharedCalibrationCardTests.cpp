@@ -521,6 +521,103 @@ private Q_SLOTS:
         QVERIFY(scene.app->toastMessage().contains(QString::fromUtf8("校准码已导入")));
     }
 
+    void anIdleCalibrationOffersOnlyTheLocalRecoveryWhenStateIsDamaged()
+    {
+        CapturePageScene scene;
+        auto *source = scene.fake<CaptureBackend>();
+        source->capture = captureWithRollback({}, false, QStringLiteral("IDLE"));
+        auto calibration = source->capture.value("calibration").toObject();
+        auto shared = sharedNone();
+        shared.insert("state_recovery_token", QString(64, 'c'));
+        calibration.insert("shared", shared);
+        source->capture.insert("calibration", calibration);
+        QVERIFY(scene.open(false, false));
+        auto *button = scene.item(QStringLiteral("sharedRecoveryButton"));
+        QTRY_VERIFY(button && button->isVisible());
+        QVERIFY(!scene.item(QStringLiteral("calibrationLocalPanel"))->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        auto *section = scene.item(QStringLiteral("calibrationSharedSection"));
+        QVERIFY(section);
+        auto *dialog = section->property("rejectDialog").value<QObject *>();
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(source->sharedChecks.isEmpty());
+        QVERIFY(source->discards.isEmpty());
+    }
+
+    void damagedStateRecoveryConfirmsTheExactLocalFile()
+    {
+        CardScene scene;
+        auto *source = scene.fake<CaptureBackend>();
+        source->capture = captureWithRollback({}, false);
+        auto publish = [&](const QString &token) {
+            auto calibration = source->capture.value("calibration").toObject();
+            auto shared = sharedNone();
+            if (!token.isEmpty())
+                shared.insert("state_recovery_token", token);
+            calibration.insert("shared", shared);
+            source->capture.insert("calibration", calibration);
+            if (scene.app)
+                scene.shared()->refreshFromCaptureStatus(source->capture.toVariantMap());
+        };
+        const QString first(64, 'a');
+        const QString second(64, 'b');
+        publish(first);
+        QVERIFY(scene.openOn(source, 460));
+        auto *button = scene.item(QStringLiteral("sharedRecoveryButton"));
+        QTRY_VERIFY(button && button->isVisible() && button->isEnabled());
+        QCOMPARE(scene.shared()->view(), QStringLiteral("damaged"));
+        QVERIFY(!scene.shared()->canCheck());
+        QVERIFY(!scene.shared()->canImport());
+        QVERIFY(scene.shared()->recoveryTarget().contains(QStringLiteral("2026.09.01.0000.0000")));
+        QVERIFY(!scene.shared()->recoveryTarget().contains(first));
+        scene.shared()->checkNow();
+        QVERIFY(source->sharedChecks.isEmpty());
+        auto *dialog = scene.dialog("rejectDialog");
+        QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        auto *confirm = findVisualItem(dialog->property("contentItem").value<QQuickItem *>(),
+                                       QStringLiteral("sharedRecoveryConfirm"));
+        QVERIFY(confirm);
+        const auto previous = scene.shared()->recoveryRevision();
+        publish(second); // Same build, different damaged bytes.
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        scene.shared()->resetDamagedState(previous);
+        QVERIFY(source->sharedChecks.isEmpty());
+
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        source->capture.insert("region", "TC");
+        publish(second);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(source->sharedChecks.isEmpty());
+
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        source->resetError = QStringLiteral("无法备份");
+        QVERIFY(QMetaObject::invokeMethod(confirm, "clicked"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_COMPARE(scene.app->toastMessage(), source->resetError);
+        QVERIFY(button->isVisible());
+        const QJsonObject expected{{"region", "TC"}, {"game_build", "2026.09.01.0000.0000"},
+                                   {"reset_unreadable", true}, {"state_recovery_token", second}};
+        QCOMPARE(source->sharedChecks, QList<QJsonObject>{expected});
+
+        source->resetError.clear();
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        // The next status reports the new healthy state. No second check is requested.
+        source->capture = captureWithRollback({}, false);
+        QVERIFY(QMetaObject::invokeMethod(confirm, "clicked"));
+        QTRY_VERIFY(!button->isVisible());
+        QTRY_VERIFY(scene.app->toastMessage().contains(QStringLiteral("已备份并重置")));
+        QCOMPARE(source->sharedChecks, QList<QJsonObject>({expected, expected}));
+        QVERIFY(source->discards.isEmpty());
+    }
+
     void rejectAsksBeforeSending()
     {
         CardScene scene;

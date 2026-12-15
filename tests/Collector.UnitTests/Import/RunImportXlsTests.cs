@@ -195,6 +195,26 @@ public sealed class RunImportXlsTests : IDisposable
         Assert.Contains("展开文本", Assert.Throws<InvalidDataException>(() => RunImportSourceParser.Parse("XLS", path)).Message);
     }
 
+    /// <summary>
+    /// Review 2026-12-14 item 56. NPOI reports a malformed record with plain runtime exceptions too; each of them is the
+    /// file's problem and must read as 「无法读取」, not as an internal error. Running out of memory is never caught.
+    /// </summary>
+    [Fact]
+    public void EveryFailureNpoiReportsAMalformedFileWithReadsAsUnreadable()
+    {
+        foreach (var error in new Exception[]
+        {
+            new NullReferenceException(), new KeyNotFoundException(), new NotImplementedException(), new FormatException(),
+            new DivideByZeroException(), new OverflowException(), new IndexOutOfRangeException(), new EndOfStreamException(),
+        })
+        {
+            Assert.True(RunImportSourceParser.IsUnreadableBinaryWorkbook(error), error.GetType().Name);
+        }
+
+        Assert.False(RunImportSourceParser.IsUnreadableBinaryWorkbook(new OutOfMemoryException()));
+        Assert.False(RunImportSourceParser.IsUnreadableBinaryWorkbook(new InvalidDataException()));
+    }
+
     [Fact]
     public void UnicodeTruncationKeepsValidSurrogatesAndOtherRows()
     {

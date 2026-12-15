@@ -249,7 +249,7 @@ public sealed class ProfileCatalog
     /// <summary>
     /// Reads and validates every profile file directly under one root. A missing or blank
     /// root yields no reports rather than throwing, so callers never have to special-case
-    /// "no local directory yet".
+    /// "no local directory yet"; a root that cannot be listed yields one failed report.
     /// </summary>
     private static ProfileValidationReport[] LoadReports(string? root, bool allowCandidate)
     {
@@ -258,11 +258,25 @@ public sealed class ProfileCatalog
             return Array.Empty<ProfileValidationReport>();
         }
 
-        var files = Directory
-            .EnumerateFiles(Path.GetFullPath(root), "*.json", SearchOption.AllDirectories)
-            .Where(IsProtocolProfileFile)
-            .OrderBy(path => path, StringComparer.Ordinal)
-            .ToArray();
+        string[] files;
+        try
+        {
+            files = Directory
+                .EnumerateFiles(Path.GetFullPath(root), "*.json", SearchOption.AllDirectories)
+                .Where(IsProtocolProfileFile)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A folder that cannot be listed is refused like a file that cannot be read: one failed report for
+            // this root, and the other roots still load (review 2026-12-14, item 44).
+            return new[]
+            {
+                ProfileValidationReport.Failure(
+                    Path.GetFullPath(root), "E_PROFILE_DIRECTORY_UNREADABLE", "the profile directory could not be listed: " + ex.GetType().Name),
+            };
+        }
 
         return files.Select(ProfileLoader.Validate)
             .Where(report => allowCandidate || report.Status != "CANDIDATE")

@@ -2,6 +2,8 @@
 #include "BuildFlavour.h"
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QScopeGuard>
@@ -414,6 +416,84 @@ private slots:
         QVERIFY(!settings.refreshAutostartRegistrationAtStartUp(true));
         QVERIFY2(nativeSettingsAccesses().isEmpty(), "a harness run opened the Run key");
 #endif
+    }
+
+    // A settings file Qt cannot read in full is copied aside before anything is written back
+    // over it: the next save would keep only what was read.
+    void anUnreadableSettingsFileIsKeptBeforeItIsWrittenOver()
+    {
+        const AuditRoot root;
+        QVERIFY(root.directory.isValid());
+        const QByteArray unreadable = "[general\ndisplayTimeZone=Asia/Shanghai\n[ui]\nscale=125\n";
+        {
+            QFile file(QDir(root.directory.path()).filePath(QStringLiteral("desktop.ini")));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(unreadable);
+        }
+        mr::AppSettings settings(QStringLiteral("unused.ini"), Flavour::Development);
+        QSignalSpy failed(&settings, &mr::AppSettings::saveFailed);
+        settings.setReleaseNotesSeenVersion(QStringLiteral("9.9.9"));
+        // The save itself reaches the disk; only the start-up read was incomplete.
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(mr::AppSettings(QStringLiteral("unused.ini"), Flavour::Development).releaseNotesSeenVersion(),
+                 QStringLiteral("9.9.9"));
+        const QStringList kept = QDir(root.directory.path())
+            .entryList({QStringLiteral("desktop.ini.unreadable-*")}, QDir::Files);
+        QCOMPARE(kept.size(), 1);
+        QFile copy(QDir(root.directory.path()).filePath(kept.constFirst()));
+        QVERIFY(copy.open(QIODevice::ReadOnly));
+        QCOMPARE(copy.readAll(), unreadable);
+    }
+
+    // A save that called sync() and still did not reach the disk says so.
+    void aSaveThatDoesNotReachTheDiskIsReported()
+    {
+        const AuditRoot root;
+        QVERIFY(root.directory.isValid());
+        const QString path = QDir(root.directory.path()).filePath(QStringLiteral("desktop.ini"));
+        mr::AppSettings settings(QStringLiteral("unused.ini"), Flavour::Development);
+        QSignalSpy failed(&settings, &mr::AppSettings::saveFailed);
+        settings.setReleaseNotesSeenVersion(QStringLiteral("9.9.8"));
+        QCOMPARE(failed.count(), 0);
+        QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner));
+        const auto writable = qScopeGuard([path] {
+            QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        });
+        settings.setReleaseNotesSeenVersion(QStringLiteral("9.9.9"));
+        QCOMPARE(failed.count(), 1);
+        // Said once while it lasts, and again for a later failure after a save got through.
+        settings.setReleaseNotesSeenVersion(QStringLiteral("9.9.10"));
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+        settings.setReleaseNotesSeenVersion(QStringLiteral("9.9.11"));
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner));
+        settings.setReleaseNotesSeenVersion(QStringLiteral("9.9.12"));
+        QCOMPARE(failed.count(), 2);
+    }
+
+    // A file that could not be read in full at start-up leaves QSettings reporting that
+    // for good; a save that cannot be written afterwards is still reported.
+    void aSaveThatFailsAfterAnUnreadableStartIsReported()
+    {
+        const AuditRoot root;
+        QVERIFY(root.directory.isValid());
+        const QString path = QDir(root.directory.path()).filePath(QStringLiteral("desktop.ini"));
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("[general\nscale=125\n");
+        }
+        mr::AppSettings settings(QStringLiteral("unused.ini"), Flavour::Development);
+        QSignalSpy failed(&settings, &mr::AppSettings::saveFailed);
+        settings.setReleaseNotesSeenVersion(QStringLiteral("9.9.8"));
+        QCOMPARE(failed.count(), 0);
+        QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner));
+        const auto writable = qScopeGuard([path] {
+            QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        });
+        settings.setReleaseNotesSeenVersion(QStringLiteral("9.9.9"));
+        QCOMPARE(failed.count(), 1);
     }
 };
 } // namespace

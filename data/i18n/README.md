@@ -30,13 +30,13 @@ data/i18n/
 
 | 文件 | 基准副本文件 | 副本 | 职业 | 随机任务 | 分类 | 资料片 |
 |---|---|---|---|---|---|---|
-| `game-names.2026-10-15.json` | `cn.2026-09-04.json` | 857 | 43 | 10 | 19 | 6 |
+| `game-names.2026-12-14.json` | `cn.2026-09-04.json` | 857 | 43 | 10 | 19 | 6 |
 
 其中繁体中文译名的构成：
 
 | 映射 | 繁中客户端原文 | OpenCC 转换 | 项目自定 |
 |---|---|---|---|
-| `duties` | 781 | 76 | 0 |
+| `duties` | 798 | 59 | 0 |
 | `jobs` | 42 | 1（43 驯兽师） | 0 |
 | `roulettes` | 10 | 0 | 0 |
 | `duty_categories` | 18 | 0 | 1（`其他`） |
@@ -49,7 +49,7 @@ data/i18n/
 ```jsonc
 {
   "schema_version": 1,
-  "data_version": "2026-10-15",            // 与文件名中的一段一致
+  "data_version": "2026-12-14",            // 与文件名中的一段一致
   "source_language": "zh-Hans",
   "languages": ["zh-TW", "en", "ja"],
   "updated_at_utc": "…",
@@ -64,14 +64,14 @@ data/i18n/
     },
     "datamining_tc": {
       "repository": "https://github.com/thewakingsands/ffxiv-datamining-tc",
-      "commit": "…", "client_version": "2026.09.14.0000.0000",
+      "commit": "…", "client_version": "2026.11.05.0000.0000",
       "requests": [{ "url": "…", "sha256": "…" }]
     },
     "datamining_cn": { "…": "…" },         // 仅 ExVersion.csv
     "zh_tw_fallback": { "method": "OpenCC", "config": "s2twp", "package": "opencc", "package_version": "1.4.2" },
     "base_files": { "duties": "data/duties/cn.2026-09-04.json", "jobs": "…", "roulettes": "…" },
-    "row_counts": { "duties": { "total": 857, "zh_tw_official": 781, "zh_tw_converted": 76 } },
-    "territory_checked": { "zh-TW": 781, "en": 857, "ja": 857 },
+    "row_counts": { "duties": { "total": 857, "zh_tw_official": 798, "zh_tw_converted": 59 } },
+    "territory_checked": { "zh-TW": 798, "en": 857, "ja": 857 },
     "territory_mismatches": { "zh-TW": [5, 13, 36, 235], "en": [], "ja": [] }
   },
   "duties":          { "4":  { "zh-TW": "天然要害沙斯塔夏溶洞", "en": "Sastasha", "ja": "天然要害 サスタシャ浸食洞" } },
@@ -79,7 +79,7 @@ data/i18n/
   "roulettes":       { "9":  { "zh-TW": "指導者", "en": "Mentor", "ja": "メンター" } },
   "duty_categories": { "四人迷宫": { "zh-TW": "迷宮挑戰", "en": "Dungeons", "ja": "ダンジョン" } },
   "expansions":      { "A Realm Reborn": { "zh-CN": "重生之境", "zh-TW": "新生艾奧傑亞", "en": "A Realm Reborn", "ja": "新生エオルゼア" } },
-  "zh-TW_converted": { "duties": [1011, 1028], "jobs": [43], "roulettes": [], "duty_categories": [], "expansions": [] },  // duties 为节选
+  "zh-TW_converted": { "duties": [1011, 1032], "jobs": [43], "roulettes": [], "duty_categories": [], "expansions": [] },  // duties 为节选
   "project_maintained": { "duty_categories": ["其他"] }
 }
 ```
@@ -102,7 +102,7 @@ data/i18n/
 | 语言 | 来源 | 版本 |
 |---|---|---|
 | `en` / `ja` | XIVAPI v2，`language=en` / `language=ja` | 固定为基准副本文件 `provenance.xivapi_game_version` 记录的版本（`284bb7f44b9c0976`，XIVAPI 标注为 `7.55x2`） |
-| `zh-TW` | thewakingsands/ffxiv-datamining-tc，繁體中文版客户端的 SaintCoinach 导出 | 提交 `1cf1f9fb735bad0748848dbd3f4de05721fe619a`，客户端版本 `2026.09.14.0000.0000` |
+| `zh-TW` | thewakingsands/ffxiv-datamining-tc，繁體中文版客户端的 SaintCoinach 导出 | 提交 `8adc04cbe4eb469017025a80d9a439451805523d`，客户端版本 `2026.11.05.0000.0000` |
 | `zh-CN`（仅 `expansions`） | thewakingsands/ffxiv-datamining-cn 的 `ExVersion.csv` | 提交 `2c6741cffe3cfe70f093c54c463791364e515d8d`，客户端版本 `2026.10.06.0000.0000` |
 
 英文、日文与繁中客户端的数据表共用同一套行号，各映射取自以下数据表与列：
@@ -153,7 +153,7 @@ FINAL FANTASY XIV 繁體中文版于 2025 年 12 月正式上市，其客户端�
 
 - 转换结果**不是官方译名**，也不保证与繁中客户端日后的正式译名一致。界面展示时应当能够区分，
   例如注明「译名由简体中文转换」。
-- 本版本中转换的 76 个副本均为繁中客户端 `2026.09.14.0000.0000` 尚未收录的较新内容
+- 本版本中转换的 59 个副本均为繁中客户端 `2026.11.05.0000.0000` 尚未收录的较新内容
   （`content_id` 1011 至 1118 之间），职业仅 43（驯兽师 → 馴獸師）一项。
 - 英文与日文**从不转换或推测**：基准文件中的任一编号在 XIVAPI 中缺少英文名或日文名时，生成器报错退出，不写出文件。
 - 繁中客户端更新后重新生成即可。转换条目会随之减少，`zh-TW_converted` 也会相应缩短。
@@ -166,7 +166,7 @@ FINAL FANTASY XIV 繁體中文版于 2025 年 12 月正式上市，其客户端�
 两者共用分类映射表与仓库边界检查。
 
 ```bash
-python tools/duty-data-generator/generate.py --game-names --version 2026-10-15
+python tools/duty-data-generator/generate.py --game-names --version 2026-12-14 --tc-ref 8adc04cbe4eb469017025a80d9a439451805523d --cn-ref 2c6741cffe3cfe70f093c54c463791364e515d8d
 python tools/duty-data-generator/generate.py --game-names --dry-run   # 抓取并统计，不写任何文件
 python tools/duty-data-generator/test_game_names.py                   # 离线单元测试（解析、合并、写出）
 python tools/duty-data-generator/test_generate_game_names.py          # 含抓取与命令行的离线测试

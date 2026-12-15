@@ -406,7 +406,7 @@ public static class SharedCalibrationIndex
         return null;
     }
 
-    private static bool HasDuplicateKey(JsonElement element)
+    internal static bool HasDuplicateKey(JsonElement element)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         return element.EnumerateObject().Any(property => !seen.Add(property.Name));

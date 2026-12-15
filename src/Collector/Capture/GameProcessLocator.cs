@@ -412,7 +412,7 @@ public sealed class GameProcessLocator
         {
             _installMemory.Remember(executablePath);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             // Remembering is an optimisation for the next launch, never a requirement of this one.
         }
@@ -435,7 +435,7 @@ public sealed class GameProcessLocator
         {
             remembered = _installMemory.Recall();
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             return GameProcessDetection.NotRunning;
         }
@@ -479,7 +479,7 @@ public sealed class GameProcessLocator
         {
             return _executableRegion(executablePath);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             return null;
         }
@@ -521,7 +521,7 @@ public sealed class GameProcessLocator
         {
             bind(executablePath);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             // Applied to this look all the same; the next one binds it.
         }
@@ -573,7 +573,7 @@ public sealed class GameProcessLocator
             var forced = _regionOverride();
             return forced?.Region is Region.Cn or Region.Global or Region.Tc ? forced : null;
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             // The override comes from the settings table, which can be busy or corrupt.
             // Losing it degrades to path detection; it must never break process discovery.
@@ -764,7 +764,7 @@ public sealed class WindowsGameProcessProvider : IGameProcessProvider
         {
             fromTable = readFromProcessTable();
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             // The table lookup is best effort; an answer it cannot give leaves the path unknown.
         }

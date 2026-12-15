@@ -13,10 +13,25 @@ ColumnLayout {
 
     /// objectName 前缀，用来区分三处。
     property string namePrefix: "update"
+    property bool showSecurityReminder: true
     readonly property string phase: Runtime.app.update.downloadPhase
 
     spacing: 6
-    visible: statusLine.text.length > 0 || mirrorLine.visible || problemLine.visible || browserButton.visible
+    visible: securityLine.text.length > 0 || statusLine.text.length > 0 || mirrorLine.visible || problemLine.visible || browserButton.visible
+
+    Text {
+        id: securityLine
+        objectName: area.namePrefix + "SecurityReminder"
+        Layout.fillWidth: true
+        visible: text.length > 0
+        textFormat: Text.PlainText
+        text: area.showSecurityReminder && Runtime.app.update.securityUpdate && !Runtime.app.update.dismissed
+              ? Runtime.app.update.headline : ""
+        color: Theme.orangeText
+        font.pixelSize: Theme.fs(12)
+        font.bold: true
+        wrapMode: Text.WordWrap
+    }
 
     StatBar {
         objectName: area.namePrefix + "DownloadProgress"

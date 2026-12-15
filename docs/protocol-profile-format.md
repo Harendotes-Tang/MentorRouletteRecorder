@@ -193,7 +193,7 @@ protocol-profiles/
 `offset` 是相对于**IPC 头之后的报文体**起始处的字节偏移
 （即 `DecodedMessage.Payload` 的起点）。
 
-`u64` 会被收窄到有符号 64 位。超出范围的值将导致整条消息被拒绝，而不是回绕。
+`u64` 会被收窄到有符号 64 位。超出范围的值不回绕，按超出约束处理：值字段计为 `E_FIELD_CONSTRAINT`，选择字段按不相关报文忽略（§3.4 的 `role`）。
 
 ### 3.3 长度规则
 
@@ -389,7 +389,7 @@ python tools/protocol-profile-validator/validate.py --stamp protocol-profiles/**
 
 `ProfileLoader.Validate` 依次执行，任一步失败就**整份拒绝**（不降级、不修补）：
 
-1. 文件可读、JSON 可解析；
+1. 文件可读、JSON 可解析，且同一对象中没有重复的键（`E_PROFILE_PARSE`，与 `validate.py`、分享码和索引的规则一致）；
 2. 满足 `protocol-profiles/profile.schema.json`；
 3. `profile_sha256` 等于规范化文档的哈希（§4）；
 4. 身份规则：`profile_id` = 文件名主干、`region` = 目录、`SYNTHETIC` 位置正确；
@@ -416,7 +416,7 @@ python tools/protocol-profile-validator/validate.py [--stamp] <file>...
 > **已知差异**：例如 `SYNTHETIC` 档案的位置检查。C# 侧只在目录名恰好是
 > `cn` / `global` / `tc` / `synthetic` 时执行该检查，Python 侧无条件执行。
 > 因此，放在**其他任意目录**中的 `SYNTHETIC` 档案会被 `validate.py` 拒绝，
-> 被 `--validate-profile` 接受。其余几处（重复的 JSON 键、UTF-8 BOM、非法 UTF-8 字节）与逐条比较见
+> 被 `--validate-profile` 接受。其余几处（UTF-8 BOM、非法 UTF-8 字节）与逐条比较见
 > [`../tools/protocol-profile-validator/README.md`](../tools/protocol-profile-validator/README.md)
 > 的「两份实现的已知差异」。仓库中的档案都位于规定目录下，两侧结论一致。
 > 此外，`calibration.finder_request.roulette_field` 的名称不是 `roulette_id` 时，`validate.py` 拒绝整份档案，

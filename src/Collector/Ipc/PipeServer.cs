@@ -141,6 +141,12 @@ public sealed class PipeServer : IAsyncDisposable
     /// before the process advertises readiness. The startup owner calls this once before
     /// <see cref="RunAsync"/>; the loop takes ownership, or <see cref="StopAsync"/> releases it
     /// when startup is cancelled or writing the startup announcement fails.
+    /// <para>
+    /// Created with <see cref="PipeOptions.FirstPipeInstance"/>: startup looked for a pipe of this
+    /// name just before, and one created since - by another account, or by a Collector started at
+    /// the same moment - is refused with <see cref="PipeNameTakenException"/> rather than joined as
+    /// one more instance of it (review 2026-12-14 item 54).
+    /// </para>
     /// </summary>
     internal void PrepareFirstInstance()
     {
@@ -151,7 +157,7 @@ public sealed class PipeServer : IAsyncDisposable
             throw new InvalidOperationException("The first pipe instance is already prepared.");
         }
 
-        _preparedStream = CreateStream();
+        _preparedStream = CreateInstance(_pipeName, CurrentUser(), _label, PipeOptions.FirstPipeInstance);
     }
 
     /// <summary>Number of connections accepted since start.</summary>
@@ -348,15 +354,22 @@ public sealed class PipeServer : IAsyncDisposable
         }
     }
 
-    private NamedPipeServerStream CreateStream()
+    private NamedPipeServerStream CreateStream() => CreatePipeInstance(_pipeName, CurrentUser(), _label);
+
+    private static SecurityIdentifier CurrentUser()
     {
         using var identity = WindowsIdentity.GetCurrent();
-        var user = identity.User
+        return identity.User
             ?? throw new CollectorException(
                 ErrorCodes.Internal, CollectorTexts.StartupPipeAclSidUnknown());
-
-        return CreatePipeInstance(_pipeName, user, _label);
     }
+
+    /// <summary>An instance of the pipe that may join the one this server created first (<see cref="CreateInstance"/>).</summary>
+    /// <param name="pipeName">Bare pipe name.</param>
+    /// <param name="user">The only identity granted access.</param>
+    /// <param name="label">The mandatory level, or null for none: the pipe of a Collector that is not elevated.</param>
+    private static NamedPipeServerStream CreatePipeInstance(string pipeName, SecurityIdentifier user, int? label) =>
+        CreateInstance(pipeName, user, label, PipeOptions.None);
 
     /// <summary>
     /// One instance of the pipe, granted to <paramref name="user"/> alone and, when <paramref name="label"/> is given,
@@ -368,14 +381,26 @@ public sealed class PipeServer : IAsyncDisposable
     /// <param name="pipeName">Bare pipe name.</param>
     /// <param name="user">The only identity granted access.</param>
     /// <param name="label">The mandatory level, or null for none: the pipe of a Collector that is not elevated.</param>
-    private static NamedPipeServerStream CreatePipeInstance(string pipeName, SecurityIdentifier user, int? label)
+    /// <param name="mustBeFirst">
+    /// <see cref="PipeOptions.FirstPipeInstance"/> for the instance that must create the pipe: then a pipe of this
+    /// name that already stands is refused with <see cref="PipeNameTakenException"/> instead of joined.
+    /// </param>
+    private static NamedPipeServerStream CreateInstance(
+        string pipeName, SecurityIdentifier user, int? label, PipeOptions mustBeFirst)
     {
         // Exactly one entry. No Everyone, no Authenticated Users, no NETWORK.
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
         if (label is not { } level)
         {
-            return Create(pipeName, security, additionalAccessRights: 0);
+            try
+            {
+                return Create(pipeName, security, additionalAccessRights: 0, mustBeFirst);
+            }
+            catch (UnauthorizedAccessException ex) when (mustBeFirst != PipeOptions.None)
+            {
+                throw new PipeNameTakenException(ex);
+            }
         }
 
         var shut = new PipeSecurity();
@@ -384,7 +409,11 @@ public sealed class PipeServer : IAsyncDisposable
         var first = true;
         try
         {
-            stream = Create(pipeName, shut, PipeAccessRights.ChangePermissions | PipeAccessRights.TakeOwnership);
+            stream = Create(pipeName, shut, PipeAccessRights.ChangePermissions | PipeAccessRights.TakeOwnership, mustBeFirst);
+        }
+        catch (UnauthorizedAccessException ex) when (mustBeFirst != PipeOptions.None)
+        {
+            throw new PipeNameTakenException(ex);
         }
         catch (UnauthorizedAccessException)
         {
@@ -412,13 +441,22 @@ public sealed class PipeServer : IAsyncDisposable
         }
     }
 
-    private static NamedPipeServerStream Create(string pipeName, PipeSecurity security, PipeAccessRights additionalAccessRights) =>
+    /// <summary>
+    /// The first instance found a pipe of this name already standing: someone created it after startup looked for one.
+    /// An <see cref="IOException"/>, so an owner that does not look for it still refuses to start.
+    /// </summary>
+    /// <param name="inner">The refusal Windows gave.</param>
+    internal sealed class PipeNameTakenException(Exception inner)
+        : IOException("a pipe of this name was created by someone else after startup checked for one", inner);
+
+    private static NamedPipeServerStream Create(
+        string pipeName, PipeSecurity security, PipeAccessRights additionalAccessRights, PipeOptions mustBeFirst = PipeOptions.None) =>
         NamedPipeServerStreamAcl.Create(
             pipeName,
             PipeDirection.InOut,
             MaxConcurrentConnections,
             PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.WriteThrough,
+            PipeOptions.Asynchronous | PipeOptions.WriteThrough | mustBeFirst,
             inBufferSize: 64 * 1024,
             outBufferSize: 64 * 1024,
             security,

@@ -225,6 +225,45 @@ private slots:
         QVERIFY(!c.message().contains(QStringLiteral("ERR_BAD_REQUEST")));
         QVERIFY(!c.message().contains(QString::fromUtf8("无法识别")));
     }
+    void elevatedOodleRefusalsReachRecordingDiagnosticsAndCalibration_data() {
+        QTest::addColumn<QString>("key");
+        QTest::newRow("executable") << QStringLiteral("capture.oodle.elevated_executable_unrecognised");
+        QTest::newRow("library") << QStringLiteral("capture.oodle.elevated_library_refused");
+        QTest::newRow("folder") << QStringLiteral("capture.oodle.elevated_folder_unsafe");
+    }
+    void elevatedOodleRefusalsReachRecordingDiagnosticsAndCalibration() {
+        QFETCH(QString, key);
+        const auto ref = mrtest::textRef(key.toLatin1().constData());
+        RecordingBackend b;
+        b.capture["state"] = "FAILED";
+        b.capture["last_error_code"] = "ERR_INTERNAL";
+        b.capture["last_error_text"] = mr::collector_text::chinese(ref);
+        b.capture["last_error_ref"] = QJsonObject::fromVariantMap(ref);
+        mrtest::MarkedLanguage language;
+        mr::AutomaticRecordingController c(&b);
+        c.refresh();
+        const auto sentence = mr::collector_text::render(ref, QString());
+        QVERIFY(sentence.contains(QStringLiteral("普通权限")));
+        QVERIFY(c.blocked());
+        QVERIFY(c.message().contains(sentence));
+        // CaptureChainModel calls this same invokable for the diagnostic summary.
+        QCOMPARE(c.collectorErrorSentence(b.capture.toVariantMap(), QStringLiteral("ERR_INTERNAL")), sentence);
+        b.capture["profile_status"] = "UNSUPPORTED_BUILD";
+        b.capture["calibration"] = QJsonObject{{"state", "WAITING"}};
+        c.refresh();
+        QVERIFY(c.calibrating());
+        QVERIFY(c.message().contains(sentence));
+    }
+    void anUnknownInternalFaultDoesNotOverrideTheGenericSentence() {
+        RecordingBackend b;
+        b.capture["last_error_code"] = "ERR_INTERNAL";
+        b.capture["last_error_text"] = QStringLiteral("private detail");
+        b.capture["last_error_ref"] = QJsonObject{{"key", "capture.oodle.elevated_future_fault"}};
+        mr::AutomaticRecordingController c(&b);
+        c.refresh();
+        QVERIFY(c.blocked());
+        QVERIFY(!c.message().contains(QStringLiteral("private detail")));
+    }
     // A code this build words itself keeps that wording, whatever the Collector sent.
     void aKnownCaptureErrorKeepsThisBuildsWording() {
         RecordingBackend b; b.capture["last_error_code"] = "ERR_NPCAP_MISSING";

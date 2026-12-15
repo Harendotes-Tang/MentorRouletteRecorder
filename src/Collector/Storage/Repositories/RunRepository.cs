@@ -301,7 +301,7 @@ public sealed class RunRepository
         foreach (var target in targets)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            id.Value = target.RunId;
+            id.Value = _database.StoredRunId(target.RunId);
             command.ExecuteNonQuery();
         }
     }
@@ -449,7 +449,7 @@ public sealed class RunRepository
     }
 
     /// <summary>
-    /// Finds the runs another capture session left <em>open</em>, for crash recovery
+    /// Lists only the ids of runs another capture session left <em>open</em>, for crash recovery
     /// (docs/state-machine.md section 3.9): automatic runs that never reached an end time,
     /// recorded under a session other than <paramref name="currentSessionId"/>.
     ///
@@ -464,7 +464,7 @@ public sealed class RunRepository
     /// </summary>
     /// <param name="currentSessionId">Session this process just opened; null matches nothing.</param>
     /// <param name="transaction">Enclosing transaction.</param>
-    public IReadOnlyList<MentorRun> FindOpenRunsFromOtherSessions(
+    public IReadOnlyList<string> FindOpenRunIdsFromOtherSessions(
         string? currentSessionId,
         SqliteTransaction transaction)
     {
@@ -473,7 +473,7 @@ public sealed class RunRepository
         using var command = _database.CreateCommand();
         command.Transaction = transaction;
         command.CommandText =
-            $"SELECT {Columns} FROM mentor_runs " +
+            "SELECT run_id FROM mentor_runs " +
             "WHERE soft_deleted = 0 AND result = 'UNKNOWN' AND ended_at_utc IS NULL " +
             "AND capture_session_id IS NOT NULL " +
             "AND NOT " + RunFilterSql.ImportedHistoryPredicate + " " +
@@ -481,17 +481,14 @@ public sealed class RunRepository
             "ORDER BY created_at_utc ASC;";
         command.Parameters.AddWithValue("$current", (object?)currentSessionId ?? DBNull.Value);
 
-        var runs = new List<MentorRun>();
-        using (var reader = command.ExecuteReader())
+        // Reading timestamps and attaching related records must happen inside each run's savepoint.
+        var ids = new List<string>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
         {
-            while (reader.Read())
-            {
-                runs.Add(Read(reader));
-            }
+            ids.Add(reader.GetString(0));
         }
-
-        AttachAll(runs, transaction);
-        return runs;
+        return ids;
     }
 
     /// <summary>
@@ -595,6 +592,7 @@ public sealed class RunRepository
         Reflection = _reflections.Get(run.RunId, transaction),
         ImportMetadata = _imports.Get(run.RunId, transaction),
         ReviewConfirmed = _revisions.FindReviewConfirmed([run.RunId], transaction).Contains(run.RunId),
+        CreatedByImport = _revisions.FindCreatedByImport([run.RunId], transaction).Contains(run.RunId),
     };
 
     /// <summary>Hydrates a whole page in one extra query rather than one per row.</summary>
@@ -611,12 +609,17 @@ public sealed class RunRepository
         var reflections = _reflections.GetMany(ids, transaction);
         var imports = _imports.GetMany(ids, transaction);
         var confirmed = _revisions.FindReviewConfirmed(ids, transaction);
+        var createdByImport = _revisions.FindCreatedByImport(ids, transaction);
 
         for (var i = 0; i < runs.Count; i++)
         {
             if (confirmed.Contains(runs[i].RunId))
             {
                 runs[i] = runs[i] with { ReviewConfirmed = true };
+            }
+            if (createdByImport.Contains(runs[i].RunId))
+            {
+                runs[i] = runs[i] with { CreatedByImport = true };
             }
             if (reflections.TryGetValue(runs[i].RunId, out var reflection))
             {

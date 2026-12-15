@@ -3204,10 +3204,7 @@ QJsonObject MockBackend::previewRunImport(const QJsonObject &payload, QString *e
     if (!payload.value(QStringLiteral("source_kind")).isString())
         return refuse("ipc.field.missing", {{QStringLiteral("field"), QStringLiteral("source_kind")}});
     const QString kind = payload.value(QStringLiteral("source_kind")).toString().toUpper();
-    static const QStringList kinds{QStringLiteral("CSV"), QStringLiteral("XLS"), QStringLiteral("XLSX"),
-                                   QStringLiteral("JSON"), QStringLiteral("BACKUP"), QStringLiteral("PASTE"),
-                                   QStringLiteral("SCREENSHOT"), QStringLiteral("ROWS")};
-    if (!kinds.contains(kind))
+    if (!RunImportSource::isKnownKind(kind))
         return refuse("import.preview.kind_unsupported");
     const QJsonValue sourceName = payload.value(QStringLiteral("source_name")).isString()
         ? payload.value(QStringLiteral("source_name")) : QJsonValue(QJsonValue::Null);

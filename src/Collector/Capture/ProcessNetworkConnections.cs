@@ -220,7 +220,7 @@ public sealed class SystemProcessConnectionTable : IProcessTcpTable, IProcessNet
 
             return ProcessNetworkConnectionQuery.TruncatedBecause("table_growing");
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception exception) when (ExceptionFilter.Recoverable(exception))
         {
             // Query state and the exception's type leave this boundary; its message can contain
             // native or host data and does not.

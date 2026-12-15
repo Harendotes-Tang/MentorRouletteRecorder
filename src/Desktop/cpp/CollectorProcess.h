@@ -398,6 +398,11 @@ public Q_SLOTS:
     ///   5. taskkill without /F, then a 2 s grace and another tasklist.
     ///   6. taskkill /F, only if it is still there.
     ///
+    /// A tasklist that fails or runs past its deadline proves nothing about the
+    /// holder: it is asked once more, and if it still does not answer the attempt
+    /// is given up - given back if nothing was asked of the holder yet, otherwise
+    /// counted and reported as unknown.
+    ///
     /// No process handle is ever opened (docs/privacy-boundary.md section 4.2):
     /// the identity check and the termination both go through the system tools,
     /// and both are judged by exit code rather than by localised output.
@@ -448,10 +453,17 @@ private:
     void onVacantWatchTick();
     /// Grace is over and the holder is still there: list it and end it.
     void continueTakeover();
-    void onHolderListed(int exitCode, const QString &output);
+    void onHolderListed(const QString &output);
     void onPoliteKillFinished(int exitCode, const QString &output);
-    void onHolderRelisted(int exitCode, const QString &output);
+    void onHolderRelisted(const QString &output);
     void onForcedKillFinished(int exitCode, const QString &output);
+    /// tasklist for the holder; \a listed gets the output of an answer that exited 0.
+    /// An unanswered list is asked once more, then \ref abandonUncertainTakeover.
+    void listTakeoverHolder(void (CollectorProcess::*listed)(const QString &), bool askedAgain = false);
+    /// Nothing was established either way, and nothing is ended or started. Before the
+    /// polite taskkill the attempt is given back silently; after it, it stays counted and
+    /// \ref leaseTakeover says the holder's state is unknown.
+    void abandonUncertainTakeover();
     /// Clear the in-flight flags; the sequence is over.
     void finishTakeover();
     /// Cancel everything in flight - the holder answered, or we are quitting.
@@ -537,6 +549,9 @@ private:
     bool m_takeoverRequested = false;
     /// One \ref leaseTakeover per attempt.
     bool m_takeoverToasted = false;
+    /// The polite taskkill of the running attempt has been sent: an attempt given up
+    /// after it stays counted and is reported (abandonUncertainTakeover).
+    bool m_politeKillSent = false;
     /// "It only just started" has been said once; saying it on every attempt
     /// while a fresh holder settles in would be a toast every few seconds.
     bool m_freshHolderReported = false;

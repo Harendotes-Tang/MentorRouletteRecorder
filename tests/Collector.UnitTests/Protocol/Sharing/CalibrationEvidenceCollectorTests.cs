@@ -132,6 +132,7 @@ public sealed class CalibrationEvidenceCollectorTests
         Assert.Equal(SharedCheckOutcome.Started, pipeline.CheckSharedCalibrationNow());
         await Bed.Idle(pipeline);
         Assert.Equal(0, Assert.Single(bed.Store.LoadCandidates(Region.Cn, Bed.Build, Bed.TemplateSha)).QuarantineEpoch);
+        Assert.Equal(SharedImportOutcome.Applied, pipeline.ImportCalibrationCode(code.Code).Outcome);
 
         for (var hour = 0; hour < 3; hour++)
         {

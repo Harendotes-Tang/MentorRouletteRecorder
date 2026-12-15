@@ -480,6 +480,39 @@ public sealed class SharedCalibrationRecheckTests : IDisposable
         Assert.True(recorded.PendingReview);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DisablingBeforeADeferredWithdrawalDropsTheDownloadButStillAllowsPasting(bool disableDuringReload)
+    {
+        var code = _bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
+        var other = Bed.Encode(code.Payload with { ZoneOpcode = 60001 });
+        _bed.Publish(code);
+        var pipeline = await _bed.ReadyPipelineAsync();
+        var session = _bed.Start(pipeline);
+        var evening = Bed.Evening().ToArray();
+        await Bed.FeedAndSettleAsync(pipeline, session, Bed.Before(evening, 200_000));
+        Assert.Equal(RunState.EnteredDuty, pipeline.RunState);
+
+        _bed.PublishListed(new Bed.Listing(code, Revoked: true), new Bed.Listing(other));
+        Assert.Equal(SharedCheckOutcome.Started, pipeline.CheckSharedCalibrationNow());
+        await Bed.Idle(pipeline);
+        Assert.Equal(ProfileOrigin.Shared, pipeline.Current.Origin);
+        Assert.NotNull(_bed.Store.CodeText(Region.Cn, Bed.Build, other.Sha));
+        if (disableDuringReload)
+            _bed.BeforeReload = () => pipeline.ApplySharedCalibrationSetting(false);
+        else
+            pipeline.ApplySharedCalibrationSetting(false);
+        await Bed.FeedAndSettleAsync(pipeline, session, Bed.From(evening, 200_000));
+        _bed.BeforeReload = null;
+
+        Assert.False(File.Exists(_bed.SharedProfilePath));
+        Assert.True(Assert.Single(_bed.AllRuns()).PendingReview);
+        Assert.DoesNotContain(pipeline.CalibrationStatus().Shared.Candidates, candidate => candidate.CodeSha256 == other.Sha);
+        await Bed.StopAndSettleAsync(pipeline, session);
+        Assert.Equal(SharedImportOutcome.Applied, pipeline.ImportCalibrationCode(other.Code).Outcome);
+    }
+
     // ------------------------------------------------------------------ a code that outranks what is in force
 
     /// <summary>

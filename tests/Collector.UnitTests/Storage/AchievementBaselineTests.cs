@@ -123,6 +123,41 @@ public sealed class AchievementBaselineTests : IDisposable
         Assert.Equal(SettingsRepository.MaxBaselineAuditEntries, settings.ReadBaselineAudit(region: Region.Tc).Count);
     }
 
+    /// <summary>
+    /// Review 2026-12-14 item 51. A stored history this version cannot read is not overwritten by the next change: the
+    /// new history starts afresh, the damaged text is kept beside it, and both go when the profile is deleted.
+    /// </summary>
+    [Fact]
+    public void AnUnreadableHistoryIsKeptRatherThanOverwrittenByTheNextChange()
+    {
+        const string damaged = "[{\"audit_event_id\":\"earlier\",";
+        var settings = _database.Settings();
+        var mutations = _database.Mutations();
+        var profileId = _database.CurrentProfile();
+        var key = SettingsRepository.BaselineHistoryKey + ".profile." + profileId;
+        settings.SetSetting(key, damaged);
+
+        var result = mutations.UpdateAchievementBaseline(
+            new UpdateAchievementBaselineCommand(NewId(), 2000, 1200, Entered, "国服进度"));
+
+        Assert.Equal(result.AuditEventId, Assert.Single(settings.ReadBaselineAudit()).AuditEventId);
+        var kept = Assert.Single(KeysStartingWith(key + ".unreadable."));
+        Assert.Equal(damaged, JsonNode.Parse(settings.GetSetting(kept)!)!.GetValue<string>());
+        _database.Database.RunInTransaction(tx => settings.DeleteBaselineAudit(profileId, tx));
+        Assert.Empty(KeysStartingWith(key));
+    }
+
+    private List<string> KeysStartingWith(string prefix)
+    {
+        using var command = _database.Database.CreateCommand();
+        command.CommandText = "SELECT key FROM application_settings WHERE substr(key, 1, length($prefix)) = $prefix;";
+        command.Parameters.AddWithValue("$prefix", prefix);
+        using var reader = command.ExecuteReader();
+        var keys = new List<string>();
+        while (reader.Read()) keys.Add(reader.GetString(0));
+        return keys;
+    }
+
     [Fact]
     public void LegacyMutationSnapshotWithoutRegionStillReplaysAsCn()
     {

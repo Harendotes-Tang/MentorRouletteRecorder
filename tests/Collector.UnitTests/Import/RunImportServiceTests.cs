@@ -411,6 +411,30 @@ public sealed class RunImportServiceTests
         new StatisticsRepository(fixture.Database, fixture.Settings(), clock: fixture.Clock).GetDashboard();
 
     [Fact]
+    public void AmbiguousLegacyUuidConflictsOnlyItsOwnRowWithoutNamingEitherRecord()
+    {
+        using var fixture = new TestDatabase();
+        const string lower = "abcdef01-2345-4678-9abc-0123456789ab";
+        var upper = lower.ToUpperInvariant();
+        fixture.InsertRuns(TestDatabase.Run(lower), TestDatabase.Run(upper));
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var preview = service.PreviewSource("JSON", rows: new JsonArray(
+            Wire.Run(TestDatabase.Run(upper)), CompletedRun(3)));
+
+        Assert.Equal("conflict", Status(preview));
+        Assert.Null(Row(preview)["matching_run_id"]);
+        Assert.False(Row(preview)["can_import"]!.GetValue<bool>());
+        Assert.Equal("new", Status(preview, 1));
+        var result = CommitAll(service, preview);
+        Assert.Equal(1, result["conflict_count"]!.GetValue<int>());
+        Assert.Equal("conflict", Status(result));
+        Assert.Null(Row(result)["run_id"]);
+        Assert.Equal("imported", Status(result, 1));
+        Assert.Equal(1, result["imported_count"]!.GetValue<int>());
+        Assert.Equal(3, fixture.Count("mentor_runs"));
+    }
+
+    [Fact]
     public void RecheckAtCommitPreservesLocalUuidConflictAndImportsOtherSelectedRows()
     {
         using var fixture = new TestDatabase();

@@ -275,8 +275,9 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
                 continue;
             }
 
-            var value = ReadScalar(payload, field);
-            if (!field.Constraints.IsSatisfiedBy(value))
+            // A u64 the signed domain cannot hold is outside every constraint the profile can declare
+            // (review 2026-12-14, item 45): refused, or ignored for a selector, like any other miss.
+            if (!TryReadScalar(payload, field, out var value) || !field.Constraints.IsSatisfiedBy(value))
             {
                 if (field.Role == ProfileFieldRole.Selector)
                 {
@@ -360,11 +361,19 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
         return null;
     }
 
-    private static long ReadScalar(ReadOnlySpan<byte> payload, ProfileField field)
+    /// <summary>Reads a scalar field; false when it is a u64 beyond the signed 64-bit domain the rest of the system uses.</summary>
+    private static bool TryReadScalar(ReadOnlySpan<byte> payload, ProfileField field, out long value)
     {
         var slice = payload.Slice(field.Offset, field.Size);
         var little = field.Endian == ProfileEndian.Little;
-        return field.Type switch
+        if (field.Type == ProfileFieldType.U64)
+        {
+            var wide = little ? BinaryPrimitives.ReadUInt64LittleEndian(slice) : BinaryPrimitives.ReadUInt64BigEndian(slice);
+            value = wide <= long.MaxValue ? (long)wide : 0L;
+            return wide <= long.MaxValue;
+        }
+
+        value = field.Type switch
         {
             ProfileFieldType.U8 => slice[0],
             ProfileFieldType.U16 => little
@@ -376,13 +385,9 @@ public sealed class ProfileMessageParser : IDecodedMessageSink, IParserStats
             ProfileFieldType.I32 => little
                 ? BinaryPrimitives.ReadInt32LittleEndian(slice)
                 : BinaryPrimitives.ReadInt32BigEndian(slice),
-            // A u64 is narrowed to the signed 64-bit domain the rest of the system uses. A
-            // value that does not survive that is refused rather than silently wrapped.
-            ProfileFieldType.U64 => checked((long)(little
-                ? BinaryPrimitives.ReadUInt64LittleEndian(slice)
-                : BinaryPrimitives.ReadUInt64BigEndian(slice))),
             _ => 0L,
         };
+        return true;
     }
 
     private static SemanticEvent? Build(

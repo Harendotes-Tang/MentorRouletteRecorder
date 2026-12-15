@@ -271,7 +271,13 @@ public sealed class LocalProfileWithdrawalTests : IDisposable
         Assert.NotEqual(ProfileStatus.Verified, pipeline.Current.Status);
         Assert.Equal(RunState.Idle, pipeline.RunState);
         Assert.True(File.Exists(_bed.LocalProfilePath));
+        Assert.True(pipeline.CalibrationArmed);
         pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
+
+        // Review 2026-12-14, item 41: with no catalogue to re-read, the selector the pipeline started with is still
+        // the one in force, and it still lists the file. The next selection must not hand the withdrawn profile back.
+        Assert.NotEqual(ProfileStatus.Verified, pipeline.Refresh(Bed.Game()).Status);
+        Assert.NotEqual(ProfileOrigin.Local, pipeline.Current.Origin);
     }
 
     /// <summary>

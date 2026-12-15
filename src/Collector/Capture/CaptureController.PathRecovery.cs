@@ -29,7 +29,7 @@ public sealed partial class CaptureController
             _networkChangeSubscription = _services.SubscribeNetworkChanges is { } subscribe
                 ? subscribe(invalidate) : new NetworkChangeSubscription(invalidate);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             // Listening is an optimization. Periodic rediscovery still works; no native
             // exception, adapter identity or address belongs in this diagnostic event.
@@ -226,7 +226,7 @@ public sealed partial class CaptureController
         var pathStatus = ReadPathStatus(source);
         try
         {
-            var adapters = _services.Adapters.List(game.ProcessId, ReadSettingString(AdapterSetting),
+            var adapters = _services.Adapters.List(game.ProcessId, _settingValues.String(AdapterSetting),
                 out inventoryKnown);
             // Missing addresses can mean an individual IP-properties query failed. Only
             // an absent or down interface confirms that an old reader lost its binding.
@@ -252,7 +252,7 @@ public sealed partial class CaptureController
             closedCarrierIds = (carrierIds ?? Array.Empty<string>())
                 .Where(identity => closed.Contains(identity, StringComparer.OrdinalIgnoreCase)).ToArray();
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             // Failed discovery is unknown, never an empty topology that tears down a reader.
         }
@@ -441,7 +441,7 @@ public sealed partial class CaptureController
             // The closed-carrier watch keeps its own record of this inspection (re-review 2026-11-26, RA-1);
             // the rules below call it again for the same inspection, which changes nothing further.
             if (GameMovedOntoClosedCarrier(run, carriers, closedCarriers, ProcessUptimeMs)) return false;
-            if (readsGame && !titleScreen && carriers is not null && !carriers.Any(identity => Binding(current, identity) is not null &&
+            if (readsGame && !titleScreen && carriers is not null && !carriers.Any(identity => current.BindingFor(identity) is not null &&
                     !closedCarriers.Contains(identity, StringComparer.OrdinalIgnoreCase))) return false;
             running = current;
             added = extra;
@@ -452,7 +452,7 @@ public sealed partial class CaptureController
         {
             planned = source.ExtendPaths(added);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             _services.Logger.WriteError("capture", "capture_path_extension_failed", ex);
             planned = null;
@@ -475,7 +475,7 @@ public sealed partial class CaptureController
     private static int? SafePreexisting(ICaptureSource source)
     {
         try { return source.PreexistingTcpConnections; }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException) { return null; }
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex)) { return null; }
     }
 
     /// <summary>
@@ -487,12 +487,11 @@ public sealed partial class CaptureController
     private static IReadOnlyList<CaptureInterfaceBinding>? AddedPaths(CapturePathPlan running, CapturePathPlan next)
     {
         var kept = running.Bindings.All(binding =>
-            Binding(next, CapturePathPlan.NormalizeIdentity(binding.AdapterId)) is { } planned &&
-            planned.IsLoopback == binding.IsLoopback &&
-            planned.LocalAddresses.ToHashSet().SetEquals(binding.LocalAddresses));
+            next.BindingFor(CapturePathPlan.NormalizeIdentity(binding.AdapterId)) is { } planned &&
+            CapturePathPlan.PlannedAlike(planned, binding));
         if (!kept) return null;
         var added = next.Bindings
-            .Where(binding => Binding(running, CapturePathPlan.NormalizeIdentity(binding.AdapterId)) is null).ToArray();
+            .Where(binding => running.BindingFor(CapturePathPlan.NormalizeIdentity(binding.AdapterId)) is null).ToArray();
         return added.Length == 0 || added.Any(binding => binding.IsLoopback) ||
             running.Bindings.Count + added.Length > CapturePathPlan.MaxInterfaces ? null : added;
     }
@@ -520,9 +519,8 @@ public sealed partial class CaptureController
             : adapters.Where(IsGameCarrier).Select(adapter => CapturePathPlan.NormalizeIdentity(adapter.Id))
                 .Where(identity => !closed.Contains(identity, StringComparer.OrdinalIgnoreCase)).ToArray();
         return kept.Length > 0 && kept.All(identity =>
-            Binding(next, identity) is { } planned && Binding(running, identity) is { } current &&
-            planned.IsLoopback == current.IsLoopback &&
-            planned.LocalAddresses.ToHashSet().SetEquals(current.LocalAddresses));
+            next.BindingFor(identity) is { } planned && running.BindingFor(identity) is { } current &&
+            CapturePathPlan.PlannedAlike(planned, current));
     }
 
     /// <summary>
@@ -535,10 +533,6 @@ public sealed partial class CaptureController
     private static bool IsGameCarrier(CaptureAdapterView adapter) =>
         adapter.CarriesOwnGameTraffic && CapturePathPlan.IsUsable(adapter);
 
-    private static CaptureInterfaceBinding? Binding(CapturePathPlan plan, string identity) =>
-        plan.Bindings.FirstOrDefault(binding => string.Equals(
-            CapturePathPlan.NormalizeIdentity(binding.AdapterId), identity, StringComparison.OrdinalIgnoreCase));
-
     /// <summary>
     /// Whether a run is under way that a replacement would cut short. A hook that fails counts as
     /// yes: keeping a working reader costs less than closing a run the player is in.
@@ -550,7 +544,7 @@ public sealed partial class CaptureController
             return _services.RunUnderWay?.Invoke() ??
                 _services.RunState() is RunState.MentorMatched or RunState.EnteredDuty;
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             return true;
         }
@@ -559,7 +553,7 @@ public sealed partial class CaptureController
     private static CapturePathStatus ReadPathStatus(ICaptureSource? source)
     {
         try { return source?.PathStatus ?? CapturePathStatus.Unmeasured; }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             return CapturePathStatus.Unmeasured;
         }
@@ -594,18 +588,9 @@ public sealed partial class CaptureController
             if (_pathRecovery.State == PathRecoveryState.None) return true;
             if (_pathRecovery.State == PathRecoveryState.Recovering)
             {
-                // The discovery attempt already paid for the first replacement. Later
-                // failed factories/starts consume the same budget before invoking either.
-                if (_replacementStartPending)
-                {
-                    _replacementStartPending = false;
-                    _pathRecovery.Replaced(now);
-                    return true;
-                }
-                if (!_pathRecovery.AttemptDue(now) || !_pathRecovery.CanReplace(now)) return false;
-                _pathRecovery.Attempted(now);
-                _pathRecovery.Replaced(now);
-                return true;
+                // A validation can still take the lease during pre-flight. Only decide
+                // eligibility here; CommitRecoveryStart spends the attempt.
+                return _replacementStartPending || (_pathRecovery.AttemptDue(now) && _pathRecovery.CanReplace(now));
             }
             if (!_pathRecovery.ShouldInspect(now, Interlocked.Read(ref _networkChangeRevision))) return false;
             _pathRecovery.Inspected(now);
@@ -613,7 +598,7 @@ public sealed partial class CaptureController
             generation = _generation;
             cancellation = _recoveryCancellation;
         }
-        var adapters = _services.Adapters.List(game.ProcessId, ReadSettingString(AdapterSetting),
+        var adapters = _services.Adapters.List(game.ProcessId, _settingValues.String(AdapterSetting),
             out var inventoryKnown);
         var selected = adapters.FirstOrDefault(a => a.Recommended && CapturePathPlan.IsUsable(a));
         var next = selected is null ? null : CapturePathPlan.Create(adapters, selected, automatic: true);
@@ -634,9 +619,21 @@ public sealed partial class CaptureController
             _pathReopenPending = pathsReturned;
             _lastDiscoveredPlan = next;
             _pathRecovery.Begin(now, newPath: true);
-            _pathRecovery.Attempted(now);
-            _pathRecovery.Replaced(now);
             return true;
+        }
+    }
+
+    // Discovery paid for the first replacement before stopping the old source. A genuine
+    // pre-flight failure or an acquired lease consumes it, but a competing validation does not.
+    private void CommitRecoveryStart()
+    {
+        lock (_gate)
+        {
+            if (_pathRecovery.State != PathRecoveryState.Recovering) return;
+            var now = ProcessUptimeMs;
+            if (!_replacementStartPending) _pathRecovery.Attempted(now);
+            _replacementStartPending = false;
+            _pathRecovery.Replaced(now);
         }
     }
 
@@ -656,7 +653,7 @@ public sealed partial class CaptureController
             if (!FollowGameEnabled) return;
             var current = DetectGame(force: true);
             if (current.ProcessId != game.ProcessId || current.StartedAtUtc != game.StartedAtUtc) return;
-            StartOwned(null, null);
+            StartOwned(null, null, following: true);
         }
     }
 }

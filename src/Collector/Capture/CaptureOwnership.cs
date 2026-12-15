@@ -20,10 +20,18 @@ public sealed class CaptureOwnership
     public IDisposable Acquire()
     {
         if (Interlocked.CompareExchange(ref _owned, 1, 0) != 0)
-            throw CollectorException.BadRequest(CollectorTexts.CaptureOwnershipBusy());
+            throw Busy();
         Volatile.Write(ref _releasing, 0);
         return new Lease(this);
     }
+
+    /// <summary>Refuses as <see cref="Acquire"/> would while a lease is held, without taking one.</summary>
+    public void ThrowIfHeld()
+    {
+        if (IsHeld) throw Busy();
+    }
+
+    private static CollectorException Busy() => CollectorException.BadRequest(CollectorTexts.CaptureOwnershipBusy());
 
     /// <summary>Marks a lease this ownership handed out as kept only for a release still being retried.</summary>
     /// <param name="lease">A lease from <see cref="Acquire"/>; one already given back is ignored.</param>

@@ -24,7 +24,7 @@ public sealed partial class RunMutationService
         Func<string, IReadOnlyList<BatchRunTarget>>? loadSelection)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (!Guid.TryParseExact(command.RequestId, "D", out _))
+        if (!WireUuid.IsValid(command.RequestId))
             throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotUuid("request_id"), "request_id");
         if (command.Action is not ("soft_delete" or "restore" or "purge" or AssignProfileAction or MoveRegionAction))
             throw CollectorException.BadRequest(
@@ -126,7 +126,8 @@ public sealed partial class RunMutationService
     private MentorRun LoadBatchTarget(BatchRunTarget target, SqliteTransaction transaction)
     {
         _database.YieldToLiveCapture();
-        var run = Load(target.RunId, transaction);
+        // Selection digests and batch receipts use lowercase UUIDs. Resolve only after validation.
+        var run = Load(_database.StoredRunId(target.RunId), transaction);
         RequireRevision(run, target.ExpectedRevision);
         return run;
     }

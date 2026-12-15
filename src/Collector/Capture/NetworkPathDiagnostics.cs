@@ -142,7 +142,7 @@ public sealed class NetworkPathInspector
                 Freeze(tables.IPv4, AddressFamily.InterNetwork),
                 Freeze(tables.IPv6, AddressFamily.InterNetworkV6));
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception exception) when (ExceptionFilter.Recoverable(exception))
         {
             return new ProcessNetworkConnectionTables(
                 ProcessNetworkConnectionQuery.FailedBecause("provider_exception"),
@@ -207,7 +207,7 @@ public sealed class NetworkPathInspector
                     .Select(CopyAddress).ToArray(),
             }).ToArray(), NetworkQueryStatus.Success);
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception exception) when (ExceptionFilter.Recoverable(exception))
         {
             return (Array.Empty<AdapterInfo>(), NetworkQueryStatus.Failed);
         }

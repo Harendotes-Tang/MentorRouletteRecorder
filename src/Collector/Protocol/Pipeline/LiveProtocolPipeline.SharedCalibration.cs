@@ -37,6 +37,16 @@ public sealed partial class LiveProtocolPipeline
         }
     }
 
+    /// <summary>Back up and reset this damaged build only, while the same capture session owns the confirmation.</summary>
+    internal SharedCheckAnswer RecoverSharedState(Region region, string build, string token)
+    {
+        lock (_gate)
+        {
+            RefuseWhileARunIsUnderWay();
+            return _shared.RecoverState(region, build, token);
+        }
+    }
+
     /// <summary>
     /// 导入校准码: decodes a pasted code, checks it against the running region, build and template, and
     /// verifies it exactly like a downloaded one. No network; not gated by the setting.
@@ -119,6 +129,13 @@ public sealed partial class LiveProtocolPipeline
         {
             _shared.SetEnabled(enabled);
         }
+    }
+
+    /// <summary>Do not let a blocked parser consume the host's exit deadline before capture can drain.</summary>
+    internal Task StopSharedCalibrationAsync()
+    {
+        _shared.RequestStop();
+        return Task.Run(StopSharedCalibration);
     }
 
     /// <summary>The service is stopping: cancel any download and claim nothing more.</summary>
@@ -310,8 +327,12 @@ public sealed partial class LiveProtocolPipeline
     bool ISharedCalibrationHost.HasFinishedSharedRun(string profileId, DateTimeOffset? sinceUtc) => HasFinishedRun(profileId, sinceUtc);
 
     /// <inheritdoc />
-    bool ISharedCalibrationHost.SharedRunInFlight() =>
-        _processor is { } processor && processor.Machine.State is RunState.MentorMatched or RunState.EnteredDuty;
+    /// <remarks>A queue request the machine has parked is a run under way too (review 2026-12-14, item 40).</remarks>
+    bool ISharedCalibrationHost.SharedRunInFlight() => _processor is { } processor && RunUnderWay(processor);
+
+    /// <inheritdoc />
+    void ISharedCalibrationHost.SharedStateRebuilt(string evidenceFile) =>
+        RaiseCalibrationFault("shared_state_rebuilt", evidenceFile, null);
 
     void ISharedCalibrationHost.SharedCalibrationChanged()
     {
@@ -369,12 +390,15 @@ public sealed partial class LiveProtocolPipeline
         // Every code of the build records under this one profile id, so what this binding records is told apart by
         // creation time: from the first entry its staging hands over, else from now (audit 2026-10-03, OE-2/OE-4).
         var recordsFrom = _clock.UtcNow - SharedBindResult.ClockAllowance;
-        if (swapNow)
+        if (swapNow && SwapParser(profile))
         {
-            outcome = SwapParser(profile) ? SharedBindOutcome.Bound : SharedBindOutcome.Selected;
+            outcome = SharedBindOutcome.Bound;
         }
         else if (recordingNow)
         {
+            // Held by a run, or a swap that failed just now (the session row, a latched storage failure): the profile
+            // is selected either way, so the swap is owed and retried between runs, as SettleOwedSharedSwap and
+            // RebindConfirmed keep theirs (review 2026-12-14, item 5).
             _sharedSwapOwed = profile.ProfileId;
         }
         else if (bindNow && _sessionId is { } sessionId && TryUpdateSessionProfile(sessionId, profile.ProfileId, ProfileStatus.Verified))

@@ -97,6 +97,32 @@ foreach ($name in $parentBefore.Keys) {{
                     if index:
                         self.assertEqual("offscreen", environment["QT_QPA_PLATFORM"])
 
+    def test_output_in_an_error_message_keeps_its_head_and_tail_within_a_bound(self):
+        # Review 2026-12-14 (follow-up to item 57): package.ps1 quoted whole process output,
+        # up to 32 MiB per stream, in its exception messages.
+        shell = shutil.which("pwsh")
+        self.assertIsNotNone(shell, "PowerShell 7 (pwsh) is required to test Windows packaging")
+        script = (
+            "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n"
+            f". {ps_literal(REPO / 'scripts/package-runtime.ps1')}\n"
+            "$long = 'HEAD' + ('x' * 100000) + 'TAIL'\n"
+            "@((Format-ProcessOutputExcerpt \"  short`n\"), (Format-ProcessOutputExcerpt $null),\n"
+            "  (Format-ProcessOutputExcerpt $long), (Format-ProcessOutputExcerpt $long -MaxChars 100)) |\n"
+            "    ConvertTo-Json -Compress\n")
+        with tempfile.TemporaryDirectory(prefix="mr package excerpt ") as directory:
+            probe = Path(directory) / "probe.ps1"
+            probe.write_text(script, encoding="utf-8-sig")
+            run = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-File", str(probe)],
+                                 capture_output=True, timeout=45, check=False)
+        self.assertEqual(0, run.returncode, run.stderr.decode(errors="replace"))
+        short, empty, default, narrow = json.loads(run.stdout)
+        self.assertEqual(("short", ""), (short, empty))
+        for excerpt, bound in ((default, 4000), (narrow, 100)):
+            with self.subTest(bound=bound):
+                self.assertTrue(excerpt.startswith("HEAD") and excerpt.endswith("TAIL"))
+                self.assertIn(str(100008 - bound), excerpt)
+                self.assertLess(len(excerpt), bound + 40)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

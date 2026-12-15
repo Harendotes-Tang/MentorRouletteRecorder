@@ -1,0 +1,13 @@
+# Append one decision per release, including prereleases, in publication order.
+# <full version from Directory.Build.props> <ALL or one/two of CN,TC,GLOBAL> <NORMAL or SECURITY>
+# Use commas without spaces between regions. SECURITY always requires ALL.
+# Prereleases do not advance stable targets. Keep prior decisions; sync local
+# vX.Y.Z tags and verify public availability before carrying targets forward.
+# Append UNPUBLISHED to a cancelled, untagged stable build or WITHDRAWN to
+# a withdrawn release, even if the tag remains. Neither is a download target.
+# Replace each withdrawn target with a newer release covering that region.
+# A withdrawn ALL release needs a newer ALL release, SECURITY needs ALL SECURITY.
+#
+# Last legacy release. The first stable release AFTER this line must also target ALL
+# so every region can upgrade to a client that understands update_policy.
+1.10.1 ALL NORMAL

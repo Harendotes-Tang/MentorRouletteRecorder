@@ -829,6 +829,8 @@ class InstallDirectoryAclRunTests(unittest.TestCase):
             self.assertTrue([r for r in self.acl(path)["rules"]
                              if r["sid"] == "S-1-1-0" and not r["inherited"]], path.name)
 
+        outside = self.outside / "elsewhere.txt"
+        before = self.descriptor(outside)
         self.protect_app_like_setup()
 
         # Mirror ProtectTopLevelFiles: every top-level FILE, directories skipped (so the
@@ -866,8 +868,8 @@ class InstallDirectoryAclRunTests(unittest.TestCase):
         self.assertTrue([r for r in images
                          if r["sid"] == USERS and not r["inherited"] and r["rights"] & 0x2])
         # The junction's target outside {app} was not touched.
-        outside = self.acl(self.outside / "elsewhere.txt")
-        self.assertFalse([r for r in outside["rules"] if r["sid"] == USERS])
+        # A pre-existing inherited Users grant is valid. Check owner, group and DACL together.
+        self.assertEqual(before, self.descriptor(outside))
 
     def test_the_link_count_probe_refuses_a_hard_link_to_a_file_elsewhere(self):
         # A name in {app} that is a hard link to a file outside it shares that file's security

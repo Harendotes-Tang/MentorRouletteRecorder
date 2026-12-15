@@ -18,6 +18,12 @@ internal sealed record HistorySelectionRow(string RunId, int Revision, bool Soft
 internal sealed class HistorySelectionStore(SqliteDatabase database) : IDisposable
 {
     internal const int MaxRetainedHandlesPerKind = 4;
+
+    /// <summary>
+    /// Most records one staged set may name. A set names distinct records of this history, so a real one never comes
+    /// near it; it bounds what an unreleased handle can hold, beside <see cref="MaxRetainedHandlesPerKind"/>.
+    /// </summary>
+    internal const int MaxStagedTargets = 100_000;
     private static readonly TimeSpan IdleLifetime = TimeSpan.FromMinutes(15);
     private readonly object _gate = new();
     private readonly Dictionary<string, Frozen> _frozen = new(StringComparer.Ordinal);
@@ -103,6 +109,8 @@ internal sealed class HistorySelectionStore(SqliteDatabase database) : IDisposab
 
             if (index != staged.Chunks.Count || staged.Sealed)
                 throw InvalidChunk();
+            if (staged.Targets.Count + runs.Count > MaxStagedTargets)
+                throw CollectorException.BadRequest(CollectorTexts.HistoryBatchIdsInvalid(MaxStagedTargets), "runs");
             string? previousId = staged.Targets.Count == 0 ? null : staged.Targets[^1].RunId;
             foreach (var target in runs)
             {

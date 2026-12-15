@@ -19,6 +19,122 @@ public sealed class SharedCalibrationRejectionTests : IDisposable
 
     public void Dispose() => _bed.Dispose();
 
+    [Theory]
+    [InlineData("{\"schema_version\":1}", true)]
+    [InlineData("{\"schema_version\":1,\"schema_version\":1}", false)]
+    [InlineData("{\"schema_version\":1,\"user_rejected_at\":null}", false)]
+    [InlineData("{\"schema_version\":1,\"user_rejected_at\":\"2026-01-01T00:00:00X\"}", false)]
+    [InlineData("{\"schema_version\":1,\"user_rejected_at\":\"bad\",\"user_rejected_at\":null}", false)]
+    public async Task AmbiguousOrNonUtf8StateKeepsTheColdStartOffline(string text, bool utf16)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_bed.StatePath)!);
+        File.WriteAllText(_bed.StatePath, text, utf16 ? System.Text.Encoding.Unicode : System.Text.Encoding.UTF8);
+        var pipeline = await _bed.ReadyPipelineAsync();
+        Assert.Empty(_bed.Transport.Requests);
+        Assert.NotNull(pipeline.CalibrationStatus().Shared.StateRecoveryToken);
+        Assert.Equal(CollectorTexts.SharingCheckStateUnreadable(), pipeline.CheckSharedCalibration().Text);
+        Assert.Empty(_bed.Transport.Requests);
+    }
+
+    [Fact]
+    public async Task AnInaccessibleStatePathIsNotAnAbsentFileOrARecoveryOffer()
+    {
+        Directory.CreateDirectory(_bed.StatePath);
+        var pipeline = await _bed.ReadyPipelineAsync();
+        Assert.Null(pipeline.CalibrationStatus().Shared.StateRecoveryToken);
+        Assert.Equal(CollectorTexts.SharingCheckStateUnreadable(), pipeline.CheckSharedCalibration().Text);
+        Assert.Empty(_bed.Transport.Requests);
+        Assert.True(Directory.Exists(_bed.StatePath));
+    }
+
+    [Fact]
+    public async Task ConfirmingACorruptStateBacksUpItsExactBytesAndStaysLocalUntilRediscovery()
+    {
+        var code = _bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
+        _bed.Publish(code);
+        Directory.CreateDirectory(Path.GetDirectoryName(_bed.StatePath)!);
+        byte[] damaged = [0xff, 0x00, 0x11, 0x7f];
+        File.WriteAllBytes(_bed.StatePath, damaged);
+        var pipeline = await _bed.ReadyPipelineAsync();
+        Assert.Equal(SharedCheckOutcome.NotNeeded, pipeline.CheckSharedCalibrationNow());
+        var token = Assert.IsType<string>(pipeline.CalibrationStatus().Shared.StateRecoveryToken);
+        Assert.True(SharedCalibrationIndex.IsSha256(token));
+        Assert.Empty(_bed.Transport.Requests);
+        Assert.Throws<CollectorException>(() => pipeline.RecoverSharedState(Region.Global, Bed.Build, token));
+        Assert.Throws<CollectorException>(() => pipeline.RecoverSharedState(Region.Cn, "another-build", token));
+        Assert.Equal(damaged, File.ReadAllBytes(_bed.StatePath));
+
+        var reported = new List<string?>();
+        pipeline.CalibrationFault += (name, reason, _) =>
+        {
+            if (name == "shared_state_rebuilt") reported.Add(reason);
+        };
+        Assert.Equal(SharedCheckOutcome.Reset, pipeline.RecoverSharedState(Region.Cn, Bed.Build, token).Outcome);
+        var preserved = Assert.Single(reported);
+        Assert.StartsWith(SharedCalibrationStore.StateFileName + SharedCalibrationStore.UnreadableSuffix, preserved);
+        Assert.Equal(damaged, File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(_bed.StatePath)!, preserved!)));
+        Assert.Null(pipeline.CalibrationStatus().Shared.StateRecoveryToken);
+        Assert.Throws<CollectorException>(() => pipeline.RecoverSharedState(Region.Cn, Bed.Build, token));
+        Assert.True(pipeline.CalibrationStatus().Shared.UserRejected);
+        Assert.True(_bed.Store.IsUserRejected(Region.Cn, Bed.Build));
+        Assert.Equal(SharedCheckOutcome.NotNeeded, pipeline.CheckSharedCalibrationNow());
+        var again = await _bed.ReadyPipelineAsync();
+        Assert.True(again.CalibrationStatus().Shared.UserRejected);
+        Assert.Empty(_bed.Transport.Requests);
+
+        // Explicitly clear the local-only choice with downloads still off. The missing
+        // revocations and quarantine flags are not a licence to use an old code.
+        again.ApplySharedCalibrationSetting(false);
+        again.DiscardCalibration();
+        await Bed.Idle(again);
+        Assert.False(_bed.Store.IsUserRejected(Region.Cn, Bed.Build));
+        Assert.Null(_bed.Store.IsRejected(Region.Cn, Bed.Build, Bed.TemplateSha, code.Sha));
+        Assert.Equal(SharedCalibrationSession.StateUnreadableReason, again.ImportCalibrationCode(code.Code).Reason);
+        Assert.Empty(_bed.Transport.Requests);
+        again.ApplySharedCalibrationSetting(true);
+        await Bed.Idle(again);
+        Assert.NotEmpty(_bed.Transport.Requests);
+        Assert.False(_bed.Store.IsRejected(Region.Cn, Bed.Build, Bed.TemplateSha, code.Sha));
+        Assert.Single(again.CalibrationStatus().Shared.Candidates);
+    }
+
+    [Fact]
+    public async Task ARecoveryCannotReplaceChangedHealthyOrLockedStateOrClaimAnIncompleteWrite()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_bed.StatePath)!);
+        File.WriteAllText(_bed.StatePath, "{");
+        var pipeline = await _bed.ReadyPipelineAsync();
+        var reports = 0;
+        pipeline.CalibrationFault += (name, _, _) =>
+        {
+            if (name == "shared_state_rebuilt") reports++;
+        };
+        var original = Assert.IsType<string>(pipeline.CalibrationStatus().Shared.StateRecoveryToken);
+        File.WriteAllText(_bed.StatePath, "[");
+        Assert.Throws<CollectorException>(() => pipeline.RecoverSharedState(Region.Cn, Bed.Build, original));
+        Assert.Equal("[", File.ReadAllText(_bed.StatePath));
+        using (_bed.HoldStateFile(FileShare.None))
+            Assert.Null(pipeline.CalibrationStatus().Shared.StateRecoveryToken);
+
+        var token = Assert.IsType<string>(pipeline.CalibrationStatus().Shared.StateRecoveryToken);
+        using (_bed.HoldStateFile(FileShare.Read))
+            Assert.Throws<CollectorException>(() => pipeline.RecoverSharedState(Region.Cn, Bed.Build, token));
+        Assert.Equal("[", File.ReadAllText(_bed.StatePath));
+        // The frozen clock causes a backup name collision, which must leave both files intact.
+        var backup = _bed.StatePath + SharedCalibrationStore.UnreadableSuffix +
+            _bed.Db.Clock.UtcNow.UtcDateTime.ToString("yyyyMMdd'T'HHmmssfff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        File.WriteAllText(backup, "previous backup");
+        Assert.Throws<CollectorException>(() => pipeline.RecoverSharedState(Region.Cn, Bed.Build, token));
+        Assert.Equal("[", File.ReadAllText(_bed.StatePath));
+        Assert.Equal("previous backup", File.ReadAllText(backup));
+        File.WriteAllText(_bed.StatePath, """{"schema_version":1}""");
+        Assert.Throws<CollectorException>(() => pipeline.RecoverSharedState(Region.Cn, Bed.Build, token));
+        Assert.Null(pipeline.CalibrationStatus().Shared.StateRecoveryToken);
+        Assert.False(_bed.Store.IsUserRejected(Region.Cn, Bed.Build));
+        Assert.Equal(0, reports);
+        Assert.Empty(_bed.Transport.Requests);
+    }
+
     [Fact]
     public void TheStoreKeepsTheUserRejectionApartFromContradictionsAndRediscoveringClearsBoth()
     {

@@ -364,7 +364,7 @@ public sealed class AdapterEnumerator
                 ? _tcpTable.GameTrafficLocalAddresses(processId)
                 : _tcpTable.LocalAddresses(processId);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             // Without the TCP table nothing is recommended -- the remembered adapter aside -- and
             // the user picks the adapter. Nothing here may take the process down or block a

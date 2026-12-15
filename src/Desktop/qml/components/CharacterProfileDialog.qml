@@ -31,6 +31,8 @@ MotionDialog {
     // This dialog's own request still unanswered; another window's change must
     // not close it.
     property bool waiting: false
+    // Cancelling stays available while the settings page verifies its database.
+    property bool submissionEnabled: true
     readonly property bool adding: dialog.profileId === 0
     readonly property bool registering: dialog.profileId > 0 && dialog.identityId > 0
     readonly property string saveAction: dialog.registering ? "register" : dialog.adding ? "create" : "rename"
@@ -76,6 +78,7 @@ MotionDialog {
     }
 
     function submit() {
+        if (!dialog.submissionEnabled || dialog.waiting) return
         const name = dialog.nameText.trim()
         if (name.length === 0 || name.length > dialog.maxNameLength) {
             dialog.errorText = qsTr("请填写角色名称，最多 %1 个字。").arg(dialog.maxNameLength)
@@ -295,7 +298,7 @@ MotionDialog {
                 variant: "primary"
                 text: dialog.registering && !dialog.namingOnly ? qsTr("确认绑定")
                     : dialog.adding ? qsTr("添加") : qsTr("保存")
-                enabled: !dialog.waiting
+                enabled: dialog.submissionEnabled && !dialog.waiting
                 busy: dialog.waiting
                 onClicked: dialog.submit()
             }

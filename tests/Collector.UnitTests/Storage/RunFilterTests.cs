@@ -34,6 +34,48 @@ public sealed class RunFilterTests
         Assert.Equal(4, runs.Query(RequestParsers.Filter(new PayloadReader(new JsonObject())), null, 1, 50).Total);
     }
 
+    /// <summary>
+    /// Review 2026-12-14, maintainability A. An import stored before the import source and metadata were kept is known
+    /// only by its first revision. The SQL rule and the run the repository reads must agree that it is imported history,
+    /// and therefore that it is not a capture still in flight.
+    /// </summary>
+    [Fact]
+    public void ARowKnownAsImportedOnlyByItsFirstRevisionReadsTheSameInSqlAndOnTheRun()
+    {
+        using var fixture = new TestDatabase();
+        var legacy = TestDatabase.Run(result: RunResult.Unknown, source: RunSource.AutoNetwork) with
+        {
+            EndedAtUtc = null, DurationMs = null, PendingReview = false,
+        };
+        var runs = new RunRepository(fixture.Database);
+        fixture.Database.RunInTransaction(tx =>
+        {
+            runs.Insert(legacy, tx);
+            new RunRevisionRepository(fixture.Database).Append(new RunRevision
+            {
+                RevisionId = Guid.NewGuid().ToString("D"), RunId = legacy.RunId, Revision = 1,
+                ChangedAtUtc = legacy.CreatedAtUtc, ChangeKind = ChangeKind.Import, Actor = RevisionActor.User,
+                Reason = "早期版本的导入", Changes = Array.Empty<RunFieldChange>(),
+            }, tx);
+        });
+
+        bool Sql(string predicate)
+        {
+            using var command = fixture.Database.CreateCommand();
+            command.CommandText = "SELECT " + predicate + " FROM mentor_runs WHERE run_id = $id;";
+            command.Parameters.AddWithValue("$id", legacy.RunId);
+            return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 0;
+        }
+
+        var read = runs.Get(legacy.RunId)!;
+        Assert.Equal(RunSource.AutoNetwork, read.Source);
+        Assert.Null(read.ImportMetadata);
+        Assert.True(Sql(RunFilterSql.ImportedHistoryPredicate));
+        Assert.True(read.IsImportedHistory);
+        Assert.False(Sql(RunFilterSql.InFlightPredicate));
+        Assert.False(Domain.Mutations.RunMutationRules.ReadsAsInFlight(read));
+    }
+
     [Theory]
     [InlineData("TW")]
     [InlineData("tc")]

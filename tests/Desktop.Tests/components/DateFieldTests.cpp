@@ -6,6 +6,7 @@
 #include "DesktopTestRunner.h"
 #include "TestFonts.h"
 #include "QmlComponentTestSupport.h"
+#include <QColor>
 #include <QDate>
 #include <QDir>
 #include <QGuiApplication>
@@ -328,6 +329,17 @@ void DateFieldTests::rangeSelectionAndCancellation()
     QVERIFY(!field->findChild<QObject *>(QStringLiteral("calendarMultiSelect")));
     // A one-day range closes the calendar too.
     QTRY_VERIFY(!field->property("calendarOpen").toBool());
+
+    // Typed the wrong way round, a range is not valid and reads red, as the history page's
+    // pair of dates does; the same day at both ends is (review 2026-12-14, #11).
+    QVERIFY(field->property("valid").toBool());
+    field->setProperty("startText", QStringLiteral("2026-09-20"));
+    field->setProperty("endText", QStringLiteral("2026-09-03"));
+    QVERIFY(!field->property("valid").toBool());
+    QCOMPARE(field->property("color").value<QColor>(),
+             field->findChild<QQuickItem *>(QStringLiteral("fromDateField"))->property("color").value<QColor>());
+    field->setProperty("endText", QStringLiteral("2026-09-20"));
+    QVERIFY(field->property("valid").toBool());
 }
 
 void DateFieldTests::recordAwareRangeDisablesEmptyDatesButSingleDateDoesNot()

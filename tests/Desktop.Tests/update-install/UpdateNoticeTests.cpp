@@ -895,14 +895,10 @@ private Q_SLOTS:
         QVERIFY(row->property("checked").toBool());
 
         QVERIFY(QMetaObject::invokeMethod(row, "toggled", Q_ARG(bool, false)));
-        // Debounced by AppController before it reaches the wire.
-        QTRY_VERIFY_WITH_TIMEOUT(
-            scene.backend->lastCaptureSettingsUpdate().contains(
-                QStringLiteral("update_check_enabled")),
-            3000);
-        QCOMPARE(scene.backend->lastCaptureSettingsUpdate()
-                     .value(QStringLiteral("update_check_enabled")),
-                 QJsonValue(false));
+        QCOMPARE(scene.backend->lastCaptureSettingsUpdate().value("update_check_enabled"), QJsonValue(false));
+        QVERIFY(!row->property("toggleEnabled").toBool());
+        QVERIFY(row->property("label").toString().contains(QStringLiteral("正在保存")));
+        QTRY_VERIFY(row->property("toggleEnabled").toBool());
         QTRY_VERIFY(!row->property("checked").toBool());
     }
 

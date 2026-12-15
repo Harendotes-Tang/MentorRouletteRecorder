@@ -234,6 +234,51 @@ public sealed class DutyNameResolutionTests
         }
     }
 
+    [Theory]
+    [InlineData("TC", false, false)]
+    [InlineData("TC", false, true)]
+    [InlineData("TC", true, false)]
+    [InlineData("TC", true, true)]
+    [InlineData("UNKNOWN", false, false)]
+    public void EarlierTraditionalImportsRetainTheirSourceIdentity(string region, bool explicitId, bool purged)
+    {
+        using var fixture = new TestDatabase();
+        const string source = "tc-upgrade";
+        var csv = explicitId ? "content_id,region\n1061,TC" : $"duty_name,region\n永恆黑暗殲滅戰,{region}";
+        var row = RunImportSourceParser.Parse("CSV", text: csv)[0];
+        var key = EarlierImports.RowKey(row);
+        row.Values["source_key"] = key;
+        var current = RunImportCandidateNormalizer.Normalize(row, "CSV", source, null, fixture.Clock.UtcNow).Run!;
+        Assert.Equal(1061, current.ContentId);
+        var old = current with
+        {
+            ContentId = explicitId ? 1061 : null, DutyName = explicitId ? null : current.DutyName,
+            DutySource = explicitId ? current.DutySource : null, TerritoryId = null, DutyCategory = null,
+        };
+        var fingerprint = EarlierImports.Fingerprint("CSV", source, key, old);
+        if (purged) EarlierImports.Tombstone(fixture, old.RunId, fingerprint);
+        else fixture.InsertImported(old with { ImportMetadata = old.ImportMetadata! with { SourceFingerprint = fingerprint } });
+
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var preview = service.PreviewSource("CSV", text: csv, sourceName: source);
+        var expected = purged ? "conflict" : "duplicate";
+        Assert.Equal(expected, Status(preview));
+        var candidate = Row(preview)["candidate"]!.DeepClone().AsObject();
+        var rechecked = service.PreviewSource("CSV", rows: new JsonArray(candidate), sourceName: source);
+        Assert.Equal(expected, Status(rechecked));
+        Assert.Equal(0, CommitAll(service, rechecked)["imported_count"]!.GetValue<int>());
+
+        var supplied = candidate.DeepClone().AsObject();
+        supplied["territory_id"] = 1295;
+        Assert.Equal("new", Status(service.PreviewSource("CSV", rows: new JsonArray(supplied), sourceName: source)));
+
+        // An explicit source fact must not acquire an inferred row's old fingerprint.
+        var changed = candidate.DeepClone().AsObject();
+        changed["content_id"] = 1061;
+        changed["duty_name"] = "永恆黑暗殲滅戰";
+        Assert.Equal("new", Status(service.PreviewSource("CSV", rows: new JsonArray(changed), sourceName: source)));
+    }
+
     public static IEnumerable<object[]> EarlierAsuraImports() =>
         from legacyKey in new[] { false, true }
         from oldJobAlias in new[] { false, true }
@@ -406,23 +451,27 @@ public sealed class DutyNameResolutionTests
     /// audited preference came later) and stored the row under the whole-file identity; a tester build before the
     /// preference stored it under the row's own key. The Desktop's second reading gives the row 国服. Under the whole-file
     /// identity it stays a duplicate, or a conflict once only its tombstone is left; under its own key it is offered as a
-    /// possible duplicate. Never new and ticked.
+    /// possible duplicate. The same holds for a TC name absent from the earlier catalogue.
     /// </summary>
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public void RegionlessAsuraRowsStayRecognisedWhenTheRecheckGivesThemARegion(bool wholeFile, bool purged)
+    [InlineData(true, false, "阿修罗歼灭战", 944, "CN")]
+    [InlineData(true, true, "阿修罗歼灭战", 944, "CN")]
+    [InlineData(false, false, "阿修罗歼灭战", 944, "CN")]
+    [InlineData(true, false, "永恆黑暗殲滅戰", 1061, "TC")]
+    [InlineData(true, true, "永恆黑暗殲滅戰", 1061, "TC")]
+    [InlineData(false, false, "永恆黑暗殲滅戰", 1061, "TC")]
+    public void RegionlessRowsStayRecognisedWhenTheRecheckGivesThemARegion(
+        bool wholeFile, bool purged, string name, int contentId, string region)
     {
         using var fixture = new TestDatabase();
-        const string csv = "duty_name,job_name,source_recorded_at\n阿修罗歼灭战,骑士,2026-10-01\n阿修罗歼灭战,骑士,2026-10-02\n";
+        var csv = $"duty_name,job_name,source_recorded_at\n{name},骑士,2026-10-01\n{name},骑士,2026-10-02\n";
         var parsed = RunImportSourceParser.Parse("CSV", text: csv);
         var wholeFileKey = EarlierImports.WholeFileKey(parsed);
         var earlier = new List<string>();
         foreach (var row in parsed)
         {
             var current = RunImportCandidateNormalizer.Normalize(row, "CSV", "synthetic-upgrade", null, fixture.Clock.UtcNow).Run!;
-            Assert.Equal(944, current.ContentId);
+            Assert.Equal(contentId, current.ContentId);
             Assert.Equal(Region.Unknown, current.Region);
             var old = current with { ContentId = null, TerritoryId = null, DutyCategory = null, DutySource = null };
             var fingerprint = EarlierImports.Fingerprint("CSV", "synthetic-upgrade",
@@ -438,7 +487,7 @@ public sealed class DutyNameResolutionTests
         var rechecked = service.PreviewSource("CSV", rows: new JsonArray(first["rows"]!.AsArray().Select(row =>
         {
             var candidate = row!["candidate"]!.DeepClone().AsObject();
-            candidate["region"] = "CN";
+            candidate["region"] = region;
             return (JsonNode)candidate;
         }).ToArray()), sourceName: "synthetic-upgrade");
 
@@ -446,7 +495,7 @@ public sealed class DutyNameResolutionTests
         for (var index = 0; index < 2; index++)
         {
             Assert.Equal(blocked, Status(first, index));
-            Assert.Equal("CN", Row(rechecked, index)["run"]!["region"]!.GetValue<string>());
+            Assert.Equal(region, Row(rechecked, index)["run"]!["region"]!.GetValue<string>());
             Assert.Equal(wholeFile ? blocked : "possible_duplicate", Status(rechecked, index));
             if (!purged)
                 Assert.Equal(earlier[index], Row(rechecked, index)["matching_run_id"]!.GetValue<string>());

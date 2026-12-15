@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Contracts.Errors;
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Events;
 using MentorRecorder.Collector.Domain.Mutations;
@@ -154,6 +155,31 @@ public sealed class ImportedRestartMaintenanceTests
         }
         fixture.Reopen();
         Assert.Equal(2, new RunRepository(fixture.Database).Get(imported.RunId)!.Revision);
+    }
+
+    [Fact]
+    public void AnUnreadableLegacyImportDoesNotPreventTheOtherImportFromBeingRestored()
+    {
+        using var fixture = new TestDatabase();
+        var (_, damaged) = Seed(fixture, RunResult.Completed, true, "none");
+        var (original, _) = Seed(fixture, RunResult.Completed, false, "none");
+        using (var command = fixture.Database.CreateCommand())
+        {
+            command.CommandText = "UPDATE mentor_runs SET updated_at_utc='bad' WHERE run_id=$id;";
+            command.Parameters.AddWithValue("$id", damaged.RunId);
+            command.ExecuteNonQuery();
+        }
+        fixture.Database.Dispose();
+        using var logs = new TempDirectory();
+        using var logger = new RotatingFileLogger(logs.Path, fixture.Clock);
+        using var host = CollectorHost.Open(fixture.Path, fixture.Clock, new CaptureServices(), logger);
+
+        Assert.Equal(RunResult.Completed, host.Runs.Get(original.RunId)!.Result);
+        Assert.Equal(RunSource.Import, host.Runs.Get(original.RunId)!.Source);
+        Assert.Null(host.Revisions.GetAt(damaged.RunId, damaged.Revision + 1, null));
+        Assert.Single(File.ReadAllLines(logger.CurrentPath), line =>
+            line.Contains("crash_recovery_run_failed", StringComparison.Ordinal)
+            && line.Contains(damaged.RunId, StringComparison.Ordinal));
     }
 
     [Fact]

@@ -34,6 +34,8 @@ try {
     $operation = Start-PackageVerificationProcess -StartInfo $info -TimeoutSeconds $timeout
     try { $result = $operation.Wait() }
     finally { $operation.Dispose() }
+    # Like Invoke-PackageVerificationProcess: cut output is a failure, reported without the output.
+    if ($result.OutputTruncated) { throw (Get-PackageOutputLimitMessage -Executable $info.FileName) }
     # External output is nested as strings, never emitted before this envelope.
     [Console]::Out.WriteLine(($result | ConvertTo-Json -Compress))
     exit 0

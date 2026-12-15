@@ -38,6 +38,9 @@ ColumnLayout {
     readonly property bool done: card.copy.done
     readonly property bool provisional: card.copy.provisional
     readonly property var shared: card.copy.shared
+    readonly property bool recoveryOnly: card.calibrationState === "IDLE" && !!card.shared
+                                         && card.shared.recoveryRevision !== 0
+    readonly property bool showLocalPanel: !card.sharedRecording && !card.recoveryOnly
     readonly property bool sharedInUse: card.copy.sharedInUse
     readonly property bool sharedRecording: card.copy.sharedRecording
     readonly property bool sharedAuditPending: card.copy.sharedAuditPending
@@ -115,7 +118,7 @@ ColumnLayout {
     // -- the headline, when the card stands alone ----------------------------
     ColumnLayout {
         Layout.fillWidth: true
-        visible: !card.headlineInHero && !card.recovering
+        visible: !card.recoveryOnly && !card.headlineInHero && !card.recovering
                  && !(card.inputBlocked && card.calibrationState === "OBSERVING")
         spacing: 4
 
@@ -161,14 +164,14 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.preferredWidth: row.twoColumns ? row.wideWidth : card.width
             Layout.alignment: Qt.AlignTop
-            visible: !card.sharedRecording || children.length > 1
+            visible: card.showLocalPanel || children.length > 1
             spacing: 12
 
             Card {
                 id: local
                 objectName: "calibrationLocalPanel"
                 // 共享档案记录时，本机校准只在后台观察，不向玩家摊开进度。
-                visible: !card.sharedRecording
+                visible: card.showLocalPanel
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
                 horizontalPadding: 20

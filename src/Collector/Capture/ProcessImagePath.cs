@@ -187,7 +187,7 @@ internal static class ProcessImagePath
         {
             return queryDosDevice(drive);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
         {
             return null;
         }

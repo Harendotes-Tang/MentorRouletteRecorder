@@ -135,7 +135,7 @@ public static class RequestParsers
 
         return new CreateManualRunCommand
         {
-            Region = reader.Has("region") ? reader.RequiredEnum<Region>("region") : Region.Unknown,
+            Region = reader.OptionalEnum<Region>("region") ?? Region.Unknown,
             ProfileId = reader.Long("profile_id", 1),
             RequestId = requestId,
             Reason = RequireReason(reader),
@@ -163,7 +163,7 @@ public static class RequestParsers
         ArgumentNullException.ThrowIfNull(reader);
 
         reader.RejectUnknown("run_id", "expected_revision", "reason", "changes");
-        var runId = reader.RequiredUuid("run_id");
+        var runId = reader.RequiredRunId();
         var expectedRevision = reader.RequiredInt("expected_revision", 1);
         var reason = RequireReason(reader);
         var changes = reader.Object("changes")
@@ -259,7 +259,7 @@ public static class RequestParsers
         reader.RejectUnknown("run_id", "expected_revision", "reason");
         return new RunReasonCommand(
             requestId,
-            reader.RequiredUuid("run_id"),
+            reader.RequiredRunId(),
             reader.RequiredInt("expected_revision", 1),
             RequireReason(reader));
     }
@@ -279,7 +279,7 @@ public static class RequestParsers
             reader.RequiredInt("baseline_completed_count", 0),
             reader.RequiredTimestamp("baseline_effective_at"),
             RequireReason(reader),
-            reader.Has("region") ? reader.RequiredEnum<Region>("region") : Region.Cn,
+            reader.OptionalEnum<Region>("region") ?? Region.Cn,
             reader.Long("profile_id", 1));
     }
 
@@ -313,7 +313,7 @@ public static class RequestParsers
         var command = new UpdateCharacterProfileCommand(
             requestId,
             RequiredProfileId(reader),
-            reader.Has("display_name") ? reader.RequiredString("display_name", 200) : null,
+            reader.OptionalString("display_name", 200),
             reader.Bool("make_current") ?? false,
             reader.Bool("forget_identities") ?? false);
         if (command.DisplayName is null && !command.MakeCurrent && !command.ForgetIdentities)
@@ -364,7 +364,7 @@ public static class RequestParsers
                 ? reader.Long("profile_id", 1)
                   ?? throw CollectorException.BadRequest(CollectorTexts.IdentityProfileRequired(), "payload.profile_id")
                 : null,
-            reader.Has("display_name") ? reader.RequiredString("display_name", 200) : null);
+            reader.OptionalString("display_name", 200));
     }
 
     private static long RequiredIdentityId(PayloadReader reader) =>
@@ -383,7 +383,7 @@ public static class RequestParsers
         ArgumentNullException.ThrowIfNull(reader);
 
         reader.RejectUnknown("run_id", "mood", "text");
-        var runId = reader.RequiredUuid("run_id");
+        var runId = reader.RequiredRunId();
 
         if (!ReflectionText.TryParse(reader.RequiredString("mood", 16), out var mood))
         {
@@ -522,8 +522,7 @@ public static class RequestParsers
         var candidate = reader.Bool("candidate_validation_enabled");
         var roundId = reader.Has("candidate_round_id")
             ? Guid.Parse(reader.RequiredUuid("candidate_round_id")).ToString("D") : null;
-        var roundProfile = reader.Has("candidate_round_profile_id")
-            ? reader.RequiredString("candidate_round_profile_id", 256) : null;
+        var roundProfile = reader.OptionalString("candidate_round_profile_id", 256);
         if (roundId is not null || roundProfile is not null)
         {
             reader.RejectUnknown("candidate_validation_enabled", "research_payload_opcodes",
@@ -671,7 +670,7 @@ public static class RequestParsers
         var targets = reader.ObjectArray("runs", maxCount).Select(item =>
         {
             item.RejectUnknown("run_id", "expected_revision");
-            return new BatchRunTarget(Guid.Parse(item.RequiredUuid("run_id")).ToString("D"), item.RequiredInt("expected_revision", 1));
+            return new BatchRunTarget(item.RequiredRunId(), item.RequiredInt("expected_revision", 1));
         }).ToArray();
         Storage.Mutations.HistoryRetentionService.ValidateIds(targets.Select(item => item.RunId).ToArray());
         return targets;
@@ -682,7 +681,7 @@ public static class RequestParsers
         if (reader.IsNull(field)) throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotArray(field), field);
         var ids = reader.StringArray(field, Storage.Mutations.HistoryRetentionService.MaxBatchSize, 36);
         Storage.Mutations.HistoryRetentionService.ValidateIds(ids, allowEmpty);
-        return ids.Select(id => Guid.Parse(id).ToString("D")).ToArray();
+        return ids.Select(id => id.ToLowerInvariant()).ToArray();
     }
 
     private static string? HistoryDay(PayloadReader reader, string field)

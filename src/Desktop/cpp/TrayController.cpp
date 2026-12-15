@@ -78,7 +78,30 @@ TrayController::TrayController(AppController *controller, AppSettings *settings,
         connect(m_controller, &AppController::serviceUnavailable,
                 this, &TrayController::notifyServiceUnavailable);
         QTimer::singleShot(0, this, &TrayController::notifyServiceUnavailable);
+
+        m_privacyDeadline.setSingleShot(true);
+        connect(&m_privacyDeadline, &QTimer::timeout, this, &TrayController::finishPrivacyWait);
+        connect(m_controller, &AppController::captureSettingsChanged, this, [this] {
+            if (!m_controller)
+                return;
+            // A previously reported timeout never authorizes discarding a
+            // newer choice, even if the first request is still outstanding.
+            if (m_privacyWaitGeneration != m_controller->privacyWriteGeneration()) {
+                m_privacyWaitGeneration = m_controller->privacyWriteGeneration();
+                m_privacyTimeoutReported = false;
+                if (m_privacyDeadline.isActive())
+                    m_privacyDeadline.start();
+            }
+            if (!m_controller->pendingPrivacySettings().isEmpty())
+                return;
+            m_privacyTimeoutReported = false;
+            if (m_privacyDeadline.isActive())
+                finishPrivacyWait();
+        });
     }
+    // Without a tray, closing the last window would otherwise exit immediately.
+    if (m_window)
+        m_window->installEventFilter(this);
     if (!QSystemTrayIcon::isSystemTrayAvailable())
         return;
 
@@ -124,7 +147,10 @@ TrayController::TrayController(AppController *controller, AppSettings *settings,
 
     m_menu->addSeparator();
     m_quitAction = m_menu->addAction(QString());
-    connect(m_quitAction, &QAction::triggered, this, [] { quitApplication(); });
+    connect(m_quitAction, &QAction::triggered, this, [this] {
+        if (!deferUserQuit())
+            quitApplication();
+    });
 
     m_tray = new QSystemTrayIcon(this);
     m_tray->setIcon(fallbackIcon());
@@ -147,14 +173,39 @@ TrayController::TrayController(AppController *controller, AppSettings *settings,
                 &TrayController::refreshCaptureAction);
     }
     refreshCaptureAction();
+}
 
-    if (m_window)
-        m_window->installEventFilter(this);
+bool TrayController::deferUserQuit()
+{
+    if (!m_controller || m_controller->pendingPrivacySettings().isEmpty()
+        || (m_privacyTimeoutReported && m_privacyWaitGeneration == m_controller->privacyWriteGeneration()))
+        return false;
+    m_privacyWaitGeneration = m_controller->privacyWriteGeneration();
+    if (!m_privacyDeadline.isActive())
+        m_privacyDeadline.start(2000);
+    return true;
+}
+
+void TrayController::finishPrivacyWait()
+{
+    m_privacyDeadline.stop();
+    if (!m_controller || quitRequested())
+        return;
+    m_privacyTimeoutReported = !m_controller->pendingPrivacySettings().isEmpty();
+    if (m_privacyTimeoutReported || m_controller->privacySaveFailed()) {
+        const QPointer<AppController> controller(m_controller);
+        if (m_window && (!m_window->isVisible() || m_window->windowState() == Qt::WindowMinimized))
+            showWindow();
+        if (!controller.isNull())
+            controller->showToast(tr("未能确认联网设置已保存，请检查设置。再次退出将直接关闭软件。"));
+        return;
+    }
+    quitApplication();
 }
 
 bool TrayController::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched != m_window || event->type() != QEvent::Close || quitRequested())
+    if (!m_window || watched != m_window.data() || event->type() != QEvent::Close || quitRequested())
         return QObject::eventFilter(watched, event);
 
     if (m_tray && m_settings && m_settings->minimizeToTray()) {
@@ -162,6 +213,13 @@ bool TrayController::eventFilter(QObject *watched, QEvent *event)
         m_window->hide();
         return true;
     }
+
+    if (deferUserQuit()) {
+        event->ignore();
+        return true;
+    }
+    if (!m_tray)
+        return QObject::eventFilter(watched, event);
 
     // 关闭时最小化到托盘 is off: closing the window ends the process. Quitting
     // explicitly is what runs the destructors that stop the Collector child,

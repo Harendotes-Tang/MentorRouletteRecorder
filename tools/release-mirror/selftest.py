@@ -119,6 +119,13 @@ class TransactionTests(unittest.TestCase):
             self.run_publish(mirror)
         self.assertEqual(mirror.events, [])
 
+    def test_unverified_policy_cannot_override_historical_metadata(self):
+        mirror = FakeMirror({**self.hashes, m.POLICY_METADATA: (1, "unverified")})
+        mirror.notes = "Original notes"
+        with self.assertRaisesRegex(m.MirrorError, "legacy release"):
+            self.run_publish(mirror)
+        self.assertEqual(mirror.events, [])
+
     def test_edited_notes_after_cut_short_formal_mirror_update_text_then_finish(self):
         # The installer upload timed out after create, then the GitHub notes were edited.
         mirror = FakeMirror()
@@ -228,6 +235,244 @@ class TransactionTests(unittest.TestCase):
                 m.rewritten_commits(path)
 
 
+class UpdateChannelTests(unittest.TestCase):
+    """Exercise both published files through the same checks as a formal mirror run."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+        self.tag = "v1.10.10"
+        self.names = m.artifact_names(self.tag)
+        self.policy = {"all": "1.10.9", "CN": "1.10.10", "TC": "1.10.9",
+                       "GLOBAL": "1.10.9", "security": "1.10.8"}
+        self.doc = {"version": self.tag[1:], "update_policy": self.policy,
+                    "product": "MentorRecorder", "source_commit": COMMIT,
+                    "source_worktree_dirty": False, "public_distribution_ready": True, "prerelease": False}
+        self.mirror = FakeMirror()
+        self.mirror.identity = {"tag_name": self.tag}
+        self.sources = []
+        self.mirrors = {self.tag: self.mirror}
+        self.dependencies = {"v1.10.9": {**self.policy, "CN": "1.10.9"}}
+
+    def sync(self, *, legacy=b'{"version":"1.10.9"}', missing=None, missing_dependency=None):
+        files = {}
+
+        def add_release(tag, doc, compatibility, skipped):
+            exe, checksum, policy, build = m.artifact_names(tag)
+            installer = tag.encode()
+            data = {exe: installer, checksum: (hashlib.sha256(installer).hexdigest() + "  " + exe).encode(),
+                    policy: json.dumps(doc).encode(), build: compatibility}
+            files[tag] = {name: value for name, value in data.items() if name != skipped}
+            mirror = self.mirrors.setdefault(tag, FakeMirror())
+            mirror.identity["tag_name"] = tag
+
+            def verify_release(release, *, installer_only=False):
+                self.assertEqual(release["tag_name"], tag)
+                names = m.artifact_names(tag)
+                self.assertEqual(set(names[:2] if installer_only else names), set(mirror.contents))
+                mirror.existing = True
+
+            mirror.verify_release = verify_release
+
+        add_release(self.tag, self.doc, legacy, missing)
+        for tag, targets in self.dependencies.items():
+            doc = dict(self.doc, version=tag[1:], update_policy=targets)
+            compatibility = doc if targets["all"] == tag[1:] else {"version": targets["all"]}
+            add_release(tag, doc, json.dumps(compatibility).encode(), missing_dependency)
+
+        class Source:
+            def api(inner, url, **kwargs):
+                tag = url.rsplit("/", 1)[-1]
+                self.assertEqual(m.GH + "/releases/tags/" + tag, url)
+                self.sources.append(tag)
+                if tag not in files:
+                    raise m.Missing("missing release")
+                return dict(SOURCE, tag_name=tag, assets=[
+                    {"name": name, "size": len(value), "digest": "sha256:" + hashlib.sha256(value).hexdigest()}
+                    for name, value in files[tag].items()])
+
+            def download(inner, url, path, limit, hosts):
+                tag = url.rsplit("/", 2)[-2]
+                value = files[tag][path.name]
+                self.assertEqual(m.download_url("github.com", tag, path.name), url)
+                if path.name in (m.POLICY_METADATA, m.LEGACY_METADATA):
+                    self.assertEqual(16 * 1024, limit)
+                path.write_bytes(value)
+                return len(value), hashlib.sha256(value).hexdigest()
+
+        with patch.object(m, "tag_commit", return_value=COMMIT), patch.object(m, "verify_mirror_tag"), \
+                patch.object(m, "RemoteMirror", side_effect=lambda http, tag, directory: self.mirrors[tag]):
+            return m.synchronize(Source(), self.tag, self.directory)
+
+    def test_policy_backfills_skipped_universal_and_regional_targets_once_before_publishing(self):
+        self.policy.update(all="1.10.8", GLOBAL="1.10.8")
+        self.dependencies["v1.10.8"] = dict.fromkeys(self.policy, "1.10.8")
+        self.dependencies["v1.10.9"] = {**self.policy, "CN": "1.10.8"}
+        self.sync(legacy=b'{"version":"1.10.8"}')
+        self.assertEqual(self.sources, [self.tag, "v1.10.8", "v1.10.9"])
+        for tag in self.dependencies:
+            self.assertEqual(set(self.mirrors[tag].contents), set(m.artifact_names(tag)))
+        # Dependency manifests have identical names. The top-level file must retain its own policy.
+        self.assertEqual(self.mirror.contents[m.POLICY_METADATA][1],
+                         hashlib.sha256(json.dumps(self.doc).encode()).hexdigest())
+
+    def test_missing_source_or_incomplete_dependency_prevents_current_release_creation(self):
+        for name in m.artifact_names("v1.10.9")[:2]:
+            with self.subTest(name=name), self.assertRaisesRegex(m.MirrorError, "v1.10.9.*incomplete"):
+                self.sync(missing_dependency=name)
+        self.dependencies.clear()
+        with self.assertRaisesRegex(m.MirrorError, "v1.10.9.*missing release"):
+            self.sync()
+        self.assertEqual(self.mirror.events, [])
+
+    def test_draft_mirror_cannot_supply_the_universal_target(self):
+        mirror = self.mirrors["v1.10.9"] = FakeMirror()
+        mirror.existing = True
+        mirror.identity = {"draft": True}
+        with self.assertRaisesRegex(m.MirrorError, "v1.10.9.*identity"):
+            self.sync()
+        self.assertEqual(mirror.events, [])
+        self.assertEqual(self.mirror.events, [])
+
+    def test_withdrawn_indirect_target_does_not_block_its_replacement(self):
+        self.policy.update(all="1.10.7", GLOBAL="1.10.7", security=None)
+        self.dependencies["v1.10.7"] = {**dict.fromkeys(self.policy, "1.10.7"), "security": None}
+        self.dependencies["v1.10.9"] = {**self.policy, "CN": "1.10.8"}
+        self.sync(legacy=b'{"version":"1.10.7"}')
+        self.assertEqual(self.sources, [self.tag, "v1.10.7", "v1.10.9"])
+        self.assertEqual(set(self.mirrors["v1.10.9"].contents), set(m.artifact_names("v1.10.9")[:2]))
+        self.assertIn(m.POLICY_METADATA, self.mirror.contents)
+
+    def test_security_cannot_disappear_or_regress_relative_to_backfilled_release(self):
+        self.dependencies["v1.10.9"]["security"] = "1.10.9"
+        for change in ("1.10.8", None):
+            self.policy["security"] = change
+            with self.subTest(change=change), self.assertRaisesRegex(m.MirrorError, "regresses: security"):
+                self.sync()
+            self.assertEqual(self.mirrors["v1.10.9"].events, [])
+            self.assertEqual(self.mirror.events, [])
+
+    def test_region_only_release_cannot_become_the_universal_target(self):
+        self.dependencies["v1.10.9"].update(all="1.10.8", CN="1.10.8", GLOBAL="1.10.8")
+        with self.assertRaisesRegex(m.MirrorError, "does not cover target: all"):
+            self.sync()
+        self.assertEqual(self.mirrors["v1.10.9"].events, [])
+        self.assertEqual(self.mirror.events, [])
+
+    def test_target_must_cover_its_region_and_not_regress_another_region(self):
+        self.policy.update(all="1.10.8", GLOBAL="1.10.8")
+        universal = self.dependencies["v1.10.8"] = dict.fromkeys(self.policy, "1.10.8")
+        for changes, error in (({"CN": "1.10.9"}, "does not cover target: TC"),
+                               ({"TC": "1.10.9", "GLOBAL": "1.10.9"}, "regresses: GLOBAL"),
+                               ({"TC": "1.10.9", "security": None}, "regresses: security")):
+            self.dependencies["v1.10.9"] = {**universal, **changes}
+            with self.subTest(changes=changes), self.assertRaisesRegex(m.MirrorError, error):
+                self.sync(legacy=b'{"version":"1.10.8"}')
+            # Even a dependency shared with a sibling must be compared to each policy.
+            self.assertEqual(self.mirrors["v1.10.9"].events, [])
+            self.assertEqual(self.mirror.events, [])
+
+    def test_indirect_installer_needs_no_chain_of_superseded_manifests(self):
+        self.policy.update(all="1.10.4", GLOBAL="1.10.4", security="1.10.4")
+        self.dependencies["v1.10.4"] = dict.fromkeys(self.policy, "1.10.4")
+        self.dependencies["v1.10.9"] = {**self.policy, "CN": "1.10.8"}
+        self.dependencies["v1.10.8"] = {**self.policy, "CN": "1.10.8", "TC": "1.10.7"}
+        self.sync(legacy=b'{"version":"1.10.4"}')
+        self.assertEqual(self.sources, [self.tag, "v1.10.4", "v1.10.9"])
+        self.assertEqual(set(self.mirrors["v1.10.9"].contents), set(m.artifact_names("v1.10.9")[:2]))
+
+    def test_dependency_failure_aborts_publication_and_completed_retries_still_verify_targets(self):
+        target = "v1.10.9"
+        exe, checksum = m.artifact_names(target)[:2]
+        mirror = self.mirrors[target] = FakeMirror(fail=("upload", checksum))
+        with self.assertRaisesRegex(m.MirrorError, "v1.10.9.*upload failed"):
+            self.sync()
+        self.assertEqual(self.mirror.events, [])
+        mirror.existing = True
+        mirror.fail = None
+        self.sync()
+        self.assertEqual(mirror.events.count(("upload", exe)), 1)
+        self.mirror.events.clear()
+        mirror.contents[exe] = (1, "bad")
+        with self.assertRaisesRegex(m.MirrorError, "v1.10.9.*verification failed"):
+            self.sync()
+        self.assertTrue(all(step == "verify" for step, _ in self.mirror.events))
+
+    def test_legacy_and_new_releases_have_distinct_completion_requirements(self):
+        self.assertEqual(m.artifact_names("v1.10.1")[2:], ("BUILD-METADATA.json",))
+        self.assertEqual(m.artifact_names("v1.10.2")[2:], ("UPDATE-METADATA.json", "BUILD-METADATA.json"))
+        self.assertEqual(self.sync(), self.tag)
+        self.assertEqual(self.mirror.events, [("create", COMMIT)] +
+                         [(step, name) for name in self.names for step in ("upload", "verify")])
+        for name in self.names[2:]:
+            self.mirror.events.clear()
+            with self.subTest(missing=name), self.assertRaisesRegex(m.MirrorError, "incomplete"):
+                self.sync(missing=name)
+            self.assertEqual(self.mirror.events, [])
+
+    def test_regional_release_refuses_misleading_legacy_metadata_before_mutating(self):
+        for legacy in (json.dumps(self.doc).encode(), b'{"version":"1.10.10"}', b'{"version":"1.10.8"}',
+                       b'{"version":"1.10.9","extra":1}', b'{"version":"1.10.10","version":"1.10.9"}'):
+            with self.subTest(legacy=legacy), self.assertRaises(m.MirrorError):
+                self.sync(legacy=legacy)
+            self.assertEqual(self.mirror.events, [])
+
+    def test_policy_validation_precedes_both_uploads(self):
+        for changes in ({"security": "1.10.10"}, {"TC": "1.10.8"}, {"CN": "1.10.9"},
+                        {"GLOBAL": "1.10.11"}, {"security": "1.10.8-beta.1"}, {"unknown": 0}):
+            self.doc["update_policy"] = {**self.policy, **changes}
+            with self.subTest(changes=changes), self.assertRaises(m.MirrorError):
+                self.sync()
+        del self.doc["update_policy"]
+        with self.assertRaises(m.MirrorError):
+            self.sync()
+        self.assertEqual(self.mirror.events, [])
+
+    def test_universal_channel_is_a_byte_copy_and_security_cannot_be_overwritten(self):
+        self.doc["update_policy"] = dict.fromkeys(self.policy, self.tag[1:])
+        with self.assertRaises(m.MirrorError):
+            self.sync(legacy=json.dumps(self.doc, indent=2).encode())
+        self.assertEqual(self.mirror.events, [])
+        self.sync(legacy=json.dumps(self.doc).encode())
+        self.mirror.existing = True
+        self.mirror.events.clear()
+        self.doc["update_policy"]["security"] = None
+        with self.assertRaises(m.MirrorError):
+            self.sync(legacy=json.dumps(self.doc).encode())
+        self.assertTrue(all(action == "verify" for action, _ in self.mirror.events))
+
+    def test_interrupted_legacy_upload_can_only_resume_with_verified_policy(self):
+        self.mirror.fail = ("upload", m.LEGACY_METADATA)
+        with self.assertRaises(m.MirrorError):
+            self.sync()
+        self.mirror.existing = True
+        self.mirror.fail = None
+        self.mirror.events.clear()
+        self.sync()
+        self.assertEqual(self.mirror.events, [("verify", name) for name in self.names[:-1]] +
+                         [("upload", m.LEGACY_METADATA), ("verify", m.LEGACY_METADATA)])
+        del self.mirror.contents[m.POLICY_METADATA]
+        self.mirror.events.clear()
+        with self.assertRaisesRegex(m.MirrorError, "missing attachments"):
+            self.sync()
+        self.assertEqual(self.mirror.events, [])
+
+    def test_policy_cannot_be_published_or_repaired_without_both_installer_files(self):
+        self.mirror.fail = ("verify", self.names[1])
+        with self.assertRaises(m.MirrorError):
+            self.sync()
+        self.assertEqual(set(self.mirror.contents), set(self.names[:2]))
+        self.mirror.fail = None
+        self.mirror.existing = True
+        self.mirror.contents.pop(self.names[1])
+        self.mirror.contents[m.POLICY_METADATA] = (1, "unverified")
+        self.mirror.events.clear()
+        with self.assertRaisesRegex(m.MirrorError, "missing attachments"):
+            self.sync()
+        self.assertEqual(self.mirror.events, [])
+
+
 class NetworkTests(unittest.TestCase):
     def test_create_preserves_original_notes_and_marks_only_current_latest(self):
         for current, expected in ((TAG, "latest"), ("v1.2.4", "none")):
@@ -297,6 +542,20 @@ class NetworkTests(unittest.TestCase):
                 calls.append(url)
                 return copy.deepcopy(SOURCE)
         with self.assertRaises(m.MirrorError):
+            m.synchronize(SourceOnly(), TAG, Path("unused"))
+        self.assertEqual(calls, [m.GH + "/releases/tags/" + TAG])
+
+    def test_formal_source_without_asset_digests_stops_before_any_download(self):
+        # Review 2026-12-14 item 58: without GitHub's digest, every remaining check of a formal
+        # release came from the same download as the assets themselves.
+        source = {**SOURCE, "assets": [{"name": name, "size": 10} for name in NAMES]}
+        source["assets"][0]["digest"] = "sha256:" + "0" * 64
+        calls = []
+        class SourceOnly:
+            def api(self, url, **kwargs):
+                calls.append(url)
+                return copy.deepcopy(source)
+        with self.assertRaisesRegex(m.MirrorError, "digest"):
             m.synchronize(SourceOnly(), TAG, Path("unused"))
         self.assertEqual(calls, [m.GH + "/releases/tags/" + TAG])
 

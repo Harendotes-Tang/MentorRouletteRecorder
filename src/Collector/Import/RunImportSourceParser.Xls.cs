@@ -29,6 +29,8 @@ public static partial class RunImportSourceParser
         file.Position = 0;
         // Stream 构造器按 OLE FAT 声明预分配；先校验声明，不能让短文件请求数 GiB。
         NPOIFSFileSystem? filesystem = null;
+        // 只有读取工作簿的部分在下面的 try 中：把 NPOI 的运行时异常当作“无法读取”，不能掩盖投影等本软件自身代码的错误。
+        var records = new List<TableRow>();
         try
         {
             var bytes = new byte[(int)inputBytes];
@@ -62,7 +64,6 @@ public static partial class RunImportSourceParser
             if (sheet.PhysicalNumberOfRows > MaxRows + 1)
                 throw Invalid(CollectorTexts.ImportSheetTooManyRows());
             var dateStyles = ReadBinaryDateStyles(workbook);
-            var records = new List<TableRow>();
             var worksheetRows = 0;
             long expandedTextBytes = 0;
             foreach (IRow row in sheet)
@@ -88,17 +89,27 @@ public static partial class RunImportSourceParser
                 if (ordered.Any(cell => cell.Text.Length != 0) || errors.Count != 0)
                     records.Add(new TableRow(number, ordered, errors));
             }
-            return ProjectSpreadsheetRows(records, mapping);
         }
-        catch (Exception error) when (error is not InvalidDataException &&
-            (error is IOException or ArgumentException or InvalidOperationException or IndexOutOfRangeException or InvalidCastException or
-             OverflowException or NotSupportedException or RegexMatchTimeoutException or EncoderFallbackException ||
-             error.GetType().Namespace?.StartsWith("NPOI", StringComparison.Ordinal) == true))
+        catch (Exception error) when (IsUnreadableBinaryWorkbook(error))
         {
             throw Invalid(CollectorTexts.ImportXlsUnreadable(), error);
         }
         finally { filesystem?.Close(); }
+        return ProjectSpreadsheetRows(records, mapping);
     }
+
+    /// <summary>
+    /// Whether a failure while NPOI decodes an untrusted file means the file cannot be read. NPOI reports a malformed
+    /// record not only with exceptions of its own but also with plain runtime ones - a null reference, a missing key, a
+    /// format or arithmetic error, a feature it never implemented - and each of those is the file's problem, to be
+    /// reported as unreadable rather than as an internal error (review 2026-12-14 item 56). Running out of memory is not.
+    /// </summary>
+    /// <param name="error">What the decoding threw; <see cref="InvalidDataException"/> is already the refusal.</param>
+    internal static bool IsUnreadableBinaryWorkbook(Exception error) => error is not InvalidDataException &&
+        (error is IOException or ArgumentException or InvalidOperationException or IndexOutOfRangeException or InvalidCastException or
+         ArithmeticException or NotSupportedException or NotImplementedException or NullReferenceException or
+         KeyNotFoundException or FormatException or RegexMatchTimeoutException ||
+         error.GetType().Namespace?.StartsWith("NPOI", StringComparison.Ordinal) == true);
 
     private static void ValidateBinaryDirectory(DirectoryEntry directory, int depth, long inputBytes,
         ref int entries, ref long streamBytes)
@@ -209,7 +220,7 @@ public static partial class RunImportSourceParser
             return BoundCell(text, errors);
         }
         if (cell.CellType == CellType.Formula)
-            return ReadExcelCell(new XElement("c", new XElement("f")), Array.Empty<string>(), dateStyles, date1904, errors);
+            return ReadExcelCell(new XElement("c", new XElement("f")), SharedStringTable.Empty, dateStyles, date1904, errors);
         short style;
         try { style = cell.CellStyle.Index; }
         catch (Exception error) when (error is InvalidCastException or IndexOutOfRangeException or ArgumentException)
@@ -223,6 +234,6 @@ public static partial class RunImportSourceParser
             case CellType.Blank: return string.Empty;
             default: AddError(errors, CollectorTexts.ImportCellTypeUnsupported()); return string.Empty;
         }
-        return ReadExcelCell(element, Array.Empty<string>(), dateStyles, date1904, errors);
+        return ReadExcelCell(element, SharedStringTable.Empty, dateStyles, date1904, errors);
     }
 }

@@ -203,7 +203,7 @@ public static class ShareCode
                 return Refuse(ShareCodeRejection.Json, "root is not an object");
             }
 
-            if (DuplicateKey(root) is { } duplicate)
+            if (WellFormedJson.DuplicateKey(root) is { } duplicate)
             {
                 return Refuse(ShareCodeRejection.DuplicateKey, duplicate);
             }
@@ -269,33 +269,6 @@ public static class ShareCode
 
         inflated = buffer[..total];
         return null;
-    }
-
-    private static string? DuplicateKey(JsonElement element)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Object:
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var property in element.EnumerateObject())
-                {
-                    if (!seen.Add(property.Name))
-                    {
-                        return property.Name;
-                    }
-
-                    if (DuplicateKey(property.Value) is { } nested)
-                    {
-                        return property.Name + "." + nested;
-                    }
-                }
-
-                return null;
-            case JsonValueKind.Array:
-                return element.EnumerateArray().Select(DuplicateKey).FirstOrDefault(name => name is not null);
-            default:
-                return null;
-        }
     }
 
     /// <summary>Reads and validates a payload object; the version first, so a newer layout is named as one.</summary>

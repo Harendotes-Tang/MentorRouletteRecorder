@@ -42,7 +42,7 @@
 namespace {
 
 constexpr int kToastMs = 3200;
-/// How long a settings switch waits before it is written. Long enough that a
+/// How long ordinary settings wait before they are written. Long enough that a
 /// spin box being dragged sends one message, short enough to feel immediate.
 constexpr int kCaptureSettingsDebounceMs = 400;
 constexpr auto kRecordRegionKey = "dashboard/record_region";
@@ -120,6 +120,76 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
     , m_recovery(new RecoveryController(backend, settings, this))
     , m_tts(new TtsService(settings, this, speechEngine))
 {
+    wireHousekeeping();
+    wireRunCompletion();
+    m_capture = new CaptureValidationController(this, this);
+    wireRecovery();
+    wireStatisticsOverlay();
+    wireCapture();
+    m_export = new ExportController(this);
+    m_export->setBackend(backend);
+    m_candidates = new CandidateReviewController(this);
+    m_candidates->setSettings(settings);
+    m_candidates->setBackend(backend);
+    m_calibration = new CalibrationController(this);
+    m_calibration->setBackend(backend);
+    wireCalibration();
+    // 在线语音: the Collector synthesizes, TtsService plays the file it wrote
+    // into <dir of database_path>\tts-cache\, and a fallback is one toast.
+    m_speech = new SpeechController(this);
+    m_speech->setBackend(backend);
+    wireUpdates();
+    wireSpeech();
+    wireCandidateReview();
+    wireValidation();
+    wireExport();
+    wireStatistics();
+    wireHistory();
+    initAppearance();
+    wireServiceConnection();
+    wireCollectorSupervision();
+    if (m_collector) {
+        // Seeded before the first launch: the client may already have reached
+        // an existing Collector before this object was built, and our child
+        // would then exit on the serve lease without that ever being a fault.
+        m_collector->noteBackendConnected(m_backend->isConnected());
+        if (!m_backend->isConnected())
+            m_collector->start();
+    }
+    if (!m_backend->isConnected()) {
+        m_serviceNoticeTimer.start();
+        noticeMissingCollector();
+    }
+    if (m_backend->isConnected())
+        subscribeLiveEvents();
+
+    // A one-second heartbeat drives the "已进行" counter on the dashboard.
+    m_tickTimer.setInterval(1000);
+    connect(&m_tickTimer, &QTimer::timeout, this, &AppController::tick);
+    m_tickTimer.start();
+
+    m_toastTimer.setSingleShot(true);
+    connect(&m_toastTimer, &QTimer::timeout, this, [this] {
+        m_toastMessage.clear();
+        Q_EMIT toastChanged();
+    });
+
+    m_captureSettingsTimer.setSingleShot(true);
+    m_captureSettingsTimer.setInterval(kCaptureSettingsDebounceMs);
+    connect(&m_captureSettingsTimer, &QTimer::timeout,
+            this, &AppController::flushCaptureSettings);
+
+    m_history->runs()->setPageSize(10);
+    refreshAll();
+    // The daily backup is started by main() for interactive runs only, so a
+    // screenshot or a test never writes a file behind the user's back.
+}
+
+// The constructor's steps. They run in the constructor's order: a signal's slots are
+// called in the order they were connected, so that order is part of the behaviour.
+
+void AppController::wireHousekeeping()
+{
     m_dailyBackup = new DailyBackupScheduler([this] {
         const QString state = currentRunState();
         return DailyBackupScheduler::Context{
@@ -135,7 +205,7 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
         if (m_settings)
             m_settings->setLastAutoBackupDate(date);
     });
-    m_imageCleanup = new HistoryImageCleanupController(backend, this);
+    m_imageCleanup = new HistoryImageCleanupController(m_backend, this);
     connect(m_imageCleanup, &HistoryImageCleanupController::changed, this, &AppController::historyImageCleanupChanged);
     connect(m_imageCleanup, &HistoryImageCleanupController::toastRequested, this, &AppController::showToast);
     // 显示时区: the Collector cuts its calendar days in it too. The history list
@@ -143,7 +213,7 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
     // recomputes a picked date range on the change itself (HistoryPage.qml).
     if (DisplayTimeZone *zone = DisplayTimeZone::notifier())
         connect(zone, &DisplayTimeZone::changed, this, &AppController::displayTimeZoneChanged);
-    m_displayZoneSync = new DisplayTimeZoneSync(backend, this);
+    m_displayZoneSync = new DisplayTimeZoneSync(m_backend, this);
     connect(m_displayZoneSync, &DisplayTimeZoneSync::refusedChanged, this,
             &AppController::displayTimeZoneRefusedChanged);
     connect(m_displayZoneSync, &DisplayTimeZoneSync::applied, this, [this] {
@@ -151,6 +221,10 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
         m_statistics->refreshTrendCalendar();
         Q_EMIT displayTimeZoneApplied();
     });
+}
+
+void AppController::wireRunCompletion()
+{
     m_completion = new RunCompletionCoordinator({
         .refreshHistory = [this] { m_history->runs()->reload(); },
         .refreshCurrentRun = [this] { refreshCurrentRun(); },
@@ -175,12 +249,18 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
             this, &AppController::resultConfirmationRequested);
     connect(m_completion, &RunCompletionCoordinator::announcementRequested,
             this, &AppController::announceFinished);
-    m_capture = new CaptureValidationController(this, this);
+}
+
+void AppController::wireRecovery()
+{
     connect(m_recovery, &RecoveryController::scopeChanging, this, [this] {
         // QML closes the old editor before the recovery journal changes.
         // Its close callbacks must not re-offer a queued run from that scope.
         m_completion->invalidateContext(true);
         // Only an established database being replaced emits scopeChanging.
+        // A named profile belongs to that database, even when the new
+        // database uses the same number in the same region.
+        m_statistics->setBaselineProfileId(0);
         // A reconnect may already have requested a summary under the previous
         // key. Replace that request once the new key has actually been installed.
         connect(m_recovery, &RecoveryController::scopeChanged, this,
@@ -199,23 +279,31 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
         else if (kind == QLatin1String("result"))
             m_completion->offerResult(QStringLiteral("UNKNOWN_FINAL_STATE"), record);
     });
+}
+
+void AppController::wireStatisticsOverlay()
+{
     connect(m_statisticsOverlay, &StatisticsOverlayController::opened, this, [this] {
         m_statistics->dungeons()->reload();
         m_statistics->jobs()->reload();
     });
     m_statisticsOverlay->setRecordRegion(m_statistics->recordRegion());
-    m_statisticsOverlay->setBackend(backend);
+    m_statisticsOverlay->setBackend(m_backend);
     // After a dashboard read that answered, not on every dashboardChanged: a
     // region pick or a regional read changes no attempt (review I2-4).
     connect(m_statistics, &StatisticsController::dashboardRequestFinished, m_statisticsOverlay, [this](bool ok) {
         if (ok)
             m_statisticsOverlay->refreshAttempts();
     });
-    m_capture->setBackend(backend);
-    m_recording = new AutomaticRecordingController(backend, this);
+}
+
+void AppController::wireCapture()
+{
+    m_capture->setBackend(m_backend);
+    m_recording = new AutomaticRecordingController(m_backend, this);
     connect(m_capture, &CaptureValidationController::metadataOwnershipChanged,
             m_recording, &AutomaticRecordingController::setUserObservation);
-    m_gameSelection = new GameSelectionController(backend, this);
+    m_gameSelection = new GameSelectionController(m_backend, this);
     connect(this, &AppController::statusChanged, this,
             [this] { m_gameSelection->observe(captureStatus()); });
     // The poll's whole status: Npcap and the game belong to the same snapshot as
@@ -228,8 +316,9 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
                 if (sequence < m_lastUpdateSequence)
                     continue;
                 m_lastUpdateSequence = sequence;
+                m_updateStatusFresh = true;
             }
-            m_collectorStatus.insert(it.key(), QJsonObject::fromVariantMap(it.value().toMap()));
+            m_collectorStatus.insert(it.key(), QJsonValue::fromVariant(it.value()));
         }
     });
     connect(m_recording, &AutomaticRecordingController::captureObserved,
@@ -256,13 +345,10 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
         m_captureSettingsLoaded = true;
         Q_EMIT captureSettingsChanged();
     });
-    m_export = new ExportController(this);
-    m_export->setBackend(backend);
-    m_candidates = new CandidateReviewController(this);
-    m_candidates->setSettings(settings);
-    m_candidates->setBackend(backend);
-    m_calibration = new CalibrationController(this);
-    m_calibration->setBackend(backend);
+}
+
+void AppController::wireCalibration()
+{
     // Every capture status this object adopts - poll, event or reply - lands
     // in m_collectorStatus and emits statusChanged, so calibration is read from
     // one place and cannot go stale behind a single path.
@@ -287,22 +373,35 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
             [this](const QString &message) { showToast(message); });
     connect(m_calibration->shared(), &SharedCalibrationController::refreshRequested, this,
             &AppController::rereadCaptureStatus);
-    // 在线语音: the Collector synthesizes, TtsService plays the file it wrote
-    // into <dir of database_path>\tts-cache\, and a fallback is one toast.
-    m_speech = new SpeechController(this);
-    m_speech->setBackend(backend);
+}
+
+void AppController::wireUpdates()
+{
     // 检查新版本: the Collector decides whether one exists and names the page it
     // lives on; this object shows that decision and acts only on a click. It
     // rides the same single status adoption path as calibration, so it cannot go
     // stale behind one of them.
     m_update = new UpdateController(this);
-    m_update->setSettings(settings);
+    m_update->setSettings(m_settings);
     // The requests it sends: CheckUpdateNow (检查更新, outside the daily throttle,
     // still behind the setting and the kill switch), StartUpdateDownload and
     // CancelUpdateDownload (下载并安装 / 取消, docs/privacy-boundary.md §8.6).
-    m_update->setBackend(backend);
-    connect(this, &AppController::statusChanged, this,
-            [this] { m_update->refreshFromStatus(collectorStatus()); });
+    m_update->setBackend(m_backend);
+    // Launching the installer exits the application. A shared-calibration
+    // write must hold that action too, without cancelling unrelated downloads.
+    connect(this, &AppController::captureSettingsChanged, this, [this] {
+        m_update->setPrivacySettingsPending(!m_pendingPrivacySettings.isEmpty()
+                                            || (m_privacySaveFailed && !m_captureSettingsLoaded));
+    });
+    connect(this, &AppController::statusChanged, this, [this] {
+        if (updateEligibilityPending())
+            return;
+        // A status read sent after the last fence ends the wait stats_invalidated began.
+        if (std::exchange(m_updateStatusFresh, false))
+            m_update->refreshFromFreshStatus(collectorStatus());
+        else
+            m_update->refreshFromStatus(collectorStatus());
+    });
     connect(m_update, &UpdateController::toastRequested, this, &AppController::showToast);
     // 下载并安装: while the download runs, its progress comes from the status
     // read every other part of the window uses. Manual checks and download
@@ -334,7 +433,11 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
     // the shell, which UpdateController starts with.
     if (usingMockData())
         m_update->setInstallerLauncher([](const QString &) { return false; });
-    m_tts->setBackend(backend);
+}
+
+void AppController::wireSpeech()
+{
+    m_tts->setBackend(m_backend);
     m_tts->setSpeech(m_speech);
     connect(m_tts, &TtsService::toastRequested, this, &AppController::showToast);
     connect(this, &AppController::statusChanged, this, [this] {
@@ -343,6 +446,10 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
         if (!path.isEmpty() || !m_backend || !m_backend->isConnected())
             m_tts->setCollectorDatabasePath(path);
     });
+}
+
+void AppController::wireCandidateReview()
+{
     connect(m_candidates, &CandidateReviewController::captureSettingsApplied, this,
             [this](const QVariantMap &settings) {
         ++m_candidateSettingsGeneration;
@@ -360,7 +467,10 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
             this, &AppController::refreshCaptureSettings);
     connect(m_candidates, &CandidateReviewController::captureStatusRefreshRequested,
             this, &AppController::rereadCaptureStatus);
+}
 
+void AppController::wireValidation()
+{
     // QML and the tray consume the unified capture projection through
     // validationChanged, but it depends on both validation and formal capture
     // state, so every formal status mutation is forwarded to the same notifier.
@@ -381,6 +491,10 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
             [this](const QString &code, const QString &message) {
         Q_EMIT mutationFailed(code, message, QStringLiteral("validation"), QString());
     });
+}
+
+void AppController::wireExport()
+{
     connect(m_export, &ExportController::toastRequested,
             this, &AppController::showToast);
     connect(m_export, &ExportController::integrityCheckChanged,
@@ -388,7 +502,10 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
     connect(m_export, &ExportController::backupRunningChanged,
             this, &AppController::backupRunningChanged);
     connect(m_export, &ExportController::backupSucceeded, m_dailyBackup, &DailyBackupScheduler::recordSuccess);
+}
 
+void AppController::wireStatistics()
+{
     connect(m_statistics, &StatisticsController::dashboardChanged, this, &AppController::dashboardChanged);
     connect(m_statistics, &StatisticsController::achievementMilestoneReached,
             this, &AppController::achievementMilestoneReached);
@@ -413,6 +530,8 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
     connect(m_statistics, &StatisticsController::optionsChanged, this, &AppController::optionsChanged);
     connect(m_statistics, &StatisticsController::baselineFailed, this, &AppController::baselineFailed);
     connect(m_statistics, &StatisticsController::baselineSavingChanged, this,
+            &AppController::refreshUpdateEligibility);
+    connect(m_statistics, &StatisticsController::baselineSavingChanged, this,
             &AppController::baselineSavingChanged);
     connect(m_statistics, &StatisticsController::runMovesSettlingChanged, this,
             &AppController::runMovesSettlingChanged);
@@ -426,6 +545,8 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
             &AppController::characterProfilesChanged);
     connect(m_statistics, &StatisticsController::baselineProfileIdChanged, this,
             &AppController::baselineProfileIdChanged);
+    connect(m_statistics, &StatisticsController::characterProfileSavingChanged, this,
+            &AppController::refreshUpdateEligibility);
     connect(m_statistics, &StatisticsController::characterProfileSavingChanged, this,
             &AppController::characterProfileSavingChanged);
     connect(m_statistics, &StatisticsController::characterProfileFailed, this,
@@ -449,6 +570,10 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
         // keeps the pages right without waiting for it.
         refreshAfterStatsInvalidated();
     });
+}
+
+void AppController::wireHistory()
+{
     connect(m_history, &HistoryController::selectionChanged, this, &AppController::selectionChanged);
     connect(m_history, &HistoryController::runEventsChanged, this, &AppController::runEventsChanged);
     connect(m_history, &HistoryController::runRevisionChanged, this, &AppController::runRevisionChanged);
@@ -505,10 +630,16 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
         if (m_tts)
             m_tts->setContextValues(announcementValues());
     });
+}
 
+void AppController::initAppearance()
+{
     if (m_settings) {
         m_themeMode = m_settings->themeMode();
         m_firstRun = !m_settings->firstRunCompleted();
+        connect(m_settings, &AppSettings::saveFailed, this, [this] {
+            showToast(tr("设置没能保存到磁盘，刚才的更改在重启后可能丢失。请确认数据目录可以写入。"));
+        });
     }
     applySystemTheme();
     if (auto *hints = QGuiApplication::styleHints()) {
@@ -517,7 +648,10 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
             Q_EMIT themeChanged();
         });
     }
+}
 
+void AppController::wireServiceConnection()
+{
     // Started in the tray at login, the window is hidden: a service that cannot
     // start is reported where the player can see it (review I1-2). A refusal and
     // a missing executable are reported at once; a crash loop, or a holder that
@@ -531,87 +665,165 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
         raiseServiceUnavailable(tr("已经一分钟没有连上后台服务，软件会继续自动重试。"));
     });
 
-    connect(m_backend, &IBackend::connectionChanged, this, [this] {
-        ++m_recoveryConnectionGeneration;
-        m_completion->invalidateContext(false);
-        Q_EMIT backendChanged();
-        if (m_collector)
-            m_collector->noteBackendConnected(m_backend->isConnected());
-
-        if (!m_backend->isConnected()) {
-            if (m_collector) {
-                if (m_collector->state() == CollectorProcess::State::Reused) {
-                    if (!m_reusedVacantRelaunch && m_collector->serveLeaseLooksVacant()) {
-                        // Ordinary hand-off: the reused Collector quit and
-                        // removed its serve.pid after releasing the lease.
-                        // There is nothing to take over - start our own
-                        // child on the first failed connect, silently.
-                        m_reusedVacantRelaunch = true;
-                        m_reusedConnectFailures = 0;
-                        if (!m_collector->isRunning() && !m_collector->restartPending())
-                            m_collector->start();
-                    } else if (++m_reusedConnectFailures >= kReusedTakeoverAttempts) {
-                        // The holder is still there and still not answering;
-                        // launching our own child would only exit with
-                        // ERR_ALREADY_RUNNING. This is the one branch that may
-                        // end another process, so it requires both halves of
-                        // the test: the failed connects counted above, and the
-                        // holder ignoring its own stop event.
-                        m_reusedConnectFailures = 0;
-                        m_collector->requestServeLeaseTakeover();
-                    }
-                } else if (!m_collector->isRunning() && !m_collector->restartPending()
-                           && !m_collector->isStartRefused()) {
-                    // A second Desktop may have reused another instance's
-                    // Collector; when that owner exits, the per-user serve
-                    // lease lets this process take over on the next reconnect.
-                    // isRunning() prevents a duplicate launch while it boots.
-                    // A Collector that refused to start (its database, its
-                    // data folder) is not launched again on every failed
-                    // connect: the reason is on screen instead (review OH-3).
-                    m_collector->start();
-                }
-            }
-            if (m_serviceUnavailableMessage.isEmpty() && !m_serviceNoticeTimer.isActive())
-                m_serviceNoticeTimer.start();
-            noticeMissingCollector();
-            m_collectorStatus = QJsonObject();
-            m_captureAnswerAtUtc = QDateTime();
-            m_currentRun = QJsonObject();
-            m_currentRunKnown = false;
-            ++m_currentRunReadGeneration;
-            // The live-event watermark is deliberately NOT reset here: every
-            // reconnect to the same Collector replays the same events. Identity
-            // comes from event_id, which is stable across that replay and
-            // different for a Collector that really restarted (see
-            // adoptLiveEventOnce).
-            m_capture->reset();
-            // The dashboard numbers stay on screen, but the goal and baseline a
-            // save would send are unknown until the next connection re-reads them.
-            m_statistics->forgetAchievementSettings();
-            m_captureSettingsLoaded = false;
-            m_syncSessionAdapterOnSave = false;
-            m_captureSettingsTimer.stop();
-            m_pendingCaptureSettings = QJsonObject();
-            Q_EMIT statusChanged();
-            Q_EMIT currentRunChanged();
-            Q_EMIT captureSettingsChanged();
-            return;
-        }
-
-        m_reusedConnectFailures = 0;
-        m_reusedVacantRelaunch = false;
-        m_serviceNoticeTimer.stop();
-        m_serviceUnavailableMessage.clear();
-        retryHistoryImageCleanup();
-        m_backend->subscribeLiveEvents();
-        // The daily backup needs a Collector: due at start-up, when there was
-        // none yet, or on a day that began while the pipe was down, it runs
-        // once the current-run read this refresh starts has come back - not
-        // now, while a duty may still be in progress (refreshCurrentRun).
-        refreshAll();
-    });
+    connect(m_backend, &IBackend::connectionChanged, this, &AppController::onBackendConnectionChanged);
     connect(m_backend, &IBackend::liveEvent, this, &AppController::handleLiveEvent);
+    connect(m_backend, &IBackend::liveEventsStalled, this, [this] {
+        if (!backendConnected())
+            return;
+        reportLiveEventsUnavailable();
+        subscribeLiveEvents();
+    });
+}
+
+void AppController::reportLiveEventsUnavailable()
+{
+    if (m_liveEventsUnavailable)
+        return;
+    m_liveEventsUnavailable = true;
+    Q_EMIT backendChanged();
+    showToast(collectorStatusText());
+}
+
+void AppController::subscribeLiveEvents()
+{
+    // A healthy GetStatus reply only proves that the pipe works. A rejected
+    // subscription needs its own recovery without tearing down pending writes.
+    constexpr int maxAttempts = 3;
+    if (m_liveSubscriptionAttempts >= maxAttempts || !backendConnected())
+        return;
+    const int attempt = ++m_liveSubscriptionAttempts;
+    const auto generation = m_recoveryConnectionGeneration;
+    m_backend->subscribeLiveEvents()->whenDone(
+        this, [this, generation, attempt](bool ok, const QVariantMap &, const QString &, const QString &) {
+            if (ok || generation != m_recoveryConnectionGeneration || !backendConnected()
+                || attempt != m_liveSubscriptionAttempts)
+                return;
+            if (attempt < maxAttempts) {
+                QTimer::singleShot(500 * attempt, this, [this, generation, attempt] {
+                    if (generation == m_recoveryConnectionGeneration && attempt == m_liveSubscriptionAttempts)
+                        subscribeLiveEvents();
+                });
+                return;
+            }
+            reportLiveEventsUnavailable();
+        });
+}
+
+void AppController::onBackendConnectionChanged()
+{
+    const bool connected = m_backend->isConnected();
+    // The pipe client reports every reconnect that fails. After the first one
+    // nothing on screen changes: only the Collector supervision counts it.
+    const bool failedAgain = !connected && m_disconnectAdopted;
+    if (!failedAgain) {
+        ++m_recoveryConnectionGeneration;
+        setIdentityRead(IdentityRead::Normal);
+        m_liveEventsUnavailable = false;
+        m_liveSubscriptionAttempts = 0;
+        m_completion->invalidateContext(false);
+    }
+    Q_EMIT backendChanged();
+    if (m_collector)
+        m_collector->noteBackendConnected(connected);
+
+    if (!connected) {
+        superviseFailedConnect();
+        if (m_serviceUnavailableMessage.isEmpty() && !m_serviceNoticeTimer.isActive())
+            m_serviceNoticeTimer.start();
+        noticeMissingCollector();
+        if (failedAgain)
+            return;
+        m_disconnectAdopted = true;
+        clearForDisconnect();
+        return;
+    }
+
+    m_disconnectAdopted = false;
+    m_reusedConnectFailures = 0;
+    m_reusedVacantRelaunch = false;
+    m_serviceNoticeTimer.stop();
+    m_serviceUnavailableMessage.clear();
+    retryHistoryImageCleanup();
+    subscribeLiveEvents();
+    // The daily backup needs a Collector: due at start-up, when there was
+    // none yet, or on a day that began while the pipe was down, it runs
+    // once the current-run read this refresh starts has come back - not
+    // now, while a duty may still be in progress (refreshCurrentRun).
+    refreshAll();
+}
+
+void AppController::superviseFailedConnect()
+{
+    if (!m_collector)
+        return;
+    if (m_collector->state() == CollectorProcess::State::Reused) {
+        if (!m_reusedVacantRelaunch && m_collector->serveLeaseLooksVacant()) {
+            // Ordinary hand-off: the reused Collector quit and
+            // removed its serve.pid after releasing the lease.
+            // There is nothing to take over - start our own
+            // child on the first failed connect, silently.
+            m_reusedVacantRelaunch = true;
+            m_reusedConnectFailures = 0;
+            if (!m_collector->isRunning() && !m_collector->restartPending())
+                m_collector->start();
+        } else if (++m_reusedConnectFailures >= kReusedTakeoverAttempts) {
+            // The holder is still there and still not answering;
+            // launching our own child would only exit with
+            // ERR_ALREADY_RUNNING. This is the one branch that may
+            // end another process, so it requires both halves of
+            // the test: the failed connects counted above, and the
+            // holder ignoring its own stop event.
+            m_reusedConnectFailures = 0;
+            m_collector->requestServeLeaseTakeover();
+        }
+    } else if (!m_collector->isRunning() && !m_collector->restartPending()
+               && !m_collector->isStartRefused()) {
+        // A second Desktop may have reused another instance's
+        // Collector; when that owner exits, the per-user serve
+        // lease lets this process take over on the next reconnect.
+        // isRunning() prevents a duplicate launch while it boots.
+        // A Collector that refused to start (its database, its
+        // data folder) is not launched again on every failed
+        // connect: the reason is on screen instead (review OH-3).
+        m_collector->start();
+    }
+}
+
+void AppController::clearForDisconnect()
+{
+    m_collectorStatus = QJsonObject();
+    m_captureAnswerAtUtc = QDateTime();
+    m_currentRun = QJsonObject();
+    m_currentRunKnown = false;
+    ++m_currentRunReadGeneration;
+    // The live-event watermark is deliberately NOT reset here: every
+    // reconnect to the same Collector replays the same events. Identity
+    // comes from event_id, which is stable across that replay and
+    // different for a Collector that really restarted (see
+    // adoptLiveEventOnce).
+    m_capture->reset();
+    // The dashboard numbers stay on screen, but the goal and baseline a
+    // save would send are unknown until the next connection re-reads them.
+    m_statistics->forgetAchievementSettings();
+    m_captureSettingsLoaded = false;
+    m_syncSessionAdapterOnSave = false;
+    m_captureSettingsTimer.stop();
+    m_pendingCaptureSettings = QJsonObject();
+    ++m_captureSettingsEditGeneration;
+    m_captureSettingsWritesInFlight = 0;
+    if (!m_pendingPrivacySettings.isEmpty()) {
+        m_privacySaveFailed = true;
+        m_pendingPrivacySettings.clear();
+        m_captureSettingsError = [] { return tr("联网设置尚未确认，请在连接恢复后检查。"); };
+        showToast(m_captureSettingsError.text());
+    }
+    Q_EMIT statusChanged();
+    Q_EMIT currentRunChanged();
+    Q_EMIT captureSettingsChanged();
+}
+
+void AppController::wireCollectorSupervision()
+{
     if (m_collector) {
         connect(m_collector, &CollectorProcess::leaseTakeover, this,
                 [this](bool, const QString &message) { showToast(message); });
@@ -635,42 +847,6 @@ AppController::AppController(IBackend *backend, AppSettings *settings, QObject *
         });
         connect(m_collector, &CollectorProcess::stateChanged, this, &AppController::noticeMissingCollector);
     }
-
-    if (m_collector) {
-        // Seeded before the first launch: the client may already have reached
-        // an existing Collector before this object was built, and our child
-        // would then exit on the serve lease without that ever being a fault.
-        m_collector->noteBackendConnected(m_backend->isConnected());
-        if (!m_backend->isConnected())
-            m_collector->start();
-    }
-    if (!m_backend->isConnected()) {
-        m_serviceNoticeTimer.start();
-        noticeMissingCollector();
-    }
-    if (m_backend->isConnected())
-        m_backend->subscribeLiveEvents();
-
-    // A one-second heartbeat drives the "已进行" counter on the dashboard.
-    m_tickTimer.setInterval(1000);
-    connect(&m_tickTimer, &QTimer::timeout, this, &AppController::tick);
-    m_tickTimer.start();
-
-    m_toastTimer.setSingleShot(true);
-    connect(&m_toastTimer, &QTimer::timeout, this, [this] {
-        m_toastMessage.clear();
-        Q_EMIT toastChanged();
-    });
-
-    m_captureSettingsTimer.setSingleShot(true);
-    m_captureSettingsTimer.setInterval(kCaptureSettingsDebounceMs);
-    connect(&m_captureSettingsTimer, &QTimer::timeout,
-            this, &AppController::flushCaptureSettings);
-
-    m_history->runs()->setPageSize(10);
-    refreshAll();
-    // The daily backup is started by main() for interactive runs only, so a
-    // screenshot or a test never writes a file behind the user's back.
 }
 
 AppController::~AppController() = default;
@@ -786,6 +962,8 @@ bool AppController::usingMockData() const
 
 QString AppController::collectorStatusText() const
 {
+    if (m_liveEventsUnavailable)
+        return tr("实时通知暂不可用，可能收不到匹配提醒。请重启软件。");
     if (usingMockData())
         return tr("模拟数据");
     if (!m_collector)
@@ -849,18 +1027,28 @@ void AppController::adoptCollectorAnswer(const QVariantMap &payload, quint64 cap
 {
     const auto previous = m_collectorStatus;
     m_collectorStatus = QJsonObject::fromVariantMap(payload);
-    if (statusSequence < m_lastUpdateSequence)
+    if (statusSequence < m_lastUpdateSequence) {
         m_collectorStatus.insert(QStringLiteral("update"), previous.value(QStringLiteral("update")));
-    else
+    } else {
         m_lastUpdateSequence = statusSequence;
+        m_updateStatusFresh = true;
+    }
     auto capture = m_collectorStatus.value(QStringLiteral("capture")).toObject();
     const auto game = m_collectorStatus.value(QStringLiteral("game")).toObject();
     if (game.contains(QStringLiteral("install_path_readable")))
         capture.insert(QStringLiteral("install_path_readable"), game.value(QStringLiteral("install_path_readable")));
-    // Why a region is unknown is said only in the full status's warnings.
-    m_recording->observeStatusWarnings(payload);
-    if (captureRevision == m_recording->captureRevision()
-        && capture.value(QStringLiteral("ffxiv_running")).isBool()) {
+    const bool currentCapture = captureRevision == m_recording->captureRevision();
+    if (currentCapture) {
+        m_recording->observeStatusWarnings(payload);
+    } else {
+        // A poll or live event overtook this read. Keep its warning text
+        // and catalogue references together with the newer capture.
+        for (const auto *name : {"warnings", "warning_refs"}) {
+            const auto key = QString::fromLatin1(name);
+            m_collectorStatus.insert(key, previous.value(key));
+        }
+    }
+    if (currentCapture && capture.value(QStringLiteral("ffxiv_running")).isBool()) {
         adoptCaptureAnswer(capture);
     } else {
         // 下载进度等非捕获信息仍然有效；game 与 capture 来自同一快照，须一起保留。
@@ -992,7 +1180,9 @@ void AppController::refreshCaptureSettings()
 
 void AppController::readCaptureSettings(bool preserveWriteError)
 {
-    if (!m_backend)
+    // A read issued now could finish *after* the write with the old value.
+    // Failed writes request a single read-back when the last write settles.
+    if (!m_backend || captureSettingsPending())
         return;
     const auto candidateGeneration = m_candidateSettingsGeneration;
     const auto editGeneration = m_captureSettingsEditGeneration;
@@ -1033,7 +1223,8 @@ void AppController::readCaptureSettings(bool preserveWriteError)
 void AppController::updateCaptureSetting(const QString &key, const QVariant &value)
 {
     if (key == QLatin1String("follow_game") && !m_maintainerToolsVisible) return;
-    if (!m_backend || !m_captureSettingsSupported || !isCaptureSettingKey(key))
+    if (!m_backend || !m_captureSettingsSupported || !isCaptureSettingKey(key)
+        || m_pendingPrivacySettings.contains(key))
         return;
 
     // Switches respond immediately. Only a confirmed adapter may become a session default.
@@ -1045,6 +1236,16 @@ void AppController::updateCaptureSetting(const QString &key, const QVariant &val
         m_captureSettings.insert(key, QJsonValue::fromVariant(value));
     }
     ++m_captureSettingsEditGeneration;
+    if (key == QLatin1String("update_check_enabled") || key == QLatin1String("shared_calibration_enabled")) {
+        // Never tie consent to a debounced edit: that write could be rejected
+        // for an unrelated field, or the user could close the window first.
+        if (m_pendingPrivacySettings.isEmpty())
+            m_privacySaveFailed = false;
+        m_privacyWriteGeneration = m_captureSettingsEditGeneration;
+        m_pendingPrivacySettings.append(key);
+        sendCaptureSettings({{key, m_captureSettings.value(key)}}, key);
+        return;
+    }
     m_pendingCaptureSettings.insert(key, QJsonValue::fromVariant(value));
     Q_EMIT captureSettingsChanged();
     m_captureSettingsTimer.start();
@@ -1070,26 +1271,55 @@ void AppController::flushCaptureSettings()
         return;
     const QJsonObject changes = m_pendingCaptureSettings;
     m_pendingCaptureSettings = QJsonObject();
+    sendCaptureSettings(changes);
+}
+
+void AppController::sendCaptureSettings(const QJsonObject &changes, const QString &privacyKey)
+{
     const auto candidateGeneration = m_candidateSettingsGeneration;
+    const auto editGeneration = m_captureSettingsEditGeneration;
+    const auto connectionGeneration = m_recoveryConnectionGeneration;
     ++m_captureSettingsWritesInFlight;
+    if (!privacyKey.isEmpty()) {
+        if (privacyKey == QLatin1String("update_check_enabled"))
+            refreshUpdateEligibility();
+        Q_EMIT captureSettingsChanged();
+        if (connectionGeneration != m_recoveryConnectionGeneration)
+            return;
+    }
 
     m_backend->updateCaptureSettings(changes)->whenDone(
-        this, [this, candidateGeneration, changes](bool ok, const QVariantMap &payload,
+        this, [this, candidateGeneration, editGeneration, connectionGeneration, privacyKey, changes](bool ok, const QVariantMap &payload,
                      const QString &code, const QString &message) {
+            if (connectionGeneration != m_recoveryConnectionGeneration)
+                return;
             if (m_captureSettingsWritesInFlight > 0)
                 --m_captureSettingsWritesInFlight;
+            if (!privacyKey.isEmpty()) {
+                m_pendingPrivacySettings.removeOne(privacyKey);
+                if (!ok || QJsonValue::fromVariant(payload.value(privacyKey)) != changes.value(privacyKey)) {
+                    ok = false;
+                    m_privacySaveFailed = true;
+                    m_captureSettingsLoaded = false;
+                }
+                if (privacyKey == QLatin1String("update_check_enabled"))
+                    refreshUpdateEligibility();
+            }
             const auto adapterKey = QStringLiteral("adapter_id");
             if (changes.contains(adapterKey) && (!ok || !payload.contains(adapterKey)))
                 m_syncSessionAdapterOnSave = false;
             if (!ok) {
-                m_captureSettingsError = [code, message] {
+                m_captureSettingsError = [code, message, privacyKey] {
+                    if (!privacyKey.isEmpty() && message.isEmpty())
+                        return tr("联网设置尚未确认，请在连接恢复后检查。");
                     return message.isEmpty() ? tr("没能保存自动记录设置：%1").arg(code) : message;
                 };
                 showToast(m_captureSettingsError.text());
                 Q_EMIT captureSettingsChanged();
                 // Re-read, so the page shows what the Collector actually has
                 // rather than the value this process optimistically wrote.
-                readCaptureSettings(true);
+                if (backendConnected())
+                    readCaptureSettings(true);
                 return;
             }
             auto confirmed = QJsonObject::fromVariantMap(payload);
@@ -1107,15 +1337,22 @@ void AppController::flushCaptureSettings()
             // those, so only the fields this write itself sent may be adopted.
             // Taking the whole object would bounce the switch the user moved
             // second back to its old value (审查第 11 条).
-            if (captureSettingsPending()) {
+            if (captureSettingsPending() || editGeneration != m_captureSettingsEditGeneration) {
                 for (auto it = confirmed.begin(); it != confirmed.end(); ++it) {
                     if (!changes.contains(it.key()) && m_captureSettings.contains(it.key()))
                         *it = m_captureSettings.value(it.key());
                 }
             }
             m_captureSettings = confirmed;
-            m_captureSettingsLoaded = true;
-            m_captureSettingsError.clear();
+            // A concurrent success says nothing about another switch that
+            // failed. Keep its error and re-read once no writes can race it.
+            if (m_privacySaveFailed && !m_captureSettingsLoaded) {
+                if (backendConnected())
+                    readCaptureSettings(true);
+            } else {
+                m_captureSettingsLoaded = true;
+                m_captureSettingsError.clear();
+            }
             if (changes.value(adapterKey).isNull() && confirmed.value(adapterKey).isNull()
                 && !m_pendingCaptureSettings.contains(adapterKey))
                 showToast(tr("已改回自动选择网卡"));
@@ -1128,6 +1365,10 @@ void AppController::flushCaptureSettings()
             if (changes.contains(QStringLiteral("region_override"))) {
                 // 保存确认后才重查；选择区服本身既不启动正式捕获，也不启动采证。
                 refreshStatus();
+                m_recording->refresh();
+            } else if (changes.contains(QStringLiteral("follow_game"))) {
+                // Read back by the next full read, not after the steady poll's
+                // confirmation window (AutomaticRecordingController::poll).
                 m_recording->refresh();
             }
         });
@@ -1219,6 +1460,60 @@ void AppController::refreshStatus()
     refreshCaptureValidation();
 }
 
+bool AppController::updateEligibilityPending() const
+{
+    return m_pendingPrivacySettings.contains(QStringLiteral("update_check_enabled")) || m_statistics->characterProfileSaving()
+           || m_statistics->baselineSaving();
+}
+
+void AppController::refreshUpdateEligibility()
+{
+    // A status sent before the mutation must not re-enable its old URL or installer.
+    // Fence off reads both when the write starts and when the final reply arrives.
+    m_lastUpdateSequence = m_recording->nextStatusSequence();
+    m_collectorStatus.remove(QStringLiteral("update"));
+    m_update->invalidateEligibility();
+    if (!updateEligibilityPending() && backendConnected())
+        readCollectorStatus();
+}
+
+void AppController::rereadUpdateEligibility()
+{
+    // stats_invalidated follows bindings, imports and profile changes outside this
+    // window, but far more often an automatic record, a note or a clean-up, none of
+    // which changes what applies. Nothing under way is withdrawn: the status read
+    // here decides, and refreshFromStatus stops a checksum whose file it no longer
+    // offers. Reads sent before the event cannot restore an older offer.
+    m_lastUpdateSequence = m_recording->nextStatusSequence();
+    m_update->fenceAnswers();
+    if (!updateEligibilityPending() && backendConnected())
+        readCollectorStatus();
+}
+
+void AppController::setIdentityRead(IdentityRead state)
+{
+    if (m_identityRead == state)
+        return;
+    m_identityRead = state;
+    Q_EMIT dashboardLoadStateChanged();
+}
+
+void AppController::finishIdentityRead(quint64 generation, quint64 connection, const QString &path)
+{
+    // Either a status read or a rescan can supersede the retry. Only the
+    // newest one may identify the database or settle its pending indicator.
+    const auto current = [&] {
+        return generation == m_recoveryStatusReadGeneration && connection == m_recoveryConnectionGeneration;
+    };
+    if (!current())
+        return;
+    if (!path.isEmpty())
+        m_recovery->setDatabasePath(path);
+    if (current())
+        setIdentityRead(backendConnected() && !m_recovery->identityVerified()
+                            ? IdentityRead::Failed : IdentityRead::Normal);
+}
+
 void AppController::readCollectorStatus()
 {
     if (!m_backend)
@@ -1252,7 +1547,7 @@ void AppController::readCollectorStatus()
                     m_collectorStatus.insert(QStringLiteral("update"), previous.value(QStringLiteral("update")));
                 if (m_backend && m_backend->isConnected()
                     && previous.value(QStringLiteral("capture")).isObject()) {
-                    for (const auto *name : {"capture", "npcap", "game"}) {
+                    for (const auto *name : {"capture", "npcap", "game", "warnings", "warning_refs"}) {
                         const auto key = QString::fromLatin1(name);
                         if (previous.contains(key))
                             m_collectorStatus.insert(key, previous.value(key));
@@ -1262,14 +1557,8 @@ void AppController::readCollectorStatus()
                 }
                 Q_EMIT statusChanged();
             }
-            // Keep recovery isolated even if status requests complete out of
-            // order or a request from the previous connection answers late.
-            // Failed reads never replace the last known database identity.
-            const QString path = payload.value(QStringLiteral("database_path")).toString();
-            if (ok && !path.isEmpty() && generation == m_recoveryStatusReadGeneration
-                && connectionGeneration == m_recoveryConnectionGeneration) {
-                m_recovery->setDatabasePath(path);
-            }
+            finishIdentityRead(generation, connectionGeneration,
+                               ok ? payload.value(QStringLiteral("database_path")).toString() : QString());
             Q_EMIT backendChanged();
         });
 }
@@ -1345,6 +1634,10 @@ void AppController::refreshDashboard()
 
 void AppController::retryDashboard()
 {
+    if (backendConnected() && !m_recovery->identityVerified() && m_identityRead != IdentityRead::Retrying) {
+        setIdentityRead(IdentityRead::Retrying);
+        readCollectorStatus();
+    }
     m_statistics->retryDashboard();
     refreshTrend();
 }
@@ -1669,6 +1962,13 @@ void AppController::handleLiveEvent(const QVariantMap &event)
     // they may be the only surviving notification after a subscriber overflows.
     if (!adoptLiveEventOnce(event))
         return;
+    // A replacement pump replays retained events before it sends new ones.
+    // Only a new event or heartbeat proves recovery and resets the retry budget.
+    m_liveSubscriptionAttempts = 0;
+    if (m_liveEventsUnavailable) {
+        m_liveEventsUnavailable = false;
+        Q_EMIT backendChanged();
+    }
     if (kind == QLatin1String("heartbeat") || type == QLatin1String("Heartbeat"))
         return;
 
@@ -1746,13 +2046,15 @@ void AppController::handleLiveEvent(const QVariantMap &event)
         refreshStatus();
         // Published when the capture state changes, which is what happens the
         // moment the game starts; without this the automatic-recording card
-        // waits out the 10 s idle poll.
+        // waits out the 10 s idle poll. A poll, not a full refresh: a steady
+        // recording reads its prerequisites again on its own schedule.
         if (m_recording)
-            m_recording->refresh();
+            m_recording->poll();
         return;
     }
 
     if (kind == QLatin1String("stats_invalidated")) {
+        rereadUpdateEligibility();
         refreshAfterStatsInvalidated();
         return;
     }
@@ -1841,7 +2143,7 @@ void AppController::refreshAfterStatsInvalidated()
         const QPointer<AppController> guard(this);
         const auto context = m_completion->captureContext();
         refreshCurrentRun();
-        if (!guard || !m_completion->isCurrentContext(context))
+        if (guard.isNull() || !m_completion->isCurrentContext(context))
             return;
     }
     refreshDashboard();
@@ -1911,18 +2213,20 @@ void AppController::announceState(const QString &state, const QJsonObject &run, 
     if (!m_tts)
         return;
 
-    // A repeated transition for the same run says the same thing twice; a
-    // replayed one after a reconnect would say it again a third time.
-    const QString runId = run.value(QStringLiteral("run_id")).toString();
-    if (!m_completion->claimAnnouncement(runId, state, matchOffer))
-        return;
-
     const QString kind = announcementKind(state);
     // Only the event's explicit source can establish a server match: calibration may be
     // idle after a restart, or ready with an upgrade while the queue-based parser still
     // runs. A queue-inferred MENTOR_MATCHED fires when the player presses "join", so
     // announcing it would be a false alarm; an event without a source stays silent.
+    // Checked before the claim below: a silent queue match must not use up the line
+    // the server's own match for the same offer still has to say.
     if (kind == QLatin1String("matched") && !matchFromServer)
+        return;
+
+    // A repeated transition for the same run says the same thing twice; a
+    // replayed one after a reconnect would say it again a third time.
+    const QString runId = run.value(QStringLiteral("run_id")).toString();
+    if (!m_completion->claimAnnouncement(runId, state, matchOffer))
         return;
 
     const QVariantMap values = announcementValues(run);
@@ -2495,17 +2799,17 @@ void AppController::rescanGame()
             // superseded still answers the button the player pressed (review I1-5).
             const bool current = generation == m_recoveryStatusReadGeneration;
             if (!ok) {
-                if (current)
+                if (current) {
+                    finishIdentityRead(generation, connectionGeneration, {});
                     showToast(message.isEmpty() ? code : message);
+                }
                 return;
             }
             if (current) {
                 adoptCollectorAnswer(payload, captureRevision, statusSequence);
                 // It may have superseded the read that would have named the
                 // database, so it names it itself (review I1-5).
-                const QString path = payload.value(QStringLiteral("database_path")).toString();
-                if (!path.isEmpty())
-                    m_recovery->setDatabasePath(path);
+                finishIdentityRead(generation, connectionGeneration, payload.value(QStringLiteral("database_path")).toString());
                 Q_EMIT backendChanged();
             }
             const QJsonObject status = current ? m_collectorStatus : QJsonObject::fromVariantMap(payload);

@@ -241,7 +241,12 @@ public static class RunMutationRules
         });
     }
 
-    private static bool IsBlank(object? value) =>
+    /// <summary>
+    /// An audited value that says the software had none: null, empty, 未知 or UNKNOWN. The one rule both
+    /// <see cref="OverrulesTheRecord(bool, bool, IReadOnlyList{RunFieldChange})"/> and the 已确认 rule use.
+    /// </summary>
+    /// <param name="value">Old or new value of an audited field.</param>
+    internal static bool IsBlank(object? value) =>
         value is null || value is "未知" or "UNKNOWN" || (value is string text && text.Length == 0);
 
     /// <summary>Rejects a correction that would change nothing.</summary>

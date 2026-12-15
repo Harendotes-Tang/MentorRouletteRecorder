@@ -28,7 +28,8 @@ public static class UpdateHandlers
         ArgumentNullException.ThrowIfNull(reader);
         reader.RequireEmpty();
         var outcome = await host.Updates.CheckNowIfAllowedAsync(cancellationToken).ConfigureAwait(false);
-        return CheckNowResponse(outcome, host.Updates.Snapshot(), host.UpdateDownloads.Snapshot());
+        var update = host.Updates.Snapshot();
+        return CheckNowResponse(outcome, update, host.UpdateDownloads.WithdrawUnlessCurrent(update));
     }
 
     /// <summary>The <c>CheckUpdateNow</c> response: the outcome token and the status as it now stands.</summary>
@@ -51,14 +52,17 @@ public static class UpdateHandlers
     /// to start, and answers with the status as it now stands. Never waits for the download.
     /// </summary>
     /// <param name="host">Collector host.</param>
-    /// <param name="reader">Request payload: <c>reinstall</c>, optional.</param>
+    /// <param name="reader">Optional reinstall flag and the stable version confirmed on the desktop.</param>
     public static JsonObject StartDownload(CollectorHost host, PayloadReader reader)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(reader);
-        reader.RejectUnknown("reinstall");
-        var download = host.UpdateDownloads.Start(reader.Bool("reinstall") ?? false);
-        return Response(host, download);
+        reader.RejectUnknown("reinstall", "expected_version");
+        var expected = reader.OptionalString("expected_version", 20);
+        if (expected is not null && !UpdateMetadata.IsVersion(expected))
+            throw CollectorException.BadRequest(CollectorTexts.IpcFieldOnlyValues("expected_version", "X.Y.Z"), "payload.expected_version");
+        host.UpdateDownloads.Start(reader.Bool("reinstall") ?? false, expected);
+        return Response(host);
     }
 
     /// <summary>Handles <c>CancelUpdateDownload</c>: stops a running download; changes nothing otherwise.</summary>
@@ -69,7 +73,8 @@ public static class UpdateHandlers
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(reader);
         reader.RequireEmpty();
-        return Response(host, host.UpdateDownloads.Cancel());
+        host.UpdateDownloads.Cancel();
+        return Response(host);
     }
 
     /// <summary>Resolves an installer download's pending mirror offer without waiting on the network.</summary>
@@ -78,19 +83,16 @@ public static class UpdateHandlers
     public static JsonObject ResolveMirrorOffer(CollectorHost host, PayloadReader reader)
     {
         reader.RejectUnknown("offer_id", "use_gitcode");
-        var offerId = reader.RequiredString("offer_id", 64);
-        // TryParseExact also accepts signed and 0x-prefixed fields for compatibility
-        // with older GUID parsers. The wire UUID permits only hexadecimal digits and dashes.
-        if (!Guid.TryParseExact(offerId, "D", out var parsed) ||
-            !string.Equals(offerId, parsed.ToString("D"), StringComparison.OrdinalIgnoreCase))
-        {
-            throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotUuid("offer_id"), "payload.offer_id");
-        }
+        var offerId = reader.RequiredUuid("offer_id");
         var useGitCode = reader.Bool("use_gitcode") ??
             throw CollectorException.BadRequest(CollectorTexts.IpcFieldMissing("use_gitcode"), "payload.use_gitcode");
-        return Response(host, host.UpdateDownloads.ResolveMirrorOffer(offerId, useGitCode));
+        host.UpdateDownloads.ResolveMirrorOffer(offerId, useGitCode);
+        return Response(host);
     }
 
-    private static JsonObject Response(CollectorHost host, UpdateDownloadSnapshot download) =>
-        new() { ["update"] = UpdateWire.Status(host.Updates.Snapshot(), download) };
+    private static JsonObject Response(CollectorHost host)
+    {
+        var update = host.Updates.Snapshot();
+        return new() { ["update"] = UpdateWire.Status(update, host.UpdateDownloads.WithdrawUnlessCurrent(update)) };
+    }
 }

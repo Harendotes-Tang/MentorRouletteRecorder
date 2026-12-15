@@ -241,7 +241,7 @@ public sealed class CharacterProfileService
         Func<SqliteTransaction, CharacterProfile> work,
         bool deleted = false)
     {
-        if (!Guid.TryParseExact(requestId, "D", out _))
+        if (!WireUuid.IsValid(requestId))
         {
             throw CollectorException.BadRequest(CollectorTexts.IpcFieldNotUuid("request_id"), "request_id");
         }

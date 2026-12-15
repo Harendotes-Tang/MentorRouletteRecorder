@@ -139,6 +139,15 @@ public static class ProfileLoader
                 fullPath, null, null, null, null, 0, false, errors, warnings, null);
         }
 
+        // Refused as tools/protocol-profile-validator/validate.py refuses it, and as share codes and the index are: a
+        // repeated key would otherwise be read here one way and hashed another (review 2026-12-14, item 46).
+        if (WellFormedJson.DuplicateKey(root) is { } duplicate)
+        {
+            errors.Add(new ProfileIssue("E_PROFILE_PARSE", "$", "duplicate key '" + duplicate + "'"));
+            return new ProfileValidationReport(
+                fullPath, null, null, null, null, 0, false, errors, warnings, null);
+        }
+
         foreach (var message in JsonSchemaValidator.Validate(root, SchemaDocument))
         {
             errors.Add(new ProfileIssue("E_PROFILE_SCHEMA", "$", message));

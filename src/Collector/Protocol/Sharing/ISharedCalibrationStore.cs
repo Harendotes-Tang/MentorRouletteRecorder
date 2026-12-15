@@ -10,6 +10,12 @@ namespace MentorRecorder.Collector.Protocol.Sharing;
 /// </summary>
 public interface ISharedCalibrationStore
 {
+    /// <summary>Fingerprint of a readable but corrupt state file. Never exposed to the Desktop.</summary>
+    string? RecoveryFingerprint(Region region, string gameBuild) => null;
+
+    /// <summary>Keep this exact damaged file, then replace it with a local-only state. Returns the backup name only on success.</summary>
+    string? RecoverState(Region region, string gameBuild, string fingerprint, DateTimeOffset nowUtc) => null;
+
     /// <summary>
     /// Records what a fetch produced: writes every candidate that decodes and hashes to its claim and
     /// describes this region and build, and remembers the attempt. A fetch that sent nothing records
@@ -33,6 +39,27 @@ public interface ISharedCalibrationStore
     /// <param name="gameBuild">Build of the running client.</param>
     /// <param name="templateSha256">Hash of the template the codes must have been made under.</param>
     IReadOnlyList<SharedStoredCandidate> LoadCandidates(Region region, string gameBuild, string templateSha256);
+
+    /// <summary>
+    /// The stored code with this hash, judged as <see cref="LoadCandidates"/> judges every code but not limited to the
+    /// best <see cref="SharedCalibrationIndex.MaxCandidates"/>; null when it is not stored, not for this template, revoked or
+    /// rejected, or the bookkeeping cannot be read. A pasted code reads what the index said about it here (review
+    /// 2026-12-14, item 42).
+    /// </summary>
+    /// <param name="region">Region of the running client.</param>
+    /// <param name="gameBuild">Build of the running client.</param>
+    /// <param name="templateSha256">Hash of the template the code must have been made under.</param>
+    /// <param name="codeSha256">Hash of the code.</param>
+    SharedStoredCandidate? LoadCandidate(Region region, string gameBuild, string templateSha256, string codeSha256) =>
+        LoadCandidates(region, gameBuild, templateSha256)
+            .FirstOrDefault(item => string.Equals(item.CodeSha256, codeSha256, StringComparison.Ordinal));
+
+    /// <summary>Restrictions on an already identified code. Disarmed recovery may have no template or cached payload.</summary>
+    internal SharedCodeHints? CodeHints(Region region, string gameBuild, string? templateSha256, string codeSha256) =>
+        templateSha256 is not null && LoadCandidate(region, gameBuild, templateSha256, codeSha256) is { } code
+            ? new SharedCodeHints(codeSha256, code.Submitters, code.FirstPublishedAtUtc, null, code.Conflicting,
+                code.ShapePrior, code.Quarantined, code.QuarantineEpoch)
+            : null;
 
     /// <summary>The last fetch attempt for this region, build and template, or null when there was none.</summary>
     /// <param name="region">Region of the running client.</param>
@@ -189,7 +216,14 @@ public enum SharedPublication
 /// Candidates not written, as <c>&lt;first 12 hex digits&gt;:&lt;reason&gt;</c> (HASH_MISMATCH, UNDECODABLE:..., PAYLOAD_MISMATCH:...,
 /// NAME_TAKEN, UNREADABLE, UNWRITABLE).
 /// </param>
-public sealed record SharedStoreWriteResult(bool Recorded, int CodesWritten, IReadOnlyList<string> Refused);
+public sealed record SharedStoreWriteResult(bool Recorded, int CodesWritten, IReadOnlyList<string> Refused)
+{
+    /// <summary>
+    /// Name of the backup of an unreadable state, or null if none was made. The replacement can still fail
+    /// after the backup succeeds; only <see cref="Recorded"/> confirms a completed rebuild.
+    /// </summary>
+    public string? PreservedUnreadableState { get; init; }
+}
 
 /// <summary>A stored code offered for verification against local traffic.</summary>
 /// <param name="CodeSha256">Identity of the code.</param>

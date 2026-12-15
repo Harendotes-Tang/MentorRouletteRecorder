@@ -23,7 +23,7 @@ namespace MentorRecorder.Collector.Update;
 /// <list type="bullet">
 /// <item><see cref="DisableVariable"/> is read before anything is sent.</item>
 /// <item>Only fixed addresses built from constants and a version of three plain numbers are asked, never
-/// with a fragment: on the release host <see cref="MetadataUri"/>, <see cref="ChecksumUrl"/> and
+/// with a fragment: on the release host <see cref="MetadataUri"/>, <see cref="LegacyMetadataUri"/>, <see cref="ChecksumUrl"/> and
 /// <see cref="InstallerUrl"/>, with no query; on the GitCode mirror the release listing
 /// <see cref="GitCodeReleasesUri"/>, whose one fixed paging query (<c>page=1&amp;per_page=20</c>) is the only
 /// query a first request carries, and that version's attachments (<see cref="GitCodeAssetUri"/>).
@@ -60,8 +60,11 @@ public sealed class UpdateCheckClient
     /// <summary>The mirror repository's stable project ID, verified from its attachment redirects.</summary>
     public const string GitCodeProjectId = "11065764";
 
-    /// <summary>The release asset read; published beside every release as a standalone file.</summary>
-    public const string AssetFileName = "BUILD-METADATA.json";
+    /// <summary>Policy-aware release metadata, even for universal releases.</summary>
+    public const string AssetFileName = "UPDATE-METADATA.json";
+
+    /// <summary>Pre-policy metadata or the universal projection read by older clients.</summary>
+    public const string LegacyAssetFileName = "BUILD-METADATA.json";
 
     /// <summary>The one request header this client sets; deliberately without a version.</summary>
     public const string UserAgent = "MentorRecorder";
@@ -140,6 +143,10 @@ public sealed class UpdateCheckClient
     /// <summary>The release page the user is sent to. Opened by a human, never by this software.</summary>
     public static string ReleaseUrl { get; } = "https://" + ReleaseHost + "/" + Owner + "/" + Repository + "/releases/latest";
 
+    /// <summary>Release notes for an applicable version that may precede the newest publication.</summary>
+    public static string? GitHubReleaseUrl(string? version) => UpdateMetadata.IsVersion(version)
+        ? "https://" + ReleaseHost + "/" + Owner + "/" + Repository + "/releases/tag/v" + version : null;
+
     /// <summary>
     /// Where the installer of a published version is: the asset <c>MentorRecorder-&lt;version&gt;-setup.exe</c> of
     /// the release tagged <c>v&lt;version&gt;</c>. Reported for the user's browser to open, and fetched by
@@ -172,12 +179,10 @@ public sealed class UpdateCheckClient
     public static string? GitCodeInstallerUrl(string? version) => UpdateMetadata.IsVersion(version)
         ? "https://" + MirrorHost + "/" + Owner + "/" + Repository + "/releases/download/v" + version + "/MentorRecorder-" + version + "-setup.exe" : null;
 
-    /// <summary>Builds only the three known attachment names for one formal version.</summary>
+    /// <summary>Builds only fixed metadata, installer and checksum attachment names for one formal version.</summary>
     public static Uri GitCodeAssetUri(string version, string fileName)
     {
-        if (!UpdateVersion.TryParse(version, out _) ||
-            (fileName != AssetFileName && fileName != "MentorRecorder-" + version + "-setup.exe" &&
-             fileName != "MentorRecorder-" + version + "-setup.exe" + ChecksumSuffix))
+        if (!IsKnownAttachment(version, fileName))
         {
             throw new ArgumentException("not a published attachment");
         }
@@ -198,9 +203,10 @@ public sealed class UpdateCheckClient
     /// The GitHub address of the newest release's metadata asset, asked first; the GitCode mirror is asked only when
     /// that gives no usable answer (<see cref="GitCodeReleasesUri"/>, <see cref="GitCodeAssetUri"/>).
     /// </summary>
-    public static Uri MetadataUri() => new(
-        "https://" + ReleaseHost + "/" + Owner + "/" + Repository + "/releases/latest/download/" + AssetFileName,
-        UriKind.Absolute);
+    public static Uri MetadataUri() => new(ReleaseUrl + "/download/" + AssetFileName);
+
+    /// <summary>Compatibility path used only when the policy-aware attachment is absent.</summary>
+    internal static Uri LegacyMetadataUri() => new(ReleaseUrl + "/download/" + LegacyAssetFileName);
 
     /// <summary>
     /// True when a value of <see cref="DisableVariable"/> turns the check off: anything except empty,
@@ -293,17 +299,17 @@ public sealed class UpdateCheckClient
         var start = GitCodeReleasesUri();
         var listing = await FollowAsync(start, uri => uri == start, cancellationToken).ConfigureAwait(false);
         if (listing.Answer is not { } answer) return listing.Refusal!;
-        IReadOnlyList<string>? candidates;
+        IReadOnlyList<UpdateMirrorReleases.Candidate>? candidates;
         using (answer)
         {
             var bytes = await ReadBodyAsync(answer, UpdateMirrorReleases.MaxBytes, cancellationToken).ConfigureAwait(false);
             candidates = bytes is null ? null : UpdateMirrorReleases.Read(bytes);
         }
         if (candidates is null) return new(UpdateCheckOutcome.Malformed);
-        foreach (var version in candidates)
+        foreach (var (version, assetName) in candidates)
         {
-            var metadata = await GuardAsync(token => GetMetadataAtAsync(GitCodeAssetUri(version, AssetFileName),
-                MirrorAsset(version, AssetFileName), token), null, static result => result, cancellationToken).ConfigureAwait(false);
+            var metadata = await GuardAsync(token => GetMetadataAtAsync(GitCodeAssetUri(version, assetName),
+                MirrorAsset(version, assetName), assetName, token), null, static result => result, cancellationToken).ConfigureAwait(false);
             if (metadata.Outcome is UpdateCheckOutcome.Cancelled or UpdateCheckOutcome.Disabled) return metadata;
             if (metadata.LatestVersion == version)
                 return metadata with { Source = UpdateSource.GitCode };
@@ -360,10 +366,18 @@ public sealed class UpdateCheckClient
         }
     }
 
-    private Task<UpdateCheckResult> GetMetadataAsync(CancellationToken cancellationToken) =>
-        GetMetadataAtAsync(MetadataUri(), IsAllowed, cancellationToken);
+    private async Task<UpdateCheckResult> GetMetadataAsync(CancellationToken cancellationToken)
+    {
+        var result = await GetMetadataAtAsync(MetadataUri(), IsAllowed, AssetFileName, cancellationToken).ConfigureAwait(false);
+        // Only an absent attachment can identify a historical release. A damaged policy, denied
+        // request or stalled server must never turn a restricted offer into a universal one.
+        return result is { Outcome: UpdateCheckOutcome.NotFound, StatusCode: 404 }
+            ? await GetMetadataAtAsync(LegacyMetadataUri(), IsAllowed, LegacyAssetFileName, cancellationToken).ConfigureAwait(false)
+            : result;
+    }
 
-    private async Task<UpdateCheckResult> GetMetadataAtAsync(Uri uri, Func<Uri, bool> allowed, CancellationToken cancellationToken)
+    private async Task<UpdateCheckResult> GetMetadataAtAsync(
+        Uri uri, Func<Uri, bool> allowed, string assetName, CancellationToken cancellationToken)
     {
         var followed = await FollowAsync(uri, allowed, cancellationToken).ConfigureAwait(false);
         if (followed.Answer is not { } answer)
@@ -383,8 +397,10 @@ public sealed class UpdateCheckClient
             var metadata = UpdateMetadata.Read(body);
             cancellationToken.ThrowIfCancellationRequested();
             if (IsDisabledNow) return new UpdateCheckResult(UpdateCheckOutcome.Disabled);
+            if (assetName == AssetFileName && metadata.IsReadable && metadata.Policy is null)
+                return new UpdateCheckResult(UpdateCheckOutcome.Malformed, StatusCode: status, Detail: "MISSING:update_policy");
             return metadata.Version is { } version
-                ? new UpdateCheckResult(UpdateCheckOutcome.Ok, version, status)
+                ? new UpdateCheckResult(UpdateCheckOutcome.Ok, version, status, Policy: metadata.Policy)
                 : new UpdateCheckResult(UpdateCheckOutcome.Malformed, StatusCode: status, Detail: metadata.Refusal);
         }
     }
@@ -625,13 +641,13 @@ public sealed class UpdateCheckClient
         }
         if (uri.Host != MirrorAssetHost) return false;
         var file = uri.Segments.LastOrDefault() ?? "";
-        return IsMirrorCdnPath(uri, file) && (file == AssetFileName ||
+        return IsMirrorCdnPath(uri, file) && (file is AssetFileName or LegacyAssetFileName ||
             (file.StartsWith("MentorRecorder-", StringComparison.Ordinal) &&
              (file.EndsWith("-setup.exe", StringComparison.Ordinal) || file.EndsWith("-setup.exe.sha256", StringComparison.Ordinal))));
     }
 
     private static bool IsKnownAttachment(string version, string name) => UpdateVersion.TryParse(version, out _) &&
-        (name == AssetFileName || name == "MentorRecorder-" + version + "-setup.exe" ||
+        (name is AssetFileName or LegacyAssetFileName || name == "MentorRecorder-" + version + "-setup.exe" ||
          name == "MentorRecorder-" + version + "-setup.exe" + ChecksumSuffix);
 
     // ------------------------------------------------------------ production transport
