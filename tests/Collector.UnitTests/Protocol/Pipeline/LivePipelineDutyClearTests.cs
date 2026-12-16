@@ -13,19 +13,10 @@ namespace MentorRecorder.Collector.UnitTests;
 /// <summary>
 /// The CN clear signal on the live path: the clear completes the run at once, an exit without it proves nothing, a
 /// loss between the clear and the exit drops the exit line, and the clear counters belong to the capture session.
-/// The rest of the live bridge is in <see cref="LivePipelineRunTests"/>; the constants, the session setup and the
-/// synthetic messages are copies of those in <see cref="ProtocolPipelineTests"/>.
+/// The rest of the live bridge is in <see cref="LivePipelineRunTests"/>.
 /// </summary>
-public sealed class LivePipelineDutyClearTests
+public sealed class LivePipelineDutyClearTests : LivePipelineTestBase
 {
-    private const string SessionId = "30000000-0000-4000-8000-000000000001";
-    private const int MentorRoulette = 42;
-
-    /// <summary>Segment type the synthetic profile declares for every one of its messages.</summary>
-    private const ushort SyntheticSegmentType = 61440;
-
-    private static readonly DateTimeOffset Start = new(2026, 9, 4, 4, 0, 0, TimeSpan.Zero);
-
     // ------------------------------------------------ the CN clear signal on the live path ----
 
     /// <summary>
@@ -330,79 +321,4 @@ public sealed class LivePipelineDutyClearTests
             opcode,
             payload,
             "zone-connection");
-
-    /// <summary>A live bridge writing to a real database, over the checked-in synthetic profile unless told otherwise.</summary>
-    /// <param name="fixture">Database under test.</param>
-    /// <param name="bus">Event bus the bridge publishes to; a new one by default.</param>
-    /// <param name="selection">What the selector answers; the synthetic profile, asserted usable, by default.</param>
-    private static LiveProtocolPipeline NewPipeline(
-        TestDatabase fixture, LiveEventBus? bus = null, ProfileSelection? selection = null)
-    {
-        EnsureSession(fixture);
-        if (selection is null)
-        {
-            selection = SyntheticProfile.Select();
-            Assert.True(selection.IsUsable);
-        }
-
-        ProfileSelection selected = selection;
-        return new LiveProtocolPipeline(fixture.Database, fixture.Clock, bus ?? new LiveEventBus(fixture.Clock), _ => selected);
-    }
-
-    /// <summary>A decoded message for the synthetic profile, which is all these tests parse.</summary>
-    /// <param name="opcode">Opcode declared by the synthetic profile.</param>
-    /// <param name="monoMs">Monotonic reading of the observation.</param>
-    /// <param name="payload">Payload after the IPC header.</param>
-    private static DecodedMessage Message(ushort opcode, long monoMs, byte[] payload) =>
-        new(
-            SessionId,
-            MessageDirection.Inbound,
-            Start.AddMilliseconds(monoMs),
-            TimeSpan.FromMilliseconds(monoMs),
-            monoMs,
-            SyntheticSegmentType,
-            opcode,
-            payload,
-            "synthetic-connection");
-
-    private static DecodedMessage PopMessage(long monoMs)
-    {
-        var payload = new byte[8];
-        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0), MentorRoulette);
-        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(4), 900_001);
-        return Message(61441, monoMs, payload);
-    }
-
-    private static DecodedMessage ZoneMessage(long monoMs, uint territoryId = 800_001)
-    {
-        var payload = new byte[16];
-        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0), territoryId);
-        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(4), 900_001);
-        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(8), 1);
-        payload[12] = 1;
-        return Message(61442, monoMs, payload);
-    }
-
-    /// <summary>
-    /// Runs carry a foreign key to their capture session, so the session row has to exist
-    /// before the processor writes anything. Live capture (Phase 2) opens it the same way.
-    /// </summary>
-    private static void EnsureSession(TestDatabase fixture)
-    {
-        var sessions = new CaptureSessionRepository(fixture.Database);
-        if (sessions.Get(SessionId) is not null)
-        {
-            return;
-        }
-
-        fixture.Database.RunInTransaction(transaction => sessions.Insert(new CaptureSession
-        {
-            CaptureSessionId = SessionId,
-            StartedAtUtc = Start,
-            CollectorVersion = Program.Version,
-            Region = Region.Cn,
-            ProtocolProfileId = "pipeline-test",
-            ProfileStatus = ProfileStatus.Unverified,
-        }, transaction));
-    }
 }

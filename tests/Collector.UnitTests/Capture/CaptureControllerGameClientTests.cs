@@ -1,6 +1,5 @@
 using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Domain;
-using MentorRecorder.Collector.Storage.Repositories;
 using static MentorRecorder.Collector.UnitTests.DeclaredCapture;
 
 namespace MentorRecorder.Collector.UnitTests;
@@ -8,37 +7,10 @@ namespace MentorRecorder.Collector.UnitTests;
 /// <summary>
 /// Which game client the controller follows: the explicit choice between several clients, switching to another,
 /// the chosen client exiting or coming back, and a process listing that fails for a moment. The rest of the state
-/// machine is in <see cref="CaptureControllerTests"/>, whose fixture this copies.
+/// machine is in <see cref="CaptureControllerTests"/>.
 /// </summary>
-public sealed class CaptureControllerGameClientTests : IDisposable
+public sealed class CaptureControllerGameClientTests : CaptureControllerTestBase
 {
-    private readonly TestDatabase _database = new();
-    private readonly SettingsRepository _settings;
-    private readonly List<FakeCaptureSource> _sources = new();
-    private readonly RecordingStatusListener _status = new();
-    private readonly RecordingLifecycleListener _lifecycle = new();
-    private readonly FakeGameProcessProvider _processes = new();
-    private readonly FakeProcessTcpTable _tcp = new();
-    private readonly FakeAdapterProvider _adapters = new();
-    private FakeNpcapEnvironment _npcap = FakeNpcapEnvironment.Healthy();
-    private FakeProfileStatusProvider _profile = new(ProfileStatus.Verified);
-
-    public CaptureControllerGameClientTests()
-    {
-        _settings = _database.Settings();
-        _adapters.Add("wifi", "Wi-Fi", addresses: "192.168.31.77");
-    }
-
-    /// <summary>
-    /// The most recently created source. The controller owns and disposes the source it was
-    /// handed, so a restart legitimately gets a fresh one; the factory records them all.
-    /// </summary>
-    private FakeCaptureSource Source => _sources[^1];
-
-    private int StartCount => _sources.Sum(source => source.StartCount);
-
-    private int StopCount => _sources.Sum(source => source.StopCount);
-
     [Fact]
     public void FollowStopsCaptureWhenTheGameExits()
     {
@@ -391,13 +363,6 @@ public sealed class CaptureControllerGameClientTests : IDisposable
         Assert.Equal(0, StartCount);
     }
 
-    private void AddSecondGame()
-    {
-        _processes.Add(GameProcessLocator.Dx11ProcessName, 9876, DateTimeOffset.UnixEpoch.AddMinutes(1),
-            @"D:\SdoA\Other\game\ffxiv_dx11.exe");
-        _tcp.With(9876, "192.168.31.77");
-    }
-
     [Fact]
     public void ValidationOwnershipPreventsChangingTheClient()
     {
@@ -411,48 +376,5 @@ public sealed class CaptureControllerGameClientTests : IDisposable
         var error = Assert.Throws<CollectorException>(() => controller.SelectGameProcess(choice.ProcessId, choice.Token));
         Assert.Equal(ErrorCodes.CaptureAlreadyRunning, error.Code);
         Assert.Equal(4321, controller.RescanGame().ProcessId);
-    }
-
-    private void WithGame(bool withTraffic = true)
-    {
-        _processes.Add(
-            GameProcessLocator.Dx11ProcessName,
-            4321,
-            DateTimeOffset.UnixEpoch,
-            CnExecutable);
-        if (withTraffic)
-        {
-            _tcp.With(4321, "192.168.31.77");
-        }
-    }
-
-    private CaptureController Build() => new(Services());
-
-    private ICaptureSource CreateSource()
-    {
-        var source = new FakeCaptureSource
-        {
-        };
-        _sources.Add(source);
-        return source;
-    }
-
-    private CaptureServices Services() =>
-        DeclaredCapture.Services(_database, _settings, _processes, _adapters, _tcp, CreateSource) with
-        {
-            Npcap = new NpcapDetector(_npcap),
-            Profile = _profile,
-            Lifecycle = _lifecycle,
-            StatusListener = _status,
-        };
-
-    public void Dispose()
-    {
-        foreach (var source in _sources)
-        {
-            source.Dispose();
-        }
-
-        _database.Dispose();
     }
 }

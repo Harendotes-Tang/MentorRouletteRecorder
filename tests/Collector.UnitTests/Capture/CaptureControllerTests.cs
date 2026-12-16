@@ -1,12 +1,7 @@
-using System.Buffers.Binary;
 using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Domain;
-using MentorRecorder.Collector.Domain.Events;
-using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Protocol.Decoded;
-using MentorRecorder.Collector.Protocol.Profiles;
-using LiveProtocolPipeline = MentorRecorder.Collector.Protocol.Pipeline.LiveProtocolPipeline;
 using MentorRecorder.Collector.Storage.Repositories;
 using static MentorRecorder.Collector.UnitTests.DeclaredCapture;
 
@@ -23,39 +18,8 @@ namespace MentorRecorder.Collector.UnitTests;
 /// capture whose parser is still busy is released are in their own <c>CaptureController*Tests</c> classes, and the
 /// follow poll is in <see cref="CaptureControllerFollowTests"/>.
 /// </summary>
-public sealed class CaptureControllerTests : IDisposable
+public sealed class CaptureControllerTests : CaptureControllerTestBase
 {
-    private readonly TestDatabase _database = new();
-    private readonly SettingsRepository _settings;
-    private readonly List<FakeCaptureSource> _sources = new();
-    private readonly RecordingStatusListener _status = new();
-    private readonly RecordingLifecycleListener _lifecycle = new();
-    private readonly FakeGameProcessProvider _processes = new();
-    private readonly FakeProcessTcpTable _tcp = new();
-    private readonly FakeAdapterProvider _adapters = new();
-    private FakeNpcapEnvironment _npcap = FakeNpcapEnvironment.Healthy();
-    private FakeProfileStatusProvider _profile = new(ProfileStatus.Verified);
-    private IDecodedMessageSink? _sink;
-    private CollectorException? _startFailure;
-    private string? _faultDuringStart;
-    private UserText? _faultTextDuringStart;
-
-    public CaptureControllerTests()
-    {
-        _settings = _database.Settings();
-        _adapters.Add("wifi", "Wi-Fi", addresses: "192.168.31.77");
-    }
-
-    /// <summary>
-    /// The most recently created source. The controller owns and disposes the source it was
-    /// handed, so a restart legitimately gets a fresh one; the factory records them all.
-    /// </summary>
-    private FakeCaptureSource Source => _sources[^1];
-
-    private int StartCount => _sources.Sum(source => source.StartCount);
-
-    private int StopCount => _sources.Sum(source => source.StopCount);
-
     [Fact]
     public void ReportsUnavailable_WhenNpcapIsMissing()
     {
@@ -786,43 +750,6 @@ public sealed class CaptureControllerTests : IDisposable
             line => line.Contains("\"setting_read_failed\"", StringComparison.Ordinal));
     }
 
-    private void WithGame(bool withTraffic = true)
-    {
-        _processes.Add(
-            GameProcessLocator.Dx11ProcessName,
-            4321,
-            DateTimeOffset.UnixEpoch,
-            CnExecutable);
-        if (withTraffic)
-        {
-            _tcp.With(4321, "192.168.31.77");
-        }
-    }
-
-    private CaptureController Build() => new(Services());
-
-    private ICaptureSource CreateSource()
-    {
-        var source = new FakeCaptureSource
-        {
-            StartFailure = _startFailure,
-            FaultDuringStart = _faultDuringStart,
-            FaultTextDuringStart = _faultTextDuringStart,
-        };
-        _sources.Add(source);
-        return source;
-    }
-
-    private CaptureServices Services() =>
-        DeclaredCapture.Services(_database, _settings, _processes, _adapters, _tcp, CreateSource) with
-        {
-            Npcap = new NpcapDetector(_npcap),
-            Profile = _profile,
-            Sink = _sink,
-            Lifecycle = _lifecycle,
-            StatusListener = _status,
-        };
-
     private sealed class AlwaysThrowingSink : IDecodedMessageSink
     {
         public void Accept(DecodedMessage message) =>
@@ -842,15 +769,5 @@ public sealed class CaptureControllerTests : IDisposable
         {
             if (loss == reportedLoss) throw new IOException("simulated lifecycle storage failure");
         }
-    }
-
-    public void Dispose()
-    {
-        foreach (var source in _sources)
-        {
-            source.Dispose();
-        }
-
-        _database.Dispose();
     }
 }

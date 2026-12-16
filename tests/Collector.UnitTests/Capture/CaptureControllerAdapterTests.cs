@@ -1,8 +1,5 @@
 using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Contracts.Texts;
-using MentorRecorder.Collector.Domain;
-using MentorRecorder.Collector.Storage.Repositories;
-using static MentorRecorder.Collector.UnitTests.DeclaredCapture;
 
 namespace MentorRecorder.Collector.UnitTests;
 
@@ -10,30 +7,10 @@ namespace MentorRecorder.Collector.UnitTests;
 /// Which network card the controller captures on: an explicit choice, the card carrying the game's traffic over a
 /// stale preference, the route Windows would take before the first connection, the refusal when nothing locates
 /// the traffic, and the quick retries of a card Npcap does not list. The rest of the state machine is in
-/// <see cref="CaptureControllerTests"/>, whose fixture this copies.
+/// <see cref="CaptureControllerTests"/>.
 /// </summary>
-public sealed class CaptureControllerAdapterTests : IDisposable
+public sealed class CaptureControllerAdapterTests : CaptureControllerTestBase
 {
-    private readonly TestDatabase _database = new();
-    private readonly SettingsRepository _settings;
-    private readonly List<FakeCaptureSource> _sources = new();
-    private readonly RecordingStatusListener _status = new();
-    private readonly RecordingLifecycleListener _lifecycle = new();
-    private readonly FakeGameProcessProvider _processes = new();
-    private readonly FakeProcessTcpTable _tcp = new();
-    private readonly FakeAdapterProvider _adapters = new();
-    private FakeNpcapEnvironment _npcap = FakeNpcapEnvironment.Healthy();
-    private FakeProfileStatusProvider _profile = new(ProfileStatus.Verified);
-    private CollectorException? _startFailure;
-
-    public CaptureControllerAdapterTests()
-    {
-        _settings = _database.Settings();
-        _adapters.Add("wifi", "Wi-Fi", addresses: "192.168.31.77");
-    }
-
-    private int StartCount => _sources.Sum(source => source.StartCount);
-
     [Fact]
     public void RefusesAnAdapterThatDoesNotExist()
     {
@@ -433,49 +410,5 @@ public sealed class CaptureControllerAdapterTests : IDisposable
 
         Assert.Equal(CaptureControllerState.Running, controller.State);
         Assert.Equal(1, StartCount);
-    }
-
-    private void WithGame(bool withTraffic = true)
-    {
-        _processes.Add(
-            GameProcessLocator.Dx11ProcessName,
-            4321,
-            DateTimeOffset.UnixEpoch,
-            CnExecutable);
-        if (withTraffic)
-        {
-            _tcp.With(4321, "192.168.31.77");
-        }
-    }
-
-    private CaptureController Build() => new(Services());
-
-    private ICaptureSource CreateSource()
-    {
-        var source = new FakeCaptureSource
-        {
-            StartFailure = _startFailure,
-        };
-        _sources.Add(source);
-        return source;
-    }
-
-    private CaptureServices Services() =>
-        DeclaredCapture.Services(_database, _settings, _processes, _adapters, _tcp, CreateSource) with
-        {
-            Npcap = new NpcapDetector(_npcap),
-            Profile = _profile,
-            Lifecycle = _lifecycle,
-            StatusListener = _status,
-        };
-
-    public void Dispose()
-    {
-        foreach (var source in _sources)
-        {
-            source.Dispose();
-        }
-
-        _database.Dispose();
     }
 }

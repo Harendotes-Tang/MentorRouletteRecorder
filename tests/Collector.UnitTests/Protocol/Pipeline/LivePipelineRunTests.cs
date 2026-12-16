@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Protocol.Decoded;
-using MentorRecorder.Collector.Protocol.Pipeline;
 using MentorRecorder.Collector.Protocol.Profiles;
 using MentorRecorder.Collector.Domain.Events;
 using MentorRecorder.Collector.Storage.Repositories;
@@ -10,21 +9,13 @@ using MentorRecorder.Collector.Storage.Repositories;
 namespace MentorRecorder.Collector.UnitTests;
 
 /// <summary>
-/// The live bridge, <see cref="LiveProtocolPipeline"/>, over the synthetic profile: decoded messages and capture
+/// The live bridge, <see cref="Protocol.Pipeline.LiveProtocolPipeline"/>, over the synthetic profile: decoded messages and capture
 /// lifecycle reports in, runs and published run events out, including connection losses and damaged directions.
-/// The processor underneath is covered in <see cref="ProtocolPipelineTests"/>, whose constants and session setup
-/// this copies, and the CN clear signal in <see cref="LivePipelineDutyClearTests"/>.
+/// The processor underneath is covered in <see cref="ProtocolPipelineTests"/>, and the CN clear signal in
+/// <see cref="LivePipelineDutyClearTests"/>.
 /// </summary>
-public sealed class LivePipelineRunTests
+public sealed class LivePipelineRunTests : LivePipelineTestBase
 {
-    private const string SessionId = "30000000-0000-4000-8000-000000000001";
-    private const int MentorRoulette = 42;
-
-    /// <summary>Segment type the synthetic profile declares for every one of its messages.</summary>
-    private const ushort SyntheticSegmentType = 61440;
-
-    private static readonly DateTimeOffset Start = new(2026, 9, 4, 4, 0, 0, TimeSpan.Zero);
-
     /// <summary>
     /// The live bridge stamps its lifecycle events with a monotonic reading, and the duration
     /// of a run is that reading minus the entry reading. Both must come off the same clock:
@@ -564,81 +555,6 @@ public sealed class LivePipelineRunTests
     private static Protocol.Calibration.CaptureSessionHealth Health(long damagedDirections = 0) =>
         new(SessionId, Capture.CaptureSilentReason.None, 0, 0, DamagedGameDirections: damagedDirections);
 
-    /// <summary>A live bridge writing to a real database, over the checked-in synthetic profile unless told otherwise.</summary>
-    /// <param name="fixture">Database under test.</param>
-    /// <param name="bus">Event bus the bridge publishes to; a new one by default.</param>
-    /// <param name="selection">What the selector answers; the synthetic profile, asserted usable, by default.</param>
-    private static LiveProtocolPipeline NewPipeline(
-        TestDatabase fixture, LiveEventBus? bus = null, ProfileSelection? selection = null)
-    {
-        EnsureSession(fixture);
-        if (selection is null)
-        {
-            selection = SyntheticProfile.Select();
-            Assert.True(selection.IsUsable);
-        }
-
-        ProfileSelection selected = selection;
-        return new LiveProtocolPipeline(fixture.Database, fixture.Clock, bus ?? new LiveEventBus(fixture.Clock), _ => selected);
-    }
-
-    /// <summary>A decoded message for the synthetic profile, which is all these tests parse.</summary>
-    /// <param name="opcode">Opcode declared by the synthetic profile.</param>
-    /// <param name="monoMs">Monotonic reading of the observation.</param>
-    /// <param name="payload">Payload after the IPC header.</param>
-    private static DecodedMessage Message(ushort opcode, long monoMs, byte[] payload) =>
-        new(
-            SessionId,
-            MessageDirection.Inbound,
-            Start.AddMilliseconds(monoMs),
-            TimeSpan.FromMilliseconds(monoMs),
-            monoMs,
-            SyntheticSegmentType,
-            opcode,
-            payload,
-            "synthetic-connection");
-
-    private static DecodedMessage PopMessage(long monoMs)
-    {
-        var payload = new byte[8];
-        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0), MentorRoulette);
-        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(4), 900_001);
-        return Message(61441, monoMs, payload);
-    }
-
-    private static DecodedMessage ZoneMessage(long monoMs, uint territoryId = 800_001)
-    {
-        var payload = new byte[16];
-        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0), territoryId);
-        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(4), 900_001);
-        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(8), 1);
-        payload[12] = 1;
-        return Message(61442, monoMs, payload);
-    }
-
     private static DecodedMessage JobMessage(long monoMs) =>
         Message(61444, monoMs, new byte[] { 19, 0, 0, 0 });
-
-    /// <summary>
-    /// Runs carry a foreign key to their capture session, so the session row has to exist
-    /// before the processor writes anything. Live capture (Phase 2) opens it the same way.
-    /// </summary>
-    private static void EnsureSession(TestDatabase fixture)
-    {
-        var sessions = new CaptureSessionRepository(fixture.Database);
-        if (sessions.Get(SessionId) is not null)
-        {
-            return;
-        }
-
-        fixture.Database.RunInTransaction(transaction => sessions.Insert(new CaptureSession
-        {
-            CaptureSessionId = SessionId,
-            StartedAtUtc = Start,
-            CollectorVersion = Program.Version,
-            Region = Region.Cn,
-            ProtocolProfileId = "pipeline-test",
-            ProfileStatus = ProfileStatus.Unverified,
-        }, transaction));
-    }
 }

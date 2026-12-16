@@ -1,12 +1,9 @@
-using System.Buffers.Binary;
 using Microsoft.Data.Sqlite;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Domain.StateMachine;
 using MentorRecorder.Collector.Ipc;
-using MentorRecorder.Collector.Protocol.Decoded;
 using MentorRecorder.Collector.Protocol.Pipeline;
-using MentorRecorder.Collector.Protocol.Profiles;
 using MentorRecorder.Collector.Domain.Events;
 using MentorRecorder.Collector.Reference;
 using MentorRecorder.Collector.Storage.Repositories;
@@ -21,7 +18,7 @@ namespace MentorRecorder.Collector.UnitTests;
 /// The live bridge over this processor is covered in <see cref="LivePipelineRunTests"/>, and its CN clear signal in
 /// <see cref="LivePipelineDutyClearTests"/>.
 /// </summary>
-public sealed class ProtocolPipelineTests
+public sealed class ProtocolPipelineTests : LivePipelineTestBase
 {
     [Theory]
     [InlineData(false, false)]
@@ -68,11 +65,6 @@ public sealed class ProtocolPipelineTests
         trail.Parameters.AddWithValue("$id", runId);
         Assert.Equal(0L, trail.ExecuteScalar());
     }
-
-    private const string SessionId = "30000000-0000-4000-8000-000000000001";
-    private const int MentorRoulette = 42;
-
-    private static readonly DateTimeOffset Start = new(2026, 9, 4, 4, 0, 0, TimeSpan.Zero);
 
     [Theory]
     [InlineData(2, 1037, "地下灵殿塔姆·塔拉墓园", "四人迷宫")]
@@ -639,29 +631,6 @@ public sealed class ProtocolPipelineTests
         Assert.Equal(0, Assert.Single(trail, item => item.EventType == "CONTENT_FINDER_POP").MonotonicOffsetMs);
         Assert.Equal(10_000, Assert.Single(trail, item => item.EventType == "ZONE_INITIALIZATION").MonotonicOffsetMs);
         Assert.Equal(70_000, Assert.Single(trail, item => item.EventType == "DUTY_RESULT").MonotonicOffsetMs);
-    }
-
-    /// <summary>
-    /// Runs carry a foreign key to their capture session, so the session row has to exist
-    /// before the processor writes anything. Live capture (Phase 2) opens it the same way.
-    /// </summary>
-    private static void EnsureSession(TestDatabase fixture)
-    {
-        var sessions = new CaptureSessionRepository(fixture.Database);
-        if (sessions.Get(SessionId) is not null)
-        {
-            return;
-        }
-
-        fixture.Database.RunInTransaction(transaction => sessions.Insert(new CaptureSession
-        {
-            CaptureSessionId = SessionId,
-            StartedAtUtc = Start,
-            CollectorVersion = Program.Version,
-            Region = Region.Cn,
-            ProtocolProfileId = "pipeline-test",
-            ProfileStatus = ProfileStatus.Unverified,
-        }, transaction));
     }
 
     /// <summary>A processor whose commits go through <paramref name="runInTransaction"/>.</summary>

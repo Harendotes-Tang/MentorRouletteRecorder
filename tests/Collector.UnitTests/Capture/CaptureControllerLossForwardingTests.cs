@@ -14,35 +14,10 @@ namespace MentorRecorder.Collector.UnitTests;
 /// <summary>
 /// How losses reach the lifecycle listener: a closed game connection, a damaged direction and a queue overflow are
 /// forwarded behind the messages queued before them, and a connection closed by a game that is exiting is not
-/// recorded as a disconnect. The rest of the state machine is in <see cref="CaptureControllerTests"/>, whose
-/// fixture this copies.
+/// recorded as a disconnect. The rest of the state machine is in <see cref="CaptureControllerTests"/>.
 /// </summary>
-public sealed class CaptureControllerLossForwardingTests : IDisposable
+public sealed class CaptureControllerLossForwardingTests : CaptureControllerTestBase
 {
-    private readonly TestDatabase _database = new();
-    private readonly SettingsRepository _settings;
-    private readonly List<FakeCaptureSource> _sources = new();
-    private readonly RecordingStatusListener _status = new();
-    private readonly RecordingLifecycleListener _lifecycle = new();
-    private readonly FakeGameProcessProvider _processes = new();
-    private readonly FakeProcessTcpTable _tcp = new();
-    private readonly FakeAdapterProvider _adapters = new();
-    private FakeNpcapEnvironment _npcap = FakeNpcapEnvironment.Healthy();
-    private FakeProfileStatusProvider _profile = new(ProfileStatus.Verified);
-    private IDecodedMessageSink? _sink;
-
-    public CaptureControllerLossForwardingTests()
-    {
-        _settings = _database.Settings();
-        _adapters.Add("wifi", "Wi-Fi", addresses: "192.168.31.77");
-    }
-
-    /// <summary>
-    /// The most recently created source. The controller owns and disposes the source it was
-    /// handed, so a restart legitimately gets a fresh one; the factory records them all.
-    /// </summary>
-    private FakeCaptureSource Source => _sources[^1];
-
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -416,40 +391,6 @@ public sealed class CaptureControllerLossForwardingTests : IDisposable
         controller.Stop();
     }
 
-    private void WithGame(bool withTraffic = true)
-    {
-        _processes.Add(
-            GameProcessLocator.Dx11ProcessName,
-            4321,
-            DateTimeOffset.UnixEpoch,
-            CnExecutable);
-        if (withTraffic)
-        {
-            _tcp.With(4321, "192.168.31.77");
-        }
-    }
-
-    private CaptureController Build() => new(Services());
-
-    private ICaptureSource CreateSource()
-    {
-        var source = new FakeCaptureSource
-        {
-        };
-        _sources.Add(source);
-        return source;
-    }
-
-    private CaptureServices Services() =>
-        DeclaredCapture.Services(_database, _settings, _processes, _adapters, _tcp, CreateSource) with
-        {
-            Npcap = new NpcapDetector(_npcap),
-            Profile = _profile,
-            Sink = _sink,
-            Lifecycle = _lifecycle,
-            StatusListener = _status,
-        };
-
     /// <summary>Counts every listing of the game's processes, so a test can tell when a waiting loop has read it.</summary>
     private sealed class CountingGameProcesses(IGameProcessProvider inner) : IGameProcessProvider
     {
@@ -462,15 +403,5 @@ public sealed class CaptureControllerLossForwardingTests : IDisposable
             Interlocked.Increment(ref _listings);
             return inner.ByName(processName);
         }
-    }
-
-    public void Dispose()
-    {
-        foreach (var source in _sources)
-        {
-            source.Dispose();
-        }
-
-        _database.Dispose();
     }
 }

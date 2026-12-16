@@ -12,45 +12,10 @@ namespace MentorRecorder.Collector.UnitTests;
 /// Releasing a capture whose parser is still busy: a stop that times out keeps the session and the capture lease
 /// until a later stop, poll or choice finishes it, a dispose refuses a start queued behind it, and switching to
 /// metadata observation hands the lease over. The rest of the state machine is in
-/// <see cref="CaptureControllerTests"/>, whose fixture this copies.
+/// <see cref="CaptureControllerTests"/>.
 /// </summary>
-public sealed class CaptureControllerReleaseTests : IDisposable
+public sealed class CaptureControllerReleaseTests : CaptureControllerTestBase
 {
-    private readonly TestDatabase _database = new();
-    private readonly SettingsRepository _settings;
-    private readonly List<FakeCaptureSource> _sources = new();
-    private readonly RecordingStatusListener _status = new();
-    private readonly RecordingLifecycleListener _lifecycle = new();
-    private readonly FakeGameProcessProvider _processes = new();
-    private readonly FakeProcessTcpTable _tcp = new();
-    private readonly FakeAdapterProvider _adapters = new();
-    private FakeNpcapEnvironment _npcap = FakeNpcapEnvironment.Healthy();
-    private FakeProfileStatusProvider _profile = new(ProfileStatus.Verified);
-    private IDecodedMessageSink? _sink;
-
-    public CaptureControllerReleaseTests()
-    {
-        _settings = _database.Settings();
-        _adapters.Add("wifi", "Wi-Fi", addresses: "192.168.31.77");
-    }
-
-    /// <summary>
-    /// The most recently created source. The controller owns and disposes the source it was
-    /// handed, so a restart legitimately gets a fresh one; the factory records them all.
-    /// </summary>
-    private FakeCaptureSource Source => _sources[^1];
-
-    private int StartCount => _sources.Sum(source => source.StartCount);
-
-    private int StopCount => _sources.Sum(source => source.StopCount);
-
-    private void AddSecondGame()
-    {
-        _processes.Add(GameProcessLocator.Dx11ProcessName, 9876, DateTimeOffset.UnixEpoch.AddMinutes(1),
-            @"D:\SdoA\Other\game\ffxiv_dx11.exe");
-        _tcp.With(9876, "192.168.31.77");
-    }
-
     [Fact]
     public async Task SwitchingCannotReuseAPipelineWhoseOldQueueHasNotStopped()
     {
@@ -77,19 +42,6 @@ public sealed class CaptureControllerReleaseTests : IDisposable
         finally { release.Set(); }
         controller.Stop();
         Assert.False(services.Ownership.IsHeld);
-    }
-
-    private void WithGame(bool withTraffic = true)
-    {
-        _processes.Add(
-            GameProcessLocator.Dx11ProcessName,
-            4321,
-            DateTimeOffset.UnixEpoch,
-            CnExecutable);
-        if (withTraffic)
-        {
-            _tcp.With(4321, "192.168.31.77");
-        }
     }
 
     [Fact]
@@ -133,25 +85,6 @@ public sealed class CaptureControllerReleaseTests : IDisposable
         Assert.Equal(0, StopCount);
         Assert.False(validation.Snapshot()["active"]!.GetValue<bool>());
     }
-
-    private ICaptureSource CreateSource()
-    {
-        var source = new FakeCaptureSource
-        {
-        };
-        _sources.Add(source);
-        return source;
-    }
-
-    private CaptureServices Services() =>
-        DeclaredCapture.Services(_database, _settings, _processes, _adapters, _tcp, CreateSource) with
-        {
-            Npcap = new NpcapDetector(_npcap),
-            Profile = _profile,
-            Sink = _sink,
-            Lifecycle = _lifecycle,
-            StatusListener = _status,
-        };
 
     [Fact]
     public void StopTimeoutKeepsTheSessionAndLeaseUntilTheInFlightSinkReturns()
@@ -510,15 +443,5 @@ public sealed class CaptureControllerReleaseTests : IDisposable
             entered.Set();
             release.Wait();
         }
-    }
-
-    public void Dispose()
-    {
-        foreach (var source in _sources)
-        {
-            source.Dispose();
-        }
-
-        _database.Dispose();
     }
 }
