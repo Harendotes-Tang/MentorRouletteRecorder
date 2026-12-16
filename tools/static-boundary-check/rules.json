@@ -58,7 +58,7 @@
     "(docs/privacy-boundary.md section 2, rule 3b). A file with a single hit that is not a",
     "Process member at all carries a pinned line marker instead of a whole-file allowance",
     "(R2T-5): CommandLineOptions.cs names Process.StartTime in a doc comment as the format",
-    "of --parent-start, and RecoveryEndToEndTests.cs reads ExitCode of a result record.",
+    "of --parent-start, and CrashRecoveryTests.cs reads ExitCode of a result record.",
     "SqliteDatabase.cs and DatabaseIntegrityCheckTests.cs read SqliteConnection.Handle, SQLite's",
     "own handle for a database connection, to interrupt or watch an integrity check. A per-line",
     "pattern cannot tell that member from Process.Handle without knowing the type, and any",
@@ -340,7 +340,7 @@
       "match": ".Handle"
     },
     {
-      "file": "tests/Collector.IntegrationTests/Replay/RecoveryEndToEndTests.cs",
+      "file": "tests/Collector.IntegrationTests/Replay/CrashRecoveryTests.cs",
       "rule": "INJ-009",
       "match": ".ExitCode"
     },
@@ -480,7 +480,6 @@
       "message": "禁止使用会打开目标进程句柄的 Process 成员（StartTime、HasExited、WaitForExit、Kill、Handle、GetProcessById，以及打开线程句柄的 ProcessThread.PriorityLevel / IdealProcessor / ResetIdealProcessor 等，含属性模式与对象初始化器中的写法，以及 PowerShell 管道中不带点号点名这些成员的写法，如 Get-Process | Select-Object StartTime、ForEach-Object Kill、Where-Object HasExited 及其别名，不分大小写）：对游戏进程而言这就是打开它的句柄；游戏只允许进程存在性检查与内核进程表。只有驱动本软件自身进程的父进程看门狗、测试与脚本按精确路径放行 / Process members that open a handle to their process (StartTime, HasExited, WaitForExit, Kill, Handle, GetProcessById, and ProcessThread.PriorityLevel / IdealProcessor / ResetIdealProcessor, which open the thread, ..., property patterns, object initialisers and PowerShell pipelines that name the member without a dot, such as Get-Process | Select-Object StartTime, ForEach-Object Kill or Where-Object HasExited and their aliases, in any letter case, included) are forbidden: on the game they are a handle to the game, which may only be checked for existence and read through the kernel process table; only the parent watchdog and the tests and scripts that drive our own processes are allowed, by exact path",
       "allow_paths": [
         "src/Collector/Diagnostics/ParentProcessWatchdog.cs",
-        "tests/Collector.IntegrationTests/Ipc/LifecycleOrphanTests.cs",
         "tests/Collector.IntegrationTests/Ipc/LifecycleProcessTests.cs",
         "tests/Collector.IntegrationTests/TestSupport/CollectorProcessFixture.cs",
         "tests/Collector.IntegrationTests/TestSupport/ServingCollector.cs",

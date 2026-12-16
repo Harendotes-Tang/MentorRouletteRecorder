@@ -835,7 +835,6 @@ RULE_SCOPES: dict[str, dict[str, tuple[str, ...]]] = {
     "INJ-008": {"ignore_case_extensions": SCRIPT_TYPES},
     "INJ-009": {"ignore_case_extensions": SCRIPT_TYPES,
                 "allow_paths": ("src/Collector/Diagnostics/ParentProcessWatchdog.cs",
-                                "tests/Collector.IntegrationTests/Ipc/LifecycleOrphanTests.cs",
                                 "tests/Collector.IntegrationTests/Ipc/LifecycleProcessTests.cs",
                                 "tests/Collector.IntegrationTests/TestSupport/CollectorProcessFixture.cs",
                                 "tests/Collector.IntegrationTests/TestSupport/ServingCollector.cs",
@@ -1923,7 +1922,7 @@ def cases() -> Iterable[tuple[str, callable]]:
         # whole-file allowance, so a real Process member added there later is still refused
         # (audit 2026-10-03, R2T-5).
         "src/Collector/CommandLineOptions.cs",
-        "tests/Collector.IntegrationTests/RecoveryEndToEndTests.cs",
+        "tests/Collector.IntegrationTests/Replay/CrashRecoveryTests.cs",
     ):
 
         def start_time_elsewhere(elsewhere: str = elsewhere) -> None:
