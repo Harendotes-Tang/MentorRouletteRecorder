@@ -1,6 +1,7 @@
 using System.Net;
 using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Diagnostics;
 
 namespace MentorRecorder.Collector.UnitTests;
 
@@ -8,8 +9,12 @@ namespace MentorRecorder.Collector.UnitTests;
 /// The three detectors that decide whether capture may be attempted: Npcap, the game process
 /// and the adapter. Each must report accurately on a machine where none of them is present.
 /// </summary>
-public sealed class CaptureDetectionTests
+public sealed class CaptureDetectionTests : IDisposable
 {
+    private readonly TempDirectory _directory = new("ListingLog");
+
+    public void Dispose() => _directory.Dispose();
+
     [Fact]
     public void Npcap_IsReady_WhenInstalledCompatibleAndUnrestricted()
     {
@@ -591,5 +596,53 @@ public sealed class CaptureDetectionTests
         Assert.NotNull(AdapterEnumerator.Find(adapters, "{abc-123}"));
         Assert.Null(AdapterEnumerator.Find(adapters, "  "));
         Assert.Null(AdapterEnumerator.Find(adapters, null));
+    }
+
+    // ---------------------------------------------------------- the process listing log ----
+    // Audit 2026-10-03 CS1-X1. A failed process listing is not "the game exited" anywhere any more,
+    // which also made it invisible: a process-table read that kept failing for an hour left no trace
+    // in the log. The locator now reports every listing to an observer, and the shipping observer
+    // writes a rate-limited line.
+
+    [Fact]
+    public void TheLocatorReportsEveryListingAndWhetherItWasRead()
+    {
+        var processes = new FakeGameProcessProvider().Add(GameProcessLocator.Dx11ProcessName, 7);
+        var seen = new List<bool>();
+        var locator = new GameProcessLocator(processes, new FakeGameFileReader())
+            .WithListingObserver(seen.Add)
+            .WithRegionOverride(() => (Domain.Region?)null);
+
+        locator.Locate();
+        processes.Fails = true;
+        locator.Locate();
+        Assert.True(locator.IsRunning(7, null));
+
+        Assert.Equal(new[] { true, false, false }, seen);
+    }
+
+    [Fact]
+    public void AListingThatKeepsFailingIsLoggedOnceAMinuteAndItsRecoveryOnce()
+    {
+        var clock = new TestClock(new DateTimeOffset(2026, 10, 3, 8, 0, 0, TimeSpan.Zero));
+        var now = TimeSpan.Zero;
+        using var logger = new RotatingFileLogger(_directory.Path, clock);
+        var log = new ProcessListingLog(logger, "capture", () => now);
+
+        log.Observe(succeeded: true);
+        log.Observe(succeeded: false);
+        now += TimeSpan.FromSeconds(1);
+        log.Observe(succeeded: false);
+        now += ProcessListingLog.RepeatInterval;
+        log.Observe(succeeded: false);
+        log.Observe(succeeded: true);
+        log.Observe(succeeded: true);
+
+        var lines = File.ReadAllLines(logger.CurrentPath);
+        Assert.Equal(2, lines.Count(line => line.Contains("\"event\":\"process_listing_failed\"", StringComparison.Ordinal)));
+        Assert.Contains(lines, line => line.Contains("\"consecutive_failures\":1", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Contains("\"consecutive_failures\":3", StringComparison.Ordinal));
+        var recovered = Assert.Single(lines, line => line.Contains("\"event\":\"process_listing_recovered\"", StringComparison.Ordinal));
+        Assert.Contains("\"failed_readings\":3", recovered, StringComparison.Ordinal);
     }
 }
