@@ -688,6 +688,24 @@ class PackageVersionHelperTests(PackageHelperTestCase):
             self.assertTrue(missing["state"]["Problem"])
             self.assertIn("chore(release): 1.4.0-beta.1", missing["refusal"])
 
+    def test_only_the_unpublished_beta1_commit_is_excluded_from_history(self):
+        old = "d71cf2f982f7ae197303b8635bdcac509b8fe7aa"
+        issued = "a" * 40
+        other = "1.10.2-beta.2"
+        version = "1.10.2-beta.1"
+        prior = f"{old}\tchore(release): {version}"
+        actual = f"{issued}\tchore(release): {version}"
+        different = f"{old}\tchore(release): {other}"
+        result = self.run_helpers(f"""
+[ordered]@{{
+    first = Find-PreviousReleaseCommit -Version '{version}' -History @('{prior}')
+    again = Find-PreviousReleaseCommit -Version '{version}' -History @('{prior}', '{actual}')
+    other = Find-PreviousReleaseCommit -Version '{other}' -History @('{different}')
+    unrelated = Find-PreviousReleaseCommit -Version '{version}' -History @('{actual}')
+}} | ConvertTo-Json -Compress
+""")
+        self.assertEqual({"first": None, "again": issued, "other": old, "unrelated": issued}, result)
+
     def test_a_package_appends_its_line_once_keeping_the_line_endings(self):
         commit = "f" * 40
         for initial, newline in (("# spent\r\n1.4.0 " + "c" * 40 + "\r\n", "\r\n"),
