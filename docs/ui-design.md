@@ -1036,10 +1036,11 @@ Npcap 的结论 `npcap.status` 随之更新），页面标签为「需手动记�
 下方出现网卡选择，两张网卡都不推荐）、`--maintainer-tools`、`--mock-midstream`、`--mock-calibration`、`--mock-shared`；
 新区服采证子页另有 `--mock-validation-state` 与 `--mock-open-evidence steps|report|identity`（§7）。
 模拟后端的 `GetStatus` 同样带有 `npcap` 对象，与 `CaptureWire.StatusExtras` 同形。
-QtTest `MentorRecorderCapturePage`（`tests/Desktop.Tests/calibration/CapturePageTests.cpp`）覆盖：
-标题行的两种身份、连接状态的各种情况（含尚未读到捕获状态与断线前保留的故障）、新区服采证步骤的玩家视图、
-最近有效事件的已知与未知类型、没有解析计数时的说明，
-以及普通用户页面不出现 opcode、`0x`、`ERR_` 与维护者文案。
+捕获诊断的 QtTest 套件都在 `tests/Desktop.Tests/calibration/`：`MentorRecorderCapturePage` 覆盖标题行的两种身份、
+区服与网络路径的事实；`MentorRecorderCaptureChain` 覆盖连接状态的各种情况（含尚未读到捕获状态与断线前保留的故障）；
+`MentorRecorderCaptureParsePanel` 覆盖新区服采证步骤的玩家视图、最近有效事件的已知与未知类型、没有解析计数时的说明；
+`MentorRecorderCaptureHeroVerdict` 覆盖标题结论的先后；`MentorRecorderCapturePathRecovery` 覆盖网络路径自行恢复期间的
+措辞与暂缓的操作；`MentorRecorderCaptureAdapterCards` 覆盖网卡选择，以及普通用户页面不出现 opcode、`0x`、`ERR_` 与维护者文案。
 
 #### 4.4.1 本机校准（0.3.0）
 
@@ -1250,7 +1251,8 @@ QtTest `MentorRecorderCapturePage`（`tests/Desktop.Tests/calibration/CapturePag
   `verified-proven` 为共享档案已完整记录过一次（首个候选 `PROVEN`，校准 `DONE`），校准码以 `basis = VERIFIED` 给出，截图另有 `--mock-calibration idle` 的 `MentorRecorderQmlSharedCalibration_verified_proven_after_restart`。
   重启之后的分享入口使用 `--mock-calibration idle --mock-shared share`，
   截图目标为 `MentorRecorderQmlSharedCalibration_share_after_restart`。
-  QtTest 包括 `MentorRecorderSharedCalibration`（控制器、接线与 Mock）与
+  QtTest 包括 `MentorRecorderSharedCalibration`（状态投影）、`MentorRecorderSharedCalibrationRequests`（请求与
+  `AppController` 的接线）、`MentorRecorderSharedCalibrationMock`（模拟后端）与
   `MentorRecorderSharedCalibrationCard`（真实 QML 的卡片、两个对话框，以及捕获页协议档案卡上的分享入口）。
 
 ### 4.5 设置（`--page 6`）

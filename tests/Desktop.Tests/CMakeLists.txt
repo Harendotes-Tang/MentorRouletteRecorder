@@ -336,16 +336,35 @@ endforeach()
 
 # ---------------------------------------------------------------------------
 # calibration/ - calibration, shared calibration, the capture page and candidate review.
-# CapturePage: 捕获诊断 in shipping QML - title row, 链路, 解析, player vocabulary.
+# CapturePage: 捕获诊断 in shipping QML - the title row, the region and the network path's facts.
+# CapturePathRecovery: 捕获诊断 while the Collector recovers the network path itself - wording, held-back
+#   actions, 链路 columns and the tools' layout.
+# CaptureChain: 捕获诊断's 链路 - whole, profile labels, the recording-target card, a closed game, a
+#   missing, unknown or kept Npcap.
+# CaptureParsePanel: 捕获诊断's 采证步骤 guide and 解析 panel.
+# CaptureHeroVerdict: 捕获诊断's headline verdicts - silence, error and calibration precedence, the evidence
+#   round, the tools row.
+# CaptureAdapterCards: 捕获诊断's 网卡选择 - the refusal sentence and the cards, another card, the saved
+#   adapter, the player-vocabulary guard.
+# Calibration: 本机校准's projections, controller, live event, dialog and capture-setting switches.
+# CalibrationCard: 本机校准's card in shipping QML - progress, blockers, zone loads, the pop shape, job rows.
+# SharedCalibration: 共享校准's projections in player words.
+# SharedCalibrationRequests: 共享校准's requests - check now, share, import, accept and reject, and the
+#   AppController wiring.
+# SharedCalibrationMock: 共享校准 on the mock backend - the --mock-shared fixtures and its share, import,
+#   reject and withdraw answers.
 # CaptureEvidenceTools: 捕获诊断's 采证 entries while a finished round waits, and the maintainer's
 #   桌面验证取证 card and its adapter (split from CapturePage).
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopCalibrationTests
-    SUITES Calibration SharedCalibration SharedCalibrationCard ProtocolProfileCard CapturePage CandidateReview EvidenceSubmission
-           EvidencePage EvidenceIdentity EvidenceCandidateRound CaptureValidationController CaptureEvidenceTools)
-foreach(suite IN ITEMS Calibration SharedCalibration SharedCalibrationCard ProtocolProfileCard CapturePage CandidateReview
-                       EvidenceSubmission EvidencePage EvidenceIdentity EvidenceCandidateRound
-                       CaptureValidationController CaptureEvidenceTools)
+    SUITES Calibration CalibrationCard SharedCalibration SharedCalibrationRequests SharedCalibrationMock SharedCalibrationCard
+           ProtocolProfileCard CapturePage CapturePathRecovery CaptureChain CaptureParsePanel CaptureHeroVerdict CaptureAdapterCards
+           CandidateReview EvidenceSubmission EvidencePage EvidenceIdentity EvidenceCandidateRound CaptureValidationController
+           CaptureEvidenceTools)
+foreach(suite IN ITEMS Calibration CalibrationCard SharedCalibration SharedCalibrationRequests SharedCalibrationMock
+                       SharedCalibrationCard ProtocolProfileCard CapturePage CapturePathRecovery CaptureChain CaptureParsePanel
+                       CaptureHeroVerdict CaptureAdapterCards CandidateReview EvidenceSubmission EvidencePage EvidenceIdentity
+                       EvidenceCandidateRound CaptureValidationController CaptureEvidenceTools)
     mr_desktop_suite_test(MentorRecorderDesktopCalibrationTests ${suite})
 endforeach()
 
