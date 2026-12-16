@@ -2182,7 +2182,7 @@ def cases() -> Iterable[tuple[str, callable]]:
                           ("src/Collector/Community/CommunityLibrary.cs", False),
                           ("src/Collector/Ipc/CommunityHandlers.cs", False),
                           ("src/Desktop/cpp/DutyCommunityController.h", False),
-                          ("tests/Collector.UnitTests/Storage/CommunityGithub.cs", False),
+                          ("tests/Collector.UnitTests/Community/CommunityGithub.cs", False),
                           ("tools/security-quality/other.py", False)):
         def github_api_scope(path: str = path, allowed: bool = allowed) -> None:
             with tempfile.TemporaryDirectory() as tmp:
