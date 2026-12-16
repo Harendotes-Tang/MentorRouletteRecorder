@@ -837,6 +837,8 @@ RULE_SCOPES: dict[str, dict[str, tuple[str, ...]]] = {
                 "allow_paths": ("src/Collector/Diagnostics/ParentProcessWatchdog.cs",
                                 "tests/Collector.IntegrationTests/Ipc/LifecycleOrphanTests.cs",
                                 "tests/Collector.IntegrationTests/Ipc/LifecycleProcessTests.cs",
+                                "tests/Collector.IntegrationTests/TestSupport/CollectorProcessFixture.cs",
+                                "tests/Collector.IntegrationTests/TestSupport/ServingCollector.cs",
                                 "tests/Collector.UnitTests/Diagnostics/WatchdogTests.cs",
                                 "tools/package-verification/test_package_environment.py",
                                 "scripts/package.ps1", "scripts/ocr-runtime.ps1",

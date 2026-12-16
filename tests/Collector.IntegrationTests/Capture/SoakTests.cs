@@ -14,11 +14,6 @@ using static MentorRecorder.Collector.IntegrationTests.SyntheticTraffic;
 
 namespace MentorRecorder.Collector.IntegrationTests;
 
-// WorkingSet64 measures the whole test-host process, so concurrent tests must not allocate
-// into the soak's working-set budget.
-[CollectionDefinition("Process memory soak", DisableParallelization = true)]
-public sealed class ProcessMemorySoakCollection;
-
 /// <summary>
 /// Sustained mixed-traffic run through the shipping capture stack: the real bounded queue,
 /// parser thread, profile parser, state machine and a real SQLite file. Three pieces are

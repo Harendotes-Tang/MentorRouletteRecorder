@@ -59,7 +59,7 @@
 - **`INJ-009` 只放行驱动本软件自身进程的代码。** 采集服务的父进程看门狗
   （`src/Collector/Diagnostics/ParentProcessWatchdog.cs`）用 `Process.GetProcessById`、`StartTime` 与 `WaitForExitAsync`
   打开**桌面端进程**，等待其退出并核对其启动时间，使桌面端被强行结束后采集服务随之停止。此外只放行启动、等待与结束
-  采集服务或替身父进程的集成测试与单元测试，以及运行子进程（`dotnet`、采集服务、静态分析工具）的脚本
+  采集服务或替身父进程的集成测试（含其测试夹具）与单元测试，以及运行子进程（`dotnet`、采集服务、静态分析工具）的脚本
   `scripts/package.ps1`、`scripts/static-analysis.ps1`、`scripts/verify.ps1` 与一个打包测试。
   `scripts/ocr-runtime.ps1` 仅管理由验证脚本刚启动的固定本地 `ocr/local-ai-ocr.exe`：
   等待退出、读取退出码和超时结束这个自有进程，不查找或打开游戏进程，也不联网。
