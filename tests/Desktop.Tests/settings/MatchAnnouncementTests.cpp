@@ -2,7 +2,7 @@
 // 「匹配成功」 announced from run_state_changed: only a match the event says the
 // server made is said, and a queue-inferred or unsourced match before it does not
 // use up the line that match still has to say. The rest of the announcement routing
-// is in TtsServiceTests. Nothing here makes a sound: the announcements go to Qt's
+// is in RunAnnouncementTests. Nothing here makes a sound: the announcements go to Qt's
 // silent mock speech engine, and are skipped where that plugin is missing.
 // ---------------------------------------------------------------------------
 

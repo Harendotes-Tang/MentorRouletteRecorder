@@ -1,0 +1,818 @@
+// ---------------------------------------------------------------------------
+// tst_speech_routing - TtsService routing of online speech, desktop half.
+//
+// A scripted backend and a fake player: files play in order, failures and
+// timeouts fall back to the local voice, only WAVs inside tts-cache\ are
+// played, playback end detection and checkSpeechAudioFile. The
+// SpeechController half is in SpeechTests.cpp.
+// ---------------------------------------------------------------------------
+
+#include "SpeechTestSupport.h"
+#include "DesktopTestRunner.h"
+#include "SilentSpeechSupport.h"
+#include "FileTestSupport.h"
+#include "TestCollectorGuard.h"
+#include "AppSettings.h"
+#include "IBackend.h"
+#include "MockBackend.h"
+#include "QmlComponentTestSupport.h"
+#include "SpeechAudioFile.h"
+#include "SpeechController.h"
+#include "SpeechPlayer.h"
+#include "TtsService.h"
+
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QPointer>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QRegularExpression>
+#include <QScopeGuard>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTextToSpeech>
+#include <QTimer>
+#include <QtEndian>
+
+#include <algorithm>
+#include <functional>
+#include <utility>
+
+namespace {
+
+/// A TtsService on a scripted backend with a fake player and no engine (or
+/// Qt's silent mock engine, for a test that watches the local voice).
+struct RoutingFixture {
+    mr::AppSettings settings;
+    SettingsGuard guard{.settings=settings};
+    ScriptedSpeechBackend backend;
+    mr::SpeechController speech;
+    mr::TtsService tts{&settings, nullptr, mr::TtsService::EngineMode::None};
+    FakePlayer *player = new FakePlayer;
+    CacheFixture cache;
+    QStringList routes;   // "kind|text|route"
+    QStringList toasts;
+    QStringList fallbacks;
+
+    explicit RoutingFixture(mr::TtsService::EngineMode engine = mr::TtsService::EngineMode::None)
+        : tts{&settings, nullptr, engine}
+    {
+        settings.setTtsEnabled(true);
+        settings.setTtsRate(100);
+        settings.setTtsVolume(80);
+        settings.setTtsVoice(QStringLiteral("azure:zh-CN-XiaoxiaoNeural"));
+        speech.setBackend(&backend);
+        tts.setBackend(&backend);
+        tts.setSpeech(&speech);
+        tts.setPlayer(player);
+        tts.setCollectorDatabasePath(cache.databasePath());
+        QObject::connect(&tts, &mr::TtsService::spokeVia, &tts,
+                         [this](const QString &kind, const QString &text, const QString &route) {
+            routes.append(kind + QLatin1Char('|') + text + QLatin1Char('|') + route);
+        });
+        QObject::connect(&tts, &mr::TtsService::toastRequested, &tts,
+                         [this](const QString &message) { toasts.append(message); });
+        QObject::connect(&tts, &mr::TtsService::onlineFallback, &tts,
+                         [this](const QString &code) { fallbacks.append(code); });
+    }
+
+    bool loaded() { return QTest::qWaitFor([this] { return speech.loaded(); }, 2000); }
+    void say(const QString &text) { tts.announceText(QStringLiteral("entered"), text); }
+    static ScriptedSpeechBackend::Answer file(const QString &path) { return {.kind=ScriptedSpeechBackend::Answer::File, .value=path}; }
+    static ScriptedSpeechBackend::Answer error(const QString &code) { return {.kind=ScriptedSpeechBackend::Answer::Error, .value=code}; }
+    static ScriptedSpeechBackend::Answer hang() { return {.kind=ScriptedSpeechBackend::Answer::Hang, .value={}}; }
+};
+
+QString route(const QString &text, const QString &how)
+{
+    return QStringLiteral("entered|") + text + QLatin1Char('|') + how;
+}
+
+} // namespace
+
+namespace {
+class SpeechRoutingTests : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    // -- TtsService routing ---------------------------------------------------
+    void routing_playsReturnedFilesOneAfterAnother();
+    void routing_failureFallsBackWithOneToastPerCode();
+    void routing_refusesFilesOutsideTheCache();
+    void routing_refusesALinkedCacheFolder();
+    void routing_timeoutFallsBackAndIgnoresTheLateAnswer();
+    void routing_neverDropsAnAnnouncement();
+    void routing_playbackFailureFallsBack();
+    void routing_localVoiceNeverAsksTheCollector();
+    void routing_mismatchedServiceIsNotSent();
+    void routing_sendsRateTestFlagAndVolume();
+    void routing_onlineTestSpeaksThePreviewSentence();
+    void routing_tooLongSentenceStaysLocal();
+    void routing_previewInterruptsButKeepsUnheardAnnouncements();
+    void routing_switchingAnnouncementsOffDropsWaitingSentencesQuietly();
+    void routing_switchingToALocalVoiceDropsWaitingOnlineSentencesQuietly();
+    void routing_switchingAnnouncementsOffLetsATestSaidLocallyFinish();
+    void routing_aRetriedTestReportsItsOwnOutcome();
+    void voices_mergeLocalAndOnlineRows();
+
+    // -- playback end detection ----------------------------------------------
+    void playbackEnd_ignoresAMomentaryStop();
+    void playbackEnd_endsOnceAtTheAnnouncedLength();
+
+    // -- audio file checks ----------------------------------------------------
+    void audioFile_acceptsOnlyCacheWaves();
+    void audioFile_readsPcmHeaders();
+};
+} // namespace
+
+// ---------------------------------------------------------------------------
+// TtsService routing
+// ---------------------------------------------------------------------------
+
+void SpeechRoutingTests::routing_playsReturnedFilesOneAfterAnother()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    f.player->autoFinish = false;
+    const QString a = f.cache.wav(1);
+    const QString b = f.cache.wav(2);
+    const QString c = f.cache.wav(3);
+    f.backend.script = {RoutingFixture::file(a), RoutingFixture::file(b), RoutingFixture::file(c)};
+
+    f.say(QStringLiteral("one"));
+    f.say(QStringLiteral("two"));
+    f.say(QStringLiteral("three"));
+    // One request at a time.
+    QTRY_COMPARE(f.player->played.size(), 1);
+    QCOMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 1);
+    QCOMPARE(f.backend.payloadsOf(QStringLiteral("SynthesizeSpeech")).constFirst()
+                 .value(QStringLiteral("text")).toString(), QStringLiteral("one"));
+    QCOMPARE(f.tts.pendingOnlineCount(), 3);
+    QTest::qWait(30);
+    QCOMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 1);
+
+    f.player->finish(true);
+    QTRY_COMPARE(f.player->played.size(), 2);
+    QCOMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 2);
+    f.player->finish(true);
+    QTRY_COMPARE(f.player->played.size(), 3);
+    f.player->finish(true);
+    QTRY_COMPARE(f.tts.pendingOnlineCount(), 0);
+
+    QCOMPARE(f.player->played, (QStringList{QFileInfo(a).canonicalFilePath(), QFileInfo(b).canonicalFilePath(),
+                                           QFileInfo(c).canonicalFilePath()}));
+    QCOMPARE(f.routes, (QStringList{route(QStringLiteral("one"), QStringLiteral("online")),
+                                    route(QStringLiteral("two"), QStringLiteral("online")),
+                                    route(QStringLiteral("three"), QStringLiteral("online"))}));
+    QVERIFY(f.toasts.isEmpty());
+    QCOMPARE(f.player->durations.constFirst(), 100);
+}
+
+void SpeechRoutingTests::routing_failureFallsBackWithOneToastPerCode()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    f.backend.script = {RoutingFixture::error(QStringLiteral("ERR_SPEECH_NETWORK")),
+                        RoutingFixture::error(QStringLiteral("ERR_SPEECH_NETWORK")),
+                        RoutingFixture::error(QStringLiteral("ERR_SPEECH_NETWORK")),
+                        RoutingFixture::error(QStringLiteral("ERR_SPEECH_AUTH")),
+                        RoutingFixture::error(QStringLiteral("ERR_SPEECH_AUTH"))};
+    for (const char *text : {"a", "b", "c", "d", "e"})
+        f.say(QString::fromLatin1(text));
+    QTRY_COMPARE(f.routes.size(), 5);
+    for (const QString &line : std::as_const(f.routes))
+        QVERIFY2(line.endsWith(QStringLiteral("|local")), qPrintable(line));
+    QCOMPARE(f.fallbacks, (QStringList{QStringLiteral("ERR_SPEECH_NETWORK"), QStringLiteral("ERR_SPEECH_NETWORK"),
+                                       QStringLiteral("ERR_SPEECH_NETWORK"), QStringLiteral("ERR_SPEECH_AUTH"),
+                                       QStringLiteral("ERR_SPEECH_AUTH")}));
+    QCOMPARE(f.toasts, (QStringList{QString::fromUtf8("在线语音暂不可用（暂时无法使用语音服务），将尝试用本机语音播报"),
+                                    QString::fromUtf8("在线语音暂不可用（密钥无效），将尝试用本机语音播报")}));
+    QVERIFY(f.player->played.isEmpty());
+    // Each sentence was still asked for: a failure is not a switch-off.
+    QCOMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 5);
+}
+
+void SpeechRoutingTests::routing_refusesFilesOutsideTheCache()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    QTemporaryDir elsewhere;
+    const QString outside = QDir::toNativeSeparators(elsewhere.filePath(kHash64() + QStringLiteral(".wav")));
+    QVERIFY(writeFile(outside, waveBytes()));
+    const QString inCache = f.cache.wav(7);
+    const QString sneaky = QDir::toNativeSeparators(f.cache.cacheDir() + QStringLiteral("/../")
+                                                    + QFileInfo(inCache).fileName());
+    const QString missing = QDir::toNativeSeparators(f.cache.cacheDir() + QLatin1Char('/') + kHash64() + QStringLiteral(".wav"));
+    const QString notWav = f.cache.cacheDir() + QLatin1Char('/') + kHash64() + QStringLiteral(".mp3");
+    QVERIFY(writeFile(notWav, waveBytes()));
+    const QString badName = f.cache.cacheDir() + QStringLiteral("/speech.wav");
+    QVERIFY(writeFile(badName, waveBytes()));
+    const QString notPcm16 = f.cache.wav(8, waveBytes(8));
+    const QString notRiff = f.cache.wav(9, QByteArray(200, 'x'));
+    const QString relative = QStringLiteral("tts-cache/") + QFileInfo(inCache).fileName();
+    const QString device = QStringLiteral("\\\\?\\") + inCache;
+    const QString deviceDot = QStringLiteral("\\\\.\\") + inCache;
+    const QString stream = inCache + QStringLiteral(":evil");
+
+    const QStringList refused{outside, sneaky, missing, notWav, badName, notPcm16, notRiff, relative, device, deviceDot, stream,
+                              QString()};
+    for (const QString &path : refused)
+        f.backend.script.append(RoutingFixture::file(path));
+    for (int index = 0; index < refused.size(); ++index)
+        f.say(QString::number(index));
+    QTRY_COMPARE(f.routes.size(), refused.size());
+    for (const QString &line : std::as_const(f.routes))
+        QVERIFY2(line.endsWith(QStringLiteral("|local")), qPrintable(line));
+    QVERIFY(f.player->played.isEmpty());
+    QCOMPARE(f.fallbacks.size(), refused.size());
+    QCOMPARE(f.fallbacks.constFirst(), QStringLiteral("DESKTOP_AUDIO_REJECTED"));
+    QCOMPARE(f.toasts, QStringList{QString::fromUtf8("在线语音暂不可用（返回的声音无法播放），将尝试用本机语音播报")});
+
+    // The same file named properly plays; without a database path nothing does.
+    f.backend.script = {RoutingFixture::file(inCache)};
+    f.say(QStringLiteral("ok"));
+    QTRY_COMPARE(f.player->played.size(), 1);
+    f.tts.setCollectorDatabasePath(QString());
+    f.backend.script = {RoutingFixture::file(inCache)};
+    f.say(QStringLiteral("no dir"));
+    QTRY_COMPARE(f.routes.constLast(), route(QStringLiteral("no dir"), QStringLiteral("local")));
+    f.tts.setCollectorDatabasePath(QStringLiteral("mentor_recorder.db"));
+    f.backend.script = {RoutingFixture::file(inCache)};
+    f.say(QStringLiteral("relative db"));
+    QTRY_COMPARE(f.routes.constLast(), route(QStringLiteral("relative db"), QStringLiteral("local")));
+    QCOMPARE(f.player->played.size(), 1);
+}
+
+void SpeechRoutingTests::routing_refusesALinkedCacheFolder()
+{
+    // A junction needs no privilege on Windows (a symbolic link does).
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    QTemporaryDir target;
+    QTemporaryDir data;
+    const QString file = target.filePath(kHash64() + QStringLiteral(".wav"));
+    QVERIFY(writeFile(file, waveBytes()));
+    const QString link = QDir::toNativeSeparators(data.filePath(QStringLiteral("tts-cache")));
+    const bool made = mrtest::makeJunction(link, target.path());
+    // Removed before the temporary directories, so their cleanup never
+    // walks through the link.
+    const auto unlink = qScopeGuard([link] { QDir().rmdir(link); });
+    if (!made || !QFileInfo(link).isJunction())
+        QSKIP("cannot create a junction on this machine");
+    const QString viaLink = link + QLatin1Char('\\') + kHash64() + QStringLiteral(".wav");
+    QVERIFY(QFileInfo::exists(viaLink));
+    const mr::SpeechAudioCheck check = mr::checkSpeechAudioFile(
+        viaLink, data.filePath(QStringLiteral("mentor_recorder.db")));
+    QVERIFY(!check.ok);
+
+    f.tts.setCollectorDatabasePath(data.filePath(QStringLiteral("mentor_recorder.db")));
+    f.backend.script = {RoutingFixture::file(viaLink)};
+    f.say(QStringLiteral("linked"));
+    QTRY_COMPARE(f.routes.size(), 1);
+    QCOMPARE(f.routes.constFirst(), route(QStringLiteral("linked"), QStringLiteral("local")));
+    QVERIFY(f.player->played.isEmpty());
+}
+
+void SpeechRoutingTests::routing_timeoutFallsBackAndIgnoresTheLateAnswer()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    QCOMPARE(mr::TtsService::kDefaultOnlineReplyTimeoutMs >= 20000, true);
+    f.tts.setOnlineReplyTimeoutMs(80);
+    f.backend.script = {RoutingFixture::hang(), RoutingFixture::file(f.cache.wav(4))};
+    f.say(QStringLiteral("slow"));
+    f.say(QStringLiteral("next"));
+    QTRY_COMPARE(f.routes.size(), 2);
+    QCOMPARE(f.routes.at(0), route(QStringLiteral("slow"), QStringLiteral("local")));
+    QCOMPARE(f.routes.at(1), route(QStringLiteral("next"), QStringLiteral("online")));
+    QCOMPARE(f.fallbacks, QStringList{QStringLiteral("ERR_SPEECH_TIMEOUT")});
+    QCOMPARE(f.toasts, QStringList{QString::fromUtf8("在线语音暂不可用（等待语音服务超时），将尝试用本机语音播报")});
+    QTRY_COMPARE(f.tts.pendingOnlineCount(), 0);
+
+    // The answer that finally arrives is for a sentence already spoken.
+    QVERIFY(!f.backend.hung.isEmpty() && f.backend.hung.constFirst());
+    f.backend.hung.constFirst()->succeed({{QStringLiteral("audio_path"), f.cache.wav(5)},
+                                          {QStringLiteral("from_cache"), false},
+                                          {QStringLiteral("provider"), QStringLiteral("azure")}});
+    QTest::qWait(30);
+    QCOMPARE(f.player->played.size(), 1);
+    QCOMPARE(f.routes.size(), 2);
+}
+
+void SpeechRoutingTests::routing_neverDropsAnAnnouncement()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    f.tts.setOnlineReplyTimeoutMs(60);
+    f.backend.delayMs = 5;
+    f.backend.script = {RoutingFixture::file(f.cache.wav(10)),
+                        RoutingFixture::error(QStringLiteral("ERR_SPEECH_TIMEOUT")),
+                        RoutingFixture::hang(),
+                        RoutingFixture::file(QStringLiteral("C:/Windows/win.ini")),
+                        RoutingFixture::error(QStringLiteral("ERR_SPEECH_QUOTA")),
+                        RoutingFixture::file(f.cache.wav(11))};
+    QStringList expected;
+    for (int index = 0; index < 6; ++index) {
+        const QString text = QStringLiteral("line %1").arg(index);
+        f.say(text);
+        expected.append(text);
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(f.routes.size(), 6, 5000);
+    QStringList spoken;
+    for (const QString &line : std::as_const(f.routes))
+        spoken.append(line.section(QLatin1Char('|'), 1, 1));
+    QCOMPARE(spoken, expected);
+    QCOMPARE(f.routes.constFirst().section(QLatin1Char('|'), 2), QStringLiteral("online"));
+    QCOMPARE(f.routes.constLast().section(QLatin1Char('|'), 2), QStringLiteral("online"));
+    QCOMPARE(f.player->played.size(), 2);
+    QTRY_COMPARE(f.tts.pendingOnlineCount(), 0);
+}
+
+void SpeechRoutingTests::routing_playbackFailureFallsBack()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    f.player->autoFinish = false;
+    f.backend.script = {RoutingFixture::file(f.cache.wav(12)), RoutingFixture::file(f.cache.wav(13))};
+    f.say(QStringLiteral("broken"));
+    f.say(QStringLiteral("fine"));
+    QTRY_COMPARE(f.player->played.size(), 1);
+    f.player->finish(false, QStringLiteral("device gone"));
+    QTRY_COMPARE(f.player->played.size(), 2);
+    f.player->finish(true);
+    QTRY_COMPARE(f.tts.pendingOnlineCount(), 0);
+    // The first sentence was announced online when it started, then again
+    // locally when the playback failed; the second one online.
+    QCOMPARE(f.routes, (QStringList{route(QStringLiteral("broken"), QStringLiteral("online")),
+                                    route(QStringLiteral("broken"), QStringLiteral("local")),
+                                    route(QStringLiteral("fine"), QStringLiteral("online"))}));
+    QCOMPARE(f.fallbacks, QStringList{QStringLiteral("DESKTOP_PLAYBACK_FAILED")});
+    QCOMPARE(f.toasts.size(), 1);
+}
+
+void SpeechRoutingTests::routing_localVoiceNeverAsksTheCollector()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    f.settings.setTtsVoice(QStringLiteral("local:Microsoft Huihui Desktop"));
+    f.say(QStringLiteral("local"));
+    f.tts.preview(QStringLiteral("finished"));
+    QCOMPARE(f.routes.size(), 2);
+    QVERIFY(f.routes.at(0).endsWith(QStringLiteral("|local")));
+    QVERIFY(f.routes.at(1).endsWith(QStringLiteral("|local")));
+    QTest::qWait(20);
+    QCOMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 0);
+    QVERIFY(f.toasts.isEmpty());
+
+    // The master switch still silences announcements on the online route.
+    f.settings.setTtsVoice(QStringLiteral("azure:zh-CN-XiaoxiaoNeural"));
+    f.settings.setTtsEnabled(false);
+    f.say(QStringLiteral("muted"));
+    QTest::qWait(20);
+    QCOMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 0);
+    QCOMPARE(f.routes.size(), 2);
+}
+
+void SpeechRoutingTests::routing_mismatchedServiceIsNotSent()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    // The Collector has Azure in force; an OpenAI voice must not come out in Azure's voice.
+    f.settings.setTtsVoice(QStringLiteral("openai:alloy"));
+    f.say(QStringLiteral("other service"));
+    QTRY_COMPARE(f.routes.size(), 1);
+    QCOMPARE(f.routes.constFirst(), route(QStringLiteral("other service"), QStringLiteral("local")));
+    QCOMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 0);
+    QCOMPARE(f.backend.countOf(QStringLiteral("UpdateSpeechSettings")), 0);
+    QCOMPARE(f.toasts, QStringList{QString::fromUtf8("在线语音暂不可用（在线语音尚未配置好），将尝试用本机语音播报")});
+
+    // Before any settings arrived (no Collector), nothing is sent either.
+    mr::AppSettings settings;
+    SettingsGuard guard{.settings=settings};
+    settings.setTtsVoice(QStringLiteral("azure:zh-CN-XiaoxiaoNeural"));
+    ScriptedSpeechBackend offline;
+    offline.connected = false;
+    mr::SpeechController speech;
+    speech.setBackend(&offline);
+    mr::TtsService tts(&settings, nullptr, mr::TtsService::EngineMode::None);
+    tts.setBackend(&offline);
+    tts.setSpeech(&speech);
+    QSignalSpy via(&tts, &mr::TtsService::spokeVia);
+    tts.announceText(QStringLiteral("entered"), QStringLiteral("offline"));
+    QTRY_COMPARE(via.size(), 1);
+    QCOMPARE(via.constFirst().at(2).toString(), QStringLiteral("local"));
+    QCOMPARE(offline.countOf(QStringLiteral("SynthesizeSpeech")), 0);
+}
+
+void SpeechRoutingTests::routing_sendsRateTestFlagAndVolume()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    f.settings.setTtsRate(150);
+    f.settings.setTtsVolume(40);
+    f.backend.fallback = RoutingFixture::file(f.cache.wav(20));
+    f.say(QStringLiteral("announcement"));
+    QTRY_COMPARE(f.player->played.size(), 1);
+    f.tts.preview(QStringLiteral("finished"));
+    QTRY_COMPARE(f.player->played.size(), 2);
+    f.speech.test();
+    QTRY_COMPARE(f.player->played.size(), 3);
+    QTRY_VERIFY(!f.speech.busy());
+    QCOMPARE(f.speech.resultState(), QStringLiteral("ok"));
+
+    const auto sent = f.backend.payloadsOf(QStringLiteral("SynthesizeSpeech"));
+    QCOMPARE(sent.size(), 3);
+    QCOMPARE(sent.at(0).value(QStringLiteral("rate_percent")).toInt(), 150);
+    QCOMPARE(sent.at(0).value(QStringLiteral("test")).toBool(), false);
+    QCOMPARE(sent.at(1).value(QStringLiteral("test")).toBool(), true);
+    QCOMPARE(sent.at(2).value(QStringLiteral("test")).toBool(), true);
+    QCOMPARE(sent.at(1).value(QStringLiteral("text")).toString(), f.settings.templateFinished()
+                 .replace(QStringLiteral("{progress}"), QStringLiteral("0"))
+                 .replace(QStringLiteral("{remaining}"), QStringLiteral("0"))
+                 .replace(QStringLiteral("{duty}"), QString::fromUtf8("未知副本")));
+    QCOMPARE(f.player->volumes.constFirst(), 0.4);
+}
+
+// The online panel's 测试 is the 试听 sentence, said online. 试听 sends the 「通关」
+// line ("completed"; the button itself is pinned by SettingsSpeechTabTests::
+// voiceComboListsTheVoicesAndSelectsOne), so 测试 must speak exactly that line.
+void SpeechRoutingTests::routing_onlineTestSpeaksThePreviewSentence()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    f.backend.fallback = RoutingFixture::file(f.cache.wav(50));
+    QSignalSpy spoke(&f.tts, &mr::TtsService::spoke);
+
+    f.tts.preview(QStringLiteral("completed"));
+    QTRY_COMPARE(f.player->played.size(), 1);
+    f.speech.test();
+    QTRY_COMPARE(f.player->played.size(), 2);
+    QTRY_VERIFY(!f.speech.busy());
+    QCOMPARE(f.speech.resultState(), QStringLiteral("ok"));
+
+    QCOMPARE(spoke.size(), 2);
+    QCOMPARE(spoke.at(1).at(0).toString(), spoke.at(0).at(0).toString());
+    QCOMPARE(spoke.at(1).at(1).toString(), spoke.at(0).at(1).toString());
+    const auto sent = f.backend.payloadsOf(QStringLiteral("SynthesizeSpeech"));
+    QCOMPARE(sent.size(), 2);
+    QCOMPARE(sent.at(1).value(QStringLiteral("text")).toString(),
+             sent.at(0).value(QStringLiteral("text")).toString());
+}
+
+void SpeechRoutingTests::routing_tooLongSentenceStaysLocal()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    const QString longText(201, QChar(0x5B57));
+    f.say(longText);
+    QTRY_COMPARE(f.routes.size(), 1);
+    QVERIFY(f.routes.constFirst().endsWith(QStringLiteral("|local")));
+    QCOMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 0);
+    QCOMPARE(f.toasts, QStringList{QString::fromUtf8("在线语音暂不可用（这句话超过 200 字），将尝试用本机语音播报")});
+
+    // 200 characters are fine.
+    f.backend.fallback = RoutingFixture::file(f.cache.wav(21));
+    f.say(QString(200, QChar(0x5B57)));
+    QTRY_COMPARE(f.player->played.size(), 1);
+}
+
+void SpeechRoutingTests::routing_previewInterruptsButKeepsUnheardAnnouncements()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    f.player->autoFinish = false;
+    f.backend.script = {RoutingFixture::hang(),                       // "waiting" - never heard
+                        RoutingFixture::file(f.cache.wav(30)),        // the preview
+                        RoutingFixture::file(f.cache.wav(31)),        // "waiting" again
+                        RoutingFixture::file(f.cache.wav(32))};       // "queued"
+    f.say(QStringLiteral("waiting"));
+    f.say(QStringLiteral("queued"));
+    QTRY_COMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 1);
+    f.tts.preview(QStringLiteral("finished"));
+    QTRY_COMPARE(f.player->played.size(), 1);
+    QCOMPARE(f.backend.payloadsOf(QStringLiteral("SynthesizeSpeech")).at(1).value(QStringLiteral("test")).toBool(), true);
+    f.player->finish(true);
+    QTRY_COMPARE(f.player->played.size(), 2);
+    f.player->finish(true);
+    QTRY_COMPARE(f.player->played.size(), 3);
+    f.player->finish(true);
+    QTRY_COMPARE(f.tts.pendingOnlineCount(), 0);
+    const auto sent = f.backend.payloadsOf(QStringLiteral("SynthesizeSpeech"));
+    QCOMPARE(sent.at(2).value(QStringLiteral("text")).toString(), QStringLiteral("waiting"));
+    QCOMPARE(sent.at(3).value(QStringLiteral("text")).toString(), QStringLiteral("queued"));
+    QVERIFY(f.toasts.isEmpty());
+
+    // Something already playing is cut off, as on the local route.
+    f.backend.script = {RoutingFixture::file(f.cache.wav(33)), RoutingFixture::file(f.cache.wav(34))};
+    f.say(QStringLiteral("playing"));
+    QTRY_COMPARE(f.player->played.size(), 4);
+    const int stops = f.player->stops;
+    f.tts.preview(QStringLiteral("finished"));
+    QTRY_COMPARE(f.player->played.size(), 5);
+    QVERIFY(f.player->stops > stops);
+}
+
+// Review OJ-4: switching 播报 off left the sentences already waiting for the
+// Collector to be synthesized and played. They are dropped, quietly - the
+// player's own choice is not a failure to explain - while a 试听 still plays.
+void SpeechRoutingTests::routing_switchingAnnouncementsOffDropsWaitingSentencesQuietly()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    f.backend.script = {RoutingFixture::hang(), RoutingFixture::file(f.cache.wav(40)),
+                        RoutingFixture::file(f.cache.wav(41))};
+    f.say(QStringLiteral("matched"));
+    f.say(QStringLiteral("entered"));
+    QTRY_COMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 1);
+    QCOMPARE(f.tts.pendingOnlineCount(), 2);
+
+    f.settings.setTtsEnabled(false);
+    QCOMPARE(f.tts.pendingOnlineCount(), 0);
+    // The answer still on its way belongs to a sentence nobody wants any more.
+    QVERIFY(!f.backend.hung.isEmpty() && f.backend.hung.constFirst());
+    f.backend.hung.constFirst()->succeed({{QStringLiteral("audio_path"), f.cache.wav(42)},
+                                          {QStringLiteral("from_cache"), false},
+                                          {QStringLiteral("provider"), QStringLiteral("azure")}});
+    QTest::qWait(50);
+    QCOMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 1);
+    QVERIFY(f.player->played.isEmpty());
+    QVERIFY(f.routes.isEmpty());
+    QVERIFY(f.toasts.isEmpty());
+    QVERIFY(f.fallbacks.isEmpty());
+
+    // 试听 ignores the switch, as it always has.
+    f.tts.preview(QStringLiteral("finished"));
+    QTRY_COMPARE(f.player->played.size(), 1);
+}
+
+// Review OJ-4: moving to a local voice left the waiting online sentences to fail
+// one by one with "在线语音暂不可用（未配置）" and a local fallback. They are
+// dropped quietly; what is said next goes the local way.
+void SpeechRoutingTests::routing_switchingToALocalVoiceDropsWaitingOnlineSentencesQuietly()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    f.backend.script = {RoutingFixture::hang(), RoutingFixture::file(f.cache.wav(43))};
+    f.say(QStringLiteral("matched"));
+    f.say(QStringLiteral("entered"));
+    QTRY_COMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 1);
+
+    f.settings.setTtsVoice(QStringLiteral("local:Microsoft Huihui Desktop"));
+    QCOMPARE(f.tts.pendingOnlineCount(), 0);
+    QTest::qWait(50);
+    QCOMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 1);
+    QVERIFY(f.routes.isEmpty());
+    QVERIFY(f.toasts.isEmpty());
+    QVERIFY(f.fallbacks.isEmpty());
+
+    f.say(QStringLiteral("finished"));
+    QCOMPARE(f.routes, QStringList{route(QStringLiteral("finished"), QStringLiteral("local"))});
+    QCOMPARE(f.backend.countOf(QStringLiteral("SynthesizeSpeech")), 1);
+}
+
+// Review V4-4: a 试听 whose online answer failed is said with the local voice.
+// Switching 播报 off kept it in the online queue and then stopped the engine
+// under it, cutting it off; it plays to its end now.
+void SpeechRoutingTests::routing_switchingAnnouncementsOffLetsATestSaidLocallyFinish()
+{
+    RoutingFixture f(mr::TtsService::EngineMode::Mock);
+    const QString savedFinished = f.settings.templateFinished();
+    const auto restore = qScopeGuard([&f, savedFinished] { f.settings.setTemplateFinished(savedFinished); });
+    f.settings.setTemplateFinished(QStringLiteral("one two three four five six seven eight nine ten"));
+    QVERIFY(f.loaded());
+    MR_REQUIRE_SILENT_SPEECH(&f.tts);
+    auto *engine = f.tts.findChild<QTextToSpeech *>();
+    QTRY_COMPARE(engine->state(), QTextToSpeech::Ready);
+
+    f.backend.script = {RoutingFixture::error(QStringLiteral("ERR_SPEECH_NETWORK"))};
+    f.tts.preview(QStringLiteral("finished"));
+    QTRY_COMPARE(f.fallbacks, QStringList{QStringLiteral("ERR_SPEECH_NETWORK")});
+    QTRY_COMPARE(engine->state(), QTextToSpeech::Speaking);
+
+    f.settings.setTtsEnabled(false);
+    QTest::qWait(100);
+    QCOMPARE(engine->state(), QTextToSpeech::Speaking);
+    QCOMPARE(f.tts.pendingOnlineCount(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(f.tts.pendingOnlineCount(), 0, 5000);
+    QCOMPARE(engine->state(), QTextToSpeech::Ready);
+}
+
+// Review 2026-12-16 M10: a 测试 that failed has reported its outcome; its sentence
+// goes on with the local voice. 测试 pressed again, with the setting corrected, cuts
+// that sentence off - which is not the new test's outcome: the new test reports its own.
+void SpeechRoutingTests::routing_aRetriedTestReportsItsOwnOutcome()
+{
+    RoutingFixture f(mr::TtsService::EngineMode::Mock);
+    const QString savedCompleted = f.settings.templateCompleted();
+    const auto restore = qScopeGuard([&f, savedCompleted] { f.settings.setTemplateCompleted(savedCompleted); });
+    f.settings.setTemplateCompleted(QStringLiteral("one two three four five six seven eight nine ten"));
+    QVERIFY(f.loaded());
+    MR_REQUIRE_SILENT_SPEECH(&f.tts);
+    auto *engine = f.tts.findChild<QTextToSpeech *>();
+    QTRY_COMPARE(engine->state(), QTextToSpeech::Ready);
+
+    f.backend.script = {RoutingFixture::error(QStringLiteral("ERR_SPEECH_AUTH")),
+                        RoutingFixture::file(f.cache.wav(60))};
+    f.speech.test();
+    QTRY_VERIFY(!f.speech.busy());
+    QCOMPARE(f.speech.resultState(), QStringLiteral("error"));
+    QCOMPARE(f.speech.lastError(), QString::fromUtf8("在线语音测试失败：密钥无效。"));
+    QTRY_COMPARE(engine->state(), QTextToSpeech::Speaking);
+
+    f.speech.test();
+    QTRY_COMPARE(f.player->played.size(), 1);
+    QTRY_VERIFY(!f.speech.busy());
+    QCOMPARE(f.speech.resultState(), QStringLiteral("ok"));
+}
+
+void SpeechRoutingTests::voices_mergeLocalAndOnlineRows()
+{
+    RoutingFixture f;
+    QVERIFY(f.loaded());
+    QTRY_VERIFY(!f.tts.voices().isEmpty());
+    QStringList ids;
+    QVariantMap xiaoxiao;
+    const QVariantList voices = f.tts.voices();
+    for (const QVariant &row : voices) {
+        const QVariantMap map = row.toMap();
+        ids.append(map.value(QStringLiteral("id")).toString());
+        if (map.value(QStringLiteral("id")) == QLatin1String("azure:zh-CN-XiaoxiaoNeural"))
+            xiaoxiao = map;
+    }
+    QCOMPARE(ids, (QStringList{QStringLiteral("azure:zh-CN-XiaoxiaoNeural"), QStringLiteral("azure:zh-CN-YunxiNeural"),
+                               QStringLiteral("openai:alloy")}));
+    QCOMPARE(xiaoxiao.value(QStringLiteral("label")).toString(), QString::fromUtf8("晓晓（女声） · 在线（Azure）"));
+    QCOMPARE(xiaoxiao.value(QStringLiteral("group")).toString(), QStringLiteral("online"));
+    QCOMPARE(f.tts.voiceId(), QStringLiteral("azure:zh-CN-XiaoxiaoNeural"));
+
+    // A voice typed on the panel gets a row of its own.
+    QSignalSpy changed(&f.tts, &mr::TtsService::voicesChanged);
+    f.tts.setVoice(QStringLiteral("openai:my-voice"));
+    QCOMPARE(f.settings.ttsVoice(), QStringLiteral("openai:my-voice"));
+    QVERIFY(!changed.empty());
+    const QVariantMap custom = f.tts.voices().constLast().toMap();
+    QCOMPARE(custom.value(QStringLiteral("id")).toString(), QStringLiteral("openai:my-voice"));
+    QCOMPARE(custom.value(QStringLiteral("label")).toString(), QString::fromUtf8("my-voice · 在线（OpenAI 兼容）"));
+    QCOMPARE(f.tts.voiceId(), QStringLiteral("openai:my-voice"));
+
+    // Rate changes do not rebuild the list.
+    const int before = static_cast<int>(changed.size());
+    f.settings.setTtsRate(120);
+    QCOMPARE(int(changed.size()), before);
+
+    // Unknown providers are ignored.
+    f.tts.setVoice(QStringLiteral("google:x"));
+    QCOMPARE(f.settings.ttsVoice(), QStringLiteral("openai:my-voice"));
+    f.tts.setVoice(QStringLiteral("azure:zh-CN-YunxiNeural"));
+    QCOMPARE(f.settings.ttsVoice(), QStringLiteral("azure:zh-CN-YunxiNeural"));
+    QTRY_COMPARE(f.backend.countOf(QStringLiteral("UpdateSpeechSettings")), 1);
+}
+
+// ---------------------------------------------------------------------------
+// Playback end detection (SoundEffectPlayer's PlaybackEndTracker)
+// ---------------------------------------------------------------------------
+
+void SpeechRoutingTests::playbackEnd_ignoresAMomentaryStop()
+{
+    // QSoundEffect may report playing == false while it buffers, then true again.
+    mr::PlaybackEndTracker tracker;
+    QSignalSpy ended(&tracker, &mr::PlaybackEndTracker::ended);
+    tracker.start(60000);
+    tracker.notePlaying(false);            // before anything played: nothing
+    tracker.notePlaying(true);
+    QVERIFY(tracker.started());
+    tracker.notePlaying(false);            // the quirk, mid-sentence
+    QTest::qWait(mr::PlaybackEndTracker::kSettleMs / 3);
+    tracker.notePlaying(true);             // still playing after all
+    QTest::qWait(mr::PlaybackEndTracker::kSettleMs * 3);
+    QCOMPARE(ended.size(), 0);
+
+    // A stop that lasts is the end, even before the announced length.
+    tracker.notePlaying(false);
+    QCOMPARE(ended.size(), 0);
+    QTRY_COMPARE(ended.size(), 1);
+    tracker.notePlaying(true);
+    tracker.notePlaying(false);
+    QTest::qWait(mr::PlaybackEndTracker::kSettleMs * 2);
+    QCOMPARE(ended.size(), 1);
+
+    // cancel() (stop, or the next sentence) reports nothing for this one.
+    tracker.start(60000);
+    tracker.notePlaying(true);
+    tracker.notePlaying(false);
+    tracker.cancel();
+    QTest::qWait(mr::PlaybackEndTracker::kSettleMs * 2);
+    QCOMPARE(ended.size(), 1);
+}
+
+void SpeechRoutingTests::playbackEnd_endsOnceAtTheAnnouncedLength()
+{
+    mr::PlaybackEndTracker tracker;
+    QSignalSpy ended(&tracker, &mr::PlaybackEndTracker::ended);
+    // Near the announced length a stop counts at once.
+    tracker.start(mr::PlaybackEndTracker::kEndMarginMs);
+    tracker.notePlaying(true);
+    tracker.notePlaying(false);
+    QCOMPARE(ended.size(), 1);
+    tracker.notePlaying(false);
+    QCOMPARE(ended.size(), 1);
+
+    tracker.start(150);
+    tracker.notePlaying(true);
+    QTest::qWait(120);
+    tracker.notePlaying(false);
+    QCOMPARE(ended.size(), 2);
+}
+
+// ---------------------------------------------------------------------------
+// Audio file checks
+// ---------------------------------------------------------------------------
+
+void SpeechRoutingTests::audioFile_acceptsOnlyCacheWaves()
+{
+    CacheFixture cache;
+    const QString good = cache.wav(40);
+    const QString db = cache.databasePath();
+    mr::SpeechAudioCheck check = mr::checkSpeechAudioFile(good, db);
+    QVERIFY2(check.ok, qPrintable(check.reason));
+    QCOMPARE(QFileInfo(check.path).canonicalFilePath(), QFileInfo(good).canonicalFilePath());
+    // Separators and letter case of the directory do not matter on Windows.
+    QVERIFY(mr::checkSpeechAudioFile(QDir::fromNativeSeparators(good), db).ok);
+    QVERIFY(mr::checkSpeechAudioFile(good, db.toUpper()).ok);
+
+    QCOMPARE(mr::speechCacheDirectory(QString()), QString());
+    QCOMPARE(mr::speechCacheDirectory(QStringLiteral("mentor_recorder.db")), QString());
+    QCOMPARE(mr::speechCacheDirectory(QStringLiteral("C:/a/../b/mentor_recorder.db")), QString());
+    QCOMPARE(mr::speechCacheDirectory(QStringLiteral("C:\\Data\\mentor_recorder.db")),
+             QStringLiteral("C:/Data/tts-cache"));
+
+    // A subfolder of tts-cache is not tts-cache.
+    const QString nested = cache.cacheDir() + QStringLiteral("/sub/") + kHash64() + QStringLiteral(".wav");
+    QVERIFY(writeFile(nested, waveBytes()));
+    QVERIFY(!mr::checkSpeechAudioFile(nested, db).ok);
+    // Another drive, the database folder itself.
+    const QString beside = QFileInfo(db).absolutePath() + QLatin1Char('/') + kHash64() + QStringLiteral(".wav");
+    QVERIFY(writeFile(beside, waveBytes()));
+    QVERIFY(!mr::checkSpeechAudioFile(beside, db).ok);
+    QVERIFY(!mr::checkSpeechAudioFile(QStringLiteral("Z:/tts-cache/") + kHash64() + QStringLiteral(".wav"), db).ok);
+    // Too large.
+    const QString huge = cache.wav(41, waveBytes(16, 1, static_cast<quint32>(mr::kMaxSpeechAudioBytes)));
+    QVERIFY(!mr::checkSpeechAudioFile(huge, db).ok);
+    // A directory with the right name.
+    const QString folder = cache.cacheDir() + QLatin1Char('/') + kHash64().left(63) + QStringLiteral("f.wav");
+    QVERIFY(QDir().mkpath(folder));
+    QVERIFY(!mr::checkSpeechAudioFile(folder, db).ok);
+}
+
+void SpeechRoutingTests::audioFile_readsPcmHeaders()
+{
+    QTemporaryDir dir;
+    const auto check = [&dir](const QByteArray &bytes, int *duration = nullptr) {
+        const QString path = dir.filePath(QStringLiteral("probe.wav"));
+        writeFile(path, bytes);
+        QString reason;
+        int ms = -1;
+        const bool ok = mr::readPcmWaveHeader(path, &ms, &reason);
+        if (duration)
+            *duration = ms;
+        return ok;
+    };
+    int duration = 0;
+    QVERIFY(check(waveBytes(16, 1, 48000), &duration));
+    QCOMPARE(duration, 1000);
+    QVERIFY(!check(waveBytes(8)));
+    QVERIFY(!check(waveBytes(16, 3)));        // float
+    QVERIFY(!check(waveBytes(16, 1, 0)));     // no samples
+    QVERIFY(!check(QByteArray("RIFF\0\0\0\0WAVE", 12) + QByteArray(40, '\0')));
+    QVERIFY(!check(QByteArray("ID3") + QByteArray(100, '\0')));
+
+    // An extra chunk before "data" is tolerated.
+    QByteArray withList = waveBytes(16, 1, 2400);
+    QByteArray list("LIST", 4);
+    list.append(QByteArray::fromHex("04000000"));
+    list.append("INFO");
+    withList.insert(36, list);
+    QVERIFY(check(withList, &duration));
+    QCOMPARE(duration, 50);
+}
+
+MR_DESKTOP_TEST_SUITE(SpeechRouting)
+{
+    // Never run against the user's own Collector, database or serve lease - see
+    // TestCollectorGuard.h. Must precede any construction.
+    mrtest::disableCollectorLaunch();
+    // Keep the developer's real desktop.ini untouched.
+    QStandardPaths::setTestModeEnabled(true);
+    QGuiApplication app(argc, argv);
+    SpeechRoutingTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+
+#include "SpeechRoutingTests.moc"

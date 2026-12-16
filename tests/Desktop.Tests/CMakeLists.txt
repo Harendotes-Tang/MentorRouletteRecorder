@@ -196,13 +196,29 @@ endforeach()
 
 # ---------------------------------------------------------------------------
 # workflows/ - controllers and the flows behind them.
-# Desktop: IPC framing, formatting, job statistics, the duty catalogue, AppController.
+# Desktop: IPC framing, formatting, job statistics, the duty catalogue.
+# AppControllerCollectorLifecycle: AppController and its Collector - no process authority without a
+#   supervisor, a reused or refused Collector never relaunched on every failed connect, a vacated lease
+#   taken at once, heartbeats, the capture status across live events, failed reads, a lost pipe and a
+#   game switch.
+# AppControllerResultConfirmation: the result question after a duty, queued or dropped, the audited
+#   CorrectRun and its retry after a revision conflict, the revision a run_updated carries.
+# AppControllerDailyBackup: 每日自动备份 on the first connection, again the next day, and a while after a
+#   duty ends.
+# AppControllerCapture: the capture page's requests - validation and formal capture, markers, stale and
+#   failed answers, an old Collector, and the game, Npcap, adapters and protocol profile read on
+#   connecting, on 重新检测 and by the recording poll.
+# AppControllerRecords: the record form's job, recent-duty and category choices, the recorded region, a
+#   character awaiting its name, the backup in progress.
 # WorkflowController, ExportFailure (ExportController), RunFormValidator, RunListModel: their classes.
+# StatisticsBaseline: StatisticsController's dashboard adoption and the achievement baseline save, on a
+#   controlled backend.
 # AutomaticRecording / GameSelection / Recovery: their controllers, without a Collector.
 # AutomaticRecordingMessage: what AutomaticRecordingController says - silence, the Collector's hints, capture errors.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopWorkflowTests
-    SUITES Desktop WorkflowController AutomaticRecording AutomaticRecordingMessage RecordingWarning TrayRecordingNotification ExportFailure Recovery RunFormValidator
+    SUITES Desktop AppControllerCollectorLifecycle AppControllerResultConfirmation AppControllerDailyBackup AppControllerCapture
+           AppControllerRecords WorkflowController StatisticsBaseline AutomaticRecording AutomaticRecordingMessage RecordingWarning TrayRecordingNotification ExportFailure Recovery RunFormValidator
            RunListModel HistoryFilterFacets AppLiveEvent GameSelection DailyBackupScheduler HistoryImageCleanupController
     LIBRARIES Qt6::Widgets)
 mr_desktop_suite_test(MentorRecorderDesktopWorkflowTests Desktop NAME MentorRecorderDesktopTests)
@@ -210,7 +226,8 @@ foreach(suite IN ITEMS AutomaticRecording GameSelection)
     mr_desktop_suite_test(MentorRecorderDesktopWorkflowTests ${suite} NO_LOG)
 endforeach()
 mr_desktop_suite_test(MentorRecorderDesktopWorkflowTests AutomaticRecordingMessage NO_LOG)
-foreach(suite IN ITEMS RecordingWarning TrayRecordingNotification WorkflowController ExportFailure Recovery
+foreach(suite IN ITEMS AppControllerCollectorLifecycle AppControllerResultConfirmation AppControllerDailyBackup AppControllerCapture
+                       AppControllerRecords RecordingWarning TrayRecordingNotification WorkflowController StatisticsBaseline ExportFailure Recovery
                        RunFormValidator RunListModel HistoryFilterFacets DailyBackupScheduler
                        HistoryImageCleanupController AppLiveEvent)
     mr_desktop_suite_test(MentorRecorderDesktopWorkflowTests ${suite})
@@ -377,20 +394,26 @@ mr_desktop_suite_test(MentorRecorderDesktopComponentsTests ToggleSwitch NO_LOG)
 # GameNames: duty / job / roulette / category names in the interface language, Chinese in every value.
 # CollectorText: the Collector's sentences by key (contracts/collector-texts.md), Chinese as the fallback.
 # CollectorTextDisplay: the controllers that show those sentences, before and after a language switch.
-# Speech: 在线语音 - SpeechController, TtsService routing, the tts-cache path check.
-# TtsService: template substitution, rate/volume mapping, live events. Its announcements go to Qt's
+# Speech: 在线语音 - SpeechController, its settings and synthesis requests, the mock's silent wave.
+# SpeechRouting: TtsService's routing of online speech - files played in order, failures and timeouts
+#   falling back to the local voice, only tts-cache WAVs played, the end of playback, the audio-file check.
+# TtsService: template substitution, rate/volume mapping, announcing and previewing, the voices and the
+#   saved voice. Its announcements go to Qt's
 #   silent mock speech engine and never to the machine's own voice; without that plugin they fail
 #   (support/SilentSpeechSupport.h), as do the other suites' announcement tests.
+# RunAnnouncement: what AppController announces from the Collector's live events - every transition,
+#   terminal states from RunFinished only, the progress they carry, replays, reconnects and a restarted
+#   Collector (same engine).
 # MatchAnnouncement: 匹配成功 said only for the server's match, even after an unconfirmed one (same engine).
 # DisplayTimeZone: 显示时区 - formatting in the chosen zone, the setting, daylight saving, the offered
 #   list and the settings row, telling the Collector (SetDisplayTimeZone) and reading its days again,
 #   and the history page's date range in the new zone, without changing the machine's own zone.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopSettingsTests
-    SUITES LanguageManager GameNames CollectorText CollectorTextDisplay Speech OnlineSpeechPanel ReplayGraphics TtsService MatchAnnouncement
-           DisplayTimeZone)
-foreach(suite IN ITEMS LanguageManager GameNames CollectorText CollectorTextDisplay Speech OnlineSpeechPanel ReplayGraphics TtsService
-                       MatchAnnouncement DisplayTimeZone)
+    SUITES LanguageManager GameNames CollectorText CollectorTextDisplay Speech SpeechRouting OnlineSpeechPanel ReplayGraphics TtsService RunAnnouncement
+           MatchAnnouncement DisplayTimeZone)
+foreach(suite IN ITEMS LanguageManager GameNames CollectorText CollectorTextDisplay Speech SpeechRouting OnlineSpeechPanel ReplayGraphics TtsService
+                       RunAnnouncement MatchAnnouncement DisplayTimeZone)
     mr_desktop_suite_test(MentorRecorderDesktopSettingsTests ${suite})
 endforeach()
 

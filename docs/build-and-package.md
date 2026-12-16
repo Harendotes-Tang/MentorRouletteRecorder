@@ -310,10 +310,12 @@ ctest --test-dir build --output-on-failure
 
 | 测试 | 内容 |
 |---|---|
-| `MentorRecorderDesktopTests` | IPC framing、格式化、职业统计（含契约字段 → 职能分组推导）、AppController |
+| `MentorRecorderDesktopTests` | IPC framing、格式化、职业统计（含契约字段 → 职能分组推导）、副本目录 |
+| `MentorRecorderAppController*` | `AppController`：与 Collector 的连接与进程监护（`CollectorLifecycle`）、结果确认（`ResultConfirmation`）、每日自动备份（`DailyBackup`）、捕获页的请求（`Capture`）、记录表单的选项（`Records`） |
 | `MentorRecorderRunListModel` | 历史记录的分页模型 `RunListModel`（筛选、排序、翻页，记录总数减少时收回页码） |
 | `MentorRecorderRunFormValidator` | `RunFormValidator`（全部校验分支与前后对比 diff） |
-| `MentorRecorderTtsService` | `TtsService` 模板替换与语速/音量映射（会发声的用例使用 Qt 的静音测试语音引擎，不经过本机语音；缺少该插件时这些用例明确跳过）、MockBackend 的 live 事件、契约 `$defs/LiveEvent` 每个 `kind` 的路由 |
+| `MentorRecorderTtsService` | `TtsService` 模板替换与语速/音量映射、播报与试听、语音列表与所选语音（会发声的用例使用 Qt 的静音测试语音引擎，不经过本机语音；缺少该插件时这些用例明确跳过） |
+| `MentorRecorderRunAnnouncement` | `AppController` 按 Collector 的 live 事件播报：MockBackend 的 live 事件、契约 `$defs/LiveEvent` 每个 `kind` 的路由、只按 RunFinished 播报的结束状态、重放与重连（同样使用静音测试语音引擎） |
 | `MentorRecorderMatchAnnouncement` | 「匹配成功」只为服务器确认的匹配播报一次：先到的队列推断或来源缺失、格式不对的同一次匹配不占用这次播报；同样使用静音测试语音引擎 |
 | `MentorRecorderIpcRequests` | 每种消息的请求样本与 `tests/Fixtures/ipc-requests/` 对拍 |
 | `MentorRecorderIpcClient` | 管道客户端本身：只连接当前用户的管道（属主核对）、重连与新启动的 Collector 的快速重连、从未发出的请求，以及静默检查（未应答的订阅、读入已到达的帧、迟到的检查）。 |
