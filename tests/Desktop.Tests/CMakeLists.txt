@@ -157,7 +157,14 @@ add_test(NAME MentorRecorderRunCompletionCoordinator
 # Lifecycle: Collector startup, restart backoff, IPC deadlines and compatibility with older settings.
 # CollectorLease: serve-lease reuse and deliberate stop against isolated stubs.
 # CollectorTakeover: taking the lease over from an unresponsive holder, every system tool scripted.
-# MockBackend: the offline backend answers in the Collector's shapes (paging, sort, event types).
+# MockBackend: the offline backend answers in the Collector's shapes - live events, run event types,
+#   baselines and progress, its sentences, a late reply, contract messages, calibration evidence.
+# MockBackendHistoryQuery: its history reads - QueryRuns filters, paging and sort, calendar days and the
+#   statistics tables.
+# MockBackendRunCorrections: its run mutations - corrections, undo, deletion, manual runs, revision chains
+#   and replays, checked like the Collector.
+# MockBackendImport: its run import - preview paging, commit, JSON files, duplicate marks and the
+#   name-only catalogue preference.
 # MockBackendContract: the offline backend sends only contract fields and answers 提醒与宏 as the Collector does.
 # SingleInstance: one Desktop per user - the guard and the "show the first window" request.
 # BuildFlavour: development build versus distribution build (cpp/transport/BuildFlavour.h) - the data
@@ -165,7 +172,8 @@ add_test(NAME MentorRecorderRunCompletionCoordinator
 #   binary, plus this build's own flavour. Needs no Collector.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopTransportTests
-    SUITES IpcRequest IpcIntegration IpcClient Lifecycle CollectorLease CollectorTakeover MockBackend MockBackendRegional MockBackendContract SingleInstance BuildFlavour
+    SUITES IpcRequest IpcIntegration IpcClient Lifecycle CollectorLease CollectorTakeover MockBackend MockBackendHistoryQuery MockBackendRunCorrections MockBackendImport
+           MockBackendRegional MockBackendContract SingleInstance BuildFlavour
     DEFINITIONS
         MR_IPC_REQUEST_OUTPUT_DIR="${CMAKE_BINARY_DIR}/ipc-requests"
         MR_IPC_REQUEST_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/Fixtures/ipc-requests")
@@ -181,7 +189,8 @@ foreach(suite IN ITEMS Lifecycle CollectorLease CollectorTakeover BuildFlavour)
     mr_desktop_suite_test(MentorRecorderDesktopTransportTests ${suite} NO_LOG)
 endforeach()
 mr_desktop_suite_test(MentorRecorderDesktopTransportTests IpcClient)
-foreach(suite IN ITEMS MockBackend MockBackendRegional MockBackendContract SingleInstance)
+foreach(suite IN ITEMS MockBackend MockBackendHistoryQuery MockBackendRunCorrections MockBackendImport MockBackendRegional
+                       MockBackendContract SingleInstance)
     mr_desktop_suite_test(MentorRecorderDesktopTransportTests ${suite})
 endforeach()
 
