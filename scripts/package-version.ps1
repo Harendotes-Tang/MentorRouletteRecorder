@@ -281,9 +281,12 @@ function Find-PreviousReleaseCommit {
     foreach ($line in $History) {
         $fields = $line.Split("`t", 2)
         if ($fields.Count -ne 2 -or $fields[1] -cne "chore(release): $Version") { continue }
-        # 2026-12-16 确认此旧候选只在本机测试，未分发。只排除这一条记录，
+        # 2026-12-16 确认两次候选均未分发。首个只在本机测试，第二个在完整验证中止。
         # 继续查找后续同号提交。标签、两份已用版本清单和完整验证仍照常检查。
-        if ($Version -ceq '1.10.2-beta.1' -and $fields[0] -ceq 'd71cf2f982f7ae197303b8635bdcac509b8fe7aa') {
+        if ($Version -ceq '1.10.2-beta.1' -and $fields[0] -cin @(
+            'd71cf2f982f7ae197303b8635bdcac509b8fe7aa',
+            'b490450f09af3a225dc1b95827fda0740358f61e'
+        )) {
             continue
         }
         return $fields[0]
