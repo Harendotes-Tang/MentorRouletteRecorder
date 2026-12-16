@@ -512,6 +512,201 @@ public sealed class CaptureControllerFollowTests : IDisposable
         Assert.DoesNotContain(notice, controller.Stop().Warnings);
     }
 
+    /// <summary>
+    /// Two overlapping ticks of the follow timer must not leave CAPTURE_ALREADY_RUNNING in
+    /// last_error for the rest of a perfectly healthy session (review finding L-1).
+    /// </summary>
+    [Fact]
+    public async Task OverlappingPollTicksNeitherRaceNorRecordAnAlreadyRunningError()
+    {
+        WithGame();
+        _settings.SetSetting(CaptureController.FollowGameSetting, "true");
+        var adapters = new GatedAdapterProvider(_adapters);
+        using var controller = new CaptureController(Services() with { Adapters = new AdapterEnumerator(adapters, _tcp) });
+
+        // A pre-flight that outran the interval: the first tick is held inside its adapter listing while three more
+        // fire. Four ticks merely started together were not made to overlap (R4, L-B2).
+        var first = Task.Factory.StartNew(controller.Poll, CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            Assert.True(adapters.Entered.Wait(TimeSpan.FromSeconds(5)));
+            var overlapping = Task.Factory.StartNew(() =>
+            {
+                for (var tick = 0; tick < 3; tick++) controller.Poll();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+            // They return at once, without a pre-flight of their own.
+            Assert.Same(overlapping, await Task.WhenAny(overlapping, Task.Delay(TimeSpan.FromSeconds(5))));
+            Assert.Equal(1, adapters.Listings);
+        }
+        finally
+        {
+            adapters.Release.Set();
+        }
+
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, StartCount);
+        var snapshot = controller.Snapshot();
+        Assert.Equal(CaptureControllerState.Running, snapshot.State);
+        Assert.Null(snapshot.LastErrorCode);
+
+        // And a poll issued while a start is already in force stays quiet.
+        controller.Poll();
+        Assert.Null(controller.Snapshot().LastErrorCode);
+    }
+
+    [Fact]
+    public void FollowStartsCaptureWhenTheGameAppears()
+    {
+        _settings.SetSetting(CaptureController.FollowGameSetting, "true");
+        using var controller = Build();
+
+        controller.Poll();
+        Assert.Equal(CaptureControllerState.Idle, controller.State);
+
+        WithGame();
+        controller.Poll();
+
+        Assert.Equal(CaptureControllerState.Running, controller.State);
+        Assert.Equal(1, StartCount);
+    }
+
+    [Fact]
+    public void FollowIsOnByDefault()
+    {
+        // Nothing written to capture.follow_game or the legacy capture.autostart: the poll
+        // still starts capture, because the Oodle stream can only be read from the start of
+        // a connection and nobody should have to remember to press a button before login.
+        WithGame();
+        using var controller = Build();
+
+        Assert.True(controller.FollowGameEnabled);
+        controller.Poll();
+
+        Assert.Equal(CaptureControllerState.Running, controller.State);
+        Assert.Equal(1, StartCount);
+    }
+
+    [Fact]
+    public void FollowBacksOffAfterARefusedAutoStart()
+    {
+        WithGame();
+        _startFailure = new CollectorException(ErrorCodes.NpcapMissing, "无法打开网卡。");
+        using var controller = new CaptureController(Services() with
+        {
+            FollowRetryInterval = TimeSpan.FromHours(1),
+        });
+
+        controller.Poll();
+        controller.Poll();
+        controller.Poll();
+
+        // One attempt, not one per tick: the refusal is recorded and retried later.
+        Assert.Single(_sources);
+        Assert.Equal(CaptureControllerState.Idle, controller.State);
+        Assert.Equal(ErrorCodes.NpcapMissing, controller.Snapshot().LastErrorCode);
+
+        // A manual start is never held back by the poll's back-off.
+        Assert.Throws<CollectorException>(() => controller.Start());
+        Assert.Equal(2, _sources.Count);
+    }
+
+    [Fact]
+    public void FollowRetriesOnTheNextTickWhenTheProfileBecomesReadable()
+    {
+        WithGame();
+        _profile.Current = _profile.Current with { Status = ProfileStatus.None };
+        using var controller = new CaptureController(Services() with
+        {
+            FollowInterval = TimeSpan.FromSeconds(1),
+            FollowRetryInterval = TimeSpan.FromHours(1),
+        });
+
+        controller.Poll();
+        Assert.Empty(_sources);
+        Assert.Equal(ErrorCodes.ProfileUnsupported, controller.Snapshot().LastErrorCode);
+
+        _profile.Current = _profile.Current with { Status = ProfileStatus.Verified };
+        controller.Poll();
+
+        Assert.Equal(CaptureControllerState.Running, controller.State);
+        Assert.Equal(1, StartCount);
+    }
+
+    [Fact]
+    public void FollowRetriesOnceTheBackOffElapses()
+    {
+        WithGame();
+        _startFailure = new CollectorException(ErrorCodes.NpcapMissing, "无法打开网卡。");
+        using var controller = new CaptureController(Services() with
+        {
+            FollowRetryInterval = TimeSpan.Zero,
+        });
+
+        controller.Poll();
+        controller.Poll();
+
+        Assert.Equal(2, _sources.Count);
+    }
+
+    [Fact]
+    public void FollowWaitsSilentlyWhileAnotherSessionHoldsTheCapture()
+    {
+        WithGame();
+        var ownership = new CaptureOwnership();
+        using var controller = new CaptureController(Services() with { Ownership = ownership });
+
+        using (ownership.Acquire())
+        {
+            controller.Poll();
+            controller.Poll();
+
+            // Held by a validation session: no attempt, no error, no back-off.
+            Assert.Equal(CaptureControllerState.Idle, controller.State);
+            Assert.Empty(_sources);
+            Assert.Null(controller.Snapshot().LastErrorCode);
+        }
+
+        // Released: the very next tick starts.
+        controller.Poll();
+        Assert.Equal(CaptureControllerState.Running, controller.State);
+        Assert.Equal(1, StartCount);
+    }
+
+    [Fact]
+    public void FollowDoesNothingWhenTheSettingIsOff()
+    {
+        _settings.SetSetting(CaptureController.FollowGameSetting, "false");
+        WithGame();
+        using var controller = Build();
+
+        controller.Poll();
+
+        Assert.Equal(CaptureControllerState.Idle, controller.State);
+        Assert.Equal(0, StartCount);
+    }
+
+    /// <summary>Holds the first adapter listing until released, as a slow pre-flight would; later listings pass.</summary>
+    private sealed class GatedAdapterProvider(IAdapterProvider inner) : IAdapterProvider
+    {
+        private int _listings;
+        public readonly ManualResetEventSlim Entered = new(), Release = new();
+
+        public int Listings => Volatile.Read(ref _listings);
+
+        public IReadOnlyList<AdapterInfo> List()
+        {
+            if (Interlocked.Increment(ref _listings) == 1)
+            {
+                Entered.Set();
+                Release.Wait(TimeSpan.FromSeconds(30));
+            }
+
+            return inner.List();
+        }
+    }
+
     private void WithGame()
     {
         _processes.Add(GameProcessLocator.Dx11ProcessName, 4321, DateTimeOffset.UnixEpoch, DeclaredCapture.CnExecutable);
