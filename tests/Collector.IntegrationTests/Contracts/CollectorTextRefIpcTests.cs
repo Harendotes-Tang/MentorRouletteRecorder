@@ -8,7 +8,7 @@ namespace MentorRecorder.Collector.IntegrationTests;
 /// rendered back with contracts/collector-texts.json and must give exactly the Chinese field, so
 /// the companion is parallel to what an older Desktop shows; ContractSchemaTests checks the shapes.
 /// </summary>
-public sealed class CaptureTextRefIpcTests
+public sealed class CollectorTextRefIpcTests
 {
     [Fact]
     public async Task GetStatus_CarriesAReferenceForEveryWarningAndTheNpcapHint()

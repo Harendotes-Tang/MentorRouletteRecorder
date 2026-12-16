@@ -3,7 +3,7 @@ using MentorRecorder.Collector.Ipc;
 
 namespace MentorRecorder.Collector.IntegrationTests;
 
-public sealed class LocalizedSearchIpcTests
+public sealed class HistoryFilterIpcTests
 {
     [Theory]
     [InlineData("枪刃", 37, "绝枪战士")]
