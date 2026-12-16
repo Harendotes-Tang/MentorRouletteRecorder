@@ -1,5 +1,5 @@
 // The scene the 动效 suites share: real QML from src/Desktop/qml, loaded from source the way
-// UiWorkflowRegressionTests does, over a real AppController on a backend that answers {} to
+// HistoryPageTests does, over a real AppController on a backend that answers {} to
 // every contract request (and refuses any other type, as the Collector does).
 // Everything is in an anonymous namespace: each suite gets its own copy inside the shared
 // test executable.

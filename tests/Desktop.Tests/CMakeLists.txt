@@ -242,7 +242,20 @@ set_tests_properties(MentorRecorderHistoryImageCleanupController
 
 # ---------------------------------------------------------------------------
 # shell/ - the main window, its dialogs, the history page and the QML runtime.
-# ShellDialog: Main.qml's own dialogs (原因, 首次引导, the wizard's retry) on the shipping window.
+# ShellDialog: Main.qml's own dialogs (原因, refusals, the wizard's retry) on the shipping window, and its
+#   sidebar, the dashboard's date, the job donut and the 关于 tab.
+# ReleaseNotesDialog: the 发行说明 dialog and 关于's notes on the shipping window - when it waits, its long
+#   text and keyboard, reopening the notes.
+# BaselineGuide: the first-run baseline guide (首次引导) and the 成就 card's baseline field on the shipping
+#   window - the stored settings, the goal, its own save and refusal.
+# EditRunDialogBinding: EditRunDialog's wizard - its steps and pickers, the region and character, what is a
+#   correction, a submission in flight.
+# ImportedRunCorrection: EditRunDialog's corrections of imported runs - progress preview and 修正 for
+#   incomplete or pending-review runs, confirming the result.
+# EditRunTimeEntry: EditRunDialog's entry and end times - 估算进本 and its note, measured and unknown
+#   durations, the day and time fields.
+# EditRunDutyJobPicker: EditRunDialog's duty and job pickers - step 2 filters, retired and unknown jobs,
+#   role grouping, recent duties, catalogue-derived facts.
 # RunDetailPanel: the history detail panel - player wording of 修正历史 / 事件摘要, clicks that stay in it.
 # CharacterProfilePages: 角色档案 on the overview, the history and 设置 › 成就 of the shipping window -
 #   unchanged for one character; switching, editing and moving records with a second.
@@ -261,7 +274,28 @@ set_tests_properties(MentorRecorderHistoryImageCleanupController
 #   achievement card - and the catalogues' plural forms.
 # QmlWarningCounter: the screenshot harness's own count of QML/JS runtime warnings.
 # AchievementSettings: 设置 › 成就's 目标 / 起始次数 against what is stored - kept through a refusal and
-#   while their save is out (split from UiWorkflowRegression).
+#   while their save is out, and a draft dropped when the region changes elsewhere.
+# HistoryPage: the history page on source QML - pages sized to the window, the filters and date range,
+#   the region menu, the detail and the drill-down.
+# SettingsPage: 设置 with its real tabs on source QML - the style switch, each tab's controls, 记录区服,
+#   the integrity check, the recycle-bin card, the goal formula and the record switches.
+# SettingsSpeechTab: 设置 › 语音 - the voice combo, the online speech panel shown only for an online
+#   voice, a key field never filled, the one-time confirmation and the templates' wording.
+# ReflectionDialogSave: ReflectionDialog beside the history page - what confirming a result and 保存
+#   write and in which order, what a refusal keeps, what a save that is out locks.
+# OverviewCards: the overview's 待处理 and 当前导随 cards on source QML.
+# CalibrationDialogs: 核对校准 and 导入校准码 stay open while their request is out and drop the reply to an
+#   earlier round.
+# StatisticsPages: 副本统计 / 职业统计 - a failed read is not shown as zero, and a row opens only a history it
+#   can name.
+# DisclosureText: 软件说明 and every QML text on what is recorded by itself.
+# MockRunCorrection: the offline backend's CorrectRun acknowledges a pending review only on an explicit
+#   outcome.
+# RecoveryUi: the reminder popup and 待处理 on the shipping window; RecoveryResultQuestion: its 通关了吗 -
+#   answering, the job, not asking again, the Collector's count; RecoveryPopupWindows: where the popup and
+#   待处理 open and what may not hold them back.
+# NoteImageStore: 备注图片's store - where images go, what they hold, the round trip; NoteImageWizard: the
+#   record wizard's images - staged, applied only on 保存, never part of a correction.
 # DutyCommunityRequest: what one 提醒与宏 request tells the dialog - its result, or a failure's code and
 #   whether it was put off (never sent, lost, busy) rather than refused.
 # QmlRuntime is registered with its own environment below, before the common one is collected.
@@ -269,17 +303,26 @@ set_tests_properties(MentorRecorderHistoryImageCleanupController
 # (mr_desktop_native_test).
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopShellTests
-    SUITES ShellDialog HistoryPage Motion TrendMotion DialogMotion RecoveryUi HistoryBatch HistorySelection HistoryColumns
-           HistoryColumnsController RunDetailPanel EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlRuntime QmlWarningCounter
+    SUITES ShellDialog HistoryPage SettingsPage SettingsSpeechTab ReflectionDialogSave OverviewCards CalibrationDialogs
+           StatisticsPages DisclosureText MockRunCorrection Motion TrendMotion DialogMotion RecoveryUi RecoveryResultQuestion
+           RecoveryPopupWindows HistoryBatch HistorySelection HistoryColumns
+           HistoryColumnsController RunDetailPanel EditRunDialogBinding ImportedRunCorrection EditRunTimeEntry
+           EditRunDutyJobPicker ReleaseNotesDialog BaselineGuide ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore
+           NoteImageWizard QmlRuntime QmlWarningCounter
            CharacterProfilePages DutyCommunity DutyCommunityEditor DutyCommunityLibrary DutyCommunityReview DutyCommunitySubmission
            DutyCommunityInteraction TranslatedLayout AchievementSettings DutyCommunityRequest
+    MOC_HEADERS support/TtsStub.h
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 # The manual-record editor stays alive while the real interface language changes.
 mr_desktop_test_translations(MentorRecorderDesktopShellTests
     LRELEASE_TARGET MentorRecorderShellTestTranslations RESOURCE shell_test_i18n FOLDER shell-i18n
     LANGUAGES en ja zh_TW)
-foreach(suite IN ITEMS ShellDialog HistoryPage Motion TrendMotion DialogMotion RecoveryUi HistoryColumns
-                       HistoryColumnsController RunDetailPanel EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlWarningCounter
+foreach(suite IN ITEMS ShellDialog HistoryPage SettingsPage SettingsSpeechTab ReflectionDialogSave OverviewCards
+                       CalibrationDialogs StatisticsPages DisclosureText MockRunCorrection Motion TrendMotion DialogMotion
+                       RecoveryUi RecoveryResultQuestion RecoveryPopupWindows HistoryColumns
+                       HistoryColumnsController RunDetailPanel EditRunDialogBinding ImportedRunCorrection EditRunTimeEntry
+                       EditRunDutyJobPicker ReleaseNotesDialog BaselineGuide ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore
+                       NoteImageWizard QmlWarningCounter
                        CharacterProfilePages DutyCommunity DutyCommunityEditor DutyCommunityLibrary DutyCommunityReview
                        DutyCommunitySubmission DutyCommunityInteraction TranslatedLayout AchievementSettings DutyCommunityRequest)
     mr_desktop_suite_test(MentorRecorderDesktopShellTests ${suite})

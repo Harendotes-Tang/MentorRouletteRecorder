@@ -7,6 +7,7 @@
 #include "QmlComponentTestSupport.h"
 #include "TestCollectorGuard.h"
 #include "TestFonts.h"
+#include "WorkflowSceneFixture.h"
 #include "AppController.h"
 #include "AppSettings.h"
 #include "Formatters.h"
@@ -27,6 +28,7 @@
 #include <QTimer>
 
 #include <memory>
+#include <tuple>
 
 namespace {
 
@@ -397,9 +399,75 @@ private Q_SLOTS:
         QTRY_VERIFY(save->isEnabled());
         QCOMPARE(tab->property("baselineErrorText").toString(), QString());
     }
+
+    void achievementTabDropsADraftWhenTheRegionChangesElsewhere();
 };
 
 } // namespace
+
+/// 设置 · 成就：成就区服在别处（总览卡片的「修改」、首次引导）被改掉时，
+/// 页面丢掉上一区服未保存的数字，换成新区服保存的目标与起始次数（审查 K1-2）。
+void AchievementSettingsTests::achievementTabDropsADraftWhenTheRegionChangesElsewhere()
+{
+    WorkflowBackend backend;
+    backend.answerFor = [](const QString &type, const QJsonObject &payload) -> QJsonObject {
+        if (type != QLatin1String("GetDashboardStats"))
+            return {};
+        const QString asked = payload.value(QStringLiteral("filter")).toObject()
+                                  .value(QStringLiteral("region")).toString();
+        QJsonArray achievements;
+        for (const auto &[region, goal, baseline] : {std::tuple{QStringLiteral("CN"), 2000, 640},
+                                                    std::tuple{QStringLiteral("TC"), 1500, 70}}) {
+            if (!asked.isEmpty() && asked != region)
+                continue;
+            achievements.append(QJsonObject{{QStringLiteral("region"), region},
+                                            {QStringLiteral("goal_count"), goal},
+                                            {QStringLiteral("baseline_completed_count"), baseline},
+                                            {QStringLiteral("achievement_progress"), baseline},
+                                            {QStringLiteral("remaining"), goal - baseline}});
+        }
+        return {{QStringLiteral("achievements"), achievements}};
+    };
+    mr::AppController controller(&backend, nullptr);
+    mr::Formatters formatters;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("App"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("Fmt"), &formatters);
+    engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+    QQmlComponent component(&engine);
+    component.setData(R"(import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import MentorRecorder
+ApplicationWindow {
+    width: 900; height: 760; visible: true
+    ColumnLayout { anchors.fill: parent; SettingsGoalTab { objectName: "goalTab" } }
+})", QUrl());
+    const std::unique_ptr<QObject> root(component.create());
+    QVERIFY2(root, qPrintable(component.errorString()));
+    auto *window = qobject_cast<QQuickWindow *>(root.get());
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto *tab = mrtest::findVisualItem(window->contentItem(), QStringLiteral("goalTab"));
+    auto *goal = mrtest::findVisualItem(window->contentItem(), QStringLiteral("goalField"));
+    auto *baseline = mrtest::findVisualItem(window->contentItem(), QStringLiteral("baselineField"));
+    QVERIFY(tab && goal && baseline);
+    QTRY_VERIFY(controller.achievementSettingsLoaded());
+    QTRY_COMPARE(baseline->property("text").toString(), QStringLiteral("640"));
+    // A CN draft, typed and left unsaved.
+    goal->forceActiveFocus();
+    goal->setProperty("text", QStringLiteral("3000"));
+    baseline->forceActiveFocus();
+    baseline->setProperty("text", QStringLiteral("999"));
+    QVERIFY(tab->property("achievementEdited").toBool());
+
+    // Another page picks 繁中服.
+    controller.setBaselineRegion(QStringLiteral("TC"));
+    QTRY_VERIFY(controller.achievementSettingsLoaded());
+    QTRY_COMPARE(goal->property("text").toString(), QStringLiteral("1500"));
+    QCOMPARE(baseline->property("text").toString(), QStringLiteral("70"));
+    QVERIFY(!tab->property("achievementEdited").toBool());
+    QCOMPARE(tab->property("baselineErrorText").toString(), QString());
+}
 
 MR_DESKTOP_TEST_SUITE(AchievementSettings)
 {

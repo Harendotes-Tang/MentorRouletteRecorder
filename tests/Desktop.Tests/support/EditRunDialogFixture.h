@@ -1,5 +1,5 @@
 // EditRunDialog, the three-step record wizard, alone in a window over a real AppController on
-// the MockBackend: the scene EditRunDialogBindingTests drives the wizard on and NoteImageStoreTests
+// the MockBackend: the scene EditRunDialogBindingTests drives the wizard on and NoteImageWizardTests
 // its 备注图片 on. Everything is in an anonymous namespace: each suite gets its own copy inside
 // the shared test executable.
 #pragma once

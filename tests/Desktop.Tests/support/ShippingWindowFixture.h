@@ -1,8 +1,8 @@
 // The shipping window (Main.qml) as the application starts it: a real AppController on a
 // MockBackend whose first GetStatus has verified an isolated database, with a desktop.ini of
-// its own. RecoveryUiTests drives the note popup and 待处理 on it, RecordWorkspaceTests the
-// record page. Everything is in an anonymous namespace: each suite gets its own copy inside
-// the shared test executable.
+// its own. RecoveryUiTests, RecoveryResultQuestionTests and RecoveryPopupWindowsTests drive the
+// note popup and 待处理 on it, RecordWorkspaceTests the record page. Everything is in an
+// anonymous namespace: each suite gets its own copy inside the shared test executable.
 #pragma once
 
 #include "AppController.h"
