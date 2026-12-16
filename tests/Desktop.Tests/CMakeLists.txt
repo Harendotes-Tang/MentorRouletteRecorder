@@ -239,7 +239,7 @@ set_tests_properties(MentorRecorderHistoryImageCleanupController
 # (mr_desktop_native_test).
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopShellTests
-    SUITES ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryBatch HistorySelection HistoryColumns
+    SUITES ShellDialog HistoryPage Motion TrendMotion DialogMotion RecoveryUi HistoryBatch HistorySelection HistoryColumns
            HistoryColumnsController RunDetailPanel EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlRuntime QmlWarningCounter
            CharacterProfilePages DutyCommunity DutyCommunityEditor DutyCommunityLibrary DutyCommunityReview DutyCommunitySubmission
            DutyCommunityInteraction TranslatedLayout AchievementSettings DutyCommunityRequest
@@ -248,7 +248,7 @@ mr_desktop_test_executable(MentorRecorderDesktopShellTests
 mr_desktop_test_translations(MentorRecorderDesktopShellTests
     LRELEASE_TARGET MentorRecorderShellTestTranslations RESOURCE shell_test_i18n FOLDER shell-i18n
     LANGUAGES en ja zh_TW)
-foreach(suite IN ITEMS ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryColumns
+foreach(suite IN ITEMS ShellDialog HistoryPage Motion TrendMotion DialogMotion RecoveryUi HistoryColumns
                        HistoryColumnsController RunDetailPanel EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlWarningCounter
                        CharacterProfilePages DutyCommunity DutyCommunityEditor DutyCommunityLibrary DutyCommunityReview
                        DutyCommunitySubmission DutyCommunityInteraction TranslatedLayout AchievementSettings DutyCommunityRequest)

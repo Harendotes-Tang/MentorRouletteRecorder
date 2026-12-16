@@ -563,7 +563,7 @@ ApplicationWindow {
 } // namespace
 
 namespace {
-class UiWorkflowRegressionTests : public QObject
+class HistoryPageTests : public QObject
 {
     Q_OBJECT
 
@@ -633,7 +633,7 @@ private Q_SLOTS:
 };
 } // namespace
 
-void UiWorkflowRegressionTests::initTestCase()
+void HistoryPageTests::initTestCase()
 {
     // charts/ is registered too: DashboardPage draws its trend with TrendChart, which lives
     // there. TrendChart only instantiates the QtGraphs variant when the GraphsAvailable
@@ -644,7 +644,7 @@ void UiWorkflowRegressionTests::initTestCase()
 
 /// 历史记录每页行数随窗口高度：高窗口装得下多少行就取多少，矮窗口也不少于
 /// 最小行数；页面自己去抖后写入模型，模型再向后端要那一页。
-void UiWorkflowRegressionTests::historyPageSizesItsPagesToTheWindow()
+void HistoryPageTests::historyPageSizesItsPagesToTheWindow()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -670,7 +670,7 @@ void UiWorkflowRegressionTests::historyPageSizesItsPagesToTheWindow()
     QTRY_COMPARE_WITH_TIMEOUT(runs->property("pageSize").toInt(), atDefault, 3000);
 }
 
-void UiWorkflowRegressionTests::historyPagerStaysInsideTheWindow_data()
+void HistoryPageTests::historyPagerStaysInsideTheWindow_data()
 {
     QTest::addColumn<QString>("style");
     QTest::newRow("classic") << QStringLiteral("classic");
@@ -679,7 +679,7 @@ void UiWorkflowRegressionTests::historyPagerStaysInsideTheWindow_data()
 
 /// 翻页行在任何窗口高度下都完整留在页面里（含「记录区服」一行，审查 K3-1），
 /// 页面底部被「无法自动记录」提示占用的部分也不放翻页按钮。
-void UiWorkflowRegressionTests::historyPagerStaysInsideTheWindow()
+void HistoryPageTests::historyPagerStaysInsideTheWindow()
 {
     QFETCH(QString, style);
     UiFixture fixture;
@@ -732,7 +732,7 @@ void UiWorkflowRegressionTests::historyPagerStaysInsideTheWindow()
 
 /// 设置 · 成就：成就区服在别处（总览卡片的「修改」、首次引导）被改掉时，
 /// 页面丢掉上一区服未保存的数字，换成新区服保存的目标与起始次数（审查 K1-2）。
-void UiWorkflowRegressionTests::achievementTabDropsADraftWhenTheRegionChangesElsewhere()
+void HistoryPageTests::achievementTabDropsADraftWhenTheRegionChangesElsewhere()
 {
     WorkflowBackend backend;
     backend.answerFor = [](const QString &type, const QJsonObject &payload) -> QJsonObject {
@@ -796,7 +796,7 @@ ApplicationWindow {
 
 // 审查 OD-3 / OK-4：查询失败时清空的列表不是「没有符合筛选条件的记录」，页头也
 // 不能报「0 条匹配」。
-void UiWorkflowRegressionTests::historyLoadFailureIsNotShownAsNoMatches()
+void HistoryPageTests::historyLoadFailureIsNotShownAsNoMatches()
 {
     UiFixture fixture;
     fixture.backend.failures.insert(QStringLiteral("QueryRuns"), QStringLiteral("ERR_BAD_REQUEST"));
@@ -824,7 +824,7 @@ void UiWorkflowRegressionTests::historyLoadFailureIsNotShownAsNoMatches()
 }
 
 // 审查 OD-3：统计读取失败不能显示成「0 个副本 · 0 次」或「未知职业 0 次」。
-void UiWorkflowRegressionTests::statisticsLoadFailureIsNotShownAsZero()
+void HistoryPageTests::statisticsLoadFailureIsNotShownAsZero()
 {
     StatsScene scene;
     QSignalSpy warnings(&scene.engine, &QQmlEngine::warnings);
@@ -856,7 +856,7 @@ void UiWorkflowRegressionTests::statisticsLoadFailureIsNotShownAsZero()
 
 // 审查 OK-5：去抖之后，半截或非法的日期不能被抹掉，也不能不带它就去查询；搜索
 // 框末尾的空格不能在输入时被删掉（docs/ui-design.md §4.2）。
-void UiWorkflowRegressionTests::historyKeepsAHalfTypedDateAndDoesNotQueryWithoutIt()
+void HistoryPageTests::historyKeepsAHalfTypedDateAndDoesNotQueryWithoutIt()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -893,7 +893,7 @@ void UiWorkflowRegressionTests::historyKeepsAHalfTypedDateAndDoesNotQueryWithout
 
 // 审查 OK-4 / OI-1：开始晚于结束、或超过 200 字的搜索，采集服务都会拒绝；页面在
 // 本地拦下，不发出注定失败的查询。
-void UiWorkflowRegressionTests::historyRefusesAnInvertedRangeAndCapsTheSearch()
+void HistoryPageTests::historyRefusesAnInvertedRangeAndCapsTheSearch()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -931,7 +931,7 @@ void UiWorkflowRegressionTests::historyRefusesAnInvertedRangeAndCapsTheSearch()
     QVERIFY(!hint->property("visible").toBool());
 }
 
-void UiWorkflowRegressionTests::reflectionFailurePreservesTextAndDoesNotConfirmResult()
+void HistoryPageTests::reflectionFailurePreservesTextAndDoesNotConfirmResult()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -956,7 +956,7 @@ void UiWorkflowRegressionTests::reflectionFailurePreservesTextAndDoesNotConfirmR
     QTRY_VERIFY(!fixture.dialog()->property("visible").toBool());
 }
 
-void UiWorkflowRegressionTests::resultFailureAfterSavedReflectionCanBeRetried()
+void HistoryPageTests::resultFailureAfterSavedReflectionCanBeRetried()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -979,7 +979,7 @@ void UiWorkflowRegressionTests::resultFailureAfterSavedReflectionCanBeRetried()
     QTRY_VERIFY(!fixture.dialog()->property("visible").toBool());
 }
 
-void UiWorkflowRegressionTests::aLiveRevisionCannotBypassResultConflictChecks()
+void HistoryPageTests::aLiveRevisionCannotBypassResultConflictChecks()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1005,7 +1005,7 @@ void UiWorkflowRegressionTests::aLiveRevisionCannotBypassResultConflictChecks()
     QCOMPARE(fixture.backend.pending.last().payload.value("expected_revision").toInt(), 1);
 }
 
-void UiWorkflowRegressionTests::missingJobIsSavedWithTheResultAndRetainedAfterFailure()
+void HistoryPageTests::missingJobIsSavedWithTheResultAndRetainedAfterFailure()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1037,7 +1037,7 @@ void UiWorkflowRegressionTests::missingJobIsSavedWithTheResultAndRetainedAfterFa
     QCOMPARE(fixture.dialog()->property("jobIndex").toInt(), 0);
 }
 
-void UiWorkflowRegressionTests::completedRunCanSupplementJobWithoutAReflection()
+void HistoryPageTests::completedRunCanSupplementJobWithoutAReflection()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1060,7 +1060,7 @@ void UiWorkflowRegressionTests::completedRunCanSupplementJobWithoutAReflection()
     QTRY_VERIFY(!fixture.dialog()->property("visible").toBool());
 }
 
-void UiWorkflowRegressionTests::supplementingJobAlsoKeepsAnExplicitReflectionClear()
+void HistoryPageTests::supplementingJobAlsoKeepsAnExplicitReflectionClear()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1083,7 +1083,7 @@ void UiWorkflowRegressionTests::supplementingJobAlsoKeepsAnExplicitReflectionCle
     QTRY_VERIFY(!fixture.dialog()->property("visible").toBool());
 }
 
-void UiWorkflowRegressionTests::resultWithoutTextNeedsNoReflectionWrite()
+void HistoryPageTests::resultWithoutTextNeedsNoReflectionWrite()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1096,7 +1096,7 @@ void UiWorkflowRegressionTests::resultWithoutTextNeedsNoReflectionWrite()
     QTRY_VERIFY(!fixture.dialog()->property("visible").toBool());
 }
 
-void UiWorkflowRegressionTests::pendingReflectionLocksEscapeAndRunSelection()
+void HistoryPageTests::pendingReflectionLocksEscapeAndRunSelection()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1119,7 +1119,7 @@ void UiWorkflowRegressionTests::pendingReflectionLocksEscapeAndRunSelection()
     QCOMPARE(fixture.backend.counts.value(QStringLiteral("CorrectRun")), 0);
 }
 
-void UiWorkflowRegressionTests::ordinaryReflectionSaveStillWaitsForItsReply()
+void HistoryPageTests::ordinaryReflectionSaveStillWaitsForItsReply()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1140,7 +1140,7 @@ void UiWorkflowRegressionTests::ordinaryReflectionSaveStillWaitsForItsReply()
     QCOMPARE(fixture.backend.counts.value(QStringLiteral("CorrectRun")), 0);
 }
 
-void UiWorkflowRegressionTests::unrelatedReflectionReplyDoesNotCloseAnIdleDialog()
+void HistoryPageTests::unrelatedReflectionReplyDoesNotCloseAnIdleDialog()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1155,7 +1155,7 @@ void UiWorkflowRegressionTests::unrelatedReflectionReplyDoesNotCloseAnIdleDialog
 }
 
 // The overview opens the shared editor instead of writing a result directly.
-void UiWorkflowRegressionTests::overviewPendingPreviewOnlyRequestsSharedEditor()
+void HistoryPageTests::overviewPendingPreviewOnlyRequestsSharedEditor()
 {
     ShellScene scene;
     QVariantMap pending = run(QStringLiteral("pending-run"));
@@ -1183,7 +1183,7 @@ void UiWorkflowRegressionTests::overviewPendingPreviewOnlyRequestsSharedEditor()
 }
 
 // A different dashboard statistics count must not become a second pending inbox.
-void UiWorkflowRegressionTests::overviewPendingCountComesFromRecoverySnapshot()
+void HistoryPageTests::overviewPendingCountComesFromRecoverySnapshot()
 {
     ShellScene scene;
     scene.backend.answers.insert(QStringLiteral("QueryRuns"), emptyRunsPage());
@@ -1210,7 +1210,7 @@ void UiWorkflowRegressionTests::overviewPendingCountComesFromRecoverySnapshot()
 // 审查第 9 条：核对与导入校准码两个对话框与第 4 条同源——确认按钮用 busy 禁用
 // 了，Esc 没有；回调又只问「窗口开着吗」，重开之后这一问照样成立，于是上一次
 // 提交的回应会落在新一次的窗口上。
-void UiWorkflowRegressionTests::calibrationDialogsLockWhileBusyAndDropAnEarlierReply()
+void HistoryPageTests::calibrationDialogsLockWhileBusyAndDropAnEarlierReply()
 {
     ShellScene scene;
     QVERIFY2(scene.create(), qPrintable(scene.errors));
@@ -1273,7 +1273,7 @@ void UiWorkflowRegressionTests::calibrationDialogsLockWhileBusyAndDropAnEarlierR
 
 // 审查 OL-10：Esc 锁住了，「取消」「以后再说」却没有：请求在途时一点就关窗，导入被拒
 // 的原因只经 importFinished 送到这个窗口，随之丢失。
-void UiWorkflowRegressionTests::calibrationDialogsCannotBeCancelledWhileBusy()
+void HistoryPageTests::calibrationDialogsCannotBeCancelledWhileBusy()
 {
     ShellScene scene;
     QVERIFY2(scene.create(), qPrintable(scene.errors));
@@ -1329,7 +1329,7 @@ void UiWorkflowRegressionTests::calibrationDialogsCannotBeCancelledWhileBusy()
     QVERIFY(dialog->property("visible").toBool());
 }
 
-void UiWorkflowRegressionTests::historyDeletedMenuUsesExclusiveFilter()
+void HistoryPageTests::historyDeletedMenuUsesExclusiveFilter()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1467,7 +1467,7 @@ void verifyHistoryRegionErrorAndHelp(UiFixture &fixture, QQuickItem *region, QOb
 
 } // namespace
 
-void UiWorkflowRegressionTests::historyDatePresetsAndKeyboardKeepTheAppliedRange()
+void HistoryPageTests::historyDatePresetsAndKeyboardKeepTheAppliedRange()
 {
     UiFixture fixture;
     fixture.backend.answers.insert(QStringLiteral("QueryRuns"), emptyRunsPage());
@@ -1537,7 +1537,7 @@ void UiWorkflowRegressionTests::historyDatePresetsAndKeyboardKeepTheAppliedRange
     verifyHistoryCalendarDismissal(fixture, range, from);
 }
 
-void UiWorkflowRegressionTests::historyRegionMenuUsesKnownRegionsAndRealCountStates()
+void HistoryPageTests::historyRegionMenuUsesKnownRegionsAndRealCountStates()
 {
     UiFixture fixture;
     fixture.backend.answers.insert(QStringLiteral("QueryRuns"), emptyRunsPage());
@@ -1609,7 +1609,7 @@ void UiWorkflowRegressionTests::historyRegionMenuUsesKnownRegionsAndRealCountSta
 
 // A complete range remains applied when another criterion yields no records;
 // calendar availability is not a validity constraint on matched-time filtering.
-void UiWorkflowRegressionTests::historyRangeStaysAppliedWhenANarrowerFilterReturnsNoRows()
+void HistoryPageTests::historyRangeStaysAppliedWhenANarrowerFilterReturnsNoRows()
 {
     UiFixture fixture;
     fixture.backend.answers.insert(QStringLiteral("QueryRuns"), emptyRunsPage());
@@ -1637,7 +1637,7 @@ void UiWorkflowRegressionTests::historyRangeStaysAppliedWhenANarrowerFilterRetur
 
 /// 审查 L1-9：详情浮层换到另一条记录时，上一条记录「添加图片」被拒的原因不再
 /// 显示在新记录下面；同一条记录刷新时原因仍在。
-void UiWorkflowRegressionTests::historyDetailDropsAnImageRefusalOfAnotherRun()
+void HistoryPageTests::historyDetailDropsAnImageRefusalOfAnotherRun()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1665,7 +1665,7 @@ void UiWorkflowRegressionTests::historyDetailDropsAnImageRefusalOfAnotherRun()
     QCOMPARE(panel->property("noteImageError").toString(), QString());
 }
 
-void UiWorkflowRegressionTests::recycleBinFooterHasSpacing_data()
+void HistoryPageTests::recycleBinFooterHasSpacing_data()
 {
     QTest::addColumn<int>("width");
     QTest::addColumn<QString>("style");
@@ -1675,7 +1675,7 @@ void UiWorkflowRegressionTests::recycleBinFooterHasSpacing_data()
     QTest::newRow("compact-harendotes") << 720 << QStringLiteral("harendotes");
 }
 
-void UiWorkflowRegressionTests::recycleBinFooterHasSpacing()
+void HistoryPageTests::recycleBinFooterHasSpacing()
 {
     QFETCH(int, width);
     QFETCH(QString, style);
@@ -1726,7 +1726,7 @@ void UiWorkflowRegressionTests::recycleBinFooterHasSpacing()
     }
     QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
 }
-void UiWorkflowRegressionTests::historyMirrorsEveryFilterAndClearsStaleControls()
+void HistoryPageTests::historyMirrorsEveryFilterAndClearsStaleControls()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1763,7 +1763,7 @@ void UiWorkflowRegressionTests::historyMirrorsEveryFilterAndClearsStaleControls(
     QCOMPARE(fixture.controller.historyFilter().size(), 2); // job_id plus date_field
 }
 
-void UiWorkflowRegressionTests::historyRetainsAnUnlistedJobDrillDownUntilExplicitlyCleared_data()
+void HistoryPageTests::historyRetainsAnUnlistedJobDrillDownUntilExplicitlyCleared_data()
 {
     QTest::addColumn<int>("jobId");
     QTest::addColumn<QString>("jobName");
@@ -1776,7 +1776,7 @@ void UiWorkflowRegressionTests::historyRetainsAnUnlistedJobDrillDownUntilExplici
     QTest::newRow("unmapped historical job narrow") << 99999 << QStringLiteral("未知") << true;
 }
 
-void UiWorkflowRegressionTests::historyRetainsAnUnlistedJobDrillDownUntilExplicitlyCleared()
+void HistoryPageTests::historyRetainsAnUnlistedJobDrillDownUntilExplicitlyCleared()
 {
     QFETCH(int, jobId);
     QFETCH(QString, jobName);
@@ -1849,7 +1849,7 @@ void UiWorkflowRegressionTests::historyRetainsAnUnlistedJobDrillDownUntilExplici
 // 审查 OK-1：成就进度是采集服务的 achievement_progress，「还差」是它的 remaining。
 // 一次不计入目标的通关在 completed_count 里却不在进度里，「基数 + completed_count」
 // 会多算；设置页的「进度 = 基数 + 软件记录」同理。
-void UiWorkflowRegressionTests::achievementProgressIsTheCollectorsFigure()
+void HistoryPageTests::achievementProgressIsTheCollectorsFigure()
 {
     const QJsonObject dashboard{{QStringLiteral("attempt_count"), 6},
                                 {QStringLiteral("completed_count"), 5},
@@ -1885,7 +1885,7 @@ void UiWorkflowRegressionTests::achievementProgressIsTheCollectorsFigure()
 // 审查 OD-4 / OI-4 / OK-3：未知副本、未识别职业那一行没有可用的筛选键。契约表达
 // 不了「为空」，下钻只会打开一份不加筛选的全部历史，与该行的数字对不上。这样的
 // 行不跳转，只说明原因。
-void UiWorkflowRegressionTests::aStatisticsRowWithoutIdentityDoesNotOpenAnUnfilteredHistory()
+void HistoryPageTests::aStatisticsRowWithoutIdentityDoesNotOpenAnUnfilteredHistory()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1965,7 +1965,7 @@ void UiWorkflowRegressionTests::aStatisticsRowWithoutIdentityDoesNotOpenAnUnfilt
     QVERIFY(!jobs->property("visible").toBool());
 }
 
-void UiWorkflowRegressionTests::externalHistoryFilterCancelsPendingDebounce()
+void HistoryPageTests::externalHistoryFilterCancelsPendingDebounce()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -1978,7 +1978,7 @@ void UiWorkflowRegressionTests::externalHistoryFilterCancelsPendingDebounce()
     QCOMPARE(fixture.controller.historyFilter().value(QStringLiteral("job_id")).toList().constFirst().toInt(), 19);
 }
 
-void UiWorkflowRegressionTests::mockCorrectionAcknowledgesOnlyExplicitOutcome_data()
+void HistoryPageTests::mockCorrectionAcknowledgesOnlyExplicitOutcome_data()
 {
     QTest::addColumn<QJsonObject>("changes");
     QTest::addColumn<bool>("initialPending");
@@ -2009,7 +2009,7 @@ void UiWorkflowRegressionTests::mockCorrectionAcknowledgesOnlyExplicitOutcome_da
         << false << false << false << QStringLiteral("ERR_NO_CHANGES");
 }
 
-void UiWorkflowRegressionTests::mockCorrectionAcknowledgesOnlyExplicitOutcome()
+void HistoryPageTests::mockCorrectionAcknowledgesOnlyExplicitOutcome()
 {
     QFETCH(QJsonObject, changes);
     QFETCH(bool, initialPending);
@@ -2079,7 +2079,7 @@ void UiWorkflowRegressionTests::mockCorrectionAcknowledgesOnlyExplicitOutcome()
 // The prototype drives both the skin and the 界面风格 segment from one value (curStyle()).
 // --mock-ui-style pins the skin without touching desktop.ini, so the segment has to follow
 // that override rather than the persisted setting.
-void UiWorkflowRegressionTests::styleSwitchShowsTheStyleOnScreen_data()
+void HistoryPageTests::styleSwitchShowsTheStyleOnScreen_data()
 {
     QTest::addColumn<QString>("forced");
     QTest::addColumn<QString>("persisted");
@@ -2092,7 +2092,7 @@ void UiWorkflowRegressionTests::styleSwitchShowsTheStyleOnScreen_data()
     QTest::newRow("persisted-harendotes") << QString() << QStringLiteral("harendotes") << QStringLiteral("harendotes");
 }
 
-void UiWorkflowRegressionTests::styleSwitchShowsTheStyleOnScreen()
+void HistoryPageTests::styleSwitchShowsTheStyleOnScreen()
 {
     QFETCH(QString, forced);
     QFETCH(QString, persisted);
@@ -2137,7 +2137,7 @@ ApplicationWindow {
 // 设置 is a sub-navigation over five tabs (docs/ui-design.md §4.5). Every tab must be
 // reachable from its nav entry, show its own controls and hide the others'; the
 // objectNames here are the ones main.cpp's self-check and the docs rely on.
-void UiWorkflowRegressionTests::settingsTabsShowTheirOwnControls_data()
+void HistoryPageTests::settingsTabsShowTheirOwnControls_data()
 {
     QTest::addColumn<QString>("tab");
     QTest::addColumn<QStringList>("controls");
@@ -2159,7 +2159,7 @@ void UiWorkflowRegressionTests::settingsTabsShowTheirOwnControls_data()
                        QStringLiteral("aboutExplanationButton")};
 }
 
-void UiWorkflowRegressionTests::settingsTabsShowTheirOwnControls()
+void HistoryPageTests::settingsTabsShowTheirOwnControls()
 {
     QFETCH(QString, tab);
     QFETCH(QStringList, controls);
@@ -2196,7 +2196,7 @@ void UiWorkflowRegressionTests::settingsTabsShowTheirOwnControls()
     QVERIFY(!slot->isVisible());
 }
 
-void UiWorkflowRegressionTests::regionSettingIsReachableWithKeyboard_data()
+void HistoryPageTests::regionSettingIsReachableWithKeyboard_data()
 {
     QTest::addColumn<bool>("dark");
     QTest::addColumn<int>("width");
@@ -2207,7 +2207,7 @@ void UiWorkflowRegressionTests::regionSettingIsReachableWithKeyboard_data()
     QTest::newRow("light normal page") << false << 1280 << 800;
 }
 
-void UiWorkflowRegressionTests::regionSettingIsReachableWithKeyboard()
+void HistoryPageTests::regionSettingIsReachableWithKeyboard()
 {
     QFETCH(bool, dark);
     QFETCH(int, width);
@@ -2264,7 +2264,7 @@ void UiWorkflowRegressionTests::regionSettingIsReachableWithKeyboard()
     }
 }
 
-void UiWorkflowRegressionTests::regionSettingWritesExistingOverride_data()
+void HistoryPageTests::regionSettingWritesExistingOverride_data()
 {
     QTest::addColumn<QJsonValue>("value");
     QTest::newRow("automatic") << QJsonValue(QJsonValue::Null);
@@ -2273,7 +2273,7 @@ void UiWorkflowRegressionTests::regionSettingWritesExistingOverride_data()
     QTest::newRow("GLOBAL") << QJsonValue(QStringLiteral("GLOBAL"));
 }
 
-void UiWorkflowRegressionTests::regionSettingWritesExistingOverride()
+void HistoryPageTests::regionSettingWritesExistingOverride()
 {
     QFETCH(QJsonValue, value);
     SettingsFixture fixture;
@@ -2307,7 +2307,7 @@ void UiWorkflowRegressionTests::regionSettingWritesExistingOverride()
     QCOMPARE(fixture.backend.counts.value(QStringLiteral("StartCapture")), 0);
 }
 
-void UiWorkflowRegressionTests::regionSettingFailureRestoresConfirmedValue()
+void HistoryPageTests::regionSettingFailureRestoresConfirmedValue()
 {
     SettingsFixture fixture;
     fixture.backend.answers.insert(QStringLiteral("GetCaptureSettings"),
@@ -2329,7 +2329,7 @@ void UiWorkflowRegressionTests::regionSettingFailureRestoresConfirmedValue()
     QCOMPARE(fixture.backend.counts.value(QStringLiteral("StartCaptureValidation")), 0);
 }
 
-void UiWorkflowRegressionTests::regionSettingStaysDisabledDuringCaptureActivity_data()
+void HistoryPageTests::regionSettingStaysDisabledDuringCaptureActivity_data()
 {
     QTest::addColumn<QString>("activity");
     QTest::newRow("metadata evidence active") << QStringLiteral("validation");
@@ -2337,7 +2337,7 @@ void UiWorkflowRegressionTests::regionSettingStaysDisabledDuringCaptureActivity_
     QTest::newRow("capture command pending") << QStringLiteral("command");
 }
 
-void UiWorkflowRegressionTests::regionSettingStaysDisabledDuringCaptureActivity()
+void HistoryPageTests::regionSettingStaysDisabledDuringCaptureActivity()
 {
     QFETCH(QString, activity);
     SettingsFixture fixture;
@@ -2389,7 +2389,7 @@ void UiWorkflowRegressionTests::regionSettingStaysDisabledDuringCaptureActivity(
     QCOMPARE(fixture.backend.counts.value(QStringLiteral("UpdateCaptureSettings")), 0);
 }
 
-void UiWorkflowRegressionTests::integrityButtonShowsTheCollectorsAnswer_data()
+void HistoryPageTests::integrityButtonShowsTheCollectorsAnswer_data()
 {
     const QString stamp = QStringLiteral("2026-09-16T12:34:56.000Z");
     QTest::addColumn<QJsonObject>("answer");
@@ -2421,7 +2421,7 @@ void UiWorkflowRegressionTests::integrityButtonShowsTheCollectorsAnswer_data()
         << QString::fromUtf8("数据完整性检查未完成：fixture refusal") << QStringLiteral("error");
 }
 
-void UiWorkflowRegressionTests::integrityButtonShowsTheCollectorsAnswer()
+void HistoryPageTests::integrityButtonShowsTheCollectorsAnswer()
 {
     QFETCH(QJsonObject, answer);
     QFETCH(QString, failure);
@@ -2462,7 +2462,7 @@ void UiWorkflowRegressionTests::integrityButtonShowsTheCollectorsAnswer()
     QCOMPARE(colour == red, state == QLatin1String("failed"));
 }
 
-void UiWorkflowRegressionTests::voiceComboListsTheVoicesAndSelectsOne()
+void HistoryPageTests::voiceComboListsTheVoicesAndSelectsOne()
 {
     SettingsFixture fixture;
     const QVariantList voices{
@@ -2498,7 +2498,7 @@ void UiWorkflowRegressionTests::voiceComboListsTheVoicesAndSelectsOne()
 
 // 在线语音 (docs/ui-design.md §4.5): the panel exists only while an online
 // voice is selected, and the header says where the sentence goes.
-void UiWorkflowRegressionTests::onlinePanelAppearsOnlyForOnlineVoices()
+void HistoryPageTests::onlinePanelAppearsOnlyForOnlineVoices()
 {
     SettingsFixture fixture;
     fixture.backend.answers.insert(QStringLiteral("GetSpeechSettings"), speechSettingsAnswer(true));
@@ -2568,7 +2568,7 @@ void UiWorkflowRegressionTests::onlinePanelAppearsOnlyForOnlineVoices()
     QVERIFY(!older.item(QStringLiteral("onlineSpeechSlot"))->isVisible());
 }
 
-void UiWorkflowRegressionTests::onlineKeyFieldIsNeverFilledAndEmptiesOnSave()
+void HistoryPageTests::onlineKeyFieldIsNeverFilledAndEmptiesOnSave()
 {
     SettingsFixture fixture;
     fixture.backend.answers.insert(QStringLiteral("GetSpeechSettings"), speechSettingsAnswer(true));
@@ -2633,7 +2633,7 @@ void UiWorkflowRegressionTests::onlineKeyFieldIsNeverFilledAndEmptiesOnSave()
              QString::fromUtf8("保存没有成功：fixture refusal"));
 }
 
-void UiWorkflowRegressionTests::onlineConfirmationIsAskedOnceAndCancelKeepsTheVoice()
+void HistoryPageTests::onlineConfirmationIsAskedOnceAndCancelKeepsTheVoice()
 {
     SettingsFixture fixture;
     const bool confirmedBefore = fixture.settings.ttsOnlineConfirmed();
@@ -2722,7 +2722,7 @@ void UiWorkflowRegressionTests::onlineConfirmationIsAskedOnceAndCancelKeepsTheVo
 // A CN duty cleared in the duty is recorded as 通关 by itself
 // (docs/protocol-profile-format.md §12). The note under 「结束待确认」 says when that
 // line is still spoken, and the 通关 template stays, because that line is spoken now.
-void UiWorkflowRegressionTests::theConfirmationTemplateSaysWhenItIsSpoken()
+void HistoryPageTests::theConfirmationTemplateSaysWhenItIsSpoken()
 {
     SettingsFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -2741,7 +2741,7 @@ void UiWorkflowRegressionTests::theConfirmationTemplateSaysWhenItIsSpoken()
 
 // 记录 on 设置 · 通用: the question is asked only when no clear arrived before the
 // duty was left, and the 心得 prompt follows a clear, not only a confirmation.
-void UiWorkflowRegressionTests::theRecordSwitchesSayWhenTheyAct()
+void HistoryPageTests::theRecordSwitchesSayWhenTheyAct()
 {
     SettingsFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
@@ -2765,7 +2765,7 @@ void UiWorkflowRegressionTests::theRecordSwitchesSayWhenTheyAct()
 }
 
 // A completed recovery task removes the overview card as well as its count.
-void UiWorkflowRegressionTests::overviewPendingCardHidesWhenRecoveryEmpty()
+void HistoryPageTests::overviewPendingCardHidesWhenRecoveryEmpty()
 {
     ShellScene scene;
     scene.backend.answers.insert(QStringLiteral("QueryRuns"), emptyRunsPage());
@@ -2788,7 +2788,7 @@ void UiWorkflowRegressionTests::overviewPendingCardHidesWhenRecoveryEmpty()
 
 // 软件说明 · 运行顺序, step 3: only a result that was not recorded by itself is
 // filled in under 待复核.
-void UiWorkflowRegressionTests::theExplanationSaysAClearIsRecordedByItself()
+void HistoryPageTests::theExplanationSaysAClearIsRecordedByItself()
 {
     DisclosureScene scene;
     QQuickItem *content = scene.open();
@@ -2803,7 +2803,7 @@ void UiWorkflowRegressionTests::theExplanationSaysAClearIsRecordedByItself()
 // Review L1-6: a shared-calibration fetch falls back to the GitCode mirror
 // (docs/privacy-boundary.md §8.2), another operator that sees the player's IP
 // address; 联网一 names it next to GitHub and the CDN.
-void UiWorkflowRegressionTests::theCalibrationFetchNamesEveryOperatorThatSeesTheAddress()
+void HistoryPageTests::theCalibrationFetchNamesEveryOperatorThatSeesTheAddress()
 {
     DisclosureScene scene;
     QQuickItem *content = scene.open();
@@ -2820,7 +2820,7 @@ void UiWorkflowRegressionTests::theCalibrationFetchNamesEveryOperatorThatSeesThe
 // player reads may still say that the program cannot see whether a duty was
 // cleared. String literals joined with + are read as one, so a phrase that was
 // split over two lines is found as well.
-void UiWorkflowRegressionTests::noPlayerTextSaysTheClearCannotBeSeen()
+void HistoryPageTests::noPlayerTextSaysTheClearCannotBeSeen()
 {
     const QStringList claims{QString::fromUtf8("看不到通关判定"), QString::fromUtf8("不能自动判定"),
                              QString::fromUtf8("尚不能判定是否通关"), QString::fromUtf8("还不能判定是否通关"),
@@ -2846,7 +2846,7 @@ void UiWorkflowRegressionTests::noPlayerTextSaysTheClearCannotBeSeen()
     QVERIFY2(found.isEmpty(), qUtf8Printable(found.join(QLatin1Char('\n'))));
 }
 
-MR_DESKTOP_TEST_SUITE(UiWorkflowRegression)
+MR_DESKTOP_TEST_SUITE(HistoryPage)
 {
     // Never run against the user's own Collector, database or serve lease - see
     // TestCollectorGuard.h. Must precede any construction.
@@ -2857,14 +2857,14 @@ MR_DESKTOP_TEST_SUITE(UiWorkflowRegression)
         qputenv("QT_QPA_FONTDIR", "C:/Windows/Fonts");
     QGuiApplication app(argc, argv);
     mrtest::useScreenshotFontStack();
-    UiWorkflowRegressionTests tests;
+    HistoryPageTests tests;
     return QTest::qExec(&tests, argc, argv);
 }
 
 // 业主反馈（2026-10-09）：没有导随、采集又在等待重新登录时，「当前导随」卡片里的
 // 提示占两行，卡片所在的行高度固定，六个「—」被挤到卡片边框之外。卡片必须装下
 // 自己的全部内容。
-void UiWorkflowRegressionTests::theCurrentRunCardKeepsItsValuesInsideWhileANoticeShows()
+void HistoryPageTests::theCurrentRunCardKeepsItsValuesInsideWhileANoticeShows()
 {
     ShellScene scene;
     QVERIFY2(scene.create(), qPrintable(scene.errors));
@@ -2923,4 +2923,4 @@ void UiWorkflowRegressionTests::theCurrentRunCardKeepsItsValuesInsideWhileANotic
     QVERIFY(!card->clip());
 }
 
-#include "UiWorkflowRegressionTests.moc"
+#include "HistoryPageTests.moc"
