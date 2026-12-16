@@ -247,6 +247,8 @@ set(MR_CPP_SOURCES
     cpp/OfflineOcrEngine.cpp
     cpp/OfflineOcrEngine.h
     cpp/OcrImageSnapshot.h
+    cpp/ScreenshotNoteReread.cpp
+    cpp/ScreenshotNoteReread.h
     cpp/ScreenshotImportParser.cpp
     cpp/ScreenshotImportParser.h
     cpp/ScreenshotRowLayout.cpp

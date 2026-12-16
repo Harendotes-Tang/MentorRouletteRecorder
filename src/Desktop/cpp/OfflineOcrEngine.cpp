@@ -1,9 +1,11 @@
 #include "OfflineOcrEngine.h"
 #include "ScreenshotImportParser.h"
 #include "ScreenshotOcrText.h"
+#include "ScreenshotNoteReread.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QFuture>
@@ -14,6 +16,7 @@
 #include <QProcessEnvironment>
 #include <QPromise>
 
+#include <algorithm>
 #include <exception>
 
 #ifdef Q_OS_WIN
@@ -51,6 +54,10 @@ struct OfflineOcrEngine::ImageWork {
     QString outputFile;
     qint64 byteCount = 0;
     QByteArray tsv;
+    QElapsedTimer elapsed;
+    screenshot::NoteReread reread;
+    QString retryInput;
+    QSize retrySize;
     QString failure;
     std::shared_ptr<ScreenshotImportParser> parser;
     ScreenshotImportBatch batch;
@@ -190,6 +197,14 @@ void OfflineOcrEngine::stopWithError(const QString &message)
 {
     if (!m_busy)
         return;
+    // A failed optional pass must not discard the already parsed screenshot.
+    if (m_process && !m_work->retryInput.isEmpty()) {
+        if (m_process->state() != QProcess::NotRunning)
+            m_process->kill();
+        else
+            processFinished(-1, true);
+        return;
+    }
     m_failure = message;
     if (m_process && m_process->state() != QProcess::NotRunning)
         m_process->kill();
@@ -239,7 +254,10 @@ void OfflineOcrEngine::runStep(void (*task)(ImageWork &), void (OfflineOcrEngine
             task(*work);
         } catch (const std::exception &) {
             // A thread-pool runnable cannot propagate an allocation or processing exception.
-            work->failure = recognitionFailure(work->source);
+            // Both preparing the retry sheet and reading it back are optional
+            // once the complete first pass has been projected.
+            if (work->batch.candidates.isEmpty())
+                work->failure = recognitionFailure(work->source);
         }
         work.reset();
         step.finish();
@@ -293,8 +311,16 @@ void OfflineOcrEngine::prepareInput(ImageWork &work)
 
 void OfflineOcrEngine::launchProcess()
 {
-    const QString input = OcrImageSnapshot::pngPath(*m_work->directory);
-    m_timeout.start(m_timeoutMs);
+    const bool retry = !m_work->retryInput.isEmpty();
+    const QString input = retry ? m_work->retryInput : OcrImageSnapshot::pngPath(*m_work->directory);
+    if (!retry)
+        m_work->elapsed.start();
+    const qint64 remaining = m_timeoutMs - m_work->elapsed.elapsed();
+    if (retry && remaining <= 0) {
+        finishImage();
+        return;
+    }
+    m_timeout.start(static_cast<int>(std::max<qint64>(1, remaining)));
     m_diagnostics.clear();
     auto *process = new QProcess(this);
     m_process = process;
@@ -368,11 +394,18 @@ void OfflineOcrEngine::processFinished(int exitCode, bool crashed)
         settle();
         return;
     }
+    if (!m_work->retryInput.isEmpty()) {
+        if (crashed || exitCode != 0)
+            finishImage();
+        else
+            runStep(applyReread, &OfflineOcrEngine::finishImage);
+        return;
+    }
     if (crashed || exitCode != 0) {
         stopWithError(recognitionFailure(m_work->source));
         return;
     }
-    runStep(parseOutput, &OfflineOcrEngine::finishImage);
+    runStep(parseOutput, &OfflineOcrEngine::rereadOrFinish);
 }
 
 void OfflineOcrEngine::parseOutput(ImageWork &work)
@@ -396,9 +429,20 @@ void OfflineOcrEngine::parseOutput(ImageWork &work)
     QString invalidTsv;
     if (work.parser) {
         // parseImage validates the TSV once, retaining both mobile and full-width web rows.
-        const auto rows = work.parser->parseImage(work.image, work.tsv, work.source, &work.parseError, &invalidTsv);
-        if (!rows.isEmpty())
+        const auto rows = work.parser->parseImage(work.image, work.tsv, work.source, &work.parseError,
+                                                  &invalidTsv, &work.reread);
+        if (!rows.isEmpty()) {
             work.batch = ScreenshotImportStaging::project(rows, work.parser->eligibleJobs());
+            const QImage sheet = work.reread.sheet(work.image);
+            if (!sheet.isNull()) {
+                const QString path = work.directory->filePath(QStringLiteral("notes.png"));
+                if (sheet.save(path, "PNG")) {
+                    work.retrySize = sheet.size();
+                    work.outputFile = work.directory->filePath(QStringLiteral("notes.tsv"));
+                    work.retryInput = path;
+                }
+            }
+        }
     } else {
         QList<screenshot::Line> lines;
         screenshot::readLines(work.tsv, work.image.size(), lines, invalidTsv);
@@ -408,8 +452,34 @@ void OfflineOcrEngine::parseOutput(ImageWork &work)
         work.failure = tr("图片识别结果无法读取。%1").arg(invalidTsv);
 }
 
+void OfflineOcrEngine::rereadOrFinish()
+{
+    if (m_work->retryInput.isEmpty())
+        finishImage();
+    else
+        launchProcess();
+}
+
+void OfflineOcrEngine::applyReread(ImageWork &work)
+{
+    QFile output(work.outputFile);
+    if (!output.open(QIODevice::ReadOnly) || output.size() > MaxOutputBytes)
+        return;
+    const auto tsv = output.read(MaxOutputBytes + 1);
+    if (output.error() == QFileDevice::NoError && tsv.size() <= MaxOutputBytes) {
+        auto candidates = work.batch.candidates;
+        work.reread.apply(tsv, work.retrySize, candidates, work.batch.evidence);
+        work.batch.candidates = std::move(candidates);
+    }
+}
+
 void OfflineOcrEngine::finishImage()
 {
+    if (!m_work->retryInput.isEmpty()) {
+        QFile::remove(m_work->retryInput);
+        QFile::remove(m_work->outputFile);
+        QFile::remove(m_work->outputFile + QStringLiteral(".partial"));
+    }
     const quint64 generation = m_generation;
     auto work = std::move(m_work);
     ++m_index;

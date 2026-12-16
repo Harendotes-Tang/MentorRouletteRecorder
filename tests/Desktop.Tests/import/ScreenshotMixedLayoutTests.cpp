@@ -24,6 +24,48 @@ class ScreenshotMixedLayoutTests final : public QObject
 {
     Q_OBJECT
 private slots:
+    void dutySpelling_data()
+    {
+        QTest::addColumn<int>("level");
+        QTest::addColumn<QString>("raw");
+        QTest::addColumn<QString>("expected");
+        QTest::addColumn<bool>("pending");
+        QTest::newRow("space") << 60 << QStringLiteral("亚历山大机神城律动之章1")
+                               << QStringLiteral("亚历山大机神城 律动之章1") << false;
+        QTest::newRow("width") << 20 << QStringLiteral("消灭恶徒团伙寄生蜂团!")
+                               << QStringLiteral("消灭恶徒团伙寄生蜂团！") << false;
+        QTest::newRow("short-width") << 15 << QStringLiteral("捕获金币龟!") << QStringLiteral("捕获金币龟！") << false;
+        QTest::newRow("short-typo") << 15 << QStringLiteral("捕获金币归!") << QStringLiteral("捕获金币归!") << false;
+        QTest::newRow("variant") << 83 << QStringLiteral("魔导神门巴別塔") << QStringLiteral("魔导神门巴别塔") << false;
+        QTest::newRow("wrong-han") << 83 << QStringLiteral("魔导神门巴别搭") << QStringLiteral("魔导神门巴别塔") << true;
+        QTest::newRow("missing-mark") << 20 << QStringLiteral("消灭恶徒团伙寄生蜂团")
+                                      << QStringLiteral("消灭恶徒团伙寄生蜂团！") << true;
+        QTest::newRow("duplicate") << 1 << QStringLiteral("陆行鸟竞赛:荒野大道")
+                                   << QStringLiteral("陆行鸟竞赛：荒野大道") << true;
+    }
+
+    void dutySpelling()
+    {
+        QFETCH(int, level);
+        QFETCH(QString, raw);
+        QFETCH(QString, expected);
+        QFETCH(bool, pending);
+        const auto image = mrtest::webPage(1428, 124, {QRect(7, 7, 1500, 93)});
+        const auto tsv = mrtest::ocrTsvHeader() + word(1, 145, 45, 44, 15, QStringLiteral("Lv.%1").arg(level))
+            + word(1, 232, 45, 230, 20, raw)
+            + word(1, 484, 45, 189, 15, QStringLiteral("2024-08-27 14:31:57"))
+            + word(1, 704, 45, 130, 20, QStringLiteral("hello :) 別"));
+        const auto rows = mr::ScreenshotImportParser::parse(image, tsv, {});
+        QCOMPARE(rows.size(), 1);
+        const auto row = rows.first().toMap();
+        QCOMPARE(row.value("ocr_duty_name").toString(), raw);
+        QCOMPARE(row.value("duty_name").toString(), expected);
+        QCOMPARE(row.value("duty_candidate_pending").toBool(), pending);
+        QCOMPARE(!row.value("warnings").toStringList().filter(QStringLiteral("已按同等级副本")).isEmpty(), pending);
+        QCOMPARE(row.value("reflection_text").toString(), QStringLiteral("hello :) 別"));
+        QVERIFY(row.value("needs_review").toBool());
+    }
+
     void missingLevelKeepsOwnColumns_data()
     {
         QTest::addColumn<int>("missing");

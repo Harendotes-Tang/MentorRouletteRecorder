@@ -13,6 +13,7 @@
 namespace mr {
 namespace screenshot {
 struct IconTemplates;
+class NoteReread;
 }
 
 /**
@@ -77,7 +78,7 @@ private:
     friend class OfflineOcrEngine;
     // One parser per OCR batch. Local icon files may change between imports.
     QVariantList parseImage(const QImage &image, const QByteArray &tsv, const QString &sourceImagePath,
-                            QString *error, QString *invalidTsv);
+                            QString *error, QString *invalidTsv, screenshot::NoteReread *reread = nullptr);
     const QSet<int> &eligibleJobs() const;
     std::shared_ptr<const screenshot::IconTemplates> m_icons;
 };

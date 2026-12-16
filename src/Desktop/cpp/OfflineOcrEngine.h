@@ -72,6 +72,8 @@ private:
     static void prepareInput(ImageWork &work);
     static void parseOutput(ImageWork &work);
     void launchProcess();
+    void rereadOrFinish();
+    static void applyReread(ImageWork &work);
     void finishImage();
     void stopWithError(const QString &message);
     void settle();

@@ -1,6 +1,7 @@
 #include "DesktopTestRunner.h"
 #include "OcrStubSupport.h"
 #include "OfflineOcrEngine.h"
+#include "ScreenshotLayoutSupport.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -92,6 +93,17 @@ int worker(int argc, char **argv)
         || !QFileInfo(args[4]).isAbsolute() || !QFileInfo(args[6]).isAbsolute())
         return 12;
     const QImage image(args[2]);
+    const QString retryMode = qEnvironmentVariable("MR_TEST_AI_OCR_MODE");
+    if (retryMode.startsWith(QLatin1String("retry-")) && QFileInfo(args[2]).fileName() == QLatin1String("notes.png")) {
+        if (image.size() != QSize(960, 120) || retryMode == QLatin1String("retry-fail"))
+            return 20;
+        if (retryMode == QLatin1String("retry-sleep"))
+            QThread::msleep(15000);
+        if (retryMode == QLatin1String("retry-malformed"))
+            return writeFile(args[4], "invalid") ? 0 : 21;
+        return writeFile(args[4], ocrTsvHeader() + mrtest::word(1, 16, 14, 86, 30, "hello :)")
+                         + mrtest::word(2, 16, 75, 91, 32, "hello :)")) ? 0 : 22;
+    }
     if (image.isNull() || image.size() != QSize(1851, 1082))
         return 13;
     const QString log = qEnvironmentVariable("MR_TEST_AI_OCR_LOG");
@@ -148,6 +160,11 @@ int worker(int argc, char **argv)
         err.flush();
     }
     QByteArray tsv = wholeImageTsv();
+    if (mode.startsWith(QLatin1String("retry-")))
+        tsv = ocrTsvHeader() + mrtest::word(1, 145, 45, 44, 15, "Lv.83")
+            + mrtest::word(1, 286, 45, 171, 20, QStringLiteral("魔导神门巴別塔"))
+            + mrtest::word(1, 484, 45, 189, 15, "2024-08-27 14:31:57")
+            + mrtest::word(1, 804, 45, 76, 18, "hello :", 76);
     if (mode == QLatin1String("malformed"))
         tsv = "unexpected output";
     if (mode == QLatin1String("bad-coordinate"))
@@ -396,6 +413,45 @@ private Q_SLOTS:
         QVERIFY(QFileInfo::exists(snapshot));
         result = {};
         QVERIFY(!QFileInfo::exists(snapshot));
+    }
+
+    void optionalNotePass_data()
+    {
+        QTest::addColumn<QByteArray>("mode");
+        for (const auto &mode : {"retry-ok", "retry-fail", "retry-malformed", "retry-sleep"})
+            QTest::newRow(mode) << QByteArray(mode);
+    }
+
+    void optionalNotePass()
+    {
+        QFETCH(QByteArray, mode);
+        EngineBench bench;
+        QSignalSpy parsed(&bench.engine, &mr::OfflineOcrEngine::imageParsed);
+        qputenv("MR_TEST_AI_OCR_MODE", mode);
+        auto image = mrtest::webPage(1851, 1082, {QRect(7, 7, 1829, 93)});
+        {
+            QPainter painter(&image);
+            painter.setPen(Qt::white);
+            painter.drawText(806, 59, "hello :)");
+        }
+        const QString path = bench.directory.filePath(QStringLiteral("web.png"));
+        QVERIFY(image.save(path));
+        if (mode == "retry-sleep")
+            bench.engine.setTimeoutForTesting(3000);
+        QVERIFY(bench.engine.start({path}));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.finished.size(), 1, 10000);
+        QVERIFY(bench.finished.first().first().toBool());
+        QVERIFY(bench.failures.isEmpty());
+        QCOMPARE(bench.recognized.size(), 1);
+        QVERIFY(bench.recognized.first().at(1).toByteArray().contains("hello :\n"));
+        QCOMPARE(parsed.size(), 1);
+        const auto result = parsed.first().first().value<mr::ScreenshotImportBatch>();
+        QCOMPARE(result.candidates.size(), 1);
+        const auto row = result.candidates.first().toObject();
+        QCOMPARE(row.value("reflection_text").toString(), mode == "retry-ok" ? "hello :)" : "hello :");
+        QCOMPARE(row.value("duty_name").toString(), QStringLiteral("魔导神门巴别塔"));
+        QVERIFY(!result.evidence.first().toMap().value("duty_candidate_pending").toBool());
+        QCOMPARE(QImage(result.snapshots.value(path).path()).size(), image.size());
     }
 
     void failuresNeverEmitPartialImage_data()

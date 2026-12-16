@@ -1,5 +1,6 @@
 #include "ScreenshotImportParser.h"
 #include "ScreenshotOcrText.h"
+#include "ScreenshotNoteReread.h"
 #include "ScreenshotRowLayout.h"
 #include "JobCatalog.h"
 #include "JobIconClassifier.h"
@@ -84,6 +85,7 @@ struct DutyNameTemplate {
     int level = 0;
     QString name;
     QString normalizedName;
+    bool unique = true;
 };
 
 struct IconMatch {
@@ -120,16 +122,21 @@ QList<DutyNameTemplate> loadDutyNameTemplates()
     if (rows.size() > 5000)
         return {};
     QList<DutyNameTemplate> templates;
-    QSet<QString> distinctNames;
+    QHash<QString, qsizetype> distinctNames;
     for (const auto &value : rows) {
         const QJsonObject row = value.toObject();
         const int level = row.value(QStringLiteral("level")).toInt();
         const QString name = row.value(QStringLiteral("localized_name")).toString();
         const QString normalized = normalizedDutyName(name);
         const QString key = QString::number(level) + QLatin1Char('\n') + normalized;
-        if (level <= 0 || name.isEmpty() || normalized.isEmpty() || distinctNames.contains(key))
+        if (level <= 0 || name.isEmpty() || normalized.isEmpty())
             continue;
-        distinctNames.insert(key);
+        const auto existing = distinctNames.constFind(key);
+        if (existing != distinctNames.cend()) {
+            templates[existing.value()].unique = false;
+            continue;
+        }
+        distinctNames.insert(key, templates.size());
         templates.append({.level = level, .name = name, .normalizedName = normalized});
     }
     return templates;
@@ -153,19 +160,52 @@ int catalogueMaxLevel()
     return maxLevel;
 }
 
-QString matchedDutyName(const QString &ocrName, int level)
+// 只比较已核实的标题差异。近似搜索会丢弃标点并折叠大小写，不能据此免复核。
+QString equivalentSpelling(const QString &title)
+{
+    QString key;
+    key.reserve(title.size());
+    for (QChar c : title) {
+        if (c.isSpace())
+            continue;
+        if (c == u'別')
+            c = u'别';
+        if (c.unicode() >= 0xff01 && c.unicode() <= 0xff5e && !c.isLetterOrNumber())
+            c = QChar(c.unicode() - 0xfee0);
+        key.append(c);
+    }
+    return key;
+}
+
+struct DutyMatch {
+    QString name;
+    bool pending = false;
+};
+
+DutyMatch matchedDutyName(const QString &ocrName, int level)
 {
     const QString normalized = normalizedDutyName(ocrName);
     const auto chineseLetters = std::count_if(normalized.cbegin(), normalized.cend(), [](QChar character) {
         return character.script() == QChar::Script_Han;
     });
-    if (level <= 0 || normalized.size() < 6 || chineseLetters < 4)
+    if (level <= 0 || normalized.isEmpty())
         return {};
+    // 短标题也能逐字核实格式差异，只有猜测汉字误读时才需要足够长的标题。
+    const bool allowFuzzy = normalized.size() >= 6 && chineseLetters >= 4;
+    const QString spelling = equivalentSpelling(ocrName);
+    const DutyNameTemplate *equivalent = nullptr;
+    bool ambiguous = false;
     QString bestName;
     int bestDistance = std::numeric_limits<int>::max();
     int runnerUpDistance = std::numeric_limits<int>::max();
     for (const DutyNameTemplate &candidate : dutyNameTemplates()) {
         if (candidate.level != level || candidate.normalizedName.size() != normalized.size())
+            continue;
+        if (equivalentSpelling(candidate.name) == spelling) {
+            ambiguous |= equivalent != nullptr || !candidate.unique;
+            equivalent = &candidate;
+        }
+        if (!allowFuzzy)
             continue;
         int distance = 0;
         bool chineseOnlyErrors = true;
@@ -189,11 +229,13 @@ QString matchedDutyName(const QString &ocrName, int level)
             runnerUpDistance = distance;
         }
     }
+    if (equivalent && !ambiguous)
+        return {equivalent->name, false};
     // 最多替换两个中文误字。非零距离必须比次候选至少少两个误字；
     // 同等或接近的候选不自动预填，数字、字母和缺字也不靠目录补造。
     if (bestDistance > 2 || (bestDistance > 0 && runnerUpDistance - bestDistance < 2))
         return {};
-    return bestName;
+    return {bestName, bestName != ocrName};
 }
 
 bool isDeleteWord(const Word &word, int imageWidth)
@@ -455,16 +497,16 @@ QVariantMap candidateMap(const QImage &image, const Evidence &evidence, QStringL
 {
     const IconMatch icon = matchIcon(image, evidence.iconArea, evidence.textLeft, templates,
                                      evidence.measuredIconLeft);
-    const QString dutyCandidate = evidence.anchoredDutyTitle
-        ? matchedDutyName(evidence.duty, evidence.level) : QString();
-    const bool dutyPending = !dutyCandidate.isEmpty() && dutyCandidate != evidence.duty;
+    const DutyMatch duty = evidence.anchoredDutyTitle
+        ? matchedDutyName(evidence.duty, evidence.level) : DutyMatch{};
+    const bool dutyPending = duty.pending;
     addEvidenceWarnings(warnings, evidence, icon, dutyPending);
 
     const QRect &rect = evidence.rect;
     QVariantMap row;
-    row.insert(QStringLiteral("duty_name"), dutyPending ? dutyCandidate : evidence.duty);
+    row.insert(QStringLiteral("duty_name"), duty.name.isEmpty() ? evidence.duty : duty.name);
     row.insert(QStringLiteral("ocr_duty_name"), evidence.duty);
-    row.insert(QStringLiteral("duty_candidate_name"), dutyCandidate);
+    row.insert(QStringLiteral("duty_candidate_name"), duty.name);
     row.insert(QStringLiteral("duty_candidate_pending"), dutyPending);
     row.insert(QStringLiteral("duty_level"), evidence.level > 0 ? QVariant(evidence.level) : QVariant());
     row.insert(QStringLiteral("reflection_text"), evidence.body.join(QLatin1Char('\n')));
@@ -558,7 +600,8 @@ const QSet<int> &ScreenshotImportParser::eligibleJobs() const
 }
 
 QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByteArray &tsv,
-                                                const QString &sourceImagePath, QString *error, QString *invalidTsv)
+                                                const QString &sourceImagePath, QString *error, QString *invalidTsv,
+                                                screenshot::NoteReread *reread)
 {
     if (error)
         error->clear();
@@ -743,6 +786,7 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
         if (!surfaceFound && !header.detectedCard.isValid() && timeLine >= 0)
             rect.setBottom(std::min(upper, lines[timeLine].rect.bottom() + title.rect.height()));
         QStringList body;
+        QList<Word> noteLines;
         double confidenceTotal = 0;
         int confidenceWeight = 0;
         const int textLeft = header.left - std::max(2, title.rect.height() / 2);
@@ -777,6 +821,8 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
             const QString text = joinWords(retained);
             if (!text.isEmpty()) {
                 body.append(text);
+                if (reread && !hasDelete)
+                    noteLines.append(noteLine(retained, text));
                 deletionOverlaps |= hasDelete;
             }
         }
@@ -794,12 +840,17 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
         evidence.deletionOverlaps = deletionOverlaps;
         evidence.pagingOverlaps = pagingOverlaps;
         evidence.nearEdge = rect.bottom() >= image.height() - 1 || (surfaceFound && rect.top() == 0);
+        if (reread && !pagingOverlaps && !deletionOverlaps)
+            reread->add(image, rect, noteLines, body.join(u'\n'));
         candidates.append(candidateMap(image, evidence, warnings, *m_icons, sourceImagePath));
     }
     if (rows.isEmpty())
         return candidates;
-    for (const RowRecord &row : std::as_const(rows))
+    for (const RowRecord &row : std::as_const(rows)) {
+        if (reread && !row.pagingOverlaps && !row.deletionOverlaps)
+            reread->add(image, row.rect, row.noteLines, row.note.join(u'\n'));
         candidates.append(rowCandidate(image, row, *m_icons, sourceImagePath));
+    }
     // Web rows and any card found outside them, top to bottom.
     std::ranges::stable_sort(candidates, [](const QVariant &a, const QVariant &b) {
         return a.toMap().value(QStringLiteral("source_rect")).toMap().value(QStringLiteral("y")).toInt()

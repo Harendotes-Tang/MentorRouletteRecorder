@@ -1,4 +1,5 @@
 #include "ScreenshotRowLayout.h"
+#include "ScreenshotNoteReread.h"
 
 #include <QRegularExpression>
 
@@ -630,9 +631,8 @@ QList<Word> assignNoteLines(const QList<Word> &notes, RowRecord &row)
             previousLine = {};
             continue;
         }
-        QRect lineRect;
-        for (const Word &word : note)
-            lineRect = lineRect.united(word.rect);
+        row.noteLines.append(noteLine(note, text));
+        const QRect lineRect = row.noteLines.back().rect;
         if (!row.note.isEmpty() && isNoteAutoWrap(previousLine, lineRect, columnLeft, columnRight,
                                                  row.note.back(), text)) {
             row.note.back().append(text);
