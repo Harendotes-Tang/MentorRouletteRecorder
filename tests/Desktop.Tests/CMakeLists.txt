@@ -37,10 +37,14 @@ endfunction()
 # most of what a Debug build of the tests costs. CTest still registers, names and logs every
 # suite on its own (mr_desktop_suite_test).
 
-# mr_desktop_test_executable(<target> SUITES <Suite>... [LIBRARIES <lib>...] [DEFINITIONS <def>...])
+# mr_desktop_test_executable(<target> SUITES <Suite>... [MOC_HEADERS <header>...] [LIBRARIES <lib>...]
+#                            [DEFINITIONS <def>...])
+# MOC_HEADERS: support headers declaring a QObject test double that several suites of the executable
+# share. Such a class lives in namespace mrtest rather than an anonymous namespace, so that AUTOMOC
+# compiles its meta-object once for the whole executable.
 function(mr_desktop_test_executable target)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SUITES;LIBRARIES;DEFINITIONS")
-    set(sources support/DesktopTestMain.cpp support/DesktopTestRunner.h)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SUITES;MOC_HEADERS;LIBRARIES;DEFINITIONS")
+    set(sources support/DesktopTestMain.cpp support/DesktopTestRunner.h ${ARG_MOC_HEADERS})
     set(declarations "")
     set(entries "")
     foreach(suite IN LISTS ARG_SUITES)
@@ -294,6 +298,18 @@ endforeach()
 #   achievement read failed and 重试 (split from AchievementProgress).
 # OverlayCustomizePanel: the float's 自定义 panel lets go of the keyboard however it closes.
 # OverlayPluralText: the float's counted sentences pick their plural form from the count.
+# StatisticsOverlay: the float's window - customising and recovering empty content, form transitions and
+#   controls, tray recovery and the rendered evidence.
+# OverlayPreferences: its preferences - what persists, bounded values, saved geometry, the entry button's
+#   theme, unlocking the main window.
+# OverlayMiniBar: the mini bar - shared position, docking, tips, the pending row, still animations.
+# OverlayRunRows: the run rows - duty guide, pace bar, state marks, category icons, the plus and pending
+#   pills, the empty state and the category bar.
+# OverlayAttemptPeriods: shared snapshots, attempt counts, the period selector, loading and failure
+#   states and the range evidence.
+# DungeonComposition: the composition model, the catalogues and the classification.
+# DungeonStatisticsPage: the dungeon statistics page on shipping QML - widths, themes, top-N, zero
+#   placeholders, role and job rings, the joined-in-progress column, empty and failed reads.
 # StatisticsOverlay and OverlayCapture also run their native-window functions on the windows platform
 # (mr_desktop_native_test, below).
 # The float switches the real interface language in place, so the shipping catalogues are
@@ -301,17 +317,19 @@ endforeach()
 # LanguageManager cannot find the application's resource.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopStatisticsTests
-    SUITES StatsRowsModel StatisticsOverlay OverlayCapture StatisticsOverlayRange DungeonComposition DungeonChartDisplay AchievementProgress
+    SUITES StatsRowsModel StatisticsOverlay OverlayPreferences OverlayMiniBar OverlayRunRows OverlayAttemptPeriods OverlayCapture
+           StatisticsOverlayRange DungeonComposition DungeonStatisticsPage DungeonChartDisplay AchievementProgress
            DashboardLoadState CharacterProfiles OverlayDutyNotes OverlayCustomizePanel OverlayPluralText
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 mr_desktop_test_translations(MentorRecorderDesktopStatisticsTests
     LRELEASE_TARGET MentorRecorderStatisticsTestTranslations RESOURCE statistics_test_i18n FOLDER statistics-i18n
     LANGUAGES en ja zh_TW)
-foreach(suite IN ITEMS StatsRowsModel StatisticsOverlay OverlayCapture StatisticsOverlayRange AchievementProgress DashboardLoadState
+foreach(suite IN ITEMS StatsRowsModel StatisticsOverlay OverlayPreferences OverlayMiniBar OverlayRunRows OverlayAttemptPeriods
+                       OverlayCapture StatisticsOverlayRange AchievementProgress DashboardLoadState
                        CharacterProfiles OverlayDutyNotes OverlayCustomizePanel OverlayPluralText)
     mr_desktop_suite_test(MentorRecorderDesktopStatisticsTests ${suite})
 endforeach()
-foreach(suite IN ITEMS DungeonComposition DungeonChartDisplay)
+foreach(suite IN ITEMS DungeonComposition DungeonStatisticsPage DungeonChartDisplay)
     mr_desktop_suite_test(MentorRecorderDesktopStatisticsTests ${suite})
     set_tests_properties(MentorRecorder${suite} PROPERTIES ENVIRONMENT "${MR_DESKTOP_ISOLATED_ENVIRONMENT}")
 endforeach()
@@ -352,9 +370,18 @@ mr_desktop_suite_test(MentorRecorderDesktopImportTests ImportImageOrientation NO
 # reflection/ - 导随心得: the settings, the mock backend's SetRunReflection /
 # GetReflectionSummary and 有心得 filter, the controller's rules, the library and the share image.
 # The share image is checked in English and Japanese, so those catalogues are compiled in.
+# ReflectionShare: the share image's fonts, heading fit, export titles, retrying a partial failure, the
+#   long-text PNG, cancelling and failed writes.
+# ReflectionShareCard: the card as a picture - reference pictures, an empty mood, identity wrapping and
+#   readable names.
+# ReflectionShareDialog: the share dialog and its PNGs - sizes, batch and combined export, the scroll's
+#   materials and examples.
+# On Windows the three share suites run a second time on the bundled fonts alone.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopReflectionTests
-    SUITES Reflection ReflectionLibrary ReflectionDateOrdering ReflectionShare ReflectionShareOrder ReflectionDialogBinding ReflectionDialogMoodNote
+    SUITES Reflection ReflectionLibrary ReflectionDateOrdering ReflectionShare ReflectionShareCard ReflectionShareDialog ReflectionShareOrder
+           ReflectionDialogBinding ReflectionDialogMoodNote
+    MOC_HEADERS support/ShareThemeState.h
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 mr_desktop_test_translations(MentorRecorderDesktopReflectionTests
     LRELEASE_TARGET MentorRecorderShareTestTranslations RESOURCE reflection_share_test_i18n FOLDER share-i18n
@@ -362,15 +389,17 @@ mr_desktop_test_translations(MentorRecorderDesktopReflectionTests
 mr_desktop_suite_test(MentorRecorderDesktopReflectionTests Reflection NAME MentorRecorderReflections NO_LOG)
 mr_desktop_suite_test(MentorRecorderDesktopReflectionTests ReflectionDialogBinding)
 mr_desktop_suite_test(MentorRecorderDesktopReflectionTests ReflectionDialogMoodNote)
-foreach(suite IN ITEMS ReflectionLibrary ReflectionDateOrdering ReflectionShare ReflectionShareOrder)
+foreach(suite IN ITEMS ReflectionLibrary ReflectionDateOrdering ReflectionShare ReflectionShareCard ReflectionShareDialog ReflectionShareOrder)
     mr_desktop_suite_test(MentorRecorderDesktopReflectionTests ${suite})
     set_tests_properties(MentorRecorder${suite} PROPERTIES ENVIRONMENT "${MR_DESKTOP_ISOLATED_ENVIRONMENT}")
 endforeach()
 if(WIN32)
-    mr_desktop_suite_test(MentorRecorderDesktopReflectionTests ReflectionShare
-        NAME MentorRecorderReflectionShareBundledFonts)
-    set_tests_properties(MentorRecorderReflectionShareBundledFonts PROPERTIES
-        ENVIRONMENT "${MR_DESKTOP_ISOLATED_ENVIRONMENT};MR_REFLECTION_SHARE_BUNDLED_FONTS_ONLY=1")
+    foreach(suite IN ITEMS ReflectionShare ReflectionShareCard ReflectionShareDialog)
+        mr_desktop_suite_test(MentorRecorderDesktopReflectionTests ${suite}
+            NAME MentorRecorder${suite}BundledFonts)
+        set_tests_properties(MentorRecorder${suite}BundledFonts PROPERTIES
+            ENVIRONMENT "${MR_DESKTOP_ISOLATED_ENVIRONMENT};MR_REFLECTION_SHARE_BUNDLED_FONTS_ONLY=1")
+    endforeach()
 endif()
 
 # ---------------------------------------------------------------------------

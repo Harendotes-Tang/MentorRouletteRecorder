@@ -3,7 +3,7 @@
 // a count reads in the grammatical number it has. These are the problems the 1.10.0 English
 // video showed (2026-11-28): 提醒与宏's detail actions widening the pane past the dialog, its rail
 // and 插入 menu eliding, the overview's achievement title and its character question, 捕获诊断's
-// tool names, "1 records". The float's period tabs are StatisticsOverlayTests.
+// tool names, "1 records". The float's period tabs are OverlayAttemptPeriodsTests.
 //
 // The scene is the statistics float's (StatisticsSceneFixture.h), opened on Main.qml.
 

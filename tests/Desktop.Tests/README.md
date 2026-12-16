@@ -37,6 +37,10 @@
 新增套件时，把文件放进对应目录，把原来的 `int main(...)` 写成 `MR_DESKTOP_TEST_SUITE(<名称>)`
 （`support/DesktopTestRunner.h`），再在 `CMakeLists.txt` 中把套件名加入该目录测试程序的 `SUITES`，
 并用 `mr_desktop_suite_test` 登记 CTest 项。
+几个套件共用的辅助代码放进 `support/` 的头文件，写在匿名命名空间里。带 `Q_OBJECT` 的测试替身是例外：
+AUTOMOC 不处理只被包含的头文件，所以它单独放进以类名命名的 `support/<类名>.h`、写在命名空间 `mrtest` 里，
+并加入该测试程序的 `MOC_HEADERS`（`mr_desktop_test_executable`），元对象由此在整个测试程序中只编译一次
+（例如 `support/ShareThemeState.h`）。
 对桌面端程序本身截图的冒烟用例用 `mr_desktop_qml_test` 登记，它们由此统一获得 30 秒超时与 QML 告警检查；
 检查命令行拒绝参数的用例用 `mr_desktop_expect_exit` 登记。
 其余测试都在 offscreen 平台上运行；需要真实窗口（前台、焦点、托盘、截屏排除）的测试函数在那里会跳过，
