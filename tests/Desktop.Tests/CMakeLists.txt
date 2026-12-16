@@ -413,16 +413,40 @@ endforeach()
 
 # ---------------------------------------------------------------------------
 # import/ - record import, screenshot parsing and offline OCR.
-# ImportRecordsController and OfflineOcrEngine copy this executable to ocr/local-ai-ocr.exe and
-# start it as the OCR engine; DesktopTestMain.cpp sends that copy to the suite that started it.
+# ScreenshotImportBatch, ImportSource and OfflineOcrEngine copy this executable to ocr/local-ai-ocr.exe
+# and start it as the OCR engine; DesktopTestMain.cpp sends that copy to the suite that started it.
+# ImportRecordsController: the controller's preview rows, edits and revalidation, duty identity and
+#   category, the commit and its retries.
+# ImportSource: the import source's name (always Chinese), kind, time zone and location (local disks only).
+# ImportPagedPreview: previews answered page by page and batches near the Collector's re-check budget -
+#   whole batch or nothing, refusals before anything changes.
+# ImportBaselineDeduction: the import's 起始次数 question - when it is asked, its default by source kind,
+#   what the commit carries, the dialog's wait for an unread baseline and typing kept across the chips.
+# ScreenshotImportBatch: screenshot batches through the controller - append, evidence files, unreadable
+#   or empty images, the default region, the size budget, job review, the dialog's card numbers and
+#   pending-job filter.
+# ImportDialogInteraction: the production ImportRecordsDialog over a real controller - keyboard, IME and
+#   autocomplete, column mapping, pages, templates, entry-mode and region pickers, the batch after a commit.
+# ImportDialogMinimumSize: the production dialog at its minimum size, light and dark, step by step, and
+#   its pixel oracle.
+# ScreenshotImportParser: the parser on phone cards, and its batch limits.
+# ScreenshotWebRows: the parser on dlog web-page rows - columns, wrapped lines, icons, watermarks, rows cut
+#   at the edges.
+# ScreenshotWebRowDeleteMark: a web row's delete button - found by pixels or OCR word and kept out of the
+#   note, while a real cross or x in the note stays.
 # ImportImageOrientation exercises real EXIF-oriented image pixels in the production QML.
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopImportTests
-    SUITES ImportRecordsController ImportRecordsDialog RegionalImport ScreenshotImportParser OfflineOcrEngine JobIconClassifier ImportImageOrientation
-           ImportPreviewClient ScreenshotImportStaging ScreenshotMixedLayout ScreenshotNoteReread
+    SUITES ImportRecordsController ImportSource ImportPagedPreview ImportBaselineDeduction ScreenshotImportBatch
+           ImportDialogInteraction ImportDialogMinimumSize ImportRecordsDialog RegionalImport ScreenshotImportParser ScreenshotWebRows
+           ScreenshotWebRowDeleteMark OfflineOcrEngine JobIconClassifier ImportImageOrientation ImportPreviewClient
+           ScreenshotImportStaging ScreenshotMixedLayout ScreenshotNoteReread
+    MOC_HEADERS support/ImportThemeState.h
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
-foreach(suite IN ITEMS ImportRecordsController ImportRecordsDialog RegionalImport ScreenshotImportParser OfflineOcrEngine JobIconClassifier
-                       ImportPreviewClient ScreenshotImportStaging ScreenshotMixedLayout ScreenshotNoteReread)
+foreach(suite IN ITEMS ImportRecordsController ImportSource ImportPagedPreview ImportBaselineDeduction ScreenshotImportBatch
+                       ImportDialogInteraction ImportDialogMinimumSize ImportRecordsDialog RegionalImport ScreenshotImportParser
+                       ScreenshotWebRows ScreenshotWebRowDeleteMark OfflineOcrEngine JobIconClassifier ImportPreviewClient
+                       ScreenshotImportStaging ScreenshotMixedLayout ScreenshotNoteReread)
     mr_desktop_suite_test(MentorRecorderDesktopImportTests ${suite})
     set_tests_properties(MentorRecorder${suite} PROPERTIES ENVIRONMENT "${MR_DESKTOP_ISOLATED_ENVIRONMENT}")
 endforeach()
