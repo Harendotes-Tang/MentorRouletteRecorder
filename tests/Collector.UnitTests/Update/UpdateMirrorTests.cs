@@ -507,6 +507,37 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
     }
 
     [Fact]
+    public async Task CancellingWhileMirrorChecksumReturnsDoesNotOpenTheMirrorInstaller()
+    {
+        using var cancel = new CancellationTokenSource();
+        var github = new PausedInstaller(1024);
+        var sidecar = MirrorUri(InstallerFile + ".sha256");
+        // 让校验结果在取消回调内同步返回，早于关联令牌接收取消信号。
+        var checksum = new TaskCompletionSource<UpdateTransportResponse>();
+        var transport = new UpdateTransport().Publish(Published, Installer, body: github)
+            .On(sidecar, (_, _) => checksum.Task)
+            .On(MirrorUri(InstallerFile), Installer);
+        var transfer = new UpdateDownloadTransfer(Client(transport), new UpdateDownloadFiles(DataDirectory),
+            SlowLimits(), Published, _ => { }, _ => Task.FromResult<bool?>(null));
+        var download = transfer.RunAsync(cancel.Token);
+        try
+        {
+            await Poll.UntilAsync(() => transport.Requests.Contains(sidecar), "mirror checksum must be in flight");
+            using var reply = cancel.Token.Register(() => checksum.SetResult(
+                UpdateTransport.Body(sidecar, Encoding.ASCII.GetBytes(Sha(Installer)))));
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download.WaitAsync(Patience));
+            Assert.DoesNotContain(MirrorUri(InstallerFile), transport.Requests);
+            AssertNothingKept();
+        }
+        finally
+        {
+            await cancel.CancelAsync();
+            checksum.TrySetCanceled();
+        }
+    }
+
+    [Fact]
     public async Task MirrorRedirectCannotChangeRepositoryOrVersion()
     {
         var start = MirrorUri(InstallerFile);

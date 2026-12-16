@@ -169,7 +169,7 @@ internal sealed class UpdateDownloadTransfer
     {
         using var stopProbe = CancellationTokenSource.CreateLinkedTokenSource(overall);
         var primary = StoreResponseAsync(installer, expected, cancellation, overall, primaryIdle);
-        var probe = TryPrepareMirrorAsync(expected, installer.ContentLength!.Value, stopProbe.Token);
+        var probe = TryPrepareMirrorAsync(expected, installer.ContentLength!.Value, stopProbe.Token, cancellation);
         var switched = false;
         try
         {
@@ -202,15 +202,15 @@ internal sealed class UpdateDownloadTransfer
     }
 
     private async Task<UpdateInstallerResponse?> TryPrepareMirrorAsync(
-        string expected, long total, CancellationToken cancellation)
+        string expected, long total, CancellationToken cancellation, CancellationToken userCancellation)
     {
         try
         {
             var primaryRate = await WaitForSlowPrimaryAsync(cancellation).ConfigureAwait(false);
-            if (ReceivedBytes >= total) return null;
+            if (userCancellation.IsCancellationRequested || ReceivedBytes >= total) return null;
             var sampleStart = Stopwatch.GetTimestamp();
             var primaryBytes = ReceivedBytes;
-            var sample = await ProbeMirrorAsync(expected, total, cancellation).ConfigureAwait(false);
+            var sample = await ProbeMirrorAsync(expected, total, cancellation, userCancellation).ConfigureAwait(false);
             primaryRate = Math.Max(primaryRate, Rate(ReceivedBytes - primaryBytes, sampleStart, minimumSeconds: 1));
             if (sample is not { } mirror || !MirrorFinishesSooner(total, ReceivedBytes, primaryRate,
                     mirror.BytesPerSecond, mirror.SetupSeconds))
@@ -230,7 +230,7 @@ internal sealed class UpdateDownloadTransfer
             }
 
             var received = ReceivedBytes;
-            if (received >= total)
+            if (userCancellation.IsCancellationRequested || received >= total)
             {
                 MirrorOutcome = "not_switched_primary_ended";
                 return null;
@@ -251,7 +251,7 @@ internal sealed class UpdateDownloadTransfer
             reopen.CancelAfter(ProbeTimeout);
             var installer = await OpenAsync(UpdateSource.GitCode, cancellation, reopen.Token).ConfigureAwait(false);
             received = ReceivedBytes;
-            if (cancellation.IsCancellationRequested || received >= total)
+            if (userCancellation.IsCancellationRequested || cancellation.IsCancellationRequested || received >= total)
             {
                 MirrorOutcome = "not_switched_primary_ended";
             }
@@ -302,12 +302,14 @@ internal sealed class UpdateDownloadTransfer
         }
     }
 
-    private async Task<MirrorSample?> ProbeMirrorAsync(string expected, long total, CancellationToken cancellation)
+    private async Task<MirrorSample?> ProbeMirrorAsync(
+        string expected, long total, CancellationToken cancellation, CancellationToken userCancellation)
     {
         var start = Stopwatch.GetTimestamp();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         budget.CancelAfter(ProbeTimeout);
-        if (await ChecksumAsync(UpdateSource.GitCode, cancellation, budget.Token).ConfigureAwait(false) != expected)
+        if (await ChecksumAsync(UpdateSource.GitCode, cancellation, budget.Token).ConfigureAwait(false) != expected ||
+            userCancellation.IsCancellationRequested)
             return null;
 
         using var installer = await OpenAsync(UpdateSource.GitCode, cancellation, budget.Token).ConfigureAwait(false);
@@ -380,6 +382,8 @@ internal sealed class UpdateDownloadTransfer
 
     private async Task<UpdateInstallerResponse> OpenAsync(UpdateSource source, CancellationToken cancellation, CancellationToken idle)
     {
+        // CancelAsync 可能尚未把取消传到关联的超时令牌。发起安装包请求前直接检查调用方令牌。
+        cancellation.ThrowIfCancellationRequested();
         var installer = await _client.OpenInstallerAsync(_version, _limits.MaxBytes, source, idle).ConfigureAwait(false);
         if (installer.Result.Outcome == UpdateCheckOutcome.Ok)
         {

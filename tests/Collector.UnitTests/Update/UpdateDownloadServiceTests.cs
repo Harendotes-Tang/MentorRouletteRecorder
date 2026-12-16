@@ -54,6 +54,37 @@ public sealed class UpdateDownloadServiceTests : UpdateDownloadTestBase
         Assert.False(File.Exists(PartPath()), "the withdrawn download removes its own .part");
     }
 
+    [Fact]
+    public async Task CancelDuringChecksumStopsInstallerBeforeLinkedCallbacksRun()
+    {
+        using var cancel = new CancellationTokenSource();
+        using var resume = new ManualResetEventSlim();
+        var checksum = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = new UpdateTransport().Publish(Published, Installer, onChecksum: () => checksum.Task);
+        var client = new UpdateCheckClient(transport.Send, Patience, _ => null);
+        var transfer = new UpdateDownloadTransfer(client, new UpdateDownloadFiles(DataDirectory), Limits(),
+            Published, _ => { }, _ => Task.FromResult<bool?>(null));
+        var download = transfer.RunAsync(cancel.Token);
+        Assert.Equal(new[] { ChecksumUri(Published) }, transport.Requests);
+
+        // CancelAsync 先标记原令牌，再逆序运行回调。暂缓向超时令牌传播，模拟校验结果抢先返回。
+        using var delay = cancel.Token.Register(() => resume.Wait(Patience));
+        var cancellation = cancel.CancelAsync();
+        try
+        {
+            checksum.SetResult();
+            var error = await Record.ExceptionAsync(() => download.WaitAsync(Patience));
+            Assert.Equal(new[] { ChecksumUri(Published) }, transport.Requests);
+            Assert.IsAssignableFrom<OperationCanceledException>(error);
+            AssertNothingKept();
+        }
+        finally
+        {
+            resume.Set();
+            await cancellation;
+        }
+    }
+
     [Theory]
     [InlineData("disabled", Failure.Disabled)]
     [InlineData("region", Failure.NoUpdate)]
