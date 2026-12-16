@@ -44,9 +44,7 @@ public:
     /// unambiguous complete recorded name in the bundled languages may resolve
     /// the display category. Unknown/ambiguous names return 未知; no ID is stored.
     Q_INVOKABLE QString roleGroup(const QVariant &jobId, const QString &recordedName = QString()) const;
-    /// Palette token for the role group, resolved by Theme.token().
-    Q_INVOKABLE QString roleGroupToken(const QVariant &jobId) const;
-    /// Palette token for an arbitrary role-group name.
+    /// Palette token for a role-group name, resolved by Theme.token().
     Q_INVOKABLE static QString tokenForRoleGroup(const QString &group);
 
     /// Duty-category icon (四人迷宫 / 讨伐歼灭战 / ...), empty when unmapped.

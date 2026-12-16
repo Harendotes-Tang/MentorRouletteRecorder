@@ -248,6 +248,69 @@ public sealed class PipeDeferredResponseBoundsTests
     }
 
     /// <summary>
+    /// Review 2026-12-16 M4: 提醒与宏, a sentence to speak and 立即检查 are answered off the read loop as a whole, not only
+    /// past their first wait for the network: what each reads or writes before that - here the community switch, the
+    /// speech settings and the stored check - waits for a long hold of the database on a thread of its own, and the
+    /// status poll sent after them on the same connection is answered meanwhile. Each of them is answered once the hold
+    /// ends.
+    /// </summary>
+    [Fact]
+    public async Task RequestsAnsweredOffTheReadLoopDoNotHoldAStatusPollBehindTheirDatabaseWait()
+    {
+        using var fixture = new TestDatabase();
+        // Synchronous answers, so 立即检查 reaches its write at once; no kill switch, so the sentence reads its settings.
+        var updates = new UpdateCheckClient(
+            (uri, _) => Task.FromResult(new UpdateTransportResponse(503, uri, null, 0, new MemoryStream())), readEnvironment: _ => null);
+        var speech = new OnlineSpeechClient(
+            (_, _) => throw new InvalidOperationException("these tests never reach a speech service"), readEnvironment: _ => null);
+        using var host = OpenHost(fixture, updates, speech);
+        var community = new IpcRequest(Guid.NewGuid().ToString("D"), "DutyCommunity",
+            new JsonObject { ["action"] = "online", ["enabled"] = false });
+        var sentence = new IpcRequest(Guid.NewGuid().ToString("D"), "SynthesizeSpeech", new JsonObject { ["text"] = "匹配成功" });
+        var check = new IpcRequest(Guid.NewGuid().ToString("D"), "CheckUpdateNow", new JsonObject());
+        var status = new IpcRequest(Guid.NewGuid().ToString("D"), "GetStatus", new JsonObject());
+
+        var blocker = new DatabaseBlocker(host.Database);
+        await blocker.Entered.WaitAsync(TimeSpan.FromSeconds(90));
+        using var stream = new ScriptedPipePeer(community, sentence, check, status);
+        using var lifetime = new CancellationTokenSource();
+        // On a thread of its own: before the fix the read loop waited for the database on this test's thread.
+        var serving = Task.Run(() => new PipeConnection(stream, new MessageDispatcher(host)).ServeAsync(lifetime.Token));
+        try
+        {
+            try
+            {
+                var first = await stream.NextWrittenAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(90));
+                Assert.Equal(status.RequestId, first["request_id"]!.GetValue<string>());
+                Assert.True(first["ok"]!.GetValue<bool>() || first["error"]!["code"]!.GetValue<string>() == ErrorCodes.DbBusy,
+                    first.ToJsonString());
+                Assert.False(blocker.Finished);
+            }
+            finally
+            {
+                await blocker.DisposeAsync();
+            }
+
+            var answered = new List<string>();
+            for (var i = 0; i < 3; i++)
+            {
+                var reply = await stream.NextWrittenAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(90));
+                answered.Add(reply["request_id"]!.GetValue<string>());
+            }
+
+            Assert.Equal(
+                new[] { community.RequestId, sentence.RequestId, check.RequestId }.Order(StringComparer.Ordinal),
+                answered.Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            await lifetime.CancelAsync();
+            try { await serving.WaitAsync(TimeSpan.FromSeconds(30)); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    /// <summary>
     /// Audit 2026-12-02, G2-2: a region-move preview over a staged selection sent while the previous one still waits for
     /// the database (the dialog was closed and opened again) is refused as busy and retryable, instead of queueing
     /// behind it and counting toward the limit that closes the connection; the connection keeps answering, and the
@@ -347,10 +410,11 @@ public sealed class PipeDeferredResponseBoundsTests
         return (run, selection);
     }
 
-    private static CollectorHost OpenHost(TestDatabase fixture, UpdateCheckClient? updates = null) => CollectorHost.Open(
+    private static CollectorHost OpenHost(
+        TestDatabase fixture, UpdateCheckClient? updates = null, OnlineSpeechClient? speech = null) => CollectorHost.Open(
         Path.Combine(Path.GetDirectoryName(fixture.Path)!, "deferred-bounds.db"), fixture.Clock,
         capture: InertCapture.Services(),
-        speechClient: new OnlineSpeechClient((_, _) => throw new InvalidOperationException("these tests never reach a speech service")),
+        speechClient: speech ?? new OnlineSpeechClient((_, _) => throw new InvalidOperationException("these tests never reach a speech service")),
         updateCheckClient: updates ?? new UpdateCheckClient(
             (_, _) => throw new InvalidOperationException("these tests never reach a release host"), readEnvironment: _ => null));
 

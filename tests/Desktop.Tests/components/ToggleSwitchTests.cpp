@@ -295,6 +295,43 @@ private slots:
     }
     /// A module turned off in the float's 自定义 reads in quieter colours; nothing in its row is
     /// faded at rest (docs/ui-design.md §6.4: text at rest stays opaque).
+    // Review 2026-12-16 (R2 #4): Space and the arrows change the theme, the language or the
+    // scale on a segmented row or a slider that showed no focus at all.
+    void segmentsAndSlidersShowTheKeyboardFocus()
+    {
+        mrtest::QmlComponentScene scene;
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 420; height: 200; visible: true
+    Button { objectName: "before"; text: "Before"; focusPolicy: Qt.TabFocus }
+    SegmentedControl { objectName: "segments"; x: 20; y: 50; width: 200; currentValue: 1
+        options: [{ value: 1, label: "日" }, { value: 2, label: "周" }] }
+    SliderRow { objectName: "slider"; x: 20; y: 110; width: 360; label: "缩放"; from: 0; to: 10; value: 5 }
+})", QStringLiteral("/components/FocusRingProbe.qml")), qPrintable(scene.errors));
+        auto *window = scene.window();
+        QVERIFY(window);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *before = scene.root->findChild<QQuickItem *>(QStringLiteral("before"));
+        auto *segments = scene.root->findChild<QQuickItem *>(QStringLiteral("segments"));
+        auto *slider = scene.root->findChild<QQuickItem *>(QStringLiteral("slider"));
+        QVERIFY(before && segments && slider);
+        auto *segmentRing = mrtest::findVisualItem(segments, QStringLiteral("segmentFocusRing"));
+        auto *sliderRing = mrtest::findVisualItem(slider, QStringLiteral("sliderRowFocusRing"));
+        QVERIFY(segmentRing && sliderRing);
+        QVERIFY(!segmentRing->isVisible());
+        before->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(segmentRing->isVisible());
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(sliderRing->isVisible());
+        QVERIFY(!segmentRing->isVisible());
+    }
+
     void aTurnedOffFloatModuleIsQuieterNotFaded()
     {
         mrtest::QmlComponentScene scene;

@@ -143,8 +143,10 @@ public sealed class RepositoryTests
         live.Stop();
 
         Assert.Equal(ErrorCodes.DbBusy, liveFailure.Code);
+        // About one second nominally; under the five-second default it could not end before five. The bound sits between
+        // the two with room for a loaded machine, not a millisecond-scale margin over the budget (review R4, L-E3).
         Assert.True(
-            live.Elapsed < TimeSpan.FromSeconds(2),
+            live.Elapsed < TimeSpan.FromSeconds(3.5),
             "the live path must give up inside its own budget, not the connection default; took " + live.Elapsed);
 
         // Both budgets are handed back, so a manual mutation is still allowed to be patient.
@@ -366,6 +368,26 @@ public sealed class RepositoryTests
 
         Assert.Equal(value, Assert.IsType<long>(change.OldValue));
         Assert.Equal(value, RunFieldWriter.Apply(TestDatabase.Run(), change.Field, change.OldValue).DurationMs);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16: the diff records the region, but the writer had no branch for it, so a change set holding one
+    /// could not be written back (undo refuses region revisions before it gets there, and field protection never moved a
+    /// region, so nothing reached it yet). Every field the diff reports is one the writer restores.
+    /// </summary>
+    [Fact]
+    public void EveryFieldTheDiffReportsIsOneTheWriterRestores()
+    {
+        var before = TestDatabase.Run();
+        var after = before with { Region = before.Region == Region.Global ? Region.Tc : Region.Global, Note = "补录", ProfileId = 7 };
+        var changes = RunMutationRules.Diff(before, after);
+        Assert.Contains(changes, change => change.Field == RunAuditFields.Region);
+
+        var restored = changes.Aggregate(before, (run, change) => RunFieldWriter.Apply(run, change.Field, change.NewValue));
+        var undone = changes.Aggregate(after, (run, change) => RunFieldWriter.Apply(run, change.Field, change.OldValue));
+
+        Assert.Empty(RunMutationRules.Diff(restored, after));
+        Assert.Empty(RunMutationRules.Diff(undone, before));
     }
 
     [Fact]

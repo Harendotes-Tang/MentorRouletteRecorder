@@ -13,7 +13,9 @@ internal readonly record struct FirstPacketFrame(FirstPacketTuple Tuple, bool In
 {
     public bool Syn => (Flags & 2) != 0;
     public bool Origin => Syn && (Flags & 16) == 0;
-    public bool Closed => (Flags & 5) != 0;
+    public bool Fin => (Flags & 1) != 0;
+    public bool Reset => (Flags & 4) != 0;
+    public bool Closed => Fin || Reset;
 
     // Link numbers are the libpcap DLT values, not heuristics on the packet contents.
     internal static bool TryRead(ReadOnlySpan<byte> data, int link, uint localIP,

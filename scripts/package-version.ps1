@@ -281,14 +281,6 @@ function Find-PreviousReleaseCommit {
     foreach ($line in $History) {
         $fields = $line.Split("`t", 2)
         if ($fields.Count -ne 2 -or $fields[1] -cne "chore(release): $Version") { continue }
-        # 2026-12-16 确认两次候选均未分发。首个只在本机测试，第二个在完整验证中止。
-        # 继续查找后续同号提交。标签、两份已用版本清单和完整验证仍照常检查。
-        if ($Version -ceq '1.10.2-beta.1' -and $fields[0] -cin @(
-            'd71cf2f982f7ae197303b8635bdcac509b8fe7aa',
-            'b490450f09af3a225dc1b95827fda0740358f61e'
-        )) {
-            continue
-        }
         return $fields[0]
     }
     return $null
@@ -303,7 +295,7 @@ function Get-ReleaseCommitState {
           Subject        HEAD 的标题；
           ChangesSection HEAD 相对于它的第一个父提交写入或改动了 CHANGELOG.md 中 "## [<版本>]" 段落
                          （比较 Get-ChangelogSectionFingerprint；没有父提交时与空文件比较）；
-          EarlierCommit  HEAD 之前的历史中除已核实未分发的旧候选外，最早一个标题同为 "chore(release): <版本>" 的提交，没有时为 $null。
+          EarlierCommit  HEAD 之前的历史中最早一个标题同为 "chore(release): <版本>" 的提交，没有时为 $null。
         找不到 git 或任一命令失败时 Problem 说明原因，其余字段不可信。
         只看标题不够：空提交 6d080bca 只因标题是 "chore(release): 1.10.1-beta.3" 就被当作发布提交，而真正写入
         这一段落、并已打过验证包的发布提交 1cbf77ea 就在它之下（审计 2026-12-06 M-1）。

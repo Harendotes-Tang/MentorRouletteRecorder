@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CollectorRefusalTestSupport.h"
 #include "IBackend.h"
 
 #include <QPointer>
@@ -36,7 +37,7 @@ public:
             if (reject)
                 reply->fail(QStringLiteral("ERR_TEST"), QStringLiteral("refused"));
             else
-                reply->succeed(answer);
+                answerUnmodelled(reply, type, answer);
         }
         return reply;
     }

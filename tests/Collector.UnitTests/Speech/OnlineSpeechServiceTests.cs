@@ -9,8 +9,8 @@ using Microsoft.Data.Sqlite;
 namespace MentorRecorder.Collector.UnitTests;
 
 /// <summary>
-/// The audio cache, the DPAPI key store and the service in front of the client: settings round trips,
-/// key binding, the order of the checks, the one-at-a-time slot and what reaches the log.
+/// The DPAPI key store and the service in front of the client: settings round trips, key binding, the order of the
+/// checks, the one-at-a-time slot and what reaches the log. The audio cache has <see cref="SpeechCacheTests"/>.
 /// </summary>
 public sealed class OnlineSpeechServiceTests : IDisposable
 {
@@ -53,11 +53,8 @@ public sealed class OnlineSpeechServiceTests : IDisposable
     [Fact]
     public void DpapiRoundTripsForTheCurrentUserAndRefusesATamperedBlob()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return; // DPAPI exists only on Windows; the Collector targets nothing else.
-        }
-
+        // No early return off Windows: the test project targets net8.0-windows only, as the Collector does, and a
+        // guard that could return would pass with nothing checked (review R4, L-F4).
         var secret = Encoding.UTF8.GetBytes("dpapi-round-trip-" + Guid.NewGuid().ToString("N"));
         var blob = DpapiProtector.Instance.Protect(secret);
 
@@ -110,120 +107,6 @@ public sealed class OnlineSpeechServiceTests : IDisposable
         var store = new SpeechKeyStore(_directory, new BrokenProtector());
         File.WriteAllBytes(store.FilePath, new byte[] { 9 });
         Assert.Null(store.Read("azure:x"));
-    }
-
-    // ----------------------------------------------------------------------- cache
-
-    [Fact]
-    public void CacheKeyTracksTheActiveSynthesisTargetAndAudibleInputs()
-    {
-        var config = SpeechFixtures.Azure();
-        var key = SpeechCache.KeyFor(config, 100, Text);
-        Assert.Equal(64, key.Length);
-        Assert.All(key, ch => Assert.True(char.IsAsciiHexDigitLower(ch)));
-        Assert.Equal(key, SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, Text));
-        Assert.Equal(key, SpeechCache.KeyFor(config with { OpenAiModel = "unused" }, 100, Text));
-        Assert.NotEqual(key, SpeechCache.KeyFor(config with { AzureRegion = "westus" }, 100, Text));
-        Assert.NotEqual(key, SpeechCache.KeyFor(config with { Voice = "another-voice" }, 100, Text));
-        Assert.NotEqual(key, SpeechCache.KeyFor(config, 101, Text));
-        Assert.NotEqual(key, SpeechCache.KeyFor(config, 100, Text + "。"));
-
-        var openAi = SpeechFixtures.OpenAi();
-        var openAiKey = SpeechCache.KeyFor(openAi, 100, Text);
-        Assert.NotEqual(key, openAiKey);
-        Assert.NotEqual(openAiKey, SpeechCache.KeyFor(openAi with { OpenAiModel = "another-model" }, 100, Text));
-        Assert.NotEqual(openAiKey, SpeechCache.KeyFor(SpeechFixtures.OpenAi("https://speech.example.com/v2"), 100, Text));
-    }
-
-    [Fact]
-    public void AStoredFileIsFoundWrittenWholeAndInsideTheCacheFolder()
-    {
-        var cache = new SpeechCache(_directory, _database.Clock);
-        var key = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "t");
-        Assert.Null(cache.TryGet(key));
-
-        var path = cache.Store(key, WaveFile.Silence());
-        Assert.Equal(Path.Combine(_directory, "tts-cache", key + ".wav"), path);
-        Assert.Equal(WaveFile.Silence(), File.ReadAllBytes(path));
-        Assert.Equal(path, cache.TryGet(key));
-        Assert.True(cache.Contains(path));
-        Assert.Empty(Directory.GetFiles(cache.Directory, "*.tmp"));
-
-        Assert.False(cache.Contains(Path.Combine(_directory, key + ".wav")));
-        Assert.False(cache.Contains(Path.Combine(cache.Directory, "..", key + ".wav")));
-        Assert.False(cache.Contains(Path.Combine(cache.Directory, "notes.wav")));
-        Assert.False(cache.Contains(Path.Combine(cache.Directory, key + ".exe")));
-        Assert.Throws<ArgumentException>(() => cache.PathFor("..\\x"));
-        Assert.Throws<ArgumentException>(() => cache.PathFor(key.ToUpperInvariant()));
-    }
-
-    [Fact]
-    public void ADamagedCachedFileIsAMissAndIsRemoved()
-    {
-        var cache = new SpeechCache(_directory, _database.Clock);
-        var key = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "t");
-        var path = cache.Store(key, WaveFile.Silence());
-        File.WriteAllBytes(path, Encoding.UTF8.GetBytes(new string('x', 100)));
-
-        Assert.Null(cache.TryGet(key));
-        Assert.False(File.Exists(path));
-    }
-
-    [Theory]
-    [InlineData(44, -1)] // header survives, samples are missing
-    [InlineData(50, -1)] // partially truncated audio
-    [InlineData(60, 16)] // invalid fmt chunk size
-    [InlineData(60, 32)] // invalid block alignment
-    [InlineData(60, 40)] // incorrect data length
-    public void ACorruptCanonicalWaveIsRemovedAndCanBeReplaced(int keepBytes, int corruptOffset)
-    {
-        var cache = new SpeechCache(_directory, _database.Clock);
-        var key = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "t");
-        var audio = WaveFile.Silence(frames: 8);
-        var path = cache.Store(key, audio);
-        var damaged = audio[..keepBytes];
-        if (corruptOffset >= 0) damaged[corruptOffset] ^= 1;
-        File.WriteAllBytes(path, damaged);
-
-        Assert.Null(cache.TryGet(key));
-        Assert.False(File.Exists(path));
-        cache.Store(key, audio);
-        Assert.Equal(path, cache.TryGet(key));
-    }
-
-    [Fact]
-    public void TheLeastRecentlyUsedFilesGoFirstOnceTheCapIsPassed()
-    {
-        var clock = _database.Clock;
-        var audio = WaveFile.Silence(frames: 478); // 1000 bytes
-        Assert.Equal(1000, audio.Length);
-        var cache = new SpeechCache(_directory, clock, maxBytes: 2500);
-        var first = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "1");
-        var second = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "2");
-        var third = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "3");
-
-        cache.Store(first, audio);
-        clock.UtcNow = clock.UtcNow.AddMinutes(1);
-        cache.Store(second, audio);
-        clock.UtcNow = clock.UtcNow.AddMinutes(1);
-        Assert.NotNull(cache.TryGet(first)); // first is now the most recently used
-        clock.UtcNow = clock.UtcNow.AddMinutes(1);
-        cache.Store(third, audio);
-
-        Assert.NotNull(cache.TryGet(first));
-        Assert.Null(cache.TryGet(second));
-        Assert.NotNull(cache.TryGet(third));
-        Assert.Equal(2000, cache.SizeBytes());
-        Assert.Equal(20L * 1024 * 1024, SpeechCache.DefaultMaxBytes);
-    }
-
-    [Fact]
-    public void TheFileJustWrittenSurvivesEvenAboveTheCap()
-    {
-        var cache = new SpeechCache(_directory, _database.Clock, maxBytes: 10);
-        var key = SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, "big");
-        var path = cache.Store(key, WaveFile.Silence());
-        Assert.True(File.Exists(path));
     }
 
     // -------------------------------------------------------------------- settings
@@ -780,10 +663,15 @@ public sealed class OnlineSpeechServiceTests : IDisposable
         var holder = service.SynthesizeAsync(new SpeechRequest(Text, 100, true), default);
         await Poll.UntilAsync(() => transport.Requests.Count == 1, "timed out waiting for the fake transport");
 
+        // It waits for the slot - one request's budget, 200 ms here - and no longer: not the holder's whole request,
+        // which never ends by itself (review R4, L-F3).
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var waited = await Assert.ThrowsAsync<CollectorException>(() =>
-            service.SynthesizeAsync(new SpeechRequest(Text + "b", 100, true), default));
+            service.SynthesizeAsync(new SpeechRequest(Text + "b", 100, true), default).WaitAsync(TimeSpan.FromSeconds(10)));
+        clock.Stop();
         Assert.Equal(ErrorCodes.SpeechTimeout, waited.Code);
         Assert.Equal("QUEUE_WAIT", waited.Details!["reason"]);
+        Assert.InRange(clock.Elapsed, TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(3));
 
         release.SetResult();
         try
@@ -855,9 +743,13 @@ public sealed class OnlineSpeechServiceTests : IDisposable
                 });
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             Assert.True(secondStarted.Wait(TimeSpan.FromSeconds(10)));
-            // Give the competing call a chance to finish while encryption is paused. With
-            // serialized updates it waits; without them its newer snapshot gets overwritten.
-            await Task.WhenAny(second, Task.Delay(TimeSpan.FromMilliseconds(500)));
+            // The competing call either waits its turn behind the paused one - serialised, it waits for the database
+            // gate the first holds - or, unserialised, runs to its end and has its newer snapshot overwritten. Wait for
+            // whichever happens, instead of half a second of wall time (review R4, M13).
+            var database = _database.Database;
+            await Poll.UntilAsync(() => database.GateWaiters > 0 || second.IsCompleted,
+                "the second update neither waited nor finished");
+            Assert.False(second.IsCompleted, "the second update ran while the first was still being written");
         }
         finally
         {
@@ -872,6 +764,51 @@ public sealed class OnlineSpeechServiceTests : IDisposable
         Assert.Equal(!changeTarget, settings.HasKey);
         Assert.Equal(changeTarget ? null : "replacement-key",
             keys.Read(OnlineSpeechClient.KeyBinding(settings.Config)));
+    }
+
+    /// <summary>
+    /// Review 2026-12-16 M4: nothing waits for the database while holding the lock the settings and the key share. A
+    /// sentence whose settings read waits out a long hold of the database must not hold 读取语音设置 behind it on a pipe's
+    /// read loop, which waits only briefly for the database (SqliteDatabase.BoundGateWaits): that read is refused,
+    /// retryable, after its short wait instead of waiting out the hold.
+    /// </summary>
+    [Fact]
+    public async Task ASettingsReadOnTheReadLoopIsNotHeldBehindASentenceWaitingForTheDatabase()
+    {
+        using var service = Service(new FakeSpeechTransport());
+        var database = _database.Database;
+        var blocker = new DatabaseBlocker(database);
+        await blocker.Entered.WaitAsync(TimeSpan.FromSeconds(10));
+        Task<SpeechSynthesis> sentence;
+        Task<SpeechSettingsView> read;
+        try
+        {
+            // The sentence's wait is announced only so the test can see it begin; it changes nothing else here.
+            sentence = Task.Run(() =>
+            {
+                using var visible = database.AnnounceLiveCaptureWaits();
+                return service.SynthesizeAsync(new SpeechRequest(Text, 100, Test: false), CancellationToken.None);
+            });
+            await Poll.UntilAsync(() => database.IsLiveCaptureWaiting, "the sentence never waited for the database");
+
+            read = Task.Run(() =>
+            {
+                using var bounded = database.BoundGateWaits();
+                return service.GetSettings();
+            });
+            await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(10)));
+            Assert.True(read.IsCompleted, "the settings read waited out the hold behind the sentence");
+        }
+        finally
+        {
+            await blocker.DisposeAsync();
+        }
+
+        var refusal = await Assert.ThrowsAsync<CollectorException>(() => read);
+        Assert.Equal(ErrorCodes.DbBusy, refusal.Code);
+        Assert.True(refusal.Retryable);
+        var notConfigured = await Assert.ThrowsAsync<CollectorException>(() => sentence.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(ErrorCodes.SpeechNotConfigured, notConfigured.Code);
     }
 
     private sealed class PausingProtector : ISecretProtector, IDisposable

@@ -48,6 +48,9 @@ FOLDERS_EARLIER_PACKAGES_SHIPPED = {
     "platforminputcontexts", "platforms", "protocol-profiles", "qml", "qmltooling", "styles",
     "texttospeech", "tls", "vectorimageformats",
 }
+# Folders the application itself creates directly in {app} at run time (note-images aside): an
+# upgrade or reinstall finds them in place, so they must be known names, and uninstalling removes them.
+FOLDERS_THE_APPLICATION_CREATES = {"oodle-elevated"}
 
 
 def installer_text():
@@ -303,6 +306,28 @@ class UnknownTopLevelFolderTests(unittest.TestCase):
                 with self.subTest(package=package.name, folder=folder.name):
                     self.assertTrue(known_like_setup(self.code, folder.name))
 
+    def test_folders_the_application_creates_are_known_and_removed_on_uninstall(self):
+        # H3 (review 2026-12-16): an elevated Collector creates oodle-elevated\ in {app}
+        # (ElevatedOodleArea.DirectoryName, docs/privacy-boundary.md section 4.3). Unknown to Setup,
+        # it stopped every later upgrade and reinstall after one elevated capture, and only an
+        # administrator could delete it; the uninstaller left it, with a copy of the game program
+        # inside when the Collector had ended unexpectedly.
+        source = (REPO / "src/Collector/Capture/ElevatedOodleArea.cs").read_text(encoding="utf-8-sig")
+        declared = re.search(r'const string DirectoryName = "([^"]+)";', source)
+        self.assertIsNotNone(declared, "ElevatedOodleArea.DirectoryName not found")
+        self.assertIn(declared.group(1).lower(), FOLDERS_THE_APPLICATION_CREATES)
+        uninstall_deleted = {
+            fields.get("name", "").lower() for fields in (
+                {key.lower(): value.strip().strip('"')
+                 for key, value in re.findall(r"(\w+):\s*(\"[^\"]*\"|[^;]+)", line)}
+                for line in installer_sections().get("uninstalldelete", []))
+            if fields.get("type", "").lower() == "filesandordirs"}
+        for folder in sorted(FOLDERS_THE_APPLICATION_CREATES):
+            with self.subTest(folder=folder):
+                self.assertTrue(known_like_setup(self.code, folder))
+                self.assertIn(folder, install_delete_folders())
+                self.assertIn("{app}\\" + folder, uninstall_deleted)
+
     def test_folders_qt_would_load_from_are_refused_and_known_ones_pass(self):
         # The two vectors of M-1: {app}\QtQuick\qmldir (QML import path) and a Qt plugin folder
         # the package does not ship (Qt's library paths include the application folder).
@@ -521,7 +546,8 @@ class UpgradeTransactionTests(unittest.TestCase):
         self.assertIn("GetNamedSecurityInfoW", setup_only)
         uninstall_calls = "".join(routine(self.code, name) for name in (
             "RemoveRetiredBackupOnUninstall", "IsMarkedRetiredBackup", "IsReparsePoint", "UninstallDaclOf",
-            "IsSameDacl", "DaclWithoutAutoInheritFlags", "DeleteRetiredBackup", "MarkUpgradeBackupRetired"))
+            "IsSameDacl", "DaclWithoutAutoInheritFlags", "DeleteRetiredBackup", "MarkUpgradeBackupRetired",
+            "IsRemovableUserDataDir", "HasReparsePointOnPath", "IsSameOrInside", "FinalPathOf"))
         for name in sorted(setup_only | {"DaclOf", "ApplyDacl", "IsRegisteredInstallDir"}):
             with self.subTest(function=name):
                 self.assertNotRegex(uninstall_calls, rf"\b{name}\(")

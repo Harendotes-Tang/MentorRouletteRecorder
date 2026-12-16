@@ -931,8 +931,19 @@ public sealed class CalibrationPipelineTests : IDisposable
         Assert.Equal(ProfileStatus.UnsupportedBuild, pipeline.Current.Status);
         Assert.False(Directory.Exists(_localRoot.Path) && Directory.EnumerateFiles(_localRoot.Path, "*.json", SearchOption.AllDirectories).Any());
 
-        // The rejected pop opcode is not proposed again for this session's evidence.
-        Assert.NotEqual(CalibrationState.Ready, pipeline.CalibrationStatus().State);
+        // The rejected pop is not proposed again for this session's evidence: after another duty matched the very same
+        // way, the draft has no popup line - the queue request may stand in for the match, the rejected reply state may
+        // not (R4 L-D2: "not Ready" asserted right after the verdict, with nothing fed in between, could not fail).
+        Feed(pipeline, sessionId, CalibrationObserverTests.QueueAndPop(300_000, 2, 360_000)
+            .Concat(CalibrationObserverTests.Noise(361_000, 364_000))
+            .Concat(CalibrationObserverTests.Cluster(365_000, 1039))
+            .Concat(CalibrationObserverTests.Noise(370_000, 450_000))
+            .Concat(CalibrationObserverTests.Cluster(455_000, 5000))
+            .Concat(CalibrationObserverTests.Noise(460_000, 480_000)));
+        var again = pipeline.CalibrationStatus();
+        Assert.Equal(5, again.Progress?.ZoneClusters);
+        Assert.Contains(again.Events, item => item.Kind == "finder_request" && item.TMs == 300_000);
+        Assert.DoesNotContain(again.Events, item => item.Kind == "pop");
     }
 
     [Fact]

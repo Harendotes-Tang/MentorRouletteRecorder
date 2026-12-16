@@ -30,7 +30,8 @@ namespace MentorRecorder.Collector.Capture;
 /// (<see cref="IdentityProbeKey"/>), cut to <see cref="IdLength"/> hexadecimal characters. A 32-bit
 /// actor hashed without a key could be recovered by trying every value; with the key, the file
 /// says only whether two observations on this machine were the same. No identifier, no name and no
-/// payload byte is written, and the lines are bounded by <see cref="MaxLines"/>.
+/// payload byte is written, and the lines are bounded by the cap the probe is created with
+/// (<see cref="DefaultMaxLines"/> unless the caller chooses another).
 ///
 /// Not thread-safe: the trace sink calls it under its own lock.
 /// </summary>
@@ -344,7 +345,9 @@ public sealed partial class CaptureIdentityProbe
 
 /// <summary>
 /// The key the identity probe digests with: thirty-two random bytes created on first use and kept
-/// in the managed data root, never written to a trace, a log or a diagnostics export.
+/// beside an explicit <c>--db</c>, otherwise in the managed data root
+/// (<see cref="Storage.DatabasePaths.ResolveIdentityProbeKey"/>), never written to a trace, a log or a
+/// diagnostics export.
 ///
 /// It is what makes two traces from this machine comparable and a trace from this machine
 /// meaningless anywhere else. The file holds the key encrypted for the current Windows user
@@ -415,7 +418,17 @@ public static class IdentityProbeKey
         {
             try
             {
-                blob = File.ReadAllBytes(full);
+                using var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
+                // Sized before it is read: a file far larger than a key is not one. Read whole first, it cost its
+                // size in memory, and one that could not be read whole passed for a key not readable yet
+                // (review 2026-12-16).
+                if (stream.Length is 0 or > MaxFileBytes)
+                {
+                    throw new InvalidDataException("identity probe key file has an unexpected size");
+                }
+
+                blob = new byte[stream.Length];
+                stream.ReadExactly(blob);
                 break;
             }
             catch (IOException) when (attempt < ReadAttempts)
@@ -423,11 +436,6 @@ public static class IdentityProbeKey
                 // Briefly held by a virus scanner or by the trace that just published it.
                 Thread.Sleep(50 * attempt);
             }
-        }
-
-        if (blob.Length is 0 or > MaxFileBytes)
-        {
-            throw new InvalidDataException("identity probe key file has an unexpected size");
         }
 
         byte[] key;

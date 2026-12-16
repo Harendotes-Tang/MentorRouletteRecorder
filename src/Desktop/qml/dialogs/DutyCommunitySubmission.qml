@@ -48,8 +48,13 @@ ColumnLayout {
         ? Array.from(new Set(selected.map(row => "@" + row.content.author.login))).join(qsTr("、")) : ""
     readonly property bool mixedWithdrawalAuthors: withdrawing
         && new Set(selected.map(row => row.content.author.id)).size > 1
+    // Decided by the entries that are sent: one left out after a refusal, refused before sending
+    // or withdrawn does not hold the rest to CC-BY-SA (review 2026-12-16). An unchanged twin still
+    // counts: it is unchanged only under CC-BY-SA.
     readonly property bool requiresShareAlike: selected.some(row => !sameText[row.content.id] && row.upstream
-        && row.upstream.id !== row.content.id && row.upstream.license === "CC-BY-SA-4.0")
+        && row.upstream.id !== row.content.id && row.upstream.license === "CC-BY-SA-4.0"
+        && !excluded[row.content.id] && !(published[row.content.id] && published[row.content.id].status === "withdrawn")
+        && !problemOf(row, attributedDraft(row)))
     readonly property var licenseChoices: requiresShareAlike ? store.licenseOptions.filter(option => option.value === "CC-BY-SA-4.0")
                                                              : store.licenseOptions
     readonly property string licenseCode: license.currentValue || (licenseChoices.length ? licenseChoices[0].value : "")
@@ -251,7 +256,7 @@ ColumnLayout {
             if (result.status !== "saved") { store.report(result); return }
             store.loadLocalThen(() => {
                 if (generation !== submissionGeneration || !visible) return
-                start(store.batch(selected.map(entry => entry.content.id)))
+                start(store.batch(pane.keptIds()))
             })
         })
     }
@@ -265,9 +270,15 @@ ColumnLayout {
             if (result.status !== "saved") { store.report(result); return }
             store.loadLocalThen(() => {
                 if (generation !== submissionGeneration || !visible) return
-                start(store.batch(selected.map(entry => entry.content.id === row.content.id ? id : entry.content.id)))
+                start(store.batch(pane.keptIds().map(entry => entry === row.content.id ? id : entry)))
             })
         })
+    }
+
+    /// The selection a restart keeps: without the entries the player left out after a refusal,
+    /// which start() would otherwise bring back unmarked (review 2026-12-16).
+    function keptIds() {
+        return selected.map(entry => entry.content.id).filter(id => !excluded[id])
     }
 
     /// Leaves the entries the Collector refused out of this submission; the rest stays as chosen.
@@ -349,9 +360,14 @@ ColumnLayout {
             if (result.status === "submitted") {
                 store.issueText = String(result.issue)
                 store.issueState = ""
-                if (!current) return
+                // Created on GitHub: emptied and said even when the library was refreshed, the
+                // connection came back or the account changed meanwhile. Left on the form, a second
+                // click opened a second Issue (review 2026-12-16). The form closes unless the pane
+                // has moved on to another submission.
                 store.basket = []
-                finished()
+                store.report(result)
+                if (submission === submissionGeneration) finished()
+                return
             } else if (result.status === "prepared") {
                 if (!current) return
                 if (!service.copy(result.body)) { store.note = store.statusText("copy_failed"); return }

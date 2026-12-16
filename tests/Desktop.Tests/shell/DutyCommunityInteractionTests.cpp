@@ -75,6 +75,34 @@ QString svgOf(const QQuickItem *image)
     return QUrl::fromPercentEncoding(source.mid(source.indexOf(QLatin1Char(',')) + 1).toUtf8());
 }
 
+/// The title of the local row of \a id the dialog holds.
+QString titleOf(QObject *dialog, const QString &id)
+{
+    return qmlMap(localRow(dialog, id).value(QStringLiteral("content"))).value(QStringLiteral("title")).toString();
+}
+
+// Every save derives the title again, also with the body as it was: a title an older version let
+// its author write is not kept (audit 2026-12-06, R2b-2). A body that leaves no title, nothing
+// but zero-width characters, is an empty body and is not sent (R2b-5).
+void verifyEverySaveDerivesTheReminderTitle(const Scene &scene, QObject *dialog)
+{
+    const auto s = [](const char *text) { return QString::fromUtf8(text); };
+    const QString older = QStringLiteral("00000000-0000-4000-8000-000000000004");
+    QCOMPARE(titleOf(dialog, older), s("中途加入先问进度"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, localRow(dialog, older))));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorBody"), true));
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
+    QTRY_COMPARE(titleOf(dialog, older), s("先问现在打到哪里、有没有需要说明的机制，再开怪"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, localRow(dialog, older))));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorBody"), true));
+    scene.item(QStringLiteral("dutyCommunityEditorBody"), true)->setProperty(
+        "text", QString(QChar(0x200B)) + QLatin1Char('\n') + QChar(0x2060));
+    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
+    QCOMPARE(dialog->property("mode").toString(), QStringLiteral("edit"));
+    QCOMPARE(scene.item(QStringLiteral("dutyCommunityEditorBodyProblem"), true)->property("text").toString(), s("请填写正文"));
+    dialog->setProperty("mode", QStringLiteral("view"));
+}
+
 class DutyCommunityInteractionTests : public QObject
 {
     Q_OBJECT
@@ -449,7 +477,7 @@ void DutyCommunityInteractionTests::favoriteStarIsLucideAndFilledWhenChosen()
         QList<QQuickItem *> found;
         collectVisible(scene.mainWindow()->contentItem(), QStringLiteral("dutyCommunityRowStar"), found);
         int n = 0;
-        for (QQuickItem *star : std::as_const(found)) {
+        for (const QQuickItem *star : std::as_const(found)) {
             const QString svg = svgOf(star);
             n += svg.contains(QStringLiteral("M11.525 2.295")) && svg.contains(QStringLiteral("fill=\"none\"")) != filled;
         }
@@ -754,33 +782,16 @@ void DutyCommunityInteractionTests::aReminderIsNamedByItsTextAndFoldsUnderItsDut
 
     // A tab or a zero-width space in the first sentence stays out of the title, which the
     // Collector would refuse there.
-    const auto titleOf = [&](const QString &id) {
-        return qmlMap(localRow(dialog, id).value(QStringLiteral("content"))).value(QStringLiteral("title")).toString();
-    };
     QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, localRow(dialog, reminderId))));
     QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorBody"), true));
     scene.item(QStringLiteral("dutyCommunityEditorBody"), true)->setProperty(
         "text", s("注意\t\t分摊") + QChar(0x200B) + s("就好。第二句"));
     QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QTRY_COMPARE(titleOf(reminderId), s("注意 分摊就好"));
+    QTRY_COMPARE(titleOf(dialog, reminderId), s("注意 分摊就好"));
 
-    // Every save derives the title again, also with the body as it was: a title an older version let
-    // its author write is not kept (audit 2026-12-06, R2b-2). A body that leaves no title, nothing
-    // but zero-width characters, is an empty body and is not sent (R2b-5).
-    const QString older = QStringLiteral("00000000-0000-4000-8000-000000000004");
-    QCOMPARE(titleOf(older), s("中途加入先问进度"));
-    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, localRow(dialog, older))));
-    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorBody"), true));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QTRY_COMPARE(titleOf(older), s("先问现在打到哪里、有没有需要说明的机制，再开怪"));
-    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, localRow(dialog, older))));
-    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorBody"), true));
-    scene.item(QStringLiteral("dutyCommunityEditorBody"), true)->setProperty(
-        "text", QString(QChar(0x200B)) + QLatin1Char('\n') + QChar(0x2060));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QCOMPARE(dialog->property("mode").toString(), QStringLiteral("edit"));
-    QCOMPARE(scene.item(QStringLiteral("dutyCommunityEditorBodyProblem"), true)->property("text").toString(), s("请填写正文"));
-    dialog->setProperty("mode", QStringLiteral("view"));
+    verifyEverySaveDerivesTheReminderTitle(scene, dialog);
+    if (QTest::currentTestFailed())
+        return;
 
     // スタン is the status, スタンス (a tank stance) is not.
     QVariant marked;

@@ -1,5 +1,6 @@
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Statistics;
+using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.UnitTests;
@@ -10,7 +11,10 @@ namespace MentorRecorder.Collector.UnitTests;
 /// Two properties are pinned: the window is complete regardless of how many runs exist, and
 /// empty periods are present rather than skipped. A series paged out of <c>QueryRuns</c>
 /// satisfies neither, because it stops counting past one page.
+///
+/// In the display-time-zone collection: the boundary case sets the process-wide display zone.
 /// </summary>
+[Collection(DisplayTimeZoneCollection.Name)]
 public sealed class StatisticsTrendTests
 {
     [Fact]
@@ -50,16 +54,17 @@ public sealed class StatisticsTrendTests
         }
 
         // The window ends on the bucket that contains "now", never on a future one.
-        Assert.Equal(DateTimeOffset.UtcNow.UtcDateTime.Date, buckets[^1].StartUtc.UtcDateTime.Date);
+        Assert.Equal(fixture.Clock.UtcNow.UtcDateTime.Date, buckets[^1].StartUtc.UtcDateTime.Date);
     }
 
     [Fact]
     public void CountsCompletedRunsIntoTheUtcDayOfTheirMatch()
     {
         using var fixture = new TestDatabase();
-        // Anchored at noon UTC, not at "now": a run two hours before 01:19 UTC would belong to
+        // Anchored at noon UTC, not at the fixture's 01:02 UTC: a run two hours before that would belong to
         // yesterday's bucket.
-        var today = new DateTimeOffset(DateTimeOffset.UtcNow.UtcDateTime.Date, TimeSpan.Zero).AddHours(12);
+        var today = new DateTimeOffset(fixture.Clock.UtcNow.UtcDateTime.Date, TimeSpan.Zero).AddHours(12);
+        fixture.Clock.UtcNow = today;
 
         // Two today, one three days ago.
         fixture.InsertRuns(
@@ -78,7 +83,7 @@ public sealed class StatisticsTrendTests
     public void CountsOnlyCompletedRuns()
     {
         using var fixture = new TestDatabase();
-        var today = DateTimeOffset.UtcNow;
+        var today = fixture.Clock.UtcNow;
 
         fixture.InsertRuns(
             TestDatabase.Run(result: RunResult.Completed, enteredAt: today.AddHours(-1)),
@@ -93,7 +98,7 @@ public sealed class StatisticsTrendTests
     public void ASoftDeletedRunIsCountedNowhere()
     {
         using var fixture = new TestDatabase();
-        var today = DateTimeOffset.UtcNow;
+        var today = fixture.Clock.UtcNow;
 
         fixture.InsertRuns(TestDatabase.Run(enteredAt: today.AddHours(-1), softDeleted: true));
 
@@ -104,7 +109,7 @@ public sealed class StatisticsTrendTests
     public void ARunWithNoMatchTimeUsesItsActualEntryDateInTheSeries()
     {
         using var fixture = new TestDatabase();
-        var today = DateTimeOffset.UtcNow;
+        var today = fixture.Clock.UtcNow;
 
         fixture.InsertRuns(TestDatabase.Run(enteredAt: today.AddHours(-1)) with { MatchedAtUtc = null });
 
@@ -118,7 +123,7 @@ public sealed class StatisticsTrendTests
     public void ARunOlderThanTheDayWindowIsStillInTheMonthWindow()
     {
         using var fixture = new TestDatabase();
-        var old = DateTimeOffset.UtcNow.AddDays(-40);
+        var old = fixture.Clock.UtcNow.AddDays(-40);
 
         fixture.InsertRuns(TestDatabase.Run(enteredAt: old));
         var statistics = Repository(fixture);
@@ -155,21 +160,38 @@ public sealed class StatisticsTrendTests
         Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), starts[^1]);
     }
 
-    [Fact]
-    public void ADayOnTheUtcBoundaryLandsInItsUtcBucketRegardlessOfTheServersTimeZone()
+    /// <summary>
+    /// Review 2026-12-16, M23 and R4 M11: the repository read the system clock while the data was anchored on its own
+    /// reading of it, so the boundary was only tested when the suite happened to run just after midnight UTC, and no zone
+    /// was ever changed, so a series cut by the display zone passed on every machine set to UTC. On the fixture's clock,
+    /// set just after midnight, a run either side of it lands in its own UTC day whatever display zone is in force: the
+    /// Los Angeles day of the first run is the day before, the Shanghai day of the second the day after.
+    /// The operating system's own zone cannot be changed in-process; the series reads no local clock.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("America/Los_Angeles")]
+    [InlineData("Asia/Shanghai")]
+    public void ADayOnTheUtcBoundaryLandsInItsUtcBucketRegardlessOfTheServersTimeZone(string? displayZone)
     {
         // The bucket is a fact about the stored UTC timestamp, not about where the Collector
         // happens to be running. A client in another zone must see the same series.
+        using var zone = DisplayTimeZone.Use(displayZone);
         using var fixture = new TestDatabase();
-        var todayUtc = DateTimeOffset.UtcNow.UtcDateTime.Date;
-        var justAfterMidnight = new DateTimeOffset(todayUtc, TimeSpan.Zero).AddMinutes(20);
+        var midnight = new DateTimeOffset(fixture.Clock.UtcNow.UtcDateTime.Date, TimeSpan.Zero);
+        fixture.Clock.UtcNow = midnight.AddMinutes(21);
 
-        fixture.InsertRuns(TestDatabase.Run(enteredAt: justAfterMidnight.AddSeconds(30)));
+        fixture.InsertRuns(
+            TestDatabase.Run(enteredAt: midnight.AddMinutes(20).AddSeconds(30)),
+            TestDatabase.Run(enteredAt: midnight.AddSeconds(-30)));
 
         var buckets = Repository(fixture).GetTrend().Buckets;
 
-        Assert.Equal(new DateTimeOffset(todayUtc, TimeSpan.Zero), buckets[^1].StartUtc);
+        Assert.Equal(midnight, buckets[^1].StartUtc);
         Assert.Equal(1, buckets[^1].CompletedCount);
+        Assert.Equal(midnight.AddDays(-1), buckets[^2].StartUtc);
+        Assert.Equal(1, buckets[^2].CompletedCount);
+        Assert.Equal(2, buckets.Sum(bucket => bucket.CompletedCount));
     }
 
     [Fact]
@@ -209,8 +231,8 @@ public sealed class StatisticsTrendTests
             statistics.GetDashboard().Trend.Buckets[^1].StartUtc);
     }
 
-    // No clock: these cases anchor their data on the real "now", so the repository keeps
-    // its default system clock.
+    // The fixture's clock, which every case anchors its data on: with the system clock, a case near midnight UTC
+    // compared the repository's day with another (review 2026-12-16, M23).
     private static StatisticsRepository Repository(TestDatabase fixture) =>
-        new(fixture.Database, fixture.Settings());
+        new(fixture.Database, fixture.Settings(), clock: fixture.Clock);
 }

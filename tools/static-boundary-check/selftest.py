@@ -594,6 +594,34 @@ MORE_SAMPLES: tuple[tuple[str, str, str], ...] = (
     ("NET-009/launchers", '        Process.Start("pwsh", "-Command Invoke-RestMethod " + url);', DEFAULT_SITE),
     ("NET-009/launchers", '        Process.Start("powershell", "-c Start-BitsTransfer " + url);', DEFAULT_SITE),
     ("NET-009/launchers", '        Process.Start("cmd.exe", "/c certutil -urlcache " + arguments);', DEFAULT_SITE),
+    # M20 (review 2026-12-16): Python's own process launchers handed a download command (the
+    # launchers entry reads .py too; NET-010 sees only network modules and calls).
+    ("NET-009/launchers", '        subprocess.run(["curl", url])', PY_SITE),
+    ("NET-009/launchers", '        subprocess.call(["wget", "-q", url])', PY_SITE),
+    ("NET-009/launchers", '        subprocess.check_call(["curl.exe", "-o", target, url])', PY_SITE),
+    ("NET-009/launchers", '        listing = subprocess.check_output(["bitsadmin", "/list"])', PY_SITE),
+    ("NET-009/launchers", '        child = subprocess.Popen(["curl", "-sS", url], stdout=subprocess.PIPE)', PY_SITE),
+    ("NET-009/launchers", '        os.system("wget -q " + url)', PY_SITE),
+    ("NET-009/launchers", '        child = await asyncio.create_subprocess_exec("curl", url)', PY_SITE),
+    ("NET-009/launchers", '        child = await asyncio.create_subprocess_shell("wget -q " + url)', PY_SITE),
+    ("NET-009/launchers", '        os.spawnlp(os.P_WAIT, "curl", "curl", url)', PY_SITE),
+    ("NET-009/launchers", '        os.execvp("wget", ["wget", url])', PY_SITE),
+    ("NET-009/launchers", '        subprocess.run(["powershell", "-Command", "iwr " + url])', PY_SITE),
+    # M20: an import after ';' or a compound statement's ':', an asyncio connection imported by name,
+    # and an import list from urllib / http / xmlrpc / asyncio continued on the next line (by an open
+    # parenthesis or a backslash), whose names a per-line pattern cannot see.
+    ("NET-010", "import json; import socket", PY_SITE),
+    ("NET-010", '    log("ready"); import requests', PY_SITE),
+    ("NET-010", "try: import httpx", PY_SITE),
+    ("NET-010", "x = 1; from urllib import request", PY_SITE),
+    ("NET-010", "from asyncio import open_connection", PY_SITE),
+    ("NET-010", "from asyncio import sleep, start_server", PY_SITE),
+    ("NET-010", "from urllib import (", PY_SITE),
+    ("NET-010", "from http import (  # client and server", PY_SITE),
+    ("NET-010", "from xmlrpc import (", PY_SITE),
+    ("NET-010", "from asyncio import (", PY_SITE),
+    ("NET-010", "import json, \\", PY_SITE),
+    ("NET-010", "from urllib import parse, \\", PY_SITE),
 )
 
 # Lines that look like a forbidden token but are not one, each in the file it would live in.
@@ -633,7 +661,6 @@ LOOK_ALIKES: tuple[tuple[str, str], ...] = (
     ("        # run: curl -L https://example.invalid/x -o x", ".github/workflows/sample.yml"),
     ('echo "curl is not used here"', "scripts/sample.sh"),
     ("REM curl, wget and certutil -urlcache are forbidden here", "scripts/sample.bat"),
-    ('        subprocess.run(["curl", url])', "tools/some-tool/sample.py"),
     ("curl -fsSL $url -o $target", "tools/some-tool/sample.py"),
     ('        source: "qrc:/icons/logo.svg"; image.source = "image://icons/logo"', "src/Desktop/qml/Sample.qml"),
     # V5-2: property patterns and initialisers of our own types, whose members only start like a
@@ -712,6 +739,14 @@ LOOK_ALIKES: tuple[tuple[str, str], ...] = (
     ("from urllib.parse import urlencode", "tools/some-tool/sample.py"),
     ("from http import HTTPStatus", "tools/some-tool/sample.py"),
     ("import ssl, hashlib", "tools/some-tool/sample.py"),
+    # M20: a parenthesised import list closed on its line, network words in a string or a comment
+    # after ';', asyncio names that open nothing, and launchers handed another program.
+    ("from urllib import (parse, quote)", "tools/some-tool/sample.py"),
+    ('    log("ready; import socket")  # x = 1; import requests', "tools/some-tool/sample.py"),
+    ("from asyncio import sleep, gather", "tools/some-tool/sample.py"),
+    ('        subprocess.run([sys.executable, "-c", "print(1)"], check=True)', "tools/some-tool/sample.py"),
+    ('        subprocess.run(["git", "log", "--grep", "curl"])', "tools/some-tool/sample.py"),
+    ('        os.system("echo curl is not used")', "tools/some-tool/sample.py"),
     # N2-5: names that only start like a connection call, a local QML component and a resource.
     ("    dsn = settings.create_connection_string(path)", "tools/some-tool/sample.py"),
     ("    # asyncio.start_server( is not used here; loop.create_server( neither", "tools/some-tool/sample.py"),
@@ -763,9 +798,19 @@ EXCLUDED_OUTPUT_DIR_NAMES: tuple[str, ...] = ("bin", "obj")
 # self-test instead of quietly taking a file type out of the boundary (audit 2026-10-03, ON2-6:
 # deleting ".h" used to leave the self-test green with 35 headers unscanned).
 SCANNED_EXTENSIONS: tuple[str, ...] = (
-    ".bat", ".cc", ".cmake", ".cmd", ".cpp", ".cs", ".csproj", ".cxx", ".h", ".hpp", ".isl",
+    ".bat", ".cc", ".cmake", ".cmd", ".cpp", ".cs", ".csproj", ".cxx", ".h", ".hpp", ".in", ".isl",
     ".iss", ".js", ".json", ".mjs", ".props", ".ps1", ".psm1", ".py", ".qml", ".qrc", ".sh",
     ".sln", ".targets", ".txt", ".ui", ".yaml", ".yml",
+)
+# The file types under a scan root known not to be code, and the suffix-less file names likewise; a
+# file that is none of these and not of a scanned type fails the run (M21, review 2026-12-16), so
+# changing either list fails the self-test until these change with it.
+NON_CODE_EXTENSIONS: tuple[str, ...] = (
+    ".csv", ".ico", ".ini", ".manifest", ".md", ".mrc", ".otf", ".png", ".qsb", ".sha256", ".svg",
+    ".trx", ".ts", ".ttf", ".xls", ".xlsx",
+)
+NON_CODE_NAMES: tuple[str, ...] = (
+    ".gitattributes", "LICENSE", "MOTIONKIT_VERSION", "SHA256SUMS", "dot-gitattributes", "dot-gitignore",
 )
 
 # Every rule entry's own scope, pinned (audit 2026-11-03, N2-4): narrowing a rule to fewer file types
@@ -828,7 +873,7 @@ RULE_SCOPES: dict[str, dict[str, tuple[str, ...]]] = {
     "NET-009/qml-remote": {"only_extensions": (".js", ".mjs", ".qml")},
     "NET-009/shell-commands": {"only_extensions": (".bat", ".cmd", ".ps1", ".psm1", ".sh", ".yaml", ".yml")},
     "NET-009/launchers": {"only_extensions": (".cc", ".cpp", ".cs", ".csproj", ".cxx", ".h", ".hpp", ".iss",
-                                              ".props", ".targets")},
+                                              ".props", ".py", ".targets")},
     "NET-010": {"only_extensions": (".py",), "allow_paths": (DUTY_GENERATOR, RELEASE_MIRROR)},
     "AUT-001": {"ignore_case_extensions": SCRIPT_TYPES},
 }
@@ -3172,6 +3217,62 @@ def cases() -> Iterable[tuple[str, callable]]:
             expect_clean(root, "a markdown file")
 
     yield "documentation is not scanned", unscanned_extension
+
+    # M21 (review 2026-12-16): a file of a type the scan does not read used to be skipped without a
+    # word, so a .c, .inl, .hxx or .pyw beside the sources escaped every rule. Each file under a scan
+    # root must now be of a scanned type, of a listed non-code type or one of the listed suffix-less
+    # names; any other fails the run (exit 2) and is named.
+    def non_code_lists_are_pinned() -> None:
+        extensions = sorted(rules.get("non_code_extensions", []))
+        names = sorted(rules.get("non_code_names", []))
+        if extensions != sorted(NON_CODE_EXTENSIONS) or names != sorted(NON_CODE_NAMES):
+            raise Failure(f"non-code lists differ from the pinned sets: non_code_extensions {extensions} (pinned "
+                          f"{sorted(NON_CODE_EXTENSIONS)}), non_code_names {names} (pinned {sorted(NON_CODE_NAMES)})")
+
+    yield "non_code_extensions and non_code_names are exactly the pinned sets", non_code_lists_are_pinned
+
+    for relative in ("src/Desktop/cpp/Planted.c", "src/Desktop/cpp/Planted.inl", "src/Desktop/cpp/Planted.hxx",
+                     "tools/some-tool/planted.pyw", "scripts/fetch"):
+
+        def unknown_file_type(relative: str = relative) -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                plant(root, relative, "        x = CreateRemoteThread(h);")
+                code, report = run_check(root)
+                named = [error for error in report.get("errors", []) if relative in error]
+                if code != EXIT_ERROR or len(named) != 1:
+                    raise Failure(f"{relative}: expected exit 2 with one error naming it, got {code}: "
+                                  f"{report.get('errors')}")
+
+        yield f"an unlisted file type ({relative}) fails the run", unknown_file_type
+
+    def listed_non_code_files_pass() -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clean_tree(root)
+            plant(root, "src/Desktop/resources/icons/logo.svg", "<svg>CreateRemoteThread</svg>")
+            plant(root, "src/Desktop/resources/icons/LICENSE", "CreateRemoteThread is named here")
+            plant(root, "src/Desktop/i18n/sample.TS", "<TS>CreateRemoteThread</TS>")
+            expect_clean(root, "listed non-code files")
+
+    yield "a listed non-code type or name is not read", listed_non_code_files_pass
+
+    for field, bad in (("non_code_extensions", "png"), ("non_code_extensions", ".PNG"),
+                       ("non_code_extensions", ".py"), ("non_code_names", "notes.py"),
+                       ("non_code_names", "tools/LICENSE"), ("non_code_names", 7)):
+
+        def malformed_non_code(field: str = field, bad=bad) -> None:
+            raw = base_rules()
+            raw[field] = list(raw.get(field, [])) + [bad]
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                clean_tree(root)
+                code = run_check_with_rules(root, raw)
+                if code != EXIT_ERROR:
+                    raise Failure(f"{field} entry {bad!r}: expected exit 2, got {code}")
+
+        yield f"{field} entry {bad!r} is refused as a rules error", malformed_non_code
 
 
 def main(argv: list[str] | None = None) -> int:

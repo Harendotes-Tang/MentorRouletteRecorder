@@ -74,7 +74,10 @@ public enum SharedFetchStatus
     /// <summary>No source produced a readable index.</summary>
     IndexUnavailable,
 
-    /// <summary>The index was read and lists no usable code for this region and build.</summary>
+    /// <summary>
+    /// The index was read and lists no usable code for this region and build - nor, when the fetch named a template, any
+    /// code its entry does not mark as made against another template.
+    /// </summary>
     NoneForBuild,
 
     /// <summary>The index listed codes, but none could be downloaded and checked.</summary>

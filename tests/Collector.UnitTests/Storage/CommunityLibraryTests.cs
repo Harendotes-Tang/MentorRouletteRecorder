@@ -349,6 +349,46 @@ public sealed class CommunityLibraryTests
         Assert.Equal("offline", Status(await refresh.WaitAsync(TimeSpan.FromSeconds(5))));
     }
 
+    /// <summary>
+    /// Review 2026-12-16, D: the community client had a handler of its own, without the connect timeout, the cap on
+    /// response headers or the bounded connection lifetime of the shared calibration client's, and sent to whatever
+    /// address it was handed. It now uses that hardened handler and asks only https addresses on its own fixed hosts.
+    /// Hosts are built from the client's constants, so this file names none.
+    /// </summary>
+    [Fact]
+    public void TheCommunityClientUsesTheHardenedHandlerAndAsksOnlyItsOwnHttpsHosts()
+    {
+        using var handler = CommunityHttp.CreateHandler();
+        Assert.False(handler.AllowAutoRedirect);
+        Assert.False(handler.UseCookies);
+        Assert.True(handler.UseProxy);
+        Assert.Null(handler.Credentials);
+        Assert.Null(handler.DefaultProxyCredentials);
+        Assert.False(handler.PreAuthenticate);
+        Assert.Equal(DecompressionMethods.None, handler.AutomaticDecompression);
+        Assert.Equal(CommunityHttp.RequestTimeout, handler.ConnectTimeout);
+        Assert.Equal(64, handler.MaxResponseHeadersLength);
+        Assert.Equal(TimeSpan.FromMinutes(2), handler.PooledConnectionLifetime);
+
+        foreach (var url in new[]
+                 {
+                     CommunityHttp.Api + "/issues/1", CommunityHttp.GraphQl, CommunityHttp.Github + "/",
+                     CommunityHttp.RawRoot + "0123/community/v1/index.json", CommunityHttp.MirrorRoot + "community/v1/index.json?ref=main",
+                 })
+            Assert.True(CommunityHttp.IsAllowedAddress(url), url);
+        var api = new Uri(CommunityHttp.Api);
+        foreach (var url in new[]
+                 {
+                     new UriBuilder(api) { Scheme = Uri.UriSchemeHttp, Port = -1 }.Uri.AbsoluteUri,
+                     new UriBuilder(api) { Port = 8443 }.Uri.AbsoluteUri,
+                     new UriBuilder(api) { UserName = "user" }.Uri.AbsoluteUri,
+                     new UriBuilder(api) { Host = api.Host + ".example.com" }.Uri.AbsoluteUri,
+                     "https://example.com/issues/1",
+                     "issues/1",
+                 })
+            Assert.False(CommunityHttp.IsAllowedAddress(url), url);
+    }
+
     [Fact]
     public async Task PublicationFetchDoesNotAskTheMirrorAfterRevocation()
     {

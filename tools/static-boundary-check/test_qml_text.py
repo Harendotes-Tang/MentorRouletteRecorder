@@ -106,7 +106,9 @@ class TextFormatTests(unittest.TestCase):
 
 class NotATextBindingTests(unittest.TestCase):
     def test_other_element_types_are_not_checked(self):
-        for element in ("TextField", "Button", "Rectangle", "AppButton", "TextInput", "Labelled"):
+        # A Button shows its text in AutoText and is a control (ControlTextTests); AppButton is not
+        # known here as a component, so it is not one.
+        for element in ("TextField", "ComboBox", "Rectangle", "AppButton", "TextInput", "Labelled"):
             with self.subTest(element=element):
                 self.assertEqual([], lines(element + " {\n    text: name\n}\n"))
                 self.assertEqual([], lines(element + " {\n    text: name\n    textFormat: Text.RichText\n}\n"))
@@ -312,10 +314,18 @@ class ControlTextTests(unittest.TestCase):
     # Audit 2026-12-06, RV-T6: in the Basic style these controls show their text or title with a
     # Text in AutoText, so a bound string holding markup is drawn as rich text. They have no
     # textFormat; replacing the item that shows the string is what makes them plain.
+    # Review 2026-12-16 (section 4.4): the buttons, delegates and menu items show their text with an
+    # IconLabel, whose Text is AutoText too (checked with Qt 6.12.1's Basic style).
     CONTROLS = (("CheckBox", "text", "contentItem"), ("RadioButton", "text", "contentItem"),
                 ("Switch", "text", "contentItem"), ("ToolTip", "text", "contentItem"),
                 ("T.RadioButton", "text", "contentItem"), ("Dialog", "title", "header"),
-                ("GroupBox", "title", "label"))
+                ("GroupBox", "title", "label"), ("Button", "text", "contentItem"),
+                ("T.Button", "text", "contentItem"), ("RoundButton", "text", "contentItem"),
+                ("ToolButton", "text", "contentItem"), ("TabButton", "text", "contentItem"),
+                ("ItemDelegate", "text", "contentItem"), ("CheckDelegate", "text", "contentItem"),
+                ("RadioDelegate", "text", "contentItem"), ("SwitchDelegate", "text", "contentItem"),
+                ("SwipeDelegate", "text", "contentItem"), ("MenuItem", "text", "contentItem"),
+                ("MenuBarItem", "text", "contentItem"))
 
     def test_a_bound_text_or_title_of_a_control_is_reported(self):
         for element, prop, _ in self.CONTROLS:
@@ -339,6 +349,8 @@ class ControlTextTests(unittest.TestCase):
         self.assertEqual([], lines("CheckBox {\n    title: name\n}\n"))
         self.assertEqual([2], lines("CheckBox {\n    text: name\n    Item { contentItem: Text {} }\n}\n"))
         self.assertEqual([], lines("Item {\n    ToolTip.text: name\n}\n"), "the attached ToolTip is banned elsewhere")
+        # A ComboBox shows displayText in a TextField, which renders plain text; it has no text.
+        self.assertEqual([], lines("ComboBox {\n    displayText: name\n}\n"))
 
     def test_a_component_rooted_in_a_control_passes_on_whether_it_replaced_the_item(self):
         sources = (("PlainBox", "CheckBox {\n    contentItem: Text { text: \"x\"; textFormat: Text.PlainText }\n}\n"),

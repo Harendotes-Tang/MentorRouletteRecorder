@@ -44,7 +44,7 @@ QVariantMap crossMidnightForm()
             {"ended", "00:20:14.789"}, {"result", "COMPLETED"}};
 }
 
-QString utcOn(const QDate &date, const QTime &time)
+QString utcOn(QDate date, QTime time)
 {
     return QDateTime(date, time).toUTC().toString(Qt::ISODateWithMs);
 }
@@ -238,6 +238,9 @@ ApplicationWindow {
         QCOMPARE(verdict.value("code").toString(), QStringLiteral("ERR_BAD_REQUEST"));
         QVERIFY(verdict.value("message").toString().contains(QString::fromUtf8("修正原因")));
         QVERIFY(verdict.value("message").toString().contains(QStringLiteral("500")));
+        // The same limit for the QML reason fields (Runtime.runForm.maxReasonLength).
+        const mr::RunFormValidator validator;
+        QCOMPARE(validator.property("maxReasonLength").toInt(), mr::RunFormValidator::kMaxReasonLength);
     }
 
     void dateChangesAppearInDiffAndPermitCorrection()

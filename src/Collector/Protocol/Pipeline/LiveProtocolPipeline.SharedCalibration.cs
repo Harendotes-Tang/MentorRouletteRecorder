@@ -401,22 +401,26 @@ public sealed partial class LiveProtocolPipeline
             // RebindConfirmed keep theirs (review 2026-12-14, item 5).
             _sharedSwapOwed = profile.ProfileId;
         }
-        else if (bindNow && _sessionId is { } sessionId && TryUpdateSessionProfile(sessionId, profile.ProfileId, ProfileStatus.Verified))
+        else if (bindNow && _sessionId is { } sessionId)
         {
-            // Staged job events replay in order below, so with any staged the machine starts from the previous
-            // session's memory. With none - the code arrived after login, or this build's duty bursts do not repeat
-            // the job - the job the observer last read from the declared message is the latest known, exactly as
-            // when a local calibration is confirmed.
-            BindParser(profile, sessionId, request.Stage!.HoldsJob ? _sessionCarried : JobRemembered(profile) ?? _sessionCarried);
-            _calibrationBoundAt = _clock.UtcNow;
             if (request.Stage!.FirstAtUtc is { } first && first < recordsFrom)
             {
                 // A duty replayed from the staging was matched before the bind, and is this binding's all the same.
                 recordsFrom = first;
             }
 
-            DrainStaged(request.Stage!);
-            outcome = SharedBindOutcome.Bound;
+            if (TryBindStaged(profile, sessionId, request.Stage))
+            {
+                outcome = SharedBindOutcome.Bound;
+            }
+            else
+            {
+                // The session row would not take the profile just now. Selected all the same, so the staging is kept
+                // and fed and the bind retried after a later message (SettleOwedSharedBind), as a swap the row refused
+                // is retried between runs: this session still records, the duty staged so far included (review
+                // 2026-12-16).
+                _sharedBindOwed = (profile, request.Stage, request.Stage.Count);
+            }
         }
 
         // A duty the drained staging finished proves the profile only when nothing was left to audit (plan §18.4);
@@ -431,8 +435,70 @@ public sealed partial class LiveProtocolPipeline
             FinishSharedRetention(profile.ProfileId, profile.MatchFromQueue);
         }
 
-        var reason = outcome == SharedBindOutcome.Bound ? "BOUND" : _sharedSwapOwed is null ? "FROM_NEXT_SESSION" : "AFTER_THIS_RUN";
+        var reason = outcome == SharedBindOutcome.Bound ? "BOUND"
+            : _sharedBindOwed is not null ? "AFTER_SESSION_ROW"
+            : _sharedSwapOwed is null ? "FROM_NEXT_SESSION" : "AFTER_THIS_RUN";
         return new SharedBindResult(outcome, reason, proven, ranComplete, recordsFrom, SwapOwed: _sharedSwapOwed is not null);
+    }
+
+    /// <summary>
+    /// Binds <paramref name="profile"/> into the counting session and drains <paramref name="stage"/> into it, once the
+    /// session row names the profile. False changes nothing.
+    /// </summary>
+    private bool TryBindStaged(ProtocolProfile profile, string sessionId, SharedCandidateStage stage)
+    {
+        if (!TryUpdateSessionProfile(sessionId, profile.ProfileId, ProfileStatus.Verified))
+        {
+            return false;
+        }
+
+        // Staged job events replay in order below, so with any staged the machine starts from the previous
+        // session's memory. With none - the code arrived after login, or this build's duty bursts do not repeat
+        // the job - the job the observer last read from the declared message is the latest known, exactly as
+        // when a local calibration is confirmed.
+        BindParser(profile, sessionId, stage.HoldsJob ? _sessionCarried : JobRemembered(profile) ?? _sessionCarried);
+        _calibrationBoundAt = _clock.UtcNow;
+        DrainStaged(stage);
+        return true;
+    }
+
+    /// <summary>
+    /// A bind the session row refused (<see cref="ISharedCalibrationHost.CommitSharedBind"/>) goes ahead after a message
+    /// the counting session took in - staged in its place first - once the row takes the profile. Tried again only when
+    /// the staging took in something since the last try, so a row that keeps refusing is not written to on every message
+    /// of the capture thread. Forgotten when the selection no longer stands behind it, the session changed or its staging
+    /// overflowed: then, as before, this session records nothing more.
+    /// </summary>
+    private void SettleOwedSharedBind()
+    {
+        if (_sharedBindOwed is not { } owed)
+        {
+            return;
+        }
+
+        if (!_active || _processor is not null || _sessionId is not { } sessionId || owed.Stage.Overflowed ||
+            !SessionMatches(owed.Stage.CaptureSessionId) ||
+            _selection is not { IsUsable: true, Origin: ProfileOrigin.Shared, Profile: { } profile } ||
+            !string.Equals(profile.ProfileId, owed.Profile.ProfileId, StringComparison.Ordinal))
+        {
+            _sharedBindOwed = null;
+            return;
+        }
+
+        if (owed.Stage.Count == owed.Tried)
+        {
+            return;
+        }
+
+        if (TryBindStaged(profile, sessionId, owed.Stage))
+        {
+            _shared.OnBoundLater(profile.ProfileId, _calibrationBoundAt ?? _clock.UtcNow);
+            NotifyCalibrationChanged();
+        }
+        else
+        {
+            _sharedBindOwed = (owed.Profile, owed.Stage, owed.Stage.Count);
+        }
     }
 
     /// <summary>

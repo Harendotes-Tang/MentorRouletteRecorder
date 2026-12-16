@@ -116,7 +116,10 @@ public:
     /// The timer's observation, and a status event's: the status alone while both
     /// prerequisites were confirmed less than \ref kPrerequisiteRecheckMs ago,
     /// otherwise \ref refresh. A steady recording costs one request a period, not three.
+    /// Nothing while a read is under way: that read answers for the tick.
     void poll();
+    /// 重试自动记录: tries switching on and stopping the validation tool again, superseding
+    /// a read under way.
     Q_INVOKABLE void retry();
     Q_INVOKABLE void acknowledge();
     /// Dismiss the current warning or recovery confirmation. Acknowledging a warning
@@ -205,6 +208,8 @@ private:
     /// True while a projection made only because the settings read is unanswered is applied.
     bool m_transientProjection = false;
     bool m_busy = false;
+    /// A refresh() was asked for while a read was out; one more full read follows that read.
+    bool m_refreshQueued = false;
     bool m_maintenance = false;
     bool m_userObservation = false;
     bool m_observeOnly = false;

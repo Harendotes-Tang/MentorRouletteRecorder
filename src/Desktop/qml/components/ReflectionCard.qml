@@ -23,6 +23,27 @@ InsetBox {
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: root.activated() }
 
+    // A card opens its entry from the keyboard as well, and a screen reader names it
+    // by its duty and date (review 2026-12-16).
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: dutyText.text + " · " + dateText.text
+    Accessible.description: noteText.text
+    Accessible.onPressAction: root.activated()
+    Keys.onSpacePressed: root.activated()
+    Keys.onReturnPressed: root.activated()
+    Keys.onEnterPressed: root.activated()
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: -2
+        radius: root.radius + 2
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.eorzea ? Theme.gold2 : Theme.accent
+        visible: root.activeFocus
+    }
+
     ColumnLayout {
         id: body
 
@@ -39,6 +60,7 @@ InsetBox {
             spacing: 8
 
             Text {
+                id: dutyText
                 Layout.fillWidth: true
                 text: Theme.dutyName(root.runData) || qsTr("未知副本")
                 textFormat: Text.PlainText
@@ -55,14 +77,10 @@ InsetBox {
             }
 
             Text {
+                id: dateText
                 textFormat: Text.PlainText
-                readonly property string played: Runtime.fmt.playedAtUtc(root.runData)
-                text: played ? Runtime.fmt.localDate(played)
-                      : root.runData.import_metadata && root.runData.import_metadata.source_recorded_at_utc
-                        ? qsTr("原站 %1").arg(Runtime.fmt.localDate(root.runData.import_metadata.source_recorded_at_utc))
-                      : root.runData.import_metadata && root.runData.import_metadata.source_recorded_at
-                        ? qsTr("原站 %1").arg(root.runData.import_metadata.source_recorded_at.substring(0, 10))
-                      : qsTr("时间未知")
+                readonly property var time: Runtime.fmt.runTime(root.runData, false)
+                text: !time.text ? qsTr("时间未知") : time.source ? qsTr("原站 %1").arg(time.text) : time.text
                 color: Theme.textSecondary
                 font.pixelSize: Theme.fs(12)
                 font.family: Theme.figureFamily
@@ -72,6 +90,7 @@ InsetBox {
         }
 
         Text {
+            id: noteText
             Layout.fillWidth: true
             // A note that is only a mood's word - stored in its source text when a
             // mood was chosen without writing - reads in the interface language

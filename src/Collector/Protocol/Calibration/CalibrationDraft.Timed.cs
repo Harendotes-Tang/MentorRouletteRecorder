@@ -165,10 +165,13 @@ public sealed partial record CalibrationDraft
     private static (TimeSpan Lead, PopHit[] Samples, TimeSpan[] Leads)? Supports(
         TimedShape shape, IReadOnlyList<(PopHit Pop, ZoneCluster Entry)> chains, TimeSpan window)
     {
-        // Only entries the row still holds sightings for. Sightings are bounded, and an evening
-        // the row has forgotten can neither support nor refute it.
+        // Only queues the row still holds every sighting of. Sightings are bounded, and an evening
+        // the row has forgotten can neither support nor refute it - nor can a queue it has partly
+        // forgotten: the horizon often falls inside one, and judged by its duty alone such a queue
+        // counted short and dated its popup to a later sending (review 2026-12-16). A sighting at
+        // the horizon or before it may have company that was let go; one after the request is kept.
         var considered = chains
-            .Where(chain => shape.Horizon is not { } horizon || chain.Entry.LoadStartedAtUtc > horizon)
+            .Where(chain => shape.Horizon is not { } horizon || chain.Pop.AtUtc >= horizon)
             .ToArray();
         if (considered.Length < MinTimedEntries ||
             considered.Select(chain => chain.Pop.RouletteId).Distinct().Count() < MinTimedRoulettes)

@@ -19,6 +19,8 @@ struct ImportPreviewResult
     QVariantMap payload;
     QString errorCode;
     LiveText refusal;
+    /// Rejected because the Collector does not know the message (BackendReply::isUnknownMessage).
+    bool unknownMessage = false;
 };
 
 /// Owns one asynchronous read-only preview operation. The controller retains batch/commit state.
@@ -26,6 +28,8 @@ struct ImportPreviewResult
 /// replies and queued page requests; destruction disconnects all reply handlers automatically.
 class ImportPreviewClient final : public QObject
 {
+    Q_OBJECT
+
 public:
     using Completion = std::function<void(ImportPreviewResult)>;
     explicit ImportPreviewClient(QObject *parent = nullptr);

@@ -116,9 +116,10 @@ private Q_SLOTS:
 
     void valuesAreFormattedByKind()
     {
+        // A catalogue without the kind would leave the formatting untested: that fails,
+        // it is never skipped (review 2026-12-16 M22).
         const auto *number = entryWith("number");
-        if (!number)
-            QSKIP("no number argument in the catalogue");
+        QVERIFY2(number, "no number argument in the catalogue");
         const QString rendered = mr::collector_text::render(sampleRef(*number));
         QVERIFY2(rendered.contains(QStringLiteral("12")), qPrintable(rendered));
     }
@@ -126,8 +127,7 @@ private Q_SLOTS:
     void aClockIsLocalHoursAndMinutes()
     {
         const auto *clock = entryWith("clock");
-        if (!clock)
-            QSKIP("no clock argument in the catalogue");
+        QVERIFY2(clock, "no clock argument in the catalogue");
         const QString expected = QDateTime::fromString(QStringLiteral("2026-10-15T12:34:56.000Z"),
                                                        Qt::ISODateWithMs)
                                      .toLocalTime()
@@ -143,16 +143,15 @@ private Q_SLOTS:
         QCOMPARE(mr::collector_text::render(textRef("no.such_key"), chinese), chinese);
 
         const auto *withArgs = entryWith("number");
-        if (withArgs) {
-            // A missing argument, or one of the wrong type, is not guessed at.
-            QCOMPARE(mr::collector_text::render(textRef(withArgs->source.key), chinese), chinese);
-            QVariantMap wrong = sampleRef(*withArgs);
-            QVariantMap args = wrong.value(QStringLiteral("args")).toMap();
-            for (auto it = args.begin(); it != args.end(); ++it)
-                it.value() = QVariantMap{};
-            wrong.insert(QStringLiteral("args"), args);
-            QCOMPARE(mr::collector_text::render(wrong, chinese), chinese);
-        }
+        QVERIFY2(withArgs, "no number argument in the catalogue");
+        // A missing argument, or one of the wrong type, is not guessed at.
+        QCOMPARE(mr::collector_text::render(textRef(withArgs->source.key), chinese), chinese);
+        QVariantMap wrong = sampleRef(*withArgs);
+        QVariantMap args = wrong.value(QStringLiteral("args")).toMap();
+        for (auto it = args.begin(); it != args.end(); ++it)
+            it.value() = QVariantMap{};
+        wrong.insert(QStringLiteral("args"), args);
+        QCOMPARE(mr::collector_text::render(wrong, chinese), chinese);
     }
 
     void theTableHoldsExactlyTheCataloguesKeys()
@@ -185,8 +184,8 @@ private Q_SLOTS:
         // The QML sites read the reference from a QVariantMap property of a
         // controller and hand it to Fmt.collectorText(); a JS number arrives
         // as a double.
-        if (!mr::collector_text::knows(QStringLiteral("calibration.event.pop_repeated")))
-            QSKIP("the key is not in the catalogue");
+        QVERIFY2(mr::collector_text::knows(QStringLiteral("calibration.event.pop_repeated")),
+                 "calibration.event.pop_repeated is not in the catalogue");
         const QVariantMap status{
             {QStringLiteral("hint_ref"),
              textRef("calibration.event.pop_repeated",
@@ -220,8 +219,8 @@ private Q_SLOTS:
 
     void aNumberArgumentMustBeANumber()
     {
-        if (!mr::collector_text::knows(QStringLiteral("calibration.event.pop_repeated")))
-            QSKIP("the key is not in the catalogue");
+        QVERIFY2(mr::collector_text::knows(QStringLiteral("calibration.event.pop_repeated")),
+                 "calibration.event.pop_repeated is not in the catalogue");
         const auto with = [](const QVariant &count) {
             return mr::collector_text::render(
                 textRef("calibration.event.pop_repeated",
@@ -238,9 +237,10 @@ private Q_SLOTS:
 
     void anImportRefusalListingEightHeaderErrorsRendersAndARunawayChainDoesNot()
     {
-        if (!mr::collector_text::knows(QStringLiteral("import.table.errors_joined")) ||
-            !mr::collector_text::knows(QStringLiteral("import.source.unreadable")))
-            QSKIP("the import keys are not in the catalogue");
+        QVERIFY2(mr::collector_text::knows(QStringLiteral("import.table.errors_joined")),
+                 "import.table.errors_joined is not in the catalogue");
+        QVERIFY2(mr::collector_text::knows(QStringLiteral("import.source.unreadable")),
+                 "import.source.unreadable is not in the catalogue");
         const auto *leaf = mr::collector_text::catalogueBegin();
         const QVariantMap one = sampleRef(*leaf);
         const auto chain = [&](int errors) {
@@ -263,8 +263,7 @@ private Q_SLOTS:
     void aNestedReferenceThatCannotRenderFallsBackAsAWhole()
     {
         const auto *nested = entryWith("text_ref");
-        if (!nested)
-            QSKIP("no text_ref argument in the catalogue");
+        QVERIFY2(nested, "no text_ref argument in the catalogue");
         QVariantMap outer = sampleRef(*nested);
         QVariantMap args = outer.value(QStringLiteral("args")).toMap();
         for (auto it = args.begin(); it != args.end(); ++it) {
@@ -291,8 +290,7 @@ private Q_SLOTS:
 
         // A text value that looks like a placeholder stays as written.
         const auto *text = entryWith("text");
-        if (!text)
-            return;
+        QVERIFY2(text, "no text argument in the catalogue");
         QVariantMap sample = sampleRef(*text);
         QVariantMap args = sample.value(QStringLiteral("args")).toMap();
         for (auto it = args.begin(); it != args.end(); ++it) {

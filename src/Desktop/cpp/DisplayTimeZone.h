@@ -67,7 +67,7 @@ public:
     /// The date \a instant falls on in the zone in force.
     static QDate dateOf(const QDateTime &instant);
     /// The instant a typed date and time of day name in the zone in force.
-    static QDateTime fromWallClock(const QDate &day, const QTime &clock);
+    static QDateTime fromWallClock(QDate day, QTime clock);
 
     /// "+08:00" / "-04:00" / "+05:45": \a zone's offset at \a at (now when invalid).
     static QString offsetText(const QTimeZone &zone, const QDateTime &at = {});

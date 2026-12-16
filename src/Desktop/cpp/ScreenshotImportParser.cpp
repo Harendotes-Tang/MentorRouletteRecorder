@@ -29,11 +29,13 @@
 
 namespace mr::screenshot {
 
+namespace {
 struct JobTemplate {
     int id = 0;
     QImage mask;
     double aspect = 0;
 };
+} // namespace
 
 struct IconTemplates {
     QHash<int, QString> names;
@@ -61,6 +63,8 @@ struct Header {
     QRect detectedCard;
     bool recoveredLevelPrefix = false;
     bool anchoredDutyTitle = false;
+    /// line 是标题行，正文从下一行起；OCR 完全漏掉标题时为假，line 是心得的第一行。
+    bool titleLine = true;
 };
 
 /** @brief 一条候选的全部识别证据；手机卡片与网页单行记录共用同一组候选字段和提示。 */
@@ -230,12 +234,12 @@ DutyMatch matchedDutyName(const QString &ocrName, int level)
         }
     }
     if (equivalent && !ambiguous)
-        return {equivalent->name, false};
+        return {.name = equivalent->name, .pending = false};
     // 最多替换两个中文误字。非零距离必须比次候选至少少两个误字；
     // 同等或接近的候选不自动预填，数字、字母和缺字也不靠目录补造。
     if (bestDistance > 2 || (bestDistance > 0 && runnerUpDistance - bestDistance < 2))
         return {};
-    return {bestName, bestName != ocrName};
+    return {.name = bestName, .pending = bestName != ocrName};
 }
 
 bool isDeleteWord(const Word &word, int imageWidth)
@@ -316,6 +320,38 @@ QRect cardRect(const QImage &image, const Line &title, int lowerLimit, int upper
                  std::max(1, bottom - top + 1)).intersected(image.rect());
 }
 
+/** @brief 文字行紧靠量到的卡片上沿（标题所在处）：相距不超过两个字高或卡片高度的五分之一。 */
+bool nearCardTop(QRect text, int glyphHeight, QRect card)
+{
+    return text.top() - card.top() <= std::max(glyphHeight * 2, card.height() / 5);
+}
+
+/**
+ * @brief 卡片底色 card 内、第 index 行之上的文字。footer：有一行不是已认出标题的完整记录时间（前一张
+ * 卡片的页脚）；sameColumn：有一行页面控件以外的文字与标题文字 [left, right] 左右重叠。
+ */
+struct TextAbove {
+    bool footer = false;
+    bool sameColumn = false;
+};
+
+TextAbove textAbove(const QList<Line> &lines, qsizetype index, QRect card, int left, int right,
+                    const QList<Header> &headers)
+{
+    TextAbove found;
+    for (qsizetype j = 0; j < index; ++j) {
+        const Line &above = lines[j];
+        if (!card.contains(above.rect.center()))
+            continue;
+        const bool title = std::ranges::any_of(headers, [j](const Header &header) { return header.line == j; });
+        found.footer = found.footer || (!title && !sourceTime(above.text).isEmpty());
+        found.sameColumn = found.sameColumn
+            || (above.rect.left() <= right && above.rect.right() >= left
+                && !isChromeOrPaging(above.text, card.contains(above.rect)));
+    }
+    return found;
+}
+
 /** @brief 从透明模板或卡片左侧提取金色图形；不把模板样式不同的素材强行归类。 */
 QImage glyphMask(const QImage &image, double &aspect)
 {
@@ -386,7 +422,7 @@ std::shared_ptr<const IconTemplates> loadJobTemplates()
     return out;
 }
 
-IconMatch matchIcon(const QImage &image, const QRect &card, int textLeft,
+IconMatch matchIcon(const QImage &image, QRect card, int textLeft,
                     const IconTemplates &templates, bool measuredLeft)
 {
     const int iconRight = std::min(card.right(), measuredLeft ? textLeft - 2
@@ -645,42 +681,37 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
         }
         const QString titleText = joinWords(words);
         QRegularExpressionMatch match = titlePattern.match(titleText);
-        QRect detectedCard;
-        bool recoveredLevelPrefix = false;
-        bool anchoredDutyTitle = false;
-        if (!match.hasMatch()) {
+        const bool plainTitle = match.hasMatch();
+        if (!plainTitle)
             match = missingLevelPrefix.match(titleText);
-            if (!match.hasMatch() || words.isEmpty() || !blueIcon.isValid()
-                || blueIcon.left() <= words.front().rect.left())
-                continue;
-            bool surfaceFound = false;
-            detectedCard = cardRect(image, line, 0, image.height() - 1,
-                                    line.rect.bottom(), surfaceFound);
-            // 仅修复卡片标题中的缺 L：必须同时看到独立卡片底色边框、
-            // 等级右侧蓝色类型图标，且该行接近卡片上沿。正文 v. 不作标题。
-            const int titleInset = std::max(words.front().rect.height() * 2, detectedCard.height() / 5);
-            if (!surfaceFound || line.rect.top() - detectedCard.top() > titleInset)
-                continue;
-            recoveredLevelPrefix = true;
-            anchoredDutyTitle = true;
-        }
-        if (!match.hasMatch())
+        // 匹配说明 words 非空。缺 L 的标题只在等级右侧另有蓝色类型图标时修复。
+        const bool iconRightOfLevel = match.hasMatch() && blueIcon.isValid()
+            && blueIcon.left() > words.front().rect.left();
+        if (!match.hasMatch() || (!plainTitle && !iconRightOfLevel))
             continue;
-        if (!anchoredDutyTitle && !words.isEmpty() && blueIcon.isValid()
-            && blueIcon.left() > words.front().rect.left()) {
-            bool surfaceFound = false;
-            const QRect surface = cardRect(image, line, 0, image.height() - 1,
-                                           line.rect.bottom(), surfaceFound);
-            const int titleInset = std::max(words.front().rect.height() * 2, surface.height() / 5);
-            if (surfaceFound && line.rect.top() - surface.top() <= titleInset)
-                anchoredDutyTitle = true;
+        bool surfaceFound = false;
+        const QRect surface = cardRect(image, line, 0, image.height() - 1, line.rect.bottom(), surfaceFound);
+        // 标题紧靠卡片上沿。量到的卡片底色内更靠下的「Lv.」「v.」行是正文，不另起一张卡片，
+        // 除非同一底色内：
+        // - 它上方已有不是标题的完整记录时间：那是前一张卡片的页脚，相连的卡片之间可能看不到边框。
+        //   标题自带的时间不算页脚，否则这张卡片正文里以 Lv 开头的行又成了假卡片；
+        // - 它上方没有与它左右重叠的文字：它是这一栏的第一行，例如等级与副本名称居中在折行心得
+        //   之间的高行。正文总在本卡片标题或前几行正文之下。
+        // 缺 L 的标题还必须看到独立的卡片底色边框。没有量到底色时，普通标题仍按文字锚定。
+        const bool atCardTop = surfaceFound && nearCardTop(line.rect, words.front().rect.height(), surface);
+        if (!plainTitle && !atCardTop)
+            continue;
+        if (surfaceFound && !atCardTop) {
+            const TextAbove above = textAbove(lines, i, surface, words.front().rect.left(), words.back().rect.right(), headers);
+            if (!above.footer && above.sameColumn)
+                continue;
         }
         QString duty = match.captured(2).trimmed();
         duty.remove(sourceTimePattern());
         duty = duty.trimmed();
         headers.append({.line = static_cast<int>(i), .level = match.captured(1).toInt(), .duty = duty,
-                        .left = words.isEmpty() ? line.rect.left() : words.front().rect.left(), .detectedCard = detectedCard,
-                        .recoveredLevelPrefix = recoveredLevelPrefix, .anchoredDutyTitle = anchoredDutyTitle});
+                        .left = words.front().rect.left(), .detectedCard = plainTitle ? QRect() : surface,
+                        .recoveredLevelPrefix = !plainTitle, .anchoredDutyTitle = atCardTop && iconRightOfLevel});
         if (rows.size() + headers.size() > MaxCandidates)
             return fail(QCoreApplication::translate("mr::ScreenshotImportParser", "截图中识别到的记录超过 1000 条，请分批导入。"));
     }
@@ -718,7 +749,8 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
             continue;
         int first = static_cast<int>(i);
         for (int j = 0; j < i; ++j) {
-            if (surface.contains(lines[j].rect.center()) && !isChromeOrPaging(lines[j].text)) {
+            if (surface.contains(lines[j].rect.center())
+                && !isChromeOrPaging(lines[j].text, surface.contains(lines[j].rect))) {
                 first = j;
                 break;
             }
@@ -730,7 +762,10 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
                 break;
             }
         }
-        headers.append({.line = first, .level = 0, .duty = {}, .left = left, .detectedCard = surface});
+        // 首行紧靠卡片上沿时是没认出的标题；OCR 完全漏掉标题时，首行已是心得正文。
+        const QRect firstRect = lines.at(first).rect;
+        headers.append({.line = first, .level = 0, .duty = {}, .left = left, .detectedCard = surface,
+                        .titleLine = nearCardTop(firstRect, firstRect.height(), surface)});
         if (rows.size() + headers.size() > MaxCandidates)
             return fail(QCoreApplication::translate("mr::ScreenshotImportParser", "截图中识别到的记录超过 1000 条，请分批导入。"));
     }
@@ -783,8 +818,10 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
                 timeValid = valid;
             }
         }
-        if (!surfaceFound && !header.detectedCard.isValid() && timeLine >= 0)
-            rect.setBottom(std::min(upper, lines[timeLine].rect.bottom() + title.rect.height()));
+        // 时间写在标题行上时卡片没有页脚：心得照常从标题下一行读起，没有量到底色的卡片也不在标题处截断。
+        const int footerLine = timeLine == header.line && header.titleLine ? -1 : timeLine;
+        if (!surfaceFound && !header.detectedCard.isValid() && footerLine >= 0)
+            rect.setBottom(std::min(upper, lines[footerLine].rect.bottom() + title.rect.height()));
         QStringList body;
         QList<Word> noteLines;
         double confidenceTotal = 0;
@@ -792,11 +829,12 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
         const int textLeft = header.left - std::max(2, title.rect.height() / 2);
         bool deletionOverlaps = false;
         bool pagingOverlaps = false;
+        const bool measuredCard = surfaceFound || header.detectedCard.isValid();
         for (int i = header.line; i < endLine; ++i) {
             const Line &line = lines[i];
             if (!rect.intersects(line.rect))
                 continue;
-            if (isChromeOrPaging(line.text)) {
+            if (isChromeOrPaging(line.text, measuredCard && rect.contains(line.rect))) {
                 pagingOverlaps = true;
                 continue;
             }
@@ -814,9 +852,9 @@ QVariantList ScreenshotImportParser::parseImage(const QImage &image, const QByte
                     confidenceWeight += weight;
                 }
             }
-            if (i == header.line || i == timeLine || retained.isEmpty())
+            if ((i == header.line && header.titleLine) || i == timeLine || retained.isEmpty())
                 continue;
-            if (timeLine >= 0 && line.rect.top() >= lines[timeLine].rect.top())
+            if (footerLine >= 0 && line.rect.top() >= lines[footerLine].rect.top())
                 continue;
             const QString text = joinWords(retained);
             if (!text.isEmpty()) {

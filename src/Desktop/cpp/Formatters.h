@@ -39,6 +39,14 @@ public:
     // -- time ---------------------------------------------------------------
     /// First valid match, entry or end timestamp. Source-site dates are not play times.
     Q_INVOKABLE static QString playedAtUtc(const QVariantMap &run);
+    /// When \a run was played, for a label: { text, source }. text is playedAtUtc() in local
+    /// time; for an import without a play time it is the source site's recorded time -
+    /// source_recorded_at_utc in local time, else the source's own source_recorded_at - and
+    /// source is true. With \a withTime false text is the day ("yyyy-MM-dd"); the source's own
+    /// text then gives the day the Collector sorts and filters it by (a date with -, / or .,
+    /// whatever follows it), or nothing. text is "" when no time is known: the caller words
+    /// that, and its own prefix for a source time. One rule for every page (review 2026-12-16 A).
+    Q_INVOKABLE static QVariantMap runTime(const QVariantMap &run, bool withTime);
     /// "HH:mm:ss" in local time, or an em dash.
     Q_INVOKABLE static QString localTime(const QVariant &utcIso);
     /// "yyyy-MM-dd" in local time, or an em dash.
@@ -113,8 +121,6 @@ public:
     Q_INVOKABLE static QString runConfidenceLabel(const QVariantMap &run);
     /// Chinese label for a Role code.
     Q_INVOKABLE static QString roleLabel(const QString &code);
-    /// Palette token for a role: TANK/HEALER/DPS/UNKNOWN.
-    Q_INVOKABLE static QString roleColorToken(const QString &code);
 
     /// Plain-Chinese explanation of a $defs/CaptureStatus.last_error_code.
     /// Players are never shown the raw ERR_ token as the explanation; an
@@ -133,10 +139,6 @@ public:
     /// repeats the Collector's own message, which names opcodes in hex; an
     /// unknown code gets a generic sentence.
     Q_INVOKABLE static QString parserErrorLabel(const QString &code);
-
-    /// The six RunResult codes, in the fixed presentation order. Buckets are
-    /// never merged (docs/statistics-definitions.md 9).
-    Q_INVOKABLE static QStringList resultCodes();
 
     // -- paths and audit ----------------------------------------------------
     /// The same folding the Collector applies before a path reaches a log file

@@ -27,7 +27,10 @@ public static class UpdateHandlers
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(reader);
         reader.RequireEmpty();
-        var outcome = await host.Updates.CheckNowIfAllowedAsync(cancellationToken).ConfigureAwait(false);
+        // Joins or claims the check on the read loop, in receive order; the status it answers with reads the database,
+        // so it is read off the loop even when the check ended at once - refused, or switched off (review 2026-12-16 M4).
+        var outcome = await host.Updates.CheckNowIfAllowedAsync(cancellationToken)
+            .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var update = host.Updates.Snapshot();
         return CheckNowResponse(outcome, update, host.UpdateDownloads.WithdrawUnlessCurrent(update));
     }

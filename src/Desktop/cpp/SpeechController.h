@@ -9,8 +9,9 @@
 // writes. Exposed to QML as App.speech, the same way the shared-calibration
 // controller hangs off App.calibration.
 //
-// A Collector older than these messages answers ERR_UNKNOWN_MESSAGE; then
-// `supported` is false and the settings page shows no online voice at all.
+// A Collector older than these messages refuses their type
+// (BackendReply::isUnknownMessage); then `supported` is false and the settings
+// page shows no online voice at all.
 // ---------------------------------------------------------------------------
 
 #include "LiveText.h"

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Protocol.Calibration;
 using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Protocol.Sharing;
@@ -23,8 +24,10 @@ namespace MentorRecorder.Collector.Protocol.Sharing;
 /// than empty and is left alone (audit 2026-10-20, E-2; review 2026-12-14, item 4): no stored code is offered,
 /// every code reads as rejected and the refusal as unknown, and nothing is written over it - until a fetch has read an
 /// index, the one answer that says again what is revoked. Then a file that could be opened but not understood is
-/// copied aside (<c>state.json.unreadable-&lt;UTC&gt;</c>) and the state rebuilt from that index, its revocations
-/// first; one that cannot be opened is still left alone. An empty or blank file says nothing and reads as missing.
+/// copied aside (<c>state.json.unreadable-&lt;UTC&gt;</c>) and the state rebuilt from what the file still says this
+/// machine decided (revocations, contradictions, the player's refusal, the settled profile, the binding) and that
+/// index, its revocations first; one that cannot be opened, or that another build sharing the directory wrote, is
+/// still left alone. An empty or blank file says nothing and reads as missing.
 /// A confirmed local reset instead retains the original during replacement and blocks cached codes pending an index.
 /// Every write stages a temporary file for atomic replacement, and nothing here throws for
 /// anything found on disk.
@@ -51,7 +54,6 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
 
     private static readonly object Gate = new();
     private static readonly Regex CodeFileName = new(@"^[0-9a-f]{12}\.mrc\z", RegexOptions.CultureInvariant);
-    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     /// <summary>A store rooted at a directory; nothing is created until something is written.</summary>
@@ -74,7 +76,8 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
     /// <summary>
     /// Directory of a region and build: the build lowercased, characters other than letters, digits,
     /// <c>.</c> and <c>-</c> replaced by <c>-</c>, and trailing dots replaced too (Windows drops them).
-    /// Codes carry their own build, so two builds sharing a directory name cannot be confused.
+    /// Codes carry their own build, so two builds sharing a directory name cannot be confused; nor can their
+    /// <c>state.json</c>, which names its region and build and is read by no other (review 2026-12-16).
     /// </summary>
     /// <param name="root">Store root.</param>
     /// <param name="region">CN or GLOBAL.</param>
@@ -200,7 +203,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         RequireSha256(codeSha256, nameof(codeSha256));
         lock (Gate)
         {
-            var (state, readable) = ReadState(directory);
+            var (state, readable) = ReadState(directory, region, gameBuild);
             return readable && !state.AwaitingIndex ? state.HintsFor(codeSha256) : null;
         }
     }
@@ -212,7 +215,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         RequireSha256(templateSha256, nameof(templateSha256));
         lock (Gate)
         {
-            var (state, readable) = ReadState(directory);
+            var (state, readable) = ReadState(directory, region, gameBuild);
             if (!readable || state.AwaitingIndex)
             {
                 // What it would say about revocations and rejections is unknown, so nothing stored can be offered (E-2).
@@ -259,7 +262,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         RequireSha256(templateSha256, nameof(templateSha256));
         lock (Gate)
         {
-            return ReadState(directory).State.FetchFor(templateSha256);
+            return ReadState(directory, region, gameBuild).State.FetchFor(templateSha256);
         }
     }
 
@@ -310,7 +313,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         {
             // Unknown, not rejected (RV2-1): the caller decides what an unknown means. Offering or admitting a code treats it
             // as rejected (E-2); withdrawing the profile in use over a passing lock would be far worse than waiting.
-            var (state, readable) = ReadState(directory);
+            var (state, readable) = ReadState(directory, region, gameBuild);
             return readable && !state.AwaitingIndex ? IsRejected(state, templateSha256, codeSha256) : null;
         }
     }
@@ -321,7 +324,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         var directory = DirectoryFor(Root, region, gameBuild);
         lock (Gate)
         {
-            return Inspect(directory).Reading == StateReading.Unintelligible ? Fingerprint(StatePath(directory)) : null;
+            return Inspect(directory, region, gameBuild).Reading == StateReading.Unintelligible ? Fingerprint(StatePath(directory)) : null;
         }
     }
 
@@ -377,7 +380,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         var directory = DirectoryFor(Root, region, gameBuild);
         lock (Gate)
         {
-            var (state, readable) = ReadState(directory);
+            var (state, readable) = ReadState(directory, region, gameBuild);
             return readable ? state.UserRejectedAtUtc is not null : null;
         }
     }
@@ -408,7 +411,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         {
             // False while the state is not known: the profile is treated as not yet settled - still watched, and not
             // vouching for the shape of the next build's codes - which is the conservative reading of either answer.
-            return string.Equals(ReadState(directory).State.SettledProfileSha256, profileSha256, StringComparison.Ordinal);
+            return string.Equals(ReadState(directory, region, gameBuild).State.SettledProfileSha256, profileSha256, StringComparison.Ordinal);
         }
     }
 
@@ -439,7 +442,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         {
             // Null while the state is not known, the answer of a store that kept nothing: the bind time then falls back
             // to the session's own, and the code in use to the one the profile itself reads as.
-            return ReadState(directory).State.Binding is { } binding &&
+            return ReadState(directory, region, gameBuild).State.Binding is { } binding &&
                    string.Equals(binding.ProfileSha256, profileSha256, StringComparison.Ordinal)
                 ? binding
                 : null;
@@ -455,7 +458,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         {
             // An unreadable file answers Unknown, never Revoked: that would withdraw the profile in use over a passing lock.
             // Nor Published: a state not known has no hints and no discards to say so.
-            var (state, _) = ReadState(directory);
+            var (state, _) = ReadState(directory, region, gameBuild);
             if (state.Revoked.Contains(codeSha256, StringComparer.Ordinal))
             {
                 return SharedPublication.Revoked;
@@ -478,7 +481,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         {
             // Empty while the state is not known. Safe: every path that admits a code also asks LoadCandidates,
             // IsRejected or IsUserRejected, which offer nothing, answer unknown, and refuse while it is unknown.
-            return ReadState(directory).State.Revoked;
+            return ReadState(directory, region, gameBuild).State.Revoked;
         }
     }
 
@@ -491,7 +494,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         {
             // Not handed out while the state is not known: whether the code was revoked cannot be read
             // (review 2026-12-14, second round, item 3).
-            var (state, known) = ReadState(directory);
+            var (state, known) = ReadState(directory, region, gameBuild);
             if (!known || state.AwaitingIndex || state.Revoked.Contains(codeSha256, StringComparer.Ordinal))
             {
                 return null;
@@ -639,7 +642,9 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
     /// and writes that atomically. A state that is not known (<see cref="ReadState"/>) is neither transformed nor
     /// overwritten - except one that could be opened but not understood, when <paramref name="rebuildAt"/> says a fetch
     /// has just read an index: that file is kept beside it as evidence (<see cref="UnreadableSuffix"/>) and the state is
-    /// rebuilt from nothing, the index's revocations included (review 2026-12-14, second round, item 4). True when the
+    /// rebuilt from what this machine decided that the file still says record by record - revocations, contradiction
+    /// records, the player's refusal, the settled profile and the binding (<see cref="SharedCalibrationState.Salvage"/>;
+    /// review 2026-12-16) - and then the index's revocations (review 2026-12-14, second round, item 4). True when the
     /// next state is on disk, or <paramref name="transform"/> found nothing to change.
     /// </summary>
     /// <param name="directory">The build's directory.</param>
@@ -655,7 +660,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         preserved = null;
         lock (Gate)
         {
-            var (state, reading) = Inspect(directory);
+            var (state, reading) = Inspect(directory, region, gameBuild);
             if (reading == StateReading.Unintelligible && rebuildAt is { } at)
             {
                 preserved = Preserve(directory, at);
@@ -664,7 +669,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
                     return false;
                 }
 
-                (state, reading) = (SharedCalibrationState.Empty, StateReading.Known);
+                (state, reading) = (Salvaged(directory, at), StateReading.Known);
             }
 
             if (reading != StateReading.Known)
@@ -706,7 +711,10 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         /// <summary>Read and understood, or not there at all (empty).</summary>
         Known,
 
-        /// <summary>There, but it could not be opened: locked or denied. Possibly for a moment only.</summary>
+        /// <summary>
+        /// There, but it could not be opened: locked or denied, possibly for a moment only - or it is another build's that
+        /// shares the directory, and is never this build's to replace.
+        /// </summary>
         Unopenable,
 
         /// <summary>Opened, but not a state this version understands.</summary>
@@ -721,13 +729,44 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
     /// nothing stored is offered until an index rebuild or an explicit local recovery (audit 2026-10-20, E-2;
     /// review 2026-12-14, item 4). A file that is not there, or holds nothing but white space, is known, and empty.
     /// </summary>
-    private static (SharedCalibrationState State, bool Known) ReadState(string directory)
+    private static (SharedCalibrationState State, bool Known) ReadState(string directory, Region region, string gameBuild)
     {
-        var (state, reading) = Inspect(directory);
+        var (state, reading) = Inspect(directory, region, gameBuild);
         return (state, reading == StateReading.Known);
     }
 
-    private static (SharedCalibrationState State, StateReading Reading) Inspect(string directory)
+    /// <summary>
+    /// <see cref="ReadState"/>, telling the two unknowns apart. A state written for another region or build is left alone
+    /// like one that cannot be opened (review 2026-12-16): builds that differ only in letter case or separators share a
+    /// directory (<see cref="DirectoryFor"/>), and the other build's refusal, revocations and binding are not this one's -
+    /// nor may this build's writes or an index rebuild replace them.
+    /// </summary>
+    private static (SharedCalibrationState State, StateReading Reading) Inspect(string directory, Region region, string gameBuild)
+    {
+        var (text, reading) = ReadText(directory);
+        if (text is null || string.IsNullOrWhiteSpace(text))
+        {
+            // Missing or blank says nothing at all, so it cannot hold a revocation either: as if it were not there.
+            return (SharedCalibrationState.Empty, reading);
+        }
+
+        if (!SharedCalibrationState.TryParse(text, out var state))
+        {
+            return (SharedCalibrationState.Empty, StateReading.Unintelligible);
+        }
+
+        return state.IsFor(region, gameBuild)
+            ? (state, StateReading.Known)
+            : (SharedCalibrationState.Empty, StateReading.Unopenable);
+    }
+
+    /// <summary>
+    /// The state file's text and how far it could be read: null text with <see cref="StateReading.Known"/> when there is
+    /// no file, with <see cref="StateReading.Unintelligible"/> when it is larger than
+    /// <see cref="SharedCalibrationState.MaxBytes"/> or not UTF-8, with <see cref="StateReading.Unopenable"/> when it could
+    /// not be opened.
+    /// </summary>
+    private static (string? Text, StateReading Reading) ReadText(string directory)
     {
         var path = StatePath(directory);
         try
@@ -738,36 +777,31 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
             var length = source.Length;
             if (length > SharedCalibrationState.MaxBytes)
             {
-                return (SharedCalibrationState.Empty, StateReading.Unintelligible);
+                return (null, StateReading.Unintelligible);
             }
 
             // StreamReader's default BOM detection also accepts UTF-16/32. Only a UTF-8 BOM is valid.
             var bytes = new byte[checked((int)length)];
             source.ReadExactly(bytes);
-            var text = StrictUtf8.GetString(SharedCalibrationIndex.WithoutBom(bytes));
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                // Says nothing at all, so it cannot hold a revocation either: as if it were not there.
-                return (SharedCalibrationState.Empty, StateReading.Known);
-            }
-
-            return SharedCalibrationState.TryParse(text, out var state)
-                ? (state, StateReading.Known)
-                : (SharedCalibrationState.Empty, StateReading.Unintelligible);
+            return (StrictUtf8.GetString(SharedCalibrationIndex.WithoutBom(bytes)), StateReading.Known);
         }
         catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            return (SharedCalibrationState.Empty, StateReading.Known);
+            return (null, StateReading.Known);
         }
         catch (DecoderFallbackException)
         {
-            return (SharedCalibrationState.Empty, StateReading.Unintelligible);
+            return (null, StateReading.Unintelligible);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (SharedCalibrationState.Empty, StateReading.Unopenable);
+            return (null, StateReading.Unopenable);
         }
     }
+
+    /// <summary>What an unintelligible state file still says this machine decided; empty when it cannot be read at all.</summary>
+    private static SharedCalibrationState Salvaged(string directory, DateTimeOffset at) =>
+        ReadText(directory).Text is { } text ? SharedCalibrationState.Salvage(text, at) : SharedCalibrationState.Empty;
 
     private static bool WriteAtomically(string path, string text, string? backupPath = null)
     {
@@ -775,7 +809,9 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(temporary, text, Utf8);
+            // Flushed before the rename: a power cut after it must not leave an empty state.json, whose revocations and
+            // the player's refusal would then read as unknown, or an empty code file.
+            DurableFile.WriteNew(temporary, text);
             if (backupPath is null) File.Move(temporary, path, overwrite: true);
             else File.Replace(temporary, path, backupPath);
             return true;

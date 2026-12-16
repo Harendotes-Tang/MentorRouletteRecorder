@@ -42,6 +42,7 @@ public sealed class NpcapPacketSmokeTests
             OodleMode.LibraryTcp, null, null);
         using var reader = new NpcapPacketReader(options);
         reader.Open();
+        Assert.Equal(1, reader.PathStatus.OpenInterfaces);
         var until = Environment.TickCount64 + 250;
         while (Environment.TickCount64 < until)
         {
@@ -49,6 +50,9 @@ public sealed class NpcapPacketSmokeTests
             Thread.Sleep(5);
         }
         reader.Dispose();
+        // Closed, not merely abandoned (R4, L-C11): nothing is open and the device can no longer be read.
+        Assert.Equal(0, reader.PathStatus.OpenInterfaces);
+        Assert.Throws<InvalidOperationException>(() => reader.Read((_, _) => { }));
     }
 
     private sealed class NpcapSmokeFactAttribute : FactAttribute

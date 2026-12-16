@@ -12,9 +12,9 @@ namespace mr::screenshot {
 class NoteReread final
 {
 public:
-    void add(const QImage &image, const QRect &card, const QList<Word> &lines, const QString &body);
+    void add(const QImage &image, QRect card, const QList<Word> &lines, const QString &body);
     QImage sheet(const QImage &image) const;
-    void apply(const QByteArray &tsv, const QSize &size, QJsonArray &candidates, const QVariantList &evidence) const;
+    void apply(const QByteArray &tsv, QSize size, QJsonArray &candidates, const QVariantList &evidence) const;
 
 private:
     struct Sample {

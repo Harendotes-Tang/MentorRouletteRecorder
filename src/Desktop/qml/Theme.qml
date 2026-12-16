@@ -866,6 +866,17 @@ QtObject {
         QT_TRANSLATE_NOOP("SystemReason", "在设置中重新填写起始次数"),
         QT_TRANSLATE_NOOP("SystemReason", "首次启动填写起始次数")
     ]
+    // Tab leaves a multi-line field as it leaves a line field. TextEdit types a tab
+    // character instead, so only Shift+Tab ever got out of a note, a reason or a macro
+    // body (review 2026-12-16). For Keys.onTabPressed; a modified Tab is left alone.
+    function leaveOnTab(field, event) {
+        const next = event.modifiers === Qt.NoModifier ? field.nextItemInFocusChain(true) : null
+        if (next && next !== field)
+            next.forceActiveFocus(Qt.TabFocusReason)
+        else
+            event.accepted = false
+    }
+
     // The text to store for a reason field: a pre-filled or example reason left
     // as it was goes back to its source text; anything else is stored as typed.
     function storedReason(typed) {

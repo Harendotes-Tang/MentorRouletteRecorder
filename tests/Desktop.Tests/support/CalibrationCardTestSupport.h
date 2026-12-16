@@ -2,6 +2,7 @@
 
 // Capture responses and application setup shared by the calibration and protocol profile card suites.
 #include "CapturePageScene.h"
+#include "CollectorRefusalTestSupport.h"
 #include "PlayerVocabulary.h"
 #include "TestCollectorGuard.h"
 #include "TestFonts.h"
@@ -105,8 +106,8 @@ public:
             else
                 reply->fail(discardErrorCode, discardErrorMessage);
         } else {
-            reply->succeed({});
-}
+            mrtest::answerUnmodelled(reply, type);
+        }
         return reply;
     }
 };

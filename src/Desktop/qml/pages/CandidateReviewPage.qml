@@ -26,7 +26,30 @@ Item {
         target: page.controller
         function onChanged() {
             if (!page.controller.loading && !page.controller.indexLoading) page.refreshing = false
+            page.keepPlace(events, page.controller.timeline)
+            page.keepPlace(timeline, page.controller.rows)
         }
+    }
+    Component.onCompleted: {
+        events.model = page.controller.timeline
+        timeline.model = page.controller.rows
+    }
+    // Every verdict replaces the controller's whole list (a QVariantList), and a list view
+    // handed another list starts again at its first row: both lists went back to the top
+    // after each answer (review 2026-12-16). The row at the top of \a list stays there; a
+    // list model of its own in C++ would make this unnecessary.
+    function keepPlace(list, rows) {
+        const y = list.contentY
+        let top = list.indexAt(1, y)
+        if (top < 0) top = list.indexAt(1, y + list.spacing)
+        const item = top >= 0 ? list.itemAtIndex(top) : null
+        const offset = item ? y - item.y : 0
+        list.model = rows
+        // The same rows: the view kept its place by itself.
+        if (!item || list.contentY === y || list.count === 0) return
+        list.positionViewAtIndex(Math.min(top, list.count - 1), ListView.Beginning)
+        list.contentY += offset
+        list.returnToBounds()
     }
     readonly property var sessionChoices: [{ session_id: "", label: qsTr("全部会话") }].concat(controller.sessions)
 
@@ -236,7 +259,6 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            model: page.controller.timeline
             spacing: 8
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
@@ -385,7 +407,6 @@ Item {
             Layout.preferredHeight: page.showPackets ? Math.min(360, contentHeight) : 0
             visible: page.showPackets
             clip: true
-            model: page.controller.rows
             spacing: 6
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {

@@ -1,5 +1,20 @@
 # IPC 契约变更记录 / IPC contract changelog
 
+## 2026-12-16 · 入口丢弃计数的说明、提权运行时「暂时读不到游戏程序」、公开索引的模板编号（审查 2026-12-16）
+
+- 契约形状不变，`ipc-v1.schema.json` 只改了两个字段的说明，变化的是取值：`CaptureStatus.ingress.dropped_no_stream`
+  另计同一方向 FIN 之后的报文，以及游戏连接上按 TCP 协议栈会被忽略的 RST；`damaged_game_directions` 另计解码器抛出异常而放弃的
+  方向（本机日志 `capture/decoder_failed`，不再让整个监听出错）。字段不变，旧桌面端无需改动。
+- 文本目录（[collector-texts.md](collector-texts.md)）新增 `capture.oodle.elevated_executable_unreadable`：以管理员身份运行时，
+  游戏程序正被其他程序以写入方式打开（例如更新程序），或同时开始的另一次监听正占用受保护副本，此刻读不到。随
+  `ERR_INTERNAL` 写入 `CaptureStatus.last_error_text` / `last_error_ref`，错误详情 `oodle` 为 `ELEVATED_EXECUTABLE_UNREADABLE`；
+  采证会话的 `message_ref` 同样使用它。此前前一种情形给出 `capture.oodle.elevated_executable_unrecognised`（让玩家更新），
+  后一种给出 `capture.oodle.elevated_folder_unsafe`（文件夹不可信）（[docs/privacy-boundary.md](../docs/privacy-boundary.md) §4.3）。
+  旧版桌面端不认识新键，按 `ERR_INTERNAL` 显示通用说明；新版桌面端显示这句话本身。
+- 公开索引条目可选 `template_sha12`（校准码 `template_sha256` 的前 12 位小写十六进制）；新版客户端带上当前模板时，先略过标明其他模板的
+  条目再取前 8 个，下载的校准码仍按完整模板核对，标明的模板与校准码不符时丢弃；没有该字段的条目照旧保留，旧客户端忽略该字段。
+  IPC 契约不变（[docs/privacy-boundary.md](../docs/privacy-boundary.md) §8.2）。
+
 ## 2026-12-15 · 共享校准状态的本地备份与重置
 
 - `SharedCalibrationStatus.state_recovery_token` 只在当前版本的状态损坏且可备份时出现。桌面端须经用户确认，原样回传令牌、`region`、`game_build` 和 `reset_unreadable: true` 给 `CheckSharedCalibration`。只在备份和原子替换均成功时返回 `RESET`。旧采集端拒绝非空请求，空请求仍是原来的检查操作。

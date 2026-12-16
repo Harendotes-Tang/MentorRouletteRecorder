@@ -201,18 +201,22 @@ Card {
         }
 
         Repeater {
+            // The metrics, not their values: the values change on every 2 s status read, and a list
+            // carrying them was a new list each time, which made the three metrics again (review
+            // 2026-12-16). Each reads its own value.
             model: [
-                { key: "rate", label: qsTr("读取速度"), value: parse.messageRateText(), figure: true, stretch: 2 },
-                { key: "failures", label: qsTr("失败 · 重复"),
-                  value: parse.counter("parse_fail_count") + " · " + parse.counter("duplicate_count"),
-                  figure: true, stretch: 2 },
-                { key: "lastEvent", label: qsTr("最近识别的操作"), value: parse.lastValidEventText(),
-                  figure: false, stretch: 3 }
+                { key: "rate", label: qsTr("读取速度"), figure: true, stretch: 2 },
+                { key: "failures", label: qsTr("失败 · 重复"), figure: true, stretch: 2 },
+                { key: "lastEvent", label: qsTr("最近识别的操作"), figure: false, stretch: 3 }
             ]
 
             delegate: ColumnLayout {
                 id: metric
                 required property var modelData
+                readonly property string value: metric.modelData.key === "rate" ? parse.messageRateText()
+                    : metric.modelData.key === "failures"
+                      ? parse.counter("parse_fail_count") + " · " + parse.counter("duplicate_count")
+                      : parse.lastValidEventText()
 
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
@@ -234,7 +238,7 @@ Card {
                 Text {
                     objectName: "captureParseValue_" + metric.modelData.key
                     Layout.fillWidth: true
-                    text: metric.modelData.value
+                    text: metric.value
                     textFormat: Text.PlainText
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fs(16)

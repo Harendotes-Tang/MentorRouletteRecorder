@@ -31,6 +31,7 @@
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "TestFonts.h"
 #include "QmlComponentTestSupport.h"
 #include "TestCollectorGuard.h"
@@ -137,7 +138,7 @@ public:
             else
                 answerCheck(reply);
         } else {
-            reply->succeed({});
+            mrtest::answerUnmodelled(reply, type);
         }
         return reply;
     }
@@ -152,9 +153,9 @@ public:
 private:
     void answerCheck(mr::BackendReply *reply) const
     {
+        // A Collector without the message refuses it as every Collector does (review R5 L11).
         if (checkFails)
-            reply->fail(QStringLiteral("ERR_UNKNOWN_MESSAGE"),
-                        QString::fromUtf8("当前采集器不支持该消息。"));
+            mrtest::refuseUnknownMessageType(reply, QStringLiteral("CheckUpdateNow"));
         else
             reply->succeed(checkAnswer);
     }
@@ -776,7 +777,7 @@ private Q_SLOTS:
         auto *notes = raised.item(QStringLiteral("updateReleaseNotesButton"));
         QCOMPARE(notes->property("text").toString(), QString::fromUtf8("查看更新说明"));
         QVERIFY(QMetaObject::invokeMethod(notes, "clicked"));
-        QTRY_COMPARE(raised.opened, QStringList{QLatin1String(kReleaseUrl)});
+        QTRY_COMPARE(raised.opened, QStringList{QLatin1String(kMockReleaseUrl)});
         // And the 最近检查 line is there as soon as the Collector named a time.
         QVERIFY(raised.shows(QStringLiteral("updateCheckStatusText")));
     }
@@ -827,7 +828,7 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(download, "clicked"));
         QVERIFY(QMetaObject::invokeMethod(notes, "clicked"));
         QTRY_COMPARE(raised.backend->startUpdateDownloadCount(), 1);
-        QTRY_COMPARE(raised.opened, QStringList{QLatin1String(kReleaseUrl)});
+        QTRY_COMPARE(raised.opened, QStringList{QLatin1String(kMockReleaseUrl)});
     }
 
     void theDashboardShowsTheBannerOnlyWhenAnUpdateIsAvailable()
@@ -865,7 +866,7 @@ private Q_SLOTS:
         QVERIFY(notes->property("variant").toString() != QLatin1String("primary"));
 
         QVERIFY(QMetaObject::invokeMethod(notes, "clicked"));
-        QTRY_COMPARE(scene.opened, QStringList{QLatin1String(kReleaseUrl)});
+        QTRY_COMPARE(scene.opened, QStringList{QLatin1String(kMockReleaseUrl)});
         QVERIFY(QMetaObject::invokeMethod(scene.item(QStringLiteral("dismissUpdateButton")),
                                           "clicked"));
         QTRY_VERIFY(!scene.shows(QStringLiteral("updateNotice")));

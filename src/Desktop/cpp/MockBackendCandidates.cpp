@@ -3,6 +3,7 @@
 #include "IpcFraming.h"
 #include "MockData.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <QStringList>
 
@@ -135,13 +136,13 @@ void MockBackend::setCandidateFixture()
             QString note;
             if (i % 4 == 1) {
                 verdict = QStringLiteral("CORRECT");
-                note = QString::fromUtf8("模拟核对：与回忆中的弹窗时间一致");
+                note = QStringLiteral("模拟核对：与回忆中的弹窗时间一致");
             } else if (i % 4 == 2) {
                 verdict = QStringLiteral("WRONG");
-                note = QString::fromUtf8("模拟核对：此时只是传送");
+                note = QStringLiteral("模拟核对：此时只是传送");
             } else {
                 verdict = QStringLiteral("UNSURE");
-                note = QString::fromUtf8("模拟核对：无法确认对应事件");
+                note = QStringLiteral("模拟核对：无法确认对应事件");
             }
             row.insert(QStringLiteral("review_verdict"), verdict);
             row.insert(QStringLiteral("review_note"), note);
@@ -181,7 +182,7 @@ QJsonObject MockBackend::queryCandidatePayload(const QJsonObject &payload,
         || !isOptionalUtc(fromValue) || !isOptionalUtc(toValue)
         || (from.isValid() && to.isValid() && from > to)
         || page < 1 || page > 1000000 || size < 1 || size > 200) {
-        return badRequest(errorCode, errorMessage, QString::fromUtf8("候选查询条件无效。"));
+        return badRequest(errorCode, errorMessage, QStringLiteral("候选查询条件无效。"));
     }
 
     QList<QJsonObject> selected;
@@ -225,7 +226,7 @@ QJsonObject MockBackend::reviewCandidatePayload(const QJsonObject &payload,
                           && verdict != QLatin1String("UNSURE"))
         || (!noteValue.isUndefined() && !noteValue.isNull() && !noteValue.isString())
         || noteValue.toString().size() > 2000) {
-        return badRequest(errorCode, errorMessage, QString::fromUtf8("核对结论无效，备注最多 2000 字符。"));
+        return badRequest(errorCode, errorMessage, QStringLiteral("核对结论无效，备注最多 2000 字符。"));
     }
     const QString note = noteValue.toString().trimmed();
     const QJsonValue storedNote = note.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(note);
@@ -392,7 +393,7 @@ QJsonObject MockBackend::exportCandidatePayload(const QJsonObject &payload) cons
 {
     // The mock returns the contract shape without creating evidence files.
     // Both displayed paths explicitly identify the result as a simulation.
-    const QString label = QString::fromUtf8("（模拟后端未写入文件）");
+    const QString label = QStringLiteral("（模拟后端未写入文件）");
     const QString path = label + payload.value(QStringLiteral("target_path")).toString();
     return {{QStringLiteral("target_path"), path},
             // The sidecar sits next to the evidence file, as CandidateEvidenceExporter writes it.
@@ -484,8 +485,8 @@ QJsonObject MockBackend::calibrationStatus() const
         return entry;
     };
 
-    const QVariantMap roulette{{QStringLiteral("roulette"), QString::fromUtf8("练级迷宫")}};
-    const QString duty = QString::fromUtf8("沙斯塔夏溶洞");
+    const QVariantMap roulette{{QStringLiteral("roulette"), QStringLiteral("练级迷宫")}};
+    const QString duty = QStringLiteral("沙斯塔夏溶洞");
     QJsonArray events;
     // kind "login" stays for older Desktops; its label names the zone load the Collector saw.
     events.append(entryFor(QStringLiteral("login"), 0, collectorSentence("calibration.event.zone_load"),
@@ -570,37 +571,40 @@ QJsonObject MockBackend::calibrationStatus() const
 QJsonObject MockBackend::applyCalibrationVerdicts(const QJsonObject &payload, QString *errorCode,
                                                   QString *errorMessage)
 {
+    // CalibrationHandlers.Confirm: every verdict is CORRECT, WRONG or RELABEL (改名, with the
+    // roulette's name), and there is at least one - read before the pipeline is asked whether
+    // a draft is ready, so a malformed request is refused as one either way.
+    const QJsonArray verdicts = payload.value(QStringLiteral("verdicts")).toArray();
+    const QString badRequestCode = QStringLiteral("ERR_BAD_REQUEST");
+    bool wrong = false;
+    for (const auto &value : verdicts) {
+        const QJsonObject item = value.toObject();
+        const QString verdict = item.value(QStringLiteral("verdict")).toString();
+        if (verdict != QLatin1String("CORRECT") && verdict != QLatin1String("WRONG")
+            && verdict != QLatin1String("RELABEL"))
+            return refuseWith(errorCode, errorMessage, badRequestCode, "calibration.verdict_invalid");
+        if (verdict == QLatin1String("RELABEL")
+            && item.value(QStringLiteral("roulette_name")).toString().trimmed().isEmpty())
+            return refuseWith(errorCode, errorMessage, badRequestCode, "calibration.relabel_needs_name");
+        wrong |= verdict == QLatin1String("WRONG");
+    }
+    if (verdicts.isEmpty())
+        return refuseWith(errorCode, errorMessage, badRequestCode, "calibration.verdicts_empty");
     if (m_calibrationState != QLatin1String("ready")) {
         return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_CALIBRATION_NOT_READY"),
                           "calibration.not_ready");
     }
-    const QJsonArray verdicts = payload.value(QStringLiteral("verdicts")).toArray();
-    if (verdicts.isEmpty()) {
-        return badRequest(errorCode, errorMessage,
-                          QString::fromUtf8("核对结果不能为空。"));
-    }
-    for (const auto &value : verdicts) {
-        const QString verdict = value.toObject().value(QStringLiteral("verdict")).toString();
-        if (verdict != QLatin1String("CORRECT") && verdict != QLatin1String("WRONG")) {
-            return badRequest(errorCode, errorMessage,
-                              QString::fromUtf8("核对结果只能是对或错。"));
-        }
-        if (verdict == QLatin1String("WRONG")) {
-            // The draft is void; the Collector goes back to observing and the
-            // user plays one more roulette.
-            m_calibrationState = QStringLiteral("observing");
-            *errorCode = QStringLiteral("ERR_CALIBRATION_REJECTED");
-            *errorMessage = QString::fromUtf8(
-                "有事件被标为不对，"
-                "本次校准草稿已作废。");
-            return {};
-        }
+    if (wrong) {
+        // The draft is void; the Collector goes back to observing and the
+        // user plays one more roulette.
+        m_calibrationState = QStringLiteral("observing");
+        return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_CALIBRATION_REJECTED"), "calibration.rejected");
     }
     m_calibrationState = QStringLiteral("done");
     QJsonObject result;
     result.insert(QStringLiteral("profile_id"), QStringLiteral("cn.2026.09.01.local"));
     result.insert(QStringLiteral("profile_path"),
-                  QString::fromUtf8("（模拟后端未写入任何文件）"));
+                  QStringLiteral("（模拟后端未写入任何文件）"));
     result.insert(QStringLiteral("bound_in_session"), true);
     return result;
 }
@@ -620,8 +624,11 @@ QJsonObject MockBackend::applyCaptureSettings(const QJsonObject &payload,
                               QStringLiteral("update_check_enabled"),
                               QStringLiteral("character_identification_enabled"),
                               QStringLiteral("research_payload_opcodes")};
-    if (hasUnknownKeys(payload, allowed))
-        return badRequest(errorCode, errorMessage, QString::fromUtf8("捕获设置含未知字段。"));
+    for (auto it = payload.constBegin(); it != payload.constEnd(); ++it) {
+        if (!allowed.contains(it.key()))
+            return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.unknown",
+                              {{QStringLiteral("field"), it.key()}});
+    }
     QJsonObject next = captureSettings();
     const auto enabledKey = QStringLiteral("candidate_validation_enabled");
     const auto roundKey = QStringLiteral("candidate_round_id");
@@ -679,33 +686,48 @@ QJsonObject MockBackend::applyCaptureSettings(const QJsonObject &payload,
             || key == QLatin1String("update_check_enabled")
             || key == QLatin1String("character_identification_enabled")) {
             if (!value.isBool())
-                return badRequest(errorCode, errorMessage, QString::fromUtf8("捕获开关必须是布尔值。"));
+                return refuseWith(errorCode, errorMessage, badRequestCode, "ipc.field.not_boolean",
+                                  {{QStringLiteral("field"), key}});
         } else if (key == QLatin1String("log_retention_days")) {
+            // RotatingFileLogger.MinRetentionDays / MaxRetentionDays.
             const int days = value.toInt(-1);
             if (days < 1 || days > 90)
-                return badRequest(errorCode, errorMessage, QString::fromUtf8("日志保留天数必须在 1 到 90 之间。"));
+                return refuseWith(errorCode, errorMessage, badRequestCode, "ipc.field.out_of_range",
+                                  {{QStringLiteral("field"), key}, {QStringLiteral("min"), 1}, {QStringLiteral("max"), 90}});
         } else if (key == QLatin1String("adapter_id")) {
-            if (!value.isNull() && (!value.isString() || value.toString().size() > 400))
-                return badRequest(errorCode, errorMessage, QString::fromUtf8("网卡标识必须是字符串或留空。"));
+            if (!value.isNull() && !value.isString())
+                return refuseWith(errorCode, errorMessage, badRequestCode, "ipc.field.not_string",
+                                  {{QStringLiteral("field"), key}});
+            if (value.toString().size() > 400)
+                return refuseWith(errorCode, errorMessage, badRequestCode, "ipc.field.too_long",
+                                  {{QStringLiteral("field"), key}, {QStringLiteral("max"), 400}});
         } else if (key == QLatin1String("region_override")) {
             if (!value.isNull() && (!value.isString() || (value.toString() != QLatin1String("CN")
                                                          && value.toString() != QLatin1String("GLOBAL")
                                                          && value.toString() != QLatin1String("TC"))))
-                return badRequest(errorCode, errorMessage, QString::fromUtf8("区服只能是 CN、TC、GLOBAL 或留空。"));
+                return refuseWith(errorCode, errorMessage, badRequestCode, "ipc.field.either",
+                                  {{QStringLiteral("field"), key}, {QStringLiteral("first"), QStringLiteral("CN / TC / GLOBAL")},
+                                   {QStringLiteral("second"), QStringLiteral("null")}});
         } else if (key == QLatin1String("research_payload_opcodes") && !value.isArray()) {
-            return badRequest(errorCode, errorMessage, QString::fromUtf8("研究白名单必须是数组，清空请传 []。"));
+            return refuseWith(errorCode, errorMessage, badRequestCode, "ipc.field.array_or_empty",
+                              {{QStringLiteral("field"), key}});
         }
         next.insert(key, key == roundKey ? QJsonValue(value.toString().toLower()) : value);
     }
+    // LiveProtocolPipeline.ValidateCandidateModeChange: the candidate observer is set up when a
+    // capture session starts, so validation cannot be switched on while capture runs; off always can.
+    if (next.value(enabledKey).toBool() && !wasEnabled && m_capturing && !m_npcapMissing)
+        return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_CAPTURE_ALREADY_RUNNING"),
+                          "capture.settings.stop_before_validation");
     const QString nextRegion = next.value(QStringLiteral("region_override")).toString(QStringLiteral("CN"));
     if (nextRegion != QLatin1String("CN") && !payload.contains(QStringLiteral("research_payload_opcodes")))
         next.insert(QStringLiteral("research_payload_opcodes"), QJsonArray());
     if (payload.contains(QStringLiteral("research_payload_opcodes"))) {
         const QJsonArray requested = next.value(QStringLiteral("research_payload_opcodes")).toArray();
         if (requested.size() > 32)
-            return badRequest(errorCode, errorMessage, QString::fromUtf8("研究白名单最多 32 项。"));
+            return refuseWith(errorCode, errorMessage, badRequestCode, "capture.settings.research_too_many");
         if (!requested.isEmpty() && !next.value(QStringLiteral("candidate_validation_enabled")).toBool())
-            return badRequest(errorCode, errorMessage, QString::fromUtf8("请先开启候选档案验证，再设置研究白名单。"));
+            return refuseWith(errorCode, errorMessage, badRequestCode, "capture.settings.research_needs_validation");
 
         // Use the same closed catalogue as the displayed candidate chips: only
         // declared, bounded, non-obfuscated hypotheses of at most 512 bytes.
@@ -722,13 +744,20 @@ QJsonObject MockBackend::applyCaptureSettings(const QJsonObject &payload,
             if (hypothesis.value(QStringLiteral("research_eligible")).toBool())
                 eligible.insert(hypothesis.value(QStringLiteral("opcode")).toString());
         }
+        // ResearchPayloadPolicy: the 0x form, no repeats, then a declared, bounded candidate.
+        static const QRegularExpression form(QStringLiteral("^0[xX][0-9a-fA-F]{4}$"));
         QSet<QString> unique;
         for (const auto &value : requested) {
             const QString token = value.toString().toLower();
-            if (!value.isString() || !eligible.contains(token) || unique.contains(token))
-                return badRequest(errorCode, errorMessage,
-                                  QString::fromUtf8("只接受不重复、已声明且长度上限不超过 512 字节的非混淆候选 opcode。"));
+            if (!value.isString() || !form.match(token).hasMatch())
+                return refuseWith(errorCode, errorMessage, badRequestCode, "capture.settings.research_format");
+            if (unique.contains(token))
+                return refuseWith(errorCode, errorMessage, badRequestCode, "capture.settings.research_duplicate");
             unique.insert(token);
+        }
+        for (const QString &token : std::as_const(unique)) {
+            if (!eligible.contains(token))
+                return refuseWith(errorCode, errorMessage, badRequestCode, "capture.settings.research_not_eligible");
         }
         QStringList sorted = unique.values();
         std::ranges::sort(sorted);

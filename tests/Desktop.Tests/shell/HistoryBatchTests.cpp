@@ -22,6 +22,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QQuickStyle>
@@ -80,8 +81,9 @@ private:
         QVERIFY(window->grabWindow().save(directory + QStringLiteral("/history-confirm-") + QString::fromLatin1(QTest::currentDataTag()) + QStringLiteral(".png")));
         clickItem(window, confirm);
         // While the batch runs, 全选当前页 waits with the rows' own boxes (review 2026-12-14, #32).
+        // The page may already be reloading: the Collector announces the batch as stale
+        // statistics before it answers it (MessageDispatcher.BatchMutateRuns).
         QVERIFY(app.historyBatchRunning());
-        QVERIFY(!app.runs()->isLoading());
         auto *selectAll = findVisualItem(window->contentItem(), QStringLiteral("selectCurrentHistoryPage"));
         QVERIFY(selectAll);
         QVERIFY(!selectAll->isEnabled());
@@ -113,7 +115,7 @@ private:
         QVERIFY(viewport);
         // A page of rows is sized to the window (review K3-1): the jump at the bottom and the
         // filter bar at the top are both on screen without scrolling, once a change in the
-        // bar above the table (the batch bar appearing) has resized the page.
+        // bar above the table (a filter chip appearing) has resized the page.
         // Wait for the model too: the debounced size change can still disable the pager,
         // reset its draft or move the navigation anchor to a different page.
         const auto reveal = [&](QQuickItem *item) {
@@ -326,7 +328,8 @@ private Q_SLOTS:
                                                                         QString::fromUtf8("数据库正忙"));
         }
         QCOMPARE(history.revisionsState(), QStringLiteral("error"));
-        QTest::qWait(1100);
+        // Two retry periods, so a retry that comes late is still seen (review R5 L6).
+        QTest::qWait(2100);
         QCOMPARE(revisionReads(), first + 3);
         QCOMPARE(history.revisionsState(), QStringLiteral("error"));
     }
@@ -639,6 +642,82 @@ ApplicationWindow {
         backend.last(QStringLiteral("GetRunRevisions")).reply->succeed({{QStringLiteral("items"), QJsonArray{revision}}});
         QVERIFY(!history.selectedRunCanUndo());
     }
+    // 撤销 is offered only where RunMutationService.UndoRevision takes it back: never for the
+    // system revision that settled an unfinished run (crash recovery), the one that turned a run
+    // that never entered its duty into 进本前取消, or an older duty revision that kept no duty
+    // identity. Each was offered and always refused (review 2026-12-16, 4.2).
+    void undoIsOfferedOnlyWhereTheCollectorTakesItBack_data() {
+        QTest::addColumn<QJsonObject>("current");
+        QTest::addColumn<QJsonObject>("revision");
+        QTest::addColumn<bool>("undoable");
+        const auto change = [](const char *field, const QJsonValue &oldValue, const QJsonValue &newValue) {
+            return QJsonObject{{QStringLiteral("field"), QLatin1String(field)},
+                               {QStringLiteral("old_value"), oldValue}, {QStringLiteral("new_value"), newValue}};
+        };
+        const auto revisionBy = [](const char *actor, const QJsonArray &changes) {
+            return QJsonObject{{QStringLiteral("revision"), 2}, {QStringLiteral("actor"), QLatin1String(actor)},
+                               {QStringLiteral("reason"), QStringLiteral("reason")}, {QStringLiteral("changes"), changes}};
+        };
+        const QJsonValue null(QJsonValue::Null);
+        const QJsonObject settled{{QStringLiteral("source"), QStringLiteral("AUTO_NETWORK")},
+                                  {QStringLiteral("result"), QStringLiteral("INTERRUPTED")},
+                                  {QStringLiteral("ended_at_utc"), QStringLiteral("2026-12-01T10:00:00.000Z")},
+                                  {QStringLiteral("pending_review"), true}};
+        const QJsonArray settling{change("result", QStringLiteral("UNKNOWN"), QStringLiteral("INTERRUPTED")),
+                                  change("ended_at_utc", null, QStringLiteral("2026-12-01T10:00:00.000Z")),
+                                  change("pending_review", false, true)};
+        QTest::newRow("system settlement") << settled << revisionBy("SYSTEM", settling) << false;
+        QJsonObject flagged = settled;
+        flagged.insert(QStringLiteral("result"), QStringLiteral("COMPLETED"));
+        QTest::newRow("system review flag") << flagged
+            << revisionBy("SYSTEM", {change("pending_review", false, true)}) << true;
+        const QJsonObject cancelled{{QStringLiteral("source"), QStringLiteral("AUTO_NETWORK")},
+                                    {QStringLiteral("result"), QStringLiteral("CANCELLED_BEFORE_ENTRY")},
+                                    {QStringLiteral("entered_at_utc"), null},
+                                    {QStringLiteral("ended_at_utc"), QStringLiteral("2026-12-01T10:00:00.000Z")}};
+        QTest::newRow("system entry repair") << cancelled
+            << revisionBy("SYSTEM", {change("result", QStringLiteral("COMPLETED"), QStringLiteral("CANCELLED_BEFORE_ENTRY"))})
+            << false;
+        QTest::newRow("legacy duty revision") << QJsonObject{{QStringLiteral("content_id"), 2}}
+            << revisionBy("USER", {change("content_id", 1, 2)}) << false;
+        QTest::newRow("duty revision with its identity") << QJsonObject{{QStringLiteral("content_id"), 2}}
+            << revisionBy("USER", {change("content_id", 1, 2), change("duty_identity", QJsonObject{}, QJsonObject{})})
+            << true;
+    }
+    void undoIsOfferedOnlyWhereTheCollectorTakesItBack() {
+        QFETCH(QJsonObject, current);
+        QFETCH(QJsonObject, revision);
+        QFETCH(bool, undoable);
+        ControlledBackend backend;
+        mr::HistoryController history(&backend);
+        QVariantMap selected = row(firstId(), 2);
+        for (auto it = current.constBegin(); it != current.constEnd(); ++it)
+            selected.insert(it.key(), it.value().toVariant());
+        history.selectRun(selected);
+        backend.last(QStringLiteral("GetRunRevisions")).reply->succeed({{QStringLiteral("items"), QJsonArray{revision}}});
+        QCOMPARE(history.selectedRunCanUndo(), undoable);
+    }
+    // 区服迁移 with no reason, or a reason past 500 characters, says why it was not sent
+    // instead of doing nothing (review 2026-12-16, B).
+    void aRegionMoveWithoutAValidReasonSaysWhy() {
+        ControlledBackend backend;
+        mr::HistoryController history(&backend);
+        QVariantMap selected = row(firstId(), 3);
+        selected.insert(QStringLiteral("source"), QStringLiteral("IMPORT"));
+        selected.insert(QStringLiteral("region"), QStringLiteral("CN"));
+        history.setRunChecked(selected, true);
+        history.previewRegionMigration(QStringLiteral("GLOBAL"), 4);
+        backend.last(QStringLiteral("PreviewRunRegionMigration")).reply->succeed(
+            {{QStringLiteral("target_baseline"), 1444}, {QStringLiteral("contributing_count"), 1}});
+        for (const QString &reason : {QStringLiteral("   "), QString(mr::RunFormValidator::kMaxReasonLength + 1, QLatin1Char('x'))}) {
+            history.movePreviewedRuns(0, reason);
+            QVERIFY(backend.last(QStringLiteral("BatchMutateRuns")).type.isEmpty());
+            QVERIFY(!history.batchRunning());
+            QVERIFY2(!history.batchFeedback().isEmpty(), qPrintable(reason.left(8)));
+        }
+        history.movePreviewedRuns(0, QString(mr::RunFormValidator::kMaxReasonLength, QLatin1Char('x')));
+        QVERIFY(history.batchRunning());
+    }
     void sourceCalendarDaySortUsesLocalMidnightWithoutChangingFilters_data() {
         QTest::addColumn<int>("dayOffset");
         QTest::addColumn<int>("hour");
@@ -790,7 +869,9 @@ ApplicationWindow {
             QVERIFY2(hint.contains(QString::fromUtf8("手动修正")), qPrintable(hint));
             QVERIFY2(!hint.contains(QString::fromUtf8("不能迁移")), qPrintable(hint));
         }
-        for (const QString &raw : {QStringLiteral("2024-09-24"), QStringLiteral("2024/9/24"), QStringLiteral("2024.9.24")}) {
+        // A source time with its clock names the same day; it showed a dash (review 2026-12-16 A).
+        for (const QString &raw : {QStringLiteral("2024-09-24"), QStringLiteral("2024/9/24"), QStringLiteral("2024.9.24"),
+                                   QStringLiteral("2024/9/24 18:00"), QStringLiteral("2024-09-24 18:44:29")}) {
             const QVariantMap source{{QStringLiteral("source_recorded_at"), raw}};
             const QVariant input = QVariantMap{{QStringLiteral("import_metadata"), source}};
             QVariant returned;
@@ -822,6 +903,87 @@ ApplicationWindow {
         backend.setReplyDelay(300, QStringLiteral("BatchMutateRuns"));
         exerciseSelectionAndFilterConfirmation(window, app, page, checkbox, selectAll, mark, pending, warnings);
         QVERIFY(!QTest::currentTestFailed());
+    }
+
+    // Review 2026-12-16 M18: in a narrow window the first tick showed the batch actions, which
+    // wrapped the filter row; 150 ms later every page lost a row and the page was read again, so
+    // the rows moved and the next tick could land on another record. The rows per page follow the
+    // window alone, and the rows stay under the pointer.
+    void tickingARowKeepsTheRowsWhereTheyAre()
+    {
+        mr::MockBackend backend;
+        mr::AppController app(&backend, nullptr);
+        mr::Formatters formatters; mr::JobCatalog jobs; mr::RoleCatalog roles; mr::RunFormValidator validator;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("App"), &app);
+        engine.rootContext()->setContextProperty(QStringLiteral("Fmt"), &formatters);
+        engine.rootContext()->setContextProperty(QStringLiteral("Jobs"), &jobs);
+        engine.rootContext()->setContextProperty(QStringLiteral("Roles"), &roles);
+        engine.rootContext()->setContextProperty(QStringLiteral("RunForm"), &validator);
+        engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&warnings](const QList<QQmlError> &errors) { for (const auto &error : errors) warnings.append(error.toString()); });
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    visible: true; width: 720; height: 760; color: Theme.windowBackground
+    HistoryPage { objectName: "historyUnderTest"; anchors.fill: parent; anchors.margins: 24 }
+})", QUrl());
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *page = findVisualItem(window->contentItem(), QStringLiteral("historyUnderTest"));
+        QVERIFY(page);
+        QTRY_VERIFY(!app.runs()->isLoading() && app.runs()->rowCount() > 2);
+        QTRY_COMPARE(app.runs()->pageSize(), page->property("rowsThatFit").toInt());
+        QTRY_VERIFY(!app.runs()->isLoading());
+        const int pageSize = app.runs()->pageSize();
+        const QString secondId = app.runs()->runAt(1).value(QStringLiteral("run_id")).toString();
+        auto *first = findVisualItem(window->contentItem(), QStringLiteral("historyRunCheck_")
+                                     + app.runs()->runAt(0).value(QStringLiteral("run_id")).toString());
+        auto *second = findVisualItem(window->contentItem(), QStringLiteral("historyRunCheck_") + secondId);
+        QVERIFY(first && second);
+        // Once laid out: the second row below the first.
+        QTRY_VERIFY(second->mapToScene(QPointF()).y() - first->mapToScene(QPointF()).y()
+                    >= page->property("rowHeight").toReal() - 1);
+        const QPointF secondAt = second->mapToScene(QPointF());
+        // Laid out but unseen, its buttons are not offered to a screen reader either (CR Q2).
+        auto *batchBar = findVisualItem(window->contentItem(), QStringLiteral("historyBatchBar"));
+        QVERIFY(batchBar);
+        const auto offeredButtons = [batchBar] {
+            QStringList offered;
+            const QList<QQuickItem *> items = batchBar->findChildren<QQuickItem *>();
+            for (QQuickItem *item : items)
+                if (item->inherits("QQuickAbstractButton") && item->isVisible()
+                    && !QQmlProperty(item, QStringLiteral("Accessible.ignored"), qmlContext(item)).read().toBool())
+                    offered.append(item->property("text").toString());
+            return offered;
+        };
+        QVERIFY2(offeredButtons().isEmpty(), qPrintable(offeredButtons().join(u',')));
+
+        clickItem(window, first);
+        QTRY_COMPARE(app.checkedHistoryRunCount(), 1);
+        QTRY_VERIFY(batchBar->isVisible() && qFuzzyCompare(batchBar->opacity(), 1.0) && batchBar->isEnabled());
+        QVERIFY(offeredButtons().contains(QString::fromUtf8("删除记录")) && offeredButtons().contains(QString::fromUtf8("迁移区服")));
+        QTest::qWait(400); // Past the page size's debounce.
+        QCOMPARE(app.runs()->pageSize(), pageSize);
+        QVERIFY(!app.runs()->isLoading());
+        QCOMPARE(app.runs()->runAt(1).value(QStringLiteral("run_id")).toString(), secondId);
+        QCOMPARE(second->mapToScene(QPointF()), secondAt);
+        clickItem(window, second);
+        QTRY_COMPARE(app.checkedHistoryRunCount(), 2);
+
+        // The window still decides: a taller one takes more rows, with the ticks kept.
+        window->resize(720, 900);
+        // cppcheck-suppress knownConditionTrueFalse ; the resize changes it in the event loop QTRY_VERIFY waits in
+        QTRY_VERIFY(app.runs()->pageSize() > pageSize);
+        QTRY_VERIFY(!app.runs()->isLoading());
+        QCOMPARE(app.checkedHistoryRunCount(), 2);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 };
 } // namespace

@@ -284,6 +284,46 @@ private Q_SLOTS:
         QCOMPARE(mr::DisplayTimeZone::normalized(QStringLiteral("  Asia/Tokyo ")), QStringLiteral("Asia/Tokyo"));
     }
 
+    // Review 2026-12-16 A: the time of a record was written four ways. The 导随心得 card cut any
+    // source text at ten characters (2026/10/8 18:00 became 2026/10/8 1), the history page showed
+    // a dash for a source time with its clock. One rule now names it on every page.
+    void aRunsTimeIsNamedOneWay()
+    {
+        mr::DisplayTimeZone::set(QStringLiteral("Asia/Taipei"));
+        const auto time = [](const QVariantMap &run, bool withTime) {
+            const QVariantMap answer = mr::Formatters::runTime(run, withTime);
+            return QStringList{answer.value(QStringLiteral("text")).toString(),
+                               answer.value(QStringLiteral("source")).toBool() ? QStringLiteral("source") : QString()};
+        };
+        const auto source = [](const QVariantMap &metadata) {
+            return QVariantMap{{QStringLiteral("import_metadata"), metadata}};
+        };
+        // Played: the match, else the entry, else the end, in the display zone.
+        QVariantMap played{{QStringLiteral("matched_at_utc"), QStringLiteral("not a time")},
+                           {QStringLiteral("entered_at_utc"), QLatin1String(kInstant)},
+                           {QStringLiteral("import_metadata"),
+                            QVariantMap{{QStringLiteral("source_recorded_at"), QStringLiteral("1999-01-01")}}}};
+        QCOMPARE(time(played, false), (QStringList{QStringLiteral("2026-11-21"), QString()}));
+        QCOMPARE(time(played, true), (QStringList{QStringLiteral("2026-11-21 00:30:00"), QString()}));
+        // The source site's instant, in the display zone.
+        const QVariantMap utc = source({{QStringLiteral("source_recorded_at_utc"), QLatin1String(kInstant)},
+                                        {QStringLiteral("source_recorded_at"), QStringLiteral("2026/11/20 16:30")}});
+        QCOMPARE(time(utc, false), (QStringList{QStringLiteral("2026-11-21"), QStringLiteral("source")}));
+        QCOMPARE(time(utc, true), (QStringList{QStringLiteral("2026-11-21 00:30:00"), QStringLiteral("source")}));
+        // The source's own text: its day as the Collector sorts it, or the text as written.
+        for (const QString &text : {QStringLiteral("2026/10/8 18:00"), QStringLiteral("2026-10-08"),
+                                    QStringLiteral("2026.10.8"), QStringLiteral(" 2026-10-08 18:44:29 ")}) {
+            QCOMPARE(time(source({{QStringLiteral("source_recorded_at"), text}}), false),
+                     (QStringList{QStringLiteral("2026-10-08"), QStringLiteral("source")}));
+            QCOMPARE(time(source({{QStringLiteral("source_recorded_at"), text}}), true),
+                     (QStringList{text.trimmed(), QStringLiteral("source")}));
+        }
+        // No day in it, or none at all: no day to show.
+        for (const QString &text : {QStringLiteral("昨天晚上"), QStringLiteral("2026/13/40"), QStringLiteral("2026/10/811")})
+            QCOMPARE(time(source({{QStringLiteral("source_recorded_at"), text}}), false), (QStringList{QString(), QString()}));
+        QCOMPARE(time({}, true), (QStringList{QString(), QString()}));
+    }
+
     void theChoiceIsKeptAndAnUnknownStoredIdIsDropped()
     {
         QTemporaryDir directory;
@@ -583,6 +623,7 @@ private Q_SLOTS:
 
         // Refused outright: not tried again, and said, until another zone is taken.
         QSignalSpy refusedChanged(&sync, &mr::DisplayTimeZoneSync::refusedChanged);
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         backend.failuresLeft = 1;
         backend.failureCode = QStringLiteral("ERR_BAD_REQUEST");
         mr::DisplayTimeZone::set(QStringLiteral("America/New_York"));
@@ -599,7 +640,9 @@ private Q_SLOTS:
 
         // Never answered after every attempt: said as well, as not confirmed - the
         // zone may have been applied - and sent again on the next connection.
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         backend.failuresLeft = mr::DisplayTimeZoneSync::kAttempts;
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         backend.failureCode = QStringLiteral("ERR_INTERNAL");
         mr::DisplayTimeZone::set(QStringLiteral("Asia/Tokyo"));
         QTRY_VERIFY_WITH_TIMEOUT(sync.refused(), mr::DisplayTimeZoneSync::kRetryMs * (mr::DisplayTimeZoneSync::kAttempts + 1));
@@ -665,6 +708,7 @@ private Q_SLOTS:
         // A zone of the player's own does not depend on the computer's.
         mr::DisplayTimeZone::set(QStringLiteral("Asia/Taipei"));
         QCOMPARE(backend.sent.size(), 3);
+        // cppcheck-suppress redundantAssignment ; the zone provider lambda reads it
         computerZone = QByteArrayLiteral("Europe/London");
         Q_EMIT application->applicationStateChanged(Qt::ApplicationActive);
         QCOMPARE(backend.sent.size(), 3);

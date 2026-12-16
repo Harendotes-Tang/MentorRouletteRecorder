@@ -12,7 +12,7 @@ namespace MentorRecorder.Collector.UnitTests;
 /// <summary>
 /// Review 2026-12-14, items 3 and 50, and the second round's item 2: a donor's patterns run Machina on an executable
 /// they were never verified on, so a donor is guarded like a set found on this machine - its marker written before
-/// Machina gets it, removed once it decodes a game message or the round stops cleanly - and a marker left behind holds
+/// Machina gets it, removed once it has decoded the game stream or the round stops cleanly - and a marker left behind holds
 /// it back only after a second leftover in a row, for a day or until another version. Its fit to an executable is read
 /// once per executable. Serialized with the other tests that touch Machina's process-wide Oodle factory.
 /// </summary>
@@ -95,11 +95,14 @@ public sealed class OodleSignatureDonorTests : IDisposable
     }
 
     /// <summary>
-    /// A donor in force is reported as CANDIDATE, never as its own VERIFIED, and its marker goes as soon as it decodes a
-    /// game message: a keep-alive proves nothing about the set, an IPC segment does.
+    /// A donor in force is reported as CANDIDATE, never as its own VERIFIED, and its marker goes once the round has read
+    /// as many game messages as only the decompressed game stream delivers. A keep-alive proves nothing about the set,
+    /// and neither do the first IPC segments (review 2026-12-16, M25): Machina hands on a bundle that is not compressed
+    /// without calling Oodle at all, and at the title screen the lobby connection delivers its few IPC segments before
+    /// the zone connection begins - ten in the cn.2026.08.05 evidence trace.
     /// </summary>
     [Fact]
-    public void ADonorsMarkerGoesOnceItDecodesAGameMessage()
+    public void ADonorsMarkerGoesOnlyOnceTheRoundHasReadTheGameStream()
     {
         var (image, executable) = OodleSignatureTestFiles.NativeFixtureAsExecutable(_root.Path);
         OodleSignatureTestFiles.WriteDonor(_root.Path, image, DonorBuild, OodleSignatureProfile.VerifiedStatus);
@@ -119,8 +122,14 @@ public sealed class OodleSignatureDonorTests : IDisposable
         var stream = new DecodedTcpStream("stream", "tuple");
         source.OnMessage(stream, 0L, Segment(segmentType: 7, length: 16), MessageDirection.Inbound);
         Assert.True(File.Exists(marker), "a keep-alive proves nothing about the set");
+        for (var read = 1; read < MachinaCaptureSource.DecodedStreamIpcSegments; read++)
+        {
+            source.OnMessage(stream, 0L, Segment(FfxivFraming.SegmentTypeIpc, 32), MessageDirection.Inbound);
+        }
+
+        Assert.True(File.Exists(marker), "the lobby's few IPC segments may never have passed through Oodle");
         source.OnMessage(stream, 0L, Segment(FfxivFraming.SegmentTypeIpc, 32), MessageDirection.Inbound);
-        Assert.False(File.Exists(marker), "a decoded game message proves the set");
+        Assert.False(File.Exists(marker), "the game stream decoded with the set proves it");
     }
 
     /// <summary>

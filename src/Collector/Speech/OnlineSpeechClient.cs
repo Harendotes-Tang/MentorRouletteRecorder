@@ -337,7 +337,11 @@ public sealed class OnlineSpeechClient
                bare.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Reads at most <paramref name="maxBytes"/>; null the moment one byte more arrives.</summary>
+    /// <summary>
+    /// Reads at most <paramref name="maxBytes"/>; null the moment one byte more arrives. Not the shared capped read of the
+    /// other clients (<see cref="SharedCalibrationClient.ReadCappedAsync"/>), which reserves the whole cap up front: here
+    /// that would be 5 MiB for every sentence, so the buffer grows with what arrives.
+    /// </summary>
     private static async Task<byte[]?> ReadCappedAsync(Stream body, int maxBytes, CancellationToken cancellationToken)
     {
         using var buffer = new MemoryStream();
@@ -396,25 +400,12 @@ public sealed class OnlineSpeechClient
     // ------------------------------------------------------------ production transport
 
     /// <summary>
-    /// The handler behind <see cref="HttpTransport"/>: redirects and cookies off, no credentials of any
-    /// kind, no automatic decompression, the system proxy, and a connect timeout equal to the
-    /// per-request budget. Idle connections are closed quickly.
+    /// The handler behind <see cref="HttpTransport"/>: the shared hardened one
+    /// (<see cref="SharedCalibrationClient.CreateHandler(TimeSpan)"/>: redirects and cookies off, no credentials of any
+    /// kind, no automatic decompression, the system proxy, response headers capped, idle connections closed quickly)
+    /// with a connect timeout equal to the per-request budget.
     /// </summary>
-    internal static SocketsHttpHandler CreateHandler() => new()
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        UseProxy = true,
-        Proxy = null,
-        Credentials = null,
-        DefaultProxyCredentials = null,
-        PreAuthenticate = false,
-        AutomaticDecompression = DecompressionMethods.None,
-        ConnectTimeout = DefaultRequestTimeout,
-        MaxResponseHeadersLength = 64,
-        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(15),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-    };
+    internal static SocketsHttpHandler CreateHandler() => SharedCalibrationClient.CreateHandler(DefaultRequestTimeout);
 
     /// <summary>The HTTP/1.1 POST for a built request, with exactly its headers.</summary>
     /// <param name="request">Request to send.</param>

@@ -17,7 +17,7 @@ namespace mr {
 int replayAdapterIndex(const QList<ReplayAdapter> &adapters,
                        const std::function<bool(int)> &usableIntegrated)
 {
-    const bool hasNvidia = std::any_of(adapters.cbegin(), adapters.cend(), [](const auto &adapter) {
+    const bool hasNvidia = std::ranges::any_of(adapters, [](const auto &adapter) {
         return adapter.hardware && adapter.vendor == 0x10de && adapter.dedicatedMemory;
     });
     if (hasNvidia) {
@@ -82,14 +82,15 @@ bool preferIntegratedGraphicsForReplay()
     QList<ReplayAdapter> adapters;
     for (int i = 0; ; ++i) {
         ComPtr<IDXGIAdapter1> adapter;
-        const HRESULT hr = factory->EnumAdapters1(UINT(i), &adapter);
+        const HRESULT hr = factory->EnumAdapters1(static_cast<UINT>(i), &adapter);
         if (hr == DXGI_ERROR_NOT_FOUND)
             break;
         DXGI_ADAPTER_DESC1 desc{};
         if (FAILED(hr) || FAILED(adapter->GetDesc1(&desc)))
             return false;
         const bool hardware = !(desc.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE | DXGI_ADAPTER_FLAG_REMOTE));
-        adapters.append({i, desc.VendorId, hardware, desc.DedicatedVideoMemory > 0});
+        adapters.append({.index = i, .vendor = desc.VendorId, .hardware = hardware,
+                         .dedicatedMemory = desc.DedicatedVideoMemory > 0});
     }
     const int index = replayAdapterIndex(adapters, [&](int i) {
         return isUsableIntegratedAdapter(factory.Get(), i);

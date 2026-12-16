@@ -40,7 +40,7 @@ inline bool registerSourceQml(std::initializer_list<const char *> folders)
     QList<QLatin1String> names{QLatin1String("motion")};
     for (const char *folder : folders)
         names.append(QLatin1String(folder));
-    for (const QLatin1String folder : std::as_const(names)) {
+    for (const QLatin1String &folder : std::as_const(names)) {
         const QDir directory(root + QLatin1Char('/') + folder);
         const auto files = directory.entryList({QStringLiteral("*.qml")}, QDir::Files);
         for (const auto &file : files) {

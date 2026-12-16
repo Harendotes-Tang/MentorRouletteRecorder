@@ -1,4 +1,5 @@
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "QmlComponentTestSupport.h"
 #include "TestCollectorGuard.h"
 #include "AppController.h"
@@ -54,7 +55,7 @@ public:
             else if (type == QLatin1String("GetCaptureSettings"))
                 reply->succeed({{QStringLiteral("candidate_validation_enabled"), false},
                                 {QStringLiteral("research_payload_opcodes"), QJsonArray{}}});
-            else reply->succeed({});
+            else mrtest::answerUnmodelled(reply, type);
         });
         return reply;
     }
@@ -278,6 +279,9 @@ private Q_SLOTS:
         QVERIFY(refused.wait(1000));
         QVERIFY(!refused.first()[0].toBool());
         QCOMPARE(completedMockPayload(backend.getCaptureSettings()), initial);
+        // The Collector switches validation on only while capture is stopped
+        // (LiveProtocolPipeline.ValidateCandidateModeChange); a fresh mock is capturing.
+        backend.setFormalCaptureRunning(false);
         QSignalSpy enabled(backend.updateCaptureSettings({
             {QStringLiteral("candidate_validation_enabled"), true},
             {QStringLiteral("research_payload_opcodes"), QJsonArray{QStringLiteral("0x014a")}}}),
@@ -874,6 +878,59 @@ ApplicationWindow {
         QCOMPARE(dashboard.size(), 0);
         QCOMPARE(reflection.size(), 0);
         QCOMPARE(speech.size(), 0);
+    }
+
+    // Review 2026-12-16: every verdict replaces the controller's whole list, and both lists of
+    // the page went back to their first row after each one; the player had to find their place
+    // again for every verdict. They stay where the player left them.
+    void aVerdictKeepsBothListsWhereThePlayerWas()
+    {
+        mr::MockBackend backend;
+        backend.setCandidateFixture();
+        mr::AppController controller(&backend, nullptr);
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("App"), &controller);
+        engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 1100; height: 700; visible: true
+    color: Theme.surface
+    CandidateReviewPage { anchors.fill: parent; showPackets: true }
+})", QUrl());
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root != nullptr, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto *candidates = controller.candidates();
+        candidates->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(candidates->indexComplete(), 10000);
+        QTRY_VERIFY(!candidates->loading());
+        auto *events = findVisualItem(window->contentItem(), QStringLiteral("candidateEventTimeline"));
+        auto *packets = findVisualItem(window->contentItem(), QStringLiteral("candidateTimeline"));
+        QVERIFY(events && packets);
+        QTRY_VERIFY(events->property("contentHeight").toReal() > events->height() * 2);
+        QTRY_VERIFY(packets->property("contentHeight").toReal() > packets->height() * 2);
+        const auto scrollDown = [](QQuickItem *list) {
+            const qreal y = list->property("originY").toReal()
+                            + ((list->property("contentHeight").toReal() - list->height()) / 2);
+            list->setProperty("contentY", y);
+            return y;
+        };
+        const qreal eventsY = scrollDown(events);
+        const qreal packetsY = scrollDown(packets);
+        QTRY_COMPARE(events->property("contentY").toReal(), eventsY);
+
+        const QString id = candidates->rows().constFirst().toMap().value(QStringLiteral("observation_id")).toString();
+        QSignalSpy finished(candidates, &mr::CandidateReviewController::reviewFinished);
+        candidates->review(id, QStringLiteral("CORRECT"), QString());
+        QTRY_COMPARE(finished.count(), 1);
+        QVERIFY(finished.first().at(1).toBool());
+        QTest::qWait(50);
+        QVERIFY(qAbs(events->property("contentY").toReal() - eventsY) < 1.0);
+        QVERIFY(qAbs(packets->property("contentY").toReal() - packetsY) < 1.0);
     }
 
     void mockProvidesIndependentMultiPageCandidateData()

@@ -182,16 +182,34 @@ public sealed class ExportSnapshotTests : IDisposable
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         var openings = 0;
+        // Every opening is held until the release, so a second export reading beside the first shows as two readers at
+        // once (R4 L-C5: "one opening so far", read at one moment, did not depend on the gate).
+        var reading = 0;
+        var mostReading = 0;
         using var database = SqliteDatabase.Open(_fixture.Path, _fixture.Clock, path =>
         {
             var connection = SqliteDatabase.OpenReadOnlyConnection(path);
             Interlocked.Increment(ref openings);
-            entered.Set();
-            if (!release.Wait(TimeSpan.FromSeconds(30)))
+            var now = Interlocked.Increment(ref reading);
+            int seen;
+            while ((seen = Volatile.Read(ref mostReading)) < now && Interlocked.CompareExchange(ref mostReading, now, seen) != seen)
             {
-                connection.Dispose();
-                throw new TimeoutException("The test did not release its snapshot reader.");
             }
+
+            entered.Set();
+            try
+            {
+                if (!release.Wait(TimeSpan.FromSeconds(30)))
+                {
+                    connection.Dispose();
+                    throw new TimeoutException("The test did not release its snapshot reader.");
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref reading);
+            }
+
             return connection;
         });
         var runs = new RunRepository(database);
@@ -220,11 +238,15 @@ public sealed class ExportSnapshotTests : IDisposable
             Assert.True((await client.SendAsync("GetStatus", timeout: TimeSpan.FromSeconds(5))).Ok);
             Assert.False(export.IsCompleted);
             Assert.False(queued.IsCompleted);
+            // Time for the queued export to reach its reader, were it not waiting for the first one to finish.
+            Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref reading) > 1, TimeSpan.FromMilliseconds(500)));
             Assert.Equal(1, Volatile.Read(ref openings));
 
             release.Set();
             Assert.Equal(1, (await export.WaitAsync(TimeSpan.FromSeconds(10))).Require()["row_count"]!.GetValue<int>());
             Assert.True((await queued.WaitAsync(TimeSpan.FromSeconds(10))).Ok);
+            Assert.Equal(2, Volatile.Read(ref openings));
+            Assert.Equal(1, Volatile.Read(ref mostReading));
             var before = File.ReadAllBytes(target);
             var failure = await client.SendAsync(message, new JsonObject
             {

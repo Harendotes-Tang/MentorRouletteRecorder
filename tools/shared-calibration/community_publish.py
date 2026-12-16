@@ -603,8 +603,30 @@ def evaluate(issue, entries, ledger=None, *, generation=1):
         return {"status": "failed", "detail": str(error)}, entries
 
 
+# Every git and gh call ends within this many seconds. The job has a limit of its own
+# (publish-community-content.yml), but one hung push or API call would use all of it and leave
+# every other Issue of the sweep unprocessed; a call that times out fails like a failed call.
+COMMAND_TIMEOUT_SECONDS = 300
+
+# The exit code a call that timed out reports, as coreutils timeout(1) does.
+TIMEOUT_EXIT_CODE = 124
+
+
+def run_command(args, **options):
+    """subprocess.run with COMMAND_TIMEOUT_SECONDS. A call that times out fails like a failed call:
+    with check=True it raises CalledProcessError, otherwise it returns a CompletedProcess with
+    TIMEOUT_EXIT_CODE and whatever output was captured, so the caller's own handling of a failed
+    call - a retried push, a "not pushed" answer - runs rather than a traceback (review 2026-12-16, CR Q1)."""
+    try:
+        return subprocess.run(args, timeout=COMMAND_TIMEOUT_SECONDS, **options)
+    except subprocess.TimeoutExpired as error:
+        if options.get("check"):
+            raise subprocess.CalledProcessError(TIMEOUT_EXIT_CODE, args, error.stdout, error.stderr) from error
+        return subprocess.CompletedProcess(args, TIMEOUT_EXIT_CODE, error.stdout, error.stderr)
+
+
 def checked(*args, check=True):
-    return subprocess.run(args, check=check, stdout=subprocess.PIPE).stdout.strip()
+    return run_command(args, check=check, stdout=subprocess.PIPE).stdout.strip()
 
 
 def git(*args):
@@ -664,10 +686,11 @@ def load():
     commit = index["snapshot_commit"]
     if not isinstance(commit, str) or not HEX.fullmatch(commit):
         raise Invalid("Existing snapshot commit is invalid.")
-    if subprocess.run(("git", "merge-base", "--is-ancestor", commit, "HEAD"), check=False).returncode:
+    if run_command(("git", "merge-base", "--is-ancestor", commit, "HEAD"), check=False).returncode:
         raise Invalid("Snapshot commit is not reachable from main.")
     raw = SNAPSHOT.read_bytes()
-    if raw != subprocess.check_output(("git", "show", f"{commit}:{SNAPSHOT.as_posix()}")) or \
+    if raw != run_command(("git", "show", f"{commit}:{SNAPSHOT.as_posix()}"), check=True,
+                          stdout=subprocess.PIPE).stdout or \
             hashlib.sha256(raw).hexdigest() != index["snapshot_sha256"] or len(raw) > MAX_BYTES:
         raise Invalid("Existing snapshot does not match the index.")
     snapshot = decode(raw)
@@ -885,7 +908,7 @@ def process(repo, number):
         live = api(repo, f"issues/{number}")
         if fingerprint(live) != digest or issue_day(live) != issue_day(issue):
             continue
-        push = subprocess.run(("git", "push", "origin", "HEAD:main"), check=False)
+        push = run_command(("git", "push", "origin", "HEAD:main"), check=False)
         if push.returncode == 0:
             reply(repo, number, record)
             return
@@ -977,8 +1000,8 @@ def thumbs_up(nodes):
     counts, gone = {}, set()
     for start in range(0, len(nodes), 100):
         batch = nodes[start:start + 100]
-        reply = subprocess.run(("gh", "api", "graphql", "--input", "-"), check=False, stdout=subprocess.PIPE,
-                               input=encode({"query": LIKES_QUERY, "variables": {"ids": batch}}))
+        reply = run_command(("gh", "api", "graphql", "--input", "-"), check=False, stdout=subprocess.PIPE,
+                            input=encode({"query": LIKES_QUERY, "variables": {"ids": batch}}))
         try:
             data = json.loads(reply.stdout or b"null") or {}
         except ValueError:
@@ -1071,7 +1094,7 @@ def refresh_likes(repo):
         write(LEDGER, ledger)
         git("add", "--", LIKES.as_posix(), LEDGER.as_posix())
         git("commit", "-m", "Record community likes")
-        if subprocess.run(("git", "push", "origin", "HEAD:main"), check=False).returncode == 0:
+        if run_command(("git", "push", "origin", "HEAD:main"), check=False).returncode == 0:
             break
     else:
         raise RuntimeError("main advanced during all like attempts.")
@@ -1145,7 +1168,7 @@ def moderate(identifier, status, expected_revision):
         write(INDEX, index)
         git("add", "--", INDEX.as_posix())
         git("commit", "-m", "Record maintainer review of community content")
-        if subprocess.run(("git", "push", "origin", "HEAD:main"), check=False).returncode == 0:
+        if run_command(("git", "push", "origin", "HEAD:main"), check=False).returncode == 0:
             return
         time.sleep(attempt + 1)
     raise RuntimeError("main advanced during all review attempts.")
@@ -1199,7 +1222,7 @@ def record_removal(index, ledger, entries, revised, identifiers, message):
     write(LEDGER, ledger)
     git("add", "--", INDEX.as_posix(), LEDGER.as_posix())
     git("commit", "-m", message)
-    return subprocess.run(("git", "push", "origin", "HEAD:main"), check=False).returncode == 0
+    return run_command(("git", "push", "origin", "HEAD:main"), check=False).returncode == 0
 
 
 def main():

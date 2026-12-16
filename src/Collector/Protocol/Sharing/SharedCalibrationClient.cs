@@ -6,13 +6,12 @@ using MentorRecorder.Collector.Domain;
 namespace MentorRecorder.Collector.Protocol.Sharing;
 
 /// <summary>
-/// Downloads shared calibrations: the one outbound request the released software is allowed to make
-/// (docs/privacy-boundary.md §8.2).
+/// Downloads shared calibrations (docs/privacy-boundary.md §8.2).
 ///
-/// This file is deliberately the only place in the repository that names <c>HttpClient</c> (static
-/// rule NET-006) and the source host names (NET-007). Everything else - the pipeline, the store and
-/// every test - sees <see cref="SharedCalibrationTransport"/>, a delegate returning a response head
-/// and an unread body; <see cref="HttpTransport"/> is the production one.
+/// Of the shared-calibration code this file alone names <c>HttpClient</c> (static rule NET-006, which allows
+/// it besides the update, online-speech and duty-community clients) and the source host names (NET-007).
+/// Everything else - the pipeline, the store and every test - sees <see cref="SharedCalibrationTransport"/>,
+/// a delegate returning a response head and an unread body; <see cref="HttpTransport"/> is the production one.
 ///
 /// Enforced here whatever the transport is:
 /// <list type="bullet">
@@ -26,7 +25,7 @@ namespace MentorRecorder.Collector.Protocol.Sharing;
 /// <item>The body is counted while it is read and abandoned the moment it passes
 /// <see cref="MaxIndexBytes"/> or <see cref="MaxCodeBytes"/>.</item>
 /// <item>The index is untrusted input (<see cref="SharedCalibrationIndex"/>); a code must decode and
-/// hash to its entry and describe the same region, build and match source.</item>
+/// hash to its entry and describe the same region, build and match source, and the template its entry names.</item>
 /// </list>
 /// Every failure becomes an outcome on the result rather than an exception, and the result names
 /// sources, never addresses.
@@ -159,14 +158,27 @@ public sealed class SharedCalibrationClient
     }
 
     /// <summary>
-    /// Fetches the index and the codes it lists for a region and build. Never throws once its
-    /// arguments are valid: cancellation and every network failure end up on the result.
+    /// Fetches the index and the codes it lists for a region and build, whatever template they were made against.
+    /// Never throws once its arguments are valid: cancellation and every network failure end up on the result.
     /// </summary>
     /// <param name="region">CN, TC or GLOBAL.</param>
     /// <param name="gameBuild">Client build (<see cref="SharedCalibrationIndex.IsBuild"/>).</param>
     /// <param name="cancellationToken">Stops the fetch; the result then says CANCELLED.</param>
+    public Task<SharedCalibrationFetchResult> FetchAsync(
+        Region region, string gameBuild, CancellationToken cancellationToken = default) =>
+        FetchAsync(region, gameBuild, templateSha256: null, cancellationToken);
+
+    /// <summary>
+    /// Fetches the index and the codes it lists for a region, build and template: an entry the index marks as made
+    /// against another template is passed over before the eight are chosen (<see cref="SharedCalibrationIndex.Select"/>).
+    /// Never throws once its arguments are valid: cancellation and every network failure end up on the result.
+    /// </summary>
+    /// <param name="region">CN, TC or GLOBAL.</param>
+    /// <param name="gameBuild">Client build (<see cref="SharedCalibrationIndex.IsBuild"/>).</param>
+    /// <param name="templateSha256">Template in force, or null for every template.</param>
+    /// <param name="cancellationToken">Stops the fetch; the result then says CANCELLED.</param>
     public async Task<SharedCalibrationFetchResult> FetchAsync(
-        Region region, string gameBuild, CancellationToken cancellationToken = default)
+        Region region, string gameBuild, string? templateSha256, CancellationToken cancellationToken)
     {
         if (region is not (Region.Cn or Region.Global or Region.Tc))
         {
@@ -176,6 +188,11 @@ public sealed class SharedCalibrationClient
         if (!SharedCalibrationIndex.IsBuild(gameBuild))
         {
             throw new ArgumentException("not a client build", nameof(gameBuild));
+        }
+
+        if (templateSha256 is not null && !SharedCalibrationIndex.IsSha256(templateSha256))
+        {
+            throw new ArgumentException("not a lowercase hex SHA-256", nameof(templateSha256));
         }
 
         if (IsDisabled(_readEnvironment(DisableVariable)))
@@ -209,7 +226,8 @@ public sealed class SharedCalibrationClient
                 if (index.IsReadable)
                 {
                     attempts.Add(attempt);
-                    return await FetchCodesAsync(region, gameBuild, source, index, attempts, cancellationToken).ConfigureAwait(false);
+                    return await FetchCodesAsync(region, gameBuild, templateSha256, source, index, attempts, cancellationToken)
+                        .ConfigureAwait(false);
                 }
 
                 attempt = attempt with { Outcome = SharedFetchOutcome.Malformed, Detail = index.Refusal };
@@ -228,13 +246,14 @@ public sealed class SharedCalibrationClient
     private async Task<SharedCalibrationFetchResult> FetchCodesAsync(
         Region region,
         string gameBuild,
+        string? templateSha256,
         SharedCalibrationSource indexSource,
         SharedIndexReadResult index,
         IReadOnlyList<SharedSourceAttempt> indexAttempts,
         CancellationToken cancellationToken)
     {
         var revoked = SharedCalibrationIndex.Revoked(index.Entries, region, gameBuild);
-        var chosen = SharedCalibrationIndex.Select(index.Entries, region, gameBuild);
+        var chosen = SharedCalibrationIndex.Select(index.Entries, region, gameBuild, templateSha256);
         // Apply the same duplicate/revocation rules as the download selection, once per identity so
         // the download limit cannot hide a new restriction on a code already cached or in use.
         var entries = index.Entries.GroupBy(entry => entry.CodeSha256, StringComparer.Ordinal)
@@ -383,6 +402,11 @@ public sealed class SharedCalibrationClient
             return (null, "PAYLOAD_MISMATCH:match_source");
         }
 
+        if (!SharedCalibrationIndex.IsForTemplate(entry, payload.TemplateSha256))
+        {
+            return (null, "PAYLOAD_MISMATCH:template_sha12");
+        }
+
         return (new SharedCalibrationCandidate(
             entry.CodeSha256, text.Trim(), payload, entry.Submitters, entry.FirstPublishedAtUtc, entry.Commit, entry.Conflicting,
             entry.ShapePrior, entry.Quarantined, entry.QuarantineEpoch), null);
@@ -473,13 +497,19 @@ public sealed class SharedCalibrationClient
             : new SharedSourceAttempt(source, SharedFetchOutcome.DnsOrConnect, null, detail);
     }
 
-    /// <summary>Reads at most <paramref name="maxBytes"/>; null the moment one byte more arrives.</summary>
-    private static async Task<byte[]?> ReadCappedAsync(Stream body, int maxBytes, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads at most <paramref name="maxBytes"/>; null the moment one byte more arrives. The budget is checked before
+    /// every read, as .NET's own HTTP/1.1 response streams do, so a body that keeps arriving cannot outlast it. Also the
+    /// bounded read of the duty community client (CommunityHttp) and of the update check (UpdateCheckClient), review
+    /// 2026-12-16 D; online speech keeps its own, which grows with the body instead of reserving its 5 MiB cap.
+    /// </summary>
+    internal static async Task<byte[]?> ReadCappedAsync(Stream body, int maxBytes, CancellationToken cancellationToken)
     {
         var buffer = new byte[maxBytes + 1];
         var total = 0;
         while (total < buffer.Length)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var read = await body.ReadAsync(buffer.AsMemory(total), cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
@@ -492,12 +522,30 @@ public sealed class SharedCalibrationClient
         return null;
     }
 
-    private static bool IsAllowed(Uri uri) =>
+    private static bool IsAllowed(Uri uri) => IsHttpsOrigin(uri, AllowedHosts);
+
+    /// <summary>
+    /// True for an absolute https address on the default port, without user information, whose host is one of
+    /// <paramref name="hosts"/> (letter case ignored). The origin check of this client and of the duty community client
+    /// (CommunityHttp, review 2026-12-16 D); each adds its own rules about paths.
+    /// </summary>
+    /// <param name="uri">Candidate address.</param>
+    /// <param name="hosts">Hosts the client may ask.</param>
+    internal static bool IsHttpsOrigin(Uri uri, IEnumerable<string> hosts) =>
+        IsHttpsOrigin(uri, host => hosts.Contains(host, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The same origin check for a client whose hosts are a rule rather than a list: the update check (UpdateCheckClient)
+    /// also accepts subdomains of its content host, and checks the GitCode mirror's hosts per address.
+    /// </summary>
+    /// <param name="uri">Candidate address.</param>
+    /// <param name="isHost">Whether the client may ask this host; called only for an https origin.</param>
+    internal static bool IsHttpsOrigin(Uri uri, Func<string, bool> isHost) =>
         uri.IsAbsoluteUri &&
         uri.Scheme == Uri.UriSchemeHttps &&
         uri.IsDefaultPort &&
         string.IsNullOrEmpty(uri.UserInfo) &&
-        AllowedHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase);
+        isHost(uri.Host);
 
     private SharedFetchStatus? StoppedStatus(CancellationToken cancellationToken) =>
         IsDisabled(_readEnvironment(DisableVariable)) ? SharedFetchStatus.Disabled :
@@ -583,12 +631,21 @@ public sealed class SharedCalibrationClient
     // ------------------------------------------------------------ production transport
 
     /// <summary>
-    /// The handler behind <see cref="HttpTransport"/>: redirects and cookies off, no credentials of
-    /// any kind, no automatic decompression (so no Accept-Encoding header), the system proxy, and a
-    /// connect timeout equal to the per-source budget. Idle connections are closed quickly so a
-    /// fetch does not linger in <c>netstat</c>.
+    /// The handler behind <see cref="HttpTransport"/>: <see cref="CreateHandler(TimeSpan)"/> with a connect timeout
+    /// equal to the per-source budget.
     /// </summary>
-    internal static SocketsHttpHandler CreateHandler() => new()
+    internal static SocketsHttpHandler CreateHandler() => CreateHandler(DefaultSourceTimeout);
+
+    /// <summary>
+    /// A hardened handler: redirects and cookies off, no credentials of any kind, no automatic decompression (so no
+    /// Accept-Encoding header), the system proxy, response headers capped at 64 KiB, and the given connect timeout. Idle
+    /// connections are closed quickly so a fetch does not linger in <c>netstat</c>. Also the duty community client's
+    /// (CommunityHttp), which until review 2026-12-16 (D) had a handler without the connect timeout, the header cap or a
+    /// bounded connection lifetime, and since then the update check's (UpdateCheckClient) and online speech's
+    /// (OnlineSpeechClient), which kept copies of the same settings.
+    /// </summary>
+    /// <param name="connectTimeout">Budget of establishing one connection.</param>
+    internal static SocketsHttpHandler CreateHandler(TimeSpan connectTimeout) => new()
     {
         AllowAutoRedirect = false,
         UseCookies = false,
@@ -598,7 +655,7 @@ public sealed class SharedCalibrationClient
         DefaultProxyCredentials = null,
         PreAuthenticate = false,
         AutomaticDecompression = DecompressionMethods.None,
-        ConnectTimeout = DefaultSourceTimeout,
+        ConnectTimeout = connectTimeout,
         MaxResponseHeadersLength = 64,
         PooledConnectionIdleTimeout = TimeSpan.FromSeconds(15),
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),

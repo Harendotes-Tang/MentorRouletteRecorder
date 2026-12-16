@@ -259,6 +259,7 @@ set(MR_CPP_SOURCES
     cpp/InstallerVerifier.h
     cpp/JobCatalog.cpp
     cpp/JobCatalog.h
+    cpp/IconSource.h
     cpp/JobIconClassifier.cpp
     cpp/JobIconClassifier.h
     cpp/MockBackend.cpp

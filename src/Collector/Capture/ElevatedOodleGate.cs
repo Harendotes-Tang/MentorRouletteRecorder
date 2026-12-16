@@ -18,9 +18,12 @@ namespace MentorRecorder.Collector.Capture;
 /// very step the pipe's integrity label is there to deny (G-1). So, elevated:
 ///
 /// <list type="number">
-/// <item><description>The executable is accepted only when its SHA-256 and size are those a VERIFIED signature
-/// profile shipped in the installation folder records. It is hashed afresh through a handle that refuses writers and
-/// deletion, not through <see cref="GameExecutableHash"/>, whose cache trusts a write time and a length.</description></item>
+/// <item><description>The executable is accepted only when its SHA-256 and size are those a signature profile shipped
+/// in the installation folder records, CANDIDATE or VERIFIED alike: the question here is whether this is the game's own
+/// file, which either answers, not whether the profile's signatures were checked against real traffic - that risk stays
+/// with the signature runtime's exact RVAs and its crash marker (review 2026-12-16, H2). It is hashed afresh through a
+/// handle that refuses writers and deletion, not through <see cref="GameExecutableHash"/>, whose cache trusts a write
+/// time and a length.</description></item>
 /// <item><description>The bytes read through that same handle are copied into <see cref="ElevatedOodleArea"/>, a folder
 /// only administrators may write, hashed again there, and that copy - pinned the same way - is what Machina is given:
 /// replacing the game's own file, or a link on the way to it, changes nothing that is loaded.</description></item>
@@ -31,13 +34,22 @@ namespace MentorRecorder.Collector.Capture;
 /// <item><description>The user-supplied library is not loaded at all.</description></item>
 /// </list>
 ///
-/// Not elevated, nothing is read, copied or redirected. A development build runs from a folder its user can write;
-/// see <see cref="ElevatedOodleArea"/> for what that leaves.
+/// Not elevated, nothing is read, copied or redirected. Elevated means the elevated half of a split token
+/// (<see cref="WindowsNpcapEnvironment.SplitTokenElevated"/>): with UAC off, or for the built-in Administrator, every
+/// program of the user runs with the same token and there is no ordinary program to keep out (review 2026-12-16, M24).
+/// A development build runs from a folder its user can write; see <see cref="ElevatedOodleArea"/> for what that leaves.
 /// </summary>
 internal sealed class ElevatedOodleGate : IDisposable
 {
     /// <summary>Detail token of a refused executable, in the error and the local log.</summary>
     internal const string UnrecognisedExecutable = "ELEVATED_EXECUTABLE_UNRECOGNISED";
+
+    /// <summary>
+    /// Detail token of a game executable, or its protected copy, that cannot be read just now: another program holds
+    /// it open for writing (a patcher), or another elevated start is using the same copy. Not an unknown file and not
+    /// an untrusted folder; a later start may well go through (review 2026-12-16, gate refusal reasons).
+    /// </summary>
+    internal const string UnreadableExecutable = "ELEVATED_EXECUTABLE_UNREADABLE";
 
     /// <summary>Detail token of a refused user-supplied Oodle library.</summary>
     internal const string LibraryRefused = "ELEVATED_OODLE_LIBRARY_REFUSED";
@@ -81,7 +93,7 @@ internal sealed class ElevatedOodleGate : IDisposable
     /// verified copy in the protected folder. Throws the refusal otherwise, having changed nothing.
     /// </summary>
     /// <param name="options">The start being gated.</param>
-    /// <param name="elevated">Whether this process runs with an elevated token.</param>
+    /// <param name="elevated">Whether this process holds the elevated half of a split token.</param>
     /// <param name="profileRoot">Shipped profile root; <see cref="ProfileCatalog.FindDefaultRoot()"/> when null.</param>
     /// <param name="logger">Local diagnostics.</param>
     /// <param name="area">The protected folder's place and owners; the installation folder's when null.</param>
@@ -113,10 +125,15 @@ internal sealed class ElevatedOodleGate : IDisposable
             pin = new FileStream(options.GameExecutablePath, FileMode.Open, FileAccess.Read, FileShare.Read,
                 bufferSize: 1 << 20, FileOptions.SequentialScan);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
-                                       or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // A file another program holds open for writing is refused like an unknown one.
+            // Held open for writing by another program (a patcher), or gone for the moment: not an unknown file, so the
+            // player is not told to update (review 2026-12-16, gate refusal reasons).
+            throw Refuse(logger, UnreadableExecutable, "unreadable:" + ex.GetType().Name, null, 0);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            // A path no file can have.
             throw Refuse(logger, UnrecognisedExecutable, "unreadable:" + ex.GetType().Name, null, 0);
         }
 
@@ -128,9 +145,9 @@ internal sealed class ElevatedOodleGate : IDisposable
             var size = pin.Length;
             var hash = Hash(pin);
             var directory = OodleSignatureProfile.DirectoryUnder(profileRoot ?? ProfileCatalog.FindDefaultRoot());
-            if (OodleSignatureProfile.FindVerifiedExecutable(directory, hash, size) is not { } profile)
+            if (OodleSignatureProfile.FindRecordedExecutable(directory, hash, size) is not { } profile)
             {
-                throw Refuse(logger, UnrecognisedExecutable, "no_verified_profile", hash, size);
+                throw Refuse(logger, UnrecognisedExecutable, "no_shipped_profile", hash, size);
             }
 
             opened = ElevatedOodleArea.TryOpen(area ?? ElevatedOodleArea.Policy.Installed, out var problem)
@@ -148,6 +165,12 @@ internal sealed class ElevatedOodleGate : IDisposable
             opened = null;
             copyPin = null;
             return gate;
+        }
+        catch (IOException ex) when (copyPath is not null && InUseOrGone(ex))
+        {
+            // Another elevated start holds the same copy, or removed it as a leftover between its writing and its
+            // pinning: two starts at once, not a folder an ordinary program has changed (review 2026-12-16).
+            throw Refuse(logger, UnreadableExecutable, "copy_busy:" + ex.GetType().Name, null, 0);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -209,6 +232,10 @@ internal sealed class ElevatedOodleGate : IDisposable
     /// <param name="error">Error a capture start failed with.</param>
     internal static bool RefusedExecutable(Exception error) => Token(error) is UnrecognisedExecutable;
 
+    /// <summary>True when <paramref name="error"/> is this gate's refusal of an executable it could not read just now.</summary>
+    /// <param name="error">Error a capture start failed with.</param>
+    internal static bool CouldNotReadExecutable(Exception error) => Token(error) is UnreadableExecutable;
+
     /// <summary>True when <paramref name="error"/> is this gate's refusal of the protected folder or the copy in it.</summary>
     /// <param name="error">Error a capture start failed with.</param>
     internal static bool RefusedFolder(Exception error) => Token(error) is FolderUnsafe;
@@ -228,6 +255,17 @@ internal sealed class ElevatedOodleGate : IDisposable
             : null;
 
     private static string Hash(Stream stream) => Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+
+    /// <summary>
+    /// The copy is open in another start (a sharing or lock violation), or that start removed it as a leftover before
+    /// this one pinned it.
+    /// </summary>
+    private static bool InUseOrGone(IOException error)
+    {
+        const int sharingViolation = 32;
+        const int lockViolation = 33;
+        return error is FileNotFoundException || (error.HResult & 0xFFFF) is sharingViolation or lockViolation;
+    }
 
     /// <summary>
     /// Writes what <paramref name="source"/> holds to <paramref name="path"/>, reopens it refusing writers and deletion,
@@ -285,6 +323,7 @@ internal sealed class ElevatedOodleGate : IDisposable
             {
                 LibraryRefused => CollectorTexts.CaptureOodleElevatedLibraryRefused(),
                 FolderUnsafe => CollectorTexts.CaptureOodleElevatedFolderUnsafe(),
+                UnreadableExecutable => CollectorTexts.CaptureOodleElevatedExecutableUnreadable(),
                 _ => CollectorTexts.CaptureOodleElevatedExecutableUnrecognised(),
             },
             new Dictionary<string, object?> { [DetailKey] = token });

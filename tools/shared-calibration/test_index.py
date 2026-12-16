@@ -57,9 +57,29 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual({
             "region": "CN", "game_build": BUILD, "code_sha256": code_sha, "match_source": "ANNOUNCEMENT", "submitters": 1,
             "first_published_at": "2026-09-16T08:00:00Z", "path": outcome.new_code_path, "commit": COMMIT, "revoked": False,
+            "template_sha12": testsupport.payload()["template_sha256"][:12],
         }, dict(outcome.index.entries[0]))
         self.assertEqual(({"region": "CN", "game_build": BUILD, "account": "id:4242", "code_sha256": code_sha,
                            "submitted_at": "2026-09-16T08:00:00Z", "issue": 7},), outcome.index.submissions)
+
+    def test_every_code_published_names_its_template_and_an_older_entry_gains_it_when_joined(self):
+        """Review 2026-12-16, M9: the client passes over other templates' codes before it takes its eight."""
+        other = "e" * 64
+        state = _submit(repo_index.empty_index(), number=1).index
+        state = _submit(state, number=2, account=5, template_sha256=other).index
+        shipped = testsupport.payload()["template_sha256"]
+        self.assertEqual([shipped[:12], other[:12]], [item["template_sha12"] for item in state.entries])
+        # An entry published before the field existed has none; the next account to join it writes it.
+        older = repo_index.Index(tuple({name: value for name, value in item.items() if name != "template_sha12"}
+                                       for item in state.entries), state.submissions)
+        joined = _submit(older, number=1, account=6, when=NOW + dt.timedelta(minutes=5))
+        self.assertEqual(repo_index.ADDED, joined.status)
+        self.assertEqual([shipped[:12], None], [item.get("template_sha12") for item in joined.index.entries])
+        # Only an entry that names another template is passed over.
+        first, second = (item["code_sha256"] for item in state.entries)
+        self.assertEqual([first], [item["code_sha256"] for item in repo_index.select(state.entries, "CN", BUILD, shipped)])
+        self.assertEqual([first, second],
+                         [item["code_sha256"] for item in repo_index.select(joined.index.entries, "CN", BUILD, shipped)])
 
     def test_deciding_without_a_commit_applies_every_rule_but_gives_nothing_to_write(self):
         outcome = _submit(repo_index.empty_index(), commit=None)
@@ -804,6 +824,20 @@ class RepositoryFileTests(unittest.TestCase):
             repo_index.write_files(root, self.state)
             self.assertEqual(self.state, repo_index.load(root))
             self.assertEqual(self.files[repo_index.INDEX_FILE], (root / repo_index.INDEX_FILE).read_bytes())
+
+    def test_write_files_changes_neither_file_when_one_cannot_be_written(self):
+        """Review 2026-12-16: index.json used to be written before submissions.json failed, leaving a pair the next run
+        refuses to load. Both now go through the duty-data generator's staged writer, all or nothing."""
+        with tempfile.TemporaryDirectory(prefix="mr-index-") as name:
+            root = Path(name)
+            before = repo_index.dump(repo_index.empty_index())
+            (root / repo_index.INDEX_FILE).write_bytes(before[repo_index.INDEX_FILE])
+            (root / repo_index.LEDGER_FILE).mkdir()  # nothing can replace a directory with a file
+            with self.assertRaises(OSError):
+                repo_index.write_files(root, self.state)
+            self.assertEqual(before[repo_index.INDEX_FILE], (root / repo_index.INDEX_FILE).read_bytes())
+            self.assertEqual({repo_index.INDEX_FILE, repo_index.LEDGER_FILE}, {path.name for path in root.iterdir()},
+                             "no staged or backup file is left behind")
 
 
 if __name__ == "__main__":

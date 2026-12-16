@@ -117,7 +117,10 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
                 Volatile.Read(ref _message)?.Invoke(decodedStream, epoch, bytes, inbound);
             });
         }, ownedStreamEnded: OnOwnedStreamEnded, directionDamaged: OnDirectionDamaged,
-            includeLoopback: plan.Bindings.Any(binding => binding.IsLoopback));
+            includeLoopback: plan.Bindings.Any(binding => binding.IsLoopback),
+            // A decoder that throws costs its direction, not the capture (review 2026-12-16, M3); what it threw is
+            // logged, as the fault it used to cause was.
+            decoderFailed: error => _logger.WriteError("capture", "decoder_failed", error));
         // A path that carried the game is as essential as the selected one (re-review 2026-11-03, RV1-1).
         _carriedGame = _buffer.CarriedGame;
         if (_reader is MultiplexedNpcapPacketReader multiplexed) multiplexed.TreatAsRequired(_carriedGame);
@@ -256,6 +259,9 @@ internal sealed class FirstPacketMonitor : IMachinaMonitor
                 _cancel.Token.WaitHandle.WaitOne(50);
             }
         }
+        // A consumer of the decoded messages that threw faults the capture with what it threw, as before the decoder's
+        // own failures stopped doing so (review 2026-12-16, CR C1).
+        catch (FirstPacketConsumerException error) { Fault(CollectorTexts.CaptureFaultOwnershipDecode(), error.InnerException); }
         catch (Exception error) { Fault(CollectorTexts.CaptureFaultOwnershipDecode(), error); }
     }
 

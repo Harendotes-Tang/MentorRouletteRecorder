@@ -13,14 +13,24 @@ namespace MentorRecorder.Collector.UnitTests;
 /// </summary>
 public sealed class CapturePipelineTests
 {
+    /// <summary>
+    /// What a production start installs is the prepared first-packet transport, not Machina's own monitor: only it
+    /// opens the device before Oodle initializes, so the start of a connection is not lost (review 2026-12-16 R4, L-B4:
+    /// the type check this replaced was true at compile time). A synthetic factory still takes precedence.
+    /// </summary>
     [Fact]
     public void MachinaMonitor_UsesPreparedFirstPacketTransport_ForStatefulOodleStartup()
     {
+        var options = new CaptureStartOptions(
+            "test", 1, System.Net.IPAddress.Parse("192.0.2.10"), null, OodleMode.FfxivTcp, null, null);
         using var source = new MachinaCaptureSource(RotatingFileLogger.Disabled);
-        using var monitor = source.Configure(new CaptureStartOptions(
-            "test", 1, System.Net.IPAddress.Parse("192.0.2.10"), null, OodleMode.FfxivTcp, null, null));
+        using var monitor = source.CreateMonitor(options);
 
-        Assert.IsAssignableFrom<IMachinaMonitor>(monitor);
+        Assert.IsType<FirstPacketMonitor>(monitor);
+
+        var synthetic = new MachinaCleanupTests.NativeMonitor();
+        using var substituted = new MachinaCaptureSource(_ => synthetic);
+        Assert.Same(synthetic, substituted.CreateMonitor(options));
     }
 
     /// <summary>
@@ -162,7 +172,7 @@ public sealed class CapturePipelineTests
                 // Offering must stay non-blocking no matter how far behind the sink is: a
                 // blocked capture callback makes the driver drop the packets instead, and
                 // those drops cannot be counted.
-                queue.Offer(Message((ushort)(i % 1000), payloadBytes: 256));
+                queue.Offer(Message((ushort)(i % 1000), payloadBytes: 256) with { Epoch = i });
             }
 
             // The queue can never hold more than its capacity, whatever was offered. With a
@@ -182,6 +192,12 @@ public sealed class CapturePipelineTests
         // or counted as a drop.
         Assert.Equal(offered, delivered + dropped);
         Assert.InRange(delivered, 1, offered);
+
+        // The oldest went, not the newest (R4, L-B4): the last two offered both reached the sink. Dropping what is
+        // offered when full would lose both, and dropping the newest one queued would lose the second-to-last.
+        var reached = sink.Epochs.ToHashSet();
+        Assert.Contains(offered - 1L, reached);
+        Assert.Contains(offered - 2L, reached);
     }
 
     [Fact]
@@ -531,7 +547,14 @@ public sealed class CapturePipelineTests
     {
         private readonly ManualResetEventSlim _gate = new(false);
 
-        public void Accept(DecodedMessage message) => _gate.Wait(TimeSpan.FromSeconds(30));
+        /// <summary>The epoch of every message handed to the sink, in the order it was handed.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<long> Epochs { get; } = new();
+
+        public void Accept(DecodedMessage message)
+        {
+            Epochs.Enqueue(message.Epoch);
+            _gate.Wait(TimeSpan.FromSeconds(30));
+        }
 
         public void Release() => _gate.Set();
     }

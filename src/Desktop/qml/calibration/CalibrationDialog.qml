@@ -111,10 +111,12 @@ MotionDialog {
         dialog.controller.confirm(dialog.verdicts)
     }
 
+    /// 这一轮核对是否已经提交过。
+    readonly property bool answeredThisRound: dialog.submittedGeneration > 0
+                                              && dialog.submittedGeneration === dialog.openGeneration
     /// 刚到的回应是否仍属于眼前这一轮核对。
     function ownsReply() {
-        return dialog.visible && dialog.submittedGeneration > 0
-               && dialog.submittedGeneration === dialog.openGeneration
+        return dialog.visible && dialog.answeredThisRound
     }
 
     Connections {
@@ -293,13 +295,15 @@ MotionDialog {
         }
 
         Text {
+            id: notice
             objectName: "calibrationDialogNotice"
             Layout.fillWidth: true
-            visible: dialog.noticeText.length > 0
-                     || (!!dialog.controller && dialog.controller.error.length > 0)
-            text: dialog.noticeText.length > 0
-                  ? dialog.noticeText
-                  : (dialog.controller ? dialog.controller.error : "")
+            // 只说这一轮提交带来的结果：打开窗口之前卡片上的失败（例如「清空校准进度」没能完成）
+            // 留在卡片上，不出现在新打开的核对窗口里（2026-12-16 审查）。
+            readonly property string controllerError: dialog.answeredThisRound && !!dialog.controller
+                                                      ? dialog.controller.error : ""
+            visible: dialog.noticeText.length > 0 || notice.controllerError.length > 0
+            text: dialog.noticeText.length > 0 ? dialog.noticeText : notice.controllerError
             textFormat: Text.PlainText
             color: Theme.orangeText
             font.pixelSize: Theme.fs(12)

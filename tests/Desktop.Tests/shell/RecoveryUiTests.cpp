@@ -58,6 +58,7 @@ private Q_SLOTS:
     void floatingModeOpensThePopupBesideAVisibleFloat();
     void aNoteEditorLeftInTheHiddenWindowDoesNotHoldPopupsBack();
     void aNoteEditorParkedOnTheRecordPageDoesNotHoldPopupsBack();
+    void aQuestionOpenedFromThePendingListDoesNotHoldPopupsBack();
     void theInboxOpensBesideAParkedForm();
     void aLostConnectionPutsThePopupAwayWithANotice();
     void bringingTheWindowForwardKeepsItMaximised();
@@ -253,6 +254,13 @@ void RecoveryUiTests::silentModesAndDisabledPrompts()
     QSignalSpy resultOffers(scene.app.get(), &mr::AppController::resultConfirmationRequested);
     const auto run = finishedRun(true);
     scene.publish(run);
+    // An offer arrives after asynchronous reads: waited for, not assumed after a fixed
+    // pause (review R5 M2). The pause stays for what must not happen - the window
+    // showing, or an offer while prompts are off.
+    if (enabled) {
+        QTRY_COMPARE(reflectionOffers.count(), 1);
+        QTRY_COMPARE(scene.app->recovery()->count(), 1);
+    }
     QTest::qWait(180);
     QVERIFY(!scene.host()->isVisible());
     QVERIFY(!scene.editor()->property("visible").toBool());
@@ -261,6 +269,8 @@ void RecoveryUiTests::silentModesAndDisabledPrompts()
     // A distinct eligible note proves delivery consumed the first automatic queue.
     const auto second = finishedRun(true, 2);
     scene.publish(second);
+    if (enabled)
+        QTRY_COMPARE(reflectionOffers.count(), 2);
     QTest::qWait(140);
     QCOMPARE(reflectionOffers.count(), enabled ? 2 : 0);
     QVERIFY(!scene.host()->isVisible());
@@ -337,8 +347,8 @@ void RecoveryUiTests::failedSaveAndChangedNoteKeepRecoverableInput()
     QVERIFY(save);
     QVERIFY(!save->isEnabled());
     QVERIFY(scene.enterNote(QStringLiteral("edited conflict draft")));
-    QTest::qWait(350);
-    QCOMPARE(scene.app->recovery()->draft(run).value(QStringLiteral("text")).toString(), QStringLiteral("edited conflict draft"));
+    // Saved by the dialog's 250 ms draft timer: waited for (review R5 M1).
+    QTRY_COMPARE(scene.app->recovery()->draft(run).value(QStringLiteral("text")).toString(), QStringLiteral("edited conflict draft"));
     QVERIFY(scene.app->recovery()->draft(run).value(QStringLiteral("conflict")).toBool());
     QVERIFY(scene.click(QStringLiteral("keepRecoveryDraftButton")));
     QVERIFY(!scene.editor()->property("conflictUnresolved").toBool());
@@ -577,6 +587,7 @@ void RecoveryUiTests::theGrowingPopupStaysOnTheScreen()
     scene.host()->setY(bounds.y() + bounds.height() - before - 8);
     QTRY_COMPARE(scene.host()->y(), bounds.y() + bounds.height() - before - 8);
     QVERIFY(scene.enterNote(QStringLiteral("一\n二\n三\n四\n五\n六")));
+    // cppcheck-suppress knownConditionTrueFalse ; the window grows with the note in the event loop QTRY waits in
     QTRY_VERIFY_WITH_TIMEOUT(scene.host()->height() > before, 10000);
     QTRY_VERIFY2(scene.host()->y() + scene.host()->height() <= bounds.y() + bounds.height() - 8,
                  qPrintable(QStringLiteral("%1 + %2 > %3").arg(scene.host()->y()).arg(scene.host()->height())
@@ -870,6 +881,38 @@ void RecoveryUiTests::aNoteEditorParkedOnTheRecordPageDoesNotHoldPopupsBack()
     QVERIFY(scene.click(QStringLiteral("deferReflectionButton")));
     QTRY_VERIFY(!scene.host()->isVisible());
     QCOMPARE(scene.backend.commands.count(QStringLiteral("SetRunReflection")), 0);
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+void RecoveryUiTests::aQuestionOpenedFromThePendingListDoesNotHoldPopupsBack()
+{
+    // Review 2026-12-16 M17: a 结果待确认 opened by hand from 待处理 was reported to the
+    // controller as the automatic question shown. While that editor stayed parked on the record
+    // page, no later 通关了吗 or 心得 popup came at all.
+    ShippingWindowScene scene;
+    QVERIFY2(scene.create(), qPrintable(scene.errors));
+    scene.settings.setPromptPresentation(QStringLiteral("inbox"));
+    const auto asked = finishedRun(false, 151);
+    scene.publish(asked);
+    QTRY_COMPARE(scene.app->recovery()->count(), 1);
+    QTRY_VERIFY(!scene.app->recovery()->busy());
+    scene.settings.setPromptPresentation(QStringLiteral("window"));
+    scene.app->recovery()->requestOpen(asked.value(QStringLiteral("run_id")).toString());
+    QTRY_VERIFY(scene.workspaceActive());
+    QCOMPARE(scene.editor()->property("runId").toString(), asked.value(QStringLiteral("run_id")).toString());
+    QVERIFY(scene.editor()->property("askingResult").toBool());
+    QVERIFY(scene.click(QStringLiteral("recordWorkspaceBackButton")));
+    QTRY_VERIFY(scene.app->currentPage() != 8);
+    QVERIFY(scene.editor()->property("editingActive").toBool());
+
+    const auto next = finishedRun(false, 152);
+    scene.publish(next);
+    QTRY_VERIFY(scene.host()->isVisible() && scene.editor()->property("opened").toBool());
+    QCOMPARE(scene.editor()->property("runId").toString(), next.value(QStringLiteral("run_id")).toString());
+    QVERIFY(scene.editor()->property("askingResult").toBool());
+    QVERIFY(scene.click(QStringLiteral("deferReflectionButton")));
+    QTRY_VERIFY(!scene.host()->isVisible());
+    QCOMPARE(scene.backend.commands.count(QStringLiteral("CorrectRun")), 0);
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

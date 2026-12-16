@@ -97,14 +97,10 @@ inline bool isSoftDeleted(const QJsonObject &run)
     return run.value(QStringLiteral("soft_deleted")).toBool(false);
 }
 
-/// RunMutationRules.ReadsAsInFlight: an automatic run still in flight - UNKNOWN, no end,
-/// not pending review - which every statistic and the review list leave out.
+/// RunMutationRules.ReadsAsInFlight, as the Desktop reads it (RunStatistics.h).
 inline bool readsAsInFlight(const QJsonObject &run)
 {
-    return run.value(QStringLiteral("source")).toString() == QLatin1String("AUTO_NETWORK")
-           && run.value(QStringLiteral("result")).toString() == QLatin1String("UNKNOWN")
-           && !run.value(QStringLiteral("ended_at_utc")).isString()
-           && !run.value(QStringLiteral("pending_review")).toBool(false);
+    return mr::readsAsInFlight(run);
 }
 
 /// A JSON number when \a defined, JSON null otherwise. Undefined statistics

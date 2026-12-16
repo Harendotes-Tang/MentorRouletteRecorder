@@ -4,15 +4,37 @@
 #include "NoteImageStore.h"
 
 #include <QCoreApplication>
+#include <QFuture>
+#include <QPromise>
+
+#include <utility>
 
 namespace mr {
+
+namespace {
+
+LiveText storeClosed()
+{
+    return LiveText([] {
+        return QCoreApplication::translate("mr::AppController", "图片服务已关闭，清理任务仍保留，稍后重试。");
+    });
+}
+
+} // namespace
 
 HistoryImageCleanupController::HistoryImageCleanupController(IBackend *backend, QObject *parent)
     : QObject(parent), m_backend(backend)
 {
+    m_worker.setMaxThreadCount(1);
     m_timer.setInterval(60000);
     connect(&m_timer, &QTimer::timeout, this, &HistoryImageCleanupController::retry);
     onLanguageChanged(this, &HistoryImageCleanupController::changed);
+}
+
+HistoryImageCleanupController::~HistoryImageCleanupController()
+{
+    // m_worker, destroyed next, then waits only for the record in hand.
+    m_stop->store(true);
 }
 
 void HistoryImageCleanupController::setStore(NoteImageStore *store)
@@ -43,7 +65,6 @@ void HistoryImageCleanupController::retry()
             m_ids = payload.value(QStringLiteral("run_ids")).toStringList();
             m_successful.clear();
             m_failures.clear();
-            m_index = 0;
             drain();
         });
 }
@@ -51,20 +72,41 @@ void HistoryImageCleanupController::retry()
 void HistoryImageCleanupController::drain()
 {
     if (!m_store) {
-        finish(LiveText([] {
-            return QCoreApplication::translate("mr::AppController", "图片服务已关闭，清理任务仍保留，稍后重试。");
-        }));
+        finish(storeClosed());
         return;
     }
-    if (m_index < m_ids.size()) {
-        const QString id = m_ids.at(m_index++);
-        const QVariantMap result = m_store->cleanupRun(id);
-        if (result.value(QStringLiteral("ok")).toBool())
-            m_successful.append(id);
-        else
-            m_failures.append(id.left(8) + QStringLiteral(": ") + result.value(QStringLiteral("error")).toString());
-        // 每个记录之间让出事件循环，不阻塞整批最多 2000 条的清理。
-        QTimer::singleShot(0, this, &HistoryImageCleanupController::drain);
+    // 图片根目录在暂时不在的网络共享上时，每次访问都可能卡到网络超时：这一批（最多 2000 条）的文件操作
+    // 都放在工作线程，只带走根目录路径与编号，窗口照常响应。结果回到本对象的线程，本对象销毁后不再执行；
+    // 销毁时工作线程做完手上这一条就停（CR DA3）。
+    QPromise<QList<QVariantMap>> batch;
+    batch.future().then(this, [this](const QList<QVariantMap> &results) {
+        for (qsizetype i = 0; i < results.size(); ++i) {
+            const QString &id = m_ids.at(i);
+            if (results.at(i).value(QStringLiteral("ok")).toBool())
+                m_successful.append(id);
+            else
+                m_failures.append(id.left(8) + QStringLiteral(": ") + results.at(i).value(QStringLiteral("error")).toString());
+        }
+        acknowledge();
+    });
+    m_worker.start([root = m_store->rootDirectory(), ids = m_ids, stop = m_stop, batch = std::move(batch)]() mutable {
+        batch.start();
+        QList<QVariantMap> results;
+        for (const QString &id : std::as_const(ids)) {
+            if (stop->load())
+                break;
+            results.append(NoteImageStore::cleanupRunUnder(root, id));
+        }
+        batch.addResult(results);
+        batch.finish();
+    });
+}
+
+void HistoryImageCleanupController::acknowledge()
+{
+    // The store closed while the batch was cleaned: nothing is confirmed, the tasks stay.
+    if (!m_store) {
+        finish(storeClosed());
         return;
     }
     const bool hasFailures = !m_failures.isEmpty();

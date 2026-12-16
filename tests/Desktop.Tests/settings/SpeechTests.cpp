@@ -14,6 +14,7 @@
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
+#include "SilentSpeechSupport.h"
 #include "FileTestSupport.h"
 #include "TestCollectorGuard.h"
 #include "AppSettings.h"
@@ -119,7 +120,8 @@ public:
         if (type == QLatin1String("GetSpeechSettings") || type == QLatin1String("UpdateSpeechSettings")) {
             if (!settingsError.isEmpty()) {
                 const QString code = settingsError;
-                QTimer::singleShot(0, reply, [reply, code] { reply->fail(code, QStringLiteral("refused")); });
+                const QJsonObject ref = settingsErrorRef;
+                QTimer::singleShot(0, reply, [reply, code, ref] { reply->fail(code, QStringLiteral("refused"), {}, ref); });
             } else {
                 const QJsonObject answer = settings;
                 QTimer::singleShot(0, reply, [reply, answer] { reply->succeed(answer); });
@@ -164,6 +166,8 @@ public:
     int delayMs = 0;
     QJsonObject settings = azureSettings();
     QString settingsError;
+    /// The message_ref of settingsError's refusal; none when empty.
+    QJsonObject settingsErrorRef;
     QList<Answer> script;
     Answer fallback;
     QList<QPair<QString, QJsonObject>> requests;
@@ -357,6 +361,7 @@ private Q_SLOTS:
     void routing_switchingAnnouncementsOffDropsWaitingSentencesQuietly();
     void routing_switchingToALocalVoiceDropsWaitingOnlineSentencesQuietly();
     void routing_switchingAnnouncementsOffLetsATestSaidLocallyFinish();
+    void routing_aRetriedTestReportsItsOwnOutcome();
     void voices_mergeLocalAndOnlineRows();
 
     // -- playback end detection ----------------------------------------------
@@ -571,8 +576,11 @@ void SpeechTests::controller_olderCollectorHidesOnlineSpeech()
     mr::AppSettings settings;
     SettingsGuard guard{.settings=settings};
     settings.setTtsVoice(QStringLiteral("azure:zh-CN-XiaoxiaoNeural"));
+    // Refused as every Collector refuses a type it does not know (review R5 L11).
+    const QJsonObject unknownType{{QStringLiteral("key"), QStringLiteral("ipc.unknown_message_type")}};
     ScriptedSpeechBackend backend;
-    backend.settingsError = QStringLiteral("ERR_UNKNOWN_MESSAGE");
+    backend.settingsError = QStringLiteral("ERR_BAD_REQUEST");
+    backend.settingsErrorRef = unknownType;
     mr::SpeechController speech;
     mr::TtsService tts(&settings, nullptr, mr::TtsService::EngineMode::None);
     auto *player = new FakePlayer;
@@ -600,9 +608,7 @@ void SpeechTests::controller_olderCollectorHidesOnlineSpeech()
     QCOMPARE(toasts.size(), 1);
     QVERIFY(toasts.constFirst().constFirst().toString().contains(QString::fromUtf8("当前后台服务版本不支持在线语音")));
 
-    // A reconnect asks again. The shipping Collector refuses an unknown type
-    // with ERR_BAD_REQUEST, which reads the same for this empty request.
-    backend.settingsError = QStringLiteral("ERR_BAD_REQUEST");
+    // A reconnect asks again: still refused, still unsupported.
     backend.connected = false;
     Q_EMIT backend.connectionChanged();
     backend.connected = true;
@@ -610,12 +616,33 @@ void SpeechTests::controller_olderCollectorHidesOnlineSpeech()
     QTRY_VERIFY(speech.loaded());
     QVERIFY(!speech.supported());
     backend.settingsError.clear();
+    backend.settingsErrorRef = {};
     backend.connected = false;
     Q_EMIT backend.connectionChanged();
     QVERIFY(!speech.loaded());
     backend.connected = true;
     Q_EMIT backend.connectionChanged();
     QTRY_VERIFY(speech.available());
+
+    // Review 2026-12-16 M11: a Collector that knows the reading but refuses the
+    // writing as a type it does not know has no online speech either.
+    backend.settingsError = QStringLiteral("ERR_BAD_REQUEST");
+    backend.settingsErrorRef = unknownType;
+    speech.save({{QStringLiteral("voice"), QStringLiteral("zh-CN-YunxiNeural")}});
+    QTRY_VERIFY(!speech.busy());
+    QVERIFY(!speech.supported());
+
+    // Any other ERR_BAD_REQUEST refuses the request, not its type: it is not an
+    // older Collector, and the settings are asked for again.
+    ScriptedSpeechBackend refusing;
+    refusing.settingsError = QStringLiteral("ERR_BAD_REQUEST");
+    mr::SpeechController asking;
+    asking.setSettingsRetryDelayMs(20);
+    asking.setBackend(&refusing);
+    QTRY_VERIFY(refusing.countOf(QStringLiteral("GetSpeechSettings")) >= 2);
+    QVERIFY(!asking.loaded());
+    refusing.settingsError.clear();
+    QTRY_VERIFY(asking.available());
 }
 
 // Review OJ-2: one GetSpeechSettings that timed out (the client's own
@@ -640,9 +667,10 @@ void SpeechTests::controller_retriesASettingsLoadTheCollectorCouldNotAnswer()
     QTest::qWait(200);
     QCOMPARE(backend.countOf(get), asked);
 
-    // A refusal is an answer, not a failure to answer: not asked again.
+    // A refusal of the message type is an answer, not a failure to answer: not asked again.
     ScriptedSpeechBackend older;
-    older.settingsError = QStringLiteral("ERR_UNKNOWN_MESSAGE");
+    older.settingsError = QStringLiteral("ERR_BAD_REQUEST");
+    older.settingsErrorRef = {{QStringLiteral("key"), QStringLiteral("ipc.unknown_message_type")}};
     mr::SpeechController refused;
     refused.setSettingsRetryDelayMs(20);
     refused.setBackend(&older);
@@ -1372,9 +1400,8 @@ void SpeechTests::routing_switchingAnnouncementsOffLetsATestSaidLocallyFinish()
     const auto restore = qScopeGuard([&f, savedFinished] { f.settings.setTemplateFinished(savedFinished); });
     f.settings.setTemplateFinished(QStringLiteral("one two three four five six seven eight nine ten"));
     QVERIFY(f.loaded());
+    MR_REQUIRE_SILENT_SPEECH(&f.tts);
     auto *engine = f.tts.findChild<QTextToSpeech *>();
-    if (!engine || !f.tts.isAvailable())
-        QSKIP("Qt's mock speech engine plugin is not installed.");
     QTRY_COMPARE(engine->state(), QTextToSpeech::Ready);
 
     f.backend.script = {RoutingFixture::error(QStringLiteral("ERR_SPEECH_NETWORK"))};
@@ -1388,6 +1415,34 @@ void SpeechTests::routing_switchingAnnouncementsOffLetsATestSaidLocallyFinish()
     QCOMPARE(f.tts.pendingOnlineCount(), 1);
     QTRY_COMPARE_WITH_TIMEOUT(f.tts.pendingOnlineCount(), 0, 5000);
     QCOMPARE(engine->state(), QTextToSpeech::Ready);
+}
+
+// Review 2026-12-16 M10: a 测试 that failed has reported its outcome; its sentence
+// goes on with the local voice. 测试 pressed again, with the setting corrected, cuts
+// that sentence off - which is not the new test's outcome: the new test reports its own.
+void SpeechTests::routing_aRetriedTestReportsItsOwnOutcome()
+{
+    RoutingFixture f(mr::TtsService::EngineMode::Mock);
+    const QString savedCompleted = f.settings.templateCompleted();
+    const auto restore = qScopeGuard([&f, savedCompleted] { f.settings.setTemplateCompleted(savedCompleted); });
+    f.settings.setTemplateCompleted(QStringLiteral("one two three four five six seven eight nine ten"));
+    QVERIFY(f.loaded());
+    MR_REQUIRE_SILENT_SPEECH(&f.tts);
+    auto *engine = f.tts.findChild<QTextToSpeech *>();
+    QTRY_COMPARE(engine->state(), QTextToSpeech::Ready);
+
+    f.backend.script = {RoutingFixture::error(QStringLiteral("ERR_SPEECH_AUTH")),
+                        RoutingFixture::file(f.cache.wav(60))};
+    f.speech.test();
+    QTRY_VERIFY(!f.speech.busy());
+    QCOMPARE(f.speech.resultState(), QStringLiteral("error"));
+    QCOMPARE(f.speech.lastError(), QString::fromUtf8("在线语音测试失败：密钥无效。"));
+    QTRY_COMPARE(engine->state(), QTextToSpeech::Speaking);
+
+    f.speech.test();
+    QTRY_COMPARE(f.player->played.size(), 1);
+    QTRY_VERIFY(!f.speech.busy());
+    QCOMPARE(f.speech.resultState(), QStringLiteral("ok"));
 }
 
 void SpeechTests::voices_mergeLocalAndOnlineRows()

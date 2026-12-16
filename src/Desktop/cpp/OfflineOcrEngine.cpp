@@ -27,7 +27,7 @@ namespace mr {
 
 namespace {
 
-bool validImageSize(const QSize &size)
+bool validImageSize(QSize size)
 {
     return !size.isEmpty() && static_cast<qint64>(size.width()) * size.height() <= OfflineOcrEngine::MaxPixels;
 }
@@ -41,6 +41,36 @@ QString recognitionFailure(const QString &source)
 {
     return OfflineOcrEngine::tr("图片未能完成识别：%1。请检查图片后重试；仍失败时请使用完整安装包修复图片识别组件。")
         .arg(QFileInfo(source).fileName());
+}
+
+// The worker reads and writes absolute paths only. Its current directory, which Windows also
+// searches for DLLs, is the system directory Windows reports: never the user-writable work
+// folder, and short however deep the installation is.
+QString workerDirectory()
+{
+#ifdef Q_OS_WIN
+    wchar_t buffer[MAX_PATH] = {};
+    const UINT length = GetSystemDirectoryW(buffer, MAX_PATH);
+    if (length > 0 && length < MAX_PATH)
+        return QString::fromWCharArray(buffer, static_cast<int>(length));
+#endif
+    return QDir::rootPath();
+}
+
+// The variables of the user's environment the worker gets as they are: what Windows needs to start
+// a process and to name its temporary folder. PATH, PYTHON*, proxies, keys and the rest stay out.
+const QStringList &inheritedEnvironmentNames()
+{
+    static const QStringList names{QStringLiteral("SystemRoot"), QStringLiteral("SystemDrive"),
+                                   QStringLiteral("windir"), QStringLiteral("TEMP"), QStringLiteral("TMP")};
+    return names;
+}
+
+// setInheritedEnvironmentForTesting(): empty outside the test executables.
+QStringList &testEnvironmentNames()
+{
+    static QStringList names;
+    return names;
 }
 
 } // namespace
@@ -112,6 +142,30 @@ QString OfflineOcrEngine::dependencyError(const QString &applicationDirectory)
             return tr("本机图片识别文件不完整，暂时无法识别截图。请使用完整安装包修复或重新安装后重试。");
     }
     return {};
+}
+
+QProcessEnvironment OfflineOcrEngine::workerEnvironment(const QProcessEnvironment &parent,
+                                                        const QStringList &alsoInherited)
+{
+    QProcessEnvironment environment;
+    const auto inherit = [&environment, &parent](const QString &name) {
+        if (parent.contains(name))
+            environment.insert(name, parent.value(name));
+    };
+    for (const QString &name : inheritedEnvironmentNames())
+        inherit(name);
+    // Set, not left out: QProcess on Windows gives an environment without PATH the parent's PATH.
+    environment.insert(QStringLiteral("PATH"), QDir::toNativeSeparators(workerDirectory()));
+    for (const QString &name : {QStringLiteral("OMP_NUM_THREADS"), QStringLiteral("OPENBLAS_NUM_THREADS"), QStringLiteral("MKL_NUM_THREADS")})
+        environment.insert(name, QStringLiteral("2"));
+    for (const QString &name : alsoInherited)
+        inherit(name);
+    return environment;
+}
+
+void OfflineOcrEngine::setInheritedEnvironmentForTesting(const QStringList &names)
+{
+    testEnvironmentNames() = names;
 }
 
 void OfflineOcrEngine::setApplicationDirectoryForTesting(const QString &directory)
@@ -330,13 +384,8 @@ void OfflineOcrEngine::launchProcess()
         arguments->flags |= CREATE_NO_WINDOW;
     });
 #endif
-    auto environment = QProcessEnvironment::systemEnvironment();
-    for (const QString &name : {QStringLiteral("PYTHONHOME"), QStringLiteral("PYTHONPATH"), QStringLiteral("PYTHONSTARTUP")})
-        environment.remove(name);
-    for (const QString &name : {QStringLiteral("OMP_NUM_THREADS"), QStringLiteral("OPENBLAS_NUM_THREADS"), QStringLiteral("MKL_NUM_THREADS")})
-        environment.insert(name, QStringLiteral("2"));
-    process->setProcessEnvironment(environment);
-    process->setWorkingDirectory(m_work->directory->path());
+    process->setProcessEnvironment(workerEnvironment(QProcessEnvironment::systemEnvironment(), testEnvironmentNames()));
+    process->setWorkingDirectory(workerDirectory());
     QString program = enginePath(m_applicationDirectory);
 #ifdef Q_OS_WIN
     program = QDir::toNativeSeparators(QFileInfo(program).absoluteFilePath());

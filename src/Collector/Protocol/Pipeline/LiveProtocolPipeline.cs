@@ -104,6 +104,14 @@ public sealed partial class LiveProtocolPipeline :
     /// </summary>
     private string? _sharedSwapOwed;
 
+    /// <summary>
+    /// A shared profile selected for the counting session whose row would not take it when the bind was committed, the
+    /// staging that bind was to drain, fed since like a candidate's, and how many entries it held at the last try. Bound
+    /// after a later message (<c>SettleOwedSharedBind</c>); forgotten once any parser is bound and with the session
+    /// (review 2026-12-16).
+    /// </summary>
+    private (ProtocolProfile Profile, SharedCandidateStage Stage, int Tried)? _sharedBindOwed;
+
     /// <summary>Raised under the pipeline lock whenever calibration changes state.</summary>
     public event Action<CalibrationState>? CalibrationChanged;
 
@@ -311,6 +319,9 @@ public sealed partial class LiveProtocolPipeline :
         ArgumentNullException.ThrowIfNull(select);
 
         _database = database;
+        // Whoever holds this pipeline's lock holds the capture thread behind it, so a wait for the database under the
+        // lock is a live-capture wait on every thread, not only inside the scopes below (review 2026-12-16 M5).
+        database.AnnounceWaitsUnder(_gate);
         _clock = clock;
         _liveEvents = liveEvents;
         _runs = new RunRepository(database);
@@ -497,8 +508,7 @@ public sealed partial class LiveProtocolPipeline :
             // the message arrived the before-state was already IDLE (review finding R-9).
             // Idempotent: the second call finds IDLE and publishes nothing. On a pipe's read loop
             // this request waits only briefly for the database, which is harmless: a terminal state
-            // holds no run, so the collapse reads no row, and only the read of a run in flight below
-            // can be refused - before anything changed.
+            // holds no run, so the collapse reads no row.
             if (machine is not null && IsTerminal(machine.State))
             {
                 try
@@ -515,7 +525,13 @@ public sealed partial class LiveProtocolPipeline :
 
             var state = machine?.State ?? Domain.RunState.Idle;
             var runId = machine?.CurrentRunId;
-            var run = runId is null ? null : _runs.Get(runId);
+            // The run in flight is read on a reader of its own, not behind the writer's gate: waiting there under this
+            // lock held the capture thread too, up to the read loop's second on every poll during a long database hold
+            // (review 2026-12-16). Each write of the pipeline commits before its lock is let go, so the row read is the
+            // one the machine left.
+            var run = runId is null
+                ? null
+                : _database.ReadConsistent((view, transaction) => new RunRepository(view).GetInternal(runId, transaction));
             var elapsed = runId is null || _runTimer is null
                 ? (long?)null
                 : Math.Max(0, (long)_runTimerOffset.TotalMilliseconds + _runTimer.ElapsedMilliseconds);
@@ -716,6 +732,7 @@ public sealed partial class LiveProtocolPipeline :
         _boundProfileId = profile.ProfileId;
         // Kept only for a parser bound by a confirmation, and only until one is bound by any path.
         ForgetCardWait();
+        _sharedBindOwed = null;
     }
 
     /// <inheritdoc />
@@ -755,6 +772,7 @@ public sealed partial class LiveProtocolPipeline :
                 {
                     // Staged before verification runs, so the message that completes a pass is in the stage.
                     _shared.Stage(message);
+                    _sharedBindOwed?.Stage.Accept(message);
                 }
 
                 MaybeRefreshCalibration(message.Mono);
@@ -762,6 +780,8 @@ public sealed partial class LiveProtocolPipeline :
                 {
                     _counting.Accept(message);
                     KeepWhileCardWaits(message);
+                    // Staged above, so a bind that goes ahead now hands this message over in its place.
+                    SettleOwedSharedBind();
                     return;
                 }
 
@@ -826,6 +846,7 @@ public sealed partial class LiveProtocolPipeline :
                 // Nothing bound yet: the hole goes into every candidate's staging, in sequence, and
                 // among the messages kept while the calibration card waits.
                 _shared.EventsDropped(droppedCount, _clock.UtcNow, LifecycleMono());
+                _sharedBindOwed?.Stage.EventsDropped(droppedCount, _clock.UtcNow, LifecycleMono());
                 KeepLossWhileCardWaits(CardWaitKind.EventsDropped, droppedCount);
                 return;
             }
@@ -853,6 +874,7 @@ public sealed partial class LiveProtocolPipeline :
             if (_processor is null)
             {
                 _shared.ConnectionLost(_clock.UtcNow, LifecycleMono());
+                _sharedBindOwed?.Stage.ConnectionLost(_clock.UtcNow, LifecycleMono());
                 KeepLossWhileCardWaits(CardWaitKind.ConnectionLost);
                 return;
             }
@@ -891,6 +913,7 @@ public sealed partial class LiveProtocolPipeline :
             if (_processor is null)
             {
                 _shared.DirectionDamaged(connectionKey, direction, _clock.UtcNow, LifecycleMono());
+                _sharedBindOwed?.Stage.DirectionDamaged(connectionKey, direction, _clock.UtcNow, LifecycleMono());
                 KeepLossWhileCardWaits(CardWaitKind.DirectionDamaged, connectionKey: connectionKey, direction: direction);
                 return;
             }
@@ -959,6 +982,7 @@ public sealed partial class LiveProtocolPipeline :
                 _sessionId = null;
                 ForgetLogins();
                 _sharedSwapOwed = null;
+                _sharedBindOwed = null;
                 _localRebindOwed = null;
                 ForgetCardWait();
                 _candidateObserver?.Flush();

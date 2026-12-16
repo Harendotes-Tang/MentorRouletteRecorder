@@ -272,6 +272,39 @@ private slots:
         QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
     }
 
+    // Review 2026-12-16: the main window's notice put away with 收起 stayed away whenever the
+    // same sentence came back, until the software restarted, while a language switch brought it
+    // back. 收起 puts away what is said now; trouble that comes back after the software had
+    // something else to say is said again.
+    void aNoticePutAwayComesBackWithTheTrouble()
+    {
+        Scene scene;
+        QVERIFY2(scene.create(), qPrintable(scene.errors));
+        QTRY_COMPARE(scene.app.recording()->state(), QStringLiteral("listening"));
+        auto *notice = scene.root->findChild<QQuickItem *>(QStringLiteral("automaticRecordingBanner"));
+        auto *dismiss = scene.root->findChild<QQuickItem *>(QStringLiteral("automaticRecordingNoticeDismiss"));
+        QVERIFY(notice && dismiss);
+        QVERIFY(!notice->isVisible());
+        scene.recovering();
+        scene.failed();
+        QTRY_VERIFY(notice->isVisible());
+        const QString message = scene.app.recording()->message();
+        QVERIFY(QMetaObject::invokeMethod(dismiss, "clicked"));
+        QVERIFY(!notice->isVisible());
+        // Polled again, nothing new: it stays away.
+        scene.failed();
+        QTest::qWait(30);
+        QVERIFY(!notice->isVisible());
+
+        scene.healthy();
+        QTRY_VERIFY(!scene.app.recording()->attention());
+        scene.recovering();
+        scene.failed();
+        QTRY_COMPARE(scene.app.recording()->message(), message);
+        QTRY_VERIFY(notice->isVisible());
+        QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+    }
+
     void explicitDiagnosisShowsTheMainWindow()
     {
         Scene scene;

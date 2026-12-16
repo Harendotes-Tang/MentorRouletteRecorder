@@ -196,6 +196,20 @@ void BackendReply::forwardFailure(const BackendReply &source, bool actionNeverSe
     fail(source.m_errorCode, source.m_errorMessage, source.m_errorDetails, source.m_errorRef);
 }
 
+bool BackendReply::isUnknownMessage(const BackendReply *reply)
+{
+    if (!reply)
+        return false;
+    if (reply->m_errorCode == QLatin1String("ERR_UNKNOWN_MESSAGE"))
+        return true;
+    if (reply->m_errorCode != QLatin1String("ERR_BAD_REQUEST"))
+        return false;
+    static constexpr char kKey[] = "ipc.unknown_message_type";
+    if (!reply->m_errorRef.isEmpty())
+        return reply->m_errorRef.value(QStringLiteral("key")).toString() == QLatin1String(kKey);
+    return reply->m_errorMessage == collector_text::chinese(collector_text::textRef(kKey));
+}
+
 void BackendReply::finish()
 {
     m_finished = true;

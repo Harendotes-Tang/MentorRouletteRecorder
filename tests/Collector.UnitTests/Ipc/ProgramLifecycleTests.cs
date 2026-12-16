@@ -107,16 +107,44 @@ public sealed class ProgramLifecycleTests
     }
 
     /// <summary>
+    /// The pid file goes only after every lease handle, so its absence never means the lease is still held, and the
+    /// handles go in the reverse of the order they were taken. LifecycleProcessTests samples a real Collector from
+    /// outside, which cannot see two adjacent releases swapped; this sees any swap (review R4, H3).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AServeLeaseReleasesItsHandlesInReverseAndThePidFileLast(bool databaseFileClaimed)
+    {
+        var released = new List<string>();
+
+        Program.ReleaseServeLease(
+            databaseFileClaimed ? new Released(released, "file") : null, new Released(released, "database"),
+            new Released(released, "local"), new Released(released, "machine"), new Released(released, "pid"));
+
+        var expected = new[] { "file", "database", "local", "machine", "pid" };
+        Assert.Equal(databaseFileClaimed ? expected : expected[1..], released);
+    }
+
+    /// <summary>Notes its own release in a shared list.</summary>
+    private sealed class Released(List<string> order, string name) : IDisposable
+    {
+        public void Dispose() => order.Add(name);
+    }
+
+    /// <summary>
     /// The stop-event callback runs on a pool thread, and an unhandled exception there ends the
     /// process with 0xE0434352 instead of exiting cleanly. Disposal must also wait for a
     /// callback that is already running (review finding R-11).
     /// </summary>
     [Fact]
-    public void SettingTheStopEventAfterTheSourceIsGoneNeitherThrowsNorCrashes()
+    public async Task SettingTheStopEventAfterTheSourceIsGoneNeitherThrowsNorCrashes()
     {
         var pipeName = TestPipeName();
+        using var temp = new TempDirectory("StopEvent");
+        using var logger = new RotatingFileLogger(temp.Path);
         var stopping = new CancellationTokenSource();
-        var subscription = Program.OpenStopRequest(pipeName, stopping, RotatingFileLogger.Disabled);
+        var subscription = Program.OpenStopRequest(pipeName, stopping, logger);
         try
         {
             stopping.Dispose();
@@ -126,14 +154,56 @@ public sealed class ProgramLifecycleTests
                 handle.Set();
             }
 
-            // Give the pool callback time to run against the disposed source. An unhandled
-            // ObjectDisposedException here would take the test host with it.
-            Thread.Sleep(300);
+            // The pool callback records the request before it cancels the source, so this sees it begin.
+            await Poll.UntilAsync(() => StopRequests(logger) > 0, "the stop-event callback never ran");
         }
         finally
         {
+            // Waits for the callback if it is still cancelling the disposed source (R-11). Had the
+            // ObjectDisposedException escaped it, the test host would have ended on the pool thread.
             subscription.Dispose();
         }
+
+        // It ran exactly once, against the disposed source, and returned: nothing was cancelled.
+        Assert.Equal(1, StopRequests(logger));
+        Assert.False(stopping.IsCancellationRequested);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16: the host's last wait for the parser shares the ten seconds that began with the stop request,
+    /// so the serve loop tells the host the moment the stop is requested, before the pipe drains. Without that the
+    /// wait was counted from the host's close and could outlast the parent watchdog's hard exit.
+    /// </summary>
+    [Fact]
+    public void TheStopRequestIsNotedOnTheHostTheMomentItIsMade()
+    {
+        using var temp = new TempDirectory("ShutdownNoted");
+        using var logger = new RotatingFileLogger(temp.Path, enabled: false);
+        using var host = CollectorHost.Open(temp.Combine("noted.db"), logger: logger, capture: InertCapture.Services());
+        using var stopping = new CancellationTokenSource();
+
+        using (Program.NoteShutdownOnStop(host, stopping.Token))
+        {
+            Assert.Null(host.ShutdownRequestedAt);
+            var before = Stopwatch.GetTimestamp();
+            stopping.Cancel();
+            Assert.InRange(host.ShutdownRequestedAt.GetValueOrDefault(), before, Stopwatch.GetTimestamp());
+        }
+    }
+
+    /// <summary>The <c>stop_requested</c> records in the log so far, read while the logger may still be writing.</summary>
+    private static int StopRequests(RotatingFileLogger logger)
+    {
+        if (!File.Exists(logger.CurrentPath))
+        {
+            return 0;
+        }
+
+        using var stream = new FileStream(
+            logger.CurrentPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().Split('\n')
+            .Count(line => line.Contains("\"event\":\"stop_requested\"", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -201,6 +271,8 @@ public sealed class ProgramLifecycleTests
         Assert.Equal(order.IndexOf("validation_dispose") + 1, order.IndexOf("capture_dispose"));
         Assert.True(order.IndexOf("capture_dispose") < order.IndexOf("update_download_dispose"));
         Assert.True(order.IndexOf("capture_dispose") < order.IndexOf("update_check_dispose"));
+        // Present first: a missing step's index is -1, which is "before" everything (review R4, L-A2).
+        Assert.Contains("shared_calibration_stop", order);
         Assert.True(order.IndexOf("shared_calibration_stop") < order.IndexOf("capture_dispose"));
     }
 

@@ -600,6 +600,40 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings->size(), 0);
     }
 
+    // Review 2026-12-16: the chips of 这一轮的情况 and a done step's header answered the mouse
+    // only; with the keyboard they could not be reached or used, and a screen reader had no name
+    // for a chip. Tab reaches them; Space and Enter use them.
+    void theRoundChipsAndADoneStepWorkFromTheKeyboard()
+    {
+        EvidenceScene scene;
+        QVERIFY(scene.open(QStringLiteral("RECORDING")));
+        QTRY_COMPARE(scene.stepStatus(3), QStringLiteral("cur"));
+        auto *chip = scene.item(QStringLiteral("evidenceRoundChip_mid"));
+        QVERIFY(chip);
+        QVERIFY(chip->activeFocusOnTab());
+        chip->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(chip->hasActiveFocus());
+        QTest::keyClick(scene.window, Qt::Key_Space);
+        QTRY_VERIFY(scene.sessionValue("chips").toMap().value(QStringLiteral("mid")).toBool());
+        QTest::keyClick(scene.window, Qt::Key_Return);
+        QTRY_VERIFY(!scene.sessionValue("chips").toMap().value(QStringLiteral("mid")).toBool());
+
+        auto *step1 = scene.item(QStringLiteral("evidenceStep_1"));
+        QVERIFY(step1);
+        auto *header = mrtest::findVisualItem(step1, QStringLiteral("evidenceStepHeader"));
+        QVERIFY(header);
+        QVERIFY(header->activeFocusOnTab());
+        QVERIFY(!scene.stepOpen(1));
+        header->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(header->hasActiveFocus());
+        QTest::keyClick(scene.window, Qt::Key_Return);
+        QTRY_VERIFY(scene.stepOpen(1));
+        // A step still to come is not a stop on the way.
+        auto *later = mrtest::findVisualItem(scene.item(QStringLiteral("evidenceStep_5")), QStringLiteral("evidenceStepHeader"));
+        QVERIFY(later && !later->activeFocusOnTab());
+        QCOMPARE(scene.warnings->size(), 0);
+    }
+
     // Review K4-4: a failed round goes to its files, with the folder, the logs and a 回传说明
     // that names the failure; 开始下一轮 then returns to step 1.
     void aFailedRoundOffersItsFilesAndAReport()

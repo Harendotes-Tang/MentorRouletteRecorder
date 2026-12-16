@@ -128,6 +128,49 @@ private Q_SLOTS:
         QCOMPARE(count(backend, "StopCapture"), 0);
     }
 
+    // A marker in flight is answered before the round can be stopped from the action button
+    // too: a stop would drop its answer, a refusal included (review 2026-12-16, 4.2; the
+    // metadata button already waits, RV4-6).
+    void theActionButtonWaitsForAMarkerInFlight()
+    {
+        RecordingBackend backend;
+        CaptureHost host;
+        host.setCandidateEnabled(false);
+        mr::CaptureValidationController controller(&host);
+        controller.setBackend(&backend);
+        controller.refreshStatusSnapshot();
+        backend.calls.last().reply->succeed({{"state", "RECORDING"}, {"active", true}});
+        QVERIFY(controller.actionEnabled());
+        controller.addMarker(QStringLiteral("pop"));
+        const auto marker = backend.calls.last();
+        QCOMPARE(marker.type, QStringLiteral("AddCaptureValidationMarker"));
+        QVERIFY(!controller.actionEnabled());
+        controller.toggle();
+        QCOMPARE(count(backend, "StopCaptureValidation"), 0);
+        marker.reply->fail(QStringLiteral("ERR_BAD_REQUEST"), QStringLiteral("标记被拒绝"));
+        QCOMPARE(controller.error(), QStringLiteral("标记被拒绝"));
+        QVERIFY(controller.actionEnabled());
+    }
+
+    // Review 2026-12-16 M11: only a refusal of the message type (ipc.unknown_message_type) says
+    // the background service is older; any other ERR_BAD_REQUEST is a read that failed.
+    void onlyARefusedMessageTypeIsAnOlderService()
+    {
+        RecordingBackend backend;
+        CaptureHost host;
+        mr::CaptureValidationController controller(&host);
+        controller.setBackend(&backend);
+        const QString older = QString::fromUtf8("不支持桌面验证");
+        controller.refreshStatusSnapshot();
+        backend.calls.last().reply->fail(QStringLiteral("ERR_BAD_REQUEST"), QStringLiteral("refused"));
+        QVERIFY2(!controller.error().contains(older), qPrintable(controller.error()));
+        controller.refreshStatusSnapshot();
+        backend.calls.last().reply->fail(QStringLiteral("ERR_BAD_REQUEST"),
+                                         QString::fromUtf8("收到本版本不支持的消息类型，请确认两端版本一致。"), {},
+                                         {{QStringLiteral("key"), QStringLiteral("ipc.unknown_message_type")}});
+        QVERIFY2(controller.error().contains(older), qPrintable(controller.error()));
+    }
+
     // -- the 新区服采证 metadata button -------------------------------------
 
     void metadataButtonNeverStartsFormalCapture()

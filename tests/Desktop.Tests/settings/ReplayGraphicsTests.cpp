@@ -43,7 +43,7 @@ private Q_SLOTS:
     {
         int probes = 0;
         const auto probe = [&](int) { ++probes; return true; };
-        const mr::ReplayAdapter intel{0, 0x8086, true, true};
+        const mr::ReplayAdapter intel{.index = 0, .vendor = 0x8086, .hardware = true, .dedicatedMemory = true};
         QCOMPARE(mr::replayAdapterIndex({intel}, probe), -1);
         QCOMPARE(mr::replayAdapterIndex({intel, {1, 0x10de, false, true}}, probe), -1);
         QCOMPARE(mr::replayAdapterIndex({intel, {1, 0x10de, true, false}}, probe), -1);
@@ -53,8 +53,10 @@ private Q_SLOTS:
     void selectionUsesOriginalOrdinalAndVerifiesSupport()
     {
         const QList<mr::ReplayAdapter> adapters{
-            {0, 0x10de, true, true}, {1, 0x8086, false, true},
-            {2, 0x1002, true, true}, {3, 0x8086, true, true}
+            {.index = 0, .vendor = 0x10de, .hardware = true, .dedicatedMemory = true},
+            {.index = 1, .vendor = 0x8086, .hardware = false, .dedicatedMemory = true},
+            {.index = 2, .vendor = 0x1002, .hardware = true, .dedicatedMemory = true},
+            {.index = 3, .vendor = 0x8086, .hardware = true, .dedicatedMemory = true}
         };
         QList<int> probes;
         QCOMPARE(mr::replayAdapterIndex(adapters, [&](int index) {

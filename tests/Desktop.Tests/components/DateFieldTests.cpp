@@ -162,10 +162,16 @@ void DateFieldTests::theCalendarOpensOnTheFieldsOwnMonth()
 
     // Empty field: today's month.
     field->setProperty("text", QString());
+    // The calendar reads the real clock: today before or after the call, should it cross a
+    // midnight (review R5 L8).
+    const QDate before = QDate::currentDate();
     QVERIFY(QMetaObject::invokeMethod(field, "openCalendar"));
-    const QDate today = QDate::currentDate();
-    QCOMPARE(grid->property("year").toInt(), today.year());
-    QCOMPARE(grid->property("month").toInt(), today.month() - 1);
+    const QDate after = QDate::currentDate();
+    const int shownYear = grid->property("year").toInt();
+    const int shownMonth = grid->property("month").toInt() + 1;
+    QVERIFY2((shownYear == before.year() && shownMonth == before.month())
+                 || (shownYear == after.year() && shownMonth == after.month()),
+             qPrintable(QStringLiteral("%1-%2").arg(shownYear).arg(shownMonth)));
 }
 
 void DateFieldTests::pickingADayWritesItAsText()

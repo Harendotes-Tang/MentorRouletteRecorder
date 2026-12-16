@@ -253,7 +253,7 @@ public sealed class CatalogMergeTests : IDisposable
         var strayFile = Path.Combine(regionDirectory, "notes.txt");
         File.WriteAllText(strayFile, "not a profile");
 
-        var deleted = ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3);
+        var deleted = ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3, elevated: false);
 
         Assert.Equal(new[] { oldest, older }.OrderBy(p => p, StringComparer.OrdinalIgnoreCase),
             deleted.OrderBy(p => p, StringComparer.OrdinalIgnoreCase));
@@ -289,7 +289,7 @@ public sealed class CatalogMergeTests : IDisposable
             RestampLocal("cn.c", "2099.06.04.0000.0000", baseline.AddDays(3)),
         };
 
-        var deleted = ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3);
+        var deleted = ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3, elevated: false);
 
         Assert.Equal(new[] { damaged }, deleted);
         Assert.All(kept, path => Assert.True(File.Exists(path)));
@@ -338,6 +338,41 @@ public sealed class CatalogMergeTests : IDisposable
         var deleted = ProfileCatalog.PruneLocalProfiles(_root.Combine("does-not-exist"));
 
         Assert.Empty(deleted);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16, H1. The root and everything in it are the user's to arrange: a region folder can be a junction
+    /// into a folder only administrators may change, and the root itself can be moved there with MR_DATA_DIR, no link
+    /// needed. Elevated (split token), the prune therefore deletes nothing, or any ordinary program of the user could
+    /// spend the Collector's administrator rights on the shipped profiles. Not elevated, it reaches only what the user
+    /// could delete anyway.
+    /// </summary>
+    [Fact]
+    public void PruneLocalProfiles_ElevatedDeletesNothingEvenThroughAJunction()
+    {
+        var protectedProfiles = Directory.CreateDirectory(_root.Combine("installation", "cn")).FullName;
+        var shipped = Enumerable.Range(1, 5).Select(index =>
+        {
+            var path = Path.Combine(protectedProfiles, $"cn.shipped{index}.json");
+            File.WriteAllText(path, "{}");
+            File.SetLastWriteTimeUtc(path, new DateTime(2026, 1, index, 0, 0, 0, DateTimeKind.Utc));
+            return path;
+        }).ToArray();
+        Directory.CreateDirectory(LocalRoot);
+        var link = Path.Combine(LocalRoot, "cn");
+        Junction.Create(link, protectedProfiles);
+        try
+        {
+            Assert.Empty(ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3, elevated: true));
+            Assert.All(shipped, path => Assert.True(File.Exists(path)));
+
+            // The same call not elevated goes through the junction: the arrangement above is a real one.
+            Assert.Equal(2, ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3, elevated: false).Count);
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
     }
 
     [Fact]

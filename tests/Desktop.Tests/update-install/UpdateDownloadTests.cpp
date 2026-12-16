@@ -220,14 +220,41 @@ private Q_SLOTS:
         QVERIFY(update->downloadSupported());
     }
 
+    // A Collector without the message refuses its type (ipc.unknown_message_type), one from before
+    // expected_version refuses that field (ipc.field.unknown): either way the click asked for the
+    // installer and the browser downloads it. Any other refusal is not an older Collector (review
+    // 2026-12-16 M11).
+    void aCollectorThatRefusesTheMessageFallsBackToTheBrowser_data()
+    {
+        QTest::addColumn<QJsonObject>("ref");
+        QTest::addColumn<bool>("browser");
+        QTest::newRow("unknown message") << QJsonObject{{QStringLiteral("key"), QStringLiteral("ipc.unknown_message_type")}}
+                                         << true;
+        QTest::newRow("unknown expected_version")
+            << QJsonObject{{QStringLiteral("key"), QStringLiteral("ipc.field.unknown")},
+                           {QStringLiteral("args"), QJsonObject{{QStringLiteral("field"), QStringLiteral("expected_version")}}}}
+            << true;
+        QTest::newRow("another refusal") << QJsonObject{{QStringLiteral("key"), QStringLiteral("ipc.field.only_values")}}
+                                         << false;
+    }
+
     void aCollectorThatRefusesTheMessageFallsBackToTheBrowser()
     {
+        QFETCH(QJsonObject, ref);
+        QFETCH(bool, browser);
         Scene scene;
         scene.open(updateStatus(download(QStringLiteral("IDLE"))));
         auto *update = scene.update();
         QTRY_VERIFY(update->downloadSupported());
         scene.backend->refuseStart = QStringLiteral("ERR_BAD_REQUEST");
+        scene.backend->refuseStartRef = ref;
         update->downloadAction();
+        if (!browser) {
+            QTRY_VERIFY(update->downloadActionEnabled());
+            QVERIFY(scene.opened.isEmpty());
+            QVERIFY(update->downloadSupported());
+            return;
+        }
         // The click asked for the installer: the browser downloads it.
         QTRY_COMPARE(scene.opened, QStringList{QLatin1String(kInstallerUrl)});
         QVERIFY(!update->downloadSupported());

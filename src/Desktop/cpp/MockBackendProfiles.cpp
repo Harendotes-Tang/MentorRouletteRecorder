@@ -12,6 +12,7 @@
 
 #include "IpcFraming.h"
 #include "MockData.h"
+#include "RunFormValidator.h"
 
 #include <QHash>
 #include <QJsonArray>
@@ -299,13 +300,15 @@ int MockBackend::resolveProfileForNewRun(const QString &region, const QJsonValue
     return profile->id;
 }
 
-void MockBackend::emitStatsInvalidatedLater()
+void MockBackend::emitStatsInvalidatedLater(const QString &message)
 {
-    QTimer::singleShot(0, this, [this] {
+    QTimer::singleShot(0, this, [this, message] {
         QVariantMap event = liveEventEnvelope(QStringLiteral("DiagnosticsMessage"),
                                               QStringLiteral("stats_invalidated"));
         event.insert(QStringLiteral("severity"), QStringLiteral("INFO"));
-        event.insert(QStringLiteral("message"), QString::fromUtf8("角色档案已更新，统计需要重新查询。"));
+        event.insert(QStringLiteral("message"), message.isEmpty()
+                                                    ? QStringLiteral("角色档案已更新，统计需要重新查询。")
+                                                    : message);
         Q_EMIT liveEvent(event);
     });
 }
@@ -340,8 +343,8 @@ void MockBackend::setCharacterProfilesFixture()
     // The CN sample history belongs to the first character; a second one, current now,
     // took over some of the recent runs, and three runs belong to nobody yet.
     CharacterProfileEntry *first = findProfile(ensureCurrentProfile(QStringLiteral("CN")));
-    first->displayName = QString::fromUtf8("晨星");
-    const int second = addCharacterProfile(QStringLiteral("CN"), QString::fromUtf8("白露"), 1000, 260, true);
+    first->displayName = QStringLiteral("晨星");
+    const int second = addCharacterProfile(QStringLiteral("CN"), QStringLiteral("白露"), 1000, 260, true);
     int unassigned = 0;
     for (qsizetype index = 0; index < m_runs.size(); ++index) {
         QJsonObject run = m_runs.at(index).toObject();
@@ -465,7 +468,7 @@ QJsonObject MockBackend::assignRunsToProfile(const QJsonObject &payload, QString
     if (requested.isUndefined() || (!requested.isNull() && !requested.isDouble()))
         return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.missing",
                           {{QStringLiteral("field"), QStringLiteral("profile_id")}});
-    if ((!previewRegion && (reason.isEmpty() || reason.size() > 500)) || targets.isEmpty()
+    if ((!previewRegion && (reason.isEmpty() || reason.size() > RunFormValidator::kMaxReasonLength)) || targets.isEmpty()
         || (!payload.contains(QStringLiteral("selection_id")) && targets.size() > kInlineHistorySelectionLimit)) {
         *errorCode = QStringLiteral("ERR_BAD_REQUEST");
         *errorMessage = tr("批量操作、原因或记录数量无效。");
@@ -576,8 +579,8 @@ QJsonObject MockBackend::assignRunsToProfile(const QJsonObject &payload, QString
     QStringList movedIds;
     for (const auto &id : std::as_const(moved))
         movedIds.append(id.toString());
+    // BatchMutateRuns announces the statistics for every action (publishMutationEvents).
     forgetIdentityStamps(movedIds);
-    emitStatsInvalidatedLater();
     return {{QStringLiteral("changed_count"), moved.size()},
             {QStringLiteral("run_ids"), moved},
             {QStringLiteral("action"), moving ? QStringLiteral("move_region") : QStringLiteral("assign_profile")},

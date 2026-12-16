@@ -4,7 +4,8 @@
 #include "DutyCatalog.h"
 #include "Formatters.h"
 #include "DisplayTimeZone.h"
-#include "workflows/DisplayTimeZoneSync.h"
+#include "RunFormValidator.h"
+#include "RunStatistics.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QJsonArray>
@@ -74,6 +75,43 @@ bool outcomeUncertain(const mr::BackendReply *reply, bool ok, const QString &cod
         return false;
     return (reply && reply->transportFailed()) || code == QLatin1String("ERR_PIPE_CLOSED")
         || code == QLatin1String("ERR_TIMEOUT") || code == QLatin1String("ERR_DISCONNECTED");
+}
+
+/// \a run as undoing a revision with \a changes would leave it: every changed field back at its
+/// old value, as RunMutationService.UndoRevision restores it (manually_corrected is kept there).
+QJsonObject undoneRun(QJsonObject run, const QVariantList &changes)
+{
+    for (const QVariant &value : changes) {
+        const QVariantMap change = value.toMap();
+        const QString field = change.value(QStringLiteral("field")).toString();
+        if (!field.isEmpty() && field != QLatin1String("manually_corrected"))
+            run.insert(field, QJsonValue::fromVariant(change.value(QStringLiteral("old_value"))));
+    }
+    return run;
+}
+
+bool hasEntryTime(const QJsonObject &run)
+{
+    const QJsonValue entered = run.value(QStringLiteral("entered_at_utc"));
+    return entered.isString() && !entered.toString().isEmpty();
+}
+
+/// RunMutationService.RestoresAnAttemptWithoutEntry: \a restored has no entry time and an
+/// outcome that counts it as an attempt, which the revision undone had taken away.
+bool restoresAnAttemptWithoutEntry(const QJsonObject &before, const QJsonObject &restored)
+{
+    const QString result = restored.value(QStringLiteral("result")).toString();
+    return !hasEntryTime(restored) && result != QLatin1String("UNKNOWN")
+           && result != QLatin1String("CANCELLED_BEFORE_ENTRY")
+           && (result != before.value(QStringLiteral("result")).toString() || hasEntryTime(before));
+}
+
+/// A reason the Collector accepts for a batch: 1 to 500 characters once trimmed
+/// (MutationText.MaxReasonLength).
+bool usableReason(const QString &reason)
+{
+    const qsizetype length = reason.trimmed().size();
+    return length > 0 && length <= mr::RunFormValidator::kMaxReasonLength;
 }
 } // namespace
 
@@ -201,11 +239,19 @@ bool HistoryController::selectedRunCanUndo() const
             latest = revision;
         }
     }
-    const auto changes = latest.value(QStringLiteral("changes")).toList();
-    for (const QVariant &change : changes) {
-        if (change.toMap().value(QStringLiteral("field")).toString() == QLatin1String("region"))
-            return false;
-    }
+    // RunMutationService.UndoRevision refuses each of the following (ERR_UNDO_NOT_ALLOWED);
+    // offering the button for them would be a lie (review 2026-12-16, 4.2).
+    const QVariantList changes = latest.value(QStringLiteral("changes")).toList();
+    const auto touches = [&changes](QLatin1StringView field) {
+        return std::ranges::any_of(changes, [field](const QVariant &change) {
+            return change.toMap().value(QStringLiteral("field")).toString() == field;
+        });
+    };
+    if (touches(QLatin1StringView("region")))
+        return false;
+    // An older duty revision kept no duty identity to put back.
+    if (touches(QLatin1StringView("content_id")) && !touches(QLatin1StringView("duty_identity")))
+        return false;
     if (latest.value(QStringLiteral("actor")).toString() == QLatin1String("SYSTEM")) {
         if (latest.value(QStringLiteral("reason")).toString()
             // The Collector's own reason, stored in its source text; marked so the
@@ -213,9 +259,13 @@ bool HistoryController::selectedRunCanUndo() const
             == QStringLiteral(QT_TRANSLATE_NOOP("SystemReason",
                                                 "依据导入来源审计维护历史身份；缺游戏时间保留待补充，不作为采集结果待复核。")))
             return false;
-        for (const QVariant &change : changes)
-            if (change.toMap().value(QStringLiteral("field")).toString() == QLatin1String("source"))
-                return false; // 导入来源维护不能通过普通撤销还原成自动采集身份。
+        if (touches(QLatin1StringView("source")))
+            return false; // 导入来源维护不能通过普通撤销还原成自动采集身份。
+        // The system revisions that settled an unfinished run (crash recovery) or turned a run
+        // that never entered its duty into 进本前取消 cannot be taken back into that shape.
+        const QJsonObject restored = undoneRun(m_selectedRun, changes);
+        if (readsAsInFlight(restored) || restoresAnAttemptWithoutEntry(m_selectedRun, restored))
+            return false;
     }
     // Revision 1 is the creation record; the Collector refuses to undo it
     // (ERR_UNDO_NOT_ALLOWED) and offering the button would be a lie.
@@ -355,9 +405,7 @@ void HistoryController::refreshRunEvents()
                 return;
             if (!ok) {
                 m_selectedRunEvents.clear();
-                if (code == QLatin1String("ERR_UNKNOWN_MESSAGE")
-                    || code == QLatin1String("ERR_UNSUPPORTED")
-                    || code == QLatin1String("ERR_BAD_REQUEST")) {
+                if (BackendReply::isUnknownMessage(eventsGuard)) {
                     m_runEventsState = QStringLiteral("unsupported");
                     // No machine code: ordinary users never see one, and this
                     // controller does not know whether the maintainer tools are open.
@@ -535,7 +583,7 @@ void HistoryController::fetchMatchingPage(quint64 generation, int page)
 
     const QPointer<BackendReply> reply = backend->request(QStringLiteral("QueryHistorySelection"), request);
     reply->whenDone(backend, [guard = QPointer<HistoryController>(this), backend, reply, generation, page,
-                              requestSelectionId](bool ok, const QVariantMap &, const QString &code, const QString &) {
+                              requestSelectionId](bool ok, const QVariantMap &, const QString &, const QString &) {
         const QJsonObject response = reply ? reply->payload() : QJsonObject{};
         const QString selectionId = response.value(QStringLiteral("selection_id")).toString();
         const bool issued = !QUuid::fromString(selectionId).isNull();
@@ -548,9 +596,8 @@ void HistoryController::fetchMatchingPage(quint64 generation, int page)
         }
         auto &history = *guard;
         if (!ok || !issued || (!requestSelectionId.isEmpty() && selectionId != requestSelectionId)) {
-            // An older Collector names the unknown type in either form (audit 2026-11-26, I2-4).
-            history.failCheckAll(!ok && (code == QLatin1String("ERR_UNKNOWN_MESSAGE")
-                                         || isUnknownMessageReply(reply.data())));
+            // An older Collector refuses the unknown type (audit 2026-11-26, I2-4).
+            history.failCheckAll(!ok && BackendReply::isUnknownMessage(reply.data()));
             return;
         }
         history.m_checkAllSelectionId = selectionId;
@@ -640,17 +687,23 @@ void HistoryController::discardCheckedRuns()
     Q_EMIT checkedRunsChanged();
 }
 
+bool HistoryController::acceptBatchInput(bool valid)
+{
+    if (valid)
+        return true;
+    m_batchFeedback = [] { return tr("请选择有效操作并填写 1–500 字原因。"); };
+    Q_EMIT batchChanged();
+    return false;
+}
+
 void HistoryController::mutateCheckedRuns(const QString &action, const QString &reason)
 {
     if (!m_backend || m_batchRunning || m_checkedRuns.isEmpty())
         return;
     const bool deleting = action == QLatin1String("soft_delete");
-    if ((!deleting && action != QLatin1String("restore") && action != QLatin1String("purge"))
-        || reason.trimmed().isEmpty() || reason.trimmed().size() > 500) {
-        m_batchFeedback = [] { return tr("请选择有效操作并填写 1–500 字原因。"); };
-        Q_EMIT batchChanged();
+    if (!acceptBatchInput((deleting || action == QLatin1String("restore") || action == QLatin1String("purge"))
+                          && usableReason(reason)))
         return;
-    }
     if ((deleting && checkedDeletedCount() != 0)
         || (!deleting && checkedDeletedCount() != checkedRunCount())) {
         m_batchFeedback = [deleting] {
@@ -667,11 +720,8 @@ void HistoryController::assignCheckedRunsToProfile(int profileId, const QString 
 {
     if (!m_backend || m_batchRunning || m_checkedRuns.isEmpty())
         return;
-    if (profileId < 0 || reason.trimmed().isEmpty() || reason.trimmed().size() > 500) {
-        m_batchFeedback = [] { return tr("请选择有效操作并填写 1–500 字原因。"); };
-        Q_EMIT batchChanged();
+    if (!acceptBatchInput(profileId >= 0 && usableReason(reason)))
         return;
-    }
     // A run keeps its owner in the recycle bin, so live and deleted rows may both move.
     sendCheckedBatch(QStringLiteral("assign_profile"), profileId, reason);
 }
@@ -763,8 +813,10 @@ void HistoryController::previewRegionMigration(const QString &region, int profil
 
 void HistoryController::movePreviewedRuns(int baselineOverlap, const QString &reason)
 {
-    if (!m_backend || m_batchRunning || m_regionPreview.isEmpty() || checkedMigrationSource().isEmpty()
-        || baselineOverlap < 0 || reason.trimmed().isEmpty() || reason.trimmed().size() > 500)
+    if (!m_backend || m_batchRunning || m_regionPreview.isEmpty() || checkedMigrationSource().isEmpty())
+        return;
+    // Said, not silently dropped: the dialog shows batchFeedback() once 确认迁移 is pressed.
+    if (!acceptBatchInput(baselineOverlap >= 0 && usableReason(reason)))
         return;
     QJsonObject migration = m_regionDestination;
     migration.insert(QStringLiteral("expected_baseline"), m_regionPreview.value(QStringLiteral("target_baseline")).toInt());

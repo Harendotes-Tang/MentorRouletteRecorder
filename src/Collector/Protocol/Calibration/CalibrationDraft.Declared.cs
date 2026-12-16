@@ -152,7 +152,7 @@ public sealed partial record CalibrationDraft
         var state = new MatchedState(Array.Empty<CalibrationSelectorReading>(),
             supported.Select(chain => chain.Pop).ToArray(), false, false)
         {
-            Entry = PreferredEntry(supported.Select(chain => chain.Entry), clusters),
+            Entry = PreferredEntry(supported.Select(chain => chain.Entry), clusters, rejections.Exits),
         };
         var corroborates = supported.Any(chain =>
             answerers.TryGetValue((chain.Request.ConnectionTag, chain.Request.RequestTMs, chain.Request.RequestOpcode),

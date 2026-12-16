@@ -298,6 +298,9 @@ void CollectorTakeoverTests::anAbortedTakeoverCannotContinueInsideANewAttempt()
             .exitCode=0, .output=QStringLiteral("\"MentorRecorder.Collector.exe\",\"424242\",\"Console\",\"1\",\"31 K\"\r\n")};
     });
     collector.requestServeLeaseTakeover();
+    // The first call is waited for; the pause after it is for the call that must not come
+    // (review R5 L6).
+    QTRY_COMPARE(calls.size(), 1);
     QTest::qWait(80);
     QCOMPARE(calls.size(), 1);
     collector.noteBackendConnected(true);

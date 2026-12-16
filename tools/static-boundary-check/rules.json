@@ -202,7 +202,23 @@
     "Qt 6.12 adoption: TXT-002 (qml_arg_chain, qml_text.chained_arg_lines) refuses a chained",
     ".arg(a).arg(b) in the app's QML and JavaScript, which substituted again inside a text that held",
     "%1; one .arg(a, b) call substitutes once. 'exclude_prefixes' leaves out the vendored MotionKit,",
-    "which must still run on an older Qt."
+    "which must still run on an older Qt.",
+    "",
+    "Review 2026-12-16. M20: NET-010 reads an import or from statement at the start of a line and also",
+    "after ';' or a compound statement's ':' ('import json; import socket', 'try: import requests'),",
+    "outside a '#' comment and quoted text; refuses open_connection / start_server imported from asyncio",
+    "by name; and, since a per-line pattern cannot read the next line, refuses a from urllib / http /",
+    "xmlrpc / asyncio import whose list continues in an unclosed parenthesis, and any import continued",
+    "with a backslash: such an import is written on one line. NET-009/launchers also reads Python and",
+    "its launchers (subprocess.run / call / check_call / check_output / Popen,",
+    "asyncio.create_subprocess_exec / _shell, os.spawn* / os.exec*, and os.system / os.popen as before).",
+    "M21: every file under a scan root is of a type the scan reads, of a type listed in",
+    "'non_code_extensions', or, without a suffix, named in 'non_code_names'; any other file fails the",
+    "run (exit 2), so a .c, .inl, .hxx or .pyw beside the sources is not skipped unread. '.in' is read:",
+    "CMake's configure_file templates become sources (app.rc.in). '.ts' is listed as non-code because",
+    "it is a Qt Linguist translation file here; '.trx' is test output a local run may leave in tests/.",
+    "TXT-001 also reads the controls that show their text with an IconLabel (Button, ItemDelegate,",
+    "MenuItem and the like; qml_text.CONTROL_KINDS), whose Text is AutoText in the Basic style."
   ],
   "version": 6,
   "allow_marker": "BOUNDARY-ALLOW",
@@ -238,6 +254,7 @@
     ".cxx",
     ".h",
     ".hpp",
+    ".in",
     ".isl",
     ".iss",
     ".js",
@@ -256,6 +273,32 @@
     ".ui",
     ".yaml",
     ".yml"
+  ],
+  "non_code_extensions": [
+    ".csv",
+    ".ico",
+    ".ini",
+    ".manifest",
+    ".md",
+    ".mrc",
+    ".otf",
+    ".png",
+    ".qsb",
+    ".sha256",
+    ".svg",
+    ".trx",
+    ".ts",
+    ".ttf",
+    ".xls",
+    ".xlsx"
+  ],
+  "non_code_names": [
+    ".gitattributes",
+    "LICENSE",
+    "MOTIONKIT_VERSION",
+    "SHA256SUMS",
+    "dot-gitattributes",
+    "dot-gitignore"
   ],
   "max_file_bytes": 4194304,
   "allow_markers": [
@@ -828,8 +871,8 @@
       "id": "NET-009",
       "variant": "launchers",
       "category": "outbound-network",
-      "pattern": "(?:\\bProcessStartInfo\\s*\\(|\\b(?:Start|start|startDetached|setProgram|runTool|CreateProcess[AW]?|_?w?system|_?w?popen)\\s*\\(|\\bFileName\\s*=(?!=)|(?i:\\bExec(?:AsOriginalUser)?\\s*\\(|\\bShellExec(?:AsOriginalUser)?\\s*\\(\\s*'[^'\\r\\n]*'\\s*,|^\\s*Filename\\s*:))[^\\\"'\\r\\n;)]*[\\\"'](?:[^\\\"'\\r\\n]*[\\\\/])?(?i:(?:curl|wget|bitsadmin)(?:\\.exe)?(?=[\\\"'\\s])|certutil(?:\\.exe)?(?=[\\\"'\\s])[^\\r\\n]*[-/]urlcache\\b|(?:(?:cmd|powershell|pwsh)(?:\\.exe)?|\\{cmd\\})[\\\"'][^\\r\\n]*?(?<![\\w-])(?:/c|-c(?:ommand)?)(?![\\w-])[^\\r\\n]*?(?<![\\w.$-])(?:(?:curl|wget|iwr|irm|bitsadmin|invoke-webrequest|invoke-restmethod|start-bitstransfer)(?:\\.exe)?(?![\\w.-])|certutil(?:\\.exe)?\\b[^\\r\\n]*[-/]urlcache\\b))|(?i:<\\s*Exec\\b[^>\\r\\n]*?\\bCommand\\s*=\\s*[\\\"'][^\\\"'\\r\\n]*?(?<![\\w.-])(?:(?:curl|wget|iwr|irm|bitsadmin)(?:\\.exe)?(?![\\w.-])|certutil(?:\\.exe)?\\b[^\\\"'\\r\\n]*[-/]urlcache\\b))",
-      "message": "编译型代码、安装程序与 MSBuild 不得启动下载命令：交给进程启动接口（ProcessStartInfo(、Process.Start(、QProcess 的 start / startDetached / setProgram、runTool、CreateProcess、system、popen、赋给 FileName，以及 Inno Setup 的 Exec / ShellExec 与 [Run] 段的 Filename:）作为所启动程序的字符串字面量是 curl、wget、bitsadmin（可带路径与 .exe）或带 -urlcache 的 certutil，或者程序是 cmd / powershell / pwsh（含 Inno Setup 的 {cmd}）而同一行随后以 /c、-c 或 -Command 交给它下载命令（curl、wget、iwr、irm、bitsadmin、Invoke-WebRequest、Invoke-RestMethod、Start-BitsTransfer、certutil -urlcache），以及 MSBuild 的 <Exec Command=\"…\"> 中出现这些命令或 iwr / irm / compiled code, the installer and MSBuild must not start a download command: curl, wget or bitsadmin (with or without a path and .exe), or certutil with -urlcache, as the program literal handed to a process launcher, or cmd / powershell / pwsh (Inno Setup's {cmd} included) as that program with /c, -c or -Command followed on the same line by a download command (curl, wget, iwr, irm, bitsadmin, Invoke-WebRequest, Invoke-RestMethod, Start-BitsTransfer, certutil -urlcache) (ProcessStartInfo(, Process.Start(, QProcess's start / startDetached / setProgram, runTool, CreateProcess, system, popen, an assignment to FileName, and Inno Setup's Exec / ShellExec and a [Run] entry's Filename:), or any of these commands or iwr / irm in an MSBuild <Exec Command=\"...\">",
+      "pattern": "(?:\\bProcessStartInfo\\s*\\(|\\b(?:Start|start|startDetached|setProgram|runTool|CreateProcess[AW]?|_?w?system|_?w?popen|run|call|check_call|check_output|Popen|create_subprocess_(?:exec|shell)|spawn[lv]p?e?|exec[lv]p?e?)\\s*\\(|\\bFileName\\s*=(?!=)|(?i:\\bExec(?:AsOriginalUser)?\\s*\\(|\\bShellExec(?:AsOriginalUser)?\\s*\\(\\s*'[^'\\r\\n]*'\\s*,|^\\s*Filename\\s*:))[^\\\"'\\r\\n;)]*[\\\"'](?:[^\\\"'\\r\\n]*[\\\\/])?(?i:(?:curl|wget|bitsadmin)(?:\\.exe)?(?=[\\\"'\\s])|certutil(?:\\.exe)?(?=[\\\"'\\s])[^\\r\\n]*[-/]urlcache\\b|(?:(?:cmd|powershell|pwsh)(?:\\.exe)?|\\{cmd\\})[\\\"'][^\\r\\n]*?(?<![\\w-])(?:/c|-c(?:ommand)?)(?![\\w-])[^\\r\\n]*?(?<![\\w.$-])(?:(?:curl|wget|iwr|irm|bitsadmin|invoke-webrequest|invoke-restmethod|start-bitstransfer)(?:\\.exe)?(?![\\w.-])|certutil(?:\\.exe)?\\b[^\\r\\n]*[-/]urlcache\\b))|(?i:<\\s*Exec\\b[^>\\r\\n]*?\\bCommand\\s*=\\s*[\\\"'][^\\\"'\\r\\n]*?(?<![\\w.-])(?:(?:curl|wget|iwr|irm|bitsadmin)(?:\\.exe)?(?![\\w.-])|certutil(?:\\.exe)?\\b[^\\\"'\\r\\n]*[-/]urlcache\\b))",
+      "message": "编译型代码、Python 工具、安装程序与 MSBuild 不得启动下载命令：交给进程启动接口（ProcessStartInfo(、Process.Start(、QProcess 的 start / startDetached / setProgram、runTool、CreateProcess、system、popen、Python 的 subprocess.run / call / check_call / check_output / Popen、asyncio.create_subprocess_exec / create_subprocess_shell、os.spawn* / os.exec*、赋给 FileName，以及 Inno Setup 的 Exec / ShellExec 与 [Run] 段的 Filename:）作为所启动程序的字符串字面量是 curl、wget、bitsadmin（可带路径与 .exe）或带 -urlcache 的 certutil，或者程序是 cmd / powershell / pwsh（含 Inno Setup 的 {cmd}）而同一行随后以 /c、-c 或 -Command 交给它下载命令（curl、wget、iwr、irm、bitsadmin、Invoke-WebRequest、Invoke-RestMethod、Start-BitsTransfer、certutil -urlcache），以及 MSBuild 的 <Exec Command=\"…\"> 中出现这些命令或 iwr / irm / compiled code, Python tools, the installer and MSBuild must not start a download command: curl, wget or bitsadmin (with or without a path and .exe), or certutil with -urlcache, as the program literal handed to a process launcher, or cmd / powershell / pwsh (Inno Setup's {cmd} included) as that program with /c, -c or -Command followed on the same line by a download command (curl, wget, iwr, irm, bitsadmin, Invoke-WebRequest, Invoke-RestMethod, Start-BitsTransfer, certutil -urlcache) (ProcessStartInfo(, Process.Start(, QProcess's start / startDetached / setProgram, runTool, CreateProcess, system, popen, Python's subprocess.run / call / check_call / check_output / Popen, asyncio.create_subprocess_exec / create_subprocess_shell and os.spawn* / os.exec*, an assignment to FileName, and Inno Setup's Exec / ShellExec and a [Run] entry's Filename:), or any of these commands or iwr / irm in an MSBuild <Exec Command=\"...\">",
       "only_extensions": [
         ".cc",
         ".cpp",
@@ -840,6 +883,7 @@
         ".hpp",
         ".iss",
         ".props",
+        ".py",
         ".targets"
       ]
     },
@@ -853,8 +897,8 @@
     {
       "id": "NET-010",
       "category": "outbound-network",
-      "pattern": "(?:^\\s*(?:import|from)\\s+(?:[\\w.]+(?:\\s+as\\s+\\w+)?\\s*,\\s*)*|\\b(?:__import__|import_module)\\s*\\(\\s*[\"'])(?:urllib\\.request|urllib3|http\\.(?:client|server)|socketserver|requests|httpx|aiohttp|socket|ftplib|smtplib|poplib|imaplib|nntplib|telnetlib|xmlrpc\\.(?:client|server)|websockets?)(?!\\w)|^\\s*from\\s+(?:urllib|http|xmlrpc)\\s+import\\b[^#\\r\\n]*?\\b(?:request|client|server)\\b|^(?:[^#\"'\\r\\n]|\"[^\"\\r\\n]*\"|'[^'\\r\\n]*')*?(?:\\burl(?:open|retrieve)\\s*\\(|\\basyncio\\s*\\.\\s*(?:open_connection|start_server)\\s*\\(|\\.\\s*create_(?:connection|server)\\s*\\(|\\bget_server_certificate\\s*\\()",
-      "message": "Python 脚本不得自行联网或监听（导入网络模块 urllib.request、urllib3、http.client、http.server、socketserver、requests、httpx、aiohttp、socket、ftplib、smtplib、poplib、imaplib、nntplib、telnetlib、xmlrpc.client、xmlrpc.server、websockets，含 __import__ / importlib.import_module，以及调用 urlopen / urlretrieve、asyncio.open_connection / start_server、事件循环或 ssl 的 create_connection / create_server 与 ssl.get_server_certificate）；例外仅限开发期任务数据生成器 tools/duty-data-generator/generate.py（下载任务数据表与游戏内名称，加 --status-icons 时下载状态效果名称与 XIVAPI api/asset 的状态图标）和 CI 发布同步脚本 tools/release-mirror/sync_release.py / Python scripts must not reach the network or listen themselves (importing a network module: urllib.request, urllib3, http.client, http.server, socketserver, requests, httpx, aiohttp, socket, ftplib, smtplib, poplib, imaplib, nntplib, telnetlib, xmlrpc.client, xmlrpc.server or websockets, __import__ and importlib.import_module included, or calling urlopen / urlretrieve, asyncio.open_connection / start_server, an event loop's or ssl's create_connection / create_server, or ssl.get_server_certificate); the exact exceptions are tools/duty-data-generator/generate.py (duty tables and game names, and with --status-icons the status-effect names and the status icons from XIVAPI's api/asset) and the CI release synchronization entry tools/release-mirror/sync_release.py",
+      "pattern": "^(?:[^#\"'\\r\\n]|\"[^\"\\r\\n]*\"|'[^'\\r\\n]*')*?(?:(?:(?:^|[;:])\\s*(?:import|from)\\s+(?:[\\w.]+(?:\\s+as\\s+\\w+)?\\s*,\\s*)*|\\b(?:__import__|import_module)\\s*\\(\\s*[\\\"'])(?:urllib\\.request|urllib3|http\\.(?:client|server)|socketserver|requests|httpx|aiohttp|socket|ftplib|smtplib|poplib|imaplib|nntplib|telnetlib|xmlrpc\\.(?:client|server)|websockets?)(?!\\w)|(?:^|[;:])\\s*(?:from\\s+(?:(?:urllib|http|xmlrpc)\\s+import\\b[^#\\r\\n]*?\\b(?:request|client|server)|asyncio\\s+import\\b[^#\\r\\n]*?\\b(?:open_connection|start_server))\\b|(?:import|from)\\b[^#\\r\\n]*\\\\$|from\\s+(?:urllib|http|xmlrpc|asyncio)\\s+import\\s*\\((?![^#\\r\\n]*\\)))|\\burl(?:open|retrieve)\\s*\\(|\\basyncio\\s*\\.\\s*(?:open_connection|start_server)\\s*\\(|\\.\\s*create_(?:connection|server)\\s*\\(|\\bget_server_certificate\\s*\\()",
+      "message": "Python 脚本不得自行联网或监听（导入网络模块 urllib.request、urllib3、http.client、http.server、socketserver、requests、httpx、aiohttp、socket、ftplib、smtplib、poplib、imaplib、nntplib、telnetlib、xmlrpc.client、xmlrpc.server、websockets，import / from 语句可在行首，也可在 ; 或复合语句的 : 之后，含 __import__ / importlib.import_module；从 asyncio 按名导入 open_connection / start_server；名单以未闭合的括号续到下一行的 from urllib / http / xmlrpc / asyncio import，以及以反斜杠续行的任何 import 语句（逐行检查看不到下一行，这类导入须写在一行内），以及调用 urlopen / urlretrieve、asyncio.open_connection / start_server、事件循环或 ssl 的 create_connection / create_server 与 ssl.get_server_certificate）；例外仅限开发期任务数据生成器 tools/duty-data-generator/generate.py（下载任务数据表与游戏内名称，加 --status-icons 时下载状态效果名称与 XIVAPI api/asset 的状态图标）和 CI 发布同步脚本 tools/release-mirror/sync_release.py / Python scripts must not reach the network or listen themselves (importing a network module: urllib.request, urllib3, http.client, http.server, socketserver, requests, httpx, aiohttp, socket, ftplib, smtplib, poplib, imaplib, nntplib, telnetlib, xmlrpc.client, xmlrpc.server or websockets, at the start of a line or after ';' or a compound statement's ':', __import__ and importlib.import_module included; open_connection / start_server imported from asyncio by name; a from urllib / http / xmlrpc / asyncio import whose list continues on the next line in an unclosed parenthesis, and any import continued with a backslash (a per-line check cannot read the next line, so such an import is written on one line), or calling urlopen / urlretrieve, asyncio.open_connection / start_server, an event loop's or ssl's create_connection / create_server, or ssl.get_server_certificate); the exact exceptions are tools/duty-data-generator/generate.py (duty tables and game names, and with --status-icons the status-effect names and the status icons from XIVAPI's api/asset) and the CI release synchronization entry tools/release-mirror/sync_release.py",
       "allow_paths": [
         "tools/duty-data-generator/generate.py",
         "tools/release-mirror/sync_release.py"

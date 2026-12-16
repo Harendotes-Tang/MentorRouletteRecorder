@@ -150,6 +150,30 @@ class GameNamesFetchTests(unittest.TestCase):
                 generate.http_get_retrying("https://example.invalid/b")
         self.assertEqual(1, get.call_count)
 
+    def test_every_download_is_capped_and_redirects_stay_on_the_https_source_hosts(self):
+        # Review 2026-12-16 (section 4.4): only the icon downloads had a size cap, and urllib followed
+        # up to ten redirects to any host, plain http included.
+        response = io.BytesIO(b"x" * 9)
+        with mock.patch.object(generate, "MAX_DOWNLOAD_BYTES", 8), \
+                mock.patch.object(response, "read", wraps=response.read) as read, \
+                mock.patch("urllib.request.OpenerDirector.open", return_value=response), \
+                mock.patch("urllib.request.build_opener", wraps=generate.urllib.request.build_opener) as build, \
+                self.assertRaisesRegex(ValueError, "exceeds 8 bytes"):
+            generate.http_get(generate.XIVAPI_ROOT + "/version")
+        read.assert_called_once_with(9)
+        handlers = [handler for call in build.call_args_list for handler in call.args]
+        self.assertTrue(any(isinstance(handler, generate.SourceRedirects) for handler in handlers), handlers)
+
+        redirects = generate.SourceRedirects()
+        self.assertLessEqual(redirects.max_redirections, 3)
+        request = generate.urllib.request.Request(generate.GITHUB_API_ROOT + "/repos/a/b/commits")
+        moved = generate.GITHUB_API_ROOT + "/repositories/1/commits"
+        self.assertEqual(moved, redirects.redirect_request(request, None, 301, "Moved", {}, moved).full_url)
+        plain = "http://" + moved[len("https://"):]
+        for target in (plain, "https://example.invalid/commits", generate.GITHUB_API_ROOT + ".example.invalid/commits"):
+            with self.subTest(target=target), self.assertRaises(urllib.error.HTTPError):
+                redirects.redirect_request(request, None, 302, "Found", {}, target)
+
     def test_csvs_come_from_the_resolved_commit(self):
         sources = FakeNameSources()
         with mock.patch.object(generate, "http_get", side_effect=sources):

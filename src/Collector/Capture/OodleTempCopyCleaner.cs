@@ -40,7 +40,8 @@ public sealed record OodleTempManifestReading(int Present, long Bytes, int Missi
 /// not this software's, and deleting one by its name once removed another Machina-based program's
 /// copy between its copy and its load (audit 2026-10-03, OB-6). Several cleaners can share one
 /// manifest - every capture start has its own - so each adds and removes its own entries and never
-/// rewrites the others'.
+/// rewrites the others'. An elevated Collector does not use the manifest at all (review 2026-12-16,
+/// CR S1; see <see cref="UpdateManifest"/>).
 /// </summary>
 public sealed class OodleTempCopyCleaner
 {
@@ -53,6 +54,7 @@ public sealed class OodleTempCopyCleaner
     private readonly string _directory;
     private readonly Action<string, int>? _log;
     private readonly string? _manifestPath;
+    private readonly Func<bool> _elevated;
     private readonly HashSet<string> _owned = new(StringComparer.OrdinalIgnoreCase);
     private bool _armed;
     private string? _armedParent;
@@ -64,12 +66,19 @@ public sealed class OodleTempCopyCleaner
     /// Where the owned paths are persisted so a later process can finish the deletion. Null
     /// keeps ownership in memory only, which is what an in-process test wants.
     /// </param>
+    /// <param name="elevated">
+    /// Whether this process holds the elevated half of a split token, asked whenever the manifest would be read or
+    /// written; this process's token (<see cref="WindowsNpcapEnvironment.SplitTokenElevated"/>) when null. Elevated,
+    /// the manifest is left alone (see <see cref="UpdateManifest"/>).
+    /// </param>
     public OodleTempCopyCleaner(
-        string? directory = null, Action<string, int>? log = null, string? manifestPath = null)
+        string? directory = null, Action<string, int>? log = null, string? manifestPath = null,
+        Func<bool>? elevated = null)
     {
         _directory = Path.GetFullPath(directory ?? Path.GetTempPath());
         _log = log;
         _manifestPath = string.IsNullOrWhiteSpace(manifestPath) ? null : Path.GetFullPath(manifestPath);
+        _elevated = elevated ?? (static () => WindowsNpcapEnvironment.SplitTokenElevated);
     }
 
     public bool IsArmed => _armed;
@@ -217,11 +226,19 @@ public sealed class OodleTempCopyCleaner
     /// An empty result removes the file rather than writing an empty array, so "there is no
     /// manifest" and "this software owns nothing" are the same observable state on every path
     /// and not only on the startup sweep (review finding R-14).
+    ///
+    /// Elevated (split token), the manifest is neither read, written nor removed, as <see cref="SweepManifest"/> leaves
+    /// it (review 2026-12-16, CR S1): it sits in the user's data directory, which any ordinary program of the user can
+    /// point into a folder only administrators may change, and writing it there with this token would overwrite, or
+    /// remove, whatever that folder holds under its name (docs/privacy-boundary.md, G-1). Nothing is lost: an elevated
+    /// start's copy lands in the protected folder, which removes its own leftovers (ElevatedOodleArea), and the manifest
+    /// would not let a later sweep delete a path there anyway; the copy stays registered in memory for
+    /// <see cref="Sweep"/>.
     /// </summary>
     /// <param name="released">Paths deleted, or found already gone, since the last update.</param>
     private void UpdateManifest(IReadOnlyCollection<string> released)
     {
-        if (_manifestPath is null) return;
+        if (_manifestPath is null || _elevated()) return;
         try
         {
             var registered = new HashSet<string>(ReadManifest(_manifestPath), StringComparer.OrdinalIgnoreCase);
@@ -273,14 +290,26 @@ public sealed class OodleTempCopyCleaner
     /// Definite ownership, not a guess: only paths this software wrote into the manifest are
     /// considered, and each one still has to sit directly inside
     /// <c>&lt;temp&gt;\Machina.FFXIV</c> before it is deleted. Nothing is enumerated.
+    ///
+    /// Elevated (split token), nothing is deleted and the manifest is left as it is (review 2026-12-16, H1). The
+    /// manifest and the temp folder are the user's to write and to point anywhere - the folder can be a junction into
+    /// one only administrators may change - so a sweep with administrator rights would let any ordinary program of the
+    /// user choose what they delete (docs/privacy-boundary.md, G-1). An elevated start leaves nothing to sweep here:
+    /// Machina's copy then lands in the protected folder, which removes its own leftovers (ElevatedOodleArea). A copy an
+    /// ordinary run left behind waits for the next ordinary run.
     /// </summary>
     /// <param name="manifestPath">Manifest file; a missing file is a no-op.</param>
     /// <param name="tempDirectory">TEMP root; the process temp folder when null.</param>
     /// <param name="log">Structured local log callback, called once when anything was removed.</param>
+    /// <param name="elevated">
+    /// Whether this process holds the elevated half of a split token; asked of this process's token
+    /// (<see cref="WindowsNpcapEnvironment.SplitTokenElevated"/>) when null.
+    /// </param>
     /// <returns>Number of files actually deleted.</returns>
     public static int SweepManifest(
-        string? manifestPath, string? tempDirectory = null, Action<string, int>? log = null)
+        string? manifestPath, string? tempDirectory = null, Action<string, int>? log = null, bool? elevated = null)
     {
+        if (elevated ?? WindowsNpcapEnvironment.SplitTokenElevated) return 0;
         var registered = ReadManifest(manifestPath);
         if (registered.Count == 0) return 0;
 

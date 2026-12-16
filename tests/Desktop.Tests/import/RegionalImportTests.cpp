@@ -22,14 +22,14 @@ QJsonObject previewRow(int number, const QString &region, int content = 5)
         {"candidate", candidate}, {"run", run}, {"errors", QJsonArray{}}, {"warnings", QJsonArray{}}};
 }
 
-void answerPreview(RegionalImportBackend &backend, const QJsonArray &rows)
+void answerPreview(const RegionalImportBackend &backend, const QJsonArray &rows)
 {
     backend.last().reply->succeed({{"preview_id", "regional-preview"}, {"rows", rows},
         {"summary", QJsonObject{{"total", rows.size()}, {"new", rows.size()}}}});
 }
 
 /// Pastes a one-duty table and answers its preview with \a rows; true once the preview is valid.
-bool readPreview(mr::ImportRecordsController &controller, RegionalImportBackend &backend, const QJsonArray &rows)
+bool readPreview(mr::ImportRecordsController &controller, const RegionalImportBackend &backend, const QJsonArray &rows)
 {
     controller.importText(QStringLiteral("副本\n合成副本"));
     answerPreview(backend, rows);

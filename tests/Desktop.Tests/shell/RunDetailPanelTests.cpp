@@ -16,6 +16,7 @@
 // of Domain/Events/SemanticEvent.cs.
 
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "MoodWordTranslator.h"
 #include "QmlComponentTestSupport.h"
 #include "TestCollectorGuard.h"
@@ -296,7 +297,7 @@ public:
                       {QStringLiteral("summary"), QJsonObject{{QStringLiteral("total"), 1},
                           {QStringLiteral("new"), 1}, {QStringLiteral("incomplete"), 1}}}};
         }
-        QTimer::singleShot(0, reply, [reply, answer] { reply->succeed(answer); });
+        QTimer::singleShot(0, reply, [reply, answer, type] { mrtest::answerUnmodelled(reply, type, answer); });
         return reply;
     }
 

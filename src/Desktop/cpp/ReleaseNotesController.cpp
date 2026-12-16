@@ -86,12 +86,12 @@ QStringList versionBody(const QString &changelog, const QString &version)
 
 QString categoryId(const QString &section)
 {
-    if (section == QString::fromUtf8("新增") || section.compare("Added", Qt::CaseInsensitive) == 0)
+    if (section == QStringLiteral("新增") || section.compare(QLatin1String("Added"), Qt::CaseInsensitive) == 0)
         return QStringLiteral("added");
-    if (section == QString::fromUtf8("修复") || section.compare("Fixed", Qt::CaseInsensitive) == 0)
+    if (section == QStringLiteral("修复") || section.compare(QLatin1String("Fixed"), Qt::CaseInsensitive) == 0)
         return QStringLiteral("fixed");
-    if (section == QString::fromUtf8("改进") || section.compare("Changed", Qt::CaseInsensitive) == 0
-        || section.compare("Improved", Qt::CaseInsensitive) == 0)
+    if (section == QStringLiteral("改进") || section.compare(QLatin1String("Changed"), Qt::CaseInsensitive) == 0
+        || section.compare(QLatin1String("Improved"), Qt::CaseInsensitive) == 0)
         return QStringLiteral("improved");
     return section.isEmpty() ? QStringLiteral("other") : QStringLiteral("other:") + section;
 }
@@ -155,7 +155,7 @@ QString ReleaseNotesController::extractNotes(const QString &changelog, const QSt
     for (QString line : bodyLines) {
         // 本地纯文本，不解释图片、HTML、外部链接或资源引用。
         line.remove(headingMarker);
-        line.replace(bulletMarker, QString::fromUtf8("• "));
+        line.replace(bulletMarker, QStringLiteral("• "));
         line.remove(QLatin1Char('`'));
         body.append(line);
     }
@@ -166,14 +166,14 @@ QVariantList ReleaseNotesController::parseEntries(const QString &changelog, cons
                                                   const QByteArray &presentation)
 {
     const auto root = QJsonDocument::fromJson(presentation).object();
-    const auto annotations = root.value("version").toString() == version
-                                 ? root.value("entries").toArray() : QJsonArray();
+    const auto annotations = root.value(QStringLiteral("version")).toString() == version
+                                 ? root.value(QStringLiteral("entries")).toArray() : QJsonArray();
     QVariantList entries;
     QString section;
     QStringList lines;
     bool highlighted = false;
     // 只把以句末或冒号结束的开头粗体当作导语；「**统计浮窗**与……」这类句中粗体不算。
-    static const QRegularExpression leadIn(QString::fromUtf8("^\\*\\*([^*\\n]*[。！？：])\\*\\*[ \\t]*"));
+    static const QRegularExpression leadIn(QStringLiteral("^\\*\\*([^*\\n]*[。！？：])\\*\\*[ \\t]*"));
     const auto flush = [&] {
         QString source = lines.join(QLatin1Char('\n')).trimmed();
         lines.clear();
@@ -184,8 +184,8 @@ QVariantList ReleaseNotesController::parseEntries(const QString &changelog, cons
         const QString digest = QString::fromLatin1(QCryptographicHash::hash(
                                        source.toUtf8(), QCryptographicHash::Sha256).toHex());
         const QString plain = QString(source).remove(QStringLiteral("**"));
-        static const QRegularExpression sentenceBreak(QString::fromUtf8("[。！？\\n]"));
-        static const QRegularExpression titleBreak(QString::fromUtf8("[：，。！？\\n]"));
+        static const QRegularExpression sentenceBreak(QStringLiteral("[。！？\\n]"));
+        static const QRegularExpression titleBreak(QStringLiteral("[：，。！？\\n]"));
         const qsizetype sentenceEnd = plain.indexOf(sentenceBreak);
         const QString summary = sentenceEnd >= 0 ? plain.left(sentenceEnd + 1) : plain;
         const qsizetype titleEnd = summary.indexOf(titleBreak);
@@ -204,21 +204,21 @@ QVariantList ReleaseNotesController::parseEntries(const QString &changelog, cons
                           {"hidden", false}, {"curated", false}, {"action", QString()}};
         for (const auto &value : annotations) {
             const auto annotation = value.toObject();
-            if (annotation.value("bodySha256").toString() != digest)
+            if (annotation.value(QStringLiteral("bodySha256")).toString() != digest)
                 continue;
-            entry["curated"] = true;
+            entry[QStringLiteral("curated")] = true;
             for (const auto &key : {"title", "summary", "tag"}) {
                 const auto text = annotation.value(QLatin1String(key)).toString().trimmed();
                 if (!text.isEmpty())
                     entry[QLatin1String(key)] = text;
             }
-            if (annotation.value("action").toString() == QLatin1String("language-settings"))
-                entry["action"] = QStringLiteral("language-settings");
+            if (annotation.value(QStringLiteral("action")).toString() == QLatin1String("language-settings"))
+                entry[QStringLiteral("action")] = QStringLiteral("language-settings");
             // 不在弹窗中列出的条目（安全、构建与较小的修复）只计数，CHANGELOG 仍保留全文。
-            const bool hidden = annotation.value("hidden").toBool();
-            entry["hidden"] = hidden;
-            const bool highlight = !hidden && !highlighted && annotation.value("highlight").toBool();
-            entry["highlight"] = highlight;
+            const bool hidden = annotation.value(QStringLiteral("hidden")).toBool();
+            entry[QStringLiteral("hidden")] = hidden;
+            const bool highlight = !hidden && !highlighted && annotation.value(QStringLiteral("highlight")).toBool();
+            entry[QStringLiteral("highlight")] = highlight;
             highlighted = highlighted || highlight;
             break;
         }
@@ -250,9 +250,9 @@ QVariantMap ReleaseNotesController::counts() const
     for (const auto &value : m_entries) {
         // 与弹窗一致：不列出的条目不计入分类数。
         const auto entry = value.toMap();
-        if (entry.value("hidden").toBool())
+        if (entry.value(QStringLiteral("hidden")).toBool())
             continue;
-        const auto category = entry.value("category").toString();
+        const auto category = entry.value(QStringLiteral("category")).toString();
         counts[category] = counts.value(category).toInt() + 1;
     }
     return counts;

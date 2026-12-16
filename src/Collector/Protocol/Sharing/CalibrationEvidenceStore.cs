@@ -1,5 +1,5 @@
-using System.Text;
 using System.Text.Json;
+using MentorRecorder.Collector.Protocol.Calibration;
 
 namespace MentorRecorder.Collector.Protocol.Sharing;
 
@@ -55,11 +55,7 @@ public sealed class CalibrationEvidenceReceiptStore
                 Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(next, CalibrationEvidenceDocument.Json);
                 if (bytes.Length > MaxStoreBytes) return false;
-                using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    output.Write(bytes);
-                    output.Flush(flushToDisk: true);
-                }
+                DurableFile.WriteNew(temp, bytes);
                 File.Move(temp, _path, overwrite: true);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

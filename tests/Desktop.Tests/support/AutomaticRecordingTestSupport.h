@@ -3,6 +3,7 @@
 // answered from its public fields, at once or when the test says.
 #pragma once
 
+#include "CollectorRefusalTestSupport.h"
 #include "IBackend.h"
 
 #include <QJsonArray>
@@ -75,7 +76,7 @@ public:
             if (!warningRefs.isEmpty()) status.insert("warning_refs", warningRefs);
             if (holdStatus) { held = r; holdStatus = false; } else { r->succeed(status);
 }
-        } else { r->succeed({});
+        } else { mrtest::answerUnmodelled(r, type);
 }
         return r;
     }

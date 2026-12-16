@@ -1,3 +1,4 @@
+#include "CollectorRefusalTestSupport.h"
 #include "AppController.h"
 #include "AppSettings.h"
 #include "DesktopTestRunner.h"
@@ -38,7 +39,7 @@ public:
             pending = reply;
         } else {
             QTimer::singleShot(0, reply, [this, reply, type] {
-                reply->succeed(type == QLatin1String("GetStatus") ? status : QJsonObject());
+                mrtest::answerUnmodelled(reply, type, type == QLatin1String("GetStatus") ? status : QJsonObject());
             });
         }
         return reply;

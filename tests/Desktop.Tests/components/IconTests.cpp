@@ -122,6 +122,8 @@ private slots:
     void eorzeaStatesAreColouredNotFaded();
     void noteImages_keyboardActions_data();
     void noteImages_keyboardActions();
+    void noteImages_aNarrowWindowShowsTheImageLarger();
+    void navItemAndGuideButton_takeTheKeyboard();
     void hourglass_drawsTheSandWhereItIs();
     void gameIconManifests_shipWithoutTheArt();
 };
@@ -583,6 +585,65 @@ ApplicationWindow {
         QCOMPARE(scene.root->property("removedCount").toInt(), 0);
         QCOMPARE(scene.root->property("addedCount").toInt(), 0);
     }
+}
+
+// Review 2026-12-16 (R2 #9): in the 320 px result popup the viewer was cut to the window, about
+// 272 px wide, and a screenshot could not be read. A narrow window opens it as a window of its own.
+void IconTests::noteImages_aNarrowWindowShowsTheImageLarger()
+{
+    Scene scene;
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+import "Lucide.js" as Lucide
+ApplicationWindow {
+    width: 320; height: 480; visible: true
+    NoteImageStrip { y: 20; width: 300; rows: [{name: "example.svg", url: Lucide.source("plus", "#ffffff")}] }
+})"), qPrintable(scene.errors));
+    auto *window = qobject_cast<QQuickWindow *>(scene.root.get());
+    QVERIFY(window && QTest::qWaitForWindowExposed(window));
+    auto *viewer = scene.root->findChild<QObject *>(QStringLiteral("noteImageViewer"));
+    QVERIFY(viewer);
+    const QVariantMap row{{QStringLiteral("name"), QStringLiteral("example.svg")}};
+    QVERIFY(QMetaObject::invokeMethod(viewer, "show", Q_ARG(QVariant, QVariant(row))));
+    QTRY_VERIFY(viewer->property("opened").toBool());
+    QVERIFY2(viewer->property("width").toReal() > window->width(),
+             qPrintable(QString::number(viewer->property("width").toReal())));
+    QVERIFY(QMetaObject::invokeMethod(viewer, "close"));
+    QTRY_VERIFY(!viewer->property("visible").toBool());
+}
+
+// Review 2026-12-16 (R2 #1, #3): a navigation entry showed a keyboard user no focus and gave a
+// screen reader no name; 查看攻略 / 攻略目录 took no focus at all.
+void IconTests::navItemAndGuideButton_takeTheKeyboard()
+{
+    Scene scene;
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 480; height: 320; visible: true
+    Button { objectName: "before"; text: "Before"; focusPolicy: Qt.TabFocus }
+    NavItem { objectName: "nav"; y: 60; width: 220; label: "概览"; sub: "说明"; current: true }
+    DutyGuideButton { objectName: "guide"; y: 140 }
+})"), qPrintable(scene.errors));
+    auto *window = qobject_cast<QQuickWindow *>(scene.root.get());
+    QVERIFY(window);
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *before = childNamed(scene.root.get(), QStringLiteral("before"));
+    auto *nav = childNamed(scene.root.get(), QStringLiteral("nav"));
+    auto *guide = childNamed(scene.root.get(), QStringLiteral("guide"));
+    QVERIFY(before && nav && guide);
+    QCOMPARE(nav->property("text").toString(), QString::fromUtf8("概览"));
+    auto *ring = findVisualItem(nav, QStringLiteral("navItemFocusRing"));
+    QVERIFY(ring);
+    QVERIFY(!ring->isVisible());
+    before->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTRY_VERIFY(nav->hasActiveFocus());
+    QTRY_VERIFY(ring->isVisible());
+    QCOMPARE(guide->property("focusPolicy").toInt(), int(Qt::TabFocus));
 }
 
 MR_DESKTOP_TEST_SUITE(Icon)

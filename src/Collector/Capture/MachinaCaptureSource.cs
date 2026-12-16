@@ -90,9 +90,10 @@ public sealed class MachinaCaptureSource : ICaptureSource
     private readonly Func<int, System.Net.IPAddress?, int?> _connectionCounter = GameTcpConnectionProbe.TryCount;
     private readonly bool _hasCustomConnectionCounter;
     private readonly Func<int, CapturePathPlan, int?>? _pathConnectionCounter;
-    // Whether this process runs elevated, asked at every start (ElevatedOodleGate), and the
-    // shipped profile root the gate and the signature runtime read; null is the installed one.
-    private readonly Func<bool> _elevated = static () => WindowsNpcapEnvironment.Instance.IsElevated;
+    // Whether this process holds the elevated half of a split token, asked at every start
+    // (ElevatedOodleGate; review 2026-12-16, M24), and the shipped profile root the gate and the
+    // signature runtime read; null is the installed one.
+    private readonly Func<bool> _elevated = static () => WindowsNpcapEnvironment.SplitTokenElevated;
     private readonly string? _profileRoot;
     private readonly ElevatedOodleArea.Policy? _areaPolicy;
     // Why the built-in table is in force when a temporary signature set was held back; for the diagnostics.
@@ -102,6 +103,17 @@ public sealed class MachinaCaptureSource : ICaptureSource
     private CaptureStartOptions? _options;
     /// <summary>Rejected-frame header samples written per source lifetime.</summary>
     private const int FramingRejectionSamples = 8;
+
+    /// <summary>
+    /// IPC segments a round must read before a donor's or discovered set counts as having decoded the game stream, and
+    /// its crash marker goes (review 2026-12-16, M25). Not the first one: Machina 2.4.8.3 hands on a bundle that is not
+    /// compressed without calling Oodle at all, and at the title screen the lobby connection delivers a few IPC segments
+    /// before the zone connection begins - ten in the cn.2026.08.05 evidence trace
+    /// (protocol-profiles/oodle-signatures/evidence) - so a set whose decompression ends the Collector would have lost
+    /// its marker before it was ever called. The zone connection is the stream Oodle decompresses (without the right
+    /// signatures a client cannot be decoded at all) and delivered this many within two seconds of the first.
+    /// </summary>
+    internal const int DecodedStreamIpcSegments = 256;
 
     /// <summary>Machina trace lines written verbatim per kind, per source lifetime.</summary>
     internal const int MonitorTraceSamples = 8;
@@ -158,11 +170,14 @@ public sealed class MachinaCaptureSource : ICaptureSource
         _dataDirectory = string.IsNullOrWhiteSpace(oodleTempManifestPath)
             ? null
             : Path.GetDirectoryName(Path.GetFullPath(oodleTempManifestPath));
+        // Asked of _elevated when the manifest would be touched, so a test's stand-in, set after this constructor,
+        // governs the manifest as it governs the gate (review 2026-12-16, CR S1).
         _cleaner = cleaner ?? new OodleTempCopyCleaner(
             null,
             (eventName, count) => _logger.Write(
                 LogLevel.Info, "capture", eventName, new Dictionary<string, object?> { ["count"] = count }),
-            oodleTempManifestPath);
+            oodleTempManifestPath,
+            () => _elevated());
     }
 
     /// <summary>A source over a synthetic monitor, for tests.</summary>
@@ -172,6 +187,7 @@ public sealed class MachinaCaptureSource : ICaptureSource
     /// </param>
     /// <param name="profileRoot">Profile root standing in for the shipped one; the installed one when null.</param>
     /// <param name="protectedArea">Protected folder standing in for the installation folder's; that one when null.</param>
+    /// <param name="clock">Clock standing in for this machine's; the system clock when null.</param>
     internal MachinaCaptureSource(Func<CaptureStartOptions, IMachinaMonitor> monitorFactory,
         Func<int, System.Net.IPAddress?, int?>? connectionCounter = null,
         Func<int, CapturePathPlan, int?>? pathConnectionCounter = null,
@@ -179,8 +195,9 @@ public sealed class MachinaCaptureSource : ICaptureSource
         string? oodleTempManifestPath = null,
         Func<bool>? elevated = null,
         string? profileRoot = null,
-        ElevatedOodleArea.Policy? protectedArea = null)
-        : this(logger, oodleTempManifestPath: oodleTempManifestPath)
+        ElevatedOodleArea.Policy? protectedArea = null,
+        Domain.Time.IClock? clock = null)
+        : this(logger, clock: clock, oodleTempManifestPath: oodleTempManifestPath)
     {
         _monitorFactory = monitorFactory;
         _connectionCounter = connectionCounter ?? GameTcpConnectionProbe.TryCount;
@@ -315,7 +332,7 @@ public sealed class MachinaCaptureSource : ICaptureSource
             _cleaner.Arm(options.GameExecutablePath, executableGate.TempRoot);
         }
 
-        var monitor = _monitorFactory?.Invoke(options) ?? Configure(options);
+        var monitor = CreateMonitor(options);
         lock (_gate) _monitor = monitor;
         _monitorStopped = _monitorDisposed = false;
         int? connectionsAtStart = null;
@@ -528,6 +545,14 @@ public sealed class MachinaCaptureSource : ICaptureSource
         });
     }
 
+    /// <summary>
+    /// The monitor a start installs: the test's synthetic one when this source was given a factory, otherwise the
+    /// prepared first-packet transport (<see cref="Configure"/>), whose device is open before Oodle initializes.
+    /// </summary>
+    /// <param name="options">The start's options.</param>
+    internal IMachinaMonitor CreateMonitor(CaptureStartOptions options) =>
+        _monitorFactory?.Invoke(options) ?? Configure(options);
+
     /// <summary>Wires the source's callbacks to the monitor. Tests can supply synthetic ingress and ownership.</summary>
     internal FirstPacketMonitor Configure(
         CaptureStartOptions options,
@@ -606,11 +631,12 @@ public sealed class MachinaCaptureSource : ICaptureSource
             // Only an IPC segment proves the set decoded anything: control segments (keep-alives)
             // frame even while every compressed bundle fails (audit 2026-11-20, A1-2).
             if (frame.SegmentType == FfxivFraming.SegmentTypeIpc &&
-                Interlocked.Increment(ref _messagesRead) == 1)
+                Interlocked.Increment(ref _messagesRead) == DecodedStreamIpcSegments)
             {
-                // A set that decompressed a game message is not the one that ends the Collector:
-                // its marker goes now, so a round cut off later - by a shutdown, say - does not
-                // keep the next round from using it (review 2026-12-14, item 3).
+                // A set that has decompressed the game stream is not the one that ends the
+                // Collector: its marker goes now, so a round cut off later - by a shutdown, say -
+                // does not keep the next round from using it (review 2026-12-14, item 3). Not at
+                // the first IPC segment, which may have passed no Oodle call (review 2026-12-16, M25).
                 Volatile.Read(ref _oodleSignatureRuntime)?.ClearCrashSentinel();
             }
 

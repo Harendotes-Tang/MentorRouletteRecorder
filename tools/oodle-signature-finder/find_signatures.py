@@ -151,26 +151,47 @@ def find_matches(pattern: list[int], image: bytes, limit: int = 0) -> list[int]:
         start = at + 1
 
 
-def resolve_call_target(image: bytes, site: int, pattern_length: int) -> int:
-    """Machina's ``GetSignaturefromOffset``: read the rel32 the pattern ends on."""
+def resolve_call_target(image: bytes, site: int, pattern_length: int) -> int | None:
+    """Machina's ``GetSignaturefromOffset``: read the rel32 the pattern ends on.
+
+    None when the rel32 does not fit in the image, or the target it names lies outside it (a
+    negative RVA included): such a match is not a call this tool can stand behind.
+    """
     after = site + pattern_length
-    rel = struct.unpack_from("<i", image, after)[0]
-    return after + 4 + rel
+    if after + 4 > len(image):
+        return None
+    target = after + 4 + struct.unpack_from("<i", image, after)[0]
+    return target if 0 <= target < len(image) else None
 
 
 # --------------------------------------------------------------------------------------
 # PE -> virtual image
 # --------------------------------------------------------------------------------------
 
+# IMAGE_FILE_MACHINE_AMD64 and the PE32+ optional-header magic: the only image this tool
+# disassembles (as x86-64); and the largest SizeOfImage it maps, far above a game client's.
+AMD64_MACHINE = 0x8664
+PE32_PLUS_MAGIC = 0x20B
+MAX_IMAGE_BYTES = 512 * 1024 * 1024
+
+
 class Image:
     """The executable laid out the way the loader maps it, so offsets are RVAs."""
 
     def __init__(self, path: str) -> None:
         pe = pefile.PE(path, fast_load=True)
+        if pe.FILE_HEADER.Machine != AMD64_MACHINE or pe.OPTIONAL_HEADER.Magic != PE32_PLUS_MAGIC:
+            pe.close()
+            raise ValueError("not a 64-bit x86 (PE32+ AMD64) executable")
         self.size_of_image = pe.OPTIONAL_HEADER.SizeOfImage
+        if not 0 < self.size_of_image <= MAX_IMAGE_BYTES:
+            pe.close()
+            raise ValueError(f"SizeOfImage {self.size_of_image:#x} is outside 1..{MAX_IMAGE_BYTES:#x}")
         self.image_base = pe.OPTIONAL_HEADER.ImageBase
         buffer = bytearray(self.size_of_image)
-        header = pe.header
+        # pefile's header runs to the first section's raw data; the loader maps SizeOfHeaders,
+        # and nothing may grow the image past SizeOfImage.
+        header = pe.header[:min(pe.OPTIONAL_HEADER.SizeOfHeaders, self.size_of_image)]
         buffer[0:len(header)] = header
         self.sections = []
         for section in pe.sections:
@@ -492,7 +513,9 @@ def scan_builtin(image: Image) -> dict:
         entry = {"pattern": text, "source": "machina-builtin", "match_count": len(hits)}
         if hits:
             entry["site_rva"] = f"{hits[0]:08X}"
-            entry["resolved_rva"] = f"{resolve_call_target(image.data, hits[0], len(pattern)):08X}"
+            resolved = resolve_call_target(image.data, hits[0], len(pattern))
+            if resolved is not None:
+                entry["resolved_rva"] = f"{resolved:08X}"
         results[name] = entry
     return results
 
@@ -584,6 +607,8 @@ def derive_train_signatures(image: Image, builtin: dict) -> tuple[dict, dict]:
         site = located[kind]
         derived = signatures[name]
         resolved = resolve_call_target(image.data, derived["site_rva"], len(derived["parsed"]))
+        if resolved is None:
+            raise RuntimeError(f"the derived {name} pattern names no call target inside the image")
         derived["resolved_rva"] = resolved
         evidence[name] = {
             "call_site_rva": f"{site['site_rva']:08X}",
@@ -902,11 +927,11 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"{error}\n")
             return 2
     cleanup = None if args.work else work
-    os.makedirs(work, exist_ok=True)
-    target = os.path.join(work, os.path.basename(source))
-    shutil.copy2(source, target)
-
+    # The copy is inside the try too: a copy that fails must not leave the temporary directory.
     try:
+        os.makedirs(work, exist_ok=True)
+        target = os.path.join(work, os.path.basename(source))
+        shutil.copy2(source, target)
         report = build_report(target)
     finally:
         if cleanup:

@@ -57,6 +57,28 @@ class DependabotTests(unittest.TestCase):
                       job_condition("cleanup-mirror-branches.yml", "cleanup"))
 
 
+class TokenEnvironmentTests(unittest.TestCase):
+    # Review 2026-12-16 (section 4.4): a push runs the workflow file of the pushed branch, and a
+    # repository secret reaches every run, so anyone who could push a branch could read the GitCode
+    # token. Every job that reads it names the gitcode-mirror environment, which the owner limits to
+    # main and the release tags, and the repository mirror reacts to pushes to main only.
+    ENVIRONMENT = "    environment:\n      name: gitcode-mirror\n      deployment: false\n"
+
+    def test_every_job_that_reads_the_token_uses_the_restricted_environment(self):
+        readers = [path.name for path in sorted(WORKFLOWS.glob("*.yml"))
+                   if "secrets.GITCODE_MIRROR_TOKEN" in read(path.name)]
+        self.assertEqual(["cleanup-mirror-branches.yml", "mirror-release.yml", "mirror-repository.yml"], readers)
+        for name in readers:
+            with self.subTest(workflow=name):
+                text = read(name)
+                self.assertEqual(1, text.count("\njobs:\n"))
+                self.assertIn(self.ENVIRONMENT, text)
+
+    def test_the_repository_mirror_runs_on_pushes_to_main_only(self):
+        text = read("mirror-repository.yml")
+        self.assertIn("\non:\n  push:\n    branches: [main]\n  workflow_dispatch:\n", text)
+
+
 class ConcurrencyTests(unittest.TestCase):
     def test_every_release_mirror_run_holds_one_lock_apart_from_the_repository_mirror(self):
         self.assertEqual(concurrency_group("mirror-release.yml"), RELEASE_LOCK)

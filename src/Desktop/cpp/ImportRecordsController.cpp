@@ -252,6 +252,9 @@ ImportRecordsController::ImportRecordsController(QObject *parent)
         Q_EMIT changed();
     });
     connect(m_ocr, &OfflineOcrEngine::changed, this, &ImportRecordsController::changed);
+    // Emitted just before imageParsed() for the same screenshot.
+    connect(m_ocr, &OfflineOcrEngine::imageRecognized, this,
+            [this](const QString &source) { m_recognizedSource = source; });
     connect(m_ocr, &OfflineOcrEngine::imageParsed, this, &ImportRecordsController::recognizeImage);
     connect(m_ocr, &OfflineOcrEngine::failed, this, [this](const QString &message) { m_error = LiveText::verbatim(message); });
     connect(m_ocr, &OfflineOcrEngine::finished, this, [this](bool complete) {
@@ -756,7 +759,13 @@ void ImportRecordsController::recognizeImage(const ScreenshotImportBatch &batch,
     if (m_phase != QLatin1String("ocr"))
         return;
     if (!error.isEmpty()) {
-        m_error = LiveText::verbatim(error);
+        // A screenshot that yields no record ends the batch as an unreadable one does (audit
+        // I3-5), and at once: the screenshots after it would only be read to be discarded,
+        // up to 90 s each. The message names it, so it can be left out (review 2026-12-16 M15).
+        m_error = [name = QFileInfo(m_recognizedSource).fileName(), error] {
+            return tr("截图「%1」：%2").arg(name, error);
+        };
+        m_ocr->cancel();
         return;
     }
     if (batch.candidates.isEmpty())
@@ -876,7 +885,7 @@ void ImportRecordsController::revalidate()
             acceptPreview(result.payload);
             return;
         }
-        const LiveText error([failure = result.failure, code = result.errorCode,
+        const LiveText error([failure = result.failure, unknownMessage = result.unknownMessage,
                               refusal = result.refusal, shown = !m_rows.isEmpty()] {
             if (failure == ImportPreviewFailure::Disconnected)
                 return shown ? tr("后台服务尚未连接，输入已保留。连接恢复后请点「重新校验」。")
@@ -884,7 +893,7 @@ void ImportRecordsController::revalidate()
             if (failure == ImportPreviewFailure::Incomplete)
                 return shown ? tr("未收到完整预览，暂时不能导入。请点「重新校验」重试；仍失败时请更新软件。")
                              : tr("未收到完整预览，这批记录还没有读取。请重新添加这批文件、截图或表格后重试；仍失败时请更新软件。");
-            if (code == QLatin1String("ERR_UNKNOWN_MESSAGE"))
+            if (unknownMessage)
                 return tr("当前后台服务版本不支持导入，请更新软件后重试。");
             if (!refusal.isEmpty())
                 return refusal.text();

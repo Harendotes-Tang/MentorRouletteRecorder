@@ -1,4 +1,3 @@
-using System.Text;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Protocol.Calibration;
 using MentorRecorder.Collector.Protocol.Profiles;
@@ -71,7 +70,8 @@ public static class SharedProfileFiles
         var temporary = Path.Combine(directory, Path.GetFileNameWithoutExtension(path) + ".tmp-" + Guid.NewGuid().ToString("N"));
         try
         {
-            File.WriteAllText(temporary, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            // Flushed before the rename, which NTFS journals without the data (DurableFile).
+            DurableFile.WriteNew(temporary, json);
             // Keeps exactly the document this write replaces; an older kept one is of no use any more.
             var displaced = DisplacedPathFor(path);
             if (File.Exists(path))

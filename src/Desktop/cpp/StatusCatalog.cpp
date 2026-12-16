@@ -1,12 +1,12 @@
 #include "StatusCatalog.h"
 
-#include <QDir>
+#include "IconSource.h"
+
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
-#include <QUrl>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -27,13 +27,6 @@ const QStringList &contentLanguages()
     static const QStringList languages{QStringLiteral("zh-Hans"), QStringLiteral("zh-Hant"),
                                        QStringLiteral("en"), QStringLiteral("ja")};
     return languages;
-}
-
-/// A manifest path that stays inside the icon directory: "statuses/icon_215004.png".
-bool isPlainRelative(const QString &file)
-{
-    return !file.isEmpty() && !file.contains(QLatin1String("..")) && !file.contains(QLatin1Char(':'))
-        && !file.startsWith(QLatin1Char('/')) && !file.startsWith(QLatin1Char('\\'));
 }
 
 } // namespace
@@ -73,7 +66,8 @@ void StatusCatalog::load(const QString &manifest)
         Status status;
         status.key = row.value(QStringLiteral("key")).toString();
         status.file = row.value(QStringLiteral("file")).toString();
-        if (!isPlainRelative(status.file))
+        // A path that stays inside the icon directory: "statuses/icon_215004.png".
+        if (!icon_source::isContainedRelativePath(status.file))
             continue;
         const double width = row.value(QStringLiteral("width")).toDouble();
         const double height = row.value(QStringLiteral("height")).toDouble();
@@ -136,19 +130,9 @@ void StatusCatalog::loadTerms(const QString &terms)
 
 QString StatusCatalog::sourceFor(const QString &file) const
 {
-    // A player's own extracted icon first, then the build's embedded copy (the same order as
-    // RoleCatalog and JobCatalog); a build without game art has only the player's, if any.
-    const QString localAppData = qEnvironmentVariable("LOCALAPPDATA");
-    if (!localAppData.isEmpty()) {
-        const QString user = QDir(localAppData).filePath(QStringLiteral("MentorRecorder/icons/") + file);
-        if (QFile::exists(user))
-            return QUrl::fromLocalFile(user).toString();
-    }
-    const QString bundled = m_iconRoot + QLatin1Char('/') + file;
-    if (!QFile::exists(bundled))
-        return {};
-    return bundled.startsWith(QLatin1Char(':')) ? QStringLiteral("qrc") + bundled
-                                                : QUrl::fromLocalFile(bundled).toString();
+    // A player's own extracted icon first, then the build's embedded copy, as for the job
+    // and role icons; a build without game art has only the player's, if any.
+    return icon_source::sourceUrl(file, m_iconRoot);
 }
 
 QVariantList StatusCatalog::marks(const QString &language) const

@@ -1,4 +1,5 @@
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "QmlComponentTestSupport.h"
 #include "TestCollectorGuard.h"
 #include "AppController.h"
@@ -96,11 +97,11 @@ public:
         } else if (type == QLatin1String("GetDashboardStats")) {
             answer = dashboard;
         }
-        QTimer::singleShot(0, reply, [reply, answer, rejected] {
+        QTimer::singleShot(0, reply, [reply, answer, rejected, type] {
             if (rejected)
                 reply->fail(QStringLiteral("ERR_INTERNAL"), QString::fromUtf8("读取失败测试"));
             else
-                reply->succeed(answer);
+                mrtest::answerUnmodelled(reply, type, answer);
         });
         return reply;
     }

@@ -37,7 +37,10 @@ RUNTIME_FILES = (
     "report_issue.sh", "evidence.py", "evidence_workflow.py", "community_classification.py", "workflow_checkout.py",
 )
 RENAMED = {"dot-gitattributes": ".gitattributes", "dot-gitignore": ".gitignore"}
+# tools/output_files.py: index.py writes index.json and submissions.json together through it, and imports
+# it from beside itself there (by path from tools/duty-data-generator/ here).
 EXTERNAL_RUNTIME_FILES = {"tools/sync_refs.py": "tools/release-mirror/sync_refs.py",
+                          "tools/output_files.py": "tools/duty-data-generator/output_files.py",
                           "schemas/calibration-evidence-v1.schema.json": "contracts/calibration-evidence-v1.schema.json",
                           "schemas/community-content-v1.schema.json": "contracts/community-content-v1.schema.json",
                           "tools/community/publish.py": "tools/shared-calibration/community_publish.py"}

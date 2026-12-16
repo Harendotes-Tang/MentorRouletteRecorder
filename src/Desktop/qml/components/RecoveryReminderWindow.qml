@@ -15,8 +15,14 @@ Window {
     title: qsTr("导随记录器 · 本次记录待处理")
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     width: editor ? editor.width : 320
-    height: editor ? Math.min(editor.implicitHeight, Screen.height - 64) : 300
+    height: editor ? Math.min(editor.implicitHeight, reminder.workHeight(Screen.height) - 64) : 300
     minimumWidth: 320
+    // The work area, not the whole screen: a taskbar covers the bottom of a screen, and a
+    // frameless window under it cannot be dragged back (review 2026-12-16). Qt Quick names
+    // the work area of the desktop only, so a screen's own size caps it, as
+    // RecordingWarningWindow's fallback does.
+    function workWidth(screenWidth) { return Math.min(screenWidth, Screen.desktopAvailableWidth) }
+    function workHeight(screenHeight) { return Math.min(screenHeight, Screen.desktopAvailableHeight) }
     function prepare(manual) {
         const gap = 12
         // The float's screen, when it is up: the popup goes beside it, not onto
@@ -25,8 +31,8 @@ Window {
         if (target && reminder.screen !== target) reminder.screen = target
         const screenLeft = target ? target.virtualX : Screen.virtualX
         const screenTop = target ? target.virtualY : Screen.virtualY
-        const screenRight = screenLeft + (target ? target.width : Screen.width)
-        const screenBottom = screenTop + (target ? target.height : Screen.height)
+        const screenRight = screenLeft + workWidth(target ? target.width : Screen.width)
+        const screenBottom = screenTop + workHeight(target ? target.height : Screen.height)
         // The editor's own width, not its current one: it is sized by this window.
         width = Math.min(editor && editor.dialogWidth ? editor.dialogWidth : 320, Screen.width - 32)
         let targetX
@@ -45,12 +51,12 @@ Window {
         if (manual) requestActivate()
     }
     /// The editor grows after prepare(): an answer brings the note row, and the
-    /// note field grows while writing. Its bottom, with 完成, stays on the
-    /// screen the window is on, as RecordingWarningWindow's does (audit
+    /// note field grows while writing. Its bottom, with 完成, stays in the
+    /// work area of the screen the window is on, as RecordingWarningWindow's does (audit
     /// 2026-11-03 K1-6); a window that fits is left where it is.
     function keepOnScreen() {
         const screenTop = reminder.screen ? reminder.screen.virtualY : Screen.virtualY
-        const screenBottom = screenTop + (reminder.screen ? reminder.screen.height : Screen.height)
+        const screenBottom = screenTop + workHeight(reminder.screen ? reminder.screen.height : Screen.height)
         const fitted = Math.max(screenTop + 8, Math.min(screenBottom - height - 8, y))
         if (fitted !== y) y = fitted
     }

@@ -128,12 +128,16 @@ QString sourceTime(const QString &text, bool *valid)
         + match.captured(5) + QLatin1Char(':') + match.captured(6);
 }
 
-bool isChromeOrPaging(const QString &text)
+bool isChromeOrPaging(const QString &text, bool insideRecord)
 {
+    // 网址、记录总数、每页条数与备案号不会写进心得，在哪里都是页面控件。
     static const QRegularExpression controls(QStringLiteral(
-        R"((?:dlog\s*\.\s*luyulight\s*\.\s*cn|共\s*\d+\s*条记录|\d+\s*/\s*page|\bof\s*\d+|ICP\s*备|^\s*[<>‹›〈〉]+\s*$))"),
+        R"((?:dlog\s*\.\s*luyulight\s*\.\s*cn|共\s*\d+\s*条记录|\d+\s*/\s*page|ICP\s*备))"),
         QRegularExpression::CaseInsensitiveOption);
-    return controls.match(text).hasMatch();
+    // 「1 of 72」和整行翻页箭头也可能是心得原文（「2 of 4」「>>>」），量到的卡片或行底色之内不算控件。
+    static const QRegularExpression paging(QStringLiteral(R"((?:\bof\s*\d+|^\s*[<>‹›〈〉]+\s*$))"),
+                                           QRegularExpression::CaseInsensitiveOption);
+    return controls.match(text).hasMatch() || (!insideRecord && paging.match(text).hasMatch());
 }
 
 /**
@@ -141,7 +145,7 @@ bool isChromeOrPaging(const QString &text)
  * lines 供手机卡片使用，舍弃左侧水印区的单词；allLines（可为空）保留全部单词，
  * 供网页单行记录使用——其等级、类型图标与副本名称按像素固定，可能落在比例截止线左侧。
  */
-bool readLines(const QByteArray &tsv, const QSize &imageSize, QList<Line> &lines, QString &error,
+bool readLines(const QByteArray &tsv, QSize imageSize, QList<Line> &lines, QString &error,
                QList<Line> *allLines)
 {
     QMap<QString, Line> grouped;

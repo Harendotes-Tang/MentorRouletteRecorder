@@ -49,7 +49,7 @@ QRect framePixels(const QRectF &rect, const QImage &image, const QQuickWindow *w
     return QRectF(rect.topLeft() * scale, rect.size() * scale).toAlignedRect().intersected(image.rect());
 }
 
-int changedPixels(const QImage &visible, const QImage &hidden, const QRect &region)
+int changedPixels(const QImage &visible, const QImage &hidden, QRect region)
 {
     int changed = 0;
     for (int y = region.top(); y <= region.bottom(); ++y)
@@ -62,7 +62,7 @@ int changedPixels(const QImage &visible, const QImage &hidden, const QRect &regi
     return changed;
 }
 
-int textInk(const QImage &image, const QRect &region)
+int textInk(const QImage &image, QRect region)
 {
     int ink = 0;
     for (int y = region.top(); y <= region.bottom(); ++y)
@@ -144,7 +144,7 @@ ApplicationWindow {
 })", QStringLiteral("/ReflectionShareDateTest.qml")), qPrintable(scene.errors));
         auto *card = scene.root->findChild<QQuickItem *>(QStringLiteral("reflectionShareCard"));
         QVERIFY(card);
-        auto run = ShareScene::runs().first().toMap();
+        auto run = ShareScene::runs().constFirst().toMap();
         run.remove(QStringLiteral("matched_at_utc"));
         run.insert(QStringLiteral("import_metadata"), QVariantMap{
             {QStringLiteral("source_recorded_at"), QStringLiteral("1999-01-01")}});
@@ -515,8 +515,8 @@ ApplicationWindow {
         auto *first = qobject_cast<QQuickItem *>(entries.at(0));
         QVERIFY(source && target && first);
         auto *sourceText = findVisualItem(source, QStringLiteral("reflectionShareFullText"));
-        auto *targetTitle = findVisualItem(target, QStringLiteral("reflectionShareDutyTitle"));
-        auto *targetText = findVisualItem(target, QStringLiteral("reflectionShareFullText"));
+        const auto *targetTitle = findVisualItem(target, QStringLiteral("reflectionShareDutyTitle"));
+        const auto *targetText = findVisualItem(target, QStringLiteral("reflectionShareFullText"));
         QVERIFY(sourceText && targetTitle && targetText);
         const auto date = target->property("playedDate").toString().mid(5).replace(QLatin1Char('-'), QLatin1Char('.'));
         const auto children = target->childItems();

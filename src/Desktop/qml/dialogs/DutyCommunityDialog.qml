@@ -1174,6 +1174,8 @@ MotionDialog {
         uncapped = ({})
         mode = "view"
         selectedId = ""
+        // A 删除 question left open goes with the window, even on the entry it opens on again.
+        confirmingDelete = false
         basket = []
         note = ""
         submission.copiedBody = ""
@@ -2108,6 +2110,8 @@ MotionDialog {
                 color: Theme.textSecondary
                 textFormat: Text.PlainText
                 text: !root.configured ? qsTr("此版本尚未配置应用内点赞，可在 GitHub 上点赞或取消。")
+                    // A failure on the way is said in the Collector's words, not as a status.
+                    : githubAuth.resultStatus === "transport_error" ? githubAuth.resultMessage
                     : githubAuth.resultStatus ? root.statusText(githubAuth.resultStatus)
                     : qsTr("首次点赞需要授权 GitHub，之后可以在软件内点赞或取消。")
             }

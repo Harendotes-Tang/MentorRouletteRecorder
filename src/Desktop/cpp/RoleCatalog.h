@@ -42,13 +42,10 @@ public:
     /// builds, which carry no game art; RoleIcon then draws its text badge.
     Q_INVOKABLE QString roleIconSource(const QString &roleZh) const;
 
-    /// Resource path (":/...") of the same icon, for tests and diagnostics.
-    Q_INVOKABLE QString roleIconResource(const QString &roleZh) const;
-
 private:
     void load();
 
-    QHash<QString, QString> m_iconsByKey; // key -> "resources/icons/roles/x.png"
+    QHash<QString, QString> m_iconsByKey; // key -> "roles/x.png", relative to the icon directory
 };
 
 } // namespace mr

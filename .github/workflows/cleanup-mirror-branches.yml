@@ -30,6 +30,12 @@ jobs:
   cleanup:
     # Dependabot branch deletions run without Actions secrets; the schedule covers them.
     if: github.repository == 'Harendotes-Tang/MentorRouletteRecorder' && (github.event_name != 'delete' || github.event.ref_type == 'branch') && (github.event_name == 'schedule' || github.actor != 'dependabot[bot]')
+    # GITCODE_MIRROR_TOKEN is kept in the gitcode-mirror environment, which only main and the release
+    # tags may use (docs/build-and-package.md section 5.4): a workflow file changed on another branch
+    # runs, but gets no token. deployment: false uses the secret without recording a deployment.
+    environment:
+      name: gitcode-mirror
+      deployment: false
     runs-on: ubuntu-latest
     timeout-minutes: 65
     steps:

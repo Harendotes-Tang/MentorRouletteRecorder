@@ -41,7 +41,7 @@ QList<Component> components(std::vector<uchar> mask, int width, int height, bool
     return result;
 }
 
-bool isDiagonalCross(const std::vector<int> &points, int width, const QRect &bounds, double tolerance)
+bool isDiagonalCross(const std::vector<int> &points, int width, QRect bounds, double tolerance)
 {
     int diagonal = 0;
     std::array<int, 4> corners{};
@@ -141,7 +141,7 @@ QList<int> linesBetween(const QList<Line> &lines, int index, int top, int bottom
  * 日期还须与等级或某个副本名称单词同在一行文字上：手机卡片的页脚日期即使紧贴标题，
  * 也只与时间同行，不与等级或副本名称同行。
  */
-const Word *rowDate(const QList<Line> &lines, const QList<int> &nearby, const QRect &level)
+const Word *rowDate(const QList<Line> &lines, const QList<int> &nearby, QRect level)
 {
     const Word *date = nullptr;
     const int reach = level.height();
@@ -166,7 +166,7 @@ const Word *rowDate(const QList<Line> &lines, const QList<int> &nearby, const QR
 }
 
 /** @brief 沿两列留白上下扫描行底色；两列须是同一种深色，且行高超过两个字高并容下等级与日期。 */
-QRect surfaceAlong(const QImage &image, const std::array<int, 2> &columns, const QRect &level, const QRect &date)
+QRect surfaceAlong(const QImage &image, std::array<int, 2> columns, QRect level, QRect date)
 {
     const int h = level.height();
     const int y = level.center().y();
@@ -199,7 +199,7 @@ QRect surfaceAlong(const QImage &image, const std::array<int, 2> &columns, const
  * 两列都不能落在任何识别单词的框内。不在固定比例的位置取样——长心得与长副本名可能盖住所有比例位置。
  * 截图可能从某行中间开始或结束，行底色可以贴着上缘或下缘，但不能同时贴着两者。
  */
-QRect rowSurface(const QImage &image, const QRect &level, const QRect &date, const QList<Word> &nearby)
+QRect rowSurface(const QImage &image, QRect level, QRect date, const QList<Word> &nearby)
 {
     const int h = level.height();
     const int inner = std::max(3, h / 2);
@@ -233,7 +233,7 @@ QRect rowSurface(const QImage &image, const QRect &level, const QRect &date, con
  * 扫描线取两者中点。神经网络的文字框常比实际字形高，类型图标也可能伸到文字框上方，
  * 不再按文字框高度把扫描线向下推，以免遇到类型图标而把行右边界截断。
  */
-QRect rowExtent(const QImage &image, const QRect &surface, const QRect &level, int textTop, QRgb &colour)
+QRect rowExtent(const QImage &image, QRect surface, QRect level, int textTop, QRgb &colour)
 {
     const int middle = surface.top() + std::max(1, (textTop - surface.top()) / 2);
     const int y = std::min(surface.bottom(), middle);
@@ -252,7 +252,7 @@ QRect rowExtent(const QImage &image, const QRect &surface, const QRect &level, i
 }
 
 /** @brief 职业图标取样起点：越过行左端圆角的抗锯齿像素，它们会被当成金色笔画。 */
-QRect rowIconArea(const QImage &image, const QRect &row, const QRect &level, QRgb surface)
+QRect rowIconArea(const QImage &image, QRect row, QRect level, QRgb surface)
 {
     // matchIcon trims the same vertical inset; the rounded corner is widest there.
     const int y = row.top() + std::max(1, row.height() / 20);
@@ -275,7 +275,7 @@ bool isTypeIconPixel(QRgb pixel, QRgb surface)
  * 边长在半个到三个字高之间的彩色连通块，并入与之相接的图标内部图案。
  * 次像素彩边、零散色点与日期的抗锯齿边缘形状不符，不会把图标范围拉到日期。
  */
-QRect typeIconRect(const QImage &image, const QRect &area, QRgb surface, int glyph)
+QRect typeIconRect(const QImage &image, QRect area, QRgb surface, int glyph)
 {
     const QRect search = area.isValid() ? area.intersected(image.rect()) : QRect();
     if (search.isEmpty())
@@ -286,7 +286,7 @@ QRect typeIconRect(const QImage &image, const QRect &area, QRgb surface, int gly
             mask[(static_cast<size_t>(y) * search.width()) + x] = isTypeIconPixel(image.pixel(search.left() + x, search.top() + y), surface);
     }
     const QList<Component> parts = components(std::move(mask), search.width(), search.height(), false);
-    const auto iconShaped = [glyph](const QRect &rect) {
+    const auto iconShaped = [glyph](QRect rect) {
         const int side = std::max(rect.width(), rect.height());
         return rect.width() * 2 >= rect.height() && rect.height() * 2 >= rect.width()
             && side >= std::max(6, glyph / 2) && side <= glyph * 3;
@@ -471,7 +471,7 @@ QRect rowDeleteMarkPixels(const QImage &image, const RowRecord &row)
  * @brief 叉号位置上的识别单词不是正文：中心或大半落在叉号上的去掉（框伸出叉号较多时它也盖住了心得字，
  * 提示可能遮挡）；只是末字压到叉号的，若末字是叉号的常见误读则去掉末字并提示。
  */
-QList<Word> withoutDeleteMark(const QList<Word> &words, const QRect &mark, RowRecord &row)
+QList<Word> withoutDeleteMark(const QList<Word> &words, QRect mark, RowRecord &row)
 {
     if (!mark.isValid())
         return words;
@@ -512,7 +512,7 @@ QList<Word> assignTimeColumn(const QList<Word> &all, const Word &date, RowRecord
 }
 
 /** @brief 方框内画着叉号：两条对角线各至少六成附近有亮色笔画，三边中段为空。义、久、二等真字都不满足。 */
-bool drawsCross(const QImage &image, const QRect &box)
+bool drawsCross(const QImage &image, QRect box)
 {
     const CrossEvidence cross = crossEvidence(box, [&image](int x, int y) {
         return image.rect().contains(x, y) && isBrightStroke(image.pixel(x, y));
@@ -592,7 +592,7 @@ QRect rowDeleteRect(const QList<Word> &all, const RowRecord &row)
  * @brief 仅在前行写到心得列右缘、后行回到列左缘且间距连续时视为自动折行。
  * 短行、缩进和段落留白保留；跨行非中日韩字母/数字缺少原始空格证据，也保留供核对。
  */
-bool isNoteAutoWrap(const QRect &previous, const QRect &current, int columnLeft, int columnRight,
+bool isNoteAutoWrap(QRect previous, QRect current, int columnLeft, int columnRight,
                     const QString &previousText, const QString &currentText)
 {
     if (!previous.isValid() || !current.isValid() || previousText.isEmpty() || currentText.isEmpty())
@@ -626,7 +626,8 @@ QList<Word> assignNoteLines(const QList<Word> &notes, RowRecord &row)
         const QString text = joinWords(note);
         if (text.isEmpty())
             continue;
-        if (isChromeOrPaging(text)) {
+        // 心得列的文字都在量到的行底色之内。
+        if (isChromeOrPaging(text, true)) {
             row.pagingOverlaps = true;
             previousLine = {};
             continue;
@@ -764,16 +765,20 @@ RowRecord rowRecord(const QImage &image, const QList<Line> &lines, int index, in
     if (!surface.isValid())
         return {};
     const QList<int> rowLines = linesBetween(lines, index, surface.top(), surface.bottom());
-    // A web row has one level. Another Lv word left of the date column on
-    // another text line means a mobile card whose body starts with a level.
+    // A web row has one level, and its other text lines (a wrapped duty name,
+    // time or note) stay in their own columns right of it. On another text
+    // line, an Lv word left of the date column or any word under or above the
+    // level means a mobile card: its body starts with a level, or starts at
+    // the title's left edge below a title that carries the record time.
     static const QRegularExpression levelPrefix(QStringLiteral(R"(^\s*[Ll]\s*[Vv]\s*[.。．:]?\s*\d)"));
     // The extent is measured above all of the row's text: a centred row's
     // note may start higher than its level and date.
     int textTop = std::min(row.levelRect.top(), date->rect.top());
     for (int i : rowLines) {
         for (const Word &word : lines[i].words) {
-            if (word.rect.left() < date->rect.left() && !overlapsVertically(word.rect, row.levelRect)
-                && levelPrefix.match(word.text).hasMatch())
+            const bool levelColumn = word.rect.left() <= row.levelRect.right() && word.rect.right() >= row.levelRect.left();
+            if (!overlapsVertically(word.rect, row.levelRect)
+                && (levelColumn || (word.rect.left() < date->rect.left() && levelPrefix.match(word.text).hasMatch())))
                 return {};
             if (word.rect.left() >= row.levelRect.left())
                 textTop = std::min(textTop, word.rect.top());
@@ -805,16 +810,28 @@ RowRecord recoverWebRow(const QImage &image, const QList<Line> &lines, int index
     if (!date || date->rect.height() > 2 * h || date->rect.height() * 2 < h)
         return {};
     const QRect surface = rowSurface(image, row.levelRect, date->rect, line.words);
-    if (!surface.isValid() || surface.height() > reference.rect.height() + 2 * h
-        || linesBetween(lines, index, surface.top(), surface.bottom()).size() != 1)
+    if (!surface.isValid())
+        return {};
+    // 心得或时间可以折到上下几行，但这些行只能落在日期列及其右侧；等级与副本名称两列不另起文字行
+    // （那是手机卡片的标题与正文）。行底色比正常行高出的部分不超过折行多占的高度。
+    const QList<int> rowLines = linesBetween(lines, index, surface.top(), surface.bottom());
+    QRect text = line.rect;
+    for (int i : rowLines) {
+        if (i == index)
+            continue;
+        if (std::ranges::any_of(lines[i].words, [date](const Word &word) { return word.rect.left() < date->rect.left(); }))
+            return {};
+        text = text.united(lines[i].rect);
+    }
+    if (surface.height() > reference.rect.height() + (2 * h) + (text.height() - line.rect.height()))
         return {};
     QRgb colour = 0;
-    row.rect = rowExtent(image, surface, row.levelRect, line.rect.top(), colour);
+    row.rect = rowExtent(image, surface, row.levelRect, text.top(), colour);
     if (std::abs(row.rect.left() - reference.rect.left()) > h
         || std::abs(row.rect.right() - reference.rect.right()) > h)
         return {};
     row.iconArea = rowIconArea(image, row.rect, row.levelRect, colour);
-    assignRowColumns(image, lines, {index}, *date, colour, row);
+    assignRowColumns(image, lines, rowLines, *date, colour, row);
     if (!row.timeValid || row.duty.isEmpty() || std::abs(row.duty.first().rect.left() - dutyLeft) > 2 * h)
         return {};
     row.line = index;
@@ -885,7 +902,7 @@ ScreenshotImportParser::RowGeometry rowGeometry(const RowRecord &row)
                                                                                : row.rect.right() - gap;
     // A column without room stays empty; Qt would normalise an inverted
     // rectangle into a strip of the neighbouring columns when intersected.
-    const auto column = [](const QRect &rect) { return rect.isValid() ? rect : QRect(); };
+    const auto column = [](QRect rect) { return rect.isValid() ? rect : QRect(); };
     ScreenshotImportParser::RowGeometry geometry;
     geometry.row = row.rect;
     geometry.level = row.levelRect;

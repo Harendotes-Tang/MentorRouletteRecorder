@@ -1,6 +1,7 @@
 #include "DesktopTestRunner.h"
 #include "OcrStubSupport.h"
 #include "OfflineOcrEngine.h"
+#include "ScopedEnvironmentVariable.h"
 #include "ScreenshotLayoutSupport.h"
 
 #include <QCoreApplication>
@@ -15,6 +16,7 @@
 #include <QJsonObject>
 #include <QPainter>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -106,12 +108,17 @@ int worker(int argc, char **argv)
     }
     if (image.isNull() || image.size() != QSize(1851, 1082))
         return 13;
+    // The engine's work folder holds the input; the worker's current directory is elsewhere.
+    const QString work = QFileInfo(args[2]).absolutePath();
     const QString log = qEnvironmentVariable("MR_TEST_AI_OCR_LOG");
     if (!log.isEmpty()) {
         QJsonObject record{{QStringLiteral("args"), QJsonArray::fromStringList(args)},
                            {QStringLiteral("cwd"), QDir::currentPath()},
+                           {QStringLiteral("work"), work},
                            {QStringLiteral("pythonpath_present"), qEnvironmentVariableIsSet("PYTHONPATH")},
-                           {QStringLiteral("omp_threads"), qEnvironmentVariable("OMP_NUM_THREADS")}};
+                           {QStringLiteral("omp_threads"), qEnvironmentVariable("OMP_NUM_THREADS")},
+                           {QStringLiteral("environment"),
+                            QJsonArray::fromStringList(QProcessEnvironment::systemEnvironment().keys())}};
 #ifdef Q_OS_WIN
         wchar_t modulePath[32768];
         const DWORD modulePathLength = GetModuleFileNameW(nullptr, modulePath, static_cast<DWORD>(std::size(modulePath)));
@@ -126,12 +133,12 @@ int worker(int argc, char **argv)
     }
     const QString ready = qEnvironmentVariable("MR_TEST_AI_OCR_READY");
     if (!ready.isEmpty())
-        writeFile(ready, QDir::currentPath().toUtf8());
+        writeFile(ready, work.toUtf8());
     const QString mode = qEnvironmentVariable("MR_TEST_AI_OCR_MODE");
     if (mode == QLatin1String("sleep"))
         QThread::msleep(15000);
     if (mode == QLatin1String("wait-for-source-change")) {
-        const QString release = QStringLiteral("source-changed");
+        const QString release = QDir(work).filePath(QStringLiteral("source-changed"));
         for (int i = 0; i < 1000 && !QFileInfo::exists(release); ++i)
             QThread::msleep(10);
         if (!QFileInfo::exists(release))
@@ -310,10 +317,97 @@ private Q_SLOTS:
         QCOMPARE(QDir::cleanPath(args[6].toString()), QDir::cleanPath(mr::OfflineOcrEngine::modelsPath(bench.app)));
         QCOMPARE(record.value(QStringLiteral("omp_threads")).toString(), QStringLiteral("2"));
         QVERIFY(!record.value(QStringLiteral("pythonpath_present")).toBool());
+        // The worker never runs in its user-writable temporary work folder.
+        const QString work = record.value(QStringLiteral("work")).toString();
+        const QString cwd = QDir::cleanPath(record.value(QStringLiteral("cwd")).toString());
+        QVERIFY(!work.isEmpty() && cwd.compare(QDir::cleanPath(work), Qt::CaseInsensitive) != 0);
+#ifdef Q_OS_WIN
+        wchar_t system[MAX_PATH] = {};
+        const UINT systemLength = GetSystemDirectoryW(system, MAX_PATH);
+        QVERIFY(systemLength > 0 && systemLength < MAX_PATH);
+        QCOMPARE(cwd.toLower(), QDir::fromNativeSeparators(QString::fromWCharArray(system, static_cast<int>(systemLength))).toLower());
+#endif
         bench.recognized.clear(); // The last consumer releases the preview PNG.
-        QVERIFY(!QFileInfo::exists(record.value(QStringLiteral("cwd")).toString()));
+        QVERIFY(!QFileInfo::exists(work));
         QCOMPARE(bench.engine.completedImages(), 1);
         QVERIFY(!bench.engine.busy());
+    }
+
+    // Review 2026-12-16 (privacy-boundary.md section 5.3): the worker gets an allow-list of the user's environment, not
+    // all of it less three PYTHON* names. Proxies, keys, library paths and the like stay with the Desktop.
+    void theWorkerSeesOnlyItsAllowedEnvironment()
+    {
+        EngineBench bench;
+        const QString log = bench.directory.filePath(QStringLiteral("worker-environment.jsonl"));
+        qputenv("MR_TEST_AI_OCR_LOG", log.toUtf8());
+        const mrtest::ScopedEnvironmentVariable canary("MR_TEST_AI_OCR_CANARY", QByteArrayLiteral("must-stay-with-the-desktop"));
+        const mrtest::ScopedEnvironmentVariable pythonPath("PYTHONPATH", QByteArrayLiteral("C:/elsewhere"));
+        QVERIFY(bench.engine.start({bench.screenshot()}));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.finished.size(), 1, 10000);
+        QVERIFY(bench.finished[0][0].toBool());
+        QFile file(log);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto record = QJsonDocument::fromJson(file.readAll().trimmed()).object();
+        QStringList allowed{QStringLiteral("SYSTEMROOT"), QStringLiteral("SYSTEMDRIVE"), QStringLiteral("WINDIR"),
+                            QStringLiteral("TEMP"), QStringLiteral("TMP"), QStringLiteral("PATH"),
+                            QStringLiteral("OMP_NUM_THREADS"), QStringLiteral("OPENBLAS_NUM_THREADS"),
+                            QStringLiteral("MKL_NUM_THREADS"), QStringLiteral("MR_TEST_SUITE"),
+                            QStringLiteral("MR_TEST_AI_OCR_LOG"), QStringLiteral("MR_TEST_AI_OCR_READY"),
+                            QStringLiteral("MR_TEST_AI_OCR_MODE"), QStringLiteral("MR_TEST_OCR_TSV_FILE"),
+                            QStringLiteral("MR_TEST_OCR_SLEEP")};
+        QStringList unexpected;
+        const auto environment = record.value(QStringLiteral("environment")).toArray();
+        QVERIFY(!environment.isEmpty());
+        for (const auto &name : environment) {
+            // "=C:" and the like are the per-drive directories Windows keeps, not variables.
+            if (!name.toString().startsWith(QLatin1Char('=')) && !allowed.contains(name.toString().toUpper()))
+                unexpected.append(name.toString());
+        }
+        QVERIFY2(unexpected.isEmpty(), qPrintable(unexpected.join(QStringLiteral(", "))));
+        QVERIFY(!record.value(QStringLiteral("pythonpath_present")).toBool());
+        QCOMPARE(record.value(QStringLiteral("omp_threads")).toString(), QStringLiteral("2"));
+    }
+
+    // The allow-list itself, as the installed worker gets it: no test variable passed, PATH the system directory
+    // rather than the user's (QProcess would otherwise hand the child the parent's PATH).
+    void theWorkerEnvironmentKeepsToTheAllowList()
+    {
+        QProcessEnvironment parent;
+        parent.insert(QStringLiteral("SystemRoot"), QStringLiteral("C:\\Windows"));
+        parent.insert(QStringLiteral("SystemDrive"), QStringLiteral("C:"));
+        parent.insert(QStringLiteral("windir"), QStringLiteral("C:\\Windows"));
+        parent.insert(QStringLiteral("TEMP"), QStringLiteral("C:\\Temp\\user"));
+        parent.insert(QStringLiteral("TMP"), QStringLiteral("C:\\Temp\\user"));
+        parent.insert(QStringLiteral("PATH"), QStringLiteral("C:\\planted;C:\\Windows\\system32"));
+        parent.insert(QStringLiteral("PYTHONHOME"), QStringLiteral("C:\\planted"));
+        parent.insert(QStringLiteral("HTTPS_PROXY"), QStringLiteral("http://proxy.invalid"));
+        parent.insert(QStringLiteral("OMP_NUM_THREADS"), QStringLiteral("64"));
+        parent.insert(QStringLiteral("MR_TEST_AI_OCR_MODE"), QStringLiteral("sleep"));
+
+        const auto installed = mr::OfflineOcrEngine::workerEnvironment(parent);
+        QStringList names = installed.keys();
+        for (auto &name : names)
+            name = name.toUpper();
+        names.sort();
+        QCOMPARE(names, (QStringList{QStringLiteral("MKL_NUM_THREADS"), QStringLiteral("OMP_NUM_THREADS"),
+                                     QStringLiteral("OPENBLAS_NUM_THREADS"), QStringLiteral("PATH"),
+                                     QStringLiteral("SYSTEMDRIVE"), QStringLiteral("SYSTEMROOT"),
+                                     QStringLiteral("TEMP"), QStringLiteral("TMP"), QStringLiteral("WINDIR")}));
+        QCOMPARE(installed.value(QStringLiteral("SystemRoot")), QStringLiteral("C:\\Windows"));
+        QCOMPARE(installed.value(QStringLiteral("TEMP")), QStringLiteral("C:\\Temp\\user"));
+        QCOMPARE(installed.value(QStringLiteral("OMP_NUM_THREADS")), QStringLiteral("2"));
+        QVERIFY(!installed.value(QStringLiteral("PATH")).contains(QStringLiteral("planted")));
+#ifdef Q_OS_WIN
+        wchar_t system[MAX_PATH] = {};
+        const UINT systemLength = GetSystemDirectoryW(system, MAX_PATH);
+        QVERIFY(systemLength > 0 && systemLength < MAX_PATH);
+        QCOMPARE(installed.value(QStringLiteral("PATH")), QString::fromWCharArray(system, static_cast<int>(systemLength)));
+#endif
+        // A test stand-in names what it needs on top; nothing else comes with it.
+        const auto stub = mr::OfflineOcrEngine::workerEnvironment(parent, {QStringLiteral("PATH"), QStringLiteral("MR_TEST_AI_OCR_MODE")});
+        QCOMPARE(stub.value(QStringLiteral("PATH")), parent.value(QStringLiteral("PATH")));
+        QCOMPARE(stub.value(QStringLiteral("MR_TEST_AI_OCR_MODE")), QStringLiteral("sleep"));
+        QVERIFY(!stub.contains(QStringLiteral("HTTPS_PROXY")) && !stub.contains(QStringLiteral("PYTHONHOME")));
     }
 
 #ifdef Q_OS_WIN
@@ -380,7 +474,7 @@ private Q_SLOTS:
         {
             QPainter painter(&image);
             for (int i = 0; i < 10; ++i)
-                painter.fillRect(QRect(7, 7 + i * 108, 1829, 92), QColor(45, 69, 38));
+                painter.fillRect(QRect(7, 7 + (i * 108), 1829, 92), QColor(45, 69, 38));
         }
         const QString path = bench.directory.filePath(QStringLiteral("web.png"));
         QVERIFY(image.save(path));
@@ -669,9 +763,10 @@ private Q_SLOTS:
                 return;
             armed = true;
             // The engine connected first, so parsing has been submitted when we cancel.
-            connect(process, &QProcess::finished, this, [&] {
-                bench.engine.cancel();
-                QVERIFY(bench.engine.start({second}));
+            // The process is the engine's own, so this connection ends with the engine; the path is copied.
+            connect(process, &QProcess::finished, this, [engine = &bench.engine, second] {
+                engine->cancel();
+                QVERIFY(engine->start({second}));
             });
         });
         QVERIFY(bench.engine.start({first}));
@@ -730,6 +825,7 @@ MR_DESKTOP_TEST_SUITE(OfflineOcrEngine)
 {
     if (argc >= 3 && QFileInfo(QString::fromLocal8Bit(argv[0])).baseName() == QLatin1String("local-ai-ocr"))
         return worker(argc, argv);
+    mrtest::passOcrStubEnvironment();
     QGuiApplication application(argc, argv);
     OfflineOcrEngineTests tests;
     return QTest::qExec(&tests, argc, argv);

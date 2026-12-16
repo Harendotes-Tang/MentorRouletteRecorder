@@ -21,17 +21,6 @@ bool g_sendingDisabledInThisProcess = false;
 
 namespace mr {
 
-bool isUnknownMessageReply(const BackendReply *reply)
-{
-    if (!reply)
-        return false;
-    if (reply->errorCode() == QLatin1String("ERR_UNKNOWN_MESSAGE"))
-        return true;
-    return reply->errorCode() == QLatin1String("ERR_BAD_REQUEST")
-           && reply->errorRef().toMap().value(QStringLiteral("key")).toString()
-                  == QLatin1String("ipc.unknown_message_type");
-}
-
 DisplayTimeZoneSync::DisplayTimeZoneSync(IBackend *backend, QObject *parent)
     : QObject(parent), m_backend(backend), m_sendingDisabled(g_sendingDisabledInThisProcess)
     , m_systemZoneId([] { return QTimeZone::systemTimeZoneId(); })
@@ -116,7 +105,7 @@ void DisplayTimeZoneSync::finish(BackendReply *reply, quint64 generation, bool a
     if (generation != m_generation)
         return;
     if (!ok) {
-        if (isUnknownMessageReply(reply)) {
+        if (BackendReply::isUnknownMessage(reply)) {
             qCDebug(lcDisplayZone) << "the Collector does not know SetDisplayTimeZone; its days stay the computer's";
             return;
         }

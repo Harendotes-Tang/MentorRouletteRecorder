@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MentorRecorder.Collector.Capture;
+using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Events;
 using MentorRecorder.Collector.Ipc;
@@ -510,6 +511,25 @@ public sealed class CalibrationSeparateReplyTests : IDisposable
         Assert.All(snapshot.Clusters, cluster => Assert.Equal(1,
             cluster.Members[new MessageKey(PacketDirection.ServerToClient, Decoy136, 136)]));
         Assert.Equal(Zone, draft.Messages.Single(message => message.Name == "ZONE_INITIALIZATION").Opcode);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16 (F2b, phase 2): when no shape could be the marker, "nearly the marker" looked for a shape of its
+    /// length in the entry and the exit and ignored the rule that a GLOBAL marker must name the duty. The decoy of every
+    /// load always qualified, so the card said "keep playing" for good where the CN template says the build is not
+    /// supported. Here the marker is one an earlier version's evidence rejected, which nothing can reverse.
+    /// </summary>
+    [Fact]
+    public void ALoadsDecoyIsNotAMarkerStillGatheringZoneChanges()
+    {
+        var rejected = new CalibrationRejections(new HashSet<ushort>(),
+            new HashSet<MessageKey> { new(PacketDirection.ServerToClient, Zone, 136) });
+
+        var (_, draft) = Run(Evening(), rejections: rejected);
+
+        Assert.DoesNotContain(draft.Blockers, blocker => blocker.Key == CollectorTexts.CalibrationBlockerDutyCheckPending().Key);
+        Assert.Contains(draft.Blockers, blocker => blocker.Key == CollectorTexts.CalibrationBlockerDutyUnsupported().Key);
+        Assert.Equal(CalibrationDraftStatus.Blocked, draft.Status);
     }
 
     [Fact]

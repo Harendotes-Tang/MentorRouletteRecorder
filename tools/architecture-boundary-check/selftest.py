@@ -496,6 +496,33 @@ class BoundaryCheckerTests(unittest.TestCase):
             line=2,
         )
 
+    def test_packages_of_directory_props_and_imports_are_external_namespaces(self) -> None:
+        # Review 2026-12-16 (section 4.4): only .csproj files were read for packages, so a package
+        # every project received from a Directory.*.props, or from a file one imports, was missed.
+        sources = (
+            ("Directory.Build.props",
+             '<Project><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.3" />'
+             "</ItemGroup></Project>\n", "Newtonsoft.Json.Linq.JObject"),
+            ("src/Directory.Packages.props",
+             '<Project><ItemGroup><GlobalPackageReference Include="Serilog" Version="4.0.0" />'
+             "</ItemGroup></Project>\n", "Serilog.Log.Logger"),
+            ("src/Collector/Directory.Build.targets",
+             '<Project><Import Project="../../Shared.props" /></Project>\n', "Polly.Policy"),
+        )
+        self.fixture.write(
+            "Shared.props",
+            '<Project><ItemGroup><PackageReference Include="Polly" Version="8.0.0" /></ItemGroup></Project>\n',
+        )
+        for relative, project, dependency in sources:
+            with self.subTest(project=relative):
+                written = self.fixture.write(relative, project)
+                self.fixture.write(
+                    "src/Collector/Domain/External.cs",
+                    f"namespace MentorRecorder.Collector.Domain;\nclass External {{ object Value => {dependency}; }}\n",
+                )
+                self.assert_violation("domain-external-qualified-reference", dependency, line=2)
+                written.unlink()
+
     def test_existing_collector_import_identifies_external_namespace(self) -> None:
         self.fixture.write(
             "src/Collector/Storage/ExternalUse.cs",

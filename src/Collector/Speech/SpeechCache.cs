@@ -33,19 +33,25 @@ public sealed class SpeechCache
 
     private readonly long _maxBytes;
     private readonly IClock _clock;
+    private readonly bool _elevated;
     private readonly object _gate = new();
 
     /// <summary>Creates a cache.</summary>
     /// <param name="dataDirectory">Directory holding the database.</param>
     /// <param name="clock">Stamps "last used"; the system clock when null.</param>
     /// <param name="maxBytes">Size cap; <see cref="DefaultMaxBytes"/> when null.</param>
-    public SpeechCache(string dataDirectory, IClock? clock = null, long? maxBytes = null)
+    /// <param name="elevated">
+    /// Whether this process holds the elevated half of a split token; asked of this process's token
+    /// (<see cref="Capture.WindowsNpcapEnvironment.SplitTokenElevated"/>) when null.
+    /// </param>
+    public SpeechCache(string dataDirectory, IClock? clock = null, long? maxBytes = null, bool? elevated = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         Directory = Path.Combine(Path.GetFullPath(dataDirectory), FolderName);
         _clock = clock ?? SystemClock.Instance;
         _maxBytes = maxBytes ?? DefaultMaxBytes;
         ArgumentOutOfRangeException.ThrowIfLessThan(_maxBytes, 1);
+        _elevated = elevated ?? Capture.WindowsNpcapEnvironment.SplitTokenElevated;
     }
 
     /// <summary>Full path of <c>tts-cache\</c>.</summary>
@@ -174,6 +180,17 @@ public sealed class SpeechCache
 
     private void Trim(string keep)
     {
+        // Elevated (split token), only while this folder is held as itself and resolves to its own path (review
+        // 2026-12-16, H1): the data directory is the user's, and a junction an ordinary program put in place of it or
+        // of a folder above it would otherwise point these deletions at a folder only administrators may change
+        // (docs/privacy-boundary.md, G-1). Any other folder is left untrimmed this time; a plain one is still trimmed,
+        // so the cache of a player who always runs elevated keeps to its cap.
+        using var held = _elevated ? Capture.ElevatedOodleArea.HoldUnlinked(Directory) : null;
+        if (_elevated && held is null)
+        {
+            return;
+        }
+
         var now = _clock.UtcNow.UtcDateTime;
         foreach (var stale in new DirectoryInfo(Directory).EnumerateFiles("*" + TemporaryExtension))
         {

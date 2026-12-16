@@ -281,6 +281,7 @@ private Q_SLOTS:
         if (ending == QLatin1String("game-exited")) {
             backend.capture["ffxiv_running"] = false;
             app.recording()->refresh();
+            // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
             backend.capture["ffxiv_running"] = true;
         } else if (ending == QLatin1String("another-game")) {
             backend.capture["ffxiv_process_id"] = 456;

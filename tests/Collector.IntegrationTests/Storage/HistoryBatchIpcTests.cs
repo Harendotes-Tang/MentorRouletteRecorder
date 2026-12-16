@@ -452,12 +452,16 @@ public sealed class HistoryBatchIpcTests
         Assert.True(items[restored]["pending_review"]!.GetValue<bool>());
 
         var target = Path.Combine(Path.GetDirectoryName(f.DatabasePath)!, "confirmed.json");
-        (await client.SendAsync("ExportJson", new JsonObject
+        var exported = (await client.SendAsync("ExportJson", new JsonObject
         {
             ["target_path"] = target, ["filter"] = new JsonObject { ["run_id"] = new JsonArray(answered) },
         })).Require();
-        Assert.All(JsonNode.Parse(File.ReadAllText(target))!.AsArray(),
-            item => Assert.False(item!.AsObject().ContainsKey("review_confirmed")));
+        // The confirmed run itself is exported, so "never carries review_confirmed" is checked on a row that has the
+        // fact (R4 L-M2: over an empty export the check passed whatever the export wrote).
+        Assert.Equal(1, exported["row_count"]!.GetValue<int>());
+        var row = Assert.Single(JsonNode.Parse(File.ReadAllText(target))!.AsArray())!.AsObject();
+        Assert.Equal(answered, row["run_id"]!.GetValue<string>());
+        Assert.False(row.ContainsKey("review_confirmed"));
     }
 
     [Fact]

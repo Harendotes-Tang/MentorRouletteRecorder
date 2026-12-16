@@ -166,6 +166,7 @@ Rectangle {
             topPadding: 10
             bottomPadding: 10
             background: null
+            Keys.onTabPressed: function(event) { Theme.leaveOnTab(bodyArea, event) }
             onActiveFocusChanged: if (activeFocus) box.used = true
             onCursorRectangleChanged: if (activeFocus) flick.reveal(cursorRectangle)
         }

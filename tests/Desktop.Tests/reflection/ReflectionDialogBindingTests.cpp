@@ -25,6 +25,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QJsonArray>
+#include <QMimeData>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -174,7 +175,7 @@ private Q_SLOTS:
         fixture.backend.resetRuns(QJsonArray{QJsonObject::fromVariantMap(run)});
         dialog->setProperty("inlinePresentation", true);
         QVERIFY(fixture.openForResult(run));
-        QTRY_VERIFY(fixture.controller.battleJobOptions().size() > 0);
+        QTRY_VERIFY(!fixture.controller.battleJobOptions().isEmpty());
         dialog->setProperty("jobIndex", 1);
         QVERIFY(dialog->property("selectedJobId").toInt() > 0);
         if (debounced)
@@ -421,6 +422,17 @@ private Q_SLOTS:
         fixture.textArea()->setProperty("cursorPosition", fixture.note().size());
         fixture.pasteShortcut();
         QTRY_COMPARE(fixture.note(), QStringLiteral("先保留正在写的心得。追加文字"));
+        QCOMPARE(fixture.images.imagesFor(kImageRunId()).size(), 2);
+        // Words and a picture at once (cells copied from a spreadsheet): the note takes the words,
+        // as any text field does, and keeps no picture (review 2026-12-16).
+        auto *both = new QMimeData;
+        both->setText(QStringLiteral("表格文字"));
+        both->setImageData(image);
+        QGuiApplication::clipboard()->setMimeData(both);
+        fixture.textArea()->setProperty("cursorPosition", fixture.note().size());
+        fixture.pasteShortcut();
+        QTRY_COMPARE(fixture.note(), QStringLiteral("先保留正在写的心得。追加文字表格文字"));
+        QTest::qWait(50);
         QCOMPARE(fixture.images.imagesFor(kImageRunId()).size(), 2);
         if (standalone) {
             QGuiApplication::clipboard()->setImage(image);

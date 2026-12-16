@@ -201,6 +201,10 @@ private:
     bool reasonTargetStillSelected(const QString &kind, const QString &runId);
     /// The revision a 原因 action sends: the dialog's own, else the selection's.
     int reasonRevision(int expectedRevision) const;
+    /// False, after saying why in batchFeedback(), unless \a valid: a batch action was asked
+    /// for without a usable choice or a reason of 1 to RunFormValidator::kMaxReasonLength
+    /// characters (trimmed). The dialogs keep the button off until then; this is the backstop.
+    bool acceptBatchInput(bool valid);
 
     /// The request_id of a create or a correction whose fate is unknown - the
     /// client stopped waiting, or the pipe dropped - and what it carried. The

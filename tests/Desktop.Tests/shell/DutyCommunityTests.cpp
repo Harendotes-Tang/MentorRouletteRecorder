@@ -1,7 +1,7 @@
 // 副本提醒与导随宏: the community dialog opened from 总览 on the shipping main window - its
-// blank states, the example macros, the editor, the ticked entries, the submission and the
-// directory - and the text rules it shares with the publishing workflow. The shared library's
-// list is DutyCommunityLibraryTests.cpp.
+// blank states, the ticked entries, the submission and the directory - and the text rules it
+// shares with the publishing workflow. The editor and the examples that start it are
+// DutyCommunityEditorTests.cpp, the shared library's list DutyCommunityLibraryTests.cpp.
 //
 // The scene is the statistics float's (StatisticsSceneFixture.h), opened on Main.qml.
 
@@ -35,12 +35,7 @@ private Q_SLOTS:
     void initTestCase();
     void dashboardOpensTheCommunityLibrary();
     void communityBlankStatesAreCentred();
-    void communityExamplesStartNamedMacros();
-    void communityEditorFollowsTheDesign();
-    void communityEditorSaysWhyASaveIsRefused();
     void communityLateRepliesKeepThePlayersPlace();
-    void closedDialogRetainsRefusedDraft();
-    void consecutiveRefusalsPreserveBothDrafts();
     void communityAuthorizationIgnoresSupersededReplies();
     void withdrawalRequiresOnePublishingAccount();
     void communityDirectorySetsTheRangeAndGroupsTheList();
@@ -136,24 +131,31 @@ void DutyCommunityTests::dashboardOpensTheCommunityLibrary()
 }
 
 namespace {
-/// The community dialog opened from the dashboard, its mock entries loaded and then
-/// set aside so that the onboarding shows.
-QObject *openEmptyCommunityDialog(Scene &scene)
+/// A public macro of \a duty with \a stage as its BOSS / 阶段, for the directory test.
+QVariantMap macroAt(int number, int duty, const char *stage, const char *region = "ALL")
 {
-    if (!scene.create(QStringLiteral("harendotes"), true, true)) return nullptr;
-    if (!QTest::qWaitForWindowExposed(scene.mainWindow())) return nullptr;
-    if (!QTest::qWaitFor([&] { return scene.item(QStringLiteral("dashboardDutyCommunity"), true) != nullptr; }))
-        return nullptr;
-    if (!scene.click(QStringLiteral("dashboardDutyCommunity"))) return nullptr;
-    auto *dialog = scene.root->findChild<QObject *>(QStringLiteral("dutyCommunityDialog"));
-    if (!dialog || !QTest::qWaitFor([&] { return dialog->property("visible").toBool()
-                                                 && !dialog->property("onboarding").toBool(); }))
-        return nullptr;
-    dialog->setProperty("localRows", QVariantList());
-    // The mock leaves the automatic-recording alert open on top, holding the keyboard.
-    if (QObject *alert = scene.root->findChild<QObject *>(QStringLiteral("automaticRecordingAlert")))
-        QMetaObject::invokeMethod(alert, "close");
-    return dialog;
+    QVariantMap row = publicEntry(number, "macro", QByteArray("/p ") + QByteArray::number(number), "", duty);
+    QVariantMap content = row.value(QStringLiteral("content")).toMap();
+    content.insert(QStringLiteral("boss"), QString::fromUtf8(stage));
+    content.insert(QStringLiteral("region"), QString::fromLatin1(region));
+    row.insert(QStringLiteral("content"), content);
+    return row;
+}
+
+/// What the list draws, as "kind label-or-id".
+QStringList drawnEntries(QObject *dialog)
+{
+    QStringList out;
+    const QVariantList entries = qmlList(dialog->property("listEntries"));
+    for (const QVariant &value : entries) {
+        const QVariantMap line = value.toMap();
+        const QString kind = line.value(QStringLiteral("kind")).toString();
+        out << kind + QLatin1Char(' ') + (kind == QLatin1String("head")
+            ? line.value(QStringLiteral("label")).toString() + QLatin1Char(' ') + line.value(QStringLiteral("count")).toString()
+            : line.value(QStringLiteral("row")).toMap().value(QStringLiteral("content")).toMap()
+                  .value(QStringLiteral("id")).toString().right(3));
+    }
+    return out;
 }
 
 } // namespace
@@ -201,384 +203,6 @@ void DutyCommunityTests::communityBlankStatesAreCentred()
     const auto body = QString::fromUtf8("共享库尚未部署。");
     QTRY_VERIFY2(offCentre(blank, body) < 1.5, qPrintable(QString::number(offCentre(blank, body))));
     QVERIFY2(offCentre(blank, heading) < 1.5, qPrintable(QString::number(offCentre(blank, heading))));
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
-}
-
-// The examples are the owner's macros (2026-11-22): the card shows the name and the first
-// line, and picking one opens the editor with that name and the whole macro. Every example
-// must pass the Collector's macro rules, or saving it would be refused.
-void DutyCommunityTests::communityExamplesStartNamedMacros()
-{
-    const auto s = [](const char *text) { return QString::fromUtf8(text); };
-    Scene scene;
-    QObject *dialog = openEmptyCommunityDialog(scene);
-    QVERIFY2(dialog, qPrintable(scene.errors));
-
-    const QVariantList examples = qmlList(dialog->property("examples"));
-    QStringList titles;
-    for (const QVariant &entry : examples) {
-        const QVariantMap example = qmlMap(entry);
-        titles << example.value(QStringLiteral("title")).toString();
-        const QStringList lines = example.value(QStringLiteral("body")).toString().split(QLatin1Char('\n'));
-        QVERIFY2(lines.size() <= 15, qPrintable(titles.last()));
-        for (const QString &line : lines)
-            QVERIFY2(line.toUtf8().size() <= 180, qPrintable(titles.last() + QStringLiteral(": ") + line));
-    }
-    QCOMPARE(titles, (QStringList{s("实盾姿"), s("单点攻击"), s("无敌提醒宏"), s("OT宏"), s("禁止攻击宏"), s("辛苦宏")}));
-
-    // A new entry starts in the selected record region, 全部区服 while none is selected (owner, 2026-11-24).
-    const auto blankRegion = [&] {
-        QVariant item;
-        QMetaObject::invokeMethod(dialog, "blankItem", Q_RETURN_ARG(QVariant, item), Q_ARG(QVariant, QStringLiteral("macro")));
-        return qmlMap(item).value(QStringLiteral("region")).toString();
-    };
-    scene.app->setRecordRegion(QStringLiteral("GLOBAL"));
-    QCOMPARE(blankRegion(), QStringLiteral("GLOBAL"));
-    scene.app->setRecordRegion(QString());
-    QCOMPARE(blankRegion(), QStringLiteral("ALL"));
-
-    const auto onboarding = QStringLiteral("dutyCommunityOnboarding");
-    QTRY_VERIFY(visibleText(scene.item(onboarding, true), s("实盾姿")));
-    // A card shows the macro's first line, as typed: its tags are text, not markup.
-    QQuickItem *first = visibleText(scene.item(onboarding, true), s("/marking 攻击1 <t>"));
-    QVERIFY(first);
-    QCOMPARE(first->property("textFormat").toInt(), int(Qt::PlainText));
-
-    QQuickItem *card = visibleText(scene.item(onboarding, true), s("实盾姿"));
-    QTest::mouseClick(scene.mainWindow(), Qt::LeftButton, {},
-                      card->mapToScene(QPointF(card->width() / 2, card->height() / 2)).toPoint());
-    QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("edit"));
-    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorTitle"), true));
-    QCOMPARE(scene.item(QStringLiteral("dutyCommunityEditorTitle"), true)->property("text").toString(), s("实盾姿"));
-    QCOMPARE(scene.item(QStringLiteral("dutyCommunityEditorBody"), true)->property("text").toString(),
-             s("/micon 守护\n/p 请开启盾姿：钢铁信念（剑术师/骑士）守护（斧术师/战士）深恶痛绝（暗黑骑士）王室亲卫（绝枪战士）<se.2>"));
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
-}
-
-// The editor as drawn in the Design artifact (新建宏, owner 2026-11-22): it takes the whole dialog,
-// the title and the body on the left, 适用范围 on the right where nothing is required. One 副本
-// list with a search box, one BOSS / 阶段 field, 职业 by 职能, a game version range from two lists.
-// Whatever the form no longer shows, or shows unchanged, is saved as it was.
-void DutyCommunityTests::communityEditorFollowsTheDesign()
-{
-    const auto s = [](const char *text) { return QString::fromUtf8(text); };
-    Scene scene;
-    QObject *dialog = openEmptyCommunityDialog(scene);
-    QVERIFY2(dialog, qPrintable(scene.errors));
-    const auto id = QStringLiteral("6f1c2b4e-0000-4000-8000-000000000001");
-    QVariantMap content{
-        {QStringLiteral("schema_version"), 1}, {QStringLiteral("id"), id},
-        {QStringLiteral("type"), QStringLiteral("macro")}, {QStringLiteral("content_id"), 0},
-        {QStringLiteral("region"), QStringLiteral("CN")}, {QStringLiteral("language"), QStringLiteral("zh-Hans")},
-        {QStringLiteral("title"), s("开场")}, {QStringLiteral("body"), s("/p 大家好")},
-        {QStringLiteral("boss"), QStringLiteral("BOSS 1")}, {QStringLiteral("phase"), s("转场")},
-        {QStringLiteral("role"), QStringLiteral("MT")}, {QStringLiteral("tags"), QVariantList{s("开场")}},
-        {QStringLiteral("game_version"), QStringLiteral("6.0 - 7.3")}, {QStringLiteral("links"), QVariantList{}},
-        {QStringLiteral("source"), s("群友")}};
-    // The revision the entry has in the local list, 0 before it is saved: the Collector (and the
-    // mock) refuses a save made from another one.
-    const auto revisionNow = [&] {
-        const QVariantList rows = qmlList(dialog->property("localRows"));
-        for (const QVariant &entry : rows) {
-            const QVariantMap row = qmlMap(entry);
-            if (qmlMap(row.value(QStringLiteral("content"))).value(QStringLiteral("id")) == id)
-                return row.value(QStringLiteral("revision")).toInt();
-        }
-        return 0;
-    };
-    const auto rowOf = [&](const QVariantMap &item) {
-        return QVariantMap{{QStringLiteral("content"), item}, {QStringLiteral("revision"), revisionNow()},
-                           {QStringLiteral("position"), 3}, {QStringLiteral("favorite"), true}};
-    };
-    // The entry exists already, as one opened for editing does.
-    const QVariant firstSave = rowOf(content);
-    QVERIFY(QMetaObject::invokeMethod(dialog, "call", Q_ARG(QVariant, QStringLiteral("save")), Q_ARG(QVariant, firstSave),
-                                      Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant())));
-    QVERIFY(QMetaObject::invokeMethod(dialog, "loadLocal"));
-    QTRY_COMPARE(revisionNow(), 1);
-    const auto field = [&](const char *name) { return scene.item(QString::fromLatin1(name), true); };
-    // The mock reopens its modal automatic-recording alert after a save; a modal popup on top
-    // takes the keyboard and blocks the dialog's shortcuts, as it would for a player.
-    const auto keysToEditor = [&] {
-        QObject *alert = scene.root->findChild<QObject *>(QStringLiteral("automaticRecordingAlert"));
-        if (alert && alert->property("visible").toBool())
-            QMetaObject::invokeMethod(alert, "close");
-        scene.mainWindow()->requestActivate();
-        if (!QTest::qWaitForWindowActive(scene.mainWindow()) || (alert && !QTest::qWaitFor([&] {
-                return !alert->property("visible").toBool(); })))
-            return false;
-        QQuickItem *title = scene.item(QStringLiteral("dutyCommunityEditorTitle"), true);
-        title->forceActiveFocus();
-        return QTest::qWaitFor([&] { return title->hasActiveFocus(); });
-    };
-    // A version list is set the way a click sets it.
-    const auto pickVersion = [&](const char *box, const QString &version) {
-        QQuickItem *list = field(box);
-        int index = -1;
-        QMetaObject::invokeMethod(list, "indexOfValue", Q_RETURN_ARG(int, index), Q_ARG(QVariant, version));
-        list->setProperty("currentIndex", index);
-        return QMetaObject::invokeMethod(list, "activated", Q_ARG(int, index));
-    };
-    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, rowOf(content))));
-    QTRY_VERIFY(field("dutyCommunityEditor"));
-    QQuickItem *editor = field("dutyCommunityEditor");
-
-    // The form takes the dialog: no tabs, filters, list or 投稿进度 beside it.
-    for (const char *aside : {"dutyCommunityTabs", "dutyCommunitySearch", "dutyCommunityIssue"})
-        QVERIFY2(!field(aside), aside);
-    QVERIFY(visibleText(field("dutyCommunityBack"), s("副本提醒与导随宏")));
-    QCOMPARE(field("dutyCommunityEditorHeading")->property("text").toString(), s("编辑宏"));
-    QQuickItem *scope = field("dutyCommunityEditorScope");
-    QVERIFY(visibleText(scope, s("适用范围")));
-    QVERIFY(visibleText(scope, s("都可以不填，不填就是都适用。")));
-    for (const char *gone : {"副本（可不填）", "BOSS / 阶段（可不填）", "角色", "显示顺序", "收藏",
-                             "标签，以逗号分隔", "来源", "改为通用"})
-        QVERIFY2(!visibleText(editor, s(gone)), gone);
-
-    QQuickItem *duty = field("dutyCommunityEditorDuty");
-    QVERIFY(duty && duty->inherits("QQuickComboBox"));
-    QCOMPARE(duty->property("displayText").toString(), s("通用"));
-    QVERIFY(field("dutyCommunityEditorStage_custom")->property("checked").toBool());
-    QCOMPARE(field("dutyCommunityEditorStage")->property("text").toString(), s("BOSS 1 · 转场"));
-    // 游戏版本 is two lists; "6.0 - 7.3" opens as 6.0 → 7.3.
-    QTRY_COMPARE(field("dutyCommunityEditorVersionFrom")->property("currentValue").toString(), QStringLiteral("6.0"));
-    QCOMPARE(field("dutyCommunityEditorVersionTo")->property("currentValue").toString(), QStringLiteral("7.3"));
-    // "MT" was written by hand, so no job is chosen and the text is shown under the field.
-    QCOMPARE(field("dutyCommunityEditorJobs")->property("displayText").toString(), s("不限"));
-    QVERIFY(visibleText(field("dutyCommunityEditorRoleByHand"), s("原来写的是「MT」")));
-    // A macro has room for 15 numbered lines at once.
-    QVERIFY(visibleText(field("dutyCommunityEditorBodyEdit"), QStringLiteral("15")));
-
-    // Some 850 duties: the list opens with a search box, and a found duty is picked from it.
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorDuty")));
-    QTRY_VERIFY(field("dutyCommunityEditorDutySearch"));
-    field("dutyCommunityEditorDutySearch")->setProperty("text", s("天狼星灯塔"));
-    QTRY_VERIFY(field("dutyCommunityEditorDutyRow"));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorDutyRow")));
-    const int chosen = duty->property("value").toInt();
-    QVERIFY(chosen > 0);
-    QVERIFY2(duty->property("displayText").toString().contains(s("天狼星灯塔")),
-             qPrintable(duty->property("displayText").toString()));
-    QTRY_VERIFY(!field("dutyCommunityEditorDutySearch"));
-    // It stays chosen when the server changes the list.
-    field("dutyCommunityEditorRegion")->setProperty("currentIndex", 2); // 繁中服 TC
-    QCOMPARE(duty->property("value").toInt(), chosen);
-    QVERIFY(!duty->property("displayText").toString().isEmpty());
-
-    QSignalSpy saved(editor, SIGNAL(saved(QVariant)));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QCOMPARE(saved.count(), 1);
-    QVariantMap value = qmlMap(saved.takeFirst().at(0));
-    QVariantMap item = value.value(QStringLiteral("content")).toMap();
-    QCOMPARE(item.value(QStringLiteral("content_id")).toInt(), chosen);
-    QCOMPARE(item.value(QStringLiteral("region")).toString(), QStringLiteral("TC"));
-    QCOMPARE(item.value(QStringLiteral("boss")).toString(), QStringLiteral("BOSS 1"));
-    QCOMPARE(item.value(QStringLiteral("phase")).toString(), s("转场"));
-    QCOMPARE(item.value(QStringLiteral("role")).toString(), QStringLiteral("MT"));
-    // An untouched range keeps how it was written.
-    QCOMPARE(item.value(QStringLiteral("game_version")).toString(), QStringLiteral("6.0 - 7.3"));
-    QCOMPARE(item.value(QStringLiteral("source")).toString(), s("群友"));
-    QCOMPARE(item.value(QStringLiteral("tags")).toList(), QVariantList{s("开场")});
-    QCOMPARE(value.value(QStringLiteral("position")).toInt(), 3);
-    QCOMPARE(value.value(QStringLiteral("favorite")).toBool(), true);
-    // The save goes to the Collector (here the mock); it lands before the entry opens again.
-    QTRY_COMPARE(revisionNow(), 2);
-
-    // A changed BOSS / 阶段 is one value now: it becomes the boss. Jobs are saved as their
-    // abbreviations in the catalogue's order.
-    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, rowOf(content))));
-    QTRY_VERIFY(field("dutyCommunityEditorStage_trash2"));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorStage_b1")));
-    QVERIFY(field("dutyCommunityEditorStage_b1")->property("checked").toBool());
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorStage_trash2")));
-    QVERIFY(!field("dutyCommunityEditorStage_b1")->property("checked").toBool());
-    QVERIFY(field("dutyCommunityEditorStage_trash2")->property("checked").toBool());
-    QVERIFY(!field("dutyCommunityEditorStage"));
-    QQuickItem *jobs = field("dutyCommunityEditorJobs");
-    QVERIFY(QMetaObject::invokeMethod(jobs, "toggle", Q_ARG(QVariant, QStringLiteral("WAR"))));
-    QVERIFY(QMetaObject::invokeMethod(jobs, "toggle", Q_ARG(QVariant, QStringLiteral("PLD"))));
-    QCOMPARE(jobs->property("displayText").toString(), s("骑士、战士"));
-    QVERIFY(!field("dutyCommunityEditorRoleByHand"));
-    // A start after the end is told at once, and refused.
-    QVERIFY(pickVersion("dutyCommunityEditorVersionFrom", QStringLiteral("7.3")));
-    QVERIFY(pickVersion("dutyCommunityEditorVersionTo", QStringLiteral("6.0")));
-    QTRY_VERIFY(field("dutyCommunityEditorVersionProblem"));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QCOMPARE(saved.count(), 0);
-    // 7.2 → 不限.
-    QVERIFY(pickVersion("dutyCommunityEditorVersionTo", QString()));
-    QVERIFY(pickVersion("dutyCommunityEditorVersionFrom", QStringLiteral("7.2")));
-    QVERIFY(!field("dutyCommunityEditorVersionProblem"));
-    // Ctrl + S saves (Design: Ctrl + S 保存): the dialog's own shortcut, live while editing only.
-    // The mock keeps modal alerts open over the dialog, and a modal popup on top rightly keeps
-    // shortcuts from the dialog, so the shortcut is fired here rather than typed.
-    QObject *saveShortcut = dialog->findChild<QObject *>(QStringLiteral("dutyCommunitySaveShortcut"));
-    QVERIFY(saveShortcut && saveShortcut->property("enabled").toBool());
-    QVERIFY(QMetaObject::invokeMethod(saveShortcut, "activated"));
-    QTRY_COMPARE(saved.count(), 1);
-    item = qmlMap(saved.takeFirst().at(0)).value(QStringLiteral("content")).toMap();
-    QCOMPARE(item.value(QStringLiteral("boss")).toString(), s("小怪 2"));
-    QCOMPARE(item.value(QStringLiteral("phase")).toString(), QString());
-    QCOMPARE(item.value(QStringLiteral("game_version")).toString(), QStringLiteral("7.2-"));
-    QCOMPARE(item.value(QStringLiteral("role")).toString(), QStringLiteral("PLD,WAR"));
-    QTRY_VERIFY(dialog->property("mode").toString() == QStringLiteral("view"));
-    QTRY_COMPARE(revisionNow(), 3);
-    QTest::qWait(50);
-
-    // A version written by hand is shown under the range and can be cleared, as can 职业. An
-    // edited BOSS / 阶段 longer than the boss may be is refused under the field.
-    content.insert(QStringLiteral("game_version"), s("7.x 以后"));
-    content.insert(QStringLiteral("boss"), QString(45, QLatin1Char('B')));
-    content.insert(QStringLiteral("phase"), QString(40, QLatin1Char('P')));
-    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, rowOf(content))));
-    QTRY_VERIFY(field("dutyCommunityEditorVersionByHand"));
-    QVERIFY(visibleText(field("dutyCommunityEditorVersionByHand"), s("原来写的是「7.x 以后」")));
-    QTRY_COMPARE(field("dutyCommunityEditorVersionFrom")->property("currentValue").toString(), QString());
-    for (const char *byHand : {"dutyCommunityEditorVersionByHand", "dutyCommunityEditorRoleByHand"}) {
-        // Clearing the first row moves the second up. Under load the layout can still be settling
-        // when the click is aimed (the 1.10.0-beta.2 package run missed it), so wait until 清除
-        // stays put between two polls before clicking where it is.
-        QPointF aim(-1, -1);
-        QVERIFY2(QTest::qWaitFor([&] {
-            QQuickItem *clear = visibleText(field(byHand), s("清除"));
-            if (!clear) return false;
-            const QPointF now = clear->mapToScene(QPointF(clear->width() / 2, clear->height() / 2));
-            const bool settled = now == aim;
-            aim = now;
-            return settled;
-        }), byHand);
-        QTest::mouseClick(scene.mainWindow(), Qt::LeftButton, {}, aim.toPoint());
-        QTRY_VERIFY2(!field(byHand), byHand);
-    }
-    QQuickItem *stage = field("dutyCommunityEditorStage");
-    const QString joined = stage->property("text").toString();
-    stage->setProperty("text", joined.left(joined.size() - 1) + QLatin1Char('!'));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QCOMPARE(saved.count(), 0);
-    QVERIFY(field("dutyCommunityEditorStageProblem"));
-    stage->setProperty("text", s("尾王"));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QCOMPARE(saved.count(), 1);
-    item = qmlMap(saved.takeFirst().at(0)).value(QStringLiteral("content")).toMap();
-    QCOMPARE(item.value(QStringLiteral("game_version")).toString(), QString());
-    QCOMPARE(item.value(QStringLiteral("role")).toString(), QString());
-    QTRY_VERIFY(dialog->property("mode").toString() == QStringLiteral("view"));
-    QTRY_COMPARE(revisionNow(), 4);
-    QTest::qWait(50);
-
-    // A 职能 chosen whole is kept as the group, so later jobs count too (Design: 职业怎么存). A
-    // backwards range already stored does not stop other edits.
-    content.insert(QStringLiteral("game_version"), QStringLiteral("7.3-6.0"));
-    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, rowOf(content))));
-    QTRY_VERIFY(field("dutyCommunityEditorJobs"));
-    jobs = field("dutyCommunityEditorJobs");
-    for (const char *tank : {"PLD", "WAR", "DRK", "GNB"})
-        QVERIFY(QMetaObject::invokeMethod(jobs, "toggle", Q_ARG(QVariant, QString::fromLatin1(tank))));
-    QVERIFY(QMetaObject::invokeMethod(jobs, "toggle", Q_ARG(QVariant, QStringLiteral("HEALER"))));
-    QCOMPARE(jobs->property("displayText").toString(), s("坦克、治疗"));
-    QVERIFY(QMetaObject::invokeMethod(jobs, "toggle", Q_ARG(QVariant, QStringLiteral("WHM"))));
-    QVERIFY(!field("dutyCommunityEditorVersionProblem"));
-
-    // 插入: a command starts a line or takes an empty one, a placeholder goes at the cursor.
-    QQuickItem *bodyEdit = field("dutyCommunityEditorBodyEdit");
-    field("dutyCommunityEditorBody")->setProperty("text", QString());
-    QVERIFY(QMetaObject::invokeMethod(bodyEdit, "insert", Q_ARG(QVariant, QStringLiteral("/p")), Q_ARG(QVariant, true)));
-    QVERIFY(QMetaObject::invokeMethod(bodyEdit, "insert", Q_ARG(QVariant, QStringLiteral("<se.1>")), Q_ARG(QVariant, false)));
-    QVERIFY(QMetaObject::invokeMethod(bodyEdit, "insert", Q_ARG(QVariant, QStringLiteral("/e")), Q_ARG(QVariant, true)));
-    QCOMPARE(field("dutyCommunityEditorBody")->property("text").toString(), QStringLiteral("/p <se.1>\n/e "));
-
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QCOMPARE(saved.count(), 1);
-    item = qmlMap(saved.takeFirst().at(0)).value(QStringLiteral("content")).toMap();
-    QCOMPARE(item.value(QStringLiteral("role")).toString(), QStringLiteral("TANK,SCH,AST,SGE"));
-    QCOMPARE(item.value(QStringLiteral("game_version")).toString(), QStringLiteral("7.3-6.0"));
-    QTRY_VERIFY(dialog->property("mode").toString() == QStringLiteral("view"));
-    QTRY_COMPARE(revisionNow(), 5);
-    QTest::qWait(50);
-
-    // Esc goes back to the list without saving (Design: Esc 或左上角回到列表).
-    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, rowOf(content))));
-    QTRY_VERIFY(field("dutyCommunityEditorTitle"));
-    QVERIFY(keysToEditor());
-    QTest::keyClick(scene.mainWindow(), Qt::Key_Escape);
-    QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("view"));
-    QCOMPARE(saved.count(), 0);
-    QVERIFY(dialog->property("visible").toBool());
-    QVERIFY(!saveShortcut->property("enabled").toBool());
-
-    // The owner's three cases, as stored and as the detail shows them.
-    const auto call = [&](const char *function, const QVariant &first, const QVariant &second = {}) {
-        QVariant result;
-        const bool called = second.isValid()
-            ? QMetaObject::invokeMethod(dialog, function, Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, first),
-                                        Q_ARG(QVariant, second))
-            : QMetaObject::invokeMethod(dialog, function, Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, first));
-        return called ? result.toString() : QStringLiteral("<not called>");
-    };
-    QCOMPARE(call("versionValue", QString(), QStringLiteral("6.0")), QStringLiteral("-6.0"));
-    QCOMPARE(call("versionValue", QStringLiteral("6.0"), QStringLiteral("7.3")), QStringLiteral("6.0-7.3"));
-    QCOMPARE(call("versionValue", QStringLiteral("7.3"), QString()), QStringLiteral("7.3-"));
-    QCOMPARE(call("versionLabel", QStringLiteral("-6.0")), s("到 6.0"));
-    QCOMPARE(call("versionLabel", QStringLiteral("6.0-7.3")), s("6.0 → 7.3"));
-    QCOMPARE(call("versionLabel", QStringLiteral("7.3-")), s("7.3 → 最新"));
-    QCOMPARE(call("versionLabel", s("7.x 以后")), s("7.x 以后"));
-    QCOMPARE(call("jobsLabel", QStringLiteral("PLD,WAR")), s("骑士、战士"));
-    QCOMPARE(call("jobsLabel", QStringLiteral("TANK,BRD")), s("坦克、吟游诗人"));
-    QCOMPARE(call("jobsLabel", QStringLiteral("MT")), QStringLiteral("MT"));
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
-}
-
-// A save the Collector refuses comes back into the form with the reason in it, not in the footer
-// the form hides. What the form can tell before sending - a macro line over 180 UTF-8 bytes, a
-// body over 1600 characters, a hidden direction mark in the title - is said under the field and
-// not sent (audit 2026-11-26 R2-1, R1-4).
-void DutyCommunityTests::communityEditorSaysWhyASaveIsRefused()
-{
-    const auto s = [](const char *text) { return QString::fromUtf8(text); };
-    Scene scene;
-    QObject *dialog = openCommunityDialog(scene);
-    QVERIFY2(dialog, qPrintable(scene.errors));
-    const auto field = [&](const char *name) { return scene.item(QString::fromLatin1(name), true); };
-    // Read at another revision than the one the Collector holds: it answers local_conflict.
-    QVariantMap row = qmlList(dialog->property("localRows")).constFirst().toMap();
-    row.insert(QStringLiteral("revision"), row.value(QStringLiteral("revision")).toInt() + 1);
-    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, row)));
-    QTRY_VERIFY(field("dutyCommunityEditorSave"));
-    QVERIFY(!field("dutyCommunityEditorRefusal"));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QTRY_VERIFY(field("dutyCommunityEditorRefusal"));
-    QCOMPARE(field("dutyCommunityEditorRefusal")->property("text").toString(), s("本地有同一条目或更新的修改，请重新加载。"));
-    QCOMPARE(dialog->property("mode").toString(), QStringLiteral("edit"));
-
-    QQuickItem *editor = field("dutyCommunityEditor");
-    QSignalSpy saved(editor, SIGNAL(saved(QVariant)));
-    QQuickItem *body = field("dutyCommunityEditorBody");
-    const auto problem = [&](const char *name) {
-        QQuickItem *shown = field(name);
-        return shown ? shown->property("text").toString() : QStringLiteral("<not shown>");
-    };
-    // "/p " and 70 CJK characters: 213 UTF-8 bytes, more than a macro line may hold.
-    body->setProperty("text", QStringLiteral("/p ") + QString(70, QChar(0x6C49)));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QCOMPARE(saved.count(), 0);
-    QCOMPARE(problem("dutyCommunityEditorBodyProblem"), s("第 1 行太长：游戏里一行宏最多 180 个字节，大约 60 个汉字"));
-    QVERIFY(!field("dutyCommunityEditorRefusal"));
-    // Sixteen short lines of 101 characters: 1615 in all as saved, the final line break left out
-    // (audit 2026-12-06, R2b-1).
-    QString longBody;
-    for (int line = 0; line < 16; ++line)
-        longBody += QStringLiteral("/p ") + QString(97, QLatin1Char('a')) + QLatin1Char('\n');
-    body->setProperty("text", longBody);
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QCOMPARE(saved.count(), 0);
-    QCOMPARE(problem("dutyCommunityEditorBodyProblem"), s("正文最多 1600 字，现在有 1615 字"));
-    // A right-to-left override would show the title in another order than it is stored.
-    body->setProperty("text", QStringLiteral("/p ok"));
-    field("dutyCommunityEditorTitle")->setProperty("text", QStringLiteral("ok") + QChar(0x202E) + QStringLiteral("cba"));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityEditorSave")));
-    QCOMPARE(saved.count(), 0);
-    QCOMPARE(problem("dutyCommunityEditorTitleProblem"), s("标题里有看不见的特殊字符，请删掉后重新输入"));
-    QVERIFY(!field("dutyCommunityEditorBodyProblem"));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
@@ -633,77 +257,6 @@ void DutyCommunityTests::communityLateRepliesKeepThePlayersPlace()
     QCOMPARE(dialog->property("mode").toString(), QStringLiteral("edit"));
     QCOMPARE(scene.item(QStringLiteral("dutyCommunityEditorHeading"), true)->property("text").toString(),
              QString::fromUtf8("新建提醒"));
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
-}
-
-void DutyCommunityTests::closedDialogRetainsRefusedDraft()
-{
-    Scene scene;
-    QObject *dialog = openCommunityDialog(scene);
-    QVERIFY2(dialog, qPrintable(scene.errors));
-    QVariantMap stale = qmlList(dialog->property("localRows")).constFirst().toMap();
-    stale.insert(QStringLiteral("revision"), stale.value(QStringLiteral("revision")).toInt() + 1);
-    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, stale)));
-    const auto titleField = [&] { return scene.item(QStringLiteral("dutyCommunityEditorTitle"), true); };
-    QTRY_VERIFY(titleField());
-    const auto title = QStringLiteral("关闭后仍可恢复的草稿");
-    titleField()->setProperty("text", title);
-    scene.backend.setReplyDelay(800, QStringLiteral("DutyCommunity"));
-    QQuickItem *editor = scene.item(QStringLiteral("dutyCommunityEditor"), true);
-    QVERIFY(editor);
-    QVERIFY(QMetaObject::invokeMethod(editor, "save"));
-    QCOMPARE(dialog->property("mode").toString(), QStringLiteral("view"));
-    QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
-    QTRY_VERIFY(!dialog->property("visible").toBool());
-    QTRY_VERIFY(!qmlMap(dialog->property("refusedSave")).isEmpty());
-    scene.backend.setReplyDelay(0, QStringLiteral("DutyCommunity"));
-    QVERIFY(scene.click(QStringLiteral("dashboardDutyCommunity")));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityRestoreRefused")));
-    QTRY_VERIFY(titleField());
-    QCOMPARE(titleField()->property("text").toString(), title);
-    auto *reason = scene.item(QStringLiteral("dutyCommunityEditorRefusal"), true);
-    QVERIFY(reason && reason->property("text").toString().contains(QStringLiteral("本地有同一条目")));
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
-}
-
-void DutyCommunityTests::consecutiveRefusalsPreserveBothDrafts()
-{
-    Scene scene;
-    QObject *dialog = openCommunityDialog(scene);
-    QVERIFY2(dialog, qPrintable(scene.errors));
-    auto *service = dialog->property("service").value<QObject *>();
-    QVERIFY(service);
-    // Both replies arrive after a third editor opened. Deliver them explicitly in reverse order.
-    scene.backend.setReplyDelay(10000, QStringLiteral("DutyCommunity"));
-    const auto rows = qmlList(dialog->property("localRows"));
-    const auto first = rows[0].toMap();
-    const auto second = rows[1].toMap();
-    const auto send = [&](const QVariantMap &row) {
-        return QMetaObject::invokeMethod(dialog, "mutate", Q_ARG(QVariant, QStringLiteral("save")),
-                                         Q_ARG(QVariant, row), Q_ARG(QVariant, QVariant()));
-    };
-    QVERIFY(send(first));
-    const int firstTicket = dialog->property("serial").toInt();
-    QVERIFY(send(second));
-    const int secondTicket = dialog->property("serial").toInt();
-    QVERIFY(QMetaObject::invokeMethod(dialog, "editNew", Q_ARG(QVariant, QStringLiteral("macro")),
-                                      Q_ARG(QVariant, QVariant())));
-    const QVariantMap refusal{{QStringLiteral("status"), QStringLiteral("local_conflict")}};
-    for (int ticket : {secondTicket, firstTicket})
-        QVERIFY(QMetaObject::invokeMethod(service, "answered", Q_ARG(int, ticket),
-                                          Q_ARG(QVariantMap, refusal), Q_ARG(QString, QString())));
-    const auto pending = [&] {
-        return qmlMap(dialog->property("refusedSave")).value(QStringLiteral("args")).toMap();
-    };
-    QCOMPARE(pending().value(QStringLiteral("content")), second.value(QStringLiteral("content")));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityDropRefused")));
-    QCOMPARE(pending().value(QStringLiteral("content")), first.value(QStringLiteral("content")));
-    dialog->setProperty("mode", QStringLiteral("view"));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityRestoreRefused")));
-    auto *title = scene.item(QStringLiteral("dutyCommunityEditorTitle"), true);
-    QVERIFY(title);
-    QCOMPARE(title->property("text"), first.value(QStringLiteral("content")).toMap().value(QStringLiteral("title")));
-    QVERIFY(pending().isEmpty());
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
@@ -785,36 +338,14 @@ void DutyCommunityTests::communityDirectorySetsTheRangeAndGroupsTheList()
     Scene scene;
     QObject *dialog = openCommunityDialog(scene);
     QVERIFY2(dialog, qPrintable(scene.errors));
-    const auto id = [](int number) { return QStringLiteral("00000000-0000-4000-8000-%1").arg(number, 12, 10, QLatin1Char('0')); };
-    const auto entry = [](int number, int duty, const char *stage, const char *region = "ALL") {
-        QVariantMap row = publicEntry(number, "macro", QByteArray("/p ") + QByteArray::number(number), "", duty);
-        QVariantMap content = row.value(QStringLiteral("content")).toMap();
-        content.insert(QStringLiteral("boss"), QString::fromUtf8(stage));
-        content.insert(QStringLiteral("region"), QString::fromLatin1(region));
-        row.insert(QStringLiteral("content"), content);
-        return row;
-    };
     const auto call = [&](const char *method, const QVariant &argument) {
         return QMetaObject::invokeMethod(dialog, method, Q_ARG(QVariant, argument));
     };
-    // What the list draws, as "kind label-or-id".
-    const auto drawn = [&] {
-        QStringList out;
-        const QVariantList entries = qmlList(dialog->property("listEntries"));
-        for (const QVariant &value : entries) {
-            const QVariantMap line = value.toMap();
-            const QString kind = line.value(QStringLiteral("kind")).toString();
-            out << kind + QLatin1Char(' ') + (kind == QLatin1String("head")
-                ? line.value(QStringLiteral("label")).toString() + QLatin1Char(' ') + line.value(QStringLiteral("count")).toString()
-                : line.value(QStringLiteral("row")).toMap().value(QStringLiteral("content")).toMap()
-                      .value(QStringLiteral("id")).toString().right(3));
-        }
-        return out;
-    };
+    const auto drawn = [&] { return drawnEntries(dialog); };
     dialog->setProperty("tab", QStringLiteral("public"));
     dialog->setProperty("publicRows", QVariantList{
-        entry(301, 4, "BOSS 2"), entry(302, 4, "\xE8\x80\x81\xE4\xBA\x8C"), entry(303, 4, ""), entry(304, 0, ""),
-        entry(305, 4, "\xE6\xBD\xAE\xE6\xB1\x90\xE6\xB3\xA2"), entry(306, 4, "\xE5\xBC\x80\xE5\x9C\xBA", "GLOBAL")});
+        macroAt(301, 4, "BOSS 2"), macroAt(302, 4, "\xE8\x80\x81\xE4\xBA\x8C"), macroAt(303, 4, ""), macroAt(304, 0, ""),
+        macroAt(305, 4, "\xE6\xBD\xAE\xE6\xB1\x90\xE6\xB3\xA2"), macroAt(306, 4, "\xE5\xBC\x80\xE5\x9C\xBA", "GLOBAL")});
     QVERIFY(QMetaObject::invokeMethod(dialog, "showEveryPlace"));
 
     // 全部 folds each duty's entries under its heading, shut until opened, with 通用 open last
@@ -837,10 +368,10 @@ void DutyCommunityTests::communityDirectorySetsTheRangeAndGroupsTheList()
     // 全选 still takes the folded group's rows.
     QVERIFY(scene.click(QStringLiteral("dutyCommunitySelectAll")));
     QTRY_COMPARE(qmlList(dialog->property("checkedIds")).size(), 5);
-    QVERIFY(QMetaObject::invokeMethod(dialog, "foldAll"));
-    QTRY_COMPARE(drawn().size(), 4);
-    QVERIFY(QMetaObject::invokeMethod(dialog, "foldAll"));
-    QTRY_COMPARE(drawn().size(), 9);
+    for (const int shown : {4, 9}) {
+        QVERIFY(QMetaObject::invokeMethod(dialog, "foldAll"));
+        QTRY_COMPARE(drawn().size(), shown);
+    }
 
     // A region filter hides the other server's entry and the list says so.
     QVERIFY(QMetaObject::invokeMethod(dialog, "setFilter", Q_ARG(QVariant, QStringLiteral("region")),
@@ -881,9 +412,9 @@ void DutyCommunityTests::communityDirectorySetsTheRangeAndGroupsTheList()
     QVERIFY(QMetaObject::invokeMethod(dialog, "showEveryPlace"));
 
     // Folding a group leaves a long list where it was instead of back at the top.
-    QVariantList many{entry(400, 4, "BOSS 1")};
+    QVariantList many{macroAt(400, 4, "BOSS 1")};
     for (int number = 401; number <= 440; ++number)
-        many << entry(number, 4, "");
+        many << macroAt(number, 4, "");
     dialog->setProperty("publicRows", many);
     QTRY_COMPARE(drawn().size(), 43);
     auto *rows = scene.item(QStringLiteral("dutyCommunityRows"), true);

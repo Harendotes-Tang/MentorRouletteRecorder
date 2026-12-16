@@ -167,6 +167,26 @@ public sealed class CaptureIdentityCheckpointTests
         Assert.Equal(3, probe.Summary()["checkpoints"]!.AsArray().Count);
     }
 
+    /// <summary>
+    /// Review 2026-12-16. Past the cap on remembered connections a new connection reads as old as the trace. That can
+    /// only fail a login step, which counts connections opened after the step before it; the first step counts every
+    /// connection, and used to drop such a connection as well, naming nobody after a long round.
+    /// </summary>
+    [Fact]
+    public void AConnectionPastTheCapStillCountsForAStepThatCountsEveryConnection()
+    {
+        var probe = new CaptureIdentityProbe(Key);
+        for (var index = 0; index < CaptureIdentityProbe.MaxKnownConnections; index++)
+        {
+            probe.Observe(About(Stranger, SharedOpcode, 0x0102_0304_0506_0708), "churn-" + index, 0, index + 1);
+        }
+
+        Traffic(probe, CharacterA, CaptureIdentityProbe.FreshSamples, "zone-past-the-cap");
+
+        Assert.True((bool)probe.Checkpoint("character_a", 1)!["named"]!);
+        Assert.Equal(probe.ActorId(CharacterA), (string)probe.Summary()["checkpoints"]![0]!["id"]!);
+    }
+
     [Fact]
     public void TheCharacterSelectionScreen_IsNotACharacter()
     {

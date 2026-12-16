@@ -380,6 +380,20 @@ public sealed class SystemAdapterProvider : IAdapterProvider
     /// <summary>Shared instance.</summary>
     public static SystemAdapterProvider Instance { get; } = new();
 
+    private readonly Func<int?> _routedInterfaceIndex;
+
+    /// <summary>A provider that asks Windows' routing table.</summary>
+    public SystemAdapterProvider()
+        : this(RoutedInterfaceIndex)
+    {
+    }
+
+    /// <param name="routedInterfaceIndex">
+    /// The routing table's answer (<see cref="RoutedInterfaceIndex"/> in production): a test gives a fixed one, since the
+    /// real answer depends on the machine (review R4, L-B3).
+    /// </param>
+    internal SystemAdapterProvider(Func<int?> routedInterfaceIndex) => _routedInterfaceIndex = routedInterfaceIndex;
+
     /// <summary>
     /// Stands for "a host on the internet" in the route lookup: a documentation address
     /// (RFC 5737) is never a real host, so no route a program adds for particular servers
@@ -399,7 +413,7 @@ public sealed class SystemAdapterProvider : IAdapterProvider
     /// <inheritdoc />
     public IReadOnlyList<AdapterInfo> List()
     {
-        var routed = RoutedInterfaceIndex();
+        var routed = _routedInterfaceIndex();
         var results = new List<AdapterInfo>();
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
         {

@@ -14,6 +14,7 @@
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
+#include "SilentSpeechSupport.h"
 #include "TestCollectorGuard.h"
 #include "AppController.h"
 #include "ControlledWorkflowBackend.h"
@@ -74,7 +75,7 @@ bool load(mr::AppController &app)
     }, 3000);
 }
 
-int profileNumber(mr::AppController &app, int profileId, const char *field)
+int profileNumber(const mr::AppController &app, int profileId, const char *field)
 {
     return app.characterProfile(profileId).value(QLatin1String(field), -1).toInt();
 }
@@ -316,17 +317,17 @@ private Q_SLOTS:
         // the live run is filed under it.
         const int second = backend.addCharacterProfile(QStringLiteral("CN"), QStringLiteral("B"), 1000, 260, true);
         mr::AppController app(&backend, &settings, nullptr, nullptr, mr::TtsService::EngineMode::Mock);
-        const auto *engine = app.tts()->findChild<QTextToSpeech *>();
-        if (!engine || !app.tts()->isAvailable())
-            QSKIP("Qt's mock speech engine plugin is not installed.");
+        MR_REQUIRE_SILENT_SPEECH(app.tts());
         QVERIFY(load(app));
         QSignalSpy spoke(app.tts(), &mr::TtsService::spoke);
+        // The Collector stores the finished run under the current character before it says so,
+        // so the run's own regional read already counts it: 260 + 1 of 1000.
         backend.emitRunFinished(QStringLiteral("COMPLETED"));
         QTRY_COMPARE(spoke.size(), 1);
         QCOMPARE(spoke.at(0).at(0).toString(), QStringLiteral("completed"));
         const QString line = spoke.at(0).at(1).toString();
-        QVERIFY2(line.contains(QStringLiteral("260")) && line.contains(QStringLiteral("740")), qPrintable(line));
-        QCOMPARE(profileNumber(app, second, "achievement_progress"), 260);
+        QVERIFY2(line.contains(QStringLiteral("261")) && line.contains(QStringLiteral("739")), qPrintable(line));
+        QTRY_COMPARE(profileNumber(app, second, "achievement_progress"), 261);
 
         // A run that belongs to no character counts in nobody's progress.
         QJsonObject run = cnRun(QStringLiteral("55555555-5555-4555-8555-555555555555"));

@@ -20,12 +20,7 @@ internal static class Junction
     public static void Create(string link, string target)
     {
         FileSystemLinks.Mklink("/J", link, target);
-        var waited = Stopwatch.StartNew();
-        while (!IsJunction(link))
-        {
-            Assert.True(waited.Elapsed < FileSystemLinks.Patience, "mklink /J must create the junction");
-            Thread.Sleep(10);
-        }
+        Poll.Until(() => IsJunction(link), "mklink /J must create the junction", FileSystemLinks.Patience);
     }
 
     private static bool IsJunction(string link) =>

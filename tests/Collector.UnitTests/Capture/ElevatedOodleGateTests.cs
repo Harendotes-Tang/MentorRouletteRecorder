@@ -4,18 +4,22 @@ using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Protocol.Profiles;
 
 namespace MentorRecorder.Collector.UnitTests;
 
 /// <summary>
 /// Review 2026-12-14, item 2 (docs/privacy-boundary.md section 4.3). Elevated, the Collector maps a game executable
-/// into itself only when a VERIFIED signature profile shipped with this version records its exact SHA-256 and size,
-/// and then only a copy of it in a folder ordinary programs cannot write, with Machina's own copy landing there too; it
-/// never loads a user-supplied Oodle library. Not elevated, nothing is read, copied or refused.
+/// into itself only when a signature profile shipped with this version, CANDIDATE or VERIFIED, records its exact SHA-256
+/// and size, and then only a copy of it in a folder ordinary programs cannot write, with Machina's own copy landing
+/// there too; it never loads a user-supplied Oodle library. Not elevated, nothing is read, copied or refused.
 ///
 /// The tests are not elevated themselves: the protected folder's trusted owners are this test user here, where the
-/// installation trusts administrators and the system.
+/// installation trusts administrators and the system. An accepted start points this process's <c>TMP</c>/<c>TEMP</c>
+/// into the protected folder while Machina initializes, so the class runs alone: a test running beside it once made its
+/// database there, and lost it when this class removed its folder.
 /// </summary>
+[Collection(ConsoleOutputCollection.Name)]
 public sealed class ElevatedOodleGateTests : IDisposable
 {
     private const string Build = "2026.08.05.0000.0000";
@@ -35,6 +39,32 @@ public sealed class ElevatedOodleGateTests : IDisposable
         return new ElevatedOodleArea.Policy(Install,
             new[] { user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
                 new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null) }, user);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16, M24: what counts as elevated here is the elevated half of a split token, for the gate and the
+    /// startup clean-ups alike. With UAC off, or for the built-in Administrator, every program of the user holds the
+    /// same full token (TokenElevationTypeDefault) and is in the administrators' role, yet there is no ordinary program
+    /// below the Collector for the gate to keep out. A token whose elevation type cannot be read counts as elevated when
+    /// it is an administrator's (CR S2): those safeguards fail closed, not open.
+    /// </summary>
+    [Fact]
+    public void OnlyTheElevatedHalfOfASplitTokenCountsAsElevated()
+    {
+        foreach (var administrator in new[] { true, false })
+        {
+            Assert.True(WindowsNpcapEnvironment.IsSplitTokenElevation(
+                WindowsNpcapEnvironment.TokenElevation.Full, () => administrator));
+            Assert.False(WindowsNpcapEnvironment.IsSplitTokenElevation(
+                WindowsNpcapEnvironment.TokenElevation.Default, () => administrator));
+            Assert.False(WindowsNpcapEnvironment.IsSplitTokenElevation(
+                WindowsNpcapEnvironment.TokenElevation.Limited, () => administrator));
+        }
+
+        Assert.True(WindowsNpcapEnvironment.IsSplitTokenElevation(null, () => true));
+        Assert.False(WindowsNpcapEnvironment.IsSplitTokenElevation(null, () => false));
+        // A process outside the administrators' role never holds the elevated half of anything.
+        Assert.True(WindowsNpcapEnvironment.Instance.IsElevated || !WindowsNpcapEnvironment.SplitTokenElevated);
     }
 
     [Fact]
@@ -57,8 +87,14 @@ public sealed class ElevatedOodleGateTests : IDisposable
         Assert.False(Directory.Exists(Protected));
     }
 
+    /// <summary>
+    /// Review 2026-12-16, H2: what the gate asks is whether this is the game's own executable, and a CANDIDATE profile
+    /// records the hash of the real file just as a VERIFIED one does, from the same folder only administrators may
+    /// write. Whether its signatures are right is the signature runtime's question (exact RVAs, the crash marker); the
+    /// current CN client had only a CANDIDATE profile, so an elevated player could not start at all.
+    /// </summary>
     [Fact]
-    public void ElevatedAcceptsOnlyAnExecutableAShippedVerifiedProfileRecordsAndHandsOnAProtectedCopy()
+    public void ElevatedAcceptsOnlyAnExecutableAShippedProfileRecordsAndHandsOnAProtectedCopy()
     {
         var executable = Executable(Game);
         var signatures = _root.Combine(OodleSignatureProfile.DirectoryName);
@@ -72,12 +108,8 @@ public sealed class ElevatedOodleGateTests : IDisposable
             line.Contains("oodle_elevated_refused", StringComparison.Ordinal) &&
             line.Contains(ElevatedOodleGate.UnrecognisedExecutable, StringComparison.Ordinal));
 
-        // A CANDIDATE profile for this very file is not evidence enough.
+        // A CANDIDATE profile for this very file names it as surely as a VERIFIED one.
         OodleSignatureTestFiles.WriteFor(signatures, "cn.candidate", Build, executable);
-        Assert.True(ElevatedOodleGate.RefusedExecutable(Assert.Throws<CollectorException>(() => Enter(executable, logger))));
-
-        OodleSignatureTestFiles.WriteFor(signatures, "cn.verified", Build, executable,
-            status: OodleSignatureProfile.VerifiedStatus);
         string copy;
         using (var gate = Enter(executable, logger))
         {
@@ -92,6 +124,20 @@ public sealed class ElevatedOodleGateTests : IDisposable
 
         File.OpenWrite(executable).Dispose();
         Assert.False(File.Exists(copy));
+    }
+
+    /// <summary>Review 2026-12-16, H2, on the profiles this version ships: every client one of them records is let in.</summary>
+    [Fact]
+    public void EveryClientAShippedProfileRecordsIsRecognised()
+    {
+        var directory = OodleSignatureProfile.DirectoryUnder(ProfileCatalog.FindDefaultRoot());
+        var shipped = Directory.EnumerateFiles(directory!, "*.json")
+            .Select(file => OodleSignatureProfile.TryLoad(file, out _)!)
+            .ToArray();
+
+        Assert.NotEmpty(shipped);
+        Assert.All(shipped, profile => Assert.Equal(profile.ExeSha256,
+            OodleSignatureProfile.FindRecordedExecutable(directory, profile.ExeSha256, profile.ExeSize)?.ExeSha256));
     }
 
     [Fact]
@@ -147,6 +193,67 @@ public sealed class ElevatedOodleGateTests : IDisposable
             CollectorTexts.CaptureOodleElevatedExecutableUnrecognised(),
             new CaptureValidationFailure(CaptureFailureCategory.ElevatedExecutableUnrecognised,
                 CaptureValidationStage.Starting, DateTimeOffset.UnixEpoch).Advice);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16 (gate refusal reasons): a game file another program holds open for writing - a patcher at
+    /// work - is not an unknown file, and "update to a version that knows it" would send the player the wrong way. A
+    /// shipped profile records it, so nothing else stands in the way: the start says the file cannot be read just now,
+    /// and once the writer lets go the same start goes through.
+    /// </summary>
+    [Fact]
+    public void AGameFileHeldOpenForWritingCannotBeReadJustNowRatherThanBeingUnknown()
+    {
+        var executable = Executable(Game);
+        WriteVerified(executable, Build);
+        using var logger = NewLogger();
+
+        CollectorException error;
+        using (new FileStream(executable, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            error = Assert.Throws<CollectorException>(() => Enter(executable, logger));
+        }
+
+        Assert.Equal(ErrorCodes.Internal, error.Code);
+        Assert.Equal(CollectorTexts.CaptureOodleElevatedExecutableUnreadable(), error.Text);
+        Assert.True(ElevatedOodleGate.CouldNotReadExecutable(error));
+        Assert.False(ElevatedOodleGate.RefusedExecutable(error));
+        Assert.False(ElevatedOodleGate.RefusedFolder(error));
+        Assert.Contains(File.ReadAllLines(logger.CurrentPath), line =>
+            line.Contains("oodle_elevated_refused", StringComparison.Ordinal) &&
+            line.Contains(ElevatedOodleGate.UnreadableExecutable, StringComparison.Ordinal));
+        Assert.Equal(
+            CollectorTexts.CaptureOodleElevatedExecutableUnreadable(),
+            new CaptureValidationFailure(CaptureFailureCategory.ElevatedExecutableUnreadable,
+                CaptureValidationStage.Starting, DateTimeOffset.UnixEpoch).Advice);
+
+        using (Enter(executable, logger))
+        {
+        }
+    }
+
+    /// <summary>
+    /// Review 2026-12-16 (gate refusal reasons): two elevated starts at once copy the game into the same protected file.
+    /// The second finds the first one's copy in use - busy, not a folder an ordinary program has changed - and leaves
+    /// that copy as it was.
+    /// </summary>
+    [Fact]
+    public void ASecondStartWhileTheFirstHoldsTheCopyIsBusyRatherThanAnUntrustedFolder()
+    {
+        var executable = Executable(Game);
+        WriteVerified(executable, Build);
+        var area = Area();
+        using var first = ElevatedOodleGate.Enter(Options(executable), elevated: true, _root.Path,
+            RotatingFileLogger.Disabled, area);
+        var copy = first.Effective(Options(executable)).GameExecutablePath!;
+
+        var error = Assert.Throws<CollectorException>(() =>
+            ElevatedOodleGate.Enter(Options(executable), elevated: true, _root.Path, RotatingFileLogger.Disabled, area));
+
+        Assert.Equal(CollectorTexts.CaptureOodleElevatedExecutableUnreadable(), error.Text);
+        Assert.True(ElevatedOodleGate.CouldNotReadExecutable(error));
+        Assert.False(ElevatedOodleGate.RefusedFolder(error));
+        Assert.Equal(Game, File.ReadAllBytes(copy));
     }
 
     /// <summary>

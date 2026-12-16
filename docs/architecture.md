@@ -398,7 +398,9 @@ payload: <LiveEvent>}`。
 `PreviewRunImport`、`CommitRunImport`、`ExportCsv`、`ExportJson`、`BackupDatabase`、`ExportDiagnosticsReport`、
 `ExportCandidateEvidence` 与 `DutyCommunity`（`MessageDispatcher.AsynchronousMessageTypes`）按延迟应答处理，
 各自完成后再写回，以免排在其后的状态查询被阻塞。`DutyCommunity` 的本地动作（列出、保存、安装、应用来源更新、投稿前的检查等）
-没有网络等待，在读循环上同步完成后即写回，只有联网的动作在等待网络期间离开读循环。
+虽没有网络等待，也读写数据库，因此整个请求都交给线程池执行；`SynthesizeSpeech` 与 `CheckUpdateNow` 在读循环上只检查
+请求内容（`CheckUpdateNow` 另按收到的顺序加入或发起那一次检查），读取语音设置、写入检查结果与读取状态都在离开读循环之后，
+长时间持有写连接锁的工作不会借它们拖住同一连接上的状态轮询（2026-12-16 评审 M4）。
 另有三种只在特定形态下延后（`MessageDispatcher.ShouldDefer`）：
 `QueryHistorySelection` 只有建立选择集（冻结）的请求延后，翻页与 `release` 仍按收到的顺序在读循环上应答；
 `BatchMutateRuns` 与 `PreviewRunRegionMigration` 只有指明暂存选择集（`selection_id`）时延后，直接列出 `runs` 的请求有
@@ -424,6 +426,9 @@ payload: <LiveEvent>}`。
 由请求驱动、在持有管线锁期间写库的步骤同样登记为实时写入：状态机的每一步（`ApplyAndPublish`，不论由抓包线程施加，
 还是由请求处理施加，例如确认校准或导入共享校准码之后重放校准卡片等待期间的报文、换用档案、结束已撤下档案的记录），
 确认校准本身（会话行的更新与重放），开始抓包时载入角色识别密钥，以及停止抓包时结束进行中的记录并写出候选观察记录。
+不止这些：任何线程持有管线锁期间等待写连接锁，都登记为实时写入（`SqliteDatabase.AnnounceWaitsUnder`），
+例如保存采集设置、接受排队推断、拒绝或丢弃校准、导入校准码，以及共享校准后台任务的绑定与撤回。抓包线程排在管线锁上时
+无人知道它在等待，持锁者若不登记，长时间的工作就不会让步（2026-12-16 评审 M5）。只等待片刻的读循环只读请求仍按 1 秒上限。
 长时间的数据库工作因此也为它们让步；登记的等待从不受上述 1 秒上限约束，已推进状态机的一步不会中途被拒绝。
 开始抓包时写入的采集会话行不在管线锁内、不登记，长时间的工作进行时开始抓包仍在这一行上等待它结束，
 只有其后的角色识别密钥载入会让它让步。

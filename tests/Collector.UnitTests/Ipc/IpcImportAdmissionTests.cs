@@ -95,9 +95,10 @@ public sealed class IpcImportAdmissionTests
         worker.Start();
         try
         {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            while ((worker.ThreadState & ThreadState.WaitSleepJoin) == 0 && !completion.Task.IsCompleted)
-                await Task.Delay(10, deadline.Token);
+            // The commit is waiting for the database itself before it is cancelled - not merely blocked somewhere, such as
+            // the worker in GetResult while the commit has not even started (review R4, M3).
+            await Poll.UntilAsync(() => host.Database.GateWaiters > 0 || completion.Task.IsCompleted,
+                "the commit never waited for the database");
             Assert.False(completion.Task.IsCompleted);
             await cancellation.CancelAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(

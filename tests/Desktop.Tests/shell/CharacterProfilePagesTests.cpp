@@ -141,6 +141,21 @@ struct Pages {
     }
 };
 
+/// In 设置 › 成就, a character nothing belongs to goes at the second press.
+void deleteACharacterNothingBelongsTo(Pages &pages)
+{
+    const int empty = pages.backend.addCharacterProfile(QStringLiteral("CN"), QString::fromUtf8("空号"), 2000, 0, false);
+    pages.app->refreshDashboard();
+    QTRY_COMPARE(pages.app->characterProfilesForRegion(QStringLiteral("CN")).size(), 3);
+    QVERIFY(Pages::pick(pages.shown(QStringLiteral("achievementCharacterSelector")), empty));
+    QTRY_COMPARE(pages.app->baselineProfileId(), empty);
+    QTRY_VERIFY(!pages.shown(QStringLiteral("characterErrorText")));
+    QVERIFY(pages.click(QStringLiteral("deleteCharacterButton")));
+    QVERIFY(pages.click(QStringLiteral("deleteCharacterButton")));
+    QTRY_COMPARE(pages.app->characterProfilesForRegion(QStringLiteral("CN")).size(), 2);
+    QVERIFY(pages.profile(empty).isEmpty());
+}
+
 class CharacterProfilePagesTests : public QObject
 {
     Q_OBJECT
@@ -206,6 +221,8 @@ private Q_SLOTS:
         auto *overlap = pages.shown(QStringLiteral("historyRegionMigrationOverlap"));
         auto *reason = pages.shown(QStringLiteral("historyRegionMigrationReason"));
         QVERIFY(overlap && reason);
+        // The field stops at the Collector's limit, which the C++ side holds (review 2026-12-16 B).
+        QCOMPARE(reason->property("maximumLength").toInt(), mr::RunFormValidator::kMaxReasonLength);
         QVERIFY(reason->setProperty("text", QStringLiteral("迁移验证")));
         // The field takes a figure as long as a starting count can be (up to 999999); the
         // preview's own bound, not the field, refuses one that is too large.
@@ -466,17 +483,7 @@ private Q_SLOTS:
         QTRY_VERIFY(pages.shown(QStringLiteral("characterErrorText")));
         QCOMPARE(pages.app->characterProfilesForRegion(QStringLiteral("CN")).size(), 2);
 
-        // A character nothing belongs to goes at the second press.
-        const int empty = pages.backend.addCharacterProfile(QStringLiteral("CN"), QString::fromUtf8("空号"), 2000, 0, false);
-        pages.app->refreshDashboard();
-        QTRY_COMPARE(pages.app->characterProfilesForRegion(QStringLiteral("CN")).size(), 3);
-        QVERIFY(Pages::pick(pages.shown(QStringLiteral("achievementCharacterSelector")), empty));
-        QTRY_COMPARE(pages.app->baselineProfileId(), empty);
-        QTRY_VERIFY(!pages.shown(QStringLiteral("characterErrorText")));
-        QVERIFY(pages.click(QStringLiteral("deleteCharacterButton")));
-        QVERIFY(pages.click(QStringLiteral("deleteCharacterButton")));
-        QTRY_COMPARE(pages.app->characterProfilesForRegion(QStringLiteral("CN")).size(), 2);
-        QVERIFY(pages.profile(empty).isEmpty());
+        deleteACharacterNothingBelongsTo(pages);
     }
 
     void sameProfileNumberInAnotherDatabaseOwnsNeitherDraftNorDeleteConfirmation()
@@ -683,7 +690,8 @@ private Q_SLOTS:
         QVERIFY(dialog);
         QTRY_VERIFY(dialog->property("opened").toBool());
         QVERIFY(!pages.app->historyCheckAllLoading());
-        QTest::qWait(600);
+        // Three times the reply's delay, so a late answer is still seen (review R5 L6).
+        QTest::qWait(1200);
         QCOMPARE(pages.app->checkedHistoryRunCount(), 1);
         QCOMPARE(dialog->property("checkedCount").toInt(), 1);
     }

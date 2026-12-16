@@ -18,6 +18,9 @@ import MentorRecorder 1.0
 QtObject {
     id: chain
 
+    /// The hero card's copy: a sentence of the recording controller's is shown in its words.
+    property CaptureHeroCopy copy: null
+
     readonly property var capture: Runtime.app.captureStatus
     readonly property var npcap: Runtime.app.npcapInfo
     readonly property var profile: Runtime.app.protocolProfile
@@ -319,8 +322,10 @@ QtObject {
         }
         if (chain.recovering)
             return [Runtime.app.captureHealthText || Runtime.app.recording.message, "wait"]
+        // Cleaned as on the card above it: no pointer to this very page, no 「（代码 ERR_…）」
+        // (review 2026-12-16).
         if (chain.recoveryBlocked)
-            return [Runtime.app.recording.message, "bad"]
+            return [chain.copy ? chain.copy.blockedText() : Runtime.app.recording.message, "bad"]
         if (chain.silent)
             return [qsTr("暂时读不到游戏数据 · 请查看上方说明"), "bad"]
         if (chain.calibrating) {

@@ -66,11 +66,18 @@ Card {
 
     Item {
         id: header
+        objectName: "evidenceStepHeader"
         Layout.fillWidth: true
         implicitHeight: headerRow.implicitHeight + 24
         Accessible.role: step.done ? Accessible.Button : Accessible.StaticText
         Accessible.name: step.number + ". " + step.title
         Accessible.description: step.summary
+        // A done step reopens from the keyboard too (review 2026-12-16).
+        activeFocusOnTab: step.done
+        Accessible.onPressAction: if (step.done) step.toggleRequested()
+        Keys.onSpacePressed: if (step.done) step.toggleRequested()
+        Keys.onReturnPressed: if (step.done) step.toggleRequested()
+        Keys.onEnterPressed: if (step.done) step.toggleRequested()
 
         Rectangle {
             anchors.fill: parent
@@ -78,6 +85,14 @@ Card {
             color: Theme.fill
             opacity: step.done && headerHover.hovered ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.motionFast } }
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: step.radius
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.accent
+            visible: header.activeFocus
         }
         HoverHandler { id: headerHover; enabled: step.done }
         TapHandler {

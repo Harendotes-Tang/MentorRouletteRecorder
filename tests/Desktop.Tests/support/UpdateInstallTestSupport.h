@@ -65,9 +65,10 @@ public:
     /// What StartUpdateDownload answers with; also becomes `update`.
     QJsonObject startAnswer;
     QJsonObject cancelAnswer;
-    /// Refuse StartUpdateDownload with this code (a Collector that does not
-    /// know the message answers ERR_BAD_REQUEST).
+    /// Refuse StartUpdateDownload with this code and message_ref (a Collector that does
+    /// not know the message answers ERR_BAD_REQUEST with ipc.unknown_message_type).
     QString refuseStart;
+    QJsonObject refuseStartRef;
     QJsonObject currentRun{{QStringLiteral("state"), QStringLiteral("IDLE")},
                            {QStringLiteral("run"), QJsonValue::Null},
                            {QStringLiteral("elapsed_ms"), QJsonValue::Null}};
@@ -137,6 +138,7 @@ public:
         }
         bool ok = true;
         QString code;
+        QJsonObject ref;
         QJsonObject answer;
         if (type == QLatin1String("GetStatus")) {
             ++statusReads;
@@ -165,6 +167,7 @@ public:
             if (!refuseStart.isEmpty()) {
                 ok = false;
                 code = refuseStart;
+                ref = refuseStartRef;
             } else {
                 if (!startAnswer.isEmpty())
                     update = startAnswer;
@@ -176,11 +179,11 @@ public:
                 update = cancelAnswer;
             answer = {{QStringLiteral("update"), update}};
         }
-        QTimer::singleShot(0, reply, [reply, ok, code, answer] {
+        QTimer::singleShot(0, reply, [reply, ok, code, answer, ref] {
             if (ok)
                 reply->succeed(answer);
             else
-                reply->fail(code, QString::fromUtf8("当前采集器不支持该消息。"));
+                reply->fail(code, QString::fromUtf8("当前采集器不支持该消息。"), {}, ref);
         });
         return reply;
     }

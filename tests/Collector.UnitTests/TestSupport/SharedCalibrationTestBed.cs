@@ -278,9 +278,10 @@ internal sealed class SharedCalibrationTestBed : IDisposable
     /// <param name="Conflicting">True to mark it as disagreeing with another code of the same build.</param>
     /// <param name="Submitters">Distinct accounts the index says submitted it.</param>
     /// <param name="ShapePrior">The index's shape prior for it; null leaves the key out.</param>
+    /// <param name="TemplateSha12">The index's <c>template_sha12</c> for it; null leaves the key out, as an older index does.</param>
     internal sealed record Listing(
         SharedCode Code, bool Revoked = false, bool Conflicting = false, int Submitters = 1, bool? ShapePrior = null,
-        bool Quarantined = false, int QuarantineEpoch = 0);
+        bool Quarantined = false, int QuarantineEpoch = 0, string? TemplateSha12 = null);
 
     /// <summary>Serves an index listing the codes, and the codes, from the first source.</summary>
     public void Publish(params SharedCode[] codes) => Serve(codes.Select(code => new Listing(code)).ToArray());
@@ -302,6 +303,11 @@ internal sealed class SharedCalibrationTestBed : IDisposable
                 conflicting: listing.Conflicting, shapePrior: listing.ShapePrior);
                 entry["quarantined"] = listing.Quarantined;
                 entry["quarantine_epoch"] = listing.QuarantineEpoch;
+                if (listing.TemplateSha12 is { } template)
+                {
+                    entry["template_sha12"] = template;
+                }
+
                 return (JsonNode)entry;
             })
             .ToArray();

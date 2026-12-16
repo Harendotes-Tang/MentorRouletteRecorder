@@ -27,6 +27,7 @@
 #include "SpeechPlayer.h"
 
 #include <QLoggingCategory>
+#include <QScopedValueRollback>
 #include <QTextToSpeech>
 
 #include <utility>
@@ -306,6 +307,10 @@ void TtsService::fallBackToLocal(const QString &code)
     if (!m_current)
         return;
     const Utterance utterance = *m_current;
+    // Reported below, once: the sentence goes on with the local voice, and whatever
+    // ends it later - another 测试 above all - is not that test's outcome, nor the
+    // next one's (review 2026-12-16 M10).
+    m_current->reportsTest = false;
     qCInfo(lcTtsOnline) << "speaking locally instead:" << code;
     noteFallback(code);
     if (utterance.reportsTest && m_speech)
@@ -319,7 +324,12 @@ void TtsService::fallBackToLocal(const QString &code)
         return;
     }
     m_localTimer.start(localSpeechBudgetMs(utterance.text));
-    m_engine->say(utterance.text);
+    // say() drops whatever the engine still held: nothing of it is waiting any more.
+    m_localWaiting.clear();
+    {
+        const QScopedValueRollback feeding(m_feedingEngine, true);
+        m_engine->say(utterance.text);
+    }
     m_engineHoldsOnlyTest = utterance.test;
     noteLocalEngineState(static_cast<int>(m_engine->state()));
 }

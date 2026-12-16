@@ -102,7 +102,7 @@ bool hasWarning(const QVariantMap &row, const QString &part)
 }
 
 /** @brief 把文字框画成实心浅色字块（最不利于底色取样的情形），并返回对应 TSV 单词。 */
-QByteArray inked(QImage &image, const QRect &box, const QString &text, int block, int position = 1)
+QByteArray inked(QImage &image, QRect box, const QString &text, int block, int position = 1)
 {
     QPainter painter(&image);
     painter.fillRect(box, QColor(225, 232, 224));
@@ -110,7 +110,7 @@ QByteArray inked(QImage &image, const QRect &box, const QString &text, int block
 }
 
 /** @brief 网页删除按钮：两条白色细对角线，与样例截图一样只有笔画中心是纯白。 */
-void paintDeleteMark(QImage &image, const QRect &box, double pen = 1.6)
+void paintDeleteMark(QImage &image, QRect box, double pen = 1.6)
 {
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
@@ -120,7 +120,7 @@ void paintDeleteMark(QImage &image, const QRect &box, double pen = 1.6)
 }
 
 /** @brief 副本类型图标：彩色方块中间带深色图案，与网页上的蓝、青、红色图标同类。 */
-void paintTypeIcon(QImage &image, const QRect &box, const QColor &colour)
+void paintTypeIcon(QImage &image, QRect box, const QColor &colour)
 {
     QPainter painter(&image);
     painter.fillRect(box, colour);
@@ -400,8 +400,9 @@ void ScreenshotImportParserTests::localTemplateMatchRemainsReviewable()
 {
     // Public builds exercise local template fallback with a synthetic glyph;
     // personal classifier builds reuse the corresponding existing icon resource.
-    if (!QFile::exists(QStringLiteral(":/resources/icons/manifest.json")))
-        QSKIP("The host test target must link the existing mr_icons resource.");
+    // MentorRecorderDesktopLib always embeds the icons; without them this is a linking regression.
+    QVERIFY2(QFile::exists(QStringLiteral(":/resources/icons/manifest.json")),
+             "The host test target must link the existing mr_icons resource.");
     const LocalJobIcons localIcons;
     QVERIFY(localIcons.isValid());
     const QImage icon = templateIcon19();
@@ -452,8 +453,9 @@ void ScreenshotImportParserTests::differentGoldArtworkRemainsUnknown()
 
 void ScreenshotImportParserTests::jobTemplatesExcludeBaseCraftingAndLimitedJobs()
 {
-    if (!QFile::exists(QStringLiteral(":/resources/icons/manifest.json")))
-        QSKIP("The host test target must link the existing mr_icons resource.");
+    // MentorRecorderDesktopLib always embeds the icons; without them this is a linking regression.
+    QVERIFY2(QFile::exists(QStringLiteral(":/resources/icons/manifest.json")),
+             "The host test target must link the existing mr_icons resource.");
     const LocalJobIcons localIcons;
     QVERIFY(localIcons.isValid());
     QImage icon(56, 56, QImage::Format_ARGB32);
@@ -868,8 +870,9 @@ void ScreenshotImportParserTests::webRowJobIconLeftOfLevelIsMatched()
 {
     // 金色职业图标位于行左端、等级左侧；圆角抗锯齿边缘的浅色像素不能并入图标。
     QFETCH(int, width);
-    if (!QFile::exists(QStringLiteral(":/resources/icons/manifest.json")))
-        QSKIP("The host test target must link the existing mr_icons resource.");
+    // MentorRecorderDesktopLib always embeds the icons; without them this is a linking regression.
+    QVERIFY2(QFile::exists(QStringLiteral(":/resources/icons/manifest.json")),
+             "The host test target must link the existing mr_icons resource.");
     const LocalJobIcons localIcons;
     QVERIFY(localIcons.isValid());
     const QImage icon = templateIcon19();
@@ -1179,11 +1182,23 @@ void ScreenshotImportParserTests::mobileBodyLineStartingWithLevelAndDateIsNotAWe
         + word(3, 150, 165, 260, 20, QStringLiteral("合成心得第二行"))
         + word(4, 380, 200, 190, 15, QStringLiteral("2026-10-01 12:34:56"));
     QVERIFY(mr::ScreenshotImportParser::rowFields(image, tsv).isEmpty());
-    // 卡片标题不被并入一条「Lv.70」单行记录；正文以 Lv 开头时另起一张卡片是手机解析原有的行为。
+    // 卡片标题不被并入一条「Lv.70」单行记录；远离卡片上沿的这一行也不另起一张假卡片，
+    // 正文和时间仍归原卡片。
     const QVariantList rows = mr::ScreenshotImportParser::parse(image, tsv, {});
-    QVERIFY(!rows.isEmpty());
-    QCOMPARE(rows[0].toMap().value(QStringLiteral("duty_level")).toInt(), 50);
-    QCOMPARE(rows[0].toMap().value(QStringLiteral("duty_name")).toString(), QStringLiteral("合成副本"));
+    QCOMPARE(rows.size(), 1);
+    const QVariantMap row = rows[0].toMap();
+    QCOMPARE(row.value(QStringLiteral("duty_level")).toInt(), 50);
+    QCOMPARE(row.value(QStringLiteral("duty_name")).toString(), QStringLiteral("合成副本"));
+    QCOMPARE(row.value(QStringLiteral("reflection_text")).toString(), QStringLiteral("Lv.70打完2024-09-01\n合成心得第二行"));
+    QCOMPARE(row.value(QStringLiteral("source_recorded_at")).toString(), QStringLiteral("2026-10-01 12:34:56"));
+
+    // 两张卡片的底色相连、中间看不到边框时，前一张卡片页脚时间之下的标题仍另起一张卡片。
+    const QVariantList joined = mr::ScreenshotImportParser::parse(
+        cardScreenshot(430), ocrTsvHeader() + card(100) + card(300, 10, QStringLiteral("2026-10-01 12:30:00")), {});
+    QCOMPARE(joined.size(), 2);
+    QCOMPARE(joined[0].toMap().value(QStringLiteral("source_recorded_at")).toString(), QStringLiteral("2026-10-01 12:34:56"));
+    QCOMPARE(joined[1].toMap().value(QStringLiteral("duty_name")).toString(), QStringLiteral("合成副本"));
+    QCOMPARE(joined[1].toMap().value(QStringLiteral("source_recorded_at")).toString(), QStringLiteral("2026-10-01 12:30:00"));
 }
 
 void ScreenshotImportParserTests::mobileWatermarkLookingLikeALevelIsNotText()

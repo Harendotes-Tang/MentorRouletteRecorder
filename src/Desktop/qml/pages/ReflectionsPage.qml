@@ -100,15 +100,9 @@ ColumnLayout {
         return ""
     }
     function dateLabel(run) {
-        const played = Runtime.fmt.playedAtUtc(run)
-        if (played)
-            return Runtime.fmt.localDateTime(played)
-        const source = run.import_metadata || ({})
-        if (source.source_recorded_at_utc)
-            return qsTr("原站记录时间：%1").arg(Runtime.fmt.localDateTime(source.source_recorded_at_utc))
-        if (source.source_recorded_at)
-            return qsTr("原站记录时间：%1").arg(source.source_recorded_at)
-        return qsTr("游玩时间未知")
+        const time = Runtime.fmt.runTime(run, true)
+        if (!time.text) return qsTr("游玩时间未知")
+        return time.source ? qsTr("原站记录时间：%1").arg(time.text) : time.text
     }
     function syncFilters() {
         if (!controller || page.applying) return

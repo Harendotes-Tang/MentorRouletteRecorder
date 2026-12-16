@@ -1173,6 +1173,9 @@ Window { visible: true; width: 1180; height: 1000
                                                        {QStringLiteral("mood"), QStringLiteral("unknown")}}},
             {QStringLiteral("import_metadata"), QVariantMap{{QStringLiteral("source_recorded_at"), QStringLiteral("2026-10-08 18:44:29")}}}};
         scene.context()->setContextProperty(QStringLiteral("ShareRun"), run);
+        // The card prints the day in the 显示时区 (audit 2026-11-26, I4-2).
+        const auto displayToday = [] { return QDateTime::currentDateTimeUtc().toTimeZone(mr::DisplayTimeZone::current()).date(); };
+        const QDate createdOn = displayToday();
         QVERIFY2(scene.create(R"(import QtQuick
 import MentorRecorder
 Window {
@@ -1197,7 +1200,14 @@ Window {
         QCOMPARE(findVisualItem(card, QStringLiteral("reflectionShareEyebrow"))->property("text").toString(), QStringLiteral("导随记录"));
         auto *date = findVisualItem(card, QStringLiteral("reflectionShareExportDate"));
         QVERIFY(date);
-        QCOMPARE(date->property("text").toString(), QStringLiteral("导出于 ") + QDate::currentDate().toString(QStringLiteral("yyyy.MM.dd")));
+        // The day it was read: the day just before the card was made or saved, or the day just after -
+        // the same day unless the test crossed midnight; never a day earlier (review R5 L8, CR DB11).
+        const auto exportedOn = [date, displayToday](QDate before) {
+            const QString text = date->property("text").toString();
+            const auto stamp = [](QDate day) { return QStringLiteral("导出于 ") + day.toString(QStringLiteral("yyyy.MM.dd")); };
+            return text == stamp(before) || text == stamp(displayToday());
+        };
+        QVERIFY2(exportedOn(createdOn), qPrintable(date->property("text").toString()));
         QCOMPARE(findVisualItem(card, QStringLiteral("reflectionShareResultText"))->property("text").toString(),
                  QStringLiteral("白魔法师 · ") + scene.formatters.resultLabel(result));
         QVERIFY(findVisualItem(card, QStringLiteral("reflectionShareTimeText"))->property("text").toString()
@@ -1207,9 +1217,10 @@ Window {
         const QString withBrand = output.filePath(QStringLiteral("brand.png"));
         // 模拟用户在跨午夜前打开了预览；实际抓图不能沿用过期日期。
         card->setProperty("exportDate", QStringLiteral("2001.01.01"));
+        const QDate savedOn = displayToday();
         controller.saveTo(card, withBrand);
         QTRY_COMPARE(saved.count(), 1);
-        QCOMPARE(date->property("text").toString(), QStringLiteral("导出于 ") + QDate::currentDate().toString(QStringLiteral("yyyy.MM.dd")));
+        QVERIFY2(exportedOn(savedOn), qPrintable(date->property("text").toString()));
         const QImage first(withBrand);
         QVERIFY(!first.isNull());
         const qreal ratio = window->effectiveDevicePixelRatio();

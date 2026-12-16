@@ -20,6 +20,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -80,7 +81,7 @@ public:
         if (messageType == QLatin1String("BackupDatabase")) {
             ++backups;
             pendingBackup = new mr::BackendReply(QStringLiteral("backup-pending"), messageType, this);
-            return pendingBackup;
+            return pendingBackup.data();
         }
         if (messageType.startsWith(QLatin1String("Export")))
             exports.insert(messageType, payload);
@@ -249,6 +250,33 @@ private Q_SLOTS:
         QCOMPARE(opened.urls, QList<QUrl>{QUrl::fromLocalFile(QDir::cleanPath(dataDirectory))});
     }
 
+    // A folder the shell does not open is not reported as opened (review 2026-12-16, 4.2): the
+    // toast names the folder to open by hand. The handler's missing slot is a refusal of the URL.
+    void aFolderTheShellDoesNotOpenIsNotReportedOpened()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dataDirectory = QDir(root.path()).filePath(QStringLiteral("collector-data"));
+        QVERIFY(QDir().mkpath(QDir(dataDirectory).filePath(QStringLiteral("logs"))));
+        const mrtest::ScopedEnvironmentVariable dataEnvironment("MR_DATA_DIR", dataDirectory.toUtf8());
+        OpenedFolders refusing;
+        QDesktopServices::setUrlHandler(QStringLiteral("file"), &refusing, "noSuchSlot");
+        const auto restore = qScopeGuard([] { QDesktopServices::unsetUrlHandler(QStringLiteral("file")); });
+        mr::ExportController controller;
+        QSignalSpy toast(&controller, &mr::ExportController::toastRequested);
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("noSuchSlot")));
+        controller.openDatabaseFolder(QDir(dataDirectory).filePath(QStringLiteral("mentor.db")));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("noSuchSlot")));
+        controller.openLogsFolder();
+        QCOMPARE(toast.count(), 2);
+        for (const auto &message : std::as_const(toast)) {
+            const QString text = message.first().toString();
+            QVERIFY2(!text.startsWith(QString::fromUtf8("已打开")), qPrintable(text));
+            QVERIFY2(text.contains(QDir::toNativeSeparators(QDir::cleanPath(dataDirectory))), qPrintable(text));
+        }
+    }
+
     // Each export requires a separate yes before replacing an existing file.
     void confirmedSaveTargetIsReplacedAndAnUnconfirmedOneIsNot()
     {
@@ -327,7 +355,7 @@ private Q_SLOTS:
         QFETCH(bool, duringConfirmation);
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
-        const QString target = directory.filePath(QStringLiteral("export.json"));
+        QString target = directory.filePath(QStringLiteral("export.json"));
         if (duringConfirmation)
             QVERIFY(mrtest::writeFile(target, "existing"));
         RecordingExportBackend backend;
@@ -544,6 +572,7 @@ private Q_SLOTS:
         QCOMPARE(backend.reports.size(), 1); // A fallback must use the same connection.
         QCOMPARE(toast.count(), 1);
         QVERIFY(!saved());
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         backend.reconnectBeforeRefusal = false;
 
         backend.plainRefusal = QStringLiteral("ERR_EXPORT_FAILED"); // The retry is refused too.
@@ -561,7 +590,9 @@ private Q_SLOTS:
         QVERIFY(!saved());
 
         backend.code = QStringLiteral("ERR_EXPORT_FAILED");
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         backend.key = QStringLiteral("ipc.field.unknown");
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         backend.field = QStringLiteral("desktop");
         exportOnce();
         QCOMPARE(backend.reports.size(), 1); // Not the section's fault: no second try.

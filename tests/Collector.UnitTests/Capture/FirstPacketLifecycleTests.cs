@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using MentorRecorder.Collector.Capture;
+using MentorRecorder.Collector.Contracts.Texts;
 
 namespace MentorRecorder.Collector.UnitTests;
 
@@ -107,7 +108,11 @@ public sealed class FirstPacketLifecycleTests
         using var source = new MachinaCaptureSource(options => monitor = new FirstPacketMonitor(options,
             (_, _, _, _) => { }, (_, _) => { }, reader, () => Array.Empty<Machina.Infrastructure.TCPConnection>(),
             () => throw new IOException("synthetic Oodle initialization failure")));
-        Assert.ThrowsAny<Exception>(() => source.Start(Options, new NullCaptureObserver()));
+        // The double's own failure, translated: any exception at all passed for it, a NullReferenceException before the
+        // reader was ever opened included (R4, L-M1).
+        var refusal = Assert.Throws<CollectorException>(() => source.Start(Options, new NullCaptureObserver()));
+        Assert.Equal(openFailure ? "open failure" : "synthetic Oodle initialization failure",
+            Assert.IsType<IOException>(refusal.InnerException).Message);
         Assert.False(source.IsRunning);
         Assert.True(reader.Disposed);
         var reads = reader.Reads;
@@ -162,7 +167,9 @@ public sealed class FirstPacketLifecycleTests
             Assert.Throws<TimeoutException>(source.Stop);
             Assert.True(source.IsRunning);
             Assert.False(reader.Disposed);
-            Assert.ThrowsAny<Exception>(() => source.Start(Options, new NullCaptureObserver()));
+            // Refused because the retained monitor still runs, not because of whatever else went wrong (R4, L-M1).
+            Assert.Equal(ErrorCodes.CaptureAlreadyRunning,
+                Assert.Throws<CollectorException>(() => source.Start(Options, new NullCaptureObserver())).Code);
         }
         finally { release.Set(); source.Dispose(); }
         Assert.False(source.IsRunning);
@@ -267,18 +274,18 @@ public sealed class FirstPacketLifecycleTests
 
         monitor.Prepare();
         monitor.Start();
-        WaitFor(() => Volatile.Read(ref delivered) >= 2, "both connections deliver");
+        Poll.Until(() => Volatile.Read(ref delivered) >= 2, "both connections deliver");
 
         // The chat connection goes away. The zone connection is still carrying the run, so
         // nothing about the run has been lost.
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 277, 1, port: 41001));
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 177, 24, FirstPacketTests.Bundle(0x3333)));
-        WaitFor(() => Volatile.Read(ref delivered) >= 3, "the surviving connection keeps decoding");
+        Poll.Until(() => Volatile.Read(ref delivered) >= 3, "the surviving connection keeps decoding");
         Assert.Equal(0, Volatile.Read(ref closures));
 
         // The last one ends: the game has stopped talking.
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 253, 1));
-        WaitFor(() => Volatile.Read(ref closures) == 1, "the last connection ending is reported");
+        Poll.Until(() => Volatile.Read(ref closures) == 1, "the last connection ending is reported");
 
         monitor.Stop();
         Assert.Equal(1, Volatile.Read(ref closures));
@@ -303,7 +310,7 @@ public sealed class FirstPacketLifecycleTests
 
         monitor.Prepare();
         monitor.Start();
-        WaitFor(() => monitor.Ingress.GameConnectionsNow > 0, "the decode loop reads the connection table");
+        Poll.Until(() => monitor.Ingress.GameConnectionsNow > 0, "the decode loop reads the connection table");
 
         Assert.Equal(1, monitor.Ingress.GameConnectionsNow);
         Assert.Equal(1, monitor.Ingress.GameConnections);
@@ -329,7 +336,7 @@ public sealed class FirstPacketLifecycleTests
 
         monitor.Prepare();
         monitor.Start();
-        WaitFor(() => monitor.Ingress.GameConnectionsNow > 0, "the decode loop reads the connection table");
+        Poll.Until(() => monitor.Ingress.GameConnectionsNow > 0, "the decode loop reads the connection table");
 
         Assert.Equal(1, monitor.Ingress.GameConnectionsNow);
         Assert.Equal(1, monitor.Ingress.GameConnections);
@@ -377,10 +384,10 @@ public sealed class FirstPacketLifecycleTests
 
         monitor.Prepare();
         monitor.Start();
-        WaitFor(() => monitor.Ingress.GameConnectionsNow > 0, "the decode loop reads the connection table");
+        Poll.Until(() => monitor.Ingress.GameConnectionsNow > 0, "the decode loop reads the connection table");
         Volatile.Write(ref started, 1);
         var after = Volatile.Read(ref tablesRead);
-        WaitFor(() => Volatile.Read(ref tablesRead) >= after + 3, "a few more pumps after the server started");
+        Poll.Until(() => Volatile.Read(ref tablesRead) >= after + 3, "a few more pumps after the server started");
 
         Assert.Equal(1, monitor.Ingress.GameConnections);
         monitor.Stop();
@@ -435,17 +442,17 @@ public sealed class FirstPacketLifecycleTests
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 101, 24, FirstPacketTests.Bundle(0x1111)));
         monitor.Prepare();
         monitor.Start();
-        WaitFor(() => Volatile.Read(ref delivered) >= 1, "the stream decodes");
+        Poll.Until(() => Volatile.Read(ref delivered) >= 1, "the stream decodes");
 
         Volatile.Write(ref failing, 1);
         Volatile.Write(ref churn, 1);
-        WaitFor(() => Volatile.Read(ref churn) == 0, "the churned table was read");
+        Poll.Until(() => Volatile.Read(ref churn) == 0, "the churned table was read");
         var after = Volatile.Read(ref tablesRead);
-        WaitFor(() => Volatile.Read(ref tablesRead) >= after + 30, "well past twenty failed readings");
+        Poll.Until(() => Volatile.Read(ref tablesRead) >= after + 30, "well past twenty failed readings");
 
         Assert.Equal(0, Volatile.Read(ref closures));
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 177, 24, FirstPacketTests.Bundle(0x2222)));
-        WaitFor(() => Volatile.Read(ref delivered) >= 2, "the stream keeps decoding");
+        Poll.Until(() => Volatile.Read(ref delivered) >= 2, "the stream keeps decoding");
         monitor.Stop();
     }
 
@@ -477,12 +484,12 @@ public sealed class FirstPacketLifecycleTests
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 101, 24, FirstPacketTests.Bundle(0x1111)));
         monitor.Prepare();
         monitor.Start();
-        WaitFor(() => Volatile.Read(ref delivered) >= 1, "the stream decodes");
+        Poll.Until(() => Volatile.Read(ref delivered) >= 1, "the stream decodes");
 
         Interlocked.Exchange(ref failNext, 1);
-        WaitFor(() => Volatile.Read(ref failNext) == 0, "the failing reading was taken");
+        Poll.Until(() => Volatile.Read(ref failNext) == 0, "the failing reading was taken");
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 177, 24, FirstPacketTests.Bundle(0x2222)));
-        WaitFor(() => Volatile.Read(ref delivered) >= 2, "the stream keeps decoding");
+        Poll.Until(() => Volatile.Read(ref delivered) >= 2, "the stream keeps decoding");
 
         monitor.Stop();
         Assert.Empty(faults);
@@ -516,14 +523,14 @@ public sealed class FirstPacketLifecycleTests
             FirstPacketTests.Packet(false, 201, 24, FirstPacketTests.Bundle(0x2222), port: 41001));
         monitor.Prepare();
         monitor.Start();
-        WaitFor(() => delivered.Count >= 2, "both connections deliver");
+        Poll.Until(() => delivered.Count >= 2, "both connections deliver");
 
         // Half the sequence space ahead of what the second connection expects next (277): that
         // direction cannot be followed any more. The first connection is untouched.
         reader.Packets.Enqueue(
             FirstPacketTests.Packet(false, 0x80000115u, 24, FirstPacketTests.Bundle(0x3333), port: 41001));
         reader.Packets.Enqueue(FirstPacketTests.Packet(false, 177, 24, FirstPacketTests.Bundle(0x4444)));
-        WaitFor(() => !damaged.IsEmpty && delivered.Count >= 3, "the loss is reported, the rest decodes");
+        Poll.Until(() => !damaged.IsEmpty && delivered.Count >= 3, "the loss is reported, the rest decodes");
 
         monitor.Stop();
         var (firstKey, _) = Assert.Single(delivered, item => item.Opcode == 0x1111);
@@ -547,11 +554,223 @@ public sealed class FirstPacketLifecycleTests
         monitor.Stop();
     }
 
-    private static void WaitFor(Func<bool> condition, string because)
+    /// <summary>
+    /// Review 2026-12-16, M2. A stack honours a reset only at exactly the sequence it expects next (RFC 5961): one
+    /// behind what the direction has delivered, or half the sequence space away, the game ignores and goes on talking;
+    /// accelerators and firewalls inject such resets. Taken as the end of the stream it ended the duty in flight, and one
+    /// far enough away gave its direction up. It is ignored and counted, and the stream keeps decoding.
+    /// </summary>
+    /// <param name="resetAt">Wire sequence of the reset; the direction expects 177 next.</param>
+    [Theory]
+    [InlineData(150u)] // inside what the direction has already delivered
+    [InlineData(177u + 0x80000000u)] // half the sequence space away
+    public void AResetBehindTheExpectedSequenceIsIgnoredAndCounted(uint resetAt)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition() && DateTime.UtcNow < deadline) Thread.Sleep(10);
-        Assert.True(condition(), because);
+        var messages = new List<ushort>();
+        var ended = 0;
+        var buffer = DecodingStream(messages, () => ended++);
+
+        buffer.Offer(FirstPacketTests.Packet(false, resetAt, 0x14), 101);
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+        buffer.Offer(FirstPacketTests.Packet(false, 177, 24, FirstPacketTests.Bundle(2)), 101);
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+
+        Assert.Equal(new ushort[] { 1, 2 }, messages);
+        Assert.Equal(0, ended);
+        Assert.Equal(1, buffer.Counters.DroppedNoStream);
+        Assert.Equal(0, buffer.Counters.DamagedGameDirections);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16, M2. A reset ahead of the expected sequence waits its turn. Once the segment in front of it is
+    /// decoded it is either exactly the sequence expected - a reset the capture saw before the last segment, which ends
+    /// the stream - or the data has gone past it, which the game's stack would not have honoured either.
+    /// </summary>
+    /// <param name="resetAt">Wire sequence of the reset; the direction expects 177 next, and 253 after one more bundle.</param>
+    /// <param name="ends">Whether the reset is exact when its turn comes.</param>
+    [Theory]
+    [InlineData(253u, true)] // just after the segment in front of it
+    [InlineData(200u, false)] // inside that segment
+    public void AResetAheadOfTheExpectedSequenceEndsTheStreamOnlyIfItIsExactWhenItsTurnComes(uint resetAt, bool ends)
+    {
+        var messages = new List<ushort>();
+        var ended = 0;
+        var buffer = DecodingStream(messages, () => ended++);
+
+        buffer.Offer(FirstPacketTests.Packet(false, resetAt, 0x14), 101);
+        buffer.Offer(FirstPacketTests.Packet(false, 177, 24, FirstPacketTests.Bundle(2)), 101);
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+        if (!ends)
+        {
+            buffer.Offer(FirstPacketTests.Packet(false, 253, 24, FirstPacketTests.Bundle(3)), 101);
+            buffer.Pump(new[] { FirstPacketTests.Owned() });
+        }
+
+        Assert.Equal(ends ? new ushort[] { 1, 2 } : new ushort[] { 1, 2, 3 }, messages);
+        Assert.Equal(ends ? 1 : 0, ended);
+        Assert.Equal(ends ? 0 : 1, buffer.Counters.DroppedNoStream);
+        Assert.Equal(0, buffer.Counters.DamagedGameDirections);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16, M2. A reset ahead of the expected sequence that the data never reaches - the game simply went
+    /// on - is dropped and counted once it has waited out the gap tolerance. It used to give its direction up, as a lost
+    /// segment does, and to lock out everything the direction sent after it.
+    /// </summary>
+    [Fact]
+    public void AResetTheDataNeverReachesIsDroppedWithoutGivingUpItsDirection()
+    {
+        var time = TimeSpan.Zero;
+        var messages = new List<ushort>();
+        var ended = 0;
+        var buffer = DecodingStream(messages, () => ended++, () => time);
+
+        buffer.Offer(FirstPacketTests.Packet(false, 253, 0x14), 101);
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+        time = TimeSpan.FromSeconds(5);
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+
+        Assert.Equal(1, buffer.Counters.DroppedNoStream);
+        Assert.Equal(0, buffer.Counters.DamagedGameDirections);
+
+        buffer.Offer(FirstPacketTests.Packet(false, 177, 24, FirstPacketTests.Bundle(2)), 101);
+        buffer.Offer(FirstPacketTests.Packet(false, 253, 24, FirstPacketTests.Bundle(3)), 101);
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+
+        Assert.Equal(new ushort[] { 1, 2, 3 }, messages);
+        Assert.Equal(0, ended);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16. A FIN closes its own direction only: until it is consumed the other direction of the
+    /// half-closed connection still delivers, the retransmission that fills a hole there included. What follows the FIN
+    /// in its own direction is dropped and counted. Both used to be dropped in silence.
+    /// </summary>
+    [Fact]
+    public void AfterAFinTheOtherDirectionStillDecodesAndWhatFollowsTheFinIsCounted()
+    {
+        var messages = new List<(bool Inbound, ushort Opcode)>();
+        var ended = 0;
+        var buffer = new FirstPacketBuffer(FirstPacketTests.Local, 42, FirstPacketTests.Decoding(messages),
+            ownedStreamEnded: _ => ended++);
+        buffer.Offer(FirstPacketTests.Packet(false, 100, 2), 101);
+        buffer.Offer(FirstPacketTests.Packet(true, 500, 18), 101);
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+
+        // Each direction's first segment is missing; the client's FIN waits behind its hole.
+        buffer.Offer(FirstPacketTests.Packet(true, 577, 24, FirstPacketTests.Bundle(3)), 101);
+        buffer.Offer(FirstPacketTests.Packet(false, 177, 17), 101);
+        buffer.Offer(FirstPacketTests.Packet(false, 178, 24, FirstPacketTests.Bundle(4)), 101); // nothing may follow a FIN
+        buffer.Offer(FirstPacketTests.Packet(true, 501, 24, FirstPacketTests.Bundle(9)), 101); // the server's retransmission
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+
+        Assert.Equal(new[] { (true, (ushort)9), (true, (ushort)3) }, messages);
+        Assert.Equal(1, buffer.Counters.DroppedNoStream);
+        Assert.Equal(0, ended);
+
+        buffer.Offer(FirstPacketTests.Packet(false, 101, 24, FirstPacketTests.Bundle(1)), 101);
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+
+        Assert.Equal((false, (ushort)1), messages[^1]);
+        Assert.Equal(1, ended);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16, M3. A decoder that throws - Machina meeting a bundle it cannot handle - leaves that
+    /// direction's state unknown, so the direction is given up like one behind an unfillable gap: counted, and reported
+    /// with its connection and the exception. The other direction and every other connection go on; it used to fault
+    /// the whole capture. Running out of memory is still not recovered from.
+    /// </summary>
+    /// <param name="outOfMemory">Whether the decoder runs out of memory rather than failing on the data.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADecoderThatThrowsGivesUpOnlyItsDirection(bool outOfMemory)
+    {
+        var messages = new List<ushort>();
+        var damaged = new List<bool>();
+        var failures = new List<Exception>();
+        Exception thrown = outOfMemory ? new OutOfMemoryException() : new InvalidDataException("synthetic bundle failure");
+        var buffer = new FirstPacketBuffer(FirstPacketTests.Local, 42,
+            stream => new ThrowingDecoder(FirstPacketTests.Decoding(messages)(stream), thrown),
+            directionDamaged: (_, inbound) => damaged.Add(inbound), decoderFailed: failures.Add);
+        buffer.Offer(FirstPacketTests.Packet(false, 100, 2), 101);
+        buffer.Offer(FirstPacketTests.Packet(true, 500, 18), 101);
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+
+        buffer.Offer(FirstPacketTests.Packet(true, 501, 24, FirstPacketTests.Bundle(9)), 101);
+        if (outOfMemory)
+        {
+            Assert.Throws<OutOfMemoryException>(() => buffer.Pump(new[] { FirstPacketTests.Owned() }));
+            return;
+        }
+
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+        buffer.Offer(FirstPacketTests.Packet(true, 577, 24, FirstPacketTests.Bundle(8)), 101);
+        buffer.Offer(FirstPacketTests.Packet(false, 101, 24, FirstPacketTests.Bundle(1)), 101);
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+
+        Assert.Null(buffer.Failure);
+        Assert.Equal(new ushort[] { 1 }, messages);
+        Assert.Equal(new[] { true }, damaged);
+        Assert.Same(thrown, Assert.Single(failures));
+        Assert.Equal(1, buffer.Counters.DamagedGameDirections);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16, CR C1. The decoder hands each message on while it decodes, so what takes it - the queue, the
+    /// pipeline and the state machine behind them - throws from inside the decode as well. That is not the decoder
+    /// failing: it still faults the capture, with the sentence and the exception it always had, and is neither logged
+    /// as a decoder failure nor counted as a direction given up.
+    /// </summary>
+    [Fact]
+    public void AConsumerThatThrowsStillFaultsTheCapture()
+    {
+        using var root = new TempDirectory("ConsumerFailure");
+        using var logger = new MentorRecorder.Collector.Diagnostics.RotatingFileLogger(
+            root.Combine("logs"), new TestClock(DateTimeOffset.UnixEpoch.AddYears(56)));
+        using var failed = new ManualResetEventSlim();
+        var thrown = new InvalidOperationException("synthetic consumer failure");
+        UserText? reason = null;
+        Exception? faultError = null;
+        var reader = new Reader();
+        reader.Packets.Enqueue(FirstPacketTests.Packet(false, 100, 2));
+        reader.Packets.Enqueue(FirstPacketTests.Packet(false, 101, 24, FirstPacketTests.Bundle(0x1234)));
+        using var monitor = new FirstPacketMonitor(Options, (_, _, _, _) => throw thrown, (text, error) =>
+            { reason = text; faultError = error; failed.Set(); }, reader,
+            () => new[] { FirstPacketTests.Owned() }, () => { }, logger: logger);
+        monitor.Prepare(); monitor.Start();
+
+        Assert.True(failed.Wait(TimeSpan.FromSeconds(10)), "a consumer failure must fault the capture");
+        monitor.Stop();
+
+        Assert.Equal(CollectorTexts.CaptureFaultOwnershipDecode(), reason);
+        Assert.Same(thrown, faultError);
+        Assert.Equal(0, monitor.Loss.DamagedGameDirections);
+        Assert.DoesNotContain(File.Exists(logger.CurrentPath) ? File.ReadAllLines(logger.CurrentPath) : [],
+            line => line.Contains("decoder_failed", StringComparison.Ordinal));
+    }
+
+    /// <summary>Throws instead of decoding any inbound frame that carries data; hands everything else on.</summary>
+    private sealed class ThrowingDecoder(IFirstPacketDecoder inner, Exception error) : IFirstPacketDecoder
+    {
+        public void Feed(byte[] ipv4, bool inbound)
+        {
+            if (inbound && ipv4.Length > 40) throw error;
+            inner.Feed(ipv4, inbound);
+        }
+    }
+
+    /// <summary>A decoding game stream: both handshakes seen and one outbound bundle (opcode 1) decoded, so 177 is next.</summary>
+    private static FirstPacketBuffer DecodingStream(List<ushort> messages, Action ended, Func<TimeSpan>? clock = null)
+    {
+        var buffer = new FirstPacketBuffer(FirstPacketTests.Local, 42, FirstPacketTests.Decoding(messages),
+            clock: clock, ownedStreamEnded: _ => ended());
+        buffer.Offer(FirstPacketTests.Packet(false, 100, 2), 101);
+        buffer.Offer(FirstPacketTests.Packet(true, 500, 18), 101);
+        buffer.Offer(FirstPacketTests.Packet(false, 101, 24, FirstPacketTests.Bundle(1)), 101);
+        buffer.Pump(new[] { FirstPacketTests.Owned() });
+        return buffer;
     }
 
     internal sealed class Reader : INpcapPacketReader

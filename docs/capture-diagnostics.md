@@ -89,18 +89,23 @@
 本机查找在同区服模式来源档案被拒（日志 `oodle_signature_donor_rejected`）时同样进行。取证会话里为 `builtin` 时，
 多半是本机查找没有找全（日志有 `oodle_signature_discovery` 与 `reason = incomplete` 的最后手段内容），或数据目录中留有该 exe 的
 `oodle-discovered-<SHA-256>.marker`。使用模式来源档案或本机查找结果（两者都不是为这个 exe 记录的签名）之前写下该标记，
-其中记有 exe 摘要、写入时间、Collector 版本与连续遗留的轮数，不含路径、用户或报文。标记在解出第一条游戏报文时、或采集源正常停止时删除
-（桌面端正常退出与父进程看护经停止事件在 10 秒内走到这一步，采集服务关闭时先请采证轮次停止）。标记仍在，说明上一轮既没有解出报文，
+其中记有 exe 摘要、写入时间、Collector 版本与连续遗留的轮数，不含路径、用户或报文。标记在这一轮读到 256 个 IPC 分段时、或采集源正常停止时删除
+（桌面端正常退出与父进程看护经停止事件在 10 秒内走到这一步，采集服务关闭时先请采证轮次停止）。第一个 IPC 分段不算数：Machina 对未压缩的数据包
+不调用 Oodle，而在标题画面大厅连接会先送来少量 IPC 分段（国服 `2026.08.05` 取证中为 10 个）；区域连接经 Oodle 解压的报文流则在其第一个 IPC 分段之后两秒内即超过 256 个
+（审查 2026-12-16，M25）。标记仍在，说明上一轮既没有解出区域连接的报文流，
 也没有正常结束，可能是这组签名使采集服务崩溃，也可能只是在标题画面被强制结束。第一次遗留时下一轮照常再试一次；
 同一版本连续第二次遗留后，24 小时内对这个 exe 两者都不再使用，日志 `oodle_signature_source` 为 `builtin`、`fallback_reason` 为
 「a signature set not recorded for this executable did not end its last round cleanly; not searched again」，诊断页的提示中出现
 `capture.oodle.temporary_signature_paused`；24 小时后或更新到另一个版本后再试一次。日志 `oodle_signature_marker_left` 记录遗留轮数与是否暂停。
 只有取证会话会以 `reason = crashed` 写出最后手段内容，正式记录不写。
 
-采集服务以管理员身份运行时，游戏可执行文件必须与随包某份 `VERIFIED` 签名档案登记的 SHA-256 与大小完全一致才会载入，
+采集服务以管理员身份运行（拆分令牌的提权一半；关闭 UAC 或内置 Administrator 账户不算）时，游戏可执行文件必须与随包某份签名档案
+（`CANDIDATE` 或 `VERIFIED`）登记的 SHA-256 与大小完全一致才会载入，
 自备 Oodle 库不载入（[privacy-boundary.md](privacy-boundary.md) §4.3）。不满足时监听不开始，`last_error_code` 为 `ERR_INTERNAL`，
-`last_error_text` 引用 `capture.oodle.elevated_executable_unrecognised`（自备库为 `capture.oodle.elevated_library_refused`，受保护文件夹不可信为 `capture.oodle.elevated_folder_unsafe`），
-日志 `capture/oodle_elevated_refused` 记录拒绝原因与 exe 摘要前缀；采证会话的失败类别为 `ElevatedExecutableUnrecognised`。
+`last_error_text` 引用 `capture.oodle.elevated_executable_unrecognised`（自备库为 `capture.oodle.elevated_library_refused`，受保护文件夹不可信为 `capture.oodle.elevated_folder_unsafe`；
+游戏程序正被写入、或同时开始的另一次监听正占用受保护副本而此刻读不到时为 `capture.oodle.elevated_executable_unreadable`，稍后重试即可），
+日志 `capture/oodle_elevated_refused` 记录拒绝原因（`unreadable:<异常类型>`、`copy_busy:<异常类型>` 等）与 exe 摘要前缀；
+采证会话的失败类别为 `ElevatedExecutableUnrecognised`、`ElevatedExecutableUnreadable` 或 `ElevatedFolderUnsafe`。
 
 ### 1.1 第 5 步的例外之二：`capture.allow_without_profile`
 
@@ -524,7 +529,7 @@ fail-closed 方式发现，不依赖对未知 opcode 的计数；对未知 opcod
 
 | 字段 | 含义 |
 |---|---|
-| `dropped_no_stream` | 报文所属连接没有被跟踪的流，这是中途接入的典型形态；或该方向此前已被放弃。也包括首部无法信任（分片、截断、偏移非法）的报文，以及无法安全解码的新握手（携带数据的 SYN）本身及其之后的报文 |
+| `dropped_no_stream` | 报文所属连接没有被跟踪的流，这是中途接入的典型形态；或该方向此前已被放弃。也包括首部无法信任（分片、截断、偏移非法）的报文，无法安全解码的新握手（携带数据的 SYN）本身及其之后的报文，同一方向 FIN 之后的报文，以及游戏连接上被忽略的 RST：真实 TCP 栈只接受序号恰为期望值的 RST（RFC 5961），序号落后、相差半个序号空间，或超前且在空洞容忍时间内始终没有轮到的 RST 不结束连接，也不放弃该方向 |
 | `dropped_no_syn` | 该方向从未观察到自己的 SYN，无法安全重放 |
 | `expired_streams` | 等待系统确认连接归属超时（30 秒）而释放的流，包括游戏进程中不是游戏自己的连接（网页连接等，见下文） |
 | `unconfirmed_tuples` | 从未被系统 TCP 表确认属于游戏的连接数（按连接去重）；游戏进程中不是游戏自己的连接（网页连接等，见下文）也计入这里 |
@@ -533,7 +538,7 @@ fail-closed 方式发现，不依赖对未知 opcode 的计数；对未知 opcod
 | `handshakes` | 因观察到 TCP 握手而建立的流数，不区分程序。长时间为 0 表示该网卡上没有握手报文 |
 | `game_connections` | 开始抓包以来系统归属于游戏的连接数，已去重，不含网页连接等不是游戏自己的连接 |
 | `game_connections_now` | 最近一次读数时系统归属于游戏的连接数，不含网页连接等不是游戏自己的连接 |
-| `damaged_game_directions` | 已在解码的游戏连接中被放弃的方向数（空洞在容忍时间内无法补齐、无法安全解码的报文，或该方向没有自己的握手），本次会话的累计值。该方向此后不再交出任何报文。每个被放弃的方向另带所属连接的连接键，排在该连接已交出的报文之后单独交给协议管线：该方向本次会话交出过当前档案能解析的报文（或尚无任何方向交出过）时，进行中的记录按丢失观测收尾；同一连接的另一方向交出过这类报文时不算（[state-machine.md](state-machine.md) §3.3、§3.7、§7.5）。累计值本身与 `adapter_dropped` 一样不结束任何记录，只用于校准的健康判断与诊断：该值不为 0 的会话不再计作共享校准的反驳证据与公开证据；本机校准照常使用 |
+| `damaged_game_directions` | 已在解码的游戏连接中被放弃的方向数（空洞在容忍时间内无法补齐、无法安全解码的报文、该方向的解码器抛出异常，或该方向没有自己的握手；解码器的异常另写入本机日志 `capture/decoder_failed`，不再使整个抓包进入故障），本次会话的累计值。该方向此后不再交出任何报文。每个被放弃的方向另带所属连接的连接键，排在该连接已交出的报文之后单独交给协议管线：该方向本次会话交出过当前档案能解析的报文（或尚无任何方向交出过）时，进行中的记录按丢失观测收尾；同一连接的另一方向交出过这类报文时不算（[state-machine.md](state-machine.md) §3.3、§3.7、§7.5）。累计值本身与 `adapter_dropped` 一样不结束任何记录，只用于校准的健康判断与诊断：该值不为 0 的会话不再计作共享校准的反驳证据与公开证据；本机校准照常使用 |
 
 **不是游戏自己的连接不算游戏连接。** 以下连接属于游戏进程，却从不承载游戏报文：
 
@@ -885,7 +890,9 @@ Top 40 opcode，以及按连接标识汇总的每条连接的消息数、首末�
 （`samples` 为实际条数，各条连接合计），`top` 列出其中出现最多的段头目标编号摘要。同时满足三条才认定它是「此刻的本人」
 （`named` 为真）：不少于 20 条；某个编号占到八成；该编号最近一次出现距确认不超过 5 秒。登录步骤另有一条：
 「换成第二个角色」「换回第一个角色」只计入上一个登录步骤确认之后才出现的连接（每次登录都会新建游戏连接），
-因此刚离开的角色在登出前的流量不会被读成新角色；标题与选角色阶段的连接流量很少，凑不够条数。
+因此刚离开的角色已有连接上的流量不会被读成新角色；它在那次确认之后新开的连接（例如登出前又换了一次区）仍会计入，
+只能靠上面三条排除。标题与选角色阶段的连接流量很少，凑不够条数。记录首次出现时间的连接最多 256 条，超出的连接按最早出现处理：
+登录步骤不计入，其余步骤照常计入。检查点判断的是步骤标记写入之前已写入的报文，点击与写入之间排队的片刻（通常为毫秒级）到达的报文也会计入。
 确认得太早时读不到任何人（`named` 为假），而不是读成别人；同一步骤可以重复确认，以最后一次为准。
 可选步骤只在「换回第一个角色」之后确认的才参与判定。summary 的 `identity`
 因此另有三项：`checkpoints`（每个步骤最后一次确认的 `marker` / `t_ms` / `samples` / `id`，未能认定时 `id` 为空）、

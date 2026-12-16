@@ -1,9 +1,10 @@
 name: Mirror repository to GitCode
 
+# Pushes to main start a run at once; every other branch and every tag reaches the mirror with the
+# hourly run, since only main may use the environment holding the token.
 on:
   push:
-    branches: ['**']
-    tags: ['**']
+    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: '11 * * * *'
@@ -22,6 +23,12 @@ jobs:
   mirror:
     # Dependabot branch pushes run without Actions secrets; the hourly schedule mirrors them.
     if: github.repository == 'Harendotes-Tang/MentorRouletteRecorder' && (github.event_name == 'schedule' || github.actor != 'dependabot[bot]')
+    # GITCODE_MIRROR_TOKEN is kept in the gitcode-mirror environment, which only main and the release
+    # tags may use (docs/build-and-package.md section 5.4): a workflow file changed on another branch
+    # runs, but gets no token. deployment: false uses the secret without recording a deployment.
+    environment:
+      name: gitcode-mirror
+      deployment: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

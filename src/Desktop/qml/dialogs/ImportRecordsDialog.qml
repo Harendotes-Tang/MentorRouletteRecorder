@@ -317,8 +317,14 @@ MotionDialog {
         if (row < 0 || inputLocked) return
         flushEditors()
         if (row !== currentVisibleRow) return
-        if (!controller.previewValid || !rowData.can_import) {
+        if (!controller.previewValid) {
             navigationHint = qsTr("内容有修改，请先重新校验再勾选。")
+            return
+        }
+        // Nothing changed: the preview cannot import this row, and its status says why
+        // (review 2026-12-16).
+        if (!rowData.can_import) {
+            navigationHint = qsTr("这一条不能勾选：%1").arg(statusLabel(rowData))
             return
         }
 

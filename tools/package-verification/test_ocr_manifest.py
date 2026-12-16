@@ -17,6 +17,8 @@ import unittest
 
 REPO = Path(__file__).resolve().parents[2]
 REQUIREMENTS = REPO / "tools" / "LocalAiOcr" / "requirements-build.txt"
+HASHED_REQUIREMENTS = REPO / "tools" / "LocalAiOcr" / "requirements-build-hashes.txt"
+BUILD_SCRIPT = REPO / "scripts" / "build-local-ai-ocr-worker.ps1"
 MANIFEST = REPO / "docs" / "licenses" / "ocr" / "dependency-manifest.json"
 # Python distributions in the manifest; CPython, models and native notices have other scopes or sources.
 DISTRIBUTION_SCOPES = {"runtime", "build-provenance-notices"}
@@ -58,6 +60,19 @@ def source_digests(path: Path) -> set[str]:
     return {hashlib.sha256(text).hexdigest(), hashlib.sha256(text.replace(b"\n", b"\r\n")).hexdigest()}
 
 
+def hashed_pins(text: str) -> dict[str, tuple[str, list[str]]]:
+    """Parse a pip --require-hashes file: `name==version` followed by its `--hash=sha256:` options."""
+    pins = {}
+    for entry in text.replace("\\\r\n", " ").replace("\\\n", " ").splitlines():
+        entry = entry.strip()
+        if not entry or entry.startswith("#"):
+            continue
+        requirement, *options = entry.split()
+        name, version = requirement.split("==")
+        pins[canonical(name)] = (version, options)
+    return pins
+
+
 def manifest_pins(manifest: dict) -> dict[str, str]:
     return {canonical(component["name"]): component["version"] for component in manifest["components"]
             if component.get("scope") in DISTRIBUTION_SCOPES
@@ -81,6 +96,30 @@ class OcrManifestTests(unittest.TestCase):
         recorded = manifest_pins(self.manifest)
         self.assertTrue(recorded)
         self.assertEqual({name: pins.get(name) for name in recorded}, recorded, REMEDY)
+
+    def test_the_hashed_file_pins_every_requirement_at_the_same_version_with_wheel_hashes(self):
+        # M19 (review 2026-12-16): pip installed the build closure by version alone, so a replaced
+        # wheel would have been frozen into local-ai-ocr.exe. The hashed file is what pip installs; it
+        # must name exactly the pins build_worker.py checks, each with the SHA-256 of its wheels.
+        self.assertTrue(HASHED_REQUIREMENTS.is_file(), "tools/LocalAiOcr/requirements-build-hashes.txt is missing")
+        pins = requirement_pins(self.requirements.decode("utf-8"))
+        hashed = hashed_pins(HASHED_REQUIREMENTS.read_text(encoding="utf-8"))
+        self.assertEqual(pins, {name: version for name, (version, _) in hashed.items()})
+        for name, (_, options) in hashed.items():
+            with self.subTest(requirement=name):
+                self.assertTrue(options, "no --hash option")
+                for option in options:
+                    self.assertRegex(option, r"^--hash=sha256:[0-9a-f]{64}$")
+
+    def test_the_build_installs_only_hashed_wheels(self):
+        script = BUILD_SCRIPT.read_text(encoding="utf-8-sig")
+        install = re.search(r"-m pip install ([^\r\n]+)", script)
+        self.assertIsNotNone(install, "the build script no longer installs with pip")
+        arguments = install.group(1)
+        self.assertIn("--require-hashes", arguments)
+        self.assertIn("--only-binary=:all:", arguments)
+        self.assertIn("requirements-build-hashes.txt", arguments)
+        self.assertNotIn("requirements-build.txt", arguments)
 
     def test_worker_and_builder_sources_are_the_ones_the_payload_was_built_from(self):
         # N3-2 (audit 2026-11-03): both hashes were written and never read, so a fixed worker passed

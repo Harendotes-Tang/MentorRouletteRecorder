@@ -190,6 +190,26 @@ Rectangle {
             Qt.callLater(function() { header.controller.moveTo(key, to) })
     }
 
+    /// Ctrl+Left / Ctrl+Right on a title: its column one place along, the focus kept on it in
+    /// the titles the move rebuilds. Without Ctrl the arrow is not the title's.
+    function moveByKey(key, to, event) {
+        if (!(event.modifiers & Qt.ControlModifier) || to < 0 || to >= titles.count
+                || header.dragKey.length > 0 || header.resizeKey.length > 0) {
+            event.accepted = false
+            return
+        }
+        // As in finishDrag(): the move rebuilds the titles, this one among them; let its key
+        // handler finish first.
+        Qt.callLater(function() {
+            header.controller.moveTo(key, to)
+            Qt.callLater(function() {
+                const index = header.controller.visible.indexOf(key)
+                const title = index >= 0 ? titles.itemAt(index) : null
+                if (title) title.forceActiveFocus(Qt.TabFocusReason)
+            })
+        })
+    }
+
     Timer {
         id: dropSettle
         interval: Theme.motionFast + 20
@@ -251,6 +271,7 @@ Rectangle {
         }
 
         Repeater {
+            id: titles
             // The shown columns, not layout.keys: the layout is recomputed on
             // every pointer move of a width drag, and the titles must stay.
             model: header.controller.visible
@@ -287,6 +308,30 @@ Rectangle {
                     NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic }
                 }
                 Behavior on y { NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutBack } }
+
+                // From the keyboard as well (review 2026-12-16): a sortable title takes the focus,
+                // Space or Enter sorts by it, Ctrl+Left / Ctrl+Right moves its column, and a
+                // screen reader hears the title and the order it sorts in.
+                activeFocusOnTab: cell.sortable
+                Accessible.role: Accessible.ColumnHeader
+                Accessible.name: cell.column.label
+                Accessible.description: cell.sorted ? (header.sortAscending ? qsTr("升序") : qsTr("降序")) : ""
+                Accessible.onPressAction: if (cell.sortable) header.sortRequested(cell.key)
+                Keys.onSpacePressed: if (cell.sortable) header.sortRequested(cell.key)
+                Keys.onReturnPressed: if (cell.sortable) header.sortRequested(cell.key)
+                Keys.onEnterPressed: if (cell.sortable) header.sortRequested(cell.key)
+                Keys.onLeftPressed: function(event) { header.moveByKey(cell.key, cell.index - 1, event) }
+                Keys.onRightPressed: function(event) { header.moveByKey(cell.key, cell.index + 1, event) }
+
+                Rectangle {
+                    objectName: "historyColumnFocus_" + cell.key
+                    anchors.fill: parent
+                    radius: Theme.radiusS
+                    color: "transparent"
+                    border.width: 2
+                    border.color: Theme.eorzea ? Theme.gold2 : Theme.accent
+                    visible: cell.activeFocus
+                }
 
                 // The raised plate under a carried title.
                 Rectangle {

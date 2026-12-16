@@ -24,7 +24,7 @@ bool lowercase(QChar c)
 // every original glyph in order, including spaces, case and digits.
 bool supportedAddition(const QString &source, const QString &result, bool weak)
 {
-    if (result == source + QLatin1String(" :)") || (source.endsWith(u'：') && result == source + u')'))
+    if (result == source + QStringLiteral(" :)") || (source.endsWith(u'：') && result == source + u')'))
         return true;
     if (result.size() <= source.size() || result.size() > source.size() + 2)
         return false;
@@ -65,7 +65,7 @@ QString closingSmile(const QString &original, const QString &read)
 
 // Require actual pale strokes against the dark card, including in any extra
 // area on the right. Stop before a neighbouring control or a large blank gap.
-QRect visibleCrop(const QImage &image, const QRect &box, const QRect &card)
+QRect visibleCrop(const QImage &image, QRect box, QRect card)
 {
     if (!card.contains(box) || box.top() <= 0 || box.bottom() >= image.height() - 1
         || box.left() <= 0 || box.right() >= image.width() - 1)
@@ -90,7 +90,7 @@ QRect visibleCrop(const QImage &image, const QRect &box, const QRect &card)
     return box.adjusted(0, 0, std::max(0, last - box.right()), 0);
 }
 
-bool reliableLine(const Line &line, const QRect &target, double minimum)
+bool reliableLine(const Line &line, QRect target, double minimum)
 {
     // readLines joins same-height detections from left to right. Overlaid
     // boxes can repeat a whole word and must not count as extra letters.
@@ -107,11 +107,11 @@ bool reliableLine(const Line &line, const QRect &target, double minimum)
     return true;
 }
 
-QRect viewRect(const QSize &crop, int slot)
+QRect viewRect(QSize crop, int slot)
 {
     const bool color = slot % 2 == 0;
-    const QSize size = crop.scaled(color ? 780 : SheetWidth - 2 * Margin, color ? 36 : 44, Qt::KeepAspectRatio);
-    return {QPoint(Margin, slot * SlotHeight + (SlotHeight - size.height()) / 2), size};
+    const QSize size = crop.scaled(color ? 780 : SheetWidth - (2 * Margin), color ? 36 : 44, Qt::KeepAspectRatio);
+    return {QPoint(Margin, (slot * SlotHeight) + ((SlotHeight - size.height()) / 2)), size};
 }
 
 } // namespace
@@ -126,7 +126,7 @@ Word noteLine(const QList<Word> &words, const QString &text)
     return line;
 }
 
-void NoteReread::add(const QImage &image, const QRect &card, const QList<Word> &lines, const QString &body)
+void NoteReread::add(const QImage &image, QRect card, const QList<Word> &lines, const QString &body)
 {
     qsizetype offset = 0;
     for (const auto &line : lines) {
@@ -144,12 +144,13 @@ void NoteReread::add(const QImage &image, const QRect &card, const QList<Word> &
             || (line.text.endsWith(u')') && !line.text.endsWith(QLatin1String(":)")));
         const QRect crop = visibleCrop(image, line.rect, card);
         if (crop.isEmpty() || (!weak && !partialFace && crop == line.rect
-                               && !(h <= 22 && std::ranges::any_of(line.text, lowercase))))
+                               && (h > 22 || std::ranges::none_of(line.text, lowercase))))
             continue;
         // Web rows and mobile cards are collected separately. Tie-break by
         // physical position so the bottom lines survive either collection order.
         const int priority = (line.confidence < 0.90 ? 4 : 0) + (partialFace ? 2 : 0) + (weak ? 1 : 0);
-        const Sample sample{crop, card.top(), start, line.text, weak, priority};
+        const Sample sample{.crop = crop, .cardTop = card.top(), .offset = start,
+                            .original = line.text, .weak = weak, .priority = priority};
         if (m_samples.size() == MaxLines) {
             const auto rank = [](const Sample &item) { return std::pair{item.priority, item.crop.top()}; };
             const auto lowest = std::ranges::min_element(m_samples, {}, rank);
@@ -178,17 +179,18 @@ QImage NoteReread::sheet(const QImage &image) const
     return sheet;
 }
 
-void NoteReread::apply(const QByteArray &tsv, const QSize &size, QJsonArray &candidates,
+void NoteReread::apply(const QByteArray &tsv, QSize size, QJsonArray &candidates,
                        const QVariantList &evidence) const
 {
-    QList<Line> ignored, detected;
+    QList<Line> ignored;
+    QList<Line> detected;
     QString error;
     if (size != QSize(SheetWidth, static_cast<int>(m_samples.size()) * 2 * SlotHeight)
         || !readLines(tsv, size, ignored, error, &detected) || candidates.size() != evidence.size())
         return;
     QList<QString> votes(m_samples.size() * 2);
     QList<int> seen(votes.size(), 0);
-    for (const auto &line : detected) {
+    for (const auto &line : std::as_const(detected)) {
         const int first = line.rect.top() / SlotHeight;
         const int last = line.rect.bottom() / SlotHeight;
         for (int slot = first; slot <= last; ++slot)
@@ -206,19 +208,19 @@ void NoteReread::apply(const QByteArray &tsv, const QSize &size, QJsonArray &can
     for (qsizetype i = m_samples.size(); i-- > 0;) {
         const Sample &sample = m_samples[i];
         const auto &vote = votes[2 * i];
-        if (seen[2 * i] != 1 || seen[2 * i + 1] != 1 || vote != votes[2 * i + 1]
+        if (seen[2 * i] != 1 || seen[(2 * i) + 1] != 1 || vote != votes[(2 * i) + 1]
             || !supportedAddition(sample.original, vote, sample.weak))
             continue;
         for (qsizetype row = 0; row < evidence.size(); ++row) {
-            const auto rect = evidence[row].toMap().value("source_rect").toMap();
-            if (rect.value("y").toInt() != sample.cardTop)
+            const auto rect = evidence[row].toMap().value(QStringLiteral("source_rect")).toMap();
+            if (rect.value(QStringLiteral("y")).toInt() != sample.cardTop)
                 continue;
             auto candidate = candidates.at(row).toObject();
-            auto text = candidate.value("reflection_text").toString();
+            auto text = candidate.value(QStringLiteral("reflection_text")).toString();
             if (text.size() + vote.size() - sample.original.size() <= MaxReflectionLength
                 && text.mid(sample.offset, sample.original.size()) == sample.original) {
                 text.replace(sample.offset, sample.original.size(), vote);
-                candidate.insert("reflection_text", text);
+                candidate.insert(QStringLiteral("reflection_text"), text);
                 candidates[row] = candidate;
             }
             break;

@@ -1,8 +1,7 @@
-#include <QDir>
 #include <QFile>
-#include <QUrl>
 #include "JobCatalog.h"
 #include "GameNames.h"
+#include "IconSource.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -41,33 +40,6 @@ QString roleFromRaw(const QString &raw)
     return QStringLiteral("UNKNOWN");
 }
 
-/// Where an icon comes from, in order of preference: a PNG the player extracted
-/// themselves into %LOCALAPPDATA%\MentorRecorder\icons\<relative>, then a PNG baked
-/// into the binary by a personal build (MR_BUNDLE_GAME_ICONS), else nothing - the
-/// QML components draw a text badge in that case. Distributed builds carry no game art.
-bool isContainedRelativePath(const QString &relative)
-{
-    if (relative.isEmpty() || relative.contains(QLatin1String("..")) || relative.startsWith(QLatin1Char('/'))
-        || relative.startsWith(QLatin1Char('\\')) || relative.contains(QLatin1Char(':')))
-        return false;
-    return QDir::cleanPath(relative) == relative;
-}
-
-QString resolveIconUrl(const QString &relative)
-{
-    if (!isContainedRelativePath(relative))
-        return {};
-    const QString localAppData = qEnvironmentVariable("LOCALAPPDATA");
-    if (!localAppData.isEmpty()) {
-        const QString user = QDir(localAppData).filePath(QStringLiteral("MentorRecorder/icons/") + relative);
-        if (QFile::exists(user))
-            return QUrl::fromLocalFile(user).toString();
-    }
-    if (QFile::exists(QStringLiteral(":/resources/icons/") + relative))
-        return QStringLiteral("qrc:/resources/icons/") + relative;
-    return {};
-}
-
 } // namespace
 
 namespace mr {
@@ -102,8 +74,8 @@ void JobCatalog::loadJobs()
                                   .toObject()
                                   .value(QStringLiteral("file"))
                                   .toString();
-        job.framedIcon = resolveIconUrl(framed);
-        job.plainIcon = resolveIconUrl(plain);
+        job.framedIcon = icon_source::sourceUrl(framed);
+        job.plainIcon = icon_source::sourceUrl(plain);
 
         if (job.id > 0)
             m_jobs.insert(job.id, job);
@@ -124,14 +96,14 @@ void JobCatalog::loadCategories()
         const QString file = object.value(QStringLiteral("file")).toString();
         if (zh.isEmpty() || file.isEmpty())
             continue;
-        m_categoryIcons.insert(zh, resolveIconUrl(file));
+        m_categoryIcons.insert(zh, icon_source::sourceUrl(file));
     }
 
     // 团队任务 (alliance raids) has no ContentType row of its own; the game
     // shares the Raids icon. See content_types.json "note".
-    const auto raids = m_categoryIcons.constFind(QString::fromUtf8("大型任务"));
+    const auto raids = m_categoryIcons.constFind(QStringLiteral("大型任务"));
     if (raids != m_categoryIcons.constEnd())
-        m_categoryIcons.insert(QString::fromUtf8("团队任务"), *raids);
+        m_categoryIcons.insert(QStringLiteral("团队任务"), *raids);
 }
 
 const JobCatalog::Job *JobCatalog::find(const QVariant &jobId) const
@@ -161,7 +133,7 @@ QString JobCatalog::plainIcon(const QVariant &jobId) const
 QString JobCatalog::jobName(const QVariant &jobId) const
 {
     const Job *job = find(jobId);
-    return job ? job->name : QString::fromUtf8("未知");
+    return job ? job->name : QStringLiteral("未知");
 }
 
 QString JobCatalog::abbreviation(const QVariant &jobId) const
@@ -193,29 +165,24 @@ QString JobCatalog::roleGroup(const QVariant &jobId, const QString &recordedName
             }
             if (same) {
                 if (matched)
-                    return QString::fromUtf8("未知");
+                    return QStringLiteral("未知");
                 matched = &job;
             }
         }
     }
-    return matched ? matched->roleGroup : QString::fromUtf8("未知");
+    return matched ? matched->roleGroup : QStringLiteral("未知");
 }
 
 QString JobCatalog::tokenForRoleGroup(const QString &group)
 {
     // "blue", not "accent": the accent is blue only in the classic style - it is gold in 艾欧泽亚
     // and flame orange in Harendotes, and a tank is blue in every style, as it is in the game.
-    if (group == QString::fromUtf8("坦克"))     return QStringLiteral("blue");
-    if (group == QString::fromUtf8("治疗"))     return QStringLiteral("green");
-    if (group == QString::fromUtf8("近战"))     return QStringLiteral("red");
-    if (group == QString::fromUtf8("远程物理")) return QStringLiteral("orange");
-    if (group == QString::fromUtf8("魔法"))     return QStringLiteral("purple");
+    if (group == QStringLiteral("坦克"))     return QStringLiteral("blue");
+    if (group == QStringLiteral("治疗"))     return QStringLiteral("green");
+    if (group == QStringLiteral("近战"))     return QStringLiteral("red");
+    if (group == QStringLiteral("远程物理")) return QStringLiteral("orange");
+    if (group == QStringLiteral("魔法"))     return QStringLiteral("purple");
     return QStringLiteral("neutral400");
-}
-
-QString JobCatalog::roleGroupToken(const QVariant &jobId) const
-{
-    return tokenForRoleGroup(roleGroup(jobId));
 }
 
 QString JobCatalog::categoryIcon(const QVariant &dutyCategory) const
@@ -257,7 +224,7 @@ QVariantList JobCatalog::battleJobs() const
     battle.reserve(all.size());
     for (const QVariant &value : all) {
         const QVariantMap job = value.toMap();
-        if (job.value(QStringLiteral("role_group")).toString() == QString::fromUtf8("其他"))
+        if (job.value(QStringLiteral("role_group")).toString() == QStringLiteral("其他"))
             continue;
         const int jobId = job.value(QStringLiteral("job_id")).toInt();
         if (baseClasses.contains(jobId) || limitedJobs.contains(jobId))

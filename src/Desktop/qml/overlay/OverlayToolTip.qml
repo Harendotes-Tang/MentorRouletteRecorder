@@ -14,7 +14,9 @@ AppToolTip {
     // A window of its own (Qt 6.8+). The float is only as tall as its content,
     // the mini bar a single line, so a tip kept inside the float's window could
     // only lie over the very thing it explains, buttons included (2026-10-20).
-    // Outside, it is the screen edge that pushes the tip back in.
+    // Outside, it is the screen edge that pushes the tip back in. 录屏时隐藏统计浮窗
+    // keeps this window out of a recording with the float: StatisticsOverlayController
+    // excludes every popup window opened from the float (review 2026-12-16 M16).
     popupType: Popup.Window
     // The item the tip keeps clear of and centres on: its own parent, or, in the
     // mini bar, the whole bar, so the tip sits above the line and not on its edge.

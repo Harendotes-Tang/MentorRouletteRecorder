@@ -40,6 +40,20 @@ bool isInside(const QString &ancestorPath, const QString &candidatePath)
     return candidate.startsWith(base + QLatin1Char('/'), Qt::CaseInsensitive);
 }
 
+/// The drive ("C:/") or network share ("//server/share") \a path is on; empty when it names
+/// neither.
+QString volumeOf(const QString &path)
+{
+    const QString clean = QDir::cleanPath(path);
+    if (clean.startsWith(QLatin1String("//"))) {
+        const QStringList parts = clean.mid(2).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        return parts.size() >= 2 ? QStringLiteral("//%1/%2").arg(parts.at(0), parts.at(1)) : QString();
+    }
+    if (clean.size() >= 2 && clean.at(1) == QLatin1Char(':'))
+        return clean.left(2) + QLatin1Char('/');
+    return {};
+}
+
 // A sync client can mark an owned copy read-only after it was saved.
 bool removeOwnedFile(const QString &path)
 {
@@ -149,9 +163,14 @@ QString NoteImageStore::rootDirectoryNative() const
 
 QString NoteImageStore::runDirectory(const QString &runId) const
 {
+    return runDirectoryUnder(m_root, runId);
+}
+
+QString NoteImageStore::runDirectoryUnder(const QString &root, const QString &runId)
+{
     if (!isValidRunId(runId))
         return {};
-    return m_root + QLatin1Char('/') + runId.toLower();
+    return root + QLatin1Char('/') + runId.toLower();
 }
 
 // ---------------------------------------------------------------- 读取 --
@@ -297,7 +316,7 @@ void NoteImageStore::pruneEmptyFolder(const QString &directory)
     }
 }
 
-bool NoteImageStore::runFolderIsGenuine(const QString &directory) const
+bool NoteImageStore::runFolderIsGenuine(const QString &root, const QString &directory)
 {
     const QFileInfo folder(directory);
     if (!folder.exists())
@@ -308,7 +327,7 @@ bool NoteImageStore::runFolderIsGenuine(const QString &directory) const
     // junction (an install directory the player relocated) still agrees with
     // its own children; only a reparse point *between* root and run folder
     // makes the two differ.
-    const QString resolvedRoot = QFileInfo(m_root).canonicalFilePath();
+    const QString resolvedRoot = QFileInfo(root).canonicalFilePath();
     const QString resolved = folder.canonicalFilePath();
     if (resolvedRoot.isEmpty() || resolved.isEmpty())
         return false;
@@ -318,27 +337,45 @@ bool NoteImageStore::runFolderIsGenuine(const QString &directory) const
 
 QVariantMap NoteImageStore::cleanupRun(const QString &runId)
 {
+    bool removedFolder = false;
+    const QVariantMap result = cleanupRunUnder(m_root, runId, &removedFolder);
+    if (removedFolder)
+        Q_EMIT imagesChanged(runId);
+    return result;
+}
+
+QVariantMap NoteImageStore::cleanupRunUnder(const QString &rootDirectory, const QString &runId, bool *removedFolder)
+{
     const auto refused = [](const QString &error) {
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("error"), error}};
     };
     const auto succeeded = [] {
         return QVariantMap{{QStringLiteral("ok"), true}, {QStringLiteral("error"), QString()}};
     };
-    const QString directory = runDirectory(runId);
-    if (directory.isEmpty() || QDir::cleanPath(directory) == QDir::cleanPath(m_root)
-        || !isInside(m_root, directory))
+    if (removedFolder)
+        *removedFolder = false;
+    const QString directory = runDirectoryUnder(rootDirectory, runId);
+    if (directory.isEmpty() || QDir::cleanPath(directory) == QDir::cleanPath(rootDirectory)
+        || !isInside(rootDirectory, directory))
         return refused(tr("无法确认图片属于哪条记录，尚未清理。"));
-    const QFileInfo root(m_root);
+    const QFileInfo root(rootDirectory);
     const QFileInfo target(directory);
     if (root.isJunction() || root.isSymbolicLink() || target.isJunction() || target.isSymbolicLink())
         return refused(tr("图片文件夹指向了其他位置，为避免误删，尚未清理。"));
-    if (!root.exists())
+    if (!root.exists()) {
+        // A folder never made holds nothing. One on a drive or share that is not there now (a
+        // NAS asleep, a removable disk) may hold the run's images: the task stays until it can
+        // be reached, rather than being reported done (review 2026-12-16, 4.2).
+        const QString volume = volumeOf(rootDirectory);
+        if (!volume.isEmpty() && !QFileInfo::exists(volume))
+            return refused(tr("图片保存位置暂时无法访问，清理任务已保留，之后会重试。"));
         return succeeded();
+    }
     if (!root.isDir())
         return refused(tr("图片保存位置不是文件夹，尚未清理。"));
     if (!target.exists())
         return succeeded();
-    if (!target.isDir() || !runFolderIsGenuine(directory))
+    if (!target.isDir() || !runFolderIsGenuine(rootDirectory, directory))
         return refused(tr("这条记录的图片文件夹位置异常，为避免误删，尚未清理。"));
     QDir folder(directory);
     const QFileInfoList entries = folder.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
@@ -352,14 +389,15 @@ QVariantMap NoteImageStore::cleanupRun(const QString &runId)
     }
     for (const QFileInfo &entry : entries) {
         const QFileInfo fresh(entry.absoluteFilePath());
-        if (!runFolderIsGenuine(directory) || fresh.isJunction() || fresh.isSymbolicLink()
+        if (!runFolderIsGenuine(rootDirectory, directory) || fresh.isJunction() || fresh.isSymbolicLink()
             || QFileInfo(fresh.canonicalFilePath()).absolutePath().compare(resolved, Qt::CaseInsensitive) != 0
             || !removeOwnedFile(fresh.absoluteFilePath()))
             return refused(tr("部分图片未能删除，清理任务已保留，之后会重试。"));
     }
-    if (!runFolderIsGenuine(directory) || !QDir(m_root).rmdir(QFileInfo(directory).fileName()))
+    if (!runFolderIsGenuine(rootDirectory, directory) || !QDir(rootDirectory).rmdir(QFileInfo(directory).fileName()))
         return refused(tr("图片文件夹未能删除，清理任务已保留，之后会重试。"));
-    Q_EMIT imagesChanged(runId);
+    if (removedFolder)
+        *removedFolder = true;
     return succeeded();
 }
 
@@ -413,7 +451,7 @@ QVariantMap NoteImageStore::commit(const QString &runId, const QStringList &adds
     // A run folder that resolves somewhere else is not this run's folder. Checked
     // once for the whole call: the copies below would land there, and the
     // removals would delete from there.
-    if (!runFolderIsGenuine(directory)) {
+    if (!runFolderIsGenuine(m_root, directory)) {
         return fail(QCoreApplication::translate("mr::NoteImageStore", "图片文件夹被重定向到了别处，已拒绝写入或删除：%1")
                         .arg(nativePath(directory)));
     }

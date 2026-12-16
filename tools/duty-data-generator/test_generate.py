@@ -88,7 +88,7 @@ class ParseCnCsvTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             with mock.patch.object(generate, "fetch_english_rows", return_value=(load_sample_rows(), [], "a", "pinned")), \
                     mock.patch.object(generate, "name_matching_preferences", return_value={}), \
-                    mock.patch.object(generate, "fetch_chinese_names", return_value=({999999: "unknown"}, "url", "b")), \
+                    mock.patch.object(generate, "fetch_chinese_names", return_value=({999999: "unknown"}, "url", "b", {})), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 code = generate.main(["--out-dir", root, "--raw-dir", os.path.join(root, "raw"),
                                       "--version", "2026-10-23"])
@@ -274,6 +274,37 @@ class FetchEnglishRowsTests(unittest.TestCase):
         self.assertEqual("7.30", api_version)
         self.assertEqual(2, len(urls))
 
+    def test_the_raw_download_is_named_after_its_game_version(self):
+        # Review 2026-12-16: one name for every version, so a backfill over several game versions
+        # kept only the last one's raw download.
+        self.serve(lambda page: 3, lambda page: "7.30/x")
+        generate.fetch_english_rows(self.raw_dir, "7.30/x")
+        self.assertEqual(["xivapi_contentfindercondition.7.30_x.json"], os.listdir(self.raw_dir))
+
+    def test_a_dropped_connection_is_retried_and_a_malformed_page_ends_in_one_line(self):
+        # Review 2026-12-16: the sheet was read without a retry, and a page whose rows lacked
+        # row_id ended the run in a traceback instead of "no file was written".
+        self.serve(lambda page: 3)
+        served = generate.http_get
+        attempts = []
+
+        def flaky(url, timeout=60):
+            attempts.append(url)
+            if len(attempts) == 1:
+                raise urllib.error.URLError("reset")
+            return served(url)
+
+        generate.http_get = flaky
+        with mock.patch.object(generate.time, "sleep"):
+            rows, _, _, _ = generate.fetch_english_rows(self.raw_dir)
+        self.assertEqual(3, len(rows))
+        self.assertEqual(2, len(attempts))
+        generate.http_get = lambda url, timeout=60: json.dumps({"version": "v", "rows": [{}]}).encode()
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stderr(io.StringIO()) as errors:
+            code = generate.main(["--out-dir", root, "--raw-dir", root, "--version", "2026-12-16"])
+        self.assertEqual(1, code)
+        self.assertIn("no file was written", errors.getvalue())
+
 
 class BuildDocumentTests(unittest.TestCase):
     def test_catalogue_permissions_follow_existing_file_or_creation_defaults(self):
@@ -387,6 +418,19 @@ class WithPartySizeTests(unittest.TestCase):
         # The input document is not modified.
         self.assertNotIn("party_size", before["duties"][0])
         self.assertNotIn("party_size", before["provenance"])
+
+    def test_a_file_is_read_at_its_own_version_and_another_override_is_refused(self):
+        # Review 2026-12-16: --game-version replaced the version each file records, so a batch of files
+        # built from different game versions all got the party sizes of that one version.
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "cn.json")
+            generate.write_document(path, self.existing_document())
+            with mock.patch.object(generate, "fetch_english_rows") as fetch, \
+                    contextlib.redirect_stderr(io.StringIO()) as errors:
+                code = generate.add_party_size_to_files([path], root, "other-version")
+        self.assertEqual(1, code)
+        fetch.assert_not_called()
+        self.assertIn("sample-version", errors.getvalue())
 
     def test_running_twice_replaces_rather_than_duplicates(self):
         rows = load_sample_rows()
@@ -631,6 +675,16 @@ class DryRunTests(unittest.TestCase):
         self.assertEqual(provenance["datamining_cn"]["requests"][-1]["sha256"],
                          provenance["datamining_cn_sha256"])
 
+    def test_a_version_that_is_not_a_date_is_refused_before_any_fetch(self):
+        # Review 2026-12-16: only the other modes checked --version; "2026-9-4" wrote a file the
+        # game-names run never finds, and "a/b" a subdirectory.
+        for version in ("2026-9-4", "a/b"):
+            with self.subTest(version=version), \
+                    mock.patch.object(generate, "http_get", side_effect=AssertionError("fetched")), \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+                generate.main(["--dry-run", "--version", version])
+            self.assertEqual(2, caught.exception.code)
+
     def test_only_the_repository_itself_counts_as_inside(self):
         sibling = generate.REPO.rstrip("\\/") + "-raw"
 
@@ -706,7 +760,7 @@ class NamePreferenceTests(unittest.TestCase):
                         "pinned")
             with mock.patch.object(generate, "fetch_english_rows", return_value=response), \
                     mock.patch.object(generate, "fetch_chinese_names", return_value=(
-                        {69: "阿修罗歼灭战", 944: "阿修罗歼灭战"}, CN_FETCHED, "d" * 64)), \
+                        {69: "阿修罗歼灭战", 944: "阿修罗歼灭战"}, CN_FETCHED, "d" * 64, {69: 509, 944: 1136})), \
                     contextlib.redirect_stdout(io.StringIO()):
                 code = generate.main(["--version", "2026-10-22", "--game-version", "pinned",
                                       "--out-dir", directory, "--raw-dir", directory])

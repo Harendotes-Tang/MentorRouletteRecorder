@@ -36,7 +36,8 @@ public sealed class LifecycleOrphanTests : IDisposable
         var parent = StartIdleParent();
 
         await using var collector = await ServingCollector.StartAsync(
-            databasePath, "--parent-pid", parent.Id.ToString(CultureInfo.InvariantCulture));
+            databasePath, "--parent-pid", parent.Id.ToString(CultureInfo.InvariantCulture),
+            "--pipe", CollectorProcessFixture.TestPipeName());
         Assert.Equal(parent.Id, collector.Startup["parent_pid"]!.GetValue<int>());
         Assert.False(string.IsNullOrWhiteSpace(collector.PipeName));
 
@@ -81,6 +82,9 @@ public sealed class LifecycleOrphanTests : IDisposable
         var databasePath = _directory.Combine("already-gone.db");
         var parent = StartIdleParent();
         var deadPid = parent.Id;
+        // With its start time, so a reused PID cannot pass for the parent (review R4, L-A4): Windows may hand the dead
+        // parent's PID to a new process before the Collector looks, and without the time it would watch that one.
+        var startedAt = parent.StartTime.ToUniversalTime().Ticks;
         parent.Kill(entireProcessTree: true);
         await parent.WaitForExitAsync(new CancellationTokenSource(ExitBudget).Token);
 
@@ -96,6 +100,10 @@ public sealed class LifecycleOrphanTests : IDisposable
                 databasePath,
                 "--parent-pid",
                 deadPid.ToString(CultureInfo.InvariantCulture),
+                "--parent-start-time",
+                startedAt.ToString(CultureInfo.InvariantCulture),
+                "--pipe",
+                CollectorProcessFixture.TestPipeName(),
                 "--json");
             _started.Add(collector);
 

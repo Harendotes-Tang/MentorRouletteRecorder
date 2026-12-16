@@ -84,10 +84,12 @@ private Q_SLOTS:
         scheduler.checkIfActive();
         QTest::qWait(30);
         QCOMPARE(requests.count(), 0);
+        // cppcheck-suppress redundantAssignment ; the scheduler's hooks read it
         state.dutyInProgress = true;
         scheduler.checkIfActive();
         QTest::qWait(150);
         QCOMPARE(requests.count(), 0);
+        // cppcheck-suppress redundantAssignment ; the scheduler's hooks read it
         state.dutyInProgress = false;
         scheduler.checkIfActive();
         QTest::qWait(30);

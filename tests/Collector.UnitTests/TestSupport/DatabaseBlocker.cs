@@ -49,11 +49,17 @@ internal sealed class DatabaseBlocker : IAsyncDisposable
 
     public bool Finished => _holding.IsCompleted;
 
-    /// <summary>The holder gave way to a live-capture wait: refused as a long batch is, retryable.</summary>
-    public bool GaveWay => _holding.Exception?.InnerException is CollectorException
-    {
-        Code: ErrorCodes.DbBusy, Text.Key: "history.batch.yielded_to_recording",
-    };
+    /// <summary>
+    /// The holder gave way to a live-capture wait: refused as a long batch is, retryable. Read only once the holder has
+    /// ended (after <see cref="DisposeAsync"/>): the gate is let go before the refusal reaches the holder's task, so an
+    /// earlier read could see neither outcome yet (review R4, L-E4).
+    /// </summary>
+    public bool GaveWay => _holding.IsCompleted
+        ? _holding.Exception?.InnerException is CollectorException
+        {
+            Code: ErrorCodes.DbBusy, Text.Key: "history.batch.yielded_to_recording",
+        }
+        : throw new InvalidOperationException("GaveWay is read before the holder ended; dispose the holder first.");
 
     public async ValueTask DisposeAsync()
     {

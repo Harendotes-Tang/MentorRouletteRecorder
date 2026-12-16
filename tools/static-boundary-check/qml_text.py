@@ -27,10 +27,12 @@ What is read
     component: a component file of the scanned tree (``component_formats``, by file name, so
     ``FieldLabel`` for ``FieldLabel.qml``) or an inline ``component Name: Text { ... }`` of the
     same file, which shadows a file of that name. A component renders what its root renders.
-*   The controls are ``CONTROL_KINDS`` - ``CheckBox``, ``RadioButton``, ``Switch`` and ``ToolTip``
-    (``text``), ``Dialog`` (``title``) and ``GroupBox`` (``title``) - and every component rooted
-    in one, found the same way. They have no ``textFormat``; their style shows the string with a
-    Text in AutoText (``contentItem``, ``header``, ``label``). A control, or a component it uses,
+*   The controls are ``CONTROL_KINDS`` - ``CheckBox``, ``RadioButton``, ``Switch``, ``ToolTip``
+    and the buttons, delegates and menu items that show it with an IconLabel (``Button``,
+    ``ItemDelegate``, ``MenuItem`` and the like) (``text``), ``Dialog`` (``title``) and
+    ``GroupBox`` (``title``) - and every component rooted in one, found the same way. They have
+    no ``textFormat``; their style shows the string with a Text in AutoText (``contentItem``,
+    ``header``, ``label``). A control, or a component it uses,
     that writes that item itself shows the string with the replacement, which is checked as a
     Text; otherwise the control is AutoText. Only its own ``text:`` / ``title:`` statement is read
     (not an alias, ``PropertyChanges`` or ``Binding`` of it), and the attached ``ToolTip.text`` is
@@ -92,10 +94,16 @@ _RANK = {PLAIN: 0, AUTO: 1, RICH: 2}
 # "contentItem: Text { textFormat: Text.PlainText; text: control.text }") replaces the style's
 # AutoText item; the replacement is then checked as a Text. A ToolTip element is listed; the
 # attached ToolTip.text is not read here, a Desktop test bans it (audit 2026-12-06, RV-T6).
+# The buttons, delegates and menu items show their text with an IconLabel, whose Text is AutoText
+# as well (review 2026-12-16). A ComboBox is not listed: it shows displayText in a TextField, which
+# renders plain text.
 CONTROL_KINDS: Mapping[str, tuple[str, str]] = {
     "CheckBox": ("text", "contentItem"), "RadioButton": ("text", "contentItem"),
     "Switch": ("text", "contentItem"), "ToolTip": ("text", "contentItem"),
-    "Dialog": ("title", "header"), "GroupBox": ("title", "label")}
+    "Dialog": ("title", "header"), "GroupBox": ("title", "label"),
+    **{name: ("text", "contentItem") for name in (
+        "Button", "RoundButton", "ToolButton", "TabButton", "ItemDelegate", "CheckDelegate",
+        "RadioDelegate", "SwitchDelegate", "SwipeDelegate", "MenuItem", "MenuBarItem")}}
 # What component_formats records for a component whose root is such a control: the property, the
 # item, and PLAIN when the component replaces that item, else AUTO.
 ControlFormat = tuple[str, str, str]

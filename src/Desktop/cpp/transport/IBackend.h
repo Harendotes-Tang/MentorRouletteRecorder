@@ -98,6 +98,13 @@ public:
             || code == QLatin1String("ERR_DB_BUSY") || code == QLatin1String("ERR_TIMEOUT")
             || code == QLatin1String("ERR_PIPE_CLOSED") || code == QLatin1String("ERR_DISCONNECTED");
     }
+    /// A failed \a reply that refuses the message type itself: the Collector is older than the
+    /// message. Every Collector answers so with ERR_BAD_REQUEST and message_ref
+    /// ipc.unknown_message_type (MessageDispatcher.UnknownMessageType), or that sentence alone
+    /// from one that sends no references. ERR_UNKNOWN_MESSAGE, which no Collector has sent, is
+    /// accepted as well, as it always was here. Any other ERR_BAD_REQUEST refuses the request,
+    /// not its type. False for null.
+    static bool isUnknownMessage(const BackendReply *reply);
 
     using Handler = std::function<void(bool ok, const QVariantMap &payload,
                                        const QString &errorCode,
@@ -192,7 +199,7 @@ public:
 
     // -- capture control ----------------------------------------------------
     /// $defs/CaptureSettings. Answered by Collectors that carry the message;
-    /// an older one refuses with ERR_UNKNOWN_MESSAGE and the settings page then
+    /// an older one refuses its type (BackendReply::isUnknownMessage) and the settings page then
     /// says so instead of showing a switch that does nothing.
     BackendReply *getCaptureSettings();
     /// Only the keys present in \a changes are sent: the contract treats an
@@ -438,12 +445,12 @@ public:
                                           const QJsonObject &desktop = {});
     /// Read-only PRAGMA integrity_check of the open database ({} ->
     /// {passed, detail, checked_at_utc}). A Collector older than the message
-    /// refuses it with ERR_UNKNOWN_MESSAGE.
+    /// refuses its type (BackendReply::isUnknownMessage).
     BackendReply *checkDatabaseIntegrity();
 
     // -- 在线语音 (docs/privacy-boundary.md §8.3) ----------------------------
     /// {} -> $defs/SpeechSettings. Never carries a key, only has_key. A
-    /// Collector older than the message refuses it with ERR_UNKNOWN_MESSAGE.
+    /// Collector older than the message refuses its type (BackendReply::isUnknownMessage).
     BackendReply *getSpeechSettings();
     /// $defs/UpdateSpeechSettingsRequest. Only the keys present in \a fields
     /// are sent, so an omitted field stays as it is; unknown keys are dropped.
@@ -467,7 +474,7 @@ public:
     /// connection keeps answering other requests meanwhile. `update` is exactly
     /// the object CollectorStatus.update carries, so the answer is adopted
     /// through the one projection UpdateController already has. A Collector
-    /// older than the message refuses it with ERR_UNKNOWN_MESSAGE.
+    /// older than the message refuses its type (BackendReply::isUnknownMessage).
     BackendReply *checkUpdateNow();
     /// $defs/StartUpdateDownloadRequest -> {update: $defs/UpdateStatus}
     /// (docs/privacy-boundary.md §8.6). 下载并安装: the Collector downloads the
@@ -476,8 +483,9 @@ public:
     /// never runs the file. \a reinstall is the maintainer tools' 重新下载最新正式版
     /// and is put on the wire only when true. \a expectedVersion binds the click
     /// to the version shown, omitted when no version is known.
-    /// A Collector older than the message refuses it (ERR_BAD_REQUEST /
-    /// ERR_UNKNOWN_MESSAGE), and the browser downloads the installer instead.
+    /// A Collector older than the message refuses its type (BackendReply::isUnknownMessage),
+    /// one older than expected_version refuses that field, and the browser downloads the
+    /// installer instead.
     BackendReply *startUpdateDownload(bool reinstall = false, const QString &expectedVersion = {});
     /// {} -> {update: $defs/UpdateStatus}. Stops a running download and removes
     /// what was written; changes nothing in any other state.

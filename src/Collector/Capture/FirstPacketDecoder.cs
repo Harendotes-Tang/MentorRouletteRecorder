@@ -28,7 +28,23 @@ internal sealed class FirstPacketDecoder : IFirstPacketDecoder
         {
             chain.Bundle.StoreData(datagram);
             while (chain.Bundle.GetNextFFXIVMessage() is { } result)
-                _message(_connection, result.Item1, result.Item2, inbound);
+                Deliver(result.Item1, result.Item2, inbound);
+        }
+    }
+
+    /// <summary>
+    /// Hands one message on. What the consumer throws leaves marked (<see cref="FirstPacketConsumerException"/>), so the
+    /// buffer does not take it for this decoder failing; running out of memory leaves as it is.
+    /// </summary>
+    private void Deliver(long epoch, byte[] message, bool inbound)
+    {
+        try
+        {
+            _message(_connection, epoch, message, inbound);
+        }
+        catch (Exception error) when (ExceptionFilter.Recoverable(error))
+        {
+            throw new FirstPacketConsumerException(error);
         }
     }
 
@@ -39,3 +55,12 @@ internal sealed class FirstPacketDecoder : IFirstPacketDecoder
         internal readonly FFXIVBundleDecoder Bundle = new();
     }
 }
+
+/// <summary>
+/// What the consumer of a decoder's messages threw - the queue, the pipeline and the state machine behind it - carried out
+/// of <see cref="IFirstPacketDecoder.Feed"/> as itself (<see cref="Exception.InnerException"/>). It is not the decoder
+/// failing, so it does not cost a direction as a decoder failure does: it faults the capture (review 2026-12-16, CR C1).
+/// </summary>
+/// <param name="consumerError">What the consumer threw.</param>
+internal sealed class FirstPacketConsumerException(Exception consumerError)
+    : Exception(consumerError.Message, consumerError);

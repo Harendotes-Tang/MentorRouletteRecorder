@@ -42,9 +42,14 @@ ComboBox {
     onCurrentIndexChanged: Qt.callLater(control.settleIndex)
     // A replaced model puts ComboBox back on its first row before modelChanged; the
     // roll that started is cut short here (rollHold), so the swap shows no motion.
-    onModelChanged: { control.modelReplaced = true; rollHold.restart() }
+    onModelChanged: { control.modelReplaced = true; control.forgetOptionWidth(); rollHold.restart() }
+    // Other options, or other words for them: the list measures them when it next opens.
+    function forgetOptionWidth() { popup.widestText = -1 }
+    onCountChanged: control.forgetOptionWidth()
+    onTextRoleChanged: control.forgetOptionWidth()
     Component.onCompleted: control.settleIndex()
     function keepRow() {
+        control.forgetOptionWidth()
         rollHold.restart()
         if (!control.keepsRowAcrossLanguages)
             return
@@ -338,22 +343,30 @@ ComboBox {
         padding: 4
 
         property real widestOption: 0
+        // The widest option's text, -1 until measured. Measured again only once the options
+        // may have changed (control.forgetOptionWidth): DateField's year box has 9900 of them
+        // and laid each out on every opening (review 2026-12-16).
+        property real widestText: -1
         onAboutToShow: {
             popup.listing = true
             optionList.forceLayout()
             placement.place(popup.wantedHeight)
-            let widest = 0
-            for (let index = 0; index < control.count; ++index) {
-                optionMetrics.text = control.textAt(index)
-                widest = Math.max(widest, optionMetrics.width)
+            if (popup.widestText < 0) {
+                let widest = 0
+                for (let index = 0; index < control.count; ++index) {
+                    optionMetrics.text = control.textAt(index)
+                    widest = Math.max(widest, optionMetrics.width)
+                }
+                popup.widestText = widest
             }
             // Row padding, the popup's own padding and the scroll bar's lane;
             // the job glyphs when the rows carry them.
-            popup.widestOption = Math.ceil(widest) + 8 + 16 + 12 + (control.showJobIcons ? 20 + 18 + 14 : 0)
+            popup.widestOption = Math.ceil(popup.widestText) + 8 + 16 + 12 + (control.showJobIcons ? 20 + 18 + 14 : 0)
         }
         TextMetrics {
             id: optionMetrics
             font.pixelSize: Theme.fs(13)
+            onFontChanged: control.forgetOptionWidth()
         }
 
         contentItem: ListView {

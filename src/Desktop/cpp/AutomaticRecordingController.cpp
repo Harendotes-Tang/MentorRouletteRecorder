@@ -2,7 +2,10 @@
 
 #include "CollectorText.h"
 #include "Formatters.h"
+#include <QPointer>
+#include <QScopeGuard>
 #include <QScopedValueRollback>
+#include <utility>
 
 namespace mr {
 namespace {
@@ -272,7 +275,13 @@ void AutomaticRecordingController::acknowledgeWarning()
 
 void AutomaticRecordingController::retry()
 {
-    if (m_busy) return;
+    // A read under way was asked with the attempt now being retried: its answers would only
+    // say again that switching on was tried. It is superseded, as by a maintenance or an
+    // observation change, and the check starts afresh (review 2026-12-16, 4.2).
+    if (m_busy) {
+        ++m_generation;
+        m_busy = false;
+    }
     m_followAttempted = m_stopAttempted = false;
     m_stopPending = false;
     m_followError.clear();
@@ -291,7 +300,16 @@ void AutomaticRecordingController::refresh()
     // Whatever asked for a full read may have changed a prerequisite: until a read that
     // starts after it has come back clean, poll() reads them too.
     invalidatePrerequisites();
-    if (m_maintenance || m_busy || !m_backend || !m_backend->isConnected()) return;
+    if (m_busy) {
+        // The read under way was sent before whatever asks for this one, so its answer cannot
+        // stand for it: one more full read follows it (readCapture). Dropped, a game choice, a
+        // calibration or a follow-the-game write went unread until the next poll - ten seconds
+        // away while the game is not running.
+        m_refreshQueued = true;
+        return;
+    }
+    m_refreshQueued = false;
+    if (m_maintenance || !m_backend || !m_backend->isConnected()) return;
     if (m_userObservation) {
         setState(QStringLiteral("observing"), LiveText([] { return tr("正在进行你主动开启的元数据采证，自动记录已暂停。请在「捕获诊断」停止采证。"); }));
         return;
@@ -304,9 +322,14 @@ void AutomaticRecordingController::refresh()
 
 void AutomaticRecordingController::poll()
 {
+    // A read is under way and answers for this tick. Going through refresh() would void what
+    // that read confirms, so every poll on a slow Collector became a full read (review
+    // 2026-12-16, 4.2).
+    if (m_busy)
+        return;
     const bool prerequisitesFresh = m_prerequisitesConfirmed.isValid()
                                     && !m_prerequisitesConfirmed.hasExpired(kPrerequisiteRecheckMs);
-    if (!prerequisitesFresh || m_maintenance || m_busy || m_userObservation || !m_backend
+    if (!prerequisitesFresh || m_maintenance || m_userObservation || !m_backend
         || !m_backend->isConnected()) {
         refresh();
         return;
@@ -508,6 +531,12 @@ void AutomaticRecordingController::readCapture(quint64 generation)
         [this, generation, revision, sequence](bool ok, const QVariantMap &p, const QString &, const QString &error) {
         if (generation != m_generation) return;
         m_busy = false;
+        // A refresh asked for while this read was out runs once its answer is taken in.
+        const QPointer<AutomaticRecordingController> self(this);
+        const auto queuedRefresh = qScopeGuard([self] {
+            if (!self.isNull() && std::exchange(self->m_refreshQueued, false))
+                self->refresh();
+        });
         if (revision != m_captureRevision) {
             if (!m_latestCapture.isEmpty() && !m_maintenance && !m_userObservation)
                 project(m_latestCapture);
@@ -899,6 +928,7 @@ QString AutomaticRecordingController::collectorErrorSentence(const QVariantMap &
     const bool actionableFault = code == QLatin1String("ERR_INTERNAL")
         && (key.startsWith(QLatin1String("capture.fault.monitor_"))
             || key == QLatin1String("capture.oodle.elevated_executable_unrecognised")
+            || key == QLatin1String("capture.oodle.elevated_executable_unreadable")
             || key == QLatin1String("capture.oodle.elevated_library_refused")
             || key == QLatin1String("capture.oodle.elevated_folder_unsafe"));
     if (Formatters::captureErrorKnown(code) && !actionableFault)

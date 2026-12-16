@@ -122,7 +122,7 @@ QList<QRectF> graphsBars(QQuickItem *chart)
 }
 
 /// The motion layer's bar items, left to right.
-QList<QQuickItem *> layerBars(QQuickItem *chart)
+QList<QQuickItem *> layerBars(const QQuickItem *chart)
 {
     auto *layer = motionLayer(chart);
     QList<QQuickItem *> out;
@@ -136,7 +136,7 @@ QList<QQuickItem *> layerBars(QQuickItem *chart)
 }
 
 /// The motion layer's bar items in the order the transition listed them.
-QList<QQuickItem *> layerBarsInOrder(QQuickItem *chart)
+QList<QQuickItem *> layerBarsInOrder(const QQuickItem *chart)
 {
     QList<QQuickItem *> out = layerBars(chart);
     std::ranges::sort(out, [](QQuickItem *a, QQuickItem *b) {
@@ -203,7 +203,7 @@ QList<QRectF> shapesIn(const QList<QRectF> &bars, const QRectF &plot)
 }
 
 /// What the motion layer draws inside the plot in this frame.
-QList<QRectF> layerShapes(QQuickItem *chart)
+QList<QRectF> layerShapes(const QQuickItem *chart)
 {
     QList<QRectF> bars;
     const auto chartBars = layerBars(chart);
@@ -214,7 +214,7 @@ QList<QRectF> layerShapes(QQuickItem *chart)
 
 /// What the motion layer draws at \a progress of its running motion. The clock
 /// is left alone: its next tick sets its own value again.
-QList<QRectF> layerShapesAt(QQuickItem *chart, qreal progress)
+QList<QRectF> layerShapesAt(const QQuickItem *chart, qreal progress)
 {
     auto *layer = motionLayer(chart);
     const QVariant now = layer->property("progress");
@@ -274,6 +274,7 @@ private Q_SLOTS:
     void trendHoverMatchesRenderedBars();
     void trendMonthAxisGivesTheLastMonthItsOwnLength();
     void trendTipFollowsADayThatGainsACountUnderThePointer();
+    void theBarsAreReachedFromTheKeyboard();
 
 private:
     static void verifyTrendAtRest(QQuickItem *chart, int bars);
@@ -299,7 +300,7 @@ ApplicationWindow {
 })", true), qPrintable(scene.errors));
     auto *trend = scene.item(QStringLiteral("trend"));
     QVERIFY(trend);
-    const auto child = [&]() {
+    const auto child = [&] {
         return scene.item(trend->property("useGraphs").toBool()
             ? QStringLiteral("completionTrendChart") : QStringLiteral("completionTrendBars"));
     };
@@ -382,7 +383,7 @@ void TrendMotionTests::trendMonthAxisGivesTheLastMonthItsOwnLength()
     QVERIFY2(chart, qPrintable(scene.errors));
     auto *layer = motionLayer(chart);
     QVERIFY(layer);
-    const auto ms = [](const QDate &day, const QTimeZone &zone) {
+    const auto ms = [](QDate day, const QTimeZone &zone) {
         return static_cast<double>(QDateTime(day, QTime(0, 0), zone).toMSecsSinceEpoch());
     };
     for (const QTimeZone &zone : {QTimeZone(QTimeZone::UTC), QTimeZone(QTimeZone::LocalTime)}) {
@@ -538,7 +539,7 @@ void TrendMotionTests::trendSwitchLeavesEveryBarAtRest()
     struct Change {
         QVariantList series;
         QString phase;
-        int movingBars;
+        int movingBars = 0;
     };
     const QList<Change> changes{
         // 日 -> 周: the twenty days that have a bar, and the four such weeks the
@@ -719,7 +720,7 @@ void TrendMotionTests::interruptedTrendSwitchGoesOnFromTheFrameOnScreen()
     const QVariantList months = buckets(QStringLiteral("month"), {3, 4, 9, 12, 8, 2});
 
     struct Case {
-        const char *what;
+        const char *what = nullptr;
         QVariantList from;
         QVariantList via;
         QVariantList to;
@@ -782,10 +783,11 @@ void TrendMotionTests::interruptedTrendSwitchEndsClean()
     chart->setProperty("buckets", buckets(QStringLiteral("day"), dayCounts()));
     QTRY_COMPARE(graphsBars(chart).size(), 30);
 
-    // Back to 日 in the middle of the merge.
+    // Back to 日 in the middle of the merge. The phase is read as the change is made: a late
+    // frame could let the 460 ms merge end within the wait (review 2026-12-16).
     chart->setProperty("buckets", buckets(QStringLiteral("week"), weekCounts()));
-    QTest::qWait(120);
     QCOMPARE(layer->property("phase").toString(), QStringLiteral("merge"));
+    QTest::qWait(120);
     chart->setProperty("buckets", buckets(QStringLiteral("day"), dayCounts()));
     QCOMPARE(layer->property("phase").toString(), QStringLiteral("split"));
     QTRY_VERIFY_WITH_TIMEOUT(!chart->property("transitionRunning").toBool(), 3000);
@@ -821,6 +823,62 @@ void TrendMotionTests::reducedMotionTrendSwitchIsInstant()
     chart->setProperty("buckets", buckets(QStringLiteral("week"), weekCounts()));
     QVERIFY(!chart->property("transitionRunning").toBool());
     verifyTrendAtRest(chart, 12);
+}
+
+// Review 2026-12-16: the bars spoke only to a pointer resting on them. The chart takes the focus,
+// the arrows, Home and End step through the bars and the bar reached shows its tip - an empty day's
+// too - in the dashboard's chart (TrendChart, either drawing) and in the Qt Graphs drawing itself.
+void TrendMotionTests::theBarsAreReachedFromTheKeyboard()
+{
+    Scene scene;
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 720; height: 300; visible: true
+    Button { objectName: "before"; text: "Before"; focusPolicy: Qt.TabFocus }
+    TrendChart { objectName: "trend"; y: 50; width: 700; height: 200 }
+})", true), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    scene.window()->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(scene.window()));
+    QQuickItem *chart = scene.item(QStringLiteral("trend"));
+    QQuickItem *before = scene.item(QStringLiteral("before"));
+    QVERIFY(chart && before);
+    QVERIFY(chart->setProperty("buckets", buckets(QStringLiteral("day"), {3, 1, 0, 2})));
+    auto *tip = chart->findChild<QQuickItem *>(QStringLiteral("trendTip"));
+    QVERIFY(tip);
+    before->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(scene.window(), Qt::Key_Tab);
+    QTRY_VERIFY(chart->hasActiveFocus());
+    QVERIFY(!tip->property("shown").toBool());
+    QTest::keyClick(scene.window(), Qt::Key_Home);
+    QTRY_VERIFY(tip->property("shown").toBool());
+    QCOMPARE(tip->property("index").toInt(), 0);
+    QTest::keyClick(scene.window(), Qt::Key_Right);
+    QTest::keyClick(scene.window(), Qt::Key_Right);
+    QTRY_COMPARE(tip->property("index").toInt(), 2);
+    QVERIFY(tip->property("shown").toBool()); // the empty day says so as well
+    QTest::keyClick(scene.window(), Qt::Key_End);
+    QTRY_COMPARE(tip->property("index").toInt(), 3);
+    QTest::keyClick(scene.window(), Qt::Key_Tab, Qt::ShiftModifier);
+    QTRY_VERIFY(before->hasActiveFocus());
+    QTRY_VERIFY(!tip->property("shown").toBool());
+    QCOMPARE(chart->property("keyIndex").toInt(), -1);
+
+    // The Qt Graphs drawing shows the bar it is handed, whichever drawing the scene above used.
+    Scene graphs;
+    QQuickItem *drawn = showTrendChart(graphs, true);
+    QVERIFY2(drawn, qPrintable(graphs.errors));
+    QVERIFY(drawn->setProperty("buckets", buckets(QStringLiteral("day"), {3, 1, 0, 2})));
+    QTRY_VERIFY(!drawn->property("transitionRunning").toBool());
+    auto *graphsTip = drawn->findChild<QQuickItem *>(QStringLiteral("trendTip"));
+    QVERIFY(graphsTip);
+    QVERIFY(drawn->setProperty("focusIndex", 1));
+    QTRY_VERIFY(graphsTip->property("shown").toBool());
+    QCOMPARE(graphsTip->property("index").toInt(), 1);
+    QVERIFY(drawn->setProperty("focusIndex", -1));
+    QTRY_VERIFY(!graphsTip->property("shown").toBool());
 }
 
 MR_DESKTOP_TEST_SUITE(TrendMotion)

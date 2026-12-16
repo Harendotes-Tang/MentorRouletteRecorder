@@ -355,7 +355,8 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
 
         var final = await SettleAsync(service);
         Assert.Equal(final, service.ResolveMirrorOffer(offer.MirrorOfferId!, useGitCode: true));
-        Assert.Null(final.MirrorOfferId);
+        // One offer for the one slow attempt, whatever became of it; a settled snapshot never shows one anyway.
+        Assert.Equal(1, service.MirrorOffersMade);
         if (choice is "cancel" or "changed target")
         {
             Assert.Equal(UpdateDownloadState.Idle, final.State);
@@ -455,7 +456,8 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
 
         var final = await SettleAsync(service);
         Assert.Equal(UpdateDownloadState.Ready, final.State);
-        Assert.Null(final.MirrorOfferId);
+        // Never offered at all: a settled snapshot shows no offer whatever happened (review R4, L-F1).
+        Assert.Equal(0, service.MirrorOffersMade);
         Assert.Equal(Installer, await File.ReadAllBytesAsync(InstallerPath()));
         Assert.DoesNotContain(MirrorUri(InstallerFile), transport.Requests);
         Assert.Single(transport.Requests, request => request == MirrorUri(InstallerFile + ".sha256"));
@@ -634,5 +636,41 @@ public sealed class UpdateMirrorTests : UpdateDownloadTestBase
         Assert.Equal("OK", service.Snapshot().LastOutcome);
         Assert.Equal("1.9.0", service.Snapshot().SecurityVersion);
         Assert.Contains("\"security\":\"1.9.0\"", Settings.GetSetting(UpdateCheckService.PolicySetting), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16 M1. GitHub failed once and the mirror answered with an inflated version - a release withdrawn on
+    /// GitHub, or one the mirror should never have had - policy and all. The mirror is only a copy of GitHub's releases,
+    /// so the next successful GitHub answer replaces that cache even though it is lower, and it stays replaced across a
+    /// restart; otherwise no real update would ever be offered again.
+    /// </summary>
+    [Fact]
+    public async Task GitHubCorrectsAnInflatedVersionLearnedFromTheMirror()
+    {
+        const string inflated = "99.0.0";
+        var transport = new UpdateTransport()
+            .On(UpdateCheckClient.MetadataUri(), 503)
+            .On(UpdateCheckClient.GitCodeReleasesUri(), "[" + Release(inflated) + "]")
+            .On(UpdateCheckClient.GitCodeAssetUri(inflated, UpdateCheckClient.AssetFileName), UpdateMetadataFixture.Universal(inflated));
+        using (var mirrored = CheckService(Client(transport)))
+        {
+            Assert.Equal(UpdateSource.GitCode, (await mirrored.CheckNowAsync()).Source);
+            Assert.Equal(inflated, mirrored.Snapshot().LatestVersion);
+        }
+
+        transport.On(UpdateCheckClient.MetadataUri(), UpdateMetadataFixture.Universal(Published));
+        using (var service = CheckService(Client(transport)))
+        {
+            Assert.Equal(UpdateSource.GitHub, (await service.CheckNowAsync()).Source);
+            Assert.Equal("OK", service.Snapshot().LastOutcome);
+            Assert.Equal(Published, service.Snapshot().LatestVersion);
+            Assert.True(service.Snapshot().UpdateAvailable);
+        }
+
+        using var restarted = CheckService(Client(new UpdateTransport()));
+        var snapshot = restarted.Snapshot();
+        Assert.Equal(Published, snapshot.LatestVersion);
+        Assert.Equal(UpdateCheckClient.InstallerUrl(Published), snapshot.InstallerUrl);
+        Assert.Equal(UpdateCheckClient.GitHubReleaseUrl(Published), snapshot.ReleaseUrl);
     }
 }

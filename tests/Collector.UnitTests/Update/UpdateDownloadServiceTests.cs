@@ -36,8 +36,11 @@ public sealed class UpdateDownloadServiceTests : UpdateDownloadTestBase
     [Fact]
     public async Task AStartThatWithdrawsASupersededDownloadStartsTheNewOneOnceTheOldHasUnwound()
     {
+        // The old download cannot finish unwinding until Start has answered: a Start that waited for it would never
+        // answer, and the bound below turns that into a failure instead of 300 ms of lost time (review R4, L-F2).
+        var unwind = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var transport = new UpdateTransport()
-            .Publish(Published, Installer, body: new SlowToUnwindStream(Installer[..20_000]))
+            .Publish(Published, Installer, body: new SlowToUnwindStream(Installer[..20_000], unwind.Task))
             .Publish("2.0.1", Installer);
         var service = Service(transport);
         service.Start();
@@ -45,7 +48,15 @@ public sealed class UpdateDownloadServiceTests : UpdateDownloadTestBase
         transport.On(UpdateCheckClient.MetadataUri(), UpdateMetadataFixture.Universal("2.0.1"));
         await LastCheck.CheckNowAsync();
 
-        var answer = service.Start(expectedVersion: "2.0.1");
+        UpdateDownloadSnapshot answer;
+        try
+        {
+            answer = await Task.Run(() => service.Start(expectedVersion: "2.0.1")).WaitAsync(Patience);
+        }
+        finally
+        {
+            unwind.TrySetResult();
+        }
 
         Assert.Equal(State.Downloading, answer.State);
         Assert.Equal("2.0.1", answer.Version);
@@ -132,8 +143,11 @@ public sealed class UpdateDownloadServiceTests : UpdateDownloadTestBase
         AssertNothingKept(target);
     }
 
-    /// <summary>Serves a prefix, then stalls; cancelled, it takes a moment to unwind, as a real transfer can.</summary>
-    private sealed class SlowToUnwindStream(byte[] prefix) : AsyncOnlyStream
+    /// <summary>
+    /// Serves a prefix, then stalls; cancelled, it takes a moment to unwind, as a real transfer can: until
+    /// <paramref name="unwound"/> completes, or 300 ms when there is none.
+    /// </summary>
+    private sealed class SlowToUnwindStream(byte[] prefix, Task? unwound = null) : AsyncOnlyStream
     {
         private int _position;
 
@@ -153,7 +167,7 @@ public sealed class UpdateDownloadServiceTests : UpdateDownloadTestBase
             }
             catch (OperationCanceledException)
             {
-                await Task.Delay(300, CancellationToken.None).ConfigureAwait(false);
+                await (unwound ?? Task.Delay(300, CancellationToken.None)).ConfigureAwait(false);
                 throw;
             }
 
@@ -763,6 +777,10 @@ public sealed class UpdateDownloadServiceTests : UpdateDownloadTestBase
         Assert.DoesNotContain("https", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(UpdateCheckClient.Repository, text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(UpdateCheckClient.MetadataUri().Host, text, StringComparison.OrdinalIgnoreCase);
+        // The GitCode fallback the failed download went on to is no more named than GitHub (review R4, L-F5).
+        Assert.Contains(transport.Requests, request => request.Host == UpdateCheckClient.GitCodeReleasesUri().Host);
+        Assert.DoesNotContain(UpdateCheckClient.GitCodeReleasesUri().Host, text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(UpdateCheckClient.GitCodeProjectId, text, StringComparison.Ordinal);
         Assert.DoesNotContain(Root, text, StringComparison.OrdinalIgnoreCase);
     }
 

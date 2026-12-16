@@ -23,6 +23,7 @@
 #include <QDir>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -276,6 +277,51 @@ private Q_SLOTS:
             mr::build::isDevelopmentBuild() ? Flavour::Distribution : Flavour::Development;
         QVERIFY(!settings.endsWith(QLatin1Char('/') + mr::build::dataFolderName(other)
                                    + QStringLiteral("/desktop.ini")));
+    }
+
+    /// A test run names its own settings folder under the test root (MR_TEST_SETTINGS_SCOPE,
+    /// set per CTest entry), so runs side by side never read each other's desktop.ini: under a
+    /// parallel ctest the QML smoke tests pinned each other's voice. Only a plain folder name
+    /// counts, and only in test mode - the player's own settings never move.
+    void aTestRunKeepsItsSettingsInItsOwnFolder_data()
+    {
+        QTest::addColumn<QByteArray>("scope");
+        QTest::addColumn<bool>("used");
+        QTest::newRow("named") << QByteArrayLiteral("ctest-MentorRecorderQmlSpeech_azure") << true;
+        QTest::newRow("empty") << QByteArray() << false;
+        QTest::newRow("parent") << QByteArrayLiteral("..") << false;
+        QTest::newRow("climbs") << QByteArrayLiteral("../elsewhere") << false;
+        QTest::newRow("nested") << QByteArrayLiteral("a/b") << false;
+        QTest::newRow("backslash") << QByteArrayLiteral("a\\b") << false;
+        QTest::newRow("drive") << QByteArrayLiteral("C:") << false;
+        QTest::newRow("absolute") << QByteArrayLiteral("/tmp") << false;
+    }
+
+    void aTestRunKeepsItsSettingsInItsOwnFolder()
+    {
+        QFETCH(QByteArray, scope);
+        QFETCH(bool, used);
+        QVERIFY(QStandardPaths::isTestModeEnabled());
+        const QString root = QDir::fromNativeSeparators(
+            QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation));
+        const QString leaf = QLatin1Char('/') + mr::build::dataFolderName() + QStringLiteral("/desktop.ini");
+        const mrtest::ScopedEnvironmentVariable named("MR_TEST_SETTINGS_SCOPE", scope);
+        const QString settings = QDir::fromNativeSeparators(mr::AppSettings::filePath());
+        QCOMPARE(settings, used ? root + QLatin1Char('/') + QString::fromLatin1(scope) + leaf : root + leaf);
+
+        // Outside test mode the variable means nothing. Only paths are read there, and test
+        // mode comes back however this ends.
+        QString playerRoot;
+        QString player;
+        {
+            QStandardPaths::setTestModeEnabled(false);
+            const auto restore = qScopeGuard([] { QStandardPaths::setTestModeEnabled(true); });
+            playerRoot = QDir::fromNativeSeparators(
+                QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation));
+            player = QDir::fromNativeSeparators(mr::AppSettings::filePath());
+        }
+        QVERIFY(QStandardPaths::isTestModeEnabled());
+        QCOMPARE(player, playerRoot + leaf);
     }
 };
 

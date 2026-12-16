@@ -501,9 +501,12 @@ void SharedCalibrationController::resetDamagedState(quint32 revision)
             m_inputs.recovery = {};
         end();
         if (sameTarget) {
-            Q_EMIT notice(reset ? tr("已备份并重置。当前游戏版本只用本机校准。")
-                                : !ok && !message.isEmpty() ? message
-                                : tr("未能确认重置结果，请刷新后检查。"));
+            if (reset)
+                Q_EMIT notice(tr("已备份并重置。当前游戏版本只用本机校准。"));
+            else if (!ok && !message.isEmpty())
+                Q_EMIT notice(message);
+            else
+                Q_EMIT notice(tr("未能确认重置结果，请刷新后检查。"));
         }
         Q_EMIT refreshRequested();
     });

@@ -188,10 +188,13 @@ public sealed class SettingsGateTests : IDisposable
         }));
         Assert.True(writing.Wait(patience));
 
+        // Waits until the read is either queued on the gate or done - not a fixed window it might not even have
+        // started in (review R4, M9). Done first means it ran beside the open transaction, outside the gate.
         var reading = Task.Run(read);
-        Assert.False(
-            await Task.WhenAny(reading, Task.Delay(TimeSpan.FromMilliseconds(400))) == reading,
-            "the read did not wait for the open transaction; it is running outside the gate");
+        var database = _database.Database;
+        await Poll.UntilAsync(() => database.GateWaiters > 0 || reading.IsCompleted,
+            "the read neither waited for the gate nor finished", patience);
+        Assert.False(reading.IsCompleted, "the read did not wait for the open transaction; it is running outside the gate");
 
         release.Set();
         await writer.WaitAsync(patience);

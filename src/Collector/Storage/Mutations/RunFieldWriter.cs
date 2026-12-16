@@ -52,6 +52,9 @@ public static class RunFieldWriter
             RunFields.PendingReview => run with { PendingReview = AsBool(field, value) },
             RunFields.ManuallyCorrected => run with { ManuallyCorrected = AsBool(field, value) },
             RunFields.ProfileId => run with { ProfileId = AsLong(field, value) },
+            // RunMutationRules.Diff records it; undo refuses a region revision before reaching here, but every field the
+            // diff can report is one this writer restores (review 2026-12-16).
+            RunAuditFields.Region => run with { Region = AsEnum<Region>(field, value, Region.Unknown) },
             _ => throw new CollectorException(
                 ErrorCodes.Internal,
                 CollectorTexts.MutationUndoUnrestorableField(),

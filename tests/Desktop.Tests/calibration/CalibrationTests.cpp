@@ -22,11 +22,13 @@
 #include "AppController.h"
 #include "AutomaticRecordingController.h"
 #include "CalibrationController.h"
+#include "CollectorRefusalTestSupport.h"
 #include "CollectorText.h"
 #include "CollectorTextTestSupport.h"
 #include "IBackend.h"
 #include "JobCatalog.h"
 #include "MockBackend.h"
+#include "MockBackendTestSupport.h"
 #include "RoleCatalog.h"
 
 #include <QDateTime>
@@ -139,6 +141,8 @@ public:
                         {QStringLiteral("npcap_installed"), true},
                         {QStringLiteral("silent_reason"), QStringLiteral("NONE")}};
     QString confirmErrorCode;
+    /// DiscardCalibration is refused with this sentence when it is not empty.
+    QString discardError;
     QJsonObject confirmResult{{QStringLiteral("profile_id"), QStringLiteral("cn.2026.09.01.local")},
                               {QStringLiteral("profile_path"), QStringLiteral("D:/x.json")},
                               {QStringLiteral("bound_in_session"), true}};
@@ -166,9 +170,12 @@ public:
             else
                 reply->fail(confirmErrorCode, QStringLiteral("draft voided"));
         } else if (type == QLatin1String("DiscardCalibration")) {
-            reply->succeed({{QStringLiteral("state"), QStringLiteral("OBSERVING")}});
+            if (discardError.isEmpty())
+                reply->succeed({{QStringLiteral("state"), QStringLiteral("OBSERVING")}});
+            else
+                reply->fail(QStringLiteral("ERR_TEST"), discardError);
         } else {
-            reply->succeed({});
+            mrtest::answerUnmodelled(reply, type);
         }
         return reply;
     }
@@ -864,6 +871,36 @@ private Q_SLOTS:
         expectNameAsked();
     }
 
+    // Review 2026-12-16: the 核对 window opened with the line a failed 清空校准进度 had left on
+    // the card. It says what its own answer brought, and nothing from before it opened.
+    void theDialogLeavesTheCardsFailureOnTheCard()
+    {
+        CalibrationBackend backend;
+        backend.capture.insert(QStringLiteral("calibration"), readyTimeline());
+        backend.discardError = QString::fromUtf8("清空失败的测试原因");
+        mr::AppController app(&backend, nullptr);
+        QTRY_COMPARE(app.calibration()->state(), QStringLiteral("READY"));
+        app.calibration()->discard();
+        QTRY_VERIFY(!app.calibration()->busy());
+        QVERIFY(!app.calibration()->error().isEmpty());
+
+        CalibrationView view;
+        QVERIFY2(view.openDialog(app), qPrintable(view.errors));
+        auto *notice = findVisualItem(view.dialogContent(), QStringLiteral("calibrationDialogNotice"));
+        QVERIFY(notice);
+        QVERIFY2(!notice->isVisible(), qPrintable(notice->property("text").toString()));
+
+        // A failure of the answer sent from this window is said here.
+        backend.confirmErrorCode = QStringLiteral("ERR_INTERNAL");
+        const QVariantMap verdicts = allCorrectVerdicts();
+        for (auto it = verdicts.cbegin(); it != verdicts.cend(); ++it)
+            QVERIFY(setVerdict(view.dialog, it.key(), it.value().toString()));
+        QVERIFY(QMetaObject::invokeMethod(view.dialog, "submit"));
+        QTRY_VERIFY(notice->isVisible());
+        QCOMPARE(notice->property("text").toString(), app.calibration()->error());
+        QVERIFY(view.dialog->property("visible").toBool());
+    }
+
     void dialogShowsThePlainRejectionSentenceAndCloses()
     {
         mr::MockBackend backend;
@@ -1370,21 +1407,28 @@ private Q_SLOTS:
         mr::MockBackend backend;
         mr::AppController app(&backend, nullptr);
         QTRY_VERIFY(app.captureSettingsLoaded());
+        // What the Collector holds, asked of it directly: the local copy is optimistic.
+        const auto stored = [&backend, &key] {
+            return mrtest::ask(backend, QStringLiteral("GetCaptureSettings")).payload.value(key);
+        };
         // Default on: off means fail-closed silence on every patch day.
         QVERIFY(app.captureSettings().value(key).toBool());
+        QCOMPARE(stored(), QJsonValue(true));
 
         // The whitelist in AppController has to know the key, or the write is
         // dropped before it reaches the debounce.
         app.updateCaptureSetting(key, false);
         QVERIFY(!app.captureSettings().value(key).toBool());
-        // And the Collector's confirmed answer has to agree once the debounce
-        // has flushed, not just the optimistic local copy.
-        QTest::qWait(1200);
+        // The write has to reach the Collector once the debounce has flushed, and its
+        // confirmed answer has to agree - not just the optimistic local copy (review R5 H2).
+        QTRY_COMPARE(stored(), QJsonValue(false));
+        QTRY_VERIFY(!app.captureSettingsPending());
         QVERIFY(!app.captureSettings().value(key).toBool());
         QVERIFY(app.captureSettingsError().isEmpty());
 
         app.updateCaptureSetting(key, true);
-        QTest::qWait(1200);
+        QTRY_COMPARE(stored(), QJsonValue(true));
+        QTRY_VERIFY(!app.captureSettingsPending());
         QVERIFY(app.captureSettings().value(key).toBool());
         QVERIFY(app.captureSettingsError().isEmpty());
     }

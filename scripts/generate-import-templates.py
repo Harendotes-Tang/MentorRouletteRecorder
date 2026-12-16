@@ -20,6 +20,9 @@ from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "src/Desktop/resources/import-templates"
+# The templates are replaced together or not at all, the way the duty data generator writes.
+sys.path.append(str(ROOT / "tools/duty-data-generator"))
+import output_files  # noqa: E402
 FIELDS = [
     ("副本", "duty_name", "副本名称；可留空，之后在预览中补充。"),
     ("职业", "job_name", "中文职业名、英文名或缩写；不确定时留空。"),
@@ -138,9 +141,7 @@ def main(argv: list[str] | None = None) -> int:
         for name in stale:
             print(f'stale: {output / name}', file=sys.stderr)
         return 1 if stale else 0
-    output.mkdir(parents=True, exist_ok=True)
-    for name, body in files.items():
-        (output / name).write_bytes(body)
+    output_files.write_files({output / name: body for name, body in files.items()})
     print(f'Generated XLSX, JSON and Chinese instructions in {output}')
     return 0
 

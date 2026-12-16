@@ -16,13 +16,6 @@ constexpr int kMaxRetries = 6;
 
 constexpr QLatin1StringView kVerified("VERIFIED");
 
-bool isUnsupportedCode(const QString &code)
-{
-    return code == QLatin1String("ERR_BAD_REQUEST")
-           || code == QLatin1String("ERR_UNKNOWN_MESSAGE")
-           || code == QLatin1String("ERR_UNSUPPORTED");
-}
-
 } // namespace
 
 namespace mr {
@@ -127,7 +120,9 @@ QString CaptureValidationController::actionLabel() const
 
 bool CaptureValidationController::actionEnabled() const
 {
-    if (!m_backend || !m_backend->isConnected() || m_commandBusy)
+    // A marker in flight is answered first, as for metadataActionEnabled(): a stop would
+    // drop its answer, a refusal included (review 2026-12-16, 4.2).
+    if (!m_backend || !m_backend->isConnected() || m_commandBusy || m_markerBusy)
         return false;
     if (state() == QLatin1String("STOPPING"))
         return false;
@@ -294,9 +289,11 @@ void CaptureValidationController::refreshProfile()
     m_profileInFlight = true;
     const quint64 serial = ++m_profileSerial;
 
-    m_backend->getProtocolProfileStatus()->whenDone(
-        this, [this, serial](bool ok, const QVariantMap &payload, const QString &code,
-                             const QString &) {
+    BackendReply *reply = m_backend->getProtocolProfileStatus();
+    const QPointer<BackendReply> guard(reply);
+    reply->whenDone(
+        this, [this, serial, guard](bool ok, const QVariantMap &payload, const QString &,
+                                    const QString &) {
             m_profileInFlight = false;
             if (serial != m_profileSerial)
                 return;
@@ -308,9 +305,9 @@ void CaptureValidationController::refreshProfile()
                 m_profileRetryCount = 0;
                 if (m_retryCount == 0)
                     clearRetry();
-            } else if (isUnsupportedCode(code)) {
-                // A refusal is an answer: this Collector has no profile status
-                // to give, and that is a stable fact, not a hiccup.
+            } else if (BackendReply::isUnknownMessage(guard)) {
+                // A refusal of the message is an answer: this Collector has no profile
+                // status to give, and that is a stable fact, not a hiccup.
                 m_profile = QJsonObject();
                 m_profileLoaded = true;
                 m_profileStale = false;
@@ -344,9 +341,11 @@ void CaptureValidationController::refreshStatusSnapshot()
     const quint64 serial = ++m_statusSerial;
     const quint64 generation = m_generation;
 
-    m_backend->getCaptureValidationStatus()->whenDone(
-        this, [this, serial, generation](bool ok, const QVariantMap &payload,
-                                         const QString &code, const QString &message) {
+    BackendReply *reply = m_backend->getCaptureValidationStatus();
+    const QPointer<BackendReply> guard(reply);
+    reply->whenDone(
+        this, [this, serial, generation, guard](bool ok, const QVariantMap &payload,
+                                                const QString &code, const QString &message) {
             if (serial != m_statusSerial)
                 return;
             m_statusInFlight = false;
@@ -364,7 +363,7 @@ void CaptureValidationController::refreshStatusSnapshot()
 
             if (!ok) {
                 m_errorFromStatus = true;
-                if (isUnsupportedCode(code)) {
+                if (BackendReply::isUnknownMessage(guard)) {
                     m_statusLoaded = true;
                     m_available = false;
                     m_status = QJsonObject();

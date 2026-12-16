@@ -9,6 +9,8 @@
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
+#include "SilentSpeechSupport.h"
+#include "CollectorRefusalTestSupport.h"
 #include "ScopedEnvironmentVariable.h"
 #include "CollectorStubTestSupport.h"
 #include "MockBackendTestSupport.h"
@@ -189,7 +191,7 @@ public:
             answer = QJsonObject{{QStringLiteral("items"), QJsonArray{}},
                                  {QStringLiteral("page_info"),
                                   QJsonObject{{QStringLiteral("total"), 0}}}};
-        QTimer::singleShot(0, reply, [reply, answer] { reply->succeed(answer); });
+        QTimer::singleShot(0, reply, [reply, answer, messageType] { mrtest::answerUnmodelled(reply, messageType, answer); });
         return reply;
     }
 
@@ -316,15 +318,9 @@ constexpr auto kSilentSpeech = mr::TtsService::EngineMode::Mock;
 
 } // namespace
 
-/// A test that makes \a tts speak runs on the silent engine, and is skipped, visibly,
-/// where Qt's mock engine plugin is missing - never run on the machine's own voice.
-#define REQUIRE_SILENT_SPEECH(tts)                                                     \
-    do {                                                                                \
-        const auto *silentEngine = (tts)->findChild<QTextToSpeech *>();                 \
-        if (!silentEngine || !(tts)->isAvailable())                                     \
-            QSKIP("Qt's mock speech engine plugin is not installed.");                  \
-        QCOMPARE(silentEngine->engine(), QStringLiteral("mock"));                       \
-    } while (false)
+/// A test that makes \a tts speak runs on the silent engine, and fails where Qt's mock
+/// engine plugin is missing - never run on the machine's own voice (SilentSpeechSupport.h).
+#define REQUIRE_SILENT_SPEECH(tts) MR_REQUIRE_SILENT_SPEECH(tts)
 
 namespace {
 class TtsServiceTests : public QObject
@@ -403,6 +399,7 @@ private Q_SLOTS:
     void appController_neverRelaunchesACollectorThatRefusedToStart();
     void tts_voiceIsOnlyReconfiguredWhileTheEngineIsReady();
     void tts_switchingAnnouncementsOffLetsAStartedPreviewFinish();
+    void tts_aPreviewKeepsTheAnnouncementsWaitingBehindIt();
     void voices_areListedChineseFirstWithReadableLabels();
     void savedVoice_fallsBackToTheDefaultWhenItCannotBeUsed();
     void setVoice_persistsLocalChoicesAndIgnoresOtherProviders();
@@ -573,12 +570,13 @@ void TtsServiceTests::mockBackend_emitsLiveEventsForEveryTransition()
                 > spy.at(i - 1).at(0).toMap().value(QStringLiteral("sequence")).toLongLong());
     }
 
-    // Switching the simulated live mode is itself a transition.
+    // Switching the simulated live mode is itself a transition. The finished run left the
+    // machine idle, as the Collector's does, so the next switch enters another run.
     spy.clear();
-    backend.setLiveMode(mr::MockBackend::LiveMode::None);
+    backend.setLiveMode(mr::MockBackend::LiveMode::Entered);
     QCOMPARE(spy.count(), 1);
     QCOMPARE(spy.at(0).at(0).toMap().value(QStringLiteral("state")).toString(),
-             QStringLiteral("IDLE"));
+             QStringLiteral("ENTERED_DUTY"));
 }
 
 void TtsServiceTests::appController_announcesEveryLiveTransition()
@@ -694,6 +692,10 @@ void TtsServiceTests::appController_onlyAnnouncesExplicitServerMatches()
     else
         matched.remove(QStringLiteral("match_from_queue"));
     backend.emitEvent(matched);
+    // Waited for where it is said; the short pause stays for the rows where nothing may be
+    // (review R5 L7).
+    if (announceMatch)
+        QTRY_COMPARE_WITH_TIMEOUT(spoke.count(), 1, 3000);
     QTest::qWait(50);
     QCOMPARE(spoke.count(), announceMatch ? 1 : 0);
     if (announceMatch)
@@ -1322,6 +1324,8 @@ void TtsServiceTests::appController_runsTheDailyBackupOnTheFirstConnection()
     backend.currentRun = QJsonObject{{QStringLiteral("state"), QStringLiteral("IDLE")}};
     backend.setConnected(false);
     mr::AppController controller(&backend, &settings, nullptr, nullptr, kSilentSpeech);
+    // A day of its own: a run across midnight would otherwise see two (review R5 L8).
+    controller.setTodayForTest([] { return QDate(2026, 10, 3); });
     QTest::qWait(80);
     backend.resetCounts();
 
@@ -1424,7 +1428,14 @@ void TtsServiceTests::appController_leavesTheDailyBackupAWhileAfterADutyEnds()
     EventOnlyBackend backend;
     backend.currentRun = QJsonObject{{QStringLiteral("state"), QStringLiteral("ENTERED_DUTY")}};
     mr::AppController controller(&backend, &settings, nullptr, nullptr, kSilentSpeech);
-    controller.setBackupAfterDutyMsForTest(600);
+    // "A while" is a minute here, far beyond any wait below, so no assertion races the
+    // clock (review 2026-12-16 M23). Its end is brought forward by hand: shortening the
+    // interval restarts a running wait and leaves a stopped one stopped.
+    constexpr int kWhile = 60 * 1000;
+    const auto endTheWhile = [&controller] { controller.setBackupAfterDutyMsForTest(1); };
+    controller.setBackupAfterDutyMsForTest(kWhile);
+    // A day of its own: a run across midnight would otherwise see two (review R5 L1/L8).
+    controller.setTodayForTest([] { return QDate(2026, 10, 3); });
     QTRY_COMPARE(controller.currentRunState(), QStringLiteral("ENTERED_DUTY"));
     backend.resetCounts();
 
@@ -1440,19 +1451,24 @@ void TtsServiceTests::appController_leavesTheDailyBackupAWhileAfterADutyEnds()
     QTest::qWait(200);
     QCOMPARE(backend.countOf(QStringLiteral("BackupDatabase")), 0);
 
-    // ...and not while the next duty runs, which holds it back once more.
+    // ...and not while the next duty runs, which holds it back once more, even
+    // when the wait it started has ended.
     backend.currentRun = QJsonObject{{QStringLiteral("state"), QStringLiteral("MENTOR_MATCHED")}};
     controller.refreshStatus();
     QTRY_COMPARE(controller.currentRunState(), QStringLiteral("MENTOR_MATCHED"));
-    QTest::qWait(700);
+    endTheWhile();
+    QTest::qWait(100);
     QCOMPARE(backend.countOf(QStringLiteral("BackupDatabase")), 0);
+    controller.setBackupAfterDutyMsForTest(kWhile);
 
-    // A while after the last duty ended, it runs.
+    // The wait starts again from the end of the last duty, and it runs only when
+    // that wait is over.
     backend.currentRun = QJsonObject{{QStringLiteral("state"), QStringLiteral("IDLE")}};
     controller.refreshStatus();
     QTRY_COMPARE(controller.currentRunState(), QStringLiteral("IDLE"));
     QTest::qWait(200);
     QCOMPARE(backend.countOf(QStringLiteral("BackupDatabase")), 0);
+    endTheWhile();
     QTRY_COMPARE_WITH_TIMEOUT(backend.countOf(QStringLiteral("BackupDatabase")), 1, 3000);
     QTest::qWait(200);
     QCOMPARE(backend.countOf(QStringLiteral("BackupDatabase")), 1);
@@ -1844,9 +1860,8 @@ void TtsServiceTests::tts_switchingAnnouncementsOffLetsAStartedPreviewFinish()
     settings.setTemplateFinished(longLine);
 
     mr::TtsService tts(&settings, nullptr, mr::TtsService::EngineMode::Mock);
+    MR_REQUIRE_SILENT_SPEECH(&tts);
     auto *engine = tts.findChild<QTextToSpeech *>();
-    if (!engine || !tts.isAvailable())
-        QSKIP("Qt's mock speech engine plugin is not installed.");
     QTRY_COMPARE(engine->state(), QTextToSpeech::Ready);
 
     // A 试听 is playing when 播报 goes off: it goes on to its end.
@@ -1874,6 +1889,45 @@ void TtsServiceTests::tts_switchingAnnouncementsOffLetsAStartedPreviewFinish()
     settings.setTtsEnabled(false);
     QTest::qWait(50);
     QCOMPARE(engine->state(), QTextToSpeech::Ready);
+}
+
+/// A 试听 cuts off the line being said, as a click asks, but the run announcements
+/// waiting behind it in the engine are said after it, as on the online route
+/// (review 2026-12-16, 4.2): QTextToSpeech::say() drops everything the engine holds.
+void TtsServiceTests::tts_aPreviewKeepsTheAnnouncementsWaitingBehindIt()
+{
+    mr::AppSettings settings;
+    const bool wasEnabled = settings.ttsEnabled();
+    const QString savedVoice = settings.ttsVoice();
+    const QString savedFinished = settings.templateFinished();
+    const auto restore = qScopeGuard([&settings, wasEnabled, savedVoice, savedFinished] {
+        settings.setTtsEnabled(wasEnabled);
+        settings.setTtsVoice(savedVoice);
+        settings.setTemplateFinished(savedFinished);
+    });
+    settings.setTtsEnabled(true);
+    settings.setTtsVoice(QString());
+    settings.setTemplateFinished(QStringLiteral("preview line"));
+
+    mr::TtsService tts(&settings, nullptr, mr::TtsService::EngineMode::Mock);
+    MR_REQUIRE_SILENT_SPEECH(&tts);
+    auto *engine = tts.findChild<QTextToSpeech *>();
+    QTRY_COMPARE(engine->state(), QTextToSpeech::Ready);
+    QStringList words;
+    connect(engine, &QTextToSpeech::sayingWord, &tts,
+            [&words](const QString &word, qsizetype, qsizetype, qsizetype) { words.append(word); });
+
+    tts.announceText(QStringLiteral("matched"), QStringLiteral("alpha one two three"));
+    tts.announceText(QStringLiteral("entered"), QStringLiteral("bravo four five"));
+    QTRY_COMPARE(engine->state(), QTextToSpeech::Speaking);
+    tts.preview(QStringLiteral("finished"));
+    QTRY_VERIFY_WITH_TIMEOUT(words.contains(QStringLiteral("five")), 5000);
+    QVERIFY2(words.indexOf(QStringLiteral("preview")) >= 0
+                 && words.indexOf(QStringLiteral("preview")) < words.indexOf(QStringLiteral("bravo")),
+             qPrintable(words.join(QLatin1Char(' '))));
+    QTRY_COMPARE_WITH_TIMEOUT(engine->state(), QTextToSpeech::Ready, 5000);
+    // Said once: nothing is put back twice.
+    QCOMPARE(words.count(QStringLiteral("bravo")), 1);
 }
 
 namespace {

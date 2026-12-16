@@ -236,9 +236,15 @@ void StatisticsController::requestDashboard(std::function<void(bool ok)> then)
             // snapshot would blank every card and make the achievement progress
             // read as "baseline + 0". The previous answer is only a moment stale.
             if (scope != m_scopeGeneration || connection != m_connectionGeneration || trendZone != m_trendZoneGeneration
-                || observation != m_achievementObservationGeneration
                 || serial < m_lastAchievementReadSerial) {
                 if (then) then(false);
+                return;
+            }
+            // A baseline save went out after this read: its answer may predate the write. Asked
+            // again rather than dropped - a save that fails reads nothing afterwards, and the
+            // read is not otherwise repeated on this connection (review 2026-12-16, 4.2).
+            if (observation != m_achievementObservationGeneration) {
+                requestDashboard(then);
                 return;
             }
             // A Collector that refuses the trend calendar would refuse every overview read
@@ -445,9 +451,16 @@ void StatisticsController::requestRegionalAchievement(const QString &region, std
                          write = m_achievementObservationGeneration, then = std::move(then),
                          guard = QPointer<BackendReply>(reply)](
                 bool ok, const QVariantMap &payload, const QString &code, const QString &) {
-            if (connection != m_connectionGeneration || write != m_achievementObservationGeneration
+            if (connection != m_connectionGeneration
                 || (!region.isEmpty() && serial < m_acceptedRegionalSerial.value(region))) {
                 if (then) then(false);
+                return;
+            }
+            // A settings write went out after this read: its answer may predate the write. Asked
+            // again rather than dropped, or no read would bring the region again on this
+            // connection (review 2026-12-16, 4.2).
+            if (write != m_achievementObservationGeneration) {
+                requestRegionalAchievement(region, then);
                 return;
             }
             // Its goal and baseline stay unknown: the cards and the 成就 editor say the read
@@ -610,9 +623,10 @@ void StatisticsController::applyTrendSeries(const QJsonObject &trend)
         const QString startDay = entry.value(QStringLiteral("start_day")).toString();
         QDate day = QDate::fromString(startDay, Qt::ISODate);
         if (startDay.isEmpty()) {
-            const QDateTime start = parseUtcTimestamp(startUtc);
-            // Older Collectors cut months at midnight UTC, before the same date in western zones.
-            day = monthly ? start.toUTC().date() : DisplayTimeZone::dateOf(start);
+            // Older Collectors cut days, weeks and months at midnight UTC: the bucket is that
+            // UTC date, which west of UTC starts the evening before in the display zone
+            // (review 2026-12-16, 4.2). trendCalendar() says the days are UTC days.
+            day = parseUtcTimestamp(startUtc).toUTC().date();
         }
         bucket.insert(QStringLiteral("label"), day.toString(format));
         bucket.insert(QStringLiteral("count"),

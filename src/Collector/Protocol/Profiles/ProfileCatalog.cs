@@ -428,14 +428,30 @@ public sealed class ProfileCatalog
     /// <c>.json</c> profile file or the <see cref="DisplacedSuffix"/> copy of one whose profile is
     /// gone, and never touches <see cref="SchemaFileName"/>. Pure directory
     /// hygiene: it does no scheduling and is safe to call from a startup path.
+    ///
+    /// Elevated (split token), nothing is deleted (review 2026-12-16, H1). The root and everything in it are the
+    /// user's to arrange: a region folder can be a junction into a folder only administrators may change, and the root
+    /// itself can be moved into one with <c>MR_DATA_DIR</c> or the user's own shell folders, no link needed - the
+    /// installation's <c>protocol-profiles</c>, say. A prune with administrator rights would let any ordinary program of
+    /// the user choose what it deletes (docs/privacy-boundary.md, G-1). What is kept meanwhile is a few kilobytes per
+    /// game build, pruned by the next ordinary run.
     /// </summary>
     /// <param name="localRoot">Calibrated profile directory; a missing one deletes nothing.</param>
     /// <param name="keepPerRegion">How many files to keep per region subdirectory.</param>
+    /// <param name="elevated">
+    /// Whether this process holds the elevated half of a split token; asked of this process's token
+    /// (<see cref="Capture.WindowsNpcapEnvironment.SplitTokenElevated"/>) when null.
+    /// </param>
     /// <returns>Paths of the files that were deleted.</returns>
-    public static IReadOnlyList<string> PruneLocalProfiles(string localRoot, int keepPerRegion = 3)
+    public static IReadOnlyList<string> PruneLocalProfiles(string localRoot, int keepPerRegion = 3, bool? elevated = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(localRoot);
         ArgumentOutOfRangeException.ThrowIfNegative(keepPerRegion);
+
+        if (elevated ?? Capture.WindowsNpcapEnvironment.SplitTokenElevated)
+        {
+            return Array.Empty<string>();
+        }
 
         if (!Directory.Exists(localRoot))
         {

@@ -128,7 +128,8 @@ public sealed class AtomicExportFileTests : IDisposable
     }
 
     private void AssertNoTemporaryFiles() =>
-        Assert.Empty(Directory.GetFiles(_directory.Path, ".mentor-export-*.tmp", SearchOption.AllDirectories));
+        Assert.Empty(Directory.GetFiles(
+            _directory.Path, AtomicExportFile.TemporaryPrefix + "*.tmp", SearchOption.AllDirectories));
 
     public void Dispose() => _directory.Dispose();
 }

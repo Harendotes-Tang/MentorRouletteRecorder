@@ -1,4 +1,5 @@
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "TestFonts.h"
 #include "QmlComponentTestSupport.h"
 #include "TestCollectorGuard.h"
@@ -64,8 +65,12 @@ public:
             pending.append({.type=type, .payload=payload, .reply=reply});
         } else if (failures.contains(type)) {
             const QString code = failures.value(type);
-            QTimer::singleShot(0, reply, [reply, code] {
-                reply->fail(code, QStringLiteral("fixture refusal"));
+            QTimer::singleShot(0, reply, [reply, code, type] {
+                // kUnknownType: a Collector without the message refuses it as every Collector does.
+                if (code == QLatin1String(kUnknownType))
+                    mrtest::refuseUnknownMessageType(reply, type);
+                else
+                    reply->fail(code, QStringLiteral("fixture refusal"));
             });
         } else {
             QJsonObject answer = answers.value(type);
@@ -80,10 +85,14 @@ public:
                     days.append(QDate(first.year(), first.month(), day).toString(Qt::ISODate));
                 answer = {{QStringLiteral("month"), month}, {QStringLiteral("days"), days}};
             }
-            QTimer::singleShot(0, reply, [reply, answer] { reply->succeed(answer); });
+            // A type outside the contract is refused as the Collector refuses it (review R5 M6).
+            QTimer::singleShot(0, reply, [reply, answer, type] { mrtest::answerUnmodelled(reply, type, answer); });
         }
         return reply;
     }
+
+    /// A value of failures: the Collector does not know that message type.
+    static constexpr char kUnknownType[] = "ipc.unknown_message_type";
 
     bool finish(const QString &type, bool success)
     {
@@ -1506,10 +1515,13 @@ void UiWorkflowRegressionTests::historyDatePresetsAndKeyboardKeepTheAppliedRange
     auto *last7 = mrtest::findVisualItem(window->contentItem(), QStringLiteral("historyDatePreset_last7"));
     QVERIFY(last7);
     last7->forceActiveFocus(Qt::TabFocusReason);
+    const QDate before = QDate::currentDate();
     QTest::keyClick(window, Qt::Key_Space);
     QTRY_VERIFY(!menu->property("visible").toBool());
     QTRY_VERIFY(range->hasActiveFocus());
-    const QDate today = QDate::currentDate();
+    // The day the preset was chosen on, read on both sides of it: a run may cross midnight (review R5 L8).
+    const QDate after = QDate::currentDate();
+    const QDate today = to->property("text").toString() == after.toString(Qt::ISODate) ? after : before;
     QTRY_COMPARE(from->property("text").toString(), today.addDays(-6).toString(Qt::ISODate));
     QCOMPARE(to->property("text").toString(), today.toString(Qt::ISODate));
     QTRY_COMPARE(fixture.controller.historyFilter().value(QStringLiteral("from_utc")).toString(),
@@ -2398,8 +2410,12 @@ void UiWorkflowRegressionTests::integrityButtonShowsTheCollectorsAnswer_data()
         << QString::fromUtf8("数据完整性检查未通过：row 3 missing from index idx_runs")
         << QStringLiteral("failed");
     QTest::newRow("older-collector")
-        << QJsonObject() << QStringLiteral("ERR_UNKNOWN_MESSAGE")
+        << QJsonObject() << QString::fromLatin1(WorkflowBackend::kUnknownType)
         << QString::fromUtf8("当前后台服务不支持数据完整性检查，请更新软件后重试。") << QStringLiteral("unsupported");
+    // Any other refusal is not an older Collector (review 2026-12-16 M11).
+    QTest::newRow("refused")
+        << QJsonObject() << QStringLiteral("ERR_BAD_REQUEST")
+        << QString::fromUtf8("数据完整性检查未完成：fixture refusal") << QStringLiteral("error");
     QTest::newRow("busy")
         << QJsonObject() << QStringLiteral("ERR_DB_BUSY")
         << QString::fromUtf8("数据完整性检查未完成：fixture refusal") << QStringLiteral("error");
@@ -2542,7 +2558,7 @@ void UiWorkflowRegressionTests::onlinePanelAppearsOnlyForOnlineVoices()
 
     // An older Collector: no online panel even for an online id.
     SettingsFixture older;
-    older.backend.failures.insert(QStringLiteral("GetSpeechSettings"), QStringLiteral("ERR_UNKNOWN_MESSAGE"));
+    older.backend.failures.insert(QStringLiteral("GetSpeechSettings"), QLatin1String(WorkflowBackend::kUnknownType));
     older.controller.speech()->refresh();
     older.tts.setVoices(speechVoiceRows(), QStringLiteral("azure:zh-CN-XiaoxiaoNeural"));
     QVERIFY2(older.create(), qPrintable(older.errors));

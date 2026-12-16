@@ -441,15 +441,17 @@ public sealed class OodleSignatureProfile
     }
 
     /// <summary>
-    /// The VERIFIED profile in <paramref name="directory"/> that records this exact executable
-    /// (SHA-256 and size), whatever region or build it names, or null when none does. A CANDIDATE
-    /// profile for the same file does not count. Two VERIFIED profiles naming one file agree on
-    /// the file, so either answers.
+    /// A profile in <paramref name="directory"/> that records this exact executable (SHA-256 and
+    /// size), whatever region, build or status it names, or null when none does. A CANDIDATE
+    /// profile names the file as surely as a VERIFIED one: both hash the real client, and the
+    /// status says whether its signatures were checked against real traffic, not whether the file
+    /// is the game's (review 2026-12-16, H2). Profiles naming one file agree on the file, so any
+    /// answers.
     /// </summary>
     /// <param name="directory">Signature profile directory.</param>
     /// <param name="exeSha256">SHA-256 of the executable, lowercase hex.</param>
     /// <param name="exeSize">Size of that executable in bytes.</param>
-    public static OodleSignatureProfile? FindVerifiedExecutable(string? directory, string exeSha256, long exeSize)
+    public static OodleSignatureProfile? FindRecordedExecutable(string? directory, string exeSha256, long exeSize)
     {
         if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory) ||
             string.IsNullOrWhiteSpace(exeSha256) || exeSize <= 0)
@@ -462,7 +464,6 @@ public sealed class OodleSignatureProfile
             .OrderBy(path => path, StringComparer.Ordinal)
             .Select(file => TryLoad(file, out _))
             .FirstOrDefault(profile => profile is not null &&
-                string.Equals(profile.Status, VerifiedStatus, StringComparison.Ordinal) &&
                 profile.ExeSize == exeSize &&
                 string.Equals(profile.ExeSha256, exeSha256, StringComparison.OrdinalIgnoreCase));
     }

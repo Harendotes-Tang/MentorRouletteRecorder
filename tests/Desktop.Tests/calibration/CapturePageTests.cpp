@@ -20,6 +20,7 @@
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "CapturePageScene.h"
 #include "PlayerVocabulary.h"
 #include "QmlComponentTestSupport.h"
@@ -37,6 +38,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QQuickStyle>
@@ -140,7 +142,7 @@ public:
         } else if (type == QLatin1String("GetProtocolProfileStatus") && !profile.isEmpty()) {
             reply->succeed(profile);
         } else {
-            reply->succeed({});
+            mrtest::answerUnmodelled(reply, type);
         }
         return reply;
     }
@@ -182,8 +184,8 @@ public:
         } else if (type == QLatin1String("GetCaptureValidationStatus")) {
             reply->succeed({{QStringLiteral("active"), false}});
         } else {
-            reply->succeed({});
-}
+            mrtest::answerUnmodelled(reply, type);
+        }
         return reply;
     }
 };
@@ -306,7 +308,7 @@ void verifyToolsLayoutTransitions(const PageScene &scene, CaptureBackend &backen
 /// written to CaptureSettings.adapter_id the way the stale-card notice writes
 /// it, and 改回自动选择 taking it back with null. No adapter_id and no ERR_
 /// token reaches the page.
-void verifyAdapterPickerWritesTheChoice(const PageScene &scene, CaptureBackend &backend, bool wifi)
+void verifyAdapterPickerWritesTheChoice(const PageScene &scene, const CaptureBackend &backend, bool wifi)
 {
     QTRY_VERIFY(scene.shows(QStringLiteral("captureAdapterPicker")));
     QTRY_COMPARE(scene.text(QStringLiteral("captureAdapterChoiceName_1")),
@@ -517,13 +519,22 @@ private slots:
     void recoveryDoesNotHideIndependentPrerequisites_data()
     {
         QTest::addColumn<QString>("prerequisite");
-        QTest::newRow("npcap") << QStringLiteral("npcap");
-        QTest::newRow("profile") << QStringLiteral("profile");
-        QTest::newRow("database") << QStringLiteral("database");
+        // The chain's summary of each: the controller's sentence as the card above it says it - no
+        // pointer to this very page, no raw code - or, for Npcap, the chain's own link.
+        QTest::addColumn<QString>("summary");
+        QTest::newRow("npcap") << QStringLiteral("npcap") << QString::fromUtf8("Npcap 未安装 · 安装前只能手动记录");
+        QTest::newRow("profile") << QStringLiteral("profile")
+            << QString::fromUtf8("还没有适用于当前游戏版本的支持文件，暂时不能自动记录。期间可以先手动记录。");
+        QTest::newRow("database") << QStringLiteral("database")
+            << QString::fromUtf8("暂时不能自动记录。记录数据库可能已损坏，后台服务无法启动。请先复制数据库文件保留一份，再联系维护者排查。");
+        // An error this build has no wording for: the controller's sentence trails 「（代码 ERR_…）」.
+        QTest::newRow("unknown-error") << QStringLiteral("unknown")
+            << QString::fromUtf8("暂时不能自动记录。自动记录服务遇到了暂时无法识别的问题，请导出诊断报告。");
     }
     void recoveryDoesNotHideIndependentPrerequisites()
     {
         QFETCH(QString, prerequisite);
+        QFETCH(QString, summary);
         PageScene scene;
         auto *backend = scene.fake<CaptureBackend>();
         backend->capture = {{"state", "RUNNING"}, {"ffxiv_running", true},
@@ -533,13 +544,18 @@ private slots:
         if (prerequisite == QLatin1String("npcap")) backend->capture["npcap_installed"] = false;
         if (prerequisite == QLatin1String("profile")) backend->capture["profile_status"] = "UNSUPPORTED_BUILD";
         if (prerequisite == QLatin1String("database")) backend->capture["last_error_code"] = "ERR_DB_INTEGRITY";
+        if (prerequisite == QLatin1String("unknown")) backend->capture["last_error_code"] = "ERR_BRAND_NEW_FAILURE";
         QVERIFY(scene.open());
         QTRY_VERIFY(scene.app->recording()->blocked());
         QVERIFY(!scene.app->recording()->recovering());
         QVERIFY(!scene.text(QStringLiteral("captureHeroHeadline")).contains(QString::fromUtf8("自动寻找")));
         QVERIFY(!scene.text(QStringLiteral("captureHeroText")).contains(QString::fromUtf8("回到标题画面重新登录")));
+        // The summary says the controller's sentence as the card above it does: without the raw
+        // code and without sending the player to the page they are on (review 2026-12-16; CR DB10:
+        // the whole text, so an empty summary cannot pass).
+        QCOMPARE(scene.text(QStringLiteral("captureChainSummary")), summary);
         if (prerequisite != QLatin1String("npcap"))
-            QCOMPARE(scene.text(QStringLiteral("captureChainSummary")), scene.app->recording()->message());
+            QCOMPARE(scene.text(QStringLiteral("captureHeroText")), summary);
     }
     void pathActionsWaitForConfirmedRecoveryFailure_data()
     {
@@ -1552,6 +1568,37 @@ private slots:
         QVERIFY(!scene.text(QStringLiteral("captureParseValue_lastEvent")).contains(QStringLiteral("BRAND")));
         // No rate reported, no number: an honest dash.
         QCOMPARE(scene.text(QStringLiteral("captureParseValue_rate")), mr::Formatters::dash());
+
+        // A status read changes the figures in place: the metrics and the chain's nodes are the
+        // same items, not new ones made on every 2 s poll (review 2026-12-16).
+        const QPointer<QQuickItem> failures = scene.item(QStringLiteral("captureParseValue_failures"));
+        const QPointer<QQuickItem> game = scene.item(QStringLiteral("captureChainValue_game"));
+        QVERIFY(failures && game);
+        backend->capture[QStringLiteral("parse_fail_count")] = 3;
+        scene.app->refreshStatus();
+        QTRY_COMPARE(scene.text(QStringLiteral("captureParseValue_failures")), QStringLiteral("3 · 0"));
+        QCOMPARE(scene.item(QStringLiteral("captureParseValue_failures")), failures.data());
+        QCOMPARE(scene.item(QStringLiteral("captureChainValue_game")), game.data());
+    }
+
+    // Review 2026-12-16: a status without the Npcap version, the process ID or the instance count
+    // showed "v?", 0 and 实例 0 on the maintainer grid; a missing fact is a dash.
+    void theMaintainerGridSaysNothingItWasNotTold()
+    {
+        PageScene scene;
+        auto *backend = scene.fake<CaptureBackend>();
+        backend->capture = {{QStringLiteral("state"), QStringLiteral("RUNNING")},
+                            {QStringLiteral("ffxiv_running"), true},
+                            {QStringLiteral("npcap_installed"), true},
+                            {QStringLiteral("profile_status"), QStringLiteral("VERIFIED")}};
+        QVERIFY(scene.open(true));
+        auto *npcap = scene.item(QStringLiteral("captureMaintainerNpcap"));
+        auto *process = scene.item(QStringLiteral("captureMaintainerProcess"));
+        QVERIFY(npcap && process);
+        QTRY_COMPARE(npcap->property("value").toString(), mr::Formatters::dash());
+        QCOMPARE(process->property("value").toString(), mr::Formatters::dash());
+        QVERIFY2(process->property("sub").toString().startsWith(QString::fromUtf8("实例 ") + mr::Formatters::dash()),
+                 qPrintable(process->property("sub").toString()));
     }
 
     void withoutParseCountersThePanelSaysSo()

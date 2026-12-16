@@ -17,7 +17,8 @@
     Qt/C++ 侧同理，并把静默跳过按失败处理：`MentorRecorderIpcIntegration` 在
     Collector 可执行文件未 stage 到测试二进制旁时会 `QSKIP` 掉整个二进制，
     QtTest 与 ctest 均记为通过，桌面端↔真实 Collector 的集成通路因此可能从未
-    被执行。脚本用 `--output-junit` 抓取每个用例的输出，逐条核对跳过数。
+    被执行。真实窗口用例（`MentorRecorder<套件>Native_<函数>`）同样不得跳过。
+    脚本用 `--output-junit` 抓取每个用例的输出（以及 QtTest 日志），逐条核对跳过数。
 
     默认先执行完整构建；-NoBuild 要求 build/ 与 .NET 测试程序集（bin\x64\<配置>\）
     均已由同一配置生成，找不到程序集时直接判失败。
@@ -93,7 +94,23 @@ $ToolTestScript = Join-Path $PSScriptRoot 'run-python-tool-tests.ps1'
 
 # Qt tests that must never report a skip. QtTest counts a QSKIP as a pass, so a
 # skipped binary is indistinguishable from a green one unless the counts are read.
-$NoSkipCTests = @('MentorRecorderIpcIntegration')
+# The *Native_* entries (tests/Desktop.Tests/CMakeLists.txt, mr_desktop_native_test) run
+# on Qt's windows platform the functions that skip under offscreen (review R5 H1).
+$NoSkipCTests = @(
+    'MentorRecorderIpcIntegration'
+    'MentorRecorderRecordingWarningWindowNative_nativeWarningKeepsTheOtherWindowForeground'
+    'MentorRecorderRecoveryUiNative_automaticNativeWindowDoesNotStealForeground'
+    'MentorRecorderStatisticsOverlayNative_nativeInputStylesAndTrayRecovery'
+    'MentorRecorderOverlayCaptureNative_nativeWindowAffinity'
+    'MentorRecorderRecordWorkspaceNative_theResultPopupKeepsToTheWorkArea'
+)
+
+# The QtTest log of a CTest entry: <name>.txt for IpcIntegration (named LOG), and
+# mr_desktop_suite_test's default <name>.qtlog.txt for every other entry.
+function Get-QtTestLogPaths([string]$Name) {
+    $directory = Join-Path $BuildDir 'tests\Desktop.Tests'
+    return @((Join-Path $directory "$Name.txt"), (Join-Path $directory "$Name.qtlog.txt"))
+}
 
 function Write-Head([string]$Text) {
     Write-Host ''
@@ -170,7 +187,7 @@ function Read-RequiredQtTestTotals([string]$Output) {
     $failed = [int]$footers[0].Groups[2].Value
     $skipped = [int]$footers[0].Groups[3].Value
     if ($passed -eq 0 -or $failed -gt 0 -or $skipped -gt 0) {
-        throw "QtTest: $passed 通过 / $failed 失败 / $skipped 跳过。必要集成用例不能跳过。"
+        throw "QtTest: $passed 通过 / $failed 失败 / $skipped 跳过。必要用例（集成或真实窗口）不能跳过。"
     }
     return [pscustomobject]@{ Passed = $passed; Failed = $failed; Skipped = $skipped }
 }
@@ -427,8 +444,9 @@ else {
         # and QtTest considers a fully skipped binary passed.
         $ctestJUnit = Join-Path $ResultsRoot 'ctest.junit.xml'
         foreach ($name in $NoSkipCTests) {
-            $qtLog = Join-Path $BuildDir "tests\Desktop.Tests\$name.txt"
-            if (Test-Path -LiteralPath $qtLog) { Remove-Item -LiteralPath $qtLog -Force }
+            foreach ($qtLog in (Get-QtTestLogPaths $name)) {
+                if (Test-Path -LiteralPath $qtLog) { Remove-Item -LiteralPath $qtLog -Force }
+            }
         }
         if (-not (Test-Path -LiteralPath $ResultsRoot)) {
             New-Item -ItemType Directory -Path $ResultsRoot -Force | Out-Null
@@ -469,7 +487,8 @@ else {
         # IpcIntegrationTests QSKIPs its whole binary when MentorRecorder.Collector.exe
         # is not staged next to the test executable, or cannot be started. QtTest exits 0
         # either way, so a skipped run is indistinguishable from a green one. For the
-        # desktop-to-real-Collector integration tests a skip is treated as a failure.
+        # desktop-to-real-Collector integration tests a skip is treated as a failure, and
+        # so it is for the native-window entries, whose only purpose is not to skip.
         if (-not (Test-Path -LiteralPath $ctestJUnit)) {
             Write-Host ''
             Write-Host ("  ctest 没有写出 JUnit 结果: {0}" -f $ctestJUnit) -ForegroundColor Red
@@ -485,9 +504,9 @@ else {
                 if (-not $case) {
                     Write-Host ''
                     Write-Host ("  用例 {0} 根本没有注册。" -f $name) -ForegroundColor Red
-                    Write-Host '  它不存在与它被跳过是同一种结果：桌面端↔真实 Collector 的集成' `
+                    Write-Host '  它不存在与它被跳过是同一种结果：它要验证的通路（桌面端↔真实 Collector' `
                         -ForegroundColor Red
-                    Write-Host '  通路没有被验证过。' -ForegroundColor Red
+                    Write-Host '  的集成，或真实窗口下的行为）没有被验证过。' -ForegroundColor Red
                     $code = 1
                     continue
                 }
@@ -497,8 +516,9 @@ else {
                 # on MinGW these Qt targets link as GUI subsystem binaries, so ctest
                 # captures nothing from them and this branch does not fire.
                 $out = [string]$case.'system-out'
-                $qtLog = Join-Path $BuildDir "tests\Desktop.Tests\$name.txt"
-                if ($out -notmatch 'Totals:' -and (Test-Path -LiteralPath $qtLog)) {
+                $qtLog = Get-QtTestLogPaths $name |
+                    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+                if ($out -notmatch 'Totals:' -and $qtLog) {
                     $out += Get-Content -LiteralPath $qtLog -Raw
                 }
                 try {

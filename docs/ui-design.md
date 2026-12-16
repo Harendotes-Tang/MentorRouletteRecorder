@@ -282,7 +282,7 @@ IBM Plex Mono 随程序分发，许可为 SIL OFL 1.1。字体文件位于 `src/
   | `verifying` | `VERIFYING` | 「取消」 | 「<名称>：已下载完毕，正在校验安装包…」，进度条满格 |
   | `ready` | `READY` | 「立即安装」；桌面端自行核对期间文字不变，按钮转圈且不可用 | 「<名称>：已下载并通过校验，尚未安装。点「立即安装」启动安装程序，本软件随后关闭；请按 Windows 提示完成安装。」；核对期间为「<名称>：正在再次校验安装包，通过后启动安装程序并关闭本软件。」 |
   | `failed` | 有新版本，`FAILED` | 「重试」：再次发出 `StartUpdateDownload`（同上） | 采集服务给出的 `download.message`，橙色；没有时为「下载没有完成。可以点「重试」，或点「在浏览器中下载」改用浏览器下载。」 |
-  | `browser` | 有新版本，采集服务不报告 `download`，或对 `StartUpdateDownload` 答 `ERR_BAD_REQUEST` / `ERR_UNKNOWN_MESSAGE` | 「下载新版本」：交给系统浏览器下载 | 无 |
+  | `browser` | 有新版本，采集服务不报告 `download`，或不认识 `StartUpdateDownload` 这一消息（`BackendReply::isUnknownMessage`）或其中的 `expected_version` 字段（`ERR_BAD_REQUEST`，`message_ref` 为 `ipc.field.unknown`），见 §4.7.3。其他拒绝只以提示说明，不改用浏览器 | 「下载新版本」：交给系统浏览器下载 | 无 |
 
   其中「<名称>」为「x.y.z 版的安装程序」（版本未知时为「新版本的安装程序」），P、R、T 为百分比、已下载与总大小的兆字节数（保留一位小数）。
   `components/UpdateDownloadStatus.qml` 是三处共用的下载状态：大小已知时的进度条（`<前缀>DownloadProgress`）、上表的一句、
@@ -1522,7 +1522,7 @@ kicker `padding: 12px 0 4px`；`freeLayout` 面板 `padding: 20px 24px`，间距
   不超过 44 字节或大于 5 MB；头部不是 RIFF/WAVE 16 位 PCM。
   被拒绝时日志只记录原因，不记录路径。
 * **失败一律回退**。触发回退的情况包括：返回错误码；22 秒内没有响应；路径被拒；播放出错；
-  采集服务不支持（`ERR_UNKNOWN_MESSAGE`）；设置尚未读取到；
+  采集服务不支持在线语音（`App.speech.supported` 为假，见下文；回退原因沿用内部代码 `ERR_UNKNOWN_MESSAGE`）；设置尚未读取到；
   所选音色与采集服务当前服务不属于同一家（此时不发送请求，以免使用另一家服务的声音朗读）；
   句子超过 200 字。以上情况均改用本机默认语音朗读**同一句**，
   并按错误码在每次运行中只提示一次 toast「在线语音暂不可用（<原因>），本次改用本机语音」。
@@ -1544,12 +1544,12 @@ kicker `padding: 12px 0 4px`；`freeLayout` 面板 `padding: 20px 24px`，间距
 * 属性包括 `loaded`、`supported`、`provider`、`azureRegion`、`openaiBaseUrl`、`openaiModel`、
   `voice`、`hasKey`、`configured`、`targetHost`、`azureVoices`、`openaiVoices`、`busy`、
   `resultState`、`resultText` 与 `lastError`，**不含密钥属性**。
-  旧版采集服务拒绝 `GetSpeechSettings` 时 `supported` 为假：
-  发行版采集服务对无法识别的消息返回 `ERR_BAD_REQUEST`（`field = message_type`），
-  控制器同时接受 `ERR_UNKNOWN_MESSAGE` 与 `ERR_UNSUPPORTED`。此时在线语音整组设置不出现。
+  旧版采集服务不认识 `GetSpeechSettings` 或 `UpdateSpeechSettings` 这一消息时 `supported` 为假
+  （`BackendReply::isUnknownMessage`，规则见 §4.7.3），此时在线语音整组设置不出现。
+  其他拒绝不说明采集服务的版本：读取被拒绝或没有应答时照常重读（见下），保存被拒绝时显示拒绝原因。
 * 方法包括 `save(map)`、`clearKey()` 与 `test()`，后者转交 `TtsService::testOnline()`，
   以在线语音朗读与试听相同的一句（「通关」模板），结果写回 `resultText`。控制器在连接采集服务时与每次保存后刷新。
-  `GetSpeechSettings` 没有得到应答（不是被拒绝）时，按 2 秒起、每次加倍、最长 60 秒的间隔重新读取，
+  `GetSpeechSettings` 没有读到设置、又不是以未知消息被拒绝时，按 2 秒起、每次加倍、最长 60 秒的间隔重新读取，
   直到读到或连接断开（`kSettingsRetryFirstMs` / `kSettingsRetryMaxMs`）。
 * 所选音色与采集服务属于同一家服务、仅音色不同时，自动发送一次只含 `voice` 的更新。
   控制器**从不自动更换服务**：更换服务而不携带新密钥会导致采集服务删除旧密钥。
@@ -1752,8 +1752,8 @@ toast 中回显后端返回的 `target_path`、`byte_count`、`integrity_check_p
 |---|---|---|
 | `passed: true` | 数据完整性检查通过 · HH:mm:ss（`checked_at_utc` 的本地时间） | 绿 |
 | `passed: false` | 数据完整性检查未通过：`detail`（没有时为「未说明原因」） | 红 |
-| `ERR_UNKNOWN_MESSAGE` / `ERR_UNSUPPORTED` / `ERR_BAD_REQUEST`（旧采集服务） | 当前后台服务不支持数据完整性检查，请更新软件后重试。 | 橙 |
-| 其他错误（如 `ERR_DB_BUSY`、未连接） | 数据完整性检查未完成：错误说明 | 橙 |
+| 旧采集服务不认识 `CheckDatabaseIntegrity` 这一消息（`BackendReply::isUnknownMessage`，见 §4.7.3） | 当前后台服务不支持数据完整性检查，请更新软件后重试。 | 橙 |
+| 其他错误（如 `ERR_DB_BUSY`、未连接，以及其他 `ERR_BAD_REQUEST`） | 数据完整性检查未完成：错误说明 | 橙 |
 
 MockBackend 回 `{passed: true, detail: "ok", checked_at_utc: 现在}`。
 
@@ -2052,6 +2052,14 @@ Esc 同样关闭，左侧小字为「此说明可随时在「设置 → 关于�
 修改记录读取失败不当作「没有修改记录」：被推迟（`ERR_DB_BUSY`、超时、连接中断或没能发出）且仍连着采集服务时自动重读，
 同一次选中最多读 4 次；仍失败或被拒绝时（`selectedRunRevisionsState` 为 `error`），「修改记录」页签显示
 「修改记录暂时读不出来。」与「重试」（`retryRevisionsButton`，`App.reloadSelectedRunRevisions()`），不显示「尚无修改记录」。
+
+**旧版采集服务不认识的消息。** 采集服务收到不认识的消息类型时一律答 `ERR_BAD_REQUEST`，
+`message_ref` 的键为 `ipc.unknown_message_type`（`MessageDispatcher.UnknownMessageType`）；不带配套字段的采集服务只给出该键的中文原句。
+桌面端只用 `BackendReply::isUnknownMessage()` 判断「采集服务比这条消息旧」，据此隐藏功能或改走旧路径
+（在线语音整组设置、捕获设置开关、数据完整性检查、更新下载改用浏览器、截图导入、公开摘要、捕获验证、事件摘要、
+历史记录的跨页全选、显示时区同步）。
+任何其他 `ERR_BAD_REQUEST` 都是对这次请求内容的拒绝，按各处对失败的一般处理显示或重试，不当作旧版本。
+没有任何采集服务发出过的 `ERR_UNKNOWN_MESSAGE` 仍按同义接受；`ERR_UNSUPPORTED` 不再被接受。
 
 ## 4.8 Collector 生命周期在界面上的呈现
 
@@ -2854,7 +2862,7 @@ Phase 4 的真实后端评审截图位于 `build/screenshots/phase4/`，包括
    方向、opcode、哈希前缀、解析出的字段与原始事件令牌只在维护者工具打开时显示。
 3. **完整性校验**：`CheckDatabaseIntegrity` 自 2026-09-16 起纳入契约，执行只读的 `PRAGMA integrity_check`，
    由数据页的按钮调用。原型中的结果仅为一个 toast，实现改为按钮下方的结果行，见 4.5。
-   更早版本的采集服务返回 `ERR_UNKNOWN_MESSAGE`，界面显示「当前后台服务不支持数据完整性检查，请更新软件后重试。」，不会谎称通过。
+   更早版本的采集服务不认识这条消息（`ERR_BAD_REQUEST`，`ipc.unknown_message_type`，见 4.7.3），界面显示「当前后台服务不支持数据完整性检查，请更新软件后重试。」，不会谎称通过。
 4. **撤销修正**：原型的修正历史中有「撤销此修正（生成新 revision）」按钮。实现经 `UndoRevision`
    提供同一功能，但按钮只出现在最新一条修订上，且须在原因对话框中填写原因，见 4.7.3。
 5. **开机启动默认值**：原型默认开启，实现默认关闭（见 4.5）。

@@ -1,10 +1,12 @@
 // The scene the 动效 suites share: real QML from src/Desktop/qml, loaded from source the way
-// UiWorkflowRegressionTests does, over a real AppController on a backend that answers {}.
+// UiWorkflowRegressionTests does, over a real AppController on a backend that answers {} to
+// every contract request (and refuses any other type, as the Collector does).
 // Everything is in an anonymous namespace: each suite gets its own copy inside the shared
 // test executable.
 #pragma once
 
 #include "AppController.h"
+#include "CollectorRefusalTestSupport.h"
 #include "IBackend.h"
 #include "QmlComponentTestSupport.h"
 
@@ -27,7 +29,7 @@ public:
     mr::BackendReply *request(const QString &type, const QJsonObject & = {}) override
     {
         auto *reply = new mr::BackendReply(QString::number(++m_serial), type, this);
-        QTimer::singleShot(0, reply, [reply] { reply->succeed({}); });
+        QTimer::singleShot(0, reply, [reply, type] { mrtest::answerUnmodelled(reply, type); });
         return reply;
     }
 

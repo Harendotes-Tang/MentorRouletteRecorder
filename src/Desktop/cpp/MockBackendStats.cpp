@@ -10,8 +10,10 @@
 #include "JobCatalog.h"
 #include "MockData.h"
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QHash>
+#include <QJsonDocument>
 #include <QJsonValue>
 #include <QMap>
 #include <QSet>
@@ -617,8 +619,22 @@ bool MockBackend::resolveHistorySelection(const QString &messageType, QJsonObjec
         && messageType != QLatin1String("BatchMutateRuns") && messageType != QLatin1String("PreviewRunRegionMigration")))
         return true;
     // HistorySelectionHandlers.ReadTargetId, then HistorySelectionStore.RequireStaged.
-    if (payload.contains(QStringLiteral("runs")) || (exporting && payload.contains(QStringLiteral("filter")))) {
+    if (payload.contains(QStringLiteral("runs"))) {
         refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "history.selection.exclusive_target");
+        return false;
+    }
+    // MessageDispatcher.InvokeExport: beside a selection the filter may only say include_deleted,
+    // and never false - the checked deleted records are part of the selection.
+    const QJsonObject exportFilter = payload.value(QStringLiteral("filter")).toObject();
+    for (auto it = exportFilter.constBegin(); exporting && it != exportFilter.constEnd(); ++it) {
+        if (it.key() != QLatin1String("include_deleted")) {
+            refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.unknown",
+                       {{QStringLiteral("field"), it.key()}});
+            return false;
+        }
+    }
+    if (exporting && exportFilter.value(QStringLiteral("include_deleted")) == QJsonValue(false)) {
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "export.selection_requires_deleted");
         return false;
     }
     const QString id = payload.value(QStringLiteral("selection_id")).toString();
@@ -1099,12 +1115,13 @@ QJsonArray MockBackend::dungeonStats(const QJsonObject &filter) const
             row.insert(QStringLiteral("duty_name"), group.name);
         else
             row.insert(QStringLiteral("duty_name"),
-                       !mappedName.isEmpty() ? mappedName : QString::fromUtf8("未知副本"));
+                       !mappedName.isEmpty() ? mappedName : QStringLiteral("未知副本"));
         auto categories = group.completedCategories;
         if (categories.remove(QString()))
             categories.insert(mappedCategory);
-        const QJsonValue category = categories.isEmpty()
-            ? (group.name.isEmpty() ? group.latestCategory : group.category) : QJsonValue(*categories.cbegin());
+        QJsonValue category = group.name.isEmpty() ? group.latestCategory : group.category;
+        if (!categories.isEmpty())
+            category = QJsonValue(*categories.cbegin());
         if (categories.size() > 1)
             row.insert(QStringLiteral("duty_category"), QJsonValue::Null);
         else if (category.isString() && !category.toString().isEmpty())
@@ -1178,6 +1195,95 @@ QJsonArray MockBackend::jobStats(const QJsonObject &filter) const
     for (const QJsonObject &row : std::as_const(out))
         array.append(row);
     return array;
+}
+
+bool MockBackend::refusedStatsSort(const QJsonObject &payload, QString *errorCode, QString *errorMessage)
+{
+    // StatsSorting.Read: the columns of the two tables; desc unless asc.
+    const QJsonValue sort = payload.value(QStringLiteral("sort"));
+    if (sort.isUndefined() || sort.isNull())
+        return false;
+    const QJsonObject object = sort.toObject();
+    for (auto it = object.constBegin(); it != object.constEnd(); ++it) {
+        if (it.key() != QLatin1String("field") && it.key() != QLatin1String("direction")) {
+            refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.unknown",
+                       {{QStringLiteral("field"), it.key()}});
+            return true;
+        }
+    }
+    static const QStringList fields{QStringLiteral("attempt_count"), QStringLiteral("completed_count"),
+                                    QStringLiteral("completion_rate"), QStringLiteral("avg_duration_ms"),
+                                    QStringLiteral("name")};
+    if (!fields.contains(object.value(QStringLiteral("field")).toString(QStringLiteral("attempt_count")))) {
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.undeclared_value",
+                   {{QStringLiteral("field"), QStringLiteral("sort.field")}});
+        return true;
+    }
+    const QString direction = object.value(QStringLiteral("direction")).toString(QStringLiteral("desc"));
+    if (direction != QLatin1String("asc") && direction != QLatin1String("desc")) {
+        refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.either",
+                   {{QStringLiteral("field"), QStringLiteral("sort.direction")},
+                    {QStringLiteral("first"), QStringLiteral("asc")}, {QStringLiteral("second"), QStringLiteral("desc")}});
+        return true;
+    }
+    return false;
+}
+
+QJsonArray MockBackend::orderedStats(const QJsonArray &rows, const QJsonObject &sort, const QString &nameField)
+{
+    // StatsSorting.Order: a stable reorder of the repository's own order. A rate or a duration
+    // without a sample (null) sorts last in both directions; the name is compared ordinally.
+    const QString field = sort.value(QStringLiteral("field")).toString(QStringLiteral("attempt_count"));
+    const bool ascending = sort.value(QStringLiteral("direction")).toString() == QLatin1String("asc");
+    QList<QJsonObject> ordered;
+    for (const auto &row : rows)
+        ordered.append(row.toObject());
+    const QString key = field == QLatin1String("name") ? nameField : field;
+    const bool nullable = field == QLatin1String("completion_rate") || field == QLatin1String("avg_duration_ms");
+    std::ranges::stable_sort(ordered, [&](const QJsonObject &a, const QJsonObject &b) {
+        const QJsonValue left = a.value(key);
+        const QJsonValue right = b.value(key);
+        if (nullable && left.isNull() != right.isNull())
+            return right.isNull();
+        if (field == QLatin1String("name")) {
+            const int order = QString::compare(left.toString(), right.toString(), Qt::CaseSensitive);
+            return ascending ? order < 0 : order > 0;
+        }
+        return ascending ? left.toDouble() < right.toDouble() : left.toDouble() > right.toDouble();
+    });
+    QJsonArray array;
+    for (const QJsonObject &row : std::as_const(ordered))
+        array.append(row);
+    return array;
+}
+
+QJsonObject MockBackend::pagedStats(const QString &messageType, const QJsonObject &payload) const
+{
+    const QJsonObject filter = payload.value(QStringLiteral("filter")).toObject();
+    const bool dungeons = messageType == QLatin1String("GetDungeonStats");
+    const QJsonArray allItems = orderedStats(dungeons ? dungeonStats(filter) : jobStats(filter),
+                                             payload.value(QStringLiteral("sort")).toObject(),
+                                             dungeons ? QStringLiteral("duty_name") : QStringLiteral("job_name"));
+    const int page = payload.value(QStringLiteral("page")).toInt(1);
+    const int pageSize = payload.value(QStringLiteral("page_size")).toInt(50);
+    QJsonArray items;
+    for (qint64 i = static_cast<qint64>(page - 1) * pageSize;
+         i < qMin(static_cast<qint64>(allItems.size()), static_cast<qint64>(page) * pageSize); ++i)
+        items.append(allItems.at(i));
+    QJsonObject pageInfo;
+    pageInfo.insert(QStringLiteral("page"), page);
+    pageInfo.insert(QStringLiteral("page_size"), pageSize);
+    pageInfo.insert(QStringLiteral("total"), static_cast<int>(allItems.size()));
+    QJsonObject result;
+    result.insert(QStringLiteral("items"), items);
+    result.insert(QStringLiteral("page_info"), pageInfo);
+    if (allItems.size() > pageSize)
+        result.insert(QStringLiteral("snapshot_id"), QString::fromLatin1(QCryptographicHash::hash(
+            QJsonDocument(allItems).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex()));
+    // How many distinct duties match the filter, not how many rows this page carries.
+    if (dungeons)
+        result.insert(QStringLiteral("distinct_count"), static_cast<int>(allItems.size()));
+    return result;
 }
 
 } // namespace mr

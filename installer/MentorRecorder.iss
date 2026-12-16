@@ -236,6 +236,9 @@ Filename: "{app}\installer-language.ini"; Section: "Installer"; Key: "Language";
 
 [UninstallDelete]
 Type: files; Name: "{app}\installer-language.ini"
+; Created by an elevated Collector at run time (see oodle-elevated in [InstallDelete]); it may still
+; hold a copy of the game program when the Collector ended unexpectedly.
+Type: filesandordirs; Name: "{app}\oodle-elevated"
 
 [InstallDelete]
 ; Every directory below is filled with loose files by the staging step, so an upgrade
@@ -269,6 +272,11 @@ Type: filesandordirs; Name: "{app}\styles"; Check: RegisterUpgradeTargets
 Type: filesandordirs; Name: "{app}\texttospeech"; Check: RegisterUpgradeTargets
 Type: filesandordirs; Name: "{app}\tls"; Check: RegisterUpgradeTargets
 Type: filesandordirs; Name: "{app}\vectorimageformats"; Check: RegisterUpgradeTargets
+; Not staged: an elevated Collector creates oodle-elevated at run time, administrator-only, and
+; keeps its verified copies of the game program there (ElevatedOodleArea.cs, docs/privacy-boundary.md
+; section 4.3). It holds only copies the Collector deletes itself, and the Collector recreates it when
+; it is missing, so it is cleared like the code folders rather than refused as an unknown folder.
+Type: filesandordirs; Name: "{app}\oodle-elevated"; Check: RegisterUpgradeTargets
 ; A DLL loose in {app}, or a planted qt.conf or qt6.conf, is loaded by the Desktop and the
 ; Collector from their own directory (DLL search order; Qt's settings file - Qt 6 reads qt6.conf
 ; there and prefers it to qt.conf when both exist, Qt documentation "Using qt.conf"). The package
@@ -348,7 +356,7 @@ const
   // each between bars. Keep it equal to the filesandordirs names there (checked by
   // tools/package-verification/test_installer_directories.py); with note-images they are the
   // only folders Setup lets stay in {app} (RefuseUnknownTopLevelDirectories).
-  ClearedDirectoryNames = '|protocol-profiles|qml|ocr|plugins|docs|generic|iconengines|imageformats|multimedia|networkinformation|platforminputcontexts|platforms|qmltooling|styles|texttospeech|tls|vectorimageformats|';
+  ClearedDirectoryNames = '|protocol-profiles|qml|ocr|plugins|docs|generic|iconengines|imageformats|multimedia|networkinformation|platforminputcontexts|platforms|qmltooling|styles|texttospeech|tls|vectorimageformats|oodle-elevated|';
   // Ownership and per-file resets, applied by ProtectInstallDirectory and ProtectTopLevelFiles.
   // Accounts are named by well-known SID, never by name, because Windows localises the names
   // ("Users" is "用户" on a Chinese system): S-1-5-32-544 is Administrators. /L makes icacls act
@@ -379,6 +387,11 @@ const
   LinkProbeShare = 7;
   LinkProbeDisposition = 3;
   LinkProbeFlags = $00200000;
+  // FinalPathOf opens a folder (FILE_FLAG_BACKUP_SEMANTICS) through every link on the way, with the access, sharing
+  // and disposition above, and asks for its path in a buffer of FinalPathCapacity characters (the longest path Windows
+  // has); GetFinalPathNameByHandleW flags 0 are FILE_NAME_NORMALIZED and VOLUME_NAME_DOS (fileapi.h).
+  FinalPathFlags = $02000000;
+  FinalPathCapacity = 32768;
 
 type
   // BY_HANDLE_FILE_INFORMATION (fileapi.h): thirteen DWORDs, each FILETIME written out as its
@@ -468,6 +481,19 @@ function UninstallLstrcpynW(lpString1: String; lpString2: Longint; iMaxLength: I
   external 'lstrcpynW@kernel32.dll stdcall uninstallonly';
 function UninstallLocalFree(hMem: Longint): Longint;
   external 'LocalFree@kernel32.dll stdcall uninstallonly';
+
+// For FinalPathOf, in the uninstaller, with the conventions of CreateFileW above. GetFinalPathNameByHandleW writes
+// the path, without its terminating NUL, into the String it is given, sized beforehand, and answers its length; an
+// answer as large as the buffer or larger is the size it needed, 0 a failure.
+function UninstallCreateFileW(lpFileName: String; dwDesiredAccess, dwShareMode: Cardinal;
+  lpSecurityAttributes: Longint; dwCreationDisposition, dwFlagsAndAttributes: Cardinal;
+  hTemplateFile: Longint): Longint;
+  external 'CreateFileW@kernel32.dll stdcall uninstallonly';
+function UninstallGetFinalPathNameByHandleW(hFile: Longint; lpszFilePath: String;
+  cchFilePath, dwFlags: Cardinal): Cardinal;
+  external 'GetFinalPathNameByHandleW@kernel32.dll stdcall uninstallonly';
+function UninstallCloseHandle(hObject: Longint): Longint;
+  external 'CloseHandle@kernel32.dll stdcall uninstallonly';
 
 var
   NpcapPage: TOutputMsgWizardPage;
@@ -1684,6 +1710,95 @@ begin
     Log('Superseded files remain at ' + Backup + '; they are removed at restart');
 end;
 
+// The path Path leads to once every junction, symbolic link and mount point on the way is followed and every short
+// name or other name of the volume is replaced by its long DOS form ('\\?\D:\...', GetFinalPathNameByHandleW), or ''
+// when it cannot be opened or read. Uninstaller only, like UninstallDaclOf.
+function FinalPathOf(const Path: String): String;
+var
+  FileHandle: Longint;
+  Count: Cardinal;
+begin
+  Result := '';
+  try
+    FileHandle := UninstallCreateFileW(Path, LinkProbeAccess, LinkProbeShare, 0, LinkProbeDisposition,
+      FinalPathFlags, 0);
+    if FileHandle = -1 then
+      Exit;
+    try
+      SetLength(Result, FinalPathCapacity);
+      Count := UninstallGetFinalPathNameByHandleW(FileHandle, Result, FinalPathCapacity, 0);
+      if (Count = 0) or (Count >= FinalPathCapacity) then
+        Result := ''
+      else
+        SetLength(Result, Count);
+    finally
+      UninstallCloseHandle(FileHandle);
+    end;
+  except
+    Log(GetExceptionMessage);
+    Result := '';
+  end;
+end;
+
+// True when Inside is the folder Outer or lies anywhere below it, by name: letter case aside (ASCII, as Lowercase
+// folds it), and never by a common prefix alone (D:\MentorRecorder2 is not inside D:\MentorRecorder).
+function IsSameOrInside(const Inside, Outer: String): Boolean;
+begin
+  Result := Pos(Lowercase(AddBackslash(Outer)), Lowercase(AddBackslash(Inside))) = 1;
+end;
+
+// True when Path or any folder above it is a junction, symbolic link or mount point.
+function HasReparsePointOnPath(const Path: String): Boolean;
+var
+  Current, Parent: String;
+begin
+  Result := False;
+  Current := RemoveBackslashUnlessRoot(ExpandFileName(Path));
+  while not Result do
+  begin
+    Result := IsReparsePoint(Current);
+    Parent := ExtractFileDir(Current);
+    if (Parent = '') or (Length(Parent) >= Length(Current)) then
+      Break;
+    Current := Parent;
+  end;
+end;
+
+// True when DataDir may be offered for deletion: a real folder with no link on the way to it, that is neither the
+// installation folder nor a folder around or inside it, by name or by where the two lead. DataDir is the installing
+// user's %LOCALAPPDATA% plus \MentorRecorder (OriginalUserLocalAppData), and that user can set the variable to
+// anything: set to D:, it named D:\MentorRecorder - the default installation folder, note images included - and the
+// elevated uninstaller offered to delete it. Compared by name only, the same folder could still be named another way -
+// a short name (D:\PROGRA~1), '\\?\D:\...' or the volume's GUID name - or reached through a junction above DataDir
+// (review 2026-12-16, CR S4). RedirectionGuard=yes already keeps the uninstaller from following a link an unelevated
+// process made, where Windows has it (Windows 11, Windows 10 22H2); the links are refused here for the Windows 10
+// builds before it, and the names are compared where they really lead. What is offered is still only offered: the
+// prompt names DataDir and defaults to No.
+function IsRemovableUserDataDir(const DataDir, AppDir: String): Boolean;
+var
+  Data, App: String;
+begin
+  Result := False;
+  if (not DirExists(DataDir)) or HasReparsePointOnPath(DataDir) then
+    Exit;
+  Data := ExpandFileName(DataDir);
+  App := ExpandFileName(AppDir);
+  if IsSameOrInside(Data, App) or IsSameOrInside(App, Data) then
+    Exit;
+  // Where they lead. A data folder that cannot be resolved is not offered; an installation folder that is gone holds
+  // nothing to protect, and the comparison by name above has covered it.
+  Data := FinalPathOf(DataDir);
+  if Data = '' then
+    Exit;
+  if DirExists(AppDir) then
+  begin
+    App := FinalPathOf(AppDir);
+    if (App = '') or IsSameOrInside(Data, App) or IsSameOrInside(App, Data) then
+      Exit;
+  end;
+  Result := True;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataRoot: String;
@@ -1707,8 +1822,12 @@ begin
     // prompt names it so the answer is not mistaken for "everything is gone".
     ImagesDir := AddBackslash(ExpandConstant('{app}')) + NoteImagesDirName;
 
-    // Nothing is ever deleted without this prompt, and its default answer is "No".
-    if DirExists(DataDir) then
+    // Nothing is ever deleted without this prompt, and its default answer is "No". A folder with a
+    // link on the way to it, or one that is or leads to the installation folder or a folder around or
+    // inside it, is not even offered (IsRemovableUserDataDir).
+    if DirExists(DataDir) and (not IsRemovableUserDataDir(DataDir, ExpandConstant('{app}'))) then
+      Log('Not offering to delete ' + DataDir + ': it or a folder above it is a link, or it is or leads to the installation folder or a folder around or inside it')
+    else if DirExists(DataDir) then
       if MsgBox(FmtMessage(CustomMessage('RemoveUserData'), [DataDir, ImagesDir]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
         if (not DelTree(DataDir, True, True, True)) or DirExists(DataDir) then
         begin

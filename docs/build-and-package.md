@@ -612,6 +612,10 @@ pwsh -File scripts/bootstrap-ocr.ps1 `
 
 替换示例中的绝对路径；输出目录必须尚不存在，以保留已有产物。
 `-InstallBuildDependencies` 是维护者显式选择的构建阶段 pip 安装；依赖已准备好时省略此开关。
+pip 安装的是 [requirements-build-hashes.txt](../tools/LocalAiOcr/requirements-build-hashes.txt)，并带
+`--require-hashes --only-binary=:all:`：该文件与 `requirements-build.txt` 固定同样的版本，并为每一项登记 PyPI 上
+Windows x64 CPython 3.12 可安装的 wheel 的 SHA-256；这些固定项就是完整的安装闭包，未登记的依赖、哈希不符的文件或需要从源码构建的包都会使安装失败。
+`test_ocr_manifest.py` 核对两份文件固定的版本一致、每项都带哈希、构建脚本以上述参数安装；升级依赖时须一并重新生成哈希（例如 `pip-compile --generate-hashes`）。
 发布 payload 必须与固定清单完全一致，构建环境或产物变化不会自动放宽哈希检查。
 `requirements-build.txt` 固定的是当前 OCR payload 构建时使用的版本，其中 `Pillow` 为 13.0.0、`certifi` 为 2026.10.23、`setuptools` 为 84.2.1。
 `tools/package-verification/test_ocr_manifest.py` 核对该文件（换行统一为 LF 后）的 SHA-256 与依赖清单记录的
@@ -646,7 +650,8 @@ LF 与 CRLF 检出得到同一结论；下次重建 payload 时改为只记录�
 - `dotnet test` 的退出码非零，而 TRX 中没有失败用例；
 - 带 `-NoBuild` 运行时，`bin\x64\<配置>\` 下找不到该项目已构建的测试程序集；
 - `ctest` 未注册任何用例、输出中读不到用例统计、退出码非零，或没有写出 JUnit 结果；
-- `MentorRecorderIpcIntegration` 未注册，或其 QtTest 统计行缺失、通过数为 0、有失败或跳过（见 §3.2）。
+- `MentorRecorderIpcIntegration` 未注册，或其 QtTest 统计行缺失、通过数为 0、有失败或跳过（见 §3.2）；
+  真实窗口用例 `MentorRecorder<套件>Native_<函数>`（`mr_desktop_native_test`，见 `tests/Desktop.Tests/README.md`）同样如此。
 
 跳过数按 `total - executed` 计算：VSTest 将跳过数记录在此处，而非 `notExecuted`。
 
@@ -771,7 +776,9 @@ pwsh -File scripts/static-analysis.ps1 -Strict            # 任何告警都算�
 工具位置沿用 `build.ps1` 的约定：`MR_CLANG_TIDY_EXE`（默认取 Qt Creator 自带的
 `D:/APPS/Qt/Tools/QtCreator/bin/clang/bin/clang-tidy.exe`）与
 `MR_CPPCHECK_EXE`（默认 `C:/Program Files/Cppcheck/cppcheck.exe`）。
-每次运行记录实际分析器路径及版本；旧 LLVM 17 对 Qt 自定义释放函数的路径诊断
+每次运行记录实际分析器路径及版本。cppcheck 必须是 CI 安装的同一版本（脚本中的 `$PinnedCppcheckVersion`，
+目前为 2.21.0，`test_cppcheck_report.py` 核对它与 `ci.yml` 一致）：`--version` 报告其他版本或无法运行时照常分析、列出结果，
+但记为工具失败，退出码非零，因为另一版本的检查项不同，本地通过不代表 CI 通过。旧 LLVM 17 对 Qt 自定义释放函数的路径诊断
 应先与新版工具和最小复现对照排查，不能按头文件所在目录直接排除。
 
 检查项在仓库根的 `.clang-tidy`，每个关掉的检查旁边写着为什么；cppcheck 的抑制项
@@ -992,6 +999,8 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
 `winget install JRSoftware.InnoSetup`），会按 [`installer/MentorRecorder.iss`](../installer/MentorRecorder.iss) 生成
 `artifacts/MentorRecorder-<版本>-setup.exe` 与 `.sha256`。编译需要 Inno Setup 6.7 或更新版本：
 `.iss` 显式开启的 `RedirectionGuard` 从 6.7.0 起才受支持，更旧的编译器由预处理器 `#error` 直接拒绝。
+调用 ISCC 之前，脚本按发布目录现状重新计算校验和，与其中的 `SHA256SUMS.txt` 逐行比较（`Assert-StageMatchesChecksums`）；
+生成清单与 zip 之后发布目录有任何文件被改动、增加或删除，都会停止且不生成安装器，因此安装器打包的内容与清单、zip 一致。
 `-NoInstaller` 跳过这一步；同版本的旧安装器与校验和仍会在打包开始时被删除（见 §5「默认行为」第 6 条）。
 
 - Collector 以 **self-contained** 方式发布，安装器因此自带 .NET 运行时；Qt 与 MinGW 运行时由
@@ -1025,6 +1034,9 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
   文件因此不能保留原属主或自带的授权。随后即被 `[InstallDelete]` 删除的 `*.dll`、`qt.conf` 与 `qt6.conf` 跳过。
   处理每个文件之前先读取其硬链接数：文件是重解析点、另有硬链接，或链接数无法读取时，安装停止并指出该文件，
   不删除也不改动任何内容。允许留下的子文件夹分两类：代码与资源目录（`[InstallDelete]` 整个清除之列）与下述 `note-images`。
+  以管理员身份运行的采集服务在运行时创建的 `oodle-elevated`（[privacy-boundary.md](privacy-boundary.md) §4.3）不随安装包发布，
+  也列在 `[InstallDelete]` 整个清除之列，按代码与资源目录处理：升级时移入备份后删除，采集服务下次需要时重新创建；
+  卸载时由 `[UninstallDelete]` 删除。否则以提权方式采集过一次之后，每次升级或重装都会因这个只有管理员能删除的文件夹而停止。
   **升级事务。** 代码与资源目录不在 ssInstall 处理，而是在安装程序按用户在准备页的选择关闭仍在运行的本软件（Restart Manager）
   之后处理：Restart Manager 发生在安装过程开始时——在 ssInstall 之后、`[InstallDelete]` 之前（Inno Setup 源码 `PerformInstall`）——
   而界面程序正占用着这些文件夹里的 Qt 插件。`[InstallDelete]` 首条目的 `BeforeInstall`（`ArmUpgradeBackup`）启用这一步，
@@ -1119,16 +1131,16 @@ Windows 10/11；没有内嵌清单或任一项不符即打包失败。可执行�
 同步由下列三个工作流完成，脚本位于 `tools/release-mirror/`。三个工作流都只在仓库
 `Harendotes-Tang/MentorRouletteRecorder` 中运行，权限为 `contents: read`，并且总是检出 `main`，运行的是
 `main` 上的脚本与批准计划：`dev` 上对它们的修改在快进合并到 `main` 之后才生效。每个工作流先运行相应脚本的
-自测，自测通过后才访问镜像。
+自测，自测通过后才访问镜像。推送触发的运行执行的是被推送分支上的工作流文件本身，因此令牌不能只靠检出 `main` 保护，见下文「令牌」。
 
 | 工作流 | 触发条件 | 作用 |
 |---|---|---|
-| `mirror-repository.yml` | 任一分支或标签的推送；手动触发；每小时一次 | `sync_refs.py` 将 GitHub 的全部分支与标签推送到镜像 |
+| `mirror-repository.yml` | `main` 的推送；手动触发；每小时一次（其他分支与标签由每小时一次的运行同步） | `sync_refs.py` 将 GitHub 的全部分支与标签推送到镜像 |
 | `mirror-release.yml` | GitHub 发布页的发布或编辑（草稿除外）；`main` 上该工作流、`tools/release-mirror/` 或 `scripts/rewritten-commits.txt` 的改动；手动触发，可填写标签；每 6 小时一次 | 先以 `sync_refs.py` 同步引用，再以 `sync_release.py` 复制发布 |
 | `cleanup-mirror-branches.yml` | `main` 上该工作流、`cleanup_refs.py`、其测试、`cleanup-plan.json`、`sync_refs.py`、`sync_release.py` 或 `scripts/rewritten-commits.txt` 的改动（其测试经 `sync_release.py` 读取对照表核对锚点）；GitHub 上删除分支；每 6 小时一次 | `cleanup_refs.py` 按批准计划删除镜像上的分支 |
 
-**令牌。** 访问 GitCode 的令牌只来自仓库的 Actions secret `GITCODE_MIRROR_TOKEN`，它需要两个镜像仓库
-（本仓库与 `MentorRecorder-Calibrations`）的推送权限。未配置时，引用同步与发布复制以
+**令牌。** 访问 GitCode 的令牌只来自 Actions secret `GITCODE_MIRROR_TOKEN`，它需要两个镜像仓库
+（本仓库与 `MentorRecorder-Calibrations`）的推送权限。推送触发的运行执行被推送分支上的工作流文件，仓库级 secret 又对任何工作流可见，有写权限的账号因此可以推送一个改过工作流的分支读出令牌。三个工作流读取令牌的作业都声明环境 `gitcode-mirror`（`deployment: false`，不产生部署记录），由仓库所有者完成以下设置后令牌才受到保护：在仓库设置中建立环境 `gitcode-mirror`，部署分支与标签限定为 `main` 与标签 `v*`；把 `GITCODE_MIRROR_TOKEN` 存为该环境的 secret 并删除同名的仓库级 secret；以分支保护与规则集限定只有维护者能更新 `main`、创建或移动 `v*` 标签。完成之前，环境由 GitHub 在首次运行时自动建立、没有限制，令牌仍取自仓库级 secret。未配置时，引用同步与发布复制以
 「Configure the repository Actions secret GITCODE_MIRROR_TOKEN first」失败，分支清理在删除步骤以
 「Configure GITCODE_MIRROR_TOKEN before execution」失败。令牌只经由 Git 子进程的环境或发往 GitCode API 的
 请求头传递，不出现在命令行参数与日志中，也不进入软件；客户端只使用匿名读取接口。

@@ -348,20 +348,62 @@ public sealed class CaptureControllerTests : IDisposable
 
     /// <summary>
     /// The route lookup itself, on this machine: one interface at most can be the route, and
-    /// it is one that is up and has an address to bind to. A machine with no route has none.
+    /// it is one that is up and has an address to bind to. A machine with no route has none;
+    /// one with a usable default gateway has exactly one, so a lookup that never names anything
+    /// fails here wherever there is a route to find (R4, L-B3).
     /// </summary>
     [Fact]
     public void TheRealRouteLookupNamesAtMostOneUsableInterface()
     {
-        var routed = SystemAdapterProvider.Instance.List().Where(adapter => adapter.PreferredRoute).ToArray();
+        var adapters = SystemAdapterProvider.Instance.List();
+        var routed = adapters.Where(adapter => adapter.PreferredRoute).ToArray();
 
         Assert.True(routed.Length <= 1, string.Join(", ", routed.Select(adapter => adapter.FriendlyName)));
+        if (adapters.Any(adapter => adapter.IsUp && !adapter.IsLoopback && adapter.HasDefaultRoute &&
+                adapter.IPv4Addresses.Count > 0))
+        {
+            Assert.Single(routed);
+        }
+
         Assert.All(routed, adapter =>
         {
             Assert.True(adapter.IsUp);
             Assert.False(adapter.IsLoopback);
             Assert.NotEmpty(adapter.IPv4Addresses);
         });
+    }
+
+    /// <summary>
+    /// The routing table's answer marks exactly the interface it names, by IPv4 index, and nothing when the table cannot
+    /// answer or names an interface that is not listed. A fixed answer makes this the same on every machine; the real
+    /// lookup above depends on the machine's routes (R4, L-B3).
+    /// </summary>
+    [Fact]
+    public void TheRoutingTablesAnswerMarksExactlyTheInterfaceItNames()
+    {
+        static AdapterInfo[] Routed(int? answer) =>
+            new SystemAdapterProvider(() => answer).List().Where(adapter => adapter.PreferredRoute).ToArray();
+
+        Assert.True(Assert.Single(Routed(System.Net.NetworkInformation.NetworkInterface.LoopbackInterfaceIndex)).IsLoopback);
+        foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+        {
+            int? index;
+            try
+            {
+                index = nic.GetIPProperties().GetIPv4Properties()?.Index;
+            }
+            catch (Exception ex) when (ex is System.Net.NetworkInformation.NetworkInformationException
+                                           or PlatformNotSupportedException)
+            {
+                continue; // Listed without an index, as the provider does; nothing can name it.
+            }
+
+            if (index is { } named)
+                Assert.Equal(nic.Name, Assert.Single(Routed(named)).FriendlyName);
+        }
+
+        Assert.Empty(Routed(null));
+        Assert.Empty(Routed(int.MaxValue));
     }
 
     /// <summary>
@@ -613,11 +655,31 @@ public sealed class CaptureControllerTests : IDisposable
     {
         WithGame();
         _settings.SetSetting(CaptureController.FollowGameSetting, "true");
-        using var controller = Build();
+        var adapters = new GatedAdapterProvider(_adapters);
+        using var controller = new CaptureController(Services() with { Adapters = new AdapterEnumerator(adapters, _tcp) });
 
-        // Four ticks at once is the shape of a pre-flight that outran the interval.
-        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(controller.Poll)));
+        // A pre-flight that outran the interval: the first tick is held inside its adapter listing while three more
+        // fire. Four ticks merely started together were not made to overlap (R4, L-B2).
+        var first = Task.Factory.StartNew(controller.Poll, CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            Assert.True(adapters.Entered.Wait(TimeSpan.FromSeconds(5)));
+            var overlapping = Task.Factory.StartNew(() =>
+            {
+                for (var tick = 0; tick < 3; tick++) controller.Poll();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
+            // They return at once, without a pre-flight of their own.
+            Assert.Same(overlapping, await Task.WhenAny(overlapping, Task.Delay(TimeSpan.FromSeconds(5))));
+            Assert.Equal(1, adapters.Listings);
+        }
+        finally
+        {
+            adapters.Release.Set();
+        }
+
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(1, StartCount);
         var snapshot = controller.Snapshot();
         Assert.Equal(CaptureControllerState.Running, snapshot.State);
@@ -655,7 +717,7 @@ public sealed class CaptureControllerTests : IDisposable
             Assert.Equal(50, controller.Snapshot().DroppedCount);
             Assert.Equal(0, _lifecycle.DroppedTotal);
             release.Set();
-            WaitUntil(() => _lifecycle.DroppedTotal == 50);
+            Poll.Until(() => _lifecycle.DroppedTotal == 50, "the overflow never reached the lifecycle listener while running");
             Assert.Equal(CaptureControllerState.Running, controller.State);
             Assert.DoesNotContain("stopped:UserStop", _lifecycle.Events);
         }
@@ -682,7 +744,7 @@ public sealed class CaptureControllerTests : IDisposable
 
         Source.PushConnectionClosed();
 
-        WaitUntil(() => _lifecycle.Events.Contains("connection_lost"));
+        Poll.Until(() => _lifecycle.Events.Contains("connection_lost"), "the connection loss never reached the lifecycle listener");
         Assert.Contains("connection_lost", _lifecycle.Events);
 
         // The capture itself carries on: the client may open a new connection.
@@ -701,8 +763,16 @@ public sealed class CaptureControllerTests : IDisposable
     [InlineData(true)]
     public void AClosedConnectionIsNotForwardedOnceTheGameProcessHasGone(bool pidReused)
     {
+        using var temp = new TempDirectory("ConnectionLostGameExited");
+        using var logger = new Diagnostics.RotatingFileLogger(temp.Path, _database.Clock);
         WithGame();
-        using var controller = Build();
+        // A short grace: a check that took the gone (or reused) process for the game would forward the loss
+        // within it, long before the wait below gives up (R4, H2: the window used to equal the 2 s grace).
+        using var controller = new CaptureController(Services() with
+        {
+            Logger = logger,
+            ConnectionLossGrace = TimeSpan.FromMilliseconds(200),
+        });
         controller.Start();
 
         _processes.Clear();
@@ -711,12 +781,13 @@ public sealed class CaptureControllerTests : IDisposable
                 CnExecutable);
         Source.PushConnectionClosed();
 
-        // Long enough for the marker to travel the queue and be refused; the negative is what
-        // matters, so it is given the same budget the positive case gets.
-        WaitUntil(() => _lifecycle.Events.Contains("connection_lost"), seconds: 2);
-
+        // The parser says it refused the loss because the game had gone.
+        Poll.Until(() => File.Exists(logger.CurrentPath) && File.ReadAllLines(logger.CurrentPath)
+            .Any(line => line.Contains("\"connection_lost_game_exited\"", StringComparison.Ordinal)),
+            "the parser never logged that it refused the loss");
         Assert.DoesNotContain("connection_lost", _lifecycle.Events);
         controller.Stop();
+        Assert.DoesNotContain("connection_lost", _lifecycle.Events);
     }
 
     /// <summary>
@@ -731,14 +802,21 @@ public sealed class CaptureControllerTests : IDisposable
     public void AGameThatExitsJustAfterItsConnectionClosedIsNotRecordedAsADisconnect()
     {
         WithGame();
+        var processes = new CountingGameProcesses(_processes);
         using var controller = new CaptureController(Services() with
         {
+            Game = new GameProcessLocator(processes, new FakeGameFileReader().With(CnVersionFile, CnBuild)),
             ConnectionLossGrace = TimeSpan.FromSeconds(10),
+            // The grace never runs out by itself: only the game leaving can end it.
+            ProcessUptime = () => TimeSpan.Zero,
         });
         controller.Start();
 
+        var listed = processes.Listings;
         Source.PushConnectionClosed();
-        Thread.Sleep(300); // Plenty for the marker to reach the parser while the game is still listed.
+        // The parser holds the marker in the grace, having found the game still listed twice. A fixed sleep let a slow
+        // runner clear the list before the parser first looked, which tested the plain "already gone" path (R4, L-B1).
+        Poll.Until(() => processes.Listings >= listed + 2, "the grace never listed the game twice");
 
         _processes.Clear();
         controller.Poll();
@@ -748,22 +826,30 @@ public sealed class CaptureControllerTests : IDisposable
         Assert.DoesNotContain("connection_lost", _lifecycle.Events);
     }
 
-    /// <summary>Audit 2026-10-20, A1-4. A game still running once the grace is over did lose its connection.</summary>
+    /// <summary>
+    /// Audit 2026-10-20, A1-4. A game still running once the grace is over did lose its connection. The grace runs on
+    /// the controller's process clock, which the test holds still while the parser holds the marker and then moves past
+    /// the grace: no sleep has to fit inside the grace on a busy machine (review 2026-12-16, M23).
+    /// </summary>
     [Fact]
     public void AGameStillRunningAfterTheGraceIsRecordedAsADisconnect()
     {
         WithGame();
+        long elapsedMs = 0;
         using var controller = new CaptureController(Services() with
         {
             ConnectionLossGrace = TimeSpan.FromMilliseconds(500),
+            ProcessUptime = () => TimeSpan.FromMilliseconds(Interlocked.Read(ref elapsedMs)),
         });
         controller.Start();
 
         Source.PushConnectionClosed();
-        Thread.Sleep(200);
-        Assert.DoesNotContain("connection_lost", _lifecycle.Events);
+        // The parser has taken the marker; with the grace not running out, nothing may be forwarded.
+        Poll.Until(() => controller.Snapshot().QueueDepth == 0, "the parser never took the marker");
+        Assert.False(Poll.Within(() => _lifecycle.Events.Contains("connection_lost"), TimeSpan.FromSeconds(1)));
 
-        WaitUntil(() => _lifecycle.Events.Contains("connection_lost"));
+        Interlocked.Exchange(ref elapsedMs, 500);
+        Poll.Until(() => _lifecycle.Events.Contains("connection_lost"), "the connection loss never reached the lifecycle listener");
         Assert.Contains("connection_lost", _lifecycle.Events);
         Assert.Equal(CaptureControllerState.Running, controller.State);
         controller.Stop();
@@ -801,7 +887,7 @@ public sealed class CaptureControllerTests : IDisposable
             release.Set();
         }
 
-        WaitUntil(() => _lifecycle.Events.Contains("connection_lost"));
+        Poll.Until(() => _lifecycle.Events.Contains("connection_lost"), "the connection loss never reached the lifecycle listener");
         Assert.Contains("connection_lost", _lifecycle.Events);
         controller.Stop();
     }
@@ -840,7 +926,7 @@ public sealed class CaptureControllerTests : IDisposable
             release.Set();
         }
 
-        WaitUntil(() => _lifecycle.Events.Contains(expected));
+        Poll.Until(() => _lifecycle.Events.Contains(expected), "the damaged direction never reached the lifecycle listener");
         Assert.Contains(expected, _lifecycle.Events);
         Assert.Equal(CaptureControllerState.Running, controller.State);
         controller.Stop();
@@ -1506,7 +1592,7 @@ public sealed class CaptureControllerTests : IDisposable
         _processes.Fails = true;
         Source.PushConnectionClosed();
 
-        WaitUntil(() => _lifecycle.Events.Contains("connection_lost"));
+        Poll.Until(() => _lifecycle.Events.Contains("connection_lost"), "the connection loss never reached the lifecycle listener");
         Assert.Contains("connection_lost", _lifecycle.Events);
         _processes.Fails = false;
         controller.Stop();
@@ -1700,6 +1786,64 @@ public sealed class CaptureControllerTests : IDisposable
         Assert.Contains("\"duty_clear_completions\":2", line, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Review 2026-12-16, M6. The parser statistics and the run state take the live pipeline's gate, which a database
+    /// write holds through an fsync or a busy retry. Read under the controller's gate, that wait reached the decode
+    /// thread - it takes the controller's gate for each decoded IPC segment while it holds the reassembly lock - and
+    /// through it the Npcap reader. A status read waiting on the pipeline must leave decoded messages free to pass.
+    /// </summary>
+    [Fact]
+    public async Task AStatusReadWaitingOnThePipelineDoesNotHoldUpDecodedMessages()
+    {
+        WithGame();
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var stats = new BlockingStats(entered, release);
+        using var controller = new CaptureController(Services() with { ParserStats = stats });
+        controller.Start();
+
+        stats.Block = true;
+        var reading = Task.Run(controller.Snapshot);
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+            var decoded = Task.Run(() => Source.PushOpcode(1));
+            Assert.Same(decoded, await Task.WhenAny(decoded, Task.Delay(TimeSpan.FromSeconds(2))));
+        }
+        finally
+        {
+            stats.Block = false;
+            release.Set();
+        }
+
+        await reading.WaitAsync(TimeSpan.FromSeconds(5));
+        controller.Stop();
+    }
+
+    /// <summary>Parser statistics whose reading waits, while <see cref="Block"/> is set, as one behind a busy pipeline would.</summary>
+    private sealed class BlockingStats(ManualResetEventSlim entered, ManualResetEventSlim release) : IParserStats
+    {
+        public volatile bool Block;
+
+        public long ParseOkCount
+        {
+            get
+            {
+                if (!Block) return 0;
+                entered.Set();
+                release.Wait(TimeSpan.FromSeconds(10));
+                return 0;
+            }
+        }
+
+        public long ParseFailCount => 0;
+        public long DuplicateCount => 0;
+        public long IgnoredCount => 0;
+        public DateTimeOffset? LastValidEventAtUtc => null;
+        public long DutyClearSignalCount => 0;
+        public long DutyClearCompletionCount => 0;
+    }
+
     /// <summary>Parser statistics of a parser that has seen the clear signal.</summary>
     private sealed class ClearCountingStats(long signals, long completions) : IParserStats
     {
@@ -1755,6 +1899,31 @@ public sealed class CaptureControllerTests : IDisposable
         // A settings row is user-editable state. Nonsense in it degrades to the default, and
         // never stops capture from starting.
         Assert.Equal(DecodedMessageQueue.DefaultCapacity, controller.Start().QueueCapacity);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16. A settings store that cannot be read at all is the same as one that holds nonsense: every
+    /// setting reads as absent and its default applies. The database failure used to escape every reader - the status
+    /// read, and a start after it had committed its source - and it is logged once, not once per read.
+    /// </summary>
+    [Fact]
+    public void AnUnreadableSettingsStoreReadsAsDefaults()
+    {
+        using var temp = new TempDirectory("SettingsUnreadable");
+        using var logger = new Diagnostics.RotatingFileLogger(temp.Path, _database.Clock);
+        WithGame();
+        using var controller = new CaptureController(Services() with { Logger = logger });
+        using (var command = _database.Database.CreateCommand())
+        {
+            command.CommandText = "ALTER TABLE application_settings RENAME TO application_settings_unreadable;";
+            command.ExecuteNonQuery();
+        }
+
+        Assert.Equal(DecodedMessageQueue.DefaultCapacity, controller.Snapshot().QueueCapacity);
+        Assert.True(controller.FollowGameEnabled);
+        Assert.Equal(DecodedMessageQueue.DefaultCapacity, controller.Start().QueueCapacity);
+        Assert.Single(File.ReadAllLines(logger.CurrentPath),
+            line => line.Contains("\"setting_read_failed\"", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -2423,11 +2592,38 @@ public sealed class CaptureControllerTests : IDisposable
         }
     }
 
-    /// <summary>Waits up to <paramref name="seconds"/> for <paramref name="condition"/>, checking every 10 ms; the caller asserts.</summary>
-    private static void WaitUntil(Func<bool> condition, int seconds = 10)
+    /// <summary>Counts every listing of the game's processes, so a test can tell when a waiting loop has read it.</summary>
+    private sealed class CountingGameProcesses(IGameProcessProvider inner) : IGameProcessProvider
     {
-        var deadline = DateTime.UtcNow.AddSeconds(seconds);
-        while (!condition() && DateTime.UtcNow < deadline) Thread.Sleep(10);
+        private int _listings;
+
+        public int Listings => Volatile.Read(ref _listings);
+
+        public IReadOnlyList<GameProcessCandidate> ByName(string processName)
+        {
+            Interlocked.Increment(ref _listings);
+            return inner.ByName(processName);
+        }
+    }
+
+    /// <summary>Holds the first adapter listing until released, as a slow pre-flight would; later listings pass.</summary>
+    private sealed class GatedAdapterProvider(IAdapterProvider inner) : IAdapterProvider
+    {
+        private int _listings;
+        public readonly ManualResetEventSlim Entered = new(), Release = new();
+
+        public int Listings => Volatile.Read(ref _listings);
+
+        public IReadOnlyList<AdapterInfo> List()
+        {
+            if (Interlocked.Increment(ref _listings) == 1)
+            {
+                Entered.Set();
+                Release.Wait(TimeSpan.FromSeconds(30));
+            }
+
+            return inner.List();
+        }
     }
 
     public void Dispose()

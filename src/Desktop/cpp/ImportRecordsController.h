@@ -231,6 +231,8 @@ private:
 
     QPointer<IBackend> m_backend;
     OfflineOcrEngine *m_ocr;
+    /// The screenshot the engine read last (imageRecognized); imageParsed() is about it.
+    QString m_recognizedSource;
     ImportPreviewClient *m_previewClient;
     QHash<QString, OcrImageSnapshot> m_screenshotSnapshots;
     QJsonArray m_candidates;

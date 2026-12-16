@@ -18,9 +18,15 @@ Setup cannot be run here, so these tests read installer/MentorRecorder.iss as te
 that the Desktop still writes the value under the name and in the form the uninstaller looks for.
 """
 
+import ctypes
+import os
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 import unittest
+
+import test_installer_directories
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -110,6 +116,22 @@ def ascii_fold(text):
     return "".join(chr(ord(ch) + 32) if "A" <= ch <= "Z" else ch for ch in text)
 
 
+def short_path(path):
+    """The 8.3 name of an existing path, or the path itself where its volume keeps none."""
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, len(buffer))
+    return buffer.value if 0 < length < len(buffer) else str(path)
+
+
+def volume_path(path):
+    """An existing absolute path with its drive named by the volume's GUID (\\\\?\\Volume{...}\\)."""
+    drive, rest = os.path.splitdrive(str(path))
+    buffer = ctypes.create_unicode_buffer(64)
+    if not ctypes.windll.kernel32.GetVolumeNameForVolumeMountPointW(drive + "\\", buffer, len(buffer)):
+        raise ctypes.WinError()
+    return buffer.value + rest.lstrip("\\")
+
+
 def starts_this_installation(command, app):
     """RunCommandStartsThisInstallation, as written in the .iss (pinned by a test below)."""
     expected = '"' + (app if app.endswith("\\") else app + "\\") + app_exe() + '"'
@@ -126,6 +148,99 @@ class UninstallUserDataTests(unittest.TestCase):
                          r"\s+Exit;\s+end;\s+RegDeleteKeyIncludingSubkeys\(HKEY_LOCAL_MACHINE, UserDataRegKey\)")
         messages = re.findall(r"(?m)^(\w+)\.UserDataRemaining=.*%1$", installer_text())
         self.assertCountEqual(messages, ("chinesesimplified", "chinesetraditional", "english", "japanese"))
+
+    def test_a_data_folder_that_is_a_link_or_overlaps_the_installation_is_never_offered(self):
+        # Review 2026-12-16 (section 4.4): the data folder is the installing user's %LOCALAPPDATA% plus
+        # \MentorRecorder, and that user can set the variable to anything. Set to D:, it named the
+        # default installation folder D:\MentorRecorder, note-images included, and the elevated
+        # uninstaller offered to delete it.
+        # Review 2026-12-16, CR S4: compared as written, a junction anywhere above the data folder, a short name or
+        # another name of the same folder still led into the installation folder. Every folder on the way is checked
+        # for a link, and the two are compared again where they really lead.
+        code = pascal_code()
+        guard = routine(code, "IsRemovableUserDataDir")
+        self.assertIn("HasReparsePointOnPath(DataDir)", guard)
+        self.assertIn("FinalPathOf(DataDir)", guard)
+        uninstall = routine(code, "CurUninstallStepChanged")
+        self.assertLess(uninstall.index("IsRemovableUserDataDir(DataDir, ExpandConstant('{app}'))"),
+                        uninstall.index("MsgBox(FmtMessage(CustomMessage('RemoveUserData')"))
+
+    def test_the_data_folder_guard_follows_links_and_other_names_on_real_folders(self):
+        # The Pascal routines themselves, compiled into a throwaway Setup (the uninstaller cannot be run here;
+        # its imports become setuponly) and run on folders arranged the ways the guard has to see through. The
+        # throwaway Setup runs without RedirectionGuard: the real uninstaller has it, and on Windows 11 and
+        # Windows 10 22H2 it already refuses to follow these junctions, made by an unelevated process; this is
+        # the guard as it stands on the Windows 10 builds before that.
+        if os.name != "nt":
+            self.skipTest("junctions and the Inno Setup compiler need Windows")
+        import _winapi
+
+        with tempfile.TemporaryDirectory(prefix="mr-inno-removable-") as directory:
+            root = Path(directory)
+            app = root / "drive" / "MentorRecorder"
+            for folder in (app / "note-images" / "MentorRecorder", root / "Local" / "MentorRecorder",
+                           root / "drive" / "MentorRecorder2", root / "Games" / "MentorRecorder" / "bin",
+                           root / "other" / "MentorRecorder", root / "elsewhere", root / "Local2"):
+                folder.mkdir(parents=True)
+            links = [(root / "Local2" / "MentorRecorder", root / "elsewhere"),
+                     (root / "profile", root / "drive"), (root / "linked", root / "other")]
+            for link, target in links:
+                _winapi.CreateJunction(str(target), str(link))
+            try:
+                cases = [
+                    (app, app, False),
+                    (app, str(app).upper() + "\\", False),
+                    (root / "Games" / "MentorRecorder", root / "Games" / "MentorRecorder" / "bin", False),
+                    (app / "note-images" / "MentorRecorder", app, False),
+                    (root / "Local" / "MentorRecorder", app, True),
+                    (root / "drive" / "MentorRecorder2", app, True),
+                    (root / "Local2" / "MentorRecorder", app, False),   # the folder itself is a link
+                    (root / "profile" / "MentorRecorder", app, False),  # a link above it leads into the app
+                    (root / "linked" / "MentorRecorder", app, False),   # under a link, wherever it leads
+                    (root / "missing" / "MentorRecorder", app, False),
+                    ("\\\\?\\" + str(app), app, False),                 # the app folder by another name
+                    (volume_path(app), app, False),                     # ... and by its volume's GUID name
+                ]
+                short = short_path(app)
+                if short.lower() != str(app).lower():
+                    cases.append((short, app, False))                  # ... and by its short name, where kept
+                verdicts = self.run_guard(root, [(str(data), str(target)) for data, target, _ in cases])
+                for (data, target, expected), verdict in zip(cases, verdicts):
+                    with self.subTest(data=str(data), app=str(target)):
+                        self.assertEqual(expected, verdict)
+            finally:
+                for link, _ in links:
+                    os.rmdir(link)
+
+    def run_guard(self, root, pairs):
+        compiler = test_installer_directories.IsolatedUpgradeTests.find_compiler(self)
+        code = pascal_code()
+        constants = re.findall(r"(?m)^\s*((?:LinkProbe|FinalPath)\w*\s*=\s*[^;]+;)", code)
+        imports = [text.replace("uninstallonly", "setuponly") for text in re.findall(
+            r"function Uninstall(?:CreateFileW|GetFinalPathNameByHandleW|CloseHandle)\(.*?\)\s*:\s*\w+;\s*"
+            r"external '[^']*';", code, re.S)]
+        routines = [routine(code, name) + ";" for name in
+                    ("IsReparsePoint", "FinalPathOf", "IsSameOrInside", "HasReparsePointOnPath", "IsRemovableUserDataDir")
+                    if re.search(rf"(?im)^function\s+{name}\b", code)]
+        quote = lambda text: "'" + text.replace("'", "''") + "'"  # noqa: E731
+        output = root / "verdicts.txt"
+        calls = "".join(f"    Lines.Add(IntToStr(Ord(IsRemovableUserDataDir({quote(data)}, {quote(app)}))));\n"
+                        for data, app in pairs)
+        script = root / "guard.iss"
+        script.write_text(
+            "[Setup]\nAppName=Data folder guard\nAppVersion=1\nPrivilegesRequired=lowest\nRedirectionGuard=no\n"
+            f"DefaultDirName={root / 'unused'}\nOutputDir={root}\nOutputBaseFilename=guard\n"
+            "Uninstallable=no\nCreateUninstallRegKey=no\n[Code]\nconst\n  " + "\n  ".join(constants) + "\n"
+            + "\n".join(imports) + "\n" + "\n".join(routines) + "\n"
+            "function InitializeSetup(): Boolean;\nvar\n  Lines: TStringList;\nbegin\n"
+            "  Lines := TStringList.Create;\n  try\n" + calls +
+            f"    Lines.SaveToFile({quote(str(output))});\n  finally\n    Lines.Free;\n  end;\n"
+            "  Result := False;\nend;\n", encoding="utf-8-sig")
+        subprocess.run([compiler, "/Q", str(script)], check=True, timeout=60)
+        subprocess.run([str(root / "guard.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES"], timeout=60)
+        verdicts = output.read_text(encoding="ascii").split()
+        self.assertEqual(len(pairs), len(verdicts))
+        return [verdict == "1" for verdict in verdicts]
 
 
 class UninstallLoginEntryTests(unittest.TestCase):

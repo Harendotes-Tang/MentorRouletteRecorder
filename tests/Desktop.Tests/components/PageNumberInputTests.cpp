@@ -102,6 +102,26 @@ private slots:
         QTRY_VERIFY(!scene.model.isLoading());
         QCOMPARE(scene.field()->property("text").toString(), QStringLiteral("3"));
     }
+    // Review 2026-12-16 (R2 #6) said Enter, which disables the pager while the page loads, left the
+    // field without the focus. It does not: Qt gives an item that keeps `focus` its active focus
+    // back when it is enabled again. This keeps it that way.
+    void enterKeepsTheFieldForTheNextJump()
+    {
+        Scene scene;
+        QVERIFY2(scene.create(), qPrintable(scene.errors));
+        QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+        QTRY_VERIFY(!scene.model.isLoading());
+        scene.type(QStringLiteral("7"));
+        QTRY_VERIFY(scene.field()->hasActiveFocus());
+        QTest::keyClick(scene.window(), Qt::Key_Return);
+        QTRY_COMPARE(scene.model.page(), 7);
+        QTRY_VERIFY(!scene.model.isLoading());
+        QTRY_VERIFY(scene.field()->hasActiveFocus());
+        QTest::keyClick(scene.window(), Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(scene.window(), '2');
+        QTest::keyClick(scene.window(), Qt::Key_Return);
+        QTRY_COMPARE(scene.model.page(), 2);
+    }
     void invalidDraftDoesNotQuery_data()
     {
         QTest::addColumn<QString>("draft");

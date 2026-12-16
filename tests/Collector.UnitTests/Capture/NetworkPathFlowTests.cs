@@ -320,11 +320,14 @@ public sealed class NetworkPathFlowTests
     public void SourceCountsNoConnectionOfAClientLaunchedMomentsAgo(int? launchedSecondsAgo, int expected)
     {
         var monitor = new Monitor();
-        using var source = new MachinaCaptureSource(_ => monitor, pathConnectionCounter: (_, _) => 3);
+        // A declared clock, not this machine's (R4, L-C10): a clock step during the test cannot move the launch out of
+        // the window or into the future.
+        var clock = new TestClock(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
+        using var source = new MachinaCaptureSource(_ => monitor, pathConnectionCounter: (_, _) => 3, clock: clock);
 
         source.Start(Options(Plan(Binding("physical", "192.0.2.10"))) with
         {
-            GameStartedAtUtc = launchedSecondsAgo is { } seconds ? DateTimeOffset.UtcNow.AddSeconds(-seconds) : null,
+            GameStartedAtUtc = launchedSecondsAgo is { } seconds ? clock.UtcNow.AddSeconds(-seconds) : null,
         }, new NullCaptureObserver());
 
         Assert.Equal(expected, source.PreexistingTcpConnections);
@@ -372,11 +375,13 @@ public sealed class NetworkPathFlowTests
     {
         using var db = new TestDatabase();
         var source = new FakeCaptureSource();
-        var launched = DateTimeOffset.UtcNow;
+        // The round's own clock, declared (R4, L-C10): "moments ago" is measured against it, not this machine's.
+        var clock = new TestClock(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
+        var launched = clock.UtcNow;
         using var controller = new CaptureValidationController(db.Path, new(), ValidationServices(source) with
         {
             LocateGame = () => Game() with { StartedAtUtc = launched },
-            Trace = TraceServices(source) with { TcpPathConnectionCounter = (_, _) => 2 },
+            Trace = TraceServices(source) with { TcpPathConnectionCounter = (_, _) => 2, Clock = clock },
         });
 
         controller.Start();

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "AppController.h"
+#include "CollectorRefusalTestSupport.h"
 #include "Formatters.h"
 #include "IBackend.h"
 #include "JobCatalog.h"
@@ -48,8 +49,12 @@ public:
             settingsReply = reply;
             settingsPayload = payload;
         }
+        else if (type == QLatin1String("GetCurrentRun") && !currentRun.isEmpty()) {
+            const QJsonObject answer = currentRun;
+            QTimer::singleShot(0, reply, [reply, answer] { reply->succeed(answer); });
+        }
         else {
-            QTimer::singleShot(0, reply, [reply] { reply->succeed({}); });
+            QTimer::singleShot(0, reply, [reply, type] { mrtest::answerUnmodelled(reply, type); });
         }
         return reply;
     }
@@ -81,6 +86,8 @@ public:
             .value(QStringLiteral("region")).toString();
     }
 
+    /// GetCurrentRun's answer; empty answers {} like any other read.
+    QJsonObject currentRun;
     QList<QPointer<mr::BackendReply>> dashboards;
     QPointer<mr::BackendReply> settingsReply;
     QJsonObject settingsPayload;

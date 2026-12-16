@@ -82,6 +82,7 @@ private slots:
     void tabWhileAnInputMethodComposesIsNotSwallowed();
     void thePlaceholderEndsWithTheHint();
     void aHiddenFieldShowsItsClearButtonAtOnce();
+    void tabLeavesAMultiLineField();
 };
 } // namespace
 
@@ -214,6 +215,33 @@ Window { width: 320; height: 120; visible: true
     QVERIFY(field->isVisible());
     field->setProperty("text", QStringLiteral("a"));
     QCOMPARE(field->property("clearReveal").toReal(), 1.0);
+}
+
+// Review 2026-12-16 (R2 #5): Tab in a note, reason or macro body typed a tab character, so only
+// Shift+Tab ever left the field.
+void StyledTextFieldTests::tabLeavesAMultiLineField()
+{
+    mrtest::QmlComponentScene scene;
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window {
+    width: 480; height: 360; visible: true
+    Column {
+        x: 20; y: 20; width: 300; spacing: 8
+        StyledTextArea { objectName: "note"; width: 300; height: 80; text: "心得" }
+        StyledTextField { objectName: "after"; width: 300 }
+    }
+})", QStringLiteral("/components/StyledTextAreaProbe.qml")), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    auto *note = scene.root->findChild<QQuickItem *>(QStringLiteral("note"));
+    auto *after = scene.root->findChild<QQuickItem *>(QStringLiteral("after"));
+    QVERIFY(note && after);
+    note->forceActiveFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(note->hasActiveFocus());
+    QTest::keyClick(scene.window(), Qt::Key_Tab);
+    QTRY_VERIFY(after->hasActiveFocus());
+    QCOMPARE(note->property("text").toString(), QString::fromUtf8("心得"));
 }
 
 MR_DESKTOP_TEST_SUITE(StyledTextField)

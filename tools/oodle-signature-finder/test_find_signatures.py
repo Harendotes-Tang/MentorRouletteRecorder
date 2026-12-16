@@ -416,6 +416,28 @@ class ReproductionGateTests(unittest.TestCase):
 # --------------------------------------------------------------------------------------
 
 class ProfileEmissionTests(unittest.TestCase):
+    def test_a_call_target_outside_the_image_is_unresolved_and_refuses_the_profile(self):
+        # Review 2026-12-16: the rel32 after a match ending within four bytes of the image end was
+        # read past it (struct.error), and a target outside the image, a negative one included
+        # ("-0000005"), passed as resolved.
+        def with_rel32(value):
+            image = bytearray(16)
+            struct.pack_into("<i", image, 4, value)
+            return bytes(image)
+
+        self.assertEqual(10, find_signatures.resolve_call_target(with_rel32(2), 0, 4))
+        for image, site in ((bytes(16), 10), (with_rel32(-100), 0), (with_rel32(100), 0)):
+            with self.subTest(site=site, image=image.hex()):
+                self.assertIsNone(find_signatures.resolve_call_target(image, site, 4))
+        name = "OodleNetwork1_Shared_Size"
+        pattern = find_signatures.parse_pattern(find_signatures.MACHINA_SIGNATURES[name])
+        tail = bytes(0 if byte < 0 else byte for byte in pattern)
+        builtin = find_signatures.scan_builtin(FlatImage(bytes([FILLER]) * 64 + tail + b"\x00\x00"))
+        self.assertEqual(1, builtin[name]["match_count"])
+        self.assertNotIn("resolved_rva", builtin[name])
+        report = {"signatures": builtin, "evidence": {}, "reproduction_check": {}}
+        self.assertIn(f"{name} must resolve a call target", find_signatures.profile_readiness_errors(report))
+
     def test_a_complete_image_emits_a_profile_that_resolves_the_planted_callees(self):
         with synthetic_executable() as path:
             report = find_signatures.build_report(path)
@@ -582,6 +604,35 @@ class ProfileEmissionTests(unittest.TestCase):
 # Output boundary
 # --------------------------------------------------------------------------------------
 
+class ImageLoadingTests(unittest.TestCase):
+    """Review 2026-12-16: the PE header fields Image trusted."""
+
+    def load(self, change):
+        image = bytearray(build_pe_bytes(build_image_bytes()))
+        change(image)
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "ffxiv_dx11.exe")
+            with open(path, "wb") as handle:
+                handle.write(image)
+            return find_signatures.Image(path)
+
+    def test_only_an_x64_pe32_plus_image_is_mapped(self):
+        # A 32-bit or ARM64 file would have been disassembled as x86-64.
+        for offset, value in ((0x84, 0x14C), (0x84, 0xAA64), (0x98, 0x10B)):
+            with self.subTest(offset=offset, value=value), self.assertRaises(ValueError):
+                self.load(lambda image: struct.pack_into("<H", image, offset, value))
+        self.assertEqual(IMAGE_SIZE, len(self.load(lambda image: None)))
+
+    def test_size_of_image_is_capped_and_the_headers_never_grow_the_image(self):
+        with mock.patch.object(find_signatures, "MAX_IMAGE_BYTES", IMAGE_SIZE - 1), \
+                self.assertRaises(ValueError):
+            self.load(lambda image: None)
+        # SizeOfImage below the headers: the mapped image is SizeOfImage long, not header long.
+        small = self.load(lambda image: struct.pack_into("<I", image, 0x98 + 56, 0x300))
+        self.assertEqual(0x300, len(small))
+        self.assertEqual(0x300, small.size_of_image)
+
+
 class OutputBoundaryTests(unittest.TestCase):
     def test_default_temp_directory_inside_game_is_rejected_before_creation(self):
         with synthetic_executable() as path:
@@ -598,6 +649,18 @@ class OutputBoundaryTests(unittest.TestCase):
             probe.assert_not_called()
             self.assertEqual(before, set(os.listdir(game)))
             self.assertIn("refusing", stderr.getvalue())
+
+    def test_a_failed_copy_removes_the_temporary_working_directory(self):
+        # Review 2026-12-16 (section 4.4): the copy ran before the cleanup was armed, so a copy that
+        # failed (a full disk, a locked file) left the temporary directory behind.
+        with synthetic_executable() as path, tempfile.TemporaryDirectory() as scratch:
+            work = os.path.join(scratch, "oodle-sig-test")
+            os.mkdir(work)
+            with mock.patch.object(find_signatures, "create_work_directory", return_value=work), \
+                    mock.patch.object(find_signatures.shutil, "copy2", side_effect=OSError("disk full")), \
+                    self.assertRaises(OSError):
+                find_signatures.main(["--exe", path, "--quiet"])
+            self.assertFalse(os.path.exists(work))
 
     def test_cached_temp_directory_inside_game_is_rejected_without_probe(self):
         with synthetic_executable() as path:

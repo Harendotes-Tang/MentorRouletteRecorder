@@ -10,12 +10,14 @@
 #include <QGuiApplication>
 #include <QLocale>
 #include <QLoggingCategory>
+#include <QScopedValueRollback>
 #include <QStringList>
 #include <QTextToSpeech>
 #include <QUrl>
 #include <QVoice>
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 
@@ -106,6 +108,12 @@ TtsService::TtsService(AppSettings *settings, QObject *parent, EngineMode engine
                 qCWarning(lcTts) << "engine error" << errorString;
                 handleEngineState();
             });
+    // The engine moved on to the next line it held. Its ids cannot be matched with
+    // enqueue()'s (Qt restarts one count and not the other), so the lines are counted.
+    connect(engine, &QTextToSpeech::aboutToSynthesize, this, [this](qsizetype) {
+        if (!m_feedingEngine && !m_localWaiting.isEmpty())
+            m_localWaiting.removeFirst();
+    });
 
     handleEngineState();
 }
@@ -132,8 +140,10 @@ void TtsService::onSettingsChanged()
     const bool online = onlineVoiceSelected();
     if (m_announcementsEnabled && !enabled) {
         dropOnline(/*includeTests=*/false);
-        if (m_engine && !m_engineHoldsOnlyTest)
+        if (m_engine && !m_engineHoldsOnlyTest) {
+            m_localWaiting.clear();
             m_engine->stop();
+        }
     } else if (m_onlineVoice && !online) {
         dropOnline(/*includeTests=*/true);
     }
@@ -171,6 +181,9 @@ void TtsService::handleEngineState()
         return;
 
     const QTextToSpeech::State state = m_engine->state();
+    // Ready comes only once the engine's queue is empty (QTextToSpeechPrivate::updateState).
+    if (state == QTextToSpeech::Ready || state == QTextToSpeech::Error)
+        m_localWaiting.clear();
     noteLocalEngineState(static_cast<int>(state));
     if (state == QTextToSpeech::Ready || state == QTextToSpeech::Speaking) {
         // Ready is the first moment the voice list is trustworthy, and it is
@@ -624,17 +637,32 @@ void TtsService::deliver(const QString &kind, const QString &text, bool force, b
     // 试听 and the free-form speak() replace whatever is playing: they are a
     // direct answer to a click. Run announcements queue instead, because
     // 进本 follows 匹配 by a second or two and stopping would cut the first
-    // line off mid-word.
+    // line off mid-word. The ones still waiting are said after the click's line,
+    // as on the online route: say() drops the engine's whole queue.
     if (force || kind == QLatin1String("custom")) {
-        m_engine->stop();
-        m_engine->say(text);
-        m_engineHoldsOnlyTest = force;
+        const QStringList waiting = std::exchange(m_localWaiting, {});
+        {
+            const QScopedValueRollback feeding(m_feedingEngine, true);
+            m_engine->stop();
+            m_engine->say(text);
+            for (const QString &line : waiting)
+                m_engine->enqueue(line);
+        }
+        m_localWaiting = waiting;
+        m_engineHoldsOnlyTest = force && waiting.isEmpty();
         return;
     }
     // Behind a 试听 still playing, too: the engine cannot drop this line alone,
     // so from now on switching 播报 off stops everything it holds.
     m_engineHoldsOnlyTest = false;
-    m_engine->enqueue(text);
+    const bool waits = m_engine->state() != QTextToSpeech::Ready;
+    qsizetype queued = -1;
+    {
+        const QScopedValueRollback feeding(m_feedingEngine, true);
+        queued = m_engine->enqueue(text);
+    }
+    if (waits && queued >= 0)
+        m_localWaiting.append(text);
 }
 
 void TtsService::speak(const QString &text)
@@ -691,6 +719,7 @@ void TtsService::stop()
 {
     cancelOnline(QStringLiteral("DESKTOP_CANCELLED"));
     m_onlineQueue.clear();
+    m_localWaiting.clear();
     if (m_engine)
         m_engine->stop();
 }

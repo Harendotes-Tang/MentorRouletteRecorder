@@ -1,4 +1,5 @@
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "RecordingBackend.h"
 #include "QmlComponentTestSupport.h"
 #include "EvidenceSubmissionController.h"
@@ -173,10 +174,15 @@ private Q_SLOTS:
         controller.dismiss();
         late->succeed(answer(jsonFor()));
         QVERIFY(!controller.visible()); QVERIFY(!controller.canSubmit());
+        // An older Collector refuses the message type as every Collector does (review R5 H3).
         controller.previewCalibration();
-        backend.calls.last().reply->fail("ERR_UNKNOWN_MESSAGE", "unknown");
+        mrtest::refuseUnknownMessageType(backend.calls.last().reply, backend.calls.last().type);
         QVERIFY(!controller.busy()); QVERIFY(!controller.canSubmit());
         QVERIFY(controller.reason().contains(QString::fromUtf8("尚不支持")));
+        // Any other refusal is the Collector's own sentence, not 「尚不支持」.
+        controller.previewCalibration();
+        backend.calls.last().reply->fail("ERR_BAD_REQUEST", QString::fromUtf8("候选标识无效。"));
+        QCOMPARE(controller.reason(), QString::fromUtf8("暂时无法生成公开摘要：候选标识无效。"));
         controller.previewCalibration();
         backend.calls.last().reply->succeed({{"available", false}, {"reason", "NO_HEALTHY_SESSIONS"}});
         QVERIFY(!controller.canSubmit()); QVERIFY(!controller.reason().isEmpty());

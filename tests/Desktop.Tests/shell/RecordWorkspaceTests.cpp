@@ -13,6 +13,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -67,6 +68,35 @@ class RecordWorkspaceTests final : public QObject
     Q_OBJECT
 private Q_SLOTS:
     void initTestCase() { QVERIFY(mrtest::registerShippingQml()); }
+
+    // Review 2026-12-16 (R2 #8): the result popup was placed and sized on the whole screen, so a tall
+    // one ran under a bottom taskbar, where a frameless window cannot be dragged back from. It keeps
+    // to the work area. (Under the offscreen platform the work area is the screen; run this case
+    // under the windows platform to see a taskbar.)
+    void theResultPopupKeepsToTheWorkArea()
+    {
+        mrtest::QmlComponentScene scene;
+        QVERIFY2(scene.create(R"(import QtQuick
+import MentorRecorder
+RecoveryReminderWindow {
+    editor: QtObject {
+        readonly property int dialogWidth: 360
+        readonly property real implicitHeight: 4000
+        readonly property real width: 360
+        readonly property bool busy: false
+        function defer() {}
+    }
+})", QStringLiteral("/components/ReminderWorkAreaProbe.qml")), qPrintable(scene.errors));
+        auto *window = qobject_cast<QQuickWindow *>(scene.root.get());
+        QVERIFY(window);
+        QVERIFY(QMetaObject::invokeMethod(window, "prepare", Q_ARG(QVariant, false)));
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        const QRect work = window->screen()->availableGeometry();
+        QVERIFY2(work.contains(window->geometry()),
+                 qPrintable(QStringLiteral("%1,%2 %3x%4 outside %5,%6 %7x%8")
+                                .arg(window->x()).arg(window->y()).arg(window->width()).arg(window->height())
+                                .arg(work.x()).arg(work.y()).arg(work.width()).arg(work.height())));
+    }
 
     void overviewAndHistoryCreateInsideTheWorkspace_data()
     {

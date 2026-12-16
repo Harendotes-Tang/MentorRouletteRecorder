@@ -27,6 +27,10 @@ namespace {
 
 constexpr auto kReleaseUrl =
     "https://github.com/Harendotes-Tang/MentorRouletteRecorder/releases/latest";
+/// The page MockBackend names for the synthetic 99.9.9 it announces: that version's own page,
+/// which does not exist, never the project's real latest release.
+constexpr auto kMockReleaseUrl =
+    "https://github.com/Harendotes-Tang/MentorRouletteRecorder/releases/tag/v99.9.9";
 /// $defs/UpdateStatus.installer_url for 9.9.9, as the Collector builds it.
 constexpr auto kInstallerUrl =
     "https://github.com/Harendotes-Tang/MentorRouletteRecorder/releases/download/v9.9.9/"

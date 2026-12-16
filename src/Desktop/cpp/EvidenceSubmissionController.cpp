@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QUrlQuery>
 #include <utility>
@@ -218,12 +219,17 @@ void EvidenceSubmissionController::preview(const QString &kind, const QString &c
         Q_EMIT changed();
         return;
     }
-    reply->whenDone(this, [this, generation, kind, codeSha256](bool ok, const QVariantMap &payload,
-                                                             const QString &code, const QString &message) {
+    const QPointer<BackendReply> guard(reply);
+    reply->whenDone(this, [this, generation, kind, codeSha256, guard](bool ok, const QVariantMap &payload,
+                                                                    const QString &code, const QString &message) {
         if (generation != m_generation || !m_visible || !m_backend || !m_backend->isConnected()) return;
         m_busy = false;
         if (!ok) {
-            m_reason = code == QLatin1String("ERR_UNKNOWN_MESSAGE") || message.isEmpty() ? code : message;
+            // An older background service refuses the message type itself (review 2026-12-16 M11).
+            if (BackendReply::isUnknownMessage(guard))
+                m_reason = QStringLiteral("ERR_UNKNOWN_MESSAGE");
+            else
+                m_reason = message.isEmpty() ? code : message;
         } else if (!payload.value(QStringLiteral("available")).toBool()) {
             m_reason = payload.value(QStringLiteral("reason")).toString();
             if (m_reason.isEmpty()) m_reason = QStringLiteral("INVALID_RESPONSE");

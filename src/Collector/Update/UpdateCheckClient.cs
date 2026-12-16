@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Authentication;
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Protocol.Sharing;
 
 namespace MentorRecorder.Collector.Update;
 
@@ -527,12 +528,15 @@ public sealed class UpdateCheckClient
             ? throw new ArgumentException("not a published version", parameter)
             : new Uri(address, UriKind.Absolute);
 
-    /// <summary>The body of a small document: null when its declared length, or what arrives, passes the cap.</summary>
+    /// <summary>
+    /// The body of a small document: null when its declared length, or what arrives, passes the cap. The bounded read
+    /// is the one the shared calibration client keeps for every capped client (review 2026-12-16 D).
+    /// </summary>
     private static async Task<byte[]?> ReadBodyAsync(
         UpdateTransportResponse answer, int maxBytes, CancellationToken cancellationToken) =>
         answer.ContentLength > maxBytes
             ? null
-            : await ReadCappedAsync(answer.Body, maxBytes, cancellationToken).ConfigureAwait(false);
+            : await SharedCalibrationClient.ReadCappedAsync(answer.Body, maxBytes, cancellationToken).ConfigureAwait(false);
 
     private static UpdateCheckResult Classify(HttpRequestException ex)
     {
@@ -550,39 +554,18 @@ public sealed class UpdateCheckClient
     /// <summary>Where a chain of redirects ended: an answer to read, or why there is none.</summary>
     private readonly record struct Followed(UpdateTransportResponse? Answer, UpdateCheckResult? Refusal);
 
-    /// <summary>Reads at most <paramref name="maxBytes"/>; null the moment one byte more arrives.</summary>
-    private static async Task<byte[]?> ReadCappedAsync(Stream body, int maxBytes, CancellationToken cancellationToken)
-    {
-        var buffer = new byte[maxBytes + 1];
-        var total = 0;
-        while (total < buffer.Length)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var read = await body.ReadAsync(buffer.AsMemory(total), cancellationToken).ConfigureAwait(false);
-            if (read == 0)
-            {
-                return buffer[..total];
-            }
-
-            total += read;
-        }
-
-        return null;
-    }
-
     /// <summary>
-    /// True for an address this client will ask: https, default port, no user information, and a
-    /// host that is exactly one of <see cref="AllowedHosts"/> or a subdomain of the content host.
-    /// A look-alike such as <c>&lt;host&gt;.example.com</c> fails both tests.
+    /// True for an address this client will ask: https, default port, no user information (the shared origin check,
+    /// <see cref="SharedCalibrationClient.IsHttpsOrigin(Uri, Func{string, bool})"/>), no fragment, and a host that is
+    /// exactly one of <see cref="AllowedHosts"/> or a subdomain of the content host. A look-alike such as
+    /// <c>&lt;host&gt;.example.com</c> fails both tests.
     /// </summary>
     /// <param name="uri">Candidate address.</param>
     private static bool IsAllowed(Uri uri) =>
-        uri.IsAbsoluteUri &&
-        uri.Scheme == Uri.UriSchemeHttps &&
-        uri.IsDefaultPort &&
-        string.IsNullOrEmpty(uri.UserInfo) && uri.Fragment.Length == 0 &&
-        (AllowedHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase) ||
-         uri.Host.EndsWith("." + ContentHost, StringComparison.OrdinalIgnoreCase));
+        SharedCalibrationClient.IsHttpsOrigin(uri, host =>
+            AllowedHosts.Contains(host, StringComparer.OrdinalIgnoreCase) ||
+            host.EndsWith("." + ContentHost, StringComparison.OrdinalIgnoreCase)) &&
+        uri.Fragment.Length == 0;
 
     /// <summary>
     /// The rule of the two download requests, on top of <see cref="IsAllowed"/>. On the release host an
@@ -602,8 +585,9 @@ public sealed class UpdateCheckClient
                           : AssetHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase));
     }
 
-    private static bool IsMirrorBase(Uri uri) => uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeHttps &&
-        uri.IsDefaultPort && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0 && !uri.AbsolutePath.Contains('%');
+    // The shared origin check; each mirror rule below names the host it accepts.
+    private static bool IsMirrorBase(Uri uri) => SharedCalibrationClient.IsHttpsOrigin(uri, static _ => true) &&
+        uri.Fragment.Length == 0 && !uri.AbsolutePath.Contains('%');
 
     private static Func<Uri, bool> MirrorAsset(string version, string fileName)
     {
@@ -653,26 +637,12 @@ public sealed class UpdateCheckClient
     // ------------------------------------------------------------ production transport
 
     /// <summary>
-    /// The handler behind <see cref="HttpTransport"/>: redirects and cookies off, no credentials of
-    /// any kind, no automatic decompression (so no Accept-Encoding header), the system proxy, and a
-    /// connect timeout equal to the whole budget. Idle connections are closed quickly so a check does
-    /// not linger in <c>netstat</c>.
+    /// The handler behind <see cref="HttpTransport"/>: the shared hardened one
+    /// (<see cref="SharedCalibrationClient.CreateHandler(TimeSpan)"/>: redirects and cookies off, no credentials of any
+    /// kind, no automatic decompression, the system proxy, response headers capped, idle connections closed quickly)
+    /// with a connect timeout equal to the whole budget.
     /// </summary>
-    internal static SocketsHttpHandler CreateHandler() => new()
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        UseProxy = true,
-        Proxy = null,
-        Credentials = null,
-        DefaultProxyCredentials = null,
-        PreAuthenticate = false,
-        AutomaticDecompression = DecompressionMethods.None,
-        ConnectTimeout = DefaultTimeout,
-        MaxResponseHeadersLength = 64,
-        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(15),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-    };
+    internal static SocketsHttpHandler CreateHandler() => SharedCalibrationClient.CreateHandler(DefaultTimeout);
 
     /// <summary>A plain HTTP/1.1 GET whose only header is <see cref="UserAgent"/>.</summary>
     /// <param name="uri">Address to fetch.</param>

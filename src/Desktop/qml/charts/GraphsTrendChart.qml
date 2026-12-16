@@ -9,6 +9,9 @@ Item {
 
     property var buckets: []
     property int maxCount: 1
+    /// The bar reached from the keyboard (TrendChart), -1 for none. Its tip shows, an empty
+    /// day's included: the keyboard has no other way to say where it is.
+    property int focusIndex: -1
     /// The bars are moving (TrendMotionLayer draws them meanwhile).
     readonly property bool transitionRunning: motion.running
     readonly property alias motionLayer: motion
@@ -171,15 +174,20 @@ Item {
         readonly property real slot: root.buckets.length > 0 ? hoverArea.width / root.buckets.length : 0
         // An empty day has no bar to explain: nothing is shown over it.
         shown: root.countAt(hoverArea.index) > 0
+               || (hoverArea.index < 0 && root.focusIndex >= 0 && !motion.running)
         // A day under a resting pointer that gains a count shows its own figures, not
         // those of the bar last hovered (audit 2026-11-20, K2-5).
-        onShownChanged: if (shown) tip.index = hoverArea.index
+        onShownChanged: if (shown) tip.index = hoverArea.index >= 0 ? hoverArea.index : root.focusIndex
         text: qsTr("%1 · %2 次").arg(bucket.label || "", bucket.count || 0)
         barCenter: hoverArea.x + (index + 0.5) * slot
         barTop: hoverArea.y + hoverArea.height * (1 - Number(bucket.count || 0) / root.axisMax)
         Connections {
             target: hoverArea
             function onIndexChanged() { if (root.countAt(hoverArea.index) > 0) tip.index = hoverArea.index }
+        }
+        Connections {
+            target: root
+            function onFocusIndexChanged() { if (hoverArea.index < 0 && root.focusIndex >= 0) tip.index = root.focusIndex }
         }
     }
 

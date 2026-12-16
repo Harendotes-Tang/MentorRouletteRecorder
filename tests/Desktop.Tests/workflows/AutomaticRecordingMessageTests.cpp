@@ -227,12 +227,20 @@ private slots:
     }
     void elevatedOodleRefusalsReachRecordingDiagnosticsAndCalibration_data() {
         QTest::addColumn<QString>("key");
-        QTest::newRow("executable") << QStringLiteral("capture.oodle.elevated_executable_unrecognised");
-        QTest::newRow("library") << QStringLiteral("capture.oodle.elevated_library_refused");
-        QTest::newRow("folder") << QStringLiteral("capture.oodle.elevated_folder_unsafe");
+        QTest::addColumn<QString>("advice");
+        QTest::newRow("executable") << QStringLiteral("capture.oodle.elevated_executable_unrecognised")
+                                    << QStringLiteral("普通权限");
+        // Review 2026-12-16: a game file that cannot be read just now (a patcher, a second start) says so.
+        QTest::newRow("unreadable") << QStringLiteral("capture.oodle.elevated_executable_unreadable")
+                                    << QStringLiteral("请稍后重试");
+        QTest::newRow("library") << QStringLiteral("capture.oodle.elevated_library_refused")
+                                 << QStringLiteral("普通权限");
+        QTest::newRow("folder") << QStringLiteral("capture.oodle.elevated_folder_unsafe")
+                                << QStringLiteral("普通权限");
     }
     void elevatedOodleRefusalsReachRecordingDiagnosticsAndCalibration() {
         QFETCH(QString, key);
+        QFETCH(QString, advice);
         const auto ref = mrtest::textRef(key.toLatin1().constData());
         RecordingBackend b;
         b.capture["state"] = "FAILED";
@@ -243,7 +251,7 @@ private slots:
         mr::AutomaticRecordingController c(&b);
         c.refresh();
         const auto sentence = mr::collector_text::render(ref, QString());
-        QVERIFY(sentence.contains(QStringLiteral("普通权限")));
+        QVERIFY(sentence.contains(advice));
         QVERIFY(c.blocked());
         QVERIFY(c.message().contains(sentence));
         // CaptureChainModel calls this same invokable for the diagnostic summary.

@@ -33,7 +33,7 @@ QString preview(const NoteReread &retry, const QImage &image, const QString &sou
 
 QByteArray pair(int sample, const QString &first, const QString &second, double score = 99, int x = 15)
 {
-    const int y = sample * 120 + 16;
+    const int y = (sample * 120) + 16;
     return word(y, x, y, 65, 20, first, score) + word(y + 60, x, y + 60, 65, 20, second);
 }
 
@@ -66,7 +66,7 @@ private slots:
         QFETCH(bool, accept);
         const auto image = noteImage();
         NoteReread retry;
-        retry.add(image, image.rect(), {{QRect(18, 10, 70, 16), source, 0.75}}, source);
+        retry.add(image, image.rect(), {{.rect = QRect(18, 10, 70, 16), .text = source, .confidence = 0.75}}, source);
         QCOMPARE(preview(retry, image, source, pair(0, read, read)), accept ? read : source);
         QCOMPARE(preview(retry, image, source, pair(0, source, read)), source);
         QCOMPARE(preview(retry, image, source, pair(0, read, read, 67)), source);
@@ -78,7 +78,7 @@ private slots:
         const auto image = noteImage();
         for (const auto &source : {QStringLiteral("谢谢:"), QStringLiteral("谢谢：")}) {
             NoteReread retry;
-            retry.add(image, image.rect(), {{QRect(18, 10, 70, 16), source, 0.74}}, source);
+            retry.add(image, image.rect(), {{.rect = QRect(18, 10, 70, 16), .text = source, .confidence = 0.74}}, source);
             const auto views = pair(0, QStringLiteral("谢谢:)"), QStringLiteral("谢谢：)"), 84);
             QCOMPARE(preview(retry, image, source, views), source + u')');
             QCOMPARE(preview(retry, image, source, pair(0, QStringLiteral("谢谢:)"), QStringLiteral("谢：)"))), source);
@@ -90,7 +90,7 @@ private slots:
     {
         const auto image = noteImage();
         NoteReread retry;
-        retry.add(image, image.rect(), {{QRect(18, 10, 70, 16), "ok", 0.72}}, "ok");
+        retry.add(image, image.rect(), {{.rect = QRect(18, 10, 70, 16), .text = "ok", .confidence = 0.72}}, "ok");
         const auto duplicate = pair(0, "ok", "ok") + pair(0, "ok", "ok");
         QCOMPARE(preview(retry, image, "ok", duplicate), QStringLiteral("ok"));
         const auto adjacent = pair(0, "ok", "ok") + pair(0, ":)", ":)", 99, 81);
@@ -102,8 +102,8 @@ private slots:
         const auto image = noteImage();
         const QString source = QStringLiteral("helo\nhelo");
         NoteReread retry;
-        retry.add(image, image.rect(), {{QRect(18, 10, 70, 16), "helo", 0.72},
-                                         {QRect(18, 34, 70, 16), "helo", 0.85}}, source);
+        retry.add(image, image.rect(), {{.rect = QRect(18, 10, 70, 16), .text = "helo", .confidence = 0.72},
+                                         {.rect = QRect(18, 34, 70, 16), .text = "helo", .confidence = 0.85}}, source);
         const auto votes = pair(0, "hello", "hello") + pair(1, "hello", "hello");
         QCOMPARE(preview(retry, image, source, votes), QStringLiteral("hello\nhello"));
         for (int y : {3, 40, 54}) {
@@ -118,8 +118,8 @@ private slots:
         NoteReread retry;
         QList<Word> lines;
         for (int i = 0; i < 10; ++i)
-            lines.append({QRect(18, 10 + 24 * i, 70, 20), "hello", 0.99});
-        lines.append({QRect(18, 250, 70, 16), "helo", 0.72});
+            lines.append({.rect = QRect(18, 10 + (24 * i), 70, 20), .text = "hello", .confidence = 0.99});
+        lines.append({.rect = QRect(18, 250, 70, 16), .text = "helo", .confidence = 0.72});
         const auto prefix = QStringLiteral("hello\n").repeated(10);
         retry.add(image, image.rect(), lines, prefix + "helo");
         QCOMPARE(retry.sheet(image).height(), 1200);
@@ -130,9 +130,10 @@ private slots:
     {
         const auto image = noteImage();
         NoteReread retry;
-        retry.add(image, image.rect(), {{QRect(18, 250, 70, 16), "helo", 0.72}}, "helo");
+        retry.add(image, image.rect(), {{.rect = QRect(18, 250, 70, 16), .text = "helo", .confidence = 0.72}}, "helo");
         for (int i = 0; i < 10; ++i)
-            retry.add(image, image.rect(), {{QRect(18, 10 + i * 24, 70, 16), "hello", 0.72}}, "hello");
+            retry.add(image, image.rect(),
+                      {{.rect = QRect(18, 10 + (i * 24), 70, 16), .text = "hello", .confidence = 0.72}}, "hello");
         QCOMPARE(preview(retry, image, "helo", pair(0, "hello", "hello")), QStringLiteral("hello"));
     }
 
@@ -143,7 +144,7 @@ private slots:
             NoteReread retry;
             const QString prefix = QString(length - 5, u'字') + u'\n';
             const QString original = prefix + "helo";
-            retry.add(image, image.rect(), {{QRect(18, 10, 70, 16), "helo", 0.72}}, original);
+            retry.add(image, image.rect(), {{.rect = QRect(18, 10, 70, 16), .text = "helo", .confidence = 0.72}}, original);
             QCOMPARE(preview(retry, image, original, pair(0, "hello", "hello")),
                      length == 2000 ? original : prefix + "hello");
         }
@@ -154,9 +155,9 @@ private slots:
         const auto image = noteImage();
         NoteReread retry;
         for (const QRect &rect : {QRect(200, 10, 80, 16), QRect(18, 0, 70, 16), QRect(18, 10, 500, 16)})
-            retry.add(image, image.rect(), {{rect, "hello", 0.6}}, "hello");
+            retry.add(image, image.rect(), {{.rect = rect, .text = "hello", .confidence = 0.6}}, "hello");
         const QString time = QStringLiteral("2024-08-27 14:31:57");
-        retry.add(image, image.rect(), {{QRect(18, 10, 70, 16), time, 0.6}}, time);
+        retry.add(image, image.rect(), {{.rect = QRect(18, 10, 70, 16), .text = time, .confidence = 0.6}}, time);
         QVERIFY(retry.sheet(image).isNull());
     }
 };

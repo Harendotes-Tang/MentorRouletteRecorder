@@ -13,6 +13,7 @@
 #include "DutyCatalog.h"
 #include "GameNames.h"
 #include "LanguageManager.h"
+#include "OfflineOcrEngine.h"
 
 #include <QCoreApplication>
 #include <QApplication>
@@ -1605,16 +1606,19 @@ private Q_SLOTS:
         QVERIFY(controller.previewValid());
         QCOMPARE(controller.sourceImageCount(), 1);
         QVERIFY(QFileInfo::exists(firstSnapshot));
-        qputenv("MR_TEST_OCR_SLEEP", "1");
-        controller.importFiles({secondImage});
-        QTest::qWait(100);
-        controller.cancel();
-        QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 5000);
-        QCOMPARE(backend.calls.size(), 4);
-        QCOMPARE(controller.rows(), original);
-        QVERIFY(controller.previewValid());
-        QCOMPARE(controller.sourceImageCount(), 1);
-        qunsetenv("MR_TEST_OCR_SLEEP");
+        {
+            // Restored however this block ends: a failure here must not leave every later OCR
+            // run of the suite sleeping (review R5 L10).
+            const mrtest::ScopedEnvironmentVariable sleeping("MR_TEST_OCR_SLEEP", QByteArrayLiteral("1"));
+            controller.importFiles({secondImage});
+            QTest::qWait(100);
+            controller.cancel();
+            QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 5000);
+            QCOMPARE(backend.calls.size(), 4);
+            QCOMPARE(controller.rows(), original);
+            QVERIFY(controller.previewValid());
+            QCOMPARE(controller.sourceImageCount(), 1);
+        }
         controller.importFiles({secondImage});
         QTRY_COMPARE_WITH_TIMEOUT(backend.calls.size(), 5, 10000);
         const QJsonArray appended = sentRows(backend);
@@ -1758,6 +1762,59 @@ private Q_SLOTS:
         echo(backend, "next-only");
         QCOMPARE(controller.sourceImageCount(), 1);
         QCOMPARE(controller.currentEvidence().value("source_image").toString(), nextImage);
+    }
+
+    // Review 2026-12-16 M15: a screenshot of a new batch with no card on it ends the batch as an
+    // unreadable one does (I3-5) - at once, without reading the screenshots after it for
+    // nothing (up to 90 s each) - and the message names that screenshot.
+    void aScreenshotWithoutRecordsNamesItselfAndEndsTheBatch()
+    {
+        ScreenshotImportBench bench;
+        QVERIFY(bench.ready());
+        const QString firstImage = bench.screenshot(QStringLiteral("first.png"));
+        const QString blank = bench.path(QStringLiteral("blank-page.png"));
+        const QString lastImage = bench.screenshot(QStringLiteral("last.png"));
+        QVERIFY(!firstImage.isEmpty() && !lastImage.isEmpty());
+        // Every recognised word lies in the left sixth, where no title is read, and no card
+        // colour is behind the time: the text reads, but nothing on it is a record.
+        QImage wide(4000, 800, QImage::Format_RGB32);
+        wide.fill(Qt::white);
+        QVERIFY(wide.save(blank));
+        ImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        bench.attach(controller);
+        auto *engine = controller.findChild<mr::OfflineOcrEngine *>();
+        QVERIFY(engine);
+        QStringList read;
+        connect(engine, &mr::OfflineOcrEngine::imageRecognized, &controller,
+                [&read](const QString &source) { read.append(QFileInfo(source).fileName()); });
+        controller.importFiles({firstImage, blank, lastImage});
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.busy(), 10000);
+        QCOMPARE(read, (QStringList{QStringLiteral("first.png"), QStringLiteral("blank-page.png")}));
+        QVERIFY(backend.calls.isEmpty());
+        QVERIFY(controller.rows().isEmpty());
+        QCOMPARE(controller.sourceImageCount(), 0);
+        QVERIFY2(controller.errorText().contains(QStringLiteral("blank-page.png")), qPrintable(controller.errorText()));
+    }
+
+    // Review 2026-12-16 M11: the shipping Collector refuses a message type it does not know with
+    // ERR_BAD_REQUEST and ipc.unknown_message_type, never ERR_UNKNOWN_MESSAGE; either is an older
+    // background service, which cannot import at all.
+    void aCollectorWithoutImportSaysSo()
+    {
+        ImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        controller.importText(QStringLiteral("副本\n合成副本"));
+        backend.last().reply->fail(QStringLiteral("ERR_BAD_REQUEST"),
+                                   QString::fromUtf8("收到本版本不支持的消息类型，请确认两端版本一致。"), {},
+                                   {{QStringLiteral("key"), QStringLiteral("ipc.unknown_message_type")}});
+        QVERIFY2(controller.errorText().contains(QString::fromUtf8("不支持导入")), qPrintable(controller.errorText()));
+        // Any other refusal is the Collector's own sentence.
+        controller.importText(QStringLiteral("副本\n合成副本"));
+        backend.last().reply->fail(QStringLiteral("ERR_BAD_REQUEST"), QString::fromUtf8("表头无法识别。"));
+        QCOMPARE(controller.errorText(), QString::fromUtf8("表头无法识别。"));
     }
 
     // Audit 2026-11-03 I3-1: when the first preview of a new batch fails - the service not yet
@@ -1963,8 +2020,8 @@ private Q_SLOTS:
         QCOMPARE(controller.currentEvidence(), evidence);
         QCOMPARE(controller.currentEvidence().value("source_image").toString(), retainedImage);
         QCOMPARE(controller.currentCandidate().value("reflection_text").toString(), QStringLiteral("retained edit"));
-        QCOMPARE(controller.rows().first().toMap().value("row_number").toInt(), 2);
-        QVERIFY(!controller.rows().first().toMap().contains("source_row_number"));
+        QCOMPARE(controller.rows().constFirst().toMap().value("row_number").toInt(), 2);
+        QVERIFY(!controller.rows().constFirst().toMap().contains("source_row_number"));
         controller.importFiles({appendedImage});
         QTRY_COMPARE_WITH_TIMEOUT(backend.calls.size(), 4, 10000);
         const QJsonArray remaining = sentRows(backend);
@@ -2049,7 +2106,7 @@ private Q_SLOTS:
             guesses.append(QVariantMap{{"job_candidate_id", job}, {"job_candidate_name", mr::JobCatalog().jobName(job)},
                                        {"duty_name", QStringLiteral("混合职业")}, {"source_recorded_at", "2024-08-27 14:31:57"},
                                        {"reflection_text", QStringLiteral("有心得也要显示待确认")}});
-        engine->imageParsed(mr::ScreenshotImportStaging::project(guesses, {19, 24, 28}), {});
+        Q_EMIT engine->imageParsed(mr::ScreenshotImportStaging::project(guesses, {19, 24, 28}), {});
         QTRY_COMPARE_WITH_TIMEOUT(backend.calls.size(), 1, 10000);
         answer(backend, withRow(previewCandidates(sentRows(backend)), 1, [](QJsonObject &row) {
             row.insert("status", "possible_duplicate");
@@ -3594,8 +3651,8 @@ ApplicationWindow {
         const QString evidence = qEnvironmentVariable("MR_IMPORT_PAGING_SCREENSHOTS");
         if (!evidence.isEmpty()) {
             QVERIFY(QDir().mkpath(evidence));
-            const char *theme = dark ? "dark" : "light";
-            const QString name = QStringLiteral("paging-%1.png").arg(narrow ? "narrow" : theme);
+            const char *themeName = dark ? "dark" : "light";
+            const QString name = QStringLiteral("paging-%1.png").arg(narrow ? "narrow" : themeName);
             QVERIFY(window->grabWindow().save(QDir(evidence).filePath(name)));
         }
         controller.commit();
@@ -3797,6 +3854,7 @@ MR_DESKTOP_TEST_SUITE(ImportRecordsController)
         QFile output(arguments[outputFlag + 1]);
         return output.open(QIODevice::WriteOnly) && output.write(tsv) == tsv.size() ? 0 : 1;
     }
+    mrtest::passOcrStubEnvironment();
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication application(argc, argv);

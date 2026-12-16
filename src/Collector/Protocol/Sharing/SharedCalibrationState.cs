@@ -77,6 +77,22 @@ internal sealed record SharedCalibrationState(
     /// <summary>A reset lost the old index. Even after clearing the local-only choice, trust no cached code until a new index is read.</summary>
     internal bool AwaitingIndex { get; init; }
 
+    /// <summary>The <c>region</c> the file was written for, as written; null when it named none.</summary>
+    internal string? WrittenRegion { get; init; }
+
+    /// <summary>The <c>game_build</c> the file was written for, as written; null when it named none.</summary>
+    internal string? WrittenGameBuild { get; init; }
+
+    /// <summary>
+    /// False when the file names another region or build than the one it was read for: builds that differ only in letter
+    /// case or separators share one directory (review 2026-12-16). A file that names neither is taken as this build's.
+    /// </summary>
+    /// <param name="region">Region it was read for.</param>
+    /// <param name="gameBuild">Build it was read for.</param>
+    internal bool IsFor(Region region, string gameBuild) =>
+        (WrittenRegion is null || string.Equals(WrittenRegion, EnumWire<Region>.Format(region), StringComparison.Ordinal)) &&
+        (WrittenGameBuild is null || string.Equals(WrittenGameBuild, gameBuild, StringComparison.Ordinal));
+
     /// <summary>The shared profile document whose watch ended (plan §18.4); written as the optional <c>settled_profile_sha256</c>.</summary>
     internal SharedCalibrationState WithSettled(string profileSha256) => this with { SettledProfileSha256 = profileSha256 };
 
@@ -208,19 +224,15 @@ internal sealed record SharedCalibrationState(
             if (refused is null && root.TryGetProperty("user_rejected_at", out _))
                 return false;
 
-            state = new SharedCalibrationState(
-                Items(root, "fetches").Select(ReadFetch).OfType<SharedFetchRecord>()
-                    .DistinctBy(record => record.TemplateSha256, StringComparer.Ordinal).Take(MaxFetches).ToArray(),
-                Items(root, "codes").Select(ReadHints).OfType<SharedCodeHints>()
-                    .DistinctBy(hints => hints.CodeSha256, StringComparer.Ordinal).Take(MaxCodes).ToArray(),
-                Empty.WithRevoked(Items(root, "revoked").Select(StringOf).OfType<string>()).Revoked,
-                Items(root, "rejections").Select(ReadRejection).OfType<SharedRejection>()
-                    .DistinctBy(rejection => (rejection.TemplateSha256, rejection.CodeSha256)).Take(MaxRejections).ToArray(),
-                refused,
-                StringOf(root, "settled_profile_sha256") is { } settled && SharedCalibrationIndex.IsSha256(settled) ? settled : null,
-                root.TryGetProperty("bound", out var bound) ? ReadBinding(bound) : null)
+            state = OwnDecisions(root, refused) with
             {
+                Fetches = Items(root, "fetches").Select(ReadFetch).OfType<SharedFetchRecord>()
+                    .DistinctBy(record => record.TemplateSha256, StringComparer.Ordinal).Take(MaxFetches).ToArray(),
+                Codes = Items(root, "codes").Select(ReadHints).OfType<SharedCodeHints>()
+                    .DistinctBy(hints => hints.CodeSha256, StringComparer.Ordinal).Take(MaxCodes).ToArray(),
                 AwaitingIndex = root.TryGetProperty("awaiting_index", out var pending) && pending.GetBoolean(),
+                WrittenRegion = StringOf(root, "region"),
+                WrittenGameBuild = StringOf(root, "game_build"),
             };
             return true;
         }
@@ -230,6 +242,48 @@ internal sealed record SharedCalibrationState(
             return false;
         }
     }
+
+    /// <summary>
+    /// What a state file <see cref="TryParse"/> refused as a whole still says this machine decided, read record by record
+    /// as TryParse reads each one: the revocations, the contradiction records, the player's refusal, the settled profile
+    /// document and the binding. An index read rebuilds such a file (SharedCalibrationStore); none of these comes back
+    /// from the index, and until review 2026-12-16 the rebuild started from nothing and lost them. A refusal whose stamp
+    /// cannot be read still counts, stamped <paramref name="atUtc"/>: an ambiguous refusal is never permission. Fetch
+    /// records and index hints are left out - the index just read gives them again. Empty when the text is no JSON object.
+    /// Never throws.
+    /// </summary>
+    /// <param name="text">The refused file's text.</param>
+    /// <param name="atUtc">When it is rebuilt.</param>
+    internal static SharedCalibrationState Salvage(string text, DateTimeOffset atUtc)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text, ReadOptions);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return Empty;
+            }
+
+            var refused = root.TryGetProperty("user_rejected_at", out _) ? ReadStamp(root, "user_rejected_at") ?? atUtc : (DateTimeOffset?)null;
+            return OwnDecisions(root, refused);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            return Empty;
+        }
+    }
+
+    /// <summary>The records a state file holds of this machine's own: everything but fetch records and index hints.</summary>
+    private static SharedCalibrationState OwnDecisions(JsonElement root, DateTimeOffset? refused) => Empty with
+    {
+        Revoked = Empty.WithRevoked(Items(root, "revoked").Select(StringOf).OfType<string>()).Revoked,
+        Rejections = Items(root, "rejections").Select(ReadRejection).OfType<SharedRejection>()
+            .DistinctBy(rejection => (rejection.TemplateSha256, rejection.CodeSha256)).Take(MaxRejections).ToArray(),
+        UserRejectedAtUtc = refused,
+        SettledProfileSha256 = StringOf(root, "settled_profile_sha256") is { } settled && SharedCalibrationIndex.IsSha256(settled) ? settled : null,
+        Binding = root.TryGetProperty("bound", out var bound) ? ReadBinding(bound) : null,
+    };
 
     /// <summary>Fields that hold lists; one that holds anything else means another schema.</summary>
     private static readonly string[] ListFields = { "fetches", "codes", "revoked", "rejections" };

@@ -403,9 +403,11 @@ public sealed partial class CaptureValidationController : IDisposable
                         ? CaptureFailureCategory.PcapOpen
                         : ElevatedOodleGate.RefusedExecutable(ex)
                             ? CaptureFailureCategory.ElevatedExecutableUnrecognised
-                            : ElevatedOodleGate.RefusedFolder(ex)
-                                ? CaptureFailureCategory.ElevatedFolderUnsafe
-                                : CaptureFailureCategory.MonitorStart);
+                            : ElevatedOodleGate.CouldNotReadExecutable(ex)
+                                ? CaptureFailureCategory.ElevatedExecutableUnreadable
+                                : ElevatedOodleGate.RefusedFolder(ex)
+                                    ? CaptureFailureCategory.ElevatedFolderUnsafe
+                                    : CaptureFailureCategory.MonitorStart);
                 }
                 lock (_gate)
                 {
@@ -662,6 +664,9 @@ public sealed partial class CaptureValidationController : IDisposable
             s.ErrorCode = ErrorCodes.Internal;
             s.WriteFailed |= writeFailed;
             SetState("STOPPING", "STOPPING", CollectorTexts.CaptureValidationStoppingAfterError());
+            // Safe under the lock and on a monitor's own thread only because the round waits on the token through
+            // Task.Delay alone, whose cancellation queues the round's continuation instead of running its cleanup inside
+            // Cancel: run here, stopping the monitor would wait for this very thread (review 2026-12-16, M8).
             s.Stop.Cancel();
         }
         _services.Trace.Logger.Write(LogLevel.Error, "capture", "validation_failed", new Dictionary<string, object?>

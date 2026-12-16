@@ -14,19 +14,22 @@ public sealed class MachinaCleanupTests
         var created = 0;
         var source = new MachinaCaptureSource(_ => { created++; return native; });
         source.Start(new CaptureStartOptions("synthetic", 42, null, null, OodleMode.LibraryTcp, null, null), new NullCaptureObserver());
+        // The native call itself failed, and it is that failure the caller sees (R4, L-M1): any exception thrown before
+        // the native call would pass ThrowsAny. A stage that succeeded is not repeated; the failing one is retried.
+        var fault = failStop ? "native stop fault" : "native dispose fault";
         try
         {
-            Assert.ThrowsAny<Exception>(source.Stop);
+            Assert.Equal(fault, Assert.Throws<IOException>(source.Stop).Message);
             Assert.True(source.IsRunning);
-            Assert.ThrowsAny<Exception>(source.Dispose);
+            Assert.Equal(fault, Assert.Throws<IOException>(source.Dispose).Message);
             Assert.True(source.IsRunning);
             Assert.Equal(1, created);
         }
         finally { native.FailStop = native.FailDispose = false; source.Dispose(); }
         Assert.False(source.IsRunning);
         Assert.True(native.Released);
-        Assert.True(native.StopCalls >= (failStop ? 2 : 1));
-        Assert.True(native.DisposeCalls >= 1);
+        Assert.Equal(failStop ? 3 : 1, native.StopCalls);
+        Assert.Equal(failStop ? 1 : 3, native.DisposeCalls);
     }
 
     internal sealed class NativeMonitor : IMachinaMonitor

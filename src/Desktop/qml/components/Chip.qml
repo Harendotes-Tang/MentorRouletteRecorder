@@ -58,6 +58,27 @@ Rectangle {
 
     HoverHandler { id: hover }
 
+    /// What a click asks for: the chip's removal, or the other state.
+    function activate() {
+        if (root.removable)
+            root.removed()
+        else
+            root.toggled(!root.checked)
+    }
+    // Reached and used from the keyboard and named for a screen reader, like PickChip
+    // (review 2026-12-16: the evidence page's 这一轮的情况 and the history filter chips
+    // answered the mouse only).
+    activeFocusOnTab: true
+    Accessible.role: root.removable ? Accessible.Button : Accessible.CheckBox
+    Accessible.name: root.text
+    Accessible.checkable: !root.removable
+    Accessible.checked: root.checked
+    Accessible.onPressAction: root.activate()
+    Accessible.onToggleAction: root.activate()
+    Keys.onSpacePressed: root.activate()
+    Keys.onReturnPressed: root.activate()
+    Keys.onEnterPressed: root.activate()
+
     Row {
         anchors.centerIn: parent
         // Gaps are padding, not spacing, so the tick's room grows from nothing.
@@ -108,12 +129,16 @@ Rectangle {
     }
 
     TapHandler {
-        onTapped: {
-            if (root.removable) {
-                root.removed()
-                return
-            }
-            root.toggled(!root.checked)
-        }
+        onTapped: root.activate()
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: -2
+        radius: root.radius + 2
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.eorzea ? Theme.gold2 : Theme.accent
+        visible: root.activeFocus
     }
 }

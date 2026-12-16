@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CollectorRefusalTestSupport.h"
 #include "IBackend.h"
 
 #include <QPointer>
@@ -41,7 +42,7 @@ public:
             else
                 reply->succeed({{"capture", capture}, {"game", QJsonObject{{"install_path_readable", true}}}});
         } else {
-            reply->succeed({});
+            mrtest::answerUnmodelled(reply, type);
         }
         return reply;
     }

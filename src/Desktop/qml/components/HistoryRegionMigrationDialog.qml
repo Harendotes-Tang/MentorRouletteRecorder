@@ -191,7 +191,7 @@ MotionDialog {
             Layout.fillWidth: true
             visible: dialog.previewReady
             enabled: !dialog.busy
-            maximumLength: 500
+            maximumLength: Runtime.runForm.maxReasonLength
             placeholderText: qsTranslate("HistoryPage", "操作原因（必填）")
             Accessible.name: qsTranslate("HistoryPage", "批量操作原因")
         }
@@ -237,7 +237,7 @@ MotionDialog {
                          && dialog.overlapValid && reasonField.text.trim().length > 0
                 onClicked: {
                     dialog.submitted = true
-                    Runtime.app.movePreviewedHistoryRuns(Number(overlapField.text), reasonField.text)
+                    Runtime.app.movePreviewedHistoryRuns(Number(overlapField.text), Theme.storedReason(reasonField.text))
                 }
             }
         }

@@ -12,7 +12,8 @@
           "commit": "e5f040cf1183c89e3ce9f036ef5822f881eca1d7",
           "path": "cn/2026.09.01.0000.0000/9726e7d420d8.mrc",
           "conflicting": true,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "e63b072b39471e6440ff6a9c945813ea0b5656818114c2096e4549eb6ebe3417",
@@ -20,7 +21,8 @@
           "commit": "fd90ec27c626d6eed4ad5de03c80b86b98e66356",
           "path": "cn/2026.09.01.0000.0000/e63b072b3947.mrc",
           "conflicting": true,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "f4ab53e04f4b2627cdcd08a6377f8006b9f7611a13dae9642c9b3abe1430b8db",
@@ -28,7 +30,8 @@
           "commit": "b14d93d34eee3344c9d3ab1ee1a281238bfbdf64",
           "path": "cn/2026.09.01.0000.0000/f4ab53e04f4b.mrc",
           "conflicting": true,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "a9a5d846c2a37a11f6b442ca8f52340c4d7ad7b29a6bc14b36b29bc066734e54",
@@ -36,7 +39,8 @@
           "commit": "0d11eecc9e5bfc400f1f8a5a11423c717c879ba9",
           "path": "cn/2026.09.01.0000.0000/a9a5d846c2a3.mrc",
           "conflicting": true,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "4b1bad526e95e9a8753df598a4544374132dd0006b8b9336b4906930d23012e0",
@@ -44,7 +48,8 @@
           "commit": "bd8e0c727df22e123789e13e65c74569177f91cb",
           "path": "cn/2026.09.01.0000.0000/4b1bad526e95.mrc",
           "conflicting": true,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "4b651cb9d27d5bfa26b5fdd96251f73f2562028db9380fca90c93ec172ff33e8",
@@ -52,7 +57,8 @@
           "commit": "8f36afbf0b123128ea83566953a84a94b85cb27d",
           "path": "cn/2026.09.01.0000.0000/4b651cb9d27d.mrc",
           "conflicting": true,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "1829ad547a2cb69390113aa6980f677b291f954a3082ba110e187b07b0fedb34",
@@ -60,7 +66,8 @@
           "commit": "253dfccd89d8a088179f55c2b76b0d710e251421",
           "path": "cn/2026.09.01.0000.0000/1829ad547a2c.mrc",
           "conflicting": true,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "37d767bdbcfa9d11f752a9aeb40c8d65743526d03ec9feff65c0f5ef28550a24",
@@ -68,7 +75,8 @@
           "commit": "a02505d4669698305d9ae2312f1c254d1625b291",
           "path": "cn/2026.09.01.0000.0000/37d767bdbcfa.mrc",
           "conflicting": true,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         }
       ],
       "revoked": [
@@ -86,7 +94,8 @@
           "commit": "d3215120ca69d37c69b743f2f6ed44b49cf772ac",
           "path": "cn/2026.09.10.0000.0000/cdb97b301052.mrc",
           "conflicting": null,
-          "shape_prior": true
+          "shape_prior": true,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "0aba786d4f627aa45cc328d0d9b94a28dd02d2f34f9c6c770071247af07d6a43",
@@ -94,7 +103,8 @@
           "commit": "514e62471a7a456fa52c30a6e87143bea4fe555e",
           "path": "cn/2026.09.10.0000.0000/0aba786d4f62.mrc",
           "conflicting": null,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "df187e3699742eb93154fc00ad88c60ccbd00857bc341671898ebd69c37a5575",
@@ -102,7 +112,8 @@
           "commit": "5d918e4805e37bdec8b0e4006c3c8516b46c7b06",
           "path": "cn/2026.09.10.0000.0000/df187e369974.mrc",
           "conflicting": true,
-          "shape_prior": true
+          "shape_prior": true,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "465268cc4b996a3c5f21145b3f80df1e0ceb590804d69dfcb0045eca6018d2ac",
@@ -110,7 +121,8 @@
           "commit": "48be4b7ba6421233c518b7cc58d5686dc0252aed",
           "path": "cn/2026.09.10.0000.0000/465268cc4b99.mrc",
           "conflicting": true,
-          "shape_prior": false
+          "shape_prior": false,
+          "template_sha12": "8c6ffec309e0"
         }
       ],
       "revoked": [
@@ -127,7 +139,8 @@
           "commit": "68675559e369918a93f366439ce81ede3c788998",
           "path": "global/2026.09.01.0000.0000/85ce196fb415.mrc",
           "conflicting": true,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "666b360a322e45984e1abe4dc9964a822c931628f0441e23656e9d95ede413ea",
@@ -135,7 +148,8 @@
           "commit": "10c46aafb59e6ce85f6f3c6f4db719c0c1d9b528",
           "path": "global/2026.09.01.0000.0000/666b360a322e.mrc",
           "conflicting": true,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         },
         {
           "code_sha256": "a06b653526309a156cc467544e3507546eef3374f04f4c201980209b201bb5ef",
@@ -143,7 +157,8 @@
           "commit": "0f134b34b626cbb0602e5d54d36aca4dc574174b",
           "path": "global/2026.09.01.0000.0000/a06b65352630.mrc",
           "conflicting": true,
-          "shape_prior": null
+          "shape_prior": null,
+          "template_sha12": "8c6ffec309e0"
         }
       ],
       "revoked": []

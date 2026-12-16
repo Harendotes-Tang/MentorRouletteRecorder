@@ -17,8 +17,8 @@
 // ahead of the acknowledgement may then be the computer's zone's. Following
 // the system on a fresh connection changes nothing and emits nothing.
 //
-// A Collector older than the message refuses it (ERR_BAD_REQUEST with
-// ipc.unknown_message_type, ERR_UNKNOWN_MESSAGE from some builds): that is
+// A Collector older than the message refuses its type (ERR_BAD_REQUEST with
+// ipc.unknown_message_type, BackendReply::isUnknownMessage): that is
 // logged at debug level and otherwise ignored - its days stay the computer's.
 // A current Collector's failed answer (a timeout behind a long request, an
 // internal error) is tried again up to kAttempts times, kRetryMs apart; an
@@ -46,11 +46,6 @@ namespace mr {
 
 class BackendReply;
 class IBackend;
-
-/// True when \a reply is a Collector's refusal of a message type it does not
-/// know: the shipping Collector says ERR_BAD_REQUEST with
-/// ipc.unknown_message_type, other builds ERR_UNKNOWN_MESSAGE. False for null.
-bool isUnknownMessageReply(const BackendReply *reply);
 
 class DisplayTimeZoneSync final : public QObject
 {

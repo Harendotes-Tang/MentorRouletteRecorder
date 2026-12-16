@@ -32,7 +32,8 @@ public sealed class SharedCalibrationIndexTests
         string matchSource = "ANNOUNCEMENT",
         string? commit = null,
         bool conflicting = false,
-        bool? shapePrior = null)
+        bool? shapePrior = null,
+        string? templateSha12 = null)
     {
         var entry = new JsonObject
         {
@@ -58,6 +59,12 @@ public sealed class SharedCalibrationIndexTests
         if (shapePrior is { } prior)
         {
             entry["shape_prior"] = prior;
+        }
+
+        // Written for every code published since review 2026-12-16 (M9); an older index has none.
+        if (templateSha12 is not null)
+        {
+            entry["template_sha12"] = templateSha12;
         }
 
         return entry;
@@ -170,6 +177,11 @@ public sealed class SharedCalibrationIndexTests
         { "shape_prior", "INVALID:shape_prior", "null" },
         { "shape_prior", "INVALID:shape_prior", "{}" },
         { "shape_prior", "INVALID:shape_prior", "[true]" },
+        { "template_sha12", "INVALID:template_sha12", "\"ABCDEF012345\"" },
+        { "template_sha12", "INVALID:template_sha12", "\"abcdef01234\"" },
+        { "template_sha12", "INVALID:template_sha12", "\"" + new string('a', 64) + "\"" },
+        { "template_sha12", "INVALID:template_sha12", "123456789012" },
+        { "template_sha12", "INVALID:template_sha12", "null" },
     };
 
     [Theory]
@@ -411,5 +423,33 @@ public sealed class SharedCalibrationIndexTests
         Assert.Equal(
             new[] { Sha(5), Sha(0), Sha(2), Sha(6), Sha(1), Sha(3), Sha(4), Sha(7) },
             chosen.Select(entry => entry.CodeSha256).ToArray());
+    }
+
+    /// <summary>
+    /// Review 2026-12-16, M9: the eight downloads are taken after codes of another template are passed over, not before -
+    /// otherwise the previous template's codes, often with more submitters, fill every slot after a software update and are
+    /// only discarded once downloaded. An entry from before the field existed names no template and is kept; without a
+    /// template to compare with, nothing is passed over.
+    /// </summary>
+    [Fact]
+    public void CodesOfAnotherTemplateArePassedOverBeforeTheEightAreTaken()
+    {
+        var mine = new string('1', 64);
+        var other = new string('2', 64);
+        var entries = Enumerable.Range(0, SharedCalibrationIndex.MaxCandidates)
+            .Select(i => (JsonNode)Entry(Sha(100 + i), submitters: 9, templateSha12: other[..12]))
+            .Append(Entry(Sha('a'), submitters: 1, templateSha12: mine[..12]))
+            .Append(Entry(Sha('b'), submitters: 2))
+            .ToArray();
+        var read = SharedCalibrationIndex.Read(Index(entries));
+
+        Assert.Empty(read.Skipped);
+        Assert.Equal(mine[..12], Assert.Single(read.Entries, entry => entry.CodeSha256 == Sha('a')).TemplateSha12);
+        Assert.Null(Assert.Single(read.Entries, entry => entry.CodeSha256 == Sha('b')).TemplateSha12);
+        Assert.Equal(
+            new[] { Sha('b'), Sha('a') },
+            SharedCalibrationIndex.Select(read.Entries, Region.Cn, Build, mine).Select(entry => entry.CodeSha256).ToArray());
+        Assert.DoesNotContain(
+            SharedCalibrationIndex.Select(read.Entries, Region.Cn, Build), entry => entry.CodeSha256 == Sha('a'));
     }
 }

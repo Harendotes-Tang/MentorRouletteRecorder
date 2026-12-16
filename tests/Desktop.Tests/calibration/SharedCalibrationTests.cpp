@@ -20,6 +20,7 @@
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "PlayerVocabulary.h"
 #include "SharedCalibrationTestSupport.h"
 #include "TestCollectorGuard.h"
@@ -220,7 +221,7 @@ public:
         if (type == failType)
             reply->fail(errorCode, errorMessage, errorDetails);
         else
-            reply->succeed(answer(type));
+            mrtest::answerUnmodelled(reply, type, answer(type));
         return reply;
     }
 

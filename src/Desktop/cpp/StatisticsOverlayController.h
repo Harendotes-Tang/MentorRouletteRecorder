@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QDateTime>
 #include <QJsonObject>
+#include <QList>
 #include <QPointer>
 #include <QRect>
 #include <QStringList>
@@ -64,11 +65,14 @@ public:
     bool visible() const { return m_visible; }
     bool locked() const { return m_locked; }
     bool captureExclusionFailed() const { return m_captureExclusionFailed; }
-    /// Observe the QML-owned statistics window without creating a native surface.
+    /// Observe the QML-owned statistics window without creating a native surface. The windows
+    /// of its popups (its tips) are excluded from capture with it.
     Q_INVOKABLE void bindStatisticsWindow(QWindow *window);
-    /// Test seam for accepting or refusing a request on the actual floating window.
+    /// Test seam for accepting or refusing a request on the actual floating window and its popups.
     using CaptureRequest = std::function<bool(QWindow *, bool exclude)>;
     void setCaptureRequestForTesting(CaptureRequest request) { m_captureRequest = std::move(request); }
+    /// Whether the application's windows are watched for the float's popups right now.
+    bool watchingSurfacesForTesting() const { return m_watchingSurfaces; }
     double opacity() const { return m_opacity; }
     QRect geometry() const { return m_geometry; }
     QStringList modules() const { return m_modules; }
@@ -87,26 +91,26 @@ public:
     bool hasPeriodStatistics() const;
     bool statisticsConnected() const;
     /// Local midnight bounds paired with recorded history-day bounds. All has no filter.
-    static QJsonObject attemptFilter(const QString &period, const QDate &today, const QTimeZone &zone);
+    static QJsonObject attemptFilter(const QString &period, QDate today, const QTimeZone &zone);
     /// Borrows the backend; replacing/destroying it invalidates outstanding replies.
     void setBackend(IBackend *backend);
     void setRecordRegion(const QString &region);
     /// Refreshes every enabled full-form period module; legacy name retained for callers.
     Q_INVOKABLE void refreshAttempts();
     static QStringList defaultModules();
-    static QRect validGeometry(const QRect &geometry);
+    static QRect validGeometry(QRect geometry);
     /// Fits to one available screen, including negative-coordinate monitors.
-    static QRect fitGeometry(const QRect &geometry, const QRect &available);
+    static QRect fitGeometry(QRect geometry, QRect available);
     /// Opens the float. The full form is fitted to a screen here; the mini bar
     /// is fitted by its window, which alone knows the bar's height.
     Q_INVOKABLE void show();
     Q_INVOKABLE void hide();
     Q_INVOKABLE void toggle();
     Q_INVOKABLE void unlock() { setLocked(false); }
-    Q_INVOKABLE void setGeometry(const QRect &geometry);
+    Q_INVOKABLE void setGeometry(QRect geometry);
     /// The mini bar moved: keep \a shown (its own size) on screen and store its
     /// position with the full form's size, which is not fitted here.
-    Q_INVOKABLE void setPosition(const QRect &shown);
+    Q_INVOKABLE void setPosition(QRect shown);
     Q_INVOKABLE void toggleModule(const QString &key);
     Q_INVOKABLE void moveModule(const QString &key, int direction);
     /// Drag-and-drop: put \a key at \a index of the full order.
@@ -120,6 +124,7 @@ public:
     void setForm(const QString &form);
     void setLabels(bool labels);
     void setAttemptPeriod(const QString &period);
+    bool eventFilter(QObject *watched, QEvent *event) override;
 Q_SIGNALS:
     void visibleChanged();
     void lockedChanged();
@@ -136,14 +141,24 @@ Q_SIGNALS:
     /// Manual open only: the existing models may refresh once.
     void opened();
 private:
-    bool eventFilter(QObject *watched, QEvent *event) override;
     void syncCaptureExclusion();
     void setCaptureExclusionFailed(bool failed);
+    bool requestCapture(QWindow *window, bool exclude);
+    /// A window of the float's own: a popup (OverlayToolTip, Popup.Window) opened from it.
+    bool opensFromStatisticsWindow(const QWindow *window) const;
+    void adoptPopupWindow(QWindow *window);
+    /// Filters the application's events for the float's surfaces, or stops; starting, it takes
+    /// up the float's popups already open.
+    void watchSurfaces(bool watch);
     QPointer<QWindow> m_statisticsWindow;
+    /// The float's popup windows seen so far; they follow the float's exclusion.
+    QList<QPointer<QWindow>> m_popupWindows;
     CaptureRequest m_captureRequest;
     bool m_captureExclusionFailed = false;
     // Clear only a surface we have touched, including after failed verification.
     bool m_captureResetNeeded = false;
+    /// This object filters the application's events (watchSurfaces()).
+    bool m_watchingSurfaces = false;
     QPointer<AppSettings> m_settings;
     QPointer<IBackend> m_backend;
     DungeonStatsModel *m_dungeons;

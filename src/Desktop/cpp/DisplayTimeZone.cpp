@@ -150,7 +150,7 @@ QDate DisplayTimeZone::dateOf(const QDateTime &instant)
     return toDisplay(instant).date();
 }
 
-QDateTime DisplayTimeZone::fromWallClock(const QDate &day, const QTime &clock)
+QDateTime DisplayTimeZone::fromWallClock(QDate day, QTime clock)
 {
     if (!day.isValid() || !clock.isValid())
         return {};

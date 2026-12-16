@@ -43,6 +43,7 @@ private slots:
         QCOMPARE(c.message(), QString::fromUtf8("请重新登录游戏。"));
         QCOMPARE(alerts.count(), 1);
 
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         b.capture["path_recovery"] = QJsonObject{{"state", "NONE"}, {"attempts", 0}, {"retry_after_ms", 0}};
         c.refresh();
         QVERIFY(c.blocked()); // NONE alone does not prove game data is readable.
@@ -137,6 +138,7 @@ private slots:
         b.capture["path_recovery"] = QJsonObject{{"state", "FAILED"}};
         c.refresh();
         QVERIFY(c.blocked());
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         b.capture["path_recovery"] = QJsonObject{{"state", "NONE"}};
         b.capture["silent_reason"] = "NONE";
         c.refresh();
@@ -239,14 +241,17 @@ private slots:
 
         // A failed status read cannot disprove the last poll. A successful
         // legacy answer without refs can, and must not reuse the old key.
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         b.holdStatus = true;
         app.refreshStatus();
         b.held->fail("ERR_TIMEOUT", "timeout");
         QCOMPARE(app.collectorWarnings(), expected);
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         b.warnings = QJsonArray{"legacy"};
         b.warningRefs = {};
         app.recording()->refresh();
         QCOMPARE(app.collectorWarnings(), QVariantList{QStringLiteral("legacy")});
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         b.warnings = {};
         app.recording()->refresh();
         QVERIFY(app.collectorWarnings().isEmpty());
@@ -632,17 +637,78 @@ private slots:
     }
 
     // A refresh asked for while a full read is under way voids what that read confirms:
-    // it may have read the settings before the change the refresh is about.
+    // it may have read the settings before the change the refresh is about. The full read
+    // that follows it reads them again, and only that one stands for the poll.
     void aRefreshDuringACheckKeepsItFromStandingForThePoll() {
         RecordingBackend b; b.holdSettings = true; mr::AutomaticRecordingController c(&b);
         c.refresh(); QVERIFY(b.heldSettings);
         b.settings["follow_game"] = false;
         c.refresh();
+        b.calls.clear();
+        b.heldSettings->succeed(QJsonObject{{"follow_game", true}});
+        QVERIFY2(b.calls.count("GetCaptureSettings") == 1, "the voided check stood without a read after the change");
+        QCOMPARE(b.writes.size(), 1); // that read found follow-the-game off and switched it on
+        QCOMPARE(c.state(), "listening");
+        b.calls.clear();
+        c.poll();
+        QCOMPARE(b.calls, QStringList{"GetStatus"});
+    }
+
+    // A refresh asked for while a read is out is not dropped: that read was sent before the
+    // change it is about. Dropped, a game that started on a build the capture cannot read
+    // went unsaid until the next poll, ten seconds away while the game was not running
+    // (the QmlAlertFlow fixtures under a parallel ctest).
+    void aRefreshAskedForDuringAReadReadsAgainAfterIt() {
+        RecordingBackend b; b.capture["ffxiv_running"] = false;
+        mr::AutomaticRecordingController c(&b);
+        b.holdStatus = true; c.refresh(); QVERIFY(b.held);
+        const QJsonObject before{{"capture", b.capture}, {"game", b.game}};
+        b.capture["ffxiv_running"] = true; b.capture["profile_status"] = "NONE";
+        c.refresh();
+        b.calls.clear();
+        b.held->succeed(before);
+        QVERIFY2(c.blocked(), qPrintable(c.state()));
+        QCOMPARE(b.calls.count("GetStatus"), 1);
+        // Once: a second refresh while the read is out asks for the same one read.
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
+        b.holdStatus = true; c.refresh(); QVERIFY(b.held);
+        c.refresh(); c.refresh();
+        b.calls.clear();
+        b.held->succeed({{"capture", b.capture}, {"game", b.game}});
+        QCOMPARE(b.calls.count("GetStatus"), 1);
+        QVERIFY(c.blocked());
+    }
+
+    // A poll that comes round while a full read is still out has nothing to add: it
+    // neither starts a second read nor voids what the one under way confirms, which
+    // would make every poll on a slow Collector a full read (review 2026-12-16, 4.2).
+    void aPollDuringACheckLeavesItsConfirmationStanding() {
+        RecordingBackend b; b.holdSettings = true; mr::AutomaticRecordingController c(&b);
+        c.refresh(); QVERIFY(b.heldSettings);
+        const qsizetype asked = b.calls.size();
+        c.poll(); c.poll();
+        QCOMPARE(b.calls.size(), asked);
         b.heldSettings->succeed(QJsonObject{{"follow_game", true}});
         QCOMPARE(c.state(), "listening");
-        b.settings["follow_game"] = true; b.calls.clear();
+        b.calls.clear();
         c.poll();
-        QVERIFY2(b.calls.contains("GetCaptureSettings"), "the poll trusted a check the refresh had voided");
+        QCOMPARE(b.calls, QStringList{"GetStatus"});
+    }
+
+    // 重试自动记录 while a read is out starts afresh: the answers on their way were asked
+    // with the old attempt, and would only say again that switching on was tried
+    // (review 2026-12-16, 4.2).
+    void aRetryDuringACheckStartsAFreshOne() {
+        RecordingBackend b; b.settings["follow_game"] = false; b.failWrite = true;
+        mr::AutomaticRecordingController c(&b); c.refresh();
+        QVERIFY(c.blocked()); QVERIFY(c.retryAvailable()); QCOMPARE(b.writes.size(), 1);
+        b.holdSettings = true; c.refresh(); QVERIFY(b.heldSettings);
+        b.failWrite = false;
+        c.retry();
+        QCOMPARE(b.writes.size(), 2); QCOMPARE(c.state(), "listening");
+        // The superseded read changes nothing when it lands.
+        b.heldSettings->succeed(QJsonObject{{"follow_game", false}});
+        QCOMPARE(b.writes.size(), 2); QCOMPARE(c.state(), "listening");
     }
 
     // 设置 › 跟随游戏 is a maintainer switch. Its write, and the end of the maintenance

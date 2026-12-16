@@ -86,6 +86,43 @@ public sealed class TimedAnnouncementDraftTests
     }
 
     /// <summary>
+    /// Review 2026-12-16 (F2b, phase 2): a shape keeps its most recent sightings only, so the oldest one it holds - its horizon -
+    /// often falls inside a queue. That queue's earlier sightings are gone, yet the queue was still weighed because its duty
+    /// came after the horizon: the popup line was dated to a later sending, its lead understated, and a count of what arrived
+    /// while queued came out short. A queue that began before the horizon is now left out like the evenings before it.
+    /// </summary>
+    [Fact]
+    public void AQueueWhoseEarlierSightingsWereForgottenNeitherDatesNorTestsThePopup()
+    {
+        var traffic = CalibrationTrafficCases.Traffic(CalibrationTrafficCases.QueueRequestAnnounced)
+            .Concat(MoreQueuedDuties(new (byte Roulette, long At)[] { (3, 500_000), (4, 700_000) }));
+        var full = CalibrationTrafficCases.Observe(traffic);
+        var shape = Assert.Single(full.TimedShapes, row => row.Opcode == Announce);
+        Assert.True(shape.SightingsComplete);
+        // As if the table had let go of every sighting before 358.1 s: the first queue entirely, the second in part.
+        var kept = shape.Sightings.Where(sighting => sighting.TMs >= 358_100).ToArray();
+        var forgetful = full with
+        {
+            TimedShapes = full.TimedShapes.Select(row => row.Opcode == Announce
+                ? row with { Sightings = kept, SightingsComplete = false }
+                : row).ToArray(),
+        };
+
+        var draft = CalibrationDraft.Derive(forgetful, CalibrationObserverTests.Template());
+
+        var announced = Assert.IsType<TimedAnnouncement>(draft.TimedAnnouncement);
+        Assert.Equal(new long[] { 558_000, 758_000 }, announced.Samples.Select(sample => sample.TMs));
+        Assert.DoesNotContain(draft.Events, item => item.Kind == "pop" && item.TMs == 358_100);
+    }
+
+    /// <summary>A further queue for each roulette, its sightings 7 s before the duty, and the duty's entry and exit.</summary>
+    private static IEnumerable<DecodedMessage> MoreQueuedDuties(IEnumerable<(byte Roulette, long At)> queues) =>
+        queues.SelectMany(queue => CalibrationTrafficCases.SecondQueue(queue.Roulette, queue.At)
+            .Concat(new[] { Sighting(queue.At + 58_000), Sighting(queue.At + 58_100), Sighting(queue.At + 58_200) })
+            .Concat(CalibrationObserverTests.Cluster(queue.At + 65_000, DutyTerritory))
+            .Concat(CalibrationObserverTests.Cluster(queue.At + 155_000, 5000)));
+
+    /// <summary>
     /// One duty proves nothing. A shape that happened to arrive before the only entry of the
     /// evening is every shape that was travelling at the time.
     /// </summary>

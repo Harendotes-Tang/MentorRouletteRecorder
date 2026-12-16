@@ -368,7 +368,7 @@ ApplicationWindow {
             return
         }
         prepareReflection(true, true)
-        if (kind === "result") reflectionDialog.openForResult(run)
+        if (kind === "result") reflectionDialog.openForResultPrompt(run)
         else reflectionDialog.openForPrompt(run, qsTr("刚刚完成"))
     }
 
@@ -440,11 +440,10 @@ ApplicationWindow {
                 window.raiseEditorHost()
                 return
             }
+            // Opened by the player: not reported to the controller as an automatic question.
             window.prepareReflection(false, false)
             if (kind === "result") reflectionDialog.openForResult(run)
             else reflectionDialog.openForRun(run, qsTr("继续处理"))
-            // Manual recovery is independent from automatic queue acknowledgments.
-            reflectionDialog.automaticKind = ""
         }
     }
 
@@ -656,14 +655,13 @@ ApplicationWindow {
             objectName: "automaticRecordingBanner"
 
             readonly property string message: Runtime.app.recording.message
-            // Dismissal lasts until the software has something else to say. The
-            // serial does not move on a language switch, which re-renders the
-            // same message in other words; the text still matches a message that
-            // comes back unchanged later.
-            property string dismissed: ""
+            // Dismissal lasts until the software has something else to say: the
+            // serial moves then, and not on a language switch, which re-renders the
+            // same message in other words. The same trouble come back later is
+            // said again; matching the text kept it away until a restart, unless
+            // the language changed (review 2026-12-16).
             property int dismissedSerial: -1
             readonly property bool dismissedNow: recordingNotice.dismissedSerial === Runtime.app.recording.messageSerial
-                                                 || recordingNotice.dismissed === recordingNotice.message
 
             visible: !Runtime.app.maintainerToolsVisible
                      && (Runtime.app.recording.attention || Runtime.app.recording.retryAvailable)
@@ -713,10 +711,7 @@ ApplicationWindow {
                 AppButton {
                     objectName: "automaticRecordingNoticeDismiss"
                     text: qsTr("收起")
-                    onClicked: {
-                        recordingNotice.dismissed = recordingNotice.message
-                        recordingNotice.dismissedSerial = Runtime.app.recording.messageSerial
-                    }
+                    onClicked: recordingNotice.dismissedSerial = Runtime.app.recording.messageSerial
                 }
             }
         }
@@ -1103,7 +1098,6 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             iconName: "flag"
                             label: qsTr("意见反馈")
-                            text: label
                             onClicked: feedbackDialog.open()
                         }
 

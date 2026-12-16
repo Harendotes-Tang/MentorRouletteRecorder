@@ -30,6 +30,37 @@ QString Formatters::playedAtUtc(const QVariantMap &run)
     return {};
 }
 
+namespace {
+/// The day a source's own time text names, as RunImportService.SourceDaySql reads it for the
+/// history order and the date filter: yyyy, month and day joined by -, / or ., whatever follows
+/// ("2026/10/8 18:00" is 2026-10-08). "" for text that does not start with a real date.
+QString sourceDay(const QString &text)
+{
+    static const QRegularExpression date(QStringLiteral(R"(^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d))"));
+    const QRegularExpressionMatch match = date.match(text.trimmed());
+    const QDate day = match.hasMatch()
+        ? QDate(match.captured(1).toInt(), match.captured(2).toInt(), match.captured(3).toInt()) : QDate();
+    return day.isValid() ? day.toString(QStringLiteral("yyyy-MM-dd")) : QString();
+}
+} // namespace
+
+QVariantMap Formatters::runTime(const QVariantMap &run, bool withTime)
+{
+    const auto local = [withTime](const QString &utc) { return withTime ? localDateTime(utc) : localDate(utc); };
+    const auto label = [](const QString &text, bool source) {
+        return QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("source"), source && !text.isEmpty()}};
+    };
+    const QString played = playedAtUtc(run);
+    if (!played.isEmpty())
+        return label(local(played), false);
+    const QVariantMap source = run.value(QStringLiteral("import_metadata")).toMap();
+    const QString recordedUtc = source.value(QStringLiteral("source_recorded_at_utc")).toString();
+    if (parseUtcTimestamp(recordedUtc).isValid())
+        return label(local(recordedUtc), true);
+    const QString recorded = source.value(QStringLiteral("source_recorded_at")).toString().trimmed();
+    return label(withTime ? recorded : sourceDay(recorded), true);
+}
+
 QDateTime Formatters::parse(const QVariant &utcIso)
 {
     if (!utcIso.isValid() || utcIso.isNull())
@@ -318,14 +349,6 @@ QString Formatters::roleLabel(const QString &code)
     return tr("未知");
 }
 
-QString Formatters::roleColorToken(const QString &code)
-{
-    if (code == QLatin1String("TANK"))   return QStringLiteral("blue");
-    if (code == QLatin1String("HEALER")) return QStringLiteral("green");
-    if (code == QLatin1String("DPS"))    return QStringLiteral("red");
-    return QStringLiteral("neutral400");
-}
-
 namespace {
 /// The capture failures a player can actually do something about. Anything
 /// missing from this table is deliberately answered with a generic sentence
@@ -531,12 +554,12 @@ QString Formatters::revisionFieldValue(const QString &field, const QVariant &val
     // are this program's words.
     if (field == QLatin1String("duty_name")) {
         const QString name = value.toString();
-        return name == QString::fromUtf8("未知副本") ? tr("未知副本")
+        return name == QStringLiteral("未知副本") ? tr("未知副本")
                                                      : GameNames::shared()->duty(QVariant(), name);
     }
     if (field == QLatin1String("job_name")) {
         const QString name = value.toString();
-        return name == QString::fromUtf8("未知") ? tr("未知")
+        return name == QStringLiteral("未知") ? tr("未知")
                                                  : GameNames::shared()->job(QVariant(), name);
     }
     if (field == QLatin1String("duty_category"))
@@ -603,18 +626,6 @@ QString Formatters::collectorText(const QVariant &ref, const QString &chinese)
         return collector_text::render(
             ref.value<QJSValue>().toVariant(QJSValue::ConvertJSObjects), chinese);
     return collector_text::render(ref, chinese);
-}
-
-QStringList Formatters::resultCodes()
-{
-    return {
-        QStringLiteral("COMPLETED"),
-        QStringLiteral("LEFT_OR_ABANDONED"),
-        QStringLiteral("CANCELLED_BEFORE_ENTRY"),
-        QStringLiteral("DISCONNECTED"),
-        QStringLiteral("INTERRUPTED"),
-        QStringLiteral("UNKNOWN"),
-    };
 }
 
 } // namespace mr

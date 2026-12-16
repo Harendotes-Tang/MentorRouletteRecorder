@@ -98,6 +98,35 @@ public sealed class SharedCalibrationPipelineTests : IDisposable
         Assert.Equal(SharedCandidateStatus.Proven, Assert.Single(done.Shared.Candidates).Status);
     }
 
+    /// <summary>
+    /// Review 2026-12-16, M9: after a software update brings a new template, the codes of the template before it for the
+    /// same build - more of them, with more submitters - took all eight downloads and were only discarded afterwards, so the
+    /// one code this template can use was never downloaded and sharing went quiet. The index names each code's template,
+    /// and the download passes over the others before it takes its eight; an entry that names none still counts.
+    /// </summary>
+    [Fact]
+    public async Task CodesOfAnotherTemplateDoNotCrowdOutTheCodeForTheTemplateInForce()
+    {
+        var usable = _bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
+        var otherTemplate = new string('e', 64);
+        var older = Enumerable.Range(0, SharedCalibrationIndex.MaxCandidates)
+            .Select(i => Bed.Encode(usable.Payload with
+            {
+                TemplateSha256 = otherTemplate,
+                Pop = usable.Payload.Pop with { Opcode = (ushort)(0x7000 + i) },
+            }))
+            .Select(code => new Bed.Listing(code, Submitters: 5, TemplateSha12: otherTemplate[..12]))
+            .ToArray();
+        _bed.PublishListed(older.Append(new Bed.Listing(usable, TemplateSha12: Bed.TemplateSha[..12])).ToArray());
+
+        var pipeline = await _bed.ReadyPipelineAsync();
+
+        var candidate = Assert.Single(pipeline.CalibrationStatus().Shared.Candidates);
+        Assert.Equal(usable.Sha, candidate.CodeSha256);
+        Assert.DoesNotContain(_bed.Transport.Requests, uri =>
+            older.Any(listing => uri.AbsolutePath.Contains(listing.Code.Sha[..12], StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task ADutyEntryThatArrivesWhileTheSharedProfileIsBeingWrittenIsNotLost()
     {
@@ -690,12 +719,12 @@ public sealed class SharedCalibrationPipelineTests : IDisposable
         services = services with
         {
             // The first answer carries a code with no payload, which nothing downstream expects.
-            FetchSharedCalibration = (region, build, token) => Interlocked.Increment(ref calls) == 1
+            FetchSharedCalibration = (region, build, template, token) => Interlocked.Increment(ref calls) == 1
                 ? Task.FromResult(Bed.Fetched(
                     SharedFetchStatus.Ok,
                     new SharedCalibrationCandidate(
                         new string('a', 64), "MRC1.unexpected", null!, 1, Bed.Confirmed, SharedCalibrationIndexTests.Commit())))
-                : real(region, build, token),
+                : real(region, build, template, token),
         };
         _bed.Publish(_bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState));
         var pipeline = await _bed.ReadyPipelineAsync(services);
@@ -735,5 +764,49 @@ public sealed class SharedCalibrationPipelineTests : IDisposable
 
         Assert.Equal(ProfileOrigin.Shared, pipeline.Current.Origin);
         Assert.Equal(SharedCandidateStatus.InUse, Assert.Single(pipeline.CalibrationStatus().Shared.Candidates).Status);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16 (low): the verified code is to bind into the counting session, but the session row will not take
+    /// its id just then. It is selected all the same, and its staging is kept and fed until the row takes the id after a
+    /// later message: the duty matched and entered before the bind is still recorded in this session, whole, instead of
+    /// the session recording nothing more until the next one - as a swap the session row refused is retried (review
+    /// 2026-12-14, item 5).
+    /// </summary>
+    [Fact]
+    public async Task ABindTheSessionRowRefusedGoesAheadAfterALaterMessageWithItsStaging()
+    {
+        _bed.Publish(_bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState));
+        var pipeline = await _bed.ReadyPipelineAsync();
+        var session = _bed.Start(pipeline);
+        var evening = Bed.Evening().ToArray();
+        SessionRowRefusesProfiles(refuse: true);
+
+        await Bed.FeedAndSettleAsync(pipeline, session, Bed.Before(evening, 200_000));
+
+        Assert.Equal(ProfileOrigin.Shared, pipeline.Current.Origin);
+        Assert.Null(new CaptureSessionRepository(_bed.Db.Database).Get(session)!.ProtocolProfileId);
+        Assert.Empty(_bed.RunsOf(session));
+
+        SessionRowRefusesProfiles(refuse: false);
+        Bed.Feed(pipeline, session, Bed.From(evening, 200_000));
+
+        Assert.Equal(Bed.SharedProfileId, new CaptureSessionRepository(_bed.Db.Database).Get(session)!.ProtocolProfileId);
+        var run = Assert.Single(_bed.RunsOf(session));
+        Assert.Equal(9, run.MentorRouletteId);
+        Assert.NotNull(run.EnteredAtUtc);
+        Assert.NotNull(run.EndedAtUtc);
+        Assert.NotNull(pipeline.CalibrationStatus().Shared.BoundAtUtc);
+    }
+
+    /// <summary>Makes every change of a capture session's profile fail, the way a write the database refuses fails.</summary>
+    private void SessionRowRefusesProfiles(bool refuse)
+    {
+        using var command = _bed.Db.Database.CreateCommand();
+        command.CommandText = refuse
+            ? "CREATE TRIGGER refuse_session_profile BEFORE UPDATE OF protocol_profile_id ON capture_sessions " +
+              "BEGIN SELECT RAISE(ABORT, 'synthetic session row failure'); END;"
+            : "DROP TRIGGER refuse_session_profile;";
+        command.ExecuteNonQuery();
     }
 }

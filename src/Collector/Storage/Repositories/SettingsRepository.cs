@@ -52,6 +52,12 @@ public sealed class SettingsRepository
     public CharacterIdentityRepository Identities { get; }
 
     /// <summary>
+    /// The database these settings live in. A caller that pairs settings with a lock of its own takes the database's
+    /// gate first, so it never waits for the database while holding that lock (OnlineSpeechService; review 2026-12-16 M4).
+    /// </summary>
+    internal SqliteDatabase Database => _database;
+
+    /// <summary>
     /// Creates the CN/TC profiles and the default application settings when they are
     /// missing. Safe to call on every startup.
     /// </summary>

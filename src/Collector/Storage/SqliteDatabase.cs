@@ -46,6 +46,13 @@ public sealed class SqliteDatabase : IDisposable
     [ThreadStatic]
     private static SqliteDatabase? _boundingGateWaits;
 
+    // The capture pipeline's lock (AnnounceWaitsUnder): a thread that waits for the gate while holding it is announced
+    // as a live-capture wait. Null until a pipeline over this database registers it.
+    private object? _liveCaptureLock;
+
+    // Threads blocked waiting for _gate right now (GateWaiters).
+    private int _gateWaiters;
+
     private SqliteDatabase(
         SqliteConnection connection, string path, int schemaVersion, Func<string, SqliteConnection> openReadOnly,
         TimeZoneInfo? snapshotZone = null)
@@ -555,6 +562,22 @@ public sealed class SqliteDatabase : IDisposable
         return scope;
     }
 
+    /// <summary>
+    /// From now on every wait for the gate by a thread that holds <paramref name="captureLock"/> - the capture pipeline's
+    /// lock - is announced as a live-capture wait, as inside <see cref="AnnounceLiveCaptureWaits"/>, unless the thread
+    /// waits only briefly (<see cref="BoundGateWaits"/>). The capture thread queues for that lock and nobody knows it
+    /// waits, so a holder that waits for the gate unannounced - a request handler confirming, rejecting or importing a
+    /// calibration or saving the capture settings, a shared-calibration task binding or withdrawing a code - kept it
+    /// there for the whole length of a long batch, purge or import, which never gave way, until the bounded decoded
+    /// queue overflowed (review 2026-12-16 M5). Covers every such entry, in whichever file it takes the lock.
+    /// </summary>
+    /// <param name="captureLock">The lock the capture pipeline over this database serialises on.</param>
+    internal void AnnounceWaitsUnder(object captureLock)
+    {
+        ArgumentNullException.ThrowIfNull(captureLock);
+        Volatile.Write(ref _liveCaptureLock, captureLock);
+    }
+
     /// <summary>See <see cref="AnnounceLiveCaptureWaits"/> and <see cref="BoundGateWaits"/>.</summary>
     internal readonly struct GateWaitScope : IDisposable
     {
@@ -577,7 +600,8 @@ public sealed class SqliteDatabase : IDisposable
 
     /// <summary>
     /// Takes the gate: announced as a live-capture wait inside <see cref="AnnounceLiveCaptureWaits"/>, bounded
-    /// inside <see cref="BoundGateWaits"/>, for this database and a thread that does not hold the gate already.
+    /// inside <see cref="BoundGateWaits"/>, announced again for a thread that holds the capture pipeline's lock
+    /// (<see cref="AnnounceWaitsUnder"/>), for this database and a thread that does not hold the gate already.
     /// </summary>
     private void EnterGate()
     {
@@ -591,14 +615,45 @@ public sealed class SqliteDatabase : IDisposable
 
             if (ReferenceEquals(_boundingGateWaits, this))
             {
-                if (!Monitor.TryEnter(_gate, ReadLoopGateWaitMs))
+                if (!WaitForGate(ReadLoopGateWaitMs))
                     throw new CollectorException(
                         ErrorCodes.DbBusy, CollectorTexts.DatabaseBusy(), retryable: true);
                 return;
             }
+
+            if (Volatile.Read(ref _liveCaptureLock) is { } captureLock && Monitor.IsEntered(captureLock))
+            {
+                EnterGateAnnounced();
+                return;
+            }
         }
 
-        Monitor.Enter(_gate);
+        WaitForGate(Timeout.Infinite);
+    }
+
+    /// <summary>Threads waiting for the gate right now; the tests watch it to know a wait has begun.</summary>
+    internal int GateWaiters => Volatile.Read(ref _gateWaiters);
+
+    /// <summary>
+    /// Takes the gate within <paramref name="millisecondsTimeout"/> (<see cref="Timeout.Infinite"/> waits on), counted in
+    /// <see cref="GateWaiters"/> while it waits. A gate that is free, or already held by this thread, is taken uncounted.
+    /// </summary>
+    private bool WaitForGate(int millisecondsTimeout)
+    {
+        if (Monitor.TryEnter(_gate))
+        {
+            return true;
+        }
+
+        Interlocked.Increment(ref _gateWaiters);
+        try
+        {
+            return Monitor.TryEnter(_gate, millisecondsTimeout);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _gateWaiters);
+        }
     }
 
     /// <summary>
@@ -612,7 +667,7 @@ public sealed class SqliteDatabase : IDisposable
         var announced = Interlocked.CompareExchange(ref _liveCaptureWaitingSince, waitingSince, 0) == 0;
         try
         {
-            Monitor.Enter(_gate);
+            WaitForGate(Timeout.Infinite);
         }
         finally
         {
@@ -834,8 +889,20 @@ public sealed class SqliteDatabase : IDisposable
         {
             // Keep the existing reentrant monitor used by all other database operations.
             // The short waits only observe cancellation; they do not change the lock budget.
-            while (!(entered = Monitor.TryEnter(_gate, millisecondsTimeout: 50)))
-                cancellationToken.ThrowIfCancellationRequested();
+            if (!(entered = Monitor.TryEnter(_gate)))
+            {
+                Interlocked.Increment(ref _gateWaiters);
+                try
+                {
+                    while (!(entered = Monitor.TryEnter(_gate, millisecondsTimeout: 50)))
+                        cancellationToken.ThrowIfCancellationRequested();
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _gateWaiters);
+                }
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
             return Read(work);
         }
@@ -921,7 +988,8 @@ public sealed class SqliteDatabase : IDisposable
         // is still inside a statement - a pipe connection the server gave up draining, say -
         // finishes before the connection goes away, instead of having it disposed under it.
         // The parent watchdog's hard-exit deadline bounds how long that can take.
-        lock (_gate)
+        WaitForGate(Timeout.Infinite);
+        try
         {
             if (_disposed)
             {
@@ -930,6 +998,10 @@ public sealed class SqliteDatabase : IDisposable
 
             _disposed = true;
             _connection.Dispose();
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
         }
 
         SqliteConnection.ClearAllPools();

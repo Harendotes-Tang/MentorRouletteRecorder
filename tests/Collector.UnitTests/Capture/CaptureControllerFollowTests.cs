@@ -103,6 +103,38 @@ public sealed class CaptureControllerFollowTests : IDisposable
     }
 
     /// <summary>
+    /// Review 2026-12-16, CR C2. A setting the store cannot read just now keeps the value it was last read as. The follow
+    /// setting is on by default, so falling back to the default started a capture the player had switched off whenever
+    /// the database failed for a moment. Only a setting never read yet falls back to its default; the failure is logged
+    /// once.
+    /// </summary>
+    [Fact]
+    public void AFollowSettingThatCannotBeReadKeepsTheValueLastRead()
+    {
+        WithGame();
+        _settings.SetSetting(CaptureController.FollowGameSetting, "false");
+        using var logs = new TempDirectory("FollowUnreadable");
+        using var logger = new RotatingFileLogger(logs.Path, new TestClock(DateTimeOffset.UnixEpoch.AddYears(56)));
+        using var controller = new CaptureController(Services() with { Logger = logger });
+        controller.Poll();
+        Assert.Equal(0, StartCount);
+
+        using (var command = _database.Database.CreateCommand())
+        {
+            command.CommandText = "ALTER TABLE application_settings RENAME TO application_settings_unreadable;";
+            command.ExecuteNonQuery();
+        }
+
+        for (var tick = 0; tick < 3; tick++) controller.Poll();
+
+        Assert.False(controller.FollowGameEnabled);
+        Assert.Equal(0, StartCount);
+        Assert.Equal(CaptureControllerState.Idle, controller.State);
+        Assert.Single(File.ReadAllLines(logger.CurrentPath),
+            line => line.Contains("\"setting_read_failed\"", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Review 2026-12-14, item 47. The follow poll takes the capture only once its pre-flight has passed: while it is
     /// still detecting Npcap and listing cards, a validation the player starts must find the capture free.
     /// </summary>
@@ -172,13 +204,17 @@ public sealed class CaptureControllerFollowTests : IDisposable
     /// <summary>
     /// Review 2026-12-14, item 48. A fault's teardown runs off the reporting thread and waits for the lifecycle gate.
     /// A stop or a client choice that gets the gate first finishes that teardown - the session still ends as the error
-    /// it was - instead of answering "not running" or "the previous capture has not finished".
+    /// it was - instead of answering "not running" or "the previous capture has not finished". So does a shutdown, which
+    /// recorded the session as stopped by the user (review 2026-12-16).
     /// </summary>
+    /// <param name="action">What gets the gate first: <c>stop</c>, <c>choose</c> or <c>dispose</c>.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AStopOrAChoiceDuringAFaultsTeardownFinishesIt(bool choose)
+    [InlineData("stop")]
+    [InlineData("choose")]
+    [InlineData("dispose")]
+    public void AStopAChoiceOrAShutdownDuringAFaultsTeardownFinishesIt(string action)
     {
+        var choose = action == "choose";
         WithGame();
         if (choose) AddSecondGame();
         using var controller = Build();
@@ -203,6 +239,10 @@ public sealed class CaptureControllerFollowTests : IDisposable
                 var other = processes.Single(process => process.ProcessId == 9876);
                 controller.SelectGameProcess(other.ProcessId, other.Token);
             }
+            else if (action == "dispose")
+            {
+                controller.Dispose();
+            }
             else
             {
                 controller.Stop();
@@ -213,6 +253,42 @@ public sealed class CaptureControllerFollowTests : IDisposable
         var sessions = new CaptureSessionRepository(_database.Database);
         Assert.Equal(CaptureEndReason.Error, sessions.Get(started.CaptureSessionId!)!.EndReason);
         Assert.Single(_lifecycle.Events, item => item.StartsWith("stopped:", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Review 2026-12-16, M7. Once a start has committed Running its source is reading. A step after that which throws -
+    /// here a read the status needs - fails the request, but must not give the capture back: it used to, so a validation
+    /// round could take the capture beside the running source, and the shutdown, finding no lease, skipped the teardown
+    /// and left the source running and the session open.
+    /// </summary>
+    [Fact]
+    public void AFailureAfterTheStartCommittedKeepsTheCaptureWithTheRunningSession()
+    {
+        WithGame();
+        var ownership = new CaptureOwnership();
+        var failStatus = false;
+        var controller = new CaptureController(Services() with
+        {
+            Ownership = ownership,
+            // Armed once the source exists: the next status read is the one after Running was committed.
+            SourceFactory = () => { Volatile.Write(ref failStatus, true); return CreateSource(); },
+            CandidateStatus = () => Volatile.Read(ref failStatus)
+                ? throw new InvalidOperationException("simulated ledger read failure")
+                : (false, (string?)null, 0),
+        });
+
+        Assert.Throws<InvalidOperationException>(() => controller.Start());
+
+        Assert.Equal(CaptureControllerState.Running, controller.State);
+        Assert.True(Source.IsRunning);
+        Assert.True(ownership.IsHeld);
+        Assert.Throws<CollectorException>(() => ownership.Acquire());
+
+        Volatile.Write(ref failStatus, false);
+        controller.Dispose();
+        Assert.False(Source.IsRunning);
+        Assert.False(ownership.IsHeld);
+        Assert.Equal(new[] { "started", "stopped:UserStop" }, _lifecycle.Events);
     }
 
     /// <summary>
@@ -274,6 +350,9 @@ public sealed class CaptureControllerFollowTests : IDisposable
                 TimeSpan.FromSeconds(10)));
             if (outlastBudget)
             {
+                // Bounded, and apart from the TimeoutException it must end with: a dispose that hung used to hang the run
+                // (R4, L-B10).
+                Assert.Same(stopping, await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromSeconds(15))));
                 await Assert.ThrowsAsync<TimeoutException>(() => stopping);
                 Assert.False(host.DatabaseClosed.IsCompleted);
             }
@@ -297,6 +376,45 @@ public sealed class CaptureControllerFollowTests : IDisposable
         var session = new CaptureSessionRepository(database).Get(sessionId)!;
         Assert.NotNull(session.EndedAtUtc);
         Assert.Equal(CaptureEndReason.UserStop, session.EndReason);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16. The host's last wait for the parser shares the ten seconds the Desktop and the parent watchdog
+    /// give the whole shutdown, and those began when the stop was requested - before the pipe drained - not when the
+    /// host began to close. Counted from the close, the wait outlasted the watchdog's hard exit, and the line saying it
+    /// timed out was never written.
+    /// </summary>
+    [Fact]
+    public async Task TheHostsLastWaitForTheParserCountsFromTheStopRequest()
+    {
+        WithGame();
+        using var directory = new TempDirectory("HostBudget");
+        using var logger = new RotatingFileLogger(directory.Combine("logs"), new TestClock(DateTimeOffset.UnixEpoch.AddYears(56)));
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var services = Services() with { Settings = null, Sessions = null, Database = null, Sink = new GatedSink(entered, release) };
+        using var host = CollectorHost.Open(directory.Combine("host.db"), _database.Clock, logger: logger, capture: services);
+        host.Capture.Start();
+        Source.PushOpcode(1);
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+        Source.PushOpcode(2);
+
+        // Draining the pipe took most of the ten seconds before the host began to close.
+        host.NoteShutdownRequested(System.Diagnostics.Stopwatch.GetTimestamp() - 9 * System.Diagnostics.Stopwatch.Frequency);
+        var closing = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            Assert.Throws<TimeoutException>(host.Dispose);
+            Assert.True(closing.Elapsed < TimeSpan.FromSeconds(4), "the host waited " + closing.Elapsed);
+            Assert.Contains(File.ReadAllLines(logger.CurrentPath), line =>
+                line.Contains("capture_finish_timed_out", StringComparison.Ordinal));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await host.DatabaseClosed.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Fact]

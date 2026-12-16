@@ -35,6 +35,13 @@ namespace MentorRecorder.Collector.Protocol.Sharing;
 /// </param>
 /// <param name="Quarantined">Requires complete local verification; never revokes a code or an already proven profile.</param>
 /// <param name="QuarantineEpoch">Repository quarantine generation, retained after recovery for fresh evidence.</param>
+/// <param name="TemplateSha12">
+/// First 12 hex digits of the template the code was made against (its payload's <c>template_sha256</c>), so a client
+/// passes over codes of another template before it takes its eight rather than after downloading them (review
+/// 2026-12-16, M9). Optional in the index; absent - an entry published before the field existed - reads as null,
+/// which matches every template. Only orders and filters the download: a downloaded code is still checked against the
+/// template in force.
+/// </param>
 public sealed record SharedIndexEntry(
     Region Region,
     string GameBuild,
@@ -48,7 +55,8 @@ public sealed record SharedIndexEntry(
     bool Conflicting = false,
     bool? ShapePrior = null,
     bool Quarantined = false,
-    int QuarantineEpoch = 0);
+    int QuarantineEpoch = 0,
+    string? TemplateSha12 = null);
 
 /// <summary>An index entry that was not used, and why.</summary>
 /// <param name="Position">Zero-based position in <c>entries</c>.</param>
@@ -109,6 +117,7 @@ public static class SharedCalibrationIndex
 
     private static readonly Regex BuildPattern = new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z", RegexOptions.CultureInvariant);
     private static readonly Regex ShaPattern = new(@"^[0-9a-f]{64}\z", RegexOptions.CultureInvariant);
+    private static readonly Regex Sha12Pattern = new(@"^[0-9a-f]{12}\z", RegexOptions.CultureInvariant);
     private static readonly Regex CommitPattern = new(@"^(?:[0-9a-f]{40}|[0-9a-f]{64})\z", RegexOptions.CultureInvariant);
     private static readonly Regex CodePathPattern = new(
         @"^(?:cn|global|tc)/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/[0-9a-f]{12}\.mrc\z", RegexOptions.CultureInvariant);
@@ -237,23 +246,29 @@ public static class SharedCalibrationIndex
 
     /// <summary>
     /// What to download for a region and build: entries that are not revoked (a revocation of a code
-    /// anywhere in the index wins over every other entry for it), each code once, ordered by
+    /// anywhere in the index wins over every other entry for it) and, when <paramref name="templateSha256"/> is given,
+    /// not marked as made against another template, each code once, ordered by
     /// submitters descending, then codes without the conflict mark first, then codes with the shape prior
     /// (<c>shape_prior == true</c>) first, then first published ascending, then hash; at most
     /// <see cref="MaxCandidates"/>. The same order as the publishing tool's <c>index.pick_key</c> (plan §20.3).
     /// The conflict mark and the prior only break a tie in submitters: one more account publishing a differing
     /// code must not push a code many players submitted out of the download, behind codes of another kind from
     /// one or two accounts (audit 2026-10-03, ON1-1), and a prior is not a vote.
+    /// The template is filtered before the eight are taken: after a software update brings a new template, the
+    /// previous template's codes for the same build, often with more submitters, would otherwise fill every slot and
+    /// be discarded only after the download (review 2026-12-16, M9). An entry without <c>template_sha12</c> is kept.
     /// </summary>
     /// <param name="entries">Entries of a readable index.</param>
     /// <param name="region">Region of the running client.</param>
     /// <param name="gameBuild">Build of the running client.</param>
-    public static IReadOnlyList<SharedIndexEntry> Select(IEnumerable<SharedIndexEntry> entries, Region region, string gameBuild)
+    /// <param name="templateSha256">Template in force (<see cref="IsSha256"/>), or null to keep every template.</param>
+    public static IReadOnlyList<SharedIndexEntry> Select(
+        IEnumerable<SharedIndexEntry> entries, Region region, string gameBuild, string? templateSha256 = null)
     {
         var forBuild = ForBuild(entries, region, gameBuild);
         var revoked = forBuild.Where(entry => entry.Revoked).Select(entry => entry.CodeSha256).ToHashSet(StringComparer.Ordinal);
         return forBuild
-            .Where(entry => !revoked.Contains(entry.CodeSha256))
+            .Where(entry => !revoked.Contains(entry.CodeSha256) && IsForTemplate(entry, templateSha256))
             .OrderByDescending(entry => entry.Submitters)
             .ThenBy(entry => entry.Conflicting)
             .ThenBy(entry => entry.ShapePrior != true)
@@ -275,6 +290,19 @@ public static class SharedCalibrationIndex
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
+
+    /// <summary>
+    /// False only when the entry names a template and <paramref name="templateSha256"/> does not begin with it. An entry
+    /// that names none, or no template to compare with, is kept.
+    /// </summary>
+    /// <param name="entry">An index entry.</param>
+    /// <param name="templateSha256">Template in force, or null.</param>
+    public static bool IsForTemplate(SharedIndexEntry entry, string? templateSha256)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return templateSha256 is null || entry.TemplateSha12 is not { } prefix ||
+               templateSha256.StartsWith(prefix, StringComparison.Ordinal);
+    }
 
     /// <summary>The bytes without a leading UTF-8 byte order mark.</summary>
     internal static ReadOnlySpan<byte> WithoutBom(ReadOnlySpan<byte> bytes) =>
@@ -400,9 +428,20 @@ public static class SharedCalibrationIndex
             return "INVALID:quarantine_epoch";
         }
 
+        // Optional (review 2026-12-16, M9): an index written before the field existed reads as "any template".
+        string? templateSha12 = null;
+        if (item.TryGetProperty("template_sha12", out var template))
+        {
+            templateSha12 = template.ValueKind == JsonValueKind.String ? template.GetString() : null;
+            if (templateSha12 is null || !Sha12Pattern.IsMatch(templateSha12))
+            {
+                return "INVALID:template_sha12";
+            }
+        }
+
         entry = new SharedIndexEntry(
             region, build, sha, source, count, published, path, commit, revoked.GetBoolean(), conflicting, shapePrior,
-            quarantined, quarantineEpoch);
+            quarantined, quarantineEpoch, templateSha12);
         return null;
     }
 

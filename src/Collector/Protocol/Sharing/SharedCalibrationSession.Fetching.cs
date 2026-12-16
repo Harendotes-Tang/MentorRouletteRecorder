@@ -451,7 +451,9 @@ internal sealed partial class SharedCalibrationSession
     {
         try
         {
-            return await _services.FetchSharedCalibration(ticket.Key.Region, ticket.Key.GameBuild, ticket.Cancellation.Token)
+            // The template goes with the request so the index's other-template codes do not take the eight slots.
+            return await _services.FetchSharedCalibration(
+                    ticket.Key.Region, ticket.Key.GameBuild, ticket.Key.TemplateSha256, ticket.Cancellation.Token)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)

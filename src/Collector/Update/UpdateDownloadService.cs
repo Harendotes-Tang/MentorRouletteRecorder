@@ -49,6 +49,7 @@ public sealed class UpdateDownloadService : IDisposable
 
     private UpdateDownloadSnapshot _current = UpdateDownloadSnapshot.Idle;
     private MirrorOffer? _mirrorOffer;
+    private int _mirrorOffersMade;
     private Job? _job;
     private long _generation;
     private long? _withdrawn;
@@ -131,6 +132,12 @@ public sealed class UpdateDownloadService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Mirror offers put to the player since the service was created, answered or not. A snapshot shows an offer only
+    /// while its download runs, so this is how the tests tell "none was ever made" from "none is open now".
+    /// </summary>
+    internal int MirrorOffersMade => Volatile.Read(ref _mirrorOffersMade);
+
     private UpdateDownloadSnapshot SnapshotLocked() =>
         _current.State == UpdateDownloadState.Downloading && _mirrorOffer is { } offer &&
         offer.Generation == _generation
@@ -149,6 +156,7 @@ public sealed class UpdateDownloadService : IDisposable
                 return null;
             }
             _mirrorOffer = offer;
+            Interlocked.Increment(ref _mirrorOffersMade);
         }
 
         try

@@ -62,8 +62,9 @@ int usage(const char *program)
 int main(int argc, char **argv)
 {
     if (argc > 0 && startedAsOcrEngine(argv[0])) {
-        // The engine copy inherits the variable the parent suite set below; it decides which
-        // suite's engine stand-in answers. Its command line is the engine's and stays untouched.
+        // The engine copy inherits the variable the parent suite set below (the suite lets it
+        // through the engine's environment allow-list, OcrStubSupport.h passOcrStubEnvironment);
+        // it decides which suite's engine stand-in answers. Its command line is the engine's.
         const QByteArray name = qgetenv(SuiteVariable);
         const auto *suite = findSuite(name.constData());
         if (!suite) {

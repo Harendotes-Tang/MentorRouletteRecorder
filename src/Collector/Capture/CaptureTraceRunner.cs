@@ -93,6 +93,12 @@ public sealed record CaptureTraceServices
     public TimeSpan StatusInterval { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// How long the end of a trace waits for the queue to drain and again for the marker writes, before the run is
+    /// reported as failed with the writer left open. Tests shorten it.
+    /// </summary>
+    public TimeSpan DrainTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
     /// Counts the game's current TCP connections on the selected adapter address; null means
     /// the operating-system query failed and capture should proceed rather than refuse on a
     /// guess.
@@ -615,9 +621,9 @@ public static class CaptureTraceRunner
                 services.Logger.WriteError("capture", "trace_source_stop_failed", ex);
             }
             markers?.Dispose();
-            var queueStopped = queue.Complete(TimeSpan.FromSeconds(2));
+            var queueStopped = queue.Complete(services.DrainTimeout);
             var writes = markers?.WritesCompletion ?? Task.CompletedTask;
-            if (!queueStopped || !writes.Wait(TimeSpan.FromSeconds(2)))
+            if (!queueStopped || !writes.Wait(services.DrainTimeout))
                 throw new TraceDrainTimeoutException(queue, Task.WhenAll(queue.Completion, writes));
             queue.Dispose();
         }

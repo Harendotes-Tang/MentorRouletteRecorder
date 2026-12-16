@@ -23,6 +23,9 @@
         为工作目录传相对路径，并把编译宏写进一个强制包含的头文件而不是命令行。
       * cppcheck 不解析 Qt 头文件（太慢，且 --library=qt 已描述其语义），Q_OS_WIN 一类
         由 Qt 头文件推导的宏要显式给出，否则 #ifdef Q_OS_WIN 分支会被当作不存在。
+        --library=qt 没写或写错的 Qt 宏（QtTest 的检查与等待、Q_DISABLE_COPY_MOVE 等）按 Qt
+        头文件的写法补进同一个强制包含头；AUTOMOC 的 .moc 不在包含路径上，否则其 #error 会让
+        整个编译单元不被分析。
 
 .PARAMETER Tool
     all（默认）、clang-tidy 或 cppcheck。
@@ -87,6 +90,17 @@ function Get-ToolchainPath([string]$Variable, [string]$ExampleDefault) {
 }
 $ClangTidyExe = Get-ToolchainPath 'MR_CLANG_TIDY_EXE' 'D:/APPS/Qt/Tools/QtCreator/bin/clang/bin/clang-tidy.exe'
 $CppcheckExe  = Get-ToolchainPath 'MR_CPPCHECK_EXE'   'C:/Program Files/Cppcheck/cppcheck.exe'
+# The cppcheck release CI installs and checks (.github/workflows/ci.yml). Another release runs other
+# checks, so a local pass with it would not say what CI finds.
+$PinnedCppcheckVersion = '2.21.0'
+
+# Why `cppcheck --version` printed something other than the pinned release; $null when it is that one.
+function Get-CppcheckVersionProblem([string]$VersionOutput, [string]$Pinned) {
+    $reported = $VersionOutput.Trim()
+    if ($reported -ceq ('Cppcheck ' + $Pinned)) { return $null }
+    if (-not $reported) { $reported = '（无输出 / no output）' }
+    return ("cppcheck 版本为 {0}，门禁固定为 {1}（与 CI 相同）；安装该版本或用 MR_CPPCHECK_EXE 指向它" -f $reported, $Pinned)
+}
 
 function Write-Head([string]$Text) {
     Write-Host ''
@@ -461,6 +475,17 @@ if ($Tool -in @('all', 'cppcheck')) {
     } else {
         $cppcheckDir = Join-Path $OutputRoot 'cppcheck'
         New-Item -ItemType Directory -Force -Path $cppcheckDir | Out-Null
+        # The analysis still runs on another release, so its findings are shown, but the gate fails.
+        $versionProbe = Start-Tool $CppcheckExe @('--version') (Join-Path $OutputRoot 'cppcheck-version.log')
+        $versionExit = Wait-Tool $versionProbe
+        Write-Host ('  分析器 / analyzer: {0}' -f $CppcheckExe)
+        Write-Host $versionProbe.Stdout.Trim()
+        $versionProblem = if ($versionExit -ne 0) {
+            "cppcheck --version 退出码 $versionExit，分析器版本无法确认"
+        } else {
+            Get-CppcheckVersionProblem $versionProbe.Stdout $PinnedCppcheckVersion
+        }
+        if ($versionProblem) { $toolFailures += $versionProblem }
 
         # Every -D from the compile commands becomes a #define in one forced-include header,
         # so quoting never goes through a command line; every project -I is kept and every
@@ -489,6 +514,12 @@ if ($Tool -in @('all', 'cppcheck')) {
                     }
                 } elseif ($argument.StartsWith('-I')) {
                     $directory = $argument.Substring(2)
+                    # AUTOMOC's include folder (<target>_autogen/include, or the ASCII autogen-<key>
+                    # copy of it under %TEMP%) holds only the `#include "XTests.moc"` outputs. Their
+                    # first lines #error unless Qt's own headers were parsed - which, see above, they
+                    # never are - and that #error stops the whole unit. Off the include path the
+                    # .moc is one more missing include, like the Qt headers, and the unit is checked.
+                    if ($directory -match '(?:_autogen|[\\/]autogen-[0-9a-f]+)[\\/]include(?:_[^\\/]+)?[\\/]?$') { continue }
                     $relative = Convert-ToRepoRelative $directory
                     $include = if ($relative) { $relative } else { $directory }
                     if (-not $includes.Contains($include)) { $includes.Add($include) }
@@ -501,6 +532,42 @@ if ($Tool -in @('all', 'cppcheck')) {
             $defines.Add("#ifndef $platformDefine")
             $defines.Add("#define $platformDefine 1")
             $defines.Add('#endif')
+        }
+        # Qt macros the suites use that --library=qt does not describe, spelled as qtglobal.h and
+        # qtest.h spell them (Qt is built without a namespace); unexpanded, cppcheck reports
+        # unknownMacro or a broken syntax tree and skips the rest of the unit.
+        $defines.Add('#ifndef QT_PREPEND_NAMESPACE')
+        $defines.Add('#define QT_PREPEND_NAMESPACE(name) ::name')
+        $defines.Add('#endif')
+        $defines.Add('#ifndef QTEST_SET_MAIN_SOURCE_PATH')
+        $defines.Add('#define QTEST_SET_MAIN_SOURCE_PATH QTest::setMainSourcePath(__FILE__);')
+        $defines.Add('#endif')
+        # qt.cfg (cppcheck 2.21.0) spells the move constructor Class(C&&), a constructor from an unknown
+        # type C, and then reports it as an implicit conversion (noExplicitConstructor). As qtclasshelpermacros.h:
+        $defines.Add('#undef Q_DISABLE_COPY_MOVE')
+        $defines.Add('#define Q_DISABLE_COPY_MOVE(Class) Class(const Class &) = delete; Class &operator=(const Class &) = delete; Class(Class &&) = delete; Class &operator=(Class &&) = delete;')
+        # qt.cfg reduces the QtTest checks to (void)(condition): a failed QVERIFY(pointer) goes on to
+        # use the pointer, and a QTRY_* compares once, with no event loop in between, so every value a
+        # test waits for reads as already known (nullPointer, knownConditionTrueFalse,
+        # redundantAssignment). As qtestcase.h: a failed check returns, and QTRY_* waits in
+        # QTest::qWait() until the expression holds, then checks it.
+        $qtTestMacros = [ordered]@{
+            'QVERIFY(statement)'            = 'do { if (!QTest::qVerify(static_cast<bool>(statement), #statement, "", __FILE__, __LINE__)) return; } while (false)'
+            'QVERIFY2(statement, description)' = 'do { if (!QTest::qVerify(static_cast<bool>(statement), #statement, static_cast<const char *>(description), __FILE__, __LINE__)) return; } while (false)'
+            'QCOMPARE(actual, expected)'    = 'do { if (!QTest::qCompare(actual, expected, #actual, #expected, __FILE__, __LINE__)) return; } while (false)'
+            'QFAIL(message)'                = 'do { QTest::qFail(static_cast<const char *>(message), __FILE__, __LINE__); return; } while (false)'
+            'QSKIP(statement, ...)'         = 'do { QTest::qSkip(static_cast<const char *>(statement), __FILE__, __LINE__); return; } while (false)'
+            'MR_QTRY_LOOP_IMPL(expr)'       = 'if (!(expr)) { QTest::qWait(0); } for (int qt_test_i = 0; qt_test_i < 5000 && !(expr); qt_test_i += 50) { QTest::qWait(50); }'
+            'QTRY_VERIFY_WITH_TIMEOUT(expr, timeout)' = 'do { (void)(timeout); MR_QTRY_LOOP_IMPL(expr) QVERIFY(expr); } while (false)'
+            'QTRY_VERIFY(expr)'             = 'QTRY_VERIFY_WITH_TIMEOUT(expr, 5000)'
+            'QTRY_VERIFY2_WITH_TIMEOUT(expr, message, timeout)' = 'do { (void)(timeout); MR_QTRY_LOOP_IMPL(expr) QVERIFY2(expr, message); } while (false)'
+            'QTRY_VERIFY2(expr, message)'   = 'QTRY_VERIFY2_WITH_TIMEOUT(expr, message, 5000)'
+            'QTRY_COMPARE_WITH_TIMEOUT(expr, expected, timeout)' = 'do { (void)(timeout); MR_QTRY_LOOP_IMPL((expr) == (expected)) QCOMPARE(expr, expected); } while (false)'
+            'QTRY_COMPARE(expr, expected)'  = 'QTRY_COMPARE_WITH_TIMEOUT(expr, expected, 5000)'
+        }
+        foreach ($macro in $qtTestMacros.GetEnumerator()) {
+            $defines.Add('#undef ' + ($macro.Key -replace '\(.*$', ''))
+            $defines.Add('#define ' + $macro.Key + ' ' + $macro.Value)
         }
         $definesHeader = Join-Path $cppcheckDir 'compile-defines.h'
         [System.IO.File]::WriteAllLines($definesHeader, $defines, $Utf8NoBom)
@@ -526,9 +593,6 @@ if ($Tool -in @('all', 'cppcheck')) {
             # Qt headers are not on the include path on purpose (see above).
             '--suppress=missingInclude',
             '--suppress=missingIncludeSystem',
-            # A test's `#include "XTests.moc"` pulls in moc output whose first lines #error
-            # unless Qt's own headers were parsed first - which, see above, they never are.
-            '--suppress=preprocessorErrorDirective:*.moc',
             # Needs whole-program analysis of one executable; the test binaries alone would
             # report every helper of another binary as unused.
             '--suppress=unusedFunction',

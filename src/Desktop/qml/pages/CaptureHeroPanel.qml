@@ -14,7 +14,7 @@ Card {
     id: hero
     objectName: "captureHeroPanel"
 
-    readonly property CaptureChainModel chain: CaptureChainModel {}
+    readonly property CaptureChainModel chain: CaptureChainModel { copy: hero.copy }
     readonly property CaptureHeroCopy copy: CaptureHeroCopy { chain: hero.chain }
     readonly property bool localCalibrationRunning: hero.copy.calibration.observingLocally
         && hero.chain.calibrating && !hero.chain.choosingGame
@@ -330,11 +330,15 @@ Card {
         spacing: 16
 
         Repeater {
-            model: hero.chain.nodes
+            // Four slots that stay: the nodes are a new list on every status read, and a list as
+            // the model made the four columns again each time, so a tone never faded (review
+            // 2026-12-16). Each slot reads its node.
+            model: hero.chain.nodes.length
 
             delegate: ColumnLayout {
                 id: node
-                required property var modelData
+                required property int index
+                readonly property var modelData: hero.chain.nodes[node.index] || ({})
 
                 objectName: "captureChain_" + modelData.key
                 Layout.fillWidth: true

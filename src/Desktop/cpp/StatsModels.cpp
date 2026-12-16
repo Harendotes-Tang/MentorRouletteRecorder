@@ -118,7 +118,7 @@ QString dutyCategory(const QJsonObject &row)
                        .value(QStringLiteral("duty_category")).toString().trimmed();
     }
     // The key of the unknown bucket; categoryBreakdown() labels it for display.
-    return category.isEmpty() ? QString::fromUtf8("未识别") : category;
+    return category.isEmpty() ? QStringLiteral("未识别") : category;
 }
 
 /// Marks a duty_meta decorate() derived, so a language switch can derive it again.
@@ -416,7 +416,7 @@ struct DungeonStatsModel::CategoryTotals {
              bool matchesHistory = true)
     {
         completed += count;
-        const bool trial = category == QString::fromUtf8("讨伐歼灭战");
+        const bool trial = category == QStringLiteral("讨伐歼灭战");
         // A catalogue fallback contributes to the pie, but SQL only filters
         // recorded categories and the alliance projection.
         if (count > 0 && !matchesHistory) {
@@ -450,7 +450,7 @@ struct DungeonStatsModel::CategoryTotals {
         if (ids.intersects(otherCategoryIds)) {
             if (ids.intersects(unfilterableTrialIds))
                 return {};
-            history.insert(QStringLiteral("duty_category"), QVariantList{QString::fromUtf8("讨伐歼灭战")});
+            history.insert(QStringLiteral("duty_category"), QVariantList{QStringLiteral("讨伐歼灭战")});
         }
         return history;
     }
@@ -531,7 +531,7 @@ void DungeonStatsModel::ensureCategoryBreakdown(bool active)
     for (const auto &row : std::as_const(m_rows)) {
         if (!row.value(QStringLiteral("content_id")).isDouble() && completionCount(row) > 1
             && row.value(QStringLiteral("duty_category")).isNull()
-            && row.value(QStringLiteral("duty_name")).toString() != QString::fromUtf8("未知副本")
+            && row.value(QStringLiteral("duty_name")).toString() != QStringLiteral("未知副本")
             && !row.value(QStringLiteral("region")).toString().isEmpty())
             byTerritory.insert(row.value(QStringLiteral("region")).toString());
     }
@@ -579,7 +579,7 @@ void DungeonStatsModel::readCategoryPage(quint64 generation, int page, const std
             // Escaped notes and reflections can exceed 4 MiB. Resume at
             // exactly the rejected offset, retaining earlier validated pages.
             read->pageSize = 50;
-            const int retryPage = (page - 1) * pageSize / read->pageSize + 1;
+            const int retryPage = ((page - 1) * pageSize / read->pageSize) + 1;
             QTimer::singleShot(0, this, [this, generation, retryPage, read] {
                 readCategoryPage(generation, retryPage, read);
             });
@@ -597,8 +597,10 @@ void DungeonStatsModel::readCategoryPage(quint64 generation, int page, const std
         if (!ok || info.value(QStringLiteral("page")).toInt() != page
             || info.value(QStringLiteral("page_size")).toInt() != pageSize
             || total != read->expected || total <= received
-            || items.size() != qMin<qsizetype>(pageSize, total - received))
-            return setCategoryLoadFailed(true);
+            || items.size() != qMin<qsizetype>(pageSize, total - received)) {
+            setCategoryLoadFailed(true);
+            return;
+        }
         const QString scope = read->filters.constFirst().value(QStringLiteral("region")).toString();
         auto &regionRows = read->remaining[scope];
         const auto *catalogue = DutyCatalog::shared();
@@ -611,8 +613,10 @@ void DungeonStatsModel::readCategoryPage(quint64 generation, int page, const std
             // reject malformed ids without confusing them with that UUID.
             if (runId.toString(QUuid::WithoutBraces) != id
                 || read->seen.contains(runId) || scope != region
-                || run.value(QStringLiteral("result")).toString() != QLatin1String("COMPLETED"))
-                return setCategoryLoadFailed(true);
+                || run.value(QStringLiteral("result")).toString() != QLatin1String("COMPLETED")) {
+                setCategoryLoadFailed(true);
+                return;
+            }
             read->seen.insert(runId);
             if (!isConfirmedMentor(run))
                 continue;
@@ -626,8 +630,10 @@ void DungeonStatsModel::readCategoryPage(quint64 generation, int page, const std
             auto remaining = regionRows.find(content.isNull() ? -1 : content.toLongLong());
             if (remaining == regionRows.end())
                 continue;
-            if (--remaining.value() < 0)
-                return setCategoryLoadFailed(true);
+            if (--remaining.value() < 0) {
+                setCategoryLoadFailed(true);
+                return;
+            }
             // A shared zone can supply a category without naming a duty.
             // Completely unknown zones ignore even a free-text category.
             if (content.isNull())
@@ -641,7 +647,7 @@ void DungeonStatsModel::readCategoryPage(quint64 generation, int page, const std
                     mapped = catalogue->rankingDuty(content, territory, region);
                 category = mapped.value(QStringLiteral("duty_category")).toString().trimmed();
             }
-            read->totals.add(category.isEmpty() ? QString::fromUtf8("未识别") : category,
+            read->totals.add(category.isEmpty() ? QStringLiteral("未识别") : category,
                              QJsonValue::fromVariant(content), region, 1, matchesHistory);
         }
         const bool lastPage = read->seen.size() - read->seenBeforeFilter == total;
@@ -657,8 +663,10 @@ void DungeonStatsModel::readCategoryPage(quint64 generation, int page, const std
         }
         // QueryRuns also lists unconfirmed records. Publish only complete,
         // statistics-eligible totals agreeing with this ranking's denominator.
-        if (read->totals.completed != totalCompletedCount())
-            return setCategoryLoadFailed(true);
+        if (read->totals.completed != totalCompletedCount()) {
+            setCategoryLoadFailed(true);
+            return;
+        }
         m_categories = std::make_shared<CategoryTotals>(std::move(read->totals));
         Q_EMIT categoryBreakdownChanged();
     });
@@ -668,11 +676,11 @@ QVariantList DungeonStatsModel::categoryBreakdown() const
 {
     // Keep ordinary categories stable, retain any additional canonical category,
     // and retain the raw unknown bucket at zero; the legend controls visibility.
-    const QStringList order{QString::fromUtf8("四人迷宫"), QString::fromUtf8("讨伐歼灭战"),
-                            QString::fromUtf8("大型任务"), QString::fromUtf8("团队任务"),
-                            QString::fromUtf8("行会令")};
-    const QString unknown = QString::fromUtf8("未识别");
-    const QString trials = QString::fromUtf8("讨伐歼灭战");
+    const QStringList order{QStringLiteral("四人迷宫"), QStringLiteral("讨伐歼灭战"),
+                            QStringLiteral("大型任务"), QStringLiteral("团队任务"),
+                            QStringLiteral("行会令")};
+    const QString unknown = QStringLiteral("未识别");
+    const QString trials = QStringLiteral("讨伐歼灭战");
     const qint64 total = totalCompletedCount();
     CategoryTotals aggregate;
     const auto *totals = m_categoryGeneration == m_snapshotGeneration ? m_categories.get() : nullptr;
@@ -747,7 +755,7 @@ QVariantList DungeonStatsModel::specialDutyBreakdown() const
         if (id.isDouble() && membership.available && membership.contentIds.contains(id.toInteger()))
             group = 0;
         else if (!catalogue.isEmpty()
-                 && catalogue.value(QStringLiteral("duty_category")).toString() == QString::fromUtf8("行会令"))
+                 && catalogue.value(QStringLiteral("duty_category")).toString() == QStringLiteral("行会令"))
             group = 1;
         else if (!catalogue.isEmpty() && membership.available)
             group = 2;
@@ -762,7 +770,7 @@ QVariantList DungeonStatsModel::specialDutyBreakdown() const
     return {completionBucket(QStringLiteral("main-scenario"), tr("主线副本"), counts[0], total,
                              QStringLiteral("dutyMainScenario"), false, contentHistory(mainScenarioIds)),
             completionBucket(QStringLiteral("guildhest"), tr("行会令"), counts[1], total,
-                             QStringLiteral("dutyGuild"), false, categoryHistory(QString::fromUtf8("行会令"))),
+                             QStringLiteral("dutyGuild"), false, categoryHistory(QStringLiteral("行会令"))),
             completionBucket(QStringLiteral("other"), tr("其他副本"), counts[2], total, QStringLiteral("dutyOther")),
             completionBucket(QStringLiteral("unknown"), tr("未识别"), counts[3], total, QStringLiteral("neutral500"), true)};
 }
@@ -785,7 +793,7 @@ QString JobStatsModel::roleGroupOf(const QJsonObject &row)
     const QJsonValue jobId = row.value(QStringLiteral("job_id"));
     static const JobCatalog catalog;
     QString derived = catalog.roleGroup(jobId.toVariant(), row.value(QStringLiteral("job_name")).toString());
-    if (!derived.isEmpty() && derived != QString::fromUtf8("未知"))
+    if (!derived.isEmpty() && derived != QStringLiteral("未知"))
         return derived;
 
     // 2. Only the coarse role is known. TANK and HEALER map one-to-one; a DPS
@@ -793,10 +801,10 @@ QString JobStatsModel::roleGroupOf(const QJsonObject &row)
     //    assigned to a melee / ranged / magic bucket we cannot justify.
     const QString role = row.value(QStringLiteral("role")).toString();
     if (role == QLatin1String("TANK"))
-        return QString::fromUtf8("坦克");
+        return QStringLiteral("坦克");
     if (role == QLatin1String("HEALER"))
-        return QString::fromUtf8("治疗");
-    return QString::fromUtf8("未知");
+        return QStringLiteral("治疗");
+    return QStringLiteral("未知");
 }
 
 QVariantList JobStatsModel::roleBreakdown() const
@@ -804,8 +812,8 @@ QVariantList JobStatsModel::roleBreakdown() const
     // Stable ordinary groups and a raw unknown bucket even at zero. Imported
     // crafting/gathering names can resolve to 其他; retain that group's counts
     // when present instead of dropping them from the distribution.
-    QStringList order{QString::fromUtf8("坦克"), QString::fromUtf8("治疗"), QString::fromUtf8("近战"),
-                      QString::fromUtf8("远程物理"), QString::fromUtf8("魔法"), QString::fromUtf8("未知")};
+    QStringList order{QStringLiteral("坦克"), QStringLiteral("治疗"), QStringLiteral("近战"),
+                      QStringLiteral("远程物理"), QStringLiteral("魔法"), QStringLiteral("未知")};
     struct RoleTotals {
         int attempts = 0;
         QSet<qint64> played;
@@ -819,11 +827,11 @@ QVariantList JobStatsModel::roleBreakdown() const
         role.attempts += count;
         // A name-only or unknown job has no history filter.
         const QJsonValue id = row.value(QStringLiteral("job_id"));
-        if (count > 0 && id.isDouble() && group != QString::fromUtf8("未知"))
+        if (count > 0 && id.isDouble() && group != QStringLiteral("未知"))
             role.played.insert(id.toInteger());
     }
-    if (totals.contains(QString::fromUtf8("其他")))
-        order.insert(order.size() - 1, QString::fromUtf8("其他"));
+    if (totals.contains(QStringLiteral("其他")))
+        order.insert(order.size() - 1, QStringLiteral("其他"));
 
     QVariantList out;
     for (const QString &group : order) {

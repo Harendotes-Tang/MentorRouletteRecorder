@@ -132,9 +132,12 @@ public sealed class DatabaseIntegrityCheckTests : IDisposable
         }));
         Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
 
-        var disposing = Task.Run(() => _database.Database.Dispose());
-        await Task.WhenAny(disposing, Task.Delay(TimeSpan.FromMilliseconds(300)));
-        Assert.False(disposing.IsCompleted);
+        // Until Dispose is either queued on the gate or done, not a fixed window it might not have started in (review R4,
+        // M10): done first means it closed the connection under the running statement.
+        var database = _database.Database;
+        var disposing = Task.Run(database.Dispose);
+        await Poll.UntilAsync(() => database.GateWaiters > 0 || disposing.IsCompleted, "Dispose neither waited nor finished");
+        Assert.False(disposing.IsCompleted, "Dispose did not wait for the statement still running");
 
         release.Set();
         Assert.Equal(1L, await worker.WaitAsync(TimeSpan.FromSeconds(10)));
@@ -250,7 +253,12 @@ public sealed class DatabaseIntegrityCheckTests : IDisposable
     [Fact]
     public void TheDetailIsRedactedLikeALogLine()
     {
-        var detail = SqliteDatabase.ShortDetail(@"cannot open C:\Users\someone\mentor_recorder.db");
+        const string raw = @"cannot open C:\Users\someone\mentor_recorder.db";
+        var detail = SqliteDatabase.ShortDetail(raw);
         Assert.DoesNotContain("someone", detail);
+        // Exactly the log line's redaction of the same text: neither empty nor a fixed placeholder (review R4, L-E6).
+        Assert.Equal(Diagnostics.RotatingFileLogger.Sanitize(raw), detail);
+        Assert.StartsWith("cannot open ", detail, StringComparison.Ordinal);
+        Assert.EndsWith("mentor_recorder.db", detail, StringComparison.Ordinal);
     }
 }

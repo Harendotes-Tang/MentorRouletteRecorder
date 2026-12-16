@@ -123,6 +123,27 @@ internal sealed class ElevatedOodleArea : IDisposable
         }
     }
 
+    /// <summary>
+    /// Holds a folder of the user's as <see cref="Hold"/> does, when it is a plain folder that resolves to exactly the
+    /// path given, so no link stands anywhere on the way to it either; null otherwise, which includes a path written
+    /// with short (8.3) names. While the handle is held neither the folder nor any folder above it can be renamed or
+    /// replaced, so a file deleted by its name inside it is deleted there and nowhere a link points to: what an
+    /// elevated process may delete in a folder an ordinary program of the user can arrange (review 2026-12-16, H1).
+    /// </summary>
+    /// <param name="directory">The folder.</param>
+    internal static SafeFileHandle? HoldUnlinked(string directory)
+    {
+        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        var handle = Hold(path);
+        if (handle is not null && string.Equals(FinalPath(handle), path, StringComparison.OrdinalIgnoreCase))
+        {
+            return handle;
+        }
+
+        handle?.Dispose();
+        return null;
+    }
+
     /// <summary>Releases the folder; it stays on disk for the next round.</summary>
     public void Dispose()
     {

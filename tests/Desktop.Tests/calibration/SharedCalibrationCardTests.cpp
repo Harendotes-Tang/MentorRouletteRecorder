@@ -639,6 +639,35 @@ private Q_SLOTS:
         QTRY_COMPARE(scene.shared()->view(), QStringLiteral("user_rejected"));
     }
 
+    // Review 2026-12-16: the 改为本机校准 question stayed up, and its confirm enabled, when the
+    // shared calibration moved to another phase meanwhile; a confirm then recorded a refusal of
+    // what the question had not been about. It goes, as the recovery question does on a new file.
+    void anOpenRejectQuestionGoesWhenThePhaseChanges()
+    {
+        CardScene scene;
+        QVERIFY(scene.open(QStringLiteral("verifying"), 760));
+        scene.expandOtherWays();
+        auto *button = scene.item(QStringLiteral("sharedRejectButton"));
+        QTRY_VERIFY(button && button->isVisible() && button->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QObject *dialog = scene.dialog("rejectDialog");
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        auto *confirm = findVisualItem(dialog->property("contentItem").value<QQuickItem *>(),
+                                       QStringLiteral("sharedRejectConfirm"));
+        QVERIFY(confirm);
+        QVERIFY(confirm->property("enabled").toBool());
+
+        scene.backend->setSharedCalibrationFixture(QStringLiteral("consent"));
+        scene.app->refreshStatus();
+        QTRY_COMPARE(scene.shared()->view(), QStringLiteral("consent"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(confirm, "clicked"));
+        QTest::qWait(50);
+        QCOMPARE(scene.backend->sharedCalibrationFixture(), QStringLiteral("consent"));
+        QVERIFY(!scene.shared()->userRejected());
+    }
+
     void theConsentSentenceSaysWhereTheLocalCalibrationChoiceIs()
     {
         // Review K2-5: 改为本机校准 moved into the folded 其他方式, and the sentence pointing at it

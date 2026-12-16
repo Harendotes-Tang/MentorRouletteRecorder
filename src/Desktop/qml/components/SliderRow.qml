@@ -42,6 +42,7 @@ RowLayout {
         stepSize: root.stepSize
         snapMode: Slider.SnapAlways
         focusPolicy: Qt.TabFocus
+        Accessible.name: root.label
 
         // Dragging writes Slider.value, which would destroy an inline
         // `value: root.value` binding and leave the handle out of sync with a
@@ -83,6 +84,19 @@ RowLayout {
             objectName: "sliderRowHandle"
             scale: valueSlider.pressed ? 1.3 : 1
             Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutCubic } }
+
+            // Focused from the keyboard, the arrows move the value: the handle says so (review 2026-12-16).
+            Rectangle {
+                objectName: "sliderRowFocusRing"
+                anchors.centerIn: parent
+                width: parent.width + 8
+                height: parent.height + 8
+                radius: width / 2
+                color: "transparent"
+                border.width: 2
+                border.color: Theme.eorzea ? Theme.gold2 : Theme.accent
+                visible: valueSlider.visualFocus
+            }
         }
 
         // UI Moments cards 12 / 18: a value set from elsewhere (a reset, a

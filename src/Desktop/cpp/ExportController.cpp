@@ -367,21 +367,17 @@ QJsonObject ExportController::describeDesktop(const DesktopReportReading &readin
 
 QVariantMap ExportController::describeIntegrityResult(bool ok, const QVariantMap &payload,
                                                       const QString &errorCode,
-                                                      const QString &errorMessage)
+                                                      const QString &errorMessage, bool unknownMessage)
 {
     QVariantMap result;
     if (!ok) {
-        // A Collector older than the message answers ERR_UNKNOWN_MESSAGE; the
-        // mock and some builds say ERR_BAD_REQUEST / ERR_UNSUPPORTED for the
-        // same thing. That is a missing feature, not a damaged database.
-        const bool unsupported = errorCode == QLatin1String("ERR_UNKNOWN_MESSAGE")
-                                 || errorCode == QLatin1String("ERR_UNSUPPORTED")
-                                 || errorCode == QLatin1String("ERR_BAD_REQUEST");
+        // A Collector older than the message refuses its type: a missing
+        // feature, not a damaged database.
         result.insert(QStringLiteral("state"),
-                      unsupported ? QStringLiteral("unsupported") : QStringLiteral("error"));
+                      unknownMessage ? QStringLiteral("unsupported") : QStringLiteral("error"));
         result.insert(QStringLiteral("error"), true);
         result.insert(QStringLiteral("text"),
-                      unsupported
+                      unknownMessage
                           ? tr("当前后台服务不支持数据完整性检查，请更新软件后重试。")
                           : tr("数据完整性检查未完成：%1")
                                 .arg(errorMessage.isEmpty() ? errorCode : errorMessage));
@@ -415,12 +411,15 @@ void ExportController::checkDatabaseIntegrity()
 
     // whenDone() also covers a request that failed before it was sent (pipe
     // down): the button must come back either way.
-    m_backend->checkDatabaseIntegrity()->whenDone(
-        this, [this](bool ok, const QVariantMap &payload, const QString &code,
-                     const QString &message) {
+    BackendReply *reply = m_backend->checkDatabaseIntegrity();
+    const QPointer<BackendReply> guard(reply);
+    reply->whenDone(
+        this, [this, guard](bool ok, const QVariantMap &payload, const QString &code,
+                            const QString &message) {
             m_integrityRunning = false;
-            m_describeIntegrity = [ok, payload, code, message] {
-                return describeIntegrityResult(ok, payload, code, message);
+            const bool unknownMessage = BackendReply::isUnknownMessage(guard);
+            m_describeIntegrity = [ok, payload, code, message, unknownMessage] {
+                return describeIntegrityResult(ok, payload, code, message, unknownMessage);
             };
             m_integrityResult = m_describeIntegrity();
             Q_EMIT integrityCheckChanged();
@@ -443,8 +442,19 @@ void ExportController::openDatabaseFolder(const QString &databasePath)
     }
     // A shell hand-off to a local folder, never to a URL derived from backend
     // data. AppController::openCaptureValidationFolder() is the other one.
-    QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
-    Q_EMIT toastRequested(tr("已打开 %1").arg(QDir::toNativeSeparators(folder)));
+    openFolder(folder);
+}
+
+void ExportController::openFolder(const QString &folder)
+{
+    // The shell can refuse (no file manager registered, a policy): then the folder is
+    // named to be opened by hand rather than reported opened (review 2026-12-16, 4.2).
+    const QString shown = QDir::toNativeSeparators(folder);
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(folder))) {
+        Q_EMIT toastRequested(tr("没能打开 %1，请在文件资源管理器中自行打开。").arg(shown));
+        return;
+    }
+    Q_EMIT toastRequested(tr("已打开 %1").arg(shown));
 }
 
 void ExportController::openLogsFolder()
@@ -458,8 +468,7 @@ void ExportController::openLogsFolder()
         return;
     }
     // A local folder only, as openDatabaseFolder() above.
-    QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
-    Q_EMIT toastRequested(tr("已打开 %1").arg(QDir::toNativeSeparators(folder)));
+    openFolder(folder);
 }
 
 } // namespace mr

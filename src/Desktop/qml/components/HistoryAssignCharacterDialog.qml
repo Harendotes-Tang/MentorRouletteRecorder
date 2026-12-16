@@ -115,7 +115,7 @@ MotionDialog {
             id: reasonField
             objectName: "historyAssignCharacterReason"
             Layout.fillWidth: true
-            maximumLength: 500
+            maximumLength: Runtime.runForm.maxReasonLength
             enabled: !Runtime.app.historyBatchRunning
             placeholderText: qsTranslate("HistoryPage", "操作原因（必填）")
             Accessible.name: qsTranslate("HistoryPage", "批量操作原因")

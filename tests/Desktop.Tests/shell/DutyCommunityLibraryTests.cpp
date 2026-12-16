@@ -1,7 +1,7 @@
 // 副本提醒与导随宏's shared library tab: entries that read alike folded under the first one,
-// the job filter, each entry's 👍 on GitHub, the maintainer's review, shared text shown as written
-// and the status icons it may show. (The 收藏 star is in DutyCommunityInteraction; the float's
-// module in OverlayDutyNotes.)
+// the job filter, each entry's 👍 on GitHub, shared text shown as written and the status icons
+// it may show. (The 收藏 star is in DutyCommunityInteraction; the maintainer's review in
+// DutyCommunityReview; the float's module in OverlayDutyNotes.)
 //
 // The scene is the statistics float's (StatisticsSceneFixture.h), opened on Main.qml.
 
@@ -39,9 +39,6 @@ private Q_SLOTS:
     void communityPublicLibraryFoldsAndFilters();
     void sharedLibraryShowsLikesAndSortsByThem();
     void sharedLibraryLikesAndUnlikesAfterDeviceAuthorization();
-    void maintainerReviewUsesThePublishedSnapshot();
-    void aFinishedReviewLeavesTheListBeforeTheLibraryShowsIt();
-    void aSettledReviewIsNotSentAgainFromTheOldSnapshot();
     void aTransportFailureKeepsTheAccountAndThePoll();
     void aJobOfferedOnlyWhileTickedKeepsItsRowWhenUnticked();
     void sharedTextShowsItsMarkupAsWritten();
@@ -399,243 +396,6 @@ void DutyCommunityLibraryTests::sharedLibraryLikesAndUnlikesAfterDeviceAuthoriza
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
-void DutyCommunityLibraryTests::maintainerReviewUsesThePublishedSnapshot()
-{
-    const auto s = [](const char *text) { return QString::fromUtf8(text); };
-    Scene scene;
-    QObject *dialog = openCommunityDialog(scene);
-    QVERIFY2(dialog, qPrintable(scene.errors));
-    dialog->setProperty("tab", QStringLiteral("public"));
-    const QVariantMap online{{QStringLiteral("enabled"), true}};
-    QVERIFY(QMetaObject::invokeMethod(dialog, "loadPublic", Q_ARG(QVariant, QStringLiteral("online")),
-                                      Q_ARG(QVariant, online)));
-    QTRY_COMPARE(rowIds(dialog->property("publicRows")).size(), 6);
-
-    const auto open = QStringLiteral("dutyCommunityReviewOpen");
-    const auto apply = QStringLiteral("dutyCommunityReviewApply");
-    QVERIFY(!scene.item(open, true));
-    auto *review = dialog->findChild<QObject *>(QStringLiteral("dutyCommunityReviewDialog"));
-    QVERIFY(review);
-    QVERIFY(QMetaObject::invokeMethod(dialog, "openReview"));
-    QVERIFY(!review->property("visible").toBool());
-
-    scene.app->setMaintainerToolsVisible(true);
-    QTRY_VERIFY(scene.item(open, true));
-    QVERIFY(scene.click(open));
-    QTRY_VERIFY(review->property("visible").toBool());
-    QTRY_VERIFY(review->property("configured").toBool());
-    QCOMPARE(review->property("filter").toString(), QStringLiteral("community"));
-    QCOMPARE(qmlList(review->property("rows")).size(), 5);
-    auto *filter = scene.item(QStringLiteral("dutyCommunityReviewFilter"), true);
-    QVERIFY(filter && filter->property("naturalWidth").toReal() > 0);
-    QVERIFY(filter->width() >= filter->property("naturalWidth").toReal() - 1);
-    auto *entries = scene.item(QStringLiteral("dutyCommunityReviewEntries"), true);
-    QVERIFY(entries);
-    scene.mainWindow()->requestActivate();
-    QVERIFY(QTest::qWaitForWindowActive(scene.mainWindow()));
-    entries->forceActiveFocus();
-    QTRY_VERIFY(entries->hasActiveFocus());
-    QTest::keyClick(scene.mainWindow(), Qt::Key_Down);
-    QTRY_COMPARE(entries->property("currentIndex").toInt(), 1);
-    QTest::keyClick(scene.mainWindow(), Qt::Key_Up);
-    QTRY_COMPARE(entries->property("currentIndex").toInt(), 0);
-    auto pick = qmlMap(review->property("current"));
-    QCOMPARE(pick.value(QStringLiteral("status")).toString(), QStringLiteral("community"));
-    QCOMPARE(pick.value(QStringLiteral("revision")).toInt(), 1);
-    const QString id = pick.value(QStringLiteral("id")).toString();
-
-    QVERIFY(scene.click(apply));
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
-    QCOMPARE(qmlList(review->property("rows")).size(), 5);
-    QVERIFY(!scene.item(apply, true)->property("enabled").toBool());
-    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_visible"));
-    QCOMPARE(qmlList(review->property("rows")).size(), 4);
-    QCOMPARE(scene.item(QStringLiteral("dutyCommunityReviewOutcome"), true)->property("text").toString(),
-             s("共享库已显示新的核验状态。"));
-
-    auto *verifiedLabel = visibleText(filter, s("已核验"));
-    QVERIFY(verifiedLabel);
-    QTest::mouseClick(scene.mainWindow(), Qt::LeftButton, {},
-        verifiedLabel->mapToScene(QPointF(verifiedLabel->width() / 2, verifiedLabel->height() / 2)).toPoint());
-    QTRY_COMPARE(review->property("filter").toString(), QStringLiteral("verified"));
-    const auto verified = qmlList(review->property("rows"));
-    QCOMPARE(verified.size(), 2);
-    const auto updated = std::ranges::find_if(verified, [&id](const QVariant &item) {
-        return item.toMap().value(QStringLiteral("id")).toString() == id;
-    });
-    QVERIFY(updated != verified.cend());
-    QCOMPARE(updated->toMap().value(QStringLiteral("revision")).toInt(), 2);
-
-    QVERIFY(QMetaObject::invokeMethod(review, "pick",
-                                      Q_ARG(QVariant, static_cast<int>(std::distance(verified.cbegin(), updated)))));
-    QCOMPARE(scene.item(apply, true)->property("text").toString(), s("改为未核验"));
-    QVERIFY(scene.click(apply));
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
-    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_visible"));
-    QCOMPARE(qmlList(review->property("rows")).size(), 1);
-    // The entry sent has left 已核验; the one left is picked before it is sent (#37).
-    QVERIFY(QMetaObject::invokeMethod(review, "pick", Q_ARG(QVariant, 0)));
-    QVERIFY(scene.click(apply));
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
-    scene.backend.heldCommunityAction = QStringLiteral("review_run");
-    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
-    QVERIFY(scene.backend.heldCommunityReply);
-    scene.backend.heldCommunityReply->succeed({{QStringLiteral("status"), QStringLiteral("review_unavailable")}});
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_unavailable"));
-    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewStopTracking")));
-    scene.backend.heldCommunityReply->succeed({{QStringLiteral("status"), QStringLiteral("review_succeeded")}});
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_tracking_stopped"));
-    QVERIFY(scene.item(QStringLiteral("dutyCommunityReviewRunLink"), true));
-    QVERIFY(scene.item(apply, true)->isEnabled());
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
-}
-
-// A finished review run moves its entry to the new status at once, while GitHub's CDN still serves
-// the old snapshot, and the pane keeps asking until the library shows it (owner, 2026-12-06:
-// 核验成功后没有从未核验里删去). The list is built anew on every library read and when a run
-// settles, and a list view then goes back to its first row: the pick follows its entry by id, and
-// once the entry has left the list nothing is picked, so the button never goes out for another
-// entry (review 2026-12-14, #37).
-void DutyCommunityLibraryTests::aFinishedReviewLeavesTheListBeforeTheLibraryShowsIt()
-{
-    const auto s = [](const char *text) { return QString::fromUtf8(text); };
-    Scene scene;
-    QObject *dialog = openCommunityDialog(scene);
-    QVERIFY2(dialog, qPrintable(scene.errors));
-    dialog->setProperty("tab", QStringLiteral("public"));
-    const QVariantMap online{{QStringLiteral("enabled"), true}};
-    QVERIFY(QMetaObject::invokeMethod(dialog, "loadPublic", Q_ARG(QVariant, QStringLiteral("online")),
-                                      Q_ARG(QVariant, online)));
-    QTRY_COMPARE(rowIds(dialog->property("publicRows")).size(), 6);
-    scene.backend.setCommunityStaleRefreshes(2);
-    scene.app->setMaintainerToolsVisible(true);
-    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityReviewOpen"), true));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewOpen")));
-    auto *review = dialog->findChild<QObject *>(QStringLiteral("dutyCommunityReviewDialog"));
-    QVERIFY(review);
-    QTRY_VERIFY(review->property("visible").toBool() && review->property("configured").toBool());
-    QCOMPARE(qmlList(review->property("rows")).size(), 5);
-    const auto ids = [&] {
-        QStringList out;
-        const QVariantList rows = qmlList(review->property("rows"));
-        for (const QVariant &item : rows)
-            out << item.toMap().value(QStringLiteral("id")).toString();
-        return out;
-    };
-    const auto currentId = [&] { return qmlMap(review->property("current")).value(QStringLiteral("id")).toString(); };
-    auto *entries = scene.item(QStringLiteral("dutyCommunityReviewEntries"), true);
-    QVERIFY(entries);
-    scene.mainWindow()->requestActivate();
-    QVERIFY(QTest::qWaitForWindowActive(scene.mainWindow()));
-    entries->forceActiveFocus();
-    QTRY_VERIFY(entries->hasActiveFocus());
-    QTest::keyClick(scene.mainWindow(), Qt::Key_Down);
-    QTest::keyClick(scene.mainWindow(), Qt::Key_Down);
-    QTRY_COMPARE(currentId(), ids().at(2));
-    const QString id = currentId();
-    // The library read again hands over the same entries as new rows: the pick stays, and so do
-    // the keyboard and Space, on its row rather than the first (#37).
-    dialog->setProperty("publicRows", dialog->property("publicRows"));
-    QCOMPARE(currentId(), id);
-    QTRY_COMPARE(entries->property("currentIndex").toInt(), 2);
-    QTRY_VERIFY(entries->property("currentItem").value<QQuickItem *>()->hasActiveFocus());
-    QTest::keyClick(scene.mainWindow(), Qt::Key_Space);
-    QCOMPARE(currentId(), id);
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewApply")));
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_queued"));
-    QCOMPARE(qmlMap(review->property("submission")).value(QStringLiteral("id")).toString(), id);
-    QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
-
-    // The run succeeded but the library still has the old snapshot: the entry has left 未核验,
-    // and nothing there is picked in its place.
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_waiting_publication"));
-    QTRY_VERIFY(!dialog->property("refreshing").toBool());
-    QCOMPARE(qmlList(review->property("rows")).size(), 4);
-    QVERIFY(currentId().isEmpty());
-    QTRY_COMPARE(entries->property("currentIndex").toInt(), -1);
-    QVERIFY(!scene.item(QStringLiteral("dutyCommunityReviewApply"), true));
-    review->setProperty("filter", QStringLiteral("verified"));
-    QTRY_VERIFY(ids().contains(id));
-    QVERIFY(QMetaObject::invokeMethod(review, "pick", Q_ARG(QVariant, ids().indexOf(id))));
-    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityReviewPublicStatus"), true)->property("text").toString()
-                    .contains(s("等待共享库刷新")));
-    QVERIFY(!scene.item(QStringLiteral("dutyCommunityReviewApply"), true)->property("enabled").toBool());
-
-    // Every 15 s the pane asks again; the second of these finds the new snapshot.
-    QObject *timer = review->findChild<QObject *>(QStringLiteral("dutyCommunityReviewPublicationTimer"));
-    QVERIFY(timer && timer->property("running").toBool());
-    QVERIFY(QMetaObject::invokeMethod(timer, "triggered"));
-    QTRY_VERIFY(!dialog->property("refreshing").toBool());
-    QCOMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_waiting_publication"));
-    review->setProperty("publicationChecks", 1);
-    QVERIFY(QMetaObject::invokeMethod(timer, "triggered"));
-    QTRY_COMPARE(review->property("reviewOutcome").toString(), QStringLiteral("review_visible"));
-    QVERIFY(ids().contains(id));
-    QVERIFY(!scene.item(QStringLiteral("dutyCommunityReviewPublicStatus"), true)->property("text").toString()
-                 .contains(s("等待共享库刷新")));
-    QCOMPARE(qmlMap(review->property("settled")).size(), 0);
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
-}
-
-// R2b-3 (audit 2026-12-06): an entry listed under the status a finished run gave it, before the
-// library shows that, is not sent again, also once another entry's run has finished: the snapshot
-// still holds its old status and revision, so 「改为未核验」 would send 已核验 again and the
-// workflow would refuse the revision.
-void DutyCommunityLibraryTests::aSettledReviewIsNotSentAgainFromTheOldSnapshot()
-{
-    const auto s = [](const char *text) { return QString::fromUtf8(text); };
-    Scene scene;
-    QObject *dialog = openCommunityDialog(scene);
-    QVERIFY2(dialog, qPrintable(scene.errors));
-    dialog->setProperty("tab", QStringLiteral("public"));
-    const QVariantMap online{{QStringLiteral("enabled"), true}};
-    QVERIFY(QMetaObject::invokeMethod(dialog, "loadPublic", Q_ARG(QVariant, QStringLiteral("online")),
-                                      Q_ARG(QVariant, online)));
-    QTRY_COMPARE(rowIds(dialog->property("publicRows")).size(), 6);
-    scene.backend.setCommunityStaleRefreshes(2);
-    scene.app->setMaintainerToolsVisible(true);
-    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityReviewOpen"), true));
-    QVERIFY(scene.click(QStringLiteral("dutyCommunityReviewOpen")));
-    auto *review = dialog->findChild<QObject *>(QStringLiteral("dutyCommunityReviewDialog"));
-    QVERIFY(review);
-    QTRY_VERIFY(review->property("visible").toBool() && review->property("configured").toBool());
-    const auto apply = QStringLiteral("dutyCommunityReviewApply");
-    const auto outcome = [&] { return review->property("reviewOutcome").toString(); };
-    // Two entries of 未核验 marked 已核验, each run finished while the library is still the old one.
-    QStringList done;
-    for (int run = 0; run < 2; ++run) {
-        // The first run's entry leaves 未核验 and nothing is picked until the maintainer picks (#37).
-        QVERIFY(QMetaObject::invokeMethod(review, "pick", Q_ARG(QVariant, 0)));
-        done << qmlMap(review->property("current")).value(QStringLiteral("id")).toString();
-        QVERIFY(scene.click(apply));
-        QTRY_COMPARE(outcome(), QStringLiteral("review_queued"));
-        QVERIFY(QMetaObject::invokeMethod(review, "queryRun"));
-        QTRY_COMPARE(outcome(), QStringLiteral("review_waiting_publication"));
-        QTRY_VERIFY(!dialog->property("refreshing").toBool());
-    }
-    QVERIFY(done.at(0) != done.at(1));
-    review->setProperty("filter", QStringLiteral("verified"));
-    const auto ids = [&] {
-        QStringList out;
-        const QVariantList rows = qmlList(review->property("rows"));
-        for (const QVariant &item : rows)
-            out << item.toMap().value(QStringLiteral("id")).toString();
-        return out;
-    };
-    QTRY_VERIFY(ids().contains(done.at(0)));
-    QVERIFY(QMetaObject::invokeMethod(review, "pick", Q_ARG(QVariant, ids().indexOf(done.at(0)))));
-    QTRY_COMPARE(qmlMap(review->property("current")).value(QStringLiteral("id")).toString(), done.at(0));
-    QCOMPARE(scene.item(apply, true)->property("text").toString(), s("改为未核验"));
-    QVERIFY(!scene.item(apply, true)->property("enabled").toBool());
-    QVERIFY(QMetaObject::invokeMethod(review, "submit"));
-    QCOMPARE(qmlMap(review->property("submission")).value(QStringLiteral("id")).toString(), done.at(1));
-    QCOMPARE(outcome(), QStringLiteral("review_waiting_publication"));
-    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
-}
-
 // A failed request says nothing about the GitHub account: it stays, and 退出 GitHub with it (the
 // Collector may still hold the token). A device grant's poll put off - the Collector busy, the
 // request or its answer lost on the way - is asked again while the code can still be valid; a
@@ -795,7 +555,8 @@ void DutyCommunityLibraryTests::sharedTextShowsItsMarkupAsWritten()
 }
 
 // The status icons a reminder may show (audit 2026-12-06, R2a-4, R2a-5): a manifest row whose file
-// leaves the icon directory, that names nothing or whose icon is missing is left out, each name is
+// leaves the icon directory or is not written plainly (review 2026-12-16, C: the job and role
+// icons' rule), that names nothing or whose icon is missing is left out, each name is
 // offered once, longest first (物理受伤加重 is found before 受伤加重), and a player's own icon goes
 // before the bundled one. The bundled names leave out everyday words: 加重, Heavy and Slow.
 void DutyCommunityLibraryTests::statusCatalogOffersOnlyTheIconsAtHand()
@@ -816,6 +577,7 @@ void DutyCommunityLibraryTests::statusCatalogOffersOnlyTheIconsAtHand()
         {"key": "phys", "file": "statuses/b.png", "names": {"zh-Hans": ["物理受伤加重", "受伤加重", ""]},
          "left_out_names": {"zh-Hans": ["加重"]}},
         {"file": "../outside.png", "names": {"zh-Hans": ["越界"]}},
+        {"file": "statuses/./b.png", "names": {"zh-Hans": ["绕路"]}},
         {"file": "statuses/missing.png", "names": {"zh-Hans": ["缺图"]}},
         {"file": "statuses/a.png", "names": {"zh-Hans": ["", "  "], "en": [""]}}
     ]})");

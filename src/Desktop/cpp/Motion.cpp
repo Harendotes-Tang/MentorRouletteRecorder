@@ -32,7 +32,8 @@ namespace {
 class ProbeClock final : public QAnimationDriver
 {
 public:
-    ProbeClock()
+    explicit ProbeClock(QObject *parent = nullptr)
+        : QAnimationDriver(parent)
     {
         QObject::connect(&m_realTime, &QTimer::timeout, &m_realTime, [this] {
             const qint64 now = m_wall.elapsed();

@@ -82,7 +82,7 @@ public sealed class OodleTempOwnershipTests : IDisposable
     public void EmptyingTheManifestRemovesTheFileOnTheRunningPathToo()
     {
         var manifest = _directory.Combine("oodle-temp.json");
-        var cleaner = new OodleTempCopyCleaner(_directory.Path, manifestPath: manifest);
+        var cleaner = new OodleTempCopyCleaner(_directory.Path, manifestPath: manifest, elevated: NotElevated);
         cleaner.Arm(Write("game.exe"));
         var native = new OodleNative_Ffxiv(new SigScan());
         var owned = Write(Path.Combine("Machina.FFXIV", "owned.exe"));
@@ -139,8 +139,8 @@ public sealed class OodleTempOwnershipTests : IDisposable
     public void ACleanerNeverErasesAnotherCleanersEntriesFromTheManifest()
     {
         var manifest = _directory.Combine("oodle-temp.json");
-        var earlier = new OodleTempCopyCleaner(_directory.Path, manifestPath: manifest);
-        var later = new OodleTempCopyCleaner(_directory.Path, manifestPath: manifest);
+        var earlier = new OodleTempCopyCleaner(_directory.Path, manifestPath: manifest, elevated: NotElevated);
+        var later = new OodleTempCopyCleaner(_directory.Path, manifestPath: manifest, elevated: NotElevated);
         earlier.Arm(Write("game.exe"));
         later.Arm(_directory.Combine("game.exe"));
         var kept = Write(Path.Combine("Machina.FFXIV", "still-loaded.exe"));
@@ -177,7 +177,7 @@ public sealed class OodleTempOwnershipTests : IDisposable
         var copy = Path.Combine(machinaTemp, Guid.NewGuid().ToString("N") + ".exe");
         File.WriteAllBytes(copy, new byte[2048]);
 
-        var cleaner = new OodleTempCopyCleaner(temp, manifestPath: manifest);
+        var cleaner = new OodleTempCopyCleaner(temp, manifestPath: manifest, elevated: NotElevated);
         cleaner.Arm(@"D:\SdoA\FFXIV\game\ffxiv_dx11.exe");
         cleaner.RememberPathField(new PathHolder(copy), typeof(PathHolder).GetField("Path"));
 
@@ -192,7 +192,7 @@ public sealed class OodleTempOwnershipTests : IDisposable
 
         // A new process with no memory of the first: the manifest is its only evidence, and
         // it is sufficient.
-        Assert.Equal(1, OodleTempCopyCleaner.SweepManifest(manifest, temp));
+        Assert.Equal(1, OodleTempCopyCleaner.SweepManifest(manifest, temp, elevated: false));
         Assert.False(File.Exists(copy));
         Assert.Empty(OodleTempCopyCleaner.ReadManifest(manifest));
         Assert.Equal(OodleTempManifestReading.Empty, OodleTempCopyCleaner.InspectManifest(manifest));
@@ -217,6 +217,97 @@ public sealed class OodleTempOwnershipTests : IDisposable
         Assert.Equal(0, OodleTempCopyCleaner.SweepManifest(manifest, _directory.Combine("temp")));
         Assert.True(File.Exists(elsewhere));
     }
+
+    /// <summary>
+    /// Review 2026-12-16, H1. The manifest and the temp folder are the user's to write and to point anywhere: an
+    /// ordinary program can list a name and make <c>Machina.FFXIV</c> a junction into a folder only administrators may
+    /// change. Elevated (split token) the startup sweep deletes nothing and leaves the manifest as it is; an elevated
+    /// start has nothing of its own there anyway, since its copies land in the protected folder (ElevatedOodleArea),
+    /// which removes its own leftovers. Not elevated, the sweep reaches only what the user could delete anyway.
+    /// </summary>
+    [Fact]
+    public void AnElevatedStartupSweepDeletesNothingEvenThroughAJunction()
+    {
+        var temp = _directory.Combine("temp");
+        Directory.CreateDirectory(temp);
+        var protectedFolder = Directory.CreateDirectory(_directory.Combine("protected")).FullName;
+        var victim = Path.Combine(protectedFolder, "victim.exe");
+        File.WriteAllBytes(victim, new byte[16]);
+        var link = Path.Combine(temp, OodleTempCopyCleaner.MachinaTempFolderName);
+        Junction.Create(link, protectedFolder);
+        var manifest = _directory.Combine("oodle-temp.json");
+        File.WriteAllText(manifest, "{\"version\":1,\"paths\":[" +
+            System.Text.Json.JsonSerializer.Serialize(Path.Combine(link, "victim.exe")) + "]}");
+        try
+        {
+            Assert.Equal(0, OodleTempCopyCleaner.SweepManifest(manifest, temp, elevated: true));
+            Assert.True(File.Exists(victim));
+            Assert.Single(OodleTempCopyCleaner.ReadManifest(manifest));
+
+            // The same sweep not elevated goes through the junction: the arrangement above is a real one.
+            Assert.Equal(1, OodleTempCopyCleaner.SweepManifest(manifest, temp, elevated: false));
+            Assert.False(File.Exists(victim));
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    /// <summary>
+    /// Review 2026-12-16, CR S1. The startup sweep leaves the manifest alone when elevated, and so does a capture's own
+    /// cleaner: the manifest sits in the user's data directory, which an ordinary program can make a junction into a
+    /// folder only administrators may change, and writing or removing it there with an administrator's rights would
+    /// overwrite or delete what that folder holds under the manifest's name. Nothing is lost: an elevated start's copy
+    /// lands in the protected folder, which removes its own leftovers, and is still deleted when its capture stops.
+    /// </summary>
+    [Fact]
+    public void AnElevatedCaptureNeitherWritesNorRemovesTheManifest()
+    {
+        var protectedFolder = Directory.CreateDirectory(_directory.Combine("protected")).FullName;
+        var data = _directory.Combine("data");
+        Junction.Create(data, protectedFolder);
+        var manifest = Path.Combine(data, "oodle-temp.json");
+        var guarded = Path.Combine(protectedFolder, "oodle-temp.json");
+        var elevatedTemp = _directory.Combine("elevated-temp");
+        Directory.CreateDirectory(Path.Combine(elevatedTemp, OodleTempCopyCleaner.MachinaTempFolderName));
+        try
+        {
+            var elevated = new OodleTempCopyCleaner(_directory.Path, manifestPath: manifest, elevated: () => true);
+            elevated.Arm(Write("game.exe"), elevatedTemp);
+            var first = Copy(elevatedTemp, "first.exe");
+            elevated.RememberPathField(new PathHolder(first), typeof(PathHolder).GetField("Path"));
+            Assert.False(File.Exists(guarded), "an elevated registration must not create the manifest");
+
+            File.WriteAllText(guarded, "administrators' file");
+            var second = Copy(elevatedTemp, "second.exe");
+            elevated.RememberPathField(new PathHolder(second), typeof(PathHolder).GetField("Path"));
+            Assert.Equal(2, elevated.Sweep());
+            Assert.False(File.Exists(first));
+            Assert.False(File.Exists(second));
+            Assert.Equal("administrators' file", File.ReadAllText(guarded));
+
+            // The same steps not elevated write the manifest through the junction: the arrangement above is a real one.
+            var ordinary = new OodleTempCopyCleaner(_directory.Path, manifestPath: manifest, elevated: NotElevated);
+            ordinary.Arm(_directory.Combine("game.exe"));
+            var owned = Write(Path.Combine(OodleTempCopyCleaner.MachinaTempFolderName, "owned.exe"));
+            ordinary.RememberPathField(new PathHolder(owned), typeof(PathHolder).GetField("Path"));
+            Assert.Equal(new[] { owned }, OodleTempCopyCleaner.ReadManifest(guarded));
+        }
+        finally
+        {
+            Directory.Delete(data);
+        }
+    }
+
+    private static string Copy(string temp, string name)
+    {
+        var path = Path.Combine(temp, OodleTempCopyCleaner.MachinaTempFolderName, name);
+        File.WriteAllBytes(path, new byte[16]);
+        return path;
+    }
+
+    private static bool NotElevated() => false;
 
     /// <summary>A missing or malformed manifest reads as nothing, and deletes nothing.</summary>
     [Fact]

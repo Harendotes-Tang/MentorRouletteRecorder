@@ -105,35 +105,61 @@ public sealed class CalibrationEvidencePersistenceTests
         persistence.StartPending((_, written) => Assert.True(written));
     }
 
+    /// <summary>
+    /// The write runs off the delivering thread and outside the session gate, and the shutdown wait returns only once it
+    /// has completed (review R4, M8 / L-D1). What the save sees is recorded and asserted here, on the test thread: an
+    /// assertion inside the save would be swallowed with the write's own failures. StartPending is called with the gate
+    /// held, so a write run in place would run under it; the shutdown wait is begun while the write is still held.
+    /// </summary>
     [Fact]
     public async Task DiskWriteDoesNotHoldTheSessionGateAndShutdownWaitsForCompletion()
     {
         var gate = new object();
         using var started = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
+        var gateHeldByTheWrite = false;
+        var released = false;
         var persistence = new CalibrationEvidencePersistence(gate, (_, _, _, _) =>
         {
-            Assert.False(Monitor.IsEntered(gate));
+            gateHeldByTheWrite = Monitor.IsEntered(gate);
             started.Set();
-            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            released = release.Wait(TimeSpan.FromSeconds(5));
             return true;
         }, (_, _) => { });
         Assert.True(persistence.TryStage(Region.Cn, "build", "template", Evidence(), 1));
         var completed = false;
-        persistence.StartPending((_, _) => completed = true);
+        lock (gate)
+        {
+            persistence.StartPending((_, _) => completed = true);
+        }
+
+        bool? completedWhenTheWaitReturned = null;
+        using var waiting = new ManualResetEventSlim();
+        var waiter = new Thread(() =>
+        {
+            waiting.Set();
+            persistence.WaitForPendingWrite();
+            completedWhenTheWaitReturned = completed;
+        }) { IsBackground = true };
         try
         {
             Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
             var readState = Task.Run(() => { lock (gate) return 1; });
             Assert.Equal(1, await readState.WaitAsync(TimeSpan.FromSeconds(5)));
+            waiter.Start();
+            Assert.True(waiting.Wait(TimeSpan.FromSeconds(5)));
+            // A wait that did not wait returns at once; the write is released only after it had every chance to.
+            await Task.Delay(100);
         }
         finally
         {
             release.Set();
         }
 
-        await Task.Run(persistence.WaitForPendingWrite).WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.True(completed);
+        Assert.True(waiter.Join(TimeSpan.FromSeconds(10)));
+        Assert.True(released);
+        Assert.False(gateHeldByTheWrite);
+        Assert.True(completedWhenTheWaitReturned);
     }
 
     private static CalibrationSnapshot Evidence() =>

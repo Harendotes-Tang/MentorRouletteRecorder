@@ -164,8 +164,8 @@ bool verifyRecordingAlertFlow(QQuickWindow *window, mr::MockBackend *backend, mr
                           relative.x(), style->width(), card->width()); return false;
             }
         }
-        for (const auto &forbidden : {QString::fromUtf8("开始捕获"), QString::fromUtf8("开始验证"),
-                 QString::fromUtf8("停止捕获"), QString::fromUtf8("维护者工具"), QString::fromUtf8("对照核对")}) {
+        for (const auto &forbidden : {QStringLiteral("开始捕获"), QStringLiteral("开始验证"),
+                 QStringLiteral("停止捕获"), QStringLiteral("维护者工具"), QStringLiteral("对照核对")}) {
             if (sceneShowsText(window->contentItem(), forbidden)) {
                 qCritical("normal page %d exposes maintenance text: %s", page, qPrintable(forbidden)); return false;
             }

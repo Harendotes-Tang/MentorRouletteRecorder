@@ -160,7 +160,10 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
         lock (FactoryLock) NativeField.SetValue(null, native);
         try
         {
-            Assert.ThrowsAny<Exception>(runtime.Dispose);
+            // The native call itself failed (R4, L-C9): any exception thrown before it would pass ThrowsAny.
+            var error = Assert.Throws<CollectorException>(runtime.Dispose);
+            Assert.IsType<IOException>(error.InnerException);
+            Assert.Equal(1, proxy.Attempts);
             Assert.Same(native, ReadMachinaNative());
             proxy.Fail = false;
             runtime.Dispose();
@@ -203,11 +206,17 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
         try
         {
             Assert.Throws<CollectorException>(runtime.Install);
-            Assert.ThrowsAny<Exception>(runtime.Dispose);
+            var rolledBack = proxy.Attempts;
+            Assert.True(rolledBack >= 1, "the failed install must have tried to release the native it installed");
+            // Each release reached the native call and failed there (R4, L-C9), and the native stays for the retry.
+            var error = Assert.Throws<CollectorException>(runtime.Dispose);
+            Assert.IsType<IOException>(error.InnerException);
+            Assert.Equal(rolledBack + 1, proxy.Attempts);
             Assert.Same(native, ReadMachinaNative());
             proxy.Fail = false;
             runtime.Dispose();
             Assert.Null(ReadMachinaNative());
+            Assert.Equal(rolledBack + 2, proxy.Attempts);
         }
         finally { proxy.Fail = false; runtime.Dispose(); ClearMachinaNative(); WriteImplementation(originalImplementation); }
     }

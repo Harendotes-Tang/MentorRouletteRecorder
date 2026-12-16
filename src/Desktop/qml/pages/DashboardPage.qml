@@ -68,6 +68,21 @@ ScrollView {
     // 重试 reads the overview, the trend and every region whose own read failed; its buttons
     // turn until the overview read is answered (review RV-QML-5).
     readonly property bool statisticsRetrying: Runtime.app.dashboardRetrying === true
+    /// The value of one cell of 当前导随, by its key; a dash with no duty under way.
+    function currentRunValue(key) {
+        const run = Runtime.app.currentRun.run
+        if (!run)
+            return Runtime.fmt.dash()
+        switch (key) {
+        case "matched": return Runtime.fmt.localTime(run.matched_at_utc)
+        case "duty": return Theme.dutyName(run) || Runtime.fmt.dash()
+        case "job": return run.job_id > 0 ? Theme.jobName(run) : qsTr("未知")
+        case "elapsed": return Runtime.fmt.duration(Runtime.app.liveElapsedMs)
+        case "entered": return Runtime.fmt.localTime(run.entered_at_utc)
+        default: return Theme.live(Runtime.fmt.runConfidenceLabel(run))
+        }
+    }
+
     function retryStatistics() {
         Runtime.app.retryDashboard()
     }
@@ -674,27 +689,27 @@ ScrollView {
                         rowSpacing: 4
 
                         Repeater {
+                            // The cells, not their values: 已进行 changes every second, and a list
+                            // carrying it was a new list each second, which made all six cells
+                            // again (review 2026-12-16). Each cell reads its own value.
                             model: [
-                                { label: qsTr("匹配时间"), value: Runtime.app.currentRun.run ? Runtime.fmt.localTime(Runtime.app.currentRun.run.matched_at_utc) : "—" },
+                                { key: "matched", label: qsTr("匹配时间") },
                                 // The only value that may be shortened: a narrow window
                                 // (or a longer translation) elides the duty name, never
                                 // a time or the confidence.
-                                { label: qsTr("当前副本"), shrinks: true, value: Runtime.app.currentRun.run ? (Theme.dutyName(Runtime.app.currentRun.run) || "—") : "—" },
+                                { key: "duty", label: qsTr("当前副本"), shrinks: true },
                                 // Always shown: a run whose job the software has not read yet says so,
                                 // instead of the column disappearing and reappearing.
-                                { label: qsTr("当前职业"), kind: "job",
-                                  value: Runtime.app.currentRun.run ? (Runtime.app.currentRun.run.job_id > 0 ? Theme.jobName(Runtime.app.currentRun.run) : qsTr("未知")) : "—" },
-                                { label: qsTr("已进行"), value: Runtime.app.currentRun.run ? Runtime.fmt.duration(Runtime.app.liveElapsedMs) : "—" },
-                                { label: qsTr("进本时间"), value: Runtime.app.currentRun.run ? Runtime.fmt.localTime(Runtime.app.currentRun.run.entered_at_utc) : "—" },
-                                { label: qsTr("识别可信度"),
-                                  value: Runtime.app.currentRun.run
-                                         ? Theme.live(Runtime.fmt.runConfidenceLabel(Runtime.app.currentRun.run))
-                                         : Runtime.fmt.dash() }
+                                { key: "job", label: qsTr("当前职业"), kind: "job" },
+                                { key: "elapsed", label: qsTr("已进行") },
+                                { key: "entered", label: qsTr("进本时间") },
+                                { key: "confidence", label: qsTr("识别可信度") }
                             ]
 
                             delegate: ColumnLayout {
                                 id: runCell
                                 required property var modelData
+                                readonly property string value: page.currentRunValue(runCell.modelData.key)
 
                                 readonly property bool isJob: modelData.kind === "job"
                                 readonly property bool hasJob: liveJobId !== null
@@ -717,7 +732,7 @@ ScrollView {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: runCell.modelData.shrinks === true ? 0 : implicitWidth
                                     visible: !parent.isJob
-                                    text: runCell.modelData.value
+                                    text: runCell.value
                                     textFormat: Text.PlainText
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(13)
@@ -742,7 +757,7 @@ ScrollView {
                                     }
 
                                     Text {
-                                        text: runCell.modelData.value
+                                        text: runCell.value
                                         textFormat: Text.PlainText
                                         color: Theme.textPrimary
                                         font.pixelSize: Theme.fs(13)
@@ -780,7 +795,7 @@ ScrollView {
                     Layout.fillWidth: true
                     spacing: 16
 
-                    CardKicker { text: qsTr("完成趋势") }
+                    CardKicker { id: trendKicker; text: qsTr("完成趋势") }
 
                     RollingNumber {
                         objectName: "dashboardCompletedLast7Days"
@@ -832,6 +847,7 @@ ScrollView {
                 TrendChart {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    Accessible.name: trendKicker.text
                     presentationActive: page.presentationActive && page.visible
                     buckets: presentationActive ? Runtime.app.trendBuckets : []
                 }

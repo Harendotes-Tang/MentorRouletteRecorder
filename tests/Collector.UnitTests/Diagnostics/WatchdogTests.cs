@@ -20,6 +20,10 @@ public sealed class WatchdogTests : IDisposable
 {
     private readonly List<Process> _helpers = new();
 
+    // Hard exits fired by a watchdog from Watch(), which must never fire. Counted rather than thrown: the hard exit runs
+    // on a discarded task, where a throw would go unseen (R4, L-C1). Checked in Dispose.
+    private int _unexpectedHardExits;
+
     [Fact]
     public async Task ALiveParentIsLeftAloneAndADeadOneStopsTheCollector()
     {
@@ -113,20 +117,62 @@ public sealed class WatchdogTests : IDisposable
         // object graph that is already gone.
         var parent = StartIdleHelper();
         var stops = 0;
+        var hardExits = 0;
         var watchdog = new ParentProcessWatchdog(
             parent.Id,
             requestStop: () => Interlocked.Increment(ref stops),
             hardExitDelay: TimeSpan.FromMilliseconds(50),
-            hardExit: _ => throw new InvalidOperationException("the hard exit must not fire here"));
+            hardExit: _ => Interlocked.Increment(ref hardExits));
 
         watchdog.Start();
         watchdog.Dispose();
 
         await KillAsync(parent);
-        await Task.Delay(TimeSpan.FromSeconds(1));
+        // The watch has run to its end, so a stop it was going to request has been requested (R4, L-C2); a fixed
+        // delay instead passed on a starved pool without the watch having run at all.
+        await watchdog.WaitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(15)).Token);
+        // Past the 50 ms deadline, had one been set.
+        await Task.Delay(TimeSpan.FromMilliseconds(250));
 
         Assert.Equal(0, Volatile.Read(ref stops));
+        Assert.Equal(0, Volatile.Read(ref hardExits));
         Assert.False(watchdog.ParentExited);
+    }
+
+    /// <summary>
+    /// A graceful stop that finishes in time disposes the watchdog, and that cancels the pending hard exit (R4, L-C1):
+    /// the Collector closes its database itself rather than being cut short after it already has.
+    /// </summary>
+    [Fact]
+    public async Task AGracefulStopThatDisposesTheWatchdogInTimeCancelsTheHardExit()
+    {
+        var parent = StartIdleHelper();
+        var deadPid = parent.Id;
+        await KillAsync(parent);
+
+        var hardExits = 0;
+        var stopped = 0;
+        ParentProcessWatchdog? watchdog = null;
+        watchdog = new ParentProcessWatchdog(
+            deadPid,
+            requestStop: () =>
+            {
+                Interlocked.Increment(ref stopped);
+                watchdog!.Dispose();
+            },
+            hardExitDelay: TimeSpan.FromMilliseconds(200),
+            hardExit: _ => Interlocked.Increment(ref hardExits));
+        using (watchdog)
+        {
+            watchdog.Start();
+            await watchdog.WaitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(15)).Token);
+            Assert.True(watchdog.ParentExited);
+            Assert.Equal(1, Volatile.Read(ref stopped));
+
+            // Five times the deadline: a hard exit that was not cancelled has fired by now.
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            Assert.Equal(0, Volatile.Read(ref hardExits));
+        }
     }
 
     [Fact]
@@ -289,14 +335,14 @@ public sealed class WatchdogTests : IDisposable
     }
 
     /// <summary>A watchdog with a five-minute hard exit that must not fire; each stop request is counted.</summary>
-    private static ParentProcessWatchdog Watch(
+    private ParentProcessWatchdog Watch(
         int parentId, StrongBox<int> stops, DateTimeOffset? parentStartTime = null) =>
         new(
             parentId,
             requestStop: () => Interlocked.Increment(ref stops.Value),
             parentStartTime: parentStartTime,
             hardExitDelay: TimeSpan.FromMinutes(5),
-            hardExit: _ => throw new InvalidOperationException("the hard exit must not fire here"));
+            hardExit: _ => Interlocked.Increment(ref _unexpectedHardExits));
 
     /// <summary>Kills a helper and waits until it is gone.</summary>
     private static async Task KillAsync(Process parent)
@@ -370,5 +416,7 @@ public sealed class WatchdogTests : IDisposable
                 helper.Dispose();
             }
         }
+
+        Assert.Equal(0, Volatile.Read(ref _unexpectedHardExits));
     }
 }

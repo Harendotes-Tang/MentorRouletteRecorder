@@ -1,5 +1,8 @@
 #include "DesktopTestRunner.h"
+#include "SilentSpeechSupport.h"
+#include "CollectorRefusalTestSupport.h"
 #include "MockBackendTestSupport.h"
+#include "ScopedEnvironmentVariable.h"
 #include "TestCollectorGuard.h"
 #include "AppController.h"
 #include "DutyCatalog.h"
@@ -14,6 +17,8 @@
 #include "TtsService.h"
 
 #include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
 #include <QJsonDocument>
@@ -25,6 +30,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextToSpeech>
+#include <QUrl>
 
 namespace {
 
@@ -65,7 +71,7 @@ public:
             ++m_subscribeCalls;
 
         if (messageType == m_syncFailureType) {
-            reply->fail(m_syncFailureCode, m_syncFailureMessage);
+            reply->fail(m_syncFailureCode, m_syncFailureMessage, {}, m_syncFailureRef);
             return reply;
         }
 
@@ -97,7 +103,7 @@ public:
         const bool connected = m_connected;
         const QJsonObject response = payloadFor(messageType);
         QPointer<mr::BackendReply> guard(reply);
-        QTimer::singleShot(0, this, [guard, connected, response] {
+        QTimer::singleShot(0, this, [guard, connected, response, messageType] {
             if (!guard)
                 return;
             if (!connected) {
@@ -105,7 +111,7 @@ public:
                             QString::fromUtf8("后台服务尚未连接。"));
                 return;
             }
-            guard->succeed(response);
+            mrtest::answerUnmodelled(guard, messageType, response);
         });
         return reply;
     }
@@ -125,11 +131,12 @@ public:
     void setAutoRespond(bool value) { m_autoRespond = value; }
     void setSyncFailureType(const QString &value) { m_syncFailureType = value; }
     void setSyncFailure(const QString &type, const QString &code,
-                        const QString &message)
+                        const QString &message, const QJsonObject &messageRef = {})
     {
         m_syncFailureType = type;
         m_syncFailureCode = code;
         m_syncFailureMessage = message;
+        m_syncFailureRef = messageRef;
     }
     void setProfileStatus(const QString &value) { m_profileStatus = value; }
     void setCaptureState(const QString &value) { m_captureState = value; }
@@ -235,6 +242,7 @@ private:
     QString m_syncFailureType;
     QString m_syncFailureCode = QStringLiteral("ERR_SYNC_TEST");
     QString m_syncFailureMessage = QString::fromUtf8("同步拒绝测试");
+    QJsonObject m_syncFailureRef;
     QString m_profileStatus = QStringLiteral("UNVERIFIED");
     QString m_captureState = QStringLiteral("STOPPED");
 };
@@ -589,7 +597,6 @@ void DesktopTests::formatters_renderNullsAndDurations()
     // A tank is blue in every UI style. "accent" is blue only in classic: it is gold in 艾欧泽亚 and
     // flame orange in Harendotes, where the job statistics drew tanks in the theme's highlight colour.
     QCOMPARE(mr::JobCatalog::tokenForRoleGroup(QString::fromUtf8("坦克")), QStringLiteral("blue"));
-    QCOMPARE(mr::Formatters::roleColorToken(QStringLiteral("TANK")), QStringLiteral("blue"));
     QVariantMap recovered = inFlight;
     recovered.insert(QStringLiteral("pending_review"), true);
     QVERIFY(!mr::Formatters::runInProgress(recovered));
@@ -691,9 +698,8 @@ void DesktopTests::ttsService_readsTheVoicesAgainWhenTheAppIsActivated()
     QVERIFY(dir.isValid());
     mr::AppSettings settings(dir.filePath(QStringLiteral("desktop.ini")), nullptr);
     mr::TtsService tts(&settings, nullptr, mr::TtsService::EngineMode::Mock);
+    MR_REQUIRE_SILENT_SPEECH(&tts);
     auto *engine = tts.findChild<QTextToSpeech *>();
-    if (!engine || !tts.isAvailable())
-        QSKIP("Qt's mock speech engine plugin is not installed.");
     QTRY_COMPARE(engine->state(), QTextToSpeech::Ready);
     QTRY_VERIFY(!tts.voices().isEmpty());
     // The mock engine has no Chinese voice: the page offers the Windows speech settings.
@@ -773,31 +779,36 @@ void DesktopTests::roleCatalog_mapsEveryRoleToAnExistingIcon()
                                    QStringLiteral("magic"),
                                    QStringLiteral("allrounder")};
 
+    // The player's own extracted glyphs, in a folder of the test's own.
+    QTemporaryDir own;
+    QVERIFY(own.isValid());
+    const mrtest::ScopedEnvironmentVariable localAppData("LOCALAPPDATA", own.path().toUtf8());
     for (int i = 0; i < groups.size(); ++i) {
         const QString &group = groups.at(i);
         QCOMPARE(mr::RoleCatalog::roleKey(group), expectedKeys.at(i));
 
-        const QString resource = roles.roleIconResource(group);
-        QCOMPARE(resource,
-                 QStringLiteral(":/resources/icons/roles/") + expectedKeys.at(i)
-                     + QStringLiteral(".png"));
         // Game art is not bundled in a distributable build: the source is then empty and
         // RoleIcon draws its badge. A personal build (MR_BUNDLE_GAME_ICONS) resolves it.
-        const QString source = roles.roleIconSource(group);
-        if (QFile::exists(resource)) {
-            QVERIFY(source.startsWith(QStringLiteral("qrc:/resources/icons/roles/"))
-                    || source.startsWith(QStringLiteral("file:")));
-        } else {
-            QVERIFY(source.isEmpty() || source.startsWith(QStringLiteral("file:")));
-        }
+        const QString relative = QStringLiteral("roles/") + expectedKeys.at(i) + QStringLiteral(".png");
+        const QString bundled = QStringLiteral(":/resources/icons/") + relative;
+        QCOMPARE(roles.roleIconSource(group),
+                 QFile::exists(bundled) ? QStringLiteral("qrc") + bundled : QString());
+        // A glyph the player extracted comes first.
+        const QString extracted = QDir(own.path()).filePath(QStringLiteral("MentorRecorder/icons/") + relative);
+        QVERIFY(QDir().mkpath(QFileInfo(extracted).absolutePath()));
+        QFile file(extracted);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("png") == 3);
+        file.close();
+        QCOMPARE(roles.roleIconSource(group), QUrl::fromLocalFile(extracted).toString());
     }
 
     // Anything unmapped - a null role, an empty string, the coarse DPS bucket,
     // a job the catalogue has never seen - falls back to All-Rounder.
-    const QString allrounder = roles.roleIconResource(QString::fromUtf8("未知"));
-    QCOMPARE(roles.roleIconResource(QString()), allrounder);
-    QCOMPARE(roles.roleIconResource(QStringLiteral("DPS")), allrounder);
-    QCOMPARE(roles.roleIconResource(QString::fromUtf8("其他")), allrounder);
+    const QString allrounder = roles.roleIconSource(QString::fromUtf8("未知"));
+    QVERIFY(allrounder.endsWith(QStringLiteral("/roles/allrounder.png")));
+    QCOMPARE(roles.roleIconSource(QString()), allrounder);
+    QCOMPARE(roles.roleIconSource(QStringLiteral("DPS")), allrounder);
+    QCOMPARE(roles.roleIconSource(QString::fromUtf8("其他")), allrounder);
     QCOMPARE(mr::RoleCatalog::roleKey(QString()), QStringLiteral("allrounder"));
 
     // Coarse English aliases still resolve to the right glyph.
@@ -883,8 +894,9 @@ void DesktopTests::appController_rebuildsDutyOptionsAndHandlesCaptureFailure()
     // ERR_NPCAP_MISSING refusal, not a sentence invented by the UI.
     QSignalSpy refusals(&controller, &mr::AppController::mutationFailed);
     controller.toggleCapture();
+    // capture.validation.npcap_unavailable, the Collector's own sentence for it.
     QTRY_COMPARE_WITH_TIMEOUT(controller.toastMessage(),
-                              QString::fromUtf8("未检测到 Npcap，无法开始验证。"), 3000);
+                              QString::fromUtf8("Npcap 不可用，请安装官方 Npcap 并启用兼容模式后重试。"), 3000);
     QCOMPARE(refusals.count(), 1);
     QCOMPARE(refusals.at(0).at(0).toString(), QStringLiteral("ERR_NPCAP_MISSING"));
 
@@ -979,10 +991,12 @@ void DesktopTests::appController_handlesSynchronousValidationFailure()
 
 void DesktopTests::appController_persistentlyReportsUnsupportedOldCollector()
 {
+    // The Collector's refusal of a type it does not know (ipc.unknown_message_type), here
+    // without its reference, as a Collector before the text catalogue sent it.
+    const QString unknownType = QString::fromUtf8("收到本版本不支持的消息类型，请确认两端版本一致。");
     DeferredBackend backend;
     backend.setSyncFailure(QStringLiteral("GetCaptureValidationStatus"),
-                           QStringLiteral("ERR_BAD_REQUEST"),
-                           QString::fromUtf8("未知消息类型"));
+                           QStringLiteral("ERR_BAD_REQUEST"), unknownType);
     backend.setConnected(true);
     mr::AppController controller(&backend, nullptr);
     controller.setMaintainerToolsVisible(true);
@@ -995,8 +1009,7 @@ void DesktopTests::appController_persistentlyReportsUnsupportedOldCollector()
     DeferredBackend verifiedBackend;
     verifiedBackend.setProfileStatus(QStringLiteral("VERIFIED"));
     verifiedBackend.setSyncFailure(QStringLiteral("GetCaptureValidationStatus"),
-                                   QStringLiteral("ERR_BAD_REQUEST"),
-                                   QString::fromUtf8("未知消息类型"));
+                                   QStringLiteral("ERR_BAD_REQUEST"), unknownType);
     verifiedBackend.setConnected(true);
     mr::AppController verifiedController(&verifiedBackend, nullptr);
     verifiedController.setMaintainerToolsVisible(true);
@@ -1012,26 +1025,30 @@ void DesktopTests::appController_persistentlyReportsUnsupportedOldCollector()
 /// do, never with the component's name or an error code (audit RV6 / Z5).
 void DesktopTests::appController_saysPlainlyThatAnOldServiceCannotValidate()
 {
+    // The Collector's refusal of a type it does not know: ERR_BAD_REQUEST with
+    // ipc.unknown_message_type (review R5 L11), then the same sentence from a Collector
+    // that sends no references.
+    const QString unknownType = QString::fromUtf8("收到本版本不支持的消息类型，请确认两端版本一致。");
     DeferredBackend backend;
-    backend.setSyncFailure(QStringLiteral("GetCaptureValidationStatus"),
-                           QStringLiteral("ERR_UNKNOWN_MESSAGE"), QString());
+    backend.setSyncFailure(QStringLiteral("GetCaptureValidationStatus"), QStringLiteral("ERR_BAD_REQUEST"),
+                           unknownType, {{QStringLiteral("key"), QStringLiteral("ipc.unknown_message_type")}});
     backend.setConnected(true);
     mr::AppController controller(&backend, nullptr);
     controller.setMaintainerToolsVisible(true);
     QTRY_VERIFY_WITH_TIMEOUT(controller.validationStatusLoaded(), 3000);
     QCOMPARE(controller.validationError(),
-             QString::fromUtf8("当前后台服务不支持桌面验证，请更新软件后重试。"));
+             QString::fromUtf8("当前后台服务不支持桌面验证，请更新软件后重试。（%1）").arg(unknownType));
 
     DeferredBackend explained;
     explained.setSyncFailure(QStringLiteral("GetCaptureValidationStatus"),
-                             QStringLiteral("ERR_BAD_REQUEST"), QString::fromUtf8("未知消息类型"));
+                             QStringLiteral("ERR_BAD_REQUEST"), unknownType);
     explained.setConnected(true);
     mr::AppController explainedController(&explained, nullptr);
     explainedController.setMaintainerToolsVisible(true);
     QTRY_VERIFY_WITH_TIMEOUT(explainedController.validationStatusLoaded(), 3000);
     const QString error = explainedController.validationError();
     QVERIFY2(error.startsWith(QString::fromUtf8("当前后台服务不支持桌面验证，请更新软件后重试。")), qPrintable(error));
-    QVERIFY2(error.contains(QString::fromUtf8("未知消息类型")), qPrintable(error));
+    QVERIFY2(error.contains(unknownType), qPrintable(error));
     QVERIFY2(!error.contains(QStringLiteral("Collector")) && !error.contains(QStringLiteral("ERR_")), qPrintable(error));
 }
 
@@ -1457,12 +1474,19 @@ void DesktopTests::appController_stopWhileMarkerPendingDoesNotLatchBusy()
     controller.addCaptureValidationMarker(QStringLiteral("queued"));
     QVERIFY(controller.markerCommandBusy());
 
+    // The stop waits for the marker's answer: sent first, it would drop that answer, a
+    // refusal included (review 2026-12-16, 4.2). Nothing stays busy either way.
+    QVERIFY(!controller.captureActionEnabled());
     controller.toggleCapture();
-    backend.completeNext(QStringLiteral("StopCaptureValidation"),
-                         validationSnapshot(QStringLiteral("COMPLETED")));
+    QCOMPARE(backend.count(QStringLiteral("StopCaptureValidation")), 0);
     backend.completeNext(QStringLiteral("AddCaptureValidationMarker"),
                          validationSnapshot(QStringLiteral("RECORDING")));
     QVERIFY(!controller.markerCommandBusy());
+    QVERIFY(controller.captureActionEnabled());
+    controller.toggleCapture();
+    backend.completeNext(QStringLiteral("StopCaptureValidation"),
+                         validationSnapshot(QStringLiteral("COMPLETED")));
+    QVERIFY(!controller.captureCommandBusy());
     QCOMPARE(controller.validationState(), QStringLiteral("COMPLETED"));
 }
 

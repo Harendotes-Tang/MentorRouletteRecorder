@@ -21,7 +21,8 @@ public sealed class SharedCalibrationPublicRepoSampleTests
     private static readonly Lazy<JsonDocument> Expected =
         new(() => JsonDocument.Parse(File.ReadAllText(Fixture("index-sample.expected.json"))));
 
-    private sealed record Pick(string Sha, int Submitters, string Commit, string CodePath, bool Conflicting, bool? ShapePrior);
+    private sealed record Pick(
+        string Sha, int Submitters, string Commit, string CodePath, bool Conflicting, bool? ShapePrior, string? TemplateSha12);
 
     private static string Fixture(string relative) =>
         Path.Combine(AppContext.BaseDirectory, "Fixtures", "shared-calibration", relative);
@@ -54,7 +55,8 @@ public sealed class SharedCalibrationPublicRepoSampleTests
                 pick.TryGetProperty("conflicting", out var conflicting) && conflicting.ValueKind == JsonValueKind.True,
                 pick.TryGetProperty("shape_prior", out var prior) && prior.ValueKind is JsonValueKind.True or JsonValueKind.False
                     ? prior.GetBoolean()
-                    : null))
+                    : null,
+                pick.TryGetProperty("template_sha12", out var template) ? template.GetString() : null))
             .ToArray();
 
     [Fact]
@@ -92,6 +94,9 @@ public sealed class SharedCalibrationPublicRepoSampleTests
         // The marks the publishing tool wrote travel with each pick: they order the download (plan §20.3).
         Assert.Equal(picks.Select(pick => pick.Conflicting), chosen.Select(entry => entry.Conflicting));
         Assert.Equal(picks.Select(pick => pick.ShapePrior), chosen.Select(entry => entry.ShapePrior));
+        // So does the template each code was made against (review 2026-12-16, M9), which every pick of the sample names.
+        Assert.Equal(picks.Select(pick => pick.TemplateSha12), chosen.Select(entry => entry.TemplateSha12));
+        Assert.All(chosen, entry => Assert.NotNull(entry.TemplateSha12));
         Assert.Equal(
             Group(region, build).GetProperty("revoked").EnumerateArray().Select(sha => sha.GetString()!),
             SharedCalibrationIndex.Revoked(read.Entries, wire, build));

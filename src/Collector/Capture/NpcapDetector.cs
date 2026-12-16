@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 using MentorRecorder.Collector.Contracts.Texts;
 
 namespace MentorRecorder.Collector.Capture;
@@ -297,6 +299,10 @@ public sealed class WindowsNpcapEnvironment : INpcapEnvironment
         ?? Environment.GetFolderPath(Environment.SpecialFolder.Windows);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Whether the token is an administrator's at all, which is what Npcap's administrator-only mode asks. It is not
+    /// the question the elevated-run safeguards ask; see <see cref="SplitTokenElevated"/>.
+    /// </remarks>
     public bool IsElevated
     {
         get
@@ -310,13 +316,76 @@ public sealed class WindowsNpcapEnvironment : INpcapEnvironment
             {
                 // A token that cannot be read reads as not elevated. This process reads its own token, which it
                 // may always query, so this does not happen in practice; were it to, the cost here is a sentence
-                // about Npcap's administrator-only mode that does not apply. The elevated-run gate (ElevatedOodleGate)
-                // relies on this too: an elevated process that could not tell would skip that gate, so the answer
-                // must stay this direct read of the process's own token and never a guess from anything else.
+                // about Npcap's administrator-only mode that does not apply.
                 return false;
             }
         }
     }
+
+    /// <summary>
+    /// True when this process holds the elevated half of a split token (TokenElevationTypeFull): an administrator
+    /// confirmed a UAC prompt for it, while the same user's other programs go on running at medium integrity. That
+    /// boundary (docs/privacy-boundary.md, G-1) is what the elevated-run safeguards keep: the gate on what Machina
+    /// maps into this process (<see cref="ElevatedOodleGate"/>) and the clean-ups that would otherwise delete through
+    /// whatever an ordinary program of the user planted (review 2026-12-16, H1 and M24). With UAC off, or for the
+    /// built-in Administrator, every program of the user holds the same full token: <see cref="IsElevated"/> is true,
+    /// but there is no lower program to guard against, and the safeguards would only refuse.
+    ///
+    /// Read once: a process's token does not change. This process may always query its own token, so the answer is
+    /// this direct read; were the elevation type ever unreadable, an administrator's token counts as elevated
+    /// (<see cref="IsElevated"/>), so the safeguards fail closed rather than skip the gate (review 2026-12-16, CR S2).
+    /// </summary>
+    public static bool SplitTokenElevated => SplitTokenElevatedValue.Value;
+
+    /// <summary>TOKEN_ELEVATION_TYPE.</summary>
+    internal enum TokenElevation
+    {
+        /// <summary>No split token: a standard user, or an administrator with UAC off or the built-in Administrator.</summary>
+        Default = 1,
+
+        /// <summary>The elevated half of a split token.</summary>
+        Full = 2,
+
+        /// <summary>The filtered (medium) half of a split token.</summary>
+        Limited = 3,
+    }
+
+    private const int TokenElevationTypeClass = 18;
+
+    private static readonly Lazy<bool> SplitTokenElevatedValue =
+        new(() => IsSplitTokenElevation(ReadElevation(), () => Instance.IsElevated));
+
+    /// <summary>
+    /// Whether a token of this elevation type is the elevated half of a split token. A type that could not be read
+    /// counts as elevated when the token is an administrator's: the safeguards that ask fail closed (review 2026-12-16,
+    /// CR S2).
+    /// </summary>
+    /// <param name="elevation">The token's elevation type, or null when it could not be read.</param>
+    /// <param name="administrator">Whether the token is an administrator's (<see cref="IsElevated"/>); asked only when the type is unknown.</param>
+    internal static bool IsSplitTokenElevation(TokenElevation? elevation, Func<bool> administrator) =>
+        elevation is { } known ? known == TokenElevation.Full : administrator();
+
+    private static TokenElevation? ReadElevation()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            // A type outside TOKEN_ELEVATION_TYPE is as unknown as one that could not be read.
+            return GetTokenInformation(identity.AccessToken, TokenElevationTypeClass, out var elevation, sizeof(int), out _)
+                   && Enum.IsDefined((TokenElevation)elevation)
+                ? (TokenElevation)elevation
+                : null;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
+    [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(
+        SafeAccessTokenHandle token, int informationClass, out int information, int length, out int returnLength);
 
     /// <inheritdoc />
     public bool FileExists(string path)

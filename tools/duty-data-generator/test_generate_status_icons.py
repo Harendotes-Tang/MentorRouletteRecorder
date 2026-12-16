@@ -187,7 +187,7 @@ class StatusIconsRunTests(unittest.TestCase):
     def test_asset_download_does_not_read_past_the_byte_limit(self):
         response = io.BytesIO(b"oversized response")
         with mock.patch.object(response, "read", wraps=response.read) as read, \
-                mock.patch("urllib.request.urlopen", return_value=response), \
+                mock.patch("urllib.request.OpenerDirector.open", return_value=response), \
                 self.assertRaisesRegex(ValueError, "exceeds 4 bytes"):
             generate.http_get_retrying("https://example.invalid/", max_bytes=4)
         read.assert_called_once_with(5)

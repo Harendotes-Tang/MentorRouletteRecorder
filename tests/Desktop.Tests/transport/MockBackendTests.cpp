@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
+#include "SilentSpeechSupport.h"
 #include "MockBackendTestSupport.h"
 #include "TestCollectorGuard.h"
 #include "AppController.h"
@@ -494,10 +495,7 @@ private Q_SLOTS:
         // Qt's silent mock engine, never the machine's own voice (review S33-10).
         mr::AppController controller(&backend, &settings, nullptr, nullptr,
                                      mr::TtsService::EngineMode::Mock);
-        const auto *engine = controller.tts()->findChild<QTextToSpeech *>();
-        if (!engine || !controller.tts()->isAvailable())
-            QSKIP("Qt's mock speech engine plugin is not installed.");
-        QCOMPARE(engine->engine(), QStringLiteral("mock"));
+        MR_REQUIRE_SILENT_SPEECH(controller.tts());
         QSignalSpy spoke(controller.tts(), &mr::TtsService::spoke);
         backend.simulateRunTransitions(QString());
         QCOMPARE(spoke.size(), 2);
@@ -1098,10 +1096,14 @@ private Q_SLOTS:
         QCOMPARE(field(again, "audit_event_id"), field(unchanged, "audit_event_id"));
         QCOMPARE(field(again, "updated_at_utc"), field(unchanged, "updated_at_utc"));
         QCOMPARE(field(again, "baseline_effective_at"), field(unchanged, "baseline_effective_at"));
+        QCOMPARE(events.count(), 0);
 
         // A changed goal is stored under an entry of its own, and saved again it answers that.
+        // Only the change is announced, as stale statistics (MessageDispatcher.UpdateBaseline).
         const Answer changed = saveBaseline(backend, 1800, 1374, QStringLiteral("2026-10-03T10:00:00.000Z"));
         QVERIFY(changed.ok);
+        QTRY_COMPARE(events.count(), 1);
+        QCOMPARE(events.at(0).at(0).toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("stats_invalidated"));
         QVERIFY(field(changed, "audit_event_id") != field(unchanged, "audit_event_id"));
         QVERIFY(QDateTime::fromString(field(changed, "updated_at_utc"), Qt::ISODateWithMs) > storedAt);
         const Answer repeated = saveBaseline(backend, 1800, 1374, QStringLiteral("2026-10-04T10:00:00.000Z"));
@@ -1109,7 +1111,7 @@ private Q_SLOTS:
         QCOMPARE(field(repeated, "updated_at_utc"), field(changed, "updated_at_utc"));
         QCOMPARE(field(repeated, "baseline_effective_at"), field(changed, "baseline_effective_at"));
         QCOMPARE(repeated.payload.value(QStringLiteral("goal_count")).toInt(), 1800);
-        QCOMPARE(events.count(), 0);
+        QCOMPARE(events.count(), 1);
     }
 
     // B3-1 (owner's report; withdraws CS7-D4): the baseline is the count completed before
@@ -2398,7 +2400,8 @@ private Q_SLOTS:
     }
 
     // J-4: the offline backend answers every message of the contract, or refuses it on
-    // purpose - never with 「模拟后端不支持该消息」, the answer to a message it forgot.
+    // purpose - never as a type it does not know (ipc.unknown_message_type, what it answers to
+    // a message it forgot, as the Collector does to one it does not have).
     // Event and Error are what the Collector sends; nobody requests them.
     void everyContractMessageIsAnsweredOrDeliberatelyRefused()
     {
@@ -2410,7 +2413,7 @@ private Q_SLOTS:
                                      .value(QStringLiteral("enum")).toArray();
         QVERIFY(types.size() > 50);
         const QSet<QString> notRequests{QStringLiteral("Event"), QStringLiteral("Error")};
-        const QString forgotten = QString::fromUtf8("模拟后端不支持该消息");
+        const QString forgotten = collectorChinese("ipc.unknown_message_type");
         QTemporaryDir data;
         QVERIFY(data.isValid());
         mr::MockBackend backend;
@@ -2423,7 +2426,7 @@ private Q_SLOTS:
                 QVERIFY2(!answer.ok, qPrintable(type));
                 continue;
             }
-            QVERIFY2(!answer.message.startsWith(forgotten),
+            QVERIFY2(answer.message != forgotten,
                      qPrintable(type + QStringLiteral(": ") + answer.message));
         }
     }
@@ -2591,7 +2594,7 @@ private Q_SLOTS:
                                   {QStringLiteral("text"), QStringLiteral("duty_name,result\nx,COMPLETED")}});
         QCOMPARE(table.code, QStringLiteral("ERR_BAD_REQUEST"));
         QVERIFY(!table.message.isEmpty());
-        QVERIFY(!table.message.startsWith(QString::fromUtf8("模拟后端不支持该消息")));
+        QVERIFY(table.message != collectorChinese("ipc.unknown_message_type"));
         QCOMPARE(ask(backend, QStringLiteral("PreviewRunImport"),
                      {{QStringLiteral("source_kind"), QStringLiteral("DOCX")}}).message,
                  collectorChinese("import.preview.kind_unsupported"));

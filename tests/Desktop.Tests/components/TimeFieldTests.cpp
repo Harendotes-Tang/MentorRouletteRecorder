@@ -328,8 +328,9 @@ void TimeFieldTests::nowWritesTheClockWithSeconds()
     const QTime after = QTime::currentTime();
     const QTime written = QTime::fromString(field->property("text").toString(), QStringLiteral("HH:mm:ss"));
     QVERIFY(written.isValid());
-    QVERIFY(written >= QTime(before.hour(), before.minute(), before.second()));
-    QVERIFY(written <= after);
+    const QTime from(before.hour(), before.minute(), before.second());
+    // Across midnight the clock wraps between the two readings (review R5 L8).
+    QVERIFY(before <= after ? written >= from && written <= after : written >= from || written <= after);
     QVERIFY(field->property("valid").toBool());
 }
 

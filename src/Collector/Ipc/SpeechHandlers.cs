@@ -106,6 +106,10 @@ public static class SpeechHandlers
     {
         ArgumentNullException.ThrowIfNull(host);
         var request = ParseSynthesize(reader);
+        // Off the connection's read loop before the settings are read: that waits for the database, and on the loop a
+        // long hold of it would stall every status poll behind this sentence (review 2026-12-16 M4). A payload that
+        // does not parse is refused at once, in receive order.
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var result = await host.Speech.SynthesizeAsync(request, cancellationToken).ConfigureAwait(false);
         return SynthesisResponse(result);
     }

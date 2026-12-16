@@ -10,6 +10,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QMetaType>
+#include <QPointer>
 #include <QRegularExpression>
 
 #include <utility>
@@ -42,12 +43,6 @@ bool matchesInstaller(const QUrl &url, const QString &version)
     return !version.isEmpty() && UpdateController::isInstallerUrl(url)
            && url.path(QUrl::FullyDecoded).endsWith(
                QStringLiteral("/releases/download/v%1/MentorRecorder-%1-setup.exe").arg(version));
-}
-
-/// A Collector that does not know the message answers one of these.
-bool isUnknownMessage(const QString &code)
-{
-    return code == QLatin1String("ERR_BAD_REQUEST") || code == QLatin1String("ERR_UNKNOWN_MESSAGE");
 }
 
 QString megabytes(qint64 bytes)
@@ -380,7 +375,9 @@ void UpdateController::adoptStatus(const QVariantMap &status, bool fresh)
         m_reinstallVersion.clear();
     // The file 立即安装 is checking, or has checked and holds until a status read owed
     // since stats_invalidated has answered (m_awaitingStatus).
-    const Installer *held = m_hasher ? &m_pendingInstaller : (m_awaitingStatus ? &*m_awaitingStatus : nullptr);
+    const Installer *held = m_awaitingStatus ? &*m_awaitingStatus : nullptr;
+    if (m_hasher)
+        held = &m_pendingInstaller;
     if (held && available && (!next.readyForInstall(m_reinstallVersion)
             || next.latestVersion != held->version
             || next.download.filePath != held->path || next.download.sha256 != held->sha256))
@@ -411,7 +408,8 @@ void UpdateController::adoptStatus(const QVariantMap &status, bool fresh)
         Q_EMIT changed();
         return;
     }
-    const Installer checked = *std::exchange(m_awaitingStatus, std::nullopt);
+    const Installer checked = std::move(*m_awaitingStatus);
+    m_awaitingStatus.reset();
     launchVerified(checked);
 }
 
@@ -758,9 +756,11 @@ void UpdateController::sendStart(bool reinstall)
     m_installProblem.clear();
     Q_EMIT changed();
     const Download before = m_state.download;
-    m_backend->startUpdateDownload(reinstall, expectedVersion)->whenDone(this,
-        [this, before, expectedVersion, reinstall, generation, fence](
-            bool ok, const QVariantMap &payload, const QString &code, const QString &) {
+    BackendReply *reply = m_backend->startUpdateDownload(reinstall, expectedVersion);
+    const QPointer<BackendReply> guard(reply);
+    reply->whenDone(this,
+        [this, guard, before, expectedVersion, reinstall, generation, fence](
+            bool ok, const QVariantMap &payload, const QString &code, const QString &message) {
         if (generation != m_eligibilityGeneration) {
             // The state it reports predates a change made here and is not adopted.
             // The consent it confirms is kept: refreshFromStatus lets it stand only
@@ -806,7 +806,12 @@ void UpdateController::sendStart(bool reinstall)
             return;
         }
         Q_EMIT changed();
-        if (isUnknownMessage(code) && updateAvailable()) {
+        // A Collector without the feature refuses the message; one from before
+        // expected_version refuses that field. Any other refusal is reported as it is
+        // (review 2026-12-16 M11).
+        const bool olderCollector = BackendReply::isUnknownMessage(guard)
+            || collector_text::refusesUnknownField(guard, code, message, QStringLiteral("expected_version"));
+        if (olderCollector && updateAvailable()) {
             // A Collector without the feature: the click asked for the
             // installer, and the browser is how this build got it before.
             m_downloadRefused = true;

@@ -137,12 +137,45 @@ public sealed class UpdateCheckClientTests
         Assert.Equal(2, UpdateCheckClient.AllowedHosts.Count);
     }
 
+    /// <summary>
+    /// The production handler follows no redirect (the client follows them itself, hop by hop), keeps no cookie, sends no
+    /// credential, asks for no compression, connects within the whole budget and caps response headers. It is the shared
+    /// hardened handler since review 2026-12-16 (D); every setting of the copy it replaced is pinned here.
+    /// </summary>
+    [Fact]
+    public void TheProductionHandlerFollowsNoRedirectKeepsNoCookieAndSendsNoCredential()
+    {
+        using var handler = UpdateCheckClient.CreateHandler();
+
+        Assert.False(handler.AllowAutoRedirect);
+        Assert.False(handler.UseCookies);
+        Assert.True(handler.UseProxy);
+        Assert.Null(handler.Proxy);
+        Assert.Null(handler.Credentials);
+        Assert.Null(handler.DefaultProxyCredentials);
+        Assert.False(handler.PreAuthenticate);
+        Assert.Equal(DecompressionMethods.None, handler.AutomaticDecompression);
+        Assert.Equal(UpdateCheckClient.DefaultTimeout, handler.ConnectTimeout);
+        Assert.Equal(64, handler.MaxResponseHeadersLength);
+        Assert.Equal(TimeSpan.FromSeconds(15), handler.PooledConnectionIdleTimeout);
+        Assert.Equal(TimeSpan.FromMinutes(2), handler.PooledConnectionLifetime);
+    }
+
+    /// <summary>
+    /// Constructing a client - the production one included, which is the same constructor over the production
+    /// transport - sends nothing: only a check does (review R4, H7: the test used to assert only that the factory
+    /// returned something). Reading the kill switch sends nothing either.
+    /// </summary>
     [Fact]
     public void ConstructingTheProductionClientSendsNothing()
     {
-        var client = UpdateCheckClient.CreateDefault();
+        var transport = new UpdateTransport();
 
-        Assert.NotNull(client);
+        var client = new UpdateCheckClient(transport.Send, readEnvironment: _ => null);
+        _ = client.IsDisabledNow;
+
+        Assert.Empty(transport.Requests);
+        Assert.NotNull(UpdateCheckClient.CreateDefault());
     }
 
     // ---------------------------------------------------------------------- kill switch
@@ -365,6 +398,7 @@ public sealed class UpdateCheckClientTests
             "http://" + release + "/owner/repo/asset",
             "https://" + release + ":8443/owner/repo/asset",
             "https://user:secret@" + release + "/owner/repo/asset",
+            "https://" + release + "/owner/repo/asset#fragment",
             "https://www." + release + "/owner/repo/asset",
             "https://" + release + ".attacker.example/asset",
             "https://" + content + ".attacker.example/asset",
@@ -426,8 +460,10 @@ public sealed class UpdateCheckClientTests
             (uri, _) =>
             {
                 served = true;
+                // Any read fails, so an answer that was read before its declared length was judged comes out as a
+                // transport failure, not TOO_LARGE (review R4, H8).
                 return Task.FromResult(new UpdateTransportResponse(
-                    200, uri, null, UpdateCheckClient.MaxBodyBytes + 1, new MemoryStream(new byte[8])));
+                    200, uri, null, UpdateCheckClient.MaxBodyBytes + 1, new FailingStream()));
             });
 
         var result = await Client(transport).FetchAsync();
@@ -461,14 +497,22 @@ public sealed class UpdateCheckClientTests
 
     // -------------------------------------------------------------------------- failures
 
+    /// <summary>
+    /// GitHub never answers and neither does the mirror's listing. GitHub has a half-budget guard of its own, the mirror
+    /// none, so only the budget over the whole check can end it (review R4, H6: with the mirror answering at once, the
+    /// primary's own guard produced TIMEOUT without the whole-chain one).
+    /// </summary>
     [Fact]
     public async Task TheWholeChainRunsUnderOneBudget()
     {
-        var transport = new UpdateTransport().On(UpdateCheckClient.MetadataUri(), NeverAnswers);
+        var transport = new UpdateTransport()
+            .On(UpdateCheckClient.MetadataUri(), NeverAnswers)
+            .On(UpdateCheckClient.GitCodeReleasesUri(), NeverAnswers);
 
-        var result = await Client(transport, TimeSpan.FromMilliseconds(50)).FetchAsync();
+        var result = await Client(transport, TimeSpan.FromMilliseconds(200)).FetchAsync().WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(Outcome.Timeout, result.Outcome);
+        Assert.Contains(UpdateCheckClient.GitCodeReleasesUri(), transport.Requests);
     }
 
     [Fact]

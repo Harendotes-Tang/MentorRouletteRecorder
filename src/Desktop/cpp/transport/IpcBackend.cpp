@@ -19,6 +19,8 @@ namespace {
 class CapturingBackend final : public IBackend
 {
 public:
+    explicit CapturingBackend(QObject *parent = nullptr) : IBackend(parent) {}
+
     QString backendName() const override { return QStringLiteral("capture"); }
     bool isConnected() const override { return false; }
 

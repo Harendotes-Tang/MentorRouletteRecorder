@@ -688,7 +688,10 @@ class PackageVersionHelperTests(PackageHelperTestCase):
             self.assertTrue(missing["state"]["Problem"])
             self.assertIn("chore(release): 1.4.0-beta.1", missing["refusal"])
 
-    def test_only_the_two_unpublished_beta1_commits_are_excluded_from_history(self):
+    def test_the_first_earlier_commit_of_the_same_number_is_found_with_no_exemption(self):
+        # 1.10.2-beta.1 skipped its two undistributed candidates (d71cf2f9, b490450f) until it shipped
+        # from 491b92a1 on 2026-12-16; with the number spent, no commit is exempt any more (review
+        # 2026-12-16, section 4.4).
         old = "d71cf2f982f7ae197303b8635bdcac509b8fe7aa"
         stopped = "b490450f09af3a225dc1b95827fda0740358f61e"
         issued = "a" * 40
@@ -701,14 +704,15 @@ class PackageVersionHelperTests(PackageHelperTestCase):
         result = self.run_helpers(f"""
 [ordered]@{{
     first = Find-PreviousReleaseCommit -Version '{version}' -History @('{prior}', '{candidate}')
-    again = Find-PreviousReleaseCommit -Version '{version}' -History @('{prior}', '{candidate}', '{actual}')
-    stoppedOther = Find-PreviousReleaseCommit -Version '{other}' -History @('{stopped}\tchore(release): {other}')
+    stopped = Find-PreviousReleaseCommit -Version '{version}' -History @('{candidate}', '{actual}')
     other = Find-PreviousReleaseCommit -Version '{other}' -History @('{different}')
+    elsewhere = Find-PreviousReleaseCommit -Version '{other}' -History @('{prior}')
     unrelated = Find-PreviousReleaseCommit -Version '{version}' -History @('{actual}')
 }} | ConvertTo-Json -Compress
 """)
-        self.assertEqual({"first": None, "again": issued, "other": old, "stoppedOther": stopped,
+        self.assertEqual({"first": old, "stopped": stopped, "other": old, "elsewhere": None,
                           "unrelated": issued}, result)
+        self.assertNotIn(old, (REPO / "scripts/package-version.ps1").read_text(encoding="utf-8-sig"))
 
     def test_a_package_appends_its_line_once_keeping_the_line_endings(self):
         commit = "f" * 40

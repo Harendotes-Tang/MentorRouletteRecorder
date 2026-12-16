@@ -428,6 +428,23 @@ public sealed class CaptureIdentityProbeTests
         Assert.Equal(length, new FileInfo(path).Length);
     }
 
+    /// <summary>
+    /// Review 2026-12-16. A file far larger than any key is refused as not a key by its size, before any of it is read.
+    /// Read whole first, it cost its size in memory, and one that could not be read whole - past 2 GiB, or with a part
+    /// locked as here - was reported as a key that cannot be read yet instead of as no key.
+    /// </summary>
+    [Fact]
+    public void Key_FileFarLargerThanAKey_IsRefusedWithoutBeingRead()
+    {
+        using var directory = new TempDirectory("Identity");
+        var path = Path.Combine(directory.Path, DatabasePathsKeyName);
+        File.WriteAllBytes(path, new byte[64 * 1024]);
+        using var holder = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        holder.Lock(32 * 1024, 32 * 1024);
+
+        Assert.Throws<InvalidDataException>(() => IdentityProbeKey.LoadOrCreate(path));
+    }
+
     [Fact]
     public void Key_OfTheWrongLengthInsideAValidBlob_IsRefused()
     {

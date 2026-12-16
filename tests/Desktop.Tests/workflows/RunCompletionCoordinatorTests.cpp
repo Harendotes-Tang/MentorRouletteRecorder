@@ -237,6 +237,7 @@ void RunCompletionCoordinatorTests::lateStatisticsIgnoreChangedContext()
     if (resetPrompts)
         harness.database = QStringLiteral("database-two");
     coordinator.invalidateContext(resetPrompts);
+    // cppcheck-suppress [unreadVariable, redundantAssignment] ; the coordinator's hooks read the harness
     harness.database = QStringLiteral("database-one");
     harness.waiting.takeFirst()(true);
     if (resetPrompts) {
@@ -258,6 +259,7 @@ void RunCompletionCoordinatorTests::firstDatabaseIdentityKeepsPendingCompletion(
     mr::RunCompletionCoordinator coordinator(harness.hooks(), nullptr, cutoff());
     QSignalSpy speech(&coordinator, &mr::RunCompletionCoordinator::announcementRequested);
     coordinator.runChanged(QStringLiteral("COMPLETED"), completedRun(), true);
+    // cppcheck-suppress unreadVariable ; the coordinator's hooks read the harness
     harness.database = QStringLiteral("database-one");
     harness.waiting.takeFirst()(false);
     QCOMPARE(speech.count(), 1);
@@ -272,6 +274,7 @@ void RunCompletionCoordinatorTests::changedDatabaseDiscardsPendingStatistics()
     coordinator.runChanged(QStringLiteral("COMPLETED"), completedRun(), true);
     // The identity comparison also guards a replacement observed before its
     // owner has delivered the usual invalidation notification.
+    // cppcheck-suppress unreadVariable ; the coordinator's hooks read the harness
     harness.database = QStringLiteral("database-two");
     harness.waiting.takeFirst()(true);
     QCOMPARE(speech.count(), 0);
@@ -375,6 +378,7 @@ void RunCompletionCoordinatorTests::pendingRefreshStopsWhenItsDatabaseChanges()
     mr::RunCompletionCoordinator coordinator(harness.hooks(), nullptr, cutoff());
     coordinator.runChanged({}, completedRun(), false);
     const auto before = harness.calls;
+    // cppcheck-suppress unreadVariable ; the coordinator's hooks read the harness
     harness.database = QStringLiteral("database-two");
     QTest::qWait(50);
     QCOMPARE(harness.calls, before);
@@ -414,6 +418,7 @@ void RunCompletionCoordinatorTests::unverifiedIdentityPersistsWithoutOpeningProm
     coordinator.offerReflection(completedRun());
     QCOMPARE(harness.calls, QStringList{QStringLiteral("reflection-offer")});
     QCOMPARE(prompts.count(), 0);
+    // cppcheck-suppress unreadVariable ; the coordinator's hooks read the harness
     harness.verified = true;
     coordinator.offerReflection(completedRun());
     QCOMPARE(prompts.count(), 1);

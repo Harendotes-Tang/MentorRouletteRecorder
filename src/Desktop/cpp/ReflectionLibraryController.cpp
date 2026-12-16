@@ -18,7 +18,7 @@ namespace {
 /// QDateTime for a record that has none (MockBackendStats::fieldForSort agrees).
 QDateTime historyInstant(const QVariantMap &run, const QTimeZone &zone)
 {
-    const QDateTime played = mr::parseUtcTimestamp(mr::Formatters::playedAtUtc(run));
+    QDateTime played = mr::parseUtcTimestamp(mr::Formatters::playedAtUtc(run));
     if (played.isValid())
         return played;
     const QVariantMap source = run.value(QStringLiteral("import_metadata")).toMap();

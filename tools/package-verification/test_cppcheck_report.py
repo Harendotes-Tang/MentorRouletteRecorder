@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -77,6 +78,49 @@ class CppcheckReportTests(unittest.TestCase):
                 with self.subTest(xml=case[0]):
                     self.assertEqual(case[1], report["accepted"])
                     self.assertEqual(case[2], report["findings"])
+
+    def test_only_the_cppcheck_release_ci_pins_is_accepted(self):
+        # Review 2026-12-16 (section 4.4): CI installs and checks cppcheck 2.21.0, while a local run
+        # accepted whatever MR_CPPCHECK_EXE named, so a local pass did not say what CI would find.
+        workflow = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        pinned_in_ci = re.search(r"Stdout\.Trim\(\) -ne 'Cppcheck ([0-9.]+)'", workflow)
+        self.assertIsNotNone(pinned_in_ci, "ci.yml no longer checks the cppcheck version")
+        analyzer = (REPO / "scripts/static-analysis.ps1").read_text(encoding="utf-8-sig")
+        pinned_locally = re.search(r"(?m)^\$PinnedCppcheckVersion = '([0-9.]+)'", analyzer)
+        self.assertIsNotNone(pinned_locally, "static-analysis.ps1 pins no cppcheck version")
+        self.assertEqual(pinned_in_ci.group(1), pinned_locally.group(1))
+        probe = analyzer.index("Get-CppcheckVersionProblem $versionProbe.Stdout $PinnedCppcheckVersion")
+        self.assertLess(probe, analyzer.index("if ($versionProblem) { $toolFailures += $versionProblem }"))
+        self.assertLess(probe, analyzer.index("$handle = Start-Tool $CppcheckExe $arguments"))
+        cases = [("Cppcheck 2.21.0\r\n", True), ("Cppcheck 2.20.0", False), ("Cppcheck 2.21.0 dev", False),
+                 ("cppcheck 2.21.0", False), ("", False)]
+        shell = shutil.which("pwsh")
+        self.assertIsNotNone(shell)
+        with tempfile.TemporaryDirectory(prefix="mr analyzer version ") as directory:
+            script = Path(directory) / "version.ps1"
+            script.write_text(
+                "$ErrorActionPreference = 'Stop'\nSet-StrictMode -Version Latest\n"
+                "$tokens=$null; $errors=$null\n"
+                "$ast=[Management.Automation.Language.Parser]::ParseFile("
+                f"{ps_literal(REPO / 'scripts/static-analysis.ps1')},[ref]$tokens,[ref]$errors)\n"
+                "if ($errors.Count) { throw 'Invalid analyzer script' }\n"
+                "$node=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] "
+                "-and $n.Name -eq 'Get-CppcheckVersionProblem'},$true)\n"
+                "if (-not $node) { throw 'Get-CppcheckVersionProblem not found' }\n"
+                ". ([scriptblock]::Create($node.Extent.Text))\n"
+                "$results=@()\n"
+                f"foreach ($output in @({','.join(ps_literal(text) for text, _ in cases)})) {{\n"
+                "  $results+=@{accepted=($null -eq (Get-CppcheckVersionProblem $output '2.21.0'))}\n}\n"
+                "$results | ConvertTo-Json -Compress\n",
+                encoding="utf-8-sig",
+            )
+            run = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-File", str(script)],
+                                 capture_output=True, timeout=30, check=False)
+            self.assertEqual(0, run.returncode, run.stderr.decode(errors="replace"))
+            results = json.loads(run.stdout)
+            for (text, accepted), result in zip(cases, results, strict=True):
+                with self.subTest(output=text):
+                    self.assertEqual(accepted, result["accepted"])
 
 
 if __name__ == "__main__":

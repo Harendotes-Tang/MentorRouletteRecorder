@@ -24,6 +24,44 @@ Item {
 
     implicitHeight: 156
 
+    // The bars spoke only to a pointer resting on them (review 2026-12-16). From the keyboard
+    // the chart takes the focus, the arrows (Home / End) step through the bars and the bar
+    // reached shows its tip; a screen reader hears that bar, or every bar before one is
+    // reached. The owner names the chart.
+    /// The bar reached from the keyboard, -1 for none.
+    property int keyIndex: -1
+    readonly property int shownKeyIndex: root.activeFocus && root.keyIndex < root.buckets.length ? root.keyIndex : -1
+    function bucketText(bucket) {
+        return qsTranslate("GraphsTrendChart", "%1 · %2 次").arg(bucket.label || "", bucket.count || 0)
+    }
+    function stepTo(index) {
+        if (root.buckets.length > 0)
+            root.keyIndex = Math.max(0, Math.min(root.buckets.length - 1, index))
+    }
+    activeFocusOnTab: root.buckets.length > 0
+    onActiveFocusChanged: if (!root.activeFocus) root.keyIndex = -1
+    Keys.onLeftPressed: root.stepTo(root.keyIndex < 0 ? root.buckets.length - 1 : root.keyIndex - 1)
+    Keys.onRightPressed: root.stepTo(root.keyIndex < 0 ? root.buckets.length - 1 : root.keyIndex + 1)
+    Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Home) root.stepTo(0)
+        else if (event.key === Qt.Key_End) root.stepTo(root.buckets.length - 1)
+        else event.accepted = false
+    }
+    Accessible.role: Accessible.Chart
+    Accessible.description: root.shownKeyIndex >= 0 ? root.bucketText(root.buckets[root.shownKeyIndex])
+                                                    : root.buckets.map(bucket => root.bucketText(bucket)).join("\n")
+
+    Rectangle {
+        objectName: "trendChartFocusRing"
+        anchors.fill: parent
+        anchors.margins: -2
+        radius: Theme.radiusS
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.eorzea ? Theme.gold2 : Theme.accent
+        visible: root.activeFocus
+    }
+
     Loader {
         active: root.presentationActive
         anchors.fill: parent
@@ -36,6 +74,7 @@ Item {
         TrendBars {
             objectName: "completionTrendBars"
             buckets: root.buckets
+            focusIndex: root.shownKeyIndex
         }
     }
 
@@ -45,6 +84,7 @@ Item {
         GraphsTrendChart {
             objectName: "completionTrendChart"
             buckets: root.buckets
+            focusIndex: root.shownKeyIndex
             maxCount: root.maxCount
         }
     }

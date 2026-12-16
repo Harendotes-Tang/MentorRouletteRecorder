@@ -34,8 +34,10 @@ public sealed class ProcessMemorySoakCollection;
 ///
 /// Duration is <see cref="DefaultDuration"/> and never exceeds <see cref="MaxDefaultDuration"/>;
 /// <c>MR_SOAK_MINUTES</c> lifts the cap for a release soak.
+///
+/// Only the timed run carries the <c>Soak</c> category that routine runs leave out. The other tests here are short
+/// and deterministic, and on the class the category kept them out of every routine gate (R4, M6).
 /// </summary>
-[Trait("Category", "Soak")]
 [Collection("Process memory soak")]
 public sealed class SoakTests : IDisposable
 {
@@ -122,6 +124,7 @@ public sealed class SoakTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Soak")]
     public void AMixedStreamSustainedForTheWholeDurationLeavesEveryInvariantIntact()
     {
         var duration = ResolveDuration();
@@ -154,7 +157,6 @@ public sealed class SoakTests : IDisposable
         Assert.True(
             report.Final.IgnoredCount > 0,
             "the noise stream carries undeclared opcodes, which must be counted as ignored");
-        Assert.True(report.Final.DroppedCount >= 0);
         Assert.True(
             report.Final.QueueDepth <= report.Final.QueueCapacity,
             "the bounded queue must never hold more than its capacity");
@@ -768,36 +770,18 @@ public sealed class SoakTests : IDisposable
         /// </summary>
         private bool WaitForQuietQueue(TimeSpan? timeout = null)
         {
-            var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(30));
-            while (DateTime.UtcNow < deadline)
+            if (Poll.Within(() => Controller.Snapshot().QueueDepth == 0, timeout ?? TimeSpan.FromSeconds(30)))
             {
-                if (Controller.Snapshot().QueueDepth == 0)
-                {
-                    return true;
-                }
-
-                Thread.Sleep(2);
+                return true;
             }
 
             QuietTimeouts++;
             return false;
         }
 
-        private bool WaitForRunState(RunState expected, TimeSpan timeout)
-        {
-            var deadline = DateTime.UtcNow + timeout;
-            while (DateTime.UtcNow < deadline)
-            {
-                if (Pipeline.RunState == expected)
-                {
-                    return true;
-                }
-
-                Thread.Sleep(2);
-            }
-
-            return false;
-        }
+        /// <summary>Whether the state machine reaches <paramref name="expected"/> in time; the caller pushes again when not.</summary>
+        private bool WaitForRunState(RunState expected, TimeSpan timeout) =>
+            Poll.Within(() => Pipeline.RunState == expected, timeout);
 
         /// <summary>A well-formed PLAYER_JOB message the profile accepts.</summary>
         private static byte[] ValidJobMessage() => IpcMessage(JobOpcode, Job(19));

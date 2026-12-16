@@ -10,6 +10,7 @@
 #include "RoleCatalog.h"
 #include "RunFormValidator.h"
 
+#include <QDir>
 #include <QGuiApplication>
 #include <QImage>
 #include <QQmlComponent>
@@ -142,6 +143,20 @@ QQuickItem *findItem(QObject *popup, const QString &name)
         pending.append(item->childItems());
     }
     return nullptr;
+}
+
+/// Grabs \a window - a frame must come - and keeps it as \a name in MR_MANUAL_ENTRY_EVIDENCE_DIR
+/// when that is set. Nothing is written into the source tree: artifacts/ is not in a fresh
+/// checkout or a worktree (review R5 M5).
+void saveEvidence(QQuickWindow *window, const QString &name)
+{
+    const QImage frame = window->grabWindow();
+    QVERIFY(!frame.isNull());
+    const QString folder = qEnvironmentVariable("MR_MANUAL_ENTRY_EVIDENCE_DIR");
+    if (folder.isEmpty())
+        return;
+    QVERIFY(QDir().mkpath(folder));
+    QVERIFY(frame.save(QDir(folder).filePath(name)));
 }
 
 class ManualRunReflectionTests final : public QObject
@@ -635,8 +650,7 @@ ManualRunSubmission {
         for (const auto &character : typed)
             QTest::keyClick(window, character.toLatin1());
         QCOMPARE(scene.dialog()->property("reflectionText").toString(), QStringLiteral("my note"));
-        QVERIFY(window->grabWindow().save(QString::fromUtf8(MR_SOURCE_DIR)
-                                          + QStringLiteral("/artifacts/manual-entry-form-inline.png")));
+        saveEvidence(window, QStringLiteral("manual-entry-form-inline.png"));
     }
 
     void reminderUsesExistingCategoryArt_data()
@@ -676,8 +690,7 @@ ManualRunSubmission {
             auto *window = qobject_cast<QQuickWindow *>(scene.root.get());
             QVERIFY(QTest::qWaitForWindowExposed(window));
             QTest::qWait(100);
-            QVERIFY(window->grabWindow().save(QString::fromUtf8(MR_SOURCE_DIR)
-                                              + QStringLiteral("/artifacts/manual-entry-reminder.png")));
+            saveEvidence(window, QStringLiteral("manual-entry-reminder.png"));
         }
     }
 };

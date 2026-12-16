@@ -3,6 +3,7 @@
 #include "DisplayTimeZone.h"
 #include "IBackend.h"
 #include "LiveText.h"
+#include <QCoreApplication>
 #include <QGuiApplication>
 #include <QPlatformSurfaceEvent>
 #include <QScreen>
@@ -90,7 +91,7 @@ QString validForm(const QString &form)
 {
     return form == QLatin1String("mini") ? QStringLiteral("mini") : QStringLiteral("full");
 }
-QScreen *screenFor(const QRect &geometry)
+QScreen *screenFor(QRect geometry)
 {
     QScreen *chosen = QGuiApplication::primaryScreen();
     qint64 bestArea = 0;
@@ -105,7 +106,7 @@ QScreen *screenFor(const QRect &geometry)
     }
     return chosen;
 }
-QRect fitToAvailableScreen(const QRect &geometry)
+QRect fitToAvailableScreen(QRect geometry)
 {
     QScreen *chosen = screenFor(geometry);
     return chosen ? mr::StatisticsOverlayController::fitGeometry(geometry, chosen->availableGeometry())
@@ -127,7 +128,8 @@ bool requestCaptureExclusion(QWindow *window, bool exclude)
             return applied == requested;
         // Windows only documents readback for layered windows. Qt may switch
         // this style when mouse pass-through changes.
-        return !(::GetWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_LAYERED);
+        const auto style = static_cast<ULONG_PTR>(::GetWindowLongPtrW(handle, GWL_EXSTYLE));
+        return !(style & ULONG_PTR{WS_EX_LAYERED});
     }
 #else
     Q_UNUSED(window);
@@ -188,41 +190,98 @@ void StatisticsOverlayController::bindStatisticsWindow(QWindow *window)
         || window->objectName() != QLatin1String("statisticsFloatingWindow"))
         return;
     m_statisticsWindow = window;
-    window->installEventFilter(this);
     connect(window, &QWindow::visibleChanged, this, [this](bool visible) {
         if (visible)
             syncCaptureExclusion();
     });
     syncCaptureExclusion();
 }
+void StatisticsOverlayController::watchSurfaces(bool watch)
+{
+    // On the application, not on the float alone: a tip of the float is a window of its own
+    // (OverlayToolTip, Popup.Window), made when it first opens, and it must leave a recording
+    // with the float. Its surface is met here before it is shown (review 2026-12-16 M16). Every
+    // event of every object passes such a filter, so it is there only while it is needed (CR Q4).
+    auto *application = QCoreApplication::instance();
+    if (!application || watch == m_watchingSurfaces)
+        return;
+    m_watchingSurfaces = watch;
+    if (watch) {
+        // The tips opened while nothing was watched.
+        const QList<QWindow *> windows = QGuiApplication::allWindows();
+        for (QWindow *window : windows) {
+            if (opensFromStatisticsWindow(window) && !m_popupWindows.contains(window))
+                m_popupWindows.append(window);
+        }
+        application->installEventFilter(this);
+    } else {
+        application->removeEventFilter(this);
+    }
+}
 bool StatisticsOverlayController::eventFilter(QObject *watched, QEvent *event)
 {
-    if (event->type() == QEvent::PlatformSurface && watched == m_statisticsWindow) {
-        const auto *surface = static_cast<QPlatformSurfaceEvent *>(event);
-        if (surface->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated) {
+    if (event->type() != QEvent::PlatformSurface || !m_statisticsWindow)
+        return QObject::eventFilter(watched, event);
+    const auto *surface = static_cast<QPlatformSurfaceEvent *>(event);
+    const bool created = surface->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated;
+    if (watched == m_statisticsWindow) {
+        if (created) {
             syncCaptureExclusion();
         } else {
             m_captureResetNeeded = false;
             setCaptureExclusionFailed(false);
         }
+    } else if (auto *popup = qobject_cast<QWindow *>(watched); created && popup && opensFromStatisticsWindow(popup)) {
+        adoptPopupWindow(popup);
     }
     return QObject::eventFilter(watched, event);
+}
+bool StatisticsOverlayController::opensFromStatisticsWindow(const QWindow *window) const
+{
+    for (const QWindow *parent = window->transientParent(); parent; parent = parent->transientParent()) {
+        if (parent == m_statisticsWindow)
+            return true;
+    }
+    return false;
+}
+void StatisticsOverlayController::adoptPopupWindow(QWindow *window)
+{
+    m_popupWindows.removeIf([](const QPointer<QWindow> &known) { return known.isNull(); });
+    if (!m_popupWindows.contains(window))
+        m_popupWindows.append(window);
+    // A new surface has no exclusion of its own; one is asked for only while the float has it.
+    if (!m_settings || !m_settings->excludeStatisticsFromCapture())
+        return;
+    m_captureResetNeeded = true;
+    if (!requestCapture(window, true))
+        setCaptureExclusionFailed(true);
+}
+bool StatisticsOverlayController::requestCapture(QWindow *window, bool exclude)
+{
+    return m_captureRequest ? m_captureRequest(window, exclude) : requestCaptureExclusion(window, exclude);
 }
 void StatisticsOverlayController::syncCaptureExclusion()
 {
     // winId() creates a surface. Wait for Qt to create it when the player opens
     // the float. A hidden, previously used surface can still need a reset.
     auto *window = m_statisticsWindow.data();
+    const bool exclude = m_settings && m_settings->excludeStatisticsFromCapture();
+    // The surfaces come and go unseen while there is nothing to keep out or to give back.
+    watchSurfaces(window && (exclude || m_captureResetNeeded));
     if (!window || !window->handle())
         return;
-    const bool exclude = m_settings && m_settings->excludeStatisticsFromCapture();
     const bool needsRequest = exclude ? m_visible : m_captureResetNeeded;
     if (!needsRequest)
         return;
-    const bool applied = m_captureRequest ? m_captureRequest(window, exclude)
-                                         : requestCaptureExclusion(window, exclude);
+    bool applied = requestCapture(window, exclude);
+    // The float's popups follow it, the ones that are hidden now included.
+    for (const QPointer<QWindow> &popup : std::as_const(m_popupWindows)) {
+        if (popup && popup->handle())
+            applied = requestCapture(popup, exclude) && applied;
+    }
     m_captureResetNeeded = exclude || !applied;
     setCaptureExclusionFailed(!applied);
+    watchSurfaces(m_captureResetNeeded);
 }
 void StatisticsOverlayController::setCaptureExclusionFailed(bool failed)
 {
@@ -249,7 +308,7 @@ QString StatisticsOverlayController::attemptsError() const
 {
     return m_attemptsFailed ? tr("排本次数读取失败，请重试") : QString();
 }
-QJsonObject StatisticsOverlayController::attemptFilter(const QString &period, const QDate &today, const QTimeZone &zone)
+QJsonObject StatisticsOverlayController::attemptFilter(const QString &period, QDate today, const QTimeZone &zone)
 {
     int days = 0;
     for (const auto &option : kPeriods)
@@ -427,14 +486,14 @@ QVariantList StatisticsOverlayController::moduleRows() const
     }
     return rows;
 }
-QRect StatisticsOverlayController::validGeometry(const QRect &geometry)
+QRect StatisticsOverlayController::validGeometry(QRect geometry)
 {
     if (!geometry.isValid())
         return {80, 80, 300, 560};
     return {qBound(-1000000, geometry.x(), 1000000), qBound(-1000000, geometry.y(), 1000000),
             qBound(240, geometry.width(), 520), qBound(150, geometry.height(), 1200)};
 }
-QRect StatisticsOverlayController::fitGeometry(const QRect &geometry, const QRect &available)
+QRect StatisticsOverlayController::fitGeometry(QRect geometry, QRect available)
 {
     QRect result = validGeometry(geometry);
     if (!available.isValid())
@@ -489,7 +548,7 @@ void StatisticsOverlayController::setOpacity(double opacity)
     if (m_settings) m_settings->setStatisticsOverlayOpacity(m_opacity);
     Q_EMIT opacityChanged();
 }
-void StatisticsOverlayController::setGeometry(const QRect &geometry)
+void StatisticsOverlayController::setGeometry(QRect geometry)
 {
     // Fit after preference validation, including on delayed QML geometry writes.
     const QRect bounded = fitToAvailableScreen(geometry);
@@ -507,7 +566,7 @@ void StatisticsOverlayController::storeModules()
     }
     Q_EMIT modulesChanged();
 }
-void StatisticsOverlayController::setPosition(const QRect &shown)
+void StatisticsOverlayController::setPosition(QRect shown)
 {
     if (!shown.isValid())
         return;

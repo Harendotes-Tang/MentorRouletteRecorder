@@ -55,6 +55,7 @@ struct Routed
         s_counter = nullptr;
         s_previous = nullptr;
     }
+    Q_DISABLE_COPY_MOVE(Routed)
 };
 
 /// Creates \a qml as a component at a qrc: address, the way the shipping QML is loaded.

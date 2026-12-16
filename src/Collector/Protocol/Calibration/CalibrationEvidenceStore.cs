@@ -202,7 +202,8 @@ public static class CalibrationEvidenceStore
             {
                 Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             });
-            File.WriteAllText(temporary, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            // Flushed before the rename: a power cut after it must not leave an empty file for an evening's evidence.
+            DurableFile.WriteNew(temporary, json);
             File.Move(temporary, path, overwrite: true);
             return true;
         }

@@ -3659,6 +3659,11 @@ SHA256: %3</translation>
         <translation>No game traffic has arrived on the current listening paths. In “Capture diagnostics”, click “Check adapters again” to check the network paths again; if reading still cannot resume, export a diagnostic report.</translation>
     </message>
     <message>
+        <source>以管理员身份运行时，本软件要先读取并核对游戏程序，再把它复制到只有管理员可写的文件夹，但游戏程序或这份副本此刻无法读取（可能正在更新，或正被其他程序占用），因此没有开始读取游戏数据。请稍后重试。</source>
+        <comment>capture.oodle.elevated_executable_unreadable</comment>
+        <translation>When run as administrator, this app first reads and checks the game program, then copies it into a folder only administrators can write. The game program or that copy can&apos;t be read right now (it may be updating, or another program is using it), so no game data is being read. Try again shortly.</translation>
+    </message>
+    <message>
         <source>未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动游戏后重试，停在标题画面即可，不用先登录。</source>
         <comment>capture.start.game_not_running</comment>
         <translation>No running FINAL FANTASY XIV client found, so capture didn&apos;t start. Start the game, then try again; the title screen is enough, no need to log in first.</translation>
@@ -10694,6 +10699,14 @@ SHA256: %3</translation>
         <source>全选当前页</source>
         <translation>Select all on this page</translation>
     </message>
+    <message>
+        <source>升序</source>
+        <translation>Ascending</translation>
+    </message>
+    <message>
+        <source>降序</source>
+        <translation>Descending</translation>
+    </message>
 </context>
 <context>
     <name>ImportCalibrationCodeDialog</name>
@@ -10871,6 +10884,10 @@ SHA256: %3</translation>
     <message>
         <source>可能重复，请核对</source>
         <translation>Possible duplicate, check it</translation>
+    </message>
+    <message>
+        <source>这一条不能勾选：%1</source>
+        <translation>This record can&apos;t be checked: %1</translation>
     </message>
     <message>
         <source>需要修正</source>
@@ -16023,6 +16040,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>The data folder doesn&apos;t exist yet: %1. The background service creates it when it starts.</translation>
     </message>
     <message>
+        <source>没能打开 %1，请在文件资源管理器中自行打开。</source>
+        <translation>Couldn&apos;t open %1. Open it yourself in File Explorer.</translation>
+    </message>
+    <message>
         <source>已打开 %1</source>
         <translation>Opened %1</translation>
     </message>
@@ -16808,6 +16829,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>JSON file (*.json)</translation>
     </message>
     <message>
+        <source>截图「%1」：%2</source>
+        <translation>Screenshot “%1”: %2</translation>
+    </message>
+    <message>
         <source>后台服务尚未连接，这批记录还没有读取。连接恢复后请重新添加这批文件、截图或表格。</source>
         <translation>The background service isn&apos;t connected, so this batch hasn&apos;t been read. Once the connection is back, add these files, screenshots or tables again.</translation>
     </message>
@@ -17089,10 +17114,6 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Some checked records no longer exist. Select them again.</translation>
     </message>
     <message>
-        <source>保留期须为 0–36500 天，0 表示永不自动清理。</source>
-        <translation>Retention must be 0–36500 days; 0 means never clean up automatically.</translation>
-    </message>
-    <message>
         <source>批量操作、原因或记录数量无效。</source>
         <translation>Invalid bulk action, reason or record count.</translation>
     </message>
@@ -17150,6 +17171,10 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>图片文件夹指向了其他位置，为避免误删，尚未清理。</source>
         <translation>The image folder points somewhere else; not cleaned up to avoid deleting the wrong files.</translation>
+    </message>
+    <message>
+        <source>图片保存位置暂时无法访问，清理任务已保留，之后会重试。</source>
+        <translation>The image location can&apos;t be reached right now; the cleanup is kept and will be retried later.</translation>
     </message>
     <message>
         <source>图片保存位置不是文件夹，尚未清理。</source>

@@ -10,8 +10,10 @@
 #include "workflows/DisplayTimeZoneSync.h"
 
 #include <QDate>
+#include <QDateTime>
 #include <QGuiApplication>
 #include <QJsonArray>
+#include <QPointer>
 #include <QQuickStyle>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -26,13 +28,15 @@ class DashboardLoadStateTests : public QObject
 private Q_SLOTS:
     void initTestCase();
     void trendCalendarDegradesInsteadOfFailingTheOverview();
-    void monthLabelMatchesTheCalendarThatCutTheBucket();
+    void trendLabelMatchesTheCalendarThatCutTheBucket();
     void followingTheComputerTellsTheCollectorFirst();
+    void aFailedBaselineSaveReadsAgainWhatItVoided();
     void aZoneChangeKeepsTheFiguresUntilTheNewAnswer();
     void aFailedOverviewReadIsNotShownAsZeros();
     void dashboardSaysWhenItsReadFailed();
     void aRefusedRegionIsAskedAgainOnlyByHand();
     void theFirstStartGuideSaysWhenItsReadFailed();
+    void theCurrentRunCellsStayWhileTheClockRuns();
 };
 } // namespace
 
@@ -100,7 +104,10 @@ void DashboardLoadStateTests::trendCalendarDegradesInsteadOfFailingTheOverview()
     QCOMPARE(stats.trendBuckets().constLast().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("12-06"));
 }
 
-void DashboardLoadStateTests::monthLabelMatchesTheCalendarThatCutTheBucket()
+// A bucket is labelled with the day of the calendar that cut it: an older Collector's UTC days,
+// weeks and months by their UTC date - west of UTC their start is the evening before in the
+// display zone (review 2026-12-16, 4.2) - a newer one's by its start_day.
+void DashboardLoadStateTests::trendLabelMatchesTheCalendarThatCutTheBucket()
 {
     const QString previous = mr::DisplayTimeZone::id();
     const auto restore = qScopeGuard([previous] { mr::DisplayTimeZone::set(previous); });
@@ -134,6 +141,24 @@ void DashboardLoadStateTests::monthLabelMatchesTheCalendarThatCutTheBucket()
     QVERIFY(stats.trendCalendar().isEmpty());
     QCOMPARE(bucket().value(QStringLiteral("label")).toString(), QStringLiteral("2026-12"));
     QCOMPARE(bucket().value(QStringLiteral("count")).toInt(), 5);
+
+    // An older Collector's week and day start at midnight UTC as well.
+    const auto legacy = [](const QString &granularity, const QString &startUtc) {
+        return QJsonObject{{QStringLiteral("granularity"), granularity},
+                           {QStringLiteral("buckets"), QJsonArray{QJsonObject{
+                                {QStringLiteral("start_utc"), startUtc}, {QStringLiteral("completed_count"), 2}}}}};
+    };
+    stats.setTrendMode(QStringLiteral("week"));
+    backend.dashboards.takeLast()->succeed({{QStringLiteral("trend"),
+                                             legacy(QStringLiteral("week"), QStringLiteral("2026-11-30T00:00:00.000Z"))}});
+    QCOMPARE(stats.trendCalendar(), QStringLiteral("utc"));
+    QCOMPARE(bucket().value(QStringLiteral("label")).toString(), QStringLiteral("11-30"));
+    stats.setTrendMode(QStringLiteral("day"));
+    stats.refreshDashboard();
+    backend.dashboards.takeLast()->succeed({{QStringLiteral("trend"),
+                                             legacy(QStringLiteral("day"), QStringLiteral("2026-12-06T00:00:00.000Z"))}});
+    QCOMPARE(stats.trendCalendar(), QStringLiteral("utc"));
+    QCOMPARE(bucket().value(QStringLiteral("label")).toString(), QStringLiteral("12-06"));
 }
 
 // Audit 2026-12-06, G2-1 / I2-4: a read naming no zone is cut in the Collector's, so SetDisplayTimeZone
@@ -159,6 +184,43 @@ void DashboardLoadStateTests::followingTheComputerTellsTheCollectorFirst()
     computer = QByteArrayLiteral("Europe/Berlin");
     stats.refreshTrendCalendar();
     QCOMPARE(backend.dashboards.size(), reads + 1);
+}
+
+// A baseline save voids the reads already out: their answers may predate the write. They are
+// asked for again, not dropped - when the save then fails nothing reads the overview again,
+// and whatever it succeeds or fails, no later overview read asks for the regions a voided read
+// was bringing (review 2026-12-16, 4.2).
+void DashboardLoadStateTests::aFailedBaselineSaveReadsAgainWhatItVoided()
+{
+    ProgressBackend backend;
+    mr::StatisticsController stats(&backend);
+    stats.refreshDashboard();
+    backend.dashboards.takeLast()->succeed(regionalSnapshot(640, 70));
+    QVERIFY(stats.achievementSettingsLoaded());
+    backend.dashboards.clear();
+
+    stats.refreshAchievementRegions(); // every region: CN and TC, then the two it leaves out
+    stats.refreshDashboard();
+    QCOMPARE(backend.dashboards.size(), 2);
+    const QPointer<mr::BackendReply> regions = backend.dashboards.takeFirst();
+    const QPointer<mr::BackendReply> overview = backend.dashboards.takeFirst();
+    stats.updateAchievementBaseline(2000, 5, QStringLiteral("baseline"));
+    QVERIFY(backend.settingsReply);
+    const QJsonObject answer = regionalSnapshot(640, 70);
+    regions->succeed(answer);
+    overview->succeed(answer);
+    QCOMPARE(backend.dashboards.size(), 2); // neither answer taken, both asked for again
+    backend.settingsReply->fail(QStringLiteral("ERR_DB_BUSY"), QStringLiteral("busy"));
+
+    const QList<QPointer<mr::BackendReply>> again = std::exchange(backend.dashboards, {});
+    for (const auto &reply : again)
+        reply->succeed(answer);
+    QVERIFY(stats.dashboardLoaded() && !stats.dashboardLoadFailed());
+    QStringList asked;
+    for (const auto &reply : std::as_const(backend.dashboards))
+        asked.append(backend.regionOf(reply));
+    asked.sort();
+    QCOMPARE(asked, (QStringList{QStringLiteral("GLOBAL"), QStringLiteral("UNKNOWN")}));
 }
 
 // Audit 2026-12-06, I2-3: another 显示时区 keeps 近 7 / 30 天 and the bars until its answer; a failed read, too.
@@ -371,6 +433,33 @@ ApplicationWindow {
         reply->succeed({{QStringLiteral("achievements"), QJsonArray{ProgressBackend::regionSnapshot(region, 70)}}});
     }
     QTRY_VERIFY(!waiting->isVisible());
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+// Review 2026-12-16: during a duty the six cells of 当前导随 were destroyed and made again every
+// second, because 已进行 was part of their list. The cells stay; only the figure changes.
+void DashboardLoadStateTests::theCurrentRunCellsStayWhileTheClockRuns()
+{
+    Scene scene;
+    const QString entered = QDateTime::currentDateTimeUtc().addSecs(-60).toString(Qt::ISODateWithMs);
+    scene.backend.currentRun = QJsonObject{
+        {QStringLiteral("state"), QStringLiteral("ENTERED_DUTY")}, {QStringLiteral("elapsed_ms"), 60000},
+        {QStringLiteral("run"), QJsonObject{{QStringLiteral("run_id"), QStringLiteral("current-run")},
+                                            {QStringLiteral("duty_name"), QStringLiteral("测试副本")},
+                                            {QStringLiteral("job_id"), 24},
+                                            {QStringLiteral("matched_at_utc"), entered},
+                                            {QStringLiteral("entered_at_utc"), entered}}}};
+    QVERIFY2(scene.create(true, QStringLiteral("classic"), true, true), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    scene.app.refreshStatus();
+    QTRY_VERIFY(scene.app.liveElapsedMs().isValid());
+    QTRY_VERIFY(scene.find("currentRunJob") != nullptr);
+    const QPointer<QObject> job = scene.find("currentRunJob");
+    QSignalSpy ticks(&scene.app, &mr::AppController::tick);
+    QTRY_VERIFY_WITH_TIMEOUT(ticks.count() >= 2, 4000);
+    QTest::qWait(50);
+    QVERIFY2(job, "the job cell was made again");
+    QCOMPARE(scene.find("currentRunJob"), job.data());
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

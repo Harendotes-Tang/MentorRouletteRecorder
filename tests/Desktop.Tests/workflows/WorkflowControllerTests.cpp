@@ -1,4 +1,5 @@
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "ControlledWorkflowBackend.h"
 #include "HistoryController.h"
 #include "RunListModel.h"
@@ -950,6 +951,7 @@ private Q_SLOTS:
 
     // DT-10：采集服务不提供逐事件摘要时，详情页「事件」一栏的说明此前句中带着机器码
     // （ERR_UNKNOWN_MESSAGE）。普通用户从不看到机器码，这一栏也不知道维护者工具是否打开。
+    // 采集服务对不认识的消息类型答 ERR_BAD_REQUEST 与 ipc.unknown_message_type（review R5 L11）。
     void anUnsupportedEventSummaryIsExplainedWithoutACode()
     {
         ControlledBackend backend;
@@ -958,7 +960,7 @@ private Q_SLOTS:
         history.refreshRunEvents();
         auto *reply = backend.last(QStringLiteral("GetRunEvents")).reply.data();
         QVERIFY(reply);
-        reply->fail(QStringLiteral("ERR_UNKNOWN_MESSAGE"), QStringLiteral("unknown message_type"));
+        mrtest::refuseUnknownMessageType(reply, QStringLiteral("GetRunEvents"));
         QCOMPARE(history.runEventsState(), QStringLiteral("unsupported"));
         QCOMPARE(history.runEventsMessage(), QString::fromUtf8("当前后台服务不支持查看事件摘要。"));
     }

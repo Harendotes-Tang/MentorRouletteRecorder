@@ -174,11 +174,13 @@ class StatisticsOverlayTests : public QObject
 {
     Q_OBJECT
 private:
-    static void verifyInterruptedFormTransitions(const Scene &scene, const QSize &fullSize)
+    static void verifyInterruptedFormTransitions(const Scene &scene, QSize fullSize)
     {
+        // Checked as the change is made: a 35 ms wait on a loaded machine can outlast the
+        // 200 ms transition (review 2026-12-16). The reversal holds either way.
         scene.overlay()->setForm(QStringLiteral("mini"));
-        QTest::qWait(35);
         QVERIFY(scene.floating()->property("transitioning").toBool());
+        QTest::qWait(35);
         scene.overlay()->setForm(QStringLiteral("full"));
         QTRY_VERIFY(!scene.floating()->property("transitioning").toBool());
         QCOMPARE(scene.floating()->size(), fullSize);
@@ -199,8 +201,8 @@ private:
         QVERIFY(available.contains(scene.floating()->geometry()));
 
         scene.overlay()->setForm(QStringLiteral("mini"));
-        QTest::qWait(35);
         QVERIFY(scene.floating()->property("transitioning").toBool());
+        QTest::qWait(35);
         scene.overlay()->hide();
         QVERIFY(!scene.floating()->property("transitioning").toBool());
         QCOMPARE(scene.overlay()->geometry().size(), fullSize);
@@ -331,7 +333,7 @@ private:
         QTRY_VERIFY(!headerTip->property("visible").toBool());
     }
 
-    static void verifyMiniTipAtScreenTop(Scene &scene, QObject *lockTip, QQuickWindow *tipWindow, const QPointF &lockCentre)
+    static void verifyMiniTipAtScreenTop(Scene &scene, QObject *lockTip, QQuickWindow *tipWindow, QPointF lockCentre)
     {
         // Docked at the top of the screen there is no room above the bar: the tip
         // moves below it instead of lying on it, and stays on the screen.
@@ -893,10 +895,10 @@ void StatisticsOverlayTests::formTransitionKeepsStableGeometry() const
     QVERIFY(scene.item(QStringLiteral("floatingRoleBarTrack"), true));
     // The evidence driver is installed in main, before Qt Quick's own driver.
     // Always resume real time on an assertion's early return as well.
-    struct ResumeClock {
-        FormEvidenceClock *clock;
-        ~ResumeClock() { if (clock) clock->followRealTime(true); }
-    } resumeClock{formEvidenceClock};
+    const auto resumeClock = qScopeGuard([clock = formEvidenceClock] {
+        if (clock)
+            clock->followRealTime(true);
+    });
     if (captureFrames) {
         QVERIFY(formEvidenceClock->isRunning());
         formEvidenceClock->followRealTime(false);

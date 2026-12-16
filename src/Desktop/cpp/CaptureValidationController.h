@@ -37,7 +37,10 @@ public:
     class Host
     {
     public:
+        Host() = default;
         virtual ~Host() = default;
+        Host(const Host &) = delete;
+        Host &operator=(const Host &) = delete;
         /// GetStatus.capture.state is RUNNING or DEGRADED.
         virtual bool formalCapturing() const = 0;
         /// Confirmed Collector consent; candidate capture uses the passive ledger path.

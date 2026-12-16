@@ -833,7 +833,7 @@ void AppController::wireCollectorSupervision()
         // 2026-12-02 I5-1).
         connect(m_collector, &CollectorProcess::stateChanged, this, [this] {
             if (m_collector && m_collector->state() == CollectorProcess::State::Running
-                && !m_backend->isConnected()) {
+                && m_backend && !m_backend->isConnected()) {
                 m_backend->reconnectSoon();
             }
         });
@@ -1186,8 +1186,10 @@ void AppController::readCaptureSettings(bool preserveWriteError)
         return;
     const auto candidateGeneration = m_candidateSettingsGeneration;
     const auto editGeneration = m_captureSettingsEditGeneration;
-    m_backend->getCaptureSettings()->whenDone(
-        this, [this, candidateGeneration, editGeneration, preserveWriteError](bool ok, const QVariantMap &payload, const QString &code,
+    BackendReply *reply = m_backend->getCaptureSettings();
+    const QPointer<BackendReply> guard(reply);
+    reply->whenDone(
+        this, [this, guard, candidateGeneration, editGeneration, preserveWriteError](bool ok, const QVariantMap &payload, const QString &code,
                      const QString &message) {
             if (candidateGeneration != m_candidateSettingsGeneration
                 || editGeneration != m_captureSettingsEditGeneration
@@ -1198,9 +1200,7 @@ void AppController::readCaptureSettings(bool preserveWriteError)
                 m_captureSettingsLoaded = true;
                 m_captureSettingsSupported = true;
                 if (!preserveWriteError) m_captureSettingsError.clear();
-            } else if (code == QLatin1String("ERR_UNKNOWN_MESSAGE")
-                       || code == QLatin1String("ERR_UNSUPPORTED")
-                       || code == QLatin1String("ERR_BAD_REQUEST")) {
+            } else if (BackendReply::isUnknownMessage(guard)) {
                 // An older Collector. The switches are disabled and say so;
                 // they are never shown as if they did something.
                 m_captureSettings = QJsonObject();
@@ -2479,9 +2479,9 @@ QVariantList AppController::categoryOptions() const
     // they stay the Collector's words in every interface language.
     // 团队任务: the category the Collector files and filters standard 24-player
     // raids under (review K3-2).
-    return {QString::fromUtf8("四人迷宫"), QString::fromUtf8("讨伐歼灭战"),
-            QString::fromUtf8("大型任务"), QString::fromUtf8("团队任务"),
-            QString::fromUtf8("行会令")};
+    return {QStringLiteral("四人迷宫"), QStringLiteral("讨伐歼灭战"),
+            QStringLiteral("大型任务"), QStringLiteral("团队任务"),
+            QStringLiteral("行会令")};
 }
 
 QVariantList AppController::jobOptions() const

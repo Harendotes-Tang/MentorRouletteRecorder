@@ -72,6 +72,10 @@ public sealed class UpdateCheckService : IDisposable
     private static readonly IReadOnlySet<Region> NoRegions = new HashSet<Region>();
 
     private DateTimeOffset? _lastCheckedAtUtc;
+
+    // When this process last attempted a check, stored or not: what IsDue throttles on, so a database that refuses to
+    // store an attempt cannot turn into a request on every status poll. Never reported (review 2026-12-16).
+    private DateTimeOffset? _lastAttemptAtUtc;
     private string? _latestVersion;
     private UpdatePolicy? _policy;
     private UpdateSource _latestSource;
@@ -118,6 +122,7 @@ public sealed class UpdateCheckService : IDisposable
         _lastCheckedAtUtc = UtcTimestamp.TryParse(ReadString(LastCheckedSetting), out var lastChecked)
             ? lastChecked
             : null;
+        _lastAttemptAtUtc = _lastCheckedAtUtc;
         // Read back only in the shape a check stores: the version is reported, and the installer address is built
         // from it, so a hand-edited or damaged value is no version at all.
         _latestVersion = ReadString(LatestVersionSetting) is { } stored && UpdateMetadata.IsVersion(stored)
@@ -303,7 +308,9 @@ public sealed class UpdateCheckService : IDisposable
     /// <param name="cancellationToken">Stops the check.</param>
     public async Task<UpdateCheckResult> CheckNowAsync(CancellationToken cancellationToken = default)
     {
-        var result = await _client.FetchAsync(cancellationToken).ConfigureAwait(false);
+        // Recorded off the caller's thread even when the answer came at once: 立即检查 claims the check on a pipe's read
+        // loop, and the write must not wait for the database there (review 2026-12-16 M4).
+        var result = await _client.FetchAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         Record(result);
         return result;
     }
@@ -440,8 +447,8 @@ public sealed class UpdateCheckService : IDisposable
             }
             catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
             {
-                // A check is a background convenience: a settings write that fails because the host
-                // is shutting down must not surface as an unobserved task exception.
+                // A check is a background convenience: a settings write that fails - Record has logged
+                // it - must not surface as an unobserved task exception.
             }
             finally
             {
@@ -519,7 +526,7 @@ public sealed class UpdateCheckService : IDisposable
     {
         lock (_gate)
         {
-            if (_lastCheckedAtUtc is not { } last || last > now)
+            if (_lastAttemptAtUtc is not { } last || last > now)
             {
                 return true;
             }
@@ -529,6 +536,11 @@ public sealed class UpdateCheckService : IDisposable
         }
     }
 
+    // The verdict (Judge, under _gate) and its publication to memory (the second lock below) are two steps with the
+    // database write between them. That is sound because a check is single-flight: Schedule and CheckNowIfAllowedAsync
+    // both record only under the one claim (TryClaim), so no other Record runs in between. CheckNowAsync is public for
+    // tests and takes no claim; two of them at once would each judge against the memory before the other's write, and
+    // the later publish would win (review 2026-12-16, CR C5).
     private void Record(UpdateCheckResult result)
     {
         if (result.Outcome == UpdateCheckOutcome.Cancelled)
@@ -540,19 +552,16 @@ public sealed class UpdateCheckService : IDisposable
 
         var now = UtcTimestamp.Truncate(_clock.UtcNow);
         string? acceptedVersion = null;
-        string outcome;
+        var status = result.Outcome;
         lock (_gate)
         {
-            _lastCheckedAtUtc = now;
-            var status = result.Outcome;
+            _lastAttemptAtUtc = now;
             if (status == UpdateCheckOutcome.Ok && result.LatestVersion is { } version)
             {
                 switch (Judge(result, version))
                 {
                     case Verdict.Accept:
-                        _latestVersion = acceptedVersion = version;
-                        _latestSource = result.Source;
-                        _policy = result.Policy;
+                        acceptedVersion = version;
                         break;
                     case Verdict.Behind:
                         // The check worked; it found nothing newer than what is known. OK, and the cache stays.
@@ -563,9 +572,9 @@ public sealed class UpdateCheckService : IDisposable
                         break;
                 }
             }
-            _lastOutcome = outcome = EnumWire<UpdateCheckOutcome>.Format(status);
         }
 
+        var outcome = EnumWire<UpdateCheckOutcome>.Format(status);
         var values = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [LastCheckedSetting] = Text(UtcTimestamp.ToText(now)),
@@ -582,7 +591,30 @@ public sealed class UpdateCheckService : IDisposable
                 : JsonSerializer.Serialize(new { version = latest, update_policy = result.Policy, source = EnumWire<UpdateSource>.Format(result.Source) });
         }
 
-        _settings.SetSettings(values, _ => 0);
+        // Stored first, then reported: what the service reports is what a restart reads back. A write the database
+        // refuses is logged rather than lost in the background task, and the state stays as stored; only the attempt
+        // counts towards the next one (review 2026-12-16).
+        try
+        {
+            _settings.SetSettings(values, _ => 0);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            _logger?.Invoke()?.WriteError("update", "update_state_write_failed", ex);
+            throw;
+        }
+
+        lock (_gate)
+        {
+            _lastCheckedAtUtc = now;
+            _lastOutcome = outcome;
+            if (acceptedVersion is not null)
+            {
+                _latestVersion = acceptedVersion;
+                _latestSource = result.Source;
+                _policy = result.Policy;
+            }
+        }
     }
 
     private enum Verdict
@@ -611,12 +643,20 @@ public sealed class UpdateCheckService : IDisposable
     /// 例外：GitCode 镜像对同一版本仍给出维护者调高之前的策略，是镜像尚未同步，按落后处理（OK，保留已接受的策略）；
     /// 同样的应答来自 GitHub 仍记为 MALFORMED。
     /// </para>
+    /// <para>
+    /// 以上只约束同一来源内的先后。镜像只是 GitHub 发布的副本：缓存的版本得自 GitCode 时，GitHub 的成功应答始终权威，
+    /// 可以下调版本、替换或去掉策略（评审 2026-12-16 M1）。否则镜像误发后撤回、被篡改的虚高版本一旦缓存，
+    /// GitHub 再也无法纠正，真正的更新也不会再提示。
+    /// </para>
     /// </summary>
     private Verdict Judge(UpdateCheckResult result, string version)
     {
         static bool AtLeast(string? next, string? previous) =>
             !UpdateVersion.TryParse(previous, out var oldVersion) ||
             (UpdateVersion.TryParse(next, out var newVersion) && !UpdateVersion.IsNewer(oldVersion, newVersion));
+
+        if (result.Source == UpdateSource.GitHub && _latestSource == UpdateSource.GitCode)
+            return Verdict.Accept;
 
         var behind = !AtLeast(version, _latestVersion);
         if (_policy is null)

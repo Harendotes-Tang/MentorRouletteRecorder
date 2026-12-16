@@ -8,6 +8,8 @@ QtObject {
     property var account: null
     property string code: ""
     property string resultStatus: ""
+    /// The Collector's sentence for a resultStatus of transport_error, which no status text names.
+    property string resultMessage: ""
     property bool authorizing: false
     property int authGeneration: 0
     property Timer poll: Timer { onTriggered: authorization.auth("poll") }
@@ -31,6 +33,7 @@ QtObject {
         if (action !== "poll") {
             ++authGeneration
             resultStatus = ""
+            resultMessage = ""
         }
         if (action === "sign_in") authorizing = true
         if (action === "sign_out") resetAuthorization()
@@ -46,6 +49,9 @@ QtObject {
             } else if (action === "poll" && (result.status === "auth_busy" || result.status === "temporarily_unavailable"
                                              || (putOff(result) && (grantDeadline === 0 || Date.now() < grantDeadline)))) {
                 poll.restart()
+                // Asked again: the code and what to do with it stay on screen, not a failure
+                // that has not ended anything (review 2026-12-16).
+                if (result.status === "transport_error") return
             } else if (result.status === "transport_error") {
                 // A failure says nothing about the account: it stays as it was, and 退出 with it -
                 // the Collector may still hold the token (review 2026-12-14, #31). A grant that cannot
@@ -56,6 +62,7 @@ QtObject {
                 resetAuthorization()
                 if (result.status !== "auth_busy") account = result.account || null
             }
+            resultMessage = result.status === "transport_error" ? (result.message || "") : ""
             resultStatus = result.status
             store.report(result)
         })

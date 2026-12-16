@@ -33,6 +33,11 @@ namespace, hides nothing. A type declared in a `MentorRecorder.Collector.Domain`
 file outside `src/Collector/Domain/` is reported as `domain-namespace-outside-domain`: Domain
 code could name it without a using, yet its own dependencies would never be checked.
 
+The known package namespaces are those of the Collector's usings and of every `PackageReference`
+or `GlobalPackageReference` in the MSBuild files it inspects: the `.csproj` files, the
+`Directory.Build.props`, `Directory.Build.targets` and `Directory.Packages.props` of
+`src/Collector/`, `src/` and the repository root, and every file they import.
+
 A C# file whose braces the checker cannot follow - a `}` that closes nothing, a block never
 closed, or an `#if` / `#elif` / `#else` branch that opens or closes a block it does not also
 close or open itself - ends the run with exit code `2`.

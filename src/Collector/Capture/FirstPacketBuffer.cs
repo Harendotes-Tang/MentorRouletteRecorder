@@ -52,13 +52,15 @@ internal sealed class FirstPacketBuffer
     private readonly Func<OwnedTcpStream, IFirstPacketDecoder> _decoderFactory;
     private readonly Action<OwnedTcpStream>? _ownedStreamEnded;
     private readonly Action<OwnedTcpStream, bool>? _directionDamaged;
+    private readonly Action<Exception>? _decoderFailed;
     private readonly Dictionary<FirstPacketTuple, StreamState> _streams = new();
 
     /// <summary>
     /// Ends and abandoned directions found under the lock, by either thread, in the order they were
     /// found; reported by the next Pump after release - before it decodes, for what the reader found.
+    /// A direction given up because its decoder threw carries the exception.
     /// </summary>
-    private readonly List<(OwnedTcpStream Stream, StreamReport Kind)> _reports = new();
+    private readonly List<(OwnedTcpStream Stream, StreamReport Kind, Exception? Error)> _reports = new();
     private int _bytes, _packets;
     private long _rawPackets, _droppedNoStream, _droppedNoSyn, _expiredStreams, _unconfirmedTuples, _streamResets;
     private long _handshakes, _gameConnections, _gameConnectionsNow, _gameConnectionsReadable;
@@ -164,10 +166,10 @@ internal sealed class FirstPacketBuffer
     /// <param name="limits">Budgets and ages; the documented defaults when null.</param>
     /// <param name="clock">Monotonic reading source; a stopwatch when null.</param>
     /// <param name="ownedStreamEnded">
-    /// Called once for each stream that had obtained a decoder and then ended: FIN/RST, the
-    /// operating system no longer listing the tuple for the game process for
-    /// <see cref="OwnershipLossConfirmation"/>, or a new handshake replacing it. The only
-    /// producer of DISCONNECTED on the live path (review finding H-6).
+    /// Called once for each stream that had obtained a decoder and then ended: a FIN, a reset at
+    /// exactly the expected sequence, the operating system no longer listing the tuple for the
+    /// game process for <see cref="OwnershipLossConfirmation"/>, or a new handshake replacing it.
+    /// The only producer of DISCONNECTED on the live path (review finding H-6).
     /// </param>
     /// <param name="directionDamaged">
     /// Called once for each direction of a decoding stream given up for good (see <c>Abandon</c>), with
@@ -175,10 +177,16 @@ internal sealed class FirstPacketBuffer
     /// the stream decoded before it, so the parser can tell whether the connection that lost the
     /// direction was carrying the run (audit 2026-10-03, CS3a-X1).
     /// </param>
+    /// <param name="decoderFailed">
+    /// Told, just before that direction's report, what a decoder threw when its direction was given up
+    /// for it; outside the lock, for the local log.
+    /// </param>
     internal FirstPacketBuffer(uint localIP, uint pid, Func<OwnedTcpStream, IFirstPacketDecoder> decoderFactory,
         FirstPacketLimits? limits = null, Func<TimeSpan>? clock = null,
-        Action<OwnedTcpStream>? ownedStreamEnded = null, Action<OwnedTcpStream, bool>? directionDamaged = null)
-        : this(new[] { localIP }, pid, decoderFactory, limits, clock, ownedStreamEnded, directionDamaged)
+        Action<OwnedTcpStream>? ownedStreamEnded = null, Action<OwnedTcpStream, bool>? directionDamaged = null,
+        Action<Exception>? decoderFailed = null)
+        : this(new[] { localIP }, pid, decoderFactory, limits, clock, ownedStreamEnded, directionDamaged,
+            decoderFailed: decoderFailed)
     {
     }
 
@@ -189,19 +197,21 @@ internal sealed class FirstPacketBuffer
     /// <param name="limits">Shared raw budgets and aging limits, or the documented defaults.</param>
     /// <param name="clock">Monotonic time source, or a stopwatch.</param>
     /// <param name="ownedStreamEnded">Reports confirmed stream endings outside the buffer lock.</param>
-    /// <param name="directionDamaged">Reports a confirmed game direction abandoned after a gap or unsafe sequence.</param>
+    /// <param name="directionDamaged">Reports a confirmed game direction abandoned after a gap, unsafe sequence or decoder failure.</param>
     /// <param name="includeLoopback">Allows the IPv4 127/8 range when an identified loopback reader is retained.</param>
+    /// <param name="decoderFailed">Reports, outside the buffer lock, what a decoder threw when its direction was given up for it.</param>
     internal FirstPacketBuffer(IReadOnlyCollection<uint> localIPs, uint pid,
         Func<OwnedTcpStream, IFirstPacketDecoder> decoderFactory,
         FirstPacketLimits? limits = null, Func<TimeSpan>? clock = null,
         Action<OwnedTcpStream>? ownedStreamEnded = null, Action<OwnedTcpStream, bool>? directionDamaged = null,
-        bool includeLoopback = false)
+        bool includeLoopback = false, Action<Exception>? decoderFailed = null)
     {
         ArgumentNullException.ThrowIfNull(localIPs);
         _localIPs = new(localIPs); _includeLoopback = includeLoopback;
         _pid = pid; _decoderFactory = decoderFactory;
         _ownedStreamEnded = ownedStreamEnded;
         _directionDamaged = directionDamaged;
+        _decoderFailed = decoderFailed;
         _limits = limits ?? new();
         if (_limits.Bytes <= 0 || _limits.Packets <= 0 || _limits.Tuples <= 0 ||
             _limits.Gap <= TimeSpan.Zero || _limits.Ownership <= TimeSpan.Zero)
@@ -248,6 +258,8 @@ internal sealed class FirstPacketBuffer
                 // game endpoint. Reverse packets share that stream and its two independent states.
                 frame = frame with { Tuple = frame.Tuple.Reverse, Inbound = true };
             }
+            // A stream nobody decodes yet has no expected sequence to hold a reset to -- a refused
+            // connection answers its SYN with one -- so any close releases it whole.
             if (frame.Closed && stream?.Decoder is null) { Remove(frame.Tuple); return; }
             if (frame.Origin && (stream is null || stream.OriginInbound != frame.Inbound || stream.OriginSequence != frame.Sequence))
             {
@@ -273,12 +285,18 @@ internal sealed class FirstPacketBuffer
             if (stream is null) { Count(local, ref _droppedNoStream, ref _localDroppedNoStream); return; } // Already-open and expired streams cannot resume without a new SYN.
             if (refused) { Refuse(frame.Tuple, stream, frame.Inbound); return; }
             var direction = frame.Inbound ? stream.Inbound : stream.Outbound;
-            // Once a close was accepted, only that direction's data at or before it may still
+            // Once a FIN was accepted, only that direction's data at or before it may still
             // arrive: a retransmission filling a hole in front of the FIN, without which the FIN
-            // could never be consumed and the end never reported (audit 2026-10-03, OA-5). A
-            // direction with a close has its SYN.
-            if (stream.Closing && (direction.ClosedAt is not { } closedAt ||
-                direction.SynSequence is not { } origin || Rebase(frame, origin).End > closedAt)) return;
+            // could never be consumed and the end never reported (audit 2026-10-03, OA-5). What
+            // follows the FIN is counted. The FIN closes its own direction only: until it is
+            // consumed and ends the stream, the other direction of the half-closed connection
+            // still delivers, retransmissions filling its holes included; both used to be dropped
+            // in silence (review 2026-12-16). A direction with a close has its SYN.
+            if (direction is { ClosedAt: { } closedAt, SynSequence: { } origin } && Rebase(frame, origin).End > closedAt)
+            {
+                Count(local, ref _droppedNoStream, ref _localDroppedNoStream);
+                return;
+            }
             // A direction abandoned after an unfillable gap accepts nothing more: its Machina
             // state is past the hole and would decode the remainder as garbage.
             if (direction.Damaged) { Count(local, ref _droppedNoStream, ref _localDroppedNoStream); return; }
@@ -308,9 +326,21 @@ internal sealed class FirstPacketBuffer
             // a segment from before its own SYN -- is still refused, for its own stream only.
             var (sequence, sequenceEnd) = Rebase(frame, direction.SynSequence.Value);
             var expected = direction.Next ?? 1u;
-            if (sequenceEnd > uint.MaxValue ||
-                AmbiguousDistance(sequence, expected) || AmbiguousDistance((uint)sequenceEnd, expected))
-            { Refuse(frame.Tuple, stream, frame.Inbound); return; }
+            var ambiguous = sequenceEnd > uint.MaxValue ||
+                AmbiguousDistance(sequence, expected) || AmbiguousDistance((uint)sequenceEnd, expected);
+            // A stack honours a reset only at exactly the sequence it expects next (RFC 5961). One
+            // behind what this direction has delivered, or half the sequence space away, the game's
+            // own stack ignores and goes on -- accelerators and firewalls inject them -- so it is
+            // ignored and counted here too, costing neither the stream nor the direction. One ahead
+            // waits its turn in the queue (see PumpCore). Only a stream with a decoder gets this far
+            // with a close, so this is the game's connection (review 2026-12-16, M2).
+            if (frame.Reset && (ambiguous || sequence < expected))
+            {
+                Count(local, ref _droppedNoStream, ref _localDroppedNoStream);
+                return;
+            }
+
+            if (ambiguous) { Refuse(frame.Tuple, stream, frame.Inbound); return; }
             // Copies seen on several interfaces are removed before any raw budget is charged.
             // Only bounded pending storage is searched, with no second payload cache or unbounded
             // fingerprint history. Keep consumed retransmissions for the decode-time sequence
@@ -333,11 +363,8 @@ internal sealed class FirstPacketBuffer
                     return;
                 }
             }
-            if (frame.Closed)
-            {
-                stream.Closing = true;
-                direction.ClosedAt ??= (uint)sequenceEnd;
-            }
+            // A reset closes nothing until it is consumed at exactly the expected sequence.
+            if (frame.Fin) direction.ClosedAt ??= (uint)sequenceEnd;
             var bytes = data.Slice(frame.Offset, frame.Length).ToArray();
             // Neither Machina's IP nor its TCP decoder verifies a checksum, and nothing else reads
             // this copy, so only the sequence field changes.
@@ -408,7 +435,8 @@ internal sealed class FirstPacketBuffer
     /// </summary>
     /// <param name="owned">Connections the operating system currently attributes to the game.</param>
     /// <returns>The reports to make before decoding, in the order they were found; null once decoded.</returns>
-    private (OwnedTcpStream Stream, StreamReport Kind)[]? TakeReportsOrPump(IReadOnlyCollection<TCPConnection> owned)
+    private (OwnedTcpStream Stream, StreamReport Kind, Exception? Error)[]? TakeReportsOrPump(
+        IReadOnlyCollection<TCPConnection> owned)
     {
         lock (_gate)
         {
@@ -419,7 +447,7 @@ internal sealed class FirstPacketBuffer
     }
 
     /// <summary>Takes the reports queued so far, in the order they were found; null when none are. Under the lock.</summary>
-    private (OwnedTcpStream Stream, StreamReport Kind)[]? TakeReports()
+    private (OwnedTcpStream Stream, StreamReport Kind, Exception? Error)[]? TakeReports()
     {
         if (_reports.Count == 0) return null;
         var reports = _reports.ToArray();
@@ -430,7 +458,7 @@ internal sealed class FirstPacketBuffer
     /// <summary>Makes the reports queued so far, in the order they were found, outside the lock.</summary>
     private void Report()
     {
-        (OwnedTcpStream Stream, StreamReport Kind)[]? reports;
+        (OwnedTcpStream Stream, StreamReport Kind, Exception? Error)[]? reports;
         lock (_gate)
         {
             reports = TakeReports();
@@ -440,9 +468,9 @@ internal sealed class FirstPacketBuffer
     }
 
     /// <summary>Makes <paramref name="reports"/>, in order. Never under the lock: the listeners reach the state machine.</summary>
-    private void Report((OwnedTcpStream Stream, StreamReport Kind)[] reports)
+    private void Report((OwnedTcpStream Stream, StreamReport Kind, Exception? Error)[] reports)
     {
-        foreach (var (stream, kind) in reports)
+        foreach (var (stream, kind, error) in reports)
         {
             if (kind == StreamReport.Ended)
             {
@@ -450,6 +478,7 @@ internal sealed class FirstPacketBuffer
             }
             else
             {
+                if (error is not null) _decoderFailed?.Invoke(error);
                 _directionDamaged?.Invoke(stream, kind == StreamReport.InboundDamaged);
             }
         }
@@ -559,13 +588,16 @@ internal sealed class FirstPacketBuffer
                             // (audit 2026-10-03, CS-8). Abandon drops the frame with the rest of
                             // that direction's queue -- a direction with anything queued is never
                             // already abandoned, since Offer admits nothing to one -- so the scan
-                            // starts over.
-                            if (AmbiguousDistance(sequence, next) || AmbiguousDistance(end, next))
-                            { Abandon(stream, packet.Frame.Inbound); progress = true; break; }
-                            if (sequence > next) continue;
+                            // starts over. A reset is not data: one the decoder's progress put that far
+                            // away, or one the data went past while it waited, is one the game's stack
+                            // ignored too (see Offer); it is dropped and counted, and the scan starts over.
+                            var ambiguous = AmbiguousDistance(sequence, next) || AmbiguousDistance(end, next);
+                            if (!ambiguous && sequence > next) continue;
+                            if (packet.Frame.Reset && (ambiguous || sequence != next))
+                            { IgnoreReset(stream, i); progress = true; break; }
+                            if (ambiguous) { Abandon(stream, packet.Frame.Inbound); progress = true; break; }
                         }
-                        stream.Pending.RemoveAt(i);
-                        _bytes -= packet.Data.Length; _packets--;
+                        TakePending(stream, i);
                         try
                         {
                             if (direction.Next is null || end > direction.Next.Value)
@@ -574,11 +606,22 @@ internal sealed class FirstPacketBuffer
                                 direction.Next = end;
                             }
                         }
+                        catch (Exception error) when (error is not FirstPacketConsumerException &&
+                                                      ExceptionFilter.Recoverable(error))
+                        {
+                            // Machina's state for this direction is unknown once it has thrown, so the
+                            // direction is given up as behind an unfillable gap -- counted, and reported
+                            // with its connection and the exception -- never the capture with every
+                            // other connection in it (review 2026-12-16, M3). What the consumer of the
+                            // decoded messages threw is not Machina's and goes on to fault the capture,
+                            // as it always did (CR C1).
+                            Abandon(stream, packet.Frame.Inbound, error);
+                        }
                         finally { Array.Clear(packet.Data); }
                         if (packet.Frame.Closed)
                         {
-                            // FIN or RST on a stream that has a decoder: the game's own
-                            // connection is over, not merely quiet.
+                            // FIN, or a reset at exactly the expected sequence, on a stream that has a
+                            // decoder: the game's own connection is over, not merely quiet.
                             ReportEnded(stream);
                             Remove(tuple);
                             progress = false;
@@ -609,7 +652,7 @@ internal sealed class FirstPacketBuffer
     {
         if (stream.Reported || stream.Owned is not { } owned) return;
         stream.Reported = true;
-        _reports.Add((owned, StreamReport.Ended));
+        _reports.Add((owned, StreamReport.Ended, null));
     }
 
     internal void Tick() { lock (_gate) { if (!_stopped && Failure is null) Expire(); } }
@@ -687,17 +730,45 @@ internal sealed class FirstPacketBuffer
     /// <summary>
     /// Drops one direction's packets when the oldest of them has waited out the gap
     /// tolerance. The decoder, and the other direction, survive: a lost inbound packet must
-    /// not be able to end outbound decoding, and neither may end the connection.
+    /// not be able to end outbound decoding, and neither may end the connection. A reset that
+    /// waited that long without its sequence coming due is one the game's stack ignored too
+    /// (see Offer): it is dropped and counted alone, and the direction is not given up for it
+    /// (review 2026-12-16, M2).
     /// </summary>
     private void AbandonStaleDirection(StreamState stream, bool inbound, TimeSpan now)
     {
         var direction = inbound ? stream.Inbound : stream.Outbound;
         if (direction.Damaged) return;
         var stale = false;
-        foreach (var packet in stream.Pending)
-            if (packet.Frame.Inbound == inbound && now - packet.Arrived >= _limits.Gap) { stale = true; break; }
-        if (!stale) return;
-        Abandon(stream, inbound);
+        for (var i = stream.Pending.Count - 1; i >= 0; i--)
+        {
+            var packet = stream.Pending[i];
+            if (packet.Frame.Inbound != inbound || now - packet.Arrived < _limits.Gap) continue;
+            if (packet.Frame.Reset) IgnoreReset(stream, i);
+            else stale = true;
+        }
+
+        if (stale) Abandon(stream, inbound);
+    }
+
+    /// <summary>Drops one queued reset the game's own stack would not honour (see Offer), and counts it.</summary>
+    /// <param name="stream">Stream the reset is queued on.</param>
+    /// <param name="index">Its place in the queue.</param>
+    private void IgnoreReset(StreamState stream, int index)
+    {
+        Count(stream.LocalEndpoints, ref _droppedNoStream, ref _localDroppedNoStream);
+        Array.Clear(TakePending(stream, index).Data);
+    }
+
+    /// <summary>Takes one packet out of a stream's queue and out of the shared budget; the caller clears its bytes.</summary>
+    /// <param name="stream">Stream the packet is queued on.</param>
+    /// <param name="index">Its place in the queue.</param>
+    private Packet TakePending(StreamState stream, int index)
+    {
+        var packet = stream.Pending[index];
+        stream.Pending.RemoveAt(index);
+        _bytes -= packet.Data.Length; _packets--;
+        return packet;
     }
 
     /// <summary>
@@ -719,7 +790,10 @@ internal sealed class FirstPacketBuffer
     }
 
     /// <summary>Gives up one direction of a decoding stream for good, and counts it.</summary>
-    private void Abandon(StreamState stream, bool inbound)
+    /// <param name="stream">The decoding stream.</param>
+    /// <param name="inbound">Wire direction to give up.</param>
+    /// <param name="error">What the decoder threw, when that is why; reported with the direction.</param>
+    private void Abandon(StreamState stream, bool inbound, Exception? error = null)
     {
         var direction = inbound ? stream.Inbound : stream.Outbound;
         if (direction.Damaged) return;
@@ -735,16 +809,14 @@ internal sealed class FirstPacketBuffer
         // (audit 2026-10-03, CS3a-X1).
         if (stream.Owned is { } owned)
         {
-            _reports.Add((owned, inbound ^ stream.ReverseGameDirection ? StreamReport.InboundDamaged : StreamReport.OutboundDamaged));
+            _reports.Add((owned,
+                inbound ^ stream.ReverseGameDirection ? StreamReport.InboundDamaged : StreamReport.OutboundDamaged, error));
         }
 
         for (var i = stream.Pending.Count - 1; i >= 0; i--)
         {
             if (stream.Pending[i].Frame.Inbound != inbound) continue;
-            var packet = stream.Pending[i];
-            stream.Pending.RemoveAt(i);
-            _bytes -= packet.Data.Length; _packets--;
-            Array.Clear(packet.Data);
+            Array.Clear(TakePending(stream, i).Data);
         }
     }
 
@@ -804,7 +876,7 @@ internal sealed class FirstPacketBuffer
         internal uint? SynSequence, Next;
         internal bool Damaged;
 
-        /// <summary>Sequence end of the FIN/RST accepted in this direction; nothing beyond it is.</summary>
+        /// <summary>Sequence end of the FIN accepted in this direction; nothing beyond it is.</summary>
         internal uint? ClosedAt;
     }
     private sealed class StreamState(bool inbound, uint sequence, TimeSpan created, bool localEndpoints)
@@ -821,7 +893,7 @@ internal sealed class FirstPacketBuffer
 
         /// <summary>The owned stream generation, assigned once when its decoder is created.</summary>
         internal OwnedTcpStream? Owned;
-        internal bool Closing, Confirmed, CountedUnconfirmed;
+        internal bool Confirmed, CountedUnconfirmed;
 
         /// <summary>True once this stream's end has been reported; reported at most once.</summary>
         internal bool Reported;

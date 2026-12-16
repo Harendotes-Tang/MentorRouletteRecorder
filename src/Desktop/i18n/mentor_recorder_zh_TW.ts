@@ -3657,6 +3657,11 @@ SHA256：%3</translation>
         <translation>目前監聽的路徑沒有收到遊戲流量。請在「擷取診斷」點「重新偵測網路卡」，重新偵測網路路徑；仍無法恢復時，請匯出診斷報告。</translation>
     </message>
     <message>
+        <source>以管理员身份运行时，本软件要先读取并核对游戏程序，再把它复制到只有管理员可写的文件夹，但游戏程序或这份副本此刻无法读取（可能正在更新，或正被其他程序占用），因此没有开始读取游戏数据。请稍后重试。</source>
+        <comment>capture.oodle.elevated_executable_unreadable</comment>
+        <translation>以系統管理員身分執行時，本軟體要先讀取並核對遊戲程式，再把它複製到只有系統管理員可寫入的資料夾，但遊戲程式或這份副本此刻無法讀取（可能正在更新，或正被其他程式佔用），因此沒有開始讀取遊戲資料。請稍後再試。</translation>
+    </message>
+    <message>
         <source>未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动游戏后重试，停在标题画面即可，不用先登录。</source>
         <comment>capture.start.game_not_running</comment>
         <translation>找不到正在執行的 FINAL FANTASY XIV 用戶端，封包擷取未啟動。請先啟動遊戲後重試，停在標題畫面即可，不用先登入。</translation>
@@ -10685,6 +10690,14 @@ SHA256：%3</translation>
         <source>全选当前页</source>
         <translation>全選目前頁面</translation>
     </message>
+    <message>
+        <source>升序</source>
+        <translation>升序</translation>
+    </message>
+    <message>
+        <source>降序</source>
+        <translation>降序</translation>
+    </message>
 </context>
 <context>
     <name>ImportCalibrationCodeDialog</name>
@@ -10862,6 +10875,10 @@ SHA256：%3</translation>
     <message>
         <source>可能重复，请核对</source>
         <translation>可能重複，請核對</translation>
+    </message>
+    <message>
+        <source>这一条不能勾选：%1</source>
+        <translation>這一筆不能勾選：%1</translation>
     </message>
     <message>
         <source>需要修正</source>
@@ -16010,6 +16027,10 @@ SHA256：%3</translation>
         <translation>資料目錄還不存在：%1。背景服務啟動後會建立它。</translation>
     </message>
     <message>
+        <source>没能打开 %1，请在文件资源管理器中自行打开。</source>
+        <translation>沒能開啟 %1，請在檔案總管中自行開啟。</translation>
+    </message>
+    <message>
         <source>已打开 %1</source>
         <translation>已開啟 %1</translation>
     </message>
@@ -16795,6 +16816,10 @@ SHA256：%3</translation>
         <translation>JSON 檔案 (*.json)</translation>
     </message>
     <message>
+        <source>截图「%1」：%2</source>
+        <translation>截圖「%1」：%2</translation>
+    </message>
+    <message>
         <source>后台服务尚未连接，这批记录还没有读取。连接恢复后请重新添加这批文件、截图或表格。</source>
         <translation>背景服務尚未連線，這批記錄還沒有讀取。連線恢復後請重新新增這批檔案、截圖或表格。</translation>
     </message>
@@ -17076,10 +17101,6 @@ SHA256：%3</translation>
         <translation>部分勾選記錄已不存在，請重新勾選。</translation>
     </message>
     <message>
-        <source>保留期须为 0–36500 天，0 表示永不自动清理。</source>
-        <translation>保留期限須為 0–36500 天，0 表示永不自動清理。</translation>
-    </message>
-    <message>
         <source>批量操作、原因或记录数量无效。</source>
         <translation>批次操作、原因或記錄數量無效。</translation>
     </message>
@@ -17137,6 +17158,10 @@ SHA256：%3</translation>
     <message>
         <source>图片文件夹指向了其他位置，为避免误删，尚未清理。</source>
         <translation>圖片資料夾指向了其他位置，為避免誤刪，尚未清理。</translation>
+    </message>
+    <message>
+        <source>图片保存位置暂时无法访问，清理任务已保留，之后会重试。</source>
+        <translation>圖片儲存位置暫時無法存取，清理工作已保留，之後會重試。</translation>
     </message>
     <message>
         <source>图片保存位置不是文件夹，尚未清理。</source>

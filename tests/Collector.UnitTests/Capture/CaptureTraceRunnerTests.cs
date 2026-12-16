@@ -30,6 +30,8 @@ public sealed class CaptureTraceRunnerTests
                 tcp: new FakeProcessTcpTable()) with
             {
                 TraceWriterFactory = output => writer = new BlockingTraceWriter(output),
+                // A short drain, so the run settles well inside the budget below (R4, L-C3): about 1.4 s, not 3 s of 6.
+                DrainTimeout = TimeSpan.FromMilliseconds(200),
             }));
         Assert.True(SpinWait.SpinUntil(() => source.IsRunning, 5000));
         source.PushOpcode(1);

@@ -95,7 +95,8 @@ void ImportPreviewClient::requestPage(const std::shared_ptr<Operation> &operatio
                 return;
             }
             finish(operation, {.failure = ImportPreviewFailure::Rejected, .errorCode = code,
-                               .refusal = collector_text::replyErrorText(guard, message)});
+                               .refusal = collector_text::replyErrorText(guard, message),
+                               .unknownMessage = BackendReply::isUnknownMessage(guard)});
             return;
         }
         if (operation->next == 1 && !payload.contains(QStringLiteral("page_info"))) {

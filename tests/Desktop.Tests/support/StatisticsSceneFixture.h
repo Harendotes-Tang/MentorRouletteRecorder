@@ -17,6 +17,7 @@
 #include "StatisticsOverlayController.h"
 
 #include <QByteArray>
+#include <QDir>
 #include <QJsonObject>
 #include <QList>
 #include <QPointer>
@@ -94,7 +95,7 @@ public:
                 lastCommunityCopy = payload;
             if (!heldCommunityAction.isEmpty() && action == heldCommunityAction) {
                 heldCommunityReply = new mr::BackendReply(QStringLiteral("held-community"), messageType, this);
-                return heldCommunityReply;
+                return heldCommunityReply.data();
             }
             if (action == QLatin1String("list") && !communityListPages.isEmpty()) {
                 requestedCommunityOffsets.append(payload.value(QStringLiteral("offset")).toInt());
@@ -158,7 +159,9 @@ public:
 };
 
 struct Scene {
-    QTemporaryDir directory{QString::fromUtf8(MR_SOURCE_DIR) + kEvidence() + QStringLiteral("/test-settings-XXXXXX")};
+    // In the system temp folder: the evidence folder under the source tree is gitignored, is not
+    // in a fresh checkout or worktree, and DiskCleanup deletes it (review R5 L4).
+    QTemporaryDir directory{QDir::tempPath() + QStringLiteral("/mr-statistics-scene-XXXXXX")};
     mr::AppSettings settings{directory.filePath(QStringLiteral("desktop.ini")), nullptr};
     mr::LanguageManager language{&settings};
     OverlayReplyBackend backend;
@@ -174,6 +177,10 @@ struct Scene {
     bool create(const QString &style = QStringLiteral("harendotes"), bool dark = true,
                 bool mainWindow = false, bool reduceMotion = true)
     {
+        if (!directory.isValid()) {
+            errors = QStringLiteral("no settings folder: ") + directory.errorString();
+            return false;
+        }
         language.initialize(QStringLiteral("zh-CN"));
         language.attachEngine(&engine);
         app = std::make_unique<mr::AppController>(&backend, &settings);

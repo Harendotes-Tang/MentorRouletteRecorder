@@ -9,7 +9,10 @@ this module writes is exactly what the released client reads (proven by the C# r
 Index (downloaded by every client): ``{"schema_version": 1, "entries": [...]}``, at most
 ``MAX_ENTRIES`` entries and ``MAX_INDEX_BYTES`` bytes, each entry the nine fields the client requires
 plus, when they apply, the optional ``conflicting`` and ``shape_prior`` marks of ``update_marks``
-(plan section 20.3). The index names no account.
+(plan section 20.3) and the optional ``template_sha12``: the first 12 hex digits of the template the
+code was made against, which ``add_submission`` writes for every code it publishes and ``update_marks``
+adds to an entry published before it existed, so a client passes over other templates' codes before it
+takes its eight (review 2026-12-16, M9). The index names no account.
 
 Ledger (``submissions.json``, never downloaded by the client): one row per account per code, so the
 Action can enforce "one code per GitHub account per region and build" and count distinct submitters.
@@ -67,6 +70,7 @@ Everything here is pure except ``load`` / ``write_files``.
 from __future__ import annotations
 
 import datetime as _dt
+import importlib.util
 import json
 import re
 from dataclasses import dataclass, replace
@@ -108,7 +112,8 @@ FIELDS = (
 )
 # Optional entry fields, written after FIELDS and only when an entry carries them: an index written
 # before the field existed stays byte for byte what it was, and a client that predates it ignores it.
-OPTIONAL_FIELDS = ("conflicting", "shape_prior", "quarantined", "quarantine_epoch")
+OPTIONAL_FIELDS = ("conflicting", "shape_prior", "quarantined", "quarantine_epoch", "template_sha12")
+TEMPLATE_SHA12 = "template_sha12"
 CONFLICTING = "conflicting"
 SHAPE_PRIOR = "shape_prior"
 LEDGER_FIELDS = ("region", "game_build", "account", "code_sha256", "submitted_at", "issue")
@@ -153,6 +158,7 @@ _BUILD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 # demands this shape, so an index written before it existed still reads.
 _GAME_BUILD = re.compile(r"([0-9]{4})\.([0-9]{2})\.([0-9]{2})\.[0-9]{4}\.[0-9]{4}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+_SHA12 = re.compile(r"[0-9a-f]{12}")
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _STAMP = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,7}))?Z")
 _ACCOUNT = re.compile(r"id:[1-9][0-9]{0,19}|login:[a-z0-9-]{1,39}")
@@ -363,11 +369,27 @@ def read_entry(item: Any) -> tuple[dict | None, str | None]:
         if name == "quarantine_epoch":
             if name in item and (type(item[name]) is not int or not 0 <= item[name] <= _INT32_MAX):
                 return None, "INVALID:" + name
+        elif name == TEMPLATE_SHA12:
+            if name in item and (not isinstance(item[name], str) or _SHA12.fullmatch(item[name]) is None):
+                return None, "INVALID:" + name
         elif name in item and type(item[name]) is not bool:
             return None, "INVALID:" + name
     entry = {name: item[name] for name in FIELDS}
     entry.update((name, item[name]) for name in OPTIONAL_FIELDS if name in item)
     return entry, None
+
+
+def template_sha12(template_sha256: str) -> str:
+    """What an entry's ``template_sha12`` holds for a code made against ``template_sha256``: its first 12 hex digits."""
+    if not is_sha256(template_sha256):
+        raise ValueError("not a lowercase hex SHA-256")
+    return template_sha256[:12]
+
+
+def is_for_template(entry: Mapping, template_sha256: str | None) -> bool:
+    """SharedCalibrationIndex.IsForTemplate: False only when the entry names a template ``template_sha256`` does not start with."""
+    named = entry.get(TEMPLATE_SHA12)
+    return template_sha256 is None or named is None or template_sha256.startswith(named)
 
 
 def is_conflicting(entry: Mapping) -> bool:
@@ -387,11 +409,17 @@ def pick_key(entry: Mapping) -> tuple:
             parse_stamp(entry["first_published_at"]), entry["code_sha256"])
 
 
-def select(entries: Iterable[Mapping], region: str, build: str) -> tuple:
-    """SharedCalibrationIndex.Select: what a client downloads for its region and build, in ``pick_key`` order."""
+def select(entries: Iterable[Mapping], region: str, build: str, template_sha256: str | None = None) -> tuple:
+    """SharedCalibrationIndex.Select: what a client downloads for its region, build and template, in ``pick_key`` order.
+
+    Codes of another template (``is_for_template``) are passed over before the ``MAX_CANDIDATES`` are taken, so
+    an earlier template's codes cannot fill every slot after a software update (review 2026-12-16, M9). An
+    entry without ``template_sha12`` is kept, and with no ``template_sha256`` every template is.
+    """
     for_build = [entry for entry in entries if entry["region"] == region and entry["game_build"] == build]
     revoked = {entry["code_sha256"] for entry in for_build if entry["revoked"]}
-    ordered = sorted((entry for entry in for_build if entry["code_sha256"] not in revoked), key=pick_key)
+    ordered = sorted((entry for entry in for_build
+                      if entry["code_sha256"] not in revoked and is_for_template(entry, template_sha256)), key=pick_key)
     chosen, seen = [], set()
     for entry in ordered:
         if entry["code_sha256"] not in seen:
@@ -567,8 +595,28 @@ def load(root: Path) -> Index:
 
 
 def write_files(root: Path, index: Index) -> None:
-    for name, data in dump(index).items():
-        (Path(root) / name).write_bytes(data)
+    """Writes ``index.json`` and ``submissions.json`` all or nothing (review 2026-12-16).
+
+    Both are staged and flushed beside their targets, then replaced one by one, and the first is put back when
+    the second cannot be: ``output_files.write_files``, the duty-data generator's staged writer. Written in turn,
+    a failure between the two left an index the ledger no longer matched, which every later run refused to load
+    until a maintainer edited the files by hand.
+    """
+    _output_files().write_files({Path(root) / name: data for name, data in dump(index).items()})
+
+
+def _output_files() -> Any:
+    """tools/duty-data-generator/output_files.py: beside this file in the public repository, by path here."""
+    try:
+        import output_files
+    except ModuleNotFoundError:
+        source = Path(__file__).resolve().parent.parent / "duty-data-generator" / "output_files.py"
+        spec = importlib.util.spec_from_file_location("output_files", source) if source.is_file() else None
+        if spec is None or spec.loader is None:
+            raise
+        output_files = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(output_files)
+    return output_files
 
 
 # --------------------------------------------------------------------------- updates
@@ -648,7 +696,8 @@ def add_submission(
         # maintainer restored after its last submitter left it has no row but keeps submitters 1
         # (``restore``); counting up from that would write a state check_consistent refuses.
         others = sum(1 for item in submissions if item["code_sha256"] == sha)
-        entry = dict(current, submitters=others + 1)
+        # An entry published before template_sha12 existed gains it here: the payload in hand is this very code's.
+        entry = dict(current, submitters=others + 1, template_sha12=template_sha12(payload["template_sha256"]))
         entries = tuple(entry if item["code_sha256"] == sha else item for item in entries)
         status, path = ADDED, None
     else:
@@ -659,6 +708,7 @@ def add_submission(
             "region": region, "game_build": build, "code_sha256": sha, "match_source": payload["match_source"],
             "submitters": 1, "first_published_at": format_stamp(now), "path": path,
             "commit": commit_sha_for_new_code or _PLACEHOLDER_COMMIT, "revoked": False,
+            TEMPLATE_SHA12: template_sha12(payload["template_sha256"]),
         }
         entries, status = sort_entries(entries + (entry,)), PUBLISHED
 
@@ -918,6 +968,10 @@ def _shape_priors(index: Index, root: Path, region: str, build: str, codes: list
 def update_marks(index: Index, root: Path, region: str, build: str, *, log: Any = None) -> Index:
     """Recomputes ``conflicting`` and ``shape_prior`` for one (region, build) from the code files (plan section 20.3).
 
+    Every entry whose code file reads back also gets the ``template_sha12`` of its code when it has none yet
+    (an entry published before the field existed), so a client can pass over other templates' codes before it
+    takes its eight (review 2026-12-16, M9). That is no mark: it is a property of the code, never taken away.
+
     ``conflicting`` is True for a code that ``disputes`` puts at odds with another published, non-revoked
     code of the same (region, build, template) on any field, and absent otherwise. ``shape_prior`` is True
     when the code's shape (``code_shape``) is one of the latest earlier build's codes of the same template and
@@ -929,9 +983,11 @@ def update_marks(index: Index, root: Path, region: str, build: str, *, log: Any 
     codes = _readable(index, root, _in_build(region, build), log)
     conflicting = set(_disputes_among(codes))
     priors = _shape_priors(index, root, region, build, codes, log)
+    templates = {entry["code_sha256"]: template_sha12(payload["template_sha256"]) for entry, payload in codes}
     in_build = _in_build(region, build)
     return replace(index, entries=tuple(
-        _marked(entry, entry["code_sha256"] in conflicting, priors.get(entry["code_sha256"])) if in_build(entry) else entry
+        _marked(entry, entry["code_sha256"] in conflicting, priors.get(entry["code_sha256"]),
+                templates.get(entry["code_sha256"])) if in_build(entry) else entry
         for entry in index.entries
     ))
 
@@ -966,9 +1022,15 @@ def marked_builds(index: Index, region: str, build: str) -> tuple:
     return (build, *sorted({entry["game_build"] for entry in index.entries if later(entry)}))
 
 
-def _marked(entry: Mapping, conflicting: bool, shape_prior: bool | None) -> Mapping:
-    """The entry with exactly these marks: ``conflicting`` only when True, ``shape_prior`` only when known."""
+def _marked(entry: Mapping, conflicting: bool, shape_prior: bool | None, template: str | None = None) -> Mapping:
+    """The entry with exactly these marks: ``conflicting`` only when True, ``shape_prior`` only when known.
+
+    ``template`` is the ``template_sha12`` its code file names, or None when that file was not read; an entry
+    keeps the one it has then.
+    """
     marked = {name: value for name, value in entry.items() if name not in ("conflicting", "shape_prior")}
+    if template is not None:
+        marked[TEMPLATE_SHA12] = template
     if conflicting:
         marked[CONFLICTING] = True
     if shape_prior is not None:

@@ -1104,7 +1104,7 @@ private:
     /// The GetStatus half of refreshStatus(): one read of the Collector status,
     /// adopted as every status is. 下载并安装 re-reads it while a download runs.
     void readCollectorStatus();
-    enum class IdentityRead { Normal, Failed, Retrying };
+    enum class IdentityRead : quint8 { Normal, Failed, Retrying };
     void setIdentityRead(IdentityRead state);
     void finishIdentityRead(quint64 generation, quint64 connection, const QString &path);
     /// Withhold update actions until the Collector has evaluated the new local profiles/settings.

@@ -477,6 +477,10 @@ public static partial class CollectorTexts
     public static UserText CaptureNpcapReady() =>
         new("capture.npcap.ready", "Npcap 可用。抓包全程只读，从不发送任何数据包。");
 
+    /// <summary><c>capture.oodle.elevated_executable_unreadable</c>: 以管理员身份运行时，本软件要先读取并核对游戏程序，再把它复制到只有管理员可写的文件夹，但游戏程序或这份副本此刻无法读取（可能正在更新，或正被其他程序占用），因此没有开始读取游戏数据。请稍后重试。</summary>
+    public static UserText CaptureOodleElevatedExecutableUnreadable() =>
+        new("capture.oodle.elevated_executable_unreadable", "以管理员身份运行时，本软件要先读取并核对游戏程序，再把它复制到只有管理员可写的文件夹，但游戏程序或这份副本此刻无法读取（可能正在更新，或正被其他程序占用），因此没有开始读取游戏数据。请稍后重试。");
+
     /// <summary><c>capture.oodle.elevated_executable_unrecognised</c>: 以管理员身份运行时，本软件只接受本版本已收录的游戏程序，当前游戏程序不在其中，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项），或更新到收录了这个游戏版本的新版。</summary>
     public static UserText CaptureOodleElevatedExecutableUnrecognised() =>
         new("capture.oodle.elevated_executable_unrecognised", "以管理员身份运行时，本软件只接受本版本已收录的游戏程序，当前游戏程序不在其中，因此没有开始读取游戏数据。请以普通权限运行本软件（Npcap 安装时限制为仅管理员可用的，需重新安装 Npcap 并取消该限制选项），或更新到收录了这个游戏版本的新版。");

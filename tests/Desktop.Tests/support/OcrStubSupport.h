@@ -31,6 +31,18 @@ inline const QStringList &ocrModelFiles()
     return value;
 }
 
+/// Lets the stand-in engine see what it needs of the suite's environment besides the engine's
+/// allow-list (OfflineOcrEngine::workerEnvironment): the Qt runtime CTest puts on PATH,
+/// MR_TEST_SUITE (DesktopTestMain.cpp sends the copy to the suite that set it) and the suites'
+/// own switches. Call it once from the suite's entry, before any engine starts.
+inline void passOcrStubEnvironment()
+{
+    mr::OfflineOcrEngine::setInheritedEnvironmentForTesting(
+        {QStringLiteral("PATH"), QStringLiteral("MR_TEST_SUITE"), QStringLiteral("MR_TEST_AI_OCR_LOG"),
+         QStringLiteral("MR_TEST_AI_OCR_READY"), QStringLiteral("MR_TEST_AI_OCR_MODE"),
+         QStringLiteral("MR_TEST_OCR_TSV_FILE"), QStringLiteral("MR_TEST_OCR_SLEEP")});
+}
+
 /// Installs this executable as the OCR engine of the application folder \a relativeApp inside
 /// \a directory, with every model file in place, where mr::OfflineOcrEngine looks for them.
 /// Returns that application folder, or an empty string when any step failed.

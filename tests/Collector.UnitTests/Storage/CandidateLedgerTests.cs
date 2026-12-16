@@ -358,8 +358,11 @@ public sealed class CandidateLedgerTests : IDisposable
         Assert.Equal(37, page.Items.Single(e => e.Observation.HypothesisName == "QUEUE_WINDOW_SAMPLE").Observation.Occurrences);
         Assert.Equal(1, page.Items.Single(e => e.Observation.HypothesisName == "FINDER_STATE_NOTIFICATION").Observation.Occurrences);
         Assert.Equal(37, CandidateWire.Observation(page.Items.Single(e => e.Observation.Occurrences == 37))["occurrences"]!.GetValue<int>());
-        // The table refuses a zero count itself, so no write path can slip one past the code.
-        Assert.ThrowsAny<Exception>(() => _ledger.Add(Observation() with { Occurrences = 0 }));
+        // The table refuses a zero count itself, so no write path can slip one past the code: the CHECK constraint is
+        // the refusal, not any exception on the way (review R4, L-E7).
+        var refused = Assert.Throws<SqliteException>(() => _ledger.Add(Observation() with { Occurrences = 0 }));
+        Assert.Equal(19, refused.SqliteErrorCode);
+        Assert.Contains("CHECK constraint failed", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

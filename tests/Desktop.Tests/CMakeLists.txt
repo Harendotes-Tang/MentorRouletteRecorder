@@ -95,6 +95,21 @@ function(mr_desktop_suite_test target suite)
     add_test(NAME ${ARG_NAME} COMMAND ${command})
 endfunction()
 
+# mr_desktop_native_test(<target> <Suite> <function>...)
+# One CTest entry per test function of <Suite> that needs a real window - foreground, focus, tray,
+# capture affinity: MentorRecorder<Suite>Native_<function>, with a QtTest log like any suite. Every
+# other Desktop test runs on the offscreen platform, where such a function skips (review R5 H1); these
+# entries run it on Qt's "windows" platform instead (set below, after the common environment), one at
+# a time, since each takes the foreground. Call it before the common environment is collected.
+function(mr_desktop_native_test target suite)
+    foreach(test_function IN LISTS ARGN)
+        set(name "MentorRecorder${suite}Native_${test_function}")
+        mr_desktop_suite_test(${target} ${suite} NAME ${name} ARGS ${test_function})
+        set_tests_properties(${name} PROPERTIES ENVIRONMENT "${MR_DESKTOP_ISOLATED_ENVIRONMENT}")
+        set_property(DIRECTORY APPEND PROPERTY MR_NATIVE_DESKTOP_TESTS ${name})
+    endforeach()
+endfunction()
+
 # mr_desktop_test_translations(<target> LRELEASE_TARGET <name> RESOURCE <name> FOLDER <dir>
 #                              LANGUAGES <suffix>...)
 # Compiles the shipping catalogues src/Desktop/i18n/mentor_recorder_<suffix>.ts into <target>
@@ -201,9 +216,12 @@ set_tests_properties(MentorRecorderHistoryImageCleanupController
 # RunDetailPanel: the history detail panel - player wording of 修正历史 / 事件摘要, clicks that stay in it.
 # CharacterProfilePages: 角色档案 on the overview, the history and 设置 › 成就 of the shipping window -
 #   unchanged for one character; switching, editing and moving records with a second.
-# DutyCommunity: 副本提醒与导随宏 on the shipping window - blank states, examples, the editor and directory.
-# DutyCommunityLibrary: its shared library tab - folding alike entries, the job filter, the maintainer review,
-#   shared text shown as written and the status catalogue.
+# DutyCommunity: 副本提醒与导随宏 on the shipping window - blank states, the ticked entries, the directory and
+#   the text rules shared with the publishing workflow.
+# DutyCommunityEditor: its editor - the examples that start one, the form, what a save keeps, a refused save.
+# DutyCommunityLibrary: its shared library tab - folding alike entries, the job filter, the likes, shared text
+#   shown as written and the status catalogue.
+# DutyCommunityReview: the maintainer's review on the shared library tab, followed until the library shows it.
 # DutyCommunitySubmission: the publishing pane, its revision checks and the exact batch that is sent.
 # DutyCommunityInteraction: refused entries, retryable refusals, late answers, the star and focus across
 #   rebuilds, and the mock answering the local actions as the Collector does.
@@ -216,13 +234,15 @@ set_tests_properties(MentorRecorderHistoryImageCleanupController
 #   while their save is out (split from UiWorkflowRegression).
 # DutyCommunityRequest: what one 提醒与宏 request tells the dialog - its result, or a failure's code and
 #   whether it was put off (never sent, lost, busy) rather than refused.
-# QmlRuntime is registered with its own environment below, after the common one is applied.
+# QmlRuntime is registered with its own environment below, before the common one is collected.
+# RecordingWarningWindow, RecoveryUi and RecordWorkspace also run their native-window functions there
+# (mr_desktop_native_test).
 # ---------------------------------------------------------------------------
 mr_desktop_test_executable(MentorRecorderDesktopShellTests
     SUITES ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryBatch HistorySelection HistoryColumns
            HistoryColumnsController RunDetailPanel EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlRuntime QmlWarningCounter
-           CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission DutyCommunityInteraction TranslatedLayout
-           AchievementSettings DutyCommunityRequest
+           CharacterProfilePages DutyCommunity DutyCommunityEditor DutyCommunityLibrary DutyCommunityReview DutyCommunitySubmission
+           DutyCommunityInteraction TranslatedLayout AchievementSettings DutyCommunityRequest
     LIBRARIES ${MR_QUICK_TEST_LIBRARIES} Qt6::Widgets)
 # The manual-record editor stays alive while the real interface language changes.
 mr_desktop_test_translations(MentorRecorderDesktopShellTests
@@ -230,8 +250,8 @@ mr_desktop_test_translations(MentorRecorderDesktopShellTests
     LANGUAGES en ja zh_TW)
 foreach(suite IN ITEMS ShellDialog UiWorkflowRegression Motion TrendMotion DialogMotion RecoveryUi HistoryColumns
                        HistoryColumnsController RunDetailPanel EditRunDialogBinding ManualRunReflection RecordWorkspace RecordingWarningWindow NoteImageStore QmlWarningCounter
-                       CharacterProfilePages DutyCommunity DutyCommunityLibrary DutyCommunitySubmission DutyCommunityInteraction
-                       TranslatedLayout AchievementSettings DutyCommunityRequest)
+                       CharacterProfilePages DutyCommunity DutyCommunityEditor DutyCommunityLibrary DutyCommunityReview
+                       DutyCommunitySubmission DutyCommunityInteraction TranslatedLayout AchievementSettings DutyCommunityRequest)
     mr_desktop_suite_test(MentorRecorderDesktopShellTests ${suite})
 endforeach()
 foreach(suite IN ITEMS HistoryBatch HistorySelection)
@@ -248,6 +268,8 @@ endforeach()
 #   achievement read failed and 重试 (split from AchievementProgress).
 # OverlayCustomizePanel: the float's 自定义 panel lets go of the keyboard however it closes.
 # OverlayPluralText: the float's counted sentences pick their plural form from the count.
+# StatisticsOverlay and OverlayCapture also run their native-window functions on the windows platform
+# (mr_desktop_native_test, below).
 # The float switches the real interface language in place, so the shipping catalogues are
 # compiled into this executable instead of silently falling back to Chinese when
 # LanguageManager cannot find the application's resource.
@@ -348,7 +370,8 @@ mr_desktop_suite_test(MentorRecorderDesktopComponentsTests ToggleSwitch NO_LOG)
 # CollectorTextDisplay: the controllers that show those sentences, before and after a language switch.
 # Speech: 在线语音 - SpeechController, TtsService routing, the tts-cache path check.
 # TtsService: template substitution, rate/volume mapping, live events. Its announcements go to Qt's
-#   silent mock speech engine and never to the machine's own voice; without that plugin they are skipped.
+#   silent mock speech engine and never to the machine's own voice; without that plugin they fail
+#   (support/SilentSpeechSupport.h), as do the other suites' announcement tests.
 # MatchAnnouncement: 匹配成功 said only for the server's match, even after an unconfirmed one (same engine).
 # DisplayTimeZone: 显示时区 - formatting in the chosen zone, the setting, daylight saving, the offered
 #   list and the settings row, telling the Collector (SetDisplayTimeZone) and reading its days again,
@@ -357,11 +380,10 @@ mr_desktop_suite_test(MentorRecorderDesktopComponentsTests ToggleSwitch NO_LOG)
 mr_desktop_test_executable(MentorRecorderDesktopSettingsTests
     SUITES LanguageManager GameNames CollectorText CollectorTextDisplay Speech OnlineSpeechPanel ReplayGraphics TtsService MatchAnnouncement
            DisplayTimeZone)
-foreach(suite IN ITEMS LanguageManager GameNames CollectorText CollectorTextDisplay Speech OnlineSpeechPanel ReplayGraphics MatchAnnouncement
-                       DisplayTimeZone)
+foreach(suite IN ITEMS LanguageManager GameNames CollectorText CollectorTextDisplay Speech OnlineSpeechPanel ReplayGraphics TtsService
+                       MatchAnnouncement DisplayTimeZone)
     mr_desktop_suite_test(MentorRecorderDesktopSettingsTests ${suite})
 endforeach()
-mr_desktop_suite_test(MentorRecorderDesktopSettingsTests TtsService NO_LOG)
 
 # ---------------------------------------------------------------------------
 # update-install/ - checking for, downloading and starting a new version.
@@ -1010,16 +1032,43 @@ set_target_properties(MentorRecorderAppSettingsIsolationTests PROPERTIES AUTOMOC
 mr_use_ascii_autogen_dir(MentorRecorderAppSettingsIsolationTests)
 add_test(NAME MentorRecorderAppSettingsIsolation COMMAND MentorRecorderAppSettingsIsolationTests)
 
+# QmlRuntime: the shared runtime the source-QML fixtures use (MentorRecorderQmlRuntimeTestSupport,
+# below). Registered here so it gets the common environment too (review R5 L12).
+mr_desktop_suite_test(MentorRecorderDesktopShellTests QmlRuntime NO_LOG)
+set_tests_properties(MentorRecorderQmlRuntime PROPERTIES ENVIRONMENT "${MR_DESKTOP_ISOLATED_ENVIRONMENT}")
+
 # Derive the common runtime from registered tests so a new suite cannot miss it.
 if(WIN32)
     # Exercise the native Windows glyph path at the DPI where 一 disappeared.
     mr_desktop_suite_test(MentorRecorderDesktopSettingsTests LanguageManager
         NAME MentorRecorderNavigationTraditionalDpi ARGS navigationFontAndInkFollowLiveLanguageSwitch)
+    # What offscreen cannot show: the warning and recovery windows leave the game in the foreground.
+    mr_desktop_native_test(MentorRecorderDesktopShellTests RecordingWarningWindow
+        nativeWarningKeepsTheOtherWindowForeground)
+    mr_desktop_native_test(MentorRecorderDesktopShellTests RecoveryUi
+        automaticNativeWindowDoesNotStealForeground)
+    # The float's input styles and tray recovery, and its capture exclusion (tip windows included).
+    mr_desktop_native_test(MentorRecorderDesktopStatisticsTests StatisticsOverlay
+        nativeInputStylesAndTrayRecovery)
+    mr_desktop_native_test(MentorRecorderDesktopStatisticsTests OverlayCapture
+        nativeWindowAffinity)
+    # Offscreen has no taskbar (its work area is the whole screen), so only here can the result
+    # popup run under one.
+    mr_desktop_native_test(MentorRecorderDesktopShellTests RecordWorkspace
+        theResultPopupKeepsToTheWorkArea)
+    # scripts/test.ps1 ($NoSkipCTests) fails a run in which any of these entries skips.
 endif()
 get_property(MR_ALL_DESKTOP_TESTS DIRECTORY PROPERTY TESTS)
 
 set_property(TEST ${MR_ALL_DESKTOP_TESTS} APPEND PROPERTY ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen")
+
+# Every test keeps its own desktop.ini under QStandardPaths' test root (AppSettings.cpp,
+# testRunScope). Side by side under a parallel ctest they shared one: the QML smoke tests pinned
+# each other's voice (QmlSpeech_*), and suites removed the file the others were reading.
+foreach(mr_test IN LISTS MR_ALL_DESKTOP_TESTS)
+    set_property(TEST ${mr_test} APPEND PROPERTY ENVIRONMENT "MR_TEST_SETTINGS_SCOPE=ctest-${mr_test}")
+endforeach()
 
 # ---------------------------------------------------------------------------
 # Keep process-supervision tests away from the user's Collector and database.
@@ -1084,6 +1133,14 @@ if(WIN32)
         "QSG_RHI_BACKEND=set:d3d11"
         "MR_TEST_TRADITIONAL_NATIVE_DPI=set:1")
     set_tests_properties(MentorRecorderNavigationTraditionalDpi PROPERTIES TIMEOUT 30)
+
+    # mr_desktop_native_test entries: the windows platform, and nothing else running beside them.
+    get_property(MR_NATIVE_DESKTOP_TESTS DIRECTORY PROPERTY MR_NATIVE_DESKTOP_TESTS)
+    if(MR_NATIVE_DESKTOP_TESTS)
+        set_property(TEST ${MR_NATIVE_DESKTOP_TESTS} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+            "QT_QPA_PLATFORM=set:windows")
+        set_tests_properties(${MR_NATIVE_DESKTOP_TESTS} PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+    endif()
 endif()
 
 # Source-QML fixtures register their own Theme and inject lightweight services.
@@ -1101,11 +1158,6 @@ target_compile_definitions(MentorRecorderQmlRuntimeTestSupport PRIVATE
 target_link_libraries(MentorRecorderQmlRuntimeTestSupport PUBLIC Qt6::Qml Qt6::QuickTemplates2Private Qt6::QuickPrivate)
 set_target_properties(MentorRecorderQmlRuntimeTestSupport PROPERTIES AUTOMOC TRUE)
 mr_use_ascii_autogen_dir(MentorRecorderQmlRuntimeTestSupport)
-
-mr_desktop_suite_test(MentorRecorderDesktopShellTests QmlRuntime NO_LOG)
-set_tests_properties(MentorRecorderQmlRuntime PROPERTIES
-    ENVIRONMENT "${MR_DESKTOP_ISOLATED_ENVIRONMENT}"
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${MR_QT_RUNTIME_DIR};PATH=path_list_prepend:${MR_CXX_RUNTIME_DIR}")
 
 get_property(mr_desktop_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(mr_test_target IN LISTS mr_desktop_test_targets)

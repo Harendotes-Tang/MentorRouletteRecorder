@@ -561,63 +561,6 @@ class Checker:
                     self.finding(path, text, match.start("name"), rule, name,
                                  "Domain receives a dependency outside Domain and the base runtime")
 
-        package_reference = re.compile(
-            r"<PackageReference\b(?P<attrs>[^>]*)/?>", re.IGNORECASE
-        )
-        package_include = re.compile(
-            r"\bInclude\s*=\s*([\"'])(?P<name>.*?)\1", re.IGNORECASE
-        )
-        for project in _source_files(collector, {".csproj"}, project_root=collector):
-            project_text = self.read(project)
-            if project_text is None:
-                continue
-            try:
-                inspectable_project = _mask_xml_non_elements(project_text)
-            except LexError:
-                continue
-            for element in package_reference.finditer(inspectable_project):
-                included = package_include.search(element.group("attrs"))
-                if not included:
-                    continue
-                package_name = included.group("name").strip()
-                if not package_name or "$" in package_name:
-                    continue
-                if any(package_name == prefix or package_name.startswith(prefix + ".")
-                       for prefix in BASE_RUNTIME_NAMESPACE_PREFIXES):
-                    # A package in a base-runtime namespace (System.Security.Cryptography.Xml)
-                    # is treated like a using of one: "System" is not an external prefix (N2-8).
-                    continue
-                parts = package_name.split(".")
-                prefix_size = min(3, len(parts)) if parts[0] == "Microsoft" else 1
-                external_prefixes.add(".".join(parts[:prefix_size]))
-
-        for path in domain_files:
-            pair = masked_by_path.get(path)
-            if pair is None:
-                continue
-            text, masked = pair
-            qualified_source = list(masked)
-            for match in using_pattern.finditer(masked):
-                _blank(qualified_source, *match.span())
-            qualified = "".join(qualified_source)
-            for prefix in sorted(external_prefixes):
-                components = prefix.split(".")
-                prefix_pattern = r"\s*\.\s*".join(re.escape(part) for part in components)
-                external_pattern = re.compile(
-                    rf"(?<![\w.])(?:global\s*::\s*)?{prefix_pattern}"
-                    rf"(?P<tail>(?:\s*\.\s*[A-Za-z_]\w*)+)"
-                )
-                for match in external_pattern.finditer(qualified):
-                    dependency = re.sub(r"\s+", "", match.group(0))
-                    self.finding(
-                        path,
-                        text,
-                        match.start(),
-                        "domain-external-qualified-reference",
-                        dependency,
-                        "Domain references a known external package namespace",
-                    )
-
         for path in domain_files:
             pair = masked_by_path.get(path)
             if pair is None:
@@ -678,7 +621,7 @@ class Checker:
 
         project_files = _source_files(collector, {".csproj"}, project_root=collector)
         for ancestor in (collector, collector.parent, self.root):
-            for name in ("Directory.Build.props", "Directory.Build.targets"):
+            for name in ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"):
                 candidate = ancestor / name
                 if candidate.is_file() and candidate not in project_files:
                     project_files.append(candidate)
@@ -686,6 +629,9 @@ class Checker:
         if not csproj_files:
             self.error("required scope is missing: no Collector .csproj file was found")
         using_element = re.compile(r"<Using\b(?P<attrs>[^>]*)/?>", re.IGNORECASE)
+        # Packages count from every file MSBuild reads into the project, not the .csproj alone: a
+        # Directory.*.props, or a file one imports, adds them to every project (review 2026-12-16).
+        package_element = re.compile(r"<(?:Global)?PackageReference\b(?P<attrs>[^>]*)/?>", re.IGNORECASE)
         import_element = re.compile(r"<Import\b(?P<attrs>[^>]*)/?>", re.IGNORECASE)
         include_attr = re.compile(r"\bInclude\s*=\s*([\"'])(?P<name>.*?)\1", re.IGNORECASE)
         project_attr = re.compile(r"\bProject\s*=\s*([\"'])(?P<name>.*?)\1", re.IGNORECASE)
@@ -725,6 +671,21 @@ class Checker:
                     self.finding(path, text, element.start("attrs") + include.start("name"),
                                  "domain-msbuild-using", name,
                                  "MSBuild injects a dependency outside Domain and the base runtime")
+            for element in package_element.finditer(inspectable_xml):
+                included = include_attr.search(element.group("attrs"))
+                if not included:
+                    continue
+                package_name = included.group("name").strip()
+                if not package_name or "$" in package_name:
+                    continue
+                if any(package_name == prefix or package_name.startswith(prefix + ".")
+                       for prefix in BASE_RUNTIME_NAMESPACE_PREFIXES):
+                    # A package in a base-runtime namespace (System.Security.Cryptography.Xml)
+                    # is treated like a using of one: "System" is not an external prefix (N2-8).
+                    continue
+                parts = package_name.split(".")
+                prefix_size = min(3, len(parts)) if parts[0] == "Microsoft" else 1
+                external_prefixes.add(".".join(parts[:prefix_size]))
             for element in import_element.finditer(inspectable_xml):
                 imported = project_attr.search(element.group("attrs"))
                 if not imported:
@@ -756,6 +717,34 @@ class Checker:
                     )
                     continue
                 pending_project_files.append(candidate)
+
+        # After every MSBuild file has named its packages.
+        for path in domain_files:
+            pair = masked_by_path.get(path)
+            if pair is None:
+                continue
+            text, masked = pair
+            qualified_source = list(masked)
+            for match in using_pattern.finditer(masked):
+                _blank(qualified_source, *match.span())
+            qualified = "".join(qualified_source)
+            for prefix in sorted(external_prefixes):
+                components = prefix.split(".")
+                prefix_pattern = r"\s*\.\s*".join(re.escape(part) for part in components)
+                external_pattern = re.compile(
+                    rf"(?<![\w.])(?:global\s*::\s*)?{prefix_pattern}"
+                    rf"(?P<tail>(?:\s*\.\s*[A-Za-z_]\w*)+)"
+                )
+                for match in external_pattern.finditer(qualified):
+                    dependency = re.sub(r"\s+", "", match.group(0))
+                    self.finding(
+                        path,
+                        text,
+                        match.start(),
+                        "domain-external-qualified-reference",
+                        dependency,
+                        "Domain references a known external package namespace",
+                    )
 
     def check_storage_wire(self, sources: dict[Path, tuple[str, str]],
                            using_pattern: re.Pattern[str]) -> None:

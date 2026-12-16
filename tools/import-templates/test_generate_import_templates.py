@@ -50,6 +50,20 @@ class CheckTests(unittest.TestCase):
                 archive.writestr(name, change(name, body) if change else body)
         path.write_bytes(buffer.getvalue())
 
+    def test_a_failed_write_changes_no_template(self) -> None:
+        # Review 2026-12-16 (section 4.4): the templates were written one after another, so a failed
+        # write left the ones before it new and the rest old.
+        names = list(generator.render())
+        for name in names[:-1]:
+            (self.folder / name).write_bytes(b"old " + name.encode())
+        (self.folder / names[-1]).unlink()
+        (self.folder / names[-1]).mkdir()  # a file cannot replace it
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(OSError):
+            generator.main(["--out-dir", str(self.folder)])
+        for name in names[:-1]:
+            self.assertEqual(b"old " + name.encode(), (self.folder / name).read_bytes())
+        self.assertEqual(sorted(names), sorted(path.name for path in self.folder.iterdir()))
+
     def test_freshly_generated_templates_are_current(self) -> None:
         self.assertEqual(0, self.check())
 

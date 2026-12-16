@@ -40,6 +40,8 @@ class RunFormValidator : public QObject
     Q_OBJECT
     QML_NAMED_ELEMENT(RunForm)
     QML_SINGLETON
+    /// kMaxReasonLength, for the reason fields of the QML dialogs (Runtime.runForm.maxReasonLength).
+    Q_PROPERTY(int maxReasonLength READ maxReasonLength CONSTANT)
 
 public:
     explicit RunFormValidator(QObject *parent = nullptr);
@@ -48,6 +50,7 @@ public:
     /// CorrectRun note (RequestParsers). Both count UTF-16 code units, as QString does.
     static constexpr int kMaxReasonLength = 500;
     static constexpr int kMaxNoteLength = 1000;
+    static constexpr int maxReasonLength() { return kMaxReasonLength; }
 
     /// Validate one edit form.
     ///

@@ -555,6 +555,70 @@ public sealed class SharedCalibrationStoreTests : IDisposable
     }
 
     /// <summary>
+    /// Review 2026-12-16: the rebuild started from nothing, so the contradiction records, the settled profile, the binding
+    /// and the player's refusal - none of which an index says again - went with the file it could not read as a whole. It
+    /// now keeps what the file still says record by record, a refusal whose stamp it cannot read included.
+    /// </summary>
+    [Theory]
+    [InlineData("another schema")]
+    [InlineData("an unreadable refusal stamp")]
+    public void AnIndexRebuildKeepsWhatThisMachineDecidedThatTheOldFileStillSays(string damage)
+    {
+        var contradicted = Candidate(0xF001, submitters: 5);
+        var fresh = Candidate(0xF002, submitters: 3);
+        var profile = new string('9', 64);
+        _store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.Ok, contradicted), T0);
+        _store.RecordContradiction(Region.Cn, Build, Template, contradicted.CodeSha256, "session-a", T0.AddHours(1));
+        _store.RecordContradiction(Region.Cn, Build, Template, contradicted.CodeSha256, "session-b", T0.AddHours(2));
+        Assert.True(_store.RecordSettled(Region.Cn, Build, profile, T0.AddHours(3)));
+        Assert.True(_store.RecordBound(Region.Cn, Build, profile, contradicted.CodeSha256, T0.AddHours(3)));
+        Assert.True(_store.RecordUserRejection(Region.Cn, Build, T0.AddHours(4)));
+        var text = File.ReadAllText(StateFile);
+        var stamp = System.Text.RegularExpressions.Regex.Match(text, "\"user_rejected_at\": ?\"[^\"]+\"").Value;
+        Assert.NotEmpty(stamp);
+        File.WriteAllText(StateFile, damage == "another schema"
+            ? text.Replace("\"schema_version\": 1", "\"schema_version\": 2", StringComparison.Ordinal)
+            : text.Replace(stamp, "\"user_rejected_at\": \"yesterday\"", StringComparison.Ordinal));
+        Assert.Null(_store.IsUserRejected(Region.Cn, Build));
+
+        var rebuilt = _store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.Ok, fresh), T0.AddHours(7));
+
+        Assert.True(rebuilt.Recorded);
+        Assert.NotNull(rebuilt.PreservedUnreadableState);
+        Assert.True(_store.IsRejected(Region.Cn, Build, Template, contradicted.CodeSha256));
+        Assert.True(_store.IsSettled(Region.Cn, Build, profile));
+        Assert.Equal(contradicted.CodeSha256, _store.BoundCode(Region.Cn, Build, profile));
+        Assert.True(_store.IsUserRejected(Region.Cn, Build));
+    }
+
+    /// <summary>
+    /// Review 2026-12-16: builds that differ only in letter case or separators share a directory, and the one state file
+    /// in it was read as either build's - one build's refusal answered for the other. A state written for another build is
+    /// now an unknown, as a file that cannot be opened is: never read as this build's, never replaced by this build's
+    /// writes or by an index rebuild, and still the other build's own.
+    /// </summary>
+    [Fact]
+    public void AStateWrittenForAnotherBuildSharingItsDirectoryIsNeitherReadNorOverwritten()
+    {
+        const string Written = "2026_09_01";
+        const string Sharing = "2026-09-01";
+        Assert.Equal(SharedCalibrationStore.DirectoryFor(_root.Path, Region.Cn, Written),
+            SharedCalibrationStore.DirectoryFor(_root.Path, Region.Cn, Sharing));
+        Assert.True(_store.RecordUserRejection(Region.Cn, Written, T0));
+        var state = Path.Combine(SharedCalibrationStore.DirectoryFor(_root.Path, Region.Cn, Written), SharedCalibrationStore.StateFileName);
+        var bytes = File.ReadAllBytes(state);
+
+        Assert.Null(_store.IsUserRejected(Region.Cn, Sharing));
+        Assert.False(_store.RecordUserRejection(Region.Cn, Sharing, T0.AddHours(1)));
+        Assert.False(_store.RecordFetch(Region.Cn, Sharing, Template,
+            Bed.Fetched(SharedFetchStatus.NoneForBuild), T0.AddHours(2)).Recorded);
+        Assert.Null(_store.RecoveryFingerprint(Region.Cn, Sharing));
+
+        Assert.Equal(bytes, File.ReadAllBytes(state));
+        Assert.True(_store.IsUserRejected(Region.Cn, Written));
+    }
+
+    /// <summary>
     /// A state file that exists but cannot be opened is an unknown, not an empty bookkeeping: what it would say about
     /// revocations, rejections and the player's refusal cannot be read, so nothing stored is offered, and both the code's
     /// rejection and the player's refusal answer "unknown" - which no caller keeps, the paths that offer or admit a code

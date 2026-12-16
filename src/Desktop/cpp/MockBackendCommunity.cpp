@@ -343,7 +343,7 @@ QJsonArray seededPublic()
         // U+200D): the library still offers it and its copy can be edited (audit 2026-11-26 RC-1).
         if (entry.value(QStringLiteral("id")).toString() == mockId(106))
             entry.insert(QStringLiteral("title"), entry.value(QStringLiteral("title")).toString()
-                                                      + QString::fromUtf8("\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x8D\xB3"));
+                                                      + QStringLiteral("\U0001F469\u200D\U0001F373"));
         entry.insert(QStringLiteral("author"), author);
         entry.insert(QStringLiteral("license"), QStringLiteral("CC-BY-4.0"));
         entry.insert(QStringLiteral("status"), issue == 128 ? QStringLiteral("verified") : QStringLiteral("community"));
@@ -908,7 +908,10 @@ QJsonObject MockBackend::dutyCommunityResult(const QJsonObject &payload)
     }
     const QString action = payload.value(QStringLiteral("action")).toString();
     const QString id = payload.value(QStringLiteral("id")).toString();
-    const auto library = [this] {
+    // CommunityLibrary.Response: one page of the snapshot from offset; the counts of the whole
+    // library ride on the first page only.
+    constexpr int pageSize = 40;
+    const auto library = [this](int offset = 0) {
         const char *state = "not_refreshed";
         if (!m_communityOnline)
             state = "offline";
@@ -917,20 +920,25 @@ QJsonObject MockBackend::dutyCommunityResult(const QJsonObject &payload)
         QJsonObject result = status(state);
         result.insert(QStringLiteral("online"), m_communityOnline);
         result.insert(QStringLiteral("cached"), m_communityFetched);
-        result.insert(QStringLiteral("entries"), m_communityFetched ? m_communityPublic : QJsonArray());
-        result.insert(QStringLiteral("next"), QJsonValue::Null);
+        QJsonArray entries;
+        for (qsizetype i = offset; m_communityFetched && i < m_communityPublic.size() && entries.size() < pageSize; ++i)
+            entries.append(m_communityPublic.at(i));
+        result.insert(QStringLiteral("entries"), entries);
+        result.insert(QStringLiteral("next"), entries.size() == pageSize ? QJsonValue(offset + pageSize) : QJsonValue::Null);
         result.insert(QStringLiteral("generation"), m_communityPublicGeneration);
-        result.insert(QStringLiteral("likes"), m_communityFetched ? seededLikes() : QJsonObject());
+        if (offset == 0)
+            result.insert(QStringLiteral("likes"), m_communityFetched ? seededLikes() : QJsonObject());
         return result;
     };
+    // CommunityHandlers.Offset.
+    const auto requestedOffset = payload.value(QStringLiteral("offset"));
+    int offset = 0;
+    const bool offsetInvalid = !requestedOffset.isUndefined() && !requestedOffset.isNull()
+        && (!integerValue(requestedOffset, &offset) || offset < 0 || offset > MaxLocalEntries);
 
     if (action == QLatin1String("list")) {
         QJsonObject result = status("ready");
-        constexpr int pageSize = 40;
-        const auto requestedOffset = payload.value(QStringLiteral("offset"));
-        int offset = 0;
-        if (!requestedOffset.isUndefined() && !requestedOffset.isNull()
-            && (!integerValue(requestedOffset, &offset) || offset < 0 || offset > MaxLocalEntries))
+        if (offsetInvalid)
             return status("invalid_offset");
         QJsonArray items;
         for (int i = offset; i < m_communityLocal.size() && items.size() < pageSize; ++i) {
@@ -944,7 +952,7 @@ QJsonObject MockBackend::dutyCommunityResult(const QJsonObject &payload)
         return result;
     }
     if (action == QLatin1String("browse"))
-        return library();
+        return offsetInvalid ? status("invalid_offset") : library(offset);
     if (action == QLatin1String("online")) {
         m_communityOnline = payload.value(QStringLiteral("enabled")).toBool();
         return library();
@@ -1138,7 +1146,12 @@ QJsonObject MockBackend::dutyCommunityResult(const QJsonObject &payload)
             return result;
         }
     }
-    return status("app_not_configured");
+    // CommunityHandlers: the GitHub actions without an App, and anything else is not an action.
+    static const QSet<QString> githubActions{
+        QStringLiteral("account"), QStringLiteral("sign_in"), QStringLiteral("poll"), QStringLiteral("submit"),
+        QStringLiteral("issue_status"), QStringLiteral("review_info"), QStringLiteral("review_dispatch"),
+        QStringLiteral("review_run"), QStringLiteral("like_state"), QStringLiteral("like_set")};
+    return status(githubActions.contains(action) ? "app_not_configured" : "invalid_action");
 }
 
 } // namespace mr

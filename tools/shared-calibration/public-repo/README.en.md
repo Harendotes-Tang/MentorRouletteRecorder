@@ -88,7 +88,7 @@ Players without a GitHub account can give the copied code to someone else to sub
 - **There is no slot limit.** Identical codes submitted by different accounts are merged into one entry. `submitters` is the number of distinct accounts that submitted the code or reported successful verification.
   Locally calibrated submissions and submissions of shared codes verified in the app follow the same rules and count equally.
   The app downloads and verifies codes in descending submitter count. Ties favor entries without `conflicting`, then those matching the previous version's structure (`shape_prior: true`, a structural prior),
-  then earlier publication. See “When Calibration Codes Differ.” At most 8 codes are verified concurrently for each version.
+  then earlier publication. See “When Calibration Codes Differ.” At most 8 codes are verified concurrently for each version; codes whose entry names another template (`template_sha12`) than the app's current one do not take those 8 places.
 - A code must be structurally reconstructible using a bundled template in `templates/`. Invalid formats, template mismatches, and invalid structures are rejected, with the reason explained in the Issue.
 - Rejected Issues are closed. Submit a new Issue after correcting the problem; editing a closed Issue does not trigger processing again.
 
@@ -292,7 +292,7 @@ Both commands change only local files; they take effect after you review the dif
 
 | Path | Contents |
 |---|---|
-| `index.json` | Published code index downloaded by the app; limited to 64 KB and 512 entries; may include `conflicting`, `shape_prior`, and reversible `quarantined` / `quarantine_epoch` |
+| `index.json` | Published code index downloaded by the app; limited to 64 KB and 512 entries; may include `conflicting`, `shape_prior`, reversible `quarantined` / `quarantine_epoch`, and `template_sha12`, the first 12 hex digits of the template the code was made against |
 | `submissions.json` | Submission ledger: which account (numeric ID) submitted which code for which version, whether it followed successful verification (`basis`), and the previous code it replaced; not downloaded by the app |
 | `cn/<game-client-version>/<first-12-identifier-characters>.mrc` | Chinese-region code text, downloaded by the app at the commit that added it |
 | `global/<game-client-version>/<first-12-identifier-characters>.mrc` | Global-region code text |

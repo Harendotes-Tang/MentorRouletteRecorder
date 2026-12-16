@@ -17,12 +17,12 @@ python tools/duty-data-generator/test_generate.py            # 离线单元测�
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `--version <label>` | 当天的 UTC 日期（`YYYY-MM-DD`） | 写进文件名与 `data_version` 的**数据版本**标签 |
+| `--version <label>` | 当天的 UTC 日期（`YYYY-MM-DD`） | 写进文件名与 `data_version` 的**数据版本**标签；各模式都只接受 `YYYY-MM-DD` |
 | `--out-dir <dir>` | `data/duties` | 输出目录 |
 | `--raw-dir <dir>` | 临时目录 | 原始下载的存放位置，不进入仓库：指向仓库目录或其子目录时直接拒绝运行（退出码 2）；未指定时在系统临时目录（`TMP` / `TEMP`）下新建，临时目录本身位于仓库内时同样拒绝运行。`--dry-run` 时不保存原始下载 |
 | `--dry-run` | 关 | 抓取并打印统计，**不写任何文件**：不写输出、不保存原始下载、不创建临时目录 |
 | `--game-version <key>` | XIVAPI 当前版本 | 将每一页请求固定到该游戏版本，即 `provenance.xivapi_game_version` 记录的键。无论是否指定，`ContentFinderCondition` 的每一页都必须报告同一个游戏版本：某页未报告版本、与指定的版本不同或与第 1 页不同时，生成器报错退出（退出码 1），不写任何文件 |
-| `--add-party-size <file>…` | — | 为已有的 `CN` 和 `GLOBAL` 目录逐行补写 `party_size`（置于 `level` 之后），保留行顺序与其余字段；按各文件记录的 `xivapi_game_version` 抓取，来源记入 `provenance.party_size`。联网前检查所有输入的 `region`，包含 TC 文件的批次会退出。TC 队伍人数由 `--tc-catalogues` 从繁中服来源生成 |
+| `--add-party-size <file>…` | — | 为已有的 `CN` 和 `GLOBAL` 目录逐行补写 `party_size`（置于 `level` 之后），保留行顺序与其余字段；按各文件记录的 `xivapi_game_version` 抓取（`--game-version` 只用于未记录版本的文件，与记录的版本不同时拒绝），来源记入 `provenance.party_size`。联网前检查所有输入的 `region`，包含 TC 文件的批次会退出。TC 队伍人数由 `--tc-catalogues` 从繁中服来源生成 |
 | `--add-name-preferences <file>…` | — | 按文件原有游戏版本复核显式规则，只为经审计的编号补 `preferred_for_name_matching: true`，来源记入 `provenance.name_matching`；不抓取当前中文名称，不改旧来源、字段或顺序。拒绝覆盖游戏版本；校验失败不写任何文件。与其他生成／补写模式分开运行。繁中服文件（`region` 为 `TC`）不经 XIVAPI，离线按该文件自身的行复核同一规则（见「繁中服目录」）；对它指定 `--game-version` 即拒绝运行 |
 
 一次运行**同时**写出 `global.<version>.json` 与 `cn.<version>.json`。
@@ -35,11 +35,11 @@ python tools/duty-data-generator/test_generate.py            # 离线单元测�
 | 步骤 | 来源 | 请求数 |
 |---|---|---|
 | 英文名 / `TerritoryType` / `ContentType` / 等级需求 / 队伍人数 | `https://v2.xivapi.com/api/sheet/ContentFinderCondition?fields=…&limit=500&after=…[&version=…]` | ≤ 10（分页，2026-09-04 版本实际为 3） |
-| 简体中文名 | 先经 `https://api.github.com/repos/thewakingsands/ffxiv-datamining-cn/commits?sha=<--cn-ref>&per_page=1` 将 `--cn-ref`（默认 `master`）解析为一个提交，再读 `https://raw.githubusercontent.com/thewakingsands/ffxiv-datamining-cn/<提交>/ContentFinderCondition.csv`；该提交、提交说明与客户端版本记入 `provenance.datamining_cn`，`datamining_cn_url` 为固定到该提交的地址 | 2 |
+| 简体中文名与国服客户端的 `TerritoryType` | 先经 `https://api.github.com/repos/thewakingsands/ffxiv-datamining-cn/commits?sha=<--cn-ref>&per_page=1` 将 `--cn-ref`（默认 `master`）解析为一个提交，再读 `https://raw.githubusercontent.com/thewakingsands/ffxiv-datamining-cn/<提交>/ContentFinderCondition.csv`；该提交、提交说明与客户端版本记入 `provenance.datamining_cn`，`datamining_cn_url` 为固定到该提交的地址 | 2 |
 
 XIVAPI 侧只请求这些字段：
 `Name,ClassJobLevelRequired,ContentType.Name,TerritoryType.ExVersion.Name,ContentMemberType.MembersPerParty,ContentMemberType.PartyCount,HighEndDuty,MentorRoulette,TerritoryType.ContentFinderCondition.Name`。
-`territory_id` 取自 `TerritoryType` 链接自身的 row id。
+`territory_id` 取自 `TerritoryType` 链接自身的 row id；国服文件的行改用国服导出 CSV 自己的 `TerritoryType`（采集服务按国服客户端发送的领地查找国服副本，而 XIVAPI 描述的是国际服客户端，重制副本会先在国际服换到新领地）。两者不同的行号记入 `provenance.datamining_cn_territory_differs_from_xivapi`；国服列能读出数字的行不足九成、或不同的行超过 5 行且超过 5%（与 `game_names.TerritoryAudit` 相同的阈值）时，说明导出的列或行号变了，生成失败且不写文件。2026-12-16 用 `cn.2026-09-04.json` 记录的同一份 CSV（SHA-256 一致）核对：857 行领地全部一致。
 `expansion` 取自其下一层的 `ExVersion.Name`，取不到时写 `UNKNOWN`。
 `party_size` 为 `MembersPerParty × PartyCount`，取值如 4 / 8 / 24；两者缺一或非正整数时写 `null`。
 `大型任务` 中 8 人副本与 24 人团队副本共用一个 `ContentType`，由该字段区分。
@@ -54,6 +54,9 @@ XIVAPI 侧只请求这些字段：
 
 两个来源按 `ContentFinderCondition` 的**行号**（`content_id`）关联。
 TLS 最低版本为 1.2，证书校验开启。两项均定义在 `http_get()` 中，任何降级都会是一次可见的改动。
+每次下载最多读取 64 MiB（`MAX_DOWNLOAD_BYTES`；图标另有更小的上限），超出即失败；重定向最多跟随 3 次，
+且只跟随到 https 上的三个来源主机（`SOURCE_HOSTS`：XIVAPI、GitHub API 与 raw.githubusercontent.com），
+指向其他主机或明文 http 的重定向直接失败（`SourceRedirects`）。
 User-Agent 固定为 `MentorRecorder-duty-data-generator/1.0 (+local, no telemetry)`。
 
 ## 游戏版本更新后的处理

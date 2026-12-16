@@ -136,7 +136,7 @@ public sealed record CaptureServices
     public Func<TimeSpan>? Uptime { get; init; }
 
     /// <summary>
-    /// Monotonic process time for retry deadlines and detection caches. Production uses a
+    /// Monotonic process time for retry deadlines, detection caches and the connection-loss grace. Production uses a
     /// stopwatch; tests can advance this clock without relying on thread scheduling.
     /// </summary>
     public Func<TimeSpan>? ProcessUptime { get; init; }
@@ -469,6 +469,23 @@ public sealed partial class CaptureController : IDisposable
             : _services.NetworkPaths.Inspect(game.Running ? game.ProcessId : null, pathAdapterId, pathStatus, readPaths);
         LogTcpTableReadability(networkPath, game.Running);
 
+        // Read before the gate as well, like the candidate status above: the parser statistics and the run state take
+        // the live pipeline's gate, which a database write holds through an fsync or a busy retry, and the settings are
+        // a database read. Under this gate that wait reached the decode thread - it takes this gate for every decoded
+        // IPC segment while it holds the reassembly lock - and through it the Npcap reader (review 2026-12-16, M6).
+        var parseOk = _parserStats.ParseOkCount;
+        var parseFailed = _parserStats.ParseFailCount;
+        var duplicates = _parserStats.DuplicateCount;
+        var ignored = _parserStats.IgnoredCount;
+        var lastValidEventAt = _parserStats.LastValidEventAtUtc;
+        var lastValidEventKind = _parserStats.LastValidEventKind;
+        var clearSignals = _parserStats.DutyClearSignalCount;
+        var clearCompletions = _parserStats.DutyClearCompletionCount;
+        var parserErrors = _parserStats.RecentErrors;
+        var runState = SafeRunState();
+        var configuredQueueCapacity = ReadQueueCapacity();
+        var configuredOodle = ResolveOodleMode();
+
         lock (_gate)
         {
             var run = _run;
@@ -525,24 +542,24 @@ public sealed partial class CaptureController : IDisposable
                 MessagesDecoded = run?.MessagesDecoded ?? 0,
                 IpcMessagesDecoded = decodedIpc ?? 0,
                 DecodeErrors = run?.DecodeErrors ?? 0,
-                ParseOkCount = _parserStats.ParseOkCount,
-                ParseFailCount = _parserStats.ParseFailCount,
-                DuplicateCount = _parserStats.DuplicateCount,
-                IgnoredCount = _parserStats.IgnoredCount,
+                ParseOkCount = parseOk,
+                ParseFailCount = parseFailed,
+                DuplicateCount = duplicates,
+                IgnoredCount = ignored,
                 DroppedCount = queue?.LostCount ?? 0,
                 QueueDepth = queue?.Depth ?? 0,
-                QueueCapacity = queue?.Capacity ?? ReadQueueCapacity(),
-                LastValidEventAtUtc = _parserStats.LastValidEventAtUtc,
-                LastValidEventKind = _parserStats.LastValidEventKind,
-                DutyClearSignalCount = _parserStats.DutyClearSignalCount,
-                DutyClearCompletionCount = _parserStats.DutyClearCompletionCount,
-                RecentParserErrors = _parserStats.RecentErrors,
-                RunState = SafeRunState(),
+                QueueCapacity = queue?.Capacity ?? configuredQueueCapacity,
+                LastValidEventAtUtc = lastValidEventAt,
+                LastValidEventKind = lastValidEventKind,
+                DutyClearSignalCount = clearSignals,
+                DutyClearCompletionCount = clearCompletions,
+                RecentParserErrors = parserErrors,
+                RunState = runState,
                 MessageRatePerSecond = rate,
                 StartedAtUtc = run?.StartedAtUtc,
                 UptimeMs = run is null ? ProcessUptimeMs : (long)uptime.TotalMilliseconds,
-                Oodle = run?.Oodle ?? ResolveOodleMode(),
-                ReadsGameExecutable = run?.ReadsGameExecutable ?? (ResolveOodleMode() == OodleMode.FfxivTcp),
+                Oodle = run?.Oodle ?? configuredOodle,
+                ReadsGameExecutable = run?.ReadsGameExecutable ?? (configuredOodle == OodleMode.FfxivTcp),
                 GameExecutableKnown = game.ExecutablePath is not null,
                 // MIDSTREAM predates silent_reason and keeps its original meaning, so existing
                 // clients read this field unchanged.
@@ -725,7 +742,11 @@ public sealed partial class CaptureController : IDisposable
         {
             lock (_gate)
             {
-                if (!_releaseFailed) { _ownershipLease?.Dispose(); _ownershipLease = null; }
+                // A start that committed its source - Running, or a fault's teardown already waiting - keeps the
+                // capture whatever failed after that: its source is reading, and only its teardown may give the
+                // capture back. Returned here, a validation could take it beside the running source, and the
+                // shutdown, finding no lease, skipped the teardown (review 2026-12-16, M7).
+                if (!_releaseFailed && _source is null) { _ownershipLease?.Dispose(); _ownershipLease = null; }
                 if (_state == CaptureControllerState.Starting) _state = CaptureControllerState.Idle;
             }
             throw;
@@ -882,13 +903,33 @@ public sealed partial class CaptureController : IDisposable
     /// turned it off: the Oodle stream can only be decoded from the start of a connection, so
     /// the recorder has to be listening before login, and the way to make that not the user's
     /// problem is to have it happen by itself (docs/live-validation-guide.md section 6).
+    ///
+    /// A database read: never made under <c>_gate</c>, nor on a capture thread (see
+    /// <see cref="EvaluateLiveness"/>), which go by <see cref="_followGameLastRead"/> instead.
     /// </summary>
-    public bool FollowGameEnabled =>
-        _settingValues.Bool(FollowGameSetting)
-            ?? (_settingValues.Bool(AutostartSetting) is true || FollowGameDefault);
+    public bool FollowGameEnabled
+    {
+        get
+        {
+            var enabled = _settingValues.Bool(FollowGameSetting)
+                ?? (_settingValues.Bool(AutostartSetting) is true || FollowGameDefault);
+            _followGameLastRead = enabled;
+            return enabled;
+        }
+    }
 
     /// <summary>Default of <see cref="FollowGameSetting"/> when nothing was ever written.</summary>
     public const bool FollowGameDefault = true;
+
+    /// <summary>
+    /// What <see cref="FollowGameEnabled"/> read last; a capture thread decides by it because it may not wait for the
+    /// database (review 2026-12-16). Only a running capture has such a thread, and while it runs the follow poll does not
+    /// reach its own read of the setting (it returns before it unless the state is Idle): it refreshes this through
+    /// <see cref="EvaluateLiveness"/>, read off the capture thread on every tick, so it is at most a tick old. A start,
+    /// the network path recovery and an extension of the running paths read the setting too. A read the store fails
+    /// keeps the value read before it (CaptureControllerSettings; CR C2, C3).
+    /// </summary>
+    private volatile bool _followGameLastRead = FollowGameDefault;
 
     /// <summary>
     /// One tick of the follow-the-game poll: start when the game appears, stop when it goes
@@ -1297,6 +1338,8 @@ public sealed partial class CaptureController : IDisposable
         }
 
         _rate.Reset();
+        // A database read, so before the gate (see FollowGameEnabled).
+        var following = !adapterWasExplicit && FollowGameEnabled;
         lock (_gate)
         {
             _silentReason = CaptureSilentReason.None;
@@ -1304,8 +1347,7 @@ public sealed partial class CaptureController : IDisposable
             _preexistingConnections = source.PreexistingTcpConnections;
             // A known late attach already cannot read those connection prefixes. Give
             // automatic discovery its bounded chance before asking the player to reconnect.
-            if (!adapterWasExplicit && FollowGameEnabled && _preexistingConnections > 0 &&
-                run.IpcMessagesDecoded == 0)
+            if (following && _preexistingConnections > 0 && run.IpcMessagesDecoded == 0)
                 _pathRecovery.Begin(ProcessUptimeMs);
             // The backoff is reset by a session that lasted, not by one that started; see
             // HealthySessionMs.
@@ -1509,11 +1551,17 @@ public sealed partial class CaptureController : IDisposable
     /// card, watching somebody else's connections -- are indistinguishable
     /// (docs/capture-diagnostics.md section 5.5).
     /// </summary>
-    private void EvaluateLiveness()
+    /// <param name="onCaptureThread">
+    /// Called for a rejected frame on the decode thread, which holds the reassembly lock and with it the Npcap
+    /// reader: the follow setting is then the one read last, not read from the database (review 2026-12-16).
+    /// </param>
+    private void EvaluateLiveness(bool onCaptureThread = false)
     {
         CaptureSilentReason reason;
         int? preexisting;
         var (source, generation, counters) = ReadSessionIngress();
+        // Never read under the gate (see FollowGameEnabled).
+        var following = onCaptureThread ? _followGameLastRead : FollowGameEnabled;
         lock (_gate)
         {
             if (!IsCurrentSource(source, generation) || _state != CaptureControllerState.Running || _run is not { } run)
@@ -1531,7 +1579,7 @@ public sealed partial class CaptureController : IDisposable
             }
 
             _silentReason = reason;
-            if (reason != CaptureSilentReason.None && !run.AdapterWasExplicit && FollowGameEnabled)
+            if (reason != CaptureSilentReason.None && !run.AdapterWasExplicit && following)
                 _pathRecovery.Begin(ProcessUptimeMs);
         }
 
@@ -1734,6 +1782,7 @@ public sealed partial class CaptureController : IDisposable
     /// does any work, and until one does, three uncontended locks per rejected frame is the
     /// price of answering in the first seconds rather than at the next poll tick. None of the
     /// three may be taken in the other order -- see the note on <see cref="IngressCounters"/>.
+    /// Nor may this thread wait for the database (see <see cref="EvaluateLiveness"/>).
     /// </summary>
     /// <param name="generation">Session generation the reporting observer belongs to.</param>
     private void NoteDecodeError(long generation)
@@ -1752,7 +1801,7 @@ public sealed partial class CaptureController : IDisposable
 
         }
 
-        EvaluateLiveness();
+        EvaluateLiveness(onCaptureThread: true);
     }
 
     /// <summary>
@@ -1889,10 +1938,12 @@ public sealed partial class CaptureController : IDisposable
     /// <param name="generation">Session generation the marker belongs to.</param>
     private bool GameOutlivesConnectionLoss(CaptureRun run, DecodedMessageQueue? queue, long generation)
     {
-        var waited = Stopwatch.StartNew();
+        // On the process clock, which a test can hold still and move past the grace (review 2026-12-16, M23).
+        var startedMs = ProcessUptimeMs;
         while (run.StillListed(_services.Game))
         {
-            if (waited.Elapsed >= _services.ConnectionLossGrace || queue is null || queue.Depth > 0)
+            if (ProcessUptimeMs - startedMs >= _services.ConnectionLossGrace.TotalMilliseconds || queue is null ||
+                queue.Depth > 0)
             {
                 return true;
             }
@@ -2421,7 +2472,9 @@ public sealed partial class CaptureController : IDisposable
 
         if (_ownershipLease is not null)
         {
-            Teardown(CaptureEndReason.UserStop);
+            // STOPPING here is a fault's teardown still waiting for the lifecycle gate: the session ends as the error it
+            // was, as a stop that finishes it does (item 48), not as stopped by the user (review 2026-12-16).
+            Teardown(State == CaptureControllerState.Stopping ? CaptureEndReason.Error : CaptureEndReason.UserStop);
         }
         if (_releaseFailed)
         {

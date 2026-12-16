@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
+using MentorRecorder.Collector.Protocol.Sharing;
 
 namespace MentorRecorder.Collector.Community;
 
@@ -39,13 +40,24 @@ internal sealed class CommunityHttp
     internal const string Github = "https://github.com";
     internal const string RawRoot = "https://raw.githubusercontent.com/" + Repository + "/";
     internal const string MirrorRoot = "https://api.gitcode.com/api/v5/repos/" + Repository + "/raw/";
-    private static readonly HttpClient Client = new(new HttpClientHandler
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        UseDefaultCredentials = false,
-        DefaultProxyCredentials = null,
-    }) { Timeout = TimeSpan.FromSeconds(12) };
+
+    /// <summary>Budget of one request: connect, headers and body together.</summary>
+    internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
+
+    // The hosts of the addresses above, and no other: an address is checked against them before it is sent.
+    private static readonly string[] Hosts =
+        new[] { Api, Github, RawRoot, MirrorRoot }.Select(address => new Uri(address).Host).Distinct().ToArray();
+
+    // The shared calibration client's hardened handler (review 2026-12-16, D): until then an HttpClientHandler with
+    // neither a connect timeout, a cap on response headers nor a bounded connection lifetime.
+    private static readonly HttpClient Client = new(CreateHandler()) { Timeout = RequestTimeout };
+
+    internal static SocketsHttpHandler CreateHandler() => SharedCalibrationClient.CreateHandler(RequestTimeout);
+
+    /// <summary>True for an https address on one of the fixed hosts this client asks, without user information or port.</summary>
+    /// <param name="url">Address about to be sent.</param>
+    internal static bool IsAllowedAddress(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && SharedCalibrationClient.IsHttpsOrigin(uri, Hosts);
 
     // GitHub that has not answered within this time no longer holds a refresh back: the GitCode
     // mirror is asked as well and whichever delivers the file first is used.
@@ -154,8 +166,10 @@ internal sealed class CommunityHttp
         int maxBytes, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!IsAllowedAddress(url))
+            throw new ArgumentException("the community client only asks its own fixed https hosts", nameof(url));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        timeout.CancelAfter(RequestTimeout);
         using var request = new HttpRequestMessage(method, url) { Content = content };
         request.Headers.UserAgent.ParseAdd("MentorRecorder-Community/1");
         if (url.StartsWith(ActionsApi + "/", StringComparison.Ordinal))
@@ -181,17 +195,8 @@ internal sealed class CommunityHttp
         if (response.Content.Headers.ContentLength > maxBytes)
             throw new FormatException("download_limit");
         await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        using var output = new MemoryStream();
-        var buffer = new byte[8192];
-        while (true)
-        {
-            var count = await stream.ReadAsync(buffer, timeout.Token).ConfigureAwait(false);
-            if (count == 0)
-                return output.ToArray();
-            if (output.Length + count > maxBytes)
-                throw new FormatException("download_limit");
-            output.Write(buffer, 0, count);
-        }
+        return await SharedCalibrationClient.ReadCappedAsync(stream, maxBytes, timeout.Token).ConfigureAwait(false)
+            ?? throw new FormatException("download_limit");
     }
 
     internal static StringContent Json(JsonObject data) => new(data.ToJsonString(), Encoding.UTF8, "application/json");

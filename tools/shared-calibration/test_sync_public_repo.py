@@ -25,6 +25,8 @@ EXPECTED = {
     ".github/workflows/mirror-repository.yml", "tools/sync_refs.py",
     "index.json", "submissions.json", "templates/cn.2026.08.05.json", "templates/global.2026.11.03.json",
     "tools/index.py", "tools/issue.py",
+    # index.py writes index.json and submissions.json together through it (review 2026-12-16).
+    "tools/output_files.py",
     "tools/publish.py", "tools/publish_issue.sh", "tools/rebuild.py", "tools/report_issue.sh", "tools/sharecode.py",
     "tools/sweep_issues.sh", "tools/workflow_checkout.py",
     "tools/evidence.py", "tools/evidence_workflow.py", "schemas/calibration-evidence-v1.schema.json",

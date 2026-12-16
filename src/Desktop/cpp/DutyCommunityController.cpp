@@ -127,7 +127,7 @@ QUrl DutyCommunityController::guideUrl(const QVariantMap &run, const QString &la
 
 QString DutyCommunityController::guideSite(const QString &languageCode)
 {
-    return readsWiki(languageCode) ? QStringLiteral("Console Games Wiki") : QString::fromUtf8("新大陆见闻录");
+    return readsWiki(languageCode) ? QStringLiteral("Console Games Wiki") : QStringLiteral("新大陆见闻录");
 }
 
 QString DutyCommunityController::guideSiteName() const

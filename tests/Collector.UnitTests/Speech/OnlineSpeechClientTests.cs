@@ -340,6 +340,13 @@ public sealed class OnlineSpeechClientTests
         Assert.Equal(DecompressionMethods.None, handler.AutomaticDecompression);
         Assert.Equal(OnlineSpeechClient.DefaultRequestTimeout, handler.ConnectTimeout);
         Assert.Equal(TimeSpan.FromSeconds(8), OnlineSpeechClient.DefaultRequestTimeout);
+
+        // The rest of the settings of the copy the shared hardened handler replaced (review 2026-12-16, D).
+        Assert.True(handler.UseProxy);
+        Assert.Null(handler.Proxy);
+        Assert.Equal(64, handler.MaxResponseHeadersLength);
+        Assert.Equal(TimeSpan.FromSeconds(15), handler.PooledConnectionIdleTimeout);
+        Assert.Equal(TimeSpan.FromMinutes(2), handler.PooledConnectionLifetime);
     }
 
     [Fact]
@@ -726,15 +733,23 @@ public sealed class OnlineSpeechClientTests
         Assert.Equal("NOT_PCM", refusal);
     }
 
-    private sealed class CountingStream(byte[] content) : MemoryStream(content)
+    /// <summary>
+    /// Counts what is read. Only the asynchronous <see cref="Memory{T}"/> read is served; every other way of reading fails
+    /// (<see cref="AsyncOnlyStream"/>), so a client that read the body some other way could not slip past the count
+    /// (review R4, M12).
+    /// </summary>
+    private sealed class CountingStream(byte[] content) : AsyncOnlyStream
     {
-        public long BytesRead { get; private set; }
+        private int _position;
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public long BytesRead => Volatile.Read(ref _position);
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            var read = await base.ReadAsync(buffer, cancellationToken);
-            BytesRead += read;
-            return read;
+            var count = Math.Min(buffer.Length, content.Length - _position);
+            content.AsMemory(_position, count).CopyTo(buffer);
+            Volatile.Write(ref _position, _position + count);
+            return ValueTask.FromResult(count);
         }
     }
 }

@@ -76,6 +76,11 @@ class ReaderTests(unittest.TestCase):
         ("shape_prior", "INVALID:shape_prior", '"true"'),
         ("shape_prior", "INVALID:shape_prior", "0"),
         ("shape_prior", "INVALID:shape_prior", "null"),
+        ("template_sha12", "INVALID:template_sha12", '"ABCDEF012345"'),
+        ("template_sha12", "INVALID:template_sha12", '"abcdef01234"'),
+        ("template_sha12", "INVALID:template_sha12", json.dumps("a" * 64)),
+        ("template_sha12", "INVALID:template_sha12", "123456789012"),
+        ("template_sha12", "INVALID:template_sha12", "null"),
     )
 
     def test_a_malformed_entry_is_skipped_with_a_reason_and_the_rest_is_still_read(self):
@@ -230,6 +235,20 @@ class ReaderTests(unittest.TestCase):
         # false and absent are the same "no prior": d before c only because it was published first.
         self.assertEqual([sha(name) for name in "fedcba9"],
                          [item["code_sha256"] for item in repo_index.select(read.entries, "CN", BUILD)])
+
+    def test_codes_of_another_template_are_passed_over_before_the_eight_are_taken(self):
+        # CodesOfAnotherTemplateArePassedOverBeforeTheEightAreTaken (review 2026-12-16, M9).
+        mine, other = "1" * 64, "2" * 64
+        entries = [dict(entry(sha(100 + i), submitters=9), template_sha12=other[:12])
+                   for i in range(repo_index.MAX_CANDIDATES)]
+        entries += [dict(entry(sha("a"), submitters=1), template_sha12=mine[:12]), entry(sha("b"), submitters=2)]
+        read = repo_index.read_index(index_bytes(*entries))
+        self.assertEqual((), read.skipped)
+        self.assertEqual([sha("b"), sha("a")],
+                         [item["code_sha256"] for item in repo_index.select(read.entries, "CN", BUILD, mine)])
+        self.assertNotIn(sha("a"), [item["code_sha256"] for item in repo_index.select(read.entries, "CN", BUILD)])
+        written = repo_index.serialize_index(read.entries).decode("utf-8")
+        self.assertIn('"revoked":false,"template_sha12":"%s"}' % mine[:12], written)
 
     def test_stamps_are_what_the_client_parses(self):
         self.assertIsNotNone(repo_index.parse_stamp("2026-09-15T08:00:00.1234567Z"))

@@ -130,12 +130,7 @@ public static class LocalProfileWriter
             // The rename in Commit publishes the file and the pipeline deletes the evidence right after it. NTFS
             // journals the rename, not the data, so the bytes go to the disk first: a power cut after the
             // confirmation must not leave an empty profile in place of evidence that is already gone.
-            var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json);
-            using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes, 0, bytes.Length);
-                stream.Flush(flushToDisk: true);
-            }
+            DurableFile.WriteNew(temporary, json);
 
             return new PreparedLocalProfile(temporary,
                 new LocalProfileWriteResult(path, profileId, document["profile_sha256"]!.GetValue<string>()));

@@ -800,8 +800,8 @@ public sealed class CharacterIdentificationTests
         }));
         Assert.True(holding.Wait(TimeSpan.FromSeconds(10)));
         var reconsider = Task.Run(rig.Pipeline.ReconsiderCharacter);
-        // Long enough for the handler to be waiting for the database.
-        Thread.Sleep(300);
+        // The handler is waiting for the database before the message arrives, not merely 300 ms later (review R4, M7).
+        Poll.Until(() => database.GateWaiters > 0, "the handler never waited for the database");
 
         var accept = System.Diagnostics.Stopwatch.StartNew();
         // A small message at a reading already passed: it decides nothing and starts no periodic work.

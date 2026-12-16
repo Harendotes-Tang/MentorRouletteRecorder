@@ -48,6 +48,10 @@ Card {
     }
     // 换到另一阶段后重新折叠，避免已失效的备用操作留在主要提示旁。
     onViewChanged: {
+        // 「改为本机校准」问的是打开时的那一阶段；阶段变了，确认会记在另一阶段上，问题随之关闭
+        // （2026-12-16 审查），如同损坏文件换了版本时的备份重置问题。
+        if (rejectDialogPopup && !rejectDialogPopup.recovery)
+            rejectDialogPopup.close()
         if (!otherWaysButton)
             return
         const restoreFocus = (manualImportButton && manualImportButton.activeFocus)
@@ -374,6 +378,7 @@ Card {
                     text: rejectDialogPopup.recovery ? qsTr("备份并重置") : qsTr("改为本机校准")
                     enabled: !section.rejectStopsRun && !!section.shared && !section.shared.busy
                              && rejectDialogPopup.revision === section.recoveryRevision
+                             && (rejectDialogPopup.recovery || section.shared.canReject)
                     onClicked: {
                         if (!enabled || !rejectDialogPopup.visible) return
                         if (rejectDialogPopup.recovery) {

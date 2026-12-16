@@ -42,6 +42,12 @@
   `INVALID:conflicting`、`INVALID:shape_prior` 并跳过该条目；挑选顺序（`index.pick_key`）依次为 `submitters` 从多到少、
   不带 `conflicting` 的在前、`shape_prior` 为 `true` 的在前、首次发布时间从早到晚、编号，即两个标记都只在提交人数相同时起作用。
   标记只在 `update-index`、`revoke` 与维护者的 `remark` 写文件前重算，字段缺省即「无冲突」「无可比的上一版本」，旧索引因此逐字节不变。
+  可选字段 `template_sha12`（审查 2026-12-16 M9）是条目所属校准码的模板编号（载荷的 `template_sha256`）前 12 位：
+  `index.add_submission` 为它发布或加入的每份码写入，`update_marks` 为码文件读得出、尚无此字段的旧条目补写，此后不再去掉；
+  不是 12 位小写十六进制时两端都记 `INVALID:template_sha12` 并跳过该条目。客户端（`SharedCalibrationIndex.Select`）与
+  `index.select` 带上当前模板时，先略过标明其他模板的条目再取前 8 个，没有该字段的条目照常参与；软件更新换了模板之后，
+  同一版本上提交人数更多的旧模板校准码因此不会占满下载名额。下载到的校准码仍按当前模板核对，条目所标模板与码不符时以
+  `PAYLOAD_MISMATCH:template_sha12` 丢弃。
   `generate_index_sample.py` 只通过 `index.add_submission` 与 `index.revoke` 生成样本索引与校准码文件，
   并像 `update-index`、`revoke` 一样在每一步之后用 `index.refresh_marks` 重算标记，因此样本含两种标记的各种取值，
   预期文件也逐条记下每个挑选结果的两个标记；
@@ -439,6 +445,11 @@ pwsh -NoProfile -File scripts/run-python-tool-tests.ps1   # verify.ps1 的工具
 > 已删除账号（`ghost`）的拒收在 `tools/publish.py`、`tools/evidence_workflow.py` 与 `tools/index.py` 中；`--update-existing`
 > 只给已部署的前两个文件打社区补丁、不改写 `index.py`，因此这一项须用全新的 `sync` 输出与已部署文件逐一比对后合入，三个文件一起推送。
 > 不需要新标签、secret，也不改写既有的索引、台账与社区数据。
+>
+> **2026-12-16 审查修复需要补做的同步**，同样须先向用户确认：`tools/index.py` 改为经 `tools/output_files.py`
+> （即本仓库 `tools/duty-data-generator/output_files.py` 的副本，由 `sync_public_repo.py` 生成）一并替换 `index.json` 与
+> `submissions.json`，并从自身所在目录导入它；同步 `index.py` 时须同时推送 `tools/output_files.py`，只推 `index.py` 会使每次发布在写入时出错。
+> `--update-existing` 不写这两个文件，按上一段的方式用全新的 `sync` 输出合入。
 
 以下每一步都会对外产生效果，**执行前逐项向用户确认**：
 

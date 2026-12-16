@@ -252,6 +252,7 @@ Window {
             QVERIFY(window->setProperty("alternate", !window->property("alternate").toBool()));
             // Do not call grabWindow()/update(): either could wake a stalled renderer
             // and conceal the fault this probe is intended to detect.
+            // cppcheck-suppress knownConditionTrueFalse ; the frameSwapped handler counts frames in the event loop QTRY waits in
             QTRY_VERIFY_WITH_TIMEOUT(frames > before, 2000);
         }
     }

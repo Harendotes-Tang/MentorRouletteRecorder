@@ -27,7 +27,8 @@ Microsoft.Data.Sqlite 仍会自行重试至命令超时（默认 5 秒）为止�
 单条更正（`CorrectRun`，包括 `region_assignment`）不让步。
 "实时写入"指抓包线程处理一条报文期间的全部写库：语义事件之外，还包括角色登录识别、解析错误、候选观察记录与共享校准的标记；
 另有请求驱动、在管线锁内写库的步骤：状态机的每一步（含确认校准或共享校准码之后的重放）、确认校准本身、
-开始抓包时载入角色识别密钥，以及停止抓包时结束进行中的记录（[architecture.md](architecture.md) §3.3）。
+开始抓包时载入角色识别密钥，以及停止抓包时结束进行中的记录；凡持有管线锁期间等待写连接锁的线程都算在内
+（[architecture.md](architecture.md) §3.3）。
 自动的保留期清理以每小时的定时器检查，每天至多成功执行一次，失败或让步时由下一次定时检查重试（[manual-correction.md](manual-correction.md) §8）。
 IPC 读循环上应答的只读请求（状态轮询、历史与统计查询、设置的读取，`MessageDispatcher.ReadOnlyMessageTypes`）等待写连接锁最多 1 秒，
 之后答可重试的 `ERR_DB_BUSY`（`database.busy`）；其余请求照常等待（[architecture.md](architecture.md) §3.3）。

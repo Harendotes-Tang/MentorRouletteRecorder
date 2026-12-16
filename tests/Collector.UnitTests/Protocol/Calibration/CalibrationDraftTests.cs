@@ -1,3 +1,4 @@
+using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Protocol.Calibration;
 using MentorRecorder.Collector.Protocol.Decoded;
@@ -497,6 +498,41 @@ public sealed class CalibrationDraftTests
     }
 
     /// <summary>One large server message every 500 ms, the way a map full of other players looks.</summary>
+    /// <summary>
+    /// Review 2026-12-16 (F2b, phase 2): the chosen duty preferred an entry with an exit, but judged "has an exit" over every
+    /// burst, the one the player rejected as that exit included. The first duty of the evening, whose rejected exit was its
+    /// connection's last burst, therefore stayed the chosen duty with no exit at all, and the card asked the player to finish
+    /// it for good - verdicts are refused while a draft is not ready, and later duties on new connections were never chosen.
+    /// </summary>
+    [Fact]
+    public void AnExitThePlayerRejectedNoLongerMakesItsDutyTheChosenOne()
+    {
+        const string Relogged = "zone-relogged";
+        var traffic = CalibrationObserverTests.Session1()
+            .Concat(CalibrationObserverTests.Cluster(300_000, 5000, connection: Relogged))
+            .Concat(CalibrationObserverTests.Noise(305_000, 360_000, Relogged))
+            .Concat(CalibrationObserverTests.QueueAndPop(360_000, 2, 420_000, Relogged))
+            .Concat(CalibrationObserverTests.Noise(361_000, 424_000, Relogged))
+            .Concat(CalibrationObserverTests.Cluster(425_000, 1039, connection: Relogged))
+            .Concat(CalibrationObserverTests.Noise(430_000, 510_000, Relogged))
+            .Concat(CalibrationObserverTests.Cluster(515_000, 5000, connection: Relogged))
+            .Concat(CalibrationObserverTests.Noise(520_000, 540_000, Relogged));
+        var snapshot = CalibrationTrafficCases.Observe(traffic);
+        var template = CalibrationObserverTests.Template();
+        var first = CalibrationDraft.Derive(snapshot, template);
+        Assert.Equal(CalibrationDraftStatus.Ready, first.Status);
+        var rejectedExit = Assert.Single(first.Events, item => item.Kind == "duty_exit");
+        Assert.Equal(215_100, rejectedExit.TMs);
+
+        var draft = CalibrationDraft.Derive(snapshot, template,
+            CalibrationRejections.None with { Exits = new HashSet<DateTimeOffset> { rejectedExit.AtUtc } });
+
+        Assert.DoesNotContain(draft.Blockers, blocker => blocker.Key == CollectorTexts.CalibrationBlockerFinishDuty().Key);
+        Assert.Equal(CalibrationDraftStatus.Ready, draft.Status);
+        Assert.Equal(425_100, Assert.Single(draft.Events, item => item.Kind == "duty_enter").TMs);
+        Assert.Equal(515_100, Assert.Single(draft.Events, item => item.Kind == "duty_exit").TMs);
+    }
+
     private static IEnumerable<DecodedMessage> PopulatedMap(long from, long to)
     {
         for (var t = from; t < to; t += 500)

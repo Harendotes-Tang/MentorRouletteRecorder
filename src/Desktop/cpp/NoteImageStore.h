@@ -114,8 +114,14 @@ public:
     bool clipboardHasImage() const;
     Q_INVOKABLE QVariantMap removeOne(const QString &runId, const QString &path);
     /// 只消费服务端已经永久删除的 run_id。拒绝链接、越界及意外子目录；
-    /// 返回 {ok,error}，失败不得确认可靠队列，缺失目录则可安全确认。
+    /// 返回 {ok,error}，失败不得确认可靠队列，缺失目录则可安全确认；
+    /// 但图片根目录所在的盘符或网络共享当前不可访问时按失败返回，待办保留。
     Q_INVOKABLE QVariantMap cleanupRun(const QString &runId);
+    /// cleanupRun() of the store rooted at \a rootDirectory, safe on any thread: it touches the
+    /// file system only, which for a root on a share that is not there (a NAS asleep) can block
+    /// for the SMB timeout. \a removedFolder, when given, says whether the run's folder went.
+    static QVariantMap cleanupRunUnder(const QString &rootDirectory, const QString &runId,
+                                       bool *removedFolder = nullptr);
     /// file:/// URL for an Image source.
     Q_INVOKABLE static QString urlFor(const QString &path);
 
@@ -147,7 +153,9 @@ private:
     /// link planted there would make every write and delete land elsewhere
     /// while the path still looked right; nothing is written to or deleted
     /// from such a folder.
-    bool runFolderIsGenuine(const QString &directory) const;
+    static bool runFolderIsGenuine(const QString &root, const QString &directory);
+    /// <root>/<run_id>; empty for an invalid run id.
+    static QString runDirectoryUnder(const QString &root, const QString &runId);
 
     QString m_root;
     CopyFunction m_copy;

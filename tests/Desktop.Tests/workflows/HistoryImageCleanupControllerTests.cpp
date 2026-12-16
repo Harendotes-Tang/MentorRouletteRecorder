@@ -8,6 +8,7 @@
 #include "NoteImageStore.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -16,7 +17,9 @@
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -88,6 +91,11 @@ public:
 };
 bool putFile(const QString &path) {
     QFile file(path); return file.open(QIODevice::WriteOnly) && file.write("fixture") == 7;
+}
+/// A share on a host that cannot exist: .invalid is reserved and never resolves (RFC 6761).
+QString unreachableShare()
+{
+    return QStringLiteral("//mentorrecorder-test.invalid/share/");
 }
 
 class HistoryImageCleanupControllerTests final : public QObject
@@ -197,6 +205,63 @@ private Q_SLOTS:
         QVERIFY(QDir(store.rootDirectory()).exists());
         QVERIFY(!QDir(store.runDirectory(firstRun())).exists());
         QVERIFY(store.cleanupRun(firstRun()).value(QStringLiteral("ok")).toBool());
+    }
+
+    // An image folder that was never made holds nothing to clean, but one on a drive or share
+    // that is not there right now (a NAS asleep, a removable disk) may hold the run's images:
+    // the cleanup task stays until it can be reached (review 2026-12-16, 4.2).
+    void cleanupWaitsForAnImageFolderThatCannotBeReached()
+    {
+        QTemporaryDir dir;
+        mr::NoteImageStore notMadeYet(dir.filePath(QStringLiteral("images")));
+        QVERIFY(notMadeYet.cleanupRun(firstRun()).value(QStringLiteral("ok")).toBool());
+#ifdef Q_OS_WIN
+        // A drive letter nothing is mounted on, or - every letter in use - a share on a host the
+        // reserved .invalid domain guarantees does not exist (RFC 6761).
+        QString absent = unreachableShare();
+        const QFileInfoList drives = QDir::drives();
+        for (char letter = 'Z'; letter >= 'A'; --letter) {
+            const QString root = QString(QLatin1Char(letter)) + QStringLiteral(":/");
+            const bool mounted = std::ranges::any_of(drives, [&root](const QFileInfo &drive) {
+                return drive.absoluteFilePath().compare(root, Qt::CaseInsensitive) == 0;
+            });
+            if (!mounted) {
+                absent = root;
+                break;
+            }
+        }
+        mr::NoteImageStore unplugged(absent + QStringLiteral("MentorRecorder/images"));
+        const QVariantMap result = unplugged.cleanupRun(firstRun());
+        QVERIFY(!result.value(QStringLiteral("ok")).toBool());
+        QVERIFY(!result.value(QStringLiteral("error")).toString().isEmpty());
+#endif
+    }
+
+    // Every look at an image folder on a share that is not there can block for the network's
+    // timeout (about 1.5 s for this host here, far longer for a NAS asleep): the cleanup does it
+    // off the window's thread, which keeps answering, and keeps the tasks (CR DA3).
+    void cleanupNeverHoldsUpTheWindowOnAShareThatIsNotThere()
+    {
+        mr::NoteImageStore store(unreachableShare() + QStringLiteral("MentorRecorder/images"));
+        CleanupBackend backend;
+        mr::HistoryImageCleanupController controller(&backend);
+        controller.setStore(&store);
+        QElapsedTimer clock;
+        qint64 lastTick = 0;
+        qint64 longestPause = 0;
+        QTimer ticks;
+        ticks.setInterval(10);
+        connect(&ticks, &QTimer::timeout, &ticks, [&] {
+            longestPause = std::max(longestPause, clock.elapsed() - lastTick);
+            lastTick = clock.elapsed();
+        });
+        clock.start();
+        ticks.start();
+        backend.pendingRead->succeed({{QStringLiteral("run_ids"), QJsonArray{firstRun(), secondRun()}}});
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.running(), 120000);
+        QVERIFY2(longestPause < 500, qPrintable(QString::number(longestPause)));
+        QVERIFY(backend.acknowledgements.isEmpty());
+        QVERIFY2(controller.feedback().contains(QString::fromUtf8("暂时无法访问")), qPrintable(controller.feedback()));
     }
 
     void cleanupRejectsJunctionWithoutTouchingItsTarget()

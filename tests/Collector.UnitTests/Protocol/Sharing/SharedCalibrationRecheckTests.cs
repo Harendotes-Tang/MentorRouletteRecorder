@@ -64,7 +64,7 @@ public sealed class SharedCalibrationRecheckTests : IDisposable
         var code = _bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
         _bed.Publish(code);
         var services = _bed.Services();
-        var initial = await services.FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        var initial = await services.FetchSharedCalibration(Region.Cn, Bed.Build, null, CancellationToken.None);
         Assert.True(_bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, initial, _bed.Db.Clock.UtcNow).Recorded);
         using var stateLock = blockStateWrite ? _bed.HoldStateFile(FileShare.Read) : null;
         _bed.PublishRevoked(code);
@@ -95,7 +95,7 @@ public sealed class SharedCalibrationRecheckTests : IDisposable
         var code = _bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
         _bed.Publish(code);
         var services = _bed.Services();
-        var initial = await services.FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        var initial = await services.FetchSharedCalibration(Region.Cn, Bed.Build, null, CancellationToken.None);
         Assert.True(_bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, initial, _bed.Db.Clock.UtcNow).Recorded);
 
         _bed.PublishRevoked(code);
@@ -127,7 +127,7 @@ public sealed class SharedCalibrationRecheckTests : IDisposable
         var code = _bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
         _bed.Publish(code);
         var services = _bed.Services();
-        var initial = await services.FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        var initial = await services.FetchSharedCalibration(Region.Cn, Bed.Build, null, CancellationToken.None);
         Assert.True(_bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, initial, _bed.Db.Clock.UtcNow).Recorded);
 
         _bed.PublishRevoked(code);

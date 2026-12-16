@@ -742,6 +742,35 @@ function Assert-InstallDeleteCoverage([string]$TargetDir) {
     Write-Host ("  [InstallDelete] 覆盖了全部 {0} 个子目录。" -f $staged.Count) -ForegroundColor Green
 }
 
+# One "<sha256>  <relative/path>" line per file under $TargetDir, in path order: what
+# SHA256SUMS.txt holds. The manifest itself is not one of its lines.
+function Get-StageChecksumLines([string]$TargetDir) {
+    foreach ($file in Get-ChildItem -LiteralPath $TargetDir -Recurse -File | Sort-Object FullName) {
+        $relative = [System.IO.Path]::GetRelativePath($TargetDir, $file.FullName) -replace '\\', '/'
+        if ($relative -ceq 'SHA256SUMS.txt') { continue }
+        $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        '{0}  {1}' -f $hash, $relative
+    }
+}
+
+# ISCC packs $TargetDir as it is when it runs. It must still hold exactly what its SHA256SUMS.txt
+# lists - the files the zip was made from - or the installer would ship something no checksum
+# describes.
+function Assert-StageMatchesChecksums([string]$TargetDir) {
+    $manifest = Join-Path $TargetDir 'SHA256SUMS.txt'
+    Assert-File $manifest '发布目录缺少 SHA256SUMS.txt'
+    $listed = [string[]]@(Get-Content -LiteralPath $manifest -Encoding utf8 | Where-Object { $_ })
+    $current = [string[]]@(Get-StageChecksumLines $TargetDir)
+    $listedSet = [System.Collections.Generic.HashSet[string]]::new($listed, [StringComparer]::Ordinal)
+    $currentSet = [System.Collections.Generic.HashSet[string]]::new($current, [StringComparer]::Ordinal)
+    $differences = @($listed | Where-Object { -not $currentSet.Contains($_) } | ForEach-Object { "- $_" }) +
+        @($current | Where-Object { -not $listedSet.Contains($_) } | ForEach-Object { "+ $_" })
+    if ($differences.Count -gt 0) {
+        throw ("发布目录在生成 SHA256SUMS.txt 之后有改动，不能据此生成安装器（- 为清单所列，+ 为现状）：" +
+            [Environment]::NewLine + ($differences -join [Environment]::NewLine))
+    }
+}
+
 function Assert-RequiredContent([string]$TargetDir) {
     # What a GPL-3.0 distribution and a reproducible validation build must carry; a missing
     # entry is a licensing or traceability failure.
@@ -1490,11 +1519,7 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
         Assert-MultimediaLayout $StageDir
 
         Write-Head '生成校验和 / Generate checksums'
-        $hashLines = foreach ($file in Get-ChildItem -LiteralPath $StageDir -Recurse -File | Sort-Object FullName) {
-            $relative = [System.IO.Path]::GetRelativePath($StageDir, $file.FullName)
-            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            '{0}  {1}' -f $hash, ($relative -replace '\\', '/')
-        }
+        $hashLines = @(Get-StageChecksumLines $StageDir)
         $hashLines | Set-Content -LiteralPath $HashPath -Encoding utf8
 
         # Runs here, not with the forbidden-content check: SHA256SUMS.txt is one of the files it
@@ -1550,6 +1575,7 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
             # setup executable's own VERSIONINFO resource, which only holds numbers.
             $isccArgs = @('/Q', ("/DAppVersion={0}" -f $Version), ("/DAppVersionNumeric={0}" -f $VersionNumeric),
                 ("/DStageDir={0}" -f $StageDir), ("/DOutputDir={0}" -f $OutputRoot), $InstallerScript)
+            Assert-StageMatchesChecksums $StageDir
             Write-Host ("  ISCC {0}" -f ($isccArgs -join ' '))
             & $Iscc @isccArgs
             if ($LASTEXITCODE -ne 0) {

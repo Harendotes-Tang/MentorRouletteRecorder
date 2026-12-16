@@ -19,7 +19,9 @@ namespace MentorRecorder.Collector.Capture;
 ///
 /// <list type="bullet">
 ///   <item><description>a login step counts only connections first seen after the step before
-///   it was confirmed, so the tail of the character just left cannot be read as the new one;
+///   it was confirmed, so the connections the character just left still holds cannot be read as
+///   the new one. A connection that character opens after its own confirmation -- a zone change
+///   before logging out -- does count, and only the rules below keep it from naming the step;
 ///   </description></item>
 ///   <item><description>only the latest <see cref="FreshSamples"/> of those segments are looked
 ///   at, no older than <see cref="RecentMs"/>, and one actor must hold
@@ -29,7 +31,9 @@ namespace MentorRecorder.Collector.Capture;
 ///   confirmation, so a connection that has gone quiet names nobody.</description></item>
 /// </list>
 ///
-/// A step can be confirmed again; the latest reading of each step is the one judged.
+/// A step can be confirmed again; the latest reading of each step is the one judged. A checkpoint
+/// judges the segments written before its marker line, so those that arrived between the click and
+/// that line -- the queueing of both, normally milliseconds -- count as well.
 ///
 /// The probe also keeps, per interval between checkpoints, the last payload-prefix digest of
 /// every opcode about this client, and lists in the summary the opcodes whose digest was the same
@@ -229,13 +233,15 @@ public sealed partial class CaptureIdentityProbe
     /// <summary>
     /// The observation count a connection must have been first seen after to count for a step.
     /// A login step counts only connections opened since the step before it; the first step and
-    /// the optional ones, taken as the character already logged in, count every connection.
+    /// the optional ones, taken as the character already logged in, count every connection, those
+    /// past <see cref="MaxKnownConnections"/> included, which read as first seen at zero
+    /// (review 2026-12-16).
     /// </summary>
     private long EligibleSince(string marker) => marker switch
     {
         SecondMarker => Reading(FirstMarker)?.Observed ?? 0,
         AgainMarker => Reading(SecondMarker)?.Observed ?? Reading(FirstMarker)?.Observed ?? 0,
-        _ => 0,
+        _ => -1,
     };
 
     /// <summary>Counts one observed message and says when its connection was first seen.</summary>

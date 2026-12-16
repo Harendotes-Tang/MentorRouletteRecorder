@@ -1,4 +1,5 @@
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "TestCollectorGuard.h"
 #include "GameSelectionController.h"
 #include <QGuiApplication>
@@ -27,7 +28,7 @@ public:
             capture["ffxiv_process_id"] = payload["process_id"];
             capture["game_selection_required"] = false;
         }
-        reply->succeed(capture);
+        mrtest::answerUnmodelled(reply, type, capture);
         return reply;
     }
 };

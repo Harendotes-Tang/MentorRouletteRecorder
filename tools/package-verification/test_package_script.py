@@ -731,7 +731,8 @@ function Compress-Archive([string]$LiteralPath, [string]$DestinationPath, [strin
 function Expand-Archive {{ throw 'simulated unpack failure' }}
 
 # Invoke the production sequence as a child script so a native deploy failure can exit with its own code.
-$steps = Get-StatementRange '^Write-Host .*packaged_verified_profile_status' '^if \(-not \$NoInstaller\)'
+$steps = (Get-FunctionDefinitions @('Get-StageChecksumLines')) + "`n" +
+    (Get-StatementRange '^Write-Host .*packaged_verified_profile_status' '^if \(-not \$NoInstaller\)')
 $scriptFile = {ps_literal(self.directory / "archive-steps.ps1")}
 Set-Content -LiteralPath $scriptFile -Value $steps -Encoding utf8
 $refusal = $null
@@ -914,6 +915,42 @@ catch {{ $refusal = $_.Exception.Message }}
     checksum_left = Test-Path -LiteralPath ($installer + '.sha256')
 }} | ConvertTo-Json -Compress
 """)
+
+    def test_the_installer_is_built_only_from_the_stage_its_checksums_list(self):
+        # Review 2026-12-16 (section 4.4): ISCC packed the stage as it was when it ran, with no check
+        # that it still held what SHA256SUMS.txt, and the zip made from the same stage, list.
+        stage = self.directory / "stage"
+        (stage / "sub").mkdir(parents=True)
+        (stage / "a.txt").write_text("a", encoding="ascii")
+        (stage / "sub" / "b.txt").write_text("b", encoding="ascii")
+        outcome = self.run_package_statements(rf"""
+. ([scriptblock]::Create((Get-FunctionDefinitions @('Assert-File', 'Get-StageChecksumLines',
+    'Assert-StageMatchesChecksums'))))
+$StageDir = {ps_literal(stage)}
+Get-StageChecksumLines $StageDir | Set-Content -LiteralPath (Join-Path $StageDir 'SHA256SUMS.txt') -Encoding utf8
+$results = [ordered]@{{}}
+function Test-Stage([string]$Name) {{
+    try {{ Assert-StageMatchesChecksums $StageDir; $results[$Name] = '' }}
+    catch {{ $results[$Name] = $_.Exception.Message }}
+}}
+Test-Stage 'unchanged'
+Set-Content -LiteralPath (Join-Path $StageDir 'a.txt') -Value 'changed' -NoNewline
+Test-Stage 'changed'
+Set-Content -LiteralPath (Join-Path $StageDir 'a.txt') -Value 'a' -NoNewline
+Set-Content -LiteralPath (Join-Path $StageDir 'c.txt') -Value 'c'
+Test-Stage 'added'
+Remove-Item -LiteralPath (Join-Path $StageDir 'c.txt'), (Join-Path $StageDir 'sub/b.txt')
+Test-Stage 'removed'
+$results | ConvertTo-Json -Compress
+""")
+        self.assertEqual("", outcome["unchanged"])
+        self.assertIn("a.txt", outcome["changed"])
+        self.assertIn("c.txt", outcome["added"])
+        self.assertIn("sub/b.txt", outcome["removed"])
+        source = (REPO / "scripts" / "package.ps1").read_text(encoding="utf-8-sig")
+        installer = source[source.index("if (-not $NoInstaller) {"):]
+        self.assertLess(installer.index("Assert-StageMatchesChecksums $StageDir"), installer.index("& $Iscc @isccArgs"))
+        self.assertIn("$hashLines = @(Get-StageChecksumLines $StageDir)", source)
 
     def test_a_stale_same_version_installer_needs_force(self):
         # Without -Force nothing of an earlier run may be replaced - nor silently kept beside

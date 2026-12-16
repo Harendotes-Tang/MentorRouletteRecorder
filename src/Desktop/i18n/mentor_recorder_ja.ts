@@ -3657,6 +3657,11 @@ SHA256：%3</translation>
         <translation>現在監視している経路ではゲームの通信を受信していません。「キャプチャ診断」で「アダプターを再検出」を押し、ネットワーク経路を再検出してください。再開できない場合は、診断レポートを書き出してください。</translation>
     </message>
     <message>
+        <source>以管理员身份运行时，本软件要先读取并核对游戏程序，再把它复制到只有管理员可写的文件夹，但游戏程序或这份副本此刻无法读取（可能正在更新，或正被其他程序占用），因此没有开始读取游戏数据。请稍后重试。</source>
+        <comment>capture.oodle.elevated_executable_unreadable</comment>
+        <translation>管理者として実行している場合、このアプリはゲームプログラムを読み込んで照合してから、管理者だけが書き込めるフォルダーにコピーします。ゲームプログラムまたはそのコピーを今は読み込めない（更新中か、ほかのプログラムが使用している可能性があります）ため、ゲームデータの読み取りを開始していません。少し待ってから再試行してください。</translation>
+    </message>
+    <message>
         <source>未找到正在运行的 FINAL FANTASY XIV 客户端，抓包未启动。请先启动游戏后重试，停在标题画面即可，不用先登录。</source>
         <comment>capture.start.game_not_running</comment>
         <translation>実行中の FINAL FANTASY XIV クライアントが見つからないため、キャプチャを開始していません。先にゲームを起動してから再試行してください。タイトル画面のままでかまいません。先にログインする必要はありません。</translation>
@@ -10685,6 +10690,14 @@ SHA256：%3</translation>
         <source>全选当前页</source>
         <translation>このページをすべて選択</translation>
     </message>
+    <message>
+        <source>升序</source>
+        <translation>昇順</translation>
+    </message>
+    <message>
+        <source>降序</source>
+        <translation>降順</translation>
+    </message>
 </context>
 <context>
     <name>ImportCalibrationCodeDialog</name>
@@ -10862,6 +10875,10 @@ SHA256：%3</translation>
     <message>
         <source>可能重复，请核对</source>
         <translation>重複の可能性あり、確認してください</translation>
+    </message>
+    <message>
+        <source>这一条不能勾选：%1</source>
+        <translation>この記録はチェックできません：%1</translation>
     </message>
     <message>
         <source>需要修正</source>
@@ -16010,6 +16027,10 @@ SHA256：%3</translation>
         <translation>データフォルダーはまだありません：%1。バックグラウンドサービスの起動後に作成されます。</translation>
     </message>
     <message>
+        <source>没能打开 %1，请在文件资源管理器中自行打开。</source>
+        <translation>%1 を開けませんでした。エクスプローラーから手動で開いてください。</translation>
+    </message>
+    <message>
         <source>已打开 %1</source>
         <translation>%1 を開きました</translation>
     </message>
@@ -16795,6 +16816,10 @@ SHA256：%3</translation>
         <translation>JSON ファイル (*.json)</translation>
     </message>
     <message>
+        <source>截图「%1」：%2</source>
+        <translation>スクリーンショット「%1」：%2</translation>
+    </message>
+    <message>
         <source>后台服务尚未连接，这批记录还没有读取。连接恢复后请重新添加这批文件、截图或表格。</source>
         <translation>バックグラウンドサービスが未接続のため、このバッチの記録はまだ読み込んでいません。接続が回復したら、これらのファイル、スクリーンショット、表をもう一度追加してください。</translation>
     </message>
@@ -17076,10 +17101,6 @@ SHA256：%3</translation>
         <translation>選択した記録の一部が存在しません。選び直してください。</translation>
     </message>
     <message>
-        <source>保留期须为 0–36500 天，0 表示永不自动清理。</source>
-        <translation>保持期間は 0–36500 日で指定してください。0 は自動消去しないことを表します。</translation>
-    </message>
-    <message>
         <source>批量操作、原因或记录数量无效。</source>
         <translation>一括操作、理由、または記録の件数が無効です。</translation>
     </message>
@@ -17137,6 +17158,10 @@ SHA256：%3</translation>
     <message>
         <source>图片文件夹指向了其他位置，为避免误删，尚未清理。</source>
         <translation>画像フォルダーが別の場所を指しているため、誤削除を防ぐために消去していません。</translation>
+    </message>
+    <message>
+        <source>图片保存位置暂时无法访问，清理任务已保留，之后会重试。</source>
+        <translation>画像の保存先に今はアクセスできないため、消去の処理を残しました。後で再試行します。</translation>
     </message>
     <message>
         <source>图片保存位置不是文件夹，尚未清理。</source>

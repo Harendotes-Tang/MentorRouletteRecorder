@@ -207,7 +207,8 @@ private Q_SLOTS:
         call.reply->succeed(page);
         QVERIFY(!model.categoryLoadFailed());
         QHash<QString, QVariantMap> buckets;
-        for (const auto &entry : model.categoryBreakdown()) {
+        const QVariantList breakdown = model.categoryBreakdown();
+        for (const auto &entry : breakdown) {
             const auto bucket = entry.toMap();
             buckets.insert(bucket.value("key").toString(), bucket);
         }
@@ -292,8 +293,9 @@ private Q_SLOTS:
             QJsonArray items;
             for (int i = (page - 1) * 200; i < qMin(page * 200, 503); ++i) {
                 const bool uniform = i == 502;
+                const QString &mixedRegion = i == 501 ? tc : cn;
                 items.append(QJsonObject{{"content_id", i < 501 ? i + 1 : 1},
-                    {"region", uniform ? QStringLiteral("GLOBAL") : (i == 501 ? tc : cn)},
+                    {"region", uniform ? QStringLiteral("GLOBAL") : mixedRegion},
                     {"attempt_count", uniform ? 50000 : 2}, {"completed_count", uniform ? 50000 : 2},
                     {"duty_category", uniform ? QJsonValue(QStringLiteral("四人迷宫")) : QJsonValue::Null}});
             }
@@ -336,7 +338,8 @@ private Q_SLOTS:
         QCOMPARE(published.count(), 1);
         QVERIFY(!model.categoryLoadFailed());
         QHash<QString, int> counts;
-        for (const auto &bucket : model.categoryBreakdown()) {
+        const QVariantList breakdown = model.categoryBreakdown();
+        for (const auto &bucket : breakdown) {
             const auto row = bucket.toMap();
             counts.insert(row.value("key").toString(), row.value("completed_count").toInt());
         }

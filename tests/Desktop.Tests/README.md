@@ -39,6 +39,10 @@
 并用 `mr_desktop_suite_test` 登记 CTest 项。
 对桌面端程序本身截图的冒烟用例用 `mr_desktop_qml_test` 登记，它们由此统一获得 30 秒超时与 QML 告警检查；
 检查命令行拒绝参数的用例用 `mr_desktop_expect_exit` 登记。
+其余测试都在 offscreen 平台上运行；需要真实窗口（前台、焦点、托盘、截屏排除）的测试函数在那里会跳过，
+须另用 `mr_desktop_native_test(<程序> <套件> <函数>...)` 登记：每个函数一个 CTest 项
+`MentorRecorder<套件>Native_<函数>`，在 Qt 的 `windows` 平台上逐个（`RUN_SERIAL`）运行，并照常写 QtTest 日志。
+新登记的项还要加入 `scripts/test.ps1` 的 `$NoSkipCTests`：那里跳过任何一个函数都判为失败。
 
 ## 运行
 
@@ -52,7 +56,9 @@ build\tests\Desktop.Tests\MentorRecorderDesktopSettingsTests.exe Speech -v2   # 
 运行 `ctest` 前须把 Qt 与 MinGW 的 `bin` 目录加入 `PATH`。CTest 为每个测试设置一个不存在的 `MR_COLLECTOR_PATH` 和构建目录内的 `MR_DATA_DIR`；正式口味（`-DMR_DEV_BUILD=OFF`）的构建另把
 `QT_PLUGIN_PATH` 与 `QML_IMPORT_PATH` 指向 Qt SDK 的 `plugins`、`qml`，因为其可执行文件内嵌的 `qt.conf` 把 Qt 前缀固定在构建目录中，
 那里没有插件与 QML 模块（[`../../docs/build-and-package.md`](../../docs/build-and-package.md) §3.7）；多数套件还在套件入口（`MR_DESKTOP_TEST_SUITE` 的函数体）开头、构造任何对象之前调用 `support/TestCollectorGuard.h` 的守卫 `mrtest::disableCollectorLaunch()`，单独运行时同样生效。测试只使用隔离的数据目录与管道名，不会触碰用户自己的 Collector、数据库或服务租约。
-各套件共用这一个数据目录，且有用例断言重启退避与截图时序，因此 `scripts/test.ps1` 以 `--parallel 1` 逐个运行 CTest 项（CI 相同）；
+每个 CTest 项另有自己的 `MR_TEST_SETTINGS_SCOPE`：测试模式下 `desktop.ini` 位于 QStandardPaths 测试根目录中以它命名的子目录
+（`src/Desktop/cpp/AppSettings.cpp`），同时运行的测试不再读到彼此的设置（此前并行时 `QmlSpeech_*` 会互相改写所选语音）。
+各套件仍共用同一个数据目录，且有用例断言重启退避与截图时序，因此 `scripts/test.ps1` 以 `--parallel 1` 逐个运行 CTest 项（CI 相同）；
 手动运行 `ctest` 时不要加 `-j`。
 
 ## 约定

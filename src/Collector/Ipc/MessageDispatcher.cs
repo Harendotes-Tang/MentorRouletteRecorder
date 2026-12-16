@@ -91,9 +91,11 @@ public sealed class MessageDispatcher
     /// Message types answered off the connection's read loop, because they wait on something slower
     /// than the database: <c>SynthesizeSpeech</c> can wait for a queue slot and a network request, and
     /// <c>CheckUpdateNow</c> waits for the update check's one request. The connection keeps answering
-    /// other requests meanwhile and writes this answer when it is ready. <c>StartUpdateDownload</c> and
-    /// <c>CancelUpdateDownload</c> are not among them: they wait on nothing - the download runs on a
-    /// background task of its own - and answer at once like a status poll.
+    /// other requests meanwhile and writes this answer when it is ready. These two, and <c>DutyCommunity</c>,
+    /// leave the loop before anything that waits for the database - the speech settings, the stored update
+    /// check, a community list or change - not only at their first network request (review 2026-12-16 M4).
+    /// <c>StartUpdateDownload</c> and <c>CancelUpdateDownload</c> are not among them: they wait on nothing -
+    /// the download runs on a background task of its own - and answer at once like a status poll.
     /// CSV/JSON exports also run off this loop, with one active snapshot/encoding job at a time;
     /// waiting requests remain covered by the connection's deferred-response limit. The other
     /// requests that read or write whole files - the database backup with its integrity check of
@@ -258,11 +260,21 @@ public sealed class MessageDispatcher
         ArgumentNullException.ThrowIfNull(request);
         return request.MessageType switch
         {
+            // These two check their payload - and 立即检查 joins or claims the one check - here, in receive order, and
+            // leave the read loop before anything that waits for the database (review 2026-12-16 M4).
             "SynthesizeSpeech" => SpeechHandlers.SynthesizeAsync(
                 _host, new PayloadReader(request.Payload), cancellationToken),
             "CheckDatabaseIntegrity" => CheckDatabaseIntegrityAsync(request, cancellationToken),
             "CheckUpdateNow" => UpdateHandlers.CheckNowAsync(_host, new PayloadReader(request.Payload), cancellationToken),
-            "DutyCommunity" => CommunityHandlers.HandleAsync(_host, request, cancellationToken),
+            // Started on the thread pool, not called here: a community list or change reads and writes the database
+            // before any network request, and called here it would wait for a long hold of it on the read loop, with no
+            // short bound, while every status poll behind it on the connection stalls (review 2026-12-16 M4).
+            // So two of them on one connection no longer start in the order received, as their replies never came back
+            // in it (docs/architecture.md §3.3); intended (CR C4): a client that needs a change to be seen asks for the
+            // list once the change is answered - DutyCommunityDialog.qml lists from the change's reply - and a local
+            // edit carries the revision it was made from (CommunityWorkspace, local_conflict), so one that overtakes
+            // another is refused, not applied over it.
+            "DutyCommunity" => Task.Run(() => CommunityHandlers.HandleAsync(_host, request, cancellationToken)),
             "PreviewRunImport" or "CommitRunImport" => DispatchImportAsync(request, cancellationToken),
             "ExportCsv" or "ExportJson" => RunFileJobAsync(() => InvokeExport(
                 new PayloadReader(request.Payload), request.MessageType == "ExportCsv", cancellationToken), cancellationToken),

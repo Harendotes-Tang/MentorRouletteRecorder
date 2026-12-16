@@ -23,11 +23,17 @@ internal enum CaptureFailureCategory
     ValidationFault,
     Cleanup,
 
-    /// <summary>Elevated, the game executable is not one a shipped VERIFIED profile records (<see cref="ElevatedOodleGate"/>).</summary>
+    /// <summary>Elevated, the game executable is not one a shipped profile records (<see cref="ElevatedOodleGate"/>).</summary>
     ElevatedExecutableUnrecognised,
 
     /// <summary>Elevated, the protected folder the executable is copied into cannot be trusted (<see cref="ElevatedOodleArea"/>).</summary>
     ElevatedFolderUnsafe,
+
+    /// <summary>
+    /// Elevated, the game executable or its protected copy could not be read just now: held open for writing, or in use
+    /// by another elevated start (<see cref="ElevatedOodleGate.UnreadableExecutable"/>).
+    /// </summary>
+    ElevatedExecutableUnreadable,
 }
 
 /// <summary>Stage of the validation round when the failure first occurred.</summary>
@@ -55,6 +61,7 @@ internal sealed record CaptureValidationFailure(
         CaptureFailureCategory.NetworkDataUnavailable => CollectorTexts.CaptureValidationFailedNetworkData(),
         CaptureFailureCategory.ElevatedExecutableUnrecognised => CollectorTexts.CaptureOodleElevatedExecutableUnrecognised(),
         CaptureFailureCategory.ElevatedFolderUnsafe => CollectorTexts.CaptureOodleElevatedFolderUnsafe(),
+        CaptureFailureCategory.ElevatedExecutableUnreadable => CollectorTexts.CaptureOodleElevatedExecutableUnreadable(),
         _ => null,
     };
 

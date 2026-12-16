@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 import testsupport
@@ -94,7 +95,8 @@ class ConflictMarkTests(MarkTestCase):
         self.assertEqual({first: True, second: True}, self.flags())
         self.assertEqual({first: {"match": [second]}, second: {"match": [first]}}, self.disputes())
         files = repo_index.dump(self.state)
-        self.assertIn(b'"revoked":false,"conflicting":true}', files[repo_index.INDEX_FILE])
+        template = testsupport.payload()["template_sha256"][:12].encode("ascii")
+        self.assertIn(b'"revoked":false,"conflicting":true,"template_sha12":"' + template + b'"}', files[repo_index.INDEX_FILE])
         self.assertEqual(self.state, repo_index.parse(files[repo_index.INDEX_FILE], files[repo_index.LEDGER_FILE]))
         self.assertEqual((), repo_index.read_index(files[repo_index.INDEX_FILE]).skipped)
 
@@ -178,6 +180,22 @@ class ConflictMarkTests(MarkTestCase):
         self.assertEqual({first: True, second: True, third: True, fourth: True}, self.flags(region="GLOBAL"))
         self.assertEqual([third, fourth], [item["code_sha256"] for item in repo_index.select(self.state.entries, "GLOBAL", BUILD)])
 
+    def test_an_entry_published_before_template_sha12_existed_gains_it_from_its_code_file(self):
+        """Review 2026-12-16, M9: refresh_marks after a publication names every readable code's template."""
+        first, second, third = self.publish(1), self.publish(2, template_sha256="e" * 64), self.publish(3)
+        self.state = repo_index.revoke(self.state, third)
+        (self.root / repo_index.code_path("CN", BUILD, second)).unlink()
+        self.state = replace(self.state, entries=tuple(
+            {name: value for name, value in item.items() if name != repo_index.TEMPLATE_SHA12} for item in self.state.entries))
+        self.recompute()
+        shipped = testsupport.payload()["template_sha256"][:12]
+        # The revoked code and the code whose file is gone are left as they were: nothing says which template they had.
+        self.assertEqual({first: shipped, second: None, third: None},
+                         {item["code_sha256"]: item.get(repo_index.TEMPLATE_SHA12) for item in self.state.entries})
+        once = repo_index.dump(self.state)
+        self.recompute()
+        self.assertEqual(once, repo_index.dump(self.state))
+
     def test_the_section_18_6_name_still_recomputes_both_marks(self):
         self.assertIs(repo_index.update_marks, repo_index.update_conflicts)
 
@@ -201,7 +219,7 @@ class ShapePriorTests(MarkTestCase):
         # One submitter each and both conflicting: the prior decides, though the other was published first.
         self.assertEqual([same, other], [item["code_sha256"] for item in repo_index.select(self.state.entries, "CN", BUILD_B)])
         files = repo_index.dump(self.state)
-        self.assertIn(b'"revoked":false,"conflicting":true,"shape_prior":true}', files[repo_index.INDEX_FILE])
+        self.assertIn(b'"revoked":false,"conflicting":true,"shape_prior":true,"template_sha12":"', files[repo_index.INDEX_FILE])
         self.assertEqual(self.state, repo_index.parse(files[repo_index.INDEX_FILE], files[repo_index.LEDGER_FILE]))
 
     def test_only_the_latest_earlier_build_counts(self):

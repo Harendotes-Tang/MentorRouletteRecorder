@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Storage.Repositories;
 using MentorRecorder.Collector.Update;
@@ -732,9 +733,15 @@ public sealed class UpdateCheckServiceTests : IDisposable
         _settings.SetSetting(UpdateCheckService.LatestVersionSetting, "\"2.0.5\"");
         _settings.SetSetting(UpdateCheckService.LatestSourceSetting, "\"GIT_CODE\"");
         using var restarted = Service(transport);
-        await restarted.CheckNowAsync();
         Assert.Equal("2.0.5", restarted.Snapshot().LatestVersion);
         Assert.Equal(UpdateCheckClient.GitCodeInstallerUrl("2.0.5"), restarted.Snapshot().InstallerUrl);
+        Assert.Equal("2.0.1", restarted.Snapshot().SecurityVersion);
+
+        // Learned from the mirror, so GitHub's answer replaces it even though it is older (review 2026-12-16 M1); the
+        // security floor stays, now as GitHub states it.
+        await restarted.CheckNowAsync();
+        Assert.Equal("2.0.2", restarted.Snapshot().LatestVersion);
+        Assert.Equal(UpdateCheckClient.InstallerUrl("2.0.2"), restarted.Snapshot().InstallerUrl);
         Assert.Equal("2.0.1", restarted.Snapshot().SecurityVersion);
     }
 
@@ -884,6 +891,46 @@ public sealed class UpdateCheckServiceTests : IDisposable
         Assert.Equal("\"2.0.2\"", _settings.GetSetting(UpdateCheckService.LatestVersionSetting));
         Assert.Equal("2.0.2", service.Snapshot().LatestVersion);
         Assert.Equal("2.0.1", service.Snapshot().SecurityVersion);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16 (low): the daily background check whose result the database refuses to store is logged instead
+    /// of swallowed, and the service reports only what a restart reads back - neither the version it learned nor the
+    /// time of the attempt lives in memory alone. The attempt still counts: it is not repeated on every status poll.
+    /// </summary>
+    [Fact]
+    public async Task ACheckWhoseResultCannotBeStoredIsLoggedAndReportsOnlyWhatIsStored()
+    {
+        using var logs = new TempDirectory("UpdateCheckLog");
+        using var logger = new RotatingFileLogger(logs.Path, _clock);
+        var transport = new Transport();
+        using var service = new UpdateCheckService(
+            _settings, new UpdateCheckClient(transport.Send, TimeSpan.FromSeconds(5), _ => null), Local, _clock,
+            () => TimeSpan.Zero, () => logger);
+        using (var command = _database.Database.CreateCommand())
+        {
+            // Every write of the check's keys is refused, the way a damaged or full database refuses it.
+            command.CommandText =
+                "CREATE TRIGGER refuse_update_state_insert BEFORE INSERT ON application_settings WHEN NEW.key LIKE 'update.%' " +
+                "BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END;";
+            command.ExecuteNonQuery();
+        }
+
+        var snapshot = await ObserveAndSettleAsync(service);
+
+        Assert.Equal(1, transport.Calls);
+        Assert.Null(snapshot.LatestVersion);
+        Assert.Null(snapshot.LastCheckedAtUtc);
+        Assert.Null(snapshot.LastOutcome);
+        Assert.Contains(File.ReadAllLines(logger.CurrentPath),
+            line => line.Contains("\"event\":\"update_state_write_failed\"", StringComparison.Ordinal));
+
+        await ObserveAndSettleAsync(service);
+        Assert.Equal(1, transport.Calls);
+
+        using var restarted = Service(new Transport());
+        Assert.Equal(snapshot.LatestVersion, restarted.Snapshot().LatestVersion);
+        Assert.Equal(snapshot.LastCheckedAtUtc, restarted.Snapshot().LastCheckedAtUtc);
     }
 
     // ------------------------------------------------------------------------ test doubles

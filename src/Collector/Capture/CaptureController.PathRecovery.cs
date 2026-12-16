@@ -260,15 +260,17 @@ public sealed partial class CaptureController
         lock (_lifecycleGate)
         {
             if (_disposed || !run.Observes(DetectGame(force: true))) return;
+            // Read before the state gate: a database read (see FollowGameEnabled).
+            var following = FollowGameEnabled;
             if (TryExtendRunningPaths(run, source, generation, next, carrierIds, closedCarrierIds, carrierUnread,
-                    titleScreen)) return;
+                    titleScreen, following)) return;
             // Read before the state gate, like every pipeline callback (see CandidateStatus).
             var runUnderWay = SafeRunUnderWay();
             bool quietly;
             lock (_gate)
             {
                 if (_state != CaptureControllerState.Running || generation != _generation ||
-                    !ReferenceEquals(run, _run) || !FollowGameEnabled) return;
+                    !ReferenceEquals(run, _run) || !following) return;
                 now = ProcessUptimeMs;
                 if (GameMovedOntoClosedCarrier(run, carrierIds, closedCarrierIds, now))
                 {
@@ -425,9 +427,11 @@ public sealed partial class CaptureController
     /// <param name="closedCarriers">Those of them whose reader is closed.</param>
     /// <param name="carrierUnread">Every carrier's reader is closed.</param>
     /// <param name="titleScreen">The game holds no connection that can carry its own traffic.</param>
+    /// <param name="following">The follow setting, read before the state gate.</param>
     /// <returns>True when the session now plans the new paths and this inspection is done.</returns>
     private bool TryExtendRunningPaths(CaptureRun run, ICaptureSource? source, long generation, CapturePathPlan? next,
-        string[]? carriers, IReadOnlyCollection<string> closedCarriers, bool carrierUnread, bool titleScreen)
+        string[]? carriers, IReadOnlyCollection<string> closedCarriers, bool carrierUnread, bool titleScreen,
+        bool following)
     {
         CapturePathPlan running;
         IReadOnlyList<CaptureInterfaceBinding> added;
@@ -435,7 +439,7 @@ public sealed partial class CaptureController
         {
             var readsGame = run.IpcMessagesDecoded > 0;
             if (_state != CaptureControllerState.Running || generation != _generation || !ReferenceEquals(run, _run) ||
-                !FollowGameEnabled || source is null || next is null || (!readsGame && !titleScreen) || carrierUnread ||
+                !following || source is null || next is null || (!readsGame && !titleScreen) || carrierUnread ||
                 _pathReopenPending || _knownPathsUnavailable ||
                 run.PathPlan is not { Automatic: true } current || AddedPaths(current, next) is not { } extra) return false;
             // The closed-carrier watch keeps its own record of this inspection (re-review 2026-11-26, RA-1);

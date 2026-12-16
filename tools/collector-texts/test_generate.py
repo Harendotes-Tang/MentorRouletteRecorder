@@ -17,7 +17,9 @@ import io
 import os
 import re
 import sys
+import tempfile
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ElementTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -145,6 +147,22 @@ class RepositoryTests(unittest.TestCase):
         stale = [os.path.relpath(path, generate.REPO) for path in generate.stale_outputs(self.texts)]
 
         self.assertEqual([], stale, "run python tools/collector-texts/generate.py")
+
+    def test_a_failed_write_changes_neither_generated_file(self):
+        # Review 2026-12-16 (section 4.4): the two tables were written one after the other, so a
+        # failed second write left the Collector's table new and the Desktop's old.
+        with tempfile.TemporaryDirectory() as directory:
+            csharp = os.path.join(directory, "CollectorTexts.g.cs")
+            cpp = os.path.join(directory, "CollectorTextCatalog.g.cpp")
+            with open(csharp, "w", encoding="utf-8") as handle:
+                handle.write("old")
+            os.mkdir(cpp)  # a file cannot replace it
+            with mock.patch.object(generate, "CSHARP_PATH", csharp), \
+                    mock.patch.object(generate, "CPP_PATH", cpp), self.assertRaises(OSError):
+                generate.write_outputs(self.texts)
+            with open(csharp, encoding="utf-8") as handle:
+                self.assertEqual("old", handle.read())
+            self.assertEqual(sorted(["CollectorTexts.g.cs", "CollectorTextCatalog.g.cpp"]), sorted(os.listdir(directory)))
 
     def test_every_key_is_used_by_the_collector(self):
         used = set()

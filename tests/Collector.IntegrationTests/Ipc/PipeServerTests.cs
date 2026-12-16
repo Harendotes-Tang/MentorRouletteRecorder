@@ -370,7 +370,9 @@ public sealed class PipeServerTests
     {
         using var directory = new TempDirectory("IntegrationTests");
         using var host = ServerFixture.OpenHost(directory.Combine("drain.db"));
-        var server = new PipeServer(new MessageDispatcher(host), "MentorRecorder.test." + Guid.NewGuid().ToString("N") + ".v1");
+        var logged = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var server = new PipeServer(new MessageDispatcher(host), "MentorRecorder.test." + Guid.NewGuid().ToString("N") + ".v1",
+            log: (message, _) => logged.Enqueue(message));
         using var stopping = new CancellationTokenSource();
         var serving = server.RunAsync(stopping.Token);
         using var release = new ManualResetEventSlim();
@@ -404,8 +406,11 @@ public sealed class PipeServerTests
             await server.DisposeAsync();
             elapsed.Stop();
 
-            // One drain timeout (five seconds), not one per drain.
+            // One drain timeout (five seconds), not one per drain - and it did wait that timeout out for the stuck
+            // connection, rather than skipping the drain or giving it no time at all (review R4, M5).
             Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(8), "shutdown waited " + elapsed.Elapsed);
+            Assert.True(elapsed.Elapsed >= TimeSpan.FromSeconds(4.5), "shutdown did not wait for the stuck connection: " + elapsed.Elapsed);
+            Assert.Contains(logged, message => message.Contains("drain timeout", StringComparison.Ordinal));
         }
         finally
         {
@@ -752,10 +757,15 @@ public sealed class PipeServerTests
             var response = await client.SendAsync(
                 messageType, PayloadFor(messageType, fixture.DataDirectory));
 
-            // Either a result or an explicit contract error; never a silent drop or a hang.
+            // Either a result or an explicit contract error; never a silent drop or a hang. Not ERR_INTERNAL either:
+            // that is what a handler crashing on its default payload, or the connection going away, comes out as, so
+            // "some error code" alone proved nothing (review R4, M4).
             Assert.True(
                 response.Ok || !string.IsNullOrEmpty(response.ErrorCode),
                 messageType + " produced neither a payload nor an error code");
+            Assert.True(
+                response.Ok || response.ErrorCode != ErrorCodes.Internal,
+                messageType + " answered ERR_INTERNAL: " + response.ErrorMessage);
 
             // Every file the sweep writes stays in the fixture's folder, which is deleted with
             // it: neither %TEMP% nor the managed data root keeps anything from this test.

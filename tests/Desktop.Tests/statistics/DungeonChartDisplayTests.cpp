@@ -1,4 +1,5 @@
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "QmlComponentTestSupport.h"
 #include "TestCollectorGuard.h"
 #include "AppController.h"
@@ -57,7 +58,7 @@ public:
                                : static_cast<int>(items.size());
         const QJsonObject result{{"items", runs ? QJsonArray() : items}, {"distinct_count", items.size()},
             {"page_info", QJsonObject{{"page", 1}, {"page_size", 200}, {"total", total}}}};
-        QTimer::singleShot(0, reply, [reply, result] { reply->succeed(result); });
+        QTimer::singleShot(0, reply, [reply, result, type] { mrtest::answerUnmodelled(reply, type, result); });
         return reply;
     }
 private:
@@ -180,6 +181,63 @@ struct ChartScene {
         return QDir().mkpath(path) && window()->grabWindow().save(QDir(path).filePath(name));
     }
 };
+
+/// The text of the item named \a name in \a chart.
+QString chartText(QQuickItem *chart, const char *name)
+{
+    auto *found = findVisualItem(chart, QString::fromLatin1(name));
+    return found ? found->property("text").toString() : QStringLiteral("<missing>");
+}
+
+QPoint sceneCentre(QQuickItem *control)
+{
+    return control->mapToScene(QPointF(control->width() / 2, control->height() / 2)).toPoint();
+}
+
+/// The second ring of ringPicksOutOneItemAndOpensItsRuns, on the statistics page.
+void checkRingSegmentsOpenTheirRuns(ChartScene &scene, QQuickItem *special)
+{
+    // On the ring itself: 主线副本 is the first 60 %, so 3 o'clock is inside it.
+    // It is a list of duties, and that list is what the click opens.
+    scene.controller.navigate(0);
+    auto *ring = findVisualItem(special, QStringLiteral("shareDonutRing"));
+    QVERIFY(ring);
+    const QPoint threeOClock = ring->mapToScene(QPointF((ring->width() / 2) + 65, ring->height() / 2)).toPoint();
+    QTest::mouseMove(scene.window(), threeOClock);
+    QTRY_COMPARE(special->property("highlightedKey").toString(), QStringLiteral("main-scenario"));
+    QCOMPARE(chartText(special, "shareDonutNumber"), QStringLiteral("60"));
+    QCOMPARE(chartText(special, "shareDonutShare"), QStringLiteral("60.0%"));
+    // The hole in the middle belongs to no segment.
+    QTest::mouseMove(scene.window(), sceneCentre(ring));
+    QTRY_COMPARE(special->property("highlightedKey").toString(), QString());
+    QTest::mouseClick(scene.window(), Qt::LeftButton, Qt::NoModifier, sceneCentre(ring));
+    QCOMPARE(scene.controller.currentPage(), 0);
+    QTest::mouseClick(scene.window(), Qt::LeftButton, Qt::NoModifier, threeOClock);
+    QTRY_COMPARE(scene.controller.currentPage(), 1);
+    const QVariantMap filter = scene.controller.historyFilter();
+    QCOMPARE(filter.value(QStringLiteral("content_id")).toList().size(), 1);
+    QCOMPARE(filter.value(QStringLiteral("content_id")).toList().constFirst().toInt(), 15);
+    QCOMPARE(filter.value(QStringLiteral("result")).toList(), QVariantList{QStringLiteral("COMPLETED")});
+    QVERIFY(!filter.contains(QStringLiteral("duty_category")));
+
+    // 其他副本 is "neither of the two", which no filter says: it is picked
+    // out like any item, never faded by another, and a click stays here.
+    scene.controller.navigate(0);
+    scene.controller.resetHistoryFilter();
+    auto *other = findVisualItem(special, QStringLiteral("shareDonutRow2"));
+    QVERIFY(other);
+    QCOMPARE(chartText(special, "shareDonutLabel2"), QString::fromUtf8("其他副本"));
+    QTest::mouseMove(scene.window(), sceneCentre(other));
+    QTRY_COMPARE(special->property("highlightedKey").toString(), QStringLiteral("other"));
+    QTRY_COMPARE(findVisualItem(special, QStringLiteral("shareDonutSegment0"))->opacity(), 0.28);
+    QTest::mouseClick(scene.window(), Qt::LeftButton, Qt::NoModifier, sceneCentre(other));
+    QTest::mouseMove(scene.window(), sceneCentre(findVisualItem(special, QStringLiteral("shareDonutRow0"))));
+    QTRY_COMPARE(special->property("highlightedKey").toString(), QStringLiteral("main-scenario"));
+    QTRY_COMPARE(findVisualItem(special, QStringLiteral("shareDonutSegment1"))->opacity(), 0.28);
+    QCOMPARE(findVisualItem(special, QStringLiteral("shareDonutSegment2"))->opacity(), 1.0);
+    QCOMPARE(scene.controller.currentPage(), 0);
+    QVERIFY(!scene.controller.historyFilter().contains(QStringLiteral("result")));
+}
 
 class DungeonChartDisplayTests final : public QObject
 {
@@ -556,24 +614,17 @@ private slots:
         auto *types = scene.find(QStringLiteral("dungeonCategoryPie"));
         auto *special = scene.find(QStringLiteral("dungeonSpecialPie"));
         QVERIFY(types && special);
-        const auto text = [](QQuickItem *chart, const char *name) {
-            auto *found = findVisualItem(chart, QString::fromLatin1(name));
-            return found ? found->property("text").toString() : QStringLiteral("<missing>");
-        };
-        const auto centre = [](QQuickItem *control) {
-            return control->mapToScene(QPointF(control->width() / 2, control->height() / 2)).toPoint();
-        };
         const QString guildhests = QString::fromUtf8("行会令");
 
         // 四人迷宫 70 and 行会令 30 of 100; the four types nobody cleared share a row.
-        QTRY_COMPARE(text(types, "shareDonutLabel0"), QString::fromUtf8("四人迷宫"));
-        QCOMPARE(text(types, "shareDonutCount0"), QString::fromUtf8("70 次"));
-        QCOMPARE(text(types, "shareDonutShare0"), QStringLiteral("70.0%"));
-        QCOMPARE(text(types, "shareDonutLabel1"), guildhests);
+        QTRY_COMPARE(chartText(types, "shareDonutLabel0"), QString::fromUtf8("四人迷宫"));
+        QCOMPARE(chartText(types, "shareDonutCount0"), QString::fromUtf8("70 次"));
+        QCOMPARE(chartText(types, "shareDonutShare0"), QStringLiteral("70.0%"));
+        QCOMPARE(chartText(types, "shareDonutLabel1"), guildhests);
         QVERIFY(!findVisualItem(types, QStringLiteral("shareDonutRow2")));
-        QCOMPARE(text(types, "shareDonutZeroLabel"), QString::fromUtf8("讨伐歼灭战 · 极神 · 大型任务 · 团队任务"));
-        QCOMPARE(text(types, "shareDonutNumber"), QStringLiteral("100"));
-        QCOMPARE(text(types, "shareDonutCaption"), QString::fromUtf8("通关次数"));
+        QCOMPARE(chartText(types, "shareDonutZeroLabel"), QString::fromUtf8("讨伐歼灭战 · 极神 · 大型任务 · 团队任务"));
+        QCOMPARE(chartText(types, "shareDonutNumber"), QStringLiteral("100"));
+        QCOMPARE(chartText(types, "shareDonutCaption"), QString::fromUtf8("通关次数"));
         QVERIFY(!findVisualItem(types, QStringLiteral("shareDonutShare"))->isVisible());
         QVERIFY(findVisualItem(types, QStringLiteral("compositionHint"))->isVisible());
         QVERIFY(!findVisualItem(types, QStringLiteral("shareDonutTrack"))->isVisible());
@@ -582,16 +633,16 @@ private slots:
         auto *first = findVisualItem(types, QStringLiteral("shareDonutSegment0"));
         auto *second = findVisualItem(types, QStringLiteral("shareDonutSegment1"));
         QVERIFY(first && second);
-        QTest::mouseMove(scene.window(), centre(findVisualItem(types, QStringLiteral("shareDonutRow1"))));
+        QTest::mouseMove(scene.window(), sceneCentre(findVisualItem(types, QStringLiteral("shareDonutRow1"))));
         QTRY_COMPARE(types->property("highlightedKey").toString(), QString::fromUtf8("category:行会令"));
-        QCOMPARE(text(types, "shareDonutNumber"), QStringLiteral("30"));
+        QCOMPARE(chartText(types, "shareDonutNumber"), QStringLiteral("30"));
         // The figure is the rolling one (ControlMotionTests covers its roll); this
         // scene reduces motion, so here it is simply there.
         const QVariant rolling = findVisualItem(types, QStringLiteral("shareDonutNumber"))->property("rolling");
         QVERIFY(rolling.isValid() && !rolling.toBool());
-        QCOMPARE(text(types, "shareDonutCaption"), guildhests);
+        QCOMPARE(chartText(types, "shareDonutCaption"), guildhests);
         QVERIFY(findVisualItem(types, QStringLiteral("shareDonutShare"))->isVisible());
-        QCOMPARE(text(types, "shareDonutShare"), QStringLiteral("30.0%"));
+        QCOMPARE(chartText(types, "shareDonutShare"), QStringLiteral("30.0%"));
         QTRY_COMPARE(first->opacity(), 0.28);
         QCOMPARE(second->opacity(), 1.0);
         QTRY_COMPARE(second->property("strokeWidth").toDouble(), 23.0);
@@ -600,7 +651,7 @@ private slots:
         QVERIFY(scene.capture(QStringLiteral("ring-row-hover.png")));
         QTest::mouseMove(scene.window(), QPoint(2, 2));
         QTRY_COMPARE(types->property("highlightedKey").toString(), QString());
-        QCOMPARE(text(types, "shareDonutNumber"), QStringLiteral("100"));
+        QCOMPARE(chartText(types, "shareDonutNumber"), QStringLiteral("100"));
         QTRY_COMPARE(first->opacity(), 1.0);
 
         // Keyboard focus does the same, Tab moves on, and Enter opens the runs:
@@ -610,7 +661,7 @@ private slots:
         QTRY_VERIFY(findVisualItem(types, QStringLiteral("shareDonutRow0")));
         findVisualItem(types, QStringLiteral("shareDonutRow0"))->forceActiveFocus(Qt::TabFocusReason);
         QTRY_COMPARE(types->property("highlightedKey").toString(), QString::fromUtf8("category:四人迷宫"));
-        QCOMPARE(text(types, "shareDonutNumber"), QStringLiteral("70"));
+        QCOMPARE(chartText(types, "shareDonutNumber"), QStringLiteral("70"));
         QTest::keyClick(scene.window(), Qt::Key_Tab);
         QTRY_COMPARE(types->property("highlightedKey").toString(), QString::fromUtf8("category:行会令"));
         QVERIFY(scene.capture(QStringLiteral("ring-keyboard-focus.png")));
@@ -623,46 +674,9 @@ private slots:
         QCOMPARE(filter.value(QStringLiteral("region")).toString(), QStringLiteral("CN"));
         QVERIFY(!filter.contains(QStringLiteral("content_id")));
 
-        // On the ring itself: 主线副本 is the first 60 %, so 3 o'clock is inside it.
-        // It is a list of duties, and that list is what the click opens.
-        scene.controller.navigate(0);
-        auto *ring = findVisualItem(special, QStringLiteral("shareDonutRing"));
-        QVERIFY(ring);
-        const QPoint threeOClock = ring->mapToScene(QPointF((ring->width() / 2) + 65, ring->height() / 2)).toPoint();
-        QTest::mouseMove(scene.window(), threeOClock);
-        QTRY_COMPARE(special->property("highlightedKey").toString(), QStringLiteral("main-scenario"));
-        QCOMPARE(text(special, "shareDonutNumber"), QStringLiteral("60"));
-        QCOMPARE(text(special, "shareDonutShare"), QStringLiteral("60.0%"));
-        // The hole in the middle belongs to no segment.
-        QTest::mouseMove(scene.window(), centre(ring));
-        QTRY_COMPARE(special->property("highlightedKey").toString(), QString());
-        QTest::mouseClick(scene.window(), Qt::LeftButton, Qt::NoModifier, centre(ring));
-        QCOMPARE(scene.controller.currentPage(), 0);
-        QTest::mouseClick(scene.window(), Qt::LeftButton, Qt::NoModifier, threeOClock);
-        QTRY_COMPARE(scene.controller.currentPage(), 1);
-        filter = scene.controller.historyFilter();
-        QCOMPARE(filter.value(QStringLiteral("content_id")).toList().size(), 1);
-        QCOMPARE(filter.value(QStringLiteral("content_id")).toList().constFirst().toInt(), 15);
-        QCOMPARE(filter.value(QStringLiteral("result")).toList(), QVariantList{QStringLiteral("COMPLETED")});
-        QVERIFY(!filter.contains(QStringLiteral("duty_category")));
-
-        // 其他副本 is "neither of the two", which no filter says: it is picked
-        // out like any item, never faded by another, and a click stays here.
-        scene.controller.navigate(0);
-        scene.controller.resetHistoryFilter();
-        auto *other = findVisualItem(special, QStringLiteral("shareDonutRow2"));
-        QVERIFY(other);
-        QCOMPARE(text(special, "shareDonutLabel2"), QString::fromUtf8("其他副本"));
-        QTest::mouseMove(scene.window(), centre(other));
-        QTRY_COMPARE(special->property("highlightedKey").toString(), QStringLiteral("other"));
-        QTRY_COMPARE(findVisualItem(special, QStringLiteral("shareDonutSegment0"))->opacity(), 0.28);
-        QTest::mouseClick(scene.window(), Qt::LeftButton, Qt::NoModifier, centre(other));
-        QTest::mouseMove(scene.window(), centre(findVisualItem(special, QStringLiteral("shareDonutRow0"))));
-        QTRY_COMPARE(special->property("highlightedKey").toString(), QStringLiteral("main-scenario"));
-        QTRY_COMPARE(findVisualItem(special, QStringLiteral("shareDonutSegment1"))->opacity(), 0.28);
-        QCOMPARE(findVisualItem(special, QStringLiteral("shareDonutSegment2"))->opacity(), 1.0);
-        QCOMPARE(scene.controller.currentPage(), 0);
-        QVERIFY(!scene.controller.historyFilter().contains(QStringLiteral("result")));
+        checkRingSegmentsOpenTheirRuns(scene, special);
+        if (QTest::currentTestFailed())
+            return;
         QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
     }
     void controlsRemainReachableAndLabelsFollowLanguage_data()

@@ -27,6 +27,8 @@ ColumnLayout {
 
     readonly property int count: rows ? rows.length : 0
     readonly property real pixelRatio: Screen.devicePixelRatio || 1
+    /// The screen the strip is on, for the viewer of a narrow window.
+    readonly property rect screenRect: Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
 
     spacing: 6
 
@@ -193,17 +195,29 @@ ColumnLayout {
 
             function show(value) {
                 row = value
+                if (!roomy && parent) {
+                    // Centred on the screen; Qt then keeps a popup window inside its work area.
+                    const origin = parent.mapToGlobal(0, 0)
+                    x = strip.screenRect.x + (strip.screenRect.width - width) / 2 - origin.x
+                    y = strip.screenRect.y + (strip.screenRect.height - height) / 2 - origin.y
+                }
                 open()
             }
 
             parent: Overlay.overlay
-            anchors.centerIn: parent
+            anchors.centerIn: roomy ? parent : null
             modal: true
             focus: true
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
             padding: 12
-            width: Math.min(parent ? parent.width - 48 : 800, 1100)
-            height: Math.min(parent ? parent.height - 48 : 700, 820)
+            // In a window too narrow to show a screenshot (the 320 px result popup: at most
+            // 272 px), the viewer is a window of its own, sized by the screen (review 2026-12-16).
+            readonly property bool roomy: !parent || parent.width >= 400
+            popupType: roomy ? Popup.Item : Popup.Window
+            width: roomy ? Math.min(parent ? parent.width - 48 : 800, 1100)
+                         : Math.min(strip.screenRect.width - 96, 1100)
+            height: roomy ? Math.min(parent ? parent.height - 48 : 700, 820)
+                          : Math.min(strip.screenRect.height - 96, 820)
             Overlay.modal: Rectangle { color: Theme.modalScrim(viewer.palette.shadow) }
             background: DialogFrame { opaque: true }
             // UI Moments card 08: the kit's own growth from 0.95 and shrinking exit.

@@ -492,7 +492,7 @@ ColumnLayout {
                     leftPadding: 9
                     rightPadding: 9
                     Keys.priority: Keys.BeforeItem
-                    Keys.onPressed: function(event) { popup.dialog.handleNotePaste(event) }
+                    Keys.onPressed: function(event) { popup.dialog.handleNotePaste(event, noteArea) }
                     // Every face reads the same non-visual edit session. A face
                     // can be recreated without another TextArea holding its note.
                     text: popup.dialog.noteText

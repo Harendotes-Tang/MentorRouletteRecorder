@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "TestCollectorGuard.h"
 #include "AppController.h"
 #include "AppSettings.h"
@@ -78,7 +79,7 @@ public:
                              settingsDirectory().filePath(QStringLiteral("fixture.sqlite"))}});
             return reply;
         }
-        QTimer::singleShot(0, reply, [reply] { reply->succeed({}); });
+        QTimer::singleShot(0, reply, [reply, messageType] { mrtest::answerUnmodelled(reply, messageType); });
         return reply;
     }
 
@@ -112,7 +113,7 @@ public:
                               {QStringLiteral("page_size"), payload.value(QStringLiteral("page_size")).toInt(200)},
                               {QStringLiteral("total"), items.size()}}}};
             }
-            QTimer::singleShot(0, reply, [reply, answer] { reply->succeed(answer); });
+            QTimer::singleShot(0, reply, [reply, answer, type] { mrtest::answerUnmodelled(reply, type, answer); });
         }
         return reply;
     }
@@ -483,9 +484,10 @@ void ReflectionTests::appController_promptsOncePerCompletedRun()
     backend.emitStateChanged(QStringLiteral("COMPLETED"));
     QCOMPARE(prompts.count(), 1);
 
-    // The dashboard's 补录 target is a stored run, never the live one.
-    QVERIFY(run.value(QStringLiteral("run_id")).toString()
-            != nextPendingRun(backend).value(QStringLiteral("run_id")).toString());
+    // The Collector stores the finished run before it says so (LiveEventBus.PublishRunFinished),
+    // so the dashboard's 补录 target is that stored run, the newest one still unwritten.
+    QCOMPARE(nextPendingRun(backend).value(QStringLiteral("run_id")).toString(),
+             run.value(QStringLiteral("run_id")).toString());
 }
 
 void ReflectionTests::appController_staysSilentWhenDisabledOrAlreadyWritten()

@@ -141,8 +141,20 @@ Rectangle {
 
                 Behavior on visualScale { enabled: option.feedbackVisible && Theme.motion; SmoothedAnimation { id: pressMotion; velocity: -1; duration: option.feedbackVisible ? Theme.motionMedium : 0; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
 
-                // The plate is root's selectionPlate, shared by all options.
-                background: Item {}
+                // The plate is root's selectionPlate, shared by all options. The option draws only
+                // its keyboard ring: Space and the arrows change the theme or the language, so the
+                // focused option must show (review 2026-12-16).
+                background: Rectangle {
+                    objectName: "segmentFocusRing"
+                    color: "transparent"
+                    radius: Theme.radiusS
+                    border.width: 2
+                    border.color: Theme.eorzea ? Theme.gold2 : Theme.accent
+                    visible: option.visualFocus
+                }
+                Accessible.role: Accessible.RadioButton
+                Accessible.checkable: true
+                Accessible.checked: option.current
 
                 // Share of this option under the gliding plate (0-1).
                 readonly property real covered: selectionPlate.cover(optionRow.x + option.x, option.width)

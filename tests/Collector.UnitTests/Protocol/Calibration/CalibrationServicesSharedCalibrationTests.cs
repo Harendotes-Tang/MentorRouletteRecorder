@@ -27,7 +27,7 @@ public sealed class CalibrationServicesSharedCalibrationTests : IDisposable
     {
         var services = Bare();
 
-        var fetch = services.FetchSharedCalibration(Region.Cn, Build, CancellationToken.None);
+        var fetch = services.FetchSharedCalibration(Region.Cn, Build, null, CancellationToken.None);
 
         Assert.True(fetch.IsCompletedSuccessfully);
         var result = await fetch;
@@ -58,19 +58,20 @@ public sealed class CalibrationServicesSharedCalibrationTests : IDisposable
     [Fact]
     public async Task WithSharedCalibrationUsesTheGivenFetchAndStore()
     {
-        var asked = new List<(Region Region, string Build)>();
+        var asked = new List<(Region Region, string Build, string? Template)>();
         var store = new SharedCalibrationStore(_root.Path);
 
         var services = Bare().WithSharedCalibration(
-            (region, build, _) =>
+            (region, build, template, _) =>
             {
-                asked.Add((region, build));
+                asked.Add((region, build, template));
                 return Task.FromResult(SharedCalibrationFetchResult.Disabled with { Status = SharedFetchStatus.NoneForBuild });
             },
             store);
 
-        Assert.Equal(SharedFetchStatus.NoneForBuild, (await services.FetchSharedCalibration(Region.Cn, Build, CancellationToken.None)).Status);
-        Assert.Equal(new[] { (Region.Cn, Build) }, asked);
+        var template = new string('f', 64);
+        Assert.Equal(SharedFetchStatus.NoneForBuild, (await services.FetchSharedCalibration(Region.Cn, Build, template, CancellationToken.None)).Status);
+        Assert.Equal(new[] { (Region.Cn, Build, (string?)template) }, asked);
         Assert.Same(store, services.SharedCalibrations);
     }
 

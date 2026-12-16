@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QObject>
 #include <QPointer>
+#include <QProcessEnvironment>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QThreadPool>
@@ -51,6 +52,15 @@ public:
     static QString enginePath(const QString &applicationDirectory);
     static QString modelsPath(const QString &applicationDirectory);
     static QString dependencyError(const QString &applicationDirectory);
+    /// The worker's environment, built from \a parent: SystemRoot, SystemDrive, windir, TEMP and
+    /// TMP as they are, PATH set to the system directory, the thread caps, and the variables
+    /// named in \a alsoInherited (tests only) as they are. Nothing else of the user's environment
+    /// reaches the worker (docs/privacy-boundary.md section 5.3).
+    static QProcessEnvironment workerEnvironment(const QProcessEnvironment &parent,
+                                                 const QStringList &alsoInherited = {});
+    /// For test executables that stand in for the worker: the variables they need besides the
+    /// allow-list (their Qt runtime on PATH, their MR_TEST_* switches). Process-wide.
+    static void setInheritedEnvironmentForTesting(const QStringList &names);
 
 Q_SIGNALS:
     void changed();

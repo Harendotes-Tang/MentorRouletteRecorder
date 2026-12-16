@@ -444,8 +444,12 @@ MotionDialog {
 
     // Both text editors claim only the same image-paste shortcut; ordinary
     // text and unrelated keys must continue to their native TextArea handler.
-    function handleNotePaste(event) {
-        if (event.matches(StandardKey.Paste) && imageStore && imageStore.clipboardHasImage && !busy) {
+    // Words on the clipboard go into \a editor even when a picture comes with
+    // them (cells copied from a spreadsheet): the image is pasted only alone
+    // (review 2026-12-16).
+    function handleNotePaste(event, editor) {
+        if (event.matches(StandardKey.Paste) && imageStore && imageStore.clipboardHasImage && !busy
+                && !(editor && editor.canPaste)) {
             pasteNoteImage()
             event.accepted = true
         } else {
@@ -617,6 +621,18 @@ MotionDialog {
             Runtime.app.reflectionPromptShown(run.run_id)
     }
 
+    // The automatic 本次导随结果 question (Main.offerReminder). Like openForPrompt it
+    // marks the opening as automatic before the editor shows, so acknowledge() tells
+    // the controller the question is on screen. openForResult alone - a 结果待确认
+    // opened from 待处理 - is the player's own: reported as the automatic question, it
+    // held every later popup back while its editor stayed open (review 2026-12-16 M17).
+    function openForResultPrompt(run) {
+        if (!run || !run.run_id || dialog.busy || dialog.editingActive)
+            return
+        dialog.automaticKind = "result"
+        openForResult(run)
+    }
+
     // The duty just ended and nothing observed whether it was cleared. The
     // controller re-offers a question the dialog could not show, so the same run
     // can arrive twice: text already typed for it must survive, and only a
@@ -646,7 +662,6 @@ MotionDialog {
         dialog.resultFlow = true
         dialog.pendingSwitchId = ""
         dialog.restoreDraft(run)
-        dialog.automaticKind = "result"
         dialog.showEditor()
         // Acknowledge only once the window is up: until this call the run is not
         // recorded as asked, so a dialog that never opened stays re-offerable.

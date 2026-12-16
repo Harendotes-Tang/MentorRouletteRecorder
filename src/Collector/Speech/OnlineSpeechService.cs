@@ -2,6 +2,7 @@ using MentorRecorder.Collector.Contracts.Errors;
 using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain.Time;
+using MentorRecorder.Collector.Storage;
 using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.Speech;
@@ -109,8 +110,12 @@ public sealed class OnlineSpeechService : IDisposable
     private readonly SemaphoreSlim _slot = new(1, 1);
     private readonly CancellationTokenSource _stopping = new();
     private readonly object _gate = new();
-    // Settings and the separately stored key form one update. Never hold this across network I/O.
-    private readonly object _settingsGate = new();
+
+    // Settings and the separately stored key form one update; the database's own gate keeps it whole (Read). A lock of
+    // this service taken before it would make a thread wait for the database while holding that lock, and a settings
+    // read on a pipe's read loop wait behind it past its short bound (SqliteDatabase.BoundGateWaits; review
+    // 2026-12-16 M4). Never hold it across network I/O.
+    private readonly SqliteDatabase _database;
     private int _admitted;
     private DateTimeOffset? _lastRequestAtUtc;
     private string? _lastOutcome;
@@ -136,6 +141,7 @@ public sealed class OnlineSpeechService : IDisposable
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(client);
         _settings = settings;
+        _database = settings.Database;
         _keys = keys;
         _cache = cache;
         _client = client;
@@ -150,13 +156,8 @@ public sealed class OnlineSpeechService : IDisposable
     public SpeechKeyStore Keys => _keys;
 
     /// <summary>The settings in force, without the key.</summary>
-    public SpeechSettingsView GetSettings()
-    {
-        lock (_settingsGate)
-        {
-            return View(SpeechSettingsStore.Read(_settings), SpeechSettingsStore.ReadKeyRevision(_settings));
-        }
-    }
+    public SpeechSettingsView GetSettings() =>
+        _database.Read(_ => View(SpeechSettingsStore.Read(_settings), SpeechSettingsStore.ReadKeyRevision(_settings)));
 
     /// <summary>
     /// Applies an update. Everything is validated first. A new key is encrypted for the target the
@@ -167,10 +168,7 @@ public sealed class OnlineSpeechService : IDisposable
     public SpeechSettingsView UpdateSettings(SpeechSettingsUpdate update)
     {
         ArgumentNullException.ThrowIfNull(update);
-        lock (_settingsGate)
-        {
-            return UpdateSettingsCore(update);
-        }
+        return _database.Read(_ => UpdateSettingsCore(update));
     }
 
     private SpeechSettingsView UpdateSettingsCore(SpeechSettingsUpdate update)
@@ -330,11 +328,7 @@ public sealed class OnlineSpeechService : IDisposable
 
                 // The key is read at the last moment and only for the binding in force, so a
                 // settings change while this sentence waited cannot send a key somewhere else.
-                string? key;
-                lock (_settingsGate)
-                {
-                    key = _keys.ReadSelected(binding, SpeechSettingsStore.ReadKeyRevision(_settings));
-                }
+                var key = _database.Read(_ => _keys.ReadSelected(binding, SpeechSettingsStore.ReadKeyRevision(_settings)));
                 var result = await _client
                     .SynthesizeAsync(config, key, request.Text, request.RatePercent, linked.Token)
                     .ConfigureAwait(false);

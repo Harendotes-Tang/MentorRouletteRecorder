@@ -27,6 +27,54 @@ class CommunityPublishTests(unittest.TestCase):
                     user={"id": user, "type": "User", "login": "player-name"}, labels=labels or [],
                     body=classification.MARKER + "\n\n```json\n" + json.dumps(envelope) + "\n```")
 
+    def test_a_git_or_gh_call_ends_in_time_and_a_hung_one_fails_like_a_failed_one(self):
+        # Review 2026-12-16 (section 4.4): gh and git push ran without a timeout, so one hung call used
+        # up the whole job and left every other Issue of the sweep unprocessed.
+        seen = []
+
+        def hung(args, **options):
+            seen.append(options.get("timeout"))
+            raise subprocess.TimeoutExpired(args, options.get("timeout"))
+
+        with patch.object(publisher.subprocess, "run", hung):
+            with self.assertRaises(subprocess.CalledProcessError):
+                publisher.api("fixture", "issues/1")
+            # Review 2026-12-16, CR Q1: a call made with check=False reads its result, and a hung one now
+            # returns one - exit code 124 - so the caller's own failure handling runs. It used to raise.
+            with self.assertRaisesRegex(RuntimeError, "GitHub did not report the like counts"):
+                publisher.thumbs_up(["IC_kwDOA"])
+        self.assertEqual([publisher.COMMAND_TIMEOUT_SECONDS] * 2, seen)
+        source = Path(publisher.__file__).read_text(encoding="utf-8")
+        # Every git and gh call goes through run_command, the one place that sets the timeout.
+        self.assertEqual(1, source.count("subprocess.run("))
+        self.assertNotIn("subprocess.check_output(", source)
+
+    def test_a_hung_call_made_without_check_returns_a_failed_result_with_what_it_printed(self):
+        # Review 2026-12-16, CR Q1. The callers that pass check=False look at the return code: a push
+        # that hangs is retried like a refused push in process(), and moderate() and record_removal()
+        # report "not pushed" instead of ending the job with a traceback.
+        def hung(args, **options):
+            raise subprocess.TimeoutExpired(args, options.get("timeout"), output=b"partial", stderr=b"waiting")
+
+        with patch.object(publisher.subprocess, "run", hung):
+            result = publisher.run_command(("git", "push", "origin", "HEAD:main"), check=False,
+                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(publisher.TIMEOUT_EXIT_CODE, result.returncode)
+            self.assertEqual(124, publisher.TIMEOUT_EXIT_CODE)
+            self.assertEqual((b"partial", b"waiting"), (result.stdout, result.stderr))
+            self.assertEqual(("git", "push", "origin", "HEAD:main"), result.args)
+            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                publisher.run_command(("git", "push", "origin", "HEAD:main"), check=True)
+            self.assertEqual(publisher.TIMEOUT_EXIT_CODE, raised.exception.returncode)
+
+        entries = {self.identifier: {"type": "macro"}}
+        with patch.object(publisher.subprocess, "run", hung), \
+                patch.object(publisher, "git") as git, patch.object(publisher, "write"), \
+                patch.object(publisher, "files_for", return_value={}):
+            self.assertFalse(publisher.record_removal({"generation": 1}, {}, entries, {}, [self.identifier],
+                                                      "Remove community content"))
+        self.assertEqual(("commit", "-m", "Remove community content"), git.call_args_list[-1].args)
+
     def test_accepts_unlabelled_player_and_updates_idempotently(self):
         issue = self.issue()
         first, entries = publisher.evaluate(issue, {})
@@ -655,8 +703,7 @@ class CommunityCapacityTests(unittest.TestCase):
             publisher.write(publisher.INDEX, index)
             publisher.write(publisher.LEDGER, ledger)
             publisher.SNAPSHOT.write_bytes(raw)
-            with patch.object(publisher.subprocess, "run", lambda args, **_: subprocess.CompletedProcess(args, 0)), \
-                    patch.object(publisher.subprocess, "check_output", lambda args, **_: raw):
+            with patch.object(publisher.subprocess, "run", lambda args, **_: subprocess.CompletedProcess(args, 0, raw)):
                 _, loaded, items = publisher.load()
         self.assertEqual({old["id"]: old}, items)
         self.assertEqual(ledger, loaded)

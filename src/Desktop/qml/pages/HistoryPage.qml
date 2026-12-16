@@ -221,19 +221,9 @@ Item {
         batchDialog.open()
     }
     function dateLabel(run) {
-        const actual = run.matched_at_utc || run.entered_at_utc || run.ended_at_utc
-        if (actual) return Runtime.fmt.localDate(actual)
-        const source = run.import_metadata || ({})
-        if (source.source_recorded_at_utc)
-            return qsTr("原站\n%1").arg(Runtime.fmt.localDate(source.source_recorded_at_utc))
-        if (source.source_recorded_at) {
-            const date = /^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/.exec(source.source_recorded_at)
-            if (date) {
-                const normalized = date[1] + "-" + String(date[2]).padStart(2, "0") + "-" + String(date[3]).padStart(2, "0")
-                if (Runtime.runForm.isValidDate(normalized)) return qsTr("原站\n%1").arg(normalized)
-            }
-        }
-        return Runtime.fmt.dash()
+        const time = Runtime.fmt.runTime(run, false)
+        if (!time.text) return Runtime.fmt.dash()
+        return time.source ? qsTr("原站\n%1").arg(time.text) : time.text
     }
     // A drill-down from 副本统计 arrives as content_id: one duty from a row, or
     // the duties of a chart segment (主线副本, 极神). The 副本 chip below mirrors
@@ -434,6 +424,8 @@ Item {
     // Pixels come from the items themselves, not from constants that would
     // drift; the debounce keeps a window drag from issuing a QueryRuns per
     // pixel. The model keeps the top row in view when the size changes.
+    // Ticking records changes nothing above the table (the batch actions are
+    // laid out ahead), so it never changes the rows per page.
     readonly property int rowHeight: 44
     readonly property int minimumRowsPerPage: 5
     /// Pixels at the bottom of the page that something else is drawn over
@@ -1090,21 +1082,29 @@ Item {
                     width: Math.max(0, Math.floor(filterRow.width - clearFilters.x - clearFilters.width
                                                  - batchBar.width - 2 * filterRow.spacing))
                     height: filterRow.controlHeight
-                    visible: batchBar.visible && width > 0
+                    visible: width > 0
                 }
 
+                // Laid out before anything is ticked, unseen: in a narrow window the first tick
+                // wrapped the filter row, the table moved down under the pointer and a page lost a
+                // row and was read again, so the next tick could land on another record (review
+                // 2026-12-16 M18). There the actions' line stays empty until a record is ticked.
+                // Unseen, its buttons are not offered to a screen reader either: each says so itself,
+                // since an ignored row would hand its buttons on to its parent (CR Q2).
                 RowLayout {
                     id: batchBar
                     objectName: "historyBatchBar"
+                    readonly property bool shown: page.checkedCount > 0
                     width: implicitWidth
                     height: filterRow.controlHeight
-                    visible: page.checkedCount > 0
+                    opacity: shown ? 1 : 0
+                    enabled: shown
                     spacing: 8
-                    AppButton { text: qsTr("取消勾选"); variant: "ghost"; onClicked: Runtime.app.clearCheckedHistoryRuns() }
-                    AppButton { objectName: "batchSoftDeleteButton"; text: qsTr("删除记录"); enabled: Runtime.app.checkedHistoryDeletedCount === 0; onClicked: page.requestBatch("soft_delete") }
-                    AppButton { objectName: "batchRestoreButton"; text: qsTr("恢复选中"); visible: Runtime.app.checkedHistoryDeletedCount > 0; enabled: Runtime.app.checkedHistoryDeletedCount === page.checkedCount; onClicked: page.requestBatch("restore") }
-                    AppButton { objectName: "batchPurgeButton"; text: qsTr("永久删除"); visible: Runtime.app.checkedHistoryDeletedCount > 0; enabled: Runtime.app.checkedHistoryDeletedCount === page.checkedCount; onClicked: page.requestBatch("purge") }
-                    AppButton { objectName: "batchAssignCharacterButton"; text: qsTr("改角色"); visible: page.characterFeatures; onClicked: assignCharacterDialog.ask() }
+                    AppButton { text: qsTr("取消勾选"); variant: "ghost"; Accessible.ignored: !batchBar.shown; onClicked: Runtime.app.clearCheckedHistoryRuns() }
+                    AppButton { objectName: "batchSoftDeleteButton"; text: qsTr("删除记录"); Accessible.ignored: !batchBar.shown; enabled: Runtime.app.checkedHistoryDeletedCount === 0; onClicked: page.requestBatch("soft_delete") }
+                    AppButton { objectName: "batchRestoreButton"; text: qsTr("恢复选中"); Accessible.ignored: !batchBar.shown; visible: Runtime.app.checkedHistoryDeletedCount > 0; enabled: Runtime.app.checkedHistoryDeletedCount === page.checkedCount; onClicked: page.requestBatch("restore") }
+                    AppButton { objectName: "batchPurgeButton"; text: qsTr("永久删除"); Accessible.ignored: !batchBar.shown; visible: Runtime.app.checkedHistoryDeletedCount > 0; enabled: Runtime.app.checkedHistoryDeletedCount === page.checkedCount; onClicked: page.requestBatch("purge") }
+                    AppButton { objectName: "batchAssignCharacterButton"; text: qsTr("改角色"); Accessible.ignored: !batchBar.shown; visible: page.characterFeatures; onClicked: assignCharacterDialog.ask() }
                     // Shown for every selection, so the feature can be found; one it
                     // cannot take (an automatic record, records of two regions, a
                     // deleted one) greys the button, and resting on it says why.
@@ -1118,6 +1118,7 @@ Item {
                             objectName: "batchMoveRegionButton"
                             anchors.fill: parent
                             text: qsTr("迁移区服")
+                            Accessible.ignored: !batchBar.shown
                             enabled: moveRegion.eligible && Runtime.app.historyMigrationReady && !Runtime.app.historyBatchRunning
                             onClicked: {
                                 Runtime.app.cancelHistoryCheckAll()
@@ -1127,7 +1128,7 @@ Item {
                         HoverHandler { id: moveRegionHover }
                         AppToolTip {
                             objectName: "batchMoveRegionHint"
-                            visible: moveRegionHover.hovered && !moveRegion.eligible
+                            visible: batchBar.shown && moveRegionHover.hovered && !moveRegion.eligible
                             text: qsTr("只能迁移手动补录和导入的记录，且勾选的记录须属于同一区服、未被删除。自动记录的区服请打开该记录，点「手动修正」逐条更改。")
                         }
                     }
@@ -1590,7 +1591,7 @@ Item {
                 color: batchDialog.purge ? Theme.orangeText : Theme.textPrimary
                 font.pixelSize: Theme.fs(13)
             }
-            StyledTextField { id: batchReason; objectName: "historyBatchReason"; Layout.fillWidth: true; maximumLength: 500; enabled: !Runtime.app.historyBatchRunning; placeholderText: qsTr("操作原因（必填）"); Accessible.name: qsTr("批量操作原因") }
+            StyledTextField { id: batchReason; objectName: "historyBatchReason"; Layout.fillWidth: true; maximumLength: Runtime.runForm.maxReasonLength; enabled: !Runtime.app.historyBatchRunning; placeholderText: qsTr("操作原因（必填）"); Accessible.name: qsTr("批量操作原因") }
             Text { Layout.fillWidth: true; visible: batchDialog.submitted && Runtime.app.historyBatchFeedback.length > 0; text: Runtime.app.historyBatchFeedback; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Theme.orangeText; font.pixelSize: Theme.fs(12) }
             RowLayout {
                 Layout.fillWidth: true

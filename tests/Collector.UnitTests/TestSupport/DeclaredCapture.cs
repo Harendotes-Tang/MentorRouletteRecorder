@@ -43,22 +43,12 @@ internal static class DeclaredCapture
         EnableFollowTimer = false,
     };
 
-    /// <summary>The first snapshot <paramref name="predicate"/> accepts, read every 10 ms for up to 10 s.</summary>
+    /// <summary>The first snapshot <paramref name="predicate"/> accepts, read every 10 ms for up to 10 s (<see cref="Poll.Until"/>).</summary>
     internal static CaptureDiagnosticsSnapshot WaitFor(
         CaptureController controller, Func<CaptureDiagnosticsSnapshot, bool> predicate)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (DateTime.UtcNow < deadline)
-        {
-            var snapshot = controller.Snapshot();
-            if (predicate(snapshot))
-            {
-                return snapshot;
-            }
-
-            Thread.Sleep(10);
-        }
-
-        throw new TimeoutException("the capture controller never reached the expected state");
+        CaptureDiagnosticsSnapshot? snapshot = null;
+        Poll.Until(() => predicate(snapshot = controller.Snapshot()), "the capture controller never reached the expected state");
+        return snapshot!;
     }
 }

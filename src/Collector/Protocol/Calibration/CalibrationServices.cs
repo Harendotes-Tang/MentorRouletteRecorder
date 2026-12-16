@@ -56,14 +56,14 @@ public sealed record CalibrationServices(
     public Func<RouletteCatalog> LoadRoulettes { get; init; } = () => RouletteCatalog.Default;
 
     /// <summary>
-    /// Downloads the shared calibrations published for a region and client build.
+    /// Downloads the shared calibrations published for a region, client build and template (null: any template).
     ///
     /// Inert by default, like the evidence seams: it answers DISABLED at once and sends nothing, so
     /// services a test builds for itself can never reach the network. <see cref="WithSharedCalibrationIn"/>
     /// wires the real client, which additionally honours <c>MR_DISABLE_SHARED_FETCH</c> on every call.
     /// </summary>
-    public Func<Region, string, CancellationToken, Task<SharedCalibrationFetchResult>> FetchSharedCalibration { get; init; } =
-        (_, _, _) => Task.FromResult(SharedCalibrationFetchResult.Disabled);
+    public Func<Region, string, string?, CancellationToken, Task<SharedCalibrationFetchResult>> FetchSharedCalibration { get; init; } =
+        (_, _, _, _) => Task.FromResult(SharedCalibrationFetchResult.Disabled);
 
     /// <summary>
     /// Where downloaded codes, fetch bookkeeping and rejection records are kept. Inert by default: it
@@ -151,10 +151,10 @@ public sealed record CalibrationServices(
     public Func<Region, IReadOnlyList<ProtocolProfile>> LoadSharedProfiles { get; init; } = _ => Array.Empty<ProtocolProfile>();
 
     /// <summary>The shared-calibration seams pointed at a fetch and a store of the caller's choosing.</summary>
-    /// <param name="fetch">Fetches codes for a region and build.</param>
+    /// <param name="fetch">Fetches codes for a region, build and template.</param>
     /// <param name="store">Keeps what was fetched.</param>
     public CalibrationServices WithSharedCalibration(
-        Func<Region, string, CancellationToken, Task<SharedCalibrationFetchResult>> fetch, ISharedCalibrationStore store)
+        Func<Region, string, string?, CancellationToken, Task<SharedCalibrationFetchResult>> fetch, ISharedCalibrationStore store)
     {
         ArgumentNullException.ThrowIfNull(fetch);
         ArgumentNullException.ThrowIfNull(store);

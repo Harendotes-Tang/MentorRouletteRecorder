@@ -37,6 +37,9 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 CATALOGUE_PATH = os.path.join(REPO, "contracts", "collector-texts.json")
 CSHARP_PATH = os.path.join(REPO, "src", "Collector", "Contracts", "Texts", "CollectorTexts.g.cs")
 CPP_PATH = os.path.join(REPO, "src", "Desktop", "cpp", "CollectorTextCatalog.g.cpp")
+# The two tables are replaced together or not at all, the way the duty data generator writes.
+sys.path.append(os.path.join(REPO, "tools", "duty-data-generator"))
+import output_files  # noqa: E402
 
 # The tr() context of every Collector text on the Desktop (src/Desktop/i18n/*.ts).
 TR_CONTEXT = "CollectorText"
@@ -383,19 +386,17 @@ def stale_outputs(texts: Sequence[Text]) -> List[str]:
 
 
 def write_outputs(texts: Sequence[Text]) -> List[str]:
-    written = []
+    changed = {}
     for path, content in outputs(texts):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
         try:
             with io.open(path, "r", encoding="utf-8", newline="") as handle:
                 if normalised(handle.read()) == normalised(content):
                     continue
         except FileNotFoundError:
             pass
-        with io.open(path, "w", encoding="utf-8", newline="") as handle:
-            handle.write(content)
-        written.append(path)
-    return written
+        changed[path] = content.encode("utf-8")
+    output_files.write_files(changed)
+    return list(changed)
 
 
 def main(argv: Sequence[str]) -> int:

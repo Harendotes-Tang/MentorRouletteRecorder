@@ -20,7 +20,11 @@ Q_LOGGING_CATEGORY(lcDuties, "mr.duties")
 
 // Collector DutyCatalog.UnknownFallbackOrder. TC also borrows missing party
 // sizes from the other catalogues, so the same order is used when loading.
-const QStringList regionOrder{QStringLiteral("CN"), QStringLiteral("GLOBAL"), QStringLiteral("TC")};
+const QStringList &regionOrder()
+{
+    static const QStringList order{QStringLiteral("CN"), QStringLiteral("GLOBAL"), QStringLiteral("TC")};
+    return order;
+}
 
 /// A GLOBAL duty name as a player may write it, the Collector's SameGlobalName: letter case
 /// and surrounding spaces ignored, an en dash read as a hyphen.
@@ -103,7 +107,7 @@ void DutyCatalog::load()
 {
     const QDir directory(QStringLiteral(":/data/duties"));
     const QStringList names = directory.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
-    for (const QString &wanted : regionOrder) {
+    for (const QString &wanted : regionOrder()) {
         for (const QString &name : names) {
             if (name.section(QLatin1Char('.'), 0, 0).toUpper() == wanted)
                 loadRegion(directory.filePath(name), wanted);
@@ -154,7 +158,7 @@ void DutyCatalog::loadRegion(const QString &resource, const QString &region)
     // same content id states, when they agree - as the Collector composes its
     // catalogue (audit 2026-11-03 H2-2 / L1-3). A TC raid is then an 8- or
     // 24-player duty and a 团队任务, not 其他 with the 「令」 badge.
-    const QString raidCategory = QString::fromUtf8("大型任务");
+    const QString raidCategory = QStringLiteral("大型任务");
     const auto borrowedPartySize = [this, &region](qint64 id) {
         int agreed = 0;
         for (auto it = m_catalogues.cbegin(); it != m_catalogues.cend(); ++it) {
@@ -201,7 +205,7 @@ void DutyCatalog::loadRegion(const QString &resource, const QString &region)
         if (allianceRaid)
             data.allianceRaidIds.insert(static_cast<qint64>(contentId.toDouble()));
         row.insert(QStringLiteral("duty_category"),
-                   allianceRaid ? QString::fromUtf8("团队任务") : sourceCategory);
+                   allianceRaid ? QStringLiteral("团队任务") : sourceCategory);
         if (duty.value(QStringLiteral("level")).isDouble())
             row.insert(QStringLiteral("duty_level"), duty.value(QStringLiteral("level")).toInt());
         const QString expansion = duty.value(QStringLiteral("expansion")).toString();
@@ -281,13 +285,13 @@ void DutyCatalog::loadRegion(const QString &resource, const QString &region)
 
 int DutyCatalog::partySizeGroup(const QString &category, const QVariant &partySize)
 {
-    if (category == QString::fromUtf8("四人迷宫"))
+    if (category == QStringLiteral("四人迷宫"))
         return 4;
-    if (category == QString::fromUtf8("讨伐歼灭战"))
+    if (category == QStringLiteral("讨伐歼灭战"))
         return 8;
-    if (category == QString::fromUtf8("团队任务"))
+    if (category == QStringLiteral("团队任务"))
         return 24;
-    if (category == QString::fromUtf8("大型任务")) {
+    if (category == QStringLiteral("大型任务")) {
         bool ok = false;
         const int members = partySize.isValid() && !partySize.isNull() ? partySize.toInt(&ok) : 0;
         return ok && members == 24 ? 24 : 8;
@@ -303,10 +307,10 @@ QString DutyCatalog::difficultyForName(const QString &name)
     // "(Savage)" is 零式, "(Extreme)" and "the Minstrel's Ballad: …" are 极 and "(Unreal)" is
     // 极 like 幻巧战. The same rows as the Chinese markers below; "(Ultimate)" stays 普通 like
     // CN's 绝境战 (audit 2026-11-26 I2-3).
-    if (name.contains(QString::fromUtf8("零式")) || name.contains(QLatin1String("(Savage)"), Qt::CaseInsensitive))
-        return QString::fromUtf8("零式");
+    if (name.contains(QStringLiteral("零式")) || name.contains(QLatin1String("(Savage)"), Qt::CaseInsensitive))
+        return QStringLiteral("零式");
     if (isGlobalExtremeName(name))
-        return QString::fromUtf8("极");
+        return QStringLiteral("极");
     // The Chinese client names most primal extremes …歼殛战, but the Minstrel's
     // Ballad finales and several other extremes carry a name of their own
     // (…幻想歼灭战, …忆想歼灭战, …诗魂战, 终极之战 …). The list below is what
@@ -315,31 +319,31 @@ QString DutyCatalog::difficultyForName(const QString &name)
     // extreme matches and no normal duty does. Normal trials keep plain
     // …歼灭战 / …讨伐战 / …狩猎战 / …镇魂战.
     static const QStringList extremeSuffixes = {
-        QString::fromUtf8("歼殛战"),     QString::fromUtf8("幻想歼灭战"),
-        QString::fromUtf8("传奇征龙战"), QString::fromUtf8("梦幻歼灭战"),
-        QString::fromUtf8("幽夜歼灭战"), QString::fromUtf8("孤念歼灭战"),
-        QString::fromUtf8("幻耀歼灭战"), QString::fromUtf8("晖光歼灭战"),
-        QString::fromUtf8("暝暗歼灭战"), QString::fromUtf8("忆想歼灭战"),
-        QString::fromUtf8("悲惶歼灭战"), QString::fromUtf8("诗魂战"),
-        QString::fromUtf8("上位狩猎战"), QString::fromUtf8("狂想作战"),
-        QString::fromUtf8("假想作战"),   QString::fromUtf8("追忆战"),
+        QStringLiteral("歼殛战"),     QStringLiteral("幻想歼灭战"),
+        QStringLiteral("传奇征龙战"), QStringLiteral("梦幻歼灭战"),
+        QStringLiteral("幽夜歼灭战"), QStringLiteral("孤念歼灭战"),
+        QStringLiteral("幻耀歼灭战"), QStringLiteral("晖光歼灭战"),
+        QStringLiteral("暝暗歼灭战"), QStringLiteral("忆想歼灭战"),
+        QStringLiteral("悲惶歼灭战"), QStringLiteral("诗魂战"),
+        QStringLiteral("上位狩猎战"), QStringLiteral("狂想作战"),
+        QStringLiteral("假想作战"),   QStringLiteral("追忆战"),
         // 幻巧战 is the unreal trial: a normal duty at extreme difficulty.
-        QString::fromUtf8("幻巧战"),
+        QStringLiteral("幻巧战"),
     };
     const QString trimmed = name.trimmed();
-    if (trimmed.startsWith(QString::fromUtf8("極 "))
-        || trimmed.startsWith(QString::fromUtf8("極王"))
-        || trimmed.startsWith(QString::fromUtf8("幻 "))
-        || trimmed == QString::fromUtf8("究極幻想 究極武器破壞作戰")
-        || trimmed == QString::fromUtf8("蒼天幻想 圓桌騎士殲滅戰"))
-        return QString::fromUtf8("极");
-    if (trimmed == QString::fromUtf8("终极之战") || trimmed == QString::fromUtf8("終極之戰"))
-        return QString::fromUtf8("极");
+    if (trimmed.startsWith(QStringLiteral("極 "))
+        || trimmed.startsWith(QStringLiteral("極王"))
+        || trimmed.startsWith(QStringLiteral("幻 "))
+        || trimmed == QStringLiteral("究極幻想 究極武器破壞作戰")
+        || trimmed == QStringLiteral("蒼天幻想 圓桌騎士殲滅戰"))
+        return QStringLiteral("极");
+    if (trimmed == QStringLiteral("终极之战") || trimmed == QStringLiteral("終極之戰"))
+        return QStringLiteral("极");
     for (const QString &suffix : extremeSuffixes) {
         if (trimmed.endsWith(suffix))
-            return QString::fromUtf8("极");
+            return QStringLiteral("极");
     }
-    return QString::fromUtf8("普通");
+    return QStringLiteral("普通");
 }
 
 bool DutyCatalog::isExtremeTrial(const QVariant &contentId, const QString &region) const
@@ -362,12 +366,12 @@ bool DutyCatalog::isExtremeTrial(const QVariant &contentId, const QString &regio
         return false;
     const QVariantMap duty = rankingDuty(contentId, -1, region);
     if (duty.isEmpty() || duty.value(QStringLiteral("content_id")).toDouble() != numericId
-        || duty.value(QStringLiteral("duty_category")).toString() != QString::fromUtf8("讨伐歼灭战"))
+        || duty.value(QStringLiteral("duty_category")).toString() != QStringLiteral("讨伐歼灭战"))
         return false;
     const QString name = duty.value(QStringLiteral("duty_name")).toString().trimmed();
-    return !name.startsWith(QString::fromUtf8("幻 ")) && !name.endsWith(QString::fromUtf8("幻巧戰"))
-           && !name.endsWith(QString::fromUtf8("幻巧战")) && !isGlobalUnrealName(name)
-           && difficultyForName(name) == QString::fromUtf8("极");
+    return !name.startsWith(QStringLiteral("幻 ")) && !name.endsWith(QStringLiteral("幻巧戰"))
+           && !name.endsWith(QStringLiteral("幻巧战")) && !isGlobalUnrealName(name)
+           && difficultyForName(name) == QStringLiteral("极");
 }
 
 QString DutyCatalog::versionForExpansion(const QString &expansion)
@@ -400,7 +404,7 @@ QVariantMap DutyCatalog::rankingDuty(const QVariant &contentId, int territoryId,
     };
     if (region != QLatin1String("UNKNOWN"))
         return find(region);
-    for (const auto &owner : regionOrder) {
+    for (const auto &owner : regionOrder()) {
         const auto row = find(owner);
         if (!row.isEmpty())
             return row;
@@ -468,7 +472,7 @@ QVariantMap DutyCatalog::uniqueDutyForTerritory(int territoryId, const QString &
         // A regional table may have no mapping. Every table that does have
         // one must identify the same, single duty (FindUniqueByTerritory).
         QVariantMap agreed;
-        for (const auto &owner : regionOrder) {
+        for (const auto &owner : regionOrder()) {
             const auto &zones = catalogue(owner).byTerritoryId;
             const auto rows = zones.constFind(territoryId);
             if (rows == zones.cend())
@@ -491,7 +495,7 @@ QVariantMap DutyCatalog::uniqueDutyForTerritory(int territoryId, const QString &
 QString DutyCatalog::displayedCategory(const QVariantMap &run, bool fillMissingFromCatalog) const
 {
     QString recorded = run.value(QStringLiteral("duty_category")).toString();
-    if (!recorded.trimmed().isEmpty() && recorded != QString::fromUtf8("大型任务"))
+    if (!recorded.trimmed().isEmpty() && recorded != QStringLiteral("大型任务"))
         return recorded;
     const QString region = run.value(QStringLiteral("region")).toString();
     const auto &data = catalogue(region);
@@ -512,7 +516,7 @@ QString DutyCatalog::displayedCategory(const QVariantMap &run, bool fillMissingF
     if (identity.isEmpty())
         return recorded;
     if (data.allianceRaidIds.contains(identity.value(QStringLiteral("content_id")).toLongLong()))
-        return QString::fromUtf8("团队任务");
+        return QStringLiteral("团队任务");
     if (fillMissingFromCatalog && recorded.trimmed().isEmpty())
         return identity.value(QStringLiteral("duty_category")).toString();
     return recorded;

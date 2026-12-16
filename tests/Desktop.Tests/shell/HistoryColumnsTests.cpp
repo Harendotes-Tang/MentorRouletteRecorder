@@ -23,6 +23,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QKeyEvent>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -62,7 +63,7 @@ QPointF sceneX(QQuickItem *item)
 
 /// A press at \a from, a run of moves past the drag threshold and a release at
 /// \a to; \a atPeak runs with the button still down and the pointer at \a to.
-void drag(QQuickWindow *window, const QPoint &from, const QPoint &to,
+void drag(QQuickWindow *window, QPoint from, QPoint to,
           const std::function<void()> &atPeak = {})
 {
     QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
@@ -157,6 +158,7 @@ ApplicationWindow {
     QQuickItem *title(const QString &key) const { return item(QStringLiteral("historyColumnHeader_") + key); }
     QQuickItem *cell(const QString &key) const { return item(QStringLiteral("historyCell_") + key); }
     QQuickItem *handle(const QString &key) const { return item(QStringLiteral("historyColumnResize_") + key); }
+    QQuickItem *reflectionBody(const QString &runId) const { return item(QStringLiteral("historyReflectionBody_") + runId); }
 
     bool save(const QString &name) const
     {
@@ -182,7 +184,7 @@ private:
 
     static void checkDurationHandleDoesNotSortAndRestoresWidth(PageFixture &fixture)
     {
-        auto *columns = fixture.columns();
+        const auto *columns = fixture.columns();
         auto *runs = fixture.app->runs();
         // The edge of a sortable column that is not the sort column: no sort either.
         QQuickItem *durationHandle = fixture.handle(QStringLiteral("duration"));
@@ -216,6 +218,24 @@ private:
         QTest::qWait(60);
         QCOMPARE(columns->width(QStringLiteral("duration")), 0);
         QCOMPARE(qRound(fixture.cell(QStringLiteral("duration"))->width()), durationBefore);
+    }
+
+    /// A reload keeps the reflection that is open; another page and back opens none.
+    static void checkReflectionsAfterReloadAndPaging(PageFixture &fixture, const QString &firstId,
+                                                     const QString &secondId, const QString &longNote)
+    {
+        auto *runs = fixture.app->runs();
+        runs->reload();
+        QTRY_VERIFY(!runs->isLoading());
+        QVERIFY(!fixture.reflectionBody(firstId) && fixture.reflectionBody(secondId));
+        QCOMPARE(fixture.reflectionBody(secondId)->property("text").toString(), longNote);
+
+        runs->nextPage();
+        QTRY_VERIFY(runs->page() == 2 && !runs->isLoading());
+        runs->previousPage();
+        QTRY_VERIFY(runs->page() == 1 && !runs->isLoading());
+        QVERIFY(fixture.item(QStringLiteral("historyReflectionToggle_") + firstId));
+        QVERIFY(!fixture.reflectionBody(firstId) && !fixture.reflectionBody(secondId));
     }
 
 private Q_SLOTS:
@@ -322,7 +342,7 @@ private Q_SLOTS:
         QVERIFY2(fixture.create(this), qPrintable(fixture.error));
         QVERIFY(QTest::qWaitForWindowExposed(fixture.window));
         QVERIFY(waitForRows(fixture));
-        auto *columns = fixture.columns();
+        const auto *columns = fixture.columns();
         auto *runs = fixture.app->runs();
         QCOMPARE(runs->sortField(), QStringLiteral("history_date"));
 
@@ -442,6 +462,34 @@ private Q_SLOTS:
     // Audit 2026-12-02, X1-1 / X1-2: a carried title given up - Esc, the grab taken away (the
     // header hidden mid-carry), the column list changed under it - moves nothing, and a carry
     // after that works as before.
+    // Review 2026-12-16 (R2 #2): sorting and the column order answered the pointer only.
+    void theTitlesSortAndMoveFromTheKeyboard()
+    {
+        PageFixture fixture;
+        QVERIFY2(fixture.create(this), qPrintable(fixture.error));
+        QVERIFY(QTest::qWaitForWindowExposed(fixture.window));
+        QVERIFY(waitForRows(fixture));
+        const auto *columns = fixture.columns();
+        auto *runs = fixture.app->runs();
+        QQuickItem *title = fixture.title(QStringLiteral("duration"));
+        QVERIFY(title);
+        QQuickItem *cell = title->parentItem();
+        QVERIFY(cell->activeFocusOnTab());
+        cell->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(cell->hasActiveFocus());
+        QTest::keyClick(fixture.window, Qt::Key_Space);
+        QTRY_VERIFY(runs->sortField() != QStringLiteral("history_date"));
+        const auto at = columns->visible().indexOf(QStringLiteral("duration"));
+        QVERIFY(at > 0);
+        // The move rebuilds the titles, this one among them: it waits until its key handler is done (CR Q3).
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Left, Qt::ControlModifier);
+        QCoreApplication::sendEvent(fixture.window, &press);
+        QCOMPARE(columns->visible().indexOf(QStringLiteral("duration")), at);
+        QTRY_COMPARE(columns->visible().indexOf(QStringLiteral("duration")), at - 1);
+        QTRY_VERIFY(fixture.title(QStringLiteral("duration"))->parentItem()->hasActiveFocus());
+        QVERIFY2(fixture.warnings.isEmpty(), qPrintable(fixture.warnings.join(QLatin1Char('\n'))));
+    }
+
     void anAbandonedColumnCarryMovesNothing()
     {
         PageFixture fixture;
@@ -522,7 +570,7 @@ private Q_SLOTS:
         fixture.window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(fixture.window));
         QVERIFY(waitForRows(fixture));
-        auto *columns = fixture.columns();
+        const auto *columns = fixture.columns();
         QQuickItem *handle = fixture.handle(QStringLiteral("duration"));
         QVERIFY(handle);
         const auto shown = [&fixture] { return qRound(fixture.cell(QStringLiteral("duration"))->width()); };
@@ -610,7 +658,7 @@ private Q_SLOTS:
         QVERIFY2(fixture.create(this, 1007 + 48 + 16, 800), qPrintable(fixture.error));
         QVERIFY(QTest::qWaitForWindowExposed(fixture.window));
         QVERIFY(waitForRows(fixture));
-        auto *columns = fixture.columns();
+        const auto *columns = fixture.columns();
         auto *header = fixture.item(QStringLiteral("historyTableHeader"));
         QVERIFY(header);
         QCOMPARE(qRound(header->width()), 1007);
@@ -704,9 +752,7 @@ private Q_SLOTS:
         runs->reload();
         QTRY_VERIFY(!runs->isLoading());
 
-        const auto bodyOf = [&fixture](const QString &runId) {
-            return fixture.item(QStringLiteral("historyReflectionBody_") + runId);
-        };
+        const auto bodyOf = [&fixture](const QString &runId) { return fixture.reflectionBody(runId); };
         auto *first = fixture.item(QStringLiteral("historyReflectionToggle_") + firstId);
         auto *second = fixture.item(QStringLiteral("historyReflectionToggle_") + secondId);
         auto *empty = fixture.item(QStringLiteral("historyReflectionToggle_") + emptyId);
@@ -779,17 +825,9 @@ private Q_SLOTS:
         QVERIFY(bodyOf(secondId));
         QCOMPARE(fixture.app->checkedHistoryRunCount(), 1);
 
-        runs->reload();
-        QTRY_VERIFY(!runs->isLoading());
-        QVERIFY(!bodyOf(firstId) && bodyOf(secondId));
-        QCOMPARE(bodyOf(secondId)->property("text").toString(), longNote);
-
-        runs->nextPage();
-        QTRY_VERIFY(runs->page() == 2 && !runs->isLoading());
-        runs->previousPage();
-        QTRY_VERIFY(runs->page() == 1 && !runs->isLoading());
-        QVERIFY(fixture.item(QStringLiteral("historyReflectionToggle_") + firstId));
-        QVERIFY(!bodyOf(firstId) && !bodyOf(secondId));
+        checkReflectionsAfterReloadAndPaging(fixture, firstId, secondId, longNote);
+        if (QTest::currentTestFailed())
+            return;
         QVERIFY2(fixture.warnings.isEmpty(), qPrintable(fixture.warnings.join(QLatin1Char('\n'))));
     }
 
@@ -817,9 +855,7 @@ private Q_SLOTS:
         QVERIFY(saveNote(longId, longNote));
         runs->reload();
         QTRY_VERIFY(!runs->isLoading());
-        const auto bodyOf = [&fixture](const QString &runId) {
-            return fixture.item(QStringLiteral("historyReflectionBody_") + runId);
-        };
+        const auto bodyOf = [&fixture](const QString &runId) { return fixture.reflectionBody(runId); };
 
         auto *previews = fixture.item(QStringLiteral("historyReflectionPreviews"));
         auto *saveImage = fixture.item(QStringLiteral("historySaveImage"));

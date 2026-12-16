@@ -680,14 +680,14 @@ public sealed class HistoryRetentionTests
     }
 
     [Fact]
-    public void ALiveCaptureWriteWaitingBehindALongStagedBatchGetsTheGateWithinASecond()
+    public void ALiveCaptureWriteWaitingBehindALongStagedBatchGetsTheGateLongBeforeTheBatchCouldEnd()
     {
         using var f = new Fixture();
         var (selectionId, selections, targets) = SeedLargeHistory(f, 400, softDeleted: false);
         using var staged = selections;
         var command = LargeBatchCommand(f, "soft_delete", [], selectionId);
         var before = AllRuns(f);
-        // Every changed row costs 10 ms here, so the batch alone would hold the gate for at least four seconds.
+        // Each changed row costs 10 ms: the batch alone holds the gate 4 s or more; the bound is half that (R4 L-E2).
         using var batchStarted = new ManualResetEventSlim();
         using (var setup = f.Db.Database.CreateCommand())
         {
@@ -702,7 +702,7 @@ public sealed class HistoryRetentionTests
         f.Db.Database.RunLiveCaptureTransaction(_ => { });
         waited.Stop();
 
-        Assert.True(waited.Elapsed < TimeSpan.FromSeconds(1), $"live write waited {waited.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.True(waited.Elapsed < TimeSpan.FromSeconds(2), $"live write waited {waited.Elapsed.TotalMilliseconds:F0} ms");
         var refusal = Assert.Throws<CollectorException>(() => batch.GetAwaiter().GetResult());
         Assert.Equal((ErrorCodes.DbBusy, "history.batch.yielded_to_recording"), (refusal.Code, refusal.Text?.Key));
         Assert.Equal(before, AllRuns(f));
@@ -822,8 +822,8 @@ public sealed class HistoryRetentionTests
     public HistoryRetentionTests(Xunit.Abstractions.ITestOutputHelper output) => _output = output;
 
     /// <summary>
-    /// Measurement, not a gate (audit 2026-11-26 H1b-1): how long each long holder of the database gate
-    /// keeps a live-capture write waiting. Prints one table row per case.
+    /// Measurement (audit 2026-11-26 H1b-1): how long each long holder of the database gate keeps a live-capture write
+    /// waiting, one table row per case; and a coarse gate (R4 L-E5): writes went on, none waited 3 s, every answer expected.
     /// </summary>
     [Theory]
     [Trait("Category", "Soak")]
@@ -888,6 +888,8 @@ public sealed class HistoryRetentionTests
         var (elapsed, answer, longest, writes) = AgainstLiveWriter(database, work);
         _output.WriteLine(FormattableString.Invariant(
             $"| {rows} | {name} | {elapsed.TotalMilliseconds:F0} | {answer} | {longest.TotalMilliseconds:F0} | {writes} |"));
+        Assert.True(writes > 0 && longest < TimeSpan.FromSeconds(3) && (int.TryParse(answer, out _) || answer is
+            "ERR_DB_BUSY history.batch.yielded_to_recording" or "ERR_NOT_DELETED history.batch.not_deleted"), $"{rows} {name}: {answer}");
     }
 
     /// <summary>

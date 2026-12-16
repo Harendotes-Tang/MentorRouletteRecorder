@@ -253,6 +253,37 @@ public sealed class CaptureValidationTests
     }
 
     /// <summary>
+    /// Review 2026-12-16, M8. The real monitor reports a read failure on its own reader thread, and the round is
+    /// cancelled from there, inside the controller's lock. The round's cleanup must not run on that thread: stopping the
+    /// monitor would then wait for the very thread doing it, the partial evidence would lose its digest, and the source
+    /// and the capture lease would stay held. It does not, because the round waits on a token-bound Task.Delay, whose
+    /// cancellation queues its continuations instead of running them inside Cancel; this keeps it that way. The poll
+    /// interval is long so the round is surely waiting when the fault arrives.
+    /// </summary>
+    [Fact]
+    public void AFaultReportedOnTheReaderThreadStillReleasesTheSourceAndHashesTheTrace()
+    {
+        using var db = new TestDatabase();
+        var reader = new FirstPacketLifecycleTests.Reader();
+        MachinaCaptureSource? source = null;
+        source = new MachinaCaptureSource(options => source!.Configure(options, reader,
+            () => Array.Empty<Machina.Infrastructure.TCPConnection>(), initialize: () => { }));
+        var ownership = new CaptureOwnership();
+        using var controller = new CaptureValidationController(db.Path, ownership,
+            Services(() => Game(), source) with { PollInterval = TimeSpan.FromHours(1) });
+        controller.Start("wifi");
+        Until(controller, "state", "RECORDING");
+
+        reader.FailRead = true;
+        Until(controller, "state", "FAILED");
+
+        Assert.NotNull(controller.Snapshot()["sha256"]);
+        Assert.Equal("NpcapRead", controller.LastFailure!.Category.ToString());
+        Assert.False(source.IsRunning);
+        using var lease = ownership.Acquire();
+    }
+
+    /// <summary>
     /// A failure whose category tells the player what to do ends on that sentence; any
     /// other failure keeps the general one.
     /// </summary>
@@ -273,6 +304,29 @@ public sealed class CaptureValidationTests
         Assert.Equal(npcapRead ? "NpcapRead" : "MonitorFault", controller.LastFailure!.Category.ToString());
         // The advice says nothing was read: a round that had been recording keeps the general sentence.
         Assert.Null((controller.LastFailure with { Stage = CaptureValidationStage.Recording }).Advice);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16 (gate refusal reasons): each refusal of the elevated gate ends the round on its own sentence; an
+    /// executable that could not be read just now is neither called unknown nor blamed on the protected folder.
+    /// </summary>
+    [Theory]
+    [InlineData(ElevatedOodleGate.UnrecognisedExecutable, "ElevatedExecutableUnrecognised", "capture.oodle.elevated_executable_unrecognised")]
+    [InlineData(ElevatedOodleGate.UnreadableExecutable, "ElevatedExecutableUnreadable", "capture.oodle.elevated_executable_unreadable")]
+    [InlineData(ElevatedOodleGate.FolderUnsafe, "ElevatedFolderUnsafe", "capture.oodle.elevated_folder_unsafe")]
+    public void AnElevatedGateRefusalEndsTheRoundOnItsOwnSentence(string token, string category, string key)
+    {
+        using var db = new TestDatabase();
+        var source = new FakeCaptureSource
+        {
+            StartFailure = new CollectorException(ErrorCodes.Internal, CollectorTexts.CaptureFaultMonitor(),
+                new Dictionary<string, object?> { [ElevatedOodleGate.DetailKey] = token }),
+        };
+        using var controller = new CaptureValidationController(db.Path, new(), Services(() => Game(), source));
+        controller.Start("wifi");
+        Until(controller, "state", "FAILED");
+        Assert.Equal(category, controller.LastFailure!.Category.ToString());
+        Assert.Equal(key, controller.Snapshot()["message_ref"]!["key"]!.GetValue<string>());
     }
 
     /// <summary>
@@ -342,8 +396,11 @@ public sealed class CaptureValidationTests
             Assert.True(source.Stopping.Wait(5000));
             Assert.Throws<CollectorException>(() => ownership.Acquire());
             Assert.Null(controller.Snapshot()["sha256"]);
-            var disposing = Task.Run(controller.Dispose);
-            Assert.False(disposing.IsCompleted);
+            // Dispose waits for the source: it has begun - it refuses a start as disposed - and still has not returned a
+            // moment later. Checked straight after Task.Run, it proved nothing (R4, L-B5).
+            var disposing = OnOwnThread(controller.Dispose);
+            Assert.True(SpinWait.SpinUntil(() => RefusesAsDisposed(controller), 5000));
+            Assert.NotSame(disposing, await Task.WhenAny(disposing, Task.Delay(300)));
             source.ReleaseStop.Set();
             await disposing.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal("COMPLETED", controller.Snapshot()["state"]!.GetValue<string>());
@@ -383,10 +440,14 @@ public sealed class CaptureValidationTests
         using var formal = new CaptureController(FormalServices(source, ownership));
         var starting = Task.Run(() => formal.Start("wifi"));
         Assert.True(source.Starting.Wait(5000));
+        using var disposeCalled = new ManualResetEventSlim();
         try
         {
-            var disposing = Task.Run(formal.Dispose);
-            await Task.Delay(50);
+            // The dispose has begun and waits for the start; the capture stays taken meanwhile. A fixed 50 ms could pass
+            // before the dispose had even begun (R4, L-B6).
+            var disposing = OnOwnThread(() => { disposeCalled.Set(); formal.Dispose(); });
+            Assert.True(disposeCalled.Wait(5000));
+            Assert.NotSame(disposing, await Task.WhenAny(disposing, Task.Delay(300)));
             Assert.Throws<CollectorException>(() => ownership.Acquire());
             source.ReleaseStart.Set();
             await Task.WhenAll(starting, disposing).WaitAsync(TimeSpan.FromSeconds(5));
@@ -404,8 +465,10 @@ public sealed class CaptureValidationTests
         var source = new FakeCaptureSource();
         var ownership = new CaptureOwnership();
         ControlledWriter? writer = null;
+        // The drain's bound, explicitly far beyond this test: only the write in flight may end the wait.
         using var controller = new CaptureValidationController(db.Path, ownership, Services(() => Game(), source,
-            writer: path => writer = new ControlledWriter(path) { BlockMessage = true }));
+            writer: path => writer = new ControlledWriter(path) { BlockMessage = true })
+            with { ShutdownTimeout = TimeSpan.FromSeconds(30) });
         controller.Start("wifi");
         Until(controller, "state", "RECORDING");
         source.PushOpcode(0x1234);
@@ -413,7 +476,10 @@ public sealed class CaptureValidationTests
         try
         {
             controller.Stop();
-            await Task.Delay(2200); // Beyond the legacy queue's two-second abandonment timeout.
+            // The round has reached its drain - the source is stopped - and waits there for the write in flight. A fixed
+            // 2.2 s aimed at the legacy queue's two-second abandonment, long gone (R4, L-B7).
+            Assert.True(SpinWait.SpinUntil(() => !source.IsRunning, 5000));
+            await Task.Delay(300);
             Assert.Equal("STOPPING", controller.Snapshot()["state"]!.GetValue<string>());
             Assert.False(writer.Closed);
             Assert.Null(controller.Snapshot()["sha256"]);
@@ -699,7 +765,10 @@ public sealed class CaptureValidationTests
         try
         {
             controller.Stop();
-            await Task.Delay(150);
+            // The drain gave up after its 40 ms and said so; the writer and the capture are still held a while later,
+            // until the write in flight returns. A fixed 150 ms missed a close that came after it (R4, L-B8).
+            Assert.True(SpinWait.SpinUntil(() => controller.LastFailure is not null, 5000));
+            await Task.Delay(200);
             Assert.Equal("STOPPING", controller.Snapshot()["state"]!.GetValue<string>());
             Assert.False(writer.Closed);
             Assert.Null(controller.Snapshot()["sha256"]);
@@ -734,15 +803,17 @@ public sealed class CaptureValidationTests
             source.PushOpcode(0x1234);
             Assert.True(writer!.MessageEntered.Wait(5000));
         }
-        var receipt = Task.Run(() => controller.AddMarker("queued"));
+        // On threads of their own, with a bound the disk wait they must not make would exceed: a busy thread pool could
+        // delay a Task.Run past the old 500 ms (R4, L-B9).
+        var receipt = OnOwnThread(() => controller.AddMarker("queued"));
         try
         {
-            Assert.Same(receipt, await Task.WhenAny(receipt, Task.Delay(500)));
+            Assert.Same(receipt, await Task.WhenAny(receipt, Task.Delay(TimeSpan.FromSeconds(5))));
             Assert.Equal(0, (await receipt)["marker_count"]!.GetValue<long>());
             if (blockedMarker) Assert.True(writer!.MarkerEntered.Wait(5000));
-            var snapshot = Task.Run(controller.Snapshot);
-            var stop = Task.Run(controller.Stop);
-            await Task.WhenAll(snapshot, stop).WaitAsync(TimeSpan.FromSeconds(1));
+            var snapshot = OnOwnThread(controller.Snapshot);
+            var stop = OnOwnThread(controller.Stop);
+            await Task.WhenAll(snapshot, stop).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal("STOPPING", (await stop)["state"]!.GetValue<string>());
             clock.UtcNow = clock.UtcNow.AddHours(1);
             Interlocked.Exchange(ref elapsedMs, 60000);
@@ -824,6 +895,33 @@ public sealed class CaptureValidationTests
         formal.Stop();
         Assert.True(native.Released);
         using var lease = ownership.Acquire();
+    }
+
+    /// <summary>Runs <paramref name="work"/> on a thread of its own, so a busy thread pool cannot delay its start.</summary>
+    private static Task OnOwnThread(Action work) =>
+        Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    /// <inheritdoc cref="OnOwnThread(Action)"/>
+    private static Task<T> OnOwnThread<T>(Func<T> work) =>
+        Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    /// <summary>Whether the controller's dispose has begun: it then refuses a start as disposed, before anything else.</summary>
+    private static bool RefusesAsDisposed(CaptureValidationController controller)
+    {
+        try
+        {
+            controller.Start("wifi");
+            return false;
+        }
+        catch (ObjectDisposedException)
+        {
+            return true;
+        }
+        catch (CollectorException)
+        {
+            // Still stopping: a start is refused as one already running.
+            return false;
+        }
     }
 
     private sealed class BlockingSource : ICaptureSource

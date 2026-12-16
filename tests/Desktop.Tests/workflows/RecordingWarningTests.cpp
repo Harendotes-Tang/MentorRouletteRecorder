@@ -155,6 +155,7 @@ private slots:
         QVERIFY(recording.warningActive());
         QVERIFY(!recording.warningPending());
         QCOMPARE(recording.warningSerial(), serial);
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         backend.capture["calibration"] = QJsonObject{{"state", "OBSERVING"}};
         backend.startRecovery();
         recording.refresh();
@@ -190,6 +191,7 @@ private slots:
         QVERIFY(!recording.warningPending());
         QVERIFY(recording.warningMessage().isEmpty());
         QCOMPARE(recording.recoveryPending(), !exitGame);
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         backend.capture["ffxiv_running"] = true;
         backend.startRecovery();
         recording.refresh();
@@ -285,6 +287,7 @@ private slots:
         recording.refresh();
         QVERIFY(recording.warningActive());
         QVERIFY(!recording.recoveryPending());
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         backend.capture[counter] = baseline + 1;
         recording.refresh();
         QVERIFY(recording.recoveryPending());
@@ -344,6 +347,7 @@ private slots:
         recording.observeCapture(backend.capture.toVariantMap());
         QVERIFY(recording.recoveryPending());
 
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         backend.holdSettings = false;
         backend.heldSettings->succeed({{"follow_game", true}});
         QVERIFY(recording.recoveryPending());

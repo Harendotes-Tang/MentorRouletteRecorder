@@ -5,6 +5,7 @@
 #include "IBackend.h"
 #include "RunListModel.h"
 #include "TtsService.h"
+#include <QDate>
 #include <QGuiApplication>
 #include <QHash>
 #include <QList>
@@ -196,6 +197,8 @@ private Q_SLOTS:
         settings.setAutoBackup(true);
         EventBackend backend;
         mr::AppController app(&backend, &settings, nullptr, nullptr, mr::TtsService::EngineMode::None);
+        // One day throughout: a run across midnight would otherwise see two (review R5 L8).
+        app.setTodayForTest([] { return QDate(2026, 10, 3); });
         QVERIFY(!backend.currentRunReads.isEmpty());
         backend.currentRunReads.last()->succeed({{"state", "IDLE"}});
         Q_EMIT backend.liveEvent({{"kind", "run_state_changed"}, {"state", "MENTOR_MATCHED"}});

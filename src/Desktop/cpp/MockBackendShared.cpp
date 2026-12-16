@@ -288,10 +288,14 @@ QJsonObject MockBackend::shareCodePayload(QString *errorCode, QString *errorMess
                                         : "本机校准得到，并逐条核对过校准时间线";
         QUrlQuery query;
         query.addQueryItem(QStringLiteral("template"), QStringLiteral("share-calibration.yml"));
-        query.addQueryItem(QStringLiteral("title"), QString::fromUtf8("[共享校准] CN 2026.09.01.0000.0000"));
+        query.addQueryItem(QStringLiteral("title"), QStringLiteral("[共享校准] CN 2026.09.01.0000.0000"));
         query.addQueryItem(QStringLiteral("basis"), QString::fromUtf8(basisLabel));
         query.addQueryItem(QStringLiteral("code"), QLatin1String(kVectorCode));
-        QUrl url(QStringLiteral("https://github.com/Harendotes-Tang/MentorRecorder-Calibrations/issues/new"));
+        // The Collector's form lives in the public calibration repository. This synthetic code
+        // must never reach it from a mock run, so the form is that of a repository that does
+        // not exist: the link keeps the shape the Desktop accepts (https, github.com) and ends
+        // on GitHub's 404 page instead of a form that would file it.
+        QUrl url(QStringLiteral("https://github.com/Harendotes-Tang/mock-backend-no-such-repository/issues/new"));
         url.setQuery(query);
         return {{QStringLiteral("code"), QLatin1String(kVectorCode)},
                 {QStringLiteral("code_sha256"), QLatin1String(kVectorSha256)},

@@ -98,4 +98,24 @@ inline QObject *openCommunityDialog(Scene &scene)
     QMetaObject::invokeMethod(dialog, "pickScope", Q_ARG(QVariant, QStringLiteral("all")));
     return dialog;
 }
+
+/// The community dialog opened from the dashboard, its mock entries loaded and then
+/// set aside so that the onboarding shows.
+inline QObject *openEmptyCommunityDialog(Scene &scene)
+{
+    if (!scene.create(QStringLiteral("harendotes"), true, true)) return nullptr;
+    if (!QTest::qWaitForWindowExposed(scene.mainWindow())) return nullptr;
+    if (!QTest::qWaitFor([&] { return scene.item(QStringLiteral("dashboardDutyCommunity"), true) != nullptr; }))
+        return nullptr;
+    if (!scene.click(QStringLiteral("dashboardDutyCommunity"))) return nullptr;
+    auto *dialog = scene.root->findChild<QObject *>(QStringLiteral("dutyCommunityDialog"));
+    if (!dialog || !QTest::qWaitFor([&] { return dialog->property("visible").toBool()
+                                                 && !dialog->property("onboarding").toBool(); }))
+        return nullptr;
+    dialog->setProperty("localRows", QVariantList());
+    // The mock leaves the automatic-recording alert open on top, holding the keyboard.
+    if (QObject *alert = scene.root->findChild<QObject *>(QStringLiteral("automaticRecordingAlert")))
+        QMetaObject::invokeMethod(alert, "close");
+    return dialog;
+}
 } // namespace

@@ -37,6 +37,12 @@ Button {
 
     focusPolicy: Qt.TabFocus
     hoverEnabled: true
+    // Named, described and marked current for a screen reader; the ring below shows a
+    // keyboard user where Space lands (review 2026-12-16).
+    text: navItem.label
+    Accessible.description: navItem.sub
+    Accessible.checkable: true
+    Accessible.checked: navItem.current
     padding: 0
     implicitHeight: sub.length > 0
                     ? labelColumn.implicitHeight + 18
@@ -82,6 +88,16 @@ Button {
                 GradientStop { position: 0.0; color: Theme.navActiveStart }
                 GradientStop { position: 1.0; color: Theme.navActiveEnd }
             }
+        }
+
+        Rectangle {
+            objectName: "navItemFocusRing"
+            anchors.fill: parent
+            radius: parent.radius
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.eorzea ? Theme.gold2 : Theme.accent
+            visible: navItem.visualFocus
         }
 
         // the 2 px gold bar with its soft glow

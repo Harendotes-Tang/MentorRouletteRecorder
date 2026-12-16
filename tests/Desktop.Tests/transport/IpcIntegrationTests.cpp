@@ -192,16 +192,10 @@ void IpcIntegrationTests::normalStartupRestoresFollowWithoutChangingCandidateSet
 // and with the kill switch set a fully configured service still sends nothing.
 void IpcIntegrationTests::onlineSpeechKeepsTheKeyAndSendsNothing()
 {
+    // The staged Collector is built from this tree and knows the message: a refusal is a
+    // failure, never a skip (review R5 L2). An older Collector is SpeechTests' case
+    // (controller_olderCollectorHidesOnlineSpeech).
     const Outcome initial = await(m_backend->getSpeechSettings());
-    if (!initial.ok && (initial.code == QLatin1String("ERR_UNKNOWN_MESSAGE")
-                        || initial.code == QLatin1String("ERR_BAD_REQUEST"))) {
-        // The settings page must then hide online speech altogether.
-        mr::SpeechController speech;
-        speech.setBackend(m_backend);
-        QTRY_VERIFY_WITH_TIMEOUT(speech.loaded(), 15000);
-        QVERIFY(!speech.supported());
-        QSKIP("The staged Collector predates online speech.");
-    }
     QVERIFY2(initial.ok, qPrintable(initial.code + QLatin1Char(' ') + initial.message));
     QCOMPARE(initial.payload.value(QStringLiteral("provider")).toString(), QStringLiteral("none"));
     QCOMPARE(initial.payload.value(QStringLiteral("has_key")).toBool(), false);

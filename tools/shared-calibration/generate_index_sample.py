@@ -10,7 +10,7 @@ the functions the public repository's Action publishes with - and never written 
 
   tests/Fixtures/shared-calibration/index-sample.json            the index, as index.dump writes it
   tests/Fixtures/shared-calibration/index-sample.expected.json   what index.select / revoked_codes pick per build,
-                                                                 with each pick's two marks
+                                                                 with each pick's two marks and its template_sha12
   tests/Fixtures/shared-calibration/index-sample-codes/<path>    every published code file
 
 tests/Collector.UnitTests/Protocol/Sharing/SharedCalibrationPublicRepoSampleTests.cs feeds these to the released
@@ -163,7 +163,10 @@ def _missing_code_file(message: str) -> None:
 
 
 def _pick(entry: dict) -> dict:
-    """One pick as the expected file lists it: what the client reads, then the two marks (null when absent)."""
+    """One pick as the expected file lists it: what the client reads, then the two marks (null when absent).
+
+    ``template_sha12``, which every code published since review 2026-12-16 (M9) carries, follows them.
+    """
     pick = {name: entry[name] for name in ("code_sha256", "submitters", "commit", "path")}
     # Keep the original compatibility sample byte-for-byte; new optional hints are represented only
     # when explicitly present and have their own evidence-intake regression fixtures.

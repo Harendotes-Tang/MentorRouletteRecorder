@@ -34,13 +34,10 @@ Item {
         : single ? Math.max(290, bodyTop + 22) : Math.max(76, bodyTop)
 
     function dateLabel() {
-        if (knownTime) return Runtime.fmt.localDateTime(played).replace(/-/g, ".").slice(0, 16)
-        const source = runData.import_metadata || ({})
-        if (source.source_recorded_at_utc)
-            return qsTr("原站记录时间：%1 · 游玩时间未知").arg(Runtime.fmt.localDateTime(source.source_recorded_at_utc))
-        if (source.source_recorded_at)
-            return qsTr("原站记录时间：%1 · 游玩时间未知").arg(source.source_recorded_at)
-        return qsTr("游玩时间未知")
+        const time = Runtime.fmt.runTime(runData, true)
+        if (!time.text) return qsTr("游玩时间未知")
+        return time.source ? qsTr("原站记录时间：%1 · 游玩时间未知").arg(time.text)
+                           : time.text.replace(/-/g, ".").slice(0, 16)
     }
     // 常见地点词组和拉丁单词优先整体排版；未知中文回退到字，并平衡孤立尾字。
     // 度量使用当前字号，换行只改变显示，不写回记录中的副本名。

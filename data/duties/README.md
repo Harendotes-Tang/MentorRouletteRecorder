@@ -91,7 +91,7 @@ python tools/duty-data-generator/generate.py --add-name-preferences data/duties/
 写明依据；`--tc-catalogues` 重新生成时按同一规则处理。
 
 生成器仅执行两项操作：从 XIVAPI v2 分页读取 `ContentFinderCondition`（英文名、
-`TerritoryType`、`ContentType`、等级需求、`ContentMemberType` 人数）；从 ffxiv-datamining-cn 的 CSV 读取中文名。
+`TerritoryType`、`ContentType`、等级需求、`ContentMemberType` 人数）；从 ffxiv-datamining-cn 的 CSV 读取中文名与国服客户端的 `TerritoryType`（国服文件的 `territory_id` 取自它）。
 两者按 `ContentFinderCondition` 的行号关联。**原始下载不纳入仓库**，仅将其 SHA-256
 记入 `provenance`。抓取失败时不写出任何文件，保留现有数据。
 

@@ -934,7 +934,7 @@
           "additionalProperties": false,
           "description": "What the ingress path discarded, by reason. Diagnostics only: counters, never a packet, an address or a port.",
           "properties": {
-            "dropped_no_stream": { "type": "integer", "minimum": 0, "description": "Frames whose connection had no tracked stream, or whose direction was abandoned after an unfillable gap." },
+            "dropped_no_stream": { "type": "integer", "minimum": 0, "description": "Frames whose connection had no tracked stream, or whose direction was abandoned earlier (an unfillable gap, a decoder that threw: see damaged_game_directions); frames after their direction's FIN; and resets on a game connection that a TCP stack would ignore (sequence not exactly the expected one when its turn comes, RFC 5961), which neither end the connection nor give up the direction." },
             "dropped_no_syn": { "type": "integer", "minimum": 0, "description": "Frames dropped because their direction never showed its own SYN: the classic signature of attaching mid-connection." },
             "expired_streams": { "type": "integer", "minimum": 0, "description": "Streams released after waiting too long for the OS to confirm ownership." },
             "unconfirmed_tuples": { "type": "integer", "minimum": 0, "description": "Distinct connections the OS TCP table never confirmed as the game's (between two local endpoints only as raw_packets_observed says)." },
@@ -943,7 +943,7 @@
             "handshakes": { "type": "integer", "minimum": 0, "description": "Connections opened because their TCP handshake was observed, whichever program they belong to (between two local endpoints only as raw_packets_observed says). Zero over a long session means no handshake reached the monitored paths at all." },
             "game_connections": { "type": "integer", "minimum": 0, "description": "Distinct connections the OS attributed to the game since capture started, web connections to other hosts (remote port 80 or 443), connections accepted by servers inside the game process and unconnected sockets excluded. A running total: background connections such as chat count too, so a value above preexisting_connections does not by itself mean the client reconnected while this capture was running." },
             "game_connections_now": { "type": "integer", "minimum": 0, "description": "Connections the OS attributes to the game in the most recent reading, web connections to other hosts (remote port 80 or 443), connections accepted by servers inside the game process and unconnected sockets excluded." },
-            "damaged_game_directions": { "type": "integer", "minimum": 0, "description": "Directions of owned, decoding game connections given up for good, session-wide: a sequence gap not filled in time, a frame that could not be decoded safely, or a direction that never showed its own SYN. Any of them makes the session's silence worthless as calibration evidence, as do packets_dropped." }
+            "damaged_game_directions": { "type": "integer", "minimum": 0, "description": "Directions of owned, decoding game connections given up for good, session-wide: a sequence gap not filled in time, a frame that could not be decoded safely, a decoder that threw (the exception goes to the local log as capture/decoder_failed instead of faulting the capture), or a direction that never showed its own SYN. Any of them makes the session's silence worthless as calibration evidence, as do packets_dropped." }
           }
         },
 

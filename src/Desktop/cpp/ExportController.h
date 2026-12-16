@@ -112,10 +112,11 @@ public:
     QVariantMap integrityCheckResult() const { return m_integrityResult; }
 
     /// The settings-page sentence for one CheckDatabaseIntegrity outcome.
-    /// Pure, so the wording is pinned without a backend.
+    /// Pure, so the wording is pinned without a backend. \a unknownMessage: the
+    /// failure refused the message type itself (BackendReply::isUnknownMessage).
     static QVariantMap describeIntegrityResult(bool ok, const QVariantMap &payload,
                                                const QString &errorCode,
-                                               const QString &errorMessage);
+                                               const QString &errorMessage, bool unknownMessage);
 
 Q_SIGNALS:
     void toastRequested(const QString &message);
@@ -136,6 +137,8 @@ private:
     /// Collector older than the section refuses is sent once more without it.
     void requestDiagnosticsReport(IBackend *backend, const QString &target, bool replace,
                                   const QJsonObject &desktop);
+    /// Hands the existing local \a folder to the shell and toasts whether it was opened.
+    void openFolder(const QString &folder);
 
     std::function<QString(const QString &, const QString &)> m_saveDialog;
     std::function<bool(const QString &)> m_confirmReplace;

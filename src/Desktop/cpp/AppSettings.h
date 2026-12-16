@@ -109,7 +109,7 @@ public:
     void setDutyCommunityView(const QVariantMap &view);
     /// Floating-window preferences; the overlay controller validates semantic bounds.
     QRect statisticsOverlayGeometry() const;
-    void setStatisticsOverlayGeometry(const QRect &geometry);
+    void setStatisticsOverlayGeometry(QRect geometry);
     double statisticsOverlayOpacity() const;
     void setStatisticsOverlayOpacity(double opacity);
     QStringList statisticsOverlayModules(const QStringList &fallback) const;

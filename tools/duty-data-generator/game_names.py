@@ -201,13 +201,15 @@ class TerritoryAudit:
 
     Rows disagreeing on more than MAX_TERRITORY_MISMATCH_RATIO (and more than five) mean the
     row ids are shifted; a territory column readable on fewer than MIN_TERRITORY_CHECKED_RATIO
-    of the named rows means the column itself moved. Either stops the run.
+    of the named rows means the column itself moved. Either stops the run. The duty data
+    generator audits the CN client's column against XIVAPI the same way (audit_cn_territories).
     """
 
-    def __init__(self):
-        self.eligible = {language: 0 for language in LANGUAGES}
-        self.checked = {language: 0 for language in LANGUAGES}
-        self.mismatches = {language: [] for language in LANGUAGES}
+    def __init__(self, languages=LANGUAGES, reference="the duty file"):
+        self.reference = reference
+        self.eligible = {language: 0 for language in languages}
+        self.checked = {language: 0 for language in languages}
+        self.mismatches = {language: [] for language in languages}
 
     def note(self, language, content_id, value, expected):
         if expected is None:
@@ -220,7 +222,7 @@ class TerritoryAudit:
             self.mismatches[language].append(content_id)
 
     def verify(self):
-        for language in LANGUAGES:
+        for language in self.eligible:
             eligible, checked = self.eligible[language], self.checked[language]
             mismatched = len(self.mismatches[language])
             if checked < MIN_TERRITORY_CHECKED_RATIO * eligible:
@@ -228,9 +230,9 @@ class TerritoryAudit:
                                   "duties; its territory column changed" % (language, checked,
                                                                            eligible))
             if mismatched > max(5, MAX_TERRITORY_MISMATCH_RATIO * checked):
-                raise SourceError("the %s source disagrees with the duty file on the territory "
+                raise SourceError("the %s source disagrees with %s on the territory "
                                   "of %d of %d duties; the row ids no longer line up"
-                                  % (language, mismatched, checked))
+                                  % (language, self.reference, mismatched, checked))
 
 
 def territory_of(value):

@@ -224,11 +224,14 @@ ColumnLayout {
         columnSpacing: 12
         rowSpacing: 12
 
+        // A field the status left out reads as a dash, never as a value the page made up
+        // ("v?", PID 0, 实例 0; review 2026-12-16).
         CapCell {
+            objectName: "captureMaintainerNpcap"
             kicker: qsTr("Npcap")
             value: section.capture.npcap_installed
                    ? (section.capture.npcap_version
-                      ? Runtime.fmt.npcapVersionLabel(section.capture.npcap_version) : "v?")
+                      ? Runtime.fmt.npcapVersionLabel(section.capture.npcap_version) : Runtime.fmt.dash())
                    : qsTr("未安装")
             sub: section.npcap.status
                  ? qsTr("%1 · WinPcap 兼容 %2 · 仅管理员 %3")
@@ -246,11 +249,12 @@ ColumnLayout {
         }
 
         CapCell {
+            objectName: "captureMaintainerProcess"
             kicker: qsTr("FF14 PID")
             value: section.capture.ffxiv_running
-                   ? String(section.capture.ffxiv_process_id || 0) : qsTr("未运行")
+                   ? String(section.capture.ffxiv_process_id || Runtime.fmt.dash()) : qsTr("未运行")
             sub: qsTr("实例 %1 · build %2 · region %3")
-                 .arg(section.game.instance_count !== undefined ? section.game.instance_count : 0,
+                 .arg(section.game.instance_count !== undefined ? section.game.instance_count : Runtime.fmt.dash(),
                       section.capture.game_build || Runtime.fmt.dash(),
                       section.capture.region || "UNKNOWN")
             valueColor: section.capture.ffxiv_running ? Theme.textPrimary : Theme.neutral400

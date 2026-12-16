@@ -41,7 +41,7 @@ private Q_SLOTS:
 #ifdef Q_OS_WIN
 /// Connects \a client to \a pipe and answers its live-event subscription with a
 /// heartbeat interval of \a heartbeatMs.
-bool subscribe(mrtest::TestPipe &pipe, mr::IpcClient &client, int heartbeatMs)
+bool subscribe(const mrtest::TestPipe &pipe, mr::IpcClient &client, int heartbeatMs)
 {
     client.setServerName(pipe.serverName);
     client.start();

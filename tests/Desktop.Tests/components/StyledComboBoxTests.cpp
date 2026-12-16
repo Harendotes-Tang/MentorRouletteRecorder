@@ -58,6 +58,7 @@ private slots:
     void dropdownRowPlatesFadeInPlace();
     void theListOpensOnTheSideWithRoom();
     void aMinimisedWindowIsNotSeen();
+    void theOptionsAreMeasuredOncePerList();
 };
 } // namespace
 
@@ -321,6 +322,57 @@ Window {
     scene.window()->showNormal();
     QTRY_VERIFY(box->property("feedbackVisible").toBool());
     QVERIFY(bar->property("feedbackVisible").toBool());
+    QCOMPARE(scene.warnings.count(), 0);
+}
+
+// Review 2026-12-16: DateField's year box (9900 years) laid every option out again, to measure
+// its width, each time it opened. The list is measured once; another list is measured again.
+void StyledComboBoxTests::theOptionsAreMeasuredOncePerList()
+{
+    Scene scene;
+    QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Window
+import MentorRecorder
+Window {
+    width: 480; height: 400; visible: true
+    StyledComboBox { objectName: "box"; x: 20; y: 20; width: 86
+                     model: Array.from({length: 2000}, (_, i) => String(i + 100)) }
+})"), qPrintable(scene.errors));
+    QVERIFY(QTest::qWaitForWindowExposed(scene.window()));
+    QQuickItem *box = scene.root->findChild<QQuickItem *>(QStringLiteral("box"));
+    QVERIFY(box);
+    QObject *popup = box->property("popup").value<QObject *>();
+    QVERIFY(popup);
+    QObject *metrics = nullptr;
+    const auto children = popup->findChildren<QObject *>();
+    for (QObject *child : children) {
+        if (QByteArray(child->metaObject()->className()).startsWith("QQuickTextMetrics"))
+            metrics = child;
+    }
+    QVERIFY(metrics);
+    QSignalSpy measured(metrics, SIGNAL(textChanged()));
+    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QVERIFY(measured.count() > 0);
+    const qreal widest = popup->property("widestOption").toReal();
+    QVERIFY(widest > 0);
+    QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+    QTRY_VERIFY(!popup->property("visible").toBool());
+
+    measured.clear();
+    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QCOMPARE(measured.count(), 0);
+    QCOMPARE(popup->property("widestOption").toReal(), widest);
+    QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+    QTRY_VERIFY(!popup->property("visible").toBool());
+
+    // Other options are measured when the list next opens.
+    QVERIFY(box->setProperty("model", QStringList{QStringLiteral("类型"), QStringLiteral("一个特别特别长的副本种类名称")}));
+    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QVERIFY(measured.count() > 0);
+    QVERIFY(popup->property("widestOption").toReal() > widest);
     QCOMPARE(scene.warnings.count(), 0);
 }
 

@@ -25,12 +25,12 @@ public sealed class SharedCalibrationQuarantineTests
         var code = bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
         bed.PublishListed(new Bed.Listing(code, Quarantined: !quarantined, QuarantineEpoch: 1));
         var services = bed.Services();
-        var initial = await services.FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        var initial = await services.FetchSharedCalibration(Region.Cn, Bed.Build, null, CancellationToken.None);
         Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, initial, bed.Db.Clock.UtcNow).Recorded);
 
         bed.PublishListed(new Bed.Listing(code, Quarantined: quarantined, QuarantineEpoch: 2));
         FailCodeDownloads(bed);
-        var refreshed = await services.FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        var refreshed = await services.FetchSharedCalibration(Region.Cn, Bed.Build, null, CancellationToken.None);
         Assert.Equal(SharedFetchStatus.CodesUnavailable, refreshed.Status);
         Assert.True(refreshed.IndexWasRead);
         Assert.Empty(refreshed.Candidates);
@@ -52,7 +52,7 @@ public sealed class SharedCalibrationQuarantineTests
         using var bed = new Bed();
         var code = bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
         bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 2));
-        var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, null, CancellationToken.None);
         Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, fetched, bed.Db.Clock.UtcNow).Recorded);
 
         bed.Db.Clock.UtcNow += SharedCalibrationStore.AutoFetchInterval + TimeSpan.FromSeconds(1);
@@ -74,7 +74,7 @@ public sealed class SharedCalibrationQuarantineTests
         using var bed = new Bed();
         var code = bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState);
         bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 3));
-        var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, null, CancellationToken.None);
         Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, fetched, bed.Db.Clock.UtcNow).Recorded);
         using var held = File.Open(Path.Combine(Path.GetDirectoryName(bed.StatePath)!,
             code.Sha[..12] + SharedCalibrationIndex.CodeExtension), FileMode.Open, FileAccess.Read, FileShare.None);
@@ -152,7 +152,7 @@ public sealed class SharedCalibrationQuarantineTests
             PublishBehindEightCachedCandidates(bed, code);
         else
             bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 1));
-        var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, null, CancellationToken.None);
         Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, fetched, bed.Db.Clock.UtcNow).Recorded);
         var requests = bed.Transport.Requests.Count;
         using var held = lockCode ? File.Open(Path.Combine(Path.GetDirectoryName(bed.StatePath)!,
@@ -425,7 +425,7 @@ public sealed class SharedCalibrationQuarantineTests
         CaptureSettingsStore.Apply(new SettingsRepository(bed.Db.Database, bed.Db.Clock),
             new CaptureSettingsUpdate { AutoCalibrationEnabled = false });
         bed.PublishListed(new Bed.Listing(code, Revoked: revoked, Quarantined: !revoked, QuarantineEpoch: 2));
-        var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        var fetched = await bed.Services().FetchSharedCalibration(Region.Cn, Bed.Build, null, CancellationToken.None);
         Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, fetched, bed.Db.Clock.UtcNow).Recorded);
         var requests = bed.Transport.Requests.Count;
         var restarted = await bed.ReadyPipelineAsync();
@@ -469,7 +469,7 @@ public sealed class SharedCalibrationQuarantineTests
 
         bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 7));
         var services = bed.Services() with { SelectTemplate = _ => changed };
-        var fetched = await services.FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        var fetched = await services.FetchSharedCalibration(Region.Cn, Bed.Build, null, CancellationToken.None);
         Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, changed.Source.ProfileSha256, fetched, bed.Db.Clock.UtcNow).Recorded);
         var requests = bed.Transport.Requests.Count;
         var pipeline = await bed.ReadyPipelineAsync(services);
@@ -621,7 +621,7 @@ public sealed class SharedCalibrationQuarantineTests
         else
             bed.PublishListed(new Bed.Listing(code, Quarantined: true, QuarantineEpoch: 1));
         FailCodeDownloads(bed);
-        var refreshed = await services.FetchSharedCalibration(Region.Cn, Bed.Build, CancellationToken.None);
+        var refreshed = await services.FetchSharedCalibration(Region.Cn, Bed.Build, null, CancellationToken.None);
         Assert.Equal(SharedFetchStatus.CodesUnavailable, refreshed.Status);
         Assert.True(bed.Store.RecordFetch(Region.Cn, Bed.Build, Bed.TemplateSha, refreshed, bed.Db.Clock.UtcNow).Recorded);
         var restarted = await bed.ReadyPipelineAsync(services);

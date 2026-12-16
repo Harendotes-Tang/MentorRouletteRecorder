@@ -266,6 +266,35 @@ public sealed class CaptureMidstreamTests : IDisposable
     }
 
     /// <summary>
+    /// Review 2026-12-16. The rejection that completes the verdict is reported on the decode thread, which holds the
+    /// reassembly lock - and through it the Npcap reader - while it reports. Whether the verdict starts the automatic
+    /// path recovery used to be decided by reading the follow setting from the database there, under the controller's
+    /// gate, so a database write in progress held the network reader up. The verdict, and the recovery it starts,
+    /// are reached without waiting for the database.
+    /// </summary>
+    [Fact]
+    public async Task AVerdictReachedOnTheDecodeThreadNeverWaitsForTheDatabase()
+    {
+        _preexisting = 0;
+        using var controller = Build();
+        controller.Start();
+        Source.IngressCounters = new CaptureIngressCounters(
+            RawPackets: 400, DroppedNoStream: 380, DroppedNoSyn: 20, GameConnections: 2, GameConnectionsNow: 2);
+
+        await using (var blocker = new DatabaseBlocker(_database.Database))
+        {
+            await blocker.Entered.WaitAsync(TimeSpan.FromSeconds(5));
+            var rejected = Task.Factory.StartNew(Source.PushDecodeError, CancellationToken.None,
+                TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Assert.Same(rejected, await Task.WhenAny(rejected, Task.Delay(TimeSpan.FromSeconds(2))));
+        }
+
+        var snapshot = controller.Snapshot();
+        Assert.Equal(CaptureSilentReason.Midstream, snapshot.SilentReason);
+        Assert.Equal(PathRecoveryState.Recovering, snapshot.PathRecovery.State);
+    }
+
+    /// <summary>
     /// Audit 2026-10-03, OA-6. Before login the game holds no connection, while other programs'
     /// long-lived connections fill the adapter with continuations nobody saw the handshake of.
     /// Every frame dropped is then not evidence about the game, and telling the player to log
@@ -644,19 +673,7 @@ public sealed class CaptureMidstreamTests : IDisposable
         return source;
     }
 
-    private void WaitForStatus(string message)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (DateTime.UtcNow < deadline)
-        {
-            if (_status.Entries.Any(entry => entry.Message == message))
-            {
-                return;
-            }
-
-            Thread.Sleep(10);
-        }
-
-        Assert.Fail("the midstream verdict never reached a status listener");
-    }
+    private void WaitForStatus(string message) =>
+        Poll.Until(() => _status.Entries.Any(entry => entry.Message == message),
+            "the midstream verdict never reached a status listener");
 }

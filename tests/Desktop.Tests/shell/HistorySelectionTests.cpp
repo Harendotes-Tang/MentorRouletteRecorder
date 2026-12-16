@@ -284,7 +284,7 @@ private Q_SLOTS:
     void aStageErrorRetainsItsMessageReferenceAndDetails()
     {
         ControlledBackend backend;
-        auto *result = backend.requestWithHistorySelection(
+        const auto *result = backend.requestWithHistorySelection(
             QStringLiteral("PreviewRunRegionMigration"),
             mr::IBackend::prepareHistorySelection({}, selectionTargets()));
         const QString stage = QStringLiteral("StageHistorySelection");

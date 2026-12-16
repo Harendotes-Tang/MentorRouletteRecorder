@@ -515,6 +515,7 @@ public static class Program
         using var watchdog = StartParentWatchdog(options, stopping, logger);
         using var host = OpenHost(serveLease, logger);
         serveLease.Host = host;
+        using var shutdownNoted = NoteShutdownOnStop(host, stopping.Token);
 
         logger.Write(LogLevel.Info, "startup", "database_ready", new Dictionary<string, object?>
         {
@@ -807,6 +808,17 @@ public static class Program
     /// </summary>
     private static readonly TimeSpan UnregisterWaitTimeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// Tells the host when the stop is requested - Ctrl+C, the stop event or the parent watchdog - so the ten
+    /// seconds the Desktop and the watchdog give the whole shutdown are counted from then, before the pipe drains, and
+    /// not from the moment the host begins to close (<see cref="CollectorHost.NoteShutdownRequested"/>, review
+    /// 2026-12-16). A request already made is noted at once.
+    /// </summary>
+    /// <param name="host">The host whose shutdown budget this is.</param>
+    /// <param name="stopping">The one stop token the serve loop watches.</param>
+    internal static CancellationTokenRegistration NoteShutdownOnStop(CollectorHost host, CancellationToken stopping) =>
+        stopping.Register(() => host.NoteShutdownRequested());
+
     /// <summary>Does nothing on disposal; used where an optional resource could not be taken.</summary>
     private sealed class NullDisposable : IDisposable
     {
@@ -1003,14 +1015,24 @@ public static class Program
             Release();
         }
 
-        private void Release()
-        {
-            _fileLease?.Dispose();
-            database.Dispose();
-            local.Dispose();
-            machine.Dispose();
-            Pid.Dispose();
-        }
+        private void Release() =>
+            ReleaseServeLease(fileLease: _fileLease, database: database, local: local, machine: machine, pid: Pid);
+    }
+
+    /// <summary>
+    /// Releases a serve lease: its handles in the reverse of the order they were taken (the database file's
+    /// identity, the database path, the session-local and the machine-wide pipe lease), and the pid file last, so the
+    /// file's absence never means the lease is still held (<see cref="ServePidFile"/>). A separate step so the order
+    /// can be checked: sampled from outside the process, two adjacent releases cannot be told apart (review R4, H3).
+    /// </summary>
+    internal static void ReleaseServeLease(
+        IDisposable? fileLease, IDisposable database, IDisposable local, IDisposable machine, IDisposable pid)
+    {
+        fileLease?.Dispose();
+        database.Dispose();
+        local.Dispose();
+        machine.Dispose();
+        pid.Dispose();
     }
 
     /// <summary>

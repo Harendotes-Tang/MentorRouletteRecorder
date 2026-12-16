@@ -380,7 +380,7 @@ ColumnLayout {
                     // ScrollView keeps the cursor visible; native text paste and
                     // the image-only shortcut retain their existing behavior.
                     Keys.priority: Keys.BeforeItem
-                    Keys.onPressed: function (event) { formViewport.dialog.handleNotePaste(event) }
+                    Keys.onPressed: function (event) { formViewport.dialog.handleNotePaste(event, textArea) }
                 }
             }
 

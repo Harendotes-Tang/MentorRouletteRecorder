@@ -340,6 +340,13 @@ private:
     /// Set where the engine is given a line, never cleared when it falls idle -
     /// an idle engine has nothing to stop either way.
     bool m_engineHoldsOnlyTest = false;
+    /// Run announcements handed to the engine while it was saying something else and not
+    /// begun yet, oldest first. A 试听 or a free-form line cuts the engine's queue off with
+    /// what it says (QTextToSpeech::say()); these are handed back after it.
+    QStringList m_localWaiting;
+    /// Set while this service gives the engine a line itself: aboutToSynthesize() then
+    /// announces that line, not one taken from the engine's queue.
+    bool m_feedingEngine = false;
     /// Settings.ttsEnabled and onlineVoiceSelected() as last seen, so a change
     /// of either is noticed once (onSettingsChanged).
     bool m_announcementsEnabled = true;

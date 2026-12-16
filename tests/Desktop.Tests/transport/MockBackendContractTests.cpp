@@ -5,7 +5,9 @@
 // 提醒与宏 actions a mock run reaches - submission refusals, file import, the GitHub account
 // actions and the source update in "keep" mode; since the 2026-12-06 audit also every Run key
 // against the schema (J-2), the trend calendar's fallback (J-1) and network_path's game traffic
-// count (K4-1). MockBackendTests.cpp holds the older checks.
+// count (K4-1); since the 2026-12-16 review (R3) the live events of mutations and of a finished
+// run, and the refusals, links and paging the Collector has. MockBackendTests.cpp holds the
+// older checks.
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
@@ -27,13 +29,38 @@
 #include <QStandardPaths>
 #include <QTest>
 #include <QTimeZone>
+#include <QUrl>
+#include <QVariantMap>
 
 namespace {
 
 using mrtest::Answer;
 using mrtest::ask;
+using mrtest::askWithId;
 using mrtest::autoRun;
 using mrtest::collectorChinese;
+using mrtest::previewImport;
+using mrtest::runCount;
+
+/// Every live event the backend emits while it lives.
+struct EventLog
+{
+    explicit EventLog(const mr::IBackend &backend)
+    {
+        QObject::connect(&backend, &mr::IBackend::liveEvent, &context,
+                         [this](const QVariantMap &event) { events.append(event); });
+    }
+    /// The kind of every event so far, in order.
+    QStringList kinds() const
+    {
+        QStringList out;
+        for (const QVariantMap &event : events)
+            out.append(event.value(QStringLiteral("kind")).toString());
+        return out;
+    }
+    QObject context;
+    QList<QVariantMap> events;
+};
 
 QString entryId(int number)
 {
@@ -515,6 +542,445 @@ private Q_SLOTS:
             QCOMPARE(localRow(backend, reminder).value(QStringLiteral("content")).toObject().value(QStringLiteral("links")).toArray(),
                      keep ? QJsonArray() : QJsonArray{macro});
         }
+    }
+
+    // R3-1: MessageDispatcher.PublishAndRender, ReflectionHandlers, RunImportHandlers, UpdateBaseline
+    // and BatchMutateRuns publish run_created / run_updated and stats_invalidated for an applied
+    // mutation, and nothing for a replay or a save that changed nothing. The mock published none.
+    void appliedMutationsPublishTheCollectorsLiveEvents()
+    {
+        mr::MockBackend backend;
+        backend.setLiveMode(mr::MockBackend::LiveMode::None);
+        const QString id = QStringLiteral("11111111-1111-4111-8111-111111111111");
+        backend.resetRuns({autoRun(id, QStringLiteral("COMPLETED"), true)});
+        backend.setAchievement(100, 10);
+        EventLog log(backend);
+        const QString reason = QString::fromUtf8("核对");
+        const QStringList runAndStats{QStringLiteral("run_updated"), QStringLiteral("stats_invalidated")};
+
+        const QJsonObject correction{{"run_id", id}, {"expected_revision", 1},
+                                     {"changes", QJsonObject{{"note", "x"}}}, {"reason", reason}};
+        const QString requestId = QStringLiteral("22222222-2222-4222-8222-222222222222");
+        QVERIFY(askWithId(backend, QStringLiteral("CorrectRun"), correction, requestId).ok);
+        QTRY_COMPARE(log.kinds(), runAndStats);
+        QCOMPARE(log.events.at(0).value(QStringLiteral("event_type")).toString(), QStringLiteral("RunUpdated"));
+        QCOMPARE(log.events.at(0).value(QStringLiteral("run")).toMap().value(QStringLiteral("revision")).toInt(), 2);
+        QCOMPARE(log.events.at(1).value(QStringLiteral("event_type")).toString(), QStringLiteral("DiagnosticsMessage"));
+        log.events.clear();
+        QVERIFY(askWithId(backend, QStringLiteral("CorrectRun"), correction, requestId).payload
+                    .value(QStringLiteral("idempotent_replay")).toBool());
+        QTest::qWait(20);
+        QVERIFY(log.events.isEmpty());
+
+        QVERIFY(ask(backend, QStringLiteral("SetRunReflection"),
+                    {{"run_id", id}, {"mood", "good"}, {"text", QString::fromUtf8("心得")}}).ok);
+        QTRY_COMPARE(log.kinds(), runAndStats);
+        QCOMPARE(log.events.at(1).value(QStringLiteral("message")).toString(), QStringLiteral("reflection_changed"));
+        log.events.clear();
+
+        const Answer created = ask(backend, QStringLiteral("CreateManualRun"),
+                                   {{"region", "CN"}, {"content_id", 5}, {"result", "COMPLETED"},
+                                    {"entered_at_utc", "2026-09-01T12:01:00.000Z"},
+                                    {"ended_at_utc", "2026-09-01T12:10:00.000Z"}, {"reason", reason}});
+        QVERIFY2(created.ok, qPrintable(created.message));
+        QTRY_COMPARE(log.kinds(), (QStringList{QStringLiteral("run_created"), QStringLiteral("stats_invalidated")}));
+        QCOMPARE(log.events.at(0).value(QStringLiteral("event_type")).toString(), QStringLiteral("RunStarted"));
+        QCOMPARE(log.events.at(0).value(QStringLiteral("run")).toMap().value(QStringLiteral("run_id")).toString(),
+                 created.payload.value(QStringLiteral("run_id")).toString());
+        log.events.clear();
+
+        // A baseline save announces only the statistics, and only when it changed something.
+        const QJsonObject baseline{{"goal_count", 200}, {"baseline_completed_count", 10}, {"reason", reason}};
+        QVERIFY(ask(backend, QStringLiteral("UpdateAchievementBaseline"), baseline).ok);
+        QTRY_COMPARE(log.kinds(), QStringList{QStringLiteral("stats_invalidated")});
+        log.events.clear();
+        QVERIFY(ask(backend, QStringLiteral("UpdateAchievementBaseline"), baseline).ok);
+        QTest::qWait(20);
+        QVERIFY(log.events.isEmpty());
+
+        // A batch and an import announce only the statistics; a replayed import nothing.
+        QVERIFY(ask(backend, QStringLiteral("BatchMutateRuns"),
+                    {{"action", "soft_delete"}, {"reason", reason},
+                     {"runs", QJsonArray{QJsonObject{{"run_id", id}, {"expected_revision", 2}}}}}).ok);
+        QTRY_COMPARE(log.kinds(), QStringList{QStringLiteral("stats_invalidated")});
+        log.events.clear();
+        const Answer preview = previewImport(backend, QStringLiteral("JSON"),
+                                             {QJsonObject{{"region", "CN"}, {"content_id", 5}, {"result", "COMPLETED"},
+                                                          {"entered_at_utc", "2026-09-02T12:01:00.000Z"},
+                                                          {"ended_at_utc", "2026-09-02T12:10:00.000Z"}}},
+                                             QStringLiteral("own.json"));
+        QVERIFY2(preview.ok, qPrintable(preview.message));
+        const QJsonObject commit{{"preview_id", preview.payload.value(QStringLiteral("preview_id"))},
+                                 {"row_numbers", QJsonArray{1}}, {"confirm_own_records", true}};
+        QVERIFY(ask(backend, QStringLiteral("CommitRunImport"), commit).ok);
+        QTRY_COMPARE(log.kinds(), QStringList{QStringLiteral("stats_invalidated")});
+        QCOMPARE(log.events.at(0).value(QStringLiteral("message")).toString(), QStringLiteral("records_imported"));
+        log.events.clear();
+        QVERIFY(ask(backend, QStringLiteral("CommitRunImport"), commit).payload.value(QStringLiteral("replayed")).toBool());
+        QTest::qWait(20);
+        QVERIFY(log.events.isEmpty());
+
+        // A restore, a delete and an undo announce the run as it now stands, as a correction does;
+        // a batch assignment only the statistics, in the batch's sentence (CR DB2, DB5).
+        int revision = 3;
+        for (const char *type : {"RestoreRun", "SoftDeleteRun", "UndoRevision"}) {
+            const Answer applied = ask(backend, QLatin1String(type), {{"run_id", id}, {"expected_revision", revision++}, {"reason", reason}});
+            QVERIFY2(applied.ok, qPrintable(QLatin1String(type) + u' ' + applied.message));
+            QTRY_COMPARE(log.kinds(), runAndStats);
+            QCOMPARE(log.events.at(0).value(QStringLiteral("run")).toMap().value(QStringLiteral("revision")).toInt(), revision);
+            QCOMPARE(log.events.at(1).value(QStringLiteral("message")).toString(), QString::fromUtf8("记录已变更，统计需要重新查询。"));
+            log.events.clear();
+        }
+        const int other = backend.addCharacterProfile(QStringLiteral("CN"), QStringLiteral("B"), 50, 0, false);
+        QVERIFY(ask(backend, QStringLiteral("BatchMutateRuns"),
+                    {{"action", "assign_profile"}, {"profile_id", other}, {"reason", reason},
+                     {"runs", QJsonArray{QJsonObject{{"run_id", id}, {"expected_revision", revision}}}}}).ok);
+        QTRY_COMPARE(log.kinds(), QStringList{QStringLiteral("stats_invalidated")});
+        QCOMPARE(log.events.at(0).value(QStringLiteral("message")).toString(), QString::fromUtf8("历史记录已批量更新，请重新查询。"));
+    }
+
+    // R3-2: LiveEventBus.PublishRunFinished carries the run as it now stands, with its final result,
+    // stored before the event; the match is published before the run is entered or its duty known.
+    // The mock sent the frozen in-flight run and never stored it.
+    void aFinishedRunIsStoredAndCarriedByItsEvents()
+    {
+        mr::MockBackend backend;
+        const int before = runCount(backend);
+        EventLog log(backend);
+        backend.simulateRunTransitions(QStringLiteral("COMPLETED"));
+        QCOMPARE(log.kinds(), (QStringList{QStringLiteral("run_state_changed"), QStringLiteral("run_state_changed"),
+                                           QStringLiteral("run_state_changed"), QStringLiteral("run_finished")}));
+        const QVariantMap matched = log.events.at(0).value(QStringLiteral("run")).toMap();
+        QVERIFY(!matched.value(QStringLiteral("run_id")).toString().isEmpty());
+        for (const char *key : {"entered_at_utc", "content_id", "duty_name", "job_id"})
+            QVERIFY2(matched.value(QLatin1String(key)).isNull(), key);
+        const QVariantMap finished = log.events.at(3).value(QStringLiteral("run")).toMap();
+        QCOMPARE(log.events.at(3).value(QStringLiteral("state")).toString(), QStringLiteral("COMPLETED"));
+        QCOMPARE(finished.value(QStringLiteral("run_id")), matched.value(QStringLiteral("run_id")));
+        QCOMPARE(finished.value(QStringLiteral("result")).toString(), QStringLiteral("COMPLETED"));
+        QVERIFY(QDateTime::fromString(finished.value(QStringLiteral("ended_at_utc")).toString(), Qt::ISODateWithMs).isValid());
+        QVERIFY(finished.value(QStringLiteral("duration_ms")).toDouble() > 0);
+        QCOMPARE(finished.value(QStringLiteral("pending_review")).toBool(), false);
+        QCOMPARE(log.events.at(2).value(QStringLiteral("run")).toMap().value(QStringLiteral("result")).toString(),
+                 QStringLiteral("COMPLETED"));
+        QCOMPARE(ask(backend, QStringLiteral("GetCurrentRun")).payload.value(QStringLiteral("state")).toString(),
+                 QStringLiteral("IDLE"));
+        QCOMPARE(runCount(backend), before + 1);
+        const Answer chain = ask(backend, QStringLiteral("GetRunRevisions"),
+                                 {{"run_id", finished.value(QStringLiteral("run_id")).toString()}});
+        QVERIFY(chain.ok);
+        QCOMPARE(chain.payload.value(QStringLiteral("items")).toArray().at(0).toObject()
+                     .value(QStringLiteral("change_kind")).toString(), QStringLiteral("CREATE_AUTO"));
+
+        // The same finish arriving again names the same run; the next run is another one.
+        log.events.clear();
+        backend.emitRunFinished(QStringLiteral("COMPLETED"));
+        QCOMPARE(log.events.at(0).value(QStringLiteral("run")).toMap().value(QStringLiteral("run_id")),
+                 finished.value(QStringLiteral("run_id")));
+        QCOMPARE(runCount(backend), before + 1);
+        log.events.clear();
+        backend.simulateRunTransitions(QStringLiteral("UNKNOWN_FINAL_STATE"));
+        const QVariantMap unknown = log.events.last().value(QStringLiteral("run")).toMap();
+        QVERIFY(unknown.value(QStringLiteral("run_id")) != finished.value(QStringLiteral("run_id")));
+        QCOMPARE(unknown.value(QStringLiteral("result")).toString(), QStringLiteral("UNKNOWN"));
+        QCOMPARE(unknown.value(QStringLiteral("pending_review")).toBool(), true);
+        QCOMPARE(runCount(backend), before + 2);
+    }
+
+    // R3-3: LiveProtocolPipeline.ValidateCandidateModeChange - the candidate observer is set up when a
+    // capture session starts, so validation cannot be switched on while capture runs; off always can.
+    void candidateValidationWaitsForCaptureToStop()
+    {
+        mr::MockBackend backend;
+        const QJsonObject on{{"candidate_validation_enabled", true}};
+        const Answer refused = ask(backend, QStringLiteral("UpdateCaptureSettings"), on);
+        QCOMPARE(refused.code, QStringLiteral("ERR_CAPTURE_ALREADY_RUNNING"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("UpdateCaptureSettings"), on),
+                 QStringLiteral("capture.settings.stop_before_validation"));
+        QVERIFY(!ask(backend, QStringLiteral("GetCaptureSettings")).payload
+                     .value(QStringLiteral("candidate_validation_enabled")).toBool());
+        QVERIFY(ask(backend, QStringLiteral("StopCapture")).ok);
+        QVERIFY(ask(backend, QStringLiteral("UpdateCaptureSettings"), on).ok);
+        QVERIFY(ask(backend, QStringLiteral("StartCapture")).ok);
+        QVERIFY(ask(backend, QStringLiteral("UpdateCaptureSettings"), {{"candidate_validation_enabled", false}}).ok);
+    }
+
+    // R3-4: CalibrationHandlers.Confirm accepts RELABEL with a roulette_name, which the Desktop sends
+    // for 改名, and words its refusals from the catalogue. It reads the verdicts before it asks the
+    // pipeline whether a draft is ready (CR DB3).
+    void calibrationRelabelIsAcceptedWithItsName()
+    {
+        mr::MockBackend backend;
+        const auto verdicts = [](const QJsonObject &verdict) {
+            return QJsonObject{{"verdicts", verdict.isEmpty() ? QJsonArray() : QJsonArray{verdict}}};
+        };
+        backend.setCalibrationFixture(QStringLiteral("observing"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("ConfirmCalibration"), verdicts({{"event_id", "e1"}, {"verdict", "MAYBE"}})),
+                 QStringLiteral("calibration.verdict_invalid"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("ConfirmCalibration"), verdicts({{"event_id", "e1"}, {"verdict", "CORRECT"}})),
+                 QStringLiteral("calibration.not_ready"));
+        backend.setCalibrationFixture(QStringLiteral("ready"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("ConfirmCalibration"), verdicts({})),
+                 QStringLiteral("calibration.verdicts_empty"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("ConfirmCalibration"),
+                            verdicts({{"event_id", "e1"}, {"verdict", "MAYBE"}})),
+                 QStringLiteral("calibration.verdict_invalid"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("ConfirmCalibration"),
+                            verdicts({{"event_id", "e1"}, {"verdict", "RELABEL"}})),
+                 QStringLiteral("calibration.relabel_needs_name"));
+        const Answer relabelled = ask(backend, QStringLiteral("ConfirmCalibration"),
+                                      verdicts({{"event_id", "e1"}, {"verdict", "RELABEL"},
+                                                {"roulette_name", QString::fromUtf8("导随")}}));
+        QVERIFY2(relabelled.ok, qPrintable(relabelled.message));
+        QCOMPARE(backend.calibrationFixture(), QStringLiteral("done"));
+        backend.setCalibrationFixture(QStringLiteral("ready"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("ConfirmCalibration"), verdicts({{"event_id", "e1"}, {"verdict", "WRONG"}})),
+                 QStringLiteral("calibration.rejected"));
+        QCOMPARE(backend.calibrationFixture(), QStringLiteral("observing"));
+    }
+
+    // R3-5: MentorRunStateMachine - stopping capture interrupts a run inside a duty and cancels one
+    // only matched; with no run in flight nothing finishes and only the capture status changes.
+    void stoppingCaptureFinishesOnlyARunInFlight()
+    {
+        mr::MockBackend backend;
+        EventLog log(backend);
+        QVERIFY(ask(backend, QStringLiteral("StopCapture")).ok);
+        QTRY_VERIFY(log.kinds().contains(QStringLiteral("run_finished")));
+        const QVariantMap finished = log.events.last();
+        QCOMPARE(finished.value(QStringLiteral("state")).toString(), QStringLiteral("INTERRUPTED"));
+        QCOMPARE(finished.value(QStringLiteral("run")).toMap().value(QStringLiteral("result")).toString(),
+                 QStringLiteral("INTERRUPTED"));
+        QVERIFY(!finished.value(QStringLiteral("run")).toMap().value(QStringLiteral("run_id")).toString().isEmpty());
+        log.events.clear();
+        QVERIFY(ask(backend, QStringLiteral("StartCapture")).ok);
+        QVERIFY(ask(backend, QStringLiteral("StopCapture")).ok);
+        QTRY_VERIFY(log.kinds().contains(QStringLiteral("collector_status")));
+        QVERIFY(!log.kinds().contains(QStringLiteral("run_finished")));
+
+        mr::MockBackend matched;
+        matched.setLiveMode(mr::MockBackend::LiveMode::Matched);
+        EventLog cancelled(matched);
+        QVERIFY(ask(matched, QStringLiteral("StopCapture")).ok);
+        QTRY_VERIFY(cancelled.kinds().contains(QStringLiteral("run_finished")));
+        QCOMPARE(cancelled.events.last().value(QStringLiteral("state")).toString(), QStringLiteral("CANCELLED_BEFORE_ENTRY"));
+        QCOMPARE(cancelled.events.last().value(QStringLiteral("run")).toMap().value(QStringLiteral("result")).toString(),
+                 QStringLiteral("CANCELLED_BEFORE_ENTRY"));
+    }
+
+    // R3-7 / R3-11: refusals the mock wrote in its own words are the Collector's catalogue sentences,
+    // and the capture and validation requests the Collector refuses are refused.
+    void captureAndHistoryRefusalsAreTheCollectors()
+    {
+        mr::MockBackend backend;
+        QCOMPARE(refusalKey(backend, QStringLiteral("StartCaptureValidation"), {}), QStringLiteral("capture.ownership_busy"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("UpdateHistoryRetentionSettings"), {{"retention_days", 40000}}),
+                 QStringLiteral("history.retention_days_range"));
+        const QString id = QStringLiteral("11111111-1111-4111-8111-111111111111");
+        backend.resetRuns({autoRun(id, QStringLiteral("COMPLETED"), true)});
+        QCOMPARE(refusalKey(backend, QStringLiteral("CorrectRun"),
+                            {{"run_id", id}, {"expected_revision", 1}, {"changes", QJsonObject{{"game_build", "x"}}},
+                             {"reason", "r"}}),
+                 QStringLiteral("ipc.field.unknown"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("UndoRevision"), {{"run_id", id}, {"reason", "r"}}),
+                 QStringLiteral("mutation.undo.creation"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("CreateManualRun"),
+                            {{"region", "CN"}, {"result", "COMPLETED"}, {"game_build", "x"}, {"reason", "r"}}),
+                 QStringLiteral("ipc.field.unknown"));
+
+        // Validation: one session at a time, the declared markers, identity steps in an identity round.
+        QVERIFY(ask(backend, QStringLiteral("StopCapture")).ok);
+        QVERIFY(ask(backend, QStringLiteral("StartCaptureValidation")).ok);
+        QCOMPARE(refusalKey(backend, QStringLiteral("StartCaptureValidation"), {}),
+                 QStringLiteral("capture.validation.still_running"));
+        backend.setValidationFixture(QStringLiteral("RECORDING"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("AddCaptureValidationMarker"), {{"marker", "lunch"}}),
+                 QStringLiteral("capture.validation.marker_invalid"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("AddCaptureValidationMarker"), {{"marker", "character_a"}}),
+                 QStringLiteral("capture.validation.marker_invalid"));
+        QVERIFY(ask(backend, QStringLiteral("AddCaptureValidationMarker"), {{"marker", "pop"}}).ok);
+
+        mr::MockBackend undetermined;
+        undetermined.setAdapterUndetermined(true);
+        QCOMPARE(refusalKey(undetermined, QStringLiteral("StartCapture"), {}), QStringLiteral("capture.start.adapter_undetermined"));
+        QVERIFY(ask(undetermined, QStringLiteral("StartCapture"), {{"adapter_id", "Ethernet"}}).ok);
+
+        mr::MockBackend missing;
+        missing.setNpcapMissing(true);
+        QCOMPARE(refusalKey(missing, QStringLiteral("StartCapture"), {}), QStringLiteral("capture.npcap.not_installed"));
+        QCOMPARE(refusalKey(missing, QStringLiteral("StartCaptureValidation"), {}),
+                 QStringLiteral("capture.validation.npcap_unavailable"));
+    }
+
+    // R3-8: MessageDispatcher.BackupDatabase answers the file it wrote - the managed backup folder
+    // when the request names none, as the Desktop's never does - and how many old copies it pruned.
+    void backupNamesTheFileItWrote()
+    {
+        mr::MockBackend backend;
+        const Answer backup = ask(backend, QStringLiteral("BackupDatabase"));
+        QVERIFY(backup.ok);
+        const QString target = backup.payload.value(QStringLiteral("target_path")).toString();
+        QVERIFY2(target.startsWith(backend.dataDirectory()) && target.endsWith(QStringLiteral(".db")), qPrintable(target));
+        QVERIFY(backup.payload.value(QStringLiteral("pruned_count")).isDouble());
+    }
+
+    // R3-9: $defs/ProtocolProfileStatus and $defs/Run are additionalProperties: false, and the run in
+    // flight carries the required pending_review like every other Run.
+    void liveRunsAndProfileStatusCarryOnlyDeclaredFields()
+    {
+        mr::MockBackend backend;
+        const QSet<QString> profileFields = declaredProperties("ProtocolProfileStatus");
+        QVERIFY(!profileFields.isEmpty());
+        const QJsonObject profile = ask(backend, QStringLiteral("GetProtocolProfileStatus")).payload;
+        QVERIFY2(undeclaredKeys(profile, profileFields).isEmpty(), qPrintable(undeclaredKeys(profile, profileFields).join(u',')));
+
+        const QSet<QString> runFields = declaredProperties("Run");
+        const QJsonObject live = ask(backend, QStringLiteral("GetCurrentRun")).payload.value(QStringLiteral("run")).toObject();
+        QCOMPARE(live.value(QStringLiteral("pending_review")), QJsonValue(false));
+        QVERIFY2(undeclaredKeys(live, runFields).isEmpty(), qPrintable(undeclaredKeys(live, runFields).join(u',')));
+        EventLog log(backend);
+        backend.simulateRunTransitions(QStringLiteral("COMPLETED"));
+        for (const QVariantMap &event : std::as_const(log.events)) {
+            const QJsonObject run = QJsonObject::fromVariantMap(event.value(QStringLiteral("run")).toMap());
+            QVERIFY2(undeclaredKeys(run, runFields).isEmpty(), qPrintable(undeclaredKeys(run, runFields).join(u',')));
+            QVERIFY(run.contains(QStringLiteral("pending_review")));
+        }
+    }
+
+    // R3-10: CalibrationHandlers.Discard / LiveProtocolPipeline.DiscardCalibration. 重新观察 keeps a
+    // local profile in force; 重新校准 retires it, which offers the rollback; retiring and restoring
+    // together is refused, and so is either while a run is under way.
+    void recalibrationRetiresAndRefusesLikeTheCollector()
+    {
+        mr::MockBackend backend;
+        backend.setCalibrationFixture(QStringLiteral("idle"));
+        const Answer observed = ask(backend, QStringLiteral("DiscardCalibration"));
+        QVERIFY(observed.ok);
+        QCOMPARE(backend.calibrationFixture(), QStringLiteral("idle"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("DiscardCalibration"),
+                            {{"retire_local_profile", true}, {"restore_local_profile", true}}),
+                 QStringLiteral("calibration.discard_conflict"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("DiscardCalibration"), {{"retire_local_profile", true}}),
+                 QStringLiteral("calibration.change_during_run"));
+        backend.setLiveMode(mr::MockBackend::LiveMode::None);
+        const Answer retired = ask(backend, QStringLiteral("DiscardCalibration"), {{"retire_local_profile", true}});
+        QVERIFY2(retired.ok, qPrintable(retired.message));
+        QCOMPARE(retired.payload.value(QStringLiteral("state")).toString(), QStringLiteral("OBSERVING"));
+        QVERIFY(backend.retiredLocalProfileAvailable());
+        QVERIFY(ask(backend, QStringLiteral("DiscardCalibration"), {{"restore_local_profile", true}}).ok);
+        QCOMPARE(backend.calibrationFixture(), QStringLiteral("idle"));
+    }
+
+    // R3-12: GetDungeonStats / GetJobStats refuse paging out of range as QueryRuns does, and order by
+    // the requested column (StatsSorting); an undeclared sort field is refused.
+    void statsTablesPageAndSortLikeTheCollector()
+    {
+        mr::MockBackend backend;
+        QCOMPARE(refusalKey(backend, QStringLiteral("GetDungeonStats"), {{"page", 0}}), QStringLiteral("ipc.field.out_of_range"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("GetJobStats"), {{"page_size", 500}}), QStringLiteral("ipc.field.out_of_range"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("GetJobStats"), {{"sort", QJsonObject{{"field", "role"}}}}),
+                 QStringLiteral("ipc.field.undeclared_value"));
+        // Both directions, so an order the mock happened to keep anyway cannot pass (CR DB5).
+        for (const bool ascending : {true, false}) {
+            const Answer byName = ask(backend, QStringLiteral("GetJobStats"),
+                                      {{"page_size", 200}, {"sort", QJsonObject{{"field", "name"}, {"direction", ascending ? "asc" : "desc"}}}});
+            QVERIFY(byName.ok);
+            const QJsonArray rows = byName.payload.value(QStringLiteral("items")).toArray();
+            QVERIFY(rows.size() > 2);
+            for (qsizetype i = 1; i < rows.size(); ++i) {
+                const QString before = rows.at(i - 1).toObject().value(QStringLiteral("job_name")).toString();
+                const QString after = rows.at(i).toObject().value(QStringLiteral("job_name")).toString();
+                QVERIFY2(ascending ? before <= after : before >= after, qPrintable(before + u' ' + after));
+            }
+        }
+    }
+
+    // R3-13: an export of a staged selection may carry filter {include_deleted: true}; only another
+    // filter key, or include_deleted false, is refused (MessageDispatcher.InvokeExport).
+    void exportingASelectionAcceptsIncludeDeleted()
+    {
+        mr::MockBackend backend;
+        const QString id = QStringLiteral("11111111-1111-4111-8111-111111111111");
+        backend.resetRuns({autoRun(id, QStringLiteral("COMPLETED"), true)});
+        const QJsonArray runs{QJsonObject{{"run_id", id}, {"expected_revision", 1}}};
+        const Answer staged = ask(backend, QStringLiteral("StageHistorySelection"),
+                                  {{"selection_id", mr::IBackend::historySelectionKey(runs)}, {"chunk_index", 0},
+                                   {"last", true}, {"runs", runs}});
+        QVERIFY2(staged.ok, qPrintable(staged.message));
+        const QJsonValue selection = staged.payload.value(QStringLiteral("selection_id"));
+        const auto exportWith = [&](const QJsonObject &filter) {
+            return QJsonObject{{"target_path", "C:/x.csv"}, {"selection_id", selection}, {"filter", filter}};
+        };
+        const Answer exported = ask(backend, QStringLiteral("ExportCsv"), exportWith({{"include_deleted", true}}));
+        QVERIFY2(exported.ok, qPrintable(exported.message));
+        QCOMPARE(exported.payload.value(QStringLiteral("row_count")).toInt(), 1);
+        QCOMPARE(refusalKey(backend, QStringLiteral("ExportCsv"), exportWith({{"include_deleted", false}})),
+                 QStringLiteral("export.selection_requires_deleted"));
+        QCOMPARE(refusalKey(backend, QStringLiteral("ExportCsv"), exportWith({{"job_id", 24}})),
+                 QStringLiteral("ipc.field.unknown"));
+    }
+
+    // R3-14: CommunityHandlers answers an action it does not know with invalid_action, and pages the
+    // public library by offset like the local list, its counts on the first page only.
+    void communityAnswersUnknownActionsAndPagesTheLibrary()
+    {
+        mr::MockBackend backend;
+        QCOMPARE(communityStatus(backend, QStringLiteral("frobnicate")), QStringLiteral("invalid_action"));
+        backend.setCommunityLibraryFetched(true);
+        const QJsonObject first = community(backend, QStringLiteral("browse"));
+        QVERIFY(!first.value(QStringLiteral("entries")).toArray().isEmpty());
+        QVERIFY(first.contains(QStringLiteral("likes")));
+        const QJsonObject later = community(backend, QStringLiteral("browse"), {{"offset", 1}});
+        QCOMPARE(later.value(QStringLiteral("entries")).toArray().size(),
+                 first.value(QStringLiteral("entries")).toArray().size() - 1);
+        QVERIFY(!later.contains(QStringLiteral("likes")));
+        QCOMPARE(communityStatus(backend, QStringLiteral("browse"), {{"offset", -1}}), QStringLiteral("invalid_offset"));
+    }
+
+    // R3-6 / CR DB1: MessageDispatcher.UnknownMessageType refuses a type it does not know with
+    // ERR_BAD_REQUEST, ipc.unknown_message_type and the type in details. The mock's older Collector
+    // (no update download) refuses the download messages so as well; otherwise
+    // BackendReply::isUnknownMessage does not take it for one and the Desktop does not fall back.
+    void unknownMessagesAreRefusedLikeTheCollector()
+    {
+        const auto refusal = [](mr::MockBackend &backend, const QString &type) {
+            QString answer;
+            QObject context;
+            QPointer<mr::BackendReply> reply = backend.request(type, {});
+            reply->whenDone(&context, [&](bool, const QVariantMap &, const QString &code, const QString &) {
+                answer = reply && mr::BackendReply::isUnknownMessage(reply)
+                    ? code + u' ' + reply->errorDetails().value(QStringLiteral("message_type")).toString()
+                    : QStringLiteral("not refused as unknown: ") + code;
+            });
+            static_cast<void>(QTest::qWaitFor([&] { return !answer.isEmpty(); }, 3000));
+            return answer;
+        };
+        mr::MockBackend old;
+        old.setUpdateDownloadSupported(false);
+        for (const QString &type : {QStringLiteral("StartUpdateDownload"), QStringLiteral("CancelUpdateDownload"),
+                                   QStringLiteral("ResolveUpdateMirrorOffer")})
+            QCOMPARE(refusal(old, type), QStringLiteral("ERR_BAD_REQUEST ") + type);
+        mr::MockBackend backend;
+        QCOMPARE(refusal(backend, QStringLiteral("NoSuchMessage")), QStringLiteral("ERR_BAD_REQUEST NoSuchMessage"));
+        QCOMPARE(ask(backend, QStringLiteral("NoSuchMessage")).message, collectorChinese("ipc.unknown_message_type"));
+    }
+
+    // R3-15: a mock run hands out a synthetic calibration code and a synthetic 99.9.9: neither link
+    // may open the public calibration form or the project's real latest release.
+    void mockLinksNeverReachThePublicPages()
+    {
+        mr::MockBackend backend;
+        backend.setSharedCalibrationFixture(QStringLiteral("share"));
+        const Answer share = ask(backend, QStringLiteral("GetCalibrationShareCode"));
+        QVERIFY(share.ok);
+        const QUrl form(share.payload.value(QStringLiteral("issue_url")).toString());
+        QVERIFY(form.isValid());
+        QVERIFY2(!form.path().startsWith(QStringLiteral("/Harendotes-Tang/MentorRecorder-Calibrations/")),
+                 qPrintable(form.toString()));
+        backend.setUpdateAvailable(true);
+        const QJsonObject update = ask(backend, QStringLiteral("GetStatus")).payload.value(QStringLiteral("update")).toObject();
+        QVERIFY(!update.value(QStringLiteral("release_url")).toString().endsWith(QStringLiteral("/releases/latest")));
+        QVERIFY(update.value(QStringLiteral("release_url")).toString().endsWith(QStringLiteral("/v99.9.9")));
     }
 };
 

@@ -1,4 +1,5 @@
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "IBackend.h"
 #include "MockBackend.h"
 #include "RunListModel.h"
@@ -66,10 +67,10 @@ public:
         if (fail) {
             reply->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("Collector disconnected"));
         } else {
-            reply->succeed({{QStringLiteral("items"), QJsonArray{QJsonObject{
-                                {QStringLiteral("run_id"), QStringLiteral("fixture")}}}},
-                            {QStringLiteral("page_info"), QJsonObject{
-                                {QStringLiteral("total"), 1}, {QStringLiteral("page"), 1}}}});
+            mrtest::answerUnmodelled(reply, type, {{QStringLiteral("items"), QJsonArray{QJsonObject{
+                                                       {QStringLiteral("run_id"), QStringLiteral("fixture")}}}},
+                                                   {QStringLiteral("page_info"), QJsonObject{
+                                                       {QStringLiteral("total"), 1}, {QStringLiteral("page"), 1}}}});
         }
         return reply;
     }

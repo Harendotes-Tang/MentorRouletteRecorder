@@ -363,6 +363,41 @@ public sealed class SharedCalibrationClientTests
         Assert.Equal(1 + SharedCalibrationIndex.MaxCandidates, transport.Requests.Count);
     }
 
+    /// <summary>
+    /// Review 2026-12-16, M9: given the template in force, codes the index marks as made against another one are passed
+    /// over before the eight downloads are chosen, so they cannot take every slot; a code whose entry names no template, as
+    /// in an index from before the field existed, is still downloaded. Without a template every code counts, as before.
+    /// </summary>
+    [Fact]
+    public async Task CodesOfAnotherTemplateDoNotTakeTheEightDownloads()
+    {
+        var template = Code(0xF000).Payload.TemplateSha256;
+        var other = template.StartsWith('0') ? new string('1', 64) : new string('0', 64);
+        var older = Enumerable.Range(1, SharedCalibrationIndex.MaxCandidates)
+            .Select(i => Code(0xF000 + i).Payload with { TemplateSha256 = other })
+            .Select(payload => new Published(ShareCode.Sha256(payload), ShareCode.Encode(payload), payload))
+            .ToArray();
+        var mine = Code(0xF100);
+        var unnamed = Code(0xF101);
+        var entries = older.Select(code => (JsonNode)SharedCalibrationIndexTests.Entry(code.Sha, submitters: 9, templateSha12: other[..12]))
+            .Append(SharedCalibrationIndexTests.Entry(mine.Sha, templateSha12: template[..12]))
+            .Append(Entry(unnamed.Sha, submitters: 2))
+            .ToArray();
+        var transport = Serve(new FakeSharedTransport(), Source.GithubRaw, Index(entries), older.Append(mine).Append(unnamed).ToArray());
+
+        var result = await Client(transport).FetchAsync(Region.Cn, Build, template, CancellationToken.None);
+
+        Assert.Equal(SharedFetchStatus.Ok, result.Status);
+        Assert.Equal(new[] { unnamed.Sha, mine.Sha }, result.Candidates.Select(candidate => candidate.CodeSha256));
+        Assert.Equal(3, transport.Requests.Count);
+        // Every entry of the build still reaches the store's hints, whatever its template.
+        Assert.Equal(older.Length + 2, result.IndexEntries.Count);
+        var any = await Client(transport).FetchAsync(Region.Cn, Build);
+        // Equal submitters and age: the hash orders them.
+        Assert.Equal(older.Select(code => code.Sha).Order(StringComparer.Ordinal), any.Candidates.Select(candidate => candidate.CodeSha256));
+        await Assert.ThrowsAsync<ArgumentException>(() => Client(transport).FetchAsync(Region.Cn, Build, "abc", CancellationToken.None));
+    }
+
     [Fact]
     public async Task ARevokedCodeIsNeverDownloadedButIsReported()
     {
@@ -489,6 +524,23 @@ public sealed class SharedCalibrationClientTests
 
         Assert.Equal(Outcome.TooLarge, result.IndexAttempts[0].Outcome);
         Assert.InRange(stream.Served, SharedCalibrationClient.MaxIndexBytes + 1, SharedCalibrationClient.MaxIndexBytes + EndlessStream.Chunk);
+    }
+
+    /// <summary>
+    /// The capped read the bounded clients share - this one, the duty community client and the update check - stops at
+    /// its budget even when the body keeps arriving and ignores the cancellation. The update check's own copy did; it
+    /// uses this one since review 2026-12-16 (D).
+    /// </summary>
+    [Fact]
+    public async Task TheCappedReadStopsAtItsBudgetEvenWhenTheBodyIgnoresIt()
+    {
+        var stream = new EndlessStream();
+        using var budget = new CancellationTokenSource();
+        budget.Cancel();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            SharedCalibrationClient.ReadCappedAsync(stream, SharedCalibrationClient.MaxIndexBytes, budget.Token));
+        Assert.Equal(0, stream.Served);
     }
 
     [Fact]
@@ -634,10 +686,15 @@ public sealed class SharedCalibrationClientTests
     [Theory]
     [InlineData("game_build")]
     [InlineData("match_source")]
+    [InlineData("template_sha12")]
     public async Task ACodeThatHashesCorrectlyButDescribesSomethingElseIsDiscarded(string field)
     {
         var code = field == "game_build" ? Code(0xF001, build: "2026.08.05.0000.0000") : Code(0xF001);
         var entry = Entry(code.Sha, matchSource: field == "match_source" ? "MARKER_OFFSET" : "ANNOUNCEMENT");
+        if (field == "template_sha12")
+        {
+            entry["template_sha12"] = code.Payload.TemplateSha256.StartsWith('0') ? "111111111111" : "000000000000";
+        }
         var transport = new FakeSharedTransport()
             .Serve(SharedCalibrationClient.IndexUri(Source.GithubRaw), Index(entry))
             .Serve(CodeAt(Source.GithubRaw, code.Sha), Encoding.UTF8.GetBytes(code.Code));

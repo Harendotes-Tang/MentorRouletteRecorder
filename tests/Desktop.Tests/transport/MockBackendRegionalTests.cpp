@@ -423,6 +423,8 @@ private Q_SLOTS:
     void globalCandidateValidationDescribesAGlobalCandidate()
     {
         mr::MockBackend backend;
+        // The Collector refuses to switch validation on while capture runs.
+        QVERIFY(ask(backend, QStringLiteral("StopCapture")).ok);
         QVERIFY(ask(backend, QStringLiteral("UpdateCaptureSettings"),
                     {{"region_override", "GLOBAL"}, {"candidate_validation_enabled", true}}).ok);
         const QJsonObject capture = ask(backend, QStringLiteral("GetCaptureStatus")).payload;

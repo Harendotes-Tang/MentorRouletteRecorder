@@ -33,14 +33,17 @@ QString joinWords(const QList<Word> &words);
 const QRegularExpression &sourceTimePattern();
 /** @brief 文字中的完整来源时间（yyyy-MM-dd HH:mm:ss）；valid 报告日期与时间是否真实存在。没有时返回空。 */
 QString sourceTime(const QString &text, bool *valid = nullptr);
-/** @brief 浏览器地址、分页与备案等页面控件文字。 */
-bool isChromeOrPaging(const QString &text);
+/**
+ * @brief 浏览器地址、分页与备案等页面控件文字。insideRecord 表示该行落在量到的卡片或行底色之内：
+ * 此时「1 of 72」一类页码和整行翻页箭头按心得原文保留，只认网址、记录总数等不会写进心得的控件。
+ */
+bool isChromeOrPaging(const QString &text, bool insideRecord);
 /**
  * @brief 校验 TSV 数值和坐标，按 OCR 行分组后合并同一物理行的稀疏文字块。
  * lines 供手机卡片使用，舍弃左侧水印区的单词；allLines（可为空）保留全部单词，供网页单行记录使用。
  * 输入非法时返回 false 并写入中文原因。
  */
-bool readLines(const QByteArray &tsv, const QSize &imageSize, QList<Line> &lines, QString &error,
+bool readLines(const QByteArray &tsv, QSize imageSize, QList<Line> &lines, QString &error,
                QList<Line> *allLines = nullptr);
 
 } // namespace mr::screenshot

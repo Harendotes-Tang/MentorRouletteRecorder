@@ -211,6 +211,73 @@ public sealed class LivePipelineDatabaseWaitTests
         Assert.Contains(await subscription.DrainAsync(), payload => Kind(payload) == "run_finished");
     }
 
+    /// <summary>
+    /// Review 2026-12-16 M5: a request handler or a shared-calibration task that writes while it holds the pipeline's
+    /// lock - here saving the capture settings, as <c>UpdateCaptureSettings</c> does - holds the capture thread behind
+    /// that lock, where its wait is announced to nobody. Its own wait for the database is therefore a live-capture wait,
+    /// whatever thread it is on: the long hold gives way and the write lands at once instead of after the hold.
+    /// </summary>
+    [Fact]
+    public async Task AWriteUnderThePipelineLockMakesALongHoldGiveWayWhicheverThreadHoldsIt()
+    {
+        using var fixture = new TestDatabase();
+        var (pipeline, session) = Recording(fixture, new LiveEventBus(fixture.Clock));
+        var settings = new SettingsRepository(fixture.Database, fixture.Clock);
+
+        var holder = DatabaseBlocker.GivingWay(fixture.Database);
+        await holder.Entered.WaitAsync(TimeSpan.FromSeconds(10));
+        var saved = Stopwatch.StartNew();
+        try
+        {
+            pipeline.ApplyCandidateSettings(enabled: false, persist: () => settings.SetSetting("capture.test_marker", "true"));
+        }
+        finally
+        {
+            saved.Stop();
+            await holder.DisposeAsync();
+        }
+
+        Assert.True(saved.Elapsed < Prompt, $"the settings write waited {saved.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.True(holder.GaveWay);
+        Assert.Equal("true", settings.GetSetting("capture.test_marker"));
+        pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
+    }
+
+    /// <summary>
+    /// Review 2026-12-16 (low): the run in flight read on a pipe's read loop while a long unit of work holds the
+    /// database. It is read off the writer's gate, so the poll neither waits there under the pipeline's lock - holding the
+    /// capture thread behind it - nor is refused after the read loop's short wait: the committed row is answered.
+    /// </summary>
+    [Fact]
+    public async Task ReadingTheRunInFlightOnTheReadLoopNeitherWaitsForNorIsRefusedByALongHold()
+    {
+        using var fixture = new TestDatabase();
+        var (pipeline, session) = Recording(fixture, new LiveEventBus(fixture.Clock));
+        pipeline.Accept(Pop(session, 10_000));
+        pipeline.Accept(Zone(session, 15_000));
+        Assert.Equal(RunState.EnteredDuty, pipeline.RunState);
+
+        var holder = new DatabaseBlocker(fixture.Database);
+        await holder.Entered.WaitAsync(TimeSpan.FromSeconds(10));
+        LiveRunSnapshot current;
+        try
+        {
+            // As PipeConnection answers GetCurrentRun (MessageDispatcher.ReadOnlyMessageTypes).
+            using var boundedWaits = fixture.Database.BoundGateWaits();
+            current = pipeline.GetCurrentRun();
+            Assert.False(holder.Finished);
+        }
+        finally
+        {
+            await holder.DisposeAsync();
+        }
+
+        Assert.Equal(RunState.EnteredDuty, current.State);
+        Assert.NotNull(current.Run);
+        Assert.NotNull(current.Run!.EnteredAtUtc);
+        pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
+    }
+
     /// <summary>A pipeline recording with the synthetic profile on a capture session of its own.</summary>
     private static (LiveProtocolPipeline Pipeline, string Session) Recording(TestDatabase fixture, LiveEventBus bus)
     {

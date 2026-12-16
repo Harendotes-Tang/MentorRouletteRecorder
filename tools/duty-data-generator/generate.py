@@ -108,6 +108,17 @@ XIVAPI_ROOT = XIVAPI_SITE + "/api"
 GITHUB_API_ROOT = "https://api.github.com"
 DATAMINING_RAW_ROOT = "https://raw.githubusercontent.com"
 FETCH_ATTEMPTS = 3
+# A redirect is followed only to https on one of these hosts, and only a few times: urllib alone
+# follows ten, to any host, plain http included.
+SOURCE_HOSTS = frozenset(urllib.parse.urlsplit(root).hostname
+                         for root in (XIVAPI_SITE, GITHUB_API_ROOT, DATAMINING_RAW_ROOT))
+MAX_REDIRECTS = 3
+# Every answer is a few MiB at most (the largest is a datamining CSV); a longer one is not a source.
+MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
+# What a failed download or a source of the wrong shape raises; every mode ends on these with one line
+# and writes nothing. Wrong JSON shapes raise KeyError / TypeError / AttributeError.
+SOURCE_ERRORS = (urllib.error.URLError, ValueError, OSError, http.client.HTTPException, KeyError,
+                 TypeError, AttributeError, csv.Error)
 
 USER_AGENT ="MentorRecorder-duty-data-generator/1.0 (+local, no telemetry)"
 
@@ -145,18 +156,31 @@ UNKNOWN_CATEGORY = "其他"
 # --------------------------------------------------------------------------- fetching
 
 
+class SourceRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows at most MAX_REDIRECTS redirects, each to an https URL on one of SOURCE_HOSTS."""
+
+    max_redirections = MAX_REDIRECTS
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urlsplit(newurl)
+        if target.scheme != "https" or target.hostname not in SOURCE_HOSTS:
+            raise urllib.error.HTTPError(newurl, code, "redirect to a host this script does not read "
+                                         "refused: %s" % newurl, headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def http_get(url: str, timeout: int = 60, *, max_bytes: int | None = None) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     # TLS 1.2 or better, certificate verification on. Both are the defaults of a modern
     # Python; they are stated explicitly so that a downgrade would be a visible edit.
     context = ssl.create_default_context()
     context.minimum_version = ssl.TLSVersion.TLSv1_2
-    with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
-        if max_bytes is None:
-            return response.read()
-        body = response.read(max_bytes + 1)
-        if len(body) > max_bytes:
-            raise ValueError("download exceeds %d bytes: %s" % (max_bytes, url))
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), SourceRedirects())
+    limit = MAX_DOWNLOAD_BYTES if max_bytes is None else min(max_bytes, MAX_DOWNLOAD_BYTES)
+    with opener.open(request, timeout=timeout) as response:
+        body = response.read(limit + 1)
+        if len(body) > limit:
+            raise ValueError("download exceeds %d bytes: %s" % (limit, url))
         return body
 
 
@@ -204,7 +228,7 @@ def fetch_english_rows(raw_dir: str | None, game_version: str | None = None):
         query = urllib.parse.urlencode(params)
         url = XIVAPI_SHEET + "?" + query
         urls.append(url)
-        body = http_get(url)
+        body = http_get_retrying(url)
         pages.append(body)
         document = json.loads(body.decode("utf-8"))
         page_version = document.get("version")
@@ -251,12 +275,15 @@ def fetch_english_rows(raw_dir: str | None, game_version: str | None = None):
             % (XIVAPI_MAX_PAGES, XIVAPI_PAGE_SIZE, XIVAPI_MAX_PAGES))
 
     blob = b"".join(pages)
-    keep_raw(raw_dir, "xivapi_contentfindercondition.json", blob)
+    # Named after the game version, so a backfill over several versions keeps each one's download.
+    keep_raw(raw_dir, "xivapi_contentfindercondition.%s.json" % re.sub(r"[^A-Za-z0-9._-]", "_", api_version),
+             blob)
     return rows, urls, hashlib.sha256(blob).hexdigest(), api_version
 
 
 def fetch_chinese_names(raw_dir: str | None, ref: str = "master"):
-    """Returns (names_by_row_id, fetch record, digest). raw_dir None keeps no raw download.
+    """Returns (names_by_row_id, fetch record, digest, territories_by_row_id). raw_dir None keeps no raw
+    download.
 
     ref is resolved to one commit first and the CSV is read from that commit, so a shipped
     catalogue names the exact upstream source it was built from; the fetch record is what
@@ -265,41 +292,72 @@ def fetch_chinese_names(raw_dir: str | None, ref: str = "master"):
     texts, fetched = fetch_datamining_sheets(
         game_names.CN_REPOSITORY, ref, (DATAMINING_CN_SHEET,), raw_dir)
     csv_request = fetched["requests"][-1]
-    return parse_cn_csv(texts[DATAMINING_CN_SHEET]), fetched, csv_request["sha256"]
+    text = texts[DATAMINING_CN_SHEET]
+    return parse_cn_csv(text), fetched, csv_request["sha256"], parse_cn_territories(text)
 
 
-def parse_cn_csv(text: str):
-    """Extract row_id -> Chinese name from a SaintCoinach-style export.
+def cn_csv_column(text: str, column: str):
+    """row_id -> the stripped value of one column of a SaintCoinach-style export.
 
     Line 1 is the column key row, line 2 the column names, line 3 the column types, and the
-    data follows. The Name column is located by name rather than by index so a schema change
+    data follows. The column is located by name rather than by index so a schema change
     upstream fails loudly instead of silently shifting every value by one column.
     """
     reader = csv.reader(io.StringIO(text))
-    names = {}
-    name_index = None
-    for index, row in enumerate(reader):
-        if index == 0:
+    values = {}
+    index = None
+    for line, row in enumerate(reader):
+        if line == 0 or line == 2:
             continue
-        if index == 1:
-            if "Name" not in row:
-                raise ValueError("the CN CSV has no Name column; upstream schema changed")
-            name_index = row.index("Name")
+        if line == 1:
+            if column not in row:
+                raise ValueError("the CN CSV has no %s column; upstream schema changed" % column)
+            index = row.index(column)
             continue
-        if index == 2:
-            continue
-        if not row or name_index is None or len(row) <= name_index:
+        if not row or index is None or len(row) <= index:
             continue
         try:
             row_id = int(row[0])
         except ValueError:
             continue
-        value = row[name_index].strip()
-        if value:
-            names[row_id] = value
+        values[row_id] = row[index].strip()
+    return values
+
+
+def parse_cn_csv(text: str):
+    """Extract row_id -> Chinese name from a SaintCoinach-style export (cn_csv_column)."""
+    names = {row_id: value for row_id, value in cn_csv_column(text, "Name").items() if value}
     if not names:
         raise ValueError("the CN CSV contains no named duty rows; refusing an empty catalogue")
     return names
+
+
+def parse_cn_territories(text: str):
+    """row_id -> the CN client's TerritoryType, for the rows where it names one (a positive number;
+    0 is no territory, as build_rows reads XIVAPI's)."""
+    territories = {}
+    for row_id, value in cn_csv_column(text, "TerritoryType").items():
+        territory = game_names.territory_of(value)
+        if territory:
+            territories[row_id] = territory
+    return territories
+
+
+def audit_cn_territories(english_rows, chinese_names, cn_territories):
+    """The CN-named content ids whose CN-client territory differs from XIVAPI's (global) one.
+
+    The CN catalogue is looked up by the territory the CN client sends, so its rows take the CN
+    client's own TerritoryType (build_rows); XIVAPI describes the global client, which may already
+    have moved a remastered duty to a new territory. As in game_names.TerritoryAudit, a CN column
+    readable on too few named rows, or disagreeing on too many, means the export changed shape or
+    its row ids shifted, and stops the run (game_names.SourceError, a ValueError).
+    """
+    audit = game_names.TerritoryAudit(("zh-Hans",), reference="XIVAPI")
+    for row_id in sorted(chinese_names):
+        fields = (english_rows.get(row_id) or {}).get("fields") or {}
+        audit.note("zh-Hans", row_id, cn_territories.get(row_id), linked(fields.get("TerritoryType")) or None)
+    audit.verify()
+    return audit.mismatches["zh-Hans"]
 
 
 # --------------------------------------------------------------------------- building
@@ -399,8 +457,12 @@ def preference_rules(preferences):
             for preferred, duplicate in sorted(preferences.items())]
 
 
-def build_rows(english_rows, chinese_names, language):
-    """Builds the duty rows of one localisation. Sorted by content_id for a stable diff."""
+def build_rows(english_rows, chinese_names, language, territories=None):
+    """Builds the duty rows of one localisation. Sorted by content_id for a stable diff.
+
+    territories (row_id -> territory) replaces XIVAPI's territory where it has one: the CN rows
+    take the CN client's own (audit_cn_territories).
+    """
     preferences = name_matching_preferences(english_rows)
     duties = []
     for row_id in sorted(english_rows):
@@ -411,7 +473,7 @@ def build_rows(english_rows, chinese_names, language):
         name = chinese if language == "zh-Hans" else english
         if not name:
             continue
-        territory = linked(fields.get("TerritoryType"))
+        territory = (territories or {}).get(row_id) or linked(fields.get("TerritoryType"))
         duties.append({
             "content_id": row_id,
             "territory_id": territory if territory else None,
@@ -545,7 +607,7 @@ def add_name_preferences_to_files(paths, raw_dir, game_version=None, *, dry_run=
         updated = [(path, with_tc_name_preferences(document) if pinned is None
                         else with_name_preferences(document, *fetched[pinned]))
                    for path, document, pinned in documents]
-    except (urllib.error.URLError, ValueError, OSError, TypeError, AttributeError) as error:
+    except SOURCE_ERRORS as error:
         print("FAILED to add name preferences: %s" % error, file=sys.stderr)
         print("no file was written", file=sys.stderr)
         return 1
@@ -604,7 +666,12 @@ def add_party_size_to_files(paths, raw_dir, game_version=None, *, dry_run=False)
             if not isinstance(document, dict) or document.get("region") not in ("CN", "GLOBAL"):
                 raise ValueError("%s is not a CN or GLOBAL duty table; "
                                  "use --tc-catalogues for TC data" % path)
-            pinned = game_version or (document.get("provenance") or {}).get("xivapi_game_version")
+            # The version the file records wins; --game-version only stands in where it records none.
+            recorded = (document.get("provenance") or {}).get("xivapi_game_version")
+            if recorded and game_version and game_version != recorded:
+                raise ValueError("%s records version %s; refusing override %s"
+                                 % (path, recorded, game_version))
+            pinned = recorded or game_version
             if not isinstance(pinned, str) or not pinned:
                 raise ValueError("%s records no xivapi_game_version; pass --game-version" % path)
             documents.append((path, document, pinned))
@@ -618,7 +685,7 @@ def add_party_size_to_files(paths, raw_dir, game_version=None, *, dry_run=False)
         if pinned not in fetched:
             try:
                 rows, urls, digest, api_version = fetch_english_rows(raw_dir, pinned)
-            except (urllib.error.URLError, ValueError, OSError) as error:
+            except SOURCE_ERRORS as error:
                 print("FAILED to fetch XIVAPI ContentFinderCondition: %s" % error,
                       file=sys.stderr)
                 print("no file was written", file=sys.stderr)
@@ -910,8 +977,7 @@ def run_game_names(args, raw_dir, version):
     converter = game_names.Converter()
     try:
         maps, provenance, base_paths = gather_game_names(args, raw_dir, converter)
-    except (urllib.error.URLError, ValueError, OSError, http.client.HTTPException, KeyError,
-            TypeError, AttributeError, csv.Error) as error:
+    except SOURCE_ERRORS as error:
         # Wrong JSON shapes (KeyError / TypeError / AttributeError) end here too: one line
         # instead of a traceback, and nothing has been written yet.
         print("FAILED: %s: %s" % (type(error).__name__, error), file=sys.stderr)
@@ -994,8 +1060,7 @@ def run_status_icons(args, raw_dir, version):
     converter = game_names.Converter()
     try:
         header, rows, icons = gather_status_icons(args, raw_dir, version, converter)
-    except (urllib.error.URLError, ValueError, OSError, http.client.HTTPException, KeyError,
-            TypeError, AttributeError, csv.Error) as error:
+    except SOURCE_ERRORS as error:
         print("FAILED: %s: %s" % (type(error).__name__, error), file=sys.stderr)
         print("no file was written; the bundled status icons are unchanged", file=sys.stderr)
         return 1
@@ -1040,8 +1105,6 @@ def add_game_names_arguments(parser):
 def check_game_names_arguments(parser, args):
     if args.add_party_size or args.add_name_preferences:
         parser.error("--game-names and duty backfill modes are separate runs")
-    if args.version is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.version):
-        parser.error("--version must be a UTC date such as 2026-10-15")
     if not args.duties:
         parser.error("no data/duties/cn.<date>.json found; pass --duties")
 
@@ -1054,8 +1117,7 @@ def run_tc_catalogues(args, raw_dir, version):
         timestamp = args.tc_fetched_at or utc_timestamp()
         duties, roulettes = tc_catalog.build_catalogues(texts, fetched, version, timestamp)
         duties = with_tc_name_preferences(duties)
-    except (urllib.error.URLError, ValueError, OSError, http.client.HTTPException, KeyError,
-            TypeError, AttributeError, csv.Error) as error:
+    except SOURCE_ERRORS as error:
         print("FAILED to generate TC catalogues: %s" % error, file=sys.stderr)
         print("no catalogue was written; existing TC data is unchanged", file=sys.stderr)
         return 1
@@ -1110,19 +1172,18 @@ def main(argv):
                              "--game-version, --cn-ref and --tc-ref pin the sources")
     add_game_names_arguments(parser)
     args = parser.parse_args(argv)
+    # Every mode names its file after --version, and game_names.latest_duty_file() finds only dates.
+    if args.version is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.version):
+        parser.error("--version must be a UTC date such as 2026-12-06")
     if args.status_icons:
         if (args.game_names or args.tc_catalogues or args.add_party_size
                 or args.add_name_preferences):
             parser.error("--status-icons and other generator modes are separate runs")
-        if args.version is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.version):
-            parser.error("--version must be a UTC date such as 2026-12-06")
     if args.tc_catalogues:
         if args.game_names or args.add_party_size or args.add_name_preferences:
             parser.error("--tc-catalogues and other generator modes are separate runs")
         if args.game_version:
             parser.error("--tc-catalogues uses the TC commit's client build, not --game-version")
-        if args.version and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.version):
-            parser.error("--version must be a UTC date such as 2026-10-24")
         if args.tc_fetched_at:
             try:
                 datetime.datetime.strptime(args.tc_fetched_at, "%Y-%m-%dT%H:%M:%S.000Z")
@@ -1176,28 +1237,28 @@ def main(argv):
         english_rows, urls, xivapi_digest, api_version = fetch_english_rows(
             raw_dir, args.game_version)
         preferences = name_matching_preferences(english_rows, require_complete=True)
-    except (urllib.error.URLError, ValueError, OSError, TypeError, AttributeError) as error:
+    except SOURCE_ERRORS as error:
         print("FAILED to fetch XIVAPI ContentFinderCondition: %s" % error, file=sys.stderr)
         print("no file was written; the existing data/duties/*.json are unchanged",
               file=sys.stderr)
         return 1
 
     try:
-        chinese_names, cn_fetched, cn_digest = fetch_chinese_names(raw_dir, args.cn_ref)
-    except (urllib.error.URLError, ValueError, OSError, http.client.HTTPException, KeyError,
-            TypeError, AttributeError) as error:
+        chinese_names, cn_fetched, cn_digest, cn_territories = fetch_chinese_names(raw_dir, args.cn_ref)
+    except SOURCE_ERRORS as error:
         print("FAILED to fetch the ffxiv-datamining-cn CSV: %s" % error, file=sys.stderr)
         print("no file was written; the existing data/duties/*.json are unchanged",
               file=sys.stderr)
         return 1
 
     try:
+        territory_differs = audit_cn_territories(english_rows, chinese_names, cn_territories)
         global_duties = build_rows(english_rows, chinese_names, "en")
-        cn_duties = build_rows(english_rows, chinese_names, "zh-Hans")
+        cn_duties = build_rows(english_rows, chinese_names, "zh-Hans", territories=cn_territories)
         if not global_duties or not cn_duties:
             raise ValueError("no matching named duties in one source; refusing an empty catalogue")
-    except (ValueError, TypeError, AttributeError) as error:
-        print("FAILED to validate duty name preferences: %s" % error, file=sys.stderr)
+    except SOURCE_ERRORS as error:
+        print("FAILED to build the duty rows: %s" % error, file=sys.stderr)
         print("no file was written; the existing data/duties/*.json are unchanged", file=sys.stderr)
         return 1
     counts = {
@@ -1213,12 +1274,15 @@ def main(argv):
         "xivapi_game_version": api_version, "xivapi_urls": urls,
         "xivapi_sha256": xivapi_digest, "rules": preference_rules(preferences),
     }
+    # The CN rows carry the CN client's territory; these are the ones where XIVAPI's differs.
+    provenance["datamining_cn_territory_differs_from_xivapi"] = territory_differs
 
     print("raw downloads:      %s" % (raw_dir or "not kept (dry run)"))
     print("xivapi rows:        %d (%d request(s))" % (len(english_rows), len(urls)))
     print("datamining-cn rows: %d (commit %s)" % (len(chinese_names), cn_fetched["commit"]))
     print("global duties:      %d" % len(global_duties))
     print("cn duties:          %d" % len(cn_duties))
+    print("cn territories differing from XIVAPI: %d %s" % (len(territory_differs), territory_differs or ""))
     for size, count in sorted(party_size_counts(cn_duties).items(), key=lambda item: str(item[0])):
         print("cn party_size %-5s %d" % (size, count))
     if args.dry_run:

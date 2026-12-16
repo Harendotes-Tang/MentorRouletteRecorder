@@ -18,6 +18,7 @@
 #include <QSet>
 
 #include <algorithm>
+#include <utility>
 
 namespace mr {
 namespace {
@@ -130,7 +131,7 @@ void StatisticsController::projectCurrentProfiles()
     // Even a filtered dashboard supplies every profile. The Collector projects
     // these exact fields from the current profile into each regional row.
     // Keep regional-only metadata and never mark an unread region loaded.
-    for (const auto &value : m_profiles) {
+    for (const auto &value : std::as_const(m_profiles)) {
         const QJsonObject profile = value.toObject();
         if (!profile.value(QStringLiteral("is_current")).toBool())
             continue;

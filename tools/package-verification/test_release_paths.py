@@ -84,6 +84,9 @@ Invoke-Expression (Get-Assignment 'StageDir')
 $null = New-Item -ItemType Directory -Path (Join-Path $StageDir '子目录 with spaces') -Force
 [IO.File]::WriteAllText((Join-Path $StageDir 'example.txt'), 'release checksum fixture', [Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText((Join-Path $StageDir '子目录 with spaces/中文.txt'), 'UTF-8 content 中文', [Text.UTF8Encoding]::new($false))
+$lines = $ast.Find({{ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $node.Name -eq 'Get-StageChecksumLines' }}, $true)
+. ([scriptblock]::Create($lines.Extent.Text))
 Invoke-Expression (Get-Assignment 'hashLines')
 @{{ stage = $StageDir; lines = @($hashLines) }} | ConvertTo-Json -Depth 4 -Compress
 """)

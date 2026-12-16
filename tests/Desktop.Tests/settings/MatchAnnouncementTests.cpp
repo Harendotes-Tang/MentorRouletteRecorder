@@ -7,6 +7,8 @@
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
+#include "SilentSpeechSupport.h"
+#include "CollectorRefusalTestSupport.h"
 #include "TestCollectorGuard.h"
 #include "AppController.h"
 #include "AppSettings.h"
@@ -42,7 +44,7 @@ public:
             ? QJsonObject{{QStringLiteral("items"), QJsonArray{}},
                           {QStringLiteral("page_info"), QJsonObject{{QStringLiteral("total"), 0}}}}
             : QJsonObject{};
-        QTimer::singleShot(0, reply, [reply, answer] { reply->succeed(answer); });
+        QTimer::singleShot(0, reply, [reply, answer, messageType] { mrtest::answerUnmodelled(reply, messageType, answer); });
         return reply;
     }
 
@@ -88,10 +90,7 @@ private Q_SLOTS:
         settings.setTtsEnabled(true);
         AnnouncementBackend backend;
         mr::AppController controller(&backend, &settings, nullptr, nullptr, mr::TtsService::EngineMode::Mock);
-        const auto *silentEngine = controller.tts()->findChild<QTextToSpeech *>();
-        if (!silentEngine || !controller.tts()->isAvailable())
-            QSKIP("Qt's mock speech engine plugin is not installed.");
-        QCOMPARE(silentEngine->engine(), QStringLiteral("mock"));
+        MR_REQUIRE_SILENT_SPEECH(controller.tts());
         QSignalSpy spoke(controller.tts(), &mr::TtsService::spoke);
         const QString run = QStringLiteral("server-after-queue");
 

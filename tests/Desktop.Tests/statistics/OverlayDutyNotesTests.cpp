@@ -85,6 +85,258 @@ void refreshOverlayRun(Scene &scene, const char *state, int duty, int run, const
         scene.backend.currentRunOverride.insert(QStringLiteral("duty_phase"), QString::fromLatin1(phase));
     scene.app->refreshAll();
 }
+
+/// 复制 in the module goes through the Collector: a failed copy says why beside the entry, a
+/// copy that succeeds reaches the clipboard and counts as used.
+void checkMacroCopyFromTheNotes(Scene &scene, QObject *dialog, const QString &macro)
+{
+    auto *clipboard = QGuiApplication::clipboard();
+    const QString savedText = clipboard->text();
+    const auto restoreClipboard = qScopeGuard([&] { clipboard->setText(savedText); });
+    scene.backend.heldCommunityAction = QStringLiteral("copy");
+    QVERIFY(scene.click(QStringLiteral("floatingDutyNotesCopy_") + mockId(302)));
+    QVERIFY(scene.backend.heldCommunityReply);
+    scene.backend.heldCommunityReply->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("copy interrupted"));
+    const auto failure = QStringLiteral("floatingDutyNotesCopyError_") + mockId(302);
+    QTRY_VERIFY(scene.item(failure, true));
+    QVERIFY(scene.item(failure, true)->property("text").toString().contains(QStringLiteral("copy interrupted")));
+    scene.backend.heldCommunityAction.clear();
+    QVERIFY(scene.click(QStringLiteral("floatingDutyNotesCopy_") + mockId(302)));
+    QTRY_COMPARE(scene.backend.lastCommunityCopy.value(QStringLiteral("mode")).toString(), QStringLiteral("macro"));
+    QCOMPARE(scene.backend.lastCommunityCopy.value(QStringLiteral("body")).toString(), macro);
+    QTRY_COMPARE(clipboard->text().replace(QStringLiteral("\r\n"), QStringLiteral("\n")), macro);
+    QTRY_VERIFY(qmlMap(dialog->property("recent")).contains(mockId(302)));
+    QVERIFY(!scene.item(failure, true));
+}
+
+/// The macros 置顶 keeps, in the player's order.
+QStringList pinnedMacroIds(const Scene &scene)
+{
+    return scene.settings.dutyCommunityView().value(QStringLiteral("pinnedMacros")).toStringList();
+}
+
+/// The macro the mini bar shows, or nothing.
+QString miniMacroTitle(const Scene &scene)
+{
+    const auto *label = scene.item(QStringLiteral("floatingMiniMacroTitle"), true);
+    return label ? label->property("text").toString() : QString();
+}
+
+/// The full form lists the pinned macros first, in the player's order, above the stage.
+void checkPinnedMacrosInTheFullForm(Scene &scene)
+{
+    scene.overlay()->setGeometry(QRect(100, 80, 240, 520));
+    scene.overlay()->setModules({"duty_notes"});
+    QVERIFY(scene.showFloating());
+    refreshOverlayRun(scene, "ENTERED_DUTY", 17, 701);
+    const auto pins = QStringLiteral("floatingDutyNotesGroup_pinned");
+    QTRY_VERIFY(scene.item(pins, true));
+    const auto y = [&](int id) {
+        auto *body = scene.item(bodyName(id), true);
+        return body ? body->mapToScene(QPointF()).y() : -1;
+    };
+    for (int id : {302, 303, 305, 306}) QTRY_VERIFY(scene.item(bodyName(id), true));
+    for (int id : {304, 307, 308}) QVERIFY(!scene.item(bodyName(id), true));
+    QTRY_VERIFY(y(302) < y(303) && y(303) < y(305) && y(305) < y(306));
+    QVERIFY(!scene.item(QStringLiteral("floatingDutyNotesGroup_p:b1"), true));
+    QVERIFY(!scene.item(QStringLiteral("floatingDutyNotesStageEmpty"), true));
+    auto *general = scene.item(QStringLiteral("floatingDutyNotesGroup_gen"), true);
+    QVERIFY(general);
+    QVERIFY(!visibleText(general, QStringLiteral("/p Hello")));
+    QVERIFY(visibleText(general, QStringLiteral("/p Normal")));
+    QVERIFY(scene.grab(QStringLiteral("macro-pin-full")));
+    const auto fullCopy = QStringLiteral("floatingDutyNotesCopy_");
+    scene.overlay()->setLocked(true);
+    for (int id : {302, 306}) {
+        auto *button = scene.item(fullCopy + mockId(id), true);
+        QVERIFY(button && !button->isEnabled());
+    }
+    QVERIFY(scene.grab(QStringLiteral("macro-pin-full-locked")));
+    scene.overlay()->setLocked(false);
+    QTRY_VERIFY(scene.item(fullCopy + mockId(302), true) && scene.item(fullCopy + mockId(302))->isEnabled());
+    QVERIFY(scene.click(QStringLiteral("floatingDutyNotesExpand_") + mockId(305)));
+    QTRY_COMPARE(scene.item(bodyName(305))->property("lineCount").toInt(), 4);
+    QVERIFY(scene.click(QStringLiteral("floatingDutyNotesNext")));
+    QTRY_VERIFY(scene.item(bodyName(304), true));
+    QVERIFY(!scene.item(bodyName(303), true));
+
+    QVERIFY(scene.item(bodyName(305), true));
+    QCOMPARE(scene.item(bodyName(305))->property("lineCount").toInt(), 4);
+}
+
+/// The mini bar shows the first pinned macro; its 复制 fits in every language.
+void checkPinnedMacroInTheMiniBarLanguages(Scene &scene)
+{
+    const auto title = QStringLiteral("floatingMiniMacroTitle");
+    const auto copy = QStringLiteral("floatingMiniMacroCopy");
+    scene.overlay()->setForm(QStringLiteral("mini"));
+    QTRY_VERIFY(!scene.floating()->property("transitioning").toBool());
+    QTRY_VERIFY(scene.item(title, true));
+    QCOMPARE(miniMacroTitle(scene), QStringLiteral("进本打招呼"));
+    const QMap<QString, QString> labels{{"en", "Copy"}, {"ja", "コピー"}, {"zh-TW", "複製"}, {"zh-CN", "复制"}};
+    for (auto it = labels.cbegin(); it != labels.cend(); ++it) {
+        scene.language.setLanguage(it.key());
+        QTRY_VERIFY(scene.item(copy, true) && scene.item(title, true));
+        QTRY_COMPARE(scene.item(copy)->property("text").toString(), it.value());
+        scene.item(copy)->parentItem()->ensurePolished();
+        QTRY_VERIFY(scene.item(title)->width() > 40);
+        QVERIFY(scene.item(copy)->mapToScene(QPointF(scene.item(copy)->width(), 0)).x() <= scene.floating()->width());
+    }
+    scene.language.setLanguage(QStringLiteral("zh-CN"));
+    QVERIFY(scene.grab(QStringLiteral("macro-pin-mini")));
+}
+
+/// In the mini bar the keyboard steps to the next pinned macro, 复制 goes through the Collector,
+/// a lock disables it, and a press that outlives the duty copies nothing.
+void checkMiniBarMacroCopy(Scene &scene)
+{
+    const auto title = QStringLiteral("floatingMiniMacroTitle");
+    const auto copy = QStringLiteral("floatingMiniMacroCopy");
+    const auto next = QStringLiteral("floatingMiniMacroNext");
+    const int height = scene.floating()->height();
+    scene.floating()->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(scene.floating()));
+    QVERIFY(scene.item(next, true));
+    scene.item(next)->forceActiveFocus();
+    QTest::keyClick(scene.floating(), Qt::Key_Tab);
+    QTRY_VERIFY(scene.item(copy)->hasActiveFocus());
+    QTest::keyClick(scene.floating(), Qt::Key_Tab, Qt::ShiftModifier);
+    QTRY_VERIFY(scene.item(next)->hasActiveFocus());
+    QTest::keyClick(scene.floating(), Qt::Key_Space);
+    QTRY_COMPARE(miniMacroTitle(scene), QStringLiteral("Entry 304"));
+    QVERIFY(scene.item(next, true) && !scene.item(next)->isEnabled());
+    auto *clipboard = QGuiApplication::clipboard();
+    const QString saved = clipboard->text();
+    const auto restore = qScopeGuard([&] { clipboard->setText(saved); });
+    scene.backend.heldCommunityAction = QStringLiteral("copy");
+    QVERIFY(scene.click(copy));
+    QTRY_VERIFY(scene.backend.heldCommunityReply);
+    scene.backend.heldCommunityReply->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("copy interrupted"));
+    QTRY_VERIFY(scene.item(QStringLiteral("floatingMiniMacroError"), true));
+    scene.backend.heldCommunityAction.clear();
+    QVERIFY(scene.click(copy));
+    QTRY_COMPARE(clipboard->text(), QStringLiteral("/p Second"));
+    QTRY_VERIFY(!scene.item(QStringLiteral("floatingMiniMacroError"), true));
+    QCOMPARE(pinnedMacroIds(scene).value(0), mockId(302));
+    QCOMPARE(miniMacroTitle(scene), QStringLiteral("Entry 304"));
+    scene.overlay()->setLocked(true);
+    QTRY_VERIFY(scene.item(copy, true) && !scene.item(copy)->isEnabled());
+    QVERIFY(scene.grab(QStringLiteral("macro-pin-mini-locked")));
+    scene.overlay()->setLocked(false);
+    QTRY_VERIFY(scene.item(copy, true) && scene.item(copy)->isEnabled());
+    auto *button = scene.item(copy);
+    const auto point = button->mapToScene(button->boundingRect().center()).toPoint();
+    QTest::mousePress(scene.floating(), Qt::LeftButton, Qt::NoModifier, point);
+    QVERIFY(button->property("pressed").toBool());
+    refreshOverlayRun(scene, "ENTERED_DUTY", 4, 702);
+    QTRY_COMPARE(miniMacroTitle(scene), QStringLiteral("进本打招呼"));
+    QVERIFY(button->contains(button->mapFromScene(point)));
+    scene.backend.lastCommunityCopy = {};
+    QTest::mouseRelease(scene.floating(), Qt::LeftButton, Qt::NoModifier, point);
+    QVERIFY(scene.backend.lastCommunityCopy.isEmpty());
+    QCOMPARE(clipboard->text(), QStringLiteral("/p Second"));
+    QVERIFY(!scene.item(next, true));
+    scene.overlay()->setModules({"elapsed"});
+    QTRY_VERIFY(!scene.item(title, true));
+    QTRY_VERIFY(scene.floating()->height() < height);
+    scene.overlay()->setModules({"duty_notes"});
+    QTRY_VERIFY(scene.item(title, true));
+    refreshOverlayRun(scene, "MENTOR_MATCHED", 4, 703);
+    QTRY_VERIFY(!scene.item(title, true));
+}
+
+/// The Collector's run_phase_changed: the current run now reports \a phase.
+void applyPhase(Scene &scene, const char *phase)
+{
+    scene.backend.currentRunOverride.insert(QStringLiteral("duty_phase"), QString::fromLatin1(phase));
+    Q_EMIT scene.backend.liveEvent({{QStringLiteral("event_type"), QStringLiteral("DiagnosticsMessage")},
+                                  {QStringLiteral("kind"), QStringLiteral("run_phase_changed")}});
+}
+
+/// Holminster Switch: a stage chosen by hand holds against the detected one until 恢复自动, and a
+/// new run or a value the module cannot place leaves the stage unknown.
+void checkHolminsterManualStage(Scene &scene)
+{
+    const auto previous = QStringLiteral("floatingDutyNotesPrevious");
+    const auto nextStage = QStringLiteral("floatingDutyNotesNext");
+    const auto resume = QStringLiteral("floatingDutyNotesResumeAuto");
+    QVERIFY(scene.click(previous));
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 2"));
+    QVERIFY(scene.item(bodyName(483), true));
+    QVERIFY(scene.item(bodyName(485), true));
+    QVERIFY(scene.item(resume, true));
+    scene.language.setLanguage(QStringLiteral("en"));
+    QTRY_COMPARE(scene.item(resume, true)->property("text").toString(), QStringLiteral("Resume auto"));
+    scene.language.setLanguage(QStringLiteral("zh-CN"));
+    QTest::mouseMove(scene.floating(), QPoint(8, 18));
+    QVERIFY(scene.grab(QStringLiteral("duty-notes-manual-override")));
+    applyPhase(scene, "trash3");
+    QTRY_COMPARE(scene.item(QStringLiteral("floatingDutyNotes"), true)->property("automaticStage").toString(),
+                 QStringLiteral("trash3"));
+    QCOMPARE(phaseText(scene), QStringLiteral("小怪 2"));
+    QVERIFY(scene.click(resume));
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 3"));
+    QVERIFY(!scene.item(resume, true));
+    QVERIFY(scene.item(bodyName(487), true));
+    applyPhase(scene, "boss3");
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 3 · 斐利亚"));
+    QVERIFY(!scene.item(QStringLiteral("floatingDutyNotesStageEmpty"), true));
+    QVERIFY(scene.item(bodyName(489), true));
+    QVERIFY(!scene.item(bodyName(484), true));
+    QVERIFY(!scene.item(bodyName(487), true));
+    QVERIFY(!scene.item(nextStage, true)->isEnabled());
+    QVERIFY(scene.click(previous));
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 3"));
+    refreshOverlayRun(scene, "ENTERED_DUTY", 676, 802, "unknown");
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
+    QVERIFY(!scene.item(resume, true));
+    applyPhase(scene, "boss4"); // a value the module cannot place is not a detected stage
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
+    QVERIFY(!scene.item(bodyName(488), true) && scene.item(nextStage, true)->isEnabled());
+    refreshOverlayRun(scene, "ENTERED_DUTY", 676, 806, "unknown");
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
+    QVERIFY(!scene.item(bodyName(482), true));
+}
+
+// The Keeper of the Lake trace replay supplies this order. The mock transports
+// its phase values through the same event and snapshot used by supported duties.
+void checkKeeperOfTheLakeStages(Scene &scene)
+{
+    const auto nextStage = QStringLiteral("floatingDutyNotesNext");
+    const auto resume = QStringLiteral("floatingDutyNotesResumeAuto");
+    refreshOverlayRun(scene, "ENTERED_DUTY", 32, 803, "trash1");
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 1"));
+    QVERIFY(scene.item(QStringLiteral("floatingDutyNotesStageEmpty"), true));
+    QVERIFY(scene.click(nextStage));
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 1 · 独爪妖禽"));
+    QVERIFY(scene.item(QStringLiteral("floatingDutyNotesStageEmpty"), true));
+    QVERIFY(scene.click(resume));
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 1"));
+    applyPhase(scene, "boss1");
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 1 · 独爪妖禽"));
+    applyPhase(scene, "unknown"); // a decode gap: the stage is no longer known, never back to the first one
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
+    applyPhase(scene, "trash2");
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 2"));
+    applyPhase(scene, "boss2");
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 2 · 魔导炮艇"));
+    QVERIFY(scene.item(bodyName(490), true));
+    QVERIFY(!scene.item(bodyName(491), true));
+    QVERIFY(scene.grab(QStringLiteral("duty-notes-keeper-replay")));
+    applyPhase(scene, "trash3");
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 3"));
+    applyPhase(scene, "boss3");
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 3 · 尘世幻龙"));
+    QVERIFY(scene.item(bodyName(491), true));
+    QVERIFY(!scene.item(bodyName(490), true));
+    refreshOverlayRun(scene, "IDLE", 0, 804);
+    QTRY_VERIFY(!scene.item(QStringLiteral("floatingDutyNotes"), true));
+
+    refreshOverlayRun(scene, "ENTERED_DUTY", 32, 805); // no duty_phase: untracked, manual from the first stage
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 2 · 魔导炮艇"));
+    QVERIFY(!scene.item(resume, true) && scene.click(nextStage));
+    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 3 · 尘世幻龙"));
+}
 } // namespace
 
 void OverlayDutyNotesTests::initTestCase()
@@ -164,23 +416,9 @@ void OverlayDutyNotesTests::floatingNotesFollowTheEnteredDutyAndItsPhases()
     for (int id : {301, 303, 304, 309, 310, 311}) QVERIFY(!scene.item(bodyName(id), true));
     QVERIFY(scene.grab(QStringLiteral("duty-notes-entered")));
 
-    auto *clipboard = QGuiApplication::clipboard();
-    const QString savedText = clipboard->text();
-    const auto restoreClipboard = qScopeGuard([&] { clipboard->setText(savedText); });
-    scene.backend.heldCommunityAction = QStringLiteral("copy");
-    QVERIFY(scene.click(QStringLiteral("floatingDutyNotesCopy_") + mockId(302)));
-    QVERIFY(scene.backend.heldCommunityReply);
-    scene.backend.heldCommunityReply->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("copy interrupted"));
-    const auto failure = QStringLiteral("floatingDutyNotesCopyError_") + mockId(302);
-    QTRY_VERIFY(scene.item(failure, true));
-    QVERIFY(scene.item(failure, true)->property("text").toString().contains(QStringLiteral("copy interrupted")));
-    scene.backend.heldCommunityAction.clear();
-    QVERIFY(scene.click(QStringLiteral("floatingDutyNotesCopy_") + mockId(302)));
-    QTRY_COMPARE(scene.backend.lastCommunityCopy.value(QStringLiteral("mode")).toString(), QStringLiteral("macro"));
-    QCOMPARE(scene.backend.lastCommunityCopy.value(QStringLiteral("body")).toString(), macro);
-    QTRY_COMPARE(clipboard->text().replace(QStringLiteral("\r\n"), QStringLiteral("\n")), macro);
-    QTRY_VERIFY(qmlMap(dialog->property("recent")).contains(mockId(302)));
-    QVERIFY(!scene.item(failure, true));
+    checkMacroCopyFromTheNotes(scene, dialog, macro);
+    if (QTest::currentTestFailed())
+        return;
 
     QVERIFY(scene.click(next));
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 2"));
@@ -241,7 +479,6 @@ void OverlayDutyNotesTests::pinnedMacrosFollowPlayerOrderInBothForms()
     const auto pin = QStringLiteral("dutyCommunityPinMacro");
     const auto up = QStringLiteral("dutyCommunityPinUp");
     const auto down = QStringLiteral("dutyCommunityPinDown");
-    const auto ids = [&] { return scene.settings.dutyCommunityView().value(QStringLiteral("pinnedMacros")).toStringList(); };
     QVERIFY(select(305));
     QVERIFY(!scene.item(pin, true));
     QVERIFY(select(308));
@@ -249,16 +486,16 @@ void OverlayDutyNotesTests::pinnedMacrosFollowPlayerOrderInBothForms()
     for (int id : {303, 302, 304, 307}) {
         QVERIFY(select(id));
         QVERIFY(scene.click(pin));
-        QTRY_VERIFY(ids().contains(mockId(id)));
+        QTRY_VERIFY(pinnedMacroIds(scene).contains(mockId(id)));
     }
     QVERIFY(select(302));
     QVERIFY(scene.click(up));
-    QTRY_COMPARE(ids(), QStringList({mockId(302), mockId(303), mockId(304), mockId(307)}));
+    QTRY_COMPARE(pinnedMacroIds(scene), QStringList({mockId(302), mockId(303), mockId(304), mockId(307)}));
     QVERIFY(scene.item(up, true) && !scene.item(up)->isEnabled());
     QVERIFY(scene.click(down));
-    QTRY_COMPARE(ids().value(0), mockId(303));
+    QTRY_COMPARE(pinnedMacroIds(scene).value(0), mockId(303));
     QVERIFY(scene.click(up));
-    QTRY_COMPARE(ids().value(0), mockId(302));
+    QTRY_COMPARE(pinnedMacroIds(scene).value(0), mockId(302));
     QVERIFY(scene.mainWindow()->grabWindow().save(QString::fromUtf8(MR_SOURCE_DIR) + kEvidence()
                                                 + QStringLiteral("/macro-pin-detail.png")));
     QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
@@ -268,127 +505,27 @@ void OverlayDutyNotesTests::pinnedMacrosFollowPlayerOrderInBothForms()
     const QVariantList expected{mockId(302), mockId(303), mockId(304), mockId(307)};
     QTRY_COMPARE(qmlList(dialog->property("pinnedMacros")), expected);
 
-    scene.overlay()->setGeometry(QRect(100, 80, 240, 520));
-    scene.overlay()->setModules({"duty_notes"});
-    QVERIFY(scene.showFloating());
-    refreshOverlayRun(scene, "ENTERED_DUTY", 17, 701);
-    const auto pins = QStringLiteral("floatingDutyNotesGroup_pinned");
-    QTRY_VERIFY(scene.item(pins, true));
-    const auto y = [&](int id) {
-        auto *body = scene.item(bodyName(id), true);
-        return body ? body->mapToScene(QPointF()).y() : -1;
-    };
-    for (int id : {302, 303, 305, 306}) QTRY_VERIFY(scene.item(bodyName(id), true));
-    for (int id : {304, 307, 308}) QVERIFY(!scene.item(bodyName(id), true));
-    QTRY_VERIFY(y(302) < y(303) && y(303) < y(305) && y(305) < y(306));
-    QVERIFY(!scene.item(QStringLiteral("floatingDutyNotesGroup_p:b1"), true));
-    QVERIFY(!scene.item(QStringLiteral("floatingDutyNotesStageEmpty"), true));
-    auto *general = scene.item(QStringLiteral("floatingDutyNotesGroup_gen"), true);
-    QVERIFY(general);
-    QVERIFY(!visibleText(general, QStringLiteral("/p Hello")));
-    QVERIFY(visibleText(general, QStringLiteral("/p Normal")));
-    QVERIFY(scene.grab(QStringLiteral("macro-pin-full")));
-    const auto fullCopy = QStringLiteral("floatingDutyNotesCopy_");
-    scene.overlay()->setLocked(true);
-    for (int id : {302, 306}) {
-        auto *button = scene.item(fullCopy + mockId(id), true);
-        QVERIFY(button && !button->isEnabled());
-    }
-    QVERIFY(scene.grab(QStringLiteral("macro-pin-full-locked")));
-    scene.overlay()->setLocked(false);
-    QTRY_VERIFY(scene.item(fullCopy + mockId(302), true) && scene.item(fullCopy + mockId(302))->isEnabled());
-    QVERIFY(scene.click(QStringLiteral("floatingDutyNotesExpand_") + mockId(305)));
-    QTRY_COMPARE(scene.item(bodyName(305))->property("lineCount").toInt(), 4);
-    QVERIFY(scene.click(QStringLiteral("floatingDutyNotesNext")));
-    QTRY_VERIFY(scene.item(bodyName(304), true));
-    QVERIFY(!scene.item(bodyName(303), true));
-
-    QVERIFY(scene.item(bodyName(305), true));
-    QCOMPARE(scene.item(bodyName(305))->property("lineCount").toInt(), 4);
-    const auto title = QStringLiteral("floatingMiniMacroTitle");
-    const auto titleText = [&] {
-        auto *label = scene.item(title, true);
-        return label ? label->property("text").toString() : QString();
-    };
-    const auto copy = QStringLiteral("floatingMiniMacroCopy");
-    const auto next = QStringLiteral("floatingMiniMacroNext");
-    scene.overlay()->setForm(QStringLiteral("mini"));
-    QTRY_VERIFY(!scene.floating()->property("transitioning").toBool());
-    QTRY_VERIFY(scene.item(title, true));
-    QCOMPARE(titleText(), QStringLiteral("进本打招呼"));
-    const QMap<QString, QString> labels{{"en", "Copy"}, {"ja", "コピー"}, {"zh-TW", "複製"}, {"zh-CN", "复制"}};
-    for (auto it = labels.cbegin(); it != labels.cend(); ++it) {
-        scene.language.setLanguage(it.key());
-        QTRY_VERIFY(scene.item(copy, true) && scene.item(title, true));
-        QTRY_COMPARE(scene.item(copy)->property("text").toString(), it.value());
-        scene.item(copy)->parentItem()->ensurePolished();
-        QTRY_VERIFY(scene.item(title)->width() > 40);
-        QVERIFY(scene.item(copy)->mapToScene(QPointF(scene.item(copy)->width(), 0)).x() <= scene.floating()->width());
-    }
-    scene.language.setLanguage(QStringLiteral("zh-CN"));
-    QVERIFY(scene.grab(QStringLiteral("macro-pin-mini")));
-    const int height = scene.floating()->height();
-    scene.floating()->requestActivate();
-    QVERIFY(QTest::qWaitForWindowActive(scene.floating()));
-    QVERIFY(scene.item(next, true));
-    scene.item(next)->forceActiveFocus();
-    QTest::keyClick(scene.floating(), Qt::Key_Tab);
-    QTRY_VERIFY(scene.item(copy)->hasActiveFocus());
-    QTest::keyClick(scene.floating(), Qt::Key_Tab, Qt::ShiftModifier);
-    QTRY_VERIFY(scene.item(next)->hasActiveFocus());
-    QTest::keyClick(scene.floating(), Qt::Key_Space);
-    QTRY_COMPARE(titleText(), QStringLiteral("Entry 304"));
-    QVERIFY(scene.item(next, true) && !scene.item(next)->isEnabled());
-    auto *clipboard = QGuiApplication::clipboard();
-    const QString saved = clipboard->text();
-    const auto restore = qScopeGuard([&] { clipboard->setText(saved); });
-    scene.backend.heldCommunityAction = QStringLiteral("copy");
-    QVERIFY(scene.click(copy));
-    QTRY_VERIFY(scene.backend.heldCommunityReply);
-    scene.backend.heldCommunityReply->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("copy interrupted"));
-    QTRY_VERIFY(scene.item(QStringLiteral("floatingMiniMacroError"), true));
-    scene.backend.heldCommunityAction.clear();
-    QVERIFY(scene.click(copy));
-    QTRY_COMPARE(clipboard->text(), QStringLiteral("/p Second"));
-    QTRY_VERIFY(!scene.item(QStringLiteral("floatingMiniMacroError"), true));
-    QCOMPARE(ids().value(0), mockId(302));
-    QCOMPARE(titleText(), QStringLiteral("Entry 304"));
-    scene.overlay()->setLocked(true);
-    QTRY_VERIFY(scene.item(copy, true) && !scene.item(copy)->isEnabled());
-    QVERIFY(scene.grab(QStringLiteral("macro-pin-mini-locked")));
-    scene.overlay()->setLocked(false);
-    QTRY_VERIFY(scene.item(copy, true) && scene.item(copy)->isEnabled());
-    auto *button = scene.item(copy);
-    const auto point = button->mapToScene(button->boundingRect().center()).toPoint();
-    QTest::mousePress(scene.floating(), Qt::LeftButton, Qt::NoModifier, point);
-    QVERIFY(button->property("pressed").toBool());
-    refreshOverlayRun(scene, "ENTERED_DUTY", 4, 702);
-    QTRY_COMPARE(titleText(), QStringLiteral("进本打招呼"));
-    QVERIFY(button->contains(button->mapFromScene(point)));
-    scene.backend.lastCommunityCopy = {};
-    QTest::mouseRelease(scene.floating(), Qt::LeftButton, Qt::NoModifier, point);
-    QVERIFY(scene.backend.lastCommunityCopy.isEmpty());
-    QCOMPARE(clipboard->text(), QStringLiteral("/p Second"));
-    QVERIFY(!scene.item(next, true));
-    scene.overlay()->setModules({"elapsed"});
-    QTRY_VERIFY(!scene.item(title, true));
-    QTRY_VERIFY(scene.floating()->height() < height);
-    scene.overlay()->setModules({"duty_notes"});
-    QTRY_VERIFY(scene.item(title, true));
-    refreshOverlayRun(scene, "MENTOR_MATCHED", 4, 703);
-    QTRY_VERIFY(!scene.item(title, true));
+    checkPinnedMacrosInTheFullForm(scene);
+    if (QTest::currentTestFailed())
+        return;
+    checkPinnedMacroInTheMiniBarLanguages(scene);
+    if (QTest::currentTestFailed())
+        return;
+    checkMiniBarMacroCopy(scene);
+    if (QTest::currentTestFailed())
+        return;
     QVERIFY(QMetaObject::invokeMethod(dialog, "openFor"));
     QTRY_VERIFY(dialog->property("visible").toBool());
     QVERIFY(select(302));
     QVERIFY(scene.click(pin));
-    QTRY_VERIFY(!ids().contains(mockId(302)));
+    QTRY_VERIFY(!pinnedMacroIds(scene).contains(mockId(302)));
     // A successful refresh removes stale IDs, and must keep other duties' pins.
     scene.backend.communityListOverride = QJsonArray::fromVariantList({
         overlayEntry(303, "macro", "/p First", 17, "BOSS 1"),
         overlayEntry(304, "reminder", "改成提醒", 17, "BOSS 2")
     });
     QVERIFY(QMetaObject::invokeMethod(dialog, "loadLocal"));
-    QTRY_COMPARE(ids(), QStringList({mockId(303)}));
+    QTRY_COMPARE(pinnedMacroIds(scene), QStringList({mockId(303)}));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
@@ -571,11 +708,6 @@ void OverlayDutyNotesTests::floatingNotesApplyAutomaticStageWithoutHidingStatist
     refreshOverlayRun(scene, "ENTERED_DUTY", 676, 801, "unknown");
     QVERIFY(scene.showFloating());
 
-    const auto applyPhase = [&](const char *phase) {
-        scene.backend.currentRunOverride.insert(QStringLiteral("duty_phase"), QString::fromLatin1(phase));
-        Q_EMIT scene.backend.liveEvent({{QStringLiteral("event_type"), QStringLiteral("DiagnosticsMessage")},
-                                      {QStringLiteral("kind"), QStringLiteral("run_phase_changed")}});
-    };
     QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
     QVERIFY(!scene.item(bodyName(481), true));
     QVERIFY(scene.item(bodyName(485), true));
@@ -588,22 +720,22 @@ void OverlayDutyNotesTests::floatingNotesApplyAutomaticStageWithoutHidingStatist
     QVERIFY(scene.item(nextStage, true)->isEnabled());
     QVERIFY(!scene.item(resume, true));
 
-    applyPhase("trash1");
+    applyPhase(scene, "trash1");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 1"));
     QVERIFY(scene.item(bodyName(481), true));
     QVERIFY(scene.item(bodyName(487), true));
     QVERIFY(scene.item(bodyName(488), true));
-    applyPhase("boss1");
+    applyPhase(scene, "boss1");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 1 · 得到宽恕的失调"));
     QVERIFY(!scene.item(bodyName(481), true));
     QVERIFY(!scene.item(bodyName(487), true));
     QVERIFY(!scene.item(bodyName(488), true));
     QVERIFY(scene.item(bodyName(482), true));
-    applyPhase("trash2");
+    applyPhase(scene, "trash2");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 2"));
     QVERIFY(scene.item(bodyName(483), true));
     QVERIFY(!scene.item(bodyName(482), true));
-    applyPhase("boss2");
+    applyPhase(scene, "boss2");
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 2 · 得到宽恕的泰丝琳"));
     QVERIFY(scene.item(bodyName(484), true));
     QVERIFY(!scene.item(bodyName(483), true));
@@ -628,77 +760,12 @@ void OverlayDutyNotesTests::floatingNotesApplyAutomaticStageWithoutHidingStatist
     scene.language.setLanguage(QStringLiteral("zh-CN"));
     QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 2 · 得到宽恕的泰丝琳"));
 
-    QVERIFY(scene.click(previous));
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 2"));
-    QVERIFY(scene.item(bodyName(483), true));
-    QVERIFY(scene.item(bodyName(485), true));
-    QVERIFY(scene.item(resume, true));
-    scene.language.setLanguage(QStringLiteral("en"));
-    QTRY_COMPARE(scene.item(resume, true)->property("text").toString(), QStringLiteral("Resume auto"));
-    scene.language.setLanguage(QStringLiteral("zh-CN"));
-    QTest::mouseMove(scene.floating(), QPoint(8, 18));
-    QVERIFY(scene.grab(QStringLiteral("duty-notes-manual-override")));
-    applyPhase("trash3");
-    QTRY_COMPARE(scene.item(QStringLiteral("floatingDutyNotes"), true)->property("automaticStage").toString(),
-                 QStringLiteral("trash3"));
-    QCOMPARE(phaseText(scene), QStringLiteral("小怪 2"));
-    QVERIFY(scene.click(resume));
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 3"));
-    QVERIFY(!scene.item(resume, true));
-    QVERIFY(scene.item(bodyName(487), true));
-    applyPhase("boss3");
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 3 · 斐利亚"));
-    QVERIFY(!scene.item(QStringLiteral("floatingDutyNotesStageEmpty"), true));
-    QVERIFY(scene.item(bodyName(489), true));
-    QVERIFY(!scene.item(bodyName(484), true));
-    QVERIFY(!scene.item(bodyName(487), true));
-    QVERIFY(!scene.item(nextStage, true)->isEnabled());
-    QVERIFY(scene.click(previous));
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 3"));
-    refreshOverlayRun(scene, "ENTERED_DUTY", 676, 802, "unknown");
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
-    QVERIFY(!scene.item(resume, true));
-    applyPhase("boss4"); // a value the module cannot place is not a detected stage
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
-    QVERIFY(!scene.item(bodyName(488), true) && scene.item(nextStage, true)->isEnabled());
-    refreshOverlayRun(scene, "ENTERED_DUTY", 676, 806, "unknown");
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
-    QVERIFY(!scene.item(bodyName(482), true));
-
-    // The Keeper of the Lake trace replay supplies this order. The mock transports
-    // its phase values through the same event and snapshot used by supported duties.
-    refreshOverlayRun(scene, "ENTERED_DUTY", 32, 803, "trash1");
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 1"));
-    QVERIFY(scene.item(QStringLiteral("floatingDutyNotesStageEmpty"), true));
-    QVERIFY(scene.click(nextStage));
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 1 · 独爪妖禽"));
-    QVERIFY(scene.item(QStringLiteral("floatingDutyNotesStageEmpty"), true));
-    QVERIFY(scene.click(resume));
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 1"));
-    applyPhase("boss1");
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 1 · 独爪妖禽"));
-    applyPhase("unknown"); // a decode gap: the stage is no longer known, never back to the first one
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("当前阶段待识别"));
-    applyPhase("trash2");
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 2"));
-    applyPhase("boss2");
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 2 · 魔导炮艇"));
-    QVERIFY(scene.item(bodyName(490), true));
-    QVERIFY(!scene.item(bodyName(491), true));
-    QVERIFY(scene.grab(QStringLiteral("duty-notes-keeper-replay")));
-    applyPhase("trash3");
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 3"));
-    applyPhase("boss3");
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 3 · 尘世幻龙"));
-    QVERIFY(scene.item(bodyName(491), true));
-    QVERIFY(!scene.item(bodyName(490), true));
-    refreshOverlayRun(scene, "IDLE", 0, 804);
-    QTRY_VERIFY(!scene.item(QStringLiteral("floatingDutyNotes"), true));
-
-    refreshOverlayRun(scene, "ENTERED_DUTY", 32, 805); // no duty_phase: untracked, manual from the first stage
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 2 · 魔导炮艇"));
-    QVERIFY(!scene.item(resume, true) && scene.click(nextStage));
-    QTRY_COMPARE(phaseText(scene), QStringLiteral("BOSS 3 · 尘世幻龙"));
+    checkHolminsterManualStage(scene);
+    if (QTest::currentTestFailed())
+        return;
+    checkKeeperOfTheLakeStages(scene);
+    if (QTest::currentTestFailed())
+        return;
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

@@ -96,6 +96,11 @@ Design notes
     configured scan root, scan file or exclusion that does not exist as written,
     a symbolic link or junction to a directory inside a scan root, and a run that
     scanned no file at all each end the run with exit 2.
+*   Every file under a scan root must be of a type the scan reads (``include_extensions``)
+    or be known not to be code: its suffix in ``non_code_extensions`` or, for a file
+    without a suffix, its name in ``non_code_names``. Any other file - a ``.c``, ``.inl``
+    or ``.pyw`` beside the sources - ends the run with exit 2 instead of escaping every
+    rule unread (review 2026-12-16, M21).
 
 Exit codes
 ----------
@@ -316,6 +321,10 @@ class Config:
     include_extensions: frozenset[str]
     max_file_bytes: int
     rules: tuple[Rule, ...]
+    # The files under a scan root known not to be code, by suffix and, for a file without one, by
+    # name; any other file whose suffix is not in include_extensions fails the run.
+    non_code_extensions: frozenset[str] = frozenset()
+    non_code_names: frozenset[str] = frozenset()
     # (file, rule id, matched text) of every allow marker the repository is expected to carry, one
     # entry per marker. A marker not listed here lifts nothing and fails the run.
     pinned_markers: tuple[tuple[str, str, str], ...] = ()
@@ -351,6 +360,7 @@ def load_config(rules_path: Path) -> Config:
     if not isinstance(raw_rules, list) or not raw_rules:
         raise RulesError("rules file must declare a non-empty 'rules' array")
     include_extensions = read_include_extensions(raw)
+    non_code_extensions, non_code_names = read_non_code(raw, include_extensions)
 
     rules: list[Rule] = []
     seen: set[str] = set()
@@ -449,6 +459,8 @@ def load_config(rules_path: Path) -> Config:
         include_extensions=include_extensions,
         max_file_bytes=max_file_bytes,
         rules=tuple(rules),
+        non_code_extensions=non_code_extensions,
+        non_code_names=non_code_names,
         pinned_markers=pinned_markers,
         comment_pins=comment_pins,
         qml_text_rule=qml_text_rule,
@@ -567,6 +579,32 @@ def read_include_extensions(raw: dict) -> frozenset[str]:
                 "its leading dot, such as '.cs'"
             )
     return frozenset(raw_extensions)
+
+
+def read_non_code(raw: dict, scanned: frozenset[str]) -> tuple[frozenset[str], frozenset[str]]:
+    """``non_code_extensions`` and ``non_code_names``: the files under a scan root that are known
+    not to be code and are not read.
+
+    A suffix is written like an include_extensions entry and may not also be one. A name is one
+    file name without a suffix, so it can never stand for a file of a scanned type.
+    """
+    extensions = raw.get("non_code_extensions", [])
+    names = raw.get("non_code_names", [])
+    if not isinstance(extensions, list) or not isinstance(names, list):
+        raise RulesError("'non_code_extensions' and 'non_code_names' must be arrays of strings")
+    for extension in extensions:
+        if not isinstance(extension, str) or not _EXTENSION.match(extension):
+            raise RulesError(
+                f"non_code_extensions entry {extension!r} must be a lower-case suffix with its "
+                "leading dot, such as '.png'"
+            )
+        if extension in scanned:
+            raise RulesError(f"non_code_extensions entry {extension!r} is also in include_extensions")
+    for name in names:
+        if not isinstance(name, str) or name in (".", "..") or not _PATH_SEGMENT.match(name) \
+                or Path(name).suffix:
+            raise RulesError(f"non_code_names entry {name!r} must be one file name without a suffix")
+    return frozenset(extensions), frozenset(names)
 
 
 def read_only_extensions(key: str, entry: dict, scanned: frozenset[str],
@@ -816,7 +854,17 @@ def iter_candidate_files(root: Path, config: Config, errors: list[str],
             dirnames[:] = kept
             for filename in sorted(filenames):
                 path = Path(dirpath) / filename
-                if path.suffix.lower() not in config.include_extensions:
+                suffix = path.suffix.lower()
+                if suffix not in config.include_extensions:
+                    # A type the rules do not read must be known not to be code: a .c, .inl or .pyw
+                    # beside the sources would otherwise escape every rule without a word.
+                    known = suffix in config.non_code_extensions if suffix else filename in config.non_code_names
+                    if not known:
+                        errors.append(
+                            f"{relative_path(root, path)} is of a file type the scan neither reads nor lists as "
+                            "non-code; add its suffix to include_extensions if it is code, or to "
+                            "non_code_extensions (non_code_names for a file without one) if it is not"
+                        )
                     continue
                 if readable_size(path):
                     yield path

@@ -77,7 +77,9 @@ private Q_SLOTS:
         mr::AppSettings settings(directory.filePath(QStringLiteral("desktop.ini")), nullptr);
         mr::UpdateController controller;
         controller.setSettings(&settings);
-        settings.setSecurityReminderAt("9.9.7", QDateTime::currentDateTimeUtc().addMSecs(500));
+        // Two seconds ahead: the dismissed() check below must come before it on a slow
+        // machine too (review R5 L9); QTRY waits up to five for it to return.
+        settings.setSecurityReminderAt("9.9.7", QDateTime::currentDateTimeUtc().addMSecs(2000));
         controller.refreshFromStatus({{"update", securityStatus()}});
         QVERIFY(controller.dismissed());
         QSignalSpy changed(&controller, &mr::UpdateController::changed);

@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <algorithm>
 #include <limits>
@@ -28,6 +29,21 @@ constexpr char kRunValue[] = "MentorRecorder";
 constexpr char kAutostartArgument[] = "autostart";
 #endif
 
+/// The folder a test run keeps its settings in under the test root, or empty for none.
+/// Each CTest entry names its own (MR_TEST_SETTINGS_SCOPE, tests/Desktop.Tests/CMakeLists.txt),
+/// so runs side by side never read each other's desktop.ini. Only a plain folder name counts,
+/// and only in test mode: the player's own settings never move.
+QString testRunScope()
+{
+    if (!QStandardPaths::isTestModeEnabled())
+        return {};
+    QString scope = qEnvironmentVariable("MR_TEST_SETTINGS_SCOPE");
+    static const QRegularExpression plainName(QStringLiteral("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,119}$"));
+    if (!plainName.match(scope).hasMatch() || scope.contains(QStringLiteral("..")))
+        return {};
+    return scope;
+}
+
 QString settingsDirectory()
 {
     // QStandardPaths::AppLocalDataLocation depends on the application name;
@@ -37,7 +53,9 @@ QString settingsDirectory()
     // installed software's settings (BuildFlavour.h).
     const QString base =
         QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    return QDir(base).absoluteFilePath(mr::build::dataFolderName());
+    const QString scope = testRunScope();
+    const QString folder = mr::build::dataFolderName();
+    return QDir(base).absoluteFilePath(scope.isEmpty() ? folder : scope + QLatin1Char('/') + folder);
 }
 
 // The five announcement lines as shipped, in Simplified Chinese; the other
@@ -257,7 +275,7 @@ void AppSettings::resetDungeonCharts()
     m_settings.remove(QStringLiteral("dungeon_charts"));
     Q_EMIT dungeonChartsChanged();
 }
-void AppSettings::setStatisticsOverlayGeometry(const QRect &geometry)
+void AppSettings::setStatisticsOverlayGeometry(QRect geometry)
 {
     m_settings.setValue(QStringLiteral("statistics_overlay/geometry"), geometry);
 }
@@ -783,7 +801,7 @@ void AppSettings::setTemplateValue(const char *leaf, const QString &value)
 
 bool AppSettings::templatesCustomised() const
 {
-    return std::ranges::any_of(kTemplateDefaults, [this](const TemplateDefault &entry) {
+    return std::ranges::any_of(kTemplateDefaults, [this](TemplateDefault entry) {
         return m_settings.contains(ttsKey(entry.leaf));
     });
 }

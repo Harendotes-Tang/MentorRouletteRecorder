@@ -105,7 +105,7 @@ ApplicationWindow {
         } else {
             QCOMPARE(list->property("contentY").toReal(), y);
         }
-        QVERIFY(controller.rows()[7].toMap().value("selected").toBool());
+        QVERIFY(controller.rows().at(7).toMap().value("selected").toBool());
     }
 
     void emptyReviewFilterCannotChangeAHiddenRow()
@@ -183,6 +183,47 @@ ApplicationWindow {
         QTest::keyClick(window, Qt::Key_Space);
         QCOMPARE(controller.selectedCount(), 1);
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    // Review 2026-12-16: Enter on a row the preview cannot import (a duplicate) said 内容有修改，
+    // 请先重新校验 - nothing had changed. It says why that row cannot be ticked.
+    void enterOnARowThatCannotBeImportedSaysWhy()
+    {
+        mrtest::RecordingBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        controller.importText(QStringLiteral("副本\t职业\n合成副本\t骑士"));
+        const QJsonObject candidate{{"duty_name", QStringLiteral("合成副本")},
+                                    {"job_id", 19}, {"job_name", QStringLiteral("骑士")}};
+        const QJsonObject row{{"row_number", 1}, {"status", "duplicate"}, {"can_import", false},
+                              {"candidate", candidate}};
+        backend.last().reply->succeed({{"preview_id", "duplicate-preview"}, {"rows", QJsonArray{row}},
+                                       {"summary", QJsonObject{{"total", 1}, {"duplicate", 1}}}});
+        QCOMPARE(controller.currentRow(), 0);
+        QVERIFY(controller.previewValid());
+
+        LightImportTheme theme;
+        mrtest::QmlComponentScene scene;
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("App"), &theme);
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ImportRecords"), &controller);
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        QVERIFY2(scene.create(R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 980; height: 640; visible: true
+    ImportRecordsDialog { Component.onCompleted: open() }
+})", QStringLiteral("/dialogs/DuplicateRowEnter.qml")), qPrintable(scene.errors));
+        auto *window = scene.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto *dialog = scene.root->findChild<QObject *>(QStringLiteral("importRecordsDialog"));
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "checkAndNext"));
+        QCOMPARE(controller.selectedCount(), 0);
+        const QString hint = dialog->property("navigationHint").toString();
+        QVERIFY2(!hint.contains(QString::fromUtf8("内容有修改")), qPrintable(hint));
+        QVERIFY2(hint.contains(QString::fromUtf8("重复，跳过")), qPrintable(hint));
     }
 
     // The list and the record under review call a row by the same number: the row of the original

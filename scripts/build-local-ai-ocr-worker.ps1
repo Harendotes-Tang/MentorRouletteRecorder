@@ -18,8 +18,10 @@ if (-not (Test-Path -LiteralPath $PythonExecutable -PathType Leaf)) { throw '指
 if (-not (Test-Path -LiteralPath $ModelsDirectory -PathType Container)) { throw '本地模型目录不存在。' }
 if (Test-Path -LiteralPath $OutputDirectory) { throw '输出目录已经存在；请使用新的输出目录以保留先前产物。' }
 if ($InstallBuildDependencies) {
-    & $PythonExecutable -m pip install --requirement (Join-Path $repoRoot 'tools/LocalAiOcr/requirements-build.txt')
-    if ($LASTEXITCODE -ne 0) { throw '安装固定构建依赖失败。' }
+    # Only wheels whose SHA-256 is listed (the complete closure of requirements-build.txt), never a
+    # source build: whatever pip installs here is frozen into the shipped local-ai-ocr.exe.
+    & $PythonExecutable -m pip install --require-hashes --only-binary=:all: --requirement (Join-Path $repoRoot 'tools/LocalAiOcr/requirements-build-hashes.txt')
+    if ($LASTEXITCODE -ne 0) { throw '安装固定构建依赖失败（只接受哈希已登记的 wheel）。' }
 }
 & $PythonExecutable (Join-Path $repoRoot 'tools/LocalAiOcr/build_worker.py') `
     --models $ModelsDirectory --output $OutputDirectory --build-dir $BuildDirectory

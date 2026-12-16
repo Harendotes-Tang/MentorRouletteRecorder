@@ -3,6 +3,7 @@
 // and while the save is out - as in the first-run guide (BaselineDialog). Real QML from source
 // over an AppController on a small scripted backend.
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "QmlComponentTestSupport.h"
 #include "TestCollectorGuard.h"
 #include "TestFonts.h"
@@ -99,7 +100,7 @@ public:
                     {QStringLiteral("remaining"), 2000 - 640 - reads}}}}};
             }
         }
-        QTimer::singleShot(0, reply, [reply, answer] { reply->succeed(answer); });
+        QTimer::singleShot(0, reply, [reply, answer, type] { mrtest::answerUnmodelled(reply, type, answer); });
         return reply;
     }
 
@@ -156,7 +157,7 @@ ApplicationWindow {
         return found ? found->property("text").toString() : QString();
     }
     /// Types \a goal and \a baseline as the player does (the fields have the keyboard), and a reason.
-    void type(const QString &goal, const QString &baseline)
+    void type(const QString &goal, const QString &baseline) const
     {
         item("goalField")->forceActiveFocus();
         item("goalField")->setProperty("text", goal);
@@ -204,6 +205,7 @@ private Q_SLOTS:
         QTRY_VERIFY(retry->property("busy").toBool() && !retry->isEnabled());
         // A rescan supersedes the status read used by the button. Neither
         // the older path nor the new answer with no path can unlock saves.
+        // cppcheck-suppress redundantAssignment ; the code under test reads it through the reference it holds
         scene.backend.holdNextStatus = true;
         scene.controller->rescanGame();
         auto rescan = scene.backend.heldStatus;

@@ -267,22 +267,20 @@ void SpeechController::refresh()
     if (!m_backend || !m_backend->isConnected())
         return;
     const int generation = m_generation;
-    m_backend->getSpeechSettings()->whenDone(this,
-        [this, generation](bool ok, const QVariantMap &payload, const QString &code, const QString &) {
+    BackendReply *reply = m_backend->getSpeechSettings();
+    const QPointer<BackendReply> guard(reply);
+    reply->whenDone(this,
+        [this, generation, guard](bool ok, const QVariantMap &payload, const QString &code, const QString &) {
             if (generation != m_generation)
                 return;
             if (ok) {
                 adopt(QJsonObject::fromVariantMap(payload));
                 return;
             }
-            // A Collector older than the message refuses its type: the shipping
-            // ones with ERR_BAD_REQUEST (field message_type), others with
-            // ERR_UNKNOWN_MESSAGE / ERR_UNSUPPORTED. The payload is empty, so a
-            // bad request can only be about the type (same rule as the
-            // integrity check, ExportController).
-            if (code == QLatin1String("ERR_UNKNOWN_MESSAGE")
-                || code == QLatin1String("ERR_UNSUPPORTED")
-                || code == QLatin1String("ERR_BAD_REQUEST")) {
+            // A Collector older than the message refuses its type
+            // (ipc.unknown_message_type). Any other refusal is not an answer
+            // about the message and is asked again below (review 2026-12-16 M11).
+            if (BackendReply::isUnknownMessage(guard)) {
                 m_loaded = true;
                 m_supported = false;
                 Q_EMIT changed();
@@ -370,7 +368,7 @@ void SpeechController::send(const QVariantMap &fields, const char *successText,
                     Q_EMIT saveFinished(true);
                 return;
             }
-            if (code == QLatin1String("ERR_UNKNOWN_MESSAGE"))
+            if (BackendReply::isUnknownMessage(guard))
                 m_supported = false;
             // ERR_BAD_REQUEST carries the Collector's own sentence naming the
             // field; anything else is explained by its code.

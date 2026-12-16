@@ -11,6 +11,7 @@
 // the 关于 tab's Oodle facts.
 
 #include "DesktopTestRunner.h"
+#include "CollectorRefusalTestSupport.h"
 #include "TestFonts.h"
 #include "QmlComponentTestSupport.h"
 #include "TestCollectorGuard.h"
@@ -1814,7 +1815,8 @@ private Q_SLOTS:
     }
 
     // DT-10：采集服务不认识读取捕获设置的请求时，设置页「校准」一栏说明开关不可用，此前句中
-    // 总带着机器码（当前采集器不支持捕获设置（ERR_UNKNOWN_MESSAGE）……）。
+    // 总带着机器码（当前采集器不支持捕获设置（ERR_UNKNOWN_MESSAGE）……）。采集服务对不认识的
+    // 消息类型答 ERR_BAD_REQUEST 与 ipc.unknown_message_type（review R5 L11）。
     void aCollectorWithoutCaptureSettingsIsExplainedWithTheCodeForAMaintainerOnly()
     {
         for (const bool maintainer : {false, true}) {
@@ -1825,12 +1827,12 @@ private Q_SLOTS:
             controller.refreshCaptureSettings();
             QVERIFY(backend.held(QStringLiteral("GetCaptureSettings")));
             while (mr::BackendReply *reply = backend.held(QStringLiteral("GetCaptureSettings")))
-                reply->fail(QStringLiteral("ERR_UNKNOWN_MESSAGE"), QStringLiteral("unknown message_type"));
+                mrtest::refuseUnknownMessageType(reply, QStringLiteral("GetCaptureSettings"));
             QTRY_VERIFY(!controller.captureSettingsError().isEmpty());
             QVERIFY(!controller.captureSettingsSupported());
             const QString sentence = QString::fromUtf8("当前后台服务不支持这些设置，请更新软件后重试。");
             QCOMPARE(controller.captureSettingsError(),
-                     maintainer ? sentence + QStringLiteral(" (ERR_UNKNOWN_MESSAGE)") : sentence);
+                     maintainer ? sentence + QStringLiteral(" (ERR_BAD_REQUEST)") : sentence);
         }
     }
 
@@ -1841,9 +1843,11 @@ private Q_SLOTS:
         QVERIFY2(shell.create(), qPrintable(shell.errors));
         auto *header = shell.item(QStringLiteral("dashboardHeader"));
         QVERIFY(header);
-        const QString today = mr::Formatters::dateWithWeekday(
-            QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
-        QTRY_COMPARE(header->property("subtitle").toString(), today);
+        // Read again at each comparison: a run that crosses midnight changes the day (review R5 L8).
+        const auto today = [] {
+            return mr::Formatters::dateWithWeekday(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+        };
+        QTRY_COMPARE(header->property("subtitle").toString(), today());
 
         // The page computed its date yesterday; the next refresh replaces it.
         auto *page = shell.named(QStringLiteral("dashboardPage"));
@@ -1854,7 +1858,7 @@ private Q_SLOTS:
         QVERIFY(timer);
         QVERIFY(timer->property("running").toBool());
         QVERIFY(QMetaObject::invokeMethod(timer, "triggered"));
-        QCOMPARE(header->property("subtitle").toString(), today);
+        QCOMPARE(header->property("subtitle").toString(), today());
     }
 
     // Audit 2026-11-03 K1-7: the sidebar's 捕获 row said 「检查中」 while the page

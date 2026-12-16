@@ -65,15 +65,21 @@ public sealed class DiagnosticsLogHygieneTests : IDisposable
         Assert.Contains(@"\Documents\notes.txt", sanitized, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Sanitize_RedactsTheCurrentUsersProfileFolder()
+    /// <summary>
+    /// The profile folder of whoever runs the Collector, on any drive and under any name, a CJK one with a space
+    /// included. Declared rather than read from this machine (R4, L-C8): the rule is the <c>X:\Users\name</c> shape,
+    /// and a test account whose profile lives elsewhere - a service account's does - failed the test without saying
+    /// anything about the rule.
+    /// </summary>
+    [Theory]
+    [InlineData(@"C:\Users\someone")]
+    [InlineData(@"D:\Users\张 三")]
+    [InlineData(@"e:\users\first.last")]
+    public void Sanitize_RedactsTheCurrentUsersProfileFolder(string profile)
     {
-        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Assert.False(string.IsNullOrEmpty(profile), "Windows always has a user profile");
-
         var sanitized = RotatingFileLogger.Sanitize(profile + @"\AppData\Local\x.db");
 
-        Assert.StartsWith("%USERPROFILE%", sanitized, StringComparison.Ordinal);
+        Assert.Equal(@"%USERPROFILE%\AppData\Local\x.db", sanitized);
     }
 
     [Fact]
@@ -191,11 +197,17 @@ public sealed class DiagnosticsLogHygieneTests : IDisposable
             logger.Write(LogLevel.Info, "soak", "filler", new Dictionary<string, object?>() { ["blob"] = filler });
         }
 
+        logger.Write(LogLevel.Info, "soak", "last_line");
         var files = Directory.GetFiles(_directory.Path, "collector-*.log");
 
-        Assert.True(
-            files.Length <= RotatingFileLogger.MaxFiles,
-            $"rotation kept {files.Length} files; the policy is at most {RotatingFileLogger.MaxFiles}");
+        // Nothing was lost on the way (R4, L-C6): bounds alone also hold for a logger that stops writing. Every write
+        // was made, the last line is in the current file, all five slots are in use, and each rotated file is full.
+        Assert.Equal(0, logger.SuppressedWrites);
+        Assert.Contains("\"last_line\"", File.ReadAllText(logger.CurrentPath), StringComparison.Ordinal);
+        Assert.Equal(RotatingFileLogger.MaxFiles, files.Length);
+        Assert.All(files.Where(file => !string.Equals(file, logger.CurrentPath, StringComparison.OrdinalIgnoreCase)),
+            file => Assert.True(new FileInfo(file).Length >= RotatingFileLogger.MaxFileBytes,
+                $"{Path.GetFileName(file)} was rotated before it was full"));
 
         foreach (var file in files)
         {
@@ -731,7 +743,8 @@ public sealed class DiagnosticsLogHygieneTests : IDisposable
         var selection = Protocol.Profiles.ProfileSelector.SelectExplicit(
             Path.Combine(AppContext.BaseDirectory, "protocol-profiles", "synthetic", "synthetic-cn-shape-v1.json"),
             allowSynthetic: true);
-        return CollectorHost.Open(_directory.Combine("host.db"), clock, new CaptureServices(), logger, _ => selection);
+        // No Npcap, process table or follow timer of this machine (R4, L-C7).
+        return CollectorHost.Open(_directory.Combine("host.db"), clock, InertCapture.Services(), logger, _ => selection);
     }
 
     public void Dispose() => _directory.Dispose();

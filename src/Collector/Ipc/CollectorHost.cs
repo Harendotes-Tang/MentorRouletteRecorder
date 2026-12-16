@@ -36,6 +36,9 @@ public sealed class CollectorHost : IDisposable
     private bool _disposed;
     private Task _captureStopped = Task.CompletedTask;
 
+    /// <summary><see cref="Stopwatch"/> timestamp of the stop this host's close belongs to; 0 until it is noted.</summary>
+    private long _shutdownRequestedAt;
+
     /// <summary>A parser still writing after the shutdown budget keeps the database and serve lease alive.</summary>
     internal Task DatabaseClosed { get; private set; } = Task.CompletedTask;
 
@@ -364,11 +367,13 @@ public sealed class CollectorHost : IDisposable
     /// Deletes the temporary copies of the game executable a previous Collector registered and
     /// never got to remove.
     ///
-    /// The ordinary Desktop exit kills the Collector outright, so the deletion in
-    /// <c>MachinaCaptureSource.StopCore</c>'s finally block does not run and each abandoned
-    /// copy costs about 49.5 MiB. Ownership is definite rather than a TEMP scan: only paths
-    /// this software wrote into the manifest are considered, and each must still sit inside
-    /// Machina's own temp subdirectory (review finding H-2).
+    /// The ordinary Desktop exit sets the Collector's stop event and waits up to ten seconds, so
+    /// the Collector stops as on Ctrl+C and the deletion in <c>MachinaCaptureSource.StopCore</c>'s
+    /// finally block runs (docs/privacy-boundary.md section 4.2). A Collector still stopping when
+    /// those ten seconds are up is ended then, and one ended by Task Manager or a power cut never
+    /// gets there either; each copy it abandons costs about 49.5 MiB. Ownership is definite rather
+    /// than a TEMP scan: only paths this software wrote into the manifest are considered, and each
+    /// must still sit inside Machina's own temp subdirectory (review finding H-2).
     /// </summary>
     /// <param name="databasePath">Database this Collector opened; the manifest sits beside it.</param>
     /// <param name="logger">Local diagnostic log.</param>
@@ -665,12 +670,29 @@ public sealed class CollectorHost : IDisposable
         }
     }
 
+    /// <summary>
+    /// Notes when the Collector was asked to stop, before the pipe drains and this host closes: the ten seconds the
+    /// Desktop and the parent watchdog give the whole shutdown run from then (see <see cref="FinishCapture"/>). The
+    /// first note counts; without one the shutdown is counted from the start of <see cref="Dispose"/>.
+    /// </summary>
+    /// <param name="timestamp">The moment, as a <see cref="Stopwatch"/> timestamp; now when null.</param>
+    internal void NoteShutdownRequested(long? timestamp = null) =>
+        Interlocked.CompareExchange(ref _shutdownRequestedAt, timestamp ?? Stopwatch.GetTimestamp(), 0);
+
+    /// <summary>The moment <see cref="NoteShutdownRequested"/> noted, as a <see cref="Stopwatch"/> timestamp; null before.</summary>
+    internal long? ShutdownRequestedAt => Interlocked.Read(ref _shutdownRequestedAt) is var at and not 0 ? at : null;
+
     private void StopCapture()
     {
         if (Capture is null) return;
         _captureStopped = Task.WhenAll(_captureStopped, Capture.DisposeForHostAsync());
     }
 
+    /// <param name="elapsed">
+    /// Time since the stop was requested (<see cref="NoteShutdownRequested"/>), or since this host began to close when no
+    /// request was noted. Counted from the close alone, the pipe's drain was left out, the wait outlasted the parent
+    /// watchdog's hard exit and its timed-out line was never written (review 2026-12-16).
+    /// </param>
     private void FinishCapture(TimeSpan elapsed)
     {
         // Count updater waits against the same deadline. Reserve two seconds for close and exit.
@@ -708,8 +730,10 @@ public sealed class CollectorHost : IDisposable
         // An evidence round starts stopping its capture source first: a source that stops cleanly
         // removes the crash marker of a self-found Oodle signature set, and the Desktop and the
         // parent watchdog give the whole shutdown ten seconds (audit 2026-11-20, A2-1).
-        // Non-blocking; the validation dispose below still waits for the round to finish.
-        var shutdown = Stopwatch.StartNew();
+        // Non-blocking; the validation dispose below still waits for the round to finish. The ten seconds began when
+        // the stop was requested, if that was noted.
+        var closing = Stopwatch.GetTimestamp();
+        var shutdownStarted = ShutdownRequestedAt is { } requested && requested < closing ? requested : closing;
         yield return ("validation_stop", () => Validation?.Stop());
         yield return ("history_retention_dispose", HistoryRetention.Dispose);
         yield return ("history_selection_dispose", HistorySelections.Dispose);
@@ -738,7 +762,7 @@ public sealed class CollectorHost : IDisposable
         // A late parser can return while the two update services stop. Only spend what
         // remains of the shutdown budget on it, after cancellation has reached both.
         if (!_captureStopped.IsCompletedSuccessfully)
-            yield return ("capture_finish", () => FinishCapture(shutdown.Elapsed));
+            yield return ("capture_finish", () => FinishCapture(Stopwatch.GetElapsedTime(shutdownStarted)));
     }
 
     /// <summary>

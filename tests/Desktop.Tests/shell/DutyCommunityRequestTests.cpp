@@ -4,7 +4,8 @@
 // refused - never sent, lost on the way, or answered with a retryable code - so the
 // GitHub device-authorization poll asks again only when asking again can help
 // (review 2026-12-14, #31). Also checks which requests the dialog sends at
-// reconnect and between a delete response and the list that follows it.
+// reconnect and between a delete response and the list that follows it, and what
+// a submission keeps of a refusal or a direct submit answered meanwhile.
 // ---------------------------------------------------------------------------
 
 #include "DesktopTestRunner.h"
@@ -18,6 +19,8 @@
 #include <QFont>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QQuickStyle>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -25,6 +28,7 @@
 #include <QTimer>
 
 #include <functional>
+#include <memory>
 
 namespace {
 
@@ -184,6 +188,174 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(dialog, "submitRows", Q_ARG(QVariant, QStringList{second})));
         QCOMPARE(dialog->property("mode").toString(), QStringLiteral("view"));
         QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+    }
+
+    // Review 2026-12-16 (the residue of 2026-12-14 #12): a 删除 question left open when the window
+    // closed was still up, armed, when the window opened again on the same entry.
+    void aDeleteQuestionDoesNotOutliveTheWindow()
+    {
+        Scene scene;
+        QObject *dialog = openCommunityDialog(scene);
+        QVERIFY2(dialog, qPrintable(scene.errors));
+        // As a fresh opening leaves it, on the entry the list starts with.
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openFor"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        const QString first = dialog->property("currentId").toString();
+        QVERIFY(!first.isEmpty());
+        QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityDelete"), true));
+        QVERIFY(scene.click(QStringLiteral("dutyCommunityDelete")));
+        QTRY_VERIFY(dialog->property("confirmingDelete").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openFor"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QCOMPARE(dialog->property("currentId").toString(), first);
+        QVERIFY(!dialog->property("confirmingDelete").toBool());
+        QVERIFY(!scene.item(QStringLiteral("dutyCommunityConfirmDelete"), true));
+        QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+    }
+
+    // Review 2026-12-16: entries left out after the Collector refused them (items_refused) still held
+    // the rest to CC-BY-SA when one of them was taken from a CC-BY-SA entry, and came back unmarked
+    // when 删去看不见的字符 or 另存个人版本 started the submission again.
+    void whatIsLeftOutAfterARefusalStaysOut()
+    {
+        Scene scene;
+        QObject *dialog = openCommunityDialog(scene);
+        QVERIFY2(dialog, qPrintable(scene.errors));
+        auto *submission = dialog->findChild<QObject *>(QStringLiteral("dutyCommunitySubmission"));
+        QVERIFY(submission);
+        const QStringList ids = rowIds(dialog->property("localRows"));
+        QVERIFY(ids.size() >= 4);
+        const QString &kept = ids.at(2);
+        const QString &refused = ids.at(3);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "submitRows", Q_ARG(QVariant, QVariant(QStringList{kept, refused}))));
+        QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("submit"));
+        // The refused entry is a copy of another player's CC-BY-SA entry; the kept one is the player's own.
+        QVariantList rows = qmlList(submission->property("selected"));
+        QCOMPARE(rowIds(rows), (QStringList{kept, refused}));
+        QVariantMap derived = rows.at(1).toMap();
+        derived.insert(QStringLiteral("upstream"), QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("someone-elses-entry")},
+            {QStringLiteral("license"), QStringLiteral("CC-BY-SA-4.0")},
+            {QStringLiteral("issue"), 7}, {QStringLiteral("revision"), 1},
+            {QStringLiteral("author"), QVariantMap{{QStringLiteral("login"), QStringLiteral("sharer")},
+                                                   {QStringLiteral("id"), 77}}}});
+        rows.replace(1, derived);
+        submission->setProperty("selected", rows);
+        QVERIFY(submission->property("requiresShareAlike").toBool());
+        submission->setProperty("refused", QVariantMap{{refused, QStringLiteral("refused")}});
+        QVERIFY(QMetaObject::invokeMethod(submission, "leaveOutRefused"));
+        QVERIFY(!submission->property("requiresShareAlike").toBool());
+        QCOMPARE(rowIds(submission->property("submittable")), QStringList{kept});
+
+        // 删去看不见的字符 on the kept entry saves it and starts again: the refused one stays out.
+        QVERIFY(QMetaObject::invokeMethod(submission, "removeRefusedCharacters", Q_ARG(QVariant, rows.at(0))));
+        QTRY_COMPARE(rowIds(submission->property("selected")), QStringList{kept});
+        QCOMPARE(rowIds(submission->property("submittable")), QStringList{kept});
+        QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+    }
+
+    // Review 2026-12-16: an Issue created through the signed-in account while the library was being
+    // read again (a reconnect asks for it) left the form as it was and said nothing, so a second
+    // click created a second Issue. Created is created: the form closes and says so.
+    void aDirectSubmissionIsConfirmedWhateverHappenedMeanwhile()
+    {
+        Scene scene;
+        scene.backend.setCommunityGithubConfigured(true);
+        QObject *dialog = openCommunityDialog(scene);
+        QVERIFY2(dialog, qPrintable(scene.errors));
+        QTRY_VERIFY(dialog->property("configured").toBool());
+        const QStringList ids = rowIds(dialog->property("localRows"));
+        QVERIFY(!ids.isEmpty());
+        auto *authorization = dialog->property("authorization").value<QObject *>();
+        QVERIFY(authorization);
+        authorization->setProperty("account", QVariantMap{{QStringLiteral("login"), QStringLiteral("fixture")},
+                                                          {QStringLiteral("id"), 123}});
+        QVERIFY(QMetaObject::invokeMethod(dialog, "submitRows", Q_ARG(QVariant, QVariant(QStringList{ids.first()}))));
+        QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("submit"));
+        scene.backend.holdCommunitySubmission = true;
+        auto *consent = scene.item(QStringLiteral("dutyCommunityConsent"), true);
+        QVERIFY(consent);
+        consent->setProperty("checked", true);
+        QObject *submission = dialog->findChild<QObject *>(QStringLiteral("dutyCommunitySubmission"));
+        QVERIFY(submission);
+        QTRY_VERIFY(submission->property("canSubmit").toBool() && submission->property("account").isValid());
+        QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunitySubmitNative"), true));
+        QVERIFY(scene.click(QStringLiteral("dutyCommunitySubmitNative")));
+        QTRY_COMPARE(scene.backend.pendingCommunitySubmissions.size(), 1);
+        QCOMPARE(scene.backend.lastCommunitySubmission.value(QStringLiteral("action")).toString(), QStringLiteral("submit"));
+
+        dialog->setProperty("publicAction", QStringLiteral("list"));
+        QVERIFY(dialog->property("refreshing").toBool());
+        scene.backend.pendingCommunitySubmissions.first()->succeed(
+            {{QStringLiteral("status"), QStringLiteral("submitted")}, {QStringLiteral("issue"), 130}});
+        QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("view"));
+        QCOMPARE(dialog->property("note").toString(), QString::fromUtf8("已提交投稿，等待工作流处理。"));
+        QCOMPARE(dialog->property("issueText").toString(), QStringLiteral("130"));
+        QVERIFY(qmlList(dialog->property("basket")).isEmpty());
+        dialog->setProperty("publicAction", QString());
+        QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+    }
+
+    // Review 2026-12-16: a device-grant poll that failed on the way, and was asked again, made the
+    // 点赞 window say 「输入无效或操作失败。 (transport_error)」 while the poll went on; a failure that
+    // ended it said the same instead of what went wrong.
+    void aPutOffPollKeepsAskingForTheCode()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import MentorRecorder
+Item {
+    id: root
+    property var answers: ({})
+    property int reports: 0
+    QtObject {
+        id: fakeStore
+        function call(action, payload, done) { done(root.answers[action]) }
+        function report(result) { root.reports += 1 }
+    }
+    DutyCommunityAuthorization { objectName: "authorization"; store: fakeStore }
+})", QUrl());
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *authorization = root->findChild<QObject *>(QStringLiteral("authorization"));
+        QVERIFY(authorization);
+        auto *poll = authorization->property("poll").value<QObject *>();
+        QVERIFY(poll);
+        const auto answers = [&root](const QVariantMap &poll) {
+            root->setProperty("answers", QVariantMap{
+                {QStringLiteral("sign_in"), QVariantMap{{QStringLiteral("status"), QStringLiteral("authorizing")},
+                                                        {QStringLiteral("user_code"), QStringLiteral("ABCD-1234")},
+                                                        {QStringLiteral("interval"), 5}}},
+                {QStringLiteral("poll"), poll}});
+        };
+        const QString lost = QString::fromUtf8("请求在途中丢失");
+        answers({{QStringLiteral("status"), QStringLiteral("transport_error")}, {QStringLiteral("message"), lost},
+                 {QStringLiteral("code"), QStringLiteral("ERR_INTERNAL")}, {QStringLiteral("put_off"), true}});
+        QVERIFY(QMetaObject::invokeMethod(authorization, "auth", Q_ARG(QVariant, QStringLiteral("sign_in"))));
+        QCOMPARE(authorization->property("resultStatus").toString(), QStringLiteral("authorizing"));
+        QVERIFY(poll->property("running").toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(authorization, "auth", Q_ARG(QVariant, QStringLiteral("poll"))));
+        QVERIFY(poll->property("running").toBool());
+        QVERIFY(authorization->property("authorizing").toBool());
+        QCOMPARE(authorization->property("code").toString(), QStringLiteral("ABCD-1234"));
+        QCOMPARE(authorization->property("resultStatus").toString(), QStringLiteral("authorizing"));
+
+        // Refused outright: the poll ends and the window says what went wrong.
+        const QString refused = QString::fromUtf8("采集服务拒绝了请求");
+        answers({{QStringLiteral("status"), QStringLiteral("transport_error")}, {QStringLiteral("message"), refused},
+                 {QStringLiteral("code"), QStringLiteral("ERR_INTERNAL")}, {QStringLiteral("put_off"), false}});
+        QVERIFY(QMetaObject::invokeMethod(authorization, "auth", Q_ARG(QVariant, QStringLiteral("poll"))));
+        QVERIFY(!poll->property("running").toBool());
+        QVERIFY(!authorization->property("authorizing").toBool());
+        QCOMPARE(authorization->property("resultStatus").toString(), QStringLiteral("transport_error"));
+        QCOMPARE(authorization->property("resultMessage").toString(), refused);
     }
 
     void anAnsweredRequestPassesItsResultThrough()

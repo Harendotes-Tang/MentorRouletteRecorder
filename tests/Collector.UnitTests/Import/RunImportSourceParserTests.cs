@@ -60,6 +60,11 @@ public sealed class RunImportSourceParserTests : IDisposable
         Assert.Throws<InvalidDataException>(() => RunImportSourceParser.Parse("CSV", path));
     }
 
+    /// <summary>
+    /// The bytes come from the provider itself, never from a registration of the test's own (R4 H5, review 2026-12-16):
+    /// registering here made the test pass without the parser's registration, which real GB18030 files need, and left the
+    /// provider registered for every later test in the process.
+    /// </summary>
     [Fact]
     public void Csv_Gb18030FallbackUsesOnlyAnAvailableRuntimeProvider()
     {
@@ -71,8 +76,7 @@ public sealed class RunImportSourceParserTests : IDisposable
             Assert.Throws<InvalidDataException>(() => RunImportSourceParser.Parse("CSV", path));
             return;
         }
-        Encoding.RegisterProvider(provider);
-        var encoding = Encoding.GetEncoding("GB18030", EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+        var encoding = provider.GetEncoding(54936, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
         File.WriteAllBytes(path, encoding.GetBytes("副本,心得\r\n合成副本,合成中文正文"));
         var row = Assert.Single(RunImportSourceParser.Parse("CSV", path));
         Assert.Empty(row.Errors);

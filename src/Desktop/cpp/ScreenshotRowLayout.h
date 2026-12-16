@@ -59,11 +59,11 @@ int colorDistance(QRgb a, QRgb b);
 /** @brief 按扫描顺序取出掩码中的连通块：eightConnected 为假时只按上下左右相连。 */
 QList<Component> components(std::vector<uchar> mask, int width, int height, bool eightConnected);
 /** @brief 连通块是否由两条对角线组成；tolerance 是归一化坐标中离对角线的容许偏差。 */
-bool isDiagonalCross(const std::vector<int> &points, int width, const QRect &bounds, double tolerance);
+bool isDiagonalCross(const std::vector<int> &points, int width, QRect bounds, double tolerance);
 
 // 网页单行记录的小工具与叉号判定，ScreenshotRowLayout.cpp 使用。
 /** @brief 两个矩形在纵向上有重叠。 */
-inline bool overlapsVertically(const QRect &a, const QRect &b)
+inline bool overlapsVertically(QRect a, QRect b)
 {
     return a.top() <= b.bottom() && a.bottom() >= b.top();
 }
@@ -97,7 +97,7 @@ struct CrossEvidence {
 
 /** @brief light(x, y) 判断单个像素是否为亮色笔画（越界返回 false）。叉号的三边中段没有笔画。 */
 template<typename Light>
-CrossEvidence crossEvidence(const QRect &box, Light light)
+CrossEvidence crossEvidence(QRect box, Light light)
 {
     CrossEvidence evidence;
     const int width = box.width();
@@ -120,7 +120,7 @@ CrossEvidence crossEvidence(const QRect &box, Light light)
         evidence.first += lightNear(x, box.top() + y);
         evidence.second += lightNear(x, box.bottom() - y);
     }
-    const auto emptyEnough = [&light](const QRect &area) {
+    const auto emptyEnough = [&light](QRect area) {
         int bright = 0;
         for (int y = area.top(); y <= area.bottom(); ++y) {
             for (int x = area.left(); x <= area.right(); ++x)

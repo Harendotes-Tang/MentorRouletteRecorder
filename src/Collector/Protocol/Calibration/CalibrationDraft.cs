@@ -318,7 +318,7 @@ public sealed partial record CalibrationDraft(
             matches = pairs.GroupBy(pair => pair.ReplyOpcode).ToDictionary(group => group.Key,
                 group => MatchedState.From(
                     snapshot.Pops.Where(pop => pop.Opcode == group.Key && !RejectedState(pop, rejections)).ToArray(),
-                    snapshot.Clusters, group.ToArray(), template.MatchWindow, rejections.Entries));
+                    snapshot.Clusters, group.ToArray(), template.MatchWindow, rejections.Entries, rejections.Exits));
             corroborating = matches;
         }
 
@@ -350,7 +350,7 @@ public sealed partial record CalibrationDraft(
         // everywhere it appears, and it exists so that a build whose announcement nobody can
         // find still records mentor roulettes instead of recording nothing at all.
         var queued = searchable && announcement is null && marker is null && lockedReply is not null
-            ? InferFromQueue(snapshot, pairs, lockedReply.Value, rejections.Entries)
+            ? InferFromQueue(snapshot, pairs, lockedReply.Value, rejections.Entries, rejections.Exits)
             : null;
         // Last of all, and only on top of the inferred match: the server's announcement
         // recognised by when it arrives rather than by anything it carries. It adds the moment
@@ -435,7 +435,7 @@ public sealed partial record CalibrationDraft(
         ZoneCluster? entry = announcement?.Entry ?? marker?.Entry ?? queued?.Entry ?? matched.Entry;
         var exit = entry is null
             ? null
-            : FindExit(entry, clusters.Where(cluster => !rejections.Exits.Contains(cluster.LoadStartedAtUtc)).ToArray());
+            : FindExit(entry, clusters, rejections.Exits);
 
         if (clusters.Count == 0)
         {
@@ -487,7 +487,7 @@ public sealed partial record CalibrationDraft(
                 blocked = true;
                 blockers.Add(CollectorTexts.CalibrationBlockerDutyTimeAmbiguous());
             }
-            else if (NearlyZone(snapshot, zoneLength, rejections, entry, exit))
+            else if (NearlyZone(snapshot, template, zoneLength, rejections, entry, exit))
             {
                 // The shape is there and behaves, it has just not been through enough zone
                 // changes yet. Logging in only proves one of them; entering and leaving a duty
@@ -809,7 +809,8 @@ public sealed partial record CalibrationDraft(
                 support.Hit.ConnectionTag, support.Hit.Opcode, support.Hit.RouletteId, support.Hit.TMs,
                 support.Hit.AtUtc, false, Array.Empty<CalibrationSelectorReading>()))
             .ToArray();
-        return new AnnouncedMatch(chosen.Shape, pops, PreferredEntry(supporting.Select(item => item.Entry), snapshot.Clusters)!);
+        return new AnnouncedMatch(chosen.Shape, pops,
+            PreferredEntry(supporting.Select(item => item.Entry), snapshot.Clusters, rejections.Exits)!);
     }
 
     /// <summary>
@@ -981,7 +982,7 @@ public sealed partial record CalibrationDraft(
             .Where(cluster => cluster.TerritoryHits.Count > 0 && !rejections.Entries.Contains(cluster.LoadStartedAtUtc))
             .Where(cluster => pops.Any(pop => pop.AtUtc < cluster.LoadStartedAtUtc &&
                 cluster.LoadStartedAtUtc - pop.AtUtc <= template.MatchWindow));
-        return new MarkedMatch(chosen.Shape, chosen.Offset, pops, PreferredEntry(entries, snapshot.Clusters));
+        return new MarkedMatch(chosen.Shape, chosen.Offset, pops, PreferredEntry(entries, snapshot.Clusters, rejections.Exits));
     }
 
     /// <summary>
@@ -1032,8 +1033,10 @@ public sealed partial record CalibrationDraft(
     /// Load starts of entries the player said no request of theirs led to. Such an entry explains
     /// nothing, and it still stands between an older request and any later entry.
     /// </param>
+    /// <param name="rejectedExits">Load starts of bursts the player said were not a duty's exit.</param>
     private static QueuedMatch? InferFromQueue(
-        CalibrationSnapshot snapshot, FinderPairHit[] pairs, ushort lockedReply, IReadOnlySet<DateTimeOffset> rejectedEntries)
+        CalibrationSnapshot snapshot, FinderPairHit[] pairs, ushort lockedReply, IReadOnlySet<DateTimeOffset> rejectedEntries,
+        IReadOnlySet<DateTimeOffset> rejectedExits)
     {
         var entries = snapshot.Clusters
             .Where(cluster => cluster.TerritoryHits.Count > 0)
@@ -1079,7 +1082,7 @@ public sealed partial record CalibrationDraft(
 
         var ordered = chains.OrderBy(chain => chain.Pop.AtUtc).ToArray();
         return new QueuedMatch(ordered.Select(chain => chain.Pop).ToArray(),
-            PreferredEntry(ordered.Select(chain => chain.Entry), snapshot.Clusters)!)
+            PreferredEntry(ordered.Select(chain => chain.Entry), snapshot.Clusters, rejectedExits)!)
         {
             Chains = ordered,
         };
@@ -1087,13 +1090,20 @@ public sealed partial record CalibrationDraft(
 
     // A missed exit on an old connection can never arrive after a relogin. Prefer a
     // complete, already corroborated duty chain so retained evidence does not pin progress
-    // to that old entry forever. Do not manufacture an exit across connections.
-    private static ZoneCluster? PreferredEntry(IEnumerable<ZoneCluster> entries, IReadOnlyList<ZoneCluster> clusters) =>
-        entries.OrderBy(entry => FindExit(entry, clusters) is null)
+    // to that old entry forever. Do not manufacture an exit across connections. "Complete" is
+    // judged as Derive finds the exit, without the bursts the player rejected as one: judged over
+    // every burst, an entry whose only exit was rejected stayed preferred and the draft asked the
+    // player to finish that duty for good (review 2026-12-16).
+    private static ZoneCluster? PreferredEntry(
+        IEnumerable<ZoneCluster> entries, IReadOnlyList<ZoneCluster> clusters, IReadOnlySet<DateTimeOffset> rejectedExits) =>
+        entries.OrderBy(entry => FindExit(entry, clusters, rejectedExits) is null)
             .ThenBy(entry => entry.LoadStartedAtUtc).FirstOrDefault();
 
-    private static ZoneCluster? FindExit(ZoneCluster entry, IReadOnlyList<ZoneCluster> clusters) =>
+    /// <summary>The first burst on the entry's connection at least <see cref="MinDutyDuration"/> later that was not rejected as an exit.</summary>
+    private static ZoneCluster? FindExit(
+        ZoneCluster entry, IReadOnlyList<ZoneCluster> clusters, IReadOnlySet<DateTimeOffset> rejectedExits) =>
         clusters.Where(cluster => cluster.ConnectionTag == entry.ConnectionTag &&
+                !rejectedExits.Contains(cluster.LoadStartedAtUtc) &&
                 cluster.LoadStartedAtUtc - entry.LoadStartedAtUtc >= MinDutyDuration)
             .OrderBy(cluster => cluster.LoadStartedAtUtc).FirstOrDefault();
 
@@ -1181,18 +1191,23 @@ public sealed partial record CalibrationDraft(
     /// <summary>
     /// True when a shape of the template's length is behaving like the marker but has not been
     /// through enough zone changes yet. This separates "keep playing" from "this build's zone
-    /// message is a different size", which the 2026-09-10 session could not tell apart.
+    /// message is a different size", which the 2026-09-10 session could not tell apart. On a template
+    /// whose marker carries the territory (GLOBAL) the shape must also have named the duty, as a
+    /// candidate must: the load's other shape of that length is in every burst and never becomes one,
+    /// so it kept the card on "keep playing" for good (review 2026-12-16).
     /// </summary>
     /// <param name="snapshot">Frozen observations.</param>
+    /// <param name="template">Template lending the shapes.</param>
     /// <param name="length">The template's zone-marker length.</param>
     /// <param name="rejections">Shapes the user already rejected.</param>
     /// <param name="entry">Duty entry supported by the chosen match.</param>
     /// <param name="exit">Exit following that same entry.</param>
-    private static bool NearlyZone(CalibrationSnapshot snapshot, int length, CalibrationRejections rejections,
-        ZoneCluster entry, ZoneCluster exit) =>
+    private static bool NearlyZone(CalibrationSnapshot snapshot, CalibrationTemplate template, int length,
+        CalibrationRejections rejections, ZoneCluster entry, ZoneCluster exit) =>
         ZoneShapes(snapshot, length)
             .Where(key => !rejections.ZoneKeys.Contains(key))
             .Where(key => Outside(snapshot, key) <= MaxZoneOutside)
+            .Where(key => !template.TerritoryInZone || NamesDuty(entry, key))
             .Any(key => OnceIn(entry, key) && OnceIn(exit, key));
 
     /// <summary>Server shapes of one length that a zone load holds, whatever they do elsewhere.</summary>
@@ -1384,9 +1399,10 @@ public sealed partial record CalibrationDraft(
         /// <param name="pairs">Pairs, for the roulette ids the player actually asked for.</param>
         /// <param name="matchWindow">Maximum candidate-to-entry interval from the template.</param>
         /// <param name="rejectedEntries">Load starts of entries the player said no match led to; they support nothing.</param>
+        /// <param name="rejectedExits">Load starts of bursts the player said were not a duty's exit.</param>
         public static MatchedState From(
             IReadOnlyList<PopHit> pops, IReadOnlyList<ZoneCluster> clusters, IReadOnlyList<FinderPairHit> pairs,
-            TimeSpan matchWindow, IReadOnlySet<DateTimeOffset> rejectedEntries)
+            TimeSpan matchWindow, IReadOnlySet<DateTimeOffset> rejectedEntries, IReadOnlySet<DateTimeOffset> rejectedExits)
         {
             if (pops.Count == 0 || DominantRequest(pairs) is not { } dominant)
             {
@@ -1463,7 +1479,7 @@ public sealed partial record CalibrationDraft(
                 false,
                 false)
             {
-                Entry = PreferredEntry(supported.Select(chain => chain.Entry), clusters),
+                Entry = PreferredEntry(supported.Select(chain => chain.Entry), clusters, rejectedExits),
             };
         }
     }

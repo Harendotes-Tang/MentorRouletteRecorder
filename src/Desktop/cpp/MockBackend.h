@@ -219,15 +219,20 @@ public:
 
     /// Emit one StateChanged live event, as the real Collector would on a
     /// state-machine transition. Used by setLiveMode(), by capture start/stop
-    /// and by the tests that exercise the TTS announcements.
+    /// and by the tests that exercise the TTS announcements. MENTOR_MATCHED
+    /// carries the run as it stands at the match (no entry, no duty yet) and a
+    /// terminal state the finished run (finishLiveRun()).
     void emitStateChanged(const QString &state);
 
-    /// Emit one RunFinished live event carrying \a state and the current run,
-    /// as the Collector's bus always does for a terminal state.
+    /// Emit one RunFinished live event carrying \a state and the run as it
+    /// finished, as the Collector's bus does for a terminal state: a run still in
+    /// flight is finished first (finishLiveRun()); without one the event repeats
+    /// the run that finished last, as a replayed event would.
     void emitRunFinished(const QString &state);
 
-    /// Walk the simulated run through MENTOR_MATCHED then ENTERED_DUTY then
-    /// finalState, emitting one live event per transition.
+    /// Walk a simulated run through MENTOR_MATCHED then ENTERED_DUTY then
+    /// finalState, emitting one live event per transition. A terminal finalState
+    /// finishes and stores the run; the next walk starts another one.
     void simulateRunTransitions(const QString &finalState);
 
     /// The instant the dataset is anchored to. Fixed so screenshots and tests
@@ -400,6 +405,14 @@ private:
     QJsonArray recentParserErrors() const;
     QJsonObject collectorStatus() const;
     QJsonObject currentRun() const;
+    /// The run in flight as $defs/Run: matched only, or entered with its duty and job. A
+    /// \a timelineEntered run \a atMatch is that run as it stood when it was matched.
+    QJsonObject liveRun(bool timelineEntered, bool atMatch = false) const;
+    /// The Collector finishing the run in flight on terminal \a state: its result, end and
+    /// duration, stored with its CREATE_AUTO revision, after which GetCurrentRun reads IDLE.
+    /// The run ends now on the real clock, as live events are stamped, and keeps the time it
+    /// had been running. Without a run in flight, the run that finished last (or nothing).
+    QJsonObject finishLiveRun(const QString &state);
 
     // -- querying -----------------------------------------------------------
     QList<QJsonObject> selectRuns(const QJsonObject &filter, bool forStatistics) const;
@@ -410,6 +423,13 @@ private:
     /// desc, or a key the contract does not declare is refused as ERR_BAD_REQUEST. Omitted or
     /// null is the default and passes.
     bool refusedSort(const QJsonObject &payload, QString *errorCode, QString *errorMessage);
+    /// StatsSorting.Read for GetDungeonStats / GetJobStats: an undeclared key, column or
+    /// direction is refused as ERR_BAD_REQUEST. Omitted or null is the default and passes.
+    bool refusedStatsSort(const QJsonObject &payload, QString *errorCode, QString *errorMessage);
+    /// StatsSorting.Order of \a rows by \a sort; "name" is the row's \a nameField.
+    static QJsonArray orderedStats(const QJsonArray &rows, const QJsonObject &sort, const QString &nameField);
+    /// The page of a GetDungeonStats / GetJobStats answer, paging already checked.
+    QJsonObject pagedStats(const QString &messageType, const QJsonObject &payload) const;
     QJsonObject queryRunCalendarDaysPayload(const QJsonObject &payload) const;
     QJsonObject queryRunsPayload(const QJsonObject &payload) const;
     /// QueryHistorySelection / StageHistorySelection, refused with the Collector's sentences.
@@ -594,7 +614,13 @@ private:
     void forgetIdentitiesOf(int profileId);
     QJsonObject resolveCharacterIdentity(const QJsonObject &payload, QString *errorCode,
                                          QString *errorMessage);
-    void emitStatsInvalidatedLater();
+    /// A stats_invalidated event on the next event-loop turn; \a message is the Collector's
+    /// explanation for it (empty: the character-profile one).
+    void emitStatsInvalidatedLater(const QString &message = {});
+    /// A run_created (RunStarted) or run_updated (RunUpdated) event for \a run on the next turn.
+    void emitRunEventLater(bool created, const QJsonObject &run);
+    /// The live events MessageDispatcher publishes for an applied mutation, before it answers.
+    void publishMutationEvents(const QString &messageType, const QJsonObject &result);
     static QJsonArray declaredCandidateHypotheses();
     /// What setCandidateRoundFixture() makes GetStatus.capture say.
     void applyCandidateRoundFixture(QJsonObject &status) const;
@@ -669,6 +695,10 @@ private:
     bool m_validationIdentityProbe = false;
     QSet<QString> m_validationIdentitySteps;
     LiveMode m_liveMode = LiveMode::Entered;
+    /// Runs finished so far: each new run in flight gets an id of its own.
+    int m_liveRunSerial = 0;
+    /// The run finishLiveRun() stored last, for a repeated terminal event.
+    QJsonObject m_finishedRun;
     /// The last refuseWith(): the reply's message_ref while its message is still
     /// the one refuseWith() wrote.
     QJsonObject m_errorRef;
