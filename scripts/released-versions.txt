@@ -149,3 +149,4 @@
 # Unpublished candidates retained for audit only (no reservation).
 # 1.10.2-beta.2 9c26ffdd5ea667294297b0b895123678a45fa531
 # 1.10.2-beta.3 6d981303bb239215cdfe609040b8da29d274f089
+1.10.2-beta.2 74e3ab9558a0762160c388425cccc9e98650285b
