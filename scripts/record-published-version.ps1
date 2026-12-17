@@ -1,3 +1,4 @@
+#Requires -Version 7.0
 # Run at the release commit only after publication.
 [CmdletBinding()]
 param([Parameter(Mandatory = $true)][string]$ReleaseJson)
