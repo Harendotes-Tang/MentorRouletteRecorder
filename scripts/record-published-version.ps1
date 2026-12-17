@@ -1,6 +1,6 @@
 # Run at the release commit only after publication.
 [CmdletBinding()]
-param()
+param([Parameter(Mandatory = $true)][string]$ReleaseJson)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'package-version.ps1')
@@ -8,20 +8,21 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $versionInfo = Read-ProductVersion -PropsPath (Join-Path $repoRoot 'Directory.Build.props')
 $version = $versionInfo.Full
-$tag = "v$version"
-$commit = git -C $repoRoot rev-parse --verify HEAD
-if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[0-9a-f]{40}$') { throw '无法确认当前发布提交。' }
-
-# Check public visibility without credentials. Resolve the exact tag, never a same-named branch.
-$api = 'https://api.github.com/repos/Harendotes-Tang/MentorRouletteRecorder'
-$release = Invoke-RestMethod -Uri "$api/releases/tags/$tag" -TimeoutSec 30
-if ($release.tag_name -cne $tag -or $release.draft -ne $false -or !$release.published_at -or
-    $release.prerelease -ne $versionInfo.Prerelease) { throw "$tag 尚未公开发布或发布类型不符。" }
-$target = (Invoke-RestMethod -Uri "$api/git/ref/tags/$tag" -TimeoutSec 30).object
-if ($target.type -eq 'tag' -and $target.sha -cmatch '^[0-9a-f]{40}$') {
-    $target = (Invoke-RestMethod -Uri "$api/git/tags/$($target.sha)" -TimeoutSec 30).object
+# Use a saved public release response and the fetched tag. Keep packaging and recording offline.
+$release = Get-Content -LiteralPath $ReleaseJson -Raw -Encoding utf8 | ConvertFrom-Json
+$tagState = Get-VersionTagState -RepoRoot $repoRoot -Version $version
+$commit = $tagState.HeadCommit
+$tag = $tagState.Tag
+if ($tagState.Problem -or !$commit -or $tagState.TagCommit -cne $commit) {
+    throw "请同步公开标签 $tag 并在对应提交登记。$($tagState.Problem)"
 }
-if ($target.type -ne 'commit' -or $target.sha -cne $commit) { throw "公开标签 $tag 与 HEAD 不一致。" }
+$expected = "https://github.com/Harendotes-Tang/MentorRouletteRecorder/releases/tag/$tag"
+if ($release -is [array] -or $release.url -cne $expected -or $release.tagName -cne $tag -or
+    $release.isDraft -isnot [bool] -or $release.isDraft -or !$release.publishedAt -or
+    $release.isPrerelease -isnot [bool] -or $release.isPrerelease -ne $versionInfo.Prerelease -or
+    $release.targetCommitish -cne $commit) {
+    throw "$tag 发布记录的来源、状态、类型或提交不符。"
+}
 
 $path = Get-ReleasedVersionLedgerPath -RepoRoot $repoRoot
 $ledger = Read-ReleasedVersionLedger -Path $path

@@ -481,9 +481,16 @@ CI 失败时先单独提交修复，在原版本段落补充实际变更，再�
 保留旧提交与旧包，按提交号区分输出目录。私发包与公开版同号时无法自动升级，收到私发包的人须手动重装。
 
 - 公开前确认同号版本从未公开，核对标签和两份清单。草稿指定发布提交，公开时创建标签，避免提前打标签阻碍重切。
-- GitHub 正式版和预发布公开后，立即在发布提交上运行 `pwsh -NoProfile -File scripts/record-published-version.ps1`。
-  脚本核对公开状态、版本类型和远端标签提交，登记本机与仓库清单。核对新增行并单独提交 `scripts/released-versions.txt`。
+- 创建发布时指定完整提交号作为 `--target`。公开后在发布提交上同步标签并保存 GitHub 的发布记录，按下方示例登记。
+  脚本离线核对发布地址、公开状态、版本类型、目标提交和对应标签。核对新增行并单独提交 `scripts/released-versions.txt`。
 - 已公开的版本号永久保留，撤回也不复用。不得移动标签，不得删改公开记录。
+
+```powershell
+$tag = 'v1.4.0-beta.1'
+git fetch origin "refs/tags/${tag}:refs/tags/$tag"
+gh release view $tag --json tagName,isDraft,isPrerelease,publishedAt,url,targetCommitish > artifacts/public-release.json
+pwsh -NoProfile -File scripts/record-published-version.ps1 -ReleaseJson artifacts/public-release.json
+```
 
 同一发布提交把 `[Unreleased]` 下的条目移入新段落 `## [1.4.0-beta.1] - 日期`，放在一个空的 `## [Unreleased]` 之下：
 `CHANGELOG.md` 最上方必须仍是 `## [Unreleased]`，打包脚本在运行验证与构建之前（「版本预检」，见

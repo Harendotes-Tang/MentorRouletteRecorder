@@ -703,22 +703,20 @@ class PackageVersionHelperTests(PackageHelperTestCase):
             results = self.run_helpers(f"""
 $root = {ps_literal(root)}
 $sha = git -C $root rev-parse HEAD
-function Invoke-RestMethod($Uri) {{
-    $base = 'https://api.github.com/repos/Harendotes-Tang/MentorRouletteRecorder'
-    if ($Uri -ceq "$base/releases/tags/v1.2.3-beta.1") {{
-        return @{{tag_name='v1.2.3-beta.1';draft=($case -eq 'draft');prerelease=$true;published_at='2026-01-01'}}
+$json = Join-Path $root 'release.json'
+$tag = 'v1.2.3-beta.1'
+$url = "https://github.com/Harendotes-Tang/MentorRouletteRecorder/releases/tag/$tag"
+$results = foreach ($case in 'missing','draft','other','wrong-type','wrong-url','ok','again') {{
+    if ($case -eq 'draft') {{
+        git -C $root -c user.name=test -c user.email=test@example.org tag -a $tag -m release
+        if ($LASTEXITCODE) {{ throw 'tag failed' }}
     }}
-    if ($Uri -ceq "$base/git/tags/$sha" -and $case -eq 'annotated') {{
-        return @{{object=@{{type='commit';sha=$sha}}}}
-    }}
-    if ($Uri -cne "$base/git/ref/tags/v1.2.3-beta.1") {{ throw 'unexpected URL' }}
-    if ($case -eq 'missing') {{ throw 'missing tag' }}
-    if ($case -eq 'annotated') {{ return @{{object=@{{type='tag';sha=$sha}}}} }}
-    return @{{object=@{{type='commit';sha=$(if ($case -eq 'other') {{ 'f'*40 }} else {{ $sha }})}}}}
-}}
-$results = foreach ($case in 'draft','missing','other','ok','annotated') {{
+    @{{tagName=$tag;isDraft=($case -eq 'draft');isPrerelease=($case -ne 'wrong-type')
+      publishedAt='2026-01-01T00:00:00Z';url=$(if ($case -eq 'wrong-url') {{ 'other' }} else {{ $url }})
+      targetCommitish=$(if ($case -eq 'other') {{ 'f'*40 }} else {{ $sha }})}} |
+        ConvertTo-Json | Set-Content $json
     $failed = $false
-    try {{ & {ps_literal(register)} 6>$null }} catch {{ $failed = $true }}
+    try {{ & {ps_literal(register)} -ReleaseJson $json 6>$null }} catch {{ $failed = $true }}
     $failed
     foreach ($table in (Read-LocalReleasedVersionLedger -RepoRoot $root),
                        (Read-ReleasedVersionLedger -Path {ps_literal(ledger)})) {{
@@ -728,7 +726,7 @@ $results = foreach ($case in 'draft','missing','other','ok','annotated') {{
 }}
 ConvertTo-Json -InputObject $results
 """)
-            self.assertEqual([True, 0, 0] * 3 + [False, 1, 1] * 2, results)
+            self.assertEqual([True, 0, 0] * 5 + [False, 1, 1] * 2, results)
 
     def test_the_first_earlier_commit_of_the_same_number_is_found_with_no_exemption(self):
         # 1.10.2-beta.1 skipped its two undistributed candidates (d71cf2f9, b490450f) until it shipped

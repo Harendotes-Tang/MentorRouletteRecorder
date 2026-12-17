@@ -1592,7 +1592,7 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
     if ($SkipVerify -or $sourceState.Dirty -or $sourceState.Problem) {
         Write-Host '  未完整验证或来源不确定，请勿公开发布此包。' -ForegroundColor Red
     } else {
-        Write-Host '  公开发布后，在此提交运行 scripts/record-published-version.ps1 并提交版本清单。'
+        Write-Host '  公开发布后，按发布检查清单 §9.3 导出记录，运行 scripts/record-published-version.ps1 -ReleaseJson <记录文件> 并提交版本清单。'
     }
 
     Write-Host ''

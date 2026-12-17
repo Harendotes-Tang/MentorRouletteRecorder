@@ -127,8 +127,9 @@ Windows 版本资源的 `FILEVERSION` / `PRODUCTVERSION` 是四段数字，放�
 
 **已用版本号清单**：`scripts/released-versions.txt` 记录已公开的正式版和先行版。每行一个版本及构建提交，以空格分隔。
 本地验证打包、`-SkipVerify`、推送、CI 和私发包都不占号。私发包与公开版同号时需要手动重装。
-公开发布后在对应提交执行 `pwsh -NoProfile -File scripts/record-published-version.ps1`。
-脚本读取 GitHub 公开发布信息和标签，拒绝草稿、类型不符、提交不符或已有记录冲突。
+公开发布后按 [发布检查清单 §9.3](release-checklist.md) 同步标签并导出发布记录。
+在对应提交执行 `pwsh -NoProfile -File scripts/record-published-version.ps1 -ReleaseJson artifacts/public-release.json`。
+脚本离线核对 GitHub 发布信息和标签，拒绝草稿、类型不符、提交不符或已有记录冲突。
 核对新增行后单独提交。重复登记相同提交不会重复追加。撤回后保留记录，不能复用该号。
 旧记录中的 `+dirty` 和 `unknown` 仍然受保护，无法确定是否公开的历史版本不得仅凭缺少本地标签释放。
 
