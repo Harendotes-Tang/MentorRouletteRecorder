@@ -313,13 +313,13 @@ ctest --test-dir build --output-on-failure
 2. 测试机须与开发机名称不同，保持已登录、解锁且无人操作的 Windows 交互桌面。测试机本地预置同版 `scripts/foreground-tests.py`、与本次构建逐字节一致的 `build/tests/Desktop.Tests/MentorRecorderDesktopShellTests.exe`、`src/Desktop/qml` 及其引用的资源。脚本按所在根目录查找 QML，必须与 EXE 编译时的源码绝对路径相同。重新编译同一提交不保证二进制一致。预装 Python 和匹配的 Qt、MinGW 运行库。脚本不会传送程序、QML 或源码。
 3. 在专机本地项目根目录按实际 SDK 与共享路径启动。脚本只接受两个固定用例，不执行请求中的命令。一个专机保留一个前台工作进程，按 Ctrl+C 停止。非默认构建目录用 `--build` 指定。
 
-```powershell
-# 仅在专机执行，记录第一行打印的机器名
-[Environment]::MachineName
-$env:MR_QT_PREFIX = 'D:\APPS\Qt\6.12.1\mingw_64'
-$env:MR_MINGW_BIN = 'D:\APPS\Qt\Tools\mingw1510_64\bin'
-python -I -B scripts/foreground-tests.py --serve --machine 'QT-VM' --share '\\server\mr-private'
-```
+   ```powershell
+   # 仅在专机执行，记录第一行打印的机器名
+   [Environment]::MachineName
+   $env:MR_QT_PREFIX = 'D:\APPS\Qt\6.12.1\mingw_64'
+   $env:MR_MINGW_BIN = 'D:\APPS\Qt\Tools\mingw1510_64\bin'
+   python -I -B scripts/foreground-tests.py --serve --machine 'QT-VM' --share '\\server\mr-private'
+   ```
 
 4. 开发机在当前 PowerShell 会话指定上述机器名以及同一共享目录，沿用原验证入口。首次更新先通过 `scripts/build.ps1` 重新生成测试清单，禁止用旧构建目录直接运行 CTest。下方筛选命令只补跑这两项，适合工作期间使用。全量验证仍走 `pwsh -NoProfile -File scripts/verify.ps1`。
 
