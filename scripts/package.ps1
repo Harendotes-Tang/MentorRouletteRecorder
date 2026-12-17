@@ -45,16 +45,15 @@ param(
     [switch]$NoInstaller,
 
     # Package a version without a prerelease label although -SkipVerify is given or HEAD is not
-    # its "chore(release): X.Y.Z" release commit (Get-UnsuffixedVersionRefusal). Such a build spends
-    # the release number; it is for a deliberate exception only, never for a test build.
+    # its "chore(release): X.Y.Z" release commit (Get-UnsuffixedVersionRefusal). For deliberate exceptions only.
     [switch]$AllowUnsuffixedVersion,
 
     # Package a version whose tag v<Version> already exists and points at another commit
     # (Get-ReusedVersionRefusal), that scripts/released-versions.txt or the clone's own record of
-    # verified packages (Read-LocalReleasedVersionLedger) records for another commit or
+    # public releases (Read-LocalReleasedVersionLedger) records for another commit or
     # for an unreproducible tree (Get-LedgerReuseRefusal), while the working ledger has lost a
     # committed line (Get-LedgerRemovalRefusal), or whose tag or ledger cannot be read. A number
-    # handed to anyone - beta and test build included - is never issued again with other content;
+    # published publicly must not be reissued with different content;
     # for a deliberate exception only.
     [switch]$AllowReusedVersion
 )
@@ -999,14 +998,10 @@ if (-not $reusedVersionRefusal) {
         -Problem $sourceStateBeforeVerify.Problem `
         -Rewritten (Read-RewrittenCommitMap -Path (Get-RewrittenCommitMapPath -RepoRoot $RepoRoot))
 }
-# The line a verified package appends to scripts/released-versions.txt protects nothing until it is
-# committed: a checkout, stash or reset can lose it, and the release commit can then be amended or cut
-# again under the same number. Every verified package is therefore also recorded in the clone's git
-# directory, which those operations never touch, and that record is checked by the same rule
-# (audit 2026-12-06, RV-T1).
+# The clone's copy protects a public release if its uncommitted ledger entry is lost.
 $localLedger = Read-LocalReleasedVersionLedger -RepoRoot $RepoRoot
 foreach ($line in (Get-LocalLedgerLinesMissingFromWorkingLedger -Local $localLedger -Ledger $releasedLedger)) {
-    Write-Host ("  本机已打过验证包，但 scripts/released-versions.txt 中没有这一行，请把它加回清单并提交：{0}" -f $line) `
+    Write-Host ("  本机已登记公开版本，但 scripts/released-versions.txt 中没有这一行，请把它加回清单并提交：{0}" -f $line) `
         -ForegroundColor Yellow
 }
 if (-not $reusedVersionRefusal) {
@@ -1589,40 +1584,15 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
         }
     }
 
-    # A number is spent once a package exists, tagged or not (audit 2026-12-02, M-1): record it in
-    # scripts/released-versions.txt so the preflight refuses to issue it again with other content.
-    # A -SkipVerify tester build is not recorded automatically; the run says so, loudly when the
-    # tree was dirty, because such a package's source is in no commit.
+    Write-Head '候选构建 / Release candidate'
     $ledgerLine = Format-ReleasedVersionLedgerLine -Version $Version -Commit $sourceState.Commit `
         -Dirty ([bool]$sourceState.Dirty)
-    Write-Head '已用版本号 / Spent version number'
-    # Written as "SkipVerify first" so this is not a second '-not $SkipVerify' block next to the
-    # preflight verification call, which the package tests find by that condition.
-    if ($SkipVerify -and ($sourceState.Dirty -or $sourceState.Problem)) {
-        $banner = '!' * 72
-        Write-Host $banner -ForegroundColor Red
-        Write-Host ("  版本号 {0} 已经用掉：这个 -SkipVerify 包来自未提交的工作区，它的内容不在任何提交中。" -f $Version) -ForegroundColor Red
-        Write-Host '  一旦把它交给任何人，这个号就不能再用于另一份内容；下一个包请改用下一个号（如 beta.N+1）。' -ForegroundColor Red
-        Write-Host ("  交出之前，把这一行加到 scripts/released-versions.txt：{0}" -f $ledgerLine) -ForegroundColor Red
-        Write-Host $banner -ForegroundColor Red
-    } elseif ($SkipVerify) {
-        Write-Host ("  -SkipVerify 包没有自动记入已用版本号清单。交给任何人之前，把这一行加到 scripts/released-versions.txt：{0}" -f
-            $ledgerLine) -ForegroundColor Yellow
+    Write-Host "  $ledgerLine"
+    Write-Host '  打包和私发不占用版本号。私发包与后续公开版同号时，需要手动重装。'
+    if ($SkipVerify -or $sourceState.Dirty -or $sourceState.Problem) {
+        Write-Host '  未完整验证或来源不确定，请勿公开发布此包。' -ForegroundColor Red
     } else {
-        # Recorded in the clone's git directory first: that record survives a checkout, stash or reset
-        # that loses the uncommitted line below (audit 2026-12-06, RV-T1).
-        $localLedgerProblem = Add-LocalReleasedVersionLedgerEntry -RepoRoot $RepoRoot `
-            -Version $Version -Commit $sourceState.Commit -Dirty ([bool]$sourceState.Dirty)
-        if ($localLedgerProblem) {
-            Write-Host ("  未能记入本机的已打包版本记录：{0}" -f $localLedgerProblem) -ForegroundColor Red
-        }
-        $ledgerProblem = Add-ReleasedVersionLedgerEntry -Path (Get-ReleasedVersionLedgerPath -RepoRoot $RepoRoot) `
-            -Version $Version -Commit $sourceState.Commit -Dirty ([bool]$sourceState.Dirty)
-        if ($ledgerProblem) {
-            Write-Host ("  未能记入 scripts/released-versions.txt：{0}" -f $ledgerProblem) -ForegroundColor Red
-        } else {
-            Write-Host ("  已记入 scripts/released-versions.txt：{0}。请把这一行随下一次提交一起提交。" -f $ledgerLine) -ForegroundColor Green
-        }
+        Write-Host '  公开发布后，在此提交运行 scripts/record-published-version.ps1 并提交版本清单。'
     }
 
     Write-Host ''

@@ -298,7 +298,7 @@ class PackageVersionHelperTests(PackageHelperTestCase):
                 ("1.4.0-beta.1", True, state("wip")),
                 ("1.4.0-beta.1", False, None)]
         observed = self.source_refusals("Get-UnsuffixedVersionRefusal", rows)
-        self.assertEqual([False, True, True, True, True, True, True, True, True, False, False],
+        self.assertEqual([False, True, True, True, True, True, True, False, True, False, False],
                          [bool(message) for message in observed])
 
     def test_the_unsuffixed_refusal_names_the_release_commit_and_the_override(self):
@@ -519,7 +519,7 @@ class PackageVersionHelperTests(PackageHelperTestCase):
             self.assertIn("HEAD:scripts/released-versions.txt", refusals([committed], path_only=empty)[0])
 
     @unittest.skipUnless(shutil.which("git"), "git is required")
-    def test_a_verified_package_is_also_recorded_where_a_lost_ledger_line_cannot_erase_it(self):
+    def test_a_public_release_is_also_recorded_where_a_lost_ledger_line_cannot_erase_it(self):
         # RV-T1 (audit 2026-12-06): the line a verified package appends to scripts/released-versions.txt
         # protects nothing until it is committed. Lost by a checkout, stash or reset, it let the release
         # commit be amended and the same number packaged again from other content. The clone's git
@@ -618,19 +618,18 @@ class PackageVersionHelperTests(PackageHelperTestCase):
                 ("1.4.0-beta.2", False, state("Expand recorder workflows")),
                 ("1.4.0-beta.2", False, state("chore(release): 1.4.0-beta.1")),
                 ("1.4.0-beta.2", False, None),
-                # M-1 (audit 2026-12-06): an empty commit with the release subject, and a second release
-                # commit of a number already cut, are not the release commit.
+                # Empty commits still fail. Earlier candidates alone do not establish publication.
                 ("1.4.0-beta.2", False, state("chore(release): 1.4.0-beta.2", changes=False)),
                 ("1.4.0-beta.2", False, state("chore(release): 1.4.0-beta.2", earlier="e" * 40)),
                 ("1.4.0-beta.2", True, state("wip")),
                 ("1.4.0", False, state("wip"))]
         observed = self.source_refusals("Get-PrereleaseSourceRefusal", rows)
-        self.assertEqual([False, True, True, True, True, True, False, False], [bool(m) for m in observed])
+        self.assertEqual([False, True, True, True, True, False, False, False], [bool(m) for m in observed])
         self.assertIn("chore(release): 1.4.0-beta.2", observed[1])
         self.assertIn("Expand recorder workflows", observed[1])
         self.assertIn("-SkipVerify", observed[1])
         self.assertIn("## [1.4.0-beta.2]", observed[4])
-        self.assertIn("e" * 12, observed[5])
+        self.assertEqual("", observed[5])
 
     def release_commit(self, repository, version="1.4.0-beta.1", path_only=None):
         path = f"$env:PATH = {ps_literal(path_only)}\n" if path_only is not None else ""
@@ -640,7 +639,7 @@ class PackageVersionHelperTests(PackageHelperTestCase):
             f" -Version {ps_literal(version)} -ReleaseCommit $state) }} | ConvertTo-Json -Compress -Depth 4")
 
     @unittest.skipUnless(shutil.which("git"), "git is required")
-    def test_the_release_commit_writes_its_section_and_is_the_first_of_its_number(self):
+    def test_recut_requires_a_changed_section_even_with_an_earlier_candidate(self):
         # M-1 (audit 2026-12-06): after a CI fix, an empty "chore(release): 1.10.1-beta.3" passed for the
         # release commit, although the release commit that wrote the section (and had a verified package)
         # sat below it.
@@ -680,13 +679,56 @@ class PackageVersionHelperTests(PackageHelperTestCase):
             recut = self.release_commit(repository)
             self.assertTrue(recut["state"]["ChangesSection"])
             self.assertEqual(released, recut["state"]["EarlierCommit"])
-            self.assertIn(released[:12], recut["refusal"])
+            self.assertEqual("", recut["refusal"])
 
             empty_path = Path(directory) / "no-git"
             empty_path.mkdir()
             missing = self.release_commit(repository, path_only=empty_path)
             self.assertTrue(missing["state"]["Problem"])
             self.assertIn("chore(release): 1.4.0-beta.1", missing["refusal"])
+
+    def test_only_public_release_with_matching_remote_tag_can_be_recorded(self):
+        with tempfile.TemporaryDirectory(prefix="mr public ") as directory:
+            root = self.make_repository(directory)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            register = scripts / "record-published-version.ps1"
+            for path in (HELPERS, HELPERS.parent / register.name):
+                shutil.copy2(path, scripts)
+            ledger = scripts / "released-versions.txt"
+            ledger.write_text("# public\n", encoding="ascii")
+            (root / "Directory.Build.props").write_text(
+                "<Project><PropertyGroup><VersionPrefix>1.2.3</VersionPrefix>"
+                "<VersionSuffix>beta.1</VersionSuffix></PropertyGroup></Project>", encoding="ascii")
+            results = self.run_helpers(f"""
+$root = {ps_literal(root)}
+$sha = git -C $root rev-parse HEAD
+function Invoke-RestMethod($Uri) {{
+    $base = 'https://api.github.com/repos/Harendotes-Tang/MentorRouletteRecorder'
+    if ($Uri -ceq "$base/releases/tags/v1.2.3-beta.1") {{
+        return @{{tag_name='v1.2.3-beta.1';draft=($case -eq 'draft');prerelease=$true;published_at='2026-01-01'}}
+    }}
+    if ($Uri -ceq "$base/git/tags/$sha" -and $case -eq 'annotated') {{
+        return @{{object=@{{type='commit';sha=$sha}}}}
+    }}
+    if ($Uri -cne "$base/git/ref/tags/v1.2.3-beta.1") {{ throw 'unexpected URL' }}
+    if ($case -eq 'missing') {{ throw 'missing tag' }}
+    if ($case -eq 'annotated') {{ return @{{object=@{{type='tag';sha=$sha}}}} }}
+    return @{{object=@{{type='commit';sha=$(if ($case -eq 'other') {{ 'f'*40 }} else {{ $sha }})}}}}
+}}
+$results = foreach ($case in 'draft','missing','other','ok','annotated') {{
+    $failed = $false
+    try {{ & {ps_literal(register)} 6>$null }} catch {{ $failed = $true }}
+    $failed
+    foreach ($table in (Read-LocalReleasedVersionLedger -RepoRoot $root),
+                       (Read-ReleasedVersionLedger -Path {ps_literal(ledger)})) {{
+        if ($table.Entries.Count -and $table.Entries['1.2.3-beta.1'] -cne $sha) {{ throw 'wrong binding' }}
+        $table.Entries.Count
+    }}
+}}
+ConvertTo-Json -InputObject $results
+""")
+            self.assertEqual([True, 0, 0] * 3 + [False, 1, 1] * 2, results)
 
     def test_the_first_earlier_commit_of_the_same_number_is_found_with_no_exemption(self):
         # 1.10.2-beta.1 skipped its two undistributed candidates (d71cf2f9, b490450f) until it shipped

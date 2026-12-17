@@ -426,17 +426,16 @@ Get-Content <解包目录>\BUILD-METADATA.json | ConvertFrom-Json |
 ### 9.2 测试包用先行版号
 
 交给使用者试用的构建一律是 `X.Y.Z-beta.N`，其中 `X.Y.Z` 是它将要成为的那个发布号，
-`N` 从 1 开始逐次递增。这样的构建：
+`N` 从 1 开始，只有公开发布后才递增。这样的构建：
 
 - 可以作为 GitHub 的**预发布**（pre-release）发布，tag 形如 `vX.Y.Z-beta.N`，打在 `dev` 上；
 - **绝不**标记为 latest。新旧更新入口都从 `releases/latest/download/` 读取，GitHub 的 latest 会跳过预发布；
 - `BUILD-METADATA.json` 中 `version` 为完整版本号、`prerelease` 为 `true`，
   `public_distribution_ready` 恒为 `false`（第 7 节）。
 
-不带后缀的版本号一经交到别人手里就被用掉了：之后真正发布的同号版本不会被当作更新提供。因此打包脚本在验证与构建之前
-（「版本预检」）拒绝打出不带先行版后缀的版本，除非 HEAD 正是它的发布提交且没有使用
-`-SkipVerify`。发布提交须同时满足三条（`Get-ReleaseCommitProblem`）：标题为 `chore(release): X.Y.Z`；它写入或改动了
-`CHANGELOG.md` 中该版本的 `## [X.Y.Z]` 段落；它之前的历史中没有另一个标题相同的提交。标题相同的空提交，以及补切的第二个发布提交，都不算。`-AllowUnsuffixedVersion` 可以显式放行，只用于有意的例外，绝不用于测试包。
+正式版本号只能在完整验证的发布提交上打包（`Get-UnsuffixedVersionRefusal`）。发布提交的标题须为
+`chore(release): X.Y.Z`，且写入或改动 `CHANGELOG.md` 中该版本的 `## [X.Y.Z]` 段落。
+同标题的空提交不算。历史同名提交只供追溯。`-AllowUnsuffixedVersion` 只用于有意的例外，绝不用于测试包。
 
 **已发布的版本号绝不复用，先行版也一样。** 已安装旧包的机器比较版本号时认为两份同号的包相同，永远不会被引到重打的那一份上
 （1.10.0-beta.2、1.9.1-beta.3、1.9.1-beta.4 与 1.9.1 都曾以同一版本号重打）。撤回的 `beta.N` 之后用 `beta.N+1`，不在原号上重新打包、
@@ -444,7 +443,7 @@ Get-Content <解包目录>\BUILD-METADATA.json | ConvertFrom-Json |
 或 tag 正指向 HEAD（同一提交重新打包）时照常进行。本机 tag 可能缺失或已被删除（1.10.1 之前的先行版 tag 已有意删除），
 因此已用版本号的记录是 `scripts/released-versions.txt`：其中的版本只能在 HEAD 正是记录的提交且工作区干净时重新打包，
 记为 `+dirty` 或 `unknown` 的版本一律拒绝；只改动了这份清单不算工作区不干净，但 HEAD 中已提交的每一行都必须原样留在工作区，删去或改动任何一行时版本预检拒绝
-（`Get-LedgerRemovalRefusal`）。打包追加的行在提交之前可能丢失，因此通过验证的打包同时把它记入本克隆 git 目录中的
+（`Get-LedgerRemovalRefusal`）。公开登记时同时把该行记入本克隆 git 目录中的
 `mentor-recorder-released-versions.txt`（不在工作区中，checkout、stash、reset 都不改动它），版本预检以同一规则核对这份记录。2026-12-04 的历史改写换掉了全部提交号而不改动树，清单中 `1.10.1-beta.2` 及之前各行记录的仍是改写前的提交：
 `scripts/rewritten-commits.txt` 逐行记录改写前的提交与现在持有同一棵树的提交（424 对，不得删改），记录的提交经它换算后等于 HEAD 时同样放行
 （正式版 1.10.0 记录的 `a30feacc` 即标签 `v1.10.0` 的 `3d46bd12`；GitCode 镜像核对正式版的 `source_commit` 时同样使用这份对照表，
@@ -471,31 +470,26 @@ tag **打在发布提交本身上**：打包与打 tag 之间不再有任何提�
 git switch dev                                    # 测试包只从 dev 切出
 # Directory.Build.props: VersionPrefix = 1.4.0, VersionSuffix = beta.1
 git commit -am "chore(release): 1.4.0-beta.1"
-pwsh -NoProfile -File scripts/verify.ps1
-pwsh -NoProfile -File scripts/package.ps1 -Force -Verify
-git tag v1.4.0-beta.1                             # 可选：仅当需要作为预发布分发时
+pwsh -NoProfile -File scripts/package.ps1 -Verify -OutputDir "artifacts/package-$(git rev-parse --short HEAD)"
+# 验证通过后从此提交创建预发布草稿，公开后再登记版本。
 ```
 
-通过验证的先行版只能在它自己的发布提交上打包（第 9.2 节所述三条，`Get-PrereleaseSourceRefusal`），否则版本预检拒绝，没有放行开关。
-发布提交之后 CI 失败时，修复照常以单独的提交进入 `dev`，再以下一个号（如 `beta.N+1`）切新的发布提交；只有发布提交尚未推送、
-也没有据它打过包时，才可以撤掉它，先提交修复，再在修复之上重新切同号的发布提交。
-成功打包后，`package.ps1` 把 `<版本号> <提交>` 追加到已用版本号清单 `scripts/released-versions.txt`，并提示把这一行提交；
-请尽快提交它：清单中只有已提交的行受「不得删改」的保护（[build-and-package.md](build-and-package.md) §2「已用版本号清单」）。
-同一行也记入本克隆 git 目录中的 `mentor-recorder-released-versions.txt`，清单中的行丢失后，本克隆仍拒绝以同号打出另一个提交的包，
-并以黄色提示列出应恢复到清单中的行；这份记录随克隆删除而消失。这一行尚未提交时，同一提交仍可再次打包同一版本。已用版本号的规则：
+通过验证的先行版只能在它自己的发布提交上打包（第 9.2 节，`Get-PrereleaseSourceRefusal`），没有放行开关。
 
-- 一个版本号一经交给任何人即已用掉，无论是否打过 tag、是否发布到 GitHub；之后只能用下一个号。
-- 先打包给测试者的急用包使用 `-SkipVerify`，可以不在发布提交上；它不自动记入清单，`package.ps1` 结束时打印应追加的一行
-  （工作区不干净时以红色横幅说明该号一经交出即已用掉）。把这样的包交给任何人之前，先把这一行加入清单并提交。
-  从未交出的本机测试包不必登记。
-- 清单中的行一律不删除、不修改；撤回的版本号同样保持已用。删改已提交的行时版本预检拒绝（`Get-LedgerRemovalRefusal`）。
-- tag 打上之后不移动到其他提交；本机是否保留某个 tag 不影响上述规则，已用版本号以清单为准。
+**未公开发布就不递增。** 推送到 `dev`、本机打包、CI 失败、保存草稿和私发测试包均不占号。
+CI 失败时先单独提交修复，在原版本段落补充实际变更，再用同号发布提交重新验证、打包。
+保留旧提交与旧包，按提交号区分输出目录。私发包与公开版同号时无法自动升级，收到私发包的人须手动重装。
+
+- 公开前确认同号版本从未公开，核对标签和两份清单。草稿指定发布提交，公开时创建标签，避免提前打标签阻碍重切。
+- GitHub 正式版和预发布公开后，立即在发布提交上运行 `pwsh -NoProfile -File scripts/record-published-version.ps1`。
+  脚本核对公开状态、版本类型和远端标签提交，登记本机与仓库清单。核对新增行并单独提交 `scripts/released-versions.txt`。
+- 已公开的版本号永久保留，撤回也不复用。不得移动标签，不得删改公开记录。
 
 同一发布提交把 `[Unreleased]` 下的条目移入新段落 `## [1.4.0-beta.1] - 日期`，放在一个空的 `## [Unreleased]` 之下：
 `CHANGELOG.md` 最上方必须仍是 `## [Unreleased]`，打包脚本在运行验证与构建之前（「版本预检」，见
 [build-and-package.md](build-and-package.md) §5）核对这一点；GitHub 预发布的说明取自这一段。打上 tag 之后，
 该段落与正式版段落一样受第 1 节第 29 项保护，不得再改；之后的变更写进 `[Unreleased]`。
-下一个测试包把 `VersionSuffix` 改为 `beta.2`，依此类推。正式发布时测试包的段落原样保留，正式版另起一段。
+公开发布 `beta.1` 后，下一个测试包把 `VersionSuffix` 改为 `beta.2`，依此类推。正式发布时测试包的段落原样保留，正式版另起一段。
 
 作为预发布分发时，GitHub 发布页附带第 9.4 节列出的前四个资产及包内的 `BUILD-METADATA.json`，共五个资产；
 GitCode 镜像只复制其中的安装程序、zip 与二者的 `.sha256`（第 9.5 节）。

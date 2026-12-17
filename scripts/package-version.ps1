@@ -351,10 +351,8 @@ function Get-ReleaseCommitProblem {
     .SYNOPSIS
         HEAD 为何不是这个版本的发布提交 / Why HEAD is not the release commit of a version; $null when it is.
     .DESCRIPTION
-        $ReleaseCommit 是 Get-ReleaseCommitState 的结果。发布提交须同时满足三条：标题正是
-        "chore(release): <版本>"；它写入或改动了这个版本的 CHANGELOG.md 段落（docs/release-checklist.md §9.3：
-        发布提交把 [Unreleased] 的条目移入该段落），空提交或只改了别处的提交都不算；它之前的历史中没有另一个
-        同标题的提交，一个号只切一次，CI 在发布提交之后失败时改用下一个号（审计 2026-12-06 M-1）。
+        发布提交的标题须为 "chore(release): <版本>"，且必须写入或改动对应的 CHANGELOG.md 段落。
+        CI 失败或私发的候选包允许同号重切。已公开版本由标签和两份清单另行保护。
     #>
     param(
         [Parameter(Mandatory = $true)][string]$Version,
@@ -374,11 +372,7 @@ function Get-ReleaseCommitProblem {
         return ("HEAD 的标题是「{0}」，但它没有写入或改动 CHANGELOG.md 的 ## [{1}] 段落（例如空提交），不是这个版本的发布提交" -f
             $release, $Version)
     }
-    if ($ReleaseCommit.EarlierCommit) {
-        $earlier = [string]$ReleaseCommit.EarlierCommit
-        return ("HEAD 之前已有发布提交「{0}」（{1}）：这个号已经切过一次，不能在其后的提交上再切" -f
-            $release, $earlier.Substring(0, [Math]::Min(12, $earlier.Length)))
-    }
+    # EarlierCommit is diagnostic only. Tags and public ledgers protect published versions.
     return $null
 }
 
@@ -387,8 +381,7 @@ function Get-UnsuffixedVersionRefusal {
     .SYNOPSIS
         正式版本号能否在这次打包中使用 / Why a version without a prerelease label may not be packaged here.
     .DESCRIPTION
-        没有先行版后缀的版本号一经交到别人手里就被用掉了：之后真正发布的同号版本不会被当作更新提供
-        （审计 2026-11-20 M-2：1.9.1 曾被七个按 -SkipVerify 打出的本地测试包用掉）。因此正式版本号只能在
+        同号私发包需要手动重装，正式版本号仍只用于完整验证的构建。只有在
         HEAD 正是它的发布提交（Get-ReleaseCommitProblem；$ReleaseCommit 是 Get-ReleaseCommitState 的结果）且没有
         -SkipVerify 时打包；其余情况返回拒绝的说明，由 package.ps1 在验证与构建之前停下，除非显式给出
         -AllowUnsuffixedVersion。先行版（带 "-" 后缀）与满足条件的正式版返回 $null。
@@ -930,14 +923,14 @@ $script:MrLocalLedgerName = 'mentor-recorder-released-versions.txt'
 function Read-LocalReleasedVersionLedger {
     <#
     .SYNOPSIS
-        读取本机的已打包版本记录 / Read the clone's record of verified packages in its git directory.
+        读取本机的公开版本记录 / Read the clone's record of public releases in its git directory.
     .DESCRIPTION
         文件位于 `git rev-parse --git-common-dir` 之下（各 worktree 共用同一份），名为
         mentor-recorder-released-versions.txt，格式与 scripts/released-versions.txt 相同。返回同形状的
-        @{ Path; Entries; Problem }。scripts/released-versions.txt 中打包追加的那一行在提交之前可能被
+        @{ Path; Entries; Problem }。scripts/released-versions.txt 中公开发布后追加的那一行在提交之前可能被
         checkout、stash、reset 丢掉，发布提交随后可以被改写或重切，清单里就没有任何东西挡住同号的第二份内容
         （审计 2026-12-06 RV-T1）；这份记录不在工作区中，不受这些操作影响。文件不存在时 Entries 为空（本机
-        还没有打过验证包），不是错误；git 说不出它的目录或某一行格式不对时 Problem 说明原因。
+        还没有登记过公开版本），不是错误；git 说不出它的目录或某一行格式不对时 Problem 说明原因。
     #>
     param([Parameter(Mandatory = $true)][string]$RepoRoot)
 
@@ -971,7 +964,7 @@ function Read-LocalReleasedVersionLedger {
 function Add-LocalReleasedVersionLedgerEntry {
     <#
     .SYNOPSIS
-        把一次验证打包记入本机记录 / Append "<version> <commit>" to the clone's record of verified packages.
+        把公开版本记入本机记录 / Append "<version> <commit>" to the clone's record of public releases.
     .DESCRIPTION
         与 Add-ReleasedVersionLedgerEntry 同一规则（只追加；同一版本以另一提交记有时不改写并返回说明），
         文件不存在时先建立并写入说明头。成功时返回 $null，否则返回原因。
@@ -987,7 +980,7 @@ function Add-LocalReleasedVersionLedgerEntry {
     if ($ledger.Problem) { return $ledger.Problem }
     if (-not (Test-Path -LiteralPath $ledger.Path -PathType Leaf)) {
         $header = @(
-            '# Mentor Recorder: version numbers this clone packaged with verification (scripts/package.ps1).',
+            '# Mentor Recorder: public releases recorded by scripts/record-published-version.ps1.',
             '# Same format as scripts/released-versions.txt. Kept in the git directory so that a lost,',
             '# uncommitted line of that file cannot erase the record (audit 2026-12-06, RV-T1).',
             '# Never delete or edit a line.') -join "`r`n"
@@ -1131,7 +1124,7 @@ function Get-LedgerReuseRefusal {
         清单中的版本号能否再打包 / Why a version the ledger lists may not be packaged here; $null when it may.
     .DESCRIPTION
         与 Get-ReusedVersionRefusal 同一规则，但以 scripts/released-versions.txt 为据，不依赖本地 tag：
-        交给他人的测试包和从未打 tag 的先行版同样会用掉版本号，而本地 tag 可能缺失或被删除
+        公开发布的先行版也占用版本号，而本地 tag 可能缺失或被删除
         （审计 2026-12-02 M-1、M-3）。清单中没有这个版本时返回 $null；记录为 "+dirty" 或 "unknown" 的版本
         无法从任何提交重现，一律拒绝；否则只有 HEAD 正是记录的提交且工作区干净时才放行。2026-12-04 的历史改写
         换掉了全部提交号而树不变，改写前写下的行仍记着旧提交：$Rewritten（Read-RewrittenCommitMap）把它对应到
@@ -1184,10 +1177,8 @@ function Get-PrereleaseSourceRefusal {
         先行版能否在这次打包中使用 / Why a prerelease may not be packaged here; $null when it may.
     .DESCRIPTION
         通过验证的先行版包只从它自己的发布提交打出（Get-ReleaseCommitProblem；$ReleaseCommit 是
-        Get-ReleaseCommitState 的结果）：那个提交是这个号对应内容的记录，打包成功后号码连同提交记入
-        scripts/released-versions.txt（审计 2026-12-02 M-1）。标题相同的空提交或后补的第二个发布提交都不算
-        （审计 2026-12-06 M-1）。-SkipVerify 的急用测试包不受此限（先打包给测试者的习惯照旧），但它用掉的号由
-        package.ps1 在结束时醒目提示。正式版（无后缀）由 Get-UnsuffixedVersionRefusal 处理，这里返回 $null。
+        Get-ReleaseCommitState 的结果）。同标题的空提交不算。公开发布后由 record-published-version.ps1
+        登记提交。-SkipVerify 的急用测试包不受此限。正式版由 Get-UnsuffixedVersionRefusal 处理。
     #>
     param(
         [Parameter(Mandatory = $true)][string]$Version,
@@ -1201,7 +1192,7 @@ function Get-PrereleaseSourceRefusal {
     if (-not $problem) { return $null }
     return (("先行版 {0} 的验证构建只能在它自己的发布提交上打包：{1}。" +
              "请先提交「chore(release): {0}」，只改版本号、CHANGELOG.md 与展示文件（docs/release-checklist.md §9.3）；" +
-             "这个号已经切过时改用下一个号；只给测试者的急用包请加 -SkipVerify。") -f
+             "这个号已公开发布时改用下一个号；只给测试者的急用包请加 -SkipVerify。") -f
         $Version, $problem)
 }
 
@@ -1225,7 +1216,7 @@ function Format-ReleasedVersionLedgerLine {
 function Add-ReleasedVersionLedgerEntry {
     <#
     .SYNOPSIS
-        把一次打包记入已用版本号清单 / Append "<version> <commit>" to scripts/released-versions.txt.
+        把公开版本记入已用版本号清单 / Append "<version> <commit>" to scripts/released-versions.txt.
     .DESCRIPTION
         这是本文件中写文件的函数之一（另见 Add-LocalReleasedVersionLedgerEntry）。清单已经以同一提交记有这个版本时什么也不做；以另一提交记有时
         不改写（一个号只记它第一次发出的内容）并返回说明；清单读不出时返回其问题。成功时返回 $null。
@@ -1302,10 +1293,8 @@ function Get-SourceTreeState {
         工作区是否有未提交改动（含未跟踪文件），Problem 为 $null。找不到 git、目录不是仓库、git 因
         “dubious ownership” 拒绝该仓库，或任一命令失败时，Commit 与 Dirty 均为 $null，Problem 说明
         原因：这些情况下 `git status` 什么也不输出，绝不能被读成“工作区干净”。
-        已用版本号清单 scripts/released-versions.txt 的改动不算：它不进安装包，而每次打包都会给它追加一行
-        （或提示把一行加进去）。若它也算，同一提交在新行提交之前就不能再打包，先打的 -SkipVerify 测试包
-        也会让同号、同提交的验证构建被当作“工作区有改动”拒绝（审计 2026-12-02 M-2）。删去或改掉已提交的行
-        同样不算在这里，由版本预检的 Get-LedgerRemovalRefusal 拒绝（审计 2026-12-06 M-1）。
+        公开版本清单 scripts/released-versions.txt 不进安装包。登记后未提交的新行不影响同一提交再次构建。
+        删改已提交的行由版本预检的 Get-LedgerRemovalRefusal 拒绝。
     #>
     param([Parameter(Mandatory = $true)][string]$RepoRoot)
 

@@ -413,9 +413,7 @@ try { Assert-ReleasedChangelogSectionsUnchanged 6>$null } catch { $refusal = $_.
         self.assertEqual("", self.section_guard_refusal(REPO))
 
     def test_the_ledgers_own_uncommitted_line_does_not_make_the_release_commit_dirty(self):
-        # M-2: each package appends its line to scripts/released-versions.txt (or a -SkipVerify run asks
-        # for it). That uncommitted line made the release commit "dirty", so the same number could not
-        # be packaged again from the same commit, nor a verified build follow a tester build.
+        # A pending public ledger entry alone does not change the packaged source.
         if not shutil.which("git"):
             self.skipTest("git is required")
         with tempfile.TemporaryDirectory(prefix="mr ledger ") as directory:
@@ -445,19 +443,15 @@ catch { $refusal = $_.Exception.Message }
                     else:
                         self.assertEqual("", refusal)
 
-    def test_package_success_records_the_number_and_a_dirty_skip_verify_build_warns(self) -> None:
+    def test_packaging_warns_about_private_reinstalls_without_reserving_a_version(self) -> None:
         source = (REPO / "scripts/package.ps1").read_text(encoding="utf-8-sig")
         tail = source[source.index("if (-not $NoInstaller)"):]
-        record = tail.index("Add-ReleasedVersionLedgerEntry")
-        # Recording happens only in the branch where -SkipVerify was not given.
-        skip_branch = tail.index("} elseif ($SkipVerify) {")
-        self.assertLess(skip_branch, tail.index("} else {", skip_branch))
-        self.assertLess(tail.index("} else {", skip_branch), record)
-        # The package tests find the preflight verification call as the only '-not $SkipVerify' block.
+        self.assertNotIn("Add-ReleasedVersionLedgerEntry", source)
+        self.assertNotIn("Add-LocalReleasedVersionLedgerEntry", source)
         self.assertEqual(1, source.count("if (-not $SkipVerify)"))
-        self.assertLess(record, tail.index('Write-Host ("发布目录: {0}"'))
         self.assertIn("$sourceState.Dirty -or $sourceState.Problem", tail)
-        self.assertIn("已经用掉", tail)
+        self.assertIn("手动重装", tail)
+        self.assertIn("record-published-version.ps1", tail)
 
     def test_the_fallback_document_list_equals_the_tracked_documents(self) -> None:
         # M-7: scripts/package-docs.txt is hand-kept; a new user document would drop out of

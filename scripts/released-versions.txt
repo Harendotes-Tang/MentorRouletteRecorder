@@ -1,4 +1,4 @@
-# Version numbers already spent: every version ever packaged for anyone, formal or prerelease.
+# Version numbers already spent: public releases and protected historical versions, formal or prerelease.
 # scripts/package.ps1 reads this file in its version preflight (Read-ReleasedVersionLedger in
 # scripts/package-version.ps1), in addition to the local tags v<version>, which can be missing or
 # deleted (audit 2026-12-02, M-1 and M-3).
@@ -19,13 +19,9 @@
 #     file was seeded are frozen at their text of that day instead, recorded in
 #     scripts/released-changelog-sections.txt, because many of their sections were edited after
 #     the recorded commit.
-#   - A successful package run without -SkipVerify appends "<version> <commit>" itself. A
-#     -SkipVerify run does not: if you hand its installer to anyone, add the line the run prints.
-#     An uncommitted change to this file alone does not make the source tree count as dirty, so
-#     the same commit can still be packaged before the new line is committed. Commit that line
-#     promptly: only committed lines are protected below. The same line also goes to
-#     mentor-recorder-released-versions.txt in the clone's git directory, which a checkout, stash
-#     or reset does not touch, and the preflight applies the rule above to that record as well
+#   - Only public releases reserve a number. After publication run
+#     scripts/record-published-version.ps1 and commit the added line. The clone's copy in
+#     mentor-recorder-released-versions.txt protects the entry until it is committed.
 #     (Read-LocalReleasedVersionLedger; audit 2026-12-06, RV-T1).
 #   - Never delete or edit a line; a withdrawn number stays spent. Every line HEAD holds must still
 #     be in the working copy, unchanged, or the preflight refuses (Get-LedgerRemovalRefusal).
@@ -150,4 +146,6 @@
 1.10.1-beta.7 8f601463697946794a626ee7179e4d7f6760f5b0
 1.10.1 dc072979a344a3bf7e68c59eeb8956956ba7d8bc
 1.10.2-beta.1 491b92a15eae13ec80b128855548aab66d6b3688
-1.10.2-beta.2 9c26ffdd5ea667294297b0b895123678a45fa531
+# Unpublished candidates retained for audit only (no reservation).
+# 1.10.2-beta.2 9c26ffdd5ea667294297b0b895123678a45fa531
+# 1.10.2-beta.3 6d981303bb239215cdfe609040b8da29d274f089

@@ -87,7 +87,7 @@ Windows 版本资源的 `FILEVERSION` / `PRODUCTVERSION` 是四段数字，放�
 `## [x.y.z]` 且与版本号一致。
 
 **正式版本号**：没有先行版后缀的版本号只能在 HEAD 正是其发布提交（见下文「发布提交」）且未使用
-`-SkipVerify` 时打包，否则在验证与构建之前拒绝（`Get-UnsuffixedVersionRefusal`），以免发布号被本机测试包用掉
+`-SkipVerify` 时打包，否则在验证与构建之前拒绝（`Get-UnsuffixedVersionRefusal`），避免未经验证的包混入正式渠道
 （[release-checklist.md](release-checklist.md) §9.2）。`-AllowUnsuffixedVersion` 显式放行，只用于有意的例外，
 绝不用于测试包；放行时以黄色提示写明原因。
 
@@ -96,29 +96,26 @@ Windows 版本资源的 `FILEVERSION` / `PRODUCTVERSION` 是四段数字，放�
 （`Get-VersionTagState`、`Get-ReusedVersionRefusal`），提示撤回的版本改用下一个号（beta.N 之后用 beta.N+1）。
 没有这个 tag，或 tag 正指向 HEAD（同一个提交重新打包）时照常进行，因此「先打包、后打 tag」的顺序不受影响，
 打过 tag 之后再打包则要求 HEAD 正是打 tag 的那个提交（[release-checklist.md](release-checklist.md) §9.2）。
-本机的 tag 可能缺失或已被删除（1.10.1 之前的先行版 tag 已有意删除），交给测试者的未打 tag 的测试包同样用掉版本号，
+本机的 tag 可能缺失或已被删除（1.10.1 之前的先行版 tag 已有意删除），撤回的公开版本仍然占号，
 因此同一步还读取已用版本号清单 `scripts/released-versions.txt`（`Read-ReleasedVersionLedger`、`Get-LedgerReuseRefusal`，
 见下文「已用版本号清单」）：清单中的版本只能在 HEAD 正是记录的提交且工作区干净时重新打包，记为 `+dirty` 或 `unknown`
 的版本一律拒绝。`-AllowReusedVersion` 显式放行，只用于有意的例外，放行时同样以黄色提示写明原因。
 
 **先行版的来源**：通过验证（未使用 `-SkipVerify`）的先行版只能在 HEAD 正是其发布提交（见下文「发布提交」）时打包，
 否则在验证与构建之前拒绝（`Get-PrereleaseSourceRefusal`）；该规则没有放行开关。
-只给测试者的急用包加 `-SkipVerify` 即可从任意工作区打出，它用掉的版本号在打包结束时提示（见下文）。
+只给测试者的急用包加 `-SkipVerify` 即可从任意工作区打出，不得把它当作已验证的发行包。
 
-**发布提交**：`Get-ReleaseCommitState` 读取 HEAD，`Get-ReleaseCommitProblem` 判定它是否为某个版本的发布提交，须同时满足三条：
-标题正是 `chore(release): <完整版本号>`；它相对于第一个父提交写入或改动了 `CHANGELOG.md` 中的 `## [<完整版本号>]` 段落
-（比较段落指纹）；它之前的历史中没有另一个标题相同的提交。因此标题相同的空提交，以及在其后补切的第二个发布提交，都不算发布提交
-（`1.10.1-beta.3` 曾在 CI 修复之后以空提交 `6d080bca` 补切）。发布提交之后 CI 失败时，修复以单独的提交进入 `dev`，
-再改用下一个号切发布提交；只有发布提交尚未推送、也没有据它打过包时，才可以撤掉它，先提交修复，再在其上重新切同号的发布提交
-（[release-checklist.md](release-checklist.md) §9.3）。据它打过验证包时，本机的已打包版本记录（见下文）记着那个提交，
-重切的发布提交在本克隆中会被版本预检拒绝。
+**发布提交**：`Get-ReleaseCommitProblem` 核对标题 `chore(release): <完整版本号>`，
+要求相对第一个父提交写入或改动 `CHANGELOG.md` 中的 `## [<完整版本号>]` 段落。空提交不算。
+未公开发布时沿用原号。CI 失败先提交修复，再以同号更新变更段落并重切，保留原提交和原包。
+历史同名提交只供追溯（[release-checklist.md](release-checklist.md) §9.3）。
 
 **版本预检的顺序**：`package.ps1` 在任何验证与构建之前依次核对：CHANGELOG 顶部段落；已发布段落未被改动（tag、已用版本号清单与冻结的段落指纹）；
 正式版本号只来自其发布提交；先行版只来自其发布提交或 `-SkipVerify`；版本号未被另一份内容用过：依次核对 tag、
-已提交的清单行未被删改（`Get-LedgerRemovalRefusal`）、已用版本号清单与本机的已打包版本记录（均为 `Get-LedgerReuseRefusal`）；
+已提交的清单行未被删改（`Get-LedgerRemovalRefusal`）、已用版本号清单与本机的公开版本记录（均为 `Get-LedgerReuseRefusal`）；
 最后读取更新策略 `scripts/release-update-policy.txt`。未使用 `-SkipVerify` 时，本机每个 1.10.1 及之后的正式版 tag 都须在已用版本号清单中
 登记为该 tag 的提交（`Read-TaggedUpdatePolicies`；缺行时报出应补入清单的那一行）。本次打包的版本除外：它的 tag 可以先于首次打包
-打在发布提交上，清单行由这次打包追加，能否在此打包由上文的 tag 与清单规则判断。策略文件须已提交到这一次读取的源码提交，
+打在发布提交上，清单行在公开后登记，能否在此打包由上文的 tag 与清单规则判断。策略文件须已提交到这一次读取的源码提交，
 且工作区中没有改动（`Get-UncommittedUpdatePolicyRefusal`），包内 `BUILD-METADATA.json` 中的 `update_policy` 因此总与 `source_commit` 对应。
 
 **核对已发布的更新目标。** 从第二个采用定向清单的正式版起，打包时用 `-PreviousUpdateMetadata <文件路径>` 指定上一正式版
@@ -128,27 +125,17 @@ Windows 版本资源的 `FILEVERSION` / `PRODUCTVERSION` 是四段数字，放�
 安全补发一律提升正式版本号并追加 `ALL SECURITY`。`-AllowReusedVersion` 不能用于绕过这项要求。
 即使旧标签写的是 `ALL NORMAL`，也要承接实际发布清单里后来补上的安全目标。
 
-**已用版本号清单**：`scripts/released-versions.txt` 记录每一个交给过任何人的版本号（正式版与先行版），无论是否打过 tag；
-本机 tag 已不完整，该文件是已发布版本的记录。每行一个版本，格式为 `<版本号> <提交>`：提交为 7–40 位小写十六进制，
-工作区有未提交改动时加 `+dirty`，已无法查证时写 `unknown`；`#` 开头的行为注释，同一版本只出现一次，格式错误或重复时
-预检失败。打包流程的最后一步「已用版本号」：未使用 `-SkipVerify` 的成功打包自动追加一行（只追加，不改写已有行，保留文件原有换行），
-该行须随下一次提交一并提交；只改动这一文件不算工作区有未提交改动（`Get-SourceTreeState` 排除 `scripts/released-versions.txt`），
-因此这一行尚未提交时，同一提交仍可重新打包同一版本，`+dirty` 标记、`source_worktree_dirty` 与正式分发的条件同样不受它影响。
-已提交的行则受保护：HEAD 中的清单（`Read-CommittedReleasedVersionLedger`）的每一行都必须原样留在工作区，删去或改动任何一行时
-版本预检拒绝（`Get-LedgerRemovalRefusal`，`-AllowReusedVersion` 可以放行），因此追加的那一行应尽快提交。
+**已用版本号清单**：`scripts/released-versions.txt` 记录已公开的正式版和先行版。每行一个版本及构建提交，以空格分隔。
+本地验证打包、`-SkipVerify`、推送、CI 和私发包都不占号。私发包与公开版同号时需要手动重装。
+公开发布后在对应提交执行 `pwsh -NoProfile -File scripts/record-published-version.ps1`。
+脚本读取 GitHub 公开发布信息和标签，拒绝草稿、类型不符、提交不符或已有记录冲突。
+核对新增行后单独提交。重复登记相同提交不会重复追加。撤回后保留记录，不能复用该号。
+旧记录中的 `+dirty` 和 `unknown` 仍然受保护，无法确定是否公开的历史版本不得仅凭缺少本地标签释放。
 
-**本机的已打包版本记录**：尚未提交的那一行可能被 `git checkout`、`git stash` 或 `git reset` 丢掉，发布提交随后被改写或重切时，
-清单里就没有任何东西挡住同号的第二份内容。因此未使用 `-SkipVerify` 的成功打包同时把同一行写入本克隆 git 目录中的
-`mentor-recorder-released-versions.txt`（`git rev-parse --git-common-dir` 之下，各 worktree 共用一份；`Add-LocalReleasedVersionLedgerEntry`），
-格式与清单相同，只追加。这份记录不在工作区中，上述操作都不改动它。版本预检以同一规则核对它（`Read-LocalReleasedVersionLedger`、
-`Get-LedgerReuseRefusal`）：其中的版本只能在 HEAD 正是记录的提交且工作区干净时重新打包，读不出时同样拒绝，`-AllowReusedVersion` 可以放行；
-它记有而工作区清单没有的行以黄色提示列出，应恢复到清单中并提交。这份记录只在本克隆中有效，删除克隆即随之消失，
-跨克隆的记录仍是已提交的清单。`-SkipVerify` 测试包同样不写入这份记录。
-
-`-SkipVerify` 打包不自动记录，只打印应追加的那一行，工作区不干净时以红色横幅说明该版本号一经交出即已用掉，工作区干净时以黄色提示；
-从干净的发布提交打出 `-SkipVerify` 测试包、把打印的一行加入清单之后，在同一提交上可以再打通过验证的同号包。
-清单中的行一律不删除、不修改；撤回的版本号同样保持已用。未交给任何人的本机测试包不必登记（例如只在本机试装、
-从未交出的 `-SkipVerify` 测试包）。函数与自测见 `scripts/package-version.ps1` 与
+**本机的公开版本记录**：登记时先写入 git 公共目录中的 `mentor-recorder-released-versions.txt`，
+各 worktree 共用，保护尚未提交的公开记录。`Get-LedgerReuseRefusal` 同时检查两份清单，
+`Get-LedgerRemovalRefusal` 拒绝删改 HEAD 已提交的行。只改工作区清单不影响打包来源的干净状态。
+若工作区遗漏本机登记的行，按提示核对并补回。相关测试见
 `tools/package-verification/test_package_version.py`、`test_release_paths.py`。
 
 **改写前后的提交对照表**：2026-12-04 改写了本仓库的全部历史：43 个提交说明删去一行共同作者署名，9 个在 GitHub 上生成的提交去掉签名，
@@ -894,9 +881,7 @@ pwsh -File scripts/package.ps1 -Force -Verify -PreviousUpdateMetadata .\previous
 7. synthetic profile 保留在开发与测试构建目录中，不进入发布包；发布包只安装真实区域目录中的档案与 fail-closed 占位。
 8. 对暂存目录执行三组断言：`Assert-NoForbiddenPayload`（禁止内容）、`Assert-MultimediaLayout`
    （`multimedia\` 只有 `windowsmediaplugin.dll`，任何位置都没有 FFmpeg）与 `Assert-RequiredContent`（必需文件）。
-9. 最后一步「已用版本号」：未使用 `-SkipVerify` 时把 `<版本号> <提交>[+dirty]` 追加到本克隆 git 目录中的
-   `mentor-recorder-released-versions.txt` 与 `scripts/released-versions.txt`（已以同一提交记有这个版本时不再追加）；使用 `-SkipVerify` 时只打印应追加的一行（规则见 §2「已用版本号清单」）。
-   这一行不使工作区变为不干净，不影响同一提交的再次打包。
+9. 输出候选构建的版本和提交，提示同号私发包需手动重装。只有公开发布后才登记（见 §2「已用版本号清单」）。
 
 ### 5.1 内容断言
 
