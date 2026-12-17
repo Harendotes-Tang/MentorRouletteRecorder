@@ -1,3 +1,4 @@
+using System.Security.AccessControl;
 using System.Security.Principal;
 using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Storage;
@@ -172,11 +173,11 @@ public sealed class ElevatedDataRootTests
     {
         using var temp = new TempDirectory("ElevatedDataRoot");
         var path = Directory.CreateDirectory(temp.Combine(DatabasePaths.FolderName)).FullName;
-        var others = new[]
-        {
-            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
-            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
-        };
+        // A hosted runner can create the directory as BUILTIN\Administrators instead of the user.
+        var owner = Assert.IsType<SecurityIdentifier>(new DirectoryInfo(path)
+            .GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)));
+        var others = PinnedDataRoot.Owners.Where(account => !account.Equals(owner)).ToArray();
+        Assert.NotEmpty(others);
 
         var refused = Assert.Throws<UnsafeDataPathException>(() => ElevatedDataRoot.Pin(
             new ElevatedDataRoot.Request(path, null, null), new[] { path }, others));

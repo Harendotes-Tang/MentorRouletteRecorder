@@ -222,7 +222,8 @@ foreach ($definition in $functions) {{ . ([scriptblock]::Create($definition.Exte
         relay = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(relay)
         with tempfile.TemporaryDirectory(prefix="mr foreground pair ") as folder:
-            root = Path(folder)
+            # Match the worker's canonical queue path even when TEMP uses an 8.3 alias.
+            root = Path(folder).resolve()
             share = root / "queue"
             share.mkdir()
             directory = root / "tests/Desktop.Tests"
