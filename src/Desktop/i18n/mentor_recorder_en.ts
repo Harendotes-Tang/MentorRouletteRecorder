@@ -5388,6 +5388,18 @@ SHA256: %3</translation>
         <translation>Can&apos;t open the database, so this app can&apos;t start. An error occurred while reading or writing the file. Copy the database file somewhere else to keep it, then look into the problem. Database file: {path}</translation>
     </message>
     <message>
+        <source>以管理员身份运行时，采集服务只使用默认位置的数据文件夹，而这次指定的位置不是它，本软件无法启动。请以普通权限运行本软件；如需以管理员身份运行，请取消对数据文件夹位置的更改（例如环境变量 MR_DATA_DIR）。位置：{path}</source>
+        <comment>startup.elevated_data_dir_elsewhere</comment>
+        <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the data folder, database or log folder that was named. MR_DATA_DIR is the name of an environment variable; keep it as it is.</extracomment>
+        <translation>When run as administrator, the capture service only uses the data folder in its default location, and the location given this time isn&apos;t it, so this app can&apos;t start. Run this app without administrator rights; to run it as administrator, undo the change to the data folder&apos;s location (for example the MR_DATA_DIR environment variable). Location: {path}</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，数据文件夹及其中的文件必须是普通的文件夹和文件，而这里是链接（例如 junction 或符号链接）、有多个名称的硬链接，或属于其他账户，本软件无法启动。请以普通权限运行本软件，或移除该链接后重试。位置：{path}</source>
+        <comment>startup.elevated_data_dir_unsafe</comment>
+        <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the folder or file that was refused. junction is a Windows term; keep it as it is.</extracomment>
+        <translation>When run as administrator, the data folder and the files in it must be ordinary folders and files, but this is a link (such as a junction or symbolic link), a hard link with more than one name, or belongs to another account, so this app can&apos;t start. Run this app without administrator rights, or remove the link and try again. Location: {path}</translation>
+    </message>
+    <message>
         <source>无法建立 Collector 单实例锁，详情见本机日志。</source>
         <comment>startup.lock_failed</comment>
         <translation>Can&apos;t create the Collector single-instance lock. See the local log for details.</translation>

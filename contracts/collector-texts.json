@@ -684,6 +684,20 @@
       },
       "note": "{path} is the folder the diagnostic logs are written to."
     },
+    "startup.elevated_data_dir_elsewhere": {
+      "zh": "以管理员身份运行时，采集服务只使用默认位置的数据文件夹，而这次指定的位置不是它，本软件无法启动。请以普通权限运行本软件；如需以管理员身份运行，请取消对数据文件夹位置的更改（例如环境变量 MR_DATA_DIR）。位置：{path}",
+      "args": {
+        "path": "text"
+      },
+      "note": "{path} is the data folder, database or log folder that was named. MR_DATA_DIR is the name of an environment variable; keep it as it is."
+    },
+    "startup.elevated_data_dir_unsafe": {
+      "zh": "以管理员身份运行时，数据文件夹及其中的文件必须是普通的文件夹和文件，而这里是链接（例如 junction 或符号链接）、有多个名称的硬链接，或属于其他账户，本软件无法启动。请以普通权限运行本软件，或移除该链接后重试。位置：{path}",
+      "args": {
+        "path": "text"
+      },
+      "note": "{path} is the folder or file that was refused. junction is a Windows term; keep it as it is."
+    },
     "startup.pipe_other_account": "本机的通信管道已被另一个 Windows 账户（或以管理员身份运行）的程序占用，本软件不会连接它，采集服务因此无法启动。请先结束那个程序（例如在另一个账户中退出本软件）后重试。",
     "startup.collector_unresponsive": {
       "zh": "本机已有一个 Collector 占用着通信管道，但它没有响应，无法复用。请在任务管理器中结束 MentorRecorder.Collector 后重试；它的进程号记录在日志目录下的 {file}。",

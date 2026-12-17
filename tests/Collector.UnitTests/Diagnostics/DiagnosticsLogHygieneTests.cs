@@ -439,6 +439,72 @@ public sealed class DiagnosticsLogHygieneTests : IDisposable
         Assert.Contains("database_ready", File.ReadAllText(logger.CurrentPath), StringComparison.Ordinal);
     }
 
+    // ----------------------------------------------------- elevated: nothing through a link ----
+
+    /// <summary>
+    /// Review 2026-12-16 (G-1, docs/privacy-boundary.md section 4.4). Elevated, a junction an ordinary program put in
+    /// place of the log folder takes no line, no rotation and no retention sweep into the folder it points at: the
+    /// line is counted as lost, as any other write that cannot be made, and the process goes on.
+    /// </summary>
+    [Fact]
+    public void ElevatedAJunctionedLogFolderTakesNoLineRotationOrSweep()
+    {
+        using var root = new PinnedDataRoot("LogHygiene");
+        using var logger = new RotatingFileLogger(root.Combine("logs"), Clock());
+        File.WriteAllText(Path.Combine(root.Protected, "collector-20260101.log"), "aged out\n");
+        using (var full = File.Create(Path.Combine(root.Protected, Path.GetFileName(logger.CurrentPath))))
+        {
+            full.SetLength(RotatingFileLogger.MaxFileBytes);
+        }
+
+        var before = root.ProtectedContents();
+        Junction.Create(root.Combine("logs"), root.Protected);
+
+        logger.Write(LogLevel.Info, "startup", "database_ready");
+        logger.ApplyRetention(RotatingFileLogger.MinRetentionDays);
+
+        Assert.Equal(1, logger.SuppressedWrites);
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
+    /// <summary>Elevated, today's file as a second name of a file elsewhere takes no line either.</summary>
+    [Fact]
+    public void ElevatedASecondNameOfAnotherFileTakesNoLine()
+    {
+        using var root = new PinnedDataRoot("LogHygiene");
+        using var logger = new RotatingFileLogger(root.Combine("logs"), Clock());
+        Directory.CreateDirectory(root.Combine("logs"));
+        var elsewhere = Path.Combine(root.Protected, "settings.ini");
+        File.WriteAllText(elsewhere, "protected");
+        HardLink.Create(logger.CurrentPath, elsewhere);
+
+        logger.Write(LogLevel.Info, "startup", "database_ready");
+
+        Assert.Equal(1, logger.SuppressedWrites);
+        Assert.Equal("protected", File.ReadAllText(elsewhere));
+    }
+
+    /// <summary>Elevated, a plain log folder of the pinned data directory is written, rotated and swept as before.</summary>
+    [Fact]
+    public void ElevatedAPlainLogFolderIsWrittenRotatedAndSweptAsBefore()
+    {
+        using var root = new PinnedDataRoot("LogHygiene");
+        var folder = Directory.CreateDirectory(root.Combine("logs")).FullName;
+        var stale = Path.Combine(folder, "collector-20260101.log");
+        File.WriteAllText(stale, "aged out\n");
+        using var logger = new RotatingFileLogger(folder, Clock());
+
+        logger.Write(LogLevel.Info, "ipc", "first");
+        using (var grow = File.OpenWrite(logger.CurrentPath)) grow.SetLength(RotatingFileLogger.MaxFileBytes);
+        logger.Write(LogLevel.Info, "ipc", "after_rotation");
+
+        var archive = Path.Combine(folder, Path.GetFileNameWithoutExtension(logger.CurrentPath) + ".1.log");
+        Assert.Equal(0, logger.SuppressedWrites);
+        Assert.False(File.Exists(stale));
+        Assert.True(File.Exists(archive));
+        Assert.Contains("after_rotation", File.ReadAllText(logger.CurrentPath), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AFailureToWriteTheLogNeverPropagates()
     {

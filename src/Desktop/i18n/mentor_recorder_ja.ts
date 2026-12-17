@@ -5386,6 +5386,18 @@ SHA256：%3</translation>
         <translation>データベースを開けないため、このアプリを起動できません。このファイルの読み書き中にエラーが発生しました。先にデータベースファイルのコピーを別の場所に保存してから、問題を調べてください。データベースファイル：{path}</translation>
     </message>
     <message>
+        <source>以管理员身份运行时，采集服务只使用默认位置的数据文件夹，而这次指定的位置不是它，本软件无法启动。请以普通权限运行本软件；如需以管理员身份运行，请取消对数据文件夹位置的更改（例如环境变量 MR_DATA_DIR）。位置：{path}</source>
+        <comment>startup.elevated_data_dir_elsewhere</comment>
+        <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the data folder, database or log folder that was named. MR_DATA_DIR is the name of an environment variable; keep it as it is.</extracomment>
+        <translation>管理者として実行している場合、収集サービスは既定の場所のデータフォルダーだけを使用します。今回指定された場所はそれではないため、このアプリを起動できません。通常の権限でこのアプリを実行してください。管理者として実行する場合は、データフォルダーの場所の変更（例：環境変数 MR_DATA_DIR）を取り消してください。場所：{path}</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，数据文件夹及其中的文件必须是普通的文件夹和文件，而这里是链接（例如 junction 或符号链接）、有多个名称的硬链接，或属于其他账户，本软件无法启动。请以普通权限运行本软件，或移除该链接后重试。位置：{path}</source>
+        <comment>startup.elevated_data_dir_unsafe</comment>
+        <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the folder or file that was refused. junction is a Windows term; keep it as it is.</extracomment>
+        <translation>管理者として実行している場合、データフォルダーとその中のファイルは通常のフォルダーとファイルである必要がありますが、ここはリンク（junction やシンボリックリンクなど）、複数の名前を持つハードリンク、または別のアカウントの所有であるため、このアプリを起動できません。通常の権限でこのアプリを実行するか、リンクを削除してから再試行してください。場所：{path}</translation>
+    </message>
+    <message>
         <source>无法建立 Collector 单实例锁，详情见本机日志。</source>
         <comment>startup.lock_failed</comment>
         <translation>Collector の単一インスタンスロックを作成できません。詳細はこの PC のログを確認してください。</translation>

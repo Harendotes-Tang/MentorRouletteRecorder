@@ -4,7 +4,7 @@
     运行 tools/ 下的 Python 自测 / Run the Python self-tests under tools/.
 
 .DESCRIPTION
-    逐个执行 tools/ 下的 Python 自测脚本。这些自测不在 dotnet test 与 ctest 的覆盖
+    分组执行 tools/ 下的 Python 自测脚本。这些自测不在 dotnet test 与 ctest 的覆盖
     范围内，却守护着发布级约束：static-boundary-check 检查 docs/privacy-boundary.md
     的硬边界，oodle-signature-finder 产出真机加载的签名档案，duty-data-generator
     生成随包发布的副本参考数据。
@@ -145,7 +145,7 @@ $previousUtf8Mode = $env:PYTHONUTF8
 $previousUnbuffered = $env:PYTHONUNBUFFERED
 $env:PYTHONIOENCODING = 'utf-8'
 $env:PYTHONUTF8 = '1'
-# The output is read line by line below; unbuffered, it still appears as the tests run.
+# Keep each child unbuffered. The parent prints complete scripts to avoid interleaved diagnostics.
 $env:PYTHONUNBUFFERED = '1'
 
 $failed = New-Object System.Collections.Generic.List[string]
@@ -155,29 +155,120 @@ $skipped = New-Object System.Collections.Generic.List[object]
 # Logged so a missing-module failure can be traced to the interpreter that ran.
 Write-Host ("  Python: {0}" -f $python.Source)
 try {
+    # These suites use isolated fixtures and read-only repository inputs. Put the slowest
+    # first so that small jobs fill free slots. New scripts remain in the serial batch.
+    $isolated = @(
+        'shared-calibration/test_workflow_script.py'
+        'static-boundary-check/selftest.py'
+        'shared-calibration/test_evidence.py'
+        'package-verification/test_package_script.py'
+        'package-verification/test_package_version.py'
+        'package-verification/test_release_paths.py'
+        'package-verification/test_qtgraphs_runtime.py'
+        'package-verification/test_release_update_policy.py'
+        'package-verification/test_qt_private_runtime.py'
+        'duty-data-generator/test_generate.py'
+        'shared-calibration/test_publish.py'
+        'architecture-boundary-check/selftest.py'
+        'package-verification/test_test_result_integrity.py'
+        'package-verification/test_ocr_runtime.py'
+        'package-verification/test_verify_summary.py'
+        'package-verification/test_publish_payload_targets.py'
+        'candidate-evidence/test_derive_fields.py'
+        'candidate-evidence/test_replay_global.py'
+        'collector-texts/test_generate.py'
+        'duty-data-generator/test_game_names.py'
+        'duty-data-generator/test_generate_cn_territories.py'
+        'duty-data-generator/test_generate_game_names.py'
+        'duty-data-generator/test_generate_status_icons.py'
+        'duty-data-generator/test_status_icons.py'
+        'duty-data-generator/test_tc_catalog.py'
+        'import-templates/test_generate_import_templates.py'
+        'lucide-icons/test_generate.py'
+        'oodle-signature-finder/test_canonical_json.py'
+        'oodle-signature-finder/test_find_signatures.py'
+        'package-verification/test_cppcheck_report.py'
+        'package-verification/test_installer_directories.py'
+        'package-verification/test_installer_note_images.py'
+        'package-verification/test_installer_uninstall.py'
+        'package-verification/test_ocr_manifest.py'
+        'package-verification/test_package_build_directory.py'
+        'package-verification/test_package_environment.py'
+        'package-verification/test_python_tool_runner.py'
+        'package-verification/test_script_requirements.py'
+        'package-verification/test_static_analysis_dependency_gate.py'
+        'package-verification/test_static_analysis_selection.py'
+        'package-verification/test_workflow_pins.py'
+        'protocol-profile-validator/test_calibration.py'
+        'protocol-profile-validator/test_loader_parity.py'
+        'protocol-profile-validator/test_match_announced.py'
+        'protocol-profile-validator/test_timestamps.py'
+        'release-mirror/test_cleanup_refs.py'
+        'release-mirror/test_prerelease.py'
+        'release-mirror/test_sync_refs.py'
+        'release-mirror/test_workflows.py'
+        'shared-calibration/test_community_publish.py'
+        'shared-calibration/test_community_receipts.py'
+        'shared-calibration/test_community_snapshot.py'
+        'shared-calibration/test_index_marks.py'
+        'shared-calibration/test_index_reader.py'
+        'shared-calibration/test_index_sample.py'
+        'shared-calibration/test_index.py'
+        'shared-calibration/test_issue.py'
+        'shared-calibration/test_public_repo_files.py'
+        'shared-calibration/test_publish_conflicts.py'
+        'shared-calibration/test_rebuild.py'
+        'shared-calibration/test_regional_identity.py'
+        'shared-calibration/test_sharecode.py'
+        'shared-calibration/test_sync_public_repo.py'
+        'static-boundary-check/test_qml_text.py'
+    )
+    $jobs = if ($env:MR_TEST_SERIAL -eq '1') { 1 } else { [Math]::Min(4, [Environment]::ProcessorCount) }
+    $byName = @{}
     foreach ($script in $scripts) {
-        $relative = $script.FullName.Substring($RepoRoot.Length).TrimStart('\')
-        Write-Host ''
-        Write-Host ("-- {0}" -f $relative) -ForegroundColor DarkCyan
+        $byName[$script.FullName.Substring($ToolsRoot.Length + 1).Replace('\', '/')] = $script
+    }
+    $parallel = @(if ($jobs -gt 1) {
+        foreach ($name in $isolated) {
+            if ($byName.ContainsKey($name)) { $byName[$name] }
+        }
+    })
+    # Budget tests, the security checker, mirror self-test and OCR worker probe
+    # exercise short real-time deadlines. Run them and all unknown scripts alone.
+    $serial = @($scripts | Where-Object { $_ -notin $parallel })
+    $pythonExe = $python.Source
+    Write-Host ("  工具自测并发上限 {0}，可并行脚本 {1}，串行脚本 {2}" -f $jobs, $parallel.Count, $serial.Count)
 
-        $lines = @(& $python.Source $script.FullName 2>&1 | ForEach-Object {
-                $text = "$_"
-                Write-Host $text
-                $text
-            })
-        $exitCode = $LASTEXITCODE
-        $skippedHere = 0
-        foreach ($line in $lines) {
-            if ($line -match '^(?:OK|FAILED) \(.*\bskipped=(\d+)') { $skippedHere += [int]$Matches[1] }
-        }
-        if ($skippedHere -gt 0) {
-            $skipped.Add([pscustomobject]@{ Script = $relative; Count = $skippedHere })
-        }
-        if ($exitCode -ne 0) {
-            Write-Host ("   失败（退出码 {0}）: {1}" -f $exitCode, $relative) -ForegroundColor Red
-            $failed.Add($relative)
+    # A worker owns one child process. Keep stdout and stderr together per script,
+    # and only update the gate totals on the caller's thread.
+    $pending = [Collections.Generic.HashSet[string]]::new([string[]]$scripts.FullName)
+    foreach ($batch in @(@{ Items = $parallel; Limit = $jobs }, @{ Items = $serial; Limit = 1 })) {
+        if (!$batch.Items.Count) { continue }
+        $batch.Items | ForEach-Object -ThrottleLimit $batch.Limit -Parallel {
+            $ErrorActionPreference = 'Stop'
+            $path = $_.FullName
+            $lines = @(& $using:pythonExe $path 2>&1 | ForEach-Object { "$_" })
+            [pscustomobject]@{ Path = $path; Lines = $lines; ScriptExitCode = $LASTEXITCODE }
+        } | ForEach-Object {
+            if (!$pending.Remove($_.Path)) { throw "Unexpected tool result: $($_.Path)" }
+            $relative = $_.Path.Substring($RepoRoot.Length + 1)
+            Write-Host ''
+            Write-Host ("-- {0}" -f $relative) -ForegroundColor DarkCyan
+            $skippedHere = 0
+            foreach ($line in $_.Lines) {
+                Write-Host $line
+                if ($line -match '^(?:OK|FAILED) \(.*\bskipped=(\d+)') { $skippedHere += [int]$Matches[1] }
+            }
+            if ($skippedHere -gt 0) {
+                $skipped.Add([pscustomobject]@{ Script = $relative; Count = $skippedHere })
+            }
+            if ($_.ScriptExitCode -ne 0) {
+                Write-Host ("   失败（退出码 {0}）: {1}" -f $_.ScriptExitCode, $relative) -ForegroundColor Red
+                $failed.Add($relative)
+            }
         }
     }
+    if ($pending.Count) { throw "Missing tool results: $($pending -join ', ')" }
 }
 finally {
     $env:PYTHONIOENCODING = $previousIoEncoding

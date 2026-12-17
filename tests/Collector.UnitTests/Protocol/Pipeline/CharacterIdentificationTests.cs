@@ -591,6 +591,28 @@ public sealed class CharacterIdentificationTests
     }
 
     /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, the key file beside the database is used only as a plain file of
+    /// one name. A second name of a file kept elsewhere - here the same user's key of another data folder - is neither
+    /// read nor, even when an unusable key may be replaced, removed: the key is unavailable for now and nothing changes.
+    /// </summary>
+    [Fact]
+    public void ElevatedTheKeyFileIsNeverReadOrReplacedThroughASecondName()
+    {
+        using var root = new PinnedDataRoot("CharacterIdentityKey");
+        Assert.Equal(CharacterIdentityKeyStatus.Ready,
+            CharacterIdentityKey.LoadBeside(Path.Combine(root.Protected, "mentor_recorder.db"), replaceUnusable: false).Status);
+        var before = root.ProtectedContents();
+        var link = root.Combine(CharacterIdentityKey.FileName);
+        HardLink.Create(link, Path.Combine(root.Protected, CharacterIdentityKey.FileName));
+
+        var result = CharacterIdentityKey.LoadBeside(root.Combine("mentor_recorder.db"), replaceUnusable: true);
+
+        Assert.Equal(CharacterIdentityKeyStatus.Unavailable, result.Status);
+        Assert.True(File.Exists(link));
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
+    /// <summary>
     /// A run belongs to the character that logged in on the connection its matching message came
     /// on. A connection without a login of this session belongs to somebody unknown, so its run
     /// belongs to nobody rather than to the character played before it; a session in which no login

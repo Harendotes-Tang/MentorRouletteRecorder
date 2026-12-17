@@ -201,9 +201,7 @@ private Q_SLOTS:
 
 void StatisticsOverlayTests::initTestCase()
 {
-    QVERIFY(QDir().mkpath(QString::fromUtf8(MR_SOURCE_DIR) + kEvidence()));
-    QVERIFY(QDir().mkpath(QString::fromUtf8(MR_SOURCE_DIR) + kAttemptEvidence()));
-    registerSceneQmlTypes();
+    initOverlayEvidenceSuite();
 }
 
 void StatisticsOverlayTests::realWindowCanCustomizeAndRecoverEmptyContent()

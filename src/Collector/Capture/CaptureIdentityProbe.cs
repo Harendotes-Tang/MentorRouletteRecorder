@@ -353,7 +353,9 @@ public sealed partial class CaptureIdentityProbe
 /// meaningless anywhere else. The file holds the key encrypted for the current Windows user
 /// (DPAPI), so a copy of the data folder sent to somebody else does not carry a usable key. A file
 /// that does not hold a key is refused rather than replaced: replacing it silently would make
-/// earlier traces incomparable without saying so.
+/// earlier traces incomparable without saying so. Elevated, in the data directory the file is read and published only
+/// as a plain file of one name (<see cref="Storage.DataRootFile"/>, docs/privacy-boundary.md §4.4); a refusal is not
+/// waited out like a file held for a moment.
 /// </summary>
 public static class IdentityProbeKey
 {
@@ -393,13 +395,13 @@ public static class IdentityProbeKey
         var temporary = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllBytes(temporary, secrets.Protect(key));
+            Storage.DataRootFile.WriteAllBytes(temporary, secrets.Protect(key));
             try
             {
-                File.Move(temporary, full, overwrite: false);
+                Storage.DataRootFile.Move(temporary, full, overwrite: false);
                 return key;
             }
-            catch (IOException) when (File.Exists(full))
+            catch (IOException ex) when (ex is not Storage.UnsafeDataPathException && File.Exists(full))
             {
                 // Lost the race to a trace starting at the same moment; theirs is the key.
                 return null;
@@ -418,7 +420,7 @@ public static class IdentityProbeKey
         {
             try
             {
-                using var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var stream = Storage.DataRootFile.Open(full, FileMode.Open, FileAccess.Read, FileShare.Read);
                 // Sized before it is read: a file far larger than a key is not one. Read whole first, it cost its
                 // size in memory, and one that could not be read whole passed for a key not readable yet
                 // (review 2026-12-16).
@@ -431,7 +433,7 @@ public static class IdentityProbeKey
                 stream.ReadExactly(blob);
                 break;
             }
-            catch (IOException) when (attempt < ReadAttempts)
+            catch (IOException ex) when (ex is not Storage.UnsafeDataPathException && attempt < ReadAttempts)
             {
                 // Briefly held by a virus scanner or by the trace that just published it.
                 Thread.Sleep(50 * attempt);
@@ -462,7 +464,7 @@ public static class IdentityProbeKey
         {
             if (File.Exists(path))
             {
-                File.Delete(path);
+                Storage.DataRootFile.Delete(path);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

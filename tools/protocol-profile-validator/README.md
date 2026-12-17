@@ -151,6 +151,9 @@ Collector 侧只校验，不写入。
 **不存在**的文件只记一条警告 `W_PROFILE_FIXTURE_MISSING`，并将 `fixture_verified` 置为 `false`。
 测试树不会随档案一同部署，缺失不等于被篡改。
 路径按档案文件所在目录解析。
+以管理员身份运行的 Collector 读取数据目录中的档案（本机校准、共享档案）时另有一条：解析后的路径不在数据目录内也记为
+`E_PROFILE_FIXTURE_PATH`，不读取该文件（[privacy-boundary.md](../../docs/privacy-boundary.md) §4.4）。这些档案由 Collector 自己写出，
+`fixtures` 总是空的，本校验器与普通权限运行的 Collector 都没有这一条，它也不属于下文的已知差异。
 
 ---
 

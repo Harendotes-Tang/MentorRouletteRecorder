@@ -44,6 +44,10 @@ public enum LogLevel
 /// executable's SHA-256 in groups of eight digits. These are bytes of the game file, never of
 /// a packet, and hold no address, character, account or player data (docs/privacy-boundary.md
 /// section 5, "例外"). No other caller may space or split hexadecimal to get past the net.
+///
+/// Every append, rotation rename and retention deletion goes through <see cref="DataRootFile"/>: elevated, a link an
+/// ordinary program put in place of the log folder or of a log file is refused, and the line counted as lost, rather
+/// than written, renamed or deleted through (docs/privacy-boundary.md section 4.4).
 /// </summary>
 public sealed partial class RotatingFileLogger : IDisposable
 {
@@ -451,7 +455,7 @@ public sealed partial class RotatingFileLogger : IDisposable
                 }
             }
 
-            Directory.CreateDirectory(_directory);
+            DataRootFile.CreateDirectory(_directory);
             var path = CurrentPath;
             var current = new FileInfo(path);
             var length = current.Exists ? current.Length : 0;
@@ -540,7 +544,7 @@ public sealed partial class RotatingFileLogger : IDisposable
     private static void AppendShared(string path, string line)
     {
         var bytes = new UTF8Encoding(false).GetBytes(line + Environment.NewLine);
-        using var stream = new FileStream(
+        using var stream = DataRootFile.Open(
             path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
         stream.Write(bytes, 0, bytes.Length);
     }
@@ -567,35 +571,22 @@ public sealed partial class RotatingFileLogger : IDisposable
         const int dateLength = 8;
         var cutoff = _clock.UtcNow.AddDays(-RetentionDays).UtcDateTime.Date;
 
-        foreach (var file in Directory.GetFiles(_directory, FilePrefix + "*.log"))
+        // An expired file held open elsewhere is left for a later day; the line that triggered the prune is still
+        // written (audit 2026-11-26, Gb-5).
+        DataRootFile.DeleteFiles(_directory, FilePrefix + "*.log", files => files.Where(file =>
         {
-            var name = Path.GetFileName(file);
+            var name = file.Name;
             var dateEnd = FilePrefix.Length + dateLength;
-            if (!name.StartsWith(FilePrefix, StringComparison.Ordinal) || name.Length < dateEnd ||
-                !IsLogSuffix(name[dateEnd..]))
-            {
-                continue;
-            }
-
-            if (DateTime.TryParseExact(
-                    name.AsSpan(FilePrefix.Length, dateLength),
-                    "yyyyMMdd",
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.None,
-                    out var day) &&
-                day < cutoff)
-            {
-                try
-                {
-                    File.Delete(file);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // An expired file held open elsewhere is removed on a later day; the line
-                    // that triggered the prune is still written (audit 2026-11-26, Gb-5).
-                }
-            }
-        }
+            return name.StartsWith(FilePrefix, StringComparison.Ordinal) && name.Length >= dateEnd &&
+                   IsLogSuffix(name[dateEnd..]) &&
+                   DateTime.TryParseExact(
+                       name.AsSpan(FilePrefix.Length, dateLength),
+                       "yyyyMMdd",
+                       CultureInfo.InvariantCulture,
+                       DateTimeStyles.None,
+                       out var day) &&
+                   day < cutoff;
+        }));
     }
 
     /// <summary>
@@ -685,16 +676,16 @@ public sealed partial class RotatingFileLogger : IDisposable
                 var destination = Archive(slot);
                 // Each rename is within one directory. If the second fails or the process
                 // exits, both files survive and their pending names identify the next move.
-                if (File.Exists(destination)) File.Move(destination, Pending(slot + 1));
-                File.Move(incoming, destination);
+                if (File.Exists(destination)) DataRootFile.Move(destination, Pending(slot + 1));
+                DataRootFile.Move(incoming, destination);
             }
             // The oldest file can be retired only after all younger ones have moved.
-            File.Delete(Pending(MaxFiles));
+            DataRootFile.Delete(Pending(MaxFiles));
         }
 
         FinishPending();
         if (!startNew) return;
-        File.Move(path, Pending(1));
+        DataRootFile.Move(path, Pending(1));
         FinishPending();
     }
 

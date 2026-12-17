@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Time;
@@ -678,7 +677,9 @@ public static class CaptureTraceMarkerText
 /// docs/protocol-profile-format.md §5 refuses a constant without evidence, and evidence that
 /// cannot be shown to be the same file twice is not evidence. Every trace therefore ends with
 /// a <c>&lt;name&gt;.sha256</c> next to it, in the same shape the profile validator's stamps
-/// use, so a candidate opcode can be tied to the exact bytes it came from.
+/// use, so a candidate opcode can be tied to the exact bytes it came from. Elevated, a trace in the
+/// data directory is hashed and its sidecar written only as plain files of one name
+/// (<see cref="Storage.DataRootFile"/>, docs/privacy-boundary.md §4.4).
 /// </summary>
 public static class CaptureTraceDigest
 {
@@ -694,10 +695,8 @@ public static class CaptureTraceDigest
 
         var digest = Compute(path);
         var name = Path.GetFileName(path);
-        File.WriteAllText(
-            path + SidecarExtension,
-            string.Create(CultureInfo.InvariantCulture, $"{digest}  {name}\n"),
-            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        Storage.DataRootFile.WriteAllText(
+            path + SidecarExtension, string.Create(CultureInfo.InvariantCulture, $"{digest}  {name}\n"));
         return digest;
     }
 
@@ -707,7 +706,7 @@ public static class CaptureTraceDigest
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
-        using var stream = new FileStream(
+        using var stream = Storage.DataRootFile.Open(
             path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 64 * 1024);
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }

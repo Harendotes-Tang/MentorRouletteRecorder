@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -54,7 +53,9 @@ public sealed class NullGameInstallMemory : IGameInstallMemory
 /// to the same bounded text read the running client's directory gets, and the region guess. A
 /// value read back is therefore treated as untrusted input -- it must be an absolute path whose
 /// file name is one of the two client executables, or it is ignored. Every failure, from a
-/// locked file to a file somebody hand-edited, degrades to "nothing is remembered".
+/// locked file to a file somebody hand-edited, degrades to "nothing is remembered" - a file that
+/// an elevated Collector refuses as a link included (<see cref="Storage.DataRootFile"/>,
+/// docs/privacy-boundary.md §4.4).
 /// </summary>
 public sealed class FileGameInstallMemory : IGameInstallMemory
 {
@@ -196,7 +197,7 @@ public sealed class FileGameInstallMemory : IGameInstallMemory
                 return null;
             }
 
-            if (JsonNode.Parse(File.ReadAllText(_filePath)) is not JsonObject document ||
+            if (JsonNode.Parse(Storage.DataRootFile.ReadAllText(_filePath)) is not JsonObject document ||
                 document[PathField] is not JsonValue value ||
                 !value.TryGetValue<string>(out var path))
             {
@@ -220,11 +221,11 @@ public sealed class FileGameInstallMemory : IGameInstallMemory
             var directory = Path.GetDirectoryName(_filePath);
             if (!string.IsNullOrEmpty(directory))
             {
-                Directory.CreateDirectory(directory);
+                Storage.DataRootFile.CreateDirectory(directory);
             }
 
             var document = new JsonObject { [PathField] = executablePath };
-            File.WriteAllText(_filePath, document.ToJsonString(), new UTF8Encoding(false));
+            Storage.DataRootFile.WriteAllText(_filePath, document.ToJsonString());
             return true;
         }
         catch (Exception ex)

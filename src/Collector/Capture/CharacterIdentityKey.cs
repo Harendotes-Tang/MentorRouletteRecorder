@@ -148,7 +148,7 @@ public sealed class CharacterIdentityKey
             }
             catch (InvalidDataException)
             {
-                File.Delete(path);
+                Storage.DataRootFile.Delete(path);
                 return Ready(IdentityProbeKey.LoadOrCreate(path, secrets));
             }
         }

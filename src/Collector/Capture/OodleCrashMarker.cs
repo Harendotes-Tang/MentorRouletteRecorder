@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Capture;
 
@@ -53,7 +54,8 @@ internal sealed record OodleCrashMarker(string ExeSha256, DateTimeOffset? Writte
 
     /// <summary>
     /// The marker at <paramref name="path"/>, or null when there is none. One that cannot be read - the older form held
-    /// the hash alone - counts as a single leftover of an unknown version, which holds nothing back.
+    /// the hash alone, or, elevated, a link or a second name of another file in its place (<see cref="DataRootFile"/>) -
+    /// counts as a single leftover of an unknown version, which holds nothing back.
     /// </summary>
     /// <param name="path">Marker file.</param>
     internal static OodleCrashMarker? Read(string path)
@@ -66,7 +68,7 @@ internal sealed record OodleCrashMarker(string ExeSha256, DateTimeOffset? Writte
                 return null;
             }
 
-            lines = File.ReadAllLines(path);
+            lines = DataRootFile.ReadAllLines(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

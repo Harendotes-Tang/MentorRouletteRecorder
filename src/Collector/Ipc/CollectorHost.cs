@@ -309,7 +309,7 @@ public sealed class CollectorHost : IDisposable
             host.Speech = new OnlineSpeechService(
                 host.Settings,
                 new SpeechKeyStore(dataDirectory, speechProtector),
-                new SpeechCache(dataDirectory, effectiveClock),
+                new SpeechCache(dataDirectory, effectiveClock, logger: () => host._logger),
                 speechClient ?? OnlineSpeechClient.CreateDefault(),
                 () => host._logger,
                 effectiveClock);
@@ -377,13 +377,25 @@ public sealed class CollectorHost : IDisposable
     /// </summary>
     /// <param name="databasePath">Database this Collector opened; the manifest sits beside it.</param>
     /// <param name="logger">Local diagnostic log.</param>
-    private static void ReclaimOodleTempCopies(string databasePath, RotatingFileLogger? logger)
+    /// <param name="elevated">
+    /// Whether this process holds the elevated half of a split token; asked of this process's token when null. A seam
+    /// for the test of the elevated start.
+    /// </param>
+    internal static void ReclaimOodleTempCopies(string databasePath, RotatingFileLogger? logger, bool? elevated = null)
     {
         var manifest = DatabasePaths.ResolveOodleTempManifest(databasePath);
         var log = logger ?? RotatingFileLogger.Disabled;
+        if (elevated ?? WindowsNpcapEnvironment.SplitTokenElevated)
+        {
+            // The sweep leaves the manifest and TEMP alone when elevated (OodleTempCopyCleaner.SweepManifest); said once,
+            // so a copy an ordinary run left behind has its reason in the log until the next ordinary run removes it.
+            log.Write(LogLevel.Info, "startup", "oodle_temp_reclaim_skipped_elevated");
+            return;
+        }
+
         try
         {
-            var removed = OodleTempCopyCleaner.SweepManifest(manifest);
+            var removed = OodleTempCopyCleaner.SweepManifest(manifest, elevated: false);
             if (removed > 0)
             {
                 log.Write(LogLevel.Info, "startup", "oodle_temp_copy_reclaimed",

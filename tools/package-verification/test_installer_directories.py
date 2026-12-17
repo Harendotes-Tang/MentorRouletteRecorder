@@ -25,6 +25,11 @@ import sys
 import tempfile
 import unittest
 
+from installer_fixture import (
+    FOLDERS_EARLIER_PACKAGES_SHIPPED, find_compiler, installer_sections, installer_text,
+    matching_end, pascal_code, routine, string_constant,
+)
+
 try:
     import winreg
 except ImportError:  # not Windows
@@ -32,42 +37,15 @@ except ImportError:  # not Windows
 
 
 REPO = Path(__file__).resolve().parents[2]
-INSTALLER = REPO / "installer/MentorRecorder.iss"
 
 APP_ID = "{{7D5B1C2E-6A3F-4C0B-9E1D-2F8A4B6C9D01}"
 UNINSTALL_KEY = (r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
                  r"\{7D5B1C2E-6A3F-4C0B-9E1D-2F8A4B6C9D01}_is1")
 APP_PATH_VALUE = "Inno Setup: App Path"
 NOTE_IMAGES = "note-images"
-# Every folder a released package (1.3.1 through 1.10.1-beta.3) put directly in {app}. An upgrade
-# over any of them finds these folders in place; if one ever stopped being a known name, that upgrade
-# would be refused. Taken from the packages under artifacts/ on 2026-10-20 and compared again with
-# every zip there on 2026-12-06. test_installer_note_images.py reads the same set.
-FOLDERS_EARLIER_PACKAGES_SHIPPED = {
-    "docs", "generic", "iconengines", "imageformats", "multimedia", "networkinformation", "ocr",
-    "platforminputcontexts", "platforms", "protocol-profiles", "qml", "qmltooling", "styles",
-    "texttospeech", "tls", "vectorimageformats",
-}
 # Folders the application itself creates directly in {app} at run time (note-images aside): an
 # upgrade or reinstall finds them in place, so they must be known names, and uninstalling removes them.
 FOLDERS_THE_APPLICATION_CREATES = {"oodle-elevated"}
-
-
-def installer_text():
-    return INSTALLER.read_text(encoding="utf-8-sig")
-
-
-def installer_sections():
-    sections, current = {}, ""
-    for raw_line in installer_text().splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith(";"):
-            continue
-        if re.fullmatch(r"\[\w+\]", line):
-            current = line[1:-1].lower()
-        else:
-            sections.setdefault(current, []).append(line)
-    return sections
 
 
 def install_delete_folders():
@@ -108,64 +86,6 @@ def custom_messages():
         name, _, value = line.partition("=")
         messages[name.strip().lower()] = value
     return messages
-
-
-def pascal_code():
-    """The [Code] section with Pascal comments removed and string literals kept."""
-    text = installer_text()
-    code = text[text.index("\n[Code]") + len("\n[Code]"):]
-    out, i = [], 0
-    while i < len(code):
-        if code[i] == "'":
-            end = i + 1
-            while end < len(code):
-                if code[end] == "'" and code[end + 1:end + 2] == "'":
-                    end += 2
-                elif code[end] == "'":
-                    break
-                else:
-                    end += 1
-            out.append(code[i:end + 1])
-            i = end + 1
-        elif code.startswith("//", i):
-            i = code.find("\n", i)
-            i = len(code) if i < 0 else i
-        elif code[i] == "{":
-            i = code.index("}", i) + 1
-        elif code.startswith("(*", i):
-            i = code.index("*)", i) + 2
-        else:
-            out.append(code[i])
-            i += 1
-    return "".join(out)
-
-
-def matching_end(code, start):
-    """Index just past the `end` that closes the first begin/try/case at or after start."""
-    depth = 0
-    for match in re.finditer(r"(?i)\b(begin|try|case|end)\b|'(?:[^']|'')*'", code[start:]):
-        word = (match.group(1) or "").lower()
-        if word in ("begin", "try", "case"):
-            depth += 1
-        elif word == "end":
-            depth -= 1
-            if depth == 0:
-                return start + match.end()
-    raise AssertionError("unbalanced Pascal block")
-
-
-def routine(code, name):
-    header = re.search(rf"(?im)^(procedure|function)\s+{name}\b", code)
-    if not header:
-        raise AssertionError(f"[Code] has no routine {name}")
-    return code[header.start():matching_end(code, header.end())]
-
-
-def string_constant(code, name):
-    match = re.search(rf"(?m)^\s*{name}\s*=\s*'((?:[^']|'')*)'\s*;", code)
-    if not match:
-        raise AssertionError(f"[Code] has no string constant {name}")
-    return match.group(1).replace("''", "'")
 
 
 def grant_everyone_full_access(path):
@@ -563,27 +483,32 @@ class IsolatedUpgradeTests(unittest.TestCase):
     ApplyDacl and DaclOf are exercised by test_the_dacl_a_backup_is_given_is_recognised_when_read_back.
     """
 
-    def find_compiler(self):
-        candidates = [shutil.which("ISCC.exe")] + [
-            str(Path(os.environ.get(name, "")) / suffix / "ISCC.exe")
-            for name, suffix in (("LOCALAPPDATA", "Programs/Inno Setup 6"),
-                                 ("ProgramFiles(x86)", "Inno Setup 6"))]
-        compiler = next((name for name in candidates if name and Path(name).is_file()), None)
-        if not compiler or os.name != "nt":
-            self.skipTest("Inno Setup compiler required for the isolated Windows installer")
-        return compiler
+    _fixture = None
 
-    def compile_fixture(self, root):
-        compiler = self.find_compiler()
+    def upgrade_fixture(self):
+        # Share only the executable. Each scenario supplies its own /DIR and /LOG.
+        cls = type(self)
+        if cls._fixture is None:
+            compiler = find_compiler()
+            directory = tempfile.TemporaryDirectory(prefix="mr-inno-compiler-")
+            cls.addClassCleanup(directory.cleanup)
+            cls.addClassCleanup(setattr, cls, "_fixture", None)
+            cls._fixture = self.compile_fixture(compiler, Path(directory.name))
+        return cls._fixture
+
+    @staticmethod
+    def compile_fixture(compiler, root):
         source = installer_text()
-        backup_sddl = string_constant(pascal_code(), "UpgradeBackupSddl")
+        pascal = pascal_code()
+        backup_sddl = string_constant(pascal, "UpgradeBackupSddl")
         declarations = re.search(r"  BackupArmed,.*?  MovedCount: Integer;", source, re.S)[0]
         code = source[source.index("function IsClearedDirectoryName("):
                       source.index("// The install folder must not be writable")]
-        loose_files = routine(pascal_code(), "IsRemovedByInstallDelete")
+        loose_files = routine(pascal, "IsRemovedByInstallDelete")
         # The DACL comparison sits next to DaclOf, before the code taken below (RV-T7).
-        reparse = ";\n".join(routine(pascal_code(), name) for name in (
-            "IsReparsePoint", "IsMarkedRetiredBackup", "DaclWithoutAutoInheritFlags", "IsSameDacl"))
+        guards = ";\n".join(routine(pascal, name) for name in (
+            "IsReparsePoint", "IsMarkedRetiredBackup", "DaclWithoutAutoInheritFlags", "IsSameDacl",
+            "IsKnownTopLevelDirectory", "UpgradeBackupStopMessage", "RefuseUnknownTopLevelDirectories"))
         deletes = [line for line in installer_sections()["installdelete"] if "{group}" not in line]
         stage = root / "stage"
         (stage / "docs").mkdir(parents=True)
@@ -600,7 +525,9 @@ class IsolatedUpgradeTests(unittest.TestCase):
             '\n[INI]\nFilename: "{code:AfterFiles}"; Section: "test"; Key: "state"; String: "done"\n'
             "[CustomMessages]\nUpgradeMoveFailed=Cannot move %1\nUpgradeBackupRemaining=Backup at %1\n"
             "UpgradeBackupInUse=In use at %1\n"
-            "[Code]\nconst\n  ClearedDirectoryNames = '|qml|docs|';\n"
+            "InstallDirUnknownFolder=Unknown folder %1\n"
+            f"[Code]\nconst\n  ClearedDirectoryNames = '{string_constant(pascal, 'ClearedDirectoryNames')}';\n"
+            f"  NoteImagesDirName = '{string_constant(pascal, 'NoteImagesDirName')}';\n"
             f"  UpgradeBackupName = '.mr-upgrade-previous';\n  UpgradeBackupSddl = '{backup_sddl}';\n"
             f"  UpgradeRetiredMarker = '{string_constant(pascal_code(), 'UpgradeRetiredMarker')}';\n"
             "  MoveFileDelayUntilReboot = 4;\nvar\n"
@@ -609,7 +536,7 @@ class IsolatedUpgradeTests(unittest.TestCase):
             "function DaclOf(const Path: String): String;\n"
             f"begin Result := '{backup_sddl.replace('D:PAI(', 'D:P(', 1)}'; end;\n"
             "function IsRegisteredInstallDir(const Dir: String): Boolean;\nbegin Result := True; end;\n"
-            + reparse + ";\n" + loose_files + ";\n" + code +
+            + guards + ";\n" + loose_files + ";\n" + code +
             "function AfterFiles(Param: String): String;\nbegin\n"
             "  if FileExists(ExpandConstant('{app}\\fail-after-copy')) then RaiseException('fixture post-copy stop');\n"
             "  Result := ExpandConstant('{app}\\fixture.ini');\nend;\n"
@@ -617,6 +544,7 @@ class IsolatedUpgradeTests(unittest.TestCase):
             "begin\n"
             "  if CurStep = ssInstall then begin\n"
             "    Failure := RemoveLeftoverUpgradeBackup(ExpandConstant('{app}'));\n"
+            "    if Failure = '' then Failure := RefuseUnknownTopLevelDirectories(ExpandConstant('{app}'));\n"
             "    if Failure <> '' then RaiseException(Failure);\n  end;\n"
             "  if CurStep = ssPostInstall then UpgradeCommitted := True;\nend;\n",
             encoding="utf-8-sig")
@@ -631,7 +559,13 @@ class IsolatedUpgradeTests(unittest.TestCase):
     def test_file_to_directory_upgrade_rolls_back_and_unrelated_long_names_survive(self):
         with tempfile.TemporaryDirectory(prefix="mr-inno-rollback-") as directory:
             root = Path(directory)
-            fixture = self.compile_fixture(root)
+            fixture = self.upgrade_fixture()
+            unknown = root / "unknown"
+            (unknown / "foreign").mkdir(parents=True)
+            rejected = self.run_setup(fixture, unknown, root / "unknown.log")
+            self.assertNotEqual(0, rejected.returncode)
+            self.assertIn("Unknown folder", (root / "unknown.log").read_text(encoding="utf-8-sig"))
+            self.assertTrue((unknown / "foreign").is_dir())
             for failed in (True, False):
                 with self.subTest(failed=failed):
                     app = root / ("failure" if failed else "success")
@@ -640,6 +574,10 @@ class IsolatedUpgradeTests(unittest.TestCase):
                     # short name on NTFS, but the file belongs to neither installation.
                     old = {"docs": b"old docs file", "qml/old.txt": b"retired qml",
                            "desktop.exe": b"old executable", "local-notes.dll-backup": b"user file"}
+                    # A beta.1 capture may leave a protected copy behind. Rollback must restore it,
+                    # while a successful install must clear the runtime folder with the old payload.
+                    (app / "oodle-elevated").mkdir()
+                    old["oodle-elevated/previous.exe"] = b"old copy"
                     if failed:
                         old["fail-after-copy"] = b""
                     for name, contents in old.items():
@@ -656,6 +594,7 @@ class IsolatedUpgradeTests(unittest.TestCase):
                         self.assertEqual(0, result.returncode)
                         self.assertEqual(b"new docs", (app / "docs" / "new.txt").read_bytes())
                         self.assertFalse((app / "qml").exists())
+                        self.assertFalse((app / "oodle-elevated").exists())
                         self.assertEqual(b"user file", (app / "local-notes.dll-backup").read_bytes())
                     self.assertFalse((app / ".mr-upgrade-previous").exists())
 
@@ -665,7 +604,7 @@ class IsolatedUpgradeTests(unittest.TestCase):
         # the link back. Neither step may delete, move or list anything behind the link.
         with tempfile.TemporaryDirectory(prefix="mr-inno-link-") as directory:
             root = Path(directory)
-            fixture = self.compile_fixture(root)
+            fixture = self.upgrade_fixture()
             for failed in (True, False):
                 with self.subTest(failed=failed):
                     outside = root / ("outside-failure" if failed else "outside-success")
@@ -735,7 +674,7 @@ class IsolatedUpgradeTests(unittest.TestCase):
             if not rename_only:
                 self.skipTest("a mapped image here is not rename-only, as a loaded DLL is")
 
-            fixture = self.compile_fixture(root)
+            fixture = self.upgrade_fixture()
             app = root / "retire"
             (app / "qml").mkdir(parents=True)
             (app / "qml" / "old.txt").write_bytes(b"retired qml")
@@ -780,7 +719,7 @@ class IsolatedUpgradeTests(unittest.TestCase):
         # back through GetNamedSecurityInfoW. Windows keeps the protected flag and the entries but not AI,
         # so comparing the SDDL strings never recognised a retired backup. Only the uninstall entry is
         # stubbed (IsRegisteredInstallDir), because an unelevated test cannot write it under HKLM.
-        compiler = self.find_compiler()
+        compiler = find_compiler()
         code = pascal_code()
         externals = re.search(r"function ConvertStringSecurityDescriptorToSecurityDescriptorW\(.*?"
                               r"external 'lstrcpynW@kernel32\.dll stdcall setuponly';", code, re.S)[0]
@@ -838,11 +777,10 @@ class IsolatedUpgradeTests(unittest.TestCase):
 
     def test_a_backup_without_the_retirement_marker_is_never_deleted(self):
         # A backup a failed restore left (no marker) holds the user's previous version: the next
-        # Setup must not delete it. The real installer stops with UpgradeBackupRemaining before
-        # this (RefuseUnknownTopLevelDirectories); here the staging step refuses to reuse it.
+        # Setup must not delete it. RefuseUnknownTopLevelDirectories stops before staging.
         with tempfile.TemporaryDirectory(prefix="mr-inno-kept-") as directory:
             root = Path(directory)
-            fixture = self.compile_fixture(root)
+            fixture = self.upgrade_fixture()
             app = root / "kept"
             backup = app / ".mr-upgrade-previous"
             (backup / "qml").mkdir(parents=True)

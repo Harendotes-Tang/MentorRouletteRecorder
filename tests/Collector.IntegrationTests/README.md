@@ -6,6 +6,11 @@
 每个测试用例使用各自的临时数据库与管道名，因此可并行执行，
 且不会触及开发机上真实的 `%LOCALAPPDATA%\MentorRecorder\mentor_recorder.db`。
 
+请从普通权限的终端运行。在以管理员身份打开的终端里，启动 Collector 进程的测试会被拒绝：以管理员身份运行的
+Collector 只接受本账户默认的数据目录，而测试使用临时目录（[`../../docs/privacy-boundary.md`](../../docs/privacy-boundary.md) §4.4），
+进程以退出码 3 结束。`scripts/test.ps1`（`scripts/verify.ps1` 经由它运行测试）在提升权限的终端中会先打印警告，测试照常运行。
+单元测试中在本进程内调用 `Program.Main` 的用例同理。
+
 ## 覆盖内容
 
 `PipeServerTests` —— 端到端的 IPC 协议：

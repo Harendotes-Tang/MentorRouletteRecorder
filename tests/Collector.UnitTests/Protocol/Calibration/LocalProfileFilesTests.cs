@@ -93,4 +93,39 @@ public sealed class LocalProfileFilesTests : IDisposable
         Assert.False(LocalProfileFiles.Retire(_root, Region.Cn, "   "));
         Assert.False(LocalProfileFiles.Retire("   ", Region.Cn, Build));
     }
+
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, a profile is retired and put back in the data directory as
+    /// before, but nothing is renamed through a junction an ordinary program put where the region folder is.
+    /// </summary>
+    [Fact]
+    public void ElevatedNothingIsRetiredOrRestoredThroughAJunctionedRegionFolder()
+    {
+        using var root = new PinnedDataRoot("LocalProfileFiles");
+        var plain = root.Combine("protocol-profiles");
+        var path = LocalProfileFiles.PathFor(plain, Region.Cn, Build);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "{}");
+        Assert.True(LocalProfileFiles.Retire(plain, Region.Cn, Build, LocalProfileFiles.RetiredByRequestSuffix));
+        Assert.True(LocalProfileFiles.Restore(plain, Region.Cn, Build));
+        Assert.True(File.Exists(path));
+
+        var kept = LocalProfileFiles.PathFor(root.Protected, Region.Cn, Build);
+        Directory.CreateDirectory(Path.GetDirectoryName(kept)!);
+        File.WriteAllText(kept, "{}");
+        File.WriteAllText(kept + LocalProfileFiles.RetiredByRequestSuffix, "{\"older\":true}");
+        var before = root.ProtectedContents();
+        var linked = root.Combine("linked");
+        Directory.CreateDirectory(linked);
+        Junction.Create(Path.Combine(linked, "cn"), Path.GetDirectoryName(kept)!);
+
+        Assert.False(LocalProfileFiles.Retire(linked, Region.Cn, Build));
+        Assert.Equal(before, root.ProtectedContents());
+
+        // Nothing in the way of a restore now, but the restore still does not happen there.
+        File.Delete(kept);
+        before = root.ProtectedContents();
+        Assert.False(LocalProfileFiles.Restore(linked, Region.Cn, Build));
+        Assert.Equal(before, root.ProtectedContents());
+    }
 }

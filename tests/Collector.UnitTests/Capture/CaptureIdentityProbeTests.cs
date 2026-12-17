@@ -468,6 +468,26 @@ public sealed class CaptureIdentityProbeTests
         Assert.Equal(new[] { DatabasePathsKeyName }, Directory.GetFiles(directory.Path).Select(file => Path.GetFileName(file)!));
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, the key in the data directory is read only as a plain file of one
+    /// name: a second name of a file kept elsewhere - here the same user's key - is refused, not read, and stays.
+    /// </summary>
+    [Fact]
+    public void Key_Elevated_IsNeverReadThroughASecondName()
+    {
+        using var root = new PinnedDataRoot("Identity");
+        var kept = Path.Combine(root.Protected, DatabasePathsKeyName);
+        IdentityProbeKey.LoadOrCreate(kept);
+        var before = root.ProtectedContents();
+        var path = root.Combine(DatabasePathsKeyName);
+        HardLink.Create(path, kept);
+
+        Assert.Throws<Storage.UnsafeDataPathException>(() => IdentityProbeKey.LoadOrCreate(path));
+
+        Assert.True(File.Exists(path));
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
     [Fact]
     public async Task TraceRun_WithTheFlag_CreatesTheKeyAndWritesIdentityLines()
     {

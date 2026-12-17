@@ -296,8 +296,8 @@ public sealed class CatalogSharedPrecedenceTests : IDisposable
             .Select(i => Write(Shared, $"cn.s{i}.shared", $"2099.12.0{i + 1}.0000.0000", generatedAt: baseline.AddDays(10 + i)))
             .ToArray();
 
-        var deletedLocal = ProfileCatalog.PruneLocalProfiles(Local, keepPerRegion: 3, elevated: false);
-        var deletedShared = ProfileCatalog.PruneLocalProfiles(Shared, keepPerRegion: 3, elevated: false);
+        var deletedLocal = ProfileCatalog.PruneLocalProfiles(Local, keepPerRegion: 3);
+        var deletedShared = ProfileCatalog.PruneLocalProfiles(Shared, keepPerRegion: 3);
 
         Assert.Equal(new[] { locals[0] }, deletedLocal);
         Assert.Equal(new[] { shared[0] }, deletedShared);
@@ -324,7 +324,7 @@ public sealed class CatalogSharedPrecedenceTests : IDisposable
             File.WriteAllText(copy, "{}");
         }
 
-        var deleted = ProfileCatalog.PruneLocalProfiles(Shared, keepPerRegion: 3, elevated: false);
+        var deleted = ProfileCatalog.PruneLocalProfiles(Shared, keepPerRegion: 3);
 
         Assert.Contains(shared[0], deleted);
         Assert.False(File.Exists(prunedCopy));

@@ -58,6 +58,13 @@ const QString &kAttemptEvidence()
     return value;
 }
 
+inline void initOverlayEvidenceSuite()
+{
+    QVERIFY(QDir().mkpath(QString::fromUtf8(MR_SOURCE_DIR) + kEvidence()));
+    QVERIFY(QDir().mkpath(QString::fromUtf8(MR_SOURCE_DIR) + kAttemptEvidence()));
+    registerSceneQmlTypes();
+}
+
 using mrtest::qmlList;
 
 // Hold only dashboard reads explicitly armed after startup, so the actual

@@ -2285,6 +2285,14 @@ public static partial class CollectorTexts
     public static UserText StartupDbOpenIo(string path) =>
         new("startup.db_open_io", "无法打开数据库，本软件无法启动。读写该文件时出错。请先把数据库文件复制一份保存到别处，再排查问题。数据库文件：{path}", UserTextArg.Text("path", path));
 
+    /// <summary><c>startup.elevated_data_dir_elsewhere</c>: 以管理员身份运行时，采集服务只使用默认位置的数据文件夹，而这次指定的位置不是它，本软件无法启动。请以普通权限运行本软件；如需以管理员身份运行，请取消对数据文件夹位置的更改（例如环境变量 MR_DATA_DIR）。位置：{path}</summary>
+    public static UserText StartupElevatedDataDirElsewhere(string path) =>
+        new("startup.elevated_data_dir_elsewhere", "以管理员身份运行时，采集服务只使用默认位置的数据文件夹，而这次指定的位置不是它，本软件无法启动。请以普通权限运行本软件；如需以管理员身份运行，请取消对数据文件夹位置的更改（例如环境变量 MR_DATA_DIR）。位置：{path}", UserTextArg.Text("path", path));
+
+    /// <summary><c>startup.elevated_data_dir_unsafe</c>: 以管理员身份运行时，数据文件夹及其中的文件必须是普通的文件夹和文件，而这里是链接（例如 junction 或符号链接）、有多个名称的硬链接，或属于其他账户，本软件无法启动。请以普通权限运行本软件，或移除该链接后重试。位置：{path}</summary>
+    public static UserText StartupElevatedDataDirUnsafe(string path) =>
+        new("startup.elevated_data_dir_unsafe", "以管理员身份运行时，数据文件夹及其中的文件必须是普通的文件夹和文件，而这里是链接（例如 junction 或符号链接）、有多个名称的硬链接，或属于其他账户，本软件无法启动。请以普通权限运行本软件，或移除该链接后重试。位置：{path}", UserTextArg.Text("path", path));
+
     /// <summary><c>startup.lock_failed</c>: 无法建立 Collector 单实例锁，详情见本机日志。</summary>
     public static UserText StartupLockFailed() =>
         new("startup.lock_failed", "无法建立 Collector 单实例锁，详情见本机日志。");

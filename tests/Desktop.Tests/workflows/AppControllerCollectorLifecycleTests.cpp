@@ -209,12 +209,34 @@ void AppControllerCollectorLifecycleTests::appController_takesAVacatedLeaseOnThe
 #endif
 }
 
+namespace {
+
+// Construct before the status request. Backdating from the end of a slow
+// refresh could put this event *after* the answer it must not replace.
+QVariantMap earlierCaptureEvent()
+{
+    QVariantMap stale = liveEvent(QStringLiteral("CaptureStatusChanged"),
+                                  QStringLiteral("collector_status"));
+    stale.insert(QStringLiteral("emitted_at_utc"),
+                 QDateTime::currentDateTimeUtc().addMSecs(-1).toString(Qt::ISODateWithMs));
+    // Every capture snapshot says whether the game runs: one without it is
+    // "unknown" and never adopted, which would prove nothing here.
+    stale.insert(QStringLiteral("capture"),
+                 QVariantMap{{QStringLiteral("state"), QStringLiteral("STOPPED")},
+                             {QStringLiteral("ffxiv_running"), true},
+                             {QStringLiteral("ffxiv_process_id"), 100}});
+    return stale;
+}
+
+} // namespace
+
 /// A capture status the Collector published while it was still working on a
 /// request - in the middle of a switch to another game client, say - can reach
 /// the pipe after the answer to that request. It must not replace the newer
 /// answer the shell already holds (DT-1 hand-off); it still triggers a re-read.
 void AppControllerCollectorLifecycleTests::appController_keepsANewerCaptureAnswerOverAnOlderStatusEvent()
 {
+    const auto stale = earlierCaptureEvent();
     mr::AppSettings settings;
     EventOnlyBackend backend;
     backend.status = QJsonObject{{QStringLiteral("capture"),
@@ -225,16 +247,6 @@ void AppControllerCollectorLifecycleTests::appController_keepsANewerCaptureAnswe
     QTRY_COMPARE_WITH_TIMEOUT(
         controller.captureStatus().value(QStringLiteral("ffxiv_process_id")).toInt(), 200, 3000);
 
-    QVariantMap stale = liveEvent(QStringLiteral("CaptureStatusChanged"),
-                                  QStringLiteral("collector_status"));
-    stale.insert(QStringLiteral("emitted_at_utc"),
-                 QDateTime::currentDateTimeUtc().addSecs(-5).toString(Qt::ISODateWithMs));
-    // Every capture snapshot says whether the game runs: one without it is
-    // "unknown" and never adopted, which would prove nothing here.
-    stale.insert(QStringLiteral("capture"),
-                 QVariantMap{{QStringLiteral("state"), QStringLiteral("STOPPED")},
-                             {QStringLiteral("ffxiv_running"), true},
-                             {QStringLiteral("ffxiv_process_id"), 100}});
     backend.resetCounts();
     backend.emitEvent(stale);
     QCOMPARE(controller.captureStatus().value(QStringLiteral("ffxiv_process_id")).toInt(), 200);
@@ -263,6 +275,7 @@ void AppControllerCollectorLifecycleTests::appController_keepsANewerCaptureAnswe
 /// still forgets all three.
 void AppControllerCollectorLifecycleTests::appController_keepsTheCaptureWhenOneStatusReadFailsOnALivePipe()
 {
+    const auto stale = earlierCaptureEvent();
     mr::AppSettings settings;
     EventOnlyBackend backend;
     backend.status = QJsonObject{{QStringLiteral("database_path"), fixtureDatabasePath()},
@@ -292,14 +305,6 @@ void AppControllerCollectorLifecycleTests::appController_keepsTheCaptureWhenOneS
              QStringLiteral("NPCAP_ADMIN_ONLY"));
     QCOMPARE(controller.gameInfo().value(QStringLiteral("instance_count")).toInt(), 1);
 
-    QVariantMap stale = liveEvent(QStringLiteral("CaptureStatusChanged"),
-                                  QStringLiteral("collector_status"));
-    stale.insert(QStringLiteral("emitted_at_utc"),
-                 QDateTime::currentDateTimeUtc().addSecs(-5).toString(Qt::ISODateWithMs));
-    stale.insert(QStringLiteral("capture"),
-                 QVariantMap{{QStringLiteral("state"), QStringLiteral("STOPPED")},
-                             {QStringLiteral("ffxiv_running"), true},
-                             {QStringLiteral("ffxiv_process_id"), 100}});
     backend.emitEvent(stale);
     QCOMPARE(controller.captureStatus().value(QStringLiteral("ffxiv_process_id")).toInt(), 200);
 

@@ -87,7 +87,10 @@ public static class DecodedReplayRunner
     /// Profile to parse with. When null, the synthetic profile named by the fixture is
     /// looked up in the installed <c>protocol-profiles</c> directory.
     /// </param>
-    /// <param name="databasePath">Database to write to; a hash-named temp file when null.</param>
+    /// <param name="databasePath">
+    /// Database to write to; a hash-named temp file when null, which an elevated run refuses
+    /// (<see cref="FixtureReplayRunner.TemporaryDatabasePath"/>).
+    /// </param>
     public static DecodedReplayResult Run(
         string fixturePath, string? profilePath = null, string? databasePath = null)
     {
@@ -104,9 +107,8 @@ public static class DecodedReplayRunner
         // new build with an old structure is exactly the failure this project refuses to have.
         var effectiveProfile = buildMatched ? profile : null;
 
-        databasePath ??= Path.Combine(
-            Path.GetTempPath(), "MentorRecorder", "replay-decoded",
-            effectiveProfile?.ProfileSha256 ?? "unmatched", fixture.Sha256 + ".db");
+        databasePath ??= FixtureReplayRunner.TemporaryDatabasePath(
+            "replay-decoded", effectiveProfile?.ProfileSha256 ?? "unmatched", fixture.Sha256 + ".db");
 
         var clock = new FixtureReplayRunner.ReplayClock(fixture.StartedAtUtc);
         using var database = SqliteDatabase.Open(databasePath, clock);

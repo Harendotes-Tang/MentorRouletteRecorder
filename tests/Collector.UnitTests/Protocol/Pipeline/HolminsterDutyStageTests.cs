@@ -290,6 +290,39 @@ public sealed class HolminsterDutyStageTests
         Assert.Empty(Directory.GetFiles(folder));
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, stage bindings are saved, read and forgotten in the data
+    /// directory as before; through a junction an ordinary program put where their folder is, nothing is read, written
+    /// or deleted, each refusal is reported, and what the junction points to stays as it was.
+    /// </summary>
+    [Fact]
+    public void ElevatedStageBindingsAreKeptInPlaceButNeverThroughAJunctionedFolder()
+    {
+        const string build = "2026.12.01.0000.0000";
+        var carriers = new Dictionary<ushort, ushort> { [HolminsterDutyStage.Opcode] = 0x1234 };
+        using var root = new PinnedDataRoot("DutyStageCalibration");
+        new DutyStageCalibrationStore(root.Combine("mentor_recorder.db")).Save(build, DutyStageRecipe.Holminster, carriers);
+        var plain = new DutyStageCalibrationStore(root.Combine("mentor_recorder.db"));
+        Assert.Equal(carriers, plain.Load(build, DutyStageRecipe.Holminster));
+        Assert.Null(plain.Forget());
+        Assert.Empty(Directory.GetFiles(root.Combine("duty-stage-calibration")));
+
+        new DutyStageCalibrationStore(Path.Combine(root.Protected, "mentor_recorder.db")).Save(build, DutyStageRecipe.Holminster, carriers);
+        var before = root.ProtectedContents();
+        var linked = Directory.CreateDirectory(root.Combine("linked")).FullName;
+        Junction.Create(Path.Combine(linked, "duty-stage-calibration"), Path.Combine(root.Protected, "duty-stage-calibration"));
+        var faults = new List<string>();
+        var store = new DutyStageCalibrationStore(Path.Combine(linked, "mentor_recorder.db"), (name, _) => faults.Add(name));
+
+        Assert.Null(store.Load(build, DutyStageRecipe.Holminster));
+        store.Save("2026.12.02.0000.0000", DutyStageRecipe.Holminster, carriers);
+        Assert.IsAssignableFrom<IOException>(store.Forget());
+
+        Assert.Equal(new[] { "duty_stage_calibration_load_failed", "duty_stage_calibration_save_failed",
+            "duty_stage_calibration_forget_failed" }, faults);
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
     [Fact]
     public void AnUnreadableStageBindingIsReportedButAMissingOneIsNot()
     {

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Events;
 using MentorRecorder.Collector.Protocol.Profiles;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Protocol.Calibration;
 
@@ -123,7 +124,7 @@ public static class LocalProfileWriter
             throw new InvalidOperationException("the calibrated profile was refused before writing: " + reasons);
         }
 
-        Directory.CreateDirectory(directory);
+        DataRootFile.CreateDirectory(directory);
         var temporary = Path.Combine(directory, profileId + ".tmp-" + Guid.NewGuid().ToString("N"));
         try
         {

@@ -5,8 +5,7 @@
 compromised or breaking release ran in CI with the checkout's token and could flip the required
 "Markdown lint" check. A version written as ``name@X.Y.Z`` changes only in a reviewed commit.
 
-The same class pins one more setting that must not drift between CI and a local run: CTest runs one
-test at a time (audit 2026-12-06, M-4).
+CI and local CTest runs share the same bounded scheduler and exclusive test policy.
 """
 
 from __future__ import annotations
@@ -55,14 +54,24 @@ class WorkflowPinTests(unittest.TestCase):
                     self.assertRegex(package, EXACT)
         self.assertGreater(found, 0, "the markdownlint step no longer runs through npx; update this test")
 
-    def test_ctest_runs_one_test_at_a_time_in_ci_as_it_does_locally(self):
-        # M-4 (audit 2026-12-06): CI set CTEST_PARALLEL_LEVEL to 3 while every local and packaging run
-        # was serial; the Desktop suites share one data directory and several assert timing. test.ps1
-        # pins --parallel 1, which the variable cannot override, and no workflow sets it.
-        test_script = (REPO / "scripts" / "test.ps1").read_text(encoding="utf-8-sig")
-        call = test_script[test_script.index("$ctestOutput = & $CTestExe"):]
-        call = call[:call.index("2>&1")]
-        self.assertRegex(call, r"--parallel 1\b")
+    def test_ctest_has_a_shared_cap_and_exclusive_defaults(self):
+        script = (REPO / "scripts" / "test.ps1").read_text(encoding="utf-8-sig")
+        call = script[script.index("$ctestOutput = & $CTestExe"):]
+        self.assertIn("--parallel $desktopJobs", call[:call.index("2>&1")])
+        self.assertIn("$desktopJobs = [Math]::Min(4, [Environment]::ProcessorCount)", script)
+        self.assertIn("MR_TEST_SERIAL", script)
+        cmake = (REPO / "tests/Desktop.Tests/CMakeLists.txt").read_text(encoding="utf-8-sig")
+        self.assertIn("MR_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/data/${mr_test}", cmake)
+        self.assertIn("MR_TEST_SETTINGS_SCOPE=ctest-${mr_test}", cmake)
+        self.assertIn("set_tests_properties(${MR_ALL_DESKTOP_TESTS} PROPERTIES RUN_SERIAL TRUE)", cmake)
+        isolated = cmake.split("set(MR_ISOLATED_SUITES", 1)[1].split(")", 1)[0].split()
+        for name in ("IpcIntegration", "IpcClient", "CollectorLease", "Lifecycle", "Motion",
+                     "NavigationTraditionalDpi", "RecordingWarningWindow", "RecoveryUi",
+                     "HistoryColumns", "OverlayRunRows", "DisplayTimeZone", "DutyCommunityLibrary",
+                     "DutyCommunitySubmission", "EvidenceCandidateRound"):
+            self.assertNotIn(name, isolated)
+        self.assertIn("RUN_SERIAL FALSE LABELS mr-isolated", cmake)
+        self.assertIn("${MR_NATIVE_DESKTOP_TESTS} PROPERTIES RUN_SERIAL TRUE", cmake)
         for workflow in sorted(WORKFLOWS.glob("*.yml")):
             with self.subTest(workflow=workflow.name):
                 self.assertNotIn("CTEST_PARALLEL_LEVEL:", workflow.read_text(encoding="utf-8"))

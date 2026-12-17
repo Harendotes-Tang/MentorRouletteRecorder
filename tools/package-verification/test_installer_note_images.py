@@ -20,12 +20,12 @@ import subprocess
 import tempfile
 import unittest
 
-# The folders packages shipped directly in {app}, recorded from the packages under artifacts/.
-from test_installer_directories import FOLDERS_EARLIER_PACKAGES_SHIPPED
+from installer_fixture import (
+    FOLDERS_EARLIER_PACKAGES_SHIPPED, installer_sections, installer_text, matching_end, pascal_code, routine,
+)
 
 
 REPO = Path(__file__).resolve().parents[2]
-INSTALLER = REPO / "installer/MentorRecorder.iss"
 DESKTOP_CMAKE = REPO / "src/Desktop/CMakeLists.txt"
 IMAGE_DIRECTORY = r"{app}\note-images"
 
@@ -40,57 +40,9 @@ FULL_CONTROL, MODIFY, READ_EXECUTE = 0x1F01FF, 0x1301BF, 0x1200A9
 SDDL_FILE_RIGHTS = {"FA": FULL_CONTROL}
 
 
-def installer_text():
-    return INSTALLER.read_text(encoding="utf-8-sig")
-
-
-def installer_sections():
-    sections = {}
-    current = ""
-    for raw_line in installer_text().splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith(";"):
-            continue
-        if re.fullmatch(r"\[\w+\]", line):
-            current = line[1:-1].lower()
-        else:
-            sections.setdefault(current, []).append(line)
-    return sections
-
-
 def entry_fields(line):
     return {key.lower(): value.strip().strip('"').lower()
             for key, value in re.findall(r"(\w+):\s*(\"[^\"]*\"|[^;]+)", line)}
-
-
-def pascal_code():
-    """The [Code] section with Pascal comments removed and string literals kept."""
-    text = installer_text()
-    code = text[text.index("\n[Code]") + len("\n[Code]"):]
-    out, i = [], 0
-    while i < len(code):
-        if code[i] == "'":
-            end = i + 1
-            while end < len(code):
-                if code[end] == "'" and code[end + 1:end + 2] == "'":
-                    end += 2
-                elif code[end] == "'":
-                    break
-                else:
-                    end += 1
-            out.append(code[i:end + 1])
-            i = end + 1
-        elif code.startswith("//", i):
-            i = code.find("\n", i)
-            i = len(code) if i < 0 else i
-        elif code[i] == "{":
-            i = code.index("}", i) + 1
-        elif code.startswith("(*", i):
-            i = code.index("*)", i) + 2
-        else:
-            out.append(code[i])
-            i += 1
-    return "".join(out)
 
 
 def pascal_constants(code):
@@ -210,27 +162,6 @@ def staged_packages():
     """Unpacked packages under artifacts/ (absent on a clean checkout)."""
     return sorted(path for path in (REPO / "artifacts").glob("MentorRecorder-*-win-x64")
                   if path.is_dir())
-
-
-def matching_end(code, start):
-    """Index just past the `end` that closes the first begin/try/case at or after start."""
-    depth = 0
-    for match in re.finditer(r"(?i)\b(begin|try|case|end)\b|'(?:[^']|'')*'", code[start:]):
-        word = (match.group(1) or "").lower()
-        if word in ("begin", "try", "case"):
-            depth += 1
-        elif word == "end":
-            depth -= 1
-            if depth == 0:
-                return start + match.end()
-    raise AssertionError("unbalanced Pascal block")
-
-
-def routine(code, name):
-    header = re.search(rf"(?im)^(procedure|function)\s+{name}\b", code)
-    if not header:
-        raise AssertionError(f"[Code] has no routine {name}")
-    return code[header.start():matching_end(code, header.end())]
 
 
 def branch(code, condition):

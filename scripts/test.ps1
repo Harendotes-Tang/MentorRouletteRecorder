@@ -96,10 +96,12 @@ $ToolTestScript = Join-Path $PSScriptRoot 'run-python-tool-tests.ps1'
 # skipped binary is indistinguishable from a green one unless the counts are read.
 # The *Native_* entries (tests/Desktop.Tests/CMakeLists.txt, mr_desktop_native_test) run
 # on Qt's windows platform the functions that skip under offscreen (review R5 H1).
-$NoSkipCTests = @(
-    'MentorRecorderIpcIntegration'
+$ForegroundCTests = @(
     'MentorRecorderRecordingWarningWindowNative_nativeWarningKeepsTheOtherWindowForeground'
     'MentorRecorderRecoveryUiNative_automaticNativeWindowDoesNotStealForeground'
+)
+$NoSkipCTests = $ForegroundCTests + @(
+    'MentorRecorderIpcIntegration'
     'MentorRecorderStatisticsOverlayNative_nativeInputStylesAndTrayRecovery'
     'MentorRecorderOverlayCaptureNative_nativeWindowAffinity'
     'MentorRecorderRecordWorkspaceNative_theResultPopupKeepsToTheWorkArea'
@@ -218,6 +220,42 @@ $env:MR_DISABLE_UPDATE_CHECK = '1'
 # Duty-community kill switch (docs/privacy-boundary.md section 8.7), set and restored the same way.
 $previousDutyCommunity = $env:MR_DISABLE_DUTY_COMMUNITY
 $env:MR_DISABLE_DUTY_COMMUNITY = '1'
+
+# An elevated (split-token) terminal: an elevated Collector uses only this account's own default data folder and
+# refuses to start - exit code 3 - with any other (docs/privacy-boundary.md section 4.4). The test run points
+# MR_DATA_DIR, --db and --log-dir at scratch folders, so every Collector the tests start would be refused. Warned,
+# not failed: the failures that follow are real, and the warning names their cause.
+function Test-SplitTokenElevated {
+    try {
+        if (-not ('MentorRecorderTests.TokenElevation' -as [type])) {
+            Add-Type -Namespace MentorRecorderTests -Name TokenElevation -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
+public static extern bool GetTokenInformation(System.IntPtr token, int informationClass, out int information, int length, out int returned);
+'@
+        }
+        $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+        try {
+            $elevation = 0
+            $returned = 0
+            # TokenElevationType (18): 2 is TokenElevationTypeFull, the elevated half of a split token - the same
+            # question the Collector asks (WindowsNpcapEnvironment.SplitTokenElevated).
+            return [MentorRecorderTests.TokenElevation]::GetTokenInformation(
+                $identity.Token, 18, [ref]$elevation, 4, [ref]$returned) -and $elevation -eq 2
+        }
+        finally { $identity.Dispose() }
+    }
+    catch { return $false }
+}
+if (Test-SplitTokenElevated) {
+    Write-Host ''
+    Write-Host '警告 / WARNING: 当前终端以管理员身份（提升权限）运行。' -ForegroundColor Yellow
+    Write-Host '  提升权限的 Collector 只使用本账户默认位置的数据文件夹，测试指定的临时数据目录会被拒绝（退出码 3），' `
+        -ForegroundColor Yellow
+    Write-Host '  启动 Collector 的集成测试与 Qt 测试因此会失败。请在普通（未提升权限的）终端中运行测试。' -ForegroundColor Yellow
+    Write-Host '  An elevated Collector refuses every data folder but the account''s own (exit code 3); run the tests' `
+        -ForegroundColor Yellow
+    Write-Host '  from an ordinary, non-elevated terminal (docs/privacy-boundary.md section 4.4).' -ForegroundColor Yellow
+}
 
 # -------------------------------------------------------------- Python tools ------
 if ($Python) {
@@ -451,11 +489,37 @@ else {
         if (-not (Test-Path -LiteralPath $ResultsRoot)) {
             New-Item -ItemType Directory -Path $ResultsRoot -Force | Out-Null
         }
-        # One test at a time, whatever CTEST_PARALLEL_LEVEL says (an explicit --parallel wins over
-        # it): every Desktop suite shares one MR_DATA_DIR, and the timing assertions noted above fail
-        # under load. CI ran three at once while this script ran them serially (audit 2026-12-06, M-4).
+        # Check the generated plan, including stale -NoBuild trees. An unclassified entry
+        # without an exclusive reservation makes the entire run serial.
+        $planJson = & $CTestExe --test-dir $BuildDir -C $Configuration --show-only=json-v1
+        if ($LASTEXITCODE -ne 0) { throw '无法读取 CTest 测试清单。' }
+        $plan = ($planJson | ConvertFrom-Json).tests
+        if (!$plan.Count) { throw 'CTest 清单为空。' }
+        # A stale -NoBuild tree may still invoke the two foreground suites directly.
+        $guard = Join-Path $RepoRoot 'tests/Desktop.Tests/support/run_foreground_test.cmake'
+        foreach ($name in $ForegroundCTests) {
+            $entry = @($plan | Where-Object name -eq $name)
+            if ($entry.Count -ne 1 -or $entry[0].command.Count -lt 3 -or
+                $entry[0].command[-2] -cne '-P' -or [IO.Path]::GetFullPath($entry[0].command[-1]) -ne $guard -or
+                !($entry[0].properties | Where-Object { $_.name -eq 'RUN_SERIAL' -and $_.value })) {
+                throw "前台测试未完成，旧 CTest 清单缺少独立测试机保护，请重新构建后验证。$name"
+            }
+        }
+        $desktopJobs = [Math]::Min(4, [Environment]::ProcessorCount)
+        if ($env:MR_TEST_SERIAL -eq '1') { $desktopJobs = 1 }
+        foreach ($entry in $plan) {
+            $properties = @{}
+            foreach ($property in $entry.properties) { $properties[$property.name] = $property.value }
+            if ($properties['RUN_SERIAL']) { continue }
+            if ('mr-isolated' -notin $properties['LABELS'] -or $entry.name -in $NoSkipCTests -or
+                $properties['ENVIRONMENT_MODIFICATION'] -contains 'QT_QPA_PLATFORM=set:windows') {
+                $desktopJobs = 1
+                break
+            }
+        }
+        Write-Host "  CTest 并发上限 $desktopJobs，独占测试由 RUN_SERIAL 调度。"
         $ctestOutput = & $CTestExe --test-dir $BuildDir --output-on-failure `
-            --output-junit $ctestJUnit -C $Configuration --parallel 1 2>&1
+            --output-junit $ctestJUnit -C $Configuration --parallel $desktopJobs 2>&1
         $ctestExit = $LASTEXITCODE
         $ctestOutput | ForEach-Object { Write-Host $_ }
 
@@ -498,6 +562,10 @@ else {
         else {
             [xml]$junit = Get-Content -LiteralPath $ctestJUnit -Raw -Encoding UTF8
             $cases = @($junit.testsuite.testcase)
+            if (!$cases.Count -or (Compare-Object $plan.name $cases.name -CaseSensitive)) {
+                Write-Host 'CTest 注册清单和 JUnit 实际用例不一致。' -ForegroundColor Red
+                $code = 1
+            }
 
             foreach ($name in $NoSkipCTests) {
                 $case = $cases | Where-Object { $_.name -eq $name } | Select-Object -First 1
@@ -507,6 +575,12 @@ else {
                     Write-Host '  它不存在与它被跳过是同一种结果：它要验证的通路（桌面端↔真实 Collector' `
                         -ForegroundColor Red
                     Write-Host '  的集成，或真实窗口下的行为）没有被验证过。' -ForegroundColor Red
+                    $code = 1
+                    continue
+                }
+
+                if ($name -in $ForegroundCTests -and [string]$case.'system-out' -match 'FOREGROUND_TEST_INCOMPLETE') {
+                    Write-Host "  未完成 $name，未取得匹配的独立 Windows 测试机结果。本机未启动此测试窗口。" -ForegroundColor Red
                     $code = 1
                     continue
                 }

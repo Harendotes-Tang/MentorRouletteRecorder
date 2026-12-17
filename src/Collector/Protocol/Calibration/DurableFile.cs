@@ -1,4 +1,5 @@
 using System.Text;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Protocol.Calibration;
 
@@ -6,7 +7,9 @@ namespace MentorRecorder.Collector.Protocol.Calibration;
 /// Writes the temporary file a caller is about to rename over the file it replaces. NTFS journals the rename, not the
 /// data, so the bytes go to the disk before the rename: a power cut after it must not leave an empty file where the
 /// previous one was (what <see cref="LocalProfileWriter"/> first did for a confirmed profile; review 2026-12-16 found the
-/// evidence, shared-profile and shared-calibration store writes renamed without it).
+/// evidence, shared-profile and shared-calibration store writes renamed without it). Created through
+/// <see cref="DataRootFile"/>, as every writer here renames and removes it: elevated, never through a link in the data
+/// directory (docs/privacy-boundary.md §4.4).
 /// </summary>
 internal static class DurableFile
 {
@@ -17,7 +20,7 @@ internal static class DurableFile
     /// <param name="bytes">The whole content.</param>
     internal static void WriteNew(string path, ReadOnlySpan<byte> bytes)
     {
-        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var stream = DataRootFile.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         stream.Write(bytes);
         stream.Flush(flushToDisk: true);
     }

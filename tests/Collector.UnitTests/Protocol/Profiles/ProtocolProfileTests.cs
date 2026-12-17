@@ -206,6 +206,42 @@ public sealed class ProtocolProfileTests : IDisposable
             entry.Report.Errors.Any(error => error.Code == "E_PROFILE_FIXTURE_UNREADABLE"));
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, a profile in the data directory - a file the user's ordinary
+    /// programs may write - names fixtures only inside it: one elsewhere is a fixture path refused, not a file the
+    /// Collector reads and hashes with administrator rights. A fixture beside it is verified as before, and the profile
+    /// itself is read only as a plain file of one name.
+    /// </summary>
+    [Fact]
+    public void Elevated_AProfileInTheDataDirectoryReadsFixturesOnlyThereAndIsNotReadThroughASecondName()
+    {
+        using var root = new PinnedDataRoot("Profiles");
+        var outside = Path.Combine(root.Protected, "referenced.json");
+        File.WriteAllText(outside, "{\"a\":1}");
+        var inside = root.Combine("referenced.json");
+        File.WriteAllText(inside, "{\"a\":1}");
+        var reaching = ProfileTestFiles.Valid();
+        reaching["fixtures"] = Fixtures(Path.Combine("..", "protected", "referenced.json"), Sha256Hex(outside));
+        var beside = ProfileTestFiles.Valid();
+        beside["fixtures"] = Fixtures("referenced.json", Sha256Hex(inside));
+
+        var refused = ProfileLoader.Validate(ProfileTestFiles.Write(root.Path, "test-fixoutside", reaching));
+        var verified = ProfileLoader.Validate(ProfileTestFiles.Write(root.Path, "test-fixinside", beside));
+
+        Assert.False(refused.Ok);
+        Assert.False(refused.FixtureVerified);
+        Assert.Contains(refused.Errors, error => error.Code == "E_PROFILE_FIXTURE_PATH");
+        Assert.True(verified.Ok, string.Join("; ", verified.Errors.Select(error => error.Message)));
+        Assert.True(verified.FixtureVerified);
+
+        var kept = ProfileTestFiles.Write(root.Protected, "test-kept", ProfileTestFiles.Valid());
+        var linked = root.Combine(Path.GetFileName(kept));
+        HardLink.Create(linked, kept);
+        var unread = ProfileLoader.Validate(linked);
+        Assert.Null(unread.Profile);
+        Assert.Contains(unread.Errors, error => error.Code == "E_PROFILE_UNREADABLE");
+    }
+
     [Fact]
     public void ProfileReferencingAMissingFixture_LoadsButIsNotVerified()
     {

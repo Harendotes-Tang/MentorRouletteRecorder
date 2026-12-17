@@ -1,5 +1,6 @@
 using System.Globalization;
 using MentorRecorder.Collector.Capture;
+using MentorRecorder.Collector.Diagnostics;
 using static MentorRecorder.Collector.UnitTests.CaptureValidationTestKit;
 
 namespace MentorRecorder.Collector.UnitTests;
@@ -81,12 +82,61 @@ public sealed class TraceRetentionTests
         }
     }
 
-    private static string Session(CaptureValidationController controller, DateTimeOffset written)
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, the sweep deletes plain session folders as before, but nothing
+    /// through a junction: neither inside a session folder that is one nor through a <c>traces</c> folder that is one,
+    /// and a session saved through such a <c>traces</c> fails instead of writing there. A session the sweep has to leave
+    /// is said once in the local log (review 2026-12-16, CR S3), not at every sweep.
+    /// </summary>
+    [Fact]
+    public void ElevatedNeitherTheSweepNorASessionReachesThroughAJunction()
     {
-        var name = written.UtcDateTime.ToString("yyyyMMdd'T'HHmmssfff", CultureInfo.InvariantCulture) + "-" +
-            Guid.NewGuid().ToString("D");
-        return Directory.CreateDirectory(Path.Combine(controller.TraceDirectory, name)).FullName;
+        using var root = new PinnedDataRoot("TraceRetention");
+        var aged = Now.AddDays(-8);
+        var protectedSession = Directory.CreateDirectory(Path.Combine(root.Protected, SessionName(aged))).FullName;
+        File.WriteAllText(Path.Combine(protectedSession, "trace.jsonl"), "not the sweep's");
+        var before = root.ProtectedContents();
+
+        using var logs = new TempDirectory("TraceRetentionLog");
+        using var logger = new RotatingFileLogger(logs.Path, new TestClock(Now));
+        var services = Services(new TestClock(Now));
+        using (var plain = new CaptureValidationController(root.Combine("mentor_recorder.db"), new(),
+                   services with { Trace = services.Trace with { Logger = logger } }))
+        {
+            var deleted = Session(plain, aged);
+            File.WriteAllText(Path.Combine(deleted, "trace.jsonl"), "{}");
+            Directory.CreateDirectory(Path.Combine(deleted, "inner"));
+            var linked = Path.Combine(plain.TraceDirectory, SessionName(aged.AddHours(1)));
+            Junction.Create(linked, protectedSession);
+
+            plain.SweepTraces();
+            plain.SweepTraces();
+
+            Assert.False(Directory.Exists(deleted), deleted);
+            Assert.True(Directory.Exists(linked), linked);
+            Assert.Single(File.ReadAllLines(logger.CurrentPath), line =>
+                line.Contains("trace_retention_refused", StringComparison.Ordinal));
+        }
+
+        var data = Directory.CreateDirectory(root.Combine("linked")).FullName;
+        Junction.Create(Path.Combine(data, "traces"), root.Protected);
+        using (var controller = new CaptureValidationController(
+                   Path.Combine(data, "mentor_recorder.db"), new(), Services(new TestClock(Now))))
+        {
+            controller.SweepTraces();
+            controller.Start("wifi");
+            Until(controller, "state", "FAILED");
+        }
+
+        Assert.Equal(before, root.ProtectedContents());
+        Assert.Equal(new[] { protectedSession }, Directory.GetDirectories(root.Protected, "*", SearchOption.AllDirectories));
     }
+
+    private static string SessionName(DateTimeOffset written) =>
+        written.UtcDateTime.ToString("yyyyMMdd'T'HHmmssfff", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("D");
+
+    private static string Session(CaptureValidationController controller, DateTimeOffset written) =>
+        Directory.CreateDirectory(Path.Combine(controller.TraceDirectory, SessionName(written))).FullName;
 
     private static CaptureValidationServices Services(TestClock clock)
     {

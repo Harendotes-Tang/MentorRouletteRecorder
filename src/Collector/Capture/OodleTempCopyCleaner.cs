@@ -351,7 +351,11 @@ public sealed class OodleTempCopyCleaner
         }
     }
 
-    /// <summary>Reads the registered paths, or an empty list when there is no readable manifest.</summary>
+    /// <summary>
+    /// Reads the registered paths, or an empty list when there is no readable manifest. The one read an elevated
+    /// Collector still makes - the capture doctor's - takes only a plain file of one name in the data directory
+    /// (<see cref="Storage.DataRootFile"/>, docs/privacy-boundary.md §4.4).
+    /// </summary>
     /// <param name="manifestPath">Manifest file.</param>
     public static IReadOnlyList<string> ReadManifest(string? manifestPath)
     {
@@ -360,7 +364,7 @@ public sealed class OodleTempCopyCleaner
         {
             var info = new FileInfo(manifestPath);
             if (!info.Exists || info.Length > MaxManifestBytes) return Array.Empty<string>();
-            if (JsonNode.Parse(File.ReadAllText(manifestPath)) is not JsonObject document ||
+            if (JsonNode.Parse(Storage.DataRootFile.ReadAllText(manifestPath)) is not JsonObject document ||
                 document["paths"] is not JsonArray paths)
             {
                 return Array.Empty<string>();

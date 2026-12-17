@@ -300,11 +300,60 @@ public sealed class OodleTempOwnershipTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. The one read of the manifest an elevated Collector still makes is the
+    /// capture doctor's: in the data directory it reads only a plain file of one name, never a second name of a file
+    /// kept elsewhere.
+    /// </summary>
+    [Fact]
+    public void AnElevatedReadOfTheManifestNeverGoesThroughASecondName()
+    {
+        using var root = new PinnedDataRoot("OodleTemp");
+        var kept = Path.Combine(root.Protected, "oodle-temp.json");
+        File.WriteAllText(kept, "{\"version\":1,\"paths\":[" + System.Text.Json.JsonSerializer.Serialize(kept) + "]}");
+        Assert.Single(OodleTempCopyCleaner.ReadManifest(kept));
+        var manifest = root.Combine("oodle-temp.json");
+        HardLink.Create(manifest, kept);
+
+        Assert.Empty(OodleTempCopyCleaner.ReadManifest(manifest));
+        Assert.Equal(OodleTempManifestReading.Empty, OodleTempCopyCleaner.InspectManifest(manifest));
+    }
+
     private static string Copy(string temp, string name)
     {
         var path = Path.Combine(temp, OodleTempCopyCleaner.MachinaTempFolderName, name);
         File.WriteAllBytes(path, new byte[16]);
         return path;
+    }
+
+    /// <summary>
+    /// The startup reclaim leaves the manifest alone when elevated (above), and says so once in the local log: a copy an
+    /// ordinary run left behind waits for the next ordinary run, and the log shows why it is still there.
+    /// </summary>
+    [Fact]
+    public void AnElevatedStartupReclaimIsSkippedAndSaysSoOnce()
+    {
+        var database = _directory.Combine("mentor_recorder.db");
+        var manifest = Storage.DatabasePaths.ResolveOodleTempManifest(database);
+        var registered = Copy(_directory.Path, "registered.exe");
+        File.WriteAllText(manifest, "{\"version\":1,\"paths\":[" + System.Text.Json.JsonSerializer.Serialize(registered) + "]}");
+        var before = File.ReadAllText(manifest);
+        var logs = _directory.Combine("logs");
+
+        using (var logger = new Diagnostics.RotatingFileLogger(logs, new TestClock(DateTimeOffset.UnixEpoch)))
+        {
+            Ipc.CollectorHost.ReclaimOodleTempCopies(database, logger, elevated: true);
+        }
+
+        Assert.Equal(before, File.ReadAllText(manifest));
+        Assert.Single(Directory.EnumerateFiles(logs).SelectMany(File.ReadAllLines),
+            line => line.Contains("\"event\":\"oodle_temp_reclaim_skipped_elevated\"", StringComparison.Ordinal));
+
+        // The same reclaim not elevated rewrites the manifest (the copy is not in this machine's Machina temp folder, so
+        // it is dropped, not deleted): the arrangement above is one it acts on.
+        Ipc.CollectorHost.ReclaimOodleTempCopies(database, logger: null, elevated: false);
+        Assert.NotEqual(before, File.Exists(manifest) ? File.ReadAllText(manifest) : null);
+        Assert.True(File.Exists(registered));
     }
 
     private static bool NotElevated() => false;

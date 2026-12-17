@@ -47,6 +47,10 @@ AUTOMOC 不处理只被包含的头文件，所以它单独放进以类名命名
 须另用 `mr_desktop_native_test(<程序> <套件> <函数>...)` 登记：每个函数一个 CTest 项
 `MentorRecorder<套件>Native_<函数>`，在 Qt 的 `windows` 平台上逐个（`RUN_SERIAL`）运行，并照常写 QtTest 日志。
 新登记的项还要加入 `scripts/test.ps1` 的 `$NoSkipCTests`：那里跳过任何一个函数都判为失败。
+录制警告和恢复窗口的两个前台用例用 `mr_desktop_native_test(<程序> <套件> FOREGROUND <函数>)` 登记，
+并通过 `$ForegroundCTests` 纳入上述清单。开发机仅派发给独立的 Windows 测试机，缺专机时两项未完成且返回非零。
+[专机预置、共享目录和补跑命令](../../docs/build-and-package.md#两项前台测试的专机配置)适用于 CTest、验证和打包。
+其他原生用例仍在当前电脑运行，可能激活本地窗口。
 
 ## 运行
 
@@ -59,11 +63,14 @@ build\tests\Desktop.Tests\MentorRecorderDesktopSettingsTests.exe Speech -v2   # 
 
 运行 `ctest` 前须把 Qt 与 MinGW 的 `bin` 目录加入 `PATH`。CTest 为每个测试设置一个不存在的 `MR_COLLECTOR_PATH` 和构建目录内的 `MR_DATA_DIR`；正式口味（`-DMR_DEV_BUILD=OFF`）的构建另把
 `QT_PLUGIN_PATH` 与 `QML_IMPORT_PATH` 指向 Qt SDK 的 `plugins`、`qml`，因为其可执行文件内嵌的 `qt.conf` 把 Qt 前缀固定在构建目录中，
-那里没有插件与 QML 模块（[`../../docs/build-and-package.md`](../../docs/build-and-package.md) §3.7）；多数套件还在套件入口（`MR_DESKTOP_TEST_SUITE` 的函数体）开头、构造任何对象之前调用 `support/TestCollectorGuard.h` 的守卫 `mrtest::disableCollectorLaunch()`，单独运行时同样生效。测试只使用隔离的数据目录与管道名，不会触碰用户自己的 Collector、数据库或服务租约。
+那里没有插件与 QML 模块（[`../../docs/build-and-package.md`](../../docs/build-and-package.md) §3.7）。请从普通（未提升权限的）终端运行：
+以管理员身份运行的 Collector 只接受本账户默认的数据文件夹，会以退出码 3 拒绝构建目录内的 `MR_DATA_DIR`，`MentorRecorderIpcIntegration`
+因此失败；`scripts/test.ps1` 在提升权限的终端中运行时先打印警告（[`../../docs/privacy-boundary.md`](../../docs/privacy-boundary.md) §4.4）。多数套件还在套件入口（`MR_DESKTOP_TEST_SUITE` 的函数体）开头、构造任何对象之前调用 `support/TestCollectorGuard.h` 的守卫 `mrtest::disableCollectorLaunch()`，单独运行时同样生效。测试只使用隔离的数据目录与管道名，不会触碰用户自己的 Collector、数据库或服务租约。
 每个 CTest 项另有自己的 `MR_TEST_SETTINGS_SCOPE`：测试模式下 `desktop.ini` 位于 QStandardPaths 测试根目录中以它命名的子目录
 （`src/Desktop/cpp/AppSettings.cpp`），同时运行的测试不再读到彼此的设置（此前并行时 `QmlSpeech_*` 会互相改写所选语音）。
-各套件仍共用同一个数据目录，且有用例断言重启退避与截图时序，因此 `scripts/test.ps1` 以 `--parallel 1` 逐个运行 CTest 项（CI 相同）；
-手动运行 `ctest` 时不要加 `-j`。
+每项的 `MR_DATA_DIR` 也按测试名隔离。`scripts/test.ps1` 最多并发 4 项，设置 `MR_TEST_SERIAL=1` 可强制逐项运行。
+仅离屏截图组和 `MR_ISOLATED_SUITES` 中的套件可并行。新套件默认独占，加入并行清单前须核对输出路径、进程、时序与全局状态。
+依赖前台、真实 IPC、重启退避或精确时序的测试保持 `RUN_SERIAL`。
 
 ## 约定
 

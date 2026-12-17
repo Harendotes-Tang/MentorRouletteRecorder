@@ -289,6 +289,31 @@ public sealed class LocalProfileWriterTests : IDisposable
         Assert.Single(Directory.EnumerateFiles(Path.GetDirectoryName(_root)!, "*", SearchOption.AllDirectories));
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, a confirmed profile is written into the data directory as before,
+    /// but never through a junction an ordinary program put where its region folder is: neither the temporary file nor
+    /// the published profile lands where the junction points, and what is there stays as it was.
+    /// </summary>
+    [Fact]
+    public void ElevatedAProfileIsWrittenInPlaceButNeverThroughAJunctionedRegionFolder()
+    {
+        using var root = new PinnedDataRoot("LocalProfileWriter");
+        var template = CalibrationObserverTests.Template();
+        var plain = LocalProfileWriter.Write(ReadyDraft(template), template, Build, Confirmed, root.Combine("plain"));
+        Assert.True(ProfileLoader.Validate(plain.Path).Profile is not null);
+
+        var kept = LocalProfileWriter.Write(ReadyDraft(template), template, Build, Confirmed, root.Protected);
+        var before = root.ProtectedContents();
+        var local = root.Combine("protocol-profiles");
+        Directory.CreateDirectory(local);
+        Junction.Create(Path.Combine(local, LocalProfileWriter.RegionDirectory(Region.Cn)), Path.GetDirectoryName(kept.Path)!);
+
+        Assert.Throws<Storage.UnsafeDataPathException>(() =>
+            LocalProfileWriter.Prepare(ReadyDraft(template), template, Build, Confirmed.AddHours(1), local));
+
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
     [Theory]
     [InlineData(Region.Cn, "2026.09.01.0000.0000", "cn.2026.09.01.0000.0000.local")]
     [InlineData(Region.Global, "2026.09.01.0000.0000", "global.2026.09.01.0000.0000.local")]

@@ -5,6 +5,7 @@ using System.Text.Json;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Domain.Events;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Protocol.Profiles;
 
@@ -97,7 +98,7 @@ public static class ProfileLoader
         try
         {
             fullPath = Path.GetFullPath(path);
-            text = File.ReadAllText(fullPath);
+            text = DataRootFile.ReadAllText(fullPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -917,6 +918,15 @@ public static class ProfileLoader
                 continue;
             }
 
+            // Elevated, a profile in the data directory is a file the user's ordinary programs may write: what it names
+            // is read and hashed with administrator rights only when it lies there too (docs/privacy-boundary.md §4.4).
+            if (DataRootFile.IsGuarded(fullPath) && !DataRootFile.IsGuarded(target))
+            {
+                errors.Add(new ProfileIssue("E_PROFILE_FIXTURE_PATH", fixture.Path, "fixture path is outside the data directory"));
+                verified = false;
+                continue;
+            }
+
             if (!File.Exists(target))
             {
                 // A missing fixture is not evidence of tampering: the test tree is not
@@ -930,7 +940,7 @@ public static class ProfileLoader
             string actual;
             try
             {
-                actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(target))).ToLowerInvariant();
+                actual = Convert.ToHexString(SHA256.HashData(DataRootFile.ReadAllBytes(target))).ToLowerInvariant();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

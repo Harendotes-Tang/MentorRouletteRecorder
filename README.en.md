@@ -204,7 +204,7 @@ Elevated permissions are usually needed only for installation or updates. If Npc
 
 **Where are records and attachments stored?**
 Distribution builds use `%LOCALAPPDATA%\MentorRecorder\mentor_recorder.db` by default, with daily backups in `backups\`, keeping the latest 14.
-You can change the data directory with `MR_DATA_DIR`. Note images are stored in `note-images\` in the program directory and can be relocated with `MR_NOTE_IMAGE_DIR`.
+You can change the data directory with `MR_DATA_DIR`; when run as administrator, only the current Windows account's default data directory is used, and the Collector refuses to start if `MR_DATA_DIR` points elsewhere. Note images are stored in `note-images\` in the program directory and can be relocated with `MR_NOTE_IMAGE_DIR`.
 Uninstalling keeps data by default, and attached note images are always kept.
 
 **I want to help collect evidence for the Traditional Chinese or Global server. Where do I start?**

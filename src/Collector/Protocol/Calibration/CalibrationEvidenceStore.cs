@@ -23,6 +23,10 @@ namespace MentorRecorder.Collector.Protocol.Calibration;
 /// was collected under. Evidence collected against a different template describes different
 /// shapes, so it is discarded rather than merged - silently, because a player who patched the
 /// game is not interested in why yesterday's file did not apply.
+///
+/// Every file operation goes through <see cref="DataRootFile"/>: elevated, nothing is read, written or deleted
+/// through a link in the data directory, and a refusal is an unreadable file or a failed save like any other
+/// (docs/privacy-boundary.md §4.4).
 /// </summary>
 public static class CalibrationEvidenceStore
 {
@@ -82,7 +86,7 @@ public static class CalibrationEvidenceStore
                 return "NO_FILE";
             }
 
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            using var document = JsonDocument.Parse(DataRootFile.ReadAllText(path));
             var node = document.RootElement;
             if (Int32(node, "schema_version") != SchemaVersion)
             {
@@ -130,7 +134,7 @@ public static class CalibrationEvidenceStore
                 return null;
             }
 
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            using var document = JsonDocument.Parse(DataRootFile.ReadAllText(path));
             var node = document.RootElement;
             if (Int32(node, "schema_version") != SchemaVersion ||
                 !string.Equals(Text(node, "game_build"), gameBuild, StringComparison.Ordinal) ||
@@ -186,7 +190,7 @@ public static class CalibrationEvidenceStore
         var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
-            Directory.CreateDirectory(root);
+            DataRootFile.CreateDirectory(root);
             var document = Write(snapshot, region, gameBuild, templateSha256);
             if (PopTallies(snapshot) is { } tallies)
             {
@@ -204,7 +208,7 @@ public static class CalibrationEvidenceStore
             });
             // Flushed before the rename: a power cut after it must not leave an empty file for an evening's evidence.
             DurableFile.WriteNew(temporary, json);
-            File.Move(temporary, path, overwrite: true);
+            DataRootFile.Move(temporary, path, overwrite: true);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -213,7 +217,7 @@ public static class CalibrationEvidenceStore
             {
                 if (File.Exists(temporary))
                 {
-                    File.Delete(temporary);
+                    DataRootFile.Delete(temporary);
                 }
             }
             catch (IOException)
@@ -242,7 +246,7 @@ public static class CalibrationEvidenceStore
         var path = Path.Combine(root, FileNameFor(region, gameBuild));
         if (File.Exists(path))
         {
-            File.Delete(path);
+            DataRootFile.Delete(path);
         }
     }
 

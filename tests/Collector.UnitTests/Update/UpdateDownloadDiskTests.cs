@@ -1,3 +1,4 @@
+using MentorRecorder.Collector.Storage;
 using MentorRecorder.Collector.Update;
 using Failure = MentorRecorder.Collector.Update.UpdateDownloadFailure;
 using State = MentorRecorder.Collector.Update.UpdateDownloadState;
@@ -352,5 +353,57 @@ public sealed class UpdateDownloadDiskTests : UpdateDownloadTestBase
             NotOurs.Append("MentorRecorder-3.0.0-setup.exe").Append("MentorRecorder-2.0.0-setup.exe")
                 .Order(StringComparer.Ordinal),
             Remaining());
+    }
+
+    // --------------------------------------------------------------------------------- elevated
+
+    /// <summary>
+    /// Elevated, <c>updates</c> is in the pinned data directory (docs/privacy-boundary.md section 4.4) and a held
+    /// folder alone does not keep a link out of the entry made inside it: a file symbolic link planted at the
+    /// <c>.part</c> name after its removal would make a plain create write a file wherever it points (review
+    /// 2026-12-17, M1). Every entry is therefore created, renamed, read and removed as itself: a download still works
+    /// in place, a second name of another file is neither hashed, replaced nor promoted, and a junction put at the
+    /// <c>.part</c> name in that instant - dangling or not - is refused, with nothing made behind it. (A file symbolic
+    /// link itself needs a privilege the tests do not assume; a create through a junction fails on its own, so the
+    /// hard-link rows are the ones that tell the routing apart.)
+    /// </summary>
+    [Fact]
+    public async Task ElevatedADownloadIsKeptInPlaceButNothingIsDoneThroughALink()
+    {
+        using var root = new PinnedDataRoot("UpdateDownload");
+        var files = new UpdateDownloadFiles(root.Path);
+        var secret = Path.Combine(root.Protected, "secret.bin");
+        await File.WriteAllBytesAsync(secret, Pattern(1000));
+        var before = root.ProtectedContents();
+
+        using (files.Prepare())
+        {
+            await using (var part = files.CreatePart(Published))
+            {
+                await part.WriteAsync(Installer);
+            }
+
+            Assert.Equal(files.InstallerPath(Published), files.Promote(Published));
+            Assert.Equal(Sha(Installer), await files.HashInstallerAsync(Published, CancellationToken.None));
+
+            File.Delete(files.InstallerPath(Published));
+            HardLink.Create(files.InstallerPath(Published), secret);
+            Assert.Null(await files.HashInstallerAsync(Published, CancellationToken.None));
+
+            const string Later = "3.0.0";
+            HardLink.Create(files.PartPath(Later), secret);
+            Assert.Throws<UnsafeDataPathException>(() => files.CreatePart(Later).Dispose());
+            Assert.Throws<UnsafeDataPathException>(() => files.Promote(Later));
+            Assert.False(UpdateDownloadFiles.TryDelete(files.PartPath(Later)));
+
+            const string Planted = "4.0.0";
+            files.BeforeCreatingPart = () => Junction.Create(files.PartPath(Planted), Path.Combine(root.Protected, "planted"));
+            var planted = Record.Exception(() => files.CreatePart(Planted).Dispose());
+            Assert.True(planted is IOException or UnauthorizedAccessException, planted?.ToString() ?? "created");
+        }
+
+        Assert.Equal(before, root.ProtectedContents());
+        Assert.False(Path.Exists(Path.Combine(root.Protected, "planted")));
+        Assert.True(File.Exists(files.PartPath("3.0.0")));
     }
 }

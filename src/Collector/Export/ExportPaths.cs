@@ -1,5 +1,6 @@
 using MentorRecorder.Collector.Contracts.Errors;
 using MentorRecorder.Collector.Contracts.Texts;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Export;
 
@@ -200,7 +201,8 @@ public static class ExportPaths
 
         try
         {
-            Directory.CreateDirectory(directory);
+            // Elevated, inside the data directory one plain folder at a time; a link there is refused.
+            DataRootFile.CreateDirectory(directory);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

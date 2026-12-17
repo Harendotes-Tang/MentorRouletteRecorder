@@ -81,36 +81,50 @@ inline constexpr SuiteEntry Suites[] = {
     mr_use_ascii_autogen_dir(${target})
 endfunction()
 
-# mr_desktop_suite_test(<target> <Suite> [NAME <test>] [LOG <file> | NO_LOG] [ARGS <arg>...])
+# mr_desktop_suite_test(<target> <Suite> [NAME <test>] [LOG <file> | NO_LOG] [FOREGROUND] [ARGS <arg>...])
 # One CTest entry: runs <Suite> of <target>. The name defaults to MentorRecorder<Suite> and the
 # QtTest log to <name>.qtlog.txt beside the executables, as when every suite had its own binary.
 function(mr_desktop_suite_test target suite)
-    cmake_parse_arguments(PARSE_ARGV 2 ARG "NO_LOG" "NAME;LOG" "ARGS")
+    cmake_parse_arguments(PARSE_ARGV 2 ARG "NO_LOG;FOREGROUND" "NAME;LOG" "ARGS")
     if(NOT ARG_NAME)
         set(ARG_NAME "MentorRecorder${suite}")
     endif()
     if(NOT ARG_LOG)
         set(ARG_LOG "${CMAKE_CURRENT_BINARY_DIR}/${ARG_NAME}.qtlog.txt")
     endif()
-    set(command ${target} ${suite} ${ARG_ARGS})
-    if(NOT ARG_NO_LOG)
-        list(APPEND command -o "${ARG_LOG},txt")
+    if(ARG_FOREGROUND)
+        set(command ${CMAKE_COMMAND} "-DMR_COMMAND=$<TARGET_FILE:${target}>"
+            "-DMR_SUITE=${suite}" "-DMR_CASE=${ARG_ARGS}" "-DMR_LOG=${ARG_LOG}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/support/run_foreground_test.cmake")
+    else()
+        set(command ${target} ${suite} ${ARG_ARGS})
+        if(NOT ARG_NO_LOG)
+            list(APPEND command -o "${ARG_LOG},txt")
+        endif()
     endif()
     add_test(NAME ${ARG_NAME} COMMAND ${command})
 endfunction()
 
-# mr_desktop_native_test(<target> <Suite> <function>...)
+# mr_desktop_native_test(<target> <Suite> [FOREGROUND] <function>...)
 # One CTest entry per test function of <Suite> that needs a real window - foreground, focus, tray,
 # capture affinity: MentorRecorder<Suite>Native_<function>, with a QtTest log like any suite. Every
 # other Desktop test runs on the offscreen platform, where such a function skips (review R5 H1); these
 # entries run it on Qt's "windows" platform instead (set below, after the common environment), one at
 # a time, since each takes the foreground. Call it before the common environment is collected.
 function(mr_desktop_native_test target suite)
-    foreach(test_function IN LISTS ARGN)
+    cmake_parse_arguments(PARSE_ARGV 2 ARG "FOREGROUND" "" "")
+    set(mode "")
+    if(ARG_FOREGROUND)
+        set(mode FOREGROUND)
+    endif()
+    foreach(test_function IN LISTS ARG_UNPARSED_ARGUMENTS)
         set(name "MentorRecorder${suite}Native_${test_function}")
-        mr_desktop_suite_test(${target} ${suite} NAME ${name} ARGS ${test_function})
+        mr_desktop_suite_test(${target} ${suite} ${mode} NAME ${name} ARGS ${test_function})
         set_tests_properties(${name} PROPERTIES ENVIRONMENT "${MR_DESKTOP_ISOLATED_ENVIRONMENT}")
         set_property(DIRECTORY APPEND PROPERTY MR_NATIVE_DESKTOP_TESTS ${name})
+        if(ARG_FOREGROUND)
+            set_property(DIRECTORY APPEND PROPERTY MR_FOREGROUND_TESTS ${name})
+        endif()
     endforeach()
 endfunction()
 
@@ -1190,9 +1204,9 @@ if(WIN32)
     mr_desktop_suite_test(MentorRecorderDesktopSettingsTests LanguageManager
         NAME MentorRecorderNavigationTraditionalDpi ARGS navigationFontAndInkFollowLiveLanguageSwitch)
     # What offscreen cannot show: the warning and recovery windows leave the game in the foreground.
-    mr_desktop_native_test(MentorRecorderDesktopShellTests RecordingWarningWindow
+    mr_desktop_native_test(MentorRecorderDesktopShellTests RecordingWarningWindow FOREGROUND
         nativeWarningKeepsTheOtherWindowForeground)
-    mr_desktop_native_test(MentorRecorderDesktopShellTests RecoveryUi
+    mr_desktop_native_test(MentorRecorderDesktopShellTests RecoveryUi FOREGROUND
         automaticNativeWindowDoesNotStealForeground)
     # The float's input styles and tray recovery, and its capture exclusion (tip windows included).
     mr_desktop_native_test(MentorRecorderDesktopStatisticsTests StatisticsOverlay
@@ -1214,7 +1228,9 @@ set_property(TEST ${MR_ALL_DESKTOP_TESTS} APPEND PROPERTY ENVIRONMENT
 # testRunScope). Side by side under a parallel ctest they shared one: the QML smoke tests pinned
 # each other's voice (QmlSpeech_*), and suites removed the file the others were reading.
 foreach(mr_test IN LISTS MR_ALL_DESKTOP_TESTS)
-    set_property(TEST ${mr_test} APPEND PROPERTY ENVIRONMENT "MR_TEST_SETTINGS_SCOPE=ctest-${mr_test}")
+    set_property(TEST ${mr_test} APPEND PROPERTY ENVIRONMENT
+        "MR_TEST_SETTINGS_SCOPE=ctest-${mr_test}"
+        "MR_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/data/${mr_test}")
 endforeach()
 
 # ---------------------------------------------------------------------------
@@ -1233,10 +1249,55 @@ endforeach()
 # MR_DATA_DIR in the child environment, so these defaults protect the test
 # process without changing the fixture child's setup.
 set_property(TEST ${MR_ALL_DESKTOP_TESTS} APPEND PROPERTY ENVIRONMENT
-    "MR_COLLECTOR_PATH=${CMAKE_CURRENT_BINARY_DIR}/no-such-collector/MentorRecorder.Collector.exe"
-    "MR_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-collector-data")
+    "MR_COLLECTOR_PATH=${CMAKE_CURRENT_BINARY_DIR}/no-such-collector/MentorRecorder.Collector.exe")
 
+# Parallelism is opt-in at registration. Keep new suites, native windows, IPC,
+# process/lease tests and timing assertions exclusive even under a manual ctest -j.
+# The smoke fixtures each have their own screenshot. Other allowed suites exercise
+# offscreen models, forms and layouts with independent test settings and outputs.
+set(MR_ISOLATED_SUITES
+    MockBackendHistoryQuery MockBackendRunCorrections MockBackendImport
+    MockBackendRegional MockRunCorrection StatisticsBaseline RunFormValidator RunListModel
+    HistoryFilterFacets SettingsPage SettingsSpeechTab OverviewCards CalibrationDialogs
+    StatisticsPages DisclosureText HistoryColumnsController ImportedRunCorrection
+    EditRunDialogBinding EditRunTimeEntry EditRunDutyJobPicker NoteImageWizard
+    DutyCommunity DutyCommunityReview DutyCommunityInteraction TranslatedLayout AchievementSettings
+    StatsRowsModel OverlayPreferences OverlayAttemptPeriods
+    OverlayDutyNotes OverlayCustomizePanel OverlayPluralText DungeonComposition
+    CalibrationCard SharedCalibrationMock SharedCalibrationCard ProtocolProfileCard
+    CapturePage CaptureChain CaptureParsePanel CaptureHeroVerdict CaptureAdapterCards
+    EvidenceSubmission EvidenceIdentity CaptureEvidenceTools
+    ImportSource ImportPagedPreview ImportBaselineDeduction ImportDialogMinimumSize
+    ImportRecordsDialog RegionalImport ScreenshotImportParser ScreenshotWebRows
+    ScreenshotWebRowDeleteMark ImportImageOrientation HistoryDateFilter StyledTextField
+    GameNames CollectorText CollectorTextDisplay ReleaseNotes
+    RunCompletionCoordinator DesktopTests AutomaticRecording AutomaticRecordingMessage
+    AppControllerResultConfirmation AppControllerCapture AppControllerRecords
+    RecordingWarning WorkflowController ExportFailure Recovery
+    ShellDialog HistoryPage ReflectionDialogSave RecoveryResultQuestion RecoveryPopupWindows
+    RunDetailPanel ReleaseNotesDialog BaselineGuide ManualRunReflection RecordWorkspace
+    NoteImageStore QmlWarningCounter DutyCommunityRequest QmlRuntime
+    DungeonStatisticsPage DungeonChartDisplay OverlayCapture OverlayMiniBar StatisticsOverlayRange
+    Icons DateField TimeField PageNumberInput ToggleSwitch
+    AppSettingsIsolation LanguageManager ReplayGraphics OnlineSpeechPanel MatchAnnouncement
+    Calibration SharedCalibration SharedCalibrationRequests CapturePathRecovery
+    CaptureValidationController
+    UpdateMirrorDialog UpdateNotice UpdateSecurity
+    ImportPreviewClient ImportDialogInteraction JobIconClassifier ScreenshotImportStaging
+    ScreenshotMixedLayout ScreenshotNoteReread
+    Reflections ReflectionDialogMoodNote ReflectionDateOrdering
+    DesktopQtConfFollowsFlavour
+    DesktopRejectsInvalidBackend DesktopRejectsInvalidUiStyleBeforeTheCollector
+    DesktopRejectsInvalidDetailTabBeforeTheCollector DesktopRejectsMockFlagsWithIpc
+    DesktopRejectsValidationMockWithIpc DesktopRejectsCalibrationMockWithIpc
+    DesktopRejectsSharedMockWithIpc DesktopRejectsSpeechMockWithIpc
+    DesktopRejectsInvalidSpeechMock DesktopSpeechSelfTestRejectsMissingFile
+    DesktopRejectsInvalidUpdateDownloadMock DesktopRejectsInvalidSettingsTab)
+list(TRANSFORM MR_ISOLATED_SUITES PREPEND "MentorRecorder")
 get_property(MR_QML_SMOKE_TESTS DIRECTORY PROPERTY MR_QML_SMOKE_TESTS)
+set_tests_properties(${MR_ALL_DESKTOP_TESTS} PROPERTIES RUN_SERIAL TRUE)
+set_tests_properties(${MR_ISOLATED_SUITES} ${MR_QML_SMOKE_TESTS}
+    PROPERTIES RUN_SERIAL FALSE LABELS mr-isolated)
 set_tests_properties(${MR_QML_SMOKE_TESTS} PROPERTIES TIMEOUT 30)
 
 # The offscreen plugin otherwise probes the SDK's nonexistent lib/fonts.
@@ -1287,6 +1348,11 @@ if(WIN32)
         set_property(TEST ${MR_NATIVE_DESKTOP_TESTS} APPEND PROPERTY ENVIRONMENT_MODIFICATION
             "QT_QPA_PLATFORM=set:windows")
         set_tests_properties(${MR_NATIVE_DESKTOP_TESTS} PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+        # The Qt process still has 120 seconds. Allow for worker pickup and log transfer.
+        get_property(MR_FOREGROUND_TESTS DIRECTORY PROPERTY MR_FOREGROUND_TESTS)
+        if(MR_FOREGROUND_TESTS)
+            set_tests_properties(${MR_FOREGROUND_TESTS} PROPERTIES TIMEOUT 165)
+        endif()
     endif()
 endif()
 

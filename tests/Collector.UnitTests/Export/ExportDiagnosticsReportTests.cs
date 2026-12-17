@@ -131,6 +131,30 @@ public sealed class ExportDiagnosticsReportTests : IDisposable
         Assert.NotEqual("stale", File.ReadAllText(second.TargetPath));
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, the default <c>diagnostics</c> folder beside the database is
+    /// written as before; one an ordinary program turned into a junction is refused, and what it points to - here a
+    /// report of the same generated name, which the exporter would otherwise replace - stays as it was.
+    /// </summary>
+    [Fact]
+    public void ElevatedTheDefaultFolderIsWrittenInPlaceButNeverThroughAJunction()
+    {
+        using var root = new PinnedDataRoot("DiagReport");
+        var plain = new DiagnosticsReportExport(root.Combine("mentor_recorder.db"), _clock).Write(Loaded(), "0.1.0");
+        Assert.True(File.Exists(plain.TargetPath));
+
+        File.WriteAllText(Path.Combine(root.Protected, DiagnosticsReportExport.FileNameFor(_clock.UtcNow)), "protected");
+        var before = root.ProtectedContents();
+        var linked = Directory.CreateDirectory(root.Combine("linked")).FullName;
+        Junction.Create(Path.Combine(linked, DiagnosticsReportExport.DefaultFolderName), root.Protected);
+
+        var failure = Assert.Throws<CollectorException>(() =>
+            new DiagnosticsReportExport(Path.Combine(linked, "mentor_recorder.db"), _clock).Write(Loaded(), "0.1.0"));
+
+        Assert.Equal(ErrorCodes.ExportFailed, failure.Code);
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
     [Fact]
     public void RefusesANetworkDestination()
     {

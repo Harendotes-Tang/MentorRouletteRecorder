@@ -30,7 +30,9 @@ namespace MentorRecorder.Collector.Protocol.Sharing;
 /// still left alone. An empty or blank file says nothing and reads as missing.
 /// A confirmed local reset instead retains the original during replacement and blocks cached codes pending an index.
 /// Every write stages a temporary file for atomic replacement, and nothing here throws for
-/// anything found on disk.
+/// anything found on disk. Every file operation goes through <see cref="DataRootFile"/>: elevated, a build directory,
+/// state file or code that is a link is refused, never followed, and reads as a state that cannot be opened
+/// (docs/privacy-boundary.md §4.4).
 ///
 /// Revocations only accumulate (audit 2026-10-20, E-1): the publisher never takes one back, so an index that
 /// no longer revokes a code - a mirror serving an older index - leaves it revoked.
@@ -336,8 +338,9 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         {
             var file = new FileInfo(path);
             if ((file.Attributes & FileAttributes.ReparsePoint) != 0) return null;
-            using var source = File.OpenRead(path);
-            var stamp = file.LastWriteTimeUtc.Ticks + ":" + source.Length;
+            using var source = DataRootFile.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            // The change stamp of the file opened, not of whatever the path names by then.
+            var stamp = File.GetLastWriteTimeUtc(source.SafeFileHandle).Ticks + ":" + source.Length;
             if (source.Length > SharedCalibrationState.MaxBytes) return stamp;
             return stamp + ":" + Convert.ToHexString(SHA256.HashData(source));
         }
@@ -587,7 +590,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
                 return FileState.Invalid;
             }
 
-            var bytes = File.ReadAllBytes(path);
+            var bytes = DataRootFile.ReadAllBytes(path);
             if (bytes.Length > SharedCalibrationClient.MaxCodeBytes)
             {
                 return FileState.Invalid;
@@ -618,7 +621,8 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         try
         {
             return Directory.Exists(directory)
-                ? Directory.EnumerateFiles(directory, "*" + SharedCalibrationIndex.CodeExtension)
+                ? DataRootFile.GetFiles(directory, "*" + SharedCalibrationIndex.CodeExtension)
+                    .Select(file => Path.Combine(directory, file.Name))
                     .Where(path => CodeFileName.IsMatch(Path.GetFileName(path)))
                     .Order(StringComparer.Ordinal)
                     .ToArray()
@@ -697,7 +701,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         var name = BackupName(at);
         try
         {
-            File.Copy(StatePath(directory), Path.Combine(directory, name), overwrite: false);
+            DataRootFile.Copy(StatePath(directory), Path.Combine(directory, name), overwrite: false);
             return name;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -773,7 +777,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         {
             // FileInfo.Exists also returns false on a permission error or a directory.
             // Only a missing path means no saved refusal. Check size on the same open file we parse.
-            using var source = File.OpenRead(path);
+            using var source = DataRootFile.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             var length = source.Length;
             if (length > SharedCalibrationState.MaxBytes)
             {
@@ -808,12 +812,12 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
         var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            DataRootFile.CreateDirectory(Path.GetDirectoryName(path)!);
             // Flushed before the rename: a power cut after it must not leave an empty state.json, whose revocations and
             // the player's refusal would then read as unknown, or an empty code file.
             DurableFile.WriteNew(temporary, text);
-            if (backupPath is null) File.Move(temporary, path, overwrite: true);
-            else File.Replace(temporary, path, backupPath);
+            if (backupPath is null) DataRootFile.Move(temporary, path, overwrite: true);
+            else DataRootFile.Replace(temporary, path, backupPath);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -822,7 +826,7 @@ public sealed class SharedCalibrationStore : ISharedCalibrationStore
             {
                 if (File.Exists(temporary))
                 {
-                    File.Delete(temporary);
+                    DataRootFile.Delete(temporary);
                 }
             }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)

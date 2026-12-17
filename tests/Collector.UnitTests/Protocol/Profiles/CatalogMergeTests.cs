@@ -253,7 +253,7 @@ public sealed class CatalogMergeTests : IDisposable
         var strayFile = Path.Combine(regionDirectory, "notes.txt");
         File.WriteAllText(strayFile, "not a profile");
 
-        var deleted = ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3, elevated: false);
+        var deleted = ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3);
 
         Assert.Equal(new[] { oldest, older }.OrderBy(p => p, StringComparer.OrdinalIgnoreCase),
             deleted.OrderBy(p => p, StringComparer.OrdinalIgnoreCase));
@@ -289,7 +289,7 @@ public sealed class CatalogMergeTests : IDisposable
             RestampLocal("cn.c", "2099.06.04.0000.0000", baseline.AddDays(3)),
         };
 
-        var deleted = ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3, elevated: false);
+        var deleted = ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3);
 
         Assert.Equal(new[] { damaged }, deleted);
         Assert.All(kept, path => Assert.True(File.Exists(path)));
@@ -341,38 +341,72 @@ public sealed class CatalogMergeTests : IDisposable
     }
 
     /// <summary>
-    /// Review 2026-12-16, H1. The root and everything in it are the user's to arrange: a region folder can be a junction
-    /// into a folder only administrators may change, and the root itself can be moved there with MR_DATA_DIR, no link
-    /// needed. Elevated (split token), the prune therefore deletes nothing, or any ordinary program of the user could
-    /// spend the Collector's administrator rights on the shipped profiles. Not elevated, it reaches only what the user
-    /// could delete anyway.
+    /// Review 2026-12-16, H1, and docs/privacy-boundary.md section 4.4. A region folder can be a junction into a folder
+    /// only administrators may change - the installation's shipped profiles, say. Elevated, the data directory is
+    /// pinned, so a plain calibrated root is pruned as it is not elevated, and the prune refuses to reach through such a
+    /// junction: nothing behind it is read or deleted, the refusal reaches the caller, which logs it, and the other region
+    /// folders are still pruned.
     /// </summary>
     [Fact]
-    public void PruneLocalProfiles_ElevatedDeletesNothingEvenThroughAJunction()
+    public void PruneLocalProfiles_ElevatedPrunesAPlainRootAndNothingThroughAJunction()
     {
-        var protectedProfiles = Directory.CreateDirectory(_root.Combine("installation", "cn")).FullName;
-        var shipped = Enumerable.Range(1, 5).Select(index =>
-        {
-            var path = Path.Combine(protectedProfiles, $"cn.shipped{index}.json");
-            File.WriteAllText(path, "{}");
-            File.SetLastWriteTimeUtc(path, new DateTime(2026, 1, index, 0, 0, 0, DateTimeKind.Utc));
-            return path;
-        }).ToArray();
-        Directory.CreateDirectory(LocalRoot);
-        var link = Path.Combine(LocalRoot, "cn");
-        Junction.Create(link, protectedProfiles);
-        try
-        {
-            Assert.Empty(ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3, elevated: true));
-            Assert.All(shipped, path => Assert.True(File.Exists(path)));
+        using var root = new PinnedDataRoot("CatalogMerge");
+        var local = root.Combine(ProfileCatalog.DirectoryName);
+        var plain = Directory.CreateDirectory(Path.Combine(local, "cn")).FullName;
+        Profiles(plain, "cn.local");
+        Assert.Equal(2, ProfileCatalog.PruneLocalProfiles(local, keepPerRegion: 3).Count);
+        Assert.Equal(3, Directory.GetFiles(plain).Length);
 
-            // The same call not elevated goes through the junction: the arrangement above is a real one.
-            Assert.Equal(2, ProfileCatalog.PruneLocalProfiles(LocalRoot, keepPerRegion: 3, elevated: false).Count);
-        }
-        finally
+        Profiles(root.Protected, "global.shipped");
+        var before = root.ProtectedContents();
+        Junction.Create(Path.Combine(local, "global"), root.Protected);
+        Profiles(Directory.CreateDirectory(Path.Combine(local, "tc")).FullName, "tc.local");
+
+        // The refusal is told and the region after the junction is still pruned; without a listener it ends the prune.
+        var refusals = new List<IOException>();
+        var deleted = ProfileCatalog.PruneLocalProfiles(local, keepPerRegion: 3, refused: refusals.Add);
+        Assert.IsType<Storage.UnsafeDataPathException>(Assert.Single(refusals));
+        Assert.Equal(2, deleted.Count);
+        Assert.All(deleted, path => Assert.StartsWith(Path.Combine(local, "tc"), path, StringComparison.OrdinalIgnoreCase));
+        Assert.Throws<Storage.UnsafeDataPathException>(() => ProfileCatalog.PruneLocalProfiles(local, keepPerRegion: 3));
+        Assert.Equal(before, root.ProtectedContents());
+
+        static void Profiles(string directory, string stem)
         {
-            Directory.Delete(link);
+            for (var index = 1; index <= 5; index++)
+            {
+                var path = Path.Combine(directory, $"{stem}{index}.json");
+                File.WriteAllText(path, "{}");
+                File.SetLastWriteTimeUtc(path, new DateTime(2026, 1, index, 0, 0, 0, DateTimeKind.Utc));
+            }
         }
+    }
+
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, a calibrated profile is read only as a plain file of one name in
+    /// a plain folder of the data directory: one behind a junction an ordinary program put where a region folder is
+    /// cannot be selected, and the rehearsal switch file is not read through a second name either.
+    /// </summary>
+    [Fact]
+    public void ElevatedNoProfileOrSwitchFileIsReadThroughALink()
+    {
+        const string build = "2099.01.01.0000.0000";
+        using var root = new PinnedDataRoot("CatalogMerge");
+        var local = root.Combine(ProfileCatalog.DirectoryName);
+        Restamp(VerifiedTemplatePath, local, "cn.2099.01.01.local", build);
+        Assert.True(new ProfileSelector(ProfileCatalog.LoadMerged(null, local)).Select(Region.Cn, build).IsUsable);
+
+        var kept = Restamp(VerifiedTemplatePath, root.Protected, "cn.2099.02.01.local", "2099.02.01.0000.0000");
+        var linkedRoot = root.Combine("linked");
+        Directory.CreateDirectory(linkedRoot);
+        Junction.Create(Path.Combine(linkedRoot, "cn"), Path.GetDirectoryName(kept)!);
+        Assert.False(new ProfileSelector(ProfileCatalog.LoadMerged(null, linkedRoot)).Select(Region.Cn, "2099.02.01.0000.0000").IsUsable);
+
+        var switchFile = Path.Combine(root.Protected, CalibrationRehearsal.FileName);
+        File.WriteAllText(switchFile, "{\"region\":\"GLOBAL\",\"game_build\":\"2026.11.03.0000.0000\"}");
+        Assert.NotNull(CalibrationRehearsal.Read(switchFile));
+        HardLink.Create(root.Combine(CalibrationRehearsal.FileName), switchFile);
+        Assert.Null(CalibrationRehearsal.Read(root.Combine(CalibrationRehearsal.FileName)));
     }
 
     [Fact]

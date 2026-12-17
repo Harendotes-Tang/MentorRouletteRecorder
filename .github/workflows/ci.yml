@@ -105,9 +105,9 @@ jobs:
       #   * No -SkipGate is passed. Nothing here needs Npcap or a game client: the capture
       #     gates assert compile-time boundary constants and accept "this machine cannot
       #     capture right now" (exit code 1) as a correct answer.
-      #   * CTest runs one test at a time, as in every local and packaging run: scripts/test.ps1
-      #     passes --parallel 1, which CTEST_PARALLEL_LEVEL cannot override. The Desktop suites
-      #     share one data directory and several assert timing (audit 2026-12-06, M-4).
+      #   * Local, package and CI runs share scripts/test.ps1's bounded CTest parallelism.
+      #     Only isolated fixtures run together. Native, IPC and timing-sensitive suites
+      #     are exclusive through CTest RUN_SERIAL (audit 2026-12-06, M-4).
       - name: Install pinned cppcheck for verify.ps1
         shell: pwsh
         run: |

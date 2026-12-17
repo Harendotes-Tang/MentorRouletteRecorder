@@ -1,3 +1,5 @@
+using MentorRecorder.Collector.Storage;
+
 namespace MentorRecorder.Collector.Protocol.Calibration;
 
 /// <summary>
@@ -27,7 +29,7 @@ public sealed class PreparedLocalProfile : IDisposable
     public LocalProfileWriteResult Commit()
     {
         var temporary = _temporary ?? throw new InvalidOperationException("the prepared profile is no longer pending");
-        File.Move(temporary, Result.Path, overwrite: true);
+        DataRootFile.Move(temporary, Result.Path, overwrite: true);
         _temporary = null;
         return Result;
     }
@@ -48,7 +50,7 @@ public sealed class PreparedLocalProfile : IDisposable
     {
         try
         {
-            File.Delete(temporary);
+            DataRootFile.Delete(temporary);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

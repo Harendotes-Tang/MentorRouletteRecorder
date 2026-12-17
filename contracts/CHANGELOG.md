@@ -1,5 +1,15 @@
 # IPC 契约变更记录 / IPC contract changelog
 
+## 2026-12-17 · 以管理员身份运行时的数据目录（审查 2026-12-16）
+
+- IPC 契约不变。文本目录（[collector-texts.md](collector-texts.md)）新增两句拒绝启动的说明，经标准错误的 `MR-TEXT` 行给出
+  （§2.2），退出码 3、最后一行 `failed: <说明>`：`startup.elevated_data_dir_elsewhere`——以管理员身份运行时，数据目录
+  （`MR_DATA_DIR` 或 LocalAppData）、`--db` 所在的文件夹或 `--log-dir` 不是本账户默认的数据目录（`{path}` 为所指定的位置）；
+  `startup.elevated_data_dir_unsafe`——数据目录、其上级或其中的文件（日志文件夹、数据库及其 `-wal` / `-shm` / `-journal`）是链接、
+  硬链接，或属于其他账户（`{path}` 为被拒绝的条目）。此前以管理员身份运行时照常使用这些位置
+  （[docs/privacy-boundary.md](../docs/privacy-boundary.md) §4.4）。桌面端对拒绝启动的说明不设白名单：旧版桌面端不认识新键时
+  显示最后一行的中文，新版桌面端以界面语言显示。普通权限运行时行为不变。
+
 ## 2026-12-16 · 入口丢弃计数的说明、提权运行时「暂时读不到游戏程序」、公开索引的模板编号（审查 2026-12-16）
 
 - 契约形状不变，`ipc-v1.schema.json` 只改了两个字段的说明，变化的是取值：`CaptureStatus.ingress.dropped_no_stream`

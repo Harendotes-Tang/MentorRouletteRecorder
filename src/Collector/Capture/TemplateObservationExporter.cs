@@ -11,6 +11,7 @@ namespace MentorRecorder.Collector.Capture;
 /// <summary>
 /// 从已封存 trace 的单次只读快照提取白名单统计。所有本地关联数据仅在此方法内使用；
 /// 没有完整捕获健康报告时明确标记未知，不把操作标记解释为正式协议字段或通关证明。
+/// 以管理员身份运行时，数据目录中的 trace 只作为单一名称的普通文件读取（<see cref="Storage.DataRootFile"/>，docs/privacy-boundary.md §4.4）。
 /// </summary>
 internal static class TemplateObservationExporter
 {
@@ -27,7 +28,7 @@ internal static class TemplateObservationExporter
     {
         try
         {
-            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var input = Storage.DataRootFile.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (input.Length is <= 0 or > CaptureTraceAnalysis.MaxInputBytes) return Fail("OBSERVATION_LIMIT");
             var bytes = new byte[checked((int)input.Length)];
             input.ReadExactly(bytes);

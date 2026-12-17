@@ -1,4 +1,5 @@
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Protocol.Calibration;
 
@@ -17,6 +18,9 @@ namespace MentorRecorder.Collector.Protocol.Calibration;
 /// The suffix says which of the two put it away, because the two mean opposite things to a
 /// player reading their own profile directory: the traffic disproved this profile, or you asked
 /// the software to stop using it.
+///
+/// Renames go through <see cref="DataRootFile"/>: elevated, never through a link in the data directory
+/// (docs/privacy-boundary.md §4.4).
 /// </summary>
 public static class LocalProfileFiles
 {
@@ -61,7 +65,7 @@ public static class LocalProfileFiles
                 return false;
             }
 
-            File.Move(path, path + suffix, overwrite: true);
+            DataRootFile.Move(path, path + suffix, overwrite: true);
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
@@ -99,7 +103,7 @@ public static class LocalProfileFiles
 
             // Never overwriting: a calibration confirmed between the check above and this move
             // makes the move throw, and the newer profile wins. The retired file is left as it was.
-            File.Move(retired, path);
+            DataRootFile.Move(retired, path);
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)

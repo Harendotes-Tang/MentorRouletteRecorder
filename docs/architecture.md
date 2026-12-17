@@ -128,6 +128,10 @@
 | `--log-dir <path>` | 轮转诊断日志的目录。省略时按下面的规则推导。 |
 | `MR_DATA_DIR` | 环境变量，统一指定数据根目录（包含数据库、日志、备份和默认导出目录）。 |
 
+以管理员身份（拆分令牌的提权一半）运行时，这三项都受限：数据根目录必须是本账户配置文件目录下的
+`AppData\Local\MentorRecorder`（开发构建为 `MentorRecorder-dev`），`--db` 必须直接位于其中，`--log-dir` 必须是它的 `logs\`，
+否则以退出码 3 拒绝启动；该目录在整个运行期间被占住，其中的文件操作不经过链接（[privacy-boundary.md](privacy-boundary.md) §4.4）。
+
 日志目录的优先级：**显式 `--log-dir` > 显式 `--db` 旁边的 `logs\` > 受管位置**
 （`MR_DATA_DIR`，否则 `%LOCALAPPDATA%\MentorRecorder\logs`）。
 

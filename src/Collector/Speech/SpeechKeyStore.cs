@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Speech;
 
@@ -156,7 +157,9 @@ public sealed class DpapiProtector : ISecretProtector
 /// was entered for (<see cref="OnlineSpeechClient.KeyBinding"/>); a key read back under any other
 /// binding is treated as absent. Speech settings updates add an opaque revision and stage the new
 /// blob beside the main file. The revision committed with the settings selects which blob is active,
-/// even if the process stops before it can promote the staged file.
+/// even if the process stops before it can promote the staged file. Every file operation goes through
+/// <see cref="DataRootFile"/>: elevated, the files are read, replaced and removed only as plain files of one name
+/// (docs/privacy-boundary.md §4.4).
 /// </summary>
 public sealed class SpeechKeyStore
 {
@@ -256,7 +259,7 @@ public sealed class SpeechKeyStore
         {
             try
             {
-                File.Move(PendingPath(Slot(revision)), FilePath, overwrite: true);
+                DataRootFile.Move(PendingPath(Slot(revision)), FilePath, overwrite: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -306,7 +309,7 @@ public sealed class SpeechKeyStore
                 return null;
             }
 
-            plaintext = _protector.Unprotect(File.ReadAllBytes(path));
+            plaintext = _protector.Unprotect(DataRootFile.ReadAllBytes(path));
             if (JsonNode.Parse(plaintext) is not JsonObject document ||
                 document["v"]?.GetValue<int>() != FormatVersion ||
                 document["binding"]?.GetValue<string>() != binding ||
@@ -352,16 +355,16 @@ public sealed class SpeechKeyStore
             Array.Clear(plaintext);
         }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        DataRootFile.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var file = DataRootFile.Open(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 file.Write(blob);
                 file.Flush(flushToDisk: true);
             }
-            File.Move(temporary, path, overwrite: true);
+            DataRootFile.Move(temporary, path, overwrite: true);
         }
         finally
         {
@@ -380,7 +383,7 @@ public sealed class SpeechKeyStore
             {
                 // File.Exists also returns false for inaccessible paths.
                 _ = File.GetAttributes(FilePath);
-                File.Delete(FilePath);
+                DataRootFile.Delete(FilePath);
                 return true;
             }
             catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
@@ -399,7 +402,7 @@ public sealed class SpeechKeyStore
         {
             if (File.Exists(path))
             {
-                File.Delete(path);
+                DataRootFile.Delete(path);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

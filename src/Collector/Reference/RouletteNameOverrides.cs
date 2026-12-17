@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Domain;
@@ -22,6 +21,9 @@ namespace MentorRecorder.Collector.Reference;
 /// A correction is the player's own testimony about their own client and outranks the shipped
 /// table for that id permanently. It is display only, exactly like the table it overrides: no
 /// override identifies anything on the wire, and none reaches a protocol profile.
+///
+/// The file is read and written through <see cref="DataRootFile"/>: elevated, never through a link in the data
+/// directory, and a refusal is an unreadable file or a failed write like any other (docs/privacy-boundary.md §4.4).
 /// </summary>
 public static class RouletteNameOverrides
 {
@@ -66,7 +68,7 @@ public static class RouletteNameOverrides
                 return result;
             }
 
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            using var document = JsonDocument.Parse(DataRootFile.ReadAllText(path));
             if (document.RootElement.ValueKind != JsonValueKind.Object ||
                 !document.RootElement.TryGetProperty("names", out var names) ||
                 names.ValueKind != JsonValueKind.Array)
@@ -196,18 +198,17 @@ public static class RouletteNameOverrides
         {
             if (!string.IsNullOrEmpty(directory))
             {
-                Directory.CreateDirectory(directory);
+                DataRootFile.CreateDirectory(directory);
             }
 
-            File.WriteAllText(
+            DataRootFile.WriteAllText(
                 temporary,
                 document.ToJsonString(new JsonSerializerOptions
                 {
                     WriteIndented = true,
                     Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-                }),
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            File.Move(temporary, path, overwrite: true);
+                }));
+            DataRootFile.Move(temporary, path, overwrite: true);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -216,7 +217,7 @@ public static class RouletteNameOverrides
             {
                 if (File.Exists(temporary))
                 {
-                    File.Delete(temporary);
+                    DataRootFile.Delete(temporary);
                 }
             }
             catch (IOException)

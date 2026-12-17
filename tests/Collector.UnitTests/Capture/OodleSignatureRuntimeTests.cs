@@ -554,6 +554,43 @@ public sealed class OodleSignatureRuntimeTests : IDisposable
     }
 
     /// <summary>
+    /// Review 2026-12-16 (G-1, docs/privacy-boundary.md section 4.4). Elevated, the marker lies in the pinned data
+    /// directory and is reached only as a plain file of one name there: a second name of a file elsewhere is neither
+    /// read as a marker - it counts as a leftover of no known version, which holds nothing back - nor written through
+    /// when the set is armed, nor deleted when it is cleared.
+    /// </summary>
+    [Fact]
+    public void ElevatedTheMarkerIsNeitherReadNorWrittenThroughASecondName()
+    {
+        using var root = new PinnedDataRoot("OodleRuntime");
+        using var logger = NewLogger();
+        var options = DiscoveryOptions();
+        var hash = GameExecutableHash.Compute(options.GameExecutablePath)!;
+        var marker = OodleSignatureRuntime.CrashSentinelPath(root.Path, hash)!;
+        var now = DateTimeOffset.UtcNow;
+        var elsewhere = Path.Combine(root.Protected, "held.marker");
+        var held = OodleCrashMarker.Next(hash, OodleCrashMarker.Next(hash, null, now), now).Format();
+        File.WriteAllText(elsewhere, held);
+        HardLink.Create(marker, elsewhere);
+
+        var read = OodleCrashMarker.Read(marker)!;
+        Assert.Equal(string.Empty, read.ExeSha256);
+        Assert.False(read.Holds(now));
+
+        using (var runtime = OodleSignatureRuntime.TryCreate(options, _root.Path, logger, dataDirectory: root.Path))
+        {
+            Assert.True(runtime!.IsDiscovered);
+            runtime.ArmCrashSentinel();
+            runtime.ClearCrashSentinel();
+        }
+
+        Assert.Equal(held, File.ReadAllText(elsewhere));
+        Assert.True(File.Exists(marker));
+        Assert.Contains(File.ReadAllLines(logger.CurrentPath),
+            line => line.Contains("oodle_signature_sentinel_failed", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Audit 2026-11-20, A2-1, through <see cref="OodleSignatureRuntime.Install"/> itself: the marker is
     /// on disk by the time Machina's native slot is first touched, and an install that is refused
     /// removes it again. Machina's slot holds a probe whose release fails, so the install stops there

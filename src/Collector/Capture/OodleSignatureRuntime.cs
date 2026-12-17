@@ -8,6 +8,7 @@ using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Protocol.Profiles;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Capture;
 
@@ -615,7 +616,7 @@ public sealed class OodleSignatureRuntime : IDisposable
 
         try
         {
-            File.Delete(path);
+            DataRootFile.Delete(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -633,8 +634,9 @@ public sealed class OodleSignatureRuntime : IDisposable
 
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path,
+            // Elevated, only as a plain file of one name in the pinned data directory (docs/privacy-boundary.md 4.4).
+            DataRootFile.CreateDirectory(Path.GetDirectoryName(path)!);
+            DataRootFile.WriteAllText(path,
                 OodleCrashMarker.Next(_crashSentinelHash ?? _profile.ExeSha256, _leftoverMarker, DateTimeOffset.UtcNow).Format());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -232,6 +232,33 @@ public sealed class CandidatePayloadStorageTests : IDisposable
         Assert.Empty(expired.RootElement.GetProperty("observations").EnumerateArray());
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, the evidence and its checksum go to the default <c>exports</c>
+    /// folder beside the database as before; one an ordinary program turned into a junction is refused, and what it
+    /// points to stays as it was.
+    /// </summary>
+    [Fact]
+    public void ElevatedTheDefaultFolderIsWrittenInPlaceButNeverThroughAJunction()
+    {
+        Enable();
+        Assert.True(_ledger.Add(Observation(40, null)));
+        using var root = new PinnedDataRoot("CandidateExport");
+        var plain = new CandidateEvidenceExporter(_ledger, _fixture.Clock, root.Combine("mentor_recorder.db")).Export();
+        Assert.True(File.Exists(plain.TargetPath));
+        Assert.Equal(plain.Sha256 + "  " + Path.GetFileName(plain.TargetPath) + "\n", File.ReadAllText(plain.Sha256Path));
+
+        File.WriteAllText(Path.Combine(root.Protected, "kept.json"), "protected");
+        var before = root.ProtectedContents();
+        var linked = Directory.CreateDirectory(root.Combine("linked")).FullName;
+        Junction.Create(Path.Combine(linked, "exports"), root.Protected);
+
+        var failure = Assert.Throws<CollectorException>(() =>
+            new CandidateEvidenceExporter(_ledger, _fixture.Clock, Path.Combine(linked, "mentor_recorder.db")).Export());
+
+        Assert.Equal(ErrorCodes.ExportFailed, failure.Code);
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
     private CandidateObservation Observation(int length, string? payload, int opcode = 0x0323) => new(
         Guid.NewGuid().ToString("D"), _session, "candidate-test", "FINDER_STATE_NOTIFICATION", null,
         "S2C", opcode, length, "0123456789ab", "abcdef012345", _fixture.Clock.UtcNow, 1000,

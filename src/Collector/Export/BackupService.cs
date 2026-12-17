@@ -28,6 +28,10 @@ public sealed record BackupResult(
 /// and never takes the writer's gate, so recording and other requests go on while it copies. The
 /// copy is then opened read-only and integrity checked, so a backup that silently failed cannot be
 /// reported as a success.
+///
+/// The copy, the retention sweep and the staging-file sweep go through <see cref="DataRootFile"/>: elevated, a link an
+/// ordinary program put in place of the backup folder or of a file in it is refused, never written, renamed or deleted
+/// through (docs/privacy-boundary.md section 4.4).
 /// </summary>
 public sealed class BackupService
 {
@@ -119,38 +123,25 @@ public sealed class BackupService
 
         var publishedName = Path.GetFileName(publishedPath);
         var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        FileInfo[] files;
         try
         {
-            files = new DirectoryInfo(directory)
-                .GetFiles(FileNamePrefix + "*.db")
-                .Where(file => IsGeneratedName(file.Name))
-                .OrderByDescending(file => file.Name, StringComparer.Ordinal)
-                .ToArray();
+            // A backup the user has open in another tool stays; retention is best effort and must never fail the
+            // backup that just succeeded.
+            return DataRootFile.DeleteFiles(directory, FileNamePrefix + "*.db", listed =>
+            {
+                var files = listed
+                    .Where(file => IsGeneratedName(file.Name))
+                    .OrderByDescending(file => file.Name, StringComparer.Ordinal)
+                    .ToArray();
+                var published = Array.Find(files, file => file.Name.Equals(publishedName, pathComparison));
+                var otherSlots = RetainedBackups - (published is null ? 0 : 1);
+                return files.Where(file => file != published).Skip(otherSlots);
+            }).Count;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return 0;
         }
-
-        var published = Array.Find(files, file => file.Name.Equals(publishedName, pathComparison));
-        var otherSlots = RetainedBackups - (published is null ? 0 : 1);
-        var pruned = 0;
-        foreach (var file in files.Where(file => file != published).Skip(otherSlots))
-        {
-            try
-            {
-                file.Delete();
-                pruned++;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // A backup the user has open in another tool stays; retention is best effort
-                // and must never fail the backup that just succeeded.
-            }
-        }
-
-        return pruned;
     }
 
     /// <summary>Prefix of the staging file an atomic write creates beside its target.</summary>
@@ -182,23 +173,10 @@ public sealed class BackupService
                 return;
             }
 
-            foreach (var file in new DirectoryInfo(managedDirectory).GetFiles(TemporaryFilePrefix + "*.tmp"))
-            {
-                if (now - new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero) < TemporaryFileGrace)
-                {
-                    continue;
-                }
-
-                try
-                {
-                    file.Delete();
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // A staging file another process still holds stays; the sweep is best
-                    // effort and must never fail the backup that just succeeded.
-                }
-            }
+            // A staging file another process still holds stays; the sweep is best effort and must never fail the
+            // backup that just succeeded.
+            DataRootFile.DeleteFiles(managedDirectory, TemporaryFilePrefix + "*.tmp", files => files.Where(file =>
+                now - new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero) >= TemporaryFileGrace));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

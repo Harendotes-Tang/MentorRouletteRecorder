@@ -166,6 +166,27 @@ public sealed class GameInstallMemoryTests : IDisposable
         Assert.Null(memory.Recall());
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, the note in the data directory is read and written only as a
+    /// plain file of one name: a second name of a file kept elsewhere is neither read nor written through.
+    /// </summary>
+    [Fact]
+    public void File_Elevated_IsNeverReadOrWrittenThroughASecondName()
+    {
+        using var root = new PinnedDataRoot("GameInstallMemory");
+        var kept = Path.Combine(root.Protected, DatabasePaths.GameInstallFileName);
+        new FileGameInstallMemory(kept).Remember(CnExecutable);
+        var before = root.ProtectedContents();
+        var path = root.Combine(DatabasePaths.GameInstallFileName);
+        HardLink.Create(path, kept);
+        var memory = new FileGameInstallMemory(path);
+
+        Assert.Null(memory.Recall());
+        memory.Remember(@"E:\Games\FFXIV\game\ffxiv_dx11.exe");
+
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
     [Fact]
     public void File_IsInert_WithoutAPath()
     {

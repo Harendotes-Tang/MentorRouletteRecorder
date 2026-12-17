@@ -77,6 +77,7 @@ public sealed partial class CaptureValidationController : IDisposable
     private Session? _session;
     private CaptureValidationFailure? _lastFailure;
     private bool _disposed;
+    private int _retentionRefusalLogged;
     private string _state = "IDLE", _reason = "IDLE";
     private UserText _message = CollectorTexts.CaptureValidationIdle();
 
@@ -105,7 +106,9 @@ public sealed partial class CaptureValidationController : IDisposable
     /// Called at startup and after every session; three documents describe traces as 用完即弃
     /// (review finding H-1b, spec gap P1-21). Only whole session directories written by this
     /// service are touched: they are named &lt;timestamp&gt;-&lt;guid&gt; and contain nothing
-    /// the user put there.
+    /// the user put there. Elevated, the folder is listed and each session deleted through
+    /// <see cref="Storage.DataRootFile"/>: a <c>traces</c> folder, session or file that is a link is
+    /// refused, never followed (docs/privacy-boundary.md §4.4), and the sessions are written the same way.
     /// </summary>
     public void SweepTraces()
     {
@@ -115,7 +118,7 @@ public sealed partial class CaptureValidationController : IDisposable
         try
         {
             if (!System.IO.Directory.Exists(_directory)) return;
-            var sessions = System.IO.Directory.GetDirectories(_directory)
+            var sessions = Storage.DataRootFile.GetDirectories(_directory)
                 .Where(path => SessionDirectoryPattern().IsMatch(Path.GetFileName(path)))
                 .OrderByDescending(path => Path.GetFileName(path), StringComparer.Ordinal)
                 .ToArray();
@@ -129,7 +132,14 @@ public sealed partial class CaptureValidationController : IDisposable
                     System.Globalization.DateTimeStyles.AdjustToUniversal, out var written) &&
                     written < cutoff;
                 if (index < keep && !aged) continue;
-                try { System.IO.Directory.Delete(sessions[index], recursive: true); }
+                try { Storage.DataRootFile.DeleteDirectory(sessions[index], recursive: true); }
+                catch (Storage.UnsafeDataPathException ex)
+                {
+                    // Elevated, a session holding a link stays, and would stay at every sweep: said once, not in
+                    // silence (review 2026-12-16, CR S3, as for the speech cache).
+                    if (Interlocked.Exchange(ref _retentionRefusalLogged, 1) == 0)
+                        _services.Trace.Logger.WriteError("capture", "trace_retention_refused", ex);
+                }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // A file still open, or a permission we do not have. Retention is
@@ -376,10 +386,10 @@ public sealed partial class CaptureValidationController : IDisposable
                 // as soon as it was saved; under the Thai one it never aged (audit 2026-11-03, A2-2).
                 var path = Path.Combine(_directory, trace.Clock.UtcNow.ToString(
                     "yyyyMMddTHHmmssfff", System.Globalization.CultureInfo.InvariantCulture) + "-" + s.Id, "trace.jsonl");
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                Storage.DataRootFile.CreateDirectory(Path.GetDirectoryName(path)!);
                 lock (_gate) s.Path = path;
                 writer = trace.TraceWriterFactory?.Invoke(path) ?? new StreamWriter(
-                    new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(false));
+                    Storage.DataRootFile.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(false));
                 var sink = new CaptureTraceSink(writer, trace.Clock, s.Elapsed, identityProbe: identityProbe);
                 lock (_gate) { s.Sink = sink; s.Started = UtcTimestamp.Truncate(trace.Clock.UtcNow); }
                 sink.WriteHeader(new CaptureTraceHeader(s.Started.Value, s.Npcap.Version, game.GameBuild,
@@ -473,7 +483,11 @@ public sealed partial class CaptureValidationController : IDisposable
             {
                 // The service exclusively created this unique directory. Cancellation before
                 // startup succeeds removes only its own uncommitted trace, never user input.
-                if (Cleanup(() => { File.Delete(cancelledPath); Directory.Delete(Path.GetDirectoryName(cancelledPath)!); }, s))
+                if (Cleanup(() =>
+                    {
+                        Storage.DataRootFile.Delete(cancelledPath);
+                        Storage.DataRootFile.DeleteDirectory(Path.GetDirectoryName(cancelledPath)!);
+                    }, s))
                     lock (_gate) { s.Path = null; s.Sink = null; s.Queue = null; s.Dropped = null; s.Started = null; }
             }
             if (writer is not null && s.Path is not null && !s.WriteFailed)

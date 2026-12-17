@@ -4,6 +4,7 @@ using MentorRecorder.Collector.Contracts.Errors;
 using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Export;
+using Microsoft.Win32.SafeHandles;
 
 namespace MentorRecorder.Collector.Storage;
 
@@ -27,6 +28,10 @@ public sealed class SqliteDatabase : IDisposable
     private RunIdSpellings RunIds { get; init; } = new();
 
     private bool _disposed;
+
+    // Elevated, the -wal and -shm held from before SQLite opened them until the last close (HoldSideFiles); null otherwise
+    // and on every read-only snapshot view.
+    private SafeFileHandle[]? _sideFiles;
 
     /// <summary>Returns null when a UUID identifies several legacy records or tombstones.</summary>
     internal string? StoredRunIdOrNull(string id) => RunIds.Resolve(this, id);
@@ -90,13 +95,25 @@ public sealed class SqliteDatabase : IDisposable
     /// <param name="path">Database file path.</param>
     /// <param name="clock">Clock used to stamp migration rows.</param>
     /// <param name="openReadOnly">Opens a read-only connection to a file; the real one when null.</param>
-    internal static SqliteDatabase Open(string path, IClock clock, Func<string, SqliteConnection>? openReadOnly)
+    /// <param name="beforeSqliteOpens">
+    /// Called after the checks, just before SQLite opens the file: a seam for the test that tries to put a link in place
+    /// of a file SQLite keeps beside it in that instant; null in the shipping Collector.
+    /// </param>
+    internal static SqliteDatabase Open(
+        string path, IClock clock, Func<string, SqliteConnection>? openReadOnly, Action? beforeSqliteOpens = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(clock);
 
         var fullPath = System.IO.Path.GetFullPath(path);
         DatabasePaths.EnsureParentDirectory(fullPath);
+        RequirePlainDatabaseFiles(fullPath);
+        // Replay opens a database without a serve lease. Keep its checked name stable until SQLite has
+        // its own handle. The serve lease independently needs the file identity before it opens the host.
+        using var mainFile = DataRootFile.IsGuarded(fullPath)
+            ? DataRootFile.OpenHandle(fullPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite)
+            : null;
+        var sideFiles = HoldSideFiles(fullPath);
 
         var builder = new SqliteConnectionStringBuilder
         {
@@ -111,12 +128,16 @@ public sealed class SqliteDatabase : IDisposable
         var connection = new SqliteConnection(builder.ConnectionString);
         try
         {
+            beforeSqliteOpens?.Invoke();
             connection.Open();
             ApplyPragmas(connection);
             VerifyIntegrity(connection, fullPath);
             var applied = MigrationRunner.ReadAppliedMigrations(connection);
             var priorVersion = applied.Count == 0 ? 0 : applied.Keys.Max();
-            var database = new SqliteDatabase(connection, fullPath, priorVersion, openReadOnly ?? OpenReadOnlyConnection);
+            var database = new SqliteDatabase(connection, fullPath, priorVersion, openReadOnly ?? OpenReadOnlyConnection)
+            {
+                _sideFiles = sideFiles,
+            };
             string? snapshot = null;
             if (priorVersion > 0 && priorVersion < MigrationRunner.LatestVersion)
             {
@@ -148,13 +169,78 @@ public sealed class SqliteDatabase : IDisposable
         }
         catch (SqliteException ex)
         {
+            Release(sideFiles);
             connection.Dispose();
             throw RefusalToOpen(ex, fullPath);
         }
         catch
         {
+            Release(sideFiles);
             connection.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Elevated, refuses to let SQLite open the database when it, or a file SQLite keeps beside it, is there as anything
+    /// but a plain file of one name in the pinned data directory (docs/privacy-boundary.md section 4.4): SQLite opens and
+    /// creates them by name, so a link left in their place would be written through. Not elevated, nothing is checked.
+    ///
+    /// Nothing narrower is available: <c>SQLITE_FCNTL_PERSIST_WAL</c>, which would keep SQLite from deleting the
+    /// <c>-wal</c> by name when it closes, needs <c>sqlite3_file_control</c>, which SQLitePCLRaw 3.0.5 does not expose.
+    /// It is not needed for that deletion either: the data directory stays held, so the name is deleted there, and a
+    /// deletion by name removes a link, never what it points to. The <c>-wal</c> and <c>-shm</c> are then held from
+    /// before SQLite opens them (<see cref="HoldSideFiles"/>); the <c>-journal</c> cannot be: SQLite makes and removes it
+    /// for one transaction, in WAL mode only the switch of a new database into it.
+    /// </summary>
+    /// <param name="fullPath">The database file.</param>
+    internal static void RequirePlainDatabaseFiles(string fullPath)
+    {
+        foreach (var suffix in new[] { string.Empty, "-wal", "-shm", "-journal" })
+        {
+            DataRootFile.RequirePlainOrAbsent(fullPath + suffix);
+        }
+    }
+
+    /// <summary>
+    /// Elevated, makes the <c>-wal</c> and <c>-shm</c> beside the database - or opens them, when a run left them - as plain
+    /// files of one name in the pinned data directory (<see cref="DataRootFile.OpenHandle"/>), and holds them, shared for
+    /// reading and writing but not for deleting, until the database closes (review 2026-12-17, M2). SQLite opens them by
+    /// name; held from before that, neither can be removed or renamed to put a link in its place, between the check above
+    /// and SQLite's own open or later. SQLite uses them as it would have made them: an empty <c>-wal</c> reads as none,
+    /// and it opens both shared for reading and writing itself. Not elevated, null: nothing is held.
+    /// </summary>
+    /// <param name="fullPath">The database file.</param>
+    private static SafeFileHandle[]? HoldSideFiles(string fullPath)
+    {
+        if (!DataRootFile.IsGuarded(fullPath))
+        {
+            return null;
+        }
+
+        var held = new List<SafeFileHandle>(2);
+        try
+        {
+            foreach (var suffix in new[] { "-wal", "-shm" })
+            {
+                held.Add(DataRootFile.OpenHandle(
+                    fullPath + suffix, FileMode.OpenOrCreate, FileAccess.Read, FileShare.ReadWrite));
+            }
+
+            return held.ToArray();
+        }
+        catch
+        {
+            Release(held.ToArray());
+            throw;
+        }
+    }
+
+    private static void Release(SafeFileHandle[]? handles)
+    {
+        foreach (var handle in handles ?? Array.Empty<SafeFileHandle>())
+        {
+            handle.Dispose();
         }
     }
 
@@ -198,7 +284,7 @@ public sealed class SqliteDatabase : IDisposable
         if (snapshot is null) return;
         try
         {
-            File.Delete(snapshot);
+            DataRootFile.Delete(snapshot);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -935,6 +1021,8 @@ public sealed class SqliteDatabase : IDisposable
         try
         {
             using var pending = new AtomicExportFile(fullPath, overwrite);
+            // SQLite writes the staging file by name; elevated, it is held meanwhile so nothing can put a link there.
+            using (pending.HoldForPathWriter())
             using (var connection = _openReadOnly(Path))
             using (var command = connection.CreateCommand())
             {
@@ -997,6 +1085,12 @@ public sealed class SqliteDatabase : IDisposable
             }
 
             _disposed = true;
+
+            // The last close deletes the -wal and -shm by name, a deletion the holds would refuse - and SQLite retries a
+            // refused one for over a second per file. SQLite has both open itself, not shared for deleting, until then,
+            // and so does every read-only connection still open; a deletion by name in the held data directory removes
+            // that name alone, never what a link there points to.
+            Release(_sideFiles);
             _connection.Dispose();
         }
         finally

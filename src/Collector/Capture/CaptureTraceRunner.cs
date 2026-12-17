@@ -439,7 +439,7 @@ public static class CaptureTraceRunner
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))
         {
-            Directory.CreateDirectory(directory);
+            Storage.DataRootFile.CreateDirectory(directory);
         }
 
         var stopwatch = traceClock;
@@ -495,7 +495,7 @@ public static class CaptureTraceRunner
 
     private static TextWriter OpenTraceWriter(string path) =>
         new StreamWriter(
-            new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read),
+            Storage.DataRootFile.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read),
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
     /// <summary>

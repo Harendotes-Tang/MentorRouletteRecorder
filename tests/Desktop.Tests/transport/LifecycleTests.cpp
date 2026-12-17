@@ -22,6 +22,7 @@
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -600,6 +601,18 @@ void LifecycleTests::anMrTextLineShowsTheSentenceInTheInterfaceLanguage()
     QCOMPARE(mr::CollectorProcess::exitExplanation(3, lockedTail), lockedChinese);
     const mrtest::MarkedLanguage language;
     QCOMPARE(mr::CollectorProcess::exitExplanation(3, lockedTail), mrtest::marked("startup.db_locked", lockedChinese));
+
+    // An elevated start refused for its data directory (docs/privacy-boundary.md section 4.4) ends in "failed: " and
+    // announces its sentence by key like any other refusal: no list of keys stands between it and the player.
+    for (const char *key : {"startup.elevated_data_dir_elsewhere", "startup.elevated_data_dir_unsafe"}) {
+        const QVariantMap ref = mrtest::textRef(key, {{QStringLiteral("path"), path}});
+        const QString chinese = mr::collector_text::chinese(ref);
+        QVERIFY2(chinese.endsWith(path), key);
+        const QByteArray elevatedTail =
+            QByteArray("MR-TEXT ") + QJsonDocument(QJsonObject::fromVariantMap(ref)).toJson(QJsonDocument::Compact)
+            + "\r\nfailed: " + chinese.toUtf8() + "\r\n";
+        QCOMPARE(mr::CollectorProcess::exitExplanation(3, elevatedTail), mrtest::marked(key, chinese));
+    }
 }
 
 /// A launch Windows refuses outright is retried once - a scanner may have held

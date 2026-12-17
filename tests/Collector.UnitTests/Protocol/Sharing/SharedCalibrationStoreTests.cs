@@ -651,6 +651,47 @@ public sealed class SharedCalibrationStoreTests : IDisposable
         Assert.False(_store.IsUserRejected(Region.Cn, Build));
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, codes and the state file are written, read, kept aside when
+    /// unreadable and replaced on recovery in the data directory as before - but a build directory an ordinary program
+    /// turned into a junction is neither read nor written: what it points to is not offered, answers "unknown", and
+    /// stays exactly as it was.
+    /// </summary>
+    [Fact]
+    public void ElevatedTheStoreWorksInPlaceButNeverThroughAJunctionedBuildDirectory()
+    {
+        using var root = new PinnedDataRoot("SharedCalibrationStore");
+        var store = new SharedCalibrationStore(root.Combine("shared-calibrations"));
+        var code = Candidate(0xF001);
+        Assert.Equal(1, store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.Ok, code), T0).CodesWritten);
+        Assert.Single(store.LoadCandidates(Region.Cn, Build, Template));
+        var directory = SharedCalibrationStore.DirectoryFor(root.Combine("shared-calibrations"), Region.Cn, Build);
+        var state = Path.Combine(directory, SharedCalibrationStore.StateFileName);
+        File.WriteAllText(state, "{\"schema_version\":2}");
+        Assert.NotNull(store.RecordFetch(Region.Cn, Build, Template, Bed.Fetched(SharedFetchStatus.Ok, code), T0.AddHours(7))
+            .PreservedUnreadableState);
+        File.WriteAllText(state, "{\"schema_version\":2}");
+        var fingerprint = Assert.IsType<string>(store.RecoveryFingerprint(Region.Cn, Build));
+        var backup = Assert.IsType<string>(store.RecoverState(Region.Cn, Build, fingerprint, T0.AddHours(8)));
+        Assert.Equal("{\"schema_version\":2}", File.ReadAllText(Path.Combine(directory, backup)));
+        Assert.False(store.IsUserRejected(Region.Cn, Build) is null);
+
+        var other = Candidate(0xF002, build: OtherBuild);
+        new SharedCalibrationStore(root.Protected).RecordFetch(Region.Cn, OtherBuild, Template,
+            Bed.Fetched(SharedFetchStatus.Ok, other), T0);
+        var before = root.ProtectedContents();
+        Junction.Create(SharedCalibrationStore.DirectoryFor(root.Combine("shared-calibrations"), Region.Cn, OtherBuild),
+            SharedCalibrationStore.DirectoryFor(root.Protected, Region.Cn, OtherBuild));
+
+        Assert.Empty(store.LoadCandidates(Region.Cn, OtherBuild, Template));
+        Assert.Null(store.CodeText(Region.Cn, OtherBuild, other.CodeSha256));
+        Assert.Null(store.IsUserRejected(Region.Cn, OtherBuild));
+        Assert.False(store.RecordUserRejection(Region.Cn, OtherBuild, T0.AddHours(1)));
+        Assert.False(store.RecordFetch(Region.Cn, OtherBuild, Template,
+            Bed.Fetched(SharedFetchStatus.Ok, other), T0.AddHours(7)).Recorded);
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
     // -------------------------------------------------------------------------- inert
 
     [Fact]

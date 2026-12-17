@@ -15,7 +15,11 @@ namespace MentorRecorder.Collector.Export;
 public sealed record CandidateExportResult(string TargetPath, string Sha256Path, string Sha256,
     int ObservationCount, int ReviewCount, long ByteCount, DateTimeOffset CompletedAtUtc);
 
-/// <summary>只向用户本地允许目录导出独立证据及其 SHA256；不覆盖既有文件。</summary>
+/// <summary>
+/// 只向用户本地允许目录导出独立证据及其 SHA256；不覆盖既有文件。
+/// 暂存文件的写入、读取与删除都经 <see cref="DataRootFile"/>：以管理员身份运行时，数据目录中的链接一律拒绝
+/// （docs/privacy-boundary.md §4.4）。
+/// </summary>
 /// <param name="databasePath">打开的数据库文件；其所在目录决定未指定路径时的导出目录。</param>
 /// <param name="roundReport">软件对这一轮的识别结果；缺省时导出不带这一段。</param>
 public sealed class CandidateEvidenceExporter(
@@ -59,7 +63,7 @@ public sealed class CandidateEvidenceExporter(
         {
             using var evidence = new AtomicExportFile(path, overwrite: false);
             using var checksum = new AtomicExportFile(sidecar, overwrite: false);
-            using (var file = new FileStream(evidence.TemporaryPath, FileMode.Open, FileAccess.Write, FileShare.None))
+            using (var file = DataRootFile.Open(evidence.TemporaryPath, FileMode.Open, FileAccess.Write, FileShare.None))
             {
                 using var writer = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = true });
                 // The repository's read-only snapshot spans the synchronous enumeration, on a
@@ -112,12 +116,12 @@ public sealed class CandidateEvidenceExporter(
                     writer.Flush();
                 });
             }
-            using (var file = File.OpenRead(evidence.TemporaryPath))
+            using (var file = DataRootFile.Open(evidence.TemporaryPath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 byteCount = file.Length;
                 hash = Convert.ToHexString(SHA256.HashData(file)).ToLowerInvariant();
             }
-            File.WriteAllText(checksum.TemporaryPath, hash + "  " + Path.GetFileName(path) + "\n");
+            DataRootFile.WriteAllText(checksum.TemporaryPath, hash + "  " + Path.GetFileName(path) + "\n");
 
             // 两次重命名之间仍可能中断；只有校验文件也发布并匹配时才是一对完整证据。
             evidence.Commit();
@@ -137,7 +141,7 @@ public sealed class CandidateEvidenceExporter(
 
     private static void TryRemove(string path)
     {
-        try { File.Delete(path); }
+        try { DataRootFile.Delete(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

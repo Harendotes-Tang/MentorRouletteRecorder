@@ -204,7 +204,7 @@
 
 **記錄和附件在哪裡？**
 正式組建預設為 `%LOCALAPPDATA%\MentorRecorder\mentor_recorder.db`，每日備份在 `backups\`，保留最近 14 份。
-可使用 `MR_DATA_DIR` 變更資料目錄。備註圖片存放於程式目錄的 `note-images\`，可透過 `MR_NOTE_IMAGE_DIR` 變更。
+可使用 `MR_DATA_DIR` 變更資料目錄；以系統管理員身分執行時只使用目前 Windows 帳戶預設的資料目錄，`MR_DATA_DIR` 指向別處時 Collector 會拒絕啟動。備註圖片存放於程式目錄的 `note-images\`，可透過 `MR_NOTE_IMAGE_DIR` 變更。
 解除安裝時預設保留資料，已附加的備註圖片一律保留。
 
 **繁中服或國際服想協助採證，從哪裡開始？**

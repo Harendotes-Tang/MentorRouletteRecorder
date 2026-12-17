@@ -255,6 +255,49 @@ public sealed class BackupServiceTests : IDisposable
         AssertNoTemporaryFiles();
     }
 
+    // ---- elevated: nothing through a link -------------------------------------------
+
+    /// <summary>
+    /// Review 2026-12-16 (G-1, docs/privacy-boundary.md section 4.4). Elevated, a junction an ordinary program put in
+    /// place of <c>backups</c> takes neither the copy nor the retention sweep nor the staging-file sweep into the folder
+    /// it points at: the backup is refused as one whose folder cannot be made, and that folder is left as it was.
+    /// </summary>
+    [Fact]
+    public void ElevatedAJunctionedBackupFolderIsNeitherWrittenNorSwept()
+    {
+        using var root = new PinnedDataRoot("BackupService");
+        using var database = SqliteDatabase.Open(root.Combine(DatabasePaths.DatabaseFileName), _database.Clock);
+        SeedOlderBackups(root.Protected, BackupService.RetainedBackups + 2, _database.Clock.UtcNow);
+        StageFile(root.Protected, _database.Clock.UtcNow.AddHours(-2));
+        var before = root.ProtectedContents();
+        Junction.Create(root.Combine("backups"), root.Protected);
+
+        var refusal = Assert.Throws<CollectorException>(() => new BackupService(database, _database.Clock).CreateBackup());
+
+        Assert.Equal(ErrorCodes.ExportFailed, refusal.Code);
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
+    /// <summary>Elevated, a plain backup folder of the pinned data directory is written, pruned and swept as before.</summary>
+    [Fact]
+    public void ElevatedAPlainBackupFolderIsWrittenPrunedAndSweptAsBefore()
+    {
+        using var root = new PinnedDataRoot("BackupService");
+        using var database = SqliteDatabase.Open(root.Combine(DatabasePaths.DatabaseFileName), _database.Clock);
+        var service = new BackupService(database, _database.Clock);
+        SeedOlderBackups(service.DefaultDirectory, BackupService.RetainedBackups + 2, _database.Clock.UtcNow);
+        var stale = StageFile(service.DefaultDirectory, _database.Clock.UtcNow.AddHours(-2));
+
+        var result = service.CreateBackup();
+
+        Assert.True(result.IntegrityCheckPassed);
+        Assert.Equal(3, result.PrunedCount);
+        Assert.False(File.Exists(stale));
+        Assert.Equal(BackupService.RetainedBackups,
+            Directory.GetFiles(service.DefaultDirectory, BackupService.FileNamePrefix + "*.db").Length);
+        Assert.Empty(Directory.GetFiles(service.DefaultDirectory, AtomicExportFile.TemporaryPrefix + "*"));
+    }
+
     /// <summary>
     /// Writes <paramref name="count"/> automatically named backups, one a day before
     /// <paramref name="before"/>, and returns their paths.

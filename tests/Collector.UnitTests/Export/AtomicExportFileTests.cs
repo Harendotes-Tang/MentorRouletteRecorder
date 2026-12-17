@@ -1,5 +1,6 @@
 using System.Text;
 using MentorRecorder.Collector.Export;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.UnitTests;
 
@@ -30,6 +31,47 @@ public sealed class AtomicExportFileTests : IDisposable
         if (overwrite) Assert.Equal("existing user data", File.ReadAllText(target));
         else Assert.False(File.Exists(target));
         AssertNoTemporaryFiles();
+    }
+
+    /// <summary>
+    /// Review 2026-12-16 (G-1, docs/privacy-boundary.md section 4.4). Elevated, in the pinned data directory: the staging
+    /// file stays free for its caller to write by name, as the candidate-evidence export does; it is held only while a
+    /// writer that opens it by name runs (SQLite's VACUUM INTO), and nobody can delete or rename it then; and one swapped
+    /// for a second name of a file elsewhere is never published.
+    /// </summary>
+    [Fact]
+    public void ElevatedTheStagingFileIsHeldOnlyForAWriterByNameAndNeverPublishedThroughALink()
+    {
+        using var root = new PinnedDataRoot("AtomicExport");
+        var target = root.Combine("exports", "evidence.json");
+        using (var pending = new AtomicExportFile(target, overwrite: false))
+        {
+            File.WriteAllText(pending.TemporaryPath, "written by name");
+            using (pending.HoldForPathWriter())
+            {
+                Assert.ThrowsAny<IOException>(() => File.Delete(pending.TemporaryPath));
+                using var writer = new FileStream(
+                    pending.TemporaryPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+                writer.WriteByte((byte)'W');
+            }
+
+            pending.Commit();
+        }
+
+        Assert.Equal("Written by name", File.ReadAllText(target));
+
+        var elsewhere = Path.Combine(root.Protected, "secret.json");
+        File.WriteAllText(elsewhere, "protected");
+        var second = root.Combine("exports", "second.json");
+        using (var pending = new AtomicExportFile(second, overwrite: false))
+        {
+            File.Delete(pending.TemporaryPath);
+            HardLink.Create(pending.TemporaryPath, elsewhere);
+            Assert.Throws<UnsafeDataPathException>(() => pending.Commit());
+        }
+
+        Assert.False(File.Exists(second));
+        Assert.Equal("protected", File.ReadAllText(elsewhere));
     }
 
     [Fact]

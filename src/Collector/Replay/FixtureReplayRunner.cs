@@ -92,14 +92,33 @@ public sealed record FixtureReplayResult(
 /// </summary>
 public static class FixtureReplayRunner
 {
+    /// <summary>
+    /// Where a replay given no database keeps one: a hash-named file under <c>MentorRecorder</c> in this process's temp
+    /// folder. Elevated, refused before anything is made there (docs/privacy-boundary.md section 4.4; review 2026-12-17,
+    /// L1): the temp folder is the one the user's environment names, and an ordinary program of the user can put a link
+    /// on the way to it, which a database written there with administrator rights would follow. An elevated replay names
+    /// its database in the data directory instead (<c>--db</c>).
+    /// </summary>
+    /// <param name="parts">The folders and file name below <c>%TEMP%\MentorRecorder</c>.</param>
+    internal static string TemporaryDatabasePath(params string[] parts)
+    {
+        var path = Path.Combine([Path.GetTempPath(), "MentorRecorder", .. parts]);
+        // Asked of the token too, not only of the pinned folder: a caller that never pinned one is refused as well.
+        return ElevatedDataRoot.Current is null && !Capture.WindowsNpcapEnvironment.SplitTokenElevated
+            ? path
+            : throw UnsafeDataPathException.Elsewhere(path);
+    }
+
     /// <summary>Replays one fixture into a database and reports everything it did.</summary>
     /// <param name="fixturePath">Fixture file to replay.</param>
-    /// <param name="databasePath">Database to write to; a hash-named temp file when null.</param>
+    /// <param name="databasePath">
+    /// Database to write to; a hash-named temp file when null, which an elevated run refuses
+    /// (<see cref="TemporaryDatabasePath"/>).
+    /// </param>
     public static FixtureReplayResult Run(string fixturePath, string? databasePath = null)
     {
         var fixture = ReplayFixtureLoader.Load(fixturePath);
-        databasePath ??= Path.Combine(
-            Path.GetTempPath(), "MentorRecorder", "replay", fixture.Sha256 + ".db");
+        databasePath ??= TemporaryDatabasePath("replay", fixture.Sha256 + ".db");
         var clock = new ReplayClock(fixture.Session.StartedAtUtc);
         using var database = SqliteDatabase.Open(databasePath, clock);
         var settings = new SettingsRepository(database, clock);

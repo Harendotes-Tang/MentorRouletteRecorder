@@ -49,7 +49,10 @@ public sealed record CalibrationRehearsal(Region Region, string GameBuild)
             string.Equals(profile.GameBuild, GameBuild, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Reads a switch file. Never throws; anything but a well-formed switch is null.</summary>
+    /// <summary>
+    /// Reads a switch file. Never throws; anything but a well-formed switch is null - a file an elevated Collector
+    /// refuses as a link included (<see cref="DataRootFile"/>, docs/privacy-boundary.md §4.4).
+    /// </summary>
     /// <param name="path">File to read.</param>
     public static CalibrationRehearsal? Read(string path)
     {
@@ -63,7 +66,7 @@ public sealed record CalibrationRehearsal(Region Region, string GameBuild)
 
             // Read as text, not bytes: the file is written by hand, and Windows PowerShell writes UTF-16 or UTF-8
             // with a byte order mark, either of which a byte-level parse refuses.
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            using var document = JsonDocument.Parse(DataRootFile.ReadAllText(path));
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("region", out var regionText) || regionText.ValueKind != JsonValueKind.String ||

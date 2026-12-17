@@ -271,6 +271,28 @@ public sealed class CaptureTraceTests
         Assert.Contains("trace.jsonl", sidecar, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, in the data directory, a trace is hashed and its sidecar written
+    /// only as plain files of one name: a second name of a file kept elsewhere is neither hashed nor written through.
+    /// </summary>
+    [Fact]
+    public void Elevated_TheSidecarIsNeverWrittenAndNoTraceHashedThroughASecondName()
+    {
+        using var root = new PinnedDataRoot("Trace");
+        var kept = Path.Combine(root.Protected, "kept.txt");
+        File.WriteAllText(kept, "not a sidecar");
+        var before = root.ProtectedContents();
+        var path = root.Combine("trace.jsonl");
+        File.WriteAllText(path, "{}\n");
+        HardLink.Create(path + CaptureTraceDigest.SidecarExtension, kept);
+        HardLink.Create(root.Combine("other.jsonl"), kept);
+
+        Assert.Throws<Storage.UnsafeDataPathException>(() => CaptureTraceDigest.WriteSidecar(path));
+        Assert.Throws<Storage.UnsafeDataPathException>(() => CaptureTraceDigest.Compute(root.Combine("other.jsonl")));
+
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
     [Fact]
     public void RanksThePlantedOpcodeFirst_WhenItAppearsAtEveryPop()
     {

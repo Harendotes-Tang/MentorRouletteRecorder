@@ -9,7 +9,8 @@
 文件位置：`%LOCALAPPDATA%\MentorRecorder\mentor_recorder.db`（开发构建的桌面端改用
 `%LOCALAPPDATA%\MentorRecorder-dev\mentor_recorder.db`，见 [architecture.md](architecture.md) §2.3）。
 数据库文件可由 `--db <path>` 单独指定，也可由环境变量 `MR_DATA_DIR` 连同日志、备份、
-默认导出目录一并迁移（见 [architecture.md](architecture.md) §2.3）。
+默认导出目录一并迁移（见 [architecture.md](architecture.md) §2.3）；以管理员身份运行时只能使用默认位置
+（[privacy-boundary.md](privacy-boundary.md) §4.4）。
 只有 `MentorRecorder.Collector.exe` 打开写连接，Desktop 端**永不**直接访问数据库。
 
 连接参数：`journal_mode = WAL`、`synchronous = FULL`、`foreign_keys = ON`、

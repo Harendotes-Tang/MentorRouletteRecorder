@@ -92,6 +92,30 @@ public sealed class RouletteNameOverrideRecoveryTests : IDisposable
         Assert.Equal("新的本机名称", loaded[(Region.Cn, 42)]);
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, corrections are kept in the data directory as before; through a
+    /// junction an ordinary program put where their folder is, nothing is read or written, and what it points to stays.
+    /// </summary>
+    [Fact]
+    public void ElevatedCorrectionsAreKeptInPlaceButNeverThroughAJunctionedFolder()
+    {
+        var now = new DateTimeOffset(2026, 10, 21, 0, 0, 0, TimeSpan.Zero);
+        using var root = new PinnedDataRoot("RouletteNames");
+        var plain = root.Combine(RouletteNameOverrides.DirectoryName, RouletteNameOverrides.FileName);
+        Assert.True(RouletteNameOverrides.Record(plain, Region.Cn, 42, "本机名称", now));
+        Assert.Equal("本机名称", RouletteNameOverrides.Load(plain)[(Region.Cn, 42)]);
+
+        var kept = Path.Combine(root.Protected, RouletteNameOverrides.FileName);
+        Assert.True(RouletteNameOverrides.Record(kept, Region.Cn, 42, "别处的名称", now));
+        var before = root.ProtectedContents();
+        Junction.Create(root.Combine("linked"), root.Protected);
+        var linked = root.Combine("linked", RouletteNameOverrides.FileName);
+
+        Assert.Empty(RouletteNameOverrides.Load(linked));
+        Assert.False(RouletteNameOverrides.Record(linked, Region.Cn, 43, "新的本机名称", now));
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
     private string Write(string json)
     {
         var path = _directory.Combine("roulette-names.json");

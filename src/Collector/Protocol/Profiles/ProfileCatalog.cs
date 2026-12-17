@@ -261,8 +261,8 @@ public sealed class ProfileCatalog
         string[] files;
         try
         {
-            files = Directory
-                .EnumerateFiles(Path.GetFullPath(root), "*.json", SearchOption.AllDirectories)
+            var full = Path.GetFullPath(root);
+            files = ListProfileFiles(full)
                 .Where(IsProtocolProfileFile)
                 .OrderBy(path => path, StringComparer.Ordinal)
                 .ToArray();
@@ -281,6 +281,32 @@ public sealed class ProfileCatalog
         return files.Select(ProfileLoader.Validate)
             .Where(report => allowCandidate || report.Status != "CANDIDATE")
             .ToArray();
+    }
+
+    /// <summary>
+    /// Every <c>*.json</c> under a root. Elevated, in the data directory, a root that is a link is refused and no folder
+    /// that is one is entered (docs/privacy-boundary.md section 4.4): nothing beyond the data directory is listed, and
+    /// <see cref="ProfileLoader"/> reads each file only as a plain file of one name.
+    /// </summary>
+    private static IEnumerable<string> ListProfileFiles(string root)
+    {
+        if (!DataRootFile.IsGuarded(root))
+        {
+            return Directory.EnumerateFiles(root, "*.json", SearchOption.AllDirectories);
+        }
+
+        if (File.GetAttributes(root).HasFlag(FileAttributes.ReparsePoint))
+        {
+            throw new UnsafeDataPathException(root);
+        }
+
+        return Directory.EnumerateFiles(root, "*.json", new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = false,
+            MatchType = MatchType.Win32,
+        });
     }
 
     /// <summary>
@@ -429,29 +455,26 @@ public sealed class ProfileCatalog
     /// gone, and never touches <see cref="SchemaFileName"/>. Pure directory
     /// hygiene: it does no scheduling and is safe to call from a startup path.
     ///
-    /// Elevated (split token), nothing is deleted (review 2026-12-16, H1). The root and everything in it are the
-    /// user's to arrange: a region folder can be a junction into a folder only administrators may change, and the root
-    /// itself can be moved into one with <c>MR_DATA_DIR</c> or the user's own shell folders, no link needed - the
-    /// installation's <c>protocol-profiles</c>, say. A prune with administrator rights would let any ordinary program of
-    /// the user choose what it deletes (docs/privacy-boundary.md, G-1). What is kept meanwhile is a few kilobytes per
-    /// game build, pruned by the next ordinary run.
+    /// Elevated, every file is listed, read and deleted through <see cref="DataRootFile"/> (review 2026-12-16, H1;
+    /// docs/privacy-boundary.md section 4.4). The root and everything in it are the user's to arrange: a region folder
+    /// can be a junction into a folder only administrators may change - the installation's <c>protocol-profiles</c>,
+    /// say. The data directory is pinned, so a plain root is pruned as it is not elevated; a profile that is a link or
+    /// has a second name is left where it is, and a region folder, or the root, that is a link is not pruned: the
+    /// refusal goes to <paramref name="refused"/> and the other region folders are pruned, or, without one, it ends
+    /// the prune as an <see cref="UnsafeDataPathException"/>.
     /// </summary>
     /// <param name="localRoot">Calibrated profile directory; a missing one deletes nothing.</param>
     /// <param name="keepPerRegion">How many files to keep per region subdirectory.</param>
-    /// <param name="elevated">
-    /// Whether this process holds the elevated half of a split token; asked of this process's token
-    /// (<see cref="Capture.WindowsNpcapEnvironment.SplitTokenElevated"/>) when null.
+    /// <param name="refused">
+    /// Told of each folder refused as a link, elevated (an <see cref="UnsafeDataPathException"/>); null lets the refusal
+    /// end the prune.
     /// </param>
     /// <returns>Paths of the files that were deleted.</returns>
-    public static IReadOnlyList<string> PruneLocalProfiles(string localRoot, int keepPerRegion = 3, bool? elevated = null)
+    public static IReadOnlyList<string> PruneLocalProfiles(
+        string localRoot, int keepPerRegion = 3, Action<IOException>? refused = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(localRoot);
         ArgumentOutOfRangeException.ThrowIfNegative(keepPerRegion);
-
-        if (elevated ?? Capture.WindowsNpcapEnvironment.SplitTokenElevated)
-        {
-            return Array.Empty<string>();
-        }
 
         if (!Directory.Exists(localRoot))
         {
@@ -459,53 +482,73 @@ public sealed class ProfileCatalog
         }
 
         var deleted = new List<string>();
-        foreach (var regionDirectory in Directory.EnumerateDirectories(localRoot))
+        try
         {
-            var newestFirst = Directory
-                .EnumerateFiles(regionDirectory, "*.json", SearchOption.TopDirectoryOnly)
-                .Where(path => !string.Equals(Path.GetFileName(path), SchemaFileName, StringComparison.OrdinalIgnoreCase))
-                .Select(path => (Path: path, GeneratedAt: ReadGeneratedAtOrFileTime(path)))
-                .OrderByDescending(file => file.GeneratedAt)
-                .ToArray();
-
-            foreach (var file in newestFirst.Skip(keepPerRegion))
+            foreach (var regionDirectory in DataRootFile.GetDirectories(localRoot))
             {
                 try
                 {
-                    File.Delete(file.Path);
-                    deleted.Add(file.Path);
+                    PruneRegion(regionDirectory, keepPerRegion, deleted);
                 }
-                catch (IOException)
+                catch (UnsafeDataPathException ex) when (refused is not null)
                 {
-                    // A file the OS is still holding open is left for the next run; retention
-                    // is a best-effort sweep, never a hard requirement of startup.
-                }
-            }
-
-            // A shared profile's displaced copy goes with the profile it belongs to: a build that
-            // is pruned never writes that path again, so nothing else would ever remove it (audit
-            // 2026-11-20, E-2). Copies orphaned before this sweep existed go the same way.
-            foreach (var displaced in Directory.EnumerateFiles(
-                regionDirectory, "*.json" + DisplacedSuffix, SearchOption.TopDirectoryOnly))
-            {
-                if (File.Exists(displaced[..^DisplacedSuffix.Length]))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    File.Delete(displaced);
-                    deleted.Add(displaced);
-                }
-                catch (IOException)
-                {
-                    // Best effort, as above.
+                    refused(ex);
                 }
             }
         }
+        catch (UnsafeDataPathException ex) when (refused is not null)
+        {
+            refused(ex);
+        }
 
         return deleted;
+    }
+
+    /// <summary>One region folder of <see cref="PruneLocalProfiles"/>; what it deletes is added to <paramref name="deleted"/>.</summary>
+    private static void PruneRegion(string regionDirectory, int keepPerRegion, List<string> deleted)
+    {
+        var newestFirst = DataRootFile.GetFiles(regionDirectory, "*.json")
+            .Select(file => Path.Combine(regionDirectory, file.Name))
+            .Where(path => !string.Equals(Path.GetFileName(path), SchemaFileName, StringComparison.OrdinalIgnoreCase))
+            .Select(path => (Path: path, GeneratedAt: ReadGeneratedAtOrFileTime(path)))
+            .OrderByDescending(file => file.GeneratedAt)
+            .ToArray();
+
+        foreach (var file in newestFirst.Skip(keepPerRegion))
+        {
+            try
+            {
+                DataRootFile.Delete(file.Path);
+                deleted.Add(file.Path);
+            }
+            catch (IOException)
+            {
+                // A file the OS is still holding open is left for the next run; retention
+                // is a best-effort sweep, never a hard requirement of startup.
+            }
+        }
+
+        // A shared profile's displaced copy goes with the profile it belongs to: a build that
+        // is pruned never writes that path again, so nothing else would ever remove it (audit
+        // 2026-11-20, E-2). Copies orphaned before this sweep existed go the same way.
+        foreach (var displaced in DataRootFile.GetFiles(regionDirectory, "*.json" + DisplacedSuffix)
+                     .Select(file => Path.Combine(regionDirectory, file.Name)))
+        {
+            if (File.Exists(displaced[..^DisplacedSuffix.Length]))
+            {
+                continue;
+            }
+
+            try
+            {
+                DataRootFile.Delete(displaced);
+                deleted.Add(displaced);
+            }
+            catch (IOException)
+            {
+                // Best effort, as above.
+            }
+        }
     }
 
     /// <summary>
@@ -524,7 +567,7 @@ public sealed class ProfileCatalog
     {
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            using var document = JsonDocument.Parse(DataRootFile.ReadAllText(path));
             if (document.RootElement.TryGetProperty("generated_at", out var value) &&
                 value.ValueKind == JsonValueKind.String &&
                 DateTimeOffset.TryParse(value.GetString(), out var generatedAt))

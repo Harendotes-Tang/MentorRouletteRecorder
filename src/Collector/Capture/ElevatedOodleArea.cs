@@ -1,6 +1,6 @@
-using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using MentorRecorder.Collector.Storage;
 using Microsoft.Win32.SafeHandles;
 
 namespace MentorRecorder.Collector.Capture;
@@ -30,14 +30,6 @@ internal sealed class ElevatedOodleArea : IDisposable
 
     /// <summary>Folder inside it that this process's temp folder points at while Machina initializes.</summary>
     internal const string TempDirectoryName = "temp";
-
-    // CreateFileW, for a folder as the entry itself (UpdateDownloadFiles does the same for its own folder).
-    private const uint ListDirectory = 0x0001;
-    private const uint ReadAttributes = 0x0080;
-    private const uint ReadControl = 0x0002_0000;
-    private const uint Synchronize = 0x0010_0000;
-    private const uint BackupSemantics = 0x0200_0000;
-    private const uint OpenReparsePoint = 0x0020_0000;
 
     /// <summary>Rights that let a holder change what the folder holds or who may.</summary>
     private const FileSystemRights WriteRights =
@@ -123,27 +115,6 @@ internal sealed class ElevatedOodleArea : IDisposable
         }
     }
 
-    /// <summary>
-    /// Holds a folder of the user's as <see cref="Hold"/> does, when it is a plain folder that resolves to exactly the
-    /// path given, so no link stands anywhere on the way to it either; null otherwise, which includes a path written
-    /// with short (8.3) names. While the handle is held neither the folder nor any folder above it can be renamed or
-    /// replaced, so a file deleted by its name inside it is deleted there and nowhere a link points to: what an
-    /// elevated process may delete in a folder an ordinary program of the user can arrange (review 2026-12-16, H1).
-    /// </summary>
-    /// <param name="directory">The folder.</param>
-    internal static SafeFileHandle? HoldUnlinked(string directory)
-    {
-        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        var handle = Hold(path);
-        if (handle is not null && string.Equals(FinalPath(handle), path, StringComparison.OrdinalIgnoreCase))
-        {
-            return handle;
-        }
-
-        handle?.Dispose();
-        return null;
-    }
-
     /// <summary>Releases the folder; it stays on disk for the next round.</summary>
     public void Dispose()
     {
@@ -175,7 +146,7 @@ internal sealed class ElevatedOodleArea : IDisposable
             new DirectoryInfo(path).Create(security);
         }
 
-        handle = Hold(path);
+        handle = DataRootFile.Hold(path);
         if (handle is null)
         {
             problem = "not_a_plain_folder";
@@ -200,7 +171,7 @@ internal sealed class ElevatedOodleArea : IDisposable
             }
         }
 
-        resolved = FinalPath(handle);
+        resolved = DataRootFile.FinalPath(handle);
         if (resolved is null)
         {
             problem = "path_unresolvable";
@@ -231,61 +202,4 @@ internal sealed class ElevatedOodleArea : IDisposable
             }
         }
     }
-
-    /// <summary>
-    /// Opens a folder as the entry itself, shared for reading and writing but not for deleting: while it is open the
-    /// folder cannot be renamed, removed or replaced, nor can any folder above it. Null when it is a link or a file.
-    /// </summary>
-    private static SafeFileHandle? Hold(string path)
-    {
-        var handle = CreateFileW(path, ListDirectory | ReadAttributes | ReadControl | Synchronize,
-            FileShare.Read | FileShare.Write, IntPtr.Zero, FileMode.Open, BackupSemantics | OpenReparsePoint, IntPtr.Zero);
-        try
-        {
-            if (!handle.IsInvalid && File.GetAttributes(handle) is var held &&
-                held.HasFlag(FileAttributes.Directory) && !held.HasFlag(FileAttributes.ReparsePoint))
-            {
-                return handle;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A folder that cannot be looked at through its own handle is not one to load from.
-        }
-
-        handle.Dispose();
-        return null;
-    }
-
-    /// <summary>The DOS path a held folder resolves to, every link taken out; null when it has none (a share, say).</summary>
-    private static string? FinalPath(SafeFileHandle handle)
-    {
-        var buffer = new char[1024];
-        var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
-        if (length == 0 || length >= buffer.Length)
-        {
-            return null;
-        }
-
-        var path = new string(buffer, 0, (int)length);
-        if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        return path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path[4..] : path;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
-    private static extern SafeFileHandle CreateFileW(
-        string fileName,
-        uint desiredAccess,
-        FileShare shareMode,
-        IntPtr securityAttributes,
-        FileMode creationDisposition,
-        uint flagsAndAttributes,
-        IntPtr templateFile);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
-    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, char[] path, uint length, uint flags);
 }

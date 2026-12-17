@@ -541,8 +541,9 @@ VERIFIED 模板还必须有 `field = "calibration.finder_request.roulette_field"
   （无论是否可用）标记为 `Shadowed`：它们不参与选择，也不会与之构成 `AMBIGUOUS`。同版本没有任何可用档案时，
   不标记任何档案。剩余条目再按 §6 的歧义规则检查。候选档案从不参与排序与遮蔽。
   `ProfileCatalog.LoadDefault()` 仍然只读随包目录。
-- 每区服只保留最新 3 份，采集服务启动时清理；以管理员身份运行时不清理，留给下一次普通权限启动
-  （[privacy-boundary.md](privacy-boundary.md) §4.3 末条）。
+- 每区服只保留最新 3 份，采集服务启动时清理；以管理员身份运行时同样清理，但每个文件都不经过链接读取或删除，
+  是链接的区服文件夹这次不清理，本机日志记 `startup/local_profiles_prune_refused`，其余区服照常清理（[privacy-boundary.md](privacy-boundary.md) §4.4）。
+  以管理员身份运行时，数据目录中的档案所引用的 `fixtures` 也必须位于数据目录内，否则记为 `E_PROFILE_FIXTURE_PATH`。
 - 写出前先经 `ProfileLoader.Validate`，写出后 Collector 重新从磁盘读目录并按路径重选。
   只有当选中的档案正是刚写出的那一份、且状态为 VERIFIED 时才绑定；绑定从不接受内存中的草稿对象。
 - 界面与诊断报告把它标为 `profile_origin = LOCAL_CALIBRATION`（"本机校准"），

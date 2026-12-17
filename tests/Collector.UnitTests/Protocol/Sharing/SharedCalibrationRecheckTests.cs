@@ -274,6 +274,38 @@ public sealed class SharedCalibrationRecheckTests : IDisposable
     }
 
     /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, a shared profile is written, its displaced document kept, put back
+    /// and removed in the data directory as before; through a junction an ordinary program put where the region folder
+    /// is, nothing is written, renamed, copied or deleted, and what it points to stays as it was.
+    /// </summary>
+    [Fact]
+    public void ElevatedSharedProfilesAreKeptInPlaceButNeverThroughAJunctionedRegionFolder()
+    {
+        using var root = new PinnedDataRoot("SharedProfileFiles");
+        var queue = Bed.BuildSharedProfile(_bed.CodeFromEveningA(CalibrationTrafficCases.QueueRequest).Payload, Bed.Confirmed);
+        var announced = Bed.BuildSharedProfile(_bed.CodeFromEveningA(CalibrationTrafficCases.ReplyState).Payload, Bed.Confirmed);
+        var shared = root.Combine(ProfileCatalog.SharedDirectoryName);
+        SharedProfileFiles.Write(queue, shared);
+        SharedProfileFiles.Write(announced, shared);
+        Assert.True(File.Exists(SharedProfileFiles.PathFor(shared, Region.Cn, Bed.Build) + ProfileCatalog.DisplacedSuffix));
+        Assert.True(SharedProfileFiles.DeleteIfMatches(shared, Region.Cn, Bed.Build, announced.ProfileSha256!));
+        Assert.True(SharedProfileFiles.Delete(shared, Region.Cn, Bed.Build));
+
+        SharedProfileFiles.Write(queue, root.Protected);
+        SharedProfileFiles.Write(announced, root.Protected);
+        var before = root.ProtectedContents();
+        var linked = Directory.CreateDirectory(root.Combine("linked")).FullName;
+        Junction.Create(Path.Combine(linked, LocalProfileWriter.RegionDirectory(Region.Cn)),
+            Path.GetDirectoryName(SharedProfileFiles.PathFor(root.Protected, Region.Cn, Bed.Build))!);
+
+        Assert.ThrowsAny<IOException>(() => SharedProfileFiles.Write(queue, linked));
+        Assert.False(SharedProfileFiles.DeleteIfMatches(linked, Region.Cn, Bed.Build, announced.ProfileSha256!));
+        Assert.False(SharedProfileFiles.Delete(linked, Region.Cn, Bed.Build));
+        SharedProfileFiles.ForgetDisplaced(linked, Region.Cn, Bed.Build);
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
+    /// <summary>
     /// The race itself (2026-09-21 full-audit finding 12), driven through the product rather than the decision
     /// alone. A queue-inferred shared code A is in force and has recorded an evening; a published code B that
     /// reads the match outranks it, is verified on that evening's evidence and is being bound - its document is

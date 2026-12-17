@@ -3,6 +3,7 @@ using System.Text;
 using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Speech;
+using MentorRecorder.Collector.Storage;
 using MentorRecorder.Collector.Storage.Repositories;
 using Microsoft.Data.Sqlite;
 
@@ -107,6 +108,29 @@ public sealed class OnlineSpeechServiceTests : IDisposable
         var store = new SpeechKeyStore(_directory, new BrokenProtector());
         File.WriteAllBytes(store.FilePath, new byte[] { 9 });
         Assert.Null(store.Read("azure:x"));
+    }
+
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, the key file is read, replaced and removed only as a plain file
+    /// of one name: a second name of another file in its place - here a key of the same user kept elsewhere - is
+    /// neither read nor removed, and what it names stays exactly as it was.
+    /// </summary>
+    [Fact]
+    public void ElevatedTheKeyFileIsNeverReachedThroughASecondName()
+    {
+        using var root = new PinnedDataRoot("SpeechKeyStore");
+        new SpeechKeyStore(root.Protected).Write("azure:x", SpeechFixtures.Key);
+        var before = root.ProtectedContents();
+        var store = new SpeechKeyStore(root.Path);
+        HardLink.Create(store.FilePath, Path.Combine(root.Protected, SpeechKeyStore.FileName));
+
+        Assert.Null(store.Read("azure:x"));
+        Assert.Throws<UnsafeDataPathException>(() => store.Write("azure:x", "replacement-key"));
+        Assert.Throws<UnsafeDataPathException>(() => store.Clear());
+
+        Assert.True(File.Exists(store.FilePath));
+        Assert.Equal(before, root.ProtectedContents());
+        Assert.Empty(Directory.GetFiles(root.Path, SpeechKeyStore.FileName + ".*.tmp"));
     }
 
     // -------------------------------------------------------------------- settings

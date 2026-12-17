@@ -672,6 +672,10 @@ const CatalogueEntry kEntries[] = {
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "无法打开数据库，本软件无法启动。磁盘空间不足。请先把数据库文件复制一份保存到别处，再排查问题。数据库文件：{path}", "startup.db_open_disk_full"), .args = "path:text"},
     //: Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written.
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "无法打开数据库，本软件无法启动。读写该文件时出错。请先把数据库文件复制一份保存到别处，再排查问题。数据库文件：{path}", "startup.db_open_io"), .args = "path:text"},
+    //: Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the data folder, database or log folder that was named. MR_DATA_DIR is the name of an environment variable; keep it as it is.
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "以管理员身份运行时，采集服务只使用默认位置的数据文件夹，而这次指定的位置不是它，本软件无法启动。请以普通权限运行本软件；如需以管理员身份运行，请取消对数据文件夹位置的更改（例如环境变量 MR_DATA_DIR）。位置：{path}", "startup.elevated_data_dir_elsewhere"), .args = "path:text"},
+    //: Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the folder or file that was refused. junction is a Windows term; keep it as it is.
+    {.source = QT_TRANSLATE_NOOP3("CollectorText", "以管理员身份运行时，数据文件夹及其中的文件必须是普通的文件夹和文件，而这里是链接（例如 junction 或符号链接）、有多个名称的硬链接，或属于其他账户，本软件无法启动。请以普通权限运行本软件，或移除该链接后重试。位置：{path}", "startup.elevated_data_dir_unsafe"), .args = "path:text"},
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "无法建立 Collector 单实例锁，详情见本机日志。", "startup.lock_failed"), .args = ""},
     //: Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the folder the diagnostic logs are written to.
     {.source = QT_TRANSLATE_NOOP3("CollectorText", "无法在日志文件夹中写入文件，采集服务无法启动。可能是磁盘空间已满、当前用户没有写入权限，或该位置已有一个同名的文件。日志文件夹：{path}", "startup.log_dir_unwritable"), .args = "path:text"},

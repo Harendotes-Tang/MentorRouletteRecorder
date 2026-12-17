@@ -50,6 +50,27 @@ public sealed class CalibrationEvidenceReceiptStoreTests
         Assert.Null(new CalibrationEvidenceReceiptStore(root).Find(Target()));
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, receipts are kept in the data directory as before; through a
+    /// junction an ordinary program put where their folder is, nothing is read or written, and what it points to stays.
+    /// </summary>
+    [Fact]
+    public void ElevatedReceiptsAreKeptInPlaceButNeverThroughAJunctionedFolder()
+    {
+        using var root = new PinnedDataRoot("CalibrationEvidenceReceiptStore");
+        Assert.True(new CalibrationEvidenceReceiptStore(root.Combine("public-evidence")).Append(Target(), Session()));
+        Assert.NotNull(new CalibrationEvidenceReceiptStore(root.Combine("public-evidence")).Find(Target()));
+
+        Assert.True(new CalibrationEvidenceReceiptStore(root.Protected).Append(Target(), Session()));
+        var before = root.ProtectedContents();
+        Junction.Create(root.Combine("linked"), root.Protected);
+
+        var linked = new CalibrationEvidenceReceiptStore(root.Combine("linked"));
+        Assert.Null(linked.Find(Target()));
+        Assert.False(linked.Append(Target(1), Session()));
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
     [Fact]
     public void MissingOrNegativeHealthAndIncompleteSessionsCannotBePersisted()
     {

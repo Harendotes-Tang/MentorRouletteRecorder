@@ -26,76 +26,13 @@ import subprocess
 import tempfile
 import unittest
 
-import test_installer_directories
+from installer_fixture import find_compiler, installer_text, pascal_code, routine, string_constant
 
 
 REPO = Path(__file__).resolve().parents[2]
-INSTALLER = REPO / "installer/MentorRecorder.iss"
 APP_SETTINGS = REPO / "src/Desktop/cpp/AppSettings.cpp"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_VALUE = "MentorRecorder"
-
-
-def installer_text():
-    return INSTALLER.read_text(encoding="utf-8-sig")
-
-
-def pascal_code():
-    """The [Code] section with Pascal comments removed and string literals kept."""
-    text = installer_text()
-    code = text[text.index("\n[Code]") + len("\n[Code]"):]
-    out, i = [], 0
-    while i < len(code):
-        if code[i] == "'":
-            end = i + 1
-            while end < len(code):
-                if code[end] == "'" and code[end + 1:end + 2] == "'":
-                    end += 2
-                elif code[end] == "'":
-                    break
-                else:
-                    end += 1
-            out.append(code[i:end + 1])
-            i = end + 1
-        elif code.startswith("//", i):
-            i = code.find("\n", i)
-            i = len(code) if i < 0 else i
-        elif code[i] == "{":
-            i = code.index("}", i) + 1
-        elif code.startswith("(*", i):
-            i = code.index("*)", i) + 2
-        else:
-            out.append(code[i])
-            i += 1
-    return "".join(out)
-
-
-def matching_end(code, start):
-    """Index just past the `end` that closes the first begin/try/case at or after start."""
-    depth = 0
-    for match in re.finditer(r"(?i)\b(begin|try|case|end)\b|'(?:[^']|'')*'", code[start:]):
-        word = (match.group(1) or "").lower()
-        if word in ("begin", "try", "case"):
-            depth += 1
-        elif word == "end":
-            depth -= 1
-            if depth == 0:
-                return start + match.end()
-    raise AssertionError("unbalanced Pascal block")
-
-
-def routine(code, name):
-    header = re.search(rf"(?im)^(procedure|function)\s+{name}\b", code)
-    if not header:
-        raise AssertionError(f"[Code] has no routine {name}")
-    return code[header.start():matching_end(code, header.end())]
-
-
-def string_constant(code, name):
-    match = re.search(rf"(?m)^\s*{name}\s*=\s*'((?:[^']|'')*)'\s*;", code)
-    if not match:
-        raise AssertionError(f"[Code] has no string constant {name}")
-    return match.group(1).replace("''", "'")
 
 
 def app_exe():
@@ -213,7 +150,7 @@ class UninstallUserDataTests(unittest.TestCase):
                     os.rmdir(link)
 
     def run_guard(self, root, pairs):
-        compiler = test_installer_directories.IsolatedUpgradeTests.find_compiler(self)
+        compiler = find_compiler()
         code = pascal_code()
         constants = re.findall(r"(?m)^\s*((?:LinkProbe|FinalPath)\w*\s*=\s*[^;]+;)", code)
         imports = [text.replace("uninstallonly", "setuponly") for text in re.findall(

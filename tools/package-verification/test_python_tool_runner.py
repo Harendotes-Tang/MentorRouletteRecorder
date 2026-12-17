@@ -19,6 +19,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest.mock import patch
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -171,6 +172,27 @@ class PythonToolRunnerTests(unittest.TestCase):
         self.assertIs(False, result["Succeeded"])
         self.assertIs(False, result["Complete"])
         self.assertEqual(0, result["ScriptCount"])
+
+    def test_isolated_workers_and_serial_fallback_report_every_script_once(self):
+        for force_serial in ("0", "1"):
+            with self.subTest(force_serial=force_serial):
+                group = self.root / "tools" / "package-verification"
+                group.mkdir(parents=True, exist_ok=True)
+                (group / "test_release_paths.py").write_text(SKIPPING_SAMPLE, encoding="utf-8")
+                (group / "test_package_version.py").write_text(FAILING_SAMPLE, encoding="utf-8")
+                with patch.dict(os.environ, MR_TEST_SERIAL=force_serial):
+                    completed, output = self.run_runner("fake-ok==1.0\n", PASSING_SAMPLE, structured=True)
+                self.assertEqual(1, completed.returncode, output)
+                self.assertEqual(1, output.count("SAMPLE RAN"), output)
+                self.assertEqual(3, output.count("-- tools"), output)
+                if force_serial == "1":
+                    self.assertIn("可并行脚本 0，串行脚本 3", output)
+                elif "并发上限 1，" not in output:
+                    self.assertIn("可并行脚本 2，串行脚本 1", output)
+                self.assertIn("deliberate", output)
+                result = json.loads((self.root / "result.json").read_text(encoding="utf-8-sig"))
+                self.assertEqual(dict(Succeeded=False, Complete=False, ScriptCount=3,
+                                      FailedScriptCount=1, SkippedTestCount=2), result, output)
 
     def test_a_failing_script_still_fails_the_run(self):
         completed, output = self.run_runner("fake-ok==1.0\n", FAILING_SAMPLE)

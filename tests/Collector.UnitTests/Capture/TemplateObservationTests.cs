@@ -118,6 +118,27 @@ public sealed class TemplateObservationTests
         Assert.False(result.Available);
     }
 
+    /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, the sealed trace in the data directory is read only as a plain
+    /// file of one name: a second name of a file kept elsewhere is unreadable, even one holding a valid trace.
+    /// </summary>
+    [Fact]
+    public void ElevatedTheSealedTraceIsNeverReadThroughASecondName()
+    {
+        using var root = new PinnedDataRoot("TemplateObservation");
+        var kept = Path.Combine(root.Protected, "trace.jsonl");
+        File.WriteAllText(kept, Trace());
+        var digest = CaptureTraceDigest.Compute(kept);
+        Assert.True(TemplateObservationExporter.Export(kept, digest, EvidenceId, SessionAlias).Available);
+        var path = root.Combine("trace.jsonl");
+        HardLink.Create(path, kept);
+
+        var result = TemplateObservationExporter.Export(path, digest, EvidenceId, SessionAlias);
+
+        Assert.Equal("OBSERVATION_UNREADABLE", result.Reason);
+        Assert.False(result.Available);
+    }
+
     [Fact]
     public void FileOverSixtyFourMiBLimitIsRejectedBeforeReading()
     {

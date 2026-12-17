@@ -25,9 +25,12 @@ public static class DatabasePaths
     /// </summary>
     public const string DataDirectoryVariable = "MR_DATA_DIR";
 
-    /// <summary>Root folder: %LOCALAPPDATA%\MentorRecorder, or <c>MR_DATA_DIR</c> when set.</summary>
+    /// <summary>
+    /// Root folder: %LOCALAPPDATA%\MentorRecorder, or <c>MR_DATA_DIR</c> when set. Elevated, the folder the startup
+    /// gate pinned (<see cref="ElevatedDataRoot"/>), so a later change to the user's shell folders cannot move it.
+    /// </summary>
     public static string RootDirectory =>
-        ResolveRoot(Environment.GetEnvironmentVariable(DataDirectoryVariable));
+        ElevatedDataRoot.Current?.RootPath ?? ResolveRoot(Environment.GetEnvironmentVariable(DataDirectoryVariable));
 
     /// <summary>
     /// Root folder for an explicit override. Exposed separately from
@@ -159,7 +162,10 @@ public static class DatabasePaths
             : Path.Combine(directory, IdentityProbeKeyFileName);
     }
 
-    /// <summary>Creates the directory of <paramref name="filePath"/> when it is missing.</summary>
+    /// <summary>
+    /// Creates the directory of <paramref name="filePath"/> when it is missing; elevated, inside the data directory,
+    /// one plain folder at a time (<see cref="DataRootFile.CreateDirectory"/>).
+    /// </summary>
     /// <param name="filePath">Path of a file that is about to be written.</param>
     public static void EnsureParentDirectory(string filePath)
     {
@@ -167,7 +173,7 @@ public static class DatabasePaths
         var directory = Path.GetDirectoryName(Path.GetFullPath(filePath));
         if (!string.IsNullOrEmpty(directory))
         {
-            Directory.CreateDirectory(directory);
+            DataRootFile.CreateDirectory(directory);
         }
     }
 }

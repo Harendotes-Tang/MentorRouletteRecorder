@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Protocol.Pipeline;
 
@@ -8,7 +9,9 @@ namespace MentorRecorder.Collector.Protocol.Pipeline;
 /// Local, per-build stage bindings outside the automatic-recording profile catalog. A failure to read or
 /// write one never reaches the overlay or a record; it goes to <paramref name="fault"/> (an event name and
 /// the exception) for the local diagnostic log, as a calibration fault does, so that a binding relearned at
-/// every start can be explained.
+/// every start can be explained. Every file operation goes through <see cref="DataRootFile"/>: elevated, nothing is
+/// read, written or deleted through a link in the data directory, and a refusal is reported like any other failure
+/// (docs/privacy-boundary.md §4.4).
 /// </summary>
 /// <param name="databasePath">The database file; the bindings live in a folder beside it.</param>
 /// <param name="fault">Receives a failed load, save or removal; a listener that throws costs nothing here.</param>
@@ -33,7 +36,7 @@ internal sealed class DutyStageCalibrationStore(string databasePath, Action<stri
         Dictionary<ushort, ushort>? result = null;
         try
         {
-            using var stream = File.OpenRead(path);
+            using var stream = DataRootFile.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (stream.Length > MaxBytes)
             {
                 // Larger than any binding this store writes: not read, and reported as any unreadable file is
@@ -67,10 +70,10 @@ internal sealed class DutyStageCalibrationStore(string databasePath, Action<stri
         var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
-            Directory.CreateDirectory(_root);
+            DataRootFile.CreateDirectory(_root);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(new Binding(FormatVersion, "CN", build, recipe.Territory, carriers));
-            File.WriteAllBytes(temporary, bytes);
-            File.Move(temporary, path, overwrite: true);
+            DataRootFile.WriteAllBytes(temporary, bytes);
+            DataRootFile.Move(temporary, path, overwrite: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -79,7 +82,7 @@ internal sealed class DutyStageCalibrationStore(string databasePath, Action<stri
         }
         finally
         {
-            try { File.Delete(temporary); }
+            try { DataRootFile.Delete(temporary); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
     }
@@ -95,9 +98,9 @@ internal sealed class DutyStageCalibrationStore(string databasePath, Action<stri
         Exception? failure = null;
         try
         {
-            foreach (var file in Directory.EnumerateFiles(_root, "*.json"))
+            foreach (var file in DataRootFile.GetFiles(_root, "*.json"))
             {
-                try { File.Delete(file); }
+                try { DataRootFile.Delete(Path.Combine(_root, file.Name)); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
                     Report("duty_stage_calibration_forget_failed", error);

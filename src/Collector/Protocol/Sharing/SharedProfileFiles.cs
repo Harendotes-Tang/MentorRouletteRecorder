@@ -1,6 +1,7 @@
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Protocol.Calibration;
 using MentorRecorder.Collector.Protocol.Profiles;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Protocol.Sharing;
 
@@ -8,7 +9,9 @@ namespace MentorRecorder.Collector.Protocol.Sharing;
 /// Shared profiles on disk: <c>&lt;root&gt;/&lt;cn|global&gt;/&lt;region&gt;.&lt;build&gt;.shared.json</c>.
 /// Production root is
 /// <see cref="Profiles.ProfileCatalog.SharedRootPath"/>. One file per region and build; writing again
-/// replaces it atomically, and nothing but a verified <see cref="SharedProfileBuildResult"/> is written.
+/// replaces it atomically, and nothing but a verified <see cref="SharedProfileBuildResult"/> is written. Every file
+/// operation goes through <see cref="DataRootFile"/>: elevated, nothing is written, copied, renamed or deleted through a
+/// link in the data directory (docs/privacy-boundary.md §4.4).
 /// </summary>
 public static class SharedProfileFiles
 {
@@ -45,7 +48,7 @@ public static class SharedProfileFiles
     {
         try
         {
-            File.Delete(DisplacedPathFor(PathFor(root, region, gameBuild)));
+            DataRootFile.Delete(DisplacedPathFor(PathFor(root, region, gameBuild)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -65,7 +68,7 @@ public static class SharedProfileFiles
 
         var path = PathFor(root, profile.Region, profile.GameBuild);
         var directory = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(directory);
+        DataRootFile.CreateDirectory(directory);
         // Not *.json, so a catalogue scanning the directory mid-write never reads half a file.
         var temporary = Path.Combine(directory, Path.GetFileNameWithoutExtension(path) + ".tmp-" + Guid.NewGuid().ToString("N"));
         try
@@ -76,20 +79,20 @@ public static class SharedProfileFiles
             var displaced = DisplacedPathFor(path);
             if (File.Exists(path))
             {
-                File.Copy(path, displaced, overwrite: true);
+                DataRootFile.Copy(path, displaced, overwrite: true);
             }
             else
             {
-                File.Delete(displaced);
+                DataRootFile.Delete(displaced);
             }
 
-            File.Move(temporary, path, overwrite: true);
+            DataRootFile.Move(temporary, path, overwrite: true);
         }
         finally
         {
             if (File.Exists(temporary))
             {
-                File.Delete(temporary);
+                DataRootFile.Delete(temporary);
             }
         }
 
@@ -106,13 +109,13 @@ public static class SharedProfileFiles
         try
         {
             // A removal is about the document in use; one displaced earlier goes with it.
-            File.Delete(DisplacedPathFor(path));
+            DataRootFile.Delete(DisplacedPathFor(path));
             if (!File.Exists(path))
             {
                 return false;
             }
 
-            File.Delete(path);
+            DataRootFile.Delete(path);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -136,11 +139,11 @@ public static class SharedProfileFiles
             var displaced = DisplacedPathFor(path);
             if (File.Exists(displaced))
             {
-                File.Move(displaced, path, overwrite: true);
+                DataRootFile.Move(displaced, path, overwrite: true);
             }
             else
             {
-                File.Delete(path);
+                DataRootFile.Delete(path);
             }
 
             return true;

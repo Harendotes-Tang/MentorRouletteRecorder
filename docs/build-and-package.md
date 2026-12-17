@@ -305,6 +305,34 @@ Qt Quick，没有任何 QWidget 参与渲染。
 ctest --test-dir build --output-on-failure
 ```
 
+#### 两项前台测试的专机配置
+
+录制警告和自动恢复窗口要检查真实 Windows 前台句柄。两项仍由 CTest 串行调度，保留原来的三种主窗口状态、恢复编辑交互、窗口样式和焦点断言。GitHub 托管的 Windows 作业在自己的桌面执行。开发机、普通自托管作业使用独立 Windows 测试机，缺配置或收不到匹配结果时，CTest、验证和打包均不能通过。显式设置任一专机变量后，即使在托管作业里也只走共享目录。其余原生测试仍会在运行 CTest 的电脑上开窗。
+
+1. 准备仅允许这两端受信账户读写的专用共享目录，放在程序、源码和 SDK 目录之外。两端和文件服务器校准时间。共享目录的权限是信任边界，机器名、一次性编号和 SHA-256 用于核对任务与输入，不能鉴别恶意写入方。目录会短暂保存机器名、用例、指纹和 Qt 日志，日志可能含本地路径。避免使用公共写入目录。
+2. 测试机须与开发机名称不同，保持已登录、解锁且无人操作的 Windows 交互桌面。测试机本地预置同版 `scripts/foreground-tests.py`、与本次构建逐字节一致的 `build/tests/Desktop.Tests/MentorRecorderDesktopShellTests.exe`、`src/Desktop/qml` 及其引用的资源。脚本按所在根目录查找 QML，必须与 EXE 编译时的源码绝对路径相同。重新编译同一提交不保证二进制一致。预装 Python 和匹配的 Qt、MinGW 运行库。脚本不会传送程序、QML 或源码。
+3. 在专机本地项目根目录按实际 SDK 与共享路径启动。脚本只接受两个固定用例，不执行请求中的命令。一个专机保留一个前台工作进程，按 Ctrl+C 停止。非默认构建目录用 `--build` 指定。
+
+```powershell
+# 仅在专机执行，记录第一行打印的机器名
+[Environment]::MachineName
+$env:MR_QT_PREFIX = 'D:\APPS\Qt\6.12.1\mingw_64'
+$env:MR_MINGW_BIN = 'D:\APPS\Qt\Tools\mingw1510_64\bin'
+python -I -B scripts/foreground-tests.py --serve --machine 'QT-VM' --share '\\server\mr-private'
+```
+
+4. 开发机在当前 PowerShell 会话指定上述机器名以及同一共享目录，沿用原验证入口。首次更新先通过 `scripts/build.ps1` 重新生成测试清单，禁止用旧构建目录直接运行 CTest。下方筛选命令只补跑这两项，适合工作期间使用。全量验证仍走 `pwsh -NoProfile -File scripts/verify.ps1`。
+
+```powershell
+$env:MR_FOREGROUND_TEST_MACHINE = 'QT-VM'
+$env:MR_FOREGROUND_TEST_SHARE = '\\server\mr-private'
+ctest --test-dir build -C Release --parallel 1 --no-tests=error --output-on-failure -R '^MentorRecorder(RecordingWarningWindow|RecoveryUi)Native_'
+```
+
+专机 10 秒内未接单、任务超时、指纹不一致或响应不匹配均报 `FOREGROUND_TEST_INCOMPLETE`。原生程序仍限时 120 秒，客户端等待上限 145 秒，CTest 外层限时 165 秒。专机上的断言失败、超时、跳过或缺行报 `FOREGROUND_TEST_FAILED`。查看当次输出和构建目录 `tests/Desktop.Tests/<用例名>.qtlog.txt`。未完成时不能把旧日志当成本次结果。
+
+#### 桌面测试清单
+
 桌面端测试按职责编成 12 个测试程序，每个 CTest 项只运行其中一个套件，名称、日志与超时都按套件分别计算；
 下表列出的是 CTest 名称。目录划分与单独运行某个套件的方法见 [`tests/Desktop.Tests/README.md`](../tests/Desktop.Tests/README.md)。
 
@@ -434,6 +462,8 @@ build\src\Desktop\MentorRecorder.Desktop.exe
 并按保留期删除用于排查问题的那部分日志。日志目录可另用 `--log-dir <path>` 指定；
 将数据库、日志、备份与默认导出目录一并迁移，则设置环境变量 `MR_DATA_DIR`
 （见 [architecture.md](architecture.md) §2.3，退出码表见 §2.4）。
+以管理员身份运行的 Collector 不接受这些迁移：数据目录、`--db` 与 `--log-dir` 必须是本账户的默认位置，
+否则以退出码 3 拒绝启动（[privacy-boundary.md](privacy-boundary.md) §4.4），因此请从普通权限的终端调试。
 
 此时桌面端拉起的子进程会因**每用户单实例租约**立即退出，顶栏显示
 「后台服务运行中（沿用之前启动的）」。这是正常行为，桌面端不会因此进入重启循环。
@@ -721,8 +751,11 @@ CI 因此执行 `verify.ps1` 的绝大部分关卡：完整 NuGet 解析图审�
   `static-analysis.ps1` 并记录结果。
 - CI 不执行 `security-quality.ps1` 的 `PrePush`、`PostPush`、`Merge` 与 `Release` 阶段（远端读回）。
 
-CTest 在 CI 与本地都逐个运行：`scripts/test.ps1` 以 `--parallel 1` 调用 `ctest`，显式参数优先于 `CTEST_PARALLEL_LEVEL`。
-桌面端各套件共用同一个 `MR_DATA_DIR`，且有多个用例断言重启退避与截图时序（§4.2），并行运行会出现与被测代码无关的失败。
+本地、CI 和打包共用同一套调度。工具自测、.NET 测试和 CTest 分阶段执行。前后两个阶段各自最多同时运行 4 项，受可用逻辑处理器数限制。
+`scripts/run-python-tool-tests.ps1` 只并行运行清单内使用独立临时资源的脚本，逐脚本输出结果。其余脚本按原发现规则串行执行。
+`scripts/test.ps1` 显式指定 CTest 并发数，覆盖 `CTEST_PARALLEL_LEVEL`。每项使用独立的 `MR_DATA_DIR` 和设置目录。
+离屏截图及审核过的套件可并行，原生窗口、IPC、时序敏感和未分类的套件独占执行。诊断并发问题时，可在当前 PowerShell 中设置
+`$env:MR_TEST_SERIAL='1'`，验证后用 `Remove-Item Env:MR_TEST_SERIAL` 恢复默认。测试集合、跳过检查和失败判定保持一致。
 CI 的 `verify` 作业时限为 120 分钟。
 
 `-SkipGate` 接受 `tool-selftests`、`listener-check`、`live-capture-status`、

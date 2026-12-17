@@ -49,7 +49,8 @@ namespace MentorRecorder.Collector;
 /// folder, and the environment variable <c>MR_DATA_DIR</c> moves the whole root at once. A run
 /// that names a database but no log folder logs beside that database, so a test harness
 /// cannot rotate or prune the diagnostics of the user sitting at the machine
-/// (<see cref="Storage.DatabasePaths"/>).
+/// (<see cref="Storage.DatabasePaths"/>). Run elevated, the data directory must be the account's own
+/// default one and is pinned for the whole run (<see cref="Storage.ElevatedDataRoot"/>).
 ///
 /// Exit codes:
 /// <list type="bullet">
@@ -203,6 +204,13 @@ public static class Program
 
         try
         {
+            // Elevated, the data directory is pinned before anything opens a file in it, and a start that names
+            // another one is refused (docs/privacy-boundary.md section 4.4). Held until the process ends.
+            if (TouchesDataDirectory(options.Mode))
+            {
+                ElevatedDataRoot.Enter(options.DatabasePath, options.LogDirectory);
+            }
+
             return options.Mode switch
             {
                 CollectorMode.Version => PrintVersion(options),
@@ -245,7 +253,12 @@ public static class Program
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            WriteRefusal(Console.Error, "failed: " + ex.Message, (ex as LogDirectoryUnwritableException)?.Text);
+            WriteRefusal(Console.Error, "failed: " + ex.Message, ex switch
+            {
+                LogDirectoryUnwritableException unwritable => unwritable.Text,
+                UnsafeDataPathException unsafePath => unsafePath.Text,
+                _ => null,
+            });
             return 3;
         }
         catch (TimeoutException ex)
@@ -257,6 +270,15 @@ public static class Program
             return 3;
         }
     }
+
+    /// <summary>
+    /// Whether a mode may open a file in the data directory, and so is gated when elevated. The rest read nothing but
+    /// the file their command line names, or nothing at all.
+    /// </summary>
+    /// <param name="mode">The mode.</param>
+    internal static bool TouchesDataDirectory(CollectorMode mode) =>
+        mode is not (CollectorMode.Version or CollectorMode.PipeNameOnly or CollectorMode.ValidateProfile or
+            CollectorMode.TraceReport);
 
     /// <summary>The prefix of the stderr line that carries a refusal's catalogue reference.</summary>
     public const string StartupTextPrefix = "MR-TEXT ";
@@ -644,6 +666,8 @@ public static class Program
             // Only --serve takes this lease. Keep the actual file pinned until SQLite has
             // opened it; the host must not recover a live session reached via a second name.
             DatabasePaths.EnsureParentDirectory(path);
+            // Elevated, nothing is created until the files SQLite keeps beside the database are known to be plain.
+            SqliteDatabase.RequirePlainDatabaseFiles(path);
             using var file = PinDatabase(path);
             lease.ClaimDatabaseFile(file, logger);
             return CollectorHost.Open(path, logger: logger);
@@ -685,9 +709,11 @@ public static class Program
         {
             // OPEN_ALWAYS never truncates. Two first starts through different junctions
             // both obtain handles to the same new file before either can run migrations.
-            return File.OpenHandle(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
+            // Elevated, the file must be a plain one of one name in the pinned data directory.
+            return DataRootFile.OpenHandle(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        catch (Exception ex) when (ex is not UnsafeDataPathException &&
+                                   (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException))
         {
             // Preserve startup's typed database refusals when Windows fails before SQLite.
             var text = (ex.HResult & 0xffff) is 39 or 112
@@ -710,9 +736,9 @@ public static class Program
     {
         try
         {
-            Directory.CreateDirectory(logDirectory);
+            DataRootFile.CreateDirectory(logDirectory);
             var probe = Path.Combine(logDirectory, ".write-probe-" + Guid.NewGuid().ToString("N"));
-            using (var stream = new FileStream(
+            using (var stream = DataRootFile.Open(
                 probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
             {
                 stream.WriteByte(0);
@@ -720,9 +746,10 @@ public static class Program
 
             return logDirectory;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-            or NotSupportedException or ArgumentException)
+        catch (Exception ex) when (ex is not UnsafeDataPathException && (ex is IOException or UnauthorizedAccessException
+            or NotSupportedException or ArgumentException))
         {
+            // A link where the log folder should be refuses an elevated start in its own words, not as a full disk.
             // The folder itself, never the option that named it: the Desktop passes none, and the player typed none
             // (audit 2026-11-03, G-4).
             throw new LogDirectoryUnwritableException(CollectorTexts.StartupLogDirUnwritable(logDirectory), ex);
@@ -849,7 +876,7 @@ public static class Program
             var path = Path.Combine(directory, ServePidFileNameFor(pipeName));
             try
             {
-                File.WriteAllText(path, OwnPid, new UTF8Encoding(false));
+                DataRootFile.WriteAllText(path, OwnPid);
                 _path = path;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -868,9 +895,9 @@ public static class Program
             _path = null;
             try
             {
-                if (string.Equals(File.ReadAllText(path).Trim(), OwnPid, StringComparison.Ordinal))
+                if (string.Equals(DataRootFile.ReadAllText(path).Trim(), OwnPid, StringComparison.Ordinal))
                 {
-                    File.Delete(path);
+                    DataRootFile.Delete(path);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -891,9 +918,14 @@ public static class Program
     {
         try
         {
-            // Each calibrated root keeps its own quota, so shared profiles never push out local ones.
-            var deleted = Protocol.Profiles.ProfileCatalog.PruneLocalProfiles(Protocol.Profiles.ProfileCatalog.LocalRootPath).Count;
-            var deletedShared = Protocol.Profiles.ProfileCatalog.PruneLocalProfiles(Protocol.Profiles.ProfileCatalog.SharedRootPath).Count;
+            // Each calibrated root keeps its own quota, so shared profiles never push out local ones. Elevated, a folder
+            // refused as a link is left and said, and the rest is still pruned (docs/privacy-boundary.md section 4.4).
+            void Refused(IOException ex) =>
+                logger.WriteError("startup", "local_profiles_prune_refused", ex);
+            var deleted = Protocol.Profiles.ProfileCatalog.PruneLocalProfiles(
+                Protocol.Profiles.ProfileCatalog.LocalRootPath, refused: Refused).Count;
+            var deletedShared = Protocol.Profiles.ProfileCatalog.PruneLocalProfiles(
+                Protocol.Profiles.ProfileCatalog.SharedRootPath, refused: Refused).Count;
             if (deleted + deletedShared > 0)
             {
                 logger.Write(LogLevel.Info, "startup", "local_profiles_pruned", new Dictionary<string, object?>
@@ -1363,6 +1395,11 @@ public static class Program
             "  --log-dir defaults to <dir of --db>\\logs, or %LOCALAPPDATA%\\MentorRecorder\\logs." +
             Environment.NewLine +
             "  MR_DATA_DIR moves the database, logs, backups and default export folders at once." +
+            Environment.NewLine +
+            "  Run as administrator, the data folder must be <profile>\\AppData\\Local\\MentorRecorder (or" +
+            " MentorRecorder-dev) of this account, with --db in it and --log-dir its logs folder;" +
+            Environment.NewLine +
+            "  MR_DATA_DIR, --db or --log-dir elsewhere, or a link in that folder, refuses to start (3)." +
             Environment.NewLine +
             "  --log-dir must be creatable and writable; an unusable one refuses to start (3)." +
             Environment.NewLine +

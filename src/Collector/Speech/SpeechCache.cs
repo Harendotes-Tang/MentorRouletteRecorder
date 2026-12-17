@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using MentorRecorder.Collector.Diagnostics;
 using MentorRecorder.Collector.Domain.Time;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Speech;
 
@@ -15,6 +17,9 @@ namespace MentorRecorder.Collector.Speech;
 /// Windows does not keep access times by default, and the content of a cached file never changes, so
 /// the write time is free to carry the stamp. Files are written to a temporary name and moved into
 /// place, so the Desktop never plays half a file.
+///
+/// Every file operation goes through <see cref="DataRootFile"/>: elevated, nothing is read, written, stamped or
+/// deleted through a link an ordinary program put in the folder's or a file's place (docs/privacy-boundary.md §4.4).
 /// </summary>
 public sealed class SpeechCache
 {
@@ -33,25 +38,24 @@ public sealed class SpeechCache
 
     private readonly long _maxBytes;
     private readonly IClock _clock;
-    private readonly bool _elevated;
+    private readonly Func<RotatingFileLogger> _logger;
     private readonly object _gate = new();
+    private bool _trimRefusalLogged;
 
     /// <summary>Creates a cache.</summary>
     /// <param name="dataDirectory">Directory holding the database.</param>
     /// <param name="clock">Stamps "last used"; the system clock when null.</param>
     /// <param name="maxBytes">Size cap; <see cref="DefaultMaxBytes"/> when null.</param>
-    /// <param name="elevated">
-    /// Whether this process holds the elevated half of a split token; asked of this process's token
-    /// (<see cref="Capture.WindowsNpcapEnvironment.SplitTokenElevated"/>) when null.
-    /// </param>
-    public SpeechCache(string dataDirectory, IClock? clock = null, long? maxBytes = null, bool? elevated = null)
+    /// <param name="logger">Local diagnostic log, told once when a trim is refused; none when null.</param>
+    public SpeechCache(
+        string dataDirectory, IClock? clock = null, long? maxBytes = null, Func<RotatingFileLogger>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         Directory = Path.Combine(Path.GetFullPath(dataDirectory), FolderName);
         _clock = clock ?? SystemClock.Instance;
         _maxBytes = maxBytes ?? DefaultMaxBytes;
         ArgumentOutOfRangeException.ThrowIfLessThan(_maxBytes, 1);
-        _elevated = elevated ?? Capture.WindowsNpcapEnvironment.SplitTokenElevated;
+        _logger = logger ?? (static () => RotatingFileLogger.Disabled);
     }
 
     /// <summary>Full path of <c>tts-cache\</c>.</summary>
@@ -106,11 +110,11 @@ public sealed class SpeechCache
 
                 if (!HasCompleteAudio(path))
                 {
-                    info.Delete();
+                    DataRootFile.Delete(path);
                     return null;
                 }
 
-                File.SetLastWriteTimeUtc(path, _clock.UtcNow.UtcDateTime);
+                DataRootFile.SetLastWriteTimeUtc(path, _clock.UtcNow.UtcDateTime);
                 return path;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -131,18 +135,18 @@ public sealed class SpeechCache
         var path = PathFor(key);
         lock (_gate)
         {
-            System.IO.Directory.CreateDirectory(Directory);
+            DataRootFile.CreateDirectory(Directory);
             var temporary = Path.Combine(Directory, "." + key + "." + Guid.NewGuid().ToString("N") + TemporaryExtension);
             try
             {
-                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var stream = DataRootFile.Open(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     stream.Write(audio);
                     stream.Flush(flushToDisk: true);
                 }
 
-                File.SetLastWriteTimeUtc(temporary, _clock.UtcNow.UtcDateTime);
-                File.Move(temporary, path, overwrite: true);
+                DataRootFile.SetLastWriteTimeUtc(temporary, _clock.UtcNow.UtcDateTime);
+                DataRootFile.Move(temporary, path, overwrite: true);
             }
             finally
             {
@@ -178,74 +182,93 @@ public sealed class SpeechCache
                name.Length == 64 && name.All(char.IsAsciiHexDigitLower);
     }
 
+    /// <summary>
+    /// Keeps the folder to its cap. Elevated, a folder that is no longer a plain folder of the data directory, or a file
+    /// that is a link or has a second name, is left alone (review 2026-12-16, H1, CR S3; docs/privacy-boundary.md
+    /// §4.4) - and the log says so once for this cache, so a cache that stops keeping to its cap is explained.
+    /// </summary>
     private void Trim(string keep)
     {
-        // Elevated (split token), only while this folder is held as itself and resolves to its own path (review
-        // 2026-12-16, H1): the data directory is the user's, and a junction an ordinary program put in place of it or
-        // of a folder above it would otherwise point these deletions at a folder only administrators may change
-        // (docs/privacy-boundary.md, G-1). Any other folder is left untrimmed this time; a plain one is still trimmed,
-        // so the cache of a player who always runs elevated keeps to its cap.
-        using var held = _elevated ? Capture.ElevatedOodleArea.HoldUnlinked(Directory) : null;
-        if (_elevated && held is null)
+        try
+        {
+            var now = _clock.UtcNow.UtcDateTime;
+            foreach (var stale in DataRootFile.GetFiles(Directory, "*" + TemporaryExtension))
+            {
+                if (now - stale.LastWriteTimeUtc > StaleTemporaryAge)
+                {
+                    TryDelete(stale.FullName, NoteRefusedTrim);
+                }
+            }
+
+            var files = Files().ToList();
+            var total = files.Sum(file => file.Length);
+            foreach (var file in files
+                         .Where(file => !string.Equals(file.FullName, keep, StringComparison.OrdinalIgnoreCase))
+                         .OrderBy(file => file.LastWriteTimeUtc)
+                         .ThenBy(file => file.Name, StringComparer.Ordinal))
+            {
+                if (total <= _maxBytes)
+                {
+                    break;
+                }
+
+                if (TryDelete(file.FullName, NoteRefusedTrim))
+                {
+                    total -= file.Length;
+                }
+            }
+        }
+        catch (UnsafeDataPathException ex)
+        {
+            NoteRefusedTrim(ex);
+        }
+    }
+
+    private void NoteRefusedTrim(UnsafeDataPathException refusal)
+    {
+        if (_trimRefusalLogged)
         {
             return;
         }
 
-        var now = _clock.UtcNow.UtcDateTime;
-        foreach (var stale in new DirectoryInfo(Directory).EnumerateFiles("*" + TemporaryExtension))
+        _trimRefusalLogged = true;
+        _logger().Write(LogLevel.Warn, "speech", "speech_cache_trim_refused", new Dictionary<string, object?>
         {
-            if (now - stale.LastWriteTimeUtc > StaleTemporaryAge)
-            {
-                TryDelete(stale.FullName);
-            }
-        }
-
-        var files = Files().ToList();
-        var total = files.Sum(file => file.Length);
-        foreach (var file in files
-                     .Where(file => !string.Equals(file.FullName, keep, StringComparison.OrdinalIgnoreCase))
-                     .OrderBy(file => file.LastWriteTimeUtc)
-                     .ThenBy(file => file.Name, StringComparer.Ordinal))
-        {
-            if (total <= _maxBytes)
-            {
-                break;
-            }
-
-            if (TryDelete(file.FullName))
-            {
-                total -= file.Length;
-            }
-        }
+            ["error_type"] = refusal.GetType().Name,
+        });
     }
 
-    private IEnumerable<FileInfo> Files()
-    {
-        var directory = new DirectoryInfo(Directory);
-        return directory.Exists
-            ? directory.EnumerateFiles("*" + Extension).Where(file => Contains(file.FullName))
+    private IEnumerable<FileInfo> Files() =>
+        System.IO.Directory.Exists(Directory)
+            ? DataRootFile.GetFiles(Directory, "*" + Extension).Where(file => Contains(file.FullName))
             : Enumerable.Empty<FileInfo>();
-    }
 
     private static bool HasCompleteAudio(string path)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var stream = DataRootFile.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         Span<byte> header = stackalloc byte[WaveFile.CanonicalHeaderBytes];
         return stream.Length <= OnlineSpeechClient.MaxResponseBytes &&
                stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length &&
                WaveFile.IsCanonicalHeader(header, stream.Length);
     }
 
-    private static bool TryDelete(string path)
+    /// <param name="path">The file.</param>
+    /// <param name="refused">Told when the file was refused as a link, elevated; such a refusal is swallowed otherwise too.</param>
+    private static bool TryDelete(string path, Action<UnsafeDataPathException>? refused = null)
     {
         try
         {
             if (File.Exists(path))
             {
-                File.Delete(path);
+                DataRootFile.Delete(path);
             }
 
             return true;
+        }
+        catch (UnsafeDataPathException ex) when (refused is not null)
+        {
+            refused(ex);
+            return false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

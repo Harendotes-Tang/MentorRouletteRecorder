@@ -5386,6 +5386,18 @@ SHA256：%3</translation>
         <translation>無法開啟資料庫，本軟體無法啟動。讀寫該檔案時出錯。請先把資料庫檔案複製一份儲存到別處，再排查問題。資料庫檔案：{path}</translation>
     </message>
     <message>
+        <source>以管理员身份运行时，采集服务只使用默认位置的数据文件夹，而这次指定的位置不是它，本软件无法启动。请以普通权限运行本软件；如需以管理员身份运行，请取消对数据文件夹位置的更改（例如环境变量 MR_DATA_DIR）。位置：{path}</source>
+        <comment>startup.elevated_data_dir_elsewhere</comment>
+        <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the data folder, database or log folder that was named. MR_DATA_DIR is the name of an environment variable; keep it as it is.</extracomment>
+        <translation>以系統管理員身分執行時，採集服務只使用預設位置的資料目錄，而這次指定的位置不是它，本軟體無法啟動。請以一般權限執行本軟體；如需以系統管理員身分執行，請取消對資料目錄位置的變更（例如環境變數 MR_DATA_DIR）。位置：{path}</translation>
+    </message>
+    <message>
+        <source>以管理员身份运行时，数据文件夹及其中的文件必须是普通的文件夹和文件，而这里是链接（例如 junction 或符号链接）、有多个名称的硬链接，或属于其他账户，本软件无法启动。请以普通权限运行本软件，或移除该链接后重试。位置：{path}</source>
+        <comment>startup.elevated_data_dir_unsafe</comment>
+        <extracomment>Placeholders: {path} shown as it is. Keep every {placeholder} exactly as written. {path} is the folder or file that was refused. junction is a Windows term; keep it as it is.</extracomment>
+        <translation>以系統管理員身分執行時，資料目錄及其中的檔案必須是一般的資料夾和檔案，而這裡是連結（例如 junction 或符號連結）、有多個名稱的硬連結，或屬於其他帳戶，本軟體無法啟動。請以一般權限執行本軟體，或移除該連結後重試。位置：{path}</translation>
+    </message>
+    <message>
         <source>无法建立 Collector 单实例锁，详情见本机日志。</source>
         <comment>startup.lock_failed</comment>
         <translation>無法建立 Collector 單一執行個體鎖定，詳情請見本機記錄檔。</translation>

@@ -85,6 +85,34 @@ public sealed class CalibrationEvidenceStoreTests : IDisposable
     }
 
     /// <summary>
+    /// docs/privacy-boundary.md section 4.4. Elevated, the evidence is saved, read and deleted in the data directory as
+    /// before; through a junction an ordinary program put where the <c>calibration</c> folder is, nothing is read,
+    /// written or deleted, and what it points to stays as it was.
+    /// </summary>
+    [Fact]
+    public void ElevatedEvidenceIsKeptInPlaceButNeverThroughAJunctionedFolder()
+    {
+        using var root = new PinnedDataRoot("CalibrationEvidenceStore");
+        var snapshot = Observe(CalibrationObserverTests.Session1());
+        var plain = root.Combine(CalibrationEvidenceStore.DirectoryName);
+        Assert.True(CalibrationEvidenceStore.Save(plain, Region.Cn, Build, TemplateSha, snapshot));
+        Assert.NotNull(CalibrationEvidenceStore.Load(plain, Region.Cn, Build, TemplateSha));
+        CalibrationEvidenceStore.Delete(plain, Region.Cn, Build);
+        Assert.Equal("NO_FILE", CalibrationEvidenceStore.Explain(plain, Region.Cn, Build, TemplateSha));
+
+        Assert.True(CalibrationEvidenceStore.Save(root.Protected, Region.Cn, Build, TemplateSha, snapshot));
+        var before = root.ProtectedContents();
+        var linked = root.Combine("linked");
+        Junction.Create(linked, root.Protected);
+
+        Assert.Null(CalibrationEvidenceStore.Load(linked, Region.Cn, Build, TemplateSha));
+        Assert.Equal("UNREADABLE", CalibrationEvidenceStore.Explain(linked, Region.Cn, Build, TemplateSha));
+        Assert.False(CalibrationEvidenceStore.Save(linked, Region.Tc, Build, TemplateSha, snapshot));
+        Assert.ThrowsAny<IOException>(() => CalibrationEvidenceStore.Delete(linked, Region.Cn, Build));
+        Assert.Equal(before, root.ProtectedContents());
+    }
+
+    /// <summary>
     /// A job reading that broke the constraints inside a burst disqualifies the shape for that
     /// burst, and the file has to say so, or a restart would turn a contradicted shape into a
     /// clean one and declare it.

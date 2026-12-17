@@ -136,44 +136,76 @@ public sealed class SpeechCacheTests : IDisposable
     }
 
     /// <summary>
-    /// Review 2026-12-16, H1. The data directory is the user's: an ordinary program can put a junction where
-    /// <c>tts-cache</c> is, or where any folder above it is, into a folder only administrators may change. Elevated
-    /// (split token), the trim therefore deletes only while it holds a <c>tts-cache</c> that is a plain folder resolving
-    /// to its own path, and nothing behind a junction. A plain folder is still kept to its cap, so the cache of a player
-    /// who always runs elevated does not grow without bound.
+    /// Review 2026-12-16, H1, and docs/privacy-boundary.md section 4.4. The data directory is the user's: an ordinary
+    /// program can put a junction where <c>tts-cache</c> is into a folder only administrators may change. Elevated, a
+    /// plain cache is still written, read and kept to its cap, so the cache of a player who always runs elevated does
+    /// not grow without bound; through a junction nothing is written, read, stamped or deleted.
     /// </summary>
     [Fact]
-    public void AnElevatedTrimKeepsAPlainFolderToItsCapAndDeletesNothingThroughAJunction()
+    public void ElevatedAPlainCacheIsKeptToItsCapAndNothingIsDoneThroughAJunction()
     {
         var clock = _clock;
         var audio = WaveFile.Silence(frames: 478); // 1000 bytes
         var keys = Enumerable.Range(1, 4).Select(i => SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, i.ToString())).ToArray();
-        var plain = new SpeechCache(_directory, clock, maxBytes: 1500, elevated: true);
+        using var root = new PinnedDataRoot("SpeechCache");
+        var plain = new SpeechCache(root.Path, clock, maxBytes: 1500);
         plain.Store(keys[0], audio);
         clock.UtcNow = clock.UtcNow.AddMinutes(1);
         plain.Store(keys[1], audio);
         Assert.Null(plain.TryGet(keys[0]));
         Assert.NotNull(plain.TryGet(keys[1]));
 
-        var protectedFolder = Directory.CreateDirectory(Path.Combine(_directory, "protected")).FullName;
-        var stale = Path.Combine(protectedFolder, "setup.tmp");
+        // What the protected folder holds: a stale temporary file and a damaged entry under a cache entry's name.
+        var stale = Path.Combine(root.Protected, "setup.tmp");
         File.WriteAllText(stale, "not the cache's");
         File.SetLastWriteTimeUtc(stale, clock.UtcNow.UtcDateTime.AddDays(-1));
-        var data = Directory.CreateDirectory(Path.Combine(_directory, "linked")).FullName;
-        var link = Path.Combine(data, SpeechCache.FolderName);
-        Junction.Create(link, protectedFolder);
-        try
-        {
-            new SpeechCache(data, clock, maxBytes: 10, elevated: true).Store(keys[2], audio);
-            Assert.True(File.Exists(stale));
+        File.WriteAllText(Path.Combine(root.Protected, keys[2] + SpeechCache.Extension), "not audio");
+        var before = root.ProtectedContents();
+        var stamps = Directory.GetFiles(root.Protected).ToDictionary(path => path, File.GetLastWriteTimeUtc);
+        var data = Directory.CreateDirectory(root.Combine("linked")).FullName;
+        Junction.Create(Path.Combine(data, SpeechCache.FolderName), root.Protected);
 
-            // The same store not elevated trims through the junction: the arrangement above is a real one.
-            new SpeechCache(data, clock, maxBytes: 10, elevated: false).Store(keys[3], audio);
-            Assert.False(File.Exists(stale));
-        }
-        finally
-        {
-            Directory.Delete(link);
-        }
+        var linked = new SpeechCache(data, clock, maxBytes: 10);
+        Assert.Null(linked.TryGet(keys[2]));
+        Assert.ThrowsAny<IOException>(() => linked.Store(keys[3], audio));
+
+        Assert.Equal(before, root.ProtectedContents());
+        Assert.Equal(stamps, Directory.GetFiles(root.Protected).ToDictionary(path => path, File.GetLastWriteTimeUtc));
+    }
+
+    /// <summary>
+    /// Review 2026-12-16, CR S3. An elevated trim that has to leave something alone - here the least recently used
+    /// entry, which is a second name of a file kept elsewhere - no longer passes over it in silence: the local log says
+    /// so once for the cache, not at every store, and the rest of the cache is still trimmed.
+    /// </summary>
+    [Fact]
+    public void ElevatedATrimThatMustLeaveALinkAloneSaysSoOnce()
+    {
+        var clock = _clock;
+        var audio = WaveFile.Silence(frames: 478); // 1000 bytes
+        var keys = Enumerable.Range(1, 4).Select(i => SpeechCache.KeyFor(SpeechFixtures.Azure(), 100, i.ToString())).ToArray();
+        using var logs = new TempDirectory("SpeechCacheLog");
+        using var logger = new Diagnostics.RotatingFileLogger(logs.Path, clock);
+        using var root = new PinnedDataRoot("SpeechCache");
+        var cache = new SpeechCache(root.Path, clock, maxBytes: 1500, logger: () => logger);
+        cache.Store(keys[0], audio);
+        var kept = Path.Combine(root.Protected, "kept.wav");
+        File.WriteAllBytes(kept, audio);
+        File.SetLastWriteTimeUtc(kept, clock.UtcNow.UtcDateTime.AddDays(-1));
+        var link = cache.PathFor(keys[1]);
+        HardLink.Create(link, kept);
+        var before = root.ProtectedContents();
+
+        clock.UtcNow = clock.UtcNow.AddMinutes(1);
+        cache.Store(keys[2], audio);
+        clock.UtcNow = clock.UtcNow.AddMinutes(1);
+        cache.Store(keys[3], audio);
+
+        Assert.True(File.Exists(link));
+        Assert.False(File.Exists(cache.PathFor(keys[0])));
+        Assert.False(File.Exists(cache.PathFor(keys[2])));
+        Assert.Equal(before, root.ProtectedContents());
+        Assert.Single(File.ReadAllLines(logger.CurrentPath), line =>
+            line.Contains("speech_cache_trim_refused", StringComparison.Ordinal));
     }
 }

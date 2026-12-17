@@ -2,7 +2,6 @@
 #include "QmlComponentTestSupport.h"
 #include "ReflectionShareChecks.h"
 #include "ReflectionShareController.h"
-#include "BundledFonts.h"
 #include "AppSettings.h"
 #include "DisplayTimeZone.h"
 #include "Formatters.h"
@@ -18,7 +17,6 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QFont>
-#include <QFontDatabase>
 #include <QFontInfo>
 #include <QFontMetricsF>
 #include <QImage>
@@ -30,9 +28,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRawFont>
-#include <QQuickStyle>
 #include <QSignalSpy>
-#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QWheelEvent>
@@ -424,48 +420,6 @@ Window {
 } // namespace
 
 MR_DESKTOP_TEST_SUITE(ReflectionShare) {
-#ifdef Q_OS_WIN
-    const bool bundledFontsOnly = qEnvironmentVariableIsSet("MR_REFLECTION_SHARE_BUNDLED_FONTS_ONLY");
-    // 独立离屏进程从空字体目录启动，验证另一台电脑没有系统 Noto 时的真实内置资源。
-    QTemporaryDir isolatedFontDirectory;
-    if (bundledFontsOnly) {
-        if (!isolatedFontDirectory.isValid())
-            return 6;
-        qputenv("QT_QPA_FONTDIR", isolatedFontDirectory.path().toUtf8());
-    }
-#endif
-    QGuiApplication app(argc, argv);
-    // 与生产 main.cpp 保持相同的字形栅格化方式，度量和 PNG 使用同一组提示信息。
-    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
-#ifdef Q_OS_WIN
-    if (bundledFontsOnly && (QFontDatabase::hasFamily(QStringLiteral("Noto Serif SC"))
-                             || QFontDatabase::hasFamily(QStringLiteral("Noto Sans SC")))) {
-        qCritical("Bundled-font regression must start without system Noto fonts.");
-        return 6;
-    }
-    // 普通模式先加载开发机的系统 Noto，再注册内置版本，覆盖同名字体已安装的情况。
-    const QDir windowsDir(qEnvironmentVariable("WINDIR", QStringLiteral("C:/Windows")));
-    const QDir userFonts(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-                         + QStringLiteral("/Microsoft/Windows/Fonts"));
-    int preloadedNotoCount = 0;
-    if (!bundledFontsOnly) {
-        for (const QDir &directory : {QDir(windowsDir.filePath(QStringLiteral("Fonts"))), userFonts}) {
-            const QStringList files = directory.entryList({QStringLiteral("Noto*SC*.ttf")}, QDir::Files);
-            for (const QString &file : files)
-                if (QFontDatabase::addApplicationFont(directory.filePath(file)) >= 0)
-                    ++preloadedNotoCount;
-        }
-    }
-    qInfo() << "Preloaded system Noto files:" << preloadedNotoCount;
-#endif
-    if (!mr::registerBundledFonts())
-        return 6;
-    QFont font = QGuiApplication::font();
-    font.setFamilies({QStringLiteral("Noto Sans SC")});
-    QGuiApplication::setFont(font);
-    QStandardPaths::setTestModeEnabled(true);
-    QQuickStyle::setStyle(QStringLiteral("Basic"));
-    ReflectionShareTests tests;
-    return QTest::qExec(&tests, argc, argv);
+    return runReflectionShareSuite<ReflectionShareTests>(argc, argv);
 }
 #include "ReflectionShareTests.moc"

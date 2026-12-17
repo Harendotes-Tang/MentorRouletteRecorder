@@ -4,7 +4,8 @@ namespace MentorRecorder.Collector.UnitTests;
 
 /// <summary>
 /// A directory junction, which needs no elevation (a symbolic link does), for the tests that show a link is refused:
-/// the 下载并安装 tests and ElevatedOodleGateTests. <c>mklink</c> is a <c>cmd</c> built-in; the link is awaited by
+/// the 下载并安装 tests, ElevatedOodleGateTests and the elevated data directory's (<see cref="PinnedDataRoot"/>).
+/// <c>mklink</c> is a <c>cmd</c> built-in; the link is awaited by
 /// looking for it rather than by waiting on the process, whose members that open a handle are off limits outside a
 /// short allowed list (static rule INJ-009).
 /// </summary>
@@ -34,6 +35,13 @@ internal static class HardLink
     {
         FileSystemLinks.Mklink("/H", link, target);
         await Poll.UntilAsync(() => File.Exists(link), "mklink /H must create the hard link");
+    }
+
+    /// <summary>The same, for a caller that runs synchronously.</summary>
+    public static void Create(string link, string target)
+    {
+        FileSystemLinks.Mklink("/H", link, target);
+        Poll.Until(() => File.Exists(link), "mklink /H must create the hard link", FileSystemLinks.Patience);
     }
 }
 

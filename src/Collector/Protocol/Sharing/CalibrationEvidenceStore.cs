@@ -1,11 +1,14 @@
 using System.Text.Json;
 using MentorRecorder.Collector.Protocol.Calibration;
+using MentorRecorder.Collector.Storage;
 
 namespace MentorRecorder.Collector.Protocol.Sharing;
 
 /// <summary>
 /// 有界公开摘要留存。空 root 只保存在内存供隔离测试；指定 root 时原子替换单个文件，
 /// 跨重启保留随机别名及重试身份。此处不保存原始会话 ID、连接标识或流量。
+/// 文件操作都经 <see cref="DataRootFile"/>：以管理员身份运行时，数据目录中的链接一律拒绝，按无法读取或写入失败处理
+/// （docs/privacy-boundary.md §4.4）。
 /// </summary>
 public sealed class CalibrationEvidenceReceiptStore
 {
@@ -23,7 +26,7 @@ public sealed class CalibrationEvidenceReceiptStore
         try
         {
             if (!File.Exists(_path)) return;
-            using var file = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var file = DataRootFile.Open(_path, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (file.Length > MaxStoreBytes) return;
             var stored = JsonSerializer.Deserialize<List<CalibrationEvidenceDocument>>(file, CalibrationEvidenceDocument.Json);
             if (stored is { Count: <= MaxDocuments } && stored.All(document => document is not null && document.Valid()))
@@ -52,17 +55,17 @@ public sealed class CalibrationEvidenceReceiptStore
             var temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+                DataRootFile.CreateDirectory(Path.GetDirectoryName(_path)!);
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(next, CalibrationEvidenceDocument.Json);
                 if (bytes.Length > MaxStoreBytes) return false;
                 DurableFile.WriteNew(temp, bytes);
-                File.Move(temp, _path, overwrite: true);
+                DataRootFile.Move(temp, _path, overwrite: true);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             { return false; }
             finally
             {
-                try { if (File.Exists(temp)) File.Delete(temp); }
+                try { if (File.Exists(temp)) DataRootFile.Delete(temp); }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
             }
         }

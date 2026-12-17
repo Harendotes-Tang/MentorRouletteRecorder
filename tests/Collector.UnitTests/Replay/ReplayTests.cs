@@ -165,6 +165,33 @@ public sealed class ReplayTests
         Assert.Equal(1, second.Statistics.AttemptCount);
     }
 
+    /// <summary>
+    /// Elevated, a replay without <c>--db</c> would keep its database under this process's temp folder, which the user's
+    /// environment names and an ordinary program of the user can point anywhere (review 2026-12-17, L1): both replays
+    /// refuse, in the elevated start's own sentence, before anything is made there. One given a database in the pinned
+    /// data directory still runs, every file of it reached as the data directory's are.
+    /// </summary>
+    [Fact]
+    public void ElevatedAReplayNeverKeepsItsDatabaseInTheTempFolder()
+    {
+        using var root = new PinnedDataRoot("ReplayTests");
+        var decoded = Path.Combine(DecodedDirectory, "synthetic_complete.decoded.json");
+        var temporary = Path.Combine(Path.GetTempPath(), "MentorRecorder", "replay",
+            ReplayFixtureLoader.Load(FixturePath).Sha256 + ".db");
+        var existedBefore = File.Exists(temporary);
+
+        var semantic = Assert.Throws<Storage.UnsafeDataPathException>(() => FixtureReplayRunner.Run(FixturePath));
+        var parsed = Assert.Throws<Storage.UnsafeDataPathException>(() =>
+            DecodedReplayRunner.Run(decoded, SyntheticProfile.Path));
+
+        Assert.Equal("startup.elevated_data_dir_elsewhere", semantic.Text.Key);
+        Assert.Equal("startup.elevated_data_dir_elsewhere", parsed.Text.Key);
+        Assert.StartsWith(Path.GetTempPath(), parsed.Location, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(existedBefore, File.Exists(temporary));
+        Assert.Equal(RunState.Completed,
+            DecodedReplayRunner.Run(decoded, SyntheticProfile.Path, root.Combine("replay.db")).FinalState);
+    }
+
     [Fact]
     public void DecodedReplayResolvesTheProfileNamedByTheFixtureWhenNoneIsGiven()
     {
