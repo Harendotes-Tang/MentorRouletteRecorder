@@ -12,3 +12,4 @@
 # so every region can upgrade to a client that understands update_policy.
 1.10.1 ALL NORMAL
 1.10.2-beta.1 ALL NORMAL
+1.10.2-beta.2 ALL NORMAL
