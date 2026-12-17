@@ -221,9 +221,17 @@ public sealed class CaptureControllerLossForwardingTests : CaptureControllerTest
         Source.PushConnectionClosed();
 
         // The parser says it refused the loss because the game had gone.
-        Poll.Until(() => File.Exists(logger.CurrentPath) && File.ReadAllLines(logger.CurrentPath)
-            .Any(line => line.Contains("\"connection_lost_game_exited\"", StringComparison.Ordinal)),
-            "the parser never logged that it refused the loss");
+        Poll.Until(() =>
+        {
+            var path = logger.CurrentPath;
+            if (!File.Exists(path))
+                return false;
+
+            // The parser can still be appending the line when the poll opens the log.
+            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().Contains("\"connection_lost_game_exited\"", StringComparison.Ordinal);
+        }, "the parser never logged that it refused the loss");
         Assert.DoesNotContain("connection_lost", _lifecycle.Events);
         controller.Stop();
         Assert.DoesNotContain("connection_lost", _lifecycle.Events);

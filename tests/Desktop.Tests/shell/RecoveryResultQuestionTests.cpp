@@ -241,9 +241,21 @@ void RecoveryResultQuestionTests::aQuestionAnsweredInThePagerIsNotAskedAgain()
     const QueuedQuestion runs;
     QVERIFY(openNoteThenQueueQuestion(scene, runs, offers, true));
     const QString questionId = runs.question.value(QStringLiteral("run_id")).toString();
+    // The live offer can precede the refresh that replaces the queue and determines paging order.
+    QTRY_VERIFY(!scene.app->recovery()->busy() && scene.editor()->property("queueCount").toInt() == 2);
     QTRY_VERIFY(scene.item(QStringLiteral("popupNextButton")));
+    // The pager has just become visible. Let its row finish layout before mapping the real mouse click.
+    QVERIFY(QTest::qWaitForWindowExposed(scene.host()));
+    bool rendered = false;
+    QObject frameReceiver;
+    connect(scene.host(), &QQuickWindow::frameSwapped, &frameReceiver,
+            [&rendered] { rendered = true; }, Qt::QueuedConnection);
+    scene.host()->update();
+    QVERIFY(QTest::qWaitFor([&] { return rendered; }));
     const bool questionFirst = scene.editor()->property("queueIndex").toInt() == 1;
+    const int reads = scene.backend.freshReads;
     QVERIFY(scene.click(questionFirst ? QStringLiteral("popupPreviousButton") : QStringLiteral("popupNextButton")));
+    QTRY_VERIFY(scene.backend.freshReads > reads);
     QTRY_COMPARE(scene.editor()->property("runId").toString(), questionId);
     QVERIFY(scene.editor()->property("askingResult").toBool());
     QVERIFY(scene.click(QStringLiteral("confirmCompletedButton")));
