@@ -21,14 +21,15 @@ Item {
     readonly property alias reflectionToggle: reflectionToggle
     signal reflectionToggled(bool expanded)
 
-    SelectionCheckBox {
+    RunSelectionBox {
         objectName: "historyRunCheck_" + cells.run.run_id
         visible: cells.interactive
         x: 0
         width: 32
         anchors.verticalCenter: parent.verticalCenter
         checked: cells.host.isChecked(cells.run.run_id)
-        enabled: !Runtime.app.historyBatchRunning
+        runs: Runtime.app.runs
+        busy: Runtime.app.historyBatchRunning
         Accessible.name: qsTr("勾选记录 %1 %2").arg(Theme.dutyName(cells.run) || qsTr("未知副本"),
                                                 cells.host.dateLabel(cells.run))
         onClicked: Runtime.app.setHistoryRunChecked(cells.run, checked)

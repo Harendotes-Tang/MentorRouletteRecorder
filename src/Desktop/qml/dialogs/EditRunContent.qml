@@ -84,7 +84,7 @@ ColumnLayout {
                     id: stepRepeater
                     model: dialogBody.dialog.stepItems
 
-                    delegate: Item {
+                    delegate: PickSurface {
                         id: stepSegment
 
                         required property var modelData
@@ -97,10 +97,14 @@ ColumnLayout {
                         Layout.preferredWidth: 1
                         implicitHeight: 40
 
+                        // The step number and sliding rule carry the selection.
+                        color: hovered ? Theme.fill : "transparent"
+                        border.width: 0
+                        accessibleName: modelData.label
                         Accessible.role: Accessible.PageTab
-                        Accessible.name: modelData.label
+                        Accessible.checkable: false
                         Accessible.selected: active
-                        Accessible.onPressAction: dialogBody.dialog.goToStep(modelData.n)
+                        onPicked: dialogBody.dialog.goToStep(modelData.n)
 
                         // The step's rule; the active step's colour is stepRule, which glides.
                         Rectangle {
@@ -154,12 +158,6 @@ ColumnLayout {
                             }
                         }
 
-                        HoverHandler {
-                            cursorShape: Qt.PointingHandCursor
-                        }
-                        TapHandler {
-                            onTapped: dialogBody.dialog.goToStep(stepSegment.modelData.n)
-                        }
                     }
                 }
             }
@@ -239,6 +237,7 @@ ColumnLayout {
             // ------------------------------------ 第 2 步：副本与职业 --
             RunWizardDutyStep {
                 id: dutyStep
+                viewport: formScroll
 
                 objectName: "wizardStep2"
                 enabled: !dialogBody.dialog.recordSaved

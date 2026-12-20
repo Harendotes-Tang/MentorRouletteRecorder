@@ -104,7 +104,7 @@ MotionDialog {
     }
 
     function submit() {
-        if (!dialog.allAnswered)
+        if (!dialog.allAnswered || dialog.busy)
             return
         dialog.noticeText = ""
         dialog.submittedGeneration = dialog.openGeneration
@@ -178,6 +178,7 @@ MotionDialog {
 
         ColumnLayout {
             id: timelineRows
+            enabled: !dialog.busy
             objectName: "calibrationDialogTimeline"
             // 与各滚动页一致，始终预留滚动条的位置：宽度不随高度变化。
             width: timelineView.width - Theme.scrollGutter

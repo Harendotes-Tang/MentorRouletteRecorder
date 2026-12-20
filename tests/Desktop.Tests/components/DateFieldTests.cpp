@@ -114,7 +114,7 @@ void DateFieldTests::emptyFieldShowsThePlaceholderAndIsValid()
     QQuickItem *field = scene.field();
     QVERIFY(field);
     QCOMPARE(field->property("text").toString(), QString());
-    QCOMPARE(field->property("placeholderText").toString(), QString::fromUtf8("年/月/日"));
+    QCOMPARE(field->property("placeholderText").toString(), QString::fromUtf8("年-月-日"));
     QVERIFY(field->property("valid").toBool());
     QVERIFY(!field->property("calendarOpen").toBool());
     QQuickItem *icon = field->findChild<QQuickItem *>(QStringLiteral("calendarIcon"));

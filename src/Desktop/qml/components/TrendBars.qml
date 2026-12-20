@@ -19,10 +19,6 @@ Item {
     // Delay between neighbouring bars when the counts change (card 07).
     readonly property real stagger: buckets.length > 1 ? Math.min(40, 240 / (buckets.length - 1)) : 0
 
-    function countAt(index) {
-        return index >= 0 && index < buckets.length ? Number(buckets[index].count || 0) : 0
-    }
-
     readonly property int maxCount: {
         let maxValue = 1
         for (let i = 0; i < buckets.length; ++i)
@@ -111,24 +107,16 @@ Item {
     }
 
     ChartTip {
-        id: tip
         objectName: "trendTip"
-        // The last bucket stays in place while the bubble fades out.
-        property int index: 0
-        readonly property var bucket: index < root.buckets.length ? root.buckets[index] : ({})
+        buckets: root.buckets
+        hoveredIndex: root.hoveredIndex
+        focusIndex: root.focusIndex
         readonly property real slot: root.buckets.length > 0
                                      ? (bars.width + bars.spacing) / root.buckets.length : 0
-        // An empty day has no bar to explain: nothing is shown over it.
-        shown: root.countAt(root.hoveredIndex) > 0 || (root.hoveredIndex < 0 && root.focusIndex >= 0)
-        // A day under a resting pointer that gains a count shows its own figures, not
-        // those of the bar last hovered (audit 2026-11-20, K2-5).
-        onShownChanged: if (shown) tip.index = root.hoveredIndex >= 0 ? root.hoveredIndex : root.focusIndex
         text: qsTr("%1 · %2 次").arg(bucket.label || "", bucket.count || 0)
         barCenter: bars.x + index * slot + (slot - bars.spacing) / 2
         barTop: bars.y + bars.height * (1 - Number(bucket.count || 0) / root.maxCount)
     }
-    onHoveredIndexChanged: if (countAt(hoveredIndex) > 0) tip.index = hoveredIndex
-    onFocusIndexChanged: if (hoveredIndex < 0 && focusIndex >= 0) tip.index = focusIndex
 
     Text {
         anchors.left: parent.left

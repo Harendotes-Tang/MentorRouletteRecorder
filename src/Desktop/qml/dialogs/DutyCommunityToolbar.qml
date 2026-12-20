@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import MentorRecorder 1.0
-import "../components/Lucide.js" as Lucide
 
 // The tool row of 副本提醒与导随宏: search, the four filter capsules (类型 / 职业 / 区服 / 语言)
 // and, for the local list, 导入 and 新建. Which duty is the directory's business and the network

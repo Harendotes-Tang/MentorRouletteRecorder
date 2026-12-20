@@ -528,7 +528,9 @@ bool HistoryController::allCurrentPageChecked() const
 
 void HistoryController::setRunChecked(const QVariantMap &run, bool checked)
 {
-    if (m_batchRunning)
+    // A replacement keeps the previous page visible until the reply arrives.
+    // Its rows must not enter the selection for the new query.
+    if (m_batchRunning || m_runs->isLoading() || !m_runs->loadError().isEmpty())
         return;
     const QString id = run.value(QStringLiteral("run_id")).toString();
     if (id.isEmpty() || run.value(QStringLiteral("revision")).toInt() < 1)

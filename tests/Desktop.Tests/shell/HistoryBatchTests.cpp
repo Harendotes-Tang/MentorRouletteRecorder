@@ -43,17 +43,18 @@ class HistoryBatchTests final : public QObject {
 private:
     template <typename Reveal>
     static void exerciseFilterConfirmationAndDelete(QQuickWindow *window, mr::AppController &app,
-                                                    QQuickItem *page, QQuickItem *mark, QQuickItem *pending,
+                                                    QQuickItem *page, QQuickItem *mark,
                                                     const Reveal &reveal, const QStringList &warnings)
     {
+        const auto pending = [window] { return mrtest::findShownVisualItem(window->contentItem(), QStringLiteral("pendingReviewChip")); };
         const QString directory = qEnvironmentVariable("MR_HISTORY_UI_EVIDENCE_DIR", QDir::currentPath());
         QVERIFY(QDir().mkpath(directory));
         QTest::qWait(50);
         QVERIFY(window->grabWindow().save(directory + QStringLiteral("/history-") + QString::fromLatin1(QTest::currentDataTag()) + QStringLiteral(".png")));
         QVERIFY(reveal(mark));
         clickItem(window, mark);
-        QTRY_VERIFY(pending->isVisible());
-        clickItem(window, pending);
+        QTRY_VERIFY(pending());
+        clickItem(window, pending());
         QTRY_VERIFY(app.historyFilterConfirmationPending());
         auto *keep = findVisualItem(window->contentItem(), QStringLiteral("historyKeepSelection"));
         QTRY_VERIFY(keep && keep->isVisible());
@@ -64,8 +65,8 @@ private:
         QVERIFY(!app.historyFilter().value(QStringLiteral("pending_review")).toBool());
         QVERIFY(reveal(mark));
         clickItem(window, mark);
-        QTRY_VERIFY(pending->isVisible());
-        clickItem(window, pending);
+        QTRY_VERIFY(pending());
+        clickItem(window, pending());
         QTRY_VERIFY(app.historyFilterConfirmationPending());
         auto *accept = findVisualItem(window->contentItem(), QStringLiteral("historyConfirmFilter"));
         QVERIFY(accept);
@@ -92,7 +93,7 @@ private:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
-    static void exerciseSelectionAndFilterConfirmation(QQuickWindow *window, mr::AppController &app, QQuickItem *page, QQuickItem *checkbox, QQuickItem *selectAll, QQuickItem *mark, QQuickItem *pending, const QStringList &warnings)
+    static void exerciseSelectionAndFilterConfirmation(QQuickWindow *window, mr::AppController &app, QQuickItem *page, QQuickItem *checkbox, QQuickItem *selectAll, QQuickItem *mark, const QStringList &warnings)
     {
         clickItem(window, checkbox);
         QTRY_COMPARE(app.checkedHistoryRunCount(), 1);
@@ -142,7 +143,7 @@ private:
             QCOMPARE(app.historyFilter(), filterBeforeJump);
         }
         QVERIFY(reveal(jump));
-        exerciseFilterConfirmationAndDelete(window, app, page, mark, pending, reveal, warnings);
+        exerciseFilterConfirmationAndDelete(window, app, page, mark, reveal, warnings);
         QVERIFY(!QTest::currentTestFailed());
     }
 
@@ -879,8 +880,7 @@ ApplicationWindow {
             QCOMPARE(returned.toString(), QStringLiteral("原站\n2024-09-24"));
         }
         auto *more = findVisualItem(window->contentItem(), QStringLiteral("historyMoreFiltersButton"));
-        auto *pending = root->findChild<QQuickItem *>(QStringLiteral("pendingReviewChip"));
-        QVERIFY(more && pending);
+        QVERIFY(more);
         QCOMPARE(more->isVisible(), narrow);
         auto *mark = findVisualItem(window->contentItem(), QStringLiteral("historyMarkFilter"));
         auto *selectAll = findVisualItem(window->contentItem(), QStringLiteral("selectCurrentHistoryPage"));
@@ -892,16 +892,16 @@ ApplicationWindow {
         QVERIFY(tableHeader);
         QCOMPARE(selectAll->parentItem()->parentItem(), tableHeader);
         QVERIFY(selectAll->parentItem() != mark->parentItem());
-        QCOMPARE(count->parentItem(), previous->parentItem());
-        QVERIFY(count->x() < previous->x());
-        QVERIFY(!pending->isVisible());
+        QCOMPARE(count->parentItem(), previous->parentItem()->parentItem());
+        QVERIFY(count->mapToScene(QPointF(count->width(), 0)).x() <= previous->mapToScene(QPointF()).x());
+        QVERIFY(!mrtest::findShownVisualItem(window->contentItem(), QStringLiteral("pendingReviewChip")));
         const QVariantMap run = app.runs()->runAt(0);
         auto *checkbox = findVisualItem(window->contentItem(), QStringLiteral("historyRunCheck_") + run.value(QStringLiteral("run_id")).toString());
         QVERIFY(checkbox);
         QCOMPARE(selectAll->mapToScene(QPointF()).x(), checkbox->mapToScene(QPointF()).x());
         // The batch delete at the end stays under way long enough to look at the page meanwhile.
         backend.setReplyDelay(300, QStringLiteral("BatchMutateRuns"));
-        exerciseSelectionAndFilterConfirmation(window, app, page, checkbox, selectAll, mark, pending, warnings);
+        exerciseSelectionAndFilterConfirmation(window, app, page, checkbox, selectAll, mark, warnings);
         QVERIFY(!QTest::currentTestFailed());
     }
 

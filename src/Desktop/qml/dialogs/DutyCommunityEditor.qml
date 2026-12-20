@@ -99,7 +99,9 @@ ColumnLayout {
         const out = []
         for (const entry of rows) {
             const label = store.stageLabel(entry.content)
-            if (label && !out.includes(label))
+            // A joined legacy boss and phase can be shown intact, but a new
+            // suggestion must fit a single boss without silently losing its suffix.
+            if (label && label.length <= 80 && !out.includes(label))
                 out.push(label)
         }
         return out
@@ -139,7 +141,9 @@ ColumnLayout {
 
     // Esc leaves from anywhere in the form; an open list or panel takes it first and closes.
     // Ctrl + S is the dialog's (DutyCommunityDialog), as a shortcut of the popup itself.
-    Keys.onEscapePressed: cancelled()
+    Keys.onEscapePressed: function(event) {
+        if (!event.isAutoRepeat && !stage.preeditText.length) cancelled()
+    }
 
     // 通用 and the duty the player is in first, then every duty of the server by type and level
     // (Design: 其余按类型分组), narrowed to `term`. Built while the list is open only: a server
@@ -276,11 +280,10 @@ ColumnLayout {
             : qsTr("第 %1 行太长：游戏里一行宏最多 180 个字节，大约 60 个汉字").arg(index + 1)
     }
 
-    component Caption: Text {
-        textFormat: Text.PlainText
+    component Caption: FieldLabel {
         renderType: Theme.bodyRenderType
-        color: Theme.textSecondary
         font.pixelSize: Theme.fs(12)
+        font.weight: Font.Normal
     }
     component Problem: Text {
         textFormat: Text.PlainText
@@ -780,11 +783,12 @@ ColumnLayout {
                             }
                         }
                     }
-                    StyledTextField {
+                    SuggestionTextField {
                         id: stage
                         visible: editor.stageChoice === "custom"
                         objectName: "dutyCommunityEditorStage"
-                        readonly property var hints: {
+                        suggestionPopup: stageHints
+                        suggestions: {
                             const term = text.trim().toLowerCase()
                             return editor.stageSuggestions.filter(value => value !== text
                                 && value.toLowerCase().includes(term)).slice(0, 8)
@@ -798,51 +802,31 @@ ColumnLayout {
                         onTextEdited: {
                             editor.stageTooLong = false
                             editor.stageInvalid = false
-                            if (hints.length > 0) stageHints.open()
-                            else stageHints.close()
+                            refreshSuggestions(text.trim().length > 0)
                         }
-                        onActiveFocusChanged: {
-                            if (activeFocus && hints.length > 0) stageHints.open()
-                            else if (!activeFocus) stageHints.close()
+                        onActiveFocusChanged: if (activeFocus) refreshSuggestions(false)
+                        onSuggestionsChanged: if (stageHints.visible) stageHints.sync()
+                        onSuggestionAccepted: function(index) {
+                            const value = suggestions[index]
+                            if (!value || preeditText.length) return
+                            stageHints.close()
+                            text = value
+                            cursorPosition = length
+                            editor.stageTooLong = false
+                            editor.stageInvalid = false
                         }
-
-                        onHintsChanged: if (stageHints.visible) stageHints.sync()
 
                         // What other entries already say; typing goes on in the field.
                         // Card 32 (Dropdown) for the panel; card 03 (Search) for its rows: a hint
                         // that starts to match opens its row (top first) and its text rolls up
                         // into it, one that stops matching closes its row (bottom first), and
                         // the panel's height follows.
-                        Popup {
+                        SuggestionPopup {
                             id: stageHints
-                            y: stagePlacement.above ? -height - stagePlacement.gap : stage.height + stagePlacement.gap
-                            property PopupPlacement placement: PopupPlacement { id: stagePlacement; anchor: stage; popup: stageHints }
-                            width: stage.width
-                            padding: 4
-                            // Grows out of the field; it closes at once, so a click on what the
-                            // hints covered is not taken by a list still fading out.
-                            transformOrigin: stagePlacement.above ? Popup.Bottom : Popup.Top
-                            modal: false
-                            dim: false
-                            enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
-                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                            onAboutToShow: {
-                                sync()
-                                stagePlacement.place(248)
-                            }
+                            objectName: "dutyCommunityStageHints"
+                            field: stage
+                            onAboutToShow: sync()
                             onClosed: hintRows.clear()
-                            readonly property int rowHeight: 30
-                            readonly property int stagger: 50
-                            // As MotionSearchReveal: however many rows move, the last starts at
-                            // most `span` ms after the first (the same rule as every opening list).
-                            readonly property int span: 120
-                            readonly property int openDuration: 220
-                            // The steps of the change under way, set by sync() before any row moves.
-                            property real openStep: stagger
-                            property real closeStep: stagger
-                            function stepFor(rows) {
-                                return rows > 1 ? Math.min(stagger, span / (rows - 1)) : 0
-                            }
                             // The rows on show: the hints now (`live`) and those still closing.
                             ListModel { id: hintRows }
                             function rowAt(value) {
@@ -851,7 +835,7 @@ ColumnLayout {
                                 return -1
                             }
                             function sync() {
-                                const wanted = stage.hints
+                                const wanted = stage.suggestions
                                 let closing = 0
                                 for (let i = 0; i < hintRows.count; ++i)
                                     if (wanted.indexOf(hintRows.get(i).value) < 0) ++closing
@@ -882,86 +866,21 @@ ColumnLayout {
                                 const at = rowAt(value)
                                 if (at >= 0 && !hintRows.get(at).live) hintRows.remove(at)
                             }
-                            background: Rectangle {
-                                radius: Theme.radiusS
-                                color: Theme.surface
-                                border.width: 1
-                                border.color: Theme.eorzea ? Theme.gold3 : Theme.border
-                            }
                             contentItem: Column {
                                 Repeater {
                                     model: hintRows
-                                    delegate: ItemDelegate {
+                                    delegate: SuggestionRow {
                                         id: hint
                                         required property string value
-                                        required property bool live
                                         required property int index
-                                        // 0 = closed, 1 = open; the text rises into the row as it opens.
-                                        property real openness: 0
-                                        property real rise: 1
+                                        panel: stageHints
                                         width: stageHints.availableWidth
-                                        height: stageHints.rowHeight * openness
-                                        visible: openness > 0
-                                        clip: true
-                                        topPadding: 0
-                                        bottomPadding: 0
-                                        enabled: live
-                                        focusPolicy: Qt.NoFocus
-                                        function settle() {
-                                            motion.stop()
-                                            if (!Theme.motion) {
-                                                openness = live ? 1 : 0
-                                                rise = live ? 0 : 1
-                                                if (!live) Qt.callLater(stageHints.prune, value)
-                                                return
-                                            }
-                                            wait.duration = Math.round(live ? Math.max(0, stage.hints.indexOf(value)) * stageHints.openStep
-                                                                            : stageHints.closingBelow(index) * stageHints.closeStep)
-                                            motion.restart()
-                                        }
-                                        Component.onCompleted: settle()
-                                        onLiveChanged: settle()
-                                        SequentialAnimation {
-                                            id: motion
-                                            PauseAnimation { id: wait }
-                                            ParallelAnimation {
-                                                NumberAnimation {
-                                                    target: hint; property: "openness"; to: hint.live ? 1 : 0
-                                                    duration: stageHints.openDuration; easing.type: Easing.OutCubic
-                                                }
-                                                NumberAnimation {
-                                                    target: hint; property: "rise"; to: hint.live ? 0 : 1
-                                                    duration: hint.live ? stageHints.openDuration * 1.2 : stageHints.openDuration
-                                                    easing.type: Easing.OutCubic
-                                                }
-                                            }
-                                            onFinished: if (!hint.live) Qt.callLater(stageHints.prune, hint.value)
-                                        }
-                                        background: Rectangle {
-                                            radius: Theme.radiusXs
-                                            color: hint.hovered ? Theme.fill : "transparent"
-                                        }
-                                        contentItem: Item {
-                                            Text {
-                                                renderType: Theme.bodyRenderType
-                                                width: parent.width
-                                                height: stageHints.rowHeight
-                                                y: stageHints.rowHeight * 0.6 * hint.rise
-                                                text: hint.value
-                                                textFormat: Text.PlainText
-                                                color: Theme.textPrimary
-                                                font.pixelSize: Theme.fs(13)
-                                                verticalAlignment: Text.AlignVCenter
-                                                elide: Text.ElideRight
-                                                ElideTip {}
-                                            }
-                                        }
-                                        onClicked: {
-                                            stage.text = hint.value
-                                            editor.stageTooLong = false
-                                            editor.stageInvalid = false
-                                            stageHints.close()
-                                        }
+                                        text: value
+                                        highlighted: live && value === stage.suggestions[stage.suggestionIndex]
+                                        delayForRow: () => live ? Math.max(0, stage.suggestions.indexOf(value)) * stageHints.openStep
+                                                                : stageHints.closingBelow(index) * stageHints.closeStep
+                                        onPruneRequested: Qt.callLater(stageHints.prune, value)
+                                        onClicked: stage.suggestionAccepted(stage.suggestions.indexOf(hint.value))
                                     }
                                 }
                             }

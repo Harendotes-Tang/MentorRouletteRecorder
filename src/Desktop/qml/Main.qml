@@ -1819,6 +1819,9 @@ ApplicationWindow {
             StyledTextArea {
                 id: reasonField
                 objectName: "reasonField"
+                readonly property string reason: text.trim()
+                readonly property bool tooLong: reason.length > Runtime.runForm.maxReasonLength
+                readOnly: window.reasonSubmitting
                 Layout.fillWidth: true
                 Layout.preferredHeight: 100
                 placeholderText: qsTr("请填写原因，方便以后查看这次修改。")
@@ -1827,7 +1830,10 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
-                text: window.reasonDialogError
+                text: reasonField.tooLong
+                      ? qsTranslate("mr::RunFormValidator", "%1最多 %2 个字，当前 %3 个字。")
+                            .arg(qsTr("原因"), Runtime.runForm.maxReasonLength, reasonField.reason.length)
+                      : window.reasonDialogError
                 visible: text.length > 0
                 color: Theme.red
                 font.pixelSize: Theme.fs(12)
@@ -1856,11 +1862,13 @@ ApplicationWindow {
                 AppButton {
                     objectName: "reasonConfirmButton"
                     variant: "primary"
-                    enabled: !window.reasonSubmitting && window.reasonRunId.length > 0 && Runtime.app.recovery.identityVerified
+                    enabled: !window.reasonSubmitting && !reasonField.tooLong
+                             && window.reasonRunId.length > 0 && Runtime.app.recovery.identityVerified
                     busy: window.reasonSubmitting
                     text: window.reasonDialogConfirm(window.reasonAction)
                     onClicked: {
-                        if (!reasonField.text.trim()) {
+                        const reason = reasonField.reason
+                        if (!reason) {
                             window.reasonDialogError = qsTr("请先填写这次操作的原因。")
                             return
                         }
@@ -1871,7 +1879,6 @@ ApplicationWindow {
                             return
                         }
                         window.reasonSubmitting = true
-                        const reason = reasonField.text.trim()
                         const runId = window.reasonRunId
                         const revision = window.reasonRevision
                         switch (window.reasonAction) {

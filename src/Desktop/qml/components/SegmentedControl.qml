@@ -15,6 +15,9 @@ Rectangle {
 
     property var options: []
     property var currentValue
+    // Compact selectors divide the available width evenly and grow vertically
+    // for a translated label that wraps (the narrow statistics window).
+    property bool compact: false
 
     signal activated(var value)
     /// Option that emitted the last activated(); the theme reveal centres on it.
@@ -22,32 +25,31 @@ Rectangle {
 
     // 从其他页面定位设置时，只移动焦点，不改变当前选项。
     function focusSelectedOption() {
-        for (let index = 0; index < optionRepeater.count; ++index) {
-            const option = optionRepeater.itemAt(index)
-            if (option && option.enabled && root.options[index].value === root.currentValue) {
-                option.forceActiveFocus(Qt.TabFocusReason)
-                return
-            }
-        }
+        const option = selectionPlate.chosen
+        if (option && option.enabled)
+            option.forceActiveFocus(Qt.TabFocusReason)
+    }
+
+    function selectNeighbor(index, direction) {
+        const count = optionRepeater.count
+        if (count < 2) return
+        const next = optionRepeater.itemAt((index + direction + count) % count) as Button
+        if (!next || !next.enabled) return
+        next.forceActiveFocus(Qt.TabFocusReason)
+        next.click()
     }
 
     // Qt Basic's own horizontal padding (padding 6 + 2); the chosen / resting
     // options move off it by +3 / -2 px.
-    readonly property real optionPadding: 8
-    readonly property bool hasSelection: {
-        for (let index = 0; index < root.options.length; ++index) {
-            if (root.options[index].value === root.currentValue)
-                return true
-        }
-        return false
-    }
+    readonly property real optionPadding: compact ? 3 : 8
+    readonly property bool hasSelection: selectionPlate.chosen !== null
 
     // Every option at its natural width plus the track's 2 px inset. A caller
     // with a fixed width takes the larger of the two, so a longer translation
     // ("Week" / "Month") is not squeezed into the Chinese option's room.
     readonly property real naturalWidth: optionRow.implicitWidth + 4
 
-    implicitHeight: Theme.eorzea ? 30 : 28
+    implicitHeight: compact ? Math.max(32, optionRow.implicitHeight + 4) : (Theme.eorzea ? 30 : 28)
     radius: Theme.radiusS
     color: Theme.eorzea
            ? (Theme.dark ? "#47000000" : "#66ffffff")
@@ -97,11 +99,6 @@ Rectangle {
         }
     }
 
-    function mix(a, b, t) {
-        return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t,
-                       a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
-    }
-
     RowLayout {
         id: optionRow
 
@@ -117,9 +114,10 @@ Rectangle {
                 id: option
                 readonly property bool feedbackVisible: visible && (!Window.window || Window.window.visible)
 
-
                 required property var modelData
+                required property int index
 
+                objectName: modelData.objectName || ""
                 readonly property bool current: modelData.value === root.currentValue
                 // `.seg:has(input:checked)`: the chosen option takes more room
                 // than the others. It does so by padding, not by scaling or
@@ -129,14 +127,21 @@ Rectangle {
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.preferredWidth: root.compact ? 1 : -1
+                Layout.minimumWidth: 0
                 text: modelData.label || ""
+                checked: current
+                Keys.onLeftPressed: root.selectNeighbor(index, -1)
+                Keys.onRightPressed: root.selectNeighbor(index, 1)
+                Keys.onReturnPressed: event => { if (!event.isAutoRepeat) option.click() }
+                Keys.onEnterPressed: event => { if (!event.isAutoRepeat) option.click() }
                 focusPolicy: Qt.TabFocus
                 hoverEnabled: true
                 leftPadding: root.optionPadding + option.paddingDelta
                 rightPadding: root.optionPadding + option.paddingDelta
                 // Not animated: the plate glides to the option's final box, and a
                 // box that kept changing would restart the glide every frame.
-                readonly property real paddingDelta: option.current ? 3 : (option.resting ? -2 : 0)
+                readonly property real paddingDelta: root.compact ? 0 : (option.current ? 3 : (option.resting ? -2 : 0))
                 property real visualScale: Theme.motion && option.down ? 0.96 : 1.0
 
                 Behavior on visualScale { enabled: option.feedbackVisible && Theme.motion; SmoothedAnimation { id: pressMotion; velocity: -1; duration: option.feedbackVisible ? Theme.motionMedium : 0; easing.type: Easing.Bezier; easing.bezierCurve: Theme.curveStandard } }
@@ -153,6 +158,7 @@ Rectangle {
                     visible: option.visualFocus
                 }
                 Accessible.role: Accessible.RadioButton
+                Accessible.name: text
                 Accessible.checkable: true
                 Accessible.checked: option.current
 
@@ -160,7 +166,7 @@ Rectangle {
                 readonly property real covered: selectionPlate.cover(optionRow.x + option.x, option.width)
                 readonly property color restInk: option.hovered ? Theme.textPrimary : Theme.textSecondary
                 readonly property color chosenInk: Theme.eorzea ? Theme.tabActiveText : Theme.accent
-                readonly property color ink: root.mix(option.restInk, option.chosenInk, option.covered)
+                readonly property color ink: Theme.blend(option.restInk, option.chosenInk, option.covered)
 
                 contentItem: Item {
                     // The label's natural width, not the width it is cut to: the option asks for
@@ -184,11 +190,13 @@ Rectangle {
                         }
                         Text {
                             id: optionLabel
+                            objectName: option.objectName ? option.objectName + "Label" : ""
+                            wrapMode: root.compact ? Text.WordWrap : Text.NoWrap
                             textFormat: Text.PlainText
                             text: option.text
                             // A control narrower than its options (a long translation): the label is cut, never drawn over its neighbour.
                             width: Math.min(implicitWidth, Math.max(0, option.availableWidth - (option.modelData.icon ? 18 : 0)))
-                            elide: Text.ElideRight
+                            elide: root.compact ? Text.ElideNone : Text.ElideRight
                             ElideTip {}
                             color: option.ink
                             horizontalAlignment: Text.AlignHCenter
@@ -196,7 +204,7 @@ Rectangle {
                             // An option may name its own face (the language card draws
                             // 繁體中文 / 日本語 in their own shapes); the rest keep the body font.
                             font.family: option.modelData.family || Theme.bodyFamily
-                            font.pixelSize: Theme.eorzea ? 12 : 13
+                            font.pixelSize: root.compact ? Theme.fs(11) : (Theme.eorzea ? 12 : 13)
                             font.weight: option.current
                                          ? (Theme.eorzea ? Font.Bold : Font.DemiBold)
                                          : Font.Normal

@@ -13,6 +13,7 @@ ColumnLayout {
     id: step
 
     required property var wizard
+    required property Flickable viewport
 
     spacing: 16
 
@@ -20,13 +21,10 @@ ColumnLayout {
     /// filters hide it.
     function showSelection() {
         const rows = step.wizard.visibleDuties
-        for (let i = 0; i < rows.length; ++i) {
-            if (rows[i].option_index === step.wizard.dutyIndex) {
-                dutyList.positionViewAtIndex(i, ListView.Contain)
-                return
-            }
-        }
-        dutyList.positionViewAtBeginning()
+        if (rows.length === 0) return
+        const selected = rows.findIndex(row => row.option_index === step.wizard.dutyIndex)
+        dutyList.currentIndex = Math.max(0, selected)
+        dutyList.positionViewAtIndex(dutyList.currentIndex, ListView.Contain)
     }
 
     RowLayout {
@@ -350,6 +348,24 @@ ColumnLayout {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 model: step.wizard.visibleDuties
+                // One tab stop. ListView moves its cursor with Up/Down without
+                // changing the chosen duty or its gliding plate until activation.
+                activeFocusOnTab: count > 0
+                Accessible.role: Accessible.List
+                Accessible.name: qsTr("副本")
+                onActiveFocusChanged: if (activeFocus) {
+                    step.showSelection()
+                    Theme.revealControl(step.viewport, dutyList)
+                }
+                function pickRow(index) {
+                    const row = step.wizard.visibleDuties[index]
+                    if (!row) return
+                    currentIndex = index
+                    step.wizard.pickDuty(row.option_index)
+                }
+                Keys.onSpacePressed: pickRow(currentIndex)
+                Keys.onReturnPressed: pickRow(currentIndex)
+                Keys.onEnterPressed: pickRow(currentIndex)
                 ScrollBar.vertical: ScrollBar {
                     policy: dutyList.contentHeight > dutyList.height + 0.5
                             ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
@@ -392,11 +408,20 @@ ColumnLayout {
                     Accessible.name: Theme.dutyChoiceLabel(modelData)
                     Accessible.checkable: true
                     Accessible.checked: chosen
-                    Accessible.onPressAction: step.wizard.pickDuty(modelData.option_index)
+                    Accessible.onPressAction: dutyList.pickRow(index)
 
                     // The part of the gliding plate over this row, above its hover fill.
                     ChoiceGlideWindow {
                         glide: dutyGlide
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.rightMargin: dutyList.gutter
+                        visible: dutyList.activeFocus && dutyRow.ListView.isCurrentItem
+                        color: "transparent"
+                        border.width: 2
+                        border.color: Theme.eorzea ? Theme.gold2 : Theme.accent
                     }
 
                     Rectangle {
@@ -491,7 +516,7 @@ ColumnLayout {
                     }
 
                     TapHandler {
-                        onTapped: step.wizard.pickDuty(dutyRow.modelData.option_index)
+                        onTapped: dutyList.pickRow(dutyRow.index)
                     }
                 }
             }

@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import MentorRecorder 1.0
 
@@ -16,15 +15,12 @@ ColumnLayout {
 
     OverlayModuleLabel { ov: root.ov; text: qsTr("待处理记录"); Layout.bottomMargin: 5 }
 
-    AbstractButton {
+    OverlayPendingButton {
         id: button
         objectName: "floatingPendingButton"
         Layout.fillWidth: true
         implicitHeight: 24
-        hoverEnabled: true
-        focusPolicy: Qt.TabFocus
-        Accessible.name: root.ov.pendingTip
-        onClicked: root.ov.openPending()
+        ov: root.ov
 
         // `ovFlash`: the row lights up twice when a new record arrives.
         background: Rectangle {
@@ -95,7 +91,5 @@ ColumnLayout {
                 Behavior on Layout.rightMargin { NumberAnimation { duration: Theme.motionFast } }
             }
         }
-
-        OverlayToolTip { visible: button.hovered; text: root.ov.pendingTip }
     }
 }

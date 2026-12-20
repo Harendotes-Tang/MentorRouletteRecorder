@@ -212,6 +212,42 @@ private Q_SLOTS:
         QCOMPARE(feedback.count(), 0);
     }
 
+    void replacementQueryBlocksStaleRowAndPageSelection()
+    {
+        ControlledBackend backend;
+        mr::HistoryController history(&backend);
+        const auto reply = [&backend](const QJsonArray &items) {
+            const auto call = backend.last(QStringLiteral("QueryRuns"));
+            QVERIFY(call.reply);
+            call.reply->succeed({{"items", items}, {"page_info", QJsonObject{{"page", 1}, {"total", int(items.size())}}}});
+        };
+        history.setHistoryFilter({{"text", "first"}});
+        reply({QJsonObject::fromVariantMap(row(firstId(), 4))});
+        QTRY_COMPARE(history.runs()->rowCount(), 1);
+        const auto oldRow = history.runs()->runAt(0);
+        history.setHistoryFilter({{"text", "second"}});
+        QVERIFY(history.runs()->isLoading());
+        QCOMPARE(history.runs()->rowCount(), 1);
+        history.setCurrentPageChecked(true);
+        QCOMPARE(history.checkedRunCount(), 0);
+        history.setRunChecked(oldRow, true);
+        reply({});
+        QTRY_VERIFY(!history.runs()->isLoading());
+        QCOMPARE(history.runs()->rowCount(), 0);
+        QVERIFY(history.checkedRunIds().isEmpty());
+
+        history.runs()->reload();
+        backend.last(QStringLiteral("QueryRuns")).reply->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("读取失败"));
+        QTRY_VERIFY(!history.runs()->loadError().isEmpty());
+        history.setRunChecked(oldRow, true);
+        QVERIFY(history.checkedRunIds().isEmpty());
+        history.runs()->reload();
+        reply({QJsonObject::fromVariantMap(row(firstId(), 5))});
+        QTRY_VERIFY(!history.runs()->isLoading());
+        history.setRunChecked(history.runs()->runAt(0), true);
+        QCOMPARE(history.checkedRunIds(), QStringList{firstId()});
+    }
+
     void anOlderCollectorKeepsTheSelectionAndPromptsForAnUpdate()
     {
         ControlledBackend backend;

@@ -575,15 +575,25 @@ QtObject {
         const bool history = pageName == QLatin1String("HistoryPage");
         const QVariantMap applied = page.searchFor(QStringLiteral("Paladin"));
         QVERIFY(qmlList(applied.value(QStringLiteral("name_exact"))).contains(kPaladinCn()));
+        QString selectedId;
         if (history) {
-            page.controller.setHistoryRunChecked(sastashaRun(), true);
+            // A row is selectable only after the replacement search has completed.
+            QTRY_VERIFY(!page.controller.runs()->isLoading());
+            QVERIFY(page.controller.runs()->loadError().isEmpty());
+            QVERIFY(page.controller.runs()->rowCount() > 0);
+            const auto row = page.controller.runs()->runAt(0);
+            selectedId = row.value(QStringLiteral("run_id")).toString();
+            page.controller.setHistoryRunChecked(row, true);
             QCOMPARE(page.controller.checkedHistoryRunCount(), 1);
         }
         switchTo("zh-CN");
         QVERIFY(QMetaObject::invokeMethod(page.page.get(), "applyFilter"));
         QCOMPARE(history ? page.controller.historyFilter() : page.library.filter(), applied);
-        if (history)
+        if (history) {
             QVERIFY(!page.controller.historyFilterConfirmationPending());
+            QCOMPARE(page.controller.checkedHistoryRunCount(), 1);
+            QVERIFY(page.controller.isHistoryRunChecked(selectedId));
+        }
         QCOMPARE(page.search->property("text").toString(), QStringLiteral("Paladin"));
     }
 

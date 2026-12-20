@@ -27,6 +27,8 @@ class DutyCommunityEditorTests : public QObject
 private Q_SLOTS:
     void initTestCase();
     void communityExamplesStartNamedMacros();
+    void stageSuggestionsOwnKeysWhileEditing();
+    void jobGroupTracksKeyboardSelection();
     void communityEditorFollowsTheDesign();
     void communityEditorSaysWhyASaveIsRefused();
     void closedDialogRetainsRefusedDraft();
@@ -236,6 +238,100 @@ void DutyCommunityEditorTests::communityExamplesStartNamedMacros()
     QCOMPARE(scene.item(QStringLiteral("dutyCommunityEditorTitle"), true)->property("text").toString(), s("实盾姿"));
     QCOMPARE(scene.item(QStringLiteral("dutyCommunityEditorBody"), true)->property("text").toString(),
              s("/micon 守护\n/p 请开启盾姿：钢铁信念（剑术师/骑士）守护（斧术师/战士）深恶痛绝（暗黑骑士）王室亲卫（绝枪战士）<se.2>"));
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+void DutyCommunityEditorTests::jobGroupTracksKeyboardSelection()
+{
+    Scene scene;
+    auto *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    QVERIFY(activateMainWindow(scene));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "editNew", Q_ARG(QVariant, QStringLiteral("macro")),
+                                      Q_ARG(QVariant, QVariant())));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorJobs"), true));
+    auto *jobs = scene.item(QStringLiteral("dutyCommunityEditorJobs"), true);
+    auto *panel = jobs->property("popup").value<QObject *>();
+    QVERIFY(panel && QMetaObject::invokeMethod(panel, "open"));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityJob_PLD"), true));
+    auto *paladin = scene.item(QStringLiteral("dutyCommunityJob_PLD"), true);
+    auto *group = scene.item(QStringLiteral("dutyCommunityJobGroup_TANK"), true);
+    QVERIFY(group);
+    QCOMPARE(group->property("checkState").toInt(), int(Qt::Unchecked));
+    paladin->forceActiveFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(paladin->hasActiveFocus());
+    QTest::keyClick(scene.mainWindow(), Qt::Key_Space);
+    QTRY_COMPARE(group->property("checkState").toInt(), int(Qt::PartiallyChecked));
+    group->forceActiveFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(group->hasActiveFocus());
+    QTest::keyClick(scene.mainWindow(), Qt::Key_Space);
+    QTRY_COMPARE(group->property("checkState").toInt(), int(Qt::Checked));
+    QCOMPARE(qmlList(jobs->property("selection")), QVariantList{QStringLiteral("TANK")});
+    QTest::keyClick(scene.mainWindow(), Qt::Key_Space);
+    QTRY_COMPARE(group->property("checkState").toInt(), int(Qt::Unchecked));
+    QVERIFY(qmlList(jobs->property("selection")).isEmpty());
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+void DutyCommunityEditorTests::stageSuggestionsOwnKeysWhileEditing()
+{
+    Scene scene;
+    auto *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    QVERIFY(activateMainWindow(scene));
+    // Two distinct free-text stages, both matching "bo". Neither is a predefined choice.
+    auto rows = qmlList(dialog->property("localRows"));
+    rows.resize(2);
+    for (int i = 0; i < 2; ++i) {
+        auto row = qmlMap(rows.at(i));
+        auto item = qmlMap(row.value(QStringLiteral("content")));
+        item.insert(QStringLiteral("boss"), QStringLiteral("Boss %1 adds").arg(i + 1));
+        item.insert(QStringLiteral("phase"), QString());
+        item.insert(QStringLiteral("content_id"), 0);
+        row.insert(QStringLiteral("content"), item);
+        rows[i] = row;
+    }
+    auto legacy = qmlMap(rows.first());
+    auto legacyContent = qmlMap(legacy.value(QStringLiteral("content")));
+    legacyContent.insert(QStringLiteral("phase"), QString(75, QLatin1Char('x')));
+    legacy.insert(QStringLiteral("content"), legacyContent);
+    rows.append(legacy);
+    dialog->setProperty("localRows", rows);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "startEdit", Q_ARG(QVariant, rows.first())));
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityEditorStage"), true));
+    auto *field = scene.item(QStringLiteral("dutyCommunityEditorStage"), true);
+    auto *popup = field->findChild<QObject *>(QStringLiteral("dutyCommunityStageHints"));
+    QVERIFY(popup);
+    auto *window = scene.mainWindow();
+    field->setProperty("text", QStringLiteral("Boss"));
+    field->forceActiveFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTRY_VERIFY(!field->hasActiveFocus());
+    QCOMPARE(field->property("text").toString(), QStringLiteral("Boss"));
+    field->forceActiveFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(field->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_B);
+    QTest::keyClick(window, Qt::Key_O);
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QCOMPARE(qmlList(field->property("suggestions")).size(), 2); // no truncated legacy combination
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!popup->property("visible").toBool());
+    QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier, QString(), true);
+    QCoreApplication::sendEvent(window, &repeat);
+    QCOMPARE(dialog->property("mode").toString(), QStringLiteral("edit"));
+    QVERIFY(field->hasActiveFocus());
+    QCOMPARE(field->property("text").toString(), QStringLiteral("bo"));
+    QTest::keyClick(window, Qt::Key_Down);
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QTest::keyClick(window, Qt::Key_Down);
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTRY_VERIFY(!popup->property("visible").toBool());
+    QCOMPARE(field->property("text").toString(), QStringLiteral("Boss 2 adds"));
+    QVERIFY(field->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_COMPARE(dialog->property("mode").toString(), QStringLiteral("view"));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

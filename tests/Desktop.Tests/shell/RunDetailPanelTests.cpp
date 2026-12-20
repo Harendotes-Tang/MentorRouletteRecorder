@@ -571,6 +571,7 @@ private Q_SLOTS:
         mr::Formatters formatters;
         mr::JobCatalog jobs;
         mr::RoleCatalog roles;
+        mr::RunFormValidator validator;
         ResourceRequestFactory factory;
         QQmlEngine engine;
         engine.setNetworkAccessManagerFactory(&factory);
@@ -579,6 +580,7 @@ private Q_SLOTS:
         context->setContextProperty(QStringLiteral("Fmt"), &formatters);
         context->setContextProperty(QStringLiteral("Jobs"), &jobs);
         context->setContextProperty(QStringLiteral("Roles"), &roles);
+        context->setContextProperty(QStringLiteral("RunForm"), &validator);
         context->setContextProperty(QStringLiteral("ImportRecords"), &importer);
         context->setContextProperty(QStringLiteral("ReduceMotion"), true);
         QByteArray item;
@@ -961,6 +963,16 @@ private Q_SLOTS:
             QVERIFY2(scene.controller->hasSelection(), tab);
             QCOMPARE(scene.history()->property("detailTab").toString(), QString::fromLatin1(tab));
         }
+        scene.window()->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(scene.window()));
+        scene.item(QStringLiteral("detailTab_info"))->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(scene.window(), Qt::Key_Tab);
+        QTRY_VERIFY(scene.item(QStringLiteral("detailTab_events"))->hasActiveFocus());
+        QTest::keyClick(scene.window(), Qt::Key_Space);
+        QTRY_COMPARE(scene.history()->property("detailTab").toString(), QStringLiteral("events"));
+        QTest::keyClick(scene.window(), Qt::Key_Left);
+        QTRY_COMPARE(scene.history()->property("detailTab").toString(), QStringLiteral("info"));
+        QVERIFY(scene.item(QStringLiteral("detailTab_info"))->hasActiveFocus());
         // A gap in the panel - the header's margin, the body's text - is not "outside"
         // either, and the history row under the panel does not take it.
         for (const qreal y : {static_cast<qreal>(6), scene.panel()->height() * 0.4, scene.panel()->height() * 0.6}) {

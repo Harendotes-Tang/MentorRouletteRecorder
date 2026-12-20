@@ -297,6 +297,7 @@ ColumnLayout {
                             wrapMode: parent.modelData.wrap ? Text.Wrap : Text.NoWrap
                             elide: parent.modelData.wrap ? Text.ElideNone : Text.ElideRight
                             text: parent.modelData.value
+                            ElideTip { active: !metaCell.modelData.tip }
                             color: Theme.textPrimary
                             font.pixelSize: Theme.fs(13)
                             font.weight: Font.DemiBold

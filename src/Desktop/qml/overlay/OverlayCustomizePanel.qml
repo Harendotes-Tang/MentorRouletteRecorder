@@ -19,7 +19,7 @@ Item {
     signal done()
     /// The opacity slider's handle is held: Esc belongs to it (SliderDragCancel), so the
     /// float's own Esc, which closes this panel, yields meanwhile.
-    readonly property bool sliderHeld: opacityCancel.held
+    readonly property bool sliderHeld: opacitySlider.pressed
 
     implicitHeight: viewport.implicitHeight
     // Hidden, the panel lets go of the keyboard: a grip or the opacity slider keeping it would
@@ -375,60 +375,18 @@ Item {
                         font.features: ({ "tnum": 1 })
                     }
                 }
-                Slider {
+                StyledSlider {
                     id: opacitySlider
                     objectName: "floatingOpacitySlider"
+                    handleName: "floatingOpacityHandle"
                     Layout.fillWidth: true
                     from: 30
                     to: 100
                     stepSize: 1
-                    snapMode: Slider.SnapAlways
-                    focusPolicy: Qt.TabFocus
+                    accent: panel.ov.accent
                     Accessible.name: qsTr("背景不透明度")
-                    // Dragging writes Slider.value; the Binding keeps it a view of the setting.
-                    Binding {
-                        target: opacitySlider
-                        property: "value"
-                        value: Math.round(panel.controller.opacity * 100)
-                        restoreMode: Binding.RestoreNone
-                    }
-                    background: Rectangle {
-                        x: opacitySlider.leftPadding
-                        y: opacitySlider.topPadding + opacitySlider.availableHeight / 2 - height / 2
-                        width: opacitySlider.availableWidth
-                        height: 4
-                        radius: 2
-                        color: Theme.fillStrong
-                        Rectangle {
-                            width: opacitySlider.visualPosition * parent.width
-                            height: parent.height
-                            radius: 2
-                            color: panel.ov.accent
-                        }
-                    }
-                    // Cards 12 / 18 (sliders): the handle grows while it is held and the fill
-                    // follows it. It grows by size, not scale, so it stays a crisp circle.
-                    handle: Rectangle {
-                        objectName: "floatingOpacityHandle"
-                        x: opacitySlider.leftPadding + opacitySlider.visualPosition * (opacitySlider.availableWidth - width)
-                        y: opacitySlider.topPadding + opacitySlider.availableHeight / 2 - height / 2
-                        width: opacitySlider.pressed ? 20 : 16
-                        height: width
-                        radius: width / 2
-                        Behavior on width { enabled: Theme.motion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                        color: panel.ov.accent
-                        border.width: 2
-                        border.color: Theme.surface
-                    }
-                    onMoved: panel.controller.opacity = Math.round(value) / 100
-                    // It writes live, so a drag given up (Esc, the window losing the focus,
-                    // the panel closed while held) puts the opacity back, as in 设置.
-                    SliderDragCancel {
-                        id: opacityCancel
-                        slider: opacitySlider
-                        value: Math.round(panel.controller.opacity * 100)
-                        onRestore: function(start) { panel.controller.opacity = Math.round(start) / 100 }
-                    }
+                    settingValue: Math.round(panel.controller.opacity * 100)
+                    onEdited: function(next) { panel.controller.opacity = next / 100 }
                 }
                 Text {
                     Layout.fillWidth: true

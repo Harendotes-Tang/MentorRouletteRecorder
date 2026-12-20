@@ -433,45 +433,11 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
             }
 
-            // 有新版本时，旁边另有一个不那么显眼的「查看更新说明」，打开发布页。
-            AppButton {
-                objectName: "updateReleaseNotesButton"
-                Layout.fillWidth: false
-                Layout.alignment: Qt.AlignVCenter
-                visible: Runtime.app.update.updateAvailable
-                compact: true
-                variant: "ghost"
-                text: qsTr("查看更新说明")
-                onClicked: Runtime.app.update.openReleasePage()
-            }
-
-            // 一个位置，两种用途：没有可下载的新版本时是「检查更新」；有新版本时随
-            // 下载的状态变成「下载安装包」「取消」「立即安装」或「重试」
-            // （privacy-boundary.md §8.6）。不支持软件内下载的后台进程仍是「下载新版本」：
-            // 把安装程序的地址交给系统浏览器，由浏览器下载。
-            AppButton {
-                objectName: "checkUpdateNowButton"
-                readonly property bool downloadPlace: Runtime.app.update.downloadPhase.length > 0
-                Layout.fillWidth: false
-                Layout.alignment: Qt.AlignVCenter
-                compact: true
-                text: downloadPlace ? Runtime.app.update.downloadActionText : qsTr("检查更新")
-                // As 检查更新: the arrows turn while the check is under way. The download
-                // actions (下载安装包, 取消, 立即安装, 重试) keep a plain label; 立即安装 turns its ring
-                // while it checks the installer once more.
-                iconName: downloadPlace ? "" : "refresh-cw"
-                iconSpinning: !downloadPlace && Runtime.app.update.checking
-                busy: downloadPlace && Runtime.app.update.downloadPhase === "ready"
-                      && Runtime.app.update.verifyingInstaller === true
-                // 检查：开关关闭或正在检查时不可用（privacy-boundary.md §8.4）。
-                // 下载：请求在途或正在校验时不可用。
-                enabled: downloadPlace ? Runtime.app.update.downloadActionEnabled : Runtime.app.update.canCheck
-                onClicked: {
-                    if (downloadPlace)
-                        Runtime.app.update.downloadAction()
-                    else
-                        Runtime.app.update.checkNow()
-                }
+            SettingsUpdateActions {
+                notesName: "updateReleaseNotesButton"
+                checkName: "checkUpdateNowButton"
+                notesLabel: qsTr("查看更新说明")
+                checkLabel: qsTr("检查更新")
             }
         }
 
@@ -575,11 +541,14 @@ ColumnLayout {
         // (main.cpp), the only way Qt applies it to every window and font
         // consistently, so it takes effect only after a restart.
         SettingsRow {
+            id: uiScaleRow
             showDivider: false
             label: qsTr("UI 缩放")
             description: qsTr("重启后生效")
 
             SliderRow {
+                sliderName: "uiScaleSlider"
+                accessibleName: uiScaleRow.label
                 Layout.preferredWidth: 216
                 Layout.fillWidth: false
                 from: 100

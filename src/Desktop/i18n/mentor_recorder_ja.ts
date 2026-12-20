@@ -5876,8 +5876,8 @@ SHA256：%3</translation>
         <translation>期間</translation>
     </message>
     <message>
-        <source>年/月/日</source>
-        <translation>年/月/日</translation>
+        <source>年-月-日</source>
+        <translation>年-月-日</translation>
     </message>
     <message>
         <source>开始</source>
@@ -5892,16 +5892,16 @@ SHA256：%3</translation>
         <translation>開始日</translation>
     </message>
     <message>
-        <source>开始 · 年/月/日</source>
-        <translation>開始 · 年/月/日</translation>
+        <source>开始 · 年-月-日</source>
+        <translation>開始 · 年-月-日</translation>
     </message>
     <message>
         <source>结束日期</source>
         <translation>終了日</translation>
     </message>
     <message>
-        <source>结束 · 年/月/日</source>
-        <translation>終了 · 年/月/日</translation>
+        <source>结束 · 年-月-日</source>
+        <translation>終了 · 年-月-日</translation>
     </message>
     <message>
         <source>日期加载失败，请重试</source>
@@ -7416,6 +7416,10 @@ SHA256：%3</translation>
     <message>
         <source>搜索职业或缩写</source>
         <translation>ジョブ名・略称で検索</translation>
+    </message>
+    <message>
+        <source>取消全选「%1」</source>
+        <translation>%1の選択をすべて解除</translation>
     </message>
     <message>
         <source>全选「%1」</source>
@@ -10420,14 +10424,6 @@ SHA256：%3</translation>
         <translation>このページの記録を 1 枚の PNG 画像として保存します。展開中のメモは全文が入ります。</translation>
     </message>
     <message>
-        <source>上一页</source>
-        <translation>前へ</translation>
-    </message>
-    <message>
-        <source>下一页</source>
-        <translation>次へ</translation>
-    </message>
-    <message>
         <source>完成</source>
         <translation>完了</translation>
     </message>
@@ -13079,14 +13075,6 @@ SHA256：%3</translation>
         <translation>再試行</translation>
     </message>
     <message>
-        <source>上一页</source>
-        <translation>前へ</translation>
-    </message>
-    <message>
-        <source>下一页</source>
-        <translation>次へ</translation>
-    </message>
-    <message>
         <source>每页 10 条</source>
         <translation>1ページ10件</translation>
     </message>
@@ -13697,6 +13685,17 @@ SHA256：%3</translation>
     <message>
         <source>修改记录只增不改；撤销也会作为一次新的修改记下来。</source>
         <translation>変更履歴は追記のみで書き換えません。取り消しも新しい変更として記録されます。</translation>
+    </message>
+</context>
+<context>
+    <name>RunPager</name>
+    <message>
+        <source>上一页</source>
+        <translation>前へ</translation>
+    </message>
+    <message>
+        <source>下一页</source>
+        <translation>次へ</translation>
     </message>
 </context>
 <context>
@@ -18555,6 +18554,40 @@ SHA256：%3</translation>
     <message>
         <source>安装程序没有启动，可能是未通过 Windows 的安装确认。本软件继续运行，可再点「立即安装」，或点「在浏览器中下载」。</source>
         <translation>インストーラーが起動しませんでした。Windows のインストール確認で許可されなかった可能性があります。このアプリは実行を続けます。もう一度「今すぐインストール」を押すか、「ブラウザでダウンロード」を押してください。</translation>
+    </message>
+</context>
+<context>
+    <name>CaptureAdapterModel</name>
+    <message>
+        <source>未命名适配器</source>
+        <translation>名前のないアダプター</translation>
+    </message>
+    <message>
+        <source>%1 · 推荐</source>
+        <translation>%1 · おすすめ</translation>
+    </message>
+    <message>
+        <source>%1 · %2 · 推荐</source>
+        <translation>%1 · %2 · おすすめ</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>已选网卡不可用</source>
+        <translation>選択したアダプターは使用できません</translation>
+    </message>
+    <message>
+        <source>自动选择</source>
+        <translation>自動選択</translation>
+    </message>
+</context>
+<context>
+    <name>EvidenceOperationError</name>
+    <message>
+        <source>采证操作失败：</source>
+        <translation>採取の操作に失敗しました：</translation>
     </message>
 </context>
 </TS>

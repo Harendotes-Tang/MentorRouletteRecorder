@@ -121,7 +121,6 @@ ColumnLayout {
         variant: "ghost"
         iconStrokeWidth: 2.5
         implicitWidth: 26
-        focusPolicy: Qt.NoFocus
         Accessible.name: tip
     }
 
@@ -139,7 +138,6 @@ ColumnLayout {
             objectName: "floatingDutyNotesResumeAuto"
             visible: root.canFollow && !root.automatic
             variant: "ghost"
-            focusPolicy: Qt.NoFocus
             text: qsTr("恢复自动")
             onClicked: root.phaseSelected("")
         }

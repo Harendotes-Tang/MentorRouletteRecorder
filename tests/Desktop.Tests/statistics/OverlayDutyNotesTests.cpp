@@ -260,7 +260,12 @@ void checkHolminsterManualStage(Scene &scene)
     const auto previous = QStringLiteral("floatingDutyNotesPrevious");
     const auto nextStage = QStringLiteral("floatingDutyNotesNext");
     const auto resume = QStringLiteral("floatingDutyNotesResumeAuto");
-    QVERIFY(scene.click(previous));
+    scene.floating()->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(scene.floating()));
+    scene.item(nextStage, true)->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(scene.floating(), Qt::Key_Tab, Qt::ShiftModifier);
+    QTRY_VERIFY(scene.item(previous, true)->hasActiveFocus());
+    QTest::keyClick(scene.floating(), Qt::Key_Space);
     QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 2"));
     QVERIFY(scene.item(bodyName(483), true));
     QVERIFY(scene.item(bodyName(485), true));
@@ -274,7 +279,10 @@ void checkHolminsterManualStage(Scene &scene)
     QTRY_COMPARE(scene.item(QStringLiteral("floatingDutyNotes"), true)->property("automaticStage").toString(),
                  QStringLiteral("trash3"));
     QCOMPARE(phaseText(scene), QStringLiteral("小怪 2"));
-    QVERIFY(scene.click(resume));
+    scene.item(previous, true)->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(scene.floating(), Qt::Key_Tab, Qt::ShiftModifier);
+    QTRY_VERIFY(scene.item(resume, true)->hasActiveFocus());
+    QTest::keyClick(scene.floating(), Qt::Key_Space);
     QTRY_COMPARE(phaseText(scene), QStringLiteral("小怪 3"));
     QVERIFY(!scene.item(resume, true));
     QVERIFY(scene.item(bodyName(487), true));
@@ -825,6 +833,7 @@ void OverlayDutyNotesTests::overlayGuideTipSaysWhereItGoes()
     scene.overlay()->toggleModule(QStringLiteral("current_duty"));
     QVERIFY(scene.showFloating());
     QTRY_VERIFY(scene.item(QStringLiteral("floatingDutyGuide"), true));
+    QVERIFY(scene.item(QStringLiteral("floatingDutyGuide"), true)->activeFocusOnTab());
     QCOMPARE(scene.item(QStringLiteral("floatingDutyGuide"), true)->property("tip").toString(),
              QString::fromUtf8("在浏览器打开「新大陆见闻录」的攻略目录"));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));

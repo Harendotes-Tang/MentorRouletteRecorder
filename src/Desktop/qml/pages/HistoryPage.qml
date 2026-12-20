@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls 6.8
 import QtQuick.Layouts
 import MentorRecorder 1.0
-import "../components/Lucide.js" as Lucide
 
 Item {
     id: page
@@ -122,12 +121,7 @@ Item {
         while (ancestor && ancestor !== contentColumn)
             ancestor = ancestor.parent
         if (!ancestor) return
-        const top = item.mapToItem(scroll.contentItem, 0, 0).y
-        const bottom = top + item.height
-        if (top < scroll.contentY)
-            scroll.contentY = Math.max(0, top)
-        else if (bottom > scroll.contentY + scroll.height)
-            scroll.contentY = Math.min(bottom - scroll.height, Math.max(0, scroll.contentHeight - scroll.height))
+        Theme.revealControl(scroll, item)
     }
     readonly property bool narrowFilters: page.width < 760
     signal helpAdaptationRequested()
@@ -468,9 +462,8 @@ Item {
         onTriggered: page.applyFilter()
     }
 
-    // The dashboard's 去复核 drill-down; like the duty drill-down it is shown as a
-    // removable chip only while it is on.
-    property bool pendingReviewFilter: false
+    // Keep the selected RunFilter flags independent of the popup's row lifetimes.
+    property var marks: []
 
     function scheduleFilter() {
         if (page.suspendFilter) return
@@ -532,16 +525,8 @@ Item {
             filter.profile_id = page.characterFilter
         else if (page.characterFeatures && page.characterFilter < 0)
             filter.profile_unassigned = true
-        if (correctedOnly.checked)
-            filter.corrected_only = true
-        if (page.pendingReviewFilter)
-            filter.pending_review = true
-        if (withReflection.checked)
-            filter.with_reflection = true
-        if (deletedOnly.checked)
-            filter.deleted_only = true
-        if (joinedInProgressOnly.checked)
-            filter.joined_in_progress = true
+        for (const key of page.marks)
+            filter[key] = true
         return filter
     }
 
@@ -572,11 +557,7 @@ Item {
         resultBox.currentIndex = 0
         sourceBox.currentIndex = 0
         page.characterFilter = 0
-        correctedOnly.checked = false
-        page.pendingReviewFilter = false
-        withReflection.checked = false
-        deletedOnly.checked = false
-        joinedInProgressOnly.checked = false
+        page.marks = []
         page.suspendFilter = false
         filterDebounce.stop()
         Runtime.app.resetHistoryFilter()
@@ -640,11 +621,7 @@ Item {
         resultBox.currentIndex = filterIndex(resultBox.model, "value", filter.result)
         sourceBox.currentIndex = filterIndex(sourceBox.model, "value", filter.source)
         page.characterFilter = filter.profile_unassigned === true ? -1 : Number(filter.profile_id || 0)
-        correctedOnly.checked = !!filter.corrected_only
-        page.pendingReviewFilter = !!filter.pending_review
-        withReflection.checked = !!filter.with_reflection
-        deletedOnly.checked = !!filter.deleted_only
-        joinedInProgressOnly.checked = filter.joined_in_progress === true
+        page.marks = markBox.options.map(option => option.value).filter(key => filter[key] === true)
         page.contentFilterIds = filterValues(filter.content_id)
         page.suspendFilter = false
     }
@@ -684,8 +661,10 @@ Item {
         // their bounds itself, without asking about the ticks (audit 2026-11-26,
         // K3-2); the fields follow through onHistoryFilterChanged.
         function onHistoryFilterConfirmationChanged() {
-            if (Runtime.app.historyFilterConfirmationPending && !filterConfirmation.visible)
+            if (Runtime.app.historyFilterConfirmationPending && !filterConfirmation.visible) {
+                if (markBox.menuShowing) markBox.menu.close()
                 filterConfirmation.open()
+            }
         }
         function onHistoryBatchChanged() {
             if (batchDialog.submitted && !Runtime.app.historyBatchRunning && page.checkedCount === 0)
@@ -763,15 +742,14 @@ Item {
                 Layout.fillWidth: true
                 spacing: 8
                 enabled: !Runtime.app.historyBatchRunning
-                StyledTextField {
+                RunSearchField {
                     id: searchField
                     objectName: "historySearchField"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 140
                     implicitHeight: 32
-                    searchField: true
                     placeholderText: qsTr("搜索副本、职业、备注")
-                    maximumLength: 200
+                    onAccepted: { filterDebounce.stop(); page.applyFilter() }
                     onTextChanged: page.scheduleFilter()
                 }
                 HistoryDateFilter {
@@ -832,7 +810,6 @@ Item {
                 TextMetrics { id: jobLabelMetrics; font.pixelSize: Theme.fs(13); text: jobBox.displayText }
                 TextMetrics { id: resultLabelMetrics; font.pixelSize: Theme.fs(13); text: resultBox.displayText }
                 TextMetrics { id: sourceLabelMetrics; font.pixelSize: Theme.fs(13); text: sourceBox.displayText }
-                TextMetrics { id: markLabelMetrics; font.pixelSize: Theme.fs(13); text: markBox.displayText }
 
                 StyledComboBox {
                     id: categoryBox
@@ -926,122 +903,25 @@ Item {
                     TextMetrics { id: characterLabelMetrics; font.pixelSize: Theme.fs(13); text: characterBox.displayText }
                 }
 
-                // Four independent flags retain their existing combined filter semantics.
-                StyledComboBox {
+                MultiFilterButton {
                     id: markBox
                     objectName: "historyMarkFilter"
-                    leftPadding: 0
-                    rightPadding: 0
-                    width: Math.max(66, Math.ceil(markLabelMetrics.advanceWidth) + 44)
-                    model: [qsTr("标记")]
-                    readonly property int selectedCount: (page.pendingReviewFilter ? 1 : 0)
-                                                       + (correctedOnly.checked ? 1 : 0)
-                                                       + (withReflection.checked ? 1 : 0)
-                                                       + (joinedInProgressOnly.checked ? 1 : 0)
-                                                       + (deletedOnly.checked ? 1 : 0)
-                    displayText: selectedCount > 0 ? qsTr("标记 · %1").arg(selectedCount) : qsTr("标记")
-                    Accessible.name: qsTr("标记类型筛选，可多选")
-                    popup: Popup {
-                        id: markPopup
-                        y: markPlacement.above ? -height - markPlacement.gap : markBox.height + markPlacement.gap
-                        property PopupPlacement placement: PopupPlacement { id: markPlacement; anchor: markBox; popup: markPopup }
-                        onAboutToShow: markPlacement.place(implicitHeight)
-                        width: 180
-                        padding: 8
-                        // Card 32 (Dropdown): grows out of its top edge under the box; its rows
-                        // resolve top first. It closes at once, as StyledComboBox's list does: a
-                        // Popup still fading out takes every press inside its outline, so a click
-                        // on what the list covered would be lost.
-                        transformOrigin: markPlacement.above ? Popup.BottomLeft : Popup.TopLeft
-                        modal: false
-                        dim: false
-                        enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
-                        implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
-                        background: Rectangle {
-                            radius: Theme.radiusS
-                            color: Theme.surface
-                            border.width: 1
-                            border.color: Theme.eorzea ? Theme.gold3 : Theme.border
-                        }
-                        contentItem: ColumnLayout {
-                            spacing: 2
-                            MotionRowReveal {
-                                row: 0
-                                count: 5
-                                shown: markPopup.visible
-                                animated: Theme.motion
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: pendingChip.implicitHeight
-                                SelectionCheckBox {
-                                    id: pendingChip
-                                    objectName: "pendingReviewChip"
-                                    width: parent.width
-                                    text: qsTr("待复核")
-                                    checked: page.pendingReviewFilter
-                                    onClicked: { page.pendingReviewFilter = checked; markPopup.close(); page.scheduleFilter() }
-                                }
-                            }
-                            MotionRowReveal {
-                                row: 1
-                                count: 5
-                                shown: markPopup.visible
-                                animated: Theme.motion
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: correctedOnly.implicitHeight
-                                SelectionCheckBox {
-                                    id: correctedOnly
-                                    objectName: "historyCorrectedFilter"
-                                    width: parent.width
-                                    text: qsTr("已修正")
-                                    onClicked: { markPopup.close(); page.scheduleFilter() }
-                                }
-                            }
-                            MotionRowReveal {
-                                row: 2
-                                count: 5
-                                shown: markPopup.visible
-                                animated: Theme.motion
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: withReflection.implicitHeight
-                                SelectionCheckBox {
-                                    id: withReflection
-                                    objectName: "historyReflectionFilter"
-                                    width: parent.width
-                                    text: qsTr("有笔记")
-                                    onClicked: { markPopup.close(); page.scheduleFilter() }
-                                }
-                            }
-                            MotionRowReveal {
-                                row: 3
-                                count: 5
-                                shown: markPopup.visible
-                                animated: Theme.motion
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: joinedInProgressOnly.implicitHeight
-                                SelectionCheckBox {
-                                    id: joinedInProgressOnly
-                                    objectName: "historyJoinedInProgressFilter"
-                                    width: parent.width
-                                    text: qsTr("中途加入")
-                                    onClicked: { markPopup.close(); page.scheduleFilter() }
-                                }
-                            }
-                            MotionRowReveal {
-                                row: 4
-                                count: 5
-                                shown: markPopup.visible
-                                animated: Theme.motion
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: deletedOnly.implicitHeight
-                                SelectionCheckBox {
-                                    id: deletedOnly
-                                    objectName: "historyDeletedFilter"
-                                    width: parent.width
-                                    text: qsTr("已删除")
-                                    onClicked: { markPopup.close(); page.scheduleFilter() }
-                                }
-                            }
-                        }
+                    height: filterRow.controlHeight
+                    iconName: "flag"
+                    title: qsTr("标记")
+                    text: selected ? qsTr("标记 · %1").arg(selection.length) : title
+                    Accessible.name: qsTr("标记类型筛选，可多选") + " · " + text
+                    options: [
+                        { value: "pending_review", label: qsTr("待复核"), objectName: "pendingReviewChip" },
+                        { value: "corrected_only", label: qsTr("已修正"), objectName: "historyCorrectedFilter" },
+                        { value: "with_reflection", label: qsTr("有笔记"), objectName: "historyReflectionFilter" },
+                        { value: "joined_in_progress", label: qsTr("中途加入"), objectName: "historyJoinedInProgressFilter" },
+                        { value: "deleted_only", label: qsTr("已删除"), objectName: "historyDeletedFilter" }
+                    ]
+                    selection: page.marks
+                    onSelectionEdited: function(values) {
+                        page.marks = values
+                        page.scheduleFilter()
                     }
                 }
 
@@ -1053,27 +933,14 @@ Item {
                     height: filterRow.controlHeight
                     onClicked: moreFilters.open()
                 }
-                Button {
+                AppButton {
                     id: clearFilters
                     objectName: "historyClearFilters"
-                    // Keep a comfortable hit target alongside the secondary filters.
                     width: Math.max(64, Math.ceil(contentItem.implicitWidth) + 20)
                     height: filterRow.controlHeight
                     text: qsTr("清除筛选")
-                    focusPolicy: Qt.StrongFocus
-                    contentItem: Text {
-                        textFormat: Text.PlainText
-                        text: clearFilters.text
-                        font.pixelSize: Theme.fs(13)
-                        font.bold: true
-                        color: dateRange.filterAccent
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: Theme.radiusS
-                        color: clearFilters.hovered || clearFilters.activeFocus ? dateRange.filterTint : "transparent"
-                    }
+                    variant: "ghost"
+                    iconName: "filter-x"
                     onClicked: page.resetFilter()
                 }
 
@@ -1225,7 +1092,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: page.rowHeight + (reflectionPanel.active ? reflectionPanel.implicitHeight : 0)
                         color: {
-                            if (runRow.selected || rowTap.pressed)
+                            if (runRow.selected || rowAction.down)
                                 return Theme.accentMuted
                             if (rowHover.hovered)
                                 return Theme.fillStrong
@@ -1255,17 +1122,23 @@ Item {
                             height: page.rowHeight
 
                             HoverHandler { id: rowHover }
-                            TapHandler {
-                                id: rowTap
-                                onTapped: function(eventPoint) {
-                                    const position = eventPoint.position
-                                    // The checkbox and disclosure handle their own clicks.
-                                    const toggle = runCells.reflectionToggle
-                                    if (position.x < 36 || (toggle.visible
-                                        && toggle.contains(toggle.mapFromItem(rowSurface, position))))
-                                        return
+                            // Check boxes and note disclosure buttons are separate controls
+                            // drawn in runCells, above this action.
+                            ActionRow {
+                                id: rowAction
+                                objectName: "historyOpen_" + runRow.run.run_id
+                                anchors.fill: parent
+                                anchors.leftMargin: 36
+                                enabled: !Runtime.app.runs.loading && !Runtime.app.hasSelection
+                                text: [Theme.dutyName(runRow.run), page.dateLabel(runRow.run)].join(" ")
+                                onClicked: {
+                                    const keyboard = visualFocus
                                     page.detailTab = "info"
                                     Runtime.app.selectRun(runRow.run)
+                                    if (keyboard && details.visible && details.enabled) {
+                                        details.opener = rowAction
+                                        details.focusActiveTab()
+                                    }
                                 }
                             }
 
@@ -1416,26 +1289,7 @@ Item {
                     font.pixelSize: Theme.fs(12)
                 }
 
-                AppButton {
-                    objectName: "historyPreviousPage"
-                    text: qsTr("上一页")
-                    iconName: "chevron-left"
-                    enabled: !Runtime.app.runs.loading && Runtime.app.runs.page > 1
-                    onClicked: Runtime.app.runs.previousPage()
-                }
-
-                PageNumberInput {
-                    objectName: "historyPageJump"
-                    paginationModel: Runtime.app.runs
-                }
-
-                AppButton {
-                    text: qsTr("下一页")
-                    iconName: "chevron-right"
-                    iconAfterText: true
-                    enabled: !Runtime.app.runs.loading && Runtime.app.runs.page < Runtime.app.runs.pageCount
-                    onClicked: Runtime.app.runs.nextPage()
-                }
+                RunPager { compact: page.narrowFilters; namePrefix: "history"; runs: Runtime.app.runs }
             }
 
             Text {
@@ -1459,7 +1313,7 @@ Item {
         controller: page.columnsController
     }
 
-    Popup {
+    MotionDialog {
         id: moreFilters
         objectName: "historyMoreFilters"
         parent: Overlay.overlay
@@ -1469,9 +1323,6 @@ Item {
         x: parent ? (parent.width - width) / 2 : 0
         y: parent ? (parent.height - height) / 2 : 0
         padding: 20
-        // Card 08 (Dialog): grows from 0.95 as it fades in, shrinks back as it fades out.
-        enter: MotionDialogEnter { animated: Theme.motion }
-        exit: MotionDialogExit { animated: Theme.motion }
         background: DialogFrame {}
         Overlay.modal: Rectangle { color: Theme.modalScrim(moreFilters.palette.shadow) }
         contentItem: ColumnLayout {
@@ -1618,10 +1469,14 @@ Item {
         visible: Runtime.app.hasSelection
         enabled: Runtime.app.hasSelection
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onClicked: Runtime.app.clearSelection()
+        onClicked: details.closeRequested()
     }
 
     RunDetailPanel {
+        id: details
+        property Item opener: null
+        onVisibleChanged: if (!visible) opener = null
+        Keys.onEscapePressed: closeRequested()
         visible: Runtime.app.hasSelection
         enabled: Runtime.app.recovery.identityVerified
         anchors.top: parent.top
@@ -1635,7 +1490,11 @@ Item {
         revisionsState: Runtime.app.selectedRunRevisionsState
         activeTab: page.detailTab
         onTabChanged: function(tab) { page.detailTab = tab }
-        onCloseRequested: Runtime.app.clearSelection()
+        onCloseRequested: {
+            const row = opener
+            Runtime.app.clearSelection()
+            if (row && row.visible && row.enabled) row.forceActiveFocus(Qt.TabFocusReason)
+        }
         onCorrectRequested: page.openCorrectRequested()
         onDeleteRequested: page.openDeleteRequested()
         onRestoreRequested: page.openRestoreRequested()

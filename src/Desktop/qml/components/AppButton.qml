@@ -101,7 +101,7 @@ Button {
     readonly property bool inverse: variant === "inverse"
     // activeFocus, not visualFocus: a marker is briefly disabled while Space
     // waits for its reply, and visualFocus drops during that transition.
-    readonly property bool keyboardFocusVisible: control.activeFocus
+    property bool keyboardFocusVisible: control.activeFocus
     // Hover fill. At rest a ghost button holds this colour at zero alpha so the
     // hover fade only changes alpha.
     readonly property color hoverColor: Theme.eorzea || !control.ghost

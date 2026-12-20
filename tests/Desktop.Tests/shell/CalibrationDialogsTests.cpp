@@ -26,6 +26,7 @@ QJsonObject calibrationTimeline()
             {QStringLiteral("events"),
              QJsonArray{QJsonObject{{QStringLiteral("event_id"), QStringLiteral("pop-1")},
                                     {QStringLiteral("kind"), QStringLiteral("pop")},
+                                    {QStringLiteral("roulette_id"), 1},
                                     {QStringLiteral("at_utc"), QStringLiteral("2026-09-10T12:00:00.000Z")},
                                     {QStringLiteral("t_ms"), 120000.0},
                                     {QStringLiteral("label"), QString::fromUtf8("匹配弹窗：练级迷宫")},
@@ -143,6 +144,8 @@ void CalibrationDialogsTests::calibrationDialogsCannotBeCancelledWhileBusy()
     importDialog->setProperty("code", QStringLiteral("fixture-code"));
     QVERIFY(QMetaObject::invokeMethod(importDialog, "submit"));
     QVERIFY(calibration->shared()->busy());
+    auto *code = scene.item(QStringLiteral("sharedImportCodeField"));
+    QVERIFY(code && code->property("readOnly").toBool());
     auto *cancel = scene.item(QStringLiteral("sharedImportCancel"));
     QVERIFY(cancel);
     QVERIFY(!cancel->isEnabled());
@@ -155,6 +158,8 @@ void CalibrationDialogsTests::calibrationDialogsCannotBeCancelledWhileBusy()
     QTRY_COMPARE(importDialog->property("messageText").toString(),
                  QString::fromUtf8("这份校准码属于另一个游戏版本。"));
     QTRY_VERIFY(cancel->isEnabled());
+    QVERIFY(!code->property("readOnly").toBool());
+    QCOMPARE(code->property("text").toString(), QStringLiteral("fixture-code"));
     QVERIFY(QMetaObject::invokeMethod(importDialog, "close"));
     QTRY_VERIFY(!importDialog->property("visible").toBool());
 
@@ -166,10 +171,16 @@ void CalibrationDialogsTests::calibrationDialogsCannotBeCancelledWhileBusy()
         QJsonObject{{QStringLiteral("calibration"), calibrationTimeline()}}.toVariantMap());
     QVERIFY(QMetaObject::invokeMethod(dialog, "setVerdict",
                                       Q_ARG(QVariant, QVariant(QStringLiteral("pop-1"))),
-                                      Q_ARG(QVariant, QVariant(QStringLiteral("CORRECT"))),
-                                      Q_ARG(QVariant, QVariant(QString()))));
+                                      Q_ARG(QVariant, QVariant(QStringLiteral("RELABEL"))),
+                                      Q_ARG(QVariant, QVariant(QStringLiteral("练级迷宫")))));
     QVERIFY(QMetaObject::invokeMethod(dialog, "submit"));
     QVERIFY(calibration->busy());
+    for (const auto &name : {QStringLiteral("calibrationVerdictCorrect_pop-1"),
+                             QStringLiteral("calibrationVerdictWrong_pop-1"),
+                             QStringLiteral("calibrationRelabelChoice_pop-1")}) {
+        auto *control = scene.item(name);
+        QVERIFY2(control && control->isVisible() && !control->isEnabled(), qPrintable(name));
+    }
     auto *later = scene.item(QStringLiteral("calibrationDialogLater"));
     QVERIFY(later);
     QVERIFY(!later->isEnabled());

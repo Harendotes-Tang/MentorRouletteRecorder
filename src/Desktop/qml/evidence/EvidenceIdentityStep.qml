@@ -167,17 +167,7 @@ EvidenceStep {
         font.weight: Font.DemiBold
         wrapMode: Text.Wrap
     }
-    Text {
-        objectName: "evidenceIdentityError"
-        Layout.fillWidth: true
-        visible: Runtime.app.validationError.length > 0
-        textFormat: Text.PlainText
-        text: qsTr("采证操作失败：") + Runtime.app.validationError
-        color: Theme.red
-        font.pixelSize: Theme.fs(12)
-        font.weight: Font.DemiBold
-        wrapMode: Text.Wrap
-    }
+    EvidenceOperationError { objectName: "evidenceIdentityError" }
 
     // `.ev-acts`
     RowLayout {

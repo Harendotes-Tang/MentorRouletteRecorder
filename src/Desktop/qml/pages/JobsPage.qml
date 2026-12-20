@@ -309,25 +309,18 @@ Item {
                         objectName: "jobsTableRows"
                         model: page.rowsCache
 
-                        delegate: Rectangle {
+                        delegate: ActionRow {
                             id: jobRow
                             required property var modelData
                             required property int index
                             objectName: "jobsTableRow" + index
-
                             Layout.fillWidth: true
                             Layout.preferredHeight: 58
-                            color: rowHover.hovered
-                                   ? (Theme.eorzea ? Theme.fill : Theme.insetBackground)
-                                   : "transparent"
-
-                            HoverHandler { id: rowHover }
-                            TapHandler { onTapped: Runtime.app.showHistoryForJob(jobRow.modelData.job_id) }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 16
-                                anchors.rightMargin: 16
+                            viewport: scroll
+                            horizontalPadding: 16
+                            text: Theme.jobName(modelData) || qsTr("未知")
+                            onClicked: Runtime.app.showHistoryForJob(modelData.job_id)
+                            contentItem: RowLayout {
                                 spacing: page.tableColumnSpacing
 
                                 RowLayout {
@@ -343,7 +336,7 @@ Item {
 
                                     Text {
                                         Layout.fillWidth: true
-                                        text: Theme.jobName(jobRow.modelData) || qsTr("未知")
+                                        text: jobRow.text
                                         textFormat: Text.PlainText
                                         color: Theme.textPrimary
                                         font.pixelSize: Theme.fs(12)
@@ -381,7 +374,7 @@ Item {
                                         objectName: "jobAttemptBar"
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: 8
-                                        opacity: rowHover.hovered ? 1.0 : 0.92
+                                        opacity: jobRow.hovered ? 1.0 : 0.92
                                         // The bars fill one after another, top row first.
                                         growsIn: page.barsEntering
                                         delay: jobBar.staggered(jobRow.index, page.rowsCache.length)

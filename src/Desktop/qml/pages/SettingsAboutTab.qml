@@ -42,43 +42,12 @@ ColumnLayout {
                 ElideTip {}
             }
 
-            // 有新版本时：「查看更新说明」打开发布页；旁边的按钮随下载的状态变成
-            // 「下载安装包」「取消」「立即安装」或「重试」（privacy-boundary.md §8.6）。
-            // 不支持软件内下载的后台进程仍是「下载新版本」，由系统浏览器下载。
-            AppButton {
-                objectName: "aboutOpenReleasePageButton"
-                Layout.fillWidth: false
-                visible: Runtime.app.update.updateAvailable
-                compact: true
-                variant: "ghost"
-                text: qsTr("查看更新说明")
-                onClicked: Runtime.app.update.openReleasePage()
-            }
-
-            AppButton {
-                objectName: "aboutDownloadInstallerButton"
-                Layout.fillWidth: false
-                visible: Runtime.app.update.downloadPhase.length > 0
-                compact: true
-                text: Runtime.app.update.downloadActionText
-                // 立即安装 checks the installer once more before starting it: the ring turns meanwhile.
-                busy: Runtime.app.update.downloadPhase === "ready" && Runtime.app.update.verifyingInstaller === true
-                enabled: Runtime.app.update.downloadActionEnabled
-                onClicked: Runtime.app.update.downloadAction()
-            }
-
-            // 没有可下载的新版本时，同一个位置是主动检查（privacy-boundary.md §8.4）。
-            AppButton {
-                objectName: "aboutCheckUpdateButton"
-                Layout.fillWidth: false
-                visible: Runtime.app.update.downloadPhase.length === 0
-                compact: true
-                text: qsTr("检查更新")
-                // The arrows turn while the check is under way and come to rest when it answers.
-                iconName: "refresh-cw"
-                iconSpinning: Runtime.app.update.checking
-                enabled: Runtime.app.update.canCheck
-                onClicked: Runtime.app.update.checkNow()
+            SettingsUpdateActions {
+                notesName: "aboutOpenReleasePageButton"
+                checkName: "aboutCheckUpdateButton"
+                downloadName: "aboutDownloadInstallerButton"
+                notesLabel: qsTr("查看更新说明")
+                checkLabel: qsTr("检查更新")
             }
         }
 

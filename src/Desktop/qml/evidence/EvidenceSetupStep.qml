@@ -82,16 +82,7 @@ EvidenceStep {
         font.pixelSize: Theme.fs(12)
         wrapMode: Text.Wrap
     }
-    Text {
-        Layout.fillWidth: true
-        visible: Runtime.app.validationError.length > 0
-        textFormat: Text.PlainText
-        text: qsTr("采证操作失败：") + Runtime.app.validationError
-        color: Theme.red
-        font.pixelSize: Theme.fs(12)
-        font.weight: Font.DemiBold
-        wrapMode: Text.Wrap
-    }
+    EvidenceOperationError { }
     Text {
         objectName: "evidenceFailureCode"
         Layout.fillWidth: true
@@ -187,30 +178,12 @@ EvidenceStep {
         }
 
         FieldLabel { text: qsTr("网络适配器"); Layout.alignment: Qt.AlignTop; Layout.topMargin: 8 }
-        StyledComboBox {
-            id: adapterBox
+        CaptureAdapterSelector {
             objectName: "evidenceAdapterControl"
             Layout.fillWidth: true
             Layout.maximumWidth: 360
-            model: step.session.adapterChoices
-            textRole: "label"
-            valueRole: "adapter_id"
-            // Qt Quick Controls writes currentIndex before it emits activated, which
-            // destroys an inline binding; the Binding keeps the box on the adapter
-            // StartCaptureValidation will actually be sent for. Delayed, so a
-            // change of the rows themselves (an adapter that is gone gets one)
-            // cannot reset the box after the index was written.
-            Binding {
-                target: adapterBox
-                property: "currentIndex"
-                value: step.session.adapterIndex(Runtime.app.captureAdapterId)
-                restoreMode: Binding.RestoreNone
-                delayed: true
-            }
+            adapterModel: step.session.adapterModel
             enabled: !step.lockFields
-            onActivated: function(index) {
-                Runtime.app.captureAdapterId = step.session.adapterChoices[index].adapter_id
-            }
             Accessible.name: qsTr("采证网络适配器")
         }
 

@@ -9,7 +9,14 @@ TextArea {
 
     selectByMouse: true
     wrapMode: TextEdit.Wrap
-    Keys.onTabPressed: function(event) { Theme.leaveOnTab(control, event) }
+    // A table paste editor also accepts typed field separators.
+    property bool acceptsTab: false
+    Keys.onTabPressed: function(event) {
+        if (control.acceptsTab)
+            event.accepted = false
+        else
+            Theme.leaveOnTab(control, event)
+    }
     // The contract allows 2000 characters; a pinned layout height must not
     // let the overflow paint over the rows below.
     clip: true

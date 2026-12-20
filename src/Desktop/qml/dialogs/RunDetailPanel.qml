@@ -19,6 +19,7 @@ Rectangle {
     property string revisionsState: "ready"
     property string activeTab: "info"
 
+    function focusActiveTab() { tabs.focusSelectedOption() }
     signal tabChanged(string tab)
     signal closeRequested()
     signal correctRequested()
@@ -314,99 +315,18 @@ Rectangle {
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
 
         // --------------------------------------------------------- tabs --
-        // Card 02 (Day Picker): one plate glides to the chosen tab, its leading edge first
-        // so it stretches on the way, and settles with a slight overshoot; a tab's label
-        // takes the chosen colour as the plate passes under it.
-        Item {
+        SegmentedControl {
+            id: tabs
             Layout.fillWidth: true
-            Layout.preferredHeight: tabRow.implicitHeight
-
-            MotionSelectionSlide {
-                id: tabPlate
-                readonly property Item chosen: {
-                    for (let i = 0; i < tabRepeater.count; ++i) {
-                        const tab = tabRepeater.itemAt(i)
-                        if (tab && tabRepeater.model[i].value === root.activeTab) return tab
-                    }
-                    return null
-                }
-                targetX: chosen ? chosen.x : 0
-                targetWidth: chosen ? chosen.width : 0
-                targetHeight: chosen ? chosen.height : 0
-                shown: !!chosen
-                animated: Theme.motion
-                radius: Theme.radiusS
-                // Classic: the navi look of workbench.css (accent-100 plate); Eorzea: the nav
-                // gradient with its gold bar.
-                color: Theme.eorzea ? "transparent" : Theme.accentMuted
-                Rectangle {
-                    anchors.fill: parent
-                    radius: parent.radius
-                    visible: Theme.eorzea
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: Theme.navActiveStart }
-                        GradientStop { position: 1.0; color: Theme.navActiveEnd }
-                    }
-                }
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    anchors.topMargin: Theme.radiusS
-                    anchors.bottomMargin: Theme.radiusS
-                    width: 2
-                    visible: Theme.eorzea
-                    color: Theme.gold2
-                }
-            }
-
-            RowLayout {
-                id: tabRow
-                anchors.left: parent.left
-                anchors.right: parent.right
-                spacing: 0
-
-                Repeater {
-                    id: tabRepeater
-                    model: [
-                        { value: "info", label: qsTr("详情") },
-                        { value: "events", label: qsTr("事件摘要") },
-                        { value: "revs", label: qsTr("修改记录") },
-                        { value: "refl", label: qsTr("笔记") }
-                    ]
-
-                    delegate: Rectangle {
-                        id: tabItem
-
-                        required property var modelData
-
-                        readonly property bool current: modelData.value === root.activeTab
-
-                        objectName: "detailTab_" + modelData.value
-                        Layout.preferredHeight: 36
-                        Layout.fillWidth: true
-                        // The plate under the chosen tab is tabPlate, which glides between tabs.
-                        color: "transparent"
-                        radius: Theme.radiusS
-                        readonly property bool covered: tabPlate.cover(x, width) > 0.5
-
-                        Text {
-                            anchors.centerIn: parent
-                            textFormat: Text.PlainText
-                            text: tabItem.modelData.label
-                            color: tabItem.covered
-                                   ? (Theme.eorzea ? Theme.headingColor : Theme.accent)
-                                   : Theme.textSecondary
-                            font.pixelSize: Theme.fs(13)
-                            font.weight: Theme.eorzea ? Font.Bold
-                                                      : (tabItem.current ? Font.DemiBold : Font.Medium)
-                        }
-
-                        TapHandler { onTapped: root.tabChanged(tabItem.modelData.value) }
-                    }
-                }
-            }
+            Layout.preferredHeight: 36
+            options: [
+                { value: "info", label: qsTr("详情"), objectName: "detailTab_info" },
+                { value: "events", label: qsTr("事件摘要"), objectName: "detailTab_events" },
+                { value: "revs", label: qsTr("修改记录"), objectName: "detailTab_revs" },
+                { value: "refl", label: qsTr("笔记"), objectName: "detailTab_refl" }
+            ]
+            currentValue: root.activeTab
+            onActivated: value => root.tabChanged(value)
         }
 
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }

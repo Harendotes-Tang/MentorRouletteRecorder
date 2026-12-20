@@ -70,6 +70,7 @@ Rectangle {
     Accessible.onPressAction: root.picked()
     Keys.onSpacePressed: root.picked()
     Keys.onReturnPressed: root.picked()
+    Keys.onEnterPressed: root.picked()
 
     // The part of the group's plate over this chip, above its fill and under its label.
     ChoiceGlideWindow {

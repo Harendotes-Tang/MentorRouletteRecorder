@@ -20,6 +20,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -270,6 +271,21 @@ void SettingsPageTests::settingsTabsShowTheirOwnControls()
         QVERIFY2(control, qPrintable(name));
         QVERIFY2(control->isVisible(), qPrintable(name + QStringLiteral(" hidden on ") + tab));
     }
+    // The setting's label is drawn outside SliderRow. The focused slider must still
+    // announce that exact label without taking room for a second visible copy.
+    const auto verifySlider = [&fixture](const QString &name, const QString &label) {
+        auto *slider = fixture.item(name);
+        QVERIFY2(slider && slider->isVisible(), qPrintable(name));
+        QQmlExpression spoken(qmlContext(slider), slider, QStringLiteral("Accessible.name"));
+        QCOMPARE(spoken.evaluate().toString(), label);
+    };
+    if (tab == QLatin1String("general")) {
+        verifySlider(QStringLiteral("uiScaleSlider"), QStringLiteral("UI 缩放"));
+    } else if (tab == QLatin1String("tts")) {
+        verifySlider(QStringLiteral("ttsRateSlider"), QStringLiteral("语速"));
+        verifySlider(QStringLiteral("ttsVolumeSlider"), QStringLiteral("音量"));
+    }
+
     // Another tab's key control exists but is not on screen.
     const QString foreign = tab == QLatin1String("data") ? QStringLiteral("copyrightCard")
                                                          : QStringLiteral("logRetentionField");

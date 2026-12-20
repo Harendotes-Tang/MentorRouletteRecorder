@@ -343,6 +343,7 @@ set(MR_QML_FILES
     qml/components/ChoiceGlideWindow.qml
     qml/components/DateField.qml
     qml/components/HistoryFilterButton.qml
+    qml/components/HistoryFilterChoice.qml
     qml/components/HistoryDateFilter.qml
     qml/components/HistoryRegionFilter.qml
     qml/components/DialogFrame.qml
@@ -400,6 +401,7 @@ set(MR_QML_FILES
     qml/overlay/OverlayJobsModule.qml
     qml/overlay/OverlayCalibrationProgress.qml
     qml/overlay/OverlayPendingModule.qml
+    qml/overlay/OverlayPendingButton.qml
     qml/overlay/OverlayMiniBar.qml
     qml/overlay/OverlayCustomizePanel.qml
     qml/components/RecoveryInbox.qml
@@ -416,21 +418,29 @@ set(MR_QML_FILES
     qml/components/RollingNumber.qml
     qml/components/SegmentedControl.qml
     qml/components/SelectionCheckBox.qml
+    qml/components/SelectionIndicator.qml
+    qml/components/RunSelectionBox.qml
     qml/components/StackedResultBar.qml
     qml/components/StatBar.qml
     qml/components/SettingToggleRow.qml
     qml/components/SettingsPanel.qml
     qml/components/SettingsRow.qml
+    qml/components/SettingsUpdateActions.qml
     qml/calibration/SharedCalibrationSection.qml
     qml/components/SliderRow.qml
+    qml/components/StyledSlider.qml
     qml/components/SliderDragCancel.qml
     qml/components/StatCard.qml
+    qml/components/ActionRow.qml
     qml/components/StatusLed.qml
     qml/components/StatusPulse.qml
     qml/components/StatusTag.qml
     qml/components/StyledComboBox.qml
     qml/components/StyledTextArea.qml
     qml/components/StyledTextField.qml
+    qml/components/SuggestionPopup.qml
+    qml/components/SuggestionRow.qml
+    qml/components/SuggestionTextField.qml
     qml/components/Tag.qml
     qml/components/TapBurst.qml
     qml/motion/MotionBarChart.qml
@@ -488,12 +498,16 @@ set(MR_QML_FILES
     qml/components/ThemeReveal.qml
     qml/components/TimeField.qml
     qml/components/PageNumberInput.qml
+    qml/components/RunSearchField.qml
+    qml/components/RunPager.qml
     qml/components/Toast.qml
     qml/components/PageHost.qml
     qml/components/ToggleSwitch.qml
     qml/components/TrendBars.qml
     qml/components/RecordRegionSelector.qml
     qml/components/RegionalAchievementCard.qml
+    qml/components/CaptureAdapterModel.qml
+    qml/components/CaptureAdapterSelector.qml
     qml/components/CaptureRegionSelector.qml
     qml/components/UpdateDownloadStatus.qml
     qml/components/UpdateNotice.qml
@@ -503,6 +517,7 @@ set(MR_QML_FILES
     qml/evidence/EvidenceIcon.qml
     qml/evidence/EvidenceIdentityStep.qml
     qml/evidence/EvidenceMarkingStep.qml
+    qml/evidence/EvidenceOperationError.qml
     qml/evidence/EvidencePage.qml
     qml/evidence/EvidencePulse.qml
     qml/evidence/EvidenceReadinessStep.qml

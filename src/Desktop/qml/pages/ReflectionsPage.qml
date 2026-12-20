@@ -174,23 +174,22 @@ ColumnLayout {
         readonly property real flexibleWidth: width - fixedWidth
         Layout.fillWidth: true
         spacing: 8
-        SelectionCheckBox {
+        RunSelectionBox {
             id: selectPage
             objectName: "selectCurrentReflectionPage"
             height: search.height
             Accessible.name: qsTr("全选当前页心得")
             checked: !!page.controller && page.controller.currentPageSelected
-            enabled: !!page.runs && !page.runs.loading && page.runs.loadError.length === 0 && page.runs.total > 0
+            runs: page.runs
             onToggled: page.controller.setPageSelected(checked)
             AppToolTip { visible: selectPage.hovered; text: qsTr("全选当前页心得") }
         }
-        StyledTextField {
+        RunSearchField {
             id: search
             objectName: "reflectionSearchField"
             // Beside the date range the 1280 px default window leaves this about
             // 190 px on one row; the placeholder is short enough to read whole there.
             width: Math.min(toolbar.width, Math.max(150, Math.min(300, toolbar.flexibleWidth)))
-            searchField: true
             placeholderText: qsTr("搜索心得、副本、职业、备注")
             onTextEdited: debounce.restart()
             onAccepted: { debounce.stop(); page.applyFilter() }
@@ -461,9 +460,7 @@ ColumnLayout {
             onActivated: if (page.runs) page.runs.pageSize = [10, 20, 50][currentIndex]
         }
         Item { Layout.fillWidth: true }
-        AppButton { objectName: "reflectionPreviousPage"; text: qsTr("上一页"); iconName: "chevron-left"; enabled: !!page.runs && !page.runs.loading && page.runs.page > 1; onClicked: page.runs.previousPage() }
-        PageNumberInput { objectName: "reflectionPageJump"; paginationModel: page.runs }
-        AppButton { objectName: "reflectionNextPage"; text: qsTr("下一页"); iconName: "chevron-right"; iconAfterText: true; enabled: !!page.runs && !page.runs.loading && page.runs.page < page.runs.pageCount; onClicked: page.runs.nextPage() }
+        RunPager { compact: page.width < 760; namePrefix: "reflection"; runs: page.runs }
     }
     Item { Layout.fillWidth: true; Layout.preferredHeight: Math.max(0, page.reservedBottom) }
 }

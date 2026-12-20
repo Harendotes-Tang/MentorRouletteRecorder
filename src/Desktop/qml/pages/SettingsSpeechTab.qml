@@ -194,9 +194,12 @@ ColumnLayout {
         }
 
         SettingsRow {
+            id: ttsRateRow
             label: qsTr("语速")
 
             SliderRow {
+                sliderName: "ttsRateSlider"
+                accessibleName: ttsRateRow.label
                 Layout.preferredWidth: 216
                 Layout.fillWidth: false
                 from: 50
@@ -209,10 +212,13 @@ ColumnLayout {
         }
 
         SettingsRow {
+            id: ttsVolumeRow
             showDivider: false
             label: qsTr("音量")
 
             SliderRow {
+                sliderName: "ttsVolumeSlider"
+                accessibleName: ttsVolumeRow.label
                 Layout.preferredWidth: 216
                 Layout.fillWidth: false
                 from: 0

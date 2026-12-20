@@ -866,6 +866,17 @@ QtObject {
         QT_TRANSLATE_NOOP("SystemReason", "在设置中重新填写起始次数"),
         QT_TRANSLATE_NOOP("SystemReason", "首次启动填写起始次数")
     ]
+    // For controls in a top-aligned Flickable. Keep the start of an oversized
+    // control visible, otherwise move only as far as its nearest clipped edge.
+    function revealControl(viewport, item) {
+        const top = item.mapToItem(viewport.contentItem, 0, 0).y
+        const bottom = top + item.height
+        if (top < viewport.contentY || item.height > viewport.height)
+            viewport.contentY = Math.max(0, top)
+        else if (bottom > viewport.contentY + viewport.height)
+            viewport.contentY = Math.min(bottom - viewport.height, Math.max(0, viewport.contentHeight - viewport.height))
+    }
+
     // Tab leaves a multi-line field as it leaves a line field. TextEdit types a tab
     // character instead, so only Shift+Tab ever got out of a note, a reason or a macro
     // body (review 2026-12-16). For Keys.onTabPressed; a modified Tab is left alone.

@@ -75,6 +75,59 @@ private Q_SLOTS:
         QVERIFY(mrtest::registerSourceQml({"components", "dialogs"}));
     }
 
+    void keyboardChoosesFilteredDutyByOriginalIndex()
+    {
+        EditRunDialogFixture fixture;
+        QVERIFY2(fixture.create(), qPrintable(fixture.errors));
+        fixture.dialog()->setProperty("dutyOptions", QVariantList{
+            duty(70, QStringLiteral("铜铃铜山")), duty(72, QStringLiteral("水晶塔")),
+            duty(71, QStringLiteral("石卫塔"))});
+        QVERIFY(QMetaObject::invokeMethod(fixture.dialog(), "openForCreate"));
+        auto *window = fixture.window();
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *first = fixture.item(QStringLiteral("wizardStep_1"));
+        auto *second = fixture.item(QStringLiteral("wizardStep_2"));
+        QVERIFY(first && second);
+        first->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(second->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(fixture.dialog()->property("currentStep").toInt(), 2);
+
+        auto *search = fixture.item(QStringLiteral("dutySearchField"));
+        auto *list = fixture.item(QStringLiteral("dutyList"));
+        QVERIFY(search && list);
+        search->setProperty("text", QStringLiteral("塔"));
+        QCOMPARE(fixture.visibleIds(), ids({71, 72}));
+        QVERIFY(list->activeFocusOnTab());
+        auto *body = fixture.item(QStringLiteral("wizardBody"));
+        QVERIFY(body);
+        window->setHeight(470);
+        QTRY_VERIFY(body->property("contentHeight").toReal() > body->height());
+        body->setProperty("contentY", body->property("contentHeight").toReal() - body->height());
+        list->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(list->hasActiveFocus());
+        QTRY_VERIFY(list->mapToItem(body, QPointF()).y() >= -0.5);
+        QTRY_VERIFY(list->mapToItem(body, QPointF(0, list->height())).y() <= body->height() + 0.5);
+        QTest::keyClick(window, Qt::Key_Down);
+        QCOMPARE(list->property("currentIndex").toInt(), 1);
+        QCOMPARE(fixture.dialog()->property("dutyIndex").toInt(), 0);
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(fixture.dialog()->property("dutyIndex").toInt(), 2);
+        QTest::keyClick(window, Qt::Key_Up);
+        QTest::keyClick(window, Qt::Key_Enter, Qt::KeypadModifier);
+        QCOMPARE(fixture.dialog()->property("dutyIndex").toInt(), 3);
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(fixture.dialog()->property("dutyIndex").toInt(), 2);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(!list->hasActiveFocus());
+        search->setProperty("text", QStringLiteral("无匹配项"));
+        QTRY_VERIFY(!list->activeFocusOnTab());
+        QCOMPARE(fixture.dialog()->property("dutyIndex").toInt(), 2);
+    }
+
     void dutyFiltersNarrowByPartyLevelDifficultyAndSearch()
     {
         EditRunDialogFixture fixture;
@@ -134,7 +187,16 @@ private Q_SLOTS:
         QVERIFY(!fixture.item(QStringLiteral("levelChip_all"))->property("checked").toBool());
         QVERIFY(fixture.click(QStringLiteral("levelChip_1-50")));
         QCOMPARE(fixture.visibleIds(), ids({5, 1, 2}));
-        QVERIFY(fixture.click(QStringLiteral("levelChip_all")));
+        auto *allLevels = fixture.item(QStringLiteral("levelChip_all"));
+        QVERIFY(allLevels);
+        fixture.window()->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(fixture.window()));
+        allLevels->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(allLevels->hasActiveFocus());
+        QSignalSpy picked(allLevels, SIGNAL(picked()));
+        QTest::keyClick(fixture.window(), Qt::Key_Enter, Qt::KeypadModifier);
+        QCOMPARE(picked.count(), 1);
+        QCOMPARE(fixture.visibleIds(), ids({5, 1, 2, 3, 4, 7}));
 
         // 搜索: name, exact level, version, expansion name.
         const QList<QPair<QString, QVariantList>> searches = {

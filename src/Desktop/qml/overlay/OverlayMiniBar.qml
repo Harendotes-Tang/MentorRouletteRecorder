@@ -72,34 +72,39 @@ Item {
                 Layout.alignment: Qt.AlignVCenter
                 OverlayIcon { anchors.fill: parent; name: "crest"; color: root.ov.accent; size: 16 }
                 // `.mb-badge`: how many records wait; click to open them.
-                Rectangle {
+                OverlayPendingButton {
+                    id: pendingBadge
                     objectName: "floatingMiniPendingBadge"
+                    ov: root.ov
+                    tipClearOf: root
                     visible: root.ov.pendingCount > 0
-                    x: parent.width - width + 7
-                    y: -6
-                    width: Math.max(13, badge.implicitWidth + 6)
-                    height: 13
-                    radius: 6.5
-                    color: root.ov.warn
-                    border.width: 1.5
-                    border.color: Theme.surface
-                    RollingNumber {
-                        id: badge
-                        anchors.centerIn: parent
-                        text: String(root.ov.pendingCount)
-                        color: Theme.badgeForeground
-                        font.pixelSize: 9
-                        font.weight: Font.ExtraBold
+                    enabled: root.secondaryActionsEnabled
+                    // Keep the original 3 px hit slop all around the 13 px badge.
+                    x: parent.width - width + 10
+                    y: -9
+                    width: Math.max(13, badge.implicitWidth + 6) + 6
+                    height: 19
+                    background: Item {
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.margins: 3
+                            radius: 6.5
+                            color: root.ov.warn
+                            border.width: 1.5
+                            border.color: Theme.surface
+                        }
                     }
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -3
-                        enabled: !root.controller.locked && root.secondaryActionsEnabled
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.ov.openPending()
+                    contentItem: Item {
+                        RollingNumber {
+                            id: badge
+                            anchors.centerIn: parent
+                            text: String(root.ov.pendingCount)
+                            color: Theme.badgeForeground
+                            font.pixelSize: 9
+                            font.weight: Font.ExtraBold
+                        }
                     }
-                    HoverHandler { id: badgeHover }
-                    OverlayToolTip { clearOf: root; visible: badgeHover.hovered; text: root.ov.pendingTip }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
                 }
             }
             RollingNumber {
@@ -166,7 +171,7 @@ Item {
             OverlayToolTip {
                 objectName: "floatingMiniProgressTip"
                 clearOf: root
-                visible: progressHover.hovered && !buttonsHover.hovered && !badgeHover.hovered && root.ov.progressKnown
+                visible: progressHover.hovered && !buttonsHover.hovered && !pendingBadge.hovered && root.ov.progressKnown
                 text: root.ov.progressTip
             }
         }

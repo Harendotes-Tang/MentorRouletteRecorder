@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import MentorRecorder 1.0
-import "../components/Lucide.js" as Lucide
 
 // 职业 of a macro in the 副本提醒与导随宏 editor (Design artifact, 新建宏 · 职业): the field opens a
 // panel of the battle jobs by 职能, any number chosen, searchable by name or abbreviation. A
@@ -34,12 +33,12 @@ StyledComboBox {
     }
     function groupState(group) {
         const count = group.jobs.filter(job => chosen(job)).length
-        return count === 0 ? "none" : count === group.jobs.length ? "all" : "some"
+        return count === 0 ? Qt.Unchecked : count === group.jobs.length ? Qt.Checked : Qt.PartiallyChecked
     }
     function toggleGroup(group) {
         const own = group.jobs.map(job => job.abbreviation)
         const rest = selection.filter(code => code !== group.code && !own.includes(code))
-        selectionEdited(store.normalizeJobs(groupState(group) === "all" ? rest : rest.concat([group.code])))
+        selectionEdited(store.normalizeJobs(groupState(group) === Qt.Checked ? rest : rest.concat([group.code])))
     }
     function toggle(code) {
         const group = store.jobGroups.find(entry => entry.code === code)
@@ -59,49 +58,26 @@ StyledComboBox {
     displayText: store.jobsSummary(selection, 2)
     Accessible.name: qsTr("职业：%1").arg(displayText)
 
-    // A tick box drawn as the panel's: empty, a dash for part of a 职能, or a tick.
-    // Card 17 (Checkbox): the box fills at once with a slight pop, then the tick is
-    // drawn short leg first; clearing it empties the box and drops the tick at once.
-    component Tick: Rectangle {
-        id: tickBox
-        property string mark: "none"
-        implicitWidth: 16
-        implicitHeight: 16
-        radius: Theme.radiusXs
-        color: mark === "none" ? Theme.insetBackground : (Theme.eorzea ? Theme.gold : Theme.accent)
-        border.width: mark === "none" ? 1 : 0
-        border.color: Theme.textSecondary
-        property string shownMark: ""
-        Component.onCompleted: shownMark = mark
-        onMarkChanged: {
-            const was = shownMark
-            shownMark = mark
-            pop.stop()
-            scale = 1
-            if (was === "none" && mark !== "none" && Theme.motion && visible)
-                pop.start()
+    // One focusable target covers the tick, abbreviation and label. The
+    // normalized selection owns all three states, including a partial role.
+    component JobChoice: SelectionCheckBox {
+        id: choice
+        Layout.fillWidth: true
+        padding: 4
+        leftPadding: 26
+        focusPolicy: Qt.StrongFocus
+        nextCheckState: () => choice.checkState
+        indicator: SelectionIndicator {
+            checkState: choice.checkState
+            x: choice.padding
+            anchors.verticalCenter: parent.verticalCenter
+            implicitWidth: 16
+            fillColour: Theme.eorzea ? Theme.gold : Theme.accent
+            markColour: Theme.surface
         }
-        SequentialAnimation {
-            id: pop
-            NumberAnimation { target: tickBox; property: "scale"; to: 1.12; duration: 110; easing.type: Easing.OutCubic }
-            NumberAnimation { target: tickBox; property: "scale"; to: 1; duration: 160; easing.type: Easing.InOutCubic }
-        }
-        MotionCheckMark {
-            anchors.centerIn: parent
-            width: 12
-            height: 12
-            checked: parent.mark === "all"
-            color: Theme.surface
-            animated: Theme.motion
-            delay: 60
-        }
-        Image {
-            anchors.centerIn: parent
-            width: 12
-            height: 12
-            visible: parent.mark === "some"
-            source: Lucide.source("minus", Theme.surface)
-            sourceSize: Qt.size(24, 24)
+        background: Rectangle {
+            radius: Theme.radiusXs
+            color: choice.hovered || choice.activeFocus ? Theme.fill : "transparent"
         }
     }
 
@@ -223,33 +199,22 @@ StyledComboBox {
                                 width: parent.width
                                 spacing: 2
 
-                                Button {
+                                JobChoice {
                                     id: groupHead
                                     objectName: "dutyCommunityJobGroup_" + section.group.code
-                                    Layout.fillWidth: true
-                                    padding: 4
-                                    focusPolicy: Qt.StrongFocus
-                                    Accessible.name: qsTr("全选「%1」").arg(section.group.label)
+                                    tristate: true
+                                    checkState: control.groupState(section.group)
+                                    Accessible.name: (checkState === Qt.Checked ? qsTr("取消全选「%1」") : qsTr("全选「%1」"))
+                                                     .arg(section.group.label)
                                     onClicked: control.toggleGroup(section.group)
-                                    background: Rectangle {
-                                        radius: Theme.radiusXs
-                                        color: groupHead.hovered || groupHead.activeFocus ? Theme.fill : "transparent"
-                                    }
-                                    contentItem: Row {
-                                        spacing: 8
-                                        Tick {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            mark: control.groupState(section.group)
-                                        }
-                                        Text {
-                                            renderType: Theme.bodyRenderType
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            textFormat: Text.PlainText
-                                            text: section.group.label
-                                            color: Theme.token(section.group.token)
-                                            font.pixelSize: Theme.fs(12)
-                                            font.weight: Font.DemiBold
-                                        }
+                                    contentItem: Text {
+                                        renderType: Theme.bodyRenderType
+                                        verticalAlignment: Text.AlignVCenter
+                                        textFormat: Text.PlainText
+                                        text: section.group.label
+                                        color: Theme.token(section.group.token)
+                                        font.pixelSize: Theme.fs(12)
+                                        font.weight: Font.DemiBold
                                     }
                                 }
                                 GridLayout {
@@ -260,28 +225,16 @@ StyledComboBox {
                                     rowSpacing: 2
                                     Repeater {
                                         model: section.modelData.jobs
-                                        delegate: Button {
+                                        delegate: JobChoice {
                                             id: option
                                             required property var modelData
                                             objectName: "dutyCommunityJob_" + modelData.abbreviation
-                                            Layout.fillWidth: true
                                             Layout.preferredWidth: 1
-                                            padding: 4
-                                            focusPolicy: Qt.StrongFocus
-                                            Accessible.role: Accessible.CheckBox
                                             Accessible.name: Theme.jobName(modelData)
-                                            Accessible.checked: control.chosen(modelData)
+                                            checked: control.chosen(modelData)
                                             onClicked: control.toggleJob(modelData, section.group)
-                                            background: Rectangle {
-                                                radius: Theme.radiusXs
-                                                color: option.hovered || option.activeFocus ? Theme.fill : "transparent"
-                                            }
                                             contentItem: Row {
                                                 spacing: 6
-                                                Tick {
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    mark: control.chosen(option.modelData) ? "all" : "none"
-                                                }
                                                 Rectangle {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     width: badge.implicitWidth + 8

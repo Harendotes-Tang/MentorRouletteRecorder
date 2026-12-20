@@ -412,6 +412,12 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(page, "applyFilter"));
         QCOMPARE(library.filter().value(QStringLiteral("text")).toString(), QStringLiteral("The Aurum"));
         QCOMPARE(search->property("text").toString(), QStringLiteral("The Aurum "));
+        // The field, translated-name match and body query must use the same prefix.
+        const QString prefix(200, QChar(0x5fc3));
+        search->setProperty("text", prefix + QLatin1Char('x'));
+        QCOMPARE(search->property("text").toString(), prefix);
+        QVERIFY(QMetaObject::invokeMethod(page, "applyFilter"));
+        QCOMPARE(library.filter().value(QStringLiteral("text")).toString(), prefix);
         // A filter set from elsewhere is still mirrored into the field.
         library.setFilter({{QStringLiteral("text"), QStringLiteral("Vale")}});
         QCOMPARE(search->property("text").toString(), QStringLiteral("Vale"));

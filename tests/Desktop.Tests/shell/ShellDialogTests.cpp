@@ -100,6 +100,14 @@ private Q_SLOTS:
         QTRY_VERIFY(dialog->property("visible").toBool());
         auto *field = shell.item(QStringLiteral("reasonField"));
         QVERIFY(field);
+        auto *confirm = shell.item(QStringLiteral("reasonConfirmButton"));
+        QVERIFY(confirm);
+        const QString limit(mr::RunFormValidator::maxReasonLength(), QLatin1Char('a'));
+        field->setProperty("text", limit + QLatin1Char('b'));
+        QVERIFY(!confirm->isEnabled());
+        QVERIFY(shell.backend.callsOf(QStringLiteral("SoftDeleteRun")).isEmpty());
+        field->setProperty("text", QLatin1Char(' ') + limit + QLatin1Char(' '));
+        QVERIFY(confirm->isEnabled());
         field->setProperty("text", QString::fromUtf8("重复记录"));
 
         // The user is still typing. A 通关 answered in the result window and a refusal
@@ -118,6 +126,7 @@ private Q_SLOTS:
         QCOMPARE(shell.backend.callsOf(QStringLiteral("SoftDeleteRun")).size(), 1);
         QVERIFY(shell.root->property("reasonSubmitting").toBool());
 
+        QVERIFY(field->property("readOnly").toBool());
         // In flight: neither Esc nor 取消 closes it.
         QVERIFY(dialog->property("closePolicy").toInt() != closeOnEscape);
         QTest::keyClick(shell.window(), Qt::Key_Escape);
@@ -193,6 +202,9 @@ private Q_SLOTS:
             ->fail(QStringLiteral("ERR_REVISION_CONFLICT"), QString::fromUtf8("删除被拒"));
         QTRY_VERIFY(!shell.root->property("reasonSubmitting").toBool());
         QVERIFY(shell.root->property("reasonDialogError").toString().contains(QString::fromUtf8("删除被拒")));
+        auto *field = shell.item(QStringLiteral("reasonField"));
+        QVERIFY(field && !field->property("readOnly").toBool());
+        QCOMPARE(field->property("text").toString(), QStringLiteral("重复记录"));
         QVERIFY(result->property("resolving").toBool());
         QVERIFY(result->property("errorText").toString().isEmpty());
 

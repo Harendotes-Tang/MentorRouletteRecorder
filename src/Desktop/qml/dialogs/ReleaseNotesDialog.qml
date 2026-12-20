@@ -61,15 +61,6 @@ MotionDialog {
         languageNavigationPending = true
         dialog.close()
     }
-    function ensureItemVisible(item) {
-        const top = item.mapToItem(notesView.contentItem, 0, 0).y
-        const bottom = top + item.height
-        if (top < notesView.contentY || item.height > notesView.height)
-            notesView.contentY = Math.max(0, top)
-        else if (bottom > notesView.contentY + notesView.height)
-            notesView.contentY = Math.min(notesView.contentHeight - notesView.height, bottom - notesView.height)
-    }
-
     modal: true
     anchors.centerIn: Overlay.overlay
     width: Math.min(600, (parent ? parent.width : 648) - 48)
@@ -204,7 +195,7 @@ MotionDialog {
                         entry: modelData
                         resetToken: dialog.resetToken
                         onLanguageSettingsRequested: dialog.goToLanguageSettings()
-                        onEnsureVisibleRequested: function(target) { dialog.ensureItemVisible(target) }
+                        onEnsureVisibleRequested: function(target) { Theme.revealControl(notesView, target) }
                     }
                 }
                 Repeater {
@@ -231,7 +222,7 @@ MotionDialog {
                                 entry: modelData
                                 resetToken: dialog.resetToken
                                 onLanguageSettingsRequested: dialog.goToLanguageSettings()
-                                onEnsureVisibleRequested: function(target) { dialog.ensureItemVisible(target) }
+                                onEnsureVisibleRequested: function(target) { Theme.revealControl(notesView, target) }
                             }
                         }
                     }

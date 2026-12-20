@@ -1,16 +1,15 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import MentorRecorder 1.0
 
-// A filter capsule with a multi-select panel. Every option carries the number of entries it
+// A filter capsule with a multi-select panel. An option may carry the number of entries it
 // would leave with the other filters applied, so an empty choice is visible before it is made.
 HistoryFilterButton {
     id: control
 
     property string title: ""
-    /// [{ value, label, sub, count }]
+    /// [{ value, label, sub?, count?, objectName? }]
     property var options: []
     property var selection: []
     property bool searchable: false
@@ -184,7 +183,7 @@ HistoryFilterButton {
 
                     SelectionCheckBox {
                         id: box
-                        objectName: "multiFilterOption_" + choiceRow.key
+                        objectName: choice.modelData.objectName || "multiFilterOption_" + choiceRow.key
                         Layout.fillWidth: true
                         implicitHeight: 30
                         focusPolicy: Qt.StrongFocus
@@ -198,7 +197,8 @@ HistoryFilterButton {
                     Text {
                         renderType: Theme.bodyRenderType
                         textFormat: Text.PlainText
-                        text: String(choice.modelData.count)
+                        visible: choice.modelData.count !== undefined
+                        text: visible ? String(choice.modelData.count) : ""
                         color: choice.modelData.count > 0 || choice.chosen ? Theme.textSecondary : Theme.textMuted
                         font.pixelSize: Theme.fs(12)
                     }

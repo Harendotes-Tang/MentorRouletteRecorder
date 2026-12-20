@@ -346,57 +346,13 @@ QtObject {
     }
     // The maintainer's view keeps the adapter id beside the name (K2-4).
     readonly property bool technical: Runtime.app.maintainerToolsVisible
-    // The adapter the player chose is still listed. StartCaptureValidation sends
-    // the chosen id whatever the list says, and the Collector then waits for that
-    // adapter until the round is cancelled, so a chosen adapter that is gone is
-    // shown as such and blocks 开始采证 - never shown as 自动选择 (review I4-2).
-    readonly property bool adapterAvailable: {
-        const id = Runtime.app.captureAdapterId
-        if (!id)
-            return true
-        for (let index = 0; index < Runtime.app.captureAdapters.length; ++index) {
-            if (Runtime.app.captureAdapters[index].adapter_id === id)
-                return true
-        }
-        return false
+    readonly property CaptureAdapterModel adapterModel: CaptureAdapterModel {
+        technical: session.technical
+        automaticLabel: qsTr("自动选择（唯一推荐网卡）")
     }
-    readonly property var adapterChoices: {
-        const choices = [{ adapter_id: "", label: qsTr("自动选择（唯一推荐网卡）") }]
-        for (let index = 0; index < Runtime.app.captureAdapters.length; ++index) {
-            const row = Runtime.app.captureAdapters[index]
-            const name = row.friendly_name || row.description || qsTr("未命名适配器")
-            choices.push({
-                adapter_id: row.adapter_id,
-                label: !session.technical
-                       ? (row.recommended ? qsTr("%1 · 推荐").arg(name) : name)
-                       : (row.recommended ? qsTr("%1 · %2 · 推荐") : qsTr("%1 · %2"))
-                         .arg(name, row.adapter_id)
-            })
-        }
-        if (!session.adapterAvailable)
-            choices.push({
-                adapter_id: Runtime.app.captureAdapterId,
-                label: !session.technical ? qsTr("已选网卡不可用")
-                                          : qsTr("%1 · %2").arg(qsTr("已选网卡不可用"), Runtime.app.captureAdapterId)
-            })
-        return choices
-    }
-    function adapterIndex(adapterId) {
-        for (let index = 0; index < session.adapterChoices.length; ++index) {
-            if (session.adapterChoices[index].adapter_id === adapterId)
-                return index
-        }
-        return 0
-    }
-    readonly property string adapterLabel: {
-        const id = Runtime.app.captureAdapterId
-        for (let index = 0; index < Runtime.app.captureAdapters.length; ++index) {
-            const row = Runtime.app.captureAdapters[index]
-            if (row.adapter_id === id)
-                return row.friendly_name || row.description || qsTr("未命名适配器")
-        }
-        return id ? qsTr("已选网卡不可用") : qsTr("自动选择")
-    }
+    readonly property bool adapterAvailable: session.adapterModel.available
+    readonly property var adapterChoices: session.adapterModel.choices
+    readonly property string adapterLabel: session.adapterModel.selectedLabel
 
     // ---------------------------------------------------------- markers --
     // An identity round has its own five: what to do in the game (trigger and

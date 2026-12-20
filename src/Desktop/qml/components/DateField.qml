@@ -43,7 +43,7 @@ StyledTextField {
     readonly property real pixelRatio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
     readonly property var years: Array.from({length: 9900}, (_, i) => String(i + 100))
 
-    placeholderText: rangeMode ? qsTr("日期范围") : qsTr("年/月/日")
+    placeholderText: rangeMode ? qsTr("日期范围") : qsTr("年-月-日")
     readOnly: rangeMode
     leftPadding: 8
     rightPadding: 28
@@ -199,7 +199,7 @@ StyledTextField {
                         id: fromInput
                         objectName: field.rangeMode ? "fromDateField" : ""
                         width: 138
-                        placeholderText: qsTr("开始 · 年/月/日")
+                        placeholderText: qsTr("开始 · 年-月-日")
                         readonly property bool valid: text.length === 0 || field.parse(text) !== null
                         color: valid && !field.rangeInverted ? Theme.textPrimary : Theme.red
                         Accessible.name: qsTr("开始日期")
@@ -214,7 +214,7 @@ StyledTextField {
                         id: toInput
                         objectName: field.rangeMode ? "toDateField" : ""
                         width: 138
-                        placeholderText: qsTr("结束 · 年/月/日")
+                        placeholderText: qsTr("结束 · 年-月-日")
                         readonly property bool valid: text.length === 0 || field.parse(text) !== null
                         color: valid && !field.rangeInverted ? Theme.textPrimary : Theme.red
                         Accessible.name: qsTr("结束日期")

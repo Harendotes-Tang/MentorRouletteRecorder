@@ -145,7 +145,7 @@ Rectangle {
             color: Theme.border
         }
 
-        TextArea {
+        StyledTextArea {
             id: bodyArea
             objectName: "dutyCommunityEditorBody"
             x: box.gutterWidth
@@ -153,20 +153,14 @@ Rectangle {
             // 15 rows at least for a macro, so a whole macro is in view at once.
             height: Math.max(flick.height, implicitHeight,
                              box.macro ? box.shownRows * box.rowHeight + topPadding + bottomPadding : 0)
-            renderType: Theme.bodyRenderType
             textFormat: TextEdit.PlainText
             wrapMode: box.macro ? TextEdit.NoWrap : TextEdit.Wrap
-            selectByMouse: true
-            color: Theme.textPrimary
-            placeholderTextColor: Theme.textMuted
             font.family: box.macro ? Theme.monoFamily : Theme.bodyFamily
-            font.pixelSize: Theme.fs(13)
             leftPadding: 12
             rightPadding: 12
             topPadding: 10
             bottomPadding: 10
             background: null
-            Keys.onTabPressed: function(event) { Theme.leaveOnTab(bodyArea, event) }
             onActiveFocusChanged: if (activeFocus) box.used = true
             onCursorRectangleChanged: if (activeFocus) flick.reveal(cursorRectangle)
         }

@@ -384,6 +384,17 @@ void OverlayMiniBarTests::pendingRowOpensTheFirstRecord()
     // The mini bar shows the same count as a badge on the crest.
     scene.overlay()->setForm(QStringLiteral("mini"));
     QTRY_VERIFY(scene.item(QStringLiteral("floatingMiniPendingBadge"), true));
+    auto *badge = scene.item(QStringLiteral("floatingMiniPendingBadge"), true);
+    QTRY_VERIFY(badge->isEnabled());
+    scene.floating()->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(scene.floating()));
+    scene.item(QStringLiteral("floatingExpandButton"), true)->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(scene.floating(), Qt::Key_Tab, Qt::ShiftModifier);
+    QTRY_VERIFY(badge->hasActiveFocus());
+    QTest::keyClick(scene.floating(), Qt::Key_Space);
+    QTRY_COMPARE(opened.count(), 2);
+    scene.overlay()->setLocked(true);
+    QTRY_VERIFY(!badge->isEnabled());
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

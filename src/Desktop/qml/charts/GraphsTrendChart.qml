@@ -25,10 +25,6 @@ Item {
         return maxValue
     }
 
-    function countAt(index) {
-        return index >= 0 && index < buckets.length ? Number(buckets[index].count || 0) : 0
-    }
-
     function seriesOf(list) {
         const out = []
         for (let i = 0; i < list.length; ++i) {
@@ -166,29 +162,14 @@ Item {
     }
 
     ChartTip {
-        id: tip
         objectName: "trendTip"
-        // The last bucket stays in place while the bubble fades out.
-        property int index: 0
-        readonly property var bucket: index < root.buckets.length ? root.buckets[index] : ({})
+        buckets: root.buckets
+        hoveredIndex: hoverArea.index
+        focusIndex: motion.running ? -1 : root.focusIndex
         readonly property real slot: root.buckets.length > 0 ? hoverArea.width / root.buckets.length : 0
-        // An empty day has no bar to explain: nothing is shown over it.
-        shown: root.countAt(hoverArea.index) > 0
-               || (hoverArea.index < 0 && root.focusIndex >= 0 && !motion.running)
-        // A day under a resting pointer that gains a count shows its own figures, not
-        // those of the bar last hovered (audit 2026-11-20, K2-5).
-        onShownChanged: if (shown) tip.index = hoverArea.index >= 0 ? hoverArea.index : root.focusIndex
         text: qsTr("%1 · %2 次").arg(bucket.label || "", bucket.count || 0)
         barCenter: hoverArea.x + (index + 0.5) * slot
         barTop: hoverArea.y + hoverArea.height * (1 - Number(bucket.count || 0) / root.axisMax)
-        Connections {
-            target: hoverArea
-            function onIndexChanged() { if (root.countAt(hoverArea.index) > 0) tip.index = hoverArea.index }
-        }
-        Connections {
-            target: root
-            function onFocusIndexChanged() { if (hoverArea.index < 0 && root.focusIndex >= 0) tip.index = root.focusIndex }
-        }
     }
 
     Text {

@@ -48,14 +48,6 @@ FocusScope {
     readonly property bool moving: travelMotion.running || fillMotion.running || shadeMotion.running
     readonly property bool plays: feedbackVisible && Theme.motion
 
-    function mix(from, to, t) {
-        // A colour written as text ("#8f97a6") has no channels to read: without the
-        // conversion the result is no colour at all and the part is not drawn.
-        const a = Qt.color(from), b = Qt.color(to)
-        return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t,
-                       a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
-    }
-
     // Each motion leaves from what is drawn now, so a quick second flip turns
     // back mid-way; without motion (or unseen) the values are simply there.
     function settle() {
@@ -109,10 +101,10 @@ FocusScope {
         anchors.fill: parent
         radius: Theme.eorzea ? Theme.radiusS : height / 2
         color: Theme.eorzea
-            ? root.mix(Theme.insetBackgroundStrong, Theme.switchTrackOn, root.fill)
-            : root.mix(Theme.neutral300, Theme.accent, root.fill)
+            ? Theme.blend(Theme.insetBackgroundStrong, Theme.switchTrackOn, root.fill)
+            : Theme.blend(Theme.neutral300, Theme.accent, root.fill)
         border.width: Theme.eorzea ? 1 : 0
-        border.color: root.mix(Theme.border, Theme.gold3, root.fill)
+        border.color: Theme.blend(Theme.border, Theme.gold3, root.fill)
     }
 
     // box-shadow: 0 1px 3px rgba(0,0,0,.2) under the classic knob.
@@ -143,11 +135,11 @@ FocusScope {
         gradient: Gradient {
             GradientStop {
                 position: 0.0
-                color: Theme.eorzea ? root.mix("#8f97a6", Theme.switchKnobTop, root.shade) : "#ffffff"
+                color: Theme.eorzea ? Theme.blend("#8f97a6", Theme.switchKnobTop, root.shade) : "#ffffff"
             }
             GradientStop {
                 position: 1.0
-                color: Theme.eorzea ? root.mix("#5a6272", Theme.switchKnobBottom, root.shade) : "#ffffff"
+                color: Theme.eorzea ? Theme.blend("#5a6272", Theme.switchKnobBottom, root.shade) : "#ffffff"
             }
         }
 

@@ -5879,8 +5879,8 @@ SHA256: %3</translation>
         <translation>Date range</translation>
     </message>
     <message>
-        <source>年/月/日</source>
-        <translation>YYYY/MM/DD</translation>
+        <source>年-月-日</source>
+        <translation>YYYY-MM-DD</translation>
     </message>
     <message>
         <source>开始</source>
@@ -5895,16 +5895,16 @@ SHA256: %3</translation>
         <translation>Start date</translation>
     </message>
     <message>
-        <source>开始 · 年/月/日</source>
-        <translation>Start · YYYY/MM/DD</translation>
+        <source>开始 · 年-月-日</source>
+        <translation>Start · YYYY-MM-DD</translation>
     </message>
     <message>
         <source>结束日期</source>
         <translation>End date</translation>
     </message>
     <message>
-        <source>结束 · 年/月/日</source>
-        <translation>End · YYYY/MM/DD</translation>
+        <source>结束 · 年-月-日</source>
+        <translation>End · YYYY-MM-DD</translation>
     </message>
     <message>
         <source>日期加载失败，请重试</source>
@@ -7421,6 +7421,10 @@ SHA256: %3</translation>
     <message>
         <source>搜索职业或缩写</source>
         <translation>Search job or abbreviation</translation>
+    </message>
+    <message>
+        <source>取消全选「%1」</source>
+        <translation>Deselect all %1</translation>
     </message>
     <message>
         <source>全选「%1」</source>
@@ -10429,14 +10433,6 @@ SHA256: %3</translation>
         <translation>Saves the records on this page as one PNG image. Expanded notes appear in full.</translation>
     </message>
     <message>
-        <source>上一页</source>
-        <translation>Previous</translation>
-    </message>
-    <message>
-        <source>下一页</source>
-        <translation>Next</translation>
-    </message>
-    <message>
         <source>完成</source>
         <translation>Done</translation>
     </message>
@@ -13091,14 +13087,6 @@ Recorder</translation>
         <translation>Retry</translation>
     </message>
     <message>
-        <source>上一页</source>
-        <translation>Previous</translation>
-    </message>
-    <message>
-        <source>下一页</source>
-        <translation>Next</translation>
-    </message>
-    <message>
         <source>每页 10 条</source>
         <translation>10 / page</translation>
     </message>
@@ -13710,6 +13698,17 @@ Collapsing keeps your draft; pick it up again from To review in the overlay.</tr
     <message>
         <source>修改记录只增不改；撤销也会作为一次新的修改记下来。</source>
         <translation>Edit history is append-only; an undo is logged as a new edit too.</translation>
+    </message>
+</context>
+<context>
+    <name>RunPager</name>
+    <message>
+        <source>上一页</source>
+        <translation>Previous</translation>
+    </message>
+    <message>
+        <source>下一页</source>
+        <translation>Next</translation>
     </message>
 </context>
 <context>
@@ -18568,6 +18567,40 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>安装程序没有启动，可能是未通过 Windows 的安装确认。本软件继续运行，可再点「立即安装」，或点「在浏览器中下载」。</source>
         <translation>The installer didn&apos;t start, possibly because the Windows install confirmation wasn&apos;t accepted. This app keeps running; click “Install now” again, or click “Download in browser”.</translation>
+    </message>
+</context>
+<context>
+    <name>CaptureAdapterModel</name>
+    <message>
+        <source>未命名适配器</source>
+        <translation>Unnamed adapter</translation>
+    </message>
+    <message>
+        <source>%1 · 推荐</source>
+        <translation>%1 · recommended</translation>
+    </message>
+    <message>
+        <source>%1 · %2 · 推荐</source>
+        <translation>%1 · %2 · recommended</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>已选网卡不可用</source>
+        <translation>Selected adapter unavailable</translation>
+    </message>
+    <message>
+        <source>自动选择</source>
+        <translation>Automatic</translation>
+    </message>
+</context>
+<context>
+    <name>EvidenceOperationError</name>
+    <message>
+        <source>采证操作失败：</source>
+        <translation>Capture command failed: </translation>
     </message>
 </context>
 </TS>

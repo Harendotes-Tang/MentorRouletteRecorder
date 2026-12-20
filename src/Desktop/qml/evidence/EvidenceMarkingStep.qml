@@ -193,17 +193,7 @@ EvidenceStep {
         wrapMode: Text.Wrap
     }
     // A refused marker or stop, said where it was pressed (review I4-1).
-    Text {
-        objectName: "evidenceMarkingError"
-        Layout.fillWidth: true
-        visible: Runtime.app.validationError.length > 0
-        textFormat: Text.PlainText
-        text: qsTr("采证操作失败：") + Runtime.app.validationError
-        color: Theme.red
-        font.pixelSize: Theme.fs(12)
-        font.weight: Font.DemiBold
-        wrapMode: Text.Wrap
-    }
+    EvidenceOperationError { objectName: "evidenceMarkingError" }
 
     // `.ev-cond`
     Flow {

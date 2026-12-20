@@ -229,6 +229,30 @@ private slots:
         QCOMPARE(scene.root->property("requests").toInt(), 1);
         QVERIFY(scene.item("toggle")->property("checked").toBool());
     }
+    void opacitySliderShowsKeyboardFocusAndRespondsToArrows()
+    {
+        mrtest::QmlComponentScene scene;
+        scene.engine.rootContext()->setContextProperty(QStringLiteral("ReduceMotion"), true);
+        QVERIFY2(scene.create(kFloatPanelQml, QStringLiteral("/FloatPanelProbe.qml")), qPrintable(scene.errors));
+        auto *window = scene.window();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *slider = mrtest::findVisualItem(window->contentItem(), QStringLiteral("floatingOpacitySlider"));
+        QVERIFY(slider);
+        auto *ring = mrtest::findVisualItem(slider, QStringLiteral("sliderRowFocusRing"));
+        QVERIFY(ring);
+        auto *before = slider->nextItemInFocusChain(false);
+        QVERIFY(before && before != slider);
+        before->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(slider->hasActiveFocus() && ring->isVisible());
+        QTest::keyClick(window, Qt::Key_Right);
+        QCOMPARE(scene.root->property("stored").toInt(), 51);
+        QTest::keyClick(window, Qt::Key_Tab, Qt::ShiftModifier);
+        QTRY_VERIFY(!slider->hasActiveFocus() && !ring->isVisible());
+    }
+
     void anAbandonedSliderDragPutsTheValueBack_data()
     {
         QTest::addColumn<bool>("floatPanel");

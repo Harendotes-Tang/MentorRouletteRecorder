@@ -267,10 +267,77 @@ private Q_SLOTS:
         QCOMPARE(backend.calls.last().type, QStringLiteral("PreviewRunImport"));
         QCOMPARE(backend.calls.last().payload.value("text").toString(), QStringLiteral("副本\n新批次"));
     }
+
+    void tabSeparatesColumnsInManualPaste()
+    {
+        ImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        ImportThemeState theme;
+        ImportDialogScene scene(controller, theme);
+        QVERIFY2(scene.open(980, 640, "ImportPasteTab.qml"), qPrintable(scene.qml.errors));
+        auto *window = scene.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto *dialog = scene.find<QObject>("importRecordsDialog");
+        auto *open = scene.find("importManualPasteOpen");
+        auto *paste = scene.find("importPastedText");
+        QVERIFY(dialog && open && paste);
+        QTRY_VERIFY(dialog->property("opened").toBool() && open->isVisible());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(open));
+        QTRY_VERIFY(paste->isVisible());
+        paste->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(paste->hasActiveFocus());
+        typeAscii(window, "A");
+        QTest::keyClick(window, Qt::Key_Tab);
+        typeAscii(window, "B");
+        QCOMPARE(paste->property("text").toString(), QStringLiteral("A\tB"));
+        QVERIFY(paste->hasActiveFocus());
+        QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join('\n')));
+    }
+
+    void tabLeavesTheReviewedNoteAndFlushesItToItsOwnRow()
+    {
+        ImportBackend backend;
+        mr::ImportRecordsController controller;
+        controller.setBackend(&backend);
+        controller.importText(QStringLiteral("副本\n合成副本"));
+        answer(backend, singleRowPreview(QJsonObject{{"duty_name", QStringLiteral("合成副本")}}));
+        ImportThemeState theme;
+        ImportDialogScene scene(controller, theme);
+        QVERIFY2(scene.open(980, 640, "ImportNoteTab.qml"), qPrintable(scene.qml.errors));
+        auto *window = scene.window();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto *dialog = scene.find<QObject>("importRecordsDialog");
+        auto *field = scene.find("importReflectionText");
+        QVERIFY(dialog && field);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        field->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(field->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        typeAscii(window, "review");
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(!field->hasActiveFocus());
+        QCOMPARE(field->property("text").toString(), QStringLiteral("review"));
+        QCOMPARE(field->property("editingRow").toInt(), -1);
+        QCOMPARE(controller.currentCandidate().value("reflection_text").toString(), QStringLiteral("review"));
+        QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join('\n')));
+    }
+
     // Audit 2026-10-20 I3-6: 「取消识别 / 预览」 stops the work in flight. On a batch the user has
     // already reviewed it must not also close the dialog, which empties the batch when it opens again.
+    void cancellingWorkOnAReviewedBatchKeepsTheDialogOpen_data()
+    {
+        QTest::addColumn<bool>("keyboard");
+        QTest::addColumn<bool>("closeWhileWorking");
+        QTest::newRow("button") << false << false;
+        QTest::newRow("escape") << true << false;
+        QTest::newRow("escape-then-explicit-close") << true << true;
+    }
+
     void cancellingWorkOnAReviewedBatchKeepsTheDialogOpen()
     {
+        QFETCH(bool, keyboard);
+        QFETCH(bool, closeWhileWorking);
         ImportBackend backend;
         mr::ImportRecordsController controller;
         controller.setBackend(&backend);
@@ -289,16 +356,31 @@ private Q_SLOTS:
         controller.revalidate();
         QVERIFY(controller.busy());
         QTest::qWait(50);
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(cancel));
+        if (keyboard)
+            QTest::keyClick(window, Qt::Key_Escape);
+        else
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(cancel));
         QTRY_VERIFY(!controller.busy());
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier, QString(), true);
+        QCoreApplication::sendEvent(window, &repeat);
         QTest::qWait(100);
         QVERIFY(dialog->property("visible").toBool());
         QCOMPARE(controller.rows().size(), 3);
         QCOMPARE(controller.currentCandidate().value("reflection_text").toString(), QStringLiteral("已核对的修改"));
-        // Once nothing is running the same button closes, as its label then says.
-        QTest::qWait(50);
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(cancel));
+        // Explicit close still exits during a new preview. Otherwise the same action exits when idle.
+        if (closeWhileWorking) {
+            controller.revalidate();
+            QVERIFY(controller.busy());
+            auto *close = scene.find("importClose");
+            QVERIFY(close && close->isEnabled());
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(close));
+        } else if (keyboard) {
+            QTest::keyClick(window, Qt::Key_Escape);
+        } else {
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(cancel));
+        }
         QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(!controller.busy());
         QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join('\n')));
     }
 
@@ -458,8 +540,29 @@ ApplicationWindow {
         QCOMPARE(field->property("suggestionIndex").toInt(), 1);
         QTest::keyClick(window, Qt::Key_Up);
         QCOMPARE(field->property("suggestionIndex").toInt(), 0);
+        auto *list = scene.find("importDutySuggestionList");
+        QVERIFY(list);
+        const auto selectedInView = [list] {
+            auto *content = list->property("contentItem").value<QQuickItem *>();
+            if (!content) return false;
+            for (auto *item : content->childItems()) {
+                if (!item->isVisible() || !item->property("highlighted").toBool()) continue;
+                const qreal y = item->mapToItem(list, QPointF()).y();
+                return y >= -0.5 && y + item->height() <= list->height() + 0.5;
+            }
+            return false;
+        };
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Up);
+        QCOMPARE(field->property("suggestionIndex").toInt(), int(suggestions.size()) - 1);
+        QTest::qWait(400);
+        QTRY_VERIFY(selectedInView());
+        QTest::keyClick(window, Qt::Key_Down);
         for (int i = 0; i < 9; ++i) QTest::keyClick(window, Qt::Key_Down);
         QCOMPARE(field->property("suggestionIndex").toInt(), 9);
+        QTest::qWait(400); // the first eight animated rows have reached their full height
+        QTRY_VERIFY(selectedInView());
         QVERIFY(popup->property("height").toReal() <= 248);
         const QString evidence = qEnvironmentVariable("MR_TEST_EVIDENCE_DIR");
         if (!evidence.isEmpty()) {

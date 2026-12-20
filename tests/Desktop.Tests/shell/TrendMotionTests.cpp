@@ -427,6 +427,13 @@ void TrendMotionTests::trendTipFollowsADayThatGainsACountUnderThePointer()
     QTest::mouseMove(scene.window(), slotCentre(0));
     QTRY_COMPARE(hover->property("index").toInt(), 0);
     QTRY_VERIFY(tip->property("shown").toBool());
+    // The bubble stays visible between mouse and keyboard, so a change of source
+    // must update its value even when there is no show/hide transition.
+    QVERIFY(chart->setProperty("focusIndex", 1));
+    QTest::mouseMove(scene.window(), QPoint(1, 1));
+    QTRY_COMPARE(hover->property("index").toInt(), -1);
+    QTRY_COMPARE(tip->property("index").toInt(), 1);
+    QVERIFY(tip->property("shown").toBool());
     // Today, with nothing recorded yet.
     QTest::mouseMove(scene.window(), slotCentre(6));
     QTRY_COMPARE(hover->property("index").toInt(), 6);
@@ -855,6 +862,15 @@ ApplicationWindow {
     QTest::keyClick(scene.window(), Qt::Key_Home);
     QTRY_VERIFY(tip->property("shown").toBool());
     QCOMPARE(tip->property("index").toInt(), 0);
+    // This fixture uses the fallback renderer. Hover a nonempty day, then exit the plot.
+    auto *bars = scene.item(QStringLiteral("completionTrendBars"));
+    QVERIFY(bars);
+    QTest::mouseMove(scene.window(), bars->mapToScene(QPointF(bars->width() * 3 / 8, 80)).toPoint());
+    QTRY_COMPARE(tip->property("index").toInt(), 1);
+    QTest::mouseMove(scene.window(), QPoint(710, 280));
+    QTRY_COMPARE(bars->property("hoveredIndex").toInt(), -1);
+    QTRY_COMPARE(tip->property("index").toInt(), 0);
+    QVERIFY(tip->property("shown").toBool());
     QTest::keyClick(scene.window(), Qt::Key_Right);
     QTest::keyClick(scene.window(), Qt::Key_Right);
     QTRY_COMPARE(tip->property("index").toInt(), 2);

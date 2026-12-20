@@ -794,6 +794,8 @@ ApplicationWindow {
                  QStringLiteral("2026-09-15T14:59:59.999Z"));
         // A ticked record: the zone change is no filter change the player made, so it
         // neither asks to clear the ticks nor waits for an answer (audit 2026-11-26, K3-2).
+        QTRY_VERIFY(!app.runs()->isLoading());
+        QVERIFY(app.runs()->loadError().isEmpty());
         app.setHistoryRunChecked({{QStringLiteral("run_id"), QStringLiteral("10000000-0000-4000-8000-000000000001")},
                                   {QStringLiteral("revision"), 1}}, true);
         QCOMPARE(app.checkedHistoryRunCount(), 1);

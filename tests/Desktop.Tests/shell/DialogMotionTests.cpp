@@ -148,6 +148,28 @@ private Q_SLOTS:
         }
     }
 
+    void imageViewerCompletesAnInterruptedExit()
+    {
+        DialogScene scene;
+        QVERIFY2(scene.create(false, false, R"(import QtQuick
+import QtQuick.Controls
+import MentorRecorder
+ApplicationWindow {
+    width: 640; height: 480; visible: true
+    NoteImageStrip { anchors.fill: parent }
+})"), qPrintable(scene.errors));
+        auto *viewer = scene.root->findChild<QObject *>(QStringLiteral("noteImageViewer"));
+        QVERIFY(viewer);
+        QSignalSpy closed(viewer, SIGNAL(closed()));
+        QVERIFY(QMetaObject::invokeMethod(viewer, "open"));
+        QTRY_VERIFY(viewer->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(viewer, "close"));
+        QVERIFY(viewer->property("motionRunning").toBool());
+        scene.reduce();
+        QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 50);
+        QVERIFY(!viewer->property("visible").toBool());
+    }
+
     void completingOldEntranceDoesNotFinalizeAReentrantNewEntrance()
     {
         DialogScene scene;

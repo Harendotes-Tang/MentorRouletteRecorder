@@ -64,6 +64,15 @@ Item {
         font.letterSpacing: Theme.eorzea ? 0.7 : 0
     }
 
+    component DungeonActionRow: ActionRow {
+        required property var modelData
+        required property int index
+        viewport: scroll
+        text: (Theme.dutyChoiceLabel(modelData) || qsTr("未知副本"))
+              + (Runtime.app.recordRegion === "" ? " · " + Theme.live(Runtime.fmt.regionLabel(modelData.region || "UNKNOWN")) : "")
+        onClicked: Runtime.app.showHistoryForContent(modelData.content_id, modelData.region || "")
+    }
+
     function reloadRows() {
         rowsDirty = !pageActive
         if (rowsDirty)
@@ -415,63 +424,57 @@ Item {
                     Repeater {
                         model: page.rowsCache
 
-                        delegate: RowLayout {
+                        delegate: DungeonActionRow {
                             id: attemptRow
-                            required property var modelData
-                            required property int index
-
+                            objectName: "dungeonAttemptRow" + index
                             Layout.fillWidth: true
                             Layout.preferredHeight: 32
                             Layout.leftMargin: 16
                             Layout.rightMargin: 16
-                            spacing: 10
+                            contentItem: RowLayout {
+                                spacing: 10
 
-                            Text {
-                                Layout.preferredWidth: Math.max(110, Math.min(160, dungeonAttemptsCard.width * 0.38))
-                                Layout.minimumWidth: 0
-                                text: (Theme.dutyChoiceLabel(attemptRow.modelData) || qsTr("未知副本"))
-                                    + (Runtime.app.recordRegion === "" ? " · " + Theme.live(Runtime.fmt.regionLabel(attemptRow.modelData.region || "UNKNOWN")) : "")
-                                textFormat: Text.PlainText
-                                color: Theme.textPrimary
-                                font.pixelSize: Theme.fs(12)
-                                elide: Text.ElideMiddle
-                                ElideTip {}
-                            }
-
-                            StatBar {
-                                id: attemptBar
-                                objectName: "dungeonAttemptBar"
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 8
-                                opacity: barHover.hovered ? 1.0 : 0.92
-                                // The bars fill one after another, top row first.
-                                growsIn: page.barsEntering
-                                delay: attemptBar.staggered(attemptRow.index, page.rowsCache.length)
-                                ratio: Number(attemptRow.modelData.attempt_count || 0)
-                                       / page.maxAttempts
-                                Connections {
-                                    target: page
-                                    function onBarsEnter() { attemptBar.grow() }
+                                Text {
+                                    Layout.preferredWidth: Math.max(110, Math.min(160, dungeonAttemptsCard.width * 0.38))
+                                    Layout.minimumWidth: 0
+                                    text: attemptRow.text
+                                    textFormat: Text.PlainText
+                                    color: Theme.textPrimary
+                                    font.pixelSize: Theme.fs(12)
+                                    elide: Text.ElideMiddle
+                                    ElideTip {}
                                 }
-                            }
 
-                            Text {
-                                Layout.preferredWidth: 72
-                                horizontalAlignment: Text.AlignRight
-                                textFormat: Text.PlainText
-                                text: qsTr("%1  %2%").arg(attemptRow.modelData.attempt_count || 0,
-                                                          Math.round(1000 * Number(attemptRow.modelData.attempt_count || 0)
-                                                                      / Math.max(1, page.totalAttempts)) / 10)
-                                color: Theme.textPrimary
-                                font.pixelSize: Theme.fs(12)
-                                font.weight: Theme.figureWeight(true)
-                                font.family: Theme.figureFamily
-                                font.features: ({ "tnum": 1 })
-                            }
+                                StatBar {
+                                    id: attemptBar
+                                    objectName: "dungeonAttemptBar"
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 8
+                                    opacity: attemptRow.hovered ? 1.0 : 0.92
+                                    // The bars fill one after another, top row first.
+                                    growsIn: page.barsEntering
+                                    delay: attemptBar.staggered(attemptRow.index, page.rowsCache.length)
+                                    ratio: Number(attemptRow.modelData.attempt_count || 0)
+                                           / page.maxAttempts
+                                    Connections {
+                                        target: page
+                                        function onBarsEnter() { attemptBar.grow() }
+                                    }
+                                }
 
-                            HoverHandler { id: barHover }
-                            TapHandler {
-                                onTapped: Runtime.app.showHistoryForContent(attemptRow.modelData.content_id, attemptRow.modelData.region || "")
+                                Text {
+                                    Layout.preferredWidth: 72
+                                    horizontalAlignment: Text.AlignRight
+                                    textFormat: Text.PlainText
+                                    text: qsTr("%1  %2%").arg(attemptRow.modelData.attempt_count || 0,
+                                                              Math.round(1000 * Number(attemptRow.modelData.attempt_count || 0)
+                                                                          / Math.max(1, page.totalAttempts)) / 10)
+                                    color: Theme.textPrimary
+                                    font.pixelSize: Theme.fs(12)
+                                    font.weight: Theme.figureWeight(true)
+                                    font.family: Theme.figureFamily
+                                    font.features: ({ "tnum": 1 })
+                                }
                             }
                         }
                     }
@@ -531,23 +534,13 @@ Item {
                     Repeater {
                         model: page.rowsCache
 
-                        delegate: Rectangle {
+                        delegate: DungeonActionRow {
                             id: dungeonRow
-                            required property var modelData
-
+                            objectName: "dungeonTableRow" + index
                             Layout.fillWidth: true
                             Layout.preferredHeight: 51
-                            color: rowHover.hovered
-                                   ? (Theme.eorzea ? Theme.fill : Theme.insetBackground)
-                                   : "transparent"
-
-                            HoverHandler { id: rowHover }
-                            TapHandler { onTapped: Runtime.app.showHistoryForContent(dungeonRow.modelData.content_id, dungeonRow.modelData.region || "") }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 16
-                                anchors.rightMargin: 16
+                            horizontalPadding: 16
+                            contentItem: RowLayout {
                                 spacing: 8
 
                                 RowLayout {
@@ -566,8 +559,7 @@ Item {
 
                                         Text {
                                             Layout.fillWidth: true
-                                            text: (Theme.dutyChoiceLabel(dungeonRow.modelData) || qsTr("未知副本"))
-                                    + (Runtime.app.recordRegion === "" ? " · " + Theme.live(Runtime.fmt.regionLabel(dungeonRow.modelData.region || "UNKNOWN")) : "")
+                                            text: dungeonRow.text
                                             textFormat: Text.PlainText
                                             color: Theme.textPrimary
                                             font.pixelSize: Theme.fs(12)

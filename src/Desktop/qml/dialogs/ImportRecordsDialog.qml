@@ -11,7 +11,9 @@ MotionDialog {
     objectName: "importRecordsDialog"
     property var controller: typeof Runtime.importRecords !== "undefined" ? Runtime.importRecords : null
     readonly property bool working: controller ? controller.busy : false
-    readonly property bool inputLocked: working || (controller && controller.pendingCommitConfirmation)
+    readonly property bool commitLocked: !!controller && (controller.committing || controller.pendingCommitConfirmation)
+    readonly property bool inputLocked: working || commitLocked
+    readonly property bool cancelKeepsBatch: working && hasRows && !commitLocked
     readonly property var candidate: currentVisibleRow >= 0 ? controller.currentCandidate : ({})
     readonly property var evidence: currentVisibleRow >= 0 ? controller.currentEvidence : ({})
     readonly property string iconEvidenceText: evidence.icon_evidence_type === "classifier"
@@ -110,7 +112,7 @@ MotionDialog {
     /// re-read of the candidate writes the stored value in, as a binding would, but only while the
     /// field is not being edited: a re-read - the baseline chips, a dashboard update, a reconnect -
     /// never replaces what the user is typing (audit 2026-11-03 L2-1).
-    component CandidateField: StyledTextField {
+    component CandidateField: SuggestionTextField {
         id: candidateField
         property string storedText: ""
         function showStored() { if (!activeFocus) text = storedText }
@@ -122,13 +124,10 @@ MotionDialog {
         }
     }
 
-    component FieldLabel: Text {
-        textFormat: Text.PlainText
-        color: Theme.textSecondary
+    component ImportFieldLabel: FieldLabel {
         font.pixelSize: Theme.fs(12)
         Layout.preferredWidth: 82
         Layout.maximumWidth: 82
-        wrapMode: Text.WordWrap
     }
     component SectionHeading: Text {
         textFormat: Text.PlainText
@@ -391,13 +390,19 @@ MotionDialog {
     y: parent ? Math.round((parent.height - height) / 2) : 0
     height: Math.min(hasRows ? 800 : 500, parent ? parent.height - 40 : 800)
     padding: 18
-    closePolicy: controller && (controller.committing || controller.pendingCommitConfirmation)
-                 ? Popup.NoAutoClose : Popup.CloseOnEscape
+    closePolicy: commitLocked || cancelKeepsBatch ? Popup.NoAutoClose : Popup.CloseOnEscape
     background: DialogFrame {}
     Overlay.modal: Rectangle { color: Theme.modalScrim(dialog.palette.shadow) }
 
+    function cancelOrClose() {
+        if (commitLocked) return
+        // Capture before cancel() changes the phase, otherwise an append would close the batch.
+        const keepBatch = cancelKeepsBatch
+        if (controller) controller.cancel()
+        if (!keepBatch) close()
+    }
     function openDialog() {
-        if (controller && !controller.committing && !controller.pendingCommitConfirmation)
+        if (controller && !commitLocked)
             controller.reset()
         activeFilter = "all"
         reviewPage = 0
@@ -638,7 +643,7 @@ MotionDialog {
     }
 
     onClosed: {
-        if (!controller || controller.committing || controller.pendingCommitConfirmation)
+        if (!controller || commitLocked)
             return
         if (controller.sourceKind === "SCREENSHOT")
             controller.reset()
@@ -654,6 +659,12 @@ MotionDialog {
         id: importContent
         objectName: "importContent"
         KeyNavigation.tab: chooseInput
+        // Descendants (including the duty suggestions) take Escape first.
+        Keys.onEscapePressed: function(event) {
+            if (event.isAutoRepeat) return
+            event.accepted = dialog.cancelKeepsBatch
+            if (event.accepted) dialog.cancelOrClose()
+        }
         spacing: 12
         ColumnLayout {
             Layout.fillWidth: true; spacing: 6
@@ -662,7 +673,17 @@ MotionDialog {
                 Text { textFormat: Text.PlainText; text: qsTr("导入本人记录"); color: Theme.textPrimary; font.pixelSize: Theme.fs(18); font.bold: true }
                 Item { Layout.fillWidth: true }
                 AppButton { objectName: "importTemplatesOpen"; text: qsTr("模板与填写说明"); iconName: "book-open-text"; variant: "ghost"; compact: true; enabled: !dialog.inputLocked; onClicked: templatesDialog.open() }
-                AppButton { text: ""; iconName: "x"; variant: "ghost"; compact: true; Layout.preferredWidth: 26; focusPolicy: Qt.NoFocus; enabled: !dialog.controller || (!dialog.controller.committing && !dialog.controller.pendingCommitConfirmation); Accessible.name: qsTr("关闭导入记录"); onClicked: { dialog.controller.cancel(); dialog.close() } }
+                AppButton {
+                    objectName: "importClose"
+                    text: ""; iconName: "x"; variant: "ghost"; compact: true
+                    Layout.preferredWidth: 26
+                    enabled: !dialog.commitLocked
+                    Accessible.name: qsTr("关闭导入记录")
+                    onClicked: {
+                        if (dialog.controller) dialog.controller.cancel()
+                        dialog.close()
+                    }
+                }
             }
             Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: dialog.hasRows ? qsTr("对照原图或原文件核对后再导入。未提供结果的记录会预填为通关，请确认；不知道的游戏时间可以留空，以后再补。") : qsTr("把以前记在别处的导随记录搬进来。导入前可以逐条核对，确认后才写入历史记录。"); color: Theme.textSecondary; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }
         }
@@ -993,7 +1014,7 @@ MotionDialog {
                                     clip: true
                                     contentWidth: availableWidth
                                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                                TextArea {
+                                StyledTextArea {
                                     id: reflectionEditor
                                     objectName: "importReflectionText"
                                     readOnly: dialog.sourceError
@@ -1010,12 +1031,9 @@ MotionDialog {
                                     }
                                     width: reflectionScroll.availableWidth
                                     height: Math.max(190, contentHeight + topPadding + bottomPadding)
-                                    color: Theme.textPrimary; placeholderTextColor: Theme.textMuted; palette.placeholderText: Theme.textMuted
-                                    font.pixelSize: Theme.fs(13); wrapMode: TextEdit.Wrap; selectByMouse: true; enabled: !dialog.inputLocked
-                                    leftPadding: 10; rightPadding: 10; topPadding: 10; bottomPadding: 10
+                                    enabled: !dialog.inputLocked
                                     Accessible.name: qsTr("导入记录心得全文")
                                     onActiveFocusChanged: { if (activeFocus) { editingRow = dialog.currentVisibleRow; originalText = text } else { dialog.flushReflection(); editingRow = -1 } }
-                                    background: Rectangle { color: Theme.surface; border.color: Theme.neutral300; radius: Theme.radiusS }
                                 }
                                 }
                             }
@@ -1042,7 +1060,7 @@ MotionDialog {
                                 GridLayout {
                                     Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 9
                                     Text { textFormat: Text.PlainText; objectName: "importDutyCandidateWarning"; Layout.columnSpan: 2; Layout.fillWidth: true; visible: dialog.evidence.duty_candidate_pending === true; text: qsTr("副本待复核：可能是「%1」。\n图片文字识别为「%2」，请对照原图确认。").arg(Theme.dutyLabel(null, dialog.evidence.duty_candidate_name), dialog.evidence.ocr_duty_name || ""); color: Theme.orangeText; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }
-                                    FieldLabel { text: qsTr("记录区服") }
+                                    ImportFieldLabel { text: qsTr("记录区服") }
                                     StyledComboBox {
                                         objectName: "importRegion"
                                         Layout.fillWidth: true
@@ -1057,7 +1075,7 @@ MotionDialog {
                                         text: qsTr("繁中服截图识别尚未验收，请对照原图逐项确认；副本候选仅使用繁中服目录。")
                                         color: Theme.orangeText; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap
                                     }
-                                    FieldLabel { text: qsTr("副本") }
+                                    ImportFieldLabel { text: qsTr("副本") }
                                     CandidateField {
                                         id: dutyNameField
                                         objectName: "importDutyName"
@@ -1066,8 +1084,9 @@ MotionDialog {
                                         storedText: dialog.candidateDutyLabel
                                         Accessible.description: qsTr("输入副本名称联想，方向键选择，Tab 填入候选。")
                                         property string suggestionQuery: ""
-                                        property int suggestionIndex: 0
-                                        readonly property var suggestions: {
+                                        suggestionPopup: dutySuggestions
+                                        onSuggestionAccepted: index => acceptSuggestion(index)
+                                        suggestions: {
                                             const query = suggestionQuery.trim().toLowerCase()
                                             if (!query || !dialog.controller) return []
                                             const choices = dialog.controller.dutyChoices || []
@@ -1091,88 +1110,49 @@ MotionDialog {
                                         }
                                         onTextEdited: {
                                             suggestionQuery = text
-                                            suggestionIndex = 0
-                                            if (suggestions.length > 0 && preeditText.length === 0) dutySuggestions.open()
-                                            else dutySuggestions.close()
+                                            refreshSuggestions()
                                         }
-                                        onPreeditTextChanged: if (preeditText.length > 0) dutySuggestions.close()
-                                        onActiveFocusChanged: {
-                                            if (activeFocus) suggestionQuery = String(dialog.value("duty_name") || text)
-                                            else dutySuggestions.close()
-                                        }
+                                        onActiveFocusChanged: if (activeFocus) suggestionQuery = String(dialog.value("duty_name") || text)
                                         onEditingFinished: dialog.finishDutyName(text.trim())
-                                        Keys.onPressed: function(event) {
-                                            if (preeditText.length > 0 || event.modifiers !== Qt.NoModifier) return
-                                            if ((event.key === Qt.Key_Down || event.key === Qt.Key_Up) && suggestions.length > 0) {
-                                                if (!dutySuggestions.visible) dutySuggestions.open()
-                                                else suggestionIndex = (suggestionIndex + (event.key === Qt.Key_Down ? 1 : -1) + suggestions.length) % suggestions.length
-                                                event.accepted = true
-                                            } else if (event.key === Qt.Key_Escape && dutySuggestions.visible) {
-                                                dutySuggestions.close()
-                                                event.accepted = true
-                                            }
-                                        }
-                                        Keys.onTabPressed: function(event) {
-                                            event.accepted = dutySuggestions.visible && suggestions.length > 0
-                                                && preeditText.length === 0 && event.modifiers === Qt.NoModifier
-                                            if (event.accepted) acceptSuggestion(suggestionIndex)
-                                        }
                                         // The suggestion on the keyboard's row, by its key in suggestionRows.
                                         readonly property string currentKey: suggestionIndex >= 0 && suggestionIndex < suggestions.length
                                                                              ? JSON.stringify(suggestions[suggestionIndex]) : ""
                                         onSuggestionsChanged: if (dutySuggestions.visible) dutySuggestions.sync(false)
-                                        onCurrentKeyChanged: {
-                                            const at = dutySuggestions.rowAt(currentKey)
-                                            if (at >= 0) suggestionsList.positionViewAtIndex(at, ListView.Contain)
-                                        }
+                                        onCurrentKeyChanged: if (dutySuggestions.visible) dutySuggestions.revealSelection()
                                         // Card 32 (Dropdown) for the panel; card 03 (Search) for its rows: a
                                         // duty that starts to match opens its row (top first) and its name
                                         // rises into it, one that stops matching closes its row (bottom
                                         // first), and the panel's height follows.
-                                        Popup {
+                                        SuggestionPopup {
                                             id: dutySuggestions
                                             objectName: "importDutySuggestions"
-                                            parent: dutyNameField
-                                            x: 0; y: suggestionPlacement.above ? -height - 2 : dutyNameField.height + 2
-                                            property PopupPlacement placement: PopupPlacement { id: suggestionPlacement; anchor: dutyNameField; popup: dutySuggestions; gap: 2 }
-                                            width: dutyNameField.width
+                                            field: dutyNameField
+                                            gap: 2
                                             height: Math.min(248, suggestionsList.contentHeight + 8)
-                                            padding: 4
-                                            focus: false
-                                            modal: false
-                                            dim: false
-                                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                                            // Opens from the field above it and closes at once, so a click on
-                                            // what the suggestions covered is not taken by a list still fading out.
-                                            transformOrigin: suggestionPlacement.above ? Popup.Bottom : Popup.Top
-                                            enter: MotionDropdownEnter { animated: Theme.motion; duration: Theme.motionMedium }
-                                            onAboutToShow: {
-                                                sync(false)
-                                                suggestionPlacement.place(248)
-                                            }
+                                            onAboutToShow: sync(false)
                                             onClosed: { lateRows.stop(); suggestionRows.clear() }
-                                            readonly property int rowHeight: 30
-                                            readonly property int stagger: 50
-                                            // As MotionSearchReveal: however many rows move, the last starts at
-                                            // most `span` ms after the first (the same rule as every opening list).
-                                            readonly property int span: 120
-                                            readonly property int openDuration: 220
-                                            // Rows that move: the eight a panel shows. A suggestion further down
-                                            // joins once they have opened, so it never stands in their place.
                                             readonly property int movingRows: 8
-                                            // The steps of the change under way, set by sync() before any row moves.
-                                            property real openStep: stagger
-                                            property real closeStep: stagger
-                                            function stepFor(rows) {
-                                                return rows > 1 ? Math.min(stagger, span / (rows - 1)) : 0
-                                            }
                                             // The rows on show: the suggestions now (`live`) and those still
                                             // closing; `born` tells a row that opens from one a scroll brings back.
                                             ListModel { id: suggestionRows }
                                             Timer {
                                                 id: lateRows
                                                 interval: dutySuggestions.span + dutySuggestions.openDuration
-                                                onTriggered: dutySuggestions.sync(true)
+                                                onTriggered: {
+                                                    dutySuggestions.sync(true)
+                                                    dutySuggestions.revealSelection()
+                                                }
+                                            }
+                                            // Keyboard navigation can reach beyond the first eight animated rows.
+                                            function revealSelection() {
+                                                const key = dutyNameField.currentKey
+                                                if (!key) return
+                                                if (lateRows.running && rowAt(key) < 0) {
+                                                    lateRows.stop()
+                                                    sync(true)
+                                                }
+                                                const at = rowAt(key)
+                                                if (at >= 0) suggestionsList.positionViewAtIndex(at, ListView.Contain)
                                             }
                                             function rowAt(key) {
                                                 for (let i = 0; i < suggestionRows.count; ++i)
@@ -1220,104 +1200,57 @@ MotionDialog {
                                                 const at = rowAt(key)
                                                 if (at >= 0 && !suggestionRows.get(at).live) suggestionRows.remove(at)
                                             }
-                                            background: Rectangle { color: Theme.surface; radius: Theme.radiusS; border.color: Theme.border }
                                             contentItem: ListView {
                                                 id: suggestionsList
                                                 objectName: "importDutySuggestionList"
+                                                onContentHeightChanged: if (dutySuggestions.visible && dutyNameField.suggestionIndex >= dutySuggestions.movingRows)
+                                                    Qt.callLater(dutySuggestions.revealSelection)
                                                 implicitHeight: contentHeight
                                                 clip: true
                                                 model: suggestionRows
                                                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                                                delegate: ItemDelegate {
+                                                delegate: SuggestionRow {
                                                     id: suggestion
                                                     required property string key
                                                     required property string label
-                                                    required property bool live
                                                     required property double born
                                                     required property int index
-                                                    // 0 = closed, 1 = open; the name rises into the row as it opens.
-                                                    property real openness: 0
-                                                    property real rise: 1
+                                                    panel: dutySuggestions
                                                     width: suggestionsList.width
-                                                    height: dutySuggestions.rowHeight * openness
-                                                    visible: openness > 0
-                                                    clip: true
-                                                    topPadding: 0
-                                                    bottomPadding: 0
-                                                    enabled: live
                                                     text: label
-                                                    Accessible.name: text
-                                                    focusPolicy: Qt.NoFocus
-                                                    highlighted: key === dutyNameField.currentKey
-                                                    function settle(created) {
-                                                        motion.stop()
-                                                        // A row opens only in the change that brought it; one a scroll
-                                                        // brings back into view is simply there.
-                                                        const fresh = born >= 0 && Date.now() - born < 200
-                                                        if (!Theme.motion || (created && live && !fresh)) {
-                                                            openness = live ? 1 : 0
-                                                            rise = live ? 0 : 1
-                                                            if (!live) Qt.callLater(dutySuggestions.prune, key)
-                                                            return
-                                                        }
-                                                        wait.duration = Math.round(live
-                                                            ? Math.max(0, Math.min(dutySuggestions.movingRows - 1,
-                                                                  dutyNameField.suggestions.findIndex(choice => JSON.stringify(choice) === key)))
-                                                              * dutySuggestions.openStep
-                                                            : dutySuggestions.closingBelow(index) * dutySuggestions.closeStep)
-                                                        motion.restart()
-                                                    }
-                                                    Component.onCompleted: settle(true)
-                                                    onLiveChanged: settle(false)
-                                                    SequentialAnimation {
-                                                        id: motion
-                                                        PauseAnimation { id: wait }
-                                                        ParallelAnimation {
-                                                            NumberAnimation {
-                                                                target: suggestion; property: "openness"; to: suggestion.live ? 1 : 0
-                                                                duration: dutySuggestions.openDuration; easing.type: Easing.OutCubic
-                                                            }
-                                                            NumberAnimation {
-                                                                target: suggestion; property: "rise"; to: suggestion.live ? 0 : 1
-                                                                duration: suggestion.live ? dutySuggestions.openDuration * 1.2 : dutySuggestions.openDuration
-                                                                easing.type: Easing.OutCubic
-                                                            }
-                                                        }
-                                                        onFinished: if (!suggestion.live) Qt.callLater(dutySuggestions.prune, suggestion.key)
-                                                    }
-                                                    contentItem: Item {
-                                                        Text {
-                                                            width: parent.width
-                                                            height: dutySuggestions.rowHeight
-                                                            y: dutySuggestions.rowHeight * 0.6 * suggestion.rise
-                                                            text: suggestion.label; textFormat: Text.PlainText; color: Theme.textPrimary; font.pixelSize: Theme.fs(12)
-                                                            verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle
-                                                        }
-                                                    }
-                                                    background: Rectangle { color: suggestion.highlighted || suggestion.hovered ? Theme.accentMuted : "transparent"; radius: Theme.radiusXs }
+                                                    font.pixelSize: Theme.fs(12)
+                                                    elideMode: Text.ElideMiddle
+                                                    highlighted: live && key === dutyNameField.currentKey
+                                                    animateEntry: born >= 0 && Date.now() - born < 200
+                                                    delayForRow: () => live
+                                                        ? Math.max(0, Math.min(dutySuggestions.movingRows - 1,
+                                                              dutyNameField.suggestions.findIndex(choice => JSON.stringify(choice) === key)))
+                                                          * dutySuggestions.openStep
+                                                        : dutySuggestions.closingBelow(index) * dutySuggestions.closeStep
+                                                    onPruneRequested: Qt.callLater(dutySuggestions.prune, key)
                                                     onClicked: dutyNameField.acceptSuggestion(dutyNameField.suggestions.findIndex(choice => JSON.stringify(choice) === suggestion.key))
                                                 }
                                             }
                                         }
                                     }
                                     Text { objectName: "importDutyAmbiguityWarning"; textFormat: Text.PlainText; Layout.columnSpan: 2; Layout.fillWidth: true; visible: dialog.ambiguousDutyName; text: qsTr("该名称对应多个副本，请按编号选择；暂时无法确认时可保留未知。"); color: Theme.orangeText; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }
-                                    FieldLabel { text: qsTr("副本类别") }
+                                    ImportFieldLabel { text: qsTr("副本类别") }
                                     CandidateField { objectName: "importDutyCategory"; Layout.fillWidth: true; storedText: dialog.candidateCategoryLabel; placeholderText: qsTr("根据副本自动填写"); Accessible.description: qsTr("根据匹配的副本资料自动填写类别"); onEditingFinished: dialog.finishCategory(text.trim()) }
                                     Text { textFormat: Text.PlainText; objectName: "importJobCandidateWarning"; Layout.columnSpan: 2; Layout.fillWidth: true; visible: dialog.evidence.job_candidate_pending === true || dialog.unsupportedSourceJob; text: dialog.unsupportedSourceJob ? qsTr("原记录中的职业不适用于指导者任务，请核对并重新选择。") : qsTr("职业待复核：可能是「%1」（%2），请对照原图确认。").arg(Theme.jobLabel(dialog.evidence.job_candidate_id, dialog.evidence.job_candidate_name), dialog.iconEvidenceText); color: Theme.orangeText; font.pixelSize: Theme.fs(12); wrapMode: Text.WordWrap }
-                                    FieldLabel { text: qsTr("职业") }
+                                    ImportFieldLabel { text: qsTr("职业") }
                                     StyledComboBox {
                                         // label: the job as shown; onActivated stores job_id and the Chinese job_name.
                                         objectName: "importJob"; Layout.fillWidth: true; model: Theme.labelledJobs(dialog.controller ? dialog.controller.jobChoices : []); textRole: "label"; currentIndex: Theme.live(dialog.jobChoiceIndex)
                                         displayText: dialog.unsupportedSourceJob ? qsTr("%1（来源职业）").arg(dialog.jobNameOf(dialog.candidate) || qsTr("职业 %1").arg(dialog.value("job_id"))) : (model[currentIndex] ? model[currentIndex].label : "")
                                         onActivated: function(index) { dialog.updateCurrentCandidate({job_id: model[index].job_id, job_name: index ? model[index].job_name : null}) }
                                     }
-                                    FieldLabel { text: qsTr("原记录时间") }
+                                    ImportFieldLabel { text: qsTr("原记录时间") }
                                     CandidateField { objectName: "importSourceRecordedAt"; Layout.fillWidth: true; storedText: dialog.value("source_recorded_at"); placeholderText: "yyyy-MM-dd HH:mm:ss"; onEditingFinished: dialog.edit("source_recorded_at", text.trim() || null) }
                                     Text { textFormat: Text.PlainText; Layout.columnSpan: 2; Layout.fillWidth: true; text: qsTr("此时间按所选地区的时区读取，不代表实际匹配、进本或结束时间。"); color: Theme.textMuted; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
-                                    FieldLabel { text: qsTr("结果") }
+                                    ImportFieldLabel { text: qsTr("结果") }
                                     StyledComboBox { objectName: "importResult"; Layout.fillWidth: true; model: dialog.resultOptions; textRole: "text"; currentIndex: dialog.optionIndex(model, "value", dialog.candidate.result || "COMPLETED"); onActivated: function(index) { dialog.edit("result", model[index].value) } }
                                     Text { textFormat: Text.PlainText; Layout.columnSpan: 2; Layout.fillWidth: true; text: qsTr("来源未提供结果时按通关预填，可以修改。"); color: Theme.textMuted; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
-                                    FieldLabel { text: qsTr("进入方式") }
+                                    ImportFieldLabel { text: qsTr("进入方式") }
                                     StyledComboBox {
                                         id: entryModeChoice
                                         objectName: "importEntryMode"; Layout.fillWidth: true
@@ -1328,20 +1261,20 @@ MotionDialog {
                                         Accessible.name: qsTr("进入方式")
                                         AppToolTip { visible: entryModeChoice.hovered; text: qsTr("未提供进入方式时保留未知，不会自动当作正常进入。") }
                                     }
-                                    FieldLabel { text: qsTr("打本心情") }
+                                    ImportFieldLabel { text: qsTr("打本心情") }
                                     StyledComboBox { objectName: "importMood"; Layout.fillWidth: true; model: dialog.moodOptions; textRole: "text"; currentIndex: dialog.optionIndex(model, "value", dialog.candidate.reflection_mood || "unknown"); onActivated: function(index) { dialog.edit("reflection_mood", model[index].value) } }
                                 }
                                 ImportCheckBox { objectName: "importShowGameFacts"; text: qsTr("补充已知的实际游戏时间"); checked: dialog.showGameFacts; onToggled: dialog.showGameFacts = checked }
                                 GridLayout {
                                     Layout.fillWidth: true; visible: dialog.showGameFacts; columns: 2; columnSpacing: 8; rowSpacing: 8
-                                    FieldLabel { text: qsTr("匹配时间") }
+                                    ImportFieldLabel { text: qsTr("匹配时间") }
                                     CandidateField { Layout.fillWidth: true; storedText: dialog.value("matched_at_utc"); placeholderText: qsTr("例如 2026-10-08 18:00"); onEditingFinished: dialog.edit("matched_at_utc", text.trim() || null) }
-                                    FieldLabel { text: qsTr("进本时间") }
+                                    ImportFieldLabel { text: qsTr("进本时间") }
                                     CandidateField { Layout.fillWidth: true; storedText: dialog.value("entered_at_utc"); placeholderText: qsTr("例如 2026-10-08 18:00"); onEditingFinished: dialog.edit("entered_at_utc", text.trim() || null) }
-                                    FieldLabel { text: qsTr("结束时间") }
+                                    ImportFieldLabel { text: qsTr("结束时间") }
                                     CandidateField { Layout.fillWidth: true; storedText: dialog.value("ended_at_utc"); placeholderText: qsTr("例如 2026-10-08 18:00"); onEditingFinished: dialog.edit("ended_at_utc", text.trim() || null) }
                                     Text { textFormat: Text.PlainText; Layout.columnSpan: 2; Layout.fillWidth: true; text: qsTr("未标注时区的时间按所选地区读取；也可填写带 Z 或 +08:00 的时间，例如 2026-10-08T18:00:00+08:00。不知道的时间可以留空。"); color: Theme.textSecondary; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
-                                    FieldLabel { text: qsTr("耗时（毫秒）") }
+                                    ImportFieldLabel { text: qsTr("耗时（毫秒）") }
                                     CandidateField { Layout.fillWidth: true; storedText: dialog.value("duration_ms"); placeholderText: qsTr("未知可留空"); onEditingFinished: dialog.edit("duration_ms", dialog.durationValue(text)) }
                                 }
                                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: incompleteHint.implicitHeight + 18; color: Theme.insetBackground; radius: Theme.radiusS
@@ -1464,14 +1397,8 @@ MotionDialog {
             ImportCheckBox { objectName: "importOwnRecordsConfirmed"; visible: dialog.hasRows; text: qsTr("我确认这些是自己的记录"); checked: dialog.controller ? dialog.controller.ownRecordsConfirmed : false; enabled: !dialog.inputLocked; onToggled: if (dialog.controller) dialog.controller.ownRecordsConfirmed = checked }
             AppButton {
                 objectName: "importCancel"; text: dialog.working ? qsTr("取消识别 / 预览") : qsTr("关闭")
-                enabled: !dialog.controller || (!dialog.controller.committing && !dialog.controller.pendingCommitConfirmation)
-                onClicked: {
-                    // Cancelling an append or a re-check keeps the reviewed batch; closing as well
-                    // would empty it when the dialog opens again (audit I3-6).
-                    const keepBatch = dialog.working && dialog.hasRows
-                    if (dialog.controller) dialog.controller.cancel()
-                    if (!keepBatch) dialog.close()
-                }
+                enabled: !dialog.commitLocked
+                onClicked: dialog.cancelOrClose()
             }
             AppButton { objectName: "importRevalidate"; text: qsTr("重新校验"); visible: dialog.hasRows; busy: dialog.startedBy("revalidate"); enabled: !dialog.inputLocked && dialog.controller && dialog.controller.sourceKind.length > 0; onClicked: { dialog.flushEditors(); dialog.startWork("revalidate", function() { dialog.controller.revalidate() }) } }
             AppButton { objectName: "importCommit"; visible: dialog.hasRows; text: dialog.controller && dialog.controller.pendingCommitConfirmation ? qsTr("重试确认保存") : qsTr("导入选中的 %1 条").arg(dialog.controller ? dialog.controller.selectedCount : 0); variant: "primary"; busy: !!dialog.controller && dialog.controller.committing; enabled: dialog.controller && dialog.controller.canCommit && !(reflectionEditor.activeFocus && reflectionEditor.text !== reflectionEditor.originalText); onClicked: { dialog.flushEditors(); dialog.controller.commit() } }
@@ -1613,15 +1540,15 @@ MotionDialog {
                 columns: 2
                 columnSpacing: 12
                 rowSpacing: 10
-                FieldLabel { text: qsTr("副本列名") }
+                ImportFieldLabel { text: qsTr("副本列名") }
                 StyledTextField { id: mapDuty; objectName: "importMapDuty"; Layout.fillWidth: true; placeholderText: qsTr("如 %1").arg("副本"); Accessible.name: qsTr("原表副本列名") }
-                FieldLabel { text: qsTr("职业列名") }
+                ImportFieldLabel { text: qsTr("职业列名") }
                 StyledTextField { id: mapJob; objectName: "importMapJob"; Layout.fillWidth: true; placeholderText: qsTr("如 %1").arg("职业"); Accessible.name: qsTr("原表职业列名") }
-                FieldLabel { text: qsTr("记录日期列名") }
+                ImportFieldLabel { text: qsTr("记录日期列名") }
                 StyledTextField { id: mapDate; objectName: "importMapDate"; Layout.fillWidth: true; placeholderText: qsTr("原站记录时间"); Accessible.name: qsTr("原表记录日期列名") }
-                FieldLabel { text: qsTr("心得列名") }
+                ImportFieldLabel { text: qsTr("心得列名") }
                 StyledTextField { id: mapReflection; objectName: "importMapReflection"; Layout.fillWidth: true; placeholderText: qsTr("如 %1").arg("评论"); Accessible.name: qsTr("原表心得列名") }
-                FieldLabel { text: qsTr("进入方式列名") }
+                ImportFieldLabel { text: qsTr("进入方式列名") }
                 StyledTextField { id: mapEntryMode; objectName: "importMapEntryMode"; Layout.fillWidth: true; placeholderText: qsTr("如 %1").arg("进入方式"); Accessible.name: qsTr("原表进入方式列名") }
             }
             Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("进入方式可填“正常”或“中途”，留空为未知。"); color: Theme.textMuted; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }
@@ -1648,14 +1575,14 @@ MotionDialog {
         contentItem: ColumnLayout {
             spacing: 12
             SectionHeading { text: qsTr("粘贴带表头的表格文字") }
-            TextArea {
+            StyledTextArea {
                 id: pastedText
+                acceptsTab: true
                 objectName: "importPastedText"
                 property string importPlaceholderHint: qsTr("也可以在这里粘贴带表头的表格文字")
                 Layout.fillWidth: true; Layout.fillHeight: true; Accessible.description: importPlaceholderHint
-                color: Theme.textPrimary; placeholderTextColor: Theme.textMuted; palette.placeholderText: Theme.textMuted
-                font.pixelSize: Theme.fs(12); selectByMouse: true; wrapMode: TextEdit.Wrap; enabled: !dialog.inputLocked
-                background: Rectangle { color: Theme.surface; radius: Theme.radiusS; border.color: Theme.border }
+                font.pixelSize: Theme.fs(12)
+                enabled: !dialog.inputLocked
                 Text { textFormat: Text.PlainText; objectName: "importPastePlaceholder"; x: pastedText.leftPadding; y: pastedText.topPadding; width: Math.max(0, pastedText.width - pastedText.leftPadding - pastedText.rightPadding); text: pastedText.importPlaceholderHint; font: pastedText.font; color: Theme.textMuted; visible: pastedText.length === 0 && pastedText.preeditText.length === 0; wrapMode: Text.WordWrap }
             }
             RowLayout { Layout.fillWidth: true; Item { Layout.fillWidth: true } AppButton { text: qsTr("取消"); onClicked: pasteDialog.close() } AppButton { text: qsTr("预览粘贴内容"); variant: "primary"; enabled: !dialog.inputLocked && pastedText.text.trim().length > 0; onClicked: { pasteDialog.close(); dialog.controller.importText(pastedText.text) } } }
@@ -1672,13 +1599,13 @@ MotionDialog {
             Text { textFormat: Text.PlainText; text: qsTr("只应用到已勾选的 %1 条记录").arg(dialog.controller ? dialog.controller.selectedCount : 0); color: Theme.textSecondary; font.pixelSize: Theme.fs(12) }
             GridLayout {
                 columns: 2; Layout.fillWidth: true; columnSpacing: 10; rowSpacing: 10
-                FieldLabel { text: qsTr("记录区服") }
+                ImportFieldLabel { text: qsTr("记录区服") }
                 StyledComboBox { id: batchRegion; objectName: "importBatchRegion"; Layout.fillWidth: true; model: [{text: qsTr("不修改"), noChange: true}].concat(dialog.regionOptions); textRole: "text" }
-                FieldLabel { text: qsTr("职业") }
+                ImportFieldLabel { text: qsTr("职业") }
                 StyledComboBox { id: batchJob; objectName: "importBatchJob"; Layout.fillWidth: true; model: [{job_name: qsTr("不修改"), label: qsTr("不修改"), noChange: true}].concat(Theme.labelledJobs(dialog.controller ? dialog.controller.jobChoices : [])); textRole: "label" }
-                FieldLabel { text: qsTr("结果") }
+                ImportFieldLabel { text: qsTr("结果") }
                 StyledComboBox { id: batchResult; objectName: "importBatchResult"; Layout.fillWidth: true; model: [{text: qsTr("不修改"), noChange: true}].concat(dialog.resultOptions); textRole: "text" }
-                FieldLabel { text: qsTr("打本心情") }
+                ImportFieldLabel { text: qsTr("打本心情") }
                 StyledComboBox { id: batchMood; objectName: "importBatchMood"; Layout.fillWidth: true; model: [{text: qsTr("不修改"), noChange: true}].concat(dialog.moodOptions); textRole: "text" }
             }
             Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: qsTr("应用后会重新校验，仍可导入的记录会保留勾选。"); color: Theme.textMuted; font.pixelSize: Theme.fs(11); wrapMode: Text.WordWrap }

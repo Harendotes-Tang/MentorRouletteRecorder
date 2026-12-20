@@ -11,7 +11,22 @@ Rectangle {
     /// Centre of the bar and its top edge, in the parent's coordinates.
     property real barCenter: 0
     property real barTop: 0
-    property bool shown: false
+    required property var buckets
+    required property int hoveredIndex
+    required property int focusIndex
+    // Empty columns have no hover target. A keyboard user must still be able to
+    // read a day with zero runs. Leaving a bar can switch directly to that day
+    // without changing shown, so follow the index itself and freeze it only on exit.
+    readonly property int activeIndex: hoveredIndex >= 0 ? hoveredIndex : focusIndex
+    readonly property bool shown: activeIndex >= 0 && activeIndex < buckets.length
+                                  && (hoveredIndex < 0 || Number(buckets[activeIndex].count) > 0)
+    property int index: 0
+    Binding on index {
+        when: tip.shown
+        value: tip.activeIndex
+        restoreMode: Binding.RestoreNone
+    }
+    readonly property var bucket: buckets[index] || ({})
     readonly property int gap: 6
 
     // Kept inside the chart: slid back from either end, and laid over the top of

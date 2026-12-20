@@ -5876,8 +5876,8 @@ SHA256：%3</translation>
         <translation>日期範圍</translation>
     </message>
     <message>
-        <source>年/月/日</source>
-        <translation>年/月/日</translation>
+        <source>年-月-日</source>
+        <translation>年-月-日</translation>
     </message>
     <message>
         <source>开始</source>
@@ -5892,16 +5892,16 @@ SHA256：%3</translation>
         <translation>開始日期</translation>
     </message>
     <message>
-        <source>开始 · 年/月/日</source>
-        <translation>開始 · 年/月/日</translation>
+        <source>开始 · 年-月-日</source>
+        <translation>開始 · 年-月-日</translation>
     </message>
     <message>
         <source>结束日期</source>
         <translation>結束日期</translation>
     </message>
     <message>
-        <source>结束 · 年/月/日</source>
-        <translation>結束 · 年/月/日</translation>
+        <source>结束 · 年-月-日</source>
+        <translation>結束 · 年-月-日</translation>
     </message>
     <message>
         <source>日期加载失败，请重试</source>
@@ -7416,6 +7416,10 @@ SHA256：%3</translation>
     <message>
         <source>搜索职业或缩写</source>
         <translation>搜尋職業或縮寫</translation>
+    </message>
+    <message>
+        <source>取消全选「%1」</source>
+        <translation>取消全選「%1」</translation>
     </message>
     <message>
         <source>全选「%1」</source>
@@ -10420,14 +10424,6 @@ SHA256：%3</translation>
         <translation>把這一頁的記錄儲存成一張 PNG 圖片；已展開的心得會完整顯示。</translation>
     </message>
     <message>
-        <source>上一页</source>
-        <translation>上一頁</translation>
-    </message>
-    <message>
-        <source>下一页</source>
-        <translation>下一頁</translation>
-    </message>
-    <message>
         <source>完成</source>
         <translation>完成</translation>
     </message>
@@ -13079,14 +13075,6 @@ SHA256：%3</translation>
         <translation>重試</translation>
     </message>
     <message>
-        <source>上一页</source>
-        <translation>上一頁</translation>
-    </message>
-    <message>
-        <source>下一页</source>
-        <translation>下一頁</translation>
-    </message>
-    <message>
         <source>每页 10 条</source>
         <translation>每頁 10 則</translation>
     </message>
@@ -13697,6 +13685,17 @@ SHA256：%3</translation>
     <message>
         <source>修改记录只增不改；撤销也会作为一次新的修改记下来。</source>
         <translation>修改記錄只增不改；復原也會作為一次新的修改記錄下來。</translation>
+    </message>
+</context>
+<context>
+    <name>RunPager</name>
+    <message>
+        <source>上一页</source>
+        <translation>上一頁</translation>
+    </message>
+    <message>
+        <source>下一页</source>
+        <translation>下一頁</translation>
     </message>
 </context>
 <context>
@@ -18555,6 +18554,40 @@ SHA256：%3</translation>
     <message>
         <source>安装程序没有启动，可能是未通过 Windows 的安装确认。本软件继续运行，可再点「立即安装」，或点「在浏览器中下载」。</source>
         <translation>安裝程式沒有啟動，可能是未通過 Windows 的安裝確認。本軟體會繼續執行，可再點「立即安裝」，或點「在瀏覽器中下載」。</translation>
+    </message>
+</context>
+<context>
+    <name>CaptureAdapterModel</name>
+    <message>
+        <source>未命名适配器</source>
+        <translation>未命名網路介面</translation>
+    </message>
+    <message>
+        <source>%1 · 推荐</source>
+        <translation>%1 · 推薦</translation>
+    </message>
+    <message>
+        <source>%1 · %2 · 推荐</source>
+        <translation>%1 · %2 · 推薦</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>已选网卡不可用</source>
+        <translation>已選網卡無法使用</translation>
+    </message>
+    <message>
+        <source>自动选择</source>
+        <translation>自動選擇</translation>
+    </message>
+</context>
+<context>
+    <name>EvidenceOperationError</name>
+    <message>
+        <source>采证操作失败：</source>
+        <translation>採證操作失敗：</translation>
     </message>
 </context>
 </TS>

@@ -47,6 +47,7 @@
 #include <QJsonValue>
 #include <QQmlComponent>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QQuickStyle>
 #include <QPointer>
 #include <QRegularExpression>
@@ -741,36 +742,41 @@ private Q_SLOTS:
         PageScene quiet;
         QVERIFY(quiet.open(QStringLiteral("SettingsGeneralTab"), false));
         QTRY_VERIFY(quiet.app->update()->available());
-        auto *button = quiet.item(QStringLiteral("checkUpdateNowButton"));
-        QVERIFY(button);
-        QTRY_VERIFY(button->isVisible());
-        QCOMPARE(button->property("text").toString(), QString::fromUtf8("检查更新"));
-        QTRY_VERIFY(button->property("enabled").toBool());
-
-        // One press asks the deterministic backend, which answers CHECKED with
-        // the very `update` object its status carries.
-        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
-        QTRY_VERIFY(!quiet.app->toastMessage().isEmpty());
-        QCOMPARE(quiet.app->toastMessage(),
-                 QString::fromUtf8("已是最新版本（%1）。")
-                     .arg(quiet.app->update()->currentVersion()));
-        // The check never opens a browser.
+        const QString action = QStringLiteral("checkUpdateNowButton");
+        QTRY_VERIFY(quiet.shows(action));
+        QCOMPARE(quiet.textOf(action), QString::fromUtf8("检查更新"));
+        QTRY_VERIFY(quiet.item(action)->isEnabled());
+        QVERIFY(quiet.press(action));
+        QTRY_COMPARE(quiet.app->toastMessage(), QString::fromUtf8("已是最新版本（%1）。")
+                                                .arg(quiet.app->update()->currentVersion()));
         QVERIFY(quiet.opened.isEmpty());
-
         QVERIFY(!quiet.shows(QStringLiteral("updateReleaseNotesButton")));
 
-        // With something to download, the same place becomes the download button:
-        // 下载安装包 asks the Collector for the installer (the browser stays out of
-        // it; tst_updateinstall follows the download). 查看更新说明 beside it opens
-        // the page.
+        // Change the mock's verdict only after the page has loaded. A rapid reply
+        // must not leave the previous check's 600 ms click guard over the download.
         PageScene raised;
-        QVERIFY(raised.open(QStringLiteral("SettingsGeneralTab"), true));
+        QVERIFY(raised.open(QStringLiteral("SettingsGeneralTab"), false));
+        QTRY_VERIFY(raised.app->update()->canCheck());
+        auto *window = raised.page->window();
+        QVERIFY(window);
+        window->setHeight(qMax(900, qRound(raised.page->implicitHeight()) + 64));
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        const auto click = [window](QQuickItem *item) {
+            item->parentItem()->ensurePolished();
+            const QPoint point = item->mapToScene(item->boundingRect().center()).toPoint();
+            QVERIFY(QRect(QPoint(), window->size()).contains(point));
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point);
+        };
+        auto *check = raised.item(action);
+        QVERIFY(check && check->isEnabled());
+        raised.backend->setUpdateAvailable(true);
+        click(check);
         QTRY_VERIFY(raised.app->update()->updateAvailable());
-        auto *download = raised.item(QStringLiteral("checkUpdateNowButton"));
-        QVERIFY(download);
-        QTRY_COMPARE(download->property("text").toString(),
-                     QString::fromUtf8("下载安装包"));
-        QVERIFY(QMetaObject::invokeMethod(download, "clicked"));
+        QTRY_COMPARE(raised.textOf(action), QString::fromUtf8("下载安装包"));
+        auto *download = raised.item(action);
+        QVERIFY(download && download != check);
+        QTRY_VERIFY(download->width() > 0 && download->isVisible());
+        click(download);
         QTRY_COMPARE(raised.backend->startUpdateDownloadCount(), 1);
         QVERIFY(raised.opened.isEmpty());
         QTRY_VERIFY(raised.shows(QStringLiteral("updateReleaseNotesButton")));
@@ -778,7 +784,6 @@ private Q_SLOTS:
         QCOMPARE(notes->property("text").toString(), QString::fromUtf8("查看更新说明"));
         QVERIFY(QMetaObject::invokeMethod(notes, "clicked"));
         QTRY_COMPARE(raised.opened, QStringList{QLatin1String(kMockReleaseUrl)});
-        // And the 最近检查 line is there as soon as the Collector named a time.
         QVERIFY(raised.shows(QStringLiteral("updateCheckStatusText")));
     }
 
@@ -821,12 +826,10 @@ private Q_SLOTS:
         QTRY_VERIFY(raised.shows(QStringLiteral("aboutDownloadInstallerButton")));
         QVERIFY(raised.shows(QStringLiteral("aboutOpenReleasePageButton")));
         QVERIFY(!raised.shows(QStringLiteral("aboutCheckUpdateButton")));
-        auto *download = raised.item(QStringLiteral("aboutDownloadInstallerButton"));
-        auto *notes = raised.item(QStringLiteral("aboutOpenReleasePageButton"));
-        QCOMPARE(download->property("text").toString(), QString::fromUtf8("下载安装包"));
-        QCOMPARE(notes->property("text").toString(), QString::fromUtf8("查看更新说明"));
-        QVERIFY(QMetaObject::invokeMethod(download, "clicked"));
-        QVERIFY(QMetaObject::invokeMethod(notes, "clicked"));
+        QCOMPARE(raised.textOf(QStringLiteral("aboutDownloadInstallerButton")), QString::fromUtf8("下载安装包"));
+        QCOMPARE(raised.textOf(QStringLiteral("aboutOpenReleasePageButton")), QString::fromUtf8("查看更新说明"));
+        QVERIFY(raised.press(QStringLiteral("aboutDownloadInstallerButton")));
+        QVERIFY(raised.press(QStringLiteral("aboutOpenReleasePageButton")));
         QTRY_COMPARE(raised.backend->startUpdateDownloadCount(), 1);
         QTRY_COMPARE(raised.opened, QStringList{QLatin1String(kMockReleaseUrl)});
     }

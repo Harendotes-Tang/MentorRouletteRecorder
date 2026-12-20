@@ -166,17 +166,7 @@ EvidenceStep {
         wrapMode: Text.Wrap
     }
     // A refused stop, said where it was pressed (review I4-1).
-    Text {
-        objectName: "evidenceSaveError"
-        Layout.fillWidth: true
-        visible: Runtime.app.validationError.length > 0
-        textFormat: Text.PlainText
-        text: qsTr("采证操作失败：") + Runtime.app.validationError
-        color: Theme.red
-        font.pixelSize: Theme.fs(12)
-        font.weight: Font.DemiBold
-        wrapMode: Text.Wrap
-    }
+    EvidenceOperationError { objectName: "evidenceSaveError" }
 
     // The Collector's trace, folded to %USERPROFILE% exactly as it logs it
     // (docs/privacy-boundary.md §5); the maintainer's view adds the checksum.

@@ -145,6 +145,21 @@ void HistoryPageTests::historyPagerStaysInsideTheWindow()
                                     .arg(height).arg(reserved).arg(bottom).arg(page->height())));
         }
     }
+    auto *action = mrtest::findShownVisualItem(window->contentItem(), QStringLiteral("historyOpen_pager-1-0"));
+    QVERIFY(action);
+    action->forceActiveFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(action->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Enter);
+    QTRY_VERIFY(window->activeFocusItem() && window->activeFocusItem()->objectName() == QStringLiteral("detailTab_info"));
+    QCOMPARE(fixture.controller.selectedRun().value(QStringLiteral("run_id")).toString(), QStringLiteral("pager-1-0"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!fixture.controller.hasSelection());
+    QTRY_VERIFY(action->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(fixture.controller.hasSelection());
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(40, 40));
+    QTRY_VERIFY(!fixture.controller.hasSelection());
+    QTRY_VERIFY(action->hasActiveFocus());
 }
 
 // 审查 OD-3 / OK-4：查询失败时清空的列表不是「没有符合筛选条件的记录」，页头也
@@ -259,21 +274,43 @@ void HistoryPageTests::historyDeletedMenuUsesExclusiveFilter()
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
     auto *window = qobject_cast<QQuickWindow *>(fixture.root.get());
     QVERIFY(window);
-    auto *deleted = fixture.root->findChild<QQuickItem *>(QStringLiteral("historyDeletedFilter"));
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
     auto *mark = fixture.root->findChild<QQuickItem *>(QStringLiteral("historyMarkFilter"));
-    QVERIFY(deleted && mark);
+    QVERIFY(mark);
+    mark->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(window, Qt::Key_Space);
+    QObject *popup = mark->property("menu").value<QObject *>();
+    QVERIFY(popup);
+    QTRY_VERIFY(popup->property("opened").toBool());
+    const auto option = [window](const char *name) {
+        return mrtest::findShownVisualItem(window->contentItem(), QString::fromLatin1(name));
+    };
+    auto *deleted = option("historyDeletedFilter");
+    auto *corrected = option("historyCorrectedFilter");
+    QVERIFY(deleted && corrected);
     QCOMPARE(deleted->property("text").toString(), QString::fromUtf8("已删除"));
-    deleted->setProperty("checked", true);
-    QVERIFY(QMetaObject::invokeMethod(fixture.history(), "applyFilter"));
-    QVERIFY(fixture.controller.historyFilter().value(QStringLiteral("deleted_only")).toBool());
+    deleted->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(window, Qt::Key_Space);
+    QTRY_VERIFY(fixture.controller.historyFilter().value(QStringLiteral("deleted_only")).toBool());
     QVERIFY(!fixture.controller.historyFilter().contains(QStringLiteral("include_deleted")));
+    QVERIFY(deleted->hasActiveFocus());
+    corrected->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(window, Qt::Key_Space);
+    QTRY_VERIFY(fixture.controller.historyFilter().value(QStringLiteral("corrected_only")).toBool());
+    QVERIFY(fixture.controller.historyFilter().value(QStringLiteral("deleted_only")).toBool());
+    QVERIFY(corrected->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!popup->property("visible").toBool());
+    QTRY_VERIFY(mark->hasActiveFocus());
     fixture.controller.setHistoryFilter({{QStringLiteral("deleted_only"), true}, {QStringLiteral("text"), QStringLiteral("fixture")}});
-    QTRY_VERIFY(deleted->property("checked").toBool());
     QVERIFY(QMetaObject::invokeMethod(fixture.history(), "applyFilter"));
     QCOMPARE(fixture.controller.historyFilter().value(QStringLiteral("text")).toString(), QStringLiteral("fixture"));
-    QObject *popup = mark->property("popup").value<QObject *>();
-    QVERIFY(popup && QMetaObject::invokeMethod(popup, "open"));
-    QTRY_VERIFY(deleted->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(popup, "open"));
+    QTRY_VERIFY(popup->property("opened").toBool());
+    QVERIFY(deleted->isVisible() && deleted->property("checked").toBool());
+    QVERIFY(!corrected->property("checked").toBool());
     const QString evidence = qEnvironmentVariable("MR_HISTORY_REVIEW_EVIDENCE_DIR");
     if (!evidence.isEmpty()) {
         QVERIFY(QDir().mkpath(evidence));
@@ -282,6 +319,8 @@ void HistoryPageTests::historyDeletedMenuUsesExclusiveFilter()
     }
     QVERIFY(QMetaObject::invokeMethod(fixture.history(), "resetFilter"));
     QVERIFY(!deleted->property("checked").toBool());
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(2, 2));
+    QTRY_VERIFY(!popup->property("visible").toBool());
     QVERIFY(!fixture.controller.historyFilter().contains(QStringLiteral("deleted_only")));
 }
 

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import MentorRecorder 1.0
 
@@ -66,29 +65,12 @@ ColumnLayout {
         font.pixelSize: Theme.fs(11)
         Accessible.role: Accessible.AlertMessage
     }
-    Button {
-        id: retry
+    AppButton {
         objectName: "floatingAttemptsRetry"
         visible: root.controller.attemptsError.length > 0
-        text: qsTr("重试")
-        focusPolicy: Qt.TabFocus
+        compact: true
         implicitHeight: 28
-        leftPadding: 10
-        rightPadding: 10
+        text: qsTr("重试")
         onClicked: root.controller.refreshAttempts()
-        background: Rectangle {
-            radius: Theme.radiusS
-            color: retry.hovered || retry.down ? Theme.fillStrong : Theme.fill
-            border.width: retry.activeFocus ? 2 : 1
-            border.color: retry.activeFocus ? (Theme.eorzea ? Theme.gold2 : Theme.accent) : Theme.border
-        }
-        contentItem: Text {
-            textFormat: Text.PlainText
-            text: retry.text
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            font.pixelSize: Theme.fs(11)
-            color: Theme.textPrimary
-        }
     }
 }

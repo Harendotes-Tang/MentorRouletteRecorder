@@ -242,6 +242,50 @@ private Q_SLOTS:
         QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
     }
 
+    void keyboardOpensTheSameHistoryAsTheStatisticsRow_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<int>("key");
+        QTest::newRow("ranking") << QStringLiteral("dungeonAttemptRow0") << int(Qt::Key_Return);
+        QTest::newRow("detail") << QStringLiteral("dungeonTableRow0") << int(Qt::Key_Enter);
+        QTest::newRow("job") << QStringLiteral("jobsTableRow0") << int(Qt::Key_Space);
+    }
+
+    void keyboardOpensTheSameHistoryAsTheStatisticsRow()
+    {
+        QFETCH(QString, name);
+        QFETCH(int, key);
+        Scene scene;
+        const bool job = name.startsWith(QStringLiteral("jobs"));
+        auto row = duty(15, QStringLiteral("四人迷宫"), 3);
+        row.insert("region", "TC");
+        scene.backend.rows = {row};
+        scene.backend.jobRows = {QJsonObject{{"job_id", 19}, {"job_name", QStringLiteral("骑士")},
+                                            {"attempt_count", 3}, {"completed_count", 3}}};
+        QVERIFY2(scene.create(QStringLiteral("light"), QStringLiteral("classic"), 720, false,
+                              job ? QStringLiteral("JobsPage") : QStringLiteral("DungeonsPage")), qPrintable(scene.errors));
+        auto *window = scene.window();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        QTRY_VERIFY(scene.item(name) && scene.item(name)->width() > 0);
+        auto *target = scene.item(name);
+        auto *previous = target->nextItemInFocusChain(false);
+        QVERIFY(previous && previous != target);
+        previous->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(target->hasActiveFocus());
+        QTRY_VERIFY(target->mapToScene(QPointF(0, target->height())).y() <= window->height());
+        QSignalSpy clicked(target, SIGNAL(clicked()));
+        QTest::keyClick(window, static_cast<Qt::Key>(key));
+        QCOMPARE(clicked.count(), 1);
+        const auto filter = scene.controller.historyFilter();
+        const auto ids = filter.value(job ? QStringLiteral("job_id") : QStringLiteral("content_id")).toList();
+        QCOMPARE(ids, QVariantList{job ? 19 : 15});
+        if (!job)
+            QCOMPARE(filter.value(QStringLiteral("region")).toString(), QStringLiteral("TC"));
+    }
+
     void zeroUnknownDutyIsHiddenWithoutChangingStatistics()
     {
         Scene scene;

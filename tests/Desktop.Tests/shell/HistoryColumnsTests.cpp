@@ -793,6 +793,11 @@ private Q_SLOTS:
         QVERIFY(thirdCheck && centreOf(thirdCheck).y() > fixture.window->height());
         second->forceActiveFocus(Qt::TabFocusReason);
         QTest::keyClick(fixture.window, Qt::Key_Tab);
+        auto *thirdRow = fixture.item(QStringLiteral("historyOpen_") + emptyId);
+        QVERIFY(thirdRow);
+        QTRY_VERIFY(thirdRow->hasActiveFocus());
+        QTRY_VERIFY(centreOf(thirdRow).y() < fixture.window->height());
+        QTest::keyClick(fixture.window, Qt::Key_Tab);
         QTRY_VERIFY(thirdCheck->hasActiveFocus());
         QTRY_VERIFY(centreOf(thirdCheck).y() < fixture.window->height());
         scroll->setProperty("contentY", 0);

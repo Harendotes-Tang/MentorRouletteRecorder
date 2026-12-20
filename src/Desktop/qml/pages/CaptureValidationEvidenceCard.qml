@@ -14,45 +14,12 @@ Card {
 
     readonly property var validation: Runtime.app.validationStatus
 
-    // The chosen adapter is still listed. StartCaptureValidation sends the chosen id whatever
-    // the list says and the round then waits for it (WAITING_ADAPTER), so one that is gone is
-    // named as such, never shown as 自动选择 - as the player's 采证 page does (EvidenceSession,
-    // review I4-2; review 2026-12-14, #36).
-    readonly property bool adapterAvailable: {
-        const id = Runtime.app.captureAdapterId
-        if (!id)
-            return true
-        for (let index = 0; index < Runtime.app.captureAdapters.length; ++index) {
-            if (Runtime.app.captureAdapters[index].adapter_id === id)
-                return true
-        }
-        return false
+    readonly property CaptureAdapterModel adapterModel: CaptureAdapterModel {
+        technical: true
+        automaticLabel: qsTr("自动选择（唯一推荐网卡）")
     }
-    readonly property var adapterChoices: {
-        const choices = [{ adapter_id: "", label: qsTr("自动选择（唯一推荐网卡）") }]
-        for (let index = 0; index < Runtime.app.captureAdapters.length; ++index) {
-            const row = Runtime.app.captureAdapters[index]
-            const name = row.friendly_name || row.description || qsTr("未命名适配器")
-            choices.push({
-                adapter_id: row.adapter_id,
-                label: (row.recommended ? qsTr("%1 · %2 · 推荐") : qsTr("%1 · %2")).arg(name, row.adapter_id)
-            })
-        }
-        if (!card.adapterAvailable)
-            choices.push({
-                adapter_id: Runtime.app.captureAdapterId,
-                label: qsTr("%1 · %2").arg(qsTranslate("EvidenceSession", "已选网卡不可用"), Runtime.app.captureAdapterId)
-            })
-        return choices
-    }
-
-    function adapterIndex(adapterId) {
-        for (let index = 0; index < card.adapterChoices.length; ++index) {
-            if (card.adapterChoices[index].adapter_id === adapterId)
-                return index
-        }
-        return 0
-    }
+    readonly property var adapterChoices: card.adapterModel.choices
+    readonly property bool lockFields: Runtime.app.validationActive || Runtime.app.capturing || Runtime.app.captureCommandBusy
 
     function validationCounter(key) {
         const value = card.validation[key]
@@ -134,14 +101,9 @@ Card {
         wrapMode: Text.WordWrap
     }
 
-    Text {
-        Layout.fillWidth: true
-        visible: Runtime.app.validationError.length > 0
-        text: qsTr("验证操作失败：") + Runtime.app.validationError
-        textFormat: Text.PlainText
-        color: Theme.red
-        font.pixelSize: Theme.fs(12)
-        font.bold: true
+    EvidenceOperationError {
+        prefix: qsTr("验证操作失败：")
+        font.weight: Font.Bold
         wrapMode: Text.WordWrap
     }
 
@@ -161,31 +123,12 @@ Card {
         spacing: 10
 
         FieldLabel { text: qsTr("网络适配器") }
-        StyledComboBox {
-            id: validationAdapter
+        CaptureAdapterSelector {
             objectName: "validationAdapterControl"
             Layout.fillWidth: true
             Layout.maximumWidth: 620
-            model: card.adapterChoices
-            textRole: "label"
-            valueRole: "adapter_id"
-            // Qt Quick Controls writes currentIndex before it emits activated,
-            // which permanently destroys an inline binding; a rescan that
-            // reorders the list would then leave the box naming one adapter
-            // while StartCaptureValidation is sent for another. Delayed, so a
-            // change of the rows themselves (a vanished adapter gets one) cannot
-            // reset the box after the index was written (EvidenceSetupStep).
-            Binding {
-                target: validationAdapter
-                property: "currentIndex"
-                value: card.adapterIndex(Runtime.app.captureAdapterId)
-                restoreMode: Binding.RestoreNone
-                delayed: true
-            }
-            enabled: !Runtime.app.validationActive && !Runtime.app.capturing && !Runtime.app.captureCommandBusy
-            onActivated: function(index) {
-                Runtime.app.captureAdapterId = card.adapterChoices[index].adapter_id
-            }
+            adapterModel: card.adapterModel
+            enabled: !card.lockFields
             Accessible.name: qsTr("验证取证网络适配器")
             Accessible.description: qsTr("选择会把不透明 adapter_id 原样发给采集器；等待或取证中不可修改。")
         }
@@ -195,7 +138,7 @@ Card {
             id: regionOverride
             objectName: "validationRegionSettingControl"
             Layout.preferredWidth: 150
-            interactionAllowed: !Runtime.app.validationActive && !Runtime.app.capturing && !Runtime.app.captureCommandBusy
+            interactionAllowed: !card.lockFields
         }
     }
 
@@ -203,7 +146,7 @@ Card {
     Text {
         objectName: "validationAdapterUnavailable"
         Layout.fillWidth: true
-        visible: !card.adapterAvailable
+        visible: !card.adapterModel.available
         textFormat: Text.PlainText
         text: qsTranslate("EvidenceSetupStep", "之前选择的网卡现在不可用。请改选「自动选择」或其他网卡后再开始。")
         color: Theme.orangeText

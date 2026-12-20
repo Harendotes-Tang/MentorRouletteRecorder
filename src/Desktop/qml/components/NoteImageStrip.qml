@@ -187,7 +187,7 @@ ColumnLayout {
     // ------------------------------------------------------------ 查看 --
     // Full-size view. Click anywhere, or Esc, to close.
     QtObject {
-        readonly property Popup imageViewer: Popup {
+        readonly property MotionDialog imageViewer: MotionDialog {
             id: viewer
 
             objectName: "noteImageViewer"
@@ -220,9 +220,6 @@ ColumnLayout {
                           : Math.min(strip.screenRect.height - 96, 820)
             Overlay.modal: Rectangle { color: Theme.modalScrim(viewer.palette.shadow) }
             background: DialogFrame { opaque: true }
-            // UI Moments card 08: the kit's own growth from 0.95 and shrinking exit.
-            enter: MotionDialogEnter { animated: Theme.motion }
-            exit: MotionDialogExit { animated: Theme.motion }
 
             contentItem: ColumnLayout {
                 spacing: 8

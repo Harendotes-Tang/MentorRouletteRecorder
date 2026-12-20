@@ -36,6 +36,9 @@ private Q_SLOTS:
     void dashboardOpensTheCommunityLibrary();
     void communityBlankStatesAreCentred();
     void communityLateRepliesKeepThePlayersPlace();
+    void failedFavouriteReloadLeavesFocusOnTheRow();
+    void favouriteReplyRespectsFocusMovedToSearch_data();
+    void favouriteReplyRespectsFocusMovedToSearch();
     void communityAuthorizationIgnoresSupersededReplies();
     void withdrawalRequiresOnePublishingAccount();
     void communityDirectorySetsTheRangeAndGroupsTheList();
@@ -203,6 +206,67 @@ void DutyCommunityTests::communityBlankStatesAreCentred()
     const auto body = QString::fromUtf8("共享库尚未部署。");
     QTRY_VERIFY2(offCentre(blank, body) < 1.5, qPrintable(QString::number(offCentre(blank, body))));
     QVERIFY2(offCentre(blank, heading) < 1.5, qPrintable(QString::number(offCentre(blank, heading))));
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
+void DutyCommunityTests::failedFavouriteReloadLeavesFocusOnTheRow()
+{
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    QVERIFY(activateMainWindow(scene));
+    scene.backend.heldCommunityAction = QStringLiteral("list");
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityRowStarButton"), true));
+    auto *star = scene.item(QStringLiteral("dutyCommunityRowStarButton"), true);
+    star->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(scene.mainWindow(), Qt::Key_Space);
+    QTRY_VERIFY(scene.backend.heldCommunityReply);
+    QVERIFY(dialog->property("favoriteBusy").toBool());
+    auto *row = scene.item(QStringLiteral("dutyCommunityRow"), true);
+    QVERIFY(row);
+    row->forceActiveFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(row->hasActiveFocus());
+    scene.backend.heldCommunityReply->fail("ERR_DB_BUSY", "busy");
+    QTRY_VERIFY(!dialog->property("favoriteBusy").toBool());
+    QTest::qWait(80);
+    QVERIFY(row->hasActiveFocus());
+}
+
+void DutyCommunityTests::favouriteReplyRespectsFocusMovedToSearch_data()
+{
+    QTest::addColumn<QString>("reply");
+    QTest::addColumn<bool>("typedBeforeReply");
+    QTest::newRow("conflict") << QStringLiteral("local_conflict") << false;
+    QTest::newRow("saved") << QStringLiteral("saved") << false;
+    QTest::newRow("search-in-progress") << QStringLiteral("saved") << true;
+}
+
+void DutyCommunityTests::favouriteReplyRespectsFocusMovedToSearch()
+{
+    QFETCH(QString, reply);
+    QFETCH(bool, typedBeforeReply);
+    Scene scene;
+    QObject *dialog = openCommunityDialog(scene);
+    QVERIFY2(dialog, qPrintable(scene.errors));
+    QVERIFY(activateMainWindow(scene));
+    scene.backend.heldCommunityAction = QStringLiteral("save");
+    QTRY_VERIFY(scene.item(QStringLiteral("dutyCommunityRowStarButton"), true));
+    auto *star = scene.item(QStringLiteral("dutyCommunityRowStarButton"), true);
+    star->forceActiveFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(star->hasActiveFocus());
+    QTest::keyClick(scene.mainWindow(), Qt::Key_Space);
+    QTRY_VERIFY(scene.backend.heldCommunityReply);
+    auto *search = scene.item(QStringLiteral("dutyCommunitySearch"), true);
+    QVERIFY(search);
+    search->forceActiveFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(search->hasActiveFocus());
+    if (typedBeforeReply) QTest::keyClick(scene.mainWindow(), Qt::Key_B);
+    scene.backend.heldCommunityReply->succeed({{QStringLiteral("status"), reply}});
+    QTRY_VERIFY(!dialog->property("favoriteBusy").toBool());
+    QTest::qWait(80); // allow the deferred restore after the list has been rebuilt
+    QVERIFY(search->hasActiveFocus());
+    QTest::keyClick(scene.mainWindow(), Qt::Key_A);
+    QCOMPARE(search->property("text").toString(), typedBeforeReply ? QStringLiteral("ba") : QStringLiteral("a"));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 

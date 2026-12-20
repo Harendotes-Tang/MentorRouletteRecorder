@@ -45,7 +45,7 @@ MotionDialog {
     }
 
     function submit() {
-        if (!dialog.shared)
+        if (!dialog.shared || dialog.busy)
             return
         dialog.messageText = ""
         dialog.submittedGeneration = dialog.openGeneration
@@ -94,6 +94,7 @@ MotionDialog {
 
         StyledTextArea {
             id: codeField
+            readOnly: dialog.busy
             objectName: "sharedImportCodeField"
             Layout.fillWidth: true
             Layout.preferredHeight: 110

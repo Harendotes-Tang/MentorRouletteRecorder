@@ -180,7 +180,7 @@ Window {
         objectName: "floatingFullContent"
         opacity: Math.max(0, 1 - floating.formBlend * 2)
         visible: !floating.mini || floating.transitioning
-        enabled: !floating.mini
+        enabled: !floating.mini && !floating.locked
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -376,7 +376,7 @@ Window {
         reminderStage: fullContent.dutyNotesRunKey + "/" + (fullContent.notesModule?.currentPhase?.key ?? "")
         objectName: "floatingMiniContent"
         visible: floating.mini || floating.transitioning
-        enabled: floating.mini
+        enabled: floating.mini && !floating.locked
         opacity: Math.max(0, floating.formBlend * 2 - 1)
         movingEnabled: !floating.transitioning
         secondaryActionsEnabled: !floating.transitioning

@@ -46,32 +46,29 @@ ColumnLayout {
         return null
     }
 
-    // Toggling a group, a similar group or a star rebuilds every row (the model is a new array),
-    // which destroys the focused control. The one that had the focus gets it back on its
-    // re-created row: { key: lineKey, part: "head" | "similar" | "star", reason }. A group or
-    // similar toggle rebuilds in the same turn, a star when the Collector answers (\a awaitAnswer:
-    // onFavoriteBusyChanged); the target is used up then, rebuilt or not, so no later rebuild (a
-    // search, a filter) pulls the focus back to it. A mouse click gets it back without the
-    // keyboard's focus ring.
+    // Rebuilding the delegates destroys the focused control. Only the same
+    // operation can restore it. A star waits for an asynchronous response.
     property var refocus: null
-    function keepFocus(key, part, control, awaitAnswer) {
+    property string pendingStarKey: ""
+    function keepFocus(key, part, control) {
         refocus = control.activeFocus
             ? { key: key, part: part, reason: control.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason } : null
-        if (refocus && !awaitAnswer) Qt.callLater(pane.restoreFocus)
+        if (refocus) Qt.callLater(pane.restoreFocus)
     }
     function restoreFocus() {
         const wanted = refocus
-        refocus = null
         const line = wanted ? pane.lineFor(wanted.key) : null
-        if (!line) return
-        const control = wanted.part === "head" ? line.headItem : wanted.part === "star" ? line.starItem : line.similarItem
-        if (control && control.visible) control.forceActiveFocus(wanted.reason)
+        if (line && (wanted.part !== "star" || listing.activeFocus)) {
+            const control = wanted.part === "head" ? line.headItem : wanted.part === "star" ? line.starItem : line.similarItem
+            if (control && control.visible) control.forceActiveFocus(wanted.reason)
+        }
+        refocus = null
     }
     Connections {
         target: pane.store
         function onFavoriteBusyChanged() {
-            // The answer came: the list was read again with it, or the change was refused.
-            if (!pane.store.favoriteBusy && pane.refocus) Qt.callLater(pane.restoreFocus)
+            // If the list read failed, no delegate was replaced and focus needs no repair.
+            if (!pane.store.favoriteBusy) pane.pendingStarKey = ""
             if (pane.store.favoriteBusy || !pane.starAsked) return
             const id = pane.starAsked
             pane.starAsked = ""
@@ -87,11 +84,11 @@ ColumnLayout {
         return lines.find(line => line.trim().length > 0) || ""
     }
     /// The second line of a row: where it belongs, who wrote it and how it starts, or the line
-    /// the search hit. StyledText; every piece is escaped.
-    function subline(entry) {
+    /// the search hit. Keep plain pieces for tooltips and highlight only for display.
+    function sublineParts(entry) {
         const row = entry.row, item = row.content, term = store.term, parts = []
         const reminder = item.type === "reminder"
-        const add = text => { if (text) parts.push(Scope.highlight(text, term, hitColor)) }
+        const add = text => { if (text) parts.push(text) }
         if (entry.showDuty) add(store.dutyLabel(item))
         if (entry.showStage) add(store.stageLabel(item))
         add(store.jobsLabel(item.role))
@@ -101,7 +98,7 @@ ColumnLayout {
         const hit = term && !headline(item).toLowerCase().includes(term) ? Scope.snippet(item.body, term) : ""
         if (hit) add(hit)
         else if (!entry.showDuty && !reminder) add(store.firstLine(item.body))
-        return parts.join(" · ")
+        return parts
     }
 
     RowLayout {
@@ -269,6 +266,13 @@ ColumnLayout {
                 shownKey = view
                 shownOrderless = orderless
                 shownSort = sort
+                // The player may already have left the star for a search,
+                // another row, or an editor before the save completed.
+                if (pane.pendingStarKey) {
+                    const star = pane.lineFor(pane.pendingStarKey)?.starItem
+                    if (star?.activeFocus) pane.keepFocus(pane.pendingStarKey, "star", star)
+                    else pane.pendingStarKey = ""
+                }
                 model = pane.store.listEntries
                 if (stay) contentY = originY + Math.max(0, Math.min(y, contentHeight - height + bottomMargin))
                 else positionViewAtBeginning()
@@ -276,7 +280,7 @@ ColumnLayout {
                     forceLayout()
                     slidRows = reorder.play(contentItem.children, contentY)
                 }
-                if (pane.refocus) Qt.callLater(pane.restoreFocus)
+                if (pane.refocus && pane.refocus.part !== "star") Qt.callLater(pane.restoreFocus)
             }
             // How many rows the last change of order set in motion.
             property int slidRows: 0
@@ -380,14 +384,17 @@ ColumnLayout {
                                 spacing: 8
                                 ContentTypeTag { type: card.item.type; iconOnly: pane.store.dense }
                                 Text {
+                                    id: rowTitle
                                     objectName: "dutyCommunityRowTitle"
+                                    readonly property string headline: pane.headline(card.item)
+                                    ElideTip { full: rowTitle.headline }
                                     renderType: Theme.bodyRenderType
                                     Layout.fillWidth: true
                                     textFormat: Text.StyledText
                                     elide: Text.ElideRight
                                     // No status icons on this one line: Qt places a StyledText image
                                     // wrongly once the line is cut with an ellipsis.
-                                    text: Scope.highlight(pane.headline(card.item), pane.store.term, pane.hitColor) // markup: escaped player text + our search highlight (Scope.highlight)
+                                    text: Scope.highlight(headline, pane.store.term, pane.hitColor) // markup: escaped player text + our search highlight (Scope.highlight)
                                     color: Theme.textPrimary
                                     font.pixelSize: Theme.fs(13)
                                     // A reminder's line is its prose, not a name.
@@ -403,12 +410,15 @@ ColumnLayout {
                                 }
                             }
                             Text {
+                                id: rowSub
                                 objectName: "dutyCommunityRowSub"
+                                readonly property var parts: line.isRow ? pane.sublineParts(line.entry) : []
+                                ElideTip { full: rowSub.parts.join(" · ") }
                                 renderType: Theme.bodyRenderType
                                 Layout.fillWidth: true
                                 textFormat: Text.StyledText
                                 elide: Text.ElideRight
-                                text: line.isRow ? pane.subline(line.entry) : "" // markup: every piece escaped by Scope.highlight in subline()
+                                text: parts.map(part => Scope.highlight(part, pane.store.term, pane.hitColor)).join(" · ") // markup: each piece escaped by Scope.highlight
                                 visible: text.length > 0
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fs(12)
@@ -430,41 +440,32 @@ ColumnLayout {
                                 }
                             }
                         }
-                        Button {
+                        AppButton {
                             id: star
                             objectName: "dutyCommunityRowStarButton"
                             visible: !pane.store.remote && !!card.row
-                                     && (card.row.favorite || card.hovered || card.chosen || activeFocus)
+                                     && (card.row.favorite || card.hovered || card.chosen || activeFocus
+                                         || (pane.refocus?.part === "star" && pane.refocus.key === line.lineKey))
                             implicitWidth: pane.store.dense ? 22 : 26
                             implicitHeight: pane.store.dense ? 22 : 26
                             padding: 0
+                            keyboardFocusVisible: visualFocus
                             focusPolicy: Qt.StrongFocus
                             readonly property bool on: !!card.row && card.row.favorite === true
-                            Accessible.name: on ? qsTr("取消收藏") : qsTr("收藏")
-                            AppToolTip { visible: star.hovered; text: star.on ? qsTr("取消收藏") : qsTr("收藏") }
+                            variant: "ghost"
+                            iconName: "star"
+                            iconFilled: on
+                            iconColor: on ? Theme.yellow : Theme.textSecondary
+                            tip: on ? qsTr("取消收藏") : qsTr("收藏")
+                            Accessible.name: tip
                             onClicked: {
                                 // The sparks wait for the answer (pane.starAsked); the row is
                                 // rebuilt when the list answers, so they fly in the pane's own
                                 // layer (rowStarBurst).
                                 if (pane.store.favoriteBusy) return
                                 pane.starAsked = star.on ? "" : card.item.id
-                                pane.keepFocus(line.lineKey, "star", star, true)
+                                pane.pendingStarKey = star.activeFocus ? line.lineKey : ""
                                 pane.store.toggleFavorite(card.row)
-                            }
-                            background: Rectangle {
-                                radius: Theme.radiusXs
-                                color: star.hovered || star.activeFocus ? Theme.fillStrong : "transparent"
-                            }
-                            // Lucide's star: outlined, filled in yellow once collected.
-                            contentItem: Item {
-                                Image {
-                                    objectName: "dutyCommunityRowStar"
-                                    anchors.centerIn: parent
-                                    width: 15
-                                    height: 15
-                                    source: Lucide.source("star", star.on ? Theme.yellow : Theme.textSecondary, star.on)
-                                    sourceSize: Qt.size(30, 30)
-                                }
                             }
                         }
                         // The entry's 👍 on GitHub (store.publicLikes); none before the workflow

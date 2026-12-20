@@ -71,6 +71,7 @@ QVariantMap localRow(QObject *dialog, const QString &id)
 /// The SVG an Image shows from a Lucide.js data: URL.
 QString svgOf(const QQuickItem *image)
 {
+    if (!image) return {};
     const QString source = image->property("source").toUrl().toString();
     return QUrl::fromPercentEncoding(source.mid(source.indexOf(QLatin1Char(',')) + 1).toUtf8());
 }
@@ -475,10 +476,10 @@ void DutyCommunityInteractionTests::favoriteStarIsLucideAndFilledWhenChosen()
     // when the list answers, so they are looked up again each time.
     const auto stars = [&](bool filled) {
         QList<QQuickItem *> found;
-        collectVisible(scene.mainWindow()->contentItem(), QStringLiteral("dutyCommunityRowStar"), found);
+        collectVisible(scene.mainWindow()->contentItem(), QStringLiteral("dutyCommunityRowStarButton"), found);
         int n = 0;
         for (const QQuickItem *star : std::as_const(found)) {
-            const QString svg = svgOf(star);
+            const QString svg = svgOf(star->findChild<QQuickItem *>(QStringLiteral("buttonIcon")));
             n += svg.contains(QStringLiteral("M11.525 2.295")) && svg.contains(QStringLiteral("fill=\"none\"")) != filled;
         }
         return n;

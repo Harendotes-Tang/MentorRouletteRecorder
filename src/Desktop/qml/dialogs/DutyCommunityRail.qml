@@ -135,31 +135,22 @@ Rectangle {
                     contentItem: RowLayout {
                         spacing: 8
                         // A category opens and closes on its caret; its name picks the whole category.
-                        Button {
+                        AppButton {
                             id: caret
                             objectName: "dutyCommunityScopeCaret"
                             visible: line.isGroup
                             Layout.preferredWidth: 24
                             Layout.fillHeight: true
-                            padding: 0
+                            variant: "ghost"
+                            compact: true
+                            iconName: "chevron-right"
+                            iconRotation: line.entry.open ? 90 : 0
+                            keyboardFocusVisible: visualFocus
                             focusPolicy: Qt.StrongFocus
                             Accessible.name: (line.entry.open ? qsTr("收起「%1」") : qsTr("展开「%1」")).arg(line.entry.label || "")
                             onClicked: {
                                 rail.keepFocus(line.entryKey, "caret", caret)
                                 rail.store.toggleRailGroup(line.entry.category, !line.entry.open)
-                            }
-                            background: Item {}
-                            contentItem: Item {
-                                Image {
-                                    anchors.centerIn: parent
-                                    width: 12
-                                    height: 12
-                                    source: Lucide.source("chevron-right",
-                                                          caret.hovered ? Theme.textPrimary : Theme.textSecondary)
-                                    sourceSize: Qt.size(24, 24)
-                                    // No turn animation: a toggle rebuilds the row, so it would never play.
-                                    rotation: line.entry.open ? 90 : 0
-                                }
                             }
                         }
                         Image {

@@ -254,7 +254,7 @@ Rectangle {
         anchors.leftMargin: 4
         anchors.rightMargin: 4
 
-        SelectionCheckBox {
+        RunSelectionBox {
             id: selectPage
             objectName: "selectCurrentHistoryPage"
             x: 0
@@ -262,9 +262,8 @@ Rectangle {
             height: 30
             anchors.verticalCenter: parent.verticalCenter
             checked: Runtime.app.allCurrentHistoryPageChecked
-            // Waits with the rows' own boxes while a batch runs (review 2026-12-14, #32).
-            enabled: !Runtime.app.runs.loading && Runtime.app.runs.loadError.length === 0 && Runtime.app.runs.total > 0
-                     && !Runtime.app.historyBatchRunning
+            runs: Runtime.app.runs
+            busy: Runtime.app.historyBatchRunning
             Accessible.name: qsTr("全选当前页")
             AppToolTip { visible: selectPage.hovered; text: qsTr("全选当前页") }
             onClicked: Runtime.app.setCurrentHistoryPageChecked(checked)

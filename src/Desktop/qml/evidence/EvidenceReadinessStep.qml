@@ -114,17 +114,7 @@ EvidenceStep {
     }
 
     // A refused stop or cancel, said where it was pressed (review I4-1).
-    Text {
-        objectName: "evidenceReadinessError"
-        Layout.fillWidth: true
-        visible: Runtime.app.validationError.length > 0
-        textFormat: Text.PlainText
-        text: qsTr("采证操作失败：") + Runtime.app.validationError
-        color: Theme.red
-        font.pixelSize: Theme.fs(12)
-        font.weight: Font.DemiBold
-        wrapMode: Text.Wrap
-    }
+    EvidenceOperationError { objectName: "evidenceReadinessError" }
 
     // `.ev-read`
     ColumnLayout {
