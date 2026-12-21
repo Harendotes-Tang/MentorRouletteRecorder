@@ -21,7 +21,7 @@
       5.  完整构建与全部测试（.NET 按 TRX 计数，Qt/C++ 走 ctest），报告真实用例数
       5a. 全量 QML/JS 检查（scripts/qml-lint.ps1）：核对源码清单和类型信息，任何警告即失败
       5b. C++ 静态分析（scripts/static-analysis.ps1 -Tool cppcheck）：硬结果或分析不完整即失败，
-          风格类告警只列出；分析器无法运行时同样记为本关失败，后续关卡照常执行
+          风格类告警默认只列出，CI 传 -StrictCppcheck 时也失败。后续关卡照常执行
       6.  监听端口核对：启动一个 Collector，用 Get-NetTCPConnection 与 netstat 确认它不占端口
       7.  `LIVE_CAPTURE_STATUS` 断言：执行 `--capture-doctor --json`，要求
           `VERIFIED_POP_TO_EXIT`、无注入式钩子、monitor_type 为 WinPCap（与 package.ps1 同一组断言）
@@ -65,6 +65,9 @@ param(
     # CI passes 'Category!=Soak': the soak suite asserts a 5000 msg/s throughput floor and a
     # shared GitHub runner has no stable throughput baseline, so that gate stays local.
     [string]$TestFilter,
+
+    # CI rejects every reported cppcheck finding. Packaging retains the local default.
+    [switch]$StrictCppcheck,
 
     # Skip one named gate, for an environment that genuinely cannot run it. A skipped gate
     # is reported inline and named again in the summary, so it never passes silently.
@@ -361,7 +364,7 @@ else {
 
 # This is part of the full local/CI gate, rather than an optional standalone check.
 # Its policy rejects hard errors and incomplete analysis, while reporting style findings.
-Write-Head 'C++ 静态分析 / C++ static analysis'
+Write-Head 'C++ 静态分析 / cppcheck'
 if (-not (Test-Path -LiteralPath $StaticAnalysisScript)) {
     Add-Failure 'cpp-static-analysis' 'Missing mandatory scripts/static-analysis.ps1.'
 }
@@ -374,7 +377,7 @@ else {
     $callerBuildDir = [Environment]::GetEnvironmentVariable('MR_BUILD_DIR')
     try {
         $env:MR_BUILD_DIR = $BuildDir
-        & $StaticAnalysisScript -Tool cppcheck -Jobs ([Math]::Min(2, [Environment]::ProcessorCount))
+        & $StaticAnalysisScript -Tool cppcheck -Strict:$StrictCppcheck -Jobs ([Math]::Min(2, [Environment]::ProcessorCount))
         $staticAnalysisExit = $LASTEXITCODE
     }
     catch {
@@ -385,7 +388,7 @@ else {
         $env:MR_BUILD_DIR = $callerBuildDir
     }
     if ($null -ne $staticAnalysisExit -and $staticAnalysisExit -ne 0) {
-        Add-Failure 'cpp-static-analysis' 'C++ analyzer failed or reported hard findings.'
+        Add-Failure 'cpp-static-analysis' 'cppcheck failed or reported blocking findings.'
     }
 }
 

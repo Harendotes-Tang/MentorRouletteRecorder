@@ -46,12 +46,8 @@ namespace {
 
 using mrtest::Answer;
 using mrtest::ask;
-using mrtest::askWithId;
 using mrtest::autoRun;
 using mrtest::collectorChinese;
-using mrtest::importStatuses;
-using mrtest::previewImport;
-using mrtest::runCount;
 
 Answer saveBaseline(mr::MockBackend &backend, int goal, int baseline, const QString &effectiveAt)
 {

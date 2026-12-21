@@ -19,9 +19,10 @@ pwsh -NoProfile -File scripts/package.ps1 -Configuration Release -Verify
 以及构建目录部署了离线 OCR 时的 OCR 运行验证（未部署时记为跳过，该次运行不评定 `PUBLIC_DISTRIBUTION_READY`）。
 各关卡的顺序与编号见 `scripts/verify.ps1` 的说明。TRX 缺关键计数、整组跳过、逐项与汇总不一致，以及关键 Qt
 集成缺少实际完成日志都按失败处理。测试结果写入独立的 `artifacts/test-results/run-*`。
-cppcheck 缺工具、超时、错误 XML 或硬错误也会失败；风格提示仍按已有政策单列。
+cppcheck 缺工具、超时、错误 XML 或硬错误也会失败。本地默认单列风格提示。
 
-CI 使用同一入口并上传测试、安全和静态分析证据。独立检查器 job 验证安全门禁的正反例。
+CI 向同一入口传入 `-StrictCppcheck`，并在后续步骤运行 clang-tidy 和 Clazy。
+三项检查均要求零告警，分析不完整也会失败。CI 上传测试、安全和静态分析证据。独立检查器 job 验证安全门禁的正反例。
 常规 CI 筛除 Soak；正式完整验收不传 `-SkipGate`、`-TestFilter` 或 `-NoBuild`。
 CI 不生成安装包，也不等于安装或真实抓包验收。
 

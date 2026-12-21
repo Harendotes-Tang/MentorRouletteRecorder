@@ -579,7 +579,7 @@ CTest 项 `MentorRecorderDesktopQtConfFollowsFlavour` 核对构建出的可执�
 | `test.ps1` | 默认完整构建后运行全部 .NET / Qt / QML 测试，并**解析 TRX 报告真实用例数**；`-NoBuild` 复用已有产物 |
 | `verify.ps1` | 环境自检 + 完整依赖安全审计 + 静态边界检查 + 架构依赖门禁 + 协议档案校验 + 内置导入模板与 `generate-import-templates.py --check` 的生成结果一致（见表后说明）+ `tools/` 下全部 Python 自测（含检查器反向自测）+ 全部测试 + 全量 QML/JS 检查（`qml-lint.ps1`）+ C++ cppcheck + 监听端口核对 + `LIVE_CAPTURE_STATUS` 断言 + 注入载荷扫描 + 许可证材料核对 + 构建目录已部署 OCR 时的离线 OCR 运行验证（提交前必须运行）；`-NoBuild` 复用已有构建产物，`-TestFilter` 转发 xunit 特征筛选，`-SkipGate` 显式跳过单个关卡；带其中任一参数的运行是部分验证（见 4.4）；`-Distribution` 只供 `package.ps1` 使用：转发给 `test.ps1` 与 `build.ps1`，在 `build-distribution\`（或 `MR_BUILD_DIR` 所指、但不得是开发用的 `build\` 的目录）中以正式口味构建并测试（§3.7） |
 | `package.ps1` | 先核对版本号与 CHANGELOG，再在 `build-distribution\` 中运行 `verify.ps1` 并构建正式口味（§3.7），然后发布 Collector、部署 Qt 运行时、补齐许可证与 docs，生成 zip 与 SHA256；`-Verify` 额外解包并运行两个可执行文件，未带 `-Verify` 的产物不得公开分发（见 §5） |
-| `static-analysis.ps1` | 对桌面端 C++ 逐编译单元运行 clang-tidy 与 cppcheck，按检查项汇总并将原始输出写入 `artifacts/static-analysis/`；只有编译错误、`clang-analyzer-*` 告警与 cppcheck 的 error 级结果令退出码非零（见 4.5） |
+| `static-analysis.ps1` | 对桌面端 C++ 运行 clang-tidy、Clazy 与 cppcheck，按检查项汇总并将原始输出写入 `artifacts/static-analysis/`。CI 使用严格模式，任何告警均失败（见 4.5） |
 | `qml-lint.ps1` | 读取当前 CMake 构建生成的 qmllint 参数与模块类型信息，检查全部桌面端 QML/JS；任何诊断警告均令其失败，`verify.ps1` 第 5a 步调用它 |
 | `run-python-tool-tests.ps1` | 先逐个导入 `tools/requirements-ci.txt` 所列的包，再运行 `tools/` 下全部 Python 自测并按脚本汇总跳过数；`verify.ps1` 第 4 步调用它（见 §2） |
 | `security-quality.ps1` | `-Phase Local` 运行本地完整依赖安全审计（`verify.ps1` 第 1b 步）；`PrePush`、`PostPush`、`Merge`、`Release` 只读读回 GitHub 上当前提交的安全门禁结果，不做任何远端写入（见 [安全与质量门禁](security-quality-gates.md)） |
@@ -707,7 +707,9 @@ Get-Process MentorRecorder* | Stop-Process -Force
 工具链，先单独校验 `protocol-profiles/` 下的全部档案，然后直接运行：
 
 ```powershell
-pwsh -File scripts/verify.ps1 -Configuration Release -TestFilter 'Category!=Soak'
+pwsh -File scripts/verify.ps1 -Configuration Release -StrictCppcheck -TestFilter 'Category!=Soak'
+pwsh -File scripts/static-analysis.ps1 -Tool clang-tidy -Strict -Jobs 2
+pwsh -File scripts/static-analysis.ps1 -Tool clazy -Strict -Jobs 2
 ```
 
 CI 因此执行 `verify.ps1` 的绝大部分关卡：完整 NuGet 解析图审计、静态边界检查与架构依赖门禁、
@@ -734,9 +736,10 @@ CI 因此执行 `verify.ps1` 的绝大部分关卡：完整 NuGet 解析图审�
   而 `--capture-doctor` 返回 1（表示该机器当前无法启动抓包）本身就是合法结果。
 - CI **不**运行 `package.ps1`（打包、版本与 CHANGELOG 一致性核对、`-Verify` 解包运行、安装器），
   这一步只在本地发布验收中执行。
-- CI 安装固定版本的 cppcheck 2.21.0（核对安装包的大小、SHA-256 与版本号），`verify.ps1` 只以
-  `static-analysis.ps1 -Tool cppcheck` 调用它；clang-tidy 不在 CI 中运行，需在本地单独运行
-  `static-analysis.ps1` 并记录结果。
+- CI 校验 cppcheck 2.21.0 和 Qt Creator 21.0.0 压缩包的大小与 SHA-256，从后者提取
+  clang-tidy 和 Clazy 及配套头文件。`verify.ps1 -StrictCppcheck` 将 cppcheck 风格告警也计为失败。
+  后两项在独立步骤复用同一份编译数据库，即使前一步报告告警也继续运行。三项检查的任一告警、
+  错误或分析未完成均阻塞 CI，可在 `test-results` 中查看原始日志和 `findings.csv`。
 - CI 不执行 `security-quality.ps1` 的 `PrePush`、`PostPush`、`Merge` 与 `Release` 阶段（远端读回）。
 
 本地、CI 和打包共用同一套调度。工具自测、.NET 测试和 CTest 分阶段执行。前后两个阶段各自最多同时运行 4 项，受可用逻辑处理器数限制。
@@ -744,7 +747,7 @@ CI 因此执行 `verify.ps1` 的绝大部分关卡：完整 NuGet 解析图审�
 `scripts/test.ps1` 显式指定 CTest 并发数，覆盖 `CTEST_PARALLEL_LEVEL`。每项使用独立的 `MR_DATA_DIR` 和设置目录。
 离屏截图及审核过的套件可并行，原生窗口、IPC、时序敏感和未分类的套件独占执行。诊断并发问题时，可在当前 PowerShell 中设置
 `$env:MR_TEST_SERIAL='1'`，验证后用 `Remove-Item Env:MR_TEST_SERIAL` 恢复默认。测试集合、跳过检查和失败判定保持一致。
-CI 的 `verify` 作业时限为 120 分钟。
+CI 的 `verify` 作业时限为 240 分钟。
 
 `-SkipGate` 接受 `tool-selftests`、`listener-check`、`live-capture-status`、
 `injection-payload`。被跳过的关卡会在跳过时与结论中各提示一次，不会静默通过；跳过 `live-capture-status` 时，
@@ -768,7 +771,7 @@ CI 的 `verify` 作业时限为 120 分钟。
 `verify.ps1` 只执行本地依赖审计，不要求 PR 令牌访问特权安全接口。
 推送、合入和发布的远端读回规则见 [安全与质量门禁](security-quality-gates.md)。
 
-### 4.5 `static-analysis.ps1`：clang-tidy 与 cppcheck
+### 4.5 `static-analysis.ps1`：clang-tidy、Clazy 与 cppcheck
 
 输入是 `build/compile_commands.json`（`MR_BUILD_DIR` 与 `build.ps1` 同义；该脚本只从这个变量读取构建目录），因此需要先
 完成一次构建再运行。由 `verify.ps1` 调用时，`verify.ps1` 在这一步把 `MR_BUILD_DIR` 设为本次验证的构建目录
@@ -790,14 +793,15 @@ CI 的 `verify` 作业时限为 120 分钟。
 其后的关卡与结论照常执行。
 
 ```powershell
-pwsh -File scripts/static-analysis.ps1                    # 两个工具，全部文件
+pwsh -File scripts/static-analysis.ps1                    # 三个工具，全部文件
 pwsh -File scripts/static-analysis.ps1 -Tool cppcheck
 pwsh -File scripts/static-analysis.ps1 -Path IpcFraming   # 只看路径含该片段的文件
 pwsh -File scripts/static-analysis.ps1 -Strict            # 任何告警都算失败
 ```
 
 工具位置沿用 `build.ps1` 的约定：`MR_CLANG_TIDY_EXE`（默认取 Qt Creator 自带的
-`D:/APPS/Qt/Tools/QtCreator/bin/clang/bin/clang-tidy.exe`）与
+`D:/APPS/Qt/Tools/QtCreator/bin/clang/bin/clang-tidy.exe`）、
+`MR_CLAZY_EXE`（默认取同目录的 `clazy-standalone.exe`，启用 `level1`）与
 `MR_CPPCHECK_EXE`（默认 `C:/Program Files/Cppcheck/cppcheck.exe`）。
 每次运行记录实际分析器路径及版本。cppcheck 必须是 CI 安装的同一版本（脚本中的 `$PinnedCppcheckVersion`，
 目前为 2.21.0，`test_cppcheck_report.py` 核对它与 `ci.yml` 一致）：`--version` 报告其他版本或无法运行时照常分析、列出结果，
@@ -805,7 +809,7 @@ pwsh -File scripts/static-analysis.ps1 -Strict            # 任何告警都算�
 应先与新版工具和最小复现对照排查，不能按头文件所在目录直接排除。
 
 检查项在仓库根的 `.clang-tidy`，每个关掉的检查旁边写着为什么；cppcheck 的抑制项
-在脚本里，同样逐条注明。退出码只由“硬”结果决定：clang-tidy 的编译错误或
+在脚本里，同样逐条注明。分析完整且未传 `-Strict` 时，阻塞项包括 clang-tidy 和 Clazy 的编译错误、
 `clang-analyzer-*` 告警、cppcheck 的 error 级结果。`bugprone-narrowing-conversions`、
 `performance-*` 一类风格告警照常列出，但不阻塞；`-Strict` 让它们也阻塞。
 

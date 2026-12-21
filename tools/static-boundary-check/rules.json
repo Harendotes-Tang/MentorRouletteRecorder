@@ -114,8 +114,8 @@
     "do not trip it (V5-5). A download command handed to a process launcher as its program",
     "is a command too (N2-3, audit 2026-10-20): quoted or not, with or without a path, after",
     "-Executable or -FilePath, assigned to .FileName, or as the first argument of",
-    "ProcessStartInfo( / [ProcessStartInfo]::new(. The one such download, the CI workflow's",
-    "pinned cppcheck MSI (size and SHA-256 checked before use), carries a pinned NET-009 marker.",
+    "ProcessStartInfo( / [ProcessStartInfo]::new(. The CI workflow's shared download of pinned",
+    "cppcheck and Qt analyzer packages (size and SHA-256 checked) carries a pinned NET-009 marker.",
     "",
     "NET-009/xml-loads (S33-9) refuses an XML reader handed a remote address, which it then",
     "downloads itself: '.Load(' or ']::Load(' whose first argument is an http(s) literal",
@@ -397,7 +397,7 @@
     {
       "file": ".github/workflows/ci.yml",
       "rule": "NET-009",
-      "match": "          $download = New-IsolatedPackageStartInfo -Executable \"$env:SystemRoot/System32/curl.exe"
+      "match": "            $download = New-IsolatedPackageStartInfo -Executable \"$env:SystemRoot/System32/curl.exe"
     }
   ],
   "rules": [

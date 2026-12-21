@@ -89,7 +89,8 @@
   Npcap 官方安装程序（§8.5）。`installer/MentorRecorder.iss` 不按路径整体放行，只有创建该下载页的一行带有登记在案的
   行内标记（登记的命中原文为 `CreateDownloadPage(`），该文件中其他任何下载写法照常报错。CI 工作流
   `.github/workflows/ci.yml` 为运行验证脚本，以 `curl.exe` 从 github.com 上 cppcheck 项目的发布页下载固定版本（2.21.0）的
-  官方安装包；启动该下载的一行带有登记在案的行内标记，随后核对文件大小与 SHA-256，不一致即失败。该下载只在 CI 中发生，
+  官方安装包，从 download.qt.io 下载 Qt Creator 21.0.0 压缩包以提取 clang-tidy 和 Clazy。
+  共用的下载行带有登记在案的行内标记，两份文件均核对大小与 SHA-256，不一致即失败。下载只在 CI 中发生，
   所得工具不进入软件或安装包。除这两处外，脚本、工作流、QML 与桌面端不得自行下载或请求网络资源：QML 不得把远程地址
   用作 `source`、`import` 或 `url` 属性，也不得以 `Qt.resolvedUrl` / `Qt.include` / `Qt.createComponent` 加载远程地址；
   桌面端也不得以 `load` / `loadUrl` / `setSource` 把远程地址交给 QML 引擎。脚本与工作流中，下载命令写在进程启动参数中时
@@ -130,7 +131,7 @@
   规则编号的标记，同样使检查失败。每个生效的标记连同它解除的命中原文列在检查输出中。除上文本地 OCR 的联网阻断检查与 §8.4 末段的测试替身外，
   标记只用于四种情形：说明边界的代码在注释中点名一个被禁止的成员（例如解释为何不用它）；某行的唯一命中并非被禁止的
   对象（同名而无关的成员，例如结果记录中的 `ExitCode`）；安装程序中创建 Npcap 下载页的那一行；以及 CI 工作流中下载
-  固定版本 cppcheck 安装包的那一行。测试对其自身启动的子进程的等待不以标记放行，而按精确路径放行（见上文 `INJ-007` 一条）。
+  固定版本 cppcheck 与 Qt Creator 工具包的那一行。测试对其自身启动的子进程的等待不以标记放行，而按精确路径放行（见上文 `INJ-007` 一条）。
 - **检查不完整即失败。** 文件无法读取或超出大小上限、目录无法列出、扫描根缺失、扫描到零个文件，都使检查以失败告终，
   而不是报告通过。
 
@@ -707,7 +708,7 @@ opcode，按 opcode 与字段名分组，**不与轮盘编号、连接标签或�
 | 本机 IPC | 是 | 仅命名管道 `MentorRecorder.<UserSidHash>.v1`（开发构建为 `MentorRecorder.<UserSidHash>.dev.v1`），ACL 限当前用户；采集服务以管理员身份运行时，管道另带 High 强制完整性标签（不可向上写、不可向上读），同一用户未提权的进程也无法打开；桌面端连上后核对管道的所有者，不属于当前用户即断开 |
 | 抓包 | 是（只读） | Npcap，仅读取，从不发送 |
 
-开发与发布期间另有联网行为，均不随软件运行：NuGet 包还原；`tools/duty-data-generator` 从 XIVAPI、thewakingsands 的 `ffxiv-datamining-cn` / `ffxiv-datamining-tc` CSV 导出与 GitHub 的提交 API 下载公开数据表与状态效果图标、`tools/release-mirror/sync_release.py` 在 CI 同步 Release（两个 Python 精确路径例外见 §2.1）；CI 工作流 `.github/workflows/ci.yml` 经固定到提交号的 Actions 安装 .NET、Python、Node.js 与 Qt，以 `pip install -r tools/requirements-ci.txt` 安装固定版本的 Python 测试依赖，以 `npx` 安装固定版本的 markdownlint-cli，并从 github.com 上 cppcheck 的发布页下载固定版本的安装包、核对其大小与 SHA-256（§2.1）；维护者构建本地 OCR 组件时，`scripts/build-local-ai-ocr-worker.ps1` 在指定 `-InstallBuildDependencies` 时以 pip（`--require-hashes --only-binary=:all:`）安装 `tools/LocalAiOcr/requirements-build-hashes.txt` 中固定版本与 SHA-256 的构建依赖 wheel；以及开发者查阅文档。其中 pip 与 npx 的安装不在任何静态规则的识别范围内。
+开发与发布期间另有联网行为，均不随软件运行：NuGet 包还原；`tools/duty-data-generator` 从 XIVAPI、thewakingsands 的 `ffxiv-datamining-cn` / `ffxiv-datamining-tc` CSV 导出与 GitHub 的提交 API 下载公开数据表与状态效果图标、`tools/release-mirror/sync_release.py` 在 CI 同步 Release（两个 Python 精确路径例外见 §2.1）；CI 工作流 `.github/workflows/ci.yml` 经固定到提交号的 Actions 安装 .NET、Python、Node.js 与 Qt，以 `pip install -r tools/requirements-ci.txt` 安装固定版本的 Python 测试依赖，以 `npx` 安装固定版本的 markdownlint-cli，并从 github.com 和 download.qt.io 下载固定版本的 cppcheck 与 Qt Creator 工具包、核对大小与 SHA-256（§2.1）；维护者构建本地 OCR 组件时，`scripts/build-local-ai-ocr-worker.ps1` 在指定 `-InstallBuildDependencies` 时以 pip（`--require-hashes --only-binary=:all:`）安装 `tools/LocalAiOcr/requirements-build-hashes.txt` 中固定版本与 SHA-256 的构建依赖 wheel；以及开发者查阅文档。其中 pip 与 npx 的安装不在任何静态规则的识别范围内。
 
 仓库引用同步另由 CI 中的 `tools/release-mirror/sync_refs.py` 调用 Git 完成：只向固定的两个 GitCode 仓库推送 GitHub 的 heads/tags，使用精确 lease、原子推送并回读验证，同步本身不删除目标独有引用。凭据仅在 Git 子进程环境中按目标 URL 限定，不写入仓库或软件。校准仓库通过源模板映射部署同一个脚本，在推送时、每 30 分钟，以及校准发布、证据与报告三个工作流每次运行结束后（不论成败）运行，覆盖 GITHUB_TOKEN 提交不触发 push 工作流的情况。
 GitCode 上的分支只由 `tools/release-mirror/cleanup_refs.py` 删除：它只处理维护者在 `tools/release-mirror/cleanup-plan.json` 中逐条批准的分支（精确分支名与预期提交号；`main`、`dev` 与正式版标签不得列入，已在 GitHub 撤下的测试版标签可按同样的方式逐条批准），且只在该分支已不在 GitHub 上、GitCode 上的提交号与批准的一致、批准时登记的锚点提交已并入 GitHub 的 `main` 时删除。删除使用精确 lease 的原子推送，随后匿名回读核对；删除后分支在 GitHub 上重新出现时，工具把它恢复到 GitCode 并使该次运行失败。该工具使用同一个 `GITCODE_MIRROR_TOKEN`，由 `.github/workflows/cleanup-mirror-branches.yml` 每 6 小时运行一次，另在批准清单或工具的变更推送到 `main` 时、以及 GitHub 上删除分支时运行。
@@ -947,7 +948,7 @@ GitHub API 与设备登录端点（`api.github.com`、`github.com/login`）由 `
 或语音客户端中出现共享校准的源，同样报错。`NET-008` 禁止直接使用套接字、域名解析、Ping 与 SmtpClient，
 没有任何放行，四个客户端同样只经由 HTTP 客户端联网；`NET-009` 禁止脚本、工作流、QML 与桌面端自行下载或请求
 网络资源，也禁止桌面端把远程地址交给 QML 引擎、任何代码以 XML 读取接口从远程地址加载，只以两个登记在案的行内标记
-放行安装程序中创建 Npcap 下载页的那一行（§8.5）与 CI 工作流下载固定版本 cppcheck 安装包的那一行（§2.1）；
+放行安装程序中创建 Npcap 下载页的那一行（§8.5）与 CI 工作流下载固定版本 cppcheck 与 Qt Creator 工具包的那一行（§2.1）；
 `NET-010` 禁止 Python 代码引入或调用联网模块、自行监听，只按精确路径放行开发期数据生成器与 CI Release 同步入口（§2.1）。
 
 ### 8.3 在线语音合成：仅发送播报文字（默认关闭）
@@ -1162,7 +1163,7 @@ GitCode 同版本固定附件 API（§8.6），不会因上一轮使用过镜像
 **为何由安装程序下载。** 本软件依赖 Npcap 读取网卡流量，而 Npcap 免费版的许可证不允许随本软件分发
 （`THIRD_PARTY_NOTICES.md`）。为免去用户自行查找下载页的步骤，安装程序在本机没有 Npcap 时代为下载其官方安装程序。
 这是发布产物中唯一不经由采集服务的联网行为，也是发布产物中 `NET-009` 唯一允许的例外（§2.1；另一处登记的例外
-是 CI 下载 cppcheck，不进入发布产物）。
+是 CI 下载 cppcheck 与 Qt Creator 工具包，不进入发布产物）。
 
 **何时发生。** 只在运行安装程序的过程中。安装程序检查本机是否已有 Npcap（`%SystemRoot%\System32\Npcap\wpcap.dll`，
 或注册表 `HKLM\SOFTWARE\Npcap` / `HKLM\SOFTWARE\WOW6432Node\Npcap`）；已有时不显示相关页面，也不发出任何请求。

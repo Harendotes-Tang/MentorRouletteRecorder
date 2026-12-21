@@ -219,7 +219,7 @@ private Q_SLOTS:
         const auto reply = [&backend](const QJsonArray &items) {
             const auto call = backend.last(QStringLiteral("QueryRuns"));
             QVERIFY(call.reply);
-            call.reply->succeed({{"items", items}, {"page_info", QJsonObject{{"page", 1}, {"total", int(items.size())}}}});
+            call.reply->succeed({{"items", items}, {"page_info", QJsonObject{{"page", 1}, {"total", static_cast<int>(items.size())}}}});
         };
         history.setHistoryFilter({{"text", "first"}});
         reply({QJsonObject::fromVariantMap(row(firstId(), 4))});

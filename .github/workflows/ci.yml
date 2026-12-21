@@ -32,7 +32,7 @@ jobs:
   verify:
     name: Release verification (scripts/verify.ps1)
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       # Every `uses:` below is pinned to a commit id, with the release in the trailing comment.
       # A tag can be moved to another commit, and jurplel/install-qt-action@v4 was not a tag at
@@ -108,7 +108,7 @@ jobs:
       #   * Local, package and CI runs share scripts/test.ps1's bounded CTest parallelism.
       #     Only isolated fixtures run together. Native, IPC and timing-sensitive suites
       #     are exclusive through CTest RUN_SERIAL (audit 2026-12-06, M-4).
-      - name: Install pinned cppcheck for verify.ps1
+      - name: Install pinned cppcheck, clang-tidy and Clazy
         shell: pwsh
         run: |
           # Official release asset and SHA256 from the upstream release metadata:
@@ -118,23 +118,35 @@ jobs:
           $msi = Join-Path $env:RUNNER_TEMP 'cppcheck-2.21.0-x64-Setup.msi'
           $toolRoot = Join-Path $env:RUNNER_TEMP "cppcheck-2.21.0-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           . ./scripts/package-runtime.ps1
-          $download = New-IsolatedPackageStartInfo -Executable "$env:SystemRoot/System32/curl.exe" -WorkingDirectory $env:RUNNER_TEMP -Arguments @('--fail', '--location', '--proto', '=https', '--proto-redir', '=https', '--connect-timeout', '30', '--max-time', '300', '--output', $msi, 'https://github.com/cppcheck-opensource/cppcheck/releases/download/2.21.0/cppcheck-2.21.0-x64-Setup.msi') # BOUNDARY-ALLOW(NET-009): CI-only download of the pinned cppcheck MSI; its size and SHA-256 are checked below.
-          $result = Invoke-PackageVerificationProcess -StartInfo $download -TimeoutSeconds 330
-          if ($result.TimedOut -or $result.ExitCode -ne 0) { throw 'Downloading the pinned official cppcheck MSI failed.' } # BOUNDARY-ALLOW(INJ-009): ExitCode of the bounded result record, not a Process handle.
-          if ((Get-Item -LiteralPath $msi).Length -ne 23777280 -or
-              (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne 'A86EEF1180DC18FDE46B08F4E4B12F2A1EAD8CFC0DD6C294AAC8757748CBBB24') {
-            throw 'The pinned official cppcheck MSI size or SHA256 does not match.'
+          function Get-PinnedAnalyzerPackage($url, $path, $size, $sha256) {
+            $download = New-IsolatedPackageStartInfo -Executable "$env:SystemRoot/System32/curl.exe" -WorkingDirectory $env:RUNNER_TEMP -Arguments @('--fail', '--location', '--proto', '=https', '--proto-redir', '=https', '--connect-timeout', '30', '--max-time', '300', '--output', $path, $url) # BOUNDARY-ALLOW(NET-009): CI-only analyzer packages, checked by size and SHA256 before extraction.
+            $result = Invoke-PackageVerificationProcess -StartInfo $download -TimeoutSeconds 330
+            if ($result.TimedOut -or $result.ExitCode -ne 0) { throw "Download failed for $url" } # BOUNDARY-ALLOW(INJ-009): ExitCode of the bounded result record, not a Process handle.
+            if ((Get-Item -LiteralPath $path).Length -ne $size -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $sha256) {
+              throw "Unexpected size or SHA256 for $url"
+            }
           }
+          Get-PinnedAnalyzerPackage 'https://github.com/cppcheck-opensource/cppcheck/releases/download/2.21.0/cppcheck-2.21.0-x64-Setup.msi' $msi 23777280 'A86EEF1180DC18FDE46B08F4E4B12F2A1EAD8CFC0DD6C294AAC8757748CBBB24'
           if (Test-Path -LiteralPath $toolRoot) { throw 'The isolated cppcheck directory already exists.' }
           New-Item -ItemType Directory -Path $toolRoot | Out-Null
           $extract = New-IsolatedPackageStartInfo -Executable "$env:SystemRoot/System32/msiexec.exe" -WorkingDirectory $env:RUNNER_TEMP
           # Windows Installer parses its own syntax: switches stay bare and path values
           # are quoted; quoting every argv element makes msiexec return error 1639.
           $extract.Arguments = ('/a "{0}" /qn /norestart TARGETDIR="{1}"' -f $msi, $toolRoot)
-          $result = Invoke-PackageVerificationProcess -StartInfo $extract -TimeoutSeconds 180
-          if ($result.TimedOut -or $result.ExitCode -ne 0) { # BOUNDARY-ALLOW(INJ-009): ExitCode of the bounded result record, not a Process handle.
-            throw 'Extracting the pinned cppcheck administrative image failed.'
+          # Qt Creator ships matching LLVM tools and resource headers under bin/clang.
+          $archive = Join-Path $env:RUNNER_TEMP 'qtcreator-21.0.0.7z'
+          Get-PinnedAnalyzerPackage 'https://download.qt.io/official_releases/qtcreator/21.0/21.0.0/installer_source/windows_x64/qtcreator.7z' $archive 172868649 '87c4cc1a92a59ee7cc5fa8d8ab6255eb4996934fb397c8e36c4c6e6dfefb9af6'
+          $clangRoot = Join-Path $env:RUNNER_TEMP "clang-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          New-Item -ItemType Directory -Path $clangRoot | Out-Null
+          $unpack = New-IsolatedPackageStartInfo -Executable "$env:SystemRoot/System32/tar.exe" -WorkingDirectory $clangRoot -Arguments @('-xf', $archive, 'bin/clang')
+          foreach ($package in $extract, $unpack) {
+            $result = Invoke-PackageVerificationProcess -StartInfo $package -TimeoutSeconds 180
+            if ($result.TimedOut -or $result.ExitCode -ne 0) { # BOUNDARY-ALLOW(INJ-009): ExitCode of the bounded result record, not a Process handle.
+              throw "Analyzer extraction failed using $($package.FileName)"
+            }
           }
+          "MR_CLANG_TIDY_EXE=$clangRoot/bin/clang/bin/clang-tidy.exe" | Out-File $env:GITHUB_ENV -Append
+          "MR_CLAZY_EXE=$clangRoot/bin/clang/bin/clazy-standalone.exe" | Out-File $env:GITHUB_ENV -Append
           $executables = @(Get-ChildItem -LiteralPath $toolRoot -Filter cppcheck.exe -Recurse -File)
           if ($executables.Count -ne 1) { throw 'The extracted image must contain exactly one cppcheck.exe.' }
           $cppcheck = $executables[0].FullName
@@ -145,17 +157,29 @@ jobs:
           }
           "MR_CPPCHECK_EXE=$cppcheck" | Out-File $env:GITHUB_ENV -Append
 
-      - name: verify.ps1 (Release)
+      - name: verify.ps1 (Release, strict cppcheck)
+        id: verify
         shell: pwsh
         env:
           RUN_SOAK: ${{ github.event_name == 'workflow_dispatch' && inputs.run_soak }}
         run: |
           if ($env:RUN_SOAK -eq 'true') {
             Write-Host '手动触发并要求运行 Soak：不加任何测试筛选。'
-            pwsh -File scripts/verify.ps1 -Configuration Release
+            pwsh -File scripts/verify.ps1 -Configuration Release -StrictCppcheck
           } else {
-            pwsh -File scripts/verify.ps1 -Configuration Release -TestFilter 'Category!=Soak'
+            pwsh -File scripts/verify.ps1 -Configuration Release -StrictCppcheck -TestFilter 'Category!=Soak'
           }
+
+      # Keep independent findings visible after a failed test or analyzer.
+      - name: clang-tidy (strict)
+        if: ${{ !cancelled() && steps.verify.outcome != 'skipped' }}
+        shell: pwsh
+        run: pwsh -File scripts/static-analysis.ps1 -Tool clang-tidy -Strict -Jobs 2
+
+      - name: Clazy (strict)
+        if: ${{ !cancelled() && steps.verify.outcome != 'skipped' }}
+        shell: pwsh
+        run: pwsh -File scripts/static-analysis.ps1 -Tool clazy -Strict -Jobs 2
 
       # The TRX and JUnit files are the evidence behind the counts verify.ps1 printed, and are
       # uploaded on failure too, which is when they are worth reading.

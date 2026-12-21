@@ -28,11 +28,8 @@ namespace {
 
 using mrtest::Answer;
 using mrtest::ask;
-using mrtest::askWithId;
 using mrtest::autoRun;
 using mrtest::collectorChinese;
-using mrtest::importStatuses;
-using mrtest::previewImport;
 using mrtest::runCount;
 
 /// The ids of the runs \a filter finds, sorted.

@@ -20,14 +20,15 @@ def ps_literal(value: object) -> str:
 
 @unittest.skipUnless(os.name == "nt", "Windows analyzer gate")
 class StaticAnalysisDependencyGateTests(unittest.TestCase):
-    def run_gate(self, diagnostic: str, *, strict: bool = False) -> subprocess.CompletedProcess:
+    def run_gate(self, diagnostic: str, *, strict: bool = False,
+                 tool: str = "clang-tidy", stderr: bool = False) -> subprocess.CompletedProcess:
         shell = shutil.which("pwsh")
         self.assertIsNotNone(shell)
         with tempfile.TemporaryDirectory(prefix="mr dependency gate ") as directory:
             root = Path(directory)
             logs = root / "logs"
             logs.mkdir()
-            (logs / "unit.log").write_text(diagnostic, encoding="utf-8")
+            (logs / ("unit.err" if stderr else "unit.log")).write_text(diagnostic, encoding="utf-8")
             script = root / "gate.ps1"
             script.write_text(
                 "$ErrorActionPreference='Stop'\nSet-StrictMode -Version Latest\n"
@@ -41,7 +42,7 @@ class StaticAnalysisDependencyGateTests(unittest.TestCase):
                 "  if (-not $node) { throw ('Missing helper: '+$name) }\n"
                 "  . ([scriptblock]::Create($node.Extent.Text))\n}\n"
                 f"$RepoRoot={ps_literal(REPO)}\n$OutputRoot={ps_literal(root)}\n"
-                f"$tidyDir={ps_literal(logs)}\n$outputLabel='fixture'\n"
+                f"$tidyDir={ps_literal(logs)}\n$outputLabel='fixture'\n$analyzer={ps_literal(tool)}\n"
                 "$Utf8NoBom=[Text.UTF8Encoding]::new($false)\n"
                 "$findings=[Collections.Generic.List[object]]::new()\n$toolFailures=@()\n"
                 f"$Strict=${str(strict).lower()}\n"
@@ -109,6 +110,18 @@ class StaticAnalysisDependencyGateTests(unittest.TestCase):
         result = self.run_gate("", strict=True)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("static analysis passed", result.stdout)
+
+    def test_clazy_stderr_and_untagged_diagnostics_block_strict_ci(self):
+        for diagnostic in (
+            "src/Desktop/cpp/Test.cpp:12:9: warning: copy [-Wclazy-range-loop-reference]\n",
+            "src/Desktop/cpp/Test.cpp:12:9: warning: untagged warning\n",
+            "warning: driver warning\n",
+            "clang: warning: driver warning\n",
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                result = self.run_gate(diagnostic, strict=True, tool="clazy", stderr=True)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn("clazy", result.stdout)
 
 
 if __name__ == "__main__":

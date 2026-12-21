@@ -246,9 +246,9 @@ private Q_SLOTS:
     {
         QTest::addColumn<QString>("name");
         QTest::addColumn<int>("key");
-        QTest::newRow("ranking") << QStringLiteral("dungeonAttemptRow0") << int(Qt::Key_Return);
-        QTest::newRow("detail") << QStringLiteral("dungeonTableRow0") << int(Qt::Key_Enter);
-        QTest::newRow("job") << QStringLiteral("jobsTableRow0") << int(Qt::Key_Space);
+        QTest::newRow("ranking") << QStringLiteral("dungeonAttemptRow0") << static_cast<int>(Qt::Key_Return);
+        QTest::newRow("detail") << QStringLiteral("dungeonTableRow0") << static_cast<int>(Qt::Key_Enter);
+        QTest::newRow("job") << QStringLiteral("jobsTableRow0") << static_cast<int>(Qt::Key_Space);
     }
 
     void keyboardOpensTheSameHistoryAsTheStatisticsRow()

@@ -6,13 +6,13 @@
     桌面端 C++ 静态分析 / Static analysis of the Qt/C++ Desktop tree.
 
 .DESCRIPTION
-    对 src/Desktop/cpp 与 tests/Desktop.Tests 的每个编译单元运行 clang-tidy 与 cppcheck，
+    对 src/Desktop/cpp 与 tests/Desktop.Tests 的每个编译单元运行 clang-tidy、Clazy 与 cppcheck，
     把原始输出写到 artifacts/static-analysis/，并在控制台按检查项汇总。
 
     输入是 build/compile_commands.json（由 scripts/build.ps1 的 CMake configure 生成），
     因此运行前必须先构建一次；MR_BUILD_DIR 与 build.ps1 含义相同。
 
-    退出码只由"硬"结果决定：clang-tidy 的编译错误或 clang-analyzer-* 告警、cppcheck 的
+    默认阻塞 clang-tidy 和 Clazy 的编译错误、clang-analyzer-* 告警、cppcheck 的
     error 级结果。风格类告警（bugprone-narrowing-conversions、performance-* 等）会列出
     但不改变退出码；-Strict 让任何未被抑制的告警都算失败。
 
@@ -28,7 +28,7 @@
         整个编译单元不被分析。
 
 .PARAMETER Tool
-    all（默认）、clang-tidy 或 cppcheck。
+    all（默认）、clang-tidy、clazy 或 cppcheck。
 
 .PARAMETER Path
     只分析仓库相对路径包含这些片段的文件（不区分大小写），例如 -Path IpcFraming。
@@ -43,7 +43,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'clang-tidy', 'cppcheck')]
+    [ValidateSet('all', 'clang-tidy', 'clazy', 'cppcheck')]
     [string]$Tool = 'all',
 
     [string[]]$Path,
@@ -89,6 +89,7 @@ function Get-ToolchainPath([string]$Variable, [string]$ExampleDefault) {
     return $configured.Replace('\', '/')
 }
 $ClangTidyExe = Get-ToolchainPath 'MR_CLANG_TIDY_EXE' 'D:/APPS/Qt/Tools/QtCreator/bin/clang/bin/clang-tidy.exe'
+$ClazyExe     = Get-ToolchainPath 'MR_CLAZY_EXE' 'D:/APPS/Qt/Tools/QtCreator/bin/clang/bin/clazy-standalone.exe'
 $CppcheckExe  = Get-ToolchainPath 'MR_CPPCHECK_EXE'   'C:/Program Files/Cppcheck/cppcheck.exe'
 # The cppcheck release CI installs and checks (.github/workflows/ci.yml). Another release runs other
 # checks, so a local pass with it would not say what CI finds.
@@ -365,57 +366,61 @@ function Read-CppcheckReport([string]$ReportPath) {
     return $document
 }
 
-# ----------------------------------------------------------------- clang-tidy --
-if ($Tool -in @('all', 'clang-tidy')) {
-    Write-Head 'clang-tidy'
-    if (-not (Test-Path -LiteralPath $ClangTidyExe)) {
-        $toolFailures += ("clang-tidy 不存在: {0}（设置 MR_CLANG_TIDY_EXE）" -f $ClangTidyExe)
+# Both Clang tools use the MinGW compile database and the same diagnostic format.
+$compatibility = @{}
+foreach ($analyzer in 'clang-tidy', 'clazy') {
+    if ($Tool -notin @('all', $analyzer)) { continue }
+    Write-Head $analyzer
+    if ($analyzer -eq 'clazy') {
+        $executable = $ClazyExe
+        $options = @('--checks=level1')
     } else {
-        $tidyDir = Join-Path $OutputRoot 'clang-tidy'
+        $executable = $ClangTidyExe
+        $options = @('--config-file=.clang-tidy', '--quiet')
+    }
+    if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
+        $toolFailures += ("{0} 不存在: {1}" -f $analyzer, $executable)
+    } else {
+        $tidyDir = Join-Path $OutputRoot $analyzer
         New-Item -ItemType Directory -Force -Path $tidyDir | Out-Null
         Get-ChildItem -LiteralPath $tidyDir -File | Remove-Item -Force
-        $versionProbe = Start-Tool $ClangTidyExe @('--version') (Join-Path $OutputRoot 'clang-tidy-version.log')
+        $versionProbe = Start-Tool $executable @('--version') (Join-Path $OutputRoot "$analyzer-version.log")
         if ((Wait-Tool $versionProbe) -ne 0 -or [string]::IsNullOrWhiteSpace($versionProbe.Stdout)) {
-            throw 'clang-tidy version probe failed; analyzer identity is unverified.'
+            throw "$analyzer version probe failed; analyzer identity is unverified."
         }
-        Write-Host ('  分析器 / analyzer: {0}' -f $ClangTidyExe)
+        Write-Host ('  分析器 / analyzer: {0}' -f $executable)
         Write-Host $versionProbe.Stdout.Trim()
         $probeDir = Join-Path $OutputRoot 'toolchain'
         New-Item -ItemType Directory -Force -Path $probeDir | Out-Null
-        $compatibility = @{}
-        $probeIndex = 0
         foreach ($unit in $units) {
             # Cache only identical invocations: different directories can resolve relative
             # compiler/sysroot paths differently, and different target flags need a probe.
             $invocation = Get-CompilerInvocation $unit
             $key = $invocation | ConvertTo-Json -Compress
             if (-not $compatibility.ContainsKey($key)) {
-                $probeIndex++
-                $compatibility[$key] = Get-CompilerCompatibility $invocation $probeDir $probeIndex
+                $compatibility[$key] = Get-CompilerCompatibility $invocation $probeDir ($compatibility.Count + 1)
             }
-            $unit | Add-Member -NotePropertyName ClangExtraArguments -NotePropertyValue $compatibility[$key].ExtraArguments
+            $unit | Add-Member -Force -NotePropertyName ClangExtraArguments -NotePropertyValue $compatibility[$key].ExtraArguments
         }
         @($compatibility.Values) | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $probeDir 'compatibility.json') -Encoding utf8
         $buildArgument = Convert-ToRepoRelative $BuildDir
         if (-not $buildArgument) { $buildArgument = $BuildDir }
         $queue = New-Object System.Collections.Generic.Queue[object]
-        foreach ($unit in $units) { $queue.Enqueue($unit) }
+        # Clang tooling reads every command for a given path. Queue that path once
+        # so targets sharing a source never overwrite each other's logs.
+        foreach ($unit in $units | Sort-Object Relative -Unique) { $queue.Enqueue($unit) }
+        $total = $queue.Count
         $running = New-Object System.Collections.Generic.List[object]
         $done = 0
         try {
             while ($queue.Count -gt 0 -or $running.Count -gt 0) {
                 while ($queue.Count -gt 0 -and $running.Count -lt $Jobs) {
                     $unit = $queue.Dequeue()
-                    # The whole relative path names the log, so two units that share a base
-                    # name can never race for the same file.
-                    $logName = ($unit.Relative -replace '\.cpp$', '' -replace '[/\\]', '_') + '.log'
-                    $arguments = @(
-                        '-p', $buildArgument,
-                        '--config-file=.clang-tidy',
-                        '--quiet',
-                        $unit.Relative
-                    ) + $unit.ClangExtraArguments
-                    $handle = Start-Tool $ClangTidyExe $arguments (Join-Path $tidyDir $logName)
+                    # A path alone would map both foo_bar.cpp and foo/bar.cpp to foo_bar.log.
+                    $stem = $unit.Relative -replace '\.cpp$', '' -replace '[/\\]', '_'
+                    $logName = '{0:D4}_{1}.log' -f ($total - $queue.Count), $stem
+                    $arguments = @('-p', $buildArgument) + $options + $unit.Relative + $unit.ClangExtraArguments
+                    $handle = Start-Tool $executable $arguments (Join-Path $tidyDir $logName)
                     $handle | Add-Member -NotePropertyName Unit -NotePropertyValue $unit.Relative
                     $running.Add($handle)
                 }
@@ -427,14 +432,13 @@ if ($Tool -in @('all', 'clang-tidy')) {
                     $exitCode = Wait-Tool $handle
                     $running.Remove($handle) | Out-Null
                     $done++
-                    Write-Host ("  [{0}/{1}] {2}" -f $done, $units.Count, $handle.Unit)
-                    # clang-tidy exits 0 and prints location-less "error:" lines when it could
-                    # not analyse a unit at all (bad compile command, missing file). Silence
-                    # there would read as "no findings", so it is a tool failure instead.
+                    Write-Host ("  [{0}/{1}] {2}" -f $done, $total, $handle.Unit)
+                    # Clang tooling can skip a unit or fall back to a default command
+                    # even on exit 0. The diagnostics parser handles plain "error:" lines.
                     $output = $handle.Stdout + "`n" + $handle.Stderr
-                    $unanalysed = $output -match '(?m)^(Error while processing |error: )'
+                    $unanalysed = $output -match '(?m)^(Error while processing |Error reading configuration|Skipping .+Compile command not found|Error while trying to load a compilation database)'
                     if ($exitCode -ne 0 -or $unanalysed) {
-                        $toolFailures += ("clang-tidy 未能分析 {0}（退出码 {1}），见 {2}" -f $handle.Unit, $exitCode, (Format-PathLabel ($handle.StdoutPath -replace '\.log$', '.err')))
+                        $toolFailures += ("{0} 未能分析 {1}（退出码 {2}），见 {3}" -f $analyzer, $handle.Unit, $exitCode, (Format-PathLabel ($handle.StdoutPath -replace '\.log$', '.err')))
                     }
                 }
             }
@@ -452,16 +456,17 @@ if ($Tool -in @('all', 'clang-tidy')) {
 
         # Preserve dependency locations for traceability. A diagnostic in a Qt header
         # may originate in our call path and must participate in the same failure gate.
-        $pattern = '^(?<file>.+?):(?<line>\d+):\d+: (?<severity>warning|error): (?<message>.*) \[(?<check>[\w.,-]+)\]\s*$'
-        foreach ($log in Get-ChildItem -LiteralPath $tidyDir -Filter '*.log') {
+        # Clazy writes to stderr. Driver diagnostics may lack a location or check id.
+        $pattern = '^(?:(?<file>.+?)(?::(?<line>\d+)(?::\d+)?)?: )?(?<severity>warning|(?:fatal )?error): (?<message>.*?)(?: \[(?<check>[\w.,-]+)\])?\s*$'
+        foreach ($log in Get-ChildItem -LiteralPath $tidyDir -File) {
             foreach ($line in [System.IO.File]::ReadAllLines($log.FullName, $Utf8NoBom)) {
                 if ($line -notmatch $pattern) { continue }
-                $relative = Convert-ToRepoRelative $Matches.file
-                $thirdParty = -not $relative
-                $file = if ($relative) { $relative } else { $Matches.file.Replace('\', '/') }
-                $check = $Matches.check
-                $hard = ($Matches.severity -eq 'error') -or $check.StartsWith('clang-analyzer-')
-                Add-Finding 'clang-tidy' $file ([int]$Matches.line) $Matches.severity $check $Matches.message $hard $thirdParty
+                $pathLabel = $Matches['file'] ?? $log.BaseName
+                $relative = Convert-ToRepoRelative $pathLabel
+                $file = $relative ?? $pathLabel.Replace('\', '/')
+                $check = $Matches['check'] ?? 'compiler'
+                $hard = ($Matches.severity -ne 'warning') -or $check.StartsWith('clang-analyzer-')
+                Add-Finding $analyzer $file ([int]$Matches['line']) $Matches.severity $check $Matches.message $hard (-not $relative)
             }
         }
     }
@@ -636,7 +641,7 @@ if ($Tool -in @('all', 'cppcheck')) {
 # -------------------------------------------------------------------- summary --
 Write-Head '汇总 / summary'
 $external = @($findings | Where-Object { $_.ThirdParty })
-$hard = @($findings | Where-Object { $_.Hard })
+$blocking = @($findings | Where-Object { $Strict -or $_.Hard })
 
 if ($findings.Count -gt 0) {
     $findings | Group-Object Tool, Severity, Check | Sort-Object -Property @{ Expression = 'Count'; Descending = $true }, Name |
@@ -645,9 +650,9 @@ if ($findings.Count -gt 0) {
             '{0,5}  {1,-10} {2,-12} {3}' -f $_.Count, $sample.Tool, $sample.Severity, $sample.Check
         } | Write-Host
     Write-Host ''
-    Write-Host '硬结果 / hard findings（决定退出码）:' -ForegroundColor Yellow
-    if ($hard.Count -eq 0) { Write-Host '  无 / none' }
-    foreach ($finding in $hard | Sort-Object File, Line) {
+    Write-Host '阻塞项 / blocking findings:' -ForegroundColor Yellow
+    if ($blocking.Count -eq 0) { Write-Host '  无 / none' }
+    foreach ($finding in $blocking | Sort-Object File, Line) {
         Write-Host ('  {0}:{1}  [{2}] {3}' -f $finding.File, $finding.Line, $finding.Check, $finding.Message)
     }
 } else {
@@ -663,7 +668,7 @@ Write-Host ('  明细 / details: {0}' -f (Format-PathLabel $summaryPath))
 
 foreach ($failure in $toolFailures) { Write-Host ("  工具失败 / tool failure: {0}" -f $failure) -ForegroundColor Red }
 
-$failing = $toolFailures.Count -gt 0 -or $hard.Count -gt 0 -or ($Strict -and $findings.Count -gt 0)
+$failing = $toolFailures.Count -gt 0 -or $blocking.Count -gt 0
 if ($failing) {
     Write-Host ''
     Write-Host '静态分析未通过 / static analysis FAILED' -ForegroundColor Red

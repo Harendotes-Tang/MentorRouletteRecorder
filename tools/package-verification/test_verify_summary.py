@@ -127,10 +127,10 @@ class VerifyStaticAnalysisStepTests(unittest.TestCase):
             raise unittest.SkipTest("PowerShell 7 (pwsh) is required")
         cls.shell = shell
 
-    def run_step(self, analyzer_body):
+    def run_step(self, analyzer_body, *, strict=False):
         with tempfile.TemporaryDirectory(prefix="mr verify analysis ") as directory:
             analyzer = Path(directory) / "static-analysis.ps1"
-            analyzer.write_text("param([string]$Tool, [int]$Jobs)\n" + analyzer_body + "\n",
+            analyzer.write_text("param([string]$Tool, [int]$Jobs, [switch]$Strict)\n" + analyzer_body + "\n",
                                 encoding="utf-8-sig")
             script = f"""
 $ErrorActionPreference = 'Stop'
@@ -153,6 +153,7 @@ function Write-Head([string]$Text) {{ Write-Host "== $Text" }}
 function Add-Failure([string]$Name, [string]$Detail) {{ Write-Host "  $Detail"; $failures.Add($Name) }}
 $failures = New-Object System.Collections.Generic.List[string]
 $StaticAnalysisScript = {ps_literal(analyzer)}
+$StrictCppcheck = ${str(strict).lower()}
 $BuildDir = 'X:\\verify build dir'
 $env:MR_BUILD_DIR = $null
 $step = ($statements[$start..($end - 1)] | ForEach-Object {{ $_.Extent.Text }}) -join "`n"
@@ -166,6 +167,39 @@ Write-Host ("AFTER-STEP env=" + [string]$env:MR_BUILD_DIR + "|")
                 [self.shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                  "-File", str(path)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+
+    def test_only_ci_promotes_cppcheck_style_findings(self):
+        for strict in (False, True):
+            with self.subTest(strict=strict):
+                result = self.run_step('Write-Host "TOOL=$Tool STRICT=$Strict"; exit 0', strict=strict)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn(f"TOOL=cppcheck STRICT={strict}", result.stdout)
+
+    def test_ci_enforces_three_analyzers_even_after_a_failed_check(self):
+        import yaml
+
+        workflow = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        steps = workflow["jobs"]["verify"]["steps"]
+        verify = next(step for step in steps if step.get("id") == "verify")
+        self.assertFalse(verify.get("continue-on-error"))
+        calls = [line for line in verify["run"].splitlines()
+                 if line.strip().startswith("pwsh -File scripts/verify.ps1 ")]
+        self.assertEqual(2, len(calls))  # Manual Soak and regular verification.
+        for call in calls:
+            self.assertIn("-StrictCppcheck", call.split())
+        upload = next(step for step in steps if "artifacts/static-analysis/" in
+                      step.get("with", {}).get("path", ""))
+        self.assertEqual("always()", upload["if"])
+        for tool in ("clang-tidy", "clazy"):
+            command = f"pwsh -File scripts/static-analysis.ps1 -Tool {tool} "
+            matches = [step for step in steps if step.get("run", "").startswith(command)]
+            self.assertEqual(1, len(matches))
+            step = matches[0]
+            self.assertGreater(steps.index(step), steps.index(verify))
+            self.assertLess(steps.index(step), steps.index(upload))
+            self.assertIn("-Strict", step["run"].split())
+            self.assertEqual("${{ !cancelled() && steps.verify.outcome != 'skipped' }}", step["if"])
+            self.assertFalse(step.get("continue-on-error"))
 
     def test_the_analyzer_reads_verifys_own_build_directory(self):
         # RV5-2: static-analysis.ps1 reads only MR_BUILD_DIR. Under -Distribution with the variable

@@ -545,7 +545,8 @@ ApplicationWindow {
         const auto selectedInView = [list] {
             auto *content = list->property("contentItem").value<QQuickItem *>();
             if (!content) return false;
-            for (auto *item : content->childItems()) {
+            const auto children = content->childItems();
+            for (auto *item : children) {
                 if (!item->isVisible() || !item->property("highlighted").toBool()) continue;
                 const qreal y = item->mapToItem(list, QPointF()).y();
                 return y >= -0.5 && y + item->height() <= list->height() + 0.5;

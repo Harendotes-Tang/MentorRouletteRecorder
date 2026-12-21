@@ -29,8 +29,6 @@ using mrtest::ask;
 using mrtest::askWithId;
 using mrtest::autoRun;
 using mrtest::collectorChinese;
-using mrtest::importStatuses;
-using mrtest::previewImport;
 using mrtest::runCount;
 
 /// The latest revision in \a runId's chain.
