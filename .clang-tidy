@@ -60,6 +60,9 @@ Checks: >
   -readability-trailing-comma,
   -readability-uppercase-literal-suffix
 HeaderFilterRegex: '(src[/\\]Desktop[/\\]cpp|tests[/\\]Desktop\.Tests)[/\\]'
+# CMake mirrors tests/Desktop.Tests in ASCII build trees. Qt's generated .moc
+# includes there are not project headers (non-ASCII builds put them in TEMP).
+ExcludeHeaderFilterRegex: 'tests[/\\]Desktop\.Tests[/\\][^/\\]+_autogen[/\\]include(_[^/\\]+)?[/\\].*\.moc$'
 FormatStyle: none
 CheckOptions:
   # QVERIFY / QCOMPARE expand to several statements each, so a UI-flow test with a few hundred

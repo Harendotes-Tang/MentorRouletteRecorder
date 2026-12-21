@@ -6,10 +6,13 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
 import unittest
+
+import yaml
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -22,6 +25,21 @@ def ps_literal(value: object) -> str:
 
 @unittest.skipUnless(os.name == "nt", "Windows analyzer source selection")
 class StaticAnalysisSelectionTests(unittest.TestCase):
+    def test_clang_tidy_distinguishes_cmake_moc_includes_from_project_headers(self):
+        config = yaml.safe_load((REPO / ".clang-tidy").read_text(encoding="utf-8"))
+        include = re.compile(config["HeaderFilterRegex"])
+        exclude = re.compile(config["ExcludeHeaderFilterRegex"])
+        for separator in ("/", "\\"):
+            for path, expected in (
+                ("src/Desktop/cpp/transport/IpcFraming.h", True),
+                ("tests/Desktop.Tests/support/DesktopTestRunner.h", True),
+                ("build/tests/Desktop.Tests/Shell_autogen/include/GuideTests.moc", False),
+                ("build/tests/Desktop.Tests/Shell_autogen/include_Debug/GuideTests.moc", False),
+            ):
+                with self.subTest(path=path, separator=separator):
+                    name = ("D:/a/repo/" + path).replace("/", separator)
+                    self.assertEqual(expected, bool(include.search(name) and not exclude.search(name)))
+
     def run_selection(self, entries: list[dict[str, object]],
                       fragments: tuple[str, ...] = ()) -> list[dict[str, object]]:
         """Execute the production helper definitions and foreach selector from its AST."""
