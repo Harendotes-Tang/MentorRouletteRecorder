@@ -179,6 +179,8 @@ set(MR_CPP_SOURCES
     cpp/GameSelectionController.h
     cpp/AppController.cpp
     cpp/DutyCommunityController.cpp
+    cpp/MentorPoolController.cpp
+    cpp/MentorPoolController.h
     cpp/AppController.h
     cpp/workflows/DailyBackupScheduler.cpp
     cpp/workflows/DailyBackupScheduler.h
@@ -549,6 +551,7 @@ set(MR_QML_FILES
     qml/components/CompassLoader.qml
     qml/components/ContentTypeTag.qml
     qml/dialogs/DutyCommunityDialog.qml
+    qml/dialogs/MentorPoolDialog.qml
     qml/dialogs/DutyCommunityToolbar.qml
     qml/dialogs/DutyCommunityRail.qml
     qml/dialogs/DutyCommunityReview.qml

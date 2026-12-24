@@ -107,15 +107,17 @@ bool isCaptureSettingKey(const QString &key)
 namespace mr {
 
 AppController::AppController(IBackend *backend, AppSettings *settings, QObject *parent,
-                             CollectorProcess *collector, TtsService::EngineMode speechEngine)
+                             CollectorProcess *collector, TtsService::EngineMode speechEngine,
+                             const QDateTime &desktopStartedUtc)
     : QObject(parent)
     , m_backend(backend)
     , m_settings(settings)
     , m_collector(collector)
     , m_history(new HistoryController(backend, this))
     , m_statistics(new StatisticsController(backend, this, settings ? preferredRecordRegion(*settings) : QString()))
-    , m_statisticsOverlay(new StatisticsOverlayController(settings, this))
+    , m_statisticsOverlay(new StatisticsOverlayController(settings, this, {}, desktopStartedUtc))
     , m_dutyCommunity(new DutyCommunityController(backend, this))
+    , m_mentorPool(new MentorPoolController(backend, this))
     , m_historyColumns(new HistoryColumnsController(settings, this))
     , m_recovery(new RecoveryController(backend, settings, this))
     , m_tts(new TtsService(settings, this, speechEngine))

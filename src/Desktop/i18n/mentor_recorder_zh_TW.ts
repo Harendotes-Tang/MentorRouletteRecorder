@@ -6051,6 +6051,14 @@ SHA256：%3</translation>
 <context>
     <name>DisclosureDialog</name>
     <message>
+        <source>联网五：导随池（默认关闭）</source>
+        <translation>連網五：導隨池（預設關閉）</translation>
+    </message>
+    <message>
+        <source>在「副本统计」的「导随池」允许联网后，后台服务会自动或按你的操作从 GitHub 或 GitCode 更新名单。来源能看到你的 IP 地址和所查区服。不会发送本机游戏版本、角色或导随记录。关闭联网后仍可查询本地名单。</source>
+        <translation>在「副本統計」的「導隨池」允許連網後，背景服務會自動或依你的操作從 GitHub 或 GitCode 更新清單。來源能看到你的 IP 位址和查詢的區服。不會傳送本機遊戲版本、角色或導隨紀錄。關閉連網後仍可查詢本機清單。</translation>
+    </message>
+    <message>
         <source>GitHub 持续低速时，软件会探测 GitCode 镜像。如果预计能更早下载完成，软件会先询问再切换。</source>
         <translation>GitHub 持續低速時，軟體會測試 GitCode 鏡像。如果預計能更早下載完成，會先詢問再切換。</translation>
     </message>
@@ -6131,12 +6139,12 @@ SHA256：%3</translation>
         <translation>記錄儲存在本機資料庫，介面與背景服務只在本機通訊。沒有遙測或雲端同步，下列連網請求不會上傳資料庫。</translation>
     </message>
     <message>
-        <source>后台服务仅为以下四类用途联网</source>
-        <translation>背景服務僅為以下四類用途連網</translation>
+        <source>后台服务仅为以下五类用途联网</source>
+        <translation>背景服務僅為以下五類用途連網</translation>
     </message>
     <message>
-        <source>界面本身不直接联网。后台服务只为下面四类用途发送请求，没有遥测。</source>
-        <translation>介面本身不直接連網。背景服務只為下面四類用途傳送請求，沒有遙測。</translation>
+        <source>界面本身不直接联网。后台服务只为下面五类用途发送请求，没有遥测。</source>
+        <translation>介面本身不直接連網。背景服務只為下面五類用途傳送請求，沒有遙測。</translation>
     </message>
     <message>
         <source>联网一：游戏更新后获取共享校准（默认开启，可关）</source>
@@ -6205,6 +6213,10 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>DungeonsPage</name>
+    <message>
+        <source>导随池</source>
+        <translation>導隨池</translation>
+    </message>
     <message>
         <source>查看副本概况</source>
         <translation>查看副本概況</translation>
@@ -18471,8 +18483,8 @@ SHA256：%3</translation>
         <translation>排本次數</translation>
     </message>
     <message>
-        <source>当日</source>
-        <translation>當日</translation>
+        <source>启动后</source>
+        <translation>啟動後</translation>
     </message>
     <message>
         <source>近七天</source>
@@ -18883,6 +18895,101 @@ SHA256：%3</translation>
     <message>
         <source>下一步</source>
         <translation>下一步</translation>
+    </message>
+</context>
+<context>
+    <name>MentorPoolDialog</name>
+    <message>
+        <source>导随池</source>
+        <translation>導隨池</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>關閉</translation>
+    </message>
+    <message>
+        <source>按副本名称或编号搜索</source>
+        <translation>依副本名稱或編號搜尋</translation>
+    </message>
+    <message>
+        <source>%1 / %2 个副本</source>
+        <translation>%1 / %2 個副本</translation>
+    </message>
+    <message>
+        <source>%1 · 游戏版本 %2</source>
+        <translation>%1 · 遊戲版本 %2</translation>
+    </message>
+    <message>
+        <source>本地缓存</source>
+        <translation>本機快取</translation>
+    </message>
+    <message>
+        <source>随包数据</source>
+        <translation>隨附資料</translation>
+    </message>
+    <message>
+        <source>没有匹配的副本</source>
+        <translation>找不到相符的副本</translation>
+    </message>
+    <message>
+        <source>正在读取导随池…</source>
+        <translation>正在讀取導隨池…</translation>
+    </message>
+    <message>
+        <source>暂无导随池数据</source>
+        <translation>暫無導隨池資料</translation>
+    </message>
+    <message>
+        <source>无法确认导随池状态，请重新读取。</source>
+        <translation>無法確認導隨池狀態，請重新讀取。</translation>
+    </message>
+    <message>
+        <source>当前环境已禁止导随池联网。</source>
+        <translation>目前環境已禁止導隨池連網。</translation>
+    </message>
+    <message>
+        <source>正在检查导随池更新…</source>
+        <translation>正在檢查導隨池更新…</translation>
+    </message>
+    <message>
+        <source>刷新失败，继续显示上次可用的名单。</source>
+        <translation>重新整理失敗，繼續顯示上次可用的清單。</translation>
+    </message>
+    <message>
+        <source>刷新失败，请稍后重试。</source>
+        <translation>重新整理失敗，請稍後再試。</translation>
+    </message>
+    <message>
+        <source>已检查更新。</source>
+        <translation>已檢查更新。</translation>
+    </message>
+    <message>
+        <source>允许联网更新导随池吗？开启后会从 GitHub 或 GitCode 的公共数据仓库自动获取各区服名单，不上传游戏版本或记录。</source>
+        <translation>允許連網更新導隨池嗎？開啟後會從 GitHub 或 GitCode 的公開資料庫自動取得各區服清單，不上傳遊戲版本或紀錄。</translation>
+    </message>
+    <message>
+        <source>仅离线查看。开启后会从 GitHub 或 GitCode 自动获取各区服名单。</source>
+        <translation>僅離線查看。開啟後會從 GitHub 或 GitCode 自動取得各區服清單。</translation>
+    </message>
+    <message>
+        <source>关闭联网更新</source>
+        <translation>關閉連網更新</translation>
+    </message>
+    <message>
+        <source>仅离线查看</source>
+        <translation>僅離線查看</translation>
+    </message>
+    <message>
+        <source>重新读取</source>
+        <translation>重新讀取</translation>
+    </message>
+    <message>
+        <source>允许联网更新</source>
+        <translation>允許連網更新</translation>
+    </message>
+    <message>
+        <source>刷新</source>
+        <translation>重新整理</translation>
     </message>
 </context>
 </TS>

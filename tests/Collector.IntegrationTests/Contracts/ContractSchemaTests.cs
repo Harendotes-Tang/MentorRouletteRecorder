@@ -73,6 +73,14 @@ public sealed class ContractSchemaTests
             Assert.True(update["enabled"]!.GetValue<bool>());
             Assert.False(update["update_available"]!.GetValue<bool>());
 
+            var pool = (await client.SendAsync("MentorPool", new JsonObject
+            {
+                ["region"] = "CN", ["action"] = "browse",
+            })).Require();
+            Assert.Equal("ask", pool["consent"]!.GetValue<string>());
+            Assert.Equal("bundled", pool["source"]!.GetValue<string>());
+            Assert.NotEmpty(pool["duties"]!.AsArray());
+
             // -- create two runs so the statistics and the exports have something to say --
             var firstRunId = await ManualRuns.CreateAsync(client, 900001);
             _ = await ManualRuns.CreateAsync(client, 900002, 24, "LEFT_OR_ABANDONED");
@@ -575,6 +583,49 @@ public sealed class ContractSchemaTests
     [Fact]
     public void PublishedDocumentMatchesItsDeclaredMetaSchema() =>
         Assert.True(MetaSchemas.Draft202012.Evaluate(ContractSchema.Root).IsValid);
+
+    [Fact]
+    public async Task MentorPoolValidatesBeforeChangingConsentAndKeepsOfflineDataAcrossRegions()
+    {
+        await using var fixture = ServerFixture.Start();
+        await using var client = await fixture.ConnectAsync();
+        foreach (var invalid in new[]
+                 {
+                     new JsonObject { ["action"] = "disable" },
+                     new JsonObject { ["action"] = "disable", ["region"] = "UNKNOWN" },
+                     new JsonObject { ["action"] = "disable", ["region"] = "cn" },
+                     new JsonObject { ["action"] = "disable", ["region"] = "CN", ["unexpected"] = true },
+                     new JsonObject { ["region"] = "TC" },
+                     new JsonObject { ["region"] = "GLOBAL", ["action"] = true },
+                     new JsonObject { ["region"] = "CN", ["action"] = "unknown" },
+                 })
+        {
+            Assert.False(ContractSchema.Evaluate(
+                "$defs/RequestEnvelope", ContractSchema.RequestEnvelope("MentorPool", invalid)).IsValid);
+            Assert.Equal(ErrorCodes.BadRequest, (await client.SendAsync("MentorPool", invalid)).ErrorCode);
+        }
+
+        async Task<JsonObject> Query(string region, string action, string consent)
+        {
+            var payload = new JsonObject { ["region"] = region, ["action"] = action };
+            ContractSchema.Validate("$defs/RequestEnvelope", ContractSchema.RequestEnvelope("MentorPool", payload), action);
+            var answer = ContractSchema.Answered(await client.SendAsync("MentorPool", payload), action);
+            Assert.Equal(region, answer["region"]!.GetValue<string>());
+            Assert.Equal(consent, answer["consent"]!.GetValue<string>());
+            Assert.Equal("bundled", answer["source"]!.GetValue<string>());
+            var ids = answer["duties"]!.AsArray().Select(row => row!["content_id"]!.GetValue<int>()).ToArray();
+            Assert.NotEmpty(ids);
+            Assert.Equal(ids.Distinct().Order(), ids);
+            return answer;
+        }
+
+        var first = await Query("TC", "browse", "ask");
+        await Query("CN", "disable", "disabled");
+        await Query("GLOBAL", "browse", "disabled");
+        var offline = await Query("TC", "refresh", "disabled");
+        Assert.Equal("blocked", offline["status"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(first["duties"], offline["duties"]));
+    }
 
     [Fact]
     public void RootRejectsInvalidResponsesAndReservedRequestTypes()

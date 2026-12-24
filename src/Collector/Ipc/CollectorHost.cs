@@ -84,6 +84,7 @@ public sealed class CollectorHost : IDisposable
     internal CommunityLibrary CommunityLibrary { get; }
     internal CommunityWorkspace CommunityWorkspace { get; }
     internal CommunityGithub CommunityGithub { get; }
+    internal MentorPoolService MentorPool { get; private set; } = null!;
 
     /// <summary>
     /// The local diagnostic log this process writes to, so <c>GetStatus</c> can report on the
@@ -280,6 +281,7 @@ public sealed class CollectorHost : IDisposable
             ReclaimOodleTempCopies(path, logger);
             var host = new CollectorHost(database, effectiveClock, Guid.NewGuid().ToString("D"));
             host.Settings.EnsureDefaults();
+            host.MentorPool = new MentorPoolService(host.Settings, effectiveClock);
             ImportedHistoryMaintenance.Run(host, logger);
             try
             {
@@ -755,6 +757,7 @@ public sealed class CollectorHost : IDisposable
         yield return ("shared_calibration_stop", () =>
             _captureStopped = LiveProtocol?.StopSharedCalibrationAsync() ?? Task.CompletedTask);
         yield return ("community_library_dispose", CommunityLibrary.Dispose);
+        yield return ("mentor_pool_dispose", MentorPool.Dispose);
         yield return ("speech_dispose", () => Speech?.Dispose());
 
         // Capture goes right after the round, before the update download and check below can use

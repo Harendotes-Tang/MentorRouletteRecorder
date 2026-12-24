@@ -177,6 +177,9 @@ QJsonObject argsFor(const QString &messageType)
                                       "最后一个 boss 一次过。"));
     } else if (messageType == QLatin1String("DutyCommunity")) {
         args.insert(QStringLiteral("action"), QStringLiteral("list"));
+    } else if (messageType == QLatin1String("MentorPool")) {
+        args.insert(QStringLiteral("action"), QStringLiteral("browse"));
+        args.insert(QStringLiteral("region"), QStringLiteral("CN"));
     } else if (messageType == QLatin1String("GetReflectionSummary")) {
         args.insert(QStringLiteral("recent_limit"), 3);
     } else if (messageType == QLatin1String("ExportCsv") ||
@@ -345,6 +348,7 @@ QStringList allMessageTypes()
         QStringLiteral("SetRunReflection"),
         QStringLiteral("GetReflectionSummary"),
         QStringLiteral("DutyCommunity"),
+        QStringLiteral("MentorPool"),
         QStringLiteral("ExportCsv"),
         QStringLiteral("ExportJson"),
         QStringLiteral("BackupDatabase"),

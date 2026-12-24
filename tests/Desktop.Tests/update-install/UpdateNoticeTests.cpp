@@ -928,10 +928,10 @@ ApplicationWindow {
         QStringList texts;
         collectText(dialog->property("contentItem").value<QQuickItem *>(), texts);
         const QString all = texts.join(QLatin1Char('\n'));
-        // Audit 2026-11-26 L1-1: the 提醒与宏 public library and the GitHub submission
-        // (docs/privacy-boundary.md §8.7) are a fourth kind of request.
-        QVERIFY(all.contains(QString::fromUtf8("后台服务仅为以下四类用途联网")));
-        QVERIFY(!all.contains(QString::fromUtf8("三类用途")));
+        QVERIFY(all.contains(QString::fromUtf8("后台服务仅为以下五类用途联网")));
+        QVERIFY(!all.contains(QString::fromUtf8("四类用途")));
+        QVERIFY(all.contains(QString::fromUtf8("联网五：导随池（默认关闭）")));
+        QVERIFY(all.contains(QString::fromUtf8("不会发送本机游戏版本、角色或导随记录")));
         QVERIFY(all.contains(QString::fromUtf8("联网四：提醒与宏的共享库和投稿（默认关闭）")));
         QVERIFY(all.contains(QString::fromUtf8("允许共享库联网")));
         // Audit 2026-11-26 RE-1: published builds submit through the browser only and

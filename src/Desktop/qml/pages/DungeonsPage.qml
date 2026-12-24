@@ -192,6 +192,11 @@ Item {
         }
     }
 
+    MentorPoolDialog {
+        id: mentorPoolDialog
+        onClosed: if (page.pageActive) poolButton.forceActiveFocus(Qt.TabFocusReason)
+    }
+
     Flickable {
         id: scroll
         anchors.fill: parent
@@ -274,6 +279,13 @@ Item {
                     Layout.preferredWidth: 150
                     selection: Runtime.app.recordRegion
                     onRegionPicked: function(region) { Runtime.app.recordRegion = region }
+                }
+                AppButton {
+                    id: poolButton
+                    objectName: "openMentorPool"
+                    text: qsTr("导随池")
+                    iconName: "book-open-text"
+                    onClicked: mentorPoolDialog.open()
                 }
             }
 

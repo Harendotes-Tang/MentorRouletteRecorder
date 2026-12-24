@@ -1,0 +1,1193 @@
+{
+  "schema_version": 1,
+  "region": "GLOBAL",
+  "generation": 1798096955,
+  "game_version": "7.58x1",
+  "duties": [
+    {
+      "content_id": 1,
+      "name": "the Thousand Maws of Toto–Rak"
+    },
+    {
+      "content_id": 2,
+      "name": "the Tam–Tara Deepcroft"
+    },
+    {
+      "content_id": 3,
+      "name": "Copperbell Mines"
+    },
+    {
+      "content_id": 4,
+      "name": "Sastasha"
+    },
+    {
+      "content_id": 5,
+      "name": "the Aurum Vale"
+    },
+    {
+      "content_id": 6,
+      "name": "Haukke Manor"
+    },
+    {
+      "content_id": 7,
+      "name": "Halatali"
+    },
+    {
+      "content_id": 8,
+      "name": "Brayflox's Longstop"
+    },
+    {
+      "content_id": 9,
+      "name": "the Sunken Temple of Qarn"
+    },
+    {
+      "content_id": 10,
+      "name": "the Wanderer's Palace"
+    },
+    {
+      "content_id": 11,
+      "name": "the Stone Vigil"
+    },
+    {
+      "content_id": 12,
+      "name": "Cutter's Cry"
+    },
+    {
+      "content_id": 13,
+      "name": "Dzemael Darkhold"
+    },
+    {
+      "content_id": 14,
+      "name": "Amdapor Keep"
+    },
+    {
+      "content_id": 15,
+      "name": "Castrum Meridianum"
+    },
+    {
+      "content_id": 16,
+      "name": "the Praetorium"
+    },
+    {
+      "content_id": 17,
+      "name": "Pharos Sirius"
+    },
+    {
+      "content_id": 18,
+      "name": "Copperbell Mines (Hard)"
+    },
+    {
+      "content_id": 19,
+      "name": "Haukke Manor (Hard)"
+    },
+    {
+      "content_id": 20,
+      "name": "Brayflox's Longstop (Hard)"
+    },
+    {
+      "content_id": 21,
+      "name": "Halatali (Hard)"
+    },
+    {
+      "content_id": 22,
+      "name": "the Lost City of Amdapor"
+    },
+    {
+      "content_id": 23,
+      "name": "Hullbreaker Isle"
+    },
+    {
+      "content_id": 24,
+      "name": "the Tam–Tara Deepcroft (Hard)"
+    },
+    {
+      "content_id": 25,
+      "name": "the Stone Vigil (Hard)"
+    },
+    {
+      "content_id": 26,
+      "name": "the Sunken Temple of Qarn (Hard)"
+    },
+    {
+      "content_id": 27,
+      "name": "Snowcloak"
+    },
+    {
+      "content_id": 28,
+      "name": "Sastasha (Hard)"
+    },
+    {
+      "content_id": 29,
+      "name": "Amdapor Keep (Hard)"
+    },
+    {
+      "content_id": 30,
+      "name": "the Wanderer's Palace (Hard)"
+    },
+    {
+      "content_id": 31,
+      "name": "the Great Gubal Library"
+    },
+    {
+      "content_id": 32,
+      "name": "the Keeper of the Lake"
+    },
+    {
+      "content_id": 33,
+      "name": "Neverreap"
+    },
+    {
+      "content_id": 34,
+      "name": "the Vault"
+    },
+    {
+      "content_id": 35,
+      "name": "the Fractal Continuum"
+    },
+    {
+      "content_id": 36,
+      "name": "the Dusk Vigil"
+    },
+    {
+      "content_id": 37,
+      "name": "Sohm Al"
+    },
+    {
+      "content_id": 38,
+      "name": "the Aetherochemical Research Facility"
+    },
+    {
+      "content_id": 39,
+      "name": "the Aery"
+    },
+    {
+      "content_id": 40,
+      "name": "Pharos Sirius (Hard)"
+    },
+    {
+      "content_id": 41,
+      "name": "Saint Mocianne's Arboretum"
+    },
+    {
+      "content_id": 42,
+      "name": "Basic Training: Enemy Parties"
+    },
+    {
+      "content_id": 43,
+      "name": "Under the Armor"
+    },
+    {
+      "content_id": 44,
+      "name": "Basic Training: Enemy Strongholds"
+    },
+    {
+      "content_id": 45,
+      "name": "Hero on the Half Shell"
+    },
+    {
+      "content_id": 46,
+      "name": "Pulling Poison Posies"
+    },
+    {
+      "content_id": 47,
+      "name": "Stinging Back"
+    },
+    {
+      "content_id": 48,
+      "name": "All's Well that Ends in the Well"
+    },
+    {
+      "content_id": 49,
+      "name": "Flicking Sticks and Taking Names"
+    },
+    {
+      "content_id": 50,
+      "name": "More than a Feeler"
+    },
+    {
+      "content_id": 51,
+      "name": "Annoy the Void"
+    },
+    {
+      "content_id": 52,
+      "name": "Shadow and Claw"
+    },
+    {
+      "content_id": 53,
+      "name": "Long Live the Queen"
+    },
+    {
+      "content_id": 54,
+      "name": "Ward Up"
+    },
+    {
+      "content_id": 55,
+      "name": "Solemn Trinity"
+    },
+    {
+      "content_id": 56,
+      "name": "the Bowl of Embers"
+    },
+    {
+      "content_id": 57,
+      "name": "the Navel"
+    },
+    {
+      "content_id": 58,
+      "name": "the Howling Eye"
+    },
+    {
+      "content_id": 59,
+      "name": "the Bowl of Embers (Hard)"
+    },
+    {
+      "content_id": 60,
+      "name": "the Navel (Hard)"
+    },
+    {
+      "content_id": 61,
+      "name": "the Howling Eye (Hard)"
+    },
+    {
+      "content_id": 63,
+      "name": "the Bowl of Embers (Extreme)"
+    },
+    {
+      "content_id": 64,
+      "name": "the Navel (Extreme)"
+    },
+    {
+      "content_id": 65,
+      "name": "the Howling Eye (Extreme)"
+    },
+    {
+      "content_id": 66,
+      "name": "Thornmarch (Hard)"
+    },
+    {
+      "content_id": 67,
+      "name": "Thornmarch (Extreme)"
+    },
+    {
+      "content_id": 68,
+      "name": "the Minstrel's Ballad: Ultima's Bane"
+    },
+    {
+      "content_id": 72,
+      "name": "the Whorleater (Hard)"
+    },
+    {
+      "content_id": 73,
+      "name": "the Whorleater (Extreme)"
+    },
+    {
+      "content_id": 74,
+      "name": "A Relic Reborn: the Chimera"
+    },
+    {
+      "content_id": 75,
+      "name": "A Relic Reborn: the Hydra"
+    },
+    {
+      "content_id": 76,
+      "name": "Battle on the Big Bridge"
+    },
+    {
+      "content_id": 77,
+      "name": "the Striking Tree (Hard)"
+    },
+    {
+      "content_id": 78,
+      "name": "the Striking Tree (Extreme)"
+    },
+    {
+      "content_id": 79,
+      "name": "the Akh Afah Amphitheatre (Hard)"
+    },
+    {
+      "content_id": 80,
+      "name": "the Akh Afah Amphitheatre (Extreme)"
+    },
+    {
+      "content_id": 81,
+      "name": "the Dragon's Neck"
+    },
+    {
+      "content_id": 82,
+      "name": "Urth's Fount"
+    },
+    {
+      "content_id": 84,
+      "name": "the Chrysalis"
+    },
+    {
+      "content_id": 85,
+      "name": "Battle in the Big Keep"
+    },
+    {
+      "content_id": 86,
+      "name": "Thok ast Thok (Hard)"
+    },
+    {
+      "content_id": 87,
+      "name": "Thok ast Thok (Extreme)"
+    },
+    {
+      "content_id": 88,
+      "name": "the Limitless Blue (Hard)"
+    },
+    {
+      "content_id": 89,
+      "name": "the Limitless Blue (Extreme)"
+    },
+    {
+      "content_id": 90,
+      "name": "the Singularity Reactor"
+    },
+    {
+      "content_id": 91,
+      "name": "the Minstrel's Ballad: Thordan's Reign"
+    },
+    {
+      "content_id": 92,
+      "name": "the Labyrinth of the Ancients"
+    },
+    {
+      "content_id": 102,
+      "name": "Syrcus Tower"
+    },
+    {
+      "content_id": 111,
+      "name": "the World of Darkness"
+    },
+    {
+      "content_id": 112,
+      "name": "Alexander - The Fist of the Father"
+    },
+    {
+      "content_id": 113,
+      "name": "Alexander - The Cuff of the Father"
+    },
+    {
+      "content_id": 114,
+      "name": "Alexander - The Arm of the Father"
+    },
+    {
+      "content_id": 115,
+      "name": "Alexander - The Burden of the Father"
+    },
+    {
+      "content_id": 120,
+      "name": "the Void Ark"
+    },
+    {
+      "content_id": 134,
+      "name": "Containment Bay S1T7"
+    },
+    {
+      "content_id": 135,
+      "name": "Containment Bay S1T7 (Extreme)"
+    },
+    {
+      "content_id": 136,
+      "name": "Alexander - The Fist of the Son"
+    },
+    {
+      "content_id": 137,
+      "name": "Alexander - The Cuff of the Son"
+    },
+    {
+      "content_id": 138,
+      "name": "Alexander - The Arm of the Son"
+    },
+    {
+      "content_id": 139,
+      "name": "Alexander - The Burden of the Son"
+    },
+    {
+      "content_id": 140,
+      "name": "the Lost City of Amdapor (Hard)"
+    },
+    {
+      "content_id": 141,
+      "name": "the Antitower"
+    },
+    {
+      "content_id": 168,
+      "name": "the Weeping City of Mhach"
+    },
+    {
+      "content_id": 169,
+      "name": "the Final Steps of Faith"
+    },
+    {
+      "content_id": 170,
+      "name": "the Minstrel's Ballad: Nidhogg's Rage"
+    },
+    {
+      "content_id": 171,
+      "name": "Sohr Khai"
+    },
+    {
+      "content_id": 172,
+      "name": "Hullbreaker Isle (Hard)"
+    },
+    {
+      "content_id": 182,
+      "name": "Xelphatol"
+    },
+    {
+      "content_id": 183,
+      "name": "Containment Bay P1T6"
+    },
+    {
+      "content_id": 184,
+      "name": "Containment Bay P1T6 (Extreme)"
+    },
+    {
+      "content_id": 186,
+      "name": "Alexander - The Eyes of the Creator"
+    },
+    {
+      "content_id": 187,
+      "name": "Alexander - The Breath of the Creator"
+    },
+    {
+      "content_id": 188,
+      "name": "Alexander - The Heart of the Creator"
+    },
+    {
+      "content_id": 189,
+      "name": "Alexander - The Soul of the Creator"
+    },
+    {
+      "content_id": 196,
+      "name": "the Great Gubal Library (Hard)"
+    },
+    {
+      "content_id": 219,
+      "name": "Baelsar's Wall"
+    },
+    {
+      "content_id": 220,
+      "name": "Dun Scaith"
+    },
+    {
+      "content_id": 221,
+      "name": "Sohm Al (Hard)"
+    },
+    {
+      "content_id": 223,
+      "name": "Containment Bay Z1T9"
+    },
+    {
+      "content_id": 224,
+      "name": "Containment Bay Z1T9 (Extreme)"
+    },
+    {
+      "content_id": 235,
+      "name": "Shisui of the Violet Tides"
+    },
+    {
+      "content_id": 236,
+      "name": "the Temple of the Fist"
+    },
+    {
+      "content_id": 238,
+      "name": "the Sirensong Sea"
+    },
+    {
+      "content_id": 239,
+      "name": "the Royal Menagerie"
+    },
+    {
+      "content_id": 240,
+      "name": "Bardam's Mettle"
+    },
+    {
+      "content_id": 241,
+      "name": "Doma Castle"
+    },
+    {
+      "content_id": 242,
+      "name": "Castrum Abania"
+    },
+    {
+      "content_id": 243,
+      "name": "the Pool of Tribute"
+    },
+    {
+      "content_id": 244,
+      "name": "the Pool of Tribute (Extreme)"
+    },
+    {
+      "content_id": 247,
+      "name": "Ala Mhigo"
+    },
+    {
+      "content_id": 252,
+      "name": "Deltascape V1.0"
+    },
+    {
+      "content_id": 253,
+      "name": "Deltascape V2.0"
+    },
+    {
+      "content_id": 254,
+      "name": "Deltascape V3.0"
+    },
+    {
+      "content_id": 255,
+      "name": "Deltascape V4.0"
+    },
+    {
+      "content_id": 262,
+      "name": "Kugane Castle"
+    },
+    {
+      "content_id": 263,
+      "name": "Emanation"
+    },
+    {
+      "content_id": 264,
+      "name": "Emanation (Extreme)"
+    },
+    {
+      "content_id": 278,
+      "name": "the Minstrel's Ballad: Shinryu's Domain"
+    },
+    {
+      "content_id": 279,
+      "name": "the Drowned City of Skalla"
+    },
+    {
+      "content_id": 281,
+      "name": "the Royal City of Rabanastre"
+    },
+    {
+      "content_id": 284,
+      "name": "Hells' Lid"
+    },
+    {
+      "content_id": 285,
+      "name": "the Fractal Continuum (Hard)"
+    },
+    {
+      "content_id": 286,
+      "name": "Sigmascape V1.0"
+    },
+    {
+      "content_id": 287,
+      "name": "Sigmascape V2.0"
+    },
+    {
+      "content_id": 288,
+      "name": "Sigmascape V3.0"
+    },
+    {
+      "content_id": 289,
+      "name": "Sigmascape V4.0"
+    },
+    {
+      "content_id": 290,
+      "name": "the Jade Stoa"
+    },
+    {
+      "content_id": 291,
+      "name": "the Jade Stoa (Extreme)"
+    },
+    {
+      "content_id": 474,
+      "name": "the Great Hunt"
+    },
+    {
+      "content_id": 475,
+      "name": "the Great Hunt (Extreme)"
+    },
+    {
+      "content_id": 536,
+      "name": "the Swallow's Compass"
+    },
+    {
+      "content_id": 537,
+      "name": "Castrum Fluminis"
+    },
+    {
+      "content_id": 538,
+      "name": "the Minstrel's Ballad: Tsukuyomi's Pain"
+    },
+    {
+      "content_id": 550,
+      "name": "the Ridorana Lighthouse"
+    },
+    {
+      "content_id": 584,
+      "name": "Saint Mocianne's Arboretum (Hard)"
+    },
+    {
+      "content_id": 585,
+      "name": "the Burn"
+    },
+    {
+      "content_id": 587,
+      "name": "Alphascape V1.0"
+    },
+    {
+      "content_id": 588,
+      "name": "Alphascape V2.0"
+    },
+    {
+      "content_id": 589,
+      "name": "Alphascape V3.0"
+    },
+    {
+      "content_id": 590,
+      "name": "Alphascape V4.0"
+    },
+    {
+      "content_id": 595,
+      "name": "Kugane Ohashi"
+    },
+    {
+      "content_id": 596,
+      "name": "Hells' Kier"
+    },
+    {
+      "content_id": 597,
+      "name": "Hells' Kier (Extreme)"
+    },
+    {
+      "content_id": 611,
+      "name": "the Ghimlyt Dark"
+    },
+    {
+      "content_id": 636,
+      "name": "the Orbonne Monastery"
+    },
+    {
+      "content_id": 637,
+      "name": "the Wreath of Snakes"
+    },
+    {
+      "content_id": 638,
+      "name": "the Wreath of Snakes (Extreme)"
+    },
+    {
+      "content_id": 649,
+      "name": "Dohn Mheg"
+    },
+    {
+      "content_id": 651,
+      "name": "the Qitana Ravel"
+    },
+    {
+      "content_id": 652,
+      "name": "Amaurot"
+    },
+    {
+      "content_id": 653,
+      "name": "Eden's Gate: Resurrection"
+    },
+    {
+      "content_id": 655,
+      "name": "the Twinning"
+    },
+    {
+      "content_id": 656,
+      "name": "Malikah's Well"
+    },
+    {
+      "content_id": 657,
+      "name": "the Dancing Plague"
+    },
+    {
+      "content_id": 658,
+      "name": "the Dancing Plague (Extreme)"
+    },
+    {
+      "content_id": 659,
+      "name": "Mt. Gulg"
+    },
+    {
+      "content_id": 661,
+      "name": "Akadaemia Anyder"
+    },
+    {
+      "content_id": 666,
+      "name": "the Crown of the Immaculate"
+    },
+    {
+      "content_id": 667,
+      "name": "the Crown of the Immaculate (Extreme)"
+    },
+    {
+      "content_id": 676,
+      "name": "Holminster Switch"
+    },
+    {
+      "content_id": 682,
+      "name": "Eden's Gate: Inundation"
+    },
+    {
+      "content_id": 684,
+      "name": "Eden's Gate: Descent"
+    },
+    {
+      "content_id": 687,
+      "name": "the Dying Gasp"
+    },
+    {
+      "content_id": 689,
+      "name": "Eden's Gate: Sepulture"
+    },
+    {
+      "content_id": 692,
+      "name": "the Grand Cosmos"
+    },
+    {
+      "content_id": 693,
+      "name": "the Minstrel's Ballad: Hades's Elegy"
+    },
+    {
+      "content_id": 700,
+      "name": "the Copied Factory"
+    },
+    {
+      "content_id": 714,
+      "name": "Anamnesis Anyder"
+    },
+    {
+      "content_id": 715,
+      "name": "Eden's Verse: Fulmination"
+    },
+    {
+      "content_id": 717,
+      "name": "Cinder Drift"
+    },
+    {
+      "content_id": 718,
+      "name": "Cinder Drift (Extreme)"
+    },
+    {
+      "content_id": 719,
+      "name": "Eden's Verse: Furor"
+    },
+    {
+      "content_id": 725,
+      "name": "Memoria Misera (Extreme)"
+    },
+    {
+      "content_id": 726,
+      "name": "Eden's Verse: Iconoclasm"
+    },
+    {
+      "content_id": 728,
+      "name": "Eden's Verse: Refulgence"
+    },
+    {
+      "content_id": 736,
+      "name": "the Puppets' Bunker"
+    },
+    {
+      "content_id": 737,
+      "name": "the Heroes' Gauntlet"
+    },
+    {
+      "content_id": 738,
+      "name": "the Seat of Sacrifice"
+    },
+    {
+      "content_id": 739,
+      "name": "the Seat of Sacrifice (Extreme)"
+    },
+    {
+      "content_id": 746,
+      "name": "Matoya's Relict"
+    },
+    {
+      "content_id": 747,
+      "name": "Eden's Promise: Litany"
+    },
+    {
+      "content_id": 749,
+      "name": "Eden's Promise: Umbra"
+    },
+    {
+      "content_id": 751,
+      "name": "Eden's Promise: Anamorphosis"
+    },
+    {
+      "content_id": 758,
+      "name": "Eden's Promise: Eternity"
+    },
+    {
+      "content_id": 762,
+      "name": "Castrum Marinum"
+    },
+    {
+      "content_id": 763,
+      "name": "Castrum Marinum (Extreme)"
+    },
+    {
+      "content_id": 777,
+      "name": "Paglth'an"
+    },
+    {
+      "content_id": 779,
+      "name": "the Tower at Paradigm's Breach"
+    },
+    {
+      "content_id": 781,
+      "name": "the Cloud Deck"
+    },
+    {
+      "content_id": 782,
+      "name": "the Cloud Deck (Extreme)"
+    },
+    {
+      "content_id": 783,
+      "name": "the Tower of Zot"
+    },
+    {
+      "content_id": 784,
+      "name": "the Stigma Dreamscape"
+    },
+    {
+      "content_id": 785,
+      "name": "the Tower of Babil"
+    },
+    {
+      "content_id": 786,
+      "name": "the Aitiascope"
+    },
+    {
+      "content_id": 787,
+      "name": "Ktisis Hyperboreia"
+    },
+    {
+      "content_id": 789,
+      "name": "Vanaspati"
+    },
+    {
+      "content_id": 790,
+      "name": "the Mothercrystal"
+    },
+    {
+      "content_id": 791,
+      "name": "the Minstrel's Ballad: Hydaelyn's Call"
+    },
+    {
+      "content_id": 792,
+      "name": "the Dead Ends"
+    },
+    {
+      "content_id": 794,
+      "name": "Smileton"
+    },
+    {
+      "content_id": 796,
+      "name": "the Final Day"
+    },
+    {
+      "content_id": 800,
+      "name": "Asphodelos: The Fourth Circle"
+    },
+    {
+      "content_id": 802,
+      "name": "the Dark Inside"
+    },
+    {
+      "content_id": 803,
+      "name": "the Minstrel's Ballad: Zodiark's Fall"
+    },
+    {
+      "content_id": 806,
+      "name": "Asphodelos: The Third Circle"
+    },
+    {
+      "content_id": 808,
+      "name": "Asphodelos: The First Circle"
+    },
+    {
+      "content_id": 810,
+      "name": "Asphodelos: The Second Circle"
+    },
+    {
+      "content_id": 822,
+      "name": "the Aetherfont"
+    },
+    {
+      "content_id": 823,
+      "name": "the Lunar Subterrane"
+    },
+    {
+      "content_id": 824,
+      "name": "Worqor Zormor"
+    },
+    {
+      "content_id": 825,
+      "name": "Origenics"
+    },
+    {
+      "content_id": 826,
+      "name": "Ihuykatumu"
+    },
+    {
+      "content_id": 827,
+      "name": "Alexandria"
+    },
+    {
+      "content_id": 829,
+      "name": "the Skydeep Cenote"
+    },
+    {
+      "content_id": 830,
+      "name": "the Porta Decumana"
+    },
+    {
+      "content_id": 831,
+      "name": "Vanguard"
+    },
+    {
+      "content_id": 832,
+      "name": "Worqor Lar Dor"
+    },
+    {
+      "content_id": 834,
+      "name": "Tender Valley"
+    },
+    {
+      "content_id": 844,
+      "name": "Alzadaal's Legacy"
+    },
+    {
+      "content_id": 846,
+      "name": "the Minstrel's Ballad: Endsinger's Aria"
+    },
+    {
+      "content_id": 866,
+      "name": "Aglaia"
+    },
+    {
+      "content_id": 869,
+      "name": "the Fell Court of Troia"
+    },
+    {
+      "content_id": 870,
+      "name": "Storm's Crown"
+    },
+    {
+      "content_id": 871,
+      "name": "Storm's Crown (Extreme)"
+    },
+    {
+      "content_id": 872,
+      "name": "Abyssos: The Fifth Circle"
+    },
+    {
+      "content_id": 876,
+      "name": "Abyssos: The Seventh Circle"
+    },
+    {
+      "content_id": 880,
+      "name": "Abyssos: The Sixth Circle"
+    },
+    {
+      "content_id": 883,
+      "name": "Abyssos: The Eighth Circle"
+    },
+    {
+      "content_id": 886,
+      "name": "Mount Ordeals"
+    },
+    {
+      "content_id": 896,
+      "name": "Lapis Manalis"
+    },
+    {
+      "content_id": 911,
+      "name": "Euphrosyne"
+    },
+    {
+      "content_id": 924,
+      "name": "Mount Ordeals (Extreme)"
+    },
+    {
+      "content_id": 936,
+      "name": "Anabaseios: The Ninth Circle"
+    },
+    {
+      "content_id": 938,
+      "name": "Anabaseios: The Tenth Circle"
+    },
+    {
+      "content_id": 940,
+      "name": "Anabaseios: The Eleventh Circle"
+    },
+    {
+      "content_id": 942,
+      "name": "Anabaseios: The Twelfth Circle"
+    },
+    {
+      "content_id": 944,
+      "name": "the Gilded Araya"
+    },
+    {
+      "content_id": 949,
+      "name": "the Voidcast Dais"
+    },
+    {
+      "content_id": 950,
+      "name": "the Voidcast Dais (Extreme)"
+    },
+    {
+      "content_id": 962,
+      "name": "Thaleia"
+    },
+    {
+      "content_id": 964,
+      "name": "the Abyssal Fracture"
+    },
+    {
+      "content_id": 965,
+      "name": "the Abyssal Fracture (Extreme)"
+    },
+    {
+      "content_id": 981,
+      "name": "The Strayborough Deadwalk"
+    },
+    {
+      "content_id": 984,
+      "name": "the Interphos"
+    },
+    {
+      "content_id": 985,
+      "name": "AAC Light-heavyweight M1"
+    },
+    {
+      "content_id": 987,
+      "name": "AAC Light-heavyweight M2"
+    },
+    {
+      "content_id": 989,
+      "name": "AAC Light-heavyweight M3"
+    },
+    {
+      "content_id": 991,
+      "name": "AAC Light-heavyweight M4"
+    },
+    {
+      "content_id": 995,
+      "name": "Everkeep"
+    },
+    {
+      "content_id": 1008,
+      "name": "Yuweyawata Field Station"
+    },
+    {
+      "content_id": 1011,
+      "name": "the Clyteum"
+    },
+    {
+      "content_id": 1015,
+      "name": "Jeuno: The First Walk"
+    },
+    {
+      "content_id": 1019,
+      "name": "AAC Cruiserweight M1"
+    },
+    {
+      "content_id": 1021,
+      "name": "AAC Cruiserweight M2"
+    },
+    {
+      "content_id": 1023,
+      "name": "AAC Cruiserweight M3"
+    },
+    {
+      "content_id": 1025,
+      "name": "AAC Cruiserweight M4"
+    },
+    {
+      "content_id": 1027,
+      "name": "the Underkeep"
+    },
+    {
+      "content_id": 1028,
+      "name": "the Meso Terminal"
+    },
+    {
+      "content_id": 1030,
+      "name": "Recollection"
+    },
+    {
+      "content_id": 1043,
+      "name": "the Windward Wilds"
+    },
+    {
+      "content_id": 1058,
+      "name": "San d'Oria: The Second Walk"
+    },
+    {
+      "content_id": 1061,
+      "name": "the Ageless Necropolis"
+    },
+    {
+      "content_id": 1064,
+      "name": "Mistwake"
+    },
+    {
+      "content_id": 1068,
+      "name": "AAC Heavyweight M1"
+    },
+    {
+      "content_id": 1070,
+      "name": "AAC Heavyweight M2"
+    },
+    {
+      "content_id": 1072,
+      "name": "AAC Heavyweight M3"
+    },
+    {
+      "content_id": 1074,
+      "name": "AAC Heavyweight M4"
+    },
+    {
+      "content_id": 1076,
+      "name": "Hell on Rails"
+    },
+    {
+      "content_id": 1115,
+      "name": "the Unmaking"
+    },
+    {
+      "content_id": 1117,
+      "name": "Windurst: The Third Walk"
+    }
+  ],
+  "provenance": {
+    "sheet": "ContentFinderCondition",
+    "flag": "MentorRoulette",
+    "source_rows": 1119,
+    "copyright": "FINAL FANTASY XIV © SQUARE ENIX CO., LTD.",
+    "xivapi_game_version": "a6763f1ad063eb10",
+    "requests": [
+      {
+        "url": "https://v2.xivapi.com/api/version",
+        "sha256": "8aba824b9e4a05a6b29ba87571f1775d48a618001ea725ac2f2809e5b34c77d0"
+      },
+      {
+        "url": "https://v2.xivapi.com/api/sheet/ContentFinderCondition?fields=Name%2CMentorRoulette&language=en&limit=500&version=a6763f1ad063eb10",
+        "sha256": "19b641b1054292073d6b301d843d1f92dbf52f2b7315f1240401dc5e4eb2568a"
+      },
+      {
+        "url": "https://v2.xivapi.com/api/sheet/ContentFinderCondition?fields=Name%2CMentorRoulette&language=en&limit=500&after=499&version=a6763f1ad063eb10",
+        "sha256": "d657a57682f4bea1d4940ce2f3bbe06234361fed327a123cd3dc9138b99e885a"
+      },
+      {
+        "url": "https://v2.xivapi.com/api/sheet/ContentFinderCondition?fields=Name%2CMentorRoulette&language=en&limit=500&after=999&version=a6763f1ad063eb10",
+        "sha256": "36a78c370cf52bdda3b4b5cd663974ec78041de51c037e9919245aa8bc41ad33"
+      }
+    ]
+  }
+}

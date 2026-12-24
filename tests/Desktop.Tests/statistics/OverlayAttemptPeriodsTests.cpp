@@ -61,7 +61,7 @@
 #endif
 
 namespace {
-/// Four entered, ended attempts spanning the selector's four calendar ranges.
+/// Four finished attempts spanning the calendar ranges and an older record.
 QJsonArray datedAttemptRuns()
 {
     QJsonArray runs;
@@ -128,13 +128,12 @@ private:
         QTRY_VERIFY(scene.item(QStringLiteral("floatingAttemptPeriod_last30"))->hasActiveFocus());
         QTest::keyClick(scene.floating(), Qt::Key_Right);
         QTRY_COMPARE(scene.overlay()->attemptPeriod(), QStringLiteral("all"));
-        auto *today = scene.item(QStringLiteral("floatingAttemptPeriod_today"));
-        QVERIFY(today);
-        today->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(scene.floating(), Qt::Key_Right);
+        QTRY_COMPARE(scene.overlay()->attemptPeriod(), QStringLiteral("sinceStart"));
+        QTRY_VERIFY(scene.item(QStringLiteral("floatingAttemptPeriod_sinceStart"))->hasActiveFocus());
+        QVERIFY(!scene.item(QStringLiteral("floatingAttemptPeriod_today")));
         QTest::keyClick(scene.floating(), Qt::Key_Space);
-        QTRY_COMPARE(scene.overlay()->attemptPeriod(), QStringLiteral("today"));
-        QTest::keyClick(scene.floating(), Qt::Key_Space);
-        QVERIFY(today->property("checked").toBool());
+        QVERIFY(scene.item(QStringLiteral("floatingAttemptPeriod_sinceStart"))->property("checked").toBool());
     }
 
 private Q_SLOTS:
@@ -142,6 +141,7 @@ private Q_SLOTS:
     void sharedSnapshotsRefreshWithoutOpeningTheMainPage();
     void attemptCountRefreshesWithDashboardChanges();
     void attemptPeriodsUsePointerKeyboardAndKeepOtherStatistics();
+    void sinceStartCountsOnlyRunsInThisWindow();
     void periodStatisticsHideOldChartsWhileLoadingAndOnFailure();
     void attemptCountDistinguishesLoadingFailureAndZero();
     void attemptRangeRenderedEvidence_data();
@@ -192,15 +192,15 @@ void OverlayAttemptPeriodsTests::attemptCountRefreshesWithDashboardChanges()
     scene.backend.setLiveMode(mr::MockBackend::LiveMode::None);
     scene.backend.resetRuns(datedAttemptRuns());
     QVERIFY2(scene.create(), qPrintable(scene.errors));
-    scene.overlay()->setAttemptPeriod(QStringLiteral("today"));
+    scene.overlay()->setAttemptPeriod(QStringLiteral("last7"));
     scene.overlay()->show();
     QTRY_VERIFY(scene.overlay()->attemptsKnown());
-    QTRY_COMPARE(scene.overlay()->attemptCount(), 1);
+    QTRY_COMPARE(scene.overlay()->attemptCount(), 2);
     scene.backend.resetRuns({});
     scene.app->refreshDashboard();
     QTRY_VERIFY(scene.overlay()->attemptsKnown());
     QTRY_COMPARE(scene.overlay()->attemptCount(), 0);
-    QCOMPARE(scene.overlay()->attemptPeriod(), QStringLiteral("today"));
+    QCOMPARE(scene.overlay()->attemptPeriod(), QStringLiteral("last7"));
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
@@ -219,7 +219,7 @@ void OverlayAttemptPeriodsTests::attemptPeriodsUsePointerKeyboardAndKeepOtherSta
     QVERIFY(progressItem);
     const auto progress = progressItem->property("text");
     const struct { const char *key; int count; } periods[] = {
-        {.key="today", .count=1}, {.key="last7", .count=2}, {.key="last30", .count=3}, {.key="all", .count=4}};
+        {.key="last7", .count=2}, {.key="last30", .count=3}, {.key="all", .count=4}};
     for (const auto &period : periods) {
         const QString key = QString::fromLatin1(period.key);
         QVERIFY(scene.click(QStringLiteral("floatingAttemptPeriod_") + key));
@@ -243,7 +243,7 @@ void OverlayAttemptPeriodsTests::attemptPeriodsUsePointerKeyboardAndKeepOtherSta
     QVERIFY(!QTest::currentTestFailed());
     scene.overlay()->hide();
     scene.overlay()->show();
-    QTRY_COMPARE(scene.overlay()->attemptPeriod(), QStringLiteral("today"));
+    QTRY_COMPARE(scene.overlay()->attemptPeriod(), QStringLiteral("sinceStart"));
     scene.overlay()->setModules({QStringLiteral("progress")});
     QTRY_VERIFY(!scene.item(QStringLiteral("floatingAttemptPeriods"), true));
     QVERIFY(!scene.item(QStringLiteral("floatingModule_attempts"), true));
@@ -255,7 +255,7 @@ void OverlayAttemptPeriodsTests::attemptPeriodsUsePointerKeyboardAndKeepOtherSta
             QTRY_COMPARE(scene.overlay()->dungeons()->totalAttemptCount(), 2);
         else
             QTRY_COMPARE(scene.overlay()->jobs()->totalAttemptCount(), 2);
-        QVERIFY(scene.click(QStringLiteral("floatingAttemptPeriod_today")));
+        QVERIFY(scene.click(QStringLiteral("floatingAttemptPeriod_sinceStart")));
     }
     scene.overlay()->setModules({QStringLiteral("attempts"), QStringLiteral("progress")});
     QTRY_VERIFY(scene.item(QStringLiteral("floatingAttemptPeriods"), true));
@@ -276,7 +276,7 @@ void OverlayAttemptPeriodsTests::periodStatisticsHideOldChartsWhileLoadingAndOnF
     scene.overlay()->show();
     QTRY_COMPARE(scene.item(QStringLiteral("floatingDungeonState"))->property("text").toString(), QStringLiteral("4/4"));
     scene.backend.holdRows = true;
-    scene.overlay()->setAttemptPeriod(QStringLiteral("today"));
+    scene.overlay()->setAttemptPeriod(QStringLiteral("sinceStart"));
     QTRY_COMPARE(scene.backend.pendingRows.size(), 2);
     QTRY_COMPARE(scene.item(QStringLiteral("floatingDungeonState"))->property("text").toString(), QString::fromUtf8("读取中…"));
     QTRY_COMPARE(scene.item(QStringLiteral("floatingJobMessage"))->property("text").toString(), QString::fromUtf8("读取中…"));
@@ -352,6 +352,33 @@ void OverlayAttemptPeriodsTests::attemptCountDistinguishesLoadingFailureAndZero(
     QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
 }
 
+void OverlayAttemptPeriodsTests::sinceStartCountsOnlyRunsInThisWindow()
+{
+    Scene scene;
+    scene.backend.setLiveMode(mr::MockBackend::LiveMode::None);
+    QVERIFY2(scene.create(QStringLiteral("workbench"), false), qPrintable(scene.errors));
+    const auto now = QDateTime::currentDateTimeUtc();
+    QJsonArray runs = datedAttemptRuns();
+    const QList<int> offsets{-3600, 0, 3600, -7200};
+    for (int i = 0; i < runs.size(); ++i) {
+        auto run = runs.at(i).toObject();
+        const auto timestamp = now.addSecs(offsets.at(i)).toString(Qt::ISODateWithMs);
+        for (const auto &key : {"matched_at_utc", "entered_at_utc", "ended_at_utc"})
+            run.insert(QLatin1String(key), timestamp);
+        runs[i] = run;
+    }
+    scene.backend.resetRuns(runs);
+    QVERIFY(scene.showFloating());
+    QTRY_COMPARE(scene.overlay()->attemptCount(), 4);
+    const auto progress = scene.item(QStringLiteral("floatingAchievementProgress"))->property("text");
+    QVERIFY(scene.click(QStringLiteral("floatingAttemptPeriod_sinceStart")));
+    QTRY_COMPARE(scene.overlay()->attemptCount(), 1);
+    verifyAttemptPeriodStatistics(scene, 1);
+    QCOMPARE(scene.item(QStringLiteral("floatingAchievementProgress"))->property("text"), progress);
+    QVERIFY(scene.grabAttempts(QStringLiteral("since-start")));
+    QVERIFY2(scene.errors.isEmpty(), qPrintable(scene.errors));
+}
+
 void OverlayAttemptPeriodsTests::attemptRangeRenderedEvidence_data()
 {
     QTest::addColumn<QString>("style");
@@ -376,6 +403,8 @@ void OverlayAttemptPeriodsTests::attemptRangeRenderedEvidence()
     QVERIFY(scene.showFloating());
     QTRY_COMPARE(scene.floating()->width(), 240);
     QTRY_VERIFY(scene.overlay()->attemptsKnown());
+    QVERIFY(scene.click(QStringLiteral("floatingAttemptPeriod_sinceStart")));
+    QTRY_COMPARE(scene.overlay()->attemptPeriod(), QStringLiteral("sinceStart"));
     const QVariantList periodOptions = scene.overlay()->attemptPeriodOptions();
     for (const QVariant &entry : periodOptions) {
         const QVariantMap period = entry.toMap();

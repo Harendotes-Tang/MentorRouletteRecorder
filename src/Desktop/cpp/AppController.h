@@ -41,6 +41,7 @@
 #include "StatisticsController.h"
 #include "StatisticsOverlayController.h"
 #include "DutyCommunityController.h"
+#include "MentorPoolController.h"
 #include "HistoryColumnsController.h"
 #include "RecoveryController.h"
 #include "TtsService.h"
@@ -118,6 +119,7 @@ class AppController final : public QObject, public CaptureValidationController::
     Q_PROPERTY(bool ffxivRunning READ ffxivRunning NOTIFY statusChanged)
     Q_PROPERTY(QVariantMap currentRun READ currentRun NOTIFY currentRunChanged)
     Q_PROPERTY(mr::DutyCommunityController *dutyCommunity READ dutyCommunity CONSTANT)
+    Q_PROPERTY(mr::MentorPoolController *mentorPool READ mentorPool CONSTANT)
     Q_PROPERTY(QVariantMap activeCommunityRun READ activeCommunityRun NOTIFY currentRunChanged)
     Q_PROPERTY(QVariantMap currentGuideRun READ currentGuideRun NOTIFY currentRunChanged)
     Q_PROPERTY(QString currentRunState READ currentRunState NOTIFY currentRunChanged)
@@ -369,7 +371,8 @@ public:
     /// in the program; a test passes TtsService::EngineMode::Mock, which plays no sound.
     AppController(IBackend *backend, AppSettings *settings, QObject *parent = nullptr,
                   CollectorProcess *collector = nullptr,
-                  TtsService::EngineMode speechEngine = TtsService::EngineMode::System);
+                  TtsService::EngineMode speechEngine = TtsService::EngineMode::System,
+                  const QDateTime &desktopStartedUtc = {});
     ~AppController() override;
 
     AppSettings *settings() const { return m_settings; }
@@ -571,6 +574,7 @@ public:
     JobStatsModel *jobs() const { return m_statistics->jobs(); }
     StatisticsOverlayController *statisticsOverlay() const { return m_statisticsOverlay; }
     DutyCommunityController *dutyCommunity() const { return m_dutyCommunity; }
+    MentorPoolController *mentorPool() const { return m_mentorPool; }
     QVariantMap activeCommunityRun() const;
     QVariantMap currentGuideRun() const;
     HistoryColumnsController *historyColumns() const { return m_historyColumns; }
@@ -1185,6 +1189,7 @@ private:
     StatisticsController *m_statistics = nullptr;
     StatisticsOverlayController *m_statisticsOverlay = nullptr;
     DutyCommunityController *m_dutyCommunity = nullptr;
+    MentorPoolController *m_mentorPool = nullptr;
     HistoryColumnsController *m_historyColumns = nullptr;
     RecoveryController *m_recovery = nullptr;
     /// Owns completion order, prompt queues and recovery-context tokens; the

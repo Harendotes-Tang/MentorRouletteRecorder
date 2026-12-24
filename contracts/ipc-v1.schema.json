@@ -35,7 +35,7 @@
         "SoftDeleteRun", "RestoreRun", "BatchMutateRuns", "PreviewRunRegionMigration", "GetHistoryRetentionSettings", "UpdateHistoryRetentionSettings", "GetPendingImageCleanup", "AcknowledgeImageCleanup", "GetRunRevisions", "UpdateAchievementBaseline",
         "CreateCharacterProfile", "UpdateCharacterProfile", "DeleteCharacterProfile", "ResolveCharacterIdentity", "ExportCsv",
         "ExportJson", "BackupDatabase", "SubscribeLiveEvents", "ExportDiagnosticsReport",
-        "SetRunReflection", "GetReflectionSummary", "DutyCommunity", "PreviewRunImport", "CommitRunImport",
+        "SetRunReflection", "GetReflectionSummary", "DutyCommunity", "MentorPool", "PreviewRunImport", "CommitRunImport",
         "StartCaptureValidation", "GetCaptureValidationStatus", "AddCaptureValidationMarker", "StopCaptureValidation",
         "UndoRevision", "GetRunEvents", "GetCaptureSettings", "UpdateCaptureSettings",
         "QueryCandidateObservations", "ReviewCandidateObservation", "ExportCandidateEvidence",
@@ -1247,6 +1247,7 @@
         { "if": { "properties": { "message_type": { "const": "ExportDiagnosticsReport" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/ExportDiagnosticsReportRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "SetRunReflection" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/SetRunReflectionRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "DutyCommunity" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/DutyCommunityRequest" } } } },
+        { "if": { "properties": { "message_type": { "const": "MentorPool" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/MentorPoolRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "GetReflectionSummary" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/GetReflectionSummaryRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "UndoRevision" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/RunReasonRequest" } } } },
         { "if": { "properties": { "message_type": { "const": "GetRunEvents" } }, "required": ["message_type"] }, "then": { "properties": { "payload": { "$ref": "#/$defs/GetRunEventsRequest" } } } },
@@ -2081,6 +2082,17 @@
       }
     },
 
+    "MentorPoolRegion": { "enum": ["CN", "TC", "GLOBAL"] },
+    "MentorPoolRequest": {
+      "description": "Browse one region, change the separate global consent for pool downloads or request an immediate check. No action waits for the download.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["region", "action"],
+      "properties": {
+        "region": { "$ref": "#/$defs/MentorPoolRegion" },
+        "action": { "enum": ["browse", "enable", "disable", "refresh"] }
+      }
+    },
     "DutyCommunityRequest": {
       "oneOf": [
         {"type":"object","properties":{"action":{"const":"list"},"offset":{"type":"integer","minimum":0,"maximum":400}},"required":["action"],"additionalProperties":false},
@@ -2352,6 +2364,7 @@
         { "if": { "properties": { "message_type": { "const": "ExportDiagnosticsReport" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/ExportDiagnosticsReport" } } } },
         { "if": { "properties": { "message_type": { "const": "SetRunReflection" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/SetRunReflection" } } } },
         { "if": { "properties": { "message_type": { "const": "DutyCommunity" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/DutyCommunity" } } } },
+        { "if": { "properties": { "message_type": { "const": "MentorPool" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/MentorPool" } } } },
         { "if": { "properties": { "message_type": { "const": "GetReflectionSummary" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/GetReflectionSummary" } } } },
         { "if": { "properties": { "message_type": { "const": "SubscribeLiveEvents" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/SubscribeLiveEvents" } } } },
         { "if": { "properties": { "message_type": { "const": "UndoRevision" } } }, "then": { "properties": { "payload": { "$ref": "#/$defs/ResponsePayloads/$defs/UndoRevision" } } } },
@@ -2430,6 +2443,7 @@
       "ExportDiagnosticsReport": { "$ref": "#/$defs/ResponsePayloads/$defs/ExportDiagnosticsReport" },
       "SetRunReflection": { "$ref": "#/$defs/ResponsePayloads/$defs/SetRunReflection" },
       "DutyCommunity": { "$ref": "#/$defs/ResponsePayloads/$defs/DutyCommunity" },
+      "MentorPool": { "$ref": "#/$defs/ResponsePayloads/$defs/MentorPool" },
       "GetReflectionSummary": { "$ref": "#/$defs/ResponsePayloads/$defs/GetReflectionSummary" },
       "SubscribeLiveEvents": { "$ref": "#/$defs/ResponsePayloads/$defs/SubscribeLiveEvents" },
       "UndoRevision": { "$ref": "#/$defs/ResponsePayloads/$defs/UndoRevision" },
@@ -2697,6 +2711,34 @@
             },
             "run": { "$ref": "#/$defs/Run" }
           }
+        },
+        "MentorPool": {
+          "description": "Snapshot of one region's published mentor roulette duties. While refreshing, browse again for the outcome. A failed download leaves the last usable snapshot available.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["region", "consent", "status", "source", "game_version", "generation", "duties"],
+          "properties": {
+            "region": { "$ref": "#/$defs/MentorPoolRegion" },
+            "consent": { "enum": ["ask", "enabled", "disabled"] },
+            "status": { "enum": ["idle", "refreshing", "ready", "failed", "blocked"] },
+            "source": { "enum": ["none", "bundled", "cache"] },
+            "game_version": { "type": "string", "maxLength": 128, "not": { "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]" } },
+            "generation": { "type": "integer", "minimum": 0, "maximum": 253402300799, "description": "Publication generation in Unix seconds, or zero when unavailable." },
+            "duties": {
+              "type": "array", "maxItems": 1500,
+              "description": "Strictly ascending by content_id, without historical fallback rows.",
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["content_id", "name"],
+                "properties": {
+                  "content_id": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 160, "not": { "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]" } }
+                }
+              }
+            }
+          },
+          "if": { "properties": { "source": { "const": "none" } } },
+          "then": { "properties": { "game_version": { "const": "" }, "generation": { "const": 0 }, "duties": { "maxItems": 0 } } },
+          "else": { "properties": { "game_version": { "minLength": 1 }, "generation": { "minimum": 1 }, "duties": { "minItems": 1 } } }
         },
         "DutyCommunity": {
           "type": "object",

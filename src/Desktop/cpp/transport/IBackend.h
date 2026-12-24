@@ -417,6 +417,8 @@ public:
     BackendReply *setRunReflection(const QString &runId, const QString &mood,
                                    const QString &text);
     BackendReply *dutyCommunity(const QJsonObject &payload);
+    /// $defs/MentorPoolRequest. A refresh answers immediately with the current snapshot.
+    BackendReply *mentorPool(const QJsonObject &payload);
 
     /// $defs/GetReflectionSummaryRequest. \a recentLimit is the number of
     /// recent entries the dashboard panel shows (0..20).

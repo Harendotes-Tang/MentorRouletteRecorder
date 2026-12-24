@@ -74,7 +74,7 @@ public sealed class MessageDispatcher
         "CreateCharacterProfile", "UpdateCharacterProfile", "DeleteCharacterProfile", "ResolveCharacterIdentity",
         "BatchMutateRuns", "PreviewRunRegionMigration", "GetHistoryRetentionSettings", "UpdateHistoryRetentionSettings", "GetPendingImageCleanup", "AcknowledgeImageCleanup",
         "ExportJson", "BackupDatabase", "PreviewRunImport", "CommitRunImport", "SubscribeLiveEvents", "ExportDiagnosticsReport",
-        "SetRunReflection", "GetReflectionSummary", "DutyCommunity",
+        "SetRunReflection", "GetReflectionSummary", "DutyCommunity", "MentorPool",
         "StartCaptureValidation", "GetCaptureValidationStatus", "AddCaptureValidationMarker", "StopCaptureValidation",
         "UndoRevision", "GetRunEvents", "GetCaptureSettings", "UpdateCaptureSettings",
         "QueryCandidateObservations", "ReviewCandidateObservation", "ExportCandidateEvidence",
@@ -222,6 +222,7 @@ public sealed class MessageDispatcher
             "SetRunReflection" => ReflectionHandlers.SetRunReflection(_host, request.RequestId, reader),
             "GetReflectionSummary" => ReflectionHandlers.GetReflectionSummary(_host, reader),
             "DutyCommunity" => CommunityHandlers.HandleAsync(_host, request, CancellationToken.None).GetAwaiter().GetResult(),
+            "MentorPool" => MentorPool(reader),
             "QueryCandidateObservations" => CandidateHandlers.Query(_host, reader),
             "ReviewCandidateObservation" => CandidateHandlers.Review(_host, request.RequestId, reader),
             "ExportCandidateEvidence" => CandidateHandlers.Export(_host, reader),
@@ -474,11 +475,27 @@ public sealed class MessageDispatcher
         };
     }
 
+    private JsonObject MentorPool(PayloadReader reader)
+    {
+        reader.RejectUnknown("region", "action");
+        var region = reader.RequiredEnum<Region>("region");
+        if (region is not (Region.Cn or Region.Tc or Region.Global))
+            throw CollectorException.BadRequest(CollectorTexts.IpcFieldOnlyValues("region", "CN / TC / GLOBAL"), "payload.region");
+        var action = reader.RequiredString("action", 7);
+        if (action is not ("browse" or "enable" or "disable" or "refresh"))
+            throw CollectorException.BadRequest(
+                CollectorTexts.IpcFieldOnlyValues("action", "browse / enable / disable / refresh"), "payload.action");
+
+        // Only the local snapshot is returned here. Downloads never hold up the pipe.
+        return _host.MentorPool.Handle(region, action);
+    }
+
     private JsonObject GetStatus(PayloadReader reader)
     {
         reader.RequireEmpty();
 
         var snapshot = _host.Capture.Snapshot();
+        _host.MentorPool.Observe(snapshot.Game.Region, snapshot.Game.GameBuild);
         var messages = new List<UserText>(snapshot.Warnings);
         if (_host.Recovery.RecoveredCount > 0)
         {

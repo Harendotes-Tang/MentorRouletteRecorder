@@ -37,6 +37,7 @@
     -->
     <EmbeddedResource Include="..\..\migrations\*.sql" LogicalName="MentorRecorder.Collector.Migrations.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\data\jobs\jobs.json" LogicalName="MentorRecorder.Collector.Data.jobs.json" Condition="Exists('..\..\data\jobs\jobs.json')" />
+    <EmbeddedResource Include="..\..\data\mentor-pool\*.json" LogicalName="MentorRecorder.Collector.Data.MentorPool.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\data\duties\*.json" LogicalName="MentorRecorder.Collector.Data.Duties.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\data\roulettes\*.json" LogicalName="MentorRecorder.Collector.Data.Roulettes.%(Filename)%(Extension)" />
     <!--

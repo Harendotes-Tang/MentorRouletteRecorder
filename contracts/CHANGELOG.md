@@ -1,5 +1,13 @@
 # IPC 契约变更记录 / IPC contract changelog
 
+## 2026-12-24 · 按区服查询与刷新导随池
+
+- 新增 `MentorPool`。请求指定区服 `region`（CN、TC、GLOBAL）和操作 `action`。首次 `browse` 返回待确认的 `ask` 和本地名单。
+  `enable` 与 `disable` 只更改导随池的联网授权，三个区服共用该选择。未开启时，`refresh` 不发起下载。
+- 应答始终返回该区服的快照，包含授权、刷新状态、来源、游戏表版本、发布代次和按编号升序排列的副本编号与名称。
+  刷新期间返回 `refreshing`，桌面端用 `browse` 查询结果。下载失败保留旧表，没有可用表时返回 `source=none`、空版本、代次 0 和空数组。
+  本消息不改变副本目录、采集识别或历史统计。旧采集服务会以 `ERR_BAD_REQUEST` 拒绝本消息。
+
 ## 2026-12-17 · 以管理员身份运行时的数据目录（审查 2026-12-16）
 
 - IPC 契约不变。文本目录（[collector-texts.md](collector-texts.md)）新增两句拒绝启动的说明，经标准错误的 `MR-TEXT` 行给出

@@ -213,7 +213,7 @@ void StatsRowsModel::reload()
     // Refreshing the rows already on screen for the same filter is quiet: a
     // live refresh would otherwise blank every consumer that waits for
     // !loading (the overlay's 副本统计 / 职业统计) on each run state change.
-    const bool quiet = m_hasSnapshot && m_loadedFilter == m_filter && m_loadError.text().isEmpty();
+    const bool quiet = m_hasSnapshot && isStatisticsRefresh(m_loadedFilter, m_filter) && m_loadError.text().isEmpty();
     if (!quiet) {
         m_loading = true;
         Q_EMIT loadingChanged();

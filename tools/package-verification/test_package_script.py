@@ -570,7 +570,7 @@ if ($LASTEXITCODE -ne 0) {{ throw 'MSBuild property evaluation failed' }}
     # ------------------------- every process the scripts start carries every kill switch (M-6, audit 2026-11-26)
 
     KILL_SWITCHES = {"MR_DISABLE_SHARED_FETCH", "MR_DISABLE_ONLINE_SPEECH",
-                     "MR_DISABLE_UPDATE_CHECK", "MR_DISABLE_DUTY_COMMUNITY"}
+                     "MR_DISABLE_UPDATE_CHECK", "MR_DISABLE_DUTY_COMMUNITY", "MR_DISABLE_MENTOR_POOL"}
 
     def test_verify_test_and_the_package_probes_set_every_network_kill_switch(self):
         scripts = REPO / "scripts"

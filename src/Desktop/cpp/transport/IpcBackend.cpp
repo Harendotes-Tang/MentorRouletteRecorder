@@ -302,6 +302,8 @@ QJsonObject IpcBackend::buildRequestForTest(const QString &messageType,
                                  stringArg(args, "text"));
     } else if (messageType == QLatin1String("DutyCommunity")) {
         backend.dutyCommunity(args);
+    } else if (messageType == QLatin1String("MentorPool")) {
+        backend.mentorPool(args);
     } else if (messageType == QLatin1String("GetReflectionSummary")) {
         backend.getReflectionSummary(intArg(args, "recent_limit", 3));
     } else if (messageType == QLatin1String("ExportCsv")) {

@@ -58,7 +58,11 @@ def parse_csv(text, required, sheet):
     shifted row fails instead of silently associating a name with another territory.
     Returns all named columns, including optional party-size columns when supplied.
     """
-    source = list(csv.reader(io.StringIO(text)))
+    return parse_rows(list(csv.reader(io.StringIO(text))), required, sheet)
+
+
+def parse_rows(source, required, sheet):
+    """Validate the SaintCoinach records after any source-specific header correction."""
     if len(source) < 4 or source[0][0:1] != ["key"] or source[1][0:1] != ["#"]:
         raise ValueError("%s.csv has no SaintCoinach header/data" % sheet)
     names, types = source[1], source[2]

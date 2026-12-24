@@ -686,11 +686,15 @@ void IpcIntegrationTests::overlayAttemptPeriodsUseRealHistoryDates()
 {
     // Exercise the shipping controller's filter through the real pipe. Each
     // range has a baseline so other integration fixtures cannot change counts.
-    mr::StatisticsOverlayController overlay(nullptr);
+    const QDate today(2026, 10, 22);
+    const QTimeZone zone("Asia/Shanghai");
+    const QDateTime start(today.addDays(-1), QTime(23, 0, 0, 123), zone);
+    const QDateTime now(today, QTime(1, 0, 0, 456), zone);
+    mr::StatisticsOverlayController overlay(nullptr, nullptr, [now] { return now; }, start.toUTC());
     overlay.setBackend(m_backend);
     overlay.setModules({QStringLiteral("attempts"), QStringLiteral("dungeons"), QStringLiteral("jobs")});
     overlay.show();
-    const QStringList periods{QStringLiteral("today"), QStringLiteral("last7"),
+    const QStringList periods{QStringLiteral("sinceStart"), QStringLiteral("last7"),
                               QStringLiteral("last30"), QStringLiteral("all")};
     QList<int> before;
     QList<int> dungeonsBefore;
@@ -710,8 +714,6 @@ void IpcIntegrationTests::overlayAttemptPeriodsUseRealHistoryDates()
         clearsBefore.append(overlay.dungeons()->totalCompletedCount());
     }
 
-    const QDate today = QDate::currentDate();
-    const QTimeZone zone = QTimeZone::systemTimeZone();
     const auto utcText = [](const QDateTime &value) {
         return value.toUTC().toString(Qt::ISODateWithMs);
     };
@@ -725,6 +727,13 @@ void IpcIntegrationTests::overlayAttemptPeriodsUseRealHistoryDates()
             {QStringLiteral("source_recorded_at_utc"),
              utcText(today.addDays(-daysAgo).startOfDay(zone))},
             {QStringLiteral("source_key"), QStringLiteral("overlay-period-%1").arg(daysAgo)}});
+    }
+    // Both launch and refresh instants are inclusive. The adjacent milliseconds
+    // remain in their calendar periods, but outside this desktop session.
+    for (const auto &at : {start.addMSecs(-1), start, now, now.addMSecs(1)}) {
+        const auto name = QStringLiteral("overlay-session-%1").arg(at.toMSecsSinceEpoch());
+        rows.append(QJsonObject{{"duty_name", name}, {"result", "COMPLETED"},
+                                {"source_recorded_at_utc", utcText(at)}, {"source_key", name}});
     }
     // A source calendar date must use the paired history day bounds. An
     // entirely undated confirmed import belongs exclusively to All.
@@ -773,7 +782,7 @@ void IpcIntegrationTests::overlayAttemptPeriodsUseRealHistoryDates()
     QVERIFY2(cancelled.ok, qPrintable(cancelled.message));
     const Outcome global = await(m_backend->getDashboardStats());
     QVERIFY(global.ok);
-    const QList<int> expectedDelta{2, 4, 6, 8};
+    const QList<int> expectedDelta{4, 8, 10, 12};
     for (qsizetype index = 0; index < periods.size(); ++index) {
         overlay.setAttemptPeriod(periods.at(index));
         overlay.refreshAttempts();
@@ -794,7 +803,6 @@ void IpcIntegrationTests::overlayAttemptPeriodsUseRealHistoryDates()
              global.payload.value(QStringLiteral("achievement_progress")));
     QCOMPARE(unchangedGlobal.payload.value(QStringLiteral("attempt_count")),
              global.payload.value(QStringLiteral("attempt_count")));
-    QCOMPARE(QDate::currentDate(), today);
 }
 
 void IpcIntegrationTests::personalImportPreviewCommitRetryAndCompletion()

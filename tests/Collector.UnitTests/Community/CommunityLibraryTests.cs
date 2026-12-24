@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Community;
+using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Speech;
 using MentorRecorder.Collector.Storage.Repositories;
 
@@ -387,6 +388,47 @@ public sealed class CommunityLibraryTests
                      "issues/1",
                  })
             Assert.False(CommunityHttp.IsAllowedAddress(url), url);
+    }
+
+    [Theory]
+    [InlineData(Region.Cn, "cn")]
+    [InlineData(Region.Global, "global")]
+    [InlineData(Region.Tc, "tc")]
+    public async Task MentorPoolUsesOnlyThePublishedRegionalPathAndGatesTheSend(Region region, string file)
+    {
+        Assert.Equal($"mentor-pool/v1/{file}.json", CommunityHttp.MentorPoolPath(region));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CommunityHttp.MentorPoolPath(Region.Unknown));
+        using var revoked = new CancellationTokenSource();
+        var attempts = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CommunityHttp.GetMentorPoolAsync(
+            region, _ => true, revoked.Token, _ =>
+            {
+                attempts++;
+                revoked.Cancel();
+                return Task.FromCanceled<byte[]?>(revoked.Token);
+            }));
+        Assert.Equal(1, attempts);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MentorPoolWaitsForThePrimaryEvenIfAMirrorHasAValidOlderTable(bool primaryAvailable)
+    {
+        var primary = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var paths = new List<string>();
+        byte[] oldTable = [1];
+        byte[] newTable = [2];
+        var read = CommunityHttp.GetMentorPoolAsync(Region.Cn, (uri, _) =>
+        {
+            paths.Add(uri);
+            return paths.Count == 1 ? primary.Task : Task.FromResult<byte[]?>(oldTable);
+        }, TimeSpan.Zero, CancellationToken.None, _ => true, send => send());
+        Assert.Equal([CommunityHttp.RawRoot + "main/mentor-pool/v1/cn.json",
+                      CommunityHttp.MirrorRoot + "mentor-pool/v1/cn.json?ref=main"], paths);
+        Assert.False(read.IsCompleted);
+        primary.SetResult(primaryAvailable ? newTable : null);
+        Assert.Same(primaryAvailable ? newTable : oldTable, await read);
     }
 
     [Fact]

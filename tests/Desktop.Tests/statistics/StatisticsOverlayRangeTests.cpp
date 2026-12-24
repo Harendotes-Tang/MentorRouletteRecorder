@@ -166,6 +166,13 @@ private Q_SLOTS:
             QCOMPARE(overlay.attemptPeriod(), QStringLiteral("last7"));
             overlay.reset();
             QCOMPARE(overlay.attemptPeriod(), QStringLiteral("all"));
+            settings.setStatisticsOverlayAttemptPeriod(QStringLiteral("today"));
+        }
+        {
+            mr::AppSettings settings(path, nullptr);
+            mr::StatisticsOverlayController upgraded(&settings);
+            QCOMPARE(upgraded.attemptPeriod(), QStringLiteral("sinceStart"));
+            QCOMPARE(settings.statisticsOverlayAttemptPeriod(), QStringLiteral("sinceStart"));
             settings.setStatisticsOverlayAttemptPeriod(QStringLiteral("corrupt"));
         }
         mr::AppSettings settings(path, nullptr);
@@ -219,12 +226,10 @@ private Q_SLOTS:
         QTest::addColumn<QString>("first");
         QTest::addColumn<QString>("from");
         QTest::addColumn<QString>("to");
-        QTest::newRow("today") << QStringLiteral("today") << QDate(2026, 10, 21) << QByteArray("Asia/Singapore")
-            << QStringLiteral("2026-10-21") << QStringLiteral("2026-10-20T16:00:00.000Z") << QStringLiteral("2026-10-21T15:59:59.999Z");
-        QTest::newRow("spring-23-hours") << QStringLiteral("today") << QDate(2026, 3, 8) << QByteArray("America/New_York")
-            << QStringLiteral("2026-03-08") << QStringLiteral("2026-03-08T05:00:00.000Z") << QStringLiteral("2026-03-09T03:59:59.999Z");
-        QTest::newRow("autumn-25-hours") << QStringLiteral("today") << QDate(2026, 11, 1) << QByteArray("America/New_York")
-            << QStringLiteral("2026-11-01") << QStringLiteral("2026-11-01T04:00:00.000Z") << QStringLiteral("2026-11-02T04:59:59.999Z");
+        QTest::newRow("week-with-23-hour-day") << QStringLiteral("last7") << QDate(2026, 3, 8) << QByteArray("America/New_York")
+            << QStringLiteral("2026-03-02") << QStringLiteral("2026-03-02T05:00:00.000Z") << QStringLiteral("2026-03-09T03:59:59.999Z");
+        QTest::newRow("week-with-25-hour-day") << QStringLiteral("last7") << QDate(2026, 11, 1) << QByteArray("America/New_York")
+            << QStringLiteral("2026-10-26") << QStringLiteral("2026-10-26T04:00:00.000Z") << QStringLiteral("2026-11-02T04:59:59.999Z");
         QTest::newRow("seven-cross-month") << QStringLiteral("last7") << QDate(2026, 3, 3) << QByteArray("Asia/Singapore")
             << QStringLiteral("2026-02-25") << QStringLiteral("2026-02-24T16:00:00.000Z") << QStringLiteral("2026-03-03T15:59:59.999Z");
         QTest::newRow("thirty-cross-year") << QStringLiteral("last30") << QDate(2026, 1, 2) << QByteArray("Asia/Singapore")
@@ -240,14 +245,15 @@ private Q_SLOTS:
         QFETCH(QString, to);
         const QTimeZone zone(zoneId);
         QVERIFY(zone.isValid());
-        const auto filter = mr::StatisticsOverlayController::attemptFilter(period, today, zone);
+        const QDateTime now(today, QTime(12, 0), zone);
+        const auto filter = mr::StatisticsOverlayController::attemptFilter(period, now, now.toUTC());
         QCOMPARE(filter.value(QStringLiteral("date_field")).toString(), QStringLiteral("history_date"));
         QCOMPARE(filter.value(QStringLiteral("from_utc")).toString(), from);
         QCOMPARE(filter.value(QStringLiteral("to_utc")).toString(), to);
         // The paired day literals keep source-date-only imports on their own history day.
         QCOMPARE(filter.value(QStringLiteral("history_from_day")).toString(), first);
         QCOMPARE(filter.value(QStringLiteral("history_to_day")).toString(), today.toString(Qt::ISODate));
-        QVERIFY(mr::StatisticsOverlayController::attemptFilter(QStringLiteral("all"), today, zone).isEmpty());
+        QVERIFY(mr::StatisticsOverlayController::attemptFilter(QStringLiteral("all"), now, now.toUTC()).isEmpty());
     }
 
     void independentRepliesFailureAndLifecycle()
@@ -263,7 +269,7 @@ private Q_SLOTS:
         QVERIFY(backend.requests.first().value(QStringLiteral("filter")).toObject().isEmpty());
         QVERIFY(overlay.attemptsLoading());
         QVERIFY(!overlay.attemptsKnown());
-        overlay.setAttemptPeriod(QStringLiteral("today"));
+        overlay.setAttemptPeriod(QStringLiteral("last7"));
         QCOMPARE(backend.requests.size(), 2);
         backend.replies.at(1)->succeed({{QStringLiteral("attempt_count"), 0}, {QStringLiteral("achievement_progress"), 987}});
         QVERIFY(overlay.attemptsKnown());
@@ -328,7 +334,7 @@ private Q_SLOTS:
         QVERIFY(overlay.attemptsLoading());
         backend.replies.last()->succeed({{QStringLiteral("attempt_count"), 2}});
         QCOMPARE(overlay.attemptCount(), 2);
-        overlay.setAttemptPeriod(QStringLiteral("today"));
+        overlay.setAttemptPeriod(QStringLiteral("last7"));
         QVERIFY(!overlay.attemptsKnown());
         QVERIFY(overlay.attemptsLoading());
     }
@@ -360,6 +366,64 @@ private Q_SLOTS:
         overlay.refreshAttempts();
     }
 
+    void sinceStartSurvivesMidnightAndReconnectionButNotRestart()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        mr::AppSettings settings(directory.filePath(QStringLiteral("overlay.ini")), nullptr);
+        RangeBackend backend;
+        const QDateTime start(QDate(2026, 12, 23), QTime(23, 0, 0, 123), QTimeZone("Asia/Shanghai"));
+        QDateTime now = start.addSecs(60);
+        const auto clock = [&now] { return now; };
+        const auto checkRange = [&backend, &now](const QString &from) {
+            const QJsonObject expected{{"date_field", "history_date"}, {"from_utc", from},
+                                       {"to_utc", now.toUTC().toString(Qt::ISODateWithMs)}, {"region", "CN"}};
+            QVERIFY(backend.requests.size() >= 3);
+            for (const auto &request : backend.requests.last(3))
+                QCOMPARE(request.value(QStringLiteral("filter")).toObject(), expected);
+        };
+        const QString first = QStringLiteral("2026-12-23T15:00:00.123Z");
+        {
+            mr::StatisticsOverlayController overlay(&settings, nullptr, clock, start.toUTC());
+            overlay.setRecordRegion(QStringLiteral("CN"));
+            overlay.setBackend(&backend);
+            overlay.setAttemptPeriod(QStringLiteral("sinceStart"));
+            overlay.show();
+            QCOMPARE(backend.replies.size(), 3);
+            checkRange(first);
+            const QJsonObject empty{{"items", QJsonArray{}}, {"page_info", QJsonObject{{"total", 0}}}};
+            backend.replies.at(0)->succeed(empty);
+            backend.replies.at(1)->succeed(empty);
+            backend.replies.at(2)->succeed({{"attempt_count", 0}});
+            now = start.addSecs(7200);
+            tick(overlay);
+            checkRange(first);
+            QVERIFY(overlay.attemptsKnown());
+            QVERIFY(!overlay.dungeons()->isLoading());
+            QVERIFY(!overlay.jobs()->isLoading());
+            overlay.hide();
+            now = now.addSecs(10).toTimeZone(QTimeZone("America/New_York"));
+            overlay.show();
+            checkRange(first);
+            backend.setConnected(false);
+            now = now.addSecs(30);
+            backend.setConnected(true);
+            checkRange(first);
+            overlay.setAttemptPeriod(QStringLiteral("last7"));
+            now = now.addSecs(60);
+            overlay.setAttemptPeriod(QStringLiteral("sinceStart"));
+            checkRange(first);
+        }
+        const auto nextStart = now.toUTC();
+        mr::StatisticsOverlayController restarted(&settings, nullptr, clock);
+        QCOMPARE(restarted.attemptPeriod(), QStringLiteral("sinceStart"));
+        restarted.setRecordRegion(QStringLiteral("CN"));
+        restarted.setBackend(&backend);
+        now = now.addSecs(120);
+        restarted.show();
+        checkRange(nextStart.toString(Qt::ISODateWithMs));
+    }
+
     void dateAndTimeZoneRefreshOnlyWhileApplicable()
     {
         QDateTime now(QDate(2026, 10, 21), QTime(23, 59), QTimeZone("Asia/Singapore"));
@@ -367,7 +431,7 @@ private Q_SLOTS:
         mr::StatisticsOverlayController overlay(nullptr, nullptr, [&now] { return now; });
         overlay.setModules({QStringLiteral("attempts")});
         overlay.setBackend(&backend);
-        overlay.setAttemptPeriod(QStringLiteral("today"));
+        overlay.setAttemptPeriod(QStringLiteral("last7"));
         overlay.show();
         QCOMPARE(backend.requests.size(), 1);
         tick(overlay);
@@ -376,7 +440,7 @@ private Q_SLOTS:
         tick(overlay);
         QCOMPARE(backend.requests.size(), 2);
         QCOMPARE(backend.requests.last().value(QStringLiteral("filter")).toObject()
-                     .value(QStringLiteral("history_from_day")).toString(), QStringLiteral("2026-10-22"));
+                     .value(QStringLiteral("history_from_day")).toString(), QStringLiteral("2026-10-16"));
         now = now.toTimeZone(QTimeZone("America/New_York"));
         tick(overlay);
         QCOMPARE(backend.requests.size(), 3);
@@ -388,9 +452,9 @@ private Q_SLOTS:
         QCOMPARE(backend.requests.size(), 4);
     }
 
-    // 显示时区: 今日 is the day of the chosen zone. At 2026-11-20T16:30:00Z that is the
+    // The last seven days end on the current day of the chosen zone. At 2026-11-20T16:30:00Z that is the
     // 21st in Tokyo and the 20th in New York, and a change of zone asks again at once.
-    void todayFollowsTheDisplayTimeZone()
+    void lastWeekFollowsTheDisplayTimeZone()
     {
         const auto restore = qScopeGuard([] { mr::DisplayTimeZone::set(QString()); });
         mr::DisplayTimeZone::set(QStringLiteral("Asia/Tokyo"));
@@ -403,17 +467,17 @@ private Q_SLOTS:
         });
         overlay.setModules({QStringLiteral("attempts")});
         overlay.setBackend(&backend);
-        overlay.setAttemptPeriod(QStringLiteral("today"));
+        overlay.setAttemptPeriod(QStringLiteral("last7"));
         overlay.show();
         QCOMPARE(backend.requests.size(), 1);
         const auto filter = [&backend] { return backend.requests.last().value(QStringLiteral("filter")).toObject(); };
-        QCOMPARE(filter().value(QStringLiteral("history_from_day")).toString(), QStringLiteral("2026-11-21"));
-        QCOMPARE(filter().value(QStringLiteral("from_utc")).toString(), QStringLiteral("2026-11-20T15:00:00.000Z"));
+        QCOMPARE(filter().value(QStringLiteral("history_from_day")).toString(), QStringLiteral("2026-11-15"));
+        QCOMPARE(filter().value(QStringLiteral("from_utc")).toString(), QStringLiteral("2026-11-14T15:00:00.000Z"));
         QCOMPARE(filter().value(QStringLiteral("to_utc")).toString(), QStringLiteral("2026-11-21T14:59:59.999Z"));
         mr::DisplayTimeZone::set(QStringLiteral("America/New_York"));
         QCOMPARE(backend.requests.size(), 2);
-        QCOMPARE(filter().value(QStringLiteral("history_from_day")).toString(), QStringLiteral("2026-11-20"));
-        QCOMPARE(filter().value(QStringLiteral("from_utc")).toString(), QStringLiteral("2026-11-20T05:00:00.000Z"));
+        QCOMPARE(filter().value(QStringLiteral("history_from_day")).toString(), QStringLiteral("2026-11-14"));
+        QCOMPARE(filter().value(QStringLiteral("from_utc")).toString(), QStringLiteral("2026-11-14T05:00:00.000Z"));
         QCOMPARE(filter().value(QStringLiteral("to_utc")).toString(), QStringLiteral("2026-11-21T04:59:59.999Z"));
     }
 
@@ -434,11 +498,11 @@ private Q_SLOTS:
                     {QStringLiteral("page"), 1}, {QStringLiteral("page_size"), 200}}}});
         };
         const QStringList types{QStringLiteral("GetDungeonStats"), QStringLiteral("GetJobStats"), QStringLiteral("GetDashboardStats")};
-        for (const auto &period : {QStringLiteral("today"), QStringLiteral("last7"), QStringLiteral("last30"), QStringLiteral("all")}) {
+        for (const auto &period : {QStringLiteral("sinceStart"), QStringLiteral("last7"), QStringLiteral("last30"), QStringLiteral("all")}) {
             const qsizetype first = backend.requests.size();
             overlay.setAttemptPeriod(period);
             QCOMPARE(backend.requests.size(), first + 3);
-            const auto filter = mr::StatisticsOverlayController::attemptFilter(period, now.date(), now.timeZone());
+            const auto filter = mr::StatisticsOverlayController::attemptFilter(period, now, now.toUTC());
             for (int i = 0; i < 3; ++i) {
                 QCOMPARE(backend.types.at(first + i), types.at(i));
                 QCOMPARE(backend.requests.at(first + i).value(QStringLiteral("filter")).toObject(), filter);

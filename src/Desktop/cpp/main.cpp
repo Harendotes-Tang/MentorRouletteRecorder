@@ -80,6 +80,7 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QElapsedTimer>
@@ -390,6 +391,7 @@ int main(int argc, char *argv[])
     // shell extensions in file dialogs, speech voices) find their own dependencies.
     ::SetDllDirectoryW(L"");
 #endif
+    const auto desktopStartedUtc = QDateTime::currentDateTimeUtc();
     const auto *const actionsTokenKey = mr::CollectorProcess::CommunityActionsTokenVariable;
     const QString communityActionsToken = qEnvironmentVariable(actionsTokenKey);
     // Keep the credential out of the environment inherited by browsers or other children.
@@ -1071,7 +1073,8 @@ int main(int argc, char *argv[])
         mr::DisplayTimeZoneSync::disableSendingInThisProcess();
         mr::AutomaticRecordingController::observeOnlyInThisProcess();
     }
-    mr::AppController controller(backend, &settings, nullptr, collector.get());
+    mr::AppController controller(backend, &settings, nullptr, collector.get(),
+                                 mr::TtsService::EngineMode::System, desktopStartedUtc);
     mr::EvidenceSubmissionController evidence(backend);
     QObject::connect(&controller, &mr::AppController::statusChanged, &evidence,
                      [&controller, &evidence] { evidence.refreshFromCaptureStatus(controller.captureStatus()); });

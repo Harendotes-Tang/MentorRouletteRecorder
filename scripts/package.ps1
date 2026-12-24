@@ -451,6 +451,7 @@ function Invoke-StagedCollectorJson {
         $childEnvironment['MR_DISABLE_UPDATE_CHECK'] = '1'
         # Duty-community kill switch (docs/privacy-boundary.md section 8.7): a packaging probe never fetches or submits.
         $childEnvironment['MR_DISABLE_DUTY_COMMUNITY'] = '1'
+        $childEnvironment['MR_DISABLE_MENTOR_POOL'] = '1'
 
         $process = [System.Diagnostics.Process]::Start($startInfo)
         try {
@@ -1334,6 +1335,7 @@ Copy-TrackedDocumentation -Repository $RepoRoot -Destination $StageDir -AllowMan
                 $startInfo.get_EnvironmentVariables()['MR_DISABLE_ONLINE_SPEECH'] = '1'
                 $startInfo.get_EnvironmentVariables()['MR_DISABLE_UPDATE_CHECK'] = '1'
                 $startInfo.get_EnvironmentVariables()['MR_DISABLE_DUTY_COMMUNITY'] = '1'
+                $startInfo.get_EnvironmentVariables()['MR_DISABLE_MENTOR_POOL'] = '1'
                 $result = Invoke-PackageVerificationProcess -StartInfo $startInfo -TimeoutSeconds 60
                 $processExit = $result.ExitCode
                 $stdout = $result.Stdout

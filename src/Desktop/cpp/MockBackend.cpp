@@ -3677,6 +3677,51 @@ QJsonObject MockBackend::commitRunImport(const QJsonObject &payload, QString *er
 }
 
 // ---------------------------------------------------------------------------
+// MentorPool uses the existing demo duties. No network or user history is involved.
+// ---------------------------------------------------------------------------
+QJsonObject MockBackend::mentorPoolResult(const QJsonObject &payload, QString *errorCode, QString *errorMessage)
+{
+    const QString region = payload.value(QStringLiteral("region")).toString();
+    const QString action = payload.value(QStringLiteral("action")).toString();
+    if (!isRegion(region) || region == QLatin1String("UNKNOWN"))
+        return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.only_values",
+                          {{QStringLiteral("field"), QStringLiteral("region")},
+                           {QStringLiteral("choices"), QStringLiteral("CN / TC / GLOBAL")}});
+    if (payload.size() != 2 || (action != QLatin1String("enable") && action != QLatin1String("disable")
+                                && action != QLatin1String("browse") && action != QLatin1String("refresh")))
+        return refuseWith(errorCode, errorMessage, QStringLiteral("ERR_BAD_REQUEST"), "ipc.field.only_values",
+                          {{QStringLiteral("field"), QStringLiteral("action")},
+                           {QStringLiteral("choices"), QStringLiteral("browse / enable / disable / refresh")}});
+
+    if (action == QLatin1String("enable"))
+        m_mentorPoolConsent = QStringLiteral("enabled");
+    else if (action == QLatin1String("disable"))
+        m_mentorPoolConsent = QStringLiteral("disabled");
+
+    QMap<int, QString> names;
+    for (const auto &duty : kDuties) {
+        const auto row = DutyCatalog::shared()->lookup(duty.contentId, region);
+        const auto name = row.value(QStringLiteral("duty_name")).toString();
+        if (!name.isEmpty())
+            names.insert(duty.contentId, name);
+    }
+    QJsonArray duties;
+    for (auto it = names.cbegin(); it != names.cend(); ++it)
+        duties.append(QJsonObject{{QStringLiteral("content_id"), it.key()}, {QStringLiteral("name"), it.value()}});
+    const bool enabled = m_mentorPoolConsent == QLatin1String("enabled");
+    const QString source = enabled ? QStringLiteral("cache") : QStringLiteral("bundled");
+    const bool blocked = !enabled && action == QLatin1String("refresh");
+    return {{QStringLiteral("region"), region},
+            {QStringLiteral("consent"), m_mentorPoolConsent},
+            {QStringLiteral("status"), enabled ? QStringLiteral("ready")
+                                              : blocked ? QStringLiteral("blocked") : QStringLiteral("idle")},
+            {QStringLiteral("source"), duties.isEmpty() ? QStringLiteral("none") : source},
+            {QStringLiteral("game_version"), duties.isEmpty() ? QString() : QStringLiteral("demo")},
+            {QStringLiteral("generation"), duties.isEmpty() ? 0 : 1798156800},
+            {QStringLiteral("duties"), duties}};
+}
+
+// ---------------------------------------------------------------------------
 // 导随心得 · SetRunReflection / GetReflectionSummary
 // ---------------------------------------------------------------------------
 
@@ -4338,6 +4383,8 @@ BackendReply *MockBackend::request(const QString &messageType, const QJsonObject
     } else if (messageType == QLatin1String("DutyCommunity")) {
         result = dutyCommunityResult(payload);
         result.insert(QStringLiteral("app_configured"), m_communityGithubConfigured);
+    } else if (messageType == QLatin1String("MentorPool")) {
+        result = mentorPoolResult(payload, &errorCode, &errorMessage);
     } else if (messageType == QLatin1String("ResolveCharacterIdentity")) {
         result = resolveCharacterIdentity(payload, &errorCode, &errorMessage);
     } else if (messageType == QLatin1String("BatchMutateRuns") && payload.contains(QStringLiteral("selection_id"))

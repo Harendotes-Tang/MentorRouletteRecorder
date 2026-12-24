@@ -1,0 +1,1191 @@
+{
+  "schema_version": 1,
+  "region": "CN",
+  "generation": 1798096955,
+  "game_version": "2026.11.25.0000.0000",
+  "duties": [
+    {
+      "content_id": 1,
+      "name": "监狱废墟托托·拉克千狱"
+    },
+    {
+      "content_id": 2,
+      "name": "地下灵殿塔姆·塔拉墓园"
+    },
+    {
+      "content_id": 3,
+      "name": "封锁坑道铜铃铜山"
+    },
+    {
+      "content_id": 4,
+      "name": "天然要害沙斯塔夏溶洞"
+    },
+    {
+      "content_id": 5,
+      "name": "毒雾洞窟黄金谷"
+    },
+    {
+      "content_id": 6,
+      "name": "名门府邸静语庄园"
+    },
+    {
+      "content_id": 7,
+      "name": "魔兽领域日影地修炼所"
+    },
+    {
+      "content_id": 8,
+      "name": "休养胜地布雷福洛克斯野营地"
+    },
+    {
+      "content_id": 9,
+      "name": "古代遗迹喀恩埋没圣堂"
+    },
+    {
+      "content_id": 10,
+      "name": "神灵圣域放浪神古神殿"
+    },
+    {
+      "content_id": 11,
+      "name": "对龙城塞石卫塔"
+    },
+    {
+      "content_id": 12,
+      "name": "流沙迷宫樵鸣洞"
+    },
+    {
+      "content_id": 13,
+      "name": "山中战线泽梅尔要塞"
+    },
+    {
+      "content_id": 14,
+      "name": "邪教驻地无限城古堡"
+    },
+    {
+      "content_id": 15,
+      "name": "神兵要塞帝国南方堡"
+    },
+    {
+      "content_id": 16,
+      "name": "最终决战天幕魔导城"
+    },
+    {
+      "content_id": 17,
+      "name": "领航明灯天狼星灯塔"
+    },
+    {
+      "content_id": 18,
+      "name": "骚乱坑道铜铃铜山"
+    },
+    {
+      "content_id": 19,
+      "name": "恶灵府邸静语庄园"
+    },
+    {
+      "content_id": 20,
+      "name": "纷争要地布雷福洛克斯野营地"
+    },
+    {
+      "content_id": 21,
+      "name": "剑斗领域日影地修炼所"
+    },
+    {
+      "content_id": 22,
+      "name": "腐坏遗迹无限城市街古迹"
+    },
+    {
+      "content_id": 23,
+      "name": "财宝传说破舰岛"
+    },
+    {
+      "content_id": 24,
+      "name": "惨剧灵殿塔姆·塔拉墓园"
+    },
+    {
+      "content_id": 25,
+      "name": "激战城塞石卫塔"
+    },
+    {
+      "content_id": 26,
+      "name": "苏醒遗迹喀恩埋没圣堂"
+    },
+    {
+      "content_id": 27,
+      "name": "凛冽洞天披雪大冰壁"
+    },
+    {
+      "content_id": 28,
+      "name": "逆转要害沙斯塔夏溶洞"
+    },
+    {
+      "content_id": 29,
+      "name": "邪念妖地无限城古堡"
+    },
+    {
+      "content_id": 30,
+      "name": "武装圣域放浪神古神殿"
+    },
+    {
+      "content_id": 31,
+      "name": "学识宝库迦巴勒幻想图书馆"
+    },
+    {
+      "content_id": 32,
+      "name": "幻龙残骸密约之塔"
+    },
+    {
+      "content_id": 33,
+      "name": "空中神域不获岛"
+    },
+    {
+      "content_id": 34,
+      "name": "圣教中枢伊修加德教皇厅"
+    },
+    {
+      "content_id": 35,
+      "name": "博物战舰无限回廊"
+    },
+    {
+      "content_id": 36,
+      "name": "冰雪废堡暮卫塔"
+    },
+    {
+      "content_id": 37,
+      "name": "天山绝顶索姆阿尔灵峰"
+    },
+    {
+      "content_id": 38,
+      "name": "血战苍穹魔科学研究所"
+    },
+    {
+      "content_id": 39,
+      "name": "邪龙王座龙巢神殿"
+    },
+    {
+      "content_id": 40,
+      "name": "地脉灵灯天狼星灯塔"
+    },
+    {
+      "content_id": 41,
+      "name": "草木庭园圣茉夏娜植物园"
+    },
+    {
+      "content_id": 42,
+      "name": "完成集团战训练！"
+    },
+    {
+      "content_id": 43,
+      "name": "讨伐彷徨死灵！"
+    },
+    {
+      "content_id": 44,
+      "name": "突破所有关门，讨伐最深处的敌人！"
+    },
+    {
+      "content_id": 45,
+      "name": "捕获金币龟！"
+    },
+    {
+      "content_id": 46,
+      "name": "驱除剧毒妖花！"
+    },
+    {
+      "content_id": 47,
+      "name": "消灭恶徒团伙寄生蜂团！"
+    },
+    {
+      "content_id": 48,
+      "name": "讨伐梦幻之布拉奇希奥！"
+    },
+    {
+      "content_id": 49,
+      "name": "击溃哥布林炸弹军团！"
+    },
+    {
+      "content_id": 50,
+      "name": "讨伐污染源头魔界花！"
+    },
+    {
+      "content_id": 51,
+      "name": "讨伐坑道中出现的妖异！"
+    },
+    {
+      "content_id": 52,
+      "name": "注意无敌的眷属，讨伐大型妖异！"
+    },
+    {
+      "content_id": 53,
+      "name": "讨伐爆弹怪的女王！"
+    },
+    {
+      "content_id": 54,
+      "name": "歼灭特殊阵型的妖异！"
+    },
+    {
+      "content_id": 55,
+      "name": "制止三方混战的巨人族，守住遗物！"
+    },
+    {
+      "content_id": 56,
+      "name": "伊弗利特讨伐战"
+    },
+    {
+      "content_id": 57,
+      "name": "泰坦讨伐战"
+    },
+    {
+      "content_id": 58,
+      "name": "迦楼罗讨伐战"
+    },
+    {
+      "content_id": 59,
+      "name": "伊弗利特歼灭战"
+    },
+    {
+      "content_id": 60,
+      "name": "泰坦歼灭战"
+    },
+    {
+      "content_id": 61,
+      "name": "迦楼罗歼灭战"
+    },
+    {
+      "content_id": 63,
+      "name": "伊弗利特歼殛战"
+    },
+    {
+      "content_id": 64,
+      "name": "泰坦歼殛战"
+    },
+    {
+      "content_id": 65,
+      "name": "迦楼罗歼殛战"
+    },
+    {
+      "content_id": 66,
+      "name": "莫古力贤王歼灭战"
+    },
+    {
+      "content_id": 67,
+      "name": "莫古力贤王歼殛战"
+    },
+    {
+      "content_id": 68,
+      "name": "究极神兵假想作战"
+    },
+    {
+      "content_id": 72,
+      "name": "利维亚桑歼灭战"
+    },
+    {
+      "content_id": 73,
+      "name": "利维亚桑歼殛战"
+    },
+    {
+      "content_id": 74,
+      "name": "死化奇美拉讨伐战"
+    },
+    {
+      "content_id": 75,
+      "name": "海德拉讨伐战"
+    },
+    {
+      "content_id": 76,
+      "name": "大桥上的决斗"
+    },
+    {
+      "content_id": 77,
+      "name": "拉姆歼灭战"
+    },
+    {
+      "content_id": 78,
+      "name": "拉姆歼殛战"
+    },
+    {
+      "content_id": 79,
+      "name": "希瓦歼灭战"
+    },
+    {
+      "content_id": 80,
+      "name": "希瓦歼殛战"
+    },
+    {
+      "content_id": 81,
+      "name": "艾玛吉娜杯斗技大会决赛"
+    },
+    {
+      "content_id": 82,
+      "name": "奥丁歼灭战"
+    },
+    {
+      "content_id": 84,
+      "name": "那布里亚勒斯讨伐战"
+    },
+    {
+      "content_id": 85,
+      "name": "无限城的死斗"
+    },
+    {
+      "content_id": 86,
+      "name": "罗波那歼灭战"
+    },
+    {
+      "content_id": 87,
+      "name": "罗波那歼殛战"
+    },
+    {
+      "content_id": 88,
+      "name": "俾斯麦歼灭战"
+    },
+    {
+      "content_id": 89,
+      "name": "俾斯麦歼殛战"
+    },
+    {
+      "content_id": 90,
+      "name": "圆桌骑士歼灭战"
+    },
+    {
+      "content_id": 91,
+      "name": "圆桌骑士幻想歼灭战"
+    },
+    {
+      "content_id": 92,
+      "name": "水晶塔 古代人迷宫"
+    },
+    {
+      "content_id": 102,
+      "name": "水晶塔 希尔科斯塔"
+    },
+    {
+      "content_id": 111,
+      "name": "水晶塔 暗之世界"
+    },
+    {
+      "content_id": 112,
+      "name": "亚历山大机神城 启动之章1"
+    },
+    {
+      "content_id": 113,
+      "name": "亚历山大机神城 启动之章2"
+    },
+    {
+      "content_id": 114,
+      "name": "亚历山大机神城 启动之章3"
+    },
+    {
+      "content_id": 115,
+      "name": "亚历山大机神城 启动之章4"
+    },
+    {
+      "content_id": 120,
+      "name": "魔航船虚无方舟"
+    },
+    {
+      "content_id": 134,
+      "name": "萨菲洛特歼灭战"
+    },
+    {
+      "content_id": 135,
+      "name": "萨菲洛特歼殛战"
+    },
+    {
+      "content_id": 136,
+      "name": "亚历山大机神城 律动之章1"
+    },
+    {
+      "content_id": 137,
+      "name": "亚历山大机神城 律动之章2"
+    },
+    {
+      "content_id": 138,
+      "name": "亚历山大机神城 律动之章3"
+    },
+    {
+      "content_id": 139,
+      "name": "亚历山大机神城 律动之章4"
+    },
+    {
+      "content_id": 140,
+      "name": "神圣遗迹无限城市街古迹"
+    },
+    {
+      "content_id": 141,
+      "name": "星海空间颠倒塔"
+    },
+    {
+      "content_id": 168,
+      "name": "禁忌城邦玛哈"
+    },
+    {
+      "content_id": 169,
+      "name": "尼德霍格征龙战"
+    },
+    {
+      "content_id": 170,
+      "name": "尼德霍格传奇征龙战"
+    },
+    {
+      "content_id": 171,
+      "name": "天龙宫殿忆罪宫"
+    },
+    {
+      "content_id": 172,
+      "name": "黑涡传说破舰岛"
+    },
+    {
+      "content_id": 182,
+      "name": "险峻峡谷塞尔法特尔溪谷"
+    },
+    {
+      "content_id": 183,
+      "name": "索菲娅歼灭战"
+    },
+    {
+      "content_id": 184,
+      "name": "索菲娅歼殛战"
+    },
+    {
+      "content_id": 186,
+      "name": "亚历山大机神城 天动之章1"
+    },
+    {
+      "content_id": 187,
+      "name": "亚历山大机神城 天动之章2"
+    },
+    {
+      "content_id": 188,
+      "name": "亚历山大机神城 天动之章3"
+    },
+    {
+      "content_id": 189,
+      "name": "亚历山大机神城 天动之章4"
+    },
+    {
+      "content_id": 196,
+      "name": "秘本宝库迦巴勒幻想图书馆"
+    },
+    {
+      "content_id": 219,
+      "name": "坚牢铁壁巴埃萨长城"
+    },
+    {
+      "content_id": 220,
+      "name": "影之国"
+    },
+    {
+      "content_id": 221,
+      "name": "天山深境索姆阿尔灵峰"
+    },
+    {
+      "content_id": 223,
+      "name": "祖尔宛歼灭战"
+    },
+    {
+      "content_id": 224,
+      "name": "祖尔宛歼殛战"
+    },
+    {
+      "content_id": 235,
+      "name": "海底宫殿紫水宫"
+    },
+    {
+      "content_id": 236,
+      "name": "修行古刹星导寺"
+    },
+    {
+      "content_id": 238,
+      "name": "漂流海域妖歌海"
+    },
+    {
+      "content_id": 239,
+      "name": "神龙歼灭战"
+    },
+    {
+      "content_id": 240,
+      "name": "试炼行路巴儿达木霸道"
+    },
+    {
+      "content_id": 241,
+      "name": "解放决战多玛王城"
+    },
+    {
+      "content_id": 242,
+      "name": "巨炮要塞帝国白山堡"
+    },
+    {
+      "content_id": 243,
+      "name": "须佐之男歼灭战"
+    },
+    {
+      "content_id": 244,
+      "name": "须佐之男歼殛战"
+    },
+    {
+      "content_id": 247,
+      "name": "鏖战红莲阿拉米格"
+    },
+    {
+      "content_id": 252,
+      "name": "欧米茄时空狭缝 德尔塔幻境1"
+    },
+    {
+      "content_id": 253,
+      "name": "欧米茄时空狭缝 德尔塔幻境2"
+    },
+    {
+      "content_id": 254,
+      "name": "欧米茄时空狭缝 德尔塔幻境3"
+    },
+    {
+      "content_id": 255,
+      "name": "欧米茄时空狭缝 德尔塔幻境4"
+    },
+    {
+      "content_id": 262,
+      "name": "恶党孤城黄金阁"
+    },
+    {
+      "content_id": 263,
+      "name": "吉祥天女歼灭战"
+    },
+    {
+      "content_id": 264,
+      "name": "吉祥天女歼殛战"
+    },
+    {
+      "content_id": 278,
+      "name": "神龙梦幻歼灭战"
+    },
+    {
+      "content_id": 279,
+      "name": "沉没神殿斯卡拉遗迹"
+    },
+    {
+      "content_id": 281,
+      "name": "失落之都拉巴纳斯塔"
+    },
+    {
+      "content_id": 284,
+      "name": "红玉火山狱之盖"
+    },
+    {
+      "content_id": 285,
+      "name": "疯狂战舰无限回廊"
+    },
+    {
+      "content_id": 286,
+      "name": "欧米茄时空狭缝 西格玛幻境1"
+    },
+    {
+      "content_id": 287,
+      "name": "欧米茄时空狭缝 西格玛幻境2"
+    },
+    {
+      "content_id": 288,
+      "name": "欧米茄时空狭缝 西格玛幻境3"
+    },
+    {
+      "content_id": 289,
+      "name": "欧米茄时空狭缝 西格玛幻境4"
+    },
+    {
+      "content_id": 290,
+      "name": "白虎镇魂战"
+    },
+    {
+      "content_id": 291,
+      "name": "白虎诗魂战"
+    },
+    {
+      "content_id": 474,
+      "name": "火龙狩猎战"
+    },
+    {
+      "content_id": 475,
+      "name": "火龙上位狩猎战"
+    },
+    {
+      "content_id": 536,
+      "name": "风水灵庙岩燕庙"
+    },
+    {
+      "content_id": 537,
+      "name": "月读歼灭战"
+    },
+    {
+      "content_id": 538,
+      "name": "月读幽夜歼灭战"
+    },
+    {
+      "content_id": 550,
+      "name": "封闭圣塔黎铎拉纳大灯塔"
+    },
+    {
+      "content_id": 584,
+      "name": "污染庭园圣茉夏娜植物园"
+    },
+    {
+      "content_id": 585,
+      "name": "死亡大地终末焦土"
+    },
+    {
+      "content_id": 587,
+      "name": "欧米茄时空狭缝 阿尔法幻境1"
+    },
+    {
+      "content_id": 588,
+      "name": "欧米茄时空狭缝 阿尔法幻境2"
+    },
+    {
+      "content_id": 589,
+      "name": "欧米茄时空狭缝 阿尔法幻境3"
+    },
+    {
+      "content_id": 590,
+      "name": "欧米茄时空狭缝 阿尔法幻境4"
+    },
+    {
+      "content_id": 595,
+      "name": "保镖歼灭战"
+    },
+    {
+      "content_id": 596,
+      "name": "朱雀镇魂战"
+    },
+    {
+      "content_id": 597,
+      "name": "朱雀诗魂战"
+    },
+    {
+      "content_id": 611,
+      "name": "国境防线基姆利特暗区"
+    },
+    {
+      "content_id": 636,
+      "name": "乐欲之所瓯博讷修道院"
+    },
+    {
+      "content_id": 637,
+      "name": "青龙镇魂战"
+    },
+    {
+      "content_id": 638,
+      "name": "青龙诗魂战"
+    },
+    {
+      "content_id": 649,
+      "name": "水妖幻园多恩美格禁园"
+    },
+    {
+      "content_id": 651,
+      "name": "文明古迹奇坦那神影洞"
+    },
+    {
+      "content_id": 652,
+      "name": "末日暗影亚马乌罗提"
+    },
+    {
+      "content_id": 653,
+      "name": "伊甸希望乐园 觉醒之章1"
+    },
+    {
+      "content_id": 655,
+      "name": "异界遗构希尔科斯孪晶塔"
+    },
+    {
+      "content_id": 656,
+      "name": "避暑离宫马利卡大井"
+    },
+    {
+      "content_id": 657,
+      "name": "缇坦妮雅歼灭战"
+    },
+    {
+      "content_id": 658,
+      "name": "缇坦妮雅歼殛战"
+    },
+    {
+      "content_id": 659,
+      "name": "伪造天界格鲁格火山"
+    },
+    {
+      "content_id": 661,
+      "name": "创造机构阿尼德罗学院"
+    },
+    {
+      "content_id": 666,
+      "name": "无瑕灵君歼灭战"
+    },
+    {
+      "content_id": 667,
+      "name": "无瑕灵君歼殛战"
+    },
+    {
+      "content_id": 676,
+      "name": "遇袭集落水滩村"
+    },
+    {
+      "content_id": 682,
+      "name": "伊甸希望乐园 觉醒之章3"
+    },
+    {
+      "content_id": 684,
+      "name": "伊甸希望乐园 觉醒之章2"
+    },
+    {
+      "content_id": 687,
+      "name": "哈迪斯歼灭战"
+    },
+    {
+      "content_id": 689,
+      "name": "伊甸希望乐园 觉醒之章4"
+    },
+    {
+      "content_id": 692,
+      "name": "魔法宫殿宇宙宫"
+    },
+    {
+      "content_id": 693,
+      "name": "哈迪斯孤念歼灭战"
+    },
+    {
+      "content_id": 700,
+      "name": "复制工厂废墟"
+    },
+    {
+      "content_id": 714,
+      "name": "黑风海底阿尼德罗追忆馆"
+    },
+    {
+      "content_id": 715,
+      "name": "伊甸希望乐园 共鸣之章1"
+    },
+    {
+      "content_id": 717,
+      "name": "红宝石神兵破坏作战"
+    },
+    {
+      "content_id": 718,
+      "name": "红宝石神兵狂想作战"
+    },
+    {
+      "content_id": 719,
+      "name": "伊甸希望乐园 共鸣之章2"
+    },
+    {
+      "content_id": 725,
+      "name": "博兹雅堡垒追忆战"
+    },
+    {
+      "content_id": 726,
+      "name": "伊甸希望乐园 共鸣之章3"
+    },
+    {
+      "content_id": 728,
+      "name": "伊甸希望乐园 共鸣之章4"
+    },
+    {
+      "content_id": 736,
+      "name": "人偶军事基地"
+    },
+    {
+      "content_id": 737,
+      "name": "暗影决战诺弗兰特"
+    },
+    {
+      "content_id": 738,
+      "name": "光之战士歼灭战"
+    },
+    {
+      "content_id": 739,
+      "name": "光之战士幻耀歼灭战"
+    },
+    {
+      "content_id": 746,
+      "name": "魔术工房玛托雅工作室"
+    },
+    {
+      "content_id": 747,
+      "name": "伊甸希望乐园 再生之章2"
+    },
+    {
+      "content_id": 749,
+      "name": "伊甸希望乐园 再生之章1"
+    },
+    {
+      "content_id": 751,
+      "name": "伊甸希望乐园 再生之章3"
+    },
+    {
+      "content_id": 758,
+      "name": "伊甸希望乐园 再生之章4"
+    },
+    {
+      "content_id": 762,
+      "name": "绿宝石神兵破坏作战"
+    },
+    {
+      "content_id": 763,
+      "name": "绿宝石神兵狂想作战"
+    },
+    {
+      "content_id": 777,
+      "name": "黄金平原帕戈尔赞草原"
+    },
+    {
+      "content_id": 779,
+      "name": "希望之炮台：“塔”"
+    },
+    {
+      "content_id": 781,
+      "name": "钻石神兵捕获作战"
+    },
+    {
+      "content_id": 782,
+      "name": "钻石神兵狂想作战"
+    },
+    {
+      "content_id": 783,
+      "name": "异形楼阁佐特塔"
+    },
+    {
+      "content_id": 784,
+      "name": "电脑梦境斯提格玛四"
+    },
+    {
+      "content_id": 785,
+      "name": "魔导神门巴别塔"
+    },
+    {
+      "content_id": 786,
+      "name": "星海深幽寻因星晶镜"
+    },
+    {
+      "content_id": 787,
+      "name": "创造环境极北造物院"
+    },
+    {
+      "content_id": 789,
+      "name": "末日树海万相森国"
+    },
+    {
+      "content_id": 790,
+      "name": "海德林歼灭战"
+    },
+    {
+      "content_id": 791,
+      "name": "海德林晖光歼灭战"
+    },
+    {
+      "content_id": 792,
+      "name": "最终幻想末世终迹"
+    },
+    {
+      "content_id": 794,
+      "name": "乐园都市笑笑镇"
+    },
+    {
+      "content_id": 796,
+      "name": "终结之战"
+    },
+    {
+      "content_id": 800,
+      "name": "万魔殿 边境之狱4"
+    },
+    {
+      "content_id": 802,
+      "name": "佐迪亚克歼灭战"
+    },
+    {
+      "content_id": 803,
+      "name": "佐迪亚克暝暗歼灭战"
+    },
+    {
+      "content_id": 806,
+      "name": "万魔殿 边境之狱3"
+    },
+    {
+      "content_id": 808,
+      "name": "万魔殿 边境之狱1"
+    },
+    {
+      "content_id": 810,
+      "name": "万魔殿 边境之狱2"
+    },
+    {
+      "content_id": 822,
+      "name": "间歇灵泉哈姆岛"
+    },
+    {
+      "content_id": 823,
+      "name": "异界深渊月面地下溪谷"
+    },
+    {
+      "content_id": 824,
+      "name": "通天绝壁沃刻佐莫山"
+    },
+    {
+      "content_id": 825,
+      "name": "魂魄工厂创生设施"
+    },
+    {
+      "content_id": 826,
+      "name": "丛林竞流生息河岸"
+    },
+    {
+      "content_id": 827,
+      "name": "忆中金曦亚历山德里亚"
+    },
+    {
+      "content_id": 829,
+      "name": "神圣禁地深空天坑"
+    },
+    {
+      "content_id": 830,
+      "name": "究极神兵破坏作战"
+    },
+    {
+      "content_id": 831,
+      "name": "前哨基地先锋营"
+    },
+    {
+      "content_id": 832,
+      "name": "艳翼蛇鸟歼灭战"
+    },
+    {
+      "content_id": 834,
+      "name": "荒野秘境仙人刺谷"
+    },
+    {
+      "content_id": 844,
+      "name": "近东秘宝阿尔扎达尔海底遗迹群"
+    },
+    {
+      "content_id": 846,
+      "name": "终极之战"
+    },
+    {
+      "content_id": 866,
+      "name": "灿烂神域阿格莱亚"
+    },
+    {
+      "content_id": 869,
+      "name": "异界孤城特罗亚宫廷"
+    },
+    {
+      "content_id": 870,
+      "name": "巴尔巴莉希娅歼灭战"
+    },
+    {
+      "content_id": 871,
+      "name": "巴尔巴莉希娅歼殛战"
+    },
+    {
+      "content_id": 872,
+      "name": "万魔殿 炼净之狱1"
+    },
+    {
+      "content_id": 876,
+      "name": "万魔殿 炼净之狱3"
+    },
+    {
+      "content_id": 880,
+      "name": "万魔殿 炼净之狱2"
+    },
+    {
+      "content_id": 883,
+      "name": "万魔殿 炼净之狱4"
+    },
+    {
+      "content_id": 886,
+      "name": "卢比坎特歼灭战"
+    },
+    {
+      "content_id": 896,
+      "name": "雪山奥窟冥魂石洞"
+    },
+    {
+      "content_id": 911,
+      "name": "喜悦神域欧芙洛绪涅"
+    },
+    {
+      "content_id": 924,
+      "name": "卢比坎特歼殛战"
+    },
+    {
+      "content_id": 936,
+      "name": "万魔殿 荒天之狱1"
+    },
+    {
+      "content_id": 938,
+      "name": "万魔殿 荒天之狱2"
+    },
+    {
+      "content_id": 940,
+      "name": "万魔殿 荒天之狱3"
+    },
+    {
+      "content_id": 942,
+      "name": "万魔殿 荒天之狱4"
+    },
+    {
+      "content_id": 944,
+      "name": "阿修罗歼灭战"
+    },
+    {
+      "content_id": 949,
+      "name": "高贝扎歼灭战"
+    },
+    {
+      "content_id": 950,
+      "name": "高贝扎歼殛战"
+    },
+    {
+      "content_id": 962,
+      "name": "荣华神域塔利亚"
+    },
+    {
+      "content_id": 964,
+      "name": "泽罗姆斯歼灭战"
+    },
+    {
+      "content_id": 965,
+      "name": "泽罗姆斯歼殛战"
+    },
+    {
+      "content_id": 981,
+      "name": "噩梦乐园迷途鬼区"
+    },
+    {
+      "content_id": 984,
+      "name": "永恒女王歼灭战"
+    },
+    {
+      "content_id": 985,
+      "name": "阿卡狄亚登天斗技场 轻量级1"
+    },
+    {
+      "content_id": 987,
+      "name": "阿卡狄亚登天斗技场 轻量级2"
+    },
+    {
+      "content_id": 989,
+      "name": "阿卡狄亚登天斗技场 轻量级3"
+    },
+    {
+      "content_id": 991,
+      "name": "阿卡狄亚登天斗技场 轻量级4"
+    },
+    {
+      "content_id": 995,
+      "name": "佐拉加歼灭战"
+    },
+    {
+      "content_id": 1008,
+      "name": "废弃据点玉韦亚瓦塔实验站"
+    },
+    {
+      "content_id": 1011,
+      "name": "军工要地克吕提俄斯魔导工厂"
+    },
+    {
+      "content_id": 1015,
+      "name": "朱诺：第一巡行"
+    },
+    {
+      "content_id": 1019,
+      "name": "阿卡狄亚登天斗技场 中量级1"
+    },
+    {
+      "content_id": 1021,
+      "name": "阿卡狄亚登天斗技场 中量级2"
+    },
+    {
+      "content_id": 1023,
+      "name": "阿卡狄亚登天斗技场 中量级3"
+    },
+    {
+      "content_id": 1025,
+      "name": "阿卡狄亚登天斗技场 中量级4"
+    },
+    {
+      "content_id": 1027,
+      "name": "王城古迹永护塔底"
+    },
+    {
+      "content_id": 1028,
+      "name": "永久幽界中央终端"
+    },
+    {
+      "content_id": 1030,
+      "name": "泽莲尼娅歼灭战"
+    },
+    {
+      "content_id": 1043,
+      "name": "护锁刃龙狩猎战"
+    },
+    {
+      "content_id": 1058,
+      "name": "桑多利亚：第二巡行"
+    },
+    {
+      "content_id": 1061,
+      "name": "永远之暗歼灭战"
+    },
+    {
+      "content_id": 1064,
+      "name": "遗忘行路雾之迹"
+    },
+    {
+      "content_id": 1068,
+      "name": "阿卡狄亚登天斗技场 重量级1"
+    },
+    {
+      "content_id": 1070,
+      "name": "阿卡狄亚登天斗技场 重量级2"
+    },
+    {
+      "content_id": 1072,
+      "name": "阿卡狄亚登天斗技场 重量级3"
+    },
+    {
+      "content_id": 1074,
+      "name": "阿卡狄亚登天斗技场 重量级4"
+    },
+    {
+      "content_id": 1076,
+      "name": "格莱杨拉波尔歼灭战"
+    },
+    {
+      "content_id": 1115,
+      "name": "恩欧歼灭战"
+    },
+    {
+      "content_id": 1117,
+      "name": "温达斯：第三巡行"
+    }
+  ],
+  "provenance": {
+    "sheet": "ContentFinderCondition",
+    "flag": "MentorRoulette",
+    "source_rows": 1119,
+    "copyright": "FINAL FANTASY XIV © SQUARE ENIX CO., LTD.",
+    "repository": "https://github.com/thewakingsands/ffxiv-datamining-cn",
+    "ref": "master",
+    "commit": "8e2848311c2b15a0c675752ab234851cd866a34c",
+    "commit_message": "ver 2026.11.25.0000.0000",
+    "client_version": "2026.11.25.0000.0000",
+    "requests": [
+      {
+        "url": "https://api.github.com/repos/thewakingsands/ffxiv-datamining-cn/commits?sha=master&per_page=1",
+        "sha256": "a58eb6bb870dc05ed83dc87def378dc1fc02dbd0388cacda87f94d30df0ebd31"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/thewakingsands/ffxiv-datamining-cn/8e2848311c2b15a0c675752ab234851cd866a34c/ContentFinderCondition.csv",
+        "sha256": "3a410aa33b6485fc21291950f47d89e1f3fefaded39d47ac6a5a69245d281362"
+      }
+    ],
+    "layout_sha256": "8cbff9793b2dc43015976f4f267ab663ff2464a5ae58e39f2dad5d6fc6c26d5d",
+    "roulette_column_offset": 1
+  }
+}

@@ -221,6 +221,8 @@ $env:MR_DISABLE_UPDATE_CHECK = '1'
 # Duty-community kill switch (docs/privacy-boundary.md section 8.7), set and restored the same way.
 $previousDutyCommunity = $env:MR_DISABLE_DUTY_COMMUNITY
 $env:MR_DISABLE_DUTY_COMMUNITY = '1'
+$previousMentorPool = $env:MR_DISABLE_MENTOR_POOL
+$env:MR_DISABLE_MENTOR_POOL = '1'
 
 # An elevated (split-token) terminal: an elevated Collector uses only this account's own default data folder and
 # refuses to start - exit code 3 - with any other (docs/privacy-boundary.md section 4.4). The test run points
@@ -631,6 +633,13 @@ if ($null -eq $previousUpdateCheck) {
 }
 else {
     $env:MR_DISABLE_UPDATE_CHECK = $previousUpdateCheck
+}
+
+if ($null -eq $previousMentorPool) {
+    Remove-Item Env:\MR_DISABLE_MENTOR_POOL -ErrorAction SilentlyContinue
+}
+else {
+    $env:MR_DISABLE_MENTOR_POOL = $previousMentorPool
 }
 
 if ($null -eq $previousDutyCommunity) {

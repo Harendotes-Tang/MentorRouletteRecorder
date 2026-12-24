@@ -1,0 +1,1151 @@
+{
+  "schema_version": 1,
+  "region": "TC",
+  "generation": 1798096955,
+  "game_version": "2026.11.05.0000.0000",
+  "duties": [
+    {
+      "content_id": 1,
+      "name": "監獄廢墟托托・拉克千獄"
+    },
+    {
+      "content_id": 2,
+      "name": "地下靈殿塔姆・塔拉墓園"
+    },
+    {
+      "content_id": 3,
+      "name": "封鎖坑道銅鈴銅山"
+    },
+    {
+      "content_id": 4,
+      "name": "天然要害沙斯塔夏溶洞"
+    },
+    {
+      "content_id": 5,
+      "name": "毒霧洞窟黃金谷"
+    },
+    {
+      "content_id": 6,
+      "name": "名門府邸靜語莊園"
+    },
+    {
+      "content_id": 7,
+      "name": "魔獸領域日影地修練所"
+    },
+    {
+      "content_id": 8,
+      "name": "休養勝地布雷福洛克斯野營地"
+    },
+    {
+      "content_id": 9,
+      "name": "古代遺跡喀恩埋沒聖堂"
+    },
+    {
+      "content_id": 10,
+      "name": "神靈聖域放浪神古神殿"
+    },
+    {
+      "content_id": 11,
+      "name": "對龍城塞石衛塔"
+    },
+    {
+      "content_id": 12,
+      "name": "流沙迷宮樵鳴洞"
+    },
+    {
+      "content_id": 13,
+      "name": "山中戰線澤梅爾要塞"
+    },
+    {
+      "content_id": 14,
+      "name": "邪教駐地無限城古堡"
+    },
+    {
+      "content_id": 15,
+      "name": "神兵要塞帝國南方堡"
+    },
+    {
+      "content_id": 16,
+      "name": "最終決戰天幕魔導城"
+    },
+    {
+      "content_id": 17,
+      "name": "領航明燈天狼星燈塔"
+    },
+    {
+      "content_id": 18,
+      "name": "騷亂坑道銅鈴銅山"
+    },
+    {
+      "content_id": 19,
+      "name": "惡靈府邸靜語莊園"
+    },
+    {
+      "content_id": 20,
+      "name": "紛爭要地布雷福洛克斯野營地"
+    },
+    {
+      "content_id": 21,
+      "name": "劍鬥領域日影地修練所"
+    },
+    {
+      "content_id": 22,
+      "name": "腐壞遺跡無限城市街古跡"
+    },
+    {
+      "content_id": 23,
+      "name": "財寶傳說破艦島"
+    },
+    {
+      "content_id": 24,
+      "name": "慘劇靈殿塔姆・塔拉墓園"
+    },
+    {
+      "content_id": 25,
+      "name": "激戰城塞石衛塔"
+    },
+    {
+      "content_id": 26,
+      "name": "甦醒遺跡喀恩埋沒聖堂"
+    },
+    {
+      "content_id": 27,
+      "name": "凜冽洞天披雪大冰壁"
+    },
+    {
+      "content_id": 28,
+      "name": "逆轉要害沙斯塔夏溶洞"
+    },
+    {
+      "content_id": 29,
+      "name": "邪念妖地無限城古堡"
+    },
+    {
+      "content_id": 30,
+      "name": "武裝聖域放浪神古神殿"
+    },
+    {
+      "content_id": 31,
+      "name": "學識寶庫迦巴勒幻想圖書館"
+    },
+    {
+      "content_id": 32,
+      "name": "幻龍殘骸密約之塔"
+    },
+    {
+      "content_id": 33,
+      "name": "空中神域不獲島"
+    },
+    {
+      "content_id": 34,
+      "name": "聖教中樞伊修加爾德教皇廳"
+    },
+    {
+      "content_id": 35,
+      "name": "博物戰艦無限回廊"
+    },
+    {
+      "content_id": 36,
+      "name": "冰雪廢堡暮衛塔"
+    },
+    {
+      "content_id": 37,
+      "name": "天山絕頂索姆阿爾靈峰"
+    },
+    {
+      "content_id": 38,
+      "name": "蒼天聖戰 魔科學研究所"
+    },
+    {
+      "content_id": 39,
+      "name": "邪龍王座龍巢神殿"
+    },
+    {
+      "content_id": 40,
+      "name": "地脈靈燈天狼星燈塔"
+    },
+    {
+      "content_id": 41,
+      "name": "草木庭園聖茉夏娜植物園"
+    },
+    {
+      "content_id": 42,
+      "name": "完成集團戰訓練！"
+    },
+    {
+      "content_id": 43,
+      "name": "討伐彷徨死靈！"
+    },
+    {
+      "content_id": 44,
+      "name": "突破所有關門，討伐最深處的敵人！"
+    },
+    {
+      "content_id": 45,
+      "name": "捕獲金幣龜！"
+    },
+    {
+      "content_id": 46,
+      "name": "驅除劇毒妖花！"
+    },
+    {
+      "content_id": 47,
+      "name": "消滅惡徒團夥寄生蜂團！"
+    },
+    {
+      "content_id": 48,
+      "name": "討伐夢幻之布拉奇希奧！"
+    },
+    {
+      "content_id": 49,
+      "name": "擊潰哥布林炸彈軍團！"
+    },
+    {
+      "content_id": 50,
+      "name": "討伐污染源頭毛爾波爾！"
+    },
+    {
+      "content_id": 51,
+      "name": "討伐坑道中出現的妖異！"
+    },
+    {
+      "content_id": 52,
+      "name": "注意無敵的眷屬，討伐大型妖異！"
+    },
+    {
+      "content_id": 53,
+      "name": "討伐炸彈的女王！"
+    },
+    {
+      "content_id": 54,
+      "name": "殲滅特殊陣型的妖異！"
+    },
+    {
+      "content_id": 55,
+      "name": "制止三方混戰的巨人族，守住遺物！"
+    },
+    {
+      "content_id": 56,
+      "name": "伊弗利特討伐戰"
+    },
+    {
+      "content_id": 57,
+      "name": "泰坦討伐戰"
+    },
+    {
+      "content_id": 58,
+      "name": "迦樓羅討伐戰"
+    },
+    {
+      "content_id": 59,
+      "name": "真 伊弗利特殲滅戰"
+    },
+    {
+      "content_id": 60,
+      "name": "真 泰坦殲滅戰"
+    },
+    {
+      "content_id": 61,
+      "name": "真 迦樓羅殲滅戰"
+    },
+    {
+      "content_id": 63,
+      "name": "極 伊弗利特殲滅戰"
+    },
+    {
+      "content_id": 64,
+      "name": "極 泰坦殲滅戰"
+    },
+    {
+      "content_id": 65,
+      "name": "極 迦樓羅殲滅戰"
+    },
+    {
+      "content_id": 66,
+      "name": "善王莫古爾・莫古XII世殲滅戰"
+    },
+    {
+      "content_id": 67,
+      "name": "極王莫古爾・莫古XII世殲滅戰"
+    },
+    {
+      "content_id": 68,
+      "name": "究極幻想 究極武器破壞作戰"
+    },
+    {
+      "content_id": 72,
+      "name": "真 利維坦殲滅戰"
+    },
+    {
+      "content_id": 73,
+      "name": "極 利維坦殲滅戰"
+    },
+    {
+      "content_id": 74,
+      "name": "死化奇美拉討伐戰"
+    },
+    {
+      "content_id": 75,
+      "name": "海德拉討伐戰"
+    },
+    {
+      "content_id": 76,
+      "name": "吉爾伽美什殲滅戰"
+    },
+    {
+      "content_id": 77,
+      "name": "真 拉姆殲滅戰"
+    },
+    {
+      "content_id": 78,
+      "name": "極 拉姆殲滅戰"
+    },
+    {
+      "content_id": 79,
+      "name": "真 濕婆殲滅戰"
+    },
+    {
+      "content_id": 80,
+      "name": "極 濕婆殲滅戰"
+    },
+    {
+      "content_id": 81,
+      "name": "艾瑪姬娜杯鬥技大會決賽"
+    },
+    {
+      "content_id": 82,
+      "name": "奧汀殲滅戰"
+    },
+    {
+      "content_id": 84,
+      "name": "那布里亞勒斯討伐戰"
+    },
+    {
+      "content_id": 85,
+      "name": "真 吉爾伽美什殲滅戰"
+    },
+    {
+      "content_id": 86,
+      "name": "真 羅波那殲滅戰"
+    },
+    {
+      "content_id": 87,
+      "name": "極 羅波那殲滅戰"
+    },
+    {
+      "content_id": 88,
+      "name": "真 俾斯麥殲滅戰"
+    },
+    {
+      "content_id": 89,
+      "name": "極 俾斯麥殲滅戰"
+    },
+    {
+      "content_id": 90,
+      "name": "圓桌騎士殲滅戰"
+    },
+    {
+      "content_id": 91,
+      "name": "蒼天幻想 圓桌騎士殲滅戰"
+    },
+    {
+      "content_id": 92,
+      "name": "水晶塔 古代人迷宮"
+    },
+    {
+      "content_id": 102,
+      "name": "水晶塔 希爾科斯塔"
+    },
+    {
+      "content_id": 111,
+      "name": "水晶塔 暗之世界"
+    },
+    {
+      "content_id": 112,
+      "name": "亞歷山大機神城 啟動之章1"
+    },
+    {
+      "content_id": 113,
+      "name": "亞歷山大機神城 啟動之章2"
+    },
+    {
+      "content_id": 114,
+      "name": "亞歷山大機神城 啟動之章3"
+    },
+    {
+      "content_id": 115,
+      "name": "亞歷山大機神城 啟動之章4"
+    },
+    {
+      "content_id": 120,
+      "name": "魔航船虛無方舟"
+    },
+    {
+      "content_id": 134,
+      "name": "魔神賽菲羅特殲滅戰"
+    },
+    {
+      "content_id": 135,
+      "name": "極 魔神賽菲羅特殲滅戰"
+    },
+    {
+      "content_id": 136,
+      "name": "亞歷山大機神城 律動之章1"
+    },
+    {
+      "content_id": 137,
+      "name": "亞歷山大機神城 律動之章2"
+    },
+    {
+      "content_id": 138,
+      "name": "亞歷山大機神城 律動之章3"
+    },
+    {
+      "content_id": 139,
+      "name": "亞歷山大機神城 律動之章4"
+    },
+    {
+      "content_id": 140,
+      "name": "神聖遺跡無限城市街古跡"
+    },
+    {
+      "content_id": 141,
+      "name": "星海空間顛倒塔"
+    },
+    {
+      "content_id": 168,
+      "name": "禁忌城邦瑪哈"
+    },
+    {
+      "content_id": 169,
+      "name": "尼德霍格征龍戰"
+    },
+    {
+      "content_id": 170,
+      "name": "極 尼德霍格征龍戰"
+    },
+    {
+      "content_id": 171,
+      "name": "天龍宮殿憶罪宮"
+    },
+    {
+      "content_id": 172,
+      "name": "黑渦傳說破艦島"
+    },
+    {
+      "content_id": 182,
+      "name": "險峻峽谷塞爾法特爾溪谷"
+    },
+    {
+      "content_id": 183,
+      "name": "女神索菲亞殲滅戰"
+    },
+    {
+      "content_id": 184,
+      "name": "極 女神索菲亞殲滅戰"
+    },
+    {
+      "content_id": 186,
+      "name": "亞歷山大機神城 天動之章1"
+    },
+    {
+      "content_id": 187,
+      "name": "亞歷山大機神城 天動之章2"
+    },
+    {
+      "content_id": 188,
+      "name": "亞歷山大機神城 天動之章3"
+    },
+    {
+      "content_id": 189,
+      "name": "亞歷山大機神城 天動之章4"
+    },
+    {
+      "content_id": 196,
+      "name": "秘本寶庫迦巴勒幻想圖書館"
+    },
+    {
+      "content_id": 219,
+      "name": "堅牢鐵壁巴埃薩長城"
+    },
+    {
+      "content_id": 220,
+      "name": "影之國"
+    },
+    {
+      "content_id": 221,
+      "name": "天山深境索姆阿爾靈峰"
+    },
+    {
+      "content_id": 223,
+      "name": "鬼神祖爾宛殲滅戰"
+    },
+    {
+      "content_id": 224,
+      "name": "極 鬼神祖爾宛殲滅戰"
+    },
+    {
+      "content_id": 235,
+      "name": "海底宮殿紫水宮"
+    },
+    {
+      "content_id": 236,
+      "name": "修行古剎星導寺"
+    },
+    {
+      "content_id": 238,
+      "name": "漂流海域賽蓮海"
+    },
+    {
+      "content_id": 239,
+      "name": "神龍殲滅戰"
+    },
+    {
+      "content_id": 240,
+      "name": "試煉行路巴兒達木霸道"
+    },
+    {
+      "content_id": 241,
+      "name": "解放決戰多瑪王城"
+    },
+    {
+      "content_id": 242,
+      "name": "巨砲要塞帝國白山堡"
+    },
+    {
+      "content_id": 243,
+      "name": "須佐之男殲滅戰"
+    },
+    {
+      "content_id": 244,
+      "name": "極 須佐之男殲滅戰"
+    },
+    {
+      "content_id": 247,
+      "name": "紅蓮決戰阿拉米格"
+    },
+    {
+      "content_id": 252,
+      "name": "歐米茄時空狹縫 德爾塔幻境1"
+    },
+    {
+      "content_id": 253,
+      "name": "歐米茄時空狹縫 德爾塔幻境2"
+    },
+    {
+      "content_id": 254,
+      "name": "歐米茄時空狹縫 德爾塔幻境3"
+    },
+    {
+      "content_id": 255,
+      "name": "歐米茄時空狹縫 德爾塔幻境4"
+    },
+    {
+      "content_id": 262,
+      "name": "惡黨孤城黃金閣"
+    },
+    {
+      "content_id": 263,
+      "name": "吉祥天女殲滅戰"
+    },
+    {
+      "content_id": 264,
+      "name": "極 吉祥天女殲滅戰"
+    },
+    {
+      "content_id": 278,
+      "name": "極 神龍殲滅戰"
+    },
+    {
+      "content_id": 279,
+      "name": "沉沒神殿斯卡拉遺跡"
+    },
+    {
+      "content_id": 281,
+      "name": "失落之都拉巴納斯塔"
+    },
+    {
+      "content_id": 284,
+      "name": "紅玉火山獄之蓋"
+    },
+    {
+      "content_id": 285,
+      "name": "瘋狂戰艦無限回廊"
+    },
+    {
+      "content_id": 286,
+      "name": "歐米茄時空狹縫 西格瑪幻境1"
+    },
+    {
+      "content_id": 287,
+      "name": "歐米茄時空狹縫 西格瑪幻境2"
+    },
+    {
+      "content_id": 288,
+      "name": "歐米茄時空狹縫 西格瑪幻境3"
+    },
+    {
+      "content_id": 289,
+      "name": "歐米茄時空狹縫 西格瑪幻境4"
+    },
+    {
+      "content_id": 290,
+      "name": "白虎征魂戰"
+    },
+    {
+      "content_id": 291,
+      "name": "極 白虎征魂戰"
+    },
+    {
+      "content_id": 474,
+      "name": "火龍狩獵戰"
+    },
+    {
+      "content_id": 475,
+      "name": "極 火龍狩獵戰"
+    },
+    {
+      "content_id": 536,
+      "name": "風水靈廟岩燕廟"
+    },
+    {
+      "content_id": 537,
+      "name": "月讀殲滅戰"
+    },
+    {
+      "content_id": 538,
+      "name": "極 月讀殲滅戰"
+    },
+    {
+      "content_id": 550,
+      "name": "封閉聖塔黎鐸拉納大燈塔"
+    },
+    {
+      "content_id": 584,
+      "name": "污染庭園聖茉夏娜植物園"
+    },
+    {
+      "content_id": 585,
+      "name": "死亡大地終末焦土"
+    },
+    {
+      "content_id": 587,
+      "name": "歐米茄時空狹縫 阿爾法幻境1"
+    },
+    {
+      "content_id": 588,
+      "name": "歐米茄時空狹縫 阿爾法幻境2"
+    },
+    {
+      "content_id": 589,
+      "name": "歐米茄時空狹縫 阿爾法幻境3"
+    },
+    {
+      "content_id": 590,
+      "name": "歐米茄時空狹縫 阿爾法幻境4"
+    },
+    {
+      "content_id": 595,
+      "name": "真 保鑣殲滅戰"
+    },
+    {
+      "content_id": 596,
+      "name": "朱雀征魂戰"
+    },
+    {
+      "content_id": 597,
+      "name": "極 朱雀征魂戰"
+    },
+    {
+      "content_id": 611,
+      "name": "國境防線基姆利特暗區"
+    },
+    {
+      "content_id": 636,
+      "name": "樂欲之所甌博訥修道院"
+    },
+    {
+      "content_id": 637,
+      "name": "青龍征魂戰"
+    },
+    {
+      "content_id": 638,
+      "name": "極 青龍征魂戰"
+    },
+    {
+      "content_id": 649,
+      "name": "水妖幻園多恩美格禁園"
+    },
+    {
+      "content_id": 651,
+      "name": "文明古跡奇坦那神影洞"
+    },
+    {
+      "content_id": 652,
+      "name": "終末幻想亞馬烏羅提"
+    },
+    {
+      "content_id": 653,
+      "name": "伊甸希望樂園 覺醒之章1"
+    },
+    {
+      "content_id": 655,
+      "name": "異界遺構希爾科斯孿晶塔"
+    },
+    {
+      "content_id": 656,
+      "name": "避暑離宮馬利卡大井"
+    },
+    {
+      "content_id": 657,
+      "name": "緹坦妮雅殲滅戰"
+    },
+    {
+      "content_id": 658,
+      "name": "極 緹坦妮雅殲滅戰"
+    },
+    {
+      "content_id": 659,
+      "name": "偽造天界格魯格火山"
+    },
+    {
+      "content_id": 661,
+      "name": "創造機構阿尼德羅學院"
+    },
+    {
+      "content_id": 666,
+      "name": "無瑕靈君殲滅戰"
+    },
+    {
+      "content_id": 667,
+      "name": "極 無瑕靈君殲滅戰"
+    },
+    {
+      "content_id": 676,
+      "name": "殺戮鄉村水灘村"
+    },
+    {
+      "content_id": 682,
+      "name": "伊甸希望樂園 覺醒之章3"
+    },
+    {
+      "content_id": 684,
+      "name": "伊甸希望樂園 覺醒之章2"
+    },
+    {
+      "content_id": 687,
+      "name": "黑迪斯殲滅戰"
+    },
+    {
+      "content_id": 689,
+      "name": "伊甸希望樂園 覺醒之章4"
+    },
+    {
+      "content_id": 692,
+      "name": "魔法宮殿宇宙宮"
+    },
+    {
+      "content_id": 693,
+      "name": "極 黑迪斯殲滅戰"
+    },
+    {
+      "content_id": 700,
+      "name": "複製工廠廢墟"
+    },
+    {
+      "content_id": 714,
+      "name": "黑風海底阿尼德羅追憶館"
+    },
+    {
+      "content_id": 715,
+      "name": "伊甸希望樂園 共鳴之章1"
+    },
+    {
+      "content_id": 717,
+      "name": "紅寶石武器破壞作戰"
+    },
+    {
+      "content_id": 718,
+      "name": "極 紅寶石武器破壞作戰"
+    },
+    {
+      "content_id": 719,
+      "name": "伊甸希望樂園 共鳴之章2"
+    },
+    {
+      "content_id": 725,
+      "name": "極 博茲雅堡壘追憶戰"
+    },
+    {
+      "content_id": 726,
+      "name": "伊甸希望樂園 共鳴之章3"
+    },
+    {
+      "content_id": 728,
+      "name": "伊甸希望樂園 共鳴之章4"
+    },
+    {
+      "content_id": 736,
+      "name": "人偶軍事基地"
+    },
+    {
+      "content_id": 737,
+      "name": "漆黑決戰諾弗蘭特"
+    },
+    {
+      "content_id": 738,
+      "name": "光之戰士殲滅戰"
+    },
+    {
+      "content_id": 739,
+      "name": "極 光之戰士殲滅戰"
+    },
+    {
+      "content_id": 746,
+      "name": "魔術工坊瑪托雅工作室"
+    },
+    {
+      "content_id": 747,
+      "name": "伊甸希望樂園 再生之章2"
+    },
+    {
+      "content_id": 749,
+      "name": "伊甸希望樂園 再生之章1"
+    },
+    {
+      "content_id": 751,
+      "name": "伊甸希望樂園 再生之章3"
+    },
+    {
+      "content_id": 758,
+      "name": "伊甸希望樂園 再生之章4"
+    },
+    {
+      "content_id": 762,
+      "name": "綠寶石武器破壞作戰"
+    },
+    {
+      "content_id": 763,
+      "name": "極 綠寶石武器破壞作戰"
+    },
+    {
+      "content_id": 777,
+      "name": "黃金平原帕戈爾贊草原"
+    },
+    {
+      "content_id": 779,
+      "name": "希望之砲臺：“塔”"
+    },
+    {
+      "content_id": 781,
+      "name": "鑽石武器捕獲作戰"
+    },
+    {
+      "content_id": 782,
+      "name": "極 鑽石武器捕獲作戰"
+    },
+    {
+      "content_id": 783,
+      "name": "異形樓閣佐特塔"
+    },
+    {
+      "content_id": 784,
+      "name": "電腦夢境斯提格瑪四"
+    },
+    {
+      "content_id": 785,
+      "name": "魔導神門巴別塔"
+    },
+    {
+      "content_id": 786,
+      "name": "星海深幽尋因星晶鏡"
+    },
+    {
+      "content_id": 787,
+      "name": "創造環境極北造物院"
+    },
+    {
+      "content_id": 789,
+      "name": "末日樹海萬相森國"
+    },
+    {
+      "content_id": 790,
+      "name": "海德林殲滅戰"
+    },
+    {
+      "content_id": 791,
+      "name": "極 海德林殲滅戰"
+    },
+    {
+      "content_id": 792,
+      "name": "最終幻想末世終跡"
+    },
+    {
+      "content_id": 794,
+      "name": "樂園都市笑笑鎮"
+    },
+    {
+      "content_id": 796,
+      "name": "終結之戰"
+    },
+    {
+      "content_id": 800,
+      "name": "萬魔殿 邊境之獄4"
+    },
+    {
+      "content_id": 802,
+      "name": "佐狄亞克殲滅戰"
+    },
+    {
+      "content_id": 803,
+      "name": "極 佐狄亞克殲滅戰"
+    },
+    {
+      "content_id": 806,
+      "name": "萬魔殿 邊境之獄3"
+    },
+    {
+      "content_id": 808,
+      "name": "萬魔殿 邊境之獄1"
+    },
+    {
+      "content_id": 810,
+      "name": "萬魔殿 邊境之獄2"
+    },
+    {
+      "content_id": 822,
+      "name": "間歇靈泉哈姆島"
+    },
+    {
+      "content_id": 823,
+      "name": "異界深淵月面地下溪谷"
+    },
+    {
+      "content_id": 824,
+      "name": "通天絕壁沃克佐莫山"
+    },
+    {
+      "content_id": 825,
+      "name": "魂魄工廠創生設施"
+    },
+    {
+      "content_id": 826,
+      "name": "叢林激流生息河岸"
+    },
+    {
+      "content_id": 827,
+      "name": "記憶幻想亞歷山德里亞"
+    },
+    {
+      "content_id": 829,
+      "name": "神聖禁地深空天坑"
+    },
+    {
+      "content_id": 830,
+      "name": "究極武器破壞作戰"
+    },
+    {
+      "content_id": 831,
+      "name": "前哨基地先鋒營"
+    },
+    {
+      "content_id": 832,
+      "name": "艷翼蛇鳥殲滅戰"
+    },
+    {
+      "content_id": 834,
+      "name": "荒野秘境仙人掌谷"
+    },
+    {
+      "content_id": 844,
+      "name": "近東秘寶阿爾扎達爾海底遺跡群"
+    },
+    {
+      "content_id": 846,
+      "name": "終極之戰"
+    },
+    {
+      "content_id": 866,
+      "name": "燦爛神域阿格萊亞"
+    },
+    {
+      "content_id": 869,
+      "name": "異界孤城特羅亞宮廷"
+    },
+    {
+      "content_id": 870,
+      "name": "巴爾巴莉希亞殲滅戰"
+    },
+    {
+      "content_id": 871,
+      "name": "極 巴爾巴莉希亞殲滅戰"
+    },
+    {
+      "content_id": 872,
+      "name": "萬魔殿 煉淨之獄1"
+    },
+    {
+      "content_id": 876,
+      "name": "萬魔殿 煉淨之獄3"
+    },
+    {
+      "content_id": 880,
+      "name": "萬魔殿 煉淨之獄2"
+    },
+    {
+      "content_id": 883,
+      "name": "萬魔殿 煉淨之獄4"
+    },
+    {
+      "content_id": 886,
+      "name": "盧比坎特殲滅戰"
+    },
+    {
+      "content_id": 896,
+      "name": "雪山奧窟冥魂石洞"
+    },
+    {
+      "content_id": 911,
+      "name": "喜悅神域歐芙洛緒涅"
+    },
+    {
+      "content_id": 924,
+      "name": "極 盧比坎特殲滅戰"
+    },
+    {
+      "content_id": 936,
+      "name": "萬魔殿 荒天之獄1"
+    },
+    {
+      "content_id": 938,
+      "name": "萬魔殿 荒天之獄2"
+    },
+    {
+      "content_id": 940,
+      "name": "萬魔殿 荒天之獄3"
+    },
+    {
+      "content_id": 942,
+      "name": "萬魔殿 荒天之獄4"
+    },
+    {
+      "content_id": 944,
+      "name": "阿修羅殲滅戰"
+    },
+    {
+      "content_id": 949,
+      "name": "高貝扎殲滅戰"
+    },
+    {
+      "content_id": 950,
+      "name": "極 高貝扎殲滅戰"
+    },
+    {
+      "content_id": 962,
+      "name": "榮華神域塔利亞"
+    },
+    {
+      "content_id": 964,
+      "name": "澤羅姆斯殲滅戰"
+    },
+    {
+      "content_id": 965,
+      "name": "極 澤羅姆斯殲滅戰"
+    },
+    {
+      "content_id": 981,
+      "name": "惡夢樂園迷途鬼區"
+    },
+    {
+      "content_id": 984,
+      "name": "永恆女王殲滅戰"
+    },
+    {
+      "content_id": 985,
+      "name": "阿卡狄亞登天鬥技場 輕量級1"
+    },
+    {
+      "content_id": 987,
+      "name": "阿卡狄亞登天鬥技場 輕量級2"
+    },
+    {
+      "content_id": 989,
+      "name": "阿卡狄亞登天鬥技場 輕量級3"
+    },
+    {
+      "content_id": 991,
+      "name": "阿卡狄亞登天鬥技場 輕量級4"
+    },
+    {
+      "content_id": 995,
+      "name": "佐拉加殲滅戰"
+    },
+    {
+      "content_id": 1008,
+      "name": "廢棄據點玉韋亞瓦塔實驗站"
+    },
+    {
+      "content_id": 1015,
+      "name": "朱諾：第一巡行"
+    },
+    {
+      "content_id": 1019,
+      "name": "阿卡狄亞登天鬥技場 次重量級1"
+    },
+    {
+      "content_id": 1021,
+      "name": "阿卡狄亞登天鬥技場 次重量級2"
+    },
+    {
+      "content_id": 1023,
+      "name": "阿卡狄亞登天鬥技場 次重量級3"
+    },
+    {
+      "content_id": 1025,
+      "name": "阿卡狄亞登天鬥技場 次重量級4"
+    },
+    {
+      "content_id": 1027,
+      "name": "王城遺跡永護塔底"
+    },
+    {
+      "content_id": 1028,
+      "name": "永久幽界中央終端"
+    },
+    {
+      "content_id": 1030,
+      "name": "澤蓮尼亞殲滅戰"
+    },
+    {
+      "content_id": 1058,
+      "name": "桑多利亞：第二巡行"
+    },
+    {
+      "content_id": 1061,
+      "name": "永恆黑暗殲滅戰"
+    }
+  ],
+  "provenance": {
+    "sheet": "ContentFinderCondition",
+    "flag": "MentorRoulette",
+    "source_rows": 1066,
+    "copyright": "FINAL FANTASY XIV © SQUARE ENIX CO., LTD.",
+    "repository": "https://github.com/thewakingsands/ffxiv-datamining-tc",
+    "ref": "main",
+    "commit": "8adc04cbe4eb469017025a80d9a439451805523d",
+    "commit_message": "ver 2026.11.05.0000.0000",
+    "client_version": "2026.11.05.0000.0000",
+    "requests": [
+      {
+        "url": "https://api.github.com/repos/thewakingsands/ffxiv-datamining-tc/commits?sha=main&per_page=1",
+        "sha256": "bb4725f12b7147d3de515f3f81f61b76f9e4786984f51d82a35a4ab7bcf5012f"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/thewakingsands/ffxiv-datamining-tc/8adc04cbe4eb469017025a80d9a439451805523d/ContentFinderCondition.csv",
+        "sha256": "d43f8cf9f4a9e7ef382ab027adcd742e47fb2ff03fe1e878ff2688ebb77fad13"
+      }
+    ],
+    "layout_sha256": "568c71356a5519214adb2812e9a24da874fb4eeb30d7c9f59cbd57f14eeb0655",
+    "roulette_column_offset": 0
+  }
+}

@@ -184,9 +184,10 @@
 | 線上語音 | 預設關閉。使用者填入 Azure 或 OpenAI 相容服務的金鑰後才可使用。只傳送目前播報的文字，金鑰由 Windows 加密保存在本機 |
 | 更新檢查與下載 | 檢查預設開啟。先讀取 GitHub，失敗時嘗試 GitCode。使用者點「下載安裝程式」後才下載同版本的安裝程式並核對 SHA-256（GitHub 下載過慢時先詢問是否改從 GitCode 下載），點「立即安裝」後才啟動安裝程式 |
 | 提醒與巨集的共享庫 | 預設關閉。在「提醒與巨集」中開啟「允許共享庫連線」後，只在開啟共享庫或重新整理時從固定 GitHub 倉庫讀取公開內容，失敗時使用固定 GitCode 鏡像，不傳送本機內容。點擊查詢「投稿進度」時只向 GitHub 傳送所填的 Issue 編號。投稿在你的瀏覽器中進行，本軟體不保存 GitHub 登入資訊 |
+| 導隨池 | 預設關閉。在「副本統計 → 導隨池」允許連網後，首次使用和遊戲版本變更時自動檢查 GitHub 或 GitCode 的區服清單，也可手動更新。可在同一處關閉，離線仍可查閱 |
 | 安裝 Npcap | 只有在安裝軟體時發現缺少驅動程式，安裝程式才會下載並驗證官方 Npcap 安裝程式 |
 
-可在設定中關閉前四項（投稿進度的查詢只在點擊時發生），也可將 `MR_DISABLE_SHARED_FETCH`、`MR_DISABLE_ONLINE_SPEECH`、`MR_DISABLE_UPDATE_CHECK` 和 `MR_DISABLE_DUTY_COMMUNITY` 設為 `1` 後重新啟動。
+可在設定中關閉前四項（投稿進度的查詢只在點擊時發生），也可將 `MR_DISABLE_SHARED_FETCH`、`MR_DISABLE_ONLINE_SPEECH`、`MR_DISABLE_UPDATE_CHECK`、`MR_DISABLE_DUTY_COMMUNITY` 和 `MR_DISABLE_MENTOR_POOL` 設為 `1` 後重新啟動。
 對外連線請求的範圍、診斷匯出內容與自行檢查方法請見[隱私與網路邊界文件](docs/privacy-boundary.md)（簡體中文）。
 
 ## 常見問題

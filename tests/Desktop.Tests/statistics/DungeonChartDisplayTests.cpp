@@ -46,11 +46,18 @@ public:
     QHash<QString, QJsonObject> regionFilters;
     /// Live records per region, as QueryRuns counts them; a region not named has none.
     QHash<QString, int> recordedRuns;
+    QList<QJsonObject> poolRequests;
+    QList<mr::BackendReply *> poolReplies;
     mr::BackendReply *request(const QString &type, const QJsonObject &payload = {}) override
     {
         if (payload.contains(QStringLiteral("filter")))
             regionFilters.insert(type, payload.value(QStringLiteral("filter")).toObject());
         auto *reply = new mr::BackendReply(QString::number(++serial), type, this);
+        if (type == QLatin1String("MentorPool")) {
+            poolRequests.append(payload);
+            poolReplies.append(reply);
+            return reply;
+        }
         const bool runs = type == QLatin1String("QueryRuns");
         const QJsonArray &items = type == QLatin1String("GetJobStats") && !jobRows.isEmpty() ? jobRows : rows;
         const int total = runs ? recordedRuns.value(payload.value(QStringLiteral("filter")).toObject()
@@ -60,6 +67,24 @@ public:
             {"page_info", QJsonObject{{"page", 1}, {"page_size", 200}, {"total", total}}}};
         QTimer::singleShot(0, reply, [reply, result, type] { mrtest::answerUnmodelled(reply, type, result); });
         return reply;
+    }
+
+    // Keep local reads pending to exercise changing region before an older answer arrives.
+    void answerPool(const QString &region, const QString &action, const QString &consent,
+                    const QString &status, int index = 0)
+    {
+        QTRY_VERIFY(index < poolRequests.size());
+        const QJsonObject request = poolRequests.takeAt(index);
+        QCOMPARE(request.value("region").toString(), region);
+        QCOMPARE(request.value("action").toString(), action);
+        QJsonArray duties{
+            QJsonObject{{"content_id", 944}, {"name", region + QStringLiteral(" Summer")}},
+            QJsonObject{{"content_id", 50002}, {"name", QString(150, u'W')}}};
+        for (int id = 100010; id < 100040; ++id)
+            duties.append(QJsonObject{{"content_id", id}, {"name", QStringLiteral("Sample %1").arg(id)}});
+        poolReplies.takeAt(index)->succeed({{"region", region}, {"consent", consent}, {"status", status},
+            {"source", status == QLatin1String("ready") ? "cache" : "bundled"},
+            {"game_version", region + QStringLiteral(" 7.5")}, {"generation", 1234}, {"duties", duties}});
     }
 private:
     int serial = 0;
@@ -243,6 +268,93 @@ class DungeonChartDisplayTests final : public QObject
 {
     Q_OBJECT
 private slots:
+    void mentorPoolSearchAndRegionAreIndependentOfStatistics()
+    {
+        mr::LanguageManager language(nullptr);
+        language.initialize(QStringLiteral("en"));
+        ChartScene scene;
+        QVERIFY2(scene.create(QStringLiteral("light"), 760), qPrintable(scene.errors));
+        scene.window()->resize(760, 560);
+        scene.controller.setRecordRegion(QStringLiteral("CN"));
+        QVERIFY(scene.backend.poolRequests.isEmpty());
+        QVERIFY(scene.click(QStringLiteral("openMentorPool"), true));
+        scene.backend.answerPool("CN", "browse", "ask", "idle");
+        auto *search = scene.find(QStringLiteral("mentorPoolSearch"));
+        auto *list = scene.find(QStringLiteral("mentorPoolList"));
+        auto *version = scene.find(QStringLiteral("mentorPoolVersion"));
+        QVERIFY(search && list && version);
+        QTRY_VERIFY(search->hasActiveFocus());
+        QTRY_COMPARE(list->property("count").toInt(), 32);
+        QTRY_COMPARE(chartText(list, "mentorPoolDuty"), mr::GameNames::shared()->duty(944, "CN Summer"));
+        QVERIFY(list->height() > 80);
+        QVERIFY(scene.capture(QStringLiteral("mentor-pool-consent.png")));
+        QVERIFY(scene.click(QStringLiteral("mentorPoolDisable")));
+        scene.backend.answerPool("CN", "disable", "disabled", "idle");
+        QVERIFY(scene.click(QStringLiteral("mentorPoolTC")));
+        QVERIFY(scene.click(QStringLiteral("mentorPoolGLOBAL")));
+        scene.backend.answerPool("GLOBAL", "browse", "disabled", "idle", 1);
+        scene.backend.answerPool("TC", "browse", "disabled", "idle");
+        QTRY_VERIFY(version->property("text").toString().contains(QStringLiteral("GLOBAL 7.5")));
+        QCOMPARE(scene.controller.recordRegion(), QStringLiteral("CN"));
+        QVERIFY(search->setProperty("text", QStringLiteral(" global SuM ")));
+        QTRY_COMPARE(list->property("count").toInt(), 1);
+        QTRY_COMPARE(chartText(list, "mentorPoolDuty"), QStringLiteral("GLOBAL Summer"));
+        QVERIFY(search->setProperty("text", QStringLiteral("50002")));
+        QTRY_COMPARE(list->property("count").toInt(), 1);
+        QTRY_COMPARE(chartText(list, "mentorPoolDuty"), QString(150, u'W'));
+        QVERIFY(scene.capture(QStringLiteral("mentor-pool-search.png")));
+        QVERIFY(search->setProperty("text", QStringLiteral("50003")));
+        QTRY_COMPARE(list->property("count").toInt(), 0);
+        QVERIFY(scene.find(QStringLiteral("mentorPoolEmpty"))->isVisible());
+        QTest::keyClick(scene.window(), Qt::Key_Escape);
+        QTRY_VERIFY(scene.find(QStringLiteral("openMentorPool"))->hasActiveFocus());
+        QVERIFY(scene.backend.poolRequests.isEmpty());
+        QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
+    }
+
+    void mentorPoolPollsOnlyWhileOpenAndAllowsRevocation()
+    {
+        ChartScene scene;
+        QVERIFY2(scene.create(QStringLiteral("dark"), 980), qPrintable(scene.errors));
+        scene.controller.setRecordRegion(QStringLiteral("TC"));
+        QVERIFY(scene.click(QStringLiteral("openMentorPool")));
+        scene.backend.answerPool("TC", "browse", "ask", "idle");
+        auto *list = scene.find(QStringLiteral("mentorPoolList"));
+        auto *search = scene.find(QStringLiteral("mentorPoolSearch"));
+        QVERIFY(search && list);
+        QVERIFY(search->setProperty("text", QStringLiteral("Sample")));
+        QTRY_COMPARE(list->property("count").toInt(), 30);
+        QVERIFY(list->setProperty("contentY", 120.0));
+        QVERIFY(scene.click(QStringLiteral("mentorPoolEnable"), true));
+        scene.backend.answerPool("TC", "enable", "enabled", "refreshing");
+        auto *refresh = scene.find(QStringLiteral("mentorPoolRefresh"));
+        auto *status = scene.find(QStringLiteral("mentorPoolStatus"));
+        QVERIFY(refresh && status);
+        QVERIFY(!refresh->isEnabled());
+        scene.backend.answerPool("TC", "browse", "enabled", "failed");
+        QTRY_VERIFY(status->property("text").toString().contains(QStringLiteral("失败")));
+        QCOMPARE(list->property("count").toInt(), 30);
+        QCOMPARE(list->property("contentY").toDouble(), 120.0);
+        QVERIFY(scene.capture(QStringLiteral("mentor-pool-failure.png")));
+        QVERIFY(scene.click(QStringLiteral("mentorPoolRefresh")));
+        scene.backend.answerPool("TC", "refresh", "enabled", "refreshing");
+        QVERIFY(scene.click(QStringLiteral("mentorPoolDisable")));
+        scene.backend.answerPool("TC", "disable", "disabled", "idle");
+        QVERIFY(!refresh->isVisible());
+        QVERIFY(scene.click(QStringLiteral("mentorPoolCN")));
+        scene.backend.answerPool("CN", "browse", "enabled", "blocked");
+        QVERIFY(!refresh->isVisible());
+        QVERIFY(!scene.find(QStringLiteral("mentorPoolEnable"))->isVisible());
+        QVERIFY(scene.click(QStringLiteral("mentorPoolDisable"), true));
+        scene.backend.answerPool("CN", "disable", "disabled", "blocked");
+        QVERIFY(scene.click(QStringLiteral("mentorPoolTC")));
+        scene.backend.answerPool("TC", "browse", "enabled", "refreshing");
+        QVERIFY(scene.click(QStringLiteral("mentorPoolClose")));
+        QTest::qWait(1150);
+        QVERIFY(scene.backend.poolRequests.isEmpty());
+        QVERIFY2(scene.warnings.isEmpty(), qPrintable(scene.warnings.join(QLatin1Char('\n'))));
+    }
+
     void regionFilterFollowsLanguageUntilPicked_data()
     {
         QTest::addColumn<int>("index");
@@ -338,7 +450,7 @@ private slots:
 
     void initTestCase()
     {
-        QVERIFY(mrtest::registerSourceQml({"components", "charts", "pages"}));
+        QVERIFY(mrtest::registerShippingQml());
     }
     void preferencesPersistAndResetOnlyMainPage()
     {

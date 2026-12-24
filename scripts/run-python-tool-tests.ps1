@@ -183,6 +183,7 @@ try {
         'duty-data-generator/test_generate_status_icons.py'
         'duty-data-generator/test_status_icons.py'
         'duty-data-generator/test_tc_catalog.py'
+        'duty-data-generator/test_mentor_pool.py'
         'import-templates/test_generate_import_templates.py'
         'lucide-icons/test_generate.py'
         'oodle-signature-finder/test_canonical_json.py'

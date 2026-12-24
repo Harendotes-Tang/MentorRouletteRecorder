@@ -13,6 +13,31 @@ python tools/duty-data-generator/generate.py --add-name-preferences data/duties/
 python tools/duty-data-generator/test_generate.py            # 离线单元测试，不联网
 ```
 
+## 更新导随池
+
+在仓库根目录运行下列命令。第一条只打印各区服的版本、条数以及新增、删除和改名的副本。核对变化后再写出。
+
+```powershell
+python -X utf8 tools/duty-data-generator/generate.py --mentor-pool --dry-run
+python -X utf8 tools/duty-data-generator/generate.py --mentor-pool
+python -X utf8 tools/duty-data-generator/test_mentor_pool.py
+```
+
+审核 `data/mentor-pool/` 下的 `cn.json`、`tc.json`、`global.json`，将变更文件原样发布到
+`MentorRecorder-Calibrations` 仓库 `main` 分支的 `mentor-pool/v1/`。采集服务随包内嵌同一组文件。
+生成器不会推送。单服 `generation` 是生成时的 UTC Unix 秒，发生变更时必须高于已发布值。
+重复抓取相同来源版本和名单时保留原文件与原发布序号。不要只改名单却沿用原发布序号。
+
+三服均读取各自的 `ContentFinderCondition.MentorRoulette`，只收录标记为真的行，按副本编号排序，
+不从旧版本或其他区服补行。国服和繁中服的导出分别由 `--cn-ref`、`--tc-ref` 固定提交，
+默认解析 `master`、`main` 的最新提交。国际服 `--game-version` 接受 XIVAPI 版本键，默认最新，
+每页均要求相同的版本。实际提交、版本键、请求地址与响应摘要见各表 `provenance`。
+此模式不接受 `--version`，默认不保存原始下载。
+
+国服已核验的导出格式把练级随机表头标在数字列，轮盘布尔段实际后移一列。仅对已核验的国服列名与类型组合
+做此校正。遇到未知布局要复核轮盘字段与布尔段后再更新 `mentor_pool.py` 中的布局指纹，不能仅替换摘要。
+缺列、重复编号、非法标记、空名单、超过客户端上限或抓取失败时，整批不写入。
+
 ## 参数
 
 | 参数 | 默认 | 说明 |

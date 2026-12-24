@@ -3,7 +3,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
+using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Protocol.Sharing;
+using MentorRecorder.Collector.Reference;
 
 namespace MentorRecorder.Collector.Community;
 
@@ -59,8 +61,8 @@ internal sealed class CommunityHttp
     internal static bool IsAllowedAddress(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && SharedCalibrationClient.IsHttpsOrigin(uri, Hosts);
 
-    // GitHub that has not answered within this time no longer holds a refresh back: the GitCode
-    // mirror is asked as well and whichever delivers the file first is used.
+    // After this delay, also ask GitCode. Community files use the first usable response.
+    // Regional pools give GitHub priority within its timeout because the mirror can lag.
     private static readonly TimeSpan SlowAfter = TimeSpan.FromSeconds(3);
 
     internal delegate Task<byte[]?> StartPublicationRequest(Func<Task<byte[]?>> send);
@@ -74,6 +76,37 @@ internal sealed class CommunityHttp
             (url, token) => SendAsync(HttpMethod.Get, url, null, null, maxBytes, token), SlowAfter, cancellationToken,
             accept, startRequest);
 
+    // Keep the region-to-path mapping closed. No text from IPC or the local installation
+    // becomes part of the request. The pool service checks its own consent at each send.
+    internal static string MentorPoolPath(Region region) => region switch
+    {
+        Region.Cn => "mentor-pool/v1/cn.json",
+        Region.Tc => "mentor-pool/v1/tc.json",
+        Region.Global => "mentor-pool/v1/global.json",
+        _ => throw new ArgumentOutOfRangeException(nameof(region)),
+    };
+
+    internal static Task<byte[]?> GetMentorPoolAsync(Region region, Func<byte[], bool> accept,
+        CancellationToken cancellationToken, StartPublicationRequest startRequest) =>
+        GetMentorPoolAsync(region, (url, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (MentorPoolService.KillSwitchSet())
+                throw new OperationCanceledException(token);
+            return SendAsync(HttpMethod.Get, url, null, null, MentorPoolService.MaxBytes, token);
+        }, SlowAfter, cancellationToken, accept, startRequest);
+
+    internal static Task<byte[]?> GetMentorPoolAsync(Region region,
+        Func<string, CancellationToken, Task<byte[]?>> send, TimeSpan slowAfter, CancellationToken cancellationToken,
+        Func<byte[], bool> accept, StartPublicationRequest startRequest) =>
+        GetPublicFileAsync("main", MentorPoolPath(region), send, slowAfter, cancellationToken,
+            accept, startRequest, preferPrimary: true);
+
+    internal static Task<byte[]?> GetPublicationAsync(string revision, string file,
+        Func<string, CancellationToken, Task<byte[]?>> send, TimeSpan slowAfter, CancellationToken cancellationToken,
+        Func<byte[], bool>? accept = null, StartPublicationRequest? startRequest = null) =>
+        GetPublicFileAsync(revision, "community/v1/" + file, send, slowAfter, cancellationToken, accept, startRequest, preferPrimary: false);
+
     /// <summary>
     /// Returns the file, or null only when both GitHub and the mirror report it missing. A reply
     /// that <paramref name="accept"/> refuses, or that is over the size limit, does not decide: the
@@ -81,13 +114,12 @@ internal sealed class CommunityHttp
     /// returned (or the size error thrown) so that the caller reports it.
     /// When specified, <paramref name="startRequest"/> invokes each send under the caller's current permission.
     /// </summary>
-    internal static async Task<byte[]?> GetPublicationAsync(string revision, string file,
+    private static async Task<byte[]?> GetPublicFileAsync(string revision, string path,
         Func<string, CancellationToken, Task<byte[]?>> send, TimeSpan slowAfter, CancellationToken cancellationToken,
-        Func<byte[], bool>? accept = null, StartPublicationRequest? startRequest = null)
+        Func<byte[], bool>? accept, StartPublicationRequest? startRequest, bool preferPrimary)
     {
         // Raw GitHub and GitCode receive only a fixed path and a ref. The same download path
         // never accepts an authorization token even if user authentication is active.
-        var path = "community/v1/" + file;
         using var abandoned = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task<byte[]?> Start(string url)
         {
@@ -108,7 +140,11 @@ internal sealed class CommunityHttp
             var first = github;
             if (await Task.WhenAny(github, Task.Delay(slowAfter, abandoned.Token)).ConfigureAwait(false) != github)
             {
-                first = await Task.WhenAny(github, Mirror()).ConfigureAwait(false);
+                // A lagging mirror can still serve a valid but outdated regional pool. Start
+                // it early, but let the primary finish within its bounded request timeout.
+                var fallback = Mirror();
+                if (!preferPrimary)
+                    first = await Task.WhenAny(github, fallback).ConfigureAwait(false);
             }
             var reply = await Outcome(first, accept, cancellationToken).ConfigureAwait(false);
             if (reply.Content is not null)

@@ -59,9 +59,10 @@ public:
     static constexpr double kMinimumOpacity = 0.3;
 
     using CalendarClock = std::function<QDateTime()>;
-    /// The optional clock supplies local calendar context; empty uses the system clock.
+    /// The desktop supplies its launch instant. Standalone controllers use the
+    /// first reading of the injected clock (by default the display-zone clock).
     explicit StatisticsOverlayController(AppSettings *settings, QObject *parent = nullptr,
-                                         CalendarClock clock = {});
+                                         CalendarClock clock = {}, const QDateTime &desktopStartedUtc = {});
     bool visible() const { return m_visible; }
     bool locked() const { return m_locked; }
     bool captureExclusionFailed() const { return m_captureExclusionFailed; }
@@ -90,8 +91,8 @@ public:
     JobStatsModel *jobs() const { return m_jobs; }
     bool hasPeriodStatistics() const;
     bool statisticsConnected() const;
-    /// Local midnight bounds paired with recorded history-day bounds. All has no filter.
-    static QJsonObject attemptFilter(const QString &period, QDate today, const QTimeZone &zone);
+    /// Launch uses UTC instants, calendar periods also carry local day bounds. All is unbounded.
+    static QJsonObject attemptFilter(const QString &period, const QDateTime &now, const QDateTime &desktopStartedUtc);
     /// Borrows the backend; replacing/destroying it invalidates outstanding replies.
     void setBackend(IBackend *backend);
     void setRecordRegion(const QString &region);
@@ -164,6 +165,7 @@ private:
     DungeonStatsModel *m_dungeons;
     JobStatsModel *m_jobs;
     CalendarClock m_clock;
+    const QDateTime m_desktopStartedUtc;
     QTimer *m_calendarTimer = nullptr;
     quint64 m_attemptGeneration = 0;
     QDate m_attemptDate;

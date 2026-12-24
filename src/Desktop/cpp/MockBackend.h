@@ -379,6 +379,7 @@ private:
     // -- 副本提醒与导随宏 (MockBackendCommunity.cpp) --------------------------
     /// $defs/Results/DutyCommunity for one action against the in-memory library.
     QJsonObject dutyCommunityResult(const QJsonObject &payload);
+    QJsonObject mentorPoolResult(const QJsonObject &payload, QString *errorCode, QString *errorMessage);
     /// CommunityWorkspace.SubmissionProblems: `{ status: items_refused, items }` naming each entry
     /// of a prepare_issue / submit the library would refuse, or an empty object.
     QJsonObject communitySubmissionProblems(const QJsonObject &payload) const;
@@ -640,6 +641,7 @@ private:
     bool m_midstreamSuspected = false;
     bool m_updateAvailable = false;
     bool m_updateDownloadSupported = true;
+    QString m_mentorPoolConsent = QStringLiteral("ask");
     QJsonArray m_communityLocal;
     QJsonArray m_communityPublic;
     QJsonObject m_pendingCommunityReview;

@@ -6054,6 +6054,14 @@ SHA256: %3</translation>
 <context>
     <name>DisclosureDialog</name>
     <message>
+        <source>联网五：导随池（默认关闭）</source>
+        <translation>5. Mentor pool (off by default)</translation>
+    </message>
+    <message>
+        <source>在「副本统计」的「导随池」允许联网后，后台服务会自动或按你的操作从 GitHub 或 GitCode 更新名单。来源能看到你的 IP 地址和所查区服。不会发送本机游戏版本、角色或导随记录。关闭联网后仍可查询本地名单。</source>
+        <translation>If you allow online updates in the mentor pool under duty statistics, the background service updates the list automatically or on request from GitHub or GitCode. The provider can see your IP address and the region you check. Your game version, characters and records stay on this device. The local list remains available offline.</translation>
+    </message>
+    <message>
         <source>GitHub 持续低速时，软件会探测 GitCode 镜像。如果预计能更早下载完成，软件会先询问再切换。</source>
         <translation>If GitHub stays slow, the app tests the GitCode mirror. If GitCode is expected to finish sooner, the app asks before switching.</translation>
     </message>
@@ -6134,12 +6142,12 @@ SHA256: %3</translation>
         <translation>Records are saved in a local database, and the interface talks to the background service only on this PC. There&apos;s no telemetry or cloud sync, and none of the network requests below upload the database.</translation>
     </message>
     <message>
-        <source>后台服务仅为以下四类用途联网</source>
-        <translation>The background service goes online for these four purposes only</translation>
+        <source>后台服务仅为以下五类用途联网</source>
+        <translation>The background service goes online for these five purposes only</translation>
     </message>
     <message>
-        <source>界面本身不直接联网。后台服务只为下面四类用途发送请求，没有遥测。</source>
-        <translation>The interface itself never goes online. The background service sends requests only for the four purposes below, with no telemetry.</translation>
+        <source>界面本身不直接联网。后台服务只为下面五类用途发送请求，没有遥测。</source>
+        <translation>The interface itself never goes online. The background service sends requests only for the five purposes below, with no telemetry.</translation>
     </message>
     <message>
         <source>联网一：游戏更新后获取共享校准（默认开启，可关）</source>
@@ -6208,6 +6216,10 @@ SHA256: %3</translation>
 </context>
 <context>
     <name>DungeonsPage</name>
+    <message>
+        <source>导随池</source>
+        <translation>Mentor pool</translation>
+    </message>
     <message>
         <source>查看副本概况</source>
         <translation>Review duty totals</translation>
@@ -18484,8 +18496,8 @@ The region cannot be changed while listening or collecting evidence.</translatio
         <translation>Attempts</translation>
     </message>
     <message>
-        <source>当日</source>
-        <translation>Today</translation>
+        <source>启动后</source>
+        <translation>Since start</translation>
     </message>
     <message>
         <source>近七天</source>
@@ -18896,6 +18908,101 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>下一步</source>
         <translation>Next</translation>
+    </message>
+</context>
+<context>
+    <name>MentorPoolDialog</name>
+    <message>
+        <source>导随池</source>
+        <translation>Mentor pool</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>按副本名称或编号搜索</source>
+        <translation>Search by duty name or ID</translation>
+    </message>
+    <message>
+        <source>%1 / %2 个副本</source>
+        <translation>%1 of %2 duties</translation>
+    </message>
+    <message>
+        <source>%1 · 游戏版本 %2</source>
+        <translation>%1 · Game version %2</translation>
+    </message>
+    <message>
+        <source>本地缓存</source>
+        <translation>Local cache</translation>
+    </message>
+    <message>
+        <source>随包数据</source>
+        <translation>Bundled data</translation>
+    </message>
+    <message>
+        <source>没有匹配的副本</source>
+        <translation>No matching duties</translation>
+    </message>
+    <message>
+        <source>正在读取导随池…</source>
+        <translation>Loading the mentor pool…</translation>
+    </message>
+    <message>
+        <source>暂无导随池数据</source>
+        <translation>No mentor pool data available</translation>
+    </message>
+    <message>
+        <source>无法确认导随池状态，请重新读取。</source>
+        <translation>Couldn’t read the mentor pool status. Try reloading.</translation>
+    </message>
+    <message>
+        <source>当前环境已禁止导随池联网。</source>
+        <translation>Online updates for the mentor pool are blocked in this environment.</translation>
+    </message>
+    <message>
+        <source>正在检查导随池更新…</source>
+        <translation>Checking for mentor pool updates…</translation>
+    </message>
+    <message>
+        <source>刷新失败，继续显示上次可用的名单。</source>
+        <translation>Refresh failed. Showing the last available list.</translation>
+    </message>
+    <message>
+        <source>刷新失败，请稍后重试。</source>
+        <translation>Refresh failed. Try again later.</translation>
+    </message>
+    <message>
+        <source>已检查更新。</source>
+        <translation>Checked for updates.</translation>
+    </message>
+    <message>
+        <source>允许联网更新导随池吗？开启后会从 GitHub 或 GitCode 的公共数据仓库自动获取各区服名单，不上传游戏版本或记录。</source>
+        <translation>Allow online updates for the mentor pool? Regional lists will be fetched automatically from the public repository on GitHub or GitCode. Your game version and records stay on this device.</translation>
+    </message>
+    <message>
+        <source>仅离线查看。开启后会从 GitHub 或 GitCode 自动获取各区服名单。</source>
+        <translation>Offline only. Enable updates to automatically fetch regional lists from GitHub or GitCode.</translation>
+    </message>
+    <message>
+        <source>关闭联网更新</source>
+        <translation>Disable online updates</translation>
+    </message>
+    <message>
+        <source>仅离线查看</source>
+        <translation>Stay offline</translation>
+    </message>
+    <message>
+        <source>重新读取</source>
+        <translation>Reload</translation>
+    </message>
+    <message>
+        <source>允许联网更新</source>
+        <translation>Allow online updates</translation>
+    </message>
+    <message>
+        <source>刷新</source>
+        <translation>Refresh</translation>
     </message>
 </context>
 </TS>

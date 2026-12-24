@@ -3,6 +3,7 @@
 #include "DisplayTimeZone.h"
 #include "IBackend.h"
 #include "LiveText.h"
+#include "RunStatistics.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QPlatformSurfaceEvent>
@@ -36,8 +37,9 @@ const Module kModules[] = {
      .hint = QT_TRANSLATE_NOOP("mr::StatisticsOverlayController", "进本后显示")},
 };
 struct Period { const char *key; const char *title; int days; };
+constexpr auto kSinceStart = "sinceStart";
 const Period kPeriods[] = {
-    {.key = "today", .title = QT_TRANSLATE_NOOP("mr::StatisticsOverlayController", "当日"), .days = 1},
+    {.key = kSinceStart, .title = QT_TRANSLATE_NOOP("mr::StatisticsOverlayController", "启动后"), .days = 0},
     {.key = "last7", .title = QT_TRANSLATE_NOOP("mr::StatisticsOverlayController", "近七天"), .days = 7},
     {.key = "last30", .title = QT_TRANSLATE_NOOP("mr::StatisticsOverlayController", "近30天"), .days = 30},
     {.key = "all", .title = QT_TRANSLATE_NOOP("mr::StatisticsOverlayController", "全部"), .days = 0},
@@ -139,17 +141,22 @@ bool requestCaptureExclusion(QWindow *window, bool exclude)
 } // namespace
 
 namespace mr {
-StatisticsOverlayController::StatisticsOverlayController(AppSettings *settings, QObject *parent, CalendarClock clock)
+StatisticsOverlayController::StatisticsOverlayController(AppSettings *settings, QObject *parent, CalendarClock clock,
+                                                         const QDateTime &desktopStartedUtc)
     : QObject(parent), m_settings(settings)
     , m_dungeons(new DungeonStatsModel(this)), m_jobs(new JobStatsModel(this))
-    , m_clock(std::move(clock))
-    , m_attemptPeriod(validPeriod(settings ? settings->statisticsOverlayAttemptPeriod() : QString()))
+    , m_clock(clock ? std::move(clock) : CalendarClock{DisplayTimeZone::now})
+    , m_desktopStartedUtc(desktopStartedUtc.isValid() ? desktopStartedUtc.toUTC() : m_clock().toUTC())
+    , m_attemptPeriod(settings ? settings->statisticsOverlayAttemptPeriod() : QStringLiteral("all"))
     , m_geometry(validGeometry(settings ? settings->statisticsOverlayGeometry() : QRect()))
     , m_form(validForm(settings ? settings->statisticsOverlayForm() : QString()))
 {
-    // 今日 / 本周 / 本月 are days of the 显示时区.
-    if (!m_clock)
-        m_clock = [] { return DisplayTimeZone::now(); };
+    if (settings && m_attemptPeriod == QLatin1String("today")) {
+        m_attemptPeriod = QString::fromLatin1(kSinceStart);
+        settings->setStatisticsOverlayAttemptPeriod(m_attemptPeriod);
+    } else {
+        m_attemptPeriod = validPeriod(m_attemptPeriod);
+    }
     QStringList enabled = validModules(settings ? settings->statisticsOverlayModules(defaultModules()) : defaultModules());
     if (settings && settings->statisticsOverlayModuleVersion() < 1) {
         QStringList legacy = defaultModules();
@@ -308,8 +315,18 @@ QString StatisticsOverlayController::attemptsError() const
 {
     return m_attemptsFailed ? tr("排本次数读取失败，请重试") : QString();
 }
-QJsonObject StatisticsOverlayController::attemptFilter(const QString &period, QDate today, const QTimeZone &zone)
+QJsonObject StatisticsOverlayController::attemptFilter(const QString &period, const QDateTime &now,
+                                                      const QDateTime &desktopStartedUtc)
 {
+    if (period == QLatin1String(kSinceStart)) {
+        // A clock adjustment must never turn a reversed interval into an unbounded read.
+        const auto through = qMax(desktopStartedUtc, now.toUTC());
+        return {{QStringLiteral("date_field"), QStringLiteral("history_date")},
+                {QStringLiteral("from_utc"), desktopStartedUtc.toString(Qt::ISODateWithMs)},
+                {QStringLiteral("to_utc"), through.toString(Qt::ISODateWithMs)}};
+    }
+    const QDate today = now.date();
+    const QTimeZone zone = now.timeZone();
     int days = 0;
     for (const auto &option : kPeriods)
         if (period == QLatin1String(option.key)) {
@@ -402,7 +419,7 @@ void StatisticsOverlayController::refreshAttempts()
     m_attemptDate = now.date();
     m_attemptZoneId = now.timeZone().id();
     m_attemptUtcOffset = now.offsetFromUtc();
-    QJsonObject filter = attemptFilter(m_attemptPeriod, now.date(), now.timeZone());
+    QJsonObject filter = attemptFilter(m_attemptPeriod, now, m_desktopStartedUtc);
     if (!m_recordRegion.isEmpty()) filter.insert(QStringLiteral("region"), m_recordRegion);
     if (m_modules.contains(QStringLiteral("dungeons")))
         m_dungeons->setFilter(filter.toVariantMap());
@@ -415,7 +432,7 @@ void StatisticsOverlayController::refreshAttempts()
     // The same period, day and region asked again (a dashboard refresh during a
     // run): the count on screen stays until the new one arrives, without a
     // 「读取中…」 line (review I2-4). Anything else is another figure.
-    const bool quiet = connected && m_attemptsKnown && filter == m_attemptsFilter;
+    const bool quiet = connected && m_attemptsKnown && isStatisticsRefresh(m_attemptsFilter, filter);
     if (!quiet) {
         m_attemptsKnown = false;
         m_attemptsLoading = connected;

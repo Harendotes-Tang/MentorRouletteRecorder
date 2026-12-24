@@ -151,7 +151,7 @@ endfunction()
 
 set(MR_QUICK_TEST_LIBRARIES Qt6::Quick Qt6::Qml Qt6::QuickControls2)
 set(MR_DESKTOP_ISOLATED_ENVIRONMENT
-    "QT_QPA_PLATFORM=offscreen;MR_DISABLE_SHARED_FETCH=1;MR_DISABLE_ONLINE_SPEECH=1;MR_DISABLE_UPDATE_CHECK=1")
+    "QT_QPA_PLATFORM=offscreen;MR_DISABLE_SHARED_FETCH=1;MR_DISABLE_ONLINE_SPEECH=1;MR_DISABLE_UPDATE_CHECK=1;MR_DISABLE_MENTOR_POOL=1")
 
 # This workflow suite deliberately has no QML engine, DesktopLib or Collector, so it keeps an
 # executable and a main() of its own.

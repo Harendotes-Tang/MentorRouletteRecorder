@@ -6051,6 +6051,14 @@ SHA256：%3</translation>
 <context>
     <name>DisclosureDialog</name>
     <message>
+        <source>联网五：导随池（默认关闭）</source>
+        <translation>通信 5：メンタールレ対象リスト（初期設定はオフ）</translation>
+    </message>
+    <message>
+        <source>在「副本统计」的「导随池」允许联网后，后台服务会自动或按你的操作从 GitHub 或 GitCode 更新名单。来源能看到你的 IP 地址和所查区服。不会发送本机游戏版本、角色或导随记录。关闭联网后仍可查询本地名单。</source>
+        <translation>コンテンツ統計のメンタールレ対象リストで通信を許可すると、バックグラウンドサービスが自動または手動で GitHub か GitCode からリストを更新します。配信元には IP アドレスと照会したリージョンが伝わります。ゲームのバージョン、キャラクター、記録は送信しません。通信をオフにしても保存済みのリストを確認できます。</translation>
+    </message>
+    <message>
         <source>GitHub 持续低速时，软件会探测 GitCode 镜像。如果预计能更早下载完成，软件会先询问再切换。</source>
         <translation>GitHub の低速状態が続くと、GitCode ミラーを試します。早く完了する見込みがあれば、切り替える前に確認します。</translation>
     </message>
@@ -6131,12 +6139,12 @@ SHA256：%3</translation>
         <translation>記録はこの PC のデータベースに保存し、画面とバックグラウンドサービスはこの PC 内でのみ通信します。テレメトリやクラウド同期はなく、以下のネットワーク通信でもデータベースはアップロードしません。</translation>
     </message>
     <message>
-        <source>后台服务仅为以下四类用途联网</source>
-        <translation>バックグラウンドサービスがネットワークを使うのは次の4つの用途だけです</translation>
+        <source>后台服务仅为以下五类用途联网</source>
+        <translation>バックグラウンドサービスがネットワークを使うのは次の5つの用途だけです</translation>
     </message>
     <message>
-        <source>界面本身不直接联网。后台服务只为下面四类用途发送请求，没有遥测。</source>
-        <translation>画面自体は直接ネットワークに接続しません。バックグラウンドサービスが次の4つの用途でのみリクエストを送ります。テレメトリはありません。</translation>
+        <source>界面本身不直接联网。后台服务只为下面五类用途发送请求，没有遥测。</source>
+        <translation>画面自体は直接ネットワークに接続しません。バックグラウンドサービスが次の5つの用途でのみリクエストを送ります。テレメトリはありません。</translation>
     </message>
     <message>
         <source>联网一：游戏更新后获取共享校准（默认开启，可关）</source>
@@ -6205,6 +6213,10 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>DungeonsPage</name>
+    <message>
+        <source>导随池</source>
+        <translation>メンタールレ対象</translation>
+    </message>
     <message>
         <source>查看副本概况</source>
         <translation>コンテンツの集計を確認</translation>
@@ -18471,8 +18483,8 @@ SHA256：%3</translation>
         <translation>挑戦回数</translation>
     </message>
     <message>
-        <source>当日</source>
-        <translation>今日</translation>
+        <source>启动后</source>
+        <translation>起動後</translation>
     </message>
     <message>
         <source>近七天</source>
@@ -18883,6 +18895,101 @@ SHA256：%3</translation>
     <message>
         <source>下一步</source>
         <translation>次へ</translation>
+    </message>
+</context>
+<context>
+    <name>MentorPoolDialog</name>
+    <message>
+        <source>导随池</source>
+        <translation>メンタールレ対象</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>閉じる</translation>
+    </message>
+    <message>
+        <source>按副本名称或编号搜索</source>
+        <translation>コンテンツ名または番号で検索</translation>
+    </message>
+    <message>
+        <source>%1 / %2 个副本</source>
+        <translation>%2 件中 %1 件</translation>
+    </message>
+    <message>
+        <source>%1 · 游戏版本 %2</source>
+        <translation>%1 · ゲームバージョン %2</translation>
+    </message>
+    <message>
+        <source>本地缓存</source>
+        <translation>ローカルキャッシュ</translation>
+    </message>
+    <message>
+        <source>随包数据</source>
+        <translation>同梱データ</translation>
+    </message>
+    <message>
+        <source>没有匹配的副本</source>
+        <translation>該当するコンテンツはありません</translation>
+    </message>
+    <message>
+        <source>正在读取导随池…</source>
+        <translation>対象コンテンツを読み込み中…</translation>
+    </message>
+    <message>
+        <source>暂无导随池数据</source>
+        <translation>対象コンテンツのデータがありません</translation>
+    </message>
+    <message>
+        <source>无法确认导随池状态，请重新读取。</source>
+        <translation>対象リストの状態を確認できません。再読み込みしてください。</translation>
+    </message>
+    <message>
+        <source>当前环境已禁止导随池联网。</source>
+        <translation>この環境では対象リストのオンライン更新が禁止されています。</translation>
+    </message>
+    <message>
+        <source>正在检查导随池更新…</source>
+        <translation>対象リストの更新を確認中…</translation>
+    </message>
+    <message>
+        <source>刷新失败，继续显示上次可用的名单。</source>
+        <translation>更新できなかったため、前回のリストを表示しています。</translation>
+    </message>
+    <message>
+        <source>刷新失败，请稍后重试。</source>
+        <translation>更新できませんでした。しばらくしてからもう一度お試しください。</translation>
+    </message>
+    <message>
+        <source>已检查更新。</source>
+        <translation>更新を確認しました。</translation>
+    </message>
+    <message>
+        <source>允许联网更新导随池吗？开启后会从 GitHub 或 GitCode 的公共数据仓库自动获取各区服名单，不上传游戏版本或记录。</source>
+        <translation>オンライン更新を許可しますか？ GitHub または GitCode の公開リポジトリからリージョン別のリストを自動取得します。ゲームのバージョンや記録は送信しません。</translation>
+    </message>
+    <message>
+        <source>仅离线查看。开启后会从 GitHub 或 GitCode 自动获取各区服名单。</source>
+        <translation>オフラインで表示中です。更新を許可すると GitHub または GitCode から各リージョンのリストを自動取得します。</translation>
+    </message>
+    <message>
+        <source>关闭联网更新</source>
+        <translation>オンライン更新をオフ</translation>
+    </message>
+    <message>
+        <source>仅离线查看</source>
+        <translation>オフラインで表示</translation>
+    </message>
+    <message>
+        <source>重新读取</source>
+        <translation>再読み込み</translation>
+    </message>
+    <message>
+        <source>允许联网更新</source>
+        <translation>オンライン更新を許可</translation>
+    </message>
+    <message>
+        <source>刷新</source>
+        <translation>更新</translation>
     </message>
 </context>
 </TS>

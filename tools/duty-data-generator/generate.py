@@ -47,6 +47,8 @@ Usage:
         # zh-TW / en / ja names into data/i18n, pinned to the duty file's game version
     python tools/duty-data-generator/generate.py --tc-catalogues --version 2026-10-24
         # TC-only native duty/roulette rows; --tc-ref pins the client export commit
+    python tools/duty-data-generator/generate.py --mentor-pool [--dry-run]
+        # independent current CN, TC and GLOBAL mentor roulette snapshots
     python tools/duty-data-generator/generate.py --status-icons [--dry-run]
         # status icons and names into src/Desktop/resources/icons; add --game-version <key>
         # --cn-ref <commit> --tc-ref <commit> to rebuild the versions statuses.json records
@@ -77,6 +79,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import game_names  # noqa: E402  (offline parse / merge / write half of --game-names)
+import mentor_pool  # noqa: E402  (offline regional eligibility checks)
 import output_files  # noqa: E402  (staged generator output replacement)
 import tc_catalog  # noqa: E402  (offline TC catalogue parser; no cross-region fallback)
 import status_icons  # noqa: E402  (offline pick / merge / write half of --status-icons)
@@ -778,10 +781,13 @@ def write_document(path, document):
     write_documents([(path, document)])
 
 
+def catalogue_bytes(document):
+    return (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
 def write_documents(documents):
     # Resolve symlinks as the original in-place writer did when opening its destination.
-    files = {os.path.realpath(path): (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-             for path, document in documents}
+    files = {os.path.realpath(path): catalogue_bytes(document) for path, document in documents}
     # A writable directory permits replacing a read-only file on POSIX. Keep the catalogue
     # writer's original permission check without truncating the file before all outputs are ready.
     for path in files:
@@ -857,9 +863,14 @@ def fetch_name_sheet(sheet, fields, language, game_version, requests, raw_dir, m
         if game_version and document.get("version") != game_version:
             raise ValueError("asked XIVAPI for game version %s, %s/%s answered %s"
                              % (game_version, sheet, language, document.get("version")))
-        page_rows = document.get("rows") or []
+        page_rows = document.get("rows")
+        if not isinstance(page_rows, list):
+            raise ValueError("%s/%s has no valid rows array" % (sheet, language))
         for row in page_rows:
-            rows[int(row["row_id"])] = row.get("fields") or {}
+            key = row["row_id"]
+            if type(key) is not int or key < 0 or key in rows:
+                raise ValueError("%s/%s invalid or repeated row %s" % (sheet, language, key))
+            rows[key] = row.get("fields") or {}
         if len(page_rows) < XIVAPI_PAGE_SIZE:
             return rows
         after = int(page_rows[-1]["row_id"])
@@ -875,7 +886,9 @@ def resolve_xivapi_version(game_version, requests, raw_dir):
     """
     body = fetch_recorded(XIVAPI_ROOT + "/version", requests, raw_dir, "xivapi.version.json")
     for entry in json.loads(body.decode("utf-8")).get("versions") or []:
-        names = list(entry.get("names") or [])
+        names = entry.get("names", [])
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+            raise ValueError("XIVAPI version names must be an array of strings")
         if entry.get("key") == game_version or (game_version is None and "latest" in names):
             return entry.get("key"), names
     if game_version is None:
@@ -1138,6 +1151,43 @@ def run_tc_catalogues(args, raw_dir, version):
     return write_catalogues([(duty_path, duties), (roulette_path, roulettes)])
 
 
+def run_mentor_pool(args, raw_dir):
+    """Fetch each region independently. No target changes until all inputs validate."""
+    generation = int(time.time())
+    documents = []
+    sheet = mentor_pool.SHEET
+    try:
+        for region, repo, ref in (("CN", game_names.CN_REPOSITORY, args.cn_ref),
+                                  ("TC", game_names.TC_REPOSITORY, args.tc_ref)):
+            texts, fetched = fetch_datamining_sheets(repo, ref, [sheet], raw_dir)
+            source = game_names.datamining_provenance(fetched)
+            rows = mentor_pool.parse_export(region, texts[sheet], source)
+            documents.append(mentor_pool.snapshot(region, generation, source["client_version"],
+                                                  rows, source))
+        requests = []
+        requested = None if args.game_version == "latest" else args.game_version
+        key, names = resolve_xivapi_version(requested, requests, raw_dir)
+        if not isinstance(key, str) or not key:
+            raise ValueError("XIVAPI did not identify a game version")
+        rows = fetch_name_sheet(sheet, "Name,MentorRoulette", "en", key, requests, raw_dir)
+        version = next((label for label in names if label != "latest"), key)
+        documents.append(mentor_pool.snapshot("GLOBAL", generation, version, rows, {
+            "xivapi_game_version": key, "requests": requests,
+        }))
+        for document in documents:
+            if len(catalogue_bytes(document)) > 256 * 1024:
+                raise ValueError(f"{document['region']}: mentor pool exceeds 256 KiB")
+        changed = mentor_pool.review(args.out_dir or os.path.join(REPO, "data", "mentor-pool"),
+                                     documents)
+    except SOURCE_ERRORS as error:
+        print("FAILED to generate mentor pools: %s" % error, file=sys.stderr)
+        return 1
+    if args.dry_run:
+        print("dry run: nothing written")
+        return 0
+    return write_catalogues(changed)
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", default=None,
@@ -1152,6 +1202,9 @@ def main(argv):
                         help="pin every XIVAPI request to this game version key (see "
                              "provenance.xivapi_game_version); XIVAPI's latest by default")
     parser.add_argument("--dry-run", action="store_true", help="fetch and report, write nothing")
+    parser.add_argument("--mentor-pool", action="store_true",
+                        help="generate data/mentor-pool snapshots for CN, TC and GLOBAL; "
+                             "--cn-ref, --tc-ref and --game-version pin sources")
     parser.add_argument("--add-party-size", nargs="+", metavar="FILE", default=None,
                         help="add party_size to existing CN and GLOBAL files, fetched at the "
                              "game version each file records; nothing else in them changes")
@@ -1172,7 +1225,9 @@ def main(argv):
                              "--game-version, --cn-ref and --tc-ref pin the sources")
     add_game_names_arguments(parser)
     args = parser.parse_args(argv)
-    # Every mode names its file after --version, and game_names.latest_duty_file() finds only dates.
+    if args.mentor_pool and (args.version is not None or args.status_icons or args.game_names
+                             or args.tc_catalogues or args.add_party_size or args.add_name_preferences):
+        parser.error("--mentor-pool cannot be combined with --version or other modes")
     if args.version is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.version):
         parser.error("--version must be a UTC date such as 2026-12-06")
     if args.status_icons:
@@ -1200,9 +1255,8 @@ def main(argv):
                      "and must stay outside it" % args.raw_dir)
 
     version = args.version or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-    if args.dry_run:
-        # Write nothing anywhere: the downloads are hashed in memory and dropped, and no
-        # scratch directory is created that would outlive the run.
+    if args.dry_run or (args.mentor_pool and not args.raw_dir):
+        # Raw downloads stay in memory. Mentor pools need no scratch directory by default.
         raw_dir = None
     elif args.raw_dir:
         raw_dir = args.raw_dir
@@ -1215,6 +1269,9 @@ def main(argv):
             parser.error("the temporary directory %s is inside the repository; raw downloads "
                          "are upstream data and must stay outside it (pass --raw-dir)" % scratch)
         raw_dir = tempfile.mkdtemp(prefix="duty-data-", dir=scratch)
+
+    if args.mentor_pool:
+        return run_mentor_pool(args, raw_dir)
 
     if args.add_party_size:
         return add_party_size_to_files(args.add_party_size, raw_dir, args.game_version,

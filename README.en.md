@@ -184,9 +184,10 @@ See [architecture](docs/architecture.md) (Chinese), [state machine](docs/state-m
 | Online speech | Off by default. Available only after you enter a key for Azure or an OpenAI-compatible service. Only the text currently being announced is sent; the key is stored on this PC, encrypted by Windows |
 | Update check and download | Checking is on by default. GitHub is queried first, then GitCode if that fails. The matching installer is downloaded and its SHA-256 checked only after you click "Download installer" (if the GitHub download is too slow, you are asked whether to switch to GitCode), and it is started only after you click "Install now" |
 | Public library of reminders and macros | Off by default. After you turn on "Let the public library go online" in "Reminders & macros", public content is read from a fixed GitHub repository only when you open the public library or refresh it, falling back to a fixed GitCode mirror; no local content is sent. Clicking the "Submission progress" query sends only the issue number you entered to GitHub. Submitting happens in your browser, and the app keeps no GitHub sign-in |
+| Mentor pool | Off by default. Allow updates under Duty statistics → Mentor pool to check the regional list on GitHub or GitCode on first use and when the game version changes. You can refresh manually or turn updates off there. The list remains available offline. |
 | Installing Npcap | The installer downloads and verifies the official Npcap installer only if it finds the driver missing while this app is being installed |
 
-You can turn off the first four in Settings (the submission progress query happens only when you click it), or set `MR_DISABLE_SHARED_FETCH`, `MR_DISABLE_ONLINE_SPEECH`, `MR_DISABLE_UPDATE_CHECK` and `MR_DISABLE_DUTY_COMMUNITY` to `1` and restart.
+You can turn off the first four in Settings (the submission progress query happens only when you click it), or set `MR_DISABLE_SHARED_FETCH`, `MR_DISABLE_ONLINE_SPEECH`, `MR_DISABLE_UPDATE_CHECK`, `MR_DISABLE_DUTY_COMMUNITY` and `MR_DISABLE_MENTOR_POOL` to `1` and restart.
 For the scope of outbound requests, the contents of diagnostic exports and how to check for yourself, see the [privacy and network boundary document](docs/privacy-boundary.md) (Chinese).
 
 ## FAQ
