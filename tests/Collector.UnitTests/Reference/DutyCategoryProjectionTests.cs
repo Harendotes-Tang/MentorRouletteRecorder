@@ -107,7 +107,48 @@ public sealed class DutyCategoryProjectionTests
     }
 
     [Fact]
-    public void CategorySqlUsesSafeRegionalIdentityAndRefusesConflictsAndAmbiguousTerritories()
+    public void MissingOrdinaryCategoryUsesTheSameUniqueIdentityForHistoryAndStatistics()
+    {
+        using var fixture = new TestDatabase();
+        var runs = new RunRepository(fixture.Database);
+        var territory = TestDatabase.Run(contentId: null) with { TerritoryId = 1036 };
+        var content = TestDatabase.Run(contentId: 4) with { DutyCategory = "\t　" };
+        var custom = TestDatabase.Run(contentId: 4) with { DutyCategory = "自定义" };
+        var ambiguous = TestDatabase.Run(contentId: null) with { TerritoryId = 792 };
+        var unknown = TestDatabase.Run(contentId: 9999999) with { TerritoryId = 1036, DutyCategory = null };
+        fixture.InsertWithFirstRevision(territory, content, custom, ambiguous, unknown);
+
+        var filter = new RunFilter { DutyCategories = new[] { "四人迷宫" } };
+        var page = runs.Query(filter, null, 1, 20);
+        Assert.Equal(2, page.Total);
+        Assert.All(page.Items, run => Assert.Equal("四人迷宫", DisplayedCategory(run)));
+        Assert.Equal(new[] { "2026-09-04" }, runs.QueryCalendarDays("2026-09", filter));
+        var statistics = Statistics(fixture);
+        var row = Assert.Single(statistics.GetDungeonStats(filter));
+        Assert.Equal(4, row.ContentId);
+        Assert.Equal(2, row.CompletedCount);
+        Assert.Equal("四人迷宫", row.DutyCategory);
+        Assert.Equal(2, statistics.GetDashboard(filter).CompletedCount);
+        Assert.Null(Assert.Single(statistics.GetDungeonStats(), r => r.ContentId == 4).DutyCategory);
+        var shared = Assert.Single(statistics.GetDungeonStats(), r => r.ContentId == null);
+        Assert.Null(shared.DutyCategory);
+        Assert.Equal(1, shared.CompletedCount);
+        fixture.InsertWithFirstRevision(TestDatabase.Run(contentId: null) with { TerritoryId = 792 });
+        shared = Assert.Single(Statistics(fixture).GetDungeonStats(), r => r.ContentId == null);
+        Assert.Null(shared.DutyCategory);
+        Assert.Equal(2, shared.CompletedCount);
+        Assert.Equal(0, runs.Query(new RunFilter { DutyCategories = new[] { "金碟游乐场" } }, null, 1, 20).Total);
+        Assert.Equal(3, runs.Query(new RunFilter { DutyCategories = new[] { "四人迷宫", "自定义" } }, null, 1, 20).Total);
+        Assert.Equal("自定义", DisplayedCategory(custom));
+        Assert.Null(runs.Get(territory.RunId)!.DutyCategory);
+        Assert.Equal("\t　", runs.Get(content.RunId)!.DutyCategory);
+        Assert.Null(Wire.Run(territory)["duty_category"]);
+    }
+
+    [Theory]
+    [InlineData("大型任务")]
+    [InlineData(null)]
+    public void CategorySqlUsesSafeRegionalIdentityAndRefusesConflictsAndAmbiguousTerritories(string? recordedCategory)
     {
         var catalog = DutyCatalog.Compose(new[]
         {
@@ -142,7 +183,7 @@ public sealed class DutyCategoryProjectionTests
         };
         fixture.Database.RunInTransaction(tx =>
         {
-            foreach (var run in records) repository.Insert(run with { DutyCategory = "大型任务" }, tx);
+            foreach (var run in records) repository.Insert(run with { DutyCategory = recordedCategory }, tx);
         });
         var filter = RunFilterSql.Build(new RunFilter { DutyCategories = new[] { "团队任务" } }, false, catalog);
         using var query = fixture.Database.CreateCommand();
@@ -153,8 +194,11 @@ public sealed class DutyCategoryProjectionTests
         while (reader.Read()) ids.Add(reader.GetString(0));
         Assert.Equal(new[] { "cn-content", "unique-territory", "unknown-consistent", "unknown-territory-consistent" }, ids);
         foreach (var run in records)
-            Assert.Equal(ids.Contains(run.RunId) ? "团队任务" : "大型任务",
-                catalog.Categories.Resolve("大型任务", run.ContentId, run.TerritoryId, run.Region));
+        {
+            var expected = run.RunId == "global-content" ? "大型任务" : recordedCategory;
+            if (ids.Contains(run.RunId)) expected = "团队任务";
+            Assert.Equal(expected, catalog.Categories.Resolve(recordedCategory, run.ContentId, run.TerritoryId, run.Region));
+        }
     }
 
     [Fact]

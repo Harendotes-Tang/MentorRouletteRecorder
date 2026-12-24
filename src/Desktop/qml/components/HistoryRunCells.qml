@@ -29,7 +29,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         checked: cells.host.isChecked(cells.run.run_id)
         runs: Runtime.app.runs
-        busy: Runtime.app.historyBatchRunning
+        busy: Runtime.app.historyBatchRunning || (!checked && !Runtime.app.historyMigrationReady)
         Accessible.name: qsTr("勾选记录 %1 %2").arg(Theme.dutyName(cells.run) || qsTr("未知副本"),
                                                 cells.host.dateLabel(cells.run))
         onClicked: Runtime.app.setHistoryRunChecked(cells.run, checked)

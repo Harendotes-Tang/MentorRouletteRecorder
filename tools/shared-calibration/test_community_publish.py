@@ -895,7 +895,7 @@ class CommunityLikeTests(unittest.TestCase):
         return {"id": comment, "node_id": node, "user": {"login": "github-actions[bot]", "type": "Bot"},
                 "body": publisher.like_marker(identifier) + "\nLike"}
 
-    def run_likes(self, entries, ledger, comments, reactions, *, likes_file=None, push=None):
+    def run_likes(self, entries, ledger, comments, reactions, *, likes_file=None, push=None, blocked=()):
         """refresh_likes against stubs: `comments` per Issue, `reactions` {node: count or None}."""
         posted, commits = [], []
 
@@ -903,6 +903,8 @@ class CommunityLikeTests(unittest.TestCase):
             if rest[:1] == ("-f",):
                 number = int(route.split("/")[1])
                 posted.append((number, rest[1]))
+                if number in blocked:
+                    raise subprocess.CalledProcessError(1, ["gh", "api"])
                 return {"id": 2_400_000_000 + len(posted), "node_id": f"IC_new{len(posted)}"}
             found = comments.get(int(route.split("/")[1]), [])
             if isinstance(found, Exception):
@@ -1027,6 +1029,49 @@ class CommunityLikeTests(unittest.TestCase):
         self.assertIn(lost["id"], str(self.error))
         self.assertIn(also_lost["id"], str(self.error))
 
+    def test_failed_post_does_not_hide_other_entries_on_the_same_issue(self):
+        items = [self.entry(n, issue=5) for n in (1, 2, 3)]
+        entries = {item["id"]: item for item in items}
+        failed_id, live_id, recovered_id = entries
+        recovered = {recovered_id: {"issue": 5, "comment": 12, "node": "IC_old"}}
+        posted = {"issue": 5, "comment": 13, "node": "IC_new"}
+        refusal = subprocess.CalledProcessError(1, ["gh", "api"])
+        with patch.object(publisher, "like_comments", return_value=recovered) as read, \
+                patch.object(publisher, "post_like", side_effect=[refusal, posted]) as post, \
+                patch.object(publisher.time, "sleep"):
+            links, failed, deferred = publisher.new_like_links("fixture", entries, {}, "")
+        read.assert_called_once_with("fixture", 5)
+        self.assertEqual([failed_id, live_id], [call.args[1]["id"] for call in post.call_args_list])
+        self.assertEqual({live_id: posted, **recovered}, links)
+        self.assertEqual([failed_id], failed)
+        self.assertIsNone(deferred)
+
+    def test_failed_posts_rotate_across_runs_without_exceeding_the_attempt_budget(self):
+        # Every Issue can be read. Only the final Issue accepts a new comment.
+        limit = publisher.MAX_LIKE_POSTS
+        healthy = 2 * limit + 1
+        items = [self.entry(n, issue=n) for n in range(1, healthy + 1)]
+        entries = {item["id"]: item for item in reversed(items)}
+        ledger = {"schema_version": 1, "issues": {}}
+        likes = {"schema_version": 1, "likes": {}}
+        attempts = []
+        for _ in range(3):
+            posted, commits, (likes, ledger) = self.run_likes(
+                entries, ledger, {}, {"IC_new1": 2}, likes_file=likes, blocked=range(1, healthy))
+            self.assertIsInstance(self.error, RuntimeError)
+            self.assertEqual(1, len(commits))
+            self.assertLessEqual(len(posted), limit)
+            attempts.extend(issue for issue, _ in posted)
+        self.assertEqual(list(range(1, healthy + 1)), attempts[:healthy])
+        self.assertEqual([items[-1]["id"]], list(likes["likes"]))
+        # The next round resumes at the saved ID's successor if that entry was removed.
+        removed = entries.pop(ledger["next_like"])
+        posted, _, (_, saved) = self.run_likes(
+            entries, ledger, {}, {"IC_new1": 2}, likes_file=likes, blocked=range(1, healthy))
+        self.assertEqual(removed["issue"] + 1, posted[0][0])
+        self.assertNotIn(healthy, [issue for issue, _ in posted])
+        self.assertNotEqual(ledger["next_like"], saved["next_like"])
+
     def test_counts_are_read_a_hundred_at_a_time_and_any_other_gap_stops_the_run(self):
         asked = []
 
@@ -1055,6 +1100,14 @@ class CommunityLikeTests(unittest.TestCase):
             (root / "index.json").write_bytes(publisher.encode(index))
             with patch.object(publisher, "INDEX", root / "index.json"), patch.object(publisher, "LEDGER", root / "ledger.json"), \
                     patch.object(publisher, "SNAPSHOT", root / "snapshot.json"):
+                for start in (self.entry(1, issue=5)["id"], "bad-id", None):
+                    ledger = {"schema_version": 1, "issues": {}, "next_like": start}
+                    (root / "ledger.json").write_bytes(publisher.encode(ledger))
+                    if start in ("bad-id", None):
+                        with self.assertRaises(publisher.Invalid):
+                            publisher.load()
+                    else:
+                        self.assertEqual(ledger, publisher.load()[1])
                 for likes, valid in (({"00000000-0000-4000-8000-000000000001": link}, True),
                                      ({"00000000-0000-4000-8000-000000000001": dict(link, comment=2 ** 53)}, False),
                                      ({"00000000-0000-4000-8000-000000000001": dict(link, node="a b")}, False)):

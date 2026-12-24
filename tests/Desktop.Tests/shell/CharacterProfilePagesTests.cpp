@@ -510,11 +510,11 @@ private Q_SLOTS:
         QObject *guide = pages.object(QStringLiteral("baselineDialog"));
         QVERIFY(guide && QMetaObject::invokeMethod(guide, "openDialog", Q_ARG(QVariant, QVariant(true))));
         QTRY_VERIFY(guide->property("opened").toBool());
-        QVERIFY(guide->setProperty("edited", true));
+        QVERIFY(guide->setProperty("baselineEdited", true));
         QVERIFY(guide->setProperty("baselineText", QStringLiteral("179")));
         pages.app->recovery()->setDatabasePath(path + QStringLiteral("/third.db"));
         QCOMPARE(guide->property("baselineText").toString(), QString::number(pages.app->baselineCount()));
-        QVERIFY(!guide->property("edited").toBool());
+        QVERIFY(!guide->property("baselineEdited").toBool());
     }
 
     void overviewEditAndGuideFollowTheActualCurrentCharacter()
@@ -545,7 +545,8 @@ private Q_SLOTS:
         QObject *guide = pages.object(QStringLiteral("baselineDialog"));
         QVERIFY(guide && QMetaObject::invokeMethod(guide, "openDialog", Q_ARG(QVariant, QVariant(true))));
         QTRY_VERIFY(guide->property("opened").toBool());
-        QVERIFY(guide->setProperty("edited", true));
+        QVERIFY(guide->setProperty("goalEdited", true));
+        QVERIFY(guide->setProperty("baselineEdited", true));
         QVERIFY(guide->setProperty("goalText", QStringLiteral("333")));
         QVERIFY(guide->setProperty("baselineText", QStringLiteral("33")));
         pages.app->selectCharacterProfile(original);

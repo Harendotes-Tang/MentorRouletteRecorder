@@ -4,8 +4,8 @@
 <context>
     <name>BaselineDialog</name>
     <message>
-        <source>软件中已有 %1 次通关计入进度，总进度为：%2 + %1 = %3。如果按游戏内成就面板的总次数填写起始次数，请先减去这 %1 次，避免重复计算。</source>
-        <translation>軟體中已有 %1 次通關計入進度，總進度為：%2 + %1 = %3。如果依遊戲內成就面板的總次數填寫起始次數，請先減去這 %1 次，避免重複計算。</translation>
+        <source>当前进度为 %2 + %1 = %3。按游戏内成就总数填写时，请先减去已计入的 %1 次，避免重复计算。</source>
+        <translation>目前進度為 %2 + %1 = %3。按遊戲內成就總數填寫時，請先減去已計入的 %1 次，避免重複計算。</translation>
     </message>
     <message>
         <source>起始次数</source>
@@ -20,8 +20,16 @@
         <translation>開始記錄前，你已完成多少次導隨？</translation>
     </message>
     <message>
-        <source>起始次数是开始用本软件记录前，已经完成的导随次数。目标是 %1 次。总进度 = 起始次数 + 软件中计入进度的通关次数。导入旧记录时，若确认它们已包含在起始次数中，软件会相应扣减，避免重复计数。已有数据可保留或调整。</source>
-        <translation>起始次數是開始用本軟體記錄前已經完成的導隨次數。目標是 %1 次。總進度 = 起始次數 + 軟體中計入進度的通關次數。匯入舊記錄時，若確認它們已包含在起始次數中，軟體會相應扣除，避免重複計數。現有資料可保留或調整。</translation>
+        <source>按区服填写使用本软件前已完成的导随次数。已有数据可保留或调整。</source>
+        <translation>依區服填寫使用本軟體前已完成的導隨次數。已有資料可保留或調整。</translation>
+    </message>
+    <message>
+        <source>总进度 = 起始次数 + 软件中计入进度的通关次数</source>
+        <translation>總進度 = 起始次數 + 軟體中計入進度的通關次數</translation>
+    </message>
+    <message>
+        <source>旧记录若已计入起始次数，导入时确认后会自动扣减。</source>
+        <translation>舊紀錄若已計入起始次數，匯入時確認後會自動扣減。</translation>
     </message>
     <message>
         <source>目标</source>
@@ -1957,6 +1965,38 @@
 </context>
 <context>
     <name>CapturePage</name>
+    <message>
+        <source>判断能否自动记录</source>
+        <translation>判斷能否自動記錄</translation>
+    </message>
+    <message>
+        <source>逐项排查捕获环境</source>
+        <translation>逐項檢查擷取環境</translation>
+    </message>
+    <message>
+        <source>查看数据读取情况</source>
+        <translation>查看資料讀取情況</translation>
+    </message>
+    <message>
+        <source>导出诊断报告</source>
+        <translation>匯出診斷報告</translation>
+    </message>
+    <message>
+        <source>先看自动记录状态和下方提示。遇到异常时，按提示检查游戏、Npcap 或网络连接。</source>
+        <translation>先看自動記錄狀態和下方提示。遇到異常時，按提示檢查遊戲、Npcap 或網路連線。</translation>
+    </message>
+    <message>
+        <source>从左到右检查游戏进程、Npcap、网卡和版本支持，先处理提示异常的环节。</source>
+        <translation>從左到右檢查遊戲處理程序、Npcap、網路卡和版本支援，先處理提示異常的環節。</translation>
+    </message>
+    <message>
+        <source>这里显示数据读取情况。即使有读取计数，也要看上方状态才能判断能否自动记录。</source>
+        <translation>這裡顯示資料讀取情況。即使有讀取計數，也要看上方狀態才能判斷能否自動記錄。</translation>
+    </message>
+    <message>
+        <source>仍然无法记录时，可以导出诊断报告。报告保存在本机，由你决定是否提供给维护者。</source>
+        <translation>仍然無法記錄時，可以匯出診斷報告。報告儲存在本機，由你決定是否提供給維護者。</translation>
+    </message>
     <message>
         <source>捕获诊断</source>
         <translation>擷取診斷</translation>
@@ -5670,6 +5710,46 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>DashboardPage</name>
+    <message>
+        <source>检查自动记录状态</source>
+        <translation>檢查自動記錄狀態</translation>
+    </message>
+    <message>
+        <source>选择统计区服</source>
+        <translation>選擇統計區服</translation>
+    </message>
+    <message>
+        <source>补录遗漏的场次</source>
+        <translation>補登遺漏的場次</translation>
+    </message>
+    <message>
+        <source>核对成就进度</source>
+        <translation>核對成就進度</translation>
+    </message>
+    <message>
+        <source>查看整体表现</source>
+        <translation>查看整體表現</translation>
+    </message>
+    <message>
+        <source>出发前先看左下角。确认游戏运行、Npcap 就绪，再看捕获状态。无法自动记录时，打开「捕获诊断」查看原因。</source>
+        <translation>出發前先看左下角。確認遊戲執行、Npcap 就緒，再看擷取狀態。無法自動記錄時，開啟「擷取診斷」查看原因。</translation>
+    </message>
+    <message>
+        <source>先选区服。选「全部区服」可以合并查看统计，各区服的成就进度仍分开显示。</source>
+        <translation>先選區服。選「全部區服」可以合併查看統計，各區服的成就進度仍分開顯示。</translation>
+    </message>
+    <message>
+        <source>漏记了一场？用「新增记录」补上副本、职业、结果和时间。保存前先到历史记录确认，避免重复。</source>
+        <translation>漏記了一場？用「新增記錄」補上副本、職業、結果和時間。儲存前先到歷史記錄確認，避免重複。</translation>
+    </message>
+    <message>
+        <source>成就进度包含起始次数和之后计入的通关次数。修改起始次数时，别把已记录的通关再算一次。</source>
+        <translation>成就進度包含起始次數和之後計入的通關次數。修改起始次數時，別把已記錄的通關再算一次。</translation>
+    </message>
+    <message>
+        <source>对照尝试次数、完成次数和通关率看整体表现。想查某一场的结果，打开「历史记录」。</source>
+        <translation>對照嘗試次數、完成次數和通關率看整體表現。想查某一場的結果，開啟「歷史記錄」。</translation>
+    </message>
     <message numerus="yes">
         <source>%Ln 条</source>
         <translation>
@@ -6125,6 +6205,30 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>DungeonsPage</name>
+    <message>
+        <source>查看副本概况</source>
+        <translation>查看副本概況</translation>
+    </message>
+    <message>
+        <source>调整排行显示数量</source>
+        <translation>調整排行顯示數量</translation>
+    </message>
+    <message>
+        <source>自定义通关占比图</source>
+        <translation>自訂通關占比圖</translation>
+    </message>
+    <message>
+        <source>选好统计区服，先看页首的副本数、尝试次数和通关次数。</source>
+        <translation>選好統計區服，先看頁首的副本數、嘗試次數和通關次數。</translation>
+    </message>
+    <message>
+        <source>前 10、前 20 和全部只改变下方列表的显示数量。占比图仍按所选分类的通关次数计算。</source>
+        <translation>前 10、前 20 和全部只改變下方清單的顯示數量。占比圖仍按所選分類的通關次數計算。</translation>
+    </message>
+    <message>
+        <source>选择显示哪些占比图和分类，调整会自动保存。需要核对某个副本时，点击下方列表中的副本查看历史。</source>
+        <translation>選擇顯示哪些占比圖和分類，調整會自動儲存。需要核對某個副本時，點選下方清單中的副本查看歷史。</translation>
+    </message>
     <message>
         <source>自定义显示</source>
         <translation>自訂顯示</translation>
@@ -10106,6 +10210,38 @@ SHA256：%3</translation>
 <context>
     <name>HistoryPage</name>
     <message>
+        <source>搜索历史记录</source>
+        <translation>搜尋歷史紀錄</translation>
+    </message>
+    <message>
+        <source>组合筛选条件</source>
+        <translation>組合篩選條件</translation>
+    </message>
+    <message>
+        <source>整理列表，查看详情</source>
+        <translation>整理清單，查看詳情</translation>
+    </message>
+    <message>
+        <source>导入与导出记录</source>
+        <translation>匯入與匯出紀錄</translation>
+    </message>
+    <message>
+        <source>输入副本、职业或备注里的关键词查找记录。再用右侧的日期和区服缩小范围。</source>
+        <translation>輸入副本、職業或備註裡的關鍵字尋找記錄。再用右側的日期和區服縮小範圍。</translation>
+    </message>
+    <message>
+        <source>组合类型、职业和结果等条件。找不到预期记录时，先检查筛选条件。</source>
+        <translation>組合類型、職業和結果等條件。找不到預期記錄時，先檢查篩選條件。</translation>
+    </message>
+    <message>
+        <source>点击可排序的列标题更改顺序，拖动列边界调整宽度。打开一条记录可以查看详情、补写心得。</source>
+        <translation>點選可排序的欄位標題變更順序，拖曳欄位邊界調整寬度。開啟一筆記錄可以查看詳情、補寫心得。</translation>
+    </message>
+    <message>
+        <source>在这里导入已有记录，或导出 CSV、JSON。只想导出几场时，先勾选记录，再核对按钮上的数量。</source>
+        <translation>在這裡匯入已有記錄，或匯出 CSV、JSON。只想匯出幾場時，先勾選記錄，再核對按鈕上的數量。</translation>
+    </message>
+    <message>
         <source>取消读取</source>
         <translation>取消讀取</translation>
     </message>
@@ -11459,6 +11595,30 @@ SHA256：%3</translation>
 <context>
     <name>JobsPage</name>
     <message>
+        <source>确认统计范围</source>
+        <translation>確認統計範圍</translation>
+    </message>
+    <message>
+        <source>查看职能分布</source>
+        <translation>查看職能分布</translation>
+    </message>
+    <message>
+        <source>对比职业表现</source>
+        <translation>比較職業表現</translation>
+    </message>
+    <message>
+        <source>先确定要比较的区服。若页首提示有未知职业，核对次数时也要留意这些记录。</source>
+        <translation>先確定要比較的區服。若頁首提示有未知職業，核對次數時也要留意這些記錄。</translation>
+    </message>
+    <message>
+        <source>职能占比按导随次数统计。点击有数据的职能，可以查看对应的历史记录。</source>
+        <translation>職能占比按導隨次數統計。點選有資料的職能，可以查看對應的歷史記錄。</translation>
+    </message>
+    <message>
+        <source>逐行对比职业的次数、中途加入、完成率和平均耗时。点击职业行可回看具体场次。</source>
+        <translation>逐行對比職業的次數、中途加入、完成率和平均耗時。點選職業列可回看具體場次。</translation>
+    </message>
+    <message>
         <source>职业统计</source>
         <translation>職業統計</translation>
     </message>
@@ -11517,6 +11677,34 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>Main</name>
+    <message>
+        <source>检查捕获状态，补录场次，查看成就进度</source>
+        <translation>檢查擷取狀態，補登場次，查看成就進度</translation>
+    </message>
+    <message>
+        <source>筛选场次、查看详情和导出记录</source>
+        <translation>篩選場次、查看詳情和匯出紀錄</translation>
+    </message>
+    <message>
+        <source>查找心得，生成分享图片</source>
+        <translation>尋找心得，產生分享圖片</translation>
+    </message>
+    <message>
+        <source>查看副本排行，调整通关占比图</source>
+        <translation>查看副本排行，調整通關占比圖</translation>
+    </message>
+    <message>
+        <source>查看职能分布，对比各职业完成率</source>
+        <translation>查看職能分布，比較各職業完成率</translation>
+    </message>
+    <message>
+        <source>排查自动记录问题，导出诊断报告</source>
+        <translation>排查自動記錄問題，匯出診斷報告</translation>
+    </message>
+    <message>
+        <source>调整界面、语音播报和成就目标</source>
+        <translation>調整介面、語音播報和成就目標</translation>
+    </message>
     <message>
         <source>切换到 GitCode 下载？</source>
         <translation>切換到 GitCode 下載？</translation>
@@ -12939,6 +13127,34 @@ SHA256：%3</translation>
 <context>
     <name>ReflectionsPage</name>
     <message>
+        <source>查找心得</source>
+        <translation>尋找心得</translation>
+    </message>
+    <message>
+        <source>筛选心得</source>
+        <translation>篩選心得</translation>
+    </message>
+    <message>
+        <source>切换时间顺序</source>
+        <translation>切換時間順序</translation>
+    </message>
+    <message>
+        <source>搜索心得正文、副本、职业或备注。刚写下的关键词也能帮你找回那一场。</source>
+        <translation>搜尋心得內文、副本、職業或備註。剛寫下的關鍵字也能幫你找回那一場。</translation>
+    </message>
+    <message>
+        <source>选取日期范围，再按职业或副本类型筛选。更改筛选前请先确认是否要保留当前选择。</source>
+        <translation>選取日期範圍，再按職業或副本類型篩選。變更篩選前請先確認是否要保留目前選擇。</translation>
+    </message>
+    <message>
+        <source>在最新和最早的心得之间切换排序，方便从头回顾或查看最近的记录。</source>
+        <translation>在最新和最早的心得之間切換排序，方便從頭回顧或查看最近的記錄。</translation>
+    </message>
+    <message>
+        <source>勾选想分享的心得，再生成分享图片。左侧的全选框只选择当前页。</source>
+        <translation>勾選想分享的心得，再產生分享圖片。左側的全選框只選擇目前頁面。</translation>
+    </message>
+    <message>
         <source>心得日期范围</source>
         <translation>心得日期範圍</translation>
     </message>
@@ -13919,6 +14135,10 @@ SHA256：%3</translation>
 <context>
     <name>SettingsAboutTab</name>
     <message>
+        <source>界面引导</source>
+        <translation>介面引導</translation>
+    </message>
+    <message>
         <source>导随记录器</source>
         <translation>導隨記錄器</translation>
     </message>
@@ -14514,6 +14734,46 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>SettingsPage</name>
+    <message>
+        <source>调整外观与启动选项</source>
+        <translation>調整外觀與啟動選項</translation>
+    </message>
+    <message>
+        <source>设置语音播报</source>
+        <translation>設定語音播報</translation>
+    </message>
+    <message>
+        <source>核对成就目标</source>
+        <translation>核對成就目標</translation>
+    </message>
+    <message>
+        <source>管理记录与备份</source>
+        <translation>管理紀錄與備份</translation>
+    </message>
+    <message>
+        <source>查看版本与界面引导</source>
+        <translation>查看版本與介面引導</translation>
+    </message>
+    <message>
+        <source>在「通用」切换界面语言和外观，调整启动行为和记录设置。</source>
+        <translation>在「一般」切換介面語言和外觀，調整啟動行為和記錄設定。</translation>
+    </message>
+    <message>
+        <source>在「播报」选择语音、调整播报内容和模板。</source>
+        <translation>在「播報」選擇語音、調整播報內容和範本。</translation>
+    </message>
+    <message>
+        <source>在「成就」核对区服、目标和起始次数。重新填写起始次数前，先查看已记录的进度。</source>
+        <translation>在「成就」核對區服、目標和起始次數。重新填寫起始次數前，先查看已記錄的進度。</translation>
+    </message>
+    <message>
+        <source>在「数据」管理记录和备份。迁移或批量整理记录前，建议先备份。</source>
+        <translation>在「資料」管理記錄和備份。移轉或批次整理記錄前，建議先備份。</translation>
+    </message>
+    <message>
+        <source>在「关于」查看软件说明和更新信息。想再看某个页面的用法，随时从这里打开界面引导。</source>
+        <translation>在「關於」查看軟體說明和更新資訊。想再看某個頁面的用法，隨時從這裡開啟介面引導。</translation>
+    </message>
     <message>
         <source>通用</source>
         <translation>一般</translation>
@@ -18588,6 +18848,41 @@ SHA256：%3</translation>
     <message>
         <source>采证操作失败：</source>
         <translation>採證操作失敗：</translation>
+    </message>
+</context>
+<context>
+    <name>PageTour</name>
+    <message>
+        <source>界面引导</source>
+        <translation>介面引導</translation>
+    </message>
+    <message>
+        <source>选择一个页面，了解常用操作。</source>
+        <translation>選擇一個頁面，瞭解常用操作。</translation>
+    </message>
+    <message>
+        <source>选择页面</source>
+        <translation>選擇頁面</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>關閉</translation>
+    </message>
+    <message>
+        <source>跳过</source>
+        <translation>跳過</translation>
+    </message>
+    <message>
+        <source>上一步</source>
+        <translation>上一步</translation>
+    </message>
+    <message>
+        <source>完成</source>
+        <translation>完成</translation>
+    </message>
+    <message>
+        <source>下一步</source>
+        <translation>下一步</translation>
     </message>
 </context>
 </TS>

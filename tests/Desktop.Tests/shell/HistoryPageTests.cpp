@@ -8,6 +8,7 @@
 #include "QmlComponentTestSupport.h"
 #include "TestCollectorGuard.h"
 #include "WorkflowSceneFixture.h"
+#include "ShellWindowFixture.h"
 #include "AppController.h"
 #include "RunListModel.h"
 
@@ -36,11 +37,15 @@ private Q_SLOTS:
     void historyPagerStaysInsideTheWindow_data();
     void historyPagerStaysInsideTheWindow();
     void historyLoadFailureIsNotShownAsNoMatches();
+    void purgeConfirmationWaitsForDatabaseIdentity();
+    void assignmentWaitsForProfilesAndKeepsTheSameDatabaseFilter();
     void historyKeepsAHalfTypedDateAndDoesNotQueryWithoutIt();
     void historyRefusesAnInvertedRangeAndCapsTheSearch();
     void historyMirrorsEveryFilterAndClearsStaleControls();
     void historyDeletedMenuUsesExclusiveFilter();
     void historyDatePresetsAndKeyboardKeepTheAppliedRange();
+    void cancellingAFilterChangeRestoresAnExplicitFixedRange();
+    void historyTourTemporarilyHidesDetailsWithoutClearingSelection();
     void historyRegionMenuUsesKnownRegionsAndRealCountStates();
     void historyRangeStaysAppliedWhenANarrowerFilterReturnsNoRows();
     void historyDetailDropsAnImageRefusalOfAnotherRun();
@@ -85,6 +90,204 @@ void HistoryPageTests::historyPageSizesItsPagesToTheWindow()
     QTRY_COMPARE_WITH_TIMEOUT(runs->pageSize(), minimum, 3000);
     window->setHeight(720);
     QTRY_COMPARE_WITH_TIMEOUT(runs->property("pageSize").toInt(), atDefault, 3000);
+}
+
+void HistoryPageTests::historyTourTemporarilyHidesDetailsWithoutClearingSelection()
+{
+    Shell shell;
+    QVERIFY2(shell.create(), qPrintable(shell.errors));
+    shell.controller->navigate(1);
+    const auto run = selectedRun(QStringLiteral("tour-run"));
+    shell.controller->selectRun(run);
+    auto *panel = shell.item(QStringLiteral("runDetailPanel"));
+    auto *backdrop = shell.item(QStringLiteral("historyDetailBackdrop"));
+    QVERIFY(panel && backdrop);
+    // MouseArea has its own enabled property in addition to QQuickItem::isEnabled().
+    const auto acceptsClicks = [backdrop] { return backdrop->property("enabled").toBool(); };
+    QTRY_VERIFY(panel->isVisible() && backdrop->isVisible() && acceptsClicks());
+    QVERIFY(shell.openSettingsTab(QStringLiteral("about")));
+    QVERIFY(shell.click(QStringLiteral("aboutPageTourButton")));
+    QVERIFY(shell.click(QStringLiteral("tourPage_1")));
+    QTRY_COMPARE(shell.controller->currentPage(), 1);
+    QTRY_VERIFY(!panel->isVisible());
+    QVERIFY(!backdrop->isVisible());
+    QVERIFY(!acceptsClicks());
+    QVERIFY(shell.controller->hasSelection());
+    QVERIFY(shell.click(QStringLiteral("tourSkip")));
+    QTRY_VERIFY(panel->isVisible() && backdrop->isVisible() && acceptsClicks());
+    QCOMPARE(shell.controller->selectedRun().value(QStringLiteral("run_id")), run.value(QStringLiteral("run_id")));
+}
+
+void HistoryPageTests::cancellingAFilterChangeRestoresAnExplicitFixedRange()
+{
+    UiFixture fixture;
+    fixture.backend.answers.insert(QStringLiteral("QueryRuns"), emptyRunsPage());
+    QVERIFY2(fixture.create(), qPrintable(fixture.errors));
+    auto *range = fixture.history()->findChild<QQuickItem *>(QStringLiteral("historyDateRange"));
+    QVERIFY(range);
+    QVERIFY(QMetaObject::invokeMethod(range, "choose", Q_ARG(QVariant, QStringLiteral("today"))));
+    QTRY_VERIFY(fixture.controller.historyFilter().contains(QStringLiteral("from_utc")));
+    // Same dates, different intent. No endpoint changes to trigger another filter request.
+    QVERIFY(QMetaObject::invokeMethod(range, "choose", Q_ARG(QVariant, QStringLiteral("custom"))));
+    QTRY_VERIFY(!fixture.controller.runs()->isLoading());
+    fixture.controller.setHistoryRunChecked(selectedRun(QStringLiteral("pinned")), true);
+    QVERIFY(fixture.controller.isHistoryRunChecked(QStringLiteral("pinned")));
+    QVERIFY(QMetaObject::invokeMethod(range, "choose", Q_ARG(QVariant, QStringLiteral("last7"))));
+    QTRY_VERIFY(fixture.controller.historyFilterConfirmationPending());
+    fixture.controller.confirmHistoryFilterChange(false);
+    QCOMPARE(range->property("preset").toString(), QStringLiteral("custom"));
+    QCOMPARE(range->property("startText").toString(), range->property("endText").toString());
+    QVERIFY(fixture.controller.isHistoryRunChecked(QStringLiteral("pinned")));
+}
+
+void HistoryPageTests::assignmentWaitsForProfilesAndKeepsTheSameDatabaseFilter()
+{
+    Shell shell;
+    shell.firstStart = true;
+    shell.settings.setFirstRunCompleted(true);
+    shell.reportDatabase();
+    const QString stats = QStringLiteral("GetDashboardStats");
+    const QString assign = QStringLiteral("batchAssignCharacterButton");
+    const auto overview = [](const QString &name) {
+        auto answer = dashboard(2000, 0);
+        answer.insert("profiles", QJsonArray{QJsonObject{{"profile_id", 7}, {"region", "CN"},
+                                                         {"display_name", name}}});
+        // This ignored identity alone makes the character filter available.
+        answer.insert("identities", QJsonArray{QJsonObject{{"identity_id", 2}, {"region", "CN"},
+                                                           {"state", "IGNORED"}}});
+        return answer;
+    };
+    const auto status = QStringLiteral("GetStatus");
+    shell.backend.holdTypes << status;
+    shell.backend.answers.insert(stats, overview(QStringLiteral("A")));
+    shell.backend.answers.insert(QStringLiteral("QueryRuns"), emptyRunsPage());
+    QVERIFY2(shell.create(), qPrintable(shell.errors));
+    auto &app = *shell.controller;
+    app.navigate(1);
+    QTRY_VERIFY(app.characterFeaturesVisible(QStringLiteral("CN")));
+    auto *filter = shell.item(QStringLiteral("historyCharacterFilter"));
+    QVERIFY(filter && !filter->isEnabled());
+    QVERIFY(QMetaObject::invokeMethod(filter, "profilePicked", Q_ARG(int, 7)));
+    QVERIFY(!app.historyFilter().contains("profile_id"));
+    auto *heldStatus = shell.backend.held(status);
+    QVERIFY(heldStatus);
+    shell.backend.holdTypes.removeAll(status);
+    heldStatus->succeed(shell.backend.answers.value(status));
+    QTRY_VERIFY(app.historyMigrationReady() && filter->isEnabled());
+    app.setHistoryFilter({{"region", "CN"}, {"profile_id", 7}});
+    QTRY_VERIFY(!app.runs()->isLoading());
+    // A different directory can arrive before the connection is identified.
+    // The original filter must survive edits to other conditions in this gap.
+    shell.backend.holdTypes << status;
+    shell.backend.setConnected(false);
+    auto other = overview(QStringLiteral("temporary"));
+    other.insert("identities", QJsonArray{});
+    shell.backend.answers[stats] = other;
+    shell.backend.setConnected(true);
+    QTRY_COMPARE(app.characterProfile(7).value("display_name").toString(), QStringLiteral("temporary"));
+    QVERIFY(!app.historyMigrationReady() && !app.characterFeaturesVisible(QStringLiteral("CN")));
+    QVERIFY(filter->isVisible() && !filter->isEnabled());
+    auto *page = filter->parentItem();
+    while (page && !page->property("characterFilter").isValid())
+        page = page->parentItem();
+    QVERIFY(page && QMetaObject::invokeMethod(page, "applyFilter"));
+    QCOMPARE(app.historyFilter().value("profile_id").toInt(), 7);
+    shell.backend.setConnected(false);
+    shell.backend.holdTypes.removeAll(status);
+    shell.backend.answers[stats] = overview(QStringLiteral("A"));
+    shell.backend.setConnected(true);
+    QTRY_VERIFY(app.historyMigrationReady() && filter->isEnabled() && !app.runs()->isLoading());
+    auto record = selectedRun(QStringLiteral("move"));
+    record.insert("source", QStringLiteral("MANUAL"));
+    record.insert("region", QStringLiteral("CN"));
+    app.setHistoryRunChecked(record, true);
+    QVERIFY(shell.click(assign));
+    auto *dialog = shell.named(QStringLiteral("historyAssignCharacterDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    auto *picker = shell.item(QStringLiteral("historyAssignCharacterTarget"));
+    auto *confirm = shell.item(QStringLiteral("historyAssignCharacterConfirm"));
+    QVERIFY(picker && confirm);
+    QVERIFY(QMetaObject::invokeMethod(picker, "profilePicked", Q_ARG(int, 7)));
+    QTRY_VERIFY(confirm->isEnabled());
+    shell.backend.holdTypes << stats;
+    shell.backend.setConnected(false);
+    shell.backend.setConnected(true);
+    QTRY_VERIFY(app.historyMigrationReady() && !app.runs()->isLoading());
+    QVERIFY(app.characterProfilesStale());
+    QVERIFY(!picker->isEnabled() && !confirm->isEnabled());
+    QCOMPARE(dialog->property("target").toInt(), 0);
+    QCOMPARE(app.historyFilter().value("profile_id").toInt(), 7);
+    shell.backend.holdTypes.removeAll(stats);
+    app.refreshDashboard();
+    QTRY_VERIFY(!app.characterProfilesStale());
+    QTRY_VERIFY(picker->isEnabled());
+    QVERIFY(!confirm->isEnabled());
+    QCOMPARE(app.historyFilter().value("profile_id").toInt(), 7);
+    QVERIFY(!app.historyFilterConfirmationPending());
+
+    // Database B reuses A's profile number. Its status and runs arrive first.
+    shell.backend.holdTypes << stats;
+    shell.backend.setConnected(false);
+    shell.backend.answers[QStringLiteral("GetStatus")].insert("database_path",
+        shell.directory.filePath(QStringLiteral("b.db")));
+    shell.backend.setConnected(true);
+    QTRY_VERIFY(app.historyMigrationReady() && !app.runs()->isLoading());
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QVERIFY(!app.historyFilter().contains("profile_id"));
+    app.setHistoryRunChecked(record, true);
+    QCOMPARE(app.checkedHistoryRunCount(), 1);
+    auto *button = shell.item(assign);
+    QVERIFY(button && (!button->isVisible() || !button->isEnabled()));
+    auto *migration = shell.item(QStringLiteral("batchMoveRegionButton"));
+    QVERIFY(migration && !migration->isEnabled());
+    QCOMPARE(app.historyMigrationSource(), QStringLiteral("CN"));
+    app.previewHistoryRegionMigration(QStringLiteral("GLOBAL"), 7);
+    QVERIFY(shell.backend.callsOf(QStringLiteral("PreviewRunRegionMigration")).isEmpty());
+    app.assignCheckedHistoryRunsToProfile(7, QStringLiteral("stale"));
+    QVERIFY(shell.backend.callsOf(QStringLiteral("BatchMutateRuns")).isEmpty());
+    shell.backend.answers[stats] = overview(QStringLiteral("B"));
+    shell.backend.holdTypes.removeAll(stats);
+    app.refreshDashboard();
+    QTRY_VERIFY(button->isVisible() && button->isEnabled());
+    QTRY_VERIFY(migration->isEnabled());
+    QCOMPARE(app.characterProfile(7).value("display_name").toString(), QStringLiteral("B"));
+}
+
+void HistoryPageTests::purgeConfirmationWaitsForDatabaseIdentity()
+{
+    Shell shell;
+    shell.firstStart = true;
+    shell.settings.setFirstRunCompleted(true);
+    shell.reportDatabase();
+    shell.backend.answers.insert(QStringLiteral("QueryRuns"), emptyRunsPage());
+    QVERIFY2(shell.create(), qPrintable(shell.errors));
+    shell.controller->navigate(1);
+    QTRY_VERIFY(shell.controller->historyMigrationReady() && !shell.controller->runs()->isLoading());
+    auto deleted = selectedRun(QStringLiteral("archived"));
+    deleted.insert(QStringLiteral("soft_deleted"), true);
+    shell.controller->setHistoryRunChecked(deleted, true);
+    QCOMPARE(shell.controller->checkedHistoryRunCount(), 1);
+    QVERIFY(shell.click(QStringLiteral("batchPurgeButton")));
+    auto *dialog = shell.named(QStringLiteral("historyBatchConfirmation"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    auto *confirm = shell.item(QStringLiteral("historyConfirmBatch"));
+    QVERIFY(confirm && confirm->isEnabled());
+    const QString status = QStringLiteral("GetStatus");
+    shell.backend.holdTypes << status;
+    shell.backend.setConnected(false);
+    QVERIFY(!confirm->isEnabled());
+    shell.backend.setConnected(true);
+    QVERIFY(!confirm->isEnabled());
+    auto *held = shell.backend.held(status);
+    QVERIFY(held);
+    held->succeed(shell.backend.answers.value(status));
+    QTRY_VERIFY(confirm->isEnabled());
+    shell.controller->recovery()->setDatabasePath(shell.directory.filePath(QStringLiteral("other.db")));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(shell.controller->checkedHistoryRunCount(), 0);
+    QVERIFY(shell.backend.callsOf(QStringLiteral("BatchMutateRuns")).isEmpty());
 }
 
 void HistoryPageTests::historyPagerStaysInsideTheWindow_data()
@@ -632,6 +835,14 @@ void HistoryPageTests::historyMirrorsEveryFilterAndClearsStaleControls()
 {
     UiFixture fixture;
     QVERIFY2(fixture.create(), qPrintable(fixture.errors));
+    const auto custom = QStringLiteral("自定义");
+    fixture.controller.setHistoryFilter({{"duty_category", QVariantList{custom}}});
+    auto *picker = fixture.history()->findChild<QObject *>(QStringLiteral("historyCategoryFilter"));
+    QVERIFY(picker);
+    QTRY_COMPARE(picker->property("currentText").toString(), custom);
+    QVERIFY(QMetaObject::invokeMethod(fixture.history(), "applyFilter"));
+    QCOMPARE(fixture.controller.historyFilter().value("duty_category").toList(), QVariantList{custom});
+
     const QString category = QString::fromUtf8("四人迷宫");
     QVariantMap filter{{QStringLiteral("job_id"), QVariantList{19}},
                        {QStringLiteral("duty_category"), QVariantList{category}},

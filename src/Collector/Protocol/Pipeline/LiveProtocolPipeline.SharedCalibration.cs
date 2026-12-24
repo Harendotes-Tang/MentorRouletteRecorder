@@ -508,7 +508,7 @@ public sealed partial class LiveProtocolPipeline
     /// starts its runs from the server's announcement, which for a parked request may already have gone by.
     /// </summary>
     private bool BetweenRuns(SemanticEventProcessor recording) =>
-        !RunUnderWay(recording) &&
+        _pendingStop is null && _sessionStorageError is null && !RunUnderWay(recording) &&
         string.IsNullOrWhiteSpace(recording.LastStorageError);
 
     /// <summary>
@@ -723,20 +723,26 @@ public sealed partial class LiveProtocolPipeline
 
         if (_processor is { } processor && string.Equals(_boundProfileId, profileId, StringComparison.Ordinal))
         {
-            try
+            if (_active && _pendingStop is null)
             {
-                ApplyAndPublish(() => processor.OnCaptureStopped(false, _clock.UtcNow, LifecycleMono()));
-            }
-            catch (InvalidOperationException)
-            {
-                // A latched storage failure; nothing more can be written through this processor anyway.
+                try
+                {
+                    FinishRecording(processor, CaptureEndReason.UserStop);
+                    _pendingStop = null;
+                }
+                catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
+                {
+                    // Complete the withdrawal even if the read before the transaction failed.
+                    // The next delivery reports the fault and capture stop retries the same run.
+                    _sessionStorageError ??= ex.GetType().Name;
+                }
             }
 
-            // Only the run in flight ends here. What the machine read about the player this session goes to
-            // whatever is bound next in it, or the next run is recorded job-less (audit 2026-10-03, ODp-5).
+            // Discard the parser immediately. A pending stop keeps only its processor, which
+            // also prevents a calibration delivered in the meantime from binding over it.
             _sessionCarried = processor.Machine.Memory;
             _parser = null;
-            _processor = null;
+            if (_pendingStop is null) _processor = null;
             _dutyStage = null;
             _dutyStageProfile = null;
             _dutyStageConnection = null;

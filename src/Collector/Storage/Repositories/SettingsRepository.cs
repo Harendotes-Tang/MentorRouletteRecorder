@@ -61,19 +61,19 @@ public sealed class SettingsRepository
     /// Creates the CN/TC profiles and the default application settings when they are
     /// missing. Safe to call on every startup.
     /// </summary>
-    public void EnsureDefaults()
+    public void EnsureDefaults() => _database.RunInTransaction(tx => EnsureDefaults(tx));
+
+    /// <summary>Initialises defaults as part of the caller's transaction, including offline replay.</summary>
+    internal void EnsureDefaults(SqliteTransaction tx)
     {
         var now = UtcTimestamp.Truncate(_clock.UtcNow);
-        _database.RunInTransaction(tx =>
-        {
-            Profiles.EnsureCurrent(Region.Cn, tx);
-            Profiles.EnsureCurrent(Region.Tc, tx);
+        Profiles.EnsureCurrent(Region.Cn, tx);
+        Profiles.EnsureCurrent(Region.Tc, tx);
 
-            SetDefault(tx, "ui.language", "\"zh-Hans\"", now);
-            SetDefault(tx, "tts.enabled", "false", now);
-            SetDefault(tx, "capture.autostart", "false", now);
-            SetDefault(tx, "capture.queue_capacity", "4096", now);
-        });
+        SetDefault(tx, "ui.language", "\"zh-Hans\"", now);
+        SetDefault(tx, "tts.enabled", "false", now);
+        SetDefault(tx, "capture.autostart", "false", now);
+        SetDefault(tx, "capture.queue_capacity", "4096", now);
     }
 
     private void SetDefault(SqliteTransaction tx, string key, string valueJson, DateTimeOffset now)
@@ -384,7 +384,7 @@ public sealed class SettingsRepository
         });
     }
 
-    private void WriteSetting(string key, string valueJson, SqliteTransaction transaction)
+    internal void WriteSetting(string key, string valueJson, SqliteTransaction transaction)
     {
         using var command = _database.CreateCommand();
         command.Transaction = transaction;

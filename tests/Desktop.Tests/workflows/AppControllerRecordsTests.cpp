@@ -31,6 +31,7 @@ private Q_SLOTS:
     void appController_forwardsTheBackupInProgress();
     void appController_retriesAFailedRecordedRegionRead();
     void appController_aBoundCharacterAwaitingItsNameIsNoSecondCharacter();
+    void dismissedNamingOffersBelongToTheirDatabase();
 };
 } // namespace
 
@@ -175,6 +176,67 @@ void AppControllerRecordsTests::appController_aBoundCharacterAwaitingItsNameIsNo
                                                           identity(6, QStringLiteral("PENDING"))}}}) >= 1);
     QVERIFY(controller.characterFeaturesVisible(QStringLiteral("CN")));
     QVERIFY(controller.characterFeaturesVisible(QString()));
+}
+
+void AppControllerRecordsTests::dismissedNamingOffersBelongToTheirDatabase()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    mr::AppSettings settings(directory.filePath(QStringLiteral("desktop.ini")), nullptr);
+    settings.setValue(QStringLiteral("dashboard/dismissed_registrations"), QStringLiteral("5"));
+    DeferredBackend backend;
+    backend.setAutoRespond(false);
+    backend.setConnected(true);
+    mr::AppController app(&backend, &settings, nullptr, nullptr, mr::TtsService::EngineMode::Mock);
+    const QString region = QStringLiteral("CN");
+    const QJsonObject identity{{"identity_id", 5}, {"state", "BOUND"}, {"region", region},
+                               {"registration_profile_id", 1}};
+    const QJsonObject dashboard{{"identities", QJsonArray{identity}}};
+    const auto identify = [&](const QString &name) {
+        QVERIFY(backend.completeEvery(QStringLiteral("GetStatus"),
+            {{"database_path", directory.filePath(name)}}) > 0);
+        QVERIFY(app.recovery()->identityVerified());
+    };
+    QVERIFY(backend.completeEvery(QStringLiteral("GetDashboardStats"), dashboard) > 0);
+    identify(QStringLiteral("a.db"));
+    QCOMPARE(app.pendingCharacterIdentities(region).size(), 1);
+    app.dismissCharacterRegistration(5);
+    QVERIFY(app.pendingCharacterIdentities(region).isEmpty());
+    backend.setConnected(false);
+    backend.setConnected(true);
+    QVERIFY(backend.completeEvery(QStringLiteral("GetDashboardStats"), dashboard) > 0);
+    QSignalSpy changed(&app, &mr::AppController::characterIdentitiesChanged);
+    identify(QStringLiteral("b.db"));
+    QVERIFY(!changed.isEmpty());
+    QCOMPARE(app.pendingCharacterIdentities(region).size(), 1);
+    app.bindCharacterIdentity(5, 1, QStringLiteral("B"));
+    QVERIFY(app.characterProfileSaving());
+    QVERIFY(app.runMovesSettling());
+    backend.setConnected(false);
+    backend.setConnected(true);
+    // Status first: a pending offer from B cannot be dismissed on C, even
+    // when C later reports a character with the same numeric identity.
+    identify(QStringLiteral("c.db"));
+    QVERIFY(app.pendingCharacterIdentities(region).isEmpty());
+    QCOMPARE(backend.completeEvery(QStringLiteral("ResolveCharacterIdentity"), dashboard), 1);
+    QVERIFY(!app.characterProfileSaving());
+    QVERIFY(!app.runMovesSettling());
+    QVERIFY(app.pendingCharacterIdentities(region).isEmpty());
+    app.dismissCharacterRegistration(5);
+    QVERIFY(backend.completeEvery(QStringLiteral("GetDashboardStats"), dashboard) > 0);
+    QCOMPARE(app.pendingCharacterIdentities(region).size(), 1);
+    backend.setConnected(false);
+    backend.setConnected(true);
+    QVERIFY(backend.completeEvery(QStringLiteral("GetDashboardStats"), dashboard) > 0);
+    app.dismissCharacterRegistration(5);
+    QCOMPARE(app.pendingCharacterIdentities(region).size(), 1);
+    identify(QStringLiteral("a.db"));
+    QVERIFY(app.pendingCharacterIdentities(region).isEmpty());
+    backend.setConnected(false);
+    backend.setConnected(true);
+    identify(QStringLiteral("b.db"));
+    QVERIFY(backend.completeEvery(QStringLiteral("GetDashboardStats"), dashboard) > 0);
+    QCOMPARE(app.pendingCharacterIdentities(region).size(), 1);
 }
 
 MR_DESKTOP_TEST_SUITE(AppControllerRecords)

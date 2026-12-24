@@ -4,8 +4,8 @@
 <context>
     <name>BaselineDialog</name>
     <message>
-        <source>软件中已有 %1 次通关计入进度，总进度为：%2 + %1 = %3。如果按游戏内成就面板的总次数填写起始次数，请先减去这 %1 次，避免重复计算。</source>
-        <translation>The app already has %1 clears counting toward progress, so total progress is %2 + %1 = %3. If you enter the starting count from the total on the in-game achievement panel, subtract these %1 first so they aren&apos;t counted twice.</translation>
+        <source>当前进度为 %2 + %1 = %3。按游戏内成就总数填写时，请先减去已计入的 %1 次，避免重复计算。</source>
+        <translation>Current progress is %2 + %1 = %3. If using your in-game total, subtract the %1 clears already counted here to avoid counting them twice.</translation>
     </message>
     <message>
         <source>起始次数</source>
@@ -20,8 +20,16 @@
         <translation>How many mentor runs had you completed before you started recording?</translation>
     </message>
     <message>
-        <source>起始次数是开始用本软件记录前，已经完成的导随次数。目标是 %1 次。总进度 = 起始次数 + 软件中计入进度的通关次数。导入旧记录时，若确认它们已包含在起始次数中，软件会相应扣减，避免重复计数。已有数据可保留或调整。</source>
-        <translation>The starting count is the number of mentor runs you completed before you began recording with this app. The goal is %1. Total progress = starting count + clears in the app that count toward progress. If you import old records and confirm they&apos;re already included in the starting count, the app deducts them so nothing is counted twice. You can keep or adjust existing data.</translation>
+        <source>按区服填写使用本软件前已完成的导随次数。已有数据可保留或调整。</source>
+        <translation>Choose a region and enter the mentor runs completed before using this app. You can keep or adjust the saved values.</translation>
+    </message>
+    <message>
+        <source>总进度 = 起始次数 + 软件中计入进度的通关次数</source>
+        <translation>Total progress = starting count + eligible clears in this app</translation>
+    </message>
+    <message>
+        <source>旧记录若已计入起始次数，导入时确认后会自动扣减。</source>
+        <translation>If old runs are part of your starting count, confirm this on import to deduct them automatically.</translation>
     </message>
     <message>
         <source>目标</source>
@@ -1957,6 +1965,38 @@ Turn on candidate validation on the Capture diagnostics page, start this app bef
 </context>
 <context>
     <name>CapturePage</name>
+    <message>
+        <source>判断能否自动记录</source>
+        <translation>Check recording readiness</translation>
+    </message>
+    <message>
+        <source>逐项排查捕获环境</source>
+        <translation>Check capture requirements</translation>
+    </message>
+    <message>
+        <source>查看数据读取情况</source>
+        <translation>Check incoming data</translation>
+    </message>
+    <message>
+        <source>导出诊断报告</source>
+        <translation>Export a diagnostic report</translation>
+    </message>
+    <message>
+        <source>先看自动记录状态和下方提示。遇到异常时，按提示检查游戏、Npcap 或网络连接。</source>
+        <translation>Check the recording status and follow the advice below it to troubleshoot the game, Npcap or network connection.</translation>
+    </message>
+    <message>
+        <source>从左到右检查游戏进程、Npcap、网卡和版本支持，先处理提示异常的环节。</source>
+        <translation>Check the game process, Npcap, network adapter and version support from left to right. Start with the first warning.</translation>
+    </message>
+    <message>
+        <source>这里显示数据读取情况。即使有读取计数，也要看上方状态才能判断能否自动记录。</source>
+        <translation>This panel shows data reads. Even if the counters are increasing, check the status above to see if automatic recording is available.</translation>
+    </message>
+    <message>
+        <source>仍然无法记录时，可以导出诊断报告。报告保存在本机，由你决定是否提供给维护者。</source>
+        <translation>If recording still fails, export a diagnostic report. It stays on your device until you choose to share it.</translation>
+    </message>
     <message>
         <source>捕获诊断</source>
         <translation>Capture diagnostics</translation>
@@ -5672,6 +5712,46 @@ SHA256: %3</translation>
 </context>
 <context>
     <name>DashboardPage</name>
+    <message>
+        <source>检查自动记录状态</source>
+        <translation>Check recording status</translation>
+    </message>
+    <message>
+        <source>选择统计区服</source>
+        <translation>Choose a region</translation>
+    </message>
+    <message>
+        <source>补录遗漏的场次</source>
+        <translation>Add a missing run</translation>
+    </message>
+    <message>
+        <source>核对成就进度</source>
+        <translation>Review achievement progress</translation>
+    </message>
+    <message>
+        <source>查看整体表现</source>
+        <translation>Review your results</translation>
+    </message>
+    <message>
+        <source>出发前先看左下角。确认游戏运行、Npcap 就绪，再看捕获状态。无法自动记录时，打开「捕获诊断」查看原因。</source>
+        <translation>Before you queue, check the game, Npcap and capture status here. If automatic recording is unavailable, open Diagnostics.</translation>
+    </message>
+    <message>
+        <source>先选区服。选「全部区服」可以合并查看统计，各区服的成就进度仍分开显示。</source>
+        <translation>Choose a region or combine all regions for statistics. Achievement progress stays separate for each region.</translation>
+    </message>
+    <message>
+        <source>漏记了一场？用「新增记录」补上副本、职业、结果和时间。保存前先到历史记录确认，避免重复。</source>
+        <translation>Missing a run? Check History for duplicates, then add the duty, job, result and time here.</translation>
+    </message>
+    <message>
+        <source>成就进度包含起始次数和之后计入的通关次数。修改起始次数时，别把已记录的通关再算一次。</source>
+        <translation>Progress includes your starting count and eligible clears. When editing the starting count, leave out clears already recorded.</translation>
+    </message>
+    <message>
+        <source>对照尝试次数、完成次数和通关率看整体表现。想查某一场的结果，打开「历史记录」。</source>
+        <translation>Compare attempts, clears and clear rate here. Open History to check an individual run.</translation>
+    </message>
     <message numerus="yes">
         <source>%Ln 条</source>
         <translation>
@@ -6128,6 +6208,30 @@ SHA256: %3</translation>
 </context>
 <context>
     <name>DungeonsPage</name>
+    <message>
+        <source>查看副本概况</source>
+        <translation>Review duty totals</translation>
+    </message>
+    <message>
+        <source>调整排行显示数量</source>
+        <translation>Set the ranking length</translation>
+    </message>
+    <message>
+        <source>自定义通关占比图</source>
+        <translation>Customize clear charts</translation>
+    </message>
+    <message>
+        <source>选好统计区服，先看页首的副本数、尝试次数和通关次数。</source>
+        <translation>Choose a region and check the totals for duties, attempts and clears at the top.</translation>
+    </message>
+    <message>
+        <source>前 10、前 20 和全部只改变下方列表的显示数量。占比图仍按所选分类的通关次数计算。</source>
+        <translation>Top 10, Top 20 and All limit the list only. Charts still use clears in the selected categories.</translation>
+    </message>
+    <message>
+        <source>选择显示哪些占比图和分类，调整会自动保存。需要核对某个副本时，点击下方列表中的副本查看历史。</source>
+        <translation>Choose which charts and categories to display. Your choices are saved automatically. Click a duty in the list below to see its history.</translation>
+    </message>
     <message>
         <source>自定义显示</source>
         <translation>Customize charts</translation>
@@ -10115,6 +10219,38 @@ SHA256: %3</translation>
 <context>
     <name>HistoryPage</name>
     <message>
+        <source>搜索历史记录</source>
+        <translation>Search past runs</translation>
+    </message>
+    <message>
+        <source>组合筛选条件</source>
+        <translation>Combine filters</translation>
+    </message>
+    <message>
+        <source>整理列表，查看详情</source>
+        <translation>Sort and inspect runs</translation>
+    </message>
+    <message>
+        <source>导入与导出记录</source>
+        <translation>Import and export runs</translation>
+    </message>
+    <message>
+        <source>输入副本、职业或备注里的关键词查找记录。再用右侧的日期和区服缩小范围。</source>
+        <translation>Search by duty, job or a word from a note. Narrow the results by date and region on the right.</translation>
+    </message>
+    <message>
+        <source>组合类型、职业和结果等条件。找不到预期记录时，先检查筛选条件。</source>
+        <translation>Combine duty type, job and result filters. If a run is missing, check which filters are active.</translation>
+    </message>
+    <message>
+        <source>点击可排序的列标题更改顺序，拖动列边界调整宽度。打开一条记录可以查看详情、补写心得。</source>
+        <translation>Click a sortable heading to reorder runs or drag a column edge to resize it. Open a run to see details or add a note.</translation>
+    </message>
+    <message>
+        <source>在这里导入已有记录，或导出 CSV、JSON。只想导出几场时，先勾选记录，再核对按钮上的数量。</source>
+        <translation>Import existing runs or export CSV or JSON. For a partial export, select runs and check the count on the button.</translation>
+    </message>
+    <message>
         <source>取消读取</source>
         <translation>Cancel loading</translation>
     </message>
@@ -11468,6 +11604,30 @@ The image text was read as “%2”; confirm against the original image.</transl
 <context>
     <name>JobsPage</name>
     <message>
+        <source>确认统计范围</source>
+        <translation>Check the region</translation>
+    </message>
+    <message>
+        <source>查看职能分布</source>
+        <translation>Review role distribution</translation>
+    </message>
+    <message>
+        <source>对比职业表现</source>
+        <translation>Compare job results</translation>
+    </message>
+    <message>
+        <source>先确定要比较的区服。若页首提示有未知职业，核对次数时也要留意这些记录。</source>
+        <translation>Choose a region to compare. If the heading shows unknown jobs, keep those runs in mind when checking totals.</translation>
+    </message>
+    <message>
+        <source>职能占比按导随次数统计。点击有数据的职能，可以查看对应的历史记录。</source>
+        <translation>Role shares are based on run counts. Select a role with data to see the corresponding runs in History.</translation>
+    </message>
+    <message>
+        <source>逐行对比职业的次数、中途加入、完成率和平均耗时。点击职业行可回看具体场次。</source>
+        <translation>Compare runs, joins in progress, completion rates and average times across jobs. Click a job row to review its runs.</translation>
+    </message>
+    <message>
         <source>职业统计</source>
         <translation>Job stats</translation>
     </message>
@@ -11526,6 +11686,34 @@ The image text was read as “%2”; confirm against the original image.</transl
 </context>
 <context>
     <name>Main</name>
+    <message>
+        <source>检查捕获状态，补录场次，查看成就进度</source>
+        <translation>Check capture, add runs and track progress</translation>
+    </message>
+    <message>
+        <source>筛选场次、查看详情和导出记录</source>
+        <translation>Filter runs, review details and export records</translation>
+    </message>
+    <message>
+        <source>查找心得，生成分享图片</source>
+        <translation>Find notes and create images to share</translation>
+    </message>
+    <message>
+        <source>查看副本排行，调整通关占比图</source>
+        <translation>Explore rankings and customize clear charts</translation>
+    </message>
+    <message>
+        <source>查看职能分布，对比各职业完成率</source>
+        <translation>Compare role shares and job completion rates</translation>
+    </message>
+    <message>
+        <source>排查自动记录问题，导出诊断报告</source>
+        <translation>Troubleshoot capture and export a report</translation>
+    </message>
+    <message>
+        <source>调整界面、语音播报和成就目标</source>
+        <translation>Set appearance, voice alerts and goals</translation>
+    </message>
     <message>
         <source>切换到 GitCode 下载？</source>
         <translation>Switch the download to GitCode?</translation>
@@ -12951,6 +13139,34 @@ Recorder</translation>
 <context>
     <name>ReflectionsPage</name>
     <message>
+        <source>查找心得</source>
+        <translation>Find a note</translation>
+    </message>
+    <message>
+        <source>筛选心得</source>
+        <translation>Filter notes</translation>
+    </message>
+    <message>
+        <source>切换时间顺序</source>
+        <translation>Change the sort order</translation>
+    </message>
+    <message>
+        <source>搜索心得正文、副本、职业或备注。刚写下的关键词也能帮你找回那一场。</source>
+        <translation>Search notes, duties, jobs or remarks. A phrase you remember can help you find the run.</translation>
+    </message>
+    <message>
+        <source>选取日期范围，再按职业或副本类型筛选。更改筛选前请先确认是否要保留当前选择。</source>
+        <translation>Set a date range, then filter by job or duty type. Changing the filters can clear your selection.</translation>
+    </message>
+    <message>
+        <source>在最新和最早的心得之间切换排序，方便从头回顾或查看最近的记录。</source>
+        <translation>Switch between newest and oldest first to catch up or read from the beginning.</translation>
+    </message>
+    <message>
+        <source>勾选想分享的心得，再生成分享图片。左侧的全选框只选择当前页。</source>
+        <translation>Select notes to create a share image. The checkbox on the left selects the current page only.</translation>
+    </message>
+    <message>
         <source>心得日期范围</source>
         <translation>Note date range</translation>
     </message>
@@ -13932,6 +14148,10 @@ Turning this off excludes the clear from achievement progress, but the run still
 <context>
     <name>SettingsAboutTab</name>
     <message>
+        <source>界面引导</source>
+        <translation>Interface guide</translation>
+    </message>
+    <message>
         <source>导随记录器</source>
         <translation>Mentor Recorder</translation>
     </message>
@@ -14527,6 +14747,46 @@ The region cannot be changed while listening or collecting evidence.</translatio
 </context>
 <context>
     <name>SettingsPage</name>
+    <message>
+        <source>调整外观与启动选项</source>
+        <translation>Appearance and startup</translation>
+    </message>
+    <message>
+        <source>设置语音播报</source>
+        <translation>Set up voice alerts</translation>
+    </message>
+    <message>
+        <source>核对成就目标</source>
+        <translation>Review achievement goals</translation>
+    </message>
+    <message>
+        <source>管理记录与备份</source>
+        <translation>Manage runs and backups</translation>
+    </message>
+    <message>
+        <source>查看版本与界面引导</source>
+        <translation>Version and interface guide</translation>
+    </message>
+    <message>
+        <source>在「通用」切换界面语言和外观，调整启动行为和记录设置。</source>
+        <translation>General contains language, appearance, startup and recording options.</translation>
+    </message>
+    <message>
+        <source>在「播报」选择语音、调整播报内容和模板。</source>
+        <translation>Choose a voice and customize announcements and templates in Announcements.</translation>
+    </message>
+    <message>
+        <source>在「成就」核对区服、目标和起始次数。重新填写起始次数前，先查看已记录的进度。</source>
+        <translation>Check your region, goal and starting count in Achievement. Review recorded progress before revising your starting count.</translation>
+    </message>
+    <message>
+        <source>在「数据」管理记录和备份。迁移或批量整理记录前，建议先备份。</source>
+        <translation>Manage records and backups in Data. Back up your records before moving them or making bulk changes.</translation>
+    </message>
+    <message>
+        <source>在「关于」查看软件说明和更新信息。想再看某个页面的用法，随时从这里打开界面引导。</source>
+        <translation>About contains app information and updates. Come back here to replay a guide for any page.</translation>
+    </message>
     <message>
         <source>通用</source>
         <translation>General</translation>
@@ -18601,6 +18861,41 @@ The region cannot be changed while listening or collecting evidence.</translatio
     <message>
         <source>采证操作失败：</source>
         <translation>Capture command failed: </translation>
+    </message>
+</context>
+<context>
+    <name>PageTour</name>
+    <message>
+        <source>界面引导</source>
+        <translation>Interface guide</translation>
+    </message>
+    <message>
+        <source>选择一个页面，了解常用操作。</source>
+        <translation>Choose a page to explore its controls.</translation>
+    </message>
+    <message>
+        <source>选择页面</source>
+        <translation>Pages</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>跳过</source>
+        <translation>Skip</translation>
+    </message>
+    <message>
+        <source>上一步</source>
+        <translation>Back</translation>
+    </message>
+    <message>
+        <source>完成</source>
+        <translation>Finish</translation>
+    </message>
+    <message>
+        <source>下一步</source>
+        <translation>Next</translation>
     </message>
 </context>
 </TS>

@@ -19,12 +19,37 @@ import MentorRecorder 1.0
 // ---------------------------------------------------------------------------
 Item {
     id: page
+
+    function tourSteps() {
+        function tab(id) {
+            return settingsTabs.itemAt(page.tabs.findIndex(entry => entry.id === id))
+        }
+        return [
+            { target: tab("general"),
+              title: qsTr("调整外观与启动选项"),
+              text: qsTr("在「通用」切换界面语言和外观，调整启动行为和记录设置。") },
+            { target: tab("tts"),
+              title: qsTr("设置语音播报"),
+              text: qsTr("在「播报」选择语音、调整播报内容和模板。") },
+            { target: tab("goal"),
+              title: qsTr("核对成就目标"),
+              text: qsTr("在「成就」核对区服、目标和起始次数。重新填写起始次数前，先查看已记录的进度。") },
+            { target: tab("data"),
+              title: qsTr("管理记录与备份"),
+              text: qsTr("在「数据」管理记录和备份。迁移或批量整理记录前，建议先备份。") },
+            { target: tab("about"),
+              title: qsTr("查看版本与界面引导"),
+              text: qsTr("在「关于」查看软件说明和更新信息。想再看某个页面的用法，随时从这里打开界面引导。") }
+        ]
+    }
+
     objectName: "settingsPage"
 
     Translate { id: contentShift; y: page.tabEntrance.dy }
 
     signal openBaselineRequested()
     signal openDisclosureRequested()
+    signal openPageTourRequested()
     signal openImportRequested()
     signal openReleaseNotesRequested()
     property bool releaseNotesAvailable: false
@@ -186,6 +211,7 @@ Item {
                         objectName: "settingsAboutTab"
                         visible: page.currentTab === "about"
                         onOpenDisclosureRequested: page.openDisclosureRequested()
+                        onOpenPageTourRequested: page.openPageTourRequested()
                         releaseNotesAvailable: page.releaseNotesAvailable
                         onOpenReleaseNotesRequested: page.openReleaseNotesRequested()
                     }

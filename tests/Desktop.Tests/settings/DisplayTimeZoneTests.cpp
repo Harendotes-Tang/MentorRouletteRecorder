@@ -34,6 +34,7 @@
 #include "AppSettings.h"
 #include "DisplayTimeZone.h"
 #include "Formatters.h"
+#include "HistoryController.h"
 #include "IBackend.h"
 #include "JobCatalog.h"
 #include "MockBackend.h"
@@ -58,6 +59,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -162,6 +164,8 @@ public:
     int failuresLeft = 0;
     QString failureCode = QStringLiteral("ERR_INTERNAL");
     QList<QJsonValue> sent;
+    QJsonObject historyQuery;
+    QJsonObject reflectionQuery;
 
     QString backendName() const override { return QStringLiteral("zone-backend"); }
     bool isConnected() const override { return connected; }
@@ -173,6 +177,13 @@ public:
     mr::BackendReply *request(const QString &messageType, const QJsonObject &payload) override
     {
         auto *reply = new mr::BackendReply(QStringLiteral("zone"), messageType, this);
+        if (messageType == QLatin1String("QueryRuns")) {
+            const auto filter = payload.value(QStringLiteral("filter")).toObject();
+            if (filter.value(QStringLiteral("with_reflection")).toBool())
+                reflectionQuery = filter;
+            else
+                historyQuery = filter;
+        }
         if (messageType != QLatin1String("SetDisplayTimeZone"))
             return reply;
         sent.append(payload.value(QStringLiteral("time_zone")));
@@ -712,6 +723,60 @@ private Q_SLOTS:
         computerZone = QByteArrayLiteral("Europe/London");
         Q_EMIT application->applicationStateChanged(Qt::ApplicationActive);
         QCOMPARE(backend.sent.size(), 3);
+    }
+
+    void systemChangeRebasesBothDayFiltersEvenAcrossReconnect()
+    {
+        const QString day = QStringLiteral("2026-11-20");
+        const auto start = mr::Formatters::dayBoundaryUtc(day, false);
+        const auto end = mr::Formatters::dayBoundaryUtc(day, true);
+        const auto previous = start == QLatin1String("2026-11-19T15:00:00.000Z")
+            ? QStringLiteral("America/New_York") : QStringLiteral("Asia/Tokyo");
+        ZoneBackend backend;
+        mr::HistoryController history(&backend);
+        mr::ReflectionLibraryController library(&backend);
+        QByteArray zone = previous.toUtf8();
+        mr::DisplayTimeZoneSync sync(&backend);
+        sync.setSystemZoneIdSource([&zone] { return zone; });
+        backend.setConnected(true);
+        QTRY_VERIFY(sync.acknowledged());
+        QSignalSpy changed(mr::DisplayTimeZone::notifier(), &mr::DisplayTimeZone::changed);
+        QSignalSpy applied(&sync, &mr::DisplayTimeZoneSync::applied);
+        for (const bool reconnect : {false, true}) {
+            // Seed the bounds as they were before the OS changed, without
+            // emitting a settings change or modifying the host time zone.
+            {
+                const QSignalBlocker blocker(mr::DisplayTimeZone::notifier());
+                mr::DisplayTimeZone::set(previous);
+                const QVariantMap filter{
+                    {QStringLiteral("history_from_day"), day}, {QStringLiteral("history_to_day"), day},
+                    {QStringLiteral("from_utc"), mr::Formatters::dayBoundaryUtc(day, false)},
+                    {QStringLiteral("to_utc"), mr::Formatters::dayBoundaryUtc(day, true)}};
+                history.setHistoryFilter(filter);
+                library.setFilter(filter);
+                mr::DisplayTimeZone::set(QString());
+            }
+            QVERIFY(history.historyFilter().value(QStringLiteral("from_utc")).toString() != start);
+            backend.historyQuery = {};
+            backend.reflectionQuery = {};
+            if (reconnect)
+                backend.setConnected(false);
+            zone = reconnect ? QByteArrayLiteral("Europe/London") : QByteArrayLiteral("Asia/Shanghai");
+            if (reconnect)
+                backend.setConnected(true);
+            sync.checkSystemZone();
+            sync.checkSystemZone();
+            QCOMPARE(changed.count(), 1);
+            for (const auto &filter : {history.historyFilter(), library.filter(),
+                                       backend.historyQuery.toVariantMap(), backend.reflectionQuery.toVariantMap()}) {
+                QCOMPARE(filter.value(QStringLiteral("from_utc")).toString(), start);
+                QCOMPARE(filter.value(QStringLiteral("to_utc")).toString(), end);
+            }
+            QCOMPARE(backend.sent.size(), reconnect ? 3 : 2);
+            QTRY_COMPARE(applied.count(), 1);
+            applied.clear();
+            changed.clear();
+        }
     }
 
     void theHistoryAndItsCalendarAreReadAgainInTheNewZone()

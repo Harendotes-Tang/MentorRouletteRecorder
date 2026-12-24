@@ -18,32 +18,102 @@
 #include "RoleCatalog.h"
 #include "RunFormValidator.h"
 
-#include <QDateTime>
-#include <QDir>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QPointer>
-#include <QQmlComponent>
-#include <QQmlContext>
-#include <QQmlEngine>
-#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QStandardPaths>
-#include <QTemporaryDir>
 #include <QTest>
-#include <QTimer>
-#include <QUuid>
-
-#include <algorithm>
-#include <functional>
-#include <memory>
-#include <utility>
 
 namespace {
+QRectF rect(QQuickItem *item) { return item->mapRectToScene(item->boundingRect()); }
+
+void checkPageTour(Shell &shell, QObject *tour, int page, const QString &style,
+                   const QString &evidence, QQuickItem *settings, QQuickItem *customize)
+{
+    auto *window = shell.window();
+    auto *choiceIcon = shell.item(QStringLiteral("tourPageIcon_%1").arg(page));
+    QVERIFY(choiceIcon);
+    const auto expectedIcon = choiceIcon->property("source").toUrl();
+    QVERIFY(shell.click(QStringLiteral("tourPage_%1").arg(page)));
+    QTRY_COMPARE(shell.controller->currentPage(), page);
+    QCOMPARE(tour->property("position").toInt(), 0);
+    auto *next = shell.item(QStringLiteral("tourNext"));
+    auto *frame = shell.item(QStringLiteral("tourHighlight"));
+    auto *panel = shell.item(QStringLiteral("tourPanel"));
+    auto *back = shell.item(QStringLiteral("tourBack"));
+    auto *heading = shell.item(QStringLiteral("tourHeading"));
+    auto *progress = shell.item(QStringLiteral("tourProgress"));
+    auto *icon = shell.item(QStringLiteral("tourStepIcon"));
+    auto *skip = shell.item(QStringLiteral("tourSkip"));
+    QVERIFY(next && back && frame && panel && heading && progress && icon && skip);
+    QTRY_COMPARE(icon->property("status").toInt(), 1); // Image.Ready
+    QCOMPARE(icon->property("source").toUrl(), expectedIcon);
+    QVERIFY(icon->isVisible() && skip->isVisible());
+    if (shell.enableLanguage && page == 0)
+        QCOMPARE(heading->property("text").toString(), QStringLiteral("Check recording status"));
+    QTRY_VERIFY(next->hasActiveFocus());
+    QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, {}, true);
+    QGuiApplication::sendEvent(window, &repeat);
+    QCOMPARE(tour->property("position").toInt(), 0);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(tour->property("position").toInt(), 1);
+    QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+    QTRY_VERIFY(back->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Space);
+    QTRY_COMPARE(tour->property("position").toInt(), 0);
+    if (style == "eorzea") window->resize(1440, 960);
+    int index = 0;
+    QString previousTitle;
+    for (;;) {
+        QCOMPARE(tour->property("position").toInt(), index);
+        const auto title = heading->property("text").toString();
+        QVERIFY(!title.isEmpty() && title != previousTitle);
+        previousTitle = title;
+        QVERIFY(progress->isVisible());
+        QVERIFY(progress->property("text").toString().contains(QStringLiteral(" %1 / ").arg(index + 1)));
+        auto *target = tour->property("target").value<QQuickItem *>();
+        QVERIFY(target && target->isVisible() && target->width() > 0 && target->height() > 0);
+        // The chooser and the walkthrough share a header. Wait for Qt Quick
+        // to lay out the newly visible icon and skip button around the title.
+        QTRY_VERIFY(rect(icon).right() < rect(heading).left()
+                    && rect(heading).right() < rect(skip).left());
+        QTRY_VERIFY(rect(frame).contains(rect(target)));
+        QTRY_VERIFY(frame->width() <= target->width() + 10 && frame->height() <= target->height() + 10);
+        QTRY_VERIFY(!rect(panel).intersects(rect(frame)));
+        const QRectF viewport(0, 0, window->width(), window->height());
+        QVERIFY(viewport.contains(rect(panel)));
+        QVERIFY(viewport.contains(rect(frame)));
+        QVERIFY(rect(panel).contains(rect(icon)));
+        QVERIFY(heading->isVisible() && rect(panel).contains(rect(heading)));
+        QVERIFY(rect(panel).contains(rect(next)));
+        QVERIFY(!heading->property("truncated").toBool());
+        if (!evidence.isEmpty()) {
+            QTest::qWait(80);
+            QVERIFY(window->grabWindow().save(evidence + "/tour-" + style
+                                              + QStringLiteral("-%1-%2.png").arg(page).arg(index)));
+        }
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, rect(target).center().toPoint());
+        QCOMPARE(shell.controller->currentPage(), page);
+        QCOMPARE(tour->property("position").toInt(), index);
+        if (page == 5)
+            QCOMPARE(settings->property("currentTab").toString(), QStringLiteral("about"));
+        if (page == 2)
+            QVERIFY(!customize->property("checked").toBool());
+        if (tour->property("last").toBool()) break;
+        ++index;
+        QVERIFY(index < 10);
+        QVERIFY(shell.click(QStringLiteral("tourNext")));
+    }
+    QVERIFY(index >= 2);
+    QVERIFY(shell.click(page == 5 ? QStringLiteral("tourNext") : QStringLiteral("tourChoose")));
+}
+
 class BaselineGuideTests : public QObject
 {
     Q_OBJECT
@@ -691,24 +761,217 @@ private Q_SLOTS:
         QCOMPARE(field->property("selectedText").toString(), QStringLiteral("640"));
     }
 
+    void dashboardTourWaitsForSaveAndPrecedesReleaseNotes_data()
+    {
+        QTest::addColumn<bool>("navigateAway");
+        QTest::newRow("stay-on-dashboard") << false;
+        QTest::newRow("go-to-diagnostics") << true;
+    }
+
+    void dashboardTourWaitsForSaveAndPrecedesReleaseNotes()
+    {
+        QFETCH(bool, navigateAway);
+        Shell shell;
+        shell.firstStart = true;
+        mr::ReleaseNotesController notes(&shell.settings, "1.7.2", "## [1.7.2]\n- Offline notes");
+        shell.releaseNotes = &notes;
+        shell.reportDatabase();
+        shell.backend.holdTypes << QStringLiteral("UpdateAchievementBaseline");
+        QVERIFY2(shell.create(), qPrintable(shell.errors));
+        auto *tour = shell.named(QStringLiteral("pageTour"));
+        auto *release = shell.named(QStringLiteral("releaseNotesDialog"));
+        auto *baseline = shell.named(QStringLiteral("baselineDialog"));
+        QVERIFY(tour && release && baseline);
+        QTRY_VERIFY(baseline->property("settingsLoaded").toBool());
+        QVERIFY(shell.click(QStringLiteral("baselineSkipButton")));
+        auto *reply = shell.backend.held(QStringLiteral("UpdateAchievementBaseline"));
+        QVERIFY(reply);
+        reply->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("offline"));
+        QTRY_VERIFY(!shell.controller->baselineSaving());
+        QVERIFY(!shell.root->property("dashboardTourWaiting").toBool());
+        QVERIFY(!tour->property("visible").toBool());
+
+        QVERIFY(shell.click(navigateAway ? QStringLiteral("baselineSkipButton") : QStringLiteral("baselineSaveButton")));
+        auto *retry = shell.backend.held(QStringLiteral("UpdateAchievementBaseline"));
+        QVERIFY(retry);
+        shell.window()->hide();
+        retry->succeed({{QStringLiteral("goal_count"), 2000},
+                        {QStringLiteral("baseline_completed_count"), 0}});
+        QTRY_VERIFY(shell.settings.firstRunCompleted());
+        QVERIFY(shell.root->property("dashboardTourWaiting").toBool());
+        QVERIFY(!tour->property("visible").toBool());
+        if (navigateAway)
+            shell.controller->navigate(4);
+        shell.window()->show();
+        if (navigateAway) {
+            QTRY_VERIFY(release->property("opened").toBool());
+            QVERIFY(!tour->property("visible").toBool());
+            QVERIFY(!shell.root->property("dashboardTourWaiting").toBool());
+            QCOMPARE(shell.controller->currentPage(), 4);
+            return;
+        }
+        QTRY_VERIFY(tour->property("opened").toBool());
+        QCOMPARE(shell.controller->currentPage(), 0);
+        QTest::qWait(350);
+        QVERIFY(!release->property("visible").toBool());
+        QVERIFY(notes.pending());
+        QTest::keyClick(shell.window(), Qt::Key_Escape);
+        QTRY_VERIFY(!tour->property("visible").toBool());
+        QTRY_VERIFY(release->property("opened").toBool());
+        QVERIFY(shell.click(QStringLiteral("releaseNotesAcknowledge")));
+        QTRY_VERIFY(!notes.pending());
+        QVERIFY(!shell.root->property("dashboardTourWaiting").toBool());
+    }
+
+    void independentPageTours_data()
+    {
+        QTest::addColumn<QString>("style");
+        QTest::addColumn<QString>("theme");
+        QTest::newRow("compact") << "classic" << "light";
+        QTest::newRow("wide") << "eorzea" << "dark";
+        QTest::newRow("english") << "harendotes" << "dark";
+    }
+
+    void independentPageTours()
+    {
+        QFETCH(QString, style);
+        QFETCH(QString, theme);
+        Shell shell;
+        shell.firstStart = true;
+        shell.settings.setFirstRunCompleted(true);
+        shell.settings.setUiStyle(style);
+        shell.enableLanguage = style == "harendotes";
+        QVERIFY2(shell.create(), qPrintable(shell.errors));
+        if (shell.enableLanguage)
+            shell.language->setLanguage(QStringLiteral("en"));
+        shell.controller->setThemeMode(theme);
+        auto *window = shell.window();
+        window->resize(1100, 720);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *tour = shell.named(QStringLiteral("pageTour"));
+        QVERIFY(tour);
+        QVERIFY(shell.openSettingsTab(QStringLiteral("about")));
+        QTRY_VERIFY(shell.item(QStringLiteral("aboutPageTourButton")));
+        QVERIFY(!tour->property("visible").toBool());
+        QVERIFY(shell.click(QStringLiteral("aboutPageTourButton")));
+        QTRY_VERIFY(tour->property("opened").toBool());
+        auto *first = shell.item(QStringLiteral("tourPage_0"));
+        auto *second = shell.item(QStringLiteral("tourPage_1"));
+        auto *closeButton = shell.item(QStringLiteral("tourClose"));
+        auto *settings = shell.item(QStringLiteral("settingsPage"));
+        auto *customize = shell.item(QStringLiteral("customizeDungeonCharts"));
+        QVERIFY(first && second && closeButton && settings && customize);
+        QTRY_VERIFY(first->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(second->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+        QTRY_VERIFY(first->hasActiveFocus());
+        if (shell.enableLanguage) {
+            QCOMPARE(closeButton->property("tip").toString(), QStringLiteral("Close"));
+            QVERIFY(shell.visibleTexts().contains(QStringLiteral("Check capture, add runs and track progress")));
+        }
+        auto *chooser = shell.item(QStringLiteral("tourPanel"));
+        QVERIFY(chooser && closeButton->isVisible());
+        QVERIFY(QRectF(0, 0, window->width(), window->height()).contains(rect(chooser)));
+        auto *previous = closeButton;
+        constexpr int pages[] = {0, 1, 7, 2, 3, 4, 5};
+        for (int page : pages) {
+            auto *row = shell.item(QStringLiteral("tourPage_%1").arg(page));
+            QVERIFY(row && row->isVisible());
+            QTRY_VERIFY(rect(row).top() >= rect(previous).bottom());
+            QVERIFY(rect(chooser).contains(rect(row)));
+            QVERIFY(row->height() >= 48);
+            previous = row;
+            for (auto *image : {shell.item(QStringLiteral("tourPageIcon_%1").arg(page)),
+                                shell.item(QStringLiteral("tourPageArrow_%1").arg(page))}) {
+                QVERIFY(image && image->isVisible());
+                QTRY_COMPARE(image->property("status").toInt(), 1); // Image.Ready
+                QVERIFY(rect(row).contains(rect(image)));
+            }
+        }
+        const QString evidence = qEnvironmentVariable("MR_TOUR_SCREENSHOTS");
+        if (!evidence.isEmpty())
+            QVERIFY(window->grabWindow().save(evidence + "/pages-" + style + ".png"));
+
+        QVERIFY(shell.click(QStringLiteral("tourClose")));
+        QTRY_VERIFY(!tour->property("visible").toBool());
+        QTRY_VERIFY(shell.item(QStringLiteral("aboutPageTourButton"))->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(first->hasActiveFocus());
+        for (int page : pages) {
+            checkPageTour(shell, tour, page, style, evidence, settings, customize);
+            if (QTest::currentTestFailed()) return;
+        }
+        QTRY_VERIFY(!tour->property("visible").toBool());
+        QTRY_VERIFY(shell.item(QStringLiteral("aboutPageTourButton"))->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(tour->property("opened").toBool());
+        QTRY_VERIFY(first->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(shell.controller->currentPage(), 0);
+        QCOMPARE(tour->property("position").toInt(), 0);
+        QVERIFY(shell.click(QStringLiteral("tourSkip")));
+        QTRY_VERIFY(!tour->property("visible").toBool());
+        QVERIFY(shell.click(QStringLiteral("mainNavPage_1")));
+        QCOMPARE(shell.controller->currentPage(), 1);
+        QVERIFY(shell.openSettingsTab(QStringLiteral("about")));
+        QVERIFY(shell.click(QStringLiteral("aboutPageTourButton")));
+        QVERIFY(shell.click(QStringLiteral("tourPage_1")));
+        shell.controller->navigate(4);
+        QTRY_VERIFY(!tour->property("visible").toBool());
+        QCOMPARE(shell.controller->currentPage(), 4);
+        QVERIFY(shell.backend.callsOf(QStringLiteral("UpdateAchievementBaseline")).isEmpty());
+    }
+
+    void theFirstStartGoesStraightToTheBaselineGuide_data() { independentPageTours_data(); }
+
     // 业主决定（2026-10-04）：首次启动直接进入基数引导，「这个软件做什么、不做什么」
     // 不再在启动时弹出，也不再需要勾选确认。设置文件里留着旧的确认记录（或没有）都
     // 不影响这一点。
     void theFirstStartGoesStraightToTheBaselineGuide()
     {
+        QFETCH(QString, style);
+        QFETCH(QString, theme);
         Shell shell;
         shell.firstStart = true;
+        shell.settings.setUiStyle(style);
+        shell.enableLanguage = style == "harendotes";
+        // Keep one first launch with the database path still unknown.
+        if (style != "eorzea")
+            shell.reportDatabase();
         // What a settings file that never confirmed the explanation holds.
         shell.settings.setValue(QStringLiteral("ui/disclosure_acknowledged_version"), 0);
         QVERIFY2(shell.create(), qPrintable(shell.errors));
+        if (shell.enableLanguage)
+            shell.language->setLanguage(QStringLiteral("en"));
+        shell.controller->setThemeMode(theme);
+        auto *window = shell.window();
+        window->resize(1100, 720);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
         QObject *guide = shell.named(QStringLiteral("baselineDialog"));
         QObject *explanation = shell.named(QStringLiteral("disclosureDialog"));
-        QVERIFY(guide);
-        QVERIFY(explanation);
-        QTRY_VERIFY(guide->property("visible").toBool());
-        QTest::qWait(100);
+        QVERIFY(guide && explanation);
+        QTRY_VERIFY(guide->property("opened").toBool());
+        auto *count = shell.item(QStringLiteral("baselineCountField"));
+        auto *goal = shell.item(QStringLiteral("baselineGoalField"));
+        auto *save = shell.item(QStringLiteral("baselineSaveButton"));
+        auto *icon = shell.item(QStringLiteral("baselineGuideIcon"));
+        QVERIFY(count && goal && save && icon);
+        auto *arrow = save->findChild<QQuickItem *>(QStringLiteral("buttonIcon"));
+        QVERIFY(arrow);
+        QTRY_COMPARE(arrow->property("status").toInt(), 1);
+        QTRY_COMPARE(icon->property("status").toInt(), 1);
+        if (style != "eorzea")
+            QTRY_VERIFY(save->isEnabled());
+        QVERIFY(qAbs(count->width() - goal->width()) <= 1);
+        QVERIFY(count->mapToScene({count->width(), 0}).x() < goal->mapToScene({0, 0}).x());
+        QVERIFY(guide->property("height").toReal() <= window->height());
+        const QString evidence = qEnvironmentVariable("MR_TOUR_SCREENSHOTS");
+        if (!evidence.isEmpty())
+            QVERIFY(window->grabWindow().save(evidence + "/baseline-" + style + ".png"));
         QVERIFY(!explanation->property("visible").toBool());
-        QVERIFY(guide->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY(guide->property("opened").toBool());
         QVERIFY(!guide->property("reopened").toBool());
     }
 

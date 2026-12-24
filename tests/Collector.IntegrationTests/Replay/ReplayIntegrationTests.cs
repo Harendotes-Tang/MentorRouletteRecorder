@@ -1,5 +1,12 @@
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using MentorRecorder.Collector.Domain;
+using MentorRecorder.Collector.Domain.Mutations;
+using MentorRecorder.Collector.Domain.Time;
 using MentorRecorder.Collector.Replay;
+using MentorRecorder.Collector.Storage;
+using MentorRecorder.Collector.Storage.Mutations;
+using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.IntegrationTests;
 
@@ -102,8 +109,14 @@ public sealed class ReplayIntegrationTests
         var databasePath = temp.Combine("replay.db");
 
         var first = FixtureReplayRunner.Run(FixturePath(name), databasePath);
+        using var database = SqliteDatabase.Open(databasePath, SystemClock.Instance);
+        var diagnostics = new ParserErrorRepository(database, SystemClock.Instance);
+        Assert.Equal(expected.ParserErrors, first.Writes.ParserErrors);
+        Assert.Equal(expected.ParserErrors, diagnostics.Count());
         var second = FixtureReplayRunner.Run(FixturePath(name), databasePath);
 
+        Assert.Equal(first.Writes.ParserErrors, second.Writes.ParserErrors);
+        Assert.Equal(expected.ParserErrors, diagnostics.Count());
         Assert.Equal(0, second.Writes.RunsCreated);
         Assert.Equal(0, second.Writes.EventsAppended);
         Assert.Equal(0, second.Writes.RevisionsAppended);
@@ -111,6 +124,88 @@ public sealed class ReplayIntegrationTests
         Assert.Equal(first.Runs, second.Runs);
         Assert.Equal(first.Statistics.AttemptCount, second.Statistics.AttemptCount);
         Assert.Equal(first.Statistics.CompletedCount, second.Statistics.CompletedCount);
+    }
+
+    private static (string Path, string Session) ChangedFixture(TempDirectory temp, string fixture)
+    {
+        var changed = temp.Combine("changed.fixture.json");
+        var copy = JsonNode.Parse(File.ReadAllText(fixture))!;
+        var newSession = Guid.NewGuid().ToString("D");
+        copy["session"]!["capture_session_id"] = newSession;
+        copy["events"]![3]!["monotonic_ms"] = 127_000;
+        File.WriteAllText(changed, copy.ToJsonString());
+        File.WriteAllText(changed + ".sha256", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(changed))));
+        return (changed, newSession);
+    }
+
+    [Fact]
+    public void SameFixtureIdRejectsChangedContentWhileAnotherFixtureCanShareTheDatabase()
+    {
+        using var temp = new TempDirectory("ReplayIt");
+        var path = temp.Combine("replay.db");
+        var fixture = FixturePath("synthetic-completed-v1");
+        var original = FixtureReplayRunner.Run(fixture, path);
+        var (changed, newSession) = ChangedFixture(temp, fixture);
+
+        var conflict = Assert.Throws<InvalidDataException>(() => FixtureReplayRunner.Run(changed, path));
+        Assert.Contains("replay input conflict", conflict.Message);
+        using var database = SqliteDatabase.Open(path, SystemClock.Instance);
+        Assert.Null(new CaptureSessionRepository(database).Get(newSession));
+        var other = FixtureReplayRunner.Run(FixturePath("mentor_cancelled_v1"), path);
+        Assert.Equal(1, other.Writes.RunsCreated);
+        var repeat = FixtureReplayRunner.Run(fixture, path);
+        Assert.True(repeat.Writes.IdempotentReplay);
+        Assert.Equal(original.Runs, repeat.Runs);
+    }
+
+    [Fact]
+    public void UnmarkedLegacyRowsAreNeverClaimedAsVerifiedInput()
+    {
+        using var temp = new TempDirectory("ReplayIt");
+        var path = temp.Combine("replay.db");
+        var fixture = FixturePath("synthetic-completed-v1");
+        var original = Assert.Single(FixtureReplayRunner.Run(fixture, path).Runs);
+        using var database = SqliteDatabase.Open(path, SystemClock.Instance);
+        using var command = database.CreateCommand();
+        command.CommandText = "DELETE FROM application_settings WHERE key LIKE 'replay.input.%'";
+        Assert.Equal(1, command.ExecuteNonQuery());
+
+        var conflict = Assert.Throws<InvalidDataException>(() => FixtureReplayRunner.Run(fixture, path));
+        Assert.Contains("replay input conflict", conflict.Message);
+        Assert.Equal(original, new RunRepository(database).Get(original.RunId));
+        Assert.Equal(0, command.ExecuteNonQuery());
+    }
+
+    [Fact]
+    public void PurgedFirstRunStillBlocksUnmarkedLegacyReplayFromAnotherSession()
+    {
+        using var temp = new TempDirectory("ReplayIt");
+        var path = temp.Combine("replay.db");
+        var fixture = FixturePath("two_runs_sequence_v1");
+        var original = FixtureReplayRunner.Run(fixture, path).Runs;
+        var (changed, newSession) = ChangedFixture(temp, fixture);
+        using var database = SqliteDatabase.Open(path, SystemClock.Instance);
+        var runs = new RunRepository(database);
+        var firstId = original[0].RunId;
+        var settings = new SettingsRepository(database, SystemClock.Instance);
+        var mutations = new RunMutationService(database, settings, SystemClock.Instance);
+        foreach (var action in new[] { "soft_delete", "purge" })
+        {
+            var target = new BatchRunTarget(firstId, runs.Get(firstId)!.Revision);
+            mutations.BatchMutateRuns(new(Guid.NewGuid().ToString("D"), action, [target], "清除第一条记录"));
+        }
+        Assert.Null(runs.Get(firstId));
+        Assert.True(new IdempotencyRepository(database, SystemClock.Instance).IsPurgedRun(firstId));
+        using var command = database.CreateCommand();
+        command.CommandText = "DELETE FROM application_settings WHERE key LIKE 'replay.input.%'";
+        Assert.Equal(1, command.ExecuteNonQuery());
+
+        var conflict = Assert.Throws<InvalidDataException>(() => FixtureReplayRunner.Run(changed, path));
+        Assert.Contains("replay input conflict", conflict.Message);
+        Assert.Null(new CaptureSessionRepository(database).Get(newSession));
+        Assert.Null(runs.Get(firstId));
+        Assert.Equal(original[1], runs.Get(original[1].RunId));
+        Assert.Null(settings.GetSetting("replay.input." + firstId));
     }
 
     [Fact]

@@ -54,7 +54,7 @@ public sealed partial class RunMutationService
         if (profile.Region != region)
             throw CollectorException.BadRequest(CollectorTexts.ProfileRegionMismatch(), "profile_id");
 
-        if (_runs.FindRegionMigrationDuplicate(runs, region, profileId, transaction, yieldToLiveCapture) is { } duplicate)
+        if (_runs.FindRegionMigrationDuplicate(runs, region, profileId, _duties, transaction, yieldToLiveCapture) is { } duplicate)
             throw new CollectorException(ErrorCodes.BadRequest, CollectorTexts.HistoryRegionDuplicate(),
                 new Dictionary<string, object?> { ["run_id"] = duplicate.RunId, ["matching_run_id"] = duplicate.MatchId },
                 field: "runs");

@@ -51,7 +51,7 @@ public:
 
     void setBackend(IBackend *backend);
     /// Drop rows from the previous database immediately and read the new database's first page.
-    void reloadForNewDatabase();
+    void reloadForNewDatabase(const QJsonObject &filter);
 
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;

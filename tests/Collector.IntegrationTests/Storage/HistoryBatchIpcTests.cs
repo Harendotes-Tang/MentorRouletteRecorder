@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using MentorRecorder.Collector.Contracts.Texts;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Queries;
 using MentorRecorder.Collector.Ipc;
@@ -90,13 +91,16 @@ public sealed class HistoryBatchIpcTests
     [InlineData("stale baseline", ErrorCodes.RevisionConflict)]
     [InlineData("stale revision", ErrorCodes.RevisionConflict)]
     [InlineData("duplicate", ErrorCodes.BadRequest)]
+    [InlineData("territory duplicate", ErrorCodes.BadRequest)]
     [InlineData("duty edit", ErrorCodes.BadRequest)]
     [InlineData("invalid overlap", ErrorCodes.BadRequest)]
     public async Task RealPipe_AutomaticRegionCorrectionRejectsUnsafeChangesAtomically(string problem, string error)
     {
         await using var fixture = ServerFixture.Start();
         await using var client = await fixture.ConnectAsync();
-        var run = SeedAutomaticRun(fixture.Host, Region.Global, finished: problem != "unfinished", deleted: problem == "deleted");
+        var run = problem == "territory duplicate"
+            ? SeedAutomaticRun(fixture.Host, Region.Global, contentId: null, territoryId: 1036)
+            : SeedAutomaticRun(fixture.Host, Region.Global, finished: problem != "unfinished", deleted: problem == "deleted");
         var target = await CreateCorrectionTarget(client);
         var request = Correction(run, target, overlap: 1);
         var assignment = request["changes"]!["region_assignment"]!;
@@ -106,6 +110,7 @@ public sealed class HistoryBatchIpcTests
             case "stale baseline": assignment["expected_baseline"] = 2; break;
             case "stale revision": request["expected_revision"] = 2; break;
             case "duplicate": SeedAutomaticRun(fixture.Host, Region.Cn, target); break;
+            case "territory duplicate": SeedAutomaticRun(fixture.Host, Region.Cn, target, contentId: 4); break;
             case "duty edit": request["changes"]!["content_id"] = 5; break;
             case "invalid overlap": request["changes"]!["contributes_to_goal"] = false; break;
         }
@@ -203,7 +208,8 @@ public sealed class HistoryBatchIpcTests
 
     /// <param name="pending">A finished run whose outcome the software did not see: UNKNOWN, pending review.</param>
     private static MentorRun SeedAutomaticRun(CollectorHost host, Region region, long? profileId = null,
-        bool finished = true, bool deleted = false, bool pending = false) => host.Database.RunInTransaction(tx =>
+        bool finished = true, bool deleted = false, bool pending = false, int? contentId = 1,
+        int? territoryId = null, string? dutyName = null) => host.Database.RunInTransaction(tx =>
     {
         var at = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
         var sessionId = Guid.NewGuid().ToString("D");
@@ -215,7 +221,8 @@ public sealed class HistoryBatchIpcTests
         var run = new MentorRun
         {
             RunId = Guid.NewGuid().ToString("D"), Revision = 1, CaptureSessionId = sessionId,
-            Source = RunSource.AutoNetwork, Region = region, ContentId = 1, JobId = 19, MentorRouletteId = 42,
+            Source = RunSource.AutoNetwork, Region = region, ContentId = contentId, TerritoryId = territoryId,
+            DutyName = dutyName, JobId = 19, MentorRouletteId = 42,
             ProfileId = profileId ?? host.Settings.GetAchievementSettings(tx, region).ProfileId,
             MatchedAtUtc = at, EnteredAtUtc = at, EndedAtUtc = finished ? at.AddMinutes(12) : null,
             Result = finished && !pending ? RunResult.Completed : RunResult.Unknown, ContributesToGoal = true,
@@ -325,6 +332,94 @@ public sealed class HistoryBatchIpcTests
         sourceRow["region"] = "GLOBAL";
         var reimport = await PreviewImport(sourceRow);
         Assert.Equal("duplicate", Assert.Single(reimport["rows"]!.AsArray())!["status"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(1036, 4, 19, 0, true)]
+    [InlineData(1036, null, 19, 0, true)] // Both records originally had only a name in common.
+    [InlineData(792, 600, 19, 0, false)] // This territory hosts several duties.
+    [InlineData(1036, 4, 21, 0, false)]
+    [InlineData(1036, 4, 19, 1, false)] // Same match time, different entry time.
+    public async Task RealPipe_RegionMigrationChecksUniqueTerritoryInPreviewAndCommit(
+        int territoryId, int? contentId, int jobId, int enteredMinute, bool duplicate)
+    {
+        await using var fixture = ServerFixture.Start();
+        await using var client = await fixture.ConnectAsync();
+        var target = await CreateCorrectionTarget(client);
+        const string name = "天然要害沙斯塔夏溶洞";
+        var existing = SeedAutomaticRun(fixture.Host, Region.Cn, target, contentId: null,
+            territoryId: territoryId, dutyName: contentId is null ? name : null);
+        var manual = Manual();
+        manual["region"] = "GLOBAL";
+        if (contentId is null)
+        {
+            manual["duty_name"] = name;
+        }
+        else
+        {
+            manual["content_id"] = contentId.Value;
+            manual["matched_at_utc"] = "2026-09-01T00:00:00.000Z";
+        }
+        manual["job_id"] = jobId;
+        manual["entered_at_utc"] = $"2026-09-01T00:0{enteredMinute}:00.000Z";
+        var id = (await client.SendAsync("CreateManualRun", manual)).Require()["run_id"]!.GetValue<string>();
+        var original = fixture.Host.Runs.Get(id)!;
+        if (contentId is null)
+        {
+            Assert.Null(original.ContentId);
+            Assert.Null(original.TerritoryId);
+        }
+        var payload = Batch("move_region", (id, 1));
+        payload["region"] = "CN";
+        payload["profile_id"] = target;
+        payload["expected_baseline"] = 3;
+        payload["baseline_overlap"] = 0;
+        var preview = await client.SendAsync("PreviewRunRegionMigration", new JsonObject
+        {
+            ["region"] = "CN", ["profile_id"] = target, ["runs"] = payload["runs"]!.DeepClone(),
+        });
+        var commit = await client.SendAsync("BatchMutateRuns", payload);
+        if (duplicate)
+        {
+            foreach (var response in new[] { preview, commit })
+            {
+                Assert.Equal(ErrorCodes.BadRequest, response.ErrorCode);
+                Assert.Equal(CollectorTexts.HistoryRegionDuplicate().Chinese, response.ErrorMessage);
+            }
+            Assert.Equal(original, fixture.Host.Runs.Get(id));
+            Assert.Equal(1, fixture.Host.Statistics.GetDashboard(new RunFilter { ProfileId = target }).CompletedCount);
+        }
+        else
+        {
+            preview.Require();
+            Assert.Equal(1, commit.Require()["changed_count"]!.GetValue<int>());
+            Assert.Equal(target, fixture.Host.Runs.Get(id)!.ProfileId);
+        }
+        Assert.Null(fixture.Host.Runs.Get(existing.RunId)!.ContentId);
+        Assert.Equal(3, fixture.Host.Settings.Profiles.Find(target)!.BaselineCompletedCount);
+    }
+
+    [Theory]
+    [InlineData(null, 1036, 1331)] // The two territories uniquely identify different duties.
+    [InlineData(4, null, null)] // The observed id excludes a name-only match.
+    public async Task RealPipe_RegionCorrectionDoesNotLetNamesOverrideDutyIdentities(
+        int? targetContentId, int? targetTerritoryId, int? sourceTerritoryId)
+    {
+        await using var fixture = ServerFixture.Start();
+        await using var client = await fixture.ConnectAsync();
+        var target = await CreateCorrectionTarget(client);
+        const string name = "同名副本";
+        SeedAutomaticRun(fixture.Host, Region.Cn, target, contentId: targetContentId,
+            territoryId: targetTerritoryId, dutyName: name);
+        var source = SeedAutomaticRun(fixture.Host, Region.Global, contentId: null,
+            territoryId: sourceTerritoryId, dutyName: name);
+
+        (await client.SendAsync("CorrectRun", Correction(source, target, overlap: 0))).Require();
+
+        var moved = fixture.Host.Runs.Get(source.RunId)!;
+        Assert.Equal(target, moved.ProfileId);
+        Assert.Null(moved.ContentId);
+        Assert.Equal(sourceTerritoryId, moved.TerritoryId);
     }
 
     [Fact]

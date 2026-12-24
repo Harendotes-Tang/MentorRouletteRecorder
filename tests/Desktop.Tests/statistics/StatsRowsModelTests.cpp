@@ -149,6 +149,43 @@ private Q_SLOTS:
         QCOMPARE(count(alliance), 2);
     }
 
+    void sharedMapKeepsItsCommonLabelWithoutOfferingAnInexactHistoryQuery()
+    {
+        const QString runs = QStringLiteral("QueryRuns");
+        for (const auto &region : {QStringLiteral("CN"), QStringLiteral("UNKNOWN")}) {
+            for (const int count : {1, 2}) {
+                ControlledBackend backend;
+                mr::DungeonStatsModel model;
+                model.setBackend(&backend);
+                model.setFilter({{QStringLiteral("region"), region}});
+                backend.last(QStringLiteral("GetDungeonStats")).reply->succeed(
+                    mixedRanking(region, QJsonValue::Null, count));
+                model.ensureCategoryBreakdown(true);
+                QTRY_COMPARE(backend.count(runs), 1);
+                auto page = statsPage(1, count);
+                QJsonArray items;
+                for (int i = 1; i <= count; ++i) {
+                    auto run = completedRun(i, region, QJsonValue::Null, QJsonValue::Null);
+                    run.insert("territory_id", 792);
+                    items.append(run);
+                }
+                page.insert("items", items);
+                backend.last(runs).reply->succeed(page);
+                const auto buckets = model.categoryBreakdown();
+                bool found = false;
+                for (const auto &item : buckets) {
+                    const auto bucket = item.toMap();
+                    if (bucket.value("key").toString() != QStringLiteral("category:金碟游乐场"))
+                        continue;
+                    found = true;
+                    QCOMPARE(bucket.value("completed_count").toInt(), count);
+                    QVERIFY(bucket.value("history_filter").toMap().isEmpty());
+                }
+                QVERIFY(found);
+            }
+        }
+    }
+
     void territoryCompletionsUseRankingIdentityAndOnlyExactHistoryFilters_data()
     {
         QTest::addColumn<QString>("region");

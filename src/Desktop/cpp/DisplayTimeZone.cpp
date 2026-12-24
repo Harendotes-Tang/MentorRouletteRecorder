@@ -125,6 +125,14 @@ void DisplayTimeZone::set(const QString &id)
         Q_EMIT object->changed();
 }
 
+void DisplayTimeZone::refreshSystemZone()
+{
+    if (!followsSystem())
+        return;
+    if (DisplayTimeZone *object = notifier())
+        Q_EMIT object->changed();
+}
+
 QTimeZone DisplayTimeZone::current()
 {
     return chosen().zone;

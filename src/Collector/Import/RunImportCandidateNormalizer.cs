@@ -155,7 +155,7 @@ internal static class RunImportCandidateNormalizer
                 && string.Equals(sourceRecorded, Text(importedMetadata, "source_recorded_at", 200), StringComparison.Ordinal)
                 && string.Equals(sourceUtcText, Text(importedMetadata, "source_recorded_at_utc", 100), StringComparison.Ordinal);
             var parseRawSource = !unchangedStoredSource && sourceRecorded is not null && (!string.IsNullOrWhiteSpace(timeZone)
-                || Regex.IsMatch(sourceRecorded, @"(?:Z|[+-]\d{2}:\d{2})$", RegexOptions.CultureInvariant));
+                || Regex.IsMatch(sourceRecorded, ExplicitZoneSuffix, RegexOptions.CultureInvariant));
             var sourceDateOnly = TryCalendarDay(sourceRecorded, out _);
             var sourceUtc = sourceDateOnly ? null : ParseTime(parseRawSource ? sourceRecorded : sourceUtcText ?? sourceRecorded, timeZone, CollectorTexts.ImportTimeFieldSourceRecorded());
             if (sourceDateOnly) warnings.Add(CollectorTexts.ImportWarningSourceDateOnly());
@@ -511,7 +511,7 @@ internal static class RunImportCandidateNormalizer
 
     // For comparison only. Keep stored facts and historical fingerprints unchanged.
     internal static int? DutyIdentity(int? content, int? territory, Region region) =>
-        content ?? DutyCatalog.Default.FindUniqueByTerritory(territory, region)?.ContentId;
+        DutyCatalog.Default.ResolveContentId(content, territory, region);
 
     /// <summary>Captured identity and audit counters are excluded; conflicting personal facts are retained.</summary>
     public static bool SameProvidedFacts(ImportCandidate incoming, MentorRun local)
@@ -656,18 +656,23 @@ internal static class RunImportCandidateNormalizer
     private static bool IsLocalTimeText(string field, JsonNode? value) =>
         field is "matched_at_utc" or "entered_at_utc" or "ended_at_utc" or "created_at_utc"
         && value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
-        && !Regex.IsMatch(text.Trim(), @"(?:Z|[+-]\d{2}:\d{2})$", RegexOptions.CultureInvariant);
+        && !Regex.IsMatch(text.Trim(), ExplicitZoneSuffix, RegexOptions.CultureInvariant);
 
     /// <summary>Accepts only complete calendar days, with no clock or implicit calendar fields.</summary>
     private static bool TryCalendarDay(string? text, out DateTime day) => DateTime.TryParseExact(text,
         new[] { "yyyy-MM-dd", "yyyy/M/d", "yyyy.M.d" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
 
+    private const string ExplicitZoneSuffix = @"(?:Z|[+-]\d{2}:\d{2})$";
+
     private static DateTimeOffset? ParseTime(string? text, string? zone, UserText field)
     {
         if (text is null) return null;
-        if (!Regex.IsMatch(text, @"\d{1,2}:\d{2}", RegexOptions.CultureInvariant))
+        // An offset such as +08:00 is not a clock. TryParse would supply midnight.
+        var suffix = Regex.Match(text, ExplicitZoneSuffix, RegexOptions.CultureInvariant);
+        var wallTime = suffix.Success ? text[..suffix.Index] : text;
+        if (!Regex.IsMatch(wallTime, @"\d{1,2}:\d{2}", RegexOptions.CultureInvariant))
             throw Bad(CollectorTexts.ImportRowTimeDateOnly(field));
-        if (Regex.IsMatch(text, @"(?:Z|[+-]\d{2}:\d{2})$", RegexOptions.CultureInvariant))
+        if (suffix.Success)
         {
             // TryParse fills missing calendar fields from the host date. Require the same
             // complete numeric date as local imports before accepting an explicit offset.
@@ -683,8 +688,10 @@ internal static class RunImportCandidateNormalizer
         if (string.IsNullOrWhiteSpace(zone)) throw Bad(CollectorTexts.ImportRowTimeZoneMissing(field));
         if (Regex.IsMatch(zone, @"^[+-]\d{2}:\d{2}$", RegexOptions.CultureInvariant))
         {
-            var sign = zone[0] == '-' ? -1 : 1;
-            var offset = sign * TimeSpan.ParseExact(zone[1..], @"hh\:mm", CultureInfo.InvariantCulture);
+            if (!TimeSpan.TryParseExact(zone[1..], @"hh\:mm", CultureInfo.InvariantCulture, out var magnitude)
+                || magnitude > TimeSpan.FromHours(14))
+                throw Bad(CollectorTexts.IpcRequestTimeZoneUnknown());
+            var offset = zone[0] == '-' ? -magnitude : magnitude;
             return UtcTimestamp.Truncate(new DateTimeOffset(local, offset));
         }
         var timeZone = TimeZoneInfo.FindSystemTimeZoneById(zone);

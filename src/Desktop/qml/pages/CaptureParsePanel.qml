@@ -15,6 +15,7 @@ import MentorRecorder 1.0
 // direction, the opcode and the Collector's text instead.
 Card {
     id: parse
+    readonly property alias tourHeader: headerRow
     objectName: "captureParsePanel"
 
     readonly property var counters: Runtime.app.captureCounters
@@ -102,6 +103,7 @@ Card {
     spacing: 12
 
     RowLayout {
+        id: headerRow
         Layout.fillWidth: true
         spacing: 12
 

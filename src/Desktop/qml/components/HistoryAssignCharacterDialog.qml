@@ -36,6 +36,8 @@ MotionDialog {
     Overlay.modal: Rectangle { color: Theme.modalScrim(dialog.palette.shadow) }
 
     function ask() {
+        if (Runtime.app.characterProfilesStale)
+            return
         // The dialog asks about the ticks as they are now; a 勾选全部 read still on its
         // way is dropped rather than growing the selection under it (K3-1).
         Runtime.app.cancelHistoryCheckAll()
@@ -56,7 +58,8 @@ MotionDialog {
         target: Runtime.app
         enabled: dialog.visible
         function onCharacterProfilesChanged() {
-            if (dialog.target > 0 && Runtime.app.characterProfile(dialog.target).profile_id === undefined)
+            if (Runtime.app.characterProfilesStale
+                    || (dialog.target > 0 && Runtime.app.characterProfile(dialog.target).profile_id === undefined))
                 dialog.target = 0
         }
     }
@@ -103,7 +106,7 @@ MotionDialog {
             region: dialog.region
             selection: dialog.target
             includeUnassigned: true
-            enabled: !Runtime.app.historyBatchRunning
+            enabled: !Runtime.app.historyBatchRunning && !Runtime.app.characterProfilesStale
             // Nothing is chosen for the player: the first row asks.
             includeAll: true
             allLabel: qsTr("请选择角色")
@@ -145,7 +148,9 @@ MotionDialog {
                 text: qsTr("确认修改")
                 busy: Runtime.app.historyBatchRunning
                 variant: "primary"
-                enabled: !Runtime.app.historyBatchRunning && dialog.checkedCount > 0 && dialog.target !== 0
+                enabled: Runtime.app.historyMigrationReady && !Runtime.app.historyBatchRunning
+                         && !Runtime.app.characterProfilesStale
+                         && dialog.checkedCount > 0 && dialog.target !== 0
                          && reasonField.text.trim().length > 0
                 onClicked: dialog.submit()
             }

@@ -263,7 +263,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             checked: Runtime.app.allCurrentHistoryPageChecked
             runs: Runtime.app.runs
-            busy: Runtime.app.historyBatchRunning
+            busy: Runtime.app.historyBatchRunning || (!checked && !Runtime.app.historyMigrationReady)
             Accessible.name: qsTr("全选当前页")
             AppToolTip { visible: selectPage.hovered; text: qsTr("全选当前页") }
             onClicked: Runtime.app.setCurrentHistoryPageChecked(checked)

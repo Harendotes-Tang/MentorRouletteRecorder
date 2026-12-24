@@ -7,6 +7,24 @@ import MentorRecorder 1.0
 
 ColumnLayout {
     id: page
+
+    function tourSteps() {
+        return [
+            { target: search,
+              title: qsTr("查找心得"),
+              text: qsTr("搜索心得正文、副本、职业或备注。刚写下的关键词也能帮你找回那一场。") },
+            { target: dateRange,
+              title: qsTr("筛选心得"),
+              text: qsTr("选取日期范围，再按职业或副本类型筛选。更改筛选前请先确认是否要保留当前选择。") },
+            { target: sortOrder,
+              title: qsTr("切换时间顺序"),
+              text: qsTr("在最新和最早的心得之间切换排序，方便从头回顾或查看最近的记录。") },
+            { target: shareSelected,
+              title: qsTr("生成分享图片"),
+              text: qsTr("勾选想分享的心得，再生成分享图片。左侧的全选框只选择当前页。") }
+        ]
+    }
+
     objectName: "reflectionsPage"
     property var controller: typeof Runtime.reflections !== "undefined" ? Runtime.reflections : null
     property real reservedBottom: 0

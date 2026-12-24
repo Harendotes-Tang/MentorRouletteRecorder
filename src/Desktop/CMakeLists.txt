@@ -323,6 +323,8 @@ set(MR_QML_FILES
     qml/charts/ShareDonut.qml
     qml/charts/ShareDonutHead.qml
     qml/components/AppButton.qml
+    qml/components/GuideButton.qml
+    qml/components/GuideIcon.qml
     qml/components/BusyMark.qml
     qml/components/Card.qml
     qml/components/CardKicker.qml
@@ -528,6 +530,7 @@ set(MR_QML_FILES
     qml/evidence/EvidenceSidebar.qml
     qml/evidence/EvidenceStep.qml
     qml/dialogs/BaselineDialog.qml
+    qml/dialogs/PageTour.qml
     qml/dialogs/DisclosureDialog.qml
     qml/dialogs/ReleaseNotesDialog.qml
     qml/dialogs/CalibrationEvidenceDialog.qml

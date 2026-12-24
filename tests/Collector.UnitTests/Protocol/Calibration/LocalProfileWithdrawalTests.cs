@@ -253,6 +253,44 @@ public sealed class LocalProfileWithdrawalTests : IDisposable
     // ------------------------------------------------------------------ failure paths
 
     [Fact]
+    public void DisprovedProfileIsRetiredEvenWhenItsLastRunStillNeedsTheStopWrite()
+    {
+        _bed.WriteLocalProfile(CalibrationTrafficCases.Announcement);
+        var pipeline = _bed.Pipeline(Services());
+        pipeline.Refresh(Bed.Game());
+        var session = _bed.Start(pipeline);
+        // The second sighting opens the match. The third distinct roulette disproves the
+        // declaration before the non-mentor pop could cancel that match itself.
+        Bed.Feed(pipeline, session, new[] { Bed.Announced(2, 50_000), Bed.Announced(9, 50_010) });
+        var recorded = Assert.Single(_bed.RunsOf(session));
+        Assert.Equal(RunState.MentorMatched, pipeline.RunState);
+        var disproved = Bed.Announced(3, 50_020);
+        _bed.Db.Clock.UtcNow = disproved.ObservedAtUtc;
+        using var command = _bed.Db.Database.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_stop BEFORE INSERT ON run_events
+            WHEN NEW.event_type = 'CAPTURE_STOPPED' BEGIN SELECT RAISE(ABORT, 'stop refused'); END;
+            """;
+        command.ExecuteNonQuery();
+        Assert.Throws<InvalidOperationException>(() => Bed.Feed(pipeline, session, new[] { disproved }));
+        Assert.True(File.Exists(_bed.LocalProfilePath + LocalProfileFiles.RetiredSuffix));
+        Assert.NotEqual(ProfileStatus.Verified, pipeline.Current.Status);
+        Assert.True(pipeline.IsTrackingRun(recorded.RunId));
+        Assert.Null(new RunRepository(_bed.Db.Database).Get(recorded.RunId)!.EndedAtUtc);
+
+        command.CommandText = "DROP TRIGGER reject_stop";
+        command.ExecuteNonQuery();
+        _bed.Db.Clock.UtcNow = disproved.ObservedAtUtc.AddMinutes(1);
+        pipeline.OnCaptureStopped(session, CaptureEndReason.Error);
+        var ended = Assert.Single(_bed.RunsOf(session));
+        Assert.Equal(RunResult.CancelledBeforeEntry, ended.Result);
+        Assert.Equal(disproved.ObservedAtUtc, ended.EndedAtUtc);
+        Assert.True(ended.PendingReview);
+        Assert.Single(new RunEventRepository(_bed.Db.Database).ListForRun(ended.RunId),
+            e => e.EventType == "CAPTURE_STOPPED");
+    }
+
+    [Fact]
     public void TheWithdrawalSurvivesARetirementAndAReloadThatThrow()
     {
         _bed.WriteLocalProfile(CalibrationTrafficCases.Announcement);

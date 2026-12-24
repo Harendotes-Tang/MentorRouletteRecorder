@@ -68,7 +68,8 @@ MotionDialog {
                 dialog.close()
         }
         function onCharacterProfilesChanged() {
-            if (dialog.targetProfile > 0 && Runtime.app.characterProfile(dialog.targetProfile).profile_id === undefined) {
+            if (dialog.targetProfile > 0 && (Runtime.app.characterProfilesStale
+                    || Runtime.app.characterProfile(dialog.targetProfile).profile_id === undefined)) {
                 dialog.targetProfile = 0
                 dialog.resetPreview()
             }
@@ -107,7 +108,7 @@ MotionDialog {
             selection: dialog.targetProfile
             includeAll: true
             allLabel: qsTr("请选择目标角色")
-            enabled: dialog.destination !== "" && !dialog.busy
+            enabled: dialog.destination !== "" && !dialog.busy && !Runtime.app.characterProfilesStale
             Accessible.name: qsTr("目标角色")
             onProfilePicked: function(profileId) {
                 dialog.targetProfile = profileId
@@ -219,7 +220,7 @@ MotionDialog {
                 busy: Runtime.app.historyRegionMigrationLoading
                 // A preview cleared while it was running still runs to the end in the
                 // Collector, which refuses another one until then.
-                enabled: Runtime.app.historyMigrationReady && !dialog.busy
+                enabled: Runtime.app.historyMigrationReady && !Runtime.app.characterProfilesStale && !dialog.busy
                          && !Runtime.app.historySupersededRegionPreviewPending
                          && dialog.destination !== "" && dialog.targetProfile > 0
                 onClicked: {
@@ -233,7 +234,7 @@ MotionDialog {
                 busy: Runtime.app.historyBatchRunning
                 variant: "primary"
                 visible: dialog.previewReady
-                enabled: Runtime.app.historyMigrationReady && !dialog.busy
+                enabled: Runtime.app.historyMigrationReady && !Runtime.app.characterProfilesStale && !dialog.busy
                          && dialog.overlapValid && reasonField.text.trim().length > 0
                 onClicked: {
                     dialog.submitted = true

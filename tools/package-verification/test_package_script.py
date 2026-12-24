@@ -370,19 +370,19 @@ catch {{ $refusal = $_.Exception.Message }}
         child = (
             "param([string]$Configuration, [switch]$Distribution, [switch]$NoRestore, [ref]$Result)\n"
             "$entry = [ordered]@{ script = (Split-Path -Leaf $PSCommandPath); "
-            "directory = $env:MR_BUILD_DIR; distribution = [bool]$Distribution }\n"
+            "directory = $env:MR_BUILD_DIR; distribution = [bool]$Distribution; noRestore = [bool]$NoRestore }\n"
             f"Add-Content -LiteralPath {ps_literal(record)} -Value (ConvertTo-Json $entry -Compress) "
             "-Encoding utf8\n"
             "exit 0\n")
         for name in ("verify.ps1", "build.ps1"):
             (self.directory / name).write_text(child, encoding="utf-8-sig")
-        for caller in (None, "caller build"):
-            with self.subTest(caller=caller):
+        for caller, skip in ((None, False), ("caller build", False), (None, True)):
+            with self.subTest(caller=caller, skip_verify=skip):
                 record.unlink(missing_ok=True)
                 value = "$null" if caller is None else ps_literal(caller)
                 outcome = self.run_package_statements(f"""
 function Write-Head([string]$Text) {{ }}
-$SkipVerify = $false
+$SkipVerify = ${'true' if skip else 'false'}
 $Configuration = 'Release'
 $VerifyScript = {ps_literal(self.directory / "verify.ps1")}
 $BuildScript = {ps_literal(self.directory / "build.ps1")}
@@ -394,12 +394,14 @@ $steps = @($statements | Where-Object {{
     $_.Body.Extent.Text.Contains('$VerifyScript') -and $_.Body.Extent.Text.Contains('$BuildScript')
 }})
 if ($steps.Count -ne 1) {{ throw 'The verify and build steps were not found in one try block' }}
-. ([scriptblock]::Create((Get-StatementRange '^\\$callerBuildDir\\s*=' '^Assert-File \\$DesktopExe\\b')))
+. ([scriptblock]::Create((Get-StatementRange '^\\$callerBuildDir\\s*=' '^Assert-File \\$DesktopExe\\b'))) 6>$null
 [ordered]@{{ after = [Environment]::GetEnvironmentVariable('MR_BUILD_DIR') }} | ConvertTo-Json -Compress
 """)
                 children = [json.loads(line) for line in
                             record.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
-                self.assertEqual(["verify.ps1", "build.ps1"], [c["script"] for c in children])
+                expected = ["build.ps1"] if skip else ["verify.ps1", "build.ps1"]
+                self.assertEqual(expected, [c["script"] for c in children])
+                self.assertEqual(not skip, children[-1]["noRestore"])
                 for entry in children:
                     self.assertEqual(self.directory / "package build", Path(entry["directory"]))
                     self.assertTrue(entry["distribution"])

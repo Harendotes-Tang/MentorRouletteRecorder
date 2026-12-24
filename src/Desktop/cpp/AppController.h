@@ -221,6 +221,7 @@ class AppController final : public QObject, public CaptureValidationController::
     /// 角色档案: $defs/DashboardStats.profiles as the Collector last sent them - every
     /// profile of every region with its own progress, the wire maps unchanged.
     Q_PROPERTY(QVariantList characterProfiles READ characterProfiles NOTIFY characterProfilesChanged)
+    Q_PROPERTY(bool characterProfilesStale READ characterProfilesStale NOTIFY characterProfilesChanged)
     /// 0: goalCount / baselineCount / updateAchievementBaseline address the current profile
     /// of baselineRegion (the behaviour before profiles). Otherwise the profile they read
     /// and write (profile_id). Back to 0 when baselineRegion changes or the profile goes.
@@ -498,6 +499,7 @@ public:
     Q_INVOKABLE QVariantMap achievementForRegion(const QString &region) const
     { return m_statistics->achievementForRegion(region); }
     QVariantList characterProfiles() const { return m_statistics->characterProfiles(); }
+    bool characterProfilesStale() const { return m_statistics->characterProfilesStale(); }
     /// The profiles of \a region, oldest first.
     Q_INVOKABLE QVariantList characterProfilesForRegion(const QString &region) const
     { return m_statistics->characterProfilesForRegion(region); }
@@ -523,7 +525,7 @@ public:
     /// named, until that offer is put off (dismissCharacterRegistration).
     Q_INVOKABLE QVariantList pendingCharacterIdentities(const QString &region) const;
     /// 以后再说: stops offering to name the upgraded profile of this already bound identity.
-    /// Remembered on this machine; the profile can still be named in 设置 › 成就.
+    /// Remembered for this database on this machine. The profile can still be named in 设置 › 成就.
     Q_INVOKABLE void dismissCharacterRegistration(int identityId);
     /// How many identities of \a region ("" = every region) are IGNORED.
     Q_INVOKABLE int ignoredCharacterIdentityCount(const QString &region) const
@@ -629,9 +631,9 @@ public:
     QString historyRegionMigrationFeedback() const { return m_history->regionMigrationFeedback(); }
     Q_INVOKABLE void clearHistoryRegionMigrationPreview() { m_history->clearRegionMigrationPreview(); }
     Q_INVOKABLE void previewHistoryRegionMigration(const QString &region, int profileId)
-    { if (historyMigrationReady()) m_history->previewRegionMigration(region, profileId); }
+    { if (historyMigrationReady() && !characterProfilesStale()) m_history->previewRegionMigration(region, profileId); }
     Q_INVOKABLE void movePreviewedHistoryRuns(int overlap, const QString &reason)
-    { if (historyMigrationReady()) m_history->movePreviewedRuns(overlap, reason); }
+    { if (historyMigrationReady() && !characterProfilesStale()) m_history->movePreviewedRuns(overlap, reason); }
     bool historyFilterConfirmationPending() const { return m_history->filterConfirmationPending(); }
     int historyRetentionDays() const { return m_history->retentionDays(); }
     bool historyRetentionLoaded() const { return m_history->retentionLoaded(); }
@@ -1134,11 +1136,9 @@ private:
     /// every region, not the interface language's guess (review 2026-11-20 I1-1).
     bool m_recordedRegionsReadFailed = false;
     quint64 m_recordedRegionsProbe = 0;
-    /// Identity ids whose naming offer was put off; read from the settings once, kept here so
-    /// the answer also holds for a session that has no settings file.
-    mutable QStringList m_dismissedRegistrations;
-    mutable bool m_dismissedRegistrationsRead = false;
-    const QStringList &dismissedRegistrations() const;
+    /// Identity ids belong to a single database. Sessions without settings keep the list in memory.
+    QStringList m_dismissedRegistrations;
+    QString dismissedRegistrationsKey() const;
     /// Optional borrowed process authority, supplied only by composition.
     QPointer<CollectorProcess> m_collector;
     /// Owns daily attempts and duty deferral; the facade supplies current values only.

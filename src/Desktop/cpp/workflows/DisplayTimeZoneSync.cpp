@@ -24,6 +24,7 @@ namespace mr {
 DisplayTimeZoneSync::DisplayTimeZoneSync(IBackend *backend, QObject *parent)
     : QObject(parent), m_backend(backend), m_sendingDisabled(g_sendingDisabledInThisProcess)
     , m_systemZoneId([] { return QTimeZone::systemTimeZoneId(); })
+    , m_observedSystemZone(m_systemZoneId())
 {
     if (!m_backend)
         return;
@@ -42,6 +43,7 @@ DisplayTimeZoneSync::DisplayTimeZoneSync(IBackend *backend, QObject *parent)
     });
     if (DisplayTimeZone *zone = DisplayTimeZone::notifier()) {
         connect(zone, &DisplayTimeZone::changed, this, [this] {
+            m_observedSystemZone = m_systemZoneId();
             m_changeUnacknowledged = true;
             if (m_backend && m_backend->isConnected())
                 send(true);
@@ -59,18 +61,16 @@ void DisplayTimeZoneSync::onConnectionChanged()
     ++m_generation;
     m_acknowledged = false;
     m_acknowledgedZone.clear();
-    if (m_backend && m_backend->isConnected())
+    if (m_backend && m_backend->isConnected() && !checkSystemZone())
         send(m_changeUnacknowledged);
 }
 
-void DisplayTimeZoneSync::checkSystemZone()
+bool DisplayTimeZoneSync::checkSystemZone()
 {
-    if (!DisplayTimeZone::followsSystem() || !m_backend || !m_backend->isConnected())
-        return;
-    if (m_systemZoneId() == m_systemZoneSent)
-        return;
-    m_changeUnacknowledged = true;
-    send(true);
+    if (!DisplayTimeZone::followsSystem() || m_systemZoneId() == m_observedSystemZone)
+        return false;
+    DisplayTimeZone::refreshSystemZone();
+    return true;
 }
 
 void DisplayTimeZoneSync::disableSending()
@@ -89,7 +89,6 @@ void DisplayTimeZoneSync::send(bool afterChange, int attempt)
     if (m_sendingDisabled || !m_backend)
         return;
     const quint64 generation = ++m_generation;
-    m_systemZoneSent = m_systemZoneId();
     BackendReply *reply = m_backend->setDisplayTimeZone(DisplayTimeZone::id());
     const QPointer<BackendReply> guard(reply);
     reply->whenDone(this, [this, guard, generation, afterChange, attempt](bool ok, const QVariantMap &,

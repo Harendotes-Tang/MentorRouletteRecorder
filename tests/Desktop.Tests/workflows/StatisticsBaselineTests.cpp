@@ -157,6 +157,31 @@ private Q_SLOTS:
         QCOMPARE(toasts, QStringList{QString::fromUtf8("起始次数已设为 120 · 目标 1800 · 已保存")});
     }
 
+    void aReadStartedDuringTheSaveCannotReenableAnOldBaseline()
+    {
+        ControlledBackend backend;
+        mr::StatisticsController statistics(&backend);
+        const QString read = QStringLiteral("GetDashboardStats");
+        const QString update = QStringLiteral("UpdateAchievementBaseline");
+        statistics.refreshDashboard();
+        backend.last(read).reply->succeed(achievement(2000, 10, 12));
+        statistics.updateAchievementBaseline(2000, 100, QStringLiteral("settings"));
+        statistics.refreshDashboard();
+        const auto oldRead = backend.last(read).reply;
+        backend.last(update).reply->succeed(baselineSaved(2000, 100));
+        const auto reread = backend.last(read).reply;
+        QVERIFY(reread && reread != oldRead);
+        QVERIFY(!statistics.achievementSettingsLoaded());
+        oldRead->succeed(achievement(2000, 10, 12));
+        QVERIFY(!statistics.achievementSettingsLoaded());
+        reread->fail(QStringLiteral("ERR_INTERNAL"), QStringLiteral("busy"));
+        statistics.updateAchievementBaseline(3000, 10, QStringLiteral("guide"));
+        QCOMPARE(backend.count(update), 1);
+        backend.last(read).reply->succeed(achievement(2000, 100, 102));
+        QVERIFY(statistics.achievementSettingsLoaded());
+        QCOMPARE(statistics.baselineCount(), 100);
+    }
+
     // CS7-D3：第一份统计读回之前，目标与基数只是默认值；这时的保存会把基数写成 0。
     // 读回之前不发送；连接断开后，在新连接里重新读回之前同样不发送，断开前发出、断开
     // 之后才回来的读取不算数。

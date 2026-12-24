@@ -160,6 +160,14 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
     /// <summary>State machine the processor drives.</summary>
     public MentorRunStateMachine Machine => _machine;
 
+    /// <summary>Offline replay supplies stable ids for state-machine refusals. Live errors remain independent.</summary>
+    internal Func<string>? NextReplayErrorId { get; init; }
+
+    /// <summary>A purged first run still identifies a prior replay that may have left later runs.</summary>
+    internal bool HasRunHistory(string runId, SqliteTransaction transaction) =>
+        _purgedRuns.IsPurgedRun(runId, transaction: transaction) ||
+        _runs.GetInternal(runId, transaction) is not null;
+
     /// <summary>Run rows inserted.</summary>
     public int RunsCreated => _newRunIds.Count;
 
@@ -452,6 +460,11 @@ public sealed class SemanticEventProcessor : ISemanticEventSink, ICaptureLifecyc
         {
             case CreateRunCommand create:
                 CreateRun(create, semanticEvent, transaction);
+                break;
+
+            case RecordParserErrorCommand refusal when NextReplayErrorId is { } nextId:
+                _parserErrors.RecordReplay(
+                    refusal.Kind, refusal.Detail, _options.CaptureSessionId, transaction, nextId());
                 break;
 
             case RecordParserErrorCommand parserError:

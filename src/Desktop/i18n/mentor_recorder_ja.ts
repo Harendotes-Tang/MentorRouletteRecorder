@@ -4,8 +4,8 @@
 <context>
     <name>BaselineDialog</name>
     <message>
-        <source>软件中已有 %1 次通关计入进度，总进度为：%2 + %1 = %3。如果按游戏内成就面板的总次数填写起始次数，请先减去这 %1 次，避免重复计算。</source>
-        <translation>アプリにはすでに進捗に加算されたクリアが %1 回あり、総進捗は %2 + %1 = %3 です。ゲーム内のアチーブメント画面の合計回数を記録開始前の回数として入力する場合は、二重に数えないよう、先にこの %1 回を差し引いてください。</translation>
+        <source>当前进度为 %2 + %1 = %3。按游戏内成就总数填写时，请先减去已计入的 %1 次，避免重复计算。</source>
+        <translation>現在の進捗は %2 + %1 = %3 です。ゲーム内の達成回数を使う場合は、二重に数えないよう集計済みの %1 回を先に差し引いてください。</translation>
     </message>
     <message>
         <source>起始次数</source>
@@ -20,8 +20,16 @@
         <translation>記録を始める前に、メンタールーレットを何回達成していますか？</translation>
     </message>
     <message>
-        <source>起始次数是开始用本软件记录前，已经完成的导随次数。目标是 %1 次。总进度 = 起始次数 + 软件中计入进度的通关次数。导入旧记录时，若确认它们已包含在起始次数中，软件会相应扣减，避免重复计数。已有数据可保留或调整。</source>
-        <translation>記録開始前の回数とは、このアプリで記録を始める前に達成していたメンタールーレットの回数です。目標は %1 回です。総進捗 = 記録開始前の回数 + アプリ内で進捗に加算されたクリア回数。古い記録をインポートするとき、それらが記録開始前の回数に含まれていると確認した場合は、二重に数えないようアプリがその分を差し引きます。既存のデータはそのまま残すことも、調整することもできます。</translation>
+        <source>按区服填写使用本软件前已完成的导随次数。已有数据可保留或调整。</source>
+        <translation>リージョンを選び、このアプリを使う前に達成したメンタールーレットの回数を入力してください。保存済みの値はそのまま使うことも、変更することもできます。</translation>
+    </message>
+    <message>
+        <source>总进度 = 起始次数 + 软件中计入进度的通关次数</source>
+        <translation>総進捗 = 記録開始前の回数 + アプリで集計したクリア回数</translation>
+    </message>
+    <message>
+        <source>旧记录若已计入起始次数，导入时确认后会自动扣减。</source>
+        <translation>記録開始前の回数に含まれる古い記録は、インポート時に確認すると自動で差し引かれます。</translation>
     </message>
     <message>
         <source>目标</source>
@@ -1957,6 +1965,38 @@
 </context>
 <context>
     <name>CapturePage</name>
+    <message>
+        <source>判断能否自动记录</source>
+        <translation>自動記録の可否を確認</translation>
+    </message>
+    <message>
+        <source>逐项排查捕获环境</source>
+        <translation>キャプチャ環境を点検</translation>
+    </message>
+    <message>
+        <source>查看数据读取情况</source>
+        <translation>データの受信状況を確認</translation>
+    </message>
+    <message>
+        <source>导出诊断报告</source>
+        <translation>診断レポートを出力</translation>
+    </message>
+    <message>
+        <source>先看自动记录状态和下方提示。遇到异常时，按提示检查游戏、Npcap 或网络连接。</source>
+        <translation>自動記録の状態を確認し、案内に沿ってゲーム、Npcap、ネットワーク接続をチェックします。</translation>
+    </message>
+    <message>
+        <source>从左到右检查游戏进程、Npcap、网卡和版本支持，先处理提示异常的环节。</source>
+        <translation>ゲームのプロセス、Npcap、アダプター、バージョン対応を左から確認し、最初の警告から対処します。</translation>
+    </message>
+    <message>
+        <source>这里显示数据读取情况。即使有读取计数，也要看上方状态才能判断能否自动记录。</source>
+        <translation>ここではデータの読み取り状況を確認できます。件数が増えていても、自動記録の可否は上部の状態で確認してください。</translation>
+    </message>
+    <message>
+        <source>仍然无法记录时，可以导出诊断报告。报告保存在本机，由你决定是否提供给维护者。</source>
+        <translation>記録できない場合は診断レポートを書き出せます。端末に保存した後、開発者に渡すかどうかを選べます。</translation>
+    </message>
     <message>
         <source>捕获诊断</source>
         <translation>キャプチャ診断</translation>
@@ -5670,6 +5710,46 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>DashboardPage</name>
+    <message>
+        <source>检查自动记录状态</source>
+        <translation>自動記録の状態を確認</translation>
+    </message>
+    <message>
+        <source>选择统计区服</source>
+        <translation>集計するリージョンを選択</translation>
+    </message>
+    <message>
+        <source>补录遗漏的场次</source>
+        <translation>記録漏れを手動で追加</translation>
+    </message>
+    <message>
+        <source>核对成就进度</source>
+        <translation>達成状況を確認</translation>
+    </message>
+    <message>
+        <source>查看整体表现</source>
+        <translation>全体の成績を確認</translation>
+    </message>
+    <message>
+        <source>出发前先看左下角。确认游戏运行、Npcap 就绪，再看捕获状态。无法自动记录时，打开「捕获诊断」查看原因。</source>
+        <translation>申請前にゲーム、Npcap、キャプチャーの状態を確認しましょう。自動記録ができない場合はキャプチャ診断を開きます。</translation>
+    </message>
+    <message>
+        <source>先选区服。选「全部区服」可以合并查看统计，各区服的成就进度仍分开显示。</source>
+        <translation>リージョンを選びます。全リージョンの統計をまとめても、アチーブメントの進捗は別々に表示されます。</translation>
+    </message>
+    <message>
+        <source>漏记了一场？用「新增记录」补上副本、职业、结果和时间。保存前先到历史记录确认，避免重复。</source>
+        <translation>記録漏れがあれば、履歴で重複がないことを確認してから、ここでコンテンツ、ジョブ、結果と日時を入力します。</translation>
+    </message>
+    <message>
+        <source>成就进度包含起始次数和之后计入的通关次数。修改起始次数时，别把已记录的通关再算一次。</source>
+        <translation>進捗には開始時の回数と記録済みの対象クリア数が含まれます。開始時の回数を修正するときは、二重に数えないようにしましょう。</translation>
+    </message>
+    <message>
+        <source>对照尝试次数、完成次数和通关率看整体表现。想查某一场的结果，打开「历史记录」。</source>
+        <translation>挑戦回数、クリア回数とクリア率を比較できます。個別の結果は履歴で確認します。</translation>
+    </message>
     <message numerus="yes">
         <source>%Ln 条</source>
         <translation>
@@ -6125,6 +6205,30 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>DungeonsPage</name>
+    <message>
+        <source>查看副本概况</source>
+        <translation>コンテンツの集計を確認</translation>
+    </message>
+    <message>
+        <source>调整排行显示数量</source>
+        <translation>ランキングの表示件数を変更</translation>
+    </message>
+    <message>
+        <source>自定义通关占比图</source>
+        <translation>クリア割合グラフを調整</translation>
+    </message>
+    <message>
+        <source>选好统计区服，先看页首的副本数、尝试次数和通关次数。</source>
+        <translation>リージョンを選び、上部でコンテンツ数、挑戦回数、クリア回数を確認します。</translation>
+    </message>
+    <message>
+        <source>前 10、前 20 和全部只改变下方列表的显示数量。占比图仍按所选分类的通关次数计算。</source>
+        <translation>上位 10 件、20 件、すべての切り替えは一覧だけに反映されます。グラフは選択した分類のクリア回数に基づきます。</translation>
+    </message>
+    <message>
+        <source>选择显示哪些占比图和分类，调整会自动保存。需要核对某个副本时，点击下方列表中的副本查看历史。</source>
+        <translation>表示するグラフや分類を選ぶと自動で保存されます。下の一覧でコンテンツを押すと、その履歴を確認できます。</translation>
+    </message>
     <message>
         <source>自定义显示</source>
         <translation>表示をカスタマイズ</translation>
@@ -10106,6 +10210,38 @@ SHA256：%3</translation>
 <context>
     <name>HistoryPage</name>
     <message>
+        <source>搜索历史记录</source>
+        <translation>過去の記録を検索</translation>
+    </message>
+    <message>
+        <source>组合筛选条件</source>
+        <translation>絞り込み条件を組み合わせる</translation>
+    </message>
+    <message>
+        <source>整理列表，查看详情</source>
+        <translation>並べ替えと詳細の確認</translation>
+    </message>
+    <message>
+        <source>导入与导出记录</source>
+        <translation>記録のインポートとエクスポート</translation>
+    </message>
+    <message>
+        <source>输入副本、职业或备注里的关键词查找记录。再用右侧的日期和区服缩小范围。</source>
+        <translation>コンテンツ名、ジョブ名、メモのキーワードで検索します。右側の日付とリージョンで絞り込めます。</translation>
+    </message>
+    <message>
+        <source>组合类型、职业和结果等条件。找不到预期记录时，先检查筛选条件。</source>
+        <translation>種類、ジョブ、結果などを組み合わせて絞り込めます。記録が見つからない場合は条件を確認してください。</translation>
+    </message>
+    <message>
+        <source>点击可排序的列标题更改顺序，拖动列边界调整宽度。打开一条记录可以查看详情、补写心得。</source>
+        <translation>並べ替え可能な列名を押して順序を変更し、列の境界をドラッグして幅を調整します。記録を開くと詳細の確認や感想の追記ができます。</translation>
+    </message>
+    <message>
+        <source>在这里导入已有记录，或导出 CSV、JSON。只想导出几场时，先勾选记录，再核对按钮上的数量。</source>
+        <translation>ここで記録を取り込んだり、CSV や JSON に書き出したりできます。一部だけ書き出す場合は、記録を選択してボタンの件数を確認します。</translation>
+    </message>
+    <message>
         <source>取消读取</source>
         <translation>読み込みを中止</translation>
     </message>
@@ -11459,6 +11595,30 @@ SHA256：%3</translation>
 <context>
     <name>JobsPage</name>
     <message>
+        <source>确认统计范围</source>
+        <translation>集計範囲を確認</translation>
+    </message>
+    <message>
+        <source>查看职能分布</source>
+        <translation>ロール別の割合を確認</translation>
+    </message>
+    <message>
+        <source>对比职业表现</source>
+        <translation>ジョブ別の成績を比較</translation>
+    </message>
+    <message>
+        <source>先确定要比较的区服。若页首提示有未知职业，核对次数时也要留意这些记录。</source>
+        <translation>比較するリージョンを選びます。上部に不明なジョブが表示されたら、合計を確認するときにその記録も考慮してください。</translation>
+    </message>
+    <message>
+        <source>职能占比按导随次数统计。点击有数据的职能，可以查看对应的历史记录。</source>
+        <translation>ロールの割合は参加回数に基づきます。データのあるロールを押すと、該当する履歴が開きます。</translation>
+    </message>
+    <message>
+        <source>逐行对比职业的次数、中途加入、完成率和平均耗时。点击职业行可回看具体场次。</source>
+        <translation>ジョブ別の回数、途中参加、完了率、平均時間を比較できます。行を押すと該当する記録が開きます。</translation>
+    </message>
+    <message>
         <source>职业统计</source>
         <translation>ジョブ統計</translation>
     </message>
@@ -11517,6 +11677,34 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>Main</name>
+    <message>
+        <source>检查捕获状态，补录场次，查看成就进度</source>
+        <translation>キャプチャの確認、手動記録、達成状況</translation>
+    </message>
+    <message>
+        <source>筛选场次、查看详情和导出记录</source>
+        <translation>記録の絞り込み、詳細表示、エクスポート</translation>
+    </message>
+    <message>
+        <source>查找心得，生成分享图片</source>
+        <translation>感想の検索と共有用画像の作成</translation>
+    </message>
+    <message>
+        <source>查看副本排行，调整通关占比图</source>
+        <translation>ランキングの確認とクリア割合グラフの調整</translation>
+    </message>
+    <message>
+        <source>查看职能分布，对比各职业完成率</source>
+        <translation>ロール別の割合とジョブ別の完遂率を比較</translation>
+    </message>
+    <message>
+        <source>排查自动记录问题，导出诊断报告</source>
+        <translation>自動記録の問題を調べて診断レポートを出力</translation>
+    </message>
+    <message>
+        <source>调整界面、语音播报和成就目标</source>
+        <translation>外観、音声通知、アチーブメント目標の設定</translation>
+    </message>
     <message>
         <source>切换到 GitCode 下载？</source>
         <translation>GitCode に切り替えてダウンロードしますか？</translation>
@@ -12939,6 +13127,34 @@ SHA256：%3</translation>
 <context>
     <name>ReflectionsPage</name>
     <message>
+        <source>查找心得</source>
+        <translation>感想を検索</translation>
+    </message>
+    <message>
+        <source>筛选心得</source>
+        <translation>感想を絞り込む</translation>
+    </message>
+    <message>
+        <source>切换时间顺序</source>
+        <translation>日付順を切り替える</translation>
+    </message>
+    <message>
+        <source>搜索心得正文、副本、职业或备注。刚写下的关键词也能帮你找回那一场。</source>
+        <translation>感想の本文、コンテンツ名、ジョブ名、メモを検索できます。覚えている一言から記録を探せます。</translation>
+    </message>
+    <message>
+        <source>选取日期范围，再按职业或副本类型筛选。更改筛选前请先确认是否要保留当前选择。</source>
+        <translation>期間を指定し、ジョブや種類で絞り込みます。条件を変更すると選択が解除される場合があります。</translation>
+    </message>
+    <message>
+        <source>在最新和最早的心得之间切换排序，方便从头回顾或查看最近的记录。</source>
+        <translation>新しい順と古い順を切り替えて、最近の感想や最初の記録を振り返れます。</translation>
+    </message>
+    <message>
+        <source>勾选想分享的心得，再生成分享图片。左侧的全选框只选择当前页。</source>
+        <translation>感想を選んで共有用の画像を作成します。左のチェックボックスで選択できるのは現在のページだけです。</translation>
+    </message>
+    <message>
         <source>心得日期范围</source>
         <translation>感想の日付範囲</translation>
     </message>
@@ -13919,6 +14135,10 @@ SHA256：%3</translation>
 <context>
     <name>SettingsAboutTab</name>
     <message>
+        <source>界面引导</source>
+        <translation>画面ガイド</translation>
+    </message>
+    <message>
         <source>导随记录器</source>
         <translation>メンターレコーダー</translation>
     </message>
@@ -14514,6 +14734,46 @@ SHA256：%3</translation>
 </context>
 <context>
     <name>SettingsPage</name>
+    <message>
+        <source>调整外观与启动选项</source>
+        <translation>外観と起動の設定</translation>
+    </message>
+    <message>
+        <source>设置语音播报</source>
+        <translation>音声通知を設定</translation>
+    </message>
+    <message>
+        <source>核对成就目标</source>
+        <translation>アチーブメント目標を確認</translation>
+    </message>
+    <message>
+        <source>管理记录与备份</source>
+        <translation>記録とバックアップの管理</translation>
+    </message>
+    <message>
+        <source>查看版本与界面引导</source>
+        <translation>バージョンと操作ガイド</translation>
+    </message>
+    <message>
+        <source>在「通用」切换界面语言和外观，调整启动行为和记录设置。</source>
+        <translation>一般では表示言語、外観、起動時の動作と記録方法を変更できます。</translation>
+    </message>
+    <message>
+        <source>在「播报」选择语音、调整播报内容和模板。</source>
+        <translation>読み上げでは音声を選び、内容やテンプレートを調整できます。</translation>
+    </message>
+    <message>
+        <source>在「成就」核对区服、目标和起始次数。重新填写起始次数前，先查看已记录的进度。</source>
+        <translation>アチーブメントでリージョン、目標、開始時の回数を確認できます。修正前に記録済みの進捗を確認しましょう。</translation>
+    </message>
+    <message>
+        <source>在「数据」管理记录和备份。迁移或批量整理记录前，建议先备份。</source>
+        <translation>データでは記録とバックアップを管理できます。移行や一括変更の前にバックアップをおすすめします。</translation>
+    </message>
+    <message>
+        <source>在「关于」查看软件说明和更新信息。想再看某个页面的用法，随时从这里打开界面引导。</source>
+        <translation>このアプリについてでは説明や更新情報を確認できます。各ページのガイドもここから何度でも開けます。</translation>
+    </message>
     <message>
         <source>通用</source>
         <translation>一般</translation>
@@ -18588,6 +18848,41 @@ SHA256：%3</translation>
     <message>
         <source>采证操作失败：</source>
         <translation>採取の操作に失敗しました：</translation>
+    </message>
+</context>
+<context>
+    <name>PageTour</name>
+    <message>
+        <source>界面引导</source>
+        <translation>画面ガイド</translation>
+    </message>
+    <message>
+        <source>选择一个页面，了解常用操作。</source>
+        <translation>使い方を知りたいページを選択してください。</translation>
+    </message>
+    <message>
+        <source>选择页面</source>
+        <translation>ページ選択</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>閉じる</translation>
+    </message>
+    <message>
+        <source>跳过</source>
+        <translation>スキップ</translation>
+    </message>
+    <message>
+        <source>上一步</source>
+        <translation>戻る</translation>
+    </message>
+    <message>
+        <source>完成</source>
+        <translation>完了</translation>
+    </message>
+    <message>
+        <source>下一步</source>
+        <translation>次へ</translation>
     </message>
 </context>
 </TS>

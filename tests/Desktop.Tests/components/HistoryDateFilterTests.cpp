@@ -127,6 +127,44 @@ private Q_SLOTS:
         QCOMPARE(applied.count(), 1); // No periodic query when the day did not change.
     }
 
+    void restoredPresetKeepsItsOwnRollover_data()
+    {
+        QTest::addColumn<QString>("day");
+        QTest::addColumn<QString>("key");
+        QTest::newRow("month-today") << QStringLiteral("2026-10-01") << QStringLiteral("month");
+        QTest::newRow("month-last7") << QStringLiteral("2026-10-07") << QStringLiteral("month");
+        QTest::newRow("month-last30") << QStringLiteral("2026-10-30") << QStringLiteral("month");
+        QTest::newRow("custom-today") << QStringLiteral("2026-10-01") << QStringLiteral("custom");
+    }
+
+    void restoredPresetKeepsItsOwnRollover()
+    {
+        QFETCH(QString, day);
+        QFETCH(QString, key);
+        Scene scene;
+        QVERIFY2(scene.create(), qPrintable(scene.errors));
+        scene.root->setProperty("today", day);
+        auto *filter = scene.filter();
+        QVERIFY(scene.choose(QStringLiteral("month")));
+        QVERIFY(scene.choose(key));
+        QVERIFY(QMetaObject::invokeMethod(filter, "rememberPreset"));
+        filter->setProperty("holdRelativeRange", true);
+        QVERIFY(scene.choose(QStringLiteral("all")));
+        const QString first = QStringLiteral("2026-10-01");
+        QVERIFY(QMetaObject::invokeMethod(filter, "syncAppliedRange",
+                                          Q_ARG(QVariant, first), Q_ARG(QVariant, day)));
+        QCOMPARE(filter->property("preset").toString(), key);
+
+        const QString tomorrow = QDate::fromString(day, Qt::ISODate).addDays(1).toString(Qt::ISODate);
+        scene.root->setProperty("today", tomorrow);
+        QVERIFY(scene.refresh());
+        QCOMPARE(filter->property("endText").toString(), day);
+        filter->setProperty("holdRelativeRange", false);
+        QTRY_COMPARE(filter->property("preset").toString(), key);
+        QCOMPARE(filter->property("startText").toString(), first);
+        QCOMPARE(filter->property("endText").toString(), key == QStringLiteral("custom") ? day : tomorrow);
+    }
+
     void customAndAllRangesDoNotRollOver()
     {
         Scene scene;

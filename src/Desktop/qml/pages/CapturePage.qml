@@ -30,6 +30,25 @@ import MentorRecorder 1.0
 Item {
     id: page
 
+    function tourSteps() {
+        page.observationGuideExpanded = false
+        return [
+            { target: hero.tourHeadline,
+              title: qsTr("判断能否自动记录"),
+              text: qsTr("先看自动记录状态和下方提示。遇到异常时，按提示检查游戏、Npcap 或网络连接。") },
+            { target: hero.tourChain,
+              title: qsTr("逐项排查捕获环境"),
+              text: qsTr("从左到右检查游戏进程、Npcap、网卡和版本支持，先处理提示异常的环节。") },
+            { target: parsePanel.tourHeader,
+              title: qsTr("查看数据读取情况"),
+              text: qsTr("这里显示数据读取情况。即使有读取计数，也要看上方状态才能判断能否自动记录。") },
+            { target: toolsPanel.tourExport,
+              title: qsTr("导出诊断报告"),
+              text: qsTr("仍然无法记录时，可以导出诊断报告。报告保存在本机，由你决定是否提供给维护者。") }
+        ]
+    }
+
+
     // 校准对话框与其它模态一样挂在 Main.qml 的 Overlay 上，故此处仅发出信号。
     signal openCalibrationRequested()
     signal openRegionSettingsRequested()
@@ -177,6 +196,7 @@ Item {
                 readonly property int available: contentColumn.width - lowerRow.columnSpacing
 
                 CaptureParsePanel {
+                    id: parsePanel
                     parent: notices.calibrationLocalColumn || lowerRow
                     Layout.fillWidth: true
                     Layout.preferredWidth: lowerRow.columns === 2 ? Math.round(lowerRow.available * 2 / 3)
@@ -185,6 +205,7 @@ Item {
                 }
 
                 CaptureToolsPanel {
+                    id: toolsPanel
                     parent: notices.calibrationSideColumn || lowerRow
                     evidenceSession: evidencePage.session
                     // The hero already says the unread-connections warning; one place for it.

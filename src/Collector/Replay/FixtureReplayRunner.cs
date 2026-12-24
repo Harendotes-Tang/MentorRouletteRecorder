@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.StateMachine;
 using MentorRecorder.Collector.Domain.Statistics;
@@ -35,7 +36,49 @@ public sealed record ReplayTransition(
     RunState ToState,
     bool Accepted,
     bool Duplicate,
-    string? RunId);
+    string? RunId)
+{
+    internal static ReplayTransition From(ProcessedEvent processed) => new(
+        processed.EventType, processed.FromState, processed.ToState,
+        processed.Accepted, processed.Duplicate, processed.RunId);
+}
+
+/// <summary>
+/// Both replay formats share the same run id space. Bind it to the verified input in
+/// the transaction that creates the session, even if the fixture produces no runs.
+/// </summary>
+internal sealed class ReplayInput(string fixtureId, string fixtureSha256, string profileDigest)
+{
+    private int _runOrdinal;
+    private int _errorOrdinal;
+
+    private string RunId(int ordinal) => SemanticEventProcessor.DeterministicId(fixtureId + ":run:" + ordinal);
+
+    internal string NextRunId() => RunId(_runOrdinal++);
+
+    // Distinguish repeated refusals of identical events within a single fixture.
+    internal string NextErrorId() => SemanticEventProcessor.DeterministicId(
+        FormattableString.Invariant($"semantic-error:{fixtureSha256}:{profileDigest}:{_errorOrdinal++}"));
+
+    internal void Verify(
+        SettingsRepository settings, SemanticEventProcessor processor, bool newSession, SqliteTransaction transaction)
+    {
+        var firstRunId = RunId(0);
+        var key = "replay.input." + firstRunId;
+        var input = JsonSerializer.Serialize(fixtureSha256 + ":" + profileDigest);
+        var previous = settings.GetSetting(key, transaction);
+        if (previous == input) return;
+
+        // Older databases have no input digest. A session or run id alone cannot
+        // establish that their rows belong to these bytes.
+        if (previous is not null || !newSession || processor.HasRunHistory(firstRunId, transaction))
+        {
+            throw new InvalidDataException(
+                "replay input conflict: fixture or profile differs, or existing rows have no digest. Use a new --db path.");
+        }
+        settings.WriteSetting(key, input, transaction);
+    }
+}
 
 /// <summary>What the replay wrote to the database.</summary>
 /// <param name="RunsCreated">Run rows inserted.</param>
@@ -93,16 +136,17 @@ public sealed record FixtureReplayResult(
 public static class FixtureReplayRunner
 {
     /// <summary>
-    /// Where a replay given no database keeps one: a hash-named file under <c>MentorRecorder</c> in this process's temp
+    /// Where a replay given no database keeps one: a hash-named file under <c>MentorRecorder\replay-v2</c> in this process's temp
     /// folder. Elevated, refused before anything is made there (docs/privacy-boundary.md section 4.4; review 2026-12-17,
     /// L1): the temp folder is the one the user's environment names, and an ordinary program of the user can put a link
     /// on the way to it, which a database written there with administrator rights would follow. An elevated replay names
     /// its database in the data directory instead (<c>--db</c>).
     /// </summary>
-    /// <param name="parts">The folders and file name below <c>%TEMP%\MentorRecorder</c>.</param>
+    /// <param name="parts">The folders and file name below <c>%TEMP%\MentorRecorder\replay-v2</c>.</param>
     internal static string TemporaryDatabasePath(params string[] parts)
     {
-        var path = Path.Combine([Path.GetTempPath(), "MentorRecorder", .. parts]);
+        // Keep unmarked caches from older runners separate from verified replays.
+        var path = Path.Combine([Path.GetTempPath(), "MentorRecorder", "replay-v2", .. parts]);
         // Asked of the token too, not only of the pinned folder: a caller that never pinned one is refused as well.
         return ElevatedDataRoot.Current is null && !Capture.WindowsNpcapEnvironment.SplitTokenElevated
             ? path
@@ -122,17 +166,16 @@ public static class FixtureReplayRunner
         var clock = new ReplayClock(fixture.Session.StartedAtUtc);
         using var database = SqliteDatabase.Open(databasePath, clock);
         var settings = new SettingsRepository(database, clock);
-        settings.EnsureDefaults();
         var runs = new RunRepository(database);
         var sessions = new CaptureSessionRepository(database);
         var jobs = JobCatalog.Default;
         var duties = DutyCatalog.Default;
-        var runOrdinal = 0;
+        var input = new ReplayInput(fixture.FixtureId, fixture.Sha256, "embedded");
         var binding = BindProfile(fixture.Profile);
         var machine = new MentorRunStateMachine(
             binding,
             new StateMachineOptions { MatchWindow = TimeSpan.FromSeconds(fixture.Profile.MatchWindowSeconds) },
-            () => SemanticEventProcessor.DeterministicId(fixture.FixtureId + ":run:" + runOrdinal++));
+            input.NextRunId);
         var processor = new SemanticEventProcessor(
             database,
             machine,
@@ -145,7 +188,10 @@ public static class FixtureReplayRunner
             {
                 clock.UtcNow = semanticEvent.ObservedAtUtc;
                 clock.Elapsed = semanticEvent.Mono;
-            });
+            })
+        {
+            NextReplayErrorId = input.NextErrorId,
+        };
 
         var transitions = new List<ReplayTransition>();
         var parsedEvents = fixture.Events
@@ -155,7 +201,8 @@ public static class FixtureReplayRunner
 
         database.RunInTransaction(tx =>
         {
-            sessions.Insert(new CaptureSession
+            settings.EnsureDefaults(tx);
+            var newSession = sessions.Insert(new CaptureSession
             {
                 CaptureSessionId = fixture.Session.CaptureSessionId,
                 StartedAtUtc = fixture.Session.StartedAtUtc,
@@ -166,17 +213,11 @@ public static class FixtureReplayRunner
                 PacketsObserved = fixture.Events.Count,
                 PacketsDropped = 0,
             }, tx);
+            input.Verify(settings, processor, newSession, tx);
 
             foreach (var semanticEvent in fixture.Events)
             {
-                var processed = processor.Process(semanticEvent, tx);
-                transitions.Add(new ReplayTransition(
-                    processed.EventType,
-                    processed.FromState,
-                    processed.ToState,
-                    processed.Accepted,
-                    processed.Duplicate,
-                    processed.RunId));
+                transitions.Add(ReplayTransition.From(processor.Process(semanticEvent, tx)));
             }
 
             processor.AppendPendingRevisions(tx);

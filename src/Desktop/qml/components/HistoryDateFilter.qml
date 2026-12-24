@@ -8,6 +8,9 @@ HistoryFilterButton {
     id: control
     property var facets: null
     property string preset: "all"
+    // The same endpoints may mean a fixed range, today, last 7/30 days or this
+    // month. Keep the applied choice separate from a proposal awaiting confirmation.
+    property var appliedRange: null
     property bool updating: false
     signal relativeRangeChanged()
     // While true a relative range is not moved on: the page has records ticked or a batch
@@ -79,20 +82,43 @@ HistoryFilterButton {
         }
     }
 
+    function rememberPreset() {
+        const start = fromInput.text.trim()
+        const end = toInput.text.trim()
+        appliedRange = { start: start, end: end, key: start || end ? (heldPreset || preset) : "all" }
+    }
+    function matchesApplied(start, end) {
+        return appliedRange !== null && appliedRange.start === start && appliedRange.end === end
+    }
+    function syncAppliedRange(start, end) {
+        if (start !== fromInput.text || end !== toInput.text) {
+            fromInput.text = start
+            toInput.text = end
+            if (matchesApplied(start, end)) {
+                preset = appliedRange.key
+                // Midnight may have passed while the confirmation was open.
+                if (holdRelativeRange) refreshRelativeRange()
+            } else {
+                syncPreset()
+            }
+        }
+        rememberPreset()
+    }
     function choose(key) {
         heldPreset = ""
         preset = key
         if (key === "custom") {
             fromInput.forceActiveFocus(Qt.TabFocusReason)
-            return
+        } else if (facets) {
+            const range = facets.dateRange(key)
+            updating = true
+            fromInput.text = range.start || ""
+            toInput.text = range.end || ""
+            updating = false
+            menu.close()
         }
-        if (!facets) return
-        const range = facets.dateRange(key)
-        updating = true
-        fromInput.text = range.start || ""
-        toInput.text = range.end || ""
-        updating = false
-        menu.close()
+        // Choosing a different key with identical dates emits no text change.
+        if (matchesApplied(fromInput.text, toInput.text)) rememberPreset()
     }
     function refreshRelativeRange() {
         if (!facets || updating || preset === "all" || preset === "custom") return

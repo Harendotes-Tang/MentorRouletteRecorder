@@ -102,6 +102,7 @@ $ForegroundCTests = @(
 )
 $NoSkipCTests = $ForegroundCTests + @(
     'MentorRecorderIpcIntegration'
+    'MentorRecorderNavigationTraditionalDpi'
     'MentorRecorderStatisticsOverlayNative_nativeInputStylesAndTrayRecovery'
     'MentorRecorderOverlayCaptureNative_nativeWindowAffinity'
     'MentorRecorderRecordWorkspaceNative_theResultPopupKeepsToTheWorkArea'

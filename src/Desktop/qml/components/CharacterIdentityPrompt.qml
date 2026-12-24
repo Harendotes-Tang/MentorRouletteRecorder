@@ -171,7 +171,7 @@ InsetBox {
             visible: !prompt.unbound && prompt.registrationProfileId > 0
             variant: "ghost"
             text: qsTr("以后再说")
-            enabled: !prompt.busy
+            enabled: !prompt.busy && Runtime.app.recovery.identityVerified
             onClicked: Runtime.app.dismissCharacterRegistration(prompt.identityId)
         }
         AppButton {

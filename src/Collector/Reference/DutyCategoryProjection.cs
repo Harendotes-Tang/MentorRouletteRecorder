@@ -3,7 +3,7 @@ using MentorRecorder.Collector.Domain;
 namespace MentorRecorder.Collector.Reference;
 
 /// <summary>
-/// Derives the alliance-raid display category from preferred catalogue facts without
+/// Derives the effective display category from preferred catalogue facts without
 /// changing stored history or the catalogue's raw category. Identity and SQL membership
 /// use the same regional indexes, so UNKNOWN cannot silently choose a conflicting service.
 /// </summary>
@@ -58,22 +58,37 @@ public sealed class DutyCategoryProjection
             return recordedCategory;
         var index = contentId.HasValue ? _content : _territories;
         var id = contentId ?? territoryId;
-        return id is { } key && index.TryGetValue((region, key), out var duty) && IsAlliance(duty)
-            ? AllianceCategory
-            : recordedCategory;
+        if (id is not { } key || !index.TryGetValue((region, key), out var duty))
+            return recordedCategory;
+        return Project(duty, recordedCategory);
     }
 
     /// <summary>Content identities that resolve to standard alliance raids in one service.</summary>
-    public IReadOnlyList<int> AllianceContentIds(Region region) => Members(_content, region);
+    public IReadOnlyList<int> AllianceContentIds(Region region) => Members(_content, region, IsAlliance);
 
     /// <summary>Unambiguous territory identities that resolve to alliance raids in one service.</summary>
-    public IReadOnlyList<int> AllianceTerritoryIds(Region region) => Members(_territories, region);
+    public IReadOnlyList<int> AllianceTerritoryIds(Region region) => Members(_territories, region, IsAlliance);
 
-    private static IReadOnlyList<int> Members(IReadOnlyDictionary<(Region Region, int Id), DutyInfo> index, Region region) =>
-        index.Where(pair => pair.Key.Region == region && IsAlliance(pair.Value))
+    /// <summary>Identities whose missing recorded category projects into the requested set.</summary>
+    internal (IReadOnlyList<int> Content, IReadOnlyList<int> Territories) MissingCategoryMatches(
+        Region region, IReadOnlySet<string> categories)
+    {
+        bool Matches(DutyInfo duty) => Project(duty, null) is { } category && categories.Contains(category);
+        return (Members(_content, region, Matches), Members(_territories, region, Matches));
+    }
+
+    private static IReadOnlyList<int> Members(IReadOnlyDictionary<(Region Region, int Id), DutyInfo> index,
+        Region region, Func<DutyInfo, bool> matches) =>
+        index.Where(pair => pair.Key.Region == region && matches(pair.Value))
             .Select(pair => pair.Key.Id).OrderBy(id => id).ToArray();
 
     private static bool IsAlliance(DutyInfo duty) => duty.PartySize == 24 && duty.DutyCategory == RaidCategory;
+
+    private static string? Project(DutyInfo duty, string? recordedCategory)
+    {
+        if (IsAlliance(duty)) return AllianceCategory;
+        return string.IsNullOrWhiteSpace(recordedCategory) ? duty.DutyCategory : recordedCategory;
+    }
 
     /// <summary>
     /// Whether the regions that know an identity agree on it. A missing party size is no information rather than

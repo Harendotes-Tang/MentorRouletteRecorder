@@ -148,8 +148,20 @@ void RunListModel::reload()
     loadRows();
 }
 
-void RunListModel::reloadForNewDatabase()
+namespace {
+QJsonObject calendarScope(QJsonObject filter)
 {
+    for (const QString &key : {QStringLiteral("from_utc"), QStringLiteral("to_utc"),
+                               QStringLiteral("history_from_day"), QStringLiteral("history_to_day")})
+        filter.remove(key);
+    return filter;
+}
+} // namespace
+
+void RunListModel::reloadForNewDatabase(const QJsonObject &filter)
+{
+    m_filter = filter;
+    m_calendarFilter = calendarScope(filter);
     beginResetModel();
     m_rows.clear();
     m_total = 0;
@@ -279,10 +291,7 @@ void RunListModel::invalidateCalendar()
 
 void RunListModel::setCalendarFilter(const QVariantMap &filter)
 {
-    QJsonObject scope = QJsonObject::fromVariantMap(filter);
-    for (const QString &key : {QStringLiteral("from_utc"), QStringLiteral("to_utc"),
-                               QStringLiteral("history_from_day"), QStringLiteral("history_to_day")})
-        scope.remove(key);
+    QJsonObject scope = calendarScope(QJsonObject::fromVariantMap(filter));
     if (scope == m_calendarFilter)
         return;
     m_calendarFilter = std::move(scope);

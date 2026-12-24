@@ -417,8 +417,7 @@ struct DungeonStatsModel::CategoryTotals {
     {
         completed += count;
         const bool trial = category == QStringLiteral("讨伐歼灭战");
-        // A catalogue fallback contributes to the pie, but SQL only filters
-        // recorded categories and the alliance projection.
+        // A display-only label on a shared map cannot identify a history filter.
         if (count > 0 && !matchesHistory) {
             unfilterableCategories.insert(category);
             if (trial && id.isDouble())
@@ -529,7 +528,9 @@ void DungeonStatsModel::ensureCategoryBreakdown(bool active)
     // all unnumbered rows in that region must be counted from the same read.
     QSet<QString> byTerritory;
     for (const auto &row : std::as_const(m_rows)) {
-        if (!row.value(QStringLiteral("content_id")).isDouble() && completionCount(row) > 1
+        // A shared territory has no content id on the ranking. Even one clear
+        // needs the run's territory to find its display-only common label.
+        if (!row.value(QStringLiteral("content_id")).isDouble() && completionCount(row) > 0
             && row.value(QStringLiteral("duty_category")).isNull()
             && row.value(QStringLiteral("duty_name")).toString() != QStringLiteral("未知副本")
             && !row.value(QStringLiteral("region")).toString().isEmpty())

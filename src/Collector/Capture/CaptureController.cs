@@ -890,7 +890,9 @@ public sealed partial class CaptureController : IDisposable
 
         if (!Teardown(faultPending ? CaptureEndReason.Error : CaptureEndReason.UserStop))
         {
-            var reason = _queue is not null ? CollectorTexts.CaptureStopPipelineBusy() : CollectorTexts.CaptureStopSourceBusy();
+            var reason = _queue is not null ? CollectorTexts.CaptureStopPipelineBusy()
+                : _run is not null ? CollectorTexts.CaptureFaultPipeline()
+                : CollectorTexts.CaptureStopSourceBusy();
             throw new CollectorException(ErrorCodes.Internal, reason);
         }
         var snapshot = Snapshot();
@@ -1281,6 +1283,7 @@ public sealed partial class CaptureController : IDisposable
             var released = StopAndDisposeSource(source);
             sourceStarted.TrySetResult(false);
             var queueStopped = StopQueue(queue);
+            var sessionEnded = queueStopped;
 
             if (lifecycleStarted && queueStopped)
             {
@@ -1292,9 +1295,10 @@ public sealed partial class CaptureController : IDisposable
                     when (ExceptionFilter.Recoverable(lifecycleError))
                 {
                     _services.Logger.WriteError("capture", "lifecycle_start_rollback_failed", lifecycleError);
+                    sessionEnded = false;
                 }
             }
-            if (queueStopped) _sessionRows.Close(run.CaptureSessionId, CaptureEndReason.Error);
+            if (sessionEnded) _sessionRows.Close(run.CaptureSessionId, CaptureEndReason.Error);
 
             var refusal = ex as CollectorException ?? new CollectorException(
                 ErrorCodes.Internal, CollectorTexts.CaptureStartFailed(), inner: ex);
@@ -1313,15 +1317,15 @@ public sealed partial class CaptureController : IDisposable
                 _adapterMissingStarts = !adapterMissing ? 0
                     : _adapterMissingId == adapter.Id ? _adapterMissingStarts + 1 : 1;
                 _adapterMissingId = adapterMissing ? adapter.Id : null;
-                _releaseFailed = !released || !queueStopped;
+                _releaseFailed = !released || !sessionEnded;
                 _releaseReason = CaptureEndReason.Error;
                 _source = released ? null : source;
                 _queue = queueStopped ? null : queue;
-                _run = queueStopped ? null : run;
-                _state = released && queueStopped && !startFaulted
+                _run = sessionEnded ? null : run;
+                _state = !_releaseFailed && !startFaulted
                     ? CaptureControllerState.Idle
                     : CaptureControllerState.Faulted;
-                if (startFaulted && !_releaseFailed)
+                if ((startFaulted && !_releaseFailed) || (queueStopped && !sessionEnded))
                 {
                     _faultRetryAtMs = ProcessUptimeMs + _faultBackoffMs;
                 }
@@ -1484,11 +1488,22 @@ public sealed partial class CaptureController : IDisposable
             catch (Exception ex) when (ExceptionFilter.Recoverable(ex))
             {
                 _services.Logger.WriteError("capture", "lifecycle_stop_failed", ex);
+                // The queue has drained, but closing the session row or returning the lease here
+                // would let another start replace the run whose final transaction just failed.
+                lock (_gate)
+                {
+                    _source = released ? null : source;
+                    _releaseFailed = true;
+                    _releaseReason = ended;
+                    _state = CaptureControllerState.Faulted;
+                    _faultRetryAtMs = ProcessUptimeMs + _faultBackoffMs;
+                    _lastErrorCode = ErrorCodes.Internal;
+                    _lastErrorText = CollectorTexts.CaptureFaultPipeline();
+                    _lastErrorMessage = _lastErrorText.Chinese;
+                }
+                return false;
             }
-            finally
-            {
-                _sessionRows.Close(run.CaptureSessionId, ended);
-            }
+            _sessionRows.Close(run.CaptureSessionId, ended);
         }
 
         lock (_gate)
@@ -1698,7 +1713,7 @@ public sealed partial class CaptureController : IDisposable
     ///
     /// Each attempt holds the lifecycle gate for as long as the teardown waits, so it is only
     /// made when it can succeed: not while the parser is visibly still inside the sink, and
-    /// for a source no more often than the fault back-off.
+    /// for a source or a pending stop transaction no more often than the fault back-off.
     /// </summary>
     private void RetryRelease()
     {
@@ -1709,7 +1724,7 @@ public sealed partial class CaptureController : IDisposable
             {
                 if (_disposed || !_releaseFailed || _state != CaptureControllerState.Faulted ||
                     _queue is { Completion.IsCompleted: false } ||
-                    (_source is not null && ProcessUptimeMs < _faultRetryAtMs))
+                    ((_source is not null || _queue is null) && ProcessUptimeMs < _faultRetryAtMs))
                 {
                     return;
                 }

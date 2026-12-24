@@ -116,6 +116,9 @@ public:
     /// $defs/DashboardStats.profiles of the newest answer, or of the newest profile
     /// change's reply: every profile of every region, unaffected by any filter.
     QVariantList characterProfiles() const { return m_profiles.toVariantList(); }
+    /// A cached list from an earlier connection can label an existing filter,
+    /// but cannot identify the destination of a new assignment.
+    bool characterProfilesStale() const { return m_characterProfilesStale; }
     QVariantList characterProfilesForRegion(const QString &region) const;
     /// The profile with \a profileId; empty when it is not known.
     QVariantMap characterProfile(int profileId) const;
@@ -321,6 +324,7 @@ private:
     QJsonArray m_profiles;
     /// The read serial m_profiles came with; an older answer never replaces it.
     quint64 m_profilesSerial = 0;
+    bool m_characterProfilesStale = false;
     int m_baselineProfileId = 0;
     int m_profileSavesInFlight = 0;
     /// Unanswered requests that move runs onto a profile (watchProfileRequest movesRuns).

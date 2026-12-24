@@ -8,6 +8,7 @@ using MentorRecorder.Collector.Protocol.Calibration;
 using MentorRecorder.Collector.Protocol.Decoded;
 using MentorRecorder.Collector.Protocol.Parsing;
 using MentorRecorder.Collector.Protocol.Pipeline;
+using MentorRecorder.Collector.Protocol.Sharing;
 using MentorRecorder.Collector.Storage.Repositories;
 
 namespace MentorRecorder.Collector.UnitTests;
@@ -27,6 +28,126 @@ public sealed class LivePipelineDatabaseWaitTests
 
     /// <summary>Well under <see cref="DatabaseBlocker.GivingWayHold"/>: a step that waited the hold out took longer.</summary>
     private static readonly TimeSpan Prompt = TimeSpan.FromSeconds(5);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedWithdrawalKeepsOnlyTheOriginalStopUntilCaptureEnds(bool entered)
+    {
+        using var fixture = new TestDatabase();
+        var (pipeline, session) = Recording(fixture, new LiveEventBus(fixture.Clock));
+        var host = (ISharedCalibrationHost)pipeline;
+        var profileId = host.SharedSelection().Profile!.ProfileId;
+        pipeline.Accept(Pop(session, 10_000));
+        if (entered) pipeline.Accept(Zone(session, 15_000));
+        var runId = pipeline.GetCurrentRun().Run!.RunId;
+        var runs = new RunRepository(fixture.Database);
+        var withdrawnAt = fixture.Clock.UtcNow = Start.AddSeconds(30);
+        using var command = fixture.Database.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_stop BEFORE INSERT ON run_events
+            WHEN NEW.event_type = 'CAPTURE_STOPPED' BEGIN SELECT RAISE(ABORT, 'stop refused'); END;
+            """;
+        command.ExecuteNonQuery();
+        host.UnbindSharedProfile(profileId);
+        Assert.False(host.SharedSelection().IsUsable);
+        Assert.True(pipeline.IsTrackingRun(runId));
+        Assert.Null(runs.Get(runId)!.EndedAtUtc);
+
+        fixture.Clock.UtcNow = withdrawnAt.AddMinutes(1);
+        host.ReselectAfterSharedChange(_ => SyntheticProfile.Select());
+        Assert.Throws<InvalidOperationException>(() => pipeline.Accept(Pop(session, 180_000)));
+        Assert.Throws<InvalidOperationException>(() => pipeline.OnCaptureStopped(session, CaptureEndReason.Error));
+        Assert.Throws<InvalidOperationException>(() => pipeline.OnCaptureStarted(Guid.NewGuid().ToString("D")));
+        Assert.True(pipeline.IsTrackingRun(runId));
+
+        command.CommandText = "DROP TRIGGER reject_stop";
+        command.ExecuteNonQuery();
+        fixture.Clock.UtcNow = withdrawnAt.AddMinutes(2);
+        pipeline.OnCaptureStopped(session, CaptureEndReason.Error);
+        Assert.Equal(RunState.Idle, pipeline.GetCurrentRun().State);
+        var run = runs.Get(runId)!;
+        Assert.Equal(withdrawnAt, run.EndedAtUtc);
+        Assert.Equal(entered ? RunResult.Interrupted : RunResult.CancelledBeforeEntry, run.Result);
+        // The withdrawal wasn't a fault stop. Retrying with Error must not mark the match for review.
+        Assert.False(run.PendingReview);
+        Assert.Equal(1, fixture.Count("mentor_runs"));
+        Assert.Single(new RunEventRepository(fixture.Database).ListForRun(runId), e => e.EventType == "CAPTURE_STOPPED");
+    }
+
+    [Fact]
+    public async Task FailedStopRetainsTheRunAndRetriesTheOriginalEndOnce()
+    {
+        using var fixture = new TestDatabase();
+        var bus = new LiveEventBus(fixture.Clock);
+        var (pipeline, session) = Recording(fixture, bus);
+        pipeline.Accept(Pop(session, 10_000));
+        pipeline.Accept(Zone(session, 15_000));
+        var runId = pipeline.GetCurrentRun().Run!.RunId;
+        var runs = new RunRepository(fixture.Database);
+        using var subscription = bus.Subscribe(Guid.NewGuid().ToString("D"));
+        var stoppedAt = fixture.Clock.UtcNow = Start.AddSeconds(30);
+        using var command = fixture.Database.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_stop BEFORE UPDATE OF ended_at_utc ON mentor_runs
+            WHEN NEW.ended_at_utc IS NOT NULL BEGIN SELECT RAISE(ABORT, 'stop refused'); END;
+            """;
+        command.ExecuteNonQuery();
+        Assert.Throws<InvalidOperationException>(() => pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop));
+        Assert.Equal(RunState.EnteredDuty, pipeline.RunState);
+        Assert.Null(runs.Get(runId)!.EndedAtUtc);
+        Assert.Throws<InvalidOperationException>(() => pipeline.OnCaptureStarted(Guid.NewGuid().ToString("D")));
+
+        command.CommandText = "DROP TRIGGER reject_stop";
+        command.ExecuteNonQuery();
+        fixture.Clock.UtcNow = stoppedAt.AddMinutes(2);
+        pipeline.OnCaptureStopped("other-session", CaptureEndReason.Error);
+        Assert.Null(runs.Get(runId)!.EndedAtUtc);
+        pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
+        pipeline.OnCaptureStopped(session, CaptureEndReason.UserStop);
+        Assert.Equal(RunState.Idle, pipeline.GetCurrentRun().State);
+        var run = runs.Get(runId)!;
+        Assert.Equal(RunResult.Interrupted, run.Result);
+        Assert.Equal(stoppedAt, run.EndedAtUtc);
+        Assert.Single(new RunEventRepository(fixture.Database).ListForRun(runId), e => e.EventType == "CAPTURE_STOPPED");
+        Assert.Single(await subscription.DrainAsync(), payload => Kind(payload) == "run_finished");
+    }
+
+    [Theory]
+    [InlineData("overflow")]
+    [InlineData("disconnect")]
+    [InlineData("direction")]
+    public void LossCannotReviveRecordingAfterAStorageFailure(string loss)
+    {
+        using var fixture = new TestDatabase();
+        var (pipeline, session) = Recording(fixture, new LiveEventBus(fixture.Clock));
+        using var command = fixture.Database.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_match BEFORE INSERT ON mentor_runs
+            BEGIN SELECT RAISE(ABORT, 'match refused'); END;
+            """;
+        command.ExecuteNonQuery();
+        Assert.Throws<InvalidOperationException>(() => pipeline.Accept(Pop(session, 1000)));
+        command.CommandText = "DROP TRIGGER reject_match";
+        command.ExecuteNonQuery();
+        Assert.Throws<InvalidOperationException>(() => pipeline.Accept(Pop(session, 2000)));
+        switch (loss)
+        {
+            case "overflow": pipeline.OnEventsDropped(session, 1); break;
+            case "disconnect": pipeline.OnConnectionLost(session); break;
+            case "direction": pipeline.OnDirectionDamaged(session, "synthetic-connection", MessageDirection.Inbound); break;
+        }
+        Assert.Throws<InvalidOperationException>(() => pipeline.Accept(Pop(session, 3000)));
+        Assert.Equal(0, fixture.Count("mentor_runs"));
+        pipeline.OnCaptureStopped(session, CaptureEndReason.Error);
+
+        var next = fixture.OpenCaptureSession(Region.Cn, null, ProfileStatus.Verified);
+        pipeline.OnCaptureStarted(next);
+        pipeline.Accept(Pop(next, 1000));
+        Assert.Equal(RunState.MentorMatched, pipeline.RunState);
+        Assert.Equal(1, fixture.Count("mentor_runs"));
+        pipeline.OnCaptureStopped(next, CaptureEndReason.UserStop);
+    }
 
     [Fact]
     public void IdenticalRefusalsPersistIndividuallyEvenOnceTheErrorRingIsFull()

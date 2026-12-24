@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls 6.8
 import QtQuick.Layouts
 import MentorRecorder 1.0
+import "../components/Lucide.js" as Lucide
 
 // First-run onboarding: the historical 导随 baseline and the achievement goal.
 MotionDialog {
@@ -48,15 +49,20 @@ MotionDialog {
     // While its save is out it cannot be dismissed, so the answer lands on it.
     closePolicy: reopened && !saving ? Popup.CloseOnEscape : Popup.NoAutoClose
 
-    background: DialogFrame {}
-
+    background: DialogFrame { opaque: true }
 
     property string baselineText: String(baselineCount)
     property string goalText: String(goalCount)
     property string errorText: ""
-    // Set when the user types, so stored values that arrive later never
-    // overwrite an answer being written.
-    property bool edited: false
+    // A settings save may finish while the reopened guide is being filled in.
+    // Keep the answer being typed and still accept the other stored value.
+    property bool baselineEdited: false
+    property bool goalEdited: false
+
+    function clearEdits() {
+        baselineEdited = false
+        goalEdited = false
+    }
 
     // Parsed the way 保存并开始 parses it, so the line below describes what is sent:
     // a whole number of at least 0, else -1. An empty field is no number, and is
@@ -69,7 +75,7 @@ MotionDialog {
     // a number the stored baseline stands.
     readonly property int previewBaseline: typedBaseline >= 0 ? typedBaseline : baselineCount
     readonly property string previewText: recordedCount <= 0 ? ""
-        : qsTr("软件中已有 %1 次通关计入进度，总进度为：%2 + %1 = %3。如果按游戏内成就面板的总次数填写起始次数，请先减去这 %1 次，避免重复计算。")
+        : qsTr("当前进度为 %2 + %1 = %3。按游戏内成就总数填写时，请先减去已计入的 %1 次，避免重复计算。")
               .arg(recordedCount, previewBaseline, previewBaseline + recordedCount)
 
     // The guide follows the current profile even while a modal popup is open.
@@ -87,12 +93,12 @@ MotionDialog {
         baselineText = String(Runtime.app.baselineCount)
         goalText = String(Runtime.app.goalCount)
         errorText = ""
-        edited = false
+        clearEdits()
     }
 
     function openDialog(fromSettings) {
         reopened = fromSettings === true
-        edited = false
+        clearEdits()
         saving = false
         saveSent = false
         baselineText = String(baselineCount)
@@ -106,103 +112,127 @@ MotionDialog {
     // not replace them.
     function beginSave() {
         errorText = ""
-        edited = true
+        baselineEdited = true
+        goalEdited = true
         saving = true
         saveSent = true
     }
 
     // The stored settings may arrive after the guide opened (a first run opens it
-    // at start-up): an untouched form takes them.
+    // at start-up): each untouched field takes its own value.
     function refill() {
-        if (edited)
-            return
-        baselineText = String(baselineCount)
-        goalText = String(goalCount)
+        if (!baselineEdited)
+            baselineText = String(baselineCount)
+        if (!goalEdited)
+            goalText = String(goalCount)
     }
     onBaselineCountChanged: refill()
     onGoalCountChanged: refill()
     onSettingsLoadedChanged: refill()
 
+    component Note: Text {
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        color: Theme.textSecondary
+        font.family: Theme.bodyFamily
+        renderType: Theme.bodyRenderType
+        font.pixelSize: Theme.fs(13)
+        wrapMode: Text.Wrap
+        lineHeight: 1.2
+    }
+
+    component CountField: StyledTextField {
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        implicitHeight: 46
+        font.pixelSize: Theme.fs(22)
+        font.bold: true
+        enabled: dialog.settingsLoaded && !dialog.saving
+        inputMethodHints: Qt.ImhDigitsOnly
+    }
+
     contentItem: ColumnLayout {
         spacing: 14
 
-        CardKicker { text: dialog.reopened ? qsTr("起始次数") : qsTr("首次启动 · 1 / 1") }
-
-        RecordRegionSelector {
-            objectName: "baselineRegionSelector"
+        RowLayout {
             Layout.fillWidth: true
-            includeAll: false
-            selection: Runtime.app.baselineRegion
-            enabled: !dialog.saving && !dialog.busy
-            onRegionPicked: function(region) {
-                dialog.edited = false
-                Runtime.app.baselineRegion = region
-                dialog.refill()
+            spacing: 12
+            GuideIcon { iconName: "target"; iconObjectName: "baselineGuideIcon" }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                HeadingLabel {
+                    Layout.fillWidth: true
+                    text: qsTr("开始记录前，你已完成多少次导随？")
+                    font.pixelSize: Theme.fs(18)
+                    wrapMode: Text.Wrap
+                }
+                Note {
+                    text: dialog.reopened ? qsTr("起始次数") : qsTr("首次启动 · 1 / 1")
+                    font.pixelSize: Theme.fs(12)
+                }
             }
         }
 
-        HeadingLabel {
-            Layout.fillWidth: true
-            text: qsTr("开始记录前，你已完成多少次导随？")
-            font.pixelSize: Theme.dialogTitleSize(24)
-            wrapMode: Text.WordWrap
-        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
 
-        Text {
-            Layout.fillWidth: true
-            textFormat: Text.PlainText
-            text: qsTr("起始次数是开始用本软件记录前，已经完成的导随次数。目标是 %1 次。总进度 = 起始次数 + 软件中计入进度的通关次数。导入旧记录时，若确认它们已包含在起始次数中，软件会相应扣减，避免重复计数。已有数据可保留或调整。")
-                  .arg(dialog.goalText)
-            color: Theme.textSecondary
-            font.pixelSize: Theme.fs(13)
-            wrapMode: Text.WordWrap
+        Note {
+            text: qsTr("按区服填写使用本软件前已完成的导随次数。已有数据可保留或调整。")
         }
 
         GridLayout {
             Layout.fillWidth: true
             columns: 2
+            uniformCellWidths: true
             columnSpacing: 12
-            rowSpacing: 4
+            rowSpacing: 6
 
-            FieldLabel { text: qsTr("起始次数") }
-            FieldLabel { text: qsTr("目标") }
-
-            StyledTextField {
-                id: baselineField
+            FieldLabel {
+                Layout.columnSpan: 2
+                text: qsTranslate("RecordRegionSelector", "记录区服")
+                font.pixelSize: Theme.fs(13)
+            }
+            RecordRegionSelector {
+                objectName: "baselineRegionSelector"
+                Layout.columnSpan: 2
                 Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                implicitHeight: 48
-                font.pixelSize: Theme.fs(22)
-                font.bold: true
-                enabled: dialog.settingsLoaded && !dialog.saving
+                Layout.bottomMargin: 6
+                includeAll: false
+                selection: Runtime.app.baselineRegion
+                enabled: !dialog.saving && !dialog.busy
+                onRegionPicked: function(region) {
+                    dialog.clearEdits()
+                    Runtime.app.baselineRegion = region
+                    dialog.refill()
+                }
+            }
+
+            FieldLabel { id: countLabel; text: qsTr("起始次数"); font.pixelSize: Theme.fs(13) }
+            FieldLabel { id: goalLabel; text: qsTr("目标"); font.pixelSize: Theme.fs(13) }
+
+            CountField {
+                objectName: "baselineCountField"
+                Accessible.name: countLabel.text
                 text: dialog.baselineText
                 placeholderText: qsTr("例如 1374")
-                inputMethodHints: Qt.ImhDigitsOnly
                 validator: IntValidator { bottom: 0; top: 999999 }
                 onTextChanged: {
                     dialog.baselineText = text
                     dialog.errorText = ""
-                    if (activeFocus)
-                        dialog.edited = true
                 }
+                onTextEdited: dialog.baselineEdited = true
             }
 
-            StyledTextField {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                implicitHeight: 48
-                font.pixelSize: Theme.fs(22)
-                font.bold: true
-                enabled: dialog.settingsLoaded && !dialog.saving
+            CountField {
+                objectName: "baselineGoalField"
+                Accessible.name: goalLabel.text
                 text: dialog.goalText
-                inputMethodHints: Qt.ImhDigitsOnly
                 validator: IntValidator { bottom: 1; top: 999999 }
                 onTextChanged: {
                     dialog.goalText = text
                     dialog.errorText = ""
-                    if (activeFocus)
-                        dialog.edited = true
                 }
+                onTextEdited: dialog.goalEdited = true
             }
         }
 
@@ -234,7 +264,7 @@ MotionDialog {
                 }
             }
 
-            AppButton {
+            GuideButton {
                 objectName: "baselineRetryButton"
                 visible: baselineWaitingLabel.failed
                 text: qsTranslate("SettingsGoalTab", "重试")
@@ -244,15 +274,44 @@ MotionDialog {
             }
         }
 
-        Text {
-            objectName: "baselinePreviewText"
+        Rectangle {
             Layout.fillWidth: true
-            visible: dialog.settingsLoaded && text.length > 0
-            textFormat: Text.PlainText
-            text: dialog.previewText
-            color: Theme.textSecondary
-            font.pixelSize: Theme.fs(12)
-            wrapMode: Text.WordWrap
+            implicitHeight: explanation.implicitHeight + 24
+            radius: Theme.radiusM
+            color: Theme.accentMuted
+
+            RowLayout {
+                id: explanation
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 10
+                Image {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 2
+                    Layout.preferredWidth: 16
+                    Layout.preferredHeight: 16
+                    sourceSize: Qt.size(32, 32)
+                    source: Lucide.source("info", Theme.accentStrong)
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 5
+                    Note {
+                        text: qsTr("总进度 = 起始次数 + 软件中计入进度的通关次数")
+                        color: Theme.textPrimary
+                        font.weight: Font.DemiBold
+                    }
+                    Note {
+                        objectName: "baselinePreviewText"
+                        visible: dialog.settingsLoaded && text.length > 0
+                        text: dialog.previewText
+                        color: Theme.textPrimary
+                    }
+                    Note {
+                        text: qsTr("旧记录若已计入起始次数，导入时确认后会自动扣减。")
+                    }
+                }
+            }
         }
 
         Text {
@@ -269,7 +328,7 @@ MotionDialog {
             Layout.fillWidth: true
             spacing: 10
 
-            AppButton {
+            GuideButton {
                 objectName: "baselineSkipButton"
                 text: qsTr("从 0 开始")
                 enabled: dialog.settingsLoaded && !dialog.saving && !dialog.busy
@@ -299,7 +358,7 @@ MotionDialog {
             // the guide can be left for later and comes back on the next start.
             // So it can once a save was refused: a Collector that keeps refusing
             // would otherwise leave a modal window with no way out (review V4-2).
-            AppButton {
+            GuideButton {
                 objectName: "baselineCancelButton"
                 visible: dialog.reopened || !dialog.settingsLoaded
                          || (dialog.saveSent && !dialog.saving)
@@ -308,9 +367,11 @@ MotionDialog {
                 onClicked: dialog.close()
             }
 
-            AppButton {
+            GuideButton {
                 objectName: "baselineSaveButton"
                 variant: "primary"
+                iconName: "arrow-right"
+                iconAfterText: true
                 enabled: dialog.settingsLoaded && !dialog.saving && !dialog.busy
                 // No 「…」 on a button: the turning ring says it is saving.
                 text: qsTr("保存并开始")

@@ -670,11 +670,10 @@ def write(path, value):
 def load():
     index = decode(INDEX.read_bytes())
     ledger = decode(LEDGER.read_bytes())
-    # "daily" (the per-account publishing tally), "removed" (IDs a maintainer removed) and "likes"
-    # (each entry's like comment) are added the first time they are needed, so a ledger without
-    # them is valid.
+    # The tally, removed IDs, like comments and next retry ID are optional for older ledgers.
     if not isinstance(ledger, dict) or not {"schema_version", "issues"} <= set(ledger) <= \
-            {"schema_version", "issues", "daily", "removed", "likes"} or ledger["schema_version"] != 1 or \
+            {"schema_version", "issues", "daily", "removed", "likes", "next_like"} or ledger["schema_version"] != 1 or \
+            ("next_like" in ledger and not (isinstance(ledger["next_like"], str) and ID.fullmatch(ledger["next_like"]))) or \
             not valid_like_links(ledger.get("likes", {})) or \
             not isinstance(ledger["issues"], dict) or not isinstance(ledger.get("daily", {}), dict) or \
             not isinstance(ledger.get("removed", []), list) or not all(isinstance(days, dict) and all(integer(count, 1) for count in days.values())
@@ -1030,13 +1029,15 @@ def likes_file(entries, links, counts):
         if entries[identifier]["status"] != "withdrawn" and link["node"] in counts}}
 
 
-def new_like_links(repo, entries, known):
+def new_like_links(repo, entries, known, start):
     """The like comments of live entries that have none recorded: one an earlier run posted but
     did not record, or a new one (at most MAX_LIKE_POSTS a run, a second apart, as GitHub asks of
-    requests that create content). Returns (links, IDs whose Issue could not be read or commented
-    on). Such an entry is skipped, so one deleted or hidden Issue holds no other entry back."""
+    requests that create content). Return links, failed IDs and the first ID deferred by the cap.
+    Resume there on the next run, wrapping at the end even if the saved ID has since disappeared."""
     links, failed, in_issue, unreachable, posts = {}, [], {}, set(), 0
-    for identifier, item in sorted(entries.items()):
+    deferred = None
+    for identifier in sorted(entries, key=lambda key: (key < start, key)):
+        item = entries[identifier]
         if identifier in known or item["status"] == "withdrawn":
             continue
         if item["issue"] in unreachable:
@@ -1052,17 +1053,22 @@ def new_like_links(repo, entries, known):
                 posts += 1
                 link = post_like(repo, item)
         except subprocess.CalledProcessError:
-            unreachable.add(item["issue"])
+            # A failed GET affects the whole Issue. A failed POST affects only
+            # this entry, and cached comments for its neighbours remain valid.
+            if item["issue"] not in in_issue:
+                unreachable.add(item["issue"])
             failed.append(identifier)
             continue
         if link is None:
+            if deferred is None:
+                deferred = identifier
             continue
         # What GitHub answered goes into the ledger only in the shape load() accepts.
         if valid_like_links({identifier: link}):
             links[identifier] = link
         else:
             failed.append(identifier)
-    return links, failed
+    return links, failed, deferred
 
 
 def refresh_likes(repo):
@@ -1073,7 +1079,7 @@ def refresh_likes(repo):
     whose Issue could not be reached are reported after the counts were committed."""
     latest_checkout()
     _, ledger, entries = load()
-    posted, failed = new_like_links(repo, entries, ledger.get("likes", {}))
+    posted, failed, deferred = new_like_links(repo, entries, ledger.get("likes", {}), ledger.get("next_like", ""))
     for attempt in range(3):
         if attempt:
             time.sleep(attempt)
@@ -1084,8 +1090,14 @@ def refresh_likes(repo):
         counts, gone = thumbs_up([link["node"] for link in links.values()])
         links = {identifier: link for identifier, link in links.items() if link["node"] not in gone}
         likes = likes_file(entries, links, counts)
-        if links == ledger.get("likes", {}) and LIKES.exists() and decode(LIKES.read_bytes()) == likes:
+        # Advance even when every attempted POST failed and the published counts stayed unchanged.
+        if (deferred == ledger.get("next_like") and links == ledger.get("likes", {})
+                and LIKES.exists() and decode(LIKES.read_bytes()) == likes):
             break
+        if deferred is None:
+            ledger.pop("next_like", None)
+        else:
+            ledger["next_like"] = deferred
         if links:
             ledger["likes"] = links
         else:

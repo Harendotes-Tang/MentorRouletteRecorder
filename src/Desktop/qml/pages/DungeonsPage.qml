@@ -8,6 +8,21 @@ import MentorRecorder 1.0
 Item {
     id: page
 
+    function tourSteps() {
+        return [
+            { target: regionPicker,
+              title: qsTr("查看副本概况"),
+              text: qsTr("选好统计区服，先看页首的副本数、尝试次数和通关次数。") },
+            { target: limitPicker,
+              title: qsTr("调整排行显示数量"),
+              text: qsTr("前 10、前 20 和全部只改变下方列表的显示数量。占比图仍按所选分类的通关次数计算。") },
+            { target: customizeButton,
+              title: qsTr("自定义通关占比图"),
+              text: qsTr("选择显示哪些占比图和分类，调整会自动保存。需要核对某个副本时，点击下方列表中的副本查看历史。") }
+        ]
+    }
+
+
     property int topLimit: 0
     property var rowsCache: []
     property var categoriesCache: []
@@ -206,6 +221,7 @@ Item {
                                                                  Runtime.app.dungeons.totalCompletedCount)
 
                 SegmentedControl {
+                    id: limitPicker
                     Layout.preferredWidth: 230
                     options: [
                         { value: 10, label: qsTr("前 10") },
@@ -217,6 +233,7 @@ Item {
                 }
 
                 AppButton {
+                    id: customizeButton
                     objectName: "customizeDungeonCharts"
                     text: qsTr("自定义显示")
                     iconName: "settings"
@@ -252,6 +269,7 @@ Item {
                     font.pixelSize: Theme.fs(12)
                 }
                 RecordRegionSelector {
+                    id: regionPicker
                     objectName: "statisticsRegionFilter"
                     Layout.preferredWidth: 150
                     selection: Runtime.app.recordRegion

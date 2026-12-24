@@ -5,6 +5,7 @@ using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Mutations;
 using MentorRecorder.Collector.Domain.Queries;
 using MentorRecorder.Collector.Domain.Time;
+using MentorRecorder.Collector.Reference;
 
 namespace MentorRecorder.Collector.Storage.Repositories;
 
@@ -148,6 +149,7 @@ public sealed class RunRepository
     /// <param name="runs">The records to move.</param>
     /// <param name="region">Destination region.</param>
     /// <param name="profileId">Destination character profile.</param>
+    /// <param name="duties">Resolves both sides as they would be grouped in the destination region.</param>
     /// <param name="transaction">Enclosing transaction.</param>
     /// <param name="yieldToLiveCapture">
     /// True for a batch move and its preview, which give way to a waiting live-capture write between records
@@ -155,16 +157,23 @@ public sealed class RunRepository
     /// work that must not be refused as a batch (audit 2026-12-06, H1a-1).
     /// </param>
     internal (string RunId, string MatchId)? FindRegionMigrationDuplicate(
-        IReadOnlyList<MentorRun> runs, Region region, long profileId, SqliteTransaction transaction,
+        IReadOnlyList<MentorRun> runs, Region region, long profileId, DutyCatalog duties, SqliteTransaction transaction,
         bool yieldToLiveCapture)
     {
+        // An inferred id supplements the old name match. Only records without an
+        // observed id may participate in that fallback, on either side of the move.
+        MigrationIdentity Identity(string runId, int? observedId, int? territoryId, string? name,
+            int? jobId, string? matched, string? entered, string? source) =>
+            new(runId, duties.ResolveContentId(observedId, territoryId, region),
+                observedId is null ? name : null, jobId, matched, entered, source);
+
         var index = new Dictionary<MigrationKey, List<MigrationIdentity>>();
         foreach (var run in runs)
         {
             // Many records of one duty and job share a key, so this scan grows with the square of the selection.
             if (yieldToLiveCapture)
                 _database.YieldToLiveCapture();
-            var identity = new MigrationIdentity(run.RunId, run.ContentId, run.DutyName, run.JobId,
+            var identity = Identity(run.RunId, run.ContentId, run.TerritoryId, run.DutyName, run.JobId,
                 UtcTimestamp.ToTextOrNull(run.MatchedAtUtc), UtcTimestamp.ToTextOrNull(run.EnteredAtUtc),
                 UtcTimestamp.ToTextOrNull(run.ImportMetadata?.SourceRecordedAtUtc));
             foreach (var key in identity.Keys())
@@ -183,7 +192,8 @@ public sealed class RunRepository
         using var command = _database.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            SELECT r.run_id, r.content_id, r.duty_name, r.job_id, r.matched_at_utc, r.entered_at_utc, i.source_recorded_at_utc
+            SELECT r.run_id, r.content_id, r.duty_name, r.job_id, r.matched_at_utc, r.entered_at_utc,
+                   i.source_recorded_at_utc, r.territory_id
             FROM mentor_runs r LEFT JOIN run_import_metadata i ON i.run_id = r.run_id
             WHERE r.region = $region AND (r.profile_id = $profile OR r.profile_id IS NULL)
                 AND r.job_id IS NOT NULL
@@ -196,7 +206,7 @@ public sealed class RunRepository
         {
             if (yieldToLiveCapture)
                 _database.YieldToLiveCapture();
-            var identity = new MigrationIdentity(reader.GetString(0), GetNullableInt(reader, 1),
+            var identity = Identity(reader.GetString(0), GetNullableInt(reader, 1), GetNullableInt(reader, 7),
                 GetNullableString(reader, 2), reader.GetInt32(3), GetNullableString(reader, 4),
                 GetNullableString(reader, 5), GetNullableString(reader, 6));
             foreach (var key in identity.Keys())
@@ -211,20 +221,27 @@ public sealed class RunRepository
     private enum MigrationTime { Matched, Entered, Source }
     private readonly record struct MigrationKey(int? ContentId, string? DutyName, int JobId, MigrationTime Kind, string Timestamp);
 
-    private sealed record MigrationIdentity(string RunId, int? ContentId, string? DutyName, int? JobId,
+    private sealed record MigrationIdentity(string RunId, int? ResolvedId, string? FallbackName, int? JobId,
         string? Matched, string? Entered, string? Source)
     {
         public IEnumerable<MigrationKey> Keys()
         {
-            if (JobId is not { } job || (ContentId is null && string.IsNullOrWhiteSpace(DutyName)))
-                yield break;
-            var name = ContentId is null ? DutyName : null;
-            if (Matched is not null) yield return new(ContentId, name, job, MigrationTime.Matched, Matched);
-            if (Entered is not null) yield return new(ContentId, name, job, MigrationTime.Entered, Entered);
-            if (Source is not null) yield return new(ContentId, name, job, MigrationTime.Source, Source);
+            if (JobId is not { } job) yield break;
+            if (ResolvedId is not null)
+                foreach (var key in TimedKeys(ResolvedId, null, job)) yield return key;
+            if (!string.IsNullOrWhiteSpace(FallbackName))
+                foreach (var key in TimedKeys(null, FallbackName, job)) yield return key;
+        }
+
+        private IEnumerable<MigrationKey> TimedKeys(int? id, string? name, int job)
+        {
+            if (Matched is not null) yield return new(id, name, job, MigrationTime.Matched, Matched);
+            if (Entered is not null) yield return new(id, name, job, MigrationTime.Entered, Entered);
+            if (Source is not null) yield return new(id, name, job, MigrationTime.Source, Source);
         }
 
         public bool CompatibleWith(MigrationIdentity other) =>
+            (ResolvedId is null || other.ResolvedId is null || ResolvedId == other.ResolvedId) &&
             (Matched is null || other.Matched is null || Matched == other.Matched) &&
             (Entered is null || other.Entered is null || Entered == other.Entered);
     }

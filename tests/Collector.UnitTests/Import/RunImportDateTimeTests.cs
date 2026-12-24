@@ -274,6 +274,37 @@ public sealed class RunImportDateTimeTests
     }
 
     [Theory]
+    [InlineData("+08:60")]
+    [InlineData("-25:00")]
+    [InlineData("+14:01")]
+    [InlineData("-14:01")]
+    public void InvalidOffsetOnlyRejectsRowsThatNeedLocalTime(string zone)
+    {
+        using var fixture = new TestDatabase();
+        var service = new RunImportService(fixture.Database, fixture.Clock);
+        var preview = service.PreviewSource("ROWS", rows: new JsonArray(
+            Candidate("2026-01-02 12:00"), Candidate("2026-01-03T12:00:00Z")), timeZone: zone);
+        Assert.False(Row(preview)["can_import"]!.GetValue<bool>());
+        Assert.NotEmpty(Row(preview)["errors"]!.AsArray());
+        Assert.True(Row(preview, 1)["can_import"]!.GetValue<bool>());
+        var result = service.Commit(preview["preview_id"]!.GetValue<string>(),
+            new[] { Row(preview, 1)["row_number"]!.GetValue<int>() }, true, Guid.NewGuid().ToString("D"));
+        Assert.Equal(1, result["imported_count"]!.GetValue<int>());
+    }
+
+    [Theory]
+    [InlineData("+14:00", "2026-01-01T22:00:00.000Z")]
+    [InlineData("-14:00", "2026-01-03T02:00:00.000Z")]
+    public void MaximumLocalOffsetIsInclusive(string zone, string expected)
+    {
+        using var fixture = new TestDatabase();
+        var preview = new RunImportService(fixture.Database, fixture.Clock)
+            .PreviewSource("ROWS", rows: new JsonArray(Candidate("2026-01-02 12:00")), timeZone: zone);
+        Assert.Equal(expected, Row(preview)["run"]!["entered_at_utc"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("2026-01-02 00:00 +08:00", "2026-01-01T16:00:00.000Z")]
     [InlineData("2026-10-11T09:00:00Z", "2026-10-11T09:00:00.000Z")]
     [InlineData("2026-10-11 09:00Z", "2026-10-11T09:00:00.000Z")]
     [InlineData("2026-10-11T09:00:00.1234567+08:00", "2026-10-11T01:00:00.123Z")]

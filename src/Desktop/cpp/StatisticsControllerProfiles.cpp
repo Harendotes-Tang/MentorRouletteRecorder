@@ -13,6 +13,7 @@
 #include "IBackend.h"
 #include "IpcFraming.h"
 
+#include <QCoreApplication>
 #include <QHash>
 #include <QPointer>
 #include <QSet>
@@ -150,8 +151,12 @@ void StatisticsController::projectCurrentProfiles()
 void StatisticsController::applyProfiles(const QJsonArray &profiles, quint64 serial)
 {
     m_profilesSerial = serial;
-    if (profiles == m_profiles)
+    const bool wasStale = std::exchange(m_characterProfilesStale, false);
+    if (profiles == m_profiles) {
+        if (wasStale)
+            Q_EMIT characterProfilesChanged();
         return;
+    }
     m_profiles = profiles;
     projectCurrentProfiles();
     // The dashboard may arrive before the new database identity. A number
@@ -222,7 +227,8 @@ void StatisticsController::watchProfileRequest(const QString &action, BackendRep
         suspendMilestone(QString());
     }
     const QPointer<BackendReply> guard(reply);
-    reply->whenDone(this, [this, action, guard, then = std::move(then), movesRuns, boundIdentityId](
+    reply->whenDone(this, [this, action, guard, then = std::move(then), movesRuns, boundIdentityId,
+                           connection = m_connectionGeneration](
                               bool ok, const QVariantMap &payload, const QString &code, const QString &message) {
         if (movesRuns) {
             // A request that was sent and then lost (timeout, closed pipe) may have been applied
@@ -232,14 +238,23 @@ void StatisticsController::watchProfileRequest(const QString &action, BackendRep
             const bool uncertain = !ok && !unsent && ((guard && guard->transportFailed())
                 || code == QLatin1String("ERR_PIPE_CLOSED") || code == QLatin1String("ERR_TIMEOUT")
                 || code == QLatin1String("ERR_DISCONNECTED"));
-            countRunMove(-1, ok || uncertain);
+            // The new connection reads its own dashboard on reconnect. A late
+            // answer cannot leave it waiting for a second, unscheduled read.
+            const bool needsRead = connection == m_connectionGeneration && (ok || uncertain);
+            countRunMove(-1, needsRead);
             // The read that follows the move only primes the observation.
-            if (ok || uncertain)
+            if (needsRead)
                 suspendMilestone(QString());
         }
-        if (!ok) {
+        if (!ok || connection != m_connectionGeneration) {
             if (--m_profileSavesInFlight == 0)
                 Q_EMIT characterProfileSavingChanged();
+            if (ok) {
+                Q_EMIT characterProfileFailed(action, QStringLiteral("ERR_DISCONNECTED"),
+                    QCoreApplication::translate("mr::IpcClient",
+                        "与后台服务的连接已中断，暂时无法确认操作结果。连接恢复后，请先检查操作结果。"));
+                return;
+            }
             const QString text = collector_text::replyErrorText(guard, message).text();
             Q_EMIT characterProfileFailed(action, code, text.isEmpty() ? code : text);
             return;

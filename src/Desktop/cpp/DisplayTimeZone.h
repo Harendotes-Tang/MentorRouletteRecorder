@@ -51,6 +51,8 @@ public:
     /// Choose the zone: an IANA id Qt knows, or "" for the system. An id Qt does
     /// not know is taken as "".
     static void set(const QString &id);
+    /// Notify cached day filters and formatters when the OS changes under LocalTime.
+    static void refreshSystemZone();
     /// \a id trimmed when Qt knows it, "" otherwise (and for "").
     static QString normalized(const QString &id);
     /// True while no zone of its own is chosen.

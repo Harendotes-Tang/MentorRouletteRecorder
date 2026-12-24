@@ -12,6 +12,8 @@ import MentorRecorder 1.0
 // four install steps on the right and 打开 npcap.com / 重新检测.
 Card {
     id: hero
+    readonly property alias tourHeadline: headline
+    readonly property alias tourChain: nodesRow
     objectName: "captureHeroPanel"
 
     readonly property CaptureChainModel chain: CaptureChainModel { copy: hero.copy }
@@ -109,6 +111,7 @@ Card {
                 spacing: 2
 
                 HeadingLabel {
+                    id: headline
                     objectName: "captureHeroHeadline"
                     Layout.fillWidth: true
                     text: Theme.live(hero.copy.headline())
@@ -326,6 +329,7 @@ Card {
 
     // -- dg-nodes: four equal columns, each under a 2 px rule in its tone -----
     RowLayout {
+        id: nodesRow
         Layout.fillWidth: true
         spacing: 16
 

@@ -6,6 +6,24 @@ import MentorRecorder 1.0
 Item {
     id: page
 
+    function tourSteps() {
+        return [
+            { target: searchField,
+              title: qsTr("搜索历史记录"),
+              text: qsTr("输入副本、职业或备注里的关键词查找记录。再用右侧的日期和区服缩小范围。") },
+            { target: filterRow,
+              title: qsTr("组合筛选条件"),
+              text: qsTr("组合类型、职业和结果等条件。找不到预期记录时，先检查筛选条件。") },
+            { target: tableHeader,
+              title: qsTr("整理列表，查看详情"),
+              text: qsTr("点击可排序的列标题更改顺序，拖动列边界调整宽度。打开一条记录可以查看详情、补写心得。") },
+            { target: pageHeader,
+              title: qsTr("导入与导出记录"),
+              text: qsTr("在这里导入已有记录，或导出 CSV、JSON。只想导出几场时，先勾选记录，再核对按钮上的数量。") }
+        ]
+    }
+
+
     signal openManualRequested()
     signal openImportRequested()
     signal openCorrectRequested()
@@ -18,6 +36,7 @@ Item {
     signal shareRequested(var run)
 
     property string detailTab: "info"
+    property bool tourActive: false
     property bool suspendFilter: false
     // A live reload recreates row delegates even when the visible page is the same.
     property var expandedReflections: ({})
@@ -130,6 +149,7 @@ Item {
     readonly property bool selectionBusy: Runtime.app.historyCheckAllLoading === true
     readonly property bool filterReady: !dateRange.selectionPending && fromField.valid && toField.valid && !rangeInverted
     readonly property bool canExport: !selectionBusy && !Runtime.app.historyBatchRunning
+        && (Runtime.app.historyMigrationReady || (checkedCount === 0 && characterFilter === 0))
         && !Runtime.app.historyFilterConfirmationPending && (checkedCount > 0 || (filterReady && !filterDebounce.running))
     function isChecked(runId) {
         if (typeof Runtime.app.isHistoryRunChecked !== "function")
@@ -174,17 +194,31 @@ Item {
     readonly property bool characterFeatures: {
         if (typeof Runtime.app.characterFeaturesVisible !== "function")
             return false
+        // A newly arrived directory can belong to a different database.
+        // Keep the applied condition intact while editing the other filters.
+        if (!page.characterFiltersReady && page.characterFilter !== 0)
+            return true
+        if (Runtime.app.characterProfilesStale)
+            return false
         Theme.trackBindingDependency(Runtime.app.characterProfiles)
         Theme.trackBindingDependency(Runtime.app.dashboard)
         return Runtime.app.characterFeaturesVisible(regionBox.selection)
     }
     // 0 every character, -1 the records assigned to none, else a profile id.
     property int characterFilter: 0
+    readonly property bool characterFiltersReady: Runtime.app.historyMigrationReady && !Runtime.app.characterProfilesStale
+    onCharacterFiltersReadyChanged: if (characterFiltersReady) dropStaleCharacterFilter()
+    function pickCharacter(profileId) {
+        if (!page.characterFiltersReady)
+            return
+        page.characterFilter = profileId
+        page.scheduleFilter()
+    }
     // The filter goes when what it names does: the picker disappears with the last second
     // character or unassigned record, and a character can be deleted while it is picked.
     // Left in force it would empty the list with nothing on show to say why.
     function dropStaleCharacterFilter() {
-        if (page.characterFilter === 0)
+        if (page.characterFilter === 0 || !page.characterFiltersReady)
             return
         const gone = page.characterFilter > 0
             && Runtime.app.characterProfile(page.characterFilter).profile_id === undefined
@@ -205,6 +239,7 @@ Item {
             return ""
         return run.profile_id === null ? qsTr("未分配") : page.characterNames.labelOf(run.profile_id)
     }
+    readonly property bool batchWritable: Runtime.app.historyMigrationReady && !Runtime.app.historyBatchRunning
     function requestBatch(action) {
         Runtime.app.cancelHistoryCheckAll()
         batchDialog.action = action
@@ -540,6 +575,8 @@ Item {
         page.applying = true
         Runtime.app.setHistoryFilter(filter)
         page.applying = false
+        if (!Runtime.app.historyFilterConfirmationPending && !Runtime.app.historyBatchRunning)
+            dateRange.rememberPreset()
     }
 
     function resetFilter() {
@@ -610,9 +647,9 @@ Item {
         dateRange.selectionPending = false
         searchField.text = filter.text || ""
         regionBox.selection = filter.region || ""
-        fromField.text = filter.from_utc ? Runtime.fmt.localDate(filter.from_utc) : ""
-        toField.text = filter.to_utc ? Runtime.fmt.localDate(filter.to_utc) : ""
-        dateRange.syncPreset()
+        dateRange.syncAppliedRange(filter.from_utc ? Runtime.fmt.localDate(filter.from_utc) : "",
+                                   filter.to_utc ? Runtime.fmt.localDate(filter.to_utc) : "")
+        categoryBox.drillDown = firstFilterValue(filter.duty_category) || ""
         categoryBox.currentIndex = filterIndex(categoryBox.model, "value", filter.duty_category)
         // The picker shows one job; a list of several is never reduced to its first.
         const jobIds = filterValues(filter.job_id)
@@ -669,6 +706,16 @@ Item {
         function onHistoryBatchChanged() {
             if (batchDialog.submitted && !Runtime.app.historyBatchRunning && page.checkedCount === 0)
                 batchDialog.close()
+        }
+    }
+
+    Connections {
+        target: Runtime.app.recovery
+        function onScopeChanging() {
+            filterConfirmation.answered = true
+            filterConfirmation.close()
+            batchDialog.close()
+            assignCharacterDialog.close()
         }
     }
 
@@ -816,9 +863,15 @@ Item {
                     objectName: "historyCategoryFilter"
                     leftPadding: 0
                     rightPadding: 0
-                    width: Math.max(66, Math.ceil(typeLabelMetrics.advanceWidth) + 44)
+                    width: Math.min(180, Math.max(66, Math.ceil(typeLabelMetrics.advanceWidth) + 44))
                     // value: the Chinese category RunFilter.duty_category carries; label: as shown.
-                    model: [{ value: null, label: qsTr("全部类型") }].concat(Theme.labelledCategories(Runtime.app.categoryOptions))
+                    property string drillDown: ""
+                    model: {
+                        const options = [{ value: null, label: qsTr("全部类型") }].concat(Theme.labelledCategories(Runtime.app.categoryOptions))
+                        if (drillDown && !options.some(entry => entry.value === drillDown))
+                            options.push({ value: drillDown, label: drillDown })
+                        return options
+                    }
                     textRole: "label"
                     displayText: currentIndex === 0 ? qsTr("类型") : currentText
                     Accessible.name: qsTr("类型筛选")
@@ -886,6 +939,7 @@ Item {
                     id: characterBox
                     objectName: "historyCharacterFilter"
                     visible: page.characterFeatures && !page.narrowFilters
+                    enabled: page.characterFiltersReady
                     leftPadding: 0
                     rightPadding: 0
                     width: Math.max(66, Math.ceil(characterLabelMetrics.advanceWidth) + 44)
@@ -896,10 +950,7 @@ Item {
                     markCurrent: false
                     displayText: page.characterFilter === 0 ? qsTr("角色") : currentText
                     Accessible.name: qsTr("角色筛选")
-                    onProfilePicked: function(profileId) {
-                        page.characterFilter = profileId
-                        page.scheduleFilter()
-                    }
+                    onProfilePicked: function(profileId) { page.pickCharacter(profileId) }
                     TextMetrics { id: characterLabelMetrics; font.pixelSize: Theme.fs(13); text: characterBox.displayText }
                 }
 
@@ -968,10 +1019,10 @@ Item {
                     enabled: shown
                     spacing: 8
                     AppButton { text: qsTr("取消勾选"); variant: "ghost"; Accessible.ignored: !batchBar.shown; onClicked: Runtime.app.clearCheckedHistoryRuns() }
-                    AppButton { objectName: "batchSoftDeleteButton"; text: qsTr("删除记录"); Accessible.ignored: !batchBar.shown; enabled: Runtime.app.checkedHistoryDeletedCount === 0; onClicked: page.requestBatch("soft_delete") }
-                    AppButton { objectName: "batchRestoreButton"; text: qsTr("恢复选中"); Accessible.ignored: !batchBar.shown; visible: Runtime.app.checkedHistoryDeletedCount > 0; enabled: Runtime.app.checkedHistoryDeletedCount === page.checkedCount; onClicked: page.requestBatch("restore") }
-                    AppButton { objectName: "batchPurgeButton"; text: qsTr("永久删除"); Accessible.ignored: !batchBar.shown; visible: Runtime.app.checkedHistoryDeletedCount > 0; enabled: Runtime.app.checkedHistoryDeletedCount === page.checkedCount; onClicked: page.requestBatch("purge") }
-                    AppButton { objectName: "batchAssignCharacterButton"; text: qsTr("改角色"); Accessible.ignored: !batchBar.shown; visible: page.characterFeatures; onClicked: assignCharacterDialog.ask() }
+                    AppButton { objectName: "batchSoftDeleteButton"; text: qsTr("删除记录"); Accessible.ignored: !batchBar.shown; enabled: page.batchWritable && Runtime.app.checkedHistoryDeletedCount === 0; onClicked: page.requestBatch("soft_delete") }
+                    AppButton { objectName: "batchRestoreButton"; text: qsTr("恢复选中"); Accessible.ignored: !batchBar.shown; visible: Runtime.app.checkedHistoryDeletedCount > 0; enabled: page.batchWritable && Runtime.app.checkedHistoryDeletedCount === page.checkedCount; onClicked: page.requestBatch("restore") }
+                    AppButton { objectName: "batchPurgeButton"; text: qsTr("永久删除"); Accessible.ignored: !batchBar.shown; visible: Runtime.app.checkedHistoryDeletedCount > 0; enabled: page.batchWritable && Runtime.app.checkedHistoryDeletedCount === page.checkedCount; onClicked: page.requestBatch("purge") }
+                    AppButton { objectName: "batchAssignCharacterButton"; text: qsTr("改角色"); Accessible.ignored: !batchBar.shown; visible: page.characterFeatures; enabled: page.batchWritable && !Runtime.app.characterProfilesStale; onClicked: assignCharacterDialog.ask() }
                     // Shown for every selection, so the feature can be found; one it
                     // cannot take (an automatic record, records of two regions, a
                     // deleted one) greys the button, and resting on it says why.
@@ -986,7 +1037,7 @@ Item {
                             anchors.fill: parent
                             text: qsTr("迁移区服")
                             Accessible.ignored: !batchBar.shown
-                            enabled: moveRegion.eligible && Runtime.app.historyMigrationReady && !Runtime.app.historyBatchRunning
+                            enabled: moveRegion.eligible && page.batchWritable && !Runtime.app.characterProfilesStale
                             onClicked: {
                                 Runtime.app.cancelHistoryCheckAll()
                                 regionMigrationDialog.ask(Runtime.app.historyMigrationSource, page.checkedCount)
@@ -1268,7 +1319,7 @@ Item {
                     text: page.selectionBusy ? qsTr("取消读取") : qsTr("勾选全部 %1 条").arg(Runtime.app.runs.total)
                     variant: "ghost"
                     visible: page.selectionBusy || (page.checkedCount > 0 && Runtime.app.runs.total > page.checkedCount)
-                    enabled: page.selectionBusy || (!Runtime.app.historyBatchRunning && !Runtime.app.runs.loading)
+                    enabled: page.selectionBusy || (page.batchWritable && !Runtime.app.runs.loading)
                     onClicked: {
                         if (page.selectionBusy) Runtime.app.cancelHistoryCheckAll()
                         else Runtime.app.checkAllMatchingHistoryRuns()
@@ -1343,16 +1394,14 @@ Item {
                 objectName: "historyMoreCharacter"
                 Layout.fillWidth: true
                 visible: page.characterFeatures
+                enabled: page.characterFiltersReady
                 region: regionBox.selection
                 selection: page.characterFilter
                 includeAll: true
                 includeUnassigned: true
                 markCurrent: false
                 Accessible.name: qsTr("角色筛选")
-                onProfilePicked: function(profileId) {
-                    page.characterFilter = profileId
-                    page.scheduleFilter()
-                }
+                onProfilePicked: function(profileId) { page.pickCharacter(profileId) }
             }
             AppButton { Layout.alignment: Qt.AlignRight; text: qsTr("完成"); onClicked: moreFilters.close() }
         }
@@ -1453,7 +1502,7 @@ Item {
                     text: batchDialog.purge ? qsTr("确认永久删除") : batchDialog.action === "restore" ? qsTr("确认恢复") : qsTr("确认删除")
                     variant: "primary"
                     busy: Runtime.app.historyBatchRunning
-                    enabled: !Runtime.app.historyBatchRunning && page.checkedCount > 0 && batchReason.text.trim().length > 0
+                    enabled: page.batchWritable && page.checkedCount > 0 && batchReason.text.trim().length > 0
                     onClicked: { batchDialog.submitted = true; Runtime.app.mutateCheckedHistoryRuns(batchDialog.action, Theme.storedReason(batchReason.text)) }
                 }
             }
@@ -1464,10 +1513,11 @@ Item {
     // underneath keeps its full width and stays scrollable (MouseArea does not
     // consume wheel events).
     MouseArea {
+        objectName: "historyDetailBackdrop"
         anchors.fill: parent
         z: 5
-        visible: Runtime.app.hasSelection
-        enabled: Runtime.app.hasSelection
+        visible: details.visible
+        enabled: visible
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: details.closeRequested()
     }
@@ -1475,9 +1525,9 @@ Item {
     RunDetailPanel {
         id: details
         property Item opener: null
-        onVisibleChanged: if (!visible) opener = null
+        onVisibleChanged: if (!visible && !page.tourActive) opener = null
         Keys.onEscapePressed: closeRequested()
-        visible: Runtime.app.hasSelection
+        visible: Runtime.app.hasSelection && !page.tourActive
         enabled: Runtime.app.recovery.identityVerified
         anchors.top: parent.top
         anchors.right: parent.right

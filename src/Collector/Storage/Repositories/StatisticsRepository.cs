@@ -494,8 +494,9 @@ public sealed class StatisticsRepository
                     : _duties.FindByTerritory(group.Key.TerritoryId, region);
                 // The chart counts clears. Only a category shared by all of them
                 // describes this row; a mixed row needs per-run classification.
+                // A tie-break may supply a name, but must never guess a filterable identity.
                 string? CategoryOf(StatRow row) => _duties.Categories.Resolve(
-                    row.DutyCategory, row.ContentId, row.TerritoryId, row.Region) ?? mapped?.DutyCategory;
+                    row.DutyCategory, row.ContentId, row.TerritoryId, row.Region);
 
                 var completed = 0;
                 string? category = null;
@@ -540,14 +541,9 @@ public sealed class StatisticsRepository
     /// <param name="row">Row read for the statistics.</param>
     private (Region Region, int? ContentId, int? TerritoryId) DutyKey(StatRow row)
     {
-        if (row.ContentId is { } contentId)
+        if (_duties.ResolveContentId(row.ContentId, row.TerritoryId, row.Region) is { } contentId)
         {
             return (row.Region, contentId, null);
-        }
-
-        if (_duties.FindUniqueByTerritory(row.TerritoryId, row.Region) is { } duty)
-        {
-            return (row.Region, duty.ContentId, null);
         }
 
         return _duties.FindByTerritory(row.TerritoryId, row.Region) is null

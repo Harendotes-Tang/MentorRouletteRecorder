@@ -1066,7 +1066,8 @@ Invoke-WithPackageOutputLock -Directory $OutputRoot -Build {
         }
 
         Write-Head '补构建 / Ensure build outputs'
-        & $BuildScript -Configuration $Configuration -NoRestore -Distribution
+        # Only verify.ps1 has already restored the solution for this run.
+        & $BuildScript -Configuration $Configuration -NoRestore:(-not $SkipVerify) -Distribution
         if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
         }

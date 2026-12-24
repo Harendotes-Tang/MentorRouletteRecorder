@@ -26,8 +26,8 @@ MentorRecorder.Collector.exe --replay-decoded <fixture.decoded.json> [--profile 
 ```
 
 - `--db` 也可写作 `--database`，两者均被接受；Phase 1 的脚本使用后者。
-- 省略 `--db` 时：`--replay` 写 `%TEMP%\MentorRecorder\replay\<固件哈希>.db`，
-  `--replay-decoded` 写 `%TEMP%\MentorRecorder\replay-decoded\<选中档案哈希或 unmatched>\<固件哈希>.db`。
+- 省略 `--db` 时：`--replay` 写 `%TEMP%\MentorRecorder\replay-v2\replay\<固件哈希>.db`，
+  `--replay-decoded` 写 `%TEMP%\MentorRecorder\replay-v2\replay-decoded\<有效档案哈希或 unmatched>\<固件哈希>.db`。
 - 两个模式**都无条件将 JSON 报告输出到标准输出**，`--json` 对它们没有任何影响。
   该选项用于 `--serve` / `--version` / `--validate-profile` / `--list-profiles` /
   `--capture-doctor`。
@@ -79,7 +79,12 @@ MentorRecorder.Collector.exe --replay-decoded <fixture.decoded.json> [--profile 
 `profile_status` 变为 `UNSUPPORTED`，每条报文都被 `E_PROFILE_UNSUPPORTED` 拒绝，写入为零。
 这是"游戏已更新而档案未更新"的离线复现。以旧结构解析新版本，正是本项目拒绝出现的失败。
 
-## 幂等：重放两次不会产生重复
+## 回放输入与幂等
+
+首次回放将样本原始文件摘要和有效档案标识与 `fixture_id` 关联。内嵌档案随样本一起校验。
+显式指定 `--db` 时，同名样本的内容或有效档案变化，或旧库已有对应会话或记录但没有摘要，
+都会拒绝复用并保留原有记录。要比较不同输入，请为每种输入指定独立的新库。
+解析拒绝仍计入诊断。写入失败会回滚本次回放的会话、记录、事件、诊断和摘要，可在排除故障后重试。
 
 对同一个数据库重放同一个测试样本两次，第二次的 `runs_created`、`runs_updated`、
 `events_appended`、`revisions_appended` 全为 0，`idempotent_replay` 为 `true`，

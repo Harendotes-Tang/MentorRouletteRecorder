@@ -10,6 +10,7 @@ import MentorRecorder 1.0
 // No 诊断模式 switch: nothing reads Settings.diagnosticsMode.
 Card {
     id: tools
+    readonly property alias tourExport: exportRow
     objectName: "captureToolsPanel"
 
     readonly property bool maintainer: Runtime.app.maintainerToolsVisible
@@ -117,6 +118,7 @@ Card {
     }
 
     SettingsRow {
+        id: exportRow
         objectName: "exportDiagnosticsRow"
         label: qsTr("导出诊断报告")
         // What a player needs before pressing 导出 is what the file omits.

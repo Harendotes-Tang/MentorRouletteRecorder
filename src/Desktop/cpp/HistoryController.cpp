@@ -180,7 +180,16 @@ void HistoryController::invalidateDatabaseScope()
     clearSelection();
     discardCheckedRuns();
     clearRegionMigrationPreview();
-    m_runs->reloadForNewDatabase();
+    // Profile numbers can refer to someone else in the new database. A pending
+    // change belonged to the discarded selection, even if it named no profile.
+    m_historyFilter.remove(QStringLiteral("profile_id"));
+    m_historyFilter.remove(QStringLiteral("profile_unassigned"));
+    m_filterFacets->setFilter(m_historyFilter);
+    if (m_filterConfirmationPending)
+        confirmHistoryFilterChange(false);
+    else
+        Q_EMIT historyFilterChanged();
+    m_runs->reloadForNewDatabase(m_historyFilter);
 }
 
 void HistoryController::adoptRunRevisionFromEvent(const QJsonObject &run)
@@ -497,6 +506,8 @@ void HistoryController::confirmHistoryFilterChange(bool apply)
     const QJsonObject next = m_proposedFilter;
     m_filterConfirmationPending = false;
     m_proposedFilter = {};
+    m_proposedFromDay.clear();
+    m_proposedToDay.clear();
     Q_EMIT filterConfirmationChanged();
     if (apply && !m_batchRunning) {
         clearCheckedRuns();

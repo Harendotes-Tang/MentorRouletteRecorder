@@ -8,6 +8,21 @@ import MentorRecorder 1.0
 Item {
     id: page
 
+    function tourSteps() {
+        return [
+            { target: regionPicker,
+              title: qsTr("确认统计范围"),
+              text: qsTr("先确定要比较的区服。若页首提示有未知职业，核对次数时也要留意这些记录。") },
+            { target: roleCard,
+              title: qsTr("查看职能分布"),
+              text: qsTr("职能占比按导随次数统计。点击有数据的职能，可以查看对应的历史记录。") },
+            { target: jobHeadings,
+              title: qsTr("对比职业表现"),
+              text: qsTr("逐行对比职业的次数、中途加入、完成率和平均耗时。点击职业行可回看具体场次。") }
+        ]
+    }
+
+
     property var rowsCache: []
     property var rolesCache: []
     property bool presentationActive: true
@@ -154,6 +169,7 @@ Item {
                 objectName: "jobsHeader"
                 title: qsTr("职业统计")
                 RecordRegionSelector {
+                    id: regionPicker
                     objectName: "statisticsRegionFilter"
                     Layout.preferredWidth: 150
                     selection: Runtime.app.recordRegion
@@ -225,6 +241,7 @@ Item {
                     spacing: 0
 
                     RowLayout {
+                        id: jobHeadings
                         Layout.fillWidth: true
                         Layout.preferredHeight: 40
                         Layout.leftMargin: 16

@@ -176,7 +176,7 @@ public sealed class ReplayTests
     {
         using var root = new PinnedDataRoot("ReplayTests");
         var decoded = Path.Combine(DecodedDirectory, "synthetic_complete.decoded.json");
-        var temporary = Path.Combine(Path.GetTempPath(), "MentorRecorder", "replay",
+        var temporary = Path.Combine(Path.GetTempPath(), "MentorRecorder", "replay-v2", "replay",
             ReplayFixtureLoader.Load(FixturePath).Sha256 + ".db");
         var existedBefore = File.Exists(temporary);
 
@@ -185,6 +185,7 @@ public sealed class ReplayTests
             DecodedReplayRunner.Run(decoded, SyntheticProfile.Path));
 
         Assert.Equal("startup.elevated_data_dir_elsewhere", semantic.Text.Key);
+        Assert.Equal(temporary, semantic.Location);
         Assert.Equal("startup.elevated_data_dir_elsewhere", parsed.Text.Key);
         Assert.StartsWith(Path.GetTempPath(), parsed.Location, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(existedBefore, File.Exists(temporary));

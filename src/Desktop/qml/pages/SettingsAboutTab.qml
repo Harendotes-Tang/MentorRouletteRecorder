@@ -9,6 +9,7 @@ ColumnLayout {
     id: tab
 
     signal openDisclosureRequested()
+    signal openPageTourRequested()
     signal openReleaseNotesRequested()
     property bool releaseNotesAvailable: false
 
@@ -84,6 +85,17 @@ ColumnLayout {
         Flow {
             Layout.fillWidth: true
             spacing: 8
+            AppButton {
+                objectName: "aboutPageTourButton"
+                text: qsTr("界面引导")
+                iconName: "circle-help"
+                onClicked: {
+                    forceActiveFocus(Qt.TabFocusReason)
+                    tab.openPageTourRequested()
+                }
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+            }
             // 这个软件做什么、不做什么：普通的说明窗口，只有「关闭」。
             AppButton {
                 objectName: "aboutExplanationButton"

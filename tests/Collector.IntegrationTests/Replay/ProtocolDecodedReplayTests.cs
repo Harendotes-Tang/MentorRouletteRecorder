@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 using MentorRecorder.Collector.Protocol.Profiles;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Time;
@@ -215,6 +216,69 @@ public sealed class ProtocolDecodedReplayTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void EventWriteFailureRollsBackTheWholeReplayAndAllowsRetry(int accepted)
+    {
+        using var temp = new TempDirectory("DecodedIt");
+        var path = temp.Combine("replay.db");
+        var fixture = FixturePath("synthetic_complete");
+        using var database = SqliteDatabase.Open(path, SystemClock.Instance);
+        using var command = database.CreateCommand();
+        command.CommandText = FormattableString.Invariant($"""
+            CREATE TRIGGER reject_event BEFORE INSERT ON run_events
+            WHEN (SELECT COUNT(*) FROM run_events) = {accepted}
+            BEGIN SELECT RAISE(ABORT, 'replay event refused'); END;
+            """);
+        command.ExecuteNonQuery();
+
+        var failure = Assert.Throws<SqliteException>(() => DecodedReplayRunner.Run(fixture, ProfilePath, path));
+        Assert.Contains("replay event refused", failure.Message);
+        command.CommandText = """
+            SELECT (SELECT COUNT(*) FROM capture_sessions) + (SELECT COUNT(*) FROM mentor_runs)
+                 + (SELECT COUNT(*) FROM run_events) + (SELECT COUNT(*) FROM run_revisions)
+                 + (SELECT COUNT(*) FROM parser_errors)
+                 + (SELECT COUNT(*) FROM application_settings WHERE key LIKE 'replay.input.%')
+            """;
+        Assert.Equal(0L, command.ExecuteScalar());
+
+        command.CommandText = "DROP TRIGGER reject_event";
+        command.ExecuteNonQuery();
+        var retry = DecodedReplayRunner.Run(fixture, ProfilePath, path);
+        Assert.Equal(4, retry.Writes.EventsAppended);
+        Assert.Equal(1, retry.Writes.RevisionsAppended);
+        Assert.Equal(0, retry.Parser.ParseFailed);
+        Assert.Equal(RunResult.Completed, Assert.Single(retry.Runs).Result);
+    }
+
+    [Fact]
+    public void ChangedDecodedInputCannotReuseACompletedRun()
+    {
+        using var temp = new TempDirectory("DecodedIt");
+        var path = temp.Combine("replay.db");
+        var fixture = FixturePath("synthetic_complete");
+        var original = DecodedReplayRunner.Run(fixture, ProfilePath, path);
+        var changed = temp.Combine("changed.decoded.json");
+        var copy = JsonNode.Parse(File.ReadAllText(fixture))!;
+        copy["messages"]![3]!["t_ms"] = 126_000;
+        WriteFixture(changed, copy);
+
+        var conflict = Assert.Throws<InvalidDataException>(() => DecodedReplayRunner.Run(changed, ProfilePath, path));
+        Assert.Contains("replay input conflict", conflict.Message);
+        var intact = DecodedReplayRunner.Run(fixture, ProfilePath, path);
+        Assert.Equal(original.Runs, intact.Runs);
+        Assert.Equal(120_000, Assert.Single(intact.Runs).DurationMs);
+        var separate = DecodedReplayRunner.Run(changed, ProfilePath, temp.Combine("separate.db"));
+        Assert.Equal(121_000, Assert.Single(separate.Runs).DurationMs);
+    }
+
+    private static void WriteFixture(string path, JsonNode fixture)
+    {
+        File.WriteAllText(path, fixture.ToJsonString());
+        File.WriteAllText(path + ".sha256", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))));
+    }
+
+    [Theory]
     [InlineData(MentorRecorder.Collector.Protocol.Parsing.ProfileMessageParser.ErrorRingCapacity)]
     [InlineData(ParserErrorRepository.MaxRows + 1)]
     public void ReplayCountsEveryRefusalAndPreservesTheRetainedDiagnostics(int repeated)
@@ -232,8 +296,7 @@ public sealed class ProtocolDecodedReplayTests
         }
         fixture["messages"] = messages;
         var fixturePath = temp.Combine("many-errors.decoded.json");
-        File.WriteAllText(fixturePath, fixture.ToJsonString());
-        File.WriteAllText(fixturePath + ".sha256", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fixturePath))));
+        WriteFixture(fixturePath, fixture);
 
         var path = temp.Combine("replay.db");
         var decoded = DecodedFixtureLoader.Load(fixturePath);
@@ -275,7 +338,7 @@ public sealed class ProtocolDecodedReplayTests
     }
 
     [Fact]
-    public void ReplayingOneSessionWithADifferentProfileKeepsBothDiagnosticsOnce()
+    public void ConflictingProfileIsRejectedWithoutReplacingLegacyOrCurrentDiagnostics()
     {
         using var temp = TempDirectory.Reserve("DecodedIt");
         var path = temp.Combine("replay.db");
@@ -299,10 +362,10 @@ public sealed class ProtocolDecodedReplayTests
         {
             var matched = DecodedReplayRunner.Run(fixture, ProfilePath, path);
             Assert.Equal("E_LEN_MISMATCH", Assert.Single(matched.Parser.Errors).Code);
-            var unmatched = DecodedReplayRunner.Run(fixture, ProfilePathFor("synthetic-cn-shape-v1"), path);
-            var mismatch = Assert.Single(unmatched.Parser.Errors);
-            Assert.Equal("E_PROFILE_UNSUPPORTED", mismatch.Code);
-            Assert.Equal(2 + mismatch.Count, stored.Count());
+            var conflict = Assert.Throws<InvalidDataException>(() =>
+                DecodedReplayRunner.Run(fixture, ProfilePathFor("synthetic-cn-shape-v1"), path));
+            Assert.Contains("replay input conflict", conflict.Message);
+            Assert.Equal(2, stored.Count());
         }
     }
 
@@ -406,8 +469,7 @@ public sealed class ProtocolDecodedReplayTests
         packets[3] = packets[4]!.DeepClone();
         packets[4] = territory;
         var fixturePath = directory.Combine("queue-territory.decoded.json");
-        File.WriteAllText(fixturePath, fixture.ToJsonString());
-        File.WriteAllText(fixturePath + ".sha256", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fixturePath))));
+        WriteFixture(fixturePath, fixture);
 
         var replay = DecodedReplayRunner.Run(fixturePath, profilePath, directory.Combine("replay.db"));
 
@@ -530,10 +592,12 @@ public sealed class ProtocolDecodedReplayTests
         packets[2]!["payload_hex"] = "ae01000000000000"; // duty 430
         packets[3]!["payload_hex"] = "5501000000000000"; // return to housing area 341
         var fixturePath = directory.Combine("region.decoded.json");
-        File.WriteAllText(fixturePath, fixture.ToJsonString());
-        File.WriteAllText(fixturePath + ".sha256", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fixturePath))));
+        WriteFixture(fixturePath, fixture);
 
         var original = DecodedReplayRunner.Run(fixturePath, ProfilePathFor(profileId));
+        var conflict = Assert.Throws<InvalidDataException>(() =>
+            DecodedReplayRunner.Run(fixturePath, profilePath, original.DatabasePath));
+        Assert.Contains("replay input conflict", conflict.Message);
         var replay = DecodedReplayRunner.Run(fixturePath, profilePath);
         Assert.NotEqual(original.DatabasePath, replay.DatabasePath);
         Assert.Equal(0, replay.Parser.ParseFailed);
@@ -630,8 +694,7 @@ public sealed class ProtocolDecodedReplayTests
                 Message(861_000, 0x00ab, Payload(136, (2, 0x81), (3, 0x02)))),
         };
         var path = Path.Combine(directory, "global.decoded.json");
-        File.WriteAllText(path, fixture.ToJsonString());
-        File.WriteAllText(path + ".sha256", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))));
+        WriteFixture(path, fixture);
         return path;
     }
 

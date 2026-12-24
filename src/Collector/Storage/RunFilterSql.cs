@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.Queries;
@@ -201,7 +202,7 @@ public static class RunFilterSql
         AddTextList(clauses, parameters, "run_id", filter.RunIds, "rid");
         AddIntList(clauses, parameters, "job_id", filter.JobIds, "jid");
         if (filter.DutyCategories.Count > 0)
-            AddTextList(clauses, parameters, EffectiveDutyCategory(parameters, duties), filter.DutyCategories, "dcat");
+            clauses.Add(DutyCategoryMatches(parameters, duties.Categories, filter.DutyCategories));
         AddTextList(
             clauses,
             parameters,
@@ -374,34 +375,51 @@ public static class RunFilterSql
         clauses.Add($"{column} IN ({string.Join(", ", names)})");
     }
 
-    // This CASE is applied before COUNT, LIMIT and calendar aggregation. Its membership
-    // comes from the same resolver as display/statistics, never from translated names.
-    private static string EffectiveDutyCategory(List<KeyValuePair<string, object?>> parameters, DutyCatalog duties)
+    // Apply the projection before COUNT, LIMIT and calendar aggregation. Only a blank
+    // category can inherit an ordinary catalogue category; explicit raids can be reclassified.
+    private static string DutyCategoryMatches(List<KeyValuePair<string, object?>> parameters,
+        DutyCategoryProjection projection, IReadOnlyList<string> categories)
     {
-        var regional = new List<string>();
+        var wanted = categories.ToHashSet(StringComparer.Ordinal);
+        var names = BindAll(parameters, categories, "dcat");
+        var missing = new List<string>();
+        var alliance = new List<string>();
+        var checkAlliance = wanted.Contains(DutyCategoryProjection.RaidCategory) !=
+                            wanted.Contains(DutyCategoryProjection.AllianceCategory);
         foreach (var region in Enum.GetValues<Region>())
         {
-            var identities = new List<string>();
-            var content = duties.Categories.AllianceContentIds(region);
-            var territories = duties.Categories.AllianceTerritoryIds(region);
-            var suffix = ((int)region).ToString(CultureInfo.InvariantCulture);
-            AddIntList(identities, parameters, "content_id", content, "dcat_content" + suffix + "_");
-            if (territories.Count > 0)
-            {
-                var byTerritory = new List<string>();
-                AddIntList(byTerritory, parameters, "territory_id", territories, "dcat_territory" + suffix + "_");
-                identities.Add("(content_id IS NULL AND " + byTerritory[0] + ")");
-            }
-            if (identities.Count == 0) continue;
-            var regionParameter = "$dcat_region" + suffix;
-            parameters.Add(new(regionParameter, EnumWire<Region>.Format(region)));
-            regional.Add("(region = " + regionParameter + " AND (" + string.Join(" OR ", identities) + "))");
+            var (content, territories) = projection.MissingCategoryMatches(region, wanted);
+            AddCategoryIdentities(missing, parameters, "missing", region, content, territories);
+            if (checkAlliance)
+                AddCategoryIdentities(alliance, parameters, "alliance", region,
+                    projection.AllianceContentIds(region), projection.AllianceTerritoryIds(region));
         }
-        if (regional.Count == 0) return "duty_category";
-        parameters.Add(new("$dcat_raw", DutyCategoryProjection.RaidCategory));
-        parameters.Add(new("$dcat_alliance", DutyCategoryProjection.AllianceCategory));
-        return "CASE WHEN (duty_category IS NULL OR trim(duty_category, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) = '' OR duty_category = $dcat_raw) AND ("
-            + string.Join(" OR ", regional) + ") THEN $dcat_alliance ELSE duty_category END";
+
+        const string blank = "duty_category IS NULL OR trim(duty_category, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) = ''";
+        var raw = $"duty_category IN ({names})";
+        if (alliance.Count > 0)
+        {
+            parameters.Add(new("$dcat_raw", DutyCategoryProjection.RaidCategory));
+            parameters.Add(new("$dcat_alliance", DutyCategoryProjection.AllianceCategory));
+            raw = $"CASE WHEN duty_category = $dcat_raw AND ({string.Join(" OR ", alliance)}) " +
+                  $"THEN $dcat_alliance IN ({names}) ELSE {raw} END";
+        }
+        return missing.Count == 0 ? raw : $"CASE WHEN {blank} THEN ({string.Join(" OR ", missing)}) ELSE {raw} END";
+    }
+
+    // Each membership list is one bound array, so SQL size and parameter count are
+    // bounded by service count even when several large categories are selected.
+    private static void AddCategoryIdentities(List<string> alternatives, List<KeyValuePair<string, object?>> parameters,
+        string prefix, Region region, IReadOnlyList<int> content, IReadOnlyList<int> territories)
+    {
+        if (content.Count == 0 && territories.Count == 0) return;
+        var token = EnumWire<Region>.Format(region);
+        var key = "$dcat_" + prefix + "_" + token;
+        parameters.Add(new(key, token));
+        parameters.Add(new(key + "_content", JsonSerializer.Serialize(content)));
+        parameters.Add(new(key + "_territory", JsonSerializer.Serialize(territories)));
+        alternatives.Add($"(region = {key} AND (content_id IN (SELECT value FROM json_each({key}_content)) " +
+            $"OR (content_id IS NULL AND territory_id IN (SELECT value FROM json_each({key}_territory)))))");
     }
 
     private static void AddTextList(

@@ -1,4 +1,6 @@
 #include "DesktopTestRunner.h"
+#include "AppController.h"
+#include "AppSettings.h"
 #include "DisplayTimeZone.h"
 #include "ExportController.h"
 #include "Formatters.h"
@@ -139,6 +141,204 @@ class HistorySelectionTests final : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void unverifiedRowsCannotEnterTheSelection()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        mr::AppSettings settings(directory.filePath(QStringLiteral("desktop.ini")), nullptr);
+        ControlledBackend backend;
+        mr::AppController app(&backend, &settings, nullptr, nullptr, mr::TtsService::EngineMode::Mock);
+        const auto record = row(firstId(), 3);
+        const auto other = row(secondId(), 2);
+        const auto reconnect = [&] {
+            backend.online = false;
+            Q_EMIT backend.connectionChanged();
+            backend.online = true;
+            Q_EMIT backend.connectionChanged();
+        };
+        const auto identify = [&] {
+            const auto status = backend.last(QStringLiteral("GetStatus")).reply;
+            QVERIFY(status && !status->isFinished());
+            status->succeed({{"database_path", directory.filePath(QStringLiteral("a.db"))}});
+            QVERIFY(app.historyMigrationReady());
+        };
+        const auto tryUnverifiedPage = [&] {
+            QVERIFY(!app.historyMigrationReady());
+            app.runs()->reload();
+            backend.completePage(other);
+            QVERIFY(!app.runs()->isLoading());
+            QCOMPARE(app.runs()->rowCount(), 1);
+            app.setHistoryRunChecked(app.runs()->runAt(0), true);
+            app.setCurrentHistoryPageChecked(true);
+            app.checkAllMatchingHistoryRuns();
+            QVERIFY(!app.isHistoryRunChecked(secondId()));
+            QVERIFY(!backend.last(QStringLiteral("QueryHistorySelection")).reply);
+        };
+
+        // The first verified database need not be the first to answer QueryRuns.
+        tryUnverifiedPage();
+        reconnect();
+        identify();
+        QVERIFY(app.runs()->isLoading());
+        app.setHistoryRunChecked(other, true);
+        app.setCurrentHistoryPageChecked(true);
+        QCOMPARE(app.checkedHistoryRunCount(), 0);
+        app.runs()->reload();
+        backend.completePage(record);
+        app.setCurrentHistoryPageChecked(true);
+        QCOMPARE(app.checkedHistoryRunCount(), 1);
+
+        // A different connection can supply a page and disappear before GetStatus.
+        // Returning to the same database keeps only the original selection.
+        reconnect();
+        tryUnverifiedPage();
+        app.runs()->reload();
+        const auto latePage = backend.last(QStringLiteral("QueryRuns")).reply;
+        reconnect();
+        identify();
+        latePage->succeed({{"items", QJsonArray{QJsonObject::fromVariantMap(other)}},
+                           {"page_info", QJsonObject{{"page", 1}, {"total", 1}}}});
+        QVERIFY(app.runs()->isLoading());
+        app.setCurrentHistoryPageChecked(true);
+        QCOMPARE(app.checkedHistoryRunIds(), QStringList{firstId()});
+        reconnect();
+        app.runs()->reload();
+        backend.completePage(record);
+        app.setHistoryRunChecked(record, false);
+        QCOMPARE(app.checkedHistoryRunCount(), 0);
+    }
+
+    void checkedWritesWaitForTheSameDatabase_data()
+    {
+        QTest::addColumn<QString>("action");
+        QTest::addColumn<bool>("deleted");
+        QTest::newRow("delete") << QStringLiteral("soft_delete") << false;
+        QTest::newRow("restore") << QStringLiteral("restore") << true;
+        QTest::newRow("purge") << QStringLiteral("purge") << true;
+        QTest::newRow("assign") << QStringLiteral("assign_profile") << false;
+    }
+
+    void checkedWritesWaitForTheSameDatabase()
+    {
+        QFETCH(QString, action);
+        QFETCH(bool, deleted);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        mr::AppSettings settings(directory.filePath(QStringLiteral("desktop.ini")), nullptr);
+        ControlledBackend backend;
+        mr::AppController app(&backend, &settings, nullptr, nullptr, mr::TtsService::EngineMode::Mock);
+        const QString status = QStringLiteral("GetStatus");
+        const QString batch = QStringLiteral("BatchMutateRuns");
+        const QJsonObject database{{QStringLiteral("database_path"), directory.filePath(QStringLiteral("a.db"))}};
+        const auto submit = [&] {
+            if (action == QLatin1String("assign_profile"))
+                app.assignCheckedHistoryRunsToProfile(7, QStringLiteral("reason"));
+            else
+                app.mutateCheckedHistoryRuns(action, QStringLiteral("reason"));
+        };
+        QVERIFY(backend.last(status).reply);
+        backend.last(status).reply->succeed(database);
+        QVERIFY(app.historyMigrationReady());
+        app.setHistoryFilter({{QStringLiteral("deleted_only"), deleted}});
+        const auto record = row(firstId(), 3, deleted);
+        backend.completePage(record);
+        app.setHistoryRunChecked(record, true);
+        QCOMPARE(app.checkedHistoryRunCount(), 1);
+        submit();
+        const auto original = backend.last(batch);
+        QVERIFY(original.reply && !original.id.isEmpty());
+        QCOMPARE(original.payload.value(QStringLiteral("action")).toString(), action);
+        original.reply->failTransport(QStringLiteral("ERR_PIPE_CLOSED"), QStringLiteral("lost"));
+        backend.online = false;
+        Q_EMIT backend.connectionChanged();
+        submit();
+        QCOMPARE(backend.last(batch).reply, original.reply);
+        backend.online = true;
+        Q_EMIT backend.connectionChanged();
+        QVERIFY(!app.historyMigrationReady());
+        submit();
+        QCOMPARE(backend.last(batch).reply, original.reply);
+        backend.last(status).reply->fail(QStringLiteral("ERR_TIMEOUT"), QStringLiteral("late"));
+        submit();
+        QCOMPARE(backend.last(batch).reply, original.reply);
+        QCOMPARE(app.checkedHistoryRunCount(), 1);
+        app.retryDashboard();
+        backend.last(status).reply->succeed(database);
+        QVERIFY(app.historyMigrationReady());
+        submit();
+        const auto retry = backend.last(batch);
+        QVERIFY(retry.reply && retry.reply != original.reply);
+        QCOMPARE(retry.id, original.id);
+        QCOMPARE(retry.payload, original.payload);
+        retry.reply->succeed({{QStringLiteral("changed_count"), 1}});
+        QCOMPARE(app.checkedHistoryRunCount(), 0);
+    }
+
+    void switchingDatabasesDropsTheProfileAndPendingFilter()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        mr::AppSettings settings(directory.filePath(QStringLiteral("desktop.ini")), nullptr);
+        ControlledBackend backend;
+        mr::AppController app(&backend, &settings, nullptr, nullptr, mr::TtsService::EngineMode::Mock);
+        const auto identify = [&](const QString &name) {
+            const auto status = backend.last(QStringLiteral("GetStatus")).reply;
+            QVERIFY(status && !status->isFinished());
+            status->succeed({{QStringLiteral("database_path"), directory.filePath(name)}});
+            QVERIFY(app.historyMigrationReady());
+        };
+        const auto reconnect = [&] {
+            backend.online = false;
+            Q_EMIT backend.connectionChanged();
+            backend.online = true;
+            Q_EMIT backend.connectionChanged();
+        };
+        identify(QStringLiteral("a.db"));
+        const auto profiles = QJsonArray{QJsonObject{{"profile_id", 7}, {"region", "CN"}},
+                                         QJsonObject{{"profile_id", 8}, {"region", "CN"}}};
+        backend.last(QStringLiteral("GetDashboardStats")).reply->succeed({{"profiles", profiles}});
+        app.setHistoryFilter({{"text", "keep"}, {"profile_id", 7}});
+        const auto record = row(firstId(), 3);
+        backend.completePage(record);
+        app.setHistoryRunChecked(record, true);
+        app.setHistoryFilter({{"profile_id", 8}});
+        QVERIFY(app.historyFilterConfirmationPending());
+        reconnect();
+        app.setExportTargetOverride(directory.path());
+        app.exportCsv();
+        app.exportJson();
+        QVERIFY(!backend.last(QStringLiteral("ExportCsv")).reply);
+        QVERIFY(!backend.last(QStringLiteral("ExportJson")).reply);
+        identify(QStringLiteral("a.db"));
+        QCOMPARE(app.historyFilter().value("profile_id").toInt(), 7);
+        QVERIFY(app.historyFilterConfirmationPending());
+        QCOMPARE(app.checkedHistoryRunCount(), 1);
+        reconnect();
+        backend.last(QStringLiteral("GetDashboardStats")).reply->succeed({{"profiles", profiles}});
+        QCOMPARE(app.characterProfile(7).value("profile_id").toInt(), 7);
+        const auto before = backend.calls.size();
+        identify(QStringLiteral("b.db"));
+        QVERIFY(!app.historyFilterConfirmationPending());
+        QCOMPARE(app.checkedHistoryRunCount(), 0);
+        app.confirmHistoryFilterChange(true);
+        app.mutateCheckedHistoryRuns(QStringLiteral("soft_delete"), QStringLiteral("stale"));
+        QVERIFY(!backend.last(QStringLiteral("BatchMutateRuns")).reply);
+        const QJsonObject expected{{"date_field", "matched_at_utc"}, {"text", "keep"}};
+        QCOMPARE(QJsonObject::fromVariantMap(app.historyFilter()), expected);
+        bool reloaded = false;
+        for (const auto &call : backend.calls.sliced(before)) {
+            if (call.type != QLatin1String("QueryRuns"))
+                continue;
+            const auto filter = call.payload.value("filter").toObject();
+            QVERIFY(!filter.contains("profile_id"));
+            reloaded |= filter == expected;
+        }
+        QVERIFY(reloaded);
+        app.setExportTargetOverride(directory.path());
+        app.exportCsv();
+        QCOMPARE(backend.last(QStringLiteral("ExportCsv")).payload.value("filter").toObject(), expected);
+    }
+
     void anIncompletePageKeepsThePreviousSelection()
     {
         ControlledBackend backend;

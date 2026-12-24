@@ -281,6 +281,10 @@ public sealed partial class LiveProtocolPipeline :
     private (IClock? Clock, TimeSpan At) _lastMessageReceivedAt;
     private string? _sessionId;
     private bool _active;
+    // Unlike the processor's last transaction result, a lost observation fences the entire
+    // session. Only the stop may still write, with the time and reason of its first attempt.
+    private string? _sessionStorageError;
+    private (CaptureEndReason Reason, DateTimeOffset AtUtc, TimeSpan Mono)? _pendingStop;
 
     /// <summary>
     /// Directions of connections, by the opaque key their messages carry, that delivered at least one
@@ -610,6 +614,8 @@ public sealed partial class LiveProtocolPipeline :
         using var liveCapture = _database.AnnounceLiveCaptureWaits();
         lock (_gate)
         {
+            if (_pendingStop is not null || _sessionStorageError is not null)
+                throw new InvalidOperationException("the previous capture still has a pending stop");
             _active = true;
             _sessionId = captureSessionId;
             _sessionTimer = Stopwatch.StartNew();
@@ -757,6 +763,11 @@ public sealed partial class LiveProtocolPipeline :
                     return;
                 }
 
+                // Refuse the backlog before it can change calibration, identity or the capture
+                // clock after a failed transaction, even if the bound parser has since changed.
+                ThrowIfStorageFailed(_sessionStorageError);
+                if (_pendingStop is not null) return;
+
                 // Durations are measured against readings taken by the capture source's own
                 // stopwatch, so the last one observed is what a lifecycle event must be stamped
                 // with (see LifecycleMono).
@@ -785,10 +796,8 @@ public sealed partial class LiveProtocolPipeline :
                     return;
                 }
 
-                // A durable write failure is latched until teardown. Do not let queued messages
-                // advance the state machine after the first missing observation while the
-                // controller's asynchronous fault path is stopping the source.
-                ThrowIfStorageFailed();
+                // A calibration bind on this very message may have failed to replay its backlog.
+                ThrowIfStorageFailed(_sessionStorageError);
                 // A run this message matches belongs to the character that logged in on its connection.
                 if (ParseAndPublish(_parser, message) is { } error)
                 {
@@ -800,6 +809,8 @@ public sealed partial class LiveProtocolPipeline :
                 if (_popWatch is { Contradicted: true })
                 {
                     WithdrawContradictedLocalProfile();
+                    // Finish retiring the file and flagging its runs before faulting the worker.
+                    ThrowIfStorageFailed(_sessionStorageError);
                 }
 
                 if (_sharedIdleAgain)
@@ -830,7 +841,7 @@ public sealed partial class LiveProtocolPipeline :
     {
         lock (_gate)
         {
-            if (!SessionMatches(captureSessionId) || droppedCount <= 0)
+            if (!SessionMatches(captureSessionId) || droppedCount <= 0 || _pendingStop is not null)
             {
                 return;
             }
@@ -840,6 +851,7 @@ public sealed partial class LiveProtocolPipeline :
             _calibration.RecordSessionHealth(new CaptureSessionHealth(
                 captureSessionId, CaptureSilentReason.None, null, 0, DecodedMessagesDropped: droppedCount));
             _shared.PublicEvidenceLoss(decoded: droppedCount);
+            if (_sessionStorageError is not null) return;
 
             if (_processor is null)
             {
@@ -866,7 +878,7 @@ public sealed partial class LiveProtocolPipeline :
     {
         lock (_gate)
         {
-            if (!SessionMatches(captureSessionId))
+            if (!SessionMatches(captureSessionId) || _pendingStop is not null || _sessionStorageError is not null)
             {
                 return;
             }
@@ -903,12 +915,13 @@ public sealed partial class LiveProtocolPipeline :
         ArgumentNullException.ThrowIfNull(connectionKey);
         lock (_gate)
         {
-            if (!SessionMatches(captureSessionId))
+            if (!SessionMatches(captureSessionId) || _pendingStop is not null)
             {
                 return;
             }
 
             _shared.PublicEvidenceLoss(damaged: 1);
+            if (_sessionStorageError is not null) return;
 
             if (_processor is null)
             {
@@ -964,38 +977,46 @@ public sealed partial class LiveProtocolPipeline :
         using var liveCapture = _database.AnnounceLiveCaptureWaits();
         lock (_gate)
         {
-            try
-            {
-                if (_processor is not null && SessionMatches(captureSessionId))
-                {
-                    ApplyAndPublish(() => _processor.OnCaptureStopped(
-                        reason == CaptureEndReason.ProcessExit,
-                        _clock.UtcNow,
-                        LifecycleMono(),
-                        faulted: reason == CaptureEndReason.Error));
-                }
-            }
-            finally
-            {
-                _shared.CompletePublicEvidence(captureSessionId, reason);
-                _active = false;
-                _sessionId = null;
-                ForgetLogins();
-                _sharedSwapOwed = null;
-                _sharedBindOwed = null;
-                _localRebindOwed = null;
-                ForgetCardWait();
-                _candidateObserver?.Flush();
-                _candidateObserver = null;
-                _calibration.Stop();
-                SaveCalibrationEvidence();
-                // Staging belongs to the session that just ended; the flushed bursts may complete a verdict.
-                _shared.OnCaptureStopped();
-                _shared.Evaluate();
-                _sessionTimer?.Stop();
-                _runTimer?.Stop();
-            }
+            if (!SessionMatches(captureSessionId)) return;
+
+            if (_processor is { } processor)
+                FinishRecording(processor, reason);
+
+            // A withdrawal can predate the actual capture failure. Never use the withdrawal's
+            // normal end reason to certify a faulted capture's evidence.
+            _shared.CompletePublicEvidence(captureSessionId, reason);
+            _active = false;
+            _sessionId = null;
+            _pendingStop = null;
+            _sessionStorageError = null;
+            ForgetLogins();
+            _sharedSwapOwed = null;
+            _sharedBindOwed = null;
+            _localRebindOwed = null;
+            ForgetCardWait();
+            _candidateObserver?.Flush();
+            _candidateObserver = null;
+            _calibration.Stop();
+            SaveCalibrationEvidence();
+            // Staging belongs to the session that just ended; the flushed bursts may complete a verdict.
+            _shared.OnCaptureStopped();
+            _shared.Evaluate();
+            _sessionTimer?.Stop();
         }
+    }
+
+    /// <summary>
+    /// A withdrawal ends the run the same way as a normal capture stop. If either fails, the
+    /// controller retries the original observation, even when the retry itself is a fault stop.
+    /// </summary>
+    private void FinishRecording(SemanticEventProcessor processor, CaptureEndReason reason)
+    {
+        _pendingStop ??= (reason, _clock.UtcNow, LifecycleMono());
+        var stop = _pendingStop.Value;
+        _runTimer?.Stop();
+        ApplyAndPublish(() => processor.OnCaptureStopped(
+            stop.Reason == CaptureEndReason.ProcessExit, stop.AtUtc, stop.Mono,
+            faulted: stop.Reason == CaptureEndReason.Error));
     }
 
     /// <summary>
@@ -1117,7 +1138,8 @@ public sealed partial class LiveProtocolPipeline :
         var beforeOffers = machine.MatchOffers;
 
         action();
-        ThrowIfStorageFailed();
+        // A successful final write may settle a run even after a previous observation was lost.
+        ThrowIfStorageFailed(_processor?.LastStorageError);
 
         var stateChanged = PublishTransition(machine, beforeState, beforeId, beforeOffers, stagedMono);
         var changed = beforeId is not null && PublishRunBefore(machine, beforeId, beforeRun, stateChanged);
@@ -1248,12 +1270,12 @@ public sealed partial class LiveProtocolPipeline :
     private static bool IsTerminal(RunState state) =>
         state is not (Domain.RunState.Idle or Domain.RunState.MentorMatched or Domain.RunState.EnteredDuty);
 
-    private void ThrowIfStorageFailed()
+    private void ThrowIfStorageFailed(string? error)
     {
-        if (!string.IsNullOrWhiteSpace(_processor?.LastStorageError))
+        if (!string.IsNullOrWhiteSpace(error))
         {
-            throw new InvalidOperationException(
-                "live protocol storage failed: " + _processor.LastStorageError);
+            _sessionStorageError ??= error;
+            throw new InvalidOperationException("live protocol storage failed: " + error);
         }
     }
 

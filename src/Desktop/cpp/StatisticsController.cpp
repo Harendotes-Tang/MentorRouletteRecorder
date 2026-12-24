@@ -834,6 +834,13 @@ int StatisticsController::pendingReviewCount() const
 void StatisticsController::forgetAchievementSettings()
 {
     ++m_connectionGeneration;
+    if (m_profilesSerial != 0 && !m_characterProfilesStale) {
+        m_characterProfilesStale = true;
+        Q_EMIT characterProfilesChanged();
+    }
+    // Identity ids are local to a database. GetStatus on the next connection
+    // must not make an offer left over from this connection actionable.
+    applyIdentities({}, ++m_achievementReadSerial);
     m_loadedAchievementRegions.clear();
     m_achievementRegionsSwept = false;
     m_failedAchievementRegions.clear();
@@ -875,10 +882,22 @@ void StatisticsController::updateAchievementBaseline(int goal, int baseline, con
     if (m_baselineSavesInFlight++ == 0)
         Q_EMIT baselineSavingChanged();
     m_backend->updateAchievementBaseline(goal, baseline, reason, {}, region, profile)
-        ->whenDone(this, [this, region, profile](bool ok, const QVariantMap &payload, const QString &code,
+        ->whenDone(this, [this, region, profile, connection = m_connectionGeneration](
+                                bool ok, const QVariantMap &payload, const QString &code,
                                 const QString &message) {
             m_regionalObservations[region].ready = false;
-            // Before the outcome, so whoever takes the answer may already send again.
+            if (ok && connection == m_connectionGeneration) {
+                // A reopened guide may already have one edited field. Block a second
+                // write until both stored values are read after this acknowledgement.
+                // Reads issued while the save was outstanding may still carry the old pair.
+                ++m_achievementObservationGeneration;
+                m_loadedAchievementRegions.remove(region);
+                if (region == m_baselineRegion && m_achievementSettingsLoaded) {
+                    m_achievementSettingsLoaded = false;
+                    Q_EMIT achievementSettingsLoadedChanged();
+                }
+            }
+            // Release the in-flight guard before delivering the outcome.
             if (--m_baselineSavesInFlight == 0)
                 Q_EMIT baselineSavingChanged();
             if (!ok) {

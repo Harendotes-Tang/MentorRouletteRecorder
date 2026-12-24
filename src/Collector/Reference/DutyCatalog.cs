@@ -329,6 +329,13 @@ public sealed class DutyCatalog
     }
 
     /// <summary>
+    /// Uses the observed id, including an unrecognised one, or a unique territory identity
+    /// in the requested region. This comparison key never changes the recorded facts.
+    /// </summary>
+    internal int? ResolveContentId(int? contentId, int? territoryId, Region region) =>
+        contentId ?? FindUniqueByTerritory(territoryId, region)?.ContentId;
+
+    /// <summary>
     /// Territories that identify <paramref name="contentId"/> and nothing else, across every
     /// installed region file. A run that observed only such a territory is a run of this duty,
     /// which is what lets a content-id filter find it (docs/statistics-definitions.md

@@ -192,9 +192,10 @@ ApplicationWindow {
     readonly property bool suppressOnboarding: typeof Runtime.suppressOnboarding !== "undefined" ? Runtime.suppressOnboarding : false
     // 每次启动只调度一次；首次引导及业务弹窗优先，普通截图保持原画面。
     property bool releaseNotesWaiting: false
+    property bool dashboardTourWaiting: false
     readonly property var releaseNotesController: typeof Runtime.releaseNotes !== "undefined" ? Runtime.releaseNotes : null
-    function presentReleaseNotes() {
-        if (!releaseNotesWaiting || !window.visible || window.visibility === Window.Minimized)
+    function presentStartupPopup() {
+        if ((!dashboardTourWaiting && !releaseNotesWaiting) || !window.visible || window.visibility === Window.Minimized)
             return
         // An inline editor on the record page is no overlay child, but is still being written
         // in (audit 2026-11-10 L2-1); one parked there is not (audit 2026-11-26 L2-2).
@@ -203,6 +204,11 @@ ApplicationWindow {
         const children = Overlay.overlay.children
         for (let i = 0; i < children.length; ++i) {
             if (children[i].visible) return
+        }
+        if (dashboardTourWaiting) {
+            dashboardTourWaiting = false
+            pageTour.start(pageTour.pages.find(entry => entry.tourPage === dashboard))
+            return
         }
         releaseNotesWaiting = false
         releaseNotesDialog.open()
@@ -221,8 +227,9 @@ ApplicationWindow {
         objectName: "releaseNotesPoll"
         interval: 250
         repeat: true
-        running: window.releaseNotesWaiting && window.visible && window.visibility !== Window.Minimized
-        onTriggered: window.presentReleaseNotes()
+        running: (window.dashboardTourWaiting || window.releaseNotesWaiting)
+                 && window.visible && window.visibility !== Window.Minimized
+        onTriggered: window.presentStartupPopup()
     }
     readonly property bool forceBaselineDialog: typeof Runtime.forceBaselineDialog !== "undefined" ? Runtime.forceBaselineDialog : false
     readonly property bool forceDisclosure: typeof Runtime.forceDisclosure !== "undefined" ? Runtime.forceDisclosure : false
@@ -459,6 +466,10 @@ ApplicationWindow {
     Connections {
         target: Runtime.app
         function onCurrentPageChanged() {
+            // A warning or reminder may take the user elsewhere during a tour.
+            window.dashboardTourWaiting = false
+            if (pageTour.visible && (pageTour.choosing || pageTour.chapter.index !== Runtime.app.currentPage))
+                pageTour.close()
             if (typeof Runtime.reflections !== "undefined")
                 Runtime.reflections.setActive(Runtime.app.currentPage === 7)
         }
@@ -556,6 +567,9 @@ ApplicationWindow {
             if (!baselineDialog.saving)
                 return
             baselineDialog.saving = false
+            if (Runtime.app.firstRun && Runtime.app.currentPage === 0 && !baselineDialog.reopened
+                    && !window.suppressOnboarding && !window.forceBaselineDialog)
+                window.dashboardTourWaiting = true
             Runtime.app.completeFirstRun()
             baselineDialog.close()
         }
@@ -1063,13 +1077,20 @@ ApplicationWindow {
                                     // Lucide icons (components/Lucide.js) where the
                                     // prototype had 01-06.
                                     model: [
-                                        { index: 0, icon: "layout-dashboard", label: qsTr("总览") },
-                                        { index: 1, icon: "history", label: qsTr("历史记录") },
-                                        { index: 7, icon: "notebook-pen", label: qsTr("全部心得") },
-                                        { index: 2, icon: "swords", label: qsTr("副本统计") },
-                                        { index: 3, icon: "chart-column", label: qsTr("职业统计") },
-                                        { index: 4, icon: "activity", label: qsTr("捕获诊断") },
-                                        { index: 5, icon: "settings", label: qsTr("设置") },
+                                        { index: 0, icon: "layout-dashboard", tourPage: dashboard, label: qsTr("总览"),
+                                          hint: qsTr("检查捕获状态，补录场次，查看成就进度") },
+                                        { index: 1, icon: "history", tourPage: historyPage, label: qsTr("历史记录"),
+                                          hint: qsTr("筛选场次、查看详情和导出记录") },
+                                        { index: 7, icon: "notebook-pen", tourPage: reflectionsPage, label: qsTr("全部心得"),
+                                          hint: qsTr("查找心得，生成分享图片") },
+                                        { index: 2, icon: "swords", tourPage: dungeonsPage, label: qsTr("副本统计"),
+                                          hint: qsTr("查看副本排行，调整通关占比图") },
+                                        { index: 3, icon: "chart-column", tourPage: jobsPage, label: qsTr("职业统计"),
+                                          hint: qsTr("查看职能分布，对比各职业完成率") },
+                                        { index: 4, icon: "activity", tourPage: capturePage, label: qsTr("捕获诊断"),
+                                          hint: qsTr("排查自动记录问题，导出诊断报告") },
+                                        { index: 5, icon: "settings", tourPage: settingsPage, label: qsTr("设置"),
+                                          hint: qsTr("调整界面、语音播报和成就目标") },
                                         { index: 6, icon: "clipboard-check", label: qsTr("对照核对") }
                                     ]
 
@@ -1104,6 +1125,7 @@ ApplicationWindow {
                         // .status-panel: its own tint and border so it reads
                         // as a plate on the chrome rather than a nav card.
                         Card {
+                            id: sidebarStatus
                             Layout.fillWidth: true
                             padding: 12
                             spacing: 7
@@ -1206,6 +1228,7 @@ ApplicationWindow {
                         DashboardPage {
                             presentationActive: window.chartsActive
                             id: dashboard
+                            captureStatus: sidebarStatus
                             anchors.fill: parent
                             // Keep the scrollbar in the shell's outer gutter.
                             anchors.rightMargin: -16
@@ -1239,6 +1262,7 @@ ApplicationWindow {
 
                         HistoryPage {
                             id: historyPage
+                            tourActive: pageTour.visible && !pageTour.choosing && pageTour.chapter.tourPage === historyPage
 
                             anchors.fill: parent
                             // The notice floats over the page's bottom-right corner,
@@ -1280,6 +1304,7 @@ ApplicationWindow {
                             contentWidthLimit: 1440
 
                         DungeonsPage {
+                            id: dungeonsPage
                             presentationActive: window.chartsActive
                             anchors.fill: parent
                         }
@@ -1290,6 +1315,7 @@ ApplicationWindow {
                             contentWidthLimit: 1280
 
                         JobsPage {
+                            id: jobsPage
                             presentationActive: window.chartsActive
                             anchors.fill: parent
                         }
@@ -1370,6 +1396,7 @@ ApplicationWindow {
                             anchors.fill: parent
                             onOpenBaselineRequested: baselineDialog.openDialog(true)
                             onOpenDisclosureRequested: disclosureDialog.openDialog()
+                            onOpenPageTourRequested: pageTour.choose()
                             onOpenImportRequested: window.openImportDialog()
                             releaseNotesAvailable: window.releaseNotesController !== null
                                 && window.releaseNotesController.text.length > 0
@@ -1750,6 +1777,20 @@ ApplicationWindow {
 
     CalibrationEvidenceDialog {
         evidenceController: typeof Runtime.calibrationEvidence !== "undefined" ? Runtime.calibrationEvidence : null
+    }
+
+    PageTour {
+        id: pageTour
+        objectName: "pageTour"
+        parent: Overlay.overlay
+        pages: pageEntries.model.filter(entry => entry.tourPage)
+        onClosed: {
+            if (Runtime.app.currentPage !== 5 && Runtime.app.currentPage !== 8) {
+                const row = pageEntries.model.findIndex(entry => entry.index === Runtime.app.currentPage)
+                if (row >= 0)
+                    pageEntries.itemAt(row).forceActiveFocus(Qt.TabFocusReason)
+            }
+        }
     }
 
     BaselineDialog {

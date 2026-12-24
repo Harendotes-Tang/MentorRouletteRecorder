@@ -30,9 +30,8 @@
 // applied), and either is sent again on the next connection.
 //
 // While 显示时区 follows the computer, the computer's own zone can change under
-// a running app: each time the application becomes active the computer's zone
-// id is compared with the one in force at the last send, and a different one
-// is sent again as a change (re-review RA-5).
+// a running app. Activation and reconnection refresh the local day filters
+// and send the new zone through the same path as a settings change.
 // ---------------------------------------------------------------------------
 
 #include <QByteArray>
@@ -66,13 +65,16 @@ public:
     /// than from a refusal: whether the zone was applied is not known.
     bool unconfirmed() const { return m_unconfirmed; }
 
-    /// While following the computer, sends the zone again when the computer's
-    /// zone id differs from the one in force at the last send. Called whenever
-    /// the application becomes active.
-    void checkSystemZone();
+    /// Returns true when a system change was announced to all consumers,
+    /// including this sync. Offline changes are sent on the next connection.
+    bool checkSystemZone();
     /// Test seam: where the computer's zone id is read (QTimeZone::systemTimeZoneId
     /// unless set). Set it before the backend connects.
-    void setSystemZoneIdSource(std::function<QByteArray()> source) { m_systemZoneId = std::move(source); }
+    void setSystemZoneIdSource(std::function<QByteArray()> source)
+    {
+        m_systemZoneId = std::move(source);
+        m_observedSystemZone = m_systemZoneId();
+    }
     /// Stops this object from ever sending a zone. For a screenshot run against
     /// the real backend: the zone is Collector process state shared with the
     /// player's own Desktop, and the run's test-mode settings must not replace
@@ -104,8 +106,8 @@ private:
     bool m_unconfirmed = false;
     bool m_sendingDisabled = false;
     std::function<QByteArray()> m_systemZoneId;
-    // The computer's zone id when the zone was last sent.
-    QByteArray m_systemZoneSent;
+    // Sending a retry must not consume a change before local filters hear it.
+    QByteArray m_observedSystemZone;
     quint64 m_generation = 0;
     // A change sent but not acknowledged: the next connection reports it as one.
     bool m_changeUnacknowledged = false;

@@ -253,6 +253,13 @@ void AppController::wireRunCompletion()
 
 void AppController::wireRecovery()
 {
+    connect(m_recovery, &RecoveryController::scopeChanged, this, [this] {
+        // Legacy global ids cannot be attributed to a particular database.
+        m_dismissedRegistrations = m_settings
+            ? m_settings->value(dismissedRegistrationsKey(), QString()).split(QLatin1Char(','), Qt::SkipEmptyParts)
+            : QStringList{};
+        Q_EMIT characterIdentitiesChanged();
+    });
     connect(m_recovery, &RecoveryController::scopeChanging, this, [this] {
         // QML closes the old editor before the recovery journal changes.
         // Its close callbacks must not re-offer a queued run from that scope.
@@ -1658,31 +1665,20 @@ void AppController::refreshTrend()
     m_statistics->refreshTrend();
 }
 
-namespace {
-constexpr auto kDismissedRegistrationsKey = "dashboard/dismissed_registrations";
-} // namespace
-
-const QStringList &AppController::dismissedRegistrations() const
+QString AppController::dismissedRegistrationsKey() const
 {
-    if (!m_dismissedRegistrationsRead) {
-        m_dismissedRegistrationsRead = true;
-        if (m_settings)
-            m_dismissedRegistrations = m_settings->value(QLatin1String(kDismissedRegistrationsKey), QString())
-                                           .split(QLatin1Char(','), Qt::SkipEmptyParts);
-    }
-    return m_dismissedRegistrations;
+    return QStringLiteral("dashboard/dismissed_registrations/") + m_recovery->databaseKey();
 }
 
 QVariantList AppController::pendingCharacterIdentities(const QString &region) const
 {
     QVariantList asked = m_statistics->pendingCharacterIdentities(region);
-    const QStringList &dismissed = dismissedRegistrations();
     // Only the naming of a character that is already bound can be put off: a character
     // without a profile holds its runs back until it is answered.
-    asked.removeIf([&dismissed](const QVariant &value) {
+    asked.removeIf([this](const QVariant &value) {
         const QVariantMap identity = value.toMap();
         return identity.value(QStringLiteral("state")).toString() == QLatin1String("BOUND")
-            && dismissed.contains(QString::number(identity.value(QStringLiteral("identity_id")).toInt()));
+            && m_dismissedRegistrations.contains(QString::number(identity.value(QStringLiteral("identity_id")).toInt()));
     });
     return asked;
 }
@@ -1690,14 +1686,21 @@ QVariantList AppController::pendingCharacterIdentities(const QString &region) co
 void AppController::dismissCharacterRegistration(int identityId)
 {
     const QString id = QString::number(identityId);
-    if (identityId <= 0 || dismissedRegistrations().contains(id))
+    if (!m_recovery->identityVerified() || identityId <= 0 || m_dismissedRegistrations.contains(id))
+        return;
+    // GetStatus may precede the new connection's first list of naming offers.
+    if (!std::ranges::any_of(m_statistics->pendingCharacterIdentities({}), [identityId](const QVariant &value) {
+            const QVariantMap identity = value.toMap();
+            return identity.value(QStringLiteral("identity_id")).toInt() == identityId
+                && identity.value(QStringLiteral("state")).toString() == QLatin1String("BOUND");
+        }))
         return;
     m_dismissedRegistrations.append(id);
     // Bounded: a machine sees a handful of characters, and an old id is only ever stale.
     while (m_dismissedRegistrations.size() > 32)
         m_dismissedRegistrations.removeFirst();
     if (m_settings)
-        m_settings->setValue(QLatin1String(kDismissedRegistrationsKey),
+        m_settings->setValue(dismissedRegistrationsKey(),
                              m_dismissedRegistrations.join(QLatin1Char(',')));
     Q_EMIT characterIdentitiesChanged();
 }
@@ -2565,19 +2568,34 @@ void AppController::resetHistoryFilter()
 }
 
 void AppController::setHistoryRunChecked(const QVariantMap &run, bool checked)
-{ m_history->setRunChecked(run, checked); }
+{
+    if (!checked || historyMigrationReady())
+        m_history->setRunChecked(run, checked);
+}
 void AppController::setCurrentHistoryPageChecked(bool checked)
-{ m_history->setCurrentPageChecked(checked); }
+{
+    if (!checked || historyMigrationReady())
+        m_history->setCurrentPageChecked(checked);
+}
 void AppController::checkAllMatchingHistoryRuns()
-{ m_history->checkAllMatchingRuns(); }
+{
+    if (historyMigrationReady())
+        m_history->checkAllMatchingRuns();
+}
 void AppController::cancelHistoryCheckAll()
 { m_history->cancelCheckAll(); }
 void AppController::clearCheckedHistoryRuns()
 { m_history->clearCheckedRuns(); }
 void AppController::mutateCheckedHistoryRuns(const QString &action, const QString &reason)
-{ m_history->mutateCheckedRuns(action, reason); }
+{
+    if (historyMigrationReady())
+        m_history->mutateCheckedRuns(action, reason);
+}
 void AppController::assignCheckedHistoryRunsToProfile(int profileId, const QString &reason)
-{ m_history->assignCheckedRunsToProfile(profileId, reason); }
+{
+    if (historyMigrationReady() && (profileId == 0 || !characterProfilesStale()))
+        m_history->assignCheckedRunsToProfile(profileId, reason);
+}
 void AppController::confirmHistoryFilterChange(bool apply)
 { m_history->confirmHistoryFilterChange(apply); }
 void AppController::refreshHistoryRetentionSettings()
@@ -2991,15 +3009,29 @@ QString AppController::exportTargetOverride() const
     return m_export->targetOverride();
 }
 
+namespace {
+bool canExportHistory(const AppController &app)
+{
+    if (app.historyCheckAllLoading() || app.historyBatchRunning())
+        return false;
+    if (app.historyMigrationReady())
+        return true;
+    // The save dialog freezes these database-local ids before asking for a path.
+    const auto filter = app.historyFilter();
+    return app.checkedHistoryRunCount() == 0 && !filter.contains(QStringLiteral("profile_id"))
+        && !filter.value(QStringLiteral("profile_unassigned")).toBool();
+}
+} // namespace
+
 void AppController::exportCsv()
 {
-    if (!m_history->checkAllLoading() && !m_history->batchRunning())
+    if (canExportHistory(*this))
         m_export->exportCsv(m_history->largeCheckedBatchTargets());
 }
 
 void AppController::exportJson()
 {
-    if (!m_history->checkAllLoading() && !m_history->batchRunning())
+    if (canExportHistory(*this))
         m_export->exportJson(m_history->largeCheckedBatchTargets());
 }
 

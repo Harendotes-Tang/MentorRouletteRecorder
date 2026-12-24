@@ -353,6 +353,46 @@ foreach ($definition in $functions) {{ . ([scriptblock]::Create($definition.Exte
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual({"Passed": 42, "Failed": 0, "Skipped": 0}, json.loads(result.stdout))
 
+    def test_native_traditional_dpi_must_report_a_completed_qt_log(self) -> None:
+        # Execute only the required-case checks, with CTest's empty GUI stdout and a real Qt log.
+        name = "MentorRecorderNavigationTraditionalDpi"
+        with tempfile.TemporaryDirectory(prefix="mr dpi result ") as folder:
+            log = Path(folder) / "tests/Desktop.Tests" / (name + ".qtlog.txt")
+            log.parent.mkdir(parents=True)
+            code = f"""
+$ErrorActionPreference = 'Stop'
+$BuildDir = {ps_literal(folder)}
+$tokens = $null; $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile({ps_literal(SCRIPT)}, [ref]$tokens, [ref]$errors)
+foreach ($stmt in $ast.EndBlock.Statements) {{
+    if (($stmt -is [Management.Automation.Language.AssignmentStatementAst] -and
+         $stmt.Left.Extent.Text -in '$ForegroundCTests', '$NoSkipCTests') -or
+        ($stmt -is [Management.Automation.Language.FunctionDefinitionAst] -and
+         $stmt.Name -in 'Read-RequiredQtTestTotals', 'Get-QtTestLogPaths')) {{
+        . ([scriptblock]::Create($stmt.Extent.Text))
+    }}
+}}
+$checks = @($ast.FindAll({{ param($node)
+    $node -is [Management.Automation.Language.ForEachStatementAst] -and
+    $node.Condition.Extent.Text -eq '$NoSkipCTests' -and $node.Body.Extent.Text.Contains('Read-RequiredQtTestTotals')
+}}, $true))
+if ($checks.Count -ne 1) {{ throw 'Missing required-case checks' }}
+if ('{name}' -notin $NoSkipCTests) {{ throw 'Missing native DPI gate' }}
+$NoSkipCTests = @('{name}')
+$cases = @([pscustomobject]@{{ name = '{name}'; 'system-out' = '' }})
+$code = 0
+. ([scriptblock]::Create($checks[0].Extent.Text))
+exit $code
+"""
+            for skipped in (None, 1, 0):
+                if skipped is not None:
+                    log.write_text(f"Totals: {3 - skipped} passed, 0 failed, {skipped} skipped, 2ms\n")
+                with self.subTest(skipped=skipped):
+                    result = subprocess.run([self.shell, "-NoProfile", "-NonInteractive", "-Command", code],
+                                            capture_output=True, timeout=30)
+                    self.assertEqual(0 if skipped == 0 else 1, result.returncode, result.stderr)
+                    self.assertIn(name.encode(), result.stdout)
+
     def test_qt_absent_skipped_failed_or_ambiguous_completion_is_rejected(self) -> None:
         for output in ("", "Collector.exe exists", "Totals: 0 passed, 0 failed, 1 skipped",
                        "Totals: 1 passed, 1 failed, 0 skipped", "Totals: 2 passed, 0 failed, 1 skipped",

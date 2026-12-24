@@ -8,6 +8,7 @@
 #include "TestCollectorGuard.h"
 #include "TestFonts.h"
 #include "WorkflowSceneFixture.h"
+#include "ShellWindowFixture.h"
 #include "AppController.h"
 #include "AppSettings.h"
 #include "Formatters.h"
@@ -177,6 +178,50 @@ private Q_SLOTS:
     void initTestCase()
     {
         QVERIFY(mrtest::registerShippingQml());
+    }
+
+    void reopenedGuideMergesOnlyTheUntouchedFieldAfterSettingsSave_data()
+    {
+        QTest::addColumn<bool>("editGoal");
+        QTest::newRow("type-goal") << true;
+        QTest::newRow("type-baseline") << false;
+    }
+
+    void reopenedGuideMergesOnlyTheUntouchedFieldAfterSettingsSave()
+    {
+        QFETCH(bool, editGoal);
+        Shell shell;
+        const QString update = QStringLiteral("UpdateAchievementBaseline");
+        const QString read = QStringLiteral("GetDashboardStats");
+        shell.backend.answers.insert(read, dashboard(2000, 10));
+        shell.backend.holdTypes << update;
+        QVERIFY2(shell.create(), qPrintable(shell.errors));
+        QTRY_VERIFY(shell.controller->achievementSettingsLoaded());
+        QVERIFY(shell.openSettingsTab(QStringLiteral("goal")));
+        shell.controller->updateAchievementBaseline(3000, 100, QStringLiteral("核对"));
+        auto *guide = shell.named(QStringLiteral("baselineDialog"));
+        QVERIFY(guide && QMetaObject::invokeMethod(guide, "openDialog", Q_ARG(QVariant, true)));
+        QVERIFY(shell.click(editGoal ? QStringLiteral("baselineGoalField") : QStringLiteral("baselineCountField")));
+        QTest::keyClick(shell.window(), Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(shell.window(), Qt::Key_7);
+        QTest::keyClick(shell.window(), Qt::Key_7);
+        shell.backend.holdTypes << read;
+        QVERIFY(shell.backend.held(update));
+        shell.backend.held(update)->succeed({{QStringLiteral("goal_count"), 3000},
+                                             {QStringLiteral("baseline_completed_count"), 100}});
+        QTRY_VERIFY(shell.backend.held(read));
+        QVERIFY(!shell.click(QStringLiteral("baselineSaveButton")));
+        QVERIFY(!shell.click(QStringLiteral("baselineSkipButton")));
+        QCOMPARE(shell.backend.callsOf(update).size(), 1);
+        shell.backend.held(read)->succeed(dashboard(3000, 100));
+        QTRY_VERIFY(guide->property("settingsLoaded").toBool());
+        QCOMPARE(guide->property("baselineText").toInt(), editGoal ? 100 : 77);
+        QCOMPARE(guide->property("goalText").toInt(), editGoal ? 77 : 3000);
+        QVERIFY(shell.click(QStringLiteral("baselineSaveButton")));
+        QCOMPARE(shell.backend.callsOf(update).size(), 2);
+        const auto sent = shell.backend.callsOf(update).last().payload;
+        QCOMPARE(sent.value(QStringLiteral("baseline_completed_count")).toInt(), editGoal ? 100 : 77);
+        QCOMPARE(sent.value(QStringLiteral("goal_count")).toInt(), editGoal ? 77 : 3000);
     }
 
     void aSuccessfulDashboardStillNeedsAnIdentifiedDatabase()

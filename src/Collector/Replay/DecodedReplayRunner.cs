@@ -1,12 +1,10 @@
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Domain.StateMachine;
 using MentorRecorder.Collector.Domain.Statistics;
 using MentorRecorder.Collector.Protocol.Parsing;
 using MentorRecorder.Collector.Protocol.Pipeline;
 using MentorRecorder.Collector.Protocol.Profiles;
-using MentorRecorder.Collector.Domain.Events;
 using MentorRecorder.Collector.Reference;
 using MentorRecorder.Collector.Storage;
 using MentorRecorder.Collector.Storage.Repositories;
@@ -107,13 +105,13 @@ public static class DecodedReplayRunner
         // new build with an old structure is exactly the failure this project refuses to have.
         var effectiveProfile = buildMatched ? profile : null;
 
+        var profileDigest = effectiveProfile?.ProfileSha256 ?? "unmatched";
         databasePath ??= FixtureReplayRunner.TemporaryDatabasePath(
-            "replay-decoded", effectiveProfile?.ProfileSha256 ?? "unmatched", fixture.Sha256 + ".db");
+            "replay-decoded", profileDigest, fixture.Sha256 + ".db");
 
         var clock = new FixtureReplayRunner.ReplayClock(fixture.StartedAtUtc);
         using var database = SqliteDatabase.Open(databasePath, clock);
         var settings = new SettingsRepository(database, clock);
-        settings.EnsureDefaults();
         var runs = new RunRepository(database);
         var sessions = new CaptureSessionRepository(database);
         var parserErrors = new ParserErrorRepository(database, clock);
@@ -121,7 +119,7 @@ public static class DecodedReplayRunner
         var duties = DutyCatalog.Default;
 
         var region = effectiveProfile?.Region ?? Region.Unknown;
-        var runOrdinal = 0;
+        var input = new ReplayInput(fixture.FixtureId, fixture.Sha256, profileDigest);
         var binding = effectiveProfile?.ToBinding() ?? ProfileBinding.FailClosed;
         var machine = new MentorRunStateMachine(
             binding,
@@ -131,7 +129,7 @@ public static class DecodedReplayRunner
                 IsKnownDuty = territory =>
                     duties.FindByTerritory(territory, region) is not null,
             },
-            () => SemanticEventProcessor.DeterministicId(fixture.FixtureId + ":run:" + runOrdinal++));
+            input.NextRunId);
 
         var processor = new SemanticEventProcessor(
             database,
@@ -145,33 +143,20 @@ public static class DecodedReplayRunner
             {
                 clock.UtcNow = semanticEvent.ObservedAtUtc;
                 clock.Elapsed = semanticEvent.Mono;
-            });
+            })
+        {
+            NextReplayErrorId = input.NextErrorId,
+        };
 
         var parsedEvents = new List<ReplayParsedEvent>();
         var transitions = new List<ReplayTransition>();
-        var sink = new TransactionSink((semanticEvent, transaction) =>
-        {
-            parsedEvents.Add(new ReplayParsedEvent(
-                semanticEvent.EventType,
-                semanticEvent.Key.SemanticKey,
-                semanticEvent.ObservedAtUtc,
-                (long)semanticEvent.Mono.TotalMilliseconds));
-            var processed = processor.Process(semanticEvent, transaction);
-            transitions.Add(new ReplayTransition(
-                processed.EventType,
-                processed.FromState,
-                processed.ToState,
-                processed.Accepted,
-                processed.Duplicate,
-                processed.RunId));
-        });
-
-        var parser = new ProfileMessageParser(effectiveProfile, sink);
+        var parser = new ProfileMessageParser(effectiveProfile, processor);
         var errorCounts = new Dictionary<string, int>(StringComparer.Ordinal);
 
         database.RunInTransaction(transaction =>
         {
-            sessions.Insert(new CaptureSession
+            settings.EnsureDefaults(transaction);
+            var newSession = sessions.Insert(new CaptureSession
             {
                 CaptureSessionId = fixture.CaptureSessionId,
                 StartedAtUtc = fixture.StartedAtUtc,
@@ -184,7 +169,7 @@ public static class DecodedReplayRunner
                 PacketsDropped = 0,
             }, transaction);
 
-            sink.Current = transaction;
+            input.Verify(settings, processor, newSession, transaction);
             var recent = new Queue<ParserError>(ParserErrorRepository.MaxRows);
             long counted = 0;
             // Each input can add at most one refusal. Snapshot before any of this batch's
@@ -195,7 +180,15 @@ public static class DecodedReplayRunner
                 {
                     clock.UtcNow = message.ObservedAtUtc;
                     clock.Elapsed = message.Mono;
-                    parser.Accept(message);
+                    // Keep persistence outside the parser's live sink exception handler.
+                    // A refused message is counted, a failed write aborts the entire replay.
+                    if (parser.ParseEvent(message, out _) is not { } semanticEvent) continue;
+                    parsedEvents.Add(new ReplayParsedEvent(
+                        semanticEvent.EventType,
+                        semanticEvent.Key.SemanticKey,
+                        semanticEvent.ObservedAtUtc,
+                        (long)semanticEvent.Mono.TotalMilliseconds));
+                    transitions.Add(ReplayTransition.From(processor.Process(semanticEvent, transaction)));
                 }
                 var snapshot = parser.GetParserStats();
                 foreach (var error in snapshot.RecentErrors.TakeLast(checked((int)(snapshot.ParseFailed - counted))))
@@ -207,7 +200,6 @@ public static class DecodedReplayRunner
                 counted = snapshot.ParseFailed;
             }
 
-            sink.Current = null;
             processor.AppendPendingRevisions(transaction);
 
             // Previous versions numbered the final ring from zero. Preserve those ids
@@ -215,10 +207,9 @@ public static class DecodedReplayRunner
             var ordinal = Math.Min(0, ProfileMessageParser.ErrorRingCapacity - recent.Count);
             foreach (var error in recent)
             {
-                // The same session can be replayed against different profiles. Include the
-                // actual profile bytes, and keep distinct occurrences of identical errors.
+                // Keep distinct occurrences of identical errors and preserve older ids.
                 var seed = FormattableString.Invariant(
-                    $"decoded-error:{fixture.Sha256}:{effectiveProfile?.ProfileSha256 ?? "unmatched"}:{ordinal}:{error.Kind}:{error.Message}");
+                    $"decoded-error:{fixture.Sha256}:{profileDigest}:{ordinal}:{error.Kind}:{error.Message}");
                 parserErrors.RecordReplay(error.Kind, error.Message, fixture.CaptureSessionId, transaction,
                     SemanticEventProcessor.DeterministicId(seed));
                 ordinal++;
@@ -294,19 +285,5 @@ public static class DecodedReplayRunner
             .OrderBy(path => path, StringComparer.Ordinal)
             .FirstOrDefault();
         return found ?? throw new FileNotFoundException("no profile named " + profileId + " is installed");
-    }
-
-    /// <summary>Bridges the parser to the processor while one transaction is open.</summary>
-    private sealed class TransactionSink(Action<SemanticEvent, SqliteTransaction> handler) : ISemanticEventSink
-    {
-        public SqliteTransaction? Current { get; set; }
-
-        public void Accept(SemanticEvent semanticEvent)
-        {
-            if (Current is { } transaction)
-            {
-                handler(semanticEvent, transaction);
-            }
-        }
     }
 }

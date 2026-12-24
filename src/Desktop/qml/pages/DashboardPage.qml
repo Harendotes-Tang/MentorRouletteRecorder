@@ -7,6 +7,30 @@ import MentorRecorder 1.0
 
 ScrollView {
     id: page
+
+    property Item captureStatus
+    function tourSteps() {
+        return [
+            { target: captureStatus,
+              title: qsTr("检查自动记录状态"),
+              text: qsTr("出发前先看左下角。确认游戏运行、Npcap 就绪，再看捕获状态。无法自动记录时，打开「捕获诊断」查看原因。") },
+            { target: regionPicker,
+              title: qsTr("选择统计区服"),
+              text: qsTr("先选区服。选「全部区服」可以合并查看统计，各区服的成就进度仍分开显示。") },
+            { target: manualEntry,
+              title: qsTr("补录遗漏的场次"),
+              text: qsTr("漏记了一场？用「新增记录」补上副本、职业、结果和时间。保存前先到历史记录确认，避免重复。") },
+            { get target() {
+                  return achievementCards.count > 0 ? achievementCards.itemAt(0) : waitingCards.itemAt(0)
+              },
+              title: qsTr("核对成就进度"),
+              text: qsTr("成就进度包含起始次数和之后计入的通关次数。修改起始次数时，别把已记录的通关再算一次。") },
+            { target: metricsGrid,
+              title: qsTr("查看整体表现"),
+              text: qsTr("对照尝试次数、完成次数和通关率看整体表现。想查某一场的结果，打开「历史记录」。") }
+        ]
+    }
+
     property bool presentationActive: true
     objectName: "dashboardPage"
     readonly property alias communityDialog: dutyCommunityDialog
@@ -160,6 +184,7 @@ ScrollView {
             title: qsTr("总览")
             subtitle: page.todayText
             RecordRegionSelector {
+                id: regionPicker
                 objectName: "dashboardRegionFilter"
                 Layout.preferredWidth: 170
                 selection: Runtime.app.recordRegion
@@ -177,6 +202,7 @@ ScrollView {
             Layout.fillWidth: true
             spacing: 8
             AppButton {
+                id: manualEntry
                 text: qsTr("新增记录")
                 onClicked: page.openManualRequested()
             }
@@ -485,6 +511,7 @@ ScrollView {
                 Layout.alignment: Qt.AlignTop
                 spacing: 12
                 Repeater {
+                    id: achievementCards
                     model: Runtime.app.visibleAchievements.length
                     delegate: RegionalAchievementCard {
                         required property int index
@@ -503,6 +530,7 @@ ScrollView {
                 // When the region's read failed it says so and offers 重试, rather than
                 // turning for good (audit 2026-12-06, K1-1).
                 Repeater {
+                    id: waitingCards
                     model: page.pendingAchievementRegions
                     delegate: Card {
                         id: waitingCard
@@ -559,6 +587,7 @@ ScrollView {
                 spacing: 12
 
                 GridLayout {
+                    id: metricsGrid
                     // On wide windows, a fifth column keeps the optional metrics in the first two rows.
                     readonly property int cardRows: Math.max(1, Math.ceil(Runtime.app.statCards.length / columns))
                     Layout.fillWidth: true

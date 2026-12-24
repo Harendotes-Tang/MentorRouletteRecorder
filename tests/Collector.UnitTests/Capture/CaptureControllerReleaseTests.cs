@@ -2,6 +2,7 @@ using MentorRecorder.Collector.Capture;
 using MentorRecorder.Collector.Domain;
 using MentorRecorder.Collector.Ipc;
 using MentorRecorder.Collector.Protocol.Decoded;
+using MentorRecorder.Collector.Replay;
 using LiveProtocolPipeline = MentorRecorder.Collector.Protocol.Pipeline.LiveProtocolPipeline;
 using MentorRecorder.Collector.Storage.Repositories;
 using static MentorRecorder.Collector.UnitTests.DeclaredCapture;
@@ -16,6 +17,106 @@ namespace MentorRecorder.Collector.UnitTests;
 /// </summary>
 public sealed class CaptureControllerReleaseTests : CaptureControllerTestBase
 {
+    [Fact]
+    public void FailedStartRollbackRetainsTheOriginalStopReasonForRetry()
+    {
+        WithGame();
+        _startFailure = new CollectorException(ErrorCodes.NpcapMissing, "无法打开网卡。");
+        var listener = new RetryStopLifecycle();
+        var services = Services() with { Lifecycle = listener };
+        using var controller = new CaptureController(services);
+        Assert.Equal(ErrorCodes.NpcapMissing, Assert.Throws<CollectorException>(() => controller.Start()).Code);
+        Assert.Equal(CaptureControllerState.Faulted, controller.State);
+        Assert.True(services.Ownership.IsHeld);
+        var session = controller.Snapshot().CaptureSessionId!;
+        var sessions = new CaptureSessionRepository(_database.Database);
+        Assert.Null(sessions.Get(session)!.EndedAtUtc);
+        controller.Stop();
+        Assert.False(services.Ownership.IsHeld);
+        Assert.Equal(CaptureEndReason.Error, sessions.Get(session)!.EndReason);
+        Assert.Equal(new[] { CaptureEndReason.Error, CaptureEndReason.Error }, listener.Reasons);
+    }
+
+    private sealed class RetryStopLifecycle : ICaptureLifecycleListener
+    {
+        public List<CaptureEndReason> Reasons { get; } = new();
+        public void OnCaptureStarted(string captureSessionId) { }
+        public void OnCaptureStopped(string captureSessionId, CaptureEndReason reason)
+        {
+            Reasons.Add(reason);
+            if (Reasons.Count == 1) throw new IOException("first stop failed");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StopWriteFailureKeepsTheSessionUntilManualOrAutomaticRetry(bool automatic)
+    {
+        WithGame();
+        _settings.SetSetting(CaptureController.FollowGameSetting, "false");
+        var selection = SyntheticProfile.Select();
+        var pipeline = new LiveProtocolPipeline(_database.Database, _database.Clock,
+            new LiveEventBus(_database.Clock), _ => selection);
+        var uptime = TimeSpan.Zero;
+        var services = Services() with
+        {
+            Lifecycle = pipeline,
+            Sink = pipeline,
+            FaultRetryInterval = TimeSpan.FromSeconds(5),
+            ProcessUptime = () => uptime,
+        };
+        using var controller = new CaptureController(services);
+        var session = controller.Start().CaptureSessionId!;
+        var messages = DecodedFixtureLoader.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures",
+            "decoded", "synthetic_complete.decoded.json")).Messages;
+        foreach (var message in messages.Take(2))
+            pipeline.Accept(message with { CaptureSessionId = session });
+        Assert.Equal(RunState.EnteredDuty, pipeline.RunState);
+        _database.Clock.UtcNow = messages[1].ObservedAtUtc.AddMinutes(1);
+        var sessions = new CaptureSessionRepository(_database.Database);
+        using var command = _database.Database.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_stop BEFORE INSERT ON run_events
+            WHEN NEW.event_type = 'CAPTURE_STOPPED' BEGIN SELECT RAISE(ABORT, 'stop refused'); END;
+            """;
+        command.ExecuteNonQuery();
+        try
+        {
+            var failure = Assert.Throws<CollectorException>(() => controller.Stop());
+            Assert.Equal("capture.fault.pipeline", failure.Text?.Key);
+            Assert.Equal(CaptureControllerState.Faulted, controller.State);
+            Assert.True(services.Ownership.IsHeld);
+            Assert.Null(sessions.Get(session)!.EndedAtUtc);
+            Assert.Throws<CollectorException>(() => controller.Start());
+            Assert.Equal(1, StopCount);
+        }
+        finally
+        {
+            command.CommandText = "DROP TRIGGER reject_stop";
+            command.ExecuteNonQuery();
+        }
+
+        if (automatic)
+        {
+            controller.Poll();
+            Assert.Equal(CaptureControllerState.Faulted, controller.State);
+            uptime = TimeSpan.FromSeconds(6);
+            controller.Poll();
+        }
+        else
+        {
+            controller.Stop();
+        }
+        Assert.Equal(CaptureControllerState.Idle, controller.State);
+        Assert.Equal(CaptureEndReason.UserStop, sessions.Get(session)!.EndReason);
+        Assert.False(services.Ownership.IsHeld);
+        Assert.Equal(1, StopCount);
+        var run = Assert.Single(new RunRepository(_database.Database).Query(null, null, 1, 50).Items);
+        Assert.Equal(RunResult.Interrupted, run.Result);
+        Assert.Single(new RunEventRepository(_database.Database).ListForRun(run.RunId), e => e.EventType == "CAPTURE_STOPPED");
+    }
+
     [Fact]
     public async Task SwitchingCannotReuseAPipelineWhoseOldQueueHasNotStopped()
     {
