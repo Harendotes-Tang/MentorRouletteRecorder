@@ -906,7 +906,7 @@ private Q_SLOTS:
         QTRY_VERIFY(!row->property("checked").toBool());
     }
 
-    void theExplanationNamesFourKindsOfNetworkAccess()
+    void theExplanationNamesFiveKindsOfNetworkAccess()
     {
         PageScene scene;
         QVERIFY(scene.open(QStringLiteral("DashboardPage"), false));

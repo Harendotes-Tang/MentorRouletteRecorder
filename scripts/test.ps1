@@ -207,21 +207,18 @@ if (-not $NoBuild -and (Test-Path -LiteralPath $DesktopTests)) {
 
 $code = 0
 
-# Shared-calibration kill switch (docs/privacy-boundary.md section 8.2): nothing a test run
-# starts - the .NET suites, or the Collectors the Qt suites launch - may reach the network.
-# Restored just before this script exits.
+# Block all five Collector network features in .NET and Qt tests (docs/privacy-boundary.md §8).
+# Restore the caller's environment even when reading the CTest plan throws.
 $previousSharedFetch = $env:MR_DISABLE_SHARED_FETCH
-$env:MR_DISABLE_SHARED_FETCH = '1'
-# Online-speech kill switch (docs/privacy-boundary.md section 8.3), set and restored the same way.
 $previousOnlineSpeech = $env:MR_DISABLE_ONLINE_SPEECH
-$env:MR_DISABLE_ONLINE_SPEECH = '1'
-# Update-check kill switch (docs/privacy-boundary.md section 8.4), set and restored the same way.
 $previousUpdateCheck = $env:MR_DISABLE_UPDATE_CHECK
-$env:MR_DISABLE_UPDATE_CHECK = '1'
-# Duty-community kill switch (docs/privacy-boundary.md section 8.7), set and restored the same way.
 $previousDutyCommunity = $env:MR_DISABLE_DUTY_COMMUNITY
-$env:MR_DISABLE_DUTY_COMMUNITY = '1'
 $previousMentorPool = $env:MR_DISABLE_MENTOR_POOL
+try {
+$env:MR_DISABLE_SHARED_FETCH = '1'
+$env:MR_DISABLE_ONLINE_SPEECH = '1'
+$env:MR_DISABLE_UPDATE_CHECK = '1'
+$env:MR_DISABLE_DUTY_COMMUNITY = '1'
 $env:MR_DISABLE_MENTOR_POOL = '1'
 
 # An elevated (split-token) terminal: an elevated Collector uses only this account's own default data folder and
@@ -614,39 +611,42 @@ else {
     }
 }
 
-if ($null -eq $previousSharedFetch) {
-    Remove-Item Env:\MR_DISABLE_SHARED_FETCH -ErrorAction SilentlyContinue
 }
-else {
-    $env:MR_DISABLE_SHARED_FETCH = $previousSharedFetch
-}
+finally {
+    if ($null -eq $previousSharedFetch) {
+        Remove-Item Env:\MR_DISABLE_SHARED_FETCH -ErrorAction SilentlyContinue
+    }
+    else {
+        $env:MR_DISABLE_SHARED_FETCH = $previousSharedFetch
+    }
 
-if ($null -eq $previousOnlineSpeech) {
-    Remove-Item Env:\MR_DISABLE_ONLINE_SPEECH -ErrorAction SilentlyContinue
-}
-else {
-    $env:MR_DISABLE_ONLINE_SPEECH = $previousOnlineSpeech
-}
+    if ($null -eq $previousOnlineSpeech) {
+        Remove-Item Env:\MR_DISABLE_ONLINE_SPEECH -ErrorAction SilentlyContinue
+    }
+    else {
+        $env:MR_DISABLE_ONLINE_SPEECH = $previousOnlineSpeech
+    }
 
-if ($null -eq $previousUpdateCheck) {
-    Remove-Item Env:\MR_DISABLE_UPDATE_CHECK -ErrorAction SilentlyContinue
-}
-else {
-    $env:MR_DISABLE_UPDATE_CHECK = $previousUpdateCheck
-}
+    if ($null -eq $previousUpdateCheck) {
+        Remove-Item Env:\MR_DISABLE_UPDATE_CHECK -ErrorAction SilentlyContinue
+    }
+    else {
+        $env:MR_DISABLE_UPDATE_CHECK = $previousUpdateCheck
+    }
 
-if ($null -eq $previousMentorPool) {
-    Remove-Item Env:\MR_DISABLE_MENTOR_POOL -ErrorAction SilentlyContinue
-}
-else {
-    $env:MR_DISABLE_MENTOR_POOL = $previousMentorPool
-}
+    if ($null -eq $previousMentorPool) {
+        Remove-Item Env:\MR_DISABLE_MENTOR_POOL -ErrorAction SilentlyContinue
+    }
+    else {
+        $env:MR_DISABLE_MENTOR_POOL = $previousMentorPool
+    }
 
-if ($null -eq $previousDutyCommunity) {
-    Remove-Item Env:\MR_DISABLE_DUTY_COMMUNITY -ErrorAction SilentlyContinue
-}
-else {
-    $env:MR_DISABLE_DUTY_COMMUNITY = $previousDutyCommunity
+    if ($null -eq $previousDutyCommunity) {
+        Remove-Item Env:\MR_DISABLE_DUTY_COMMUNITY -ErrorAction SilentlyContinue
+    }
+    else {
+        $env:MR_DISABLE_DUTY_COMMUNITY = $previousDutyCommunity
+    }
 }
 
 Write-Head '结论 / Result'

@@ -16,8 +16,9 @@ import MentorRecorder 1.0
 // network request the Collector can send - the shared-calibration download (on
 // by default), online speech (opt-in, docs/privacy-boundary.md §8.3) and the
 // update check (on by default, docs/privacy-boundary.md §8.4) together with the
-// installer download the user asks for (§8.6), and the 提醒与宏 public library
-// with its GitHub submission (off by default, §8.7) - and how to turn each off.
+// installer download the user asks for (§8.6), the 提醒与宏 public library
+// with its GitHub submission (off by default, §8.7), and mentor pool updates
+// (off by default, §8.8) - and how to turn each off.
 //
 // The live values (oodle_mode, reads_game_executable) come from GetStatus, so
 // the page states what this machine does rather than what the default is.

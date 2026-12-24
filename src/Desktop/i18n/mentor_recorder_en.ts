@@ -6055,11 +6055,11 @@ SHA256: %3</translation>
     <name>DisclosureDialog</name>
     <message>
         <source>联网五：导随池（默认关闭）</source>
-        <translation>5. Mentor pool (off by default)</translation>
+        <translation>Online use 5: Mentor pool (off by default)</translation>
     </message>
     <message>
         <source>在「副本统计」的「导随池」允许联网后，后台服务会自动或按你的操作从 GitHub 或 GitCode 更新名单。来源能看到你的 IP 地址和所查区服。不会发送本机游戏版本、角色或导随记录。关闭联网后仍可查询本地名单。</source>
-        <translation>If you allow online updates in the mentor pool under duty statistics, the background service updates the list automatically or on request from GitHub or GitCode. The provider can see your IP address and the region you check. Your game version, characters and records stay on this device. The local list remains available offline.</translation>
+        <translation>If you allow online updates in Duty stats → Mentor pool, the background service updates the list automatically or on request from GitHub or GitCode. The provider can see your IP address and the region you check. Your game version, characters and records stay on this device. The local list remains available offline.</translation>
     </message>
     <message>
         <source>GitHub 持续低速时，软件会探测 GitCode 镜像。如果预计能更早下载完成，软件会先询问再切换。</source>
