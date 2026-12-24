@@ -77,6 +77,18 @@ class OcrRuntimeTests(unittest.TestCase):
         for file in self.manifest["files"]:
             self.assertEqual(file["sha256"], hashlib.sha256((target / "ocr" / file["path"]).read_bytes()).hexdigest())
 
+    def test_manifest_rejects_pillow_math_even_if_pinned(self):
+        entry = dict(self.manifest["files"][0], path="_internal/PIL/_imaging.cp312-win_amd64.pyd")
+        self.manifest["files"].append(entry)
+        self.write_manifest()
+        check = "Read-OcrDependencyManifest -RepoRoot $repo | Out-Null"
+        self.run_ps(check)
+        for name in ("_imagingmath.cp312-win_amd64.pyd", "_IMAGINGMATH.PYD", "ImageMath.pyc"):
+            with self.subTest(name=name):
+                entry["path"] = "_internal/PIL/" + name
+                self.write_manifest()
+                self.assertIn("PIL.ImageMath", self.run_ps(check, expect_success=False))
+
     def test_ocr_probe_uses_the_bounded_process_and_rejects_partial_output(self):
         output = self.run_ps(
             "function Invoke-PackageVerificationProcess($StartInfo, $TimeoutSeconds) {\n"

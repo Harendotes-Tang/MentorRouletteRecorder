@@ -25,6 +25,11 @@ function Read-OcrDependencyManifest {
         $components[$component.id] = $component
     }
     foreach ($file in $manifest.files) {
+        # GHSA-rr9w-vmjp-9cg9: OCR needs Pillow's image reader, never ImageMath.
+        # The onedir build ships native extensions as separate, pinned files.
+        if ($file.path -match '(?:^|/)(?:_imagingmath(?:\.[^/]+)?\.pyd|ImageMath(?:\.[^/]+)?\.pyc?)$') {
+            throw ("离线 OCR 禁止包含 PIL.ImageMath 或其原生扩展: {0}" -f $file.path)
+        }
         if ($file.path -notmatch '^[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*$' -or
             $file.path.Split('/') -contains '..' -or $file.path.Split('/') -contains '.' -or
             $file.path -ieq 'OCR-DEPENDENCIES.json' -or
