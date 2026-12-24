@@ -75,9 +75,11 @@ MotionSelectionSlide {
         const frame = glide.parent
         if (!item || !frame)
             return Qt.rect(0, 0, 0, 0)
-        void item.width; void item.height; void frame.width; void frame.height
+        Theme.trackBindingDependency(frame.width)
+        Theme.trackBindingDependency(frame.height)
         for (let step = item; step && step !== frame; step = step.parent) {
-            void step.x; void step.y
+            Theme.trackBindingDependency(step.x)
+            Theme.trackBindingDependency(step.y)
         }
         const at = item.mapToItem(frame, 0, 0)
         return Qt.rect(at.x, at.y, item.width, item.height)

@@ -101,6 +101,7 @@ Item {
     /// keeps to midnight across a clock change. Starts at midnight are read in local
     /// time, then in UTC; anything else is taken to be as long as the slot before it.
     function lastEdge(previous, last) {
+        const utcMillis = Date.UTC
         for (const utc of [false, true]) {
             const fields = function(t) {
                 const d = new Date(t)
@@ -116,10 +117,10 @@ Item {
             const b = fields(last)
             if (!a.midnight || !b.midnight)
                 continue
-            const at = function(y, m, day) { return utc ? Date.UTC(y, m, day) : new Date(y, m, day).getTime() }
+            const at = function(y, m, day) { return utc ? utcMillis(y, m, day) : new Date(y, m, day).getTime() }
             if (a.day === 1 && b.day === 1)
                 return at(b.y, b.m + (b.y - a.y) * 12 + b.m - a.m, 1)
-            const days = Math.round((Date.UTC(b.y, b.m, b.day) - Date.UTC(a.y, a.m, a.day)) / 86400000)
+            const days = Math.round((utcMillis(b.y, b.m, b.day) - utcMillis(a.y, a.m, a.day)) / 86400000)
             return at(b.y, b.m, b.day + days)
         }
         return (2 * last) - previous
@@ -309,11 +310,11 @@ Item {
         // its start falls into (-1: the new series has none).
         const roles = []
         const carried = []
-        for (let k = 0; k < live.length; ++k) {
-            const role = (live[k].t1 - live[k].t0) > slotSpan * 1.5
-                ? -2 : trendLayer.slotAt(live[k].t0, to)
+        for (const bar of live) {
+            const role = (bar.t1 - bar.t0) > slotSpan * 1.5
+                ? -2 : trendLayer.slotAt(bar.t0, to)
             roles.push(role)
-            if (role >= 0 && live[k].h > 0)
+            if (role >= 0 && bar.h > 0)
                 carried[role] = true
         }
         const plan = { moving: [], leaving: [], reached: [] }
@@ -466,7 +467,6 @@ Item {
 
     ListModel {
         id: barRows
-        dynamicRoles: true
     }
 
     Repeater {

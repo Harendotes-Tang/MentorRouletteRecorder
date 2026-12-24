@@ -51,20 +51,21 @@ QtObject {
         }
         if (keys.length !== list.length) {
             lookup = ({})
-            for (let i = 0; i < list.length; ++i) {
-                keys[i] = "#" + i
-                lookup[keys[i]] = list[i]
+            for (let position = 0; position < list.length; ++position) {
+                keys[position] = "#" + position
+                lookup[keys[position]] = list[position]
             }
         }
         let same = keys.length === root.order.count
-        for (let i = 0; same && i < keys.length; ++i) same = lookup[root.order.get(i).key] !== undefined
+        for (let index = 0; same && index < keys.length; ++index)
+            same = lookup[root.order.get(index).key] !== undefined
         root.syncing = true
         if (same) {
             root.byKey = lookup
-            for (let i = 0; i < keys.length; ++i) {
-                let from = i
-                while (root.order.get(from).key !== keys[i]) ++from
-                if (from !== i) root.order.move(from, i, 1)
+            for (let target = 0; target < keys.length; ++target) {
+                let from = target
+                while (root.order.get(from).key !== keys[target]) ++from
+                if (from !== target) root.order.move(from, target, 1)
             }
         } else {
             root.items = []

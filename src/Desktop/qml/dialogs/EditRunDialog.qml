@@ -14,7 +14,7 @@ import MentorRecorder 1.0
 MotionDialog {
     font.family: Theme.bodyFamily
     id: dialog
-    readonly property alias editorController: dialog
+    readonly property MotionDialog editorController: dialog
     property bool inlinePresentation: false
     property bool inlineActive: false
     property EditRunContent inlineContent: null

@@ -1,6 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls 6.8
 import QtQuick.Layouts
 import MentorRecorder 1.0
 import "../components/Lucide.js" as Lucide
@@ -448,17 +448,17 @@ MotionDialog {
         if (!remote) return scopeRows.map(row => ({ row: row, folded: 0, member: false, group: "" }))
         const members = ({}), order = []
         for (const row of scopeRows) {
-            const group = similarGroups[row.content.id] || row.content.id
-            if (!members[group]) { members[group] = []; order.push(group) }
-            members[group].push(row)
+            const groupId = similarGroups[row.content.id] || row.content.id
+            if (!members[groupId]) { members[groupId] = []; order.push(groupId) }
+            members[groupId].push(row)
         }
         const out = []
         for (const group of order) {
             const head = members[group].find(row => row.content.id === group) || members[group][0]
             out.push({ row: head, folded: members[group].length - 1, member: false, group: group })
             if (openGroups[group])
-                for (const row of members[group])
-                    if (row !== head) out.push({ row: row, folded: 0, member: true, group: group })
+                for (const memberRow of members[group])
+                    if (memberRow !== head) out.push({ row: memberRow, folded: 0, member: true, group: group })
         }
         return out
     }
@@ -486,9 +486,9 @@ MotionDialog {
         const own = [], general = []
         if (key === "cur" || key === "all") {
             let side = own
-            for (const entry of listRows) {
-                if (!entry.member) side = entry.row.content.content_id === 0 ? general : own
-                side.push(entry)
+            for (const listEntry of listRows) {
+                if (!listEntry.member) side = listEntry.row.content.content_id === 0 ? general : own
+                side.push(listEntry)
             }
         }
         let groups = null
@@ -674,7 +674,7 @@ MotionDialog {
         const named = ({})
         for (const codes of parsed)
             for (const code of (codes || [])) named[code] = true
-        for (const code of jobFilter) named[code] = true
+        for (const filterCode of jobFilter) named[filterCode] = true
         for (const group of jobGroups)
             for (const job of group.jobs)
                 if (named[job.abbreviation])

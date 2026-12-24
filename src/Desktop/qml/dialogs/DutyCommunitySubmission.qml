@@ -71,8 +71,8 @@ ColumnLayout {
         // Entries that stay behind: left out after a refusal, or refused before sending. A link to
         // one of them that the library does not hold already is dropped with it.
         const held = ({})
-        for (const row of selected)
-            if (excluded[row.content.id] || problemOf(row, attributedDraft(row))) held[row.content.id] = true
+        for (const candidate of selected)
+            if (excluded[candidate.content.id] || problemOf(candidate, attributedDraft(candidate))) held[candidate.content.id] = true
         for (const row of selected) {
             const draft = attributedDraft(row)
             const id = draft.id

@@ -34,9 +34,12 @@ Window {
     }
 
     // The title bar's close button: not while a save is under way.
-    onClosing: function(close) {
-        close.accepted = !content.busy
-        if (close.accepted) content.close()
+    Connections {
+        target: host
+        function onClosing(event) {
+            event.accepted = !content.busy
+            if (event.accepted) content.close()
+        }
     }
 
     Item {

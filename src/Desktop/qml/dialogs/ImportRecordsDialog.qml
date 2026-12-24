@@ -1164,16 +1164,16 @@ MotionDialog {
                                                 const rank = {}
                                                 wanted.forEach((key, at) => rank[key] = at)
                                                 let closing = 0
-                                                for (let i = 0; i < suggestionRows.count; ++i)
-                                                    if (rank[suggestionRows.get(i).key] === undefined && suggestionsList.itemAtIndex(i)) ++closing
+                                                for (let index = 0; index < suggestionRows.count; ++index)
+                                                    if (rank[suggestionRows.get(index).key] === undefined && suggestionsList.itemAtIndex(index)) ++closing
                                                 openStep = stepFor(Math.min(movingRows, wanted.length))
                                                 closeStep = stepFor(closing)
-                                                for (let i = suggestionRows.count - 1; i >= 0; --i) {
-                                                    const row = suggestionRows.get(i)
+                                                for (let rowIndex = suggestionRows.count - 1; rowIndex >= 0; --rowIndex) {
+                                                    const row = suggestionRows.get(rowIndex)
                                                     const live = rank[row.key] !== undefined
                                                     // A row out of view that stops matching has nothing to show: it goes.
-                                                    if (!live && (!Theme.motion || !suggestionsList.itemAtIndex(i))) suggestionRows.remove(i)
-                                                    else if (row.live !== live) suggestionRows.setProperty(i, "live", live)
+                                                    if (!live && (!Theme.motion || !suggestionsList.itemAtIndex(rowIndex))) suggestionRows.remove(rowIndex)
+                                                    else if (row.live !== live) suggestionRows.setProperty(rowIndex, "live", live)
                                                 }
                                                 // Suggestions keep the catalogue's order, so each one missing goes
                                                 // in after the suggestion before it.

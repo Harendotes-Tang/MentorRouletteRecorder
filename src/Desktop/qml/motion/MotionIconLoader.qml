@@ -251,11 +251,11 @@ Item {
             const terms = []
             for (let k = -reach; k <= reach; ++k) {
                 let re = 0, im = 0
-                for (let i = 0; i < n; ++i) {
-                    const angle = -2 * Math.PI * k * i / n
+                for (let sampleIndex = 0; sampleIndex < n; ++sampleIndex) {
+                    const angle = -2 * Math.PI * k * sampleIndex / n
                     const c = Math.cos(angle), s = Math.sin(angle)
-                    re += samples[i][0] * c - samples[i][1] * s
-                    im += samples[i][0] * s + samples[i][1] * c
+                    re += samples[sampleIndex][0] * c - samples[sampleIndex][1] * s
+                    im += samples[sampleIndex][0] * s + samples[sampleIndex][1] * c
                 }
                 re /= n
                 im /= n
@@ -362,8 +362,8 @@ Item {
             // what differs from its top-left pixel.
             const count = w * h
             let transparent = false
-            for (let i = 3; i < pixels.length; i += 4) {
-                if (pixels[i] < 128) { transparent = true; break }
+            for (let alphaOffset = 3; alphaOffset < pixels.length; alphaOffset += 4) {
+                if (pixels[alphaOffset] < 128) { transparent = true; break }
             }
             const inside = new Array(count)
             const light = new Array(count)
@@ -387,10 +387,10 @@ Item {
             const mean = sum / members
             // The icon's own box, to tell a plate that fills it from the artwork.
             let left = w, right = 0, top = h, bottom = 0
-            for (let i = 0; i < count; ++i) {
-                if (!inside[i])
+            for (let pixel = 0; pixel < count; ++pixel) {
+                if (!inside[pixel])
                     continue
-                const x = i % w, y = Math.floor(i / w)
+                const x = pixel % w, y = Math.floor(pixel / w)
                 left = Math.min(left, x); right = Math.max(right, x)
                 top = Math.min(top, y); bottom = Math.max(bottom, y)
             }
@@ -401,8 +401,8 @@ Item {
             // be traced as a ring around the shape instead of the shape.
             const split = root.detail && lightest - darkest >= 16
             const classes = new Array(count)
-            for (let i = 0; i < count; ++i)
-                classes[i] = !inside[i] ? 0 : (split && light[i] > mean ? 2 : 1)
+            for (let classIndex = 0; classIndex < count; ++classIndex)
+                classes[classIndex] = !inside[classIndex] ? 0 : (split && light[classIndex] > mean ? 2 : 1)
 
             const labels = new Array(count).fill(0)
             const found = root.areas(classes, labels, w, h)
@@ -456,14 +456,14 @@ Item {
             ctx.lineJoin = "round"
             ctx.lineWidth = root.strokeWidth
             ctx.strokeStyle = root.pathColor
-            for (const curve of root.curves) {
+            for (const pathCurve of root.curves) {
                 ctx.save()
                 ctx.translate(cx, cy)
-                ctx.rotate(root.turned(curve))
+                ctx.rotate(root.turned(pathCurve))
                 ctx.beginPath()
-                for (let i = 0; i <= curve.outline.length; ++i) {
-                    const p = curve.outline[i % curve.outline.length]
-                    if (i === 0) ctx.moveTo(p[0] * reach, p[1] * reach)
+                for (let pointIndex = 0; pointIndex <= pathCurve.outline.length; ++pointIndex) {
+                    const p = pathCurve.outline[pointIndex % pathCurve.outline.length]
+                    if (pointIndex === 0) ctx.moveTo(p[0] * reach, p[1] * reach)
                     else ctx.lineTo(p[0] * reach, p[1] * reach)
                 }
                 ctx.stroke()
@@ -476,12 +476,12 @@ Item {
                 ctx.lineWidth = 1
                 ctx.strokeStyle = root.epicycleColor
                 let x = 0, y = 0
-                for (let i = 0; i < terms.length; ++i) {
-                    const term = terms[i]
+                for (let termIndex = 0; termIndex < terms.length; ++termIndex) {
+                    const term = terms[termIndex]
                     const angle = 2 * Math.PI * term.k * root.phase
                     const nx = x + term.re * Math.cos(angle) - term.im * Math.sin(angle)
                     const ny = y + term.re * Math.sin(angle) + term.im * Math.cos(angle)
-                    if (term.k !== 0 && i <= root.epicycles) {
+                    if (term.k !== 0 && termIndex <= root.epicycles) {
                         ctx.beginPath()
                         ctx.arc(cx + x * reach, cy + y * reach, term.amp * reach, 0, Math.PI * 2, false)
                         ctx.stroke()

@@ -161,11 +161,11 @@ Item {
                 ctx.bezierCurveTo(0.98, 0.46, 0.85, 0.66, 0.5, 0.9)
                 ctx.fill()
             } else if (name === "star") {
-                for (let i = 0; i < 10; ++i) {
-                    const r = i % 2 === 0 ? 0.5 : 0.22
-                    const a = -Math.PI / 2 + i * Math.PI / 5
+                for (let tip = 0; tip < 10; ++tip) {
+                    const r = tip % 2 === 0 ? 0.5 : 0.22
+                    const a = -Math.PI / 2 + tip * Math.PI / 5
                     const px = 0.5 + Math.cos(a) * r, py = 0.54 + Math.sin(a) * r
-                    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
+                    if (tip === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
                 }
                 ctx.closePath()
                 ctx.fill()

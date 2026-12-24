@@ -79,9 +79,9 @@ ColumnLayout {
                 const counts = root.buckets.map(function(row) { return Number(row.completed_count || 0) })
                 let floored = 0
                 let sharedCount = 0
-                for (let i = 0; i < n; ++i) {
-                    if (room * counts[i] / total < segmentFloor) floored += 1
-                    else sharedCount += counts[i]
+                for (const count of counts) {
+                    if (room * count / total < segmentFloor) floored += 1
+                    else sharedCount += count
                 }
                 const shared = Math.max(0, room - segmentFloor * floored)
                 let x = 0

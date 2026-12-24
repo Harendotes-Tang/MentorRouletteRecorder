@@ -90,7 +90,13 @@ Window {
     onWidthChanged: { if (visible) placeOnScreen() }
     onHeightChanged: { if (visible) placeOnScreen() }
     onAvailableGeometryChanged: { if (visible) placeOnScreen() }
-    onClosing: function(close) { close.accepted = false; acknowledge() }
+    Connections {
+        target: warning
+        function onClosing(event) {
+            event.accepted = false
+            warning.acknowledge()
+        }
+    }
     Component.onCompleted: Qt.callLater(synchronize)
     Connections {
         target: warning.recording

@@ -842,9 +842,9 @@ ColumnLayout {
                                 openStep = stepFor(wanted.length)
                                 closeStep = stepFor(closing)
                                 // Bottom up, so each closing row finds those below it already closing.
-                                for (let i = hintRows.count - 1; i >= 0; --i) {
-                                    const live = wanted.indexOf(hintRows.get(i).value) >= 0
-                                    if (hintRows.get(i).live !== live) hintRows.setProperty(i, "live", live)
+                                for (let index = hintRows.count - 1; index >= 0; --index) {
+                                    const live = wanted.indexOf(hintRows.get(index).value) >= 0
+                                    if (hintRows.get(index).live !== live) hintRows.setProperty(index, "live", live)
                                 }
                                 // Hints keep the order of stageSuggestions, so each one missing
                                 // goes in after the hint before it.
