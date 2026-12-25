@@ -198,15 +198,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Only the OCR directory is reused. Its contents must also match this checkout.
+          # The previous package supplies the upgrade fixture and a separately checked OCR runtime.
           $base = 'MentorRecorder-1.10.2-beta.2-win-x64'
           $zip = "$env:RUNNER_TEMP/$base.zip"
           gh release download v1.10.2-beta.2 --pattern "$base.zip" --output $zip
           if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '1fb5c93885d27cd99eb99452b9e7dcbe0e2e5619c6e079bce3c85c504d2dac26') {
             throw 'Unexpected OCR source archive'
           }
-          tar.exe -xf $zip -C $env:RUNNER_TEMP "$base/ocr"
-          if ($LASTEXITCODE) { throw 'OCR extraction failed' }
+          tar.exe -xf $zip -C $env:RUNNER_TEMP "$base"
+          if ($LASTEXITCODE) { throw 'Previous package extraction failed' }
           . ./scripts/ocr-runtime.ps1
           $ocr = "$env:RUNNER_TEMP/$base/ocr"
           Assert-OcrRuntime -RuntimeDirectory $ocr | Out-Null
@@ -228,10 +228,34 @@ jobs:
           if ($LASTEXITCODE -or (Get-FileHash $setup).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
             throw 'Unexpected Inno Setup installer'
           }
-          & $setup /CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- | Out-Null
+          & $setup "/DIR=$env:LOCALAPPDATA\Programs\Inno Setup 6" /CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- | Out-Null
           if ($LASTEXITCODE -or !(Test-Path "$env:LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe")) {
             throw 'Inno Setup installation failed'
           }
+
+      - name: Install the previous version for the real upgrade registry test
+        if: matrix.mode == 'package'
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          $base = 'MentorRecorder-1.10.2-beta.2-win-x64'
+          $old = '74e3ab9558a0762160c388425cccc9e98650285b'
+          git -C $env:GITHUB_WORKSPACE archive -o "$pwd/previous.tar" $old installer src/Desktop/resources/app/app.ico
+          if ($LASTEXITCODE) { throw 'Cannot read previous installer sources' }
+          tar.exe -xf previous.tar
+          if ($LASTEXITCODE) { throw 'Cannot extract previous installer sources' }
+
+          # Silent setup simulates Next clicks. Only this disposable bootstrap must omit
+          # the interactive Npcap wizard. Leave the product installer and its tests intact.
+          $script = "$pwd/installer/MentorRecorder.iss"
+          $text = Get-Content $script -Raw
+          $ready = 'if (CurPageID = wpReady) and'
+          if (!$text.Contains($ready)) { throw 'Unexpected previous installer' }
+          $text.Replace($ready, 'if (not WizardSilent) and (CurPageID = wpReady) and') | Set-Content $script -Encoding utf8BOM
+          & "$env:LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe" /Q /DAppVersion=1.10.2-beta.2 "/DStageDir=$pwd/$base" "/DOutputDir=$pwd" $script
+          if ($LASTEXITCODE) { throw 'Cannot compile the previous installer' }
+          & ./MentorRecorder-1.10.2-beta.2-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /NOICONS /LOG=previous.log | Out-Null
+          if ($LASTEXITCODE) { throw 'Cannot install the previous version' }
 
       - name: Verify distribution and stage candidate assets
         if: matrix.mode == 'package'

@@ -743,7 +743,9 @@ pwsh -File scripts/static-analysis.ps1 -Tool clazy -Strict -Jobs 2
 推送到 `dev` 的最新提交标题为 `chore(release): <版本号>` 时，CI 另在独立的托管 Windows 机器上运行
 `scripts/package.ps1 -Configuration Release -Verify`，保留常规验证和全部静态检查。
 打包作业检出完整历史，校验 Inno Setup 6.7.4 和公开的 1.10.2-beta.2 压缩包的 SHA256，
-仅取出后者的 `ocr/` 目录，再按当前源码清单核对。更新 OCR 时需要同步更换该依赖来源与校验值。
+从后者取出 `ocr/` 目录，按当前源码清单核对。更新 OCR 时需要同步更换该依赖来源与校验值。
+为验证旧版的实际卸载注册项，临时机器还用该压缩包和对应提交的安装脚本安装 beta.2。
+仅在临时副本中关闭需要交互的 Npcap 向导，发布安装器和测试保持原样。
 正式版按策略表下载上一适用正式版的 `UPDATE-METADATA.json` 原件，由打包脚本核对更新连续性。
 分发验证包括 Soak、前台窗口测试和解包运行。通过后从 `release-candidate-<提交号>` 下载候选文件，
 按[发布验收清单](release-checklist.md)核对。仅在同一提交的整条 CI 通过后采用候选包。工作流只读仓库，不创建标签或发布页。
