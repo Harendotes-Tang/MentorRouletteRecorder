@@ -72,6 +72,25 @@ struct DialogFixture : ImageFiles, EditRunDialogFixture {
     bool submit() const { return QMetaObject::invokeMethod(dialog(), "submit"); }
 
     QVariantList rows() const { return qmlList(dialog()->property("noteImageRows")); }
+
+    int readyThumbnails() const
+    {
+        const auto *flow = item(QStringLiteral("noteImageFlow"));
+        if (!flow)
+            return 0;
+        int ready = 0;
+        const auto children = flow->childItems();
+        for (const auto *thumb : children) {
+            if (thumb->objectName() != QLatin1String("noteImageThumb"))
+                continue;
+            const auto parts = thumb->childItems();
+            for (const auto *part : parts) {
+                if (part->property("status").toInt() == 1 /* Image.Ready */)
+                    ++ready;
+            }
+        }
+        return ready;
+    }
 };
 
 } // namespace
@@ -104,12 +123,18 @@ private Q_SLOTS:
         // stops showing it.
         const QString goneOne = fixture.rows().at(0).toMap().value(QStringLiteral("path")).toString();
         const QString goneTwo = fixture.rows().at(1).toMap().value(QStringLiteral("path")).toString();
-        QVERIFY(fixture.files.store.removeOne(kRunId(), goneOne).value(QStringLiteral("ok")).toBool());
+        // QML reads uncached thumbnails asynchronously. On Windows the reader
+        // may still hold the file when the model already contains both rows.
+        QTRY_COMPARE(fixture.readyThumbnails(), 2);
+        const auto removal = fixture.files.store.removeOne(kRunId(), goneOne);
+        QVERIFY2(removal.value(QStringLiteral("ok")).toBool(),
+                 qPrintable(removal.value(QStringLiteral("error")).toString()));
         QCOMPARE(fixture.rows().size(), 1);
         QVERIFY(!dialog->property("imagesDirty").toBool());
 
         // A removal queued in the wizard whose file is then deleted elsewhere is
         // no longer a change to save.
+        QTRY_COMPARE(fixture.readyThumbnails(), 1);
         QVERIFY(QMetaObject::invokeMethod(dialog, "unstageNoteImage",
                                           Q_ARG(QVariant, QVariant(fixture.rows().constFirst().toMap()))));
         QVERIFY(dialog->property("imagesDirty").toBool());
