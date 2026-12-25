@@ -3710,11 +3710,14 @@ QJsonObject MockBackend::mentorPoolResult(const QJsonObject &payload, QString *e
         duties.append(QJsonObject{{QStringLiteral("content_id"), it.key()}, {QStringLiteral("name"), it.value()}});
     const bool enabled = m_mentorPoolConsent == QLatin1String("enabled");
     const QString source = enabled ? QStringLiteral("cache") : QStringLiteral("bundled");
-    const bool blocked = !enabled && action == QLatin1String("refresh");
+    QString status = QStringLiteral("idle");
+    if (enabled)
+        status = QStringLiteral("ready");
+    else if (action == QLatin1String("refresh"))
+        status = QStringLiteral("blocked");
     return {{QStringLiteral("region"), region},
             {QStringLiteral("consent"), m_mentorPoolConsent},
-            {QStringLiteral("status"), enabled ? QStringLiteral("ready")
-                                              : blocked ? QStringLiteral("blocked") : QStringLiteral("idle")},
+            {QStringLiteral("status"), status},
             {QStringLiteral("source"), duties.isEmpty() ? QStringLiteral("none") : source},
             {QStringLiteral("game_version"), duties.isEmpty() ? QString() : QStringLiteral("demo")},
             {QStringLiteral("generation"), duties.isEmpty() ? 0 : 1798156800},

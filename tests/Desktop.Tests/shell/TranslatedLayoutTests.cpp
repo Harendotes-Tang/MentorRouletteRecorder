@@ -139,7 +139,10 @@ void TranslatedLayoutTests::sidebarStatusFitsAfterLanguageSwitch()
             && QRectF(QPointF(), window->size()).contains(boundsIn(item, window->contentItem()));
     };
     const struct { const char *code; const char *label; } languages[] = {
-        {"ja", "キャプチャ"}, {"en", "Capture"}, {"zh-TW", "擷取"}, {"zh-CN", "捕获"}};
+        {.code = "ja", .label = "キャプチャ"},
+        {.code = "en", .label = "Capture"},
+        {.code = "zh-TW", .label = "擷取"},
+        {.code = "zh-CN", .label = "捕获"}};
     for (const auto &locale : languages) {
         const auto language = QString::fromLatin1(locale.code);
         scene.language.setLanguage(language);
@@ -198,6 +201,13 @@ static QString clippedLabel(QQuickItem *item)
     return {};
 }
 
+// Keep the failing label from the same traversal as the assertion, including retries.
+static bool labelsFit(QQuickItem *root, QString &clipped)
+{
+    clipped = clippedLabel(root);
+    return clipped.isEmpty();
+}
+
 void TranslatedLayoutTests::translatedSettingsAndDialogsFit()
 {
     Scene scene;
@@ -224,8 +234,11 @@ void TranslatedLayoutTests::translatedSettingsAndDialogsFit()
     QVERIFY(wizard && restore && tour);
 
     const struct { const char *id; const char *panel; } tabs[] = {
-        {"general", "settingsGeneralTab"}, {"tts", "settingsSpeechTab"}, {"goal", "settingsGoalTab"},
-        {"data", "settingsDataTab"}, {"about", "settingsAboutTab"}};
+        {.id = "general", .panel = "settingsGeneralTab"},
+        {.id = "tts", .panel = "settingsSpeechTab"},
+        {.id = "goal", .panel = "settingsGoalTab"},
+        {.id = "data", .panel = "settingsDataTab"},
+        {.id = "about", .panel = "settingsAboutTab"}};
     for (const auto &code : {"ja", "en", "zh-TW", "zh-CN"}) {
         const auto language = QString::fromLatin1(code);
         scene.language.setLanguage(language);
@@ -254,7 +267,7 @@ void TranslatedLayoutTests::translatedSettingsAndDialogsFit()
                 }
                 QVERIFY(saveEvidence(window, QStringLiteral("speech-%1").arg(language)));
             }
-            QTRY_VERIFY2((clipped = clippedLabel(settings)).isEmpty(),
+            QTRY_VERIFY2(labelsFit(settings, clipped),
                          qPrintable(QStringLiteral("%1 / %2: %3").arg(language, panel, clipped)));
         }
 
@@ -269,7 +282,7 @@ void TranslatedLayoutTests::translatedSettingsAndDialogsFit()
             QVERIFY(row);
             QVERIFY2(panel->boundingRect().contains(boundsIn(row, panel)), qPrintable(language + row->objectName()));
         }
-        QVERIFY2((clipped = clippedLabel(panel)).isEmpty(), qPrintable(clipped));
+        QVERIFY2(labelsFit(panel, clipped), qPrintable(clipped));
         QVERIFY(QMetaObject::invokeMethod(tour, "close"));
         QTRY_VERIFY(!tour->property("visible").toBool());
 
@@ -284,7 +297,7 @@ void TranslatedLayoutTests::translatedSettingsAndDialogsFit()
                     QTRY_VERIFY(scene.item(QStringLiteral("wizardStep%1").arg(step), true));
                 }
                 QVERIFY(!window->grabWindow().isNull());
-                QTRY_VERIFY2((clipped = clippedLabel(body->parentItem())).isEmpty(),
+                QTRY_VERIFY2(labelsFit(body->parentItem(), clipped),
                              qPrintable(QStringLiteral("%1 / %2: %3").arg(language, dialog->objectName(), clipped)));
             }
             QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
@@ -296,7 +309,7 @@ void TranslatedLayoutTests::translatedSettingsAndDialogsFit()
         QVERIFY(scene.floating()->setProperty("customizing", true));
         QTRY_VERIFY(scene.item(QStringLiteral("floatingCustomizationDone"), true));
         QVERIFY(!scene.floating()->grabWindow().isNull());
-        QTRY_VERIFY2((clipped = clippedLabel(scene.floating()->contentItem())).isEmpty(), qPrintable(language + clipped));
+        QTRY_VERIFY2(labelsFit(scene.floating()->contentItem(), clipped), qPrintable(language + clipped));
         scene.floating()->setProperty("customizing", false);
         scene.overlay()->hide();
     }
@@ -317,8 +330,11 @@ void TranslatedLayoutTests::translatedPageLabelsFit()
 
     // Wait for actual data on each page before measuring the translated rows.
     const struct { int page; const char *anchor; } pages[] = {
-        {0, "dashboardCurrentRunCard"}, {1, "historyCell_result"}, {7, "reflectionLibraryFullText"},
-        {2, "dungeonAttemptRow0"}, {3, "jobsTableRow0"}};
+        {.page = 0, .anchor = "dashboardCurrentRunCard"},
+        {.page = 1, .anchor = "historyCell_result"},
+        {.page = 7, .anchor = "reflectionLibraryFullText"},
+        {.page = 2, .anchor = "dungeonAttemptRow0"},
+        {.page = 3, .anchor = "jobsTableRow0"}};
     for (const auto &code : {"ja", "en", "zh-TW", "zh-CN"}) {
         scene.language.setLanguage(QString::fromLatin1(code));
         for (const int width : {1100, 1600}) {
@@ -359,7 +375,7 @@ void TranslatedLayoutTests::translatedPageLabelsFit()
                 }
                 QVERIFY(!window->grabWindow().isNull());
                 QString clipped;
-                QTRY_VERIFY2((clipped = clippedLabel(window->contentItem())).isEmpty(), qPrintable(QStringLiteral("%1 / %2 / %3: %4")
+                QTRY_VERIFY2(labelsFit(window->contentItem(), clipped), qPrintable(QStringLiteral("%1 / %2 / %3: %4")
                     .arg(QString::fromLatin1(code)).arg(width).arg(anchor, clipped)));
                 if (page.page == 1 && width == 1100)
                     scene.app->historyColumns()->reset();
@@ -457,7 +473,7 @@ void TranslatedLayoutTests::communityDetailActionsStayInsideThePane()
     QVERIFY(choiceContent);
     QTRY_VERIFY(scene.item(QStringLiteral("multiFilterOption_macro"), true));
     QString clipped;
-    QTRY_VERIFY2((clipped = clippedLabel(choiceContent)).isEmpty(), qPrintable(clipped));
+    QTRY_VERIFY2(labelsFit(choiceContent, clipped), qPrintable(clipped));
     QVERIFY(QMetaObject::invokeMethod(choices, "close"));
     QVERIFY(QMetaObject::invokeMethod(dialog, "resetFilters"));
     QTRY_COMPARE(flow->height(), initialHeight);
@@ -484,12 +500,12 @@ void TranslatedLayoutTests::communityNamesAndExplanationsStayReadable()
 
     // The rail rebuilds its delegates when the new entry arrives.
     QTRY_VERIFY([&] {
-        auto *name = visibleText(scene.mainWindow()->contentItem(), longName);
-        auto *scope = ancestorNamed(name, QStringLiteral("dutyCommunityScope"));
-        return scope && name->width() > 0 && !name->property("truncated").toBool()
-            && name->property("contentWidth").toReal() <= name->width() + 1
-            && name->property("contentHeight").toReal() <= name->height() + 1
-            && boundsIn(name, scope).bottom() <= scope->height() + 1;
+        auto *label = visibleText(scene.mainWindow()->contentItem(), longName);
+        auto *scope = ancestorNamed(label, QStringLiteral("dutyCommunityScope"));
+        return scope && label->width() > 0 && !label->property("truncated").toBool()
+            && label->property("contentWidth").toReal() <= label->width() + 1
+            && label->property("contentHeight").toReal() <= label->height() + 1
+            && boundsIn(label, scope).bottom() <= scope->height() + 1;
     }());
 
     QVERIFY(QMetaObject::invokeMethod(dialog, "editNew", Q_ARG(QVariant, QStringLiteral("macro")), Q_ARG(QVariant, QVariant())));

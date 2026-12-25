@@ -690,7 +690,7 @@ void IpcIntegrationTests::overlayAttemptPeriodsUseRealHistoryDates()
     const QTimeZone zone("Asia/Shanghai");
     const QDateTime start(today.addDays(-1), QTime(23, 0, 0, 123), zone);
     const QDateTime now(today, QTime(1, 0, 0, 456), zone);
-    mr::StatisticsOverlayController overlay(nullptr, nullptr, [now] { return now; }, start.toUTC());
+    mr::StatisticsOverlayController overlay(nullptr, nullptr, [now] { return QDateTime(now); }, start.toUTC());
     overlay.setBackend(m_backend);
     overlay.setModules({QStringLiteral("attempts"), QStringLiteral("dungeons"), QStringLiteral("jobs")});
     overlay.show();

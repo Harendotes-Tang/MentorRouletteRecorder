@@ -326,7 +326,8 @@ private Q_SLOTS:
         const QJsonObject expected{{"date_field", "matched_at_utc"}, {"text", "keep"}};
         QCOMPARE(QJsonObject::fromVariantMap(app.historyFilter()), expected);
         bool reloaded = false;
-        for (const auto &call : backend.calls.sliced(before)) {
+        const auto subsequentCalls = backend.calls.sliced(before);
+        for (const auto &call : subsequentCalls) {
             if (call.type != QLatin1String("QueryRuns"))
                 continue;
             const auto filter = call.payload.value("filter").toObject();

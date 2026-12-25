@@ -218,8 +218,9 @@ private Q_SLOTS:
         QCOMPARE(guide->property("baselineText").toInt(), editGoal ? 100 : 77);
         QCOMPARE(guide->property("goalText").toInt(), editGoal ? 77 : 3000);
         QVERIFY(shell.click(QStringLiteral("baselineSaveButton")));
-        QCOMPARE(shell.backend.callsOf(update).size(), 2);
-        const auto sent = shell.backend.callsOf(update).last().payload;
+        const auto updates = shell.backend.callsOf(update);
+        QCOMPARE(updates.size(), 2);
+        const auto &sent = updates.constLast().payload;
         QCOMPARE(sent.value(QStringLiteral("baseline_completed_count")).toInt(), editGoal ? 100 : 77);
         QCOMPARE(sent.value(QStringLiteral("goal_count")).toInt(), editGoal ? 77 : 3000);
     }

@@ -379,7 +379,8 @@ private Q_SLOTS:
             const QJsonObject expected{{"date_field", "history_date"}, {"from_utc", from},
                                        {"to_utc", now.toUTC().toString(Qt::ISODateWithMs)}, {"region", "CN"}};
             QVERIFY(backend.requests.size() >= 3);
-            for (const auto &request : backend.requests.last(3))
+            const auto recent = backend.requests.last(3);
+            for (const auto &request : recent)
                 QCOMPARE(request.value(QStringLiteral("filter")).toObject(), expected);
         };
         const QString first = QStringLiteral("2026-12-23T15:00:00.123Z");
