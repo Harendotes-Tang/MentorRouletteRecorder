@@ -114,10 +114,19 @@ bool verifyRecordingAlertFlow(QQuickWindow *window, mr::MockBackend *backend, mr
     window->showNormal();
     // This probe models the player's explicit return to the main window.
     window->requestActivate();
-    if (!waitFor(isOpen)) { qCritical("reopened window did not show deferred alert"); return false; }
+    // The popup is visible during its enter transition, before Qt finishes
+    // assigning focus. Send the single Space only to the fully opened dialog.
+    if (!waitFor([&] { return window->isActive() && alert->property("opened").toBool(); })) {
+        qCritical("deferred alert did not finish opening in the active window"); return false;
+    }
     auto *ack = findVisualItem(window->contentItem(), QStringLiteral("automaticRecordingAcknowledge"));
-    if (!ack) return false;
+    if (!ack || !ack->isVisible() || !ack->isEnabled()) {
+        qCritical("acknowledgement button is unavailable"); return false;
+    }
     ack->forceActiveFocus(Qt::TabFocusReason);
+    if (window->activeFocusItem() != ack) {
+        qCritical("acknowledgement button did not receive keyboard focus"); return false;
+    }
     sendKey(window, Qt::Key_Space);
     if (!waitFor([&] { return !isOpen() && !app->recording()->pendingAlert(); })) {
         qCritical("acknowledgement button did not close alert"); return false;
