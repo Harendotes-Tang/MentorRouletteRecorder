@@ -1255,6 +1255,8 @@ set_property(TEST ${MR_ALL_DESKTOP_TESTS} APPEND PROPERTY ENVIRONMENT
 # process/lease tests and timing assertions exclusive even under a manual ctest -j.
 # The smoke fixtures each have their own screenshot. Other allowed suites exercise
 # offscreen models, forms and layouts with independent test settings and outputs.
+# BaselineGuide waits for asynchronous icons across full shell scenes. Keep it
+# exclusive so parallel renders do not consume its image-readiness timeout.
 set(MR_ISOLATED_SUITES
     MockBackendHistoryQuery MockBackendRunCorrections MockBackendImport
     MockBackendRegional MockRunCorrection StatisticsBaseline RunFormValidator RunListModel
@@ -1275,7 +1277,7 @@ set(MR_ISOLATED_SUITES
     AppControllerResultConfirmation AppControllerCapture AppControllerRecords
     RecordingWarning WorkflowController ExportFailure Recovery
     ShellDialog HistoryPage ReflectionDialogSave RecoveryResultQuestion RecoveryPopupWindows
-    RunDetailPanel ReleaseNotesDialog BaselineGuide ManualRunReflection RecordWorkspace
+    RunDetailPanel ReleaseNotesDialog ManualRunReflection RecordWorkspace
     NoteImageStore QmlWarningCounter DutyCommunityRequest QmlRuntime
     DungeonStatisticsPage DungeonChartDisplay OverlayCapture OverlayMiniBar StatisticsOverlayRange
     Icons DateField TimeField PageNumberInput ToggleSwitch
