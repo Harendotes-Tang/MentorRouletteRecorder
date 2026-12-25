@@ -278,11 +278,18 @@ void HistoryPageTests::purgeConfirmationWaitsForDatabaseIdentity()
     shell.backend.holdTypes << status;
     shell.backend.setConnected(false);
     QVERIFY(!confirm->isEnabled());
+    // An earlier status poll can still have a queued reply. Only the new
+    // connection's replies can establish which database owns this selection.
+    const auto before = shell.backend.callsOf(status).size();
     shell.backend.setConnected(true);
     QVERIFY(!confirm->isEnabled());
-    auto *held = shell.backend.held(status);
-    QVERIFY(held);
-    held->succeed(shell.backend.answers.value(status));
+    shell.backend.holdTypes.removeAll(status);
+    const auto reconnect = shell.backend.callsOf(status).sliced(before);
+    QVERIFY(!reconnect.isEmpty());
+    for (const auto &call : reconnect) {
+        QVERIFY(call.reply);
+        call.reply->succeed(shell.backend.answers.value(status));
+    }
     QTRY_VERIFY(confirm->isEnabled());
     shell.controller->recovery()->setDatabasePath(shell.directory.filePath(QStringLiteral("other.db")));
     QTRY_VERIFY(!dialog->property("visible").toBool());

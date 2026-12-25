@@ -264,6 +264,9 @@ jobs:
         shell: pwsh
         env:
           MR_BUILD_DIR: build-scratch
+          # Keep the .NET test databases on the hosted runner's working volume.
+          # Both Soak suites still use real files, WAL, FULL sync and the original budgets.
+          TMP: ${{ runner.temp }}
         run: |
           $extra = @()
           if (Test-Path "$env:RUNNER_TEMP/previous.json") {
