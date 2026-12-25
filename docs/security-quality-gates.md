@@ -24,7 +24,8 @@ cppcheck 缺工具、超时、错误 XML 或硬错误也会失败。本地默认
 CI 向同一入口传入 `-StrictCppcheck`，并在后续步骤运行 clang-tidy 和 Clazy。
 三项检查均要求零告警，分析不完整也会失败。CI 上传测试、安全和静态分析证据。独立检查器 job 验证安全门禁的正反例。
 常规 CI 筛除 Soak；正式完整验收不传 `-SkipGate`、`-TestFilter` 或 `-NoBuild`。
-CI 不生成安装包，也不等于安装或真实抓包验收。
+推送到 `dev` 的发布提交另在独立托管 Windows 上完整验证并生成候选安装包，详见[构建与打包](build-and-package.md)。
+CI 不涵盖实际安装或真实抓包验收。
 
 ## 推送、合入与发布
 

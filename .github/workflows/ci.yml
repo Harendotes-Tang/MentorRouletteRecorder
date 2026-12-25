@@ -10,8 +10,8 @@ on:
     branches: [main, dev]
   pull_request:
     branches: [main, dev]
-  # Push and pull-request runs filter out the Soak suite (see the verify step), so the only
-  # way to run it in CI is on demand: Actions -> CI -> Run workflow -> "Run the Soak suite".
+  # Regular verification jobs filter out the Soak suite (see the verify step), so the manual
+  # option to include it outside distribution builds is: Actions -> CI -> Run workflow -> "Run the Soak suite".
   workflow_dispatch:
     inputs:
       run_soak:
@@ -30,7 +30,14 @@ concurrency:
 
 jobs:
   verify:
-    name: Release verification (scripts/verify.ps1)
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: >-
+          ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/dev' &&
+             startsWith(github.event.head_commit.message, 'chore(release): ') &&
+             !startsWith(github.event.head_commit.message, 'chore(release): record ') && '["verify","package"]' || '["verify"]') }}
+    name: ${{ matrix.mode == 'package' && 'Build release candidate' || 'Release verification (scripts/verify.ps1)' }}
     runs-on: windows-latest
     timeout-minutes: 240
     steps:
@@ -41,6 +48,9 @@ jobs:
       # between two runs of the same commit. Dependabot (.github/dependabot.yml) understands
       # commit pins and keeps proposing upgrades, so they stay reviewable instead of silent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: ${{ matrix.mode == 'package' && '0' || '1' }}
+          persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
           dotnet-version: 8.0.x
@@ -159,6 +169,7 @@ jobs:
 
       - name: verify.ps1 (Release, strict cppcheck)
         id: verify
+        if: matrix.mode == 'verify'
         shell: pwsh
         env:
           RUN_SOAK: ${{ github.event_name == 'workflow_dispatch' && inputs.run_soak }}
@@ -181,17 +192,113 @@ jobs:
         shell: pwsh
         run: pwsh -File scripts/static-analysis.ps1 -Tool clazy -Strict -Jobs 2
 
+      - name: Prepare pinned distribution dependencies
+        if: matrix.mode == 'package'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only the OCR directory is reused. Its contents must also match this checkout.
+          $base = 'MentorRecorder-1.10.2-beta.2-win-x64'
+          $zip = "$env:RUNNER_TEMP/$base.zip"
+          gh release download v1.10.2-beta.2 --pattern "$base.zip" --output $zip
+          if ($LASTEXITCODE -or (Get-FileHash $zip).Hash -ne '1fb5c93885d27cd99eb99452b9e7dcbe0e2e5619c6e079bce3c85c504d2dac26') {
+            throw 'Unexpected OCR source archive'
+          }
+          tar.exe -xf $zip -C $env:RUNNER_TEMP "$base/ocr"
+          if ($LASTEXITCODE) { throw 'OCR extraction failed' }
+          . ./scripts/ocr-runtime.ps1
+          $ocr = "$env:RUNNER_TEMP/$base/ocr"
+          Assert-OcrRuntime -RuntimeDirectory $ocr | Out-Null
+          "MR_OCR_DIR=$ocr" | Out-File $env:GITHUB_ENV -Append
+
+          . ./scripts/package-version.ps1
+          $product = Read-ProductVersion -PropsPath "$pwd/Directory.Build.props"
+          if (!$product.Prerelease) {
+            $previous = $null
+            Read-ReleaseUpdatePolicy -Path "$pwd/scripts/release-update-policy.txt" -Version $product.Full -PreviousPublished ([ref]$previous) | Out-Null
+            if ($previous) {
+              gh release download "v$previous" --pattern UPDATE-METADATA.json --output "$env:RUNNER_TEMP/previous.json"
+              if ($LASTEXITCODE) { throw 'Missing previous release metadata' }
+            }
+          }
+
+          $setup = "$env:RUNNER_TEMP/innosetup-6.7.4.exe"
+          gh release download is-6_7_4 --repo jrsoftware/issrc --pattern innosetup-6.7.4.exe --output $setup
+          if ($LASTEXITCODE -or (Get-FileHash $setup).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Unexpected Inno Setup installer'
+          }
+          & $setup /CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- | Out-Null
+          if ($LASTEXITCODE -or !(Test-Path "$env:LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe")) {
+            throw 'Inno Setup installation failed'
+          }
+
+      - name: Verify distribution and stage candidate assets
+        if: matrix.mode == 'package'
+        shell: pwsh
+        env:
+          MR_BUILD_DIR: build-scratch
+        run: |
+          $extra = @()
+          if (Test-Path "$env:RUNNER_TEMP/previous.json") {
+            $extra = @('-PreviousUpdateMetadata', "$env:RUNNER_TEMP/previous.json")
+          }
+          pwsh -NoProfile -File scripts/package.ps1 -Configuration Release -Verify -OutputDir artifacts/candidate @extra
+          if ($LASTEXITCODE) { throw 'Distribution verification failed' }
+
+          Set-StrictMode -Version Latest
+          . ./scripts/package-version.ps1
+          $product = Read-ProductVersion -PropsPath "$pwd/Directory.Build.props"
+          $version = $product.Full
+          $root = "$pwd/artifacts/candidate/MentorRecorder-$version"
+          $stage = "$root-win-x64"
+          $metadata = Get-Content "$stage/BUILD-METADATA.json" -Raw | ConvertFrom-Json
+          if ($metadata.version -cne $version -or $metadata.source_commit -ne $env:GITHUB_SHA -or
+              $metadata.source_worktree_dirty -ne $false -or $metadata.unpack_verified -ne $true -or
+              $metadata.prerelease -ne $product.Prerelease) { throw 'Unexpected candidate provenance' }
+
+          $out = New-Item -Type Directory artifacts/release-assets
+          $blockers = @($metadata.public_distribution_blockers)
+          if ($product.Prerelease) {
+            if ($metadata.public_distribution_ready -ne $false -or $blockers.Count -ne 1 -or
+                $blockers[0] -cne "版本 $version 是先行版（测试包），按定义不作为正式发布分发") {
+              throw "Incomplete prerelease verification: $blockers"
+            }
+            Copy-Item "$stage/BUILD-METADATA.json" $out
+          } else {
+            if ($metadata.public_distribution_ready -ne $true -or $blockers.Count) {
+              throw "Distribution blocked: $blockers"
+            }
+            Copy-Item "$stage-updates/BUILD-METADATA.json","$stage-updates/UPDATE-METADATA.json" $out
+          }
+          foreach ($file in "$stage.zip", "$root-setup.exe") {
+            $expected = "$((Get-FileHash $file).Hash)  $(Split-Path $file -Leaf)"
+            if ((Get-Content "$file.sha256" -Raw).Trim() -ne $expected) { throw "Invalid checksum for $file" }
+            Copy-Item $file,"$file.sha256" $out
+          }
+
+      - name: Upload candidate for maintainer review
+        if: matrix.mode == 'package'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: release-candidate-${{ github.sha }}
+          path: artifacts/release-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
       # The TRX and JUnit files are the evidence behind the counts verify.ps1 printed, and are
       # uploaded on failure too, which is when they are worth reading.
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
-          name: test-results
+          name: ${{ matrix.mode == 'package' && 'distribution-test-results' || 'test-results' }}
           path: |
             artifacts/test-results/
             artifacts/security-quality/
             artifacts/static-analysis/
+            build-scratch/tests/Desktop.Tests/*.qtlog.txt
             build/tests/Desktop.Tests/*.qtlog.txt
             build/tests/Desktop.Tests/MentorRecorderIpcIntegration.txt
             build/tests/Desktop.Tests/MentorRecorderIpcRequests.txt

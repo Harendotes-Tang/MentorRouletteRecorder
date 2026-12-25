@@ -712,35 +712,41 @@ pwsh -File scripts/static-analysis.ps1 -Tool clang-tidy -Strict -Jobs 2
 pwsh -File scripts/static-analysis.ps1 -Tool clazy -Strict -Jobs 2
 ```
 
-CI 因此执行 `verify.ps1` 的绝大部分关卡：完整 NuGet 解析图审计、静态边界检查与架构依赖门禁、
+常规验证因此执行 `verify.ps1` 的绝大部分关卡：完整 NuGet 解析图审计、静态边界检查与架构依赖门禁、
 协议档案校验、内置导入模板一致性、`tools/` 下的 Python 自测、桌面端与真实 Collector 之间的
 `MentorRecorderIpcIntegration`（`build.ps1` 会把 Collector 运行目录部署到测试二进制旁边；
 `MentorRecorderLifecycle` 则以替身可执行文件驱动子进程监护，不需要 Collector）、TRX 真实计数与空测试保护、
 全量 QML/JS 检查（`qml-lint.ps1`）、C++ cppcheck、监听端口核对、
-`LIVE_CAPTURE_STATUS` 断言、注入载荷扫描与许可证材料核对。CI 不执行的部分见下列差异。
+`LIVE_CAPTURE_STATUS` 断言、注入载荷扫描与许可证材料核对。常规验证不执行的部分见下列差异。
 
-与本地发布验收相比有以下差异：
+常规验证与完整发布验收相比有以下差异：
 
-- 推送与 Pull Request 触发的运行带 `-TestFilter 'Category!=Soak'`，只排除长稳套件。
+- 推送与 Pull Request 触发的常规验证带 `-TestFilter 'Category!=Soak'`，只排除长稳套件。
   该套件断言 5000 msg/s 的吞吐下限，共享 runner 没有稳定的吞吐基线，因此该关卡在本地发布验收中运行
   （见 [release-checklist.md](release-checklist.md)）；在 Actions 页面手动触发并勾选
   「Run the Soak suite」时，`verify.ps1` 不带任何筛选运行。带筛选的运行是部分验证，
   结论中不评定 `PUBLIC_DISTRIBUTION_READY`。
-- CI 不准备离线 OCR 运行目录（没有设置 `MR_OCR_DIR`，检出中也没有 `artifacts/dependencies/ocr/` 缓存），
-  `build.ps1` 因此不部署 OCR，`verify.ps1` 将 `ocr-runtime` 关卡记为跳过。CI 的每一次运行，包括勾选
+- 常规验证不准备离线 OCR 运行目录（没有设置 `MR_OCR_DIR`，检出中也没有 `artifacts/dependencies/ocr/` 缓存），
+  `build.ps1` 因此不部署 OCR，`verify.ps1` 将 `ocr-runtime` 关卡记为跳过。常规验证的每一次运行，包括勾选
   「Run the Soak suite」的手动运行，因此都是部分验证，不评定 `PUBLIC_DISTRIBUTION_READY`；
-  截图识别依赖的运行验证只在本地完成（见「离线截图识别依赖」）。
+  截图识别依赖的运行验证在完整分发构建中完成（见「离线截图识别依赖」）。
 - **未**传入 `-SkipGate`。CI 上没有任何关卡需要 Npcap 或游戏客户端：抓包相关的
   断言核对的是 `src/Collector/Capture/CaptureDiagnostics.cs` 中的编译期常量
   （`LiveCaptureStatus` / `MonitorType` / `InjectedHookEnabled`），
   而 `--capture-doctor` 返回 1（表示该机器当前无法启动抓包）本身就是合法结果。
-- CI **不**运行 `package.ps1`（打包、版本与 CHANGELOG 一致性核对、`-Verify` 解包运行、安装器），
-  这一步只在本地发布验收中执行。
 - CI 校验 cppcheck 2.21.0 和 Qt Creator 21.0.0 压缩包的大小与 SHA-256，从后者提取
   clang-tidy 和 Clazy 及配套头文件。`verify.ps1 -StrictCppcheck` 将 cppcheck 风格告警也计为失败。
   后两项在独立步骤复用同一份编译数据库，即使前一步报告告警也继续运行。三项检查的任一告警、
   错误或分析未完成均阻塞 CI，可在 `test-results` 中查看原始日志和 `findings.csv`。
 - CI 不执行 `security-quality.ps1` 的 `PrePush`、`PostPush`、`Merge` 与 `Release` 阶段（远端读回）。
+
+推送到 `dev` 的最新提交标题为 `chore(release): <版本号>` 时，CI 另在独立的托管 Windows 机器上运行
+`scripts/package.ps1 -Configuration Release -Verify`，保留常规验证和全部静态检查。
+打包作业检出完整历史，校验 Inno Setup 6.7.4 和公开的 1.10.2-beta.2 压缩包的 SHA256，
+仅取出后者的 `ocr/` 目录，再按当前源码清单核对。更新 OCR 时需要同步更换该依赖来源与校验值。
+正式版按策略表下载上一适用正式版的 `UPDATE-METADATA.json` 原件，由打包脚本核对更新连续性。
+分发验证包括 Soak、前台窗口测试和解包运行。通过后从 `release-candidate-<提交号>` 下载候选文件，
+按[发布验收清单](release-checklist.md)核对。仅在同一提交的整条 CI 通过后采用候选包。工作流只读仓库，不创建标签或发布页。
 
 本地、CI 和打包共用同一套调度。工具自测、.NET 测试和 CTest 分阶段执行。前后两个阶段各自最多同时运行 4 项，受可用逻辑处理器数限制。
 `scripts/run-python-tool-tests.ps1` 只并行运行清单内使用独立临时资源的脚本，逐脚本输出结果。其余脚本按原发现规则串行执行。
